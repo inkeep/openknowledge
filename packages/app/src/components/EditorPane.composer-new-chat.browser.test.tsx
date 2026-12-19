@@ -286,7 +286,8 @@ test.each([
     await expect.element(panel.getByRole('tab')).toHaveLength(1);
   }
   const documentUrl = window.location.href;
-  await ask.click();
+  const leftEdge = { x: 5, y: 10 };
+  await ask.click({ position: leftEdge });
   const originalEditor = ask.element();
   await expect.element(ask).toHaveFocus();
   await userEvent.keyboard('Draft');

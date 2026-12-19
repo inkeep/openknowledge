@@ -1,5 +1,5 @@
 import { screen } from '@testing-library/react';
-import { describe, expect, test } from 'vitest';
+import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { withAppStylesheet } from '../../../tests/foundation/theme-cases.test-helper';
@@ -9,6 +9,9 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from './base-dropdown-menu';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from './base-tooltip';
@@ -100,5 +103,39 @@ describe('base DropdownMenu trigger', () => {
     const withMenu = await settledStyle(trigger);
     expect(withMenu.backgroundColor).toBe(reference.backgroundColor);
     expect(withMenu.color).toBe(reference.color);
+  });
+});
+
+describe('base DropdownMenu submenu', () => {
+  withAppStylesheet();
+
+  test('opening it from the keyboard does not scroll a page that fills the window', async () => {
+    renderWithI18n(
+      <div className="h-screen">
+        <DropdownMenu>
+          <DropdownMenuTrigger render={<Button />}>Settings</DropdownMenuTrigger>
+          <DropdownMenuContent>
+            <DropdownMenuSub>
+              <DropdownMenuSubTrigger>Model</DropdownMenuSubTrigger>
+              <DropdownMenuSubContent>
+                <DropdownMenuItem>Sonnet</DropdownMenuItem>
+              </DropdownMenuSubContent>
+            </DropdownMenuSub>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>,
+    );
+    screen.getByRole('button', { name: 'Settings' }).focus();
+    await userEvent.keyboard('{Enter}');
+    await expect.element(screen.getByRole('menuitem', { name: 'Model' })).toHaveFocus();
+    const pageScrolled = vi.fn();
+    document.addEventListener('scroll', pageScrolled);
+    onTestFinished(() => document.removeEventListener('scroll', pageScrolled));
+
+    await userEvent.keyboard('{ArrowRight}');
+    await expect.element(screen.getByRole('menuitem', { name: 'Sonnet' })).toHaveFocus();
+    await settleAnimations();
+
+    expect(pageScrolled).not.toHaveBeenCalled();
   });
 });

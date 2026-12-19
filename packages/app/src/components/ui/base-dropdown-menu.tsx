@@ -59,6 +59,7 @@ function DropdownMenuContent({
     >
       <MenuPrimitive.Positioner
         className="isolate z-50 outline-none"
+        positionMethod="fixed"
         align={align}
         alignOffset={alignOffset}
         side={side}
