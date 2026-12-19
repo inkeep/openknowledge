@@ -54,8 +54,9 @@ export function useHostedWorkspaceInbox(): HostedWorkspaceInbox | null {
       brainId ?? '',
     ),
   );
-  useNotificationsLive(active ? source : null);
-  const inShell = use(AppHeaderHostContext) !== null;
+  const host = use(AppHeaderHostContext);
+  useNotificationsLive(active && host?.liveInboxAccountId !== accountId ? source : null);
+  const inShell = host !== null;
   const workspaceId = enteredWorkspaceId ?? workspace.data ?? null;
   const counted = useQuery(
     unreadCountOptions(active && !inShell && workspaceId !== null ? source : null, workspaceId),

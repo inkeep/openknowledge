@@ -22,11 +22,10 @@ import { useVisibleEditorForDoc } from '@/editor/active-editor';
 import { useDocumentContext } from '@/editor/DocumentContext';
 import { useControlPlane } from '@/lib/brain-capabilities';
 import { BRAIN_SETUP_STARTS_MESSAGE } from '@/lib/cloud-connection-copy';
-import { useResourceQuery } from '@/lib/data/resource';
 import { ResourceError } from '@/lib/data/resource-error';
 import { lazyWithPreload } from '@/lib/lazy-with-preload';
 import { usePresentedPendingBrain } from '@/lib/pending-brain-presentation';
-import { type ShareBrainRead, shareBrain } from '@/lib/share/share-reads';
+import { type ShareBrainRead, useShareBrain } from '@/lib/share/share-reads';
 import { useSingleFileMode } from '@/lib/single-file-mode';
 import { CommentsAccessNotice } from './CommentsAccessNotice';
 import { CommentsAwaitingDocument, useAwaitingRemovals } from './CommentsAwaitingDocument';
@@ -234,7 +233,7 @@ export function CommentsTab({
   );
   const synced = useCommentDocumentSynced(docId === null ? commentProvider : null);
   const settingUp = usePresentedPendingBrain() !== null;
-  const access = useResourceQuery(shareBrain, {
+  const access = useShareBrain({
     enabled: served === 'served' && cloud && principalState.kind === 'known' && !settingUp,
   });
   const [tracker] = useState(trackCommentsPanel);

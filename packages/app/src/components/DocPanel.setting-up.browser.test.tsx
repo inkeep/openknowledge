@@ -13,13 +13,12 @@ import {
 } from '@/lib/brain-capabilities';
 import { initializeBrainScope, switchBrainScope } from '@/lib/brain-scope';
 import { queryClient } from '@/lib/data/query-client';
-import { loadResource } from '@/lib/data/resource';
 import { presentPendingBrain } from '@/lib/pending-brain-presentation';
 import {
   __resetServerCapabilitiesStoreForTests,
   setAdvertisedServerCapabilities,
 } from '@/lib/server-capabilities-store';
-import { shareBrain } from '@/lib/share/share-reads';
+import { loadShareBrain } from '@/lib/share/share-reads';
 import { brainApiRoute } from '@/test-utils/brain-api-fetch.test-helper';
 import {
   documentIdOf,
@@ -296,7 +295,7 @@ describe('the right pane while a new Brain is being set up', () => {
     expect(permissionReads).toBe(0);
   });
   test('Comments still waits for setup when the Brain’s setting-up permissions were already read', async () => {
-    await loadResource(shareBrain, {});
+    await loadShareBrain();
     expect(permissionReads).toBe(1);
 
     renderPanel('comments');

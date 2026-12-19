@@ -288,6 +288,20 @@ export function getBrowserBrainId(): string | null {
   return browserBrainId;
 }
 
+export function isKnownCloudEditor(): boolean {
+  if (!isCloudHost()) return false;
+  const principal = getBrowserBrainPrincipalReply();
+  return (
+    principal !== null &&
+    brainCan(principal.capabilities, 'edit') &&
+    getBrowserBrainEditAccess().kind === 'editable'
+  );
+}
+
+export function useIsKnownCloudEditor(): boolean {
+  return useSyncExternalStore(subscribeBrowserBrain, isKnownCloudEditor, () => false);
+}
+
 export function useBrowserBrainId(): string | null {
   return useSyncExternalStore(subscribeBrowserBrain, getBrowserBrainId, getBrowserBrainId);
 }

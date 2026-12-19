@@ -44,7 +44,7 @@ import {
 } from '@/lib/data/settings-reads';
 import type { SettingsWriteClients } from '@/lib/data/settings-write';
 import { unpublishOutcomeOf } from '@/lib/publish/unpublish-outcome';
-import { documentAccess, shareBrain } from '@/lib/share/share-reads';
+import { documentAccess, shareBrain, shareBrainWithUsage } from '@/lib/share/share-reads';
 
 type BrainScope = SettingsLayerScope<'project'>;
 type SitePages = PublicApiOutputs['brains']['site']['pages'];
@@ -359,6 +359,7 @@ export const brainAudienceChange: BrainActionDefinition<BrainAudienceChange> = {
     ...brainPeopleReads(scope),
     resourceFamilyKey(documentAccess),
     resourceFamilyKey(shareBrain),
+    resourceFamilyKey(shareBrainWithUsage),
   ],
   landed: async (reads, { audience }) => (await reads.brain())?.audience === audience,
 };

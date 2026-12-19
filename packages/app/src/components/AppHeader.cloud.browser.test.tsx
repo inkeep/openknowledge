@@ -38,6 +38,7 @@ import { SingleFileModeProvider } from '@/lib/single-file-mode';
 import {
   brainWorkspaceOptions,
   markNotificationsRead,
+  NOTIFICATIONS_READ_CHANNEL,
   notificationKeys,
 } from '@/notifications/notification-queries';
 import {
@@ -247,6 +248,33 @@ function renderShellHeader(path: string) {
 }
 
 describe('AppHeader in a Cloud brain', () => {
+  test('reading in another tab refreshes the shell and editor counts once', async () => {
+    const api = renderShellHeader('/acme/notes');
+    await screen.findByRole('button', { name: 'Inbox (1 unread)' });
+    await waitForEditorWorkspace();
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    const before = api.countRequests.length;
+    const otherTab = new BroadcastChannel(NOTIFICATIONS_READ_CHANNEL);
+    onTestFinished(() => otherTab.close());
+    api.items = [];
+    otherTab.postMessage({ accountId: SETTINGS_API_ACCOUNT.id, tab: 'other' });
+    await screen.findByRole('button', { name: 'Inbox' });
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    const refreshed = api.countRequests.slice(before).map((request) => request.workspaceId);
+    expect(refreshed.sort()).toEqual([null, WORKSPACE_ID]);
+  });
+
+  test('an unlisted brain keeps inbox updates live when the shell has no bell', async () => {
+    renderShellHeader('/unlisted/notes');
+    await waitForEditorWorkspace();
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    expect(screen.queryByTestId('notification-bell')).toBeNull();
+    const key = notificationKeys(SETTINGS_API_ACCOUNT.id).unreadCounts(WORKSPACE_ID);
+    queryClient.setQueryData(key, { total: 1, workspace: 1 });
+    act(() => emitDocumentsChanged(['notifications']));
+    expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true);
+  });
+
   test('the shell and editor share one workspace unread count on open and live refresh', async () => {
     const api = renderShellHeader('/acme/notes');
     await screen.findByTestId('presence-bar');

@@ -14,9 +14,8 @@ import { getBrainDataPath, getBrainScopeGeneration, switchBrainScope } from '@/l
 import { installClients } from '@/lib/data/clients/installed-clients';
 import { createWebClients, pageCloudServer } from '@/lib/data/clients/web-clients';
 import { queryClient } from '@/lib/data/query-client';
-import { useResourceQuery } from '@/lib/data/resource';
 import { bindPageAccount, resetPageAccountForTests } from '@/lib/page-account';
-import { shareBrain } from '@/lib/share/share-reads';
+import { useShareBrain } from '@/lib/share/share-reads';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { BrainAccessBoundary } from './BrainAccessBoundary';
 import { type BrainAccessClassification, pendingBrainAccess } from './brain-access';
@@ -143,7 +142,7 @@ test('when the Brain is ready, the same surface stays mounted and keeps what is 
 });
 
 function CommentPermission() {
-  const read = useResourceQuery(shareBrain, {});
+  const read = useShareBrain({ enabled: true });
   if (read.data === undefined) return <p>Unread</p>;
   return (
     <p>

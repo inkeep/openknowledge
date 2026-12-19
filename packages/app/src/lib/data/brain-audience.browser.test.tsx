@@ -21,10 +21,9 @@ import {
 } from '@/components/share/share-api.test-helper';
 import { bindBrowserBrainPrincipal, setBrowserBrainId } from '@/lib/brain-capabilities';
 import { initializeBrainScope } from '@/lib/brain-scope';
-import { shareAccountClients, shareBrain } from '@/lib/share/share-reads';
+import { loadShareBrain, shareAccountClients } from '@/lib/share/share-reads';
 import { brainActionOptions, brainAudienceChange } from './brain-actions';
 import { queryClient } from './query-client';
-import { loadResource } from './resource';
 import type { SettingsLayerScope } from './settings-keys';
 
 vi.mock('@/editor/DocumentContext', () => ({
@@ -201,6 +200,6 @@ for (const scenario of scenarios) {
           null,
       ).toBe(target === 'restricted'),
     );
-    expect(await loadResource(shareBrain, {})).toMatchObject({ audience: target });
+    expect(await loadShareBrain()).toMatchObject({ audience: target });
   });
 }

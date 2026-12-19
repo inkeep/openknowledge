@@ -18,6 +18,7 @@ export interface AppHeaderHost {
   readonly joinAction: ReactNode;
   readonly actions: ReactNode;
   readonly actionsUnread: number;
+  readonly liveInboxAccountId?: string;
   readonly claimActions: () => () => void;
 }
 

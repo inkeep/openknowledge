@@ -15,9 +15,9 @@ import { TooltipProvider } from '@/components/ui/base-tooltip';
 import { setBrowserBrainId } from '@/lib/brain-capabilities';
 import { getBrainScope, initializeBrainScope, switchBrainScope } from '@/lib/brain-scope';
 import { queryClient } from '@/lib/data/query-client';
-import { invalidateResource, loadResource } from '@/lib/data/resource';
+import { invalidateResource } from '@/lib/data/resource';
 import type { SiteFailureReason, SitePage, SiteResult, SiteSnapshot } from '@/lib/publish/site-api';
-import { shareBrain } from '@/lib/share/share-reads';
+import { loadShareBrain, shareBrain } from '@/lib/share/share-reads';
 import { type Notice, type NoticeTone, type ToastId, toast } from '@/lib/toast';
 import { publicApiError } from '@/test-utils/brain-api-fetch.test-helper';
 import { renderedMessageText } from '@/test-utils/rendered-message.test-helper';
@@ -1039,7 +1039,7 @@ describe('a member who is not a brain Owner', () => {
     await openPublishTab();
     expect(await screen.findByRole('button', { name: 'Publish changes' })).toBeVisible();
     expect(screen.getByRole('button', { name: 'Unpublish' })).toBeVisible();
-    expect(await loadResource(shareBrain, {})).toMatchObject({
+    expect(await loadShareBrain()).toMatchObject({
       capabilities: expect.objectContaining({ delete: { allowed: true, reasons: [] } }),
     });
 
@@ -1048,7 +1048,7 @@ describe('a member who is not a brain Owner', () => {
       vi.fn(fakeShareApi({ role: 'editor', audience: 'restricted', access: [] }).fetch),
     );
     await invalidateResource(shareBrain);
-    expect(await loadResource(shareBrain, {})).toMatchObject({
+    expect(await loadShareBrain()).toMatchObject({
       capabilities: expect.objectContaining({
         delete: { allowed: false, reasons: ['insufficient_role'] },
       }),
@@ -1095,7 +1095,7 @@ describe('a member who is not a brain Owner', () => {
       vi.fn(fakeShareApi({ role: 'editor', audience: 'restricted', access: [] }).fetch),
     );
     await invalidateResource(shareBrain);
-    expect(await loadResource(shareBrain, {})).toMatchObject({
+    expect(await loadShareBrain()).toMatchObject({
       capabilities: expect.objectContaining({
         delete: { allowed: false, reasons: ['insufficient_role'] },
       }),
@@ -1142,7 +1142,7 @@ describe('a member who is not a brain Owner', () => {
       await act(async () => {
         await invalidateResource(shareBrain);
       });
-      expect(await loadResource(shareBrain, {})).toMatchObject({
+      expect(await loadShareBrain()).toMatchObject({
         capabilities: expect.objectContaining({
           delete: { allowed: false, reasons: ['insufficient_role'] },
         }),

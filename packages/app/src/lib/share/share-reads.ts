@@ -16,7 +16,12 @@ import {
 } from '@inkeep/openknowledge-core/public-api';
 import type { QueryKey } from '@tanstack/react-query';
 import { connectBrainApi } from '@/lib/brain-api-support';
-import { getBrowserBrainPrincipal, publicApiBrainId } from '@/lib/brain-capabilities';
+import {
+  getBrowserBrainPrincipal,
+  isKnownCloudEditor,
+  publicApiBrainId,
+  useIsKnownCloudEditor,
+} from '@/lib/brain-capabilities';
 import { APP_CONNECTION_TYPE } from '@/lib/client-version';
 import type { CloudBrainRef } from '@/lib/data/clients/clients';
 import { configuredClients } from '@/lib/data/clients/installed-clients';
@@ -27,7 +32,13 @@ import { retryAfterOf, v1Failure } from '@/lib/data/sources';
 import { pageAccountId } from '@/lib/page-account';
 import { connectPublicApi } from '@/lib/public-api-client';
 import { warnUnreadablePublicApiResponse } from '@/lib/public-api-failure';
-import { defineResource, loadResource, type ResourceFetchContext, seconds } from '../data/resource';
+import {
+  defineResource,
+  loadResource,
+  type ResourceFetchContext,
+  seconds,
+  useResourceQuery,
+} from '../data/resource';
 import { ResourceError } from '../data/resource-error';
 
 type DocumentAccessRead = PublicApiOutputs['brains']['documents']['access']['list'];
@@ -196,7 +207,7 @@ export const documentInvitations = defineResource({
   channels: ['project-authorization'],
   fetch: async (context, documentId: string): Promise<readonly PendingFileInvitation[]> => {
     const brainId = currentBrainId();
-    const brain = await loadResource(shareBrain, {});
+    const brain = await loadShareBrain();
     if (brain === undefined)
       throw new ResourceError('No Cloud brain is open', { status: null, source: 'client' });
     return accountRead(context, 'workspaces.invitations.list', async (api, signal) => {
@@ -215,21 +226,43 @@ export const documentInvitations = defineResource({
   },
 });
 
+function readShareBrain(
+  context: ResourceFetchContext,
+  includeUsage: boolean,
+): Promise<ShareBrainRead> {
+  const brainId = currentBrainId();
+  return accountRead(context, 'brains.get', (api, signal) =>
+    api.brains
+      .get(includeUsage ? { brainId, includeUsage } : { brainId }, { signal })
+      .then((brain) => decodedShareBrain(onlyCloudBrain(brain))),
+  );
+}
+
 export const shareBrain = defineResource({
   name: 'share-project',
   version: 1,
   scope: 'project',
   fresh: seconds(60),
   channels: ['project-authorization'],
-  fetch: (context): Promise<ShareBrainRead> => {
-    const brainId = currentBrainId();
-    return accountRead(context, 'brains.get', (api, signal) =>
-      api.brains
-        .get({ brainId }, { signal })
-        .then((brain) => decodedShareBrain(onlyCloudBrain(brain))),
-    );
-  },
+  fetch: (context) => readShareBrain(context, false),
 });
+
+export const shareBrainWithUsage = defineResource({
+  name: 'share-project-with-usage',
+  version: 1,
+  scope: 'project',
+  fresh: seconds(60),
+  channels: ['project-authorization', 'capacity'],
+  fetch: (context) => readShareBrain(context, true),
+});
+
+export function useShareBrain({ enabled }: { readonly enabled: boolean }) {
+  return useResourceQuery(useIsKnownCloudEditor() ? shareBrainWithUsage : shareBrain, { enabled });
+}
+
+export function loadShareBrain() {
+  return loadResource(isKnownCloudEditor() ? shareBrainWithUsage : shareBrain, {});
+}
 
 function decodedShareBrain(brain: CloudBrain): ShareBrainRead {
   const capabilities = BrainCapabilitiesSchema.safeParse(brain.capabilities);

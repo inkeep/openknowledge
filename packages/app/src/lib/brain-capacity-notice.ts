@@ -1,17 +1,10 @@
 import type { MeasureUsage } from '@inkeep/openknowledge-core/public-api';
-import { useEffect, useSyncExternalStore } from 'react';
-import {
-  brainCan,
-  getBrowserBrainEditAccess,
-  getBrowserBrainPrincipalReply,
-  isCloudHost,
-  publicApiBrainId,
-  subscribeBrowserBrain,
-} from '@/lib/brain-capabilities';
+import { useEffect } from 'react';
+import { publicApiBrainId, useIsKnownCloudEditor } from '@/lib/brain-capabilities';
 import { forgetBrainCapacityWarningDismissal } from '@/lib/brain-capacity-dismissal';
 import { useBrainStorageFull } from '@/lib/brain-storage-store';
-import { defineResource, useResource } from '@/lib/data/resource';
-import { v1 } from '@/lib/data/sources';
+import { useResource } from '@/lib/data/resource';
+import { shareBrainWithUsage } from '@/lib/share/share-reads';
 
 export type CapacityNotice =
   | { readonly kind: 'warning'; readonly percent: number }
@@ -32,36 +25,12 @@ export function capacityNotice(
   return { kind: 'warning', percent: capacityPercent(database.used, database.limit) };
 }
 
-const brainUsage = defineResource({
-  name: 'brain-usage',
-  version: 2,
-  scope: 'account',
-  channels: ['capacity'],
-  source: v1(
-    (api) => api.brains.get,
-    (_connection, brainId: string) => ({ brainId, includeUsage: true }),
-  ),
-});
-
-function isKnownCloudEditor(): boolean {
-  if (!isCloudHost()) return false;
-  const principal = getBrowserBrainPrincipalReply();
-  return (
-    principal !== null &&
-    brainCan(principal.capabilities, 'edit') &&
-    getBrowserBrainEditAccess().kind === 'editable'
-  );
-}
-
-function useIsKnownCloudEditor(): boolean {
-  return useSyncExternalStore(subscribeBrowserBrain, isKnownCloudEditor, () => false);
-}
-
 export function useBrainCapacityNotice(): CapacityNotice | null {
   const editor = useIsKnownCloudEditor();
   const refusedForStorage = useBrainStorageFull();
-  const brainId = publicApiBrainId();
-  const brain = useResource(brainUsage, { enabled: editor && brainId !== null }, brainId ?? '');
+  const brain = useResource(shareBrainWithUsage, {
+    enabled: editor && publicApiBrainId() !== null,
+  });
   const database = brain?.kind === 'cloud' ? brain.usage?.databaseStorage : undefined;
   const answered = editor ? database?.status : undefined;
   useEffect(() => {

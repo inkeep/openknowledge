@@ -11,7 +11,12 @@ import { copyLinkWithToast } from './copy-text-with-toast';
 import type { CloudBrainRef } from './data/clients/clients';
 import { loadResource, useResource, useResourceQuery } from './data/resource';
 import { hashFromDocOrArtifactName, hashFromDocPath } from './doc-hash';
-import { loadCloudBrainShareAddress, shareBrain, shareWorkspaces } from './share/share-reads';
+import {
+  loadCloudBrainShareAddress,
+  loadShareBrain,
+  shareWorkspaces,
+  useShareBrain,
+} from './share/share-reads';
 
 export interface BrainAddress {
   readonly workspace: string;
@@ -43,7 +48,7 @@ function browserBrainAddress(
 
 export function useDocumentLinkAddress(): BrainAddress | null {
   const desktop = desktopCloudBrain() !== null;
-  const brain = useResource(shareBrain, { enabled: desktop });
+  const brain = useShareBrain({ enabled: desktop }).data;
   const workspaces = useResource(shareWorkspaces, { enabled: desktop });
   const path = getBrainScope().brainPath;
   const access = usePresentedBrainAccessAt(path);
@@ -52,7 +57,7 @@ export function useDocumentLinkAddress(): BrainAddress | null {
 
 export function useDocumentLinkAddressPending(): boolean {
   const desktop = desktopCloudBrain() !== null;
-  const brain = useResourceQuery(shareBrain, { enabled: desktop });
+  const brain = useShareBrain({ enabled: desktop });
   const workspaces = useResourceQuery(shareWorkspaces, { enabled: desktop });
   return desktop && (brain.isPending || workspaces.isPending);
 }
@@ -61,7 +66,7 @@ export async function loadDocumentLinkAddress(): Promise<BrainAddress | null> {
   if (desktopCloudBrain() === null) return null;
   try {
     const [brain, workspaces] = await Promise.all([
-      loadResource(shareBrain, {}),
+      loadShareBrain(),
       loadResource(shareWorkspaces, {}),
     ]);
     return brainAddressOf(brain, workspaces);

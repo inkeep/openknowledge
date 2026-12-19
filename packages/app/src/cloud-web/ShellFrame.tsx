@@ -305,6 +305,7 @@ function ShellLayout({ desktopWindow }: { desktopWindow: boolean }) {
     joinAction: actionsInPage && joinOffered ? <ShellJoinWorkspaceButton /> : null,
     actions: actionsInPage ? <ShellTopBarActions /> : null,
     actionsUnread: bell?.unread ?? 0,
+    liveInboxAccountId: bell?.accountId,
     claimActions,
   };
 

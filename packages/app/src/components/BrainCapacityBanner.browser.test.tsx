@@ -40,6 +40,7 @@ import {
 import { brainUsageAt } from '@/lib/brain-usage.test-helper';
 import { queryClient } from '@/lib/data/query-client';
 import { invalidateChannelResources } from '@/lib/data/resource';
+import { loadShareBrain, useShareBrain } from '@/lib/share/share-reads';
 import { bindSystemChannel, type SystemChannelBinding } from '@/lib/system-channel-liveness';
 import { BrainSettingsOpenerContext, type OpenBrainSettings } from '@/settings/open-brain-settings';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
@@ -547,6 +548,58 @@ describe('dismissing the warning', () => {
 });
 
 describe('keeping the banner current', () => {
+  function ShareAudience() {
+    const brain = useShareBrain({ enabled: true });
+    return <span>{brain.data?.audience}</span>;
+  }
+
+  function renderWithShare() {
+    renderBanner(
+      <>
+        <ShareAudience />
+        <BrainCapacityBanner />
+      </>,
+    );
+  }
+
+  test('Share and the capacity banner use one brain read on open and one on resync', async () => {
+    serve(brainRead(8.5 * GB));
+    openBrainAs('editor');
+    renderWithShare();
+    await screen.findByText('team');
+    await screen.findByTestId(WARNING);
+    await settleQueries();
+    await loadShareBrain();
+    const readsOnOpen = fetchMock.mock.calls.length;
+
+    serve(brainRead(9.6 * GB));
+    act(() => invalidateChannelResources(['capacity', 'project-authorization']));
+    await screen.findByTestId(FULL);
+    await settleQueries();
+    expect([readsOnOpen, fetchMock.mock.calls.length - readsOnOpen]).toEqual([1, 1]);
+    expect(usageReads()).toBe(2);
+  });
+
+  test('a viewer reads no storage, even on a capacity signal, until they become an editor', async () => {
+    serve(brainRead(8.5 * GB));
+    const viewer = brainPrincipalFor('viewer');
+    openCloudBrainWith(BRAIN_ID, viewer);
+    renderWithShare();
+    await screen.findByText('team');
+    await settleQueries();
+    const readsAsViewer = fetchMock.mock.calls.length;
+
+    signalCapacity();
+    await settleQueries();
+    expect([fetchMock.mock.calls.length, usageReads()]).toEqual([readsAsViewer, 0]);
+
+    act(() => {
+      bindBrowserBrainPrincipal(brainPrincipalFor('editor', viewer.id));
+    });
+    await screen.findByTestId(WARNING);
+    expect(usageReads()).toBe(1);
+  });
+
   test('a capacity signal re-reads usage once and updates the banner, and other signals do not', async () => {
     serve(brainRead(8.5 * GB));
     openBrainAs('editor');

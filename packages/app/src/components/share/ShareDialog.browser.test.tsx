@@ -35,12 +35,8 @@ import { setBrowserBrainId } from '@/lib/brain-capabilities';
 import { initializeBrainScope } from '@/lib/brain-scope';
 import { brainSettingsSearch } from '@/lib/brain-settings-address';
 import { queryClient, refreshReads } from '@/lib/data/query-client';
-import {
-  invalidateChannelResources,
-  resourceFamilyKey,
-  useResourceQuery,
-} from '@/lib/data/resource';
-import { documentAccess, shareBrain } from '@/lib/share/share-reads';
+import { invalidateChannelResources, resourceFamilyKey } from '@/lib/data/resource';
+import { documentAccess, useShareBrain } from '@/lib/share/share-reads';
 import { type Notice, type NoticeTone, toast } from '@/lib/toast';
 import spanishCatalog from '@/locales/es/messages.json';
 import { publicApiError } from '@/test-utils/brain-api-fetch.test-helper';
@@ -159,7 +155,7 @@ async function renderShare(
   vi.stubGlobal('fetch', vi.fn(fake.fetch));
   window.history.pushState(null, '', path);
   function BrainReadDone() {
-    const brain = useResourceQuery(shareBrain, {});
+    const brain = useShareBrain({ enabled: true });
     return brain.data === undefined ? null : <span data-testid="project-read-done" />;
   }
   render(

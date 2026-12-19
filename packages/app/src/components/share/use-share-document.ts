@@ -30,8 +30,8 @@ import {
   documentAccess,
   documentInvitations,
   shareAccountClients,
-  shareBrain,
   shareWorkspaces,
+  useShareBrain,
 } from '@/lib/share/share-reads';
 import { useStudioPaths } from '@/lib/studio-doc-views';
 import {
@@ -48,7 +48,7 @@ export function useShareDocument(documentPath: string | null, provider: Hocuspoc
   const documentId = useCommentDocumentId(provider);
   const [dialog, sendDialog] = useReducer(transitionShareDialog, CLOSED_SHARE_DIALOG);
   const settingUp = usePresentedPendingBrain() !== null;
-  const brain = useResourceQuery(shareBrain, { enabled: documentPath !== null && !settingUp });
+  const brain = useShareBrain({ enabled: documentPath !== null && !settingUp });
   const linkAddress = useDocumentLinkAddress();
   const linkAddressPending = useDocumentLinkAddressPending();
   const file = useFileAccess();

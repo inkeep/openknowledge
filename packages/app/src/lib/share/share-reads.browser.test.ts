@@ -14,7 +14,7 @@ import { queryClient } from '@/lib/data/query-client';
 import { loadResource } from '@/lib/data/resource';
 import { settingsKeys } from '@/lib/data/settings-keys';
 import { bindPageAccount, resetPageAccountForTests } from '@/lib/page-account';
-import { documentAccess, shareBrain } from './share-reads';
+import { documentAccess, loadShareBrain } from './share-reads';
 
 const BRAIN_ID = '12345678-1234-4234-8234-123456789012';
 const ACCOUNT_ID = 'account-ada';
@@ -75,20 +75,14 @@ describe('the brain read the share and publish surfaces decide rights from', () 
   it("is the brain's own answer, even when the page holds a brain read that grants more", async () => {
     queryClient.setQueryData(settingsKeys(ACCOUNT_ID).brain(BRAIN_ID), brain('owner'));
 
-    expect(
-      can(
-        readBrainCapabilities((await loadResource(shareBrain, {}))?.capabilities ?? {}),
-        'delete',
-      ),
-    ).toBe(false);
+    expect(can(readBrainCapabilities((await loadShareBrain())?.capabilities ?? {}), 'delete')).toBe(
+      false,
+    );
     expect(brainReads()).toBe(1);
   });
 
   it('shares one brain read between concurrent consumers', async () => {
-    const [shared, concurrent] = await Promise.all([
-      loadResource(shareBrain, {}),
-      loadResource(shareBrain, {}),
-    ]);
+    const [shared, concurrent] = await Promise.all([loadShareBrain(), loadShareBrain()]);
 
     expect(can(readBrainCapabilities(shared?.capabilities ?? {}), 'delete')).toBe(false);
     expect(can(readBrainCapabilities(concurrent?.capabilities ?? {}), 'delete')).toBe(false);
@@ -98,12 +92,9 @@ describe('the brain read the share and publish surfaces decide rights from', () 
   it('answers an owner permission from the shared brain read', async () => {
     fetchMock.mockImplementation(async () => Response.json(brain('owner')));
 
-    expect(
-      can(
-        readBrainCapabilities((await loadResource(shareBrain, {}))?.capabilities ?? {}),
-        'delete',
-      ),
-    ).toBe(true);
+    expect(can(readBrainCapabilities((await loadShareBrain())?.capabilities ?? {}), 'delete')).toBe(
+      true,
+    );
     expect(brainReads()).toBe(1);
   });
 
@@ -123,7 +114,7 @@ describe('the brain read the share and publish surfaces decide rights from', () 
       onTestFinished(() => warn.mockRestore());
       fetchMock.mockImplementation(async () => Response.json({ ...brain('owner'), capabilities }));
 
-      const read = await loadResource(shareBrain, {});
+      const read = await loadShareBrain();
 
       expect(read).toMatchObject({
         workspaceId: 'test-workspace',
