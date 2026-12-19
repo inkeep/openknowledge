@@ -908,7 +908,7 @@ const KEYBOARD_SHORTCUT_DEFINITIONS = [
     scope: msg`Source editor`,
     bindings: [
       { mac: '⌘ /', windowsLinux: 'Ctrl /' },
-      { mac: 'Shift Alt A', windowsLinux: 'Shift Alt A' },
+      { mac: '⌃⇧ A', windowsLinux: 'Shift Alt A' },
     ],
   },
   {

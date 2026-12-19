@@ -18,7 +18,7 @@ const configuration = JSON.stringify({
   documentDownloadType: 'none',
   agent: { disabled: true },
   mcp: { disabled: true },
-  customCss: `.scalar-app .generate-sdk-button, .scalar-app .selected-client-action { display: none; }${API_DOCS_LAYOUT_CSS}`,
+  customCss: API_DOCS_LAYOUT_CSS,
 });
 const page = `<!doctype html>
 <html lang="en">

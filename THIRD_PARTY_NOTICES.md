@@ -10423,12 +10423,12 @@ Homepage: https://github.com/braintree/sanitize-url#readme
 
 Copyright (c) 2017 Braintree
 
-### `@codemirror/autocomplete@6.20.3`
+### `@codemirror/autocomplete@6.20.4`
 Homepage: https://code.haverbeke.berlin/codemirror/autocomplete
 
 Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
 
-### `@codemirror/commands@6.10.4`
+### `@codemirror/commands@6.11.2`
 Homepage: https://code.haverbeke.berlin/codemirror/commands
 
 Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
@@ -10438,8 +10438,8 @@ Homepage: https://github.com/codemirror/lang-css
 
 Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
 
-### `@codemirror/lang-html@6.4.11`
-Homepage: https://github.com/codemirror/lang-html
+### `@codemirror/lang-html@6.4.12`
+Homepage: https://code.haverbeke.berlin/codemirror/lang-html
 
 Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
 
@@ -10453,8 +10453,8 @@ Homepage: https://github.com/codemirror/lang-json
 
 Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
 
-### `@codemirror/lang-markdown@6.5.0`
-Homepage: https://github.com/codemirror/lang-markdown
+### `@codemirror/lang-markdown@6.5.3`
+Homepage: https://code.haverbeke.berlin/codemirror/lang-markdown
 
 Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
 
@@ -10468,37 +10468,42 @@ Homepage: https://github.com/codemirror/lang-rust
 
 Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
 
-### `@codemirror/lang-yaml@6.1.3`
-Homepage: https://github.com/codemirror/lang-yaml
+### `@codemirror/lang-yaml@6.1.4`
+Homepage: https://code.haverbeke.berlin/codemirror/lang-yaml
 
 Copyright (C) 2024 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
 
-### `@codemirror/language@6.12.4`
+### `@codemirror/language@6.13.1`
 Homepage: https://code.haverbeke.berlin/codemirror/language
 
 Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
 
-### `@codemirror/legacy-modes@6.5.3`
+### `@codemirror/legacy-modes@6.5.5`
 Homepage: https://code.haverbeke.berlin/codemirror/legacy-modes
 
 Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
 
-### `@codemirror/lint@6.9.7`
+### `@codemirror/lint@6.9.8`
 Homepage: https://code.haverbeke.berlin/codemirror/lint
 
 Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
 
-### `@codemirror/search@6.7.1`
+### `@codemirror/search@6.7.3`
 Homepage: https://code.haverbeke.berlin/codemirror/search
 
 Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
 
-### `@codemirror/state@6.7.1`
+### `@codemirror/state@6.7.6`
 Homepage: https://code.haverbeke.berlin/codemirror/state
 
 Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
 
-### `@codemirror/view@6.43.3`
+### `@codemirror/streamparser@6.0.0`
+Homepage: https://code.haverbeke.berlin/codemirror/streamparser
+
+Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
+
+### `@codemirror/view@6.44.3`
 Homepage: https://code.haverbeke.berlin/codemirror/view
 
 Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
@@ -10746,28 +10751,28 @@ Homepage: https://github.com/martinheidegger/ip-codec#readme
 
 Copyright (c) 2021 Martin Heidegger
 
-### `@lezer/common@1.5.2`
-Homepage: https://github.com/lezer-parser/common
+### `@lezer/common@1.5.7`
+Homepage: https://code.haverbeke.berlin/lezer/common
 
 Copyright (C) 2018 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
 
-### `@lezer/css@1.3.4`
+### `@lezer/css@1.3.9`
 Homepage: https://code.haverbeke.berlin/lezer/css
 
 Copyright (C) 2018 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
 
-### `@lezer/highlight@1.2.3`
-Homepage: https://github.com/lezer-parser/highlight
+### `@lezer/highlight@1.2.5`
+Homepage: https://code.haverbeke.berlin/lezer/highlight
 
 Copyright (C) 2018 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
 
-### `@lezer/html@1.3.13`
-Homepage: https://github.com/lezer-parser/html
+### `@lezer/html@1.3.14`
+Homepage: https://code.haverbeke.berlin/lezer/html
 
 Copyright (C) 2018 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
 
-### `@lezer/javascript@1.5.4`
-Homepage: https://github.com/lezer-parser/javascript
+### `@lezer/javascript@1.5.8`
+Homepage: https://code.haverbeke.berlin/lezer/javascript
 
 Copyright (C) 2018 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
 
@@ -10776,28 +10781,28 @@ Homepage: https://github.com/lezer-parser/json
 
 Copyright (C) 2020 by Marijn Haverbeke <marijn@haverbeke.berlin>, Arun Srinivasan <rulfzid@gmail.com>, and others
 
-### `@lezer/lr@1.4.10`
+### `@lezer/lr@1.4.14`
 Homepage: https://code.haverbeke.berlin/lezer/lr
 
 Copyright (C) 2018 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
 
-### `@lezer/markdown@1.7.1`
+### `@lezer/markdown@1.8.3`
 Homepage: https://code.haverbeke.berlin/lezer/markdown
 
 Copyright (C) 2020 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
 
-### `@lezer/python@1.1.19`
+### `@lezer/python@1.1.22`
 Homepage: https://code.haverbeke.berlin/lezer/python
 
 Copyright (C) 2020 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
 
-### `@lezer/rust@1.0.2`
-Homepage: https://github.com/lezer-parser/rust
+### `@lezer/rust@1.0.3`
+Homepage: https://code.haverbeke.berlin/lezer/rust
 
 Copyright (C) 2018 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
 
-### `@lezer/yaml@1.0.4`
-Homepage: https://github.com/lezer-parser/yaml
+### `@lezer/yaml@1.1.0`
+Homepage: https://code.haverbeke.berlin/lezer/yaml
 
 Copyright (C) 2024 by Marijn Haverbeke <marijnh@gmail.com> and others
 
@@ -10841,7 +10846,7 @@ Homepage: https://lingui.dev
 
 Copyright (c) 2017-2022 Tomáš Ehrlich, (c) 2022-2023 Crowdin.
 
-### `@marijn/find-cluster-break@1.0.3`
+### `@marijn/find-cluster-break@1.0.4`
 Homepage: https://code.haverbeke.berlin/marijn/find-cluster-break
 
 Copyright (C) 2024 by Marijn Haverbeke <marijn@haverbeke.berlin>
@@ -16108,8 +16113,8 @@ Homepage: https://github.com/Borewit/strtok3
 
 Copyright © 2026 Borewit
 
-### `style-mod@4.1.3`
-Homepage: https://github.com/marijnh/style-mod
+### `style-mod@4.1.5`
+Homepage: https://code.haverbeke.berlin/marijn/style-mod
 
 Copyright (C) 2018 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
 
@@ -16671,7 +16676,7 @@ Homepage: https://github.com/NaturalIntelligence/xml-naming
 
 Copyright (c) 2026 Natural Intelligence
 
-### `y-codemirror.next@0.3.5`
+### `y-codemirror.next@0.3.6`
 Homepage: https://github.com/yjs/y-codemirror.next#readme
 
 Copyright (c) 2024 - Kevin Jahns <kevin.jahns@protonmail.com>.

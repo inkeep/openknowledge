@@ -1,8 +1,8 @@
-const SCALAR_VERSION = '1.75.0';
+const SCALAR_VERSION = '1.84.0';
 
 export const SCALAR = {
   script: `https://cdn.jsdelivr.net/npm/@scalar/api-reference@${SCALAR_VERSION}/dist/browser/standalone.js`,
-  integrity: 'sha384-xgelKlDcc+BYp0O+ZYzFesLnWCgGpEbXVVZWNQT6WyZYygN01tbEMygnjPXb5OPI',
+  integrity: 'sha384-oruqEryU2Y5luzd58OzTqLrk0iEMpecWInwhLhWldN4wDVPCcMasIYv15/2GiN16',
 } as const;
 
 export const API_DOCS_LAYOUT_CSS = `

@@ -147,6 +147,7 @@ overrides:
   'mermaid@11': ~11.16.1
   '@slidev/client@53.0.0>mermaid': 11.16.1
   '@slidev/types@53.0.0>mermaid': 11.16.1
+  'floating-vue@5.2.2>vue': 3.5.43
   'nanoid@3': ~3.3.20
   'nanoid@4': ~5.1.16
   'nanoid@5': ~5.1.16
@@ -176,21 +177,21 @@ overrides:
   # CodeMirror is the source-mode editor core. Freezing `view` is the point of
   # this pair, for the same reason the `@tiptap/*` + `prosemirror-*` pins below
   # exist: an unpinned editor core floats on every install. `state` is pinned
-  # alongside it only to keep the pair explicit, so it carries whatever version
-  # the frozen `view` requires rather than a stale one of its own.
+  # alongside it only to keep the pair explicit, so it carries the highest version
+  # any dependant requires rather than a stale one of its own.
   #
-  # That version has a hard floor of 6.7.0. Both `@codemirror/view@6.43.3` and
-  # `@codemirror/commands@6.10.4` declare `"@codemirror/state": "^6.7.0"`, and
+  # That version has a hard floor of 6.7.6, which `@scalar/use-codemirror@0.14.21`
+  # declares. `@codemirror/view@6.44.3` declares `"@codemirror/state": "^6.7.0"`, and
   # view calls `EditorSelection.undirectionalRange`, which 6.6.0 does not define.
   # pnpm applies an out-of-range override silently, so pinning under that floor
   # throws `TypeError: undirectionalRange is not a function` at runtime on every
   # mouse-selection path (double-click word select, triple-click line select,
   # atomic-range selection filter, widget dragstart) in every CodeMirror-backed
   # surface in the app. `scripts/check-override-floors.mjs` now fails the build
-  # rather than letting that recur. When `view` is bumped, re-read its declared
-  # `@codemirror/state` range and raise this to match.
-  '@codemirror/state': 6.7.1
-  '@codemirror/view': 6.43.3
+  # rather than letting that recur. When `view` or Scalar is bumped, raise this to
+  # the highest `@codemirror/state` floor that check reports.
+  '@codemirror/state': 6.7.6
+  '@codemirror/view': 6.44.3
   # UPSTREAM(@base-ui/react@1.9.0): Direct/transitive Floating UI floors supersede the historical freeze; changes need regression coverage of Settings and CreateProjectDialog, not just the spelling-language picker.
   '@floating-ui/core': 1.8.0
   '@floating-ui/dom': 1.8.0
