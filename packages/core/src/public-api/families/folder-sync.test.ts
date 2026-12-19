@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { resourceIdFromUuid } from '../../resource-id-format.ts';
+import { createPublicApiClient } from '../client.ts';
 import { publicApiContract } from '../contract.ts';
 import { BRAIN_ACCESS_CAUSE_CODES } from '../errors/causes/brain.ts';
 import { listPublicApiProcedures } from '../procedures.ts';
@@ -295,6 +296,37 @@ test('a staging batch reads as staging even when a newer server adds the fields 
     value: { kind: 'staging', status: 'staging', pagesReceived: 1 },
   });
   expect(batchSchema['~standard'].validate(executableFields)).toHaveProperty('issues');
+});
+
+describe('the capabilities reply a folder sync client reads with full validation', () => {
+  const capabilities = (answer: unknown) =>
+    createPublicApiClient({
+      connection: { connectionType: 'cli' },
+      validation: 'full',
+      origin: 'https://cloud.test',
+      fetch: async () => Response.json(answer),
+    }).brains.folderSync.capabilities.get({ brainId: 'brn_01m7p56r9wf3jtg6dpvx1etd70' });
+  const earlier = { protocol: 1, operations: ['document_create', 'document_update'] };
+
+  test('a reply from a server that predates grouped execution reads as null', async () => {
+    await expect(capabilities(earlier)).resolves.toEqual({ ...earlier, groupedExecution: null });
+  });
+
+  test('a reply that names grouped execution and its limits parses with them', async () => {
+    const groupedExecution = {
+      operations: ['document_create'],
+      maxOperations: 48,
+      maxRequestBytes: 1_048_576,
+    };
+    await expect(capabilities({ ...earlier, groupedExecution })).resolves.toEqual({
+      ...earlier,
+      groupedExecution,
+    });
+    await expect(capabilities({ ...earlier, groupedExecution: null })).resolves.toEqual({
+      ...earlier,
+      groupedExecution: null,
+    });
+  });
 });
 
 describe('the errors each folder sync operation declares', () => {

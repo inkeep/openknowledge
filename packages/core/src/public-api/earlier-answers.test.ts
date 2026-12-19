@@ -61,6 +61,11 @@ const EARLIER_ANSWERS: readonly (readonly [string, unknown, unknown])[] = [
   ['local_me_settings_themes_replace', { scheme: {} }, { scheme: { author: null } }],
   ['brains_server_get', {}, { uploadLimits: null, trashRetentionDays: null }],
   [
+    'brains_folderSync_capabilities_get',
+    { protocol: 1, operations: [] },
+    { protocol: 1, operations: [], groupedExecution: null },
+  ],
+  [
     'brains_search',
     { items: [{ id: 'doc_1', kind: 'document' }, { kind: 'heading' }] },
     { items: [{ id: 'doc_1', kind: 'document', snippet: null }, { kind: 'heading' }] },

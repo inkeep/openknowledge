@@ -171,7 +171,7 @@
     {
       "name": "folder_sync",
       "x-displayName": "Folder sync",
-      "description": "Connect a local folder to a brain, submit batches of changes and confirm sync progress.\n\nOnly the OpenKnowledge folder sync client uses these operations. Read the protocol version from `brains_folderSync_capabilities_get`.\n\n### Manifest hash\n\nUse the same canonical JSON for page sizes, operation hashes and the complete manifest. Send the original values in requests.\n\n1. For hashing, convert each `kind` in the operation, its expectations and parent folders. Map `\"after_operation\"` to `\"afterOperation\"`, keep `\"document_mode\"` unchanged and replace underscores with hyphens in other kinds, such as `\"document-create\"` and `\"new-folder\"`.\n2. Serialize each operation as JSON with keys sorted by UTF-16 code unit and no extra whitespace. Escape strings as JavaScript’s `JSON.stringify` does: write non-ASCII characters such as `é` directly. Hash the UTF-8 bytes with SHA-256 and prefix the lowercase hexadecimal digest with `sha256:`.\n3. In `{\"operations\":[…],\"protocol\":1}`, put the operation hashes in order. Repeat step 2 on this object to get `manifestHash`.\n\n### Staging uploads\n\nOpenKnowledge Desktop stages a file for `asset_create` or `asset_update` in an open batch. Set the upload’s `target.name` to the last segment of the operation’s `path`, `size` to `content.length` and `contentType` to `content.contentType`. For `sha256`, send the 64 lowercase hex digits of `content.digest` without the `sha256:` prefix. Only the registered operation can publish the upload, through `brains_folderSync_batches_execute`.\n\nIf the target operation cannot accept the upload, the API returns `400` `BAD_REQUEST` with `field` set to `target`. Check `folderSyncStagingRefusal` before retrying.\n\n- `binding_not_found` Your account has no matching binding in this brain. Register the folder again.\n- `batch_not_found` The binding has no matching batch.\n- `operation_not_found` The batch has no matching operation.\n- `binding_revoked` The binding was replaced. Use the new binding.\n- `stale_incarnation` This binding version is out of date.\n- `batch_staging` The batch is still receiving pages. Finalize it first.\n- `batch_closed` The batch is closed and cannot publish any more changes.\n- `operation_terminal` The operation has already succeeded or failed.\n- `not_an_asset_publication` Only `asset_create` and `asset_update` accept uploads.\n- `content_mismatch` The file size, type or `sha256` differs from the registered value.\n- `name_mismatch` The filename differs from the last segment of the registered path.\n- `not_supported` This brain cannot stage folder sync uploads.\n\n### Execution and retries\n\nOnly the OpenKnowledge folder sync client can set `executable` or run `document_mode`. Other clients’ `executable` values are ignored. Their `document_mode` requests return `409` `FOLDER_SYNC_IDENTITY_REQUIRED`.\n\n- On `409` `FOLDER_SYNC_DEPENDENCY_PENDING`, check each operation in `dependsOn` with `brains_folderSync_batches_get`. If any is `refused`, stop retrying, seal the batch and review the remaining changes for a new batch. Otherwise finish pending dependencies and retry once all are `applied`.\n- Before acknowledgment, repeating an `applied` operation returns its original receipt without repeating the change. If `cleanup` is `pending`, the server retries cleanup and returns its latest status. A `refused` operation keeps its original reason.\n- After acknowledgment, retries return `409` `FOLDER_SYNC_DETAILS_COMPACTED`.\n\n### Refused operations\n\n- `stale_version` The item changed. Refresh the snapshot and review the change again.\n- `identity_changed` The item was removed or replaced. Refresh the snapshot and review the change again.\n- `invalid_name` The destination name is invalid. Rename the file or folder and review the change again.\n- `destination_conflict` The destination is occupied. Refresh the snapshot and review the change again.\n- `parent_changed` The parent folder was created, moved, deleted or replaced. Review a new snapshot.\n- `dependency_changed` Links to the item changed. Take a new snapshot that includes the rename and review it again.\n- `dependency_not_applied` A required operation failed. Review the remaining changes.\n- `content_mismatch` The content differs from the registered hash, length or type. Rebuild the review from the local files.\n- `document_too_large` The document exceeds the size limit. Reduce its size or sync it as an asset, then review it again.\n- `permission_changed` Your account lost access. Restore access and review the change again.\n- `storage_full` The brain is full. Free some space and review the remaining changes.\n- `storage_limit_reached` Your plan’s storage limit has been reached. Editable files count toward Documents. Images, PDFs and other assets count toward Assets. Delete content or upgrade the plan, then review the changes again.\n- `batch_sealed` The batch closed before the change took effect. Review the remaining changes in a new batch.\n- `folder_not_empty` The cloud folder still contains items. Review a new snapshot before deleting it.\n- `symlink_outside_brain` The symlink points outside the brain and cannot sync.\n- `symlink_loop` The symlink loops back to itself. Change its target and review it again.\n- `symlink_kind_mismatch` A symlink with a `.md` or `.mdx` name must point to a Markdown document. Other symlinks cannot point to Markdown documents. Rename the symlink or change its target, then review it again.\n- `symlink_reserved_path` The symlink or its target uses a reserved path and cannot sync.\n- `symlink_into_own_ancestor` The symlink points to a folder that contains it. Change its target and review it again."
+      "description": "Connect a local folder to a brain, submit batches of changes and confirm sync progress.\n\nOnly the OpenKnowledge folder sync client uses these operations. Read the protocol version from `brains_folderSync_capabilities_get`.\n\n### Manifest hash\n\nUse the same canonical JSON for page sizes, operation hashes and the complete manifest. Send the original values in requests.\n\n1. For hashing, convert each `kind` in the operation, its expectations and parent folders. Map `\"after_operation\"` to `\"afterOperation\"`, keep `\"document_mode\"` unchanged and replace underscores with hyphens in other kinds, such as `\"document-create\"` and `\"new-folder\"`.\n2. Serialize each operation as JSON with keys sorted by UTF-16 code unit and no extra whitespace. Escape strings as JavaScript’s `JSON.stringify` does: write non-ASCII characters such as `é` directly. Hash the UTF-8 bytes with SHA-256 and prefix the lowercase hexadecimal digest with `sha256:`.\n3. In `{\"operations\":[…],\"protocol\":1}`, put the operation hashes in order. Repeat step 2 on this object to get `manifestHash`.\n\n### Staging uploads\n\nOpenKnowledge Desktop stages a file for `asset_create` or `asset_update` in an open batch. Set the upload’s `target.name` to the last segment of the operation’s `path`, `size` to `content.length` and `contentType` to `content.contentType`. For `sha256`, send the 64 lowercase hex digits of `content.digest` without the `sha256:` prefix. Only the registered operation can publish the upload, through `brains_folderSync_batches_execute`.\n\nIf the target operation cannot accept the upload, the API returns `400` `BAD_REQUEST` with `field` set to `target`. Check `folderSyncStagingRefusal` before retrying.\n\n- `binding_not_found` Your account has no matching binding in this brain. Register the folder again.\n- `batch_not_found` The binding has no matching batch.\n- `operation_not_found` The batch has no matching operation.\n- `binding_revoked` The binding was replaced. Use the new binding.\n- `stale_incarnation` This binding version is out of date.\n- `batch_staging` The batch is still receiving pages. Finalize it first.\n- `batch_closed` The batch is closed and cannot publish any more changes.\n- `operation_terminal` The operation has already succeeded or failed.\n- `not_an_asset_publication` Only `asset_create` and `asset_update` accept uploads.\n- `content_mismatch` The file size, type or `sha256` differs from the registered value.\n- `name_mismatch` The filename differs from the last segment of the registered path.\n- `not_supported` This brain cannot stage folder sync uploads.\n\n### Execution and retries\n\nOnly the OpenKnowledge folder sync client can set `executable` or run `document_mode`. Other clients’ `executable` values are ignored. Their `document_mode` requests return `409` `FOLDER_SYNC_IDENTITY_REQUIRED`.\n\n- On `409` `FOLDER_SYNC_DEPENDENCY_PENDING`, check each operation in `dependsOn` with `brains_folderSync_batches_get`. If any is `refused`, stop retrying, seal the batch and review the remaining changes for a new batch. Otherwise finish pending dependencies and retry once all are `applied`.\n- Before acknowledgment, repeating an `applied` operation returns its original receipt without repeating the change. If `cleanup` is `pending`, the server retries cleanup and returns its latest status. A `refused` operation keeps its original reason.\n- After acknowledgment, retries return `409` `FOLDER_SYNC_DETAILS_COMPACTED`.\n\nWhen `brains_folderSync_capabilities_get` answers `groupedExecution`, `brains_folderSync_batches_operations_execute` runs up to `maxOperations` of the operations it lists in one request of at most `maxRequestBytes`. The group runs in order and stops at the first operation that is not `applied`, or at a time limit. Start the next group with the first `unsettled` or `not_attempted` operation, not with the `applied` ones before it: sent first or alone, an operation that still cannot run answers its own error and `Retry-After`. When `groupedExecution` is `null` or missing, execute the operations that `operations` lists one at a time.\n\n### Refused operations\n\n- `stale_version` The item changed. Refresh the snapshot and review the change again.\n- `identity_changed` The item was removed or replaced. Refresh the snapshot and review the change again.\n- `invalid_name` The destination name is invalid. Rename the file or folder and review the change again.\n- `destination_conflict` The destination is occupied. Refresh the snapshot and review the change again.\n- `parent_changed` The parent folder was created, moved, deleted or replaced. Review a new snapshot.\n- `dependency_changed` Links to the item changed. Take a new snapshot that includes the rename and review it again.\n- `dependency_not_applied` A required operation failed. Review the remaining changes.\n- `content_mismatch` The content differs from the registered hash, length or type. Rebuild the review from the local files.\n- `document_too_large` The document exceeds the size limit. Reduce its size or sync it as an asset, then review it again.\n- `permission_changed` Your account lost access. Restore access and review the change again.\n- `storage_full` The brain is full. Free some space and review the remaining changes.\n- `storage_limit_reached` Your plan’s storage limit has been reached. Editable files count toward Documents. Images, PDFs and other assets count toward Assets. Delete content or upgrade the plan, then review the changes again.\n- `batch_sealed` The batch closed before the change took effect. Review the remaining changes in a new batch.\n- `folder_not_empty` The cloud folder still contains items. Review a new snapshot before deleting it.\n- `symlink_outside_brain` The symlink points outside the brain and cannot sync.\n- `symlink_loop` The symlink loops back to itself. Change its target and review it again.\n- `symlink_kind_mismatch` A symlink with a `.md` or `.mdx` name must point to a Markdown document. Other symlinks cannot point to Markdown documents. Rename the symlink or change its target, then review it again.\n- `symlink_reserved_path` The symlink or its target uses a reserved path and cannot sync.\n- `symlink_into_own_ancestor` The symlink points to a folder that contains it. Change its target and review it again."
     },
     {
       "name": "file_transfer",
@@ -14885,10 +14885,74 @@
               ]
             },
             "description": "Operations available for this brain. It never lists `document_mode`."
+          },
+          "groupedExecution": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FolderSyncGroupedExecution"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How this brain executes several operations of a batch in one request. `null` when it does not. `operations` lists what it can execute alone."
           }
         },
-        "required": ["protocol", "operations"],
+        "required": ["protocol", "operations", "groupedExecution"],
         "description": "Supported protocol and folder sync operations."
+      },
+      "FolderSyncGroupedExecution": {
+        "type": "object",
+        "properties": {
+          "operations": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "description": "Operation a group can hold.",
+              "x-extensible-enum": [
+                "document_create",
+                "document_update",
+                "document_rename",
+                "document_delete",
+                "asset_create",
+                "asset_update",
+                "asset_rename",
+                "asset_delete",
+                "symlink_create",
+                "symlink_delete",
+                "folder_delete"
+              ],
+              "examples": [
+                "document_create",
+                "document_update",
+                "document_rename",
+                "document_delete",
+                "asset_create",
+                "asset_update",
+                "asset_rename",
+                "asset_delete",
+                "symlink_create",
+                "symlink_delete",
+                "folder_delete"
+              ]
+            },
+            "description": "Operations a group can hold. Execute any other operation alone."
+          },
+          "maxOperations": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991,
+            "description": "Most operations one group can hold."
+          },
+          "maxRequestBytes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991,
+            "description": "Largest request body, in bytes, that sends a group."
+          }
+        },
+        "required": ["operations", "maxOperations", "maxRequestBytes"],
+        "description": "Limits for executing several operations of a batch in one request."
       },
       "FolderSyncBinding": {
         "type": "object",
@@ -17615,6 +17679,123 @@
         "required": ["code", "message", "data"],
         "description": "Only the OpenKnowledge folder sync client with the current binding can make this change. Nothing was applied. Retrying the same request does not help.",
         "additionalProperties": false
+      },
+      "FolderSyncGroupedOperation": {
+        "type": "object",
+        "properties": {
+          "operationId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+            "description": "Client-generated identifier for folder sync tracking."
+          },
+          "operationHash": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "description": "SHA-256 digest in `sha256:<hex>` format."
+          },
+          "content": {
+            "$ref": "#/components/schemas/FolderSyncDocumentOperationContent"
+          }
+        },
+        "required": ["operationId", "operationHash", "content"],
+        "additionalProperties": false,
+        "description": "A registered operation and the source it writes."
+      },
+      "FolderSyncGroupedExecutionResults": {
+        "type": "object",
+        "properties": {
+          "results": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FolderSyncGroupedOperationResult"
+            },
+            "description": "One result per requested operation, in request order."
+          },
+          "warnings": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Warning"
+            },
+            "description": "Warnings in the order they occurred. Omitted if there are none."
+          }
+        },
+        "required": ["results"],
+        "description": "Results of a group of folder sync operations."
+      },
+      "FolderSyncGroupedOperationResult": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/FolderSyncAppliedOperationOutcome"
+          },
+          {
+            "$ref": "#/components/schemas/FolderSyncRefusedOperationOutcome"
+          },
+          {
+            "$ref": "#/components/schemas/FolderSyncUnsettledOperationResult"
+          },
+          {
+            "$ref": "#/components/schemas/FolderSyncNotAttemptedOperationResult"
+          },
+          {
+            "$ref": "#/components/schemas/UnknownFolderSyncGroupedOperationResult"
+          }
+        ],
+        "description": "Result of one operation in the group.",
+        "x-openknowledge-open-union": true
+      },
+      "FolderSyncUnsettledOperationResult": {
+        "type": "object",
+        "properties": {
+          "operationId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+            "description": "Client-generated identifier for folder sync tracking."
+          },
+          "kind": {
+            "type": "string",
+            "const": "unsettled",
+            "description": "The operation started but has no final result. It may have taken effect."
+          },
+          "retryAfterSeconds": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Seconds to wait before sending it again, as `Retry-After` would say for it alone. `null` when that answer would send no `Retry-After`."
+          }
+        },
+        "required": ["operationId", "kind", "retryAfterSeconds"],
+        "description": "An operation with no final result in this answer. Send it again."
+      },
+      "FolderSyncNotAttemptedOperationResult": {
+        "type": "object",
+        "properties": {
+          "operationId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+            "description": "Client-generated identifier for folder sync tracking."
+          },
+          "kind": {
+            "type": "string",
+            "const": "not_attempted",
+            "description": "Nothing changed for the operation. Either the group ended before it or it could not run. Send it first in a group, or alone, to run it or get its error."
+          }
+        },
+        "required": ["operationId", "kind"],
+        "description": "An operation this request changed nothing for. Send it again."
       },
       "FileTransferUploadPart": {
         "type": "object",
@@ -20954,6 +21135,27 @@
         "required": ["kind", "index", "rename"],
         "description": "An object whose kind this version does not recognize. Keep it and rely only on the fields this schema requires."
       },
+      "UnknownFolderSyncGroupedOperationResult": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "not": {
+              "enum": ["applied", "refused", "unsettled", "not_attempted"]
+            },
+            "description": "A kind outside the listed variants."
+          },
+          "operationId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+            "description": "Client-generated identifier for folder sync tracking."
+          }
+        },
+        "required": ["kind", "operationId"],
+        "description": "An object whose kind this version does not recognize. Keep it and rely only on the fields this schema requires."
+      },
       "BadRequest": {
         "title": "BadRequest",
         "type": "object",
@@ -21432,6 +21634,24 @@
         "schema": {
           "type": "string",
           "description": "Folder ID. Stays the same after a move or rename. Opaque; new IDs start with `fld_`."
+        }
+      },
+      "FolderSyncBatchesExecuteOpenknowledgeFolderSyncBinding": {
+        "in": "header",
+        "name": "openknowledge-folder-sync-binding",
+        "description": "Only the OpenKnowledge folder sync client uses this header. It identifies the current folder sync binding. See `folderSyncRefusal` for details. Cloud requests return `403` first if you lack permission or the workspace is read-only.",
+        "required": false,
+        "schema": {
+          "type": "string"
+        }
+      },
+      "FolderSyncBatchesExecuteOpenknowledgeFolderSyncProtocol": {
+        "in": "header",
+        "name": "openknowledge-folder-sync-protocol",
+        "description": "Folder sync protocol version from `brains_folderSync_capabilities_get`. Only the OpenKnowledge folder sync client uses this header. Cloud requests return `403` first if you lack permission or the workspace is read-only.",
+        "required": false,
+        "schema": {
+          "type": "string"
         }
       },
       "IfMatch": {
@@ -22824,6 +23044,94 @@
                         "properties": {
                           "code": {
                             "enum": ["BAD_REQUEST", "AGENT_HEADER_INVALID"]
+                          }
+                        }
+                      }
+                    }
+                  ],
+                  "description": "An error this operation does not list, such as a code a later release added. A code the operation lists always matches its own schema."
+                }
+              ]
+            }
+          }
+        }
+      },
+      "BadRequestOrAgentHeaderInvalidOrContentMismatch": {
+        "description": "Bad Request",
+        "content": {
+          "application/json": {
+            "schema": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/BadRequest"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "issues": {
+                              "type": "array",
+                              "items": {
+                                "$ref": "#/components/schemas/InputValidationIssue"
+                              },
+                              "description": "One entry per invalid input."
+                            },
+                            "field": {
+                              "description": "Header or field that failed validation."
+                            },
+                            "detail": {
+                              "description": "How to correct the request.",
+                              "type": "string"
+                            },
+                            "type": {
+                              "description": "Identifies the cause of the error. The value starts with `urn:openknowledge:error:` and ends with a name from the [error list](https://openknowledge.com/docs/errors). Use `code` for missing or unknown types.",
+                              "format": "starts_with",
+                              "pattern": "^urn:openknowledge:error:.*"
+                            }
+                          },
+                          "description": "For validation errors, each entry in `issues` includes a `path` and `message`. Other `400` responses may include `type`, `field` or `detail`."
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "$ref": "#/components/schemas/AgentHeaderInvalid"
+                },
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorBody"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "enum": ["CONTENT_MISMATCH"],
+                          "x-enumDescriptions": {
+                            "CONTENT_MISMATCH": "The content differs from its registered or declared digest or length, or the operation takes no content. Send only the registered content. Retrying the same request does not help."
+                          }
+                        }
+                      }
+                    }
+                  ],
+                  "description": "An error this operation lists whose `data` has no fields of its own. `code` is one of the values below."
+                },
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorBody"
+                    },
+                    {
+                      "not": {
+                        "required": ["code"],
+                        "properties": {
+                          "code": {
+                            "enum": ["BAD_REQUEST", "AGENT_HEADER_INVALID", "CONTENT_MISMATCH"]
                           }
                         }
                       }
@@ -25152,6 +25460,181 @@
           },
           "openknowledge-auth-error": {
             "$ref": "#/components/headers/OpenknowledgeAuthError"
+          }
+        }
+      },
+      "FolderSyncBatchesExecuteConflictResponse": {
+        "description": "Conflict",
+        "content": {
+          "application/json": {
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/Conflict"
+                },
+                {
+                  "$ref": "#/components/schemas/AssetNotReady"
+                },
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorBody"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "enum": [
+                            "FOLDER_SYNC_BATCH_STAGING",
+                            "FOLDER_SYNC_BINDING_REVOKED",
+                            "FOLDER_SYNC_DEPENDENCY_PENDING",
+                            "FOLDER_SYNC_DETAILS_COMPACTED",
+                            "FOLDER_SYNC_OPERATION_MISMATCH",
+                            "PRINCIPAL_MISMATCH"
+                          ],
+                          "x-enumDescriptions": {
+                            "FOLDER_SYNC_BATCH_STAGING": "The server is still receiving pages. Finalize the batch before running or acknowledging it. Retrying the same request does not help.",
+                            "FOLDER_SYNC_BINDING_REVOKED": "This binding was replaced. Use the replacement or register the folder again. Retrying the same request does not help.",
+                            "FOLDER_SYNC_DEPENDENCY_PENDING": "An operation in `dependsOn` is not applied yet, or was `refused`. When one was refused, seal the batch and review the remaining changes for a new batch. Retry the same request only when the answer carries `Retry-After`, after that delay.",
+                            "FOLDER_SYNC_DETAILS_COMPACTED": "The batch was acknowledged. Its operation details are gone and it cannot run again. Retrying the same request does not help.",
+                            "FOLDER_SYNC_OPERATION_MISMATCH": "The operation hash differs from the registered hash. Resend the original operation. Retrying the same request does not help.",
+                            "PRINCIPAL_MISMATCH": "The request expected a different account than the one its credential signs in. Sign in again as the expected account, or drop the expected-account header. Retrying the same request does not help."
+                          }
+                        }
+                      }
+                    }
+                  ],
+                  "description": "An error this operation lists whose `data` has no fields of its own. `code` is one of the values below."
+                },
+                {
+                  "$ref": "#/components/schemas/FolderSyncBindingNotCurrent"
+                },
+                {
+                  "$ref": "#/components/schemas/FolderSyncIdentityRequired"
+                },
+                {
+                  "$ref": "#/components/schemas/FolderSyncStaleIncarnation"
+                },
+                {
+                  "$ref": "#/components/schemas/UpgradeRequired"
+                },
+                {
+                  "$ref": "#/components/schemas/WorkspaceReadOnly"
+                },
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorBody"
+                    },
+                    {
+                      "not": {
+                        "required": ["code"],
+                        "properties": {
+                          "code": {
+                            "enum": [
+                              "CONFLICT",
+                              "ASSET_NOT_READY",
+                              "FOLDER_SYNC_BATCH_STAGING",
+                              "FOLDER_SYNC_BINDING_NOT_CURRENT",
+                              "FOLDER_SYNC_BINDING_REVOKED",
+                              "FOLDER_SYNC_DEPENDENCY_PENDING",
+                              "FOLDER_SYNC_DETAILS_COMPACTED",
+                              "FOLDER_SYNC_IDENTITY_REQUIRED",
+                              "FOLDER_SYNC_OPERATION_MISMATCH",
+                              "FOLDER_SYNC_STALE_INCARNATION",
+                              "PRINCIPAL_MISMATCH",
+                              "UPGRADE_REQUIRED",
+                              "WORKSPACE_READ_ONLY"
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  ],
+                  "description": "An error this operation does not list, such as a code a later release added. A code the operation lists always matches its own schema."
+                }
+              ]
+            }
+          }
+        },
+        "headers": {
+          "openknowledge-min-app-version": {
+            "description": "Minimum app version required to make changes. Included with `client-outdated`.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          "openknowledge-auth-error": {
+            "$ref": "#/components/headers/OpenknowledgeAuthError"
+          },
+          "Retry-After": {
+            "$ref": "#/components/headers/RetryAfter"
+          }
+        }
+      },
+      "FolderSyncBatchesExecuteNotFound": {
+        "description": "Not Found",
+        "content": {
+          "application/json": {
+            "schema": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/NotFound"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "resource": {
+                              "description": "- `brain` No brain matches `brainId`.\n- `binding` Your account has no binding with this ID in this brain.\n- `batch` No batch matches this ID for the binding.\n- `operation` No operation matches this ID in the batch.",
+                              "x-extensible-enum": ["brain", "binding", "batch", "operation"],
+                              "examples": ["brain", "binding", "batch", "operation"]
+                            },
+                            "type": {
+                              "description": "Identifies the cause of the error. The value starts with `urn:openknowledge:error:` and ends with a name from the [error list](https://openknowledge.com/docs/errors). Use `code` for missing or unknown types.",
+                              "format": "starts_with",
+                              "pattern": "^urn:openknowledge:error:.*"
+                            }
+                          },
+                          "anyOf": [
+                            {
+                              "required": ["resource"]
+                            },
+                            {
+                              "required": ["type"],
+                              "description": "Details that carry only the problem `type`."
+                            }
+                          ],
+                          "description": "Missing folder sync resource."
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorBody"
+                    },
+                    {
+                      "not": {
+                        "required": ["code"],
+                        "properties": {
+                          "code": {
+                            "enum": ["NOT_FOUND"]
+                          }
+                        }
+                      }
+                    }
+                  ],
+                  "description": "An error this operation does not list, such as a code a later release added. A code the operation lists always matches its own schema."
+                }
+              ]
+            }
           }
         }
       },
@@ -60587,7 +61070,7 @@
       "get": {
         "operationId": "brains_folderSync_capabilities_get",
         "summary": "Get folder sync capabilities",
-        "description": "Returns the brain’s supported folder sync `protocol` and `operations`. Sync only if `protocol` matches and all needed operations are listed (`document_mode` is never listed and is refused if unsupported).\n\n### Required permissions\n\n`can_view` on the brain. Only the account that registered a binding can use it. Local `openknowledge start` servers cannot apply folder sync changes. The `operations` list is empty.",
+        "description": "Returns the brain’s supported folder sync `protocol` and `operations`. Sync only if `protocol` matches and all needed operations are listed (`document_mode` is never listed and is refused if unsupported). `groupedExecution` says which operations the brain can execute several at a time in one request, and the limits of such a request.\n\n### Required permissions\n\n`can_view` on the brain. Only the account that registered a binding can use it. Local `openknowledge start` servers cannot apply folder sync changes. The `operations` list is empty.",
         "tags": ["folder_sync"],
         "parameters": [
           {
@@ -62840,22 +63323,10 @@
             }
           },
           {
-            "in": "header",
-            "name": "openknowledge-folder-sync-protocol",
-            "description": "Folder sync protocol version from `brains_folderSync_capabilities_get`. Only the OpenKnowledge folder sync client uses this header. Cloud requests return `403` first if you lack permission or the workspace is read-only.",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "#/components/parameters/FolderSyncBatchesExecuteOpenknowledgeFolderSyncProtocol"
           },
           {
-            "in": "header",
-            "name": "openknowledge-folder-sync-binding",
-            "description": "Only the OpenKnowledge folder sync client uses this header. It identifies the current folder sync binding. See `folderSyncRefusal` for details. Cloud requests return `403` first if you lack permission or the workspace is read-only.",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "#/components/parameters/FolderSyncBatchesExecuteOpenknowledgeFolderSyncBinding"
           },
           {
             "$ref": "#/components/parameters/OpenknowledgeConnectionType"
@@ -62897,92 +63368,7 @@
             }
           },
           "400": {
-            "description": "Bad Request",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "allOf": [
-                        {
-                          "$ref": "#/components/schemas/BadRequest"
-                        },
-                        {
-                          "type": "object",
-                          "properties": {
-                            "data": {
-                              "type": "object",
-                              "properties": {
-                                "issues": {
-                                  "type": "array",
-                                  "items": {
-                                    "$ref": "#/components/schemas/InputValidationIssue"
-                                  },
-                                  "description": "One entry per invalid input."
-                                },
-                                "field": {
-                                  "description": "Header or field that failed validation."
-                                },
-                                "detail": {
-                                  "description": "How to correct the request.",
-                                  "type": "string"
-                                },
-                                "type": {
-                                  "description": "Identifies the cause of the error. The value starts with `urn:openknowledge:error:` and ends with a name from the [error list](https://openknowledge.com/docs/errors). Use `code` for missing or unknown types.",
-                                  "format": "starts_with",
-                                  "pattern": "^urn:openknowledge:error:.*"
-                                }
-                              },
-                              "description": "For validation errors, each entry in `issues` includes a `path` and `message`. Other `400` responses may include `type`, `field` or `detail`."
-                            }
-                          }
-                        }
-                      ]
-                    },
-                    {
-                      "$ref": "#/components/schemas/AgentHeaderInvalid"
-                    },
-                    {
-                      "allOf": [
-                        {
-                          "$ref": "#/components/schemas/ErrorBody"
-                        },
-                        {
-                          "type": "object",
-                          "properties": {
-                            "code": {
-                              "enum": ["CONTENT_MISMATCH"],
-                              "x-enumDescriptions": {
-                                "CONTENT_MISMATCH": "The content differs from its registered or declared digest or length, or the operation takes no content. Send only the registered content. Retrying the same request does not help."
-                              }
-                            }
-                          }
-                        }
-                      ],
-                      "description": "An error this operation lists whose `data` has no fields of its own. `code` is one of the values below."
-                    },
-                    {
-                      "allOf": [
-                        {
-                          "$ref": "#/components/schemas/ErrorBody"
-                        },
-                        {
-                          "not": {
-                            "required": ["code"],
-                            "properties": {
-                              "code": {
-                                "enum": ["BAD_REQUEST", "AGENT_HEADER_INVALID", "CONTENT_MISMATCH"]
-                              }
-                            }
-                          }
-                        }
-                      ],
-                      "description": "An error this operation does not list, such as a code a later release added. A code the operation lists always matches its own schema."
-                    }
-                  ]
-                }
-              }
-            }
+            "$ref": "#/components/responses/BadRequestOrAgentHeaderInvalidOrContentMismatch"
           },
           "401": {
             "$ref": "#/components/responses/BrainUnauthorized"
@@ -62991,179 +63377,10 @@
             "$ref": "#/components/responses/ForbiddenOrBrainActionSupersededOrInsufficientRole"
           },
           "404": {
-            "description": "Not Found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "allOf": [
-                        {
-                          "$ref": "#/components/schemas/NotFound"
-                        },
-                        {
-                          "type": "object",
-                          "properties": {
-                            "data": {
-                              "type": "object",
-                              "properties": {
-                                "resource": {
-                                  "description": "- `brain` No brain matches `brainId`.\n- `binding` Your account has no binding with this ID in this brain.\n- `batch` No batch matches this ID for the binding.\n- `operation` No operation matches this ID in the batch.",
-                                  "x-extensible-enum": ["brain", "binding", "batch", "operation"],
-                                  "examples": ["brain", "binding", "batch", "operation"]
-                                },
-                                "type": {
-                                  "description": "Identifies the cause of the error. The value starts with `urn:openknowledge:error:` and ends with a name from the [error list](https://openknowledge.com/docs/errors). Use `code` for missing or unknown types.",
-                                  "format": "starts_with",
-                                  "pattern": "^urn:openknowledge:error:.*"
-                                }
-                              },
-                              "anyOf": [
-                                {
-                                  "required": ["resource"]
-                                },
-                                {
-                                  "required": ["type"],
-                                  "description": "Details that carry only the problem `type`."
-                                }
-                              ],
-                              "description": "Missing folder sync resource."
-                            }
-                          }
-                        }
-                      ]
-                    },
-                    {
-                      "allOf": [
-                        {
-                          "$ref": "#/components/schemas/ErrorBody"
-                        },
-                        {
-                          "not": {
-                            "required": ["code"],
-                            "properties": {
-                              "code": {
-                                "enum": ["NOT_FOUND"]
-                              }
-                            }
-                          }
-                        }
-                      ],
-                      "description": "An error this operation does not list, such as a code a later release added. A code the operation lists always matches its own schema."
-                    }
-                  ]
-                }
-              }
-            }
+            "$ref": "#/components/responses/FolderSyncBatchesExecuteNotFound"
           },
           "409": {
-            "description": "Conflict",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/Conflict"
-                    },
-                    {
-                      "$ref": "#/components/schemas/AssetNotReady"
-                    },
-                    {
-                      "allOf": [
-                        {
-                          "$ref": "#/components/schemas/ErrorBody"
-                        },
-                        {
-                          "type": "object",
-                          "properties": {
-                            "code": {
-                              "enum": [
-                                "FOLDER_SYNC_BATCH_STAGING",
-                                "FOLDER_SYNC_BINDING_REVOKED",
-                                "FOLDER_SYNC_DEPENDENCY_PENDING",
-                                "FOLDER_SYNC_DETAILS_COMPACTED",
-                                "FOLDER_SYNC_OPERATION_MISMATCH",
-                                "PRINCIPAL_MISMATCH"
-                              ],
-                              "x-enumDescriptions": {
-                                "FOLDER_SYNC_BATCH_STAGING": "The server is still receiving pages. Finalize the batch before running or acknowledging it. Retrying the same request does not help.",
-                                "FOLDER_SYNC_BINDING_REVOKED": "This binding was replaced. Use the replacement or register the folder again. Retrying the same request does not help.",
-                                "FOLDER_SYNC_DEPENDENCY_PENDING": "An operation in `dependsOn` is not applied yet, or was `refused`. When one was refused, seal the batch and review the remaining changes for a new batch. Retry the same request only when the answer carries `Retry-After`, after that delay.",
-                                "FOLDER_SYNC_DETAILS_COMPACTED": "The batch was acknowledged. Its operation details are gone and it cannot run again. Retrying the same request does not help.",
-                                "FOLDER_SYNC_OPERATION_MISMATCH": "The operation hash differs from the registered hash. Resend the original operation. Retrying the same request does not help.",
-                                "PRINCIPAL_MISMATCH": "The request expected a different account than the one its credential signs in. Sign in again as the expected account, or drop the expected-account header. Retrying the same request does not help."
-                              }
-                            }
-                          }
-                        }
-                      ],
-                      "description": "An error this operation lists whose `data` has no fields of its own. `code` is one of the values below."
-                    },
-                    {
-                      "$ref": "#/components/schemas/FolderSyncBindingNotCurrent"
-                    },
-                    {
-                      "$ref": "#/components/schemas/FolderSyncIdentityRequired"
-                    },
-                    {
-                      "$ref": "#/components/schemas/FolderSyncStaleIncarnation"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UpgradeRequired"
-                    },
-                    {
-                      "$ref": "#/components/schemas/WorkspaceReadOnly"
-                    },
-                    {
-                      "allOf": [
-                        {
-                          "$ref": "#/components/schemas/ErrorBody"
-                        },
-                        {
-                          "not": {
-                            "required": ["code"],
-                            "properties": {
-                              "code": {
-                                "enum": [
-                                  "CONFLICT",
-                                  "ASSET_NOT_READY",
-                                  "FOLDER_SYNC_BATCH_STAGING",
-                                  "FOLDER_SYNC_BINDING_NOT_CURRENT",
-                                  "FOLDER_SYNC_BINDING_REVOKED",
-                                  "FOLDER_SYNC_DEPENDENCY_PENDING",
-                                  "FOLDER_SYNC_DETAILS_COMPACTED",
-                                  "FOLDER_SYNC_IDENTITY_REQUIRED",
-                                  "FOLDER_SYNC_OPERATION_MISMATCH",
-                                  "FOLDER_SYNC_STALE_INCARNATION",
-                                  "PRINCIPAL_MISMATCH",
-                                  "UPGRADE_REQUIRED",
-                                  "WORKSPACE_READ_ONLY"
-                                ]
-                              }
-                            }
-                          }
-                        }
-                      ],
-                      "description": "An error this operation does not list, such as a code a later release added. A code the operation lists always matches its own schema."
-                    }
-                  ]
-                }
-              }
-            },
-            "headers": {
-              "openknowledge-min-app-version": {
-                "description": "Minimum app version required to make changes. Included with `client-outdated`.",
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "openknowledge-auth-error": {
-                "$ref": "#/components/headers/OpenknowledgeAuthError"
-              },
-              "Retry-After": {
-                "$ref": "#/components/headers/RetryAfter"
-              }
-            }
+            "$ref": "#/components/responses/FolderSyncBatchesExecuteConflictResponse"
           },
           "412": {
             "$ref": "#/components/responses/PreconditionFailed"
@@ -63250,6 +63467,173 @@
               }
             },
             "text": "Requires `can_edit` on the brain and `can_discover` on its workspace (capability `edit`). The workspace must allow writes. Losing access during execution returns `permission_changed`. Only the account that registered a binding can use it."
+          },
+          "idempotent": true
+        }
+      }
+    },
+    "/v1/brains/{brainId}/folder-sync/bindings/{bindingId}/batches/{batchId}/operations/execute": {
+      "post": {
+        "operationId": "brains_folderSync_batches_operations_execute",
+        "summary": "Execute a group of folder sync operations",
+        "description": "Executes registered operations of one batch in the order sent, each as `brains_folderSync_batches_execute` would, with its own receipt. One that is repeated, not in the batch or not groupable fails the request before anything runs. The group stops at the first not applied, or at a time limit, and the rest answer `not_attempted`. If the first cannot finish, the request answers its error. Sending a group again returns saved results up to the first that is not applied.\n\n### Required permissions\n\nRequires `can_edit` on the brain and `can_discover` on its workspace (capability `edit`). The workspace must allow writes. Losing access while an operation runs returns `permission_changed`. Losing it between operations leaves the next one `unsettled`. Only the account that registered a binding can use it.",
+        "tags": ["folder_sync"],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/BrainId"
+          },
+          {
+            "$ref": "#/components/parameters/BindingId"
+          },
+          {
+            "$ref": "#/components/parameters/BatchId"
+          },
+          {
+            "$ref": "#/components/parameters/FolderSyncBatchesExecuteOpenknowledgeFolderSyncProtocol"
+          },
+          {
+            "$ref": "#/components/parameters/FolderSyncBatchesExecuteOpenknowledgeFolderSyncBinding"
+          },
+          {
+            "$ref": "#/components/parameters/OpenknowledgeConnectionType"
+          },
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          },
+          {
+            "$ref": "#/components/parameters/UncreditedSessionId"
+          },
+          {
+            "$ref": "#/components/parameters/OpenknowledgeSessionName"
+          },
+          {
+            "$ref": "#/components/parameters/OpenknowledgeExpectedPrincipalId"
+          },
+          {
+            "$ref": "#/components/parameters/OpenknowledgeCloudAppVersion"
+          },
+          {
+            "$ref": "#/components/parameters/OpenknowledgeClientRuntime"
+          },
+          {
+            "$ref": "#/components/parameters/XRequestId"
+          },
+          {
+            "$ref": "#/components/parameters/Traceparent"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FolderSyncGroupedExecutionResults"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequestOrAgentHeaderInvalidOrContentMismatch"
+          },
+          "401": {
+            "$ref": "#/components/responses/BrainUnauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenOrBrainActionSupersededOrInsufficientRole"
+          },
+          "404": {
+            "$ref": "#/components/responses/FolderSyncBatchesExecuteNotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/FolderSyncBatchesExecuteConflictResponse"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequestsOrBrainBusy"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "501": {
+            "$ref": "#/components/responses/NotImplemented"
+          },
+          "503": {
+            "$ref": "#/components/responses/FolderSyncServiceUnavailableResponse"
+          },
+          "504": {
+            "$ref": "#/components/responses/GatewayTimeoutOrWriteOutcomeUnknown"
+          },
+          "507": {
+            "$ref": "#/components/responses/StorageFull"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/UnlistedStatus"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/UnlistedStatus"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "incarnationId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "description": "Expected binding version."
+                  },
+                  "operations": {
+                    "minItems": 1,
+                    "maxItems": 48,
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/FolderSyncGroupedOperation"
+                    },
+                    "description": "Operations to execute, in order. Each must be one `groupedExecution.operations` lists."
+                  }
+                },
+                "required": ["incarnationId", "operations"],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OkOAuth": []
+          }
+        ],
+        "x-stability-level": "alpha",
+        "x-openknowledge": {
+          "effect": "action",
+          "permission": {
+            "requires": {
+              "kind": "action",
+              "resource": "brain",
+              "storageLimit": "guard",
+              "action": "edit",
+              "workspace": {
+                "object": "workspace",
+                "relation": "can_discover"
+              },
+              "permission": {
+                "object": "brain",
+                "relation": "can_edit"
+              }
+            },
+            "text": "Requires `can_edit` on the brain and `can_discover` on its workspace (capability `edit`). The workspace must allow writes. Losing access while an operation runs returns `permission_changed`. Losing it between operations leaves the next one `unsettled`. Only the account that registered a binding can use it."
           },
           "idempotent": true
         }

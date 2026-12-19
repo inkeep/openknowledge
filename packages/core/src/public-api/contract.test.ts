@@ -313,6 +313,7 @@ describe('public API contract', () => {
       'brains_folderSync_batches_execute',
       'brains_folderSync_batches_finalize',
       'brains_folderSync_batches_get',
+      'brains_folderSync_batches_operations_execute',
       'brains_folderSync_batches_pages_add',
       'brains_folderSync_batches_register',
       'brains_folderSync_batches_seal',

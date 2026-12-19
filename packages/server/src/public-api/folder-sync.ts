@@ -32,10 +32,13 @@ import {
 } from '../folder-sync/manifest.ts';
 import type {
   FolderSyncExecuteResult,
+  FolderSyncOperationContent,
   FolderSyncUnavailableCause,
 } from '../folder-sync/operations.ts';
 import { folderSyncIdentityRequiredError, folderSyncRefusalError } from '../folder-sync/refusal.ts';
 import type { FolderSyncService } from '../folder-sync/service.ts';
+import { MAX_BODY_BYTES } from '../http/request-body-policy.ts';
+import type { ResolvedClient, ResolvedPrincipal } from '../identity/principal-resolver.ts';
 import type { WriterActor } from '../identity/resolve-actor.ts';
 import { getLogger } from '../runtime-logger.ts';
 import { BrainStorageFullError } from '../storage/brain-capacity.ts';
@@ -45,6 +48,7 @@ import type {
   FolderSyncFinalizeHead,
   FolderSyncFinalizeLookup,
   FolderSyncOperationRecord,
+  FolderSyncOperationRef,
   FolderSyncStore,
   FolderSyncStoreRefusal,
 } from '../storage/folder-sync-store.ts';
@@ -58,6 +62,8 @@ import {
   type PublicApiFailure,
   publicApiFailureRecord,
   publicApiRemainingMs,
+  publicApiRequestId,
+  publicApiRetryAfterSeconds,
   withRetryAfter,
 } from './handler.ts';
 import { localRequestAgent } from './request-agent-fields.ts';
@@ -114,6 +120,22 @@ type FolderSyncErrors = ErrorsOf<typeof publicApiContract.brains.folderSync.batc
 interface FolderSyncCallerContext {
   readonly actor: CommentsAuthorityContext;
   readonly writer?: WriterActor;
+}
+
+interface FolderSyncExecuteContext extends FolderSyncCallerContext {
+  readonly request: Request;
+  readonly principal?: ResolvedPrincipal;
+  readonly client?: ResolvedClient;
+}
+
+const GROUPED_OPERATION_KINDS: ReadonlySet<FolderSyncOperationKind> = new Set(['document_create']);
+
+const GROUPED_EXECUTION_BUDGET_MS = 10_000;
+
+function groupedOperationKinds(execution: FolderSyncExecution) {
+  return FOLDER_SYNC_LISTED_OPERATION_KINDS.filter(
+    (kind) => GROUPED_OPERATION_KINDS.has(kind) && execution.executable.has(kind),
+  );
 }
 
 const MISSING_REFUSALS = {
@@ -367,6 +389,8 @@ type FolderSyncOperationOutcomeAnswer = Extract<
   { readonly kind: 'detailed' }
 >['operations'][number];
 type FolderSyncOperationResultAnswer = FolderSyncAnswers['batches']['execute'];
+type FolderSyncGroupedResultAnswer =
+  FolderSyncAnswers['batches']['operations']['execute']['results'][number];
 
 function operationOutcomeOutput(
   operation: FolderSyncOperationRecord,
@@ -493,6 +517,19 @@ function executeConflict(result: Extract<FolderSyncExecuteResult, { readonly kin
   }
 }
 
+function registeredOperations(
+  batch: FolderSyncBatchRecord,
+): ReadonlyMap<string, FolderSyncOperationKind> | undefined {
+  if (batch.compacted) return undefined;
+  if (batch.status === 'staging')
+    throw executeConflict({ kind: 'conflict', reason: 'batch_staging' });
+  return new Map(batch.operations.map(({ operationId, kind }) => [operationId, kind]));
+}
+
+function notAttempted(operationId: string): FolderSyncGroupedResultAnswer {
+  return { operationId, kind: 'not_attempted' };
+}
+
 function executeAnswer(errors: FolderSyncErrors, result: FolderSyncExecuteResult) {
   switch (result.kind) {
     case 'outcome':
@@ -531,11 +568,51 @@ function executeAnswer(errors: FolderSyncErrors, result: FolderSyncExecuteResult
   }
 }
 
+function notExecutable() {
+  return causeError('NOT_IMPLEMENTED', {
+    message: 'This brain cannot execute folder sync operations.',
+    data: { operations: [] },
+  });
+}
+
 export function createBrainFolderSyncPublicApi(options: BrainFolderSyncPublicApiOptions) {
   const { store, service, admission } = options;
   const verification = options.verification ?? createFolderSyncFinalizeVerification();
   const execution: FolderSyncExecution =
     service === undefined ? { executable: new Set() } : options.execution;
+  const groupedKinds = groupedOperationKinds(execution);
+  const groupable: ReadonlySet<FolderSyncOperationKind> = new Set(groupedKinds);
+  const groupedExecution =
+    groupedKinds.length === 0
+      ? null
+      : {
+          operations: groupedKinds,
+          maxOperations: FOLDER_SYNC_LIMITS.groupedOperations,
+          maxRequestBytes: MAX_BODY_BYTES,
+        };
+  const executeOperation = (
+    operations: FolderSyncService['operations'],
+    context: FolderSyncExecuteContext,
+    ref: FolderSyncOperationRef,
+    content: FolderSyncOperationContent | undefined,
+  ) =>
+    operations.execute({
+      principalId: principalOf(context),
+      writer: writerOf(context),
+      ref,
+      ...(content === undefined ? {} : { content }),
+      ...(context.actor.actionAccess === undefined
+        ? {}
+        : { actionAccess: context.actor.actionAccess }),
+      boundFolder: () =>
+        boundFolderEvidence(admission, context.request.headers, {
+          principalId: principalOf(context),
+          sessionId: context.principal?.sessionId,
+          clientId: context.client?.id,
+          effectiveActor:
+            localRequestAgent(context.request).agentId === undefined ? 'principal' : 'agent',
+        }),
+    });
   const family = brainFamily(options, { resource: 'brain' });
   const os = implement(servedContract).$context<BrainRequestContext>();
   const api = os.use(family.authorized).use(family.owned).use(family.semantics).brains.folderSync;
@@ -550,6 +627,7 @@ export function createBrainFolderSyncPublicApi(options: BrainFolderSyncPublicApi
               operations: FOLDER_SYNC_LISTED_OPERATION_KINDS.filter((kind) =>
                 execution.executable.has(kind),
               ),
+              groupedExecution,
             };
           }),
         },
@@ -829,40 +907,125 @@ export function createBrainFolderSyncPublicApi(options: BrainFolderSyncPublicApi
             return batchOutput(result.batch);
           }),
           execute: api.batches.execute.handler(async ({ input, context, errors }) => {
-            if (service === undefined)
-              throw causeError('NOT_IMPLEMENTED', {
-                message: 'This brain cannot execute folder sync operations.',
-                data: { operations: [] },
-              });
+            if (service === undefined) throw notExecutable();
             const result = await storageCheckedCall(errors, () =>
-              service.operations.execute({
-                principalId: principalOf(context),
-                writer: writerOf(context),
-                ref: {
+              executeOperation(
+                service.operations,
+                context,
+                {
                   bindingId: input.bindingId,
                   incarnationId: input.incarnationId,
                   batchId: input.batchId,
                   operationId: input.operationId,
                   operationHash: input.operationHash,
                 },
-                ...(input.content === undefined ? {} : { content: input.content }),
-                ...(context.actor.actionAccess === undefined
-                  ? {}
-                  : { actionAccess: context.actor.actionAccess }),
-                boundFolder: () =>
-                  boundFolderEvidence(admission, context.request.headers, {
-                    principalId: principalOf(context),
-                    sessionId: context.principal?.sessionId,
-                    clientId: context.client?.id,
-                    effectiveActor:
-                      localRequestAgent(context.request).agentId === undefined
-                        ? 'principal'
-                        : 'agent',
-                  }),
-              }),
+                input.content,
+              ),
             );
             return executeAnswer(errors, result);
           }),
+          operations: {
+            execute: api.batches.operations.execute.handler(async ({ input, context, errors }) => {
+              if (service === undefined) throw notExecutable();
+              const startedAt = performance.now();
+              await context.actor.actionAccess?.require();
+              const lookup = { principalId: principalOf(context), bindingId: input.bindingId };
+              const binding = await storeCall(errors, () => store.readBinding(lookup));
+              if (binding === undefined) throw missingRefusal(errors, 'binding-not-found');
+              if (binding.incarnationId !== input.incarnationId)
+                throw executeConflict({
+                  kind: 'conflict',
+                  reason: 'stale_incarnation',
+                  incarnationId: binding.incarnationId,
+                });
+              const read = await storeCall(errors, () =>
+                store.readBatch({ ...lookup, batchId: input.batchId }),
+              );
+              if (!read.ok) throw missingRefusal(errors, read.reason);
+              const registered = registeredOperations(read.batch);
+              if (registered !== undefined) {
+                const kinds = input.operations.map(({ operationId }) =>
+                  registered.get(operationId),
+                );
+                if (kinds.includes(undefined))
+                  throw errors.NOT_FOUND({
+                    message: 'No folder sync operation matches this request.',
+                    data: { resource: 'operation' },
+                  });
+                const ungroupable = [...new Set(kinds)].filter(
+                  (kind): kind is FolderSyncOperationKind =>
+                    kind !== undefined && !groupable.has(kind),
+                );
+                if (ungroupable.length > 0)
+                  throw causeError('NOT_IMPLEMENTED', {
+                    message: 'This brain cannot execute every operation of the group together.',
+                    data: { operations: ungroupable },
+                  });
+              }
+              const run = (operation: (typeof input.operations)[number]) =>
+                storageCheckedCall(errors, () =>
+                  executeOperation(
+                    service.operations,
+                    context,
+                    {
+                      bindingId: input.bindingId,
+                      incarnationId: input.incarnationId,
+                      batchId: input.batchId,
+                      operationId: operation.operationId,
+                      operationHash: operation.operationHash,
+                    },
+                    operation.content,
+                  ),
+                );
+              const later = async (
+                operation: (typeof input.operations)[number],
+              ): Promise<FolderSyncGroupedResultAnswer> => {
+                try {
+                  const result = await run(operation);
+                  return result.kind === 'outcome'
+                    ? operationResultOutput(result.record)
+                    : notAttempted(operation.operationId);
+                } catch (error) {
+                  log[error instanceof ORPCError ? 'warn' : 'error'](
+                    {
+                      err: error,
+                      requestId: publicApiRequestId(context),
+                      batchId: input.batchId,
+                      operationId: operation.operationId,
+                    },
+                    'A grouped folder sync operation failed after an earlier one in its group finished, so it is answered as unsettled',
+                  );
+                  return {
+                    operationId: operation.operationId,
+                    kind: 'unsettled',
+                    retryAfterSeconds: publicApiRetryAfterSeconds(error),
+                  };
+                }
+              };
+              const results: FolderSyncGroupedResultAnswer[] = [];
+              for (const operation of input.operations) {
+                const previous = results.at(-1);
+                if (previous === undefined) {
+                  results.push(executeAnswer(errors, await run(operation)));
+                  continue;
+                }
+                if (
+                  previous.kind !== 'applied' ||
+                  performance.now() - startedAt >= GROUPED_EXECUTION_BUDGET_MS
+                )
+                  break;
+                results.push(await later(operation));
+              }
+              return {
+                results: [
+                  ...results,
+                  ...input.operations
+                    .slice(results.length)
+                    .map(({ operationId }) => notAttempted(operationId)),
+                ],
+              };
+            }),
+          },
           acknowledge: api.batches.acknowledge.handler(async ({ input, context, errors }) => {
             const caller = await controlAuthority(context);
             const result = await storeCall(errors, () =>

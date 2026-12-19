@@ -2152,10 +2152,74 @@
               ]
             },
             "description": "Operations available for this brain. It never lists `document_mode`."
+          },
+          "groupedExecution": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FolderSyncGroupedExecution"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How this brain executes several operations of a batch in one request. `null` when it does not. `operations` lists what it can execute alone."
           }
         },
-        "required": ["protocol", "operations"],
+        "required": ["protocol", "operations", "groupedExecution"],
         "description": "Supported protocol and folder sync operations."
+      },
+      "FolderSyncGroupedExecution": {
+        "type": "object",
+        "properties": {
+          "operations": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "description": "Operation a group can hold.",
+              "x-extensible-enum": [
+                "document_create",
+                "document_update",
+                "document_rename",
+                "document_delete",
+                "asset_create",
+                "asset_update",
+                "asset_rename",
+                "asset_delete",
+                "symlink_create",
+                "symlink_delete",
+                "folder_delete"
+              ],
+              "examples": [
+                "document_create",
+                "document_update",
+                "document_rename",
+                "document_delete",
+                "asset_create",
+                "asset_update",
+                "asset_rename",
+                "asset_delete",
+                "symlink_create",
+                "symlink_delete",
+                "folder_delete"
+              ]
+            },
+            "description": "Operations a group can hold. Execute any other operation alone."
+          },
+          "maxOperations": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991,
+            "description": "Most operations one group can hold."
+          },
+          "maxRequestBytes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991,
+            "description": "Largest request body, in bytes, that sends a group."
+          }
+        },
+        "required": ["operations", "maxOperations", "maxRequestBytes"],
+        "description": "Limits for executing several operations of a batch in one request."
       },
       "LocalCloudRelease": {
         "oneOf": [

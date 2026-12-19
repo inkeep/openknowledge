@@ -161,4 +161,5 @@ export const UNEXPOSED_OPERATIONS: Readonly<Record<string, UnexposedOperation>> 
   brains_folderSync_batches_acknowledge: FOLDER_SYNC,
   brains_folderSync_bindings_snapshot_get: FOLDER_SYNC,
   brains_folderSync_batches_execute: FOLDER_SYNC,
+  brains_folderSync_batches_operations_execute: FOLDER_SYNC,
 };

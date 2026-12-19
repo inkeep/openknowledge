@@ -16,6 +16,7 @@ export const FOLDER_SYNC_LIMITS = {
   stagedOperationsPerBatch: 20_000,
   stagedManifestBytes: 16 * 1024 * 1024,
   manifestProblems: 100,
+  groupedOperations: 48,
 } as const;
 
 export const FolderSyncClientIdSchema = z

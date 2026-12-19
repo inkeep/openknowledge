@@ -17,7 +17,7 @@ export function createLocalFolderSyncCapabilitiesPublicApi(options: BrainFamilyO
         capabilities: {
           get: api.capabilities.get.handler(async ({ context }) => {
             await context.actor.actionAccess?.require();
-            return { protocol: FOLDER_SYNC_PROTOCOL, operations: [] };
+            return { protocol: FOLDER_SYNC_PROTOCOL, operations: [], groupedExecution: null };
           }),
         },
       },

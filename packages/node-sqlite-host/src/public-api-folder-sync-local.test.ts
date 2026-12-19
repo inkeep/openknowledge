@@ -57,6 +57,7 @@ test('openknowledge start serves only the folder sync capabilities check, as its
     expect(await api.brains.folderSync.capabilities.get({ brainId })).toEqual({
       protocol: FOLDER_SYNC_PROTOCOL,
       operations: [],
+      groupedExecution: null,
     });
     expect(observed.map(({ operationId }) => operationId)).toEqual([CAPABILITIES]);
     expect(
@@ -78,7 +79,7 @@ test('openknowledge start serves only the folder sync capabilities check, as its
     const unknownRoute = await answered(`${rig.url}/v1/brains/${brainId}/no-such-route`, 'GET');
     expect(unknownRoute.status).toBe(404);
     const unserved = CLOUD_FOLDER_SYNC.filter(({ route }) => route.operationId !== CAPABILITIES);
-    expect(unserved).toHaveLength(11);
+    expect(unserved).toHaveLength(12);
     const answers = await Promise.all(
       unserved.map(async ({ route }) => ({
         operationId: route.operationId,

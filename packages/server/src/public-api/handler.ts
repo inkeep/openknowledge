@@ -27,6 +27,7 @@ import {
   type AnsweredRetry,
   applyErrorPolicyHeaders,
   encodePublicApiError,
+  retryAfterOfAnswer,
 } from '@inkeep/openknowledge-core/public-api/error-answer';
 import { DOCUMENT_IMPORT_MAX_BODY_BYTES } from '@inkeep/openknowledge-core/schemas/api';
 import { SKILL_INLINE_IMPORT_MAX_BODY_BYTES } from '@inkeep/openknowledge-core/skills-catalog/companion-bytes';
@@ -192,7 +193,7 @@ function answeredKindCode(code: string): PublicApiErrorCode {
   return cause === undefined ? 'INTERNAL_SERVER_ERROR' : publicApiCodeForStatus(cause.status);
 }
 
-function failureRequestId(context: Context): string | undefined {
+export function publicApiRequestId(context: Context): string | undefined {
   const carried: unknown = context.requestId;
   if (typeof carried === 'string' && isValidRequestId(carried)) return carried;
   const request: unknown = context.request;
@@ -200,7 +201,7 @@ function failureRequestId(context: Context): string | undefined {
 }
 
 function withRequestId(context: Context): { readonly requestId?: string } {
-  const requestId = failureRequestId(context);
+  const requestId = publicApiRequestId(context);
   return requestId === undefined ? {} : { requestId };
 }
 
@@ -586,6 +587,15 @@ function retryAfterOf(error: unknown): string | null | undefined {
   if (!(error instanceof ORPCError) || !(RETRY_AFTER in error)) return undefined;
   const retryAfter = error[RETRY_AFTER];
   return typeof retryAfter === 'string' ? retryAfter : null;
+}
+
+export function publicApiRetryAfterSeconds(error: unknown): number | null {
+  if (!(error instanceof ORPCError)) return null;
+  const retryAfter = retryAfterOfAnswer(
+    { status: statusOf(error.code), causeRetry: causeOf(error.code)?.retryable },
+    retryAfterOf(error),
+  );
+  return retryAfter === undefined ? null : Number(retryAfter);
 }
 
 export function withFailureRecord<E extends ORPCError<string, unknown>>(error: E): E {
@@ -1405,7 +1415,7 @@ export function createPublicApiPolicyHandler<T extends Context>(
       const answeredId = new Headers(init?.headers).get(REQUEST_ID_HEADER);
       const requestId =
         (answeredId !== null && isValidRequestId(answeredId) ? answeredId : undefined) ??
-        failureRequestId(context) ??
+        publicApiRequestId(context) ??
         inboundRequestId(inbound) ??
         crypto.randomUUID();
       try {

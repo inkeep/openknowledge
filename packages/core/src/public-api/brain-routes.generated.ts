@@ -831,6 +831,14 @@ export const BRAIN_PUBLIC_API_ROUTE_TABLE = [
     effect: 'action',
     credentials: 'api-client',
   },
+  {
+    family: 'folderSync',
+    method: 'POST',
+    suffix: 'folder-sync/bindings/{bindingId}/batches/{batchId}/operations/execute',
+    operationId: 'brains_folderSync_batches_operations_execute',
+    effect: 'action',
+    credentials: 'api-client',
+  },
 ] as const;
 export const BRAIN_WRITE_CLIENT_PATHS = [
   'brains.settings.update',
@@ -891,4 +899,5 @@ export const BRAIN_WRITE_CLIENT_PATHS = [
   'brains.folderSync.batches.seal',
   'brains.folderSync.batches.acknowledge',
   'brains.folderSync.batches.execute',
+  'brains.folderSync.batches.operations.execute',
 ] as const;

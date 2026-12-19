@@ -139,6 +139,7 @@ import {
 import {
   acknowledgeFolderSyncBatch,
   executeFolderSyncOperation,
+  executeFolderSyncOperationGroup,
   finalizeFolderSyncBatch,
   getFolderSyncBatch,
   getFolderSyncCapabilities,
@@ -3213,6 +3214,7 @@ type BrainsContract = {
       seal: typeof sealFolderSyncBatch;
       acknowledge: typeof acknowledgeFolderSyncBatch;
       execute: typeof executeFolderSyncOperation;
+      operations: { execute: typeof executeFolderSyncOperationGroup };
     };
   };
 };
@@ -3299,6 +3301,7 @@ const brainsContract: BrainsContract = {
       seal: sealFolderSyncBatch,
       acknowledge: acknowledgeFolderSyncBatch,
       execute: executeFolderSyncOperation,
+      operations: { execute: executeFolderSyncOperationGroup },
     },
   },
 };

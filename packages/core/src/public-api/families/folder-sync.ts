@@ -1,7 +1,7 @@
 import * as z from 'zod';
 import { isAbsoluteLinkTarget } from '../../link-target.ts';
 import { ResourceIdSchemas } from '../../resource-ids.ts';
-import { isPublicApiAnswerObject } from '../answer.ts';
+import { isPublicApiAnswerObject, nullFilledIn } from '../answer.ts';
 import { editBrain } from '../brain/actions.ts';
 import { StorageRefusalReasonsSchema } from '../capabilities.ts';
 import { procedure } from '../define.ts';
@@ -95,6 +95,11 @@ function folderSyncControlPermission(local?: LocalServing) {
 const folderSyncExecutePermission = brainAction(
   editBrain,
   `Losing access during execution returns \`permission_changed\`. ${bindingOwner}`,
+);
+
+const folderSyncGroupPermission = brainAction(
+  editBrain,
+  `Losing access while an operation runs returns \`permission_changed\`. Losing it between operations leaves the next one \`unsettled\`. ${bindingOwner}`,
 );
 
 function isControlCharacter(code: number): boolean {
@@ -1159,6 +1164,26 @@ function folderSyncErrors<
 const bindingRef = { ...brainRef, bindingId: FolderSyncBindingIdSchema };
 const batchRef = { ...bindingRef, batchId: FolderSyncBatchIdSchema };
 
+const GroupedExecutionSchema = z
+  .object({
+    operations: z
+      .array(
+        responseEnum(FOLDER_SYNC_LISTED_OPERATION_KINDS, {
+          description: 'Operation a group can hold.',
+        }),
+      )
+      .meta({ description: 'Operations a group can hold. Execute any other operation alone.' }),
+    maxOperations: z.int().min(1).meta({ description: 'Most operations one group can hold.' }),
+    maxRequestBytes: z
+      .int()
+      .min(1)
+      .meta({ description: 'Largest request body, in bytes, that sends a group.' }),
+  })
+  .meta({
+    id: 'FolderSyncGroupedExecution',
+    description: 'Limits for executing several operations of a batch in one request.',
+  });
+
 export const getFolderSyncCapabilities = procedure(
   {
     method: 'GET',
@@ -1166,13 +1191,14 @@ export const getFolderSyncCapabilities = procedure(
     operationId: 'brains_folderSync_capabilities_get',
     summary: 'Get folder sync capabilities',
     description:
-      'Returns the brain’s supported folder sync `protocol` and `operations`. Sync only if `protocol` matches and all needed operations are listed (`document_mode` is never listed and is refused if unsupported).',
+      'Returns the brain’s supported folder sync `protocol` and `operations`. Sync only if `protocol` matches and all needed operations are listed (`document_mode` is never listed and is refused if unsupported). `groupedExecution` says which operations the brain can execute several at a time in one request, and the limits of such a request.',
   },
   {
     credentials: 'api-client',
     permission: folderSyncReadPermission(localServing.capabilities),
     stability: 'stable',
     effect: 'read',
+    earlierAnswer: nullFilledIn('groupedExecution'),
   },
 )
   .errors(folderSyncErrors('brain', {}))
@@ -1193,6 +1219,10 @@ export const getFolderSyncCapabilities = procedure(
           .meta({
             description: 'Operations available for this brain. It never lists `document_mode`.',
           }),
+        groupedExecution: GroupedExecutionSchema.nullable().meta({
+          description:
+            'How this brain executes several operations of a batch in one request. `null` when it does not. `operations` lists what it can execute alone.',
+        }),
       })
       .meta({
         id: 'FolderSyncCapabilities',
@@ -2000,20 +2030,21 @@ export const readFolderSyncSnapshot = procedure(
       .meta({ id: 'FolderSyncSnapshot', description: 'One page of a folder sync snapshot.' }),
   );
 
+const DocumentOperationContentSchema = z
+  .strictObject({
+    kind: z.literal('document').meta({ description: 'Document source.' }),
+    source: z.string().meta({
+      description: 'Document source. Its UTF-8 bytes must match the registered digest and length.',
+    }),
+  })
+  .meta({
+    id: 'FolderSyncDocumentOperationContent',
+    description: 'New document source.',
+  });
+
 const OperationContentSchema = z
   .discriminatedUnion('kind', [
-    z
-      .strictObject({
-        kind: z.literal('document').meta({ description: 'Document source.' }),
-        source: z.string().meta({
-          description:
-            'Document source. Its UTF-8 bytes must match the registered digest and length.',
-        }),
-      })
-      .meta({
-        id: 'FolderSyncDocumentOperationContent',
-        description: 'New document source.',
-      }),
+    DocumentOperationContentSchema,
     z
       .strictObject({
         kind: z.literal('upload').meta({
@@ -2044,6 +2075,26 @@ const OperationResultSchema = responseUnion(
   },
 );
 
+const FOLDER_SYNC_EXECUTE_ERRORS = folderSyncErrors(
+  'operation',
+  causes(
+    'UPGRADE_REQUIRED',
+    'FOLDER_SYNC_BINDING_NOT_CURRENT',
+    'NOT_IMPLEMENTED',
+    'STORAGE_FULL',
+    'FOLDER_SYNC_UNAVAILABLE',
+    'FOLDER_SYNC_BINDING_REVOKED',
+    'FOLDER_SYNC_STALE_INCARNATION',
+    'FOLDER_SYNC_DETAILS_COMPACTED',
+    'FOLDER_SYNC_BATCH_STAGING',
+    'FOLDER_SYNC_OPERATION_MISMATCH',
+    'FOLDER_SYNC_DEPENDENCY_PENDING',
+    'ASSET_NOT_READY',
+    'CONTENT_MISMATCH',
+    'FOLDER_SYNC_IDENTITY_REQUIRED',
+  ),
+);
+
 export const executeFolderSyncOperation = procedure(
   {
     method: 'POST',
@@ -2062,28 +2113,7 @@ export const executeFolderSyncOperation = procedure(
     headers: FOLDER_SYNC_EXECUTE_HEADERS,
   },
 )
-  .errors(
-    folderSyncErrors(
-      'operation',
-      causes(
-        'UPGRADE_REQUIRED',
-        'FOLDER_SYNC_BINDING_NOT_CURRENT',
-        'NOT_IMPLEMENTED',
-        'STORAGE_FULL',
-        'FOLDER_SYNC_UNAVAILABLE',
-        'FOLDER_SYNC_BINDING_REVOKED',
-        'FOLDER_SYNC_STALE_INCARNATION',
-        'FOLDER_SYNC_DETAILS_COMPACTED',
-        'FOLDER_SYNC_BATCH_STAGING',
-        'FOLDER_SYNC_OPERATION_MISMATCH',
-        'FOLDER_SYNC_DEPENDENCY_PENDING',
-        'ASSET_NOT_READY',
-        'CONTENT_MISMATCH',
-        'FOLDER_SYNC_IDENTITY_REQUIRED',
-      ),
-    ),
-  )
-
+  .errors(FOLDER_SYNC_EXECUTE_ERRORS)
   .input(
     z.strictObject({
       ...batchRef,
@@ -2096,3 +2126,109 @@ export const executeFolderSyncOperation = procedure(
     }),
   )
   .output(OperationResultSchema);
+
+function listsEachOperationOnce(operations: readonly { readonly operationId: string }[]): boolean {
+  return new Set(operations.map(({ operationId }) => operationId)).size === operations.length;
+}
+
+const GroupedOperationSchema = z
+  .strictObject({
+    operationId: FolderSyncClientIdSchema,
+    operationHash: FolderSyncDigestSchema,
+    content: DocumentOperationContentSchema,
+  })
+  .meta({
+    id: 'FolderSyncGroupedOperation',
+    description: 'A registered operation and the source it writes.',
+  });
+
+const UnsettledOperationSchema = z
+  .object({
+    operationId: FolderSyncClientIdSchema,
+    kind: z.literal('unsettled').meta({
+      description: 'The operation started but has no final result. It may have taken effect.',
+    }),
+    retryAfterSeconds: z.int().min(0).nullable().meta({
+      description:
+        'Seconds to wait before sending it again, as `Retry-After` would say for it alone. `null` when that answer would send no `Retry-After`.',
+    }),
+  })
+  .meta({
+    id: 'FolderSyncUnsettledOperationResult',
+    description: 'An operation with no final result in this answer. Send it again.',
+  });
+
+const NotAttemptedOperationSchema = z
+  .object({
+    operationId: FolderSyncClientIdSchema,
+    kind: z.literal('not_attempted').meta({
+      description:
+        'Nothing changed for the operation. Either the group ended before it or it could not run. Send it first in a group, or alone, to run it or get its error.',
+    }),
+  })
+  .meta({
+    id: 'FolderSyncNotAttemptedOperationResult',
+    description: 'An operation this request changed nothing for. Send it again.',
+  });
+
+const GroupedOperationResultSchema = responseUnion(
+  z.discriminatedUnion('kind', [
+    carryingMeta(AppliedOperationSchema, AppliedOperationSchema.strip()),
+    carryingMeta(RefusedOperationSchema, RefusedOperationSchema.strip()),
+    UnsettledOperationSchema,
+    NotAttemptedOperationSchema,
+  ]),
+  {
+    id: 'FolderSyncGroupedOperationResult',
+    description: 'Result of one operation in the group.',
+  },
+);
+
+export const executeFolderSyncOperationGroup = procedure(
+  {
+    method: 'POST',
+    path: `${batchBase}/operations/execute`,
+    operationId: 'brains_folderSync_batches_operations_execute',
+    summary: 'Execute a group of folder sync operations',
+    description:
+      'Executes registered operations of one batch in the order sent, each as `brains_folderSync_batches_execute` would, with its own receipt. One that is repeated, not in the batch or not groupable fails the request before anything runs. The group stops at the first not applied, or at a time limit, and the rest answer `not_attempted`. If the first cannot finish, the request answers its error. Sending a group again returns saved results up to the first that is not applied.',
+  },
+  {
+    credentials: 'api-client',
+    permission: folderSyncGroupPermission,
+    stability: 'alpha',
+    effect: 'action',
+    idempotent: true,
+    headers: FOLDER_SYNC_EXECUTE_HEADERS,
+  },
+)
+  .errors(FOLDER_SYNC_EXECUTE_ERRORS)
+  .input(
+    z.strictObject({
+      ...batchRef,
+      incarnationId: FolderSyncServerIncarnationIdSchema.meta({
+        description: 'Expected binding version.',
+      }),
+      operations: z
+        .array(GroupedOperationSchema)
+        .min(1)
+        .max(FOLDER_SYNC_LIMITS.groupedOperations)
+        .refine(listsEachOperationOnce, { error: 'Each operation can appear only once.' })
+        .meta({
+          description:
+            'Operations to execute, in order. Each must be one `groupedExecution.operations` lists.',
+        }),
+    }),
+  )
+  .output(
+    z
+      .object({
+        results: z.array(GroupedOperationResultSchema).meta({
+          description: 'One result per requested operation, in request order.',
+        }),
+      })
+      .meta({
+        id: 'FolderSyncGroupedExecutionResults',
+        description: 'Results of a group of folder sync operations.',
+      }),
+  );

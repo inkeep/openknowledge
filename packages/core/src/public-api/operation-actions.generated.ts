@@ -191,4 +191,8 @@ export const OPERATION_ACTION_TABLE = {
     resource: 'brain',
     action: 'edit',
   },
+  'brains.folderSync.batches.operations.execute': {
+    resource: 'brain',
+    action: 'edit',
+  },
 } as const;
