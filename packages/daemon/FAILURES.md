@@ -55,8 +55,10 @@ recovery starts only; an ordinary edit still queues into its open binding until 
 returns.
 
 An `unreachable` incident, where a request for this page timed out, lost or could not open its
-connection or got a 5xx answer, the lookup before creating a new page got a 429 from a gateway
-rather than the Cloud API, or live editing was unavailable, while the folder stayed reachable,
+connection or got a 5xx answer, the lookup before creating a new page or the grouped read of bound
+pages that have a local file and no recorded Cloud revision got a 429 from a gateway rather than the
+Cloud API, or live
+editing was unavailable, while the folder stayed reachable,
 never runs out. After its six starts it keeps
 retrying the same work after waits of 10, 20 and 40 minutes and then every hour, jittered like the
 first five, with no attempt limit and no 15-minute window. Slow retries take at most one start per
@@ -67,7 +69,11 @@ schedule can produce (72 minutes) is cut back to that at startup. From its sixth
 each failed start also deletes the incident's finished starts other than its first and that one, as
 at the open-document limit. A page waiting for an open document (`resident-limit`) keeps its own
 handling, and a Cloud refusal (`cloud-rejected`), including a rate limit or busy answer the Cloud
-API itself classifies, or an unclassified failure (`internal`) still stops.
+API itself classifies, or an unclassified failure (`internal`) still stops. The incident's reason is
+that of its most recently recorded failure, including one reported during a scheduled wait. One that
+began `unreachable` therefore stops, once its six starts or its 15-minute window are spent, if its
+recorded reason has become `cloud-rejected` or `internal`; one now refused at the open-document limit
+stays scheduled. A gateway 429 on one page's existence check is recorded as `cloud-rejected`.
 
 For a scheduled unreachable page, a sign-in refusal on its first metadata request asks for
 sign-in and restores the previous attempt count and due time when recovery storage can record

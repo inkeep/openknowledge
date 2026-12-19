@@ -8,6 +8,7 @@ import {
 } from '@inkeep/openknowledge-core/public-api';
 import {
   brainUploadsUrl,
+  cloudUploadHoldSeconds,
   createUploadClient,
   type FolderSyncStagingRefusal,
   type UploadCallFailure,
@@ -72,6 +73,94 @@ export type UploadAttempt =
   | { readonly kind: 'unreachable' }
   | { readonly kind: 'transient' };
 
+const LINK_PAYLOAD_SHARE = 0.75;
+
+export interface UplinkTurn {
+  send<T>(signal: AbortSignal, body: () => Promise<T>): Promise<T | null>;
+}
+
+export interface UplinkPlace extends UplinkTurn {
+  leave(): void;
+}
+
+interface Place {
+  readonly bytes: number;
+  start: (() => void) | null;
+}
+
+const ALONE: UplinkTurn = { send: (_signal, body) => body() };
+
+export class SharedUplink {
+  #sending = 0;
+  #bytes = 0;
+  readonly #line: Place[] = [];
+
+  reserve(bytes: number): UplinkPlace {
+    const place: Place = { bytes, start: null };
+    this.#line.push(place);
+    const leave = () => {
+      const at = this.#line.indexOf(place);
+      if (at === -1) return;
+      this.#line.splice(at, 1);
+      this.#startWaiting();
+    };
+    return {
+      leave,
+      send: async (signal, body) => {
+        if (!(await this.#turn(place, signal, leave))) return null;
+        try {
+          if (signal.aborted) return null;
+          return await body();
+        } finally {
+          this.#sending -= 1;
+          this.#bytes -= bytes;
+          this.#startWaiting();
+        }
+      },
+    };
+  }
+
+  #turn(place: Place, signal: AbortSignal, leave: () => void): Promise<boolean> {
+    if (signal.aborted) {
+      leave();
+      return Promise.resolve(false);
+    }
+    const turn = Promise.withResolvers<boolean>();
+    const withdraw = () => {
+      leave();
+      turn.resolve(false);
+    };
+    place.start = () => {
+      signal.removeEventListener('abort', withdraw);
+      turn.resolve(true);
+    };
+    signal.addEventListener('abort', withdraw, { once: true });
+    this.#startWaiting();
+    return turn.promise;
+  }
+
+  #startWaiting(): void {
+    let ahead = 0;
+    let at = 0;
+    for (let place = this.#line[at]; place !== undefined; place = this.#line[at]) {
+      if (place.start === null) {
+        ahead += place.bytes;
+        at += 1;
+        continue;
+      }
+      if (
+        (this.#sending > 0 || ahead > 0) &&
+        cloudUploadHoldSeconds((this.#bytes + ahead + place.bytes) / LINK_PAYLOAD_SHARE) > 1
+      )
+        return;
+      this.#line.splice(at, 1);
+      this.#sending += 1;
+      this.#bytes += place.bytes;
+      place.start();
+    }
+  }
+}
+
 interface UploadRefusalReactions {
   cloudRefused(failure: FolderSyncFailure): void;
   folderSyncRefused(notice: FolderSyncRefusalNotice): void;
@@ -134,6 +223,7 @@ export interface AssetUploadInput {
   readonly channel: DaemonUploadChannel;
   readonly signal?: AbortSignal;
   readonly onCreated?: (uploadId: string, parts: number) => void;
+  readonly uplink?: UplinkTurn;
 }
 
 function parsedBody(body: string): unknown {
@@ -319,7 +409,7 @@ export async function uploadAssetBytes(input: AssetUploadInput): Promise<UploadA
       await Promise.all(sending);
       return discard();
     };
-    try {
+    const sendParts = async (): Promise<UploadAttempt> => {
       const whole = createHash('sha256');
       const partSha256s: string[] = [];
       for (let partNumber = 1; partNumber <= partCount && refusals.length === 0; partNumber += 1) {
@@ -331,6 +421,11 @@ export async function uploadAssetBytes(input: AssetUploadInput): Promise<UploadA
           await abandon();
           return { kind: 'transient' };
         }
+        if ((await input.readmit?.())?.kind === 'changed') {
+          await abandon();
+          return { kind: 'changed' };
+        }
+        admission.assert();
         const bytes = new Uint8Array(range.end - range.start);
         const { bytesRead } = await handle.read(bytes, 0, bytes.byteLength, range.start);
         if (bytesRead !== bytes.byteLength || (await input.readmit?.())?.kind === 'changed') {
@@ -359,10 +454,16 @@ export async function uploadAssetBytes(input: AssetUploadInput): Promise<UploadA
       }
       const etag = etagOf(await uploadDigestOf(mode, partSha256s, partSize));
       return { kind: 'uploaded', uploadId, parts: partCount, etag };
-    } catch (error) {
-      await abandon();
-      throw error;
-    }
+    };
+    const sent = await (input.uplink ?? ALONE).send(partSignal, () =>
+      sendParts().catch(async (error: unknown) => {
+        await abandon();
+        throw error;
+      }),
+    );
+    if (sent !== null) return sent;
+    await discard();
+    return { kind: 'transient' };
   } finally {
     await handle.close();
   }

@@ -560,6 +560,13 @@ export class CustodyStore {
     return row === undefined ? null : reqString(row.rel_path);
   }
 
+  originalCreationCopies(key: DocKey): Uint8Array[] {
+    return this.#prep(`SELECT bytes FROM recovery_version
+      WHERE workspace_id = ? AND doc_id = ? AND reason LIKE 'original-creation:%' ORDER BY id DESC`)
+      .all(key.workspaceId, key.docId)
+      .map((row) => new Uint8Array(reqBytes(row.bytes)));
+  }
+
   recordOriginalCreationResult(
     operationId: string,
     result:

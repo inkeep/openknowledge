@@ -2360,11 +2360,88 @@ describe('the folder sync session on the final wire contract', () => {
     }));
     return paths.map((relPath) => ({
       relPath,
+      source: `# ${relPath}\n`,
       permit: gate.require('remote-document-create', { relPath }),
+      assertAdmitted: () => admitPath(relPath),
       prepare: async () => {},
       saveIdentity: (_itemId: string) => {},
     }));
   }
+
+  test('each initial page is registered with the digest of its own text and sends that text in its create', async () => {
+    const pages = initialPages('first.md', 'second.md');
+
+    const outcomes = await new FolderSyncDocuments(session, silent).createInitial(pages);
+
+    expect([...outcomes.values()].map((result) => result.kind)).toEqual(['created', 'created']);
+    const [registration] = cloud.requests(
+      (seen) => seen.method === 'POST' && seen.path.endsWith('/batches'),
+    );
+    expect(registration?.body?.operations).toEqual(
+      pages.map(({ relPath, source }) =>
+        expect.objectContaining({
+          path: relPath,
+          content: { digest: sha256Of(source), length: Buffer.byteLength(source) },
+        }),
+      ),
+    );
+    expect(
+      cloud.requests((seen) => seen.path.endsWith('/execute')).map((seen) => seen.body?.content),
+    ).toEqual(pages.map(({ source }) => ({ kind: 'document', source })));
+  });
+
+  test('the Cloud text of stored pages is read together while another folder sync batch is running', async () => {
+    await session.ready();
+    const entered = Promise.withResolvers<void>();
+    const running = Promise.withResolvers<void>();
+    const batch = session.exclusive(() => {
+      entered.resolve();
+      return running.promise;
+    });
+    const cloudText = new Map([
+      ['same.md', '# Same\n'],
+      ['edited.md', '# Edited on Cloud\n'],
+    ]);
+    const snapshot = vi
+      .spyOn(session.api, 'snapshot')
+      .mockImplementation(async (_id, subjects) => ({
+        entries: subjects.map((subject, index) => {
+          const path = subject.kind === 'path' ? subject.path : '';
+          const text = cloudText.get(path);
+          return text === undefined
+            ? absentAt(index, path)
+            : {
+                ...absentAt(index, path),
+                kind: 'document' as const,
+                item: { kind: 'document' as const, itemId: randomUUID() },
+                version: 'ofs1.cloud',
+                content: { source: text, digest: sha256Of(text), length: Buffer.byteLength(text) },
+              };
+        }),
+        dependencies: [],
+      }));
+
+    let texts: Promise<ReadonlyMap<string, string>> | undefined;
+    try {
+      await entered.promise;
+      texts = new FolderSyncDocuments(session, silent).pageTexts([
+        'same.md',
+        'edited.md',
+        'gone.md',
+      ]);
+
+      await expect
+        .poll(() => snapshot.mock.calls.length, {
+          message:
+            'the stored-page read waited for the running batch to release the folder sync slot',
+        })
+        .toBe(1);
+      expect(await texts).toEqual(cloudText);
+    } finally {
+      running.resolve();
+      await Promise.allSettled([batch, texts]);
+    }
+  });
 
   test('a refused initial create preserves the earlier receipt and leaves the rest unattempted', async () => {
     const pages = initialPages('first.md', 'collision.md', 'next.md');

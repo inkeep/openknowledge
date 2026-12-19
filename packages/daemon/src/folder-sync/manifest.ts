@@ -56,6 +56,10 @@ export function documentContentOf(source: string): DocumentContent {
   return { digest: contentDigest(source), length: Buffer.byteLength(source, 'utf8') };
 }
 
+export function holdsDocumentContent(bytes: Uint8Array, content: DocumentContent): boolean {
+  return bytes.byteLength === content.length && contentDigest(bytes) === content.digest;
+}
+
 function parentPathOf(path: string): string | undefined {
   const slash = path.lastIndexOf('/');
   return slash < 0 ? undefined : path.slice(0, slash);

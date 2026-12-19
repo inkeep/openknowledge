@@ -336,6 +336,7 @@ import {
   type RefreshableFolderScope,
   scopedRouter,
 } from './folder-scope.ts';
+import { failureOf } from './folder-sync/api.ts';
 import {
   type ConditionalCreateOutcome,
   type InitialCreateResult,
@@ -353,6 +354,7 @@ import {
 import type { OperationAttempt } from './folder-sync/journal.ts';
 import type { LinkSyncOutcome } from './folder-sync/link-operations.ts';
 import type { CreatedPageSettlement } from './folder-sync/local-phases.ts';
+import { type DocumentContent, holdsDocumentContent } from './folder-sync/manifest.ts';
 import { ReviewItemReader } from './folder-sync/review-item-content.ts';
 import { type FolderSyncSession, targetPath } from './folder-sync/session.ts';
 import {
@@ -1151,7 +1153,12 @@ function unsendableModeChangeReason(error: unknown): string | null {
 }
 
 const INITIAL_SCAN_CHUNK = 100;
-const INITIAL_CREATE_GROUP = 12;
+const INITIAL_CREATE_GROUP = 48;
+const CREATE_REQUEST_SOURCE_JSON_BYTES = 1_000_000;
+
+function fitsOneCreateRequest(source: string): boolean {
+  return Buffer.byteLength(JSON.stringify(source), 'utf8') <= CREATE_REQUEST_SOURCE_JSON_BYTES;
+}
 
 const HEAL_MAX_PER_TICK = 32;
 
@@ -1956,8 +1963,8 @@ export class SyncCoordinator {
         this.#stuck.relocate(docId, relPath);
       },
       documentKey: (documentPath) => this.#documentKeyFor(documentPath),
-      settleCreatedPage: (relPath, cloudIdentity) =>
-        this.#settleFolderSyncCreatedPage(relPath, cloudIdentity),
+      settleCreatedPage: (relPath, cloudIdentity, sent) =>
+        this.#settleFolderSyncCreatedPage(relPath, cloudIdentity, sent),
       settleDiskLink: (relPath, target) => this.#settleFolderSyncDiskLink(relPath, target),
       ...(config.principal === undefined ? {} : { principal: config.principal }),
       localPresence: (relPath) => this.#reviewPresence(relPath),
@@ -6942,10 +6949,13 @@ export class SyncCoordinator {
         ? await this.#folderSync.documents.createInitial(
             pages.map(({ docId, relPath, content, permit }) => ({
               relPath,
+              source: content,
               permit,
+              assertAdmitted: () => this.#assertDocumentAdmitted(relPath),
               prepare: async () => {
                 if (this.#stopRequested())
                   throw new FolderSyncNotReadyError('stopping', { beforeSend: true });
+                this.#assertDocumentAdmitted(relPath);
                 prepared.set(
                   relPath,
                   await this.#prepareMint({ docId, documentPath: relPath, relPath }, content),
@@ -6957,6 +6967,7 @@ export class SyncCoordinator {
                   relPath,
                   prepared.get(relPath) ?? null,
                   itemId,
+                  content,
                 ),
             })),
           )
@@ -7574,7 +7585,12 @@ export class SyncCoordinator {
     setActiveSpanAttributes({ 'create.resolution': resolution.kind });
     switch (resolution.kind) {
       case 'no-collision':
-        if (unlisted && mode === 'group' && docId === documentPath) {
+        if (
+          unlisted &&
+          mode === 'group' &&
+          docId === documentPath &&
+          fitsOneCreateRequest(content)
+        ) {
           const permit = this.#gate.require('remote-document-create', { relPath });
           return { docId, relPath, content, inode, permit };
         }
@@ -9681,6 +9697,13 @@ export class SyncCoordinator {
           if (grouped?.result.kind !== 'created')
             this.#saveCreatedPage(key, relPath, operation, null);
           onCreated?.();
+          if (grouped?.result.kind === 'created') {
+            await this.#settleStoredPage(key, target, content);
+            this.#emit({ kind: 'created', documentPath, relPath });
+            this.#emit({ kind: 'pushed', documentPath, relPath });
+            this.#emit({ kind: 'acked', documentPath, relPath });
+            return 'created';
+          }
         }
         const conn = await this.#bind(
           boundName,
@@ -9753,8 +9776,9 @@ export class SyncCoordinator {
     relPath: string,
     operation: RecoveryOperation | null,
     cloudIdentity: string | null,
+    storedSource?: string,
   ): void {
-    this.#commitCreatedPage(key, relPath);
+    this.#commitCreatedPage(key, relPath, storedSource);
     if (operation !== null)
       this.#custody.recordOriginalCreationResult(operation.operationId, {
         kind: 'bound',
@@ -9762,20 +9786,49 @@ export class SyncCoordinator {
       });
   }
 
-  #commitCreatedPage(key: DocKey, relPath: string): void {
+  #commitCreatedPage(key: DocKey, relPath: string, storedSource?: string): void {
     const { inode, fileBirth } = this.#hints(relPath);
     this.#custody.commit({
       key,
       seq: this.#nextSeq(key),
       replicaUpdate: EMPTY_REPLICA_UPDATE,
-      baseBytes: encoder.encode(''),
-      mapping: { relPath, inode, fileBirth },
+      baseBytes: encoder.encode(storedSource ?? ''),
+      mapping: {
+        relPath,
+        inode,
+        fileBirth,
+        ...(storedSource !== undefined && { contentHash: contentHash(storedSource) }),
+      },
     });
+  }
+
+  async #settleStoredPage(key: DocKey, target: AdmittedTarget, source: string): Promise<void> {
+    const read = await this.#readLocalWithin(target.relPath);
+    if (read?.kind !== 'found' || !equalPublicationBytes(read.bytes, encoder.encode(source)))
+      return;
+    const admission = this.#gate.admit('baseline-advance', target);
+    if (admission.kind === 'refused') return;
+    admission.permit.cross(() =>
+      this.#custody.commit({
+        key,
+        seq: this.#nextSeq(key),
+        replicaUpdate: EMPTY_REPLICA_UPDATE,
+        baseBytes: encoder.encode(source),
+        observedFile: read.file,
+        mapping: {
+          relPath: target.relPath,
+          contentHash: contentHash(source),
+          ...this.#observedHints(read.diskRelPath, read.file),
+        },
+      }),
+    );
+    this.#acknowledgeObservations(target.relPath, read.file, read.bytes);
   }
 
   async #settleFolderSyncCreatedPage(
     relPath: string,
     cloudIdentity: string,
+    sent: DocumentContent,
   ): Promise<CreatedPageSettlement> {
     const admitted = await this.#admitDocument(relPath);
     if (admitted.kind !== 'admitted') throw new DocumentAdmissionRefused();
@@ -9783,9 +9836,28 @@ export class SyncCoordinator {
     if ((await this.#remoteCloudIdentity(admitted.path)) !== cloudIdentity)
       return 'identity-unconfirmed';
     const key = { workspaceId: this.#workspaceId, docId: this.#documentKeyFor(documentPath) };
-    this.#commitCreatedPage(key, admitted.path);
+    const source = await this.#sentCreationText(key, admitted.path, sent);
+    if (source === null) return 'identity-unconfirmed';
+    this.#commitCreatedPage(key, admitted.path, source);
     this.#creationProven(key, admitted.path, cloudIdentity);
     return 'settled';
+  }
+
+  async #sentCreationText(
+    key: DocKey,
+    relPath: AdmittedDocumentPath,
+    sent: DocumentContent,
+  ): Promise<string | null> {
+    const kept = [
+      encoder.encode(''),
+      this.#custody.readBase(key)?.baseBytes,
+      ...this.#custody.originalCreationCopies(key),
+    ].find((bytes) => bytes !== undefined && holdsDocumentContent(bytes, sent));
+    if (kept !== undefined) return decoder.decode(kept);
+    const local = await this.#readLocalWithin(relPath);
+    return local?.kind === 'found' && holdsDocumentContent(local.bytes, sent)
+      ? decoder.decode(local.bytes)
+      : null;
   }
 
   #creationProven(key: DocKey, relPath: string, cloudIdentity: string): void {
@@ -10552,13 +10624,30 @@ export class SyncCoordinator {
       this.#requestReconcile();
     }
 
-    const snapshots = await mapWithConcurrency(
+    const admissions = await mapWithConcurrency(
       candidates,
       RECONCILE_FETCH_CONCURRENCY,
       async (entry) => {
         try {
           await this.#admitOriginal(boundTarget(entry), 'stranded-reconcile');
-          const text = await this.#readServerText(boundTarget(entry));
+          return { entry, error: null };
+        } catch (err) {
+          return { entry, error: asError(err) };
+        }
+      },
+    );
+    const together = await this.#cloudTextsTogether(
+      admissions.flatMap(({ entry, error }) => (error === null ? [entry] : [])),
+    );
+    const snapshots = await mapWithConcurrency(
+      admissions,
+      RECONCILE_FETCH_CONCURRENCY,
+      async ({ entry, error }) => {
+        if (error !== null) return { entry, text: null, error };
+        const answered = together.get(entry.docId);
+        if (answered instanceof Error) return { entry, text: null, error: answered };
+        try {
+          const text = answered ?? (await this.#readServerText(boundTarget(entry)));
           return { entry, text, error: null };
         } catch (err) {
           return { entry, text: null, error: asError(err) };
@@ -10648,6 +10737,38 @@ export class SyncCoordinator {
         );
       }
     }
+  }
+
+  async #cloudTextsTogether(
+    entries: readonly BoundCloudDocument[],
+  ): Promise<ReadonlyMap<string, string | Error>> {
+    const unrevised = entries.filter(({ remoteRevision }) => remoteRevision == null);
+    if (unrevised.length === 0) return new Map();
+    let texts: ReadonlyMap<string, string>;
+    try {
+      texts = await this.#folderSync.documents.pageTexts(
+        unrevised.map(({ cloudPath }) => cloudPath),
+      );
+    } catch (error) {
+      const failure = failureOf(error);
+      if (failure?.kind === 'unavailable') {
+        const held = new FolderSyncOperationFailedError(failureDetail(error), failure, {
+          beforeSend: true,
+        });
+        return new Map(unrevised.map(({ docId }) => [docId, held] as const));
+      }
+      this.#log.debug(
+        { err: asError(error), pages: unrevised.length },
+        'stranded pages are read one at a time because Cloud did not answer for them together',
+      );
+      return new Map();
+    }
+    return new Map(
+      unrevised.flatMap(({ docId, cloudPath }) => {
+        const text = texts.get(cloudPath);
+        return text === undefined ? [] : [[docId, text] as const];
+      }),
+    );
   }
 
   #capacityRetryDue(docId: string, now: number): boolean {

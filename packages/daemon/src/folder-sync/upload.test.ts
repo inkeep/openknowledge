@@ -8,6 +8,7 @@ import {
   unlinkSync,
   writeFileSync,
 } from 'node:fs';
+import { type FileHandle, open } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FolderSyncAssetPublicationOperation } from '@inkeep/openknowledge-core/public-api';
@@ -18,14 +19,14 @@ import {
   uploadProblemAnswer,
   uploadProblemStatus,
 } from '@inkeep/openknowledge-core/uploads';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { etagOf, sha256Bytes, wholeFileEtag } from '../asset-model.ts';
 import { AssetAdmissionRefused } from '../failure-classes.ts';
 import { createAuthenticatedTransport, type FolderSyncRefusalNotice } from '../transport.ts';
 import { uploadCreateBodyRefusal } from '../upload-create-contract.test-helper.ts';
 import type { FolderSyncFailure } from './api.ts';
 import { identityHeaderValue } from './identity.ts';
-import { stagingStop, type UploadAttempt, uploadAssetBytes } from './upload.ts';
+import { SharedUplink, stagingStop, type UploadAttempt, uploadAssetBytes } from './upload.ts';
 
 const BRAIN_ID = '11111111-1111-4111-8111-111111111111';
 const SERVER_URL = `https://cloud.test/projects/${BRAIN_ID}`;
@@ -533,6 +534,100 @@ describe('folder sync upload refusals', () => {
     expect(created).toEqual([{ uploadId: STAGED_UPLOAD, parts: 1 }]);
   });
 
+  test('an upload stopped while another body holds the shared uplink sends no part and discards its reservation', async () => {
+    const uplink = new SharedUplink();
+    const occupied = Promise.withResolvers<void>();
+    const holder = uplink
+      .reserve(Number.MAX_SAFE_INTEGER)
+      .send(new AbortController().signal, () => occupied.promise.then(() => 'sent'));
+    const controller = new AbortController();
+    const methods: string[] = [];
+    try {
+      const result = await uploadAssetBytes({
+        channel: 'desktop_daemon',
+        serverUrl: SERVER_URL,
+        boundFolder: directory,
+        assertAdmitted: () => {},
+        relPath: 'a.png',
+        operation: operation(),
+        association: { ...IDENTITY, batchId: randomUUID(), operationId: 'op-1' },
+        idempotencyKey: 'stopped-waiting-for-the-uplink',
+        signal: controller.signal,
+        uplink: uplink.reserve(BYTES.byteLength),
+        onCreated: () => {
+          setImmediate(() => controller.abort(new DOMException('batch stopped', 'AbortError')));
+        },
+        fetch: async (_url, init) => {
+          const method = init?.method ?? 'GET';
+          methods.push(method);
+          if (method === 'DELETE') return new Response(null, { status: 204 });
+          return Response.json(createdAnswer(STAGED_UPLOAD, BYTES.byteLength));
+        },
+      });
+      expect(result).toEqual({ kind: 'transient' });
+      expect(methods).toEqual(['POST', 'DELETE']);
+    } finally {
+      occupied.resolve();
+    }
+    expect(await holder).toBe('sent');
+  });
+
+  test('a file excluded while its upload waits for the shared uplink is never read, and its staged upload is discarded', async () => {
+    const probe = await open(file);
+    const handles: FileHandle = Object.getPrototypeOf(probe);
+    const reads = vi.spyOn(handles, 'read');
+    onTestFinished(() => reads.mockRestore());
+    await probe.read(new Uint8Array(1), 0, 1, 0);
+    await probe.close();
+    expect(reads, 'a read through an open file handle').toHaveBeenCalledOnce();
+    reads.mockClear();
+    const uplink = new SharedUplink();
+    const occupied = Promise.withResolvers<void>();
+    const holder = uplink
+      .reserve(Number.MAX_SAFE_INTEGER)
+      .send(new AbortController().signal, () => occupied.promise.then(() => 'sent'));
+    const refusal = new AssetAdmissionRefused();
+    let admitted = true;
+    const methods: string[] = [];
+    let atExclusion: { reads: number; methods: string[] } | null = null;
+    try {
+      await expect(
+        uploadAssetBytes({
+          channel: 'desktop_daemon',
+          serverUrl: SERVER_URL,
+          boundFolder: directory,
+          relPath: 'a.png',
+          operation: operation(),
+          assertAdmitted: () => {
+            if (!admitted) throw refusal;
+          },
+          association: { ...IDENTITY, batchId: randomUUID(), operationId: 'op-1' },
+          idempotencyKey: 'excluded-waiting-for-the-uplink',
+          uplink: uplink.reserve(BYTES.byteLength),
+          onCreated: () => {
+            setImmediate(() => {
+              atExclusion = { reads: reads.mock.calls.length, methods: [...methods] };
+              admitted = false;
+              occupied.resolve();
+            });
+          },
+          fetch: async (_url, init) => {
+            const method = init?.method ?? 'GET';
+            methods.push(method);
+            if (method === 'DELETE') return new Response(null, { status: 204 });
+            return Response.json(createdAnswer(STAGED_UPLOAD, BYTES.byteLength));
+          },
+        }),
+      ).rejects.toBe(refusal);
+    } finally {
+      occupied.resolve();
+    }
+    expect(atExclusion).toEqual({ reads: 0, methods: ['POST'] });
+    expect(reads).not.toHaveBeenCalled();
+    expect(methods).toEqual(['POST', 'DELETE']);
+    expect(await holder).toBe('sent');
+  });
+
   test('a staging refusal on upload create is read exactly, and an invalid request without one stays transient', async () => {
     for (const refusal of STAGING_REFUSALS)
       expect(
@@ -783,5 +878,135 @@ describe('folder sync upload refusals', () => {
     ).toBe('failed');
     expect(refused).toHaveLength(1);
     expect(notices).toEqual([]);
+  });
+});
+
+describe('a shared uplink', () => {
+  function link() {
+    const uplink = new SharedUplink();
+    const started: string[] = [];
+    const finish = new Map<string, () => void>();
+    const reserve = (name: string, bytes: number) => {
+      const place = uplink.reserve(bytes);
+      return {
+        leave: place.leave,
+        send: (signal = new AbortController().signal) =>
+          place.send(signal, () => {
+            started.push(name);
+            const done = Promise.withResolvers<string>();
+            finish.set(name, () => done.resolve(name));
+            return done.promise;
+          }),
+      };
+    };
+    const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
+    return { reserve, started, finish: (name: string) => finish.get(name)?.(), settle };
+  }
+
+  test('sends bodies side by side while together they fit one part hold on the slowest supported link', async () => {
+    const { reserve, started, finish, settle } = link();
+    const first = reserve('first', 30_000).send();
+    const second = reserve('second', 30_000).send();
+    await settle();
+    expect(started).toEqual(['first', 'second']);
+    finish('first');
+    finish('second');
+    expect(await Promise.all([first, second])).toEqual(['first', 'second']);
+  });
+
+  test('holds a body that would overrun one part hold until the bodies ahead of it finish, in the order places were reserved', async () => {
+    const { reserve, started, finish, settle } = link();
+    const places = [
+      reserve('first', 60_000),
+      reserve('second', 60_000),
+      reserve('third', 10_000),
+    ] as const;
+    const third = places[2].send();
+    const second = places[1].send();
+    const first = places[0].send();
+    await settle();
+    expect(started).toEqual(['first']);
+    finish('first');
+    await settle();
+    expect(started).toEqual(['first', 'second', 'third']);
+    finish('second');
+    finish('third');
+    expect(await Promise.all([first, second, third])).toEqual(['first', 'second', 'third']);
+  });
+
+  test('sends a body larger than one part hold on its own once the link is clear', async () => {
+    const { reserve, started, finish, settle } = link();
+    const small = reserve('small', 10_000).send();
+    const large = reserve('large', 4_000_000).send();
+    await settle();
+    expect(started).toEqual(['small']);
+    finish('small');
+    await settle();
+    expect(started).toEqual(['small', 'large']);
+    finish('large');
+    expect(await Promise.all([small, large])).toEqual(['small', 'large']);
+  });
+
+  test('a waiting body whose sender stops never runs, and the body behind it takes its turn', async () => {
+    const { reserve, started, finish, settle } = link();
+    const stopped = new AbortController();
+    const first = reserve('first', 60_000).send();
+    const withdrawn = reserve('withdrawn', 60_000).send(stopped.signal);
+    const behind = reserve('behind', 10_000).send();
+    await settle();
+    stopped.abort();
+    await settle();
+    expect(started).toEqual(['first', 'behind']);
+    expect(await withdrawn).toBeNull();
+    finish('first');
+    finish('behind');
+    expect(await Promise.all([first, behind])).toEqual(['first', 'behind']);
+  });
+
+  test('waiting bodies that share one stop never run when it fires, even one that fits beside the body still sending, and the link they held is free again', async () => {
+    const { reserve, started, finish, settle } = link();
+    const batch = new AbortController();
+    const sender = reserve('sender', 60_000).send();
+    const blocked = reserve('blocked', 60_000).send(AbortSignal.any([batch.signal]));
+    const fitting = reserve('fitting', 10_000).send(AbortSignal.any([batch.signal]));
+    await settle();
+    expect(started).toEqual(['sender']);
+    batch.abort();
+    await settle();
+    expect(started).toEqual(['sender']);
+    expect(await Promise.all([blocked, fitting])).toEqual([null, null]);
+    const next = reserve('next', 30_000).send();
+    await settle();
+    expect(started).toEqual(['sender', 'next']);
+    finish('sender');
+    finish('next');
+    expect(await Promise.all([sender, next])).toEqual(['sender', 'next']);
+  });
+
+  test('a ready body too large to share the link with an earlier place waits for it, and goes once that place leaves without sending', async () => {
+    const { reserve, started, finish, settle } = link();
+    const earlier = reserve('earlier', 60_000);
+    const later = reserve('later', 60_000).send();
+    await settle();
+    expect(started).toEqual([]);
+    earlier.leave();
+    await settle();
+    expect(started).toEqual(['later']);
+    finish('later');
+    expect(await later).toBe('later');
+  });
+
+  test('a ready body that fits one part hold beside an earlier place that is not ready goes ahead of it', async () => {
+    const { reserve, started, finish, settle } = link();
+    const earlier = reserve('earlier', 30_000);
+    const later = reserve('later', 30_000).send();
+    await settle();
+    expect(started).toEqual(['later']);
+    const first = earlier.send();
+    await settle();
+    expect(started).toEqual(['later', 'earlier']);
+    finish('later');
+    finish('earlier');
+    expect(await Promise.all([first, later])).toEqual(['earlier', 'later']);
   });
 });

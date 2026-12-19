@@ -66,7 +66,13 @@ import {
   SnapshotIndex,
 } from './manifest.ts';
 import { type AutomaticResult, effectFor, type FolderSyncSession, targetPath } from './session.ts';
-import { stagingStop, type UploadAttempt, type UploadRefusal, uploadAssetBytes } from './upload.ts';
+import {
+  SharedUplink,
+  stagingStop,
+  type UploadAttempt,
+  type UploadRefusal,
+  uploadAssetBytes,
+} from './upload.ts';
 
 type AssetEntry = Extract<FolderSyncSnapshotEntry, { kind: 'asset' }>;
 
@@ -295,6 +301,7 @@ export class FolderSyncAssets {
       return member;
     };
     if (byId.size === 0) return null;
+    const uplink = new SharedUplink();
     const result = await this.#session.runAutomatic(
       identity,
       builder.operations().map((operation) => ({
@@ -317,7 +324,7 @@ export class FolderSyncAssets {
         },
         assertAdmitted: (op) => memberFor(op.operationId).admission.assert(),
         content: (op, batch, permit, signal) =>
-          this.#stage(memberFor(op.operationId), op, batch, permit, signal),
+          this.#stage(memberFor(op.operationId), op, batch, permit, signal, uplink),
         settled: async (op, receipt) => {
           const member = memberFor(op.operationId);
           if (!unfinished.has(member)) return;
@@ -339,12 +346,14 @@ export class FolderSyncAssets {
     batch: JournalBatch,
     permit: SafetyPermit,
     cancel: AbortSignal,
+    uplink: SharedUplink,
   ): Promise<ContentResult> {
     const operation = op.operation;
     if (operation.kind !== 'asset_create' && operation.kind !== 'asset_update')
       throw new Error('Expected a registered attachment publication');
     const signal = stopping(member, cancel);
     const sourcePath = toPosix(relative(this.#session.gate.rootPath, member.localPath));
+    const place = uplink.reserve(operation.content.length);
     const attempt = await uploadAssetBytes({
       serverUrl: this.#serverUrl,
       fetch: this.#fetch,
@@ -368,8 +377,9 @@ export class FolderSyncAssets {
       idempotencyKey: `ok-upload-${randomUUID()}`,
       onCreated: (id, parts) =>
         this.#session.journal.attachUpload(batch.batchKey, op.position, id, parts),
+      uplink: place,
       signal,
-    });
+    }).finally(place.leave);
     if (attempt.kind === 'uploaded')
       this.#session.journal.attachUploadEtag(batch.batchKey, op.position, attempt.etag);
     const cutByBatchStop = attempt.kind === 'transient' && cancel.aborted;

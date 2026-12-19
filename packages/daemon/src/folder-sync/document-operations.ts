@@ -8,6 +8,7 @@ import {
 import type { SafetyPermit } from '../binding-safety/safety-model.ts';
 import {
   beforeCreateSent,
+  DocumentAdmissionRefused,
   FolderSyncCreateRefusedError,
   FolderSyncOperationFailedError,
   FolderSyncOutcomeUnknownError,
@@ -56,7 +57,9 @@ export type ConditionalCreateOutcome =
 
 interface InitialPage {
   readonly relPath: string;
+  readonly source: string;
   readonly permit: SafetyPermit;
+  assertAdmitted(): void;
   prepare(): Promise<void>;
   saveIdentity(itemId: string): void;
 }
@@ -90,9 +93,14 @@ function beforeCreation(error: unknown): unknown {
 function initialPlanningFailure(relPath: string, error: unknown): InitialCreateResult {
   if (failureOf(error)?.kind === 'invalid') return { kind: 'retry' };
   if (error instanceof FolderSyncOperationFailedError && error.stop.kind === 'refused') {
-    const { reason } = error.stop;
-    if (reason === 'invalid_manifest' || reason === 'manifest_too_large') return { kind: 'retry' };
-    if (reason === 'storage_full') return createRefusal(relPath, reason);
+    const { stop } = error;
+    if (
+      stop.reason === 'invalid_manifest' ||
+      stop.reason === 'manifest_too_large' ||
+      ('status' in stop && stop.status === 413)
+    )
+      return { kind: 'retry' };
+    if (stop.reason === 'storage_full') return createRefusal(relPath, stop.reason);
   }
   return { kind: 'failed', error: beforeCreation(error) };
 }
@@ -332,6 +340,27 @@ export class FolderSyncDocuments {
     });
   }
 
+  async pageTexts(paths: readonly string[]): Promise<ReadonlyMap<string, string>> {
+    const identity = await this.#session.ready();
+    const view = new SnapshotIndex(
+      (
+        await this.#session.api.snapshot(
+          identity,
+          pathSubjects(
+            paths.map((path) => path.normalize('NFC')),
+            false,
+          ),
+        )
+      ).entries,
+    );
+    const texts = new Map<string, string>();
+    for (const path of paths) {
+      const entry = documentAt(view, path.normalize('NFC'));
+      if (typeof entry !== 'string') texts.set(path, entry.content.source);
+    }
+    return texts;
+  }
+
   async createInitial(
     pages: readonly InitialPage[],
   ): Promise<ReadonlyMap<string, InitialCreateResult>> {
@@ -364,10 +393,23 @@ export class FolderSyncDocuments {
           pathSubjects(candidates.map((page) => page.relPath)),
         );
         const builder = new ManifestBuilder(new SnapshotIndex(entries));
-        const empty = documentContentOf('');
         for (const page of candidates) {
           try {
-            byId.set(builder.create('document_create', page.relPath, empty), page);
+            page.assertAdmitted();
+          } catch (error) {
+            results.set(
+              page.relPath,
+              error instanceof DocumentAdmissionRefused
+                ? { kind: 'retry' }
+                : { kind: 'failed', error: beforeCreateSent(error) },
+            );
+            continue;
+          }
+          try {
+            byId.set(
+              builder.create('document_create', page.relPath, documentContentOf(page.source)),
+              page,
+            );
           } catch (error) {
             if (!(error instanceof ManifestProblemError)) throw error;
             results.set(
@@ -388,7 +430,7 @@ export class FolderSyncDocuments {
               results.set(page.relPath, { kind: 'failed', error: beforeCreateSent(error) });
               throw error;
             }
-            return { kind: 'content', content: { kind: 'document', source: '' } };
+            return { kind: 'content', content: { kind: 'document', source: page.source } };
           },
           acceptOutcome: (op, settle, refusal) => {
             const page = pageFor(op.operationId);

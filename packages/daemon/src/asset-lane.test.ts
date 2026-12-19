@@ -14373,11 +14373,11 @@ describe('AssetLane upload groups', () => {
     return { rig, groups };
   }
 
-  test('automatic uploads share one publication only while their combined size fits one part hold on the slowest supported link', async () => {
+  test('automatic uploads share one publication only while their combined size sends within eight seconds on the slowest supported link', async () => {
     useFakeClock();
     const { rig, groups } = groupingRig();
     const names = ['a.bin', 'b.bin', 'c.bin'];
-    for (const [i, name] of names.entries()) rig.write(name, bytes(150 + i, 40_000));
+    for (const [i, name] of names.entries()) rig.write(name, bytes(150 + i, 400_000));
 
     await rig.start();
     await rig.settle({ until: () => rig.custody.settlements(WS).length === names.length });

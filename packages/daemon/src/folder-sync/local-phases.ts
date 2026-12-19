@@ -23,6 +23,7 @@ import type { FileId } from '../file-id.ts';
 import { fileStatHints } from '../fs-identity.ts';
 import type { DaemonLogger } from '../logger.ts';
 import type { LocalPhase } from './journal.ts';
+import type { DocumentContent } from './manifest.ts';
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -87,7 +88,11 @@ export interface LocalPhaseHost {
   clearStuck(docId: string): void;
   relocateStuck(docId: string, relPath: string): void;
   documentKey(documentPath: string): string;
-  settleCreatedPage(relPath: string, cloudIdentity: string): Promise<CreatedPageSettlement>;
+  settleCreatedPage(
+    relPath: string,
+    cloudIdentity: string,
+    sent: DocumentContent,
+  ): Promise<CreatedPageSettlement>;
   settleDiskLink(relPath: string, target: string | null): void;
 }
 
@@ -188,8 +193,11 @@ export class CustodyLocalPhases implements ApprovedLocalState {
     switch (operation.kind) {
       case 'document_create':
         assertAdmitted(operation.path);
-        return (await this.#host.settleCreatedPage(operation.path, receipt.item.itemId)) ===
-          'settled'
+        return (await this.#host.settleCreatedPage(
+          operation.path,
+          receipt.item.itemId,
+          operation.content,
+        )) === 'settled'
           ? 'done'
           : 'retained';
       case 'document_rename':

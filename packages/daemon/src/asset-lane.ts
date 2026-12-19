@@ -415,7 +415,7 @@ const DEFAULT_TRANSFER_WIDTHS: TransferWidths = { fetch: 8, upload: 6, path: 4 }
 const DIGEST_ROUNDS = 2;
 const VERIFY_ROUNDS = 2;
 const DIGEST_CHUNK_BYTES = 4 * MIB;
-const GROUP_PAYLOAD_SHARE = 0.75;
+const GROUP_TURN_SECONDS = 8;
 const MAX_DIGEST_MISMATCH_RETRIES = 1;
 const OBSERVE_WIDTH = 16;
 const LINK_RECORD_IDLE_MS = 30 * 24 * 60 * 60 * 1000;
@@ -4845,7 +4845,7 @@ export class AssetLane {
       this.#publishingGroup ||
       (group.foreground !== undefined && foreground !== group.foreground) ||
       (group.members.length > 0 &&
-        cloudUploadHoldSeconds((group.bytes + row.hints.size) / GROUP_PAYLOAD_SHARE) > 1)
+        cloudUploadHoldSeconds(group.bytes + row.hints.size) > GROUP_TURN_SECONDS)
     )
       return 'capped';
     const ready =
