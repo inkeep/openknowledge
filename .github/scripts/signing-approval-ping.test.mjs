@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
 import { parse } from 'yaml';
 import {
+  buildApprovalCompletedPayload,
   buildApprovalPingPayload,
   DEADLINE_SECONDS,
   needsPing,
@@ -34,10 +35,11 @@ const windows = (status) => [
 const linux = (status) => [job('build-linux (beta, ubuntu-26.04)', status)];
 const at = (seconds) => new Date(START + seconds * 1000).toISOString();
 
-function simulate(timeline, minWatchSeconds = 0, rejectAt = []) {
+function simulate(timeline, minWatchSeconds = 0, rejectAt = [], listApprovals = async () => []) {
   let clock = START;
   const posts = [];
   const result = watchForApprovals({
+    listApprovals,
     listJobs: async () => {
       const elapsed = (clock - START) / 1000;
       const entry = [...timeline].reverse().find(([from]) => elapsed >= from);
@@ -102,18 +104,29 @@ describe('buildApprovalPingPayload', () => {
     expect(payload.blocks[0].text.text).toContain('needs your approval to sign');
   });
 
-  test('links the run, where the Review deployments button is', () => {
-    expect(payload.blocks[1].elements[0]).toMatchObject({ url: RUN_URL, type: 'button' });
+  test('links the run and the compared tags in Slack mrkdwn', () => {
+    const { text } = payload.blocks[0];
+    expect(text.type).toBe('mrkdwn');
+    expect(text.text).toContain(`*<${RUN_URL}|Review deployments>*`);
+    expect(text.text).toContain(`What changed: <${CHANGES_URL}|v1.0.0-beta.0...v1.0.0-beta.1>`);
   });
 
-  test('links what is being approved, labelled with the compared tags', () => {
-    expect(payload.blocks[0].text.text).toContain(
-      `What changed: <${CHANGES_URL}|v1.0.0-beta.0...v1.0.0-beta.1>`,
-    );
-    expect(payload.blocks[1].elements[1]).toMatchObject({
-      url: CHANGES_URL,
-      text: { text: 'What changed' },
-    });
+  test('neither the ping nor its follow-up requires Slack interactivity', () => {
+    function interactiveTypes(value) {
+      if (value === null || typeof value !== 'object') return [];
+      const types = value.type === 'actions' || value.type === 'button' ? [value.type] : [];
+      return types.concat(Object.values(value).flatMap(interactiveTypes));
+    }
+    expect(interactiveTypes(payload.blocks)).toEqual([]);
+    for (const state of ['approved', 'rejected']) {
+      const completed = buildApprovalCompletedPayload({
+        tag: 'v1.0.0-beta.1',
+        runUrl: RUN_URL,
+        state,
+        reviewers: ['octocat'],
+      });
+      expect(interactiveTypes(completed.blocks)).toEqual([]);
+    }
   });
 
   test('names the older betas it cancelled, when there are any', () => {
@@ -336,6 +349,115 @@ describe('needsPing', () => {
 });
 
 describe('watchForApprovals', () => {
+  const review = (state, login, name = 'release-signing') => ({
+    state,
+    user: { login },
+    environments: [{ name }],
+  });
+  const cleared = (status, conclusion = null) => [
+    [0, macos('waiting')],
+    [
+      30,
+      [
+        job('prepare', 'completed', at(0)),
+        ...macos(status).map((entry) => ({ ...entry, conclusion })),
+      ],
+    ],
+    [600, [job('prepare', 'completed', at(0)), ...macos('in_progress')]],
+  ];
+
+  test('confirms once on the first queued poll, naming only signing approvers without paging them', async () => {
+    const result = await simulate(cleared('queued'), 0, [], async () => [
+      review('approved', 'octocat'),
+      review('approved', 'octocat'),
+      review('approved', 'hubot'),
+      review('rejected', 'other', 'staging'),
+    ]);
+    expect(result.posts.map((post) => post.at)).toEqual([0, 30]);
+    expect(result.completions).toEqual(['approved']);
+    expect(result.posts[1].payload).toEqual({
+      text: `OpenKnowledge desktop release v1.0.0-beta.1 signing approved by octocat, hubot — builds are running. ${RUN_URL}`,
+      blocks: [
+        {
+          type: 'section',
+          text: {
+            type: 'mrkdwn',
+            text: `:white_check_mark: *OpenKnowledge desktop release v1.0.0-beta.1 signing approved* by \`octocat, hubot\` — builds are running.\n<${RUN_URL}|View run>`,
+          },
+        },
+      ],
+    });
+  });
+
+  test('confirms without a name when review history is unavailable', async () => {
+    const result = await simulate(cleared('in_progress'), 0, [], async () => {
+      throw new Error('HTTP 403');
+    });
+    expect(result.posts[1].payload.blocks[0].text.text).toBe(
+      `:white_check_mark: *OpenKnowledge desktop release v1.0.0-beta.1 signing approved* — builds are running.\n<${RUN_URL}|View run>`,
+    );
+  });
+
+  test('does not mistake a failed deployment for approval when review history is unavailable', async () => {
+    const result = await simulate(cleared('completed', 'failure'), 0, [], async () => {
+      throw new Error('HTTP 403');
+    });
+    expect(result.posts).toHaveLength(1);
+    expect(result.completions).toEqual([]);
+  });
+
+  test('a successful signing job confirms approval between polls', async () => {
+    const result = await simulate(cleared('completed', 'success'));
+    expect(result.completions).toEqual(['approved']);
+  });
+
+  test.each(['cancelled', 'skipped', 'failure'])(
+    'does not claim approval for %s jobs',
+    async (conclusion) => {
+      const result = await simulate(cleared('completed', conclusion));
+      expect(result.posts).toHaveLength(1);
+      expect(result.completions).toEqual([]);
+    },
+  );
+
+  test('an earlier running job cannot confirm a later cancelled wave', async () => {
+    const result = await simulate([
+      [0, [...macos('in_progress'), ...windows('waiting')]],
+      [
+        30,
+        [
+          job('prepare', 'completed', at(0)),
+          ...macos('in_progress'),
+          ...windows('completed').map((entry) => ({ ...entry, conclusion: 'cancelled' })),
+        ],
+      ],
+    ]);
+    expect(result.posts).toHaveLength(1);
+  });
+
+  test('a signing rejection overrides approval history and a completed job', async () => {
+    const result = await simulate(cleared('completed', 'failure'), 0, [], async () => [
+      review('approved', 'octocat'),
+      review('rejected', 'hubot'),
+    ]);
+    expect(result.completions).toEqual(['rejected']);
+    expect(result.posts[1].payload.blocks[0].text.text).toBe(
+      `:x: *OpenKnowledge desktop release v1.0.0-beta.1 signing rejected* (by \`hubot\`).\n<${RUN_URL}|View run>`,
+    );
+  });
+
+  test('does not follow up a ping that never reached Slack', async () => {
+    const result = await simulate(cleared('in_progress'), 0, [0]);
+    expect(result.posts).toEqual([]);
+  });
+
+  test('a failed follow-up is not retried and does not delay the watcher', async () => {
+    const result = await simulate(cleared('in_progress'), 0, [30]);
+    expect(result.posts.map((post) => post.at)).toEqual([0]);
+    expect(result.completions).toEqual([]);
+    expect(result.stoppedAt).toBe(60);
+  });
+
   test('v1.0.0-beta.1: one ping when macOS starts waiting, none when Windows joins it', async () => {
     const prepareDone = at(191);
     const result = await simulate([
@@ -350,7 +472,8 @@ describe('watchForApprovals', () => {
         ],
       ],
     ]);
-    expect(result.posts.map((post) => post.at)).toEqual([0]);
+    expect(result.posts.map((post) => post.at)).toEqual([0, 570]);
+    expect(result.pings).toHaveLength(1);
     expect(result.reason).toBe('every signing job has started');
     expect(result.stoppedAt).toBeLessThan(559 + POLL_SECONDS + 1);
   });
@@ -373,9 +496,10 @@ describe('watchForApprovals', () => {
         ],
       ],
     ]);
-    expect(result.posts.map((post) => post.at)).toEqual([0, 600]);
-    expect(result.posts[1].payload.text).toContain(RUN_URL);
-    expect(result.posts[1].payload.blocks[0].text.text).toContain('build-windows (beta)');
+    expect(result.posts.map((post) => post.at)).toEqual([0, 120, 600, 900]);
+    expect(result.completions).toEqual(['approved', 'approved']);
+    expect(result.posts[2].payload.text).toContain(RUN_URL);
+    expect(result.posts[2].payload.blocks[0].text.text).toContain('build-windows (beta)');
   });
 
   test('macOS approved and Windows waiting between two polls still pings for Windows', async () => {
@@ -395,7 +519,7 @@ describe('watchForApprovals', () => {
         ],
       ],
     ]);
-    expect(result.posts.map((post) => post.at)).toEqual([0, 30]);
+    expect(result.posts.map((post) => post.at)).toEqual([0, 30, 300]);
   });
 
   test('a listing failure across the macOS approval still pings for Windows', async () => {
@@ -416,7 +540,7 @@ describe('watchForApprovals', () => {
         ],
       ],
     ]);
-    expect(result.posts.map((post) => post.at)).toEqual([0, 60]);
+    expect(result.posts.map((post) => post.at)).toEqual([0, 60, 300]);
   });
 
   test('a rejected Slack post is sent again at the next poll and not counted', async () => {
@@ -436,7 +560,7 @@ describe('watchForApprovals', () => {
       0,
       [0],
     );
-    expect(result.posts.map((post) => post.at)).toEqual([30]);
+    expect(result.posts.map((post) => post.at)).toEqual([30, 210]);
     expect(result.pings).toHaveLength(1);
   });
 
@@ -451,7 +575,7 @@ describe('watchForApprovals', () => {
         [job('prepare', 'completed', prepareDone), ...macos('in_progress'), ...windows('waiting')],
       ],
     ]);
-    expect(result.posts.map((post) => post.at)).toEqual([0, 150]);
+    expect(result.posts.map((post) => post.at)).toEqual([0, 60, 150]);
     expect(SETTLE_SECONDS).toBeGreaterThan(30);
   });
 
@@ -497,7 +621,7 @@ describe('watchForApprovals', () => {
         ],
       ],
     ]);
-    expect(result.posts.map((post) => post.at)).toEqual([60]);
+    expect(result.posts.map((post) => post.at)).toEqual([60, 300]);
   });
 });
 
@@ -518,7 +642,7 @@ describe('watching an automatic re-run', () => {
 
   test('a minimum watch catches the re-run waiting for approval', async () => {
     const result = await simulate(reRun, 180);
-    expect(result.posts.map((post) => post.at)).toEqual([90]);
+    expect(result.posts.map((post) => post.at)).toEqual([90, 420]);
     expect(result.reason).toBe('every signing job has started');
   });
 });

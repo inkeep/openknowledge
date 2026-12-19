@@ -124,31 +124,56 @@ export function buildApprovalPingPayload({
         type: 'section',
         text: {
           type: 'mrkdwn',
-          text: `:raised_hand: ${who}\n*OpenKnowledge desktop release ${tag} needs your approval to sign.*\nWaiting: ${jobs}\nWhat changed: <${changesUrl}|${label}>${replaced}`,
+          text: `:raised_hand: ${who}\n*OpenKnowledge desktop release ${tag} needs your approval to sign.*\nWaiting: ${jobs}\n*<${runUrl}|Review deployments>*\nWhat changed: <${changesUrl}|${label}>${replaced}`,
         },
-      },
-      {
-        type: 'actions',
-        elements: [
-          {
-            type: 'button',
-            text: { type: 'plain_text', text: 'Review deployments' },
-            url: runUrl,
-            style: 'primary',
-          },
-          {
-            type: 'button',
-            text: { type: 'plain_text', text: 'What changed' },
-            url: changesUrl,
-          },
-        ],
       },
     ],
   };
 }
 
+export function buildApprovalCompletedPayload({ tag, runUrl, state, reviewers }) {
+  const approved = state === 'approved';
+  const title = `OpenKnowledge desktop release ${tag} signing ${state}`;
+  const icon = approved ? ':white_check_mark:' : ':x:';
+  const names = reviewers.join(', ');
+  const byline = (who) => (names ? (approved ? ` by ${who}` : ` (by ${who})`) : '');
+  const suffix = approved ? ' — builds are running.' : '.';
+  const message = `${icon} *${title}*${byline(`\`${names}\``)}${suffix}\n<${runUrl}|View run>`;
+  return {
+    text: `${title}${byline(names)}${suffix} ${runUrl}`,
+    blocks: [{ type: 'section', text: { type: 'mrkdwn', text: message } }],
+  };
+}
+
+async function signingDecision(listApprovals, jobs, waiting) {
+  let reviews = [];
+  try {
+    reviews = (await listApprovals()).filter((review) =>
+      review.environments.some((environment) => environment.name === 'release-signing'),
+    );
+  } catch (error) {
+    console.log(`::warning::Could not read signing reviews: ${oneLine(error)}`);
+  }
+  const rejected = reviews.some((review) => review.state === 'rejected');
+  const released = jobs.some(
+    (job) =>
+      waiting.includes(job.name) &&
+      (job.status === 'queued' ||
+        job.status === 'in_progress' ||
+        (job.status === 'completed' && job.conclusion === 'success')),
+  );
+  if (!rejected && !released) return null;
+  const state = rejected ? 'rejected' : 'approved';
+  const logins = reviews
+    .filter((review) => review.state === state)
+    .map((review) => review.user?.login)
+    .filter(Boolean);
+  return { state, reviewers: [...new Set(logins)] };
+}
+
 export async function watchForApprovals({
   listJobs,
+  listApprovals,
   post,
   sleep,
   now,
@@ -163,6 +188,7 @@ export async function watchForApprovals({
   const startedAt = now();
   let lastWaiting = [];
   const pings = [];
+  const completions = [];
   for (;;) {
     let jobs;
     try {
@@ -186,6 +212,16 @@ export async function watchForApprovals({
         });
         delivered = await post(payload);
         if (delivered) pings.push(state.waiting);
+      } else if (lastWaiting.length > 0 && state.waiting.length === 0) {
+        const decision = await signingDecision(listApprovals, jobs, lastWaiting);
+        if (decision) {
+          const payload = buildApprovalCompletedPayload({ tag, runUrl, ...decision });
+          try {
+            if (await post(payload, 'completion')) completions.push(decision.state);
+          } catch (error) {
+            console.log(`::warning::Could not send signing follow-up: ${oneLine(error)}`);
+          }
+        }
       }
       if (delivered) lastWaiting = state.waiting;
       const settled =
@@ -193,14 +229,16 @@ export async function watchForApprovals({
         now() - state.prepareCompletedAt >= SETTLE_SECONDS * 1000;
       const watchedLongEnough = now() - startedAt >= minWatchSeconds * 1000;
       if (settled && watchedLongEnough && state.unstarted === 0)
-        return { pings, reason: 'every signing job has started' };
+        return { pings, completions, reason: 'every signing job has started' };
     }
-    if (now() - startedAt >= DEADLINE_SECONDS * 1000) return { pings, reason: 'deadline reached' };
+    if (now() - startedAt >= DEADLINE_SECONDS * 1000)
+      return { pings, completions, reason: 'deadline reached' };
     await sleep(POLL_SECONDS * 1000);
   }
 }
 
-export async function postToSlack({ webhook, payload, tag, fetchImpl = fetch }) {
+export async function postToSlack({ webhook, payload, tag, kind = 'ping', fetchImpl = fetch }) {
+  const retry = kind === 'ping' ? '; trying again at the next poll.' : '.';
   try {
     const response = await fetchImpl(webhook, {
       method: 'POST',
@@ -209,16 +247,14 @@ export async function postToSlack({ webhook, payload, tag, fetchImpl = fetch }) 
       signal: AbortSignal.timeout(30_000),
     });
     if (!response.ok) {
-      console.log(
-        `::warning::Slack answered ${response.status} to the approval ping; trying again at the next poll.`,
-      );
+      console.log(`::warning::Slack answered ${response.status} to the approval ${kind}${retry}`);
       return false;
     }
-    console.log(`::notice::Approval ping sent for ${tag}.`);
+    console.log(`::notice::Approval ${kind} sent for ${tag}.`);
     return true;
   } catch (error) {
     console.log(
-      `::warning::The approval ping could not reach Slack (${oneLine(error)}); trying again at the next poll.`,
+      `::warning::The approval ${kind} could not reach Slack (${oneLine(error)})${retry}`,
     );
     return false;
   }
@@ -297,9 +333,12 @@ async function main() {
         { encoding: 'utf8', timeout: 60_000 },
       ),
     ).flatMap((page) => page.jobs);
-  const post = (payload) => postToSlack({ webhook, payload, tag: RELEASE_TAG });
+  const listApprovals = () =>
+    JSON.parse(gh([`repos/${GITHUB_REPOSITORY}/actions/runs/${RUN_ID}/approvals`]));
+  const post = (payload, kind) => postToSlack({ webhook, payload, tag: RELEASE_TAG, kind });
   const result = await watchForApprovals({
     listJobs,
+    listApprovals,
     post,
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     now: () => Date.now(),
@@ -311,7 +350,9 @@ async function main() {
     superseded: process.env.SUPERSEDED ?? '',
     minWatchSeconds: Number(process.env.MIN_WATCH_SECONDS ?? 0),
   });
-  console.log(`Stopped watching: ${result.reason}; ${result.pings.length} ping(s) sent.`);
+  console.log(
+    `Stopped watching: ${result.reason}; ${result.pings.length} ping(s) and ${result.completions.length} follow-up(s) sent.`,
+  );
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
