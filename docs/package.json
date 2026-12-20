@@ -50,6 +50,7 @@
     "tailwind-merge": "^3.6.0",
     "unified": "^11.0.5",
     "unist-util-visit": "^5.1.0",
+    "web-vitals": "6.2.3",
     "yaml": "^2.8.2",
     "zod": "^4.6.7"
   },
