@@ -28,7 +28,10 @@ import {
   type SignedInAccount,
 } from '@inkeep/openknowledge-core/cloud-auth';
 import type { BackgroundHostAccountEvent } from '@inkeep/openknowledge-core/desktop-bridge';
-import { LOCAL_ENDPOINT_EVENT_TYPES } from '@inkeep/openknowledge-core/local-api';
+import {
+  LOCAL_ENDPOINT_EVENT_TYPES,
+  LOCAL_ENDPOINT_NOTICE_TYPES,
+} from '@inkeep/openknowledge-core/local-api';
 import {
   type CloudAccountRef,
   CloudServerSchema,
@@ -162,6 +165,13 @@ import {
   startWaitOverrides,
 } from '../children/supervisor.ts';
 import { systemBrainFolderTrash } from '../children/system-brain-folder-trash.ts';
+import { createTemporaryBrainPrune } from '../children/temporary-brain-prune.ts';
+import {
+  isDirectoryNow,
+  isInTemporaryFolder,
+  pathSpellings,
+  temporaryRootsOf,
+} from '../children/temporary-folder.ts';
 import { localEndpointCloud } from '../endpoint/cloud.ts';
 import { createDeviceBrainSettings } from '../endpoint/device-brain-settings.ts';
 import { createDeviceSettings } from '../endpoint/device-settings.ts';
@@ -576,6 +586,7 @@ export async function runBackgroundHost(
   let brainsWatch: LocalBrainsWatch | undefined;
   let reconcileRecording: (() => void) | undefined;
   let sendBrainsEvent: (() => void) | undefined;
+  let pruneTemporaryBrains: ((entries: readonly CheckedBrain[]) => void) | undefined;
   let localListChanges = 0;
   const menuEntriesStale = () => {
     if (menuEntries !== undefined)
@@ -723,6 +734,7 @@ export async function runBackgroundHost(
     lastListed = new Map(
       listedBrains(entries).map((brain) => [brain.id, JSON.stringify(brain.availability)]),
     );
+    pruneTemporaryBrains?.(entries);
     return entries;
   };
   const listBrainsNow = (): Promise<CheckedBrain[]> => {
@@ -1639,6 +1651,33 @@ export async function runBackgroundHost(
     };
     if (accountSettings)
       localEndpoint.onEventStreamsChanged((open) => accountSettings.eventStreams(open));
+    const temporaryFolders = {
+      platform: process.platform,
+      userHomes: pathSpellings(homedir(), process.platform),
+      temporaryRoots: temporaryRootsOf({ platform: process.platform, env, tmpdir: tmpdir() }),
+      isDirectory: isDirectoryNow,
+    };
+    const temporaryBrains = createTemporaryBrainPrune({
+      isTemporary: (folder) => isInTemporaryFolder(folder, temporaryFolders),
+      deleteIfFolderMissing: (brainId, admit) =>
+        localBrainDeletion.deleteIfFolderMissing(brainId, admit),
+      removed: (count) =>
+        localEndpoint.sendNotice({
+          type: LOCAL_ENDPOINT_NOTICE_TYPES.temporaryBrainsRemoved,
+          count,
+        }),
+      logger: {
+        info: (fields, message) => logger.info(fields, message),
+        warn: (fields, message) => logger.warn(fields, message),
+      },
+    });
+    pruneTemporaryBrains = (entries) =>
+      void temporaryBrains
+        .consider(entries)
+        .catch((error: unknown) =>
+          log(`brains whose temporary folders are gone were not removed (${failureCode(error)})`),
+        );
+    if (menuEntries !== undefined) pruneTemporaryBrains(menuEntries.entries);
   }
   const notifications =
     cloudAuth && trustedCloudOrigin

@@ -569,6 +569,9 @@ msgstr "{count, plural, other {#개 항목 삭제}}"
 msgid "{count, plural, one {Move to Trash} other {Move # items to the Trash}}"
 msgstr "{count, plural, other {#개 항목을 휴지통으로 이동}}"
 
+msgid "{count, plural, one {Removed # brain whose temporary folder no longer exists.} other {Removed # brains whose temporary folders no longer exist.}}"
+msgstr "{count, plural, other {임시 폴더가 더 이상 없는 브레인 #개를 제거했습니다.}}"
+
 msgid "{count, plural, one {They're the only Owner of # brain. Ask a workspace Owner to remove {name}.} other {They're the only Owner of # brains. Ask a workspace Owner to remove {name}.}}"
 msgstr "{count, plural, other {이 사람은 브레인 #개의 유일한 소유자입니다. 워크스페이스 소유자에게 {name}을(를) 제거해 달라고 요청하세요.}}"
 

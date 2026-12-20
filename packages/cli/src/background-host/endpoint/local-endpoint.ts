@@ -26,6 +26,7 @@ import {
   LocalBrainsQuerySchema,
   type LocalEndpointEventType,
   type LocalEndpointHandlerOutputs,
+  type LocalEndpointNotice,
   type LocalEndpointState,
   type LocalListedBrain,
   type LocalListOrder,
@@ -235,6 +236,7 @@ export interface LocalEndpointCloud {
 export interface LocalEndpoint {
   readonly value: LocalEndpointValue;
   sendEvent(type: LocalEndpointEventType): void;
+  sendNotice(notice: LocalEndpointNotice): void;
   onEventStreamsChanged(listener: (open: number) => void): () => void;
   close(): Promise<void>;
 }
@@ -1557,6 +1559,7 @@ export async function startLocalEndpoint(options: {
       offersStartAtLogin: options.startAtLogin !== undefined,
     },
     sendEvent: (type) => events.send(type),
+    sendNotice: (notice) => events.notify(notice),
     onEventStreamsChanged: (listener) => {
       streamListeners.add(listener);
       return () => streamListeners.delete(listener);

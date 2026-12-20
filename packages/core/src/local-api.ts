@@ -59,6 +59,7 @@ export {
   LOCAL_ENDPOINT_EVENT_TYPES,
   LOCAL_ENDPOINT_EVENTS_PATH,
   LOCAL_ENDPOINT_HOST,
+  LOCAL_ENDPOINT_NOTICE_TYPES,
   LOCAL_ENDPOINT_RELAY_JOINED_MESSAGE,
   LOCAL_ENDPOINT_RELAY_SUBPROTOCOL,
   LOCAL_ENDPOINT_STATE_ERROR_CODES,
@@ -68,6 +69,8 @@ export {
   type LocalEndpointEvent,
   LocalEndpointEventSchema,
   type LocalEndpointEventType,
+  type LocalEndpointNotice,
+  LocalEndpointNoticeSchema,
   type LocalEndpointState,
   localEndpointSubprotocols,
 } from './local-api/endpoint.ts';

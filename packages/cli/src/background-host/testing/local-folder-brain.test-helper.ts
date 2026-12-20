@@ -20,6 +20,7 @@ export interface CreateFolderBrainOptions {
   readonly files?: Readonly<Record<string, string>>;
   readonly channel?: 'cloud' | 'stable';
   readonly home?: string;
+  readonly folder?: string;
 }
 
 function withTemporaryEnv<T>(
@@ -57,7 +58,7 @@ export async function createLocalFolderBrain(
       USERPROFILE: home,
     },
     async () => {
-      const folder = join(stateRoot, 'work', alias);
+      const folder = options.folder ?? join(stateRoot, 'work', alias);
       mkdirSync(join(folder, '.openknowledge'), { recursive: true });
       writeFileSync(join(folder, '.openknowledge', 'config.yml'), '');
       const files = options.files ?? { 'note.md': `# ${alias}\n` };

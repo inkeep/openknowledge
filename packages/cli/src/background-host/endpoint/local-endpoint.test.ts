@@ -11,9 +11,11 @@ import {
   LOCAL_ENDPOINT_EVENT_TYPES,
   LOCAL_ENDPOINT_EVENTS_PATH,
   LOCAL_ENDPOINT_HOST,
+  LOCAL_ENDPOINT_NOTICE_TYPES,
   LOCAL_ENDPOINT_STATE_HEADER,
   LocalBrainsSchema,
   LocalEndpointEventSchema,
+  LocalEndpointNoticeSchema,
   type LocalListedBrain,
   localEndpointSubprotocols,
   type StartAtLoginChoice,
@@ -109,14 +111,17 @@ interface EventStream {
 }
 
 async function eventStream(): Promise<EventStream> {
-  const opened = await openPageSocket(endpoint.value, { path: LOCAL_ENDPOINT_EVENTS_PATH });
-  if (opened.kind !== 'open') throw new Error(`the event stream was refused (${opened.status})`);
   const received: EventStream['received'] = [];
-  opened.socket.on('message', (data, binary) =>
-    received.push({ text: !binary, message: JSON.parse(String(data)) }),
-  );
+  const opened = await openPageSocket(endpoint.value, {
+    path: LOCAL_ENDPOINT_EVENTS_PATH,
+    onMessage: (data, binary) =>
+      received.push({ text: !binary, message: JSON.parse(String(data)) }),
+  });
+  if (opened.kind !== 'open') throw new Error(`the event stream was refused (${opened.status})`);
   return { socket: opened.socket, received };
 }
+
+const NOTICE_SEEN = { timeout: 10_000, interval: 20 };
 
 const sent = (...types: string[]) => types.map((type) => ({ text: true, message: { type } }));
 
@@ -756,6 +761,41 @@ describe('the event stream', () => {
     await vi.waitFor(() => expect(early.received).toHaveLength(3));
     expect(late.received).toEqual(sent('settings', 'account'));
     expect(early.received).toEqual(sent('brains', 'settings', 'account'));
+  });
+
+  test('a notice sent while no stream is open waits, adds up, and goes to the first stream that opens and no other', async () => {
+    endpoint.sendNotice({ type: LOCAL_ENDPOINT_NOTICE_TYPES.temporaryBrainsRemoved, count: 2 });
+    endpoint.sendNotice({ type: LOCAL_ENDPOINT_NOTICE_TYPES.temporaryBrainsRemoved, count: 3 });
+
+    const first = await eventStream();
+    const second = await eventStream();
+    endpoint.sendEvent(LOCAL_ENDPOINT_EVENT_TYPES.accountChanged);
+
+    await vi.waitFor(() => expect(second.received).toEqual(sent('account')), NOTICE_SEEN);
+    await vi.waitFor(
+      () =>
+        expect(first.received).toEqual([
+          { text: true, message: { type: 'temporary-brains-removed', count: 5 } },
+          ...sent('account'),
+        ]),
+      NOTICE_SEEN,
+    );
+  });
+
+  test('a notice sent while streams are open goes to one of them, once', async () => {
+    const streams = [await eventStream(), await eventStream()];
+
+    endpoint.sendNotice({ type: LOCAL_ENDPOINT_NOTICE_TYPES.temporaryBrainsRemoved, count: 1 });
+    endpoint.sendEvent(LOCAL_ENDPOINT_EVENT_TYPES.settingsChanged);
+
+    for (const { received } of streams)
+      await vi.waitFor(() => expect(received).toContainEqual(...sent('settings')), NOTICE_SEEN);
+    const notices = streams
+      .flatMap(({ received }) => received)
+      .filter(({ message }) => LocalEndpointNoticeSchema.safeParse(message).success);
+    expect(notices).toEqual([
+      { text: true, message: { type: 'temporary-brains-removed', count: 1 } },
+    ]);
   });
 
   test('closing the endpoint closes its event streams as going away', async () => {

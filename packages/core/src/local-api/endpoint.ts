@@ -83,3 +83,16 @@ export type LocalEndpointEventType =
 export const LocalEndpointEventSchema = z.object({ type: z.string().min(1) });
 
 export type LocalEndpointEvent = z.infer<typeof LocalEndpointEventSchema>;
+
+export const LOCAL_ENDPOINT_NOTICE_TYPES = {
+  temporaryBrainsRemoved: 'temporary-brains-removed',
+} as const;
+
+export const LocalEndpointNoticeSchema = z.discriminatedUnion('type', [
+  z.object({
+    type: z.literal(LOCAL_ENDPOINT_NOTICE_TYPES.temporaryBrainsRemoved),
+    count: z.number().int().positive(),
+  }),
+]);
+
+export type LocalEndpointNotice = z.infer<typeof LocalEndpointNoticeSchema>;

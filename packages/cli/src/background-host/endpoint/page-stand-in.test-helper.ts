@@ -179,6 +179,7 @@ export async function openPageSocket(
     readonly path: string;
     readonly protocols?: readonly string[];
     readonly headers?: Readonly<Record<string, string | undefined>>;
+    readonly onMessage?: (data: WebSocket.RawData, binary: boolean) => void;
   },
 ): Promise<PageSocket> {
   const socket = await connectPinned(endpoint, 'http/1.1');
@@ -189,6 +190,7 @@ export async function openPageSocket(
       [...(options.protocols ?? localEndpointSubprotocols(endpoint.capability))],
       { createConnection: () => socket, origin, headers: definedHeaders(headers) },
     );
+    if (options.onMessage !== undefined) page.on('message', options.onMessage);
     page.once('open', () => resolve({ kind: 'open', socket: page }));
     page.once('unexpected-response', (request, response) => {
       response.resume();

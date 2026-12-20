@@ -11,6 +11,8 @@ import {
   LOCAL_ENDPOINT_STATE_HEADER,
   LocalEndpointEventSchema,
   type LocalEndpointEventType,
+  type LocalEndpointNotice,
+  LocalEndpointNoticeSchema,
   localEndpointContract,
   localEndpointSubprotocols,
 } from '@inkeep/openknowledge-core/local-api';
@@ -92,6 +94,7 @@ export interface DesktopClientsInputs {
   readonly WebSocket: LocalEndpointEventSocketClass;
   readonly backgroundHost: BackgroundHostStatusMember;
   readonly relaySocket?: RelaySocketClass;
+  readonly onNotice?: (notice: LocalEndpointNotice) => void;
 }
 
 export type DesktopClients = Clients & { readonly thisComputer: ThisComputerClients };
@@ -106,15 +109,21 @@ function isKnownEventType(type: string): type is LocalEndpointEventType {
   return Object.hasOwn(SIGNAL_OF_EVENT, type);
 }
 
-function localEndpointEventType(data: string): string | null {
+type StreamMessage =
+  | { readonly kind: 'notice'; readonly notice: LocalEndpointNotice }
+  | { readonly kind: 'event'; readonly type: string };
+
+function streamMessage(data: string): StreamMessage | null {
   let payload: unknown;
   try {
     payload = JSON.parse(data);
   } catch {
     return null;
   }
+  const notice = LocalEndpointNoticeSchema.safeParse(payload);
+  if (notice.success) return { kind: 'notice', notice: notice.data };
   const event = LocalEndpointEventSchema.safeParse(payload);
-  return event.success ? event.data.type : null;
+  return event.success ? { kind: 'event', type: event.data.type } : null;
 }
 
 function notSent(): Error {
@@ -220,6 +229,7 @@ function localBrainFetch(
 function eventStream(
   source: LocalEndpointSource,
   Socket: LocalEndpointEventSocketClass,
+  onNotice: ((notice: LocalEndpointNotice) => void) | undefined,
 ): ReadAgainSignals {
   const listeners = new Set<(signal: ReadAgainSignal) => void>();
   let started = false;
@@ -247,10 +257,11 @@ function eventStream(
       emit('resync');
     });
     socket.addEventListener('message', ({ data }) => {
-      const type = localEndpointEventType(data);
-      if (type === null)
+      const message = streamMessage(data);
+      if (message === null)
         console.warn('[desktop-clients] ignoring an event stream message it cannot read');
-      else if (isKnownEventType(type)) emit(SIGNAL_OF_EVENT[type]);
+      else if (message.kind === 'notice') onNotice?.(message.notice);
+      else if (isKnownEventType(message.type)) emit(SIGNAL_OF_EVENT[message.type]);
     });
     socket.addEventListener('close', () => {
       if (failedAttempts === SUBSCRIPTION_QUICK_RETRIES)
@@ -287,6 +298,7 @@ export function createDesktopClients({
   WebSocket: Socket,
   backgroundHost,
   relaySocket = globalThis.WebSocket,
+  onNotice,
 }: DesktopClientsInputs): DesktopClients {
   const sending: EndpointSending = { source: endpoint, send };
   const localBrains = new Map<BrainKey, LocalBrainClients>();
@@ -312,7 +324,7 @@ export function createDesktopClients({
     localBrains.set(key, clients);
     return clients;
   };
-  const signals = eventStream(endpoint, Socket);
+  const signals = eventStream(endpoint, Socket, onNotice);
   const thisComputer: ThisComputerClients = {
     deviceBrainSettings: createDeviceBrainSettingsClient(
       endpointFetch(sending, {}, false),

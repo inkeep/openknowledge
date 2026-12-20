@@ -14,6 +14,7 @@ import {
   type LocalEndpointClient,
   type LocalEndpointCloseCode,
   type LocalEndpointEvent,
+  type LocalEndpointNotice,
   type LocalEndpointState,
   LocalMySettingsSchema,
   LocalSettingsThemeDeleteInputSchema,
@@ -154,6 +155,7 @@ export interface LocalEndpointStandIn {
   answerRelay(handler: (relay: StandInRelay) => void): void;
   stateAnswer(state: LocalEndpointState): Response;
   sendEvent(type: LocalEndpointEvent['type']): void;
+  sendNotice(notice: LocalEndpointNotice): void;
   dropEvents(): void;
   setBackgroundHostStatus(status: BackgroundHostStatus): void;
   finish(): void;
@@ -927,6 +929,10 @@ export function createLocalEndpointStandIn(): LocalEndpointStandIn {
     },
     sendEvent(type) {
       const message = JSON.stringify({ type } satisfies LocalEndpointEvent);
+      for (const stream of eventStreams) stream.deliver(message);
+    },
+    sendNotice(notice) {
+      const message = JSON.stringify(notice);
       for (const stream of eventStreams) stream.deliver(message);
     },
     dropEvents() {

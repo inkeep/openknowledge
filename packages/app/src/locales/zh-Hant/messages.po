@@ -569,6 +569,9 @@ msgstr "{count, plural, other {刪除 # 個項目}}"
 msgid "{count, plural, one {Move to Trash} other {Move # items to the Trash}}"
 msgstr "{count, plural, other {將 # 個項目移到垃圾桶}}"
 
+msgid "{count, plural, one {Removed # brain whose temporary folder no longer exists.} other {Removed # brains whose temporary folders no longer exist.}}"
+msgstr "{count, plural, other {已移除 # 個暫存資料夾已不存在的大腦。}}"
+
 msgid "{count, plural, one {They're the only Owner of # brain. Ask a workspace Owner to remove {name}.} other {They're the only Owner of # brains. Ask a workspace Owner to remove {name}.}}"
 msgstr "{count, plural, other {此人是 # 個大腦的唯一擁有者。請讓工作區擁有者移除 {name}。}}"
 

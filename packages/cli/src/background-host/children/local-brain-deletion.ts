@@ -31,6 +31,7 @@ import type { BrainHoldOff, BrainServerTargetSpec, BrainSupervisor } from './sup
 
 interface FolderCheckLog {
   directoryIdentity?: BrainDirectoryComparison;
+  folder?: string;
 }
 
 export type LocalBrainDeletionEvent = Readonly<Record<string, string | number | null>>;
@@ -72,11 +73,20 @@ export type BrainFolderTrash = (
 
 export interface LocalBrainDeletion {
   delete(request: BrainDeleteRequest, trash: BrainFolderTrash | null): Promise<BrainDeletion>;
+  deleteIfFolderMissing(
+    brainId: DeviceBrainId,
+    admit: (folder: string) => boolean,
+  ): Promise<BrainDeletion>;
   deleteForApp(
     params: Record<string, unknown>,
     caller: Pick<ControlConnection, 'client' | 'ask'>,
   ): Promise<BrainDeletion>;
 }
+
+type FolderMode =
+  | BrainFolderTrash
+  | 'keep'
+  | { readonly kind: 'missing-only'; readonly admit: (folder: string) => boolean };
 
 type FolderStep =
   | { readonly kind: 'done'; readonly folder: DeletedBrainFolder | 'kept' }
@@ -184,9 +194,37 @@ export function createLocalBrainDeletion(options: LocalBrainDeletionOptions): Lo
   const changedFolder = (path: string) =>
     folderNotConfirmed('changed', `Something other than this brain’s folder is at ${path}.`);
 
+  const missingFolder = (
+    folder: FolderCheckAnswer,
+    admit: (folder: string) => boolean,
+    log: FolderCheckLog,
+  ): FolderStep => {
+    if (folder.kind === 'no-folder')
+      return folderNotConfirmed('no-folder', 'This computer’s record names no folder.');
+    log.folder = folder.contentRoot;
+    switch (folder.kind) {
+      case 'missing':
+        return admit(folder.contentRoot)
+          ? { kind: 'done', folder: { path: folder.contentRoot, outcome: 'already_gone' } }
+          : folderNotConfirmed(
+              'cannot-tell',
+              `${folder.contentRoot} is missing but not in a temporary folder that is there now.`,
+            );
+      case 'changed':
+        return changedFolder(folder.contentRoot);
+      case 'unreadable':
+        return folderNotConfirmed(
+          'unreadable',
+          `${folder.contentRoot} could not be read: ${folder.detail}`,
+        );
+      case 'present':
+        return folderNotConfirmed('cannot-tell', `${folder.contentRoot} is there.`);
+    }
+  };
+
   const prepareFolder = async (
     brainId: DeviceBrainId,
-    trash: BrainFolderTrash | 'keep',
+    trash: FolderMode,
     log: FolderCheckLog,
   ): Promise<FolderStep> => {
     const checked = await options.checkFolder(brainId, bound());
@@ -200,6 +238,7 @@ export function createLocalBrainDeletion(options: LocalBrainDeletionOptions): Lo
     )
       return { kind: 'refused', refusal: conversionRefusal(folder.conversion) };
     if (trash === 'keep') return { kind: 'done', folder: 'kept' };
+    if (typeof trash !== 'function') return missingFolder(folder, trash.admit, log);
     switch (folder.kind) {
       case 'missing':
         return { kind: 'done', folder: { path: folder.contentRoot, outcome: 'already_gone' } };
@@ -323,7 +362,7 @@ export function createLocalBrainDeletion(options: LocalBrainDeletionOptions): Lo
 
   const run = async (
     brainId: DeviceBrainId,
-    trash: BrainFolderTrash | 'keep',
+    trash: FolderMode,
     holdOff: BrainHoldOff,
     log: FolderCheckLog,
   ): Promise<BrainDeletion> => {
@@ -349,6 +388,10 @@ export function createLocalBrainDeletion(options: LocalBrainDeletionOptions): Lo
             'OpenKnowledge could not verify whether this brain moved to Cloud. Check the move in OpenKnowledge before deleting it. Nothing was deleted.',
         });
       if (conversion) return refusedWith(conversionRefusal(conversion));
+      if (typeof trash === 'object') {
+        const before = await prepareFolder(brainId, trash, log);
+        if (before.kind === 'refused') return refusedWith(before.refusal);
+      }
       const hold = await options.supervisor.stopAndHold(brainId, server, () =>
         FolderLock.holdBrain({ projectId: brainId, stateDir: options.stateRoot }),
       );
@@ -366,11 +409,11 @@ export function createLocalBrainDeletion(options: LocalBrainDeletionOptions): Lo
     }
   };
 
-  const deleteBrain = async (
-    { brainId, moveFolderToTrash }: BrainDeleteRequest,
-    trash: BrainFolderTrash | null,
+  const runLogged = async (
+    brainId: DeviceBrainId,
+    mode: FolderMode,
+    event: LocalBrainDeletionEvent,
   ): Promise<BrainDeletion> => {
-    if (moveFolderToTrash && trash === null) return refusedWith(TRASH_UNAVAILABLE);
     const holdOff = options.supervisor.holdOff(brainId);
     if (holdOff === undefined)
       return refusedWith({
@@ -380,20 +423,14 @@ export function createLocalBrainDeletion(options: LocalBrainDeletionOptions): Lo
     const log: FolderCheckLog = {};
     let answer: BrainDeletion | undefined;
     try {
-      answer = await run(
-        brainId,
-        moveFolderToTrash && trash !== null ? trash : 'keep',
-        holdOff,
-        log,
-      );
+      answer = await run(brainId, mode, holdOff, log);
       return answer;
     } finally {
       holdOff.release();
       logger.info(
         {
-          event: 'local-brain.delete',
+          ...event,
           brainId,
-          moveFolderToTrash: String(moveFolderToTrash),
           ...log,
           result: answer === undefined ? 'error' : answer.kind,
           ...(answer?.kind === 'refused' ? { reason: answer.refusal.reason } : {}),
@@ -405,8 +442,21 @@ export function createLocalBrainDeletion(options: LocalBrainDeletionOptions): Lo
     }
   };
 
+  const deleteBrain = async (
+    { brainId, moveFolderToTrash }: BrainDeleteRequest,
+    trash: BrainFolderTrash | null,
+  ): Promise<BrainDeletion> => {
+    if (moveFolderToTrash && trash === null) return refusedWith(TRASH_UNAVAILABLE);
+    return runLogged(brainId, moveFolderToTrash && trash !== null ? trash : 'keep', {
+      event: 'local-brain.delete',
+      moveFolderToTrash: String(moveFolderToTrash),
+    });
+  };
+
   return {
     delete: deleteBrain,
+    deleteIfFolderMissing: (brainId, admit) =>
+      runLogged(brainId, { kind: 'missing-only', admit }, { event: 'local-brain.prune' }),
     async deleteForApp(params, caller) {
       if (caller.client !== 'app')
         throw new ControlError(

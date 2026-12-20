@@ -3,6 +3,7 @@ import { subscriptionRetryDelayMs } from '@inkeep/openknowledge-core/collaborati
 import {
   LOCAL_ENDPOINT_CAPABILITY_HEADER,
   LOCAL_ENDPOINT_EVENTS_PATH,
+  type LocalEndpointNotice,
   localEndpointSubprotocols,
 } from '@inkeep/openknowledge-core/local-api';
 import {
@@ -430,6 +431,28 @@ describe('the event stream', () => {
     await drained();
 
     expect(fired).toEqual(['resync', 'account', 'brains', 'settings']);
+  });
+
+  test('a notice goes to the page’s notice handler and fires no signal', async () => {
+    const endpoint = createLocalEndpointStandIn();
+    const notices: LocalEndpointNotice[] = [];
+    const clients = createDesktopClients({
+      cloudServer: CLOUD_SERVER,
+      ...endpoint.inputs,
+      onNotice: (notice) => notices.push(notice),
+    });
+    const fired: ReadAgainSignal[] = [];
+    clients.signals.subscribe((signal) => fired.push(signal));
+    await drained();
+
+    endpoint.sendNotice({ type: 'temporary-brains-removed', count: 3 });
+    endpoint.sendEvent('brains');
+    await drained();
+
+    expect({ fired, notices }).toEqual({
+      fired: ['resync', 'brains'],
+      notices: [{ type: 'temporary-brains-removed', count: 3 }],
+    });
   });
 
   test('a message it cannot read is ignored, and the stream keeps firing later signals', async () => {

@@ -6,12 +6,14 @@ import {
   LOCAL_ENDPOINT_RELAY_SUBPROTOCOL,
   type LocalEndpointEvent,
   type LocalEndpointEventType,
+  type LocalEndpointNotice,
 } from '@inkeep/openknowledge-core/local-api';
-import { WebSocketServer } from 'ws';
+import { WebSocket, WebSocketServer } from 'ws';
 
 export interface LocalEndpointEvents {
   open(request: IncomingMessage, socket: Duplex, head: Buffer): void;
   send(type: LocalEndpointEventType): void;
+  notify(notice: LocalEndpointNotice): void;
   close(): Promise<void>;
 }
 
@@ -27,13 +29,38 @@ export function createLocalEndpointEvents(options: {
     noServer: true,
     handleProtocols: () => LOCAL_ENDPOINT_RELAY_SUBPROTOCOL,
   });
+  let held: LocalEndpointNotice | undefined;
+  const hold = (notice: LocalEndpointNotice) => {
+    held = held === undefined ? notice : { ...notice, count: held.count + notice.count };
+  };
+  const failed = new WeakSet<WebSocket>();
+  const deliverHeld = () => {
+    if (held === undefined) return;
+    const stream = [...streams.clients].find(
+      (open) => open.readyState === WebSocket.OPEN && !failed.has(open),
+    );
+    if (stream === undefined) return;
+    const notice = held;
+    held = undefined;
+    stream.send(JSON.stringify(notice), (error) => {
+      if (error === undefined || error === null) return;
+      failed.add(stream);
+      hold(notice);
+      deliverHeld();
+    });
+  };
   return {
     open: (request, socket, head) =>
       streams.handleUpgrade(request, socket, head, (stream) => {
         stream.on('error', () => stream.terminate());
         stream.once('close', () => options.streamsChanged(streams.clients.size));
         options.streamsChanged(streams.clients.size);
+        deliverHeld();
       }),
+    notify: (notice) => {
+      hold(notice);
+      deliverHeld();
+    },
     send: (type) => {
       const message = JSON.stringify({ type } satisfies LocalEndpointEvent);
       for (const stream of streams.clients) stream.send(message);

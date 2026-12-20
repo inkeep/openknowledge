@@ -69,6 +69,8 @@ In **Brain settings**, open **General** and edit **Name**. Renaming the brain le
 
 The CLI and local MCP gateway keep the folder by default. If the app can't find the folder, reconnect its drive first. Choosing **Delete brain** on the missing-folder screen deletes local data without moving files.
 
+When a local brain's folder was in the system's temporary folder and is gone, the desktop app deletes that brain's local data on its own and says how many brains it removed. Moving such a folder out of the temporary folder doesn't keep its brain: reopening it starts a new one. A missing folder anywhere else stays listed as **Not found**, so you can reconnect it.
+
 ## Excluded paths
 
 **Add private paths to `.gitignore` before opening a folder as a brain.** A new exclusion can't retract an upload or remove an indexed page. Search, links and agent tools can still return it.

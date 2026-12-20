@@ -569,6 +569,9 @@ msgstr "{count, plural, one {मिटाएँ} other {# आइटम मिट
 msgid "{count, plural, one {Move to Trash} other {Move # items to the Trash}}"
 msgstr "{count, plural, one {ट्रैश में ले जाएँ} other {# आइटम ट्रैश में ले जाएँ}}"
 
+msgid "{count, plural, one {Removed # brain whose temporary folder no longer exists.} other {Removed # brains whose temporary folders no longer exist.}}"
+msgstr "{count, plural, one {# ब्रेन हटाया गया, जिसका अस्थायी फ़ोल्डर अब मौजूद नहीं है।} other {# ब्रेन हटाए गए, जिनके अस्थायी फ़ोल्डर अब मौजूद नहीं हैं।}}"
+
 msgid "{count, plural, one {They're the only Owner of # brain. Ask a workspace Owner to remove {name}.} other {They're the only Owner of # brains. Ask a workspace Owner to remove {name}.}}"
 msgstr "{count, plural, one {वे # ब्रेन के एकमात्र स्वामी हैं। {name} को हटाने के लिए किसी कार्यक्षेत्र स्वामी से कहें।} other {वे # ब्रेन के एकमात्र स्वामी हैं। {name} को हटाने के लिए किसी कार्यक्षेत्र स्वामी से कहें।}}"
 

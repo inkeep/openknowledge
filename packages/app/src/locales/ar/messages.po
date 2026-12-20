@@ -569,6 +569,9 @@ msgstr "{count, plural, zero {حذف} one {حذف} two {حذف عنصرين} few
 msgid "{count, plural, one {Move to Trash} other {Move # items to the Trash}}"
 msgstr "{count, plural, zero {النقل إلى المهملات} one {النقل إلى المهملات} two {نقل عنصرين إلى المهملات} few {نقل # عناصر إلى المهملات} many {نقل # عنصرًا إلى المهملات} other {نقل # عنصر إلى المهملات}}"
 
+msgid "{count, plural, one {Removed # brain whose temporary folder no longer exists.} other {Removed # brains whose temporary folders no longer exist.}}"
+msgstr "{count, plural, zero {لم تتم إزالة أي دماغ.} one {تمت إزالة دماغ واحد لم يعد مجلده المؤقت موجودًا.} two {تمت إزالة دماغين لم يعد مجلداهما المؤقتان موجودين.} few {تمت إزالة # أدمغة لم تعد مجلداتها المؤقتة موجودة.} many {تمت إزالة # دماغًا لم تعد مجلداتها المؤقتة موجودة.} other {تمت إزالة # دماغ لم تعد مجلداتها المؤقتة موجودة.}}"
+
 msgid "{count, plural, one {They're the only Owner of # brain. Ask a workspace Owner to remove {name}.} other {They're the only Owner of # brains. Ask a workspace Owner to remove {name}.}}"
 msgstr "{count, plural, zero {هذا الشخص ليس المالك الوحيد لأي دماغ. اطلب من مالك مساحة العمل إزالة {name}.} one {هذا الشخص هو المالك الوحيد لدماغ واحد. اطلب من مالك مساحة العمل إزالة {name}.} two {هذا الشخص هو المالك الوحيد لدماغين. اطلب من مالك مساحة العمل إزالة {name}.} few {هذا الشخص هو المالك الوحيد لـ # أدمغة. اطلب من مالك مساحة العمل إزالة {name}.} many {هذا الشخص هو المالك الوحيد لـ # دماغًا. اطلب من مالك مساحة العمل إزالة {name}.} other {هذا الشخص هو المالك الوحيد لـ # دماغ. اطلب من مالك مساحة العمل إزالة {name}.}}"
 

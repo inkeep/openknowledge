@@ -21,6 +21,7 @@ import { SIGNED_IN_SESSION_KEY } from '@/lib/data/query-roots';
 import { readAgain } from '@/lib/data/read-again';
 import { installDesktopLocalDiagnosticRecorder } from '@/lib/local-diagnostics/install-desktop-recorder';
 import { pageAccountId } from '@/lib/page-account';
+import { showThisComputerNotice } from '@/lib/this-computer-notice';
 import { openBrainRootByOneForm } from '../brain-entry';
 import { installLeavingKeyGate } from '../leaving-key-gate';
 import { createShellRouter, type ShellRouter } from '../router';
@@ -62,6 +63,7 @@ export function installDesktopWindowClients(
       fetch: transport.fetch,
       WebSocket: transport.WebSocket,
       backgroundHost: windowBackgroundHost(bridge),
+      onNotice: showThisComputerNotice,
     }),
   );
 }

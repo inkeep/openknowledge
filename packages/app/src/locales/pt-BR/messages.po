@@ -569,6 +569,9 @@ msgstr "{count, plural, one {Excluir} many {Excluir # itens} other {Excluir # it
 msgid "{count, plural, one {Move to Trash} other {Move # items to the Trash}}"
 msgstr "{count, plural, one {Mover para o Lixo} many {Mover # itens para o Lixo} other {Mover # itens para o Lixo}}"
 
+msgid "{count, plural, one {Removed # brain whose temporary folder no longer exists.} other {Removed # brains whose temporary folders no longer exist.}}"
+msgstr "{count, plural, one {# cérebro cuja pasta temporária não existe mais foi removido.} many {# cérebros cujas pastas temporárias não existem mais foram removidos.} other {# cérebros cujas pastas temporárias não existem mais foram removidos.}}"
+
 msgid "{count, plural, one {They're the only Owner of # brain. Ask a workspace Owner to remove {name}.} other {They're the only Owner of # brains. Ask a workspace Owner to remove {name}.}}"
 msgstr "{count, plural, one {Essa pessoa é a única proprietária de # cérebro. Peça a um proprietário do espaço de trabalho para remover {name}.} many {Essa pessoa é a única proprietária de # cérebros. Peça a um proprietário do espaço de trabalho para remover {name}.} other {Essa pessoa é a única proprietária de # cérebros. Peça a um proprietário do espaço de trabalho para remover {name}.}}"
 
