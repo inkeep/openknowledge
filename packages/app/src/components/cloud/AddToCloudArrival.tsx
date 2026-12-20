@@ -50,6 +50,7 @@ export function AddToCloudArrival({ bridge }: { bridge: AddToCloudBridge }) {
           if (
             isConvertStageTerminal(status.stage) &&
             !failedOnSource &&
+            !status.canResume &&
             (registered !== null || !landed)
           ) {
             return;

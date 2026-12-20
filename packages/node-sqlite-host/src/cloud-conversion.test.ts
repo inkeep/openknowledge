@@ -306,6 +306,24 @@ test('a full export replays into a matching import and a latest-only export keep
   expect(imported.highest.map(({ head }) => head)).toEqual([1, 1]);
 });
 
+test('exporting the same app-only brain again gives the same bytes, so a resumed move can tell its source is unchanged', async () => {
+  const options = {
+    name: 'notes',
+    brainsRoot,
+    ownerLocalIds: [brain.principal.id],
+    include: { history: true, comments: true, attachments: true, settings: true },
+  };
+  const sent = (exported: Awaited<ReturnType<typeof exportNamedBrainForCloud>>) =>
+    createHash('sha256')
+      .update(JSON.stringify([exported.manifest, exported.batches, exported.attachments]))
+      .digest('hex');
+
+  const first = sent(await exportNamedBrainForCloud(options));
+  const second = sent(await exportNamedBrainForCloud(options));
+
+  expect(second).toBe(first);
+});
+
 test('conversion markers gate opening an app-only brain and the way back restores it', async () => {
   await markNamedBrainConverting('notes', { brainsRoot, localBrainId: brain.brainId, ...target });
   await expect(openNamedBrain('notes', { brainsRoot })).rejects.toBeInstanceOf(

@@ -188,6 +188,22 @@ test('a window whose local brain page goes away mid-move keeps showing the move,
   expect(dialog.isConnected).toBe(true);
 });
 
+test('a window showing no brain offers to open the cloud brain of a move that finished while no window held it', async () => {
+  const { bridge, status } = moveInto(MOVED_BRAIN, 'needs-attention');
+  status.current = {
+    ...status.current,
+    problem: 'cloud-open-failed',
+    message: 'The cloud did not answer.',
+    canResume: true,
+  };
+  renderWithI18n(<AddToCloudArrival bridge={bridge} />);
+
+  const dialog = await screen.findByRole('dialog');
+  await userEvent.click(within(dialog).getByTestId('add-to-cloud-resume'));
+
+  expect(bridge.cloud.convertResume).toHaveBeenCalledWith(status.current.attemptId);
+});
+
 test('a window that lands on any other cloud brain shows no move', async () => {
   const { bridge } = moveInto(MOVED_BRAIN, 'ready');
   arriveAt(OTHER_BRAIN);

@@ -90,6 +90,17 @@ const state = z
     assets: count.meta({
       description: 'Assets stored so far. Resets to 0 on cancellation or expiry.',
     }),
+    storedAssets: z
+      .array(
+        z.object({
+          path: string.meta({ description: 'Asset path, as sent.' }),
+          sha256: digest.meta({ description: 'SHA-256 of the stored asset bytes.' }),
+        }),
+      )
+      .meta({
+        description:
+          'Assets stored so far. To resume an interrupted upload, send only the assets this list lacks; an asset sent again is read in full before it is answered as a duplicate. Empty after cancellation or expiry.',
+      }),
     ownerPrincipalId: string.meta({
       description:
         'Cloud account ID of the importing Owner. The server maps all `ownerLocalIds` to this ID.',

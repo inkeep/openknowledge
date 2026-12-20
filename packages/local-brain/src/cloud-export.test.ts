@@ -516,6 +516,43 @@ test('export after the server stopped captures offline edits and replays into a 
   expect(JSON.parse(JSON.stringify(exported.manifest))).toEqual(exported.manifest);
 });
 
+test('exporting the same stopped brain again gives the same bytes, so a resumed move can tell its source is unchanged', async () => {
+  const active = await startRuntime();
+  await seedV1Comment(active);
+  await stopRuntime();
+  await writeFile(join(folder, 'note.md'), '# Note\n\nEdited while the app was closed.\n');
+  await markBrainConverting(folder, {
+    stateRoot,
+    localBrainId: active.project.projectId,
+    projectUrl: 'https://openknowledge.ai/p/acme/handbook',
+    cloudProjectId: 'cloud-1',
+    attemptId: 'attempt-1',
+  });
+  const options = {
+    maxFileBytes: MOVE_LIMIT_BYTES,
+    contentDir: folder,
+    projectDir: folder,
+    stateRoot,
+    ownerLocalIds: [OWNER],
+    include: { history: true, comments: true, attachments: true, settings: true },
+  };
+  const sent = (exported: Awaited<ReturnType<typeof exportLocalBrainForCloud>>) =>
+    createHash('sha256')
+      .update(
+        JSON.stringify([
+          exported.manifest,
+          exported.batches.map((batch) => ImportBatchCodec.encode(batch)),
+          exported.attachments,
+        ]),
+      )
+      .digest('hex');
+
+  const first = sent(await exportLocalBrainForCloud(options));
+  const second = sent(await exportLocalBrainForCloud(options));
+
+  expect(second).toBe(first);
+});
+
 test('documents ignored after they were imported, and a legacy skill added later, stay local instead of blocking the export', async () => {
   await mkdir(join(folder, '.claude/skills/open-knowledge'), { recursive: true });
   await writeFile(

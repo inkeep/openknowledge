@@ -40,6 +40,21 @@ const MoveSchema = z.strictObject({
   ]),
 });
 
+const ResumeSchema = z.strictObject({
+  exportDigest: z.string().regex(/^[0-9a-f]{64}$/),
+  include: z.strictObject({
+    history: z.boolean(),
+    comments: z.boolean(),
+    attachments: z.boolean(),
+    settings: z.boolean(),
+  }),
+  branches: z
+    .array(z.strictObject({ coverageRoot: z.string(), branchRef: z.string().min(1) }))
+    .optional(),
+  maxFileBytes: z.number().int().positive(),
+  lockDir: z.string().min(1),
+});
+
 const CreationHint = PendingCreateSchema.pick({ state: true, request: true }).strip();
 const MoveOwnerHint = MoveSchema.pick({ owner: true }).strip();
 const AttemptHint = JournalEntrySchema.pick({ attemptId: true }).strip();
@@ -58,6 +73,7 @@ const StoredJournalSchema = z.object({
   clearing: z.array(z.string()).default([]),
   accepted: z.record(z.string(), z.unknown()).default({}),
   moves: z.record(z.string(), z.unknown()).default({}),
+  resumes: z.record(z.string(), z.unknown()).default({}),
 });
 type StoredJournal = z.infer<typeof StoredJournalSchema>;
 
@@ -65,7 +81,11 @@ const AcceptedBrainSchema = z.string().min(1).optional();
 const StoredEntrySchema = z.discriminatedUnion('state', [JournalEntrySchema, PendingCreateSchema]);
 type PendingCreate = z.infer<typeof PendingCreateSchema> & { cloudProjectId?: string };
 export type Move = z.infer<typeof MoveSchema>;
-export type ConversionJournalEntry = z.infer<typeof JournalEntrySchema> & { move?: Move };
+export type MoveResume = z.infer<typeof ResumeSchema>;
+export type ConversionJournalEntry = z.infer<typeof JournalEntrySchema> & {
+  move?: Move;
+  resume?: MoveResume;
+};
 type Entry = PendingCreate | ConversionJournalEntry;
 
 export function sourceBrainId(move: Pick<Move, 'owner'>): string {
@@ -115,6 +135,7 @@ interface UnreadableJournal {
   readonly clearing: string[];
   readonly accepted: Readonly<Record<string, unknown>>;
   readonly moves: Readonly<Record<string, unknown>>;
+  readonly resumes: Readonly<Record<string, unknown>>;
 }
 
 function readEntry(candidate: unknown, stored: StoredJournal): Entry | null {
@@ -129,11 +150,13 @@ function readEntry(candidate: unknown, stored: StoredJournal): Entry | null {
   const move = MoveSchema.optional().safeParse(stored.moves[attemptId]);
   if (!move.success) return null;
   const clearing = stored.clearing.includes(attemptId);
+  const resume = ResumeSchema.safeParse(stored.resumes[attemptId]);
   return {
     ...entry.data,
     state: clearing ? 'clearing' : entry.data.state,
     projectUrl: currentCloudBrainUrl(entry.data.projectUrl),
     ...(move.data && { move: move.data }),
+    ...(resume.success && { resume: resume.data }),
   };
 }
 
@@ -143,7 +166,10 @@ export function createConversionJournal(store: ConversionJournalStore): Conversi
     try {
       const raw = store.read();
       if (raw === null)
-        return { entries: [], unreadable: { entries: [], clearing: [], accepted: {}, moves: {} } };
+        return {
+          entries: [],
+          unreadable: { entries: [], clearing: [], accepted: {}, moves: {}, resumes: {} },
+        };
       stored = StoredJournalSchema.parse(JSON.parse(raw));
     } catch (cause) {
       throw new ConvertProblemError('journal-unreadable', 'Cannot read the conversion journal.', {
@@ -167,6 +193,7 @@ export function createConversionJournal(store: ConversionJournalStore): Conversi
         clearing: stored.clearing.filter((id) => !readable.has(id)),
         accepted: others(stored.accepted),
         moves: others(stored.moves),
+        resumes: others(stored.resumes),
       },
     };
   }
@@ -174,6 +201,7 @@ export function createConversionJournal(store: ConversionJournalStore): Conversi
   function save({ entries: records, unreadable }: ReturnType<typeof load>): void {
     const clearing = [...unreadable.clearing];
     const moves = { ...unreadable.moves };
+    const resumes = { ...unreadable.resumes };
     const accepted = { ...unreadable.accepted };
     const entries = records.map((record) => {
       if (record.state === 'creating') {
@@ -181,14 +209,15 @@ export function createConversionJournal(store: ConversionJournalStore): Conversi
         if (cloudProjectId !== undefined) accepted[entry.attemptId] = cloudProjectId;
         return entry;
       }
-      const { move, ...entry } = record;
+      const { move, resume, ...entry } = record;
       if (move) moves[entry.attemptId] = move;
+      if (resume) resumes[entry.attemptId] = resume;
       if (entry.state !== 'clearing') return entry;
       clearing.push(entry.attemptId);
       return { ...entry, state: 'sealed' };
     });
     store.write(
-      `${JSON.stringify({ version: 1, entries: [...entries, ...unreadable.entries], clearing, accepted, moves }, null, 2)}\n`,
+      `${JSON.stringify({ version: 1, entries: [...entries, ...unreadable.entries], clearing, accepted, moves, ...(Object.keys(resumes).length > 0 && { resumes }) }, null, 2)}\n`,
     );
   }
 

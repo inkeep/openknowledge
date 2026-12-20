@@ -29,9 +29,10 @@ export class CloudImportHttpError extends Error {
   }
 }
 
-interface CloudImportRegistered {
+export interface CloudImportRegistered {
   readonly nextBatchNumber: number;
   readonly ownerPrincipalId: string;
+  readonly storedAssets: ReadonlyMap<string, string> | null;
 }
 
 interface CloudImportSealed {
@@ -40,7 +41,11 @@ interface CloudImportSealed {
 }
 
 export interface CloudImportClient {
-  register(importId: string, manifest: unknown): Promise<CloudImportRegistered>;
+  register(
+    importId: string,
+    manifest: unknown,
+    options?: { readonly existingOnly?: boolean },
+  ): Promise<CloudImportRegistered>;
   batch(
     importId: string,
     batchNumber: number,
@@ -96,6 +101,19 @@ function errorMessage(body: Record<string, unknown> | null, status: number): str
 
 function invalidResponse(message: string): never {
   throw new CloudImportHttpError(200, 'invalid-response', message);
+}
+
+function storedAssets(body: Record<string, unknown>): ReadonlyMap<string, string> | null {
+  const records = body.storedAssets;
+  if (!Array.isArray(records)) return null;
+  const stored = new Map<string, string>();
+  for (const record of records) {
+    const { path, sha256 } = recordOf(record) ?? {};
+    if (typeof path !== 'string' || typeof sha256 !== 'string')
+      invalidResponse('Unexpected stored attachment');
+    stored.set(path, sha256);
+  }
+  return stored;
 }
 
 function sealedAssetRecords(
@@ -156,14 +174,25 @@ export function createCloudImportClient(options: CloudImportClientOptions): Clou
   }
 
   return {
-    async register(importId, manifest) {
-      const body = await call('register', { importId }, json({ manifest }));
+    async register(importId, manifest, options) {
+      const request = json({ manifest });
+      const body = await call(
+        'register',
+        { importId },
+        options?.existingOnly
+          ? { ...request, headers: { ...request.headers, 'if-match': '*' } }
+          : request,
+      );
       if (body?.id !== importId || body.status !== 'importing')
         invalidResponse('Unexpected import registration');
       const owner = body.ownerPrincipalId;
       if (typeof owner !== 'string' || owner.length === 0)
         invalidResponse('Missing ownerPrincipalId');
-      return { nextBatchNumber: nextBatchNumber(body), ownerPrincipalId: owner };
+      return {
+        nextBatchNumber: nextBatchNumber(body),
+        ownerPrincipalId: owner,
+        storedAssets: storedAssets(body),
+      };
     },
     async batch(importId, batchNumber, batchJson) {
       return {

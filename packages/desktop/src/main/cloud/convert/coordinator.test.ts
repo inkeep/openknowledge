@@ -250,6 +250,8 @@ function createFakeCloud(options: FakeCloudOptions = {}) {
   let importSealed = options.importSealed === true;
   let workspaceUsageReads = 0;
   let importing = false;
+  let appliedBatches = 0;
+  const storedAssets = new Map<string, string>();
   let accountReads = 0;
   let brainReads = 0;
   let settingsChange: unknown = null;
@@ -533,6 +535,7 @@ function createFakeCloud(options: FakeCloudOptions = {}) {
         });
       }
       batches.push(batchNumber);
+      appliedBatches = batchNumber;
       return json({ nextBatchNumber: batchNumber + 1 });
     }
     if (step === 'asset' && method === 'PUT') {
@@ -543,7 +546,9 @@ function createFakeCloud(options: FakeCloudOptions = {}) {
           type: 'urn:openknowledge:error:invalid-request',
         });
       const answer = await options.assetGate?.({ relPath, sha256 });
-      return answer ?? json({ path: 'images/diagram.png', sha256: 'd'.repeat(64), deduped: false });
+      if (answer !== undefined) return answer;
+      storedAssets.set(relPath, sha256);
+      return json({ path: 'images/diagram.png', sha256: 'd'.repeat(64), deduped: false });
     }
     if (step === 'seal' && method === 'POST') {
       expect(body.expectedDigest).toBe(RECEIPT.digest);
@@ -562,9 +567,31 @@ function createFakeCloud(options: FakeCloudOptions = {}) {
     }
     if (step === undefined && batchSegment === undefined && method === 'PUT') {
       if (options.registerRefusal !== undefined) return options.registerRefusal();
+      if (!importing && new Headers(init.headers).get('if-match') === '*')
+        return importRefusal(
+          412,
+          'PRECONDITION_FAILED',
+          'The import resource does not match If-Match.',
+          {
+            type: 'precondition-failed',
+          },
+        );
       const status = importing ? 200 : 201;
+      if (!importing) {
+        appliedBatches = 0;
+        storedAssets.clear();
+      }
       importing = true;
-      return json({ id, status: 'importing', nextBatchNumber: 1, ownerPrincipalId: OWNER }, status);
+      return json(
+        {
+          id,
+          status: 'importing',
+          nextBatchNumber: appliedBatches + 1,
+          ownerPrincipalId: OWNER,
+          storedAssets: [...storedAssets].map(([path, sha256]) => ({ path, sha256 })),
+        },
+        status,
+      );
     }
     if (step === undefined && batchSegment === undefined && method === 'DELETE') {
       await options.abortDelay?.();
@@ -584,6 +611,11 @@ function createFakeCloud(options: FakeCloudOptions = {}) {
     fetch,
     log,
     batches,
+    expireImport() {
+      importing = false;
+      appliedBatches = 0;
+      storedAssets.clear();
+    },
     createKeys,
     createAudiences,
     createBodies,
@@ -632,6 +664,7 @@ interface RigOptions extends FakeCloudOptions {
   readonly readConversionDelay?: (project: ConvertBrainRef) => Promise<void> | undefined;
   readonly launcherOrigin?: string;
   readonly cloud?: ReturnType<typeof createFakeCloud>;
+  readonly readText?: (path: string) => string | undefined;
 }
 
 interface LogRecord {
@@ -826,9 +859,10 @@ function createRig(options: RigOptions = {}) {
     }),
     readBytes: async () => new Uint8Array([1, 2, 3]),
     readText: async (path) =>
-      path.endsWith('manifest.json')
+      options.readText?.(path) ??
+      (path.endsWith('manifest.json')
         ? JSON.stringify({ formatVersion: 2 })
-        : JSON.stringify({ kind: 'document', records: [] }),
+        : JSON.stringify({ kind: 'document', records: [] })),
     makeTempDir: async () => '/tmp/out',
     removeDir: async (path) => {
       removedDirs.push(path);
@@ -1469,7 +1503,7 @@ describe('cloud convert coordinator', () => {
     expect(steps).toEqual([
       { step: 'exported', batches: 3, attachments: 1, attachmentBytes: 3, folderSyncFiles: 0 },
       { step: 'pages-sent', batches: 3 },
-      { step: 'attachments-sent', attachments: 1, attachmentBytes: 3 },
+      { step: 'attachments-sent', attachments: 1, alreadyStored: 0, attachmentBytes: 3 },
       { step: 'sealed', attachments: 1 },
     ]);
   });
@@ -2736,6 +2770,277 @@ describe('cloud convert coordinator', () => {
     await createRig({ cloud: rig.cloud, journalText: rig.journalText }).coordinator.recover();
     expect(rig.cloud.log).not.toContain(`DELETE /v1/brains/${BRAIN_ID}`);
     expect(rig.calls).toContain('recipient:origin');
+  });
+
+  describe('a restart during upload', () => {
+    const LARGE = CLOUD_IMPORT_SHARED_UPLOAD_MAX_BYTES + 1;
+    const TWO_ATTACHMENTS: ConvertExportSummary = {
+      ...EXPORTED,
+      attachments: [
+        { ...EXPORTED.attachments[0], size: LARGE },
+        {
+          relPath: 'images/photo.png',
+          absPath: '/work/notes/images/photo.png',
+          size: LARGE,
+          sha256: 'e'.repeat(64),
+          contentType: 'image/png',
+        },
+      ],
+    };
+
+    async function quitWhileSending(
+      stopAt: string,
+      exported: ConvertExportSummary = EXPORTED,
+      input: CloudConvertStartInput = INPUT,
+    ) {
+      const reached = Promise.withResolvers<void>();
+      const sent: string[] = [];
+      let running = true;
+      let user = OWNER;
+      const cloud = createFakeCloud({
+        userId: () => user,
+        assetGate: ({ relPath }) => {
+          if (running && relPath === stopAt) {
+            reached.resolve();
+            return new Promise<never>(() => {});
+          }
+          sent.push(relPath);
+          return Promise.resolve(undefined);
+        },
+      });
+      const first = createRig({ cloud, exported });
+      await first.coordinator.start(first.event, input);
+      await reached.promise;
+      const attemptId = first.attemptId;
+      return {
+        cloud,
+        sent,
+        attemptId,
+        first,
+        relaunch(
+          options: {
+            exported?: ConvertExportSummary;
+            userId?: string;
+            opens?: readonly CloudOpenResult[];
+            readText?: (path: string) => string | undefined;
+          } = {},
+        ) {
+          running = false;
+          if (options.userId !== undefined) user = options.userId;
+          return createRig({
+            cloud,
+            journalText: first.journalText,
+            exported: options.exported ?? exported,
+            window: null,
+            ...(options.opens === undefined ? {} : { opens: options.opens }),
+            ...(options.readText === undefined ? {} : { readText: options.readText }),
+          });
+        },
+      };
+    }
+
+    test('after the pages were sent, the next launch resumes the same import instead of cancelling it or creating another brain', async () => {
+      const move = await quitWhileSending('images/diagram.png');
+      expect(move.cloud.batches).toEqual([1, 2, 3]);
+
+      const relaunched = move.relaunch();
+      await relaunched.coordinator.recover();
+
+      expect(move.cloud.log).not.toContainEqual(IMPORT_CANCELLED);
+      expect(move.cloud.createKeys).toHaveLength(1);
+      expect(move.cloud.batches).toEqual([1, 2, 3]);
+      expect(move.sent).toEqual(['images/diagram.png']);
+      expect(move.cloud.log).toContain(`POST ${IMPORTS_PATH}${move.attemptId}/seal`);
+      expect(relaunched.coordinator.status(relaunched.event)).toMatchObject({
+        attemptId: move.attemptId,
+        stage: 'ready',
+        projectUrl: BRAIN_URL,
+      });
+      expect(relaunched.calls).toContain(`open:${BRAIN_URL}:undefined`);
+      expect(relaunched.calls).not.toContain('retire');
+      expect(relaunched.deps.journal.get(move.attemptId)).toMatchObject({ state: 'converted' });
+      expect(relaunched.logs).toContainEqual(
+        expect.objectContaining({
+          message: 'cloud.convert.resumed',
+          payload: expect.objectContaining({ attemptId: move.attemptId, nextBatchNumber: 4 }),
+        }),
+      );
+    });
+
+    test('a folder moved with its branch chosen at the repository root resumes too', async () => {
+      const move = await quitWhileSending('images/diagram.png', EXPORTED, {
+        ...INPUT,
+        branches: [{ coverageRoot: '', branchRef: 'refs/heads/work' }],
+      });
+
+      const relaunched = move.relaunch();
+      const bound = vi.spyOn(relaunched.deps, 'bindPrepared');
+      await relaunched.coordinator.recover();
+
+      expect(move.cloud.log).not.toContainEqual(IMPORT_CANCELLED);
+      expect(relaunched.coordinator.status(relaunched.event)).toMatchObject({ stage: 'ready' });
+      expect(bound).toHaveBeenCalledWith(
+        expect.objectContaining({
+          branches: [{ coverageRoot: '', branchRef: 'refs/heads/work' }],
+        }),
+      );
+    });
+
+    test('a window that asks at launch sees the resumed move while it is still being prepared', async () => {
+      const move = await quitWhileSending('images/diagram.png');
+      const relaunched = move.relaunch();
+      const exporting = Promise.withResolvers<string>();
+      const reached = Promise.withResolvers<void>();
+      vi.spyOn(relaunched.deps, 'makeTempDir').mockImplementation(() => {
+        reached.resolve();
+        return exporting.promise;
+      });
+
+      const recovered = relaunched.coordinator.recover();
+      await reached.promise;
+      expect(relaunched.coordinator.status(relaunched.event)).toMatchObject({
+        attemptId: move.attemptId,
+        stage: 'preparing',
+        canStop: true,
+      });
+      exporting.resolve('/tmp/out');
+      await recovered;
+
+      expect(relaunched.coordinator.status(relaunched.event)).toMatchObject({ stage: 'ready' });
+    });
+
+    test('a Stop whose journal write fails is refused and the move keeps going', async () => {
+      const move = await quitWhileSending('images/diagram.png');
+      vi.spyOn(move.first.deps.journal, 'upsert').mockImplementation(() => {
+        throw new Error('The disk is full.');
+      });
+
+      await expect(move.first.coordinator.stop(move.first.event, move.attemptId)).rejects.toThrow(
+        'The disk is full.',
+      );
+
+      expect(move.first.coordinator.status(move.first.event)).toMatchObject({
+        stage: 'uploading',
+        canStop: true,
+      });
+    });
+
+    test('a move stopped just before the app quit is not resumed at the next launch', async () => {
+      const move = await quitWhileSending('images/diagram.png');
+      await move.first.coordinator.stop(move.first.event, move.attemptId);
+
+      const relaunched = move.relaunch();
+      await relaunched.coordinator.recover();
+
+      expect(move.sent).toEqual([]);
+      expect(move.cloud.log).toContain(`DELETE ${IMPORTS_PATH}${move.attemptId}`);
+      expect(relaunched.logs).toContainEqual(
+        expect.objectContaining({
+          message: 'cloud.convert.resume-declined',
+          payload: { attemptId: move.attemptId, reason: 'no-resume-record' },
+        }),
+      );
+    });
+
+    test('a resumed move whose cloud window cannot open keeps Resume for the handoff', async () => {
+      const move = await quitWhileSending('images/diagram.png');
+
+      const relaunched = move.relaunch({
+        opens: [
+          { ok: false, reason: 'discovery-failed', message: 'The cloud did not answer.' },
+          { ok: true, projectUrl: BRAIN_URL },
+        ],
+      });
+      await relaunched.coordinator.recover();
+
+      expect(relaunched.coordinator.status(relaunched.event)).toMatchObject({
+        stage: 'needs-attention',
+        problem: 'cloud-open-failed',
+        canResume: true,
+      });
+      expect(await relaunched.coordinator.resume(relaunched.event, move.attemptId)).toEqual({
+        ok: true,
+      });
+      expect(await relaunched.settle()).toMatchObject({ stage: 'ready' });
+      expect(move.cloud.log.filter((line) => line.endsWith('/seal'))).toHaveLength(1);
+    });
+
+    test('a resumed move sends only the attachments the Cloud does not have yet', async () => {
+      const move = await quitWhileSending('images/photo.png', TWO_ATTACHMENTS);
+      expect(move.sent).toEqual(['images/diagram.png']);
+
+      const relaunched = move.relaunch();
+      await relaunched.coordinator.recover();
+
+      expect(move.sent).toEqual(['images/diagram.png', 'images/photo.png']);
+      expect(relaunched.coordinator.status(relaunched.event)).toMatchObject({ stage: 'ready' });
+      expect(relaunched.logs).toContainEqual(
+        expect.objectContaining({
+          message: 'cloud.convert.step',
+          payload: expect.objectContaining({
+            step: 'attachments-sent',
+            attachments: 2,
+            alreadyStored: 1,
+          }),
+        }),
+      );
+    });
+
+    test.each([
+      {
+        reason: 'source-changed',
+        relaunch: {
+          exported: {
+            ...EXPORTED,
+            attachments: [{ ...EXPORTED.attachments[0], sha256: 'f'.repeat(64) }],
+          },
+        },
+        expire: false,
+      },
+      {
+        reason: 'source-changed',
+        relaunch: {
+          readText: (path: string) =>
+            path.endsWith('batch-2.json')
+              ? JSON.stringify({ kind: 'document', records: ['edited'] })
+              : undefined,
+        },
+        expire: false,
+      },
+      {
+        reason: 'different-account',
+        relaunch: { userId: 'SomeoneElse0000000000000000AbCd' },
+        expire: false,
+      },
+      { reason: 'import-gone', relaunch: {}, expire: true },
+    ])(
+      'a move that cannot resume ($reason) falls back to the usual recovery and logs why',
+      async ({ reason, relaunch, expire }) => {
+        const move = await quitWhileSending('images/diagram.png');
+        if (expire) move.cloud.expireImport();
+
+        const relaunched = move.relaunch(relaunch);
+        await relaunched.coordinator.recover();
+
+        expect(move.sent).toEqual([]);
+        expect(move.cloud.batches).toEqual([1, 2, 3]);
+        expect(relaunched.coordinator.status(relaunched.event)).toMatchObject({
+          attemptId: move.attemptId,
+          stage: 'stopped',
+          canStop: false,
+        });
+        expect(relaunched.logs).toContainEqual(
+          expect.objectContaining({
+            message: 'cloud.convert.resume-declined',
+            payload: expect.objectContaining({ attemptId: move.attemptId, reason }),
+          }),
+        );
+        if (reason !== 'different-account') {
+          expect(move.cloud.log).toContain(`DELETE ${IMPORTS_PATH}${move.attemptId}`);
+          expect(relaunched.deps.journal.list()).toEqual([]);
+        }
+      },
+    );
   });
 
   test('Close, preview and Start use the verified local release while Cloud cancellation waits for recovery', async () => {
@@ -4446,7 +4751,7 @@ describe('cloud convert coordinator', () => {
     expect(rig.deps.journal.list()).toMatchObject([{ state: 'converted' }]);
   });
 
-  test('recovery after the app quit mid-upload cancels the open import and preserves the cloud brain', async () => {
+  test('recovery of a move recorded without what a resume needs cancels the open import and preserves the cloud brain', async () => {
     const uploading = Promise.withResolvers<void>();
     const quit = createRig({
       batchDelay: () => {
@@ -4461,13 +4766,20 @@ describe('cloud convert coordinator', () => {
     );
     const [recorded] = quit.deps.journal.list();
     if (recorded === undefined) throw new Error('the interrupted move was not recorded');
+    const { resume: _resume, ...withoutResume } = recorded;
 
     const relaunched = createRig({ cloud: quit.cloud, markedBy: recorded.attemptId });
-    relaunched.deps.journal.upsert(recorded);
+    relaunched.deps.journal.upsert(withoutResume);
     await relaunched.coordinator.recover();
     expect(relaunched.calls).toEqual(['host:clear']);
     expect(relaunched.cloud.deleted).toBe(false);
     expect(relaunched.deps.journal.list()).toEqual([]);
+    expect(relaunched.logs).toContainEqual(
+      expect.objectContaining({
+        message: 'cloud.convert.resume-declined',
+        payload: { attemptId: recorded.attemptId, reason: 'no-resume-record' },
+      }),
+    );
   });
 
   test('recovery keeps the cloud brain and its record when the open import cannot be cancelled', async () => {
