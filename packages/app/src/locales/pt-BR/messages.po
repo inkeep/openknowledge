@@ -6600,9 +6600,6 @@ msgstr "Falha ao reordenar"
 msgid "Failed to update property"
 msgstr "Falha ao atualizar a propriedade"
 
-msgid "Failed to upload file"
-msgstr "Falha ao enviar o arquivo"
-
 msgid "Fast"
 msgstr "Rápido"
 
@@ -17350,9 +17347,6 @@ msgstr "Envie o arquivo novamente para mantê-lo no cérebro."
 
 msgid "Upload makes a new brain named <0>{name}</0> in <1>{workspaceName}</1> from the folder."
 msgstr "Enviar cria a partir da pasta um novo cérebro chamado <0>{name}</0> em <1>{workspaceName}</1>."
-
-msgid "Upload may have succeeded but the sidebar is out of date — refresh to resync"
-msgstr "O envio pode ter dado certo, mas a barra lateral está desatualizada — atualize para ressincronizar"
 
 msgid "Upload of {fileName} was cancelled because the page was moved or renamed. Add it again."
 msgstr "O envio de {fileName} foi cancelado porque a página foi movida ou renomeada. Adicione-o novamente."

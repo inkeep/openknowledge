@@ -6600,9 +6600,6 @@ msgstr "순서 변경 실패"
 msgid "Failed to update property"
 msgstr "속성 업데이트 실패"
 
-msgid "Failed to upload file"
-msgstr "파일을 업로드하지 못했습니다"
-
 msgid "Fast"
 msgstr "빠름"
 
@@ -17350,9 +17347,6 @@ msgstr "브레인에 보관하려면 파일을 다시 업로드하세요."
 
 msgid "Upload makes a new brain named <0>{name}</0> in <1>{workspaceName}</1> from the folder."
 msgstr "업로드를 누르면 이 폴더로 <1>{workspaceName}</1>에 <0>{name}</0>(이)라는 새 브레인을 만듭니다."
-
-msgid "Upload may have succeeded but the sidebar is out of date — refresh to resync"
-msgstr "업로드에 성공했을 수 있지만 사이드바가 최신 상태가 아닙니다. 다시 동기화하려면 새로 고침하세요."
 
 msgid "Upload of {fileName} was cancelled because the page was moved or renamed. Add it again."
 msgstr "페이지가 이동되거나 이름이 바뀌어 {fileName} 업로드가 취소되었습니다. 다시 추가하세요."

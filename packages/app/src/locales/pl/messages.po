@@ -6600,9 +6600,6 @@ msgstr "Nie udało się zmienić kolejności"
 msgid "Failed to update property"
 msgstr "Nie udało się zaktualizować właściwości"
 
-msgid "Failed to upload file"
-msgstr "Nie udało się przesłać pliku"
-
 msgid "Fast"
 msgstr "Szybko"
 
@@ -17350,9 +17347,6 @@ msgstr "Prześlij plik ponownie, aby zachować go w mózgu."
 
 msgid "Upload makes a new brain named <0>{name}</0> in <1>{workspaceName}</1> from the folder."
 msgstr "Prześlij tworzy z folderu nowy mózg o nazwie <0>{name}</0> w obszarze roboczym <1>{workspaceName}</1>."
-
-msgid "Upload may have succeeded but the sidebar is out of date — refresh to resync"
-msgstr "Przesyłanie mogło się udać, ale panel boczny jest nieaktualny — odśwież, aby zsynchronizować ponownie"
 
 msgid "Upload of {fileName} was cancelled because the page was moved or renamed. Add it again."
 msgstr "Przesyłanie {fileName} zostało anulowane, bo stronę przeniesiono lub zmieniono jej nazwę. Dodaj go ponownie."

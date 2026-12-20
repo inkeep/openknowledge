@@ -775,6 +775,7 @@ describe('FileTree external file drop in a Desktop window showing a Cloud brain'
     );
     expect(shownNotices().filter((shown) => shown.type === 'success')).toEqual([]);
     expect(windowUploadRequests()).toEqual([]);
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   test('with a bound folder says a dropped folder cannot be dropped, under the folder name', async () => {
@@ -794,6 +795,7 @@ describe('FileTree external file drop in a Desktop window showing a Cloud brain'
     );
     expect(shownNotices().filter((shown) => shown.type === 'success')).toEqual([]);
     expect(windowUploadRequests()).toEqual([]);
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   test('with a bound folder says a same-bytes file already at that name is already there and fails nothing', async () => {
@@ -1332,7 +1334,7 @@ describe('FileTree external file drop in a Desktop window showing a Cloud brain'
     ]);
   });
 
-  test('a folder drop whose files fail shows one summary naming each failed file by its path in the drop', async () => {
+  test('a folder drop whose files fail shows one summary that closes on its own, naming each failed file by its path in the drop', async () => {
     const host = openDesktopCloudWindow({ bound: true });
     host.answer({ ok: false, reason: 'disk' });
     const dropZone = await renderEmptyTree();
@@ -1341,6 +1343,7 @@ describe('FileTree external file drop in a Desktop window showing a Cloud brain'
       fileEntry(photoFile('cover.png')),
       dirEntry('2024', [fileEntry(photoFile('a.png'))]),
     ]);
+    const shown = vi.spyOn(toast, 'show');
 
     dropWithFolders(dropZone, [photos], []);
 
@@ -1359,6 +1362,8 @@ describe('FileTree external file drop in a Desktop window showing a Cloud brain'
           'Photos/2024/a.png: The file could not be saved. Try again.',
       },
     ]);
+    expect(shown.mock.calls.map(([notice]) => notice.lifetime?.kind ?? 'timed')).toEqual(['timed']);
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   test('a folder drop whose same-named files fail in two subfolders names both paths', async () => {
@@ -1724,7 +1729,7 @@ describe('FileTree external file drop in a Desktop window showing a Cloud brain'
     expect(stopped.result.current).toBe(true);
   });
 
-  test('without a bound folder, a file refused for storage while a page awaits Desktop shows no storage notice once another brain opens, and the stopped page says uploads stopped', async () => {
+  test('without a bound folder, a file refused for storage while a page awaits Desktop shows no storage notice once another brain opens, lists it in a failed-files notice that stays until closed, and the stopped page says uploads stopped', async () => {
     openDesktopCloudWindow({ bound: false });
     const principal = brainPrincipalOverStorageLimit('editor', 'assetStorage');
     endpoint.answerCloud('me.get', () => accountAnswerFor(principal));
@@ -1760,13 +1765,194 @@ describe('FileTree external file drop in a Desktop window showing a Cloud brain'
     setBrowserBrainEntryAccess({ canEdit: true, canComment: true });
     const stopped = renderHook(() => useUploadsStoppedOnLeave());
     onTestFinished(() => dismissUploadsStoppedOnLeave());
+    const shown = vi.spyOn(toast, 'show');
     reply.resolve();
 
     await waitFor(() => expect(stopped.result.current).toBe(true));
-    expect(shownNotices().map(({ title }) => title)).not.toContain(
-      'This workspace is out of storage',
+    await waitFor(() =>
+      expect(shownNotices()).toEqual([
+        {
+          type: 'error',
+          title: '1 file failed to upload',
+          description:
+            'Notes/cover.png: This workspace is out of storage for assets, so this asset was not uploaded. Delete assets or upgrade the plan.',
+        },
+      ]),
+    );
+    expect(shown).toHaveBeenCalledWith(
+      expect.objectContaining({ tone: 'error', lifetime: { kind: 'until-closed' } }),
     );
     expect(requestsBeyondListing(binderId)).toEqual([]);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  test('without a bound folder, loose files refused for storage while a page awaits Desktop are listed in one failed-files notice that stays until closed once another brain opens, with no storage notice', async () => {
+    openDesktopCloudWindow({ bound: false });
+    const principal = brainPrincipalOverStorageLimit('editor', 'assetStorage');
+    endpoint.answerCloud('me.get', () => accountAnswerFor(principal));
+    endpoint.answerCloud('brains.get', () => brainAnswerFor(BRAIN_ID, principal));
+    onTestFinished(() => setBrowserBrainId(null));
+    bindBrowserBrainPrincipal(principal);
+    const cloud = issued(window.okDesktop?.cloud);
+    const reply = Promise.withResolvers<void>();
+    releaseAtTeardown(() => reply.resolve());
+    vi.spyOn(cloud, 'writeAsset').mockImplementation(async () => {
+      await reply.promise;
+      return { ok: false, reason: 'not-bound' };
+    });
+    const dropZone = await renderEmptyTree();
+    await folderStateReadAs(false);
+
+    drop(dropZone, [
+      new File(['# Plan\n'], 'plan.md', { type: 'text/markdown' }),
+      photoFile('cover.png'),
+      photoFile('back.png'),
+    ]);
+    await waitFor(() => expect(cloud.writeAsset).toHaveBeenCalledTimes(1));
+
+    const previous = getShownBrain();
+    if (previous?.kind !== 'cloud') expect.unreachable('the drop started in a Cloud brain');
+    const binderId = '0195ca00-0000-7000-8000-0000000000d4';
+    switchBrainScope({ brainPath: null });
+    enterBrain({
+      brain: { ...previous.brain, brainId: issued(parseCloudBrainId(binderId)) },
+      name: 'Binder',
+    });
+    setBrowserBrainEntryAccess({ canEdit: true, canComment: true });
+    const stopped = renderHook(() => useUploadsStoppedOnLeave());
+    onTestFinished(() => dismissUploadsStoppedOnLeave());
+    const shown = vi.spyOn(toast, 'show');
+    reply.resolve();
+
+    await waitFor(() => expect(stopped.result.current).toBe(true));
+    await waitFor(() =>
+      expect(shownNotices()).toEqual([
+        {
+          type: 'error',
+          title: '2 files failed to upload',
+          description:
+            'cover.png: This workspace is out of storage for assets, so this asset was not uploaded. Delete assets or upgrade the plan.' +
+            'back.png: This workspace is out of storage for assets, so this asset was not uploaded. Delete assets or upgrade the plan.',
+        },
+      ]),
+    );
+    expect(shown).toHaveBeenCalledWith(
+      expect.objectContaining({ tone: 'error', lifetime: { kind: 'until-closed' } }),
+    );
+    expect(requestsBeyondListing(binderId)).toEqual([]);
+    expect(screen.queryByRole('alert')).toBeNull();
+
+    onTestFinished(() => dynamicActivate('en'));
+    await act(() => dynamicActivate('fr'));
+    expect(shownNotices()).toEqual([
+      {
+        type: 'error',
+        title: "L'envoi de 2 fichiers a échoué",
+        description: expect.stringMatching(
+          /^cover\.png\s:\sCet espace de travail n'a plus de stockage pour les ressources, cette ressource n'a donc pas été envoyée\. Supprimez des ressources ou passez à une offre supérieure\.back\.png\s:\s/u,
+        ),
+      },
+    ]);
+  });
+
+  test('once another brain opens, a loose drop lists a page Desktop could not save in the same failed-files notice as its storage refusal, with no notice of its own', async () => {
+    openDesktopCloudWindow({ bound: true });
+    const principal = brainPrincipalOverStorageLimit('editor', 'assetStorage');
+    endpoint.answerCloud('me.get', () => accountAnswerFor(principal));
+    endpoint.answerCloud('brains.get', () => brainAnswerFor(BRAIN_ID, principal));
+    onTestFinished(() => setBrowserBrainId(null));
+    bindBrowserBrainPrincipal(principal);
+    const cloud = issued(window.okDesktop?.cloud);
+    const reply = Promise.withResolvers<void>();
+    releaseAtTeardown(() => reply.resolve());
+    vi.spyOn(cloud, 'writeAsset').mockImplementation(async () => {
+      await reply.promise;
+      return { ok: false, reason: 'disk' };
+    });
+    const dropZone = await renderEmptyTree();
+    await folderStateReadAs(true);
+
+    drop(dropZone, [
+      new File(['# Plan\n'], 'plan.md', { type: 'text/markdown' }),
+      photoFile('cover.png'),
+    ]);
+    await waitFor(() => expect(cloud.writeAsset).toHaveBeenCalledTimes(1));
+
+    const previous = getShownBrain();
+    if (previous?.kind !== 'cloud') expect.unreachable('the drop started in a Cloud brain');
+    const binderId = '0195ca00-0000-7000-8000-0000000000d6';
+    switchBrainScope({ brainPath: null });
+    enterBrain({
+      brain: { ...previous.brain, brainId: issued(parseCloudBrainId(binderId)) },
+      name: 'Binder',
+    });
+    setBrowserBrainEntryAccess({ canEdit: true, canComment: true });
+    reply.resolve();
+
+    await waitFor(() =>
+      expect(shownNotices()).toContainEqual(
+        expect.objectContaining({ description: expect.stringContaining('cover.png') }),
+      ),
+    );
+    expect(shownNotices()).toEqual([
+      {
+        type: 'error',
+        title: '2 files failed to upload',
+        description:
+          'plan.md: The file could not be saved. Try again.' +
+          'cover.png: This workspace is out of storage for assets, so this asset was not uploaded. Delete assets or upgrade the plan.',
+      },
+    ]);
+    expect(requestsBeyondListing(binderId)).toEqual([]);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  test('without a bound folder, a loose file refused for storage while a page awaits Desktop shows the one storage notice when its brain is open again by the time the drop settles', async () => {
+    openDesktopCloudWindow({ bound: false });
+    const principal = brainPrincipalOverStorageLimit('editor', 'assetStorage');
+    endpoint.answerCloud('me.get', () => accountAnswerFor(principal));
+    endpoint.answerCloud('brains.get', () => brainAnswerFor(BRAIN_ID, principal));
+    onTestFinished(() => setBrowserBrainId(null));
+    bindBrowserBrainPrincipal(principal);
+    const cloud = issued(window.okDesktop?.cloud);
+    const reply = Promise.withResolvers<void>();
+    releaseAtTeardown(() => reply.resolve());
+    vi.spyOn(cloud, 'writeAsset').mockImplementation(async () => {
+      await reply.promise;
+      return { ok: false, reason: 'not-bound' };
+    });
+    const dropZone = await renderEmptyTree();
+    await folderStateReadAs(false);
+
+    drop(dropZone, [
+      new File(['# Plan\n'], 'plan.md', { type: 'text/markdown' }),
+      photoFile('cover.png'),
+    ]);
+    await waitFor(() => expect(cloud.writeAsset).toHaveBeenCalledTimes(1));
+
+    const previous = getShownBrain();
+    if (previous?.kind !== 'cloud') expect.unreachable('the drop started in a Cloud brain');
+    const binderId = '0195ca00-0000-7000-8000-0000000000d5';
+    switchBrainScope({ brainPath: null });
+    enterBrain({
+      brain: { ...previous.brain, brainId: issued(parseCloudBrainId(binderId)) },
+      name: 'Binder',
+    });
+    switchBrainScope({ brainPath: null });
+    enterBrain({ brain: previous.brain, name: previous.name });
+    setBrowserBrainId(BRAIN_ID);
+    setBrowserBrainEntryAccess({ canEdit: true, canComment: true });
+    onTestFinished(() => dismissUploadsStoppedOnLeave());
+    reply.resolve();
+
+    await waitFor(() =>
+      expect(shownNotices()).toContainEqual(
+        expect.objectContaining({ title: 'This workspace is out of storage' }),
+      ),
+    );
+    expect(shownNotices().map(({ title }) => title)).toEqual(['This workspace is out of storage']);
+    expect(requestsBeyondListing(binderId)).toEqual([]);
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 });
 

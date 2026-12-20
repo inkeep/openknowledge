@@ -6600,9 +6600,6 @@ msgstr "क्रम बदलने में विफल"
 msgid "Failed to update property"
 msgstr "प्रॉपर्टी अपडेट करने में विफल"
 
-msgid "Failed to upload file"
-msgstr "फ़ाइल अपलोड करने में विफल"
-
 msgid "Fast"
 msgstr "तेज़"
 
@@ -17350,9 +17347,6 @@ msgstr "फ़ाइल को ब्रेन में रखने के ल
 
 msgid "Upload makes a new brain named <0>{name}</0> in <1>{workspaceName}</1> from the folder."
 msgstr "“अपलोड करें” फ़ोल्डर से <1>{workspaceName}</1> में <0>{name}</0> नाम का एक नया ब्रेन बनाता है।"
-
-msgid "Upload may have succeeded but the sidebar is out of date — refresh to resync"
-msgstr "अपलोड शायद सफल रहा पर साइडबार पुराना है — फिर से सिंक करने के लिए ताज़ा करें"
 
 msgid "Upload of {fileName} was cancelled because the page was moved or renamed. Add it again."
 msgstr "{fileName} का अपलोड रद्द कर दिया गया, क्योंकि पेज को ले जाया गया या उसका नाम बदल दिया गया। इसे फिर से जोड़ें।"

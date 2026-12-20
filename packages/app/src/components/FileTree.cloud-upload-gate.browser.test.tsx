@@ -16,6 +16,7 @@ import {
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { expectPageListDoublesToConform } from '@/components/page-list-contract.test-helper';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
+import { unreadableFile } from '@/editor/image-upload/unreadable-file.test-helper';
 import { dynamicActivate } from '@/lib/activate-locale';
 import { listingOf } from '@/lib/brain-listing.test-helper';
 import { brainScopeFromPath, initializeBrainScope } from '@/lib/brain-scope';
@@ -691,6 +692,27 @@ describe('FileTree empty-tree external file drop is gated on the upload capabili
     expect(errorNotices).not.toHaveBeenCalled();
   });
 
+  test('a drop that cannot be read reports it in a notice and leaves no alert in the sidebar, before or after the next drop', async () => {
+    offerUpload(true);
+    const dropZone = await renderEmptyTreeAt(CLOUD_BRAIN_PATHNAME);
+
+    dropExternalFile(dropZone, unreadableFile('Theme Packs - Compatibility'));
+
+    await waitFor(() => expect(errorNotices).toHaveBeenCalledTimes(1));
+    expect(errorNotices.mock.calls[0]?.[0].title).toBe(
+      "Couldn't read Theme Packs - Compatibility. It may have been moved, deleted, or not finished downloading. Try adding it again.",
+    );
+    expect(screen.queryByRole('alert')).toBeNull();
+
+    dropExternalFile(
+      await screen.findByRole('region', { name: 'File drop zone' }),
+      photoFile('photo.png'),
+    );
+
+    await waitFor(() => expect(uploadSuccess).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   test('a cloud drop enqueues every file at once and reports the batch', async ({
     onTestFinished,
   }) => {
@@ -1015,7 +1037,7 @@ describe('FileTree populated-tree external file drop is gated on the upload capa
     consoleWarnSpy.mockRestore();
   });
 
-  test('a row drop into the reserved root __file__/ folder names the path, the folder and a next step in the toast and the sidebar', async () => {
+  test('a row drop into the reserved root __file__/ folder names the path, the folder and a next step in the toast and leaves no alert in the sidebar', async () => {
     offerUpload(true);
     createResponse = () =>
       v1RefusalResponse(
@@ -1039,29 +1061,26 @@ describe('FileTree populated-tree external file drop is gated on the upload capa
       '__file__/x.bin is inside __file__/, a folder reserved for the app, so it was not uploaded.',
     );
     expect(notice?.description).toBe('Add it to a different folder.');
-    const banner = await screen.findByRole('alert');
-    expect(banner.textContent).toBe(
-      '__file__/x.bin is inside __file__/, a folder reserved for the app, so it was not uploaded. Add it to a different folder.',
-    );
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   test.each([
     {
       copy: 'a reason that names the file',
       answer: () => jsonResponse({ unexpected: true }, 404),
-      toastDescription: undefined,
-      alert:
+      toastTitle:
         "The cloud runs an older version than this app, so photo.png wasn't uploaded. Try again once the cloud is updated.",
+      toastDescription: undefined,
     },
     {
       copy: 'a reason that names no file',
       answer: () => v1RefusalResponse('urn:openknowledge:error:unsupported-asset-type'),
+      toastTitle: "This file type can't be uploaded. Try a different file.",
       toastDescription: 'photo.png',
-      alert: "photo.png: This file type can't be uploaded. Try a different file.",
     },
   ])(
-    'the sidebar alert for a sole failed drop with $copy names the file once',
-    async ({ answer, toastDescription, alert }) => {
+    'a sole failed drop with $copy names the file once in its notice and leaves no alert in the sidebar',
+    async ({ answer, toastTitle, toastDescription }) => {
       offerUpload(true);
       createResponse = answer;
       const dropZone = await renderEmptyTreeAt(CLOUD_BRAIN_PATHNAME);
@@ -1069,9 +1088,9 @@ describe('FileTree populated-tree external file drop is gated on the upload capa
       dropExternalFile(dropZone, photoFile('photo.png'));
 
       await waitFor(() => expect(errorNotices).toHaveBeenCalledTimes(1));
+      expect(errorNotices.mock.calls[0]?.[0].title).toBe(toastTitle);
       expect(errorNotices.mock.calls[0]?.[0].description).toEqual(toastDescription);
-      const banner = await screen.findByRole('alert');
-      expect(banner.textContent).toBe(alert);
+      expect(screen.queryByRole('alert')).toBeNull();
     },
   );
 

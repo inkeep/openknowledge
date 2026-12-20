@@ -6600,9 +6600,6 @@ msgstr "Failed to reorder"
 msgid "Failed to update property"
 msgstr "Failed to update property"
 
-msgid "Failed to upload file"
-msgstr "Failed to upload file"
-
 msgid "Fast"
 msgstr "Fast"
 
@@ -17350,9 +17347,6 @@ msgstr "Upload it again to keep it in the brain."
 
 msgid "Upload makes a new brain named <0>{name}</0> in <1>{workspaceName}</1> from the folder."
 msgstr "Upload makes a new brain named <0>{name}</0> in <1>{workspaceName}</1> from the folder."
-
-msgid "Upload may have succeeded but the sidebar is out of date — refresh to resync"
-msgstr "Upload may have succeeded but the sidebar is out of date — refresh to resync"
 
 msgid "Upload of {fileName} was cancelled because the page was moved or renamed. Add it again."
 msgstr "Upload of {fileName} was cancelled because the page was moved or renamed. Add it again."

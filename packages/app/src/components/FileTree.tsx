@@ -17,7 +17,6 @@ import {
   PublicDuplicatePathSuccessSchema,
   standingDeleteOf,
 } from '@inkeep/openknowledge-core/schemas/api';
-import { escapeNameForDisplay } from '@inkeep/openknowledge-core/unsafe-name-characters';
 import { validateDestinationPath } from '@inkeep/openknowledge-core/util/doc-name';
 import { msg, plural } from '@lingui/core/macro';
 import { Plural, Trans, useLingui } from '@lingui/react/macro';
@@ -442,21 +441,50 @@ interface ExternalUpload {
   readonly path: string;
 }
 
-const FOLDER_DROP_FAILURES_LISTED = 3;
+const ENTRIES_LISTED = 3;
 
-interface FolderDropFailure {
+interface FailedFile {
   readonly path: string;
-  readonly text: string;
   readonly notice: ReactNode;
+  readonly outOfStorage: boolean;
+}
+
+function uploadedFilesTitle(uploadedCount: number, uploadedTo: string | undefined): ReactNode {
+  return uploadedTo === undefined ? (
+    <Plural
+      value={uploadedCount}
+      one="Uploaded one file"
+      other={`Uploaded ${uploadedCount} files`}
+    />
+  ) : (
+    renderLocalizedMessage(
+      msg({
+        message:
+          '{uploadedCount, plural, one {Uploaded one file to {uploadedTo}} other {Uploaded {uploadedCount} files to {uploadedTo}}}',
+      }),
+      { uploadedCount: uploadedCount, uploadedTo: renderEntityName(uploadedTo) },
+    )
+  );
+}
+
+function addedFilesTitle(addedCount: number, uploadedTo: string | undefined): ReactNode {
+  return uploadedTo === undefined ? (
+    <Plural value={addedCount} one="Added one file" other={`Added ${addedCount} files`} />
+  ) : (
+    renderLocalizedMessage(
+      msg({
+        message:
+          '{addedCount, plural, one {Added one file to {uploadedTo}} other {Added {addedCount} files to {uploadedTo}}}',
+      }),
+      { addedCount: addedCount, uploadedTo: renderEntityName(uploadedTo) },
+    )
+  );
 }
 
 function renderListedNotices(
   entries: readonly { readonly key: string; readonly notice: ReactNode }[],
 ) {
-  const listed =
-    entries.length > FOLDER_DROP_FAILURES_LISTED + 1
-      ? entries.slice(0, FOLDER_DROP_FAILURES_LISTED)
-      : entries;
+  const listed = entries.length > ENTRIES_LISTED + 1 ? entries.slice(0, ENTRIES_LISTED) : entries;
   const hidden = entries.length - listed.length;
   return (
     <>
@@ -2239,9 +2267,10 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
         null,
       );
       if (answer === null) {
-        const message = t`Duplicate succeeded but the sidebar may be out of date — refresh to resync`;
-        toast.show({ title: message, tone: 'error' });
-        setError(message);
+        toast.show({
+          title: t`Duplicate succeeded but the sidebar may be out of date — refresh to resync`,
+          tone: 'error',
+        });
         settleUnconfirmed();
         emitDocumentsChanged(['files', 'backlinks', 'graph']);
         resetModelToDocuments();
@@ -3532,17 +3561,27 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
     let addedCount = 0;
     let existingCount = 0;
     let stoppedCount = 0;
-    const unreadable = drop.unreadableFiles.map((unreadablePath): FolderDropFailure => {
-      const path = escapeNameForDisplay(unreadablePath);
+    const failedFiles = drop.unreadableFiles.map((unreadablePath): FailedFile => {
       const filePath = renderFilePath(unreadablePath);
       return {
         path: unreadablePath,
-        text: t`${path} couldn't be read on this device.`,
         notice: <Trans>{filePath} couldn't be read on this device.</Trans>,
+        outOfStorage: false,
       };
     });
-    const failures = [...unreadable];
-    const summarizedFailures = [...unreadable];
+    const shown = getShownBrain();
+    const left =
+      requestScope.brain !== null &&
+      requestScope.brain.kind !== 'lone-file' &&
+      (shown === null ||
+        shown.kind === 'lone-file' ||
+        brainKey(identityOf(shown.brain)) !== brainKey(identityOf(requestScope.brain.brain)));
+    const listsFailures =
+      drop.summarized ||
+      (left &&
+        settled.some(
+          ({ outcome }) => outcome.kind === 'failed' && outcome.copy.outOfStorage !== undefined,
+        ));
     for (const { file, path, outcome } of settled) {
       switch (outcome.kind) {
         case 'uploaded':
@@ -3561,18 +3600,14 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
           });
           break;
         case 'failed': {
-          const failure = {
-            path,
-            text: uploadFailureOfFile(outcome.copy, path),
-            notice: renderOnLocaleChange(() => uploadFailureOfFile(outcome.copy, path)),
-          };
-          failures.push(failure);
-          const storageRefusal = outcome.copy.outOfStorage !== undefined;
-          if (storageRefusal && !scopeSignal.aborted)
-            toastUploadFailure(() => outcome.copy, renderEntityName(file.name));
-          else if (drop.summarized) summarizedFailures.push(failure);
-          else if (!storageRefusal)
-            toastUploadFailure(() => outcome.copy, renderEntityName(file.name));
+          const outOfStorage = outcome.copy.outOfStorage !== undefined;
+          if (outOfStorage ? left : listsFailures)
+            failedFiles.push({
+              path,
+              notice: renderOnLocaleChange(() => uploadFailureOfFile(outcome.copy, path)),
+              outOfStorage,
+            });
+          else toastUploadFailure(() => outcome.copy, renderEntityName(file.name));
           break;
         }
         case 'stopped':
@@ -3581,30 +3616,15 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
       }
     }
     if (stoppedCount > 0 && scopeSignal.aborted) noteUploadsStoppedOnLeave();
-    const shown = getShownBrain();
-    const left =
-      requestScope.brain !== null &&
-      requestScope.brain.kind !== 'lone-file' &&
-      (shown === null ||
-        shown.kind === 'lone-file' ||
-        brainKey(identityOf(shown.brain)) !== brainKey(identityOf(requestScope.brain.brain)));
     const uploadedTo = left ? brainNameOf(requestScope.brain) : null;
     reportExternalUploads(drop.parentDir, {
       ...(uploadedTo === null ? {} : { uploadedTo }),
       uploadedCount,
       addedCount,
-      failedCount: failures.length,
-      ...(failures.length === 1 && failures[0] !== undefined
-        ? { soleFailure: failures[0].text }
-        : {}),
     });
     if (drop.summarized)
-      showFolderDropSummary(
-        drop.parentDir,
-        existingCount,
-        summarizedFailures,
-        drop.unreadableFolders,
-      );
+      showFolderDropSummary(drop.parentDir, existingCount, failedFiles, drop.unreadableFolders);
+    else showFailedFiles(failedFiles);
   }
 
   function showDropCancelled(requestScope: BrainRequestScope) {
@@ -3617,7 +3637,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
   function showFolderDropSummary(
     parentDir: string,
     existingCount: number,
-    failures: readonly FolderDropFailure[],
+    failures: readonly FailedFile[],
     unreadableFolders: readonly string[],
   ) {
     const where = parentDir ? renderFilePath(parentDir) : <Trans>Brain root</Trans>;
@@ -3634,21 +3654,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
         description: where,
       });
     }
-    const failedCount = failures.length;
-    if (failedCount > 0) {
-      toast.show({
-        title: renderOnLocaleChange(() =>
-          plural(failedCount, {
-            one: '1 file failed to upload',
-            other: `${failedCount} files failed to upload`,
-          }),
-        ),
-        tone: 'error',
-        description: renderListedNotices(
-          failures.map(({ path, notice }) => ({ key: path, notice })),
-        ),
-      });
-    }
+    showFailedFiles(failures);
     if (unreadableFolders.length > 0) {
       toast.show({
         title: renderOnLocaleChange(() =>
@@ -3666,6 +3672,24 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
         ),
       });
     }
+  }
+
+  function showFailedFiles(failures: readonly FailedFile[]) {
+    const failedCount = failures.length;
+    if (failedCount === 0) return;
+    toast.show({
+      title: renderOnLocaleChange(() =>
+        plural(failedCount, {
+          one: '1 file failed to upload',
+          other: `${failedCount} files failed to upload`,
+        }),
+      ),
+      tone: 'error',
+      description: renderListedNotices(failures.map(({ path, notice }) => ({ key: path, notice }))),
+      lifetime: failures.some(({ outOfStorage }) => outOfStorage)
+        ? { kind: 'until-closed' }
+        : { kind: 'timed' },
+    });
   }
 
   function showDropRefusal(refusal: DropRefusal) {
@@ -3792,78 +3816,21 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
     report: {
       readonly uploadedCount: number;
       readonly addedCount: number;
-      readonly failedCount: number;
-      readonly soleFailure?: string;
       readonly uploadedTo?: string;
     },
   ) {
-    const { uploadedCount, addedCount, failedCount, soleFailure, uploadedTo } = report;
-    try {
-      if (uploadedCount + addedCount > 0) {
-        emitDocumentsChanged(
-          ['files', 'backlinks', 'graph'],
-          SIDEBAR_REFRESH_FOLLOWS_SERVER_SIGNAL,
-        );
-      }
-      if (uploadedCount > 0) {
-        toast.show({
-          title:
-            uploadedTo === undefined ? (
-              <Plural
-                value={uploadedCount}
-                one="Uploaded one file"
-                other={`Uploaded ${uploadedCount} files`}
-              />
-            ) : (
-              renderLocalizedMessage(
-                msg({
-                  message:
-                    '{uploadedCount, plural, one {Uploaded one file to {uploadedTo}} other {Uploaded {uploadedCount} files to {uploadedTo}}}',
-                }),
-                { uploadedCount: uploadedCount, uploadedTo: renderEntityName(uploadedTo) },
-              )
-            ),
-          tone: 'success',
-          description: parentDir ? renderFilePath(parentDir) : <Trans>Brain root</Trans>,
-        });
-      }
-      if (addedCount > 0) {
-        toast.show({
-          title:
-            uploadedTo === undefined ? (
-              <Plural value={addedCount} one="Added one file" other={`Added ${addedCount} files`} />
-            ) : (
-              renderLocalizedMessage(
-                msg({
-                  message:
-                    '{addedCount, plural, one {Added one file to {uploadedTo}} other {Added {addedCount} files to {uploadedTo}}}',
-                }),
-                { addedCount: addedCount, uploadedTo: renderEntityName(uploadedTo) },
-              )
-            ),
-          tone: 'success',
-          description: parentDir ? renderFilePath(parentDir) : <Trans>Brain root</Trans>,
-        });
-      }
-
-      if (failedCount > 0) {
-        setError(
-          soleFailure !== undefined
-            ? soleFailure
-            : uploadedCount + addedCount > 0
-              ? plural(failedCount, {
-                  one: '1 file failed to upload',
-                  other: `${failedCount} files failed to upload`,
-                })
-              : t`Failed to upload file`,
-        );
-      }
-    } catch (err) {
-      const message = t`Upload may have succeeded but the sidebar is out of date — refresh to resync`;
-      console.warn('[FileTree] upload post-upload reconciliation failed:', err);
-      toast.show({ title: message, tone: 'error' });
-      setError(message);
-    }
+    const { uploadedCount, addedCount, uploadedTo } = report;
+    if (uploadedCount + addedCount === 0) return;
+    emitDocumentsChanged(['files', 'backlinks', 'graph'], SIDEBAR_REFRESH_FOLLOWS_SERVER_SIGNAL);
+    const description = parentDir ? renderFilePath(parentDir) : <Trans>Brain root</Trans>;
+    if (uploadedCount > 0)
+      toast.show({
+        title: uploadedFilesTitle(uploadedCount, uploadedTo),
+        tone: 'success',
+        description,
+      });
+    if (addedCount > 0)
+      toast.show({ title: addedFilesTitle(addedCount, uploadedTo), tone: 'success', description });
   }
 
   function showCreatedDocument(path: string) {

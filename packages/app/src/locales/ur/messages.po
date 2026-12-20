@@ -6600,9 +6600,6 @@ msgstr "ترتیب نہیں بدلی جا سکی"
 msgid "Failed to update property"
 msgstr "خصوصیت تازہ نہیں ہو سکی"
 
-msgid "Failed to upload file"
-msgstr "فائل اپ لوڈ نہیں ہو سکی"
-
 msgid "Fast"
 msgstr "تیز"
 
@@ -17350,9 +17347,6 @@ msgstr "فائل کو برین میں رکھنے کے لیے اسے دوبارہ
 
 msgid "Upload makes a new brain named <0>{name}</0> in <1>{workspaceName}</1> from the folder."
 msgstr "”اپ لوڈ کریں“ فولڈر سے <1>{workspaceName}</1> میں <0>{name}</0> نام کا ایک نیا دماغ بناتا ہے۔"
-
-msgid "Upload may have succeeded but the sidebar is out of date — refresh to resync"
-msgstr "شاید اپ لوڈ ہو گیا ہو مگر سائیڈ بار پرانا ہے — دوبارہ مطابقت کے لیے تازہ کریں"
 
 msgid "Upload of {fileName} was cancelled because the page was moved or renamed. Add it again."
 msgstr "{fileName} کا اپ لوڈ منسوخ کر دیا گیا کیونکہ صفحہ منتقل کر دیا گیا یا اس کا نام بدل دیا گیا۔ اسے دوبارہ شامل کریں۔"

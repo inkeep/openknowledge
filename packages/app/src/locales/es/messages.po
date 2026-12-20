@@ -6600,9 +6600,6 @@ msgstr "No se pudo reordenar"
 msgid "Failed to update property"
 msgstr "No se pudo actualizar la propiedad"
 
-msgid "Failed to upload file"
-msgstr "No se pudo subir el archivo"
-
 msgid "Fast"
 msgstr "Rápido"
 
@@ -17350,9 +17347,6 @@ msgstr "Vuelve a subir el archivo para guardarlo en el cerebro."
 
 msgid "Upload makes a new brain named <0>{name}</0> in <1>{workspaceName}</1> from the folder."
 msgstr "Subir crea a partir de la carpeta un cerebro nuevo llamado <0>{name}</0> en <1>{workspaceName}</1>."
-
-msgid "Upload may have succeeded but the sidebar is out of date — refresh to resync"
-msgstr "Puede que la subida haya funcionado, pero la barra lateral está desactualizada; actualízala para resincronizar"
 
 msgid "Upload of {fileName} was cancelled because the page was moved or renamed. Add it again."
 msgstr "Se canceló la subida de {fileName} porque la página se movió o se renombró. Añádelo de nuevo."
