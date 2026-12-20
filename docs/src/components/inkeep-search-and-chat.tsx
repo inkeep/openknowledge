@@ -41,7 +41,7 @@ export function InkeepSearchAndChat({ apiKey, pathname, mode, open, onClose }: P
     },
     aiChatSettings: {
       prompts: pagePrompt(pathname),
-      aiAssistantAvatar: '/ok-logo.png',
+      aiAssistantAvatar: '/ok-logo-96.webp',
       exampleQuestions: [
         'How do I get started with OpenKnowledge?',
         'How do I connect OpenKnowledge to Claude Code, Cursor, or Codex?',

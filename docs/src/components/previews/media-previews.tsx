@@ -16,7 +16,14 @@ export function ImgPreview({
   return (
     <figure className="m-0 flex flex-col items-start gap-2">
       {/* biome-ignore lint/performance/noImgElement: docs demo mirrors the app's raw <img>; next/image would require domain allowlisting for every third-party demo URL. */}
-      <img src={src} alt={alt} width={width} height={height} className="max-w-full rounded-md" />
+      <img
+        src={src}
+        alt={alt}
+        width={width}
+        height={height}
+        loading="lazy"
+        className="max-w-full rounded-md"
+      />
       {caption ? (
         <figcaption className="text-fd-muted-foreground text-xs">{caption}</figcaption>
       ) : null}
