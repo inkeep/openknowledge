@@ -33,6 +33,7 @@ export function DocsSidebarCta({ stars: initialStars }: { stars: number | null }
     return () => controller.abort();
   }, []);
   const stars = freshStars ?? initialStars;
+  const count = stars == null ? null : compactStars.format(stars);
   return (
     <div className="flex gap-2">
       <DownloadSplitButton cta="docs-sidebar" variant="compact" className="min-w-0 flex-1" />
@@ -40,7 +41,7 @@ export function DocsSidebarCta({ stars: initialStars }: { stars: number | null }
         href={GITHUB_URL}
         target="_blank"
         rel="noopener noreferrer"
-        aria-label="Star on GitHub"
+        aria-label={count ? `Star ${count} on GitHub` : 'Star on GitHub'}
         title={stars != null ? `${fullStars.format(stars)} GitHub stars` : 'Star on GitHub'}
         variant="outline"
         size="sm"
@@ -48,10 +49,7 @@ export function DocsSidebarCta({ stars: initialStars }: { stars: number | null }
       >
         <span className="flex items-center gap-2">
           <GitHubIcon className="size-4" />
-          Star
-          {stars != null ? (
-            <span className="tabular-nums opacity-70">{compactStars.format(stars)}</span>
-          ) : null}
+          Star {count ? <span className="tabular-nums opacity-70">{count}</span> : null}
         </span>
       </MarketingButton>
     </div>

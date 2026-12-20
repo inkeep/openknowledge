@@ -19,13 +19,20 @@ describe('the changelog timeline', () => {
             tag: 'v1.0.0',
             title: 'v1.0.0',
             publishedAt: '2026-12-17T15:00:00Z',
-            bodyHtml: '<p>Notes</p>',
+            bodyHtml: '<h3>Updates</h3><p>Notes</p>',
             htmlUrl: 'https://github.com/inkeep/openknowledge/releases/tag/v1.0.0',
           },
         ]}
       />,
     );
     expect(html).toContain('v1.0.0');
+    const heading = /<h2\b[^>]*>(.*?)<\/h2>/s.exec(html);
+    expect.assert(heading);
+    expect(heading[1].replace(/<[^>]+>/g, '')).toBe('v1.0.0');
+    const link = /<a\b[^>]*href="\/docs\/changelog\/v1\.0\.0"[^>]*>(.*?)<\/a>/s.exec(heading[1]);
+    expect.assert(link);
+    expect(link[1].replace(/<[^>]+>/g, '')).toBe('v1.0.0');
+    expect(heading.index).toBeLessThan(html.indexOf('<h3>Updates</h3>'));
     expect(html).not.toContain('No v1 release notes to show yet.');
   });
 });

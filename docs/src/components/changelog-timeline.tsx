@@ -39,12 +39,14 @@ function ChangelogEntry({ release }: { release: ReleaseNote }) {
           aria-hidden="true"
           className="absolute top-1.5 -right-[1.1875rem] hidden size-2.5 rounded-full border-2 border-fd-background bg-fd-primary md:block"
         />
-        <a
-          href={`${CHANGELOG_ROUTE}/${release.tag}`}
-          className="font-mono text-sm font-medium text-fd-foreground no-underline transition-colors hover:text-fd-primary"
-        >
-          {release.title}
-        </a>
+        <h2>
+          <a
+            href={`${CHANGELOG_ROUTE}/${release.tag}`}
+            className="font-mono text-sm font-medium text-fd-foreground no-underline transition-colors hover:text-fd-primary"
+          >
+            {release.title}
+          </a>
+        </h2>
         {date ? (
           <time
             dateTime={release.publishedAt ?? undefined}

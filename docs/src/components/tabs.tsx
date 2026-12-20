@@ -1,12 +1,18 @@
 'use client';
 
 import {
-  Tab as FumadocsTab,
   Tabs as FumadocsTabs,
   type TabProps,
+  TabsContent,
+  TabsList,
   type TabsProps,
+  TabsTrigger,
 } from 'fumadocs-ui/components/tabs';
-import * as React from 'react';
+import { Tabs as TabsRoot } from 'fumadocs-ui/components/tabs.unstyled';
+import { Children, isValidElement, useState } from 'react';
+import { cn } from '../lib/utils';
+
+export { Tab } from 'fumadocs-ui/components/tabs';
 
 export function slugifyTabId(input: string): string {
   return input
@@ -27,51 +33,59 @@ export function composeTabId(
   return groupSlug ? `${groupSlug}-${labelSlug}` : labelSlug;
 }
 
-interface TabsDeepLinkCtx {
-  items: readonly string[] | undefined;
-  groupId: string | undefined;
-  collection: string[];
-}
-
-const TabsDeepLinkContext = React.createContext<TabsDeepLinkCtx | null>(null);
-
-export function Tabs({
-  items,
-  groupId,
-  updateAnchor = true,
-  children,
-  ...rest
-}: TabsProps): React.JSX.Element {
-  const [collection] = React.useState<string[]>(() => []);
-  const ctx: TabsDeepLinkCtx = { items, groupId, collection };
-  return (
-    <TabsDeepLinkContext.Provider value={ctx}>
-      <FumadocsTabs items={items} groupId={groupId} updateAnchor={updateAnchor} {...rest}>
-        {children}
-      </FumadocsTabs>
-    </TabsDeepLinkContext.Provider>
+export function Tabs({ items, updateAnchor = true, ...props }: TabsProps) {
+  return items ? (
+    <LinkedTabs {...props} items={items} updateAnchor={updateAnchor} />
+  ) : (
+    <FumadocsTabs {...props} updateAnchor={updateAnchor} />
   );
 }
 
-export function Tab({ id: explicitId, ...rest }: TabProps): React.JSX.Element {
-  const key = React.useId();
-  const ctx = React.use(TabsDeepLinkContext);
-  React.useEffect(() => {
-    if (!ctx) return;
-    return () => {
-      const idx = ctx.collection.indexOf(key);
-      if (idx !== -1) ctx.collection.splice(idx, 1);
-    };
-  }, [ctx, key]);
-  let index = -1;
-  if (ctx) {
-    if (!ctx.collection.includes(key)) ctx.collection.push(key);
-    index = ctx.collection.indexOf(key);
-  }
-  let resolvedId = explicitId;
-  if (resolvedId === undefined && ctx && index >= 0) {
-    const label = ctx.items?.[index];
-    resolvedId = composeTabId(label, ctx.groupId) ?? `tab-${index + 1}`;
-  }
-  return <FumadocsTab id={resolvedId} {...rest} />;
+function LinkedTabs({
+  items,
+  groupId,
+  updateAnchor,
+  children,
+  label,
+  defaultIndex = 0,
+  defaultValue,
+  className,
+  ...rest
+}: TabsProps & { items: string[] }) {
+  const panels = Children.toArray(children).filter(isValidElement<TabProps>);
+  const tabs = items.map((item, index) => {
+    const props = panels[index].props;
+    const id = props.id ?? composeTabId(item, groupId) ?? `tab-${index + 1}`;
+    const value = (props.value ?? item).toLowerCase().replace(/\s/, '-');
+    return { item, id, value, props };
+  });
+  const [selected, setSelected] = useState(defaultValue ?? tabs[defaultIndex].value);
+
+  return (
+    <TabsRoot
+      {...rest}
+      groupId={groupId}
+      updateAnchor={updateAnchor}
+      className={cn(
+        'my-4 flex flex-col overflow-hidden rounded-xl border bg-fd-secondary',
+        className,
+      )}
+      value={selected}
+      onValueChange={(value) => {
+        if (tabs.some((tab) => tab.value === value)) setSelected(value);
+      }}
+    >
+      <TabsList>
+        {label && <span className="my-auto me-auto text-sm font-medium">{label}</span>}
+        {tabs.map(({ id, value, item }) => (
+          <TabsTrigger key={id} value={value} aria-controls={id}>
+            {item}
+          </TabsTrigger>
+        ))}
+      </TabsList>
+      {tabs.map(({ id, value, props }) => (
+        <TabsContent key={id} {...props} id={id} value={value} />
+      ))}
+    </TabsRoot>
+  );
 }

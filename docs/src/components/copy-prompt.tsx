@@ -33,7 +33,6 @@ export function CopyPrompt({ children }: CopyPromptProps) {
     <button
       type="button"
       onClick={copy}
-      aria-label="Copy prompt to clipboard"
       data-copied={copied}
       className="ok-overview not-prose group my-2.5 flex w-full cursor-pointer items-start gap-3 rounded-lg border border-fd-border bg-fd-card px-4 py-3 text-start text-[0.9375rem] leading-relaxed text-fd-foreground shadow-sm transition hover:border-[var(--ok-accent)] hover:bg-fd-accent/40"
     >

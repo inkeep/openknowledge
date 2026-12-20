@@ -1,7 +1,7 @@
 import { PREVIEW_HEIGHT_MESSAGE, PREVIEW_THEME_MESSAGE } from './html-preview-protocol';
 
 const BASE =
-  '*{box-sizing:border-box}html,body{margin:0}body{background:transparent;color:var(--foreground);font-family:system-ui,-apple-system,sans-serif;font-size:14px;line-height:1.5}';
+  '*{box-sizing:border-box}html,body{margin:0}html{display:flex;flex-direction:column;justify-content:center;min-height:100%}body{background:transparent;color:var(--foreground);font-family:system-ui,-apple-system,sans-serif;font-size:14px;line-height:1.5}';
 
 const LIGHT =
   '--background:oklch(1 0 0);--foreground:oklch(0.145 0 0);--card:oklch(1 0 0);--card-foreground:oklch(0.145 0 0);--muted:oklch(0.97 0 0);--muted-foreground:oklch(0.545 0 0);--border:oklch(0.922 0 0);--primary:oklch(0.5621 0.1983 259.59);--accent-soft:#e6efff;--accent-ink:#00245d;--chart-1:oklch(0.62 0.19 259);--chart-2:oklch(0.58 0.14 145);--chart-3:oklch(0.62 0.15 70);--chart-4:oklch(0.55 0.18 290);--chart-5:oklch(0.58 0.21 25);--radius:0.625rem;color-scheme:light';
@@ -16,7 +16,7 @@ const BRIDGE = `
   if (parent === window) return;
   const post = () => parent.postMessage({
     type: '${PREVIEW_HEIGHT_MESSAGE}',
-    height: document.documentElement.scrollHeight
+    height: document.body.getBoundingClientRect().height
   }, '*');
   addEventListener('load', post);
   addEventListener('resize', post);

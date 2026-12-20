@@ -34,7 +34,7 @@ export function HtmlPreview({ id }: { id: string }) {
 function PreviewFrame({ id }: { id: string }) {
   const { resolvedTheme } = useTheme();
   const frameRef = useRef<HTMLIFrameElement>(null);
-  const [height, setHeight] = useState(() => recallPreviewHeight(id) ?? DEFAULT_PREVIEW_RESERVE_PX);
+  const [height, setHeight] = useState(() => recallPreviewHeight(id));
   const [frameLoaded, setFrameLoaded] = useState(false);
 
   useEffect(() => {
@@ -65,14 +65,16 @@ function PreviewFrame({ id }: { id: string }) {
   }, [frameLoaded, resolvedTheme]);
 
   return (
-    <iframe
-      ref={frameRef}
-      title="Interactive preview"
-      sandbox="allow-scripts"
-      className="not-prose my-5 w-full rounded-2xl border border-fd-border bg-fd-card shadow-sm"
-      style={{ height }}
-      src={`/html-preview/${id}`}
-      onLoad={() => setFrameLoaded(true)}
-    />
+    <div className="@container not-prose my-5 overflow-hidden rounded-2xl border border-fd-border bg-fd-card shadow-sm">
+      <iframe
+        ref={frameRef}
+        title="Interactive preview"
+        sandbox="allow-scripts"
+        className="w-full @max-lg:min-h-82"
+        style={{ height: Math.max(DEFAULT_PREVIEW_RESERVE_PX, height ?? 0) }}
+        src={`/html-preview/${id}`}
+        onLoad={() => setFrameLoaded(true)}
+      />
+    </div>
   );
 }

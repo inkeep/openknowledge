@@ -1,7 +1,7 @@
 'use client';
 
 import { useTheme } from 'next-themes';
-import { use, useEffect, useId, useState } from 'react';
+import { Suspense, use, useDeferredValue, useEffect, useState } from 'react';
 
 export function Mermaid({ chart }: { chart: string }) {
   const [mounted, setMounted] = useState(false);
@@ -10,11 +10,17 @@ export function Mermaid({ chart }: { chart: string }) {
     setMounted(true);
   }, []);
 
-  if (!mounted) return null;
-  return <MermaidContent chart={chart} />;
+  const placeholder = <div className="min-h-[70px]" aria-busy="true" />;
+  if (!mounted) return placeholder;
+  return (
+    <Suspense fallback={placeholder}>
+      <MermaidContent chart={chart} />
+    </Suspense>
+  );
 }
 
 const cache = new Map<string, Promise<unknown>>();
+let renderCount = 0;
 
 function cachePromise<T>(key: string, setPromise: () => Promise<T>): Promise<T> {
   const cached = cache.get(key);
@@ -26,8 +32,7 @@ function cachePromise<T>(key: string, setPromise: () => Promise<T>): Promise<T> 
 
 function MermaidContent({ chart }: { chart: string }) {
   'use no memo';
-  const id = useId();
-  const { resolvedTheme } = useTheme();
+  const resolvedTheme = useDeferredValue(useTheme().resolvedTheme);
   const { default: mermaid } = use(cachePromise('mermaid', () => import('mermaid')));
 
   mermaid.initialize({
@@ -40,7 +45,8 @@ function MermaidContent({ chart }: { chart: string }) {
 
   const { svg, bindFunctions } = use(
     cachePromise(`${chart}-${resolvedTheme}`, () => {
-      return mermaid.render(id, chart.replaceAll('\\n', '\n'));
+      renderCount += 1;
+      return mermaid.render(`_mermaid_${renderCount}_`, chart.replaceAll('\\n', '\n'));
     }),
   );
 
