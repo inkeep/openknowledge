@@ -8,7 +8,10 @@ describe('RecentRemoveButton', () => {
     const onRemoveRecent = vi.fn();
     renderWithI18n(
       <div className="group/recent relative flex items-center">
-        <span>One</span>
+        <div className="flex flex-1 flex-col gap-1 py-1.5 pe-8 text-sm">
+          <span>One</span>
+          <span className="text-xs">/projects/one</span>
+        </div>
         <RecentRemoveButton
           path="/projects/one"
           name="One"
@@ -23,8 +26,7 @@ describe('RecentRemoveButton', () => {
     await expect.element(button).toHaveStyle({ opacity: '0' });
     await page.getByText('One', { exact: true }).hover();
     await expect.element(button).toHaveStyle({ opacity: '1' });
-    const { width, height } = button.element().getBoundingClientRect();
-    await button.click({ position: { x: width / 2, y: (height * 3) / 4 } });
+    await button.click();
     expect(onRemoveRecent).toHaveBeenCalledExactlyOnceWith('/projects/one');
   });
 });
