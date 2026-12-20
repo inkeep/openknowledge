@@ -530,6 +530,12 @@ msgstr "{count, plural, one {# comentário abaixo} many {# de comentários abaix
 msgid "{count, plural, one {# comment here} other {# comments here}}"
 msgstr "{count, plural, one {# comentário aqui} many {# de comentários aqui} other {# comentários aqui}}"
 
+msgid "{count, plural, one {# file change couldn't be made} other {# file changes couldn't be made}}"
+msgstr "{count, plural, one {Não foi possível fazer # alteração de arquivo} many {Não foi possível fazer # alterações de arquivos} other {Não foi possível fazer # alterações de arquivos}}"
+
+msgid "{count, plural, one {# file couldn't be uploaded} other {# files couldn't be uploaded}}"
+msgstr "{count, plural, one {Não foi possível enviar # arquivo} many {Não foi possível enviar # arquivos} other {Não foi possível enviar # arquivos}}"
+
 msgid "{count, plural, one {# file from this account hasn't finished uploading.} other {# files from this account haven't finished uploading.}}"
 msgstr "{count, plural, one {# arquivo desta conta ainda não terminou de ser enviado.} many {# arquivos desta conta ainda não terminaram de ser enviados.} other {# arquivos desta conta ainda não terminaram de ser enviados.}}"
 
@@ -553,6 +559,9 @@ msgstr "{count, plural, one {# notificação não lida} many {# notificações n
 
 msgid "{count, plural, one {Added to # brain} other {Added to # brains}}"
 msgstr "{count, plural, one {Adicionado a # cérebro} many {Adicionado a # cérebros} other {Adicionado a # cérebros}}"
+
+msgid "{count, plural, one {Could not confirm # change} other {Could not confirm # changes}}"
+msgstr "{count, plural, one {Não foi possível confirmar # alteração} many {Não foi possível confirmar # alterações} other {Não foi possível confirmar # alterações}}"
 
 msgid "{count, plural, one {Delete} other {Delete # items}}"
 msgstr "{count, plural, one {Excluir} many {Excluir # itens} other {Excluir # itens}}"

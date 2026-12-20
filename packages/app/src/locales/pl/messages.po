@@ -530,6 +530,12 @@ msgstr "{count, plural, one {# komentarz poniżej} few {# komentarze poniżej} m
 msgid "{count, plural, one {# comment here} other {# comments here}}"
 msgstr "{count, plural, one {# komentarz tutaj} few {# komentarze tutaj} many {# komentarzy tutaj} other {# komentarza tutaj}}"
 
+msgid "{count, plural, one {# file change couldn't be made} other {# file changes couldn't be made}}"
+msgstr "{count, plural, one {Nie udało się wprowadzić # zmiany w plikach} few {Nie udało się wprowadzić # zmian w plikach} many {Nie udało się wprowadzić # zmian w plikach} other {Nie udało się wprowadzić # zmiany w plikach}}"
+
+msgid "{count, plural, one {# file couldn't be uploaded} other {# files couldn't be uploaded}}"
+msgstr "{count, plural, one {Nie udało się przesłać # pliku} few {Nie udało się przesłać # plików} many {Nie udało się przesłać # plików} other {Nie udało się przesłać # pliku}}"
+
 msgid "{count, plural, one {# file from this account hasn't finished uploading.} other {# files from this account haven't finished uploading.}}"
 msgstr "{count, plural, one {# plik z tego konta nie został jeszcze przesłany.} few {# pliki z tego konta nie zostały jeszcze przesłane.} many {# plików z tego konta nie zostało jeszcze przesłanych.} other {# pliku z tego konta nie zostało jeszcze przesłane.}}"
 
@@ -553,6 +559,9 @@ msgstr "{count, plural, one {# nieprzeczytane powiadomienie} few {# nieprzeczyta
 
 msgid "{count, plural, one {Added to # brain} other {Added to # brains}}"
 msgstr "{count, plural, one {Dodano do # mózgu} few {Dodano do # mózgów} many {Dodano do # mózgów} other {Dodano do # mózgu}}"
+
+msgid "{count, plural, one {Could not confirm # change} other {Could not confirm # changes}}"
+msgstr "{count, plural, one {Nie udało się potwierdzić # zmiany} few {Nie udało się potwierdzić # zmian} many {Nie udało się potwierdzić # zmian} other {Nie udało się potwierdzić # zmiany}}"
 
 msgid "{count, plural, one {Delete} other {Delete # items}}"
 msgstr "{count, plural, one {Usuń} few {Usuń # elementy} many {Usuń # elementów} other {Usuń # elementu}}"

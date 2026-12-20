@@ -530,6 +530,12 @@ msgstr "{count, plural, zero {# تعليق بالأسفل} one {# تعليق ب�
 msgid "{count, plural, one {# comment here} other {# comments here}}"
 msgstr "{count, plural, zero {# تعليق هنا} one {# تعليق هنا} two {# تعليقان هنا} few {# تعليقات هنا} many {# تعليقًا هنا} other {# تعليق هنا}}"
 
+msgid "{count, plural, one {# file change couldn't be made} other {# file changes couldn't be made}}"
+msgstr "{count, plural, zero {تعذّر إجراء # تغيير على الملفات} one {تعذّر إجراء تغيير واحد على الملفات} two {تعذّر إجراء تغييرين على الملفات} few {تعذّر إجراء # تغييرات على الملفات} many {تعذّر إجراء # تغييرًا على الملفات} other {تعذّر إجراء # تغيير على الملفات}}"
+
+msgid "{count, plural, one {# file couldn't be uploaded} other {# files couldn't be uploaded}}"
+msgstr "{count, plural, zero {تعذّر رفع # ملف} one {تعذّر رفع ملف واحد} two {تعذّر رفع ملفين} few {تعذّر رفع # ملفات} many {تعذّر رفع # ملفًا} other {تعذّر رفع # ملف}}"
+
 msgid "{count, plural, one {# file from this account hasn't finished uploading.} other {# files from this account haven't finished uploading.}}"
 msgstr "{count, plural, zero {لم يكتمل رفع # ملف من هذا الحساب.} one {لم يكتمل رفع ملف واحد من هذا الحساب.} two {لم يكتمل رفع ملفين من هذا الحساب.} few {لم يكتمل رفع # ملفات من هذا الحساب.} many {لم يكتمل رفع # ملفًا من هذا الحساب.} other {لم يكتمل رفع # ملف من هذا الحساب.}}"
 
@@ -553,6 +559,9 @@ msgstr "{count, plural, zero {# إشعار غير مقروء} one {إشعار و
 
 msgid "{count, plural, one {Added to # brain} other {Added to # brains}}"
 msgstr "{count, plural, zero {أُضيف إلى # دماغ} one {أُضيف إلى دماغ واحد} two {أُضيف إلى دماغين} few {أُضيف إلى # أدمغة} many {أُضيف إلى # دماغًا} other {أُضيف إلى # دماغ}}"
+
+msgid "{count, plural, one {Could not confirm # change} other {Could not confirm # changes}}"
+msgstr "{count, plural, zero {تعذّر تأكيد # تغيير} one {تعذّر تأكيد تغيير واحد} two {تعذّر تأكيد تغييرين} few {تعذّر تأكيد # تغييرات} many {تعذّر تأكيد # تغييرًا} other {تعذّر تأكيد # تغيير}}"
 
 msgid "{count, plural, one {Delete} other {Delete # items}}"
 msgstr "{count, plural, zero {حذف} one {حذف} two {حذف عنصرين} few {حذف # عناصر} many {حذف # عنصرًا} other {حذف # عنصر}}"

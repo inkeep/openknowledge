@@ -309,3 +309,37 @@ test('a tucked notice publishes both its batched arrival and its later report fa
   expect(document.activeElement).toBe(retry);
   expect(arrivals(events(), failure)).toEqual([tray.element()]);
 });
+
+test('a grouped notice publishes each new failure and the new count once, without republishing earlier lines', async () => {
+  onTestFinished(() => toast.clearAll());
+  renderWithI18n(<Host />);
+  await expect.element(tray).toHaveAttribute('aria-live', 'polite');
+  const events = recordLiveRegions();
+  const group = {
+    kind: 'save-failed',
+    summary: (count: number) => `${count} changes couldn't be saved`,
+  };
+  const fail = (title: string) =>
+    toast.show({ group, title, tone: 'error', lifetime: { kind: 'until-closed' } });
+  act(() => {
+    for (const name of ['a.md', 'b.md', 'c.md']) fail(`Couldn't rename ${name}`);
+  });
+  await expect.element(tray.getByText("3 changes couldn't be saved")).toBeInTheDocument();
+  const earlier = tray.getByText("Couldn't rename c.md", { exact: true }).element();
+
+  act(() => {
+    fail("Couldn't rename d.md");
+  });
+  const summary = "4 changes couldn't be saved";
+  await expect.element(tray.getByText(summary, { exact: true })).toBeInTheDocument();
+  const live = await liveText();
+  for (const text of [summary, "Couldn't rename d.md", "Couldn't rename c.md"]) {
+    expect.soft(live.filter((entry) => entry.text === text)).toEqual([{ ...polite, text }]);
+  }
+  expect(live.some((entry) => String(entry.text).startsWith('3 changes'))).toBe(false);
+  for (const text of [summary, "Couldn't rename d.md"]) {
+    expect(arrivals(events(), text)).toEqual([tray.element()]);
+  }
+  expect(tray.getByText("Couldn't rename c.md", { exact: true }).element()).toBe(earlier);
+  expect(tray.getByRole('dialog').elements()).toHaveLength(1);
+});

@@ -532,6 +532,12 @@ msgstr "{count, plural, one {# комментарий ниже} few {# комм�
 msgid "{count, plural, one {# comment here} other {# comments here}}"
 msgstr "{count, plural, one {# комментарий здесь} few {# комментария здесь} many {# комментариев здесь} other {# комментария здесь}}"
 
+msgid "{count, plural, one {# file change couldn't be made} other {# file changes couldn't be made}}"
+msgstr "{count, plural, one {Не удалось внести # изменение в файлы} few {Не удалось внести # изменения в файлы} many {Не удалось внести # изменений в файлы} other {Не удалось внести # изменения в файлы}}"
+
+msgid "{count, plural, one {# file couldn't be uploaded} other {# files couldn't be uploaded}}"
+msgstr "{count, plural, one {Не удалось загрузить # файл} few {Не удалось загрузить # файла} many {Не удалось загрузить # файлов} other {Не удалось загрузить # файла}}"
+
 msgid "{count, plural, one {# file from this account hasn't finished uploading.} other {# files from this account haven't finished uploading.}}"
 msgstr "{count, plural, one {# файл из этого аккаунта ещё не загружен.} few {# файла из этого аккаунта ещё не загружены.} many {# файлов из этого аккаунта ещё не загружены.} other {# файла из этого аккаунта ещё не загружены.}}"
 
@@ -555,6 +561,9 @@ msgstr "{count, plural, one {# непрочитанное уведомление
 
 msgid "{count, plural, one {Added to # brain} other {Added to # brains}}"
 msgstr "{count, plural, one {Добавлен в # мозг} few {Добавлен в # мозга} many {Добавлен в # мозгов} other {Добавлен в # мозга}}"
+
+msgid "{count, plural, one {Could not confirm # change} other {Could not confirm # changes}}"
+msgstr "{count, plural, one {Не удалось подтвердить # изменение} few {Не удалось подтвердить # изменения} many {Не удалось подтвердить # изменений} other {Не удалось подтвердить # изменения}}"
 
 msgid "{count, plural, one {Delete} other {Delete # items}}"
 msgstr "{count, plural, one {Удалить # элемент} few {Удалить # элемента} many {Удалить # элементов} other {Удалить # элемента}}"

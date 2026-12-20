@@ -549,6 +549,7 @@ const {
   __resetFileOpsCapabilityStoreForTests,
 } = await import('@/lib/file-ops-capability-store');
 const { setBrainRuntime } = await import('@/lib/runtime-profile');
+const { toast } = await import('@/lib/toast');
 const { setAdvertisedServerCapabilities, __resetServerCapabilitiesStoreForTests } = await import(
   '@/lib/server-capabilities-store'
 );
@@ -570,6 +571,7 @@ function lifecycleCalls(): string[] {
 }
 
 function resetUploadState(): void {
+  toast.clearAll();
   fetchUrls.length = 0;
   uploadedFileNames.length = 0;
   lifecycleRequests.length = 0;

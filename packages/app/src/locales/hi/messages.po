@@ -530,6 +530,12 @@ msgstr "{count, plural, one {नीचे # टिप्पणी} other {नी
 msgid "{count, plural, one {# comment here} other {# comments here}}"
 msgstr "{count, plural, one {यहाँ # टिप्पणी} other {यहाँ # टिप्पणियाँ}}"
 
+msgid "{count, plural, one {# file change couldn't be made} other {# file changes couldn't be made}}"
+msgstr "{count, plural, one {# फ़ाइल बदलाव नहीं किया जा सका} other {# फ़ाइल बदलाव नहीं किए जा सके}}"
+
+msgid "{count, plural, one {# file couldn't be uploaded} other {# files couldn't be uploaded}}"
+msgstr "{count, plural, one {# फ़ाइल अपलोड नहीं हो सकी} other {# फ़ाइलें अपलोड नहीं हो सकीं}}"
+
 msgid "{count, plural, one {# file from this account hasn't finished uploading.} other {# files from this account haven't finished uploading.}}"
 msgstr "{count, plural, one {इस खाते की # फ़ाइल का अपलोड अभी पूरा नहीं हुआ है।} other {इस खाते की # फ़ाइलों का अपलोड अभी पूरा नहीं हुआ है।}}"
 
@@ -553,6 +559,9 @@ msgstr "{count, plural, one {# अपठित सूचना} other {# अप�
 
 msgid "{count, plural, one {Added to # brain} other {Added to # brains}}"
 msgstr "{count, plural, one {# ब्रेन में जोड़ा गया} other {# ब्रेन में जोड़ा गया}}"
+
+msgid "{count, plural, one {Could not confirm # change} other {Could not confirm # changes}}"
+msgstr "{count, plural, one {# बदलाव की पुष्टि नहीं हो सकी} other {# बदलावों की पुष्टि नहीं हो सकी}}"
 
 msgid "{count, plural, one {Delete} other {Delete # items}}"
 msgstr "{count, plural, one {मिटाएँ} other {# आइटम मिटाएँ}}"

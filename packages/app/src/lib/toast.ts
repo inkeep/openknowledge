@@ -2,7 +2,7 @@ import type { UseToastManagerReturnValue } from '@base-ui/react/toast';
 import { randomUUID } from '@inkeep/openknowledge-core/utils/random-uuid';
 import type { I18n, MessageDescriptor } from '@lingui/core';
 import type { ReactNode } from 'react';
-import { registerBrainScopeReset } from './brain-scope';
+import { getBrainScopeGeneration, registerBrainScopeReset } from './brain-scope';
 
 export type ToastId = string & { readonly __brand: 'ToastId' };
 
@@ -61,12 +61,40 @@ export interface Notice {
   readonly onExpire?: () => void;
 }
 
+export interface NoticeGroup {
+  readonly kind: string;
+  readonly summary: (count: number) => ReactNode;
+  readonly actions?: Notice['actions'];
+}
+
+export interface GroupedNotice extends Pick<Notice, 'scope' | 'title' | 'description' | 'tone'> {
+  readonly group: NoticeGroup;
+  readonly id?: never;
+  readonly lifetime?:
+    | { readonly kind: 'timed'; readonly ms?: number }
+    | { readonly kind: 'until-closed' };
+}
+
+export interface GroupedNoticeLine {
+  readonly key: number;
+  readonly title: ReactNode;
+  readonly description?: ReactNode;
+}
+
 const DEFAULT_NOTICE_DURATION = 4000;
 
 export interface PresentedNotice extends Notice {
   readonly id: ToastId;
   readonly duration: number;
   readonly quiet: boolean;
+  readonly lines?: readonly GroupedNoticeLine[];
+}
+
+interface OpenGroup {
+  readonly id: ToastId;
+  readonly count: number;
+  readonly lines: readonly GroupedNoticeLine[];
+  readonly untilClosed: boolean;
 }
 type ToastHost = Pick<UseToastManagerReturnValue<PresentedNotice>, 'add' | 'close'>;
 
@@ -74,6 +102,7 @@ type ToastHost = Pick<UseToastManagerReturnValue<PresentedNotice>, 'add' | 'clos
 const notices = new Map<ToastId, PresentedNotice>();
 // precedent #project-scope-as-one-unit app-wide: the toast provider lives at the window root.
 let host: ToastHost | undefined;
+const groups = new Map<string, OpenGroup>();
 
 function deliver(to: ToastHost, notice: PresentedNotice) {
   to.add({
@@ -121,16 +150,54 @@ export function attachToastHost(to: ToastHost) {
   };
 }
 
-function publish(notice: Notice, quiet: boolean): ToastId {
+function publish(notice: Notice, quiet: boolean, lines?: readonly GroupedNoticeLine[]): ToastId {
   const id = notice.id ?? toastId(randomUUID());
   const { lifetime = { kind: 'timed' } } = notice;
   const ms = lifetime.kind === 'timed' ? (lifetime.ms ?? DEFAULT_NOTICE_DURATION) : 0;
   if (lifetime.kind === 'timed' && !(Number.isFinite(ms) && ms > 0))
     throw new RangeError('A timed toast needs a positive finite duration');
-  const current: PresentedNotice = { ...notice, id, duration: ms, quiet };
+  const current: PresentedNotice = { ...notice, id, duration: ms, quiet, lines };
   notices.set(id, current);
   if (host) deliver(host, current);
   return id;
+}
+
+function sameLine(a: GroupedNoticeLine, b: GroupedNoticeLine): boolean {
+  return typeof a.title === 'string' && a.title === b.title && a.description === b.description;
+}
+
+function newestNotice(): ToastId | undefined {
+  let newest: ToastId | undefined;
+  for (const id of notices.keys()) newest = id;
+  return newest;
+}
+
+function publishGrouped({ group, title, description, tone, scope, lifetime }: GroupedNotice) {
+  const key = `${group.kind}@${getBrainScopeGeneration()}`;
+  const open = groups.get(key);
+  const previous = open !== undefined && notices.has(open.id) ? open : undefined;
+  const count = (previous?.count ?? 0) + 1;
+  const line: GroupedNoticeLine = { key: count, title, description };
+  const lines = previous?.lines ?? [];
+  const inFront = previous !== undefined && newestNotice() === previous.id;
+  if (previous !== undefined && !inFront) toast.clear(previous.id);
+  const next: OpenGroup = {
+    id: inFront ? previous.id : toastId(randomUUID()),
+    count,
+    lines: lines.some((shown) => sameLine(shown, line)) ? lines : [line, ...lines],
+    untilClosed: previous?.untilClosed === true || lifetime?.kind === 'until-closed',
+  };
+  groups.set(key, next);
+  const shared = {
+    id: next.id,
+    scope,
+    tone,
+    actions: group.actions,
+    lifetime: next.untilClosed ? { kind: 'until-closed' as const } : lifetime,
+  };
+  return count === 1
+    ? publish({ ...shared, title, description }, false)
+    : publish({ ...shared, title: group.summary(count) }, false, next.lines);
 }
 
 export function showQuietFailure(
@@ -140,8 +207,8 @@ export function showQuietFailure(
 }
 
 export const toast = {
-  show(notice: Notice): ToastId {
-    return publish(notice, false);
+  show(notice: Notice | GroupedNotice): ToastId {
+    return 'group' in notice ? publishGrouped(notice) : publish(notice, false);
   },
   clear(id: ToastId) {
     if (notices.delete(id)) host?.close(id);
@@ -158,6 +225,7 @@ export const toast = {
 };
 
 registerBrainScopeReset(() => {
+  groups.clear();
   for (const notice of notices.values()) {
     if (notice.scope === 'brain') toast.clear(notice.id);
   }

@@ -530,6 +530,12 @@ msgstr "{count, plural, other {下方有 # 則註解}}"
 msgid "{count, plural, one {# comment here} other {# comments here}}"
 msgstr "{count, plural, other {此處有 # 則註解}}"
 
+msgid "{count, plural, one {# file change couldn't be made} other {# file changes couldn't be made}}"
+msgstr "{count, plural, other {無法完成 # 項檔案變更}}"
+
+msgid "{count, plural, one {# file couldn't be uploaded} other {# files couldn't be uploaded}}"
+msgstr "{count, plural, other {# 個檔案無法上傳}}"
+
 msgid "{count, plural, one {# file from this account hasn't finished uploading.} other {# files from this account haven't finished uploading.}}"
 msgstr "{count, plural, other {此帳號有 # 個檔案尚未上傳完成。}}"
 
@@ -553,6 +559,9 @@ msgstr "{count, plural, other {# 則未讀通知}}"
 
 msgid "{count, plural, one {Added to # brain} other {Added to # brains}}"
 msgstr "{count, plural, other {已新增到 # 個大腦}}"
+
+msgid "{count, plural, one {Could not confirm # change} other {Could not confirm # changes}}"
+msgstr "{count, plural, other {無法確認 # 項變更}}"
 
 msgid "{count, plural, one {Delete} other {Delete # items}}"
 msgstr "{count, plural, other {刪除 # 個項目}}"

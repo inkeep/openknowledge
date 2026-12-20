@@ -3,14 +3,21 @@ import { assert, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { cdp, commands, page, userEvent } from 'vitest/browser';
 import { DiscardSetupWriting } from '@/cloud-web/DiscardSetupWriting';
 import { dynamicActivate } from '@/lib/activate-locale';
+import { getBrainScope, switchBrainScope } from '@/lib/brain-scope';
 import { installDesktopBridgeStandIn } from '@/lib/desktop-bridge-stand-in.test-helper';
 import { installOnboardingToastListener } from '@/lib/install-onboarding-toast';
+import { unconfirmedFileChangeGuidance } from '@/lib/public-api-guidance';
 import { startupWarning } from '@/lib/retired-env-vars-toast.test-helper';
-import { toast, toastId } from '@/lib/toast';
+import { type NoticeGroup, toast, toastId } from '@/lib/toast';
+import { showUnconfirmedChange } from '@/lib/unconfirmed-change-toast';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { Button } from './base-button';
 import { BaseToaster } from './base-toast';
-import { expectToastExpiresIn } from './base-toast.test-helper';
+import {
+  expectToastExpiresIn,
+  shownNoticeCards,
+  waitForToastRemovals,
+} from './base-toast.test-helper';
 
 const tray = page.getByRole('region', { name: 'Notifications', exact: true });
 
@@ -412,4 +419,118 @@ test('Tab skips a notice while its exit is still visible', async () => {
   } finally {
     exit.play();
   }
+});
+
+const saveFailures: NoticeGroup = {
+  kind: 'save-failed',
+  summary: (count) => `${count} changes couldn't be saved`,
+};
+
+function failSave(title: string, group = saveFailures) {
+  return toast.show({ group, title, tone: 'error', lifetime: { kind: 'until-closed' } });
+}
+
+function lines(dialog: HTMLElement) {
+  return Array.from(dialog.querySelectorAll('li'), (line) => line.textContent);
+}
+
+test('a burst of failures in one group shows one notice with the count and every failure', async () => {
+  onTestFinished(() => toast.clearAll());
+  await act(async () => {
+    renderWithI18n(<BaseToaster />, { reactStrictMode: true });
+  });
+  const retried = vi.fn();
+  const retrying: NoticeGroup = {
+    ...saveFailures,
+    actions: { main: { kind: 'retry', onSelect: retried } },
+  };
+  const names = ['a.md', 'b.md', 'c.md', 'd.md', 'e.md'];
+  const ids = await act(async () =>
+    names.map((name) => failSave(`Couldn't rename ${name}`, retrying)),
+  );
+  expect(new Set(ids).size).toBe(1);
+  const grouped = tray.getByRole('dialog', { name: "5 changes couldn't be saved", exact: true });
+  await expect.element(grouped).toBeVisible();
+  expect(tray.getByRole('dialog').elements()).toHaveLength(1);
+  const newestFirst = names.toReversed().map((name) => `Couldn't rename ${name}`);
+  expect(lines(grouped.element())).toEqual(newestFirst);
+  expect(grouped.element()).toHaveAccessibleDescription(newestFirst.join(' '));
+  await grouped.getByRole('button', { name: 'Try again' }).click();
+  expect(retried).toHaveBeenCalledOnce();
+  await expect.element(grouped).not.toBeInTheDocument();
+
+  act(() => {
+    failSave("Couldn't rename f.md");
+  });
+  const fresh = tray.getByRole('dialog', { name: "Couldn't rename f.md", exact: true });
+  await expect.element(fresh).toBeVisible();
+  expect(lines(fresh.element())).toEqual([]);
+});
+
+test('a failure that joins a group buried under newer notices brings the group back to the front', async () => {
+  onTestFinished(() => toast.clearAll());
+  await act(async () => {
+    renderWithI18n(<BaseToaster />, { reactStrictMode: true });
+  });
+  const uploadFailures: NoticeGroup = {
+    kind: 'upload-failed',
+    summary: (count) => `${count} files couldn't be uploaded`,
+  };
+  act(() => {
+    failSave("Couldn't rename a.md");
+    failSave('b.png is too large', uploadFailures);
+    for (const title of ['Copied', 'Moved', 'Shared'])
+      toast.show({ title, lifetime: { kind: 'until-closed' } });
+    failSave("Couldn't rename c.md");
+  });
+  const saves = tray.getByRole('dialog', { name: "2 changes couldn't be saved", exact: true });
+  await expect.element(saves).toBeVisible();
+  await waitForToastRemovals();
+  const cards = shownNoticeCards();
+  expect(cards[0]).toBe(saves.element());
+  expect(saves.element()).not.toHaveAttribute('data-tucked');
+  expect(lines(saves.element())).toEqual(["Couldn't rename c.md", "Couldn't rename a.md"]);
+  expect(
+    cards.map((card) => card.querySelector('[data-slot="notice-title"]')?.textContent),
+  ).toEqual(["2 changes couldn't be saved", 'Shared', 'Moved', 'Copied', 'b.png is too large']);
+
+  act(() => {
+    failSave('d.png is too large', uploadFailures);
+  });
+  const uploads = tray.getByRole('dialog', { name: "2 files couldn't be uploaded", exact: true });
+  await expect.element(uploads).toBeVisible();
+  expect(lines(uploads.element())).toEqual(['d.png is too large', 'b.png is too large']);
+  expect(saves.element()).toBeVisible();
+});
+
+test('an open group follows a language switch, restarts in the next brain, and shares one line for identical failures', async () => {
+  onTestFinished(() => toast.clearAll());
+  const previousScope = getBrainScope();
+  onTestFinished(() => switchBrainScope(previousScope));
+  await act(async () => {
+    renderWithI18n(<BaseToaster />, { reactStrictMode: true });
+  });
+  const guidance = unconfirmedFileChangeGuidance();
+  act(() => {
+    for (let i = 0; i < 3; i++) showUnconfirmedChange(guidance);
+  });
+  const first = tray.getByRole('dialog', { name: 'Could not confirm 3 changes', exact: true });
+  await expect.element(first).toBeVisible();
+  expect(lines(first.element())).toEqual([guidance]);
+  const card = first.element();
+  onTestFinished(() => dynamicActivate('en'));
+  await act(() => dynamicActivate('fr'));
+  await vi.waitFor(() =>
+    expect(card).toHaveAccessibleName('Impossible de confirmer 3 modifications'),
+  );
+  await act(() => dynamicActivate('en'));
+  await vi.waitFor(() => expect(card).toHaveAccessibleName('Could not confirm 3 changes'));
+
+  act(() => {
+    switchBrainScope({ brainPath: '/next-brain' });
+    showUnconfirmedChange(guidance);
+  });
+  await expect.element(tray.getByRole('dialog', { name: guidance, exact: true })).toBeVisible();
+  expect(first.element()).toBeVisible();
+  expect(tray.getByRole('dialog').elements()).toHaveLength(2);
 });

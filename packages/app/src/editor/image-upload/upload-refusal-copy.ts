@@ -8,13 +8,13 @@ import type {
 } from '@inkeep/openknowledge-core/uploads';
 import { validateDestinationPath } from '@inkeep/openknowledge-core/util/doc-name';
 import { i18n, type MessageDescriptor } from '@lingui/core';
-import { msg, t } from '@lingui/core/macro';
+import { msg, plural, t } from '@lingui/core/macro';
 import type { ReactElement } from 'react';
 import { renderEntityName, renderFilePath } from '@/components/entity-name';
 import { formatLocalizedDecimalByteSize, formatLocalizedFileSize } from '@/lib/byte-size';
 import { pathInputError } from '@/lib/path-input-message';
 import { renderLocalizedMessage, renderOnLocaleChange } from '@/lib/render-localized-message';
-import { toast } from '@/lib/toast';
+import { type NoticeGroup, toast } from '@/lib/toast';
 import {
   type StorageRefusedLimit,
   showWorkspaceStorageRefusal,
@@ -101,6 +101,15 @@ export function uploadFailureOfFile(copy: UploadFailureCopy, storedName: string)
   return t`${fileName}: ${reason}`;
 }
 
+const UPLOAD_FAILURES: NoticeGroup = {
+  kind: 'upload-failed',
+  summary: (count) =>
+    renderOnLocaleChange(
+      () =>
+        t`${plural(count, { one: "# file couldn't be uploaded", other: "# files couldn't be uploaded" })}`,
+    ),
+};
+
 export function toastUploadFailure(
   source: UploadFailureCopy | (() => UploadFailureCopy),
   fallbackDescription?: ReactElement,
@@ -121,7 +130,7 @@ export function toastUploadFailure(
       : typeof source === 'function'
         ? renderOnLocaleChange(() => source().description)
         : copy.description;
-  toast.show({ title, tone: 'error', description });
+  toast.show({ group: UPLOAD_FAILURES, title, tone: 'error', description });
 }
 
 function refusalTitle(refusal: UploadRefusal) {

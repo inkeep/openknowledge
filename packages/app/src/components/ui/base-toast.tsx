@@ -12,7 +12,13 @@ import {
   NoticeTitle,
 } from '@/components/notice-card';
 import { NoticeMessage } from '@/components/notice-message';
-import { attachToastHost, completeNotice, isNoticeActive, type PresentedNotice } from '@/lib/toast';
+import {
+  attachToastHost,
+  completeNotice,
+  type GroupedNoticeLine,
+  isNoticeActive,
+  type PresentedNotice,
+} from '@/lib/toast';
 import { useDocumentDirection } from '@/lib/use-document-direction';
 import { cn } from '@/lib/utils';
 import { Button } from './base-button';
@@ -45,6 +51,19 @@ function NoticeDeadline({ notice, paused }: { notice: PresentedNotice; paused: b
     };
   }, [paused, notice]);
   return null;
+}
+
+function GroupedNoticeLines({ lines }: { lines: readonly GroupedNoticeLine[] }) {
+  return (
+    <ul className="flex flex-col gap-1">
+      {lines.map((line) => (
+        <li key={line.key}>
+          {line.title}
+          {line.description && <span className="block">{line.description}</span>}
+        </li>
+      ))}
+    </ul>
+  );
 }
 
 function startsTextSelection({ target, pointerType, button, clientX, clientY }: PointerEvent) {
@@ -172,7 +191,9 @@ function ToastRow({
               </NoticeDescription>
             )
           ) : (
-            <Toast.Description render={<NoticeDescription className={descriptionClass} />} />
+            <Toast.Description render={<NoticeDescription className={descriptionClass} />}>
+              {notice.lines && <GroupedNoticeLines lines={notice.lines} />}
+            </Toast.Description>
           )}
         </NoticeMessage>
         {notice.actions && (

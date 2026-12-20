@@ -530,6 +530,12 @@ msgstr "{count, plural, other {# komentar di bawah}}"
 msgid "{count, plural, one {# comment here} other {# comments here}}"
 msgstr "{count, plural, other {# komentar di sini}}"
 
+msgid "{count, plural, one {# file change couldn't be made} other {# file changes couldn't be made}}"
+msgstr "{count, plural, other {# perubahan file tidak dapat dilakukan}}"
+
+msgid "{count, plural, one {# file couldn't be uploaded} other {# files couldn't be uploaded}}"
+msgstr "{count, plural, other {# file tidak dapat diunggah}}"
+
 msgid "{count, plural, one {# file from this account hasn't finished uploading.} other {# files from this account haven't finished uploading.}}"
 msgstr "{count, plural, other {# berkas dari akun ini belum selesai diunggah.}}"
 
@@ -553,6 +559,9 @@ msgstr "{count, plural, other {# notifikasi belum dibaca}}"
 
 msgid "{count, plural, one {Added to # brain} other {Added to # brains}}"
 msgstr "{count, plural, other {Ditambahkan ke # otak}}"
+
+msgid "{count, plural, one {Could not confirm # change} other {Could not confirm # changes}}"
+msgstr "{count, plural, other {Tidak dapat mengonfirmasi # perubahan}}"
 
 msgid "{count, plural, one {Delete} other {Delete # items}}"
 msgstr "{count, plural, other {Hapus # item}}"

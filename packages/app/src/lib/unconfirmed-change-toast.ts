@@ -1,10 +1,22 @@
-import { type Notice, toast } from '@/lib/toast';
+import { plural, t } from '@lingui/core/macro';
+import { renderOnLocaleChange } from '@/lib/render-localized-message';
+import { type Notice, type NoticeGroup, toast } from '@/lib/toast';
+
+const UNCONFIRMED_CHANGES: NoticeGroup = {
+  kind: 'unconfirmed-change',
+  summary: (count) =>
+    renderOnLocaleChange(
+      () =>
+        t`${plural(count, { one: 'Could not confirm # change', other: 'Could not confirm # changes' })}`,
+    ),
+};
 
 export function showUnconfirmedChange(
   message: Notice['title'],
   description?: Notice['description'],
 ): void {
   toast.show({
+    group: UNCONFIRMED_CHANGES,
     title: message,
     tone: 'error',
     lifetime: { kind: 'until-closed' },

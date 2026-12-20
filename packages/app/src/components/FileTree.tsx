@@ -18,7 +18,7 @@ import {
   standingDeleteOf,
 } from '@inkeep/openknowledge-core/schemas/api';
 import { validateDestinationPath } from '@inkeep/openknowledge-core/util/doc-name';
-import { msg, plural } from '@lingui/core/macro';
+import { msg, plural, t } from '@lingui/core/macro';
 import { Plural, Trans, useLingui } from '@lingui/react/macro';
 import {
   type ContextMenuItem,
@@ -384,7 +384,7 @@ import {
   writeSidebarDragPayload,
 } from '@/lib/sidebar-drag';
 import { revealSyncedItem, useSyncedFolderActive } from '@/lib/synced-folder';
-import { toast } from '@/lib/toast';
+import { type NoticeGroup, toast } from '@/lib/toast';
 import { showUnconfirmedChange } from '@/lib/unconfirmed-change-toast';
 import { advertisedOrCompiledUploadLimits, useUploadLimits } from '@/lib/upload-limits-store';
 import { cn } from '@/lib/utils';
@@ -811,6 +811,15 @@ function refreshAfterUnconfirmedChange(): void {
   emitDocumentsChanged(['files', 'backlinks', 'graph']);
 }
 
+const FILE_CHANGE_FAILURES: NoticeGroup = {
+  kind: 'file-change-failed',
+  summary: (count) =>
+    renderOnLocaleChange(
+      () =>
+        t`${plural(count, { one: "# file change couldn't be made", other: "# file changes couldn't be made" })}`,
+    ),
+};
+
 function toastFileChangeFailure(
   failure: ProseMessage,
   unconfirmed: boolean,
@@ -821,7 +830,13 @@ function toastFileChangeFailure(
     refreshAfterUnconfirmedChange();
     showUnconfirmedChange(message, description);
   } else {
-    toast.show({ scope: 'brain', title: message, tone: 'error', description });
+    toast.show({
+      group: FILE_CHANGE_FAILURES,
+      scope: 'brain',
+      title: message,
+      tone: 'error',
+      description,
+    });
   }
 }
 

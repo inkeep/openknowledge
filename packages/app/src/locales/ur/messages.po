@@ -530,6 +530,12 @@ msgstr "{count, plural, one {نیچے # تبصرہ} other {نیچے # تبصرے
 msgid "{count, plural, one {# comment here} other {# comments here}}"
 msgstr "{count, plural, one {یہاں # تبصرہ} other {یہاں # تبصرے}}"
 
+msgid "{count, plural, one {# file change couldn't be made} other {# file changes couldn't be made}}"
+msgstr "{count, plural, one {فائل میں # تبدیلی نہیں ہو سکی} other {فائلوں میں # تبدیلیاں نہیں ہو سکیں}}"
+
+msgid "{count, plural, one {# file couldn't be uploaded} other {# files couldn't be uploaded}}"
+msgstr "{count, plural, one {# فائل اپ لوڈ نہیں ہو سکی} other {# فائلیں اپ لوڈ نہیں ہو سکیں}}"
+
 msgid "{count, plural, one {# file from this account hasn't finished uploading.} other {# files from this account haven't finished uploading.}}"
 msgstr "{count, plural, one {اس اکاؤنٹ کی # فائل کا اپ لوڈ ابھی مکمل نہیں ہوا۔} other {اس اکاؤنٹ کی # فائلوں کا اپ لوڈ ابھی مکمل نہیں ہوا۔}}"
 
@@ -553,6 +559,9 @@ msgstr "{count, plural, one {# غیر پڑھی اطلاع} other {# غیر پڑ�
 
 msgid "{count, plural, one {Added to # brain} other {Added to # brains}}"
 msgstr "{count, plural, one {# دماغ میں شامل کیا گیا} other {# دماغوں میں شامل کیا گیا}}"
+
+msgid "{count, plural, one {Could not confirm # change} other {Could not confirm # changes}}"
+msgstr "{count, plural, one {# تبدیلی کی تصدیق نہیں ہو سکی} other {# تبدیلیوں کی تصدیق نہیں ہو سکی}}"
 
 msgid "{count, plural, one {Delete} other {Delete # items}}"
 msgstr "{count, plural, one {حذف کریں} other {# آئٹمز حذف کریں}}"
