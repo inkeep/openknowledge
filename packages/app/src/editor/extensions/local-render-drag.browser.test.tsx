@@ -14,7 +14,9 @@ import { createPortal } from 'react-dom';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { expectPageListDoublesToConform } from '@/components/page-list-contract.test-helper';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
+import { createLocalEndpointStandIn } from '@/lib/data/clients/local-endpoint-stand-in.test-helper';
 import {
+  answerAsAnEmptyCloudBrain,
   type DesktopCloudHost,
   installDesktopCloudHost,
   LOCAL_RENDER_PREFIX,
@@ -34,6 +36,7 @@ const { buildMediaJsxNodeData, uploadAndInsert, uploadDecorationPlugin } = await
 );
 const { assetBytes } = await import('../image-upload/cloud-lifecycle.test-helper');
 const { createEditorClipboard } = await import('../clipboard/index');
+const { PIXEL_PNG } = await import('@/lib/cloud-media-window.test-helper');
 const { removeDaemonUpload } = await import('@/lib/daemon-upload-actions');
 
 const STAGED = 'docs/shot.png';
@@ -126,7 +129,11 @@ function stagedFile(): CloudLocalRenderFile {
 }
 
 function stagingOffline(): DesktopCloudHost {
-  const installed = installDesktopCloudHost({ bound: false, cloudServer: location.origin });
+  const installed = installDesktopCloudHost({
+    bound: false,
+    cloudServer: location.origin,
+    endpoint: answerAsAnEmptyCloudBrain(createLocalEndpointStandIn(), () => PIXEL_PNG),
+  });
   installed.renderLocally({ prefix: LOCAL_RENDER_PREFIX, files: [stagedFile()] });
   installed.seed([WAITING]);
   installed.answer({ ok: true, path: STAGED, deduped: false });
@@ -327,7 +334,7 @@ describe('dragging a staged image within its page', () => {
         deduped: false,
       }),
     );
-    await act(async () => {});
+    await waitFor(() => expect(renderedImage()?.getAttribute('src')).toBe(PIXEL_PNG));
 
     expect(imageSources(editor.state.doc)).toEqual([`/${STAGED}`]);
   });
