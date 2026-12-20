@@ -17,17 +17,16 @@ import {
   createCloudAssetsResolver,
   createReleasesPageCache,
   createStableResolver,
-  DMG_ASSET_NAME,
   FALLBACK_CACHE_CONTROL,
   MAX_RELEASE_PAGES,
   pickLatestReleaseAssetUrl,
   RELEASES_PAGE_URL,
   resolveCloudTargetFromParams,
-  STABLE_DMG_URL,
   SUCCESS_CACHE_CONTROL,
   stableChannel,
   toRedirectResponse,
 } from './download-links.ts';
+import { DMG_ASSET_NAME, STABLE_DMG_URL } from './download-targets.ts';
 
 function release(
   tag: string,

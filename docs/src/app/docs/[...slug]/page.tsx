@@ -2,6 +2,7 @@ import { createRelativeLink } from 'fumadocs-ui/mdx';
 import { DocsBody, DocsPage, DocsTitle } from 'fumadocs-ui/page';
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
+import { regexes } from 'zod/v4/core';
 import { PageMarkdownActions } from '@/components/page-markdown-actions';
 import { PreviousNextLinks } from '@/components/previous-next-links';
 import { ProductUpdatesForm } from '@/components/product-updates-form';
@@ -28,7 +29,14 @@ export default async function Page(props: PageProps<'/docs/[...slug]'>) {
     <DocsPage
       toc={page.data.toc}
       full={page.data.full}
-      tableOfContent={{ footer: ISOLATED ? null : <ProductUpdatesForm /> }}
+      tableOfContent={{
+        footer: ISOLATED ? null : (
+          <ProductUpdatesForm
+            emailPattern={regexes.email.source}
+            emailPatternFlags={regexes.email.flags}
+          />
+        ),
+      }}
       footer={hideFooter ? { enabled: false } : { component: <PreviousNextLinks url={page.url} /> }}
       article={hideFooter ? { className: 'pb-12' } : undefined}
     >

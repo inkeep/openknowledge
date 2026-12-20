@@ -7,7 +7,6 @@ const RELEASES_PER_PAGE = 100;
 export const MAX_RELEASE_PAGES = 5;
 const MAX_TAG_FALLBACK_LOOKUPS = 5;
 
-export const DMG_ASSET_NAME = 'OpenKnowledge-arm64.dmg';
 export const BETA_DMG_ASSET_NAME = 'OpenKnowledge-Beta-arm64.dmg';
 export const CLOUD_DMG_ASSET_NAME = 'OpenKnowledge-Cloud-arm64.dmg';
 export const CLOUD_WINDOWS_SETUP_X64_ASSET_NAME = 'OpenKnowledge-Cloud-Setup-x64.exe';
@@ -103,16 +102,6 @@ export function resolveCloudTargetFromParams(params: URLSearchParams): CloudDown
     ) ?? null
   );
 }
-
-export const STABLE_DMG_URL = `https://github.com/inkeep/openknowledge/releases/latest/download/${DMG_ASSET_NAME}`;
-
-const RELEASE_ASSET_BASE = 'https://github.com/inkeep/openknowledge/releases/latest/download';
-export const STABLE_WINDOWS_SETUP_X64_URL = `${RELEASE_ASSET_BASE}/OpenKnowledge-Setup-x64.exe`;
-export const STABLE_WINDOWS_SETUP_ARM64_URL = `${RELEASE_ASSET_BASE}/OpenKnowledge-Setup-arm64.exe`;
-export const LINUX_DEB_X64_URL = `${RELEASE_ASSET_BASE}/OpenKnowledge-amd64.deb`;
-export const LINUX_DEB_ARM64_URL = `${RELEASE_ASSET_BASE}/OpenKnowledge-arm64.deb`;
-export const LINUX_RPM_X64_URL = `${RELEASE_ASSET_BASE}/OpenKnowledge-x86_64.rpm`;
-export const LINUX_RPM_ARM64_URL = `${RELEASE_ASSET_BASE}/OpenKnowledge-aarch64.rpm`;
 
 export const RELEASES_PAGE_URL = 'https://github.com/inkeep/openknowledge/releases';
 export const CLOUD_RELEASES_PAGE_URL = `${RELEASES_PAGE_URL}?q=cloud&expanded=true`;

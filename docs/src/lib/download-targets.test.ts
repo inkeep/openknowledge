@@ -1,3 +1,4 @@
+import { createRequire } from 'node:module';
 import { describe, expect, test, vi } from 'vitest';
 import {
   classifyDownloadOs,
@@ -14,10 +15,44 @@ import {
   targetQuery,
 } from './download-targets.ts';
 
+const zodEntries = Object.keys(createRequire(import.meta.url)('zod/package.json').exports)
+  .filter((entry) => entry !== './package.json' && !entry.includes('*'))
+  .map((entry) => (entry === '.' ? 'zod' : `zod/${entry.slice(2)}`));
+
 const ALL_OS: readonly DetectedOs[] = ['macos', 'windows', 'linux', 'unknown'];
 const ASSET_PREFIX = 'https://github.com/inkeep/openknowledge/releases/latest/download/';
 
 describe('DOWNLOAD_TARGETS', () => {
+  test('resolves all seven stable installers without loading Zod', async ({ onTestFinished }) => {
+    const schemaLoads = new Set<string>();
+    for (const entry of zodEntries) {
+      vi.doMock(entry, (original) => {
+        schemaLoads.add(entry);
+        return original();
+      });
+    }
+    onTestFinished(() => {
+      for (const entry of zodEntries) vi.doUnmock(entry);
+      vi.resetModules();
+    });
+    vi.resetModules();
+
+    const catalog = await import('./download-targets.ts');
+    expect(zodEntries).toContain('zod/v4');
+    expect(
+      Object.fromEntries(catalog.DOWNLOAD_TARGETS.map(({ id, assetUrl }) => [id, assetUrl])),
+    ).toEqual({
+      'macos-arm64': `${ASSET_PREFIX}OpenKnowledge-arm64.dmg`,
+      'windows-x64': `${ASSET_PREFIX}OpenKnowledge-Setup-x64.exe`,
+      'windows-arm64': `${ASSET_PREFIX}OpenKnowledge-Setup-arm64.exe`,
+      'linux-deb-x64': `${ASSET_PREFIX}OpenKnowledge-amd64.deb`,
+      'linux-deb-arm64': `${ASSET_PREFIX}OpenKnowledge-arm64.deb`,
+      'linux-rpm-x64': `${ASSET_PREFIX}OpenKnowledge-x86_64.rpm`,
+      'linux-rpm-arm64': `${ASSET_PREFIX}OpenKnowledge-aarch64.rpm`,
+    });
+    expect([...schemaLoads]).toEqual([]);
+  });
+
   test('ids are unique — they are the analytics discriminator', () => {
     const ids = DOWNLOAD_TARGETS.map((target) => target.id);
     expect(new Set(ids).size).toBe(ids.length);

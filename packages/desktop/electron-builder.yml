@@ -385,8 +385,9 @@ dmg:
   # actual asset is `OpenKnowledge-0.4.1-arm64.dmg`. The arch suffix stays
   # because we only ship arm64 today; an x64 / universal build would need
   # a parallel artifactName.
-  # The docs site's Stable/Beta download resolvers derive their product-specific
-  # names from this pattern in docs/src/lib/download-links.ts.
+  # The docs site derives its Stable asset names from this pattern in
+  # docs/src/lib/download-targets.ts, and its Beta and Cloud names in
+  # docs/src/lib/download-links.ts.
   artifactName: ${productName}-${arch}.${ext}
   title: ${productName}
   # The "drag me to Applications" arrow and branding are painted INTO the

@@ -1,13 +1,14 @@
-import {
-  LINUX_DEB_ARM64_URL,
-  LINUX_DEB_X64_URL,
-  LINUX_RPM_ARM64_URL,
-  LINUX_RPM_X64_URL,
-  STABLE_DMG_URL,
-  STABLE_WINDOWS_SETUP_ARM64_URL,
-  STABLE_WINDOWS_SETUP_X64_URL,
-} from './download-links';
 import { type DownloadCta, downloadRouteForCta, SITE_URL } from './site';
+
+export const DMG_ASSET_NAME = 'OpenKnowledge-arm64.dmg';
+const RELEASE_ASSET_BASE = 'https://github.com/inkeep/openknowledge/releases/latest/download';
+export const STABLE_DMG_URL = `${RELEASE_ASSET_BASE}/${DMG_ASSET_NAME}`;
+export const STABLE_WINDOWS_SETUP_X64_URL = `${RELEASE_ASSET_BASE}/OpenKnowledge-Setup-x64.exe`;
+export const STABLE_WINDOWS_SETUP_ARM64_URL = `${RELEASE_ASSET_BASE}/OpenKnowledge-Setup-arm64.exe`;
+export const LINUX_DEB_X64_URL = `${RELEASE_ASSET_BASE}/OpenKnowledge-amd64.deb`;
+export const LINUX_DEB_ARM64_URL = `${RELEASE_ASSET_BASE}/OpenKnowledge-arm64.deb`;
+export const LINUX_RPM_X64_URL = `${RELEASE_ASSET_BASE}/OpenKnowledge-x86_64.rpm`;
+export const LINUX_RPM_ARM64_URL = `${RELEASE_ASSET_BASE}/OpenKnowledge-aarch64.rpm`;
 
 export type DetectedOs = 'macos' | 'windows' | 'linux' | 'unknown';
 

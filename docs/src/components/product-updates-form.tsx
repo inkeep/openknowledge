@@ -1,52 +1,89 @@
 'use client';
 
-import { zodResolver } from '@hookform/resolvers/zod';
-import { useEffect, useRef, useState } from 'react';
-import { Controller, useForm } from 'react-hook-form';
-import { z } from 'zod';
+import { type SubmitEvent, useEffect, useId, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { MarketingButton } from '@/components/marketing-button';
 import { Input } from '@/components/ui/input';
 
-const subscribeSchema = z.object({
-  email: z.email({ error: 'Please enter a valid email address.' }),
-});
+interface ProductUpdatesFormProps {
+  emailPattern: string;
+  emailPatternFlags: string;
+}
 
-type SubscribeValues = z.infer<typeof subscribeSchema>;
+type SubscriptionResult = 'invalid' | 'failed' | 'subscribed';
 
-export function ProductUpdatesForm() {
-  const [submitFailed, setSubmitFailed] = useState(false);
-  const [subscribed, setSubscribed] = useState(false);
+type SubscriptionStatus = SubscriptionResult | 'idle' | 'editing' | 'submitting';
+
+export function subscriptionFeedback(status: SubscriptionStatus, draftIsValid: boolean) {
+  const invalid =
+    status === 'invalid' || ((status === 'editing' || status === 'failed') && !draftIsValid);
+  const error = invalid
+    ? 'Please enter a valid email address.'
+    : status === 'failed'
+      ? 'Something went wrong. Please try again.'
+      : undefined;
+  return { invalid, error };
+}
+
+function isValidEmail(email: string, { emailPattern, emailPatternFlags }: ProductUpdatesFormProps) {
+  return new RegExp(emailPattern, emailPatternFlags).test(email);
+}
+
+export async function subscribeToProductUpdates(
+  email: string,
+  pattern: ProductUpdatesFormProps,
+): Promise<SubscriptionResult> {
+  if (!isValidEmail(email, pattern)) return 'invalid';
+
+  try {
+    const response = await fetch('/api/subscribe', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ email, source: 'docs_toc' }),
+    });
+    if (response.status === 400) return 'invalid';
+    return response.ok ? 'subscribed' : 'failed';
+  } catch {
+    return 'failed';
+  }
+}
+
+export function ProductUpdatesForm(props: ProductUpdatesFormProps) {
+  const [email, setEmail] = useState('');
+  const [status, setStatus] = useState<SubscriptionStatus>('idle');
+  const inputId = useId();
+  const errorId = `${inputId}-error`;
+  const inputRef = useRef<HTMLInputElement>(null);
   const successRef = useRef<HTMLParagraphElement>(null);
+  const inFlight = useRef(false);
+  const { invalid, error } = subscriptionFeedback(status, isValidEmail(email, props));
+  const subscribed = status === 'subscribed';
 
   useEffect(() => {
     if (subscribed) successRef.current?.focus();
   }, [subscribed]);
 
-  const form = useForm<SubscribeValues>({
-    resolver: zodResolver(subscribeSchema),
-    defaultValues: { email: '' },
-  });
-
-  async function onSubmit(values: SubscribeValues) {
-    setSubmitFailed(false);
-    try {
-      const response = await fetch('/api/subscribe', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ ...values, source: 'docs_toc' }),
-      });
-      if (response.ok) {
-        form.reset();
-        setSubscribed(true);
-      } else {
-        setSubmitFailed(true);
-      }
-    } catch (err) {
-      console.error(
-        `[product-updates-form] fetch failed: ${err instanceof Error ? err.message : String(err)}`,
-      );
-      setSubmitFailed(true);
+  async function onSubmit(event: SubmitEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (inFlight.current) return;
+    inFlight.current = true;
+    const form = event.currentTarget;
+    setStatus('submitting');
+    const result = await subscribeToProductUpdates(email, props);
+    inFlight.current = false;
+    if (result !== 'invalid') {
+      setStatus(result);
+      if (result === 'subscribed') setEmail('');
+      return;
     }
+    if (inputRef.current?.value !== email) {
+      setStatus('editing');
+      return;
+    }
+    const focusStayedInForm =
+      form.contains(document.activeElement) || document.activeElement === document.body;
+    flushSync(() => setStatus('invalid'));
+    if (focusStayedInForm) inputRef.current?.focus();
   }
 
   return (
@@ -62,53 +99,49 @@ export function ProductUpdatesForm() {
           Thanks for subscribing. Watch your inbox for product updates.
         </p>
       ) : (
-        <form onSubmit={form.handleSubmit(onSubmit)} className="flex flex-col gap-2" noValidate>
-          <Controller
-            control={form.control}
-            name="email"
-            render={({ field, fieldState }) => (
-              <div className="flex flex-col gap-1.5">
-                <label htmlFor={field.name} className="sr-only">
-                  Email
-                </label>
-                <div
-                  data-invalid={fieldState.invalid}
-                  className="flex h-11 items-center rounded-xl border border-input bg-fd-background pr-1 transition-colors focus-within:border-slide-accent focus-within:ring-2 focus-within:ring-slide-accent/40 data-[invalid=true]:border-red-500"
-                >
-                  <Input
-                    {...field}
-                    id={field.name}
-                    type="email"
-                    inputMode="email"
-                    autoComplete="email"
-                    spellCheck={false}
-                    placeholder="my@email.com"
-                    aria-invalid={fieldState.invalid}
-                    className="h-full flex-1 rounded-xl border-0 bg-transparent px-3 text-sm shadow-none focus-visible:border-0 focus-visible:ring-0 focus-visible:ring-offset-0"
-                  />
-                  <MarketingButton
-                    type="submit"
-                    variant="primary"
-                    size="sm"
-                    disabled={form.formState.isSubmitting}
-                    className="h-8 shrink-0 rounded-lg px-3"
-                  >
-                    Subscribe
-                  </MarketingButton>
-                </div>
-                {fieldState.error ? (
-                  <p className="px-1 text-xs text-red-500" role="alert">
-                    {fieldState.error.message}
-                  </p>
-                ) : null}
-              </div>
-            )}
-          />
-          {submitFailed ? (
-            <p className="px-1 text-xs text-red-500" role="alert">
-              Something went wrong. Please try again.
-            </p>
-          ) : null}
+        <form onSubmit={onSubmit} className="flex flex-col gap-2" noValidate>
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor={inputId} className="sr-only">
+              Email
+            </label>
+            <div
+              data-invalid={invalid}
+              className="flex h-11 items-center rounded-xl border border-input bg-fd-background pr-1 transition-colors focus-within:border-slide-accent focus-within:ring-2 focus-within:ring-slide-accent/40 data-[invalid=true]:border-red-500"
+            >
+              <Input
+                ref={inputRef}
+                id={inputId}
+                value={email}
+                onChange={(event) => {
+                  setEmail(event.target.value);
+                  if (status !== 'idle' && status !== 'submitting') setStatus('editing');
+                }}
+                required
+                type="email"
+                inputMode="email"
+                autoComplete="email"
+                spellCheck={false}
+                placeholder="my@email.com"
+                aria-invalid={invalid}
+                aria-describedby={error ? errorId : undefined}
+                className="h-full flex-1 rounded-xl border-0 bg-transparent px-3 text-sm shadow-none focus-visible:border-0 focus-visible:ring-0 focus-visible:ring-offset-0"
+              />
+              <MarketingButton
+                type="submit"
+                variant="primary"
+                size="sm"
+                disabled={status === 'submitting'}
+                className="h-8 shrink-0 rounded-lg px-3"
+              >
+                Subscribe
+              </MarketingButton>
+            </div>
+            {error ? (
+              <p id={errorId} className="px-1 text-xs text-red-500" role="alert">
+                {error}
+              </p>
+            ) : null}
+          </div>
         </form>
       )}
     </div>

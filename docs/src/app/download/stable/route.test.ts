@@ -1,11 +1,12 @@
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import {
+  DOWNLOAD_TARGETS,
   LINUX_DEB_ARM64_URL,
   LINUX_RPM_X64_URL,
   STABLE_DMG_URL,
   STABLE_WINDOWS_SETUP_X64_URL,
-} from '@/lib/download-links';
-import { DOWNLOAD_TARGETS, targetQuery } from '@/lib/download-targets';
+  targetQuery,
+} from '@/lib/download-targets';
 import { captureServerEvent } from '@/lib/track';
 import { GET } from './route';
 

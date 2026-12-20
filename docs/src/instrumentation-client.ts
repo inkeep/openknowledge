@@ -1,7 +1,6 @@
 import { ISOLATED } from '@/lib/site';
 import 'posthog-js/dist/posthog-recorder';
 import posthog from 'posthog-js/dist/module.no-external';
-import { config } from 'zod/v4/core';
 import { isLegacySharePath } from '@/lib/legacy-share-link';
 import {
   resolveDocsRouteTemplate,
@@ -9,7 +8,6 @@ import {
   startUnifiedWebVitals,
 } from '@/lib/web-vitals-rum';
 
-config({ jitless: true });
 const key = process.env.NEXT_PUBLIC_POSTHOG_KEY;
 const rumDisabled = process.env.NEXT_PUBLIC_OK_RUM_DISABLED === '1';
 const buildId = process.env.NEXT_PUBLIC_VERCEL_GIT_COMMIT_SHA?.slice(0, 12) || 'local';

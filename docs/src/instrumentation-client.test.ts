@@ -66,6 +66,18 @@ test('analytics and unified web vitals do not start on a legacy share page', asy
   expect(startUnifiedWebVitals).not.toHaveBeenCalled();
 });
 
+test('isolated docs keep analytics and web vitals off even with a PostHog key', async () => {
+  const { init, startUnifiedWebVitals } = await analyticsInitOn('/docs/get-started/overview', {
+    OK_DOCS_BUILD_PROFILE: JSON.stringify({
+      id: '0123456789abcdef',
+      site: 'https://docs.example.test',
+      cloud: 'https://api.example.test',
+    }),
+  });
+  expect(init).not.toHaveBeenCalled();
+  expect(startUnifiedWebVitals).not.toHaveBeenCalled();
+});
+
 test('NEXT_PUBLIC_OK_RUM_DISABLED=1 disables custom web vitals while keeping PostHog active', async () => {
   const { init, startUnifiedWebVitals } = await analyticsInitOn('/docs/changelog', {
     NEXT_PUBLIC_OK_RUM_DISABLED: '1',
