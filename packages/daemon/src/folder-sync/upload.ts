@@ -7,6 +7,7 @@ import {
   publicApiBrainAddress,
 } from '@inkeep/openknowledge-core/public-api';
 import {
+  abortableUploadSleep,
   brainUploadsUrl,
   cloudUploadHoldSeconds,
   createUploadClient,
@@ -161,6 +162,11 @@ export class SharedUplink {
   }
 }
 
+interface PartsReset {
+  readonly kind: 'parts-reset';
+  readonly failure: Extract<UploadCallFailure, { kind: 'problem' }>;
+}
+
 interface UploadRefusalReactions {
   cloudRefused(failure: FolderSyncFailure): void;
   folderSyncRefused(notice: FolderSyncRefusalNotice): void;
@@ -224,6 +230,10 @@ export interface AssetUploadInput {
   readonly signal?: AbortSignal;
   readonly onCreated?: (uploadId: string, parts: number) => void;
   readonly uplink?: UplinkTurn;
+}
+
+function isPartsReset(failure: UploadCallFailure): failure is PartsReset['failure'] {
+  return failure.kind === 'problem' && failure.problem.concurrencyReason === 'parts_reset';
 }
 
 function parsedBody(body: string): unknown {
@@ -386,80 +396,113 @@ export async function uploadAssetBytes(input: AssetUploadInput): Promise<UploadA
       await discard();
       throw error;
     }
-    const stopParts = new AbortController();
-    const partSignal =
-      input.signal === undefined
-        ? stopParts.signal
-        : AbortSignal.any([input.signal, stopParts.signal]);
-    const sending = new Set<Promise<void>>();
-    const refusals: UploadCallFailure[] = [];
-    const send = (partNumber: number, bytes: Uint8Array<ArrayBuffer>, sha256: string): void => {
-      const sent: Promise<void> = client
-        .putPart(uploadId, partNumber, bytes, { sha256, signal: partSignal })
-        .then((answer) => {
-          if (answer.ok) return;
-          refusals.push(answer);
-          stopParts.abort();
-        })
-        .finally(() => sending.delete(sent));
-      sending.add(sent);
+    const discardRefused = async (failure: UploadCallFailure): Promise<UploadAttempt> => {
+      const discarded = await discard();
+      return discarded?.ok === false && discarded.kind === 'unserved'
+        ? refused({ kind: 'unserved' })
+        : refusalOf(failure);
     };
-    const abandon = async () => {
-      stopParts.abort();
-      await Promise.all(sending);
-      return discard();
-    };
-    const sendParts = async (): Promise<UploadAttempt> => {
-      const whole = createHash('sha256');
-      const partSha256s: string[] = [];
-      for (let partNumber = 1; partNumber <= partCount && refusals.length === 0; partNumber += 1) {
-        const range = uploadPartRange(
-          { mode, size: content.length, partSize, partCount },
-          partNumber,
-        );
-        if (range === undefined) {
-          await abandon();
-          return { kind: 'transient' };
+    const sendParts = async (): Promise<UploadAttempt | PartsReset> => {
+      const stopParts = new AbortController();
+      const partSignal =
+        input.signal === undefined
+          ? stopParts.signal
+          : AbortSignal.any([input.signal, stopParts.signal]);
+      const sending = new Set<Promise<void>>();
+      const refusals: UploadCallFailure[] = [];
+      let firstPartAnswered = false;
+      const send = (partNumber: number, bytes: Uint8Array<ArrayBuffer>, sha256: string): void => {
+        const sent: Promise<void> = client
+          .putPart(uploadId, partNumber, bytes, { sha256, signal: partSignal })
+          .then((answer) => {
+            if (partNumber === 1) firstPartAnswered = true;
+            if (!answer.ok) refusals.push(answer);
+            if (admission.failed || (firstPartAnswered && refusals.length > 0)) stopParts.abort();
+          })
+          .finally(() => sending.delete(sent));
+        sending.add(sent);
+      };
+      const abandon = async () => {
+        stopParts.abort();
+        await Promise.all(sending);
+        return discard();
+      };
+      try {
+        const whole = createHash('sha256');
+        const partSha256s: string[] = [];
+        for (
+          let partNumber = 1;
+          partNumber <= partCount && refusals.length === 0;
+          partNumber += 1
+        ) {
+          if ((await input.readmit?.())?.kind === 'changed') {
+            await abandon();
+            return { kind: 'changed' };
+          }
+          if (refusals.length > 0) break;
+          admission.assert();
+          const range = uploadPartRange(
+            { mode, size: content.length, partSize, partCount },
+            partNumber,
+          );
+          if (range === undefined) {
+            await abandon();
+            return { kind: 'transient' };
+          }
+          const bytes = new Uint8Array(range.end - range.start);
+          const { bytesRead } = await handle.read(bytes, 0, bytes.byteLength, range.start);
+          if (bytesRead !== bytes.byteLength || (await input.readmit?.())?.kind === 'changed') {
+            await abandon();
+            return { kind: 'changed' };
+          }
+          admission.assert();
+          whole.update(bytes);
+          const partSha256 = createHash('sha256').update(bytes).digest('hex');
+          partSha256s.push(partSha256);
+          send(partNumber, bytes, partSha256);
+          while (sending.size >= maxConcurrentParts) await Promise.race(sending);
         }
-        if ((await input.readmit?.())?.kind === 'changed') {
-          await abandon();
+        await Promise.all(sending);
+        admission.throwIfFailed();
+        const reset = refusals.find(isPartsReset);
+        if (reset !== undefined) {
+          const retryAfterMs = Math.max(
+            clampRetryAfter(reset.retryAfterMs),
+            ...refusals.map((failure) =>
+              'retryAfterMs' in failure ? (failure.retryAfterMs ?? 0) : 0,
+            ),
+          );
+          return { kind: 'parts-reset', failure: { ...reset, retryAfterMs } };
+        }
+        const [refusal] = refusals;
+        if (refusal !== undefined) return await discardRefused(refusal);
+        if (`sha256:${whole.digest('hex')}` !== content.digest) {
+          await discard();
           return { kind: 'changed' };
         }
-        admission.assert();
-        const bytes = new Uint8Array(range.end - range.start);
-        const { bytesRead } = await handle.read(bytes, 0, bytes.byteLength, range.start);
-        if (bytesRead !== bytes.byteLength || (await input.readmit?.())?.kind === 'changed') {
-          await abandon();
-          return { kind: 'changed' };
-        }
-        admission.assert();
-        whole.update(bytes);
-        const partSha256 = createHash('sha256').update(bytes).digest('hex');
-        partSha256s.push(partSha256);
-        send(partNumber, bytes, partSha256);
-        while (sending.size >= maxConcurrentParts) await Promise.race(sending);
-      }
-      await Promise.all(sending);
-      admission.throwIfFailed();
-      const [refusal] = refusals;
-      if (refusal !== undefined) {
-        const discarded = await discard();
-        return discarded?.ok === false && discarded.kind === 'unserved'
-          ? refused({ kind: 'unserved' })
-          : refusalOf(refusal);
-      }
-      if (`sha256:${whole.digest('hex')}` !== content.digest) {
-        await discard();
-        return { kind: 'changed' };
-      }
-      const etag = etagOf(await uploadDigestOf(mode, partSha256s, partSize));
-      return { kind: 'uploaded', uploadId, parts: partCount, etag };
-    };
-    const sent = await (input.uplink ?? ALONE).send(partSignal, () =>
-      sendParts().catch(async (error: unknown) => {
+        const etag = etagOf(await uploadDigestOf(mode, partSha256s, partSize));
+        return { kind: 'uploaded', uploadId, parts: partCount, etag };
+      } catch (error) {
         await abandon();
         throw error;
-      }),
+      }
+    };
+    const sendResendingOnce = async (): Promise<UploadAttempt> => {
+      let sent = await sendParts();
+      if (sent.kind === 'parts-reset') {
+        try {
+          await abortableUploadSleep(clampRetryAfter(sent.failure.retryAfterMs), input.signal);
+        } catch {
+          await discard();
+          return { kind: 'transient' };
+        }
+        sent = await sendParts();
+      }
+      return sent.kind === 'parts-reset' ? await discardRefused(sent.failure) : sent;
+    };
+    const sent = await (input.uplink ?? ALONE).send(
+      input.signal ?? new AbortController().signal,
+      sendResendingOnce,
     );
     if (sent !== null) return sent;
     await discard();

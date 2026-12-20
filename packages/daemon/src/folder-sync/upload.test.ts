@@ -11,6 +11,7 @@ import {
 import { type FileHandle, open } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { FetchLike } from '@inkeep/openknowledge-core/cloud-auth';
 import type { FolderSyncAssetPublicationOperation } from '@inkeep/openknowledge-core/public-api';
 import {
   type FolderSyncStagingRefusal,
@@ -26,7 +27,13 @@ import { createAuthenticatedTransport, type FolderSyncRefusalNotice } from '../t
 import { uploadCreateBodyRefusal } from '../upload-create-contract.test-helper.ts';
 import type { FolderSyncFailure } from './api.ts';
 import { identityHeaderValue } from './identity.ts';
-import { SharedUplink, stagingStop, type UploadAttempt, uploadAssetBytes } from './upload.ts';
+import {
+  type AssetUploadInput,
+  SharedUplink,
+  stagingStop,
+  type UploadAttempt,
+  uploadAssetBytes,
+} from './upload.ts';
 
 const BRAIN_ID = '11111111-1111-4111-8111-111111111111';
 const SERVER_URL = `https://cloud.test/projects/${BRAIN_ID}`;
@@ -98,8 +105,10 @@ const STAGING_REFUSALS: readonly FolderSyncStagingRefusal[] = [
 describe('folder sync upload refusals', () => {
   let directory: string;
   let file: string;
+  let testSignal: AbortSignal;
 
-  beforeEach(() => {
+  beforeEach(({ signal }) => {
+    testSignal = signal;
     directory = mkdtempSync(join(tmpdir(), 'ok-folder-sync-upload-'));
     file = join(directory, 'a.png');
     writeFileSync(file, BYTES);
@@ -108,6 +117,14 @@ describe('folder sync upload refusals', () => {
   afterEach(() => {
     rmSync(directory, { recursive: true, force: true });
   });
+
+  async function watchedReadOffsets(): Promise<() => unknown[]> {
+    const handle = await open(file);
+    const read = vi.spyOn(Object.getPrototypeOf(handle) as FileHandle, 'read');
+    onTestFinished(() => read.mockRestore());
+    await handle.close();
+    return () => read.mock.calls.map((args: readonly unknown[]) => args[3]);
+  }
 
   async function attempt(status: number, body: unknown): Promise<UploadAttempt> {
     return uploadAssetBytes({
@@ -194,6 +211,7 @@ describe('folder sync upload refusals', () => {
   );
 
   test('exclusion after staging stops the first descriptor read and discards only the owned upload', async () => {
+    const readOffsets = await watchedReadOffsets();
     let admitted = true;
     const methods: string[] = [];
     const refusal = new Error('file excluded');
@@ -217,6 +235,7 @@ describe('folder sync upload refusals', () => {
         },
       }),
     ).rejects.toBe(refusal);
+    expect(readOffsets()).toEqual([]);
     expect(methods).toEqual(['POST', 'DELETE']);
   });
 
@@ -406,45 +425,67 @@ describe('folder sync upload refusals', () => {
     );
   });
 
-  function heldParts(partSize: number, partCount: number, maxConcurrentParts: number) {
+  function heldParts(
+    partSize: number,
+    partCount: number,
+    maxConcurrentParts: number,
+    options: {
+      readonly signal?: AbortSignal;
+      readonly assertAdmitted?: () => void;
+      readonly readmit?: AssetUploadInput['readmit'];
+      readonly readHeaders?: () => Promise<Record<string, string>>;
+      readonly discardAnswer?: () => Response;
+    } = {},
+  ) {
+    const {
+      signal,
+      assertAdmitted = () => {},
+      readmit,
+      readHeaders = async () => ({}),
+      discardAnswer = () => Response.json(createdAnswer(SENT_UPLOAD, BYTES.byteLength)),
+    } = options;
     const started: number[] = [];
     const signals = new Map<number, AbortSignal | null | undefined>();
     const answers = new Map<number, PromiseWithResolvers<Response>>();
     const methods: string[] = [];
+    const answerRequest: FetchLike = async (url, init) => {
+      const method = init?.method ?? 'GET';
+      init?.signal?.throwIfAborted();
+      methods.push(method);
+      if (method === 'POST')
+        return Response.json(
+          {
+            ...createdAnswer(SENT_UPLOAD, BYTES.byteLength),
+            mode: 'parts',
+            partSize,
+            partCount,
+            maxConcurrentParts,
+          },
+          { status: 201 },
+        );
+      if (method !== 'PUT') return discardAnswer();
+      const partNumber = Number(/\/parts\/(\d+)$/.exec(url)?.[1]);
+      started.push(partNumber);
+      signals.set(partNumber, init?.signal);
+      const answer = Promise.withResolvers<Response>();
+      answers.set(partNumber, answer);
+      init?.signal?.addEventListener('abort', () => answer.reject(init.signal?.reason), {
+        once: true,
+      });
+      return answer.promise;
+    };
     const run = uploadAssetBytes({
       channel: 'desktop_daemon',
       serverUrl: SERVER_URL,
       boundFolder: directory,
-      assertAdmitted: () => {},
+      assertAdmitted,
       relPath: 'a.png',
       operation: operation(),
       association: { ...IDENTITY, batchId: randomUUID(), operationId: 'op-1' },
       idempotencyKey: 'held-parts',
-      fetch: async (url, init) => {
-        const method = init?.method ?? 'GET';
-        methods.push(method);
-        if (method === 'POST')
-          return Response.json(
-            {
-              ...createdAnswer(SENT_UPLOAD, BYTES.byteLength),
-              mode: 'parts',
-              partSize,
-              partCount,
-              maxConcurrentParts,
-            },
-            { status: 201 },
-          );
-        if (method !== 'PUT') return new Response(null, { status: 204 });
-        const partNumber = Number(/\/parts\/(\d+)$/.exec(url)?.[1]);
-        started.push(partNumber);
-        signals.set(partNumber, init?.signal);
-        const answer = Promise.withResolvers<Response>();
-        answers.set(partNumber, answer);
-        init?.signal?.addEventListener('abort', () => answer.reject(init.signal?.reason), {
-          once: true,
-        });
-        return answer.promise;
-      },
+      ...(signal === undefined ? {} : { signal }),
+      ...(readmit === undefined ? {} : { readmit }),
+      fetch: createAuthenticatedTransport(SERVER_URL, readHeaders, answerRequest).fetch,
     });
     const accept = (partNumber: number) =>
       answers.get(partNumber)?.resolve(Response.json({ partNumber, size: partSize }));
@@ -452,6 +493,14 @@ describe('folder sync upload refusals', () => {
   }
 
   const settledTurn = () => new Promise((resolve) => setImmediate(resolve));
+
+  const turnsUntil = async (reached: () => boolean) => {
+    const signal = testSignal;
+    while (!reached()) {
+      signal.throwIfAborted();
+      await settledTurn();
+    }
+  };
 
   test('sends as many parts at once as the create answer allows, reading them in file order', async () => {
     const parts = heldParts(4, 4, 2);
@@ -489,6 +538,231 @@ describe('folder sync upload refusals', () => {
     expect(parts.signals.get(2)?.aborted).toBe(true);
     expect(parts.started).toEqual([1, 2]);
     expect(parts.methods.filter((method) => method === 'DELETE')).toEqual(['DELETE']);
+  });
+
+  test('a refused part stands as the answer once part 1 is accepted', async () => {
+    const parts = heldParts(4, 4, 2);
+    await turnsUntil(() => parts.started.length === 2);
+    parts.answers.get(2)?.resolve(problem('urn:openknowledge:error:forbidden')('part'));
+    await settledTurn();
+    parts.accept(1);
+
+    expect(await parts.run).toEqual({ kind: 'refused', refusal: { kind: 'not-uploader' } });
+    expect(parts.started).toEqual([1, 2]);
+    expect(parts.methods.filter((method) => method !== 'PUT')).toEqual(['POST', 'DELETE']);
+  });
+
+  test('a file excluded between parts is refused before its next part is read', async () => {
+    const readOffsets = await watchedReadOffsets();
+    const refusal = new AssetAdmissionRefused();
+    let admitted = true;
+    const parts = heldParts(4, 4, 2, {
+      assertAdmitted: () => {
+        if (!admitted) throw refusal;
+      },
+    });
+    const refused = expect(parts.run).rejects.toBe(refusal);
+    await turnsUntil(() => parts.started.length === 2);
+    admitted = false;
+    parts.accept(1);
+
+    await refused;
+    expect(readOffsets()).toEqual([0, 4]);
+    expect(parts.methods.filter((method) => method !== 'PUT')).toEqual(['POST', 'DELETE']);
+  });
+
+  test('a file excluded while its next part waits for credentials stops the part already in flight', async () => {
+    const refusal = new AssetAdmissionRefused();
+    let admitted = true;
+    let headersRead = 0;
+    const parts = heldParts(4, 4, 2, {
+      assertAdmitted: () => {
+        if (!admitted) throw refusal;
+      },
+      readHeaders: async () => {
+        headersRead += 1;
+        if (headersRead === 3) {
+          await turnsUntil(() => parts.started.length === 1);
+          admitted = false;
+        }
+        return {};
+      },
+    });
+
+    await expect(parts.run).rejects.toBe(refusal);
+    expect(parts.started).toEqual([1]);
+    expect(parts.signals.get(1)?.aborted).toBe(true);
+    expect(parts.methods).toEqual(['POST', 'PUT', 'DELETE']);
+  });
+
+  describe('when the cloud resets the parts of an upload', () => {
+    const RESET_WAIT_MS = 2_000;
+
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    async function resetFirstPart(parts: ReturnType<typeof heldParts>, started: number[]) {
+      await turnsUntil(() => parts.started.length === started.length);
+      expect(parts.started).toEqual(started);
+      parts.answers.get(1)?.resolve(
+        problem('urn:openknowledge:error:concurrent-operation', {
+          concurrencyReason: 'parts_reset',
+          retryAfterSeconds: RESET_WAIT_MS / 1_000,
+        })('part', { 'retry-after': String(RESET_WAIT_MS / 1_000) }),
+      );
+    }
+
+    const waiting = () => turnsUntil(() => vi.getTimerCount() === 1);
+
+    async function acceptResend(parts: ReturnType<typeof heldParts>, waitMs = RESET_WAIT_MS) {
+      const sent = parts.started.length;
+      await vi.advanceTimersByTimeAsync(waitMs);
+      for (const partNumber of [1, 2, 3, 4]) {
+        await turnsUntil(() => parts.started.length >= sent + partNumber);
+        parts.accept(partNumber);
+      }
+    }
+
+    test('every part is sent again from part 1 on the same upload, once the wait the cloud asked for is over', async () => {
+      const parts = heldParts(4, 4, 2);
+      await resetFirstPart(parts, [1, 2]);
+      await waiting();
+      await vi.advanceTimersByTimeAsync(RESET_WAIT_MS - 1);
+      expect(vi.getTimerCount()).toBe(1);
+      expect(parts.started).toEqual([1, 2]);
+
+      await vi.advanceTimersByTimeAsync(1);
+      for (const partNumber of [1, 2, 3, 4]) {
+        await turnsUntil(() => parts.started.length >= 2 + partNumber);
+        parts.accept(partNumber);
+      }
+
+      const partShas = [0, 4, 8, 12].map((start) =>
+        createHash('sha256')
+          .update(BYTES.subarray(start, start + 4))
+          .digest('hex'),
+      );
+      expect(await parts.run).toEqual({
+        kind: 'uploaded',
+        uploadId: SENT_UPLOAD,
+        parts: 4,
+        etag: etagOf(await partsDigest(partShas, 4)),
+      });
+      expect(parts.started).toEqual([1, 2, 1, 2, 3, 4]);
+      expect(parts.methods.filter((method) => method !== 'PUT')).toEqual(['POST']);
+    });
+
+    test('a reset still counts when the failure it causes in another part is answered first, after the longer of the two waits', async () => {
+      const siblingWaitMs = RESET_WAIT_MS + 1_000;
+      const parts = heldParts(4, 4, 2);
+      await turnsUntil(() => parts.started.length === 2);
+      parts.answers.get(2)?.resolve(
+        problem('urn:openknowledge:error:storage-error', {
+          retryAfterSeconds: siblingWaitMs / 1_000,
+        })('part', { 'retry-after': String(siblingWaitMs / 1_000) }),
+      );
+      await settledTurn();
+      expect(parts.signals.get(1)?.aborted).toBe(false);
+      await resetFirstPart(parts, [1, 2]);
+      await waiting();
+      await vi.advanceTimersByTimeAsync(siblingWaitMs - 1);
+      expect(vi.getTimerCount()).toBe(1);
+      expect(parts.started).toEqual([1, 2]);
+      await acceptResend(parts, 1);
+
+      expect(await parts.run).toMatchObject({ kind: 'uploaded', uploadId: SENT_UPLOAD });
+      expect(parts.started).toEqual([1, 2, 1, 2, 3, 4]);
+      expect(parts.methods.filter((method) => method !== 'PUT')).toEqual(['POST']);
+    });
+
+    test('a reset answered while the folder settles is honored without reading another part', async () => {
+      const readOffsets = await watchedReadOffsets();
+      const settling = Promise.withResolvers<void>();
+      let held = false;
+      const parts = heldParts(4, 4, 3, {
+        readmit: async () => {
+          await settledTurn();
+          if (!held && parts.started.length === 2) {
+            held = true;
+            await settling.promise;
+          }
+          return { kind: 'admitted' };
+        },
+      });
+      await turnsUntil(() => held);
+      await resetFirstPart(parts, [1, 2]);
+      await turnsUntil(() => parts.signals.get(2)?.aborted === true);
+      settling.resolve();
+      await waiting();
+
+      expect(readOffsets()).toEqual([0, 4]);
+      await acceptResend(parts);
+      expect(await parts.run).toMatchObject({ kind: 'uploaded', uploadId: SENT_UPLOAD });
+    });
+
+    test('a second reset of the same upload discards it and waits like any other busy answer', async () => {
+      const parts = heldParts(4, 4, 2);
+      await resetFirstPart(parts, [1, 2]);
+      await waiting();
+      await vi.advanceTimersByTimeAsync(RESET_WAIT_MS);
+      await resetFirstPart(parts, [1, 2, 1, 2]);
+
+      expect(await parts.run).toEqual({
+        kind: 'refused',
+        refusal: { kind: 'throttled', retryAfterMs: RESET_WAIT_MS },
+      });
+      expect(parts.methods.filter((method) => method !== 'PUT')).toEqual(['POST', 'DELETE']);
+    });
+
+    test('a second reset whose discard the cloud does not serve is told apart from a busy answer', async () => {
+      const parts = heldParts(4, 4, 2, {
+        discardAnswer: () => new Response('Not found', { status: 404 }),
+      });
+      await resetFirstPart(parts, [1, 2]);
+      await waiting();
+      await vi.advanceTimersByTimeAsync(RESET_WAIT_MS);
+      await resetFirstPart(parts, [1, 2, 1, 2]);
+
+      expect(await parts.run).toEqual({ kind: 'refused', refusal: { kind: 'unserved' } });
+    });
+
+    test('a file excluded during the wait is refused before its bytes are read again', async () => {
+      const readOffsets = await watchedReadOffsets();
+      const refusal = new AssetAdmissionRefused();
+      let admitted = true;
+      const parts = heldParts(4, 4, 2, {
+        assertAdmitted: () => {
+          if (!admitted) throw refusal;
+        },
+      });
+      const refused = expect(parts.run).rejects.toBe(refusal);
+      await resetFirstPart(parts, [1, 2]);
+      await waiting();
+      admitted = false;
+      await vi.advanceTimersByTimeAsync(RESET_WAIT_MS);
+
+      await refused;
+      expect(readOffsets()).toEqual([0, 4]);
+      expect(parts.started).toEqual([1, 2]);
+      expect(parts.methods.filter((method) => method !== 'PUT')).toEqual(['POST', 'DELETE']);
+    });
+
+    test('stopping during the wait discards the upload and sends nothing more', async () => {
+      const controller = new AbortController();
+      const parts = heldParts(4, 4, 2, { signal: controller.signal });
+      await resetFirstPart(parts, [1, 2]);
+      await waiting();
+      controller.abort(new DOMException('signed out', 'AbortError'));
+
+      expect(await parts.run).toEqual({ kind: 'transient' });
+      expect(parts.started).toEqual([1, 2]);
+      expect(parts.methods.filter((method) => method !== 'PUT')).toEqual(['POST', 'DELETE']);
+    });
   });
 
   test('records the staged upload before any part and discards it with a fresh deadline after cancellation', async () => {
