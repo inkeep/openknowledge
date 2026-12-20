@@ -1,5 +1,4 @@
 import { Accordion, Accordions } from 'fumadocs-ui/components/accordion';
-import { Card, Cards } from 'fumadocs-ui/components/card';
 import { ImageZoom } from 'fumadocs-ui/components/image-zoom';
 import { Step, Steps } from 'fumadocs-ui/components/steps';
 import { TypeTable } from 'fumadocs-ui/components/type-table';
@@ -57,8 +56,6 @@ export function getMDXComponents(components?: MDXComponents): MDXComponents {
     AgentIcons,
     AudioPreview,
     CalloutPreview,
-    Card,
-    Cards,
     ComponentPreview,
     ComponentTypeTable,
     CopyPrompt,

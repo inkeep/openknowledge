@@ -57,7 +57,7 @@ export default defineConfig({
       inline: 'tailing-curly-colon',
       themes: {
         dark: 'houston',
-        light: 'slack-ochin',
+        light: 'github-light-high-contrast',
       },
     },
   },
