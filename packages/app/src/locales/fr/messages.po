@@ -17883,6 +17883,9 @@ msgstr "Détails de l’espace de travail"
 msgid "Workspace role for {email}"
 msgstr "Rôle de {email} dans l’espace de travail"
 
+msgid "Workspace settings"
+msgstr "Paramètres de l’espace de travail"
+
 msgid "Workspace sidebar"
 msgstr "Barre latérale de l’espace de travail"
 

@@ -17883,6 +17883,9 @@ msgstr "ورک اسپیس کی تفصیلات"
 msgid "Workspace role for {email}"
 msgstr "{email} کا ورک اسپیس کردار"
 
+msgid "Workspace settings"
+msgstr "ورک اسپیس کی ترتیبات"
+
 msgid "Workspace sidebar"
 msgstr "ورک اسپیس سائیڈ بار"
 

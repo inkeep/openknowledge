@@ -2,7 +2,7 @@ import { msg } from '@lingui/core/macro';
 import { Plural, Trans, useLingui } from '@lingui/react/macro';
 import { type UseQueryResult, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from '@tanstack/react-router';
-import { ChevronsUpDownIcon, PlusIcon } from 'lucide-react';
+import { ChevronsUpDownIcon, PlusIcon, SettingsIcon } from 'lucide-react';
 import { type ReactElement, useReducer, useState } from 'react';
 import { renderEntityName } from '@/components/entity-name';
 import { useFailureToast } from '@/components/failure-toast';
@@ -13,6 +13,7 @@ import {
   DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
+  DropdownMenuLinkItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/base-dropdown-menu';
@@ -162,6 +163,10 @@ function onlySharedFile(workspace: GuestWorkspace) {
   return target === null ? null : { target, title: only.title };
 }
 
+export type WorkspaceSettingsEntry =
+  | { readonly kind: 'waiting' }
+  | { readonly kind: 'ready'; readonly link: ReactElement };
+
 export function WorkspaceSwitcher({
   accountId,
   query,
@@ -172,6 +177,7 @@ export function WorkspaceSwitcher({
   currentGuest,
   thisComputer,
   othersUnread,
+  workspaceSettings,
 }: {
   accountId: string;
   query: UseQueryResult<unknown>;
@@ -182,6 +188,7 @@ export function WorkspaceSwitcher({
   currentGuest: GuestWorkspace | null;
   thisComputer?: ThisComputerPlace;
   othersUnread: boolean;
+  workspaceSettings: WorkspaceSettingsEntry | null;
 }) {
   const { t } = useLingui();
   const router = useRouter();
@@ -379,6 +386,7 @@ export function WorkspaceSwitcher({
             pendingFiles={pendingFiles}
             openingFile={openingFile}
             onOpenPendingFile={(invitation) => void openPendingFile(invitation)}
+            workspaceSettings={workspaceSettings}
           />
         </DropdownMenuContent>
       </DropdownMenu>
@@ -414,6 +422,7 @@ function WorkspaceSwitcherList({
   pendingFiles,
   openingFile,
   onOpenPendingFile,
+  workspaceSettings,
 }: {
   accountId: string;
   query: UseQueryResult<unknown>;
@@ -431,9 +440,19 @@ function WorkspaceSwitcherList({
   pendingFiles: readonly FileInvitationForYou[];
   openingFile: string | null;
   onOpenPendingFile: (invitation: FileInvitationForYou) => void;
+  workspaceSettings: WorkspaceSettingsEntry | null;
 }) {
   const { t } = useLingui();
   const load = deriveShellListLoad(query);
+  const settingsItem =
+    workspaceSettings === null ? null : <WorkspaceSettingsItem entry={workspaceSettings} />;
+  const settingsGroup =
+    settingsItem === null ? null : (
+      <>
+        <DropdownMenuSeparator />
+        <DropdownMenuGroup>{settingsItem}</DropdownMenuGroup>
+      </>
+    );
   const unreadCount = shellQueries(accountId).unreadCount;
   const initialCount = initialWorkspaceUnreadCount(
     useQueryClient(),
@@ -457,14 +476,17 @@ function WorkspaceSwitcherList({
   });
   if (load.kind === 'failed') {
     return (
-      <div className="subtle-scrollbar min-h-0 overflow-y-auto overflow-x-hidden">
-        <ShellMenuLoadError
-          message={t`Couldn't load workspaces.`}
-          description={workspaceListGuidance(query.error)}
-          onRetry={() => void query.refetch()}
-        />
-        {localOnly}
-      </div>
+      <>
+        <div className="subtle-scrollbar min-h-0 overflow-y-auto overflow-x-hidden">
+          <ShellMenuLoadError
+            message={t`Couldn't load workspaces.`}
+            description={workspaceListGuidance(query.error)}
+            onRetry={() => void query.refetch()}
+          />
+          {localOnly}
+        </div>
+        {settingsGroup}
+      </>
     );
   }
   const loading = (
@@ -504,7 +526,11 @@ function WorkspaceSwitcherList({
         )}
       </div>
       {workspaces === null ? null : (
-        <JoinOrCreateItem onJoinOrCreate={onJoinOrCreate} joinableWorkspaces={joinableWorkspaces} />
+        <JoinOrCreateItem
+          onJoinOrCreate={onJoinOrCreate}
+          joinableWorkspaces={joinableWorkspaces}
+          settingsItem={settingsItem}
+        />
       )}
       {workspaces !== null ? (
         <ShellListStatus
@@ -514,7 +540,26 @@ function WorkspaceSwitcherList({
       ) : localOnly === null ? (
         loading
       ) : null}
+      {workspaces === null ? settingsGroup : null}
     </>
+  );
+}
+
+function WorkspaceSettingsItem({ entry }: { entry: WorkspaceSettingsEntry }) {
+  const label = (
+    <>
+      <SettingsIcon aria-hidden="true" />
+      <Trans>Workspace settings</Trans>
+    </>
+  );
+  return entry.kind === 'waiting' ? (
+    <DropdownMenuItem size="list" disabled>
+      {label}
+    </DropdownMenuItem>
+  ) : (
+    <DropdownMenuLinkItem size="list" closeOnClick render={entry.link}>
+      {label}
+    </DropdownMenuLinkItem>
   );
 }
 
@@ -723,9 +768,11 @@ function WorkspaceOptions({
 function JoinOrCreateItem({
   onJoinOrCreate,
   joinableWorkspaces,
+  settingsItem,
 }: {
   onJoinOrCreate: () => void;
   joinableWorkspaces: JoinableWorkspaces | null;
+  settingsItem: ReactElement | null;
 }) {
   const router = useRouter();
   const joinable = joinableWorkspaces?.available.length ?? null;
@@ -733,12 +780,13 @@ function JoinOrCreateItem({
     <>
       <DropdownMenuSeparator />
       <DropdownMenuGroup>
+        {settingsItem}
         <SwitcherLinkItem
           href={router.buildLocation({ to: '/setup' }).href}
           onChoose={onJoinOrCreate}
           className="items-start"
         >
-          <span className="relative mt-0.5 inline-flex">
+          <span className="relative flex h-lh items-center leading-tight">
             <PlusIcon aria-hidden="true" />
             {joinable !== null && joinable > 0 ? <UnreadDot surface="popover" /> : null}
           </span>

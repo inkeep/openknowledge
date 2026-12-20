@@ -17883,6 +17883,9 @@ msgstr "Workspace details"
 msgid "Workspace role for {email}"
 msgstr "Workspace role for {email}"
 
+msgid "Workspace settings"
+msgstr "Workspace settings"
+
 msgid "Workspace sidebar"
 msgstr "Workspace sidebar"
 

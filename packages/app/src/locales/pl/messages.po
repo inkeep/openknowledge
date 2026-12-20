@@ -17883,6 +17883,9 @@ msgstr "Szczegóły obszaru roboczego"
 msgid "Workspace role for {email}"
 msgstr "Rola w obszarze roboczym dla {email}"
 
+msgid "Workspace settings"
+msgstr "Ustawienia obszaru roboczego"
+
 msgid "Workspace sidebar"
 msgstr "Panel boczny obszaru roboczego"
 

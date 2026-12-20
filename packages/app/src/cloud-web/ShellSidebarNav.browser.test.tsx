@@ -139,10 +139,19 @@ function renderSidebarAt(
   return router;
 }
 
-async function settingsLink(): Promise<HTMLAnchorElement> {
-  const link = await screen.findByRole('link', { name: 'Settings' });
-  if (!(link instanceof HTMLAnchorElement)) throw new Error('Settings is not a link');
-  return link;
+async function openSwitcher(name: string): Promise<void> {
+  await userEvent.click(await screen.findByRole('button', { name }));
+}
+
+async function workspaceSettingsItem(): Promise<HTMLAnchorElement> {
+  await openSwitcher('Workspace: Acme. Switch workspace');
+  const item = await screen.findByRole('menuitem', { name: 'Workspace settings' });
+  if (!(item instanceof HTMLAnchorElement)) throw new Error('Workspace settings is not a link');
+  return item;
+}
+
+async function workspaceSidebarShown(): Promise<HTMLElement> {
+  return screen.findByRole('link', { name: 'Home' });
 }
 
 describe('the sidebar Manage team link', () => {
@@ -173,55 +182,57 @@ describe('the sidebar Manage team link', () => {
   ])('is not offered to $person', async ({ workspace }) => {
     renderSidebarAt('/acme', { workspaces: [workspace] });
     await screen.findByRole('heading', { name: 'Home' });
-    await settingsLink();
-    await waitFor(() =>
-      expect(
-        screen.getByRole('link', { name: 'Settings' }).getAttribute('aria-disabled'),
-      ).toBeNull(),
-    );
+    await screen.findByRole('button', { name: 'Workspace: Acme. Switch workspace' });
+    await workspaceSidebarShown();
 
     expect(screen.queryByRole('link', { name: 'Manage team' })).toBeNull();
   });
 });
 
-describe('the sidebar Settings link', () => {
+describe("the switcher's Workspace settings item", () => {
   test.each([
     { path: '/acme', heading: 'Home' },
     { path: '/acme/handbook/', heading: 'Project' },
-  ])('waits for workspace access before opening Settings from $path', async ({ path, heading }) => {
-    const installed = Promise.withResolvers<ReturnType<SettingsApiFake['hold']>>();
-    const router = renderSidebarAt(path, {
-      beforeRender: (api) => {
-        const pending = api.hold('workspaces.list');
-        onTestFinished(pending.release);
-        installed.resolve(pending);
-      },
-    });
-    const pending = await installed.promise;
-    await pending.reached;
-    await screen.findByRole('heading', { name: heading });
-    const link = await settingsLink();
-    screen.getByRole('link', { name: 'Home' }).focus();
-    await userEvent.tab();
-    expect(document.activeElement).toBe(link);
-    expect(link.getAttribute('aria-disabled')).toBe('true');
-    expect(link.getAttribute('href')).toBeNull();
+  ])(
+    'waits for workspace access before opening workspace settings from $path',
+    async ({ path, heading }) => {
+      const installed = Promise.withResolvers<ReturnType<SettingsApiFake['hold']>>();
+      const router = renderSidebarAt(path, {
+        beforeRender: (api) => {
+          const pending = api.hold('workspaces.list');
+          onTestFinished(pending.release);
+          installed.resolve(pending);
+        },
+      });
+      const pending = await installed.promise;
+      await pending.reached;
+      await screen.findByRole('heading', { name: heading });
+      await openSwitcher('Choose a workspace');
+      const waiting = await screen.findByRole('menuitem', { name: 'Workspace settings' });
+      expect(waiting.getAttribute('aria-disabled')).toBe('true');
+      expect(waiting.getAttribute('href')).toBeNull();
 
-    link.click();
-    await router.load();
-    expect(router.history.location.pathname).toBe(path);
+      waiting.click();
+      await router.load();
+      expect(router.history.location.pathname).toBe(path);
 
-    pending.release();
-    await userEvent.click(link);
-    await screen.findByRole('heading', { name: 'Workspace settings' });
-    expect(router.state.location.pathname).toBe('/acme/~/settings/members');
-  });
+      pending.release();
+      const ready = await waitFor(() => {
+        const item = screen.getByRole('menuitem', { name: 'Workspace settings' });
+        expect(item.getAttribute('href')).toBe('/acme/~/settings/members');
+        return item;
+      });
+      await userEvent.click(ready);
+      await screen.findByRole('heading', { name: 'Workspace settings' });
+      expect(router.state.location.pathname).toBe('/acme/~/settings/members');
+    },
+  );
 
   test('inside a brain opens the workspace settings, not the brain’s, and is not shown as current', async () => {
     const router = renderSidebarAt('/acme/handbook/');
     await screen.findByRole('heading', { name: 'Project' });
 
-    const link = await settingsLink();
+    const link = await workspaceSettingsItem();
     await waitFor(() => expect(link.getAttribute('href')).toBe('/acme/~/settings/members'));
     expect(link.getAttribute('aria-current')).toBeNull();
 
@@ -235,7 +246,7 @@ describe('the sidebar Settings link', () => {
     const router = renderSidebarAt('/acme');
     await screen.findByRole('heading', { name: 'Home' });
 
-    const link = await settingsLink();
+    const link = await workspaceSettingsItem();
     await waitFor(() => expect(link.getAttribute('href')).toBe('/acme/~/settings/members'));
     expect(link.getAttribute('aria-current')).toBeNull();
     expect(screen.getByRole('link', { name: 'Home' }).getAttribute('aria-current')).toBe('page');
@@ -250,7 +261,7 @@ describe('the sidebar Settings link', () => {
     const router = renderSidebarAt('/acme/private/#/launch-plan', { fileAccess: SHARED_FILE });
     await screen.findByRole('heading', { name: 'Project' });
 
-    const link = await settingsLink();
+    const link = await workspaceSettingsItem();
     await waitFor(() => expect(link.getAttribute('href')).toBe('/acme/~/settings/members'));
 
     await userEvent.click(link);
@@ -265,7 +276,7 @@ describe('with brain settings open', () => {
     renderSidebarAt('/acme/handbook/?settings=general');
     await screen.findByRole('heading', { name: 'Project' });
 
-    expect(await settingsLink()).toBeVisible();
+    expect(await workspaceSidebarShown()).toBeVisible();
     expect(screen.queryByRole('link', { name: 'Back to brain' })).toBeNull();
     expect(screen.queryByRole('link', { name: 'Back to workspace settings' })).toBeNull();
   });
@@ -311,7 +322,7 @@ describe('the onboarding checklist', () => {
   test('never shows in a workspace that already has files', async () => {
     renderSidebarAt('/acme', { brains: [WRITTEN_HANDBOOK] });
     await expect.poll(() => usageRead(ACME.workspaceId)).toBe('success');
-    await settingsLink();
+    await workspaceSidebarShown();
     expect(checklist().query()).toBeNull();
   });
 
@@ -325,7 +336,7 @@ describe('the onboarding checklist', () => {
       .poll(() => queryClient.getQueryState(queries.workspaces().queryKey)?.status)
       .toBe('success');
     expect(usageRead(ACME.workspaceId)).not.toBe('success');
-    await settingsLink();
+    await workspaceSidebarShown();
     expect(checklist().query()).toBeNull();
   });
 
@@ -337,14 +348,14 @@ describe('the onboarding checklist', () => {
       },
     });
     await expect.poll(() => usageRead(ACME.workspaceId)).toBe('error');
-    await settingsLink();
+    await workspaceSidebarShown();
     expect(checklist().query()).toBeNull();
   });
 
   test('stays out of workspace settings', async () => {
     renderSidebarAt('/acme', { brains: [] });
     await expect.element(checklist()).toBeVisible();
-    await page.getByRole('link', { name: 'Settings' }).click();
+    await userEvent.click(await workspaceSettingsItem());
     await screen.findByRole('heading', { name: 'Workspace settings' });
     await expect.element(checklist()).not.toBeInTheDocument();
   });

@@ -142,6 +142,7 @@ export function renderSignedInSwitcher({
         guests={inputs.guests}
         currentGuest={null}
         thisComputer={inputs.thisComputer}
+        workspaceSettings={null}
         othersUnread={[...inputs.unread].some(
           ([workspaceId, unread]) => unread > 0 && workspaceId !== current?.workspaceId,
         )}

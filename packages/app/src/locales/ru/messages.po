@@ -17885,6 +17885,9 @@ msgstr "Сведения о рабочем пространстве"
 msgid "Workspace role for {email}"
 msgstr "Роль в рабочем пространстве для {email}"
 
+msgid "Workspace settings"
+msgstr "Настройки рабочего пространства"
+
 msgid "Workspace sidebar"
 msgstr "Боковая панель рабочего пространства"
 

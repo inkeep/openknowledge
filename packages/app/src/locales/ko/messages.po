@@ -17883,6 +17883,9 @@ msgstr "워크스페이스 세부 정보"
 msgid "Workspace role for {email}"
 msgstr "{email}의 워크스페이스 역할"
 
+msgid "Workspace settings"
+msgstr "워크스페이스 설정"
+
 msgid "Workspace sidebar"
 msgstr "워크스페이스 사이드바"
 

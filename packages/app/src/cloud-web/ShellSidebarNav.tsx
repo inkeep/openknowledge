@@ -63,7 +63,7 @@ import { workspaceHomePath } from './shell-paths';
 import type { ThisComputerPlace } from './ThisComputerGroup';
 import { useLandingWorkspaceAnswer } from './use-landing-workspace';
 import { usePresentedRoute, useShellListLocation } from './use-shell-location';
-import { WorkspaceSwitcher } from './WorkspaceSwitcher';
+import { type WorkspaceSettingsEntry, WorkspaceSwitcher } from './WorkspaceSwitcher';
 import { useWorkspaceListGuidance } from './workspace-list-guidance';
 
 export function ShellSidebarNav({
@@ -293,6 +293,31 @@ function SignedInSidebar({
     ) : thisComputerHome !== undefined ? (
       thisComputerHomeLink(thisComputerHome)
     ) : null;
+  const workspaceSettings: WorkspaceSettingsEntry | null =
+    thisComputer?.current === true ||
+    workspaceAlias === null ||
+    workspaceHome === null ||
+    !inCurrentWorkspace
+      ? null
+      : current === null
+        ? { kind: 'waiting' }
+        : {
+            kind: 'ready',
+            link: (
+              <Link
+                to="/$workspace/~/settings/$"
+                params={{ workspace: current.alias, _splat: settingsLanding }}
+                onClick={(event) => {
+                  if (!isPlainActivation(event)) return;
+                  event.preventDefault();
+                  void openWorkspaceSettings(router, {
+                    workspace: current.alias,
+                    section: settingsLanding,
+                  });
+                }}
+              />
+            ),
+          };
   const sharedHere =
     current !== null
       ? filesInWorkspace(shared.files, current.workspaceId)
@@ -364,6 +389,7 @@ function SignedInSidebar({
                   guests={guests}
                   currentGuest={currentGuest}
                   othersUnread={othersUnread}
+                  workspaceSettings={workspaceSettings}
                   {...(thisComputer === undefined ? {} : { thisComputer })}
                 />
               </SidebarMenuItem>
@@ -406,27 +432,7 @@ function SignedInSidebar({
                       />
                     ) : null
                   }
-                  settings={
-                    inCurrentWorkspace ? (
-                      <Link
-                        to="/$workspace/~/settings/$"
-                        params={{
-                          workspace: current?.alias ?? workspaceAlias,
-                          _splat: settingsLanding,
-                        }}
-                        disabled={current === null}
-                        tabIndex={0}
-                        onClick={(event) => {
-                          if (current === null || !isPlainActivation(event)) return;
-                          event.preventDefault();
-                          void openWorkspaceSettings(router, {
-                            workspace: current.alias,
-                            section: settingsLanding,
-                          });
-                        }}
-                      />
-                    ) : null
-                  }
+                  settings={null}
                 />
               ) : null}
               {thisComputer?.current === true ? (

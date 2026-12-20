@@ -17883,6 +17883,9 @@ msgstr "कार्यक्षेत्र विवरण"
 msgid "Workspace role for {email}"
 msgstr "{email} की कार्यक्षेत्र भूमिका"
 
+msgid "Workspace settings"
+msgstr "कार्यक्षेत्र सेटिंग्स"
+
 msgid "Workspace sidebar"
 msgstr "कार्यक्षेत्र साइडबार"
 

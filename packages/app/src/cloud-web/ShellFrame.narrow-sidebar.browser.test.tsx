@@ -86,7 +86,7 @@ test('on a phone-width screen the workspace sidebar takes no room until opened, 
   const drawer = await openDrawer();
   expect(trigger().getAttribute('aria-expanded')).toBe('true');
   expect(contentStart()).toBe(0);
-  expect(within(drawer).getByRole('link', { name: 'Settings' })).toBeTruthy();
+  expect(within(drawer).getByRole('link', { name: 'Home' })).toBeTruthy();
   await waitFor(() => expect(drawer.contains(document.activeElement)).toBe(true));
   for (let step = 0; step < 12; step += 1) {
     await userEvent.keyboard('{Tab}');
@@ -116,7 +116,10 @@ test('on a phone-width screen choosing a destination in the drawer closes it, th
   await expectDrawerClosed();
   expect(router.state.location.pathname).toBe('/acme');
 
-  await userEvent.click(within(await openDrawer()).getByRole('link', { name: 'Settings' }));
+  await userEvent.click(
+    within(await openDrawer()).getByRole('button', { name: 'Workspace: Acme. Switch workspace' }),
+  );
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Workspace settings' }));
   await waitFor(() => expect(router.state.location.pathname).toMatch(/^\/acme\/~\/settings\//));
   await expectDrawerClosed();
 
@@ -243,10 +246,10 @@ test('on a phone-width screen the drawer find field takes the first back gesture
 test('on a desktop-width screen the workspace sidebar keeps its place beside the page', async () => {
   await page.viewport(1280, 800);
   await openShellAt('/acme');
-  const settings = await screen.findByRole('link', { name: 'Settings' });
+  const home = await screen.findByRole('link', { name: 'Home' });
 
-  const sidebar = settings.closest<HTMLElement>('[data-slot="shell-sidebar"]');
-  if (sidebar === null) throw new Error('Settings is not in the workspace sidebar.');
+  const sidebar = home.closest<HTMLElement>('[data-slot="shell-sidebar"]');
+  if (sidebar === null) throw new Error('Home is not in the workspace sidebar.');
   expect(trigger().getAttribute('aria-expanded')).toBe('true');
   expect(screen.queryByRole('dialog', { name: 'Workspace' })).toBeNull();
   expect(contentStart()).toBe(sidebar.getBoundingClientRect().right);

@@ -17883,6 +17883,9 @@ msgstr "تفاصيل مساحة العمل"
 msgid "Workspace role for {email}"
 msgstr "دور {email} في مساحة العمل"
 
+msgid "Workspace settings"
+msgstr "إعدادات مساحة العمل"
+
 msgid "Workspace sidebar"
 msgstr "الشريط الجانبي لمساحة العمل"
 

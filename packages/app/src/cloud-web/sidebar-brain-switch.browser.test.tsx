@@ -110,9 +110,8 @@ function resolvedPaths(router: Awaited<ReturnType<typeof openShellAt>>['router']
 }
 
 async function chooseWorkspaceSettings(router: Awaited<ReturnType<typeof openShellAt>>['router']) {
-  const settings = within(screen.getByRole('navigation', { name: 'Workspace' })).getByRole('link', {
-    name: 'Settings',
-  });
+  await userEvent.click(screen.getByRole('button', { name: /Switch workspace/ }));
+  const settings = await screen.findByRole('menuitem', { name: 'Workspace settings' });
   const settingsPath = new URL(settings.getAttribute('href') ?? '', location.href).pathname;
   expect(settingsPath.startsWith('/acme/~/settings/')).toBe(true);
   await userEvent.click(settings);

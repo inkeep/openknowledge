@@ -95,6 +95,7 @@ function WorkspaceNames() {
         currentGuest={null}
         current={null}
         unread={new Map()}
+        workspaceSettings={null}
       />
     </ShellSidebarProvider>
   );

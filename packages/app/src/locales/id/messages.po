@@ -17883,6 +17883,9 @@ msgstr "Detail ruang kerja"
 msgid "Workspace role for {email}"
 msgstr "Peran ruang kerja untuk {email}"
 
+msgid "Workspace settings"
+msgstr "Pengaturan ruang kerja"
+
 msgid "Workspace sidebar"
 msgstr "Bilah sisi ruang kerja"
 

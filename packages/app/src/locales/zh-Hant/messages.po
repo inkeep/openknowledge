@@ -17883,6 +17883,9 @@ msgstr "工作區詳細資料"
 msgid "Workspace role for {email}"
 msgstr "{email} 的工作區角色"
 
+msgid "Workspace settings"
+msgstr "工作區設定"
+
 msgid "Workspace sidebar"
 msgstr "工作區側邊欄"
 

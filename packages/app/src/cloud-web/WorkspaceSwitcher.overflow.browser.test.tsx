@@ -145,5 +145,7 @@ test('from the keyboard, Join or create workspace comes after the last workspace
 
   await expectHighlighted(menu, FOOTER);
   await userEvent.keyboard('{ArrowUp}');
+  await expectHighlighted(menu, /Workspace settings/);
+  await userEvent.keyboard('{ArrowUp}');
   await expectHighlighted(menu, /Team 29/);
 });

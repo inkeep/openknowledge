@@ -29,6 +29,6 @@ test('a corner card the checklist hid does not appear when the checklist is dism
   await checklist.getByRole('button', { name: 'Dismiss' }).click();
 
   await expect.element(checklist).not.toBeInTheDocument();
-  await expect.element(page.getByRole('link', { name: 'Settings' })).toBeVisible();
+  await expect.element(page.getByRole('link', { name: 'Home' })).toBeVisible();
   expect(cornerCardCount()).toBe(0);
 });

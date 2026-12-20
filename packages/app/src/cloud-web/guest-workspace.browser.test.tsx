@@ -115,6 +115,8 @@ describe('guest workspaces', () => {
     expect(guest.dataset.current).toBe('true');
     expect(guest.textContent).toContain('Current workspace');
     expect(screen.getByRole('menuitem', { name: /Acme/ }).dataset.current).toBeUndefined();
+    expect(screen.getByRole('menuitem', { name: /create workspace/i })).toBeTruthy();
+    expect(screen.queryByRole('menuitem', { name: 'Workspace settings' })).toBeNull();
   });
 
   test('a member workspace Home shows no files shared from other workspaces', async () => {
