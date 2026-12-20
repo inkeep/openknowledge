@@ -931,9 +931,9 @@ describe('Brain details for a viewer', () => {
     const valueBox = copyValue.getBoundingClientRect();
     expect(valueBox.left).toBeGreaterThanOrEqual(detailsBox.left);
     expect(valueBox.right).toBeLessThanOrEqual(detailsBox.right);
-    const truncation = copyValue.querySelector<HTMLElement>('span[dir="rtl"]');
-    if (truncation === null) throw new Error('the viewer URL value is missing its truncation span');
-    expect(truncation.scrollWidth).toBeGreaterThan(truncation.clientWidth);
+    const scrollArea = copyValue.querySelector<HTMLElement>('[data-settings-url]');
+    if (scrollArea === null) throw new Error('the viewer URL value is missing its scroll area');
+    expect(scrollArea.scrollWidth).toBeGreaterThan(scrollArea.clientWidth);
     expect(value).toHaveAttribute(
       'title',
       `${HOST}/personal-974a9c22-69db-4786-9f82-03a8a94b6295/capacity-rerun-20260930-resident`,
@@ -961,9 +961,9 @@ describe('Brain addresses', () => {
     const valueBox = copyValue.getBoundingClientRect();
     expect(valueBox.left).toBeGreaterThanOrEqual(detailsBox.left);
     expect(valueBox.right).toBeLessThanOrEqual(detailsBox.right);
-    const truncation = copyValue.querySelector<HTMLElement>('span[dir="rtl"]');
-    if (truncation === null) throw new Error('the URL value is missing its truncation span');
-    expect(truncation.scrollWidth).toBeGreaterThan(truncation.clientWidth);
+    const scrollArea = copyValue.querySelector<HTMLElement>('[data-settings-url]');
+    if (scrollArea === null) throw new Error('the URL value is missing its scroll area');
+    expect(scrollArea.scrollWidth).toBeGreaterThan(scrollArea.clientWidth);
     expect(value).toHaveAttribute(
       'title',
       `${HOST}/personal-974a9c22-69db-4786-9f82-03a8a94b6295/capacity-rerun-20260930-resident`,

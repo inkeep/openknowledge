@@ -1,6 +1,21 @@
 import { CLOUD_BASE_URL } from '@inkeep/openknowledge-core/constants/product';
 import { CopyValue } from '@/components/copy/CopyValue';
 
+const URL_SCROLL_CLASS = [
+  'scroll-fade-mask-x block overflow-x-auto overflow-y-hidden whitespace-nowrap',
+  'focus-visible:outline-hidden',
+  '[&::-webkit-scrollbar]:h-[3px] [&::-webkit-scrollbar-thumb]:rounded-full',
+  '[&::-webkit-scrollbar-thumb]:bg-transparent [&::-webkit-scrollbar-track]:bg-transparent',
+  'hover:[&::-webkit-scrollbar-thumb]:bg-muted-foreground/30',
+  'focus-visible:[&::-webkit-scrollbar-thumb]:bg-muted-foreground/30',
+  'dark:hover:[&::-webkit-scrollbar-thumb]:bg-muted-foreground/50',
+  'dark:focus-visible:[&::-webkit-scrollbar-thumb]:bg-muted-foreground/50',
+  'supports-[not_selector(::-webkit-scrollbar)]:[scrollbar-width:thin]',
+].join(' ');
+
+const URL_FOCUS_RING_CLASS =
+  'block has-focus-visible:outline-2 has-focus-visible:-outline-offset-2 has-focus-visible:outline-ring';
+
 export function SettingsUrlValue({
   path,
   copyLabel,
@@ -14,14 +29,22 @@ export function SettingsUrlValue({
   const { host, protocol } = new URL(origin);
   return (
     <CopyValue text={`${origin}/${name}`} label={copyLabel} size="icon-sm">
-      <span dir="rtl" className="block truncate">
-        <span dir="ltr" className="sr-only" translate="no">
-          {`${protocol}//`}
+      <span className={URL_FOCUS_RING_CLASS}>
+        <span
+          dir="ltr"
+          data-settings-url=""
+          // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- keyboard-focusable scroll container: a long URL scrolls sideways, and Safari leaves overflow:auto elements out of the tab order.
+          tabIndex={0}
+          className={URL_SCROLL_CLASS}
+        >
+          <span className="sr-only" translate="no">
+            {`${protocol}//`}
+          </span>
+          <bdi title={`${host}/${name}`} translate="no">
+            <span className="text-muted-foreground">{host}/</span>
+            <span>{name}</span>
+          </bdi>
         </span>
-        <bdi dir="ltr" title={`${host}/${name}`} translate="no">
-          <span className="text-muted-foreground">{host}/</span>
-          <span>{name}</span>
-        </bdi>
       </span>
     </CopyValue>
   );

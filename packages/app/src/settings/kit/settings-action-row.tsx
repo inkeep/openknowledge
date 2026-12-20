@@ -48,8 +48,15 @@ function ActionRowFrame({
 }) {
   const reveal = useSettingsRevealRef();
   return (
-    <div ref={reveal} className={`${SETTINGS_ROW_CLASS} has-[[data-status-below]]:pb-9`}>
-      <div className={SETTINGS_ROW_TEXT_CLASS}>{children}</div>
+    <div
+      ref={reveal}
+      className={`${SETTINGS_ROW_CLASS} group/settings-row has-[[data-status-below]]:pb-9 sm:has-[[data-settings-url]]:flex-wrap`}
+    >
+      <div
+        className={`${SETTINGS_ROW_TEXT_CLASS} group-has-[[data-settings-url]]/settings-row:basis-auto`}
+      >
+        {children}
+      </div>
       {action}
     </div>
   );
