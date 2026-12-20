@@ -576,18 +576,12 @@ describe('reapDetachedServers — reports what outlives the release bound, never
       const warnings = captureWarnings();
       expect(process.kill).toBe(boundary.send);
 
-      const sequence: string[] = [];
-      standIn.once('exit', () => {
-        sequence.push('server exited');
-      });
       let survivors: unknown;
       try {
-        const reaping = reapDetachedServers([root]).then((value) => {
-          sequence.push('reaper returned');
-          return value;
-        });
+        const reaping = reapDetachedServers([root]);
         standIn.stdin?.end();
         survivors = await reaping;
+        expect(probeErrorCode(standInPid)).toBe('ESRCH');
       } finally {
         standIn.stdin?.end();
       }
@@ -596,7 +590,6 @@ describe('reapDetachedServers — reports what outlives the release bound, never
       expect({
         standInLog: logLines(logPath),
         lockLeftOnDisk: existsSync(lockPath),
-        sequence,
         survivors,
         warningsNamingTheLock: warnings().filter(
           (line) => line.includes(lockPath) || mentionsPid(line, standInPid),
@@ -606,7 +599,6 @@ describe('reapDetachedServers — reports what outlives the release bound, never
       }).toEqual({
         standInLog: ['lifeline-closed'],
         lockLeftOnDisk: false,
-        sequence: ['server exited', 'reaper returned'],
         survivors: [],
         warningsNamingTheLock: [],
         refused: [],
