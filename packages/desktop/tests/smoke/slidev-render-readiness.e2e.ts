@@ -155,22 +155,55 @@ test.describe('Slidev renderer readiness smoke', () => {
       const presentation = app.waitForEvent('window', { timeout: 60_000 });
       await mainWindow.getByTestId('slides-toolbar-action').click();
       const slides = await presentation;
-      await expect(slides.getByText(marker)).toBeVisible({ timeout: 300_000 });
-      const deckOrigin = new URL(slides.url()).origin;
-      expect(deckOrigin).not.toBe(APP_SHELL_ORIGIN);
+      const deckMarker = slides.getByText(marker);
+      await expect(deckMarker).toBeVisible({ timeout: 300_000 });
+      expect(new URL(slides.url()).origin).not.toBe(APP_SHELL_ORIGIN);
+      const presentationId = await (await app.browserWindow(slides)).evaluate(
+        (window: Electron.BrowserWindow) => window.id,
+      );
       await expect
         .poll(
-          () =>
-            app.evaluate(
-              ({ BrowserWindow }, origin) =>
+          async () => {
+            const url = slides.url();
+            const markerVisible = !slides.isClosed() && (await deckMarker.isVisible());
+            const pageUrlUnchanged = slides.url() === url;
+            const windows = await app.evaluate(
+              ({ BrowserWindow }, { url, presentationId }) =>
                 BrowserWindow.getAllWindows()
-                  .filter((window) => window.webContents.getURL().startsWith(origin))
-                  .map((window) => window.isVisible()),
-              deckOrigin,
-            ),
+                  .map((window) => {
+                    const currentUrl = window.webContents.getURL();
+                    const parsed = URL.parse(currentUrl);
+                    return {
+                      id: window.id,
+                      managed:
+                        parsed !== null &&
+                        parsed.protocol === 'http:' &&
+                        parsed.hostname.endsWith('.preview.localhost'),
+                      urlMatches: currentUrl === url,
+                      loading: window.webContents.isLoadingMainFrame(),
+                      visible: window.isVisible(),
+                    };
+                  })
+                  .filter((window) => window.managed || window.id === presentationId),
+              { url, presentationId },
+            );
+            return { markerVisible, pageUrlUnchanged, windows };
+          },
           { timeout: 20_000, message: 'the rendered deck window did not become visible' },
         )
-        .toEqual([true]);
+        .toEqual({
+          markerVisible: true,
+          pageUrlUnchanged: true,
+          windows: [
+            {
+              id: presentationId,
+              managed: true,
+              urlMatches: true,
+              loading: false,
+              visible: true,
+            },
+          ],
+        });
       if (process.platform === 'linux') {
         await test.step('Ctrl+W closes the focused Slides window on Linux', async () => {
           const target = await app.browserWindow(slides);
