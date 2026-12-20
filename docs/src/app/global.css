@@ -118,6 +118,20 @@
   }
 }
 
+#nd-page .prose code:not(pre *, .not-prose *) {
+  overflow-wrap: break-word;
+}
+
+#nd-sidebar-mobile.invisible {
+  content-visibility: hidden;
+}
+
+@supports not (content-visibility: hidden) {
+  #nd-sidebar-mobile.invisible {
+    display: none;
+  }
+}
+
 [data-theme-toggle] svg {
   fill: none;
 }
