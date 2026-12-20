@@ -151,7 +151,7 @@ describe('GET /docs/<slug>.md (markdown route handler)', () => {
     onTestFinished,
   }) => {
     const dir = mkdtempSync(join(tmpdir(), 'changelog-route-'));
-    mkdirSync(join(dir, 'docs', '.next'), { recursive: true });
+    mkdirSync(join(dir, 'docs/.next'), { recursive: true });
     vi.resetModules();
     vi.spyOn(process, 'cwd').mockReturnValue(join(dir, 'docs'));
     vi.stubEnv('NODE_ENV', 'production');

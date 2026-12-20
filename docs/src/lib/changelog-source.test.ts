@@ -90,7 +90,7 @@ function buildWorkers({ onTestFinished }: { onTestFinished: (fn: () => void) => 
     vi.resetModules();
     rmSync(dir, { recursive: true });
   });
-  mkdirSync(join(dir, 'docs', '.next'), { recursive: true });
+  mkdirSync(join(dir, 'docs/.next'), { recursive: true });
   mkdirSync(join(dir, 'packages', 'cli'), { recursive: true });
   writeFileSync(join(dir, 'packages', 'cli', 'CHANGELOG.md'), '## 0.4.0\n\nFrozen.');
   vi.spyOn(process, 'cwd').mockReturnValue(join(dir, 'docs'));
