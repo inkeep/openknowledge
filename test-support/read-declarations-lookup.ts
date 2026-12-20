@@ -123,7 +123,11 @@ async function declarationFor(testPath: string): Promise<Declared | null> {
       ROUND_READS?: { test?: unknown; include?: unknown; exclude?: unknown; roots?: unknown };
     };
     const declared = loaded.ROUND_READS;
-    if (typeof declared?.test !== 'string' || resolve(dir, declared.test) !== testPath) continue;
+    if (
+      typeof declared?.test !== 'string' ||
+      resolve(dir, declared.test) !== testPath.replaceAll('/', sep)
+    )
+      continue;
     const { include = [], exclude = [], roots = [] } = declared;
     if (!isGlobList(include) || !isGlobList(exclude) || !isGlobList(roots)) {
       throw new Error(
