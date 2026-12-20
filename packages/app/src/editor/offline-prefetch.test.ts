@@ -282,6 +282,25 @@ test('a pass the pool has to put off runs again soon instead of counting as done
   expect(Object.keys(state.revisions).sort()).toEqual(['a', 'b']);
 });
 
+test('repeated deferrals slow down full listings until a document is saved', async () => {
+  const { state, stop } = harness({
+    pages: [page('open', 3), page('a', 2), page('b', 1)],
+    results: { open: 'skipped', a: 'deferred', b: 'deferred' },
+  });
+  stops.push(stop);
+
+  await vi.advanceTimersByTimeAsync(3_500);
+  expect(state.pageLoads).toBe(2);
+  expect(state.revisions).toEqual({});
+
+  state.results.a = 'cached';
+  await vi.advanceTimersByTimeAsync(1_000);
+  expect(state.revisions).toEqual({ a: 'epoch:2' });
+  state.results.b = 'cached';
+  await vi.advanceTimersByTimeAsync(1_000);
+  expect(state.revisions).toEqual({ a: 'epoch:2', b: 'epoch:1' });
+});
+
 test('stopping cancels the pending run', async () => {
   const { state, stop } = harness({ pages: [page('a', 1)] });
   stop();

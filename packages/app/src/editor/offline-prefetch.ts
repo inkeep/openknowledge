@@ -79,6 +79,7 @@ interface OfflinePrefetchOptions {
 
 const REVISIONS_KEY = 'prefetched-revisions';
 const START_DELAY_MS = 15_000;
+const MAX_DEFERRED_RETRY_MS = 2 * 60_000;
 const BETWEEN_DOCUMENTS_MS = 250;
 const RERUN_MS = 30 * 60_000;
 const CHANGE_DELAY_MS = 5_000;
@@ -113,6 +114,7 @@ export function startOfflinePrefetch(options: OfflinePrefetchOptions): () => voi
   const failedDocs = new Set<string>();
   const failedAssets = new Set<string>();
   let deferred = false;
+  let deferredRetryMs = options.startDelayMs;
   let everythingChanged = false;
   let changeTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -141,6 +143,7 @@ export function startOfflinePrefetch(options: OfflinePrefetchOptions): () => voi
       if (result === 'failed') failedDocs.add(page.documentPath);
       else failedDocs.delete(page.documentPath);
       if (result === 'cached') {
+        deferredRetryMs = options.startDelayMs;
         revisions[page.documentPath] = pageMarker(page);
         revisionsChanged = false;
         await options.writeRevisions({ ...revisions });
@@ -238,7 +241,13 @@ export function startOfflinePrefetch(options: OfflinePrefetchOptions): () => voi
     if (disposed) return;
     incomplete = outcome === 'incomplete';
     deferred = outcome === 'deferred';
-    schedule(deferred && pageVisible() ? options.startDelayMs : options.rerunMs);
+    if (deferred && pageVisible()) {
+      schedule(deferredRetryMs);
+      deferredRetryMs = Math.min(deferredRetryMs * 2, MAX_DEFERRED_RETRY_MS, options.rerunMs);
+    } else {
+      deferredRetryMs = options.startDelayMs;
+      schedule(options.rerunMs);
+    }
   };
 
   const armChangeRefresh = () => {
