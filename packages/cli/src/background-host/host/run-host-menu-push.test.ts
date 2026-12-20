@@ -1292,7 +1292,9 @@ test('a brain Cloud refuses as too old to sync is named in one pushed alert once
     timeout: MENU_PUSH_WAIT_MS,
   });
   expect(row(await menu.bar())).not.toHaveProperty('updateRequired');
-  expect((await menu.view()).folders).toMatchObject([{ folder: '~/active-account' }]);
+  expect((await menu.view()).folders).toMatchObject([
+    { folder: process.platform === 'win32' ? activeFolder : '~/active-account' },
+  ]);
   await vi.waitFor(
     async () => expect((await menu.view()).attention).toMatchObject({ tone: 'red' }),
     { timeout: redAfterMs + 4_000 },
