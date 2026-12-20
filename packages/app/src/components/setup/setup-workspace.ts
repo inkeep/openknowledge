@@ -480,6 +480,7 @@ export async function createSetupWorkspace(
     readonly teamName: string;
     readonly companyAccessDomain: string | null;
   },
+  idempotencyKey: string,
 ): Promise<CreateWorkspaceResult> {
   const offlineBeforeCall = isOffline();
   const companyAccessDomain = input.kind === 'team' ? input.companyAccessDomain : null;
@@ -487,8 +488,8 @@ export async function createSetupWorkspace(
     const created = await api.workspaces.create({
       body:
         input.kind === 'team'
-          ? { kind: 'team', name: input.teamName.trim() }
-          : { kind: 'personal' },
+          ? { kind: 'team', name: input.teamName.trim(), idempotencyKey }
+          : { kind: 'personal', idempotencyKey },
     });
     if (created.workspace.kind !== input.kind) return { ok: false, reason: 'unconfirmed' };
     return {
@@ -510,6 +511,7 @@ export async function createSetupWorkspace(
       if (reason === 'workspace_membership_limit') return { ok: false, reason: 'membership-limit' };
       if (reason === 'personal_workspace_limit')
         return { ok: false, reason: 'personal-workspace-limit' };
+      if (reason === 'idempotency_conflict') return { ok: false, reason: 'unconfirmed' };
     }
     if (failure.kind === 'invalid-request' && input.kind === 'team')
       return { ok: false, reason: 'invalid-name' };

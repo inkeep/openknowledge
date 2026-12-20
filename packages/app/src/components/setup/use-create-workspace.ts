@@ -42,6 +42,18 @@ export function useCreateWorkspace({
 }) {
   const personInput = useRef<HTMLInputElement>(null);
   const teamInput = useRef<HTMLInputElement>(null);
+  const creation = useRef<{ readonly workspace: string; readonly idempotencyKey: string } | null>(
+    null,
+  );
+  const creationKey = (input: { readonly kind: WorkspaceKind; readonly teamName: string }) => {
+    const workspace = JSON.stringify([
+      input.kind,
+      input.kind === 'team' ? input.teamName.trim() : '',
+    ]);
+    if (creation.current?.workspace !== workspace)
+      creation.current = { workspace, idempotencyKey: crypto.randomUUID() };
+    return creation.current.idempotencyKey;
+  };
 
   const submit = async () => {
     const submission = readCreateSubmission(form);
@@ -59,8 +71,9 @@ export function useCreateWorkspace({
       signIn();
       return;
     }
-    const result = await createSetupWorkspace(api, submission.input);
+    const result = await createSetupWorkspace(api, submission.input, creationKey(submission.input));
     if (result.ok) {
+      creation.current = null;
       if (submission.newsletter && offersNewsletter)
         await subscribeBeforeLeavingSetup(api, account.email);
       onCreated(result.workspace, submission.input.kind);

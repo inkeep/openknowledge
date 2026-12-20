@@ -896,6 +896,11 @@ const workspaceCreationDescriptionInput = DescriptionSchema.optional().meta({
   description: `Short summary of the workspace’s purpose. ${DESCRIPTION_TEXT_RULE} Omit or send \`""\` for none.`,
 });
 
+const workspaceCreationIdempotencyKey = IdempotencyKeySchema.optional().meta({
+  description:
+    'Send a UUID with your first request. Retry with the same UUID and the original body to get the workspace that request created, even at a workspace limit. Without a key, each request creates a new workspace.',
+});
+
 const workspaceCreationKindDescription =
   'Permanent workspace type. Only `team` supports membership invitations and company access.';
 
@@ -907,7 +912,7 @@ const createWorkspace = procedure(
     operationId: 'workspaces_create',
     summary: 'Create a workspace',
     description:
-      'Creates a workspace you own. `team` takes a `name`, assigns an `alias`, and supports members and company access; `personal` uses your account name. The workspace kind is permanent.',
+      'Creates a workspace you own. `team` takes a `name`, assigns an `alias`, and supports members and company access; `personal` uses your account name. The workspace kind is permanent. Pass `idempotencyKey` for safe retries. A retry with the same key answers `409` `IDEMPOTENCY_KEY_REUSED` when its body differs, or when the workspace that key created was deleted or you are no longer its member.',
     successStatus: 201,
   },
   {
@@ -920,7 +925,14 @@ const createWorkspace = procedure(
     effect: 'create',
   },
 )
-  .errors(causes('WORKSPACE_MEMBERSHIP_LIMIT', 'PERSONAL_WORKSPACE_LIMIT', 'CONCURRENT_OPERATION'))
+  .errors(
+    causes(
+      'WORKSPACE_MEMBERSHIP_LIMIT',
+      'PERSONAL_WORKSPACE_LIMIT',
+      'CONCURRENT_OPERATION',
+      'IDEMPOTENCY_KEY_REUSED',
+    ),
+  )
   .input(
     z.strictObject({
       body: z.discriminatedUnion('kind', [
@@ -928,6 +940,7 @@ const createWorkspace = procedure(
           .strictObject({
             kind: z.literal('personal').meta({ description: workspaceCreationKindDescription }),
             description: workspaceCreationDescriptionInput,
+            idempotencyKey: workspaceCreationIdempotencyKey,
           })
           .meta({
             id: 'PersonalWorkspaceCreation',
@@ -938,6 +951,7 @@ const createWorkspace = procedure(
             kind: z.literal('team').meta({ description: workspaceCreationKindDescription }),
             name: NameSchema.meta({ description: 'Display name of the Team workspace.' }),
             description: workspaceCreationDescriptionInput,
+            idempotencyKey: workspaceCreationIdempotencyKey,
           })
           .meta({
             id: 'TeamWorkspaceCreation',
@@ -948,7 +962,7 @@ const createWorkspace = procedure(
         .strictObject({
           includeUsage: booleanQuery.optional().meta({
             description:
-              'Includes storage usage and brain count with the initial plan limits. All three counts start at zero.',
+              'Includes storage usage and brain count with the plan limits, all zero for a new workspace. A keyed retry answers current counts and fails with `500` if billing is unavailable; omit it then.',
           }),
         })
         .optional(),

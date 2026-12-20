@@ -230,13 +230,23 @@ describe('creating a workspace answered 503 under a code this build does not kno
     });
   }
 
+  test('leaves a creation whose key the server already spent unconfirmed', async () => {
+    expect(
+      await createSetupWorkspace(
+        setupApi(() => publicApiError(409, 'IDEMPOTENCY_KEY_REUSED', 'IDEMPOTENCY_KEY_REUSED')),
+        { kind: 'personal', teamName: '', companyAccessDomain: null },
+        crypto.randomUUID(),
+      ),
+    ).toEqual({ ok: false, reason: 'unconfirmed' });
+  });
+
   test('leaves the creation unconfirmed', async () => {
     expect(
-      await createSetupWorkspace(setupApi(laterOutage), {
-        kind: 'team',
-        teamName: 'Acme',
-        companyAccessDomain: null,
-      }),
+      await createSetupWorkspace(
+        setupApi(laterOutage),
+        { kind: 'team', teamName: 'Acme', companyAccessDomain: null },
+        crypto.randomUUID(),
+      ),
     ).toEqual({ ok: false, reason: 'unconfirmed' });
   });
 
@@ -252,11 +262,11 @@ describe('creating a workspace answered 503 under a code this build does not kno
             { status: 201 },
           ),
     );
-    const created = await createSetupWorkspace(api, {
-      kind: 'team',
-      teamName: 'Acme',
-      companyAccessDomain: 'acme.test',
-    });
+    const created = await createSetupWorkspace(
+      api,
+      { kind: 'team', teamName: 'Acme', companyAccessDomain: 'acme.test' },
+      crypto.randomUUID(),
+    );
     expect(created).toMatchObject({
       ok: true,
       workspace: { companyAccess: { kind: 'unconfirmed', domain: 'acme.test' } },

@@ -3787,6 +3787,11 @@
             "description": "Short summary of the workspace’s purpose. One trimmed line without controls, bidi controls, `U+200B`, `U+FEFF` or stray tag characters; joined emoji and flags are allowed. Omit or send `\"\"` for none.",
             "type": "string",
             "maxLength": 300
+          },
+          "idempotencyKey": {
+            "description": "Send a UUID with your first request. Retry with the same UUID and the original body to get the workspace that request created, even at a workspace limit. Without a key, each request creates a new workspace.",
+            "type": "string",
+            "format": "uuid"
           }
         },
         "required": ["kind"],
@@ -3811,6 +3816,11 @@
             "description": "Short summary of the workspace’s purpose. One trimmed line without controls, bidi controls, `U+200B`, `U+FEFF` or stray tag characters; joined emoji and flags are allowed. Omit or send `\"\"` for none.",
             "type": "string",
             "maxLength": 300
+          },
+          "idempotencyKey": {
+            "description": "Send a UUID with your first request. Retry with the same UUID and the original body to get the workspace that request created, even at a workspace limit. Without a key, each request creates a new workspace.",
+            "type": "string",
+            "format": "uuid"
           }
         },
         "required": ["kind", "name"],
@@ -33716,14 +33726,14 @@
       "post": {
         "operationId": "workspaces_create",
         "summary": "Create a workspace",
-        "description": "Creates a workspace you own. `team` takes a `name`, assigns an `alias`, and supports members and company access; `personal` uses your account name. The workspace kind is permanent.\n\n### Required permissions\n\nRequires a signed-in account.",
+        "description": "Creates a workspace you own. `team` takes a `name`, assigns an `alias`, and supports members and company access; `personal` uses your account name. The workspace kind is permanent. Pass `idempotencyKey` for safe retries. A retry with the same key answers `409` `IDEMPOTENCY_KEY_REUSED` when its body differs, or when the workspace that key created was deleted or you are no longer its member.\n\n### Required permissions\n\nRequires a signed-in account.",
         "tags": ["workspaces"],
         "parameters": [
           {
             "in": "query",
             "name": "includeUsage",
             "schema": {
-              "description": "Includes storage usage and brain count with the initial plan limits. All three counts start at zero.",
+              "description": "Includes storage usage and brain count with the plan limits, all zero for a new workspace. A keyed retry answers current counts and fails with `500` if billing is unavailable; omit it then.",
               "type": "boolean"
             },
             "allowEmptyValue": true,
@@ -33796,11 +33806,13 @@
                           "properties": {
                             "code": {
                               "enum": [
+                                "IDEMPOTENCY_KEY_REUSED",
                                 "PERSONAL_WORKSPACE_LIMIT",
                                 "PRINCIPAL_MISMATCH",
                                 "WORKSPACE_MEMBERSHIP_LIMIT"
                               ],
                               "x-enumDescriptions": {
+                                "IDEMPOTENCY_KEY_REUSED": "The idempotency key was already used for a different request. Check whether the first request took effect before you send a new key. Retrying the same request does not help.",
                                 "PERSONAL_WORKSPACE_LIMIT": "You already have a Personal workspace. Each account can have one. Retrying the same request does not help.",
                                 "PRINCIPAL_MISMATCH": "The request expected a different account than the one its credential signs in. Sign in again as the expected account, or drop the expected-account header. Retrying the same request does not help.",
                                 "WORKSPACE_MEMBERSHIP_LIMIT": "You reached the most workspaces an account can belong to. Leave a workspace before joining another. Workspace Admins cannot raise this limit. Retrying the same request does not help."
@@ -33824,6 +33836,7 @@
                                 "enum": [
                                   "CONFLICT",
                                   "CONCURRENT_OPERATION",
+                                  "IDEMPOTENCY_KEY_REUSED",
                                   "PERSONAL_WORKSPACE_LIMIT",
                                   "PRINCIPAL_MISMATCH",
                                   "WORKSPACE_MEMBERSHIP_LIMIT"

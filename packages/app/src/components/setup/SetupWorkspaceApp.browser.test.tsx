@@ -477,6 +477,10 @@ async function unansweredApproval(): Promise<unknown> {
   return error;
 }
 
+const CREATION_KEY = expect.stringMatching(
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
+);
+
 function createRefusal(status: number, code: string, data?: unknown): Call {
   return async () => {
     throw await caught(
@@ -682,7 +686,9 @@ describe('SetupWorkspaceApp', () => {
         resolvedHref('/~/workspaces/w-personal?arrival=created'),
       ),
     );
-    expect(calls.create).toHaveBeenCalledWith({ body: { kind: 'personal' } });
+    expect(calls.create).toHaveBeenCalledWith({
+      body: { kind: 'personal', idempotencyKey: CREATION_KEY },
+    });
   });
 
   test('creates a personal workspace without fields and lands on Home with it shown', async () => {
@@ -695,7 +701,9 @@ describe('SetupWorkspaceApp', () => {
         resolvedHref('/~/workspaces/w-personal?arrival=created'),
       ),
     );
-    expect(calls.create).toHaveBeenCalledWith({ body: { kind: 'personal' } });
+    expect(calls.create).toHaveBeenCalledWith({
+      body: { kind: 'personal', idempotencyKey: CREATION_KEY },
+    });
     expect(screen.queryByRole('heading', { name: 'Invite teammates' })).toBeNull();
   });
 
@@ -927,7 +935,9 @@ describe('SetupWorkspaceApp', () => {
         await userEvent.click(await screen.findByRole('button', { name: 'Create workspace' }));
         await landsOnHome();
 
-        expect(calls.create.mock.calls).toEqual([[{ body: { kind: 'personal' } }]]);
+        expect(calls.create.mock.calls).toEqual([
+          [{ body: { kind: 'personal', idempotencyKey: CREATION_KEY } }],
+        ]);
         expect(calls.updateMe).not.toHaveBeenCalled();
         expect(submitSubscribe).not.toHaveBeenCalled();
       });
@@ -1449,7 +1459,11 @@ describe('SetupWorkspaceApp', () => {
       if (access === 'false') await userEvent.click(companyAccess());
       expect(companyAccess().getAttribute('aria-checked')).toBe(access);
       await create();
-      await waitFor(() => expect(calls.create).toHaveBeenCalledWith({ body: team }));
+      await waitFor(() =>
+        expect(calls.create).toHaveBeenCalledWith({
+          body: { ...team, idempotencyKey: CREATION_KEY },
+        }),
+      );
       return calls;
     }
 
@@ -1581,7 +1595,9 @@ describe('SetupWorkspaceApp', () => {
       expect(screen.getByTestId<HTMLButtonElement>('setup-create').disabled).toBe(true);
       await userEvent.click(name);
       await userEvent.keyboard('{Enter}');
-      expect(calls.create.mock.calls).toEqual([[{ body: team }]]);
+      expect(calls.create.mock.calls).toEqual([
+        [{ body: { ...team, idempotencyKey: CREATION_KEY } }],
+      ]);
     });
   });
 
@@ -2495,6 +2511,35 @@ describe('SetupWorkspaceApp', () => {
     expect(screen.getByTestId('setup-workspace-url').textContent).toBe(`${host}/sarahs-team`);
   });
 
+  test('sends Create again with the same idempotency key, and a new key once the name changes', async () => {
+    const refuse = createRefusal(503, 'SERVICE_UNAVAILABLE');
+    const calls = signedIn({
+      create: async (input) => {
+        if (calls.create.mock.calls.length < 3) return refuse(input);
+        return {
+          workspace: { id: 'w-team', kind: 'team', name: 'Acme Labs', alias: 'acme-labs' },
+          membershipState: 'applied',
+        };
+      },
+    });
+    renderSetup();
+    const name = await chooseTeam();
+    await userEvent.fill(name, 'Acme Research');
+    await create();
+    await screen.findByTestId('setup-create-error');
+    await create();
+    await waitFor(() => expect(calls.create).toHaveBeenCalledTimes(2));
+    await screen.findByTestId('setup-create-error');
+    await userEvent.fill(name, 'Acme Labs');
+    await create();
+    expect(await screen.findByRole('heading', { name: 'Invite teammates' })).toBeTruthy();
+
+    const keys = calls.create.mock.calls.map(([input]) => input.body.idempotencyKey);
+    expect(keys).toEqual([CREATION_KEY, CREATION_KEY, CREATION_KEY]);
+    expect(keys[1]).toBe(keys[0]);
+    expect(keys[2]).not.toBe(keys[0]);
+  });
+
   test('creates a team workspace with the typed name, then asks for teammates', async () => {
     const calls = signedIn();
     renderSetup();
@@ -2502,7 +2547,9 @@ describe('SetupWorkspaceApp', () => {
     await userEvent.fill(name, '  Acme Research ');
     await create();
     expect(await screen.findByRole('heading', { name: 'Invite teammates' })).toBeTruthy();
-    expect(calls.create).toHaveBeenCalledWith({ body: { kind: 'team', name: 'Acme Research' } });
+    expect(calls.create).toHaveBeenCalledWith({
+      body: { kind: 'team', name: 'Acme Research', idempotencyKey: CREATION_KEY },
+    });
     expect(calls.approveDomain).toHaveBeenCalledWith({
       workspaceId: 'w-team',
       domain: 'inkeep.test',
@@ -2533,7 +2580,9 @@ describe('SetupWorkspaceApp', () => {
     await userEvent.click(screen.getByRole('switch', { name: 'Let anyone at inkeep.test join' }));
     await create();
     await screen.findByRole('heading', { name: 'Invite teammates' });
-    expect(calls.create).toHaveBeenCalledWith({ body: { kind: 'team', name: 'inkeep' } });
+    expect(calls.create).toHaveBeenCalledWith({
+      body: { kind: 'team', name: 'inkeep', idempotencyKey: CREATION_KEY },
+    });
     expect(calls.approveDomain).not.toHaveBeenCalled();
     const step = screen.getByTestId('setup-invite-form').textContent;
     expect(step).toContain('Invite people to');
@@ -2846,7 +2895,9 @@ describe('SetupWorkspaceApp', () => {
     expect(screen.queryByTestId('setup-company-access')).toBeNull();
     await create();
     await screen.findByRole('heading', { name: 'Invite teammates' });
-    expect(calls.create).toHaveBeenCalledWith({ body: { kind: 'team', name } });
+    expect(calls.create).toHaveBeenCalledWith({
+      body: { kind: 'team', name, idempotencyKey: CREATION_KEY },
+    });
     expect(calls.approveDomain).not.toHaveBeenCalled();
   });
 
@@ -3533,7 +3584,9 @@ describe('SetupWorkspaceApp', () => {
         resolvedHref('/~/workspaces/w-personal?arrival=created'),
       ),
     );
-    expect(calls.create).toHaveBeenCalledWith({ body: { kind: 'personal' } });
+    expect(calls.create).toHaveBeenCalledWith({
+      body: { kind: 'personal', idempotencyKey: CREATION_KEY },
+    });
   });
 
   test('sets up a workspace, with no way back, when the list of your workspaces cannot be read', async () => {
@@ -3556,7 +3609,9 @@ describe('SetupWorkspaceApp', () => {
         resolvedHref('/~/workspaces/w-personal?arrival=created'),
       ),
     );
-    expect(calls.create).toHaveBeenCalledWith({ body: { kind: 'personal' } });
+    expect(calls.create).toHaveBeenCalledWith({
+      body: { kind: 'personal', idempotencyKey: CREATION_KEY },
+    });
   });
 
   test('sends a visitor to log-in when the list of their workspaces says the session ended', async () => {
