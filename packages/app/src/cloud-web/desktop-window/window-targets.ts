@@ -29,6 +29,7 @@ import { queryClient } from '@/lib/data/query-client';
 import { i18n } from '@/lib/i18n';
 import { warnPublicApiFailure } from '@/lib/public-api-failure';
 import { seedInitialDocHash } from '@/lib/single-file-initial-doc';
+import { requestUpdateCheck } from '@/lib/update-check-request';
 import { notificationWorkspacePath } from '@/notifications/inbox-entry-target';
 import { arriveAsNotice, openSharedFile, openShellPage } from '../brain-switch';
 import { nextNavigationStay } from '../navigation-stays';
@@ -174,7 +175,10 @@ export async function goToWindowTarget(
         name: i18n._(page.label),
         focus: 'heading',
         arrivalPath: path,
-        navigate: () => router.navigate({ to: path }),
+        navigate: () => {
+          if (target.checkForUpdates === true) requestUpdateCheck();
+          return router.navigate({ to: path });
+        },
       });
       return false;
     }
@@ -243,6 +247,7 @@ async function startLocationOf(
   switch (target.kind) {
     case 'settings': {
       if (target.section === undefined) await accountReady;
+      if (target.checkForUpdates === true) requestUpdateCheck();
       const page = settingsPageDestination(target.section ?? null, true, accountPageHost());
       return { href: page.path };
     }

@@ -4452,6 +4452,15 @@ msgstr "{docTitle}을(를) 열 수 있는 사람을 변경할 수 없습니다. 
 msgid "Couldn't change who has access. Try again."
 msgstr "접근 권한이 있는 사람을 변경할 수 없습니다. 다시 시도하세요."
 
+msgid "Couldn't check for updates because the update server took too long to respond."
+msgstr "업데이트 서버의 응답이 너무 오래 걸려 업데이트를 확인하지 못했습니다."
+
+msgid "Couldn't check for updates because this device is offline."
+msgstr "이 기기가 오프라인이라 업데이트를 확인하지 못했습니다."
+
+msgid "Couldn't check for updates."
+msgstr "업데이트를 확인하지 못했습니다."
+
 msgid "Couldn't check its subscription, so it can't be deleted right now. Try again later, or contact {supportEmail}."
 msgstr "구독을 확인할 수 없어 지금은 삭제할 수 없습니다. 나중에 다시 시도하거나 {supportEmail}에 문의하세요."
 
@@ -9716,6 +9725,9 @@ msgstr "{documentPath}에 미러 소스 블록이 없습니다"
 msgid "No Mirror Source name selected for <0>{src}</0>"
 msgstr "<0>{src}</0>에 선택한 미러 소스 이름 없음"
 
+msgid "No newer version was found."
+msgstr "새 버전을 찾지 못했습니다."
+
 msgid "No notifications yet."
 msgstr "아직 알림이 없습니다."
 
@@ -10662,6 +10674,9 @@ msgstr "OpenKnowledge가 Claude Code, Codex, Cursor도 대신 설정해 줄 수 
 msgid "OpenKnowledge can't access this file — check the permissions on it and its folder"
 msgstr "OpenKnowledge가 이 파일에 접근할 수 없습니다 — 파일과 폴더의 권한을 확인하세요"
 
+msgid "OpenKnowledge can't check again until it restarts. Quit and reopen it, then check again."
+msgstr "OpenKnowledge를 다시 시작해야 다시 확인할 수 있습니다. 종료했다가 다시 연 다음 다시 확인하세요."
+
 msgid "OpenKnowledge can't open a brain on this computer right now."
 msgstr "OpenKnowledge가 지금 이 컴퓨터에서 브레인을 열 수 없습니다."
 
@@ -10679,6 +10694,9 @@ msgstr "OpenKnowledge가 이 설정을 읽지 못했습니다. 잠시 후 다시
 
 msgid "OpenKnowledge couldn't check folder sync for this brain, so it can't be deleted right now. Restart OpenKnowledge and try again."
 msgstr "OpenKnowledge가 이 브레인의 폴더 동기화를 확인할 수 없어 지금은 삭제할 수 없습니다. OpenKnowledge를 다시 시작한 후 다시 시도하세요."
+
+msgid "OpenKnowledge couldn't confirm that the cloud can sync this folder safely. Folder sync checks again on its own."
+msgstr "클라우드에서 이 폴더를 안전하게 동기화할 수 있는지 OpenKnowledge가 확인하지 못했습니다. 폴더 동기화가 자동으로 다시 확인합니다."
 
 msgid "OpenKnowledge couldn’t confirm whether the folder was removed. Check its location and the {trash} before trying again."
 msgstr "OpenKnowledge가 폴더가 제거되었는지 확인할 수 없었습니다. 다시 시도하기 전에 폴더의 원래 위치와 {trash}을 확인하세요."
@@ -14236,6 +14254,9 @@ msgstr "{path}이(가) 링크로 바뀌어 동기화가 일시 중지되었습�
 msgid "Sync paused because many files in this folder were deleted or edited at once. Nothing syncs in either direction until you decide."
 msgstr "이 폴더의 파일이 한꺼번에 많이 삭제되거나 편집되어 동기화가 일시 중지되었습니다. 결정하기 전까지는 어느 방향으로도 동기화되지 않습니다."
 
+msgid "Sync paused for {names}"
+msgstr "{names} 동기화 일시 중지됨"
+
 msgid "Sync paused to apply the conflict choices you made. Nothing syncs in either direction until you decide."
 msgstr "선택한 충돌 해결 방식을 적용하기 위해 동기화가 일시 중지되었습니다. 결정하기 전까지는 어느 방향으로도 동기화되지 않습니다."
 
@@ -15192,6 +15213,9 @@ msgstr "스레드를 삭제할 수 없습니다. 다시 시도하세요."
 msgid "The totals above also count any brain you can't open."
 msgstr "위 합계에는 열 수 없는 브레인도 포함됩니다."
 
+msgid "The update couldn't be downloaded."
+msgstr "업데이트를 다운로드하지 못했습니다."
+
 msgid "The upload exceeds the size limits."
 msgstr "업로드가 크기 제한을 초과합니다."
 
@@ -15714,6 +15738,9 @@ msgstr "이 사본은 {brain}에서 온 것입니다."
 
 msgid "This copy is from {brain}. Open {brain} to save it as a new document."
 msgstr "이 사본은 {brain}에서 온 것입니다. 새 문서로 저장하려면 {brain}을(를) 여세요."
+
+msgid "This copy of OpenKnowledge can't update itself."
+msgstr "이 OpenKnowledge 사본은 스스로 업데이트할 수 없습니다."
 
 msgid "This deletes {path} from the cloud."
 msgstr "클라우드에서 {path}을(를) 삭제합니다."
@@ -17165,6 +17192,12 @@ msgstr "이 워크스페이스를 열려면 OpenKnowledge를 업데이트하세�
 msgid "Update OpenKnowledge to read a file change notice."
 msgstr "파일 변경 알림을 읽으려면 OpenKnowledge를 업데이트하세요."
 
+msgid "Update OpenKnowledge to resume syncing. Your changes are still on this computer."
+msgstr "동기화를 재개하려면 OpenKnowledge를 업데이트하세요. 변경 사항은 여전히 이 컴퓨터에 있습니다."
+
+msgid "Update OpenKnowledge to resume syncing. Your changes are still on this Mac."
+msgstr "동기화를 재개하려면 OpenKnowledge를 업데이트하세요. 변경 사항은 여전히 이 Mac에 있습니다."
+
 msgid "Update OpenKnowledge to see all sharing details."
 msgstr "모든 공유 세부 정보를 보려면 OpenKnowledge를 업데이트하세요."
 
@@ -17464,6 +17497,9 @@ msgstr "이메일 주소를 인증한 후 설정 › 멤버에서 켜세요."
 
 msgid "Version"
 msgstr "버전"
+
+msgid "Version {version} is available to download."
+msgstr "{version} 버전을 다운로드할 수 있습니다."
 
 msgid "Version {version} is ready"
 msgstr "버전 {version}이(가) 준비되었습니다"

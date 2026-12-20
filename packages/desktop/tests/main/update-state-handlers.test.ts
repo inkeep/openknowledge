@@ -18,6 +18,7 @@ interface Rig {
   saveResult: boolean;
   clearPendingCalls: number;
   updaterRunning: boolean;
+  pausedBrains: readonly string[];
   deps: UpdateStateHandlerDeps;
 }
 
@@ -34,6 +35,7 @@ function makeRig(overrides?: {
     saveResult: overrides?.saveResult ?? true,
     clearPendingCalls: 0,
     updaterRunning: overrides?.updaterRunning ?? true,
+    pausedBrains: [],
     deps: undefined as unknown as UpdateStateHandlerDeps,
   };
   rig.deps = {
@@ -53,6 +55,7 @@ function makeRig(overrides?: {
     getAppVersion: () => '0.83.0-beta.8',
     variant: DESKTOP_VARIANTS.beta,
     isUpdaterRunning: () => rig.updaterRunning,
+    brainsPausedForUpdate: () => rig.pausedBrains,
   };
   return rig;
 }
@@ -117,7 +120,18 @@ describe('applyStateQuery about info', () => {
       version: '0.83.0-beta.8',
       releaseNotesUrl: 'https://github.com/inkeep/openknowledge/releases/tag/v0.83.0-beta.8',
       updateChecks: 'available',
+      syncPausedForUpdate: [],
     });
+  });
+
+  test('names the brains whose sync waits for an update, as they are when asked', async () => {
+    const rig = makeRig();
+    rig.pausedBrains = ['Product Roadmap'];
+    expect((await applyStateQuery(rig.deps)).about.syncPausedForUpdate).toEqual([
+      'Product Roadmap',
+    ]);
+    rig.pausedBrains = [];
+    expect((await applyStateQuery(rig.deps)).about.syncPausedForUpdate).toEqual([]);
   });
 
   test('reports update checks unavailable until the updater has booted, then available', async () => {

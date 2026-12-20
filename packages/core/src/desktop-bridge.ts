@@ -898,6 +898,7 @@ export interface CloudFolderState {
   readonly startRetry?: CloudFolderStartRetry | null;
   readonly restartable?: boolean;
   readonly syncStateBackup?: string;
+  readonly updateRequired?: true;
 }
 
 export type CloudFolderStartRetry = 'waiting' | 'starting' | 'stopped';
@@ -2816,6 +2817,7 @@ export interface OkHeadBranchInfo {
 
 export interface OkUpdateDownloadedInfo {
   readonly version: string | null;
+  readonly relaunchEnded?: true;
 }
 
 export interface OkUpdateRelaunchingInfo {
@@ -2857,8 +2859,26 @@ export interface OkUpdateStuckHintInfo {
   readonly downloadUrl: string;
 }
 
-export interface OkUpdateManualCheckInfo {
-  readonly phase: 'started' | 'settled';
+export type OkUpdateCheckFailure =
+  | 'offline'
+  | 'timed-out'
+  | 'restart-needed'
+  | 'download-failed'
+  | 'other';
+
+export type OkUpdateCheckOutcome =
+  | { readonly kind: 'downloading'; readonly version: string; readonly percent?: number }
+  | { readonly kind: 'ready'; readonly version: string }
+  | { readonly kind: 'manual-download'; readonly version: string | null }
+  | { readonly kind: 'none-newer' }
+  | { readonly kind: 'failed'; readonly reason: OkUpdateCheckFailure };
+
+export type OkUpdateManualCheckInfo =
+  | { readonly phase: 'started' }
+  | { readonly phase: 'settled'; readonly outcome?: OkUpdateCheckOutcome };
+
+export interface OkUpdateCheckNowOptions {
+  readonly report?: 'page';
 }
 
 export interface OkAboutInfo {
@@ -2866,6 +2886,7 @@ export interface OkAboutInfo {
   readonly version: string;
   readonly releaseNotesUrl: string;
   readonly updateChecks: 'available' | 'unavailable' | 'not-applicable';
+  readonly syncPausedForUpdate: readonly string[];
 }
 
 export type OkThemeSource = 'system' | 'light' | 'dark';
@@ -3580,6 +3601,7 @@ export interface OkDesktopBridge {
   onWhatsNewDismissed(cb: (info: { readonly version: string }) => void): OkUnsubscribe;
   onUpdateStuckHint(cb: (info: OkUpdateStuckHintInfo) => void): OkUnsubscribe;
   onUpdateManualCheck(cb: (info: OkUpdateManualCheckInfo) => void): OkUnsubscribe;
+  onAboutChanged(cb: () => void): OkUnsubscribe;
   onDeepLink(cb: (evt: OkDeepLinkPayload) => void): OkUnsubscribe;
 
   onServerRestarted(cb: (info: OkServerRestartedInfo) => void): OkUnsubscribe;
@@ -3825,7 +3847,7 @@ export interface OkDesktopBridge {
 
   update: {
     relaunchNow(): Promise<OkUpdateRelaunchResult>;
-    checkNow(): Promise<void>;
+    checkNow(options?: OkUpdateCheckNowOptions): Promise<void>;
     dismissWhatsNew(version: string): Promise<void>;
     dismissDownloaded(version: string): Promise<void>;
   };

@@ -384,6 +384,7 @@ export {
   menuFolderSync,
 } from './status/model.ts';
 export { localStartProblem } from './status/text.ts';
+export { createMenuUpdateAlertClock } from './status/update-alert.ts';
 export {
   type MenuFolderRow,
   type MenuRow,

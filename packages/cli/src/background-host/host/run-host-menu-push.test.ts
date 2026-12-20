@@ -7,12 +7,12 @@ import {
   renameSync,
   writeFileSync,
 } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { DESKTOP_PRODUCTS } from '@inkeep/openknowledge-core';
 import type { MenuAttention, MenuBarReply, MenuLayout } from '@inkeep/openknowledge-core/server';
 import { SYNC_GRAY_AFTER_MS, SYNC_RED_AFTER_MS } from '@inkeep/openknowledge-core/sync-tone';
 import { openLocalBrain, recordImportedBrain } from '@inkeep/openknowledge-local-brain';
-import { afterEach, assert, beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, assert, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import {
   type HeldRead,
   heldRead,
@@ -266,6 +266,7 @@ async function connect(started: Host) {
       const { layout } = (await client.request('menu-bar', {})) as MenuBarReply;
       return { ...view, layout };
     },
+    bar: async () => (await client.request('menu-bar', {})) as MenuBarReply,
   };
 }
 
@@ -1233,4 +1234,100 @@ test('a folder change that a menu read sees first is pushed, and so is its warni
     stateSpy?.mockRestore();
     start.mockRestore();
   }
+}, 40_000);
+
+test('a brain Cloud refuses as too old to sync is named in one pushed alert once it has lasted, until the refusal clears', async () => {
+  const redAfterMs = 3_000;
+  const { folder, projectUrl } = await seedFolderBinding(
+    `${await closedLoopbackOrigin()}/brains/p-1`,
+  );
+  const activeFolder = join(dirname(folder), 'active-account');
+  let pauseReason: 'host-too-old' | null = 'host-too-old';
+  let refused = false;
+  const actualStart = hostSync.startHostSync;
+  const start = vi.spyOn(hostSync, 'startHostSync').mockImplementation((options) => {
+    const sync = actualStart(options);
+    const state = vi.spyOn(sync.manager, 'getState').mockImplementation(() => ({
+      projectUrl,
+      folder: activeFolder,
+      phase: 'paused',
+      pauseReason,
+      progress: null,
+      pending: 1,
+      stuck: [],
+      reachable: true,
+      unseen: 0,
+      activity: [],
+      lastError: null,
+      lastSyncedAt: null,
+      updatedAt: 1,
+      safety: {
+        bindingId: 'binding',
+        generation: 1,
+        phase: 'paused',
+        rescanRequired: false,
+        holds: [
+          {
+            kind: 'protocol-upgrade-required',
+            since: 1,
+            detail: { source: 'folder-sync', cause: 'client-outdated' },
+          },
+        ],
+      },
+      ...(refused ? { updateRequired: true } : {}),
+    }));
+    onTestFinished(() => state.mockRestore());
+    return sync;
+  });
+  onTestFinished(() => start.mockRestore());
+
+  const started = await startHost({
+    menuRedAfterMs: redAfterMs,
+    menuDiscoveryReuseMs: 60 * 60_000,
+  });
+  const menu = await connect(started);
+  const row = (reply: MenuBarReply) => reply.cloud.find(({ name }) => name === 'handbook');
+  await menu.view(true);
+  await vi.waitFor(async () => expect(row(await menu.bar())).toBeDefined(), {
+    timeout: MENU_PUSH_WAIT_MS,
+  });
+  expect(row(await menu.bar())).not.toHaveProperty('updateRequired');
+  expect((await menu.view()).folders).toMatchObject([{ folder: '~/active-account' }]);
+  await vi.waitFor(
+    async () => expect((await menu.view()).attention).toMatchObject({ tone: 'red' }),
+    { timeout: redAfterMs + 4_000 },
+  );
+
+  pauseReason = null;
+  refused = true;
+  const waiting = await menu.bar();
+  expect(row(waiting)).toMatchObject({ updateRequired: true });
+  expect(waiting).not.toHaveProperty('updateAlert');
+  let alerted = waiting;
+  let readAfter = viewPushes(menu.pushes);
+  await vi.waitFor(
+    async () => {
+      const pushed = viewPushes(menu.pushes);
+      expect(pushed).toBeGreaterThan(readAfter);
+      readAfter = pushed;
+      alerted = await menu.bar();
+      expect(alerted).toHaveProperty('updateAlert');
+    },
+    { timeout: MENU_PUSH_COALESCE_MS + redAfterMs + 4_000 },
+  );
+  expect(alerted.updateAlert).toEqual({
+    title: 'Sync paused for handbook',
+    body: expect.stringMatching(/^Update .+ to resume syncing\. Your changes are still on /),
+  });
+  expect(alerted.layout.items).toContainEqual(
+    expect.objectContaining({
+      note: 'Needed to keep syncing',
+      action: { kind: 'open-settings', section: 'about', checkForUpdates: true },
+    }),
+  );
+
+  refused = false;
+  const cleared = await menu.bar();
+  expect(cleared).not.toHaveProperty('updateAlert');
+  expect(row(cleared)).not.toHaveProperty('updateRequired');
 }, 40_000);

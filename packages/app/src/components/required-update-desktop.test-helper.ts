@@ -41,10 +41,12 @@ export function requiredUpdateDesktop(
           variant,
           updateEligibility: edition === 'oss' ? 'self-managed' : 'vendor',
           updateChecksAvailable: updateChecks === 'available',
+          syncPausedForUpdate: [],
         }),
       }),
     },
     onUpdateManualCheck: () => () => {},
+    onAboutChanged: () => () => {},
     update: { checkNow: async () => {} },
     shell: {
       openExternal: async (url: string) => {
@@ -57,6 +59,7 @@ export function requiredUpdateDesktop(
     | 'cliCommandName'
     | 'platform'
     | 'onUpdateManualCheck'
+    | 'onAboutChanged'
     | 'usesLegacyBetaInstallers'
   > & {
     config: Pick<OkDesktopBridge['config'], 'projectPath' | 'projectKind' | 'updateEligibility'>;

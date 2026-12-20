@@ -1,12 +1,25 @@
 import { Trans, useLingui } from '@lingui/react/macro';
 import { ArrowUpRight } from 'lucide-react';
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useEffectEvent, useId, useState } from 'react';
 import { ShellLoadError } from '@/cloud-web/ShellLoadError';
 import { Button } from '@/components/ui/base-button';
 import { buttonVariants } from '@/components/ui/button-variants';
 import { Spinner } from '@/components/ui/spinner';
+import { appDownloadUrl } from '@/lib/app-download-url';
 import { watchDesktopAbout } from '@/lib/desktop-about-watch';
-import type { OkAboutInfo, OkDesktopBridge } from '@/lib/desktop-bridge-types';
+import type {
+  OkAboutInfo,
+  OkDesktopBridge,
+  OkUpdateCheckNowOptions,
+} from '@/lib/desktop-bridge-types';
+import { hostPageUpdateOffer } from '@/lib/page-update-offer';
+import {
+  type UpdateCheckAnswer,
+  updateCheckAnswer,
+  useUpdateActivity,
+} from '@/lib/update-activity';
+import { takeUpdateCheckRequest, useUpdateCheckRequested } from '@/lib/update-check-request';
+import { useReadyUpdate } from '@/lib/update-notices-store';
 import { cn } from '@/lib/utils';
 import { useSettingNote } from '@/settings/kit/setting-rows';
 import {
@@ -16,7 +29,9 @@ import {
   SettingsReadOnlyRow,
   SettingsRowLabel,
 } from '@/settings/kit/settings-action-row';
+import { SettingsBrowserLink } from '@/settings/kit/settings-browser-link';
 import { SettingsStatusLine } from '@/settings/kit/settings-row';
+import { SETTINGS_ROW_DESCRIPTION_CLASS } from '@/settings/kit/settings-row-classes';
 import { settingRowWrite, useSavedCheck } from '@/settings/kit/settings-row-write';
 import { SettingsSectionForm } from '@/settings/kit/settings-section';
 import { SettingsSectionLayout } from '@/settings/kit/settings-section-layout';
@@ -26,6 +41,8 @@ import { useDesktopOperationWrite } from '@/settings/kit/use-desktop-operation-w
 import type { SettingChange } from '@/settings/root/setting-names';
 import { useSetting, useSettingsRead } from '@/settings/root/use-setting';
 import { useSettingsEntryText } from '@/settings/search/settings-search';
+import { SyncPausedForUpdateNotice, UpdateStepText } from './SyncPausedForUpdateNotice';
+import { answersCheck, offeredControls, syncPausedUpdateStep } from './sync-paused-update-step';
 
 interface AboutUpdatesProps {
   readonly bridge: OkDesktopBridge;
@@ -34,10 +51,24 @@ interface AboutUpdatesProps {
 export function AboutUpdatesSection(props: AboutUpdatesProps) {
   if (props.bridge.config?.updateEligibility !== 'self-managed')
     return <VendorUpdates {...props} />;
+  return <SelfManagedUpdates bridge={props.bridge} />;
+}
+
+function SelfManagedUpdates({ bridge }: Pick<AboutUpdatesProps, 'bridge'>) {
+  const [about, setAbout] = useState<OkAboutInfo | null>(null);
+  useEffect(
+    () => watchDesktopAbout(bridge, { logLabel: 'about-updates', onAbout: setAbout }),
+    [bridge],
+  );
   return (
     <SettingsSectionLayout entry="about.section" hideTitle>
+      <SyncPausedForUpdateNotice
+        brains={about?.syncPausedForUpdate ?? []}
+        bridge={bridge}
+        offer={null}
+      />
       <SettingsActionGroup>
-        <SettingsReadOnlyRow entry="about.version">v{props.bridge.appVersion}</SettingsReadOnlyRow>
+        <SettingsReadOnlyRow entry="about.version">v{bridge.appVersion}</SettingsReadOnlyRow>
         <SettingsReadOnlyRow entry="about.updates">
           <Trans>Rebuild from newer source and reopen the app</Trans>
         </SettingsReadOnlyRow>
@@ -50,7 +81,12 @@ function VendorUpdates({ bridge, open }: AboutUpdatesProps) {
   const title = useSettingsEntryText('about.section').label;
   const label = useSettingsEntryText('about.autoUpdate').label;
   const [about, setAbout] = useState<OkAboutInfo | null>(null);
-  const [checking, setChecking] = useState(false);
+  const [answer, setAnswer] = useState<UpdateCheckAnswer | null>(null);
+  const [answersOnPage, setAnswersOnPage] = useState(false);
+  const activity = useUpdateActivity();
+  const ready = useReadyUpdate();
+  const [shownReady, setShownReady] = useState(ready);
+  const checkRequested = useUpdateCheckRequested();
   const errorId = useId();
   const settings = useSettingsRead(['updates.mode']);
   const mode = useSetting('updates.mode', { setting: label, location: title, open });
@@ -58,21 +94,48 @@ function VendorUpdates({ bridge, open }: AboutUpdatesProps) {
   const note = useSettingNote('updates.mode', mode.entry, label, () =>
     write.commit({ kind: 'reset' }),
   );
-  const check = useDesktopOperationWrite<void, never>(async () => {
-    await bridge.update.checkNow();
-    return { kind: 'succeeded' };
-  });
+  const check = useDesktopOperationWrite<OkUpdateCheckNowOptions | undefined, never>(
+    async (options) => {
+      await bridge.update.checkNow(options);
+      return { kind: 'succeeded' };
+    },
+  );
   useEffect(
     () =>
       watchDesktopAbout(bridge, {
         logLabel: 'about-updates',
         onAbout: setAbout,
-        onManualCheck: ({ phase }) => setChecking(phase === 'started'),
+        onManualCheck: (info) => setAnswer(updateCheckAnswer(info)),
       }),
     [bridge],
   );
   const paused = settings.unreadable.length > 0;
   const available = about?.updateChecks === 'available';
+  const pausedBrains = about?.syncPausedForUpdate ?? [];
+  const updateOffered = pausedBrains.length > 0;
+  const checking = activity.check?.kind === 'checking';
+  const newlyReady = ready !== shownReady;
+  if (newlyReady) setShownReady(ready);
+  if (ready !== null && answer !== null && (newlyReady || answer.kind === 'ready')) setAnswer(null);
+  const step = syncPausedUpdateStep({ activity, ready, answer, available });
+  const rowAnswers = answersOnPage && !updateOffered && activity.relaunch === null;
+  const rowAnswer = rowAnswers && answersCheck(step) ? step : null;
+  const rowControls = rowAnswer === null ? null : offeredControls(rowAnswer);
+  const startCheck = () => {
+    if (checking) return;
+    setAnswersOnPage(updateOffered);
+    check.commit(updateOffered ? { report: 'page' } : undefined);
+  };
+  const followCheckRequest = useEffectEvent(() => {
+    if (!takeUpdateCheckRequest()) return;
+    setAnswersOnPage(true);
+    if (ready === null && !checking) check.commit({ report: 'page' });
+  });
+  const canFollowRequest = checkRequested && (available || ready !== null);
+  useEffect(() => {
+    if (canFollowRequest) followCheckRequest();
+  }, [canFollowRequest]);
+  useEffect(() => (updateOffered ? hostPageUpdateOffer() : undefined), [updateOffered]);
   return (
     <SettingsSectionForm
       entry="about.section"
@@ -81,6 +144,11 @@ function VendorUpdates({ bridge, open }: AboutUpdatesProps) {
       open={open}
       values={{ automatic: mode.value === 'automatic' }}
     >
+      <SyncPausedForUpdateNotice
+        brains={pausedBrains}
+        bridge={bridge}
+        offer={{ step, check: startCheck }}
+      />
       {available && <UnreadableSettingsNotice unreadable={settings.unreadable} />}
       <SettingsActionGroup>
         <SettingsActionRow
@@ -119,9 +187,7 @@ function VendorUpdates({ bridge, open }: AboutUpdatesProps) {
                   // oxlint-disable-next-line shadcn/no-restyle -- Button only dims native disabled controls. This busy action stays focusable.
                   className="aria-disabled:opacity-50"
                   aria-describedby={errorId}
-                  onClick={() => {
-                    if (!checking) check.commit();
-                  }}
+                  onClick={startCheck}
                 >
                   {checking ? (
                     <>
@@ -136,6 +202,16 @@ function VendorUpdates({ bridge, open }: AboutUpdatesProps) {
                     </span>
                   )}
                 </Button>
+                {rowAnswer?.kind === 'relaunch' ? (
+                  <Button variant="outline-mono" size="sm" onClick={rowAnswer.relaunch}>
+                    <Trans>Relaunch</Trans>
+                  </Button>
+                ) : null}
+                {rowControls === 'link' || rowControls === 'button-and-link' ? (
+                  <SettingsBrowserLink href={appDownloadUrl(bridge)} variant="outline-mono">
+                    <Trans>Download</Trans>
+                  </SettingsBrowserLink>
+                ) : null}
                 <SettingsStatusLine
                   id={errorId}
                   status={typeof check.status === 'object' ? check.status : 'idle'}
@@ -146,6 +222,11 @@ function VendorUpdates({ bridge, open }: AboutUpdatesProps) {
             <SettingsRowLabel
               description={available ? undefined : t`Automatic updates are not available right now`}
             />
+            {updateOffered ? null : (
+              <span role="status" className={cn(SETTINGS_ROW_DESCRIPTION_CLASS, 'empty:sr-only')}>
+                {rowAnswer === null ? null : <UpdateStepText step={rowAnswer} />}
+              </span>
+            )}
           </SettingsActionRow>
         )}
         {available && mode.answeredEntry !== undefined && (

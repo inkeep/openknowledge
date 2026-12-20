@@ -4,6 +4,7 @@ public enum SharedCopy {
   public static let quitTryAgain = "Try again."
   public static let quitPostponed = "Folder sync has an edit it can’t save yet. Quit again once it’s saved. If it stays unsaved, check disk space and folder permissions."
   public static let activeNow = "active now"
+  public static let viewUpdate = "View update"
 
   public static func quitFailedTitle(product: String) -> String {
     "Couldn’t quit \(product)"

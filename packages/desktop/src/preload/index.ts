@@ -69,6 +69,7 @@ import type {
   OkPtyExit,
   OkPtyNotice,
   OkServerRestartedInfo,
+  OkUpdateCheckNowOptions,
   OkUpdateDownloadedInfo,
   OkUpdateDownloadProgressInfo,
   OkUpdateFetchingLatestInfo,
@@ -507,6 +508,12 @@ const bridge: Omit<OkDesktopBridge, 'windowKind'> = {
     const listener = (_event: IpcRendererEvent, info: OkUpdateManualCheckInfo) => cb(info);
     ipcRenderer.on('ok:update:manual-check', listener);
     return () => ipcRenderer.removeListener('ok:update:manual-check', listener);
+  },
+
+  onAboutChanged(cb: () => void) {
+    const listener = () => cb();
+    ipcRenderer.on('ok:about:changed', listener);
+    return () => ipcRenderer.removeListener('ok:about:changed', listener);
   },
 
   onDeepLink(cb: (evt: OkDeepLinkPayload) => void) {
@@ -1426,8 +1433,8 @@ const bridge: Omit<OkDesktopBridge, 'windowKind'> = {
       const { kind: _kind, ...outcome } = result;
       return outcome;
     },
-    checkNow: async () => {
-      await dispatchUpdate({ kind: 'check-now' });
+    checkNow: async (options?: OkUpdateCheckNowOptions) => {
+      await dispatchUpdate({ kind: 'check-now', ...options });
     },
     dismissWhatsNew: async (version: string) => {
       await dispatchUpdate({ kind: 'whats-new-dismiss', version });

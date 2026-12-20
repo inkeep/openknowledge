@@ -12,6 +12,7 @@ export interface UpdateStateHandlerDeps {
   variant: { readonly productName: string };
   updateEligibility?: 'vendor' | 'self-managed';
   isUpdaterRunning: () => boolean;
+  brainsPausedForUpdate: () => readonly string[];
 }
 
 export async function applyResetIncompatible(deps: UpdateStateHandlerDeps): Promise<undefined> {
@@ -37,6 +38,7 @@ export async function applyStateQuery(
       variant: deps.variant,
       updateEligibility: deps.updateEligibility,
       updateChecksAvailable: deps.updateEligibility !== 'self-managed' && deps.isUpdaterRunning(),
+      syncPausedForUpdate: deps.brainsPausedForUpdate(),
     }),
   };
 }

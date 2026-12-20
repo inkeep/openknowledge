@@ -23,6 +23,7 @@ const CLOUD_ABOUT = {
   version: '0.89.7-cloud.14000',
   releaseNotesUrl: 'https://example.test/notes',
   updateChecks: 'available',
+  syncPausedForUpdate: [],
 } as const;
 
 afterEach(async () => {

@@ -273,6 +273,292 @@
       }
     }
   },
+  "updateReply": {
+    "local": [
+      {
+        "id": "notes",
+        "name": "notes",
+        "tone": "active"
+      },
+      {
+        "id": "research",
+        "name": "research",
+        "tone": "muted"
+      }
+    ],
+    "cloud": [
+      {
+        "id": "design",
+        "name": "Design",
+        "tone": "warning"
+      },
+      {
+        "id": "specs",
+        "name": "Specs",
+        "tone": "muted"
+      },
+      {
+        "id": "kb",
+        "name": "Team KB",
+        "tone": "warning",
+        "updateRequired": true
+      }
+    ],
+    "layout": {
+      "state": "needs-you",
+      "glyph": "red",
+      "need": "host-too-old",
+      "accessibilityLabel": "OpenKnowledge Cloud, needs you: update, and 1 more",
+      "items": [
+        {
+          "kind": "header",
+          "label": "OpenKnowledge Cloud",
+          "icon": null,
+          "tone": null,
+          "enabled": false,
+          "action": null,
+          "submenu": null
+        },
+        {
+          "kind": "separator"
+        },
+        {
+          "kind": "heading",
+          "label": "Problems"
+        },
+        {
+          "kind": "project",
+          "icon": "app",
+          "tone": "warning",
+          "name": "Update OpenKnowledge Cloud",
+          "note": "Needed to keep syncing",
+          "status": "",
+          "enabled": true,
+          "action": {
+            "kind": "open-settings",
+            "section": "about",
+            "checkForUpdates": true
+          },
+          "problem": true
+        },
+        {
+          "kind": "project",
+          "icon": "folder-pause",
+          "tone": "warning",
+          "name": "Design",
+          "note": "Sync paused",
+          "status": "",
+          "enabled": true,
+          "action": {
+            "kind": "open-link",
+            "link": "openknowledge-cloud://open?brain=https%3A%2F%2Fapp.openknowledge.example%2Fbrains%2Fb-design&show=folder-sync"
+          },
+          "problem": true
+        },
+        {
+          "kind": "separator"
+        },
+        {
+          "kind": "heading",
+          "label": "Brains",
+          "submenu": "projects"
+        },
+        {
+          "kind": "project",
+          "name": "notes",
+          "status": "",
+          "enabled": true,
+          "action": {
+            "kind": "open-link",
+            "link": "openknowledge-cloud://open?brain=%2FUsers%2Fme%2Fnotes"
+          },
+          "note": "",
+          "toolTip": "~/notes",
+          "icon": "folder",
+          "tone": null
+        },
+        {
+          "kind": "project",
+          "name": "Team KB",
+          "status": "",
+          "enabled": true,
+          "action": {
+            "kind": "open-link",
+            "link": "openknowledge-cloud://open?brain=https%3A%2F%2Fapp.openknowledge.example%2Fbrains%2Fb-kb"
+          },
+          "note": "",
+          "toolTip": "~/kb",
+          "icon": "cloud-sync",
+          "tone": null
+        },
+        {
+          "kind": "project",
+          "name": "Specs",
+          "status": "",
+          "enabled": true,
+          "action": {
+            "kind": "open-link",
+            "link": "openknowledge-cloud://open?brain=https%3A%2F%2Fapp.openknowledge.example%2Fbrains%2Fb-specs"
+          },
+          "note": "",
+          "icon": "cloud",
+          "tone": null
+        },
+        {
+          "kind": "separator"
+        },
+        {
+          "kind": "heading",
+          "label": "Chats"
+        },
+        {
+          "kind": "agent",
+          "icon": "agent-claude",
+          "tone": "active",
+          "name": "Plan the Q3 launch",
+          "project": "Team KB",
+          "place": null,
+          "seen": "",
+          "lastSeen": 1792065580000,
+          "chatState": "working",
+          "pid": null,
+          "action": {
+            "kind": "open-link",
+            "link": "openknowledge-cloud://open?brain=https%3A%2F%2Fapp.openknowledge.example%2Fbrains%2Fb-kb&thread=t1"
+          }
+        },
+        {
+          "kind": "separator"
+        },
+        {
+          "kind": "action",
+          "label": "Open OpenKnowledge Cloud",
+          "icon": "app",
+          "tone": null,
+          "enabled": true,
+          "action": {
+            "kind": "open-app"
+          },
+          "submenu": null
+        },
+        {
+          "kind": "action",
+          "label": "Settings…",
+          "icon": "settings",
+          "tone": null,
+          "enabled": true,
+          "action": {
+            "kind": "open-settings",
+            "section": "background-process"
+          },
+          "submenu": null
+        },
+        {
+          "kind": "separator"
+        },
+        {
+          "kind": "action",
+          "label": "Quit OpenKnowledge Cloud",
+          "icon": "quit",
+          "tone": null,
+          "enabled": true,
+          "action": {
+            "kind": "quit"
+          },
+          "submenu": null
+        }
+      ],
+      "submenus": {
+        "projects": [
+          {
+            "kind": "heading",
+            "label": "On This Mac"
+          },
+          {
+            "kind": "project",
+            "name": "notes",
+            "status": "",
+            "enabled": true,
+            "action": {
+              "kind": "open-link",
+              "link": "openknowledge-cloud://open?brain=%2FUsers%2Fme%2Fnotes"
+            },
+            "note": "",
+            "toolTip": "~/notes",
+            "icon": "folder",
+            "tone": null
+          },
+          {
+            "kind": "project",
+            "name": "research",
+            "status": "",
+            "enabled": true,
+            "action": {
+              "kind": "open-link",
+              "link": "openknowledge-cloud://open?brain=%2FUsers%2Fme%2Fresearch"
+            },
+            "note": "",
+            "toolTip": "~/research",
+            "icon": "folder",
+            "tone": null
+          },
+          {
+            "kind": "project",
+            "name": "Design",
+            "status": "",
+            "enabled": true,
+            "action": {
+              "kind": "open-link",
+              "link": "openknowledge-cloud://open?brain=https%3A%2F%2Fapp.openknowledge.example%2Fbrains%2Fb-design"
+            },
+            "note": "",
+            "toolTip": "~/design",
+            "icon": "cloud-sync",
+            "tone": "warning"
+          },
+          {
+            "kind": "project",
+            "name": "Team KB",
+            "status": "",
+            "enabled": true,
+            "action": {
+              "kind": "open-link",
+              "link": "openknowledge-cloud://open?brain=https%3A%2F%2Fapp.openknowledge.example%2Fbrains%2Fb-kb"
+            },
+            "note": "",
+            "toolTip": "~/kb",
+            "icon": "cloud-sync",
+            "tone": null
+          },
+          {
+            "kind": "separator"
+          },
+          {
+            "kind": "heading",
+            "label": "Cloud"
+          },
+          {
+            "kind": "project",
+            "name": "Specs",
+            "status": "",
+            "enabled": true,
+            "action": {
+              "kind": "open-link",
+              "link": "openknowledge-cloud://open?brain=https%3A%2F%2Fapp.openknowledge.example%2Fbrains%2Fb-specs"
+            },
+            "note": "",
+            "icon": "cloud",
+            "tone": null
+          }
+        ],
+        "agents": []
+      }
+    },
+    "updateAlert": {
+      "title": "Sync paused for Team KB",
+      "body": "Update OpenKnowledge Cloud to resume syncing. Your changes are still on this Mac."
+    }
+  },
   "userHomeDirName": ".openknowledge-cloud",
   "parity": [
     {
@@ -10970,6 +11256,648 @@
                   "limitBytes": null
                 }
               ]
+            },
+            "link": "openknowledge-cloud://open?brain=https%3A%2F%2Fapp.openknowledge.example%2Fbrains%2Fb-kb"
+          }
+        ],
+        "openProjects": ["notes", "kb", "specs"]
+      }
+    },
+    {
+      "name": "update-required",
+      "state": "needs-you",
+      "layout": {
+        "state": "needs-you",
+        "glyph": "red",
+        "need": "host-too-old",
+        "accessibilityLabel": "OpenKnowledge Cloud, needs you: update, and 1 more",
+        "items": [
+          {
+            "kind": "header",
+            "label": "OpenKnowledge Cloud",
+            "icon": null,
+            "tone": null,
+            "enabled": false,
+            "action": null,
+            "submenu": null
+          },
+          {
+            "kind": "separator"
+          },
+          {
+            "kind": "heading",
+            "label": "Problems"
+          },
+          {
+            "kind": "project",
+            "icon": "app",
+            "tone": "warning",
+            "name": "Update OpenKnowledge Cloud",
+            "note": "Needed to keep syncing",
+            "status": "",
+            "enabled": true,
+            "action": {
+              "kind": "open-settings",
+              "section": "about",
+              "checkForUpdates": true
+            },
+            "problem": true
+          },
+          {
+            "kind": "project",
+            "icon": "folder-pause",
+            "tone": "warning",
+            "name": "Design",
+            "note": "Sync paused",
+            "status": "",
+            "enabled": true,
+            "action": {
+              "kind": "open-link",
+              "link": "openknowledge-cloud://open?brain=https%3A%2F%2Fapp.openknowledge.example%2Fbrains%2Fb-design&show=folder-sync"
+            },
+            "problem": true
+          },
+          {
+            "kind": "separator"
+          },
+          {
+            "kind": "heading",
+            "label": "Brains",
+            "submenu": "projects"
+          },
+          {
+            "kind": "project",
+            "name": "notes",
+            "status": "",
+            "enabled": true,
+            "action": {
+              "kind": "open-link",
+              "link": "openknowledge-cloud://open?brain=%2FUsers%2Fme%2Fnotes"
+            },
+            "note": "",
+            "toolTip": "~/notes",
+            "icon": "folder",
+            "tone": null
+          },
+          {
+            "kind": "project",
+            "name": "Team KB",
+            "status": "",
+            "enabled": true,
+            "action": {
+              "kind": "open-link",
+              "link": "openknowledge-cloud://open?brain=https%3A%2F%2Fapp.openknowledge.example%2Fbrains%2Fb-kb"
+            },
+            "note": "",
+            "toolTip": "~/kb",
+            "icon": "cloud-sync",
+            "tone": null
+          },
+          {
+            "kind": "project",
+            "name": "Specs",
+            "status": "",
+            "enabled": true,
+            "action": {
+              "kind": "open-link",
+              "link": "openknowledge-cloud://open?brain=https%3A%2F%2Fapp.openknowledge.example%2Fbrains%2Fb-specs"
+            },
+            "note": "",
+            "icon": "cloud",
+            "tone": null
+          },
+          {
+            "kind": "separator"
+          },
+          {
+            "kind": "heading",
+            "label": "Chats"
+          },
+          {
+            "kind": "agent",
+            "icon": "agent-claude",
+            "tone": "active",
+            "name": "Plan the Q3 launch",
+            "project": "Team KB",
+            "place": null,
+            "seen": "",
+            "lastSeen": 1792065580000,
+            "chatState": "working",
+            "pid": null,
+            "action": {
+              "kind": "open-link",
+              "link": "openknowledge-cloud://open?brain=https%3A%2F%2Fapp.openknowledge.example%2Fbrains%2Fb-kb&thread=t1"
+            }
+          },
+          {
+            "kind": "separator"
+          },
+          {
+            "kind": "action",
+            "label": "Open OpenKnowledge Cloud",
+            "icon": "app",
+            "tone": null,
+            "enabled": true,
+            "action": {
+              "kind": "open-app"
+            },
+            "submenu": null
+          },
+          {
+            "kind": "action",
+            "label": "Settings…",
+            "icon": "settings",
+            "tone": null,
+            "enabled": true,
+            "action": {
+              "kind": "open-settings",
+              "section": "background-process"
+            },
+            "submenu": null
+          },
+          {
+            "kind": "separator"
+          },
+          {
+            "kind": "action",
+            "label": "Quit OpenKnowledge Cloud",
+            "icon": "quit",
+            "tone": null,
+            "enabled": true,
+            "action": {
+              "kind": "quit"
+            },
+            "submenu": null
+          }
+        ],
+        "submenus": {
+          "projects": [
+            {
+              "kind": "heading",
+              "label": "On This Mac"
+            },
+            {
+              "kind": "project",
+              "name": "notes",
+              "status": "",
+              "enabled": true,
+              "action": {
+                "kind": "open-link",
+                "link": "openknowledge-cloud://open?brain=%2FUsers%2Fme%2Fnotes"
+              },
+              "note": "",
+              "toolTip": "~/notes",
+              "icon": "folder",
+              "tone": null
+            },
+            {
+              "kind": "project",
+              "name": "research",
+              "status": "",
+              "enabled": true,
+              "action": {
+                "kind": "open-link",
+                "link": "openknowledge-cloud://open?brain=%2FUsers%2Fme%2Fresearch"
+              },
+              "note": "",
+              "toolTip": "~/research",
+              "icon": "folder",
+              "tone": null
+            },
+            {
+              "kind": "project",
+              "name": "Design",
+              "status": "",
+              "enabled": true,
+              "action": {
+                "kind": "open-link",
+                "link": "openknowledge-cloud://open?brain=https%3A%2F%2Fapp.openknowledge.example%2Fbrains%2Fb-design"
+              },
+              "note": "",
+              "toolTip": "~/design",
+              "icon": "cloud-sync",
+              "tone": "warning"
+            },
+            {
+              "kind": "project",
+              "name": "Team KB",
+              "status": "",
+              "enabled": true,
+              "action": {
+                "kind": "open-link",
+                "link": "openknowledge-cloud://open?brain=https%3A%2F%2Fapp.openknowledge.example%2Fbrains%2Fb-kb"
+              },
+              "note": "",
+              "toolTip": "~/kb",
+              "icon": "cloud-sync",
+              "tone": null
+            },
+            {
+              "kind": "separator"
+            },
+            {
+              "kind": "heading",
+              "label": "Cloud"
+            },
+            {
+              "kind": "project",
+              "name": "Specs",
+              "status": "",
+              "enabled": true,
+              "action": {
+                "kind": "open-link",
+                "link": "openknowledge-cloud://open?brain=https%3A%2F%2Fapp.openknowledge.example%2Fbrains%2Fb-specs"
+              },
+              "note": "",
+              "icon": "cloud",
+              "tone": null
+            }
+          ],
+          "agents": []
+        }
+      },
+      "tray": [
+        {
+          "label": "OpenKnowledge Cloud",
+          "icon": null,
+          "tone": null,
+          "enabled": false,
+          "action": null,
+          "submenu": null
+        },
+        {
+          "separator": true
+        },
+        {
+          "label": "Problems",
+          "icon": null,
+          "tone": null,
+          "enabled": false,
+          "action": null,
+          "submenu": null
+        },
+        {
+          "label": "Update OpenKnowledge Cloud · Needed to keep syncing",
+          "icon": "app",
+          "tone": "warning",
+          "enabled": true,
+          "action": {
+            "kind": "open-settings",
+            "section": "about",
+            "checkForUpdates": true
+          },
+          "submenu": null
+        },
+        {
+          "label": "Design · Sync paused",
+          "icon": "folder-pause",
+          "tone": "warning",
+          "enabled": true,
+          "action": {
+            "kind": "open-link",
+            "link": "openknowledge-cloud://open?brain=https%3A%2F%2Fapp.openknowledge.example%2Fbrains%2Fb-design&show=folder-sync"
+          },
+          "submenu": null
+        },
+        {
+          "separator": true
+        },
+        {
+          "label": "Brains",
+          "icon": null,
+          "tone": null,
+          "enabled": true,
+          "action": null,
+          "submenu": [
+            {
+              "label": "On This Mac",
+              "icon": null,
+              "tone": null,
+              "enabled": false,
+              "action": null,
+              "submenu": null
+            },
+            {
+              "label": "notes",
+              "icon": "folder",
+              "tone": null,
+              "enabled": true,
+              "action": {
+                "kind": "open-link",
+                "link": "openknowledge-cloud://open?brain=%2FUsers%2Fme%2Fnotes"
+              },
+              "submenu": null
+            },
+            {
+              "label": "research",
+              "icon": "folder",
+              "tone": null,
+              "enabled": true,
+              "action": {
+                "kind": "open-link",
+                "link": "openknowledge-cloud://open?brain=%2FUsers%2Fme%2Fresearch"
+              },
+              "submenu": null
+            },
+            {
+              "label": "Design",
+              "icon": "cloud-sync",
+              "tone": "warning",
+              "enabled": true,
+              "action": {
+                "kind": "open-link",
+                "link": "openknowledge-cloud://open?brain=https%3A%2F%2Fapp.openknowledge.example%2Fbrains%2Fb-design"
+              },
+              "submenu": null
+            },
+            {
+              "label": "Team KB",
+              "icon": "cloud-sync",
+              "tone": null,
+              "enabled": true,
+              "action": {
+                "kind": "open-link",
+                "link": "openknowledge-cloud://open?brain=https%3A%2F%2Fapp.openknowledge.example%2Fbrains%2Fb-kb"
+              },
+              "submenu": null
+            },
+            {
+              "separator": true
+            },
+            {
+              "label": "Cloud",
+              "icon": null,
+              "tone": null,
+              "enabled": false,
+              "action": null,
+              "submenu": null
+            },
+            {
+              "label": "Specs",
+              "icon": "cloud",
+              "tone": null,
+              "enabled": true,
+              "action": {
+                "kind": "open-link",
+                "link": "openknowledge-cloud://open?brain=https%3A%2F%2Fapp.openknowledge.example%2Fbrains%2Fb-specs"
+              },
+              "submenu": null
+            }
+          ]
+        },
+        {
+          "label": "notes",
+          "icon": "folder",
+          "tone": null,
+          "enabled": true,
+          "action": {
+            "kind": "open-link",
+            "link": "openknowledge-cloud://open?brain=%2FUsers%2Fme%2Fnotes"
+          },
+          "submenu": null
+        },
+        {
+          "label": "Team KB",
+          "icon": "cloud-sync",
+          "tone": null,
+          "enabled": true,
+          "action": {
+            "kind": "open-link",
+            "link": "openknowledge-cloud://open?brain=https%3A%2F%2Fapp.openknowledge.example%2Fbrains%2Fb-kb"
+          },
+          "submenu": null
+        },
+        {
+          "label": "Specs",
+          "icon": "cloud",
+          "tone": null,
+          "enabled": true,
+          "action": {
+            "kind": "open-link",
+            "link": "openknowledge-cloud://open?brain=https%3A%2F%2Fapp.openknowledge.example%2Fbrains%2Fb-specs"
+          },
+          "submenu": null
+        },
+        {
+          "separator": true
+        },
+        {
+          "label": "Chats",
+          "icon": null,
+          "tone": null,
+          "enabled": false,
+          "action": null,
+          "submenu": null
+        },
+        {
+          "label": "Plan the Q3 launch · Team KB",
+          "icon": "agent-claude",
+          "tone": "active",
+          "enabled": true,
+          "action": {
+            "kind": "open-link",
+            "link": "openknowledge-cloud://open?brain=https%3A%2F%2Fapp.openknowledge.example%2Fbrains%2Fb-kb&thread=t1"
+          },
+          "submenu": null
+        },
+        {
+          "separator": true
+        },
+        {
+          "label": "Open OpenKnowledge Cloud",
+          "icon": "app",
+          "tone": null,
+          "enabled": true,
+          "action": {
+            "kind": "open-app"
+          },
+          "submenu": null
+        },
+        {
+          "label": "Settings…",
+          "icon": "settings",
+          "tone": null,
+          "enabled": true,
+          "action": {
+            "kind": "open-settings",
+            "section": "background-process"
+          },
+          "submenu": null
+        },
+        {
+          "separator": true
+        },
+        {
+          "label": "Quit OpenKnowledge Cloud",
+          "icon": "quit",
+          "tone": null,
+          "enabled": true,
+          "action": {
+            "kind": "quit"
+          },
+          "submenu": null
+        }
+      ],
+      "view": {
+        "product": "OpenKnowledge Cloud",
+        "attention": {
+          "tone": "red",
+          "needs": [
+            {
+              "kind": "host-too-old",
+              "folder": null
+            },
+            {
+              "kind": "sync-paused",
+              "folder": {
+                "id": "design",
+                "name": "Design"
+              }
+            }
+          ],
+          "offline": false
+        },
+        "mcp": {
+          "state": "ready",
+          "localUrl": "http://127.0.0.1:24819/mcp",
+          "port": 24819,
+          "agents": 2
+        },
+        "cloudMcpUrl": "https://app.openknowledge.example/mcp",
+        "summary": "MCP server ready · agents can use 5 brains · 3 active agents",
+        "machine": "this Mac",
+        "reach": "online",
+        "local": [
+          {
+            "id": "notes",
+            "name": "notes",
+            "detail": "~/notes",
+            "status": "In use",
+            "link": "openknowledge-cloud://open?brain=%2FUsers%2Fme%2Fnotes",
+            "serving": "running",
+            "tone": "active"
+          },
+          {
+            "id": "research",
+            "name": "research",
+            "detail": "~/research",
+            "status": "Ready",
+            "link": "openknowledge-cloud://open?brain=%2FUsers%2Fme%2Fresearch",
+            "serving": "idle",
+            "tone": "muted"
+          }
+        ],
+        "cloud": [
+          {
+            "id": "design",
+            "name": "Design",
+            "detail": "Folder ~/design",
+            "status": "Checking whether Cloud can sync this folder",
+            "tone": "warning",
+            "link": "openknowledge-cloud://open?brain=https%3A%2F%2Fapp.openknowledge.example%2Fbrains%2Fb-design",
+            "sync": {
+              "phase": "paused",
+              "pending": 0,
+              "lastSyncedAt": 1792065420000,
+              "pauseReason": null,
+              "holds": ["protocol-upgrade-required"]
+            },
+            "bound": true
+          },
+          {
+            "id": "specs",
+            "name": "Specs",
+            "detail": "Not on this Mac",
+            "status": "Cloud only",
+            "tone": "muted",
+            "link": "openknowledge-cloud://open?brain=https%3A%2F%2Fapp.openknowledge.example%2Fbrains%2Fb-specs",
+            "sync": null,
+            "bound": false
+          },
+          {
+            "id": "kb",
+            "name": "Team KB",
+            "detail": "Folder ~/kb",
+            "status": "Update OpenKnowledge to keep syncing",
+            "tone": "warning",
+            "link": "openknowledge-cloud://open?brain=https%3A%2F%2Fapp.openknowledge.example%2Fbrains%2Fb-kb",
+            "sync": {
+              "phase": "paused",
+              "pending": 0,
+              "lastSyncedAt": 1792065420000,
+              "pauseReason": null,
+              "holds": ["protocol-upgrade-required"],
+              "updateRequired": true
+            },
+            "bound": true
+          }
+        ],
+        "agents": [
+          {
+            "id": "claude",
+            "name": "Claude",
+            "clientName": "claude-code",
+            "seen": "active now",
+            "folder": "~/notes",
+            "pid": 4242,
+            "inApp": false,
+            "link": null,
+            "lastSeen": 1792065590000,
+            "chatState": null,
+            "projectName": "notes"
+          },
+          {
+            "id": "chat",
+            "name": "Plan the Q3 launch",
+            "clientName": "claude-code",
+            "seen": "active now",
+            "folder": "Team KB",
+            "pid": null,
+            "inApp": true,
+            "link": "openknowledge-cloud://open?brain=https%3A%2F%2Fapp.openknowledge.example%2Fbrains%2Fb-kb&thread=t1",
+            "lastSeen": 1792065580000,
+            "chatState": "working",
+            "projectName": "Team KB"
+          },
+          {
+            "id": "codex",
+            "name": "Codex",
+            "clientName": "codex-mcp-client",
+            "seen": "4 min ago",
+            "folder": "~/elsewhere",
+            "pid": 4343,
+            "inApp": false,
+            "link": null,
+            "lastSeen": 1792065360000,
+            "chatState": null,
+            "projectName": null
+          }
+        ],
+        "folders": [
+          {
+            "id": "design",
+            "name": "Design",
+            "folder": "~/design",
+            "sync": {
+              "phase": "paused",
+              "pending": 0,
+              "lastSyncedAt": 1792065420000,
+              "pauseReason": null,
+              "holds": ["protocol-upgrade-required"]
+            },
+            "link": "openknowledge-cloud://open?brain=https%3A%2F%2Fapp.openknowledge.example%2Fbrains%2Fb-design"
+          },
+          {
+            "id": "kb",
+            "name": "Team KB",
+            "folder": "~/kb",
+            "sync": {
+              "phase": "paused",
+              "pending": 0,
+              "lastSyncedAt": 1792065420000,
+              "pauseReason": null,
+              "holds": ["protocol-upgrade-required"],
+              "updateRequired": true
             },
             "link": "openknowledge-cloud://open?brain=https%3A%2F%2Fapp.openknowledge.example%2Fbrains%2Fb-kb"
           }

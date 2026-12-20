@@ -37,9 +37,15 @@ export function toastBBody(version: string): MessageDescriptor {
   return msg`Updated to version ${version}`;
 }
 
-function downloadingBody(version: string): MessageDescriptor {
+export function downloadingBody(version: string): MessageDescriptor {
   return msg`Downloading version ${version}`;
 }
+
+export const gettingLatestBody = msg`Getting the latest version…`;
+
+export const relaunchingBody = msg`Relaunching to update…`;
+
+export const relaunchingDescription = msg`Back in a few seconds.`;
 
 export function toastEBody(currentBuild: string): MessageDescriptor {
   return msg`Your settings and recent brains were saved by a newer build than this one (v${currentBuild}). Reset to defaults to continue.`;
@@ -70,10 +76,11 @@ export interface UpdateNotice {
   priority: number;
   dismissible?: boolean;
   persistent?: boolean;
-  readyToInstall?: boolean;
+  offerStep?: 'checking' | 'ready' | 'relaunching';
 }
 
 export interface ReadyUpdate {
+  version: string;
   relaunch: () => void;
 }
 
@@ -132,6 +139,15 @@ export function attachUpdateSubscribers(
   const downloadedNoticeId = 'update-downloaded';
   const noLongerPendingNoticeId = 'update-no-longer-pending';
   const manualCheckNoticeId = UPDATE_CHECKING_NOTICE_ID;
+  const relaunchingNotice: UpdateNotice = {
+    id: downloadedNoticeId,
+    body: relaunchingBody,
+    description: relaunchingDescription,
+    mood: 'sleep',
+    priority: PRIORITY_RELAUNCH_IN_PROGRESS,
+    dismissible: false,
+    offerStep: 'relaunching',
+  };
 
   const eligibleRecovery = (
     candidate: InstallFailureRecovery | undefined = manualRecovery,
@@ -142,7 +158,7 @@ export function attachUpdateSubscribers(
     const next = typeof version === 'string' ? version : null;
     downloadedVersion = version;
     if (was === next) return;
-    onReadyUpdate(next === null ? null : { relaunch: () => requestRelaunch(next) });
+    onReadyUpdate(next === null ? null : { version: next, relaunch: () => requestRelaunch(next) });
   };
 
   const dismissProgressNotice = (): void => {
@@ -166,7 +182,7 @@ export function attachUpdateSubscribers(
       description: msg`Relaunch to finish.`,
       mood: 'hop',
       priority: PRIORITY_UPDATE_DOWNLOADED,
-      readyToInstall: true,
+      offerStep: 'ready',
       onDismiss: () => {
         bridge.update.dismissDownloaded(version).catch((err: unknown) => {
           console.warn('[update-notice] dismissing the ready-to-install card failed', err);
@@ -219,14 +235,7 @@ export function attachUpdateSubscribers(
     relaunchPending = attempt;
     dismissNotice(`relaunch-error-${version}`);
     dismissNotice(attempt.recovery?.noticeId ?? `install-failed-${version}`);
-    addNotice({
-      id: downloadedNoticeId,
-      body: msg`Relaunching to update…`,
-      description: msg`Back in a few seconds.`,
-      mood: 'sleep',
-      priority: PRIORITY_RELAUNCH_IN_PROGRESS,
-      dismissible: false,
-    });
+    addNotice(relaunchingNotice);
     const failed = () => {
       const recovery = eligibleRecovery(attempt.recovery);
       const failedVersion = downloadedVersion ?? version;
@@ -300,14 +309,7 @@ export function attachUpdateSubscribers(
     bridge.onUpdateRelaunching(() => {
       gettingLatest = false;
       downloadingVersion = null;
-      addNotice({
-        id: downloadedNoticeId,
-        body: msg`Relaunching to update…`,
-        description: msg`Back in a few seconds.`,
-        mood: 'sleep',
-        priority: PRIORITY_RELAUNCH_IN_PROGRESS,
-        dismissible: false,
-      });
+      addNotice(relaunchingNotice);
     }),
   );
 
@@ -318,10 +320,11 @@ export function attachUpdateSubscribers(
       onDownloadProgress(null);
       addNotice({
         id: downloadedNoticeId,
-        body: msg`Getting the latest version…`,
+        body: gettingLatestBody,
         mood: 'look',
         priority: PRIORITY_RELAUNCH_IN_PROGRESS,
         dismissible: false,
+        offerStep: 'relaunching',
       });
     }),
   );
@@ -338,6 +341,7 @@ export function attachUpdateSubscribers(
         showsDownloadProgress: true,
         priority: PRIORITY_RELAUNCH_IN_PROGRESS,
         dismissible: false,
+        offerStep: 'relaunching',
       });
     }),
   );
@@ -485,6 +489,7 @@ export function attachUpdateSubscribers(
         body: msg`Checking for updates…`,
         mood: 'look',
         priority: PRIORITY_MANUAL_CHECK,
+        offerStep: 'checking',
         dismissible: false,
       });
       manualCheckAutoDismissTimer = setTimeout(() => {

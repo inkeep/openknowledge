@@ -4452,6 +4452,15 @@ msgstr "{docTitle} को कौन खोल सकता है, यह बद
 msgid "Couldn't change who has access. Try again."
 msgstr "पहुँच किसके पास है, यह नहीं बदला जा सका। फिर कोशिश करें।"
 
+msgid "Couldn't check for updates because the update server took too long to respond."
+msgstr "अपडेट सर्वर ने जवाब देने में बहुत समय लिया, इसलिए अपडेट नहीं देखे जा सके।"
+
+msgid "Couldn't check for updates because this device is offline."
+msgstr "यह डिवाइस ऑफ़लाइन है, इसलिए अपडेट नहीं देखे जा सके।"
+
+msgid "Couldn't check for updates."
+msgstr "अपडेट नहीं देखे जा सके।"
+
 msgid "Couldn't check its subscription, so it can't be deleted right now. Try again later, or contact {supportEmail}."
 msgstr "इसकी सदस्यता जाँची नहीं जा सकी, इसलिए इसे अभी हटाया नहीं जा सकता। बाद में फिर कोशिश करें, या {supportEmail} से संपर्क करें।"
 
@@ -9716,6 +9725,9 @@ msgstr "{documentPath} में कोई मिरर स्रोत ब्�
 msgid "No Mirror Source name selected for <0>{src}</0>"
 msgstr "<0>{src}</0> के लिए मिरर स्रोत का कोई नाम नहीं चुना गया"
 
+msgid "No newer version was found."
+msgstr "कोई नया संस्करण नहीं मिला।"
+
 msgid "No notifications yet."
 msgstr "अभी कोई सूचना नहीं।"
 
@@ -10662,6 +10674,9 @@ msgstr "OpenKnowledge आपके लिए Claude Code, Codex और Cursor �
 msgid "OpenKnowledge can't access this file — check the permissions on it and its folder"
 msgstr "OpenKnowledge इस फ़ाइल तक नहीं पहुँच सकता — इसकी और इसके फ़ोल्डर की अनुमतियाँ जाँचें"
 
+msgid "OpenKnowledge can't check again until it restarts. Quit and reopen it, then check again."
+msgstr "फिर से शुरू होने तक OpenKnowledge दोबारा जाँच नहीं कर सकता। इससे बाहर निकलें, इसे दोबारा खोलें और फिर से जाँचें।"
+
 msgid "OpenKnowledge can't open a brain on this computer right now."
 msgstr "OpenKnowledge अभी इस कंप्यूटर पर कोई ब्रेन नहीं खोल सकता।"
 
@@ -10679,6 +10694,9 @@ msgstr "OpenKnowledge ये सेटिंग नहीं पढ़ सका
 
 msgid "OpenKnowledge couldn't check folder sync for this brain, so it can't be deleted right now. Restart OpenKnowledge and try again."
 msgstr "OpenKnowledge इस ब्रेन का फ़ोल्डर सिंक जाँच नहीं सका, इसलिए इसे अभी हटाया नहीं जा सकता। OpenKnowledge फिर से शुरू करें और फिर कोशिश करें।"
+
+msgid "OpenKnowledge couldn't confirm that the cloud can sync this folder safely. Folder sync checks again on its own."
+msgstr "OpenKnowledge पुष्टि नहीं कर सका कि क्लाउड इस फ़ोल्डर को सुरक्षित रूप से सिंक कर सकता है। फ़ोल्डर सिंक अपने आप फिर से जाँच करता है।"
 
 msgid "OpenKnowledge couldn’t confirm whether the folder was removed. Check its location and the {trash} before trying again."
 msgstr "OpenKnowledge पुष्टि नहीं कर पाया कि फ़ोल्डर हटाया गया है या नहीं। फिर कोशिश करने से पहले उसकी जगह और {trash} की जाँच करें।"
@@ -14236,6 +14254,9 @@ msgstr "सिंक रुक गया है क्योंकि {path} ए
 msgid "Sync paused because many files in this folder were deleted or edited at once. Nothing syncs in either direction until you decide."
 msgstr "सिंक रुक गया है क्योंकि इस फ़ोल्डर में कई फ़ाइलें एक साथ हटाई या संपादित की गईं। आपके निर्णय तक किसी भी दिशा में कुछ सिंक नहीं होता।"
 
+msgid "Sync paused for {names}"
+msgstr "{names} का सिंक रुका हुआ है"
+
 msgid "Sync paused to apply the conflict choices you made. Nothing syncs in either direction until you decide."
 msgstr "आपके चुने टकराव के विकल्प लागू करने के लिए सिंक रोका गया है। आपके निर्णय तक किसी भी दिशा में कुछ सिंक नहीं होता।"
 
@@ -15192,6 +15213,9 @@ msgstr "थ्रेड मिटाया नहीं जा सका। फ�
 msgid "The totals above also count any brain you can't open."
 msgstr "ऊपर के कुल योग में ऐसा कोई भी ब्रेन गिना जाता है जिसे आप नहीं खोल सकते।"
 
+msgid "The update couldn't be downloaded."
+msgstr "अपडेट डाउनलोड नहीं हो सका।"
+
 msgid "The upload exceeds the size limits."
 msgstr "अपलोड आकार की सीमा से बड़ा है।"
 
@@ -15714,6 +15738,9 @@ msgstr "यह प्रति {brain} से है।"
 
 msgid "This copy is from {brain}. Open {brain} to save it as a new document."
 msgstr "यह प्रति {brain} से है। इसे नए दस्तावेज़ के रूप में सहेजने के लिए {brain} खोलें।"
+
+msgid "This copy of OpenKnowledge can't update itself."
+msgstr "OpenKnowledge की यह कॉपी खुद को अपडेट नहीं कर सकती।"
 
 msgid "This deletes {path} from the cloud."
 msgstr "इससे {path} क्लाउड से हट जाता है।"
@@ -17165,6 +17192,12 @@ msgstr "यह कार्यक्षेत्र खोलने के ल�
 msgid "Update OpenKnowledge to read a file change notice."
 msgstr "फ़ाइल में बदलाव की सूचना पढ़ने के लिए OpenKnowledge अपडेट करें।"
 
+msgid "Update OpenKnowledge to resume syncing. Your changes are still on this computer."
+msgstr "सिंक फिर से शुरू करने के लिए OpenKnowledge अपडेट करें। आपके बदलाव अब भी इस कंप्यूटर पर हैं।"
+
+msgid "Update OpenKnowledge to resume syncing. Your changes are still on this Mac."
+msgstr "सिंक फिर से शुरू करने के लिए OpenKnowledge अपडेट करें। आपके बदलाव अब भी इस Mac पर हैं।"
+
 msgid "Update OpenKnowledge to see all sharing details."
 msgstr "साझा करने की पूरी जानकारी देखने के लिए OpenKnowledge अपडेट करें।"
 
@@ -17464,6 +17497,9 @@ msgstr "अपना ईमेल पता सत्यापित करे�
 
 msgid "Version"
 msgstr "वर्शन"
+
+msgid "Version {version} is available to download."
+msgstr "संस्करण {version} डाउनलोड के लिए उपलब्ध है।"
 
 msgid "Version {version} is ready"
 msgstr "संस्करण {version} तैयार है"

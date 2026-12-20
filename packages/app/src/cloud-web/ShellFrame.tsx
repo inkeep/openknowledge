@@ -27,6 +27,7 @@ import { useAppUpdateRequired } from '@/lib/app-update-required';
 import { useAccountSessionEnded } from '@/lib/brain-session-ended';
 import { lazyWithPreload } from '@/lib/lazy-with-preload';
 import { subscribeLocalMenuAction } from '@/lib/local-menu-action-bus';
+import { usePageOffersUpdate } from '@/lib/page-update-offer';
 import { cn } from '@/lib/utils';
 import { useNotificationsLive } from '@/notifications/notification-queries';
 import { SettingsSearchProvider } from '@/settings/search/settings-search';
@@ -275,6 +276,7 @@ function ShellLayout({ desktopWindow }: { desktopWindow: boolean }) {
   const openSettingsPage = useOpenSettingsPage();
   const accountEnded = useAccountSessionEnded();
   const updateRequired = useAppUpdateRequired();
+  const pageOffersUpdate = usePageOffersUpdate();
   const sidebar = deriveShellSidebar({
     brain: brainSidebar,
     savedOpen,
@@ -387,7 +389,7 @@ function ShellLayout({ desktopWindow }: { desktopWindow: boolean }) {
                 <BrainSwitchFailureToast onFocusLost={focusContent} />
                 <UploadsStoppedToast />
                 <HeaderBannerArea onFocusLost={focusContent}>
-                  {updateRequired && (inSettings || !brainOpen) ? (
+                  {updateRequired && !pageOffersUpdate && (inSettings || !brainOpen) ? (
                     <AppUpdateRequiredBanner />
                   ) : null}
                   <ShellWindowBanners desktopWindow={desktopWindow} />

@@ -271,7 +271,7 @@ const HOLD_TEXT: Readonly<Record<string, string>> = {
   'outcome-checking':
     'A change was sent to the cloud and its result has not arrived. Sync waits until the result is known.',
   'protocol-upgrade-required':
-    'The cloud needs a newer version of OpenKnowledge to sync this folder.',
+    "OpenKnowledge couldn't confirm that the cloud can sync this folder safely. Folder sync checks again on its own.",
   'access-unavailable': 'The account that synced this folder cannot reach this brain right now.',
 };
 
@@ -416,6 +416,8 @@ function holdExplanation(hold: Hold, needsUpdate: boolean): string {
       : "This folder's sync setup needs attention. Sync stays paused to keep both sides unchanged. Check the reported cause before continuing.";
   }
   if (hold.kind === 'branch-mismatch') return branchHoldText(hold, needsUpdate);
+  if (folderSyncNeedsAppUpdate([hold]))
+    return 'The cloud needs a newer version of OpenKnowledge to sync this folder.';
   if (hold.kind !== 'git-unverified') return HOLD_TEXT[hold.kind] ?? 'Folder sync is paused.';
   const row = cloudFolderGitUnverifiedRows(hold)[0];
   return row === undefined

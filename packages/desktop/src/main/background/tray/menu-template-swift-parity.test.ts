@@ -130,6 +130,18 @@ test('a Git pause reads as the brain and why on one line in the tray', () => {
   expect(shape(items)).toContain('Team KB · On feat/redesign');
 });
 
+test('a required update names its reason beside it, and a brain paused for an unconfirmed reason is listed on its own', () => {
+  const { items, performed } = render('update-required');
+  expect(shape(items)).toEqual(
+    expect.arrayContaining([
+      'Update OpenKnowledge Cloud · Needed to keep syncing',
+      'Design · Sync paused',
+    ]),
+  );
+  press(items, 'Update OpenKnowledge Cloud · Needed to keep syncing');
+  expect(performed).toEqual([{ kind: 'open-settings', section: 'about', checkForUpdates: true }]);
+});
+
 describe('the tray derives every shared state from what core sends and writes', () => {
   test('every running state parses from the host view into the layout the menu bar is sent', () => {
     expect(fixture.parity.map((entry) => [entry.name, entry.state])).toEqual([
@@ -151,6 +163,7 @@ describe('the tray derives every shared state from what core sends and writes', 
       ['folder-missing', 'needs-you'],
       ['disk-full', 'needs-you'],
       ['storage-full', 'needs-you'],
+      ['update-required', 'needs-you'],
       ['syncing', 'quiet'],
       ['offline', 'offline'],
       ['signed-out', 'needs-you'],

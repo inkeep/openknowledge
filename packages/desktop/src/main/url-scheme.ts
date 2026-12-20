@@ -40,7 +40,7 @@ import {
   MENU_SETTINGS_SECTIONS,
   type MenuSettingsSection,
 } from '@inkeep/openknowledge-core/server';
-import type { BrainDestination } from '@inkeep/openknowledge-core/shell-bridge';
+import type { BrainDestination, WindowTarget } from '@inkeep/openknowledge-core/shell-bridge';
 import { hasControlCharacter } from '@inkeep/openknowledge-core/util/doc-name';
 import { isWindowsDriveRoot } from './windows-drive-root.ts';
 
@@ -217,12 +217,15 @@ function absoluteFilePath(file: string): string | null {
 const SCREEN_TARGETS = ['settings', 'report-bug', 'sign-in'] as const;
 export type ScreenTarget = (typeof SCREEN_TARGETS)[number];
 
-export type ScreenSection = MenuSettingsSection;
+type ScreenSection = MenuSettingsSection;
+
+export type SettingsTarget = Extract<WindowTarget, { readonly kind: 'settings' }>;
 
 interface ParsedScreenUrl {
   readonly host: 'screen';
   readonly name: ScreenTarget;
   readonly section?: ScreenSection;
+  readonly checkForUpdates?: true;
 }
 
 function isScreenTarget(value: string): value is ScreenTarget {
@@ -254,7 +257,10 @@ export function parseScreenUrl(
   if (!isScreenTarget(name)) return null;
 
   const section = parsed.searchParams.get('section');
-  return isScreenSection(section) ? { host: 'screen', name, section } : { host: 'screen', name };
+  if (!isScreenSection(section)) return { host: 'screen', name };
+  return section === 'about' && parsed.searchParams.get('check-for-updates') === '1'
+    ? { host: 'screen', name, section, checkForUpdates: true }
+    : { host: 'screen', name, section };
 }
 
 export const NEW_WINDOW_ARGUMENT = '--ok-new-window';
@@ -275,7 +281,7 @@ export type AppLink =
   | { readonly kind: 'cloud-page'; readonly server: CloudServer; readonly path: string }
   | { readonly kind: 'folder'; readonly folder: string; readonly destination?: BrainDestination }
   | { readonly kind: 'file'; readonly path: string }
-  | { readonly kind: 'settings'; readonly section?: ScreenSection }
+  | SettingsTarget
   | { readonly kind: 'report-bug' }
   | { readonly kind: 'sign-in' }
   | { readonly kind: 'agent-sign-in' }
@@ -356,11 +362,8 @@ export function parseAppLink(
   if (hasAppHost(input, APP_REVEAL_HOST, protocolScheme)) return { kind: 'reveal' };
   const screen = parseScreenUrl(input, protocolScheme);
   if (screen !== null) {
-    if (screen.name === 'report-bug') return { kind: 'report-bug' };
-    if (screen.name === 'sign-in') return { kind: 'sign-in' };
-    return screen.section === undefined
-      ? { kind: 'settings' }
-      : { kind: 'settings', section: screen.section };
+    const { name, host: _host, ...asked } = screen;
+    return name === 'settings' ? { kind: 'settings', ...asked } : { kind: name };
   }
   const file = parseOpenKnowledgeFileUrl(input, protocolScheme);
   if (file !== null) return { kind: 'file', path: file.file };

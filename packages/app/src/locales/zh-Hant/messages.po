@@ -4452,6 +4452,15 @@ msgstr "無法變更誰可以開啟 {docTitle}。請再試一次。"
 msgid "Couldn't change who has access. Try again."
 msgstr "無法變更存取權。請再試一次。"
 
+msgid "Couldn't check for updates because the update server took too long to respond."
+msgstr "更新伺服器回應時間過長，無法檢查更新。"
+
+msgid "Couldn't check for updates because this device is offline."
+msgstr "此裝置目前離線，無法檢查更新。"
+
+msgid "Couldn't check for updates."
+msgstr "無法檢查更新。"
+
 msgid "Couldn't check its subscription, so it can't be deleted right now. Try again later, or contact {supportEmail}."
 msgstr "無法檢查其訂閱，因此暫時無法刪除。請稍後再試，或聯絡 {supportEmail}。"
 
@@ -9716,6 +9725,9 @@ msgstr "{documentPath} 中沒有鏡像來源區塊"
 msgid "No Mirror Source name selected for <0>{src}</0>"
 msgstr "未為 <0>{src}</0> 選擇鏡像來源名稱"
 
+msgid "No newer version was found."
+msgstr "找不到較新的版本。"
+
 msgid "No notifications yet."
 msgstr "目前沒有通知。"
 
@@ -10662,6 +10674,9 @@ msgstr "OpenKnowledge 也可以幫你設定 Claude Code、Codex 和 Cursor。"
 msgid "OpenKnowledge can't access this file — check the permissions on it and its folder"
 msgstr "OpenKnowledge 無法存取該檔案 —— 請檢查它和它所在資料夾的權限"
 
+msgid "OpenKnowledge can't check again until it restarts. Quit and reopen it, then check again."
+msgstr "OpenKnowledge 需要重新啟動後才能再次檢查。請結束並重新開啟，然後重新檢查。"
+
 msgid "OpenKnowledge can't open a brain on this computer right now."
 msgstr "OpenKnowledge 目前無法在這部電腦上開啟大腦。"
 
@@ -10679,6 +10694,9 @@ msgstr "OpenKnowledge 無法讀取這些設定。請稍後再試。"
 
 msgid "OpenKnowledge couldn't check folder sync for this brain, so it can't be deleted right now. Restart OpenKnowledge and try again."
 msgstr "OpenKnowledge 無法檢查這個大腦的資料夾同步，因此現在無法刪除它。請重新啟動 OpenKnowledge 後再試一次。"
+
+msgid "OpenKnowledge couldn't confirm that the cloud can sync this folder safely. Folder sync checks again on its own."
+msgstr "OpenKnowledge 無法確認雲端能否安全地同步這個資料夾。資料夾同步會自動重新檢查。"
 
 msgid "OpenKnowledge couldn’t confirm whether the folder was removed. Check its location and the {trash} before trying again."
 msgstr "OpenKnowledge 無法確認資料夾是否已移除。請先查看資料夾的原本位置和{trash}，再試一次。"
@@ -14236,6 +14254,9 @@ msgstr "由於 {path} 變成了連結，同步已暫停。在你做出決定之�
 msgid "Sync paused because many files in this folder were deleted or edited at once. Nothing syncs in either direction until you decide."
 msgstr "由於這個資料夾中有大量檔案被同時刪除或編輯，同步已暫停。在你做出決定之前，雙向都不會同步任何內容。"
 
+msgid "Sync paused for {names}"
+msgstr "{names} 的同步已暫停"
+
 msgid "Sync paused to apply the conflict choices you made. Nothing syncs in either direction until you decide."
 msgstr "同步已暫停，以便套用你做出的衝突選擇。在你做出決定之前，雙向都不會同步任何內容。"
 
@@ -15192,6 +15213,9 @@ msgstr "無法刪除討論串。請再試一次。"
 msgid "The totals above also count any brain you can't open."
 msgstr "上方的總量也包括你無權開啟的任何大腦。"
 
+msgid "The update couldn't be downloaded."
+msgstr "無法下載更新。"
+
 msgid "The upload exceeds the size limits."
 msgstr "上傳內容超出大小限制。"
 
@@ -15714,6 +15738,9 @@ msgstr "此副本來自 {brain}。"
 
 msgid "This copy is from {brain}. Open {brain} to save it as a new document."
 msgstr "此副本來自 {brain}。開啟 {brain} 即可將其儲存為新文件。"
+
+msgid "This copy of OpenKnowledge can't update itself."
+msgstr "這份 OpenKnowledge 無法自行更新。"
 
 msgid "This deletes {path} from the cloud."
 msgstr "這會從雲端刪除 {path}。"
@@ -17165,6 +17192,12 @@ msgstr "請更新 OpenKnowledge 以開啟此工作區。"
 msgid "Update OpenKnowledge to read a file change notice."
 msgstr "請更新 OpenKnowledge 以查看檔案變更通知。"
 
+msgid "Update OpenKnowledge to resume syncing. Your changes are still on this computer."
+msgstr "更新 OpenKnowledge 以恢復同步。你的變更仍在這部電腦上。"
+
+msgid "Update OpenKnowledge to resume syncing. Your changes are still on this Mac."
+msgstr "更新 OpenKnowledge 以恢復同步。你的變更仍在這台 Mac 上。"
+
 msgid "Update OpenKnowledge to see all sharing details."
 msgstr "請更新 OpenKnowledge 以查看所有共享詳細資料。"
 
@@ -17464,6 +17497,9 @@ msgstr "請驗證你的電子郵件地址，然後在「設定 › 成員」中�
 
 msgid "Version"
 msgstr "版本"
+
+msgid "Version {version} is available to download."
+msgstr "{version} 版本可供下載。"
 
 msgid "Version {version} is ready"
 msgstr "版本 {version} 已就緒"

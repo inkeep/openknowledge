@@ -54,6 +54,7 @@ import {
   type CreateLocalBrainRequest,
   cloudMcpUrlFor,
   createMenuAttentionClock,
+  createMenuUpdateAlertClock,
   DELETE_LOCAL_BRAIN_REQUEST,
   ensureGatewayToken,
   ensurePrivateRunDir,
@@ -298,6 +299,11 @@ export function launchedBy(
   request: LaunchRequest | null,
 ): LaunchRequest['by'] {
   return request?.trigger === trigger ? request.by : undefined;
+}
+
+function earliest(instants: readonly (number | null)[]): number | null {
+  const known = instants.filter((instant) => instant !== null);
+  return known.length === 0 ? null : Math.min(...known);
 }
 
 export interface RunHostOptions {
@@ -1345,6 +1351,8 @@ export async function runBackgroundHost(
     changed: () => menuPushes?.changed(),
   });
   const attentionClock = createMenuAttentionClock(options.menuRedAfterMs);
+  const updateAlertClock = createMenuUpdateAlertClock(options.menuRedAfterMs);
+  const nextMenuChange = () => earliest([attentionClock.nextAt(), updateAlertClock.nextAt()]);
   const menuModel = (menuOpen: boolean, now = Date.now()) => {
     const snapshot = cloudMenu?.snapshot({ menuOpen });
     const children = new Map(supervisor.status().map((child) => [child.lockDir, child]));
@@ -1354,7 +1362,7 @@ export async function runBackgroundHost(
         return [
           binding.projectUrl.split('/').filter(Boolean).at(-1) ?? binding.projectUrl,
           {
-            folder: binding.folder,
+            folder: state?.folder ?? binding.folder,
             sync: state === null ? null : menuFolderSync(state),
           },
         ];
@@ -1419,11 +1427,12 @@ export async function runBackgroundHost(
         boundBackendIds: folders.keys(),
       }),
     });
-    const due = attentionClock.nextAt();
+    const due = nextMenuChange();
     const attention = attentionClock.observe(model, now);
-    const next = attentionClock.nextAt();
+    const updateAlert = updateAlertClock.observe(model, now);
+    const next = nextMenuChange();
     if (next !== null && (due === null || next < due)) menuPushes?.changed();
-    return { ...model, attention };
+    return { ...model, attention, ...(updateAlert === null ? {} : { updateAlert }) };
   };
   const menuReadReady = async () => {
     const stale = menuEntries !== undefined && !Number.isFinite(menuEntries.at);
@@ -2216,15 +2225,13 @@ export async function runBackgroundHost(
   menuPushes = createMenuPushes({
     model: () => menuModel(false),
     publish: () => control?.publish('menu', { kind: 'view' }),
-    nextCheck: () => {
-      const due = [
+    nextCheck: () =>
+      earliest([
         activity.nextExpiry(),
         activity.nextOverdue(),
-        attentionClock.nextAt(),
+        nextMenuChange(),
         menuEntries === undefined ? null : menuEntries.at + menuDiscoveryReuseMs,
-      ].filter((instant): instant is number => instant !== null);
-      return due.length === 0 ? null : Math.min(...due);
-    },
+      ]),
     log: warn,
   });
   if (bundle !== null) {

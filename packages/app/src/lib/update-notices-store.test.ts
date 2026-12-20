@@ -83,33 +83,40 @@ describe('update-notices-store install-time runtime wiring', () => {
     expect(notice?.action && t(notice.action.label)).toBe('Reset to defaults');
     expect(typeof notice?.action?.onClick).toBe('function');
 
-    const manualCheck = bridge.onUpdateManualCheck.mock.calls[0]?.[0];
-    expect(manualCheck).toBeDefined();
-    manualCheck?.({ phase: 'started' });
-    manualCheck?.({ phase: 'started' });
+    const manualCheck = (info: { phase: 'started' | 'settled' }) => {
+      for (const [listener] of bridge.onUpdateManualCheck.mock.calls) listener(info);
+    };
+    manualCheck({ phase: 'started' });
+    manualCheck({ phase: 'started' });
     expect(
       store.getNoticesSnapshot().filter((entry) => entry.id === 'update-checking'),
     ).toHaveLength(1);
     store.dismissNotice('update-checking');
-    manualCheck?.({ phase: 'started' });
+    manualCheck({ phase: 'started' });
     expect(
       store.getNoticesSnapshot().filter((entry) => entry.id === 'update-checking'),
     ).toHaveLength(1);
-    manualCheck?.({ phase: 'settled' });
+    manualCheck({ phase: 'settled' });
     expect(
       store.getNoticesSnapshot().filter((entry) => entry.id === 'update-checking'),
     ).toHaveLength(0);
 
+    const listenersAdded = () =>
+      [
+        bridge.onUpdateDownloaded,
+        bridge.onUpdateRelaunching,
+        bridge.onUpdateFetchingLatest,
+        bridge.onUpdateDownloadProgress,
+        bridge.onUpdateRelaunchFailed,
+        bridge.onWhatsNew,
+        bridge.onWhatsNewDismissed,
+        bridge.onUpdateStuckHint,
+        bridge.onUpdateManualCheck,
+      ].map((subscribe) => subscribe.mock.calls.length);
+    const addedByFirstInstall = listenersAdded();
     store.installUpdateNoticesBridge();
 
-    expect(bridge.onUpdateDownloaded).toHaveBeenCalledTimes(1);
-    expect(bridge.onUpdateRelaunching).toHaveBeenCalledTimes(1);
-    expect(bridge.onUpdateFetchingLatest).toHaveBeenCalledTimes(1);
-    expect(bridge.onUpdateRelaunchFailed).toHaveBeenCalledTimes(1);
-    expect(bridge.onWhatsNew).toHaveBeenCalledTimes(1);
-    expect(bridge.onWhatsNewDismissed).toHaveBeenCalledTimes(1);
-    expect(bridge.onUpdateStuckHint).toHaveBeenCalledTimes(1);
-    expect(bridge.onUpdateManualCheck).toHaveBeenCalledTimes(1);
+    expect(listenersAdded()).toEqual(addedByFirstInstall);
     expect(queryMock).toHaveBeenCalledTimes(1);
   });
 });

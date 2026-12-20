@@ -5,6 +5,7 @@ import {
   hostDown,
   type LaunchLimitCause,
   MENU_NEED_KINDS,
+  type MenuAction,
   type MenuAttention,
   type MenuFolderSync,
   type MenuGitPause,
@@ -13,7 +14,6 @@ import {
   type MenuNeed,
   type MenuNeedKind,
   type MenuServingState,
-  type MenuSettingsSection,
   type MenuStuckFile,
   type MenuView,
 } from '@inkeep/openknowledge-core/server';
@@ -26,6 +26,7 @@ type MenuMcpState = NonNullable<MenuView['mcp']>['state'];
 type FolderPhase = MenuFolderSync['phase'];
 type PauseReason = NonNullable<MenuFolderSync['pauseReason']>;
 type StuckStop = NonNullable<MenuStuckFile['stopped']>;
+type OpenSettings = Extract<MenuAction, { readonly kind: 'open-settings' }>;
 
 const REACHES: Record<MenuView['reach'], true> = {
   online: true,
@@ -109,6 +110,7 @@ const syncSchema = z.object({
   retrying: z.boolean().optional(),
   gitPause: gitPauseSchema.optional(),
   stopped: z.literal(true).optional(),
+  updateRequired: z.literal(true).optional(),
 });
 
 const localRowSchema = z.object({
@@ -293,8 +295,12 @@ export function parseMenuView(value: unknown, log: MenuLog): MenuLayoutView {
   };
 }
 
-export function traySettingsLink(protocolScheme: string, section: MenuSettingsSection): string {
-  return `${protocolScheme}://screen?name=settings&section=${section}`;
+export function traySettingsLink(
+  protocolScheme: string,
+  { section, checkForUpdates }: Omit<OpenSettings, 'kind'>,
+): string {
+  const link = `${protocolScheme}://screen?name=settings&section=${section}`;
+  return checkForUpdates === true ? `${link}&check-for-updates=1` : link;
 }
 
 export function trayReportBugLink(protocolScheme: string): string {

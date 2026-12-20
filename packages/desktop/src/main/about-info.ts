@@ -7,11 +7,13 @@ export function buildAboutInfo({
   variant,
   updateChecksAvailable,
   updateEligibility,
+  syncPausedForUpdate,
 }: {
   version: string;
   variant: { readonly productName: string };
   updateEligibility?: 'vendor' | 'self-managed' | undefined;
   updateChecksAvailable: boolean;
+  syncPausedForUpdate: readonly string[];
 }): OkAboutInfo {
   const base = {
     productName: variant.productName,
@@ -20,6 +22,7 @@ export function buildAboutInfo({
       updateEligibility === 'self-managed' || version === CLIENT_RUNTIME_VERSION_FALLBACK
         ? PUBLIC_RELEASES_URL
         : releaseUrlFor(version),
+    syncPausedForUpdate,
   };
   if (updateEligibility === 'self-managed') return { ...base, updateChecks: 'not-applicable' };
   return updateChecksAvailable

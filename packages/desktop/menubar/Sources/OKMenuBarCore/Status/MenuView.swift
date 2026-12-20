@@ -17,11 +17,13 @@ public struct MenuRow: Decodable, Equatable {
   public let id: String
   public let name: String
   public let tone: MenuTone
+  public var updateRequired: Bool? = nil
 }
 
 public struct MenuView: Decodable, Equatable {
   public let local: [MenuRow]
   public let cloud: [MenuRow]
+  public var updateAlert: UpdateAlert? = nil
 
   public static func decode(_ value: Any?) -> MenuView? {
     guard let value, JSONSerialization.isValidJSONObject(value),
@@ -49,7 +51,7 @@ public struct MenuView: Decodable, Equatable {
     }
   }
 
-  public var attention: [MenuRow] { (local + cloud).filter { $0.tone == .warning } }
+  public var attention: [MenuRow] { (local + cloud).filter { $0.tone == .warning && $0.updateRequired != true } }
 }
 
 public enum GatewayOwner: Equatable {

@@ -11,6 +11,7 @@ import {
   type MenuLayoutOptions,
   type MenuState,
   menuAccessibilityLabel,
+  menuBarReply,
   menuGlyph,
   menuLayout,
   menuPlatform,
@@ -250,7 +251,17 @@ describe('the menu speaks only when the person has to act', () => {
       false,
       [`Update ${PRODUCT}`, 'Needed to keep syncing', ''],
       'app',
-      { kind: 'open-settings', section: 'about' },
+      { kind: 'open-settings', section: 'about', checkForUpdates: true },
+    ],
+    [
+      'sync-paused',
+      true,
+      ['Team KB', 'Sync paused', ''],
+      'folder-pause',
+      {
+        kind: 'open-link',
+        link: 'openknowledge-cloud://open?brain=https%3A%2F%2Fapp.example%2Fprojects%2FTeam%20KB&show=folder-sync',
+      },
     ],
   ] as const)(
     '%s shows the red dot and one Problems row that names it and opens its fix',
@@ -833,5 +844,40 @@ test('a model built from the host facts carries the undelayed signal, so a signe
     tone: 'red',
     needs: [{ kind: 'sign-in', folder: null }],
     offline: false,
+  });
+});
+
+describe('the reply to the Mac menu bar', () => {
+  const updateRequired: Sync = {
+    ...upToDate,
+    phase: 'paused',
+    holds: ['protocol-upgrade-required'],
+    updateRequired: true,
+  };
+  const reply = (overrides: Partial<MenuModel>) => {
+    const view = menuView(model(overrides), {
+      home: '/Users/me',
+      now,
+      platform: 'darwin',
+      scheme: 'openknowledge-cloud',
+    });
+    return menuBarReply(view, menuLayout({ kind: 'running', view }, options()));
+  };
+
+  test('marks only the brains that need the update, and carries the alert once it is due', () => {
+    const projects = [cloud('Team KB', updateRequired), cloud('Specs', upToDate), cloud('Design')];
+    const waiting = reply({ cloud: { reach: 'online', projects } });
+    expect(waiting.cloud.map((row) => [row.name, row.updateRequired])).toEqual([
+      ['Team KB', true],
+      ['Specs', undefined],
+      ['Design', undefined],
+    ]);
+    expect(waiting).not.toHaveProperty('updateAlert');
+
+    const due = reply({ cloud: { reach: 'online', projects }, updateAlert: ['Team KB'] });
+    expect(due.updateAlert).toEqual({
+      title: 'Sync paused for Team KB',
+      body: `Update ${PRODUCT} to resume syncing. Your changes are still on this Mac.`,
+    });
   });
 });

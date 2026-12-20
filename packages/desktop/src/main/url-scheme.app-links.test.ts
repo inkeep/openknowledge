@@ -53,6 +53,26 @@ describe('an app link names what it opens', () => {
       'openknowledge://screen?name=settings&section=agent-connections',
       { kind: 'settings', section: 'agent-connections' },
     ],
+    [
+      'the about settings, starting the update check',
+      'openknowledge://screen?name=settings&section=about&check-for-updates=1',
+      { kind: 'settings', section: 'about', checkForUpdates: true },
+    ],
+    [
+      'the about settings, when the update check is asked for in any other way',
+      'openknowledge://screen?name=settings&section=about&check-for-updates=true',
+      { kind: 'settings', section: 'about' },
+    ],
+    [
+      'another settings section, without the update check its link asks for',
+      'openknowledge://screen?name=settings&section=background-process&check-for-updates=1',
+      { kind: 'settings', section: 'background-process' },
+    ],
+    [
+      'settings with no section, without the update check its link asks for',
+      'openknowledge://screen?name=settings&check-for-updates=1',
+      { kind: 'settings' },
+    ],
     ['the bug report', 'openknowledge://screen?name=report-bug', { kind: 'report-bug' }],
     ['the sign-in', 'openknowledge://screen?name=sign-in', { kind: 'sign-in' }],
     ['a malformed link', 'openknowledge://open?path=plans.md', null],

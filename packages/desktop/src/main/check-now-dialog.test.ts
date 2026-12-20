@@ -111,7 +111,7 @@ const RESULTS: {
   },
   {
     label: 'check failed',
-    result: { kind: 'error', message: 'offline' },
+    result: { kind: 'error', reason: 'other', message: 'offline' },
     title: "Couldn't Check for Updates",
     message: "OpenKnowledge couldn't check for updates right now.",
     buttons: ['Download Manually', 'OK'],
@@ -290,7 +290,7 @@ describe('showCheckNowResultDialog', () => {
 
   test.each([
     { kind: 'download-failed', latestVersion: '1.5.0', message: 'disk full' },
-    { kind: 'error', message: 'offline' },
+    { kind: 'error', reason: 'other', message: 'offline' },
   ] as const)(
     'a failed $kind offers Download Manually, which opens the download page',
     async (result) => {

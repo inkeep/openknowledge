@@ -774,6 +774,12 @@ private func firstCapture(_ pattern: String, in text: String) throws -> String {
   return try #require(Range(match.range(at: 1), in: text).map { String(text[$0]) })
 }
 
+@Test func theUpdateRowsSettingsLinkAlsoStartsTheUpdateCheck() {
+  #expect(
+    Configuration.settingsLink(scheme: "openknowledge-cloud", section: .about, checkForUpdates: true)?.absoluteString
+      == "openknowledge-cloud://screen?name=settings&section=about&check-for-updates=1")
+}
+
 @Test func settingsLinkIsTheAppsSettingsScreenUrlForTheSectionTheRowNames() {
   #expect(Configuration.settingsLink(scheme: "openknowledge-cloud", section: .backgroundProcess)?.absoluteString == "openknowledge-cloud://screen?name=settings&section=background-process")
   #expect(Configuration.settingsLink(scheme: "openknowledge-cloud", section: .agentConnections)?.absoluteString == "openknowledge-cloud://screen?name=settings&section=agent-connections")

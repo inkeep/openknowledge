@@ -1,8 +1,11 @@
 import { act, cleanup, screen, within } from '@testing-library/react';
-import { afterEach, beforeEach, expect, test } from 'vitest';
+import { afterEach, beforeEach, expect, onTestFinished, test } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
+import { reportAppUpdateRequired, resetAppUpdateRequiredForTests } from '@/lib/app-update-required';
 import { queryClient } from '@/lib/data/query-client';
 import { resetPageAccountForTests } from '@/lib/page-account';
+import { takeUpdateCheckRequest } from '@/lib/update-check-request';
+import { installUpdateNoticesBridge, resetUpdateNoticesForTests } from '@/lib/update-notices-store';
 import { unreadableDeviceSettingsResponse } from '@/settings/root/device-settings-response.test-helper';
 import { answerDesktopAccount, openDesktopWindow } from './desktop-window.test-helper';
 import { terminalPaneAnswers } from './terminal-pane-answers.test-helper';
@@ -16,6 +19,7 @@ beforeEach(resetPageAccountForTests);
 afterEach(() => {
   cleanup();
   queryClient.clear();
+  takeUpdateCheckRequest();
   window.history.replaceState(null, '', '/');
 });
 
@@ -41,7 +45,7 @@ test('a desktop account page lists its personal pages, and the Settings menu ope
       .map((link) => link.textContent),
   ).toEqual(['Profile', 'Appearance and editing', 'Hotkeys', 'Workspaces']);
   await userEvent.click(screen.getByRole('button', { name: 'Account menu for Sam' }));
-  await userEvent.click(screen.getByRole('menuitem', { name: 'Settings' }));
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Settings' }));
 
   await opened.shownAt('/~/account/profile');
   expect(await screen.findByRole('heading', { name: 'Profile', level: 1 })).toBeVisible();
@@ -200,6 +204,147 @@ test('a desktop settings address for agent-connections opens the This Mac page, 
   await opened.shownAt('/~/account/agent-connections');
   expect(await screen.findByRole('heading', { name: 'Agent connections', level: 1 })).toBeVisible();
   expect(screen.queryByRole('dialog', { name: 'Settings' })).toBeNull();
+});
+
+const ABOUT_WHILE_SYNC_IS_PAUSED = {
+  productName: 'OpenKnowledge',
+  version: '1.3.0',
+  releasesUrl: 'https://example.test/releases',
+  releaseNotesUrl: 'https://example.test/notes',
+  updateChecks: 'available',
+  syncPausedForUpdate: ['Product Roadmap'],
+} as const;
+
+const VIEW_UPDATE = { kind: 'settings', section: 'about', checkForUpdates: true } as const;
+
+function openToViewUpdate(options: Partial<Parameters<typeof openDesktopWindow>[0]>) {
+  return openDesktopWindow({
+    windowKind: 'main',
+    prepare: (endpoint) => answerDesktopAccount(endpoint, () => true),
+    answers: {
+      stateQuery: () => ({ schemaIncompatibility: null, about: ABOUT_WHILE_SYNC_IS_PAUSED }),
+      checkNow: () => {},
+    },
+    ...options,
+  });
+}
+
+const pausedSync = () => page.getByRole('group', { name: 'Sync paused for Product Roadmap' });
+
+test.each([false, true])(
+  'a window opened from the sync alert starts on About and checks for updates once (strict mode: %s)',
+  async (strictMode) => {
+    const opened = await openToViewUpdate({ startTarget: VIEW_UPDATE, strictMode });
+    await opened.shownAt('/~/account/about');
+    await expect.element(pausedSync()).toBeVisible();
+    await expect.poll(() => opened.bridge.requests.checkNowReports).toEqual(['page']);
+  },
+);
+
+test('the sync alert takes an open window to About and checks, and checks again when About is already open', async () => {
+  const opened = await openToViewUpdate({ startAddress: '/~/account/hotkeys' });
+  await opened.shownAt('/~/account/hotkeys');
+  expect(opened.bridge.requests.checkNow).toBe(0);
+
+  act(() => void opened.bridge.sendTarget(VIEW_UPDATE));
+  await opened.shownAt('/~/account/about');
+  await expect.element(pausedSync()).toBeVisible();
+  await expect.poll(() => opened.bridge.requests.checkNowReports).toEqual(['page']);
+
+  act(() => void opened.bridge.sendTarget(VIEW_UPDATE));
+  await expect.poll(() => opened.bridge.requests.checkNowReports).toEqual(['page', 'page']);
+});
+
+test('opening About without the sync alert starts no check', async () => {
+  const opened = await openToViewUpdate({ startTarget: { kind: 'settings', section: 'about' } });
+  await opened.shownAt('/~/account/about');
+  await expect.element(pausedSync()).toBeVisible();
+  expect(opened.bridge.requests.checkNow).toBe(0);
+});
+
+test('About offers the required update once, and other pages keep its banner', async () => {
+  onTestFinished(resetAppUpdateRequiredForTests);
+  const opened = await openToViewUpdate({ startAddress: '/~/account/hotkeys' });
+  await opened.shownAt('/~/account/hotkeys');
+  act(() => reportAppUpdateRequired({ source: 'client-outdated', appVersion: '1.3.0' }));
+  const banner = page.getByTestId('app-update-required-banner');
+  await expect.element(banner).toBeVisible();
+
+  act(() => void opened.bridge.sendTarget({ kind: 'settings', section: 'about' }));
+  await expect.element(pausedSync().getByRole('button', { name: 'Update' })).toBeVisible();
+  await expect.element(banner).not.toBeInTheDocument();
+
+  act(() => void opened.bridge.sendTarget({ kind: 'settings', section: 'plugins' }));
+  await opened.shownAt('/~/account/plugins');
+  await expect.element(banner).toBeVisible();
+});
+
+test('About shows each step of the update once, from the check to the restart, and other pages keep its toast', async () => {
+  onTestFinished(resetUpdateNoticesForTests);
+  const opened = await openToViewUpdate({ startAddress: '/~/account/hotkeys' });
+  await opened.shownAt('/~/account/hotkeys');
+  installUpdateNoticesBridge();
+  const checking = page.getByRole('dialog', { name: 'Checking for updates…' });
+  const ready = page.getByRole('dialog', { name: 'Version 1.4.0 is ready' });
+  act(() => opened.bridge.updateEvents.manualCheck({ phase: 'started' }));
+  await expect.element(checking).toBeVisible();
+
+  act(() => void opened.bridge.sendTarget({ kind: 'settings', section: 'about' }));
+  await expect
+    .element(pausedSync().getByRole('button', { name: 'Checking for updates' }))
+    .toBeVisible();
+  await expect.element(checking).not.toBeInTheDocument();
+  act(() => {
+    opened.bridge.updateEvents.manualCheck({ phase: 'settled' });
+    opened.bridge.updateEvents.downloaded({ version: '1.4.0' });
+  });
+  await expect.element(pausedSync().getByRole('button', { name: 'Relaunch' })).toBeVisible();
+  await expect.element(ready).not.toBeInTheDocument();
+
+  act(() => void opened.bridge.sendTarget({ kind: 'settings', section: 'plugins' }));
+  await opened.shownAt('/~/account/plugins');
+  await expect.element(ready.getByRole('button', { name: 'Relaunch' })).toBeVisible();
+
+  const gettingLatest = page.getByRole('dialog', { name: 'Getting the latest version…' });
+  act(() => opened.bridge.updateEvents.fetchingLatest({ version: '1.4.0' }));
+  await expect.element(gettingLatest).toBeVisible();
+  act(() => void opened.bridge.sendTarget({ kind: 'settings', section: 'about' }));
+  await expect.element(pausedSync().getByText('Getting the latest version…')).toBeVisible();
+  await expect.element(gettingLatest).not.toBeInTheDocument();
+
+  act(() => opened.bridge.updateEvents.downloadProgress({ version: '1.5.0', percent: 40 }));
+  await expect.element(pausedSync().getByRole('progressbar')).toBeVisible();
+  expect(page.getByRole('progressbar', { name: 'Download progress' }).elements()).toHaveLength(1);
+  act(() => opened.bridge.updateEvents.relaunching({ version: '1.5.0' }));
+  await expect.element(pausedSync().getByText(/^Relaunching to update…/)).toBeVisible();
+  expect(page.getByText(/^Relaunching to update…/).elements()).toHaveLength(1);
+});
+
+test('with no brain paused, the Updates row offers Relaunch and leaves its progress to the toast', async () => {
+  onTestFinished(resetUpdateNoticesForTests);
+  const opened = await openToViewUpdate({
+    startTarget: VIEW_UPDATE,
+    answers: {
+      stateQuery: () => ({
+        schemaIncompatibility: null,
+        about: { ...ABOUT_WHILE_SYNC_IS_PAUSED, syncPausedForUpdate: [] },
+      }),
+      checkNow: () => {},
+    },
+  });
+  await opened.shownAt('/~/account/about');
+  installUpdateNoticesBridge();
+  await expect.poll(() => opened.bridge.requests.checkNowReports).toEqual(['page']);
+  act(() => opened.bridge.updateEvents.downloaded({ version: '1.4.0' }));
+  await expect.element(page.getByRole('main').getByText('Version 1.4.0 is ready')).toBeVisible();
+
+  act(() => opened.bridge.updateEvents.fetchingLatest({ version: '1.4.0' }));
+  const progress = page.getByText('Getting the latest version…');
+  await expect.element(progress).toBeVisible();
+  expect(progress.elements()).toHaveLength(1);
+  expect(page.getByRole('main').getByRole('button', { name: 'Relaunch' }).elements()).toHaveLength(
+    0,
+  );
 });
 
 test('a desktop window on /~/account/profile goes Home when its account leaves', async () => {

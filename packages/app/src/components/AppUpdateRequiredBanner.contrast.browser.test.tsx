@@ -12,7 +12,7 @@ import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-hel
 import { BannerToaster, closeBannerToasts } from './header-banner-toast.test-helper';
 
 function installDesktop(updateChecks: OkAboutInfo['updateChecks']): void {
-  const bridge: Pick<OkDesktopBridge, 'onUpdateManualCheck'> & {
+  const bridge: Pick<OkDesktopBridge, 'onAboutChanged' | 'onUpdateManualCheck'> & {
     state: Pick<OkDesktopBridge['state'], 'query'>;
   } = {
     state: {
@@ -23,10 +23,12 @@ function installDesktop(updateChecks: OkAboutInfo['updateChecks']): void {
           version: '0.84.1-cloud.1861',
           releaseNotesUrl: 'https://example.test/notes',
           updateChecks,
+          syncPausedForUpdate: [],
         },
       }),
     },
     onUpdateManualCheck: () => () => {},
+    onAboutChanged: () => () => {},
   };
   vi.stubGlobal('okDesktop', bridge);
 }

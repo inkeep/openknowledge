@@ -60,6 +60,7 @@ const SWIFT_COPY = [
   'quitTryAgain',
   'quitPostponed',
   'activeNow',
+  'viewUpdate',
 ] as const satisfies readonly (keyof typeof BACKGROUND_COPY)[];
 
 const SWIFT_COPY_TEMPLATES = [
@@ -160,7 +161,9 @@ function swiftAction(action: MenuAction): string {
     case 'open-app':
       return '.openApp';
     case 'open-settings':
-      return `.openSettings(.${swiftCase(action.section)})`;
+      return action.checkForUpdates === true
+        ? `.openSettings(.${swiftCase(action.section)}, checkForUpdates: true)`
+        : `.openSettings(.${swiftCase(action.section)})`;
     case 'try-again':
       return '.tryAgain';
     case 'sign-in':

@@ -174,8 +174,14 @@ const HOLD_CASES: readonly {
   },
   {
     kind: 'protocol-upgrade-required',
-    detail: {},
+    detail: { cause: 'client-outdated' },
     title: 'Update OpenKnowledge to keep syncing',
+    action: null,
+  },
+  {
+    kind: 'protocol-upgrade-required',
+    detail: { cause: 'capabilities' },
+    title: 'Sync is paused',
     action: null,
   },
   {

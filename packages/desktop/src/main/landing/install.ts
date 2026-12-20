@@ -25,7 +25,7 @@ import type { AppWindowSender, HandedTarget } from '../app-windows/registry.ts';
 import type { SignOutUploads } from '../cloud/sign-out-uploads.ts';
 import type { SyncedItemResolution } from '../cloud/synced-item-resolver.ts';
 import type { PersistedWindowBounds, RecentBrain } from '../state-store.ts';
-import type { AppLink } from '../url-scheme.ts';
+import type { AppLink, SettingsTarget } from '../url-scheme.ts';
 import {
   type AccountSignOutOutcome,
   type AccountStatus,
@@ -241,9 +241,7 @@ export function installLanding<Id>(deps: LandingInstallDeps<Id>): Landing<Id> {
     const queued = deps.registry.queuedStartTarget(window);
     return queued !== null && queued.kind !== 'settings';
   };
-  const openSettings = (sender?: { readonly id: number }, section?: OkSettingsSection) => {
-    const target: WindowTarget =
-      section === undefined ? { kind: 'settings' } : { kind: 'settings', section };
+  const openSettingsTarget = (target: SettingsTarget, sender?: { readonly id: number }) => {
     const asker = sender === undefined ? null : mainId(deps.registry.byWebContents(sender.id));
     const window =
       asker ??
@@ -355,7 +353,7 @@ export function installLanding<Id>(deps: LandingInstallDeps<Id>): Landing<Id> {
     judgeBrainFile: deps.links.judgeBrainFile,
     refuseFile: deps.links.refuseFile,
     openLoneFile: (file) => deps.loneFiles.open(file, { bounds: null }),
-    openSettings: (section) => openSettings(undefined, section),
+    openSettings: (target) => openSettingsTarget(target),
     signInAgents: deps.links.signInAgents,
     reportBug: async () => {
       await restored;
@@ -502,7 +500,11 @@ export function installLanding<Id>(deps: LandingInstallDeps<Id>): Landing<Id> {
     openNewWindow: () => {
       core.openNewWindow();
     },
-    openSettings,
+    openSettings: (sender, section) =>
+      openSettingsTarget(
+        section === undefined ? { kind: 'settings' } : { kind: 'settings', section },
+        sender,
+      ),
     recentBrains: visibleRecents,
     openRecentBrain: (brain) => {
       if (allowTarget({ kind: 'brain', brain })) core.land({ kind: 'brain', brain });

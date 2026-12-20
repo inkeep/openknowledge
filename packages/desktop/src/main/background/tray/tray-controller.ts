@@ -131,7 +131,7 @@ export function createTrayController<Menu, Image extends TrayImage>(
         openLink(traySignInLink(deps.protocolScheme));
         break;
       case 'open-settings':
-        openLink(traySettingsLink(deps.protocolScheme, action.section));
+        openLink(traySettingsLink(deps.protocolScheme, action));
         break;
       case 'try-again':
         deps.tryAgain();

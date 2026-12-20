@@ -30,6 +30,7 @@ final class MenuBarController: NSObject, NSApplicationDelegate {
   private var powerOffObserver: NSObjectProtocol?
   private var attentionSince: [String: Date] = [:]
   private var notified: Set<String> = []
+  private var updateAlerts = UpdateAlertTracker()
   private lazy var linkScheme: String? = config.outerApp
     .flatMap { Bundle(url: $0)?.infoDictionary?["CFBundleURLTypes"] as? [[String: Any]] }?
     .lazy.compactMap { ($0["CFBundleURLSchemes"] as? [String])?.first }.first
@@ -41,6 +42,9 @@ final class MenuBarController: NSObject, NSApplicationDelegate {
   }
 
   func applicationDidFinishLaunching(_ notification: Notification) {
+    let notifications = UNUserNotificationCenter.current()
+    notifications.delegate = self
+    notifications.setNotificationCategories([MenuNotification.updateCategory])
     let readyAt = startup.checkpoint(.menuReady)
     defer { startup.checkpoint(.menuSetupFinish, since: readyAt) }
     NSApp.setActivationPolicy(.accessory)
@@ -98,8 +102,10 @@ final class MenuBarController: NSObject, NSApplicationDelegate {
     case .openLink(let link): openLink(link)
     case .openApp: openMainApp()
     case .signIn: openAppScreen("Sign In") { Configuration.signInLink(scheme: $0) }
-    case .openSettings(let section):
-      openAppScreen("Settings") { Configuration.settingsLink(scheme: $0, section: section) }
+    case .openSettings(let section, let checkForUpdates):
+      openAppScreen("Settings") {
+        Configuration.settingsLink(scheme: $0, section: section, checkForUpdates: checkForUpdates)
+      }
     case .reportProblem: openAppScreen("Report a Problem") { Configuration.reportBugLink(scheme: $0) }
     case .tryAgain: tryAgain()
     case .showLog: NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: paths.logPath)])
@@ -409,7 +415,10 @@ final class MenuBarController: NSObject, NSApplicationDelegate {
   private func apply(_ reply: MenuRefresh.Reply) {
     switch reply.view {
     case .success(let value):
-      if let decoded = MenuView.decode(value) { store.view = decoded }
+      if let decoded = MenuView.decode(value) {
+        store.view = decoded
+        followUpdateAlert(decoded.updateAlert)
+      }
       if let layout = MenuLayout.decode((value as? [String: Any])?["layout"]) {
         store.layout = layout.restrictingLinks(toScheme: linkScheme)
       }
@@ -418,6 +427,35 @@ final class MenuBarController: NSObject, NSApplicationDelegate {
     }
     notifyPersistentAttention()
     render()
+  }
+
+  private func followUpdateAlert(_ alert: UpdateAlert?) {
+    switch updateAlerts.step(to: alert) {
+    case .present: deliverUpdateAlert(quietly: false)
+    case .refresh: deliverUpdateAlert(quietly: true)
+    case .withdraw:
+      UNUserNotificationCenter.current().removeDeliveredNotifications(
+        withIdentifiers: [MenuNotification.updateRequestId])
+    case nil: break
+    }
+  }
+
+  private func deliverUpdateAlert(quietly: Bool) {
+    whenNotificationsAreAllowed { [weak self] center in
+      guard let alert = self?.updateAlerts.current else { return }
+      center.add(
+        UNNotificationRequest(
+          identifier: MenuNotification.updateRequestId,
+          content: MenuNotification.updateContent(alert, quietly: quietly), trigger: nil))
+    }
+  }
+
+  private func whenNotificationsAreAllowed(_ deliver: @escaping (UNUserNotificationCenter) -> Void) {
+    let center = UNUserNotificationCenter.current()
+    center.requestAuthorization(options: [.alert]) { granted, _ in
+      guard granted else { return }
+      DispatchQueue.main.async { deliver(center) }
+    }
   }
 
   private func notifyPersistentAttention() {
@@ -433,10 +471,8 @@ final class MenuBarController: NSObject, NSApplicationDelegate {
       let content = UNMutableNotificationContent()
       content.title = config.productName
       content.body = "\(name) needs attention. Open \(config.productName) to fix it."
-      let center = UNUserNotificationCenter.current()
-      center.requestAuthorization(options: [.alert]) { granted, _ in
-        guard granted else { return }
-        center.add(UNNotificationRequest(identifier: id, content: content, trigger: nil))
+      whenNotificationsAreAllowed {
+        $0.add(UNNotificationRequest(identifier: id, content: content, trigger: nil))
       }
     }
   }
@@ -511,6 +547,27 @@ final class MenuBarController: NSObject, NSApplicationDelegate {
         return NSLog("%@", "OpenKnowledge menu bar: reopening \(bundle.path) failed, so this menu bar keeps running: \(error)")
       }
       DispatchQueue.main.async { NSApp.terminate(nil) }
+    }
+  }
+}
+
+extension MenuBarController: UNUserNotificationCenterDelegate {
+  func userNotificationCenter(
+    _ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+    withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
+  ) {
+    completionHandler(MenuNotification.shownWhileActive(notification.request.content))
+  }
+
+  func userNotificationCenter(
+    _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+    withCompletionHandler completionHandler: @escaping () -> Void
+  ) {
+    let action = MenuNotification.action(
+      request: response.notification.request.identifier, response: response.actionIdentifier)
+    DispatchQueue.main.async { [weak self] in
+      if let action { self?.perform(action) }
+      completionHandler()
     }
   }
 }

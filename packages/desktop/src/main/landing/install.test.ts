@@ -48,6 +48,7 @@ const LANDING = 'ok:landing:dispatch';
 const ACCOUNT = 'ok:account:dispatch';
 const NOW = new Date('2026-11-16T12:00:00.000Z');
 const THIS_COMPUTER_HOME: WindowView = { kind: 'home', place: { host: 'device' } };
+const UPDATE_CHECK_LINK = { kind: 'settings', section: 'about', checkForUpdates: true } as const;
 
 type Handler = (event: AppWindowSender, raw: unknown) => Promise<unknown>;
 
@@ -1254,6 +1255,38 @@ describe('what windows report through the window states', () => {
       kind: 'take-target',
       result: { kind: 'settings', section: 'about' },
     });
+  });
+
+  test('a link to the update check that starts the app reaches the first window as its start target', async () => {
+    const r = installRig();
+    await r.landing.start({
+      waitForLaunchLinks: async () => undefined,
+      drainQueuedLinks: () => r.landing.routeLink(UPDATE_CHECK_LINK),
+    });
+    expect(r.opened()).toEqual([UPDATE_CHECK_LINK]);
+    expect(await r.load(1)).toEqual({ kind: 'take-target', result: UPDATE_CHECK_LINK });
+  });
+
+  test('a link to the update check reaches the window in use, and reaches it again while it shows Settings', async () => {
+    const r = installRig();
+    const main = r.openPage('main', null);
+    await r.load(main.window.id);
+    r.report(main.window.id, THIS_COMPUTER_HOME);
+    r.landing.routeLink(UPDATE_CHECK_LINK);
+    await vi.waitFor(() => expect(r.sentTo(main.window.id)).toEqual([UPDATE_CHECK_LINK]));
+    r.report(main.window.id, { kind: 'other', place: null, settings: true });
+    r.landing.routeLink(UPDATE_CHECK_LINK);
+    await vi.waitFor(() =>
+      expect(r.sentTo(main.window.id)).toEqual([UPDATE_CHECK_LINK, UPDATE_CHECK_LINK]),
+    );
+    expect(r.opened()).toEqual([]);
+  });
+
+  test('a link to the update check opens a window when only a document window is open', async () => {
+    const r = installRig();
+    r.openPage('lone-file', null);
+    r.landing.routeLink(UPDATE_CHECK_LINK);
+    await vi.waitFor(() => expect(r.opened()).toEqual([UPDATE_CHECK_LINK]));
   });
 
   test('Settings opens in a new window when the chosen window can no longer take it', async () => {

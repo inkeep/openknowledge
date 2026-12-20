@@ -817,6 +817,7 @@ describe('document connection recovery', () => {
       update: { checkNow: vi.fn(async () => {}) },
       state: { query: vi.fn(async () => ({ about: { updateChecks: 'unavailable' } })) },
       onUpdateManualCheck: () => () => {},
+      onAboutChanged: () => () => {},
       bugReport: { create: vi.fn(), send: vi.fn() },
     });
     renderWithI18n(

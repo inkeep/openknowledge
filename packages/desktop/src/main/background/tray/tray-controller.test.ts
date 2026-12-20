@@ -407,6 +407,59 @@ test('with the shared MCP address unavailable, its problem row opens Agent conne
   ]);
 });
 
+test('with an app update required, its problem row says why, opens About and starts the update check', async () => {
+  const t = rig('linux', {
+    replies: [
+      reply(
+        model({
+          attention: {
+            tone: 'red',
+            needs: [{ kind: 'host-too-old', folder: null }],
+            offline: false,
+          },
+        }),
+      ),
+    ],
+  });
+  t.controller.show();
+  await t.controller.refresh(false);
+  press(t.tray().contextMenu, 'Update OpenKnowledge Cloud · Needed to keep syncing');
+  expect(t.opened).toEqual([
+    ['openknowledge-cloud://screen?name=settings&section=about&check-for-updates=1'],
+  ]);
+});
+
+test('a brain paused without a confirmed update opens its folder sync status and asks for no update', async () => {
+  const t = rig('linux', {
+    replies: [
+      reply(
+        model({
+          attention: {
+            tone: 'red',
+            needs: [{ kind: 'sync-paused', folder: { id: 'b1', name: 'Team KB' } }],
+            offline: false,
+          },
+          folders: [
+            {
+              id: 'b1',
+              name: 'Team KB',
+              folder: '/home/me/kb',
+              url: 'https://app.example/brains/b1',
+              sync: null,
+              lastTouched: null,
+            },
+          ],
+        }),
+      ),
+    ],
+  });
+  t.controller.show();
+  await t.controller.refresh(false);
+  expect(labels(t.tray().contextMenu).join('\n')).not.toContain('Update');
+  press(t.tray().contextMenu, 'Team KB · Sync paused');
+  expect(t.opened).toEqual([[expect.stringMatching(/:\/\/open\?brain=.*&show=folder-sync$/)]]);
+});
+
 test('signed out of Cloud, Sign In… opens the app at its sign-in, not just the app', async () => {
   const t = rig('linux', {
     replies: [

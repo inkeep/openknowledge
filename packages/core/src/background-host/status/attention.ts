@@ -15,6 +15,7 @@ export const MENU_NEED_KINDS = [
   'storage-full',
   'cap',
   'locked',
+  'sync-paused',
   'port-in-use',
 ] as const;
 
@@ -55,9 +56,10 @@ const STORAGE_REASONS: ReadonlySet<string> = new Set([
 ]);
 
 function folderNeed(sync: MenuFolderSync): MenuNeedKind | null {
+  if (sync.updateRequired === true) return 'host-too-old';
   if (sync.stopped === true) return 'sync-stopped';
-  if (sync.phase === 'paused' && sync.connecting !== true) {
-    const holds = sync.holds ?? [];
+  const holds = sync.phase === 'paused' && sync.connecting !== true ? (sync.holds ?? []) : null;
+  if (holds !== null) {
     switch (sync.pauseReason) {
       case 'signed-out':
       case 'auth':
@@ -75,16 +77,20 @@ function folderNeed(sync: MenuFolderSync): MenuNeedKind | null {
         break;
     }
     if (holds.includes('root-missing')) return 'folder-missing';
-    if (holds.includes('protocol-upgrade-required')) return 'host-too-old';
     if (sync.gitPause !== undefined && sync.gitPause.kind !== 'busy') return 'git-paused';
     if (holds.includes('bulk-review-required')) return 'review-changes';
   }
-  return (sync.stuck ?? []).some((file) => file.reason !== null && STORAGE_REASONS.has(file.reason))
-    ? 'storage-full'
-    : null;
+  if ((sync.stuck ?? []).some((file) => file.reason !== null && STORAGE_REASONS.has(file.reason)))
+    return 'storage-full';
+  return holds?.includes('protocol-upgrade-required') === true ? 'sync-paused' : null;
 }
 
-const NEEDS_CLOUD: ReadonlySet<MenuNeedKind> = new Set(['sign-in', 'storage-full', 'host-too-old']);
+const NEEDS_CLOUD: ReadonlySet<MenuNeedKind> = new Set([
+  'sign-in',
+  'storage-full',
+  'host-too-old',
+  'sync-paused',
+]);
 
 const NEED_RANK: Readonly<Record<MenuNeedKind, number>> = Object.fromEntries(
   MENU_NEED_KINDS.map((kind, rank) => [kind, rank]),

@@ -3,6 +3,7 @@ import { escapeNameForDisplay } from '../../unsafe-name-characters.ts';
 import type { MenuNeed, MenuNeedKind } from '../status/attention.ts';
 import type { MenuPlatform, MenuState } from '../status/layout.ts';
 import type { MenuGitPause } from '../status/model.ts';
+import type { MenuUpdateAlertBrains } from '../status/update-alert.ts';
 
 export const BACKGROUND_COPY = {
   notRunningNote: 'The background process is not running.',
@@ -12,6 +13,7 @@ export const BACKGROUND_COPY = {
   quitPostponed:
     'Folder sync has an edit it can’t save yet. Quit again once it’s saved. If it stays unsaved, check disk space and folder permissions.',
   activeNow: 'active now',
+  viewUpdate: 'View update',
 } as const;
 
 export type BackgroundCopyParam = 'string' | 'int';
@@ -47,6 +49,11 @@ export function backgroundCopy<K extends keyof Templates>(
 
 export const counted = (count: number, one: string, many: string): string =>
   `${count} ${count === 1 ? one : many}`;
+
+export interface MenuUpdateAlert {
+  readonly title: string;
+  readonly body: string;
+}
 
 export interface NeedRowCopy {
   readonly name: string;
@@ -115,6 +122,8 @@ export const MENU_COPY = {
           : gitPauseLine(name, need.pause);
       case 'review-changes':
         return `Changes to ${name} are waiting for review`;
+      case 'sync-paused':
+        return `Sync paused for ${name}`;
     }
   },
   moreNeeds: (count: number) => `${count} more…`,
@@ -151,8 +160,18 @@ export const MENU_COPY = {
         };
       case 'review-changes':
         return { name, note: 'Changes to review', status: '' };
+      case 'sync-paused':
+        return { name, note: 'Sync paused', status: '' };
     }
   },
+  updateAlert: (
+    [first, ...others]: MenuUpdateAlertBrains,
+    product: string,
+    machine: string,
+  ): MenuUpdateAlert => ({
+    title: `Sync paused for ${escapeNameForDisplay(first)}${alsoPaused(others)}`,
+    body: `Update ${product} to resume syncing. Your changes are still on ${machine}.`,
+  }),
   andMore: (label: string, count: number) => `${label}, and ${count} more`,
   update: (product: string) => `Update ${product}`,
   updateDetail: (client: 'menu bar' | 'tray') => `Already updated? Reopen the ${client} to finish.`,
@@ -186,7 +205,16 @@ export const MENU_NEED_NAMES = {
   'sync-stopped': 'needs you: folder sync stopped',
   'git-paused': 'needs you: folder sync paused',
   'review-changes': 'needs you: changes to review',
+  'sync-paused': 'needs you: folder sync paused',
 } as const satisfies Record<MenuNeedKind, string>;
+
+function alsoPaused(others: readonly string[]): string {
+  const [second, ...more] = others;
+  if (second === undefined) return '';
+  return more.length === 0
+    ? ` and ${escapeNameForDisplay(second)}`
+    : ` and ${others.length} more brains`;
+}
 
 function gitPauseNote(pause: MenuGitPause): string {
   const branch = (value: string | null) => (value === null ? null : escapeNameForDisplay(value));

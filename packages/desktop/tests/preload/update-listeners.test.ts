@@ -83,6 +83,20 @@ describe('preload update-listener subscriptions', () => {
     },
   );
 
+  test('onAboutChanged tells the page to read About again until it unsubscribes', async () => {
+    const bridge = await loadBridge();
+    const subscribe = bridge.onAboutChanged as (cb: () => void) => () => void;
+    const cb = vi.fn();
+
+    const unsubscribe = subscribe(cb);
+    emit('ok:about:changed', undefined);
+    expect(cb).toHaveBeenCalledExactlyOnceWith();
+
+    unsubscribe();
+    emit('ok:about:changed', undefined);
+    expect(cb).toHaveBeenCalledTimes(1);
+  });
+
   test('unsubscribing one subscriber leaves another on the same channel attached', async () => {
     const bridge = await loadBridge();
     const subscribe = bridge.onUpdateDownloaded as Subscribe;

@@ -722,6 +722,37 @@ test('a held folder leads with its most important hold and counts the others', (
   expect(paused([])).toBe('Paused');
 });
 
+test('an upgrade hold asks for an app update only when Cloud refused this app version, and for sign-in when the account is out', () => {
+  const held = (
+    cause: string,
+    updateRequired?: true,
+    pauseReason: MenuFolderSync['pauseReason'] = null,
+  ) =>
+    syncText(
+      menuFolderSync({
+        phase: 'paused',
+        pending: 0,
+        lastSyncedAt: null,
+        pauseReason,
+        stuck: [],
+        safety: {
+          bindingId: 'binding',
+          generation: 1,
+          phase: 'paused',
+          rescanRequired: false,
+          holds: [{ kind: 'protocol-upgrade-required', since: 1, detail: { cause } }],
+        },
+        ...(updateRequired === undefined ? {} : { updateRequired }),
+      }),
+      now,
+    );
+  expect(held('client-outdated', true)).toBe('Update OpenKnowledge to keep syncing');
+  expect(held('client-outdated')).toBe('Checking whether Cloud can sync this folder');
+  expect(held('capabilities')).toBe('Checking whether Cloud can sync this folder');
+  expect(held('client-outdated', undefined, 'auth')).toBe('Sign in to continue');
+  expect(held('client-outdated', undefined, 'signed-out')).toBe('Sign in to continue');
+});
+
 test('a held folder with no legacy reason still reads as a warning and stays visible offline', async () => {
   const { folderStatus, keepsFolderState, syncTone } = await import('./view.ts');
   const held: MenuFolderSync = {

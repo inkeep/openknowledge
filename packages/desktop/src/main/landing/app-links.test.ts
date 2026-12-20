@@ -13,7 +13,7 @@ import type { FolderOwnerLookup } from '@inkeep/openknowledge-local-brain';
 import { judgeBrainFile } from '@inkeep/openknowledge-local-brain/brain-file-admission';
 import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import type { SyncedItemResolution } from '../cloud/synced-item-resolver.ts';
-import type { AppLink, ScreenSection } from '../url-scheme.ts';
+import type { AppLink, SettingsTarget } from '../url-scheme.ts';
 import type { AccountStatus } from './account-relay.ts';
 import {
   classifyHandedFile,
@@ -53,7 +53,7 @@ function linkRig(options: LinkRigOptions = {}) {
   const refusedCloud: { server: string; configured: string | null }[] = [];
   const refusedFiles: { path: string; reason: string }[] = [];
   const loneFiles: string[] = [];
-  const settings: (ScreenSection | undefined)[] = [];
+  const settings: SettingsTarget[] = [];
   let agentSignIns = 0;
   let bugReports = 0;
   let signIns = 0;
@@ -95,8 +95,8 @@ function linkRig(options: LinkRigOptions = {}) {
       loneFiles.push(file);
       return options.openLoneFile?.(file) ?? Promise.resolve({ kind: 'opened' });
     },
-    openSettings: (section) => {
-      settings.push(section);
+    openSettings: (target) => {
+      settings.push(target);
     },
     signInAgents: () => {
       agentSignIns += 1;
@@ -1265,8 +1265,17 @@ describe('links that change no brain', () => {
     const r = linkRig();
     await r.route({ kind: 'settings', section: 'background-process' });
     await r.route({ kind: 'settings' });
-    expect(r.settings).toEqual(['background-process', undefined]);
+    expect(r.settings).toEqual([
+      { kind: 'settings', section: 'background-process' },
+      { kind: 'settings' },
+    ]);
     expect(r.events).toEqual([]);
+  });
+
+  test('a settings link that asks for the update check hands that request on', async () => {
+    const r = linkRig();
+    await r.route({ kind: 'settings', section: 'about', checkForUpdates: true });
+    expect(r.settings).toEqual([{ kind: 'settings', section: 'about', checkForUpdates: true }]);
   });
 
   test('the bug report link opens the app’s Report a Problem dialog without touching a brain', async () => {

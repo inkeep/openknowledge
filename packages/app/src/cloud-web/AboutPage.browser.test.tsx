@@ -1,7 +1,8 @@
 import { act, screen, within } from '@testing-library/react';
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import type { OkStateSnapshot } from '@/lib/desktop-bridge-types';
+import { installUpdateNoticesBridge, resetUpdateNoticesForTests } from '@/lib/update-notices-store';
 import {
   deviceSettingsRequestMethods,
   failedDeviceSettingsReadResponse,
@@ -28,6 +29,7 @@ const about = {
   version: '0.89.7-cloud.14000',
   releaseNotesUrl: 'https://example.test/notes',
   updateChecks: 'available',
+  syncPausedForUpdate: [],
 } as const;
 
 afterEach(cleanupCloudWeb);
@@ -233,6 +235,8 @@ test('a rejected invocation shows the error beside Check', async () => {
 
 test('only native phases mark Check busy and the button keeps focus through settlement', async () => {
   const opened = await openAbout({ answers: { checkNow: async () => {} } });
+  installUpdateNoticesBridge();
+  onTestFinished(resetUpdateNoticesForTests);
   const button = await check();
   await userEvent.click(button);
   expect(opened.bridge.requests.checkNow).toBe(1);

@@ -3,7 +3,7 @@ import Foundation
 public enum MenuLayoutAction: Equatable {
   case openLink(String)
   case openApp
-  case openSettings(MenuSettingsSection)
+  case openSettings(MenuSettingsSection, checkForUpdates: Bool = false)
   case tryAgain
   case signIn
   case showLog
@@ -288,7 +288,7 @@ enum LayoutDecoder {
         UnknownFromHost.malformed("menu action \"open-settings\"", object)
         return .unknown
       }
-      return .decoded(.openSettings(section))
+      return .decoded(.openSettings(section, checkForUpdates: object["checkForUpdates"] as? Bool ?? false))
     case "try-again": return .decoded(.tryAgain)
     case "sign-in": return .decoded(.signIn)
     case "show-log": return .decoded(.showLog)

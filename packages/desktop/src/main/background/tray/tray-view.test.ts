@@ -410,12 +410,20 @@ test('a red view whose only needs are kinds from a newer host shows no problem',
 test('only an open link, a Settings screen or the bug report in the app scheme reaches the spawned app, with the section the row names', () => {
   const link = 'openknowledge-cloud://open?project=%2Fhome%2Fme%2Fnotes';
   expect(trayLinkArgs(link, 'openknowledge-cloud')).toEqual([link]);
-  const settings = traySettingsLink('openknowledge-cloud', 'background-process');
+  const settings = traySettingsLink('openknowledge-cloud', { section: 'background-process' });
   expect(settings).toBe('openknowledge-cloud://screen?name=settings&section=background-process');
   expect(trayLinkArgs(settings, 'openknowledge-cloud')).toEqual([settings]);
-  const agents = traySettingsLink('openknowledge-cloud', 'agent-connections');
+  const agents = traySettingsLink('openknowledge-cloud', { section: 'agent-connections' });
   expect(agents).toBe('openknowledge-cloud://screen?name=settings&section=agent-connections');
   expect(trayLinkArgs(agents, 'openknowledge-cloud')).toEqual([agents]);
+  const update = traySettingsLink('openknowledge-cloud', {
+    section: 'about',
+    checkForUpdates: true,
+  });
+  expect(update).toBe(
+    'openknowledge-cloud://screen?name=settings&section=about&check-for-updates=1',
+  );
+  expect(trayLinkArgs(update, 'openknowledge-cloud')).toEqual([update]);
   const report = trayReportBugLink('openknowledge-cloud');
   expect(report).toBe('openknowledge-cloud://screen?name=report-bug');
   expect(trayLinkArgs(report, 'openknowledge-cloud')).toEqual([report]);
@@ -426,7 +434,10 @@ test('only an open link, a Settings screen or the bug report in the app scheme r
   expect(trayLinkArgs('openknowledge-cloud://settings', 'openknowledge-cloud')).toBeNull();
   expect(trayLinkArgs('openknowledge-cloud://screen?name=admin', 'openknowledge-cloud')).toBeNull();
   expect(
-    trayLinkArgs(traySettingsLink('openknowledge', 'background-process'), 'openknowledge-cloud'),
+    trayLinkArgs(
+      traySettingsLink('openknowledge', { section: 'background-process' }),
+      'openknowledge-cloud',
+    ),
   ).toBeNull();
 });
 

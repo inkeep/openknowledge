@@ -28,21 +28,22 @@ export function UpdateDownloadPercent({ percent }: { percent: number }) {
   );
 }
 
-export function UpdateDownloadTrack({ percent }: { percent: number }) {
+export function UpdateDownloadTrack({ percent }: { percent: number | null }) {
   const { t, i18n } = useLingui();
   return (
     <Progress.Root
       value={percent}
       locale={i18n.locale}
+      getAriaValueText={(formatted) => formatted || t`Downloading`}
       aria-label={t`Download progress`}
       data-slot="update-download-track"
       className="-mt-2.5"
-      style={{ '--progress': percent } as CSSProperties}
+      style={{ '--progress': percent ?? 0 } as CSSProperties}
     >
       <Lane />
       <Lane filled />
       <span data-part="rider">
-        <UpdateBlob mood={percent >= 100 ? 'arrived' : 'walk'} size={20} />
+        <UpdateBlob mood={percent !== null && percent >= 100 ? 'arrived' : 'walk'} size={20} />
       </span>
     </Progress.Root>
   );

@@ -10,6 +10,7 @@ describe('buildAboutInfo', () => {
         variant: DESKTOP_VARIANTS.stable,
         updateEligibility: 'self-managed',
         updateChecksAvailable: false,
+        syncPausedForUpdate: [],
       }).updateChecks,
     ).toBe('not-applicable');
   });
@@ -23,6 +24,7 @@ describe('buildAboutInfo', () => {
       variant: DESKTOP_VARIANTS.stable,
       updateEligibility,
       updateChecksAvailable: false,
+      syncPausedForUpdate: [],
     });
     expect(info.releaseNotesUrl).toBe('https://github.com/inkeep/openknowledge/releases');
   });
@@ -33,12 +35,14 @@ describe('buildAboutInfo', () => {
         version: '0.83.0-beta.8',
         variant: DESKTOP_VARIANTS.beta,
         updateChecksAvailable: true,
+        syncPausedForUpdate: ['Product Roadmap'],
       }),
     ).toEqual({
       productName: 'OpenKnowledge Beta',
       version: '0.83.0-beta.8',
       releaseNotesUrl: 'https://github.com/inkeep/openknowledge/releases/tag/v0.83.0-beta.8',
       updateChecks: 'available',
+      syncPausedForUpdate: ['Product Roadmap'],
     });
   });
 
@@ -47,6 +51,7 @@ describe('buildAboutInfo', () => {
       version: '0.82.3',
       variant: DESKTOP_VARIANTS.stable,
       updateChecksAvailable: false,
+      syncPausedForUpdate: [],
     });
     expect(info.productName).toBe('OpenKnowledge');
     expect(info.updateChecks).toBe('unavailable');
@@ -57,6 +62,7 @@ describe('buildAboutInfo', () => {
       version: '0.81.5-cloud.1343',
       variant: DESKTOP_VARIANTS.cloud,
       updateChecksAvailable: true,
+      syncPausedForUpdate: [],
     });
     expect(info.releaseNotesUrl).toBe(
       'https://github.com/inkeep/openknowledge/releases/tag/v0.81.5-cloud.1343',

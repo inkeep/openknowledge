@@ -4452,6 +4452,15 @@ msgstr "Impossible de modifier qui peut ouvrir {docTitle}. Réessayez."
 msgid "Couldn't change who has access. Try again."
 msgstr "Impossible de modifier qui a accès. Réessayez."
 
+msgid "Couldn't check for updates because the update server took too long to respond."
+msgstr "Impossible de rechercher les mises à jour, car le serveur de mise à jour a mis trop de temps à répondre."
+
+msgid "Couldn't check for updates because this device is offline."
+msgstr "Impossible de rechercher les mises à jour, car cet appareil est hors ligne."
+
+msgid "Couldn't check for updates."
+msgstr "Impossible de rechercher les mises à jour."
+
 msgid "Couldn't check its subscription, so it can't be deleted right now. Try again later, or contact {supportEmail}."
 msgstr "Impossible de vérifier son abonnement, il ne peut donc pas être supprimé pour le moment. Réessayez plus tard ou contactez {supportEmail}."
 
@@ -9716,6 +9725,9 @@ msgstr "Aucun bloc source du miroir dans {documentPath}"
 msgid "No Mirror Source name selected for <0>{src}</0>"
 msgstr "Aucun nom de source du miroir sélectionné pour <0>{src}</0>"
 
+msgid "No newer version was found."
+msgstr "Aucune version plus récente n’a été trouvée."
+
 msgid "No notifications yet."
 msgstr "Aucune notification pour l'instant."
 
@@ -10662,6 +10674,9 @@ msgstr "OpenKnowledge peut aussi configurer Claude Code, Codex et Cursor pour vo
 msgid "OpenKnowledge can't access this file — check the permissions on it and its folder"
 msgstr "OpenKnowledge ne peut pas accéder à ce fichier — vérifiez ses permissions et celles de son dossier"
 
+msgid "OpenKnowledge can't check again until it restarts. Quit and reopen it, then check again."
+msgstr "OpenKnowledge ne peut pas vérifier à nouveau avant d’avoir redémarré. Quittez l’application, rouvrez-la, puis vérifiez à nouveau."
+
 msgid "OpenKnowledge can't open a brain on this computer right now."
 msgstr "OpenKnowledge ne peut pas ouvrir de cerveau sur cet ordinateur pour le moment."
 
@@ -10679,6 +10694,9 @@ msgstr "OpenKnowledge n’a pas pu lire ces paramètres. Réessayez dans un inst
 
 msgid "OpenKnowledge couldn't check folder sync for this brain, so it can't be deleted right now. Restart OpenKnowledge and try again."
 msgstr "OpenKnowledge n’a pas pu vérifier la synchronisation du dossier de ce cerveau, donc il ne peut pas être supprimé pour l’instant. Redémarrez OpenKnowledge et réessayez."
+
+msgid "OpenKnowledge couldn't confirm that the cloud can sync this folder safely. Folder sync checks again on its own."
+msgstr "OpenKnowledge n’a pas pu confirmer que le cloud peut synchroniser ce dossier en toute sécurité. La synchronisation du dossier vérifie à nouveau d’elle-même."
 
 msgid "OpenKnowledge couldn’t confirm whether the folder was removed. Check its location and the {trash} before trying again."
 msgstr "OpenKnowledge n’a pas pu confirmer si le dossier a été retiré. Vérifiez son emplacement et la {trash} avant de réessayer."
@@ -14236,6 +14254,9 @@ msgstr "La synchronisation est en pause, car {path} est devenu un lien. Rien n�
 msgid "Sync paused because many files in this folder were deleted or edited at once. Nothing syncs in either direction until you decide."
 msgstr "La synchronisation est en pause, car de nombreux fichiers de ce dossier ont été supprimés ou modifiés en même temps. Rien n’est synchronisé dans un sens ou dans l’autre tant que vous n’avez pas décidé."
 
+msgid "Sync paused for {names}"
+msgstr "Synchronisation en pause pour {names}"
+
 msgid "Sync paused to apply the conflict choices you made. Nothing syncs in either direction until you decide."
 msgstr "La synchronisation est en pause pour appliquer les choix de conflit que vous avez faits. Rien n’est synchronisé dans un sens ou dans l’autre tant que vous n’avez pas décidé."
 
@@ -15192,6 +15213,9 @@ msgstr "Impossible de supprimer le fil. Réessayez."
 msgid "The totals above also count any brain you can't open."
 msgstr "Les totaux ci-dessus comptent aussi tout cerveau que vous ne pouvez pas ouvrir."
 
+msgid "The update couldn't be downloaded."
+msgstr "Impossible de télécharger la mise à jour."
+
 msgid "The upload exceeds the size limits."
 msgstr "L'envoi dépasse les limites de taille."
 
@@ -15714,6 +15738,9 @@ msgstr "Cette copie provient de {brain}."
 
 msgid "This copy is from {brain}. Open {brain} to save it as a new document."
 msgstr "Cette copie provient de {brain}. Ouvrez {brain} pour l'enregistrer comme nouveau document."
+
+msgid "This copy of OpenKnowledge can't update itself."
+msgstr "Cette copie d’OpenKnowledge ne peut pas se mettre à jour elle-même."
 
 msgid "This deletes {path} from the cloud."
 msgstr "Cela supprime {path} du cloud."
@@ -17165,6 +17192,12 @@ msgstr "Mettez à jour OpenKnowledge pour ouvrir cet espace de travail."
 msgid "Update OpenKnowledge to read a file change notice."
 msgstr "Mettez à jour OpenKnowledge pour lire un avis de modification de fichier."
 
+msgid "Update OpenKnowledge to resume syncing. Your changes are still on this computer."
+msgstr "Mettez à jour OpenKnowledge pour reprendre la synchronisation. Vos modifications sont toujours sur cet ordinateur."
+
+msgid "Update OpenKnowledge to resume syncing. Your changes are still on this Mac."
+msgstr "Mettez à jour OpenKnowledge pour reprendre la synchronisation. Vos modifications sont toujours sur ce Mac."
+
 msgid "Update OpenKnowledge to see all sharing details."
 msgstr "Mettez à jour OpenKnowledge pour voir tous les détails du partage."
 
@@ -17464,6 +17497,9 @@ msgstr "Vérifiez votre adresse e-mail, puis activez cette option dans Paramètr
 
 msgid "Version"
 msgstr "Version"
+
+msgid "Version {version} is available to download."
+msgstr "La version {version} est disponible au téléchargement."
 
 msgid "Version {version} is ready"
 msgstr "La version {version} est prête"

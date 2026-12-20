@@ -21,6 +21,7 @@ import type { FolderSyncPauseKind } from '../../schemas/folder-sync.ts';
 import type { AppChatState } from '../control/app-chats.ts';
 import type { BrainServerStartFailureKind } from '../control/brain-server.ts';
 import { type MenuAttention, menuSignal } from './attention.ts';
+import type { MenuUpdateAlertBrains } from './update-alert.ts';
 
 export type CloudReach = 'online' | 'offline' | 'signed-out' | 'unknown';
 
@@ -91,6 +92,7 @@ export interface MenuFolderSync {
   readonly retrying?: boolean;
   readonly gitPause?: MenuGitPause;
   readonly stopped?: true;
+  readonly updateRequired?: true;
 }
 
 function gitPauseOf(holds: readonly CloudFolderSafetyHold[]): MenuGitPause | undefined {
@@ -120,6 +122,7 @@ export function menuFolderSync(
     | 'stuck'
     | 'startRetry'
     | 'restartable'
+    | 'updateRequired'
   >,
 ): MenuFolderSync {
   const holds = state.safety?.holds ?? [];
@@ -163,6 +166,7 @@ export function menuFolderSync(
     cloudFolderRestartAction(state) === 'restart'
       ? { stopped: true as const }
       : {}),
+    ...(state.updateRequired === true ? { updateRequired: true } : {}),
   };
 }
 
@@ -211,6 +215,7 @@ export interface MenuModelFacts {
 
 export interface MenuModel extends MenuModelFacts {
   readonly attention: MenuAttention;
+  readonly updateAlert?: MenuUpdateAlertBrains;
 }
 
 export interface MenuActivity {

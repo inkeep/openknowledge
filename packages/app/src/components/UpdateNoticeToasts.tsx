@@ -1,6 +1,7 @@
 import { useLingui } from '@lingui/react';
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { isAppUpdateRequired, useAppUpdateRequired } from '@/lib/app-update-required';
+import { pageOffersUpdate, usePageOffersUpdate } from '@/lib/page-update-offer';
 import { renderLocalizedMessage } from '@/lib/render-localized-message';
 import { type ToastAction, type ToastId, toast } from '@/lib/toast';
 import {
@@ -14,12 +15,21 @@ import { UpdateBlob } from './UpdateBlob';
 import { UpdateDownloadPercent, UpdateDownloadTrack } from './UpdateDownloadTrack';
 import { pickActiveNotice, type UpdateNotice, updateNoticeText } from './UpdateNotices.shared';
 
+interface UpdateOfferedBy {
+  readonly banner: boolean;
+  readonly page: boolean;
+}
+
 function pickToastedNotice(
   notices: readonly UpdateNotice[],
-  updateRequired: boolean,
+  offeredBy: UpdateOfferedBy,
 ): UpdateNotice | null {
-  if (!updateRequired) return pickActiveNotice(notices);
-  return pickActiveNotice(notices.filter((notice) => notice.readyToInstall !== true));
+  return pickActiveNotice(
+    notices.filter(({ offerStep }) => {
+      if (offerStep === undefined) return true;
+      return !offeredBy.page && (offerStep !== 'ready' || !offeredBy.banner);
+    }),
+  );
 }
 
 function toastKind(notice: UpdateNotice): string {
@@ -134,14 +144,16 @@ function showUpdateToast(notice: UpdateNotice, id?: ToastId): ToastId {
 
 export function UpdateNoticeToasts(): null {
   const notices = useSyncExternalStore(subscribeToNotices, getNoticesSnapshot, getNoticesSnapshot);
-  const updateRequired = useAppUpdateRequired();
-  const active = pickToastedNotice(notices, updateRequired);
+  const banner = useAppUpdateRequired();
+  const page = usePageOffersUpdate();
+  const active = pickToastedNotice(notices, { banner, page });
   const shown = useRef<ShownToast | null>(null);
   useEffect(() => {
     let cancelled = false;
     queueMicrotask(() => {
-      if (cancelled || pickToastedNotice(getNoticesSnapshot(), isAppUpdateRequired()) !== active)
-        return;
+      if (cancelled) return;
+      const offeredBy = { banner: isAppUpdateRequired(), page: pageOffersUpdate() };
+      if (pickToastedNotice(getNoticesSnapshot(), offeredBy) !== active) return;
       const toasted = active;
       const previous = shown.current;
       if ((previous?.notice ?? null) === toasted) return;

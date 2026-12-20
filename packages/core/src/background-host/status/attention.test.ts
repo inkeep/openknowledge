@@ -64,14 +64,91 @@ describe('menuSignal: does it fix itself, or does it need the person?', () => {
     ['too many documents', paused('cap'), 'cap', 'kb'],
     ['another process holds the folder', paused('locked'), 'locked', 'kb'],
     ['changes waiting for review', paused(null, ['bulk-review-required']), 'review-changes', 'kb'],
-    ['Cloud wants a newer app', paused('host-too-old'), 'host-too-old', null],
-    ['protocol upgrade hold', paused(null, ['protocol-upgrade-required']), 'host-too-old', null],
+    ['a newer app wrote the sync records', paused('host-too-old'), 'host-too-old', null],
+    [
+      'Cloud refused this app version',
+      { ...paused(null, ['protocol-upgrade-required']), updateRequired: true },
+      'host-too-old',
+      null,
+    ],
+    [
+      'an upgrade hold Cloud has not confirmed',
+      paused(null, ['protocol-upgrade-required']),
+      'sync-paused',
+      'kb',
+    ],
     ['Cloud storage full', stuckWith('project-storage-full'), 'storage-full', 'kb'],
     ['page storage limit', stuckWith('page-storage-limit'), 'storage-full', 'kb'],
   ] as const)('%s needs the person', (_name, sync, kind, folder) => {
     expect(menuSignal(facts(sync))).toEqual({
       tone: 'red',
       needs: [{ kind, folder: folder === null ? null : { id: folder, name: 'Team KB' } }],
+      offline: false,
+    });
+  });
+
+  test.each([
+    ['a missing folder', paused(null, ['protocol-upgrade-required', 'root-missing'])],
+    [
+      'a Git pause',
+      {
+        ...paused(null, ['protocol-upgrade-required', 'branch-mismatch']),
+        gitPause: { kind: 'mismatch', lockedBranch: 'main', checkedOutBranch: 'draft' },
+      },
+    ],
+    ['a pending review', paused(null, ['protocol-upgrade-required', 'bulk-review-required'])],
+    [
+      'full Cloud storage',
+      {
+        ...paused(null, ['protocol-upgrade-required']),
+        stuck: [{ relPath: 'a.md', reason: 'project-storage-full', limitBytes: null }],
+      },
+    ],
+    ['a stopped sync', { ...paused(null, ['protocol-upgrade-required']), stopped: true }],
+  ] as const)(
+    '%s waits behind a required update, then shows ahead of the unconfirmed hold once the update is done',
+    (_name, sync) => {
+      const kinds = (shown: MenuFolderSync) => {
+        const signal = menuSignal(facts(shown));
+        return signal.tone === 'red' ? signal.needs.map((need) => need.kind) : [];
+      };
+      expect(kinds({ ...sync, updateRequired: true })).toEqual(['host-too-old']);
+      const remaining = kinds(sync);
+      expect(remaining).toHaveLength(1);
+      expect(remaining).not.toContain('host-too-old');
+      expect(remaining).not.toContain('sync-paused');
+    },
+  );
+
+  test('folders that need the same update share one need; an unconfirmed hold lists its own folder', () => {
+    const folder = (id: string, sync: MenuFolderSync) => ({
+      id,
+      name: id,
+      folder: `/Users/me/${id}`,
+      url: null,
+      sync,
+      lastTouched: null,
+    });
+    const refused = {
+      ...paused(null, ['protocol-upgrade-required']),
+      updateRequired: true,
+    } as const;
+    expect(
+      menuSignal(
+        facts(null, {
+          folders: [
+            folder('a', refused),
+            folder('b', refused),
+            folder('c', paused(null, ['protocol-upgrade-required'])),
+          ],
+        }),
+      ),
+    ).toEqual({
+      tone: 'red',
+      needs: [
+        { kind: 'host-too-old', folder: null },
+        { kind: 'sync-paused', folder: { id: 'c', name: 'c' } },
+      ],
       offline: false,
     });
   });
@@ -211,6 +288,8 @@ describe('menuSignal: does it fix itself, or does it need the person?', () => {
       paused('signed-out'),
       stuckWith('project-storage-full'),
       paused('host-too-old'),
+      paused(null, ['protocol-upgrade-required']),
+      { ...paused(null, ['protocol-upgrade-required']), updateRequired: true as const },
     ])
       expect(menuSignal(facts(sync, offline))).toEqual({ tone: 'gray' });
     expect(

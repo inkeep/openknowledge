@@ -2,7 +2,12 @@ import { FOLDER_SYNC_STATUS_LINK, type OkSettingsSection } from '../../desktop-b
 import type { SyncTone } from '../../sync-tone.ts';
 import { iconFromClientName, type PresenceIcon } from '../../utils/client-names.ts';
 import type { AppChatState } from '../control/app-chats.ts';
-import { MENU_COPY, MENU_NEED_NAMES, MENU_STATE_NAMES } from '../presentation/copy.ts';
+import {
+  MENU_COPY,
+  MENU_NEED_NAMES,
+  MENU_STATE_NAMES,
+  type MenuUpdateAlert,
+} from '../presentation/copy.ts';
 import type { MenuAttention, MenuNeed } from './attention.ts';
 import type { MenuFolderSync } from './model.ts';
 import type { MenuRow, MenuTone, MenuView } from './view.ts';
@@ -73,7 +78,11 @@ export type MenuSettingsSection = (typeof MENU_SETTINGS_SECTIONS)[number];
 export type MenuAction =
   | { readonly kind: 'open-link'; readonly link: string }
   | { readonly kind: 'open-app' }
-  | { readonly kind: 'open-settings'; readonly section: MenuSettingsSection }
+  | {
+      readonly kind: 'open-settings';
+      readonly section: MenuSettingsSection;
+      readonly checkForUpdates?: true;
+    }
   | { readonly kind: 'try-again' }
   | { readonly kind: 'sign-in' }
   | { readonly kind: 'show-log'; readonly path: string }
@@ -537,7 +546,7 @@ function needAction(need: MenuNeed, view: MenuLayoutView): MenuAction {
     case 'port-in-use':
       return { kind: 'open-settings', section: 'agent-connections' };
     case 'host-too-old':
-      return { kind: 'open-settings', section: 'about' };
+      return { kind: 'open-settings', section: 'about', checkForUpdates: true };
     case 'sync-stopped':
       return { kind: 'report-problem' };
     case 'folder-missing':
@@ -548,7 +557,8 @@ function needAction(need: MenuNeed, view: MenuLayoutView): MenuAction {
     case 'disk-full':
     case 'storage-full':
     case 'cap':
-    case 'locked': {
+    case 'locked':
+    case 'sync-paused': {
       const folder =
         need.folder === null ? undefined : view.folders.find((row) => row.id === need.folder?.id);
       return folderSyncStatusTarget(folder?.link ?? null);
@@ -602,6 +612,7 @@ const NEED_ICONS: Readonly<Record<MenuNeed['kind'], MenuIcon>> = {
   'storage-full': 'cloud',
   cap: 'folder-pause',
   locked: 'folder-pause',
+  'sync-paused': 'folder-pause',
   'port-in-use': 'plug',
 };
 
@@ -686,20 +697,33 @@ function menuBody(host: MenuHost, options: MenuLayoutOptions): MenuBody {
     : runningMenu(host.view, options);
 }
 
-type MenuBarRow = Pick<MenuRow, 'id' | 'name' | 'tone'>;
+interface MenuBarRow extends Pick<MenuRow, 'id' | 'name' | 'tone'> {
+  readonly updateRequired?: true;
+}
 
 export interface MenuBarReply {
   readonly local: readonly MenuBarRow[];
   readonly cloud: readonly MenuBarRow[];
   readonly layout: MenuLayout;
+  readonly updateAlert?: MenuUpdateAlert;
 }
 
 export function menuBarReply(
-  view: Pick<MenuView, 'local' | 'cloud'>,
+  view: Pick<MenuView, 'local' | 'cloud' | 'updateAlert'>,
   layout: MenuLayout,
 ): MenuBarReply {
-  const row = ({ id, name, tone }: MenuRow): MenuBarRow => ({ id, name, tone });
-  return { local: view.local.map(row), cloud: view.cloud.map(row), layout };
+  const row = ({ id, name, tone, sync }: MenuRow): MenuBarRow => ({
+    id,
+    name,
+    tone,
+    ...(sync?.updateRequired === true ? { updateRequired: true } : {}),
+  });
+  return {
+    local: view.local.map(row),
+    cloud: view.cloud.map(row),
+    layout,
+    ...(view.updateAlert === undefined ? {} : { updateAlert: view.updateAlert }),
+  };
 }
 
 export function menuLayout(host: MenuHost, options: MenuLayoutOptions): MenuLayout {

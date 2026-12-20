@@ -1004,6 +1004,7 @@ test('an update required in the desktop app says what stopped and offers only Up
         }),
       },
       onUpdateManualCheck: () => () => {},
+      onAboutChanged: () => () => {},
     },
   });
   onTestFinished(() => {

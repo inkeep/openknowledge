@@ -2007,6 +2007,46 @@ test.each([
   },
 );
 
+test.each([
+  ['Cloud refused this app version', [{ cause: 'client-outdated' }], 'update'],
+  ['Cloud did not offer what folder sync needs', [{ cause: 'capabilities' }], 'recheck'],
+  ['Cloud answered in a way this app cannot read', [{ cause: 'batch-status' }], 'recheck'],
+  [
+    'a refusal of this app version joined another cause',
+    [{ cause: 'variants-missing' }, { cause: 'client-outdated' }],
+    'update',
+  ],
+] as const)(
+  'status when %s asks for an app update only for the refusal',
+  async (_case, causes, says) => {
+    const [lead] = causes;
+    const host = fakeHost({
+      answers: {
+        safetyStatus: () => ({
+          ok: true,
+          status: safety([
+            {
+              ...hold('protocol-upgrade-required', { source: 'folder-sync', ...lead }),
+              causes: causes.map((detail) => ({
+                since: 1,
+                detail: { source: 'folder-sync', ...detail },
+              })),
+            },
+          ]),
+        }),
+      },
+    });
+    const update = 'The cloud needs a newer version of OpenKnowledge to sync this folder.';
+    const recheck =
+      "OpenKnowledge couldn't confirm that the cloud can sync this folder safely. Folder sync checks again on its own.";
+    for (const format of [[], ['--format', 'json']]) {
+      const { out } = await run(['status', ...format], host);
+      expect(out).toContain(says === 'update' ? update : recheck);
+      if (says === 'recheck') expect(out).not.toContain(update);
+    }
+  },
+);
+
 const DETACHED = [
   {
     coverageRoot: '',

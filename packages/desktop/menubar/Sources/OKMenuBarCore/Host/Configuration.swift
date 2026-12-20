@@ -109,8 +109,12 @@ public struct Configuration {
     return environment
   }
 
-  public static func settingsLink(scheme: String, section: MenuSettingsSection) -> URL? {
-    URL(string: "\(scheme)://screen?name=settings&section=\(section.rawValue)")
+  public static func settingsLink(
+    scheme: String, section: MenuSettingsSection, checkForUpdates: Bool = false
+  ) -> URL? {
+    URL(
+      string: "\(scheme)://screen?name=settings&section=\(section.rawValue)"
+        + (checkForUpdates ? "&check-for-updates=1" : ""))
   }
 
   public static func reportBugLink(scheme: String) -> URL? {

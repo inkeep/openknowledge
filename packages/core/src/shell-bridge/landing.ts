@@ -49,6 +49,7 @@ export const WindowTargetSchema = z.discriminatedUnion('kind', [
     section: z
       .enum(['background-process', 'plugins', 'spelling', 'about', 'agent-connections'])
       .optional(),
+    checkForUpdates: z.literal(true).optional(),
   }),
   z.object({
     kind: z.literal('brain'),

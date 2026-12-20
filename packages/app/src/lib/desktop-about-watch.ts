@@ -15,7 +15,6 @@ export interface DesktopAboutWatch {
 }
 
 export function watchDesktopAbout(bridge: OkDesktopBridge, watch: DesktopAboutWatch): () => void {
-  if (bridge.config?.updateEligibility === 'self-managed') return () => {};
   let cancelled = false;
   let latest = 0;
   let scheduledRereads = 0;
@@ -53,12 +52,14 @@ export function watchDesktopAbout(bridge: OkDesktopBridge, watch: DesktopAboutWa
     watch.onManualCheck?.(info);
     read();
   });
+  const unsubscribeAboutChanged = bridge.onAboutChanged(read);
   return () => {
     cancelled = true;
     clearTimeout(timer);
     window.removeEventListener('focus', read);
     document.removeEventListener('visibilitychange', readWhenVisible);
     unsubscribeManualCheck();
+    unsubscribeAboutChanged();
   };
 }
 
@@ -66,7 +67,7 @@ export function useUpdateChecksAvailable(bridge: OkDesktopBridge | undefined): b
   const [available, setAvailable] = useState(false);
 
   useEffect(() => {
-    if (!bridge) return;
+    if (!bridge || bridge.config?.updateEligibility === 'self-managed') return;
     return watchDesktopAbout(bridge, {
       logLabel: 'app-update-required',
       onAbout: (about) => setAvailable(about.updateChecks === 'available'),

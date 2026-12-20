@@ -161,10 +161,25 @@ A missing or unreadable folder pauses sync without deleting cloud files. Open **
 | --- | --- |
 | **Folder sync needs edit access** | Ask a brain Owner or Editor for edit access. With view access you can still read the cloud copy. |
 | **Access to this brain is unavailable** | Sign in with the account that synced the folder and check its access. OpenKnowledge checks again within 10 minutes. |
-| **Update OpenKnowledge to keep syncing** | Install the latest app before resuming. |
+| **Update OpenKnowledge to keep syncing** | [Update the app](#update-the-app-to-keep-syncing). Your changes stay in the folder and sync after you update. |
+| **Sync is paused** because OpenKnowledge couldn't confirm that the cloud can sync this folder safely | You don't have to update. Folder sync stays paused and checks again on its own. |
 | **This folder needs a fresh copy from the cloud** or **This folder's sync records are damaged** | [Download a fresh copy](../app/folder-sync.mdx#get-a-fresh-copy-from-the-cloud) and compare the folders before copying edits. |
 
 OpenKnowledge can rebuild records for an unpaused folder outside Git if it can verify that the folder contains no repositories and every file matches the cloud. It backs up the old records.
+
+### Update the app to keep syncing
+
+This pause means the cloud requires a newer version of the app, or a newer version wrote the folder's saved state.
+
+On a Mac with the menu bar icon on, you get one notification about the paused brains if the cloud still requires a newer version after a minute, or once it can be reached again. Click it, or **View update**, to open **Settings > About & updates** and check for the update.
+
+If you dismissed the notification or turned notifications off, or you use Windows or Linux, choose **Update OpenKnowledge** under **Problems** in the menu bar or tray menu.
+
+If the cloud requires the newer version, **About & updates** names the paused brains and shows the download as it runs.
+
+- Choose **Relaunch** once the update is ready. OpenKnowledge doesn't restart until you choose it.
+- Choose **Download** if you install updates yourself.
+- If you built the app from source, rebuild it from newer source.
 
 ### Sync state needs repair
 

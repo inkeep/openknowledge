@@ -1773,6 +1773,11 @@ export function createFolderBindingManager(
       ...(runtime.syncStateBackup !== null && isCloudFolderSyncStateProblem(pauseReason)
         ? { syncStateBackup: runtime.syncStateBackup }
         : {}),
+      ...(runtime.clientOutdated &&
+      runtime.pauseReason !== 'signed-out' &&
+      runtime.pauseReason !== 'auth'
+        ? { updateRequired: true }
+        : {}),
     };
   }
 

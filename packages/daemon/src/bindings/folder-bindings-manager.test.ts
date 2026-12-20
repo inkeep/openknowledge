@@ -2441,6 +2441,65 @@ describe('state folding', () => {
       expect(seen.at(-1)).toEqual({ phase: 'paused', holds: [update, unregistered] });
     });
 
+    test('a folder needs an app update only once Cloud refuses this run, not for a hold an earlier run saved, and no longer once a new run syncs', async () => {
+      const h = makeHarness();
+      const host = await boundHost(h);
+      const held = report(2, [update]);
+
+      host.send(held);
+      settle(host);
+      expect(h.manager.getState(URL_A)).toMatchObject({
+        phase: 'paused',
+        safety: { holds: [update] },
+      });
+      expect(h.manager.getState(URL_A)).not.toHaveProperty('updateRequired');
+
+      host.send({ type: 'event', event: { ...held.event, clientOutdated: true } });
+      expect(h.manager.getState(URL_A)).toMatchObject({ phase: 'paused', updateRequired: true });
+
+      host.exit(1);
+      await vi.waitFor(() => expect(h.hosts).toHaveLength(2));
+      const restarted = h.hosts[1];
+      if (restarted === undefined) throw new Error('no host was forked');
+      expect(h.manager.getState(URL_A)).not.toHaveProperty('updateRequired');
+
+      restarted.send({ type: 'event', event: { ...report(3, []).event, clientOutdated: false } });
+      settle(restarted);
+      expect(h.manager.getState(URL_A)).toMatchObject({ phase: 'up-to-date' });
+      expect(h.manager.getState(URL_A)).not.toHaveProperty('updateRequired');
+    });
+
+    test('a refusal of this version stops asking for the update once its account signs out', async () => {
+      const h = makeHarness();
+      const host = await boundHost(h);
+      const held = report(2, [update]);
+      host.send({ type: 'event', event: { ...held.event, clientOutdated: true } });
+      settle(host);
+      expect(h.manager.getState(URL_A)).toMatchObject({ phase: 'paused', updateRequired: true });
+
+      await h.manager.pauseForSignOut(URL_A);
+
+      expect(h.manager.getState(URL_A)).toMatchObject({
+        phase: 'paused',
+        pauseReason: 'signed-out',
+      });
+      expect(h.manager.getState(URL_A)).not.toHaveProperty('updateRequired');
+    });
+
+    test('a refusal of this version stops asking for the update while Cloud rejects its account, which a sign-out in progress can still report', async () => {
+      const h = makeHarness();
+      const host = await boundHost(h);
+      const held = report(2, [update]);
+      host.send({ type: 'event', event: { ...held.event, clientOutdated: true } });
+      settle(host);
+      expect(h.manager.getState(URL_A)).toMatchObject({ updateRequired: true });
+
+      host.send({ type: 'event', event: { kind: 'auth-error', message: 'signed out' } });
+
+      expect(h.manager.getState(URL_A)).toMatchObject({ pauseReason: 'auth' });
+      expect(h.manager.getState(URL_A)).not.toHaveProperty('updateRequired');
+    });
+
     test('stays starting, never paused, when the cloud answers before its host has started', async () => {
       const h = makeHarness();
       const host = await boundHost(h);

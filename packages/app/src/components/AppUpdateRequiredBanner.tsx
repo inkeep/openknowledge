@@ -1,13 +1,9 @@
-import {
-  DESKTOP_PRODUCTS,
-  desktopDownloadUrl,
-  desktopProductNameForCliCommand,
-} from '@inkeep/openknowledge-core/constants/product';
 import { Trans, useLingui } from '@lingui/react/macro';
 import type { ComponentProps } from 'react';
 import { HeaderBanner } from '@/components/HeaderBanner';
 import { NoticeActionControl } from '@/components/notice-card';
 import { Button, buttonVariants } from '@/components/ui/base-button';
+import { appDownloadUrl } from '@/lib/app-download-url';
 import { useAppUpdateRequired } from '@/lib/app-update-required';
 import { useUpdateChecksAvailable } from '@/lib/desktop-about-watch';
 import type { OkDesktopBridge } from '@/lib/desktop-bridge-types';
@@ -38,15 +34,10 @@ function useRequiredUpdateAction(bridge: OkDesktopBridge) {
       },
     } as const;
   }
-  const installer =
-    bridge.usesLegacyBetaInstallers &&
-    bridge.cliCommandName === DESKTOP_PRODUCTS.stable.cliCommandName
-      ? 'legacy-beta'
-      : desktopProductNameForCliCommand(bridge.cliCommandName);
   return {
     kind: 'external',
     label: t`Download`,
-    href: desktopDownloadUrl(installer, bridge.platform),
+    href: appDownloadUrl(bridge),
     completion: 'keep',
   } as const;
 }

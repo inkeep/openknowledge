@@ -4454,6 +4454,15 @@ msgstr "Не удалось изменить доступ к документу 
 msgid "Couldn't change who has access. Try again."
 msgstr "Не удалось изменить список людей с доступом. Повторите попытку."
 
+msgid "Couldn't check for updates because the update server took too long to respond."
+msgstr "Не удалось проверить обновления: сервер обновлений слишком долго не отвечал."
+
+msgid "Couldn't check for updates because this device is offline."
+msgstr "Не удалось проверить обновления: на этом устройстве нет подключения."
+
+msgid "Couldn't check for updates."
+msgstr "Не удалось проверить обновления."
+
 msgid "Couldn't check its subscription, so it can't be deleted right now. Try again later, or contact {supportEmail}."
 msgstr "Не удалось проверить подписку этого рабочего пространства, поэтому сейчас его нельзя удалить. Повторите попытку позже или напишите на {supportEmail}."
 
@@ -9718,6 +9727,9 @@ msgstr "В документе «{documentPath}» нет блоков источ�
 msgid "No Mirror Source name selected for <0>{src}</0>"
 msgstr "Имя источника зеркала для <0>{src}</0> не выбрано"
 
+msgid "No newer version was found."
+msgstr "Более новая версия не найдена."
+
 msgid "No notifications yet."
 msgstr "Уведомлений пока нет."
 
@@ -10664,6 +10676,9 @@ msgstr "OpenKnowledge также может настроить для вас Cla
 msgid "OpenKnowledge can't access this file — check the permissions on it and its folder"
 msgstr "OpenKnowledge не может получить доступ к этому файлу — проверьте разрешения на файл и его папку"
 
+msgid "OpenKnowledge can't check again until it restarts. Quit and reopen it, then check again."
+msgstr "OpenKnowledge не сможет снова выполнить проверку, пока не перезапустится. Завершите приложение, откройте его заново и проверьте снова."
+
 msgid "OpenKnowledge can't open a brain on this computer right now."
 msgstr "OpenKnowledge сейчас не может открыть мозг на этом компьютере."
 
@@ -10681,6 +10696,9 @@ msgstr "Приложению OpenKnowledge не удалось прочитат�
 
 msgid "OpenKnowledge couldn't check folder sync for this brain, so it can't be deleted right now. Restart OpenKnowledge and try again."
 msgstr "OpenKnowledge не удалось проверить синхронизацию папки для этого мозга, поэтому сейчас его нельзя удалить. Перезапустите OpenKnowledge и повторите попытку."
+
+msgid "OpenKnowledge couldn't confirm that the cloud can sync this folder safely. Folder sync checks again on its own."
+msgstr "OpenKnowledge не удалось подтвердить, что облако может безопасно синхронизировать эту папку. Синхронизация папки автоматически проверит это снова."
 
 msgid "OpenKnowledge couldn’t confirm whether the folder was removed. Check its location and the {trash} before trying again."
 msgstr "OpenKnowledge не удалось подтвердить, удалена ли папка. Проверьте её расположение и системную папку «{trash}», прежде чем повторять попытку."
@@ -14238,6 +14256,9 @@ msgstr "Синхронизация приостановлена, потому ч
 msgid "Sync paused because many files in this folder were deleted or edited at once. Nothing syncs in either direction until you decide."
 msgstr "Синхронизация приостановлена, потому что в этой папке одновременно удалили или изменили много файлов. Пока вы не примете решение, синхронизация не будет выполняться ни в одном направлении."
 
+msgid "Sync paused for {names}"
+msgstr "Синхронизация приостановлена: {names}"
+
 msgid "Sync paused to apply the conflict choices you made. Nothing syncs in either direction until you decide."
 msgstr "Синхронизация приостановлена, чтобы применить выбранные вами решения конфликтов. Пока вы не примете решение, синхронизация не будет выполняться ни в одном направлении."
 
@@ -15194,6 +15215,9 @@ msgstr "Не удалось удалить обсуждение. Повтори�
 msgid "The totals above also count any brain you can't open."
 msgstr "Итоговые значения выше учитывают и любой мозг, который вы не можете открыть."
 
+msgid "The update couldn't be downloaded."
+msgstr "Не удалось скачать обновление."
+
 msgid "The upload exceeds the size limits."
 msgstr "Загрузка превышает ограничения по размеру."
 
@@ -15716,6 +15740,9 @@ msgstr "Эта копия из мозга {brain}."
 
 msgid "This copy is from {brain}. Open {brain} to save it as a new document."
 msgstr "Эта копия из мозга {brain}. Откройте мозг {brain}, чтобы сохранить её как новый документ."
+
+msgid "This copy of OpenKnowledge can't update itself."
+msgstr "Эта копия OpenKnowledge не может обновиться самостоятельно."
 
 msgid "This deletes {path} from the cloud."
 msgstr "Это действие удалит {path} из облака."
@@ -17167,6 +17194,12 @@ msgstr "Обновите OpenKnowledge, чтобы открыть это раб�
 msgid "Update OpenKnowledge to read a file change notice."
 msgstr "Обновите OpenKnowledge, чтобы прочитать уведомление об изменении файла."
 
+msgid "Update OpenKnowledge to resume syncing. Your changes are still on this computer."
+msgstr "Обновите OpenKnowledge, чтобы возобновить синхронизацию. Ваши изменения по-прежнему на этом компьютере."
+
+msgid "Update OpenKnowledge to resume syncing. Your changes are still on this Mac."
+msgstr "Обновите OpenKnowledge, чтобы возобновить синхронизацию. Ваши изменения по-прежнему на этом Mac."
+
 msgid "Update OpenKnowledge to see all sharing details."
 msgstr "Обновите OpenKnowledge, чтобы увидеть все сведения об общем доступе."
 
@@ -17466,6 +17499,9 @@ msgstr "Подтвердите свой адрес электронной поч
 
 msgid "Version"
 msgstr "Версия"
+
+msgid "Version {version} is available to download."
+msgstr "Версия {version} доступна для скачивания."
 
 msgid "Version {version} is ready"
 msgstr "Версия {version} готова"

@@ -88,6 +88,7 @@ export {
   connectControlSocket,
   controlEventBytes,
   createMenuAttentionClock,
+  createMenuUpdateAlertClock,
   createUnansweredHostRecovery,
   DELETE_LOCAL_BRAIN_REQUEST,
   DESKTOP_BACKGROUND_ARGUMENT,

@@ -19,6 +19,7 @@ import {
   cloudFolderLeadHoldCause,
   cloudFolderRecoveryCause,
   cloudFolderRepairCategory,
+  folderSyncNeedsAppUpdate,
   folderSyncNeedsEditAccess,
   folderSyncOutcomeNeedsEditAccess,
   isFolderSyncConnectingHold,
@@ -456,11 +457,17 @@ function holdCopyOf(hold: CloudFolderSafetyHold, appUpdateRequired: boolean): Cl
         action: null,
       };
     case 'protocol-upgrade-required':
-      return {
-        title: t`Update OpenKnowledge to keep syncing`,
-        explanation: t`The cloud needs a newer version of OpenKnowledge to sync this folder safely.`,
-        action: null,
-      };
+      return folderSyncNeedsAppUpdate([hold])
+        ? {
+            title: t`Update OpenKnowledge to keep syncing`,
+            explanation: t`The cloud needs a newer version of OpenKnowledge to sync this folder safely.`,
+            action: null,
+          }
+        : {
+            title: t`Sync is paused`,
+            explanation: t`OpenKnowledge couldn't confirm that the cloud can sync this folder safely. Folder sync checks again on its own.`,
+            action: null,
+          };
     case 'access-unavailable':
       if (folderSyncNeedsEditAccess(hold))
         return {

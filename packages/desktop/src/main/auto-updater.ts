@@ -5,6 +5,8 @@ import {
   ISOLATED_PROFILE,
 } from '@inkeep/openknowledge-core/constants/product';
 import type {
+  OkUpdateCheckFailure,
+  OkUpdateCheckOutcome,
   OkUpdateRelaunchBlockedReason,
   OkUpdateRelaunchResult,
 } from '@inkeep/openknowledge-core/desktop-bridge';
@@ -234,7 +236,15 @@ export type CheckNowResult =
       stagedVersion: string;
       reason: OkUpdateRelaunchBlockedReason | 'no-longer-pending';
     }
-  | { kind: 'error'; message: string };
+  | {
+      kind: 'error';
+      reason: Exclude<OkUpdateCheckFailure, 'download-failed'>;
+      message: string;
+    };
+
+type ManualCheckResult = Exclude<CheckNowResult, { kind: 'relaunch-failed' }>;
+
+type ManualCheckReport = 'dialog' | 'page';
 
 export interface StartAutoUpdaterHandle {
   destroy(): void;
@@ -409,7 +419,44 @@ export function proxyFeedForVariant(
   };
 }
 
-export function buildCheckNowResultFromError(err: unknown, currentVersion: string): CheckNowResult {
+const OFFLINE_ERROR = /net::ERR_INTERNET_DISCONNECTED\b/;
+
+const CONNECTION_TIMED_OUT_ERROR = /net::ERR_(?:CONNECTION_)?TIMED_OUT\b/;
+
+function checkFailureReason(message: string): 'offline' | 'timed-out' | 'other' {
+  if (OFFLINE_ERROR.test(message)) return 'offline';
+  return CONNECTION_TIMED_OUT_ERROR.test(message) ? 'timed-out' : 'other';
+}
+
+function outcomeOfManualCheck(result: ManualCheckResult): OkUpdateCheckOutcome {
+  switch (result.kind) {
+    case 'available':
+      return {
+        kind: result.download === 'background' ? 'downloading' : 'manual-download',
+        version: result.latestVersion,
+      };
+    case 'ready-to-install':
+      return {
+        kind: result.relaunch === 'not-pending' ? 'manual-download' : 'ready',
+        version: result.stagedVersion,
+      };
+    case 'not-available':
+      return { kind: 'none-newer' };
+    case 'release-not-listed':
+      return { kind: 'failed', reason: 'other' };
+    case 'updater-inactive':
+      return { kind: 'manual-download', version: null };
+    case 'download-failed':
+      return { kind: 'failed', reason: 'download-failed' };
+    case 'error':
+      return { kind: 'failed', reason: result.reason };
+  }
+}
+
+export function buildCheckNowResultFromError(
+  err: unknown,
+  currentVersion: string,
+): ManualCheckResult {
   const code = errorCode(err);
   if (code === 'ERR_UPDATER_CHANNEL_FILE_NOT_FOUND') {
     return { kind: 'not-available', currentVersion };
@@ -423,7 +470,7 @@ export function buildCheckNowResultFromError(err: unknown, currentVersion: strin
       : typeof err === 'string'
         ? err || UPDATE_CHECK_FAILED_MESSAGE
         : UPDATE_CHECK_FAILED_MESSAGE;
-  return { kind: 'error', message };
+  return { kind: 'error', reason: checkFailureReason(message), message };
 }
 
 export function versionAtLeast(running: string, pending: string): boolean {
@@ -727,7 +774,11 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
       });
       if (checkInFlight.timedOut) {
         maybeFireStuckHint();
-        settleMenuCheck({ kind: 'error', message: updateCheckWedgedMessage(manualDownloadUrl) });
+        settleMenuCheck({
+          kind: 'error',
+          reason: 'restart-needed',
+          message: updateCheckWedgedMessage(manualDownloadUrl),
+        });
       }
       return checkInFlight.promise;
     }
@@ -802,7 +853,9 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
         });
         settleMenuCheck({ kind: 'not-available', currentVersion: getAppVersion() });
       }
-      if (owedDownloadFailure !== null) reportMenuDownloadFailure(owedDownloadFailure);
+      if (owedDownloadFailure !== null) {
+        reportMenuDownloadFailure(owedDownloadFailure.version, owedDownloadFailure.report);
+      }
     };
     void retryPromise.then(
       () => settleRetry('resolved'),
@@ -902,16 +955,34 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
     logger.info('checking-for-update');
   };
 
-  let menuCheck: { watchdog: ReturnType<typeof setTimeout> } | null = null;
+  let menuCheck: { watchdog: ReturnType<typeof setTimeout>; report: ManualCheckReport } | null =
+    null;
 
-  const settleMenuCheck = (result: CheckNowResult | null): void => {
+  let lastProgressSent: { version: string; percent: number; at: number } | null = null;
+
+  const broadcastManualCheckOutcome = (result: ManualCheckResult): void => {
+    const outcome = outcomeOfManualCheck(result);
+    broadcastToAllWindows('ok:update:manual-check', {
+      phase: 'settled',
+      outcome:
+        outcome.kind === 'downloading' && lastProgressSent?.version === outcome.version
+          ? { ...outcome, percent: lastProgressSent.percent }
+          : outcome,
+    });
+  };
+
+  const settleMenuCheck = (result: ManualCheckResult | null): void => {
     if (menuCheck === null) return;
-    clock.clearTimeout(menuCheck.watchdog);
+    const { watchdog, report } = menuCheck;
+    clock.clearTimeout(watchdog);
     menuCheck = null;
-    broadcastToAllWindows('ok:update:manual-check', { phase: 'settled' });
-    if (result === null) return;
-    if (result.kind === 'ready-to-install') reofferStagedForMenuCheck(result.stagedVersion);
-    presentCheckNowResult(result);
+    if (result === null) {
+      broadcastToAllWindows('ok:update:manual-check', { phase: 'settled' });
+      return;
+    }
+    broadcastManualCheckOutcome(result);
+    if (result.kind === 'ready-to-install') reofferStagedForMenuCheck(result, report);
+    if (report === 'dialog') presentCheckNowResult(result);
   };
 
   const presentCheckNowResult = (result: CheckNowResult): void => {
@@ -989,8 +1060,14 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
     return { version };
   };
 
-  const reofferStagedForMenuCheck = (version: string): void => {
-    if (pendingToastA()?.version !== version) return;
+  const reofferStagedForMenuCheck = (
+    { stagedVersion: version, relaunch }: Extract<ManualCheckResult, { kind: 'ready-to-install' }>,
+    report: ManualCheckReport,
+  ): void => {
+    const offered =
+      report === 'page' ? relaunch === 'available' : pendingToastA()?.version === version;
+    if (!offered) return;
+    if (report === 'page') endPostUpdateQuietWindow();
     broadcastToAllWindows('ok:update:downloaded', { version });
     logger.info('check-now found the staged build ready — re-offered Toast A', { version });
     onDispatch?.('check-now-ready-reoffered');
@@ -1003,18 +1080,23 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
 
   let stagingInFlight: { version: string } | null = null;
 
-  let menuDownloadFailureOwed: string | null = null;
+  let awaitedDownload: { download: Promise<unknown>; report: ManualCheckReport } | null = null;
 
-  const downloadFailedResult = (version: string): CheckNowResult => ({
+  let menuDownloadFailureOwed: { version: string; report: ManualCheckReport } | null = null;
+
+  const downloadFailedResult = (version: string): ManualCheckResult => ({
     kind: 'download-failed',
     latestVersion: version,
     message: UPDATE_DOWNLOAD_FAILED_MESSAGE,
   });
 
-  const reportMenuDownloadFailure = (version: string): void => {
+  const reportMenuDownloadFailure = (version: string, report: ManualCheckReport): void => {
     if (destroyed) return;
+    const result = downloadFailedResult(version);
+    if (menuCheck === null) broadcastManualCheckOutcome(result);
+    if (report === 'page') return;
     onDispatch?.('check-now-download-failed-shown');
-    presentCheckNowResult(downloadFailedResult(version));
+    presentCheckNowResult(result);
   };
 
   let stagedThisSession: string | null = null;
@@ -1056,6 +1138,13 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
 
   const withinPostUpdateQuietWindow = (): boolean =>
     postUpdateQuietUntil !== null && now().getTime() < postUpdateQuietUntil;
+
+  const endPostUpdateQuietWindow = (): void => {
+    postUpdateQuietUntil = null;
+    if (quietWindowTimer === null) return;
+    clock.clearTimeout(quietWindowTimer);
+    quietWindowTimer = null;
+  };
 
   let installRequested = false;
 
@@ -1159,23 +1248,29 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
     logger.info('manual check cleared the recorded card dismissal', { cleared });
   };
 
-  const runMenuDrivenCheck = (): Promise<unknown> => {
+  const runMenuDrivenCheck = (report: ManualCheckReport): Promise<unknown> => {
     if (destroyed) return Promise.resolve(undefined);
     clearDismissalOnManualCheck();
     broadcastToAllWindows('ok:update:manual-check', { phase: 'started' });
     if (menuCheck !== null) {
+      if (report === 'dialog') menuCheck.report = 'dialog';
       logger.info('check-now already pending, re-acknowledged');
       onDispatch?.('check-now-already-pending');
       return Promise.resolve(undefined);
     }
     menuCheck = {
+      report,
       watchdog: clock.setTimeout(() => {
         if (menuCheck === null) return;
         logger.warn('check-now did not settle within the watchdog window', {
           ms: MANUAL_CHECK_WATCHDOG_MS,
         });
         onDispatch?.('check-now-watchdog-fired');
-        settleMenuCheck({ kind: 'error', message: MANUAL_CHECK_TIMED_OUT_MESSAGE });
+        settleMenuCheck({
+          kind: 'error',
+          reason: 'timed-out',
+          message: MANUAL_CHECK_TIMED_OUT_MESSAGE,
+        });
       }, MANUAL_CHECK_WATCHDOG_MS),
     };
     const checkPromise = checkForUpdatesFromConfiguredFeed();
@@ -1219,6 +1314,7 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
   };
 
   const reportedDownloadFailures = new WeakSet<Promise<unknown>>();
+  const downloadVersions = new WeakMap<Promise<unknown>, string>();
 
   const startDownload = (): { download: Promise<unknown>; threwSynchronously: boolean } => {
     try {
@@ -1270,14 +1366,20 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
       onDispatch?.('download-skipped-updates-off');
       return;
     }
-    const staging = {
-      version: offeredVersion ?? 'unknown',
-      fromMenuCheck: menuCheck !== null || menuDownloadFailureOwed !== null,
-    };
+    const offered = offeredVersion ?? 'unknown';
+    const report = (menuCheck ?? menuDownloadFailureOwed)?.report ?? null;
     menuDownloadFailureOwed = null;
-    stagingInFlight = staging;
+    stagingInFlight = { version: offered };
     settleCheckWaiters('available');
     const { download, threwSynchronously } = startDownload();
+    // UPSTREAM(electron-updater@6.8.4): downloadUpdate returns the running transfer's promise and starts nothing, whichever version was offered since.
+    const running = downloadVersions.get(download);
+    if (running === undefined) lastProgressSent = null;
+    const version = running ?? offered;
+    downloadVersions.set(download, version);
+    if (currentStaging() !== null) stagingInFlight = { version };
+    if (report === 'page' || (report === 'dialog' && awaitedDownload?.download !== download))
+      awaitedDownload = { download, report };
     void download.catch((err: unknown) => {
       const logFn = isClassifiedUpdaterError(err) ? logger.warn : logger.debug;
       logFn('downloadUpdate rejected', {
@@ -1289,22 +1391,23 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
         stagingInFlight = null;
         settleStagingWaiters(false);
       }
-      if (!staging.fromMenuCheck || destroyed) return;
+      if (awaitedDownload?.download === download) awaitedDownload = null;
+      if (report === null || destroyed) return;
       if (reportedDownloadFailures.has(download)) return;
-      reportedDownloadFailures.add(download);
+      if (report === 'dialog') reportedDownloadFailures.add(download);
       if (fallbackRetryPending) {
-        menuDownloadFailureOwed = staging.version;
+        menuDownloadFailureOwed = { version, report };
         logger.info('menu-offered download failure deferred to the GitHub retry', {
-          version: staging.version,
+          version,
         });
         return;
       }
-      reportMenuDownloadFailure(staging.version);
+      reportMenuDownloadFailure(version, report);
     });
     if (threwSynchronously && menuCheck !== null) {
       reportedDownloadFailures.add(download);
-      onDispatch?.('check-now-download-failed-shown');
-      settleMenuCheck(downloadFailedResult(staging.version));
+      if (menuCheck.report === 'dialog') onDispatch?.('check-now-download-failed-shown');
+      settleMenuCheck(downloadFailedResult(version));
     }
   };
 
@@ -1337,10 +1440,11 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
       });
       return;
     }
+    const downloading = mode === 'automatic' ? currentStaging() : null;
     settleMenuCheck({
       kind: 'available',
       currentVersion: getAppVersion(),
-      latestVersion: info.version ?? 'unknown',
+      latestVersion: downloading?.version ?? info.version ?? 'unknown',
       download: mode === 'automatic' ? 'background' : mode,
     });
   };
@@ -1355,7 +1459,6 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
     });
   };
 
-  let lastProgressSent: { version: string; percent: number; at: number } | null = null;
   const onDownloadProgress = (info: { percent?: number; bytesPerSecond?: number }): void => {
     logger.debug('download-progress', {
       percent: info.percent,
@@ -1376,8 +1479,24 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
     broadcastToAllWindows('ok:update:download-progress', { version: staging.version, percent });
   };
 
+  const answerCheckWithStaged = (version: string, askedBy: ManualCheckReport | null): boolean => {
+    if (askedBy === null) return false;
+    const result = {
+      kind: 'ready-to-install',
+      currentVersion: getAppVersion(),
+      stagedVersion: version,
+      relaunch: stagedRelaunchFor(version),
+    } as const;
+    if (menuCheck === null) broadcastManualCheckOutcome(result);
+    if (askedBy === 'dialog') return false;
+    reofferStagedForMenuCheck(result, 'page');
+    return result.relaunch === 'available';
+  };
+
   const onUpdateDownloaded = (info: { version?: string; downloadedFile?: string }): void => {
     logger.info('update-downloaded', { version: info.version });
+    const askedBy = awaitedDownload?.report ?? null;
+    awaitedDownload = null;
     stagingInFlight = null;
     settleStagingWaiters(true);
     const version = typeof info.version === 'string' ? info.version : '';
@@ -1422,7 +1541,8 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
         });
         onDispatch?.('update-downloaded-install-committed');
       }
-      if (rebound) {
+      const offeredOnPage = answerCheckWithStaged(version, askedBy);
+      if (!offeredOnPage && rebound) {
         const staged = pendingToastA();
         if (staged) broadcastToAllWindows('ok:update:downloaded', staged);
       }
@@ -1433,6 +1553,7 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
     if (state.gaveUpOnVersion === version) {
       logger.info('update-downloaded for a given-up version — staying quiet', { version });
       onDispatch?.('update-downloaded-quiet');
+      answerCheckWithStaged(version, askedBy);
       return;
     }
     if (
@@ -1452,10 +1573,13 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
       )
     ) {
       unsavedStagedVersion = version;
+      answerCheckWithStaged(version, askedBy);
       return;
     }
+    if (answerCheckWithStaged(version, askedBy)) return;
     const fireToastA = () => {
-      const silenced = toastASilencedFor(version);
+      const silenced =
+        readState().versionPendingInstall === version ? toastASilencedFor(version) : 'superseded';
       if (silenced !== null) {
         logger.info('update-downloaded staged without Toast A', { version, reason: silenced });
         onDispatch?.('update-downloaded-quiet');
@@ -1504,7 +1628,8 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
       onDispatch?.('error-unclassified');
     }
     settleCheckWaiters('settled');
-    if (stagingInFlight) {
+    const downloading = stagingInFlight !== null;
+    if (downloading) {
       stagingInFlight = null;
       settleStagingWaiters(false);
     }
@@ -1524,10 +1649,15 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
         offerManualInstallFallback(failedVersion, 'linux-manual-fallback-after-error');
       }
     }
-    if (!retrying && !fallbackRetryPending) {
+    if (retrying || fallbackRetryPending) {
+      if (menuCheck !== null) {
+        logger.warn('menu check verdict deferred to the GitHub retry', {
+          code: errorCode(err),
+          err,
+        });
+      }
+    } else if (!downloading) {
       settleMenuCheck(buildCheckNowResultFromError(err, getAppVersion()));
-    } else if (menuCheck !== null) {
-      logger.warn('menu check verdict deferred to the GitHub retry', { code: errorCode(err), err });
     }
     maybeFireStuckHint();
   };
@@ -1679,7 +1809,7 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
       !linuxInstallSupport.hasGraphicalAuth()
     ) {
       installRequested = false;
-      broadcastToAllWindows('ok:update:downloaded', { version: pending });
+      broadcastToAllWindows('ok:update:downloaded', { version: pending, relaunchEnded: true });
       offerManualInstallFallback(pending, 'linux-manual-fallback-no-auth');
       return { ok: true, status: 'manual' };
     }
@@ -1925,7 +2055,7 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
         return { kind: 'relaunch-now', ...result };
       }
       case 'check-now':
-        void runMenuDrivenCheck();
+        void runMenuDrivenCheck(request.report === 'page' ? 'page' : 'dialog');
         return { kind: 'check-now' };
       case 'whats-new-dismiss':
         dismissWhatsNew(typeof request.version === 'string' ? request.version : '');
@@ -2291,7 +2421,7 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
   return {
     checkForUpdatesNow(): Promise<unknown> {
       logger.info('check-now invoked from menu');
-      return runMenuDrivenCheck();
+      return runMenuDrivenCheck('dialog');
     },
     updateFromCli,
     getActiveWhatsNew(): { version: string; releaseUrl: string } | null {
@@ -2432,6 +2562,7 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
       settleMenuCheck(null);
       settleCheckWaiters('settled');
       stagingInFlight = null;
+      awaitedDownload = null;
       menuDownloadFailureOwed = null;
       settleStagingWaiters(false);
       const detach = (event: string, handler: (...args: never[]) => void): void => {

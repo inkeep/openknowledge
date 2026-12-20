@@ -71,6 +71,7 @@ interface Scene {
   readonly kb?: MenuFolderSync;
   readonly design?: MenuFolderSync;
   readonly attention?: MenuAttention;
+  readonly updateAlert?: MenuModel['updateAlert'];
 }
 
 const synced = (overrides: Partial<MenuFolderSync> = {}): MenuFolderSync => ({
@@ -191,6 +192,12 @@ const HEALTHY: Scene = {
   local: [localBrain('notes', 'running'), localBrain('research', 'idle')],
   openProjects: ['notes', 'kb', 'specs'],
   design: synced({ lastSyncedAt: null }),
+};
+
+const UPDATE_REQUIRED: Scene = {
+  ...HEALTHY,
+  kb: synced({ phase: 'paused', holds: ['protocol-upgrade-required'], updateRequired: true }),
+  design: synced({ phase: 'paused', holds: ['protocol-upgrade-required'] }),
 };
 
 const RUNNING_SCENES: readonly (readonly [string, Scene])[] = [
@@ -331,6 +338,7 @@ const RUNNING_SCENES: readonly (readonly [string, Scene])[] = [
       }),
     },
   ],
+  ['update-required', UPDATE_REQUIRED],
   ['syncing', { ...HEALTHY, kb: synced({ phase: 'syncing', pending: 12 }) }],
   ['offline', { ...HEALTHY, reach: 'offline', design: synced({ phase: 'offline', pending: 2 }) }],
   ['signed-out', { ...HEALTHY, reach: 'signed-out' }],
@@ -393,7 +401,11 @@ function model(scene: Scene): MenuModel {
     ]),
     openProjects: scene.openProjects,
   });
-  return scene.attention === undefined ? built : { ...built, attention: scene.attention };
+  return {
+    ...built,
+    ...(scene.attention === undefined ? {} : { attention: scene.attention }),
+    ...(scene.updateAlert === undefined ? {} : { updateAlert: scene.updateAlert }),
+  };
 }
 
 function hostReply(scene: Scene) {
@@ -531,10 +543,12 @@ function safetyDiagnostics() {
 export function renderMenuFixture(): string {
   const busy = hostReply(BUSY);
   const reply = menuBarReply(busy.view, busy.layout);
+  const outdated = hostReply({ ...UPDATE_REQUIRED, updateAlert: ['Team KB'] });
   const fixture = {
     product: PRODUCT,
     now: NOW,
     reply,
+    updateReply: menuBarReply(outdated.view, outdated.layout),
     userHomeDirName: DESKTOP_PRODUCTS.cloud.userHomeDirName,
     parity: [
       runningParity('open-windows-and-agents', BUSY),

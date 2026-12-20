@@ -7,10 +7,13 @@ import {
   type UpdateNotice,
 } from '@/components/UpdateNotices.shared';
 import { createHostCount } from '@/lib/host-count';
+import { watchUpdateActivity } from '@/lib/update-activity';
 
 let notices: UpdateNotice[] = [];
 const listeners = new Set<() => void>();
 let attached = false;
+// precedent #project-scope-as-one-unit app-wide: stops listening to the app's own updater, which belongs to the app, not to the open project.
+let detach: () => void = () => {};
 // precedent #project-scope-as-one-unit app-wide: the update this app has downloaded belongs to the app, not to the open project.
 let readyUpdate: ReadyUpdate | null = null;
 // precedent #project-scope-as-one-unit app-wide: the app's own update download belongs to the app, not to the open project.
@@ -115,8 +118,8 @@ export function installUpdateNoticesBridge(): void {
   const bridge = window.okDesktop;
   if (!bridge) return;
   attached = true;
-  if (bridge.config?.updateEligibility !== 'self-managed')
-    attachUpdateSubscribers(
+  if (bridge.config?.updateEligibility !== 'self-managed') {
+    const detachNotices = attachUpdateSubscribers(
       bridge,
       addNotice,
       dismissNotice,
@@ -124,6 +127,12 @@ export function installUpdateNoticesBridge(): void {
       setReadyUpdate,
       setDownloadProgress,
     );
+    const stopWatching = watchUpdateActivity(bridge);
+    detach = () => {
+      detachNotices();
+      stopWatching();
+    };
+  }
   bridge.state.query().then(
     (snapshot) => {
       if (snapshot.schemaIncompatibility) {
@@ -139,4 +148,13 @@ export function installUpdateNoticesBridge(): void {
       console.warn('[update-notices-store] bridge.state.query() failed', err);
     },
   );
+}
+
+export function resetUpdateNoticesForTests(): void {
+  detach();
+  detach = () => {};
+  attached = false;
+  notices = [];
+  setReadyUpdate(null);
+  setDownloadProgress(null);
 }

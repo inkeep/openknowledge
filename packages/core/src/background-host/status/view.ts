@@ -1,6 +1,6 @@
 import { placeKey } from '../../names/keys.ts';
 import type { AppChatState } from '../control/app-chats.ts';
-import { MENU_COPY } from '../presentation/copy.ts';
+import { MENU_COPY, type MenuUpdateAlert } from '../presentation/copy.ts';
 import type { MenuAttention } from './attention.ts';
 import { menuPlatform } from './layout.ts';
 import type {
@@ -62,6 +62,7 @@ interface MenuAgentRow {
 export interface MenuView {
   readonly product: string;
   readonly attention: MenuAttention;
+  readonly updateAlert?: MenuUpdateAlert;
   readonly mcp?: {
     readonly state: MenuMcpState;
     readonly localUrl: string | null;
@@ -163,6 +164,9 @@ export function menuView(
   return {
     product: model.product,
     attention: model.attention,
+    ...(model.updateAlert === undefined
+      ? {}
+      : { updateAlert: MENU_COPY.updateAlert(model.updateAlert, model.product, machine) }),
     ...(model.mcp === undefined
       ? {}
       : {

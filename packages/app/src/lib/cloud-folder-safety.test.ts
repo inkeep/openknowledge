@@ -2,6 +2,7 @@ import type {
   CloudFolderReviewBrief,
   CloudFolderReviewCounts,
   CloudFolderSafety,
+  CloudFolderSafetyHold,
   CloudFolderSettling,
   CloudFolderState,
   CloudFolderStuckDoc,
@@ -76,6 +77,46 @@ describe('cloud folder review copy', () => {
     expect(copy.title).toBe('Changes are waiting for review');
     expect(copy.action).toBe('review-changes');
   });
+});
+
+describe('a folder the cloud and this app cannot agree to sync', () => {
+  const upgradeHold = (cause: string): CloudFolderSafetyHold => ({
+    kind: 'protocol-upgrade-required',
+    since: 1,
+    detail: { cause },
+  });
+
+  test.each([
+    ['for that alone', upgradeHold('client-outdated')],
+    [
+      'among other causes',
+      {
+        ...upgradeHold('variants-missing'),
+        causes: [
+          { since: 1, detail: { cause: 'variants-missing' } },
+          { since: 2, detail: { cause: 'client-outdated' } },
+        ],
+      },
+    ],
+  ])('asks for an update when the cloud refused this version %s', (_, hold) => {
+    expect(holdCopy(hold)).toEqual({
+      title: 'Update OpenKnowledge to keep syncing',
+      explanation: 'The cloud needs a newer version of OpenKnowledge to sync this folder safely.',
+      action: null,
+    });
+  });
+
+  test.each(['capabilities', 'binding', 'variants-missing', 'binding-status', 'batch-status', ''])(
+    'never asks for an update when the cause is %j',
+    (cause) => {
+      expect(holdCopy(upgradeHold(cause))).toEqual({
+        title: 'Sync is paused',
+        explanation:
+          "OpenKnowledge couldn't confirm that the cloud can sync this folder safely. Folder sync checks again on its own.",
+        action: null,
+      });
+    },
+  );
 });
 
 const SETTLED: CloudFolderSettling = {

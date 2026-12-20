@@ -283,6 +283,7 @@ function makeRig(
     random?: () => number;
     nowAt?: Date;
     stagedInSession?: string;
+    whenRendererReady?: Parameters<typeof startAutoUpdater>[0]['whenRendererReady'];
   },
 ): {
   rig: TestRig;
@@ -313,6 +314,7 @@ function makeRig(
     random = () => 0,
     nowAt,
     stagedInSession,
+    whenRendererReady,
     ...stateOverrides
   } = overrides ?? {};
   const primaryCaptured: CapturedSend[] = [];
@@ -358,6 +360,7 @@ function makeRig(
       rig.state = next;
     },
     getPrimaryWindow: () => (windowless ? null : primaryWindow),
+    whenRendererReady,
     getAllWindows: extraWindowCount > 0 ? () => fanOutTargets : undefined,
     getAppVersion: () => appVersion,
     buildChannel,
@@ -1166,6 +1169,7 @@ describe('startAutoUpdater — initial configuration (parent §8.10 LOCKED)', ()
     fireTimerFor(rig.clock, MANUAL_CHECK_WATCHDOG_MS);
     expect(showCheckNowResult).toHaveBeenCalledExactlyOnceWith({
       kind: 'error',
+      reason: 'timed-out',
       message: MANUAL_CHECK_TIMED_OUT_MESSAGE,
     });
     expect(rig.dispatches).toContain('check-now-watchdog-fired');
@@ -1178,6 +1182,7 @@ describe('startAutoUpdater — initial configuration (parent §8.10 LOCKED)', ()
     expect(showCheckNowResult).toHaveBeenCalledTimes(2);
     expect(showCheckNowResult).toHaveBeenLastCalledWith({
       kind: 'error',
+      reason: 'restart-needed',
       message: UPDATE_CHECK_WEDGED_MESSAGE,
     });
     expect(manualCheckPhases(rig)).toEqual(['started', 'started', 'settled', 'started', 'settled']);
@@ -4006,6 +4011,7 @@ describe('check-now → showCheckNowResult feedback dispatch', () => {
       fireTimerFor(rig.clock, MANUAL_CHECK_WATCHDOG_MS);
       expect(showCheckNowResult).toHaveBeenCalledExactlyOnceWith({
         kind: 'error',
+        reason: 'timed-out',
         message: MANUAL_CHECK_TIMED_OUT_MESSAGE,
       });
       expect(rig.dispatches).toContain('check-now-watchdog-fired');
@@ -4100,6 +4106,7 @@ describe('check-now → showCheckNowResult feedback dispatch', () => {
     ]);
     expect(showCheckNowResult).toHaveBeenCalledExactlyOnceWith({
       kind: 'error',
+      reason: 'restart-needed',
       message: expect.stringContaining(
         'download the latest build from https://openknowledge.ai/download/cloud.',
       ),
@@ -4135,6 +4142,7 @@ describe('check-now → showCheckNowResult feedback dispatch', () => {
     expect(showCheckNowResult).toHaveBeenCalledTimes(1);
     expect(showCheckNowResult).toHaveBeenCalledWith({
       kind: 'error',
+      reason: 'restart-needed',
       message: UPDATE_CHECK_WEDGED_MESSAGE,
     });
     expect(manualCheckPhases(rig)).toEqual(['started', 'settled']);
@@ -4217,6 +4225,7 @@ describe('check-now → showCheckNowResult feedback dispatch', () => {
         fireTimerFor(rig.clock, MANUAL_CHECK_WATCHDOG_MS);
         expect(showCheckNowResult).toHaveBeenCalledExactlyOnceWith({
           kind: 'error',
+          reason: 'timed-out',
           message: MANUAL_CHECK_TIMED_OUT_MESSAGE,
         });
         expect(rig.dispatches).toContain('check-now-watchdog-fired');
@@ -4256,7 +4265,7 @@ describe('check-now → showCheckNowResult feedback dispatch', () => {
       expect(showCheckNowResult).toHaveBeenCalledTimes(1);
       expect(showCheckNowResult).toHaveBeenCalledWith(
         kind === 'error'
-          ? { kind, message: expect.any(String) }
+          ? { kind, reason: 'other', message: expect.any(String) }
           : { kind, currentVersion: '0.4.0-beta.7' },
       );
       expect(rig.updater.setFeedURL).not.toHaveBeenCalledWith(
@@ -4368,9 +4377,9 @@ describe('check-now → showCheckNowResult feedback dispatch', () => {
       expect(showCheckNowResult).toHaveBeenCalledTimes(1);
       expect(showCheckNowResult).toHaveBeenCalledWith(
         outcome === 'reject'
-          ? { kind: 'error', message: retryError.message }
+          ? { kind: 'error', reason: 'other', message: retryError.message }
           : outcome === 'deadline'
-            ? { kind: 'error', message: MANUAL_CHECK_TIMED_OUT_MESSAGE }
+            ? { kind: 'error', reason: 'timed-out', message: MANUAL_CHECK_TIMED_OUT_MESSAGE }
             : { kind: 'not-available', currentVersion: '0.4.0' },
       );
       expect(manualCheckPhases(rig)).toEqual(
@@ -4424,6 +4433,7 @@ describe('check-now → showCheckNowResult feedback dispatch', () => {
         expect(showCheckNowResult).toHaveBeenCalledTimes(2);
         expect(showCheckNowResult).toHaveBeenLastCalledWith({
           kind: 'error',
+          reason: 'restart-needed',
           message: UPDATE_CHECK_WEDGED_MESSAGE,
         });
         expect(manualCheckPhases(rig)).toEqual([
@@ -4522,6 +4532,7 @@ describe('check-now → showCheckNowResult feedback dispatch', () => {
       } else {
         expect(showCheckNowResult).toHaveBeenCalledWith({
           kind: 'error',
+          reason: 'other',
           message: retryError.message,
         });
       }
@@ -4555,7 +4566,11 @@ describe('check-now → showCheckNowResult feedback dispatch', () => {
     rig.ipc.invoke('ok:update:dispatch', { kind: 'check-now' });
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(showCheckNowResult).toHaveBeenCalledTimes(1);
-    expect(showCheckNowResult).toHaveBeenCalledWith({ kind: 'error', message: proxyError.message });
+    expect(showCheckNowResult).toHaveBeenCalledWith({
+      kind: 'error',
+      reason: 'other',
+      message: proxyError.message,
+    });
     expect(rig.updater.checkForUpdates).toHaveBeenCalledTimes(2);
     expect(
       rig.updater.setFeedURL.mock.calls.filter(
@@ -4740,6 +4755,7 @@ describe('check-now → showCheckNowResult feedback dispatch', () => {
     expect(showCheckNowResult).toHaveBeenCalledTimes(1);
     expect(showCheckNowResult).toHaveBeenCalledWith({
       kind: 'error',
+      reason: 'other',
       message: 'network timeout',
     });
     expect(manualCheckPhases(rig)).toEqual(['started', 'settled']);
@@ -4773,6 +4789,7 @@ describe('check-now → showCheckNowResult feedback dispatch', () => {
     rig.updater.emit('error', err);
     expect(showCheckNowResult).toHaveBeenCalledWith({
       kind: 'error',
+      reason: 'other',
       message: 'zip missing',
     });
   });
@@ -4810,6 +4827,7 @@ describe('check-now → showCheckNowResult feedback dispatch', () => {
     expect(phasesAtDialog).toEqual(['started', 'settled']);
     expect(showCheckNowResult).toHaveBeenCalledWith({
       kind: 'error',
+      reason: 'other',
       message: 'feed not reachable',
     });
     expect(manualCheckPhases(rig)).toEqual(['started', 'settled']);
@@ -4872,7 +4890,7 @@ describe('a download that fails after the menu check said "available"', () => {
       expect(showCheckNowResult).toHaveBeenCalledExactlyOnceWith(offered);
       await new Promise((resolve) => setTimeout(resolve, 0));
       expect(showCheckNowResult.mock.calls).toEqual([[offered], [downloadFailed]]);
-      expect(manualCheckPhases(rig)).toEqual(['started', 'settled']);
+      expect(manualCheckPhases(rig)).toEqual(['started', 'settled', 'settled']);
       expect(rig.dispatches).toContain('check-now-download-failed-shown');
     },
   );
@@ -4922,7 +4940,7 @@ describe('a download that fails after the menu check said "available"', () => {
     expect(showCheckNowResult.mock.calls).toEqual([[offered], [offered], [downloadFailed]]);
   });
 
-  test('a menu check that joins a background download in flight reports its failure once', async () => {
+  test('a menu check that joins a background download in flight reports its failure once, naming the version that was downloading', async () => {
     const showCheckNowResult = vi.fn(() => {});
     const download = Promise.withResolvers<never>();
     const { rig } = makeRig({
@@ -4937,7 +4955,7 @@ describe('a download that fails after the menu check said "available"', () => {
     await Promise.resolve();
     rig.updater.emit('update-available', { version: '0.5.0' });
     rig.ipc.invoke('ok:update:dispatch', { kind: 'check-now' });
-    rig.updater.emit('update-available', { version: '0.5.0' });
+    rig.updater.emit('update-available', { version: '0.6.0' });
     expect(rig.updater.downloadUpdate).toHaveBeenCalledTimes(2);
     download.reject(assetMissing());
     await new Promise((resolve) => setTimeout(resolve, 0));
@@ -5045,7 +5063,7 @@ describe('a download that fails after the menu check said "available"', () => {
         expect.objectContaining({ provider: 'github' }),
       );
       expect(showCheckNowResult.mock.calls).toEqual(dialogs);
-      expect(manualCheckPhases(rig)).toEqual(['started', 'settled']);
+      expect(manualCheckPhases(rig)).toEqual(['started', ...dialogs.map(() => 'settled')]);
     },
   );
 
@@ -5069,6 +5087,558 @@ describe('a download that fails after the menu check said "available"', () => {
   });
 });
 
+describe('a manual check whose result goes to the page that asked', () => {
+  const CHECK_FOR_PAGE = { kind: 'check-now', report: 'page' } as const;
+  const CHECK_FROM_MENU = { kind: 'check-now' } as const;
+
+  function settledOutcomes(rig: TestRig): unknown[] {
+    return rig.captured.flatMap(({ channel, payload }) => {
+      const check = payload as { phase?: string; outcome?: unknown };
+      return channel === 'ok:update:manual-check' && check.phase === 'settled'
+        ? [check.outcome]
+        : [];
+    });
+  }
+
+  function pageRig(overrides: Parameters<typeof makeRig>[0] = {}) {
+    const dialog = vi.fn(() => {});
+    const { rig, handle } = makeRig({
+      appVersion: '0.4.0',
+      showCheckNowResult: dialog,
+      ...overrides,
+    });
+    return { rig, handle, dialog };
+  }
+
+  const failure = (message: string, code?: string) =>
+    Object.assign(new Error(message), code === undefined ? {} : { code });
+
+  test.each<{
+    answer: string;
+    overrides?: Parameters<typeof makeRig>[0];
+    settle: (rig: TestRig) => void;
+    outcome: unknown;
+  }>([
+    {
+      answer: 'a newer version that downloads on its own',
+      settle: (rig) => rig.updater.emit('update-available', { version: '0.5.0' }),
+      outcome: { kind: 'downloading', version: '0.5.0' },
+    },
+    {
+      answer: 'a newer version this install will not download on its own',
+      overrides: { deviceFile: 'updates: {mode: manual}' },
+      settle: (rig) => rig.updater.emit('update-available', { version: '0.5.0' }),
+      outcome: { kind: 'manual-download', version: '0.5.0' },
+    },
+    {
+      answer: 'no newer version',
+      settle: (rig) => rig.updater.emit('update-not-available', { version: '0.4.0' }),
+      outcome: { kind: 'none-newer' },
+    },
+    {
+      answer: 'no release of this product in the feed',
+      settle: (rig) =>
+        rig.updater.emit(
+          'error',
+          failure('No published versions on GitHub', 'ERR_UPDATER_NO_PUBLISHED_VERSIONS'),
+        ),
+      outcome: { kind: 'failed', reason: 'other' },
+    },
+    {
+      answer: 'a device with no connection',
+      settle: (rig) => rig.updater.emit('error', failure('net::ERR_INTERNET_DISCONNECTED')),
+      outcome: { kind: 'failed', reason: 'offline' },
+    },
+    {
+      answer: 'an update server whose address was not found',
+      settle: (rig) => rig.updater.emit('error', failure('net::ERR_NAME_NOT_RESOLVED')),
+      outcome: { kind: 'failed', reason: 'other' },
+    },
+    {
+      answer: 'a refused connection wrapped by the GitHub provider',
+      settle: (rig) =>
+        rig.updater.emit(
+          'error',
+          failure(
+            'Unable to find latest version on GitHub (https://github.com/o/r/releases/latest), please ensure a production release exists: Error: net::ERR_INTERNET_DISCONNECTED\n    at SimpleURLLoaderWrapper',
+            'ERR_UPDATER_LATEST_VERSION_NOT_FOUND',
+          ),
+        ),
+      outcome: { kind: 'failed', reason: 'offline' },
+    },
+    {
+      answer: 'a connection that timed out',
+      settle: (rig) => rig.updater.emit('error', failure('net::ERR_CONNECTION_TIMED_OUT')),
+      outcome: { kind: 'failed', reason: 'timed-out' },
+    },
+    {
+      answer: 'an error from the update server',
+      settle: (rig) =>
+        rig.updater.emit('error', failure('503 Service Unavailable', 'HTTP_ERROR_503')),
+      outcome: { kind: 'failed', reason: 'other' },
+    },
+    {
+      answer: 'nothing at all',
+      settle: (rig) => fireTimerFor(rig.clock, MANUAL_CHECK_WATCHDOG_MS),
+      outcome: { kind: 'failed', reason: 'timed-out' },
+    },
+  ])(
+    'the page hears about $answer, and no dialog opens',
+    async ({ overrides, settle, outcome }) => {
+      const { rig, dialog } = pageRig(overrides);
+      rig.updater.checkForUpdates.mockImplementation(() => new Promise(() => {}));
+      rig.ipc.invoke('ok:update:dispatch', CHECK_FOR_PAGE);
+      expect(settledOutcomes(rig)).toEqual([]);
+      settle(rig);
+      expect(settledOutcomes(rig)).toEqual([outcome]);
+      await settleAsyncWork();
+      expect(dialog).not.toHaveBeenCalled();
+    },
+  );
+
+  test('the page hears that a copy that cannot update itself needs a manual download', async () => {
+    const { rig, dialog } = pageRig();
+    await settleAsyncWork();
+    rig.updater.checkForUpdates = vi.fn(() => Promise.resolve(null)) as never;
+    rig.ipc.invoke('ok:update:dispatch', CHECK_FOR_PAGE);
+    await settleAsyncWork();
+    expect(settledOutcomes(rig)).toEqual([{ kind: 'manual-download', version: null }]);
+    expect(dialog).not.toHaveBeenCalled();
+  });
+
+  test('the page hears that an updater stuck on an earlier check needs a restart', () => {
+    const { rig, dialog } = pageRig({
+      updaterSetup: (updater) => {
+        updater.checkForUpdates = vi.fn(() => new Promise(() => {}));
+      },
+    });
+    rig.now = new Date(rig.now.getTime() + UPDATE_CHECK_DEADLINE_MS);
+    fireTimerFor(rig.clock, UPDATE_CHECK_DEADLINE_MS);
+    rig.ipc.invoke('ok:update:dispatch', CHECK_FOR_PAGE);
+    expect(settledOutcomes(rig)).toEqual([{ kind: 'failed', reason: 'restart-needed' }]);
+    expect(dialog).not.toHaveBeenCalled();
+  });
+
+  test('a check asked for in the menu keeps its dialog, and an open page hears the outcome too', () => {
+    const { rig, dialog } = pageRig();
+    rig.ipc.invoke('ok:update:dispatch', CHECK_FROM_MENU);
+    rig.updater.emit('update-not-available', { version: '0.4.0' });
+    expect(dialog).toHaveBeenCalledExactlyOnceWith({
+      kind: 'not-available',
+      currentVersion: '0.4.0',
+    });
+    expect(settledOutcomes(rig)).toEqual([{ kind: 'none-newer' }]);
+  });
+
+  test.each([
+    ['menu', [CHECK_FOR_PAGE, CHECK_FROM_MENU]],
+    ['page', [CHECK_FROM_MENU, CHECK_FOR_PAGE]],
+  ])('a check asked for in both places shows its dialog when the %s asks second', (_, asks) => {
+    const { rig, dialog } = pageRig();
+    for (const ask of asks) rig.ipc.invoke('ok:update:dispatch', ask);
+    rig.updater.emit('update-not-available', { version: '0.4.0' });
+    expect(dialog).toHaveBeenCalledTimes(1);
+    expect(settledOutcomes(rig)).toEqual([{ kind: 'none-newer' }]);
+  });
+
+  test('a menu check after a page check has settled shows its own dialog', () => {
+    const { rig, dialog } = pageRig();
+    rig.ipc.invoke('ok:update:dispatch', CHECK_FOR_PAGE);
+    rig.updater.emit('update-not-available', { version: '0.4.0' });
+    expect(dialog).not.toHaveBeenCalled();
+    rig.ipc.invoke('ok:update:dispatch', CHECK_FROM_MENU);
+    rig.updater.emit('update-not-available', { version: '0.4.0' });
+    expect(dialog).toHaveBeenCalledTimes(1);
+  });
+
+  describe('when the download it started fails', () => {
+    function downloadRig() {
+      const download = Promise.withResolvers<never>();
+      const opened = pageRig({
+        platform: 'linux',
+        updaterSetup: (updater) => {
+          updater.downloadUpdate = vi.fn(() => download.promise);
+        },
+      });
+      const offer = () => opened.rig.updater.emit('update-available', { version: '0.5.0' });
+      return {
+        ...opened,
+        offer,
+        fail: async () => {
+          download.reject(failure('asset missing', 'ERR_UPDATER_ASSET_NOT_FOUND'));
+          await settleAsyncWork();
+        },
+      };
+    }
+
+    const DOWNLOADING = { kind: 'downloading', version: '0.5.0' };
+    const DOWNLOAD_FAILED = { kind: 'failed', reason: 'download-failed' };
+
+    test('the page hears about it, and no dialog opens', async () => {
+      const { rig, dialog, offer, fail } = downloadRig();
+      rig.ipc.invoke('ok:update:dispatch', CHECK_FOR_PAGE);
+      offer();
+      expect(settledOutcomes(rig)).toEqual([DOWNLOADING]);
+      await fail();
+      expect(settledOutcomes(rig)).toEqual([DOWNLOADING, DOWNLOAD_FAILED]);
+      expect(dialog).not.toHaveBeenCalled();
+    });
+
+    test('the person who then checked from the menu still gets the dialog', async () => {
+      const { rig, dialog, offer, fail } = downloadRig();
+      rig.ipc.invoke('ok:update:dispatch', CHECK_FOR_PAGE);
+      offer();
+      rig.ipc.invoke('ok:update:dispatch', CHECK_FROM_MENU);
+      offer();
+      await fail();
+      expect(dialog.mock.calls).toEqual([
+        [expect.objectContaining({ kind: 'available' })],
+        [expect.objectContaining({ kind: 'download-failed', latestVersion: '0.5.0' })],
+      ]);
+      expect(settledOutcomes(rig).at(-1)).toEqual(DOWNLOAD_FAILED);
+    });
+
+    test('a check that joins a running download hears how far it is, and a fresh attempt starts unknown', async () => {
+      const { rig, offer, fail } = downloadRig();
+      rig.ipc.invoke('ok:update:dispatch', CHECK_FOR_PAGE);
+      offer();
+      rig.updater.emit('download-progress', { percent: 63 });
+      rig.ipc.invoke('ok:update:dispatch', CHECK_FOR_PAGE);
+      offer();
+      expect(settledOutcomes(rig)).toEqual([DOWNLOADING, { ...DOWNLOADING, percent: 63 }]);
+      await fail();
+      rig.updater.downloadUpdate.mockImplementation(() => new Promise(() => {}));
+      rig.ipc.invoke('ok:update:dispatch', CHECK_FOR_PAGE);
+      offer();
+      expect(settledOutcomes(rig).at(-1)).toEqual(DOWNLOADING);
+    });
+
+    test('a download that cannot even start is reported once, without a dialog', async () => {
+      const { rig, dialog, offer } = downloadRig();
+      rig.updater.downloadUpdate.mockImplementation(() => {
+        throw failure('asset missing', 'ERR_UPDATER_ASSET_NOT_FOUND');
+      });
+      rig.ipc.invoke('ok:update:dispatch', CHECK_FOR_PAGE);
+      offer();
+      await settleAsyncWork();
+      expect(settledOutcomes(rig)).toEqual([DOWNLOAD_FAILED]);
+      expect(dialog).not.toHaveBeenCalled();
+    });
+
+    test('an open page also hears it when the check came from the menu', async () => {
+      const { rig, offer, fail } = downloadRig();
+      rig.ipc.invoke('ok:update:dispatch', CHECK_FROM_MENU);
+      offer();
+      await fail();
+      expect(settledOutcomes(rig)).toEqual([DOWNLOADING, DOWNLOAD_FAILED]);
+    });
+  });
+
+  describe('when the download it started finishes', () => {
+    const DOWNLOADING = { kind: 'downloading', version: '0.5.0' };
+    const READY = { kind: 'ready', version: '0.5.0' };
+
+    function downloadFromPage(overrides: Parameters<typeof makeRig>[0] = {}) {
+      const opened = pageRig(overrides);
+      opened.rig.ipc.invoke('ok:update:dispatch', CHECK_FOR_PAGE);
+      opened.rig.updater.emit('update-available', { version: '0.5.0' });
+      expect(settledOutcomes(opened.rig)).toEqual([DOWNLOADING]);
+      opened.rig.captured.length = 0;
+      return {
+        ...opened,
+        finish: () => opened.rig.updater.emit('update-downloaded', { version: '0.5.0' }),
+      };
+    }
+
+    test('the page can relaunch into it during the quiet window after an update', () => {
+      const { rig, finish } = downloadFromPage({ lastSeenVersion: '0.3.0' });
+      finish();
+      expect(settledOutcomes(rig)).toEqual([READY]);
+      expect(downloadedBroadcasts(rig.captured)).toEqual([{ version: '0.5.0' }]);
+    });
+
+    test.each<[string, (rig: TestRig) => void]>([
+      [
+        'the same version was offered to a menu check',
+        (rig) => {
+          rig.ipc.invoke('ok:update:dispatch', CHECK_FROM_MENU);
+          rig.updater.emit('update-available', { version: '0.5.0' });
+        },
+      ],
+      [
+        'a background check offered the same version',
+        (rig) => rig.updater.emit('update-available', { version: '0.5.0' }),
+      ],
+      [
+        'another check failed',
+        (rig) => rig.updater.emit('error', failure('503 Service Unavailable', 'HTTP_ERROR_503')),
+      ],
+    ])('the page can relaunch into it although %s during the download', (_, meanwhile) => {
+      const transfer = Promise.withResolvers<never>();
+      const { rig, finish } = downloadFromPage({
+        lastSeenVersion: '0.3.0',
+        updaterSetup: (updater) => {
+          updater.downloadUpdate = vi.fn(() => transfer.promise);
+        },
+      });
+      meanwhile(rig);
+      rig.captured.length = 0;
+      finish();
+      expect(settledOutcomes(rig)).toEqual([READY]);
+      expect(downloadedBroadcasts(rig.captured)).toEqual([{ version: '0.5.0' }]);
+    });
+
+    test('a newer release found during the download is not named as the one downloading', async () => {
+      const transfer = Promise.withResolvers<never>();
+      const { rig, handle, finish } = downloadFromPage({
+        updaterSetup: (updater) => {
+          updater.downloadUpdate = vi.fn(() => transfer.promise);
+        },
+      });
+      rig.ipc.invoke('ok:update:dispatch', CHECK_FOR_PAGE);
+      rig.updater.emit('update-available', { version: '0.6.0' });
+      expect(settledOutcomes(rig)).toEqual([DOWNLOADING]);
+      expect(await handle.updateFromCli(false)).toMatchObject({
+        action: 'available',
+        available: '0.5.0',
+      });
+      finish();
+      expect(settledOutcomes(rig)).toEqual([DOWNLOADING, READY]);
+    });
+
+    test('a window opened later in the quiet window can relaunch into it too', () => {
+      const { handle, finish } = downloadFromPage({ lastSeenVersion: '0.3.0' });
+      finish();
+      expect(handle.getPendingUpdate()).toEqual({ version: '0.5.0' });
+    });
+
+    test('an older build held back by the quiet window is never offered after it', () => {
+      const { rig } = pageRig({ lastSeenVersion: '0.3.0' });
+      stageInSession(rig, '0.4.5');
+      const held = [...rig.clock.timers.values()].filter(
+        ({ ms, state }) => ms === POST_UPDATE_QUIET_MS && state === 'live',
+      );
+      expect(held).toHaveLength(1);
+      rig.ipc.invoke('ok:update:dispatch', CHECK_FOR_PAGE);
+      rig.updater.emit('update-available', { version: '0.5.0' });
+      rig.updater.emit('update-downloaded', { version: '0.5.0' });
+      expect(held.map(({ state }) => state)).not.toContain('live');
+      expect(downloadedBroadcasts(rig.captured)).toEqual([{ version: '0.5.0' }]);
+    });
+
+    test('an older build waiting for a window to load is never offered over the newer one', () => {
+      const loading: Array<() => void> = [];
+      const { rig } = pageRig({ whenRendererReady: (fire) => loading.push(fire) });
+      stageInSession(rig, '0.4.5');
+      expect(loading).toHaveLength(1);
+      rig.ipc.invoke('ok:update:dispatch', CHECK_FOR_PAGE);
+      rig.updater.emit('update-available', { version: '0.5.0' });
+      rig.updater.emit('update-downloaded', { version: '0.5.0' });
+      for (const fire of loading) fire();
+      expect(downloadedBroadcasts(rig.captured)).toEqual([{ version: '0.5.0' }]);
+    });
+
+    test.each([
+      ['page', CHECK_FOR_PAGE],
+      ['menu', CHECK_FROM_MENU],
+    ])(
+      'a newer check from the %s still gives its own answer, with Relaunch offered meanwhile',
+      async (_, ask) => {
+        const transfer = Promise.withResolvers<never>();
+        const { rig, finish } = downloadFromPage({
+          updaterSetup: (updater) => {
+            updater.downloadUpdate = vi.fn(() => transfer.promise);
+          },
+        });
+        await settleAsyncWork();
+        const secondCheck = vi.fn(() => Promise.withResolvers<undefined>().promise);
+        rig.updater.checkForUpdates = secondCheck;
+        rig.ipc.invoke('ok:update:dispatch', ask);
+        expect(secondCheck).toHaveBeenCalledTimes(1);
+        finish();
+        expect(downloadedBroadcasts(rig.captured)).toEqual([{ version: '0.5.0' }]);
+        expect(settledOutcomes(rig)).toEqual([]);
+        rig.updater.emit('error', failure('net::ERR_INTERNET_DISCONNECTED'));
+        expect(settledOutcomes(rig)).toEqual([{ kind: 'failed', reason: 'offline' }]);
+      },
+    );
+
+    test('the page can relaunch into a build the app had stopped retrying on its own', () => {
+      const { rig, finish } = downloadFromPage({
+        gaveUpOnVersion: '0.5.0',
+        versionPendingInstall: '0.5.0',
+      });
+      finish();
+      expect(settledOutcomes(rig)).toEqual([READY]);
+      expect(downloadedBroadcasts(rig.captured)).toEqual([{ version: '0.5.0' }]);
+    });
+
+    test('the page can relaunch into it after automatic updates were turned off meanwhile', async () => {
+      const { rig, finish } = downloadFromPage();
+      await rig.changeMode('manual');
+      rig.captured.length = 0;
+      finish();
+      expect(settledOutcomes(rig)).toEqual([READY]);
+      expect(downloadedBroadcasts(rig.captured)).toEqual([{ version: '0.5.0' }]);
+    });
+
+    test('an open page hears the end of a download the menu started, even when the ready card is held back', async () => {
+      const { rig } = pageRig();
+      rig.ipc.invoke('ok:update:dispatch', CHECK_FROM_MENU);
+      rig.updater.emit('update-available', { version: '0.5.0' });
+      await rig.changeMode('manual');
+      rig.captured.length = 0;
+      rig.updater.emit('update-downloaded', { version: '0.5.0' });
+      expect(settledOutcomes(rig)).toEqual([READY]);
+      expect(downloadedBroadcasts(rig.captured)).toEqual([]);
+    });
+
+    test('the page can relaunch into a build an earlier session had already staged', () => {
+      const { rig, finish } = downloadFromPage({
+        lastSeenVersion: '0.3.0',
+        versionPendingInstall: '0.5.0',
+      });
+      finish();
+      expect(settledOutcomes(rig)).toEqual([READY]);
+      expect(downloadedBroadcasts(rig.captured)).toEqual([{ version: '0.5.0' }]);
+    });
+
+    test.each<[string, Parameters<typeof makeRig>[0], (rig: TestRig) => void]>([
+      [
+        'could not be saved for install',
+        {},
+        (rig) => {
+          rig.failNextPersist = true;
+        },
+      ],
+      [
+        'had failed to install too often and is no longer pending',
+        { gaveUpOnVersion: '0.5.0' },
+        () => {},
+      ],
+    ])('the page is offered the manual download of a build that %s', (_, overrides, arrange) => {
+      const { rig, finish } = downloadFromPage(overrides);
+      arrange(rig);
+      finish();
+      expect(settledOutcomes(rig)).toEqual([{ kind: 'manual-download', version: '0.5.0' }]);
+      expect(downloadedBroadcasts(rig.captured)).toEqual([]);
+    });
+
+    test('a download nobody asked for from the page leaves the page alone', () => {
+      const { rig } = pageRig();
+      stageInSession(rig, '0.5.0');
+      expect(settledOutcomes(rig)).toEqual([]);
+    });
+  });
+
+  test.each([
+    ['page', CHECK_FOR_PAGE, 0],
+    ['menu', CHECK_FROM_MENU, 1],
+  ] as const)(
+    'a check from the %s gets its own answer when an earlier download fails while it runs',
+    async (_, ask, dialogs) => {
+      const download = Promise.withResolvers<never>();
+      const { rig, dialog } = pageRig({
+        updaterSetup: (updater) => {
+          updater.downloadUpdate = vi.fn(() => download.promise);
+        },
+      });
+      await settleAsyncWork();
+      rig.updater.emit('update-available', { version: '0.5.0' });
+      rig.updater.checkForUpdates.mockImplementation(() => new Promise(() => {}));
+      rig.ipc.invoke('ok:update:dispatch', ask);
+
+      const assetMissing = failure('asset missing', 'ERR_UPDATER_ASSET_NOT_FOUND');
+      rig.updater.emit('error', assetMissing);
+      download.reject(assetMissing);
+      await settleAsyncWork();
+      expect(settledOutcomes(rig)).toEqual([]);
+
+      rig.updater.emit('update-not-available', { version: '0.4.0' });
+      expect(settledOutcomes(rig)).toEqual([{ kind: 'none-newer' }]);
+      expect(dialog.mock.calls).toEqual(
+        Array.from({ length: dialogs }, () => [{ kind: 'not-available', currentVersion: '0.4.0' }]),
+      );
+    },
+  );
+
+  test('a page check still running keeps the page waiting when a download the page asked for earlier fails', async () => {
+    const download = Promise.withResolvers<never>();
+    const { rig, dialog } = pageRig({
+      updaterSetup: (updater) => {
+        updater.downloadUpdate = vi.fn(() => download.promise);
+      },
+    });
+    await settleAsyncWork();
+    rig.ipc.invoke('ok:update:dispatch', CHECK_FOR_PAGE);
+    rig.updater.emit('update-available', { version: '0.5.0' });
+    await settleAsyncWork();
+    rig.updater.checkForUpdates.mockImplementation(() => new Promise(() => {}));
+    rig.ipc.invoke('ok:update:dispatch', CHECK_FOR_PAGE);
+    rig.captured.length = 0;
+
+    const assetMissing = failure('asset missing', 'ERR_UPDATER_ASSET_NOT_FOUND');
+    rig.updater.emit('error', assetMissing);
+    download.reject(assetMissing);
+    await settleAsyncWork();
+    expect(settledOutcomes(rig)).toEqual([]);
+
+    rig.updater.emit('update-not-available', { version: '0.4.0' });
+    expect(settledOutcomes(rig)).toEqual([{ kind: 'none-newer' }]);
+    expect(dialog).not.toHaveBeenCalled();
+  });
+
+  describe('that finds the update already downloaded', () => {
+    const READY = { kind: 'ready', version: '0.5.0' };
+
+    test('the page is offered the manual download once that build is no longer pending', () => {
+      const { rig } = pageRig();
+      stageInSession(rig, '0.5.0');
+      rig.state = { ...rig.state, versionPendingInstall: null };
+      rig.captured.length = 0;
+      rig.ipc.invoke('ok:update:dispatch', CHECK_FOR_PAGE);
+      rig.updater.emit('update-available', { version: '0.5.0' });
+      expect(settledOutcomes(rig)).toEqual([{ kind: 'manual-download', version: '0.5.0' }]);
+      expect(downloadedBroadcasts(rig.captured)).toEqual([]);
+    });
+
+    test('the page hears it is ready and can relaunch into it', () => {
+      const { rig, dialog } = pageRig();
+      stageInSession(rig, '0.5.0');
+      rig.captured.length = 0;
+      rig.ipc.invoke('ok:update:dispatch', CHECK_FOR_PAGE);
+      rig.updater.emit('update-available', { version: '0.5.0' });
+      expect(settledOutcomes(rig)).toEqual([READY]);
+      expect(downloadedBroadcasts(rig.captured)).toEqual([{ version: '0.5.0' }]);
+      expect(dialog).not.toHaveBeenCalled();
+    });
+
+    test('the page can relaunch into it even where its card stays quiet, as the dialog would offer', () => {
+      const { rig, dialog } = pageRig({ lastSeenVersion: '0.3.0' });
+      stageInSession(rig, '0.5.0');
+      rig.captured.length = 0;
+      rig.ipc.invoke('ok:update:dispatch', CHECK_FOR_PAGE);
+      rig.updater.emit('update-available', { version: '0.5.0' });
+      expect(settledOutcomes(rig)).toEqual([READY]);
+      expect(downloadedBroadcasts(rig.captured)).toEqual([{ version: '0.5.0' }]);
+      expect(dialog).not.toHaveBeenCalled();
+    });
+
+    test('the page is not offered a relaunch while that install is already running', async () => {
+      const { rig } = pageRig();
+      await Promise.resolve();
+      stageInSession(rig, '0.5.0');
+      rig.updater.checkForUpdates.mockImplementation(() => new Promise(() => {}));
+      void Promise.resolve(rig.ipc.invoke('ok:update:dispatch', { kind: 'relaunch-now' }));
+      rig.captured.length = 0;
+      rig.ipc.invoke('ok:update:dispatch', CHECK_FOR_PAGE);
+      rig.updater.emit('update-available', { version: '0.5.0' });
+      expect(settledOutcomes(rig)).toEqual([READY]);
+      expect(downloadedBroadcasts(rig.captured)).toEqual([]);
+    });
+  });
+});
+
 describe('buildCheckNowResultFromError', () => {
   test('ERR_UPDATER_CHANNEL_FILE_NOT_FOUND maps to not-available with currentVersion', () => {
     const err = Object.assign(new Error('Cannot find …'), {
@@ -5083,32 +5653,44 @@ describe('buildCheckNowResultFromError', () => {
       code: 'ERR_UPDATER_ZIP_FILE_NOT_FOUND',
     });
     const result = buildCheckNowResultFromError(err, '0.5.0-beta.21');
-    expect(result).toEqual({ kind: 'error', message: 'zip missing' });
+    expect(result).toEqual({ kind: 'error', reason: 'other', message: 'zip missing' });
   });
 
   test('non-classified errors map to error with the error.message', () => {
     const result = buildCheckNowResultFromError(new Error('network timeout'), '0.5.0-beta.21');
-    expect(result).toEqual({ kind: 'error', message: 'network timeout' });
+    expect(result).toEqual({ kind: 'error', reason: 'other', message: 'network timeout' });
   });
 
   test('empty error.message falls back to the generic failure message', () => {
     const result = buildCheckNowResultFromError(new Error(''), '0.5.0-beta.21');
-    expect(result).toEqual({ kind: 'error', message: UPDATE_CHECK_FAILED_MESSAGE });
+    expect(result).toEqual({
+      kind: 'error',
+      reason: 'other',
+      message: UPDATE_CHECK_FAILED_MESSAGE,
+    });
   });
 
   test('non-Error rejection (string) maps to error with the string', () => {
     const result = buildCheckNowResultFromError('something blew up', '0.5.0-beta.21');
-    expect(result).toEqual({ kind: 'error', message: 'something blew up' });
+    expect(result).toEqual({ kind: 'error', reason: 'other', message: 'something blew up' });
   });
 
   test('non-Error rejection (empty string) falls back to the generic failure message', () => {
     const result = buildCheckNowResultFromError('', '0.5.0-beta.21');
-    expect(result).toEqual({ kind: 'error', message: UPDATE_CHECK_FAILED_MESSAGE });
+    expect(result).toEqual({
+      kind: 'error',
+      reason: 'other',
+      message: UPDATE_CHECK_FAILED_MESSAGE,
+    });
   });
 
   test('non-Error rejection (other) falls back to the generic message', () => {
     const result = buildCheckNowResultFromError({ weird: true }, '0.5.0-beta.21');
-    expect(result).toEqual({ kind: 'error', message: UPDATE_CHECK_FAILED_MESSAGE });
+    expect(result).toEqual({
+      kind: 'error',
+      reason: 'other',
+      message: UPDATE_CHECK_FAILED_MESSAGE,
+    });
   });
 });
 
@@ -5934,7 +6516,9 @@ describe('linux manual-install fallback', () => {
     expect(rig.dispatches).toContain('linux-manual-fallback-no-auth' as DispatchKind);
     expect(rig.dispatches).not.toContain('relaunch-now' as DispatchKind);
     for (const win of rig.windows) {
-      expect(win.filter((c) => c.channel === 'ok:update:downloaded').length).toBeGreaterThan(0);
+      expect(
+        win.filter((c) => c.channel === 'ok:update:downloaded').map((c) => c.payload),
+      ).toContainEqual({ version: '0.3.2', relaunchEnded: true });
       expect(win.filter((c) => c.channel === 'ok:update:relaunching')).toHaveLength(0);
     }
   });

@@ -9,13 +9,14 @@ const CLOUD_ABOUT = {
   productName: 'OpenKnowledge Cloud',
   version: '0.89.7-cloud.14000',
   releaseNotesUrl: 'https://example.test/notes',
+  syncPausedForUpdate: [],
 } as const;
 
 function installDesktop(
   about: OkAboutInfo,
   app: Partial<Pick<OkDesktopBridge, 'cliCommandName' | 'platform'>> = {},
 ): void {
-  const bridge: Pick<OkDesktopBridge, 'onUpdateManualCheck'> &
+  const bridge: Pick<OkDesktopBridge, 'onAboutChanged' | 'onUpdateManualCheck'> &
     Partial<Pick<OkDesktopBridge, 'cliCommandName' | 'platform'>> & {
       state: Pick<OkDesktopBridge['state'], 'query'>;
     } = {
@@ -24,6 +25,7 @@ function installDesktop(
       query: async () => ({ schemaIncompatibility: null, about }),
     },
     onUpdateManualCheck: () => () => {},
+    onAboutChanged: () => () => {},
   };
   vi.stubGlobal('okDesktop', bridge);
 }

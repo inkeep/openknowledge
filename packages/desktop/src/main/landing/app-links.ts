@@ -24,7 +24,7 @@ import {
 } from '@inkeep/openknowledge-server';
 import type { CloudBrainIdentity } from '../cloud/local-render.ts';
 import type { SyncedItemResolution } from '../cloud/synced-item-resolver.ts';
-import { type AppLink, cloudBrainOfUrl, type ScreenSection } from '../url-scheme.ts';
+import { type AppLink, cloudBrainOfUrl, type SettingsTarget } from '../url-scheme.ts';
 import type { AccountStatus } from './account-relay.ts';
 import type { BrainFileJudgement } from './brain-file-judge-process.ts';
 import type { LandingOptions } from './landing.ts';
@@ -121,7 +121,7 @@ export interface AppLinkDeps<Id> {
   readonly judgeBrainFile: (brainFolder: string, file: string) => Promise<BrainFileJudgement>;
   readonly refuseFile: (path: string, reason: string, cause: unknown) => void;
   readonly openLoneFile: (file: string) => Promise<LoneFileOpening>;
-  readonly openSettings: (section: ScreenSection | undefined) => void;
+  readonly openSettings: (target: SettingsTarget) => void;
   readonly signInAgents: () => boolean;
   readonly reportBug: () => void | Promise<void>;
   readonly signIn: () => void | Promise<void>;
@@ -537,7 +537,7 @@ export function createAppLinkRouter<Id>(deps: AppLinkDeps<Id>): AppLinkRouter {
           }
         }
         case 'settings':
-          deps.openSettings(link.section);
+          deps.openSettings(link);
           return;
         case 'report-bug':
           await deps.reportBug();

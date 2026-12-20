@@ -4452,6 +4452,15 @@ msgstr "تعذّر تغيير من يمكنه فتح {docTitle}. حاول مرة
 msgid "Couldn't change who has access. Try again."
 msgstr "تعذّر تغيير من لديه حق الوصول. حاول مجددًا."
 
+msgid "Couldn't check for updates because the update server took too long to respond."
+msgstr "تعذر التحقق من التحديثات لأن خادم التحديثات استغرق وقتًا طويلًا للرد."
+
+msgid "Couldn't check for updates because this device is offline."
+msgstr "تعذر التحقق من التحديثات لأن هذا الجهاز غير متصل."
+
+msgid "Couldn't check for updates."
+msgstr "تعذر التحقق من التحديثات."
+
 msgid "Couldn't check its subscription, so it can't be deleted right now. Try again later, or contact {supportEmail}."
 msgstr "تعذّر التحقق من اشتراكها، لذا لا يمكن حذفها الآن. حاول لاحقًا، أو تواصل مع {supportEmail}."
 
@@ -9716,6 +9725,9 @@ msgstr "لا توجد كتل مصدر المرآة في {documentPath}"
 msgid "No Mirror Source name selected for <0>{src}</0>"
 msgstr "لم يتم اختيار اسم مصدر المرآة لـ <0>{src}</0>"
 
+msgid "No newer version was found."
+msgstr "لم يُعثر على إصدار أحدث."
+
 msgid "No notifications yet."
 msgstr "لا توجد إشعارات بعد."
 
@@ -10662,6 +10674,9 @@ msgstr "يمكن لـ OpenKnowledge أيضًا إعداد Claude Code وCodex و
 msgid "OpenKnowledge can't access this file — check the permissions on it and its folder"
 msgstr "يتعذّر على OpenKnowledge الوصول إلى هذا الملف — تحقّق من أذوناته وأذونات مجلده"
 
+msgid "OpenKnowledge can't check again until it restarts. Quit and reopen it, then check again."
+msgstr "لا يمكن لـ OpenKnowledge التحقق مرة أخرى قبل إعادة تشغيله. أنهِ التطبيق وأعد فتحه، ثم تحقّق مرة أخرى."
+
 msgid "OpenKnowledge can't open a brain on this computer right now."
 msgstr "لا يستطيع OpenKnowledge فتح دماغ على هذا الكمبيوتر الآن."
 
@@ -10679,6 +10694,9 @@ msgstr "تعذّر على OpenKnowledge قراءة هذه الإعدادات. ح
 
 msgid "OpenKnowledge couldn't check folder sync for this brain, so it can't be deleted right now. Restart OpenKnowledge and try again."
 msgstr "تعذّر على OpenKnowledge التحقق من مزامنة المجلد لهذا الدماغ، لذا لا يمكن حذفه الآن. أعد تشغيل OpenKnowledge ثم أعد المحاولة."
+
+msgid "OpenKnowledge couldn't confirm that the cloud can sync this folder safely. Folder sync checks again on its own."
+msgstr "تعذر على OpenKnowledge التأكد من أن السحابة قادرة على مزامنة هذا المجلد بأمان. تعيد مزامنة المجلد التحقق تلقائيًا."
 
 msgid "OpenKnowledge couldn’t confirm whether the folder was removed. Check its location and the {trash} before trying again."
 msgstr "تعذّر على OpenKnowledge التأكد من إزالة المجلد. تحقّق من مكانه ومن {trash} قبل إعادة المحاولة."
@@ -14236,6 +14254,9 @@ msgstr "توقفت المزامنة مؤقتًا لأن {path} أصبح رابط
 msgid "Sync paused because many files in this folder were deleted or edited at once. Nothing syncs in either direction until you decide."
 msgstr "توقفت المزامنة مؤقتًا لأن ملفات كثيرة في هذا المجلد حُذفت أو عُدّلت دفعة واحدة. لن يُزامَن أي شيء في أي اتجاه حتى تقرر."
 
+msgid "Sync paused for {names}"
+msgstr "توقفت المزامنة مؤقتًا لـ {names}"
+
 msgid "Sync paused to apply the conflict choices you made. Nothing syncs in either direction until you decide."
 msgstr "توقفت المزامنة مؤقتًا لتطبيق اختياراتك لحل التعارضات. لن يُزامَن أي شيء في أي اتجاه حتى تقرر."
 
@@ -15192,6 +15213,9 @@ msgstr "تعذر حذف سلسلة التعليقات. حاول مرة أخرى.
 msgid "The totals above also count any brain you can't open."
 msgstr "تشمل الإجماليات أعلاه أيضًا أي دماغ لا يمكنك فتحه."
 
+msgid "The update couldn't be downloaded."
+msgstr "تعذر تنزيل التحديث."
+
 msgid "The upload exceeds the size limits."
 msgstr "الملفات المرفوعة تتجاوز حدود الحجم."
 
@@ -15714,6 +15738,9 @@ msgstr "هذه النسخة من {brain}."
 
 msgid "This copy is from {brain}. Open {brain} to save it as a new document."
 msgstr "هذه النسخة من {brain}. افتح {brain} لحفظها كمستند جديد."
+
+msgid "This copy of OpenKnowledge can't update itself."
+msgstr "لا يمكن لهذه النسخة من OpenKnowledge تحديث نفسها."
 
 msgid "This deletes {path} from the cloud."
 msgstr "يؤدي هذا إلى حذف {path} من السحابة."
@@ -17165,6 +17192,12 @@ msgstr "حدّث OpenKnowledge لفتح مساحة العمل هذه."
 msgid "Update OpenKnowledge to read a file change notice."
 msgstr "حدّث OpenKnowledge لقراءة إشعار بتغيير ملف."
 
+msgid "Update OpenKnowledge to resume syncing. Your changes are still on this computer."
+msgstr "حدِّث OpenKnowledge لاستئناف المزامنة. لا تزال تغييراتك على هذا الكمبيوتر."
+
+msgid "Update OpenKnowledge to resume syncing. Your changes are still on this Mac."
+msgstr "حدِّث OpenKnowledge لاستئناف المزامنة. لا تزال تغييراتك على هذا الـ Mac."
+
 msgid "Update OpenKnowledge to see all sharing details."
 msgstr "حدّث OpenKnowledge للاطّلاع على جميع تفاصيل المشاركة."
 
@@ -17464,6 +17497,9 @@ msgstr "تحقّق من عنوان بريدك الإلكتروني، ثم فعّ
 
 msgid "Version"
 msgstr "الإصدار"
+
+msgid "Version {version} is available to download."
+msgstr "الإصدار {version} متاح للتنزيل."
 
 msgid "Version {version} is ready"
 msgstr "الإصدار {version} جاهز"

@@ -8,6 +8,7 @@ import type {
   OkMcpWiringShowPayload,
   OkNoteWindowMainAction,
   OkOnboardingToastPayload,
+  OkUpdateDownloadedInfo,
   OkUpdateDownloadProgressInfo,
 } from '@inkeep/openknowledge-core/desktop-bridge';
 import type {
@@ -22,6 +23,7 @@ import type {
   OkPtyExit,
   OkPtyNotice,
   OkServerRestartedInfo,
+  OkUpdateManualCheckInfo,
   OkUpdateRelaunchFailedInfo,
 } from './bridge-contract.ts';
 
@@ -30,7 +32,7 @@ export interface EventChannels {
   'ok:spellcheck:changed': { payload: undefined };
   'ok:menu-action': { payload: OkMenuActionDispatch };
   'ok:note-window:main-action': { payload: OkNoteWindowMainAction };
-  'ok:update:downloaded': { payload: { version: string | null } };
+  'ok:update:downloaded': { payload: OkUpdateDownloadedInfo };
   'ok:update:relaunching': { payload: { version: string } };
   'ok:update:fetching-latest': { payload: { version: string } };
   'ok:update:download-progress': { payload: OkUpdateDownloadProgressInfo };
@@ -38,7 +40,8 @@ export interface EventChannels {
   'ok:update:whats-new': { payload: { version: string; releaseUrl: string } };
   'ok:update:whats-new-dismissed': { payload: { version: string } };
   'ok:update:stuck-hint': { payload: { downloadUrl: string } };
-  'ok:update:manual-check': { payload: { phase: 'started' | 'settled' } };
+  'ok:update:manual-check': { payload: OkUpdateManualCheckInfo };
+  'ok:about:changed': { payload: undefined };
   'ok:deep-link': { payload: OkDeepLinkPayload };
   'ok:mcp-wiring:show': { payload: OkMcpWiringShowPayload };
   'ok:onboarding:toast': {

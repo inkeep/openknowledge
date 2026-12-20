@@ -143,8 +143,8 @@ private func trayLine(_ item: NativeMenuItem) -> [String: Any] {
     "open-windows-and-agents", "no-windows-no-agents", "up-to-date", "back-online", "git-other-branch",
     "git-branch-deleted", "git-no-branch", "git-operation-running", "git-submodule", "git-data-removed",
     "mixed-offline-and-git-pause", "mixed-two-brains-and-a-chat", "mixed-more-than-three", "chat-needs-you",
-    "sync-stopped", "folder-missing", "disk-full", "storage-full", "syncing", "offline", "signed-out",
-    "signed-out-offline", "port-in-use", "folder-connecting", "folder-registering-changes", "folder-refused",
+    "sync-stopped", "folder-missing", "disk-full", "storage-full", "update-required", "syncing", "offline",
+    "signed-out", "signed-out-offline", "port-in-use", "folder-connecting", "folder-registering-changes", "folder-refused",
     "not-synced-files",
   ])
   #expect(Set(states.map(\.layout.state)) == [.needsYou, .quiet, .backOnline, .offline])

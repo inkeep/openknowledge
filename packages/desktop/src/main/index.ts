@@ -298,6 +298,7 @@ import type { DeviceBrainIdentity } from './brain-opening/brain-opener.ts';
 import { createFolderQuestion } from './brain-opening/folder-question.ts';
 import { createNewBrainFolders } from './brain-opening/new-brain-folder.ts';
 import { revealFolderWith } from './brain-opening/reveal-folder.ts';
+import { brainsPausedForUpdate, watchBrainsPausedForUpdate } from './brains-paused-for-update.ts';
 import { createBugReportSidecarStore } from './bug-report-sidecar.ts';
 import { DESKTOP_BUILD_SHA } from './build-sha.ts';
 import {
@@ -3956,6 +3957,7 @@ function createCloudFrontDoorAuth(closeGuard: () => CloudCloseGuard): FrontDoorA
     mirrorBindings: (cloudFolders) => {
       appState = { ...appState, cloudFolders };
       saveAppState(appState);
+      followBrainsPausedForUpdate();
     },
     logger: getLogger('cloud'),
   });
@@ -4008,6 +4010,25 @@ function assetStatusWindows(): AssetStatusWindow[] {
       send: (event) => sendToRenderer(win.webContents, 'ok:cloud:asset-status', event),
     }));
 }
+
+function readBrainsPausedForUpdate(): readonly string[] {
+  return brainsPausedForUpdate({
+    bindings: () => appState.cloudFolders,
+    folderState: (brainUrl) => cloudFolderBindings?.getState(brainUrl) ?? null,
+    recentBrains: () => appState.recentBrains,
+  });
+}
+
+function announceAboutChanged(): void {
+  for (const { webContents } of BrowserWindow.getAllWindows()) {
+    if (!webContents.isDestroyed()) sendToRenderer(webContents, 'ok:about:changed', undefined);
+  }
+}
+
+const followBrainsPausedForUpdate = watchBrainsPausedForUpdate(
+  readBrainsPausedForUpdate,
+  announceAboutChanged,
+);
 
 function cloudHostFolderBindings(): FolderBindingManager {
   return (
@@ -4285,6 +4306,7 @@ async function registerIpcHandlers() {
     });
   if (frontDoor)
     folderBindings.onState(followFolderState({ relay: assetStatus, drops: assetDrops }));
+  folderBindings.onState(followBrainsPausedForUpdate);
   const probeOrigin = probeCloudOrigin(fetch);
   const signOutUploads = createSignOutUploads({
     brains: () => [
@@ -5536,6 +5558,7 @@ async function registerIpcHandlers() {
     variant: DESKTOP_VARIANT,
     updateEligibility: UPDATE_ELIGIBILITY,
     isUpdaterRunning: () => autoUpdaterHandle != null,
+    brainsPausedForUpdate: readBrainsPausedForUpdate,
   });
   handle('ok:state:reset-incompatible', async () => applyResetIncompatible(updateStateDeps()));
   handle('ok:state:query', async () => applyStateQuery(updateStateDeps()));
@@ -6691,6 +6714,7 @@ function bootPrimaryInstance(): void {
           BrowserWindow.getAllWindows().map((win) => win.webContents),
           updateNoticeSource(),
         );
+        announceAboutChanged();
         refreshApplicationMenu();
       }
 

@@ -5,7 +5,10 @@ extension MenuLayoutAction {
     switch self {
     case .openLink(let link): return ["kind": "open-link", "link": link]
     case .openApp: return ["kind": "open-app"]
-    case .openSettings(let section): return ["kind": "open-settings", "section": section.rawValue]
+    case .openSettings(let section, let checkForUpdates):
+      var wire: [String: Any] = ["kind": "open-settings", "section": section.rawValue]
+      if checkForUpdates { wire["checkForUpdates"] = true }
+      return wire
     case .tryAgain: return ["kind": "try-again"]
     case .signIn: return ["kind": "sign-in"]
     case .showLog: return ["kind": "show-log"]

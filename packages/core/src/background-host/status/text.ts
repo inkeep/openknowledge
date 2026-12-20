@@ -120,7 +120,11 @@ function holdText(kind: string, sync: MenuFolderSync): string {
         ? 'Folder sync needs edit access'
         : 'Access to this brain is unavailable';
     case 'protocol-upgrade-required':
-      return 'Update OpenKnowledge to keep syncing';
+      if (sync.pauseReason === 'signed-out' || sync.pauseReason === 'auth')
+        return pauseText(sync.pauseReason);
+      return sync.updateRequired === true
+        ? 'Update OpenKnowledge to keep syncing'
+        : 'Checking whether Cloud can sync this folder';
     case 'submodule-unsupported':
       return 'Git submodules in this folder are not supported';
     case 'git-unverified':
