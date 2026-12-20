@@ -4,6 +4,7 @@ import {
   InkeepChatButton,
   InkeepModalSearchAndChat,
   type InkeepModalSearchAndChatProps,
+  type UserTheme,
 } from '@inkeep/cxkit-react';
 import type { SharedProps } from 'fumadocs-ui/components/dialog/search';
 import { usePathname } from 'next/navigation';
@@ -15,6 +16,13 @@ const apiKey = process.env.NEXT_PUBLIC_INKEEP_API_KEY;
 if (!apiKey) {
   console.warn('NEXT_PUBLIC_INKEEP_API_KEY not configured.');
 }
+
+const fontFamily = 'var(--font-inter), var(--font-dm-sans), system-ui, sans-serif';
+
+const inkeepTheme = {
+  disableLoadingDefaultFont: true,
+  fontFamily: { body: fontFamily, heading: fontFamily },
+} satisfies UserTheme;
 
 const InkeepSearchAndChat: FC<SharedProps> = ({ open, onOpenChange }) => {
   const pathname = usePathname();
@@ -37,6 +45,7 @@ const InkeepSearchAndChat: FC<SharedProps> = ({ open, onOpenChange }) => {
         },
       },
       theme: {
+        ...inkeepTheme,
         styles: [
           {
             key: 'chat-button',

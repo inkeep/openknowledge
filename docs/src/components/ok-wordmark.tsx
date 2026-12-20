@@ -1,6 +1,10 @@
-import type { SVGProps } from 'react';
+'use client';
+
+import { type SVGProps, useId } from 'react';
 
 export function OkWordmark(props: SVGProps<SVGSVGElement>) {
+  const shadowId = useId();
+
   return (
     <svg
       width="1307"
@@ -12,7 +16,7 @@ export function OkWordmark(props: SVGProps<SVGSVGElement>) {
       {...props}
     >
       <title>OpenKnowledge</title>
-      <g filter="url(#ok-wordmark-shadow)">
+      <g filter={`url(#${shadowId})`}>
         <path
           d="M195.615 47.322C170.404 11.5418 135.032 -1.78461 87.4933 6.60183C62.581 10.9903 39.3632 28.1768 25.382 52.5836C11.5214 76.7664 8.72979 104.499 17.7136 128.665C27.2431 154.312 48.887 171.24 70.8583 185.71C75.4421 188.731 76.4301 192.419 77.0735 201.989C77.5617 209.22 78.3717 221.323 89.7335 227.521C93.0479 229.325 96.6954 230.244 100.584 230.244C108.436 230.244 115.232 226.481 118.494 224.678C137.755 214.022 201.457 174.865 212.445 118.388C217.414 92.8442 207.574 64.2844 195.621 47.322H195.615Z"
           fill="white"
@@ -36,7 +40,7 @@ export function OkWordmark(props: SVGProps<SVGSVGElement>) {
       />
       <defs>
         <filter
-          id="ok-wordmark-shadow"
+          id={shadowId}
           x="-2.95639e-05"
           y="-1.04904e-05"
           width="226.297"
