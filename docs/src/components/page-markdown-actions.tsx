@@ -18,8 +18,11 @@ interface PageMarkdownActionsProps {
   className?: string;
 }
 
+const actionClass =
+  'inline-flex min-h-7 cursor-pointer items-center transition-colors hover:bg-fd-accent hover:text-fd-foreground focus-visible:ring-2 focus-visible:ring-fd-ring focus-visible:ring-inset outline-transparent focus-visible:outline-2 focus-visible:-outline-offset-2 forced-colors:focus-visible:outline-[Highlight]';
 const menuContentClass = 'border-fd-border bg-fd-popover text-fd-popover-foreground';
-const menuItemClass = 'gap-2 focus:bg-fd-accent focus:text-fd-accent-foreground';
+const menuItemClass =
+  'gap-2 outline-none focus:bg-fd-accent focus:text-fd-accent-foreground focus:outline-hidden';
 
 export function PageMarkdownActions({
   markdownPath,
@@ -37,6 +40,7 @@ export function PageMarkdownActions({
 
   return (
     <div
+      data-mdast="ignore"
       className={cn(
         'not-prose inline-flex w-fit items-stretch overflow-hidden rounded-md border border-fd-border text-fd-muted-foreground text-xs',
         className,
@@ -47,7 +51,7 @@ export function PageMarkdownActions({
         onClick={() => action.copy(markdownPath)}
         aria-label={status === 'idle' ? 'Copy page as Markdown' : copyLabels[status]}
         data-copied={copied}
-        className="inline-flex cursor-pointer items-center gap-1.5 px-2.5 py-1 font-medium transition-colors hover:bg-fd-accent hover:text-fd-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fd-ring focus-visible:ring-inset"
+        className={cn(actionClass, 'gap-1.5 px-2.5 py-1 font-medium')}
       >
         {copied ? (
           <Check className="size-3 text-fd-primary" aria-hidden="true" />
@@ -63,7 +67,10 @@ export function PageMarkdownActions({
       <DropdownMenu>
         <DropdownMenuTrigger
           aria-label="More Markdown options"
-          className="inline-flex cursor-pointer items-center border-fd-border border-l px-1 transition-colors hover:bg-fd-accent hover:text-fd-foreground focus-visible:text-fd-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fd-ring focus-visible:ring-inset"
+          className={cn(
+            actionClass,
+            'min-w-7 justify-center border-fd-border border-l px-1.5 focus-visible:text-fd-foreground',
+          )}
         >
           <ChevronDown className="size-3.5" aria-hidden="true" />
         </DropdownMenuTrigger>

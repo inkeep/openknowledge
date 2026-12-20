@@ -124,7 +124,7 @@ export function ProductUpdatesForm(props: ProductUpdatesFormProps) {
                 placeholder="my@email.com"
                 aria-invalid={invalid}
                 aria-describedby={error ? errorId : undefined}
-                className="h-full flex-1 rounded-xl border-0 bg-transparent px-3 text-sm shadow-none focus-visible:border-0 focus-visible:ring-0 focus-visible:ring-offset-0"
+                className="h-full flex-1 rounded-xl border-0 bg-transparent px-3 text-sm shadow-none focus-visible:border-0 focus-visible:ring-0 focus-visible:ring-offset-0 focus-visible:outline-hidden"
               />
               <MarketingButton
                 type="submit"
@@ -137,7 +137,7 @@ export function ProductUpdatesForm(props: ProductUpdatesFormProps) {
               </MarketingButton>
             </div>
             {error ? (
-              <p id={errorId} className="px-1 text-xs text-red-500" role="alert">
+              <p id={errorId} className="px-1 text-xs text-red-700 dark:text-red-400" role="alert">
                 {error}
               </p>
             ) : null}

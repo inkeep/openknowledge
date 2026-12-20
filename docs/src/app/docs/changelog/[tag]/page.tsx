@@ -66,6 +66,7 @@ export default async function ReleasePage(props: PageProps<'/docs/changelog/[tag
       <DocsTitle>{release.title}</DocsTitle>
       {date ? <DocsDescription>{`Released ${date}.`}</DocsDescription> : null}
       <DocsBody>
+        <h2 className="sr-only">Release notes</h2>
         {release.bodyHtml ? (
           // oxlint-disable-next-line react/no-danger -- trusted maintainer-authored release notes, rendered at build time
           <div dangerouslySetInnerHTML={{ __html: release.bodyHtml }} />

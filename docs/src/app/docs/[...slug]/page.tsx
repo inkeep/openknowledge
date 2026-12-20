@@ -29,6 +29,7 @@ export default async function Page(props: PageProps<'/docs/[...slug]'>) {
     <DocsPage
       toc={page.data.toc}
       full={page.data.full}
+      container={page.data.full ? undefined : { className: 'xl:on-root:[--fd-toc-width:286px]' }}
       tableOfContent={{
         footer: ISOLATED ? null : (
           <ProductUpdatesForm

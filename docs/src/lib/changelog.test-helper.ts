@@ -29,7 +29,7 @@ export function installChangelogFixture() {
       {
         tag_name: 'v1.2.3',
         published_at: '2026-08-01T23:00:00-03:00',
-        body: '- 123abcd: Marked notes.\n<!-- ok-downloads:start -->Downloads<!-- ok-downloads:end -->\n<!-- ok-notes-source: stable-tag-tree -->',
+        body: '### Patch Changes\n\n- 123abcd: Marked notes.\n<!-- ok-downloads:start -->Downloads<!-- ok-downloads:end -->\n<!-- ok-notes-source: stable-tag-tree -->',
       },
     ]);
   });
