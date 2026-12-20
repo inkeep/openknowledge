@@ -1,6 +1,13 @@
+import { runInNewContext } from 'node:vm';
 import type { Page } from '@playwright/test';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { placeCaretAtEndOfText } from '../stress/_helpers/editor-state';
+import { placeCaretAtEndOfText } from './editor-state';
+
+let pageWindow: { __activeEditor?: unknown } = {};
+
+function evaluate(fn: (arg: unknown) => unknown, arg: unknown): unknown {
+  return runInNewContext(`(${fn})(arg)`, { window: pageWindow, arg });
+}
 
 const TARGET = 'Above.';
 const INTENDED_CARET = 7;
@@ -74,9 +81,9 @@ function unreadableBarrierPage(
   dispose: () => Promise<void> = async () => {},
 ): Page {
   return {
-    evaluate: async (fn: (arg: unknown) => unknown, arg: unknown) => fn(arg),
+    evaluate: async (fn: (arg: unknown) => unknown, arg: unknown) => evaluate(fn, arg),
     waitForFunction: async (fn: (arg: unknown) => unknown, arg: unknown) => {
-      fn(arg);
+      evaluate(fn, arg);
       return {
         jsonValue: async () => {
           throw unreadable;
@@ -87,21 +94,21 @@ function unreadableBarrierPage(
   } as unknown as Page;
 }
 
-function jsdomPage(
+function scriptedPage(
   rig: ReturnType<typeof scriptedEditor>,
   pollBudget = 8,
   onPoll: (satisfied: boolean) => void = () => {},
   dispose: () => Promise<void> = async () => {},
 ): Page {
   return {
-    evaluate: async (fn: (arg: unknown) => unknown, arg: unknown) => fn(arg),
+    evaluate: async (fn: (arg: unknown) => unknown, arg: unknown) => evaluate(fn, arg),
     waitForFunction: async (
       fn: (arg: unknown) => unknown,
       arg: unknown,
       options: { timeout?: number } = {},
     ) => {
       for (let poll = 0; poll < pollBudget; poll += 1) {
-        const settled = fn(arg);
+        const settled = evaluate(fn, arg);
         rig.advance();
         onPoll(Boolean(settled));
         if (settled) return barrierHandle(settled, dispose);
@@ -116,7 +123,7 @@ function pageThatStopsAnswering(
   afterBarrier: () => Promise<never>,
 ): Page {
   let answering = true;
-  const live = jsdomPage(rig, 1, () => {
+  const live = scriptedPage(rig, 1, () => {
     answering = false;
   }) as unknown as {
     evaluate: (fn: (arg: unknown) => unknown, arg: unknown) => Promise<unknown>;
@@ -134,7 +141,7 @@ function pageThatStopsAnswering(
 }
 
 function installEditor(editor: unknown): void {
-  vi.stubGlobal('__activeEditor', editor);
+  pageWindow.__activeEditor = editor;
 }
 
 function install(rig: ReturnType<typeof scriptedEditor>): void {
@@ -142,12 +149,11 @@ function install(rig: ReturnType<typeof scriptedEditor>): void {
 }
 
 function uninstall(): void {
-  vi.stubGlobal('__activeEditor', undefined);
+  delete pageWindow.__activeEditor;
 }
 
 afterEach(() => {
-  vi.unstubAllGlobals();
-  (window as unknown as { __caretBarrierProbe?: unknown }).__caretBarrierProbe = undefined;
+  pageWindow = {};
 });
 
 describe('placeCaretAtEndOfText barrier', () => {
@@ -159,7 +165,7 @@ describe('placeCaretAtEndOfText barrier', () => {
     ]);
     install(rig);
 
-    const placement = await placeCaretAtEndOfText(jsdomPage(rig), TARGET);
+    const placement = await placeCaretAtEndOfText(scriptedPage(rig), TARGET);
 
     expect(placement).toEqual({
       pmCaret: INTENDED_CARET,
@@ -173,7 +179,7 @@ describe('placeCaretAtEndOfText barrier', () => {
     const rig = scriptedEditor([placed, drifted]);
     install(rig);
 
-    const placement = await placeCaretAtEndOfText(jsdomPage(rig), TARGET);
+    const placement = await placeCaretAtEndOfText(scriptedPage(rig), TARGET);
 
     expect(rig.editor.state.selection).toEqual({
       from: drifted.from,
@@ -193,7 +199,7 @@ describe('placeCaretAtEndOfText barrier', () => {
     const rig = scriptedEditor([{ from: STALE_CARET, to: STALE_CARET, focused: true }]);
     install(rig);
 
-    await expect(placeCaretAtEndOfText(jsdomPage(rig), TARGET)).rejects.toThrow(
+    await expect(placeCaretAtEndOfText(scriptedPage(rig), TARGET)).rejects.toThrow(
       /gave up after \d+ms with selection-not-at-caret\b.*\bfrom=1 to=1 empty=true focused=true/,
     );
   });
@@ -202,7 +208,7 @@ describe('placeCaretAtEndOfText barrier', () => {
     const rig = scriptedEditor([{ from: INTENDED_CARET, to: INTENDED_CARET + 2, focused: true }]);
     install(rig);
 
-    await expect(placeCaretAtEndOfText(jsdomPage(rig), TARGET)).rejects.toThrow(
+    await expect(placeCaretAtEndOfText(scriptedPage(rig), TARGET)).rejects.toThrow(
       /gave up after \d+ms with selection-not-collapsed\b.*\bfrom=7 to=9 empty=false focused=true/,
     );
   });
@@ -211,7 +217,7 @@ describe('placeCaretAtEndOfText barrier', () => {
     const rig = scriptedEditor([{ from: INTENDED_CARET, to: INTENDED_CARET, focused: false }]);
     install(rig);
 
-    await expect(placeCaretAtEndOfText(jsdomPage(rig), TARGET)).rejects.toThrow(
+    await expect(placeCaretAtEndOfText(scriptedPage(rig), TARGET)).rejects.toThrow(
       /gave up after \d+ms with editor-lacks-dom-focus\b.*\bfrom=7 to=7 empty=true focused=false/,
     );
   });
@@ -220,7 +226,7 @@ describe('placeCaretAtEndOfText barrier', () => {
     const rig = scriptedEditor([{ from: STALE_CARET, to: STALE_CARET, focused: true }]);
     install(rig);
 
-    await expect(placeCaretAtEndOfText(jsdomPage(rig, 3), TARGET)).rejects.toThrow(
+    await expect(placeCaretAtEndOfText(scriptedPage(rig, 3), TARGET)).rejects.toThrow(
       /gave up after \d+ms with selection-not-at-caret/,
     );
 
@@ -256,7 +262,7 @@ describe('placeCaretAtEndOfText barrier', () => {
     };
 
     const placement = await placeCaretAtEndOfText(
-      jsdomPage(rig, 8, () => {}, record),
+      scriptedPage(rig, 8, () => {}, record),
       TARGET,
     );
 
@@ -269,7 +275,7 @@ describe('placeCaretAtEndOfText barrier', () => {
     install(rig);
 
     const placement = await placeCaretAtEndOfText(
-      jsdomPage(rig, 8, () => {}, collectedDisposer()),
+      scriptedPage(rig, 8, () => {}, collectedDisposer()),
       TARGET,
     );
 
@@ -305,7 +311,7 @@ describe('placeCaretAtEndOfText barrier', () => {
   test('names an editor handle lost mid-poll without fabricating a reading', async () => {
     const rig = scriptedEditor([{ from: STALE_CARET, to: STALE_CARET, focused: true }]);
     install(rig);
-    const page = jsdomPage(rig, 4, (satisfied) => {
+    const page = scriptedPage(rig, 4, (satisfied) => {
       if (!satisfied) uninstall();
     });
 
@@ -333,7 +339,7 @@ describe('placeCaretAtEndOfText barrier', () => {
       ),
     });
 
-    await expect(placeCaretAtEndOfText(jsdomPage(rig), TARGET)).rejects.toThrow(
+    await expect(placeCaretAtEndOfText(scriptedPage(rig), TARGET)).rejects.toThrow(
       /rejected before its \d+ms budget with no poll reading recorded for intended caret 7; the rejection was: \[tiptap error\]: The editor view is not available\. Cannot access view\['hasFocus'\]/,
     );
   });
@@ -375,7 +381,7 @@ describe('placeCaretAtEndOfText barrier', () => {
     const rig = scriptedEditor([placed]);
     install(rig);
 
-    await expect(placeCaretAtEndOfText(jsdomPage(rig), 'Nowhere')).rejects.toThrow(
+    await expect(placeCaretAtEndOfText(scriptedPage(rig), 'Nowhere')).rejects.toThrow(
       /not found within a single text node/,
     );
     expect(rig.drives).toEqual([]);
@@ -385,7 +391,7 @@ describe('placeCaretAtEndOfText barrier', () => {
     const rig = scriptedEditor([placed], `${TARGET} and again ${TARGET}`);
     install(rig);
 
-    await expect(placeCaretAtEndOfText(jsdomPage(rig), TARGET)).rejects.toThrow(
+    await expect(placeCaretAtEndOfText(scriptedPage(rig), TARGET)).rejects.toThrow(
       /occurs 2 times, so the caret this places is the first occurrence/,
     );
     expect(rig.drives).toEqual([]);
@@ -394,7 +400,7 @@ describe('placeCaretAtEndOfText barrier', () => {
   test('refuses when the editor handle is absent', async () => {
     const rig = scriptedEditor([placed]);
 
-    await expect(placeCaretAtEndOfText(jsdomPage(rig), TARGET)).rejects.toThrow(
+    await expect(placeCaretAtEndOfText(scriptedPage(rig), TARGET)).rejects.toThrow(
       /__activeEditor not set/,
     );
   });

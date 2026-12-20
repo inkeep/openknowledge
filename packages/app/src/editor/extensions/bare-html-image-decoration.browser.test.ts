@@ -1,5 +1,3 @@
-// @vitest-environment jsdom
-
 import { MarkdownManager, sharedExtensions } from '@inkeep/openknowledge-core';
 import { getSchema } from '@tiptap/core';
 import { describe, expect, test } from 'vitest';

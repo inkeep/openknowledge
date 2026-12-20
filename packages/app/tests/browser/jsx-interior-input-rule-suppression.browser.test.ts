@@ -1,11 +1,7 @@
-import { cleanup } from '@testing-library/react';
 import { Editor, type JSONContent } from '@tiptap/core';
 import type { Node as PMNode } from '@tiptap/pm/model';
-import type { EditorView } from '@tiptap/pm/view';
-import { afterEach, describe, expect, test } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { sharedExtensions } from '../../src/editor/extensions/shared';
-
-type TextInputHandler = (view: EditorView, from: number, to: number, text: string) => boolean;
 
 function mountEditor(content: JSONContent): { editor: Editor; container: HTMLDivElement } {
   const container = document.createElement('div');
@@ -48,14 +44,12 @@ function caretAfterFirstText(editor: Editor): number {
 function typeSpace(editor: Editor, at: number): boolean {
   return (
     editor.view.someProp('handleTextInput', (handler) =>
-      (handler as TextInputHandler)(editor.view, at, at, ' '),
+      handler(editor.view, at, at, ' ', () => editor.state.tr.insertText(' ', at, at)),
     ) ?? false
   );
 }
 
 describe('Markdown input rules at jsxComponent boundaries', () => {
-  afterEach(() => cleanup());
-
   test('a list input rule fires inside a registered jsxComponent interior', () => {
     const content: JSONContent = {
       type: 'doc',

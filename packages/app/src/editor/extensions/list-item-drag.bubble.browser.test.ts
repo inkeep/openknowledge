@@ -1,7 +1,6 @@
-// @vitest-environment jsdom
 import { MarkdownManager, sharedExtensions } from '@inkeep/openknowledge-core';
 import { Editor } from '@tiptap/core';
-import type { DragHandlePlugin } from '@tiptap/extension-drag-handle';
+import { DragHandlePlugin } from '@tiptap/extension-drag-handle';
 import { NodeSelection, Plugin, PluginKey } from '@tiptap/pm/state';
 import { BubbleMenu } from '@tiptap/react/menus';
 import { act, createElement, createRef } from 'react';
@@ -11,15 +10,7 @@ import { EDITOR_BUBBLE_MENU_KEY } from '../bubble-menu/bubble-menu-key';
 import { shouldShowBubbleMenu } from '../bubble-menu/bubble-menu-state';
 import { BlockDragHandle } from './drag-handle.ts';
 
-let handleOptions: Parameters<typeof DragHandlePlugin>[0] | null = null;
-
-vi.mock('@tiptap/extension-drag-handle', () => ({
-  DragHandlePlugin: (options: Parameters<typeof DragHandlePlugin>[0]) => {
-    handleOptions = options;
-    return { plugin: new Plugin({}) };
-  },
-  normalizeNestedOptions: () => ({}),
-}));
+vi.mock('@tiptap/extension-drag-handle', { spy: true });
 
 const markdown = new MarkdownManager({ extensions: sharedExtensions });
 const editors: Editor[] = [];
@@ -29,6 +20,8 @@ afterEach(() => {
   for (const root of roots.splice(0)) act(() => root.unmount());
   for (const editor of editors.splice(0)) editor.destroy();
   document.body.replaceChildren();
+  vi.mocked(DragHandlePlugin).mockClear();
+  vi.restoreAllMocks();
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
@@ -46,7 +39,9 @@ test.each([
   'collapsed-caret',
 ])('keeps bubble visibility consistent after %s without changing the selection', async (ending) => {
   const successfulDrop = ending === 'success' || ending === 'reconfigure-success';
-  vi.useFakeTimers();
+  vi.useFakeTimers({
+    toFake: ['setTimeout', 'clearTimeout', 'requestAnimationFrame', 'cancelAnimationFrame'],
+  });
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   const element = document.createElement('div');
   document.body.appendChild(element);
@@ -58,9 +53,8 @@ test.each([
   });
   editors.push(editor);
   editor.view.focus();
-  const options = handleOptions;
+  const options = vi.mocked(DragHandlePlugin).mock.calls.at(-1)?.[0];
   if (!options) throw new Error('Drag controls must mount');
-  document.body.appendChild(options.element);
   let from = 0;
   let to = 0;
   editor.state.doc.descendants((node, pos) => {
@@ -100,17 +94,14 @@ test.each([
   editor.commands.setTextSelection(
     ending === 'collapsed-caret' ? from + 3 : { from: from + 3, to },
   );
-  const transfer = {
-    types: [] as string[],
-    getData: vi.fn(() => ''),
-    clearData: vi.fn(),
-    setData: vi.fn(),
-    setDragImage: vi.fn(),
-  };
+  const transfer = new DataTransfer();
   const start = () => {
     options.onNodeChange?.({ editor, node: editor.state.doc.nodeAt(from), pos: from });
-    const event = new Event('dragstart', { bubbles: true, cancelable: true });
-    Object.defineProperty(event, 'dataTransfer', { value: transfer });
+    const event = new DragEvent('dragstart', {
+      bubbles: true,
+      cancelable: true,
+      dataTransfer: transfer,
+    });
     options.element.dispatchEvent(event);
   };
   if (ending === 'failed-start') {
@@ -124,7 +115,7 @@ test.each([
         editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, from)),
       );
     });
-    transfer.setDragImage.mockImplementationOnce(() => {
+    vi.spyOn(transfer, 'setDragImage').mockImplementationOnce(() => {
       throw failure;
     });
     window.addEventListener('error', report);
@@ -176,8 +167,7 @@ test.each([
     vi.spyOn(editor.view, 'posAtCoords').mockReturnValue(
       ending === 'invalid' ? null : { pos: successfulDrop ? 1 : from, inside: -1, affinity: 1 },
     );
-    const drop = new MouseEvent('drop', { bubbles: true, cancelable: true });
-    Object.defineProperty(drop, 'dataTransfer', { value: transfer });
+    const drop = new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: transfer });
     editor.view.dom.dispatchEvent(drop);
   }
   expect(editor.view.dragging).toBeNull();

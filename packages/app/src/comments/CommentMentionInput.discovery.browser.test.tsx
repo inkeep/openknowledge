@@ -2,22 +2,35 @@ import type {
   CommentMention,
   CommentMentionCandidate,
 } from '@inkeep/openknowledge-core/comments-api';
-import { brainCapabilities } from '@inkeep/openknowledge-core/public-api';
-import * as actualLinguiMacro from '@lingui/react/macro';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { useState } from 'react';
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, useState } from 'react';
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
+import { page, userEvent } from 'vitest/browser';
+import { fetchPages } from '@/editor/extensions/wiki-link-suggestion';
+import {
+  __resetMentionDirectoryForTests,
+  cachedMentionPeopleFresh,
+  currentMentionScope,
+  getCachedMentionPeople,
+  getCachedMentionPerson,
+  loadMentionPeople,
+  MENTION_PEOPLE_REVALIDATE_MS,
+} from '@/editor/mentions/mention-discovery';
+import { __resetPageListCacheForTests, setPageListCache } from '@/editor/page-list-cache';
 import { bindBrowserBrainPrincipal, setBrowserBrainId } from '@/lib/brain-capabilities';
+import { brainPrincipalFor } from '@/lib/brain-role-principal.test-helper';
+import { __resetDocumentListInflightForTests } from '@/lib/documents-fetch';
+import {
+  documentItem,
+  filePageAnswer,
+  isFileListRequest,
+} from '@/test-utils/file-items.test-helper';
+import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
+import { CommentMentionInput } from './CommentMentionInput';
 import { setCommentsAvailable } from './provider';
 import type { CommentsResult } from './v1-client';
 
-vi.doMock('@lingui/react/macro', () => ({
-  ...actualLinguiMacro,
-  useLingui: () => ({
-    t: (strings: TemplateStringsArray, ...values: unknown[]) =>
-      strings.reduce((text, part, index) => `${text}${part}${values[index] ?? ''}`, ''),
-  }),
-}));
+vi.mock('@/editor/extensions/wiki-link-suggestion', { spy: true });
 
 const shelby = {
   userId: 'usr_7km2xp9qa4ls',
@@ -32,41 +45,36 @@ function named(candidates: readonly CommentMentionCandidate[]) {
 }
 
 function answerPeopleRequests(): void {
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(async (url: URL | string) => {
-      const { pathname } = new URL(String(url), window.location.href);
-      if (!pathname.endsWith('/comments/mention-candidates'))
-        throw new Error(`unexpected request to ${pathname}`);
-      const result = await listCandidates();
-      if (result.ok)
-        return Response.json({
-          candidates: result.value,
-          people: named(result.value),
-          peopleComplete: false,
-        });
-      return Response.json(
-        { code: 'SERVICE_UNAVAILABLE', message: 'Unavailable' },
-        {
-          status: result.status ?? 503,
-          headers:
-            result.retryAfterMs === undefined
-              ? {}
-              : { 'Retry-After': String(result.retryAfterMs / 1000) },
-        },
-      );
-    }),
-  );
+  const beneath = globalThis.fetch;
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    const method = init?.method ?? (input instanceof Request ? input.method : 'GET');
+    if (method !== 'GET') return beneath(input, init);
+    if (isFileListRequest(input)) return fileRequests();
+    const { pathname } = new URL(input instanceof Request ? input.url : input, location.href);
+    if (pathname !== '/v1/local/comments/mention-candidates') return beneath(input, init);
+    const result = await listCandidates();
+    if (result.ok)
+      return Response.json({
+        candidates: result.value,
+        people: named(result.value),
+        peopleComplete: false,
+      });
+    return Response.json(
+      { code: 'SERVICE_UNAVAILABLE', message: 'Unavailable' },
+      {
+        status: result.status ?? 503,
+        headers:
+          result.retryAfterMs === undefined
+            ? {}
+            : { 'Retry-After': String(result.retryAfterMs / 1000) },
+      },
+    );
+  });
 }
 
-const fetchPages = vi.fn(async () => [
-  { documentPath: 'notes/plan.md', title: 'Plan', kind: 'page' },
-  { documentPath: 'notes', title: 'Notes', kind: 'folder' },
-]);
-vi.doMock('../editor/extensions/wiki-link-suggestion', () => ({
-  fetchPages,
-  filterPages: (pages: unknown[]) => pages,
-}));
+const fileRequests = vi.fn(() =>
+  filePageAnswer([documentItem('notes/plan.md', { title: 'Plan' })]),
+);
 
 beforeEach(() => {
   localStorage.clear();
@@ -76,18 +84,20 @@ beforeEach(() => {
   setCommentsAvailable(true);
 });
 afterEach(async () => {
-  const { __resetMentionDirectoryForTests } = await import('../editor/mentions/mention-discovery');
-  const { __resetPageListCacheForTests } = await import('../editor/page-list-cache');
+  cleanup();
+  const pendingPages = vi.mocked(fetchPages).mock.results.map(({ value }) => value);
+  vi.mocked(fetchPages).mockClear();
+  await Promise.allSettled(pendingPages);
   __resetMentionDirectoryForTests();
+  __resetDocumentListInflightForTests();
   __resetPageListCacheForTests();
   listCandidates.mockReset();
-  fetchPages.mockClear();
+  fileRequests.mockClear();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   setBrowserBrainId(null);
   setCommentsAvailable(false);
   localStorage.clear();
-  cleanup();
 });
 
 function paragraph(field: HTMLElement): HTMLParagraphElement {
@@ -97,7 +107,6 @@ function paragraph(field: HTMLElement): HTMLParagraphElement {
 }
 
 test('selecting a person records their ID and editing the tag removes its link', async () => {
-  const { CommentMentionInput } = await import('./CommentMentionInput');
   let current: { body: string; mentions: readonly CommentMention[] } = { body: '', mentions: [] };
   function Harness() {
     const [draft, setDraft] = useState(current);
@@ -115,10 +124,9 @@ test('selecting a person records their ID and editing the tag removes its link',
       />
     );
   }
-  render(<Harness />);
+  renderWithI18n(<Harness />);
   const field = screen.getByRole('textbox', { name: 'Comment' });
-  paragraph(field).textContent = 'Hi @She';
-  fireEvent.input(field);
+  await typeQuery('Hi @She');
   fireEvent.click(await screen.findByRole('option', { name: 'Mention Shelby' }));
 
   expect(field.textContent).toBe('Hi Shelby');
@@ -131,7 +139,6 @@ test('selecting a person records their ID and editing the tag removes its link',
 });
 
 test('selecting a file keeps a typed reference through edits around its label', async () => {
-  const { CommentMentionInput } = await import('./CommentMentionInput');
   let current: { body: string; mentions: readonly CommentMention[] } = { body: '', mentions: [] };
   function Harness() {
     const [draft, setDraft] = useState(current);
@@ -150,10 +157,9 @@ test('selecting a file keeps a typed reference through edits around its label', 
       />
     );
   }
-  render(<Harness />);
+  renderWithI18n(<Harness />);
   const field = screen.getByRole('textbox', { name: 'Private comment' });
-  paragraph(field).textContent = 'See @notes/';
-  fireEvent.input(field);
+  await userEvent.type(field, 'See @notes/');
   fireEvent.click(await screen.findByRole('option', { name: 'Mention Plan (notes/plan.md)' }));
 
   expect(current).toEqual({
@@ -181,7 +187,6 @@ test('selecting a file keeps a typed reference through edits around its label', 
 });
 
 test('IME Enter does not select a mention or submit', async () => {
-  const { CommentMentionInput } = await import('./CommentMentionInput');
   const submit = vi.fn();
   function Harness() {
     const [draft, setDraft] = useState<{ body: string; mentions: readonly CommentMention[] }>({
@@ -199,10 +204,9 @@ test('IME Enter does not select a mention or submit', async () => {
       />
     );
   }
-  render(<Harness />);
+  renderWithI18n(<Harness />);
   const field = screen.getByRole('textbox', { name: 'Comment' });
-  paragraph(field).textContent = '@She';
-  fireEvent.input(field);
+  await typeQuery('@She');
   await screen.findByRole('option', { name: 'Mention Shelby' });
   field.focus();
   fireEvent.keyDown(field, { key: 'Enter', isComposing: true });
@@ -214,19 +218,16 @@ test('IME Enter does not select a mention or submit', async () => {
 });
 
 function pasteHtml(field: HTMLElement, html: string, plain: string): void {
-  fireEvent.paste(field, {
-    clipboardData: {
-      types: ['text/html', 'text/plain'],
-      getData: (type: string) => (type === 'text/html' ? html : type === 'text/plain' ? plain : ''),
-    },
-  });
+  const clipboardData = new DataTransfer();
+  clipboardData.setData('text/html', html);
+  clipboardData.setData('text/plain', plain);
+  fireEvent(field, new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
 }
 
 const COPIED_MENTION_HTML =
   '<p>ask <span data-user-id="usr_7km2xp9qa4ls" data-user-mention="">Shelby Woods</span> about it</p>';
 
 async function renderCommentInput() {
-  const { CommentMentionInput } = await import('./CommentMentionInput');
   const drafts: { body: string; mentions: readonly CommentMention[] }[] = [];
   function Harness({ audience }: { audience: 'shared' | 'private' }) {
     const [draft, setDraft] = useState<{ body: string; mentions: readonly CommentMention[] }>({
@@ -248,10 +249,8 @@ async function renderCommentInput() {
       />
     );
   }
-  const view = render(<Harness audience="shared" />);
-  await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 0));
-  });
+  const view = renderWithI18n(<Harness audience="shared" />);
+  await waitFor(() => expect(getCachedMentionPerson(shelby.userId)?.displayName).toBe('Shelby'));
   return {
     field: screen.getByRole('textbox', { name: 'Comment' }),
     drafts,
@@ -300,11 +299,7 @@ test('pasting plain text with a member token creates a comment mention', async (
   );
 });
 
-function PeopleHarness({
-  CommentMentionInput,
-}: {
-  CommentMentionInput: typeof import('./CommentMentionInput').CommentMentionInput;
-}) {
+function PeopleHarness() {
   const [draft, setDraft] = useState<{ body: string; mentions: readonly CommentMention[] }>({
     body: '',
     mentions: [],
@@ -322,33 +317,79 @@ function PeopleHarness({
 }
 
 async function typeQuery(text: string) {
-  const field = screen.getByRole('textbox', { name: 'Comment' });
-  paragraph(field).textContent = text;
-  fireEvent.input(field);
-  await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 0));
+  const field = page.getByRole('textbox', { name: 'Comment' });
+  const previous = field.element().textContent;
+  if (!text.startsWith(previous)) throw new Error('Query must extend the previous input');
+  await userEvent.type(field, text.slice(previous.length));
+  await expect.element(field).toHaveTextContent(text);
+}
+
+function watchPopupHistory(): () => { loading: boolean; shelbyOffered: boolean } {
+  const history = { loading: false, shelbyOffered: false };
+  const note = (element: Element, text: string) => {
+    if (element.getAttribute('role') === 'status' && text.includes('Loading...')) {
+      history.loading = true;
+    }
+    if (
+      element.getAttribute('role') === 'option' &&
+      element.getAttribute('aria-label') === 'Mention Shelby'
+    ) {
+      history.shelbyOffered = true;
+    }
+  };
+  const visitElement = (element: Element) => {
+    note(element, element.textContent ?? '');
+    for (const child of element.querySelectorAll('*')) note(child, child.textContent ?? '');
+  };
+  const visitNode = (node: Node, container: Node) => {
+    if (node instanceof Element) visitElement(node);
+    else if (container instanceof Element) note(container, node.textContent ?? '');
+  };
+  const record = (records: readonly MutationRecord[]) => {
+    for (const change of records) {
+      if (change.type === 'characterData') {
+        const container = change.target.parentElement;
+        if (container === null) continue;
+        note(container, change.target.textContent ?? '');
+        if (change.oldValue !== null) note(container, change.oldValue);
+        continue;
+      }
+      if (change.target instanceof Element) visitElement(change.target);
+      for (const added of change.addedNodes) visitNode(added, change.target);
+      for (const removed of change.removedNodes) visitNode(removed, change.target);
+    }
+  };
+  const observer = new MutationObserver(record);
+  observer.observe(document.body, {
+    subtree: true,
+    childList: true,
+    characterData: true,
+    characterDataOldValue: true,
+    attributes: true,
+    attributeFilter: ['role', 'aria-label'],
   });
+  onTestFinished(() => observer.disconnect());
+  return () => {
+    record(observer.takeRecords());
+    return { ...history };
+  };
 }
 
 test('opens with the people already known for this project while they revalidate', async () => {
-  const { CommentMentionInput } = await import('./CommentMentionInput');
-  const { loadMentionPeople, MENTION_PEOPLE_REVALIDATE_MS } = await import(
-    '../editor/mentions/mention-discovery'
-  );
   await loadMentionPeople();
   const now = Date.now();
   vi.spyOn(Date, 'now').mockReturnValue(now + MENTION_PEOPLE_REVALIDATE_MS);
   listCandidates.mockImplementation(() => new Promise(() => {}));
-  render(<PeopleHarness CommentMentionInput={CommentMentionInput} />);
+  renderWithI18n(<PeopleHarness />);
+  const popupHistory = watchPopupHistory();
   await typeQuery('Hi @She');
 
-  expect(screen.getByRole('option', { name: 'Mention Shelby' })).toBeTruthy();
-  expect(screen.queryByText('Loading...')).toBeNull();
+  await expect.element(page.getByRole('option', { name: 'Mention Shelby' })).toBeInTheDocument();
+  expect(popupHistory()).toEqual({ loading: false, shelbyOffered: true });
   expect(listCandidates).toHaveBeenCalledTimes(2);
 });
 
 test('explains missing people after a failed load and loads them on Retry', async () => {
-  const { CommentMentionInput } = await import('./CommentMentionInput');
   const unavailable = {
     ok: false,
     reason: 'unavailable',
@@ -357,7 +398,7 @@ test('explains missing people after a failed load and loads them on Retry', asyn
     retryAfterMs: 0,
   } as const;
   listCandidates.mockResolvedValueOnce(unavailable).mockResolvedValueOnce(unavailable);
-  render(<PeopleHarness CommentMentionInput={CommentMentionInput} />);
+  renderWithI18n(<PeopleHarness />);
   await typeQuery('Hi @She');
 
   expect(await screen.findByText('Unable to load mentions')).toBeTruthy();
@@ -370,10 +411,6 @@ test('explains missing people after a failed load and loads them on Retry', asyn
 });
 
 test('keeps showing known people when a revalidation fails', async () => {
-  const { CommentMentionInput } = await import('./CommentMentionInput');
-  const { loadMentionPeople, MENTION_PEOPLE_REVALIDATE_MS } = await import(
-    '../editor/mentions/mention-discovery'
-  );
   await loadMentionPeople();
   const now = Date.now();
   vi.spyOn(Date, 'now').mockReturnValue(now + MENTION_PEOPLE_REVALIDATE_MS);
@@ -384,7 +421,7 @@ test('keeps showing known people when a revalidation fails', async () => {
     source: 'api',
     retryAfterMs: 0,
   });
-  render(<PeopleHarness CommentMentionInput={CommentMentionInput} />);
+  renderWithI18n(<PeopleHarness />);
   await typeQuery('Hi @She');
 
   expect(await screen.findByRole('button', { name: 'Retry' })).toBeTruthy();
@@ -392,9 +429,6 @@ test('keeps showing known people when a revalidation fails', async () => {
 });
 
 test('reads files from the project file list instead of fetching them per keystroke', async () => {
-  const { CommentMentionInput } = await import('./CommentMentionInput');
-  const { currentMentionScope } = await import('../editor/mentions/mention-discovery');
-  const { setPageListCache } = await import('../editor/page-list-cache');
   setPageListCache({
     scope: currentMentionScope(),
     pages: new Set(['notes/plan.md']),
@@ -403,20 +437,21 @@ test('reads files from the project file list instead of fetching them per keystr
     pageTitles: new Map([['notes/plan.md', 'Plan']]),
     pageExtensions: new Map([['notes/plan.md', '.md']]),
   });
-  render(<PeopleHarness CommentMentionInput={CommentMentionInput} />);
+  renderWithI18n(<PeopleHarness />);
   for (const text of ['See @', 'See @n', 'See @no', 'See @notes/']) await typeQuery(text);
 
   expect(await screen.findByRole('option', { name: 'Mention Plan (notes/plan.md)' })).toBeTruthy();
   expect(fetchPages).not.toHaveBeenCalled();
+  expect(fileRequests).not.toHaveBeenCalled();
 });
 
 test('without a cached file list, one @ session loads files once', async () => {
-  const { CommentMentionInput } = await import('./CommentMentionInput');
-  render(<PeopleHarness CommentMentionInput={CommentMentionInput} />);
+  renderWithI18n(<PeopleHarness />);
   for (const text of ['See @', 'See @n', 'See @no', 'See @notes/']) await typeQuery(text);
 
   expect(await screen.findByRole('option', { name: 'Mention Plan (notes/plan.md)' })).toBeTruthy();
   expect(fetchPages).toHaveBeenCalledTimes(1);
+  expect(fileRequests).toHaveBeenCalledTimes(1);
 });
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -432,14 +467,7 @@ const LOCAL_BRAIN = '11111111-2222-4333-8444-555555555555';
 function signInAs(principalId: string): string {
   setBrowserBrainId(null);
   setBrowserBrainId(LOCAL_BRAIN);
-  bindBrowserBrainPrincipal({
-    id: principalId,
-    display_name: principalId,
-    display_email: '',
-    source: 'authenticated',
-    createdAt: '2026-10-01T00:00:00.000Z',
-    ...brainCapabilities({ kind: 'role', role: 'editor', workspaceReadOnly: false }),
-  });
+  bindBrowserBrainPrincipal(brainPrincipalFor('editor', principalId));
   return `ok@local/${LOCAL_BRAIN}:cache-v1:mention-people:4`;
 }
 
@@ -451,15 +479,12 @@ function persistedPeople(savedAt: number, candidates: unknown, people: unknown =
   });
 }
 
-async function reloadPage(): Promise<void> {
-  const { __resetMentionDirectoryForTests } = await import('../editor/mentions/mention-discovery');
+function reloadPage() {
   cleanup();
   __resetMentionDirectoryForTests();
 }
 
 test('after a reload the composer shows the persisted people at once and then revalidates them', async () => {
-  const { CommentMentionInput } = await import('./CommentMentionInput');
-  const { loadMentionPeople } = await import('../editor/mentions/mention-discovery');
   const key = signInAs('ada');
   await loadMentionPeople();
   expect(JSON.parse(localStorage.getItem(key) ?? 'null')).toEqual({
@@ -468,24 +493,20 @@ test('after a reload the composer shows the persisted people at once and then re
     value: { candidates: [shelby], people: named([shelby]), peopleComplete: false },
   });
 
-  await reloadPage();
+  reloadPage();
   const now = Date.now();
   vi.spyOn(Date, 'now').mockReturnValue(now + 10 * 60_000);
-  let release!: (result: CommentsResult<readonly CommentMentionCandidate[]>) => void;
-  listCandidates.mockImplementation(() => {
-    const { promise, resolve } =
-      Promise.withResolvers<CommentsResult<readonly CommentMentionCandidate[]>>();
-    release = resolve;
-    return promise;
-  });
-  render(<PeopleHarness CommentMentionInput={CommentMentionInput} />);
+  const pending = Promise.withResolvers<CommentsResult<readonly CommentMentionCandidate[]>>();
+  listCandidates.mockReturnValue(pending.promise);
+  renderWithI18n(<PeopleHarness />);
+  const popupHistory = watchPopupHistory();
   await typeQuery('Hi @');
 
-  expect(screen.getByRole('option', { name: 'Mention Shelby' })).toBeTruthy();
-  expect(screen.queryByText('Loading...')).toBeNull();
+  await expect.element(page.getByRole('option', { name: 'Mention Shelby' })).toBeInTheDocument();
+  expect(popupHistory()).toEqual({ loading: false, shelbyOffered: true });
   expect(listCandidates).toHaveBeenCalledTimes(2);
 
-  await act(async () => release({ ok: true, value: [shelby, priya] }));
+  await act(async () => pending.resolve({ ok: true, value: [shelby, priya] }));
   expect(await screen.findByRole('option', { name: 'Mention Priya' })).toBeTruthy();
   expect(JSON.parse(localStorage.getItem(key) ?? 'null')).toEqual({
     savedAt: now + 10 * 60_000,
@@ -495,11 +516,9 @@ test('after a reload the composer shows the persisted people at once and then re
 });
 
 test('a reload during an outage still offers the persisted people', async () => {
-  const { CommentMentionInput } = await import('./CommentMentionInput');
-  const { loadMentionPeople } = await import('../editor/mentions/mention-discovery');
   signInAs('ada');
   await loadMentionPeople();
-  await reloadPage();
+  reloadPage();
   vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 10 * 60_000);
   listCandidates.mockResolvedValue({
     ok: false,
@@ -508,7 +527,7 @@ test('a reload during an outage still offers the persisted people', async () => 
     source: 'api',
     retryAfterMs: 0,
   });
-  render(<PeopleHarness CommentMentionInput={CommentMentionInput} />);
+  renderWithI18n(<PeopleHarness />);
   await typeQuery('Hi @She');
 
   expect(await screen.findByRole('button', { name: 'Retry' })).toBeTruthy();
@@ -516,15 +535,15 @@ test('a reload during an outage still offers the persisted people', async () => 
 });
 
 test('a persisted list older than seven days is not shown and is removed', async () => {
-  const { CommentMentionInput } = await import('./CommentMentionInput');
   const key = signInAs('ada');
   localStorage.setItem(key, persistedPeople(Date.now() - 8 * DAY_MS, [shelby]));
   listCandidates.mockImplementation(() => new Promise(() => {}));
-  render(<PeopleHarness CommentMentionInput={CommentMentionInput} />);
+  renderWithI18n(<PeopleHarness />);
+  const popupHistory = watchPopupHistory();
   await typeQuery('Hi @She');
 
-  expect(screen.getByText('Loading...')).toBeTruthy();
-  expect(screen.queryByRole('option', { name: 'Mention Shelby' })).toBeNull();
+  await expect.element(page.getByText('Loading...')).toBeInTheDocument();
+  expect(popupHistory()).toEqual({ loading: true, shelbyOffered: false });
   expect(localStorage.getItem(key)).toBeNull();
 });
 
@@ -533,21 +552,17 @@ test.each([
   ['a person without a name', persistedPeople(Date.now(), [{ userId: 'x' }])],
   ['a list in place of the record', JSON.stringify([shelby])],
 ])('persisted people holding %s are ignored and removed', async (_label, raw) => {
-  const { CommentMentionInput } = await import('./CommentMentionInput');
   const key = signInAs('ada');
   localStorage.setItem(key, raw);
   listCandidates.mockImplementation(() => new Promise(() => {}));
-  render(<PeopleHarness CommentMentionInput={CommentMentionInput} />);
+  renderWithI18n(<PeopleHarness />);
   await typeQuery('Hi @She');
 
-  expect(screen.getByText('Loading...')).toBeTruthy();
+  await expect.element(page.getByText('Loading...')).toBeInTheDocument();
   expect(localStorage.getItem(key)).toBeNull();
 });
 
 test('people are not persisted without a project or a signed-in account', async () => {
-  const { loadMentionPeople, __resetMentionDirectoryForTests } = await import(
-    '../editor/mentions/mention-discovery'
-  );
   await loadMentionPeople();
   expect(localStorage.length).toBe(0);
 
@@ -558,16 +573,14 @@ test('people are not persisted without a project or a signed-in account', async 
 });
 
 test('a reload within a minute of the last save still revalidates the persisted people', async () => {
-  const { CommentMentionInput } = await import('./CommentMentionInput');
-  const { loadMentionPeople } = await import('../editor/mentions/mention-discovery');
   signInAs('ada');
   listCandidates.mockImplementation(async () => ({ ok: true, value: [shelby, priya] }));
   await loadMentionPeople();
 
-  await reloadPage();
+  reloadPage();
   vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 10_000);
   listCandidates.mockImplementation(async () => ({ ok: true, value: [priya] }));
-  render(<PeopleHarness CommentMentionInput={CommentMentionInput} />);
+  renderWithI18n(<PeopleHarness />);
   await typeQuery('Hi @');
 
   await waitFor(() => expect(screen.queryByRole('option', { name: 'Mention Shelby' })).toBeNull());
@@ -575,10 +588,11 @@ test('a reload within a minute of the last save still revalidates the persisted 
   expect(listCandidates).toHaveBeenCalledTimes(2);
 });
 
-test('reading the persisted people starts no people request', async () => {
-  const { cachedMentionPeopleFresh, getCachedMentionPeople, getCachedMentionPerson } = await import(
-    '../editor/mentions/mention-discovery'
-  );
+test('reading the persisted people starts no people request', async ({ onTestFinished }) => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
   const key = signInAs('ada');
   localStorage.setItem(key, persistedPeople(Date.now() - 60_000, [shelby], named([shelby])));
 
@@ -589,17 +603,22 @@ test('reading the persisted people starts no people request', async () => {
     removed: false,
   });
   expect(cachedMentionPeopleFresh()).toBe(false);
-  await new Promise((resolve) => setTimeout(resolve, 0));
+  await vi.advanceTimersByTimeAsync(0);
 
   expect(listCandidates).not.toHaveBeenCalled();
 });
 
-test('a private composer starts no people request when a list is persisted', async () => {
-  const { CommentMentionInput } = await import('./CommentMentionInput');
+test('a private composer starts no people request when a list is persisted', async ({
+  onTestFinished,
+}) => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
   const key = signInAs('ada');
   localStorage.setItem(key, persistedPeople(Date.now() - 60_000, [shelby]));
 
-  render(
+  renderWithI18n(
     <CommentMentionInput
       value=""
       mentions={[]}
@@ -610,8 +629,8 @@ test('a private composer starts no people request when a list is persisted', asy
       placeholder="Private comment"
     />,
   );
-  await screen.findByRole('textbox', { name: 'Private comment' });
-  await new Promise((resolve) => setTimeout(resolve, 0));
+  await expect.element(page.getByRole('textbox', { name: 'Private comment' })).toBeInTheDocument();
+  await vi.advanceTimersByTimeAsync(0);
 
   expect(listCandidates).not.toHaveBeenCalled();
 });
@@ -625,9 +644,8 @@ test('ordinary pastes join the current paragraph rather than creating new blocks
 });
 
 test('Mod+Enter submits from a list without inserting another item', async () => {
-  const { CommentMentionInput } = await import('./CommentMentionInput');
   const submit = vi.fn();
-  render(
+  renderWithI18n(
     <CommentMentionInput
       value="- item"
       mentions={[]}

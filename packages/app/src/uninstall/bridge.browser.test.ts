@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 import type { OkUninstallBridge, UninstallDispatchResult } from '@inkeep/openknowledge-core';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { requestUninstallScreen, sendUninstallIntent } from './bridge';
@@ -75,7 +74,7 @@ describe('sendUninstallIntent', () => {
 });
 
 test('bounds a ready request that never settles', async () => {
-  vi.useFakeTimers();
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   try {
     window.okUninstall = bridgeWith(() => new Promise(() => {}));
     const result = requestUninstallScreen();

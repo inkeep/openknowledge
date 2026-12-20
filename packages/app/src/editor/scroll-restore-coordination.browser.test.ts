@@ -1,6 +1,4 @@
-// @vitest-environment jsdom
-
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { getCollector } from '@/lib/perf/collector';
 import {
   __resetScrollRestoreCoordination,
@@ -35,22 +33,23 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function elementAt(top: number, scrollTop = 0, boxes = 1): HTMLElement {
-  const el = document.createElement('div');
-  vi.spyOn(el, 'getClientRects').mockReturnValue({ length: boxes } as DOMRectList);
-  vi.spyOn(el, 'getBoundingClientRect').mockReturnValue({
-    top,
-    bottom: top,
-    left: 0,
-    right: 0,
-    width: 0,
-    height: 0,
-    x: 0,
-    y: top,
-    toJSON: () => ({}),
-  } as DOMRect);
-  Object.defineProperty(el, 'scrollTop', { configurable: true, writable: true, value: scrollTop });
-  return el;
+function scroller(scrollTop = 50) {
+  const container = document.createElement('div');
+  container.style.cssText = 'position: relative; height: 1000px; overflow: auto';
+  const content = document.createElement('div');
+  content.style.height = '5000px';
+  container.append(content);
+  document.body.append(container);
+  onTestFinished(() => container.remove());
+  container.scrollTop = scrollTop;
+  return container;
+}
+
+function bodyAnchor(container: HTMLElement) {
+  const anchor = document.createElement('div');
+  anchor.style.cssText = 'position: absolute; top: 250px';
+  container.append(anchor);
+  return anchor;
 }
 
 describe('scroll-restore state persistence', () => {
@@ -109,8 +108,8 @@ describe('scrollFraction', () => {
 
 describe('writeLandingResult', () => {
   test('persists the target as a body-relative offset using an explicit anchor', () => {
-    const container = elementAt(100, 50);
-    const anchor = elementAt(300);
+    const container = scroller();
+    const anchor = bodyAnchor(container);
     writeLandingResult({
       documentPath: 'doc',
       container,
@@ -122,37 +121,35 @@ describe('writeLandingResult', () => {
   });
 
   test('stamps the mode the landing landed in', () => {
-    const container = elementAt(100, 50);
+    const container = scroller();
     writeLandingResult({ documentPath: 'doc', container, targetScrollTop: 1000, mode: 'source' });
     expect(getDocScrollState('doc')?.mode).toBe('source');
   });
 
   test('records the landing fraction from the container scroll range', () => {
-    const container = elementAt(100, 0);
-    Object.defineProperty(container, 'scrollHeight', { configurable: true, value: 5000 });
-    Object.defineProperty(container, 'clientHeight', { configurable: true, value: 1000 });
+    const container = scroller(0);
     writeLandingResult({ documentPath: 'doc', container, targetScrollTop: 1000, mode: 'source' });
     expect(getDocScrollState('doc')?.fraction).toBe(0.25);
   });
 
   test('finds the body anchor via its marker attribute when none is passed', () => {
-    const container = elementAt(100, 50);
-    const anchor = elementAt(300);
+    const container = scroller();
+    const anchor = bodyAnchor(container);
     anchor.setAttribute(BODY_ANCHOR_ATTR, '');
-    container.appendChild(anchor);
     writeLandingResult({ documentPath: 'doc', container, targetScrollTop: 1000, mode: 'wysiwyg' });
     expect(getDocScrollState('doc')?.offset).toBe(750);
   });
 
   test('falls back to the raw target when the container has no body anchor', () => {
-    const container = elementAt(100, 50);
+    const container = scroller();
     writeLandingResult({ documentPath: 'doc', container, targetScrollTop: 1000, mode: 'wysiwyg' });
     expect(getDocScrollState('doc')?.offset).toBe(1000);
   });
 
   test('takes the raw fallback for an anchor with no layout boxes, never its zero rect', () => {
-    const container = elementAt(100, 50);
-    const hiddenAnchor = elementAt(0, 0, 0);
+    const container = scroller();
+    const hiddenAnchor = bodyAnchor(container);
+    hiddenAnchor.hidden = true;
     writeLandingResult({
       documentPath: 'doc',
       container,

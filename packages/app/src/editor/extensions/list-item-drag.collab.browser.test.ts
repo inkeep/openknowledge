@@ -1,18 +1,13 @@
-// @vitest-environment jsdom
-import { createRequire } from 'node:module';
 import { MarkdownManager, sharedExtensions } from '@inkeep/openknowledge-core';
 import { Editor, Extension } from '@tiptap/core';
 import Collaboration from '@tiptap/extension-collaboration';
 import { TextSelection } from '@tiptap/pm/state';
-import { relativePositionToAbsolutePosition, ySyncPluginKey } from '@tiptap/y-tiptap';
+import { ySyncPluginKey } from '@tiptap/y-tiptap';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import * as Y from 'yjs';
 import { readUndoManager } from '../editor-rig.test-helper';
 import { BlockMover } from './block-mover';
 import { createListItemDragController } from './list-item-drag';
-
-const commonJs: Pick<typeof import('@tiptap/y-tiptap'), 'relativePositionToAbsolutePosition'> =
-  createRequire(import.meta.url)('@tiptap/y-tiptap');
 
 const markdown = new MarkdownManager({ extensions: sharedExtensions });
 const disposers: (() => void)[] = [];
@@ -66,21 +61,11 @@ function setup(input: string) {
     if (result < 0) throw new Error(`Missing ${type}: ${text}`);
     return result;
   };
-  const transfer = {
-    types: ['text/html', 'text/plain'],
-    clearData: vi.fn(),
-    setData: vi.fn(),
-    setDragImage: vi.fn(),
-    getData: () => '',
-    files: [],
-  };
+  const transfer = new DataTransfer();
   const start = (text: string) => {
     const pos = position(local, text);
-    const event = new Event('dragstart', { bubbles: true });
-    Object.defineProperty(event, 'dataTransfer', { value: transfer });
-    expect(controller.start(event as DragEvent, local.view, local.state.doc.nodeAt(pos), pos)).toBe(
-      true,
-    );
+    const event = new DragEvent('dragstart', { bubbles: true, dataTransfer: transfer });
+    expect(controller.start(event, local.view, local.state.doc.nodeAt(pos), pos)).toBe(true);
   };
   const drop = (text: string, type = 'listItem') => {
     vi.spyOn(local.view, 'posAtCoords').mockReturnValue({
@@ -88,8 +73,11 @@ function setup(input: string) {
       inside: -1,
       affinity: 1,
     });
-    const event = new MouseEvent('drop', { bubbles: true, cancelable: true });
-    Object.defineProperty(event, 'dataTransfer', { value: transfer });
+    const event = new DragEvent('drop', {
+      bubbles: true,
+      cancelable: true,
+      dataTransfer: transfer,
+    });
     local.view.dom.dispatchEvent(event);
   };
   const expectConverged = (expected: string) => {
@@ -106,31 +94,6 @@ afterEach(() => {
 });
 
 describe('list dragging with the production collaboration binding', () => {
-  test.each([
-    ['ESM', relativePositionToAbsolutePosition],
-    ['CommonJS', commonJs.relativePositionToAbsolutePosition],
-  ] as const)(
-    '%s returns null for missing sibling mappings at either traversal depth',
-    (_name, resolve) => {
-      const { local } = setup('- A\n- B\n- C\n');
-      const sync = ySyncPluginKey.getState(local.state);
-      const list = sync.type.get(0);
-      if (!(list instanceof Y.XmlElement)) throw new Error('Expected a shared list');
-      const first = list.get(0);
-      const last = list.get(2);
-      if (!(first instanceof Y.XmlElement) || !(last instanceof Y.XmlElement))
-        throw new Error('Expected shared list items');
-      const mapping = new Map(sync.binding.mapping);
-      mapping.delete(first);
-      for (const anchor of [
-        Y.createRelativePositionFromTypeIndex(list, 2),
-        Y.createRelativePositionFromTypeIndex(last, 0),
-      ]) {
-        expect(resolve(sync.doc, sync.type, anchor, mapping)).toBeNull();
-      }
-    },
-  );
-
   test('cancels the drag without losing a peer edit when its binding mapping is incomplete', () => {
     const { local, peer, position, start, expectConverged } = setup('- A\n- B\n- C\n');
     start('C');

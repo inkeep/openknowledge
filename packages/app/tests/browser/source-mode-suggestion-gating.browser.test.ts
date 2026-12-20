@@ -1,14 +1,11 @@
-import { cleanup } from '@testing-library/react';
 import { Editor } from '@tiptap/core';
-import { afterEach, describe, expect, test, vi } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { setEditorSourceMode } from '../../src/editor/extensions/editor-mode-context';
 import { sharedExtensions } from '../../src/editor/extensions/shared';
+import { withEmptyFileList } from './editor-files.test-helper';
 import { getSuggestionState } from './suggestion-plugin-state.test-helper';
 
-vi.mock('../../src/lib/documents-fetch', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../src/lib/documents-fetch')>()),
-  fetchDocumentListShared: async () => ({ entries: [], request: 0 }),
-}));
+withEmptyFileList();
 
 function mountEditor(): { editor: Editor; container: HTMLDivElement } {
   const container = document.createElement('div');
@@ -25,9 +22,6 @@ function mountEditor(): { editor: Editor; container: HTMLDivElement } {
 function teardown(editor: Editor, container: HTMLDivElement): void {
   editor.destroy();
   container.remove();
-  for (const node of Array.from(document.body.children)) {
-    if (node !== container) node.remove();
-  }
 }
 
 async function flush(): Promise<void> {
@@ -36,10 +30,6 @@ async function flush(): Promise<void> {
 }
 
 describe('Source mode suppresses TipTap suggestion plugins (plugin-state contract)', () => {
-  afterEach(() => {
-    cleanup();
-  });
-
   test('slash command plugin state is inactive in source mode after typing `/`', async () => {
     const { editor, container } = mountEditor();
     try {
@@ -84,10 +74,6 @@ describe('Source mode suppresses TipTap suggestion plugins (plugin-state contrac
 });
 
 describe('Source mode suppresses TipTap suggestion popup DOM (observable contract)', () => {
-  afterEach(() => {
-    cleanup();
-  });
-
   test('no suggestion popup is appended to document.body when source mode is active', async () => {
     const { editor, container } = mountEditor();
     const countLeakedChildren = (): number =>
@@ -119,10 +105,6 @@ describe('Source mode suppresses TipTap suggestion popup DOM (observable contrac
 });
 
 describe('WYSIWYG mode activates TipTap suggestion plugins (positive control)', () => {
-  afterEach(() => {
-    cleanup();
-  });
-
   test('slash command plugin state is active in WYSIWYG mode after typing `/`', async () => {
     const { editor, container } = mountEditor();
     try {

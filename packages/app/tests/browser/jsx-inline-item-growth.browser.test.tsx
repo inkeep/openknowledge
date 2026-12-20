@@ -1,13 +1,13 @@
-import { act, cleanup, render } from '@testing-library/react';
 import type { Editor } from '@tiptap/core';
 import Collaboration from '@tiptap/extension-collaboration';
 import { EditorContent, useEditor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
-import { useEffect, useState } from 'react';
+import { act, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { afterEach, describe, expect, test } from 'vitest';
+import { describe, expect, onTestFinished, test } from 'vitest';
 import * as Y from 'yjs';
 import { JsxInline } from '../../src/editor/extensions/jsx-inline';
+import { renderWithI18n } from '../foundation/render-with-i18n.test-helper';
 
 const KEYSTROKE_COUNT = 100;
 const OBSERVED_HEALTHY_DELTA = 1;
@@ -62,7 +62,7 @@ function Host({ ydoc, onEditor }: { ydoc: Y.Doc; onEditor: (editor: Editor) => v
 
 function mountJsxInlineEditor(ydoc: Y.Doc): Editor {
   let captured: Editor | null = null;
-  render(
+  renderWithI18n(
     <Host
       ydoc={ydoc}
       onEditor={(editor) => {
@@ -72,22 +72,24 @@ function mountJsxInlineEditor(ydoc: Y.Doc): Editor {
   );
   if (!captured) throw new Error('editor did not mount');
   const editor = captured as Editor;
-  editor.commands.setContent({
-    type: 'doc',
-    content: [
-      {
-        type: 'paragraph',
-        content: [
-          { type: 'text', text: 'before ' },
-          {
-            type: 'jsxInline',
-            attrs: { componentName: 'Callout' },
-            content: [{ type: 'text', text: 'x' }],
-          },
-          { type: 'text', text: ' after' },
-        ],
-      },
-    ],
+  act(() => {
+    editor.commands.setContent({
+      type: 'doc',
+      content: [
+        {
+          type: 'paragraph',
+          content: [
+            { type: 'text', text: 'before ' },
+            {
+              type: 'jsxInline',
+              attrs: { componentName: 'Callout' },
+              content: [{ type: 'text', text: 'x' }],
+            },
+            { type: 'text', text: ' after' },
+          ],
+        },
+      ],
+    });
   });
   return editor;
 }
@@ -131,11 +133,10 @@ function typeIntoJsxInline(
   };
 }
 
-afterEach(cleanup);
-
 describe('Y.Item growth under jsxInline typing in a mounted collaborative editor', () => {
   test('typing 100 keystrokes inside a jsxInline node keeps struct growth sublinear', () => {
     const ydoc = new Y.Doc();
+    onTestFinished(() => ydoc.destroy());
     const editor = mountJsxInlineEditor(ydoc);
 
     expect(jsxInlineElement(ydoc)).toBeInstanceOf(Y.XmlElement);
@@ -154,6 +155,7 @@ describe('Y.Item growth under jsxInline typing in a mounted collaborative editor
 
   test('recreating the jsxInline Y.XmlElement on every keystroke breaks the bound', () => {
     const ydoc = new Y.Doc();
+    onTestFinished(() => ydoc.destroy());
     const editor = mountJsxInlineEditor(ydoc);
 
     const { delta, elementPreserved } = typeIntoJsxInline(editor, ydoc, {
@@ -166,6 +168,7 @@ describe('Y.Item growth under jsxInline typing in a mounted collaborative editor
 
   test('one unmergeable struct per keystroke breaks the bound', () => {
     const ydoc = new Y.Doc();
+    onTestFinished(() => ydoc.destroy());
     const editor = mountJsxInlineEditor(ydoc);
 
     const { delta } = typeIntoJsxInline(editor, ydoc, { mode: 'alternate' });

@@ -82,6 +82,7 @@
     ".size-limit.ts",
     "scripts/compile-i18n-catalogs.ts",
     "scripts/generate-route-tree.ts",
+    "tests/browser",
     "tests/foundation",
     "tests/stress/fixtures",
     "tests/stress/agent-new-version.test-helper.ts",

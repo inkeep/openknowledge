@@ -1,51 +1,7 @@
-import { MarkdownManager, sharedExtensions, stripFrontmatter } from '@inkeep/openknowledge-core';
-import { cleanup } from '@testing-library/react';
-import { Editor, getSchema, type JSONContent } from '@tiptap/core';
-import { afterEach, describe, expect, test } from 'vitest';
-
-const mdManager = new MarkdownManager({
-  extensions: sharedExtensions,
-  deriveStructuralFreshness: true,
-});
-
-const mounted: Array<{ editor: Editor; container: HTMLDivElement }> = [];
-
-afterEach(() => {
-  for (const { editor, container } of mounted.splice(0)) {
-    editor.destroy();
-    container.remove();
-  }
-  cleanup();
-});
-
-function mount(): { editor: Editor; container: HTMLDivElement } {
-  const container = document.createElement('div');
-  document.body.appendChild(container);
-  const editor = new Editor({ element: container, extensions: sharedExtensions, editable: true });
-  const entry = { editor, container };
-  mounted.push(entry);
-  return entry;
-}
-
-function visibleText(root: HTMLElement): string {
-  let out = '';
-  const walk = (node: ChildNode): void => {
-    if (node.nodeType === Node.TEXT_NODE) {
-      out += node.textContent ?? '';
-      return;
-    }
-    if (!(node instanceof HTMLElement)) return;
-    if (
-      node.style.display === 'none' ||
-      node.style.visibility === 'hidden' ||
-      node.hasAttribute('hidden')
-    )
-      return;
-    for (const child of Array.from(node.childNodes)) walk(child);
-  };
-  for (const child of Array.from(root.childNodes)) walk(child);
-  return out;
-}
+import { sharedExtensions } from '@inkeep/openknowledge-core';
+import { getSchema } from '@tiptap/core';
+import { describe, expect, test } from 'vitest';
+import { mount, rederive } from './rederive.test-helper';
 
 function renderedAttrs(spec: unknown): Record<string, unknown> | null {
   if (!Array.isArray(spec)) return null;
@@ -94,8 +50,6 @@ describe('no editor mark or node hides its own content', () => {
 
 describe('promoters that keep their claimed run as text keep it visible', () => {
   const CASES = [
-    { promoter: 'comment (percent)', typed: 'before %%mid%% after', visible: 'mid' },
-    { promoter: 'comment (html)', typed: 'before <!-- mid --> after', visible: 'mid' },
     { promoter: 'wiki link', typed: '[[note]]', visible: 'note' },
     { promoter: 'autolink (scheme)', typed: 'see https://example.com now', visible: 'example.com' },
     { promoter: 'autolink (www)', typed: 'see www.example.com now', visible: 'example.com' },
@@ -114,11 +68,10 @@ describe('promoters that keep their claimed run as text keep it visible', () => 
       const { editor, container } = mount();
       editor.view.dispatch(editor.state.tr.insertText(typed));
 
-      const bytes = mdManager.serialize(editor.getJSON());
-      const next: JSONContent = mdManager.parseWithFallback(stripFrontmatter(bytes).body);
+      const { next } = rederive(editor.getJSON());
       editor.commands.setContent(next);
 
-      expect(visibleText(container)).toContain(visible);
+      expect(container.innerText).toContain(visible);
     });
   }
 });

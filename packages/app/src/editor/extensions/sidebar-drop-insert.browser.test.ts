@@ -1,5 +1,4 @@
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
-// @vitest-environment jsdom
 import { resolveAssetBrainPath } from '@inkeep/openknowledge-core/utils/link-targets';
 import { Editor } from '@tiptap/core';
 import Collaboration from '@tiptap/extension-collaboration';
@@ -24,18 +23,9 @@ afterEach(() => {
   for (const dispose of disposers.splice(0).reverse()) dispose();
   forgetSidebarDragPayload();
   vi.restoreAllMocks();
-  vi.unstubAllGlobals();
 });
 
 function mountPage(markdown: string, documentPath = 'notes/today.md'): Editor {
-  vi.stubGlobal(
-    'ResizeObserver',
-    class {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-    },
-  );
   const ydoc = new Y.Doc();
   const host = document.createElement('div');
   document.body.append(host);
@@ -60,23 +50,9 @@ function pageMarkdown(editor: Editor): string {
   return getSharedMarkdownManager().serialize(editor.getJSON()).trimEnd();
 }
 
-function dragData(entries: Record<string, string> = {}) {
-  const data = new Map(Object.entries(entries));
-  return {
-    dropEffect: 'none' as DataTransfer['dropEffect'],
-    files: [],
-    get types() {
-      return [...data.keys()];
-    },
-    setData: (type: string, value: string) => {
-      data.set(type, value);
-    },
-    getData: (type: string) => data.get(type) ?? '',
-  };
-}
-
 function sidebarDragData(payload: SidebarDragPayload) {
-  const transfer = dragData();
+  const transfer = new DataTransfer();
+  Object.defineProperty(transfer, 'dropEffect', { value: 'none', writable: true });
   writeSidebarDragPayload(transfer, payload);
   return transfer;
 }
@@ -89,13 +65,18 @@ function dispatchDrag(
   editor: Editor,
   type: 'dragover' | 'drop',
   pos: number,
-  transfer: ReturnType<typeof dragData>,
+  transfer: DataTransfer,
 ) {
   vi.spyOn(editor.view, 'posAtCoords').mockReturnValue({ pos, inside: -1, affinity: 1 });
   const target = editor.view.dom.querySelector('p');
   if (!target) throw new Error('page has no paragraph to drop on');
-  const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: 40, clientY: 24 });
-  Object.defineProperty(event, 'dataTransfer', { value: transfer });
+  const event = new DragEvent(type, {
+    bubbles: true,
+    cancelable: true,
+    clientX: 40,
+    clientY: 24,
+    dataTransfer: transfer,
+  });
   let reachedDocument = false;
   const witness = () => {
     reachedDocument = true;
@@ -278,7 +259,6 @@ test.each([
   'a sidebar $item dropped at the $at of paragraph text lands at that point',
   ({ offset, payload, page }) => {
     const editor = mountPage('Alpha Bravo');
-    vi.spyOn(editor.view, 'coordsAtPos').mockReturnValue({ left: 0, right: 0, top: 0, bottom: 0 });
 
     dispatchDrag(editor, 'drop', 1 + offset, sidebarDragData(payload));
 
@@ -319,15 +299,17 @@ test("a sidebar drop of a payload this window's sidebar did not write is claimed
     path: storedDocumentPath('guides/setup.md'),
     size: null,
   });
-  const outside = dragData({
-    [OK_SIDEBAR_DRAG_MIME]: JSON.stringify({
+  const outside = new DataTransfer();
+  outside.setData(
+    OK_SIDEBAR_DRAG_MIME,
+    JSON.stringify({
       v: 2,
       kind: 'doc',
       path: 'guides/other.md',
       size: null,
     }),
-    'text/plain': 'guides/other',
-  });
+  );
+  outside.setData('text/plain', 'guides/other');
 
   const outcome = dispatchDrag(editor, 'drop', gapAfterFirstBlock(editor), outside);
 
@@ -347,14 +329,15 @@ test('a sidebar drag over the page is accepted as a copy, kept from the page, an
     size: null,
   });
   const host = editor.view.dom.parentElement;
-  Object.defineProperty(editor.view.dom, 'offsetParent', { value: host });
+  if (!host) throw new Error('Expected a mounted editor');
+  host.style.position = 'relative';
 
   const outcome = dispatchDrag(editor, 'dragover', gapAfterFirstBlock(editor), transfer);
 
   expect(outcome).toEqual({ prevented: true, reachedDocument: false });
   expect(transfer.dropEffect).toBe('copy');
-  expect(host?.querySelectorAll('.prosemirror-dropcursor-block')).toHaveLength(1);
-  expect(host?.querySelectorAll('.prosemirror-dropcursor-inline')).toHaveLength(0);
+  expect(host.querySelectorAll('.prosemirror-dropcursor-block')).toHaveLength(1);
+  expect(host.querySelectorAll('.prosemirror-dropcursor-inline')).toHaveLength(0);
 });
 
 function findNode(editor: Editor, matches: (node: ProseMirrorNode) => boolean): ProseMirrorNode {

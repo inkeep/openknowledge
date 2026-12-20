@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 import { EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
@@ -55,23 +54,10 @@ function mountSource(markdown: string, documentPath = 'notes/today.md') {
   return { view, ytext, undoManager };
 }
 
-function dragData(entries: Record<string, string> = {}) {
-  const data = new Map(Object.entries(entries));
-  return {
-    dropEffect: 'none' as DataTransfer['dropEffect'],
-    files: [],
-    get types() {
-      return [...data.keys()];
-    },
-    setData: (type: string, value: string) => {
-      data.set(type, value);
-    },
-    getData: (type: string) => data.get(type) ?? '',
-  };
-}
-
 function sidebarDragData(payload: SidebarDragPayload) {
-  const transfer = dragData({ 'text/plain': 'dragged/tree/path' });
+  const transfer = new DataTransfer();
+  Object.defineProperty(transfer, 'dropEffect', { value: 'none', writable: true });
+  transfer.setData('text/plain', 'dragged/tree/path');
   writeSidebarDragPayload(transfer, payload);
   return transfer;
 }
@@ -80,13 +66,18 @@ function dispatchDrag(
   view: EditorView,
   type: 'dragover' | 'drop',
   pos: number,
-  transfer: ReturnType<typeof dragData>,
+  transfer: DataTransfer,
 ): { prevented: boolean } {
   vi.spyOn(view, 'posAtCoords').mockReturnValue(pos);
   const target = view.contentDOM.querySelector('.cm-line');
   if (!target) throw new Error('source editor has no line to drop on');
-  const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: 40, clientY: 24 });
-  Object.defineProperty(event, 'dataTransfer', { value: transfer });
+  const event = new DragEvent(type, {
+    bubbles: true,
+    cancelable: true,
+    clientX: 40,
+    clientY: 24,
+    dataTransfer: transfer,
+  });
   target.dispatchEvent(event);
   return { prevented: event.defaultPrevented };
 }
@@ -258,7 +249,8 @@ describe('createSidebarDropSourceExtension', () => {
 
   test('leaves an OS file drag over the source content to CodeMirror', () => {
     const { view } = mountSource('Bravo\n');
-    const transfer = dragData({ Files: '' });
+    const transfer = new DataTransfer();
+    transfer.items.add(new File(['contents'], 'outside.txt'));
 
     expect(dispatchDrag(view, 'dragover', 0, transfer).prevented).toBe(false);
     expect(transfer.dropEffect).toBe('none');
@@ -339,15 +331,17 @@ describe('createSidebarDropSourceExtension', () => {
       path: storedDocumentPath('guides/setup.md'),
       size: 1,
     });
-    const outside = dragData({
-      [OK_SIDEBAR_DRAG_MIME]: JSON.stringify({
+    const outside = new DataTransfer();
+    outside.setData(
+      OK_SIDEBAR_DRAG_MIME,
+      JSON.stringify({
         v: 2,
         kind: 'doc',
         path: storedDocumentPath('guides/other.md'),
         size: 1,
       }),
-      'text/plain': 'guides/other.md',
-    });
+    );
+    outside.setData('text/plain', 'guides/other.md');
 
     expect(dispatchDrag(view, 'drop', 'Bravo\n'.length, outside).prevented).toBe(true);
     expect(ytext.toString()).toBe('Bravo\n\nCharlie\n');

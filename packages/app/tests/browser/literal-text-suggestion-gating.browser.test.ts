@@ -1,17 +1,14 @@
-import { cleanup } from '@testing-library/react';
 import { Editor } from '@tiptap/core';
 import type { EditorView } from '@tiptap/pm/view';
-import { afterEach, describe, expect, test, vi } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { sharedExtensions } from '../../src/editor/extensions/shared';
 import { RAW_SOURCE_NODE_TYPES } from '../../src/editor/literal-text-context';
+import { withEmptyFileList } from './editor-files.test-helper';
+import { typeText } from './input-rules.test-helper';
 import { getSuggestionState, suggestionPluginKeys } from './suggestion-plugin-state.test-helper';
 
-vi.mock('../../src/lib/documents-fetch', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../src/lib/documents-fetch')>()),
-  fetchDocumentListShared: async () => ({ entries: [], request: 0 }),
-}));
+withEmptyFileList();
 
-type TextInputHandler = (view: EditorView, from: number, to: number, text: string) => boolean;
 type KeyDownHandler = (view: EditorView, event: KeyboardEvent) => boolean;
 
 type Context = 'codeBlock' | 'inlineCode' | 'jsxInline' | 'paragraph';
@@ -67,20 +64,6 @@ function mountEditor(context: Context): { editor: Editor; container: HTMLDivElem
 function teardown(editor: Editor, container: HTMLDivElement): void {
   editor.destroy();
   container.remove();
-  for (const node of Array.from(document.body.children)) {
-    if (node !== container) node.remove();
-  }
-}
-
-function typeChars(editor: Editor, text: string): void {
-  for (const ch of text) {
-    const { from, to } = editor.state.selection;
-    const handled =
-      editor.view.someProp('handleTextInput', (h) =>
-        (h as TextInputHandler)(editor.view, from, to, ch),
-      ) ?? false;
-    if (!handled) editor.view.dispatch(editor.state.tr.insertText(ch));
-  }
 }
 
 function pressEnter(editor: Editor): boolean {
@@ -100,10 +83,6 @@ function docJson(editor: Editor): string {
 }
 
 describe('Suggestion plugins refuse inside literal text (byte-preservation contract)', () => {
-  afterEach(() => {
-    cleanup();
-  });
-
   test('the covered pickers are the only suggestion plugins in the editor', () => {
     const { editor, container } = mountEditor('paragraph');
     try {
@@ -133,7 +112,7 @@ describe('Suggestion plugins refuse inside literal text (byte-preservation contr
     test('stays inactive inside a code block and leaves the typed bytes intact', async () => {
       const { editor, container } = mountEditor('codeBlock');
       try {
-        typeChars(editor, typed);
+        typeText(editor, typed);
         await flush();
 
         expect(getSuggestionState(editor, keyPrefix)?.active).toBe(false);
@@ -158,7 +137,7 @@ describe('Suggestion plugins refuse inside literal text (byte-preservation contr
     test('stays inactive inside an inline code mark and leaves the typed bytes intact', async () => {
       const { editor, container } = mountEditor('inlineCode');
       try {
-        typeChars(editor, typed);
+        typeText(editor, typed);
         await flush();
 
         expect(getSuggestionState(editor, keyPrefix)?.active).toBe(false);
@@ -181,7 +160,7 @@ describe('Suggestion plugins refuse inside literal text (byte-preservation contr
     test('stays inactive inside inline JSX source and leaves the source intact', async () => {
       const { editor, container } = mountEditor('jsxInline');
       try {
-        typeChars(editor, typed);
+        typeText(editor, typed);
         await flush();
 
         expect(getSuggestionState(editor, keyPrefix)?.active).toBe(false);
@@ -206,7 +185,7 @@ describe('Suggestion plugins refuse inside literal text (byte-preservation contr
     test('still activates in a plain paragraph and consumes Enter', async () => {
       const { editor, container } = mountEditor('paragraph');
       try {
-        typeChars(editor, typed);
+        typeText(editor, typed);
         await flush();
         expect(getSuggestionState(editor, keyPrefix)?.active).toBe(true);
         expect(pressEnter(editor)).toBe(true);

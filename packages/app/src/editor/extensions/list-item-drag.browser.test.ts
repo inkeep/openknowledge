@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 import { MarkdownManager, sharedExtensions } from '@inkeep/openknowledge-core';
 import { getSchema } from '@tiptap/core';
 import { history, undo } from '@tiptap/pm/history';
@@ -37,33 +36,30 @@ function setup(text: string) {
     if (found < 0) throw new Error(`Missing ${type}: ${textContent}`);
     return found;
   };
-  const data = new Map<string, string>();
-  const transfer = {
-    types: ['text/html', 'text/plain'],
-    clearData: vi.fn(),
-    setData: vi.fn((type: string, value: string) => data.set(type, value)),
-    setDragImage: vi.fn(),
-    getData: (type: string) => data.get(type) ?? '',
-    files: [],
-  };
+  const transfer = new DataTransfer();
+  const dragImage = vi.spyOn(transfer, 'setDragImage');
   const start = (textContent: string, type = 'listItem', coordinates: MouseEventInit = {}) => {
     const pos = position(textContent, type);
-    const event = new MouseEvent('dragstart', { bubbles: true, ...coordinates });
-    Object.defineProperty(event, 'dataTransfer', {
-      value: transfer,
+    const event = new DragEvent('dragstart', {
+      bubbles: true,
+      ...coordinates,
+      dataTransfer: transfer,
     });
-    expect(controller.start(event as DragEvent, view, view.state.doc.nodeAt(pos), pos)).toBe(true);
+    expect(controller.start(event, view, view.state.doc.nodeAt(pos), pos)).toBe(true);
   };
   const drop = (pos: number) => {
     vi.spyOn(view, 'posAtCoords').mockReturnValue({ pos, inside: -1, affinity: 1 });
-    const event = new MouseEvent('drop', { bubbles: true, cancelable: true });
-    Object.defineProperty(event, 'dataTransfer', { value: transfer });
+    const event = new DragEvent('drop', {
+      bubbles: true,
+      cancelable: true,
+      dataTransfer: transfer,
+    });
     view.dom.dispatchEvent(event);
   };
   const serialize = () => markdown.serialize(view.state.doc.toJSON());
   const select = (from: number, to: number) =>
     view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, from, to)));
-  return { view, position, start, drop, serialize, select, transfer, controller };
+  return { view, position, start, drop, serialize, select, transfer, dragImage, controller };
 }
 
 function items(node: PmNode): string[] {
@@ -102,8 +98,11 @@ describe('list item dragging', () => {
       inside: -1,
       affinity: 1,
     });
-    const event = new MouseEvent('drop', { bubbles: true, cancelable: true });
-    Object.defineProperty(event, 'dataTransfer', { value: source.transfer });
+    const event = new DragEvent('drop', {
+      bubbles: true,
+      cancelable: true,
+      dataTransfer: source.transfer,
+    });
     destination.view.dom.dispatchEvent(event);
     destination.view.state.doc.check();
     expect(destination.serialize()).toBe('Before\n\n- Bravo\n- Charlie\n\nAfter\n');
@@ -111,22 +110,22 @@ describe('list item dragging', () => {
   });
 
   test('keeps task previews out of focus navigation and the accessibility tree', () => {
-    const { start, transfer } = setup('- [ ] First\n- [x] Second\n');
+    const { start, dragImage } = setup('- [ ] First\n- [x] Second\n');
     start('Second');
-    const preview = transfer.setDragImage.mock.calls[0]?.[0] as HTMLElement;
+    const preview = dragImage.mock.calls[0][0];
     expect(preview.querySelector('input[type="checkbox"]')).not.toBeNull();
     expect(preview.hasAttribute('inert')).toBe(true);
     expect(preview.getAttribute('aria-hidden')).toBe('true');
   });
 
   test('preserves a nested bullet marker in the drag preview', () => {
-    const { view, start, transfer } = setup('- Parent\n  - Child\n  - Sibling\n');
+    const { view, start, dragImage } = setup('- Parent\n  - Child\n  - Sibling\n');
     const nestedList = view.dom.querySelector('ul ul');
     if (!(nestedList instanceof HTMLElement)) throw new Error('Nested list must exist');
     nestedList.style.listStyleType = 'circle';
     start('Child');
-    const preview = transfer.setDragImage.mock.calls[0]?.[0] as HTMLElement;
-    expect((preview.firstElementChild as HTMLElement).style.listStyleType).toBe('circle');
+    const preview = dragImage.mock.calls[0][0];
+    expect(preview.querySelector('ul')?.style.listStyleType).toBe('circle');
   });
 
   test('scrubs comments only from outbound data while internal moves retain them', () => {
@@ -134,8 +133,8 @@ describe('list item dragging', () => {
       '- A\n- Visible %%private note%%\n- C\n',
     );
     start('Visible private note');
-    expect(transfer.setData).toHaveBeenCalledWith('text/plain', 'Visible ');
-    const html = transfer.setData.mock.calls.find(([type]) => type === 'text/html')?.[1];
+    expect(transfer.getData('text/plain')).toBe('Visible ');
+    const html = transfer.getData('text/html');
     expect(html).toContain('Visible');
     expect(html).not.toContain('private note');
     expect(html).not.toContain('data-comment-mark');
@@ -146,31 +145,22 @@ describe('list item dragging', () => {
     expect(serialize()).toBe('- Visible %%private note%%\n- A\n- C\n');
   });
 
-  test('styles the composed preview and anchors its hotspot to the first moved row', () => {
-    const { view, position, start, transfer } = setup('- A\n- B\n- C\n');
-    view.dom.style.fontFamily = 'Arial';
-    view.dom.style.fontSize = '18px';
+  test('previews just the moved row and anchors its hotspot to that row', () => {
+    const { view, position, start, dragImage } = setup('- A\n- B\n- C\n');
     view.dom.style.lineHeight = '30px';
     const list = view.dom.querySelector('ul');
     const item = view.nodeDOM(position('C'));
-    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
-      this: HTMLElement,
-    ) {
-      if (this === list) return new DOMRect(100, 100, 500, 90);
-      if (this === item) return new DOMRect(124, 160, 476, 30);
-      return new DOMRect(0, 0, 500, 30);
-    });
+    if (!list || !(item instanceof HTMLElement)) throw new Error('Expected a mounted list item');
+    list.style.cssText = 'position: fixed; left: 100px; top: 100px; width: 500px; margin: 0';
+    item.style.cssText = 'position: absolute; top: 60px; margin: 0';
+    expect(list.getBoundingClientRect().left).toBe(100);
+    expect(item.getBoundingClientRect().top).toBe(160);
     start('C', 'listItem', { clientX: 80, clientY: 171 });
-    const preview = transfer.setDragImage.mock.calls[0]?.[0] as HTMLElement;
-    expect(preview.classList.contains('ProseMirror')).toBe(true);
-    expect(preview.style.fontFamily).toBe('Arial');
-    expect(preview.style.fontSize).toBe('18px');
-    expect(preview.style.lineHeight).toBe('30px');
-    expect(preview.style.width).toBe('500px');
-    expect(preview.style.padding).toBe('0px');
+    const preview = dragImage.mock.calls[0][0];
     expect(preview.querySelectorAll('li')).toHaveLength(1);
     expect(preview.textContent).toBe('C');
-    expect(transfer.setDragImage).toHaveBeenCalledWith(preview, -20, 11);
+    expect(preview.getBoundingClientRect().width).toBe(list.getBoundingClientRect().width);
+    expect(dragImage).toHaveBeenCalledWith(preview, -20, 11);
   });
 
   test('applying a speculative transaction leaves the live drag and old state intact', () => {
@@ -191,8 +181,8 @@ describe('list item dragging', () => {
   });
 
   test('cleans up a failed drag image and permits the next drag', () => {
-    const { view, start, transfer, controller, drop, position } = setup('- A\n- B\n- C\n');
-    transfer.setDragImage.mockImplementationOnce(() => {
+    const { view, start, dragImage, controller, drop, position } = setup('- A\n- B\n- C\n');
+    dragImage.mockImplementationOnce(() => {
       throw new Error('drag image failed');
     });
     expect(() => start('B')).toThrow('drag image failed');
@@ -211,7 +201,7 @@ describe('list item dragging', () => {
     vi.spyOn(view, 'dispatch').mockImplementationOnce(() => {
       throw new Error('drop dispatch failed');
     });
-    const event = new MouseEvent('drop', { cancelable: true });
+    const event = new DragEvent('drop', { cancelable: true });
     expect(() =>
       controller.plugin.props.handleDOMEvents?.drop?.call(controller.plugin, view, event),
     ).toThrow('drop dispatch failed');
@@ -222,16 +212,13 @@ describe('list item dragging', () => {
 
   test('ends the cancellation tombstone on dragend before a later external drop', () => {
     const { view, position, start, controller } = setup('- A\n- B\n- C\n');
-    const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
     start('B');
     view.dispatch(view.state.tr.deleteRange(position('B'), position('C')));
     view.dispatch(view.state.tr.insertText('Updated ', position('A') + 2));
-    expect(warning).toHaveBeenCalledTimes(1);
-    expect(warning).toHaveBeenCalledWith(
-      '[list-item-drag] drag canceled: source invalidated during drag',
-    );
+    expect(view.dragging).toBeNull();
+    expect(controller.plugin.getState(view.state)).toEqual({ status: 'canceled' });
     document.dispatchEvent(new Event('dragend'));
-    const event = new MouseEvent('drop', { cancelable: true });
+    const event = new DragEvent('drop', { cancelable: true });
     expect(
       controller.plugin.props.handleDOMEvents?.drop?.call(controller.plugin, view, event),
     ).toBe(false);

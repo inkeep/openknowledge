@@ -1,14 +1,16 @@
-// @vitest-environment jsdom
 import { afterEach, describe, expect, test } from 'vitest';
 import { visibleEditorScrollContainer } from './editor-cache.ts';
 
 function addScrollContainer(painted: boolean, scrollTop: number): HTMLDivElement {
   const el = document.createElement('div');
   el.setAttribute('data-testid', 'editor-scroll-container');
-  el.scrollTop = scrollTop;
-  el.getClientRects = () =>
-    (painted ? [{ width: 800, height: 600 } as DOMRect] : []) as unknown as DOMRectList;
+  el.style.cssText = 'height: 100px; overflow: auto';
+  const content = document.createElement('div');
+  content.style.height = '600px';
+  el.append(content);
   document.body.append(el);
+  el.scrollTop = scrollTop;
+  el.hidden = !painted;
   return el;
 }
 

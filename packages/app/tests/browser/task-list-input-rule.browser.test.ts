@@ -1,48 +1,11 @@
-import { cleanup } from '@testing-library/react';
 import type { Editor } from '@tiptap/core';
 import type { Node as PMNode } from '@tiptap/pm/model';
-import type { EditorView } from '@tiptap/pm/view';
-import { afterEach, describe, expect, test } from 'vitest';
-import { mountAppEditor, pressEditorKey } from '../../src/editor/editor-rig.test-helper';
+import { describe, expect, test } from 'vitest';
+import { pressEditorKey } from '../../src/editor/editor-rig.test-helper';
+import { withEmptyFileList } from './editor-files.test-helper';
+import { mountEditor, typeChunk, typeText } from './input-rules.test-helper';
 
-type TextInputHandler = (view: EditorView, from: number, to: number, text: string) => boolean;
-
-const editors: Editor[] = [];
-
-afterEach(() => {
-  for (const editor of editors.splice(0)) {
-    const host = editor.options.element as HTMLElement;
-    editor.destroy();
-    host.remove();
-  }
-  cleanup();
-});
-
-function mountEditor(): Editor {
-  const editor = mountAppEditor();
-  editors.push(editor);
-  return editor;
-}
-
-function type(editor: Editor, text: string): void {
-  for (const character of text) {
-    const { from, to } = editor.state.selection;
-    const handled =
-      editor.view.someProp('handleTextInput', (handler) =>
-        (handler as TextInputHandler)(editor.view, from, to, character),
-      ) ?? false;
-    if (!handled) editor.view.dispatch(editor.state.tr.insertText(character));
-  }
-}
-
-function typeChunk(editor: Editor, text: string): boolean {
-  const { from, to } = editor.state.selection;
-  return (
-    editor.view.someProp('handleTextInput', (handler) =>
-      (handler as TextInputHandler)(editor.view, from, to, text),
-    ) ?? false
-  );
-}
+withEmptyFileList();
 
 function firstListItem(editor: Editor): PMNode | null {
   let found: PMNode | null = null;
@@ -67,7 +30,7 @@ describe('task list input rules', () => {
   ])('bare $typed in a paragraph', ({ typed, checked, sourceCheckboxChar }) => {
     test('becomes an empty task item', () => {
       const editor = mountEditor();
-      type(editor, typed);
+      typeText(editor, typed);
 
       const item = firstListItem(editor);
       expect(item).not.toBeNull();
@@ -85,7 +48,7 @@ describe('task list input rules', () => {
   ])('typing $typed', ({ typed, checked }) => {
     test('ticks the item the bullet rule already made, without nesting', () => {
       const editor = mountEditor();
-      type(editor, typed);
+      typeText(editor, typed);
 
       const item = firstListItem(editor);
       expect(item?.attrs.checked).toBe(checked);
@@ -115,9 +78,9 @@ describe('task list input rules', () => {
 
   test('a checkbox typed into an existing item keeps its text', () => {
     const editor = mountEditor();
-    type(editor, '- ');
-    type(editor, '[] ');
-    type(editor, 'buy milk');
+    typeText(editor, '- ');
+    typeText(editor, '[] ');
+    typeText(editor, 'buy milk');
 
     expect(firstListItem(editor)?.attrs.checked).toBe(false);
     expect(textOf(editor)).toBe('buy milk');
@@ -125,8 +88,8 @@ describe('task list input rules', () => {
 
   test('the marker is consumed, so the item serializes as canonical GFM', () => {
     const editor = mountEditor();
-    type(editor, '[x] ');
-    type(editor, 'done');
+    typeText(editor, '[x] ');
+    typeText(editor, 'done');
 
     const item = firstListItem(editor);
     expect(item?.attrs.checked).toBe(true);
@@ -136,7 +99,7 @@ describe('task list input rules', () => {
   describe('shapes that must stay literal text', () => {
     test.each(['[[', '[a] ', '[xy] ', 'a[] ', 'see [x] '])('%j stays as typed', (typed) => {
       const editor = mountEditor();
-      type(editor, typed);
+      typeText(editor, typed);
 
       expect(firstListItem(editor)).toBeNull();
       expect(textOf(editor)).toBe(typed);
@@ -149,7 +112,7 @@ describe('task list input rules', () => {
       { typed: '1. ', ordered: true },
     ])('$typed makes a plain item, not a task item', ({ typed, ordered }) => {
       const editor = mountEditor();
-      type(editor, typed);
+      typeText(editor, typed);
 
       const item = firstListItem(editor);
       expect(item?.attrs.checked).toBeNull();
@@ -166,7 +129,7 @@ describe('task list input rules', () => {
     'Backspace right after %j dissolves the wrapped item back to a paragraph',
     (typed) => {
       const editor = mountEditor();
-      type(editor, typed);
+      typeText(editor, typed);
       expect(firstListItem(editor)).not.toBeNull();
 
       const { handled } = pressEditorKey(editor, 'Backspace');
@@ -181,7 +144,7 @@ describe('task list input rules', () => {
     'Backspace right after %j un-ticks the item but leaves the bullet',
     (typed) => {
       const editor = mountEditor();
-      type(editor, typed);
+      typeText(editor, typed);
       expect(firstListItem(editor)?.attrs.checked).not.toBeNull();
 
       const { handled } = pressEditorKey(editor, 'Backspace');

@@ -1,48 +1,13 @@
-import { MarkdownManager, sharedExtensions, stripFrontmatter } from '@inkeep/openknowledge-core';
-import { cleanup } from '@testing-library/react';
-import { Editor, getSchema, type JSONContent } from '@tiptap/core';
+import { sharedExtensions } from '@inkeep/openknowledge-core';
+import { type Editor, getSchema, type JSONContent } from '@tiptap/core';
 import { AllSelection, EditorState } from '@tiptap/pm/state';
 import { EditorView } from '@tiptap/pm/view';
-import { afterEach, describe, expect, test } from 'vitest';
+import { describe, expect, onTestFinished, test } from 'vitest';
 import { createHandlePaste } from '../../src/editor/clipboard/handle-paste';
 import { pressEditorKey } from '../../src/editor/editor-rig.test-helper';
+import { mdManager, mount, rederive } from './rederive.test-helper';
 
-const mdManager = new MarkdownManager({
-  extensions: sharedExtensions,
-  deriveStructuralFreshness: true,
-});
 const schema = getSchema(sharedExtensions);
-
-const mounted: Array<{ editor: Editor; container: HTMLDivElement }> = [];
-const views: EditorView[] = [];
-
-afterEach(() => {
-  for (const { editor, container } of mounted.splice(0)) {
-    editor.destroy();
-    container.remove();
-  }
-  for (const view of views.splice(0)) view.destroy();
-  cleanup();
-});
-
-function mount(content?: JSONContent): { editor: Editor; container: HTMLDivElement } {
-  const container = document.createElement('div');
-  document.body.appendChild(container);
-  const editor = new Editor({
-    element: container,
-    ...(content ? { content } : {}),
-    extensions: sharedExtensions,
-    editable: true,
-  });
-  const entry = { editor, container };
-  mounted.push(entry);
-  return entry;
-}
-
-function rederive(doc: JSONContent): { bytes: string; next: JSONContent } {
-  const bytes = mdManager.serialize(doc);
-  return { bytes, next: mdManager.parseWithFallback(stripFrontmatter(bytes).body) };
-}
 
 function marksOn(doc: JSONContent, text: string): string[] {
   const found: string[] = [];
@@ -88,14 +53,6 @@ function typeUnderlined(editor: Editor, before: string, underlined: string): voi
   editor.commands.setTextSelection(end);
 }
 
-function fakeClipboardEvent(plain: string, html: string): ClipboardEvent {
-  const dt = {
-    types: ['text/plain', 'text/html'],
-    getData: (mime: string) => (mime === 'text/plain' ? plain : mime === 'text/html' ? html : ''),
-  };
-  return { clipboardData: dt } as unknown as ClipboardEvent;
-}
-
 function pasteForeign(plain: string, html: string): JSONContent {
   const mount = document.createElement('div');
   document.body.appendChild(mount);
@@ -106,9 +63,15 @@ function pasteForeign(plain: string, html: string): JSONContent {
     }),
     handlePaste: createHandlePaste({ mdManager }),
   });
-  views.push(view);
+  onTestFinished(() => {
+    view.destroy();
+    mount.remove();
+  });
   view.dispatch(view.state.tr.setSelection(new AllSelection(view.state.doc)));
-  view.pasteHTML(html, fakeClipboardEvent(plain, html));
+  const clipboardData = new DataTransfer();
+  clipboardData.setData('text/plain', plain);
+  clipboardData.setData('text/html', html);
+  view.pasteHTML(html, new ClipboardEvent('paste', { clipboardData }));
   return view.state.doc.toJSON() as JSONContent;
 }
 

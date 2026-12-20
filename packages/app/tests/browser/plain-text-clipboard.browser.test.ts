@@ -1,8 +1,7 @@
-import { cleanup } from '@testing-library/react';
 import { Editor } from '@tiptap/core';
 import type { Node as PMNode } from '@tiptap/pm/model';
 import { Slice } from '@tiptap/pm/model';
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, assert, describe, expect, test } from 'vitest';
 import { INLINE_OBJECT_PLACEHOLDER } from '../../../core/src/extensions/input-rule-text.ts';
 import { sharedExtensions } from '../../src/editor/extensions/shared';
 
@@ -12,7 +11,6 @@ const containers: HTMLElement[] = [];
 afterEach(() => {
   for (const editor of editors.splice(0)) editor.destroy();
   for (const container of containers.splice(0)) container.remove();
-  cleanup();
 });
 
 function mountBareEditor(content?: PMNode): Editor {
@@ -33,8 +31,8 @@ function copyWholeDocAsPlainText(editor: Editor): string {
   const { doc } = editor.state;
   const slice = new Slice(doc.content, 0, 0);
   const serializer = editor.view.someProp('clipboardTextSerializer');
-  expect(serializer, 'no clipboardTextSerializer on a bare roster').toBeDefined();
-  const text = (serializer as (s: Slice, v: unknown) => string)(slice, editor.view);
+  assert.isDefined(serializer, 'no clipboardTextSerializer on a bare roster');
+  const text = serializer(slice, editor.view);
   expect(text, 'empty payload would make the assertions vacuous').not.toBe('');
   return text;
 }
@@ -43,18 +41,14 @@ describe('plain-text copy from an editor with no editorProps of its own', () => 
   test('an inline leaf contributes no placeholder', () => {
     const probe = mountBareEditor();
     const { schema } = probe;
-    const image = schema.nodes.image?.create({ src: 'a.png', alt: 'a' });
+    const image = schema.nodes.image.create({ src: 'a.png', alt: 'a' });
     expect(image).toBeDefined();
-    const doc = schema.nodes.doc?.createAndFill(null, [
-      schema.nodes.paragraph?.create(null, [
-        schema.text('before '),
-        image as PMNode,
-        schema.text(' after'),
-      ]) as PMNode,
+    const doc = schema.nodes.doc.createAndFill(null, [
+      schema.nodes.paragraph.create(null, [schema.text('before '), image, schema.text(' after')]),
     ]);
-    expect(doc).not.toBeNull();
+    assert.isNotNull(doc);
 
-    const text = copyWholeDocAsPlainText(mountBareEditor(doc as PMNode));
+    const text = copyWholeDocAsPlainText(mountBareEditor(doc));
 
     expect(text).not.toContain(INLINE_OBJECT_PLACEHOLDER);
     expect(text).toBe('before  after');
@@ -63,14 +57,14 @@ describe('plain-text copy from an editor with no editorProps of its own', () => 
   test('a node with children keeps its visible text', () => {
     const probe = mountBareEditor();
     const { schema } = probe;
-    const jsx = schema.nodes.jsxInline?.create(null, [schema.text('<Foo bar="baz" />')]);
+    const jsx = schema.nodes.jsxInline.create(null, [schema.text('<Foo bar="baz" />')]);
     expect(jsx).toBeDefined();
-    const doc = schema.nodes.doc?.createAndFill(null, [
-      schema.nodes.paragraph?.create(null, [schema.text('see '), jsx as PMNode]) as PMNode,
+    const doc = schema.nodes.doc.createAndFill(null, [
+      schema.nodes.paragraph.create(null, [schema.text('see '), jsx]),
     ]);
-    expect(doc).not.toBeNull();
+    assert.isNotNull(doc);
 
-    const text = copyWholeDocAsPlainText(mountBareEditor(doc as PMNode));
+    const text = copyWholeDocAsPlainText(mountBareEditor(doc));
 
     expect(text).toContain('<Foo bar="baz" />');
     expect(text).not.toContain(INLINE_OBJECT_PLACEHOLDER);
@@ -84,11 +78,11 @@ describe('plain-text copy from an editor with no editorProps of its own', () => 
       const node = type.isLeaf
         ? type.createAndFill()
         : type.createAndFill(null, [schema.text('x')]);
-      if (!node) continue;
-      const doc = schema.nodes.doc?.createAndFill(null, [
-        schema.nodes.paragraph?.create(null, [schema.text('a'), node, schema.text('b')]) as PMNode,
+      assert.isNotNull(node, name);
+      const doc = schema.nodes.doc.createAndFill(null, [
+        schema.nodes.paragraph.create(null, [schema.text('a'), node, schema.text('b')]),
       ]);
-      if (!doc) continue;
+      assert.isNotNull(doc, name);
 
       const text = copyWholeDocAsPlainText(mountBareEditor(doc));
 

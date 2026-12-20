@@ -1,8 +1,7 @@
-// @vitest-environment jsdom
 import { Schema } from '@tiptap/pm/model';
 import { EditorState, TextSelection } from '@tiptap/pm/state';
 import { EditorView } from '@tiptap/pm/view';
-import { afterEach, describe, expect, test, vi } from 'vitest';
+import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { FLASH_DURATION_MS } from './flash-shared';
 import { OK_LANDING_FLASH_CLASS } from './landing-flash-shared';
 import {
@@ -30,30 +29,13 @@ function makeState() {
   });
 }
 
-function drivenView() {
-  let state = makeState();
-  const view = {
-    get state() {
-      return state;
-    },
-    dispatch(tr: ReturnType<EditorState['tr']['setMeta']>) {
-      state = state.apply(tr);
-    },
-  };
-  return {
-    view: view as unknown as EditorView,
-    getState: () => state,
-    setSelection(pos: number) {
-      state = state.apply(state.tr.setSelection(TextSelection.create(state.doc, pos)));
-    },
-  };
+function mountedView() {
+  const view = new EditorView(document.body, { state: makeState() });
+  onTestFinished(() => view.destroy());
+  return view;
 }
 
 const flashes = (state: EditorState) => landingFlashKey.getState(state)?.find() ?? [];
-
-afterEach(() => {
-  vi.useRealTimers();
-});
 
 describe('landing flash — wysiwyg plugin reducer', () => {
   test('add meta decorates the range', () => {
@@ -91,69 +73,61 @@ describe('landing flash — wysiwyg plugin reducer', () => {
 
 describe('landing flash — wysiwyg trigger', () => {
   test('suppresses the flash at a clamped grade', () => {
-    const { view, getState } = drivenView();
+    const view = mountedView();
     flashWysiwygLanding(view, 1, 6, 'clamped');
-    expect(flashes(getState())).toHaveLength(0);
+    expect(flashes(view.state)).toHaveLength(0);
   });
 
   test('suppresses the flash at an unverified ordinal grade', () => {
-    const { view, getState } = drivenView();
+    const view = mountedView();
     flashWysiwygLanding(view, 1, 6, 'ordinal');
-    expect(flashes(getState())).toHaveLength(0);
+    expect(flashes(view.state)).toHaveLength(0);
   });
 
   test('flashes then clears after the shared duration', () => {
-    vi.useFakeTimers();
-    const { view, getState } = drivenView();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const view = mountedView();
     flashWysiwygLanding(view, 1, 6, 'exact');
-    expect(flashes(getState())).toHaveLength(1);
+    expect(flashes(view.state)).toHaveLength(1);
     vi.advanceTimersByTime(FLASH_DURATION_MS);
-    expect(flashes(getState())).toHaveLength(0);
+    expect(flashes(view.state)).toHaveLength(0);
   });
 
   test('never changes the selection', () => {
-    const { view, getState, setSelection } = drivenView();
-    setSelection(2);
-    const before = getState().selection;
+    const view = mountedView();
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 2)));
+    const before = view.state.selection;
     flashWysiwygLanding(view, 8, 13, 'exact');
-    expect(getState().selection.eq(before)).toBe(true);
+    expect(view.state.selection.eq(before)).toBe(true);
   });
 
   test('clamps an out-of-range target to the document', () => {
-    const { view, getState } = drivenView();
+    const view = mountedView();
     flashWysiwygLanding(view, 1, 9999, 'exact');
-    const decos = flashes(getState());
-    expect(decos[0]?.to).toBe(getState().doc.content.size);
+    const decos = flashes(view.state);
+    expect(decos[0]?.to).toBe(view.state.doc.content.size);
   });
 });
 
 describe('landing flash — wysiwyg rendering', () => {
-  function mountedView(): EditorView {
-    const host = document.createElement('div');
-    document.body.appendChild(host);
-    return new EditorView(host, { state: makeState() });
-  }
-
   test('paints the shared landing-flash class onto the landed range in the DOM', () => {
     const view = mountedView();
-    try {
-      flashWysiwygLanding(view, 1, 6, 'exact');
-      expect(view.dom.querySelector(`.${OK_LANDING_FLASH_CLASS}`)?.textContent).toBe('alpha');
-    } finally {
-      view.destroy();
-    }
+    flashWysiwygLanding(view, 1, 6, 'exact');
+    expect(view.dom.querySelector(`.${OK_LANDING_FLASH_CLASS}`)?.textContent).toBe('alpha');
   });
 
   test('removes the flashed class from the DOM after the shared duration', () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     const view = mountedView();
-    try {
-      flashWysiwygLanding(view, 1, 6, 'exact');
-      expect(view.dom.querySelector(`.${OK_LANDING_FLASH_CLASS}`)).not.toBeNull();
-      vi.advanceTimersByTime(FLASH_DURATION_MS);
-      expect(view.dom.querySelector(`.${OK_LANDING_FLASH_CLASS}`)).toBeNull();
-    } finally {
-      view.destroy();
-    }
+    flashWysiwygLanding(view, 1, 6, 'exact');
+    expect(view.dom.querySelector(`.${OK_LANDING_FLASH_CLASS}`)).not.toBeNull();
+    vi.advanceTimersByTime(FLASH_DURATION_MS);
+    expect(view.dom.querySelector(`.${OK_LANDING_FLASH_CLASS}`)).toBeNull();
   });
 });

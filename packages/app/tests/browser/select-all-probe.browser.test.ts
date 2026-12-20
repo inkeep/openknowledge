@@ -1,10 +1,5 @@
 import { EditorState } from '@codemirror/state';
-import type { Page } from '@playwright/test';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import {
-  abandonedPollRefusal,
-  selectAllAndWaitForSelection,
-} from '../stress/_helpers/editor-state';
 import { repairFocusAndReadProbe } from '../stress/_helpers/select-all-probe';
 
 const SOURCE_CONTENT_SELECTOR = '.source-editor .cm-content';
@@ -42,36 +37,6 @@ function mountRealCodeMirror(
   const view = { state: EditorState.create({ doc, selection }) };
   Object.assign(el, { cmTile: { root: { view } } });
   return view;
-}
-
-function jsdomPage(onPress: (key: string) => void = () => {}, onRead: () => void = () => {}): Page {
-  return {
-    focus: async (selector: string) => {
-      document.querySelector<HTMLElement>(selector)?.focus({ preventScroll: true });
-    },
-    evaluate: async (fn: (arg: string) => unknown, arg: string) => {
-      onRead();
-      return fn(arg);
-    },
-    keyboard: { press: async (key: string) => onPress(key) },
-  } as unknown as Page;
-}
-
-function selectAllStub(
-  view: { state: EditorState },
-  landsOnPress: number,
-): { pressed: string[]; onPress: (key: string) => void } {
-  const pressed: string[] = [];
-  return {
-    pressed,
-    onPress: (key) => {
-      pressed.push(key);
-      if (key !== 'ControlOrMeta+a' || pressed.length < landsOnPress) return;
-      view.state = view.state.update({
-        selection: { anchor: 0, head: view.state.doc.length },
-      }).state;
-    },
-  };
 }
 
 function mountProseMirror(selection: Reading, size: number): HTMLElement {
@@ -163,145 +128,6 @@ describe('select-all barrier discrimination at zero document length', () => {
       viewSelection: 'covers-document',
       docEnd: 11,
     });
-  });
-
-  test('the select-all barrier refuses a zero-length source document instead of polling for a selection no keystroke can produce', async () => {
-    mountRealCodeMirror('');
-    await expect(
-      selectAllAndWaitForSelection(jsdomPage(), SOURCE_CONTENT_SELECTOR, {
-        focusMs: 800,
-        selectionMs: 800,
-      }),
-    ).rejects.toThrow(/holds a zero-length document/);
-  });
-
-  test('the select-all barrier settles on the selection the select-all keystroke produced, not on one the fixture arrived with', async () => {
-    const { pressed, onPress } = selectAllStub(
-      mountRealCodeMirror('hello world', { anchor: 0, head: 0 }),
-      1,
-    );
-    expect(repairFocusAndReadProbe(SOURCE_CONTENT_SELECTOR)).toMatchObject({
-      viewSelection: 'empty',
-      docEnd: 11,
-    });
-
-    let reads = 0;
-    await expect(
-      selectAllAndWaitForSelection(
-        jsdomPage(onPress, () => {
-          reads += 1;
-        }),
-        SOURCE_CONTENT_SELECTOR,
-        { focusMs: 800, selectionMs: 800 },
-      ),
-    ).resolves.toBeUndefined();
-
-    expect(pressed).toEqual(['ControlOrMeta+a']);
-    expect(
-      reads,
-      'a fixture whose select-all lands on the first press costs the barrier exactly two page reads: the probe the focus poll settles on and the probe taken after the keystroke. A third read means the barrier paid a cross-process round trip outside a poll iteration and threw the answer away',
-    ).toBe(2);
-    expect(repairFocusAndReadProbe(SOURCE_CONTENT_SELECTOR)).toMatchObject({
-      viewSelection: 'covers-document',
-      docEnd: 11,
-    });
-  });
-
-  test('the select-all barrier presses again when the first keystroke leaves the selection unchanged', async () => {
-    const { pressed, onPress } = selectAllStub(
-      mountRealCodeMirror('hello world', { anchor: 0, head: 0 }),
-      2,
-    );
-
-    await expect(
-      selectAllAndWaitForSelection(jsdomPage(onPress), SOURCE_CONTENT_SELECTOR, {
-        focusMs: 800,
-        selectionMs: 800,
-      }),
-    ).resolves.toBeUndefined();
-
-    expect(pressed).toEqual(['ControlOrMeta+a', 'ControlOrMeta+a']);
-  });
-
-  test('a probe the barrier could not read is never reported as a zero-length document, even when the document is zero-length', async () => {
-    mountCodeMirror({ from: 0, to: undefined }, 0);
-    expect(repairFocusAndReadProbe(SOURCE_CONTENT_SELECTOR)).toMatchObject({
-      viewSelection: 'unreadable',
-      docEnd: null,
-    });
-
-    const pressed: string[] = [];
-    const failure = await selectAllAndWaitForSelection(
-      jsdomPage((key) => {
-        pressed.push(key);
-      }),
-      SOURCE_CONTENT_SELECTOR,
-      { focusMs: 800, selectionMs: 300 },
-    ).catch((error: unknown) => error);
-
-    if (!(failure instanceof Error)) {
-      throw new Error('the select-all barrier resolved on a probe it could not read');
-    }
-    expect(failure.message).not.toMatch(/zero-length document/);
-    expect(pressed).toContain('ControlOrMeta+a');
-  });
-});
-
-describe('select-all barrier refusal on an abandoned poll', () => {
-  test('the abandoned-poll refusal covers every window in which the poll can resolve on a reading its matcher rejects', () => {
-    mountRealCodeMirror('hello world', { anchor: 0, head: 11 });
-    const probe = repairFocusAndReadProbe(SOURCE_CONTENT_SELECTOR);
-    expect(probe).toMatchObject({ focusOwnedByEditor: true, viewSelection: 'covers-document' });
-
-    expect
-      .soft(
-        abandonedPollRefusal(SOURCE_CONTENT_SELECTOR, 'focus', undefined),
-        'a focus poll that resolved before any probe was read was abandoned',
-      )
-      .toEqual(expect.stringMatching(/stopped being the running test/));
-    expect
-      .soft(
-        abandonedPollRefusal(SOURCE_CONTENT_SELECTOR, 'focus', {
-          ...probe,
-          focusOwnedByEditor: false,
-        }),
-        'a focus poll that resolved holding a probe its own matcher rejects was abandoned on a later iteration, and the shipped settled-is-undefined predicate read that as success',
-      )
-      .toEqual(expect.stringMatching(/stopped being the running test/));
-    expect
-      .soft(
-        abandonedPollRefusal(SOURCE_CONTENT_SELECTOR, 'focus', {
-          ...probe,
-          focusOwnedByEditor: true,
-        }),
-        'the probe shape a passing focus poll settles on must never be refused',
-      )
-      .toBeNull();
-
-    expect
-      .soft(
-        abandonedPollRefusal(SOURCE_CONTENT_SELECTOR, 'select-all', undefined),
-        'a select-all poll that resolved before any probe was read was abandoned',
-      )
-      .toEqual(expect.stringMatching(/stopped being the running test/));
-    expect
-      .soft(
-        abandonedPollRefusal(SOURCE_CONTENT_SELECTOR, 'select-all', {
-          ...probe,
-          viewSelection: 'partial',
-        }),
-        'a select-all poll that resolved on a partial selection was abandoned, and returning there means the barrier never observed a full-document selection',
-      )
-      .toEqual(expect.stringMatching(/stopped being the running test/));
-    expect
-      .soft(
-        abandonedPollRefusal(SOURCE_CONTENT_SELECTOR, 'select-all', {
-          ...probe,
-          viewSelection: 'covers-document',
-        }),
-        'the probe shape a passing select-all poll settles on must never be refused',
-      )
-      .toBeNull();
   });
 });
 

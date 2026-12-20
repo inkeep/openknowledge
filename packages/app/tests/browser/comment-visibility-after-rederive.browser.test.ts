@@ -1,61 +1,6 @@
-import { MarkdownManager, sharedExtensions, stripFrontmatter } from '@inkeep/openknowledge-core';
-import { cleanup } from '@testing-library/react';
-import { Editor, type JSONContent } from '@tiptap/core';
-import { afterEach, describe, expect, test } from 'vitest';
-
-const mdManager = new MarkdownManager({
-  extensions: sharedExtensions,
-  deriveStructuralFreshness: true,
-});
-
-const mounted: Array<{ editor: Editor; container: HTMLDivElement }> = [];
-
-afterEach(() => {
-  for (const { editor, container } of mounted.splice(0)) {
-    editor.destroy();
-    container.remove();
-  }
-  cleanup();
-});
-
-function mount(content?: JSONContent): { editor: Editor; container: HTMLDivElement } {
-  const container = document.createElement('div');
-  document.body.appendChild(container);
-  const editor = new Editor({
-    element: container,
-    ...(content ? { content } : {}),
-    extensions: sharedExtensions,
-    editable: true,
-  });
-  const entry = { editor, container };
-  mounted.push(entry);
-  return entry;
-}
-
-function rederive(doc: JSONContent): { bytes: string; next: JSONContent } {
-  const bytes = mdManager.serialize(doc);
-  return { bytes, next: mdManager.parseWithFallback(stripFrontmatter(bytes).body) };
-}
-
-function visibleText(root: HTMLElement): string {
-  let out = '';
-  const walk = (node: ChildNode): void => {
-    if (node.nodeType === Node.TEXT_NODE) {
-      out += node.textContent ?? '';
-      return;
-    }
-    if (!(node instanceof HTMLElement)) return;
-    if (
-      node.style.display === 'none' ||
-      node.style.visibility === 'hidden' ||
-      node.hasAttribute('hidden')
-    )
-      return;
-    for (const child of Array.from(node.childNodes)) walk(child);
-  };
-  for (const child of Array.from(root.childNodes)) walk(child);
-  return out;
-}
+import type { Editor, JSONContent } from '@tiptap/core';
+import { describe, expect, test } from 'vitest';
+import { mount, rederive } from './rederive.test-helper';
 
 function insertLiteral(editor: Editor, text: string): void {
   editor.view.dispatch(editor.state.tr.insertText(text));
@@ -73,12 +18,12 @@ describe('typed comment syntax survives re-derivation visibly', () => {
     test(`${name}: the typed run is visible before AND after re-derivation`, () => {
       const { editor, container } = mount();
       insertLiteral(editor, typed);
-      expect(visibleText(container)).toContain(visible);
+      expect(container.innerText).toContain(visible);
 
       const { next } = rederive(editor.getJSON());
       editor.commands.setContent(next);
 
-      expect(visibleText(container)).toContain(visible);
+      expect(container.innerText).toContain(visible);
     });
 
     test(`${name}: the bytes are unchanged by the re-derivation`, () => {
@@ -121,7 +66,7 @@ describe('a comment stays marked as a comment while it is visible', () => {
     editor.commands.setComment();
     insertLiteral(editor, 'deliberate note');
 
-    expect(visibleText(container)).toContain('deliberate note');
+    expect(container.innerText).toContain('deliberate note');
     expect(container.querySelector('[data-comment-mark]')).not.toBeNull();
   });
 });
