@@ -192,11 +192,15 @@ export function startNotificationPoll(options: NotificationPollOptions): Notific
       },
     });
     const { accountId } = signedIn;
+    let firstPageCount: number | undefined;
     const { items, mark } = await readArrivals(
       (request) => client.me.notifications.list(request),
       storedMarks()[origin]?.[accountId],
+      (count) => {
+        firstPageCount = count;
+      },
     );
-    const unread = await unreadTotal(client);
+    const unread = firstPageCount ?? (await unreadTotal(client));
     if (!current() || loop.kind === 'closed') return;
     const key = JSON.stringify([origin, accountId]);
     const changed = lastPublished?.key !== key || lastPublished.unread !== unread;

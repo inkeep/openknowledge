@@ -1,4 +1,5 @@
 import * as z from 'zod';
+import { classifyPublicApiError, publicApiRefusalSentRetryAfter } from './errors.ts';
 
 export const ARRIVAL_PAGE_SIZE = 100;
 export const ARRIVAL_PAGES_PER_READ = 10;
@@ -24,11 +25,13 @@ export interface ArrivalPageRequest {
   readonly unread: true;
   readonly limit: number;
   readonly cursor?: string;
+  readonly includeTotalCount?: true;
 }
 
 export interface ArrivalPage<Item extends ArrivalItem> {
   readonly items: readonly Item[];
   readonly nextCursor: string | null;
+  readonly totalCount?: number;
 }
 
 export type ArrivalPageReader<Item extends ArrivalItem> = (
@@ -95,8 +98,24 @@ async function markOfFirstRead<Item extends ArrivalItem>(
 export async function readArrivals<Item extends ArrivalItem>(
   list: ArrivalPageReader<Item>,
   previous: ArrivalMark | undefined,
+  onUnreadCount?: (count: number) => void,
 ): Promise<ArrivalsRead<Item>> {
-  let page = await list({ unread: true, limit: ARRIVAL_PAGE_SIZE });
+  const first = { unread: true, limit: ARRIVAL_PAGE_SIZE } as const;
+  let page = onUnreadCount
+    ? await list({ ...first, includeTotalCount: true }).catch((error: unknown) => {
+        const { kind, status } = classifyPublicApiError(error);
+        if (
+          kind === 'aborted' ||
+          status === 401 ||
+          status === 403 ||
+          status === 429 ||
+          publicApiRefusalSentRetryAfter(error)
+        )
+          throw error;
+        return list(first);
+      })
+    : await list(first);
+  if (page.totalCount !== undefined) onUnreadCount?.(page.totalCount);
   if (previous === undefined)
     return { mark: await markOfFirstRead(list, page), items: [], overflowed: false };
   const arrived: Item[] = [];

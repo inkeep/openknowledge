@@ -18,6 +18,7 @@ import {
   type NotificationItem,
   notificationSubject,
   type PublicApiClient,
+  publicApiRefusalSentRetryAfter,
   readArrivals,
 } from '@inkeep/openknowledge-core/public-api';
 import { atomicWriteFileSync } from '@inkeep/openknowledge-core/util/atomic-yaml-write';
@@ -128,24 +129,6 @@ export function createHostedNotificationPoll(
       { event: 'hosted-notifications.poll-failed', stage, ...failureFields(error) },
       'hosted notification poll failed',
     );
-  };
-
-  const readNew = async (
-    client: PublicApiClient,
-    origin: string,
-    accountId: string,
-  ): Promise<ArrivalsRead<NotificationItem> | null> => {
-    try {
-      const read = await readArrivals(
-        (request) => client.me.notifications.list(request),
-        deps.marks.read(origin, accountId),
-      );
-      deps.marks.write(origin, accountId, read.mark);
-      return read;
-    } catch (error) {
-      warn('arrivals', error);
-      return null;
-    }
   };
 
   const target = (
@@ -308,8 +291,25 @@ export function createHostedNotificationPoll(
     });
     const accountId = token.accountId ?? (await readAccountId(client));
     if (accountId !== null) {
-      const read = await readNew(client, origin, accountId);
-      if (read !== null && state !== 'stopped') announce(origin, read, accountId);
+      let unread: number | undefined;
+      try {
+        const read = await readArrivals(
+          (request) => client.me.notifications.list(request),
+          deps.marks.read(origin, accountId),
+          (count) => {
+            unread = count;
+          },
+        );
+        if (state !== 'stopped') {
+          deps.marks.write(origin, accountId, read.mark);
+          announce(origin, read, accountId);
+        }
+      } catch (error) {
+        warn('arrivals', error);
+        if (unread === undefined && publicApiRefusalSentRetryAfter(error))
+          return { kind: 'count-unavailable' };
+      }
+      if (unread !== undefined) return { kind: 'counted', unread };
     }
     return countUnread(client);
   };

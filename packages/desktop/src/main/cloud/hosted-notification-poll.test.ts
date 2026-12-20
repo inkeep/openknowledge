@@ -175,12 +175,17 @@ function notificationsServer() {
   const stored: StoredNotification[] = [];
   const listRequests: ListRequest[] = [];
   const countRequests: ListRequest[] = [];
-  const failures: { arrivals: number; counts: number; arrivalsWhen: (() => boolean) | null } = {
+  const failures: {
+    arrivals: number;
+    counts: number;
+    arrivalsWhen: (() => boolean) | null;
+    omitPageTotal?: boolean;
+  } = {
     arrivals: 0,
     counts: 0,
     arrivalsWhen: null,
   };
-  let heldCount: Hold | null = null;
+  let heldPage: Hold | null = null;
   const procedures = publicApiContract.me.notifications;
   const [listInput] = procedures.list['~orpc'].inputSchemas ?? [];
   if (listInput === undefined) throw new Error('the list operation declares no input schema');
@@ -205,7 +210,9 @@ function notificationsServer() {
     return asPublished(procedures.list, {
       items,
       nextCursor: rest.length > request.limit && last !== undefined ? encodeCursor(last) : null,
-      ...(request.includeTotalCount ? { totalCount: matching.length } : {}),
+      ...(request.includeTotalCount && (request.limit === 0 || !failures.omitPageTotal)
+        ? { totalCount: matching.length }
+        : {}),
     });
   };
 
@@ -247,14 +254,7 @@ function notificationsServer() {
           failures.counts -= 1;
           return unavailable();
         }
-        const answer = await listAnswer(owner, request, after);
-        const held = heldCount;
-        heldCount = null;
-        if (held !== null) {
-          held.asked();
-          await held.released;
-        }
-        return answer;
+        return listAnswer(owner, request, after);
       }
       listRequests.push(request);
       if (failures.arrivals > 0) {
@@ -262,7 +262,14 @@ function notificationsServer() {
         return unavailable();
       }
       if (failures.arrivalsWhen?.() === true) return unavailable();
-      return listAnswer(owner, request, after);
+      const answer = await listAnswer(owner, request, after);
+      const held = heldPage;
+      heldPage = null;
+      if (held !== null) {
+        held.asked();
+        await held.released;
+      }
+      return answer;
     }
     return new Response(null, { status: 404 });
   };
@@ -278,9 +285,9 @@ function notificationsServer() {
     seed(items: readonly NotificationItem[], owner: string = SAM_TOKEN) {
       for (const item of items) stored.push({ owner, item });
     },
-    holdNextCount() {
+    holdNextPage() {
       const held = holding();
-      heldCount = held.hold;
+      heldPage = held.hold;
       return { asked: held.asked, release: held.release };
     },
     readThread(threadId: string, at: number) {
@@ -534,7 +541,7 @@ const ARRIVALS_FROM_THE_TOP = {
   unread: true,
   cursor: null,
   limit: 100,
-  includeTotalCount: false,
+  includeTotalCount: true,
   authorization: 'Bearer account-token',
 } as const satisfies ListRequest;
 
@@ -648,6 +655,13 @@ describe('hosted notification banners from the account poll', () => {
     await r.fire();
 
     expect(r.banners()).toEqual([{ title: '101 new notifications', body: '' }]);
+    expect(r.badge).toEqual([0, 101]);
+    expect(r.server.listRequests.map((request) => request.includeTotalCount)).toEqual([
+      true,
+      true,
+      false,
+    ]);
+    expect(r.server.countRequests).toEqual([]);
     await r.fire();
     expect(r.banners()).toHaveLength(1);
   });
@@ -882,7 +896,7 @@ describe('polling cadence', () => {
     const r = rig();
     await started(r);
     r.server.record(comment('m-1', { at: T0 + 5_000 }));
-    r.server.failures.arrivals = 1;
+    r.server.failures.arrivals = 2;
     await r.fire();
     expect(r.banners()).toEqual([]);
     expect(r.log.warn).toHaveBeenCalledWith(
@@ -899,6 +913,7 @@ describe('polling cadence', () => {
     expect(r.server.listRequests).toEqual([
       ARRIVALS_FROM_THE_TOP,
       ARRIVALS_FROM_THE_TOP,
+      { ...ARRIVALS_FROM_THE_TOP, includeTotalCount: false },
       ARRIVALS_FROM_THE_TOP,
     ]);
   });
@@ -921,6 +936,8 @@ describe('polling cadence', () => {
     await r.fire();
 
     expect(r.banners()).toEqual([]);
+    expect(r.badge.at(-1)).toBe(120);
+    expect(r.server.countRequests).toEqual([]);
     r.server.failures.arrivalsWhen = null;
     await r.fire();
     await r.fire();
@@ -941,7 +958,7 @@ describe('polling cadence', () => {
     const r = rig();
     r.server.record(comment('m-1', { at: T0 - MINUTE }));
     const poll = await started(r);
-    const held = r.server.holdNextCount();
+    const held = r.server.holdNextPage();
     const polling = r.fire();
     await held.asked;
     const refreshed = poll.pollNow();
@@ -951,7 +968,8 @@ describe('polling cadence', () => {
     await Promise.all([polling, refreshed]);
 
     expect(r.badge).toEqual([1]);
-    expect(r.server.countRequests).toHaveLength(2);
+    expect(r.server.listRequests).toHaveLength(2);
+    expect(r.server.countRequests).toEqual([]);
     expect(r.pending()).toEqual([]);
   });
 
@@ -1189,6 +1207,22 @@ describe('the app badge', () => {
     r.server.record(addedTo('added-workspace', { brainId: null, title: 'Acme', at: T0 - MINUTE }));
     await started(r);
     expect(r.badge).toEqual([5]);
+    expect(r.server.countRequests).toEqual([]);
+
+    r.server.readThread(threadIdFor('t-1'), r.clock.now);
+    await r.fire();
+    expect(r.badge).toEqual([5, 2]);
+    expect(r.server.countRequests).toEqual([]);
+  });
+
+  test('a failed combined read still delivers the mention and fetches the badge separately', async () => {
+    const r = rig();
+    await started(r);
+    r.server.record(comment('m-1', { at: T0 + 1_000 }));
+    r.server.failures.arrivals = 1;
+    await r.fire();
+    expect(r.banners()).toHaveLength(1);
+    expect(r.badge).toEqual([0, 1]);
     expect(r.server.countRequests).toEqual([
       {
         workspaceId: null,
@@ -1199,10 +1233,6 @@ describe('the app badge', () => {
         authorization: 'Bearer account-token',
       },
     ]);
-
-    r.server.readThread(threadIdFor('t-1'), r.clock.now);
-    await r.fire();
-    expect(r.badge).toEqual([5, 2]);
   });
 
   test('a read made while a poll is in flight reaches the badge when that poll ends, not a poll later', async () => {
@@ -1211,7 +1241,7 @@ describe('the app badge', () => {
     await started(r);
     expect(r.badge).toEqual([1]);
 
-    const held = r.server.holdNextCount();
+    const held = r.server.holdNextPage();
     const polling = r.fire();
     await held.asked;
     r.server.readThread(threadIdFor('t-1'), r.clock.now);
@@ -1223,10 +1253,23 @@ describe('the app badge', () => {
     expect(r.pending()).toHaveLength(1);
   });
 
+  test('a page without a total still delivers arrivals and fetches the badge separately', async () => {
+    const r = rig();
+    await started(r);
+    r.server.record(comment('m-1', { at: T0 + 1_000 }));
+    r.server.failures.omitPageTotal = true;
+    await r.fire();
+
+    expect(r.badge).toEqual([0, 1]);
+    expect(r.banners()).toHaveLength(1);
+    expect(r.server.countRequests).toHaveLength(1);
+  });
+
   test('a failed count leaves the badge as it was', async () => {
     const r = rig();
     r.server.record(comment('m-1', { at: T0 - MINUTE }));
     await started(r);
+    r.server.failures.omitPageTotal = true;
     r.server.failures.counts = 1;
     await r.fire();
 

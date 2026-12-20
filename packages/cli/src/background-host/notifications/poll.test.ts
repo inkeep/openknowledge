@@ -57,6 +57,7 @@ let delays: number[];
 let rejected: string[];
 let logged: string[];
 let refuseNextFeedRead: boolean;
+let failNextPage: boolean;
 let failNextUnreadRead: boolean;
 let publishReachesNobody: boolean;
 
@@ -74,6 +75,7 @@ beforeEach(async () => {
   rejected = [];
   logged = [];
   refuseNextFeedRead = false;
+  failNextPage = false;
   failNextUnreadRead = false;
   publishReachesNobody = false;
   cloud.answerApi((call, reply) => {
@@ -84,9 +86,19 @@ beforeEach(async () => {
         'www-authenticate': BRAIN_INVALID_TOKEN_CHALLENGE,
       });
     }
+    if (failNextPage && feedReadOf(call) === 'arrivals') {
+      failNextPage = false;
+      return reply.send(503, '{}', { 'content-type': 'application/json' });
+    }
     if (failNextUnreadRead && feedReadOf(call) === 'count') {
       failNextUnreadRead = false;
       return reply.send(500, '{}', { 'content-type': 'application/json' });
+    }
+    if (failNextUnreadRead && feedReadOf(call) === 'arrivals') {
+      const page = new URL(call.target, cloud.origin);
+      page.searchParams.delete('includeTotalCount');
+      feed.answer({ ...call, target: page.href }, reply);
+      return;
     }
     if (!feed.answer(call, reply)) reply.send(404, '{}');
   });
@@ -235,7 +247,7 @@ test('while a client is subscribed, each round publishes the notifications new s
     message(first.toReversed(), 7),
     message(second, 8),
   ]);
-  expect(readsWhileSubscribed).toBeGreaterThan(0);
+  expect(cloud.calls.map(feedReadOf)).toEqual(['arrivals', 'arrivals', 'arrivals', 'arrivals']);
   expect(cloud.calls).toHaveLength(readsWhileSubscribed);
   expect(logged).toEqual([]);
   expect(
@@ -297,6 +309,7 @@ test('a token the Cloud refuses on the feed is marked refused and the round publ
   await nextRound(subscriber);
 
   expect(rejected).toEqual([`token-${ACCOUNT}-0`]);
+  expect(cloud.calls.map(feedReadOf)).toEqual(['arrivals', 'arrivals', 'arrivals']);
   expect(afterTheRefusal).toEqual([message([], 1)]);
   expect(subscriber.messages).toEqual([message([], 1), message(waiting.toReversed(), 3)]);
   expect(feed.calls.at(-1)?.accountId).toBe(ACCOUNT);
@@ -332,6 +345,19 @@ test('a stop while a round waits for its token ends that wait, so the stop never
 
   expect(endedByTheStop).toBe(true);
   expect(cloud.calls).toEqual([]);
+});
+
+test('a failed combined request falls back to separate arrivals and count reads', async () => {
+  await startPoll();
+  const subscriber = await subscribe();
+  const waiting = itemsOf(1, 1);
+  feed.add(ACCOUNT, ...waiting);
+  failNextPage = true;
+
+  await nextRound(subscriber);
+
+  expect(cloud.calls.map(feedReadOf)).toEqual(['arrivals', 'arrivals', 'arrivals', 'count']);
+  expect(subscriber.messages).toEqual([message([], 0), message(waiting, 1)]);
 });
 
 test('a round whose unread read fails after it read new notifications publishes nothing and keeps its mark, and the next round publishes those notifications once', async () => {
