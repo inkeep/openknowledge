@@ -338,20 +338,6 @@ describe('Copy text', () => {
 
     await waitFor(() => expect(copyStatus(card).textContent).toMatch(COPY_FAILED));
   });
-
-  test('returns from Copied to Copy text after a moment', async () => {
-    clipboard(async () => {});
-    const { failed } = await failedAndWaiting();
-
-    render(<CommentOutboxStatus docId="doc" />);
-
-    const card = await screen.findByTestId(`comment-outbox-${failed}`);
-    fireEvent.click(within(card).getByRole('button', { name: 'Copy text' }));
-    await waitFor(() => expect(copyStatus(card).textContent).toBe('Copied'));
-
-    await waitFor(() => expect(copyStatus(card).textContent).toBe(''), { timeout: 3000 });
-    expect(within(card).getByRole('button', { name: 'Copy text' })).toBeTruthy();
-  });
 });
 
 async function confirmBehindTheCard(operationId: string, observedOnServer = false): Promise<void> {
@@ -1037,7 +1023,7 @@ describe('focus the person moved away from a card', () => {
 });
 
 describe('the copy outcome on a card', () => {
-  test('leaves the status once Copied resets', async () => {
+  test('Copy text leaves the status once Copied resets', async () => {
     clipboard(async () => {});
     const { failed } = await failedAndWaiting();
 

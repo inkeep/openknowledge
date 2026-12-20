@@ -20,7 +20,6 @@ describe('the address of a Markdown link to a page that does not exist yet', () 
     ['./plan.mdx', '#/notes/plan.mdx'],
     ['./plan.md#goals', '#/notes/plan.md#goals'],
     ['./plan', '#/notes/plan.md'],
-    ['./plan.mdx', '#/notes/plan.mdx'],
   ])('%s keeps the path it names, at %s', (href, address) => {
     publishListedDocuments(['notes/index.md']);
 

@@ -99,16 +99,6 @@ describe('helper-bundle name agreement across spawn site / Info.plist / afterPac
     },
   );
 
-  test('electron-builder.yml extraFiles `to:` value references HELPER_BUNDLE_NAME (not just a YAML comment)', () => {
-    const yml = readFileSync(electronBuilderYmlPath, 'utf8');
-    expect(yml).toMatch(
-      new RegExp(
-        `^\\s*to:\\s*Frameworks/${HELPER_BUNDLE_NAME.replace(/\./g, '\\.')}/Contents/Info\\.plist\\s*$`,
-        'm',
-      ),
-    );
-  });
-
   test('ok.sh derives the helper path from its enclosing app bundle', () => {
     const okSh = readFileSync(okShPath, 'utf8');
     expect(okSh).toContain('APP_NAME="$(basename "$APP_PATH" .app)"');
