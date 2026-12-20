@@ -37,7 +37,7 @@ describe('the per-call app version floor', () => {
       error: {
         code: -32000,
         message:
-          'This OpenKnowledge app (0.83.1-cloud.1595) is older than this Cloud brain supports (0.85.0 or newer), so nothing ran. Update the app (run `openknowledge update`, or download it from https://openknowledge.ai/download), or connect your agent to the OpenKnowledge Cloud MCP at https://cloud.invalid/mcp.',
+          'This OpenKnowledge app (0.83.1-cloud.1595) is older than this Cloud brain supports (0.85.0 or newer), so nothing ran. Update the app (run `openknowledge update`, or download it from https://openknowledge.com/download), or connect your agent to the OpenKnowledge Cloud MCP at https://cloud.invalid/mcp.',
         data: {
           code: 'client-outdated',
           retryable: false,

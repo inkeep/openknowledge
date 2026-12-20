@@ -263,7 +263,7 @@ test.each([
   expect(info).toMatchObject({
     name,
     title: 'OpenKnowledge',
-    websiteUrl: 'https://openknowledge.ai',
+    websiteUrl: 'https://openknowledge.com',
   });
   expect(info?.icons).toEqual(
     expect.arrayContaining([

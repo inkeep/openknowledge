@@ -1147,7 +1147,10 @@ function makeSendRig(
 
 const SCREENSHOT_PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x07, 0x09]);
 
-describe('production report destinations', () => {
+const hostedIntakes = ['https://openknowledge.com', 'https://openknowledge.ai'];
+
+describe.each(hostedIntakes)('production report destinations on %s', (origin) => {
+  const intake = resolveBugReportIntakeUrl({ envUrl: origin });
   const trusted = {
     uploadUrl: 'https://storage.googleapis.com/linear-upload/report',
     assetUrl: 'https://uploads.linear.app/report',
@@ -1163,7 +1166,7 @@ describe('production report destinations', () => {
     { assetUrl: 'https://unrelated.invalid/report' },
     { headers: { Host: 'unrelated.invalid' } },
   ])('refuses an unexpected upload instruction before sending the ZIP: %o', async (change) => {
-    const { deps, zipPath } = makeSendRig(DEFAULT_BUG_REPORT_INTAKE_URL);
+    const { deps, zipPath } = makeSendRig(intake);
     const send = vi
       .spyOn(globalThis, 'fetch')
       .mockImplementation(async () => Response.json({ ...trusted, ...change }));
@@ -1182,7 +1185,7 @@ describe('production report destinations', () => {
   });
 
   test('an untrusted screenshot destination is skipped without losing the report', async () => {
-    const { deps, zipPath } = makeSendRig(DEFAULT_BUG_REPORT_INTAKE_URL, SCREENSHOT_PNG);
+    const { deps, zipPath } = makeSendRig(intake, SCREENSHOT_PNG);
     const send = vi
       .spyOn(globalThis, 'fetch')
       .mockResolvedValueOnce(Response.json(trusted))
@@ -1200,10 +1203,10 @@ describe('production report destinations', () => {
       });
       expect(result).toEqual({ ok: true, reference: 'OK-1042' });
       expect(send.mock.calls.map(([target]) => String(target))).toEqual([
-        'https://openknowledge.ai/api/bug-report',
+        `${origin}/api/bug-report`,
         trusted.uploadUrl,
-        'https://openknowledge.ai/api/bug-report',
-        'https://openknowledge.ai/api/bug-report/complete',
+        `${origin}/api/bug-report`,
+        `${origin}/api/bug-report/complete`,
       ]);
     } finally {
       send.mockRestore();
@@ -1211,7 +1214,7 @@ describe('production report destinations', () => {
   });
 
   test('accepted storage and Linear destinations work without following redirects', async () => {
-    const { deps, zipPath } = makeSendRig(DEFAULT_BUG_REPORT_INTAKE_URL);
+    const { deps, zipPath } = makeSendRig(intake);
     const send = vi
       .spyOn(globalThis, 'fetch')
       .mockResolvedValueOnce(Response.json(trusted))
@@ -1225,9 +1228,9 @@ describe('production report destinations', () => {
       });
       expect(result).toEqual({ ok: true, reference: 'OK-1042' });
       expect(send.mock.calls.map(([target, init]) => [String(target), init?.redirect])).toEqual([
-        ['https://openknowledge.ai/api/bug-report', 'manual'],
+        [`${origin}/api/bug-report`, 'manual'],
         [trusted.uploadUrl, 'manual'],
-        ['https://openknowledge.ai/api/bug-report/complete', 'manual'],
+        [`${origin}/api/bug-report/complete`, 'manual'],
       ]);
     } finally {
       send.mockRestore();
@@ -1242,7 +1245,7 @@ describe('resolveBugReportIntakeUrl', () => {
   });
 
   test('no env falls back to the production intake (dev included — PRD-7611)', () => {
-    expect(resolveBugReportIntakeUrl({ envUrl: undefined })).toBe(DEFAULT_BUG_REPORT_INTAKE_URL);
+    expect(resolveBugReportIntakeUrl({ envUrl: undefined })).toBe('https://openknowledge.com');
   });
 
   test('an empty or whitespace env value is treated as unset', () => {

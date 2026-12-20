@@ -93,7 +93,7 @@ describe('HelpPopover runtime behavior', () => {
       },
       {
         label: 'Download app',
-        href: 'https://openknowledge.ai/download',
+        href: 'https://openknowledge.com/download',
         target: '_blank',
         rel: 'noopener noreferrer',
         hasIcon: true,

@@ -279,7 +279,7 @@ test('with the app closed, an update request says no app is running and to open 
     report: {
       action: 'failed',
       appClosed: true,
-      message: `Open OpenKnowledge, then run \`openknowledge update\` again, or download the latest version from https://openknowledge.ai/download.`,
+      message: `Open OpenKnowledge, then run \`openknowledge update\` again, or download the latest version from https://openknowledge.com/download.`,
     },
   });
   expect(await requestAppUpdate(home, false)).toMatchObject({
@@ -287,7 +287,7 @@ test('with the app closed, an update request says no app is running and to open 
     report: {
       action: 'failed',
       appClosed: true,
-      message: `Open OpenKnowledge, then run \`openknowledge update --check\` again, or download the latest version from https://openknowledge.ai/download.`,
+      message: `Open OpenKnowledge, then run \`openknowledge update --check\` again, or download the latest version from https://openknowledge.com/download.`,
     },
   });
 });

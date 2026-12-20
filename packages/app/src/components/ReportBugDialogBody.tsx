@@ -12,7 +12,6 @@ import {
   cloudDiagnosticsBridge,
   initialBugReportSelection,
 } from '@inkeep/openknowledge-core/bug-report-consent';
-import { ISOLATED_PROFILE } from '@inkeep/openknowledge-core/constants/product';
 import type {
   OkBugReportCrashDetectedEvent,
   OkBugReportScreenshot,
@@ -112,6 +111,7 @@ import {
   screenshotBytes,
 } from '@/lib/cloud-bug-report';
 import { cloudBugReportSendManager } from '@/lib/cloud-bug-report-send';
+import { CLOUD_LINKS } from '@/lib/cloud-links';
 import { startCloudRecordingInputLog } from '@/lib/cloud-recording-input-log';
 import { startCloudRecordingPerformance } from '@/lib/cloud-recording-performance';
 import { commitContactEmail } from '@/lib/contact-email-store';
@@ -129,6 +129,7 @@ import type { RecordingSummary } from '@/lib/local-diagnostics/recording-store';
 import { pageAccountId } from '@/lib/page-account';
 import { revealInFileManagerLabel } from '@/lib/platform-labels';
 import { useReportableDocument } from '@/lib/reportable-document';
+import { DOCS_URL } from '@/lib/social-links';
 import { cn } from '@/lib/utils';
 import { isValidContactEmail } from '@/lib/validate-email';
 
@@ -603,7 +604,7 @@ function ReportBugDialog({
             recording={detailedDiagnostics !== null}
           />
         ) : host === 'cloud-web' ? (
-          <TextLink href={DETAILED_DIAGNOSTICS_DOCS_URL} external>
+          <TextLink href={CLOUD_LINKS.detailedDiagnostics} external>
             <Trans>What's recorded</Trans>
           </TextLink>
         ) : undefined
@@ -987,9 +988,7 @@ function ReportBugDialog({
   );
 }
 
-const diagnosticsSite = ISOLATED_PROFILE?.siteOrigin ?? 'https://openknowledge.ai';
-const DETAILED_DIAGNOSTICS_DOCS_URL = `${diagnosticsSite}/docs/features/cloud-brains#detailed-diagnostics-in-the-browser`;
-const DESKTOP_DIAGNOSTICS_DOCS_URL = `${diagnosticsSite}/docs/reference/what-openknowledge-writes#what-leaves-your-machine`;
+const DESKTOP_DIAGNOSTICS_DOCS_URL = `${DOCS_URL}/reference/what-openknowledge-writes#what-leaves-your-machine`;
 
 function WhatsSent({
   included,

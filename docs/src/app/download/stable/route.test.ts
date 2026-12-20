@@ -116,7 +116,7 @@ describe('GET /download/stable', () => {
     const res = GET(new Request(`${stable}?${query}`));
     expect(res.status).toBe(302);
     expect(res.headers.get('cache-control')).toBe('no-store');
-    expect(res.headers.get('location')).toBe(`https://openknowledge.ai/download${suffix}`);
+    expect(res.headers.get('location')).toBe(`https://openknowledge.com/download${suffix}`);
     expect(captureServerEvent).not.toHaveBeenCalled();
   });
 

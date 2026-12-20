@@ -1747,11 +1747,11 @@ test('update required says the same words in its toast, its popover and the wind
   expect(within(popover).getByText(sentence)).toBeTruthy();
 });
 
-const stableDownloadUrl = 'https://openknowledge.ai/download';
-const betaDownloadUrl = 'https://openknowledge.ai/download/beta';
+const stableDownloadUrl = 'https://openknowledge.com/download';
+const betaDownloadUrl = 'https://openknowledge.com/download/beta';
 const legacyBetaDownloadUrl =
   'https://github.com/inkeep/openknowledge/releases?q=beta&expanded=true';
-const cloudDownloadUrl = 'https://openknowledge.ai/download/cloud';
+const cloudDownloadUrl = 'https://openknowledge.com/download/cloud';
 const DESKTOP_UPDATE_REQUIRED_TITLE = "This version can't save to the cloud anymore";
 
 test.for([

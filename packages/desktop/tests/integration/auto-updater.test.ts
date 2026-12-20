@@ -395,7 +395,7 @@ function makeRig(
 }
 
 const COMMITTED_LONG_AGO = new Date('2020-01-01T00:00:00.000Z').getTime();
-const PROXY_BASE = 'https://openknowledge.ai/updates';
+const PROXY_BASE = 'https://openknowledge.com/updates';
 
 const CLASSIFIED_CODES: readonly string[] = [
   'ERR_UPDATER_CHANNEL_FILE_NOT_FOUND',
@@ -2006,7 +2006,7 @@ describe('boot-time failed-install detection', () => {
         channel: 'ok:update:relaunch-failed',
         payload: {
           version: '0.81.5-cloud.1344',
-          downloadUrl: 'https://openknowledge.ai/download/cloud',
+          downloadUrl: 'https://openknowledge.com/download/cloud',
         },
       },
     ]);
@@ -4101,14 +4101,14 @@ describe('check-now → showCheckNowResult feedback dispatch', () => {
     expect(rig.captured.filter((c) => c.channel === 'ok:update:stuck-hint')).toEqual([
       {
         channel: 'ok:update:stuck-hint',
-        payload: { downloadUrl: 'https://openknowledge.ai/download/cloud' },
+        payload: { downloadUrl: 'https://openknowledge.com/download/cloud' },
       },
     ]);
     expect(showCheckNowResult).toHaveBeenCalledExactlyOnceWith({
       kind: 'error',
       reason: 'restart-needed',
       message: expect.stringContaining(
-        'download the latest build from https://openknowledge.ai/download/cloud.',
+        'download the latest build from https://openknowledge.com/download/cloud.',
       ),
     });
   });
@@ -8333,9 +8333,9 @@ describe('startAutoUpdater: open-knowledge-cloud update asks the running app', (
     {
       channel: 'cloud',
       appVersion: '0.77.0-cloud.2',
-      manualDownloadUrl: 'https://openknowledge.ai/download/cloud',
+      manualDownloadUrl: 'https://openknowledge.com/download/cloud',
       message:
-        'No OpenKnowledge Cloud release is listed among the newest releases, so this check cannot tell whether a newer build exists. Download the latest version from https://openknowledge.ai/download/cloud.',
+        'No OpenKnowledge Cloud release is listed among the newest releases, so this check cannot tell whether a newer build exists. Download the latest version from https://openknowledge.com/download/cloud.',
     },
     {
       channel: 'beta',

@@ -45,6 +45,7 @@ import {
   DESKTOP_PRODUCTS,
   findSetRetiredEnvVars,
   hasUninstallFeedbackContent,
+  isPreviewDeliverableFeedbackIntake,
   MENU_LABELS,
   RETIRED_DESKTOP_ENV_VARS,
   retiredEnvVarMessage,
@@ -3428,17 +3429,14 @@ function desktopUninstallPreviewCandidates(home: string): DesktopUninstallBrainC
 }
 
 async function collectDesktopUninstallFeedbackPreview(): Promise<void> {
-  const origin = process.env.OPENKNOWLEDGE_FEEDBACK_INTAKE_ORIGIN;
-  const hasLocalIntake =
-    typeof origin === 'string' && origin.length > 0 && !/openknowledge\.ai/i.test(origin);
-  if (hasLocalIntake) {
+  if (isPreviewDeliverableFeedbackIntake(process.env.OPENKNOWLEDGE_FEEDBACK_INTAKE_ORIGIN)) {
     await collectDesktopUninstallFeedback();
     return;
   }
   await showDesktopUninstallFeedbackWindow();
   getLogger('lifecycle').warn(
     { submitted: false },
-    'uninstall UI preview: feedback survey shown but not submitted — set OPENKNOWLEDGE_FEEDBACK_INTAKE_ORIGIN to the origin of a local feedback server to exercise delivery',
+    'uninstall UI preview: feedback survey shown but not submitted — set OPENKNOWLEDGE_FEEDBACK_INTAKE_ORIGIN to a loopback HTTP origin or an HTTPS origin outside openknowledge.com and openknowledge.ai to exercise delivery',
   );
 }
 

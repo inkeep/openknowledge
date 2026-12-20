@@ -80,7 +80,7 @@ describe('downloadAction', () => {
     });
     expect(downloadAction('docs-sidebar', 'macos-arm64', 'compact')).toMatchObject({
       label: 'Download for Mac',
-      href: 'https://openknowledge.ai/download?utm_content=docs-sidebar',
+      href: 'https://openknowledge.com/download?utm_content=docs-sidebar',
     });
   });
 
@@ -88,22 +88,22 @@ describe('downloadAction', () => {
     const expected = `${DOWNLOAD_PAGE_HREF}?utm_content=docs-sidebar`;
     expect(downloadAction('docs-sidebar', 'windows', 'compact').href).toBe(expected);
     expect(downloadAction('docs-sidebar', 'linux', 'compact').href).toBe(expected);
-    expect(DOWNLOAD_PAGE_HREF).toBe('https://openknowledge.ai/download');
+    expect(DOWNLOAD_PAGE_HREF).toBe('https://openknowledge.com/download');
   });
 
   test('keeps unconfirmed Mac and unknown visitors on the picker', () => {
     expect(downloadAction('docs-sidebar', 'macos', 'compact').href).toBe(
-      'https://openknowledge.ai/download?utm_content=docs-sidebar',
+      'https://openknowledge.com/download?utm_content=docs-sidebar',
     );
     expect(downloadAction('docs-sidebar', 'unknown', 'compact').href).toBe(
-      'https://openknowledge.ai/download?utm_content=docs-sidebar',
+      'https://openknowledge.com/download?utm_content=docs-sidebar',
     );
   });
 
   test('derives the download picker origin from NEXT_PUBLIC_SITE_URL', async ({
     onTestFinished,
   }) => {
-    vi.stubEnv('NEXT_PUBLIC_SITE_URL', 'https://openknowledge.com');
+    vi.stubEnv('NEXT_PUBLIC_SITE_URL', 'https://openknowledge.ai');
     onTestFinished(() => {
       vi.unstubAllEnvs();
       vi.resetModules();
@@ -111,9 +111,9 @@ describe('downloadAction', () => {
     vi.resetModules();
 
     const mod = await import('./download-targets.ts');
-    expect(mod.DOWNLOAD_PAGE_HREF).toBe('https://openknowledge.com/download');
+    expect(mod.DOWNLOAD_PAGE_HREF).toBe('https://openknowledge.ai/download');
     expect(mod.downloadAction('docs-sidebar', 'windows', 'compact').href).toBe(
-      'https://openknowledge.com/download?utm_content=docs-sidebar',
+      'https://openknowledge.ai/download?utm_content=docs-sidebar',
     );
   });
 });
@@ -193,18 +193,23 @@ describe('browser platform', () => {
       'Download for Mac (Apple Silicon)',
       '/download/stable?utm_content=docs-content&os=macos&arch=arm64&format=dmg',
     ],
-    ['arm', '32', 'Download for Mac', 'https://openknowledge.ai/download?utm_content=docs-content'],
+    [
+      'arm',
+      '32',
+      'Download for Mac',
+      'https://openknowledge.com/download?utm_content=docs-content',
+    ],
     [
       'arm',
       undefined,
       'Download for Mac',
-      'https://openknowledge.ai/download?utm_content=docs-content',
+      'https://openknowledge.com/download?utm_content=docs-content',
     ],
     [
       'x86',
       undefined,
       'Desktop downloads',
-      'https://openknowledge.ai/download?utm_content=docs-content',
+      'https://openknowledge.com/download?utm_content=docs-content',
     ],
   ])('refines a Mac with %s / %s hints', (architecture, bitness, label, href) => {
     const detected = readPlatformInput(
@@ -236,7 +241,7 @@ describe('browser platform', () => {
       );
       expect(downloadAction('docs-content', detected, 'pill')).toMatchObject({
         label,
-        href: 'https://openknowledge.ai/download?utm_content=docs-content',
+        href: 'https://openknowledge.com/download?utm_content=docs-content',
       });
     },
   );

@@ -16,7 +16,7 @@ export const FOREIGN_API_ORIGINS = {
     paths: ['/api/subscribe'],
     files: ['packages/app/src/lib/subscribe.ts'],
   },
-  'openknowledge.ai intake': {
+  'openknowledge.com intake': {
     reason: 'feedback and bug reports post to the hosted intake, resolved against its base URL',
     paths: [
       '/api/bug-report',

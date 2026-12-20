@@ -103,9 +103,9 @@ describe('the brain CLI takes the product of the app that runs it', () => {
   );
 
   test('each product points at its own download page', () => {
-    expect(downloadUrlFor(STABLE_HELPER, 'darwin')).toBe('https://openknowledge.ai/download');
-    expect(downloadUrlFor(BETA_HELPER, 'darwin')).toBe('https://openknowledge.ai/download/beta');
-    expect(downloadUrlFor(CLOUD_HELPER, 'darwin')).toBe('https://openknowledge.ai/download/cloud');
+    expect(downloadUrlFor(STABLE_HELPER, 'darwin')).toBe('https://openknowledge.com/download');
+    expect(downloadUrlFor(BETA_HELPER, 'darwin')).toBe('https://openknowledge.com/download/beta');
+    expect(downloadUrlFor(CLOUD_HELPER, 'darwin')).toBe('https://openknowledge.com/download/cloud');
   });
 
   test.each([
@@ -126,15 +126,15 @@ describe('the brain CLI takes the product of the app that runs it', () => {
   test.each([
     [
       STABLE_HELPER,
-      'Update the app (run `openknowledge update`, or download it from https://openknowledge.ai/download)',
+      'Update the app (run `openknowledge update`, or download it from https://openknowledge.com/download)',
     ],
     [
       BETA_HELPER,
-      'Update the app (run `openknowledge-beta update`, or download it from https://openknowledge.ai/download/beta)',
+      'Update the app (run `openknowledge-beta update`, or download it from https://openknowledge.com/download/beta)',
     ],
     [
       CLOUD_HELPER,
-      'Update the app (run `openknowledge-cloud update`, or download it from https://openknowledge.ai/download/cloud)',
+      'Update the app (run `openknowledge-cloud update`, or download it from https://openknowledge.com/download/cloud)',
     ],
   ] as const)(
     'the update advice from %s names its own command and download page',

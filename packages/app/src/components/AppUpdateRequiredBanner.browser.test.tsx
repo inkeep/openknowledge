@@ -69,7 +69,7 @@ describe('Update required banner update actions', () => {
 
     expect(screen.getByRole('link', { name: 'Download' })).toHaveAttribute(
       'href',
-      'https://openknowledge.ai/download/beta',
+      'https://openknowledge.com/download/beta',
     );
   });
 

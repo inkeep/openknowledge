@@ -579,7 +579,7 @@ test('Cloud refusing the brain list and a brain call from a too-old app gives th
     code: 'client-outdated',
     retryable: false,
     message: expect.stringContaining(
-      'This OpenKnowledge app (0.80.0-cloud.1) is older than this Cloud brain supports (0.90.0 or newer), so nothing ran. Update the app (run `openknowledge-cloud update`, or download it from https://openknowledge.ai/download/cloud)',
+      'This OpenKnowledge app (0.80.0-cloud.1) is older than this Cloud brain supports (0.90.0 or newer), so nothing ran. Update the app (run `openknowledge-cloud update`, or download it from https://openknowledge.com/download/cloud)',
     ),
   };
   expect(content(await dispatch({ ...call(), tool: 'brains' })).error).toMatchObject(refusal);

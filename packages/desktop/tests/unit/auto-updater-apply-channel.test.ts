@@ -5,7 +5,6 @@ import {
   majorFromVersion,
   proxyFeedForVariant,
   proxyFeedSlugFor,
-  UPDATE_PROXY_BASE,
 } from '../../src/main/auto-updater.ts';
 import { DESKTOP_VARIANTS } from '../../src/shared/desktop-variant.ts';
 
@@ -142,17 +141,17 @@ describe('proxyFeedSlugFor', () => {
 describe('proxyFeedForVariant', () => {
   test('derives betaChannel from each desktop variant feedChannel', () => {
     expect(proxyFeedForVariant(DESKTOP_VARIANTS.stable)).toEqual({
-      base: UPDATE_PROXY_BASE,
+      base: 'https://openknowledge.com/updates',
       channels: new Set(['beta', 'latest']),
       betaChannel: 'beta',
     });
     expect(proxyFeedForVariant(DESKTOP_VARIANTS['legacy-beta'])).toEqual({
-      base: UPDATE_PROXY_BASE,
+      base: 'https://openknowledge.com/updates',
       channels: new Set(['beta', 'latest']),
       betaChannel: 'beta',
     });
     expect(proxyFeedForVariant(DESKTOP_VARIANTS.beta)).toEqual({
-      base: UPDATE_PROXY_BASE,
+      base: 'https://openknowledge.com/updates',
       channels: new Set(['beta', 'latest']),
       betaChannel: 'beta-product',
     });

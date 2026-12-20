@@ -37,7 +37,7 @@ test('an app on an older major is told to update, and only agents outside the ap
     'OpenKnowledge Cloud may start refusing tool calls from older app versions at any time, so update now.',
   );
   expect(printed).toContain(
-    'Until you update, agents in this app also get the OpenKnowledge Cloud MCP. Update the app (run `openknowledge-cloud update`, or download it from https://openknowledge.ai/download/cloud); agents outside this app can connect to the OpenKnowledge Cloud MCP at https://cloud.example/mcp.\n',
+    'Until you update, agents in this app also get the OpenKnowledge Cloud MCP. Update the app (run `openknowledge-cloud update`, or download it from https://openknowledge.com/download/cloud); agents outside this app can connect to the OpenKnowledge Cloud MCP at https://cloud.example/mcp.\n',
   );
 });
 

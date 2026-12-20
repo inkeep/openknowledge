@@ -30,7 +30,7 @@ test('the shared desktop environment alone never activates the docs compiler', a
   vi.stubEnv('OK_DOCS_BUILD_PROFILE', undefined);
   vi.stubEnv('OK_DOCS_PROFILE_ID', 'stale');
   expect(isolatedBuild()).toBeUndefined();
-  expect((await import('./site')).SITE_URL).toBe('https://openknowledge.ai');
+  expect((await import('./site')).SITE_URL).toBe('https://openknowledge.com');
 });
 
 test.each(['site', 'cloud', 'id'])('rejects a missing compiled %s', (key) => {
@@ -41,6 +41,12 @@ test.each(['site', 'cloud', 'id'])('rejects a missing compiled %s', (key) => {
 test('refuses unrecognized public-only markup rather than publishing its children', () => {
   expect(() => isolatedContent("<PublicOnly otherwise='x'>public</PublicOnly>", build)).toThrow(
     'Unmapped',
+  );
+});
+
+test.each(['openknowledge.ai', 'openknowledge.com'])('serves the %s logo locally', (host) => {
+  expect(isolatedContent(`https://${host}/marketing-assets/ok-logo.png`, build)).toBe(
+    build.site + '/ok-logo.png',
   );
 });
 

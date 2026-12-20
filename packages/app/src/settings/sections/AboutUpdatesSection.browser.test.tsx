@@ -373,7 +373,7 @@ describe('About while Cloud refuses to sync this version', () => {
     const notice = await pausedNotice();
     expect(within(notice).getByRole('link', { name: 'Download' })).toHaveAttribute(
       'href',
-      'https://openknowledge.ai/download/cloud',
+      'https://openknowledge.com/download/cloud',
     );
     expect(within(notice).queryByRole('button')).toBeNull();
   });
@@ -566,7 +566,7 @@ describe('About opened to check for updates', () => {
     expect(answer).toHaveTextContent('Version 1.4.0 is available to download.');
     expect(screen.getByRole('link', { name: 'Download' })).toHaveAttribute(
       'href',
-      'https://openknowledge.ai/download/cloud',
+      'https://openknowledge.com/download/cloud',
     );
   });
 

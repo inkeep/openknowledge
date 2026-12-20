@@ -25,7 +25,7 @@ function props(slug: string[]) {
 }
 
 function get(slug: string[]) {
-  return GET(new Request(`https://openknowledge.ai/docs/${slug.join('/')}.md`), {
+  return GET(new Request(`https://openknowledge.com/docs/${slug.join('/')}.md`), {
     ...props(slug),
   });
 }
@@ -37,7 +37,7 @@ describe('GET /docs/<slug>.md (markdown route handler)', () => {
     expect(res.headers.get('content-type')).toBe('text/markdown; charset=utf-8');
 
     const body = await res.text();
-    expect(body).toContain('# Overview (https://openknowledge.ai/docs/get-started/overview)');
+    expect(body).toContain('# Overview (https://openknowledge.com/docs/get-started/overview)');
     expect(body).toContain('> Early days.');
     expect(body).not.toContain('<Callout');
   });
@@ -45,7 +45,7 @@ describe('GET /docs/<slug>.md (markdown route handler)', () => {
   test('points at the human page with a canonical Link header', async () => {
     const res = await get(['get-started', 'overview']);
     expect(res.headers.get('link')).toBe(
-      '<https://openknowledge.ai/docs/get-started/overview>; rel="canonical"',
+      '<https://openknowledge.com/docs/get-started/overview>; rel="canonical"',
     );
   });
 
@@ -61,7 +61,7 @@ describe('GET /docs/<slug>.md (markdown route handler)', () => {
 
     const body = await res.text();
     expect(body).toContain('# 404 Not Found');
-    expect(body).toContain('https://openknowledge.ai/llms.txt');
+    expect(body).toContain('https://openknowledge.com/llms.txt');
   });
 
   test('the 404 body is not mistakable for a real page rendition', async () => {
@@ -83,7 +83,7 @@ describe('GET /docs/<slug>.md (markdown route handler)', () => {
 
       expect(subtree).not.toBe(missing);
       expect(subtree).not.toContain('No OpenKnowledge documentation page exists');
-      expect(subtree).toContain(`https://openknowledge.ai${prefix}`);
+      expect(subtree).toContain(`https://openknowledge.com${prefix}`);
     },
   );
 

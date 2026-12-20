@@ -5,13 +5,13 @@ import { manualDownloadUrl, releaseUrlFor } from './release-links.ts';
 describe('release links', () => {
   test('a Cloud build downloads manually from the Cloud download, which picks the file for the browser', () => {
     expect(manualDownloadUrl(DESKTOP_VARIANTS.cloud, 'darwin')).toBe(
-      'https://openknowledge.ai/download/cloud',
+      'https://openknowledge.com/download/cloud',
     );
   });
 
   test('a stable build downloads manually from the OpenKnowledge download page', () => {
     expect(manualDownloadUrl(DESKTOP_VARIANTS.stable, 'win32')).toBe(
-      'https://openknowledge.ai/download',
+      'https://openknowledge.com/download',
     );
   });
 
@@ -26,7 +26,7 @@ describe('release links', () => {
 
   test('a Beta build on macOS downloads manually from the Beta download page', () => {
     expect(manualDownloadUrl(DESKTOP_VARIANTS.beta, 'darwin')).toBe(
-      'https://openknowledge.ai/download/beta',
+      'https://openknowledge.com/download/beta',
     );
   });
 

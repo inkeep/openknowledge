@@ -53,7 +53,7 @@ describe('getGitHubStars', () => {
     if (request === undefined) throw new Error('no request was made');
     expect(new URL(request.url).pathname).toBe('/repos/inkeep/openknowledge');
     expect(request.headers.get('accept')).toBe('application/vnd.github+json');
-    expect(request.headers.get('user-agent')).toBe('openknowledge.ai');
+    expect(request.headers.get('user-agent')).toBe('openknowledge.com');
   });
 
   test('forwards caller init keys other than signal, which is how the docs layout gets ISR', async () => {
@@ -74,7 +74,7 @@ describe('getGitHubStars', () => {
     if (request === undefined) throw new Error('no request was made');
     expect(request.headers.get('authorization')).toBe('Bearer t0ken');
     expect(request.headers.get('accept')).toBe('application/vnd.github+json');
-    expect(request.headers.get('user-agent')).toBe('openknowledge.ai');
+    expect(request.headers.get('user-agent')).toBe('openknowledge.com');
   });
 
   test('returns null when the response is not ok, even though the body would parse', async () => {

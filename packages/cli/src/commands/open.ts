@@ -7,6 +7,7 @@ import {
   OPENKNOWLEDGE_BRAIN_MARKER,
   withoutDotSegments,
 } from '@inkeep/openknowledge-core';
+import { APP_DOWNLOAD_PAGE_URL } from '@inkeep/openknowledge-core/cloud-constants';
 import { type DocumentPath, storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import {
   findEnclosingBrainRoot,
@@ -89,7 +90,7 @@ function isUnsafeName(name: string): boolean {
 function noTargetError(deps: OpenDeps): number {
   deps.error(
     'No OpenKnowledge desktop app found and no UI is running. ' +
-      `Install it from https://openknowledge.ai/download, or run \`${currentCliCommandName()} start\` to serve the editor, then retry.`,
+      `Install it from ${APP_DOWNLOAD_PAGE_URL}, or run \`${currentCliCommandName()} start\` to serve the editor, then retry.`,
   );
   return 1;
 }

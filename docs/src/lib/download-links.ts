@@ -276,7 +276,7 @@ function describeError(err: unknown): string {
 function githubApiHeaders(token?: string): Record<string, string> {
   const headers: Record<string, string> = {
     accept: 'application/vnd.github+json',
-    'user-agent': 'openknowledge.ai download redirect',
+    'user-agent': 'openknowledge.com download redirect',
   };
   if (token) {
     headers.authorization = `Bearer ${token}`;

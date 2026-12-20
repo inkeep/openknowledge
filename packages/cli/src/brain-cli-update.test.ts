@@ -131,7 +131,7 @@ test('update with the app closed exits 69 and says how to update', async () => {
   expect(await cli(dir, ['update'])).toEqual({
     code: 69,
     out: '',
-    err: 'Open OpenKnowledge, then run `openknowledge update` again, or download the latest version from https://openknowledge.ai/download.\n',
+    err: 'Open OpenKnowledge, then run `openknowledge update` again, or download the latest version from https://openknowledge.com/download.\n',
   });
 });
 
@@ -143,7 +143,7 @@ test.each([[['update']], [['update', '--check']]])(
     expect(await cli(dir, argv, {}, true)).toEqual({
       code: 69,
       out: '',
-      err: `Open OpenKnowledge, then run \`openknowledge ${argv.join(' ')}\` again, or download the latest version from https://openknowledge.ai/download.\n`,
+      err: `Open OpenKnowledge, then run \`openknowledge ${argv.join(' ')}\` again, or download the latest version from https://openknowledge.com/download.\n`,
     });
     expect(gatewayStart.starts).toBe(0);
   },

@@ -11,7 +11,7 @@ const { GET, revalidate } = await import('./route.ts');
 const FEED = [
   '<rss version="2.0"><channel>',
   '<item><title><![CDATA[Keeping you and your agents in check with markdownlint]]></title>',
-  '<link>https://openknowledge.ai/blog/markdownlint-support</link>',
+  '<link>https://openknowledge.com/blog/markdownlint-support</link>',
   '<description><![CDATA[Native markdownlint support in Open Knowledge.]]></description></item>',
   '</channel></rss>',
 ].join('\n');
@@ -53,7 +53,7 @@ describe('GET /llms.txt', () => {
   test('links the Markdown rendition of every docs page', async () => {
     const listed = new Set(listedUrls(await body()));
     for (const page of pages) {
-      expect(listed).toContain(`https://openknowledge.ai${page.url}.md`);
+      expect(listed).toContain(`https://openknowledge.com${page.url}.md`);
     }
   });
 
@@ -61,28 +61,28 @@ describe('GET /llms.txt', () => {
     const quickstart = pages.find((page) => page.url === '/docs/get-started/quickstart');
     expect(quickstart).toBeDefined();
     expect(await body()).toContain(
-      `- [${quickstart?.data.title}](https://openknowledge.ai/docs/get-started/quickstart.md)`,
+      `- [${quickstart?.data.title}](https://openknowledge.com/docs/get-started/quickstart.md)`,
     );
   });
 
   test('covers the marketing zone the docs app cannot enumerate', async () => {
     const listed = new Set(listedUrls(await body()));
     for (const page of MARKETING_MARKDOWN_PAGES) {
-      expect(listed).toContain(`https://openknowledge.ai${page.path}`);
+      expect(listed).toContain(`https://openknowledge.com${page.path}`);
     }
   });
 
   test('lists the blog posts the marketing zone reported, under their own titles', async () => {
     expect(await body()).toContain(
       '- [Keeping you and your agents in check with markdownlint]' +
-        '(https://openknowledge.ai/blog/markdownlint-support.md): ' +
+        '(https://openknowledge.com/blog/markdownlint-support.md): ' +
         'Native markdownlint support in Open Knowledge.',
     );
   });
 
   test('keeps its own promise that every page it names negotiates Markdown', async () => {
     const docsPages = [...(await body()).matchAll(/^- \[(?:\\.|[^\]\\])*]\((\S+)\.md\)/gm)]
-      .map((match) => match[1].replace('https://openknowledge.ai', ''))
+      .map((match) => match[1].replace('https://openknowledge.com', ''))
       .filter((path) => path.startsWith('/docs/'));
 
     expect(
@@ -106,7 +106,7 @@ describe('GET /llms.txt', () => {
     const urls = listedUrls(await body());
     expect(urls.length).toBeGreaterThan(50);
     for (const url of urls) {
-      expect(url).toMatch(/^https:\/\/openknowledge\.ai\/[^\s]*\.md$/);
+      expect(url).toMatch(/^https:\/\/openknowledge\.com\/[^\s]*\.md$/);
     }
     expect(urls).toEqual([...new Set(urls)]);
   });

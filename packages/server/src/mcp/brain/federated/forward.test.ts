@@ -773,14 +773,14 @@ test('a client-outdated refusal names the update advice of the app that forwarde
     minAppVersion: '1.1.0',
   };
   const betaAdvice =
-    'Update the app (run `open-knowledge-beta update`, or download it from https://openknowledge.ai/download/beta)';
+    'Update the app (run `open-knowledge-beta update`, or download it from https://openknowledge.com/download/beta)';
   for (const boundedErrors of [false, true]) {
     const result = await forwardToolCall(
       answering(
         rpcError(
           200,
           refusal,
-          'Update the app (run `open-knowledge update`, or download it from https://openknowledge.ai/download)',
+          'Update the app (run `open-knowledge update`, or download it from https://openknowledge.com/download)',
         ),
       ),
       'https://cloud.example/mcp',

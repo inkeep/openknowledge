@@ -62,6 +62,18 @@ function resolveIntakeOrigin(): URL | null {
   return transportSafeOrigin(ISOLATED_PROFILE?.siteOrigin ?? fromEnv ?? DEFAULT_INTAKE_ORIGIN);
 }
 
+const HOSTED_INTAKE_DOMAINS = ['openknowledge.com', 'openknowledge.ai'] as const;
+
+export function isPreviewDeliverableFeedbackIntake(value: string | undefined): boolean {
+  const trimmed = presentText(value);
+  const url = trimmed === undefined ? null : transportSafeOrigin(trimmed);
+  if (url === null) return false;
+  const hostname = url.hostname.replace(/\.$/, '');
+  return !HOSTED_INTAKE_DOMAINS.some(
+    (domain) => hostname === domain || hostname.endsWith(`.${domain}`),
+  );
+}
+
 function plausibleEmail(value: string | undefined): string | undefined {
   const trimmed = presentText(value);
   if (trimmed === undefined) return undefined;

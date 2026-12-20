@@ -343,7 +343,7 @@ export async function fetchReleaseFeed({
   const token = process.env.GITHUB_TOKEN;
   const headers = {
     accept: 'application/vnd.github+json',
-    'user-agent': 'openknowledge.ai changelog',
+    'user-agent': 'openknowledge.com changelog',
     ...(token ? { authorization: `Bearer ${token}` } : {}),
   };
   for (let page = 1; ; page++) {

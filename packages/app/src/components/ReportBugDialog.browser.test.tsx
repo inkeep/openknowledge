@@ -310,7 +310,7 @@ describe('ReportBugDialog', () => {
         .getByRole('link', { name: /Full details/ })
         .getAttribute('href'),
     ).toBe(
-      'https://openknowledge.ai/docs/reference/what-openknowledge-writes#what-leaves-your-machine',
+      'https://openknowledge.com/docs/reference/what-openknowledge-writes#what-leaves-your-machine',
     );
 
     expect(screen.getByRole('button', { name: 'Cancel' })).not.toBeNull();

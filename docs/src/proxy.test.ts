@@ -26,9 +26,126 @@ function run(host: string, pathAndQuery: string) {
   return proxy(req);
 }
 
-const APEX = 'openknowledge.ai';
-const WWW = 'www.openknowledge.ai';
+const APEX = 'openknowledge.com';
+const WWW = 'www.openknowledge.com';
+const LEGACY_HOSTS = ['openknowledge.ai', 'www.openknowledge.ai'];
 const AASA = '/.well-known/apple-app-site-association';
+
+describe.each(LEGACY_HOSTS)('%s', (host) => {
+  test.each([
+    ['GET', '/docs/get-started/overview?ref=one%20two&ref=three'],
+    ['HEAD', '/docs/get-started/quickstart'],
+    ['GET', '/docs'],
+    ['GET', '/docs/overview.md'],
+    ['GET', '/docs/overview.mdx'],
+    ['GET', '/docs/overview.html.md'],
+    ['GET', '/docs/overview?_rsc=ordinary'],
+    ['GET', '/d/abc123'],
+    ['GET', '/d/notice.webmanifest'],
+    ['GET', '/updates-guide'],
+    ['GET', '/download/beta-notes'],
+    ['GET', '/api-docs'],
+  ])('redirects %s %s directly to the canonical host', (method, path) => {
+    const res = proxy(new NextRequest(`https://${host}${path}`, { method }));
+    expect(res.status).toBe(307);
+    expect(res.headers.get('location')).toBe(`https://openknowledge.com${path}`);
+    expect(res.headers.get('cache-control')).toBe('public, max-age=0, must-revalidate');
+  });
+
+  test('moves the page before negotiating Markdown', () => {
+    const res = proxy(
+      new NextRequest(`https://${host}/docs/overview`, { headers: { accept: 'text/markdown' } }),
+    );
+    expect(res.status).toBe(307);
+    expect(res.headers.get('location')).toBe('https://openknowledge.com/docs/overview');
+    expect(res.headers.get('x-middleware-rewrite')).toBeNull();
+  });
+
+  test.each([
+    ['GET', '/docs/overview'],
+    ['GET', '/docs/overview?_rsc=next'],
+    ['GET', '/continue?port=12345&nonce=abc'],
+    ['HEAD', '/continue/'],
+  ])('keeps Flight %s %s on its original host', (method, path) => {
+    const res = proxy(new NextRequest(`https://${host}${path}`, { method, headers: { rsc: '1' } }));
+    expect(res.status).toBe(200);
+    expect(res.headers.get('x-middleware-next')).toBe('1');
+    expect(res.headers.get('location')).toBeNull();
+  });
+
+  test.each([
+    ['POST', '/docs/overview'],
+    ['OPTIONS', '/docs/overview'],
+    ['POST', '/continue?port=12345&nonce=abc'],
+    ['OPTIONS', '/continue/'],
+    ['HEAD', '/updates/stable/latest.yml'],
+  ])('passes through %s %s', (method, path) => {
+    const res = proxy(new NextRequest(`https://${host}${path}`, { method }));
+    expect(res.status).toBe(200);
+    expect(res.headers.get('x-middleware-next')).toBe('1');
+    expect(res.headers.get('location')).toBeNull();
+  });
+
+  test.each([
+    AASA,
+    '/.well-known/assetlinks.json',
+    '/updates',
+    '/updates/stable/latest.yml',
+    '/updates/v1-guide',
+    '/updates/v1-notes',
+    '/download/stable',
+    '/download/stable/',
+    '/download/beta',
+    '/download/beta/',
+    '/download/cloud',
+    '/download/cloud/',
+    '/api',
+    '/api/bug-report',
+    '/llms.txt',
+    '/llms-full.txt',
+    '/llms.mdx',
+    '/llms.mdx/get-started/overview',
+    '/docs/changelog/rss.xml',
+    '/robots.txt',
+    '/sitemap.xml',
+    '/manifest.webmanifest',
+    '/ok-logo.png',
+    '/opengraph-image',
+    '/_next/image',
+    '/_vercel/insights',
+    '/ingest/decide',
+    '/og/docs/overview',
+    '/html-preview/example',
+    ...'xml txt json svg png jpg jpeg gif webp avif ico pdf woff woff2 css js mjs map mp4 webm'
+      .split(' ')
+      .map((ext) => `/assets/example.${ext}`),
+  ])('keeps %s on its original host', (path) => {
+    const res = run(host, path);
+    expect(res.status).toBe(200);
+    expect(res.headers.get('x-middleware-next')).toBe('1');
+    expect(res.headers.get('location')).toBeNull();
+  });
+});
+
+test.each([
+  [
+    'OpenKnowledge.AI',
+    '/docs/get-started/overview',
+    307,
+    'https://openknowledge.com/docs/get-started/overview',
+  ],
+  ['WWW.OpenKnowledge.ai', '/continue', 307, 'https://openknowledge.com/continue'],
+  [
+    'WWW.OpenKnowledge.COM',
+    '/docs/get-started/overview',
+    308,
+    'https://openknowledge.com/docs/get-started/overview',
+  ],
+])('treats the %s Host header case-insensitively', (host, path, status, location) => {
+  const res = run(host, path);
+  expect(res.status).toBe(status);
+  expect(res.headers.get('location')).toBe(location);
+});
 
 describe('v0 Desktop return', () => {
   const preview = 'open-knowledge-git-feat.vercel.app';
@@ -41,8 +158,12 @@ describe('v0 Desktop return', () => {
     ['HEAD', APEX, `/continue${query}`, APEX],
     ['GET', APEX, '/continue/', APEX],
     ['GET', WWW, `/continue/${query}`, APEX],
-    ['GET', 'openknowledge.com', `/continue${query}`, 'openknowledge.com'],
-    ['GET', 'www.openknowledge.com', `/continue${query}`, 'openknowledge.com'],
+    ...LEGACY_HOSTS.flatMap((host) => [
+      ['GET', host, '/continue', APEX],
+      ['GET', host, '/continue/', APEX],
+      ['GET', host, `/continue${query}`, APEX],
+      ['HEAD', host, `/continue/${query}`, APEX],
+    ]),
   ])('cleans %s https://%s%s in one hop', (method, host, path, destination) => {
     const res = proxy(new NextRequest(`https://${host}${path}`, { method, headers: { host } }));
     expect(res.status).toBe(307);
@@ -64,7 +185,7 @@ describe('v0 Desktop return', () => {
   });
 });
 
-describe('proxy: www -> apex canonicalization', () => {
+describe('proxy: www.openknowledge.com canonicalization', () => {
   test('www + AASA passes through (no redirect) so Apple gets a direct 200', () => {
     const res = run(WWW, AASA);
     expect(res.headers.get('location')).toBeNull();
@@ -109,22 +230,20 @@ describe('proxy: www -> apex canonicalization', () => {
     expect(res.status).toBe(200);
   });
 
-  test('preview/other hosts are not canonicalized to apex', () => {
-    const res = run('open-knowledge-git-feat.vercel.app', '/docs');
+  test.each(['open-knowledge-git-feat.vercel.app', 'localhost:3000'])('%s stays local', (host) => {
+    const res = run(host, '/docs');
     expect(res.headers.get('location')).toBeNull();
     expect(res.status).toBe(200);
   });
 
-  test('www.openknowledge.com canonicalizes 308 to openknowledge.com and preserves /.well-known/*', () => {
-    const page = run('www.openknowledge.com', '/docs/get-started/quickstart?ref=slack');
+  test.each([
+    new NextRequest(`https://${WWW}/api/search`, { method: 'POST' }),
+    new NextRequest(`https://${WWW}/docs/overview`, { headers: { rsc: '1' } }),
+    new NextRequest(`https://${WWW}/continue`),
+  ])('canonicalizes $method $url', (request) => {
+    const page = proxy(request);
     expect(page.status).toBe(308);
-    expect(page.headers.get('location')).toBe(
-      'https://openknowledge.com/docs/get-started/quickstart?ref=slack',
-    );
-
-    const aasa = run('www.openknowledge.com', AASA);
-    expect(aasa.headers.get('location')).toBeNull();
-    expect(aasa.status).toBe(200);
+    expect(page.headers.get('location')).toBe(`https://${APEX}${request.nextUrl.pathname}`);
   });
 });
 

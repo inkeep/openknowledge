@@ -8,7 +8,7 @@ import type { PropDefEnum } from '@inkeep/openknowledge-core/registry/types';
 import { componentPropRows } from '../src/lib/component-type-table.ts';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const EMBED_EXAMPLE_SRC = 'https://openknowledge.ai/marketing-assets/ok-logo.png';
+const EMBED_EXAMPLE_SRC = 'https://openknowledge.com/marketing-assets/ok-logo.png';
 const EMBED_EXAMPLE_TITLE = 'OpenKnowledge logo from the marketing site';
 const OUT_DIR = path.resolve(HERE, '../content/reference/components');
 

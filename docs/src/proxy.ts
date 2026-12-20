@@ -3,14 +3,12 @@ import { markdownRewrite } from './lib/accept-negotiation';
 import { markdownHandlerForPage } from './lib/markdown-routes';
 import { applyPublicHtmlPolicy } from './lib/static-script-policy';
 
-const WWW_TO_APEX = new Map<string, string>([
-  ['www.openknowledge.ai', 'openknowledge.ai'],
-  ['www.openknowledge.com', 'openknowledge.com'],
-]);
-const RESOURCE_PATH =
-  /^\/(?:\.well-known|api|download|html-preview|ingest|llms\.mdx|manifest\.webmanifest|og|updates|_next|_vercel)(?:\/|$)/;
-const RESOURCE_FILE =
-  /\.(?:mdx?|xml|txt|json|svg|png|jpe?g|gif|webp|avif|ico|pdf|woff2?|css|m?js|map|mp4|webm)\/?$/i;
+const CANONICAL_HOST = 'openknowledge.com';
+const CANONICAL_ORIGIN = `https://${CANONICAL_HOST}`;
+const DIRECT_PATH = /^\/(?:api|html-preview|ingest|llms\.mdx|og|updates|_next|_vercel)(?:\/|$)/;
+const DIRECT_DOWNLOAD = /^\/download\/(?:stable|beta|cloud)\/?$/;
+const STATIC_FILE =
+  /\.(?:xml|txt|json|svg|png|jpe?g|gif|webp|avif|ico|pdf|woff2?|css|m?js|map|mp4|webm)\/?$/i;
 
 function isDocumentRequest(request: NextRequest): boolean {
   return (
@@ -31,30 +29,47 @@ function publicHtmlResponse(request: NextRequest, response: NextResponse): NextR
 }
 
 export function proxy(request: NextRequest): NextResponse {
-  const host = (request.headers.get('host') ?? request.nextUrl.host).split(':')[0];
-  const apexHost = WWW_TO_APEX.get(host);
+  const host = (request.headers.get('host') ?? request.nextUrl.host).split(':')[0].toLowerCase();
   const pathname = request.nextUrl.pathname;
 
   if (pathname.startsWith('/.well-known/')) {
     return NextResponse.next();
   }
 
+  const legacyHost = host === 'openknowledge.ai' || host === 'www.openknowledge.ai';
+  const canonicalizeWww = host === 'www.openknowledge.com';
   if (
     (pathname === '/continue' || pathname === '/continue/') &&
     isDocumentRequest(request) &&
-    (request.nextUrl.search || pathname === '/continue/')
+    (legacyHost || request.nextUrl.search || pathname === '/continue/')
   ) {
-    const url = new URL('/continue', request.nextUrl.origin);
-    if (apexHost) url.hostname = apexHost;
+    const url = new URL('/continue', legacyHost ? CANONICAL_ORIGIN : request.nextUrl.origin);
+    if (canonicalizeWww) url.hostname = CANONICAL_HOST;
     return NextResponse.redirect(url, {
       status: 307,
       headers: { 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' },
     });
   }
 
-  if (apexHost) {
+  const resource = DIRECT_PATH.test(pathname) || STATIC_FILE.test(pathname);
+  const keepOnHost =
+    resource ||
+    DIRECT_DOWNLOAD.test(pathname) ||
+    pathname === '/manifest.webmanifest' ||
+    pathname === '/opengraph-image';
+  if (legacyHost && isDocumentRequest(request) && !keepOnHost) {
+    const url = new URL(CANONICAL_ORIGIN);
+    url.pathname = pathname;
+    url.search = request.nextUrl.search;
+    return NextResponse.redirect(url, {
+      status: 307,
+      headers: { 'Cache-Control': 'public, max-age=0, must-revalidate' },
+    });
+  }
+
+  if (canonicalizeWww) {
     const url = request.nextUrl.clone();
-    url.hostname = apexHost;
+    url.hostname = CANONICAL_HOST;
     return NextResponse.redirect(url, 308);
   }
 
@@ -63,7 +78,9 @@ export function proxy(request: NextRequest): NextResponse {
   if (negotiated) return negotiated;
 
   const response = NextResponse.next();
-  return RESOURCE_PATH.test(pathname) || RESOURCE_FILE.test(pathname)
+  return resource ||
+    /^\/(?:\.well-known|download|manifest\.webmanifest)(?:\/|$)/.test(pathname) ||
+    /\.mdx?\/?$/i.test(pathname)
     ? response
     : publicHtmlResponse(request, response);
 }

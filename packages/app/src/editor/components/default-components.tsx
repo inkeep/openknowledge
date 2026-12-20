@@ -357,7 +357,7 @@ export const defaultComponents = {
    *
    * @example
    * ```mdx
-   * <Embed src="https://openknowledge.ai/marketing-assets/ok-logo.png" title="OpenKnowledge logo from the marketing site" />
+   * <Embed src="https://openknowledge.com/marketing-assets/ok-logo.png" title="OpenKnowledge logo from the marketing site" />
    * ```
    */
   Embed,

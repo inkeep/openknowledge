@@ -19,7 +19,7 @@ describe('docs page markdown alternate link', () => {
     } as never);
 
     expect(meta.alternates?.types).toMatchObject({
-      'text/markdown': 'https://openknowledge.ai/docs/get-started/overview.md',
+      'text/markdown': 'https://openknowledge.com/docs/get-started/overview.md',
     });
   });
 

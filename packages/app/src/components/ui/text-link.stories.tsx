@@ -7,7 +7,7 @@ const meta = {
   component: TextLink,
   args: {
     children: 'How account deletion works',
-    href: 'https://openknowledge.ai/docs/features/account-deletion',
+    href: 'https://openknowledge.com/docs/features/account-deletion',
     external: false,
     newTab: false,
   },
@@ -24,7 +24,7 @@ export const Contexts: Story = {
       <p className="text-muted-foreground">
         Only want to leave a workspace?{' '}
         <TextLinkButton onClick={fn()}>Go to Workspaces</TextLinkButton>.{' '}
-        <TextLink href="https://openknowledge.ai/docs/features/account-deletion" external>
+        <TextLink href="https://openknowledge.com/docs/features/account-deletion" external>
           How account deletion works
         </TextLink>
       </p>

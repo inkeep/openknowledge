@@ -2,7 +2,7 @@ import { internalCommand, isolatedBuild } from './isolated-build';
 
 export const ISOLATED = isolatedBuild();
 export const CLI_COMMAND = ISOLATED ? internalCommand(ISOLATED.id) : 'openknowledge';
-const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || 'https://openknowledge.ai';
+const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || 'https://openknowledge.com';
 if (siteUrl !== 'https://openknowledge.ai' && siteUrl !== 'https://openknowledge.com') {
   throw new Error(
     `NEXT_PUBLIC_SITE_URL must be https://openknowledge.ai or https://openknowledge.com, got ${JSON.stringify(siteUrl)}`,

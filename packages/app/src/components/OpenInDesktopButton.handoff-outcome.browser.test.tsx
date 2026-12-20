@@ -16,7 +16,7 @@ import { OpenInDesktopButton } from './OpenInDesktopButton';
 const BRAIN_ID = '11111111-2222-3333-4444-555555555555';
 const UNCLAIMED_SCHEME_HANDOFF_URL =
   'okprobe-unclaimed-7f3a://open?brain=https%3A%2F%2Fapp.openknowledge.com%2Fbrains%2F11111111-2222-3333-4444-555555555555&path=notes.md';
-const STABLE_DESKTOP_DOWNLOAD = 'https://openknowledge.ai/download';
+const STABLE_DESKTOP_DOWNLOAD = 'https://openknowledge.com/download';
 
 vi.mock('@/lib/cloud-desktop-handoff', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/cloud-desktop-handoff')>()),

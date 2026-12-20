@@ -126,7 +126,7 @@ test('a Cloud floor above this app version refuses the call as client-outdated',
   const refused = JSON.stringify(await exec());
   expect(refused).toContain('is older than this Cloud brain supports (0.90.0');
   expect(refused).toContain(
-    'run `openknowledge-cloud update`, or download it from https://openknowledge.ai/download/cloud',
+    'run `openknowledge-cloud update`, or download it from https://openknowledge.com/download/cloud',
   );
   expect(refused).not.toContain('run `openknowledge update`');
   expect(served).toEqual([]);

@@ -1662,7 +1662,7 @@ test.each([['acme/wine'], ['wine']])(
       keyringService: 'openknowledge-cloud-host',
     });
     const hosted =
-      'This OpenKnowledge app (0.80.0-cloud.1) is older than this Cloud brain supports (0.90.0 or newer), so nothing ran. Update the app (run `openknowledge update`, or download it from https://openknowledge.ai/download).';
+      'This OpenKnowledge app (0.80.0-cloud.1) is older than this Cloud brain supports (0.90.0 or newer), so nothing ran. Update the app (run `openknowledge update`, or download it from https://openknowledge.com/download).';
     const brains = createSqliteBrains({
       startupCwd: root,
       brainsRoot: join(root, 'projects'),
@@ -1697,7 +1697,7 @@ test.each([['acme/wine'], ['wine']])(
         code: 'client-outdated',
         retryable: false,
         message: expect.stringContaining(
-          'This OpenKnowledge app (0.80.0-cloud.1) is older than this Cloud brain supports (0.90.0 or newer), so nothing ran. Update the app (run `openknowledge-cloud update`, or download it from https://openknowledge.ai/download/cloud)',
+          'This OpenKnowledge app (0.80.0-cloud.1) is older than this Cloud brain supports (0.90.0 or newer), so nothing ran. Update the app (run `openknowledge-cloud update`, or download it from https://openknowledge.com/download/cloud)',
         ),
       },
     });

@@ -1,4 +1,4 @@
-import { ISOLATED_PROFILE } from '@inkeep/openknowledge-core/constants/product';
+import { INTAKE_BASE_URL, ISOLATED_PROFILE } from '@inkeep/openknowledge-core/constants/product';
 import { BROWSER_RUNTIME_VERSION } from './client-version';
 import {
   IMAGE_ATTACHMENT_EXTENSIONS,
@@ -11,7 +11,7 @@ const importMetaEnv = (import.meta as unknown as { env?: Record<string, string |
 const FEEDBACK_ENDPOINT = new URL(
   '/api/feedback',
   ISOLATED_PROFILE?.siteOrigin ??
-    (importMetaEnv?.VITE_OK_FEEDBACK_INTAKE_ORIGIN || 'https://openknowledge.ai'),
+    (importMetaEnv?.VITE_OK_FEEDBACK_INTAKE_ORIGIN || INTAKE_BASE_URL),
 ).href;
 
 type FeedbackKind = 'general' | 'uninstall';

@@ -4,7 +4,7 @@ contact_links:
     url: https://discord.gg/VRKk2EaGHN
     about: Setup help, "how do I…" questions, and general discussion. Please ask here rather than opening an issue.
   - name: Documentation
-    url: https://openknowledge.ai/docs
+    url: https://openknowledge.com/docs
     about: Guides, CLI reference, MCP, and editor integrations.
   - name: Report a security vulnerability
     url: https://github.com/inkeep/openknowledge/security/advisories/new

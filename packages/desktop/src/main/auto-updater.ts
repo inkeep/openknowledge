@@ -162,7 +162,7 @@ export type ProxyFeedSlug =
   | 'v1-beta'
   | 'v1-beta-product';
 
-export const UPDATE_PROXY_BASE = 'https://openknowledge.ai/updates';
+export const UPDATE_PROXY_BASE = 'https://openknowledge.com/updates';
 
 export interface ProxyFeedConfig {
   base: string;
@@ -716,7 +716,7 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
     });
   } else if (configuredProxyFeed) {
     prepareConfiguredFeedForCheck();
-    logger.info('setFeedURL (proxy) — updater feed pointed at the openknowledge.ai proxy', {
+    logger.info('setFeedURL (proxy) — updater feed pointed at the openknowledge.com proxy', {
       channel: configuredProxyFeed.channel,
     });
   } else if (buildChannel === 'cloud' && isPackaged) {

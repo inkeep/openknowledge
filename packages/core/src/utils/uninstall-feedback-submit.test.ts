@@ -1,8 +1,12 @@
 import { afterEach, describe, expect, test } from 'vitest';
 import { postUninstallFeedback as barrelPostUninstallFeedback } from '../index.ts';
-import { hasUninstallFeedbackContent, postUninstallFeedback } from './uninstall-feedback-submit.ts';
+import {
+  hasUninstallFeedbackContent,
+  isPreviewDeliverableFeedbackIntake,
+  postUninstallFeedback,
+} from './uninstall-feedback-submit.ts';
 
-const SHIPPED_INTAKE_ORIGIN = 'https://openknowledge.ai';
+const SHIPPED_INTAKE_ORIGIN = 'https://openknowledge.com';
 
 const HOST_FACTS = { source: 'cli_uninstall', appVersion: '1.2.3', platform: 'darwin' } as const;
 
@@ -318,5 +322,31 @@ describe('hasUninstallFeedbackContent', () => {
     { answers: { email: 'someone@example.com' }, expected: true },
   ])('is $expected for $answers', ({ answers, expected }) => {
     expect(hasUninstallFeedbackContent(answers)).toBe(expected);
+  });
+});
+
+describe('isPreviewDeliverableFeedbackIntake', () => {
+  test.each([
+    'https://openknowledge.com.example.test',
+    'https://openknowledge.ai.example.test',
+    'http://127.0.0.1:4321',
+    '  http://localhost:4321  ',
+  ])('treats %s as a separate intake that previews may deliver to', (value) => {
+    expect(isPreviewDeliverableFeedbackIntake(value)).toBe(true);
+  });
+
+  test.each([
+    undefined,
+    '',
+    '   ',
+    'https://openknowledge.com',
+    'https://www.openknowledge.ai',
+    'https://app.openknowledge.com',
+    'HTTPS://OpenKnowledge.COM/',
+    'https://openknowledge.com.',
+    'https://app.openknowledge.ai.',
+    'not a url',
+  ])('keeps previews off the hosted intake for %s', (value) => {
+    expect(isPreviewDeliverableFeedbackIntake(value)).toBe(false);
   });
 });

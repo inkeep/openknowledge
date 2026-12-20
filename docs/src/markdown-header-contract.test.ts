@@ -20,7 +20,7 @@ const markdownRouteFilesOnDisk = () =>
     return MARKDOWN_SOURCE_MARKERS.some((marker) => source.includes(marker));
   });
 
-const OVERVIEW_URL = 'https://openknowledge.ai/docs/get-started/overview';
+const OVERVIEW_URL = 'https://openknowledge.com/docs/get-started/overview';
 
 const overviewPage = {
   url: '/docs/get-started/overview',
@@ -45,7 +45,7 @@ vi.stubGlobal(
   async () =>
     new Response(
       '<rss version="2.0"><channel><item><title>markdownlint</title>' +
-        '<link>https://openknowledge.ai/blog/markdownlint-support</link></item></channel></rss>',
+        '<link>https://openknowledge.com/blog/markdownlint-support</link></item></channel></rss>',
     ),
 );
 
@@ -88,7 +88,7 @@ const ROUTES: MarkdownRoute[] = [
     canonicalUrl: null,
     status: 404,
     module: perPageRoute,
-    call: slugCall('https://openknowledge.ai/docs/nope.md', ['nope']),
+    call: slugCall('https://openknowledge.com/docs/nope.md', ['nope']),
   },
   {
     name: 'llms.txt',

@@ -657,7 +657,7 @@ test('a links refusal exits 75 while the link index is building and 1 when retry
 
 test('an app below the Cloud floor shows the Cloud advice once and exits 78', () => {
   const advice =
-    'This OpenKnowledge app (0.85.1) is older than this Cloud brain supports (0.86.0 or newer), so nothing ran. Update the app (run `openknowledge update`, or download it from https://openknowledge.ai/download), or connect your agent to the OpenKnowledge Cloud MCP at https://app.openknowledge.com/mcp.';
+    'This OpenKnowledge app (0.85.1) is older than this Cloud brain supports (0.86.0 or newer), so nothing ran. Update the app (run `openknowledge update`, or download it from https://openknowledge.com/download), or connect your agent to the OpenKnowledge Cloud MCP at https://app.openknowledge.com/mcp.';
   const r = result('exec', { error: { code: 'client-outdated', message: advice } });
   expect(r.code).toBe(78);
   expect(r.err).toBe(`client-outdated: ${advice}\n`);

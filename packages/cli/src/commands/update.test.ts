@@ -75,7 +75,7 @@ test.each([
     exitCode: 69,
   });
   expect(err.join('')).toBe(
-    `Open OpenKnowledge, then run \`${again}\` again, or download the latest version from https://openknowledge.ai/download.\n`,
+    `Open OpenKnowledge, then run \`${again}\` again, or download the latest version from https://openknowledge.com/download.\n`,
   );
 });
 
@@ -292,6 +292,6 @@ test.each([
   expect(result).toMatchObject({ exit: 69, requested: 1, err: '' });
   expect(JSON.parse(result.out).error).toMatchObject({
     code,
-    message: expect.stringContaining('https://openknowledge.ai/download'),
+    message: expect.stringContaining('https://openknowledge.com/download'),
   });
 });

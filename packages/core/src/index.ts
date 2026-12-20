@@ -2530,6 +2530,7 @@ export {
 } from './utils/text-line-merge.ts';
 export {
   hasUninstallFeedbackContent,
+  isPreviewDeliverableFeedbackIntake,
   type PostUninstallFeedbackOptions,
   postUninstallFeedback,
   type UninstallFeedbackAnswers,

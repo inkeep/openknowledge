@@ -9,14 +9,14 @@ describe('GET /updates/v1-notes', () => {
     const response = GET();
     expect(response.status, V0_OPENS_V1_NOTES).toBe(302);
     expect(response.headers.get('location')).toBe(V1_NOTES_TARGET);
-    expect(response.headers.get('location')).toBe('https://openknowledge.ai/docs/changelog');
+    expect(response.headers.get('location')).toBe('https://openknowledge.com/docs/changelog');
     expect(response.headers.get('cache-control')).toBe('public, max-age=300');
   });
 
-  test('follows NEXT_PUBLIC_SITE_URL when configured for openknowledge.com', async ({
+  test('follows NEXT_PUBLIC_SITE_URL when configured for openknowledge.ai', async ({
     onTestFinished,
   }) => {
-    vi.stubEnv('NEXT_PUBLIC_SITE_URL', 'https://openknowledge.com');
+    vi.stubEnv('NEXT_PUBLIC_SITE_URL', 'https://openknowledge.ai');
     onTestFinished(() => {
       vi.unstubAllEnvs();
       vi.resetModules();
@@ -25,8 +25,8 @@ describe('GET /updates/v1-notes', () => {
 
     const mod = await import('./route');
     const response = mod.GET();
-    expect(mod.V1_NOTES_TARGET).toBe('https://openknowledge.com/docs/changelog');
+    expect(mod.V1_NOTES_TARGET).toBe('https://openknowledge.ai/docs/changelog');
     expect(response.status).toBe(302);
-    expect(response.headers.get('location')).toBe('https://openknowledge.com/docs/changelog');
+    expect(response.headers.get('location')).toBe('https://openknowledge.ai/docs/changelog');
   });
 });

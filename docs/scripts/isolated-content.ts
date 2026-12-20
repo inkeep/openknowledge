@@ -46,7 +46,10 @@ export function isolatedContent(source: string, { cloud, site, id }: IsolatedBui
     )
     .replace('Install the CLI, set up a brain', 'Set up a brain')
     .replace(/\[([^\]]+)\]\(https:\/\/openknowledge\.(?:ai|com)\/legal\/[^)]+\)/g, '$1')
-    .replaceAll('https://openknowledge.ai/marketing-assets/ok-logo.png', `${site}/ok-logo.png`)
+    .replace(
+      /https:\/\/openknowledge\.(?:com|ai)\/marketing-assets\/ok-logo\.png/g,
+      `${site}/ok-logo.png`,
+    )
     .replaceAll('OpenKnowledge logo from the marketing site', 'OpenKnowledge logo')
     .replaceAll(
       'Home directory and credentials (`~/.openknowledge/`)',

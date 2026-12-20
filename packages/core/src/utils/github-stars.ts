@@ -7,7 +7,7 @@ export async function getGitHubStars(init?: RequestInit): Promise<number | null>
     : AbortSignal.timeout(5_000);
   const headers = new Headers({
     accept: 'application/vnd.github+json',
-    'user-agent': 'openknowledge.ai',
+    'user-agent': 'openknowledge.com',
   });
   new Headers(callerHeaders).forEach((value, key) => {
     headers.set(key, value);

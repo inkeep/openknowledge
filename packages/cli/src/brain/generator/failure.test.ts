@@ -290,7 +290,7 @@ test('a client version refusal exits 78 with upgrade advice and no suggestion th
     code: 'client-outdated',
     exit: 78,
     message:
-      'OpenKnowledge Cloud requires a newer version of OpenKnowledge, so nothing ran. Run `openknowledge update`, or download the latest version from https://openknowledge.ai/download, then run the command again.',
+      'OpenKnowledge Cloud requires a newer version of OpenKnowledge, so nothing ran. Run `openknowledge update`, or download the latest version from https://openknowledge.com/download, then run the command again.',
     detail: { retryable: false, status: 409, data },
   });
   const out: string[] = [];

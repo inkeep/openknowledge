@@ -104,7 +104,7 @@ describe('HelpPopover Download app link', () => {
 
     const resources = screen.getByRole('navigation', { name: 'Resources' });
     expect(within(resources).getByRole('link', { name: 'Download app' }).getAttribute('href')).toBe(
-      'https://openknowledge.ai/download',
+      'https://openknowledge.com/download',
     );
   });
 
@@ -115,7 +115,7 @@ describe('HelpPopover Download app link', () => {
 
     const resources = screen.getByRole('navigation', { name: 'Resources' });
     expect(within(resources).getByRole('link', { name: 'Download app' }).getAttribute('href')).toBe(
-      'https://openknowledge.ai/download',
+      'https://openknowledge.com/download',
     );
   });
 

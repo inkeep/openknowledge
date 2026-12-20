@@ -54,7 +54,7 @@ describe('TextLink', () => {
     const { container } = renderWithI18n(
       <p className="text-sm text-muted-foreground">
         Read the{' '}
-        <TextLink href="https://openknowledge.ai/docs/features/account-deletion" external>
+        <TextLink href="https://openknowledge.com/docs/features/account-deletion" external>
           deletion guide
         </TextLink>
         .
@@ -83,7 +83,7 @@ describe('TextLink', () => {
     });
 
     renderWithI18n(
-      <TextLink href="https://openknowledge.ai/docs/plugins/slidev" external>
+      <TextLink href="https://openknowledge.com/docs/plugins/slidev" external>
         Learn more
       </TextLink>,
     );
@@ -93,7 +93,7 @@ describe('TextLink', () => {
 
     await userEvent.click(link);
     expect(openExternal).toHaveBeenCalledTimes(1);
-    expect(openExternal).toHaveBeenLastCalledWith('https://openknowledge.ai/docs/plugins/slidev');
+    expect(openExternal).toHaveBeenLastCalledWith('https://openknowledge.com/docs/plugins/slidev');
 
     fireEvent(link, new MouseEvent('auxclick', { bubbles: true, cancelable: true, button: 1 }));
     expect(openExternal).toHaveBeenCalledTimes(2);
@@ -118,7 +118,7 @@ describe('TextLink', () => {
           <TextLink href="/acme/docs/#/Pricing" newTab>
             Pricing notes
           </TextLink>
-          <TextLink href="https://openknowledge.ai/docs/plugins/slidev" external>
+          <TextLink href="https://openknowledge.com/docs/plugins/slidev" external>
             External control
           </TextLink>
         </>,
@@ -149,7 +149,7 @@ describe('TextLink', () => {
             <DialogTitle>Info</DialogTitle>
           </DialogHeader>
           <DialogBody>
-            <TextLink href="https://openknowledge.ai/legal/self-serve-terms" external>
+            <TextLink href="https://openknowledge.com/legal/self-serve-terms" external>
               Self-Serve Terms
             </TextLink>
           </DialogBody>

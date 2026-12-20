@@ -521,7 +521,7 @@ export const DEFAULT_COMPONENTS: readonly CustomComponentManifestEntry[] = [
     description:
       'A web page in a resizable frame, such as a demo or a Figma file. YouTube, Vimeo and Loom links go in video instead.',
     example:
-      '<Embed src="https://openknowledge.ai/marketing-assets/ok-logo.png" title="OpenKnowledge logo from the marketing site" />',
+      '<Embed src="https://openknowledge.com/marketing-assets/ok-logo.png" title="OpenKnowledge logo from the marketing site" />',
     props: [
       {
         name: 'src',

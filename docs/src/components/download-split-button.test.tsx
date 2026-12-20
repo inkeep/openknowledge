@@ -14,7 +14,7 @@ describe('the docs download button before hydration', () => {
     expect(html).toContain('>Download<');
     expect(html).toContain('aria-label="Download"');
     expect(html.match(/href="[^"]*"/g)).toEqual([
-      `href="https://openknowledge.ai/download?utm_content=${cta}"`,
+      `href="https://openknowledge.com/download?utm_content=${cta}"`,
     ]);
     expect(html).not.toContain('<button');
   });

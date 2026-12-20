@@ -8,8 +8,8 @@ describe('NEXT_PUBLIC_SITE_URL', () => {
   });
 
   test.each([
-    [undefined, 'https://openknowledge.ai'],
-    ['', 'https://openknowledge.ai'],
+    [undefined, 'https://openknowledge.com'],
+    ['', 'https://openknowledge.com'],
     ['https://openknowledge.ai', 'https://openknowledge.ai'],
     ['https://openknowledge.com', 'https://openknowledge.com'],
   ])('builds absolute links with the site origin for %j', async (value, expected) => {

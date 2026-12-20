@@ -900,7 +900,11 @@ export function createBugReportMediaHold(
 
 const SUPPORT_EMAIL = 'support@openknowledge.com';
 
-export const DEFAULT_BUG_REPORT_INTAKE_URL = 'https://openknowledge.ai';
+export const DEFAULT_BUG_REPORT_INTAKE_URL = 'https://openknowledge.com';
+const HOSTED_BUG_REPORT_INTAKE_ORIGINS = new Set([
+  'https://openknowledge.com',
+  'https://openknowledge.ai',
+]);
 
 export function resolveBugReportIntakeUrl(args: { envUrl: string | undefined }): string {
   if (ISOLATED_PROFILE) return ISOLATED_PROFILE.siteOrigin;
@@ -1038,7 +1042,7 @@ interface BugReportMintResponse {
 function uploadRefusal(intake: URL, mint: BugReportMintResponse) {
   const upload = parseTransportSafeUrl(mint.uploadUrl);
   if (!upload) return 'unsafe upload URL';
-  if (intake.origin !== DEFAULT_BUG_REPORT_INTAKE_URL) return null;
+  if (!HOSTED_BUG_REPORT_INTAKE_ORIGINS.has(intake.origin)) return null;
   if (
     upload.origin !== 'https://storage.googleapis.com' &&
     upload.origin !== 'https://uploads.linear.app'

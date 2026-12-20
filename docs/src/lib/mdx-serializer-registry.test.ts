@@ -14,7 +14,7 @@ import { DOWNLOAD_TARGETS } from './download-targets.ts';
 import { serializeMdx } from './mdx-serializer.ts';
 import { DOCS_SERIALIZER_REGISTRY } from './mdx-serializer-registry.ts';
 
-const PAGE_URL = 'https://openknowledge.ai/docs/get-started/quickstart';
+const PAGE_URL = 'https://openknowledge.com/docs/get-started/quickstart';
 
 vi.mock('./html-preview-catalogue', () => ({
   reviewedHtmlPreviews: () =>
@@ -155,7 +155,7 @@ describe('inputs the registry refuses rather than serializes wrong', () => {
 
   test('an Image becomes a markdown image, not a plain link', () => {
     expect(serialize('<Image src="/images/x.png" alt="A skill" />')).toBe(
-      '![A skill](https://openknowledge.ai/images/x.png)',
+      '![A skill](https://openknowledge.com/images/x.png)',
     );
   });
 
@@ -237,7 +237,7 @@ describe('tab groups', () => {
 describe('components whose content lives in their own module', () => {
   test('the download button lists every published build with its installer URL', () => {
     const md = serialize('<DownloadButton />');
-    expect(md).toContain('[All builds](https://openknowledge.ai/download)');
+    expect(md).toContain('[All builds](https://openknowledge.com/download)');
     for (const target of DOWNLOAD_TARGETS) {
       expect(md).toContain(`[${target.label}](${target.assetUrl})`);
     }
@@ -252,9 +252,9 @@ describe('components whose content lives in their own module', () => {
   });
 
   test('the start paths render as absolute links', () => {
-    const md = serialize('<WhereToStart />', 'https://openknowledge.ai/docs/get-started/overview');
+    const md = serialize('<WhereToStart />', 'https://openknowledge.com/docs/get-started/overview');
     for (const path of PATHS) {
-      expect(md).toContain(`[${path.title}](https://openknowledge.ai${path.href})`);
+      expect(md).toContain(`[${path.title}](https://openknowledge.com${path.href})`);
     }
   });
 
@@ -267,7 +267,7 @@ describe('components whose content lives in their own module', () => {
     const md = serialize('<McpInstall editor="Cursor" />');
     expect(md).toContain('two ways to connect Cursor');
     expect(md).toContain(
-      '](https://openknowledge.ai/docs/get-started/quickstart#ok-install-web-app)',
+      '](https://openknowledge.com/docs/get-started/quickstart#ok-install-web-app)',
     );
   });
 
@@ -312,7 +312,7 @@ describe('containers and visual-only demos', () => {
 
   test('a card keeps the inline formatting in its description', () => {
     expect(serialize('<Card title="CLI" href="/docs/reference/cli">Run `ok init`.</Card>')).toBe(
-      '- [CLI](https://openknowledge.ai/docs/reference/cli): Run `ok init`.',
+      '- [CLI](https://openknowledge.com/docs/reference/cli): Run `ok init`.',
     );
   });
 
@@ -328,8 +328,8 @@ describe('containers and visual-only demos', () => {
       '<Cards>\n  <Card title="CLI" href="/docs/reference/cli">Command line.</Card>\n  <Card title="Config" href="/docs/reference/configuration">Settings.</Card>\n</Cards>',
     );
     expect(md).toBe(
-      '- [CLI](https://openknowledge.ai/docs/reference/cli): Command line.\n' +
-        '- [Config](https://openknowledge.ai/docs/reference/configuration): Settings.',
+      '- [CLI](https://openknowledge.com/docs/reference/cli): Command line.\n' +
+        '- [Config](https://openknowledge.com/docs/reference/configuration): Settings.',
     );
   });
 });
