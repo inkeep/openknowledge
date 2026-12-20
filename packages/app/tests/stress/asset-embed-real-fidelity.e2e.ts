@@ -62,6 +62,15 @@ async function dropFileBytesIntoEditor(
   );
 }
 
+async function dropAndWaitForUpload(
+  page: Page,
+  bytes: Buffer,
+  filename: string,
+  mime: string,
+): Promise<void> {
+  await Promise.all([uploadStored(page), dropFileBytesIntoEditor(page, bytes, filename, mime)]);
+}
+
 async function getSourceText(page: Page): Promise<string> {
   return page.evaluate(() => {
     const provider = window.__activeProvider;
@@ -120,7 +129,7 @@ test.describe('asset-embed — real-fidelity byte-identity', () => {
     const expectedSha = sha256(pdf);
 
     const pdfName = uniqueAssetName('draft.pdf', runId);
-    await dropFileBytesIntoEditor(page, pdf, pdfName, 'application/pdf');
+    await dropAndWaitForUpload(page, pdf, pdfName, 'application/pdf');
 
     await expect
       .poll(async () => await getSourceText(page), { timeout: 10_000 })
@@ -143,7 +152,7 @@ test.describe('asset-embed — real-fidelity byte-identity', () => {
     const mp4 = readFileSync(join(FIXTURES_DIR, 'real-video.mp4'));
     const expectedSha = sha256(mp4);
     const mp4Name = uniqueAssetName('test.mp4', runId);
-    await dropFileBytesIntoEditor(page, mp4, mp4Name, 'video/mp4');
+    await dropAndWaitForUpload(page, mp4, mp4Name, 'video/mp4');
     await expect
       .poll(async () => await getSourceText(page), { timeout: 10_000 })
       .toMatch(new RegExp(`<video\\s+src="/?${escapeRegExp(`${assetDir}/${mp4Name}`)}"`));
@@ -160,7 +169,7 @@ test.describe('asset-embed — real-fidelity byte-identity', () => {
     const mp3 = readFileSync(join(FIXTURES_DIR, 'real-sound.mp3'));
     const expectedSha = sha256(mp3);
     const mp3Name = uniqueAssetName('test.mp3', runId);
-    await dropFileBytesIntoEditor(page, mp3, mp3Name, 'audio/mpeg');
+    await dropAndWaitForUpload(page, mp3, mp3Name, 'audio/mpeg');
     await expect
       .poll(async () => await getSourceText(page), { timeout: 10_000 })
       .toMatch(new RegExp(`<audio\\s+src="/?${escapeRegExp(`${assetDir}/${mp3Name}`)}"`));
@@ -177,7 +186,7 @@ test.describe('asset-embed — real-fidelity byte-identity', () => {
     const zip = readFileSync(join(FIXTURES_DIR, 'real-archive.zip'));
     const expectedSha = sha256(zip);
     const zipName = uniqueAssetName('archive.zip', runId);
-    await dropFileBytesIntoEditor(page, zip, zipName, 'application/zip');
+    await dropAndWaitForUpload(page, zip, zipName, 'application/zip');
     await expect
       .poll(async () => await getSourceText(page), { timeout: 10_000 })
       .toContain(zipName);
@@ -202,7 +211,7 @@ test.describe('asset-embed — real-fidelity byte-identity', () => {
     const expectedSha = sha256(svg);
 
     const svgName = uniqueAssetName('xss.svg', runId);
-    await dropFileBytesIntoEditor(page, svg, svgName, 'image/svg+xml');
+    await dropAndWaitForUpload(page, svg, svgName, 'image/svg+xml');
     await expect
       .poll(async () => await getSourceText(page), { timeout: 10_000 })
       .toMatch(new RegExp(`<img\\s+src="/?${escapeRegExp(`${assetDir}/${svgName}`)}"`));
@@ -225,7 +234,7 @@ test.describe('asset-embed — real-fidelity byte-identity', () => {
     const csv = readFileSync(join(FIXTURES_DIR, 'real-data.csv'));
     const expectedSha = sha256(csv);
     const csvName = uniqueAssetName('data.csv', runId);
-    await dropFileBytesIntoEditor(page, csv, csvName, 'text/csv');
+    await dropAndWaitForUpload(page, csv, csvName, 'text/csv');
     await expect
       .poll(async () => await getSourceText(page), { timeout: 10_000 })
       .toContain(csvName);
@@ -279,12 +288,10 @@ test.describe('asset-embed — real-fidelity byte-identity', () => {
     const expectedSha = sha256(png);
     const pngName = uniqueAssetName('shot.png', runId);
     const collisionName = pngName.replace(/\.png$/, '-1.png');
-    const firstStored = uploadStored(page);
-    await dropFileBytesIntoEditor(page, png, pngName, 'image/png');
+    await dropAndWaitForUpload(page, png, pngName, 'image/png');
     await expect
       .poll(async () => await getSourceText(page), { timeout: 10_000 })
       .toMatch(new RegExp(`<img\\s+src="/?${escapeRegExp(`${assetDir}/${pngName}`)}"`));
-    await firstStored;
 
     await dropFileBytesIntoEditor(page, png, pngName, 'image/png');
 
