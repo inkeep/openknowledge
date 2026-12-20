@@ -1,23 +1,62 @@
 ---
 title: Version history
 icon: LuHistory
-description: See who changed a page, compare versions, and restore an earlier one.
+description: See who changed a page, compare edits, and restore an earlier version of a page or file.
 ---
 
-The timeline groups consecutive edits and shows who contributed.
+import { Clock, Undo2 } from 'lucide-react';
+
+Use the timeline to see what changed and preview what a restore would do. In a cloud brain, [images, PDFs and other files](#assets-in-cloud-brains) have their own timelines.
 
 ## Open the timeline
 
-Open the document panel with `Option+Cmd+B` (`Ctrl+Alt+B`) and choose the **Timeline** tab.
+Open a page. Press `Option+Cmd+B` on macOS or `Ctrl+Alt+B` on Windows and Linux to open the document panel, then choose <Clock role="img" aria-label="Timeline" className="inline size-4 align-text-bottom" /> **Timeline**.
 
-Each row shows when the page changed. It can show an AI tool or agent icon, a restore, a rename (in local brains only) or **Outside change** for an edit from a [synced folder](/docs/app/folder-sync).
+Each row represents a version of the whole page. The newest entries appear first. Choose **Show older** to load up to 100 more.
+
+For older edits saved before the host upgrade, see [History from before the upgrade](../reference/local-host-upgrade.mdx#history-from-before-the-upgrade).
+
+## What the timeline shows
+
+The timeline groups consecutive edits made up to a minute apart. Each entry shows when the page changed and lists the people and agent sessions that contributed. If an entry has multiple change summaries, expand the list to read them all.
+
+- Edits from a [synced folder](./folder-sync.mdx) are credited to the person who synced them.
+- In a local brain, edits made in another app can appear under your name or as **Outside change**.
+- **OpenKnowledge** marks changes the app made. **Unknown** means there's no recorded author. See [how attribution works](../features/agent-activity.mdx#how-attribution-works).
+
+If a local page differs from the file on disk, check for [external file conflicts](../features/timeline-and-recovery.mdx#external-file-conflicts) or [find out why the page is waiting for its file](../features/timeline-and-recovery.mdx#pages-waiting-for-their-files).
 
 ## Compare versions
 
-Click a row to see what changed. Switch between **Rendered** and **Source** to see the difference as formatted text or as Markdown.
+Click a row to open the comparison view.
+
+- **View edits** shows what changed from the previous version.
+- **Compare to current** previews a restore. Removed text would disappear from the current page. Added text would come back.
+
+Choose **Rendered** to see formatted text or **Source** to see changes line by line in Markdown. Both views list [properties](./edit-pages.mdx#properties) separately and show Mermaid diagrams as source code.
+
+If a comparison is too large to display as formatted text, OpenKnowledge automatically shows the Markdown source. If that's also too large, it shows excerpts that may omit changes.
 
 ## Restore a version
 
-Click **Restore to this point** on a row, or **Restore** in the comparison view. If the page changed since then, the app asks "Restore to this version?". Your current version is saved first, so restoring can be undone.
+Click <Undo2 role="img" aria-label="Restore" className="inline size-4 align-text-bottom" /> **Restore to this point** on a timeline entry or **Restore** in the comparison view. You need edit access to restore a page.
 
-Only people who can edit the page can restore it.
+When you restore a page, OpenKnowledge creates a new timeline entry. To undo this change, restore the version immediately before that entry. The page's images and other files stay unchanged.
+
+**If you cancel a restore or lose the connection**, the restore may still succeed. OpenKnowledge pauses further restores while it checks the page. Read the notice above the timeline before trying again. If the check fails, choose **Try again** or review the page yourself and choose **Dismiss**.
+
+If you see **No longer readable**, you can't restore that entry.
+
+## Assets in cloud brains
+
+Each image, PDF or other stored asset has a timeline entry for every uploaded version. **Current** marks the latest version.
+
+Every brain member can preview and download earlier versions. You need edit access to restore one.
+
+1. Open the asset and choose **Timeline** in the document panel.
+2. Select an entry to preview it. Choose **Download** to save a copy under its original name.
+3. To replace the current asset, choose **Restore** and confirm. If the asset changed while the dialog was open, review the refreshed timeline first.
+
+Restoring creates a new version of the file. Every page that displays the asset shows the restored version. Synced folders receive the restored version on the next sync. If someone edited the file locally before syncing, OpenKnowledge preserves their changes, either as a separate [conflict copy](./folder-sync.mdx#conflicts) or as a newer version of the asset.
+
+Agents can use the [`versions` tool](../reference/mcp.mdx#asset-versions) to work with asset history.

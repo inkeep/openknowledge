@@ -183,7 +183,7 @@ For example, save meeting notes in the brain and link to them from the decision 
 
 ## Attribution and collaboration
 
-The [timeline](../features/timeline-and-recovery.mdx) shows which person or agent changed a page. Edits without an author appear as **Unknown**. Compare versions there or restore an earlier one.
+The [timeline](../app/version-history.mdx) shows which person or agent changed a page. Edits without an author appear as **Unknown**. Compare versions there or restore an earlier one.
 
 ```html preview
 <div style="padding:18px">

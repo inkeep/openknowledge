@@ -181,7 +181,7 @@ Git sync is not part of the new host: use Git directly in your repository. The C
 In the second case the new host sees the CLI's Git commands as Git run outside OpenKnowledge, as if you had run them yourself, and keeps edits it has not yet written to the files:
 
 - While a Git operation is in progress, OpenKnowledge writes nothing to the files. A merge or rebase that stops on a conflict pauses file sync until you finish it with Git.
-- What the pull changed in the files is merged with edits OpenKnowledge had not written yet. Where both changed the same paragraph, both versions stay in the page, as [External file conflicts](/docs/features/timeline-and-recovery#external-file-conflicts) describes.
+- OpenKnowledge merges the changes from the pull with edits it hasn't yet written to disk. If both sets of changes affect the same paragraph, see [External file conflicts](/docs/features/timeline-and-recovery#external-file-conflicts).
 - A branch switch pauses folder sync, as [Git branches](/docs/features/folder-sync#git-branches) describes. Edits OpenKnowledge had already received stay in the brain and are not written to the other branch's files. They reach the files when you check the brain's branch out again, or when you switch the brain to the new branch. If the brain's branch is deleted, sync stays paused until you create it again and check it out, or switch the brain to the branch checked out.
 - Typing that an open tab had not sent yet, for example while it was offline, is sent when the tab reconnects and kept in the brain like any other edit, including while sync is paused. Open windows do not reload when the branch changes.
 
@@ -231,11 +231,9 @@ Once you no longer need the earlier history, delete `<shadow dir>`. Delete only 
 
 ## Conflicts saved by an earlier version
 
-Before the host upgrade, OpenKnowledge saved some conflicts and held the page until you resolved them: conflicts from the earlier Git sync, and some outside edits it could not merge. The new host has no conflict list. From now on, an outside edit to the same paragraph keeps both versions in the page, and one it can't merge safely keeps the editor's version and saves the outside version to the timeline with a notice (see [External file conflicts](/docs/features/timeline-and-recovery#external-file-conflicts)). Conflicts an earlier version saved:
+Before the host upgrade, OpenKnowledge kept a list of conflicts from Git sync and from edits it couldn't merge. The new host can keep both versions of a paragraph if you [edit it in two apps](/docs/features/timeline-and-recovery#external-file-conflicts). If the merge fails, OpenKnowledge may overwrite the other app's changes without displaying a notice or adding a timeline entry.
 
-- no longer appear in a conflicts list, in the app, over MCP or in the CLI;
-- no longer stop you or agents from editing the page;
-- stay on disk, byte for byte, in two files that the new host never reads as conflicts, changes, renames or deletes.
+Conflicts saved by an earlier version no longer appear in the app, over MCP or in the CLI. They no longer stop you or agents from editing the page. The new host leaves both files containing the original conflict records unchanged on disk.
 
 The app checks its current lock folder for saved conflicts. If it finds one, a notice stays until you dismiss it. Check the original v0 project even if no notice appears. The dismissal is remembered for that folder in that app on that computer only. The notice does not name the pages; the files below do. MCP clients and the CLI show no notice.
 
@@ -261,7 +259,7 @@ For a `stale-external-write` conflict, the files do not record which of three fi
 2. Otherwise, if the entry's `stages.ours` in `conflicts.json` is not empty, that is the editor's side.
 3. Otherwise the files cannot tell two cases apart. The editor's side is either an empty page or `stages.base` (the same text as the record's `acknowledgedContent`). Compare both with the file and keep what you meant.
 
-To use a saved version, copy its text into the page in OpenKnowledge, or restore an entry from the [timeline](/docs/features/timeline-and-recovery). Nothing needs clearing afterwards: the new host ignores both files, and you can delete them once you no longer need the text they hold.
+To use a saved version, copy its text into the page in OpenKnowledge, or restore an entry from the [timeline](/docs/app/version-history). Nothing needs clearing afterwards: the new host ignores both files, and you can delete them once you no longer need the text they hold.
 
 ### Finish a Git conflict with Git
 
@@ -273,7 +271,7 @@ Nothing on disk changes for an eligible symbolic link inside the brain. OpenKnow
 
 A folder that is a symbolic link inside the brain works the same way: the file list shows the link without duplicating its pages, and reads, writes and moves under a folder link reach the target folder (see [Links in `exec`](/docs/reference/mcp#files-in-cloud-brains)). A restore from the trash never writes through a link or replaces one: a page or attachment whose original path is occupied by a stored in-brain link comes back beside it under the first free name (check the returned `restoredPath`), and an item whose folder is now an in-brain folder link comes back in that target folder. When an unindexed, kind-mismatched or outside link sits at the path on disk, a restored page can be refused or an attachment's file can stay missing on disk until the link is moved or removed. A restore into a folder that links outside the brain is refused, and the item stays in the trash until the link is moved or removed.
 
-A link that leads outside the brain, loops, is excluded, or mismatches its target kind stays on disk unindexed, and **Move to cloud** leaves outside or looping links on this computer, listed among the files that need attention. When an existing page's file on disk is replaced by an in-brain link and OpenKnowledge has no unwritten edits for it, the page is taken in as deleted on disk and the link takes its place. OpenKnowledge never writes through a link: if it still has unwritten edits for that path, the page stays held at its own path (blocking the link entry) and waits, as [Pages waiting for their files](/docs/features/timeline-and-recovery#pages-waiting-for-their-files) describes, until a real file or folder replaces the link. When the link is the page's own file, renaming or deleting the page in the app also releases it and leaves the link alone: a renamed page lands at its new name as a regular file holding its text.
+A link that leads outside the brain, loops, is excluded, or mismatches its target kind stays on disk unindexed, and **Move to cloud** leaves outside or looping links on this computer, listed among the files that need attention. When an existing page's file on disk is replaced by an in-brain link and OpenKnowledge has no unwritten edits for it, the page is taken in as deleted on disk and the link takes its place. OpenKnowledge never writes through a link: if it still has unwritten edits for that path, the page stays held at its own path (blocking the link entry) and [waits for its file](/docs/features/timeline-and-recovery#pages-waiting-for-their-files) until a real file or folder replaces the link. When the link is the page's own file, renaming or deleting the page in the app also releases it and leaves the link alone: a renamed page lands at its new name as a regular file holding its text.
 
 ## Skills
 

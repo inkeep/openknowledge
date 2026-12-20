@@ -55,7 +55,7 @@ Click **Continue**. For a folder with files, review the size and file count befo
 
 1. In the desktop app, open the local brain and click **Move to cloud** in the top bar.
 2. Choose a workspace. Check **Who has access** before uploading. In a Team workspace, choose **Only people added** to keep the brain private.
-3. Review the files that will stay on this computer. These include [excluded files](#ignore-rules-for-folder-sync), unsupported names and files over the [upload limit](#brain-storage-limit). Check any [pages waiting for their files](./timeline-and-recovery.mdx#moving-a-brain-with-waiting-pages).
+3. Review the files that will stay on this computer. These include [excluded files](#ignore-rules-for-folder-sync), files with unsupported names and files over the [upload limit](#brain-storage-limit). Check any [pages waiting for their files](#moving-a-brain-with-waiting-pages).
 4. Resolve anything under **Needs attention before this brain can move** and choose **Check again**. Finish any Git operation and stop sync in any other app that links the same folder, its parent or a subfolder.
 5. Choose **Move to cloud**. The brain appears in the workspace. If it had a folder, that folder stays in place and syncs both ways. Files over 20 MiB that fit the upload limit finish uploading through folder sync.
 
@@ -77,6 +77,30 @@ If you stopped during upload, the cloud brain already exists. Starting another m
 Stopping or retrying a move leaves any cloud brain it created in place. Another move may be using it. An unused brain can keep its address and count toward your plan. Check the address shown in the dialog. If you're unsure which copy is in use or can't open the brain, contact support with that address before [deleting anything](#transfer-or-delete-a-brain).
 
 Stopping sync leaves the brain in the cloud. To use the folder as a local brain again, read [how to delete the cloud brain and keep the folder](#transfer-or-delete-a-brain) first.
+
+#### Moving a brain with waiting pages
+
+If you see **Pages waiting for their files**, [check why each page is waiting](./timeline-and-recovery.mdx#pages-waiting-for-their-files). OpenKnowledge normally moves the text you see in the app to the cloud, along with the page's comments and history. The local file stays in place.
+
+- Pages that Git excludes stay on this computer with their edits, history and comments.
+- A page over 512 KiB may move as a read-only file. If OpenKnowledge can't read the file or must keep it on hold, it uploads nothing for that page.
+- For pages under **Edit history too large for the cloud**, OpenKnowledge moves only the current text.
+- If a rename was pending, check for links to the old path after the move.
+
+After the move, review **Files that still need attention**. In **Brain settings** under **Folder sync**, fix any file or permission problems. Then choose **Resolve** for each file on hold. Restarting the app or matching the contents by hand won't clear the hold.
+
+| Choice | Result |
+| --- | --- |
+| **Keep this computer's version** | OpenKnowledge uploads the local text. A file that still has its old name becomes a new page. |
+| **Use the cloud version** | OpenKnowledge replaces the local file with the latest cloud version. This includes edits made in the cloud during the hold. |
+| **Keep both as separate files** | The cloud text replaces the local file. OpenKnowledge saves the local edits in a read-only conflict file that syncs to the cloud. **Other brain members can read it.** |
+| **Accept their deletion** | OpenKnowledge moves the file with the old name to the sync trash. |
+| **Keep file deleted** | If you deleted the local file, OpenKnowledge moves the cloud page to Trash. |
+| **Restore with remote changes** | OpenKnowledge recreates the deleted local file using the cloud page. |
+
+If **Resolve** rejects every choice, check whether the file exceeds 512 KiB and is at least as large as its page. If both are true, save a copy outside the synced folder. Then shorten the file and try again.
+
+If [sync is paused](./folder-sync.mdx#conflicts-while-sync-is-paused), your choices take effect when you click **Apply changes**.
 
 ## What you can do in the window
 

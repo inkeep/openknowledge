@@ -654,7 +654,7 @@ For `retry`, correct the request or wait as directed. For `re_read`, read the cu
 
 ### When a file save is on hold
 
-If another app has a file open, OpenKnowledge retries the save. A conflicting file, link or folder at the destination can require someone to move or rename it first. Preserve both copies and follow `detail`. See [External file conflicts](/docs/features/timeline-and-recovery#external-file-conflicts).
+If another app has a file open, OpenKnowledge retries the save. A conflicting file, link or folder at the destination can require someone to move or rename it first. Preserve both copies and follow `detail`. For a local brain, see [External file conflicts](/docs/features/timeline-and-recovery#external-file-conflicts) and [Pages waiting for their files](/docs/features/timeline-and-recovery#pages-waiting-for-their-files).
 
 While a Git operation runs, the edit can reach the brain before the file. If [folder sync is paused on another branch](/docs/features/folder-sync#git-branches), `exec` reads show the checked-out branch. Don't use them to verify the edit. Tell the user which branch to restore or select. No MCP tool changes the synced branch.
 

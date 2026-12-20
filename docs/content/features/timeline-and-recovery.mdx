@@ -1,163 +1,60 @@
 ---
 title: Timeline and recovery
 icon: LuHistory
-description: Compare edits, restore a page or file, and recover changes made outside OpenKnowledge.
+description: Review version history, resolve file conflicts and troubleshoot pages waiting for their files.
 ---
-
-import { Clock, Undo2 } from 'lucide-react';
-
-Open the page you want to recover. Press `Cmd+Option+B` on macOS or `Ctrl+Alt+B` on Windows and Linux, then choose <Clock role="img" aria-label="Timeline" className="inline size-4 align-text-bottom" /> **Timeline** in the document panel.
-
-| What happened? | Where to look |
-| --- | --- |
-| You want to undo your last edit | Use [Undo](./editor.mdx#undo-in-source-mode) in the editor. |
-| A person or agent changed a page | [Compare the versions](#review-changes) before restoring. |
-| You deleted a page | [Restore it from Trash](./editor.mdx#deleting-via-trash) to bring back its history. |
-| An image or PDF changed | Open the [file's own timeline](#files-in-cloud-brains) in the cloud brain. |
-| You see duplicate paragraphs or a conflict notice | [Review changes made outside the app](#external-file-conflicts). |
 
 ## What the timeline shows
 
-Each entry holds a version of the whole page. Edits up to a minute apart appear together, with a line for each person or agent session. Expand the summaries to see what contributors wrote about their changes.
-
-The newest entries appear first. Choose **Show older** to load up to 100 more.
-
-**Outside change** marks a file change without a known writer. A local folder change can also appear under your name, even if another app made it. **Unknown** means the edit has no recorded author. See [agent attribution](./agent-activity.mdx#how-attribution-works).
-
-A page keeps its history through restarts, moves and renames. Local brains also show each rename as an entry. In a cloud brain, older edits leave the timeline as the document accumulates changes. Saved versions remain available.
-
-**Copy a page before changing it into a stored file.** In a cloud brain, renaming `notes.md` to `notes.bak` deletes the page without a trash entry. The new file starts its own history. You can't restore the page's earlier versions.
-
-For history saved before an upgrade, see [History from before the upgrade](../reference/local-host-upgrade.mdx#history-from-before-the-upgrade).
+[Open the timeline](../app/version-history.mdx#open-the-timeline) to see [who changed a page](../app/version-history.mdx#what-the-timeline-shows). For edits made before the host upgrade, see [History from before the upgrade](../reference/local-host-upgrade.mdx#history-from-before-the-upgrade).
 
 ## Review changes
 
-1. Select an entry to compare it with the previous version.
-2. Choose **Compare to current** to preview a restore. Removed text would disappear from the current page. Added text would come back.
-3. Choose **Rendered** for formatted text or **Source** for changed lines. [Properties](./editor.mdx#properties) appear separately. Both views show Mermaid diagrams as source.
-
-For a large comparison, try switching views. If neither view can show the full comparison, OpenKnowledge shows excerpts. **Excerpts can leave out changes.** Check the page before restoring.
+[Compare versions](../app/version-history.mdx#compare-versions) to see what changed or preview a restore.
 
 ### If history won't load
 
-| What you see | What to do |
-| --- | --- |
-| A timeout or temporary failure | Wait for the view to reload or choose **Try again**. For earlier entries, choose **Show older** again. |
-| Offline or unexpected server response | Reconnect and check your network, proxy or sign-in page. |
-| Access refused | Check your sign-in and brain permissions. |
-| An unreadable server response | Reload the browser or update the desktop app. |
-| **No longer readable** | You can't restore this entry. If only the preceding version is unreadable, you can still restore the selected entry. |
+Check your connection and [access to the brain](../help/troubleshooting.mdx#permission-refused). If the timeline still won't load, [report the problem](./editor.mdx#report-a-problem).
 
 ## Restore a previous version
 
-With edit access, choose <Undo2 role="img" aria-label="Restore" className="inline size-4 align-text-bottom" /> **Restore to this point** on an entry or **Restore** in the comparison. Confirm if prompted.
-
-The selected content becomes a new entry. To undo the restore, restore the version just before it. Restoring a page leaves its images and other files unchanged.
+[Restore an earlier version of a page](../app/version-history.mdx#restore-a-version) or [recover a deleted page from Trash](./editor.mdx#deleting-via-trash).
 
 ### When a restore can't be confirmed
 
-A restore can succeed even if you cancel after sending it or the reply never arrives. OpenKnowledge pauses other restores for this page while it checks the result. Look at the notice above the timeline.
-
-| Notice | What to do |
-| --- | --- |
-| "Checking the page…" | Wait for the check to finish. A match confirms the restore. |
-| "The page doesn't match that version." | Review the page first. Someone may have edited it after the restore. Restore again only if needed. |
-| "Couldn't check the page." | Choose **Try again** to repeat the check, or inspect the page and choose **Dismiss** to enable restoring again. |
-
-If the request never left the app, the page stays unchanged.
+Read the notice above the timeline and [check whether the restore worked](../app/version-history.mdx#restore-a-version) before trying again.
 
 ## Files in cloud brains
 
-Images, PDFs and other stored files each have a separate timeline. Every change gets an entry, even if two changes happen seconds apart. The latest version says **Current**.
-
-**Every brain member can preview and download earlier versions.** Replacing a file leaves them available. [Restoring a file from Trash](./cloud-brains.mdx#undo-a-delete) brings back its history. Permanent deletion or trash expiry can erase it.
-
-1. Open the file and choose **Timeline**.
-2. Select an entry to preview it. **Download** saves the version under its original name.
-3. With edit access, choose **Restore** and confirm. If the file changed while the dialog was open, review the refreshed timeline first.
-
-The restore creates a new file version. Every page that displays the file shows that version. Other members see it on refresh. Synced folders update at the next sync. A different unsynced edit stays as a conflict copy or the newest version.
-
-Agents can use the [`versions` tool](../reference/mcp.mdx#asset-versions) to work with file history.
+Use [the file's own timeline](../app/version-history.mdx#assets-in-cloud-brains) to restore an image, PDF or other asset.
 
 ## External file conflicts
 
-**Keep a separate copy of edits you make in another app.** If OpenKnowledge can't safely merge them into a local brain, it can overwrite them without a notice or a timeline entry.
+In a local brain, **back up edits made in another app**. If both apps changed the same paragraph, you may see both versions on the page. If OpenKnowledge can't merge the edits safely, it can overwrite the other app's changes without a notice or timeline entry.
 
-If a notice appears, choose **Open Timeline** when available. For a synced cloud folder, [compare the local and cloud changes](./folder-sync.mdx#conflicts-while-sync-is-paused).
-
-| What changed | What happens |
-| --- | --- |
-| The same paragraph | Your paragraph appears first, followed by the outside version. Edit the result to keep what you need. |
-| The same property | The field keeps the editor value. A YAML block at the top of the page holds the outside value. |
-| A change that can't merge safely, including Git conflict markers | OpenKnowledge keeps the editor text. Check the other app or your backups for the outside version. |
-| A Mermaid, Excalidraw or plain-text file | If you edited both copies, the editor keeps your version. Without unsaved edits, it loads the outside version. |
-
-If one side deleted a paragraph the other edited, the changed paragraph stays. If the last file was empty, OpenKnowledge combines paragraphs and keeps identical ones once.
-
-A [single file](./editor.mdx#open-a-single-file) opened outside a brain has no timeline. When both sides edit a paragraph, both copies appear in the document. A global skill has no history either. If another app changes it, OpenKnowledge refuses to overwrite it.
+For a synced cloud brain, [resolve the folder sync conflict](../app/folder-sync.mdx#conflicts). If sync is paused, [compare the local and cloud changes](./folder-sync.mdx#conflicts-while-sync-is-paused).
 
 ### If a version couldn't be saved
 
-If a notice says OpenKnowledge saved a backup, check the path it names under `~/.openknowledge/edit-backups/discarded/`. Each backup folder keeps its five newest copies.
-
-If a notice says the file couldn't be saved, OpenKnowledge keeps your edits on screen and retries. Copy important text somewhere safe before leaving. If another app saved a file in a different encoding, save it as UTF-8.
+Copy unsaved text somewhere safe. If a notice names a backup, check that path. If the file still won't update, [check what's blocking the save](#pages-waiting-for-their-files).
 
 ### If a file moved or disappeared
 
-- An outside rename moves the open page, unsaved typing, timeline and notice together. If you renamed the same page differently in both places, check both paths.
-- After an outside deletion, OpenKnowledge checks for a move for up to about 30 seconds. If you have unsaved changes, the file comes back with those edits. Otherwise, look in [Trash](../reference/what-openknowledge-writes.mdx#deleted-files-kept-for-30-days).
-- If you delete a page in OpenKnowledge while the file has an outside edit, the file stays and returns as a new page. Edits still waiting to reach disk when you trash a page stay with the trashed page.
+Check both the old and new paths. If the file was deleted, [look in Trash](../reference/what-openknowledge-writes.mdx#deleted-files-kept-for-30-days).
 
 ### If the newer text keeps coming back
 
-When another app writes an exact copy of a version OpenKnowledge replaced in the last 30 minutes, OpenKnowledge writes the newer text back. This adds no new version. To revert intentionally, restore the earlier version from the timeline if available.
+To revert an edit, [restore the earlier version from the timeline](../app/version-history.mdx#restore-a-version) instead of copying the old file back.
 
-This protection doesn't apply after Git state changes or on the first check after startup. A pull, stash or reset on the same branch counts as an outside edit. [Checking out another branch](./folder-sync.mdx#git-branches) pauses folder sync.
+## Pages waiting for their files
 
-For older conflicts, see [Conflicts saved by an earlier version](../reference/local-host-upgrade.mdx#conflicts-saved-by-an-earlier-version).
+OpenKnowledge keeps your edits, but the file on disk can't update until you clear the hold. Back up any different contents before replacing a file.
 
-### Pages waiting for their files
+- Check for [excluded paths](../reference/configuration.mdx#excluded-paths), duplicate names or another file or folder blocking the path.
+- If the encoding is invalid, save the file as UTF-8.
+- If a symbolic link blocks the path, replace it with the actual file or folder. If the file has multiple hard links, remove only the extra links.
+- If a move failed, check the original and new paths. If the page still can't sync, [report the problem](./editor.mdx#report-a-problem).
 
-A waiting page keeps your edits in OpenKnowledge, but the file on disk won't update until the problem clears. Other files keep syncing. You can't restore from Trash while a page or folder waits.
+### Moving a brain with waiting pages
 
-Give the app a moment to finish any overlapping writes. If the page still waits, check the path on disk. Back up any different content before replacing a file.
-
-| What you find | How to resume |
-| --- | --- |
-| Invalid text encoding | Save the file as UTF-8. |
-| A Git ignore or exclude rule | Remove it only if the file belongs in the brain. |
-| A different file at the new path | Move it aside or make its contents match the page exactly. |
-| A reserved, unsupported or duplicate name | Rename the file or folder. Check for differences in case or Unicode, such as `Notes.md` and `notes.md`. |
-| A folder where a file should be, or the reverse | Move the obstructing item aside. |
-| A symbolic link | Restore the real file or folder at that path. OpenKnowledge never writes through the link. |
-| Another hard link to the file | Remove the extra link. If a different file still occupies the path, move it aside. |
-| A failed move or deletion | Check the original and new paths. Restore or rename the affected item. |
-
-A blocked folder can hold up every page inside it. If none of these fixes applies, [report the problem](./editor.mdx#report-a-problem) from the desktop app.
-
-#### Moving a brain with waiting pages
-
-Before choosing **Move to cloud**, check **Pages waiting for their files**. Finish any Git operation and resolve names that clash under **Needs attention before this brain can move**. Choose **Check again**.
-
-A waiting page normally moves with the text in OpenKnowledge, its comments and its history. The local file stays in place. Check these exceptions before moving.
-
-- Git-excluded pages stay on this computer, including their edits, history and comments.
-- A page over 512 KiB can move as a read-only file. If the file can't be read or the move must keep it on hold, nothing uploads for that page.
-- Pages listed under **Edit history too large for the cloud** move with only their current text.
-- A pending rename can leave links pointing to the old path. Check those links after the move.
-
-After the move, review **Files that still need attention**. Open **Folder sync** in **Brain settings** and fix any file or permission problems first. For a file on hold, choose **Resolve**. Matching the contents by hand or restarting won't lift a hold.
-
-| Choice | Result |
-| --- | --- |
-| **Keep this computer's version** | Sends the local text to the cloud. A file at an old name becomes a new page. |
-| **Use the cloud version** | Replaces the file with the current cloud text, including edits made during the hold. |
-| **Keep both as separate files** | Writes the cloud text to the file. The old text becomes a read-only conflict file that syncs to the cloud. **Other brain members can read it.** |
-| **Accept their deletion** | Moves the file left at the old name to the sync trash. |
-| **Keep file deleted** | Moves the cloud page to Trash if you deleted the file locally. |
-| **Restore with remote changes** | Recreates a deleted local file from the cloud page. |
-
-If a file exceeds 512 KiB and is at least as large as its page, **Resolve** can refuse every choice. Save a copy outside the synced folder before shortening the file, then try again.
-
-While [sync is paused](./folder-sync.mdx#conflicts-while-sync-is-paused), these choices wait until you apply the review.
+Before moving a local brain, check [which files move to the cloud and how to resolve holds after the move](./cloud-brains.mdx#moving-a-brain-with-waiting-pages).

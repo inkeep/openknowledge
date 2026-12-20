@@ -88,7 +88,7 @@ The local sidebar can show excluded folders and non-Markdown files. Even **Show 
 
 ### After you change a rule
 
-Restart the local brain's server so search and agents use the new rules. Previously indexed pages can [wait for their files](/docs/features/timeline-and-recovery#pages-waiting-for-their-files). Edits stay in OpenKnowledge until you remove the rule. You can't restore those pages from Trash or move them to the cloud while they're excluded.
+Restart the local brain's server so search and agents use the new rules. If a rule excludes a previously indexed page, OpenKnowledge keeps your edits but [can't write them to disk](/docs/features/timeline-and-recovery#pages-waiting-for-their-files) until you remove the rule. While the page is excluded, you can't restore it from Trash or move it to the cloud.
 
 Cloud folder sync applies saved Git exclusions while running. It blocks local reads and uploads and incoming changes to existing excluded files. A cloud copy can still download to an empty path. See [ignore rules for folder sync](/docs/features/cloud-brains#ignore-rules-for-folder-sync).
 
