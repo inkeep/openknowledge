@@ -427,13 +427,6 @@ export const BRAIN_CAUSES = {
     summary: 'The request conflicts with the document’s current sharing settings.',
     legacyReason: 'sharing_conflict',
   }),
-  CURSOR_STALE: defineCause('CURSOR_STALE', {
-    status: 409,
-    retryable: false,
-    summary:
-      'The list changed since the cursor was issued. Discard it and restart from the first page.',
-    legacyReason: 'cursor_stale',
-  }),
   CURSOR_MISMATCH: defineCause('CURSOR_MISMATCH', {
     status: 400,
     retryable: false,

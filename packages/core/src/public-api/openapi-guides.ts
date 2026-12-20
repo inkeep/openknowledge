@@ -256,6 +256,7 @@ export const GUIDES = {
       description: [
         'Paginated responses include `items` and `nextCursor`. To fetch the next page, pass `nextCursor` unchanged as the `cursor` query parameter. Stop when `nextCursor` is `null`.',
         'Set `limit` to choose the page size. Most lists default to 50 items and allow up to 100. Check each operation for its limits and whether results can change between pages.',
+        'If a list changed so that your cursor no longer works, it answers `412` `LISTING_CHANGED`. Discard the pages you have and restart from the first page.',
       ].join('\n\n'),
     },
     {

@@ -320,7 +320,7 @@ const HEADINGS_CHANGED =
   'The headings changed after this cursor was issued. List them again from the first page.';
 
 function headingsPageOffset(
-  errors: PublicApiErrorFactories<'BAD_REQUEST' | 'PRECONDITION_FAILED'>,
+  errors: PublicApiErrorFactories<'BAD_REQUEST' | 'LISTING_CHANGED'>,
   cursor: string | undefined,
   documentId: string,
   headings: string,
@@ -332,9 +332,8 @@ function headingsPageOffset(
   if (position === undefined || position.offset === 0)
     throw errors.BAD_REQUEST({ message: INVALID_HEADINGS_CURSOR });
   if (position.digest !== cursorDigest(documentId))
-    throw errors.PRECONDITION_FAILED({ message: HEADINGS_CURSOR_ELSEWHERE });
-  if (position.revision !== headings)
-    throw errors.PRECONDITION_FAILED({ message: HEADINGS_CHANGED });
+    throw errors.LISTING_CHANGED({ message: HEADINGS_CURSOR_ELSEWHERE });
+  if (position.revision !== headings) throw errors.LISTING_CHANGED({ message: HEADINGS_CHANGED });
   return position.offset;
 }
 

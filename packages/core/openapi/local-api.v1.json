@@ -7948,8 +7948,8 @@
           "403": {
             "$ref": "#/components/responses/ForbiddenResponse"
           },
-          "409": {
-            "description": "Conflict",
+          "412": {
+            "description": "Precondition Failed",
             "content": {
               "application/json": {
                 "schema": {
@@ -7963,9 +7963,10 @@
                           "type": "object",
                           "properties": {
                             "code": {
-                              "enum": ["CURSOR_STALE"],
+                              "enum": ["PRECONDITION_FAILED", "LISTING_CHANGED"],
                               "x-enumDescriptions": {
-                                "CURSOR_STALE": "The list changed since the cursor was issued. Discard it and restart from the first page. Retrying the same request does not help."
+                                "PRECONDITION_FAILED": "A condition in the request no longer matches the resource. Review the current state before trying again.",
+                                "LISTING_CHANGED": "The listing changed while you paged through it. Discard partial results and restart from the first page. Retrying the same request does not help."
                               }
                             }
                           }
@@ -7983,7 +7984,7 @@
                             "required": ["code"],
                             "properties": {
                               "code": {
-                                "enum": ["CURSOR_STALE"]
+                                "enum": ["PRECONDITION_FAILED", "LISTING_CHANGED"]
                               }
                             }
                           }
@@ -7995,9 +7996,6 @@
                 }
               }
             }
-          },
-          "412": {
-            "$ref": "#/components/responses/PreconditionFailed"
           },
           "421": {
             "$ref": "#/components/responses/BrainMismatch"

@@ -9,7 +9,7 @@ import { patchCachedReads } from '@/lib/data/cached-reads';
 import { resourceFamilyKey } from '@/lib/data/resource';
 import { retryTransientOnceWhileOnline } from '@/lib/data/resource-error';
 import { readKey, type SettingsLayerScope } from '@/lib/data/settings-keys';
-import { readPagesRestartingOnConflict } from '@/lib/data/settings-reads';
+import { readPagesRestartingWhenChanged } from '@/lib/data/settings-reads';
 import type { SettingsWriteClients } from '@/lib/data/settings-write';
 import { pageTitleOf } from '@/lib/listed-entry';
 import { documentAccess } from '@/lib/share/share-reads';
@@ -50,7 +50,7 @@ export function brainDocumentSharesReadOptions(
   return queryOptions({
     queryKey: brainDocumentSharesKey(scope),
     queryFn: async ({ signal }): Promise<BrainDocumentShares> => {
-      const { items } = await readPagesRestartingOnConflict(() =>
+      const { items } = await readPagesRestartingWhenChanged(() =>
         paginate((input) => host.accountApi.brains.documentShares.list(input, { signal }), {
           brainId: scope.brainId,
         }),

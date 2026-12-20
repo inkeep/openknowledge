@@ -66,7 +66,7 @@ export interface BrainLinkGraphPublicApiOptions
 type LinkGraphErrors = PublicApiErrorFactories<
   'BAD_REQUEST' | 'NOT_FOUND' | 'SERVICE_UNAVAILABLE'
 > & {
-  readonly PRECONDITION_FAILED?: PublicApiErrorFactories<'PRECONDITION_FAILED'>['PRECONDITION_FAILED'];
+  readonly LISTING_CHANGED?: PublicApiErrorFactories<'LISTING_CHANGED'>['LISTING_CHANGED'];
   readonly DERIVED_INDEX_BUILDING: ORPCErrorConstructorMapItem<
     'DERIVED_INDEX_BUILDING',
     CauseData<'DERIVED_INDEX_BUILDING'>
@@ -206,8 +206,8 @@ export function createBrainLinkGraphPublicApi(options: BrainLinkGraphPublicApiOp
     } catch (error) {
       if (error instanceof InvalidLinkQueryError)
         throw errors.BAD_REQUEST({ message: error.message, cause: error });
-      if (error instanceof LinkListChangedError && errors.PRECONDITION_FAILED !== undefined)
-        throw errors.PRECONDITION_FAILED({ message: error.message, cause: error });
+      if (error instanceof LinkListChangedError && errors.LISTING_CHANGED !== undefined)
+        throw errors.LISTING_CHANGED({ message: error.message, cause: error });
       if (error instanceof LinkIndexBuildingError)
         throw withRetryAfter(
           errors.DERIVED_INDEX_BUILDING({

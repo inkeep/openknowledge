@@ -30,7 +30,6 @@ const REFUSAL_REASON_ERROR_NAMES = {
   content_mismatch: 'content-mismatch',
   credential: 'brain-action-credential',
   cursor_mismatch: 'cursor-mismatch',
-  cursor_stale: 'cursor-stale',
   deletion_failed: 'deletion-failed',
   dependency_pending: 'concurrent-operation',
   disabled: 'feature-disabled',

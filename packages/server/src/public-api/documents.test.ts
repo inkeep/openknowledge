@@ -881,10 +881,10 @@ describe('document extensions', () => {
     ).toEqual(['Heading 2', 'Heading 3']);
     await expect(
       api.brains.documents.headings.list({ brainId: 'local', documentId: otherId, cursor }),
-    ).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
+    ).rejects.toMatchObject({ code: 'LISTING_CHANGED' });
     sources.set(long, `# Inserted\n${sources.get(long)}`);
     await expect(api.brains.documents.headings.list({ ...read, cursor })).rejects.toMatchObject({
-      code: 'PRECONDITION_FAILED',
+      code: 'LISTING_CHANGED',
     });
     const documentListCursor = btoa(JSON.stringify(['aaaaaaaaaaaaaaaa', 'revision', 2]));
     for (const unissued of [

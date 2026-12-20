@@ -195,7 +195,7 @@ async function localMentionPeople(context: ResourceFetchContext): Promise<Mentio
         context.signal,
       );
     let walk = await readPages();
-    if (!walk.complete && classifyPublicApiError(walk.cause).cause === 'CURSOR_STALE')
+    if (!walk.complete && classifyPublicApiError(walk.cause).cause === 'LISTING_CHANGED')
       walk = await readPages();
     if (!walk.complete) throw walk.cause;
     return {

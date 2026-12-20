@@ -36,7 +36,7 @@ const managementReasonMeanings = {
   stale: 'access changing; recheck first, unless removing your own role',
   sharing_conflict: 'clashes with sharing',
   team_workspace_required: 'only `restricted` allowed',
-  cursor_stale: 'restart paging',
+  listing_changed: 'restart paging',
   unavailable: 'retry shortly',
 } as const;
 type ManagementReason = keyof typeof managementReasonMeanings;
@@ -53,7 +53,6 @@ const managementConflictReason = managementReason.extract([
   'stale',
   'sharing_conflict',
   'team_workspace_required',
-  'cursor_stale',
 ]);
 export const DocumentAccessManagementRefusalSchema = z
   .strictObject({
@@ -61,7 +60,7 @@ export const DocumentAccessManagementRefusalSchema = z
     reason: managementReason,
     retryable: z.boolean().meta({
       description:
-        'True only for `stale` or `unavailable`. Wait and check access before retrying, unless you’re removing your own role. For `credential`, sign in again. For `cursor_stale`, restart from the first page.',
+        'True only for `stale` or `unavailable`. Wait and check access before retrying, unless you’re removing your own role. For `credential`, sign in again. For `listing_changed`, restart from the first page.',
     }),
   })
   .meta({
@@ -101,7 +100,7 @@ export const DocumentAccessConflictSchema = z
   .meta({
     id: 'DocumentAccessConflict',
     description:
-      'Check `reason` for a server error, stale permissions, an outdated cursor or a sharing conflict. `brain_access_blocked` means an earlier access update needs attention. The response includes `brainId` only if you can view the brain.',
+      'Check `reason` for a server error, stale permissions or a sharing conflict. `brain_access_blocked` means an earlier access update needs attention. The response includes `brainId` only if you can view the brain.',
   });
 
 export const DocumentAccessReadConflictSchema = z

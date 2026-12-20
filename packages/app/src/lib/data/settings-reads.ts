@@ -564,14 +564,14 @@ export function brainUsageReadOptions(
 
 const LISTING_ATTEMPTS = 3;
 
-export async function readPagesRestartingOnConflict<TItem>(pages: () => AsyncIterable<TItem>) {
+export async function readPagesRestartingWhenChanged<TItem>(pages: () => AsyncIterable<TItem>) {
   for (let attempt = 1; ; attempt += 1) {
     try {
       return await readAllPages(pages());
     } catch (error) {
-      const failure = classifyPublicApiError(error);
-      if (attempt >= LISTING_ATTEMPTS || failure.source !== 'api' || failure.code !== 'CONFLICT')
-        throw error;
+      const { source, code, cause } = classifyPublicApiError(error);
+      const changed = source === 'api' && (code === 'CONFLICT' || cause === 'LISTING_CHANGED');
+      if (attempt >= LISTING_ATTEMPTS || !changed) throw error;
     }
   }
 }
@@ -581,7 +581,7 @@ function readMemberPages(
   input: { readonly brainId: string; readonly accessFrom?: 'brain' | 'workspace' },
   signal: AbortSignal | undefined,
 ) {
-  return readPagesRestartingOnConflict(() =>
+  return readPagesRestartingWhenChanged(() =>
     paginate((page) => clients.accountApi.brains.members.list(page, { signal }), {
       ...input,
       limit: PAGE_LIMIT_MAX,

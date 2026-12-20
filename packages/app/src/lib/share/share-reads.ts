@@ -5,7 +5,6 @@ import {
   type CloudBrain,
   classifyPublicApiError,
   createPublicApiClient,
-  DocumentAccessManagementRefusalSchema,
   type DocumentGeneralAccess,
   onlyCloudBrain,
   type PublicApiClient,
@@ -108,10 +107,7 @@ function currentBrainId(): string {
 
 function restartsFromFirstPage(error: unknown): boolean {
   const cause = error instanceof Error && error.cause !== undefined ? error.cause : error;
-  const classification = classifyPublicApiError(cause);
-  if (classification.kind !== 'conflict' || !classification.defined) return false;
-  const refusal = DocumentAccessManagementRefusalSchema.safeParse(classification.data).data;
-  return refusal?.reason === 'cursor_stale';
+  return classifyPublicApiError(cause).cause === 'LISTING_CHANGED';
 }
 
 const ACCESS_LIST_PROCEDURE = 'brains.documents.access.list';

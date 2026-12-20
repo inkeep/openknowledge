@@ -127,6 +127,7 @@ export async function skillRegistryPagesContract(host: SkillRegistryPagesHost): 
     `/v1/skill-registry?limit=1&cursor=${encodeURIComponent(opening.nextCursor)}`,
   );
   expect(anchorGone.status).toBe(412);
+  expect(await anchorGone.json()).toMatchObject({ code: 'LISTING_CHANGED' });
 
   host.answerUpstream(() => new Response('gone', { status: 404 }));
   for (const query of ['', `?cursor=${encodeURIComponent(leaderboardCursor)}`]) {

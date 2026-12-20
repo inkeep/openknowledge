@@ -318,7 +318,7 @@ export function fakeShareApi({
         const cursor = url.searchParams.get('cursor');
         if (cursor !== null && staleCursor) {
           staleCursor = false;
-          return publicApiError(409, 'CURSOR_STALE', 'Cursor stale');
+          return publicApiError(412, 'LISTING_CHANGED', 'Listing changed');
         }
         const start = cursor === null ? 0 : Number(cursor);
         const size = accessPageSize ?? Number(url.searchParams.get('limit') ?? state.access.length);

@@ -96,11 +96,11 @@ Use `versions lookup_document --op.path notes/plan.md` to get a document's `id`.
 
 `trash list` returns entries in `items`. Pass an entry's `id` as `--op.entryId` to `trash get`, `trash restore` or `trash delete`. **Delete is permanent.** [Trash](./mcp.mdx#trash) retains items for seven days in the cloud or 30 days locally.
 
-For paginated tools, pass `nextCursor` as `--op.cursor` until it returns `null`. If you see `cursor-stale`, start again without the cursor.
+For paginated tools, pass `nextCursor` as `--op.cursor` until it returns `null`. If you see `listing-changed`, start again without the cursor.
 
 ### Skills
 
-- `skill_registry` supports `search`, `discover`, `list` and `get` for public skills on skills.sh and GitHub. If `list` returns `412`, restart at the first page.
+- `skill_registry` supports `search`, `discover`, `list` and `get` for public skills on skills.sh and GitHub. If `list` returns `listing-changed`, restart at the first page.
 - `skills list` shows installed skills. `skills replace` writes `SKILL.md`. Add `--op.createOnly` to prevent overwriting. Use `skills update` to edit an existing skill.
 - Use `skills import` to install a source, `get_upstream` to check it for changes, `reimport` to refresh it or `revert` to restore a previous version.
 

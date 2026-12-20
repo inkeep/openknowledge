@@ -167,8 +167,8 @@ describe('local mention candidates', () => {
 
     candidates = [second];
     const stale = await callProcedure(api, next);
-    expect(stale.status).toBe(409);
-    expect(stale.body?.code).toBe('CURSOR_STALE');
+    expect(stale.status).toBe(412);
+    expect(stale.body?.code).toBe('LISTING_CHANGED');
   });
 
   test('refuses malformed cursors and limits above 100', async () => {

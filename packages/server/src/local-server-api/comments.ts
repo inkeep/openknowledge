@@ -39,7 +39,7 @@ export function createLocalCommentsApi(deps: LocalCommentsApiDeps, semantics: Lo
               after: cursor.after,
               limit: input.limit,
               anchorGone: () =>
-                errors.CURSOR_STALE({
+                errors.LISTING_CHANGED({
                   message: 'The mention candidates changed. List again from the first page.',
                 }),
             },

@@ -220,7 +220,7 @@ describe('mention discovery', () => {
     vi.stubGlobal('fetch', async (url: URL) => {
       queries.push(new URL(url).search);
       if (queries.length === 1) return mentionPage([people[0]], 'old');
-      if (queries.length === 2) return publicApiError(409, 'CURSOR_STALE', 'Cursor stale');
+      if (queries.length === 2) return publicApiError(412, 'LISTING_CHANGED', 'Listing changed');
       return mentionPage([people[1]], null);
     });
 
@@ -235,9 +235,9 @@ describe('mention discovery', () => {
     const fetchMock = vi
       .fn<() => Promise<Response>>()
       .mockResolvedValueOnce(mentionPage([people[0]], 'old'))
-      .mockResolvedValueOnce(publicApiError(409, 'CURSOR_STALE', 'Cursor stale'))
+      .mockResolvedValueOnce(publicApiError(412, 'LISTING_CHANGED', 'Listing changed'))
       .mockResolvedValueOnce(mentionPage([people[1]], 'new'))
-      .mockResolvedValueOnce(publicApiError(409, 'CURSOR_STALE', 'Cursor stale'));
+      .mockResolvedValueOnce(publicApiError(412, 'LISTING_CHANGED', 'Listing changed'));
     vi.stubGlobal('fetch', fetchMock);
 
     await expect(loadMentionPeople()).rejects.toThrow();

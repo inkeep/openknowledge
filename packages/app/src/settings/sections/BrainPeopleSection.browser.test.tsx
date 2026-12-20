@@ -2408,7 +2408,7 @@ describe('Brain People and access', () => {
 
   test('the member list is read again from the start when it changed while it was paged', async () => {
     const h = mountPeople(docs({ audience: 'restricted', people: [{ ...BEA, role: 'editor' }] }));
-    h.fake.failNext('brains.members.list', { status: 409 });
+    h.fake.failNext('brains.members.list', { status: 412, code: 'LISTING_CHANGED' });
     expect(await roleButton('Bea')).toBeTruthy();
     expect(sent(h.fake, 'brains.members.list').length).toBeGreaterThanOrEqual(2);
   });

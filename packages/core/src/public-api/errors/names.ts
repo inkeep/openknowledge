@@ -130,7 +130,6 @@ export const ERROR_NAMES = {
   'creation-failed': 'The workspace or brain could not be created.',
   'current-session': 'The session making the request cannot end itself.',
   'cursor-mismatch': 'The cursor was issued for other filters, sorting, grouping or scope.',
-  'cursor-stale': 'The listing cursor is out of date; start the listing again.',
   'cwd-not-found': "The command's working folder does not exist.",
   'deletion-failed': 'The workspace could not be deleted.',
   'deletion-incomplete': 'The workspace deletion did not finish; try again shortly.',

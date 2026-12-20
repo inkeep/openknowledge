@@ -298,7 +298,7 @@ describe('link and tag list pages', () => {
     sources = ['alpha', 'zulu'];
     await expect(
       api.brains.links.backlinks.list({ brainId: 'local', path: 'x.md', limit: 2, cursor }),
-    ).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
+    ).rejects.toMatchObject({ code: 'LISTING_CHANGED' });
   });
 
   test('forward links page documents before external links and send assets with the first page only', async () => {
@@ -409,7 +409,7 @@ describe('link and tag list pages', () => {
     ranking = ranking.filter((hub) => hub.target !== document(long).path);
     await expect(
       api.brains.links.hubs.list({ brainId: 'local', limit: 2, cursor }),
-    ).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
+    ).rejects.toMatchObject({ code: 'LISTING_CHANGED' });
   });
 
   test('dead links page most-linked targets first, with the cursor in the query string of the QUERY request', async () => {

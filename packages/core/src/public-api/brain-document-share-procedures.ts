@@ -90,7 +90,7 @@ export const listBrainDocumentShares = procedure(
     operationId: 'brains_documentShares_list',
     summary: 'List direct document shares',
     description:
-      'Lists direct document shares in the brain (one entry per document and recipient), excluding inherited access. Pass an entry’s `etag` as `ifMatch` to `brains_documents_access_remove` to revoke it. On `CONCURRENT_OPERATION`, restart from the first page.',
+      'Lists direct document shares in the brain (one entry per document and recipient), excluding inherited access. Pass an entry’s `etag` as `ifMatch` to `brains_documents_access_remove` to revoke it. On `LISTING_CHANGED`, restart from the first page.',
   },
   {
     credentials: 'api-client',
@@ -109,7 +109,7 @@ export const listBrainDocumentShares = procedure(
     pagination: PAGE_PAGINATION,
   },
 )
-  .errors({ NOT_FOUND: {}, ...causes('CONCURRENT_OPERATION') })
+  .errors({ NOT_FOUND: {}, ...causes('CONCURRENT_OPERATION', 'LISTING_CHANGED') })
   .input(
     z.strictObject({
       brainId: BrainPathIdSchema,

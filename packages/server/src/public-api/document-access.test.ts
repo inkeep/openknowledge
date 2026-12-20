@@ -348,12 +348,12 @@ it.each([
     { code: 'concurrent-operation', retryable: true },
   ],
   [
-    'CURSOR_STALE',
-    409,
-    'CONFLICT',
-    { reason: 'cursor_stale' },
+    'LISTING_CHANGED',
+    412,
+    'PRECONDITION_FAILED',
+    { reason: 'listing_changed' },
     {
-      code: 'cursor-stale',
+      code: 'listing-changed',
       retryable: false,
       message: expect.stringContaining('restart list from the first page'),
     },
@@ -377,7 +377,7 @@ it.each([
   async (code, status, legacyCode, legacyData, relayed) => {
     const f = fixture();
     const message =
-      code === 'CURSOR_STALE'
+      code === 'LISTING_CHANGED'
         ? 'Document access changed. Discard the cursor and restart list from the first page.'
         : code === 'UNAUTHORIZED'
           ? 'Sign in again to manage document access.'

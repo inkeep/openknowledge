@@ -48,7 +48,7 @@ function registryPage(
   listings: readonly SkillSearchResult[],
   { after }: ReturnType<typeof registryCursor>,
   limit: number,
-  errors: PublicApiErrorFactories<'PRECONDITION_FAILED'>,
+  errors: PublicApiErrorFactories<'LISTING_CHANGED'>,
 ) {
   return keyedListPage(
     listings,
@@ -57,7 +57,7 @@ function registryPage(
       limit,
       anchorGone: () => {
         const changed = new KeyedListChangedError();
-        return errors.PRECONDITION_FAILED({ message: changed.message, cause: changed });
+        return errors.LISTING_CHANGED({ message: changed.message, cause: changed });
       },
     },
     {
@@ -124,7 +124,7 @@ export function createSkillRegistryReader(
         readonly limit: number;
         readonly includeTotalCount?: boolean;
       },
-      errors: OperationErrors & PublicApiErrorFactories<'PRECONDITION_FAILED'>,
+      errors: OperationErrors & PublicApiErrorFactories<'LISTING_CHANGED'>,
       signal?: AbortSignal,
     ) =>
       registryOperation(errors, signal, async () => {

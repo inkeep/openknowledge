@@ -75,7 +75,7 @@ describe('page headings resource', () => {
     serve((cursor) => {
       if (cursor !== null) {
         changed = true;
-        return publicApiError(412, 'PRECONDITION_FAILED', 'The document changed.');
+        return publicApiError(412, 'LISTING_CHANGED', 'The document changed.');
       }
       return Response.json(
         changed
@@ -92,7 +92,7 @@ describe('page headings resource', () => {
     serve((cursor) =>
       cursor === null
         ? Response.json({ document: NOTES, items: [heading('Old')], nextCursor: 'next' })
-        : publicApiError(412, 'PRECONDITION_FAILED', 'The document changed.'),
+        : publicApiError(412, 'LISTING_CHANGED', 'The document changed.'),
     );
     await expect(load()).rejects.toMatchObject({ status: 412 });
     expect(cursors).toEqual([null, 'next', null, 'next', null, 'next']);

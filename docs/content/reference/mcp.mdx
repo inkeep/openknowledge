@@ -519,7 +519,7 @@ Before changing a role or share, read the current access. Use the correct `etag`
 - For a direct share, use the `etag` in the recipient's `direct` field. Removing a share can leave inherited access in place.
 - For general access, use the top-level `etag` from `share` with `list`. In a Private brain in a Team workspace, `generalAccess: "workspace"` opens this file to all current and future workspace members. Set `restricted` to clear it. A Team brain still grants workspace access.
 
-If you get `precondition-failed` or `brain-action-stale`, review the latest access before making a change. Restart `list` without a cursor for `cursor-stale`. To remove retained shares on a deleted page, use `includeDeleted: true` and check `direct`.
+If you get `precondition-failed` or `brain-action-stale`, review the latest access before making a change. Restart `list` without a cursor for `listing-changed`. To remove retained shares on a deleted page, use `includeDeleted: true` and check `direct`.
 
 ### Invite someone
 
@@ -540,7 +540,7 @@ Call `shared_with_me` with `list_my_shared` and no brain. Match the shared link'
 | --- | --- |
 | Read metadata or source by ID | Use `get` or `get_content` with `documentId`. |
 | Read by path | Use `lookup` or `lookup_content` with the full `path`. |
-| Read headings | Use `list_headings` with `documentId`. Restart without `cursor` if the page changed. |
+| Read headings | Use `list_headings` with `documentId`. On `listing-changed`, restart without `cursor`. |
 | Edit | Use `write_content` or `find_replace_content` with `documentId`. Send the current `etag` as `ifMatch`. |
 | Undo | Use `undo` with `documentId` and the edit's `sessionId`. Set `steps` to undo more than the last step. |
 

@@ -95,7 +95,7 @@ test('sharing refusal vocabulary is closed and conflict variants are disjoint', 
       DocumentAccessManagementRefusalSchema.safeParse({ reason, retryable: true }).success,
     ).toBe(false);
   }
-  for (const reason of ['stale', 'sharing_conflict', 'cursor_stale']) {
+  for (const reason of ['stale', 'sharing_conflict']) {
     const value = { reason, retryable: reason === 'stale' };
     expect(
       DocumentAccessConflictSchema.options.filter((schema) => schema.safeParse(value).success),

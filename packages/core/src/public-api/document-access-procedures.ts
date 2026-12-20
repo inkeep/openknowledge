@@ -51,7 +51,6 @@ const errors = {
   ...causes(
     'CONCURRENT_OPERATION',
     'SHARING_CONFLICT',
-    'CURSOR_STALE',
     'TEAM_WORKSPACE_REQUIRED',
     'BRAIN_ACCESS_BLOCKED',
   ),
@@ -67,7 +66,7 @@ const readAccessCauses = causes(
 const listErrors = {
   NOT_FOUND: errors.NOT_FOUND,
   ...readAccessCauses,
-  ...causes('CONCURRENT_OPERATION', 'CURSOR_STALE', 'BRAIN_ACCESS_BLOCKED'),
+  ...causes('CONCURRENT_OPERATION', 'LISTING_CHANGED', 'BRAIN_ACCESS_BLOCKED'),
 };
 const getErrors = {
   NOT_FOUND: errors.NOT_FOUND,
@@ -106,7 +105,7 @@ export const listDocumentAccess = procedure(
     pagination: PAGE_PAGINATION,
     mcp: {
       summary:
-        'List who can access a document. For a deleted file, set includeDeleted to true. Only rows with a non-null direct field have a retained share. When an error carries Retry-After, wait and list again. On CURSOR_STALE, restart from the first page.',
+        'List who can access a document. For a deleted file, set includeDeleted to true. Only rows with a non-null direct field have a retained share. When an error carries Retry-After, wait and list again. On listing-changed, restart from the first page.',
     },
   },
 )

@@ -246,7 +246,7 @@ describe('federated API tools', () => {
     const tools = await publishedApiTools();
     const members = tools.find((tool) => tool.name === 'members');
     expect(members?.description).not.toContain('feature_not_active');
-    expect(branch(members, 'list')?.description).toContain('a conflict means the list changed');
+    expect(branch(members, 'list')?.description).toContain('on listing-changed, restart paging');
   });
 
   test('publish a tool as destructive when any of its operations changes existing state, as MCP defines the hint', async () => {

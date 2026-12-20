@@ -1420,7 +1420,7 @@ const listDocumentHeadings = procedure(
     operationId: 'brains_documents_headings_list',
     summary: 'List document headings',
     description:
-      'Lists a Markdown document’s headings and anchor slugs in document order along with metadata. Plain text documents return an empty list. On `412`, restart from the first page.',
+      'Lists a Markdown document’s headings and anchor slugs in document order along with metadata. Plain text documents return an empty list. On `LISTING_CHANGED`, restart from the first page.',
   },
   {
     credentials: 'api-client',
@@ -1439,8 +1439,7 @@ const listDocumentHeadings = procedure(
     ...documentAccessCauses(documentViewPermission),
     ...operationTooLarge,
     NOT_FOUND: { data: NotFoundResourceSchema },
-    PRECONDITION_FAILED: {},
-    ...causes('BRAIN_BUSY'),
+    ...causes('BRAIN_BUSY', 'LISTING_CHANGED'),
   })
   .input(
     z.strictObject({
@@ -1581,7 +1580,7 @@ const tagBase = '/v1/brains/{brainId}/tags';
 const linkIndexAvailability =
   'Results can lag edits. Documents that fail indexing can keep stale links and tags.';
 const unindexedDocumentsPointer = 'See `unindexedDocuments` in `brains_links_backlinks_list`.';
-const linkListRestart = 'On `412`, restart from the first page.';
+const linkListRestart = 'On `LISTING_CHANGED`, restart from the first page.';
 const allHostsLinkIndexRead = (route: PublicApiRoute) =>
   procedure(
     {
@@ -1603,8 +1602,7 @@ const linkIndexListDescription = (description: string, pointer = unindexedDocume
   `${description}\n\n${[linkIndexAvailability, pointer, linkListRestart, PUBLIC_API_HOST_COVERAGE['all-hosts']].filter(Boolean).join(' ')}`;
 const linkIndexListErrors = {
   NOT_FOUND: {},
-  PRECONDITION_FAILED: {},
-  ...causes('DERIVED_INDEX_BUILDING'),
+  ...causes('DERIVED_INDEX_BUILDING', 'LISTING_CHANGED'),
 };
 const allHostsLinkIndexList = ({
   defaultOrder,
@@ -2118,11 +2116,11 @@ export const listBrainMembers = procedure(
     pagination: page,
     mcp: {
       summary:
-        "List who can access a brain, each person by their named role or else the workspace's Editor; accessFrom=workspace lists workspace access, each as Editor; a conflict means the list changed, so restart paging without a cursor",
+        "List who can access a brain, each person by their named role or else the workspace's Editor; accessFrom=workspace lists workspace access, each as Editor; on listing-changed, restart paging without a cursor",
     },
   },
 )
-  .errors({ NOT_FOUND: {}, ...causes('CURSOR_STALE', 'CONCURRENT_OPERATION') })
+  .errors({ NOT_FOUND: {}, ...causes('LISTING_CHANGED', 'CONCURRENT_OPERATION') })
   .input(
     z.strictObject({
       brainId: BrainPathIdSchema,
@@ -2332,7 +2330,7 @@ const listInvitations = procedure(
     },
   },
 )
-  .errors(causes('CURSOR_STALE', 'CONCURRENT_OPERATION'))
+  .errors(causes('CONCURRENT_OPERATION'))
   .input(invitationListInput)
   .output(InvitationPageSchema);
 

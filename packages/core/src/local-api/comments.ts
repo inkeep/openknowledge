@@ -42,7 +42,7 @@ const listLocalMentionCandidates = procedure(
     effect: 'read',
   },
 )
-  .errors(causes('CURSOR_STALE'))
+  .errors(causes('LISTING_CHANGED'))
   .input(
     z.strictObject({
       cursor: CursorSchema,
