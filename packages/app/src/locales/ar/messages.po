@@ -17686,6 +17686,9 @@ msgstr "تعذّر علينا التأكد مما إذا كان هذا الدم�
 msgid "We couldn't create {brainName}. Try again."
 msgstr "تعذّر إنشاء {brainName}. أعد المحاولة."
 
+msgid "We couldn't create your account."
+msgstr "تعذّر إنشاء حسابك."
+
 msgid "We couldn't send a code. Try again."
 msgstr "تعذّر إرسال رمز. أعد المحاولة."
 

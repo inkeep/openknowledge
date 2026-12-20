@@ -17686,6 +17686,9 @@ msgstr "हम पुष्टि नहीं कर सके कि यह �
 msgid "We couldn't create {brainName}. Try again."
 msgstr "{brainName} नहीं बनाया जा सका। फिर कोशिश करें।"
 
+msgid "We couldn't create your account."
+msgstr "हम आपका खाता नहीं बना सके।"
+
 msgid "We couldn't send a code. Try again."
 msgstr "कोड नहीं भेजा जा सका। फिर कोशिश करें।"
 

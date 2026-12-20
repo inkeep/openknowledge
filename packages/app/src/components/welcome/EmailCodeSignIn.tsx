@@ -108,6 +108,8 @@ export function EmailCodeSignIn({
     switch (value.kind) {
       case 'invalid-email':
         return t`Enter a valid email address.`;
+      case 'sign-up-failed':
+        return t`We couldn't create your account.`;
       case 'too-many-codes': {
         const time = new Intl.DateTimeFormat(i18n.locale || undefined, {
           timeStyle: 'short',

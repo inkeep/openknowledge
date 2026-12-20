@@ -17686,6 +17686,9 @@ msgstr "이 브레인이 삭제되었는지 확인할 수 없습니다. 다시 �
 msgid "We couldn't create {brainName}. Try again."
 msgstr "{brainName}을(를) 만들지 못했습니다. 다시 시도하세요."
 
+msgid "We couldn't create your account."
+msgstr "계정을 만들 수 없습니다."
+
 msgid "We couldn't send a code. Try again."
 msgstr "코드를 보낼 수 없습니다. 다시 시도하세요."
 

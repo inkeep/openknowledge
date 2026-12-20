@@ -335,6 +335,7 @@ describe('which answers end the code that was sent', () => {
       ends: true,
     },
     'address-locked': { result: { status: 'address-locked' }, ends: true },
+    'sign-up-failed': { result: { status: 'sign-up-failed' }, ends: true },
     expired: { result: { status: 'expired' }, ends: true },
     'too-many-attempts': { result: { status: 'too-many-attempts' }, ends: true },
     'wrong-code': { result: { status: 'wrong-code' }, ends: false },

@@ -535,6 +535,7 @@ describe('WelcomeApp', () => {
       'Your Microsoft account has no verified email',
     ],
     ['?error=EMAIL_NOT_VERIFIED', 'This account has no verified email address.'],
+    ['?error=SIGN_UP_FAILED&provider=github', "We couldn't create your account."],
     [
       '?error=SIGN_UP_CLOSED&provider=github',
       'New accounts are not open yet. If you were invited, sign in with the email address the invitation was sent to. Otherwise, ask a workspace administrator to invite you.',
@@ -1185,6 +1186,28 @@ describe('WelcomeApp email code', () => {
       otp: '654321',
       callbackURL: resume,
     });
+  });
+
+  test('shows a generic account creation error and clears the used code', async () => {
+    emailCodeServer({
+      verify: () => Response.json({ code: 'SIGN_UP_FAILED' }, { status: 403 }),
+    });
+    visit('?method=email');
+    renderWelcome();
+    await sendCodeTo('ada@example.test');
+    await pasteCode('123456');
+    await userEvent.click(screen.getByTestId('welcome-verify'));
+    const error = await screen.findByTestId('welcome-email-error');
+    expect(error.textContent).toBe("We couldn't create your account.");
+    await waitFor(() => expect(document.activeElement).toBe(error));
+    const address = screen.getByLabelText('Email');
+    expect(address.getAttribute('aria-invalid')).not.toBe('true');
+    await userEvent.fill(address, 'ada@another.test');
+    expect(screen.queryByTestId('welcome-email-error')).toBeNull();
+    await userEvent.click(screen.getByTestId('welcome-send-code'));
+    expect((await screen.findByTestId('welcome-code-sent-to')).textContent).toContain(
+      'ada@another.test',
+    );
   });
 
   test('explains a wrong, expired or exhausted code and resends a new one', async () => {

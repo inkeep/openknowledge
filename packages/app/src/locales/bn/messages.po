@@ -17686,6 +17686,9 @@ msgstr "এই ব্রেইনটি মুছে ফেলা হয়ে�
 msgid "We couldn't create {brainName}. Try again."
 msgstr "{brainName} তৈরি করা যায়নি। আবার চেষ্টা করুন।"
 
+msgid "We couldn't create your account."
+msgstr "আমরা আপনার অ্যাকাউন্ট তৈরি করতে পারিনি।"
+
 msgid "We couldn't send a code. Try again."
 msgstr "কোড পাঠানো যায়নি। আবার চেষ্টা করুন।"
 

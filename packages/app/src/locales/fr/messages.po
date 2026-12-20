@@ -17686,6 +17686,9 @@ msgstr "Nous n’avons pas pu confirmer si ce cerveau a été supprimé. Actuali
 msgid "We couldn't create {brainName}. Try again."
 msgstr "Impossible de créer {brainName}. Réessayez."
 
+msgid "We couldn't create your account."
+msgstr "Nous n’avons pas pu créer votre compte."
+
 msgid "We couldn't send a code. Try again."
 msgstr "Impossible d’envoyer un code. Réessayez."
 

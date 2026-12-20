@@ -17686,6 +17686,9 @@ msgstr "Não conseguimos confirmar se este cérebro foi excluído. Atualize a p�
 msgid "We couldn't create {brainName}. Try again."
 msgstr "Não conseguimos criar {brainName}. Tente de novo."
 
+msgid "We couldn't create your account."
+msgstr "Não foi possível criar sua conta."
+
 msgid "We couldn't send a code. Try again."
 msgstr "Não foi possível enviar um código. Tente de novo."
 

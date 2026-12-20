@@ -228,6 +228,8 @@ export function WelcomeApp() {
         return name === null
           ? t`This account has no verified email address. Use an account with a verified email, or choose another option.`
           : t`Your ${name} account has no verified email address. Verify your email with ${name}, or choose another option.`;
+      case 'sign-up-failed':
+        return t`We couldn't create your account.`;
       case 'sign-up-closed':
         return t`New accounts are not open yet. If you were invited, sign in with the email address the invitation was sent to. Otherwise, ask a workspace administrator to invite you.`;
       case 'provider-unavailable':

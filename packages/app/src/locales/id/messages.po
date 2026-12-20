@@ -17686,6 +17686,9 @@ msgstr "Kami tidak bisa memastikan apakah otak ini sudah dihapus. Muat ulang hal
 msgid "We couldn't create {brainName}. Try again."
 msgstr "Kami tidak dapat membuat {brainName}. Coba lagi."
 
+msgid "We couldn't create your account."
+msgstr "Kami tidak dapat membuat akun Anda."
+
 msgid "We couldn't send a code. Try again."
 msgstr "Kami tidak dapat mengirim kode. Coba lagi."
 

@@ -17688,6 +17688,9 @@ msgstr "Не удалось подтвердить, удалён ли этот �
 msgid "We couldn't create {brainName}. Try again."
 msgstr "Не удалось создать мозг {brainName}. Повторите попытку."
 
+msgid "We couldn't create your account."
+msgstr "Не удалось создать ваш аккаунт."
+
 msgid "We couldn't send a code. Try again."
 msgstr "Не удалось отправить код. Повторите попытку."
 

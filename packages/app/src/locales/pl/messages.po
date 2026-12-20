@@ -17686,6 +17686,9 @@ msgstr "Nie udało się potwierdzić, czy ten mózg został usunięty. Odśwież
 msgid "We couldn't create {brainName}. Try again."
 msgstr "Nie udało się utworzyć {brainName}. Spróbuj ponownie."
 
+msgid "We couldn't create your account."
+msgstr "Nie udało się utworzyć Twojego konta."
+
 msgid "We couldn't send a code. Try again."
 msgstr "Nie udało się wysłać kodu. Spróbuj ponownie."
 

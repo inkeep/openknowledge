@@ -17686,6 +17686,9 @@ msgstr "我們無法確認這個大腦是否已被刪除。請重新整理頁面
 msgid "We couldn't create {brainName}. Try again."
 msgstr "無法建立 {brainName}。請再試一次。"
 
+msgid "We couldn't create your account."
+msgstr "無法建立你的帳號。"
+
 msgid "We couldn't send a code. Try again."
 msgstr "無法傳送驗證碼。請再試一次。"
 

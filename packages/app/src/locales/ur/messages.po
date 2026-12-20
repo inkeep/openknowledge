@@ -17686,6 +17686,9 @@ msgstr "ہم تصدیق نہیں کر سکے کہ یہ دماغ حذف ہوا ی
 msgid "We couldn't create {brainName}. Try again."
 msgstr "{brainName} نہیں بنایا جا سکا۔ دوبارہ کوشش کریں۔"
 
+msgid "We couldn't create your account."
+msgstr "ہم آپ کا اکاؤنٹ نہیں بنا سکے۔"
+
 msgid "We couldn't send a code. Try again."
 msgstr "کوڈ نہیں بھیجا جا سکا۔ دوبارہ کوشش کریں۔"
 

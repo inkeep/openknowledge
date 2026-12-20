@@ -17686,6 +17686,9 @@ msgstr "我们无法确认此大脑是否已被删除。请刷新页面或重新
 msgid "We couldn't create {brainName}. Try again."
 msgstr "无法创建 {brainName}。请重试。"
 
+msgid "We couldn't create your account."
+msgstr "无法创建你的账号。"
+
 msgid "We couldn't send a code. Try again."
 msgstr "无法发送验证码。请重试。"
 

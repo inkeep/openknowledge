@@ -17686,6 +17686,9 @@ msgstr "We couldn't confirm whether this brain was deleted. Refresh the page or 
 msgid "We couldn't create {brainName}. Try again."
 msgstr "We couldn't create {brainName}. Try again."
 
+msgid "We couldn't create your account."
+msgstr "We couldn't create your account."
+
 msgid "We couldn't send a code. Try again."
 msgstr "We couldn't send a code. Try again."
 
