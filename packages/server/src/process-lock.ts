@@ -111,12 +111,14 @@ const LOCK_FILE_FAILURE_ACTIONS: Record<LockFileFailure, string> = {
 
 export class ProcessLockFileError extends Error {
   readonly lockPath: string;
+  readonly failure: LockFileFailure;
   constructor(logPrefix: string, failure: LockFileFailure, lockPath: string, cause: unknown) {
     super(
       `${logPrefix} Could not ${LOCK_FILE_FAILURE_ACTIONS[failure]} at ${lockPath}: ${cause instanceof Error ? cause.message : String(cause)}. ${lockFileRemedy(cause)}`,
       { cause },
     );
     this.name = 'ProcessLockFileError';
+    this.failure = failure;
     this.lockPath = lockPath;
   }
 }
@@ -192,15 +194,28 @@ function parseLockText(text: string): ProcessLockMetadata | null {
 
 export type LockRemoval = 'removed' | 'changed' | 'missing';
 
-export function removeLockIfUnchanged(lockPath: string, assessedText: string): LockRemoval {
+type ConditionalLockRemoval = LockRemoval | { failed: 'read' | 'unlink'; error: unknown };
+
+function removeUnchangedLock(lockPath: string, assessedText: string): ConditionalLockRemoval {
+  let current: string;
   try {
-    if (readFileSync(lockPath, 'utf-8') !== assessedText) return 'changed';
+    current = readFileSync(lockPath, 'utf-8');
+  } catch (error) {
+    return errnoCode(error) === 'ENOENT' ? 'missing' : { failed: 'read', error };
+  }
+  if (current !== assessedText) return 'changed';
+  try {
     unlinkSync(lockPath);
     return 'removed';
-  } catch (err) {
-    if (errnoCode(err) === 'ENOENT') return 'missing';
-    throw err;
+  } catch (error) {
+    return errnoCode(error) === 'ENOENT' ? 'missing' : { failed: 'unlink', error };
   }
+}
+
+export function removeLockIfUnchanged(lockPath: string, assessedText: string): LockRemoval {
+  const removal = removeUnchangedLock(lockPath, assessedText);
+  if (typeof removal === 'string') return removal;
+  throw removal.error;
 }
 
 const WIN32_TRANSIENT_LOCK_FILE_CODES = new Set(['EBUSY', 'EPERM', 'EACCES']);
@@ -309,12 +324,9 @@ export function acquireProcessLock(opts: {
     text: string,
     attempt: number,
   ): ProcessLockFileError | undefined => {
-    try {
-      removeLockIfUnchanged(lockPath, text);
-      return undefined;
-    } catch (err) {
-      return keepTransientFailure(kind, err, attempt);
-    }
+    const removal = removeUnchangedLock(lockPath, text);
+    if (typeof removal === 'string') return undefined;
+    return keepTransientFailure(removal.failed === 'read' ? 'read' : kind, removal.error, attempt);
   };
   const removeDanglingLink = (attempt: number): ProcessLockFileError | undefined => {
     try {

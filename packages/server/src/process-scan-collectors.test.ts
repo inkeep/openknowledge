@@ -1,4 +1,12 @@
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { brainLockDir, brainStateFoldersDir } from '@inkeep/openknowledge-core/brain-discovery';
@@ -12,6 +20,10 @@ const { spawnSync, spawn, execFileSync } = vi.hoisted(() => ({
 }));
 
 vi.mock('node:child_process', () => ({ spawnSync, spawn, execFileSync }));
+vi.mock('node:fs', async (importOriginal) => {
+  const fs = await importOriginal<typeof import('node:fs')>();
+  return { ...fs, lstatSync: vi.fn(fs.lstatSync) };
+});
 
 import {
   fakeChildProcess,
@@ -21,6 +33,8 @@ import { discoverLockDirs, findOkProcessPids, scanLockProcesses } from './proces
 
 const originalPlatform = process.platform;
 const fixturePid = 24680;
+const uid = 501;
+const originalGetuid = Object.getOwnPropertyDescriptor(process, 'getuid');
 const listenerHeader = 'COMMAND PID USER FD TYPE DEVICE SIZE/OFF NODE NAME\n';
 const nodeDefaultMaxBuffer = 1024 * 1024;
 let directory: string;
@@ -57,7 +71,7 @@ function provideOutput(read: (program: string, args: string[]) => Output) {
 }
 
 function emptyOutput(program: string): Output {
-  if (program === 'ps') return { stdout: ['PID COMMAND\n'] };
+  if (program === 'ps') return { stdout: ['1 0 0 /sbin/init\n'] };
   if (program === 'lsof' || program === 'pgrep') return { stdout: [], status: 1 };
   throw new Error(`Unexpected subprocess: ${program}`);
 }
@@ -77,11 +91,15 @@ beforeEach(() => {
   spawnSync.mockReset();
   execFileSync.mockReset().mockReturnValue('S\n');
   provideOutput(emptyOutput);
+  Object.defineProperty(process, 'getuid', { value: () => uid, configurable: true });
 });
 
 afterEach(() => {
+  if (originalGetuid) Object.defineProperty(process, 'getuid', originalGetuid);
+  else Reflect.deleteProperty(process, 'getuid');
   Object.defineProperty(process, 'platform', { value: originalPlatform });
   vi.restoreAllMocks();
+  vi.mocked(lstatSync).mockReset();
   rmSync(directory, { recursive: true, force: true });
 });
 
@@ -108,9 +126,8 @@ describe('process listing producers', () => {
           : '/opt/open-knowledge-server --fixture-control=notes';
       return {
         stdout: [
-          'PID COMMAND\n',
-          `13579 ${control}\n`,
-          `${fixturePid} ${fullCommand ? command : 'node'}\n`,
+          `13579 1 ${uid} ${control}\n`,
+          `${fixturePid} 1 ${uid} ${fullCommand ? command : 'node'}\n`,
         ],
       };
     });
@@ -123,7 +140,7 @@ describe('process listing producers', () => {
 
   it('retains trailing command arguments with procps ps under a narrow display width', async () => {
     const displayWidth = 20;
-    const row = `${fixturePid} node /srv/fixture.cjs --ok-lock-dir-b64=${Buffer.from(lockDir).toString('base64url')}`;
+    const row = `${fixturePid} 1 ${uid} node /srv/fixture.cjs --ok-lock-dir-b64=${Buffer.from(lockDir).toString('base64url')}`;
     provideOutput((program, args) => {
       if (program !== 'ps') return emptyOutput(program);
       const format = args[args.indexOf('-o') + 1] ?? '';
@@ -134,10 +151,34 @@ describe('process listing producers', () => {
           stderr: 'error: unknown user-defined format specifier "cmdline"\n',
         };
       const wide = args.includes('-ww') || args.filter((arg) => arg === '-w').length === 2;
-      return { stdout: ['PID COMMAND\n', `${wide ? row : row.slice(0, displayWidth)}\n`] };
+      return { stdout: [`${wide ? row : row.slice(0, displayWidth)}\n`] };
     });
 
     expect(await findOkProcessPids()).toEqual([fixturePid]);
+    expect(await scanLockProcesses()).toEqual({
+      candidates: [{ lockDir, pid: fixturePid, source: 'lock-dir-argument' }],
+      unavailable: [],
+    });
+  });
+
+  it('discovers the current user process when procps prints a large uid as a signed number', async () => {
+    vi.spyOn(process, 'getuid').mockReturnValue(3_000_000_000);
+    const command = `node /srv/fixture.cjs --ok-lock-dir-b64=${Buffer.from(lockDir).toString('base64url')}`;
+    provideOutput((program, args) => {
+      if (program !== 'ps') return emptyOutput(program);
+      const format = args[args.indexOf('-o') + 1] ?? '';
+      if (format.includes('cmdline'))
+        return {
+          stdout: [],
+          status: 1,
+          stderr: 'error: unknown user-defined format specifier "cmdline"\n',
+        };
+      const reported = format.includes('args') ? command : 'node';
+      return {
+        stdout: [`13579 1 -1294967295 ${reported}\n`, `${fixturePid} 1 -1294967296 ${reported}\n`],
+      };
+    });
+
     expect(await scanLockProcesses()).toEqual({
       candidates: [{ lockDir, pid: fixturePid, source: 'lock-dir-argument' }],
       unavailable: [],
@@ -245,7 +286,15 @@ describe('BusyBox process listing', () => {
         exe: '/usr/local/bin/node',
         cmdline: `node /srv/fixture.cjs --ok-lock-dir-b64=${Buffer.from(lockDir).toString('base64url')}`,
       };
-      provideBusyBox([shell, ordinary, lookalike, marked], reject);
+      const other = { ...marked, pid: 24681 };
+      const owned = lstatSync(directory);
+      owned.uid = uid;
+      const foreign = lstatSync(directory);
+      foreign.uid = uid + 1;
+      vi.mocked(lstatSync).mockImplementation((path) =>
+        path === `/proc/${other.pid}` ? foreign : owned,
+      );
+      provideBusyBox([shell, ordinary, lookalike, marked, other], reject);
 
       expect(await findOkProcessPids()).toEqual([fixturePid]);
       expect(await discoverLockDirs()).toEqual([lockDir]);
@@ -275,9 +324,9 @@ describe('process format failures', () => {
   it('does not change command formats after an incomplete process table', async () => {
     provideOutput((program, args) => {
       if (program !== 'ps') return emptyOutput(program);
-      if (args.includes('pid,cmdline'))
-        return { stdout: ['PID CMDLINE\n'], status: 1, stderr: 'process table unreadable\n' };
-      return { stdout: ['PID ARGS\n13579 open-knowledge-server --fixture-control=notes\n'] };
+      if (args.some((arg) => arg.includes('cmdline')))
+        return { stdout: ['1 0 0 /sbin/init\n'], status: 1, stderr: 'process table unreadable\n' };
+      return { stdout: [`13579 1 ${uid} open-knowledge-server --fixture-control=notes\n`] };
     });
 
     expect(await findOkProcessPids()).toEqual([]);
@@ -344,7 +393,7 @@ describe('process listing diagnostics', () => {
     spawn.mockImplementation(() =>
       fakeChildProcess({
         stdout: (async function* () {
-          yield `PID COMMAND\n${fixturePid} node --ok-project-path=${brain}\n`;
+          yield `${fixturePid} 1 ${uid} node --ok-project-path=${brain}\n`;
           throw Object.assign(new Error('output read failed'), { code: 'EIO' });
         })(),
       }),
@@ -361,7 +410,7 @@ describe('process listing diagnostics', () => {
   it('retains the ps exit status when enumeration fails', async () => {
     provideOutput((program) =>
       program === 'ps'
-        ? { stdout: ['PID COMMAND\n'], status: 7, stderr: 'ps: process data unavailable\n' }
+        ? { stdout: ['1 0 0 /sbin/init\n'], status: 7, stderr: 'ps: process data unavailable\n' }
         : emptyOutput(program),
     );
 
@@ -392,7 +441,7 @@ describe('process listing diagnostics', () => {
   it('retains the ps termination signal when enumeration stops', async () => {
     provideOutput((program) =>
       program === 'ps'
-        ? { stdout: ['PID COMMAND\n'], status: null, signal: 'SIGTERM' }
+        ? { stdout: ['1 0 0 /sbin/init\n'], status: null, signal: 'SIGTERM' }
         : emptyOutput(program),
     );
 

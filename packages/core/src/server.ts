@@ -443,6 +443,7 @@ export {
 export {
   assessProcessIdentity,
   type ClassifyLockHolderOptions,
+  cachedHolderStart,
   createRecentProcessStartReader,
   type LockHolderAssessment,
   type LockHolderIdentity,

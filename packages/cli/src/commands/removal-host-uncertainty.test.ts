@@ -110,8 +110,8 @@ describe.skipIf(process.platform === 'win32')(
           escapedSpawns.push(`${args[0]} ${args[1]?.join(' ')}`);
           throw new Error(`unplanned ${args[0]} spawn`);
         }
-        const rows = plan.processes.map((p) => `${p.pid} ${p.command}`);
-        const output = processListing ? `  PID COMMAND\n${rows.join('\n')}\n` : LSOF_HEADER;
+        const rows = plan.processes.map((p) => `${p.pid} 1 ${process.getuid?.()} ${p.command}`);
+        const output = processListing ? `1 0 0 /sbin/init\n${rows.join('\n')}\n` : LSOF_HEADER;
         const child = Object.assign(new EventEmitter(), {
           stdout: Readable.from([output]),
           stderr: Readable.from([]),

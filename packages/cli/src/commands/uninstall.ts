@@ -17,6 +17,8 @@ import {
   LOCAL_BRAINS_FOLDER,
 } from '@inkeep/openknowledge-core/brain-discovery';
 import { type DesktopOwner, desktopOwner } from '@inkeep/openknowledge-core/constants/product';
+import { cachedHolderStart } from '@inkeep/openknowledge-core/server';
+import { boundedErrnoCode } from '@inkeep/openknowledge-core/util/cause-code';
 import {
   brainDirOfLockDir,
   findEnclosingBrainRoot,
@@ -45,14 +47,19 @@ import { confirmDestructive } from '../ui/confirm.ts';
 import { escapeDisplayPath } from '../utils/escape-display-path.ts';
 import { type DiscoverLockDirsOptions, discoverLockDirs } from '../utils/process-scan.ts';
 import { desktopProductsVisibleTo, runningDesktopProduct } from './desktop-dispatch.ts';
+import { inspectLock } from './lock-state.ts';
 import { addRetiredOption } from './previous-option-names.ts';
 import {
   buildUninstallPlan,
+  type CleanupFolder,
   describeAttachedClients,
   folderCleanupOps,
+  inspectionFailure,
   type RemovalOp,
   type RunRemovalDeps,
   runRemoval,
+  sameCleanupFolder,
+  selectCleanupFolder,
   sharedHomeEntriesList,
 } from './removal-plan.ts';
 import {
@@ -263,20 +270,30 @@ function formatInstallInstructions(
 
 interface BrainCandidate {
   path: string;
-  running: boolean;
+  serverHint?: 'stale lock' | 'possible server';
   current: boolean;
 }
 
-function inspectionFailure(inspection: { path: string; code: string }): string {
-  return `Could not inspect ${escapeDisplayPath(inspection.path)} (${inspection.code}). Check the folder path and permissions, then try again.`;
+interface UnresolvedRecentBrain {
+  folderPath: string;
+  failure: string;
 }
 
-function isCleanupCandidate(dir: string, home: string): boolean {
+type RecentBrain = CleanupFolder | UnresolvedRecentBrain;
+
+function cleanupCandidate(dir: string, home: string): RecentBrain | undefined {
   const inspection = inspectBrainForCleanup(dir, home);
-  if (inspection.kind === 'unreadable') {
-    process.stderr.write(`${warning(inspectionFailure(inspection))}\n`);
+  if (inspection.kind === 'unreadable')
+    return { folderPath: dir, failure: inspectionFailure(inspection) };
+  if (inspection.kind !== 'eligible') return undefined;
+  try {
+    return selectCleanupFolder(dir, home);
+  } catch (error) {
+    return {
+      folderPath: dir,
+      failure: inspectionFailure({ path: dir, code: boundedErrnoCode(error) ?? 'UNKNOWN' }),
+    };
   }
-  return inspection.kind === 'eligible';
 }
 
 export interface ResolveRecentBrainsInput {
@@ -294,7 +311,7 @@ export interface ResolveRecentBrainsInput {
   findRoot?: typeof findEnclosingBrainRoot;
 }
 
-export async function resolveRecentBrains(input: ResolveRecentBrainsInput): Promise<string[]> {
+export async function resolveRecentBrains(input: ResolveRecentBrainsInput): Promise<RecentBrain[]> {
   const findRoot = input.findRoot ?? findEnclosingBrainRoot;
   const readRecents = input.readRecents ?? readDesktopRecentBrains;
 
@@ -305,42 +322,49 @@ export async function resolveRecentBrains(input: ResolveRecentBrainsInput): Prom
     env: input.env,
   });
 
-  const recentPaths = new Set<string>();
-  for (const p of readRecents(userDataDir)) recentPaths.add(resolve(p.path));
-  const runningRoots = new Set(input.lockDirs.map(brainDirOfLockDir));
-  for (const r of runningRoots) recentPaths.add(r);
-  if (currentRoot) recentPaths.delete(currentRoot);
-
-  const candidates: BrainCandidate[] = [];
-  if (currentRoot && isCleanupCandidate(currentRoot, input.home)) {
-    candidates.push({ path: currentRoot, running: runningRoots.has(currentRoot), current: true });
+  const locksByRoot = Map.groupBy(input.lockDirs, brainDirOfLockDir);
+  const paths = new Set<string>();
+  if (currentRoot) paths.add(currentRoot);
+  for (const p of readRecents(userDataDir)) paths.add(resolve(p.path));
+  for (const root of locksByRoot.keys()) paths.add(root);
+  const candidates = [...paths].flatMap((path) => cleanupCandidate(path, input.home) ?? []);
+  if (input.allBrains) return candidates;
+  const offered: CleanupFolder[] = [];
+  for (const candidate of candidates) {
+    if ('failure' in candidate) process.stderr.write(`${warning(candidate.failure)}\n`);
+    else offered.push(candidate);
   }
-  for (const p of recentPaths) {
-    if (!isCleanupCandidate(p, input.home)) continue;
-    candidates.push({ path: p, running: runningRoots.has(p), current: false });
-  }
-  if (candidates.length === 0) return [];
-
-  if (input.allBrains) return candidates.map((c) => c.path);
-  if (input.yes) return [];
-  if (input.dryRun) return [];
-  const tty = input.isTTY ?? process.stdout.isTTY;
-  if (!tty) return [];
+  if (offered.length === 0) return [];
+  if (input.yes || input.dryRun || !(input.isTTY ?? process.stdout.isTTY)) return [];
   const prompt = input.promptFn ?? defaultBrainCheckbox;
-  return prompt(candidates);
+  const chosen = await prompt(
+    offered.map(({ folderPath: path }): BrainCandidate => {
+      const current = path === currentRoot;
+      const locks = locksByRoot.get(path);
+      if (!locks) return { path, current };
+      const stale = locks.every((lockDir) => {
+        const { status } = inspectLock(lockDir, 'server', {
+          readProcessStart: input.platform === 'darwin' ? cachedHolderStart : undefined,
+        });
+        return status === 'dead-pid' || status === 'reused-pid';
+      });
+      return { path, current, serverHint: stale ? 'stale lock' : 'possible server' };
+    }),
+  );
+  return offered.filter(({ folderPath }) => chosen.includes(folderPath));
 }
 
 async function defaultBrainCheckbox(candidates: BrainCandidate[]): Promise<string[]> {
   return checkbox({
     message:
       `Also remove ${removalAppName(currentDesktopProduct())} from these brains? (Space to toggle, none selected by default)\n` +
-      '  This stops the server and removes this edition’s brain ID for each selected folder. Other editions keep their IDs.\n' +
+      '  For each selected folder, cleanup tries to stop this edition’s server before removing its brain ID. Other editions keep their IDs.\n' +
       `  Cleanup removes ${OPENKNOWLEDGE_DIR}/ unless it holds another edition’s ID. It also removes editor MCP entries and pre-upgrade history (.git/ok/).\n` +
       `  Your Markdown notes are kept. To set up a folder again, run \`${currentSetUpCommand()}\` there.\n`,
     required: false,
     theme: { icon: { checked: '[x]', unchecked: '[ ]' } },
     choices: candidates.map((c) => ({
-      name: `${c.path}${c.current ? '  (current)' : ''}${c.running ? '  (running — will be stopped)' : ''}`,
+      name: `${c.path}${c.current ? '  (current)' : ''}${c.serverHint ? `  (${c.serverHint})` : ''}`,
       value: c.path,
       checked: false,
     })),
@@ -419,58 +443,94 @@ export async function runUninstall(opts: UninstallOptions = {}): Promise<Uninsta
   const resolveRecents = opts.deps?.resolveRecentBrains ?? resolveRecentBrains;
   const detectInstall = opts.deps?.detectInstallMethods ?? detectInstallMethods;
 
-  const explicitRoots = new Set<string>();
+  const explicitRoots = new Map<string, CleanupFolder>();
   const refusals: RemovalOp[] = [];
-  for (const path of opts.brainPaths ?? []) {
-    const root = resolve(cwd, path);
-    const inspection = path.trim()
-      ? inspectBrainForCleanup(root, home)
-      : { kind: 'invalid' as const };
-    if (inspection.kind === 'eligible') {
-      explicitRoots.add(root);
-      continue;
-    }
-    const folderPath = path.trim() ? root : '(empty path)';
+  const refuse = (folderPath: string, label: string) => {
     refusals.push({
       kind: 'refuse-folder',
       group: 'Invalid folder selection',
       folderPath,
       requiresStoppedServers: [],
-      label:
-        inspection.kind === 'unreadable'
-          ? inspectionFailure(inspection)
-          : inspection.kind === 'home'
-            ? 'Refusing to clean your home directory.'
-            : `No ${appName} brain found at ${escapeDisplayPath(folderPath)}.`,
+      label,
     });
-  }
-  const partial = refusals.length > 0;
-  if (partial && !explicitRoots.size) {
+  };
+  const collectSelection = (
+    rawPath: string,
+    target: Map<string, CleanupFolder>,
+    shown?: CleanupFolder,
+  ) => {
+    const root = resolve(cwd, rawPath);
+    const inspection = rawPath.trim()
+      ? inspectBrainForCleanup(root, home)
+      : { kind: 'invalid' as const };
+    if (inspection.kind === 'eligible') {
+      let selection: CleanupFolder;
+      try {
+        selection = selectCleanupFolder(root, home);
+      } catch (error) {
+        refuse(root, inspectionFailure({ path: root, code: boundedErrnoCode(error) ?? 'UNKNOWN' }));
+        return;
+      }
+      if (shown !== undefined && !sameCleanupFolder(selection, shown)) {
+        refuse(
+          root,
+          `${escapeDisplayPath(root)} changed while you were choosing folders. Check where it points and run uninstall again.`,
+        );
+        return;
+      }
+      target.set(root, selection);
+      return;
+    }
+    const folderPath = rawPath.trim() ? root : '(empty path)';
+    refuse(
+      folderPath,
+      inspection.kind === 'unreadable'
+        ? inspectionFailure(inspection)
+        : inspection.kind === 'home'
+          ? 'Refusing to clean your home directory.'
+          : `No ${appName} brain found at ${escapeDisplayPath(folderPath)}.`,
+    );
+  };
+  const refuseEverySelection = (): UninstallResult => {
     const message = `${refusals.map((op) => op.label).join(' ')} Global cleanup skipped.`;
     return {
       status: 'failed',
       exitCode: 64,
       message: opts.json ? JSON.stringify({ type: 'error', message }) : errorColor(message),
     };
-  }
-  const discoveredLocks = partial ? [] : await discoverLocks({ home });
+  };
+  for (const path of opts.brainPaths ?? []) collectSelection(path, explicitRoots);
+  const partialExplicit = refusals.length > 0;
+  if (partialExplicit && !explicitRoots.size) return refuseEverySelection();
+  const discoveredLocks = partialExplicit ? [] : await discoverLocks({ home });
   const lockDirs = discoveredLocks.filter(
     (lockDir) => !lockOwnedByOtherChannel(lockDir, selfOwner),
   );
   const marker = readPathInstallMarker(home, undefined, platform, env);
-  const selectedBrainRoots = explicitRoots.size
-    ? [...explicitRoots]
-    : await resolveRecents({
-        home,
-        platform,
-        env,
-        cwd,
-        lockDirs,
-        yes: opts.yes,
-        allBrains: opts.allBrains,
-        dryRun: opts.dryRun,
-        isTTY: opts.isTTY,
-      });
+  let selectedBrainRoots: CleanupFolder[];
+  if (explicitRoots.size) {
+    selectedBrainRoots = [...explicitRoots.values()];
+  } else {
+    const picked = await resolveRecents({
+      home,
+      platform,
+      env,
+      cwd,
+      lockDirs,
+      yes: opts.yes,
+      allBrains: opts.allBrains,
+      dryRun: opts.dryRun,
+      isTTY: opts.isTTY,
+    });
+    const verifiedPicked = new Map<string, CleanupFolder>();
+    for (const shown of picked) {
+      if ('failure' in shown) refuse(shown.folderPath, shown.failure);
+      else collectSelection(shown.folderPath, verifiedPicked, shown);
+    }
+    selectedBrainRoots = [...verifiedPicked.values()];
+  }
+  const partial = refusals.length > 0;
+  if (partial && selectedBrainRoots.length === 0) return refuseEverySelection();
 
   const plan = partial
     ? { ops: [...refusals, ...selectedBrainRoots.flatMap((root) => folderCleanupOps(root, home))] }

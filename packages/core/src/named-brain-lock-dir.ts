@@ -38,9 +38,12 @@ export function brainStateFoldersDir(home: string = homedir()): string {
   );
 }
 
-function folderStateRoot(folder: string, home: string): string | undefined {
+function folderStateRoot(
+  folder: string,
+  home: string,
+  real = canonicalPath(folder),
+): string | undefined {
   if (isEphemeralBrainDir(folder)) return undefined;
-  const real = canonicalPath(folder);
   const realHome = canonicalPath(home);
   if (real === realHome) return undefined;
   if (real.split(sep).some((name) => internalHomeId(name))) return folder;
@@ -55,6 +58,11 @@ function folderStateRoot(folder: string, home: string): string | undefined {
 
 export function brainStateRoot(folder: string, home: string = homedir()): string {
   return folderStateRoot(folder, home) ?? folder;
+}
+
+export function brainStateRootOfLiteralPath(folder: string, home: string = homedir()): string {
+  const literal = resolve(folder);
+  return folderStateRoot(literal, home, literal) ?? literal;
 }
 
 export function hasExternalBrainState(folder: string, home: string = homedir()): boolean {

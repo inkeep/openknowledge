@@ -1,6 +1,6 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs';
 import { hostname, tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import {
   type ProcessLockMetadata,
   resolveLockDir,
@@ -67,6 +67,49 @@ describe('server-lock check', () => {
     const result = await def.run({ cwd });
     expect(result.status).toBe('pass');
     expect(result.summary).toContain('no server holding the lock');
+  });
+
+  test.each([
+    { at: 'the external state root', entry: '' },
+    { at: '.openknowledge', entry: '.openknowledge' },
+    { at: '.openknowledge/local', entry: join('.openknowledge', 'local') },
+  ])('fails when a dangling link stands at $at', async ({ entry }) => {
+    const cwd = makeBrain();
+    const lockDir = resolveLockDir(cwd);
+    const stateRoot = dirname(dirname(lockDir));
+    tmpDirs.push(stateRoot);
+    const link = join(stateRoot, entry);
+    mkdirSync(dirname(link), { recursive: true });
+    symlinkSync(`${link}-missing`, link, process.platform === 'win32' ? 'junction' : 'dir');
+
+    const result = await makeServerLockCheck().run({ cwd });
+
+    expect(result).toMatchObject({
+      status: 'fail',
+      summary: `server.lock directory obstructed at ${link}`,
+    });
+    expect(result.remediation).toContain(
+      `move the file or link at ${link} aside, leaving any link target where it is`,
+    );
+  });
+
+  test('distinguishes an obstructed lock directory from an unreadable lock file', async () => {
+    const cwd = makeBrainWithLockDir();
+    const def = makeServerLockCheck({
+      inspect: (): LockState => ({
+        status: 'read-error',
+        lockPath: '/brain/.openknowledge/local/server.lock',
+        code: 'ENOTDIR',
+        obstruction: '/brain/.openknowledge/local',
+        error: 'Expected a folder at /brain/.openknowledge/local',
+      }),
+    });
+    const result = await def.run({ cwd });
+    expect(result.status).toBe('fail');
+    expect(result.summary).toContain('directory obstructed at /brain/.openknowledge/local');
+    expect(result.remediation).toContain(
+      'move the file or link at /brain/.openknowledge/local aside, leaving any link target where it is',
+    );
   });
 
   test('fails when a live server holds the lock', async () => {

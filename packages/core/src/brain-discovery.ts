@@ -46,6 +46,7 @@ export {
   brainStateFolderRecordPath,
   brainStateFoldersDir,
   brainStateRoot,
+  brainStateRootOfLiteralPath,
   EPHEMERAL_BRAIN_DIR_PREFIX,
   folderOfBrainState,
   hasExternalBrainState,

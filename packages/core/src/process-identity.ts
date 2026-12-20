@@ -393,13 +393,14 @@ export function createRecentProcessStartReader(options: RecentProcessStartReader
   const now = options.now ?? (() => performance.now());
   const failedReadHoldMs = Math.max(options.maxAgeMs, PS_PROCESS_START_QUERY_TIMEOUT_MS);
   const recent = new Map<number, { expiresAtMs: number; start: ProcessStart | null }>();
-  return (pid: number, read: ProcessStartReader = defaultRead) => {
+  return (pid: number, read: ProcessStartReader | null = defaultRead) => {
     const at = now();
     for (const [cachedPid, entry] of recent) {
       if (at >= entry.expiresAtMs) recent.delete(cachedPid);
     }
     const cached = recent.get(pid);
     if (cached !== undefined) return cached.start;
+    if (read === null) return null;
     const start = read(pid);
     const holdMs = start === null ? failedReadHoldMs : options.maxAgeMs;
     recent.set(pid, { expiresAtMs: now() + holdMs, start });
@@ -408,6 +409,10 @@ export function createRecentProcessStartReader(options: RecentProcessStartReader
 }
 
 const readRecentHolderStart = createRecentProcessStartReader({ maxAgeMs: 1_000 });
+
+export function cachedHolderStart(pid: number): ProcessStart | null {
+  return readRecentHolderStart(pid, null);
+}
 
 export function assessProcessIdentity(
   lock: LockHolderIdentity,

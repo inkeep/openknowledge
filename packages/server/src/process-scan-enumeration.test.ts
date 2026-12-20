@@ -17,7 +17,9 @@ const originalPlatform = process.platform;
 const fixturePid = 24680;
 const lockDir = resolve('/missing/notes-é/.openknowledge/local');
 const command = `node --ok-lock-dir-b64=${Buffer.from(lockDir).toString('base64url')}`;
-const row = `${fixturePid} ${command}`;
+const uid = 501;
+const originalGetuid = Object.getOwnPropertyDescriptor(process, 'getuid');
+const row = `${fixturePid} 1 ${uid} ${command}`;
 const enobufs = Object.assign(new Error('output exceeds the buffered reader'), { code: 'ENOBUFS' });
 const unavailable = Object.assign(new Error('command not found'), { code: 'ENOENT' });
 
@@ -50,9 +52,12 @@ beforeEach(() => {
   });
   execFileSync.mockReset().mockReturnValue('S\n');
   vi.spyOn(process, 'kill').mockReturnValue(true);
+  Object.defineProperty(process, 'getuid', { value: () => uid, configurable: true });
 });
 
 afterEach(() => {
+  if (originalGetuid) Object.defineProperty(process, 'getuid', originalGetuid);
+  else Reflect.deleteProperty(process, 'getuid');
   Object.defineProperty(process, 'platform', { value: originalPlatform });
   vi.restoreAllMocks();
 });
@@ -60,14 +65,14 @@ afterEach(() => {
 describe('process enumeration', () => {
   it.each(['darwin', 'linux'] as const)('discovers matching commands on %s', async (platform) => {
     Object.defineProperty(process, 'platform', { value: platform });
-    const readSync = providePsOutput(['PID COMMAND\n', `${row}\n`]);
+    const readSync = providePsOutput([`${row}\n`]);
     spawnSync.mockImplementation((program: string, args: string[]) => {
       if (program !== 'pgrep') return readSync(program);
       const fullCommand =
         args.includes('-f') &&
         args.includes('-a') &&
         (platform !== 'darwin' || args.includes('-l'));
-      return { status: 0, stdout: fullCommand ? `${row}\n` : `${fixturePid}\n` };
+      return { status: 0, stdout: fullCommand ? `${fixturePid} ${command}\n` : `${fixturePid}\n` };
     });
 
     expect(await findOkProcessPids()).toEqual([fixturePid]);
@@ -76,7 +81,7 @@ describe('process enumeration', () => {
   it.each(['missing pgrep', 'PID-only pgrep', 'buffered pgrep overflow'])(
     'discovers marked processes after an oversized listing with %s',
     async (mode) => {
-      const unrelated = ' 12345 /usr/bin/unrelated-service\n';
+      const unrelated = ' 12345 1 0 /usr/bin/unrelated-service\n';
       const nodeDefaultMaxBuffer = 1024 * 1024;
       const repeats = Math.ceil(nodeDefaultMaxBuffer / Buffer.byteLength(unrelated));
       spawnSync.mockImplementation((program: string) => {
@@ -91,7 +96,6 @@ describe('process enumeration', () => {
       providePsStream(() =>
         fakeChildProcess({
           stdout: (function* () {
-            yield 'PID COMMAND\n';
             for (let index = 0; index < repeats; index++) yield unrelated;
             yield row;
           })(),
@@ -108,7 +112,7 @@ describe('process enumeration', () => {
   it('retains brain paths split across byte chunks and an unterminated final row', async () => {
     const brain = resolve('/missing/notes-é');
     const output = Buffer.from(
-      `PID COMMAND\n12345 /usr/bin/unrelated-service\n${fixturePid} node --ok-project-path=${brain}`,
+      `12345 1 0 /usr/bin/unrelated-service\n${fixturePid} 1 ${uid} node --ok-project-path=${brain}`,
     );
     providePsOutput(Array.from(output, (byte) => Buffer.from([byte])));
 
@@ -125,7 +129,10 @@ describe('process enumeration', () => {
   });
 
   it('keeps carriage returns inside a process command', async () => {
-    providePsOutput(['PID COMMAND\n12345 unrelated\r97531 open-knowledge-server notes\n', row]);
+    providePsOutput([
+      `12345 1 ${uid} unrelated\r97531 1 ${uid} open-knowledge-server notes\n`,
+      row,
+    ]);
 
     expect(await scanLockProcesses()).toEqual({
       candidates: [{ lockDir, pid: fixturePid, source: 'lock-dir-argument' }],
@@ -134,7 +141,7 @@ describe('process enumeration', () => {
   });
 
   it.each([1, null])('discards an incomplete listing with exit status %s', async (code) => {
-    providePsOutput(['PID COMMAND\n', row], code);
+    providePsOutput([row], code);
 
     expect(await scanLockProcesses()).toEqual({
       candidates: [],
@@ -146,8 +153,7 @@ describe('process enumeration', () => {
   it('keeps multiline command text within its owning process', async () => {
     Object.defineProperty(process, 'platform', { value: 'darwin' });
     const readSync = providePsOutput([
-      'PID COMMAND\n',
-      '13579 unrelated\\01297531 open-knowledge-server notes\n',
+      `13579 1 ${uid} unrelated\\01297531 1 ${uid} open-knowledge-server notes\n`,
       `${row}\n`,
     ]);
     spawnSync.mockImplementation((program: string, args: string[]) => {
@@ -155,7 +161,7 @@ describe('process enumeration', () => {
       return {
         status: 0,
         stdout: args.includes('-l')
-          ? `13579 unrelated\n97531 open-knowledge-server notes\n${row}\n`
+          ? `13579 unrelated\n97531 open-knowledge-server notes\n${fixturePid} ${command}\n`
           : `13579\n${fixturePid}\n`,
       };
     });
@@ -171,12 +177,11 @@ describe('process enumeration', () => {
     const brain = resolve('/missing/dev-project');
     const devPid = 13579;
     const readSync = providePsOutput([
-      'PID COMMAND\n',
       `${row}\n`,
-      `${devPid} /usr/local/bin/bun run dev\n`,
+      `${devPid} 1 ${uid} /usr/local/bin/bun run dev\n`,
     ]);
     spawnSync.mockImplementation((program: string, args: string[]) => {
-      if (program === 'pgrep') return { status: 0, stdout: `${row}\n` };
+      if (program === 'pgrep') return { status: 0, stdout: `${fixturePid} ${command}\n` };
       if (program === 'lsof' && args.includes('cwd'))
         return { status: 0, stdout: `p${devPid}\nn${brain}\n` };
       return readSync(program);
@@ -193,8 +198,8 @@ describe('process enumeration', () => {
 
   it('retains trailing command arguments under a narrow Linux display width', async () => {
     Object.defineProperty(process, 'platform', { value: 'linux' });
-    const narrow = `PID COMMAND\n${fixturePid} /usr/local/node`;
-    const complete = `PID COMMAND\n${row}`;
+    const narrow = `${fixturePid} 1 ${uid} /usr/local/node`;
+    const complete = row;
     const outputFor = (args: string[]) =>
       args.includes('-ww') || args.filter((arg) => arg === '-w').length === 2 ? complete : narrow;
     providePsStream((args) => fakeChildProcess({ stdout: [outputFor(args)] }));
@@ -213,7 +218,7 @@ describe('process enumeration', () => {
   it('retains existing candidate discovery with Windows Unix tools', async () => {
     Object.defineProperty(process, 'platform', { value: 'win32' });
     spawnSync.mockImplementation((program: string) => {
-      if (program === 'pgrep') return { status: 0, stdout: `${row}\n` };
+      if (program === 'pgrep') return { status: 0, stdout: `${fixturePid} ${command}\n` };
       if (program === 'lsof') return { status: 1, stdout: '', stderr: '' };
       return { status: null, error: unavailable };
     });
@@ -227,13 +232,13 @@ describe('process enumeration', () => {
   it('reports a listing read failure even after receiving a matching row', async () => {
     const readError = Object.assign(new Error('could not read output'), { code: 'EIO' });
     spawnSync.mockImplementation((program: string) => {
-      if (program === 'ps') return { status: 0, stdout: `PID COMMAND\n${row}`, error: readError };
+      if (program === 'ps') return { status: 0, stdout: row, error: readError };
       return { status: null, error: unavailable };
     });
     providePsStream(() =>
       fakeChildProcess({
         stdout: (async function* () {
-          yield `PID COMMAND\n${row}\n`;
+          yield `${row}\n`;
           throw readError;
         })(),
       }),
@@ -255,7 +260,7 @@ describe('process enumeration', () => {
   });
 
   it('accepts a complete listing without matching processes', async () => {
-    providePsOutput(['PID COMMAND\n12345 /usr/bin/unrelated-service\n']);
+    providePsOutput(['12345 1 0 /usr/bin/unrelated-service\n']);
 
     expect(await scanLockProcesses()).toEqual({ candidates: [], unavailable: [] });
   });

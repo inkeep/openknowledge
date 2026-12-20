@@ -1,5 +1,10 @@
+import { readFileSync } from 'node:fs';
+import { SUPPORTED_LOCALES } from '@inkeep/openknowledge-core/i18n/locales';
 import { loneFileDigest, parseDeviceBrainId } from '@inkeep/openknowledge-core/names';
+import { setupI18n } from '@lingui/core';
+import { formatter } from '@lingui/format-po';
 import { describe, expect, test, vi } from 'vitest';
+import { brainOpenFailureMessage } from '@/cloud-web/desktop-window/brain-open-failure-copy';
 import { enterBrain, enterLoneFile, switchBrainScope } from '@/lib/brain-scope';
 import type { OkDesktopBridge, OkServerRestartOutcome } from '@/lib/desktop-bridge-types';
 import {
@@ -13,6 +18,143 @@ import {
 } from './restart-collab-server';
 
 describe('restartServerFailureMessage', () => {
+  test('shows the recovery advice from a refused restart', () => {
+    const message = 'Check that /notes/server.lock is a regular file you can read, then try again.';
+    expect(
+      restartServerFailureMessage({ ok: false, reason: 'project-open-refused', message }),
+    ).toBe(message);
+  });
+
+  test('explains when a linked or other-account lock can be removed before restarting', () => {
+    const lockPath = '/Notas de José/{draft}/server.lock';
+    const advice = restartServerFailureMessage({
+      ok: false,
+      reason: 'project-open-refused',
+      message: 'Cannot start: untrusted lock',
+      lockRefusal: { reason: 'foreign-owner', lockPath },
+    });
+    expect(advice).toContain(
+      `The server lock at ${lockPath} is a symbolic link or belongs to another account.`,
+    );
+    expect(advice).toContain(
+      'If another account started OpenKnowledge for this folder, stop it from that account.',
+    );
+    expect(advice).toContain(
+      'Only remove the lock and try again after confirming that no OpenKnowledge server is using this folder.',
+    );
+  });
+
+  test('asks the user to close the program holding a busy server lock or wait', () => {
+    const lockPath = '/Notes/server.lock';
+    expect(
+      restartServerFailureMessage({
+        ok: false,
+        reason: 'project-open-refused',
+        message: 'Cannot read the server lock (EBUSY)',
+        lockRefusal: { reason: 'busy', lockPath },
+      }),
+    ).toBe(
+      `Another program has the server lock file at ${lockPath} open. Close that program or wait, then try again.`,
+    );
+  });
+
+  test('asks for a readable regular file and access to its folder when the server lock cannot be read', () => {
+    const lockPath = String.raw`C:\Users\x64qa\notes\server.lock`;
+    expect(
+      restartServerFailureMessage({
+        ok: false,
+        reason: 'project-open-refused',
+        message: 'Cannot read the server lock (EACCES)',
+        lockRefusal: { reason: 'read-error', lockPath },
+      }),
+    ).toBe(
+      `Couldn't read the server lock. Check that ${lockPath} is a regular file you can read and that you have access to its folder, then try again.`,
+    );
+  });
+
+  test('names the path to move aside and asks to reopen the folder when a lock folder is not a regular folder', () => {
+    const directory = '/Notas de José/{draft}/.openknowledge/local';
+    expect(
+      restartServerFailureMessage({
+        ok: false,
+        reason: 'project-open-refused',
+        message: `Expected a folder at ${directory}`,
+        lockRefusal: {
+          reason: 'directory-obstruction',
+          lockPath: `${directory}/server.lock`,
+          directory,
+        },
+      }),
+    ).toBe(
+      `Couldn't read the server lock because ${directory} is not a regular folder. Confirm that no OpenKnowledge server is using this folder. Then move ${directory} aside without moving what it links to, and create a regular folder at that path. If it was a link whose target is still available, copy any files you need from that target into the new folder. Then close this brain's windows and open the folder again.`,
+    );
+  });
+
+  test('asks for file and folder permissions when the server lock cannot be removed', () => {
+    const lockPath = '/Notas de José/{draft}/server.lock';
+    expect(
+      restartServerFailureMessage({
+        ok: false,
+        reason: 'project-open-refused',
+        message: 'Cannot remove the server lock (EACCES)',
+        lockRefusal: { reason: 'remove-error', lockPath },
+      }),
+    ).toBe(
+      `Couldn't remove the server lock at ${lockPath}. Check your permissions for the file and its parent folder, then try again.`,
+    );
+  });
+
+  test.each(SUPPORTED_LOCALES)('keeps the named path in each %s lock remedy', async (locale) => {
+    const base = new URL(`../locales/${locale}/`, import.meta.url);
+    const po = new URL('messages.po', base);
+    const catalog = await formatter().parse(readFileSync(po, 'utf8'), {
+      locale,
+      sourceLocale: 'en',
+      filename: po.href,
+    });
+    const { messages } = JSON.parse(readFileSync(new URL('messages.json', base), 'utf8'));
+    const translated = setupI18n({ locale, messages: { [locale]: messages } });
+    const values = {
+      lockPath: '/Notas de José/{draft}/server.lock',
+      directory: '/Notas de José/{draft}/.openknowledge/local',
+    };
+    const refusals = [
+      ...(['busy', 'read-error', 'remove-error', 'foreign-owner'] as const).map((reason) => ({
+        refusal: { reason, lockPath: '{lockPath}' },
+        placeholder: 'lockPath' as const,
+      })),
+      {
+        refusal: {
+          reason: 'directory-obstruction',
+          lockPath: '{lockPath}',
+          directory: '{directory}',
+        } as const,
+        placeholder: 'directory' as const,
+      },
+    ];
+    for (const { refusal, placeholder } of refusals) {
+      const { reason } = refusal;
+      const source = restartServerFailureMessage({
+        ok: false,
+        reason: 'project-open-refused',
+        message: 'Cannot start',
+        lockRefusal: refusal,
+      });
+      expect(
+        brainOpenFailureMessage({
+          kind: 'cannot-open',
+          message: 'Cannot start',
+          lockRefusal: refusal,
+        }),
+        reason,
+      ).toBe(source);
+      const entry = Object.entries(catalog).find(([, item]) => item.message === source);
+      const [id, item] = entry ?? expect.unreachable(`Missing ${reason} in ${locale}`);
+      expect(item.translation, reason).toContain(`{${placeholder}}`);
+      expect(translated._(id, values), reason).toContain(values[placeholder]);
+    }
+  });
+
   test('other-channel says the other app keeps the brain', () => {
     expect(
       restartServerFailureMessage({ ok: false, reason: 'other-channel', holderChannel: 'stable' }),

@@ -2667,6 +2667,9 @@ msgstr "هناك عملية OpenKnowledge أخرى تستخدم المجلد ا�
 msgid "Another OpenKnowledge process is using this folder"
 msgstr "هناك عملية OpenKnowledge أخرى تستخدم هذا المجلد"
 
+msgid "Another program has the server lock file at {lockPath} open. Close that program or wait, then try again."
+msgstr "فتح برنامج آخر ملف قفل الخادم في {lockPath}. أغلق ذلك البرنامج أو انتظر، ثم أعد المحاولة."
+
 msgid "Another publish of this brain is still running. Try again in a moment."
 msgstr "لا يزال نشر آخر لهذا الدماغ قيد التنفيذ. حاول مرة أخرى بعد قليل."
 
@@ -4945,6 +4948,12 @@ msgstr "تعذّرت قراءة {fileName}."
 msgid "Couldn't read {fileName}. It may have been moved, deleted, or not finished downloading. Try adding it again."
 msgstr "تعذّرت قراءة {fileName}. ربما نُقل أو حُذف أو لم يكتمل تنزيله. حاول إضافته مرة أخرى."
 
+msgid "Couldn't read the server lock because {directory} is not a regular folder. Confirm that no OpenKnowledge server is using this folder. Then move {directory} aside without moving what it links to, and create a regular folder at that path. If it was a link whose target is still available, copy any files you need from that target into the new folder. Then close this brain's windows and open the folder again."
+msgstr "تعذّرت قراءة ملف قفل الخادم لأن {directory} ليس مجلدًا عاديًا. تأكد من أن هذا المجلد لا يستخدمه أي خادم OpenKnowledge. ثم انقل {directory} إلى مكان آخر دون نقل ما يشير إليه، وأنشئ مجلدًا عاديًا في ذلك المسار. إذا كان رابطًا لا يزال هدفه متاحًا، فانسخ أي ملفات تحتاجها من ذلك الهدف إلى المجلد الجديد. ثم أغلق نوافذ هذا الدماغ وافتح المجلد مرة أخرى."
+
+msgid "Couldn't read the server lock. Check that {lockPath} is a regular file you can read and that you have access to its folder, then try again."
+msgstr "تعذّرت قراءة ملف قفل الخادم. تأكد من أن {lockPath} ملف عادي يمكنك قراءته وأن لديك إذن الوصول إلى المجلد الذي يحتوي عليه، ثم أعد المحاولة."
+
 msgid "Couldn't read the spelling languages."
 msgstr "تعذّر قراءة لغات التدقيق الإملائي."
 
@@ -4974,6 +4983,9 @@ msgstr "تعذّرت إزالة {name}: لا يمكن تغيير الوصول إ
 
 msgid "Couldn't remove {name}. Try again."
 msgstr "تعذّرت إزالة {name}. حاول مرة أخرى."
+
+msgid "Couldn't remove the server lock at {lockPath}. Check your permissions for the file and its parent folder, then try again."
+msgstr "تعذّر حذف ملف قفل الخادم في {lockPath}. تحقّق من أذوناتك للملف والمجلد الذي يحتوي عليه، ثم أعد المحاولة."
 
 msgid "Couldn’t rename {fileName}. It’s still saved on this device under its old name."
 msgstr "تعذّرت إعادة تسمية {fileName}. لا يزال محفوظًا على هذا الجهاز باسمه القديم."
@@ -15188,6 +15200,9 @@ msgstr "لا يزال الخادم يتوقف ويحفظ هذا الدماغ. ا
 
 msgid "The server is unavailable right now. Try again in a moment."
 msgstr "الخادم غير متاح الآن. حاول مرة أخرى بعد قليل."
+
+msgid "The server lock at {lockPath} is a symbolic link or belongs to another account. If another account started OpenKnowledge for this folder, stop it from that account. Only remove the lock and try again after confirming that no OpenKnowledge server is using this folder."
+msgstr "ملف قفل الخادم في {lockPath} رابط رمزي أو يخص حسابًا آخر. إذا شُغّل OpenKnowledge لهذا المجلد من حساب آخر، فأوقفه من ذلك الحساب. لا تحذف ملف القفل وتعيد المحاولة إلا بعد التأكد من أن هذا المجلد لا يستخدمه أي خادم OpenKnowledge."
 
 msgid "the server responded but server.lock has no port yet"
 msgstr "استجاب الخادم لكن server.lock لا يحتوي على منفذ بعد"

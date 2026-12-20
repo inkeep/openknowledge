@@ -7,11 +7,13 @@ import {
   mkdtempSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { hostname, tmpdir } from 'node:os';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import {
@@ -20,6 +22,7 @@ import {
   openKnowledgeSkillTextFor,
   SHARED_HOME_ENTRIES,
 } from '@inkeep/openknowledge-core';
+import { brainLockDir, hasExternalBrainState } from '@inkeep/openknowledge-core/brain-discovery';
 import {
   createCloudCredentialStore,
   type KeyringEntryLike,
@@ -28,9 +31,14 @@ import { bindingStateDir, CustodyStore } from '@inkeep/openknowledge-daemon';
 import {
   BUNDLE_SKILL_NAME,
   MCP_SERVER_NAME,
+  processStartToken,
   stopProcessCommand,
 } from '@inkeep/openknowledge-server';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
+import {
+  ownedProcessHasExited,
+  startOwnedProcessForTest,
+} from '../../../../test-support/owned-process.test-helper.ts';
 import { outsideTempDir } from '../../../../test-support/temp-dir.test-helper.ts';
 import {
   clearHostSignInCredentials,
@@ -48,6 +56,7 @@ import {
 import { escapeDisplayPath } from '../utils/escape-display-path.ts';
 import { createCliCloudAuth, withCliAuthLock } from './cli-auth.ts';
 import { buildManagedServerEntry } from './editors.ts';
+import { readHolderProcessStart } from './holder-process-start.ts';
 import { retiredMcpServerNames } from './mcp-config-key-move.ts';
 import { ensurePiBridge, probePiBridgeState } from './pi-acp-bridge.ts';
 import { listPiTrustGrants, preparePiTrustGrant } from './pi-trust-grants.ts';
@@ -61,6 +70,8 @@ import {
   type RemovalOp,
   type RunRemovalDeps,
   runRemoval,
+  sameCleanupFolder,
+  selectCleanupFolder,
   type UninstallPlanInput,
 } from './removal-plan.ts';
 import {
@@ -71,9 +82,43 @@ import {
 } from './removal-render.ts';
 import type { BackgroundHostStop } from './stop-background-host-for-removal.ts';
 
+const stampedTimes = vi.hoisted(() => new Map<string, { birthtimeNs: bigint; ctimeNs: bigint }>());
+const onNextStat = vi.hoisted(() => new Map<string, () => void>());
+const afterNextOpen = vi.hoisted(() => new Map<string, () => void>());
+
 vi.mock('node:fs', async (importOriginal) => {
   const fs = await importOriginal<typeof import('node:fs')>();
-  return { ...fs, rmSync: vi.fn(fs.rmSync) };
+  return {
+    ...fs,
+    rmSync: vi.fn(fs.rmSync),
+    openSync: ((...args: unknown[]) => {
+      const fd = Reflect.apply(fs.openSync, fs, args);
+      const [path] = args;
+      const hook = typeof path === 'string' ? afterNextOpen.get(path) : undefined;
+      if (typeof path === 'string' && hook) {
+        afterNextOpen.delete(path);
+        try {
+          hook();
+        } catch (error) {
+          fs.closeSync(fd);
+          throw error;
+        }
+      }
+      return fd;
+    }) as typeof fs.openSync,
+    statSync: ((...args: unknown[]) => {
+      const [path] = args;
+      const hook = typeof path === 'string' ? onNextStat.get(path) : undefined;
+      if (typeof path === 'string' && hook) {
+        onNextStat.delete(path);
+        hook();
+      }
+      const stat = Reflect.apply(fs.statSync, fs, args);
+      const times = typeof args[0] === 'string' ? stampedTimes.get(args[0]) : undefined;
+      if (times && stat) Object.assign(stat, times);
+      return stat;
+    }) as typeof fs.statSync,
+  };
 });
 
 let OWN_ENTRY: ReturnType<typeof buildManagedServerEntry>;
@@ -93,6 +138,12 @@ afterEach(() => {
 function write(path: string, content: string): void {
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, content);
+}
+
+function holderStart(pid: number) {
+  return (
+    processStartToken(readHolderProcessStart(pid)) ?? expect.unreachable('Missing holder start')
+  );
 }
 
 const SHARED_KEPT =
@@ -1121,6 +1172,45 @@ describe('runRemoval — uninstall end to end', () => {
     }
   });
 
+  test.runIf(
+    (process.platform === 'darwin' || process.platform === 'linux') && process.getuid?.() !== 0,
+  )('an inaccessible skill directory does not prevent an unrelated server stop', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'ok-uninst-'));
+    onTestFinished(() => rmSync(home, { recursive: true, force: true }));
+    const lockDir = join(home, 'notes');
+    const skills = join(home, '.agents', 'skills');
+    const skill = join(skills, 'openknowledge');
+    write(join(skill, 'SKILL.md'), OK_WRITTEN_SKILL);
+    const plan = buildUninstallPlan(baseInput(home, { lockDirs: [lockDir], markers: [] }));
+    const ops = plan.ops.filter(
+      (op) => op.kind === 'stop-server' || (op.kind === 'remove-path' && op.path === skill),
+    );
+    const holder = await startOwnedProcessForTest();
+    write(
+      join(lockDir, 'server.lock'),
+      JSON.stringify({
+        pid: holder.pid,
+        hostname: hostname(),
+        port: 0,
+        processStart: holderStart(holder.pid),
+      }),
+    );
+    chmodSync(skills, 0o000);
+    onTestFinished(() => chmodSync(skills, 0o700));
+
+    const outcome = await runRemoval({ ops });
+
+    expect(outcome.results).toMatchObject([
+      { op: { kind: 'stop-server' }, status: 'removed' },
+      {
+        op: { kind: 'remove-path', path: skill },
+        status: 'failed',
+        detail: expect.stringContaining('EACCES'),
+      },
+    ]);
+    expect(holder.child.signalCode).toBe('SIGTERM');
+  });
+
   test('a stop-server failure preserves files still needed by the live process', async () => {
     const home = mkdtempSync(join(tmpdir(), 'ok-uninst-'));
     try {
@@ -1188,6 +1278,1036 @@ describe('runRemoval — uninstall end to end', () => {
 });
 
 describe('folderCleanupOps', () => {
+  test('a folder recreated with the same device and inode but a different birth time is not the selected folder', () => {
+    const home = mkdtempSync(join(tmpdir(), 'ok-cleanup-birth-'));
+    onTestFinished(() => {
+      stampedTimes.clear();
+      rmSync(home, { recursive: true, force: true });
+    });
+    const folder = join(home, 'notes');
+    mkdirSync(folder);
+    const real = realpathSync.native(folder);
+    const { ctimeNs } = statSync(real, { bigint: true });
+    stampedTimes.set(real, { birthtimeNs: ctimeNs - 2_000n, ctimeNs });
+    const selected = selectCleanupFolder(folder, home);
+
+    stampedTimes.set(real, { birthtimeNs: ctimeNs - 2_000n, ctimeNs: ctimeNs + 5_000n });
+    expect(sameCleanupFolder(selectCleanupFolder(folder, home), selected)).toBe(true);
+
+    stampedTimes.set(real, { birthtimeNs: ctimeNs - 1_000n, ctimeNs: ctimeNs + 5_000n });
+    expect(sameCleanupFolder(selectCleanupFolder(folder, home), selected)).toBe(false);
+  });
+
+  function stampedFolder(prefix: string) {
+    const home = mkdtempSync(join(tmpdir(), prefix));
+    onTestFinished(() => {
+      stampedTimes.clear();
+      rmSync(home, { recursive: true, force: true });
+    });
+    const folder = join(home, 'notes');
+    mkdirSync(folder);
+    const real = realpathSync.native(folder);
+    const { ctimeNs } = statSync(real, { bigint: true });
+    const stamp = (path: string, [birth, change]: readonly [bigint, bigint]) =>
+      stampedTimes.set(path, { birthtimeNs: ctimeNs + birth, ctimeNs: ctimeNs + change });
+    return { home, folder, real, parent: dirname(real), stamp };
+  }
+
+  test('where Node reports the change time as the birth time, a change to the folder keeps it the selected folder', () => {
+    const { home, folder, real, parent, stamp } = stampedFolder('ok-cleanup-no-birth-');
+    stamp(parent, [-3_000n, -3_000n]);
+    stamp(real, [0n, 0n]);
+    const selected = selectCleanupFolder(folder, home);
+
+    stamp(real, [5_000n, 5_000n]);
+
+    expect(sameCleanupFolder(selectCleanupFolder(folder, home), selected)).toBe(true);
+  });
+
+  test.each([
+    {
+      evidence: 'the folder showed a birth time before its last change',
+      parentTimes: [-3_000n, -3_000n],
+      selectedTimes: [-2_000n, 0n],
+      currentTimes: [5_000n, 5_000n],
+    },
+    {
+      evidence: 'the folder holding it showed a birth time before its last change',
+      parentTimes: [-3_000n, 0n],
+      selectedTimes: [0n, 0n],
+      currentTimes: [5_000n, 5_000n],
+    },
+    {
+      evidence: 'the recreated folder shows a birth time before its last change',
+      parentTimes: [-3_000n, -3_000n],
+      selectedTimes: [0n, 0n],
+      currentTimes: [5_000n, 9_000n],
+    },
+  ] as const)(
+    'a folder recreated on the same inode with a new birth time is not the selected folder when $evidence',
+    ({ parentTimes, selectedTimes, currentTimes }) => {
+      const { home, folder, real, parent, stamp } = stampedFolder('ok-cleanup-recreated-');
+      stamp(parent, parentTimes);
+      stamp(real, selectedTimes);
+      const selected = selectCleanupFolder(folder, home);
+
+      stamp(real, currentTimes);
+
+      expect(sameCleanupFolder(selectCleanupFolder(folder, home), selected)).toBe(false);
+    },
+  );
+
+  test('keeps both layouts when a metadata link appears while another server stops', async () => {
+    const home = realpathSync.native(mkdtempSync(join(tmpdir(), 'ok-cleanup-')));
+    onTestFinished(() => rmSync(home, { recursive: true, force: true }));
+    const folder = join(home, 'notes');
+    const config = join(folder, '.openknowledge');
+    const local = join(config, 'local');
+    const target = join(home, 'target');
+    mkdirSync(config, { recursive: true });
+    mkdirSync(target);
+    const external = join(brainLockDir(folder, 'folder', home), 'record');
+    write(external, 'selected');
+    const later = join(home, 'later');
+    write(join(later, '.openknowledge', 'local', 'server.lock'), '{');
+    const ops = [...folderCleanupOps(folder, home), ...folderCleanupOps(later, home)];
+    const outcome = await runRemoval(
+      { ops },
+      {
+        scanProcesses: async () => {
+          symlinkSync(target, local, process.platform === 'win32' ? 'junction' : 'dir');
+          return { candidates: [], unavailable: [] };
+        },
+      },
+    );
+
+    expect(lstatSync(local).isSymbolicLink()).toBe(true);
+    expect(readFileSync(external, 'utf8')).toBe('selected');
+    expect(outcome.failed.filter(({ status }) => status === 'failed')).toMatchObject([
+      { detail: `Expected a folder at ${local}` },
+    ]);
+    expect(existsSync(join(later, '.openknowledge'))).toBe(false);
+  });
+
+  test.each([
+    { entry: '.openknowledge', dangling: false },
+    { entry: join('.openknowledge', 'local'), dangling: false },
+    { entry: join('.openknowledge', 'local'), dangling: true },
+  ])(
+    'blocks both layouts and editor edits for a link at $entry (dangling: $dangling)',
+    async ({ entry, dangling }) => {
+      const home = realpathSync.native(mkdtempSync(join(tmpdir(), 'ok-cleanup-')));
+      onTestFinished(() => rmSync(home, { recursive: true, force: true }));
+      const folder = join(home, 'notes');
+      const settings = join(folder, '.mcp.json');
+      const original = JSON.stringify({ mcpServers: { [MCP_SERVER_NAME]: OWN_ENTRY } });
+      write(settings, original);
+      const external = join(brainLockDir(folder, 'folder', home), 'record');
+      write(external, 'keep');
+      const link = join(folder, entry);
+      const target = join(home, 'other');
+      mkdirSync(dirname(link), { recursive: true });
+      if (!dangling) {
+        mkdirSync(join(target, 'local'), { recursive: true });
+        write(join(target, 'record'), 'untouched');
+      }
+      symlinkSync(target, link, process.platform === 'win32' ? 'junction' : 'dir');
+
+      const outcome = await runRemoval({ ops: folderCleanupOps(folder, home) });
+
+      expect(outcome.failed.filter(({ status }) => status === 'failed')).toMatchObject([
+        { op: { kind: 'stop-server' }, detail: `Expected a folder at ${link}` },
+      ]);
+      expect(readFileSync(settings, 'utf8')).toBe(original);
+      expect(readFileSync(external, 'utf8')).toBe('keep');
+      expect(lstatSync(link).isSymbolicLink()).toBe(true);
+      if (!dangling) expect(readFileSync(join(target, 'record'), 'utf8')).toBe('untouched');
+    },
+  );
+
+  test.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+    'an inaccessible purge target does not abort plan construction',
+    () => {
+      vi.stubEnv('OPENKNOWLEDGE_CHANNEL', 'beta');
+      const home = mkdtempSync(join(tmpdir(), 'ok-inaccessible-purge-'));
+      const shared = join(home, '.openknowledge');
+      mkdirSync(join(shared, 'skills'), { recursive: true });
+      const input = baseInput(home, { channel: 'beta', purgeContent: true, markers: [] });
+      chmodSync(shared, 0o000);
+      onTestFinished(() => {
+        chmodSync(shared, 0o700);
+        rmSync(home, { recursive: true, force: true });
+      });
+
+      const plan = buildUninstallPlan(input);
+      expect(
+        plan.ops.some((op) => op.kind === 'remove-path' && op.path === join(shared, 'skills')),
+      ).toBe(true);
+    },
+  );
+
+  test('does not stop the servers of a selection that moves while an earlier selection is being stopped', async () => {
+    const home = realpathSync.native(mkdtempSync(join(tmpdir(), 'ok-moved-during-stop-')));
+    onTestFinished(() => rmSync(home, { recursive: true, force: true }));
+    const linkType = process.platform === 'win32' ? 'junction' : 'dir';
+    const first = join(home, 'first');
+    const real = join(home, 'real');
+    const other = join(home, 'other');
+    const alias = join(home, 'alias');
+    mkdirSync(join(first, '.openknowledge', 'local'), { recursive: true });
+    mkdirSync(real, { recursive: true });
+    mkdirSync(join(other, '.openknowledge', 'local'), { recursive: true });
+    symlinkSync(real, alias, linkType);
+    const plan = {
+      ops: [...folderCleanupOps(first, home), ...folderCleanupOps(alias, home)],
+    };
+    const stopped: string[] = [];
+
+    const outcome = await runRemoval(plan, {
+      stopServer: async (dir) => {
+        stopped.push(dir);
+        if (dir === join(first, '.openknowledge', 'local')) {
+          rmSync(alias);
+          symlinkSync(other, alias, linkType);
+        }
+        return { stopped: 0, failed: [] };
+      },
+    });
+
+    expect(stopped).toEqual([join(first, '.openknowledge', 'local')]);
+    expect(outcome.failed.filter(({ status }) => status === 'failed')).toMatchObject([
+      {
+        op: { folderPath: alias },
+        detail: 'The selected folder changed. Check the folder path and retry cleanup.',
+      },
+    ]);
+    expect(existsSync(join(other, '.openknowledge'))).toBe(true);
+  });
+
+  test('reports a changed selection instead of an obstruction inside the replacement folder', async () => {
+    const home = realpathSync.native(mkdtempSync(join(tmpdir(), 'ok-changed-over-obstruct-')));
+    onTestFinished(() => rmSync(home, { recursive: true, force: true }));
+    const linkType = process.platform === 'win32' ? 'junction' : 'dir';
+    const folderA = join(home, 'a');
+    const folderB = join(home, 'b');
+    const otherTarget = join(home, 'other');
+    const later = join(home, 'later');
+    const alias = join(home, 'alias');
+    mkdirSync(folderA, { recursive: true });
+    mkdirSync(join(folderB, '.openknowledge'), { recursive: true });
+    mkdirSync(otherTarget, { recursive: true });
+    symlinkSync(otherTarget, join(folderB, '.openknowledge', 'local'), linkType);
+    mkdirSync(join(later, '.openknowledge', 'local'), { recursive: true });
+    write(join(brainLockDir(folderA, 'folder', home), 'record'), 'a');
+    symlinkSync(folderA, alias, linkType);
+
+    const plan = {
+      ops: [...folderCleanupOps(alias, home), ...folderCleanupOps(later, home)],
+    };
+    const outcome = await runRemoval(plan, {
+      stopServer: async (dir) => {
+        if (dir === join(later, '.openknowledge', 'local')) {
+          rmSync(alias);
+          symlinkSync(folderB, alias, linkType);
+        }
+        return { stopped: 0, failed: [] };
+      },
+    });
+
+    expect(outcome.failed.filter(({ status }) => status === 'failed')).toMatchObject([
+      {
+        op: { folderPath: alias },
+        detail: 'The selected folder changed. Check the folder path and retry cleanup.',
+      },
+    ]);
+    expect(outcome.failed.every((r) => !r.detail?.includes('Expected a folder'))).toBe(true);
+  });
+
+  test.each([
+    ['real-first', (real: string, alias: string) => [real, alias]],
+    ['alias-first', (real: string, alias: string) => [alias, real]],
+  ])(
+    'shared external stop preserves independent attribution regardless of selection order (%s)',
+    async (_label, order) => {
+      const home = mkdtempSync(join(tmpdir(), 'ok-shared-stop-order-'));
+      onTestFinished(() => rmSync(home, { recursive: true, force: true }));
+      const linkType = process.platform === 'win32' ? 'junction' : 'dir';
+      const real = join(home, 'real');
+      const other = join(home, 'other');
+      const alias = join(home, 'alias');
+      const original = JSON.stringify({ mcpServers: { [MCP_SERVER_NAME]: OWN_ENTRY } });
+      write(join(real, '.mcp.json'), original);
+      write(join(other, '.mcp.json'), original);
+      const record = join(brainLockDir(real, 'folder', home), 'record');
+      write(record, 'keep');
+      symlinkSync(real, alias, linkType);
+
+      const selected = order(real, alias);
+      const ops = selected.flatMap((folder) => folderCleanupOps(folder, home));
+      rmSync(alias);
+      symlinkSync(other, alias, linkType);
+
+      const outcome = await runRemoval(
+        { ops },
+        { stopServer: async () => ({ stopped: 0, failed: [] }) },
+      );
+
+      expect(outcome.failed.filter(({ status }) => status === 'failed')).toMatchObject([
+        {
+          op: { folderPath: alias },
+          detail: 'The selected folder changed. Check the folder path and retry cleanup.',
+        },
+      ]);
+      expect(outcome.failed.filter(({ op }) => op.folderPath === real)).toEqual([]);
+      expect(readFileSync(join(other, '.mcp.json'), 'utf8')).toBe(original);
+      expect(readFileSync(join(real, '.mcp.json'), 'utf8')).not.toContain(MCP_SERVER_NAME);
+      expect(existsSync(record)).toBe(false);
+    },
+  );
+
+  test('a selection that moves leaves a discovered server it no longer covers to the discovery policy', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'ok-moved-stop-policy-'));
+    onTestFinished(() => rmSync(home, { recursive: true, force: true }));
+    const linkType = process.platform === 'win32' ? 'junction' : 'dir';
+    const real = join(home, 'real');
+    const other = join(home, 'other');
+    const alias = join(home, 'alias');
+    mkdirSync(real, { recursive: true });
+    mkdirSync(other, { recursive: true });
+    const external = brainLockDir(real, 'folder', home);
+    mkdirSync(external, { recursive: true });
+    symlinkSync(real, alias, linkType);
+    const holder = await startOwnedProcessForTest();
+    write(
+      join(external, 'server.lock'),
+      JSON.stringify({
+        pid: holder.pid,
+        hostname: hostname(),
+        port: 0,
+        channel: 'beta',
+        processStart: holderStart(holder.pid),
+      }),
+    );
+    const plan = buildUninstallPlan(
+      baseInput(home, { lockDirs: [external], markers: [], selectedBrainRoots: [alias] }),
+    );
+    const ops = plan.ops.filter((op) => op.kind === 'stop-server' || op.folderPath === alias);
+    rmSync(alias);
+    symlinkSync(other, alias, linkType);
+
+    const outcome = await runRemoval({ ops }, { selfChannel: 'stable' });
+
+    expect(
+      outcome.results.find(({ op }) => op.kind === 'stop-server' && op.preserveBrainState),
+    ).toMatchObject({
+      status: 'skipped',
+      detail: expect.stringContaining('Skipped server owned by OpenKnowledge Beta'),
+    });
+    expect(outcome.failed.filter(({ status }) => status === 'failed')).toMatchObject([
+      {
+        op: { folderPath: alias },
+        detail: 'The selected folder changed. Check the folder path and retry cleanup.',
+      },
+    ]);
+    expect(ownedProcessHasExited(holder)).toBe(false);
+    expect(existsSync(join(external, 'server.lock'))).toBe(true);
+  });
+
+  test('a selection that moves onto another folder leaves the server discovered there to the discovery policy even when that server is stopped first', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'ok-moved-onto-discovered-'));
+    onTestFinished(() => rmSync(home, { recursive: true, force: true }));
+    const linkType = process.platform === 'win32' ? 'junction' : 'dir';
+    const real = join(home, 'real');
+    const other = join(home, 'other');
+    const alias = join(home, 'alias');
+    mkdirSync(real, { recursive: true });
+    const discovered = join(other, '.openknowledge', 'local');
+    mkdirSync(discovered, { recursive: true });
+    symlinkSync(real, alias, linkType);
+    const holder = await startOwnedProcessForTest();
+    write(
+      join(discovered, 'server.lock'),
+      JSON.stringify({
+        pid: holder.pid,
+        hostname: hostname(),
+        port: 0,
+        channel: 'beta',
+        processStart: holderStart(holder.pid),
+      }),
+    );
+    const plan = buildUninstallPlan(
+      baseInput(home, { lockDirs: [discovered], markers: [], selectedBrainRoots: [alias] }),
+    );
+    const ops = plan.ops.filter((op) => op.kind === 'stop-server' || op.folderPath === alias);
+    expect(ops[0]).toMatchObject({ kind: 'stop-server', lockDir: discovered });
+    rmSync(alias);
+    symlinkSync(other, alias, linkType);
+
+    const outcome = await runRemoval({ ops }, { selfChannel: 'stable' });
+
+    expect(outcome.results.find(({ op }) => op === ops[0])).toMatchObject({
+      status: 'skipped',
+      detail: expect.stringContaining('Skipped server owned by OpenKnowledge Beta'),
+    });
+    expect(outcome.failed.filter(({ status }) => status === 'failed')).toMatchObject([
+      {
+        op: { folderPath: alias },
+        detail: 'The selected folder changed. Check the folder path and retry cleanup.',
+      },
+    ]);
+    expect(ownedProcessHasExited(holder)).toBe(false);
+    expect(existsSync(join(discovered, 'server.lock'))).toBe(true);
+    expect(existsSync(join(other, '.openknowledge'))).toBe(true);
+  });
+
+  test('a selection that moves while an earlier server stops leaves the server discovered at its new target to the discovery policy', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'ok-moved-mid-stop-'));
+    onTestFinished(() => rmSync(home, { recursive: true, force: true }));
+    const linkType = process.platform === 'win32' ? 'junction' : 'dir';
+    const first = join(home, 'first');
+    const real = join(home, 'real');
+    const other = join(home, 'other');
+    const alias = join(home, 'alias');
+    write(join(first, '.openknowledge', 'local', 'server.lock'), '{');
+    mkdirSync(real, { recursive: true });
+    const discovered = join(other, '.openknowledge', 'local');
+    mkdirSync(discovered, { recursive: true });
+    symlinkSync(real, alias, linkType);
+    const holder = await startOwnedProcessForTest();
+    write(
+      join(discovered, 'server.lock'),
+      JSON.stringify({
+        pid: holder.pid,
+        hostname: hostname(),
+        port: 0,
+        channel: 'beta',
+        processStart: holderStart(holder.pid),
+      }),
+    );
+    const discoveredStop =
+      buildUninstallPlan(baseInput(home, { lockDirs: [discovered], markers: [] })).ops.find(
+        (op) => op.kind === 'stop-server' && op.lockDir === discovered,
+      ) ?? expect.unreachable('Missing the discovered server stop');
+    const ops = [
+      ...folderCleanupOps(first, home),
+      discoveredStop,
+      ...folderCleanupOps(alias, home),
+    ];
+    let moved = false;
+
+    const outcome = await runRemoval(
+      { ops },
+      {
+        selfChannel: 'stable',
+        scanProcesses: async () => {
+          rmSync(alias);
+          symlinkSync(other, alias, linkType);
+          moved = true;
+          return { candidates: [], unavailable: [] };
+        },
+      },
+    );
+
+    expect(moved).toBe(true);
+    expect(outcome.results.find(({ op }) => op === discoveredStop)).toMatchObject({
+      status: 'skipped',
+      detail: expect.stringContaining('Skipped server owned by OpenKnowledge Beta'),
+    });
+    expect(outcome.failed.filter(({ status }) => status === 'failed')).toMatchObject([
+      {
+        op: { folderPath: alias },
+        detail: 'The selected folder changed. Check the folder path and retry cleanup.',
+      },
+    ]);
+    expect(ownedProcessHasExited(holder)).toBe(false);
+    expect(existsSync(join(discovered, 'server.lock'))).toBe(true);
+    expect(existsSync(join(other, '.openknowledge'))).toBe(true);
+  });
+
+  test('a selected alias that moves while another selection is checked does not stop the server at its new target', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'ok-moved-mid-check-'));
+    onTestFinished(() => rmSync(home, { recursive: true, force: true }));
+    const linkType = process.platform === 'win32' ? 'junction' : 'dir';
+    const real = join(home, 'real');
+    const second = join(home, 'second');
+    const other = join(home, 'other');
+    const alias = join(home, 'alias');
+    mkdirSync(real, { recursive: true });
+    mkdirSync(second, { recursive: true });
+    const unselected = join(other, '.openknowledge', 'local');
+    mkdirSync(unselected, { recursive: true });
+    symlinkSync(real, alias, linkType);
+    const holder = await startOwnedProcessForTest();
+    write(
+      join(unselected, 'server.lock'),
+      JSON.stringify({
+        pid: holder.pid,
+        hostname: hostname(),
+        port: 0,
+        channel: 'stable',
+        processStart: holderStart(holder.pid),
+      }),
+    );
+    const ops = [...folderCleanupOps(alias, home), ...folderCleanupOps(second, home)];
+    let moved = false;
+    onNextStat.set(realpathSync.native(second), () => {
+      rmSync(alias);
+      symlinkSync(other, alias, linkType);
+      moved = true;
+    });
+    onTestFinished(() => onNextStat.clear());
+
+    const outcome = await runRemoval(
+      { ops },
+      {
+        selfChannel: 'stable',
+        scanProcesses: async () => ({ candidates: [], unavailable: [] }),
+      },
+    );
+
+    expect(moved).toBe(true);
+    expect(ownedProcessHasExited(holder)).toBe(false);
+    expect(existsSync(join(unselected, 'server.lock'))).toBe(true);
+    expect(outcome.failed.filter(({ status }) => status === 'failed')).toMatchObject([
+      {
+        op: { kind: 'stop-server', folderPath: alias },
+        detail: 'The selected folder changed. Check the folder path and retry cleanup.',
+      },
+    ]);
+    expect(existsSync(join(other, '.openknowledge'))).toBe(true);
+  });
+
+  test.each([
+    { read: 'folder', statPath: (real: string) => real },
+    { read: 'parent', statPath: (real: string) => dirname(real) },
+  ] as const)(
+    'a selected alias that moves during the $read identity read does not stop the server at its new target',
+    async ({ statPath }) => {
+      const home = mkdtempSync(join(tmpdir(), 'ok-moved-during-self-stat-'));
+      onTestFinished(() => rmSync(home, { recursive: true, force: true }));
+      const linkType = process.platform === 'win32' ? 'junction' : 'dir';
+      const real = join(home, 'real');
+      const other = join(home, 'other');
+      const alias = join(home, 'alias');
+      mkdirSync(real, { recursive: true });
+      const unselected = join(other, '.openknowledge', 'local');
+      mkdirSync(unselected, { recursive: true });
+      symlinkSync(real, alias, linkType);
+      const holder = await startOwnedProcessForTest();
+      write(
+        join(unselected, 'server.lock'),
+        JSON.stringify({
+          pid: holder.pid,
+          hostname: hostname(),
+          port: 0,
+          channel: 'stable',
+          processStart: holderStart(holder.pid),
+        }),
+      );
+      const ops = folderCleanupOps(alias, home);
+      let moved = false;
+      onNextStat.set(statPath(realpathSync.native(real)), () => {
+        rmSync(alias);
+        symlinkSync(other, alias, linkType);
+        moved = true;
+      });
+      onTestFinished(() => onNextStat.clear());
+
+      const outcome = await runRemoval(
+        { ops },
+        {
+          selfChannel: 'stable',
+          scanProcesses: async () => ({ candidates: [], unavailable: [] }),
+        },
+      );
+
+      expect(moved).toBe(true);
+      expect(ownedProcessHasExited(holder)).toBe(false);
+      expect(existsSync(join(unselected, 'server.lock'))).toBe(true);
+      expect(outcome.failed.filter(({ status }) => status === 'failed')).toMatchObject([
+        {
+          op: { kind: 'stop-server', folderPath: alias },
+          detail: 'The selected folder changed. Check the folder path and retry cleanup.',
+        },
+      ]);
+      expect(existsSync(join(other, '.openknowledge'))).toBe(true);
+    },
+  );
+
+  test('blocks cleanup when a new lock appears in a stopped folder while another server stops', async () => {
+    const home = realpathSync.native(mkdtempSync(join(tmpdir(), 'ok-reacquired-lock-')));
+    onTestFinished(() => rmSync(home, { recursive: true, force: true }));
+    const linkType = process.platform === 'win32' ? 'junction' : 'dir';
+    const first = join(home, 'first');
+    const second = join(home, 'second');
+    const alias = join(home, 'alias');
+    const firstLockDir = join(first, '.openknowledge', 'local');
+    const secondLockDir = join(second, '.openknowledge', 'local');
+    mkdirSync(firstLockDir, { recursive: true });
+    mkdirSync(secondLockDir, { recursive: true });
+    write(join(first, '.openknowledge', 'config.yml'), '{}');
+    symlinkSync(first, alias, linkType);
+    seedHome(home);
+    const holder = await startOwnedProcessForTest();
+    const reacquiredLock = join(firstLockDir, 'server.lock');
+    const plan = buildUninstallPlan(
+      baseInput(home, {
+        lockDirs: [firstLockDir, secondLockDir],
+        markers: [],
+        selectedBrainRoots: [alias],
+      }),
+    );
+
+    const outcome = await runRemoval(
+      plan,
+      stubDeps({
+        stopServer: async (dir) => {
+          if (dir === secondLockDir) {
+            write(
+              reacquiredLock,
+              JSON.stringify({
+                pid: holder.pid,
+                hostname: hostname(),
+                port: 0,
+                channel: 'stable',
+                processStart: holderStart(holder.pid),
+              }),
+            );
+          }
+          return { stopped: 0, failed: [] };
+        },
+      }),
+    );
+
+    expect(ownedProcessHasExited(holder)).toBe(false);
+    expect(existsSync(reacquiredLock)).toBe(true);
+    expect(existsSync(join(first, '.openknowledge', 'config.yml'))).toBe(true);
+    expect(existsSync(join(home, '.openknowledge', 'auth.yml'))).toBe(true);
+    expect(
+      outcome.failed.filter(({ status, op }) => status === 'failed' && op.folderPath === alias),
+    ).toMatchObject([
+      {
+        op: { kind: 'stop-server', folderPath: alias },
+        detail: expect.stringContaining('not verified by shutdown'),
+      },
+    ]);
+  });
+
+  test('blocks cleanup when a lock moved aside during stop returns with the same bytes before cleanup', async () => {
+    const home = realpathSync.native(mkdtempSync(join(tmpdir(), 'ok-restored-live-lock-')));
+    onTestFinished(() => rmSync(home, { recursive: true, force: true }));
+    const first = join(home, 'first');
+    const second = join(home, 'second');
+    const firstLockDir = join(first, '.openknowledge', 'local');
+    const movedLockDir = join(home, 'first-local-moved');
+    const secondLockDir = join(second, '.openknowledge', 'local');
+    mkdirSync(firstLockDir, { recursive: true });
+    mkdirSync(secondLockDir, { recursive: true });
+    write(join(first, '.openknowledge', 'config.yml'), '{}');
+    const liveLock = join(firstLockDir, 'server.lock');
+    write(liveLock, JSON.stringify({ pid: process.pid, port: 0, channel: 'stable' }));
+    seedHome(home);
+    const plan = buildUninstallPlan(
+      baseInput(home, {
+        lockDirs: [firstLockDir, secondLockDir],
+        markers: [],
+        selectedBrainRoots: [first],
+      }),
+    );
+
+    const outcome = await runRemoval(
+      plan,
+      stubDeps({
+        stopServer: async (dir) => {
+          if (dir === firstLockDir) {
+            renameSync(firstLockDir, movedLockDir);
+            return { stopped: 0, failed: [] };
+          }
+          if (dir === secondLockDir) {
+            renameSync(movedLockDir, firstLockDir);
+          }
+          return { stopped: 0, failed: [] };
+        },
+      }),
+    );
+
+    expect(existsSync(liveLock)).toBe(true);
+    expect(existsSync(join(first, '.openknowledge', 'config.yml'))).toBe(true);
+    expect(existsSync(join(home, '.openknowledge', 'auth.yml'))).toBe(true);
+    expect(
+      outcome.failed.filter(({ status, op }) => status === 'failed' && op.folderPath === first),
+    ).toMatchObject([
+      {
+        op: { kind: 'stop-server', folderPath: first },
+        detail: expect.stringContaining('not verified by shutdown'),
+      },
+    ]);
+  });
+
+  test.skipIf(process.platform === 'win32')(
+    'blocks cleanup when a live lock is replaced by a temporary malformed lock for shutdown and restored before return',
+    async () => {
+      const home = realpathSync.native(mkdtempSync(join(tmpdir(), 'ok-temp-stale-lock-')));
+      onTestFinished(() => {
+        afterNextOpen.clear();
+        rmSync(home, { recursive: true, force: true });
+      });
+      const folder = join(home, 'notes');
+      const lockDir = join(folder, '.openknowledge', 'local');
+      mkdirSync(lockDir, { recursive: true });
+      write(join(folder, '.openknowledge', 'config.yml'), '{}');
+      seedHome(home);
+      const holder = await startOwnedProcessForTest();
+      const liveLock = join(lockDir, 'server.lock');
+      const liveBytes = JSON.stringify({
+        pid: holder.pid,
+        hostname: hostname(),
+        port: 0,
+        channel: 'stable',
+        processStart: holderStart(holder.pid),
+      });
+      write(liveLock, liveBytes);
+      afterNextOpen.set(liveLock, () => {
+        rmSync(liveLock);
+        write(liveLock, '{');
+      });
+
+      const outcome = await runRemoval(
+        { ops: folderCleanupOps(folder, home) },
+        {
+          selfChannel: 'stable',
+          scanProcesses: async () => {
+            write(liveLock, liveBytes);
+            return { candidates: [], unavailable: [] };
+          },
+        },
+      );
+
+      expect(ownedProcessHasExited(holder)).toBe(false);
+      expect(readFileSync(liveLock, 'utf8')).toBe(liveBytes);
+      expect(existsSync(join(folder, '.openknowledge', 'config.yml'))).toBe(true);
+      expect(
+        outcome.failed.filter(({ status, op }) => status === 'failed' && op.folderPath === folder),
+      ).toMatchObject([
+        {
+          op: { kind: 'stop-server', folderPath: folder },
+          detail: expect.stringContaining('not verified by shutdown'),
+        },
+      ]);
+    },
+  );
+
+  test.skipIf(process.platform === 'win32')(
+    'blocks cleanup when a live lock is replaced by a stale lock between pre-stop read and shutdown and stays in place',
+    async () => {
+      const home = realpathSync.native(mkdtempSync(join(tmpdir(), 'ok-pre-stop-lock-change-')));
+      onTestFinished(() => {
+        afterNextOpen.clear();
+        rmSync(home, { recursive: true, force: true });
+      });
+      const folder = join(home, 'notes');
+      const lockDir = join(folder, '.openknowledge', 'local');
+      mkdirSync(lockDir, { recursive: true });
+      write(join(folder, '.openknowledge', 'config.yml'), '{}');
+      seedHome(home);
+      const holder = await startOwnedProcessForTest();
+      const liveLock = join(lockDir, 'server.lock');
+      const liveBytes = JSON.stringify({
+        pid: holder.pid,
+        hostname: hostname(),
+        port: 0,
+        channel: 'stable',
+        processStart: holderStart(holder.pid),
+      });
+      const staleBytes = JSON.stringify({
+        pid: 99_999_999,
+        hostname: hostname(),
+        port: 0,
+        channel: 'stable',
+      });
+      write(liveLock, liveBytes);
+      afterNextOpen.set(liveLock, () => {
+        rmSync(liveLock);
+        write(liveLock, staleBytes);
+      });
+
+      const outcome = await runRemoval(
+        { ops: folderCleanupOps(folder, home) },
+        { selfChannel: 'stable' },
+      );
+
+      expect(ownedProcessHasExited(holder)).toBe(false);
+      expect(readFileSync(liveLock, 'utf8')).toBe(staleBytes);
+      expect(existsSync(join(folder, '.openknowledge', 'config.yml'))).toBe(true);
+      expect(
+        outcome.failed.filter(({ status, op }) => status === 'failed' && op.folderPath === folder),
+      ).toMatchObject([
+        {
+          op: { kind: 'stop-server', folderPath: folder },
+          detail: expect.stringContaining('not verified by shutdown'),
+        },
+      ]);
+    },
+  );
+
+  test('blocks cleanup when a replacement lock appears before stopServer finishes returning', async () => {
+    const home = realpathSync.native(mkdtempSync(join(tmpdir(), 'ok-replacement-before-return-')));
+    onTestFinished(() => rmSync(home, { recursive: true, force: true }));
+    const folder = join(home, 'notes');
+    const lockDir = join(folder, '.openknowledge', 'local');
+    mkdirSync(lockDir, { recursive: true });
+    write(join(folder, '.openknowledge', 'config.yml'), '{}');
+    seedHome(home);
+    const replacementLock = join(lockDir, 'server.lock');
+    write(replacementLock, JSON.stringify({ pid: process.pid + 1, port: 0, channel: 'stable' }));
+    const plan = buildUninstallPlan(
+      baseInput(home, {
+        lockDirs: [lockDir],
+        markers: [],
+        selectedBrainRoots: [folder],
+      }),
+    );
+
+    const outcome = await runRemoval(
+      plan,
+      stubDeps({
+        stopServer: async () => {
+          write(replacementLock, JSON.stringify({ pid: process.pid, port: 0, channel: 'stable' }));
+          return { stopped: 1, failed: [] };
+        },
+      }),
+    );
+
+    expect(existsSync(replacementLock)).toBe(true);
+    expect(existsSync(join(folder, '.openknowledge', 'config.yml'))).toBe(true);
+    expect(existsSync(join(home, '.openknowledge', 'auth.yml'))).toBe(true);
+    expect(
+      outcome.failed.filter(({ status, op }) => status === 'failed' && op.folderPath === folder),
+    ).toMatchObject([
+      {
+        op: { kind: 'stop-server', folderPath: folder },
+        detail: expect.stringContaining('not verified by shutdown'),
+      },
+    ]);
+  });
+
+  test('a replacement lock detected on a shared lock blocks both the real folder and its alias', async () => {
+    const home = realpathSync.native(mkdtempSync(join(tmpdir(), 'ok-shared-replacement-lock-')));
+    onTestFinished(() => rmSync(home, { recursive: true, force: true }));
+    const linkType = process.platform === 'win32' ? 'junction' : 'dir';
+    const real = join(home, 'real');
+    const alias = join(home, 'alias');
+    mkdirSync(real, { recursive: true });
+    const original = JSON.stringify({ mcpServers: { [MCP_SERVER_NAME]: OWN_ENTRY } });
+    write(join(real, '.mcp.json'), original);
+    const external = brainLockDir(real, 'folder', home);
+    const record = join(external, 'record');
+    write(record, 'keep');
+    symlinkSync(real, alias, linkType);
+    const ops = [...folderCleanupOps(real, home), ...folderCleanupOps(alias, home)];
+    const replacementLock = join(external, 'server.lock');
+    const legacy = join(real, '.openknowledge', 'local');
+    onTestFinished(() => onNextStat.clear());
+
+    const outcome = await runRemoval(
+      { ops },
+      {
+        stopServer: async (dir) => {
+          if (dir === legacy) {
+            onNextStat.set(real, () => {
+              onNextStat.set(real, () => {
+                write(
+                  replacementLock,
+                  JSON.stringify({ pid: process.pid, port: 0, channel: 'stable' }),
+                );
+              });
+            });
+          }
+          return { stopped: 0, failed: [] };
+        },
+      },
+    );
+
+    expect(existsSync(replacementLock)).toBe(true);
+    expect(readFileSync(record, 'utf8')).toBe('keep');
+    expect(readFileSync(join(real, '.mcp.json'), 'utf8')).toBe(original);
+    expect(outcome.failed.filter(({ op }) => op.folderPath === real).length).toBeGreaterThan(0);
+    expect(outcome.failed.filter(({ op }) => op.folderPath === alias).length).toBeGreaterThan(0);
+  });
+
+  test.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+    'reports why a selected folder could not be inspected instead of calling it changed',
+    async () => {
+      const home = mkdtempSync(join(tmpdir(), 'ok-identity-lookup-'));
+      const parent = join(home, 'parent');
+      const folder = join(parent, 'notes');
+      onTestFinished(() => {
+        chmodSync(parent, 0o700);
+        rmSync(home, { recursive: true, force: true });
+      });
+      const settings = join(folder, '.mcp.json');
+      const original = JSON.stringify({ mcpServers: { [MCP_SERVER_NAME]: OWN_ENTRY } });
+      write(settings, original);
+      const plan = { ops: folderCleanupOps(folder, home) };
+      chmodSync(parent, 0o000);
+
+      const outcome = await runRemoval(plan, {
+        stopServer: async () => ({ stopped: 0, failed: [] }),
+      });
+
+      const failures = outcome.failed.filter(({ status }) => status === 'failed');
+      expect(failures).toMatchObject([
+        {
+          op: { folderPath: folder },
+          detail: `Could not inspect ${escapeDisplayPath(folder)} (EACCES). Check the folder path and permissions, then try again.`,
+        },
+      ]);
+      expect(outcome.failed.every(({ detail }) => !detail?.includes('changed'))).toBe(true);
+      chmodSync(parent, 0o700);
+      expect(readFileSync(settings, 'utf8')).toBe(original);
+    },
+  );
+
+  test('refuses a selected folder that a new folder replaces at the same path before cleanup', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'ok-replaced-selection-'));
+    onTestFinished(() => rmSync(home, { recursive: true, force: true }));
+    const folder = join(home, 'notes');
+    const original = JSON.stringify({ mcpServers: { [MCP_SERVER_NAME]: OWN_ENTRY } });
+    write(join(folder, '.mcp.json'), original);
+    const plan = { ops: folderCleanupOps(folder, home) };
+    renameSync(folder, `${folder}-moved`);
+    write(join(folder, '.mcp.json'), original);
+
+    const outcome = await runRemoval(plan, {
+      stopServer: async () => ({ stopped: 0, failed: [] }),
+    });
+
+    expect(outcome.failed.filter(({ status }) => status === 'failed')).toMatchObject([
+      {
+        op: { folderPath: folder },
+        detail: 'The selected folder changed. Check the folder path and retry cleanup.',
+      },
+    ]);
+    expect(outcome.removed).toEqual([]);
+    expect(readFileSync(join(folder, '.mcp.json'), 'utf8')).toBe(original);
+  });
+
+  test('a link that appears at an absent selection does not redirect its external records', () => {
+    const home = mkdtempSync(join(tmpdir(), 'ok-absent-selection-'));
+    onTestFinished(() => rmSync(home, { recursive: true, force: true }));
+    const linkType = process.platform === 'win32' ? 'junction' : 'dir';
+    const absent = join(home, 'absent');
+    const other = join(home, 'other');
+    mkdirSync(other);
+    const otherLock = brainLockDir(other, 'folder', home);
+    write(join(otherLock, 'record'), 'other');
+    const resolveFolder = realpathSync.native;
+    const spy = vi.spyOn(realpathSync, 'native').mockImplementation(((
+      path: Parameters<typeof realpathSync.native>[0],
+      options?: Parameters<typeof realpathSync.native>[1],
+    ) => {
+      try {
+        return resolveFolder(path, options);
+      } finally {
+        if (path === absent && !existsSync(absent)) symlinkSync(other, absent, linkType);
+      }
+    }) as typeof realpathSync.native);
+    onTestFinished(() => spy.mockRestore());
+
+    const ops = folderCleanupOps(absent, home);
+
+    expect(lstatSync(absent).isSymbolicLink()).toBe(true);
+    expect(ops.flatMap((op) => (op.kind === 'stop-server' ? [op.lockDir] : []))).not.toContain(
+      otherLock,
+    );
+    expect(
+      ops.some((op) => op.kind === 'remove-path' && op.path === dirname(dirname(otherLock))),
+    ).toBe(false);
+  });
+
+  test.runIf(process.getuid !== undefined).for(['before', 'after'])(
+    'a dangling legacy server lock restored %s preview blocks folder cleanup with external brain state',
+    async (when, { onTestFinished }) => {
+      const home = realpathSync.native(mkdtempSync(join(tmpdir(), 'ok-cleanup-')));
+      onTestFinished(() => rmSync(home, { recursive: true, force: true }));
+      const folder = join(home, 'notes');
+      const config = join(folder, '.openknowledge');
+      const legacy = join(config, 'local');
+      mkdirSync(legacy, { recursive: true });
+      mkdirSync(brainLockDir(folder, 'folder', home), { recursive: true });
+      expect(hasExternalBrainState(folder, home)).toBe(true);
+      const lockPath = join(legacy, 'server.lock');
+      if (when === 'before') symlinkSync('missing.lock', lockPath);
+      const plan = { ops: folderCleanupOps(folder, home) };
+      if (when === 'after') symlinkSync('missing.lock', lockPath);
+
+      const outcome = await runRemoval(plan);
+
+      expect(outcome.failed.filter((result) => result.status === 'failed')).toMatchObject([
+        {
+          op: { kind: 'stop-server', lockDir: legacy },
+          detail: expect.stringContaining('is a symbolic link or belongs to another account'),
+        },
+      ]);
+      expect(
+        outcome.results.find(({ op }) => op.kind === 'remove-path' && op.path === config),
+      ).toMatchObject({ status: 'blocked' });
+      expect(lstatSync(legacy).isDirectory()).toBe(true);
+      expect(lstatSync(lockPath).isSymbolicLink()).toBe(true);
+    },
+  );
+
+  test.each(['.openknowledge', join('.openknowledge', 'local')])(
+    'reports a file at %s before removing either layout',
+    async (obstruction) => {
+      const home = realpathSync.native(mkdtempSync(join(tmpdir(), 'ok-cleanup-')));
+      onTestFinished(() => rmSync(home, { recursive: true, force: true }));
+      const folder = join(home, 'notes');
+      const legacy = join(folder, '.openknowledge', 'local');
+      const file = join(folder, obstruction);
+      write(file, 'user file');
+      const external = brainLockDir(folder, 'folder', home);
+      mkdirSync(external, { recursive: true });
+      expect(hasExternalBrainState(folder, home)).toBe(true);
+
+      const outcome = await runRemoval({ ops: folderCleanupOps(folder, home) });
+      expect(outcome.failed.filter(({ status }) => status === 'failed')).toMatchObject([
+        { op: { kind: 'stop-server', lockDir: legacy }, detail: `Expected a folder at ${file}` },
+      ]);
+      expect(readFileSync(file, 'utf8')).toBe('user file');
+      expect(existsSync(external)).toBe(true);
+    },
+  );
+
+  test.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+    'an inaccessible legacy lock directory blocks cleanup of both layouts',
+    async ({ onTestFinished }) => {
+      const home = realpathSync.native(mkdtempSync(join(tmpdir(), 'ok-cleanup-')));
+      onTestFinished(() => rmSync(home, { recursive: true, force: true }));
+      const folder = join(home, 'notes');
+      const config = join(folder, '.openknowledge');
+      const legacy = join(config, 'local');
+      write(join(legacy, 'server.lock'), 'unreadable');
+      const external = brainLockDir(folder, 'folder', home);
+      mkdirSync(external, { recursive: true });
+      expect(hasExternalBrainState(folder, home)).toBe(true);
+      chmodSync(legacy, 0o000);
+      onTestFinished(() => chmodSync(legacy, 0o700));
+
+      const outcome = await runRemoval({ ops: folderCleanupOps(folder, home) });
+      expect(outcome.failed.filter(({ status }) => status === 'failed')).toMatchObject([
+        {
+          op: { kind: 'stop-server', lockDir: legacy },
+          detail: expect.stringContaining('EACCES'),
+        },
+      ]);
+      expect(
+        outcome.results.find(({ op }) => op.kind === 'remove-path' && op.path === config),
+      ).toMatchObject({ status: 'blocked' });
+      expect(existsSync(external)).toBe(true);
+    },
+  );
+
   test('emits stop + surgical MCP + launch + git-exclude + whole-remove + shadow ops', () => {
     const brainRoot = mkdtempSync(join(tmpdir(), 'ok-cleanup-'));
     try {
@@ -2143,7 +3263,7 @@ describe('safe uninstall cleanup', () => {
   test.each(['reported', 'thrown'] as const)(
     'preserves blocked brain and global state after a %s stop failure, but cleans an independent brain',
     async (failure) => {
-      const home = mkdtempSync(join(tmpdir(), 'ok-removal-stop-'));
+      const home = realpathSync.native(mkdtempSync(join(tmpdir(), 'ok-removal-stop-')));
       const blocked = join(home, 'one', 'project');
       const independent = join(home, 'two', 'project');
       try {
@@ -2266,6 +3386,117 @@ describe('uninstall owns only its own channel', () => {
   function planPaths(ops: readonly RemovalOp[]): string[] {
     return ops.flatMap((op) => ('path' in op ? [op.path] : 'rcFile' in op ? [op.rcFile] : []));
   }
+
+  test.each(['stable', 'beta'] as const)(
+    '%s protects a foreign lock when global cleanup would remove its parent',
+    async (channel) => {
+      vi.stubEnv('OPENKNOWLEDGE_CHANNEL', channel);
+      const home = realpathSync(mkdtempSync(join(tmpdir(), 'ok-retained-')));
+      onTestFinished(() => rmSync(home, { recursive: true, force: true }));
+      const appHome = join(home, DESKTOP_PRODUCTS[channel].userHomeDirName);
+      const lockDir = join(appHome, 'brains', 'notes');
+      const lockPath = join(lockDir, 'server.lock');
+      const settings = join(appHome, 'config.yml');
+      const raw = JSON.stringify({ pid: 99999999, hostname: 'another-machine' });
+      write(lockPath, raw);
+      write(settings, '{}');
+      const plan = buildUninstallPlan(
+        baseInput(home, { channel, lockDirs: [lockDir], markers: [] }),
+      );
+      const outcome = await runRemoval(
+        {
+          ops: plan.ops.filter(
+            (op) => op.kind === 'stop-server' || op.group === 'Global directory',
+          ),
+        },
+        { scanProcesses: async () => ({ candidates: [], unavailable: [] }) },
+      );
+
+      expect(readFileSync(lockPath, 'utf8')).toBe(raw);
+      if (channel === 'beta') {
+        expect(outcome.results).toMatchObject([
+          { status: 'failed', detail: expect.stringContaining('owning machine') },
+          { status: 'blocked' },
+        ]);
+        expect(readFileSync(settings, 'utf8')).toBe('{}');
+      } else {
+        expect(outcome.failed).toEqual([]);
+        expect(existsSync(settings)).toBe(false);
+      }
+    },
+  );
+
+  test('protects a linked application home replaced before its lock is checked', async () => {
+    vi.stubEnv('OPENKNOWLEDGE_CHANNEL', 'beta');
+    const home = realpathSync(mkdtempSync(join(tmpdir(), 'ok-linked-home-')));
+    onTestFinished(() => rmSync(home, { recursive: true, force: true }));
+    const appHome = join(home, DESKTOP_PRODUCTS.beta.userHomeDirName);
+    const target = join(home, 'kept');
+    const lockDir = join(target, 'brains', 'notes');
+    write(join(lockDir, 'server.lock'), 'keep');
+    symlinkSync(target, appHome, process.platform === 'win32' ? 'junction' : 'dir');
+    const plan = buildUninstallPlan(
+      baseInput(home, { channel: 'beta', lockDirs: [lockDir], markers: [] }),
+    );
+    rmSync(appHome);
+    renameSync(target, appHome);
+
+    const outcome = await runRemoval({
+      ops: plan.ops.filter((op) => op.kind === 'stop-server' || op.group === 'Global directory'),
+    });
+
+    expect(outcome.failed).toMatchObject([
+      { op: { path: appHome }, detail: expect.stringContaining('Expected a symbolic link') },
+    ]);
+    expect(readFileSync(join(appHome, 'brains', 'notes', 'server.lock'), 'utf8')).toBe('keep');
+  });
+
+  test.each(['unchanged', 'replaced'])(
+    'keeps the lock under a linked Beta home when the link is %s during recovery',
+    async (link) => {
+      vi.stubEnv('OPENKNOWLEDGE_CHANNEL', 'beta');
+      const home = realpathSync(mkdtempSync(join(tmpdir(), 'ok-linked-home-')));
+      onTestFinished(() => rmSync(home, { recursive: true, force: true }));
+      const appHome = join(home, DESKTOP_PRODUCTS.beta.userHomeDirName);
+      const target = join(home, 'kept');
+      const lockDir = join(target, 'brains', 'notes');
+      const lockPath = join(lockDir, 'server.lock');
+      const raw = JSON.stringify({ pid: 99999999, hostname: 'another-machine' });
+      write(lockPath, raw);
+      symlinkSync(target, appHome, process.platform === 'win32' ? 'junction' : 'dir');
+      const plan = buildUninstallPlan(
+        baseInput(home, { channel: 'beta', lockDirs: [lockDir], markers: [] }),
+      );
+      const outcome = await runRemoval(
+        {
+          ops: plan.ops.filter(
+            (op) => op.kind === 'stop-server' || op.group === 'Global directory',
+          ),
+        },
+        {
+          scanProcesses: async () => {
+            if (link === 'replaced') {
+              rmSync(appHome);
+              renameSync(target, appHome);
+            }
+            return { candidates: [], unavailable: [] };
+          },
+        },
+      );
+
+      if (link === 'replaced') {
+        expect(outcome.results).toMatchObject([
+          { status: 'skipped' },
+          { op: { kind: 'remove-path', path: appHome }, status: 'failed' },
+        ]);
+        expect(readFileSync(join(appHome, 'brains', 'notes', 'server.lock'), 'utf8')).toBe(raw);
+      } else {
+        expect(outcome.results).toMatchObject([{ status: 'skipped' }, { status: 'removed' }]);
+        expect(lstatSync(appHome, { throwIfNoEntry: false })).toBeUndefined();
+        expect(readFileSync(lockPath, 'utf8')).toBe(raw);
+      }
+    },
+  );
 
   test('Stable removes ~/.openknowledge and its own rc block, never ~/.openknowledge-beta or Beta app data', async () => {
     vi.stubEnv('OPENKNOWLEDGE_CHANNEL', 'stable');

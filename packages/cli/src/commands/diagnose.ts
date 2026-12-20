@@ -334,6 +334,7 @@ export async function runDiagnose(
       s.status !== 'corrupt' &&
       s.status !== 'read-error' &&
       s.status !== 'unverified-owner' &&
+      s.status !== 'foreign-owner' &&
       s.status !== 'reused-pid' &&
       s.lock.pid === pid
     ) {

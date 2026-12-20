@@ -1,16 +1,19 @@
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { Readable } from 'node:stream';
 import {
   brainLocatorFileName,
   currentDesktopProduct,
@@ -28,9 +31,10 @@ import {
   MCP_SERVER_NAME,
   resolveLockDir,
 } from '@inkeep/openknowledge-server';
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
+import { escapeDisplayPath } from '../utils/escape-display-path.ts';
 import { buildManagedServerEntry } from './editors.ts';
-import { runUninstall, type UninstallOptions } from './uninstall.ts';
+import { resolveRecentBrains, runUninstall, type UninstallOptions } from './uninstall.ts';
 
 let ownEntry: ReturnType<typeof buildManagedServerEntry>;
 
@@ -47,6 +51,18 @@ function write(path: string, content: string): void {
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, content);
 }
+
+function captureStderr(): () => string {
+  const chunks: string[] = [];
+  const spy = vi.spyOn(process.stderr, 'write').mockImplementation((chunk) => {
+    chunks.push(typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString('utf8'));
+    return true;
+  });
+  onTestFinished(() => spy.mockRestore());
+  return () => chunks.join('');
+}
+
+const CONFIRMATION = 'Remove all of the above?';
 
 function seedHome(): string {
   return mkdtempSync(join(tmpdir(), 'ok-cleanup-home-'));
@@ -74,6 +90,7 @@ function cleanFolder(opts: UninstallOptions & { home: string; cwd: string }) {
       discoverLockDirs: async () => [],
       detectInstallMethods: () => [],
       probeClients: async () => null,
+      ...opts.deps,
       runRemovalDeps: {
         stopBackgroundHost: async () => ({ kind: 'not-running' }),
         clearToken: async () => ({ touched: [] }),
@@ -123,6 +140,80 @@ test('tries every selected folder after an integration failure and keeps global 
   }
 });
 
+test.each(['stable', 'repointed during discovery', 'repointed during another shutdown'])(
+  'limits cleanup to the selected brain when its alias is %s',
+  async (aliasState) => {
+    const home = realpathSync.native(seedHome());
+    try {
+      const selected = join(home, 'selected');
+      const alias = join(home, 'alias');
+      const other = seedBrain(home);
+      const later = seedBrain(home);
+      const otherSettings = join(other, '.mcp.json');
+      const original = readFileSync(otherSettings, 'utf8');
+      const lock = join(other, '.openknowledge', 'local', 'server.lock');
+      write(lock, 'preserve');
+      write(join(selected, 'notes.md'), 'keep');
+      write(join(selected, '.mcp.json'), original);
+      const record = join(brainStateRoot(selected, home), '.openknowledge', 'local', 'record');
+      write(record, 'selected');
+      const linkType = process.platform === 'win32' ? 'junction' : 'dir';
+      symlinkSync(selected, alias, linkType);
+      const repoint = () => {
+        rmSync(alias);
+        symlinkSync(other, alias, linkType);
+      };
+      const stopped: string[] = [];
+      const result = await cleanFolder({
+        home,
+        cwd: selected,
+        brainPaths: [alias, later],
+        yes: true,
+        deps: {
+          discoverLockDirs: async () => {
+            if (aliasState === 'repointed during discovery') repoint();
+            return [];
+          },
+          runRemovalDeps: {
+            stopServer: async (dir) => {
+              stopped.push(dir);
+              if (
+                dir === join(later, '.openknowledge', 'local') &&
+                aliasState === 'repointed during another shutdown'
+              )
+                repoint();
+              return { stopped: 0, failed: [] };
+            },
+          },
+        },
+      });
+
+      if (aliasState === 'repointed during discovery') {
+        expect(stopped).toEqual([join(later, '.openknowledge', 'local')]);
+      } else {
+        expect(stopped).toContain(join(selected, '.openknowledge', 'local'));
+        expect(stopped).not.toContain(join(alias, '.openknowledge', 'local'));
+      }
+      expect(realpathSync(alias)).toBe(realpathSync(aliasState === 'stable' ? selected : other));
+      expect(readFileSync(lock, 'utf8')).toBe('preserve');
+      expect(readFileSync(otherSettings, 'utf8')).toBe(original);
+      expect(existsSync(join(later, '.openknowledge'))).toBe(false);
+      if (aliasState !== 'stable') {
+        expect(result.exitCode).toBe(1);
+        expect(result.message).toContain(alias);
+        expect(readFileSync(record, 'utf8')).toBe('selected');
+        expect(readFileSync(join(selected, '.mcp.json'), 'utf8')).toBe(original);
+      } else {
+        expect(result.exitCode).toBe(0);
+        expect(existsSync(record)).toBe(false);
+        expect(readFileSync(join(selected, '.mcp.json'), 'utf8')).not.toContain(MCP_SERVER_NAME);
+      }
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  },
+);
+
 test('refuses home, its aliases and invalid paths without falling back to global uninstall', async () => {
   const home = seedHome();
   try {
@@ -142,6 +233,370 @@ test('refuses home, its aliases and invalid paths without falling back to global
     rmSync(home, { recursive: true, force: true });
   }
 });
+
+test.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+  'reports an unreadable selected folder with external records while cleaning independent valid selections',
+  async () => {
+    const home = seedHome();
+    const lockedParent = join(home, 'locked');
+    try {
+      const global = join(home, '.openknowledge', 'global.yml');
+      write(global, 'keep');
+      const blocked = join(lockedParent, 'brain');
+      const valid = seedBrain(home);
+      mkdirSync(blocked, { recursive: true });
+      write(join(brainStateRoot(blocked, home), '.openknowledge', 'local', 'record'), 'saved');
+      chmodSync(lockedParent, 0o000);
+
+      const result = await cleanFolder({
+        home,
+        cwd: home,
+        brainPaths: [blocked, valid],
+        yes: true,
+        json: true,
+      });
+
+      expect(result.exitCode).toBe(1);
+      const parsed = JSON.parse(result.message);
+      expect(parsed.failed.some((item: { label: string }) => item.label.includes(blocked))).toBe(
+        true,
+      );
+      expect(existsSync(join(valid, '.openknowledge'))).toBe(false);
+      expect(readFileSync(global, 'utf8')).toBe('keep');
+    } finally {
+      chmodSync(lockedParent, 0o700);
+      rmSync(home, { recursive: true, force: true });
+    }
+  },
+);
+
+test.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+  'refuses an --all-brains folder with external records that cannot be resolved while cleaning the other recent folders',
+  async () => {
+    const home = realpathSync(seedHome());
+    const lockedParent = join(home, 'locked');
+    try {
+      const global = join(home, '.openknowledge', 'global.yml');
+      write(global, 'keep');
+      const blocked = join(lockedParent, 'brain');
+      const valid = seedBrain(home);
+      mkdirSync(blocked, { recursive: true });
+      write(join(brainStateRoot(blocked, home), '.openknowledge', 'local', 'record'), 'saved');
+      chmodSync(lockedParent, 0o000);
+
+      const result = await cleanFolder({
+        home,
+        cwd: home,
+        brainPaths: undefined,
+        allBrains: true,
+        yes: true,
+        json: true,
+        deps: {
+          resolveRecentBrains: (input) =>
+            resolveRecentBrains({
+              ...input,
+              readRecents: () => [{ path: blocked }, { path: valid }],
+              findRoot: () => null,
+            }),
+        },
+      });
+
+      expect(result.exitCode).toBe(1);
+      const parsed = JSON.parse(result.message);
+      expect(parsed.failed).toContainEqual(
+        expect.objectContaining({
+          kind: 'refuse-folder',
+          label: expect.stringContaining(`Could not inspect ${escapeDisplayPath(blocked)}`),
+        }),
+      );
+      expect(existsSync(join(valid, '.openknowledge'))).toBe(false);
+      expect(readFileSync(global, 'utf8')).toBe('keep');
+    } finally {
+      chmodSync(lockedParent, 0o700);
+      rmSync(home, { recursive: true, force: true });
+    }
+  },
+);
+
+test.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+  'refuses an --all-brains folder whose external records cannot be searched while cleaning the other recent folders',
+  async () => {
+    const home = realpathSync(seedHome());
+    const blocked = seedBrain(home);
+    const stateRoot = brainStateRoot(blocked, home);
+    try {
+      const global = join(home, '.openknowledge', 'global.yml');
+      write(global, 'keep');
+      const valid = seedBrain(home);
+      write(join(stateRoot, '.openknowledge', 'local', 'record'), 'saved');
+      chmodSync(stateRoot, 0o000);
+
+      const result = await cleanFolder({
+        home,
+        cwd: home,
+        brainPaths: undefined,
+        allBrains: true,
+        yes: true,
+        json: true,
+        deps: {
+          resolveRecentBrains: (input) =>
+            resolveRecentBrains({
+              ...input,
+              readRecents: () => [{ path: blocked }, { path: valid }],
+              findRoot: () => null,
+            }),
+        },
+      });
+
+      expect(result.exitCode).toBe(1);
+      const parsed = JSON.parse(result.message);
+      expect(parsed.failed).toContainEqual(
+        expect.objectContaining({
+          kind: 'refuse-folder',
+          label: expect.stringContaining(
+            `Could not inspect ${escapeDisplayPath(join(stateRoot, '.openknowledge'))} (EACCES)`,
+          ),
+        }),
+      );
+      expect(existsSync(join(valid, '.openknowledge'))).toBe(false);
+      expect(readFileSync(join(blocked, '.openknowledge', 'config.yml'), 'utf8')).toBe('');
+      expect(readFileSync(global, 'utf8')).toBe('keep');
+    } finally {
+      chmodSync(stateRoot, 0o700);
+      rmSync(home, { recursive: true, force: true });
+    }
+  },
+);
+
+test.each(['home', 'another brain'])(
+  'refuses an interactively chosen alias that repoints to %s while the list is open, before asking to confirm',
+  async (target) => {
+    const home = seedHome();
+    try {
+      const linkType = process.platform === 'win32' ? 'junction' : 'dir';
+      const global = join(home, '.openknowledge', 'global.yml');
+      write(global, 'keep');
+      const brain = seedBrain(home);
+      const other = seedBrain(home);
+      const otherSettings = readFileSync(join(other, '.mcp.json'), 'utf8');
+      const alias = join(home, 'picked-alias');
+      symlinkSync(brain, alias, linkType);
+      const offered: string[][] = [];
+      const stderr = captureStderr();
+
+      const result = await cleanFolder({
+        home,
+        cwd: home,
+        brainPaths: undefined,
+        isTTY: true,
+        confirmStream: Readable.from(['y\n']),
+        deps: {
+          resolveRecentBrains: (input) =>
+            resolveRecentBrains({
+              ...input,
+              readRecents: () => [{ path: alias }],
+              findRoot: () => null,
+              promptFn: async (candidates) => {
+                offered.push(candidates.map(({ path }) => path));
+                rmSync(alias);
+                symlinkSync(target === 'home' ? home : other, alias, linkType);
+                return [alias];
+              },
+            }),
+        },
+      });
+
+      expect(offered).toEqual([[alias]]);
+      expect(result.exitCode).toBe(64);
+      expect(result.message).toContain(
+        target === 'home'
+          ? 'Refusing to clean your home directory.'
+          : `${escapeDisplayPath(alias)} changed while you were choosing folders.`,
+      );
+      expect(result.message).toContain('Global cleanup skipped.');
+      expect(stderr()).not.toContain(CONFIRMATION);
+      expect(readFileSync(global, 'utf8')).toBe('keep');
+      expect(existsSync(join(brain, '.openknowledge'))).toBe(true);
+      expect(existsSync(join(other, '.openknowledge'))).toBe(true);
+      expect(readFileSync(join(other, '.mcp.json'), 'utf8')).toBe(otherSettings);
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  },
+);
+
+test('refuses an interactively chosen folder that a new folder replaces at the same path while the list is open, before asking to confirm', async () => {
+  const home = seedHome();
+  try {
+    const global = join(home, '.openknowledge', 'global.yml');
+    write(global, 'keep');
+    const brain = seedBrain(home);
+    const settings = readFileSync(join(brain, '.mcp.json'), 'utf8');
+    const moved = `${brain}-moved`;
+    const stderr = captureStderr();
+
+    const result = await cleanFolder({
+      home,
+      cwd: home,
+      brainPaths: undefined,
+      isTTY: true,
+      confirmStream: Readable.from(['y\n']),
+      deps: {
+        resolveRecentBrains: (input) =>
+          resolveRecentBrains({
+            ...input,
+            readRecents: () => [{ path: brain }],
+            findRoot: () => null,
+            promptFn: async () => {
+              renameSync(brain, moved);
+              write(join(brain, '.openknowledge', 'config.yml'), '');
+              write(join(brain, '.mcp.json'), settings);
+              return [brain];
+            },
+          }),
+      },
+    });
+
+    expect(result.exitCode).toBe(64);
+    expect(result.message).toContain(
+      `${escapeDisplayPath(brain)} changed while you were choosing folders.`,
+    );
+    expect(stderr()).not.toContain(CONFIRMATION);
+    expect(readFileSync(global, 'utf8')).toBe('keep');
+    expect(readFileSync(join(brain, '.mcp.json'), 'utf8')).toBe(settings);
+    expect(existsSync(join(brain, '.openknowledge', 'config.yml'))).toBe(true);
+    expect(existsSync(join(moved, '.openknowledge'))).toBe(true);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('asks to confirm an interactively chosen folder that stays where it was', async () => {
+  const home = seedHome();
+  try {
+    const brain = seedBrain(home);
+    const stderr = captureStderr();
+
+    const result = await cleanFolder({
+      home,
+      cwd: home,
+      brainPaths: undefined,
+      isTTY: true,
+      confirmStream: Readable.from(['n\n']),
+      deps: {
+        resolveRecentBrains: (input) =>
+          resolveRecentBrains({
+            ...input,
+            readRecents: () => [{ path: brain }],
+            findRoot: () => null,
+            promptFn: async () => [brain],
+          }),
+      },
+    });
+
+    expect(result).toMatchObject({ status: 'cancelled', exitCode: 0 });
+    expect(stderr()).toContain(CONFIRMATION);
+    expect(existsSync(join(brain, '.openknowledge'))).toBe(true);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('plans the external records another edition creates while servers are being discovered', async () => {
+  const home = seedHome();
+  try {
+    const cwd = seedBrain(home);
+    const record = join(brainStateRoot(cwd, home), '.openknowledge', 'local', 'record');
+    const stopped: string[] = [];
+    const result = await cleanFolder({
+      home,
+      cwd,
+      yes: true,
+      deps: {
+        discoverLockDirs: async () => {
+          write(record, 'other edition');
+          return [];
+        },
+        runRemovalDeps: {
+          stopServer: async (dir) => {
+            stopped.push(dir);
+            return { stopped: 0, failed: [] };
+          },
+        },
+      },
+    });
+
+    expect(result.exitCode).toBe(0);
+    expect(stopped).toContain(dirname(record));
+    expect(existsSync(record)).toBe(false);
+    expect(existsSync(join(cwd, '.openknowledge'))).toBe(false);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+async function keepsExternalRecordsWhenDiscoveryMeets(
+  obstruct: (stateRoot: string) => void,
+  reason: string,
+): Promise<void> {
+  const home = seedHome();
+  const cwd = seedBrain(home);
+  const stateRoot = brainStateRoot(cwd, home);
+  try {
+    const global = join(home, '.openknowledge', 'global.yml');
+    write(global, 'keep');
+    const settings = readFileSync(join(cwd, '.mcp.json'), 'utf8');
+    write(join(stateRoot, '.openknowledge', 'local', 'record'), 'saved');
+    const result = await cleanFolder({
+      home,
+      cwd,
+      yes: true,
+      json: true,
+      deps: {
+        discoverLockDirs: async () => {
+          obstruct(stateRoot);
+          return [];
+        },
+        runRemovalDeps: { stopServer: undefined },
+      },
+    });
+
+    expect(result.exitCode).toBe(1);
+    const parsed = JSON.parse(result.message);
+    expect(parsed.failed).toContainEqual(
+      expect.objectContaining({
+        kind: 'stop-server',
+        detail: expect.stringContaining(reason),
+      }),
+    );
+    expect(parsed.blocked).toContainEqual(
+      expect.objectContaining({ label: expect.stringContaining('folder records') }),
+    );
+    expect(existsSync(join(cwd, '.openknowledge', 'config.yml'))).toBe(true);
+    expect(readFileSync(join(cwd, '.mcp.json'), 'utf8')).toBe(settings);
+    expect(readFileSync(global, 'utf8')).toBe('keep');
+  } finally {
+    chmodSync(stateRoot, 0o700);
+    rmSync(home, { recursive: true, force: true });
+  }
+}
+
+test.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+  'keeps the shutdown check and the folder for external records whose folder cannot be searched while servers are being discovered',
+  () =>
+    keepsExternalRecordsWhenDiscoveryMeets((stateRoot) => chmodSync(stateRoot, 0o000), 'EACCES'),
+);
+
+test('keeps the shutdown check and the folder for external records whose folder becomes a dangling link while servers are being discovered', () =>
+  keepsExternalRecordsWhenDiscoveryMeets((stateRoot) => {
+    const config = join(stateRoot, '.openknowledge');
+    rmSync(config, { recursive: true });
+    symlinkSync(
+      join(stateRoot, 'missing'),
+      config,
+      process.platform === 'win32' ? 'junction' : 'dir',
+    );
+  }, 'Expected a folder at'));
 
 test.skipIf(process.platform === 'win32')(
   'reports a failed state lookup and keeps global settings',
@@ -216,7 +671,7 @@ test('a stale selection blocks global cleanup but still cleans a valid selection
 test.each(['shared', 'in-folder'])(
   'retains both layouts when the %s server refuses to stop, then cleans only the selected folder',
   async (holder) => {
-    const home = seedHome();
+    const home = realpathSync.native(seedHome());
     vi.stubEnv('HOME', home);
     vi.stubEnv('USERPROFILE', home);
     try {

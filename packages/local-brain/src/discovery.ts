@@ -65,7 +65,7 @@ import {
   readBrainLocatorSync,
   UnrecognisedBrainIdError,
 } from './locator.ts';
-import { parseLocatorConversion } from './locator-read.ts';
+import { parseLocatorConversion, UnsafeBrainMetadataError } from './locator-read.ts';
 import { importMappingPath, readImportMappingSync } from './mapping.ts';
 import { BRAIN_DATABASE_FILE, isRegularFile, scanStateRoot } from './state-root.ts';
 
@@ -188,7 +188,12 @@ export type LocalBrainFolderCheck =
     }
   | { readonly kind: 'missing'; readonly contentRoot: string }
   | { readonly kind: 'changed'; readonly contentRoot: string }
-  | { readonly kind: 'unreadable'; readonly contentRoot: string; readonly detail: string }
+  | {
+      readonly kind: 'unreadable';
+      readonly contentRoot: string;
+      readonly detail: string;
+      readonly obstruction?: string;
+    }
   | { readonly kind: 'no-folder' };
 
 export interface DiscoverLocalBrainsOptions {
@@ -963,6 +968,9 @@ export function checkLocalBrainFolder(
           folder.error instanceof NewerBrainLocatorError
             ? 'it was opened by a newer OpenKnowledge version; update OpenKnowledge to use it'
             : errorDetail(folder.error),
+        ...(folder.error instanceof UnsafeBrainMetadataError
+          ? { obstruction: folder.error.path }
+          : {}),
       };
   }
 }

@@ -1,13 +1,15 @@
 import {
+  type BigIntStats,
   existsSync,
   lstatSync,
   readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
+  statSync,
   unlinkSync,
 } from 'node:fs';
-import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import {
   AGENTS_SKILLS_ROOT,
   brainLocatorFileNames,
@@ -32,11 +34,10 @@ import {
   SKILLS_STORE_DIRNAME,
 } from '@inkeep/openknowledge-core';
 import {
-  brainLockDir,
   brainStateFoldersDir,
-  brainStateRoot,
+  brainStateRootOfLiteralPath,
+  canonicalizeForCompare,
   EARLIER_LOCAL_PROJECTS_FOLDER,
-  hasExternalBrainState,
   LOCAL_BRAIN_BACKUPS_FOLDER,
   LOCAL_BRAINS_FOLDER,
   localBrainsFolder,
@@ -44,6 +45,7 @@ import {
 import { ISOLATED_PROFILE } from '@inkeep/openknowledge-core/constants/product';
 import { atomicWriteFileSync, openKnowledgeUserHomeDir } from '@inkeep/openknowledge-core/server';
 import { resolveShadowDir } from '@inkeep/openknowledge-core/shadow-repo-layout';
+import { boundedErrnoCode } from '@inkeep/openknowledge-core/util/cause-code';
 import {
   brainDirOfLockDir,
   createProbeFailureReporter,
@@ -93,6 +95,7 @@ import { ALL_EDITOR_IDS, EDITOR_TARGETS, type EditorId, userMcpTarget } from './
 import { endProcessAdvice } from './end-process-advice.ts';
 import { existingFileMode } from './jsonc-surgical.ts';
 import { removeOwnLaunchEntry } from './launch-json-removal.ts';
+import { describeLockOwnershipRefusal, readLockFile } from './lock-state.ts';
 import { removeOwnMcpEntry } from './mcp-config-removal.ts';
 import type { McpConfigDeclineReason } from './mcp-entry-classification.ts';
 import {
@@ -169,13 +172,19 @@ export type RemovalOp = (
       label: string;
       path: string;
       preserve?: string[];
+      unlinkOnly?: true;
       folderState?: { channel: DesktopProductName; layout: 'external' | 'in-folder' };
       requireOurState?: boolean;
       requireOurSkill?: boolean;
       containWithin?: string;
       requiresSuccessfulCleanup?: boolean;
     }
-) & { folderPath?: string; requiresStoppedServers?: readonly string[] };
+) & {
+  folderPath?: string;
+  folderRealPath?: string | null;
+  folderId?: CleanupFolderId | null;
+  requiresStoppedServers?: readonly string[];
+};
 
 export interface RemovalPlan {
   ops: RemovalOp[];
@@ -215,29 +224,131 @@ function toPosix(p: string): string {
   return sep === '/' ? p : p.split(sep).join('/');
 }
 
+function resolveCleanupFolder(folderPath: string) {
+  try {
+    return realpathSync.native(folderPath);
+  } catch (error) {
+    if (boundedErrnoCode(error) === 'ENOENT') return null;
+    throw error;
+  }
+}
+
+interface CleanupFolderId {
+  readonly device: string;
+  readonly inode: string;
+  readonly birth: string;
+  readonly birthKnown: boolean;
+}
+
+type BirthEvidence = Pick<BigIntStats, 'dev' | 'birthtimeNs' | 'ctimeNs'>;
+
+function showsBirthBeforeChange({ birthtimeNs, ctimeNs }: BirthEvidence): boolean {
+  return birthtimeNs > 0n && birthtimeNs < ctimeNs;
+}
+
+function birthKnown(folder: BirthEvidence, parent: BirthEvidence): boolean {
+  return (
+    folder.birthtimeNs > 0n &&
+    folder.birthtimeNs <= folder.ctimeNs &&
+    (showsBirthBeforeChange(folder) ||
+      (parent.dev === folder.dev && showsBirthBeforeChange(parent)))
+  );
+}
+
+function currentCleanupFolder(folderPath: string): {
+  folderRealPath: string | null;
+  folderId: CleanupFolderId | null;
+} {
+  const folderRealPath = resolveCleanupFolder(folderPath);
+  if (folderRealPath === null) return { folderRealPath, folderId: null };
+  const folder = statSync(folderRealPath, { bigint: true });
+  const parent = statSync(dirname(folderRealPath), { bigint: true });
+  return {
+    folderRealPath,
+    folderId: {
+      device: String(folder.dev),
+      inode: String(folder.ino),
+      birth: String(folder.birthtimeNs),
+      birthKnown: birthKnown(folder, parent),
+    },
+  };
+}
+
+function sameFolderId(left: CleanupFolderId | null, right: CleanupFolderId | null): boolean {
+  if (left === null || right === null) return left === right;
+  return (
+    left.device === right.device &&
+    left.inode === right.inode &&
+    (left.birth === right.birth || (!left.birthKnown && !right.birthKnown))
+  );
+}
+
+export function inspectionFailure(inspection: { path: string; code: string }): string {
+  return `Could not inspect ${escapeDisplayPath(inspection.path)} (${inspection.code}). Check the folder path and permissions, then try again.`;
+}
+
+export function selectCleanupFolder(folderPath: string, home: string) {
+  const { folderRealPath, folderId } = currentCleanupFolder(folderPath);
+  const stateTarget = folderRealPath ?? resolve(folderPath);
+  const stateRoot = brainStateRootOfLiteralPath(stateTarget, home);
+  return {
+    folderPath,
+    folderRealPath,
+    folderId,
+    externalStateRoot: stateRoot === stateTarget ? undefined : stateRoot,
+  };
+}
+
+export function sameCleanupFolder(
+  left: Pick<CleanupFolder, 'folderRealPath' | 'folderId'>,
+  right: Pick<CleanupFolder, 'folderRealPath' | 'folderId'>,
+): boolean {
+  return (
+    left.folderRealPath === right.folderRealPath && sameFolderId(left.folderId, right.folderId)
+  );
+}
+
+export type CleanupFolder = ReturnType<typeof selectCleanupFolder>;
+
+function externalStateMayExist(stateRoot: string): boolean {
+  const config = join(stateRoot, OPENKNOWLEDGE_DIR);
+  return existsSync(config) || readLockFile(join(config, LOCAL_DIR), 'server').status !== 'missing';
+}
+
 export function folderCleanupOps(
-  brainRoot: string,
+  selection: string | CleanupFolder,
   home: string,
-  group: RemovalGroup = `Brain: ${escapeDisplayPath(brainRoot)}`,
+  groupName?: RemovalGroup,
 ): RemovalOp[] {
   const ops: RemovalOp[] = [];
 
+  const folder = typeof selection === 'string' ? selectCleanupFolder(selection, home) : selection;
+  const { folderPath: brainRoot } = folder;
+  const folderRealPath = folder.folderRealPath ?? brainRoot;
+  const group = groupName ?? `Brain: ${escapeDisplayPath(brainRoot)}`;
   const channel = resolveDesktopProductName();
   const appName = removalAppName(DESKTOP_PRODUCTS[channel]);
-  const stateRoot = brainStateRoot(brainRoot, home);
-  const external = stateRoot !== brainRoot && hasExternalBrainState(brainRoot, home);
+  const stateRoot =
+    folder.externalStateRoot !== undefined && externalStateMayExist(folder.externalStateRoot)
+      ? folder.externalStateRoot
+      : undefined;
   const localConfig = join(brainRoot, OPENKNOWLEDGE_DIR);
-  const legacyLock = join(localConfig, LOCAL_DIR);
-  const lockDirs = external ? [brainLockDir(brainRoot, 'folder', home)] : [];
-  if (!ISOLATED_PROFILE && (!external || existsSync(join(legacyLock, 'server.lock'))))
-    lockDirs.push(legacyLock);
+  const legacyLock = join(folderRealPath, OPENKNOWLEDGE_DIR, LOCAL_DIR);
+  const lockDirs =
+    stateRoot === undefined ? [] : [resolve(stateRoot, OPENKNOWLEDGE_DIR, LOCAL_DIR)];
+  if (!ISOLATED_PROFILE) lockDirs.push(legacyLock);
+  const folderIdentity = {
+    folderPath: folder.folderPath,
+    folderRealPath: folder.folderRealPath,
+    folderId: folder.folderId,
+  };
   function orderedOps(): RemovalOp[] {
     return ops.map((op) =>
       op.kind === 'stop-server'
-        ? { ...op, folderPath: brainRoot }
+        ? { ...op, ...folderIdentity }
         : {
             ...op,
-            folderPath: brainRoot,
+            ...folderIdentity,
             requiresStoppedServers: lockDirs,
             ...(op.kind === 'remove-path' ? { requiresSuccessfulCleanup: true } : {}),
           },
@@ -247,7 +358,10 @@ export function folderCleanupOps(
     ops.push({
       kind: 'stop-server',
       group,
-      label: `Stop the brain server at ${escapeDisplayPath(brainRoot)} (if running)`,
+      label:
+        stateRoot !== undefined && lockDir === legacyLock
+          ? `Check for an earlier server at ${escapeDisplayPath(legacyLock)} and stop it if running`
+          : `Stop the brain server at ${escapeDisplayPath(brainRoot)} (if running)`,
       lockDir,
     });
   }
@@ -275,7 +389,7 @@ export function folderCleanupOps(
   }
 
   if (ISOLATED_PROFILE) {
-    if (external)
+    if (stateRoot !== undefined)
       ops.push({
         kind: 'remove-path',
         group,
@@ -304,7 +418,7 @@ export function folderCleanupOps(
     ...getOkArtifactPaths(brainRoot),
     `${RETIRED_HYPHENATED_CONFIG_DIR}/`,
     `${RETIRED_SHADOW_STORE_DIR}/`,
-    ...getInstalledSkillProjectionPaths(brainRoot),
+    ...getInstalledSkillProjectionPaths(folderRealPath),
     ...PROJECT_SKILL_PROJECTION_PATHS,
   ]);
   for (const rel of removeRelPaths) {
@@ -320,7 +434,7 @@ export function folderCleanupOps(
           : `Remove ${rel}`,
       path: join(brainRoot, bare),
       ...(bare === OPENKNOWLEDGE_DIR ? { folderState: { channel, layout: 'in-folder' } } : {}),
-      containWithin: brainRoot,
+      containWithin: folderRealPath,
     });
   }
   const projectSkillRoots = new Set(
@@ -335,7 +449,7 @@ export function folderCleanupOps(
         group,
         label: `Remove ${root}/${retiredName}/ (only if it is OpenKnowledge's)`,
         path: join(brainRoot, ...root.split('/'), retiredName),
-        containWithin: brainRoot,
+        containWithin: folderRealPath,
         requireOurSkill: true,
       });
 
@@ -344,11 +458,11 @@ export function folderCleanupOps(
       kind: 'remove-path',
       group,
       label: 'Remove the OpenKnowledge shadow repo (.git/ok/)',
-      path: resolveShadowDir(brainRoot),
+      path: resolveShadowDir(folderRealPath),
     });
   } catch {}
 
-  if (external) {
+  if (stateRoot !== undefined) {
     ops.push({
       kind: 'remove-path',
       group,
@@ -374,7 +488,7 @@ export interface UninstallPlanInput {
   host: string;
   lockDirs: string[];
   markers: readonly PathInstallMarker[];
-  selectedBrainRoots: string[];
+  selectedBrainRoots: (string | CleanupFolder)[];
   purgeContent: boolean;
 }
 
@@ -493,7 +607,14 @@ export function buildUninstallPlan(input: UninstallPlanInput): RemovalPlan {
     ),
   );
 
-  ops.push(...globalDirectoryOps(home, product, purgeContent));
+  for (const op of globalDirectoryOps(home, product, purgeContent)) {
+    if (op.kind === 'remove-path') {
+      try {
+        if (lstatSync(op.path, { throwIfNoEntry: false })?.isSymbolicLink()) op.unlinkOnly = true;
+      } catch {}
+    }
+    ops.push(op);
+  }
 
   return { ops };
 }
@@ -744,25 +865,47 @@ export async function runRemoval(
   }
   const clearToken = deps.clearToken ?? clearTokenFromAllBackends;
   const clearHostSignIn = deps.clearHostSignIn ?? clearHostSignInCredentials;
-  const selectedLockDirs = new Set(
-    plan.ops.flatMap((op) =>
-      op.kind === 'stop-server' && !op.preserveBrainState ? [resolve(op.lockDir)] : [],
-    ),
-  );
+  const removals = plan.ops.filter((op) => op.kind === 'remove-path');
+  const unlinkOnly = new Set(removals.filter((op) => op.unlinkOnly).map((op) => op.path));
+  const rejectedFolders = new Map<string, string>();
+  const removesLock = (lockDir: string): boolean => {
+    const lock = join(canonicalizeForCompare(lockDir), 'server.lock');
+    return removals.some(({ path: root, preserve, folderPath }) => {
+      if (folderPath !== undefined && rejectedFolders.has(folderPath)) return false;
+      if (unlinkOnly.has(root)) return false;
+      const path = relative(canonicalizeForCompare(root), lock);
+      if (outsideBrain(path)) return false;
+      const local = toPosix(path);
+      if (preserve?.some((kept) => local === kept || local.startsWith(`${kept}/`))) return false;
+      try {
+        if (!lstatSync(root).isSymbolicLink()) return true;
+      } catch {
+        return true;
+      }
+      unlinkOnly.add(root);
+      return false;
+    });
+  };
+  const selectedStops = new Set<string>();
   const runProbe = createProbeFailureReporter();
   const scan = deps.scanProcesses ?? (() => scanLockProcesses(runProbe));
   let processScan: Promise<LockProcessScan> | undefined;
+  let verifiedByDefaultStop: string | null | undefined;
   const stopServer =
     deps.stopServer ??
     ((lockDir: string) =>
       stopServerForRemoval(lockDir, {
-        preserveBrainState: !selectedLockDirs.has(resolve(lockDir)),
+        preserveBrainState: !selectedStops.has(resolve(lockDir)) && !removesLock(lockDir),
         selfChannel: deps.selfChannel,
         probe: runProbe,
         scanProcesses: () => (processScan ??= scan()),
+        onVerifiedLock: (text) => {
+          verifiedByDefaultStop = text;
+        },
       }));
 
   const resolvedDeps = {
+    unlinkOnly,
     clearToken,
     clearHostSignIn,
     stopServer,
@@ -772,23 +915,150 @@ export async function runRemoval(
     removeStartAtLogin: deps.removeStartAtLogin ?? removeStartAtLoginForRemoval,
     env: deps.env ?? {},
   };
-  const execute = async (op: RemovalOp): Promise<RemovalOpResult> => {
+  const checkFolderIdentity = (op: RemovalOp): RemovalOpResult | undefined => {
+    const { folderPath, folderRealPath, folderId = null } = op;
+    if (!folderPath || folderRealPath === undefined) return undefined;
+    const rejection = rejectedFolders.get(folderPath);
+    if (rejection !== undefined) return { op, status: 'blocked', detail: rejection };
+    let current: ReturnType<typeof currentCleanupFolder>;
+    try {
+      current = currentCleanupFolder(folderPath);
+    } catch (error) {
+      const code = boundedErrnoCode(error) ?? 'UNKNOWN';
+      rejectedFolders.set(folderPath, `The selected folder could not be inspected (${code}).`);
+      return { op, status: 'failed', detail: inspectionFailure({ path: folderPath, code }) };
+    }
+    if (sameCleanupFolder(current, { folderRealPath, folderId })) return undefined;
+    rejectedFolders.set(folderPath, 'The selected folder changed.');
+    return {
+      op,
+      status: 'failed',
+      detail: 'The selected folder changed. Check the folder path and retry cleanup.',
+    };
+  };
+  const executeUnchecked = async (op: RemovalOp): Promise<RemovalOpResult> => {
     try {
       return await executeOp(op, resolvedDeps);
     } catch (err) {
       return { op, status: 'failed', detail: err instanceof Error ? err.message : String(err) };
     }
   };
-  const stops = new Map<string, RemovalOpResult>();
+  const execute = async (op: RemovalOp): Promise<RemovalOpResult> => {
+    const mismatch = checkFolderIdentity(op);
+    if (mismatch) return mismatch;
+    return executeUnchecked(op);
+  };
+  const stopFailuresByOp = new Map<RemovalOp, RemovalOpResult>();
+  const failedStopsByFolder = new Map<string, Set<string>>();
+  const recordFolderStopFailure = (
+    op: Extract<RemovalOp, { kind: 'stop-server' }>,
+    result: RemovalOpResult,
+  ) => {
+    stopFailuresByOp.set(op, result);
+    if (op.folderPath) {
+      let keys = failedStopsByFolder.get(op.folderPath);
+      if (!keys) {
+        keys = new Set();
+        failedStopsByFolder.set(op.folderPath, keys);
+      }
+      keys.add(resolve(op.lockDir));
+    }
+  };
+  const stopOpsByKey = new Map<string, Extract<RemovalOp, { kind: 'stop-server' }>[]>();
   for (const op of plan.ops) {
     if (op.kind !== 'stop-server') continue;
     const key = resolve(op.lockDir);
-    if (!stops.has(key)) stops.set(key, await execute(op));
+    let group = stopOpsByKey.get(key);
+    if (!group) {
+      group = [];
+      stopOpsByKey.set(key, group);
+    }
+    group.push(op);
+  }
+  const verifySelectedFolders = (group: readonly Extract<RemovalOp, { kind: 'stop-server' }>[]) => {
+    for (const op of group) {
+      if (stopFailuresByOp.has(op)) continue;
+      const mismatch = checkFolderIdentity(op);
+      if (mismatch) recordFolderStopFailure(op, mismatch);
+    }
+  };
+  const expectedPostStopLocks = new Map<string, ReturnType<typeof readLockFile>>();
+  const stops = new Map<string, RemovalOpResult>();
+  for (const [key, group] of stopOpsByKey) {
+    for (const other of stopOpsByKey.values()) if (other !== group) verifySelectedFolders(other);
+    verifySelectedFolders(group);
+    const eligible = group.filter((op) => !stopFailuresByOp.has(op));
+    if (eligible.length === 0) continue;
+    const representative = eligible.find((op) => !op.preserveBrainState) ?? eligible[0];
+    if (!representative.preserveBrainState) selectedStops.add(key);
+    const beforeStop = readLockFile(key, 'server');
+    verifiedByDefaultStop = undefined;
+    const result = await executeUnchecked(representative);
+    stops.set(key, result);
+    if (result.status !== 'failed' && result.status !== 'blocked') {
+      const afterStop = readLockFile(key, 'server');
+      const verified =
+        deps.stopServer === undefined
+          ? verifiedByDefaultStop === undefined
+            ? null
+            : verifiedByDefaultStop
+          : beforeStop.status === 'read'
+            ? beforeStop.text
+            : null;
+      expectedPostStopLocks.set(
+        key,
+        verified !== null &&
+          beforeStop.status === 'read' &&
+          beforeStop.text === verified &&
+          afterStop.status === 'read' &&
+          afterStop.text === verified
+          ? { status: 'read', lockPath: afterStop.lockPath, text: verified }
+          : { status: 'missing', lockPath: beforeStop.lockPath },
+      );
+    }
+  }
+  for (const [key, group] of stopOpsByKey) {
+    const shared = stops.get(key);
+    const expected = expectedPostStopLocks.get(key);
+    for (const op of group) {
+      if (!op.folderPath || stopFailuresByOp.has(op)) continue;
+      const mismatch = checkFolderIdentity(op);
+      if (mismatch) recordFolderStopFailure(op, mismatch);
+    }
+    if (!shared || shared.status === 'failed' || shared.status === 'blocked') continue;
+    const eligible = group.filter((op) => op.folderPath && !stopFailuresByOp.has(op));
+    if (eligible.length === 0) continue;
+    const current = readLockFile(key, 'server');
+    let failureDetail: string | undefined;
+    if (current.status === 'read-error') {
+      failureDetail =
+        current.obstruction !== undefined || current.error.includes(current.lockPath)
+          ? current.error
+          : `Cannot read the server lock at ${current.lockPath}: ${current.error}`;
+    } else if (current.status === 'foreign-owner') {
+      failureDetail = describeLockOwnershipRefusal(current);
+    } else if (
+      current.status === 'read' &&
+      (expected?.status !== 'read' || expected.text !== current.text)
+    ) {
+      failureDetail = `Server lock at ${current.lockPath} changed or was not verified by shutdown; dependent files were left untouched; confirm no server is running for this folder and retry cleanup.`;
+    }
+    if (failureDetail !== undefined) {
+      stops.set(key, { op: eligible[0], status: 'failed', detail: failureDetail });
+      for (const op of eligible) {
+        recordFolderStopFailure(op, { op, status: 'failed', detail: failureDetail });
+      }
+    }
   }
 
   const results: RemovalOpResult[] = [];
   for (const op of plan.ops) {
     if (op.kind === 'stop-server') {
+      const ownFailure = stopFailuresByOp.get(op);
+      if (ownFailure) {
+        results.push(ownFailure);
+        continue;
+      }
       const result = stops.get(resolve(op.lockDir));
       if (result) results.push({ ...result, op });
       continue;
@@ -806,10 +1076,18 @@ export async function runRemoval(
       });
       continue;
     }
+    const rejection = op.folderPath ? rejectedFolders.get(op.folderPath) : undefined;
+    if (rejection !== undefined) {
+      results.push({ op, status: 'blocked', detail: rejection });
+      continue;
+    }
+    const folderFailures = op.folderPath ? failedStopsByFolder.get(op.folderPath) : undefined;
     const required = op.requiresStoppedServers ?? [...stops.keys()];
     const blocked = required.filter((lockDir) => {
-      const stop = stops.get(resolve(lockDir));
-      return !stop || stop.status === 'failed';
+      const key = resolve(lockDir);
+      if (folderFailures?.has(key)) return true;
+      const stop = stops.get(key);
+      return !stop || stop.status === 'failed' || stop.status === 'blocked';
     });
     if (blocked.length > 0) {
       results.push({
@@ -837,6 +1115,7 @@ export async function runRemoval(
       const previousFailure = results.some((result) => {
         if (result.status !== 'failed' && result.status !== 'blocked') return false;
         if (!op.requiresStoppedServers) return true;
+        if (result.op.folderPath && rejectedFolders.has(result.op.folderPath)) return false;
         return result.op.requiresStoppedServers?.some((lockDir) => required.includes(lockDir));
       });
       if (previousFailure) {
@@ -878,7 +1157,9 @@ export async function describeAttachedClients(
   return lines;
 }
 
-type ResolvedDeps = Required<Omit<RunRemovalDeps, 'scanProcesses' | 'selfChannel'>>;
+type ResolvedDeps = Required<Omit<RunRemovalDeps, 'scanProcesses' | 'selfChannel'>> & {
+  unlinkOnly: ReadonlySet<string>;
+};
 
 async function executeOp(op: RemovalOp, deps: ResolvedDeps): Promise<RemovalOpResult> {
   switch (op.kind) {
@@ -1117,7 +1398,7 @@ async function executeOp(op: RemovalOp, deps: ResolvedDeps): Promise<RemovalOpRe
     }
     case 'remove-path': {
       if (op.group === 'Global directory') await closeCliLogger();
-      return executeRemovePath(op);
+      return executeRemovePath(op, deps.unlinkOnly.has(op.path));
     }
   }
 }
@@ -1351,7 +1632,10 @@ function removeEditionRecords(
   return status;
 }
 
-function executeRemovePath(op: Extract<RemovalOp, { kind: 'remove-path' }>): RemovalOpResult {
+function executeRemovePath(
+  op: Extract<RemovalOp, { kind: 'remove-path' }>,
+  unlinkOnly: boolean,
+): RemovalOpResult {
   if (op.requireOurState && !stateDirIsOurs(op.path)) {
     return { op, status: 'skipped', detail: 'not verified as OpenKnowledge — left untouched' };
   }
@@ -1374,6 +1658,14 @@ function executeRemovePath(op: Extract<RemovalOp, { kind: 'remove-path' }>): Rem
   if (leafStat.isSymbolicLink()) {
     unlinkSync(op.path);
     return { op, status: 'removed' };
+  }
+
+  if (unlinkOnly) {
+    return {
+      op,
+      status: 'failed',
+      detail: `Expected a symbolic link at ${op.path}. The path changed during shutdown. Check it and retry cleanup.`,
+    };
   }
 
   if (op.folderState) {

@@ -19,7 +19,7 @@ import {
   outputFormat,
 } from '../output-format.ts';
 import { accent, dim, error as errorColor, info, success } from '../ui/colors.ts';
-import { inspectLock } from './lock-state.ts';
+import { describeUntrustedServerLock, inspectLock } from './lock-state.ts';
 
 export function skillsCommand(): Command {
   const skills = new Command('skills').description('Manage OpenKnowledge skills for this brain.');
@@ -72,6 +72,21 @@ export function skillsCommand(): Command {
     .action(async (source: string, opts: { skill?: string }) => {
       const lockDir = resolveLockDir(process.cwd());
       const state = inspectLock(lockDir, 'server');
+      if (state.status === 'foreign-owner') {
+        process.stderr.write(
+          `${errorColor('Error:')} Cannot import the skill because ${describeUntrustedServerLock(state.lockPath, 'start the server before retrying the import')}\n`,
+        );
+        process.exitCode = 1;
+        return;
+      }
+      if (state.status === 'read-error') {
+        const detail = state.obstruction
+          ? `${state.error}. Confirm no OpenKnowledge server is using this folder, move the file or link at ${state.obstruction} aside, leaving any link target where it is, create a regular folder at that path, and retry.`
+          : `the server lock at ${state.lockPath} could not be read (${state.error}).`;
+        process.stderr.write(`${errorColor('Error:')} Cannot import the skill because ${detail}\n`);
+        process.exitCode = 1;
+        return;
+      }
       if (state.status !== 'alive') {
         process.stderr.write(
           `${errorColor('Error:')} no running OpenKnowledge server for this brain. Start it with ${accent(`${currentCliCommandName()} start`)} and retry.\n`,

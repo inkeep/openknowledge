@@ -14,7 +14,7 @@ import {
 } from '@inkeep/openknowledge-server';
 import { getCliLogger } from '../cli-logger.ts';
 import { type HolderProcessStartOptions, readHolderProcessStart } from './holder-process-start.ts';
-import { describeLockOwnershipRefusal, inspectLock } from './lock-state.ts';
+import { describeLockOwnershipRefusal, inspectLockFile, readLockFile } from './lock-state.ts';
 import { describeUnconfirmedHolderStart, runStop } from './stop.ts';
 
 interface StopForRemovalOptions {
@@ -27,6 +27,7 @@ interface StopForRemovalOptions {
   readProcessStart?: (pid: number, options?: HolderProcessStartOptions) => ProcessStart | null;
   isAlive?: (pid: number) => boolean;
   platform?: NodeJS.Platform;
+  onVerifiedLock?: (text: string | null) => void;
 }
 
 export async function stopServerForRemoval(
@@ -43,7 +44,9 @@ export async function stopServerForRemoval(
     onNativeFailure?: HolderProcessStartOptions['onNativeFailure'],
   ): ProcessStart | null =>
     (options.readProcessStart ?? readHolderProcessStart)(pid, { platform, onNativeFailure });
-  const state = inspectLock(lockDir, 'server', { isAlive, readProcessStart: readHolderStart });
+  const file = readLockFile(lockDir, 'server');
+  const state = inspectLockFile(file, { isAlive, readProcessStart: readHolderStart });
+  const verifiedLock = file.status === 'read' ? file.text : null;
   const lockRecovery =
     'Quit OpenKnowledge and stop any OpenKnowledge server processes. ' +
     `Once you have confirmed they have exited, remove the stale lock file at ${state.lockPath} and retry cleanup.`;
@@ -57,6 +60,7 @@ export async function stopServerForRemoval(
       case 'unverified-owner':
         return state.pid;
       case 'missing':
+      case 'foreign-owner':
       case 'corrupt':
       case 'read-error':
         return undefined;
@@ -80,9 +84,13 @@ export async function stopServerForRemoval(
     return new Error(message);
   };
   if (state.status === 'read-error') {
+    if (state.obstruction !== undefined) throw refusal(state.error);
     throw refusal(
       `Cannot read the server lock at ${state.lockPath}: ${state.error}. Restore file and parent-directory access, then retry cleanup.`,
     );
+  }
+  if (state.status === 'foreign-owner') {
+    throw refusal(describeLockOwnershipRefusal(state));
   }
   const ownershipRefusal =
     state.status === 'unverified-owner' ||
@@ -95,6 +103,7 @@ export async function stopServerForRemoval(
     throw refusal(describeLockOwnershipRefusal(ownershipRefusal));
   }
   if (state.status === 'dead-pid') {
+    options.onVerifiedLock?.(verifiedLock);
     return {
       stopped: 0,
       failed: [],
@@ -102,6 +111,7 @@ export async function stopServerForRemoval(
     };
   }
   if (state.status === 'reused-pid') {
+    options.onVerifiedLock?.(verifiedLock);
     return {
       stopped: 0,
       failed: [],
@@ -134,14 +144,18 @@ export async function stopServerForRemoval(
         `Cannot rule out a live server for ${state.lockPath}: ${scan.unavailable.join('; ')}. Restore process-inspection access and retry cleanup. ${lockRecovery}`,
       );
     }
+    const scope =
+      platform === 'darwin' || platform === 'linux' ? ' among your account’s processes' : '';
+    const scanResult = `The scan found no live server candidate for this directory${scope}. No server was stopped.`;
+    options.onVerifiedLock?.(verifiedLock);
     return {
       stopped: 0,
       failed: [],
       skipped: unverifiedOwner
-        ? `Retained brain lock with an unverified owner at ${state.lockPath}; its recorded process ${state.pid} is running locally, but process and listener inspection could not attribute any server to this directory. No process was signalled. Only local application cleanup may proceed; brain state is unchanged. No server was stopped.`
+        ? `Retained brain lock with an unverified owner at ${state.lockPath}. Its recorded process ${state.pid} is running locally, but OpenKnowledge could not attribute it to this folder. No process was signalled. ${scanResult}`
         : foreignHost
-          ? `Retained foreign-owned brain lock at ${state.lockPath}; process and listener inspection found no local server candidate for this directory. Only local application cleanup may proceed; brain state is unchanged. No server was stopped.`
-          : `Skipped malformed lock at ${state.lockPath}; process and listener inspection found no live server candidate for this directory. No server was stopped.`,
+          ? `Retained foreign-owned brain lock at ${state.lockPath}. ${scanResult}`
+          : `Skipped malformed lock at ${state.lockPath}. ${scanResult}`,
     };
   }
   const timeoutMs = options.timeoutMs ?? 10_000;
@@ -162,6 +176,7 @@ export async function stopServerForRemoval(
   if (outcome.declined !== undefined && 'otherChannel' in outcome.declined) {
     const label = desktopChannelLabel(outcome.declined.otherChannel);
     if (options.preserveBrainState === true) {
+      options.onVerifiedLock?.(verifiedLock);
       return {
         stopped: 0,
         failed: [],
@@ -223,5 +238,6 @@ export async function stopServerForRemoval(
   for (const pid of pending) {
     failed.push({ pid, error: `still running ${timeoutMs}ms after it was told to stop` });
   }
+  if (failed.length === 0) options.onVerifiedLock?.(verifiedLock);
   return { stopped: outcome.stopped.length - pending.size, failed };
 }

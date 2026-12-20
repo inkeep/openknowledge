@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process';
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -22,7 +23,10 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { ossInstall } from '../brain/oss-install.test-helper.ts';
 import { closeCliLogger, getCliLogger, initCliLogger } from '../cli-logger.ts';
 import { NPM_PACKAGE, PRE_RENAME_NPM_PACKAGE } from '../npm-package.ts';
+import { escapeDisplayPath } from '../utils/escape-display-path.ts';
+import { inspectLock } from './lock-state.ts';
 import { ensurePiBridge } from './pi-acp-bridge.ts';
+import { selectCleanupFolder } from './removal-plan.ts';
 import type { BackgroundHostStop } from './stop-background-host-for-removal.ts';
 import {
   detectInstallMethods,
@@ -457,12 +461,49 @@ describe('resolveRecentBrains', () => {
         readRecents: () => [{ path: b }],
         findRoot: () => ({ rootPath: a, distance: 0 }),
       });
-      expect(selected).toContain(a);
-      expect(selected).toContain(b);
+      expect(selected.map(({ folderPath }) => folderPath)).toEqual([a, b]);
     } finally {
       rmSync(home, { recursive: true, force: true });
     }
   });
+
+  test.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+    'the brain list warns about and leaves out a recent folder whose external records cannot be searched',
+    async () => {
+      const { home, a, b } = twoBrains();
+      const stateRoot = brainStateRoot(a, home);
+      const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+      try {
+        mkdirSync(join(stateRoot, '.openknowledge'), { recursive: true });
+        chmodSync(stateRoot, 0o000);
+        let offered: string[] = [];
+
+        const selected = await resolveRecentBrains({
+          home,
+          platform: 'darwin',
+          cwd: home,
+          lockDirs: [],
+          isTTY: true,
+          readRecents: () => [{ path: a }, { path: b }],
+          findRoot: () => null,
+          promptFn: async (candidates) => {
+            offered = candidates.map((candidate) => candidate.path);
+            return offered;
+          },
+        });
+
+        expect(offered).toEqual([b]);
+        expect(selected.map(({ folderPath }) => folderPath)).toEqual([b]);
+        expect(stderr.mock.calls.map(([chunk]) => String(chunk)).join('')).toContain(
+          `Could not inspect ${escapeDisplayPath(join(stateRoot, '.openknowledge'))} (EACCES)`,
+        );
+      } finally {
+        stderr.mockRestore();
+        chmodSync(stateRoot, 0o700);
+        rmSync(home, { recursive: true, force: true });
+      }
+    },
+  );
 
   test('--dry-run selects nothing by default (opt-in preview)', async () => {
     const { home, a, b } = twoBrains();
@@ -482,6 +523,76 @@ describe('resolveRecentBrains', () => {
     }
   });
 
+  test('the picker distinguishes a stale lock from a server marker without a lock', async ({
+    onTestFinished,
+  }) => {
+    const { home, a, b } = twoBrains();
+    onTestFinished(() => rmSync(home, { recursive: true, force: true }));
+    const stale = join(a, '.openknowledge', 'local');
+    const marked = join(b, '.openknowledge', 'local');
+    write(join(stale, 'server.lock'), JSON.stringify({ pid: 99999999, hostname: hostname() }));
+    mkdirSync(marked);
+    await resolveRecentBrains({
+      home,
+      platform: process.platform,
+      cwd: a,
+      lockDirs: [stale, marked],
+      isTTY: true,
+      readRecents: () => [],
+      findRoot: () => ({ rootPath: a, distance: 0 }),
+      promptFn: async (candidates) => {
+        expect(candidates).toEqual([
+          { path: a, current: true, serverHint: 'stale lock' },
+          { path: b, current: false, serverHint: 'possible server' },
+        ]);
+        return [];
+      },
+    });
+  });
+
+  test.runIf(process.platform === 'darwin')(
+    'the picker leaves an uncached live PID unconfirmed until a fresh inspection',
+    async ({ onTestFinished }) => {
+      const { home, a } = twoBrains();
+      onTestFinished(() => rmSync(home, { recursive: true, force: true }));
+      const lockDir = join(a, '.openknowledge', 'local');
+      write(
+        join(lockDir, 'server.lock'),
+        JSON.stringify({
+          pid: process.ppid,
+          hostname: hostname(),
+          processStart: { startedAtMs: Date.parse('2026-04-15T00:00:00Z') },
+        }),
+      );
+      const probe = join(home, 'queried');
+      writeFileSync(
+        join(home, 'ps'),
+        '#!/bin/sh\necho queried > "$PROBE"\necho "Thu Apr 16 00:00:00 2026"\n',
+        { mode: 0o700 },
+      );
+      vi.stubEnv('PROBE', probe);
+      vi.stubEnv('PATH', home);
+
+      const selected = await resolveRecentBrains({
+        home,
+        platform: process.platform,
+        cwd: a,
+        lockDirs: [lockDir],
+        isTTY: true,
+        readRecents: () => [],
+        findRoot: () => ({ rootPath: a, distance: 0 }),
+        promptFn: async (candidates) => {
+          expect(candidates).toEqual([{ path: a, current: true, serverHint: 'possible server' }]);
+          return [a];
+        },
+      });
+      expect(selected.map(({ folderPath }) => folderPath)).toEqual([a]);
+      expect(existsSync(probe)).toBe(false);
+      expect(inspectLock(lockDir, 'server').status).toBe('reused-pid');
+      expect(readFileSync(probe, 'utf8')).toContain('queried');
+    },
+  );
+
   test('interactive: only the ticked brains are selected (default is none)', async () => {
     const { home, a, b } = twoBrains();
     try {
@@ -495,7 +606,7 @@ describe('resolveRecentBrains', () => {
         findRoot: () => ({ rootPath: a, distance: 0 }),
         promptFn: async (candidates) => candidates.filter((c) => c.path === b).map((c) => c.path),
       });
-      expect(selected).toEqual([b]);
+      expect(selected.map(({ folderPath }) => folderPath)).toEqual([b]);
     } finally {
       rmSync(home, { recursive: true, force: true });
     }
@@ -513,7 +624,7 @@ describe('resolveRecentBrains', () => {
         readRecents: () => [{ path: join(home, 'deleted-project') }],
         findRoot: () => ({ rootPath: a, distance: 0 }),
       });
-      expect(selected).toEqual([a]);
+      expect(selected.map(({ folderPath }) => folderPath)).toEqual([a]);
     } finally {
       rmSync(home, { recursive: true, force: true });
     }
@@ -576,7 +687,7 @@ describe('uninstall when an earlier desktop opened the home folder', () => {
         },
       });
       expect(offered).toEqual([notes]);
-      expect(selected).toEqual([notes]);
+      expect(selected.map(({ folderPath }) => folderPath)).toEqual([notes]);
     } finally {
       rmSync(home, { recursive: true, force: true });
     }
@@ -640,7 +751,7 @@ describe('runUninstall', () => {
         yes: true,
         deps: {
           discoverLockDirs: async () => [],
-          resolveRecentBrains: async () => [cwd],
+          resolveRecentBrains: async () => [selectCleanupFolder(cwd, home)],
           detectInstallMethods: () => [],
           probeClients: async () => null,
           runRemovalDeps: {

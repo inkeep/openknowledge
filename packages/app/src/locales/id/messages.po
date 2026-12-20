@@ -2667,6 +2667,9 @@ msgstr "Proses OpenKnowledge lain sedang menggunakan folder yang dipilih"
 msgid "Another OpenKnowledge process is using this folder"
 msgstr "Proses OpenKnowledge lain sedang menggunakan folder ini"
 
+msgid "Another program has the server lock file at {lockPath} open. Close that program or wait, then try again."
+msgstr "File kunci server di {lockPath} sedang dibuka oleh program lain. Tutup program tersebut atau tunggu, lalu coba lagi."
+
 msgid "Another publish of this brain is still running. Try again in a moment."
 msgstr "Penerbitan lain dari otak ini masih berjalan. Coba lagi sebentar lagi."
 
@@ -4945,6 +4948,12 @@ msgstr "Tidak dapat membaca {fileName}."
 msgid "Couldn't read {fileName}. It may have been moved, deleted, or not finished downloading. Try adding it again."
 msgstr "{fileName} tidak bisa dibaca. Mungkin ia sudah dipindahkan, dihapus, atau belum selesai diunduh. Coba tambahkan lagi."
 
+msgid "Couldn't read the server lock because {directory} is not a regular folder. Confirm that no OpenKnowledge server is using this folder. Then move {directory} aside without moving what it links to, and create a regular folder at that path. If it was a link whose target is still available, copy any files you need from that target into the new folder. Then close this brain's windows and open the folder again."
+msgstr "File kunci server tidak dapat dibaca karena {directory} bukan folder biasa. Pastikan tidak ada server OpenKnowledge yang menggunakan folder ini. Lalu pindahkan {directory} ke tempat lain tanpa memindahkan tujuan tautannya, dan buat folder biasa di jalur tersebut. Jika itu tautan yang tujuannya masih tersedia, salin file yang Anda perlukan dari tujuan tersebut ke folder baru. Lalu tutup jendela otak ini dan buka foldernya lagi."
+
+msgid "Couldn't read the server lock. Check that {lockPath} is a regular file you can read and that you have access to its folder, then try again."
+msgstr "File kunci server tidak dapat dibaca. Pastikan {lockPath} adalah file biasa yang dapat Anda baca dan Anda memiliki akses ke foldernya, lalu coba lagi."
+
 msgid "Couldn't read the spelling languages."
 msgstr "Tidak dapat membaca bahasa pemeriksaan ejaan."
 
@@ -4974,6 +4983,9 @@ msgstr "Tidak dapat menghapus {name}: akses ke salah satu otak mereka tidak dapa
 
 msgid "Couldn't remove {name}. Try again."
 msgstr "Tidak dapat menghapus {name}. Coba lagi."
+
+msgid "Couldn't remove the server lock at {lockPath}. Check your permissions for the file and its parent folder, then try again."
+msgstr "File kunci server di {lockPath} tidak dapat dihapus. Periksa izin Anda untuk file dan folder induknya, lalu coba lagi."
 
 msgid "Couldn’t rename {fileName}. It’s still saved on this device under its old name."
 msgstr "Tidak bisa mengganti nama {fileName}. File ini masih tersimpan di perangkat ini dengan nama lamanya."
@@ -15188,6 +15200,9 @@ msgstr "Server masih dimatikan dan sedang menyimpan otak ini. Tunggu hingga sele
 
 msgid "The server is unavailable right now. Try again in a moment."
 msgstr "Server tidak tersedia saat ini. Coba lagi sebentar lagi."
+
+msgid "The server lock at {lockPath} is a symbolic link or belongs to another account. If another account started OpenKnowledge for this folder, stop it from that account. Only remove the lock and try again after confirming that no OpenKnowledge server is using this folder."
+msgstr "File kunci server di {lockPath} adalah tautan simbolis atau milik akun lain. Jika OpenKnowledge dijalankan untuk folder ini dari akun lain, hentikan dari akun tersebut. Pastikan tidak ada server OpenKnowledge yang menggunakan folder ini sebelum menghapus file kunci dan mencoba lagi."
 
 msgid "the server responded but server.lock has no port yet"
 msgstr "server merespons tetapi server.lock belum memiliki port"

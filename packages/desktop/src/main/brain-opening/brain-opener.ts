@@ -548,6 +548,13 @@ export function createBrainOpener(deps: BrainOpenerDeps): BrainOpener {
         return { ok: true };
       }
       switch (result.failure.kind) {
+        case 'project-open-refused':
+          return {
+            ok: false,
+            reason: 'project-open-refused',
+            message: result.failure.message,
+            lockRefusal: result.failure.lockRefusal,
+          };
         case 'older-server-stopping':
           return { ok: false, reason: 'still-stopping' };
         case 'other-channel-holder':

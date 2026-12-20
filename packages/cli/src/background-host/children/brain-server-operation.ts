@@ -1,4 +1,5 @@
 import { cloudMoveMessage } from '@inkeep/openknowledge-core';
+import { brainLockDir } from '@inkeep/openknowledge-core/brain-discovery';
 import {
   type BrainServerStartFailure,
   type BrainServerTarget,
@@ -22,6 +23,7 @@ import {
   isConversionOf,
   type LocalBrainLookup,
 } from '@inkeep/openknowledge-local-brain';
+import { lockFilePath } from '@inkeep/openknowledge-server/cli-support';
 import type { z } from 'zod';
 import type { BrainCheckOutcome } from '../../brain-checks/ask.ts';
 import type { FolderCheckAnswer, FolderPlace } from '../../brain-checks/questions.ts';
@@ -229,6 +231,9 @@ export function createHolderStop(
       log,
       error: log,
     });
+    if (outcome.declined && 'cause' in outcome.declined) {
+      return { kind: 'refused', failure: 'unverified', message: outcome.declined.message };
+    }
     const refused = outcome.failed[0];
     if (refused === undefined) return { kind: 'stopped' };
     return {
@@ -311,6 +316,15 @@ export function createBrainServerOperation(
         return failedWith({
           kind: 'project-open-refused',
           message: `The folder ${folder.contentRoot}, where this brain was last opened, could not be read (${folder.detail}).`,
+          ...(folder.obstruction === undefined
+            ? {}
+            : {
+                lockRefusal: {
+                  reason: 'directory-obstruction',
+                  lockPath: lockFilePath(brainLockDir(folder.contentRoot, 'folder'), 'server'),
+                  directory: folder.obstruction,
+                },
+              }),
         });
     }
   };

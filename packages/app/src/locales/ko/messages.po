@@ -2667,6 +2667,9 @@ msgstr "다른 OpenKnowledge 프로세스가 선택한 폴더를 사용하고 �
 msgid "Another OpenKnowledge process is using this folder"
 msgstr "다른 OpenKnowledge 프로세스가 이 폴더를 사용하고 있습니다"
 
+msgid "Another program has the server lock file at {lockPath} open. Close that program or wait, then try again."
+msgstr "다른 프로그램에서 {lockPath} 경로의 서버 잠금 파일을 열어 두었습니다. 해당 프로그램을 닫거나 잠시 기다린 후 다시 시도하세요."
+
 msgid "Another publish of this brain is still running. Try again in a moment."
 msgstr "이 브레인의 다른 게시가 아직 진행 중입니다. 잠시 후 다시 시도하세요."
 
@@ -4945,6 +4948,12 @@ msgstr "{fileName} 읽기 실패."
 msgid "Couldn't read {fileName}. It may have been moved, deleted, or not finished downloading. Try adding it again."
 msgstr "{fileName} 파일을 읽을 수 없습니다. 이동되었거나 삭제되었거나 다운로드가 아직 끝나지 않았을 수 있습니다. 다시 추가해 보세요."
 
+msgid "Couldn't read the server lock because {directory} is not a regular folder. Confirm that no OpenKnowledge server is using this folder. Then move {directory} aside without moving what it links to, and create a regular folder at that path. If it was a link whose target is still available, copy any files you need from that target into the new folder. Then close this brain's windows and open the folder again."
+msgstr "{directory} 경로가 일반 폴더가 아니어서 서버 잠금 파일을 읽을 수 없습니다. 이 폴더를 사용하는 OpenKnowledge 서버가 없는지 확인하세요. 그런 다음 링크가 가리키는 대상은 옮기지 말고 {directory} 항목만 다른 곳으로 옮긴 뒤, 그 경로에 일반 폴더를 만드세요. 링크였고 그 대상을 아직 사용할 수 있다면, 대상에서 필요한 파일을 새 폴더로 복사하세요. 그런 다음 이 브레인의 창을 닫고 폴더를 다시 여세요."
+
+msgid "Couldn't read the server lock. Check that {lockPath} is a regular file you can read and that you have access to its folder, then try again."
+msgstr "서버 잠금 파일을 읽을 수 없습니다. {lockPath} 경로의 파일이 읽기 권한이 있는 일반 파일인지, 그리고 해당 파일이 있는 폴더에 접근할 수 있는지 확인한 후 다시 시도하세요."
+
 msgid "Couldn't read the spelling languages."
 msgstr "맞춤법 검사 언어를 읽지 못했습니다."
 
@@ -4974,6 +4983,9 @@ msgstr "{name}님을 제거할 수 없습니다. 이 사용자의 브레인 중 
 
 msgid "Couldn't remove {name}. Try again."
 msgstr "{name}님을 제거할 수 없습니다. 다시 시도하세요."
+
+msgid "Couldn't remove the server lock at {lockPath}. Check your permissions for the file and its parent folder, then try again."
+msgstr "{lockPath} 경로의 서버 잠금 파일을 삭제할 수 없습니다. 파일과 상위 폴더에 대한 권한을 확인한 후 다시 시도하세요."
 
 msgid "Couldn’t rename {fileName}. It’s still saved on this device under its old name."
 msgstr "{fileName}의 이름을 변경할 수 없습니다. 이 기기에 이전 이름으로 그대로 저장되어 있습니다."
@@ -15188,6 +15200,9 @@ msgstr "서버가 아직 종료되면서 이 브레인을 저장하는 중입니
 
 msgid "The server is unavailable right now. Try again in a moment."
 msgstr "지금은 서버를 사용할 수 없습니다. 잠시 후 다시 시도하세요."
+
+msgid "The server lock at {lockPath} is a symbolic link or belongs to another account. If another account started OpenKnowledge for this folder, stop it from that account. Only remove the lock and try again after confirming that no OpenKnowledge server is using this folder."
+msgstr "{lockPath} 경로의 서버 잠금 파일은 심볼릭 링크이거나 다른 계정의 소유입니다. 다른 계정에서 이 폴더에 대해 OpenKnowledge를 시작했다면 해당 계정에서 중지하세요. 이 폴더를 사용하는 OpenKnowledge 서버가 없는지 확인한 후에만 잠금 파일을 삭제하고 다시 시도하세요."
 
 msgid "the server responded but server.lock has no port yet"
 msgstr "서버 응답 완료. server.lock에 포트 없음"

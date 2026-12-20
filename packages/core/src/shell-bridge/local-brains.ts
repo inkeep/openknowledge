@@ -11,6 +11,7 @@ import { NameSchema } from '../schemas/api/name.ts';
 import {
   conversionNoticeFields,
   LocalImportProgressSchema,
+  ServerLockRefusalSchema,
 } from '../schemas/local-import-progress.ts';
 
 export const WaiterIdSchema = z.string().min(1);
@@ -25,7 +26,11 @@ const folder = z.string().min(1);
 
 export const BrainOpenFailureSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('held-by-another-app'), message, canStopHolder: z.boolean() }),
-  z.object({ kind: z.literal('cannot-open'), message: message.nullable() }),
+  z.object({
+    kind: z.literal('cannot-open'),
+    message: message.nullable(),
+    lockRefusal: ServerLockRefusalSchema.optional(),
+  }),
   z.object({ kind: z.literal('folder-not-found'), folder }),
   z.object({ kind: z.literal('not-on-this-computer'), message }),
   z.object({ kind: z.literal('could-not-start'), message }),

@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs';
 import { createServer, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -57,6 +57,30 @@ describe('skills import without a running server', () => {
 });
 
 describe('skills import', () => {
+  test.runIf(process.getuid !== undefined)(
+    'requires a safe lock removal and a running server before retrying import',
+    async () => {
+      vi.stubEnv('HOME', brainDir);
+      const lockDir = join(brainDir, '.openknowledge', 'local');
+      mkdirSync(lockDir, { recursive: true });
+      const lockPath = join(lockDir, 'server.lock');
+      symlinkSync('other.lock', lockPath);
+
+      await skillsCommand().parseAsync(['import', 'owner/repo'], { from: 'user' });
+
+      const stderr = vi.mocked(process.stderr.write).mock.calls.flat().join('');
+      expect(stderr).toContain('Cannot import the skill');
+      expect(stderr).toContain(lockPath);
+      expect(stderr).toContain('symbolic link or belongs to another account');
+      expect(stderr).toContain('stop it from that account');
+      expect(stderr).toContain(
+        `Once no OpenKnowledge server is using this folder, remove the lock file at ${lockPath} and start the server before retrying the import.`,
+      );
+      expect(stderr).not.toContain('Start it with');
+      expect(process.exitCode).toBe(1);
+    },
+  );
+
   function importing(outcome = 'unchanged') {
     server.running = true;
     vi.stubEnv('OK_AGENT_NAME', 'test-agent');

@@ -2667,6 +2667,9 @@ msgstr "অন্য একটি OpenKnowledge প্রসেস নির্�
 msgid "Another OpenKnowledge process is using this folder"
 msgstr "অন্য একটি OpenKnowledge প্রসেস এই ফোল্ডারটি ব্যবহার করছে"
 
+msgid "Another program has the server lock file at {lockPath} open. Close that program or wait, then try again."
+msgstr "অন্য একটি প্রোগ্রামে {lockPath} পাথে সার্ভারের লক ফাইলটি খোলা আছে। প্রোগ্রামটি বন্ধ করুন বা অপেক্ষা করুন, তারপর আবার চেষ্টা করুন।"
+
 msgid "Another publish of this brain is still running. Try again in a moment."
 msgstr "এই ব্রেইনের আরেকটি প্রকাশ এখনও চলছে। একটু পরে আবার চেষ্টা করুন।"
 
@@ -4945,6 +4948,12 @@ msgstr "{fileName} পড়া যায়নি।"
 msgid "Couldn't read {fileName}. It may have been moved, deleted, or not finished downloading. Try adding it again."
 msgstr "{fileName} পড়া যায়নি। হয়তো সেটি সরানো হয়েছে, মুছে ফেলা হয়েছে, বা ডাউনলোড শেষ হয়নি। আবার যোগ করে দেখুন।"
 
+msgid "Couldn't read the server lock because {directory} is not a regular folder. Confirm that no OpenKnowledge server is using this folder. Then move {directory} aside without moving what it links to, and create a regular folder at that path. If it was a link whose target is still available, copy any files you need from that target into the new folder. Then close this brain's windows and open the folder again."
+msgstr "সার্ভারের লক ফাইল পড়া যায়নি, কারণ {directory} একটি সাধারণ ফোল্ডার নয়। কোনো OpenKnowledge সার্ভার এই ফোল্ডার ব্যবহার করছে না বলে নিশ্চিত হোন। তারপর {directory} অন্য জায়গায় সরিয়ে দিন, তবে এটি যেটির সঙ্গে লিংক করা সেটি সরাবেন না, এবং ওই পাথে একটি সাধারণ ফোল্ডার তৈরি করুন। যদি এটি একটি লিংক হয়ে থাকে এবং তার লক্ষ্য এখনও পাওয়া যায়, তাহলে সেই লক্ষ্য থেকে প্রয়োজনীয় ফাইলগুলো নতুন ফোল্ডারে কপি করুন। তারপর এই ব্রেইনের উইন্ডোগুলো বন্ধ করে ফোল্ডারটি আবার খুলুন।"
+
+msgid "Couldn't read the server lock. Check that {lockPath} is a regular file you can read and that you have access to its folder, then try again."
+msgstr "সার্ভারের লক ফাইল পড়া যায়নি। {lockPath} একটি সাধারণ ফাইল কি না, আপনি সেটি পড়তে পারেন কি না এবং যে ফোল্ডারে এটি আছে সেটিতে আপনার অ্যাক্সেস আছে কি না যাচাই করে আবার চেষ্টা করুন।"
+
 msgid "Couldn't read the spelling languages."
 msgstr "বানান পরীক্ষার ভাষা পড়া যায়নি।"
 
@@ -4974,6 +4983,9 @@ msgstr "{name}-কে সরানো যায়নি: তাঁর একট
 
 msgid "Couldn't remove {name}. Try again."
 msgstr "{name}-কে সরানো যায়নি। আবার চেষ্টা করুন।"
+
+msgid "Couldn't remove the server lock at {lockPath}. Check your permissions for the file and its parent folder, then try again."
+msgstr "{lockPath} পাথে সার্ভারের লক ফাইলটি মুছে ফেলা যায়নি। ফাইলটি এবং যে ফোল্ডারে এটি আছে, দুটির জন্যই আপনার অনুমতি পরীক্ষা করে আবার চেষ্টা করুন।"
 
 msgid "Couldn’t rename {fileName}. It’s still saved on this device under its old name."
 msgstr "{fileName}-এর নাম বদলানো যায়নি। এটি এখনও পুরোনো নামে এই ডিভাইসে সংরক্ষিত আছে।"
@@ -15188,6 +15200,9 @@ msgstr "সার্ভারটি এখনও বন্ধ হচ্ছে �
 
 msgid "The server is unavailable right now. Try again in a moment."
 msgstr "সার্ভার এখন অনুপলব্ধ। একটু পরে আবার চেষ্টা করুন।"
+
+msgid "The server lock at {lockPath} is a symbolic link or belongs to another account. If another account started OpenKnowledge for this folder, stop it from that account. Only remove the lock and try again after confirming that no OpenKnowledge server is using this folder."
+msgstr "{lockPath} পাথে সার্ভারের লক ফাইলটি একটি সিম্বলিক লিংক অথবা অন্য কোনো অ্যাকাউন্টের ফাইল। এই ফোল্ডারের জন্য অন্য কোনো অ্যাকাউন্ট থেকে OpenKnowledge চালু করা হয়ে থাকলে সেই অ্যাকাউন্ট থেকে এটি বন্ধ করুন। কোনো OpenKnowledge সার্ভার এই ফোল্ডার ব্যবহার করছে না বলে নিশ্চিত হওয়ার পরেই লক ফাইলটি মুছে আবার চেষ্টা করুন।"
 
 msgid "the server responded but server.lock has no port yet"
 msgstr "সার্ভার সাড়া দিয়েছে কিন্তু server.lock-এ এখনো কোনো পোর্ট নেই"

@@ -1,5 +1,6 @@
 import type { BrainOpenFailure } from '@inkeep/openknowledge-core/shell-bridge';
 import { t } from '@lingui/core/macro';
+import { serverLockRefusalMessage } from '@/lib/server-lock-refusal';
 import { backgroundProcessNeedsYouTitle } from './background-process-message';
 
 export function brainOpenFailureTitle(failure: BrainOpenFailure): string {
@@ -29,7 +30,7 @@ export function brainOpenFailureMessage(failure: BrainOpenFailure): string | nul
     case 'could-not-start':
       return failure.message;
     case 'cannot-open':
-      return failure.message;
+      return serverLockRefusalMessage(failure.lockRefusal) ?? failure.message;
     case 'moved-to-cloud':
       return movedToCloudMessage(failure.conversion);
     case 'folder-not-found':

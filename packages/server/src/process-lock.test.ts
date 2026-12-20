@@ -1,5 +1,6 @@
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import fs, { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { hostname, tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { Worker } from 'node:worker_threads';
@@ -30,6 +31,7 @@ import {
   lockFilePath,
   markProcessLockDraining,
   ProcessLockCollisionError,
+  ProcessLockFileError,
   type ProcessLockHandle,
   type ProcessLockMetadata,
   readProcessLock,
@@ -481,6 +483,43 @@ describe('a lock that cannot be removed from a read-only lock directory', () => 
         }),
       ).toThrow(
         `[server-lock] Could not remove the corrupt lock at ${lockPath}: EACCES: permission denied, unlink '${lockPath}'. Restore file and parent-directory access, then retry.`,
+      );
+      expect(readFileSync(lockPath, 'utf-8')).toBe('{ not json');
+    },
+  );
+
+  test.runIf(canRestrictWrites)(
+    'acquireProcessLock classifies a denied verification reread as a read failure instead of a removal failure',
+    () => {
+      mkdirSync(lockDir, { recursive: true });
+      writeFileSync(lockPath, '{ not json');
+      const originalRead = fs.readFileSync;
+      const readSpy = vi.spyOn(fs, 'readFileSync').mockImplementation(((
+        ...args: Parameters<typeof fs.readFileSync>
+      ) => {
+        const text = originalRead(...args);
+        if (args[0] === lockPath) chmodSync(lockPath, 0o000);
+        return text;
+      }) as typeof fs.readFileSync);
+      syncBuiltinESMExports();
+      let caught: unknown;
+      try {
+        acquireProcessLock({
+          lockName: LOCK_NAME,
+          lockDir,
+          metadata: { port: 0, worktreeRoot: '/new' },
+        });
+      } catch (err) {
+        caught = err;
+      } finally {
+        readSpy.mockRestore();
+        syncBuiltinESMExports();
+        chmodSync(lockPath, 0o600);
+      }
+      expect(caught).toBeInstanceOf(ProcessLockFileError);
+      expect((caught as ProcessLockFileError).failure).toBe('read');
+      expect((caught as ProcessLockFileError).message).toBe(
+        `[server-lock] Could not read the lock at ${lockPath}: EACCES: permission denied, open '${lockPath}'. Restore file and parent-directory access, then retry.`,
       );
       expect(readFileSync(lockPath, 'utf-8')).toBe('{ not json');
     },

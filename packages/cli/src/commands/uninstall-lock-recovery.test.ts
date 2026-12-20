@@ -24,6 +24,7 @@ import {
   folderCleanupOps,
   type RunRemovalDeps,
   runRemoval,
+  selectCleanupFolder,
 } from './removal-plan.ts';
 import { runUninstall } from './uninstall.ts';
 
@@ -133,7 +134,8 @@ describe.skipIf(process.platform === 'win32')('uninstall lock recovery in an iso
         json: true,
         deps: {
           discoverLockDirs: async () => locks,
-          resolveRecentBrains: async () => (selected ? brains : []),
+          resolveRecentBrains: async () =>
+            selected ? brains.map((brain) => selectCleanupFolder(brain, home)) : [],
           detectInstallMethods: () => [],
           runRemovalDeps: {
             clearToken: async () => ({ touched: [] }),

@@ -27,21 +27,16 @@ export function makeServerLockCheck(deps: ServerLockCheckDeps = {}): CheckDefini
     name: 'server-lock',
     run: async (ctx: CheckContext): Promise<CheckResult> => {
       const lockDir = resolveLockDir(ctx.cwd);
-      if (!existsSync(lockDir)) {
-        return {
-          name: 'server-lock',
-          status: 'pass',
-          summary: `no server lock (no \`${OPENKNOWLEDGE_DIR}/local/\` yet)`,
-        };
-      }
       const state = inspect(lockDir);
       switch (state.status) {
         case 'missing':
-          return {
-            name: 'server-lock',
-            status: 'pass',
-            summary: 'no server holding the lock',
-          };
+          return existsSync(lockDir)
+            ? { name: 'server-lock', status: 'pass', summary: 'no server holding the lock' }
+            : {
+                name: 'server-lock',
+                status: 'pass',
+                summary: `no server lock (no \`${OPENKNOWLEDGE_DIR}/local/\` yet)`,
+              };
         case 'alive': {
           const holder = unconfirmedLockHolder(state);
           if (holder !== undefined) {
@@ -61,6 +56,14 @@ export function makeServerLockCheck(deps: ServerLockCheckDeps = {}): CheckDefini
             detail: `lockPath: ${state.lockPath}; port: ${state.lock.port}; started: ${state.lock.startedAt}`,
           };
         }
+        case 'foreign-owner':
+          return {
+            name: 'server-lock',
+            status: 'warn',
+            summary: 'server.lock is a symbolic link or belongs to another user',
+            remediation: describeLockOwnershipRefusal(state),
+            detail: `lockPath: ${state.lockPath}`,
+          };
         case 'unverified-owner':
           return {
             name: 'server-lock',
@@ -97,8 +100,12 @@ export function makeServerLockCheck(deps: ServerLockCheckDeps = {}): CheckDefini
           return {
             name: 'server-lock',
             status: 'fail',
-            summary: 'server.lock could not be read',
-            remediation: LOCK_FILE_ACCESS_REMEDY,
+            summary: state.obstruction
+              ? `server.lock directory obstructed at ${state.obstruction}`
+              : 'server.lock could not be read',
+            remediation: state.obstruction
+              ? `Confirm no OpenKnowledge server is using this folder, then move the file or link at ${state.obstruction} aside, leaving any link target where it is, create a regular folder at that path and retry.`
+              : LOCK_FILE_ACCESS_REMEDY,
             detail: `${state.lockPath}: ${state.error}`,
           };
         case 'corrupt':

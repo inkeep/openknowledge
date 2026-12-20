@@ -2667,6 +2667,9 @@ msgstr "另一個 OpenKnowledge 程序正在使用所選資料夾"
 msgid "Another OpenKnowledge process is using this folder"
 msgstr "另一個 OpenKnowledge 程序正在使用此資料夾"
 
+msgid "Another program has the server lock file at {lockPath} open. Close that program or wait, then try again."
+msgstr "其他程式已開啟伺服器鎖定檔 {lockPath}。請關閉該程式或稍候片刻，然後再試一次。"
+
 msgid "Another publish of this brain is still running. Try again in a moment."
 msgstr "此大腦的另一次發布仍在進行中。請稍後再試。"
 
@@ -4945,6 +4948,12 @@ msgstr "無法讀取 {fileName}。"
 msgid "Couldn't read {fileName}. It may have been moved, deleted, or not finished downloading. Try adding it again."
 msgstr "無法讀取 {fileName}。它可能已被移動、刪除，或還沒下載完。請試著重新加入。"
 
+msgid "Couldn't read the server lock because {directory} is not a regular folder. Confirm that no OpenKnowledge server is using this folder. Then move {directory} aside without moving what it links to, and create a regular folder at that path. If it was a link whose target is still available, copy any files you need from that target into the new folder. Then close this brain's windows and open the folder again."
+msgstr "無法讀取伺服器鎖定檔，因為 {directory} 不是一般資料夾。請確認沒有任何 OpenKnowledge 伺服器正在使用這個資料夾。接著將 {directory} 移到別處，但不要移動它連結的目標，並在該路徑建立一般資料夾。如果它原本是連結且目標仍可存取，請把該目標中需要的檔案複製到新資料夾。然後關閉這個大腦的視窗，再重新開啟該資料夾。"
+
+msgid "Couldn't read the server lock. Check that {lockPath} is a regular file you can read and that you have access to its folder, then try again."
+msgstr "無法讀取伺服器鎖定檔。請確認 {lockPath} 是您有權讀取的一般檔案，且您有權存取其所在資料夾，然後再試一次。"
+
 msgid "Couldn't read the spelling languages."
 msgstr "無法讀取拼字檢查語言。"
 
@@ -4974,6 +4983,9 @@ msgstr "無法移除 {name}：此人的一個大腦有問題，修復之前無�
 
 msgid "Couldn't remove {name}. Try again."
 msgstr "無法移除 {name}。請再試一次。"
+
+msgid "Couldn't remove the server lock at {lockPath}. Check your permissions for the file and its parent folder, then try again."
+msgstr "無法刪除位於 {lockPath} 的伺服器鎖定檔。請確認您對該檔案及其所在資料夾的存取權限，然後再試一次。"
 
 msgid "Couldn’t rename {fileName}. It’s still saved on this device under its old name."
 msgstr "無法重新命名 {fileName}。它仍以原本的名稱儲存在這部裝置上。"
@@ -15188,6 +15200,9 @@ msgstr "伺服器仍在關閉並儲存這個大腦。請等它完成後再重新
 
 msgid "The server is unavailable right now. Try again in a moment."
 msgstr "伺服器目前無法使用。請稍後再試。"
+
+msgid "The server lock at {lockPath} is a symbolic link or belongs to another account. If another account started OpenKnowledge for this folder, stop it from that account. Only remove the lock and try again after confirming that no OpenKnowledge server is using this folder."
+msgstr "伺服器鎖定檔 {lockPath} 是符號連結，或是屬於其他帳號。如果是用其他帳號為這個資料夾啟動 OpenKnowledge，請用該帳號停止執行。請先確認沒有任何 OpenKnowledge 伺服器正在使用這個資料夾，再刪除鎖定檔並重試。"
 
 msgid "the server responded but server.lock has no port yet"
 msgstr "伺服器有回應，但 server.lock 裡還沒有連接埠"

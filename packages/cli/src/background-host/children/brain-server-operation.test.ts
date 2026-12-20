@@ -15,7 +15,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { hostname, tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { setImmediate as immediate, setTimeout as sleep } from 'node:timers/promises';
 import {
   formatStartErrorMarker,
@@ -31,6 +31,7 @@ import {
 import {
   type BrainServerTarget,
   LOCATOR_VERSION_CEILING,
+  readStartBrainServerReply,
   SERVER_STOP_GRACE_MS,
   type StartBrainServerProgress,
   type StartBrainServerReply,
@@ -398,6 +399,64 @@ async function reportedBrainId(apiOrigin: string): Promise<string> {
 }
 
 describe('the start-brain-server operation', () => {
+  test.each([
+    {
+      obstruction: 'a file at .openknowledge/local',
+      mode: 'start-or-reuse',
+      at: (lockDir: string) => lockDir,
+      link: false,
+    },
+    {
+      obstruction: 'a dangling link at .openknowledge/local',
+      mode: 'restart',
+      at: (lockDir: string) => lockDir,
+      link: true,
+    },
+    {
+      obstruction: 'a file at .openknowledge',
+      mode: 'restart',
+      at: (lockDir: string) => dirname(lockDir),
+      link: false,
+    },
+    {
+      obstruction: 'a dangling link at .openknowledge',
+      mode: 'start-or-reuse',
+      at: (lockDir: string) => dirname(lockDir),
+      link: true,
+    },
+  ])(
+    'names the obstructing folder for a recorded brain with $obstruction from before the request ($mode)',
+    async ({ mode, at, link }) => {
+      const brain = await folderBrain('notes');
+      const directory = at(brain.lockDir);
+      rmSync(directory, { recursive: true, force: true });
+      if (link)
+        symlinkSync(
+          `${directory}-missing`,
+          directory,
+          process.platform === 'win32' ? 'junction' : 'dir',
+        );
+      else writeFileSync(directory, 'not a folder');
+      const { start } = harness();
+
+      const reply = await start({ kind: 'id', projectId: brain.projectId }, { mode });
+
+      expect(readStartBrainServerReply(reply)).toEqual({
+        kind: 'failed',
+        failure: {
+          kind: 'project-open-refused',
+          message: expect.stringContaining(directory),
+          lockRefusal: {
+            reason: 'directory-obstruction',
+            lockPath: join(brain.lockDir, 'server.lock'),
+            directory,
+          },
+        },
+      });
+    },
+    60_000,
+  );
+
   test('a start by id answers stopping while a delete is still locating the brain', async () => {
     const brain = await folderBrain('notes');
     renameSync(brain.contentRoot, `${brain.contentRoot}-moved`);
@@ -1710,5 +1769,25 @@ describe('the start-brain-server operation', () => {
       },
     });
     expect(spawned).toHaveLength(0);
+  });
+});
+
+describe('stopping the server that holds a brain', () => {
+  test('refuses without naming a process when the lock folder is obstructed', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'ok-holder-stop-'));
+    onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+    const lockDir = join(root, '.openknowledge', 'local');
+    mkdirSync(join(root, '.openknowledge'));
+    writeFileSync(lockDir, 'not a folder');
+    const logged: string[] = [];
+
+    const result = await createHolderStop((line) => logged.push(line))(lockDir);
+
+    expect(result).toEqual({
+      kind: 'refused',
+      failure: 'unverified',
+      message: `Expected a folder at ${lockDir}. Cannot verify whether a server is running while ${lockDir} is not a regular folder.`,
+    });
+    expect(logged.join('\n')).not.toContain('pid=0');
   });
 });

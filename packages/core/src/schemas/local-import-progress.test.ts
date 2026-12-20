@@ -8,6 +8,20 @@ import {
 } from './local-import-progress.ts';
 
 describe('start error marker', () => {
+  test('keeps only the lock detail immediately before the last valid refusal', () => {
+    const refusal = { kind: 'project-open-refused', message: 'Cannot start' } as const;
+    const detail =
+      'OK_START_LOCK_REFUSAL {"reason":"remove-error","lockPath":"notes/server.lock","code":"EPERM"}';
+    const latest = `${formatStartErrorMarker(refusal)}OK_START_ERROR {incomplete`;
+    expect(findStartErrorMarker(`${detail}\n${latest}`)).toEqual({
+      ...refusal,
+      lockRefusal: { reason: 'remove-error', lockPath: 'notes/server.lock', code: 'EPERM' },
+    });
+    expect(findStartErrorMarker(`${detail}\n${formatStartErrorMarker(refusal)}${latest}`)).toEqual(
+      refusal,
+    );
+  });
+
   test('round-trips through noisy stderr and ignores malformed markers', () => {
     const marker = { kind: 'project-database-missing', databasePath: '/x/project.sqlite' } as const;
     const stderr = `warn: something\nOK_START_ERROR {oops}\n${formatStartErrorMarker(marker)}Failed\n`;

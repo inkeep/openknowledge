@@ -148,6 +148,40 @@ describe('opening a local brain by its id', () => {
     expect(await opened).toMatchObject({ result: { kind: 'ready' } });
   });
 
+  test.each([
+    {
+      lockRefusal: { reason: 'busy', lockPath: '/notes/server.lock' },
+      message: 'Another program has the server lock file open.',
+    },
+    {
+      lockRefusal: {
+        reason: 'directory-obstruction',
+        lockPath: '/notes/.openknowledge/local/server.lock',
+        directory: '/notes/.openknowledge/local',
+      },
+      message: 'Expected a folder at /notes/.openknowledge/local',
+    },
+  ] as const)(
+    'an initial open carries the $lockRefusal.reason lock refusal to the page for translation',
+    async ({ lockRefusal, message }) => {
+      const installed = installWithStandIns();
+      installed.registry.open(1);
+      const opened = dispatch(installed, 1, {
+        kind: 'open',
+        waiterId: 'w1',
+        brainId: deviceBrainId(),
+      });
+      (await installed.starts.nextStart()).answer({
+        kind: 'failed',
+        failure: { kind: 'project-open-refused', message, lockRefusal },
+      });
+      expect(LocalBrainsResultSchema.parse(await opened)).toEqual({
+        kind: 'open',
+        result: { kind: 'failed', failure: { kind: 'cannot-open', message, lockRefusal } },
+      });
+    },
+  );
+
   test('a failure reaches the page as its kind, with the message to show', async () => {
     const installed = installWithStandIns();
     installed.registry.open(1);
@@ -960,6 +994,30 @@ describe("revealing a brain's folder by its id", () => {
 });
 
 describe('restarting the server of the brain a window shows', () => {
+  test('keeps the lock path and recovery advice when the host refuses to restart', async () => {
+    const installed = installWithStandIns();
+    const window = installed.registry.open(1);
+    const brainId = deviceBrainId();
+    installed.ipc.invoke('ok:shell-window:dispatch', installed.registry.eventFrom(1), {
+      kind: 'report',
+      view: { kind: 'brain', brain: { host: 'device', brainId }, name: 'Notes' },
+      toasts: null,
+    });
+    const restarting = installed.main.restartShownBrain(window);
+    const message = 'Check that /notes/server.lock is a regular file you can read, then try again.';
+    const lockRefusal = { reason: 'read-error', lockPath: '/notes/server.lock' } as const;
+    (await installed.starts.nextStart()).answer({
+      kind: 'failed',
+      failure: { kind: 'project-open-refused', message, lockRefusal },
+    });
+    expect(await restarting).toEqual({
+      ok: false,
+      reason: 'project-open-refused',
+      message,
+      lockRefusal,
+    });
+  });
+
   test('restarts the brain the window shows when the page names no folder, and nothing for a window on no local brain', async () => {
     const installed = installWithStandIns();
     const window = installed.registry.open(1);

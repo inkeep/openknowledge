@@ -99,13 +99,33 @@ export function cloudMoveRefusalLines(conversion: CloudConversionNotice): string
       ];
 }
 
+const LockFileRefusalSchema = z.object({
+  reason: z.enum(['foreign-owner', 'read-error', 'remove-error', 'busy']),
+  lockPath: z.string().min(1),
+});
+
+export const ServerLockRefusalSchema = z.discriminatedUnion('reason', [
+  LockFileRefusalSchema,
+  z.object({
+    reason: z.literal('directory-obstruction'),
+    lockPath: z.string().min(1),
+    directory: z.string().min(1),
+  }),
+]);
+
+export type ServerLockRefusal = z.infer<typeof ServerLockRefusalSchema>;
+
 const StartErrorMarkerSchema = z.discriminatedUnion('kind', [
   z.strictObject({
     kind: z.literal('project-database-missing'),
     databasePath: z.string().min(1),
   }),
   z.strictObject({
-    kind: z.enum(['project-folder-copy', 'project-open-elsewhere', 'project-open-refused']),
+    kind: z.literal('project-open-refused'),
+    message: z.string().min(1),
+  }),
+  z.strictObject({
+    kind: z.enum(['project-folder-copy', 'project-open-elsewhere']),
     message: z.string().min(1),
   }),
   z.strictObject({
@@ -114,23 +134,59 @@ const StartErrorMarkerSchema = z.discriminatedUnion('kind', [
   }),
 ]);
 
-export type StartErrorMarker = z.infer<typeof StartErrorMarkerSchema>;
+const START_LOCK_REFUSAL_MARKER = 'OK_START_LOCK_REFUSAL ';
+
+const StartLockRefusalSchema = LockFileRefusalSchema.extend({ code: z.string().optional() });
+export type StartLockRefusal = z.infer<typeof StartLockRefusalSchema>;
+
+type WireStartError = z.infer<typeof StartErrorMarkerSchema>;
+type OpenRefusal = Extract<WireStartError, { kind: 'project-open-refused' }>;
+export type StartErrorMarker =
+  | Exclude<WireStartError, OpenRefusal>
+  | (OpenRefusal & { lockRefusal?: StartLockRefusal });
 
 export function formatStartErrorMarker(marker: StartErrorMarker): string {
+  if (marker.kind === 'project-open-refused') {
+    const { kind, message, lockRefusal } = marker;
+    const detail = lockRefusal
+      ? `${START_LOCK_REFUSAL_MARKER}${JSON.stringify(lockRefusal)}\n`
+      : '';
+    return `${detail}${START_ERROR_MARKER}${JSON.stringify({ kind, message })}\n`;
+  }
   return `${START_ERROR_MARKER}${JSON.stringify(marker)}\n`;
 }
 
+function readLockRefusal(line: string): StartLockRefusal | undefined {
+  if (!line.startsWith(START_LOCK_REFUSAL_MARKER)) return undefined;
+  try {
+    return StartLockRefusalSchema.safeParse(
+      JSON.parse(line.slice(START_LOCK_REFUSAL_MARKER.length)),
+    ).data;
+  } catch {
+    return undefined;
+  }
+}
+
 export function findStartErrorMarker(output: string): StartErrorMarker | null {
-  let found: StartErrorMarker | null = null;
-  for (const line of output.split('\n')) {
+  let end = output.length;
+  while (end > 0) {
+    const previousEnd = output.lastIndexOf('\n', end - 1);
+    const line = output.slice(previousEnd + 1, end);
+    end = previousEnd;
     const start = line.indexOf(START_ERROR_MARKER);
     if (start < 0) continue;
     try {
       const parsed = StartErrorMarkerSchema.safeParse(
         JSON.parse(line.slice(start + START_ERROR_MARKER.length)),
       );
-      if (parsed.success) found = parsed.data;
+      if (!parsed.success) continue;
+      if (parsed.data.kind === 'project-open-refused' && end > 0) {
+        const previousStart = output.lastIndexOf('\n', end - 1) + 1;
+        const lockRefusal = readLockRefusal(output.slice(previousStart, end));
+        if (lockRefusal) return { ...parsed.data, lockRefusal };
+      }
+      return parsed.data;
     } catch {}
   }
-  return found;
+  return null;
 }

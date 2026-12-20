@@ -1,4 +1,4 @@
-import { chmodSync, writeFileSync } from 'node:fs';
+import { chmodSync, lstatSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { join } from 'node:path';
 import { machineIdFilePath, type ProcessStart } from '@inkeep/openknowledge-server';
@@ -62,6 +62,65 @@ describe('inspectLock', () => {
     expect(inspectLock(dir, 'server', { isAlive: () => false })).toMatchObject({
       status: 'dead-pid',
       text: JSON.stringify({ pid: 4242 }),
+    });
+  });
+
+  test('an ENOENT lock lookup still reports a file obstructing the Windows legacy path', () => {
+    const config = join(freshLockDir(), '.openknowledge');
+    const dir = join(config, 'local');
+    const state = inspectLock(dir, 'server', {
+      currentUid: 501,
+      lstat: (path) => {
+        try {
+          return lstatSync(path);
+        } finally {
+          writeFileSync(config, 'user file');
+        }
+      },
+    });
+    expect(state).toMatchObject({
+      status: 'read-error',
+      lockPath: join(dir, 'server.lock'),
+      code: 'ENOTDIR',
+      obstruction: config,
+    });
+  });
+
+  test.each([
+    { linked: '.openknowledge', present: true },
+    { linked: 'local', present: true },
+    { linked: 'local', present: false },
+  ])('refuses a linked $linked directory (target present: $present)', ({ linked, present }) => {
+    const brain = freshLockDir();
+    const config = join(brain, '.openknowledge');
+    const local = join(config, 'local');
+    const link = linked === 'local' ? local : config;
+    const target = join(brain, 'target');
+    if (linked === 'local') mkdirSync(config);
+    if (present) {
+      const locks = linked === 'local' ? target : join(target, 'local');
+      mkdirSync(locks, { recursive: true });
+      writeFileSync(join(locks, 'server.lock'), 'invalid');
+    }
+    symlinkSync(target, link, process.platform === 'win32' ? 'junction' : 'dir');
+    expect(inspectLock(local, 'server')).toMatchObject({
+      status: 'read-error',
+      lockPath: join(local, 'server.lock'),
+      code: 'ENOTDIR',
+      obstruction: link,
+    });
+  });
+
+  test('allows an absent legacy lock under a symlinked brain folder alias', () => {
+    const parent = freshLockDir();
+    const realBrain = join(parent, 'real-brain');
+    const aliasBrain = join(parent, 'alias-brain');
+    mkdirSync(realBrain);
+    symlinkSync(realBrain, aliasBrain, process.platform === 'win32' ? 'junction' : 'dir');
+    const state = inspectLock(join(aliasBrain, '.openknowledge', 'local'), 'server');
+    expect(state).toEqual({
+      status: 'missing',
+      lockPath: join(aliasBrain, '.openknowledge', 'local', 'server.lock'),
     });
   });
 
@@ -370,6 +429,7 @@ test.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
     try {
       expect(inspectLock(dir, 'server')).toMatchObject({
         status: 'read-error',
+        code: 'EACCES',
         error: expect.stringContaining('EACCES'),
       });
     } finally {

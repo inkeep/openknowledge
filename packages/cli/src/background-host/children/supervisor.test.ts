@@ -1,18 +1,23 @@
 import { type ChildProcess, type SpawnOptions, spawn } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { EventEmitter, once } from 'node:events';
 import {
   chmodSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
+  readlinkSync,
   realpathSync,
   renameSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
+import { createServer as createHttpServer } from 'node:http';
+import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -22,6 +27,8 @@ import {
   BRAIN_SERVER_FOLDER_GONE_EXIT_CODE,
   brainLocatorFileName,
   DESKTOP_PRODUCTS,
+  findStartErrorMarker,
+  formatStartErrorMarker,
   LOCAL_IMPORT_PROGRESS_STALE_MS,
 } from '@inkeep/openknowledge-core';
 import {
@@ -34,6 +41,7 @@ import {
   LOCATOR_VERSION_CEILING,
   localStartProblem,
   readRegisteredProcesses,
+  readStartBrainServerReply,
   registerHostProcess,
   STOP_RETIRE_WAIT_MS,
 } from '@inkeep/openknowledge-core/server';
@@ -61,9 +69,11 @@ import {
   updateServerLockPort,
 } from '@inkeep/openknowledge-server';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
+import { z } from 'zod';
 import { expectBrainDiagnostics } from '../../../tests/support/brain-diagnostics.test-helper.ts';
 import { heldBrainChecks } from '../../brain-checks/brain-checks.test-helper.ts';
 import { initFolderInChild } from '../../commands/init-folder.test-helper.ts';
+import { describeLockOwnershipRefusal } from '../../commands/lock-state.ts';
 import { BRAIN_KEEPALIVE_TTL_MS } from '../../constants.ts';
 import { createLocalBrains, type LocalBrains } from '../../mcp/brain/local-brains.ts';
 import { createHostProcessRegistry } from '../registry/host-registry.ts';
@@ -1159,6 +1169,884 @@ describe('brain child supervisor', () => {
     await expect(host.startFolder(brain)).rejects.toThrow(/Stable/);
     expect(spawned).toHaveLength(0);
   });
+
+  test.runIf(process.getuid !== undefined).each([
+    { channel: 'beta', restart: false },
+    { channel: 'stable', restart: true },
+  ])(
+    'refuses a symlinked $channel server lock without offering Stop (restart $restart)',
+    async ({ channel, restart }) => {
+      vi.stubEnv('no_proxy', '127.0.0.1');
+      const requests: string[] = [];
+      await using holder = createHttpServer((request, response) => {
+        requests.push(request.url ?? '');
+        response.writeHead(404).end();
+      });
+      holder.listen(0, '127.0.0.1');
+      await once(holder, 'listening');
+      const address = holder.address();
+      if (!address || typeof address === 'string') throw new Error('Expected an HTTP listener');
+      const brain = await folderBrain('notes');
+      const lockPath = join(brain.lockDir, 'server.lock');
+      mkdirSync(brain.lockDir, { recursive: true });
+      writeFileSync(
+        join(brain.lockDir, 'other.lock'),
+        JSON.stringify({
+          pid: process.pid,
+          machineId: getMachineId(),
+          channel,
+          port: address.port,
+          kind: 'unknown',
+        }),
+      );
+      symlinkSync('other.lock', lockPath);
+      writeFileSync(join(brain.lockDir, RETIRE_SECRET_FILE), 'holder-secret\n');
+      const { supervisor: host } = supervisor();
+
+      const result = await host.startBrain({ target: folderTarget(brain), restart });
+      expect(requests).toEqual([]);
+      expect(readStartBrainServerReply(result)).toEqual({
+        kind: 'failed',
+        failure: {
+          kind: 'project-open-refused',
+          lockRefusal: { reason: 'foreign-owner', lockPath },
+          message: expect.stringContaining(
+            `Once no OpenKnowledge server is using this folder, remove the lock file at ${lockPath}`,
+          ),
+        },
+      });
+    },
+  );
+
+  test.runIf(process.getuid !== undefined)(
+    'identifies a linked lock even when its target cannot supply holder metadata',
+    async () => {
+      const brain = await folderBrain('notes');
+      const lockPath = join(brain.lockDir, 'server.lock');
+      mkdirSync(join(brain.lockDir, 'target'), { recursive: true });
+      symlinkSync('target', lockPath);
+      const { supervisor: host } = supervisor();
+
+      const result = await host.startBrain({ target: folderTarget(brain), restart: true });
+      expect(readStartBrainServerReply(result)).toMatchObject({
+        kind: 'failed',
+        failure: {
+          kind: 'project-open-refused',
+          lockRefusal: { reason: 'foreign-owner', lockPath },
+          message: expect.stringContaining('Once no OpenKnowledge server is using this folder'),
+        },
+      });
+      expect(readlinkSync(lockPath)).toBe('target');
+    },
+    60_000,
+  );
+
+  test('keeps a long lock refusal even when its details fall outside the stderr tail', async () => {
+    const brain = await folderBrain('notes');
+    const lockPath = `${'/project'.repeat(211)}/server.lock`;
+    const lockRefusal = { reason: 'foreign-owner', lockPath } as const;
+    const message = describeLockOwnershipRefusal(
+      { status: 'foreign-owner', lockPath },
+      process.platform,
+      'start',
+    );
+    const failure = { kind: 'project-open-refused', message, lockRefusal } as const;
+    const output = `${formatStartErrorMarker(failure)}${message}\n`;
+    expect(lockPath).toHaveLength(1700);
+    expect(output.length).toBeGreaterThan(8192);
+    const { supervisor: host } = supervisor({
+      spawn: (file, _args, options) =>
+        spawn(
+          file,
+          ['-e', `process.stderr.write(${JSON.stringify(output)}); process.exitCode = 1;`],
+          options,
+        ),
+    });
+
+    const result = await host.startBrain({ target: folderTarget(brain) });
+    expect(readStartBrainServerReply(result)).toEqual({ kind: 'failed', failure });
+  });
+
+  test('limits unclassified startup diagnostics to the last 8192 characters', async () => {
+    const brain = await folderBrain('notes');
+    const tail = `${'context\n'.repeat(1023)}last one`;
+    expect(tail).toHaveLength(8192);
+    const { supervisor: host } = supervisor({
+      spawn: (file, _args, options) =>
+        spawn(
+          file,
+          [
+            '-e',
+            `process.stderr.write(${JSON.stringify(`discard this\n${tail}\n`)}); process.exitCode = 1;`,
+          ],
+          options,
+        ),
+    });
+
+    const result = await host.startBrain({ target: folderTarget(brain) });
+    expect(readStartBrainServerReply(result)).toMatchObject({
+      kind: 'failed',
+      failure: { kind: 'start-timeout', exited: true, exitCode: 1, stderrTail: `…${tail}` },
+    });
+  });
+
+  test.each(['stale', 'corrupt'])(
+    'reports busy when a child gets EBUSY rechecking a %s lock',
+    async (kind) => {
+      const brain = await folderBrain('notes');
+      const lockPath = join(brain.lockDir, 'server.lock');
+      const text =
+        kind === 'stale' ? JSON.stringify({ pid: 99999999, machineId: getMachineId() }) : '{';
+      writeFileSync(lockPath, text);
+      const contention = `
+        import fs from 'node:fs';
+        import { syncBuiltinESMExports } from 'node:module';
+        const lock = ${JSON.stringify(lockPath)};
+        const exists = fs.existsSync;
+        const read = fs.readFileSync;
+        let reads;
+        fs.existsSync = (path) => {
+          if (path === lock) reads = 0;
+          return exists(path);
+        };
+        fs.readFileSync = (path, ...args) => {
+          if (path === lock && reads !== undefined && ++reads === 2)
+            throw Object.assign(new Error('Lock in use'), { code: 'EBUSY' });
+          return read(path, ...args);
+        };
+        syncBuiltinESMExports();
+      `;
+      const { supervisor: host } = supervisor({
+        spawn: (file, args, options) =>
+          spawn(
+            file,
+            ['--import', `data:text/javascript,${encodeURIComponent(contention)}`, ...args],
+            options,
+          ),
+      });
+      const result = await host.startBrain({ target: folderTarget(brain) });
+      const stderr = readFileSync(brainSpawnErrorLogPath(brain.projectRoot, home), 'utf8');
+      const message = expect.stringContaining('Could not read the lock');
+      expect(findStartErrorMarker(stderr)).toEqual({
+        kind: 'project-open-refused',
+        message,
+        lockRefusal: { reason: 'busy', lockPath, code: 'EBUSY' },
+      });
+      expect(readStartBrainServerReply(result)).toEqual({
+        kind: 'failed',
+        failure: {
+          kind: 'project-open-refused',
+          message,
+          lockRefusal: { reason: 'busy', lockPath },
+        },
+      });
+      expect(readFileSync(lockPath, 'utf8')).toBe(text);
+    },
+    60_000,
+  );
+
+  test.runIf(process.platform !== 'win32' && process.getuid?.() !== 0)(
+    'reports a removal failure when a child can read a corrupt lock but cannot replace it',
+    async () => {
+      const brain = await folderBrain('notes');
+      const lockPath = join(brain.lockDir, 'server.lock');
+      writeFileSync(lockPath, '{');
+      const mode = lstatSync(brain.lockDir).mode;
+      const restrictBeforeRemoval = `
+        import fs from 'node:fs';
+        import { syncBuiltinESMExports } from 'node:module';
+        const unlink = fs.unlinkSync;
+        fs.unlinkSync = (path) => {
+          if (path === ${JSON.stringify(lockPath)}) fs.chmodSync(${JSON.stringify(brain.lockDir)}, 0o500);
+          return unlink(path);
+        };
+        syncBuiltinESMExports();
+      `;
+      const { supervisor: host } = supervisor({
+        spawn: (file, args, options) =>
+          spawn(
+            file,
+            [
+              '--import',
+              `data:text/javascript,${encodeURIComponent(restrictBeforeRemoval)}`,
+              ...args,
+            ],
+            options,
+          ),
+      });
+      try {
+        const result = await host.startBrain({ target: folderTarget(brain) });
+        const stderr = readFileSync(brainSpawnErrorLogPath(brain.projectRoot, home), 'utf8');
+        const message = expect.stringContaining(`Could not remove the corrupt lock at ${lockPath}`);
+        expect(findStartErrorMarker(stderr), stderr).toEqual({
+          kind: 'project-open-refused',
+          message,
+          lockRefusal: { reason: 'remove-error', lockPath, code: 'EACCES' },
+        });
+        expect(readStartBrainServerReply(result)).toEqual({
+          kind: 'failed',
+          failure: {
+            kind: 'project-open-refused',
+            message,
+            lockRefusal: { reason: 'remove-error', lockPath },
+          },
+        });
+        expect(readFileSync(lockPath, 'utf8')).toBe('{');
+      } finally {
+        chmodSync(brain.lockDir, mode);
+      }
+    },
+    60_000,
+  );
+
+  test.runIf(process.platform !== 'win32' && process.getuid?.() !== 0)(
+    'reports read-error instead of remove-error when a current-user lock fails its initial read with EACCES',
+    async () => {
+      const brain = await folderBrain('notes');
+      const lockPath = join(brain.lockDir, 'server.lock');
+      writeFileSync(lockPath, '{');
+      chmodSync(lockPath, 0o000);
+      const { supervisor: host } = supervisor();
+      try {
+        const result = await host.startBrain({ target: folderTarget(brain) });
+        const stderr = readFileSync(brainSpawnErrorLogPath(brain.projectRoot, home), 'utf8');
+        expect(findStartErrorMarker(stderr), stderr).toMatchObject({
+          kind: 'project-open-refused',
+          lockRefusal: { reason: 'read-error', lockPath, code: 'EACCES' },
+        });
+        expect(readStartBrainServerReply(result)).toMatchObject({
+          kind: 'failed',
+          failure: {
+            kind: 'project-open-refused',
+            lockRefusal: { reason: 'read-error', lockPath },
+          },
+        });
+      } finally {
+        chmodSync(lockPath, 0o600);
+      }
+    },
+    60_000,
+  );
+
+  test('keeps the lock path when a restarting child cannot read the lock', async () => {
+    const brain = await folderBrain('notes');
+    const lockPath = join(brain.lockDir, 'server.lock');
+    mkdirSync(lockPath, { recursive: true });
+    const { supervisor: host } = supervisor();
+
+    const result = await host.startBrain({ target: folderTarget(brain), restart: true });
+    expect(readStartBrainServerReply(result)).toEqual({
+      kind: 'failed',
+      failure: {
+        kind: 'project-open-refused',
+        message: expect.stringContaining(lockPath),
+        lockRefusal: { reason: 'read-error', lockPath },
+      },
+    });
+    const stderr = readFileSync(brainSpawnErrorLogPath(brain.projectRoot, home), 'utf8');
+    const markers = stderr.split('\n').filter((line) => line.startsWith('OK_START_ERROR '));
+    expect(markers).toHaveLength(1);
+    const releasedRefusal = z.strictObject({
+      kind: z.literal('project-open-refused'),
+      message: z.string().min(1),
+    });
+    const marker = releasedRefusal.parse(JSON.parse(markers[0].slice('OK_START_ERROR '.length)));
+    expect(marker.message).toContain(lockPath);
+    expect(findStartErrorMarker(stderr)).toEqual({
+      ...marker,
+      lockRefusal: { reason: 'read-error', lockPath, code: 'EISDIR' },
+    });
+    expect(lstatSync(lockPath).isDirectory()).toBe(true);
+  }, 60_000);
+
+  test.runIf(process.getuid !== undefined).each(['symlink', 'directory'])(
+    'refuses to offer a stop when the lock becomes a %s during the holder probe',
+    async (replacement) => {
+      vi.stubEnv('no_proxy', '127.0.0.1');
+      const brain = await folderBrain('notes');
+      const lockPath = join(brain.lockDir, 'server.lock');
+      await using holder = createServer((socket) => socket.resetAndDestroy());
+      holder.listen(0, '127.0.0.1');
+      await once(holder, 'listening');
+      const address = holder.address();
+      if (!address || typeof address === 'string') throw new Error('Expected a TCP listener');
+      holder.once('connection', () => {
+        renameSync(lockPath, join(brain.lockDir, 'other.lock'));
+        if (replacement === 'symlink') symlinkSync('other.lock', lockPath);
+        else mkdirSync(lockPath);
+      });
+      const { supervisor: host } = supervisor({
+        spawn: () => {
+          mkdirSync(brain.lockDir, { recursive: true });
+          writeFileSync(
+            lockPath,
+            JSON.stringify({
+              pid: process.pid,
+              machineId: getMachineId(),
+              channel: 'stable',
+              port: address.port,
+            }),
+          );
+          return spawn(process.execPath, ['-e', 'process.exit(1)'], { env: {}, stdio: 'ignore' });
+        },
+      });
+
+      const result = await host.startBrain({ target: folderTarget(brain) });
+      if (replacement === 'symlink') expect(readlinkSync(lockPath)).toBe('other.lock');
+      else expect(lstatSync(lockPath).isDirectory()).toBe(true);
+      expect(readStartBrainServerReply(result)).toEqual({
+        kind: 'failed',
+        failure: {
+          kind: 'project-open-refused',
+          lockRefusal: {
+            reason: replacement === 'symlink' ? 'foreign-owner' : 'read-error',
+            lockPath,
+          },
+          message: expect.stringContaining(
+            replacement === 'symlink'
+              ? `Once no OpenKnowledge server is using this folder, remove the lock file at ${lockPath}`
+              : `Check that ${lockPath} is a regular file you can read, then try again.`,
+          ),
+        },
+      });
+    },
+  );
+
+  test.runIf(process.getuid !== undefined)(
+    'names the obstructing folder when the lock folder becomes a link during the holder probe',
+    async () => {
+      vi.stubEnv('no_proxy', '127.0.0.1');
+      const brain = await folderBrain('notes');
+      const lockPath = join(brain.lockDir, 'server.lock');
+      const moved = `${brain.lockDir}-moved`;
+      await using holder = createServer((socket) => socket.resetAndDestroy());
+      holder.listen(0, '127.0.0.1');
+      await once(holder, 'listening');
+      const address = holder.address();
+      if (!address || typeof address === 'string') throw new Error('Expected a TCP listener');
+      holder.once('connection', () => {
+        renameSync(brain.lockDir, moved);
+        symlinkSync(moved, brain.lockDir, 'dir');
+      });
+      const { supervisor: host } = supervisor({
+        spawn: () => {
+          mkdirSync(brain.lockDir, { recursive: true });
+          writeFileSync(
+            lockPath,
+            JSON.stringify({
+              pid: process.pid,
+              machineId: getMachineId(),
+              channel: 'stable',
+              port: address.port,
+            }),
+          );
+          return spawn(process.execPath, ['-e', 'process.exit(1)'], { env: {}, stdio: 'ignore' });
+        },
+      });
+
+      const result = await host.startBrain({ target: folderTarget(brain) });
+
+      expect(lstatSync(brain.lockDir).isSymbolicLink()).toBe(true);
+      expect(readStartBrainServerReply(result)).toEqual({
+        kind: 'failed',
+        failure: {
+          kind: 'project-open-refused',
+          lockRefusal: { reason: 'directory-obstruction', lockPath, directory: brain.lockDir },
+          message: expect.stringContaining(
+            `move the file or link at ${brain.lockDir} aside, leaving any link target where it is`,
+          ),
+        },
+      });
+    },
+  );
+
+  test.runIf(process.getuid !== undefined).each([
+    { path: 'a holder found before the start', launches: false, linkDuring: 'probe' },
+    { path: 'a holder found after the launch exited', launches: true, linkDuring: 'probe' },
+    {
+      path: 'an older holder that refused to stop',
+      launches: false,
+      linkDuring: 'stop request',
+    },
+  ] as const)(
+    'refuses to adopt $path when the lock folder becomes a link during its $linkDuring',
+    async ({ launches, linkDuring }) => {
+      vi.stubEnv('no_proxy', '127.0.0.1');
+      const brain = await folderBrain('notes');
+      const lockPath = join(brain.lockDir, 'server.lock');
+      const moved = `${brain.lockDir}-moved`;
+      let linked = false;
+      const link = () => {
+        linked = true;
+        renameSync(brain.lockDir, moved);
+        symlinkSync(moved, brain.lockDir, 'dir');
+      };
+      const holder = createHttpServer((_request, response) => response.writeHead(404).end());
+      holder.on('upgrade', (request, socket) => {
+        if (linkDuring === 'probe' && !linked) link();
+        const accept = createHash('sha1')
+          .update(`${request.headers['sec-websocket-key']}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`)
+          .digest('base64');
+        socket.write(
+          `HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`,
+        );
+      });
+      holder.listen(0, '127.0.0.1');
+      await once(holder, 'listening');
+      onTestFinished(() => {
+        holder.closeAllConnections();
+        holder.close();
+      });
+      const address = holder.address();
+      if (!address || typeof address === 'string') throw new Error('Expected a TCP listener');
+      const holdLock = () => {
+        mkdirSync(brain.lockDir, { recursive: true });
+        writeFileSync(
+          lockPath,
+          JSON.stringify({
+            pid: process.pid,
+            machineId: getMachineId(),
+            channel: 'stable',
+            port: address.port,
+          }),
+        );
+        if (linkDuring === 'stop request')
+          writeFileSync(join(brain.lockDir, RETIRE_SECRET_FILE), 'holder-secret\n');
+      };
+      if (!launches) holdLock();
+      const { supervisor: host, spawned } = supervisor({
+        fetch: (input, init) => {
+          if (!String(input).endsWith('/v1/local/server/retire')) return fetch(input, init);
+          if (!linked) link();
+          return Promise.resolve(new Response(null, { status: 403 }));
+        },
+        spawn: () => {
+          spawned.push([]);
+          holdLock();
+          return spawn(process.execPath, ['-e', 'process.exit(1)'], { env: {}, stdio: 'ignore' });
+        },
+      });
+
+      const result = await host.startBrain({ target: folderTarget(brain) });
+
+      expect(linked).toBe(true);
+      expect(spawned).toHaveLength(launches ? 1 : 0);
+      expect(result).toEqual({
+        kind: 'failed',
+        failure: {
+          kind: 'project-open-refused',
+          lockRefusal: { reason: 'directory-obstruction', lockPath, directory: brain.lockDir },
+          message: expect.stringContaining(`move the file or link at ${brain.lockDir} aside`),
+        },
+      });
+      expect(host.status()).toMatchObject([{ serving: 'stopped', owner: null }]);
+    },
+  );
+
+  test.runIf(process.getuid !== undefined).each([
+    {
+      obstruction: 'a link to the moved directory',
+      obstruct: (lockDir: string, moved: string) => symlinkSync(moved, lockDir, 'dir'),
+    },
+    {
+      obstruction: 'a file',
+      obstruct: (lockDir: string) => writeFileSync(lockDir, 'blocked'),
+    },
+    {
+      obstruction: 'a dangling link',
+      obstruct: (lockDir: string) => symlinkSync(`${lockDir}-missing`, lockDir, 'dir'),
+    },
+  ] as const)(
+    'keeps supervising a live adopted server when a second open meets $obstruction during its probe',
+    async ({ obstruct }) => {
+      vi.stubEnv('no_proxy', '127.0.0.1');
+      const brain = await folderBrain('notes');
+      const lockPath = join(brain.lockDir, 'server.lock');
+      const moved = `${brain.lockDir}-moved`;
+      const holder = spawn(
+        process.execPath,
+        [
+          '-e',
+          `
+            if (!process.connected) process.exit(0);
+            const { createServer } = require('node:http');
+            const { createHash } = require('node:crypto');
+            const sockets = new Set();
+            const pending = [];
+            const server = createServer((_request, response) => response.writeHead(404).end());
+            process.stdin.on('data', () => {
+              for (const answer of pending.splice(0)) answer();
+            });
+            server.on('upgrade', (request, socket) => {
+              sockets.add(socket);
+              socket.on('close', () => sockets.delete(socket));
+              const accept = createHash('sha1')
+                .update(request.headers['sec-websocket-key'] + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11')
+                .digest('base64');
+              pending.push(() =>
+                socket.write(
+                  'HTTP/1.1 101 Switching Protocols\\r\\nUpgrade: websocket\\r\\nConnection: Upgrade\\r\\nSec-WebSocket-Accept: ' +
+                    accept +
+                    '\\r\\n\\r\\n',
+                ),
+              );
+              process.stdout.write('probe\\n');
+            });
+            const close = () => {
+              for (const socket of sockets) socket.destroy();
+              server.close();
+              process.exit(0);
+            };
+            process.on('disconnect', close);
+            process.on('SIGTERM', close);
+            server.listen(0, '127.0.0.1', () => process.stdout.write(server.address().port + '\\n'));
+          `,
+        ],
+        { stdio: ['pipe', 'pipe', 'pipe', 'ipc'] },
+      );
+      let childError: Error | undefined;
+      let stderr = '';
+      const lines: string[] = [];
+      let buffer = '';
+      const waiters: Array<{ resolve: (line: string) => void; reject: (error: Error) => void }> =
+        [];
+      const failWaiters = (error: Error) => {
+        childError ??= error;
+        for (const waiter of waiters.splice(0)) waiter.reject(error);
+      };
+      holder.once('error', failWaiters);
+      holder.stderr?.on('data', (chunk) => {
+        stderr += String(chunk);
+      });
+      holder.once('exit', (code, signal) => {
+        failWaiters(
+          new Error(
+            `answering holder exited (${signal ?? code})${stderr.trim() ? `: ${stderr.trim()}` : ''}`,
+          ),
+        );
+      });
+      holder.stdout?.on('data', (chunk) => {
+        buffer += String(chunk);
+        for (;;) {
+          const newline = buffer.indexOf('\n');
+          if (newline === -1) break;
+          const line = buffer.slice(0, newline);
+          buffer = buffer.slice(newline + 1);
+          const next = waiters.shift();
+          if (next) next.resolve(line);
+          else lines.push(line);
+        }
+      });
+      const stopHolder = async () => {
+        if (holder.pid === undefined || holder.exitCode !== null || holder.signalCode !== null)
+          return;
+        const exited = once(holder, 'exit');
+        holder.kill('SIGTERM');
+        await exited;
+      };
+      onTestFinished(async () => {
+        await stopHolder();
+        releaseServerLock(brain.lockDir);
+      });
+      const nextLine = () => {
+        if (lines.length > 0) return Promise.resolve(lines.shift() as string);
+        if (childError !== undefined) return Promise.reject(childError);
+        return new Promise<string>((resolve, reject) => waiters.push({ resolve, reject }));
+      };
+      const port = await nextLine();
+      const pid = holder.pid;
+      if (pid === undefined) throw new Error('Expected a child pid');
+      const url = `http://127.0.0.1:${port}`;
+      acquireLockForChild(brain.lockDir, brain.projectRoot, url, pid, brain.projectId);
+      const released: string[] = [];
+      const { supervisor: host } = supervisor({
+        onKeepaliveReleased: (brainId) => released.push(brainId),
+      });
+      try {
+        const first = host.startBrain({ target: folderTarget(brain) });
+        expect(await nextLine()).toBe('probe');
+        holder.stdin?.write('\n');
+        expect(await first).toMatchObject({ kind: 'ready', outcome: 'reused' });
+        expect(host.status()).toMatchObject([{ serving: 'running', owner: 'adopted' }]);
+        expect(host.processes()).toEqual([
+          expect.objectContaining({ pid, kind: 'project-server' }),
+        ]);
+
+        const second = host.startBrain({ target: folderTarget(brain) });
+        expect(await nextLine()).toBe('probe');
+        renameSync(brain.lockDir, moved);
+        obstruct(brain.lockDir, moved);
+        holder.stdin?.write('\n');
+        expect(await second).toEqual({
+          kind: 'failed',
+          failure: {
+            kind: 'project-open-refused',
+            lockRefusal: { reason: 'directory-obstruction', lockPath, directory: brain.lockDir },
+            message: expect.stringContaining(`move the file or link at ${brain.lockDir} aside`),
+          },
+        });
+        expect(host.processes()).toEqual([
+          expect.objectContaining({ pid, kind: 'project-server' }),
+        ]);
+        expect(host.status()).toMatchObject([{ serving: 'running', owner: 'adopted' }]);
+        expect(released).toEqual([]);
+
+        const stopWhileObstructed = await host.stop(brain.lockDir);
+        expect(stopWhileObstructed).toMatchObject({
+          kind: 'refused',
+          reason: 'not-asked',
+          message: expect.stringContaining(`Expected a folder at ${brain.lockDir}`),
+        });
+        expect(host.processes()).toEqual([
+          expect.objectContaining({ pid, kind: 'project-server' }),
+        ]);
+        expect(host.status()).toMatchObject([{ serving: 'running', owner: 'adopted' }]);
+        expect(released).toEqual([]);
+
+        rmSync(brain.lockDir);
+        renameSync(moved, brain.lockDir);
+        expect(host.processes()).toEqual([
+          expect.objectContaining({ pid, kind: 'project-server' }),
+        ]);
+        expect(host.status()).toMatchObject([{ serving: 'running', owner: 'adopted' }]);
+
+        await stopHolder();
+        expect(host.processes()).toEqual([]);
+        expect(released).toEqual([brain.projectId]);
+        expect(host.status()).toMatchObject([{ serving: 'stopped', owner: null }]);
+      } finally {
+        host.close();
+      }
+    },
+  );
+
+  test.each([
+    {
+      obstruction: 'a file at .openknowledge/local',
+      restart: false,
+      at: (lockDir: string) => lockDir,
+      link: false,
+    },
+    {
+      obstruction: 'a file at .openknowledge/local',
+      restart: true,
+      at: (lockDir: string) => lockDir,
+      link: false,
+    },
+    {
+      obstruction: 'a dangling link at .openknowledge/local',
+      restart: false,
+      at: (lockDir: string) => lockDir,
+      link: true,
+    },
+    {
+      obstruction: 'a dangling link at .openknowledge',
+      restart: true,
+      at: (lockDir: string) => dirname(lockDir),
+      link: true,
+    },
+    {
+      obstruction: 'a file at .openknowledge',
+      restart: false,
+      at: (lockDir: string) => dirname(lockDir),
+      link: false,
+    },
+  ])(
+    'names the obstructing folder when $obstruction predates the start (restart $restart)',
+    async ({ restart, at, link }) => {
+      const brain = await folderBrain('notes');
+      const directory = at(brain.lockDir);
+      rmSync(directory, { recursive: true, force: true });
+      if (link)
+        symlinkSync(
+          `${directory}-missing`,
+          directory,
+          process.platform === 'win32' ? 'junction' : 'dir',
+        );
+      else writeFileSync(directory, 'not a folder');
+      const { supervisor: host } = supervisor();
+
+      const result = await host.startBrain({ target: folderTarget(brain), restart });
+
+      expect(readStartBrainServerReply(result)).toEqual({
+        kind: 'failed',
+        failure: {
+          kind: 'project-open-refused',
+          lockRefusal: {
+            reason: 'directory-obstruction',
+            lockPath: join(brain.lockDir, 'server.lock'),
+            directory,
+          },
+          message: expect.stringContaining(
+            `move the file or link at ${directory} aside, leaving any link target where it is`,
+          ),
+        },
+      });
+      expect(lstatSync(directory).isDirectory()).toBe(false);
+      expect(host.status()).toEqual([]);
+    },
+    60_000,
+  );
+
+  test.each([
+    { obstruction: '.openknowledge/local', at: (lockDir: string) => lockDir, holder: false },
+    { obstruction: '.openknowledge/local', at: (lockDir: string) => lockDir, holder: true },
+    { obstruction: '.openknowledge', at: (lockDir: string) => dirname(lockDir), holder: false },
+    { obstruction: '.openknowledge', at: (lockDir: string) => dirname(lockDir), holder: true },
+  ])(
+    'refuses a working link at $obstruction without serving through it (live holder at its target $holder)',
+    async ({ at, holder: withHolder }) => {
+      const brain = await folderBrain('notes');
+      const directory = at(brain.lockDir);
+      const linkTarget = `${directory}-target`;
+      renameSync(directory, linkTarget);
+      symlinkSync(linkTarget, directory, process.platform === 'win32' ? 'junction' : 'dir');
+      const resolvedLockDir = join(linkTarget, relative(directory, brain.lockDir));
+      if (withHolder) {
+        const holder = await startAnsweringHolder();
+        onTestFinished(async () => {
+          releaseServerLock(resolvedLockDir);
+          await holder.stop();
+        });
+        acquireLockForChild(
+          resolvedLockDir,
+          brain.projectRoot,
+          holder.url,
+          holder.pid,
+          brain.projectId,
+        );
+      }
+      const { supervisor: host, spawned } = supervisor();
+
+      const result = await host.startBrain({ target: folderTarget(brain) });
+
+      expect(readStartBrainServerReply(result)).toEqual({
+        kind: 'failed',
+        failure: {
+          kind: 'project-open-refused',
+          lockRefusal: {
+            reason: 'directory-obstruction',
+            lockPath: join(brain.lockDir, 'server.lock'),
+            directory,
+          },
+          message: expect.stringContaining(directory),
+        },
+      });
+      expect(spawned).toEqual([]);
+      expect(host.processes()).toEqual([]);
+      await expect(host.startFolder(brain)).rejects.toThrow(directory);
+      expect(spawned).toEqual([]);
+      expect(host.processes()).toEqual([]);
+      expect(host.status()).toEqual([]);
+      expect(lstatSync(directory).isSymbolicLink()).toBe(true);
+    },
+    60_000,
+  );
+
+  test.runIf(process.platform !== 'win32')(
+    'a request refused because the lock folder of a running server became a file keeps supervising that server',
+    async () => {
+      const brain = await folderBrain('notes');
+      const { supervisor: host, children } = supervisor();
+      onTestFinished(async () => {
+        for (const child of children) {
+          if (child.exitCode !== null || child.signalCode !== null) continue;
+          const exited = once(child, 'exit');
+          child.kill('SIGKILL');
+          await exited;
+        }
+      });
+      expect(await host.startBrain({ target: folderTarget(brain) })).toMatchObject({
+        kind: 'ready',
+        outcome: 'started',
+      });
+      renameSync(brain.lockDir, `${brain.lockDir}-moved`);
+      writeFileSync(brain.lockDir, 'not a folder');
+
+      const refused = await host.startBrain({ target: folderTarget(brain), restart: true });
+
+      expect(refused).toMatchObject({
+        kind: 'failed',
+        failure: {
+          kind: 'project-open-refused',
+          lockRefusal: { reason: 'directory-obstruction', directory: brain.lockDir },
+        },
+      });
+      const [child] = children;
+      if (child === undefined) throw new Error('Expected the spawned server');
+      expect([child.exitCode, child.signalCode]).toEqual([null, null]);
+      expect(host.processes()).toEqual([
+        expect.objectContaining({ pid: child.pid, kind: 'project-server', project: 'notes' }),
+      ]);
+      expect(host.status()).toEqual([
+        expect.objectContaining({ serving: 'running', owner: 'spawned' }),
+      ]);
+      expect(host.status()[0]?.startFailure).toBeUndefined();
+
+      await host.stopAll();
+
+      expect(child.exitCode !== null || child.signalCode !== null).toBe(true);
+    },
+    60_000,
+  );
+
+  test.runIf(process.platform !== 'win32')(
+    'a restart refused because the lock folder became a file keeps supervising the running server until it is stopped',
+    async () => {
+      const brain = await folderBrain('notes');
+      let obstructed = false;
+      const { supervisor: host, children } = supervisor({
+        onServingChange: () => {
+          if (obstructed || host.status()[0]?.serving !== 'running') return;
+          obstructed = true;
+          renameSync(brain.lockDir, `${brain.lockDir}-moved`);
+          writeFileSync(brain.lockDir, 'not a folder');
+        },
+      });
+      onTestFinished(async () => {
+        for (const child of children) {
+          if (child.exitCode !== null || child.signalCode !== null) continue;
+          const exited = once(child, 'exit');
+          child.kill('SIGKILL');
+          await exited;
+        }
+      });
+      const opening = host.startBrain({ target: folderTarget(brain) });
+      const restarting = host.startBrain({ target: folderTarget(brain), restart: true });
+
+      expect(await opening).toMatchObject({ kind: 'ready', outcome: 'started' });
+      const refused = await restarting;
+
+      expect(lstatSync(brain.lockDir).isFile()).toBe(true);
+      expect(readStartBrainServerReply(refused)).toEqual({
+        kind: 'failed',
+        failure: {
+          kind: 'project-open-refused',
+          lockRefusal: {
+            reason: 'directory-obstruction',
+            lockPath: join(brain.lockDir, 'server.lock'),
+            directory: brain.lockDir,
+          },
+          message: expect.stringContaining(brain.lockDir),
+        },
+      });
+      expect(children).toHaveLength(1);
+      const [child] = children;
+      if (child === undefined) throw new Error('Expected the spawned server');
+      expect([child.exitCode, child.signalCode]).toEqual([null, null]);
+      expect(host.processes()).toEqual([
+        expect.objectContaining({ pid: child.pid, kind: 'project-server', project: 'notes' }),
+      ]);
+      expect(host.status()).toMatchObject([{ serving: 'running', owner: 'spawned' }]);
+
+      await host.stopAll();
+
+      expect(child.exitCode !== null || child.signalCode !== null).toBe(true);
+      expect(host.processes()).toEqual([]);
+      expect(host.status()).toMatchObject([{ serving: 'stopped', owner: null }]);
+    },
+    60_000,
+  );
 
   test('a server held by another channel is refused, never adopted or signalled', async () => {
     const brain = await folderBrain('notes');
@@ -2761,6 +3649,78 @@ describe('brain child supervisor', () => {
     expect(launches).toBe(1);
     expect(seen).toEqual(['stopped:none', 'stopped:other-channel-holder']);
   }, 60_000);
+
+  test.each([
+    {
+      entry: 'a start',
+      obstruction: 'a file',
+      open: (host: BrainSupervisor, brain: FolderBrain) =>
+        host.startBrain({ target: folderTarget(brain) }),
+    },
+    {
+      entry: "an agent's open",
+      obstruction: 'a file',
+      open: (host: BrainSupervisor, brain: FolderBrain) =>
+        host.openFolderForAgent(folderTarget(brain)),
+    },
+    {
+      entry: 'a start',
+      obstruction: 'a link to another folder',
+      open: (host: BrainSupervisor, brain: FolderBrain) =>
+        host.startBrain({ target: folderTarget(brain) }),
+    },
+  ])(
+    'after a start fails, $entry refused because the lock folder became $obstruction reports that refusal instead of the earlier failure',
+    async ({ obstruction, open }) => {
+      const brain = await folderBrain('notes');
+      const seen: string[] = [];
+      const { supervisor: host } = supervisor({
+        spawn: (file, _args, options) => spawn(file, ['-e', 'process.exit(1)'], options),
+        onServingChange: () => {
+          const child = host.status()[0];
+          seen.push(`${child?.serving}:${child?.startFailure?.kind ?? 'none'}`);
+        },
+      });
+      await expect(host.startFolder(brain)).rejects.toThrow(/could not be started/);
+      expect(host.status()[0]).toMatchObject({
+        serving: 'stopped',
+        startFailure: { kind: 'start-timeout' },
+      });
+      if (obstruction === 'a file') {
+        rmSync(brain.lockDir, { recursive: true, force: true });
+        writeFileSync(brain.lockDir, 'not a folder');
+      } else {
+        renameSync(brain.lockDir, `${brain.lockDir}-moved`);
+        symlinkSync(
+          `${brain.lockDir}-moved`,
+          brain.lockDir,
+          process.platform === 'win32' ? 'junction' : 'dir',
+        );
+      }
+      seen.length = 0;
+
+      const refused = await open(host, brain);
+
+      expect(refused).toMatchObject({
+        kind: 'failed',
+        failure: {
+          kind: 'project-open-refused',
+          lockRefusal: { reason: 'directory-obstruction', directory: brain.lockDir },
+        },
+      });
+      expect(host.status()).toMatchObject([
+        {
+          serving: 'stopped',
+          startFailure: {
+            kind: 'project-open-refused',
+            message: expect.stringContaining(`move the file or link at ${brain.lockDir} aside`),
+          },
+        },
+      ]);
+      expect(seen).toEqual(['stopped:none', 'stopped:project-open-refused']);
+    },
+    60_000,
+  );
 
   test('a serving change is reported when it happens, including a child exiting with no request', async () => {
     const brain = await folderBrain('notes');

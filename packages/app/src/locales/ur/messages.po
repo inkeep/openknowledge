@@ -2667,6 +2667,9 @@ msgstr "ایک اور OpenKnowledge پروسیس منتخب فولڈر کو اس
 msgid "Another OpenKnowledge process is using this folder"
 msgstr "ایک اور OpenKnowledge پروسیس اس فولڈر کو استعمال کر رہا ہے"
 
+msgid "Another program has the server lock file at {lockPath} open. Close that program or wait, then try again."
+msgstr "کسی دوسرے پروگرام میں {lockPath} پر سرور کی لاک فائل کھلی ہے۔ اس پروگرام کو بند کریں یا انتظار کریں، پھر دوبارہ کوشش کریں۔"
+
 msgid "Another publish of this brain is still running. Try again in a moment."
 msgstr "اس دماغ کی ایک اور اشاعت ابھی جاری ہے۔ تھوڑی دیر بعد دوبارہ کوشش کریں۔"
 
@@ -4945,6 +4948,12 @@ msgstr "{fileName} پڑھا نہیں جا سکا۔"
 msgid "Couldn't read {fileName}. It may have been moved, deleted, or not finished downloading. Try adding it again."
 msgstr "{fileName} پڑھی نہیں جا سکی۔ ہو سکتا ہے یہ منتقل ہو گئی ہو، حذف ہو گئی ہو، یا مکمل ڈاؤن لوڈ نہ ہوئی ہو۔ اسے دوبارہ شامل کرنے کی کوشش کریں۔"
 
+msgid "Couldn't read the server lock because {directory} is not a regular folder. Confirm that no OpenKnowledge server is using this folder. Then move {directory} aside without moving what it links to, and create a regular folder at that path. If it was a link whose target is still available, copy any files you need from that target into the new folder. Then close this brain's windows and open the folder again."
+msgstr "سرور کی لاک فائل پڑھی نہیں جا سکی کیونکہ {directory} ایک عام فولڈر نہیں ہے۔ تصدیق کریں کہ کوئی بھی OpenKnowledge سرور یہ فولڈر استعمال نہیں کر رہا۔ پھر {directory} کو کسی اور جگہ منتقل کریں، لیکن جس چیز کی طرف یہ لنک کرتا ہے اسے منتقل نہ کریں، اور اسی پاتھ پر ایک عام فولڈر بنائیں۔ اگر یہ ایک لنک تھا جس کا ہدف اب بھی دستیاب ہے، تو اس ہدف سے اپنی ضرورت کی فائلیں نئے فولڈر میں کاپی کریں۔ پھر اس دماغ کی ونڈوز بند کریں اور فولڈر دوبارہ کھولیں۔"
+
+msgid "Couldn't read the server lock. Check that {lockPath} is a regular file you can read and that you have access to its folder, then try again."
+msgstr "سرور کی لاک فائل پڑھی نہیں جا سکی۔ دیکھیں کہ {lockPath} ایک عام فائل ہے جسے آپ پڑھ سکتے ہیں اور آپ کو اس کے فولڈر تک رسائی حاصل ہے، پھر دوبارہ کوشش کریں۔"
+
 msgid "Couldn't read the spelling languages."
 msgstr "املا کی جانچ کی زبانیں پڑھی نہیں جا سکیں۔"
 
@@ -4974,6 +4983,9 @@ msgstr "{name} کو ہٹایا نہیں جا سکا: ان کے ایک دماغ �
 
 msgid "Couldn't remove {name}. Try again."
 msgstr "{name} کو ہٹایا نہیں جا سکا۔ دوبارہ کوشش کریں۔"
+
+msgid "Couldn't remove the server lock at {lockPath}. Check your permissions for the file and its parent folder, then try again."
+msgstr "{lockPath} پر سرور کی لاک فائل نہیں ہٹائی جا سکی۔ فائل اور اس کے فولڈر کے لیے اپنی اجازتیں چیک کریں، پھر دوبارہ کوشش کریں۔"
 
 msgid "Couldn’t rename {fileName}. It’s still saved on this device under its old name."
 msgstr "{fileName} کا نام نہیں بدلا جا سکا۔ یہ اب بھی اپنے پرانے نام سے اس ڈیوائس پر محفوظ ہے۔"
@@ -15188,6 +15200,9 @@ msgstr "سرور ابھی بند ہو رہا ہے اور اس دماغ کو مح
 
 msgid "The server is unavailable right now. Try again in a moment."
 msgstr "سرور ابھی دستیاب نہیں ہے۔ تھوڑی دیر میں دوبارہ کوشش کریں۔"
+
+msgid "The server lock at {lockPath} is a symbolic link or belongs to another account. If another account started OpenKnowledge for this folder, stop it from that account. Only remove the lock and try again after confirming that no OpenKnowledge server is using this folder."
+msgstr "{lockPath} پر سرور کی لاک فائل ایک علامتی لنک ہے یا کسی دوسرے اکاؤنٹ کی ملکیت ہے۔ اگر اس فولڈر کے لیے OpenKnowledge کسی دوسرے اکاؤنٹ سے شروع کیا گیا تھا تو اسے اسی اکاؤنٹ سے بند کریں۔ اس بات کی تصدیق کے بعد ہی لاک فائل ہٹائیں اور دوبارہ کوشش کریں کہ کوئی بھی OpenKnowledge سرور یہ فولڈر استعمال نہیں کر رہا۔"
 
 msgid "the server responded but server.lock has no port yet"
 msgstr "سرور نے جواب دیا مگر server.lock میں ابھی کوئی پورٹ نہیں"

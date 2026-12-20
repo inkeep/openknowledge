@@ -2667,6 +2667,9 @@ msgstr "另一个 OpenKnowledge 进程正在使用所选文件夹"
 msgid "Another OpenKnowledge process is using this folder"
 msgstr "另一个 OpenKnowledge 进程正在使用此文件夹"
 
+msgid "Another program has the server lock file at {lockPath} open. Close that program or wait, then try again."
+msgstr "另一个程序正在使用服务器锁文件 {lockPath}。请关闭该程序或稍等片刻，然后重试。"
+
 msgid "Another publish of this brain is still running. Try again in a moment."
 msgstr "此大脑的另一次发布仍在进行中。请稍后重试。"
 
@@ -4945,6 +4948,12 @@ msgstr "无法读取 {fileName}。"
 msgid "Couldn't read {fileName}. It may have been moved, deleted, or not finished downloading. Try adding it again."
 msgstr "无法读取 {fileName}。它可能已被移动、删除，或尚未下载完成。请尝试重新添加。"
 
+msgid "Couldn't read the server lock because {directory} is not a regular folder. Confirm that no OpenKnowledge server is using this folder. Then move {directory} aside without moving what it links to, and create a regular folder at that path. If it was a link whose target is still available, copy any files you need from that target into the new folder. Then close this brain's windows and open the folder again."
+msgstr "无法读取服务器锁文件，因为 {directory} 不是普通文件夹。请确认没有任何 OpenKnowledge 服务器在使用此文件夹。然后将 {directory} 移到别处，但不要移动它链接到的目标，并在该路径新建一个普通文件夹。如果它原是链接且目标仍可访问，请把该目标中需要的文件复制到新文件夹。然后关闭此大脑的窗口，再重新打开该文件夹。"
+
+msgid "Couldn't read the server lock. Check that {lockPath} is a regular file you can read and that you have access to its folder, then try again."
+msgstr "无法读取服务器锁文件。请确认 {lockPath} 是你有权读取的普通文件，并且你有权访问其所在文件夹，然后重试。"
+
 msgid "Couldn't read the spelling languages."
 msgstr "无法读取拼写检查语言。"
 
@@ -4974,6 +4983,9 @@ msgstr "无法移除 {name}：此人的一个大脑存在问题，修复之前�
 
 msgid "Couldn't remove {name}. Try again."
 msgstr "无法移除 {name}。请重试。"
+
+msgid "Couldn't remove the server lock at {lockPath}. Check your permissions for the file and its parent folder, then try again."
+msgstr "无法删除位于 {lockPath} 的服务器锁文件。请检查你对该文件及其所在文件夹的权限，然后重试。"
 
 msgid "Couldn’t rename {fileName}. It’s still saved on this device under its old name."
 msgstr "无法重命名 {fileName}。它仍以原来的名称保存在此设备上。"
@@ -15188,6 +15200,9 @@ msgstr "服务器仍在关闭并保存这个大脑。请等它完成后再重新
 
 msgid "The server is unavailable right now. Try again in a moment."
 msgstr "服务器当前不可用。请稍后重试。"
+
+msgid "The server lock at {lockPath} is a symbolic link or belongs to another account. If another account started OpenKnowledge for this folder, stop it from that account. Only remove the lock and try again after confirming that no OpenKnowledge server is using this folder."
+msgstr "服务器锁文件 {lockPath} 是符号链接或属于其他账户。如果其他账户为此文件夹启动了 OpenKnowledge，请使用该账户将其停止。只有确认没有任何 OpenKnowledge 服务器在使用此文件夹后，才能删除锁文件并重试。"
 
 msgid "the server responded but server.lock has no port yet"
 msgstr "服务器有响应，但 server.lock 中还没有端口"

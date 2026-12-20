@@ -7,6 +7,7 @@ import type {
   OkServerRestartFailure,
   OkServerRestartOutcome,
 } from '@/lib/desktop-bridge-types';
+import { serverLockRefusalMessage } from '@/lib/server-lock-refusal';
 import { toast, toastId } from '@/lib/toast';
 
 export function showServerRestartFailure(message: string): void {
@@ -68,7 +69,13 @@ export function restartBrainServer(bridge: ServerRestartBridge): Promise<OkServe
 
 export type ReceivedServerRestartFailure =
   | OkServerRestartFailure
-  | { readonly ok: false; readonly reason: string; readonly holderChannel?: unknown };
+  | {
+      readonly ok: false;
+      readonly reason: string;
+      readonly holderChannel?: unknown;
+      readonly message?: unknown;
+      readonly lockRefusal?: never;
+    };
 
 export function receivedRestartFailureMessage(
   failure: ReceivedServerRestartFailure,
@@ -76,6 +83,9 @@ export function receivedRestartFailureMessage(
 ): string {
   if (failure.reason === 'other-channel' && typeof failure.holderChannel === 'string') {
     return otherChannelRestartMessage(failure.holderChannel);
+  }
+  if (failure.reason === 'project-open-refused' && typeof failure.message === 'string') {
+    return serverLockRefusalMessage(failure.lockRefusal) ?? failure.message;
   }
   if (failure.reason === 'still-stopping') return stillStoppingRestartMessage();
   return genericMessage();

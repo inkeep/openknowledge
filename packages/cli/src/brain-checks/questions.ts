@@ -98,6 +98,7 @@ export type FolderCheckAnswer =
       readonly kind: 'unreadable';
       readonly contentRoot: string;
       readonly detail: string;
+      readonly obstruction?: string;
       readonly conversion: BrainConversionStatus | null;
     }
   | { readonly kind: 'no-folder' };
@@ -193,6 +194,7 @@ export const BRAIN_ANSWER_SCHEMAS: {
       kind: z.literal('unreadable'),
       contentRoot: z.string(),
       detail: z.string(),
+      obstruction: z.string().optional(),
       conversion: ConversionSchema.nullable(),
     }),
     z.object({ kind: z.literal('no-folder') }),

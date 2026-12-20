@@ -1,7 +1,9 @@
 import { type ChildProcess, spawn } from 'node:child_process';
 import { once } from 'node:events';
+import { onTestFinished } from 'vitest';
 
 const ANSWERING_HOLDER = `
+  if (!process.connected) process.exit(0);
   const { createServer } = require('node:http');
   const { createHash } = require('node:crypto');
   const server = createServer((request, response) => response.writeHead(404).end());
@@ -10,6 +12,10 @@ const ANSWERING_HOLDER = `
       .update(request.headers['sec-websocket-key'] + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11')
       .digest('base64');
     socket.write('HTTP/1.1 101 Switching Protocols\\r\\nUpgrade: websocket\\r\\nConnection: Upgrade\\r\\nSec-WebSocket-Accept: ' + accept + '\\r\\n\\r\\n');
+  });
+  process.on('disconnect', () => {
+    server.close();
+    process.exit(0);
   });
   server.listen(0, '127.0.0.1', () => process.stdout.write(server.address().port + '\\n'));
 `;
@@ -37,17 +43,20 @@ function held(child: ChildProcess): HeldProcess {
 
 export async function startAnsweringHolder(): Promise<HeldProcess & { readonly url: string }> {
   const child = spawn(process.execPath, ['-e', ANSWERING_HOLDER], {
-    stdio: ['ignore', 'pipe', 'ignore'],
+    stdio: ['ignore', 'pipe', 'ignore', 'ipc'],
   });
+  const holder = held(child);
+  onTestFinished(() => holder.stop());
   const port = await new Promise<string>((done, fail) => {
     let text = '';
     child.stdout?.on('data', (chunk) => {
       text += String(chunk);
       if (text.includes('\n')) done(text.split('\n')[0] ?? '');
     });
+    child.once('error', fail);
     child.once('exit', (code) => fail(new Error(`answering holder exited with ${code}`)));
   });
-  return { ...held(child), url: `http://127.0.0.1:${port}` };
+  return { ...holder, url: `http://127.0.0.1:${port}` };
 }
 
 export function startIdleProcess(): HeldProcess {

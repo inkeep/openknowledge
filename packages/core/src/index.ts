@@ -1976,8 +1976,10 @@ export {
   type LocalImportProgressRecord,
   LocalImportProgressRecordSchema,
   parseLocalImportProgress,
+  type ServerLockRefusal,
   START_ERROR_MARKER,
   type StartErrorMarker,
+  type StartLockRefusal,
 } from './schemas/local-import-progress.ts';
 export {
   type BrainSearchCorpus,

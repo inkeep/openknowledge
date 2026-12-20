@@ -131,9 +131,9 @@ If `ps`, `stop` or `rotate-token` exits `69` because the background process is o
 
 `stop` and `uninstall` refuse to stop an unverified process. Restrict write access to `~/.openknowledge/folders/` and review any `.openknowledge/local/server.lock` files in cloned or synced folders.
 
-On shared machines, uninstall can find servers running under other accounts. Preview with `--dry-run`. Both `--yes` and the macOS app's uninstall command can stop servers without listing them first.
+On macOS and Linux, `uninstall` discovers only your account’s servers in the process list. It also checks folders for lock files, which may belong to another account. Preview with `--dry-run`. Both `--yes` and the macOS app's uninstall command can stop servers without listing them first.
 
-To inspect a process without signaling it, use the process ID in the error.
+If the error names only a lock file, follow the guidance in the table below. If it includes a process ID, use that ID to inspect the process without signaling it.
 
 ```sh
 openknowledge diagnose process <pid> --no-inspector
@@ -144,6 +144,9 @@ Check `lockInfo.identityCause` in `metadata.json`. If absent, follow the origina
 | Problem | What to do |
 | --- | --- |
 | Can't read the process start | Check access to `ps` on macOS or `/proc/<pid>/stat` and `/proc/stat` on Linux. On Windows, check permissions or reinstall a missing native component. |
+| Can't enumerate TCP listeners | Check that `lsof` is installed and can list listening TCP ports for your account. Resolve the error it reports, then retry uninstall. Leave the lock in place until you can confirm the server has stopped. |
+| Can't read `server.lock` | Check that the named path is a regular file and that your account can read it and access its parent folders. Then retry. |
+| `server.lock` is a symbolic link or belongs to another account | If another account started OpenKnowledge for this folder, stop it from that account. Once you confirm no server is using the folder, remove the named lock and retry. |
 | Wrong account, home or machine | Stop the server where you started it, under the original account and home folder. |
 | Ownership or start time doesn't match | Verify the process before stopping it. Only remove the named lock after confirming no server is running for that brain. |
 
@@ -194,7 +197,7 @@ openknowledge uninstall --dry-run --brain-path ./notes --brain-path "/path/to/Te
 
 Copy any files you need from `~/.openknowledge/edit-backups/` and the cloud sync trash first. Normal Stable cleanup removes both.
 
-Uninstall stops this edition's managed servers and background process. It removes its startup registration, credentials, terminal links, app data, managed MCP entries and bundled skills.
+Uninstall tries to stop this edition's managed servers and background process. It removes its startup registration, credentials, terminal links, app data, managed MCP entries and bundled skills.
 
 | Edition | Default treatment of local content |
 | --- | --- |
@@ -218,14 +221,16 @@ Exit `1` means something remains unresolved. If another edition is serving a fol
 
 Folder cleanup stops at a symbolic link to an existing editor or launch settings file, any link (including a dangling link) at the project Pi bridge file, or a linked folder that leads outside the brain or cannot be resolved. Ordinary dangling MCP and launch file links are skipped. Leave the link's target untouched.
 
-1. Fix any linked folder that leads outside the brain (or cannot be resolved) first. Replace the link with a regular folder, point it to a folder inside the brain or remove the obsolete link.
+1. Fix any linked editor settings folder that leads outside the brain or cannot be resolved. Replace the link with a regular folder, point it to a folder inside the brain or remove the obsolete link.
 2. If the settings file itself is still a link inside the brain, replace the link with a regular settings file. For Pi, restore the OpenKnowledge bridge file instead. In either case, you can remove the link if it's obsolete.
+3. If cleanup reports `Expected a folder at <path>`, confirm no OpenKnowledge server is using the folder first, then move the file, symbolic link or Windows junction away from that path before retrying. Both `.openknowledge` and `.openknowledge/local` must be real folders if present. If you remove the entry instead, back up any file you need first. For a working or broken link, remove only the link and leave its target untouched.
+4. If the selected folder changed, check where its path points and retry with the intended folder.
 
-With `--yes --json`, inspect `failed[]` for errors, `blocked[]` for dependent steps and `skipped[]` for preserved entries.
+With `--yes --json`, inspect `failed[]` for errors, `blocked[]` for dependent steps and `skipped[]` for preserved entries. If uninstall refuses every folder it would clean, such as each `--brain-path` you passed or, with `--all-brains`, each recent folder it could not inspect, it cleans nothing, prints `{"type":"error","message":"…"}` and exits `64`. If at least one folder is valid, it cleans the valid folders, lists each refused folder in `failed[]` and exits `1`.
 
 **Retry all unfinished folders in one command.** Repeat `--brain-path <path>` for each unfinished folder and omit completed folders. A folder failure blocks global cleanup only for that run. If you leave out an unfinished folder, Stable can delete the records it needs in `~/.openknowledge/pi-trust/` to restore that folder's previous Pi trust decision.
 
-If all folders succeeded and only global cleanup remains, retry without folder paths. Remove any retained [Pi trust entry](./what-openknowledge-writes.mdx#pi-folder-trust) manually.
+If all folders succeeded and only global cleanup remains, retry without folder paths. Before retrying after `Expected a symbolic link at <path>`, inspect what now lives at that path and back up anything you want to keep, because a fresh run treats a regular directory there as eligible for recursive removal. Remove any retained [Pi trust entry](./what-openknowledge-writes.mdx#pi-folder-trust) manually.
 
 After a successful interactive uninstall, you can skip the optional [feedback question](/docs/reference/what-openknowledge-writes#what-leaves-your-machine).
 

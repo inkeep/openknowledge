@@ -3,11 +3,13 @@ import { once } from 'node:events';
 import {
   chmodSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { hostname, tmpdir } from 'node:os';
@@ -247,6 +249,49 @@ describe('stopServerForRemoval', () => {
       } finally {
         chmodSync(path, 0o600);
       }
+    },
+  );
+
+  test.runIf(process.getuid !== undefined)(
+    'keeps a brain with a symbolic link at server.lock out of folder and global cleanup',
+    async () => {
+      const home = join(dir, 'home');
+      const lockDir = join(home, 'brains', 'brain-1');
+      mkdirSync(lockDir, { recursive: true });
+      const target = join(lockDir, 'other.lock');
+      const lockPath = lockFilePath(lockDir, 'server');
+      const raw = JSON.stringify({ pid: 4242, hostname: hostname() });
+      writeFileSync(target, raw);
+      symlinkSync('other.lock', lockPath);
+      const isAlive = vi.fn(() => false);
+      await expect(stopServerForRemoval(lockDir, { isAlive })).rejects.toThrow(
+        'is a symbolic link or belongs to another account',
+      );
+      const outcome = await runRemoval(
+        {
+          ops: [
+            {
+              kind: 'stop-server',
+              group: 'Running servers',
+              label: 'Stop server',
+              lockDir,
+              preserveBrainState: true,
+            },
+            { kind: 'remove-path', group: 'project', label: 'Clear home', path: home },
+          ],
+        },
+        { scanProcesses: async () => ({ candidates: [], unavailable: [] }) },
+      );
+      expect(outcome.failed).toEqual([
+        expect.objectContaining({
+          op: expect.objectContaining({ kind: 'stop-server' }),
+          detail: expect.stringContaining('is a symbolic link or belongs to another account'),
+        }),
+        expect.objectContaining({ op: expect.objectContaining({ kind: 'remove-path' }) }),
+      ]);
+      expect(lstatSync(lockPath).isSymbolicLink()).toBe(true);
+      expect(readFileSync(target, 'utf8')).toBe(raw);
+      expect(isAlive).not.toHaveBeenCalled();
     },
   );
 

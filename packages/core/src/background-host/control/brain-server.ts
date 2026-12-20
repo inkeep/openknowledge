@@ -5,6 +5,7 @@ import { NameSchema } from '../../schemas/api/name.ts';
 import {
   conversionNoticeFields,
   LocalImportProgressSchema,
+  ServerLockRefusalSchema,
 } from '../../schemas/local-import-progress.ts';
 
 export const START_BRAIN_SERVER_REQUEST = 'start-project-server';
@@ -177,7 +178,11 @@ const KNOWN_FAILURE_SCHEMAS = [
   }),
   z.object({ kind: z.literal('project-folder-copy'), message }),
   z.object({ kind: z.literal('project-open-elsewhere'), message }),
-  z.object({ kind: z.literal('project-open-refused'), message }),
+  z.object({
+    kind: z.literal('project-open-refused'),
+    message,
+    lockRefusal: ServerLockRefusalSchema.optional(),
+  }),
   z.object({ kind: z.literal('project-not-found'), message }),
   z.object({
     kind: z.literal('project-folder-missing'),

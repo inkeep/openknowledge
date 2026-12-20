@@ -31,6 +31,7 @@ import {
 } from './holder-process-start.ts';
 import {
   describeForeignOwner,
+  describeLockOwnershipRefusal,
   describeOtherHomeFolderRemedy,
   describeUnconfirmedHolderLockRemoval,
   describeUnrecordedOwner,
@@ -157,7 +158,10 @@ interface StopOutcome {
   stopped: StopTargetPlan[];
   failed: StopFailure[];
   hadTargets: boolean;
-  declined?: { clients: number } | { otherChannel: string };
+  declined?:
+    | { clients: number }
+    | { otherChannel: string }
+    | { cause: 'foreign-owner' | 'read-error'; lockPath: string; message: string };
 }
 
 function currentChannel(logger: PinoLoggerInstance | undefined): string | undefined {
@@ -185,6 +189,23 @@ export async function runStop(deps: RunStopDeps): Promise<StopOutcome> {
     deps.retire ?? ((lockDir) => retireBrainServer(lockDir, { timeoutMs: retireTimeoutMs }));
 
   const serverState = inspect();
+  if (serverState.status === 'foreign-owner' || serverState.status === 'read-error') {
+    const message =
+      serverState.status === 'foreign-owner'
+        ? describeLockOwnershipRefusal(serverState)
+        : serverState.obstruction
+          ? `${serverState.error}. Cannot verify whether a server is running while ${serverState.obstruction} is not a regular folder.`
+          : `Cannot read server lock at ${serverState.lockPath}: ${serverState.error}`;
+    error(message);
+    const declined = { cause: serverState.status, lockPath: serverState.lockPath, message };
+    logger?.warn(
+      { ...declined, lockDir: deps.lockDir },
+      serverState.status === 'foreign-owner'
+        ? 'stop declined: server lock ownership unverified'
+        : 'stop declined: server lock unreadable',
+    );
+    return { stopped: [], failed: [], hadTargets: true, declined };
+  }
   const plan = buildStopPlan(serverState, { isAlive: deps.isAlive });
   const { lock } = plan;
   const stopped: StopTargetPlan[] = [];

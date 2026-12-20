@@ -2667,6 +2667,9 @@ msgstr "Another OpenKnowledge process is using that folder"
 msgid "Another OpenKnowledge process is using this folder"
 msgstr "Another OpenKnowledge process is using this folder"
 
+msgid "Another program has the server lock file at {lockPath} open. Close that program or wait, then try again."
+msgstr "Another program has the server lock file at {lockPath} open. Close that program or wait, then try again."
+
 msgid "Another publish of this brain is still running. Try again in a moment."
 msgstr "Another publish of this brain is still running. Try again in a moment."
 
@@ -4945,6 +4948,12 @@ msgstr "Couldn't read {fileName}."
 msgid "Couldn't read {fileName}. It may have been moved, deleted, or not finished downloading. Try adding it again."
 msgstr "Couldn't read {fileName}. It may have been moved, deleted, or not finished downloading. Try adding it again."
 
+msgid "Couldn't read the server lock because {directory} is not a regular folder. Confirm that no OpenKnowledge server is using this folder. Then move {directory} aside without moving what it links to, and create a regular folder at that path. If it was a link whose target is still available, copy any files you need from that target into the new folder. Then close this brain's windows and open the folder again."
+msgstr "Couldn't read the server lock because {directory} is not a regular folder. Confirm that no OpenKnowledge server is using this folder. Then move {directory} aside without moving what it links to, and create a regular folder at that path. If it was a link whose target is still available, copy any files you need from that target into the new folder. Then close this brain's windows and open the folder again."
+
+msgid "Couldn't read the server lock. Check that {lockPath} is a regular file you can read and that you have access to its folder, then try again."
+msgstr "Couldn't read the server lock. Check that {lockPath} is a regular file you can read and that you have access to its folder, then try again."
+
 msgid "Couldn't read the spelling languages."
 msgstr "Couldn't read the spelling languages."
 
@@ -4974,6 +4983,9 @@ msgstr "Couldn't remove {name}: access to one of their brains can't change until
 
 msgid "Couldn't remove {name}. Try again."
 msgstr "Couldn't remove {name}. Try again."
+
+msgid "Couldn't remove the server lock at {lockPath}. Check your permissions for the file and its parent folder, then try again."
+msgstr "Couldn't remove the server lock at {lockPath}. Check your permissions for the file and its parent folder, then try again."
 
 msgid "Couldn’t rename {fileName}. It’s still saved on this device under its old name."
 msgstr "Couldn’t rename {fileName}. It’s still saved on this device under its old name."
@@ -15188,6 +15200,9 @@ msgstr "The server is still shutting down and saving this brain. Wait for it to 
 
 msgid "The server is unavailable right now. Try again in a moment."
 msgstr "The server is unavailable right now. Try again in a moment."
+
+msgid "The server lock at {lockPath} is a symbolic link or belongs to another account. If another account started OpenKnowledge for this folder, stop it from that account. Only remove the lock and try again after confirming that no OpenKnowledge server is using this folder."
+msgstr "The server lock at {lockPath} is a symbolic link or belongs to another account. If another account started OpenKnowledge for this folder, stop it from that account. Only remove the lock and try again after confirming that no OpenKnowledge server is using this folder."
 
 msgid "the server responded but server.lock has no port yet"
 msgstr "the server responded but server.lock has no port yet"

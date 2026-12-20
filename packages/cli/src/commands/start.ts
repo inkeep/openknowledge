@@ -33,6 +33,7 @@ import {
   resolveDesktopProductName,
   SERVER_PROCESS_TITLE,
   SINGLE_FILE_PARENT_STOP,
+  type StartLockRefusal,
 } from '@inkeep/openknowledge-core';
 import { NameSchema } from '@inkeep/openknowledge-core/public-api/schemas';
 import {
@@ -42,6 +43,7 @@ import {
   SPAWN_STARTUP_DEADLINE_MS,
   SPAWN_WAIT_EXTENSION_FACTOR,
 } from '@inkeep/openknowledge-core/server';
+import { boundedErrnoCode } from '@inkeep/openknowledge-core/util/cause-code';
 import type {
   LocalFolderHost,
   LocalFolderHostOptions,
@@ -111,7 +113,9 @@ import {
   describeUnconfirmedHolder,
   describeUnconfirmedHolderLockRemoval,
   inspectLock,
+  inspectServerLockOwner,
   type LockState,
+  lockReadRefusal,
   unconfirmedLockHolder,
 } from './lock-state.ts';
 import { ensurePiBridge, probePiBridgeState } from './pi-acp-bridge.ts';
@@ -908,9 +912,15 @@ export async function runStartCommand(opts: StartCommandOptions): Promise<void> 
       process.exit(stop.kind === 'signal' ? (stop.signal === 'SIGINT' ? 130 : 143) : 0);
       return;
     }
-    function refuseStart(message: string): never {
+    function refuseStart(message: string, lockRefusal?: StartLockRefusal): never {
       if (process.stderr.isTTY !== true)
-        process.stderr.write(formatStartErrorMarker({ kind: 'project-open-refused', message }));
+        process.stderr.write(
+          formatStartErrorMarker({
+            kind: 'project-open-refused',
+            message,
+            lockRefusal: opts.okCloudHostChild === undefined ? undefined : lockRefusal,
+          }),
+        );
       console.error(error(message));
       process.exit(1);
     }
@@ -1052,6 +1062,22 @@ export async function runStartCommand(opts: StartCommandOptions): Promise<void> 
 
     const tailored = tryDescribeLockCollision(err, cwd, serverModule);
     if (tailored !== null) {
+      if (err instanceof serverModule.ProcessLockFileError) {
+        const { lockPath, failure } = err;
+        const code = boundedErrnoCode(err.cause);
+        if (failure === 'read' && process.getuid && basename(lockPath) === 'server.lock') {
+          const state = inspectServerLockOwner(lockPath, process.getuid());
+          if (state?.status === 'foreign-owner')
+            refuseStart(describeLockOwnershipRefusal(state, process.platform, 'start'), {
+              reason: state.status,
+              lockPath,
+            });
+        }
+        if (failure === 'read' || code === 'EBUSY')
+          refuseStart(tailored, lockReadRefusal(lockPath, code));
+        if (code === 'EPERM' || code === 'EACCES')
+          refuseStart(tailored, { reason: 'remove-error', lockPath, code });
+      }
       if (!(err instanceof serverModule.ServerLockCollisionError)) refuseStart(tailored);
       console.error(error(tailored));
       process.exit(1);
@@ -1206,6 +1232,7 @@ export function tryDescribeLockCollision(
     if (
       state.status === 'foreign-host' ||
       state.status === 'unverified-owner' ||
+      state.status === 'foreign-owner' ||
       (state.status === 'corrupt' && state.foreignHost === true)
     ) {
       return describeLockOwnershipRefusal(state, process.platform, 'start');

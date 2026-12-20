@@ -38,6 +38,9 @@ const LOCK_SCAN_MAX_ENTRIES = 2000;
 const OK_LOCK_DIR_ARG_PREFIX = '--ok-lock-dir-b64=';
 const OK_BRAIN_PATH_ARG_PREFIX = '--ok-project-path=';
 const LISTENER_QUERY_ARGS = ['-iTCP', '-sTCP:LISTEN', '-nP'];
+const LSOF_UID_DISPLAY_WARNING = /^lsof: no pwd entry for UID \d+$/;
+const LSOF_MOUNT_STAT_WARNING = /^lsof: WARNING: can't stat\(\) \S+ file system \S.*$/;
+const LSOF_INCOMPLETE_OUTPUT_NOTICE = /^\s+Output information may be incomplete\.$/;
 const OK_PROCESS_PGREP_QUERY = `cli\\.mjs|${CLI_NAME}|${RETIRED_CLI_NAME}|Open ?Knowledge(\\.app| Helper)|--ok-lock-dir-b64=|--ok-project-path=|packages/(cli|app)|hocuspocus|vite`;
 
 const OK_PROCESS_PATTERNS: RegExp[] = [
@@ -109,8 +112,7 @@ interface ListingResult {
   signal: NodeJS.Signals | null;
   timedOut: boolean;
   hasStdout: boolean;
-  hasStderr: boolean;
-  diagnostic: string;
+  stderrLines: string[];
 }
 
 function readCommandLines(
@@ -134,8 +136,7 @@ function readCommandLines(
       }),
     );
     let hasStdout = false;
-    let hasStderr = false;
-    let diagnostic = '';
+    const stderrLines: string[] = [];
     child.once('error', reject);
     const readLines = (stream: Readable, visit: (line: string) => void) => {
       let pending = '';
@@ -158,12 +159,9 @@ function readCommandLines(
       hasStdout = true;
       onLine(line);
     });
-    readLines(child.stderr, (line) => {
-      hasStderr = true;
-      diagnostic ||= line.trim();
-    });
+    readLines(child.stderr, (line) => stderrLines.push(line));
     child.once('close', (code, signal) => {
-      resolveResult({ code, signal, timedOut: child.killed, hasStdout, hasStderr, diagnostic });
+      resolveResult({ code, signal, timedOut: child.killed, hasStdout, stderrLines });
     });
   });
 }
@@ -174,12 +172,15 @@ function describeListingError(error: unknown): string {
   return code ? `${code}: ${error.message}` : error.message;
 }
 
-function describeListingResult(result: ListingResult): string {
+function describeListingResult(
+  result: ListingResult,
+  diagnostic = result.stderrLines.find((line) => line.trim()),
+): string {
   const completion = result.signal ? `signal ${result.signal}` : `exit status ${result.code}`;
   const ending = result.timedOut
     ? `timed out after ${SPAWN_TIMEOUT_MS} ms (${completion})`
     : completion;
-  return `${ending}${result.diagnostic ? `: ${result.diagnostic}` : ''}`;
+  return `${ending}${diagnostic ? `: ${diagnostic.trim()}` : ''}`;
 }
 
 class PsListingError extends Error {
@@ -191,12 +192,16 @@ class PsListingError extends Error {
   }
 }
 
-async function readPsEntries(args: string[]): Promise<OkProcessEntry[]> {
+async function readPsEntries(
+  args: string[],
+  currentUid: number | undefined,
+): Promise<OkProcessEntry[]> {
   const entries: OkProcessEntry[] = [];
-  let header = true;
+  const includesUid = args.at(-1)?.includes('uid=');
   const result = await readCommandLines('ps', args, (line) => {
-    if (header) {
-      header = false;
+    if (includesUid) {
+      const row = parseProcessTableLine(line);
+      if (row && row.uid === currentUid && isOkProcess(row.command)) entries.push(row);
       return;
     }
     const trimmed = line.trim();
@@ -209,11 +214,19 @@ async function readPsEntries(args: string[]): Promise<OkProcessEntry[]> {
   if (result.code !== 0 || result.signal) {
     throw new PsListingError(result);
   }
-  if (header) throw new Error('no process table returned');
+  if (!result.hasStdout) throw new Error('no process table returned');
+  if (!includesUid && currentUid !== undefined) {
+    return entries.filter(
+      ({ pid }) => lstatSync(`/proc/${pid}`, { throwIfNoEntry: false })?.uid === currentUid,
+    );
+  }
   return entries;
 }
 
-async function findOkProcessEntries(strict = false): Promise<OkProcessEntry[]> {
+async function findOkProcessEntries(
+  strict = false,
+  currentUid = process.getuid?.(),
+): Promise<OkProcessEntry[]> {
   const failures: string[] = [];
   const unix = process.platform === 'darwin' || process.platform === 'linux';
   if (!unix) {
@@ -241,16 +254,16 @@ async function findOkProcessEntries(strict = false): Promise<OkProcessEntry[]> {
   const formats =
     process.platform === 'linux'
       ? [
-          ['-ww', '-A', '-o', 'pid,cmdline'],
-          ['-ww', '-A', '-o', 'pid,args'],
+          ['-ww', '-A', '-o', 'pid=,ppid=,uid=,cmdline='],
+          ['-ww', '-A', '-o', 'pid=,ppid=,uid=,args='],
           ['-A', '-o', 'pid,args'],
         ]
       : unix
-        ? [['-ww', '-A', '-o', 'pid,args']]
+        ? [['-ww', '-A', '-o', 'pid=,ppid=,uid=,args=']]
         : [['-axo', 'pid,command']];
   for (const args of formats) {
     try {
-      return await readPsEntries(args);
+      return await readPsEntries(args, unix ? currentUid : undefined);
     } catch (error) {
       failures.push(`ps (${args.join(' ')}): ${describeListingError(error)}`);
       const unsupportedFormat =
@@ -273,12 +286,12 @@ export interface ProcessTableRow {
 }
 
 export function parseProcessTableLine(line: string): ProcessTableRow | null {
-  const match = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(.+)$/.exec(line);
+  const match = /^\s*(\d+)\s+(\d+)\s+(-?\d+)\s+(.+)$/.exec(line);
   if (!match) return null;
   return {
     pid: Number.parseInt(match[1] ?? '', 10),
     ppid: Number.parseInt(match[2] ?? '', 10),
-    uid: Number.parseInt(match[3] ?? '', 10),
+    uid: Number.parseInt(match[3] ?? '', 10) >>> 0,
     command: (match[4] ?? '').trim(),
   };
 }
@@ -432,13 +445,21 @@ function parsePidCwds(stdout: string): Map<number, string> {
   return cwds;
 }
 
-function queryPidCwds(pids: readonly number[]): {
+function lsofUserArgs(currentUid = process.getuid?.()): string[] {
+  if (currentUid === undefined || process.platform === 'win32') return [];
+  return ['-u', String(currentUid), process.platform === 'darwin' ? '-bw' : '-w'];
+}
+
+function queryPidCwds(
+  pids: readonly number[],
+  userArgs: string[],
+): {
   cwds: Map<number, string>;
   queryFailed: boolean;
 } {
   const result = spawnSync(
     'lsof',
-    ['-p', pids.join(','), '-a', '-d', 'cwd', '-Fn'],
+    ['-p', pids.join(','), '-a', '-d', 'cwd', '-Fn', ...userArgs],
     withHiddenWindowsConsole({
       encoding: 'utf-8',
       timeout: SPAWN_TIMEOUT_MS,
@@ -453,22 +474,44 @@ function queryPidCwds(pids: readonly number[]): {
   return { cwds: parsePidCwds(result.stdout ?? ''), queryFailed: false };
 }
 
-export function readPidCwds(pids: readonly number[]): Map<number, string> {
+export function readPidCwds(
+  pids: readonly number[],
+  options: ProcessScanOptions = {},
+): Map<number, string> {
   if (pids.length === 0) return new Map();
-  const batched = queryPidCwds(pids);
+  const userArgs = lsofUserArgs(options.currentUid);
+  const batched = queryPidCwds(pids, userArgs);
   if (!batched.queryFailed || pids.length === 1) return batched.cwds;
   const cwds = new Map<number, string>();
   for (const pid of pids) {
-    const cwd = queryPidCwds([pid]).cwds.get(pid);
+    const cwd = queryPidCwds([pid], userArgs).cwds.get(pid);
     if (cwd !== undefined) cwds.set(pid, cwd);
   }
   return cwds;
 }
 
-async function readListeningPids(strict = false): Promise<number[]> {
+function listenerQueryArgs(currentUid: number | undefined): string[] {
+  const userArgs = lsofUserArgs(currentUid).filter((arg) => arg !== '-w');
+  return userArgs.length ? [...LISTENER_QUERY_ARGS, '-a', ...userArgs] : LISTENER_QUERY_ARGS;
+}
+
+function firstListenerError(lines: readonly string[]): string | undefined {
+  return lines.find(
+    (line, index) =>
+      line.trim() !== '' &&
+      !LSOF_UID_DISPLAY_WARNING.test(line) &&
+      !LSOF_MOUNT_STAT_WARNING.test(line) &&
+      !(
+        LSOF_INCOMPLETE_OUTPUT_NOTICE.test(line) &&
+        LSOF_MOUNT_STAT_WARNING.test(lines[index - 1] ?? '')
+      ),
+  );
+}
+
+async function readListeningPids(args: string[], strict = false): Promise<number[]> {
   const pids = new Set<number>();
   let header = true;
-  const result = await readCommandLines('lsof', LISTENER_QUERY_ARGS, (line) => {
+  const result = await readCommandLines('lsof', args, (line) => {
     if (header) {
       header = false;
       return;
@@ -477,9 +520,11 @@ async function readListeningPids(strict = false): Promise<number[]> {
     const pid = Number.parseInt(parts[1] ?? '', 10);
     if (!Number.isNaN(pid)) pids.add(pid);
   });
-  const noListeners = result.code === 1 && !result.hasStdout && !result.hasStderr;
-  if (result.signal || result.code === null || (strict && result.code !== 0 && !noListeners)) {
-    throw new Error(describeListingResult(result));
+  const diagnostic = firstListenerError(result.stderrLines);
+  const noListeners = result.code === 1 && !result.hasStdout;
+  const incomplete = diagnostic !== undefined || (result.code !== 0 && !noListeners);
+  if (result.signal || result.code === null || (strict && incomplete)) {
+    throw new Error(describeListingResult(result, diagnostic));
   }
   return [...pids];
 }
@@ -630,7 +675,11 @@ function addLockDirsUnderCwd(candidateDirs: Set<string>, cwd: string, home?: str
   walk(cwd, 0);
 }
 
-export interface DiscoverLockDirsOptions {
+interface ProcessScanOptions {
+  readonly currentUid?: number;
+}
+
+export interface DiscoverLockDirsOptions extends ProcessScanOptions {
   readonly home?: string;
 }
 
@@ -638,8 +687,11 @@ export async function discoverLockDirs(options: DiscoverLockDirsOptions = {}): P
   const home = options.home ?? homedir();
   const candidateDirs = new Set<string>();
 
-  const okEntries = await findOkProcessEntries();
-  const okCwds = readPidCwds(okEntries.map((entry) => entry.pid));
+  const okEntries = await findOkProcessEntries(false, options.currentUid);
+  const okCwds = readPidCwds(
+    okEntries.map((entry) => entry.pid),
+    options,
+  );
   const cwds = okEntries.map((entry) => okCwds.get(entry.pid) ?? null);
 
   for (const entry of okEntries) {
@@ -659,11 +711,13 @@ export async function discoverLockDirs(options: DiscoverLockDirsOptions = {}): P
     addLockDirsForCwd(candidateDirs, cwd, home);
   }
 
-  const listeningPids = await readListeningPids().catch(() => null);
+  const listeningPids = await readListeningPids(listenerQueryArgs(options.currentUid)).catch(
+    () => null,
+  );
   if (listeningPids !== null) {
     const knownPidSet = new Set(okEntries.map((e) => e.pid));
     const newPids = listeningPids.filter((p) => !knownPidSet.has(p));
-    const portCwdsByPid = readPidCwds(newPids);
+    const portCwdsByPid = readPidCwds(newPids, options);
     const portCwds = newPids.map((pid) => portCwdsByPid.get(pid) ?? null);
 
     for (const cwd of portCwds) {
@@ -713,11 +767,12 @@ export function createProbeFailureReporter(): (pid: number) => ProcessProbeOptio
 
 export async function scanLockProcesses(
   probeOptions: (pid: number) => ProcessProbeOptions = createProbeFailureReporter(),
+  options: ProcessScanOptions = {},
 ): Promise<LockProcessScan> {
   const scan: LockProcessScan = { candidates: [], unavailable: [] };
   let entries: OkProcessEntry[];
   try {
-    entries = await findOkProcessEntries(true);
+    entries = await findOkProcessEntries(true, options.currentUid);
   } catch (error) {
     scan.unavailable.push(error instanceof Error ? error.message : String(error));
     return scan;
@@ -749,16 +804,20 @@ export async function scanLockProcesses(
   }
   let listeners: number[] = [];
   let listenerFailure = '';
+  const listenerArgs = listenerQueryArgs(options.currentUid);
   try {
-    listeners = await readListeningPids(true);
+    listeners = await readListeningPids(listenerArgs, true);
   } catch (error) {
-    listenerFailure = `Could not enumerate TCP listeners: lsof (${LISTENER_QUERY_ARGS.join(' ')}): ${describeListingError(error)}`;
+    listenerFailure = `Could not enumerate TCP listeners: lsof (${listenerArgs.join(' ')}): ${describeListingError(error)}`;
   }
   const known = new Set(entries.map((entry) => entry.pid));
   for (const pid of listeners) {
     if (isValidLockPid(pid) && !known.has(pid)) pendingCwd.push({ pid, source: 'listener-cwd' });
   }
-  const cwds = readPidCwds(pendingCwd.map(({ pid }) => pid));
+  const cwds = readPidCwds(
+    pendingCwd.map(({ pid }) => pid),
+    options,
+  );
   for (const { pid, source } of pendingCwd) {
     const cwd = cwds.get(pid);
     if (cwd) await addBrain(cwd, pid, source);

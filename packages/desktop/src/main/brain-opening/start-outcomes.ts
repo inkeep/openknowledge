@@ -57,8 +57,13 @@ function startFailureOutcome(
       return failed({ kind: 'could-not-start', message: failure.message });
     case 'project-folder-copy':
     case 'project-open-elsewhere':
-    case 'project-open-refused':
       return failed({ kind: 'cannot-open', message: failure.message });
+    case 'project-open-refused':
+      return failed({
+        kind: 'cannot-open',
+        message: failure.message,
+        lockRefusal: failure.lockRefusal,
+      });
     case 'project-not-found':
       return target === 'id'
         ? failed({ kind: 'not-on-this-computer', message: failure.message })

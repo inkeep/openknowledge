@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openKnowledgeUserHomeDisplayPath } from '@inkeep/openknowledge-core';
@@ -9,7 +9,8 @@ import {
   type RetireOutcome,
 } from '@inkeep/openknowledge-server';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import type { LockState } from './lock-state.ts';
+import { createTempDirFactory } from '../../../../test-support/temp-dir.test-helper.ts';
+import { inspectLock, type LockState } from './lock-state.ts';
 import { buildStopPlan, probeCollabClients, runStop } from './stop.ts';
 
 function aliveLock(pid: number, port: number): LockState {
@@ -83,6 +84,58 @@ describe('buildStopPlan', () => {
 });
 
 describe('runStop', () => {
+  const tempDir = createTempDirFactory(afterEach);
+
+  test.each(['another user', 'a symbolic link', 'the current user'])(
+    'checks server.lock ownership for %s before stopping a verified server',
+    async (owner) => {
+      const lockDir = tempDir('ok-stop-owner-');
+      const lockPath = lockFilePath(lockDir, 'server');
+      const pid = 4242;
+      writeFileSync(
+        lockPath,
+        JSON.stringify({
+          pid,
+          port: 3001,
+          hostname: hostname(),
+          processStart: { startedAtMs: startedBeforeFixtureLocks().startedAtMs },
+        }),
+      );
+      const currentUid = lstatSync(lockPath).uid;
+      const inspect = () =>
+        inspectLock(lockDir, 'server', {
+          ...verifiedWriter,
+          currentUid,
+          lstat: (path: string) => ({
+            uid: owner === 'another user' ? currentUid + 1 : currentUid,
+            isSymbolicLink: () => owner === 'a symbolic link' && path === lockPath,
+          }),
+        });
+      const kill = vi.fn();
+      const retire = vi.fn(refusedRetire);
+      const outcome = await runStop({
+        lockDir,
+        inspect,
+        ...verifiedWriter,
+        kill,
+        retire,
+        force: true,
+        log: () => {},
+        error: () => {},
+      });
+
+      if (owner === 'the current user') {
+        expect(kill.mock.calls).toEqual([[pid, 'SIGTERM']]);
+        expect(outcome.stopped).toEqual([{ name: 'server', pid, port: 3001 }]);
+      } else {
+        expect(kill).not.toHaveBeenCalled();
+        expect(retire).not.toHaveBeenCalled();
+        expect(outcome.stopped).toEqual([]);
+        expect(outcome.declined).toMatchObject({ cause: 'foreign-owner', lockPath });
+      }
+    },
+  );
+
   test('no running processes → log and exit 0 equivalent', async () => {
     const logs: string[] = [];
     const killed: Array<[number, string]> = [];
@@ -100,6 +153,48 @@ describe('runStop', () => {
     expect(killed).toEqual([]);
     expect(logs).toEqual(['No running openknowledge processes.']);
   });
+
+  test.each([
+    {
+      code: 'ENOTDIR',
+      obstruction: '/brain/.openknowledge/local',
+      error: 'Expected a folder at /brain/.openknowledge/local',
+      reported:
+        'Expected a folder at /brain/.openknowledge/local. Cannot verify whether a server is running while /brain/.openknowledge/local is not a regular folder.',
+    },
+    {
+      code: 'EACCES',
+      obstruction: undefined,
+      error: 'EACCES: permission denied',
+      reported:
+        'Cannot read server lock at /brain/.openknowledge/local/server.lock: EACCES: permission denied',
+    },
+  ])(
+    'an unreadable lock is declined without naming a process (obstruction $obstruction)',
+    async ({ code, obstruction, error, reported }) => {
+      const errors: string[] = [];
+      const logs: string[] = [];
+      const lockPath = '/brain/.openknowledge/local/server.lock';
+      const kill = vi.fn();
+      const outcome = await runStop({
+        retire: refusedRetire,
+        lockDir: '/brain/.openknowledge/local',
+        inspect: () => ({ status: 'read-error', lockPath, code, obstruction, error }),
+        kill,
+        log: (msg) => logs.push(msg),
+        error: (msg) => errors.push(msg),
+      });
+      expect(outcome).toEqual({
+        stopped: [],
+        failed: [],
+        hadTargets: true,
+        declined: { cause: 'read-error', lockPath, message: reported },
+      });
+      expect(kill).not.toHaveBeenCalled();
+      expect(logs).toEqual([]);
+      expect(errors).toEqual([reported]);
+    },
+  );
 
   test('alive → SIGTERM sent, log stopped summary', async () => {
     const logs: string[] = [];

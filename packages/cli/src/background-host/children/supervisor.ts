@@ -2,7 +2,7 @@ import { type ChildProcess, spawn as nodeSpawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { closeSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, relative, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { inspect } from 'node:util';
 import {
@@ -17,6 +17,7 @@ import {
   OK_CHANNEL_ENV,
   parseLocalImportProgress,
   resolveDesktopProductName,
+  type StartLockRefusal,
   sliceLastSpawnAttempt,
 } from '@inkeep/openknowledge-core';
 import {
@@ -55,7 +56,9 @@ import {
   assessLockHolder,
   enrichedSpawnEnv,
   isProcessAlive,
+  isTransientLockFileError,
   lockBaseUrl,
+  lockFilePath,
   prepareSpawnBrainLogsDir,
   type RetireOutcome,
   readProcessLockDetailed,
@@ -67,6 +70,12 @@ import {
 } from '@inkeep/openknowledge-server/cli-support';
 import { localFolderSyncRefusal } from '../../brain/local-folder-sync.ts';
 import { endProcessAdvice } from '../../commands/end-process-advice.ts';
+import {
+  describeLockOwnershipRefusal,
+  inspectMetadataDirectories,
+  lockReadRefusal,
+  readLockFile,
+} from '../../commands/lock-state.ts';
 import { folderServerLaunch } from '../../commands/server-process.ts';
 import { BRAIN_KEEPALIVE_TTL_MS } from '../../constants.ts';
 import {
@@ -329,13 +338,13 @@ export type BrainStartResult =
 
 export type ImportProgressListener = (progress: StartBrainServerProgress) => void;
 
-type AttemptResult =
-  | Extract<BrainStartResult, { kind: 'ready' }>
-  | {
-      readonly kind: 'failed';
-      readonly failure: BrainServerStartFailure;
-      readonly agentError: Error;
-    };
+type FailedAttempt = {
+  readonly kind: 'failed';
+  readonly failure: BrainServerStartFailure;
+  readonly agentError: Error;
+};
+
+type AttemptResult = Extract<BrainStartResult, { kind: 'ready' }> | FailedAttempt;
 
 export type ChildStopOutcome =
   | (RetireOutcome & { readonly signalled?: boolean; readonly wait?: never })
@@ -580,12 +589,16 @@ function readChildImport(
 
 function readAttemptOutput(path: string): string | null {
   try {
-    const attempt = sliceLastSpawnAttempt(readFileSync(path, 'utf8')).trim();
-    if (attempt.length === 0) return null;
-    return attempt.length > STDERR_TAIL_CHARS ? `…${attempt.slice(-STDERR_TAIL_CHARS)}` : attempt;
+    return sliceLastSpawnAttempt(readFileSync(path, 'utf8')).trim() || null;
   } catch {
     return null;
   }
+}
+
+function stderrTail(output: string | null): string | null {
+  return output !== null && output.length > STDERR_TAIL_CHARS
+    ? `…${output.slice(-STDERR_TAIL_CHARS)}`
+    : output;
 }
 
 export function createBrainSupervisor(options: SupervisorOptions): BrainSupervisor {
@@ -628,6 +641,15 @@ export function createBrainSupervisor(options: SupervisorOptions): BrainSupervis
     if (reported.get(entry.lockDir) === shown) return;
     reported.set(entry.lockDir, shown);
     options.onServingChange?.();
+  };
+  const clearStartFailure = (entry: ChildRecord) => {
+    if (entry.startFailure === undefined) return;
+    entry.startFailure = undefined;
+    reportServing(entry);
+  };
+  const recordStartFailure = (entry: ChildRecord, { kind, message }: BrainServerStartFailure) => {
+    entry.startFailure = { kind, message };
+    log(`${entry.alias} could not open (${kind}): ${message}`);
   };
   const move = (entry: ChildRecord, event: ChildEvent) => {
     entry.lifecycle = stepChild(entry.lifecycle, event);
@@ -742,6 +764,8 @@ export function createBrainSupervisor(options: SupervisorOptions): BrainSupervis
   const markStopped = (entry: ChildRecord) => move(entry, { kind: 'released' });
 
   const adoptedHolderExited = (lockDir: string, pid: number): boolean => {
+    if (inspectMetadataDirectories(lockFilePath(lockDir, 'server')) !== undefined)
+      return !isProcessAlive(pid);
     const read = readProcessLockDetailed({ lockName: 'server', lockDir });
     switch (read.status) {
       case 'absent':
@@ -831,7 +855,7 @@ export function createBrainSupervisor(options: SupervisorOptions): BrainSupervis
     };
   };
 
-  const failed = (failure: BrainServerStartFailure, agentError: Error): AttemptResult => ({
+  const failed = (failure: BrainServerStartFailure, agentError: Error): FailedAttempt => ({
     kind: 'failed',
     failure,
     agentError,
@@ -846,10 +870,101 @@ export function createBrainSupervisor(options: SupervisorOptions): BrainSupervis
   const interruption = (entry: ChildRecord, attempt: Attempt): AttemptResult | undefined =>
     attempt.canceled ? left(entry) : entry.stopping ? stoppingNow(entry) : undefined;
 
-  const otherChannel = (
+  const refuseLock = (
+    entry: ChildRecord,
+    message: string,
+    detail: StartLockRefusal,
+  ): AttemptResult => {
+    const { reason, lockPath } = detail;
+    return failed(
+      { kind: 'project-open-refused', message, lockRefusal: { reason, lockPath } },
+      reason !== 'foreign-owner' && isTransientLockFileError(detail)
+        ? new ChildStartError(entry.alias, message)
+        : new LocalBrainStartRefusedError(entry.alias, message),
+    );
+  };
+
+  const obstructionRefusal = (
+    alias: string,
+    { lockPath, error }: { lockPath: string; error: string },
+    directory: string,
+  ): FailedAttempt => {
+    const message = `${error}. Confirm no OpenKnowledge server is using this folder, then move the file or link at ${directory} aside, leaving any link target where it is, create a regular folder at that path and try again.`;
+    return failed(
+      {
+        kind: 'project-open-refused',
+        message,
+        lockRefusal: { reason: 'directory-obstruction', lockPath, directory },
+      },
+      new LocalBrainStartRefusedError(alias, message),
+    );
+  };
+
+  const obstructedLockFolder = ({
+    lockDir,
+    alias,
+  }: {
+    readonly lockDir: string;
+    readonly alias: string;
+  }): AttemptResult | undefined => {
+    const state = inspectMetadataDirectories(lockFilePath(lockDir, 'server'));
+    return state?.obstruction === undefined
+      ? undefined
+      : obstructionRefusal(alias, state, state.obstruction);
+  };
+
+  const obstructedEntry = (entry: ChildRecord): AttemptResult | undefined => {
+    const obstructed = obstructedLockFolder(entry);
+    if (!obstructed) return undefined;
+    const serving = entry.lifecycle.serving;
+    if (serving.kind === 'running' && serving.holder.kind === 'adopted') {
+      if (adoptedHolderGone(entry)) recordAdoptedHolderGone(entry);
+      return obstructed;
+    }
+    const held = spawnedServer(serving)?.child;
+    if (held === undefined || held.exitCode !== null || held.signalCode !== null)
+      markStopped(entry);
+    return obstructed;
+  };
+
+  const refuseObstructedTarget = (target: BrainServerTargetSpec): FailedAttempt | undefined => {
+    const lockPath = lockFilePath(target.lockDir, 'server');
+    const state = inspectMetadataDirectories(lockPath);
+    if (state?.obstruction === undefined) return undefined;
+    const refusal = obstructionRefusal(target.alias, state, state.obstruction);
+    const above = dirname(state.obstruction);
+    const entry = records.get(join(canonicalLockDir(above), relative(above, dirname(lockPath))));
+    if (entry !== undefined && settled(entry) && entry.lifecycle.serving.kind === 'stopped') {
+      clearStartFailure(entry);
+      recordStartFailure(entry, refusal.failure);
+      reportServing(entry);
+    }
+    return refusal;
+  };
+
+  const openingLockRefusal = (entry: ChildRecord): AttemptResult | undefined => {
+    const state = readLockFile(entry.lockDir, 'server');
+    if (state.status === 'foreign-owner')
+      return refuseLock(entry, describeLockOwnershipRefusal(state, process.platform, 'start'), {
+        reason: state.status,
+        lockPath: state.lockPath,
+      });
+    if (state.status !== 'read-error') return undefined;
+    if (state.obstruction) return obstructionRefusal(entry.alias, state, state.obstruction);
+    const lockRefusal = lockReadRefusal(state.lockPath, state.code);
+    const message =
+      lockRefusal.reason === 'busy'
+        ? `Another program has the server lock file at ${state.lockPath} open. Close that program or wait, then try again.`
+        : `Cannot read the server lock (${state.error}). Check that ${state.lockPath} is a regular file you can read, then try again.`;
+    return refuseLock(entry, message, lockRefusal);
+  };
+
+  const holderRefusal = (
     entry: ChildRecord,
     lock: ServerLockMetadata,
   ): AttemptResult | undefined => {
+    const refusal = openingLockRefusal(entry);
+    if (refusal) return refusal;
     if (lock.channel === owner) return undefined;
     if (!lock.channel) {
       const message = `The server holding ${entry.alias} has no recorded channel. Close it before opening this brain.`;
@@ -1044,7 +1159,7 @@ export function createBrainSupervisor(options: SupervisorOptions): BrainSupervis
   ): Promise<AttemptResult | undefined> => {
     const live = liveLock(entry.lockDir);
     if (!live) return undefined;
-    const refusal = otherChannel(entry, live.lock);
+    const refusal = holderRefusal(entry, live.lock);
     if (refusal) return refusal;
     clearKeepalive(entry);
     const held = detachOwnChild(entry, live.lock.pid);
@@ -1312,7 +1427,7 @@ export function createBrainSupervisor(options: SupervisorOptions): BrainSupervis
               exited: !childStarting,
               exitCode: exited?.code ?? null,
               exitSignal: exited?.signal ?? null,
-              stderrTail: readAttemptOutput(spawnLog),
+              stderrTail: stderrTail(readAttemptOutput(spawnLog)),
               waitedMs,
             },
             new LocalBrainStartTimedOutError(
@@ -1328,7 +1443,7 @@ export function createBrainSupervisor(options: SupervisorOptions): BrainSupervis
   };
 
   const adoptForeign = async (entry: ChildRecord, live: LiveLock): Promise<AttemptResult> => {
-    const refusal = otherChannel(entry, live.lock);
+    const refusal = holderRefusal(entry, live.lock);
     if (refusal) {
       markStopped(entry);
       return refusal;
@@ -1338,6 +1453,8 @@ export function createBrainSupervisor(options: SupervisorOptions): BrainSupervis
     for (let attempt = 1; attempt <= FOREIGN_PROBE_ATTEMPTS; attempt++) {
       const outcome = await probeAttach(live.url, ATTACH_PROBE_TIMEOUT_MS);
       if (outcome === 'answered') {
+        const obstructed = obstructedEntry(entry);
+        if (obstructed) return obstructed;
         const result = markRunning(entry, live, adopted(live), 'reused');
         if (result.kind === 'ready')
           log(`adopted ${entry.alias} (pid ${live.lock.pid}) after its own start found it running`);
@@ -1350,6 +1467,8 @@ export function createBrainSupervisor(options: SupervisorOptions): BrainSupervis
     log(
       `${entry.alias}'s server lock is held by pid ${live.lock.pid}, which did not answer at ${live.url} (probes: ${outcomes.join(', ')}; holder identity before probing: ${identity}; lock started ${live.lock.startedAt}; runtime ${live.lock.runtimeVersion ?? 'unrecorded'})`,
     );
+    const ownershipRefusal = openingLockRefusal(entry);
+    if (ownershipRefusal) return ownershipRefusal;
     return failed(
       {
         kind: 'stale-lock-holder',
@@ -1395,10 +1514,12 @@ export function createBrainSupervisor(options: SupervisorOptions): BrainSupervis
               message: `The brain database is missing: ${marker.databasePath}`,
               databasePath: marker.databasePath,
             }
-          : { kind: marker.kind, message: marker.message };
+          : marker;
       log(
         `${entry.alias} refused to start (${refusal.kind}), not counted toward the crash limit: ${refusal.message}`,
       );
+      if (marker.kind === 'project-open-refused' && marker.lockRefusal)
+        return refuseLock(entry, marker.message, marker.lockRefusal);
       return failed(refusal, new LocalBrainStartRefusedError(entry.alias, refusal.message));
     }
     recordExit(entry, exited.code, exited.signal, true);
@@ -1414,7 +1535,7 @@ export function createBrainSupervisor(options: SupervisorOptions): BrainSupervis
         exited: true,
         exitCode: exited.code,
         exitSignal: exited.signal,
-        stderrTail: output,
+        stderrTail: stderrTail(output),
         waitedMs,
       },
       new ChildStartError(
@@ -1430,7 +1551,7 @@ export function createBrainSupervisor(options: SupervisorOptions): BrainSupervis
   ): Promise<'none' | 'replaced' | AttemptResult> => {
     const lock = readServerLock(entry.lockDir);
     if (!lock || !isProcessAlive(lock.pid)) return 'none';
-    const refusal = otherChannel(entry, lock);
+    const refusal = holderRefusal(entry, lock);
     if (refusal) return refusal;
     if (lock.draining === true) {
       if (await waitForHolderExit(entry.lockDir, lock.pid)) return 'none';
@@ -1441,8 +1562,11 @@ export function createBrainSupervisor(options: SupervisorOptions): BrainSupervis
     const ownChild = spawnedServer(entry.lifecycle.serving)?.child;
     const ownLiveChild =
       ownChild?.pid === live.lock.pid && ownChild.exitCode === null && ownChild.signalCode === null;
-    if (!ownLiveChild && (await probeAttach(live.url, ATTACH_PROBE_TIMEOUT_MS)) !== 'answered')
-      return 'none';
+    if (!ownLiveChild) {
+      if ((await probeAttach(live.url, ATTACH_PROBE_TIMEOUT_MS)) !== 'answered') return 'none';
+      const obstructed = obstructedEntry(entry);
+      if (obstructed) return obstructed;
+    }
     const current =
       live.lock.runtimeVersion === options.runtimeVersion &&
       (live.lock.protocolVersion === undefined ||
@@ -1460,7 +1584,7 @@ export function createBrainSupervisor(options: SupervisorOptions): BrainSupervis
     if (retired === 'gone') return 'replaced';
     if (retired === 'refused') {
       const still = liveLock(entry.lockDir);
-      return still ? reuse(entry, still) : 'replaced';
+      return still ? (obstructedEntry(entry) ?? reuse(entry, still)) : 'replaced';
     }
     return retired;
   };
@@ -1509,6 +1633,8 @@ export function createBrainSupervisor(options: SupervisorOptions): BrainSupervis
     if (typeof holder !== 'string') return holder;
     const afterSettle = interruption(entry, attempt);
     if (afterSettle) return afterSettle;
+    const obstructed = obstructedEntry(entry);
+    if (obstructed) return obstructed;
     return spawnAndWait(entry, request, attempt, holder === 'replaced' ? 'replaced' : 'started');
   };
 
@@ -1524,10 +1650,7 @@ export function createBrainSupervisor(options: SupervisorOptions): BrainSupervis
       importWatchers: new Set(),
       stops: [],
     };
-    if (entry.startFailure !== undefined) {
-      entry.startFailure = undefined;
-      reportServing(entry);
-    }
+    clearStartFailure(entry);
     const result: Promise<AttemptResult> = (async () => {
       if (current) await current.result.catch(() => undefined);
       try {
@@ -1542,11 +1665,8 @@ export function createBrainSupervisor(options: SupervisorOptions): BrainSupervis
             settled.kind === 'failed' &&
             entry.starting?.result === result &&
             entry.lifecycle.serving.kind === 'stopped'
-          ) {
-            const { kind, message } = settled.failure;
-            entry.startFailure = { kind, message };
-            log(`${entry.alias} could not open (${kind}): ${message}`);
-          }
+          )
+            recordStartFailure(entry, settled.failure);
           return settled;
         },
         (error: unknown) => {
@@ -1654,6 +1774,8 @@ export function createBrainSupervisor(options: SupervisorOptions): BrainSupervis
     target: BrainServerTargetSpec,
     startOptions?: ServerStartOptions,
   ): Promise<AgentOpen> => {
+    const obstructed = refuseObstructedTarget(target);
+    if (obstructed) return obstructed;
     const entry = record(target);
     const waited = wait(
       entry,
@@ -1694,6 +1816,28 @@ export function createBrainSupervisor(options: SupervisorOptions): BrainSupervis
       noteStops(entry, stops);
       return { outcome: refused, stops };
     }
+    const serving = entry.lifecycle.serving;
+    if (
+      serving.kind === 'running' &&
+      serving.holder.kind === 'adopted' &&
+      isProcessAlive(serving.holder.pid)
+    ) {
+      const obstruction = inspectMetadataDirectories(lockFilePath(entry.lockDir, 'server'));
+      if (obstruction !== undefined) {
+        const refused: ChildStopOutcome = {
+          kind: 'refused',
+          reason: 'not-asked',
+          message:
+            obstruction.obstruction === undefined
+              ? `${obstruction.error}.`
+              : `${obstruction.error}. Restore the lock directory before stopping this server.`,
+        };
+        const stop = notStoppedBy(refused);
+        const stops = stop === undefined ? [] : [stop];
+        noteStops(entry, stops);
+        return { outcome: refused, stops };
+      }
+    }
     const pendingStart = entry.starting?.result;
     const held = spawnedServer(entry.lifecycle.serving)?.child;
     const unownedPendingStart =
@@ -1710,6 +1854,24 @@ export function createBrainSupervisor(options: SupervisorOptions): BrainSupervis
         const outcome = await retire(entry, STOP_RETIRE_WAIT_MS, servingStops);
         const childAlive = held?.exitCode === null && held.signalCode === null;
         let result: RetireOutcome & { readonly signalled?: boolean } = outcome;
+        const adoptedStillRunning =
+          entry.lifecycle.serving.kind === 'running' &&
+          entry.lifecycle.serving.holder.kind === 'adopted' &&
+          !adoptedHolderGone(entry);
+        if (outcome.kind === 'not-running' && adoptedStillRunning) {
+          const obstruction = inspectMetadataDirectories(lockFilePath(entry.lockDir, 'server'));
+          const refused: ChildStopOutcome = {
+            kind: 'refused',
+            reason: 'not-asked',
+            message:
+              obstruction !== undefined
+                ? `${obstruction.error}. Restore the lock directory before stopping this server.`
+                : `Could not verify that ${entry.alias}'s server stopped because its lock could not be read.`,
+          };
+          const stop = notStoppedBy(refused);
+          if (stop !== undefined) servingStops?.push(stop);
+          return { outcome: refused, stops };
+        }
         if (!childAlive && (outcome.kind === 'retired' || outcome.kind === 'not-running')) {
           markStopped(entry);
           reportServing(entry);
@@ -1781,7 +1943,9 @@ export function createBrainSupervisor(options: SupervisorOptions): BrainSupervis
       }
     },
     async startBrain(request, signal, onImportProgress) {
-      const result = await wait(record(request.target), request, signal, onImportProgress);
+      const result =
+        refuseObstructedTarget(request.target) ??
+        (await wait(record(request.target), request, signal, onImportProgress));
       return result.kind === 'ready' ? result : { kind: 'failed', failure: result.failure };
     },
     touch(brainId) {

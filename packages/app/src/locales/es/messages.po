@@ -2667,6 +2667,9 @@ msgstr "Otro proceso de OpenKnowledge está usando la carpeta elegida"
 msgid "Another OpenKnowledge process is using this folder"
 msgstr "Otro proceso de OpenKnowledge está usando esta carpeta"
 
+msgid "Another program has the server lock file at {lockPath} open. Close that program or wait, then try again."
+msgstr "Otro programa tiene abierto el archivo de bloqueo del servidor en {lockPath}. Cierra ese programa o espera y vuelve a intentarlo."
+
 msgid "Another publish of this brain is still running. Try again in a moment."
 msgstr "Otra publicación de este cerebro sigue en curso. Inténtalo de nuevo en un momento."
 
@@ -4945,6 +4948,12 @@ msgstr "No se pudo leer {fileName}."
 msgid "Couldn't read {fileName}. It may have been moved, deleted, or not finished downloading. Try adding it again."
 msgstr "No se pudo leer {fileName}. Puede que se haya movido, eliminado o que no haya terminado de descargarse. Prueba a añadirlo de nuevo."
 
+msgid "Couldn't read the server lock because {directory} is not a regular folder. Confirm that no OpenKnowledge server is using this folder. Then move {directory} aside without moving what it links to, and create a regular folder at that path. If it was a link whose target is still available, copy any files you need from that target into the new folder. Then close this brain's windows and open the folder again."
+msgstr "No se pudo leer el archivo de bloqueo del servidor porque {directory} no es una carpeta normal. Confirma que ningún servidor de OpenKnowledge esté usando esta carpeta. Después, mueve {directory} a otra ubicación sin mover aquello a lo que apunta y crea una carpeta normal en esa ruta. Si era un enlace cuyo destino sigue disponible, copia en la nueva carpeta los archivos que necesites de ese destino. Luego cierra las ventanas de este cerebro y vuelve a abrir la carpeta."
+
+msgid "Couldn't read the server lock. Check that {lockPath} is a regular file you can read and that you have access to its folder, then try again."
+msgstr "No se pudo leer el archivo de bloqueo del servidor. Comprueba que {lockPath} sea un archivo normal que puedas leer y que tengas acceso a la carpeta que lo contiene, y vuelve a intentarlo."
+
 msgid "Couldn't read the spelling languages."
 msgstr "No se pudieron leer los idiomas de la corrección ortográfica."
 
@@ -4974,6 +4983,9 @@ msgstr "No se pudo quitar a {name}: el acceso a uno de sus cerebros no puede cam
 
 msgid "Couldn't remove {name}. Try again."
 msgstr "No se pudo quitar a {name}. Inténtalo de nuevo."
+
+msgid "Couldn't remove the server lock at {lockPath}. Check your permissions for the file and its parent folder, then try again."
+msgstr "No se pudo eliminar el archivo de bloqueo del servidor en {lockPath}. Comprueba tus permisos para el archivo y la carpeta que lo contiene y vuelve a intentarlo."
 
 msgid "Couldn’t rename {fileName}. It’s still saved on this device under its old name."
 msgstr "No se pudo renombrar {fileName}. Sigue guardado en este dispositivo con su nombre anterior."
@@ -15188,6 +15200,9 @@ msgstr "El servidor todavía se está cerrando y guardando este cerebro. Espera 
 
 msgid "The server is unavailable right now. Try again in a moment."
 msgstr "El servidor no está disponible ahora mismo. Inténtalo de nuevo en un momento."
+
+msgid "The server lock at {lockPath} is a symbolic link or belongs to another account. If another account started OpenKnowledge for this folder, stop it from that account. Only remove the lock and try again after confirming that no OpenKnowledge server is using this folder."
+msgstr "El archivo de bloqueo del servidor en {lockPath} es un enlace simbólico o pertenece a otra cuenta. Si se inició OpenKnowledge para esta carpeta desde otra cuenta, detenlo desde esa cuenta. Elimina el archivo de bloqueo y vuelve a intentarlo solo después de confirmar que ningún servidor de OpenKnowledge esté usando esta carpeta."
 
 msgid "the server responded but server.lock has no port yet"
 msgstr "el servidor respondió pero server.lock aún no tiene puerto"

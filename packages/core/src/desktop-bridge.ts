@@ -52,6 +52,7 @@ import type { PublicApiClient } from './public-api/client.ts';
 import type { FileOpsCapabilities } from './schemas/api/_envelope.ts';
 import type { AcpCatalogSuccess } from './schemas/api/acp-catalog.ts';
 import type { UploadIntake, UploadLimits, UploadPlacement } from './schemas/api/uploads.ts';
+import type { ServerLockRefusal } from './schemas/local-import-progress.ts';
 import type { BrainSettingValue, WindowsTerminalShell } from './settings/list.ts';
 import type {
   BrainCreateAnswer,
@@ -3327,6 +3328,12 @@ export interface OkServerRestartedInfo {
 
 export type OkServerRestartFailure =
   | { readonly ok: false; readonly reason: 'other' }
+  | {
+      readonly ok: false;
+      readonly reason: 'project-open-refused';
+      readonly message: string;
+      readonly lockRefusal?: ServerLockRefusal;
+    }
   | { readonly ok: false; readonly reason: 'still-stopping' }
   | { readonly ok: false; readonly reason: 'other-channel'; readonly holderChannel: string };
 

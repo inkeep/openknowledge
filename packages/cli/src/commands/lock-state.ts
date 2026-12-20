@@ -1,6 +1,17 @@
-import { readFileSync } from 'node:fs';
+import {
+  closeSync,
+  constants,
+  fstatSync,
+  lstatSync,
+  openSync,
+  readFileSync,
+  type Stats,
+  statSync,
+} from 'node:fs';
 import { hostname } from 'node:os';
-import { currentCliCommandName } from '@inkeep/openknowledge-core';
+import { basename, dirname } from 'node:path';
+import { currentCliCommandName, LOCAL_DIR, OPENKNOWLEDGE_DIR } from '@inkeep/openknowledge-core';
+import { boundedErrnoCode } from '@inkeep/openknowledge-core/util/cause-code';
 import {
   assessLockHolder,
   isLockFromThisMachine,
@@ -21,7 +32,8 @@ import { explainUnconfirmedHolder } from './holder-process-start.ts';
 export type LockState =
   | { status: 'missing'; lockPath: string }
   | { status: 'corrupt'; lockPath: string; text: string; foreignHost?: boolean }
-  | { status: 'read-error'; lockPath: string; error: string }
+  | { status: 'read-error'; lockPath: string; error: string; code?: string; obstruction?: string }
+  | { status: 'foreign-owner'; lockPath: string }
   | {
       status: 'foreign-host';
       lockPath: string;
@@ -38,6 +50,8 @@ export type LockState =
     };
 
 interface InspectLockOptions {
+  currentUid?: number;
+  lstat?: (path: string) => Pick<Stats, 'uid' | 'isSymbolicLink'>;
   isAlive?: (pid: number) => boolean;
   readProcessStart?: ProcessStartReader;
   readBootInstant?: () => number | null;
@@ -45,25 +59,136 @@ interface InspectLockOptions {
   machineId?: string;
 }
 
-export function inspectLock(
+type LockFileRead =
+  | Extract<LockState, { status: 'missing' | 'read-error' | 'foreign-owner' }>
+  | { status: 'read'; lockPath: string; text: string };
+
+export function lockReadRefusal(lockPath: string, code: string | undefined) {
+  return { reason: code === 'EBUSY' ? 'busy' : 'read-error', lockPath, code } as const;
+}
+
+function lockReadError(
+  lockPath: string,
+  error: unknown,
+): Extract<LockState, { status: 'read-error' }> {
+  return {
+    status: 'read-error',
+    lockPath,
+    code: boundedErrnoCode(error),
+    error: error instanceof Error ? error.message : String(error),
+  };
+}
+
+function blockedLockDirectory(
+  lockPath: string,
+  dir: string,
+): Extract<LockState, { status: 'read-error' }> {
+  return {
+    status: 'read-error',
+    lockPath,
+    code: 'ENOTDIR',
+    obstruction: dir,
+    error: `Expected a folder at ${dir}`,
+  };
+}
+
+export function inspectMetadataDirectories(lockPath: string) {
+  const local = dirname(lockPath);
+  const config = dirname(local);
+  if (basename(local) !== LOCAL_DIR || basename(config) !== OPENKNOWLEDGE_DIR) return;
+  for (const dir of [config, local]) {
+    try {
+      const entry = lstatSync(dir, { throwIfNoEntry: false });
+      if (!entry) return;
+      if (!entry.isDirectory()) return blockedLockDirectory(lockPath, dir);
+    } catch (error) {
+      return lockReadError(lockPath, error);
+    }
+  }
+}
+
+function classifyLockReadFailure(
+  lockPath: string,
+  error: unknown,
+): Extract<LockState, { status: 'missing' | 'read-error' }> {
+  const failure = lockReadError(lockPath, error);
+  if (failure.code !== 'ENOENT' && failure.code !== 'ENOTDIR') return failure;
+  const obstruction = inspectMetadataDirectories(lockPath);
+  if (obstruction) return obstruction;
+  let dir = dirname(lockPath);
+  for (;;) {
+    try {
+      const entry = lstatSync(dir);
+      if (entry.isDirectory()) break;
+      if (entry.isSymbolicLink() && statSync(dir, { throwIfNoEntry: false })?.isDirectory()) break;
+      return blockedLockDirectory(lockPath, dir);
+    } catch (cause) {
+      const probe = lockReadError(lockPath, cause);
+      if (probe.code !== 'ENOENT' && probe.code !== 'ENOTDIR') return probe;
+    }
+    const parent = dirname(dir);
+    if (parent === dir) break;
+    dir = parent;
+  }
+  return failure.code === 'ENOENT' ? { status: 'missing', lockPath } : failure;
+}
+
+export function inspectServerLockOwner(
+  lockPath: string,
+  currentUid: number,
+  lstat: InspectLockOptions['lstat'] = lstatSync,
+) {
+  try {
+    const entry = lstat(lockPath);
+    if (entry.isSymbolicLink() || entry.uid !== currentUid) {
+      return { status: 'foreign-owner', lockPath } as const;
+    }
+  } catch (error) {
+    return classifyLockReadFailure(lockPath, error);
+  }
+}
+
+export function readLockFile(
   lockDir: string,
   lockName: LockName,
-  opts: InspectLockOptions = {},
-): LockState {
+  opts: Pick<InspectLockOptions, 'currentUid' | 'lstat'> = {},
+): LockFileRead {
   const lockPath = lockFilePath(lockDir, lockName);
+  if (lockName === 'server') {
+    const obstruction = inspectMetadataDirectories(lockPath);
+    if (obstruction) return obstruction;
+  }
+  const currentUid = opts.currentUid ?? process.getuid?.();
   let raw: string;
   try {
-    raw = readFileSync(lockPath, 'utf-8');
-  } catch (error) {
-    if (error && typeof error === 'object' && 'code' in error && error.code === 'ENOENT') {
-      return { status: 'missing', lockPath };
+    if (lockName === 'server' && currentUid !== undefined) {
+      const refusal = inspectServerLockOwner(lockPath, currentUid, opts.lstat);
+      if (refusal) return refusal;
+      const fd = openSync(
+        lockPath,
+        constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+      );
+      try {
+        const file = fstatSync(fd);
+        if (file.uid !== currentUid) return { status: 'foreign-owner', lockPath };
+        if (!file.isFile())
+          return { status: 'read-error', lockPath, error: 'Expected a regular file' };
+        raw = readFileSync(fd, 'utf-8');
+      } finally {
+        closeSync(fd);
+      }
+    } else {
+      raw = readFileSync(lockPath, 'utf-8');
     }
-    return {
-      status: 'read-error',
-      lockPath,
-      error: error instanceof Error ? error.message : String(error),
-    };
+  } catch (error) {
+    return classifyLockReadFailure(lockPath, error);
   }
+  return { status: 'read', lockPath, text: raw };
+}
+
+export function inspectLockFile(file: LockFileRead, opts: InspectLockOptions = {}): LockState {
+  if (file.status !== 'read') return file;
+  const { lockPath, text: raw } = file;
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
@@ -113,6 +238,14 @@ export function inspectLock(
       return exhaustive;
     }
   }
+}
+
+export function inspectLock(
+  lockDir: string,
+  lockName: LockName,
+  opts: InspectLockOptions = {},
+): LockState {
+  return inspectLockFile(readLockFile(lockDir, lockName, opts), opts);
 }
 
 export interface UnconfirmedLockHolder {
@@ -215,13 +348,30 @@ export function describeForeignHostRemedy(
   return `${remedy} ${keepTheLockUntilConfirmed(lockPath, operation)}`;
 }
 
+export function describeUntrustedServerLock(
+  lockPath: string,
+  nextStep: 'retry' | 'start again' | 'start the server before retrying the import',
+): string {
+  return (
+    `the server lock at ${lockPath} is a symbolic link or belongs to another account. ` +
+    'If another account started OpenKnowledge for this folder, stop it from that account. ' +
+    `Once no OpenKnowledge server is using this folder, remove the lock file at ${lockPath} and ${nextStep}.`
+  );
+}
+
 export function describeLockOwnershipRefusal(
-  state: Extract<LockState, { status: 'foreign-host' | 'corrupt' | 'unverified-owner' }>,
+  state: Extract<
+    LockState,
+    { status: 'foreign-host' | 'corrupt' | 'unverified-owner' | 'foreign-owner' }
+  >,
   platform: NodeJS.Platform = process.platform,
   operation: LockOwnershipOperation = 'cleanup',
 ): string {
   const { lockPath } = state;
   const refused = operation === 'start' ? 'Cannot start' : 'Cannot verify shutdown';
+  if (state.status === 'foreign-owner') {
+    return `${refused}: ${describeUntrustedServerLock(lockPath, operation === 'start' ? 'start again' : 'retry')}`;
+  }
   if (state.status === 'unverified-owner') {
     return (
       `${refused}: the server lock at ${lockPath} ${describeUnrecordedOwner(state.pid)}. ` +

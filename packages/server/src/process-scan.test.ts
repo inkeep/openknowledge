@@ -1,9 +1,12 @@
 import type { SpawnSyncReturns } from 'node:child_process';
+import { join, resolve } from 'node:path';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createTempDirFactory } from '../../../test-support/temp-dir.test-helper.ts';
 import { getLocalDir } from './config/paths.ts';
 import { fakeChildProcess } from './process-scan.test-helper.ts';
 
 const realPlatform = process.platform;
+const uid = process.getuid?.() ?? 501;
 const spawnSyncMock =
   vi.fn<(command: string, args: readonly string[]) => SpawnSyncReturns<string>>();
 const execFileSyncMock = vi.fn();
@@ -335,6 +338,7 @@ describe('readPidCwds', () => {
 });
 
 describe('discoverLockDirs', () => {
+  const tempDir = createTempDirFactory(afterEach);
   let spawnSyncSpy: typeof spawnSyncMock;
   let existsSyncSpy: typeof existsSyncMock;
   let readdirSyncSpy: typeof readdirSyncMock;
@@ -360,11 +364,89 @@ describe('discoverLockDirs', () => {
     lstatSyncMock.mockReset();
   });
 
+  it('limits marked lock directories and recovery candidates to the current user', async () => {
+    const own = '/state/notes';
+    const other = '/state/other';
+    const options = { currentUid: 501 };
+    const output = [
+      '1 0 0 /sbin/init',
+      `111 1 501 node --ok-lock-dir-b64=${Buffer.from(own).toString('base64url')}`,
+      `222 1 502 node --ok-lock-dir-b64=${Buffer.from(other).toString('base64url')}`,
+    ].join('\n');
+    spawnSyncSpy.mockImplementation((command) =>
+      makeSpawnResult(command === 'ps' ? { stdout: output } : { status: 1 }),
+    );
+    existsSyncSpy.mockImplementation((path: string) => path === own || path === other);
+
+    const dirs = await discoverLockDirs(options);
+    const scan = await scanLockProcesses(undefined, options);
+    expect({ dirs, scan }).toEqual({
+      dirs: [own],
+      scan: {
+        candidates: [{ lockDir: resolve(own), pid: 111, source: 'lock-dir-argument' }],
+        unavailable: [],
+      },
+    });
+  });
+
+  it.each(['darwin', 'linux'])('limits %s listener cwds to the current user', async (platform) => {
+    Object.defineProperty(process, 'platform', { value: platform, configurable: true });
+    const options = { currentUid: 501 };
+    const listeners = [
+      { pid: 111, uid: 501, cwd: '/state/notes' },
+      { pid: 222, uid: 502, cwd: '/state/other' },
+    ];
+    spawnSyncSpy.mockImplementation((command, args) => {
+      if (command === 'ps') {
+        return makeSpawnResult({
+          stdout: listeners.map(({ pid, uid }) => `${pid} 1 ${uid} node worker`).join('\n'),
+        });
+      }
+      if (command === 'lsof' && args.includes('-iTCP')) {
+        const uid =
+          args.includes('-a') && args.includes('-u') ? args[args.indexOf('-u') + 1] : undefined;
+        const rows = listeners.filter((entry) => uid === undefined || String(entry.uid) === uid);
+        return makeSpawnResult({
+          stdout: [
+            'COMMAND PID USER',
+            ...rows.map((entry) => `node ${entry.pid} ${entry.uid}`),
+          ].join('\n'),
+        });
+      }
+      if (command === 'lsof' && args.includes('cwd')) {
+        const pids = args[args.indexOf('-p') + 1]?.split(',');
+        return makeSpawnResult({
+          stdout: listeners
+            .filter(({ pid }) => pids?.includes(String(pid)))
+            .map(({ pid, cwd }) => `p${pid}\nn${cwd}`)
+            .join('\n'),
+        });
+      }
+      return refuseUnmockedSpawn(command, args);
+    });
+    existsSyncSpy.mockImplementation((path: string) =>
+      listeners.some(({ cwd }) => path === join(cwd, 'server.lock')),
+    );
+
+    const dirs = await discoverLockDirs(options);
+    const scan = await scanLockProcesses(undefined, options);
+    expect({ dirs, scan }).toEqual({
+      dirs: ['/state/notes'],
+      scan: {
+        candidates: [
+          { lockDir: resolve('/state/notes'), pid: 111, source: 'listener-cwd' },
+          { lockDir: getLocalDir('/state/notes'), pid: 111, source: 'listener-cwd' },
+        ],
+        unavailable: [],
+      },
+    });
+  });
+
   it('returns deduped lock dirs when multiple discovery routes find the same path', async () => {
     spawnSyncSpy
       .mockReturnValueOnce(
         makeSpawnResult({
-          stdout: 'PID COMMAND\n111 /usr/local/bin/bun /path/packages/cli/dist/cli.mjs start\n',
+          stdout: `111 1 ${uid} /usr/local/bin/bun /path/packages/cli/dist/cli.mjs start\n`,
           status: 0,
         }),
       )
@@ -401,7 +483,7 @@ describe('discoverLockDirs', () => {
     spawnSyncSpy
       .mockReturnValueOnce(
         makeSpawnResult({
-          stdout: 'PID COMMAND\n12345 node /app/cli.mjs start\n',
+          stdout: `12345 1 ${uid} node /app/cli.mjs start\n`,
           status: 0,
         }),
       )
@@ -414,9 +496,36 @@ describe('discoverLockDirs', () => {
     expect(await discoverLockDirs()).toEqual(['/state/projects/notes']);
   });
 
+  it('uses partial listener output for discovery but rejects it for lock recovery', async () => {
+    Object.defineProperty(process, 'platform', { value: 'linux', configurable: true });
+    const options = { currentUid: 8888 };
+    const notes = realFs.realpathSync.native(tempDir('ok-partial-listener-'));
+    existsSyncSpy.mockImplementation((path: string) => path === join(notes, 'server.lock'));
+    spawnSyncSpy.mockImplementation((command, args) => {
+      if (command === 'ps') return makeSpawnResult({ stdout: '1 0 0 /sbin/init\n' });
+      if (command === 'lsof' && args.includes('-iTCP'))
+        return makeSpawnResult({
+          stdout: 'COMMAND PID USER\nnode 4242 8888\n',
+          stderr:
+            'lsof: no pwd entry for UID 8888\nlsof: WARNING: unsupported format: /proc/net/tcp6\n',
+        });
+      if (command === 'lsof' && args.includes('cwd'))
+        return makeSpawnResult({ stdout: `p4242\nfcwd\nn${notes}\n` });
+      return refuseUnmockedSpawn(command, args);
+    });
+
+    expect(await discoverLockDirs(options)).toEqual([notes]);
+    expect(await scanLockProcesses(undefined, options)).toEqual({
+      candidates: [],
+      unavailable: [
+        expect.stringMatching(/TCP listeners.*lsof.*unsupported format: \/proc\/net\/tcp6/),
+      ],
+    });
+  });
+
   it('returns empty array when no ok processes and no lock dirs exist', async () => {
     spawnSyncSpy
-      .mockReturnValueOnce(makeSpawnResult({ stdout: 'PID COMMAND\n', status: 0 }))
+      .mockReturnValueOnce(makeSpawnResult({ stdout: '1 0 0 /sbin/init\n', status: 0 }))
       .mockReturnValueOnce(makeSpawnResult({ stdout: 'COMMAND PID USER\n', status: 0 }));
 
     existsSyncSpy.mockReturnValue(false);
@@ -431,7 +540,7 @@ describe('discoverLockDirs', () => {
     spawnSyncSpy
       .mockReturnValueOnce(
         makeSpawnResult({
-          stdout: `PID COMMAND\n77 /Applications/OpenKnowledge.app/Contents/Frameworks/OpenKnowledge Helper --type=utility --ok-lock-dir-b64=${encoded}\n`,
+          stdout: `77 1 ${uid} /Applications/OpenKnowledge.app/Contents/Frameworks/OpenKnowledge Helper --type=utility --ok-lock-dir-b64=${encoded}\n`,
           status: 0,
         }),
       )
@@ -461,7 +570,7 @@ describe('discoverLockDirs', () => {
     spawnSyncSpy
       .mockReturnValueOnce(
         makeSpawnResult({
-          stdout: `PID COMMAND\n93943 /Applications/OpenKnowledge.app/Contents/Frameworks/OpenKnowledge Helper (Renderer).app/Contents/MacOS/OpenKnowledge Helper (Renderer) --type=renderer --ok-collab-url=ws://localhost:51473/collab --ok-project-path=${brainPath} --ok-project-name=demo_brain --seatbelt-client=53\n`,
+          stdout: `93943 1 ${uid} /Applications/OpenKnowledge.app/Contents/Frameworks/OpenKnowledge Helper (Renderer).app/Contents/MacOS/OpenKnowledge Helper (Renderer) --type=renderer --ok-collab-url=ws://localhost:51473/collab --ok-project-path=${brainPath} --ok-project-name=demo_brain --seatbelt-client=53\n`,
           status: 0,
         }),
       )
@@ -480,8 +589,7 @@ describe('discoverLockDirs', () => {
     spawnSyncSpy
       .mockReturnValueOnce(
         makeSpawnResult({
-          stdout:
-            'PID COMMAND\n93943 /Applications/OpenKnowledge Helper (Renderer) --type=renderer --ok-project-path=relative/notes --ok-project-name=notes\n',
+          stdout: `93943 1 ${uid} /Applications/OpenKnowledge Helper (Renderer) --type=renderer --ok-project-path=relative/notes --ok-project-name=notes\n`,
           status: 0,
         }),
       )
@@ -501,7 +609,7 @@ describe('discoverLockDirs', () => {
     spawnSyncSpy
       .mockReturnValueOnce(
         makeSpawnResult({
-          stdout: 'PID COMMAND\n77 /usr/local/bin/openknowledge ui\n',
+          stdout: `77 1 ${uid} /usr/local/bin/openknowledge ui\n`,
           status: 0,
         }),
       )
@@ -518,8 +626,7 @@ describe('discoverLockDirs', () => {
     spawnSyncSpy
       .mockReturnValueOnce(
         makeSpawnResult({
-          stdout:
-            'PID COMMAND\n42 /Applications/OpenKnowledge.app/Contents/Frameworks/Helper --ok-lock-dir-b64=\n',
+          stdout: `42 1 ${uid} /Applications/OpenKnowledge.app/Contents/Frameworks/Helper --ok-lock-dir-b64=\n`,
           status: 0,
         }),
       )
@@ -539,7 +646,7 @@ describe('discoverLockDirs', () => {
     spawnSyncSpy
       .mockReturnValueOnce(
         makeSpawnResult({
-          stdout: `PID COMMAND\n42 /Applications/Helper --ok-lock-dir-b64=${encoded}\n`,
+          stdout: `42 1 ${uid} /Applications/Helper --ok-lock-dir-b64=${encoded}\n`,
           status: 0,
         }),
       )
@@ -563,8 +670,7 @@ describe('discoverLockDirs', () => {
     spawnSyncSpy
       .mockReturnValueOnce(
         makeSpawnResult({
-          stdout:
-            'PID COMMAND\n5816 /Applications/OpenKnowledge.app/Contents/Frameworks/OpenKnowledge Helper.app/Contents/MacOS/OpenKnowledge Helper --type=utility --utility-sub-type=node.mojom.NodeService\n',
+          stdout: `5816 1 ${uid} /Applications/OpenKnowledge.app/Contents/Frameworks/OpenKnowledge Helper.app/Contents/MacOS/OpenKnowledge Helper --type=utility --utility-sub-type=node.mojom.NodeService\n`,
           status: 0,
         }),
       )
@@ -602,8 +708,8 @@ describe('discoverLockDirs', () => {
       .mockReturnValueOnce(
         makeSpawnResult({
           stdout:
-            'PID COMMAND\n11 /usr/local/bin/openknowledge start\n' +
-            '22 /Applications/OpenKnowledge.app/Contents/Frameworks/OpenKnowledge Helper.app/Contents/MacOS/OpenKnowledge Helper --type=utility --utility-sub-type=node.mojom.NodeService\n',
+            `11 1 ${uid} /usr/local/bin/openknowledge start\n` +
+            `22 1 ${uid} /Applications/OpenKnowledge.app/Contents/Frameworks/OpenKnowledge Helper.app/Contents/MacOS/OpenKnowledge Helper --type=utility --utility-sub-type=node.mojom.NodeService\n`,
           status: 0,
         }),
       )
@@ -646,7 +752,7 @@ describe('discoverLockDirs', () => {
       .mockImplementation(() => makeSpawnResult({ error: enoent as NodeJS.ErrnoException }))
       .mockReturnValueOnce(
         makeSpawnResult({
-          stdout: 'PID COMMAND\n55 /usr/local/bin/openknowledge start\n',
+          stdout: `55 1 ${uid} /usr/local/bin/openknowledge start\n`,
           status: 0,
         }),
       );
@@ -666,7 +772,7 @@ describe('discoverLockDirs', () => {
     spawnSyncSpy.mockImplementation((command: string, args: readonly string[] = []) => {
       if (command === 'pgrep') return makeSpawnResult({ stdout: `${processLine}\n`, status: 0 });
       if (command === 'ps') {
-        return makeSpawnResult({ stdout: `  PID COMMAND\n  ${processLine}\n`, status: 0 });
+        return makeSpawnResult({ stdout: processLine.replace(' ', ` 1 ${uid} `), status: 0 });
       }
       if (command === 'lsof' && args.includes('-iTCP')) {
         return makeSpawnResult({ stdout: 'COMMAND PID USER\n', status: 0 });
@@ -740,7 +846,7 @@ describe('lock recovery process evidence', () => {
 
   it('does not mistake failed process enumeration for evidence of absence', async () => {
     spawnSyncMock.mockReturnValue(
-      makeSpawnResult({ stdout: 'PID COMMAND\n', status: 2, stderr: 'permission denied' }),
+      makeSpawnResult({ stdout: '1 0 0 /sbin/init\n', status: 2, stderr: 'permission denied' }),
     );
     const scan = await scanLockProcesses();
     expect(scan.candidates).toEqual([]);
@@ -750,21 +856,121 @@ describe('lock recovery process evidence', () => {
   });
   it('accepts a successful empty process and listener scan', async () => {
     spawnSyncMock
-      .mockReturnValueOnce(makeSpawnResult({ stdout: 'PID COMMAND\n' }))
+      .mockReturnValueOnce(makeSpawnResult({ stdout: '1 0 0 /sbin/init\n' }))
       .mockReturnValue(makeSpawnResult({ status: 1 }));
     expect(await scanLockProcesses()).toEqual({ candidates: [], unavailable: [] });
   });
   it('retains listener inspection failures', async () => {
     spawnSyncMock
-      .mockReturnValueOnce(makeSpawnResult({ stdout: 'PID COMMAND\n', status: 0 }))
+      .mockReturnValueOnce(makeSpawnResult({ stdout: '1 0 0 /sbin/init\n', status: 0 }))
       .mockReturnValueOnce(makeSpawnResult({ status: 1, stderr: 'permission denied' }));
     expect((await scanLockProcesses()).unavailable).toEqual([
       expect.stringMatching(/TCP listeners.*lsof.*exit status 1.*permission denied/),
     ]);
   });
+  it('reports the listener error after leading empty and whitespace-only lines', async () => {
+    spawnSyncMock
+      .mockReturnValueOnce(makeSpawnResult({ stdout: '1 0 0 /sbin/init\n' }))
+      .mockReturnValueOnce(makeSpawnResult({ status: 1, stderr: '\n  \npermission denied\n' }));
+    expect((await scanLockProcesses()).unavailable).toEqual([
+      expect.stringMatching(/TCP listeners.*lsof.*exit status 1.*permission denied/),
+    ]);
+  });
+  it('does not report an unrelated Linux mount warning as a failed listener scan for the current user', async () => {
+    Object.defineProperty(process, 'platform', { value: 'linux', configurable: true });
+    spawnSyncMock.mockImplementation((command, args) => {
+      if (command === 'ps') return makeSpawnResult({ stdout: '1 0 0 /sbin/init\n' });
+      if (command === 'lsof' && args.includes('-iTCP')) {
+        const warnsAboutMounts = args.includes('-u') && !args.includes('-w');
+        return makeSpawnResult({
+          status: 1,
+          stderr: warnsAboutMounts
+            ? "lsof: WARNING: can't stat() fuse.gvfsd-fuse file system /run/user/1000/gvfs\n      Output information may be incomplete.\n"
+            : '',
+        });
+      }
+      return refuseUnmockedSpawn(command, args);
+    });
+    expect(await scanLockProcesses(undefined, { currentUid: 1000 })).toEqual({
+      candidates: [],
+      unavailable: [],
+    });
+  });
+  it('reports an unparsed Linux TCP table as a failed listener scan for the current user', async () => {
+    Object.defineProperty(process, 'platform', { value: 'linux', configurable: true });
+    spawnSyncMock.mockImplementation((command, args) => {
+      if (command === 'ps') return makeSpawnResult({ stdout: '1 0 0 /sbin/init\n' });
+      if (command === 'lsof' && args.includes('-iTCP')) {
+        return makeSpawnResult({
+          status: 1,
+          stderr: args.includes('-w') ? '' : 'lsof: WARNING: unsupported format: /proc/net/tcp\n',
+        });
+      }
+      return refuseUnmockedSpawn(command, args);
+    });
+    expect((await scanLockProcesses(undefined, { currentUid: 1000 })).unavailable).toEqual([
+      expect.stringMatching(/TCP listeners.*lsof.*exit status 1.*unsupported format/),
+    ]);
+  });
+  it('keeps numeric listener rows when lsof cannot display a login name', async () => {
+    Object.defineProperty(process, 'platform', { value: 'linux', configurable: true });
+    spawnSyncMock
+      .mockReturnValueOnce(makeSpawnResult({ stdout: '1 0 0 /sbin/init\n' }))
+      .mockReturnValueOnce(
+        makeSpawnResult({
+          stdout: 'COMMAND PID USER\nnode 4242 8888\n',
+          stderr: 'lsof: no pwd entry for UID 8888\n',
+        }),
+      )
+      .mockReturnValueOnce(makeSpawnResult({ stdout: 'p4242\nfcwd\nn/notes\n' }));
+    const scan = await scanLockProcesses(undefined, { currentUid: 8888 });
+    expect(scan.unavailable).toEqual([]);
+    expect(scan.candidates).toContainEqual({
+      lockDir: getLocalDir('/notes'),
+      pid: 4242,
+      source: 'listener-cwd',
+    });
+  });
+
+  it('reports the first TCP warning after a tolerated mount warning', async () => {
+    Object.defineProperty(process, 'platform', { value: 'linux', configurable: true });
+    spawnSyncMock
+      .mockReturnValueOnce(makeSpawnResult({ stdout: '1 0 0 /sbin/init\n' }))
+      .mockReturnValueOnce(
+        makeSpawnResult({
+          status: 1,
+          stderr:
+            "lsof: WARNING: can't stat() fuse.gvfsd-fuse file system /run/user/1000/gvfs\n" +
+            '      Output information may be incomplete.\n' +
+            'lsof: WARNING: unsupported format: /proc/net/tcp\n' +
+            'lsof: WARNING: unsupported format: /proc/net/tcp6\n',
+        }),
+      );
+    expect((await scanLockProcesses()).unavailable).toEqual([
+      expect.stringMatching(
+        /TCP listeners.*lsof.*exit status 1.*unsupported format: \/proc\/net\/tcp$/,
+      ),
+    ]);
+  });
+  it('still reports a Linux listener query error for the current user', async () => {
+    Object.defineProperty(process, 'platform', { value: 'linux', configurable: true });
+    spawnSyncMock.mockImplementation((command, args) => {
+      if (command === 'ps') return makeSpawnResult({ stdout: '1 0 0 /sbin/init\n' });
+      if (command === 'lsof' && args.includes('-iTCP')) {
+        return makeSpawnResult({
+          status: 1,
+          stderr: "lsof: can't open /proc: Permission denied\n",
+        });
+      }
+      return refuseUnmockedSpawn(command, args);
+    });
+    expect((await scanLockProcesses(undefined, { currentUid: 1000 })).unavailable).toEqual([
+      expect.stringMatching(/TCP listeners.*lsof.*exit status 1.*Permission denied/),
+    ]);
+  });
   it('treats a listener query that exits non-zero with a table as incomplete enumeration', async () => {
     spawnSyncMock
-      .mockReturnValueOnce(makeSpawnResult({ stdout: 'PID COMMAND\n', status: 0 }))
+      .mockReturnValueOnce(makeSpawnResult({ stdout: '1 0 0 /sbin/init\n', status: 0 }))
       .mockReturnValueOnce(
         makeSpawnResult({
           status: 1,
@@ -780,7 +986,7 @@ describe('lock recovery process evidence', () => {
     spawnSyncMock
       .mockReturnValueOnce(
         makeSpawnResult({
-          stdout: `PID COMMAND\n${process.pid} node --ok-lock-dir-b64=${Buffer.from(lockDir).toString('base64url')}\n`,
+          stdout: `${process.pid} 1 ${uid} node --ok-lock-dir-b64=${Buffer.from(lockDir).toString('base64url')}\n`,
         }),
       )
       .mockReturnValueOnce(makeSpawnResult({ status: 1 }));
@@ -792,7 +998,7 @@ describe('lock recovery process evidence', () => {
   it('attributes a working directory only to its .openknowledge lock dir', async () => {
     spawnSyncMock
       .mockReturnValueOnce(
-        makeSpawnResult({ stdout: `PID COMMAND\n${process.pid} openknowledge-server notes\n` }),
+        makeSpawnResult({ stdout: `${process.pid} 1 ${uid} openknowledge-server notes\n` }),
       )
       .mockReturnValueOnce(makeSpawnResult({ status: 1 }))
       .mockReturnValueOnce(makeSpawnResult({ stdout: `p${process.pid}\nfcwd\nn/notes\n` }));
@@ -803,7 +1009,7 @@ describe('lock recovery process evidence', () => {
   it('still finds a server an older build titled open-knowledge-server', async () => {
     spawnSyncMock
       .mockReturnValueOnce(
-        makeSpawnResult({ stdout: `PID COMMAND\n${process.pid} open-knowledge-server notes\n` }),
+        makeSpawnResult({ stdout: `${process.pid} 1 ${uid} open-knowledge-server notes\n` }),
       )
       .mockReturnValueOnce(makeSpawnResult({ status: 1 }))
       .mockReturnValueOnce(makeSpawnResult({ stdout: `p${process.pid}\nfcwd\nn/notes\n` }));
@@ -815,7 +1021,7 @@ describe('lock recovery process evidence', () => {
     existsSyncMock.mockImplementation((path: unknown) => path === '/notes/server.lock');
     spawnSyncMock
       .mockReturnValueOnce(
-        makeSpawnResult({ stdout: `PID COMMAND\n${process.pid} openknowledge-server notes\n` }),
+        makeSpawnResult({ stdout: `${process.pid} 1 ${uid} openknowledge-server notes\n` }),
       )
       .mockReturnValueOnce(makeSpawnResult({ status: 1 }))
       .mockReturnValueOnce(makeSpawnResult({ stdout: `p${process.pid}\nfcwd\nn/notes\n` }));
@@ -828,7 +1034,7 @@ describe('lock recovery process evidence', () => {
     spawnSyncMock
       .mockReturnValueOnce(
         makeSpawnResult({
-          stdout: `PID COMMAND\n${process.pid} openknowledge-server notes\n`,
+          stdout: `${process.pid} 1 ${uid} openknowledge-server notes\n`,
         }),
       )
       .mockReturnValueOnce(makeSpawnResult({ status: 1 }))
@@ -843,7 +1049,7 @@ describe('lock recovery process evidence', () => {
     spawnSyncMock
       .mockReturnValueOnce(
         makeSpawnResult({
-          stdout: `PID COMMAND\n${process.pid} openknowledge-server notes\n`,
+          stdout: `${process.pid} 1 ${uid} openknowledge-server notes\n`,
         }),
       )
       .mockReturnValueOnce(makeSpawnResult({ status: 1 }))
@@ -860,7 +1066,7 @@ describe('lock recovery process evidence', () => {
     spawnSyncMock
       .mockReturnValueOnce(
         makeSpawnResult({
-          stdout: `PID COMMAND\n${process.pid} openknowledge-server notes\n`,
+          stdout: `${process.pid} 1 ${uid} openknowledge-server notes\n`,
         }),
       )
       .mockReturnValueOnce(makeSpawnResult({ status: 1 }))
@@ -889,7 +1095,7 @@ describe('lock recovery process evidence', () => {
     spawnSyncMock
       .mockReturnValueOnce(
         makeSpawnResult({
-          stdout: `PID COMMAND\n${process.pid} openknowledge-server notes\n`,
+          stdout: `${process.pid} 1 ${uid} openknowledge-server notes\n`,
         }),
       )
       .mockReturnValueOnce(makeSpawnResult({ status: 1 }))
@@ -915,7 +1121,7 @@ describe('lock recovery process evidence', () => {
     spawnSyncMock
       .mockReturnValueOnce(
         makeSpawnResult({
-          stdout: `PID COMMAND\n${process.pid} openknowledge-server notes\n`,
+          stdout: `${process.pid} 1 ${uid} openknowledge-server notes\n`,
         }),
       )
       .mockReturnValueOnce(makeSpawnResult({ status: 1 }))
@@ -941,7 +1147,7 @@ describe('lock recovery process evidence', () => {
     spawnSyncMock
       .mockReturnValueOnce(
         makeSpawnResult({
-          stdout: `PID COMMAND\n${process.pid} openknowledge-server notes\n`,
+          stdout: `${process.pid} 1 ${uid} openknowledge-server notes\n`,
         }),
       )
       .mockReturnValueOnce(makeSpawnResult({ status: 1 }))
@@ -963,7 +1169,7 @@ describe('lock recovery process evidence', () => {
     spawnSyncMock
       .mockReturnValueOnce(
         makeSpawnResult({
-          stdout: `PID COMMAND\n${process.pid} openknowledge-server notes\n`,
+          stdout: `${process.pid} 1 ${uid} openknowledge-server notes\n`,
         }),
       )
       .mockReturnValueOnce(makeSpawnResult({ status: 1 }))
@@ -986,7 +1192,7 @@ describe('lock recovery process evidence', () => {
     spawnSyncMock
       .mockReturnValueOnce(
         makeSpawnResult({
-          stdout: `PID COMMAND\n${process.pid} openknowledge-server notes\n${process.pid} node cli.mjs --ok-project-path=/notes\n`,
+          stdout: `${process.pid} 1 ${uid} openknowledge-server notes\n${process.pid} 1 ${uid} node cli.mjs --ok-project-path=/notes\n`,
         }),
       )
       .mockReturnValueOnce(makeSpawnResult({ status: 1 }))
@@ -1009,7 +1215,7 @@ describe('lock recovery process evidence', () => {
     spawnSyncMock
       .mockReturnValueOnce(
         makeSpawnResult({
-          stdout: `PID COMMAND\n${process.pid} openknowledge-server notes\n`,
+          stdout: `${process.pid} 1 ${uid} openknowledge-server notes\n`,
         }),
       )
       .mockReturnValueOnce(makeSpawnResult({ status: 1 }))
@@ -1023,7 +1229,7 @@ describe('lock recovery process evidence', () => {
     spawnSyncMock
       .mockReturnValueOnce(
         makeSpawnResult({
-          stdout: `PID COMMAND\n${pids.map((pid) => `${pid} openknowledge-server notes`).join('\n')}`,
+          stdout: pids.map((pid) => `${pid} 1 ${uid} openknowledge-server notes`).join('\n'),
         }),
       )
       .mockReturnValueOnce(makeSpawnResult({ status: 1 }))
@@ -1048,7 +1254,7 @@ describe('lock recovery process evidence', () => {
   });
   it('keeps listener provenance without asserting the process is an OpenKnowledge server', async () => {
     spawnSyncMock
-      .mockReturnValueOnce(makeSpawnResult({ stdout: 'PID COMMAND\n', status: 0 }))
+      .mockReturnValueOnce(makeSpawnResult({ stdout: '1 0 0 /sbin/init\n', status: 0 }))
       .mockReturnValueOnce(
         makeSpawnResult({ stdout: `COMMAND PID USER\nnode ${process.pid} user\n` }),
       )

@@ -2667,6 +2667,9 @@ msgstr "Un autre processus OpenKnowledge utilise le dossier choisi"
 msgid "Another OpenKnowledge process is using this folder"
 msgstr "Un autre processus OpenKnowledge utilise ce dossier"
 
+msgid "Another program has the server lock file at {lockPath} open. Close that program or wait, then try again."
+msgstr "Un autre programme utilise le fichier de verrouillage du serveur situé à l’emplacement {lockPath}. Fermez ce programme ou patientez, puis réessayez."
+
 msgid "Another publish of this brain is still running. Try again in a moment."
 msgstr "Une autre publication de ce cerveau est encore en cours. Réessayez dans un instant."
 
@@ -4945,6 +4948,12 @@ msgstr "Impossible de lire {fileName}."
 msgid "Couldn't read {fileName}. It may have been moved, deleted, or not finished downloading. Try adding it again."
 msgstr "Impossible de lire {fileName}. Il a peut-être été déplacé, supprimé, ou son téléchargement n'est pas terminé. Essayez de l'ajouter à nouveau."
 
+msgid "Couldn't read the server lock because {directory} is not a regular folder. Confirm that no OpenKnowledge server is using this folder. Then move {directory} aside without moving what it links to, and create a regular folder at that path. If it was a link whose target is still available, copy any files you need from that target into the new folder. Then close this brain's windows and open the folder again."
+msgstr "Impossible de lire le fichier de verrouillage du serveur, car {directory} n’est pas un dossier ordinaire. Vérifiez qu’aucun serveur OpenKnowledge n’utilise ce dossier. Déplacez ensuite {directory} ailleurs sans déplacer ce vers quoi il pointe, puis créez un dossier ordinaire à cet emplacement. S’il s’agissait d’un lien dont la cible est toujours disponible, copiez dans le nouveau dossier les fichiers dont vous avez besoin depuis cette cible. Fermez ensuite les fenêtres de ce cerveau et rouvrez le dossier."
+
+msgid "Couldn't read the server lock. Check that {lockPath} is a regular file you can read and that you have access to its folder, then try again."
+msgstr "Impossible de lire le fichier de verrouillage du serveur. Vérifiez que {lockPath} est un fichier ordinaire que vous pouvez lire et que vous avez accès à son dossier, puis réessayez."
+
 msgid "Couldn't read the spelling languages."
 msgstr "Impossible de lire les langues de la correction orthographique."
 
@@ -4974,6 +4983,9 @@ msgstr "Impossible de retirer {name} : l’accès à l’un de ses cerveaux ne p
 
 msgid "Couldn't remove {name}. Try again."
 msgstr "Impossible de retirer {name}. Réessayez."
+
+msgid "Couldn't remove the server lock at {lockPath}. Check your permissions for the file and its parent folder, then try again."
+msgstr "Impossible de supprimer le fichier de verrouillage du serveur à l’emplacement {lockPath}. Vérifiez vos autorisations sur le fichier et son dossier parent, puis réessayez."
 
 msgid "Couldn’t rename {fileName}. It’s still saved on this device under its old name."
 msgstr "Impossible de renommer {fileName}. Il est toujours enregistré sur cet appareil sous son ancien nom."
@@ -15188,6 +15200,9 @@ msgstr "Le serveur est encore en train de s'arrêter et d'enregistrer ce cerveau
 
 msgid "The server is unavailable right now. Try again in a moment."
 msgstr "Le serveur est indisponible pour le moment. Réessayez dans un instant."
+
+msgid "The server lock at {lockPath} is a symbolic link or belongs to another account. If another account started OpenKnowledge for this folder, stop it from that account. Only remove the lock and try again after confirming that no OpenKnowledge server is using this folder."
+msgstr "Le fichier de verrouillage du serveur situé à l’emplacement {lockPath} est un lien symbolique ou appartient à un autre compte. Si OpenKnowledge a été lancé pour ce dossier depuis un autre compte, arrêtez-le depuis ce compte. Ne supprimez le fichier de verrouillage et ne réessayez qu’après avoir vérifié qu’aucun serveur OpenKnowledge n’utilise ce dossier."
 
 msgid "the server responded but server.lock has no port yet"
 msgstr "le serveur a répondu mais server.lock n'a pas encore de port"

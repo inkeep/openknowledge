@@ -25,6 +25,7 @@ export {
   verdictHoldsLock,
 } from './process-identity.ts';
 export {
+  isTransientLockFileError,
   type LockName,
   lockBaseUrl,
   lockFilePath,
