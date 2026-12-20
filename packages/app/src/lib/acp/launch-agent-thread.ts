@@ -25,11 +25,15 @@ import {
   stageThreadDraftContent,
   type ThreadDraftContent,
 } from '@/lib/acp/thread-draft-staging';
-import { adoptDraftLeftInUnsentChat } from '@/lib/acp/thread-draft-storage';
+import {
+  adoptDraftLeftInUnsentChat,
+  keepHandedOverThreadDraft,
+} from '@/lib/acp/thread-draft-storage';
 import { threadInstallFailureCopy } from '@/lib/acp/thread-install-failure-copy';
 import { threadChannelUnavailableCopy } from '@/lib/acp/thread-refusal-copy';
 import { holdFirstMessage, worthHolding } from '@/lib/acp/unsent-first-message';
 import { getBrainScopeSignal } from '@/lib/brain-scope';
+import { brainStorageScope } from '@/lib/storage-scope';
 import { toast } from '@/lib/toast';
 
 const IMAGE_CAPABILITY_WATCH_MS = 60_000;
@@ -98,9 +102,13 @@ function warnWhenLaunchedImagesAreUnsupported(
 function handOverDraftLeftInUnsentChat(threadId: string): void {
   const shown = readThreadDraft(threadId);
   if (shown !== null && !isEmptyThreadDraft(shown)) return;
-  const left = adoptDraftLeftInUnsentChat(threadId);
+  const left = adoptDraftLeftInUnsentChat(threadId, getAgentThreadClient());
   if (left !== null && shown !== null)
-    stageThreadDraftContent(threadId, { doc: left, attachments: [] });
+    stageThreadDraftContent(threadId, {
+      storedAsDraft: true,
+      doc: left.doc,
+      attachments: left.passages,
+    });
 }
 
 export type AgentThreadLaunchRequest = {
@@ -115,6 +123,7 @@ export type AgentThreadLaunchRequest = {
   readonly entryPoint?: ChatEntryPoint;
   readonly onFailure?: (message: string, failure: ThreadLaunchFailure) => void;
   readonly onCreated?: (info: ThreadInfo) => void;
+  readonly onClosedWhileStarting?: () => void;
   readonly stillWanted?: () => boolean;
   readonly toastOnFailure?: boolean;
 } & (
@@ -145,15 +154,18 @@ export function launchAgentThread({
   entryPoint,
   onFailure,
   onCreated,
+  onClosedWhileStarting,
   stillWanted,
   toastOnFailure = true,
 }: AgentThreadLaunchRequest): Promise<ThreadLaunchOutcome> {
   const launchKey = `${agent.source}:${agent.id}`;
   const scope = getBrainScopeSignal();
+  const draftScope = brainStorageScope();
   const client = getAgentThreadClient();
   const inFlight = launchesInFlightAt(client);
   if (inFlight.get(launchKey) === scope) return Promise.resolve('deduped');
   const opensEmpty = prompt === null && stageDraft == null && (attachments?.length ?? 0) === 0;
+  let closedWhileStarting = false;
   inFlight.set(launchKey, scope);
   const firstMessage = launchFirstMessage({ prompt, titleHint, attachments });
   const fail = (message: string, failure: ThreadLaunchFailure, toastCopy = message) => {
@@ -189,15 +201,34 @@ export function launchAgentThread({
         clickedAt,
         ...(entryPoint === undefined ? {} : { entryPoint }),
         ...(stillWanted === undefined ? {} : { stillWanted }),
+        onClosedWhileStarting: () => {
+          closedWhileStarting = true;
+          onClosedWhileStarting?.();
+        },
       },
     )
     .then((info) => {
       warnWhenLaunchedImagesAreUnsupported(info, attachments, scope);
+      if (closedWhileStarting) return 'started' as const;
       if (opensEmpty && !scope.aborted) handOverDraftLeftInUnsentChat(info.threadId);
       if (stageDraft != null) {
         try {
           if (typeof stageDraft === 'string') stageThreadDraft(info.threadId, stageDraft);
-          else stageThreadDraftContent(info.threadId, stageDraft);
+          else {
+            const kept =
+              draftScope !== undefined &&
+              keepHandedOverThreadDraft({ scope: draftScope, threadId: info.threadId }, stageDraft);
+            if (!scope.aborted)
+              stageThreadDraftContent(
+                info.threadId,
+                kept ? { ...stageDraft, storedAsDraft: true } : stageDraft,
+              );
+            if (!kept)
+              toast.show({
+                title: t`Couldn't save the draft for your new chat. Add it again in that chat.`,
+                tone: 'error',
+              });
+          }
         } catch {
           console.error('[agent-threads] draft staging failed', { kind: 'draft-staging-failed' });
         }

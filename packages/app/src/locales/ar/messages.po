@@ -383,6 +383,9 @@ msgstr "{agentName} جاهز"
 msgid "{agentName} is starting over. Try again once it's ready."
 msgstr "{agentName} يبدأ من جديد. أعد المحاولة عندما يصبح جاهزًا."
 
+msgid "{agentName} is unavailable. Copy your draft into a new chat with another agent."
+msgstr "{agentName} غير متاح. انسخ مسودتك إلى دردشة جديدة مع وكيل آخر."
+
 msgid "{agentName} isn't ready for messages yet."
 msgstr "{agentName} ليس جاهزًا لاستقبال الرسائل بعد."
 
@@ -1016,11 +1019,17 @@ msgstr "لا يزال بإمكان {name} فتح هذه الصفحة، لأن ا
 msgid "{name} can't be copied to a new chat. Attach it again in a new chat."
 msgstr "تعذّر نسخ {name} إلى محادثة جديدة. أرفقه مرة أخرى في محادثة جديدة."
 
+msgid "{name} can't be copied to a new chat. Remove it to try again, or attach it again in a new chat."
+msgstr "تعذّر نسخ {name} إلى محادثة جديدة. أزِله لإعادة المحاولة، أو أرفقه مرة أخرى في محادثة جديدة."
+
 msgid "{name} can't take your writing, so it can't be moved there. Download it, or discard it from the brain that couldn't be set up."
 msgstr "لا يستطيع {name} استقبال كتابتك، لذا لا يمكن نقلها إليه. نزّلها، أو تجاهلها من الدماغ الذي تعذّر إعداده."
 
 msgid "{name} changed since it was attached. Attach it again in a new chat."
 msgstr "تغيّر {name} منذ إرفاقه. أرفقه مرة أخرى في محادثة جديدة."
+
+msgid "{name} changed since it was attached. Remove it to try again, or attach it again in a new chat."
+msgstr "تغيّر {name} منذ إرفاقه. أزِله لإعادة المحاولة، أو أرفقه مرة أخرى في محادثة جديدة."
 
 msgid "{name} CLI"
 msgstr "واجهة {name} السطرية"
@@ -4533,6 +4542,9 @@ msgstr "تعذّر اختيار مجلد. استخدم «استعراض» للم
 msgid "Couldn't confirm that Cloud sync stopped. The update hasn't started. Try again."
 msgstr "تعذّر التأكد من توقف المزامنة السحابية. لم يبدأ التحديث. حاول مجددًا."
 
+msgid "Couldn't confirm that the chat reopened. Check Chat history before trying again."
+msgstr "تعذّر التأكد من إعادة فتح الدردشة. راجع سجل الدردشة قبل إعادة المحاولة."
+
 msgid "Couldn't confirm the change to Start at login. Try again."
 msgstr "تعذّر تأكيد تغيير التشغيل عند تسجيل الدخول. حاول مرة أخرى."
 
@@ -4631,6 +4643,12 @@ msgstr "تعذر حذف {skillName}: {detail}"
 
 msgid "Couldn't delete file: {0}"
 msgstr "تعذّر حذف الملف: {0}"
+
+msgid "Couldn't delete the chat because the agent service didn't start. Choose Cancel, then Retry in Chat history, and delete it again."
+msgstr "تعذّر حذف الدردشة لأن خدمة الوكيل لم تبدأ. اختر إلغاء، ثم إعادة المحاولة في سجل الدردشة، واحذفها مرة أخرى."
+
+msgid "Couldn't delete the chat. Try again."
+msgstr "تعذّر حذف الدردشة. أعد المحاولة."
 
 msgid "Couldn’t delete this theme. Refresh and try again."
 msgstr "تعذّر حذف هذه السمة. حدّث الصفحة وحاول مرة أخرى."
@@ -4993,6 +5011,12 @@ msgstr "تعذّرت إعادة تسمية {fileName}. لا يزال محفوظ�
 msgid "Couldn't rename {oldName} to {newName}."
 msgstr "تعذّر تغيير اسم {oldName} إلى {newName}."
 
+msgid "Couldn't reopen the chat. Close another chat or try again later."
+msgstr "تعذّر إعادة فتح الدردشة. أغلق دردشة أخرى أو أعد المحاولة لاحقًا."
+
+msgid "Couldn't reopen the chat. Your draft was kept. Try again."
+msgstr "تعذّر إعادة فتح الدردشة. تم الاحتفاظ بمسودتك. أعد المحاولة."
+
 msgid "Couldn't reopen this brain on this computer. Close any other app or tool using it, then close this dialog again."
 msgstr "تعذّرت إعادة فتح هذا الدماغ على هذا الكمبيوتر. أغلق أي تطبيق أو أداة أخرى تستخدمه، ثم أغلق مربع الحوار هذا مرة أخرى."
 
@@ -5071,11 +5095,17 @@ msgstr "تعذّر حفظ نسخة من {fileName} لإرفاقها."
 msgid "Couldn't save a recovery copy"
 msgstr "تعذّر حفظ نسخة الاسترداد"
 
+msgid "Couldn't save all of this chat's draft on this device. Copy anything you need to keep."
+msgstr "تعذّر حفظ مسودة هذه الدردشة كاملةً على هذا الجهاز. انسخ ما تحتاج إلى الاحتفاظ به."
+
 msgid "Couldn’t save changes. Try editing a color again."
 msgstr "تعذّر حفظ التغييرات. حاول تعديل لون مرة أخرى."
 
 msgid "Couldn't save the changes. Try again."
 msgstr "تعذّر حفظ التغييرات. أعد المحاولة."
+
+msgid "Couldn't save the draft for your new chat. Add it again in that chat."
+msgstr "تعذّر حفظ مسودة محادثتك الجديدة. أضفها مرة أخرى في تلك المحادثة."
 
 msgid "Couldn't save the resolution for {path}."
 msgstr "تعذّر حفظ الحل لـ {path}."
@@ -13640,6 +13670,9 @@ msgstr "تخطي خطوة المراجعة هذه في المرة القادمة
 
 msgid "Skip to content"
 msgstr "الانتقال إلى المحتوى"
+
+msgid "Skipped {path}. Attach the file again."
+msgstr "تم تخطي {path}. أرفق الملف مرة أخرى."
 
 msgid "Skipped downloading {0}."
 msgstr "تم تخطي تنزيل {0}."

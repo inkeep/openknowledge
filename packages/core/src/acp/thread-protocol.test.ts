@@ -767,6 +767,29 @@ describe('path-only attachment frames', () => {
   });
 });
 
+test.each([
+  { kind: 'file', name: 'note.md', path: 'note.md' },
+  { kind: 'path', name: 'note.md', path: 'note.md', attachmentKind: 'file', sizeBytes: 0 },
+  { kind: 'image', name: 'photo.png', path: 'photo.png', data: 'AAAA', mimeType: 'image/png' },
+])('a $kind attachment refuses a non-string source folder', (part) => {
+  const frame = {
+    op: 'prompt',
+    reqId: 'send-1',
+    threadId: 'thread-1',
+    content: 'review',
+    attachments: [{ ...part, sourceRoot: '/notes' }],
+  };
+  expect(parseThreadClientFrame(JSON.stringify(frame))).toEqual(frame);
+  expect(
+    parseThreadClientFrame(
+      JSON.stringify({
+        ...frame,
+        attachments: [{ ...part, sourceRoot: 42 }],
+      }),
+    ),
+  ).toBeNull();
+});
+
 describe('project file attachment frames', () => {
   test.each(['create', 'prompt', 'steer', 'resume'])('%s preserves project files', (op) => {
     const frame = {

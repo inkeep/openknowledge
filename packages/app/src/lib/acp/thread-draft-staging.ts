@@ -1,10 +1,16 @@
 import type { AttachmentPart } from '@inkeep/openknowledge-core/acp/thread-protocol';
 import type { JSONContent } from '@tiptap/core';
+import type { DraftImages, RefusedComposerAttachment } from '@/editor/use-composer-attachments';
 import { registerBrainScopeReset } from '@/lib/brain-scope';
 
 export interface ThreadDraftContent {
+  readonly storedAsDraft?: true;
   readonly doc?: JSONContent;
+  readonly removedOpenFilePath?: string | null;
+  readonly focusOnRestore?: boolean;
+  readonly images?: DraftImages;
   readonly attachments: readonly AttachmentPart[];
+  readonly refused?: readonly RefusedComposerAttachment[];
 }
 
 export interface ThreadDraftSnapshot {
@@ -29,6 +35,7 @@ const pendingSends = new Set<string>();
 const sendListeners = new Map<string, () => void>();
 
 registerBrainScopeReset(() => {
+  pendingContent.clear();
   pendingSends.clear();
   sendListeners.clear();
 });
@@ -65,13 +72,20 @@ export function stageThreadDraftContent(threadId: string, content: ThreadDraftCo
   if (held === undefined) {
     pendingContent.set(threadId, content);
   } else {
-    const doc = content.doc ?? held.doc;
+    const refused = [...(held.refused ?? []), ...(content.refused ?? [])];
     pendingContent.set(threadId, {
-      ...(doc === undefined ? {} : { doc }),
+      ...held,
+      ...content,
+      doc: content.doc ?? held.doc,
       attachments: [...held.attachments, ...content.attachments],
+      ...(refused.length === 0 ? {} : { refused }),
     });
   }
   flushStagedThreadDraftContent(threadId);
+}
+
+export function hasStagedStoredThreadDraft(threadId: string): boolean {
+  return pendingContent.get(threadId)?.storedAsDraft === true;
 }
 
 export function flushStagedThreadDraftContent(threadId: string): void {
@@ -133,6 +147,15 @@ export function readThreadDraft(threadId: string): ThreadDraftSnapshot | null {
 
 export function isEmptyThreadDraft(snapshot: ThreadDraftSnapshot): boolean {
   return snapshot.text === '' && snapshot.attachments.length === 0;
+}
+
+export function hasThreadDraft(threadId: string): boolean {
+  const draft = readThreadDraft(threadId);
+  return (
+    pending.has(threadId) ||
+    pendingContent.has(threadId) ||
+    (draft !== null && (draft.uploadsPending || !isEmptyThreadDraft(draft)))
+  );
 }
 
 export function resetStagedThreadDrafts(): void {

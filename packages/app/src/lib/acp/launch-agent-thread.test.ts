@@ -348,7 +348,7 @@ test('a chat the agent host could not install says why, keeping the raw message'
   expect(createThread).toHaveBeenCalledWith(
     expect.objectContaining({ agent: { source: agent.source, id: agent.id } }),
     expect.any(Function),
-    { repeatSignal: expect.any(AbortSignal) },
+    { repeatSignal: expect.any(AbortSignal), onClosedWhileStarting: expect.any(Function) },
   );
 });
 

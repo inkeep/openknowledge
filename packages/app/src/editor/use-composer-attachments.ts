@@ -18,7 +18,13 @@ import {
   totalEmbeddedAttachmentBytes,
 } from '@/lib/acp/image-attachment';
 import { FolderUnavailableError, type NewChatDraft } from '@/lib/acp/new-chat-draft';
+import { attachmentSourceRoot } from '@/lib/acp/thread-attachment-paths';
 import { getCloudBrain } from '@/lib/brain-capabilities';
+
+function isAbsolutePath(path: string, separator: '/' | '\\'): boolean {
+  if (separator === '/') return path.startsWith('/');
+  return path.startsWith('/') || /^[A-Za-z]:[\\/]/.test(path) || path.startsWith('\\\\');
+}
 
 type StagingFailure = 'protected' | 'source-unresponsive' | 'read-failed' | 'stage-failed';
 
@@ -104,12 +110,21 @@ export type RefusedComposerAttachment = {
   readonly reason: string;
 };
 
+export interface DraftImages {
+  readonly folder: string | undefined;
+  readonly displaced: ReadonlyMap<AttachmentPart, AttachmentPart>;
+}
+
 export interface ComposerAttachments {
   readonly refusedAttachments: readonly RefusedComposerAttachment[];
   readonly removeRefused: (id: string) => void;
   readonly fileOfRefused: (id: string) => File | undefined;
-  readonly prepareToSend: () => Promise<readonly AttachmentPart[] | null>;
-  readonly prepareSubmission: () => Promise<{
+  readonly prepareToSend: (
+    selected?: readonly AttachmentPart[],
+  ) => Promise<readonly AttachmentPart[] | null>;
+  readonly folderReading: () => Promise<void> | null;
+  readonly stillSelectedOf: (selected: readonly AttachmentPart[]) => readonly AttachmentPart[];
+  readonly prepareSubmission: (selected?: readonly AttachmentPart[]) => Promise<{
     readonly attachments: readonly AttachmentPart[];
     readonly attachmentDraftId: string | undefined;
   } | null>;
@@ -120,9 +135,40 @@ export interface ComposerAttachments {
   readonly removeAt: (index: number) => void;
   readonly clear: () => void;
   readonly takeDraftId: () => string | undefined;
-  readonly appendParts: (parts: readonly AttachmentPart[]) => void;
+  readonly stagedDraftId: () => string | undefined;
+  readonly getRefused: () => readonly RefusedComposerAttachment[];
+  readonly appendParts: (
+    parts: readonly AttachmentPart[],
+    images?: DraftImages,
+    refused?: readonly RefusedComposerAttachment[],
+  ) => void;
+  readonly draftImages: () => DraftImages;
   readonly getAttachments: () => readonly AttachmentPart[];
   readonly filesOf: (parts: readonly AttachmentPart[]) => readonly File[];
+}
+
+function restoreDisplacedImages(
+  parts: readonly AttachmentPart[],
+  displaced: WeakMap<AttachmentPart, AttachmentPart>,
+  currentFolder: string | undefined,
+): readonly AttachmentPart[] {
+  let available = MAX_TOTAL_ATTACHMENT_BYTES - totalEmbeddedAttachmentBytes(parts);
+  let restored: AttachmentPart[] | undefined;
+  for (const restoringStale of [false, true]) {
+    for (const [index, part] of parts.entries()) {
+      const image = displaced.get(part);
+      if (!image) continue;
+      const root = attachmentSourceRoot(image);
+      const stale = root !== undefined && root !== currentFolder;
+      if (stale !== restoringStale) continue;
+      const bytes = embeddedAttachmentBytes(image);
+      if (bytes > available) continue;
+      available -= bytes;
+      if (restored === undefined) restored = [...parts];
+      restored[index] = image;
+    }
+  }
+  return restored ?? parts;
 }
 
 export function useComposerAttachments(
@@ -134,12 +180,30 @@ export function useComposerAttachments(
   const [refusedAttachments, setRefusedAttachments] = useState<
     readonly RefusedComposerAttachment[]
   >([]);
+  const refusedRef = useRef<readonly RefusedComposerAttachment[]>(refusedAttachments);
+  const setRefused = (
+    next: (previous: readonly RefusedComposerAttachment[]) => readonly RefusedComposerAttachment[],
+  ): void => {
+    refusedRef.current = next(refusedRef.current);
+    setRefusedAttachments(refusedRef.current);
+  };
   const attachmentsRef = useRef<readonly AttachmentPart[]>(pendingAttachments);
   const generationRef = useRef(0);
+  const currentCloudFolder = useRef<string | undefined>(undefined);
+  const imageProject = pendingAttachments.some(
+    (part) => part.kind === 'path' && part.attachmentKind === 'image',
+  )
+    ? getCloudBrain()?.projectUrl
+    : undefined;
   const draftRef = useRef<Promise<string> | null>(null);
   const draftIdRef = useRef<string | undefined>(undefined);
   const transferredRef = useRef(false);
   const stagedFiles = useRef(new WeakMap<AttachmentPart, File>());
+  const displacedImages = useRef(new WeakMap<AttachmentPart, AttachmentPart>());
+  const selections = useRef(new WeakMap<AttachmentPart, AttachmentPart>());
+  const selectionOf = (part: AttachmentPart) => selections.current.get(part) ?? part;
+  const stillSelected = (part: AttachmentPart) =>
+    attachmentsRef.current.some((current) => selectionOf(current) === selectionOf(part));
   const sourceFiles = useRef(new WeakMap<AttachmentPart, File>());
   const refusedFiles = useRef(new Map<string, File>());
   const activePreparations = useRef(0);
@@ -197,6 +261,7 @@ export function useComposerAttachments(
       setPendingAttachments([]);
       setPendingUploads([]);
       refusedFiles.current.clear();
+      refusedRef.current = [];
       setRefusedAttachments([]);
     }
   }, [options.threadId]);
@@ -311,9 +376,83 @@ export function useComposerAttachments(
 
   const commit = (next: readonly AttachmentPart[], generation: number): void => {
     if (generation !== generationRef.current) return;
+    if (next.length < attachmentsRef.current.length) {
+      next = restoreDisplacedImages(next, displacedImages.current, currentCloudFolder.current);
+    }
     attachmentsRef.current = next;
     setPendingAttachments(next);
   };
+
+  const previousImagePath = (part: AttachmentPart) =>
+    part.kind === 'image' &&
+    part.sourceRoot !== undefined &&
+    part.sourceRoot !== currentCloudFolder.current
+      ? part.path
+      : undefined;
+
+  const displacePreviousImage = (existing: AttachmentPart): AttachmentPart => {
+    const previousPath = previousImagePath(existing);
+    if (previousPath === undefined) return existing;
+    const source = sourceFiles.current.get(existing);
+    const path: AttachmentPart = {
+      kind: 'path',
+      path: previousPath,
+      attachmentKind: 'image',
+      sourceRoot: attachmentSourceRoot(existing),
+      name: existing.name,
+      sizeBytes: source?.size ?? embeddedAttachmentBytes(existing),
+    };
+    selections.current.set(path, selectionOf(existing));
+    displacedImages.current.set(path, existing);
+    if (source) sourceFiles.current.set(path, source);
+    return path;
+  };
+
+  const updateCloudFolder = (folder: string | undefined) => {
+    if (currentCloudFolder.current === folder) return;
+    currentCloudFolder.current = folder;
+    const parts = attachmentsRef.current;
+    if (
+      !parts.some(
+        (part) => displacedImages.current.has(part) && attachmentSourceRoot(part) === folder,
+      )
+    )
+      return;
+    const next = restoreDisplacedImages(
+      parts.map(displacePreviousImage),
+      displacedImages.current,
+      folder,
+    );
+    commit(next, generationRef.current);
+  };
+  const folderChanged = useEffectEvent(updateCloudFolder);
+
+  const folderRead = useRef<Promise<void> | null>(null);
+  useEffect(() => {
+    const cloud = window.okDesktop?.cloud;
+    if (imageProject === undefined || cloud === undefined) return;
+    let subscribed = true;
+    const stop = cloud.onFolderState(({ projectUrl, state }) => {
+      if (projectUrl === imageProject) folderChanged(state?.folder);
+    });
+    const read: Promise<void> = cloud
+      .getFolderState({ projectUrl: imageProject })
+      .then(
+        (state) => {
+          if (subscribed) folderChanged(state?.folder);
+        },
+        () => console.warn('[acp-attachment] folder lookup unavailable'),
+      )
+      .finally(() => {
+        if (folderRead.current === read) folderRead.current = null;
+      });
+    folderRead.current = read;
+    return () => {
+      subscribed = false;
+      if (folderRead.current === read) folderRead.current = null;
+      stop();
+    };
+  }, [imageProject]);
 
   const ingestFiles = async (files: readonly File[], signal?: AbortSignal): Promise<void> => {
     if (signal?.aborted) return;
@@ -337,11 +476,13 @@ export function useComposerAttachments(
     activePreparations.current += files.length;
     let workspaceContentDir = options.workspaceContentDir;
     const desktop = window.okDesktop;
+    const separator = options.pathSeparator ?? (desktop?.platform === 'win32' ? '\\' : '/');
     const cloudBrain = getCloudBrain();
     if (cloudBrain !== null && desktop?.cloud !== undefined) {
       try {
         const folder = await desktop.cloud.getFolderState({ projectUrl: cloudBrain.projectUrl });
         workspaceContentDir = folder?.folder;
+        if (generation === generationRef.current) updateCloudFolder(workspaceContentDir);
       } catch {
         console.warn('[acp-attachment] folder lookup unavailable');
       }
@@ -350,10 +491,7 @@ export function useComposerAttachments(
     const refuse = (id: string, file: File, reason: string): void => {
       if (window.okDesktop === undefined || stopped()) return;
       refusedFiles.current.set(id, file);
-      setRefusedAttachments((previous) => [
-        ...previous,
-        { id, name: file.name || 'attachment', reason },
-      ]);
+      setRefused((previous) => [...previous, { id, name: file.name || 'attachment', reason }]);
     };
     const report = (message: string): void => {
       if (!stopped()) options.onError(message);
@@ -373,9 +511,14 @@ export function useComposerAttachments(
         const outcome = await fileToAttachment(file, {
           absPathOf: options.absPathOf,
           workspaceContentDir,
-          pathSeparator: options.pathSeparator ?? (desktop?.platform === 'win32' ? '\\' : '/'),
+          pathSeparator: separator,
           imageBudgetBytes:
-            MAX_TOTAL_ATTACHMENT_BYTES - totalEmbeddedAttachmentBytes(attachmentsRef.current),
+            MAX_TOTAL_ATTACHMENT_BYTES -
+            totalEmbeddedAttachmentBytes(
+              attachmentsRef.current.filter(
+                (part) => cloudBrain === null || previousImagePath(part) === undefined,
+              ),
+            ),
           ...(window.okDesktop === undefined
             ? {}
             : {
@@ -400,12 +543,19 @@ export function useComposerAttachments(
           else report(reason);
           continue;
         }
-        const current = attachmentsRef.current;
+        let current = attachmentsRef.current;
         let part = outcome.part;
-        if (
+        const overBudget = () =>
           totalEmbeddedAttachmentBytes(current) + embeddedAttachmentBytes(outcome.part) >
-          MAX_TOTAL_ATTACHMENT_BYTES
+          MAX_TOTAL_ATTACHMENT_BYTES;
+        if (
+          cloudBrain !== null &&
+          overBudget() &&
+          workspaceContentDir === currentCloudFolder.current
         ) {
+          current = current.map(displacePreviousImage);
+        }
+        if (overBudget()) {
           if (desktop !== undefined && 'path' in part && part.path !== undefined) {
             part = {
               kind: 'path',
@@ -423,18 +573,38 @@ export function useComposerAttachments(
             continue;
           }
         }
-        const duplicate = current.some(
+        if (
+          cloudBrain !== null &&
+          workspaceContentDir !== undefined &&
+          (part.kind === 'file' || part.kind === 'path' || part.kind === 'image') &&
+          part.path !== undefined &&
+          !isAbsolutePath(part.path, separator)
+        )
+          part = { ...part, sourceRoot: workspaceContentDir };
+        const duplicate = current.find(
           (existing) =>
-            'path' in existing &&
-            'path' in part &&
             existing.path !== undefined &&
-            existing.path === part.path,
+            existing.path === part.path &&
+            attachmentSourceRoot(existing) === attachmentSourceRoot(part),
         );
-        if (!duplicate) {
-          if (staged) stagedFiles.current.set(part, file);
-          sourceFiles.current.set(part, file);
-          commit([...current, part], generation);
-        }
+        if (
+          duplicate &&
+          !(
+            duplicate.kind === 'path' &&
+            duplicate.attachmentKind === 'image' &&
+            part.kind === 'image'
+          )
+        )
+          continue;
+        if (duplicate) selections.current.set(part, selectionOf(duplicate));
+        if (staged) stagedFiles.current.set(part, file);
+        sourceFiles.current.set(part, file);
+        commit(
+          duplicate
+            ? current.map((item) => (item === duplicate ? part : item))
+            : [...current, part],
+          generation,
+        );
       } catch (error) {
         setPendingUploads((previous) => previous.filter((p) => p.id !== placeholderId));
         if (generation === generationRef.current && draftIdRef.current === undefined)
@@ -458,9 +628,16 @@ export function useComposerAttachments(
     }
   };
 
-  const prepareSubmission: ComposerAttachments['prepareSubmission'] = async () => {
+  const stillSelectedOf = (selected: readonly AttachmentPart[]): readonly AttachmentPart[] => {
+    const chosen = new Set(selected.map(selectionOf));
+    const current = attachmentsRef.current;
+    const kept = current.filter((part) => chosen.has(selectionOf(part)));
+    return kept.length === current.length ? current : kept;
+  };
+
+  const prepareSubmission: ComposerAttachments['prepareSubmission'] = async (selected) => {
     const generation = generationRef.current;
-    let parts = attachmentsRef.current;
+    let parts = selected === undefined ? attachmentsRef.current : stillSelectedOf(selected);
     let attachmentDraftId: string | undefined;
     const probe = window.okDesktop?.project?.checkTargetExists;
     const missing = new Set<AttachmentPart>();
@@ -471,11 +648,7 @@ export function useComposerAttachments(
           if (!('path' in part) || part.path === undefined) return null;
           const path = part.path;
           const split = path.lastIndexOf(separator);
-          if (
-            split < 0 ||
-            !(path.startsWith('/') || /^[A-Za-z]:[\\/]/.test(path) || path.startsWith('\\\\'))
-          )
-            return null;
+          if (split < 0 || !isAbsolutePath(path, separator)) return null;
           try {
             return await probe({
               projectPath:
@@ -496,9 +669,9 @@ export function useComposerAttachments(
       );
       if (generation !== generationRef.current) return null;
       for (const [index, part] of parts.entries()) {
-        if (results[index] !== 'missing') continue;
-        missing.add(part);
-        setRefusedAttachments((previous) => [
+        if (results[index] !== 'missing' || !stillSelected(part)) continue;
+        missing.add(selectionOf(part));
+        setRefused((previous) => [
           ...previous,
           {
             id: crypto.randomUUID(),
@@ -513,12 +686,12 @@ export function useComposerAttachments(
     const ready =
       parts === attachmentsRef.current && missing.size === 0
         ? parts
-        : parts.filter((part) => !missing.has(part) && attachmentsRef.current.includes(part));
+        : parts.filter((part) => !missing.has(selectionOf(part)) && stillSelected(part));
     if (missing.size > 0)
       commit(
         attachmentsRef.current === parts
           ? ready
-          : attachmentsRef.current.filter((part) => !missing.has(part)),
+          : attachmentsRef.current.filter((part) => !missing.has(selectionOf(part))),
         generation,
       );
     parts = ready;
@@ -569,11 +742,11 @@ export function useComposerAttachments(
           if (generation !== generationRef.current) return null;
           const fileName = part.name;
           commit(
-            attachmentsRef.current.filter((current) => current !== part),
+            attachmentsRef.current.filter((current) => selectionOf(current) !== selectionOf(part)),
             generation,
           );
           const { kind, reason } = describeStagingFailure(error, fileName);
-          setRefusedAttachments((previous) => [
+          setRefused((previous) => [
             ...previous,
             { id: crypto.randomUUID(), name: fileName, reason },
           ]);
@@ -582,11 +755,12 @@ export function useComposerAttachments(
         }
         if (generation !== generationRef.current) return null;
         const next = { ...part, path };
+        selections.current.set(next, selectionOf(part));
         stagedFiles.current.set(next, file);
         sourceFiles.current.set(next, file);
         replacements.set(part, next);
       }
-      const live = parts.filter((part) => attachmentsRef.current.includes(part));
+      const live = parts.filter(stillSelected);
       if (live.length !== parts.length) {
         if (mustCopy && targetId !== undefined)
           await window.okDesktop?.chatAttachments?.dispatch({ kind: 'discard', draftId: targetId });
@@ -606,9 +780,13 @@ export function useComposerAttachments(
   };
 
   const clearSent = (submitted?: readonly AttachmentPart[]): void => {
-    if (submitted !== undefined && submitted !== attachmentsRef.current) {
+    if (
+      submitted !== undefined &&
+      (submitted !== attachmentsRef.current || activePreparations.current > 0)
+    ) {
+      const sent = new Set(submitted.map(selectionOf));
       commit(
-        attachmentsRef.current.filter((part) => !submitted.includes(part)),
+        attachmentsRef.current.filter((part) => !sent.has(selectionOf(part))),
         generationRef.current,
       );
       return;
@@ -623,10 +801,12 @@ export function useComposerAttachments(
     refusedAttachments,
     removeRefused: (id) => {
       refusedFiles.current.delete(id);
-      setRefusedAttachments((previous) => previous.filter((part) => part.id !== id));
+      setRefused((previous) => previous.filter((part) => part.id !== id));
     },
     fileOfRefused: (id) => refusedFiles.current.get(id),
-    prepareToSend: async () => (await prepareSubmission())?.attachments ?? null,
+    prepareToSend: async (selected) => (await prepareSubmission(selected))?.attachments ?? null,
+    folderReading: () => folderRead.current,
+    stillSelectedOf,
     prepareSubmission,
     clearSent,
     pendingAttachments,
@@ -638,12 +818,33 @@ export function useComposerAttachments(
         const file = sourceFiles.current.get(part);
         return file === undefined ? [] : [file];
       }),
-    appendParts: (parts) => commit([...attachmentsRef.current, ...parts], generationRef.current),
+    draftImages: () => {
+      const displaced = new Map<AttachmentPart, AttachmentPart>();
+      for (const part of attachmentsRef.current) {
+        const image = displacedImages.current.get(part);
+        if (image) displaced.set(part, image);
+      }
+      return { folder: currentCloudFolder.current, displaced };
+    },
+    appendParts: (parts, images, refused) => {
+      if (images) {
+        currentCloudFolder.current = images.folder;
+        for (const [path, image] of images.displaced) {
+          displacedImages.current.set(path, image);
+          selections.current.set(path, image);
+        }
+      }
+      if (refused !== undefined && refused.length > 0)
+        setRefused((previous) => [...previous, ...refused]);
+      commit([...attachmentsRef.current, ...parts], generationRef.current);
+    },
     takeDraftId: () => {
       if (!transferredRef.current) releaseNewChatDraft(draftIdRef.current, true);
       transferredRef.current = true;
       return preparedDraftId.current === null ? draftIdRef.current : preparedDraftId.current.id;
     },
+    stagedDraftId: () => draftIdRef.current,
+    getRefused: () => refusedRef.current,
     removeAt: (index: number) => {
       commit(
         attachmentsRef.current.filter((_, i) => i !== index),
@@ -656,7 +857,7 @@ export function useComposerAttachments(
       commit([], generationRef.current);
       setPendingUploads([]);
       refusedFiles.current.clear();
-      setRefusedAttachments([]);
+      setRefused(() => []);
     },
   };
 }

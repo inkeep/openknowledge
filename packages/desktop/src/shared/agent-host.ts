@@ -110,7 +110,8 @@ export function terminalSessionFolder(
 }
 
 export type AgentHostIncoming =
-  | { readonly type: 'register'; readonly project: AgentBrain }
+  | { readonly type: 'shutdown' }
+  | { readonly type: 'register'; readonly requestId: number; readonly project: AgentBrain }
   | {
       readonly type: 'prepare-terminal-session';
       readonly requestId: number;
@@ -120,6 +121,7 @@ export type AgentHostIncoming =
     };
 
 export type AgentHostOutgoing =
+  | { readonly type: 'registered'; readonly requestId: number }
   | { readonly type: 'ready'; readonly url: string; readonly token: string }
   | { readonly type: 'thread-started'; readonly key: string }
   | { readonly type: 'chats'; readonly chats: readonly AppChat[] }

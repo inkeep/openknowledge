@@ -383,6 +383,9 @@ msgstr "{agentName} siap"
 msgid "{agentName} is starting over. Try again once it's ready."
 msgstr "{agentName} sedang memulai ulang. Coba lagi setelah siap."
 
+msgid "{agentName} is unavailable. Copy your draft into a new chat with another agent."
+msgstr "{agentName} tidak tersedia. Salin draf Anda ke chat baru dengan agen lain."
+
 msgid "{agentName} isn't ready for messages yet."
 msgstr "{agentName} belum siap menerima pesan."
 
@@ -1016,11 +1019,17 @@ msgstr "{name} masih dapat membuka halaman ini, karena semua orang di ruang kerj
 msgid "{name} can't be copied to a new chat. Attach it again in a new chat."
 msgstr "{name} tidak bisa disalin ke obrolan baru. Lampirkan lagi di obrolan baru."
 
+msgid "{name} can't be copied to a new chat. Remove it to try again, or attach it again in a new chat."
+msgstr "{name} tidak bisa disalin ke obrolan baru. Hapus untuk mencoba lagi, atau lampirkan lagi di obrolan baru."
+
 msgid "{name} can't take your writing, so it can't be moved there. Download it, or discard it from the brain that couldn't be set up."
 msgstr "{name} tidak dapat menerima tulisan Anda, jadi tulisan itu tidak dapat dipindahkan ke sana. Unduh, atau buang dari otak yang gagal disiapkan."
 
 msgid "{name} changed since it was attached. Attach it again in a new chat."
 msgstr "{name} berubah sejak dilampirkan. Lampirkan lagi di obrolan baru."
+
+msgid "{name} changed since it was attached. Remove it to try again, or attach it again in a new chat."
+msgstr "{name} berubah sejak dilampirkan. Hapus untuk mencoba lagi, atau lampirkan lagi di obrolan baru."
 
 msgid "{name} CLI"
 msgstr "CLI {name}"
@@ -4533,6 +4542,9 @@ msgstr "Tidak dapat memilih folder. Gunakan Telusuri untuk mencoba lagi."
 msgid "Couldn't confirm that Cloud sync stopped. The update hasn't started. Try again."
 msgstr "Tidak dapat memastikan bahwa sinkronisasi cloud telah berhenti. Pembaruan belum dimulai. Coba lagi."
 
+msgid "Couldn't confirm that the chat reopened. Check Chat history before trying again."
+msgstr "Tidak dapat memastikan apakah chat sudah dibuka kembali. Periksa Riwayat chat sebelum mencoba lagi."
+
 msgid "Couldn't confirm the change to Start at login. Try again."
 msgstr "Perubahan Mulai saat masuk tidak dapat dikonfirmasi. Coba lagi."
 
@@ -4631,6 +4643,12 @@ msgstr "Tidak dapat menghapus {skillName}: {detail}"
 
 msgid "Couldn't delete file: {0}"
 msgstr "Tidak dapat menghapus berkas: {0}"
+
+msgid "Couldn't delete the chat because the agent service didn't start. Choose Cancel, then Retry in Chat history, and delete it again."
+msgstr "Chat tidak dapat dihapus karena layanan agen tidak dimulai. Pilih Batal, lalu Coba lagi di Riwayat chat, dan hapus lagi."
+
+msgid "Couldn't delete the chat. Try again."
+msgstr "Chat tidak dapat dihapus. Coba lagi."
 
 msgid "Couldn’t delete this theme. Refresh and try again."
 msgstr "Tema ini tidak dapat dihapus. Muat ulang lalu coba lagi."
@@ -4993,6 +5011,12 @@ msgstr "Tidak bisa mengganti nama {fileName}. File ini masih tersimpan di perang
 msgid "Couldn't rename {oldName} to {newName}."
 msgstr "Tidak dapat mengganti nama {oldName} menjadi {newName}."
 
+msgid "Couldn't reopen the chat. Close another chat or try again later."
+msgstr "Chat tidak dapat dibuka kembali. Tutup chat lain atau coba lagi nanti."
+
+msgid "Couldn't reopen the chat. Your draft was kept. Try again."
+msgstr "Chat tidak dapat dibuka kembali. Draf Anda disimpan. Coba lagi."
+
 msgid "Couldn't reopen this brain on this computer. Close any other app or tool using it, then close this dialog again."
 msgstr "Tidak dapat membuka kembali otak ini di komputer ini. Tutup aplikasi atau alat lain yang sedang memakainya, lalu tutup dialog ini lagi."
 
@@ -5071,11 +5095,17 @@ msgstr "Tidak dapat menyimpan salinan {fileName} untuk dilampirkan."
 msgid "Couldn't save a recovery copy"
 msgstr "Tidak dapat menyimpan salinan pemulihan"
 
+msgid "Couldn't save all of this chat's draft on this device. Copy anything you need to keep."
+msgstr "Draf chat ini tidak dapat disimpan seluruhnya di perangkat ini. Salin apa pun yang perlu Anda simpan."
+
 msgid "Couldn’t save changes. Try editing a color again."
 msgstr "Perubahan tidak dapat disimpan. Coba sunting warna lagi."
 
 msgid "Couldn't save the changes. Try again."
 msgstr "Perubahan tidak dapat disimpan. Coba lagi."
+
+msgid "Couldn't save the draft for your new chat. Add it again in that chat."
+msgstr "Draf untuk obrolan baru Anda tidak dapat disimpan. Tambahkan lagi di obrolan tersebut."
 
 msgid "Couldn't save the resolution for {path}."
 msgstr "Penyelesaian untuk {path} tidak bisa disimpan."
@@ -13640,6 +13670,9 @@ msgstr "Lewati langkah peninjauan ini lain kali"
 
 msgid "Skip to content"
 msgstr "Lewati ke konten"
+
+msgid "Skipped {path}. Attach the file again."
+msgstr "{path} dilewati. Lampirkan kembali file tersebut."
 
 msgid "Skipped downloading {0}."
 msgstr "Unduhan {0} dilewati."

@@ -92,6 +92,8 @@ registerBrainScopeReset(() => {
 });
 
 let leaving = false;
+// precedent #project-scope-as-one-unit app-wide: counts brain departures, so it must outlive each switch.
+let leaveCount = 0;
 
 registerBrainScopeReset(() => {
   leaving = false;
@@ -99,6 +101,15 @@ registerBrainScopeReset(() => {
 
 export function markBrainScopeLeaving(): void {
   leaving = true;
+  leaveCount += 1;
+}
+
+export function clearBrainScopeLeaving(): void {
+  leaving = false;
+}
+
+export function getBrainScopeLeaveCount(): number {
+  return leaveCount;
 }
 
 export function brainScopeLeaving(): boolean {

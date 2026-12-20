@@ -163,7 +163,7 @@ afterEach(async () => {
 });
 
 function makeManager(
-  contentDir: string,
+  contentDir: AcpThreadManagerOptions['contentDir'],
   localDir: string,
   extra?: {
     probePiAcpBridge?: AcpThreadManagerOptions['probePiAcpBridge'];
@@ -4494,6 +4494,35 @@ describe('AcpThreadManager persistence + resume', () => {
     expect(existsSync(join(outside, 'keep.txt'))).toBe(true);
   }, 45_000);
 
+  test('destroy waits for an earlier close to finish archiving the chat', async ({ signal }) => {
+    const localDir = tmp();
+    writeResumableAgentEntry(localDir, 'fake-resume', { FAKE_CAPS: 'resume' });
+    const entered = Promise.withResolvers<string>();
+    const release = Promise.withResolvers<void>();
+    signal.addEventListener('abort', () => release.resolve(), { once: true });
+    const manager = makeManager(tmp(), localDir, {
+      onSessionEnd: async (id) => {
+        entered.resolve(id);
+        await release.promise;
+      },
+    });
+    const completed: string[] = [];
+    const operations: Promise<number>[] = [];
+    try {
+      await manager.init();
+      const threadId = await runOneTurn(manager, 'fake-resume', 'close before shutdown');
+      operations.push(manager.closeThread(threadId).then(() => completed.push('close')));
+      expect(await entered.promise).toBe(threadId);
+      operations.push(manager.destroy().then(() => completed.push('shutdown')));
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(completed).toEqual([]);
+    } finally {
+      release.resolve();
+      await Promise.all(operations);
+    }
+    expect(completed).toEqual(['close', 'shutdown']);
+  });
+
   test('destroy() archives running threads; a new manager can resume them', async () => {
     const contentDir = tmp();
     const localDir = tmp();
@@ -8583,6 +8612,52 @@ describe('agent edit claims', () => {
         return update?.sessionUpdate === 'agent_message_chunk' ? (update.content?.text ?? '') : '';
       })
       .join('');
+
+  test('edit claims follow the current content folder after a move', async () => {
+    const { AgentFileClaims } = await import('./agent-file-claims.ts');
+    const original = realpathSync(tmp());
+    const moved = realpathSync(tmp());
+    const localDir = tmp();
+    const paths = [
+      [join(original, 'first.md')],
+      [join(original, 'previous.md'), join(moved, 'current.md')],
+    ];
+    writeRequestingAgentEntry(
+      localDir,
+      'edit-agent',
+      `
+  const turn = sessionParams.turn ?? 0;
+  sessionParams.turn = turn + 1;
+  const locations = ${JSON.stringify(paths)}[turn].map((path) => ({ path }));
+  notify({ sessionUpdate: 'tool_call', toolCallId: String(turn), title: 'Edit', kind: 'edit', status: 'in_progress', locations });
+  finish();
+`,
+    );
+    let folder = original;
+    const claims = new AgentFileClaims();
+    const manager = makeManager(() => folder, localDir, {
+      presenceOwner: 'person-1',
+      agentFileClaims: claims,
+    });
+    const { threadId } = await manager.createThread({
+      agent: { source: 'custom', id: 'edit-agent' },
+    });
+    const ready = () =>
+      waitUntil(() => manager.getInfo(threadId)?.status === 'ready', 15_000, 'ready');
+    await ready();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    manager.sendPrompt(threadId, 'first edit');
+    await ready();
+    expect(claims.creditFor('first.md')).toBeDefined();
+    folder = moved;
+    manager.sendPrompt(threadId, 'second edit');
+    await ready();
+    expect(claims.creditFor('current.md')).toBeDefined();
+    expect(claims.creditFor('previous.md')).toBeUndefined();
+  }, 60_000);
 
   test('a file an edit tool call names is credited to the agent until shortly after the call completes', async () => {
     const { AgentFileClaims, AGENT_FILE_CLAIM_GRACE_MS } = await import('./agent-file-claims.ts');

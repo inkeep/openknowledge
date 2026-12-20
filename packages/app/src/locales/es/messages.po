@@ -383,6 +383,9 @@ msgstr "{agentName} está listo"
 msgid "{agentName} is starting over. Try again once it's ready."
 msgstr "{agentName} está empezando de nuevo. Inténtalo de nuevo cuando esté listo."
 
+msgid "{agentName} is unavailable. Copy your draft into a new chat with another agent."
+msgstr "{agentName} no está disponible. Copia tu borrador en un chat nuevo con otro agente."
+
 msgid "{agentName} isn't ready for messages yet."
 msgstr "{agentName} todavía no está listo para recibir mensajes."
 
@@ -1016,11 +1019,17 @@ msgstr "{name} todavía puede abrir esta página, porque todos en el espacio de 
 msgid "{name} can't be copied to a new chat. Attach it again in a new chat."
 msgstr "No se puede copiar {name} a un chat nuevo. Vuelve a adjuntarlo en un chat nuevo."
 
+msgid "{name} can't be copied to a new chat. Remove it to try again, or attach it again in a new chat."
+msgstr "No se puede copiar {name} a un chat nuevo. Quítalo para volver a intentarlo o vuelve a adjuntarlo en un chat nuevo."
+
 msgid "{name} can't take your writing, so it can't be moved there. Download it, or discard it from the brain that couldn't be set up."
 msgstr "{name} no puede recibir lo que escribiste, así que no se puede mover allí. Descárgalo o descártalo desde el cerebro que no se pudo configurar."
 
 msgid "{name} changed since it was attached. Attach it again in a new chat."
 msgstr "{name} cambió desde que se adjuntó. Vuelve a adjuntarlo en un chat nuevo."
+
+msgid "{name} changed since it was attached. Remove it to try again, or attach it again in a new chat."
+msgstr "{name} cambió desde que se adjuntó. Quítalo para volver a intentarlo o vuelve a adjuntarlo en un chat nuevo."
 
 msgid "{name} CLI"
 msgstr "CLI de {name}"
@@ -4533,6 +4542,9 @@ msgstr "No se pudo elegir una carpeta. Usa Examinar para intentarlo de nuevo."
 msgid "Couldn't confirm that Cloud sync stopped. The update hasn't started. Try again."
 msgstr "No se pudo confirmar que la sincronización en la nube se haya detenido. La actualización no ha comenzado. Vuelve a intentarlo."
 
+msgid "Couldn't confirm that the chat reopened. Check Chat history before trying again."
+msgstr "No se pudo confirmar si el chat se volvió a abrir. Consulta el Historial de chats antes de intentarlo de nuevo."
+
 msgid "Couldn't confirm the change to Start at login. Try again."
 msgstr "No se pudo confirmar el cambio de Iniciar al iniciar sesión. Inténtalo de nuevo."
 
@@ -4631,6 +4643,12 @@ msgstr "No se pudo eliminar {skillName}: {detail}"
 
 msgid "Couldn't delete file: {0}"
 msgstr "No se pudo eliminar el archivo: {0}"
+
+msgid "Couldn't delete the chat because the agent service didn't start. Choose Cancel, then Retry in Chat history, and delete it again."
+msgstr "No se pudo eliminar el chat porque el servicio de agentes no se inició. Elige Cancelar, luego Reintentar en el Historial de chats, y vuelve a eliminarlo."
+
+msgid "Couldn't delete the chat. Try again."
+msgstr "No se pudo eliminar el chat. Inténtalo de nuevo."
 
 msgid "Couldn’t delete this theme. Refresh and try again."
 msgstr "No se pudo eliminar este tema. Actualiza e inténtalo de nuevo."
@@ -4993,6 +5011,12 @@ msgstr "No se pudo renombrar {fileName}. Sigue guardado en este dispositivo con 
 msgid "Couldn't rename {oldName} to {newName}."
 msgstr "No se pudo cambiar el nombre de {oldName} a {newName}."
 
+msgid "Couldn't reopen the chat. Close another chat or try again later."
+msgstr "No se pudo volver a abrir el chat. Cierra otro chat o inténtalo más tarde."
+
+msgid "Couldn't reopen the chat. Your draft was kept. Try again."
+msgstr "No se pudo volver a abrir el chat. Se conservó tu borrador. Inténtalo de nuevo."
+
 msgid "Couldn't reopen this brain on this computer. Close any other app or tool using it, then close this dialog again."
 msgstr "No se pudo volver a abrir este cerebro en este equipo. Cierra cualquier otra app o herramienta que lo esté usando y vuelve a cerrar este cuadro de diálogo."
 
@@ -5071,11 +5095,17 @@ msgstr "No se pudo guardar una copia de {fileName} para adjuntarla."
 msgid "Couldn't save a recovery copy"
 msgstr "No se pudo guardar una copia de recuperación"
 
+msgid "Couldn't save all of this chat's draft on this device. Copy anything you need to keep."
+msgstr "No se pudo guardar todo el borrador de este chat en este dispositivo. Copia lo que necesites conservar."
+
 msgid "Couldn’t save changes. Try editing a color again."
 msgstr "No se pudieron guardar los cambios. Intenta editar un color de nuevo."
 
 msgid "Couldn't save the changes. Try again."
 msgstr "No se pudieron guardar los cambios. Inténtalo de nuevo."
+
+msgid "Couldn't save the draft for your new chat. Add it again in that chat."
+msgstr "No se pudo guardar el borrador de tu chat nuevo. Vuelve a añadirlo en ese chat."
 
 msgid "Couldn't save the resolution for {path}."
 msgstr "No se pudo guardar la resolución de {path}."
@@ -13640,6 +13670,9 @@ msgstr "Omitir este paso de revisión la próxima vez"
 
 msgid "Skip to content"
 msgstr "Saltar al contenido"
+
+msgid "Skipped {path}. Attach the file again."
+msgstr "Se omitió {path}. Vuelve a adjuntar el archivo."
 
 msgid "Skipped downloading {0}."
 msgstr "Se omitió la descarga de {0}."

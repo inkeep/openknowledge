@@ -72,6 +72,7 @@ import {
 import { AGENT_DEFAULT_VALUE, composerSettingsParts } from '@/components/composer-settings-parts';
 import { CopyButton } from '@/components/copy/CopyButton';
 import { CopyContent } from '@/components/copy/CopyContent';
+import { renderFilePath } from '@/components/entity-name';
 import { isExternalFileDrag } from '@/components/file-tree-adapter';
 import { subscribeToSignInTerminalExits } from '@/components/handoff/sign-in-terminal-events';
 import {
@@ -113,7 +114,10 @@ import { Spinner } from '@/components/ui/spinner';
 import { Textarea } from '@/components/ui/textarea';
 import { useListedDocExt } from '@/components/use-document-editor-kind';
 import { WorkingAvatar } from '@/components/WorkingAvatar';
-import type { ComposerMentionInputHandle } from '@/editor/ComposerMentionInput';
+import type {
+  ComposerContentEdit,
+  ComposerMentionInputHandle,
+} from '@/editor/ComposerMentionInput';
 import { composerDocHasContent } from '@/editor/composer-mention/composer-doc';
 import { type MentionRecency, OPEN_BRAIN_PAGES } from '@/editor/composer-mention/composer-mention';
 import { useOptionalDocumentContext } from '@/editor/DocumentContext';
@@ -139,6 +143,11 @@ import {
   withOpenFile,
 } from '@/lib/acp/open-file-attachment';
 import { isPassageAttachment } from '@/lib/acp/passage-attachment';
+import {
+  type RestagedAttachments,
+  type RestagedAttachmentsFailure,
+  restageAttachments,
+} from '@/lib/acp/restage-attachments';
 import { formatShellCommand, revealHiddenCharacters } from '@/lib/acp/shell-command-format';
 import { parseSignInOutput, shortenUrl } from '@/lib/acp/sign-in-output';
 import { renderTerminalText } from '@/lib/acp/terminal-text';
@@ -146,7 +155,9 @@ import { thoughtPreview } from '@/lib/acp/thought-preview';
 import { threadAttachmentPaths } from '@/lib/acp/thread-attachment-paths';
 import {
   getAgentThreadClient,
+  ThreadAttachmentsUnavailableError,
   ThreadChannelUnavailableError,
+  ThreadCreateError,
   ThreadResumeError,
   ThreadRetryError,
   threadInstallFailureOf,
@@ -158,12 +169,22 @@ import {
 import {
   flushStagedThreadDraft,
   flushStagedThreadDraftContent,
+  hasStagedStoredThreadDraft,
   registerThreadDraftReader,
+  requestThreadDraftSend,
+  stageThreadDraftContent,
   subscribeStagedThreadDraft,
   subscribeStagedThreadDraftContent,
   subscribeThreadDraftSend,
+  type ThreadDraftContent,
 } from '@/lib/acp/thread-draft-staging';
-import { loadStoredThreadDraft, useThreadDraftAutosave } from '@/lib/acp/thread-draft-storage';
+import {
+  keepHandedOverThreadDraft,
+  loadStoredThreadDraft,
+  releaseHandedOverThreadDraft,
+  threadDraftPlace,
+  useThreadDraftAutosave,
+} from '@/lib/acp/thread-draft-storage';
 import {
   type EndedTurn,
   type ItemSpan,
@@ -175,6 +196,7 @@ import {
   type RenderedToolCall,
   type RenderedTurn,
   resolvePermissionOutcome,
+  SKIPPED_ATTACHMENT,
   threadHasUserMessage,
 } from '@/lib/acp/thread-event-model';
 import {
@@ -206,12 +228,21 @@ import {
 } from '@/lib/acp/tool-output-format';
 import {
   dropFirstMessage,
+  heldFirstMessage,
+  moveUnsentFirstMessage,
+  restageFailureCopy,
+  restageFailureNeedsNewChat,
   sendHeldFirstMessage,
   sendHeldFirstMessageInNewChat,
   useFirstMessageView,
 } from '@/lib/acp/unsent-first-message';
 import { currentRoute, routeHref } from '@/lib/app-route';
-import { useShownBrain } from '@/lib/brain-scope';
+import {
+  brainScopeLeaving,
+  getBrainScopeLeaveCount,
+  getBrainScopeSignal,
+  useShownBrain,
+} from '@/lib/brain-scope';
 import { useBugReport } from '@/lib/bug-report-capture';
 import {
   documentPathFromHash,
@@ -224,6 +255,7 @@ import type { AgentSendOutcome } from '@/lib/local-diagnostics/diagnostic-entry'
 import { recordAgentSend } from '@/lib/local-diagnostics/recorder';
 import { recordOnboardingUsedAgents } from '@/lib/onboarding-signals';
 import { isOverlayLayerOpen } from '@/lib/overlay-layers';
+import { renderLocalizedMessage } from '@/lib/render-localized-message';
 import { formatSpanDuration } from '@/lib/time-display';
 import { toast } from '@/lib/toast';
 import { formatToolList, formatUnitList } from '@/lib/tool-list-format';
@@ -237,7 +269,7 @@ import {
   useFollowedAgent,
 } from '@/presence/follow-target-store';
 import { useSetting } from '@/settings/root/use-setting';
-import { AgentChoiceSub } from './AgentChoiceSub';
+import { AgentChoiceSub, ThreadAgentChoiceContext } from './AgentChoiceSub';
 import { AgentMarkdown } from './AgentMarkdown';
 import { AgentNoticeAnnouncer } from './AgentNoticeAnnouncer';
 import { AgentReplyActions } from './AgentReplyActions';
@@ -338,6 +370,10 @@ const TOOL_ICONS: Record<ToolCallGlyph, typeof Wrench> = {
   restore: RotateCcw,
   other: Wrench,
 };
+
+function passagesOf(parts: readonly AttachmentPart[]): string {
+  return JSON.stringify(parts.filter(isPassageAttachment));
+}
 
 function errorText(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
@@ -551,6 +587,17 @@ function composerInstruction(handle: ComposerMentionInputHandle | null): string 
   return handle?.getContent().instruction.trim() ?? '';
 }
 
+type StagedSend =
+  | { readonly kind: 'draft'; readonly parts: readonly AttachmentPart[] }
+  | { readonly kind: 'parts'; readonly parts: readonly AttachmentPart[] };
+
+type DraftRecoveryProblem =
+  | RestagedAttachmentsFailure
+  | ThreadCreateError
+  | 'disconnected'
+  | 'unconfirmed'
+  | 'unavailable';
+
 export function ThreadView({
   info,
   active = true,
@@ -558,11 +605,19 @@ export function ThreadView({
   info: ThreadInfo;
   active?: boolean;
 }): ReactNode {
-  const { t } = useLingui();
+  const { t, i18n } = useLingui();
   const state = useAgentThread(info.threadId);
   const client = getAgentThreadClient();
   const workspace = useBrain();
   const composerRef = useRef<ComposerMentionInputHandle>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const mountedRef = useRef(false);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
   const settingsTriggerRef = useRef<HTMLButtonElement>(null);
   const [imagePreview, setImagePreview] = useState<ImagePreview | null>(null);
   const [expandedToolRuns, setExpandedToolRuns] = useState<ReadonlySet<string>>(
@@ -606,15 +661,48 @@ export function ThreadView({
   const imagesAccepted = info.promptCapabilities?.image === true;
   const uploadsPending = pendingUploads.length > 0;
   const composerText = (): string => composerInstruction(composerRef.current);
-  const saveDraftSoon = useThreadDraftAutosave(info.threadId);
+  const saveDraftSoon = useThreadDraftAutosave(info.threadId, client);
+  const saveComposerDraftSoon = (
+    doc: JSONContent | null | undefined,
+    edit?: ComposerContentEdit,
+  ): void => {
+    if (doc == null) return;
+    saveDraftSoon(
+      { doc, passages: attachments.getAttachments().filter(isPassageAttachment) },
+      edit,
+    );
+  };
+  const saveDraftWithAttachments = useEffectEvent(() =>
+    saveComposerDraftSoon(composerRef.current?.getDoc()),
+  );
+  const savedPassages = useRef(passagesOf(pendingAttachments));
+  useEffect(() => {
+    const passages = passagesOf(pendingAttachments);
+    if (savedPassages.current === passages) return;
+    savedPassages.current = passages;
+    saveDraftWithAttachments();
+  }, [pendingAttachments]);
   const restoreStoredDraft = (): void => {
     const composer = composerRef.current;
-    if (composer === null || composerDocHasContent(composer.getDoc())) return;
+    if (
+      composer === null ||
+      composerDocHasContent(composer.getDoc()) ||
+      hasStagedStoredThreadDraft(info.threadId)
+    )
+      return;
     const stored = loadStoredThreadDraft(info.threadId);
-    if (stored !== null) composer.setDoc(stored);
+    if (stored === null) return;
+    composer.setDoc(stored.doc);
+    if (stored.passages.length > 0) attachments.appendParts(stored.passages);
   };
+  const uploads = useRef(new Set<Promise<void>>());
   const ingestFiles = async (files: readonly File[]): Promise<void> => {
-    if (window.okDesktop !== undefined || imagesAccepted) return attachments.ingestFiles(files);
+    const upload = (selected: readonly File[]) => {
+      const task = attachments.ingestFiles(selected);
+      uploads.current.add(task);
+      return task.finally(() => uploads.current.delete(task));
+    };
+    if (window.okDesktop !== undefined || imagesAccepted) return upload(files);
     const accepted = files.filter((file) => {
       if (!file.type.startsWith('image/')) return true;
       logAttachmentRejection('agent-chat', file, { kind: 'images-not-accepted' });
@@ -624,7 +712,7 @@ export function ThreadView({
       const agentName = agentDisplayName(info.agent.name);
       toast.show({ title: t`${agentName} doesn't accept image attachments.`, tone: 'error' });
     }
-    return attachments.ingestFiles(accepted);
+    return upload(accepted);
   };
   const followFile = useFollowFilePref();
   const chatWidth = useChatWidth();
@@ -639,16 +727,77 @@ export function ThreadView({
   const prevFollowingAgentRef = useRef(followingAgent);
 
   const readPendingAttachments = useEffectEvent(() => attachments.getAttachments());
-  const appendStagedAttachments = useEffectEvent((parts: readonly AttachmentPart[]) =>
-    attachments.appendParts(parts),
+  const appendStagedAttachments = useEffectEvent((content: ThreadDraftContent) =>
+    attachments.appendParts(content.attachments, content.images, content.refused),
   );
   const replacePendingAttachments = useEffectEvent((parts: readonly AttachmentPart[]) => {
     clearPendingAttachments();
     attachments.appendParts(parts);
   });
 
-  const [stagedSendRequests, setStagedSendRequests] = useState(0);
-  const handledSendRequests = useRef(0);
+  const [machineTelemetry] = useState(() => threadMachineTelemetry(info.threadId));
+  const {
+    state: composerSend,
+    send: sendComposer,
+    snapshot: currentComposerSend,
+  } = useThreadMachine(COMPOSER_SEND_MACHINE, machineTelemetry);
+  const [stagedSends, setStagedSends] = useState<readonly StagedSend[]>([]);
+  const sendingParts = useRef<readonly AttachmentPart[] | null>(null);
+  const heldSend = useRef<StagedSend | null>(null);
+  const stageSend = useEffectEvent(() => {
+    const sending = sendingParts.current;
+    const held = heldSend.current;
+    const current = attachments.getAttachments();
+    setStagedSends((queue) => {
+      if (sending === null && held === null && queue.length === 0)
+        return [{ kind: 'draft', parts: current }];
+      const assigned = new Set<AttachmentPart>(sending ?? []);
+      if (held !== null) for (const part of held.parts) assigned.add(part);
+      for (const entry of queue) for (const part of entry.parts) assigned.add(part);
+      return [...queue, { kind: 'parts', parts: current.filter((part) => !assigned.has(part)) }];
+    });
+  });
+  const holdsDetachedDraft = useEffectEvent(
+    () => client.getThread(info.threadId)?.detachedDraft === true,
+  );
+  const holdDetachedSend = useEffectEvent(() => {
+    heldSend.current = { kind: 'draft', parts: attachments.getAttachments() };
+    sendComposer({ kind: 'send-held' });
+    recordAgentSend({
+      composer: 'thread',
+      outcome: 'held',
+      status: info.status,
+      archived: info.archived === true,
+    });
+  });
+  const [removedOpenFilePath, setRemovedOpenFilePath] = useState<string | null>(null);
+  const readRemovedOpenFile = useEffectEvent(() => removedOpenFilePath);
+
+  const [restore, setRestore] = useState<DraftRecoveryProblem | 'retrying' | null>(null);
+  const restoreButton = useRef<HTMLButtonElement>(null);
+  const restoreMessage = useRef<HTMLSpanElement>(null);
+  const keepDraftButton = useRef<HTMLButtonElement>(null);
+  const focusRecoveryOnFailure = useRef(false);
+  const restoring = useRef(false);
+  const stillSelected = (part: AttachmentPart): boolean =>
+    attachments.getAttachments().includes(part) ||
+    (heldFirstMessage(info.threadId)?.message.attachments ?? []).includes(part);
+  const failedPartRemoved = (problem: DraftRecoveryProblem): boolean =>
+    typeof problem === 'object' &&
+    !(problem instanceof ThreadCreateError) &&
+    problem.name !== null &&
+    !stillSelected(problem.part);
+  const recoveryRetryable = (problem: DraftRecoveryProblem): boolean => {
+    if (problem instanceof ThreadCreateError) return problem.code !== 'unknown-agent';
+    return (
+      typeof problem === 'string' ||
+      !restageFailureNeedsNewChat(problem) ||
+      failedPartRemoved(problem)
+    );
+  };
+  const detachedDraftCanReopen = useEffectEvent(
+    () => restore === null || restore === 'retrying' || recoveryRetryable(restore),
+  );
 
   useEffect(() => {
     return registerThreadDraftReader(info.threadId, () => ({
@@ -666,14 +815,20 @@ export function ThreadView({
     const stopStagingContent = subscribeStagedThreadDraftContent(info.threadId, (content) => {
       const accepted =
         content.doc === undefined || (composerRef.current?.setDoc(content.doc) ?? false);
-      if (accepted && content.attachments.length > 0) {
-        appendStagedAttachments(content.attachments);
+      if (accepted && content.removedOpenFilePath !== undefined)
+        setRemovedOpenFilePath(content.removedOpenFilePath);
+      if (accepted && (content.attachments.length > 0 || (content.refused?.length ?? 0) > 0)) {
+        appendStagedAttachments(content);
       }
+      if (accepted) releaseHandedOverThreadDraft(info.threadId);
+      if (accepted && content.focusOnRestore && document.activeElement === document.body)
+        composerRef.current?.focus();
       return accepted;
     });
-    const stopSending = subscribeThreadDraftSend(info.threadId, () =>
-      setStagedSendRequests((count) => count + 1),
-    );
+    const stopSending = subscribeThreadDraftSend(info.threadId, () => {
+      if (!holdsDetachedDraft()) stageSend();
+      else if (detachedDraftCanReopen()) holdDetachedSend();
+    });
     return () => {
       stopSending();
       stopStagingContent();
@@ -693,11 +848,175 @@ export function ThreadView({
   const model = useAgentThreadModel(info.threadId);
   const status = info.status;
   const agentName = agentDisplayName(info.agent.name);
+  const failRecovery = (problem: DraftRecoveryProblem): void => {
+    const focused = document.activeElement;
+    if (
+      focused !== null &&
+      (focused === keepDraftButton.current ||
+        (focused === restoreButton.current && !recoveryRetryable(problem)))
+    )
+      focusRecoveryOnFailure.current = true;
+    if (currentComposerSend().heldUntilReady) {
+      heldSend.current = null;
+      sendComposer({ kind: 'hold-released' });
+      recordAgentSend({
+        composer: 'thread',
+        outcome: 'hold-dropped',
+        status,
+        archived: info.archived === true,
+      });
+    }
+    setRestore(problem);
+  };
+  useLayoutEffect(() => {
+    if (restore === null || restore === 'retrying' || !focusRecoveryOnFailure.current) return;
+    focusRecoveryOnFailure.current = false;
+    (restoreButton.current ?? restoreMessage.current)?.focus();
+  }, [restore]);
+  const paneOwnsFocus = (): boolean => {
+    const root = rootRef.current;
+    const focused = document.activeElement;
+    if (root === null || focused === null) return false;
+    return (root.closest('[role="tabpanel"]') ?? root).contains(focused);
+  };
+  const recoverDraft = useEffectEvent(async () => {
+    if (restoring.current || !state?.detachedDraft) return;
+    restoring.current = true;
+    const scope = getBrainScopeSignal();
+    const { threadId } = info;
+    const sourceDraftId = () => info.attachmentDraftId ?? attachments.stagedDraftId();
+    const stillWanted = () => !scope.aborted && client.getThread(threadId) === state;
+    const bridge = window.okDesktop?.chatAttachments;
+    const separator = window.okDesktop?.platform === 'win32' ? '\\' : '/';
+    let first: readonly AttachmentPart[];
+    let draft: readonly AttachmentPart[];
+    let selected: AttachmentPart[];
+    let prepared: RestagedAttachments;
+    for (;;) {
+      first = heldFirstMessage(threadId)?.message.attachments ?? [];
+      draft = attachments.getAttachments();
+      selected = [...first, ...draft];
+      prepared = await restageAttachments(selected, sourceDraftId(), bridge, separator);
+      if (!stillWanted() || prepared.kind !== 'failed' || !failedPartRemoved(prepared)) break;
+    }
+    const discard = () => {
+      if (!scope.aborted && prepared.kind === 'restaged')
+        void bridge
+          ?.dispatch({ kind: 'discard', draftId: prepared.attachmentDraftId })
+          .catch(() => null);
+    };
+    if (!stillWanted()) {
+      discard();
+      return;
+    }
+    if (prepared.kind === 'failed') {
+      restoring.current = false;
+      failRecovery(prepared);
+      return;
+    }
+    const created = await client
+      .createDraftReplacement(
+        info,
+        prepared.kind === 'restaged' ? prepared.attachmentDraftId : undefined,
+        stillWanted,
+        scope,
+      )
+      .catch((error: unknown) => {
+        discard();
+        restoring.current = false;
+        if (!stillWanted()) return null;
+        if (error instanceof ThreadCreateError && error.correlated) failRecovery(error);
+        else if (error instanceof ThreadAttachmentsUnavailableError)
+          failRecovery({ kind: 'failed', name: null, reason: 'unavailable' });
+        else if (
+          error instanceof ThreadChannelUnavailableError &&
+          error.code === 'channel-unavailable'
+        )
+          failRecovery('disconnected');
+        else failRecovery('unconfirmed');
+        return null;
+      });
+    if (created === null) return;
+    const parts = prepared.kind === 'kept' ? selected : prepared.attachments;
+    const copies = new Map(draft.map((part, index) => [part, parts[first.length + index]]));
+    let problem: DraftRecoveryProblem = 'unavailable';
+    while (stillWanted() && client.isUsableReplacement(created.threadId)) {
+      if (uploads.current.size > 0) {
+        await Promise.all(uploads.current);
+        continue;
+      }
+      const current = attachments.getAttachments();
+      const added = current.filter((part) => !copies.has(part));
+      if (added.length === 0) {
+        const doc = composerRef.current?.getDoc() ?? undefined;
+        const place = threadDraftPlace(created.threadId);
+        const kept =
+          place !== null && keepHandedOverThreadDraft(place, { doc, attachments: current });
+        stageThreadDraftContent(created.threadId, {
+          ...(kept ? { storedAsDraft: true } : {}),
+          doc,
+          removedOpenFilePath: readRemovedOpenFile(),
+          focusOnRestore: paneOwnsFocus(),
+          images: attachments.draftImages(),
+          attachments: current.map((part) => copies.get(part) ?? part),
+          refused: attachments.getRefused(),
+        });
+        moveUnsentFirstMessage(threadId, created.threadId, parts.slice(0, first.length));
+        client.replaceDraftTab(info, created);
+        if (currentComposerSend().heldUntilReady) requestThreadDraftSend(created.threadId);
+        return;
+      }
+      const extra = await restageAttachments(added, sourceDraftId(), bridge, separator, {
+        draftId: created.attachmentDraftId,
+      });
+      if (extra.kind === 'failed') {
+        const live = attachments.getAttachments();
+        if (added.some((part) => !live.includes(part))) continue;
+        problem = extra;
+        break;
+      }
+      const copied = extra.kind === 'kept' ? added : extra.attachments;
+      for (const [index, part] of copied.entries()) copies.set(added[index], part);
+    }
+    client.abandonDraftReplacement(created.threadId);
+    restoring.current = false;
+    if (stillWanted()) failRecovery(problem);
+  });
+
+  const detached = state?.detachedDraft === true;
+  const retryingDraft = restore === 'retrying';
+  const shouldRecover = detached && (restore === null || retryingDraft);
+  useEffect(() => {
+    if (shouldRecover) void recoverDraft();
+  }, [shouldRecover]);
+
+  function recoveryMessage(problem: DraftRecoveryProblem): string {
+    if (problem === 'disconnected') return threadChannelUnavailableCopy();
+    if (problem === 'unconfirmed')
+      return t`Couldn't confirm that the chat reopened. Check Chat history before trying again.`;
+    if (problem === 'unavailable' || failedPartRemoved(problem))
+      return t`Couldn't reopen the chat. Your draft was kept. Try again.`;
+    if (!(problem instanceof ThreadCreateError))
+      return restageFailureCopy(
+        problem,
+        i18n,
+        problem.name !== null && attachments.getAttachments().includes(problem.part)
+          ? 'in-input'
+          : 'held',
+      );
+    if (problem.installReason !== null)
+      return threadInstallFailureCopy(problem.installReason, agentName);
+    if (problem.code === 'capacity')
+      return t`Couldn't reopen the chat. Close another chat or try again later.`;
+    if (problem.code === 'unknown-agent')
+      return t`${agentName} is unavailable. Copy your draft into a new chat with another agent.`;
+    return t`Couldn't reopen the chat. Your draft was kept. Try again.`;
+  }
+
   const archived = info.archived === true;
   const turnActive = model?.turnActive === true && !archived;
   const lastTurn = model?.turns.at(-1);
   const thinkingLine = useThinkingLine(turnActive);
-  const [machineTelemetry] = useState(() => threadMachineTelemetry(info.threadId));
   const { state: recovery, send: sendRecovery } = useThreadMachine(
     THREAD_RECOVERY_MACHINE,
     machineTelemetry,
@@ -803,10 +1122,13 @@ export function ThreadView({
   const systemProvider = documentContext?.systemProvider ?? null;
   const activePath = documentContext?.activePath ?? null;
   const activeTarget = documentContext?.activeTarget ?? null;
-  const [removedOpenFilePath, setRemovedOpenFilePath] = useState<string | null>(null);
-  const openDocExt = useListedDocExt(openFilePath(activeTarget));
+  const activePathForContext = openFilePath(activeTarget);
+  const openDocExt = useListedDocExt(activePathForContext);
   const currentOpenFile = openFileAttachment(activeTarget, openDocExt);
-  if (removedOpenFilePath !== null && currentOpenFile?.path !== removedOpenFilePath) {
+  if (
+    removedOpenFilePath !== null &&
+    (currentOpenFile?.path ?? activePathForContext) !== removedOpenFilePath
+  ) {
     setRemovedOpenFilePath(null);
   }
   const hostDeliversOpenFile = useAgentThreadDeliversOpenFile();
@@ -882,6 +1204,8 @@ export function ThreadView({
     const doc = JSON.stringify(composerRef.current?.getDoc());
     const draftKey = JSON.stringify([doc, attachments.getAttachments()]);
     if (sendComposer({ kind: 'draft-submitted', draftKey, via: 'steer' }) === null) return;
+    const scope = getBrainScopeSignal();
+    const leaves = getBrainScopeLeaveCount();
     const operation = async () => {
       const text = composerText();
       const content = composerRef.current?.getContent();
@@ -891,6 +1215,13 @@ export function ThreadView({
           ? pendingAttachments
           : await attachments.prepareToSend();
       if (ready === null) return;
+      if (
+        scope.aborted ||
+        !mountedRef.current ||
+        leaves !== getBrainScopeLeaveCount() ||
+        brainScopeLeaving()
+      )
+        return;
       const parts = [...(content?.attachments ?? []), ...ready];
       if (text === '' && parts.length === 0) return;
       sendComposer({ kind: 'draft-dispatched', draftKey });
@@ -986,11 +1317,6 @@ export function ThreadView({
     if (!next) stopFollowingAgent(threadAgentSessionId(info.threadId));
   };
 
-  const {
-    state: composerSend,
-    send: sendComposer,
-    snapshot: currentComposerSend,
-  } = useThreadMachine(COMPOSER_SEND_MACHINE, machineTelemetry);
   const showSubmissionPending = composerSendBusy(composerSend);
   const agentStarting = !archived && (status === 'installing' || status === 'spawning');
   const canHoldUntilReady = agentStarting && !composerSend.heldUntilReady;
@@ -1171,35 +1497,61 @@ export function ThreadView({
     return launched.kind === 'started';
   };
 
-  const submit = async (): Promise<void> => {
+  const submitDraft = async (
+    holdUntilReady: boolean,
+    only?: readonly AttachmentPart[],
+    exclude?: readonly AttachmentPart[],
+  ): Promise<void> => {
     const record = (outcome: AgentSendOutcome): void =>
       recordAgentSend({ composer: 'thread', outcome, status, archived });
-    if (uploadsPending) return record('uploads-pending');
-    if (!(canPrompt || canQueue) && agentStarting) {
-      const content = composerRef.current?.getContent();
-      const hasDraft =
-        composerText() !== '' ||
-        (content?.attachments.length ?? 0) > 0 ||
-        attachments.getAttachments().length > 0;
-      if (hasDraft) sendComposer({ kind: 'send-held' });
+    if (uploadsPending && only === undefined) return record('uploads-pending');
+    const text = only === undefined ? composerText() : '';
+    const content = only === undefined ? composerRef.current?.getContent() : undefined;
+    const excluded = exclude === undefined || exclude.length === 0 ? null : new Set(exclude);
+    const selected =
+      only === undefined
+        ? excluded === null
+          ? attachments.getAttachments()
+          : attachments.getAttachments().filter((part) => !excluded.has(part))
+        : attachments.stillSelectedOf(only);
+    if (!(canPrompt || canQueue) && holdUntilReady) {
+      const hasDraft = text !== '' || (content?.attachments.length ?? 0) > 0 || selected.length > 0;
+      if (hasDraft) {
+        heldSend.current =
+          only === undefined
+            ? { kind: 'draft', parts: selected }
+            : { kind: 'parts', parts: selected };
+        sendComposer({ kind: 'send-held' });
+      }
       return record(hasDraft ? 'held' : 'empty');
     }
-    const doc = JSON.stringify(composerRef.current?.getDoc());
-    const draftKey = JSON.stringify([doc, attachments.getAttachments()]);
+    const doc = only === undefined ? JSON.stringify(composerRef.current?.getDoc()) : null;
+    const draftKey = JSON.stringify([doc, selected]);
     if (sendComposer({ kind: 'draft-submitted', draftKey, via: 'send' }) === null)
       return record('duplicate');
+    sendingParts.current = selected;
+    const scope = getBrainScopeSignal();
+    const leaves = getBrainScopeLeaveCount();
     const operation = async (): Promise<AgentSendOutcome> => {
-      const text = composerText();
-      const content = composerRef.current?.getContent();
+      const folderReading = attachments.folderReading();
+      if (folderReading !== null) await folderReading;
       const ready =
         window.okDesktop?.chatAttachments === undefined &&
         window.okDesktop?.project?.checkTargetExists === undefined
-          ? pendingAttachments
-          : await attachments.prepareToSend();
+          ? attachments.stillSelectedOf(selected)
+          : await attachments.prepareToSend(selected);
       if (ready === null) return 'attachments-failed';
+      if (
+        scope.aborted ||
+        !mountedRef.current ||
+        leaves !== getBrainScopeLeaveCount() ||
+        brainScopeLeaving()
+      )
+        return 'not-sent';
       const parts = [...(content?.attachments ?? []), ...ready];
       if (!(canPrompt || canQueue)) return 'unavailable';
       if (text === '' && parts.length === 0) return 'empty';
+      if (only === undefined) heldSend.current = null;
       sendComposer({ kind: 'draft-dispatched', draftKey });
       if (
         !(await sendText(text, text, withOpenFile(parts, openFile), {
@@ -1208,12 +1560,15 @@ export function ThreadView({
       )
         return 'not-sent';
       recordOnboardingUsedAgents();
-      if (
-        isLatestDispatch(currentComposerSend(), draftKey) &&
-        doc === JSON.stringify(composerRef.current?.getDoc())
-      ) {
-        composerRef.current?.clear();
+      if (only !== undefined) attachments.clearSent(only);
+      else {
         attachments.clearSent(ready);
+        if (
+          isLatestDispatch(currentComposerSend(), draftKey) &&
+          doc === JSON.stringify(composerRef.current?.getDoc())
+        ) {
+          composerRef.current?.clear();
+        }
       }
       return 'sent';
     };
@@ -1222,40 +1577,85 @@ export function ThreadView({
         record('failed');
         throw error;
       })
-      .finally(() => sendComposer({ kind: 'draft-settled', draftKey }));
+      .finally(() => {
+        sendingParts.current = null;
+        sendComposer({ kind: 'draft-settled', draftKey });
+      });
   };
 
-  const sendHeldDraft = useEffectEvent(() => {
-    void submit();
+  const submit = (): Promise<void> => submitDraft(agentStarting);
+  const sendHeldDraft = useEffectEvent((held: StagedSend | null) => {
+    if (held?.kind === 'parts') {
+      void submitDraft(agentStarting, held.parts);
+      return;
+    }
+    const reserved = stagedSends.flatMap((entry) => entry.parts);
+    void submitDraft(agentStarting, undefined, reserved.length > 0 ? reserved : undefined);
   });
-  useEffect(() => {
-    if (stagedSendRequests === handledSendRequests.current) return;
-    handledSendRequests.current = stagedSendRequests;
-    sendHeldDraft();
-  }, [stagedSendRequests]);
+  const sendRequestedDraft = useEffectEvent((request: StagedSend) => {
+    void submitDraft(
+      agentStarting || awaitingSignIn,
+      request.kind === 'parts' ? request.parts : undefined,
+    );
+  });
+  const sendInFlight = composerSend.inFlight.some((entry) => entry.via === 'send');
   const heldUntilReady = composerSend.heldUntilReady;
   useEffect(() => {
-    if (!heldUntilReady) return;
+    const [next] = stagedSends;
+    if (next === undefined || sendInFlight || heldUntilReady) return;
+    setStagedSends((queue) => queue.slice(1));
+    sendRequestedDraft(next);
+  }, [stagedSends, sendInFlight, heldUntilReady]);
+  const movingToAnotherAgent =
+    use(ThreadAgentChoiceContext)?.switchingThreads.has(info.threadId) === true;
+  useEffect(() => {
+    if (!heldUntilReady) {
+      heldSend.current = null;
+      return;
+    }
     if (canPrompt || canQueue) {
-      if (uploadsPending) return;
+      if (uploadsPending || movingToAnotherAgent) return;
+      const held = heldSend.current;
+      heldSend.current = null;
       sendComposer({ kind: 'hold-released' });
-      sendHeldDraft();
-    } else if (archived || status === 'error' || status === 'exited') {
+      sendHeldDraft(held);
+    } else if (!detached && (archived || status === 'error' || status === 'exited')) {
+      heldSend.current = null;
       sendComposer({ kind: 'hold-released' });
       recordAgentSend({ composer: 'thread', outcome: 'hold-dropped', status, archived });
     }
-  }, [heldUntilReady, canPrompt, canQueue, archived, status, uploadsPending, sendComposer]);
+  }, [
+    heldUntilReady,
+    canPrompt,
+    canQueue,
+    archived,
+    detached,
+    status,
+    uploadsPending,
+    movingToAnotherAgent,
+    sendComposer,
+  ]);
 
   const retryThread = (): void => {
     const retrying = sendRecovery({ kind: 'retry-requested' });
     if (retrying?.kind !== 'retrying') return;
     const { attempt } = retrying;
+    const scope = getBrainScopeSignal();
+    const leaves = getBrainScopeLeaveCount();
     const stranded =
       awaitingSignIn && model !== null ? strandedMessageBeforeSignIn(model.items) : null;
     void client.retryThread(info.threadId).then(
       (next) => {
         sendRecovery({ kind: 'retry-settled', attempt });
-        if (stranded === null || next.status !== 'ready') return;
+        if (
+          stranded === null ||
+          next.status !== 'ready' ||
+          scope.aborted ||
+          !mountedRef.current ||
+          leaves !== getBrainScopeLeaveCount() ||
+          brainScopeLeaving()
+        )
+          return;
         void sendText(stranded.sentText ?? stranded.text, stranded.text, stranded.attachments, {
           ...(stranded.sentText === undefined ? {} : { shownAs: stranded.text }),
           resendOfSeq: stranded.seq,
@@ -1545,6 +1945,7 @@ export function ThreadView({
         <div // oxlint-disable-line jsx-a11y/no-static-element-interactions -- drop-target — keyboard/AT users have the + picker button in the composer; drop is a pointer-only affordance.
           className="relative flex min-h-0 flex-1 flex-col text-(--ok-agent-thread-text)"
           style={{ '--ok-chat-column': CHAT_WIDTHS[chatWidth].maxWidth } as CSSProperties}
+          ref={rootRef}
           data-agent-thread-root=""
           data-thread-recovery-state={recovery.kind}
           data-thread-turn-request-state={turnRequest.kind}
@@ -1845,11 +2246,14 @@ export function ThreadView({
                     <Spinner className="size-3.5 shrink-0" aria-hidden="true" />
                     <span className="flex-1">{t`Sends when ${agentName} is ready`}</span>
                     <Button
+                      ref={keepDraftButton}
                       type="button"
                       size="sm"
                       variant="ghost"
                       className="h-6 shrink-0 text-xs"
                       onClick={() => {
+                        heldSend.current = null;
+                        setStagedSends([]);
                         sendComposer({ kind: 'hold-released' });
                         recordAgentSend({
                           composer: 'thread',
@@ -2008,6 +2412,32 @@ export function ThreadView({
                   </Button>
                 </div>
               ) : null}
+              {detached && restore !== null ? (
+                <div className="flex items-center gap-2 px-3 py-1.5 text-xs">
+                  <span>
+                    <span role="status" data-testid="agent-thread-draft-recovery-status">
+                      {retryingDraft ? t`Retrying…` : ''}
+                    </span>
+                    <span ref={restoreMessage} role="alert" tabIndex={-1}>
+                      {retryingDraft ? '' : recoveryMessage(restore)}
+                    </span>
+                  </span>
+                  {retryingDraft || recoveryRetryable(restore) ? (
+                    <Button
+                      ref={restoreButton}
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={retryingDraft}
+                      focusableWhenDisabled
+                      aria-busy={retryingDraft}
+                      onClick={() => setRestore('retrying')}
+                    >
+                      {t`Try again`}
+                    </Button>
+                  ) : null}
+                </div>
+              ) : null}
               <ThreadComposer
                 info={info}
                 composerRef={composerRef}
@@ -2018,7 +2448,7 @@ export function ThreadView({
                   flushStagedThreadDraftContent(info.threadId);
                   restoreStoredDraft();
                 }}
-                onComposerContentChange={saveDraftSoon}
+                onComposerContentChange={saveComposerDraftSoon}
                 mentionRecency={mentionRecency}
                 onSubmit={submit}
                 submissionBusy={showSubmissionPending}
@@ -3024,7 +3454,11 @@ function ThreadNotice({
       data-notice-attempts={item.attempts}
     >
       {failure === null ? (
-        item.text
+        item.refusedPath === undefined ? (
+          item.text
+        ) : (
+          renderLocalizedMessage(SKIPPED_ATTACHMENT, { path: renderFilePath(item.refusedPath) })
+        )
       ) : (
         <>
           <p>
@@ -4816,7 +5250,7 @@ function ThreadComposer({
   settingsTriggerRef: RefObject<HTMLButtonElement | null>;
   composerDisabled: boolean;
   onComposerReady: () => void;
-  onComposerContentChange: (doc: JSONContent) => void;
+  onComposerContentChange: (doc: JSONContent, edit?: ComposerContentEdit) => void;
   mentionRecency: MentionRecency;
   onSubmit: () => void;
   submissionBusy: boolean;
@@ -4981,7 +5415,7 @@ function ThreadComposer({
           <div className="relative">
             <Composer.Input
               onReady={onComposerReady}
-              onContentChange={onComposerContentChange}
+              onContentTransaction={onComposerContentChange}
               ariaLabel={t`Message ${agentName}`}
               ariaDescribedBy={placeholderRotating ? composerHintId : undefined}
               onEmptyChange={setIsEmpty}

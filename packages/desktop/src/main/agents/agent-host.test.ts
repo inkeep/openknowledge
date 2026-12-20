@@ -1,4 +1,5 @@
 import { PassThrough } from 'node:stream';
+import { setImmediate } from 'node:timers/promises';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import {
   type AgentBrain,
@@ -8,32 +9,42 @@ import {
   mintTerminalSessionId,
 } from '../../shared/agent-host.ts';
 import {
+  AGENT_HOST_REPLY_TIMEOUT_MS,
   type AgentHostChild,
-  CATALOG_READ_TIMEOUT_MS,
   createAgentHost,
   forwardAgentHostOutput,
 } from './agent-host.ts';
-import { TERMINAL_FOLDER_TIMEOUT_MS } from './terminal-folder-requests.ts';
+import { TERMINAL_FOLDER_TIMEOUT_MS } from './agent-host-requests.ts';
 
-function fakeChild() {
+function fakeChild(acknowledge = true) {
   const listeners: {
     message: ((m: AgentHostOutgoing) => void)[];
     exit: ((code: number) => void)[];
+    spawn: (() => void)[];
   } = {
     message: [],
     exit: [],
+    spawn: [],
   };
   const sent: AgentHostIncoming[] = [];
   const child: AgentHostChild = {
-    on(event: 'message' | 'exit', listener: never) {
+    on(event: 'message' | 'exit' | 'spawn', listener: never) {
       (listeners[event] as unknown[]).push(listener);
     },
-    postMessage: (message) => sent.push(message),
+    postMessage: (message) => {
+      sent.push(message);
+      if (acknowledge && message.type === 'register')
+        for (const listener of listeners.message)
+          listener({ type: 'registered', requestId: message.requestId });
+    },
     kill: () => true,
   };
   return {
     child,
     sent,
+    spawn: () => {
+      for (const listener of listeners.spawn) listener();
+    },
     ready: () => {
       for (const l of listeners.message)
         l({ type: 'ready', url: 'http://127.0.0.1:4000', token: 't' });
@@ -44,9 +55,7 @@ function fakeChild() {
     chats: (chats: Extract<AgentHostOutgoing, { type: 'chats' }>['chats']) => {
       for (const l of listeners.message) l({ type: 'chats', chats });
     },
-    answer: (
-      message: Extract<AgentHostOutgoing, { type: 'terminal-folder' | 'terminal-folder-failed' }>,
-    ) => {
+    answer: (message: AgentHostOutgoing) => {
       for (const l of listeners.message) l(message);
     },
     exit: (code = 0) => {
@@ -55,10 +64,12 @@ function fakeChild() {
   };
 }
 
-const brain = {
+const brain: AgentBrain = {
   key: 'projects/notes',
   workDir: '/w',
   stateDir: '/s',
+  note: '',
+  scratchNote: '',
   scratchWorkbench: false,
   cli: {
     command: 'open-knowledge-cloud',
@@ -82,6 +93,49 @@ function recordingLog() {
 }
 
 describe('createAgentHost', () => {
+  test('each folder refresh waits for its own registration and fails if the host exits first', async () => {
+    const fake = fakeChild(false);
+    const host = createAgentHost({ fork: () => fake.child, log: recordingLog().log });
+    host.warm();
+    fake.ready();
+    const completed: string[] = [];
+    const first = host.refreshBrainIfRunning(() => brain).then(() => completed.push('first'));
+    const second = host
+      .refreshBrainIfRunning(() => ({ ...brain, workDir: '/moved' }))
+      .then(() => completed.push('second'));
+    await vi.waitFor(() => expect(fake.sent).toHaveLength(2));
+    expect(completed).toEqual([]);
+    const [earlier, later] = fake.sent.filter((message) => message.type === 'register');
+    fake.answer({ type: 'registered', requestId: earlier.requestId });
+    await first;
+    expect(completed).toEqual(['first']);
+    expect(later.project.workDir).toBe('/moved');
+    fake.exit(9);
+    await expect(second).rejects.toThrow('exited with code 9');
+  });
+
+  test('an endpoint waits for its matching registration reply', async () => {
+    const fake = fakeChild(false);
+    const host = createAgentHost({ fork: () => fake.child, log: recordingLog().log });
+    const endpoints: string[] = [];
+    const pending = host.endpointFor(brain).then(({ threadUrl }) => endpoints.push(threadUrl));
+    fake.ready();
+    await setImmediate();
+    const [registration] = fake.sent.filter((message) => message.type === 'register');
+    expect(registration.type).toBe('register');
+    fake.answer({ type: 'registered', requestId: registration.requestId + 1 });
+    await setImmediate();
+    try {
+      expect(endpoints).toEqual([]);
+    } finally {
+      fake.answer({ type: 'registered', requestId: registration.requestId });
+      await pending;
+    }
+    expect(endpoints).toEqual([
+      'ws://127.0.0.1:4000/collab/thread?project=projects%2Fnotes&token=t',
+    ]);
+  });
+
   test('reports each thread the host starts, by brain', async () => {
     const fake = fakeChild();
     const started: string[] = [];
@@ -116,7 +170,107 @@ describe('createAgentHost', () => {
     });
     await host.endpointFor({ ...brain, key: 'projects/other' });
     expect(forks).toBe(1);
-    expect(fake.sent.map((m) => m.project.key)).toEqual(['projects/notes', 'projects/other']);
+    expect(fake.sent.map((m) => m.type === 'register' && m.project.key)).toEqual([
+      'projects/notes',
+      'projects/other',
+    ]);
+  });
+
+  test('an endpoint that times out before it spawns stops on spawn and yields only on exit', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const first = fakeChild();
+    const next = fakeChild();
+    const kill = vi.fn(() => true).mockReturnValueOnce(false);
+    first.child.kill = kill;
+    const fork = vi.fn(() => next.child).mockReturnValueOnce(first.child);
+    const host = createAgentHost({ fork, log: recordingLog().log });
+    const expired = expect(host.endpointFor(brain)).rejects.toThrow('in time');
+    await vi.advanceTimersByTimeAsync(AGENT_HOST_REPLY_TIMEOUT_MS);
+    await expired;
+    expect(first.sent).toEqual([{ type: 'shutdown' }]);
+    await vi.advanceTimersByTimeAsync(4_999);
+    expect(kill).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(kill).toHaveBeenCalledOnce();
+    first.spawn();
+    expect(kill).toHaveBeenCalledTimes(2);
+    let current = brain;
+    const replacement = host.endpointFor(brain, () => current);
+    current = { ...brain, workDir: '/moved' };
+    first.ready();
+    await setImmediate();
+    expect(first.sent).toEqual([{ type: 'shutdown' }]);
+    expect(fork).toHaveBeenCalledOnce();
+    first.exit();
+    await setImmediate();
+    next.ready();
+    await expect(replacement).resolves.toMatchObject({ token: 't' });
+    expect(next.sent).toMatchObject([{ type: 'register', project: { workDir: '/moved' } }]);
+  });
+
+  test('a late exit prompts another endpoint lookup after the first wait expired', async ({
+    onTestFinished,
+  }) => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const first = fakeChild();
+    const next = fakeChild();
+    const fork = vi.fn(() => next.child).mockReturnValueOnce(first.child);
+    const stopped = vi.fn();
+    const host = createAgentHost({ fork, onStopped: stopped, log: recordingLog().log });
+    const endpoint = host.endpointFor(brain);
+    first.ready();
+    await endpoint;
+    host.stop();
+    expect(stopped).toHaveBeenCalledOnce();
+    const retry = expect(host.endpointFor(brain)).rejects.toThrow('did not exit in time');
+    await vi.advanceTimersByTimeAsync(AGENT_HOST_REPLY_TIMEOUT_MS);
+    await retry;
+    expect(fork).toHaveBeenCalledOnce();
+    first.exit();
+    expect(stopped).toHaveBeenCalledTimes(2);
+    const recovered = host.endpointFor(brain);
+    next.ready();
+    await expect(recovered).resolves.toMatchObject({ token: 't' });
+    expect(fork).toHaveBeenCalledTimes(2);
+  });
+
+  test('rapid exits after registration stop automatic forks until the cooldown ends', async ({
+    onTestFinished,
+  }) => {
+    vi.useFakeTimers({ toFake: ['performance', 'setTimeout', 'clearTimeout'] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const children = Array.from({ length: 4 }, () => fakeChild());
+    let forks = 0;
+    const stopped = vi.fn();
+    const host = createAgentHost({
+      fork: () => children[forks++].child,
+      onStopped: stopped,
+      log: recordingLog().log,
+    });
+    for (const child of children.slice(0, 3)) {
+      const endpoint = host.endpointFor(brain);
+      child.ready();
+      await endpoint;
+      child.exit(1);
+    }
+    expect(stopped).toHaveBeenCalledTimes(3);
+    host.warm();
+    expect(forks).toBe(3);
+    await expect(host.endpointFor(brain)).rejects.toThrow('repeatedly');
+    expect(forks).toBe(3);
+    await vi.advanceTimersByTimeAsync(15_000);
+    const recovered = host.endpointFor(brain);
+    children[3].ready();
+    await expect(recovered).resolves.toMatchObject({ token: 't' });
+    expect(forks).toBe(4);
   });
 
   test('starts a new host after the old one exits', async () => {
@@ -144,8 +298,10 @@ describe('createAgentHost', () => {
   test('a host that exits withdraws the chats it reported, so a replacement with no chats leaves none live', async () => {
     const first = fakeChild();
     const reports: (readonly unknown[])[] = [];
+    const stopped = vi.fn();
     const host = createAgentHost({
       fork: () => first.child,
+      onStopped: stopped,
       onChats: (chats) => reports.push(chats),
       log: recordingLog().log,
     });
@@ -165,6 +321,7 @@ describe('createAgentHost', () => {
     ]);
     first.exit(1);
     expect(reports.at(-1)).toEqual([]);
+    expect(stopped).toHaveBeenCalledOnce();
   });
 
   test("a host warmed while the window's brain is still being looked up has started, and the request after the lookup uses it", async () => {
@@ -185,7 +342,9 @@ describe('createAgentHost', () => {
     fake.ready();
     expect(await endpoint).toMatchObject({ apiBase: 'http://127.0.0.1:4000' });
     expect(forks).toBe(1);
-    expect(fake.sent).toEqual([{ type: 'register', project: brain }]);
+    expect(fake.sent).toEqual([
+      { type: 'register', requestId: expect.any(Number), project: brain },
+    ]);
   });
 
   test('warming and endpoint requests that overlap start one host and every request gets its endpoint', async () => {
@@ -353,7 +512,7 @@ describe('the agent catalog read in the main process', () => {
     try {
       const silent = createAgentHost({ fork: () => fakeChild().child, log: recordingLog().log });
       const neverReady = expect(silent.catalog()).rejects.toThrow('did not answer in time');
-      await vi.advanceTimersByTimeAsync(CATALOG_READ_TIMEOUT_MS);
+      await vi.advanceTimersByTimeAsync(AGENT_HOST_REPLY_TIMEOUT_MS);
       await neverReady;
 
       const fake = fakeChild();
@@ -370,7 +529,7 @@ describe('the agent catalog read in the main process', () => {
       });
       const neverAnswers = expect(stalled.catalog()).rejects.toThrow('did not answer in time');
       fake.ready();
-      await vi.advanceTimersByTimeAsync(CATALOG_READ_TIMEOUT_MS);
+      await vi.advanceTimersByTimeAsync(AGENT_HOST_REPLY_TIMEOUT_MS);
       await neverAnswers;
       expect(aborted).toBe(true);
     } finally {
@@ -399,7 +558,7 @@ describe('the agent catalog read in the main process', () => {
 
     const failed = expect(host.catalog()).rejects.toThrow('exited with code 1');
     first.exit(1);
-    await vi.advanceTimersByTimeAsync(CATALOG_READ_TIMEOUT_MS);
+    await vi.advanceTimersByTimeAsync(AGENT_HOST_REPLY_TIMEOUT_MS);
     await failed;
 
     const next = host.catalog();

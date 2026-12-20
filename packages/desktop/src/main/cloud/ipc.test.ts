@@ -14,8 +14,12 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative, sep } from 'node:path';
+import { setImmediate } from 'node:timers/promises';
 import { cloudBrainBaseUrl } from '@inkeep/openknowledge-core/cloud-brain-url';
-import type { BackgroundHostStatus } from '@inkeep/openknowledge-core/desktop-bridge';
+import type {
+  BackgroundHostStatus,
+  CloudFolderState,
+} from '@inkeep/openknowledge-core/desktop-bridge';
 import { CloudBrainIdentitySchema } from '@inkeep/openknowledge-core/names';
 import { serveMethodRelay } from '@inkeep/openknowledge-core/server';
 import type { WindowView } from '@inkeep/openknowledge-core/shell-bridge';
@@ -31,6 +35,8 @@ import { runningAsRoot } from '../../../../../test-support/capabilities.test-hel
 import { restrictFilePermissions } from '../../../../../test-support/file-permissions.test-helper.ts';
 import type { CloudSignOutPending } from '../../shared/bridge-contract.ts';
 import type { CloudDispatchRequest, CloudDispatchResult } from '../../shared/ipc-channels.ts';
+import { agentBrainFor } from '../agents/agent-brain.ts';
+import { AGENT_HOST_REPLY_TIMEOUT_MS, createAgentHost } from '../agents/agent-host.ts';
 import type { AppWindowId } from '../app-windows/registry.ts';
 import { openAssetSafely } from '../asset-allowlist.ts';
 import type { LocalEndpointRead as HostEndpointRead } from '../background/client/host-client.ts';
@@ -176,6 +182,7 @@ function spec(brainName: string): CloudWindowSpec {
 
 interface Rig {
   calls: string[];
+  refreshAgentBrain: ReturnType<typeof vi.fn<(brainUrl: string) => Promise<void>>>;
   pending: { value: CloudSignOutPending };
   runtime: CloudWindowLookup;
   folderBindings: FolderBindingManager;
@@ -354,10 +361,13 @@ function makeRig(
     server: ACCOUNT.origin,
     brainId: BRAIN_ID,
   });
+  const refreshAgentBrain = vi.fn(async (_brainUrl: string) => {});
   const teardown = registerCloudIpc(runtime, {
+    refreshAgentBrain,
     shownCloudBrain: (id) =>
       id === CLOUD_WINDOW ? { brain, reportedAccountId: 'acct_one', name: brainName } : null,
     signedInAccountOn: () => 'acct_one',
+    folderAssets: { relay: { forget: () => {} }, drops: { forget: () => {} } },
     broadcastFolderState: (event) => broadcasts.push(event),
     folderBindings,
     assetWriter,
@@ -427,6 +437,7 @@ function makeRig(
 
   return {
     calls,
+    refreshAgentBrain,
     pending,
     runtime,
     folderBindings,
@@ -463,6 +474,165 @@ describe('projectDisplayName', () => {
 });
 
 describe('ok:cloud:dispatch folder kinds', () => {
+  const changes = [
+    { kind: 'bind-folder', brainUrl: BRAIN },
+    { kind: 'folder-change', brainUrl: BRAIN },
+    { kind: 'unbind-folder', brainUrl: BRAIN },
+    { kind: 'folder-remove', brainUrl: BRAIN, confirmedFolder: '/chosen' },
+  ] as const;
+
+  test.each(changes)(
+    '$kind waits for the chat folder before reporting success',
+    async (request) => {
+      const rig = makeRig();
+      const registration = Promise.withResolvers<void>();
+      rig.refreshAgentBrain.mockImplementationOnce((url) => {
+        rig.calls.push(`refresh:${url}`);
+        return registration.promise;
+      });
+      const result = rig.dispatch(request).then((answer) => {
+        rig.calls.push('answered');
+        return answer;
+      });
+      try {
+        await setImmediate();
+        expect(rig.calls).toEqual([expect.any(String), `refresh:${BRAIN}`]);
+      } finally {
+        registration.resolve();
+      }
+      await expect(result).resolves.toMatchObject({ kind: request.kind, result: { ok: true } });
+    },
+  );
+
+  test.for(changes)(
+    '$kind keeps the committed result and retires a stalled host',
+    async (request, { onTestFinished }) => {
+      const rig = makeRig();
+      const child = Object.assign(new EventEmitter(), {
+        postMessage: vi.fn(),
+        kill: vi.fn(() => true),
+      });
+      const replacement = Object.assign(new EventEmitter(), {
+        postMessage: vi.fn(),
+        kill: () => true,
+      });
+      const fork = vi.fn(() => replacement).mockReturnValueOnce(child);
+      const reports: (readonly unknown[])[] = [];
+      const stopped = vi.fn();
+      const host = createAgentHost({
+        fork,
+        onStopped: stopped,
+        onChats: (chats) => reports.push(chats),
+        log: { info: vi.fn(), warn: vi.fn() },
+      });
+      const linked = request.kind === 'bind-folder' || request.kind === 'folder-change';
+      const folder = '/Users/me/Notes';
+      const brain = agentBrainFor({
+        home: '/home',
+        cliPath: '/app/openknowledge',
+        cliCommand: 'openknowledge',
+        cliCommandName: 'openknowledge',
+        project: { kind: 'cloud', workspaceId: 'team', projectId: BRAIN_ID },
+        name: 'Notes',
+        syncedFolder: linked ? folder : null,
+      });
+      rig.refreshAgentBrain.mockImplementation(() => host.refreshBrainIfRunning(() => brain));
+      host.warm();
+      child.emit('message', { type: 'ready', url: 'http://127.0.0.1:4000', token: 't' });
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      onTestFinished(() => {
+        host.stop();
+        replacement.emit('exit', 0);
+        vi.useRealTimers();
+        rig.teardown();
+      });
+      const original = host.endpointFor(brain);
+      await setImmediate();
+      const [first] = child.postMessage.mock.calls[0];
+      child.emit('message', { type: 'registered', requestId: first.requestId });
+      await expect(original).resolves.toMatchObject({ token: 't' });
+      child.postMessage.mockClear();
+      const chat = {
+        threadId: 'one',
+        title: 'Notes',
+        agentId: 'echo',
+        agentName: 'Echo',
+        brain: { kind: 'cloud', brainId: BRAIN_ID },
+        state: 'needs-you',
+        lastActivityAt: 1,
+      };
+      child.emit('message', { type: 'chats', chats: [chat] });
+      expect(reports).toEqual([[chat]]);
+      const result = rig.dispatch(request);
+      await setImmediate();
+      expect(child.postMessage).toHaveBeenCalledWith({
+        type: 'register',
+        project: brain,
+        requestId: expect.any(Number),
+      });
+      vi.advanceTimersByTime(AGENT_HOST_REPLY_TIMEOUT_MS);
+      await expect(result).resolves.toEqual({
+        kind: request.kind,
+        result: linked ? { ok: true, folder } : { ok: true },
+      });
+      expect(child.postMessage).toHaveBeenLastCalledWith({ type: 'shutdown' });
+      expect(child.kill).not.toHaveBeenCalled();
+      expect(stopped).toHaveBeenCalledOnce();
+      expect(reports.at(-1)).toEqual([]);
+      child.emit('message', { type: 'chats', chats: [chat] });
+      expect(reports.at(-1)).toEqual([]);
+      host.warm();
+      const endpoint = host.endpointFor(brain);
+      await setImmediate();
+      expect(fork).toHaveBeenCalledOnce();
+      child.emit('exit', 0);
+      await setImmediate();
+      expect(fork).toHaveBeenCalledTimes(2);
+      expect(stopped).toHaveBeenCalledOnce();
+      replacement.emit('message', { type: 'ready', url: 'http://127.0.0.1:4100', token: 'new' });
+      await setImmediate();
+      const [registration] = replacement.postMessage.mock.calls[0];
+      expect(registration).toMatchObject({ type: 'register', project: brain });
+      replacement.emit('message', { type: 'registered', requestId: registration.requestId });
+      await expect(endpoint).resolves.toMatchObject({ token: 'new' });
+      await vi.advanceTimersByTimeAsync(AGENT_HOST_REPLY_TIMEOUT_MS);
+      expect(child.kill).not.toHaveBeenCalled();
+      replacement.emit('message', { type: 'chats', chats: [{ ...chat, threadId: 'two' }] });
+      expect(reports.at(-1)).toEqual([{ ...chat, threadId: 'two' }]);
+    },
+  );
+
+  test.each(['bind-folder', 'folder-change'] as const)(
+    '%s refreshes the linked folder even when sync did not start',
+    async (kind) => {
+      const rig = makeRig();
+      const result = {
+        ok: false,
+        reason: 'not-started',
+        folder: '/chosen',
+        message: 'Sync failed',
+      } as const;
+      vi.spyOn(rig.folderBindings, kind === 'bind-folder' ? 'bind' : 'change').mockResolvedValue(
+        result,
+      );
+      const registration = Promise.withResolvers<void>();
+      rig.refreshAgentBrain.mockReturnValueOnce(registration.promise);
+      const answers: CloudDispatchResult[] = [];
+      const pending = rig
+        .dispatch({ kind, brainUrl: BRAIN })
+        .then((answer) => answers.push(answer));
+      try {
+        await setImmediate();
+        expect(rig.refreshAgentBrain).toHaveBeenCalledWith(BRAIN);
+        expect(answers).toEqual([]);
+      } finally {
+        registration.resolve();
+        await pending;
+      }
+      expect(answers).toEqual([{ kind, result }]);
+    },
+  );
+
   test('bind-folder passes the display name the picker should default to', async () => {
     const rig = makeRig();
 
@@ -1022,11 +1192,125 @@ describe('folder-state broadcast', () => {
     for (const window of windows) expect(window.webContents.send).not.toHaveBeenCalled();
   });
 
-  test('manager state events reach the broadcaster, and teardown unsubscribes', () => {
-    const rig = makeRig();
+  function movedFolder(folder: string) {
+    const state: CloudFolderState = {
+      projectUrl: BRAIN,
+      folder,
+      phase: 'up-to-date',
+      pauseReason: null,
+      progress: null,
+      pending: 0,
+      stuck: [],
+      reachable: true,
+      unseen: 0,
+      activity: [],
+      lastError: null,
+      lastSyncedAt: null,
+      updatedAt: 0,
+    };
+    return state;
+  }
 
-    rig.folderListener?.({ projectUrl: BRAIN, state: null });
-    expect(rig.broadcasts).toEqual([{ projectUrl: BRAIN, state: null }]);
+  test('direct reads and broadcasts follow the latest of two moves while both register', async ({
+    onTestFinished,
+  }) => {
+    const rig = makeRig();
+    onTestFinished(rig.teardown);
+    const first = Promise.withResolvers<void>();
+    const second = Promise.withResolvers<void>();
+    rig.refreshAgentBrain.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+    const earlier = { projectUrl: BRAIN, state: movedFolder('/first') };
+    const later = { projectUrl: BRAIN, state: movedFolder('/second') };
+    const current = vi.spyOn(rig.folderBindings, 'getState').mockReturnValue(earlier.state);
+    const answers: CloudDispatchResult[] = [];
+    rig.folderListener?.(earlier);
+    const read = rig
+      .dispatch({ kind: 'get-folder-state', brainUrl: BRAIN })
+      .then((answer) => answers.push(answer));
+    try {
+      current.mockReturnValue(later.state);
+      rig.folderListener?.(later);
+      expect(rig.refreshAgentBrain).toHaveBeenCalledTimes(2);
+      first.resolve();
+      await setImmediate();
+      expect(rig.broadcasts).toEqual([]);
+      expect(answers).toEqual([]);
+    } finally {
+      first.resolve();
+      second.resolve();
+      await read;
+      current.mockRestore();
+    }
+    await setImmediate();
+    expect(answers).toEqual([{ kind: 'get-folder-state', result: later.state }]);
+    expect(rig.broadcasts).toEqual([later]);
+  });
+
+  test('a folder read waiting for registration is refused if the window changes brains', async ({
+    onTestFinished,
+  }) => {
+    const rig = makeRig();
+    onTestFinished(rig.teardown);
+    const registration = Promise.withResolvers<void>();
+    onTestFinished(() => registration.resolve());
+    rig.refreshAgentBrain.mockReturnValueOnce(registration.promise);
+    rig.folderListener?.({ projectUrl: BRAIN, state: movedFolder('/next') });
+    expect(rig.refreshAgentBrain).toHaveBeenCalledWith(BRAIN);
+    const original = rig.runtime.cloudWindowSpec;
+    const checked = Promise.withResolvers<void>();
+    rig.runtime.cloudWindowSpec = (id) => {
+      const shown = original(id);
+      if (shown?.projectUrl === BRAIN) checked.resolve();
+      return shown;
+    };
+    const read = rig.dispatch({ kind: 'get-folder-state', brainUrl: BRAIN });
+    await checked.promise;
+    const other = '22222222-2222-4222-8222-222222222222';
+    rig.runtime.cloudWindowSpec = (id) =>
+      id === CLOUD_WINDOW
+        ? {
+            ...spec('Other project'),
+            projectId: other,
+            projectUrl: `https://cloud.example/projects/${other}`,
+          }
+        : original(id);
+    registration.resolve();
+    await expect(read).rejects.toThrow("only access this window's brain");
+  });
+
+  test('a folder update during registration reaches windows with the latest progress', async () => {
+    const rig = makeRig();
+    const registration = Promise.withResolvers<void>();
+    rig.refreshAgentBrain.mockReturnValueOnce(registration.promise);
+    const state = movedFolder('/next');
+    const latest = { projectUrl: BRAIN, state: { ...state, updatedAt: 1 } };
+    try {
+      rig.folderListener?.({ projectUrl: BRAIN, state });
+      rig.folderListener?.(latest);
+      await setImmediate();
+      expect(rig.broadcasts).toEqual([]);
+    } finally {
+      registration.resolve();
+    }
+    await setImmediate();
+    expect(rig.broadcasts).toEqual([latest]);
+    rig.teardown();
+  });
+
+  test('manager state events reach the broadcaster after chat registration, and teardown unsubscribes', async () => {
+    const rig = makeRig();
+    const registration = Promise.withResolvers<void>();
+    rig.refreshAgentBrain.mockReturnValueOnce(registration.promise);
+    const changed = { projectUrl: BRAIN, state: null };
+    try {
+      rig.folderListener?.(changed);
+      await setImmediate();
+      expect(rig.broadcasts).toEqual([]);
+    } finally {
+      registration.resolve();
+    }
+    await setImmediate();
+    expect(rig.broadcasts).toEqual([changed]);
 
     rig.teardown();
     expect(rig.folderListener).toBeNull();

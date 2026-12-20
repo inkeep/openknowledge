@@ -34,15 +34,20 @@ function registerWindows() {
     targets.push(url);
     return null;
   };
+  const changeFolder = async (url: string) => {
+    record(url);
+    return { ok: true, folder: '/chosen' } as const;
+  };
   const bindings: Partial<CloudIpcDeps['folderBindings']> = {
+    bind: changeFolder,
+    change: changeFolder,
+    turnOff: changeFolder,
+    remove: changeFolder,
     getState: record,
     ...Object.fromEntries(
       (
         [
           'suggestFolder',
-          'bind',
-          'turnOff',
-          'remove',
           'openFolder',
           'retryDoc',
           'recheckUpload',
@@ -52,7 +57,6 @@ function registerWindows() {
           'history',
           'repairFolder',
           'retryFolder',
-          'change',
           'markSeen',
           'dismissActivity',
           'safetyStatus',

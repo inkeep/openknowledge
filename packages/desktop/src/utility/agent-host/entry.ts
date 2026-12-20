@@ -10,7 +10,7 @@ import {
   testAgentsFileFromEnv,
 } from '@inkeep/openknowledge-server';
 import type { AgentHostIncoming, AgentHostOutgoing } from '../../shared/agent-host.ts';
-import { createAgentBrains } from './brains.ts';
+import { type AgentBrains, createAgentBrains } from './brains.ts';
 import { receiveAgentHostMessages } from './host-messages.ts';
 
 interface ParentPort {
@@ -48,21 +48,48 @@ export async function runAgentHost(parentPort: ParentPort, globalDir = openKnowl
   );
   const acpHarnessAvailability = createAcpHarnessAvailabilityProbe();
   const token = randomBytes(24).toString('base64url');
-  const receive = receiveAgentHostMessages(brains, (message) => parentPort.postMessage(message));
-  parentPort.on('message', ({ data }) => receive(data));
-  const server = await startAgentHostServer({
+  const starting = startAgentHostServer({
     token,
     log: brains.log,
     manager: (key) => brains.manager(key),
     catalog: () => brains.catalog(acpHarnessAvailability),
     models: (agentId) => acpModelsBody(agentId, { acpHarnessAvailability, log: brains.log }),
   });
-  parentPort.postMessage({ type: 'ready', url: server.url, token });
-  const stop = () => {
-    void Promise.allSettled([server.close(), brains.close()]).finally(() => process.exit(0));
+  const host = agentHostLifecycle(
+    brains,
+    (message) => parentPort.postMessage(message),
+    () => starting.then((server) => server.close()),
+    () => process.exit(0),
+  );
+  parentPort.on('message', ({ data }) => host.receive(data));
+  process.once('SIGTERM', host.shutdown);
+  process.once('SIGINT', host.shutdown);
+  const server = await starting;
+  if (!host.draining) parentPort.postMessage({ type: 'ready', url: server.url, token });
+}
+
+export function agentHostLifecycle(
+  brains: AgentBrains,
+  send: (message: AgentHostOutgoing) => void,
+  closeServer: () => Promise<void>,
+  exit: () => void,
+) {
+  let draining = false;
+  const shutdown = () => {
+    if (draining) return;
+    draining = true;
+    void Promise.allSettled([closeServer(), brains.close()]).then(exit);
   };
-  process.once('SIGTERM', stop);
-  process.once('SIGINT', stop);
+  const receive = receiveAgentHostMessages(brains, send, shutdown);
+  return {
+    shutdown,
+    get draining() {
+      return draining;
+    },
+    receive(data: AgentHostIncoming) {
+      if (!draining) receive(data);
+    },
+  };
 }
 
 const port = (process as NodeJS.Process & { parentPort?: ParentPort }).parentPort;

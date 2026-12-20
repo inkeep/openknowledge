@@ -383,6 +383,9 @@ msgstr "{agentName} 已就绪"
 msgid "{agentName} is starting over. Try again once it's ready."
 msgstr "{agentName} 正在重新启动。准备就绪后再试。"
 
+msgid "{agentName} is unavailable. Copy your draft into a new chat with another agent."
+msgstr "{agentName} 暂不可用。请与其他智能体新建聊天，再将草稿复制过去。"
+
 msgid "{agentName} isn't ready for messages yet."
 msgstr "{agentName} 还未准备好接收消息。"
 
@@ -1016,11 +1019,17 @@ msgstr "{name} 仍可以打开此页面，因为工作区中的所有人都可�
 msgid "{name} can't be copied to a new chat. Attach it again in a new chat."
 msgstr "无法将 {name} 复制到新对话。请在新对话中重新附加。"
 
+msgid "{name} can't be copied to a new chat. Remove it to try again, or attach it again in a new chat."
+msgstr "无法将 {name} 复制到新对话。请将其移除后重试，或在新对话中重新附加。"
+
 msgid "{name} can't take your writing, so it can't be moved there. Download it, or discard it from the brain that couldn't be set up."
 msgstr "{name} 无法接收你写的内容，因此无法移过去。请下载，或在未能设置的大脑中将其丢弃。"
 
 msgid "{name} changed since it was attached. Attach it again in a new chat."
 msgstr "{name} 在附加后已更改。请在新对话中重新附加。"
+
+msgid "{name} changed since it was attached. Remove it to try again, or attach it again in a new chat."
+msgstr "{name} 在附加后已更改。请将其移除后重试，或在新对话中重新附加。"
 
 msgid "{name} CLI"
 msgstr "{name} CLI"
@@ -4533,6 +4542,9 @@ msgstr "无法选择文件夹。请使用“浏览”重试。"
 msgid "Couldn't confirm that Cloud sync stopped. The update hasn't started. Try again."
 msgstr "无法确认云端同步是否已停止。更新尚未开始。请重试。"
 
+msgid "Couldn't confirm that the chat reopened. Check Chat history before trying again."
+msgstr "无法确认聊天是否已重新打开。请先查看聊天记录，再重试。"
+
 msgid "Couldn't confirm the change to Start at login. Try again."
 msgstr "无法确认「登录时启动」的更改。请重试。"
 
@@ -4631,6 +4643,12 @@ msgstr "无法删除 {skillName}：{detail}"
 
 msgid "Couldn't delete file: {0}"
 msgstr "无法删除文件：{0}"
+
+msgid "Couldn't delete the chat because the agent service didn't start. Choose Cancel, then Retry in Chat history, and delete it again."
+msgstr "无法删除聊天，因为智能体服务未启动。请选择“取消”，然后在聊天记录中选择“重试”，再重新删除。"
+
+msgid "Couldn't delete the chat. Try again."
+msgstr "无法删除聊天。请重试。"
 
 msgid "Couldn’t delete this theme. Refresh and try again."
 msgstr "无法删除此主题。请刷新后重试。"
@@ -4993,6 +5011,12 @@ msgstr "无法重命名 {fileName}。它仍以原来的名称保存在此设备�
 msgid "Couldn't rename {oldName} to {newName}."
 msgstr "无法将 {oldName} 重命名为 {newName}。"
 
+msgid "Couldn't reopen the chat. Close another chat or try again later."
+msgstr "无法重新打开聊天。请关闭其他聊天或稍后重试。"
+
+msgid "Couldn't reopen the chat. Your draft was kept. Try again."
+msgstr "无法重新打开聊天。草稿已保留，请重试。"
+
 msgid "Couldn't reopen this brain on this computer. Close any other app or tool using it, then close this dialog again."
 msgstr "无法在此电脑上重新打开这个大脑。请关闭正在使用它的其他应用或工具，然后再次关闭此对话框。"
 
@@ -5071,11 +5095,17 @@ msgstr "无法保存 {fileName} 的副本以便附加。"
 msgid "Couldn't save a recovery copy"
 msgstr "无法保存恢复副本"
 
+msgid "Couldn't save all of this chat's draft on this device. Copy anything you need to keep."
+msgstr "无法在此设备上保存此聊天的完整草稿。请复制你需要保留的内容。"
+
 msgid "Couldn’t save changes. Try editing a color again."
 msgstr "无法保存更改。请再次编辑颜色。"
 
 msgid "Couldn't save the changes. Try again."
 msgstr "无法保存更改。请重试。"
+
+msgid "Couldn't save the draft for your new chat. Add it again in that chat."
+msgstr "无法保存新对话的草稿。请在该对话中重新添加。"
 
 msgid "Couldn't save the resolution for {path}."
 msgstr "无法保存 {path} 的解决结果。"
@@ -13640,6 +13670,9 @@ msgstr "下次跳过此检查步骤"
 
 msgid "Skip to content"
 msgstr "跳到内容"
+
+msgid "Skipped {path}. Attach the file again."
+msgstr "已跳过 {path}。请重新添加该文件。"
 
 msgid "Skipped downloading {0}."
 msgstr "已跳过下载 {0}。"

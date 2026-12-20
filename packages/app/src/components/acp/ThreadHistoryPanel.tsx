@@ -15,6 +15,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { flushSync } from 'react-dom';
 import { RegisteredAgentIcon } from '@/components/acp/RegisteredAgentIcon';
 import { ConfirmationDialog } from '@/components/confirmation/confirmation';
 import { Button } from '@/components/ui/base-button';
@@ -41,9 +42,12 @@ import {
   InputGroupInput,
 } from '@/components/ui/input-group';
 import { SECONDARY_PANEL_SURFACE_CLASS } from '@/components/ui/pane-card';
-import { retryAgentHost, useAgentHostUnavailable } from '@/lib/acp/agent-host';
+import {
+  agentHostUnavailable,
+  retryAgentHost,
+  useAgentHostUnavailable,
+} from '@/lib/acp/agent-host';
 import { getAgentThreadClient, type ThreadListStatus } from '@/lib/acp/thread-client';
-import { forgetStoredThreadDraft } from '@/lib/acp/thread-draft-storage';
 import { threadChannelUnavailableCopy } from '@/lib/acp/thread-refusal-copy';
 import { isOverlayLayerOpen } from '@/lib/overlay-layers';
 import { timeAgo } from '@/lib/time-display';
@@ -135,7 +139,17 @@ function ThreadDeleteDialog({
 }): ReactNode {
   const { t } = useLingui();
   const [thread, setThread] = useState<ThreadInfo | null>(null);
-  useImperativeHandle(controllerRef, () => ({ open: setThread }), []);
+  const [refusal, setRefusal] = useState<string | null>(null);
+  useImperativeHandle(
+    controllerRef,
+    () => ({
+      open: (selected) => {
+        setRefusal(null);
+        setThread(selected);
+      },
+    }),
+    [],
+  );
 
   if (thread === null) return null;
 
@@ -147,11 +161,20 @@ function ThreadDeleteDialog({
         if (!open) setThread(null);
       }}
       onConfirm={() => {
-        getAgentThreadClient().deleteThread(thread.threadId);
-        forgetStoredThreadDraft(thread.threadId);
-        setThread(null);
+        if (getAgentThreadClient().deleteThread(thread.threadId)) {
+          setThread(null);
+          return;
+        }
+        if (refusal !== null) flushSync(() => setRefusal(null));
+        setRefusal(
+          agentHostUnavailable()
+            ? t`Couldn't delete the chat because the agent service didn't start. Choose Cancel, then Retry in Chat history, and delete it again.`
+            : t`Couldn't delete the chat. Try again.`,
+        );
       }}
+      failure={refusal}
       destructive
+      scrollableHeader
       title={t`Delete chat?`}
       action={t`Delete`}
       description={t`Are you sure you want to delete ${itemName}? This action cannot be undone.`}
@@ -475,7 +498,7 @@ function ThreadHistoryAside({
           aria-busy={loading}
           className={threads.length === 0 ? 'flex min-h-0 flex-1 flex-col' : undefined}
         >
-          {threads.length === 0 && !loading ? (
+          {agentHostUnavailable || (threads.length === 0 && !loading) ? (
             <Empty className="min-h-32 p-4">
               <EmptyHeader>
                 <EmptyTitle
@@ -486,7 +509,9 @@ function ThreadHistoryAside({
                 />
               </EmptyHeader>
               {agentHostUnavailable ? (
-                <AgentHostRetry onLeave={() => searchInputRef.current?.focus()} />
+                <EmptyContent>
+                  <AgentHostRetry onLeave={() => searchInputRef.current?.focus()} />
+                </EmptyContent>
               ) : null}
             </Empty>
           ) : threads.length > 0 && visibleThreads.length === 0 ? (
@@ -548,9 +573,9 @@ function isSameLocalDate(a: number, b: number): boolean {
   );
 }
 
-function AgentHostRetry({ onLeave }: { onLeave: () => void }) {
+export function AgentHostRetry({ onLeave }: { onLeave: () => void }) {
   const { t } = useLingui();
-  const retryRef = useRef<HTMLDivElement>(null);
+  const retryRef = useRef<HTMLButtonElement>(null);
   const leave = useEffectEvent(onLeave);
   useLayoutEffect(() => {
     const retry = retryRef.current;
@@ -559,10 +584,8 @@ function AgentHostRetry({ onLeave }: { onLeave: () => void }) {
     };
   }, []);
   return (
-    <EmptyContent ref={retryRef}>
-      <Button variant="outline" size="sm" onClick={retryAgentHost}>
-        {t`Retry`}
-      </Button>
-    </EmptyContent>
+    <Button ref={retryRef} type="button" variant="outline" size="sm" onClick={retryAgentHost}>
+      {t`Retry`}
+    </Button>
   );
 }

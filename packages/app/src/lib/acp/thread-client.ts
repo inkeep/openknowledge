@@ -1,4 +1,7 @@
-import type { ResolvedNewChatSettings } from '@inkeep/openknowledge-core/acp/new-chat-settings';
+import {
+  LARGEST_CONTEXT_WINDOW,
+  type ResolvedNewChatSettings,
+} from '@inkeep/openknowledge-core/acp/new-chat-settings';
 import type {
   AttachmentPart,
   ThreadAttachmentCapabilities,
@@ -12,6 +15,7 @@ import type {
   ThreadServerFrame,
 } from '@inkeep/openknowledge-core/acp/thread-protocol';
 import {
+  firstMessageState,
   isThreadInstallFailureReason,
   isThreadRefusalReason,
   THREAD_DOCUMENT_PATH,
@@ -35,11 +39,14 @@ import {
   rememberAnnouncedCommands,
   type ThreadInfoUpdate,
 } from '@/lib/acp/agent-commands';
-import { shownHome } from '@/lib/acp/agent-host';
+import { shownHome, subscribeWindowReportTaken } from '@/lib/acp/agent-host';
 import { rememberAgentOffer } from '@/lib/acp/agent-offers';
 import { type ChatEntryPoint, chatOpenTimings, clickLeadAt } from '@/lib/acp/chat-open-timing';
 import { appliedWindowView, subscribeAppliedWindowView } from '@/lib/applied-window-report';
 import {
+  brainScopeLeaving,
+  getBrainScopeLeaveCount,
+  getBrainScopeSignal,
   getShownBrain,
   type LocalPageServer,
   type ShownBrain,
@@ -70,16 +77,28 @@ import {
   type ThreadConnectionStatus,
   threadConnectionStatus,
 } from './thread-channel-machine';
+import { hasThreadDraft } from './thread-draft-staging';
+import {
+  forgetStoredThreadDraft,
+  type ThreadDraftPlace,
+  threadDraftPlace,
+} from './thread-draft-storage';
 import { type ThreadRenderModel, ThreadRenderModelBuilder } from './thread-event-model';
 import { threadChannelRunner } from './thread-machine';
 import { threadChannelTelemetry } from './thread-machine-telemetry';
-import { dropFirstMessage } from './unsent-first-message';
+import { dropFirstMessage, isFirstMessageHeld } from './unsent-first-message';
+
+interface OpenThreadTab extends ThreadInfo {
+  readonly recoveredFrom?: string;
+}
 
 export interface ThreadState {
   readonly info: ThreadInfo;
   readonly events: readonly ThreadEvent[];
   readonly lastSeq: number;
   readonly replayThroughSeq: number;
+  readonly detachedDraft?: true;
+  readonly recoveredFrom?: string;
 }
 
 function invalidCreatedThreadInfoField(value: unknown): string | null {
@@ -397,6 +416,10 @@ function createInputsFrom(
 
 export type ThreadListStatus = 'loading' | 'loaded' | 'unreachable';
 
+type ArrivalHold = 'arrival' | 'possible-arrival';
+
+type PendingDraftTab = 'preparing' | ArrivalHold;
+
 export class AgentThreadClient {
   private readonly commandsScope: BrowserStorageScope | undefined;
 
@@ -416,6 +439,7 @@ export class AgentThreadClient {
   });
   private url: string | null = null;
   private background = false;
+  private replacement: 'pending' | 'unavailable' | null = null;
   private ws: WebSocket | null = null;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private threads = new Map<string, ThreadState>();
@@ -438,7 +462,11 @@ export class AgentThreadClient {
   private readonly dismissedDuringCreate = new Set<Set<string>>();
   private readonly subscribedOnSocket = new Set<string>();
   private readonly archivedReplayOnSocket = new Set<string>();
-  private pendingAttachmentDeletes = new Set<string>();
+  private readonly closedOnSocket = new Set<string>();
+  private readonly pendingDeletes = new Map<string, ThreadDraftPlace | null>();
+  private readonly pendingDraftTabs = new Map<string, PendingDraftTab>();
+  private readonly abandonedReplacements = new Set<string>();
+  private readonly repeatedReplacements = new Map<(info: ThreadInfo) => boolean, ArrivalHold>();
   private lastViewedByThread = new Map<string, number>();
   private reqCounter = 0;
   private version = 0;
@@ -447,6 +475,7 @@ export class AgentThreadClient {
   private rosterCount = 0;
   private latestSendId: string | undefined;
   private confirmationTail: Promise<void> = Promise.resolve();
+  private departures = 0;
 
   markThreadViewed = (threadId: string): void => {
     const state = this.threads.get(threadId);
@@ -478,8 +507,11 @@ export class AgentThreadClient {
   keepWhileUnfinished(): void {
     this.withdrawIntent();
     this.background = true;
-    for (const id of this.openedArchived) this.closeThread(id);
-    if (!this.hasUnfinishedWork()) this.setUrl(null);
+    this.departures += 1;
+    for (const id of this.openedArchived) {
+      if (this.threads.get(id)?.info.archived === true) this.closeThread(id);
+    }
+    if (this.replacement !== null || !this.hasUnfinishedWork()) this.setUrl(null);
   }
 
   private hasUnfinishedWork(): boolean {
@@ -490,7 +522,30 @@ export class AgentThreadClient {
     });
   }
 
+  retireEndpoint(): void {
+    if (this.background) {
+      this.setUrl(null);
+      return;
+    }
+    if (this.url === null) return;
+    this.url = null;
+    this.replacement = 'pending';
+    this.teardownSocket();
+  }
+
   showAt(url: string | null): void {
+    if (this.replacement !== null && this.url === null) {
+      this.background = false;
+      if (url === null) {
+        this.replacement = 'unavailable';
+        this.bump();
+        return;
+      }
+      this.replacement = 'pending';
+      this.url = url;
+      this.connect();
+      return;
+    }
     const returning = this.background && url !== null && url === this.url;
     this.background = false;
     this.setUrl(url);
@@ -509,7 +564,8 @@ export class AgentThreadClient {
   }
 
   setUrl(url: string | null): void {
-    if (url === this.url) return;
+    if (url === this.url && !(url === null && this.replacement !== null)) return;
+    this.replacement = null;
     this.returning = false;
     this.teardownSocket();
     this.url = url;
@@ -519,7 +575,7 @@ export class AgentThreadClient {
     this.modelBuilders.clear();
     this.signalTrackers.clear();
     this.openedArchived.clear();
-    this.pendingAttachmentDeletes.clear();
+    this.pendingDraftTabs.clear();
     this.pendingAssociations.clear();
     this.associationTail = Promise.resolve();
     this.bump();
@@ -557,6 +613,10 @@ export class AgentThreadClient {
   getThreads = (): ThreadInfo[] => {
     if (this.threadsSnapshotVersion !== this.version) {
       this.threadsSnapshot = [...this.threads.values()]
+        .filter((t) => {
+          const held = this.pendingDraftTabs.get(t.info.threadId);
+          return held === undefined || held === 'possible-arrival';
+        })
         .map((t) => t.info)
         .sort((a, b) => a.createdAt - b.createdAt);
       this.threadsSnapshotVersion = this.version;
@@ -564,12 +624,15 @@ export class AgentThreadClient {
     return this.threadsSnapshot;
   };
 
-  private openTabsSnapshot: ThreadInfo[] = [];
+  private openTabsSnapshot: OpenThreadTab[] = [];
   private openTabsSnapshotVersion = -1;
-  getOpenTabs = (): ThreadInfo[] => {
+  getOpenTabs = (): OpenThreadTab[] => {
     if (this.openTabsSnapshotVersion !== this.version) {
       this.openTabsSnapshot = [...this.threads.values()]
-        .map((t) => t.info)
+        .filter((t) => !this.pendingDraftTabs.has(t.info.threadId))
+        .map(({ info, recoveredFrom }) =>
+          recoveredFrom === undefined ? info : { ...info, recoveredFrom },
+        )
         .filter((info) => info.archived !== true || this.openedArchived.has(info.threadId))
         .sort((a, b) => a.createdAt - b.createdAt);
       this.openTabsSnapshotVersion = this.version;
@@ -612,7 +675,11 @@ export class AgentThreadClient {
   };
 
   getConnectionStatus = (): ThreadConnectionStatus =>
-    threadConnectionStatus(this.channel.snapshot());
+    this.replacement === 'unavailable'
+      ? 'closed'
+      : this.replacement === 'pending' && this.url === null
+        ? 'connecting'
+        : threadConnectionStatus(this.channel.snapshot());
 
   getConnectionGeneration = (): number => this.channel.snapshot().generation;
 
@@ -684,6 +751,90 @@ export class AgentThreadClient {
     );
   }
 
+  createDraftReplacement(
+    source: ThreadInfo,
+    attachmentDraftId: string | undefined,
+    stillWanted: () => boolean,
+    scope: AbortSignal,
+  ): Promise<ThreadInfo> {
+    const { agent, commentThreadId, configOptions, modes } = source;
+    const mode = modes?.currentModeId;
+    const largest = source.contextWindow !== undefined;
+    const settings: ResolvedNewChatSettings | undefined =
+      configOptions == null && !mode && !largest
+        ? undefined
+        : {
+            configOptions: Object.fromEntries(
+              (configOptions ?? []).map((option) => [option.id, option.currentValue]),
+            ),
+            ...(mode ? { mode } : {}),
+            ...(largest ? { contextWindow: LARGEST_CONTEXT_WINDOW } : {}),
+          };
+    return this.createThread(
+      {
+        agent: { source: agent.source, id: agent.id },
+        attachmentDraftId,
+        commentThreadId,
+        newChatSettings: settings,
+      },
+      (created) => {
+        this.pendingDraftTabs.set(created.threadId, 'preparing');
+        if (!stillWanted()) this.closeThread(created.threadId);
+      },
+      { stillWanted, repeatSignal: scope, entryPoint: 'thread-view', holdArrivals: true },
+    );
+  }
+
+  isUsableReplacement(threadId: string): boolean {
+    const state = this.threads.get(threadId);
+    return (
+      state !== undefined &&
+      state.info.archived !== true &&
+      !this.abandonedReplacements.has(threadId)
+    );
+  }
+
+  replaceDraftTab(source: ThreadInfo, created: ThreadInfo): void {
+    const replacement = this.threads.get(created.threadId);
+    if (replacement === undefined) return;
+    this.threads.set(created.threadId, { ...replacement, recoveredFrom: source.threadId });
+    this.pendingDraftTabs.delete(created.threadId);
+    this.closeThread(source.threadId);
+  }
+
+  abandonDraftReplacement(threadId: string): void {
+    const state = this.threads.get(threadId);
+    this.pendingDraftTabs.delete(threadId);
+    if (state?.info.archived !== true) this.abandonedReplacements.add(threadId);
+    if (state !== undefined) this.closeThread(threadId);
+  }
+
+  private repeatedReplacementHold(info: ThreadInfo): ArrivalHold | undefined {
+    let hold: ArrivalHold | undefined;
+    for (const [matches, kind] of this.repeatedReplacements) {
+      if (!matches(info)) continue;
+      if (kind === 'arrival') return kind;
+      hold = kind;
+    }
+    return hold;
+  }
+
+  private releaseRepeatedReplacement(matches: (info: ThreadInfo) => boolean): void {
+    this.repeatedReplacements.delete(matches);
+    let released = false;
+    for (const [threadId, kind] of this.pendingDraftTabs) {
+      const state = this.threads.get(threadId);
+      if (
+        kind === 'preparing' ||
+        (state !== undefined && this.repeatedReplacementHold(state.info) !== undefined)
+      )
+        continue;
+      this.pendingDraftTabs.delete(threadId);
+      released = true;
+    }
+    if (released) this.bump();
+  }
+
   async createThread(
     params: {
       agent: { source: 'registry' | 'custom'; id: string };
@@ -701,6 +852,8 @@ export class AgentThreadClient {
       readonly repeatSignal?: AbortSignal;
       readonly clickedAt?: number;
       readonly entryPoint?: ChatEntryPoint;
+      readonly holdArrivals?: boolean;
+      readonly onClosedWhileStarting?: () => void;
     } = {},
   ): Promise<ThreadInfo> {
     const requestedAt = performance.now();
@@ -803,20 +956,35 @@ export class AgentThreadClient {
       const info = await sendCreate().catch(async (error: unknown) => {
         const dropped =
           error instanceof ThreadChannelUnavailableError && error.code === 'channel-dropped';
-        if (!dropped || !(await this.canRepeatCreate(firstSend, options))) throw error;
-        const sentBefore = this.latestSendId;
-        const repeated = sendCreate();
-        if (this.latestSendId !== sentBefore) this.takeNoGuessedRefusalForLatestSend();
-        return repeated.catch((unanswered: unknown) => {
-          if (unanswered instanceof ThreadCreateError && unanswered.correlated) {
-            if (unanswered.code === 'unknown-thread') this.send({ op: 'list' });
-            throw unanswered;
-          }
-          console.warn('[agent-threads] repeated create has no answer from the host', {
-            kind: repeatWithNoAnswerKind(unanswered),
+        if (!dropped) throw error;
+        const replacement = (listed: ThreadInfo): boolean =>
+          listed.agent.id === params.agent.id &&
+          listed.agent.source === params.agent.source &&
+          listed.commentThreadId === params.commentThreadId &&
+          listed.attachmentDraftId === attachmentDraftId;
+        if (options.holdArrivals === true)
+          this.repeatedReplacements.set(
+            replacement,
+            attachmentDraftId === undefined ? 'possible-arrival' : 'arrival',
+          );
+        try {
+          if (!(await this.canRepeatCreate(firstSend, options))) throw error;
+          const sentBefore = this.latestSendId;
+          const repeated = sendCreate();
+          if (this.latestSendId !== sentBefore) this.takeNoGuessedRefusalForLatestSend();
+          return await repeated.catch((unanswered: unknown) => {
+            if (unanswered instanceof ThreadCreateError && unanswered.correlated) {
+              if (unanswered.code === 'unknown-thread') this.send({ op: 'list' });
+              throw unanswered;
+            }
+            console.warn('[agent-threads] repeated create has no answer from the host', {
+              kind: repeatWithNoAnswerKind(unanswered),
+            });
+            throw error;
           });
-          throw error;
-        });
+        } finally {
+          if (options.holdArrivals === true) this.releaseRepeatedReplacement(replacement);
+        }
       });
       if (info.archived === true && !dismissed.has(info.threadId)) {
         if (this.hostOmitsHistoryOf(info.threadId)) {
@@ -829,9 +997,12 @@ export class AgentThreadClient {
       if (bridge !== undefined && attachmentDraftId !== undefined) {
         await this.associateAttachments(info, attachmentDraftId);
       }
+      if (dismissed.has(info.threadId)) options.onClosedWhileStarting?.();
       return info;
     } catch (error) {
       refused = error instanceof ThreadCreateError;
+      if (!dispatched && error instanceof ThreadCreateError && !error.correlated)
+        throw new ThreadCreateError(error.code, error.message, error.installReason, error.tooLarge);
       if (
         dispatched &&
         error instanceof ThreadChannelUnavailableError &&
@@ -848,6 +1019,7 @@ export class AgentThreadClient {
   private forgetSubscriptionsOfSocket(): void {
     this.subscribedOnSocket.clear();
     this.archivedReplayOnSocket.clear();
+    this.closedOnSocket.clear();
   }
 
   private takeNoGuessedRefusalForLatestSend(): void {
@@ -942,10 +1114,28 @@ export class AgentThreadClient {
     shownAs?: string,
     resendOfSeq?: number,
   ): Promise<PromptReceipt> {
+    if (brainScopeLeaving()) return Promise.resolve({ kind: 'not-sent' });
     const scope = this.url;
+    const departures = this.departures;
+    const brainSignal = getBrainScopeSignal();
+    const leaves = getBrainScopeLeaveCount();
+    const stillHere = (): boolean =>
+      scope === this.url &&
+      departures === this.departures &&
+      !brainSignal.aborted &&
+      leaves === getBrainScopeLeaveCount() &&
+      !brainScopeLeaving();
     const pending = this.confirmationTail.then(() =>
-      scope === this.url
-        ? this.messageAndConfirm(op, threadId, content, attachments, shownAs, resendOfSeq)
+      stillHere()
+        ? this.messageAndConfirm(
+            op,
+            threadId,
+            content,
+            stillHere,
+            attachments,
+            shownAs,
+            resendOfSeq,
+          )
         : ({ kind: 'not-sent' } as const),
     );
     this.confirmationTail = pending.then(() => {});
@@ -956,6 +1146,7 @@ export class AgentThreadClient {
     op: 'prompt' | 'steer',
     threadId: string,
     content: string,
+    stillHere: () => boolean,
     attachments?: readonly AttachmentPart[],
     shownAs?: string,
     resendOfSeq?: number,
@@ -967,6 +1158,7 @@ export class AgentThreadClient {
     } catch {
       return { kind: 'not-sent' };
     }
+    if (!stillHere()) return { kind: 'not-sent' };
     this.reqCounter += 1;
     const reqId = `${op}-${this.reqCounter}`;
     const hasAttachments = attachments !== undefined && attachments.length > 0;
@@ -1136,6 +1328,8 @@ export class AgentThreadClient {
   closeThread(threadId: string): void {
     for (const dismissed of this.dismissedDuringCreate) dismissed.add(threadId);
     const state = this.threads.get(threadId);
+    if (this.pendingDraftTabs.delete(threadId) && state?.info.archived !== true)
+      this.abandonedReplacements.add(threadId);
     if (state?.info.archived === true) {
       this.send({ op: 'unsubscribe', threadId });
       this.openedArchived.delete(threadId);
@@ -1149,7 +1343,7 @@ export class AgentThreadClient {
       this.bump();
       return;
     }
-    this.send({ op: 'close', threadId });
+    if (!state?.detachedDraft) this.send({ op: 'close', threadId });
     this.openedArchived.delete(threadId);
     this.modelBuilders.delete(threadId);
     this.signalTrackers.delete(threadId);
@@ -1186,16 +1380,16 @@ export class AgentThreadClient {
     this.bump();
   }
 
-  deleteThread(threadId: string): void {
+  deleteThread(threadId: string): boolean {
+    if (this.replacement !== null || !this.send({ op: 'delete', threadId })) return false;
+    this.pendingDeletes.set(threadId, threadDraftPlace(threadId));
     dropFirstMessage(threadId);
-    if (this.ws !== null && this.ws.readyState === WebSocket.OPEN)
-      this.pendingAttachmentDeletes.add(threadId);
-    this.send({ op: 'delete', threadId });
     this.openedArchived.delete(threadId);
     this.modelBuilders.delete(threadId);
     this.signalTrackers.delete(threadId);
     this.lastViewedByThread.delete(threadId);
     if (this.threads.delete(threadId)) this.bump();
+    return true;
   }
 
   async resumeThread(
@@ -1380,8 +1574,13 @@ export class AgentThreadClient {
       if (this.ws !== ws) return;
       this.channelEvent({ kind: 'socket-opened' });
       this.send({ op: 'list' });
+      if (this.replacement !== null) return;
       for (const [threadId, state] of this.threads) {
-        if (state.info.archived === true && !this.openedArchived.has(threadId)) continue;
+        if (
+          state.detachedDraft ||
+          (state.info.archived === true && !this.openedArchived.has(threadId))
+        )
+          continue;
         this.send({ op: 'subscribe', threadId, sinceSeq: state.lastSeq + 1 });
       }
     };
@@ -1526,6 +1725,7 @@ export class AgentThreadClient {
       else if (frame.op === 'unsubscribe' || frame.op === 'close') {
         this.subscribedOnSocket.delete(frame.threadId);
         this.archivedReplayOnSocket.delete(frame.threadId);
+        if (frame.op === 'close') this.closedOnSocket.add(frame.threadId);
       }
       return true;
     } catch {
@@ -1571,6 +1771,8 @@ export class AgentThreadClient {
           this.pending.reject('create', frame.reqId, invalidField);
           return;
         }
+        if (this.pendingDraftTabs.get(frame.info.threadId) !== 'preparing')
+          this.pendingDraftTabs.delete(frame.info.threadId);
         this.pending.answer('create', frame.reqId, frame.info);
         if (frame.earlyStart === 'claimed' || frame.earlyStart === 'missed')
           chatOpenTimings.noteEarlyStart(frame.info.threadId, frame.earlyStart);
@@ -1587,11 +1789,34 @@ export class AgentThreadClient {
             frame.threads.filter((info) => info.archived !== true).map((info) => info.threadId),
           );
         }
+        const replacing = this.replacement !== null;
+        this.replacement = null;
         const seen = new Set<string>();
         const rosterUpdates: ThreadInfoUpdate[] = [];
         for (const info of frame.threads) {
           seen.add(info.threadId);
-          const known = this.threads.has(info.threadId);
+          if (this.abandonedReplacements.has(info.threadId)) {
+            if (info.archived !== true) {
+              if (!this.closedOnSocket.has(info.threadId))
+                this.send({ op: 'close', threadId: info.threadId });
+              continue;
+            }
+            this.abandonedReplacements.delete(info.threadId);
+          }
+          const previous = this.threads.get(info.threadId);
+          const known = previous !== undefined;
+          const hold =
+            known || info.archived === true || this.pendingDraftTabs.has(info.threadId)
+              ? undefined
+              : this.repeatedReplacementHold(info);
+          if (hold !== undefined) this.pendingDraftTabs.set(info.threadId, hold);
+          if (replacing && previous) {
+            if (previous.info.archived !== true && info.archived === true)
+              this.openedArchived.add(info.threadId);
+            this.threads.delete(info.threadId);
+            this.modelBuilders.delete(info.threadId);
+            this.signalTrackers.delete(info.threadId);
+          }
           this.upsertInfo(info, rosterUpdates);
           if (
             this.returning &&
@@ -1610,13 +1835,30 @@ export class AgentThreadClient {
               if (scope === this.url) await this.associateAttachments(info, draftId, true);
             });
           }
-          if (!known && info.archived !== true) {
+          if (
+            (!known || replacing) &&
+            (info.archived !== true || this.openedArchived.has(info.threadId))
+          ) {
             this.send({ op: 'subscribe', threadId: info.threadId, sinceSeq: 0 });
           }
         }
         rememberAnnouncedCommands(this.commandsScope, rosterUpdates);
-        for (const threadId of Array.from(this.threads.keys())) {
+        for (const [threadId, state] of this.threads) {
           if (!seen.has(threadId)) {
+            if (state.detachedDraft) continue;
+            if (
+              replacing &&
+              state.info.archived !== true &&
+              firstMessageState(state.events).fate !== 'sent' &&
+              (isFirstMessageHeld(threadId) || hasThreadDraft(threadId))
+            ) {
+              this.threads.set(threadId, {
+                ...state,
+                info: { ...state.info, status: 'exited' },
+                detachedDraft: true,
+              });
+              continue;
+            }
             dropFirstMessage(threadId);
             this.threads.delete(threadId);
             this.modelBuilders.delete(threadId);
@@ -1628,9 +1870,16 @@ export class AgentThreadClient {
         for (const [draftId, info] of this.pendingAssociations) {
           if (!seen.has(info.threadId)) this.pendingAssociations.delete(draftId);
         }
-        for (const threadId of this.pendingAttachmentDeletes) {
+        for (const id of this.pendingDraftTabs.keys()) {
+          if (!seen.has(id)) this.pendingDraftTabs.delete(id);
+        }
+        for (const id of this.abandonedReplacements) {
+          if (!seen.has(id)) this.abandonedReplacements.delete(id);
+        }
+        for (const [threadId, place] of this.pendingDeletes) {
           if (this.background || seen.has(threadId)) continue;
-          this.pendingAttachmentDeletes.delete(threadId);
+          this.pendingDeletes.delete(threadId);
+          if (place !== null) forgetStoredThreadDraft(place);
           if (typeof window !== 'undefined' && window.okDesktop?.chatAttachments !== undefined) {
             void window.okDesktop.chatAttachments
               .dispatch({ kind: 'delete-thread', threadId })
@@ -1768,6 +2017,7 @@ export class AgentThreadClient {
     }
     chatOpenTimings.observe(info);
     this.threads.set(threadId, {
+      ...state,
       info,
       events: [
         ...state.events,
@@ -1781,9 +2031,11 @@ export class AgentThreadClient {
   }
 
   private upsertInfo(info: ThreadInfo, batchedCommands?: ThreadInfoUpdate[]): void {
+    if (this.abandonedReplacements.has(info.threadId) && info.archived !== true) return;
     chatOpenTimings.observe(info);
     const existing = this.threads.get(info.threadId);
     if (info.archived !== true) {
+      this.openedArchived.delete(info.threadId);
       rememberAgentOffer(info);
       rememberChatValues(info);
       const update = { previous: existing?.info, info };
@@ -1800,11 +2052,13 @@ export class AgentThreadClient {
       if (!this.lastViewedByThread.has(info.threadId)) {
         this.lastViewedByThread.set(info.threadId, info.lastActivityAt);
       }
-    } else if (
-      info.archived === true &&
-      existing.info.archived !== true &&
-      !this.pending.isOutstanding('resume', info.threadId)
-    ) {
+    } else if (info.archived === true && existing.info.archived !== true) {
+      if (this.pending.isOutstanding('resume', info.threadId)) {
+        this.openedArchived.add(info.threadId);
+        this.threads.set(info.threadId, { ...existing, info });
+        this.bump();
+        return;
+      }
       this.openedArchived.delete(info.threadId);
       this.modelBuilders.delete(info.threadId);
       this.archivedReplayOnSocket.delete(info.threadId);
@@ -1909,6 +2163,12 @@ function releaseEndedAccountClients(): void {
 
 subscribeAccountSession(releaseEndedAccountClients);
 
+subscribeWindowReportTaken((reason) => {
+  if (reason === 'stopped') {
+    for (const { client } of clients.values()) client.retireEndpoint();
+  }
+});
+
 export function getAgentThreadClient(
   shown = getShownBrain(),
   view = appliedWindowView(),
@@ -1925,13 +2185,16 @@ export function useAppliedWindowView(): WindowView | null {
   return useSyncExternalStore(subscribeAppliedWindowView, appliedWindowView, appliedWindowView);
 }
 
+export function switchToAgentThreadClient(client: AgentThreadClient): void {
+  if (client === lastBound) return;
+  const previous = lastBound;
+  lastBound = client;
+  previous?.keepWhileUnfinished();
+  releaseEndedAccountClients();
+}
+
 export function bindAgentThreadAddress(client: AgentThreadClient, url: string | null): void {
-  if (client !== lastBound) {
-    const previous = lastBound;
-    lastBound = client;
-    previous?.keepWhileUnfinished();
-    releaseEndedAccountClients();
-  }
+  switchToAgentThreadClient(client);
   client.showAt(url);
 }
 
@@ -1948,7 +2211,7 @@ export function useAgentThreads(): ThreadInfo[] {
   return useSyncExternalStore(client.subscribe, client.getThreads, client.getThreads);
 }
 
-export function useOpenAgentThreadTabs(): ThreadInfo[] {
+export function useOpenAgentThreadTabs(): OpenThreadTab[] {
   const client = useAgentThreadClient();
   return useSyncExternalStore(client.subscribe, client.getOpenTabs, client.getOpenTabs);
 }

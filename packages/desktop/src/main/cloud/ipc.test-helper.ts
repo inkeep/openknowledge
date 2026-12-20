@@ -13,6 +13,7 @@ export function cloudIpcTestDeps(
 ): CloudIpcDeps {
   return {
     ...(dispatch as DispatchDeps),
+    refreshAgentBrain: dispatch.refreshAgentBrain ?? (async () => {}),
     cloudOrigin: () => origin,
     windowStatus: null,
     folderBindings: {

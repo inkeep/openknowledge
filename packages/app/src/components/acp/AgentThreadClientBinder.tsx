@@ -9,6 +9,7 @@ import { startAgentSessionBanners } from '@/lib/acp/agent-session-banners';
 import {
   bindAgentThreadAddress,
   getAgentThreadClient,
+  switchToAgentThreadClient,
   threadUrlFromCollabUrl,
   useAppliedWindowView,
 } from '@/lib/acp/thread-client';
@@ -44,6 +45,7 @@ export function AgentThreadClientBinder(): null {
       return;
     }
     void windowReportsTaken;
+    switchToAgentThreadClient(client);
     let cancelled = false;
     void agentThreadEndpoint(shownBrain).then((endpoint) => {
       if (cancelled || endpoint === undefined) return;

@@ -16,8 +16,9 @@ import type {
   AgentHostOutgoing,
   TerminalSessionId,
 } from '../../shared/agent-host.ts';
+import { type SendableWebContents, sendToRenderer } from '../../shared/ipc-send.ts';
 import type { DesktopLogger } from '../desktop-logger.ts';
-import { createTerminalFolderRequests } from './terminal-folder-requests.ts';
+import { createAgentHostRequests, TERMINAL_FOLDER_TIMEOUT_MS } from './agent-host-requests.ts';
 
 type ForwardLog = Pick<DesktopLogger, 'debug' | 'info' | 'warn' | 'error'>;
 
@@ -103,18 +104,36 @@ export function forwardAgentHostOutput(
   return Promise.all(streams).then(() => undefined);
 }
 
+export function broadcastAgentHostStopped(
+  windows: Iterable<{ webContents: Required<SendableWebContents> }>,
+): void {
+  for (const { webContents } of windows)
+    if (!webContents.isDestroyed()) sendToRenderer(webContents, 'ok:agents:stopped', undefined);
+}
+
 export interface AgentHostChild {
   on(event: 'message', listener: (message: AgentHostOutgoing) => void): void;
+  on(event: 'spawn', listener: () => void): void;
   on(event: 'exit', listener: (code: number) => void): void;
   postMessage(message: AgentHostIncoming): void;
   kill(): boolean;
 }
 
-export const CATALOG_READ_TIMEOUT_MS = 15_000;
+export const AGENT_HOST_REPLY_TIMEOUT_MS = 15_000;
+const SHUTDOWN_GRACE_MS = 5_000;
+const RESTART_WINDOW_MS = 15_000;
+const MAX_RAPID_EXITS = 3;
+
+interface RetiringHost {
+  readonly exited: PromiseWithResolvers<void>;
+  readonly escalation: ReturnType<typeof setTimeout>;
+  retryEndpoint: boolean;
+}
 
 export interface AgentHostDeps {
   readonly fork: () => AgentHostChild;
   readonly onThreadStarted?: (key: string) => void;
+  readonly onStopped?: () => void;
   readonly onChats?: (chats: readonly AppChat[]) => void;
   readonly fetchFrom?: typeof fetch;
   readonly log: Pick<DesktopLogger, 'info' | 'warn'>;
@@ -124,21 +143,57 @@ export function createAgentHost({
   fork,
   onThreadStarted = () => {},
   onChats = () => {},
+  onStopped = () => {},
   fetchFrom = fetch,
   log,
 }: AgentHostDeps) {
+  let issuedEndpoint = false;
+  let unexpectedExits: number[] = [];
+  function withdraw() {
+    onChats([]);
+    if (issuedEndpoint) {
+      issuedEndpoint = false;
+      onStopped();
+    }
+  }
+  let retiring: RetiringHost | undefined;
   let child: AgentHostChild | undefined;
   let ready: Promise<{ url: string; token: string }> | undefined;
-  const terminalFolders = createTerminalFolderRequests<AgentHostChild>();
+  const terminalFolders = createAgentHostRequests<AgentHostChild, string>(
+    TERMINAL_FOLDER_TIMEOUT_MS,
+    'The agent host did not prepare the terminal folder in time.',
+  );
+  const registrations = createAgentHostRequests<AgentHostChild, void>(
+    AGENT_HOST_REPLY_TIMEOUT_MS,
+    'The agent host did not register the brain in time.',
+  );
+
+  const waitForExit = async (closing: RetiringHost, request: 'endpoint' | 'terminal') => {
+    const deadline = Promise.withResolvers<never>();
+    const timer = setTimeout(() => {
+      if (request === 'endpoint') closing.retryEndpoint = true;
+      deadline.reject(new Error('The previous agent host did not exit in time.'));
+    }, AGENT_HOST_REPLY_TIMEOUT_MS);
+    try {
+      await Promise.race([closing.exited.promise, deadline.promise]);
+    } finally {
+      clearTimeout(timer);
+    }
+  };
 
   const ensure = () => {
+    if (retiring) throw new Error('The previous agent host is still stopping.');
     if (ready === undefined || child === undefined) {
       const forkedAt = performance.now();
+      unexpectedExits = unexpectedExits.filter((exit) => forkedAt - exit < RESTART_WINDOW_MS);
+      if (unexpectedExits.length >= MAX_RAPID_EXITS)
+        throw new Error('The agent host exited repeatedly. Try again shortly.');
       const started = fork();
       let answered = false;
       child = started;
       ready = new Promise((resolve, reject) => {
         started.on('message', (message) => {
+          if (child !== started || retiring) return;
           if (message?.type === 'ready') {
             answered = true;
             log.info(
@@ -149,15 +204,27 @@ export function createAgentHost({
           }
           if (message?.type === 'thread-started') onThreadStarted(message.key);
           if (message?.type === 'chats') onChats(message.chats);
-          if (message?.type === 'terminal-folder' || message?.type === 'terminal-folder-failed')
-            terminalFolders.answer(message);
+          if (message?.type === 'registered') registrations.resolve(message.requestId);
+          if (message?.type === 'terminal-folder')
+            terminalFolders.resolve(message.requestId, message.folder);
+          if (message?.type === 'terminal-folder-failed')
+            terminalFolders.reject(message.requestId, new Error(message.reason));
         });
         started.on('exit', (code) => {
           terminalFolders.hostExited(started, code);
-          if (child === started) {
-            child = undefined;
+          registrations.hostExited(started, code);
+          if (child !== started) return;
+          child = undefined;
+          if (retiring) {
+            clearTimeout(retiring.escalation);
+            const { retryEndpoint } = retiring;
+            retiring.exited.resolve();
+            retiring = undefined;
+            if (retryEndpoint) onStopped();
+          } else {
             ready = undefined;
-            onChats([]);
+            if (issuedEndpoint) unexpectedExits.push(performance.now());
+            withdraw();
             if (!answered)
               log.warn(
                 {
@@ -175,21 +242,80 @@ export function createAgentHost({
     return { child, ready };
   };
 
+  const register = async (
+    running: AgentHostChild,
+    started: Promise<unknown>,
+    resolveBrain: () => AgentBrain | null,
+  ) => {
+    let phase = 'startup';
+    try {
+      await registrations.request(running, started, (requestId) => {
+        phase = 'registration';
+        if (child !== running || retiring)
+          throw new Error('The agent host stopped before registration.');
+        const project = resolveBrain();
+        if (project === null) registrations.resolve(requestId);
+        else running.postMessage({ type: 'register', requestId, project });
+      });
+    } catch (err) {
+      if (child === running) stop();
+      throw new Error(
+        `Agent host ${phase} failed: ${err instanceof Error ? err.message : String(err)}`,
+        { cause: err },
+      );
+    }
+  };
+
+  function stop() {
+    const running = child;
+    if (!running || retiring) return;
+    const escalation = setTimeout(() => {
+      if (child !== running || running.kill()) return;
+      running.on('spawn', () => {
+        if (child === running && !running.kill())
+          log.warn({ event: 'agent-host.stop-failed' }, '[agent-host] could not stop after spawn');
+      });
+    }, SHUTDOWN_GRACE_MS);
+    retiring = { exited: Promise.withResolvers<void>(), escalation, retryEndpoint: false };
+    ready = undefined;
+    running.postMessage({ type: 'shutdown' });
+    withdraw();
+  }
+
   return {
     warm(): void {
+      if (retiring) return;
       try {
         void ensure().ready.catch(() => undefined);
       } catch (err) {
         log.warn({ event: 'agent-host.start-failed', err }, '[agent-host] could not start');
       }
     },
-    async endpointFor(brain: AgentBrain): Promise<AgentHostEndpoint> {
+    async refreshBrainIfRunning(resolveBrain: () => AgentBrain | null): Promise<void> {
+      if (child === undefined || ready === undefined) return;
+      await register(child, ready, resolveBrain);
+    },
+    async endpointFor(
+      brain: AgentBrain,
+      current: () => AgentBrain | null = () => brain,
+    ): Promise<AgentHostEndpoint> {
+      if (retiring) await waitForExit(retiring, 'endpoint');
       const running = ensure();
+      let registered = false;
+      await register(running.child, running.ready, () => {
+        const project = current();
+        if (project?.key !== brain.key) return null;
+        registered = true;
+        return project;
+      });
+      if (!registered) throw new Error('The window changed before registration.');
       const { url, token } = await running.ready;
-      running.child.postMessage({ type: 'register', project: brain });
+      if (child !== running.child || retiring)
+        throw new Error('The agent host stopped during registration.');
       const threadUrl = new URL('/collab/thread', url.replace(/^http/, 'ws'));
       threadUrl.searchParams.set('project', brain.key);
       threadUrl.searchParams.set('token', token);
+      issuedEndpoint = true;
       return { threadUrl: threadUrl.toString(), apiBase: url, token };
     },
     async catalog(): Promise<AcpCatalogSuccess> {
@@ -199,9 +325,10 @@ export function createAgentHost({
         timer = setTimeout(() => {
           abort.abort();
           reject(new Error('The agent host did not answer in time.'));
-        }, CATALOG_READ_TIMEOUT_MS);
+        }, AGENT_HOST_REPLY_TIMEOUT_MS);
       });
       try {
+        if (retiring) await Promise.race([retiring.exited.promise, deadline]);
         const { url, token } = await Promise.race([ensure().ready, deadline]);
         const api = createLocalApiClient({
           origin: url,
@@ -222,21 +349,20 @@ export function createAgentHost({
       cli: TerminalCli,
       sessionId: TerminalSessionId,
     ): Promise<string> {
+      if (retiring) await waitForExit(retiring, 'terminal');
       const running = ensure();
-      return terminalFolders.request(running.child, running.ready, (requestId) =>
+      return terminalFolders.request(running.child, running.ready, (requestId) => {
+        if (child !== running.child || retiring)
+          throw new Error('The agent host stopped before terminal setup.');
         running.child.postMessage({
           type: 'prepare-terminal-session',
           requestId,
           project,
           cli,
           sessionId,
-        }),
-      );
+        });
+      });
     },
-    stop() {
-      child?.kill();
-      child = undefined;
-      ready = undefined;
-    },
+    stop,
   };
 }

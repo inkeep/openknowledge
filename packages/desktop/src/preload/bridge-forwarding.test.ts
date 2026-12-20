@@ -22,6 +22,7 @@ import {
 import { CLOUD_UPLOAD_LIMITS } from '@inkeep/openknowledge-core/uploads';
 import type { SyncedItem, SyncedLocation } from '@inkeep/openknowledge-daemon/bindings';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { broadcastAgentHostStopped } from '../main/agents/agent-host.ts';
 import { openAssetSafely } from '../main/asset-allowlist.ts';
 import { startCloudBackgroundHost } from '../main/background/client/app-host.ts';
 import type { DetachedLaunchRequest } from '../main/background/client/detached-launch.ts';
@@ -110,6 +111,7 @@ type ShellWindowMembers = Required<
 >;
 
 type BridgeProbe = ShellWindowMembers & {
+  agents: Required<NonNullable<OkDesktopBridge['agents']>>;
   spellcheck: OkDesktopBridge['spellcheck'];
   onDeepLink(cb: (payload: OkDeepLinkPayload) => void): () => void;
   windowKind?: string;
@@ -1174,6 +1176,29 @@ describe('preload cloud local-folder marshalling', () => {
 
     unsubscribe();
     expect(eventListeners.get('ok:cloud:folder-branch-request')).toHaveLength(0);
+  });
+
+  it('all live windows hear that the shared chat host stopped without receiving IPC details', async () => {
+    const bridge = await loadBridge();
+    const seen: unknown[][] = [];
+    const unsubscribe = bridge.agents.onStopped((...args) => seen.push(args));
+    const delivered: number[] = [];
+    const windows = [1, 2, 3].map((id) => ({
+      webContents: {
+        isDestroyed: () => id === 2,
+        send(channel: string, payload: unknown) {
+          delivered.push(id);
+          for (const listener of eventListeners.get(channel) ?? [])
+            listener({ sender: id }, payload);
+        },
+      },
+    }));
+    broadcastAgentHostStopped(windows);
+    expect(delivered).toEqual([1, 3]);
+    expect(seen).toEqual([[], []]);
+    unsubscribe();
+    broadcastAgentHostStopped(windows);
+    expect(seen).toHaveLength(2);
   });
 
   it('forwards folder-state events without the raw IPC event object', async () => {

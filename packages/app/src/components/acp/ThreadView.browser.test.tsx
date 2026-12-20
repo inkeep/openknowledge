@@ -3929,6 +3929,7 @@ describe('ThreadView auth-required dead ends', () => {
       expect.any(Function),
       {
         repeatSignal: expect.any(AbortSignal),
+        onClosedWhileStarting: expect.any(Function),
         clickedAt: expect.any(Number),
         entryPoint: 'thread-view',
       },
@@ -4034,6 +4035,7 @@ describe('ThreadView auth-required dead ends', () => {
       expect.any(Function),
       {
         repeatSignal: expect.any(AbortSignal),
+        onClosedWhileStarting: expect.any(Function),
         clickedAt: expect.any(Number),
         entryPoint: 'thread-view',
       },
@@ -4065,6 +4067,7 @@ describe('ThreadView auth-required dead ends', () => {
       expect.any(Function),
       {
         repeatSignal: expect.any(AbortSignal),
+        onClosedWhileStarting: expect.any(Function),
         clickedAt: expect.any(Number),
         entryPoint: 'thread-view',
       },
@@ -4097,6 +4100,7 @@ describe('ThreadView auth-required dead ends', () => {
       expect.any(Function),
       {
         repeatSignal: expect.any(AbortSignal),
+        onClosedWhileStarting: expect.any(Function),
         clickedAt: expect.any(Number),
         entryPoint: 'thread-view',
       },
@@ -4122,6 +4126,7 @@ describe('ThreadView auth-required dead ends', () => {
       expect.any(Function),
       {
         repeatSignal: expect.any(AbortSignal),
+        onClosedWhileStarting: expect.any(Function),
         clickedAt: expect.any(Number),
         entryPoint: 'thread-view',
       },
@@ -4303,6 +4308,7 @@ describe('ThreadView auth-required dead ends', () => {
       expect.any(Function),
       {
         repeatSignal: expect.any(AbortSignal),
+        onClosedWhileStarting: expect.any(Function),
         clickedAt: expect.any(Number),
         entryPoint: 'thread-view',
       },
@@ -4326,6 +4332,7 @@ describe('ThreadView auth-required dead ends', () => {
       expect.any(Function),
       {
         repeatSignal: expect.any(AbortSignal),
+        onClosedWhileStarting: expect.any(Function),
         clickedAt: expect.any(Number),
         entryPoint: 'thread-view',
       },

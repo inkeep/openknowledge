@@ -1,4 +1,5 @@
 import type { ThreadEvent } from '@inkeep/openknowledge-core/acp/thread-protocol';
+import { i18n } from '@lingui/core';
 import { describe, expect, test } from 'vitest';
 import {
   buildThreadRenderModel,
@@ -13,6 +14,32 @@ function ev(event: ThreadEvent): ThreadEvent {
 }
 
 describe('buildThreadRenderModel', () => {
+  test('the delivery notice identifies the skipped copy of a same-named attachment', ({
+    onTestFinished,
+  }) => {
+    const previous = i18n.locale;
+    i18n.load('en', {});
+    i18n.activate('en');
+    onTestFinished(() => {
+      if (previous) i18n.activate(previous);
+    });
+    const model = buildThreadRenderModel(
+      [
+        ev({
+          kind: 'attachment_dropped',
+          attachmentKind: 'file',
+          reason: 'path-refused',
+          refusedPath: '/before/notes.md',
+          ts: 1,
+        }),
+      ],
+      null,
+    );
+    expect(model.items).toMatchObject([
+      { kind: 'notice', tone: 'error', text: 'Skipped /before/notes.md. Attach the file again.' },
+    ]);
+  });
+
   test.each([
     'spawning',
     'installing',

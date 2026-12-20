@@ -192,10 +192,25 @@ describe('injected frames reach the store through the socket path', () => {
     expect(client.getThread(injected)).toBeNull();
   });
 
-  test('deleting an injected thread removes its roster protection', () => {
+  test('a refused delete leaves an injected thread protected from the server roster', () => {
     const injected = harness.openThread({ agent: CODEX });
+    expect(client.deleteThread(injected)).toBe(false);
+    harness.frame({ op: 'threads', threads: [] });
+    expect(client.getThread(injected)?.info.agent).toEqual(CODEX);
+  });
 
-    client.deleteThread(injected);
+  test('deleting an injected thread removes its roster protection', ({ onTestFinished }) => {
+    class OpenSocket extends InertSocket {
+      override readyState = InertSocket.OPEN;
+    }
+    vi.stubGlobal('WebSocket', OpenSocket);
+    onTestFinished(() => {
+      client.setUrl(null);
+      vi.unstubAllGlobals();
+    });
+    client.setUrl('ws://project-a');
+    const injected = harness.openThread({ agent: CODEX });
+    expect(client.deleteThread(injected)).toBe(true);
     harness.frame({ op: 'threads', threads: [] });
 
     expect(client.getThread(injected)).toBeNull();

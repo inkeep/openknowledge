@@ -383,6 +383,9 @@ msgstr "{agentName} 준비 완료"
 msgid "{agentName} is starting over. Try again once it's ready."
 msgstr "{agentName}이(가) 다시 시작하는 중입니다. 준비되면 다시 시도하세요."
 
+msgid "{agentName} is unavailable. Copy your draft into a new chat with another agent."
+msgstr "{agentName}을(를) 사용할 수 없습니다. 다른 에이전트와 새 채팅을 시작하고 초안을 복사해 넣으세요."
+
 msgid "{agentName} isn't ready for messages yet."
 msgstr "{agentName}이(가) 아직 메시지를 받을 준비가 되지 않았습니다."
 
@@ -1016,11 +1019,17 @@ msgstr "워크스페이스의 모든 사람이 열 수 있으므로 {name}님은
 msgid "{name} can't be copied to a new chat. Attach it again in a new chat."
 msgstr "{name}을(를) 새 채팅으로 복사할 수 없습니다. 새 채팅에서 다시 첨부하세요."
 
+msgid "{name} can't be copied to a new chat. Remove it to try again, or attach it again in a new chat."
+msgstr "{name}을(를) 새 채팅으로 복사할 수 없습니다. 제거한 후 다시 시도하거나 새 채팅에서 다시 첨부하세요."
+
 msgid "{name} can't take your writing, so it can't be moved there. Download it, or discard it from the brain that couldn't be set up."
 msgstr "{name}에서 작성한 내용을 받을 수 없어서 옮길 수 없어요. 다운로드하거나, 설정하지 못한 브레인에서 삭제하세요."
 
 msgid "{name} changed since it was attached. Attach it again in a new chat."
 msgstr "{name}이(가) 첨부된 이후 변경되었습니다. 새 채팅에서 다시 첨부하세요."
+
+msgid "{name} changed since it was attached. Remove it to try again, or attach it again in a new chat."
+msgstr "{name}이(가) 첨부된 이후 변경되었습니다. 제거한 후 다시 시도하거나 새 채팅에서 다시 첨부하세요."
 
 msgid "{name} CLI"
 msgstr "{name} CLI"
@@ -4533,6 +4542,9 @@ msgstr "폴더를 선택할 수 없습니다. 찾아보기를 눌러 다시 시�
 msgid "Couldn't confirm that Cloud sync stopped. The update hasn't started. Try again."
 msgstr "클라우드 동기화가 중지되었는지 확인하지 못했습니다. 업데이트가 시작되지 않았습니다. 다시 시도하세요."
 
+msgid "Couldn't confirm that the chat reopened. Check Chat history before trying again."
+msgstr "채팅이 다시 열렸는지 확인할 수 없습니다. 다시 시도하기 전에 채팅 기록을 확인하세요."
+
 msgid "Couldn't confirm the change to Start at login. Try again."
 msgstr "로그인 시 시작 변경 사항을 확인할 수 없습니다. 다시 시도하세요."
 
@@ -4631,6 +4643,12 @@ msgstr "{skillName}을(를) 삭제할 수 없음: {detail}"
 
 msgid "Couldn't delete file: {0}"
 msgstr "파일 삭제 실패: {0}"
+
+msgid "Couldn't delete the chat because the agent service didn't start. Choose Cancel, then Retry in Chat history, and delete it again."
+msgstr "에이전트 서비스가 시작되지 않아 채팅을 삭제하지 못했습니다. 취소를 선택한 다음 채팅 기록에서 다시 시도를 선택하고 다시 삭제하세요."
+
+msgid "Couldn't delete the chat. Try again."
+msgstr "채팅을 삭제하지 못했습니다. 다시 시도하세요."
 
 msgid "Couldn’t delete this theme. Refresh and try again."
 msgstr "이 테마를 삭제하지 못했습니다. 새로 고친 후 다시 시도합니다."
@@ -4993,6 +5011,12 @@ msgstr "{fileName}의 이름을 변경할 수 없습니다. 이 기기에 이전
 msgid "Couldn't rename {oldName} to {newName}."
 msgstr "{oldName}의 이름을 {newName}(으)로 바꿀 수 없습니다."
 
+msgid "Couldn't reopen the chat. Close another chat or try again later."
+msgstr "채팅을 다시 열지 못했습니다. 다른 채팅을 닫거나 나중에 다시 시도하세요."
+
+msgid "Couldn't reopen the chat. Your draft was kept. Try again."
+msgstr "채팅을 다시 열지 못했습니다. 초안은 유지되었습니다. 다시 시도하세요."
+
 msgid "Couldn't reopen this brain on this computer. Close any other app or tool using it, then close this dialog again."
 msgstr "이 컴퓨터에서 이 브레인을 다시 열 수 없습니다. 이 브레인을 사용 중인 다른 앱이나 도구를 닫은 뒤 이 대화 상자를 다시 닫으세요."
 
@@ -5071,11 +5095,17 @@ msgstr "첨부할 {fileName} 사본을 저장하지 못했습니다."
 msgid "Couldn't save a recovery copy"
 msgstr "복구 사본을 저장할 수 없음"
 
+msgid "Couldn't save all of this chat's draft on this device. Copy anything you need to keep."
+msgstr "이 채팅의 초안 전체를 이 기기에 저장하지 못했습니다. 보관해야 할 내용은 복사하세요."
+
 msgid "Couldn’t save changes. Try editing a color again."
 msgstr "변경사항을 저장하지 못했습니다. 색상을 다시 편집합니다."
 
 msgid "Couldn't save the changes. Try again."
 msgstr "변경 사항을 저장할 수 없습니다. 다시 시도하세요."
+
+msgid "Couldn't save the draft for your new chat. Add it again in that chat."
+msgstr "새 채팅의 초안을 저장하지 못했습니다. 해당 채팅에서 다시 추가하세요."
 
 msgid "Couldn't save the resolution for {path}."
 msgstr "{path}의 해결 결과를 저장하지 못했습니다."
@@ -13640,6 +13670,9 @@ msgstr "다음에는 이 검토 단계 건너뛰기"
 
 msgid "Skip to content"
 msgstr "콘텐츠로 건너뛰기"
+
+msgid "Skipped {path}. Attach the file again."
+msgstr "{path}을(를) 건너뛰었습니다. 파일을 다시 첨부하세요."
 
 msgid "Skipped downloading {0}."
 msgstr "{0} 다운로드 건너뜀."

@@ -574,6 +574,11 @@ const bridge: Omit<OkDesktopBridge, 'windowKind'> = {
   chatAttachments: createChatAttachmentBridge(invoke),
 
   agents: {
+    onStopped: (listener) => {
+      const stopped = () => listener();
+      ipcRenderer.on('ok:agents:stopped', stopped);
+      return () => ipcRenderer.removeListener('ok:agents:stopped', stopped);
+    },
     endpoint: async () => {
       const result = await invoke('ok:cloud:dispatch', { kind: 'agents-endpoint' });
       if (result.kind !== 'agents-endpoint') {

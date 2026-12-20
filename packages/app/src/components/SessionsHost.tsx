@@ -26,6 +26,7 @@ import { ChatHistorySideMenuItem } from '@/components/acp/ChatHistorySideMenuIte
 import { ChatWidthMenu } from '@/components/acp/ChatWidthMenu';
 import { ChatThreadView, preloadThreadView } from '@/components/acp/lazy-thread-view';
 import {
+  AgentHostRetry,
   ThreadHistoryPanel,
   ThreadHistorySearchProvider,
   ThreadHistoryToggle,
@@ -45,6 +46,7 @@ import {
   useHistoryPresentationMode,
 } from '@/hooks/use-history-presentation-mode';
 import { agentDisplayName } from '@/lib/acp/agent-display';
+import { useAgentHostUnavailable } from '@/lib/acp/agent-host';
 import { isInAppAgentEnabled } from '@/lib/acp/agent-visibility';
 import { detectedHarnessAgents, useAgentCatalogQuery } from '@/lib/acp/catalog';
 import {
@@ -92,6 +94,7 @@ import {
   stageThreadDraftContent,
   type ThreadDraftContent,
 } from '@/lib/acp/thread-draft-staging';
+import { threadChannelUnavailableCopy } from '@/lib/acp/thread-refusal-copy';
 import { dropFirstMessage } from '@/lib/acp/unsent-first-message';
 import { usePreferredSessionSelection } from '@/lib/acp/use-preferred-session-selection';
 import { isCloudHost, isDesktopPage } from '@/lib/brain-capabilities';
@@ -1344,9 +1347,13 @@ export function SessionsHost({
     const draft = readThreadDraft(threadId);
     if (draft?.uploadsPending === true) return;
     rememberAgentChoice(agent);
+    let destinationClosed = false;
     const request: AgentPaneLaunchRequest = {
       agent,
       entryPoint: 'thread-view',
+      onClosedWhileStarting: () => {
+        destinationClosed = true;
+      },
       ...(draft !== null && !isEmptyThreadDraft(draft) && draft.doc !== null
         ? { stageDraft: { doc: draft.doc, attachments: draft.attachments } }
         : {}),
@@ -1360,7 +1367,7 @@ export function SessionsHost({
         next.delete(threadId);
         return next;
       });
-      if (kind === 'started') switchingClient.closeThread(threadId);
+      if (kind === 'started' && !destinationClosed) switchingClient.closeThread(threadId);
     });
   }
 
@@ -1709,8 +1716,13 @@ export function SessionsHost({
         .map((s) => s.threadId),
     );
     const additions: ThreadSessionDescriptor[] = [];
+    const replacements = new Map<string, string>();
     for (const info of openThreadTabs) {
       if (knownThreadIds.has(info.threadId)) continue;
+      if (info.recoveredFrom !== undefined && knownThreadIds.has(info.recoveredFrom)) {
+        replacements.set(info.recoveredFrom, info.threadId);
+        continue;
+      }
       sessionCounterRef.current += 1;
       additions.push({
         kind: 'thread',
@@ -1721,8 +1733,26 @@ export function SessionsHost({
     }
     const removedAny = current.some((s) => s.kind === 'thread' && !openIds.has(s.threadId));
     if (additions.length === 0 && !removedAny) return;
+    if (replacements.size > 0) {
+      setActiveSessionId((id) => replacements.get(id) ?? id);
+      setTrackedActiveSessionId((id) => replacements.get(id) ?? id);
+      setPreviousActiveSessionId((id) => (id === null ? null : (replacements.get(id) ?? id)));
+      setSplitPair((pair) =>
+        pair === null
+          ? null
+          : {
+              first: replacements.get(pair.first) ?? pair.first,
+              second: replacements.get(pair.second) ?? pair.second,
+            },
+      );
+    }
     setSessions((prev) => {
-      const kept = prev.filter((s) => s.kind !== 'thread' || openIds.has(s.threadId));
+      const kept = prev
+        .map((session) => {
+          const id = session.kind === 'thread' ? replacements.get(session.threadId) : undefined;
+          return id === undefined ? session : { ...session, id, threadId: id };
+        })
+        .filter((s) => s.kind !== 'thread' || openIds.has(s.threadId));
       const keptThreadIds = new Set(
         kept
           .filter((s): s is ThreadSessionDescriptor => s.kind === 'thread')
@@ -1757,6 +1787,7 @@ export function SessionsHost({
       .filter(
         (info) =>
           !previous.includes(info.threadId) &&
+          info.recoveredFrom === undefined &&
           (!reopened.has(info.threadId) || info.threadId === requested) &&
           (info.commentThreadId === undefined || info.threadId === requested),
       )
@@ -1790,7 +1821,12 @@ export function SessionsHost({
   useEffect(() => () => stopNewChatFocusRef.current?.(), []);
 
   const liveThreadIds = openThreadTabs
-    .filter((info) => info.archived !== true && info.commentThreadId === undefined)
+    .filter(
+      (info) =>
+        info.archived !== true &&
+        info.commentThreadId === undefined &&
+        info.recoveredFrom === undefined,
+    )
     .map((info) => info.threadId);
   const prevLiveThreadIdsRef = useRef<readonly string[]>(
     initialRosterThreadIds === null ? liveThreadIds : [...initialRosterThreadIds],
@@ -3059,7 +3095,7 @@ function ThreadPanel({
   );
   return (
     <>
-      {showConnectionBanner ? <ThreadConnectionBanner /> : null}
+      {showConnectionBanner ? <ThreadConnectionBanner threadId={threadId} /> : null}
       <Suspense fallback={loading}>
         <ChatThreadView key={threadId} info={info} active={active} loading={loading} />
       </Suspense>
@@ -3067,14 +3103,23 @@ function ThreadPanel({
   );
 }
 
-function ThreadConnectionBanner() {
+function ThreadConnectionBanner({ threadId }: { threadId: string }) {
   const { t } = useLingui();
+  const unavailable = useAgentHostUnavailable();
   return (
     <div
       className="shrink-0 border-warning/30 border-b bg-warning/5 px-3 py-1 text-warning text-xs"
+      role="status"
       data-testid="agent-thread-reconnecting"
     >
-      {t`Reconnecting to the agent service…`}
+      {unavailable ? (
+        <>
+          {threadChannelUnavailableCopy()}{' '}
+          <AgentHostRetry onLeave={() => focusThreadSession(threadId)} />
+        </>
+      ) : (
+        t`Reconnecting to the agent service…`
+      )}
     </div>
   );
 }

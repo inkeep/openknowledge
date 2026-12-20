@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { mkdir, readdir, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
@@ -191,10 +192,11 @@ export function prepareThreadWorkbench(
   read: typeof readBrainSkillBundles = readBrainSkillBundles,
   timeoutMs = BRAIN_SKILL_SNAPSHOT_TIMEOUT_MS,
   fallbackSkills?: BundledSkills,
+  workbenchId = threadId,
 ): Promise<{ scratch: string; snapshot: ThreadSkillSnapshot | null }> {
   return prepareSessionWorkbench({
     brain,
-    directory: join(brain.stateDir, threadId),
+    directory: join(brain.stateDir, workbenchId),
     session: { threadId },
     root,
     log,
@@ -398,22 +400,95 @@ export function createAgentBrains(
     await clearLeftoverThreads(brain);
     const binDir = await ensureAgentCliBinDir(agentsDir, brain.cli.command, brain.cli.commandName);
     const snapshots = new Map<string, ThreadSkillSnapshot>();
-    const scratchThreads = new Set<string>();
-    const pluginThreads = new Set<string>();
+    const workspaces = new Map<
+      string,
+      { brain: AgentBrain; scratch: boolean; trust: AgentBrain['trust'] }
+    >();
+    const stagedDirs = new Map<string, Set<string>>();
+    const removeStaged = async (threadId: string, directory: string) => {
+      try {
+        await rm(directory, { recursive: true, force: true });
+        return true;
+      } catch (err) {
+        log.warn({ err, brainKey: brain.key, threadId }, 'project scratch cleanup failed');
+        return false;
+      }
+    };
+    const stageWorkbench = async (
+      project: AgentBrain,
+      threadId: string,
+      agentId: string | undefined,
+      kind: 'scratch' | 'plugin',
+    ) => {
+      const skills = sessionSkills(project, agentId);
+      const workbenchId = kind === 'plugin' ? randomUUID() : threadId;
+      const directory = join(project.stateDir, workbenchId);
+      const directories = stagedDirs.get(threadId) ?? new Set<string>();
+      directories.delete(directory);
+      stagedDirs.set(threadId, directories);
+      try {
+        const prepared = await prepareThreadWorkbench(
+          project,
+          threadId,
+          skills.root,
+          log,
+          skills.read,
+          BRAIN_SKILL_SNAPSHOT_TIMEOUT_MS,
+          skills.fallback,
+          workbenchId,
+        );
+        let claudePluginDir: string | null = null;
+        if (kind === 'plugin' && basename(skills.root) === 'skills') {
+          claudePluginDir = dirname(join(prepared.scratch, skills.root));
+          await mkdir(join(claudePluginDir, '.claude-plugin'), { recursive: true });
+          await writeFile(
+            join(claudePluginDir, '.claude-plugin', 'plugin.json'),
+            JSON.stringify({ name: 'brain' }),
+          );
+        }
+        if (stagedDirs.get(threadId) === directories) {
+          directories.add(directory);
+          if (kind === 'scratch') {
+            workspaces.set(threadId, { brain: project, scratch: true, trust: project.trust });
+            if (prepared.snapshot) snapshots.set(threadId, prepared.snapshot);
+          }
+        }
+        return {
+          scratch: prepared.scratch,
+          claudePluginDir,
+          releasePlugin: async () => {
+            if (
+              kind === 'plugin' &&
+              directories.has(directory) &&
+              (await removeStaged(threadId, directory))
+            )
+              directories.delete(directory);
+          },
+        };
+      } finally {
+        if (!directories.has(directory)) {
+          if (directories.size === 0 && stagedDirs.get(threadId) === directories)
+            stagedDirs.delete(threadId);
+          await removeStaged(threadId, directory);
+        }
+      }
+    };
     await signInSweep;
-    const current = () => known.get(brain.key) ?? brain;
-    const signIns = createThreadSignIns(() => agentCliSignInResource(process.platform, current()), {
+    const latest = () => known.get(brain.key) ?? brain;
+    const current = cloudAgentBrainId(brain) === undefined ? () => brain : latest;
+    const signIns = createThreadSignIns(() => agentCliSignInResource(process.platform, latest()), {
       ...signInDeps,
       prefix: signInPrefix,
       onIssue: (issue) => {
         const fields = { ...issue, brainKey: brain.key };
-        if (issue.kind === 'signed-out' && current().cloudMcpResource === undefined)
+        if (issue.kind === 'signed-out' && latest().cloudMcpResource === undefined)
           log.info(fields, 'agent sandbox access incomplete');
         else log.warn(fields, 'agent sandbox access incomplete');
       },
     });
     await leaseSweeps.get(brain.key);
-    const sessionDir = (threadId: string): string => join(brain.stateDir, threadId);
+    const sessionDir = (threadId: string): string =>
+      join((workspaces.get(threadId)?.brain ?? brain).stateDir, threadId);
     const snapshotFor = (threadId: string) => {
       const cached = snapshots.get(threadId);
       if (cached) return cached;
@@ -457,7 +532,7 @@ export function createAgentBrains(
     const manager = new AcpThreadManager({
       onThreadsChanged,
       attachmentSources: 'embedded',
-      contentDir: brain.workDir,
+      contentDir: () => current().workDir,
       threadOwner: brain.key,
       threadCwdRoots: [brain.stateDir],
       localDir: brain.stateDir,
@@ -466,52 +541,56 @@ export function createAgentBrains(
       registry,
       hostFileAccess: false,
       environmentNote: (threadId, _agentId, route, hostedMarker) => {
-        const scratch = scratchThreads.has(threadId);
-        if (route === 'mcp' && brain.unpinnedMcp && hostedMarker !== 'stdio-entry-env')
-          return scratch ? brain.unpinnedMcp.scratchNote : brain.unpinnedMcp.note;
-        const mcpNote = scratch ? brain.mcpScratchNote : brain.mcpNote;
+        const workspace = workspaces.get(threadId);
+        if (!workspace) return undefined;
+        const { brain: notes, scratch } = workspace;
+        if (route === 'mcp' && notes.unpinnedMcp && hostedMarker !== 'stdio-entry-env')
+          return scratch ? notes.unpinnedMcp.scratchNote : notes.unpinnedMcp.note;
+        const mcpNote = scratch ? notes.mcpScratchNote : notes.mcpNote;
         if (route === 'mcp' && mcpNote !== undefined) return mcpNote;
-        return scratch ? brain.scratchNote : brain.note;
+        return scratch ? notes.scratchNote : notes.note;
       },
       cloudDivergenceNote: brain.divergenceNote,
       projectSkillReminder: (threadId) => {
-        if (isHomeAgentBrain(brain) || !scratchThreads.has(threadId)) return null;
-        return brainSkillReminder(snapshotFor(threadId), brain.cli.commandName);
+        const workspace = workspaces.get(threadId);
+        if (!workspace?.scratch || isHomeAgentBrain(workspace.brain)) return null;
+        return brainSkillReminder(snapshotFor(threadId), workspace.brain.cli.commandName);
       },
       onChatOpened: () => onThreadStarted(brain.key),
-      onThreadCreate: async (agent, threadId, resumedFrom) => {
-        if (!brain.scratchWorkbench && !startedInScratch(brain, resumedFrom)) {
-          return brain.workDir;
-        }
-        const skills = sessionSkills(brain, agentIdOf(agent));
-        const prepared = await prepareThreadWorkbench(
-          current(),
-          threadId,
-          skills.root,
-          log,
-          skills.read,
-          BRAIN_SKILL_SNAPSHOT_TIMEOUT_MS,
-          skills.fallback,
+      workspaceOutdated: (threadId) => {
+        const workspace = workspaces.get(threadId);
+        const now = current();
+        return (
+          workspace?.scratch !== now.scratchWorkbench ||
+          workspace.brain.stateDir !== now.stateDir ||
+          workspace.trust !== now.trust ||
+          (!workspace.scratch && workspace.brain.workDir !== now.workDir)
         );
-        scratchThreads.add(threadId);
-        if (prepared.snapshot) snapshots.set(threadId, prepared.snapshot);
-        return prepared.scratch;
+      },
+      onThreadCreate: async (agent, threadId, resumedFrom) => {
+        const now = current();
+        if (!now.scratchWorkbench && !startedInScratch(now, resumedFrom)) {
+          workspaces.set(threadId, { brain: now, scratch: false, trust: now.trust });
+          return now.workDir;
+        }
+        return (await stageWorkbench(now, threadId, agentIdOf(agent), 'scratch')).scratch;
       },
       onSessionEnd: async (threadId) => {
         await signIns.end(threadId).catch((err: unknown) => {
           log.warn({ err, brainKey: brain.key, threadId }, 'agent sign-in cleanup failed');
         });
-        const pluginThread = pluginThreads.delete(threadId);
-        if (!scratchThreads.delete(threadId) && !pluginThread) return;
+        const directories = stagedDirs.get(threadId);
+        stagedDirs.delete(threadId);
+        workspaces.delete(threadId);
         snapshots.delete(threadId);
-        await rm(sessionDir(threadId), { recursive: true, force: true }).catch((err: unknown) => {
-          log.warn({ err, brainKey: brain.key, threadId }, 'project scratch cleanup failed');
-        });
+        for (const directory of directories ?? []) await removeStaged(threadId, directory);
       },
       checkProjectConfig: async ({ threadId, agent, cwd }) => {
         const synced = current();
         const brainId = cloudAgentBrainId(synced);
-        if (brainId === undefined || synced.scratchWorkbench || cwd !== synced.workDir) return null;
+        if (brainId === undefined || startedInScratch(synced, cwd)) return null;
+        const workspace = workspaces.get(threadId);
+        if (workspace) workspace.trust = synced.trust;
         if (synced.trust === 'trusted') return null;
         const { found, complete } = await findRunnableProjectConfig(cwd).catch((err: unknown) => {
           log.warn({ err, brainKey: brain.key, threadId }, 'project config scan failed');
@@ -524,27 +603,7 @@ export function createAgentBrains(
           found,
           complete,
           ...(synced.trust === undefined ? {} : { saved: synced.trust }),
-          safeMode: async () => {
-            const skills = sessionSkills(synced, agentIdOf(agent));
-            pluginThreads.add(threadId);
-            const prepared = await prepareThreadWorkbench(
-              synced,
-              threadId,
-              skills.root,
-              log,
-              skills.read,
-              BRAIN_SKILL_SNAPSHOT_TIMEOUT_MS,
-              skills.fallback,
-            );
-            if (basename(skills.root) !== 'skills') return { claudePluginDir: null };
-            const pluginDir = dirname(join(prepared.scratch, skills.root));
-            await mkdir(join(pluginDir, '.claude-plugin'), { recursive: true });
-            await writeFile(
-              join(pluginDir, '.claude-plugin', 'plugin.json'),
-              JSON.stringify({ name: 'brain' }),
-            );
-            return { claudePluginDir: pluginDir };
-          },
+          safeMode: () => stageWorkbench(synced, threadId, agentIdOf(agent), 'plugin'),
         };
       },
       projectSkillSourceDir: null,
@@ -564,7 +623,7 @@ export function createAgentBrains(
           }),
       probeHarnessManagedMcpEntry: async (editorId, agentCwd) =>
         (await import('@inkeep/openknowledge')).probeOwnManagedEditorMcpEntry(editorId, agentCwd),
-      resolveCloudMcp: () => cloudMcpForDivergence(current(), getCloudRelease),
+      resolveCloudMcp: () => cloudMcpForDivergence(latest(), getCloudRelease),
       threadIdEnv: true,
       warmAgentLaunches: true,
       log,
@@ -578,6 +637,9 @@ export function createAgentBrains(
     catalog: (acpHarnessAvailability) =>
       acpCatalogBody({ acpRegistry: registry, testAgentsFile, acpHarnessAvailability }),
     register(brain: AgentBrain) {
+      const id = cloudAgentBrainId(brain);
+      if (id !== undefined && known.get(brain.key)?.trust !== brain.trust)
+        started.get(brain.key)?.forgetProjectTrust(id);
       known.set(brain.key, brain);
       if (managers.has(brain.key) || leaseSweeps.has(brain.key)) return;
       if (brain.scratchWorkbench)

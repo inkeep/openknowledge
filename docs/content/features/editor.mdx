@@ -327,6 +327,8 @@ For an in-app agent, choose **Add to prompt**, then **Attach files**, or paste o
 
 If a file can't be read, wait for it to finish downloading or changing, then attach it again.
 
+If you move a cloud brain’s synced folder or turn off sync before sending, the chat skips files you picked from the previous folder. The agent can still receive your message and the other files. Check the chat before repeating the request. If the agent needs a skipped file, attach it again. An active chat keeps the folder it started in, while new chats use the current synced folder or a temporary workspace if sync is off.
+
 On desktop, deleting a draft or closing a tab can leave attached copies on disk. OpenKnowledge keeps them until you delete the chat or 30 days pass since the last attachment.
 
 ### Find or resume a chat
@@ -339,15 +341,19 @@ While the agent works, the chat shows **Working for** and how long the turn has 
 
 Messages you send while the agent works wait above the input. If you press **Stop** or a message fails, the ones not yet sent stay there, held: release one to send it, or edit or remove it. If the agent stops unexpectedly, they stay there marked as not sent, and you can edit or remove them.
 
-OpenKnowledge keeps the 50 most recent drafts per brain on this device for up to 30 days. Drafts keep text and page mentions. Reattach files and selected passages after restarting.
+OpenKnowledge keeps the 50 most recent drafts per brain on this device for up to 30 days. Drafts keep text, page mentions and selected passages with their notes. Reattach files and images after restarting or switching brains.
 
 If a chat asks you to sign in, choose **Sign in** or **Open terminal to sign in**. Closing that terminal retries the chat and can resend a message the agent already received. If you signed in elsewhere, select **Try again** beside **Already signed in?**
 
 #### If your first message didn't send
 
+On desktop, if the agent service didn't start, choose **Retry** in the chat or in **Chat history** before reloading. If the chat couldn't reopen, follow the instructions beside your draft and choose **Try again** when it's offered. When the agent is unavailable, copy the draft into a new chat instead. When a file in the input changed, remove it to try again, or attach it again in a new chat. A changed file in an unsent first message above the input can't be removed by itself, and **Discard** drops the whole message, so copy the message first, then attach the file again in a new chat. Reopening the chat leaves the draft unsent. If you chose **Send** in **Ask AI** while it reopened, the draft waits to send and **Keep as draft** stops it. If the chat then can't reopen, the draft stays unsent.
+
 - **Your message wasn't sent.** Choose **Send it** once the agent is ready, or **Send in new chat** if offered.
 - **Your message may already have been sent.** Check the chat and **Chat history** before sending again.
 - If only **Discard** is available, copy the message first. Start another chat with less text or fewer files.
+
+If you leave the brain while a chat reopens, your draft is in that chat's tab when you return. If that chat is gone, neither open in a tab nor listed in **Chat history**, open a **New chat** in that brain with nothing typed to get the draft's text, page mentions and passage notes back.
 
 Closing the tab, reloading or switching to another brain can discard an unsent first message above the input. Copy it before leaving. For a request made from a comment, retry from the comment.
 

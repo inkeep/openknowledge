@@ -383,6 +383,9 @@ msgstr "{agentName} প্রস্তুত"
 msgid "{agentName} is starting over. Try again once it's ready."
 msgstr "{agentName} নতুন করে শুরু হচ্ছে। প্রস্তুত হলে আবার চেষ্টা করুন।"
 
+msgid "{agentName} is unavailable. Copy your draft into a new chat with another agent."
+msgstr "{agentName} এখন উপলভ্য নয়। অন্য কোনো এজেন্টের সঙ্গে নতুন চ্যাটে আপনার খসড়া কপি করুন।"
+
 msgid "{agentName} isn't ready for messages yet."
 msgstr "{agentName} এখনও বার্তার জন্য প্রস্তুত নয়।"
 
@@ -1016,11 +1019,17 @@ msgstr "{name} এখনও এই পেজটি খুলতে পারব�
 msgid "{name} can't be copied to a new chat. Attach it again in a new chat."
 msgstr "{name} নতুন চ্যাটে কপি করা যাচ্ছে না। নতুন চ্যাটে এটি আবার সংযুক্ত করুন।"
 
+msgid "{name} can't be copied to a new chat. Remove it to try again, or attach it again in a new chat."
+msgstr "{name} নতুন চ্যাটে কপি করা যাচ্ছে না। আবার চেষ্টা করতে এটি সরিয়ে দিন, অথবা নতুন চ্যাটে এটি আবার সংযুক্ত করুন।"
+
 msgid "{name} can't take your writing, so it can't be moved there. Download it, or discard it from the brain that couldn't be set up."
 msgstr "{name} আপনার লেখা নিতে পারছে না, তাই সেখানে সরানো যাবে না। এটি ডাউনলোড করুন, বা যে ব্রেইন সেট আপ করা যায়নি সেখান থেকে বাতিল করুন।"
 
 msgid "{name} changed since it was attached. Attach it again in a new chat."
 msgstr "সংযুক্ত করার পর থেকে {name} বদলে গেছে। নতুন চ্যাটে এটি আবার সংযুক্ত করুন।"
+
+msgid "{name} changed since it was attached. Remove it to try again, or attach it again in a new chat."
+msgstr "সংযুক্ত করার পর থেকে {name} বদলে গেছে। আবার চেষ্টা করতে এটি সরিয়ে দিন, অথবা নতুন চ্যাটে এটি আবার সংযুক্ত করুন।"
 
 msgid "{name} CLI"
 msgstr "{name} CLI"
@@ -4533,6 +4542,9 @@ msgstr "ফোল্ডার বাছা যায়নি। আবার �
 msgid "Couldn't confirm that Cloud sync stopped. The update hasn't started. Try again."
 msgstr "ক্লাউড সিঙ্ক বন্ধ হয়েছে কি না নিশ্চিত করা যায়নি। আপডেট শুরু হয়নি। আবার চেষ্টা করুন।"
 
+msgid "Couldn't confirm that the chat reopened. Check Chat history before trying again."
+msgstr "চ্যাটটি আবার খোলা হয়েছে কি না নিশ্চিত হওয়া যায়নি। আবার চেষ্টা করার আগে চ্যাটের ইতিহাস দেখুন।"
+
 msgid "Couldn't confirm the change to Start at login. Try again."
 msgstr "“লগইন করলে চালু করুন”-এর পরিবর্তন নিশ্চিত করা যায়নি। আবার চেষ্টা করুন।"
 
@@ -4631,6 +4643,12 @@ msgstr "{skillName} মুছে ফেলা যায়নি: {detail}"
 
 msgid "Couldn't delete file: {0}"
 msgstr "ফাইল মোছা যায়নি: {0}"
+
+msgid "Couldn't delete the chat because the agent service didn't start. Choose Cancel, then Retry in Chat history, and delete it again."
+msgstr "চ্যাটটি মোছা যায়নি, কারণ এজেন্ট সেবা চালু হয়নি। \"বাতিল করুন\" বেছে নিন, তারপর চ্যাটের ইতিহাসে \"আবার চেষ্টা করুন\" বেছে নিন, এবং এটি আবার মুছুন।"
+
+msgid "Couldn't delete the chat. Try again."
+msgstr "চ্যাটটি মোছা যায়নি। আবার চেষ্টা করুন।"
 
 msgid "Couldn’t delete this theme. Refresh and try again."
 msgstr "এই থিম মুছে ফেলা যায়নি। রিফ্রেশ করে আবার চেষ্টা করুন।"
@@ -4993,6 +5011,12 @@ msgstr "{fileName}-এর নাম বদলানো যায়নি। এ
 msgid "Couldn't rename {oldName} to {newName}."
 msgstr "{oldName} এর নাম বদলে {newName} করা যায়নি।"
 
+msgid "Couldn't reopen the chat. Close another chat or try again later."
+msgstr "চ্যাটটি আবার খোলা যায়নি। অন্য একটি চ্যাট বন্ধ করুন অথবা পরে আবার চেষ্টা করুন।"
+
+msgid "Couldn't reopen the chat. Your draft was kept. Try again."
+msgstr "চ্যাটটি আবার খোলা যায়নি। আপনার খসড়া রাখা হয়েছে। আবার চেষ্টা করুন।"
+
 msgid "Couldn't reopen this brain on this computer. Close any other app or tool using it, then close this dialog again."
 msgstr "এই কম্পিউটারে এই ব্রেইনটি আবার খোলা যায়নি। এটি ব্যবহার করছে এমন অন্য যেকোনো অ্যাপ বা টুল বন্ধ করুন, তারপর এই ডায়ালগটি আবার বন্ধ করুন।"
 
@@ -5071,11 +5095,17 @@ msgstr "সংযুক্ত করতে {fileName}-এর একটি কপ
 msgid "Couldn't save a recovery copy"
 msgstr "পুনরুদ্ধার কপি সংরক্ষণ করা যায়নি"
 
+msgid "Couldn't save all of this chat's draft on this device. Copy anything you need to keep."
+msgstr "এই ডিভাইসে এই চ্যাটের পুরো খসড়া সংরক্ষণ করা যায়নি। যা রাখতে চান তা কপি করুন।"
+
 msgid "Couldn’t save changes. Try editing a color again."
 msgstr "পরিবর্তনগুলি সংরক্ষণ করা যায়নি। একটি রং আবার সম্পাদনা করে দেখুন।"
 
 msgid "Couldn't save the changes. Try again."
 msgstr "পরিবর্তনগুলি সংরক্ষণ করা যায়নি। আবার চেষ্টা করুন।"
+
+msgid "Couldn't save the draft for your new chat. Add it again in that chat."
+msgstr "আপনার নতুন চ্যাটের খসড়া সংরক্ষণ করা যায়নি। সেই চ্যাটে এটি আবার যোগ করুন।"
 
 msgid "Couldn't save the resolution for {path}."
 msgstr "{path}-এর মীমাংসা সংরক্ষণ করা যায়নি।"
@@ -13640,6 +13670,9 @@ msgstr "পরের বার এই পর্যালোচনার ধা�
 
 msgid "Skip to content"
 msgstr "বিষয়বস্তুতে যান"
+
+msgid "Skipped {path}. Attach the file again."
+msgstr "{path} বাদ দেওয়া হয়েছে। ফাইলটি আবার সংযুক্ত করুন।"
 
 msgid "Skipped downloading {0}."
 msgstr "{0} ডাউনলোড এড়িয়ে যাওয়া হয়েছে।"

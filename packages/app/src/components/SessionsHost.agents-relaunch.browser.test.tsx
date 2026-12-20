@@ -6,10 +6,12 @@ import { page, userEvent } from 'vitest/browser';
 import { BaseToaster } from '@/components/ui/base-toast';
 import { shownNotices } from '@/components/ui/base-toast.test-helper';
 import { TooltipProvider } from '@/components/ui/tooltip';
+import { noteAgentHostAnswer } from '@/lib/acp/agent-host';
 import type { ChatLaunches } from '@/lib/acp/chat-launch';
 import { passageAttachment } from '@/lib/acp/passage-attachment';
 import type { RegisteredAgent } from '@/lib/acp/registered-agents';
 import { getAgentThreadClient } from '@/lib/acp/thread-client';
+import { readThreadDraft, stageThreadDraft } from '@/lib/acp/thread-draft-staging';
 import type { OkDesktopBridge, OkTerminalDockState } from '@/lib/desktop-bridge-types';
 import { toast } from '@/lib/toast';
 import { recordLiveRegions } from '@/test-utils/live-region-frames.test-helper';
@@ -273,6 +275,138 @@ describe('SessionsHost — launch notices', () => {
     return warning.getByRole('button', { name: 'Try again' });
   }
 
+  test('retrying the service returns focus to the current chat when it reconnects', async () => {
+    const client = getAgentThreadClient();
+    const current = liveChat('current', 'Current', 1);
+    const endpoint = { threadUrl: 'ws://replacement.test/thread', apiBase: '', token: '' };
+    onTestFinished(() => noteAgentHostAnswer(endpoint));
+    renderWithI18n(<AgentsPanel bridge={null} />);
+    deliverRoster([current]);
+    await waitFor(() => composerOf(current.threadId));
+    act(() => {
+      client.retireEndpoint();
+      client.showAt(null);
+      noteAgentHostAnswer(null);
+    });
+    const retry = page.getByRole('button', { name: 'Retry' });
+    await retry.click();
+    await expect.element(retry).toHaveFocus();
+    act(() => {
+      noteAgentHostAnswer(endpoint);
+      client.showAt(endpoint.threadUrl);
+    });
+    deliverRoster([current]);
+    await expect.element(retry).not.toBeInTheDocument();
+    expect(composerOf(current.threadId)).toHaveFocus();
+  });
+
+  test('replacing a background draft leaves the active chat selected and focused', async () => {
+    const client = getAgentThreadClient();
+    const background = liveChat('background', 'Background', 1);
+    const current = liveChat('current', 'Current', 2);
+    renderWithI18n(<AgentsPanel bridge={null} />);
+    deliverRoster([background, current]);
+    await waitFor(() => composerOf(background.threadId));
+    await waitFor(() => expect(selectedTabTitle()).toBe('Current'));
+    act(() => stageThreadDraft(background.threadId, 'Keep this draft'));
+    await expect.poll(() => readThreadDraft(background.threadId)?.text).toBe('Keep this draft');
+    await userEvent.click(composerOf(current.threadId));
+    expect(composerOf(current.threadId)).toHaveFocus();
+    act(() => {
+      client.retireEndpoint();
+      client.showAt('ws://replacement.test/thread');
+    });
+    deliverRoster([current]);
+    const create = () => sentFrames.find((frame) => frame.op === 'create');
+    await expect.poll(create).toBeDefined();
+    const recovered = liveChat('recovered', 'Recovered', 3);
+    await act(async () => {
+      client.receiveServerFrame(
+        JSON.stringify({ op: 'created', reqId: create()?.reqId, info: recovered }),
+      );
+    });
+    await expect.poll(() => readThreadDraft(recovered.threadId)?.text).toBe('Keep this draft');
+    expect(selectedTabTitle()).toBe('Current');
+    expect(composerOf(current.threadId)).toHaveFocus();
+  });
+
+  async function recoverDraftOf(chat: ThreadInfo, surviving: ThreadInfo[]): Promise<ThreadInfo> {
+    const client = getAgentThreadClient();
+    act(() => stageThreadDraft(chat.threadId, 'Keep this draft'));
+    await expect.poll(() => readThreadDraft(chat.threadId)?.text).toBe('Keep this draft');
+    act(() => {
+      client.retireEndpoint();
+      client.showAt('ws://replacement.test/thread');
+    });
+    deliverRoster(surviving);
+    const create = () => sentFrames.find((frame) => frame.op === 'create');
+    await expect.poll(create).toBeDefined();
+    const recovered = liveChat('recovered', 'Recovered', 3);
+    await act(async () => {
+      client.receiveServerFrame(
+        JSON.stringify({ op: 'created', reqId: create()?.reqId, info: recovered }),
+      );
+    });
+    await expect.poll(() => readThreadDraft(recovered.threadId)?.text).toBe('Keep this draft');
+    return recovered;
+  }
+
+  test('replacing a draft shown in split view keeps both chats shown, with the current one selected and focused', async () => {
+    const background = liveChat('background', 'Background', 1);
+    const current = liveChat('current', 'Current', 2);
+    renderWithI18n(<AgentsPanel bridge={null} />);
+    deliverRoster([background, current]);
+    await waitFor(() => expect(selectedTabTitle()).toBe('Current'));
+    await userEvent.click(screen.getByRole('tab', { name: /Background/ }), { button: 'right' });
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Open in split view' }));
+    await waitFor(() => expect(shownChatIds()).toEqual([current.threadId, background.threadId]));
+    await composerShown(current.threadId);
+    await composerShown(background.threadId);
+    await userEvent.click(composerOf(current.threadId));
+
+    const recovered = await recoverDraftOf(background, [current]);
+
+    expect(shownChatIds()).toEqual([current.threadId, recovered.threadId]);
+    expect(selectedTabTitle()).toBe('Current');
+    expect(composerOf(current.threadId)).toHaveFocus();
+  });
+
+  test('replacing the chat selected before the current one keeps offering it in split view', async () => {
+    const earlier = liveChat('earlier', 'Earlier', 1);
+    const current = liveChat('current', 'Current', 2);
+    renderWithI18n(<AgentsPanel bridge={null} />);
+    deliverRoster([earlier, current]);
+    await waitFor(() => expect(selectedTabTitle()).toBe('Current'));
+    await userEvent.click(screen.getByRole('tab', { name: /Earlier/ }));
+    await userEvent.click(screen.getByRole('tab', { name: /Current/ }));
+    expect(selectedTabTitle()).toBe('Current');
+
+    const recovered = await recoverDraftOf(earlier, [current]);
+
+    await userEvent.click(screen.getByRole('tab', { name: /Current/ }), { button: 'right' });
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Open in split view' }));
+    await waitFor(() => expect(shownChatIds()).toEqual([current.threadId, recovered.threadId]));
+    expect(selectedTabTitle()).toBe('Current');
+  });
+
+  test('a selected chat whose pane holds focus keeps focus in its pane when its draft is replaced', async () => {
+    const other = liveChat('other', 'Other', 1);
+    const detached = liveChat('detached', 'Detached', 2);
+    renderWithI18n(<AgentsPanel bridge={null} />);
+    deliverRoster([other, detached]);
+    await waitFor(() => expect(selectedTabTitle()).toBe('Detached'));
+    const pane = document.querySelector<HTMLElement>(
+      `[role="tabpanel"][data-session-id="${detached.threadId}"]`,
+    );
+    pane?.focus();
+    expect(pane).toHaveFocus();
+
+    const recovered = await recoverDraftOf(detached, [other]);
+
+    expect(selectedTabTitle()).toBe('Recovered');
+    await expect.element(composerOf(recovered.threadId)).toHaveFocus();
+  });
+
   test('a deduped Ask AI launch reports that the prompt was not sent', async () => {
     launchAgentThread.mockResolvedValue('deduped');
     await mountLaunchPanel({ initialVisible: false });
@@ -434,6 +568,16 @@ function shownChatIds(): string[] {
 function selectedTabTitle(): string {
   const tab = screen.getByRole('tab', { selected: true });
   return tab.querySelector('[data-tab-title]')?.textContent ?? tab.textContent ?? '';
+}
+
+async function composerShown(threadId: string): Promise<void> {
+  const panel = document.querySelector<HTMLElement>(
+    `[role="tabpanel"][data-session-id="${threadId}"]`,
+  );
+  if (panel === null) throw new Error(`no panel for ${threadId}`);
+  await expect
+    .element(page.elementLocator(panel).getByTestId('agent-thread-composer'))
+    .toBeVisible();
 }
 
 function composerOf(threadId: string): HTMLElement {

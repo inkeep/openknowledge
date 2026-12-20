@@ -1,5 +1,5 @@
 import { readFile, stat } from 'node:fs/promises';
-import { basename } from 'node:path';
+import { basename, isAbsolute, relative, resolve as resolvePath, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { ContentBlock, PromptCapabilities } from '@agentclientprotocol/sdk';
 import {
@@ -31,6 +31,8 @@ export type AttachmentPathResolver = (
 ) => Promise<{ abs: string; rel: string; documentPath: DocumentPath | null }>;
 
 interface ConversionDepsCommon {
+  readonly contentDir?: string;
+  readonly sessionCwd?: string;
   readonly readFile?: typeof readFile;
   readonly stat?: typeof stat;
 }
@@ -59,27 +61,68 @@ function passageProvenance(part: AttachmentPart & { readonly kind: 'blob' }): st
   return `Source document: ${documentPath} (${selectionLabel})`;
 }
 
+function promptPath(part: AttachmentPart, path: string, { sessionCwd }: ConversionDeps): string {
+  return 'sourceRoot' in part &&
+    part.sourceRoot !== undefined &&
+    sessionCwd !== undefined &&
+    part.sourceRoot !== sessionCwd
+    ? resolvePath(part.sourceRoot, path)
+    : path;
+}
+
+type AttachmentRefusal =
+  | { readonly reason: 'path-refused'; readonly refusedPath?: string }
+  | {
+      readonly reason: Exclude<AttachmentDropReason, 'path-refused' | 'image-path-only'>;
+      readonly refusedPath?: never;
+    };
+
+type DroppedAttachment = { readonly part: AttachmentPart } & AttachmentRefusal;
+type AttachmentConversion =
+  | { readonly block: ContentBlock; readonly refusedPath?: never }
+  | ({ readonly dropped: true } & AttachmentRefusal);
+
+export function relativeChildPath(root: string, absolutePath: string): string | null {
+  const rel = relative(root, absolutePath);
+  return rel !== '' && rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel) ? rel : null;
+}
+
+function pathMarker(part: AttachmentPart, path: string, deps: ConversionDeps): string {
+  const target = promptPath(part, path, deps);
+  return target === path ? path : `Attached file: ${target}`;
+}
+
 export async function partToBlock(
   part: AttachmentPart,
   capabilities: PromptCapabilities | null | undefined,
   resolve: AttachmentPathResolver,
   deps: ConversionDeps,
-): Promise<
-  | { readonly block: ContentBlock }
-  | { readonly dropped: true; readonly reason: AttachmentDropReason }
-> {
+): Promise<AttachmentConversion> {
+  if (
+    'sourceRoot' in part &&
+    part.sourceRoot !== undefined &&
+    part.sourceRoot !== deps.contentDir
+  ) {
+    if (part.path !== undefined && !isAbsolute(part.path) && isAbsolute(part.sourceRoot)) {
+      const refusedPath = resolvePath(part.sourceRoot, part.path);
+      if (relativeChildPath(part.sourceRoot, refusedPath) !== null)
+        return { dropped: true, reason: 'path-refused', refusedPath };
+    }
+    return { dropped: true, reason: 'path-refused' };
+  }
+
   const readFileImpl = deps.readFile ?? readFile;
   const statImpl = deps.stat ?? stat;
 
   if (part.kind === 'path') {
-    return { block: { type: 'text', text: part.path } };
+    return { block: { type: 'text', text: pathMarker(part, part.path, deps) } };
   }
 
   if (part.kind === 'image') {
     if (capabilities?.image !== true) {
       return part.path === undefined
         ? { dropped: true, reason: 'images-not-supported' }
-        : { block: { type: 'text', text: part.path } };
+        : { block: { type: 'text', text: pathMarker(part, part.path, deps) } };
     }
     return {
       block: { type: 'image', data: part.data, mimeType: part.mimeType },
@@ -222,10 +265,7 @@ async function docPartToBlock(
   abs: string,
   capabilities: PromptCapabilities | null | undefined,
   readDocText: (path: DocumentPath) => Promise<string | null>,
-): Promise<
-  | { readonly block: ContentBlock }
-  | { readonly dropped: true; readonly reason: AttachmentDropReason }
-> {
+): Promise<AttachmentConversion> {
   let text: string | null;
   try {
     text = await readDocText(documentPath);
@@ -270,28 +310,26 @@ export async function buildPromptBlocks(
   deps: ConversionDeps,
 ): Promise<{
   readonly blocks: readonly ContentBlock[];
-  readonly dropped: ReadonlyArray<{
-    readonly part: AttachmentPart;
-    readonly reason: AttachmentDropReason;
-  }>;
+  readonly dropped: readonly DroppedAttachment[];
 }> {
   const markers = new Set<string>();
   let openMarker: string | null = null;
   const contentBlocks: ContentBlock[] = [];
-  const dropped: Array<{ part: AttachmentPart; reason: AttachmentDropReason }> = [];
+  const dropped: DroppedAttachment[] = [];
   for (const part of attachments ?? []) {
     const outcome = await partToBlock(part, capabilities, resolve, deps);
     if (!('block' in outcome)) {
-      dropped.push({ part, reason: outcome.reason });
+      const { dropped: _, ...refusal } = outcome;
+      dropped.push({ part, ...refusal });
       continue;
     }
     if (part.kind === 'project-file' && part.open === true) {
       const label = fileRouteOfName(part.path) === 'page' ? 'Open page' : 'Open file';
       openMarker = `${label}: [${part.name || part.path}](${part.path})`;
     } else if (part.kind === 'file' || part.kind === 'folder' || part.kind === 'project-file') {
-      markers.add(`[${part.name || part.path}](${part.path})`);
+      markers.add(`[${part.name || part.path}](${promptPath(part, part.path, deps)})`);
     } else if (part.path !== undefined) {
-      markers.add(part.path);
+      markers.add(pathMarker(part, part.path, deps));
     }
     if (part.kind !== 'path' && !(part.kind === 'image' && outcome.block.type === 'text')) {
       contentBlocks.push(outcome.block);

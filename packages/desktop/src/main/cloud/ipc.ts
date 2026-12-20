@@ -8,6 +8,7 @@ import type {
   CloudSyncedOpenRefusal,
   OkAgentHostAnswer,
 } from '@inkeep/openknowledge-core/desktop-bridge';
+import { cloudFolderLinked } from '@inkeep/openknowledge-core/desktop-bridge';
 import type { AcpCatalogSuccess } from '@inkeep/openknowledge-core/schemas/api';
 import { ControlError } from '@inkeep/openknowledge-core/server';
 import type { FolderBindingManager } from '@inkeep/openknowledge-daemon/bindings';
@@ -46,6 +47,7 @@ import type { AssetStatusRelay } from './asset-status-relay.ts';
 import type { AssetWriter } from './asset-write.ts';
 import type { FolderBranchRequests } from './branch-requests.ts';
 import type { CloudCloseGuard } from './close-guard.ts';
+import { type FolderStateFollowerDeps, followFolderState } from './folder-state-follower.ts';
 import type { LocalOnlyFiles } from './local-only-files.ts';
 import {
   type ShownCloudWindows,
@@ -189,6 +191,7 @@ const FOLDER_ACCOUNT_REQUIRED = {
 export interface CloudIpcDeps {
   shownCloudBrain: ShownCloudWindows['brain'];
   signedInAccountOn: (brainUrl: string) => string | null;
+  folderAssets: Pick<FolderStateFollowerDeps, 'relay' | 'drops'>;
   broadcastFolderState: (event: CloudFolderStateEvent) => void;
   folderBindings: FolderBindingManager;
   folderBranchRequests: Pick<FolderBranchRequests, 'answer'>;
@@ -201,6 +204,7 @@ export interface CloudIpcDeps {
   assetLinkLeases: AssetLinkLeases;
   logger: Pick<DesktopLogger, 'warn'>;
   closeGuard: Pick<CloudCloseGuard, 'decide'>;
+  refreshAgentBrain: (brainUrl: string) => Promise<void>;
   agentsEndpoint: (event: IpcMainInvokeEvent) => Promise<OkAgentHostAnswer>;
   agentsCatalog: () => Promise<AcpCatalogSuccess | null>;
   cloudOrigin: () => string | null;
@@ -567,6 +571,23 @@ export function registerCloudIpc(runtime: CloudWindowLookup, deps: CloudIpcDeps)
   const register = createHandler(ipcMain);
   const statusForWindows = () => deps.windowStatus?.statusForWindows() ?? null;
 
+  const registrations = new Map<string, Promise<void>>();
+
+  async function refreshChatFolder(brainUrl: string, operation: string) {
+    const registration = registerChatFolder(brainUrl, operation);
+    registrations.set(brainUrl, registration);
+    await registration;
+    if (registrations.get(brainUrl) === registration) registrations.delete(brainUrl);
+  }
+
+  async function registerChatFolder(brainUrl: string, operation: string) {
+    try {
+      await deps.refreshAgentBrain(brainUrl);
+    } catch (err) {
+      deps.logger.warn({ err, operation }, 'Could not refresh the chat folder');
+    }
+  }
+
   register('ok:cloud:dispatch', async (event, incoming) => {
     if (
       deps.cloudOrigin() === null &&
@@ -641,17 +662,20 @@ export function registerCloudIpc(runtime: CloudWindowLookup, deps: CloudIpcDeps)
           throw error;
         }
       }
-      case 'bind-folder':
-        return {
-          kind: 'bind-folder' as const,
-          result: admitFolderSetup(deps, event, request.kind)
-            ? await deps.folderBindings.bind(
-                request.brainUrl,
-                shownBrainName(runtime, event, request.brainUrl),
-                request.folder,
-              )
-            : { ok: false as const, reason: 'error' as const, message: '' },
-        };
+      case 'bind-folder': {
+        if (!admitFolderSetup(deps, event, request.kind))
+          return {
+            kind: 'bind-folder' as const,
+            result: { ok: false as const, reason: 'error' as const, message: '' },
+          };
+        const result = await deps.folderBindings.bind(
+          request.brainUrl,
+          shownBrainName(runtime, event, request.brainUrl),
+          request.folder,
+        );
+        if (cloudFolderLinked(result)) await refreshChatFolder(request.brainUrl, request.kind);
+        return { kind: 'bind-folder' as const, result };
+      }
       case 'folder-remove': {
         const input = FolderRemoveSchema.safeParse(request);
         if (!input.success) return invalidProjectRequest(request.kind);
@@ -666,14 +690,13 @@ export function registerCloudIpc(runtime: CloudWindowLookup, deps: CloudIpcDeps)
           );
           return { kind: 'folder-remove' as const, result: FOLDER_ACCOUNT_REQUIRED };
         }
-        return {
-          kind: 'folder-remove' as const,
-          result: await deps.folderBindings.remove(
-            input.data.brainUrl,
-            randomUUID(),
-            input.data.confirmedFolder,
-          ),
-        };
+        const result = await deps.folderBindings.remove(
+          input.data.brainUrl,
+          randomUUID(),
+          input.data.confirmedFolder,
+        );
+        if (result.ok) await refreshChatFolder(input.data.brainUrl, request.kind);
+        return { kind: 'folder-remove' as const, result };
       }
       case 'unbind-folder': {
         const shown = shownCloudBrainUnderSignedInAccount(
@@ -687,21 +710,29 @@ export function registerCloudIpc(runtime: CloudWindowLookup, deps: CloudIpcDeps)
           );
           return { kind: 'unbind-folder' as const, result: FOLDER_ACCOUNT_REQUIRED };
         }
-        return {
-          kind: 'unbind-folder' as const,
-          result: await deps.folderBindings.turnOff(request.brainUrl),
-        };
+        const result = await deps.folderBindings.turnOff(request.brainUrl);
+        if (result.ok) await refreshChatFolder(request.brainUrl, request.kind);
+        return { kind: 'unbind-folder' as const, result };
       }
       case 'open-folder':
         return {
           kind: 'open-folder' as const,
           result: await deps.folderBindings.openFolder(request.brainUrl),
         };
-      case 'get-folder-state':
+      case 'get-folder-state': {
+        const { brainUrl } = request;
+        let registration = registrations.get(brainUrl);
+        while (registration) {
+          await registration;
+          if (!cloudWindowOwnsBrain(runtime, event.sender.id, brainUrl))
+            throw new Error(NOT_THIS_WINDOWS_BRAIN);
+          registration = registrations.get(brainUrl);
+        }
         return {
           kind: 'get-folder-state' as const,
-          result: deps.folderBindings.getState(request.brainUrl),
+          result: deps.folderBindings.getState(brainUrl),
         };
+      }
       case 'folder-retry-doc':
         return {
           kind: 'folder-retry-doc' as const,
@@ -745,14 +776,14 @@ export function registerCloudIpc(runtime: CloudWindowLookup, deps: CloudIpcDeps)
       case 'folder-retry':
         await deps.folderBindings.retryFolder(request.brainUrl);
         return { kind: 'folder-retry' as const, result: null };
-      case 'folder-change':
-        return {
-          kind: 'folder-change' as const,
-          result: await deps.folderBindings.change(
-            request.brainUrl,
-            shownBrainName(runtime, event, request.brainUrl),
-          ),
-        };
+      case 'folder-change': {
+        const result = await deps.folderBindings.change(
+          request.brainUrl,
+          shownBrainName(runtime, event, request.brainUrl),
+        );
+        if (cloudFolderLinked(result)) await refreshChatFolder(request.brainUrl, request.kind);
+        return { kind: 'folder-change' as const, result };
+      }
       case 'folder-mark-seen':
         await deps.folderBindings.markSeen(request.brainUrl);
         return { kind: 'folder-mark-seen' as const, result: null };
@@ -966,11 +997,28 @@ export function registerCloudIpc(runtime: CloudWindowLookup, deps: CloudIpcDeps)
     }
   });
 
+  const pending = new Map<string, { latest: CloudFolderStateEvent }>();
+  const follow = followFolderState({
+    ...deps.folderAssets,
+    onBindingChange: (event) => {
+      const key = event.projectUrl;
+      const update = { latest: event };
+      pending.set(key, update);
+      void refreshChatFolder(key, 'folder-state').then(() => {
+        if (pending.get(key) !== update) return;
+        pending.delete(key);
+        deps.broadcastFolderState(update.latest);
+      });
+    },
+  });
   const unsubscribeFolder =
     deps.cloudOrigin() === null
       ? undefined
       : deps.folderBindings.onState((event) => {
-          deps.broadcastFolderState(event);
+          follow(event);
+          const update = pending.get(event.projectUrl);
+          if (update) update.latest = event;
+          else deps.broadcastFolderState(event);
         });
 
   const unsubscribeHost = deps.windowStatus?.onStatusForWindows((status) =>
@@ -978,6 +1026,8 @@ export function registerCloudIpc(runtime: CloudWindowLookup, deps: CloudIpcDeps)
   );
 
   return () => {
+    registrations.clear();
+    pending.clear();
     unsubscribeFolder?.();
     unsubscribeHost?.();
     ipcMain.removeHandler('ok:cloud:dispatch');

@@ -7,13 +7,22 @@ import {
   readFileSync,
   readlinkSync,
   realpathSync,
-  rmSync,
   writeFileSync,
 } from 'node:fs';
-import { appendFile, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { createRequire } from 'node:module';
+import fs, {
+  appendFile,
+  copyFile,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rename,
+  rm,
+  writeFile,
+} from 'node:fs/promises';
+import { createRequire, syncBuiltinESMExports } from 'node:module';
 import { homedir, tmpdir } from 'node:os';
-import { delimiter, dirname, join, posix, relative, sep } from 'node:path';
+import { basename, delimiter, dirname, join, posix, relative, sep } from 'node:path';
 import {
   ACP_LAUNCH_FAILURE_LOG,
   DESKTOP_PRODUCTS,
@@ -22,6 +31,7 @@ import {
   parseFrontmatterRecord,
   type TerminalCli,
 } from '@inkeep/openknowledge-core';
+import { THREAD_REOPEN_OP_TIMEOUT_MS } from '@inkeep/openknowledge-core/acp/thread-protocol';
 import { nativeMcpResource } from '@inkeep/openknowledge-core/cloud-auth';
 import { psQuoteArg } from '@inkeep/openknowledge-core/handoff';
 import type { CloudServer } from '@inkeep/openknowledge-core/names';
@@ -29,6 +39,7 @@ import {
   openKnowledgeAgentsDir,
   openKnowledgeUserHomeDir,
 } from '@inkeep/openknowledge-core/server';
+import { type AcpThreadManager, registryPlatformKey } from '@inkeep/openknowledge-server';
 import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { outsideTempDir } from '../../../../../test-support/temp-dir.test-helper.ts';
 import {
@@ -38,7 +49,11 @@ import {
 } from '../../main/agents/agent-brain.ts';
 import { createAgentHost } from '../../main/agents/agent-host.ts';
 import { ensureAgentCliBinDir } from '../../shared/agent-cli-bin-dir.ts';
-import { type AgentBrain, mintTerminalSessionId } from '../../shared/agent-host.ts';
+import {
+  type AgentBrain,
+  BRAIN_SKILL_SNAPSHOT_TIMEOUT_MS,
+  mintTerminalSessionId,
+} from '../../shared/agent-host.ts';
 import {
   type AgentBrains,
   agentIdOf,
@@ -50,20 +65,18 @@ import {
 import { FAKE_ACP_AGENT } from './fake-acp-agent.test-helper.ts';
 import { inProcessAgentHost } from './in-process-agent-host.test-helper.ts';
 import { bundledOpenKnowledgeSkill, withOpenKnowledgeSkill } from './openknowledge-skill.ts';
+import * as skillMirror from './skill-mirror.ts';
 import { loadBrainSkillBundles, type MirroredSkill, type SkippedSkill } from './skill-mirror.ts';
 import { projectSkillRoot } from './skill-roots.ts';
 
 const CLI = 'openknowledge-cloud';
 const WORKSPACE_ID = 'wsp_01jd8x9k2m3n4p5q6r7s8t9v0w';
+const OTHER_WORKSPACE_ID = 'wsp_01jd8x9k2m3n4p5q6r7s8t9v1x';
 const BRAIN_ID = 'brn_01jd8x9k2m3n4p5q6r7s8t9v1a';
 const OTHER_BRAIN_ID = 'brn_01jd8x9k2m3n4p5q6r7s8t9v2b';
 const LOCAL_BRAIN_ID = '4f0c5a5e-1b0e-4c39-9d0a-5d2b8b1f6e21';
 const THREAD_ID = '0b6f3c1e-8a52-4d7e-9c3b-2f1a4e5d6c7b';
 const directories: string[] = [];
-
-afterEach(async () => {
-  await Promise.all(directories.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
-});
 
 async function fixture(): Promise<AgentBrain> {
   const stateDir = await mkdtemp(join(tmpdir(), 'ok-acp-thread-'));
@@ -1230,7 +1243,7 @@ server.connect(new StdioServerTransport());
 }
 
 const echoAgent = (sessionLog: string | null = null) => `
-import { appendFileSync } from 'node:fs';
+import { appendFileSync, existsSync, writeFileSync, watchFile, unwatchFile } from 'node:fs';
 const sessionLog = ${JSON.stringify(sessionLog)};
 const write = (msg) => process.stdout.write(JSON.stringify(msg) + '\\n');
 let buffer = '';
@@ -1245,17 +1258,39 @@ process.stdin.on('data', (chunk) => {
     if (line.trim() === '') continue;
     const msg = JSON.parse(line);
     const reply = (result) => write({ jsonrpc: '2.0', id: msg.id, result });
+    if (sessionLog && msg.method) writeFileSync(sessionLog + '.phase', msg.method);
     if (msg.method === 'initialize') {
-      reply({ protocolVersion: 1, agentCapabilities: { sessionCapabilities: { resume: {} }, ...(process.env.PROMPT_EMBEDDED === '1' ? { promptCapabilities: { embeddedContext: true } } : {}) } });
-    } else if (msg.method === 'session/new') {
+      const hold = sessionLog + '.hold';
+      if (sessionLog && existsSync(hold)) {
+        watchFile(hold, { interval: 20 }, () => {
+          if (existsSync(hold)) return;
+          unwatchFile(hold);
+          reply({ protocolVersion: 1, agentCapabilities: {} });
+        });
+        writeFileSync(sessionLog + '.phase', 'waiting for trust');
+        continue;
+      }
+      const authMethods = sessionLog && existsSync(sessionLog + '.login') ? [{id: 'login', name: 'Sign in'}] : [];
+      reply({ protocolVersion: 1, authMethods, agentCapabilities: { sessionCapabilities: { resume: {} }, ...(process.env.PROMPT_EMBEDDED === '1' ? { promptCapabilities: { embeddedContext: true } } : {}) } });
+    } else if (msg.method === 'session/new' || msg.method === 'session/resume') {
       if (sessionLog) {
         const {cwd, mcpServers, _meta} = msg.params;
         const servers = mcpServers.map(({name, command, args}) => ({name, command, args}));
         const entryEnv = mcpServers.map(({env}) => Object.fromEntries((env ?? []).filter(({name}) => name === 'ELECTRON_RUN_AS_NODE' || name === 'OPENKNOWLEDGE_CHANNEL').map(({name, value}) => [name, value])));
         const denied = _meta?.claudeCode?.options?.settings?.deniedMcpServers ?? [];
-        appendFileSync(sessionLog, JSON.stringify({cwd, servers, entryEnv, denied}));
+        const { settingSources, plugins } = _meta?.claudeCode?.options ?? {};
+        const pluginReady = plugins?.length ? existsSync(plugins[0].path + '/.claude-plugin/plugin.json') : undefined;
+        appendFileSync(sessionLog, JSON.stringify({cwd, servers, entryEnv, denied, settingSources, plugins, pluginReady}));
+        if (existsSync(sessionLog + '.login')) {
+          write({ jsonrpc: '2.0', id: msg.id, error: { code: -32000, message: 'Authentication required' } });
+          continue;
+        }
+        if (existsSync(sessionLog + '.refuse')) {
+          write({ jsonrpc: '2.0', id: msg.id, error: { code: -32603, message: 'Cannot open session' } });
+          continue;
+        }
       }
-      reply({ sessionId: 'sess-fixed' });
+      reply(msg.method === 'session/new' ? { sessionId: 'sess-fixed' } : {});
     } else if (msg.method === 'session/prompt') {
       if (process.env.PROMPT_LOG) appendFileSync(process.env.PROMPT_LOG, JSON.stringify(msg.params.prompt) + '\\n');
       write({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 'sess-fixed', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'echo:' + msg.params.prompt[0].text } } } });
@@ -1267,9 +1302,13 @@ process.stdin.on('data', (chunk) => {
 });
 `;
 
+function agentPhase(log: string) {
+  return readFileSync(`${log}.phase`, { encoding: 'utf8', flag: 'a+' }) || 'before initialize';
+}
+
 const registryNode = process.execPath;
 
-async function registryChat(home: string, brain: AgentBrain, id: string) {
+async function registryHost(home: string, brain: AgentBrain, id: string, installed = false) {
   const bin = join(home, 'bin');
   await mkdir(bin);
   const script = join(bin, 'echo.mjs');
@@ -1290,8 +1329,27 @@ async function registryChat(home: string, brain: AgentBrain, id: string) {
     id,
     name: id,
     version: '1.0.0',
-    distribution: { npx: { package: '@fixture/echo', env } },
+    distribution: installed
+      ? {
+          binary: {
+            [registryPlatformKey() ?? expect.unreachable()]: {
+              cmd: './agent.exe',
+              args: [script],
+              env,
+              archive: 'https://agents.example.invalid/echo.tar.gz',
+              sha256: 'a'.repeat(64),
+            },
+          },
+        }
+      : { npx: { package: '@fixture/echo', env } },
   };
+  if (installed) {
+    const dir = join(openKnowledgeUserHomeDir(home), 'acp-agents', id, agent.version);
+    await mkdir(dir, { recursive: true });
+    const cmd = join(dir, 'agent.exe');
+    if (process.platform === 'win32') await copyFile(registryNode, cmd);
+    else await writeFile(cmd, `#!/bin/sh\nexec "${registryNode}" "$@"\n`, { mode: 0o755 });
+  }
   vi.stubGlobal('fetch', async () => Response.json({ agents: [agent] }));
   onTestFinished(() => vi.unstubAllGlobals());
   const host = createAgentBrains(openKnowledgeUserHomeDir(home));
@@ -1299,16 +1357,27 @@ async function registryChat(home: string, brain: AgentBrain, id: string) {
   host.register(brain);
   const manager = await host.manager(brain.key);
   if (!manager) throw new Error('Missing chat manager');
+  const ready = (threadId: string) =>
+    vi.waitFor(
+      () => {
+        expect(
+          manager.getInfo(threadId)?.status,
+          `${id} chat ${threadId} waiting for ready (15 s), last agent phase: ${agentPhase(session)}`,
+        ).toBe('ready');
+      },
+      { timeout: 15_000 },
+    );
+  return { host, manager, ready, session, prompt };
+}
+
+async function registryChat(home: string, brain: AgentBrain, id: string) {
+  const { host, manager, ready, session, prompt } = await registryHost(home, brain, id);
   const info = vi.spyOn(host.log, 'info');
   onTestFinished(() => info.mockRestore());
   const { threadId } = await manager.createThread({ agent: { source: 'registry', id } });
-  await vi.waitFor(() => expect(manager.getInfo(threadId)?.status).toBe('ready'), {
-    timeout: 15000,
-  });
+  await ready(threadId);
   manager.sendPrompt(threadId, 'hello');
-  await vi.waitFor(() => expect(manager.getInfo(threadId)?.status).toBe('ready'), {
-    timeout: 15000,
-  });
+  await ready(threadId);
   const { cwd, servers, entryEnv, denied } = JSON.parse(await readFile(session, 'utf8'));
   const [first] = JSON.parse(await readFile(prompt, 'utf8'));
   const markers = info.mock.calls.flatMap(([fields]) =>
@@ -1357,6 +1426,501 @@ function agentHome(channel: 'oss' | 'stable') {
   vi.stubEnv('OK_CLOUD_ORIGIN', undefined);
   return home;
 }
+
+function cloudChatBrain(home: string, syncedFolder: string | null, workspaceId = WORKSPACE_ID) {
+  return agentBrainFor({
+    home,
+    cliPath: join(home, 'openknowledge'),
+    cliCommand: process.execPath,
+    cliCommandName: 'openknowledge',
+    name: 'Notes',
+    project: { kind: 'cloud', workspaceId, projectId: BRAIN_ID },
+    syncedFolder,
+  });
+}
+
+async function consentRequests(manager: AcpThreadManager, threadId: string) {
+  const requests: { requestId: string; found: readonly string[] }[] = [];
+  await manager.subscribe(threadId, 0, (frame) => {
+    if (frame.op !== 'events') return;
+    for (const event of frame.events)
+      if (event.kind === 'project_trust_consent_request')
+        requests.push({ requestId: event.requestId, found: event.found });
+  });
+  return requests;
+}
+
+test.each(['removed', 'moved'])(
+  'a running Cloud host checks the original folder and updates the next chat when the synced folder is %s',
+  async (change) => {
+    const home = agentHome('stable');
+    const folder = realpathSync(tmp());
+    await writeFile(join(folder, '.mcp.json'), '{}');
+    const id = 'claude-acp';
+    const { host, manager, ready, session } = await registryHost(
+      home,
+      cloudChatBrain(home, folder),
+      id,
+    );
+    const nextFolder = change === 'removed' ? null : realpathSync(tmp());
+    if (nextFolder !== null) {
+      await mkdir(join(nextFolder, '.claude'));
+      await writeFile(join(nextFolder, '.claude', 'settings.json'), '{}');
+    }
+    const next = cloudChatBrain(home, nextFolder);
+    const opening = await manager.createThread({ agent: { source: 'registry', id } });
+    host.register({ ...next, trust: 'declined' });
+    await ready(opening.threadId);
+    expect(JSON.parse(await readFile(session, 'utf8'))).toMatchObject({ cwd: folder });
+    const opened = await consentRequests(manager, opening.threadId);
+    expect.soft(opened.flatMap((request) => request.found)).toEqual(['.mcp.json']);
+
+    await rm(session);
+    const { threadId } = await manager.createThread({ agent: { source: 'registry', id } });
+    await ready(threadId);
+    expect(JSON.parse(await readFile(session, 'utf8'))).toMatchObject({
+      cwd: nextFolder ?? join(next.stateDir, threadId, 'scratch'),
+    });
+    const requests = await consentRequests(manager, threadId);
+    if (nextFolder === null) expect(requests).toHaveLength(0);
+    else expect(requests.flatMap((request) => request.found)).toEqual(['.claude/settings.json']);
+  },
+  60_000,
+);
+
+test('a running Cloud host starts a trusted brain with its folder settings after an earlier chat declined them', async () => {
+  const home = agentHome('stable');
+  const folder = realpathSync(tmp());
+  await writeFile(join(folder, '.mcp.json'), '{}');
+  const id = 'claude-acp';
+  const brain = cloudChatBrain(home, folder);
+  const { host, manager, ready, session } = await registryHost(home, brain, id);
+  const declined = await manager.createThread({ agent: { source: 'registry', id } });
+  const asked = await consentRequests(manager, declined.threadId);
+  await vi.waitFor(() => expect(asked).toHaveLength(1), { timeout: 15000 });
+  const [request] = asked;
+  if (request === undefined) throw new Error('Missing folder settings question');
+  expect(request.found).toEqual(['.mcp.json']);
+  manager.respondProjectTrustConsent(declined.threadId, request.requestId, { kind: 'declined' });
+  await ready(declined.threadId);
+  expect(JSON.parse(await readFile(session, 'utf8')).settingSources).toEqual(['user']);
+
+  await rm(session);
+  host.register({ ...brain, trust: 'trusted' });
+  const { threadId } = await manager.createThread({ agent: { source: 'registry', id } });
+  await ready(threadId);
+  expect(await consentRequests(manager, threadId)).toEqual([]);
+  expect(JSON.parse(await readFile(session, 'utf8')).settingSources).toBeUndefined();
+}, 60_000);
+
+test('a saved decline replaces a previous chat answer for new chats in an open folder', async () => {
+  const home = agentHome('stable');
+  const folder = realpathSync(tmp());
+  await writeFile(join(folder, '.mcp.json'), '{}');
+  const agent = { source: 'registry', id: 'claude-acp' } as const;
+  const brain = cloudChatBrain(home, folder);
+  const { host, manager, ready, session } = await registryHost(home, brain, agent.id);
+  const first = await manager.createThread({ agent });
+  const asked = await consentRequests(manager, first.threadId);
+  await vi.waitFor(
+    () => {
+      expect(
+        asked,
+        `Waiting for folder consent (15 s), last agent phase: ${agentPhase(session)}`,
+      ).toHaveLength(1);
+    },
+    { timeout: 15_000 },
+  );
+  manager.respondProjectTrustConsent(first.threadId, asked[0].requestId, { kind: 'granted' });
+  await ready(first.threadId);
+  expect(JSON.parse(await readFile(session, 'utf8')).settingSources).toBeUndefined();
+  await rm(session);
+  host.register({ ...brain, trust: 'trusted' });
+  host.register({ ...brain, trust: 'declined' });
+  const next = await manager.createThread({ agent });
+  await ready(next.threadId);
+  expect(JSON.parse(await readFile(session, 'utf8')).settingSources).toEqual(['user']);
+}, 60_000);
+
+test.each(['declined', 'trusted'] as const)(
+  'claiming a draft configured as trusted honors a later decline with initial trust %s',
+  async (trust) => {
+    const home = agentHome('stable');
+    const folder = realpathSync(tmp());
+    await writeFile(join(folder, '.mcp.json'), '{}');
+    const agent = { source: 'registry', id: 'claude-acp' } as const;
+    const brain = cloudChatBrain(home, folder);
+    const { host, manager, ready, session } = await registryHost(
+      home,
+      { ...brain, trust },
+      agent.id,
+      true,
+    );
+    const owner = {};
+    const hold = `${session}.hold`;
+    await writeFile(hold, '');
+    manager.startOnIntent({ agent }, owner);
+    try {
+      await vi.waitFor(() => expect(agentPhase(session)).toBe('waiting for trust'), {
+        timeout: 15_000,
+      });
+      if (trust === 'declined') host.register({ ...brain, trust: 'trusted' });
+    } finally {
+      await rm(hold);
+    }
+    await vi.waitFor(
+      async () => {
+        const configured = JSON.parse(await readFile(session, 'utf8'));
+        expect(configured.cwd, agentPhase(session)).toBe(folder);
+        expect(configured.settingSources).toBeUndefined();
+      },
+      { timeout: 15_000 },
+    );
+    await rm(session);
+    host.register({ ...brain, trust: 'declined' });
+    const opened = await manager.createThread({ agent }, owner);
+    await ready(opened.threadId);
+    expect(manager.earlyStartOf(opened)).toBe('missed');
+    expect(JSON.parse(await readFile(session, 'utf8')).settingSources).toEqual(['user']);
+  },
+  60_000,
+);
+
+const stagingDrains = new WeakMap<AbortSignal, () => Promise<void>>();
+
+function pauseSkillStaging(signal: AbortSignal, deadline: number) {
+  const started = Promise.withResolvers<string>();
+  const release = Promise.withResolvers<void>();
+  const materialize = skillMirror.materializeBrainSkillSession;
+  const pause = vi
+    .spyOn(skillMirror, 'materializeBrainSkillSession')
+    .mockImplementationOnce(async (...args) => {
+      started.resolve(args[1]);
+      await release.promise;
+      return materialize(...args);
+    });
+  signal.addEventListener('abort', () => release.resolve(), { once: true });
+  onTestFinished(() => pause.mockRestore());
+  const joinWrite = async (teardown: boolean) => {
+    release.resolve();
+    const [write] = pause.mock.results;
+    if (!write) {
+      if (teardown) return;
+      throw new Error('Skill staging did not start');
+    }
+    const directory = await started.promise;
+    await expect(write.value).resolves.toBe(join(directory, 'scratch'));
+    const timeout = teardown ? BRAIN_SKILL_SNAPSHOT_TIMEOUT_MS : deadline - performance.now();
+    if (timeout <= 0) throw new Error('No time left to check the retired plugin folder');
+    await expect
+      .poll(() => readdir(dirname(directory)), { timeout })
+      .not.toContain(basename(directory));
+  };
+  stagingDrains.set(signal, () => joinWrite(true));
+  return {
+    started: started.promise,
+    async finish() {
+      await joinWrite(false);
+      stagingDrains.delete(signal);
+    },
+  };
+}
+
+test('a timed-out resume cannot remove the skills plugin of a successful retry', async ({
+  signal,
+  task,
+}) => {
+  const deadline = performance.now() + task.timeout;
+  const home = agentHome('stable');
+  const folder = realpathSync(tmp());
+  const brain = cloudChatBrain(home, folder);
+  const id = 'claude-acp';
+  const { host, manager, ready, session } = await registryHost(home, brain, id);
+  const { threadId } = await manager.createThread({ agent: { source: 'registry', id } });
+  await ready(threadId);
+  manager.sendPrompt(threadId, 'hello');
+  await ready(threadId);
+  await manager.closeThread(threadId);
+  await rm(session);
+  const config = join(folder, '.mcp.json');
+  const bridge = join(home, 'bridge.cjs');
+  await writeFile(config, '{}');
+  await writeFile(bridge, modeBridgeStub(config));
+  host.register({
+    ...brain,
+    trust: 'declined',
+    mcp: { command: process.execPath, args: [bridge] },
+  });
+
+  const staging = pauseSkillStaging(signal, deadline);
+  let plugin: string;
+  try {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const first = manager.resumeThread(threadId);
+    try {
+      await Promise.race([staging.started, first]);
+      vi.advanceTimersByTime(THREAD_REOPEN_OP_TIMEOUT_MS);
+    } finally {
+      vi.useRealTimers();
+    }
+    await expect(first).rejects.toThrow('ran out of time while preparing the session');
+    await manager.resumeThread(threadId);
+    plugin = JSON.parse(await readFile(session, 'utf8')).plugins[0].path;
+    expect(existsSync(join(plugin, '.claude-plugin', 'plugin.json'))).toBe(true);
+  } finally {
+    await staging.finish();
+  }
+  expect(existsSync(join(plugin, '.claude-plugin', 'plugin.json'))).toBe(true);
+  await manager.closeThread(threadId);
+  expect(existsSync(plugin)).toBe(false);
+}, 60_000);
+
+test('discarding an empty chat while safe mode copies skills removes the late files', async ({
+  signal,
+  task,
+}) => {
+  const deadline = performance.now() + task.timeout;
+  const home = agentHome('stable');
+  const folder = realpathSync(tmp());
+  const brain = cloudChatBrain(home, folder);
+  const config = join(folder, '.mcp.json');
+  const bridge = join(home, 'bridge.cjs');
+  await writeFile(config, '{}');
+  await writeFile(bridge, modeBridgeStub(config));
+  const id = 'claude-acp';
+  const { manager } = await registryHost(
+    home,
+    {
+      ...brain,
+      trust: 'declined',
+      mcp: { command: process.execPath, args: [bridge] },
+    },
+    id,
+  );
+  const staging = pauseSkillStaging(signal, deadline);
+  try {
+    const { threadId } = await manager.createThread({ agent: { source: 'registry', id } });
+    expect(dirname(await staging.started)).toBe(brain.stateDir);
+    await manager.closeThread(threadId);
+    expect(manager.getInfo(threadId)).toBeUndefined();
+  } finally {
+    await staging.finish();
+  }
+}, 60_000);
+
+test.each(['safe mode', 'scratch'])(
+  'closing a chat during %s staging leaves no workbench behind',
+  async (mode) => {
+    const home = agentHome('stable');
+    const folder = realpathSync(tmp());
+    const id = 'claude-acp';
+    const { host, manager, ready } = await registryHost(home, cloudChatBrain(home, folder), id);
+    const { threadId } = await manager.createThread({ agent: { source: 'registry', id } });
+    await ready(threadId);
+    manager.sendPrompt(threadId, 'hello');
+    await ready(threadId);
+    await manager.closeThread(threadId);
+
+    const brain = cloudChatBrain(home, mode === 'scratch' ? null : folder);
+    await writeFile(join(folder, '.mcp.json'), '{}');
+    const bridge = join(home, 'bridge.cjs');
+    await writeFile(bridge, modeBridgeStub(join(folder, '.mcp.json')));
+    host.register({
+      ...brain,
+      trust: 'declined',
+      mcp: { command: process.execPath, args: [bridge] },
+    });
+
+    const materialize = skillMirror.materializeBrainSkillSession;
+    let written: string[] = [];
+    const pause = vi
+      .spyOn(skillMirror, 'materializeBrainSkillSession')
+      .mockImplementationOnce(async (...args) => {
+        await manager.closeThread(threadId);
+        const scratch = await materialize(...args);
+        written = await readdir(args[1]);
+        return scratch;
+      });
+    onTestFinished(() => pause.mockRestore());
+    await expect(manager.resumeThread(threadId)).rejects.toThrow('thread closed during resume');
+    expect(written).toContain('skills.json');
+    const staged = pause.mock.calls[0][1];
+    expect(dirname(staged)).toBe(brain.stateDir);
+    expect(await readdir(brain.stateDir)).not.toContain(basename(staged));
+  },
+  60_000,
+);
+
+function pluginAttempt(root: string, plugin: string) {
+  const [attempt] = relative(root, plugin).split(sep);
+  expect(attempt).toBeTruthy();
+  expect(attempt).not.toBe('..');
+  const directory = join(root, attempt);
+  expect(plugin.startsWith(directory + sep)).toBe(true);
+  return directory;
+}
+
+test('retry releases both staged plugins of the process that reopened after sign-in', async () => {
+  const home = agentHome('stable');
+  const folder = realpathSync(tmp());
+  await writeFile(join(folder, '.mcp.json'), '{}');
+  const brain = cloudChatBrain(home, folder);
+  const agent = { source: 'registry', id: 'claude-acp' } as const;
+  const { manager, session } = await registryHost(home, { ...brain, trust: 'declined' }, agent.id);
+  await writeFile(`${session}.login`, '');
+  const { threadId } = await manager.createThread({ agent });
+  await vi.waitFor(
+    () => expect(manager.getInfo(threadId)?.status, agentPhase(session)).toBe('auth_required'),
+    { timeout: 15_000 },
+  );
+  const staged = async () => {
+    const { plugins, pluginReady } = JSON.parse(await readFile(session, 'utf8'));
+    expect(pluginReady).toBe(true);
+    await rm(session);
+    return pluginAttempt(brain.stateDir, plugins[0].path);
+  };
+  const initial = await staged();
+  await rm(`${session}.login`);
+  await writeFile(`${session}.refuse`, '');
+  await expect(manager.authenticateThread(threadId, 'login')).rejects.toThrow(
+    'Cannot open session',
+  );
+  const reopened = await staged();
+  expect(reopened).not.toBe(initial);
+  await rm(`${session}.refuse`);
+  await manager.retryThread(threadId);
+  const retry = await staged();
+  expect([initial, reopened]).not.toContain(retry);
+  expect(existsSync(retry)).toBe(true);
+  expect(existsSync(reopened)).toBe(false);
+  expect(existsSync(initial)).toBe(false);
+}, 60_000);
+
+test('chat close retries cleanup when the plugin parent was unavailable at process exit', async () => {
+  const home = agentHome('stable');
+  const folder = realpathSync(tmp());
+  await writeFile(join(folder, '.mcp.json'), '{}');
+  const brain = cloudChatBrain(home, folder);
+  const agent = { source: 'registry', id: 'claude-acp' } as const;
+  const { host, manager, session } = await registryHost(
+    home,
+    { ...brain, trust: 'declined' },
+    agent.id,
+  );
+  await writeFile(`${session}.login`, '');
+  const { threadId } = await manager.createThread({ agent });
+  await vi.waitFor(
+    () => expect(manager.getInfo(threadId)?.status, agentPhase(session)).toBe('auth_required'),
+    { timeout: 15_000 },
+  );
+  const plugin = JSON.parse(await readFile(session, 'utf8')).plugins[0].path;
+  const staged = pluginAttempt(brain.stateDir, plugin);
+  await rm(`${session}.login`);
+  await writeFile(`${session}.refuse`, '');
+  host.register({ ...brain, trust: 'trusted' });
+  const moved = `${brain.stateDir}-held`;
+  await rename(brain.stateDir, moved);
+  try {
+    await writeFile(brain.stateDir, '');
+    await expect(manager.authenticateThread(threadId, 'login')).rejects.toThrow(
+      'Cannot open session',
+    );
+  } finally {
+    await rm(brain.stateDir, { force: true });
+    await rename(moved, brain.stateDir);
+  }
+  expect(existsSync(staged)).toBe(true);
+  await manager.closeThread(threadId);
+  expect(existsSync(staged)).toBe(false);
+}, 60_000);
+
+test('a failed session releases its skills before the next launch uses its own copy', async () => {
+  const home = agentHome('stable');
+  const folder = realpathSync(tmp());
+  await writeFile(join(folder, '.mcp.json'), '{}');
+  const brain = cloudChatBrain(home, folder);
+  const id = 'claude-acp';
+  const { manager, session } = await registryHost(home, { ...brain, trust: 'declined' }, id);
+  await writeFile(`${session}.refuse`, '');
+  const { threadId } = await manager.createThread({ agent: { source: 'registry', id } });
+  await vi.waitFor(
+    () => {
+      expect(
+        manager.getInfo(threadId)?.status,
+        `Waiting for session refusal (15 s), last agent phase: ${agentPhase(session)}`,
+      ).toBe('error');
+    },
+    { timeout: 15_000 },
+  );
+  const failed = JSON.parse(await readFile(session, 'utf8')).plugins[0].path;
+  const first = pluginAttempt(brain.stateDir, failed);
+  await rm(`${session}.refuse`);
+  await rm(session);
+  await manager.retryThread(threadId);
+  const plugin = JSON.parse(await readFile(session, 'utf8')).plugins[0].path;
+  expect(pluginAttempt(brain.stateDir, plugin)).not.toBe(first);
+  expect(existsSync(join(plugin, '.claude-plugin', 'plugin.json'))).toBe(true);
+  expect(existsSync(first)).toBe(false);
+}, 60_000);
+
+test('closing a chat removes the skills plugin staged after a workspace transfer', async () => {
+  const home = agentHome('stable');
+  const folder = realpathSync(tmp());
+  await writeFile(join(folder, '.mcp.json'), '{}');
+  const id = 'claude-acp';
+  const { host, manager, ready, session } = await registryHost(
+    home,
+    cloudChatBrain(home, folder),
+    id,
+  );
+  const moved = cloudChatBrain(home, folder, OTHER_WORKSPACE_ID);
+  const { threadId } = await manager.createThread({ agent: { source: 'registry', id } });
+  host.register({ ...moved, trust: 'declined' });
+  await ready(threadId);
+  const plugin = JSON.parse(await readFile(session, 'utf8')).plugins[0].path;
+  const staged = pluginAttempt(moved.stateDir, plugin);
+  expect(existsSync(join(plugin, '.claude-plugin', 'plugin.json'))).toBe(true);
+  await manager.closeThread(threadId);
+  expect(existsSync(staged)).toBe(false);
+}, 60_000);
+
+test('a running Cloud host removes the temporary folder of a chat started after its brain moved to another workspace', async () => {
+  const home = agentHome('stable');
+  const id = 'codex-acp';
+  const { host, manager, ready, session } = await registryHost(
+    home,
+    cloudChatBrain(home, realpathSync(tmp())),
+    id,
+  );
+  const moved = cloudChatBrain(home, null, OTHER_WORKSPACE_ID);
+  host.register(moved);
+  const { threadId } = await manager.createThread({ agent: { source: 'registry', id } });
+  await ready(threadId);
+  const scratch = join(moved.stateDir, threadId);
+  expect(JSON.parse(await readFile(session, 'utf8'))).toMatchObject({
+    cwd: join(scratch, 'scratch'),
+  });
+  expect(existsSync(scratch)).toBe(true);
+  await manager.closeThread(threadId);
+  expect(existsSync(scratch)).toBe(false);
+}, 60_000);
+
+test('a running Cloud host describes the folder selected for the chat even if sync changes before the first prompt', async () => {
+  const home = agentHome('stable');
+  const unbound = cloudChatBrain(home, null);
+  const folder = realpathSync(tmp());
+  const id = 'codex-acp';
+  const { host, manager, ready, session, prompt } = await registryHost(home, unbound, id);
+  host.register(cloudChatBrain(home, folder));
+  const { threadId } = await manager.createThread({ agent: { source: 'registry', id } });
+  await ready(threadId);
+  expect(JSON.parse(await readFile(session, 'utf8'))).toMatchObject({ cwd: folder });
+  host.register(unbound);
+  manager.sendPrompt(threadId, 'hello');
+  await ready(threadId);
+  const [first] = JSON.parse(await readFile(prompt, 'utf8'));
+  expect(first.text).toContain('Your working folder is a synced copy of the brain.');
+}, 60_000);
 
 test.each([
   ['oss', 'claude-acp'],
@@ -1741,6 +2305,143 @@ test('an agent defined in the shared acp-agents.json is neither listed nor launc
     await brains.close();
   }
 }, 60_000);
+
+test('one prompt reads all its attachments from the folder current when conversion starts', async () => {
+  const home = agentHome('stable');
+  const folder = realpathSync(tmp());
+  const moved = realpathSync(tmp());
+  const names = ['first.md', 'second.md'];
+  for (const name of names) {
+    await writeFile(join(folder, name), `original ${name}`);
+    await writeFile(join(moved, name), `moved ${name}`);
+  }
+  const prompt = join(home, 'prompt.json');
+  const rig = await echoThreads(cloudChatBrain(home, folder), undefined, 'echo', {
+    PROMPT_LOG: prompt,
+    PROMPT_EMBEDDED: '1',
+  });
+  hosts.push(rig.brains);
+  const { threadId } = await rig.manager.createThread({ agent: { source: 'custom', id: 'echo' } });
+  await rig.ready(threadId);
+  rig.manager.sendPrompt(
+    threadId,
+    'review',
+    names.map((name) => ({ kind: 'file', path: name, name, sourceRoot: folder })),
+  );
+  rig.brains.register(cloudChatBrain(home, moved));
+  await rig.ready(threadId);
+  expect(JSON.parse(await readFile(prompt, 'utf8'))).toMatchObject([
+    { type: 'text' },
+    { type: 'resource', resource: { text: 'original first.md' } },
+    { type: 'resource', resource: { text: 'original second.md' } },
+  ]);
+}, 60_000);
+
+test.each(['new', 'active'])(
+  'embedded file attachments follow the new Cloud folder and refuse the old one (%s chat)',
+  async (chat) => {
+    const home = agentHome('stable');
+    const folder = realpathSync(tmp());
+    const moved = realpathSync(tmp());
+    await writeFile(join(folder, 'note.md'), 'original');
+    await writeFile(join(moved, 'note.md'), 'current');
+    for (const name of ['new.svg', 'photo.png']) {
+      await writeFile(join(folder, name), 'previous');
+      await writeFile(join(moved, name), 'picked');
+    }
+    const prompt = join(home, 'prompt.json');
+    const rig = await echoThreads(cloudChatBrain(home, folder), undefined, 'echo', {
+      PROMPT_LOG: prompt,
+      PROMPT_EMBEDDED: '1',
+    });
+    hosts.push(rig.brains);
+    const next = cloudChatBrain(home, moved);
+    if (chat === 'new') rig.brains.register(next);
+    const { threadId } = await rig.manager.createThread({
+      agent: { source: 'custom', id: 'echo' },
+    });
+    await rig.ready(threadId);
+    if (chat === 'active') {
+      const host = createAgentHost({
+        fork: () => inProcessAgentHost(rig.brains),
+        log: rig.brains.log,
+      });
+      host.warm();
+      await host.refreshBrainIfRunning(() => next);
+    }
+    rig.manager.sendPrompt(threadId, 'review', [
+      { kind: 'file', path: join(folder, 'note.md'), name: 'previous.md' },
+      { kind: 'file', path: '../outside.md', name: 'outside.md', sourceRoot: moved },
+      { kind: 'file', path: '../outside.md', name: 'outside.md', sourceRoot: folder },
+      { kind: 'file', path: 'note.md', sourceRoot: folder, name: 'note.md' },
+      {
+        kind: 'image',
+        path: 'old.png',
+        sourceRoot: folder,
+        name: 'old.png',
+        data: 'AAAA',
+        mimeType: 'image/png',
+      },
+      {
+        kind: 'path',
+        path: 'new.svg',
+        sourceRoot: moved,
+        name: 'new.svg',
+        attachmentKind: 'image',
+        sizeBytes: 0,
+      },
+      {
+        kind: 'image',
+        path: 'photo.png',
+        sourceRoot: moved,
+        name: 'photo.png',
+        data: 'AAAA',
+        mimeType: 'image/png',
+      },
+      {
+        kind: 'file',
+        path: 'note.md',
+        name: 'note.md',
+        ...(chat === 'active' ? { sourceRoot: moved } : {}),
+      },
+    ]);
+    await rig.ready(threadId);
+    const target = (name: string) => (chat === 'active' ? join(moved, name) : name);
+    const marker = (name: string) => (chat === 'active' ? `Attached file: ${target(name)}` : name);
+    const delivered = JSON.parse(await readFile(prompt, 'utf8'));
+    expect(delivered).toEqual([
+      expect.objectContaining({ type: 'text' }),
+      expect.objectContaining({
+        type: 'resource',
+        resource: expect.objectContaining({ text: 'current' }),
+      }),
+    ]);
+    expect(delivered[0].text.split('\n')[0]).toBe(
+      `${marker('new.svg')} ${marker('photo.png')} [note.md](${target('note.md')})`,
+    );
+    const refusedPaths: string[] = [];
+    const dropped: [string, string][] = [];
+    await rig.manager.subscribe(threadId, 0, (frame) => {
+      if (frame.op !== 'events') return;
+      for (const event of frame.events)
+        if (event.kind === 'attachment_dropped') {
+          dropped.push([event.attachmentKind, event.reason]);
+          if (event.refusedPath) refusedPaths.push(event.refusedPath);
+        }
+    });
+    expect(dropped).toEqual([
+      ['file', 'path-refused'],
+      ['file', 'path-refused'],
+      ['file', 'path-refused'],
+      ['file', 'path-refused'],
+      ['image', 'path-refused'],
+      ['path', 'image-path-only'],
+      ['image', 'image-path-only'],
+    ]);
+    expect(refusedPaths).toEqual([join(folder, 'note.md'), join(folder, 'old.png')]);
+  },
+  60_000,
+);
 
 test('a desktop passage stays embedded with exact bytes and source provenance', async () => {
   const brain = await fixture();
@@ -2509,6 +3210,83 @@ test.each([
   60_000,
 );
 
+test('retiring the host archives an open chat before its replacement reads the transcript', async () => {
+  const brain = cloudChatBrain(agentHome('stable'), realpathSync(tmp()));
+  const promptLog = join(brain.stateDir, 'prompt.json');
+  const rig = await echoThreads(brain, undefined, 'echo', { PROMPT_LOG: promptLog });
+  const child = inProcessAgentHost(rig.brains);
+  const host = createAgentHost({ fork: () => child, log: rig.brains.log });
+  const killed = vi.spyOn(child, 'kill');
+  const publishing = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const exited = Promise.withResolvers<boolean>();
+  let archivedOnDisk = false;
+  child.on('exit', () => exited.resolve(archivedOnDisk));
+  onTestFinished(() => {
+    killed.mockRestore();
+    release.resolve();
+  });
+  try {
+    await host.endpointFor(brain);
+    const { threadId } = await rig.manager.createThread({
+      agent: { source: 'custom', id: 'echo' },
+    });
+    await rig.ready(threadId);
+    await rig.turn(threadId, 'last turn');
+    expect(rig.manager.getInfo(threadId)?.status).toBe('ready');
+    const publish = fs.rename;
+    const gate = vi.spyOn(fs, 'rename').mockImplementation(async (from, to) => {
+      const archive =
+        typeof to === 'string' &&
+        basename(to) === `${threadId}.meta.json` &&
+        typeof from === 'string' &&
+        JSON.parse(readFileSync(from, 'utf8')).info.archived === true;
+      if (archive) {
+        publishing.resolve();
+        await release.promise;
+      }
+      await publish(from, to);
+      if (archive) archivedOnDisk = true;
+    });
+    syncBuiltinESMExports();
+    onTestFinished(() => {
+      gate.mockRestore();
+      syncBuiltinESMExports();
+    });
+    try {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      try {
+        host.stop();
+        expect(vi.getTimerCount()).toBe(1);
+      } finally {
+        vi.useRealTimers();
+      }
+      expect(
+        await Promise.race([
+          publishing.promise.then(() => 'publishing'),
+          exited.promise.then(() => 'exit'),
+        ]),
+      ).toBe('publishing');
+      expect(archivedOnDisk).toBe(false);
+    } finally {
+      release.resolve();
+    }
+    expect(await exited.promise).toBe(true);
+    expect(killed).not.toHaveBeenCalled();
+    expect(rig.manager.getInfo(threadId)?.archived).toBe(true);
+    const [delivered] = JSON.parse(await readFile(promptLog, 'utf8'));
+    expect(delivered.text).toMatch(/last turn$/);
+    const restarted = await echoThreads(brain, rig.globalDir);
+    try {
+      expect(await restarted.echoes(threadId)).toEqual([`echo:${delivered.text}`]);
+    } finally {
+      await restarted.close();
+    }
+  } finally {
+    await rig.close();
+  }
+}, 60_000);
+
 test('a closed in-app thread is listed and resumable after the agent host restarts on the same global dir', async () => {
   const base = await fixture();
   const mode = join(base.stateDir, 'bridge-mode');
@@ -2681,18 +3459,22 @@ test('an OSS brain run from a bundled script hands the direct Cloud MCP its Node
   );
 });
 
-let dirs: string[] = [];
 let hosts: AgentBrains[] = [];
-afterEach(async () => {
+afterEach(async ({ signal }) => {
   vi.unstubAllEnvs();
   await Promise.allSettled(hosts.map((host) => host.close()));
   hosts = [];
-  for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
-  dirs = [];
+  try {
+    await stagingDrains.get(signal)?.();
+  } finally {
+    await Promise.all(
+      directories.splice(0).map((dir) => rm(dir, { recursive: true, force: true })),
+    );
+  }
 });
 function tmp(): string {
   const dir = mkdtempSync(join(tmpdir(), 'agent-host-projects-'));
-  dirs.push(dir);
+  directories.push(dir);
   return dir;
 }
 
@@ -3233,7 +4015,7 @@ describe('Cloud agent host brains', () => {
 });
 
 const WHERE_AGENT = `
-import { appendFileSync, existsSync, readFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 const write = (msg) => process.stdout.write(JSON.stringify(msg) + '\\n');
 const startedIn = () =>
   readFileSync(process.env.WHERE_LOG, 'utf8')
@@ -3252,6 +4034,7 @@ process.stdin.on('data', (chunk) => {
     if (line.trim() === '') continue;
     const msg = JSON.parse(line);
     const reply = (result) => write({ jsonrpc: '2.0', id: msg.id, result });
+    if (msg.method) writeFileSync(process.env.WHERE_LOG + '.phase', msg.method);
     if (msg.method === 'initialize') {
       reply({ protocolVersion: 1, agentCapabilities: { sessionCapabilities: { resume: {} } } });
     } else if (
@@ -3329,11 +4112,19 @@ describe('Cloud agent host chats across a restart', () => {
     const manager = await host.manager(brain.key);
     if (manager === undefined) throw new Error('brain was not registered');
     const ready = (threadId: string) =>
-      vi.waitFor(() => expect(manager.getInfo(threadId)?.status).toBe('ready'), {
-        timeout: 15_000,
-        interval: 50,
-      });
+      vi.waitFor(
+        () =>
+          expect(
+            manager.getInfo(threadId)?.status,
+            `Waiting for ${agentId} chat ${threadId} to be ready (15 s), last agent phase: ${agentPhase(whereLog)}`,
+          ).toBe('ready'),
+        {
+          timeout: 15_000,
+          interval: 50,
+        },
+      );
     return {
+      host,
       manager,
       ready,
       async chat(): Promise<string> {
@@ -3363,6 +4154,47 @@ describe('Cloud agent host chats across a restart', () => {
 
   const metaPath = (home: string, threadId: string) =>
     join(home, '.openknowledge-cloud', 'threads', `${threadId}.meta.json`);
+
+  test.each([
+    ['moved', 'bound', 'other', WORKSPACE_ID],
+    ['removed', 'bound', 'scratch', WORKSPACE_ID],
+    ['unchanged', 'bound', 'bound', WORKSPACE_ID],
+    ['enabled', 'scratch', 'bound', WORKSPACE_ID],
+    ['transferred without a folder', 'scratch', 'scratch', OTHER_WORKSPACE_ID],
+    ['transferred with the same folder', 'bound', 'bound', OTHER_WORKSPACE_ID],
+  ] as const)(
+    'a warm draft opens in the current folder when sync is %s',
+    async (change, from, to, workspace) => {
+      const home = agentHome('stable');
+      const folders = { bound: realpathSync(tmp()), other: realpathSync(tmp()), scratch: null };
+      const initial = cloudChatBrain(home, folders[from]);
+      const { host, manager, where, ready } = await launch(home, initial);
+      const agent = { source: 'custom', id: 'where' } as const;
+      const owner = {};
+      manager.startOnIntent({ agent }, owner);
+      const original = initial.scratchWorkbench
+        ? expect.stringContaining(`session/new ${initial.stateDir}${sep}`)
+        : `session/new ${initial.workDir}`;
+      await vi.waitFor(
+        () => {
+          expect(
+            where(),
+            `Waiting for the warm draft's session/new before sync is ${change} (15 s), last agent phase: ${agentPhase(join(home, 'where.log'))}`,
+          ).toEqual([original]);
+        },
+        { timeout: 15_000 },
+      );
+      const nextFolder = folders[to];
+      const next = cloudChatBrain(home, nextFolder, workspace);
+      host.register(next);
+      const opened = await manager.createThread({ agent }, owner);
+      await ready(opened.threadId);
+      const cwd = nextFolder ?? join(next.stateDir, opened.threadId, 'scratch');
+      expect(where().at(-1)).toBe(`session/new ${cwd}`);
+      expect(manager.earlyStartOf(opened)).toBe(change === 'unchanged' ? 'claimed' : 'missed');
+    },
+    60_000,
+  );
 
   test.each([
     [

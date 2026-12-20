@@ -185,6 +185,7 @@ export function receive(frame: Record<string, unknown>): Promise<void> {
 
 interface SentFrame {
   readonly reqId?: string;
+  readonly threadId?: string;
   readonly content?: string;
   readonly attachments?: readonly AttachmentPart[];
 }

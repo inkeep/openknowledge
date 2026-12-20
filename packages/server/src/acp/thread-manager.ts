@@ -159,7 +159,7 @@ import {
   type StartedAgent,
 } from './agent-start.ts';
 import { isWithin } from './archive.ts';
-import { buildPromptBlocks } from './attachment-blocks.ts';
+import { buildPromptBlocks, relativeChildPath } from './attachment-blocks.ts';
 import { BRAIN_SKILL_ENTRY } from './brain-skill-staging.ts';
 import { ACQUISITION_DETAIL_MAX_CHARS, redactDiagnostic } from './diagnostics.ts';
 import {
@@ -564,6 +564,7 @@ export interface ProjectConfigCheck {
 
 export interface ProjectConfigSafeMode {
   readonly claudePluginDir: string | null;
+  readonly releasePlugin?: () => Promise<void>;
 }
 
 type ProjectConfigMode =
@@ -585,7 +586,7 @@ function isPiBridgeAgent(agentRef: { source: 'registry' | 'custom'; id: string }
 }
 
 interface AcpThreadManagerCommonOptions {
-  contentDir: string;
+  contentDir: string | (() => string);
   writeAdmission?: WriteAdmission;
   legacyCwds?: readonly string[];
   threadOwner?: string;
@@ -611,6 +612,7 @@ interface AcpThreadManagerCommonOptions {
     resumedFrom?: string,
   ) => string | undefined | Promise<string | undefined>;
   onSessionEnd?: (threadId: string, cwd: string) => void | Promise<void>;
+  workspaceOutdated?: (threadId: string) => boolean;
   onChatOpened?: () => void;
   onThreadsChanged?: () => void;
   agentPresenceBroadcaster?: AgentPresenceBroadcaster | null;
@@ -928,7 +930,7 @@ export class AcpThreadManager {
   private readonly unwatchedTurnKillMs: number;
   private readonly turnStallMs: number;
   private readonly resumedTurnQuietMs: number;
-  private contentRealDir: string | undefined;
+  private contentRoots: readonly [directory: string, real: string] | undefined;
   private readonly promptedAgents = new WeakSet<AgentSession>();
   private readonly permissionTimeoutMs: number;
   private readonly persistence: ThreadPersistenceStore;
@@ -990,7 +992,8 @@ export class AcpThreadManager {
         discard: (record, reason, placeFreed) => this.discardUnclaimed(record, reason, placeFreed),
         applySettings: (record, settings) => this.applyHeldSettings(record, settings),
         live: (record) => !record.closed && !this.destroyed,
-        outdated: (record) => this.launches.outdated(record.info.agent),
+        outdated: ({ info }) =>
+          this.launches.outdated(info.agent) || opts.workspaceOutdated?.(info.threadId) === true,
         placeFree: (excludingThreadId) => this.placeFree(excludingThreadId),
         roomChanged: () => this.wakeRoomWaiters(),
         log: opts.log,
@@ -1045,7 +1048,7 @@ export class AcpThreadManager {
     this.persistence = new ThreadPersistenceStore({
       primaryDir,
       legacyDir,
-      cwd: opts.globalDir !== null ? opts.contentDir : null,
+      cwd: opts.globalDir !== null ? this.contentDir : null,
       legacyCwds: opts.legacyCwds,
       owner: opts.threadOwner,
       cwdRoots: opts.threadCwdRoots,
@@ -1054,6 +1057,11 @@ export class AcpThreadManager {
     });
     this.reapTimer = setInterval(() => this.reapIdleThreads(), REAP_SWEEP_MS);
     this.reapTimer.unref?.();
+  }
+
+  private get contentDir(): string {
+    const { contentDir } = this.opts;
+    return typeof contentDir === 'string' ? contentDir : contentDir();
   }
 
   async init(): Promise<void> {
@@ -1427,8 +1435,7 @@ export class AcpThreadManager {
           this.opts.onThreadCreate?.(params.agent, threadId),
         ),
       ]);
-      const cwd =
-        workspace.status === 'fulfilled' ? (workspace.value ?? this.opts.contentDir) : null;
+      const cwd = workspace.status === 'fulfilled' ? (workspace.value ?? this.contentDir) : null;
       if (
         lookedUp.status === 'rejected' ||
         cwd === null ||
@@ -2493,8 +2500,13 @@ export class AcpThreadManager {
     this.appendEvent(record, event);
   }
 
+  forgetProjectTrust(brainId: string): void {
+    this.projectTrust.delete(brainId);
+  }
+
   private async settleProjectConfig(
     record: ThreadRecord,
+    agent: AgentSession,
     ticket: LaunchTicket,
     consentBudgetMs: number,
   ): Promise<void> {
@@ -2514,8 +2526,11 @@ export class AcpThreadManager {
     }
     if (check === null || !isCurrentLaunch(record, ticket)) return;
     const saved =
-      this.projectTrust.get(check.brainId) ??
-      (check.saved === undefined ? undefined : check.saved === 'trusted' ? 'granted' : 'declined');
+      check.saved === undefined
+        ? this.projectTrust.get(check.brainId)
+        : check.saved === 'trusted'
+          ? 'granted'
+          : 'declined';
     const decision =
       saved === undefined
         ? await this.requestProjectTrustConsent(record, crypto.randomUUID(), check, consentBudgetMs)
@@ -2525,15 +2540,19 @@ export class AcpThreadManager {
       record.projectConfig = { kind: 'full' };
       return;
     }
-    const safe = await check.safeMode().catch((err: unknown) => {
+    const safe: ProjectConfigSafeMode = await check.safeMode().catch((err: unknown) => {
       this.opts.log.warn(
         { err, threadId },
         '[acp-threads] brain skills for a folder without trust failed; starting without them',
       );
       return { claudePluginDir: null };
     });
-    if (!isCurrentLaunch(record, ticket)) return;
-    record.projectConfig = { kind: 'safe', ...safe };
+    if (!isCurrentLaunch(record, ticket) || record.agent !== agent) {
+      await safe.releasePlugin?.();
+      return;
+    }
+    if (safe.releasePlugin) agent.releasePluginOnStop(safe.releasePlugin);
+    record.projectConfig = { kind: 'safe', claudePluginDir: safe.claudePluginDir };
   }
 
   private recordSavedProjectTrust(
@@ -2779,7 +2798,7 @@ export class AcpThreadManager {
           ),
           checksProjectConfig
             ? ticket.openTimeline.time('projectConfig', () =>
-                this.settleProjectConfig(record, ticket, effectiveConsentBudgetMs),
+                this.settleProjectConfig(record, agent, ticket, effectiveConsentBudgetMs),
               )
             : undefined,
         ]).then(([built]) => built);
@@ -4013,11 +4032,12 @@ export class AcpThreadManager {
 
   private contentRelPath(t: ThreadRecord, path: string): string | null {
     const abs = resolve(t.cwd, path);
-    this.contentRealDir ??= realpathSync(this.opts.contentDir);
-    for (const root of [this.opts.contentDir, this.contentRealDir]) {
-      const rel = relative(root, abs);
-      if (rel !== '' && rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel))
-        return rel.split(sep).join('/');
+    const contentDir = this.contentDir;
+    if (this.contentRoots?.[0] !== contentDir)
+      this.contentRoots = [contentDir, realpathSync(contentDir)];
+    for (const root of this.contentRoots) {
+      const rel = relativeChildPath(root, abs);
+      if (rel !== null) return rel.split(sep).join('/');
     }
     return null;
   }
@@ -4261,6 +4281,7 @@ export class AcpThreadManager {
       dropped: DroppedParts,
     ) => Sent | Promise<Sent>,
   ): Promise<Sent> {
+    const contentDir = this.contentDir;
     const conversionDeps =
       this.opts.attachmentSources === 'project'
         ? {
@@ -4272,8 +4293,8 @@ export class AcpThreadManager {
       wireText,
       attachments,
       t.info.promptCapabilities,
-      (requested) => this.confinePath(requested),
-      conversionDeps,
+      (requested) => this.confinePath(requested, contentDir),
+      { ...conversionDeps, contentDir, sessionCwd: t.cwd },
     ).then((built) => {
       if (t.agent !== agent) throw noLiveSession();
       const conn = connectionOf(t);
@@ -4298,17 +4319,20 @@ export class AcpThreadManager {
         '[acp-threads] dropped attachment parts before session/prompt',
       );
       const dropTs = Date.now();
-      for (const d of dropped) {
+      for (const { part, reason, refusedPath } of dropped) {
         this.appendEvent(t, {
           kind: 'attachment_dropped',
-          attachmentKind: d.part.kind,
-          reason: d.reason,
+          ...(refusedPath === undefined ? {} : { refusedPath }),
+          attachmentKind: part.kind,
+          reason,
           ts: dropTs,
         });
       }
     }
     if (t.info.promptCapabilities?.image === true) return;
+    const refused = new Set(dropped.map(({ part }) => part));
     for (const part of attachments ?? []) {
+      if (refused.has(part)) continue;
       if (
         (part.kind === 'image' && part.path !== undefined) ||
         (part.kind === 'path' && part.attachmentKind === 'image')
@@ -4883,6 +4907,7 @@ export class AcpThreadManager {
     this.wakeRoomWaiters();
     await Promise.allSettled([
       this.early.shutdown(),
+      ...this.closes.values(),
       ...[...this.threads.keys()].map((id) =>
         this.closeThread(id, { killGraceMs: DESTROY_KILL_GRACE_MS }),
       ),
@@ -5197,14 +5222,15 @@ export class AcpThreadManager {
 
   private confinePath(
     requestedPath: string,
+    contentDir = this.contentDir,
   ): Promise<{ abs: string; rel: string; documentPath: DocumentPath | null }> {
     if (this.opts.attachmentSources === 'embedded') {
-      return confinePathToContentDir(this.opts.contentDir, requestedPath).then((target) => ({
+      return confinePathToContentDir(contentDir, requestedPath).then((target) => ({
         ...target,
         documentPath: null,
       }));
     }
-    return confineToContentDir(this.opts.contentDir, requestedPath, this.opts.isExcludedPath);
+    return confineToContentDir(contentDir, requestedPath, this.opts.isExcludedPath);
   }
 
   private mustGet(threadId: string): ThreadRecord {

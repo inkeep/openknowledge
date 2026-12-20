@@ -1,6 +1,10 @@
 import type { AttachmentPart } from '@inkeep/openknowledge-core/acp/thread-protocol';
 import type { RenderedItem } from '@/lib/acp/thread-event-model';
 
+export function attachmentSourceRoot(part: AttachmentPart): string | undefined {
+  return 'sourceRoot' in part ? part.sourceRoot : undefined;
+}
+
 export function attachmentPathLines(attachments: readonly AttachmentPart[]): string {
   return attachments
     .flatMap((part) =>

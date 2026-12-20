@@ -1,3 +1,4 @@
+import { THREAD_DOCUMENT_PATH } from '@inkeep/openknowledge-core/acp/thread-protocol';
 import { parseDeviceBrainId } from '@inkeep/openknowledge-core/names';
 import type { JSONContent } from '@tiptap/core';
 import { afterEach, expect, onTestFinished, test } from 'vitest';
@@ -44,8 +45,8 @@ test('a brain keeps only its most recently saved chat drafts', () => {
     save(`chat-${index}`, `draft ${index}`, 1_000 + index);
 
   expect(loadStoredThreadDraft('chat-0', 2_000)).toBeNull();
-  expect(loadStoredThreadDraft('chat-1', 2_000)).toEqual(draft('draft 1'));
-  expect(loadStoredThreadDraft(`chat-${KEPT_THREAD_DRAFTS}`, 2_000)).toEqual(
+  expect(loadStoredThreadDraft('chat-1', 2_000)?.doc).toEqual(draft('draft 1'));
+  expect(loadStoredThreadDraft(`chat-${KEPT_THREAD_DRAFTS}`, 2_000)?.doc).toEqual(
     draft(`draft ${KEPT_THREAD_DRAFTS}`),
   );
 });
@@ -54,7 +55,7 @@ test('a chat draft is restored within the keep period and not after it', () => {
   showBrain();
   save('chat-recent', 'still wanted', 0);
 
-  expect(loadStoredThreadDraft('chat-recent', THREAD_DRAFT_MAX_AGE_MS - 1)).toEqual(
+  expect(loadStoredThreadDraft('chat-recent', THREAD_DRAFT_MAX_AGE_MS - 1)?.doc).toEqual(
     draft('still wanted'),
   );
   expect(loadStoredThreadDraft('chat-recent', THREAD_DRAFT_MAX_AGE_MS)).toBeNull();
@@ -67,5 +68,52 @@ test('saving a new draft removes drafts abandoned past the keep period', () => {
   save('chat-new', 'fresh', THREAD_DRAFT_MAX_AGE_MS);
 
   expect(loadStoredThreadDraft('chat-abandoned', 1)).toBeNull();
-  expect(loadStoredThreadDraft('chat-new', THREAD_DRAFT_MAX_AGE_MS)).toEqual(draft('fresh'));
+  expect(loadStoredThreadDraft('chat-new', THREAD_DRAFT_MAX_AGE_MS)?.doc).toEqual(draft('fresh'));
+});
+
+const passage = {
+  kind: 'blob',
+  data: 'Ship the beta in March.',
+  textPayload: true,
+  mimeType: 'text/markdown',
+  name: 'plan.md (line 4)',
+  source: {
+    [THREAD_DOCUMENT_PATH]: 'notes/plan.md',
+    selection: { kind: 'lines', startLine: 4, endLine: 4 },
+  },
+  note: 'Check this date',
+} as const;
+
+function storeRaw(threadId: string, record: unknown): void {
+  const place = threadDraftPlace(threadId) ?? expect.unreachable('a brain is shown');
+  saveStoredThreadDraft(place, draft('placeholder'), { now: 1_000 });
+  const key = Object.keys(localStorage).find((name) => name.includes(threadId));
+  localStorage.setItem(key ?? expect.unreachable('the draft was saved'), JSON.stringify(record));
+}
+
+test('a stored passage with a complete selection is restored with its note', () => {
+  showBrain();
+  storeRaw('chat-passage', { savedAt: 1_000, doc: draft('Look at this'), passages: [passage] });
+
+  expect(loadStoredThreadDraft('chat-passage', 2_000)).toEqual({
+    doc: draft('Look at this'),
+    passages: [passage],
+  });
+});
+
+test.for([
+  ['lines without bounds', { kind: 'lines' }],
+  ['lines ending before they start', { kind: 'lines', startLine: 5, endLine: 4 }],
+  ['inline without its Markdown', { kind: 'inline' }],
+  ['anchor without its Markdown', { kind: 'anchor' }],
+  ['an unknown kind', { kind: 'block', markdown: 'Ship the beta in March.' }],
+] as const)('a stored passage whose selection is %s is not restored', ([, selection]) => {
+  showBrain();
+  storeRaw('chat-malformed', {
+    savedAt: 1_000,
+    doc: draft('Look at this'),
+    passages: [{ ...passage, source: { ...passage.source, selection } }],
+  });
+
+  expect(loadStoredThreadDraft('chat-malformed', 2_000)).toBeNull();
 });

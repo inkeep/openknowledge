@@ -1,6 +1,11 @@
-import type { BrainIdentity } from '@inkeep/openknowledge-core/names';
+import { cloudBrainBaseUrl } from '@inkeep/openknowledge-core/cloud-brain-url';
+import { type BrainIdentity, identityOf } from '@inkeep/openknowledge-core/names';
 import type { WindowView } from '@inkeep/openknowledge-core/shell-bridge';
 import type { SignedInAccount } from '../endpoint-client/account-read.ts';
+import type { createMainPersonalSettings } from '../personal-settings.ts';
+import { cloudBrainOfUrl } from '../url-scheme.ts';
+import type { ShellWindowMain } from '../window-states/install.ts';
+import type { ShellWindowId, ShellWindowStates } from '../window-states/window-states.ts';
 import type { AgentWindowBrain } from './agent-brain.ts';
 import { homeAgentWindowBrain } from './home-agent-brain.ts';
 
@@ -27,4 +32,45 @@ export function terminalAgentWindowBrain(
   account: SignedInAccount,
 ): AgentWindowBrain | null {
   return shown === null ? homeAgentWindowBrain(view, account) : cloudAgentWindowBrain(shown);
+}
+
+export function shownAgentBrain(main: ShellWindowMain, id: ShellWindowId): ShownBrain | null {
+  const shown = main.shownBrainFolder(id);
+  if (shown === null) return null;
+  const view = main.states.window(id)?.view;
+  return {
+    brain: identityOf(shown.brain),
+    workspaceId: shown.brain.host === 'cloud' ? shown.brain.workspaceId : null,
+    name: view?.kind === 'brain' ? view.name : null,
+    folder: shown.folder,
+  };
+}
+
+export function followOpenBrainTrust(
+  settings: Pick<ReturnType<typeof createMainPersonalSettings>, 'subscribe'>,
+  states: Pick<ShellWindowStates, 'shownBrains'>,
+  refresh: (url: string) => void,
+) {
+  return settings.subscribe('agents.trustedBrains', (current, previous) => {
+    for (const brain of states.shownBrains()) {
+      if (brain.host === 'cloud' && current.value[brain.brainId] !== previous.value[brain.brainId])
+        refresh(cloudBrainBaseUrl(brain.account.server, brain.brainId));
+    }
+  });
+}
+
+export function openCloudAgentBrain(
+  main: ShellWindowMain,
+  projectUrl: string,
+  live: (id: ShellWindowId) => boolean,
+): AgentWindowBrain | null {
+  const brain = cloudBrainOfUrl(projectUrl);
+  if (!brain) return null;
+  for (const id of main.states.showing(brain)) {
+    if (!live(id)) continue;
+    const shown = shownAgentBrain(main, id);
+    const resolved = shown && cloudAgentWindowBrain(shown);
+    if (resolved) return resolved;
+  }
+  return null;
 }

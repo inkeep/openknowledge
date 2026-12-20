@@ -20,7 +20,9 @@ let pending: {
   readonly endpoint: Promise<OkAgentHostEndpoint | null | undefined>;
 } | null = null;
 
-const windowReportListeners = new Set<() => void>();
+// precedent #project-scope-as-one-unit app-wide: this window listens for host stops across brains, including chats running in the background.
+let stopWatchingHost: (() => void) | undefined;
+const windowReportListeners = new Set<(reason: 'report' | 'stopped') => void>();
 const unavailableListeners = new Set<() => void>();
 
 function setUnavailable(next: boolean): void {
@@ -31,15 +33,25 @@ function setUnavailable(next: boolean): void {
 
 registerBrainScopeReset(() => {
   pending = null;
+  if (!desktopRunsAgents()) {
+    stopWatchingHost?.();
+    stopWatchingHost = undefined;
+  }
   setUnavailable(false);
 });
 
-export function windowReportTaken(): void {
+function invalidateEndpoint(reason: 'report' | 'stopped'): void {
   pending = null;
-  for (const listener of windowReportListeners) listener();
+  for (const listener of windowReportListeners) listener(reason);
 }
 
-export function subscribeWindowReportTaken(listener: () => void): () => void {
+export function windowReportTaken(): void {
+  invalidateEndpoint('report');
+}
+
+export function subscribeWindowReportTaken(
+  listener: (reason: 'report' | 'stopped') => void,
+): () => void {
   windowReportListeners.add(listener);
   return () => {
     windowReportListeners.delete(listener);
@@ -100,19 +112,22 @@ function requestAgentHostEndpoint(
 ): Promise<OkAgentHostEndpoint | null | undefined> {
   const agents = globalThis.window?.okDesktop?.agents;
   if (agents === undefined || !desktopHostsAgents()) return Promise.resolve(null);
+  stopWatchingHost ??= agents.onStopped?.(() => invalidateEndpoint('stopped'));
   const key = brainKeyOf(brain);
   if (pending?.brain === key) return pending.endpoint;
   const request = {
     brain: key,
     endpoint: agents.endpoint().then(
       (answer) => {
+        if (pending !== request) return undefined;
         if (answer.brainId === brainIdOf(brain) && answer.homePlace === homePlaceOf(brain))
           return answer.endpoint;
-        if (pending === request) pending = null;
+        pending = null;
         return undefined;
       },
       (error: unknown) => {
-        if (pending === request) pending = null;
+        if (pending !== request) return undefined;
+        pending = null;
         throw error;
       },
     ),

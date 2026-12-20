@@ -383,6 +383,9 @@ msgstr "{agentName} jest gotowy"
 msgid "{agentName} is starting over. Try again once it's ready."
 msgstr "{agentName} uruchamia się od nowa. Spróbuj ponownie, gdy będzie gotowy."
 
+msgid "{agentName} is unavailable. Copy your draft into a new chat with another agent."
+msgstr "Agent {agentName} jest niedostępny. Skopiuj szkic do nowego czatu z innym agentem."
+
 msgid "{agentName} isn't ready for messages yet."
 msgstr "{agentName} nie jest jeszcze gotowy na wiadomości."
 
@@ -1016,11 +1019,17 @@ msgstr "{name} nadal może otworzyć tę stronę, ponieważ mogą to zrobić wsz
 msgid "{name} can't be copied to a new chat. Attach it again in a new chat."
 msgstr "Nie można skopiować {name} do nowego czatu. Załącz go ponownie w nowym czacie."
 
+msgid "{name} can't be copied to a new chat. Remove it to try again, or attach it again in a new chat."
+msgstr "Nie można skopiować {name} do nowego czatu. Usuń go, aby spróbować ponownie, albo załącz go ponownie w nowym czacie."
+
 msgid "{name} can't take your writing, so it can't be moved there. Download it, or discard it from the brain that couldn't be set up."
 msgstr "{name} nie może przyjąć Twoich tekstów, więc nie można ich tam przenieść. Pobierz je albo odrzuć je w mózgu, którego nie udało się skonfigurować."
 
 msgid "{name} changed since it was attached. Attach it again in a new chat."
 msgstr "{name} zmienił się od czasu załączenia. Załącz go ponownie w nowym czacie."
+
+msgid "{name} changed since it was attached. Remove it to try again, or attach it again in a new chat."
+msgstr "{name} zmienił się od czasu załączenia. Usuń go, aby spróbować ponownie, albo załącz go ponownie w nowym czacie."
 
 msgid "{name} CLI"
 msgstr "{name} CLI"
@@ -4533,6 +4542,9 @@ msgstr "Nie udało się wybrać folderu. Użyj przycisku Przeglądaj, aby sprób
 msgid "Couldn't confirm that Cloud sync stopped. The update hasn't started. Try again."
 msgstr "Nie udało się potwierdzić zatrzymania synchronizacji w chmurze. Aktualizacja nie została rozpoczęta. Spróbuj ponownie."
 
+msgid "Couldn't confirm that the chat reopened. Check Chat history before trying again."
+msgstr "Nie udało się potwierdzić ponownego otwarcia czatu. Przed kolejną próbą sprawdź historię czatu."
+
 msgid "Couldn't confirm the change to Start at login. Try again."
 msgstr "Nie udało się potwierdzić zmiany uruchamiania po zalogowaniu. Spróbuj ponownie."
 
@@ -4631,6 +4643,12 @@ msgstr "Nie udało się usunąć {skillName}: {detail}"
 
 msgid "Couldn't delete file: {0}"
 msgstr "Nie udało się usunąć pliku: {0}"
+
+msgid "Couldn't delete the chat because the agent service didn't start. Choose Cancel, then Retry in Chat history, and delete it again."
+msgstr "Nie udało się usunąć czatu, ponieważ usługa agenta nie została uruchomiona. Wybierz Anuluj, a następnie Spróbuj ponownie w historii czatu i usuń go ponownie."
+
+msgid "Couldn't delete the chat. Try again."
+msgstr "Nie udało się usunąć czatu. Spróbuj ponownie."
 
 msgid "Couldn’t delete this theme. Refresh and try again."
 msgstr "Nie udało się usunąć tego motywu. Odśwież i spróbuj ponownie."
@@ -4993,6 +5011,12 @@ msgstr "Nie udało się zmienić nazwy {fileName}. Nadal jest zapisany na tym ur
 msgid "Couldn't rename {oldName} to {newName}."
 msgstr "Nie udało się zmienić nazwy {oldName} na {newName}."
 
+msgid "Couldn't reopen the chat. Close another chat or try again later."
+msgstr "Nie udało się ponownie otworzyć czatu. Zamknij inny czat lub spróbuj później."
+
+msgid "Couldn't reopen the chat. Your draft was kept. Try again."
+msgstr "Nie udało się ponownie otworzyć czatu. Szkic został zachowany. Spróbuj ponownie."
+
 msgid "Couldn't reopen this brain on this computer. Close any other app or tool using it, then close this dialog again."
 msgstr "Nie udało się ponownie otworzyć tego mózgu na tym komputerze. Zamknij każdą inną aplikację lub narzędzie, które go używa, a potem ponownie zamknij to okno."
 
@@ -5071,11 +5095,17 @@ msgstr "Nie udało się zapisać kopii {fileName}, aby ją dołączyć."
 msgid "Couldn't save a recovery copy"
 msgstr "Nie udało się zapisać kopii odzyskiwania"
 
+msgid "Couldn't save all of this chat's draft on this device. Copy anything you need to keep."
+msgstr "Nie udało się zapisać całego szkicu tego czatu na tym urządzeniu. Skopiuj wszystko, co chcesz zachować."
+
 msgid "Couldn’t save changes. Try editing a color again."
 msgstr "Nie udało się zapisać zmian. Spróbuj ponownie edytować kolor."
 
 msgid "Couldn't save the changes. Try again."
 msgstr "Nie udało się zapisać zmian. Spróbuj ponownie."
+
+msgid "Couldn't save the draft for your new chat. Add it again in that chat."
+msgstr "Nie udało się zapisać szkicu nowego czatu. Dodaj go ponownie w tym czacie."
 
 msgid "Couldn't save the resolution for {path}."
 msgstr "Nie udało się zapisać rozwiązania dla {path}."
@@ -13640,6 +13670,9 @@ msgstr "Pomiń ten krok sprawdzania następnym razem"
 
 msgid "Skip to content"
 msgstr "Przejdź do treści"
+
+msgid "Skipped {path}. Attach the file again."
+msgstr "Pominięto {path}. Dołącz plik ponownie."
 
 msgid "Skipped downloading {0}."
 msgstr "Pominięto pobieranie {0}."

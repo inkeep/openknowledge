@@ -4,9 +4,14 @@ import type { AgentBrains } from './brains.ts';
 export function receiveAgentHostMessages(
   projects: Pick<AgentBrains, 'log' | 'register' | 'terminalSession'>,
   reply: (message: AgentHostOutgoing) => void,
+  shutdown: () => void,
 ): (message: AgentHostIncoming) => void {
   return (message) => {
-    if (message?.type === 'register') projects.register(message.project);
+    if (message?.type === 'shutdown') return shutdown();
+    if (message?.type === 'register') {
+      projects.register(message.project);
+      reply({ type: 'registered', requestId: message.requestId });
+    }
     if (message?.type === 'prepare-terminal-session') {
       const { requestId, project, cli, sessionId } = message;
       void projects.terminalSession(project, cli, sessionId).then(

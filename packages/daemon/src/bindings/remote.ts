@@ -226,9 +226,13 @@ export function createRemoteFolderBindingManager(options: {
         kept.add(entry.projectUrl);
         if (!unchanged(entry.projectUrl)) continue;
         states.set(entry.projectUrl, entry.state);
-        if (entry.state === null) continue;
+        if (entry.state === null && before.get(entry.projectUrl) == null) continue;
         for (const listener of stateListeners)
-          listener({ projectUrl: entry.projectUrl, state: entry.state });
+          listener({
+            projectUrl: entry.projectUrl,
+            state: entry.state,
+            ...(entry.state === null ? { bindingRetained: true } : {}),
+          });
       }
       for (const [brainUrl, state] of before) {
         if (state === null || kept.has(brainUrl) || !unchanged(brainUrl)) continue;

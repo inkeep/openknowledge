@@ -56,6 +56,7 @@ import {
   type UninstallScreenSpec,
 } from '@inkeep/openknowledge-core';
 import { brainLockDir } from '@inkeep/openknowledge-core/brain-discovery';
+import { cloudBrainBaseUrl } from '@inkeep/openknowledge-core/cloud-brain-url';
 import { DESKTOP_WINDOW_DEFAULT_SIZE } from '@inkeep/openknowledge-core/constants/chrome';
 import { NATIVE_MENU_LABELS } from '@inkeep/openknowledge-core/constants/native-menu-labels';
 import { cloudStateDirectoryMode } from '@inkeep/openknowledge-core/constants/openknowledge-user-home';
@@ -207,6 +208,7 @@ import {
 } from './agents/agent-brain.ts';
 import {
   type AgentHostChild,
+  broadcastAgentHostStopped,
   createAgentHost,
   forwardAgentHostOutput,
 } from './agents/agent-host.ts';
@@ -214,7 +216,10 @@ import { brainWindowAgentOwner, homeAgentWindowBrain } from './agents/home-agent
 import { localAgentBrainIdentity } from './agents/local-agent-brain.ts';
 import {
   cloudAgentWindowBrain,
+  followOpenBrainTrust,
+  openCloudAgentBrain,
   type ShownBrain,
+  shownAgentBrain,
   terminalAgentWindowBrain,
 } from './agents/window-agent-brain.ts';
 import {
@@ -359,7 +364,6 @@ import { forkConvertHost } from './cloud/convert/fork-convert-host.ts';
 import { createMoveWindows, type MoveWindows } from './cloud/convert/move-windows.ts';
 import { federatedEntryInstalled } from './cloud/federated-entry.ts';
 import { createCloudFolderDialogs, dialogParentFor } from './cloud/folder-dialogs.ts';
-import { followFolderState } from './cloud/folder-state-follower.ts';
 import type { FrontDoorAuth } from './cloud/front-door-auth.ts';
 import {
   createHostedNotificationMarkFile,
@@ -1088,6 +1092,7 @@ const agentHost = createAgentHost({
   },
   onThreadStarted: (key) => agentSignIn?.threadStarted(key),
   onChats: (chats) => cloudBackgroundHost?.reportChats(chats),
+  onStopped: () => broadcastAgentHostStopped(BrowserWindow.getAllWindows()),
   log: getLogger('agent-host'),
 });
 pinBundledSkillsDir(process.resourcesPath, app.isPackaged);
@@ -2061,11 +2066,25 @@ function installShellWindows(
   const client = createMainEndpointClient(() => shellMain.mainEndpoint.current());
   if (activeService?.kind !== 'device')
     accountRead = createAccountRead({ endpoint: shellMain.mainEndpoint, client });
-  stopPersonalSettings = personalSettings.follow({
+  const stopFollowingSettings = personalSettings.follow({
     endpoint: shellMain.mainEndpoint,
     client: createMainSettingsClient(() => shellMain.mainEndpoint.current()),
     changes: host,
   });
+  const stopFollowingTrust = followOpenBrainTrust(personalSettings, shellMain.states, (url) => {
+    void agentHost
+      .refreshBrainIfRunning(() => agentBrainForOpenCloudWindow(url))
+      .catch((err: unknown) => {
+        getLogger('agent-host').warn(
+          { err, operation: 'device-settings' },
+          'Could not refresh the chat folder',
+        );
+      });
+  });
+  stopPersonalSettings = () => {
+    stopFollowingTrust();
+    return stopFollowingSettings();
+  };
   shellMain.states.onBrainShown(({ brain, shown }) => {
     if (!shown) return;
     agentHost.warm();
@@ -2172,17 +2191,7 @@ function brainWindowOf(win: BrowserWindow | null): AppWindow<BrowserWindow> | un
 function brainShownIn(appWindow: AppWindow<BrowserWindow>): ShownBrain | null {
   const main = shellWindowMain;
   if (main === null) return null;
-  if (appWindow.kind === 'main') {
-    const shown = main.shownBrainFolder(appWindow.id);
-    if (shown === null) return null;
-    const view = main.states.window(appWindow.id)?.view;
-    return {
-      brain: identityOf(shown.brain),
-      workspaceId: shown.brain.host === 'cloud' ? shown.brain.workspaceId : null,
-      name: view?.kind === 'brain' ? view.name : null,
-      folder: shown.folder,
-    };
-  }
+  if (appWindow.kind === 'main') return shownAgentBrain(main, appWindow.id);
   const brain = noteWindows?.brainOf(appWindow.id);
   return brain === undefined
     ? null
@@ -4297,8 +4306,8 @@ async function registerIpcHandlers() {
       assetStatus.observe(brainUrl, event, root);
       assetDrops.observe(brainUrl, event);
     });
-  if (frontDoor)
-    folderBindings.onState(followFolderState({ relay: assetStatus, drops: assetDrops }));
+  const refreshAgentBrain = (projectUrl: string) =>
+    agentHost.refreshBrainIfRunning(() => agentBrainForOpenCloudWindow(projectUrl));
   folderBindings.onState(followBrainsPausedForUpdate);
   const probeOrigin = probeCloudOrigin(fetch);
   const signOutUploads = createSignOutUploads({
@@ -4385,6 +4394,7 @@ async function registerIpcHandlers() {
           },
         }
       : {}),
+    folderAssets: { relay: assetStatus, drops: assetDrops },
     broadcastFolderState: (event) =>
       broadcastCloudFolderState(cloudWindows, BrowserWindow.getAllWindows(), event),
     folderBindings,
@@ -4470,6 +4480,7 @@ async function registerIpcHandlers() {
     }),
     logger: getLogger('cloud'),
     closeGuard,
+    refreshAgentBrain,
     agentsEndpoint: agentsEndpointFor,
     agentsCatalog: () => agentHost.catalog(),
     account: createDesktopLauncherAccount(frontDoor, signOutUploads),
@@ -5703,18 +5714,26 @@ async function agentsEndpointFor(event: IpcMainInvokeEvent): Promise<OkAgentHost
   };
 }
 
+function agentBrainForOpenCloudWindow(projectUrl: string): AgentBrain | null {
+  const resolved = openCloudAgentBrain(installedShellWindowMain(), projectUrl, (id) => {
+    const appWindow = installedAppWindows().registry.window(id);
+    return appWindow !== undefined && !appWindow.window.isDestroyed();
+  });
+  return resolved && agentHostBrainOf(resolved);
+}
+
 async function agentHostEndpointFor(
   win: BrowserWindow | null,
 ): Promise<OkAgentHostEndpoint | null> {
   const brainWindow = brainWindowOf(win);
   if (brainWindow !== undefined) agentHost.warm();
-  const agentBrain = await agentHostBrainFor(win);
-  return agentBrain === null ? null : agentHost.endpointFor(agentBrain);
-}
-
-async function agentHostBrainFor(win: BrowserWindow | null): Promise<AgentBrain | null> {
   const resolved = await agentWindowBrain(win);
-  return resolved === null ? null : agentHostBrainOf(resolved);
+  if (resolved === null) return null;
+  const brain = agentHostBrainOf(resolved);
+  if (resolved.identity.kind !== 'cloud' || resolved.cloudOrigin === undefined)
+    return agentHost.endpointFor(brain);
+  const url = cloudBrainBaseUrl(resolved.cloudOrigin, resolved.identity.projectId);
+  return agentHost.endpointFor(brain, () => agentBrainForOpenCloudWindow(url));
 }
 
 function agentHostBrainOf(resolved: AgentWindowBrain): AgentBrain {

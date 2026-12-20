@@ -95,6 +95,7 @@ export function stepComposerSend(
       return move({
         ...state,
         dispatches,
+        heldUntilReady: false,
         inFlight: state.inFlight.map((entry) =>
           entry.draftKey === event.draftKey ? { ...entry, dispatch: dispatches } : entry,
         ),

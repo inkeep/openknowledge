@@ -262,6 +262,7 @@ export type AttachmentPart =
   | {
       readonly kind: 'path';
       readonly path: string;
+      readonly sourceRoot?: string;
       readonly name: string;
       readonly attachmentKind: 'file' | 'folder' | 'image';
       readonly sizeBytes: number;
@@ -269,6 +270,7 @@ export type AttachmentPart =
   | {
       readonly kind: 'file';
       readonly path: string;
+      readonly sourceRoot?: string;
       readonly name: string;
     }
   | {
@@ -285,6 +287,7 @@ export type AttachmentPart =
   | {
       readonly kind: 'image';
       readonly path?: string;
+      readonly sourceRoot?: string;
       readonly data: string;
       readonly mimeType: string;
       readonly name: string;
@@ -361,6 +364,7 @@ export type ThreadEvent =
       kind: 'attachment_dropped';
       attachmentKind: AttachmentPart['kind'];
       reason: AttachmentDropReason;
+      refusedPath?: string;
       ts: number;
     }
   | {
@@ -757,6 +761,10 @@ const CLIENT_OPS = {
   intent_withdraw: true,
 } as const satisfies Record<ThreadClientFrame['op'], true>;
 
+export function isValidAttachmentPart(value: unknown): value is AttachmentPart {
+  return isValidAttachmentPartArray([value]);
+}
+
 function isValidAttachmentPartArray(value: unknown): value is readonly AttachmentPart[] {
   if (value === undefined) return true;
   if (!Array.isArray(value)) return false;
@@ -764,6 +772,7 @@ function isValidAttachmentPartArray(value: unknown): value is readonly Attachmen
     if (typeof part !== 'object' || part === null) return false;
     const p = part as Record<string, unknown>;
     if (p.path !== undefined && typeof p.path !== 'string') return false;
+    if (p.sourceRoot !== undefined && typeof p.sourceRoot !== 'string') return false;
     if (p.kind === 'path') {
       if (typeof p.path !== 'string' || p.path === '' || typeof p.name !== 'string') return false;
       if (

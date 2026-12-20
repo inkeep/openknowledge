@@ -4,12 +4,22 @@ import type {
   ChatAttachmentRequest,
   ChatAttachmentResult,
 } from '@inkeep/openknowledge-core/desktop-bridge';
+import { getBrainScopeSignal } from '@/lib/brain-scope';
 
 export interface AttachmentBridge {
   dispatch(request: ChatAttachmentRequest): Promise<ChatAttachmentResult>;
 }
 
 export type RestageFailure = ChatAttachmentRefusal | 'changed' | 'unavailable';
+
+export type RestagedAttachmentsFailure =
+  | { readonly kind: 'failed'; readonly name: null; readonly reason: RestageFailure }
+  | {
+      readonly kind: 'failed';
+      readonly name: string;
+      readonly reason: RestageFailure;
+      readonly part: AttachmentPart;
+    };
 
 export type RestagedAttachments =
   | { readonly kind: 'kept'; readonly attachments: readonly AttachmentPart[] | undefined }
@@ -18,7 +28,7 @@ export type RestagedAttachments =
       readonly attachments: readonly AttachmentPart[];
       readonly attachmentDraftId: string;
     }
-  | { readonly kind: 'failed'; readonly name: string | null; readonly reason: RestageFailure };
+  | RestagedAttachmentsFailure;
 
 function digestOf(path: string, separator: '/' | '\\'): string | undefined {
   return path
@@ -32,6 +42,7 @@ export async function restageAttachments(
   fromDraftId: string | undefined,
   bridge: AttachmentBridge | undefined,
   separator: '/' | '\\',
+  destination?: { readonly draftId: string | undefined },
 ): Promise<RestagedAttachments> {
   const stagedPath = (part: AttachmentPart): string | null => {
     if (fromDraftId === undefined || !('path' in part)) return null;
@@ -43,13 +54,19 @@ export async function restageAttachments(
     !attachments.some((part) => stagedPath(part) !== null)
   )
     return { kind: 'kept', attachments };
-  const draft = await bridge.dispatch({ kind: 'create' }).catch(() => null);
-  if (draft?.ok !== true || draft.kind !== 'create')
-    return {
-      kind: 'failed',
-      name: null,
-      reason: draft?.ok === false ? draft.reason : 'unavailable',
-    };
+  const scope = getBrainScopeSignal();
+  let draftId = destination?.draftId;
+  if (destination === undefined) {
+    const draft = await bridge.dispatch({ kind: 'create' }).catch(() => null);
+    if (scope.aborted || draft?.ok !== true || draft.kind !== 'create')
+      return {
+        kind: 'failed',
+        name: null,
+        reason: draft?.ok === false ? draft.reason : 'unavailable',
+      };
+    draftId = draft.draftId;
+  }
+  if (draftId === undefined) return { kind: 'failed', name: null, reason: 'unavailable' };
   const restaged: AttachmentPart[] = [];
   for (const part of attachments) {
     const path = stagedPath(part);
@@ -57,9 +74,8 @@ export async function restageAttachments(
       restaged.push(part);
       continue;
     }
-    const staged = await bridge
-      .dispatch({ kind: 'stage-path', draftId: draft.draftId, path })
-      .catch(() => null);
+    const staged = await bridge.dispatch({ kind: 'stage-path', draftId, path }).catch(() => null);
+    if (scope.aborted) return { kind: 'failed', name: part.name, reason: 'unavailable', part };
     const attached = digestOf(path, separator);
     if (
       staged === null ||
@@ -67,7 +83,8 @@ export async function restageAttachments(
       staged.kind !== 'stage' ||
       (attached !== undefined && digestOf(staged.path, separator) !== attached)
     ) {
-      await bridge.dispatch({ kind: 'discard', draftId: draft.draftId }).catch(() => null);
+      if (destination === undefined)
+        await bridge.dispatch({ kind: 'discard', draftId }).catch(() => null);
       const reason: RestageFailure =
         staged === null
           ? 'unavailable'
@@ -76,9 +93,9 @@ export async function restageAttachments(
             : staged.kind !== 'stage'
               ? 'unavailable'
               : 'changed';
-      return { kind: 'failed', name: part.name, reason };
+      return { kind: 'failed', name: part.name, reason, part };
     }
     restaged.push({ ...part, path: staged.path });
   }
-  return { kind: 'restaged', attachments: restaged, attachmentDraftId: draft.draftId };
+  return { kind: 'restaged', attachments: restaged, attachmentDraftId: draftId };
 }

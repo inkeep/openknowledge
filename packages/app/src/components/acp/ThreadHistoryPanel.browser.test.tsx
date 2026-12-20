@@ -2,7 +2,9 @@ import type { ThreadInfo } from '@inkeep/openknowledge-core/acp/thread-protocol'
 import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { type ReactElement, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
-import { page, userEvent } from 'vitest/browser';
+import { commands, page, userEvent } from 'vitest/browser';
+import { BaseToaster } from '@/components/ui/base-toast';
+import { shownNoticeCards } from '@/components/ui/base-toast.test-helper';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { noteAgentHostAnswer, subscribeWindowReportTaken } from '@/lib/acp/agent-host';
 import { getAgentThreadClient, type ThreadListStatus } from '@/lib/acp/thread-client';
@@ -376,6 +378,24 @@ describe('ThreadHistoryPanel without an agent service', () => {
     await expect.poll(() => page.getByRole('status').element().textContent).toBe('');
   });
 
+  test('a failed host replacement offers Retry alongside saved chats', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    onTestFinished(() => warn.mockRestore());
+    let retries = 0;
+    onTestFinished(subscribeWindowReportTaken(() => retries++));
+    onTestFinished(() =>
+      noteAgentHostAnswer({ threadUrl: 'ws://127.0.0.1:1/threads', apiBase: '', token: '' }),
+    );
+    noteAgentHostAnswer(null);
+    await openMenu();
+    const saved = page.getByTestId('agent-thread-history-open-t1');
+    await expect.element(saved).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeDefined();
+    await userEvent.click(page.getByRole('button', { name: 'Retry' }));
+    expect(retries).toBe(1);
+    await expect.element(saved).toBeVisible();
+  });
+
   test('stays blank until the first list of chats arrives, then reports no chats', async () => {
     mount(<ChangingListStatus next="loaded" />);
 
@@ -581,7 +601,7 @@ async function openMenu(
 }
 
 const renameThread = vi.fn<(threadId: string, title: string) => void>();
-const deleteThread = vi.fn<(threadId: string) => void>();
+const deleteThread = vi.fn<(threadId: string) => boolean>(() => true);
 
 beforeEach(() => {
   const client = getAgentThreadClient();
@@ -994,5 +1014,111 @@ describe('ThreadHistoryPanel search', () => {
     expect(
       (screen.getByRole('searchbox', { name: 'Search chat history' }) as HTMLInputElement).value,
     ).toBe('release');
+  });
+});
+
+function hitByPointer(element: HTMLElement): boolean {
+  const rect = element.getBoundingClientRect();
+  const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+  return hit !== null && element.contains(hit);
+}
+
+function dialogLayout(): string {
+  const popup = document.querySelector('[data-slot="alert-dialog-content"]');
+  const notices = [...document.querySelectorAll('[data-slot="notice-card"]')];
+  return JSON.stringify(
+    [popup, ...notices].map((element) => [
+      element?.getBoundingClientRect(),
+      element?.getAnimations().length,
+    ]),
+  );
+}
+
+async function dialogSettled(): Promise<void> {
+  await vi.waitFor(async () => {
+    const before = dialogLayout();
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    expect(dialogLayout()).toBe(before);
+  });
+}
+
+describe('ThreadHistoryPanel refused delete', () => {
+  test('in a short window, the refusal and its toast leave Cancel and the whole explanation reachable', async () => {
+    const width = innerWidth;
+    const height = innerHeight;
+    onTestFinished(() => page.viewport(width, height));
+    await page.viewport(393, 360);
+    await commands.parkPointerOutsideViewport();
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    noteAgentHostAnswer(null);
+    onTestFinished(() =>
+      noteAgentHostAnswer({ threadUrl: 'ws://127.0.0.1:1/threads', apiBase: '', token: '' }),
+    );
+    deleteThread.mockReturnValue(false);
+    render(
+      <>
+        <HistoryHarness threads={[thread()]} />
+        <BaseToaster />
+      </>,
+    );
+    await userEvent.click(page.getByRole('button', { name: 'Chat history' }));
+    await userEvent.hover(page.getByTestId('agent-thread-history-open-t1'));
+    await userEvent.click(page.getByTestId('agent-thread-history-delete-t1'));
+    const dialog = page.getByRole('alertdialog');
+    await dialog.getByRole('button', { name: 'Delete', exact: true }).click();
+    const explanation = dialog.getByRole('alert');
+    await expect
+      .element(explanation)
+      .toHaveTextContent(
+        "Couldn't delete the chat because the agent service didn't start. Choose Cancel, then Retry in Chat history, and delete it again.",
+      );
+    await expect.poll(() => shownNoticeCards()).not.toHaveLength(0);
+    await dialogSettled();
+
+    expect(hitByPointer(dialog.getByRole('button', { name: 'Cancel' }).element())).toBe(true);
+    explanation.element().scrollIntoView({ block: 'end' });
+    const popup = dialog.element().getBoundingClientRect();
+    const shown = explanation.element().getBoundingClientRect();
+    expect(shown.bottom).toBeLessThanOrEqual(popup.bottom);
+    expect(hitByPointer(explanation.element())).toBe(true);
+  });
+
+  test('in a short window, the clipped delete warning can be scrolled from the keyboard', async () => {
+    const width = innerWidth;
+    const height = innerHeight;
+    onTestFinished(() => page.viewport(width, height));
+    await page.viewport(393, 360);
+    await commands.parkPointerOutsideViewport();
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    noteAgentHostAnswer(null);
+    onTestFinished(() =>
+      noteAgentHostAnswer({ threadUrl: 'ws://127.0.0.1:1/threads', apiBase: '', token: '' }),
+    );
+    deleteThread.mockReturnValue(false);
+    render(
+      <>
+        <HistoryHarness threads={[thread()]} />
+        <BaseToaster />
+      </>,
+    );
+    await userEvent.click(page.getByRole('button', { name: 'Chat history' }));
+    await userEvent.hover(page.getByTestId('agent-thread-history-open-t1'));
+    await userEvent.click(page.getByTestId('agent-thread-history-delete-t1'));
+    const dialog = page.getByRole('alertdialog');
+    await dialog.getByRole('button', { name: 'Delete', exact: true }).click();
+    await expect.element(dialog.getByRole('alert')).toBeVisible();
+    await dialogSettled();
+    const warning = dialog.getByRole('group', { name: 'Delete chat?' });
+    const header = warning.element();
+    await expect.poll(() => header.scrollHeight > header.clientHeight).toBe(true);
+    header.scrollTop = 0;
+
+    await expect.element(dialog.getByRole('button', { name: 'Delete', exact: true })).toHaveFocus();
+    await userEvent.keyboard('{Tab}');
+    await expect.element(warning).toHaveFocus();
+    await userEvent.keyboard('{End}');
+
+    await expect.poll(() => header.scrollTop).toBeGreaterThan(0);
   });
 });

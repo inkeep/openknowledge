@@ -7,6 +7,7 @@ import {
 import { parseCloudServer } from '@inkeep/openknowledge-core/names';
 import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { _resetAppliedWindowView, noteAppliedReport } from '@/lib/applied-window-report';
+import { clearBrainScopeLeaving, markBrainScopeLeaving, switchBrainScope } from '@/lib/brain-scope';
 import { AGENT_CHAT_OPEN_BREADCRUMB, chatOpenTimings } from './chat-open-timing';
 import { RECONNECT_MAX_MS } from './thread-channel-machine';
 import {
@@ -18,6 +19,7 @@ import {
   ThreadCreateError,
   ThreadResumeError,
 } from './thread-client';
+import { dropFirstMessage, holdFirstMessage, isFirstMessageHeld } from './unsent-first-message';
 
 class FakeSocket {
   static OPEN = 1;
@@ -106,6 +108,66 @@ function connectedClient(capabilities?: {
   return { client, socket };
 }
 
+test('a resumed replacement chat keeps running when its brain goes into the background', async () => {
+  const { client } = connectedClient();
+  client.retireEndpoint();
+  client.showAt('ws://replacement/collab/thread');
+  const socket = latestSocket();
+  socket.open();
+  const archived: ThreadInfo = { ...info, status: 'exited', archived: true, resumable: true };
+  socket.receive({ op: 'threads', threads: [archived] });
+  expect(client.getOpenTabs()).toEqual([archived]);
+
+  const resumed = client.resumeThread(info.threadId, 'continue');
+  await flush();
+  const request = socket.sent.find((frame) => frame.op === 'resume') ?? expect.unreachable();
+  const live: ThreadInfo = { ...archived, status: 'running', archived: false };
+  socket.receive({ op: 'resumed', reqId: request.reqId, info: live });
+  await resumed;
+  client.keepWhileUnfinished();
+
+  expect(socket.sent).not.toContainEqual({ op: 'close', threadId: info.threadId });
+  expect(socket.readyState).toBe(FakeSocket.OPEN);
+  expect(client.getThread(info.threadId)?.info).toEqual(live);
+});
+
+test('deleting a saved chat during host replacement keeps its history and unsent message', () => {
+  const { client, socket } = connectedClient();
+  const saved: ThreadInfo = { ...info, archived: true, status: 'exited' };
+  socket.receive({ op: 'threads', threads: [saved] });
+  holdFirstMessage(saved.threadId, { content: 'Still here' });
+  onTestFinished(() => dropFirstMessage(saved.threadId));
+  client.retireEndpoint();
+  expect(client.getThreads()).toEqual([saved]);
+  expect(isFirstMessageHeld(saved.threadId)).toBe(true);
+
+  client.deleteThread(saved.threadId);
+  expect(client.getThreads()).toEqual([saved]);
+  expect(isFirstMessageHeld(saved.threadId)).toBe(true);
+});
+
+test('a failed replacement lookup disconnects without clearing the tabs needed on retry', () => {
+  const { client } = connectedClient();
+  client.retireEndpoint();
+  expect(client.getConnectionStatus()).toBe('connecting');
+  client.showAt(null);
+  expect(client.getConnectionStatus()).toBe('closed');
+  expect(client.getOpenTabs()).toEqual([info]);
+
+  client.showAt('ws://replacement/collab/thread');
+  const replacement = latestSocket();
+  replacement.open();
+  const saved: ThreadInfo = { ...info, archived: true, status: 'exited' };
+  replacement.receive({ op: 'threads', threads: [saved] });
+  expect(client.getConnectionStatus()).toBe('open');
+  expect(client.getOpenTabs()).toEqual([saved]);
+  expect(replacement.sent).toContainEqual({
+    op: 'subscribe',
+    threadId: info.threadId,
+    sinceSeq: 0,
+  });
+});
+
 const RECONNECT_WAIT_STEP_MS = 100;
 const RECONNECT_WAIT_LIMIT_MS = RECONNECT_MAX_MS + RECONNECT_WAIT_STEP_MS;
 
@@ -143,6 +205,79 @@ function track(promise: Promise<unknown>): () => Outcome {
   );
   return () => outcome;
 }
+
+describe('a reopening chat that is given up after the host made it', () => {
+  async function madeReplacement() {
+    vi.useFakeTimers();
+    const { client, socket } = connectedClient();
+    const replacement = client.createDraftReplacement(
+      info,
+      undefined,
+      () => true,
+      new AbortController().signal,
+    );
+    await vi.advanceTimersByTimeAsync(0);
+    const create = socket.sent.find((frame) => frame.op === 'create') ?? expect.unreachable();
+    const made: ThreadInfo = { ...info, threadId: 'replacement', status: 'ready', createdAt: 2 };
+    socket.receive({ op: 'created', reqId: create.reqId, info: made });
+    await replacement;
+    expect(client.getOpenTabs().map((tab) => tab.threadId)).toEqual([info.threadId]);
+    return { client, socket, made };
+  }
+
+  function reconcile(socket: FakeSocket, made: ThreadInfo, client: AgentThreadClient): void {
+    socket.receive({ op: 'threads', threads: [info, made] });
+    expect(socket.sent).toContainEqual({ op: 'close', threadId: made.threadId });
+    expect(client.getThreads().map((thread) => thread.threadId)).toEqual([info.threadId]);
+    const archived: ThreadInfo = { ...made, archived: true, status: 'exited' };
+    socket.receive({ op: 'threads', threads: [info, archived] });
+    expect(client.getThreads()).toEqual([info, archived]);
+    expect(client.getOpenTabs().map((tab) => tab.threadId)).toEqual([info.threadId]);
+  }
+
+  test('is closed again on the next roster when its close could not be sent, and shows in history once archived', async () => {
+    const { client, socket, made } = await madeReplacement();
+    socket.drop();
+    client.closeThread(made.threadId);
+    expect(socket.sent).not.toContainEqual({ op: 'close', threadId: made.threadId });
+    await msUntilNextSocket();
+    const back = latestSocket();
+    back.open();
+    reconcile(back, made, client);
+  });
+
+  test('is closed when its brain opens again after the window left it before the close', async () => {
+    const { client, socket, made } = await madeReplacement();
+    client.setUrl(null);
+    client.abandonDraftReplacement(made.threadId);
+    expect(socket.sent).not.toContainEqual({ op: 'close', threadId: made.threadId });
+    client.showAt('ws://project-a/collab/thread');
+    const back = latestSocket();
+    back.open();
+    reconcile(back, made, client);
+  });
+
+  test('is asked to close once per connection while the host still lists it during its shutdown', async () => {
+    const { client, socket, made } = await madeReplacement();
+    const closes = (on: FakeSocket) =>
+      on.sent.filter((frame) => frame.op === 'close' && frame.threadId === made.threadId);
+    client.closeThread(made.threadId);
+    for (let roster = 0; roster < 3; roster += 1)
+      socket.receive({ op: 'threads', threads: [info, made] });
+    expect(closes(socket)).toHaveLength(1);
+    expect(client.getOpenTabs().map((tab) => tab.threadId)).toEqual([info.threadId]);
+
+    socket.drop();
+    await msUntilNextSocket();
+    const back = latestSocket();
+    back.open();
+    for (let roster = 0; roster < 3; roster += 1)
+      back.receive({ op: 'threads', threads: [info, made] });
+    expect(closes(back)).toHaveLength(1);
+    reconcile(back, made, client);
+    expect(closes(back)).toHaveLength(1);
+  });
+});
 
 const WAITING_REQUESTS = [
   [
@@ -879,6 +1014,239 @@ describe('a new chat whose connection drops before the answer, on a host that an
     expect(client.getOpenTabs().map((tab) => tab.threadId)).not.toContain('closed-here-too');
   });
 
+  const REOPENING_DRAFT = '33333333-3333-4333-8333-333333333333';
+
+  function reopeningChatDropped(
+    client: AgentThreadClient,
+    socket: FakeSocket,
+    source = info,
+    draftId: string | null = REOPENING_DRAFT,
+  ) {
+    const outcome = track(
+      client.createDraftReplacement(
+        source,
+        draftId ?? undefined,
+        () => true,
+        new AbortController().signal,
+      ),
+    );
+    return (async () => {
+      await flush();
+      expect(createFrames(socket)).toHaveLength(1);
+      socket.drop();
+      await flush();
+      return { outcome, back: hostReopens() };
+    })();
+  }
+
+  const made: ThreadInfo = {
+    ...info,
+    threadId: 'made-once',
+    attachmentDraftId: REOPENING_DRAFT,
+    status: 'ready',
+    createdAt: 2,
+  };
+  const commentChat: ThreadInfo = {
+    ...info,
+    threadId: 'comment-elsewhere',
+    commentThreadId: 'comment-1',
+    status: 'ready',
+    createdAt: 3,
+  };
+  const otherAgentChat: ThreadInfo = {
+    ...info,
+    threadId: 'other-agent',
+    agent: { id: 'other', name: 'Other', source: 'custom' },
+    status: 'ready',
+    createdAt: 4,
+  };
+  const otherDraftChat: ThreadInfo = {
+    ...info,
+    threadId: 'other-draft',
+    attachmentDraftId: 'draft-elsewhere',
+    status: 'ready',
+    createdAt: 5,
+  };
+  const ids = (threads: readonly ThreadInfo[]) => threads.map((thread) => thread.threadId);
+
+  test('keeps only the reopening chat that the reconnect lists before the repeated answer out of the tabs and lists', async () => {
+    const { client, socket } = connectedClient(ANSWERS_REPEATS);
+    const { outcome, back } = await reopeningChatDropped(client, socket);
+    const roster: ThreadServerFrame = {
+      op: 'threads',
+      threads: [info, made, commentChat, otherAgentChat, otherDraftChat],
+      attachmentCapabilities: { pathOnly: true, maxFrameBytes: 1024 * 1024, ...ANSWERS_REPEATS },
+    };
+    back.receive(roster);
+    await flush();
+    const unrelated = [commentChat.threadId, otherAgentChat.threadId, otherDraftChat.threadId];
+    expect(ids(client.getOpenTabs())).toEqual([info.threadId, ...unrelated]);
+    expect(ids(client.getThreads())).toEqual([info.threadId, ...unrelated]);
+    expect(ids(await client.listThreads())).toEqual([info.threadId, ...unrelated]);
+    const refreshed = client.refreshThreads();
+    await flush();
+    back.receive(roster);
+    expect(ids(await refreshed)).toEqual([info.threadId, ...unrelated]);
+    expect(outcome().kind).toBe('pending');
+
+    const [again] = createFrames(back);
+    back.receive({ op: 'created', reqId: again?.reqId ?? '', info: made });
+    await flush();
+    expect(outcome()).toMatchObject({ kind: 'resolved', value: { threadId: made.threadId } });
+    expect(ids(client.getOpenTabs())).toEqual([info.threadId, ...unrelated]);
+
+    client.replaceDraftTab(info, made);
+    expect(client.getOpenTabs()).toEqual([
+      { ...made, recoveredFrom: info.threadId },
+      commentChat,
+      otherAgentChat,
+      otherDraftChat,
+    ]);
+  });
+
+  test("keeps another window's matching comment chat listed for comment routing while a repeat with no draft ID waits", async () => {
+    const { client, socket } = connectedClient(ANSWERS_REPEATS);
+    const source: ThreadInfo = { ...info, commentThreadId: 'comment-1' };
+    const { outcome, back } = await reopeningChatDropped(client, socket, source, null);
+    const otherWindow: ThreadInfo = { ...source, threadId: 'other-window', createdAt: 3 };
+    const reopened: ThreadInfo = { ...source, threadId: 'reopened', status: 'ready', createdAt: 4 };
+    const roster: ThreadServerFrame = {
+      op: 'threads',
+      threads: [info, otherWindow, reopened],
+      attachmentCapabilities: { pathOnly: true, maxFrameBytes: 1024 * 1024, ...ANSWERS_REPEATS },
+    };
+    back.receive(roster);
+    await flush();
+
+    const waiting = [info.threadId, otherWindow.threadId, reopened.threadId];
+    expect(ids(await client.listThreads())).toEqual(waiting);
+    const refreshed = client.refreshThreads();
+    await flush();
+    back.receive(roster);
+    expect(ids(await refreshed)).toEqual(waiting);
+    expect(outcome().kind).toBe('pending');
+
+    const [again] = createFrames(back);
+    back.receive({ op: 'created', reqId: again?.reqId ?? '', info: reopened });
+    await flush();
+    expect(outcome()).toMatchObject({ kind: 'resolved', value: { threadId: reopened.threadId } });
+    expect(ids(await client.listThreads())).toEqual([info.threadId, otherWindow.threadId]);
+  });
+
+  test('keeps a reopening chat with no draft ID out of the tabs until its repeat answers, while every chat stays listed', async () => {
+    const { client, socket } = connectedClient(ANSWERS_REPEATS);
+    const { outcome, back } = await reopeningChatDropped(client, socket, info, null);
+    const otherWindow: ThreadInfo = { ...info, threadId: 'other-window', createdAt: 3 };
+    const reopened: ThreadInfo = { ...info, threadId: 'reopened', status: 'ready', createdAt: 6 };
+    back.receive({
+      op: 'threads',
+      threads: [info, otherWindow, otherAgentChat, otherDraftChat, reopened],
+      attachmentCapabilities: { pathOnly: true, maxFrameBytes: 1024 * 1024, ...ANSWERS_REPEATS },
+    });
+    await flush();
+
+    expect(ids(client.getOpenTabs())).toEqual([
+      info.threadId,
+      otherAgentChat.threadId,
+      otherDraftChat.threadId,
+    ]);
+    expect(ids(await client.listThreads())).toEqual([
+      info.threadId,
+      otherWindow.threadId,
+      otherAgentChat.threadId,
+      otherDraftChat.threadId,
+      reopened.threadId,
+    ]);
+    expect(outcome().kind).toBe('pending');
+
+    const [again] = createFrames(back);
+    back.receive({ op: 'created', reqId: again?.reqId ?? '', info: reopened });
+    await flush();
+    expect(outcome()).toMatchObject({ kind: 'resolved', value: { threadId: reopened.threadId } });
+    expect(ids(client.getOpenTabs())).toEqual([
+      info.threadId,
+      otherWindow.threadId,
+      otherAgentChat.threadId,
+      otherDraftChat.threadId,
+    ]);
+
+    client.replaceDraftTab(info, reopened);
+    expect(ids(client.getOpenTabs())).toEqual([
+      otherWindow.threadId,
+      otherAgentChat.threadId,
+      otherDraftChat.threadId,
+      reopened.threadId,
+    ]);
+  });
+
+  test('shows a chat this window starts during the repeat once its own answer comes', async () => {
+    const { client, socket } = connectedClient(ANSWERS_REPEATS);
+    const { outcome, back } = await reopeningChatDropped(client, socket);
+    rosterArrives(back, ANSWERS_REPEATS);
+    await flush();
+    const regular = track(newChat(client));
+    await flush();
+    const [repeat, ordinary] = createFrames(back);
+    const started: ThreadInfo = {
+      ...info,
+      threadId: 'started-here',
+      status: 'ready',
+      createdAt: 5,
+    };
+    back.receive({
+      op: 'threads',
+      threads: [info, made, started],
+      attachmentCapabilities: { pathOnly: true, maxFrameBytes: 1024 * 1024, ...ANSWERS_REPEATS },
+    });
+    back.receive({ op: 'created', reqId: ordinary?.reqId ?? '', info: started });
+    await flush();
+
+    expect(regular()).toMatchObject({ kind: 'resolved', value: { threadId: started.threadId } });
+    expect(outcome().kind).toBe('pending');
+    expect(repeat?.reqId).not.toBe(ordinary?.reqId);
+    expect(ids(client.getOpenTabs())).toEqual([info.threadId, started.threadId]);
+  });
+
+  test('releases the reopening chat and keeps unrelated chats listed when the host refuses the repeat', async () => {
+    const { client, socket } = connectedClient(ANSWERS_REPEATS);
+    const { outcome, back } = await reopeningChatDropped(client, socket);
+    back.receive({
+      op: 'threads',
+      threads: [info, made, otherAgentChat],
+      attachmentCapabilities: { pathOnly: true, maxFrameBytes: 1024 * 1024, ...ANSWERS_REPEATS },
+    });
+    await flush();
+    expect(ids(client.getOpenTabs())).toEqual([info.threadId, otherAgentChat.threadId]);
+
+    const [again] = createFrames(back);
+    back.receive({
+      op: 'error',
+      code: 'unknown-thread',
+      message: 'the chat this create made was deleted',
+      reqId: again?.reqId ?? '',
+    });
+    await flush();
+    await flush();
+
+    const settled = outcome();
+    expect(settled.kind).toBe('rejected');
+    if (settled.kind !== 'rejected') return;
+    expect((settled.error as ThreadCreateError).code).toBe('unknown-thread');
+    expect(ids(client.getOpenTabs())).toEqual([
+      info.threadId,
+      made.threadId,
+      otherAgentChat.threadId,
+    ]);
+    expect(back.sent.at(-1)).toEqual({ op: 'list' });
+    back.receive({
+      op: 'threads',
+      threads: [info, otherAgentChat],
+      attachmentCapabilities: { pathOnly: true, maxFrameBytes: 1024 * 1024, ...ANSWERS_REPEATS },
+    });
+    expect(ids(client.getOpenTabs())).toEqual([info.threadId, otherAgentChat.threadId]);
+    expect(ids(client.getThreads())).toEqual([info.threadId, otherAgentChat.threadId]);
+  });
+
   test('reports the time of the first send, not of the repeat, as the time of the request', async () => {
     vi.useFakeTimers();
     const tracked = vi.spyOn(chatOpenTimings, 'track');
@@ -1087,7 +1455,7 @@ describe('a socket closed because a frame was too large', () => {
     }
     const createRefusal = created();
     if (createRefusal.kind !== 'rejected') throw new Error('the new chat was not refused');
-    expect(createRefusal.error).toMatchObject({ tooLarge: false });
+    expect(createRefusal.error).toMatchObject({ tooLarge: false, correlated: false });
   });
 });
 
@@ -1099,7 +1467,11 @@ describe('a draft larger than the agent host takes', () => {
     const created = client.createThread({ agent: { source: 'custom', id: 'echo' }, prompt: long });
 
     await expect(created).rejects.toBeInstanceOf(ThreadCreateError);
-    await expect(created).rejects.toMatchObject({ code: 'bad-frame', tooLarge: true });
+    await expect(created).rejects.toMatchObject({
+      code: 'bad-frame',
+      tooLarge: true,
+      correlated: true,
+    });
     expect(await client.promptAndConfirm('t1', long)).toMatchObject({
       kind: 'refused',
       code: 'bad-frame',
@@ -1363,6 +1735,151 @@ describe('a client the window leaves while a request that starts a turn waits fo
 
     socket.receive({ op: 'threads', threads: [readyThread] });
     expect(socket.readyState).not.toBe(FakeSocket.OPEN);
+  });
+
+  test('with a message waiting, does not send the message queued behind it', async () => {
+    const { client, socket } = clientWithSettledRoster({ sendAcknowledgements: true });
+    const first = track(client.promptAndConfirm('t1', 'first question'));
+    const queued = track(client.promptAndConfirm('t1', 'follow-up written before leaving'));
+    await flush();
+    const reqId = sentReqId(socket, 'prompt');
+
+    client.keepWhileUnfinished();
+    expect(socket.readyState).toBe(FakeSocket.OPEN);
+    socket.receive({ op: 'message_accepted', reqId });
+    await flush();
+
+    expect(first()).toEqual({ kind: 'resolved', value: { kind: 'accepted' } });
+    expect(queued()).toEqual({ kind: 'resolved', value: { kind: 'not-sent' } });
+    expect(socket.sent.flatMap((frame) => (frame.op === 'prompt' ? [frame.content] : []))).toEqual([
+      'first question',
+    ]);
+  });
+
+  test('with a message waiting for its connection to open, does not send it once the window leaves', async () => {
+    vi.stubGlobal('WebSocket', FakeSocket);
+    const client = newClient();
+    client.setUrl('ws://project-a/collab/thread');
+    const socket = latestSocket();
+    socket.open();
+    const running: ThreadInfo = { ...info, threadId: 't2', status: 'running' };
+    const roster: ThreadServerFrame = {
+      op: 'threads',
+      threads: [readyThread, running],
+      attachmentCapabilities: { pathOnly: true, maxFrameBytes: 1024 * 1024 },
+    };
+    socket.receive(roster);
+    socket.drop();
+    const queued = track(client.promptAndConfirm('t1', 'written before leaving'));
+    await flush();
+    const next = latestSocket();
+    expect(next).not.toBe(socket);
+
+    client.keepWhileUnfinished();
+    expect(client.getThreadScope()).toBe('ws://project-a/collab/thread');
+    next.open();
+    next.receive(roster);
+    await flush();
+
+    expect(queued()).toEqual({ kind: 'resolved', value: { kind: 'not-sent' } });
+    expect(next.sent.map((frame) => frame.op)).not.toContain('prompt');
+  });
+
+  test('with a message waiting for its connection to open, does not send it once the brain scope ends before a new binder mounts', async () => {
+    vi.stubGlobal('WebSocket', FakeSocket);
+    switchBrainScope({ brainPath: '/brain-a' });
+    onTestFinished(() => switchBrainScope({ brainPath: null }));
+    const client = newClient();
+    client.setUrl('ws://project-a/collab/thread');
+    const socket = latestSocket();
+    socket.open();
+    const running: ThreadInfo = { ...info, threadId: 't2', status: 'running' };
+    const roster: ThreadServerFrame = {
+      op: 'threads',
+      threads: [readyThread, running],
+      attachmentCapabilities: { pathOnly: true, maxFrameBytes: 1024 * 1024 },
+    };
+    socket.receive(roster);
+    socket.drop();
+    const queued = track(client.promptAndConfirm('t1', 'written before scope ends'));
+    await flush();
+    const next = latestSocket();
+    expect(next).not.toBe(socket);
+
+    markBrainScopeLeaving();
+    switchBrainScope({ brainPath: null });
+    next.open();
+    next.receive(roster);
+    await flush();
+
+    expect(queued()).toEqual({ kind: 'resolved', value: { kind: 'not-sent' } });
+    expect(next.sent.map((frame) => frame.op)).not.toContain('prompt');
+  });
+
+  test('with a navigation withdrawn via Back, keeps the earlier queued prompt cancelled while permitting fresh prompts', async () => {
+    vi.stubGlobal('WebSocket', FakeSocket);
+    switchBrainScope({ brainPath: '/brain-a' });
+    onTestFinished(() => switchBrainScope({ brainPath: null }));
+    const client = newClient();
+    client.setUrl('ws://project-a/collab/thread');
+    const socket = latestSocket();
+    socket.open();
+    const running: ThreadInfo = { ...info, threadId: 't2', status: 'running' };
+    const roster: ThreadServerFrame = {
+      op: 'threads',
+      threads: [readyThread, running],
+      attachmentCapabilities: {
+        pathOnly: true,
+        maxFrameBytes: 1024 * 1024,
+        sendAcknowledgements: true,
+      },
+    };
+    socket.receive(roster);
+    socket.drop();
+    const stale = track(client.promptAndConfirm('t1', 'before navigation'));
+    await flush();
+    const next = latestSocket();
+
+    markBrainScopeLeaving();
+    clearBrainScopeLeaving();
+    next.open();
+    next.receive(roster);
+    await flush();
+
+    expect(stale()).toEqual({ kind: 'resolved', value: { kind: 'not-sent' } });
+    expect(next.sent.map((frame) => frame.op)).not.toContain('prompt');
+
+    const fresh = track(client.promptAndConfirm('t1', 'after returning'));
+    await flush();
+    const reqId = sentReqId(next, 'prompt');
+    next.receive({ op: 'message_accepted', reqId });
+    await flush();
+
+    expect(fresh()).toEqual({ kind: 'resolved', value: { kind: 'accepted' } });
+    expect(next.sent.flatMap((frame) => (frame.op === 'prompt' ? [frame.content] : []))).toEqual([
+      'after returning',
+    ]);
+  });
+
+  test('a prompt enqueued while leaving does not dispatch after Back clears leaving', async () => {
+    switchBrainScope({ brainPath: '/brain-a' });
+    onTestFinished(() => switchBrainScope({ brainPath: null }));
+    const { client, socket } = clientWithSettledRoster({ sendAcknowledgements: true });
+    const first = track(client.promptAndConfirm('t1', 'first'));
+    await flush();
+    const reqId = sentReqId(socket, 'prompt');
+
+    markBrainScopeLeaving();
+    const duringLeave = track(client.promptAndConfirm('t1', 'enqueued while leaving'));
+    clearBrainScopeLeaving();
+    socket.receive({ op: 'message_accepted', reqId });
+    await flush();
+
+    expect(first()).toEqual({ kind: 'resolved', value: { kind: 'accepted' } });
+    expect(duringLeave()).toEqual({ kind: 'resolved', value: { kind: 'not-sent' } });
+    expect(socket.sent.flatMap((frame) => (frame.op === 'prompt' ? [frame.content] : []))).toEqual([
+      'first',
+    ]);
   });
 });
 

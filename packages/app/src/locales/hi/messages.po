@@ -383,6 +383,9 @@ msgstr "{agentName} तैयार है"
 msgid "{agentName} is starting over. Try again once it's ready."
 msgstr "{agentName} फिर से शुरू हो रहा है। तैयार होने पर फिर कोशिश करें।"
 
+msgid "{agentName} is unavailable. Copy your draft into a new chat with another agent."
+msgstr "{agentName} उपलब्ध नहीं है। किसी दूसरे एजेंट के साथ नई चैट में अपना ड्राफ़्ट कॉपी करें।"
+
 msgid "{agentName} isn't ready for messages yet."
 msgstr "{agentName} अभी संदेशों के लिए तैयार नहीं है।"
 
@@ -1016,11 +1019,17 @@ msgstr "{name} अब भी यह पेज खोल सकते हैं, 
 msgid "{name} can't be copied to a new chat. Attach it again in a new chat."
 msgstr "{name} को नई चैट में कॉपी नहीं किया जा सकता। इसे नई चैट में फिर से अटैच करें।"
 
+msgid "{name} can't be copied to a new chat. Remove it to try again, or attach it again in a new chat."
+msgstr "{name} को नई चैट में कॉपी नहीं किया जा सकता। फिर कोशिश करने के लिए इसे हटाएँ, या इसे नई चैट में फिर से अटैच करें।"
+
 msgid "{name} can't take your writing, so it can't be moved there. Download it, or discard it from the brain that couldn't be set up."
 msgstr "{name} आपका लिखा नहीं ले सकता, इसलिए इसे वहाँ नहीं ले जाया जा सकता। इसे डाउनलोड करें, या जिस ब्रेन को सेट अप नहीं किया जा सका वहाँ से हटा दें।"
 
 msgid "{name} changed since it was attached. Attach it again in a new chat."
 msgstr "अटैच करने के बाद {name} बदल गया है। इसे नई चैट में फिर से अटैच करें।"
+
+msgid "{name} changed since it was attached. Remove it to try again, or attach it again in a new chat."
+msgstr "अटैच करने के बाद {name} बदल गया है। फिर कोशिश करने के लिए इसे हटाएँ, या इसे नई चैट में फिर से अटैच करें।"
 
 msgid "{name} CLI"
 msgstr "{name} CLI"
@@ -4533,6 +4542,9 @@ msgstr "फ़ोल्डर नहीं चुना जा सका। फ�
 msgid "Couldn't confirm that Cloud sync stopped. The update hasn't started. Try again."
 msgstr "क्लाउड सिंक रुकने की पुष्टि नहीं हो सकी। अपडेट शुरू नहीं हुआ है। फिर से कोशिश करें।"
 
+msgid "Couldn't confirm that the chat reopened. Check Chat history before trying again."
+msgstr "चैट दोबारा खुली या नहीं, इसकी पुष्टि नहीं हो सकी। फिर कोशिश करने से पहले चैट का इतिहास देखें।"
+
 msgid "Couldn't confirm the change to Start at login. Try again."
 msgstr "लॉग इन पर शुरू करें में बदलाव की पुष्टि नहीं हो सकी। फिर से कोशिश करें।"
 
@@ -4631,6 +4643,12 @@ msgstr "{skillName} हटाया नहीं जा सका: {detail}"
 
 msgid "Couldn't delete file: {0}"
 msgstr "फ़ाइल नहीं मिटाई जा सकी: {0}"
+
+msgid "Couldn't delete the chat because the agent service didn't start. Choose Cancel, then Retry in Chat history, and delete it again."
+msgstr "चैट हटाई नहीं जा सकी, क्योंकि एजेंट सेवा शुरू नहीं हुई। \"रद्द करें\" चुनें, फिर चैट का इतिहास में \"फिर कोशिश करें\" चुनें, और इसे दोबारा हटाएँ।"
+
+msgid "Couldn't delete the chat. Try again."
+msgstr "चैट हटाई नहीं जा सकी। फिर कोशिश करें।"
 
 msgid "Couldn’t delete this theme. Refresh and try again."
 msgstr "यह थीम नहीं हटाई जा सकी। रीफ़्रेश करके फिर से कोशिश करें।"
@@ -4993,6 +5011,12 @@ msgstr "{fileName} का नाम नहीं बदला जा सका�
 msgid "Couldn't rename {oldName} to {newName}."
 msgstr "{oldName} का नाम बदलकर {newName} नहीं किया जा सका।"
 
+msgid "Couldn't reopen the chat. Close another chat or try again later."
+msgstr "चैट दोबारा नहीं खुल सकी। कोई दूसरी चैट बंद करें या बाद में फिर कोशिश करें।"
+
+msgid "Couldn't reopen the chat. Your draft was kept. Try again."
+msgstr "चैट दोबारा नहीं खुल सकी। आपका ड्राफ़्ट सुरक्षित रखा गया है। फिर कोशिश करें।"
+
 msgid "Couldn't reopen this brain on this computer. Close any other app or tool using it, then close this dialog again."
 msgstr "यह ब्रेन इस कंप्यूटर पर दोबारा नहीं खुल सका। इसका इस्तेमाल कर रहे किसी भी दूसरे ऐप या टूल को बंद करें, फिर यह डायलॉग दोबारा बंद करें।"
 
@@ -5071,11 +5095,17 @@ msgstr "अटैच करने के लिए {fileName} की कॉप�
 msgid "Couldn't save a recovery copy"
 msgstr "पुनर्प्राप्ति कॉपी सहेजी नहीं जा सकी"
 
+msgid "Couldn't save all of this chat's draft on this device. Copy anything you need to keep."
+msgstr "इस चैट का पूरा ड्राफ़्ट इस डिवाइस पर सहेजा नहीं जा सका। जो कुछ रखना है, उसे कॉपी करें।"
+
 msgid "Couldn’t save changes. Try editing a color again."
 msgstr "बदलाव सहेजे नहीं जा सके। किसी रंग को फिर से संपादित करें।"
 
 msgid "Couldn't save the changes. Try again."
 msgstr "बदलाव सहेजे नहीं जा सके। फिर कोशिश करें।"
+
+msgid "Couldn't save the draft for your new chat. Add it again in that chat."
+msgstr "आपकी नई चैट का ड्राफ़्ट सहेजा नहीं जा सका। उसे उस चैट में फिर से जोड़ें।"
 
 msgid "Couldn't save the resolution for {path}."
 msgstr "{path} का समाधान नहीं सहेजा जा सका।"
@@ -13640,6 +13670,9 @@ msgstr "अगली बार यह समीक्षा चरण छोड�
 
 msgid "Skip to content"
 msgstr "सामग्री पर जाएं"
+
+msgid "Skipped {path}. Attach the file again."
+msgstr "{path} को छोड़ दिया गया। फ़ाइल फिर से अटैच करें।"
 
 msgid "Skipped downloading {0}."
 msgstr "{0} डाउनलोड करना छोड़ दिया गया।"

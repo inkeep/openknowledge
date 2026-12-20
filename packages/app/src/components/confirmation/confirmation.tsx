@@ -1,6 +1,6 @@
 import { AlertDialog as AlertDialogPrimitive } from '@base-ui/react/alert-dialog';
 import { Trans, useLingui } from '@lingui/react/macro';
-import { type ReactNode, type RefObject, useId } from 'react';
+import { type ReactNode, type RefObject, useEffect, useId, useRef, useState } from 'react';
 import { CopyButton } from '@/components/copy/CopyButton';
 import { CopyFailureLine } from '@/components/copy/CopyFailureLine';
 import { type CopyAction, useCopyAction } from '@/components/copy/use-copy';
@@ -59,7 +59,7 @@ interface ConfirmationFailureProps {
 }
 
 export function ConfirmationFailure({ failure }: ConfirmationFailureProps) {
-  useFailureToast(failure);
+  useFailureToast(failure, 'inline', { closeWhenCleared: true });
   return <ConfirmationFailureLine failure={failure} />;
 }
 
@@ -76,13 +76,16 @@ export function ConfirmationFailureLine({ failure }: ConfirmationFailureProps) {
 
 export function ConfirmationCancel({
   pending,
+  ref,
   children,
 }: {
   readonly pending: boolean;
+  readonly ref?: RefObject<HTMLButtonElement | null>;
   readonly children: ReactNode;
 }) {
   return (
     <AlertDialogPrimitive.Close
+      ref={ref}
       render={<Button variant="outline" disabled={pending} focusableWhenDisabled />}
     >
       {children}
@@ -269,12 +272,41 @@ export function ConfirmationDialogContent({
   children,
 }: ConfirmationDialogContentProps) {
   const pendingLabel = pendingAction ?? action;
+  const titleId = useId();
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  const [header, setHeader] = useState<HTMLDivElement | null>(null);
+  const [headerOverflows, setHeaderOverflows] = useState(false);
+  useEffect(() => {
+    if (header === null || !scrollableHeader) return;
+    const measure = () => setHeaderOverflows(header.scrollHeight > header.clientHeight);
+    const observer = new ResizeObserver(measure);
+    observer.observe(header);
+    for (const part of header.children) observer.observe(part);
+    measure();
+    return () => observer.disconnect();
+  }, [header, scrollableHeader]);
+  const headerScrolls = scrollableHeader === true && headerOverflows;
   return (
-    <AlertDialogContent finalFocus={finalFocus} size={size} portalClassName={portalClassName}>
+    <AlertDialogContent
+      initialFocus={scrollableHeader ? cancelRef : undefined}
+      finalFocus={finalFocus}
+      size={size}
+      portalClassName={portalClassName}
+    >
       <AlertDialogHeader
-        className={scrollableHeader ? 'min-h-0 shrink overflow-y-auto subtle-scrollbar' : undefined}
+        ref={setHeader}
+        tabIndex={headerScrolls ? 0 : undefined}
+        role={headerScrolls ? 'group' : undefined}
+        aria-labelledby={headerScrolls ? titleId : undefined}
+        className={
+          scrollableHeader
+            ? 'min-h-0 shrink overflow-y-auto subtle-scrollbar rounded-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50 forced-colors:focus-visible:outline-2 forced-colors:focus-visible:outline-offset-2 forced-colors:focus-visible:outline-solid'
+            : undefined
+        }
       >
-        <AlertDialogTitle multiline>{title}</AlertDialogTitle>
+        <AlertDialogTitle id={titleId} multiline>
+          {title}
+        </AlertDialogTitle>
         {description === undefined ? null : (
           <AlertDialogDescription>{description}</AlertDialogDescription>
         )}
@@ -283,7 +315,9 @@ export function ConfirmationDialogContent({
       <ConfirmationStatus pending={pending} label={pendingLabel} />
       <ConfirmationFailure failure={failure} />
       <AlertDialogFooter>
-        <ConfirmationCancel pending={pending}>{cancel ?? <Trans>Cancel</Trans>}</ConfirmationCancel>
+        <ConfirmationCancel ref={cancelRef} pending={pending}>
+          {cancel ?? <Trans>Cancel</Trans>}
+        </ConfirmationCancel>
         <ConfirmationAction
           available={available}
           pending={pending}

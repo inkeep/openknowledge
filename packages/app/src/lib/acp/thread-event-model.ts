@@ -19,7 +19,11 @@ import {
   acpReportedToolIdentity,
   shellCommandFromRawInput,
 } from '@inkeep/openknowledge-core/acp/tool-call-input';
-import { t } from '@lingui/core/macro';
+import { escapeNameForDisplay } from '@inkeep/openknowledge-core/unsafe-name-characters';
+import { i18n } from '@lingui/core';
+import { msg, t } from '@lingui/core/macro';
+
+export const SKIPPED_ATTACHMENT = msg({ message: 'Skipped {path}. Attach the file again.' });
 
 type RenderedMessage =
   | {
@@ -72,6 +76,7 @@ interface RenderedNotice {
   kind: 'notice';
   text: string;
   tone: 'info' | 'error';
+  refusedPath?: string;
   failure: ThreadFailureDetail | null;
   superseded?: boolean;
   attempts: number;
@@ -502,7 +507,13 @@ export class ThreadRenderModelBuilder {
           text:
             event.reason === 'image-path-only'
               ? t`This agent can't view images inline. The file path was sent.`
-              : t`An attachment wasn't sent. Attach it again.`,
+              : event.refusedPath !== undefined
+                ? i18n._({
+                    ...SKIPPED_ATTACHMENT,
+                    values: { path: escapeNameForDisplay(event.refusedPath) },
+                  })
+                : t`An attachment wasn't sent. Attach it again.`,
+          refusedPath: event.refusedPath,
           tone: event.reason === 'image-path-only' ? 'info' : 'error',
           failure: null,
           attempts: 1,

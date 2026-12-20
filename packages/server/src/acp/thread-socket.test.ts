@@ -1500,6 +1500,47 @@ describe('/collab/thread socket: a create sent again with its submission id', ()
     };
   }
 
+  test('shutdown waits for a socket close even after the empty chat leaves the roster', async ({
+    signal,
+  }) => {
+    const localDir = tmp();
+    writeFixtureAgent(localDir, '');
+    const start = heldAgentStart(signal);
+    const ending = Promise.withResolvers<string>();
+    const release = Promise.withResolvers<void>();
+    signal.addEventListener('abort', () => release.resolve(), { once: true });
+    const completed: string[] = [];
+    const manager = makeManager(tmp(), localDir, log, {
+      resolveLoginShellPath: start.resolveLoginShellPath,
+      onSessionEnd: async (id) => {
+        ending.resolve(id);
+        await release.promise;
+        completed.push('cleanup');
+      },
+    });
+    await manager.init();
+    start.hold();
+    const socket = attachFakeSocket(manager);
+    try {
+      socket.emit(createFrame('new'));
+      const { threadId } = (await socket.awaitFrame('created')).info;
+      await start.asked;
+      expect(manager.getInfo(threadId)).toBeDefined();
+      socket.emit(JSON.stringify({ op: 'close', threadId }));
+      expect(await ending.promise).toBe(threadId);
+      expect(manager.listThreads()).toEqual([]);
+      const shutdown = manager.destroy().then(() => completed.push('shutdown'));
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      release.resolve();
+      await shutdown;
+      expect(completed).toEqual(['cleanup', 'shutdown']);
+    } finally {
+      release.resolve();
+      start.release();
+      socket.close();
+    }
+  });
+
   function holdInstalledDiagnostics(
     manager: AcpThreadManager,
     threadId: string,

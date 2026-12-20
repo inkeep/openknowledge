@@ -1550,11 +1550,21 @@ describe('unread affordance (PRD-8021)', () => {
   });
 
   test('a deleted thread receives a fresh read floor if its id reappears', () => {
-    const { client, bump } = boot();
-    bump({ ...info, lastActivityAt: 200 });
+    const { client, sent } = connectedClient();
+    client.receiveServerFrame(JSON.stringify({ op: 'info', info }));
+    client.receiveServerFrame(
+      JSON.stringify({ op: 'info', info: { ...info, lastActivityAt: 200 } }),
+    );
     expect(client.getThreadUnread(info.threadId)).toBe(true);
+    client.receiveServerFrame(
+      JSON.stringify({ op: 'info', info: { ...info, archived: true, status: 'exited' } }),
+    );
 
     client.deleteThread(info.threadId);
+    expect(sent.map(parseThreadClientFrame)).toContainEqual({
+      op: 'delete',
+      threadId: info.threadId,
+    });
     client.receiveServerFrame(
       JSON.stringify({ op: 'threads', threads: [{ ...info, lastActivityAt: 300 }] }),
     );

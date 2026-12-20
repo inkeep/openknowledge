@@ -1,19 +1,24 @@
 import type { ThreadEvent, ThreadStatus } from '@inkeep/openknowledge-core/acp/thread-protocol';
 import { OK_THREAD_SURFACE_PREAMBLE } from '@inkeep/openknowledge-core/handoff';
+import { setupI18n } from '@lingui/core';
 import { afterEach, describe, expect, test } from 'vitest';
 import { switchBrainScope } from '@/lib/brain-scope';
 import {
   claimFirstMessageSend,
   dropFirstMessage,
   type FirstMessage,
+  firstMessageView,
   firstMessageWording,
   heldFirstMessage,
   heldFirstMessageFate,
   holdFirstMessage,
   isFirstMessageHeld,
+  moveUnsentFirstMessage,
   settleFirstMessageSend,
   worthHolding,
 } from './unsent-first-message';
+
+const i18n = setupI18n({ locale: 'en', messages: { en: {} } });
 
 afterEach(() => switchBrainScope({ brainPath: null }));
 
@@ -28,6 +33,35 @@ function sent(content: string): ThreadEvent {
 const message: FirstMessage = { content: 'Summarize the notes', shownAs: 'Summarize' };
 
 describe('heldFirstMessageFate', () => {
+  test.each([
+    { kind: 'file', path: 'note.md', name: 'note.md' },
+    { kind: 'path', path: 'note.md', name: 'note.md', attachmentKind: 'file', sizeBytes: 0 },
+    { kind: 'image', path: 'photo.png', name: 'photo.png', data: 'AAAA', mimeType: 'image/png' },
+  ] as const)('a $kind echo must come from the same folder as the draft', (part) => {
+    const events = [status('auth_required'), status('ready')];
+    const attempt = {
+      message: { content: 'Review', attachments: [{ ...part, sourceRoot: '/A' }] },
+      attemptFrom: events.length,
+    };
+    const echo = (sourceRoot: string) =>
+      heldFirstMessageFate(
+        [
+          ...events,
+          {
+            kind: 'user_message',
+            ts: 3,
+            content: 'Review',
+            attachments: [{ ...part, sourceRoot }],
+          },
+        ],
+        attempt,
+      );
+    expect(echo('/B')).toBe('unsent');
+    expect(echo('/A')).toBe('sent');
+    if (part.kind === 'path')
+      expect(heldFirstMessageFate([...events, sent('Review\n\nnote.md')], attempt)).toBe('unsent');
+  });
+
   test('after this window sent it again, its echo marks it sent, path list and all', () => {
     const receipt = {
       kind: 'path',
@@ -161,6 +195,50 @@ describe('what a held first message keeps and shows', () => {
 });
 
 describe('a held first message', () => {
+  test('a manual launch still owns its message when a second recovery answers first', () => {
+    holdFirstMessage('original', message);
+    moveUnsentFirstMessage('original', 'recovered', []);
+    expect(claimFirstMessageSend('recovered', 1)).toEqual(message);
+    moveUnsentFirstMessage('recovered', 'replacement', []);
+    expect(claimFirstMessageSend('replacement', 0)).toBeNull();
+    settleFirstMessageSend('recovered', { kind: 'sent' });
+    expect(heldFirstMessage('replacement')).toBeNull();
+  });
+
+  test('recovery retains an unanswered launch and its roster checkpoint', () => {
+    holdFirstMessage('original', message);
+    expect(claimFirstMessageSend('original', 1)).toEqual(message);
+    moveUnsentFirstMessage('original', 'replacement', []);
+    settleFirstMessageSend('original', { kind: 'unconfirmed', roster: 3, via: 'new-chat' });
+    moveUnsentFirstMessage('replacement', 'next', []);
+    const held = heldFirstMessage('next');
+    expect(held).toMatchObject({
+      message,
+      sendingFrom: null,
+      uncertain: 'new-chat',
+      unconfirmedAtRoster: 3,
+    });
+    const offer = (rosterCount: number, transcriptCaughtUp: boolean) =>
+      firstMessageView(
+        held,
+        {
+          events: [status('ready')],
+          archived: false,
+          exited: false,
+          transcriptCaughtUp,
+          historyIncomplete: false,
+          canPrompt: true,
+          composerBusy: false,
+          rosterCount: () => rosterCount,
+          agentName: 'Echo',
+        },
+        i18n,
+      ).unsent?.offer;
+    expect(offer(3, true)).toBe('wait');
+    expect(offer(4, false)).toBe('wait');
+    expect(offer(4, true)).toBe('send');
+  });
+
   test('goes to one send at a time, and comes back with what went wrong when that send is refused', () => {
     holdFirstMessage('chat-1', message);
 
@@ -169,7 +247,7 @@ describe('a held first message', () => {
 
     settleFirstMessageSend('chat-1', { kind: 'refused', problem: { kind: 'busy' } });
     expect(heldFirstMessage('chat-1')).toMatchObject({
-      sending: false,
+      sendingFrom: null,
       problem: { kind: 'busy' },
       uncertain: null,
       attemptFrom: null,

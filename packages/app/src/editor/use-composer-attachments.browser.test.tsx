@@ -1,3 +1,4 @@
+import { parseThreadClientFrame } from '@inkeep/openknowledge-core/acp/thread-protocol';
 import type {
   ChatAttachmentRequest,
   OkDesktopBridge,
@@ -14,6 +15,7 @@ import {
   MAX_TOTAL_ATTACHMENT_BYTES,
 } from '@/lib/acp/image-attachment';
 import { stubImageCanvas } from '@/lib/acp/image-canvas.test-helper';
+import { installDesktopCloudHost } from '@/lib/desktop-cloud-host.test-helper';
 import {
   DROP_TEST_PNG_BASE64,
   makeImageFile,
@@ -716,6 +718,295 @@ describe('useComposerAttachments', () => {
     expect(errors).toEqual([]);
   });
 
+  test('a drive-like subfolder on Linux keeps its Cloud origin at submission', async ({
+    onTestFinished,
+  }) => {
+    const host = installDesktopCloudHost({ bound: true, platform: 'linux' });
+    onTestFinished(() => {
+      host.uninstall();
+      delete window.okDesktop;
+    });
+    host.setBound(true, { folder: '/A' });
+    const { result } = renderAttachmentHook(() =>
+      useComposerAttachments({
+        absPathOf: (file) => `/A/C:/${file.name}`,
+        onError: (message) => {
+          throw new Error(message);
+        },
+      }),
+    );
+    await act(() => result.current.ingestFiles([new File(['note'], 'note.md')]));
+    host.setBound(true, { folder: '/B' });
+    expect((await result.current.prepareSubmission())?.attachments).toEqual([
+      { kind: 'file', path: 'C:/note.md', name: 'note.md', sourceRoot: '/A' },
+    ]);
+  });
+
+  test('a Cloud draft keeps the selected file paths when sync moves between picks', async ({
+    onTestFinished,
+  }) => {
+    const host = installDesktopCloudHost({ bound: true });
+    onTestFinished(() => {
+      host.uninstall();
+      delete window.okDesktop;
+    });
+    const before = [
+      new File(['original'], 'note.md'),
+      new File(['original'], 'other.md'),
+      makeImageFile('photo.png'),
+      new File(['svg'], 'icon.svg', { type: 'image/svg+xml' }),
+    ];
+    const after = [
+      new File([], 'note.md'),
+      new File(['current'], 'other.md'),
+      makeImageFile('photo.png'),
+      new File(['svg'], 'icon.svg', { type: 'image/svg+xml' }),
+    ];
+    const { result } = renderAttachmentHook(() =>
+      useComposerAttachments({
+        absPathOf: (file) => `/${before.includes(file) ? 'A' : 'B'}/${file.name}`,
+        onError: (message) => {
+          throw new Error(message);
+        },
+      }),
+    );
+    host.setBound(true, { folder: '/A' });
+    await act(() => result.current.ingestFiles(before));
+    host.setBound(true, { folder: '/B' });
+    await act(() => result.current.ingestFiles([...after, ...after]));
+    const submission = await result.current.prepareSubmission();
+    const frame = parseThreadClientFrame(
+      JSON.stringify({
+        op: 'create',
+        reqId: 'create',
+        agent: { source: 'custom', id: 'echo' },
+        prompt: 'review',
+        ...submission,
+      }),
+    );
+    expect(frame).toMatchObject({
+      attachments: [
+        { kind: 'file', path: 'note.md', sourceRoot: '/A', name: 'note.md' },
+        { kind: 'file', path: 'other.md', sourceRoot: '/A', name: 'other.md' },
+        { kind: 'image', path: 'photo.png', sourceRoot: '/A' },
+        { kind: 'path', path: 'icon.svg', sourceRoot: '/A', attachmentKind: 'image' },
+        { kind: 'path', path: 'note.md', sourceRoot: '/B', name: 'note.md', sizeBytes: 0 },
+        { kind: 'file', path: 'other.md', sourceRoot: '/B', name: 'other.md' },
+        { kind: 'image', path: 'photo.png', sourceRoot: '/B' },
+        { kind: 'path', path: 'icon.svg', sourceRoot: '/B', attachmentKind: 'image' },
+      ],
+    });
+  });
+
+  test('a send keeps a reselected image during a pending file check and clears only that selection', async ({
+    onTestFinished,
+  }) => {
+    const host = installDesktopCloudHost({ bound: true });
+    onTestFinished(() => host.uninstall());
+    host.setBound(true, { folder: '/A' });
+    const probe = Promise.withResolvers<'exists'>();
+    const checkTargetExists = vi.fn(() => probe.promise);
+    Object.defineProperty(window.okDesktop, 'project', { value: { checkTargetExists } });
+    const { result } = renderAttachmentHook(() =>
+      useComposerAttachments({
+        absPathOf: (file) => `/A/${file.name}`,
+        onError: (message) => {
+          throw new Error(message);
+        },
+      }),
+    );
+    const image = makeImageFile('picture.png');
+    act(() =>
+      result.current.appendParts([
+        {
+          kind: 'path',
+          path: 'picture.png',
+          attachmentKind: 'image',
+          sourceRoot: '/A',
+          name: image.name,
+          sizeBytes: image.size,
+        },
+        {
+          kind: 'path',
+          path: '/Downloads/report.pdf',
+          attachmentKind: 'file',
+          name: 'report.pdf',
+          sizeBytes: 10,
+        },
+      ]),
+    );
+    const sending = result.current.prepareSubmission();
+    try {
+      expect(checkTargetExists).toHaveBeenCalledOnce();
+      await act(() => result.current.ingestFiles([image]));
+      expect(result.current.pendingAttachments[0].kind).toBe('image');
+    } finally {
+      probe.resolve('exists');
+    }
+    const sent = await sending;
+    if (!sent) throw new Error('Missing submission');
+    expect(sent.attachments.map((part) => part.path)).toEqual([
+      'picture.png',
+      '/Downloads/report.pdf',
+    ]);
+    act(() => result.current.clearSent(sent.attachments));
+    expect(result.current.pendingAttachments).toEqual([]);
+  });
+
+  test('a new Cloud image can use the previous folder’s inline budget', async ({
+    onTestFinished,
+  }) => {
+    const host = installDesktopCloudHost({ bound: true });
+    onTestFinished(() => {
+      host.uninstall();
+      delete window.okDesktop;
+    });
+    const full = new File([new Uint8Array(MAX_TOTAL_ATTACHMENT_BYTES)], 'old.png', {
+      type: 'image/png',
+    });
+    const small = makeImageFile('new.png');
+    const { result } = renderAttachmentHook(() =>
+      useComposerAttachments({
+        absPathOf: (file) => `/${file === full ? 'A' : 'B'}/${file.name}`,
+        onError: (message) => {
+          throw new Error(message);
+        },
+      }),
+    );
+    host.setBound(true, { folder: '/A' });
+    await act(() => result.current.ingestFiles([full]));
+    expect(result.current.pendingAttachments).toMatchObject([{ kind: 'image', sourceRoot: '/A' }]);
+    const sent = await result.current.prepareSubmission();
+    if (!sent) throw new Error('Missing submission');
+    host.setBound(true, { folder: '/B' });
+    await act(() => result.current.ingestFiles([small]));
+    expect((await result.current.prepareSubmission())?.attachments).toMatchObject([
+      { kind: 'path', path: 'old.png', sourceRoot: '/A' },
+      { kind: 'image', path: 'new.png', sourceRoot: '/B', data: DROP_TEST_PNG_BASE64 },
+    ]);
+    act(() => result.current.clearSent(sent.attachments));
+    expect(result.current.pendingAttachments).toMatchObject([
+      { kind: 'image', path: 'new.png', sourceRoot: '/B' },
+    ]);
+  });
+
+  test('returning to a folder restores the original image when the other selection is removed', async ({
+    onTestFinished,
+  }) => {
+    const host = installDesktopCloudHost({ bound: true });
+    onTestFinished(() => host.uninstall());
+    const { result } = renderAttachmentHook(() =>
+      useComposerAttachments({
+        absPathOf: (file) => `/${file.name[0]}/${file.name}`,
+        onError: (message) => {
+          throw new Error(message);
+        },
+      }),
+    );
+    host.setBound(true, { folder: '/A' });
+    await act(() => result.current.ingestFiles([makeImageFile('A.png')]));
+    host.setBound(true, { folder: '/B' });
+    const full = new File([new Uint8Array(MAX_TOTAL_ATTACHMENT_BYTES)], 'B.png', {
+      type: 'image/png',
+    });
+    await act(() => result.current.ingestFiles([full]));
+    expect(result.current.pendingAttachments).toMatchObject([{ kind: 'path' }, { kind: 'image' }]);
+    host.setBound(true, { folder: '/A' });
+    act(() => result.current.removeAt(1));
+    expect((await result.current.prepareSubmission())?.attachments).toMatchObject([
+      { kind: 'image', path: 'A.png', sourceRoot: '/A', data: DROP_TEST_PNG_BASE64 },
+    ]);
+  });
+
+  test.for(['before', 'after'])(
+    'returning to B after A, B and C restores B first when C is removed (notification %s removal)',
+    async (notification, { onTestFinished }) => {
+      const host = installDesktopCloudHost({ bound: true });
+      onTestFinished(() => host.uninstall());
+      const { result } = renderAttachmentHook(() =>
+        useComposerAttachments({
+          absPathOf: (file) => `/${file.name[0]}/${file.name}`,
+          onError: (message) => {
+            throw new Error(message);
+          },
+        }),
+      );
+      for (const folder of ['A', 'B', 'C']) {
+        host.setBound(true, { folder: `/${folder}` });
+        const full = new File([new Uint8Array(MAX_TOTAL_ATTACHMENT_BYTES)], `${folder}.png`, {
+          type: 'image/png',
+        });
+        await act(() => result.current.ingestFiles([full]));
+      }
+      expect(result.current.pendingAttachments.map((part) => part.kind)).toEqual([
+        'path',
+        'path',
+        'image',
+      ]);
+      act(() => {
+        if (notification === 'before') host.setBound(true, { folder: '/B' });
+        result.current.removeAt(2);
+      });
+      if (notification === 'after') act(() => host.setBound(true, { folder: '/B' }));
+      const sent = await result.current.prepareSubmission();
+      expect(sent?.attachments.map((part) => [part.kind, part.path])).toEqual([
+        ['path', 'A.png'],
+        ['image', 'B.png'],
+      ]);
+    },
+  );
+
+  test('overlapping Cloud images keep both origins and a reselected path can regain its bytes', async ({
+    onTestFinished,
+  }) => {
+    const host = installDesktopCloudHost({ bound: true });
+    onTestFinished(() => {
+      host.uninstall();
+      delete window.okDesktop;
+    });
+    host.setBound(true, { folder: '/B' });
+    const { result } = renderAttachmentHook(() =>
+      useComposerAttachments({
+        absPathOf: (file) => `/B/${file.name}`,
+        onError: (message) => {
+          throw new Error(message);
+        },
+      }),
+    );
+    const picks = ['one.png', 'two.png'].map(
+      (name) =>
+        new File([new Uint8Array(Math.ceil(MAX_TOTAL_ATTACHMENT_BYTES * 0.6))], name, {
+          type: 'image/png',
+        }),
+    );
+    const read = FileReader.prototype.readAsDataURL;
+    const reading = new Set<FileReader>();
+    let simultaneous = 0;
+    vi.spyOn(FileReader.prototype, 'readAsDataURL').mockImplementation(function (
+      this: FileReader,
+      blob,
+    ) {
+      reading.add(this);
+      this.addEventListener('loadend', () => reading.delete(this), { once: true });
+      simultaneous = Math.max(simultaneous, reading.size);
+      read.call(this, blob);
+    });
+    await act(() => Promise.all(picks.map((file) => result.current.ingestFiles([file]))));
+    expect(simultaneous).toBe(2);
+    const kept = result.current.pendingAttachments;
+    expect(kept.map((part) => part.path).sort()).toEqual(['one.png', 'two.png']);
+    expect(kept).toMatchObject([
+      { kind: 'image', sourceRoot: '/B' },
+      { kind: 'path', sourceRoot: '/B', attachmentKind: 'image' },
+    ]);
+    const retry = picks.find((file) => file.name === kept[1].name) ?? expect.unreachable();
+    act(() => result.current.removeAt(0));
+    await act(() => result.current.ingestFiles([retry]));
+    expect(result.current.pendingAttachments).toMatchObject([
+      { kind: 'image', path: retry.name, sourceRoot: '/B', data: expect.any(String) },
+    ]);
+  });
+
   test('interleaved Desktop images retain both paths when only one inline copy fits', async () => {
     window.okDesktop = {
       getPathForFile: (file: File) => `/Downloads/${file.name}`,
@@ -1131,6 +1422,22 @@ test('failed staging stays refused until removed while ready files can send', as
   expect(result.current.refusedAttachments).toHaveLength(1);
   act(() => result.current.removeRefused(result.current.refusedAttachments[0].id));
   expect(result.current.refusedAttachments).toHaveLength(0);
+});
+
+test('filtering the only missing file keeps the submission identical to the current selection', async () => {
+  vi.stubGlobal('okDesktop', {
+    project: { checkTargetExists: async () => 'missing' },
+  });
+  const { result } = renderAttachments();
+  act(() =>
+    result.current.appendParts([{ kind: 'file', name: 'gone.md', path: '/Downloads/gone.md' }]),
+  );
+  expect(result.current.getAttachments()).toHaveLength(1);
+  await act(async () => {
+    const submission = await result.current.prepareSubmission();
+    expect(submission?.attachments).toEqual([]);
+    expect(submission?.attachments).toBe(result.current.getAttachments());
+  });
 });
 
 test('missing paths become refused and an unavailable Desktop probe still permits delivery', async () => {

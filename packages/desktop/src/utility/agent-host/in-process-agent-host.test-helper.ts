@@ -1,21 +1,29 @@
+import { EventEmitter } from 'node:events';
 import type { AgentHostChild } from '../../main/agents/agent-host.ts';
 import type { AgentHostIncoming, AgentHostOutgoing } from '../../shared/agent-host.ts';
 import type { AgentBrains } from './brains.ts';
-import { receiveAgentHostMessages } from './host-messages.ts';
+import { agentHostLifecycle } from './entry.ts';
 
 export function inProcessAgentHost(projects: AgentBrains): AgentHostChild {
-  const toMain: ((message: AgentHostOutgoing) => void)[] = [];
+  const events = new EventEmitter();
   const send = (message: AgentHostOutgoing) => {
-    const delivered = structuredClone(message);
-    for (const listener of toMain) listener(delivered);
+    events.emit('message', structuredClone(message));
   };
-  const receive = receiveAgentHostMessages(projects, send);
-  queueMicrotask(() => send({ type: 'ready', url: 'http://127.0.0.1:9', token: 'unused' }));
-  return {
-    on(event: 'message' | 'exit', listener: never) {
-      if (event === 'message') toMain.push(listener);
+  const host = agentHostLifecycle(
+    projects,
+    send,
+    async () => {},
+    () => events.emit('exit', 0),
+  );
+  queueMicrotask(() => {
+    events.emit('spawn');
+    send({ type: 'ready', url: 'http://127.0.0.1:9', token: 'unused' });
+  });
+  return Object.assign(events, {
+    postMessage: (message: AgentHostIncoming) => host.receive(structuredClone(message)),
+    kill() {
+      queueMicrotask(() => events.emit('exit', 0));
+      return true;
     },
-    postMessage: (message: AgentHostIncoming) => receive(structuredClone(message)),
-    kill: () => true,
-  };
+  });
 }

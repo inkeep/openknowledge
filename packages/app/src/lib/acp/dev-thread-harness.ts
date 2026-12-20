@@ -94,9 +94,10 @@ export function installAcpThreadHarness(client: AgentThreadClient): () => void {
     owned.delete(threadId);
     previousCloseThread.call(client, threadId);
   };
-  client.deleteThread = (threadId: string): void => {
-    owned.delete(threadId);
-    previousDeleteThread.call(client, threadId);
+  client.deleteThread = (threadId: string) => {
+    const sent = previousDeleteThread.call(client, threadId);
+    if (sent) owned.delete(threadId);
+    return sent;
   };
 
   const subscribe = (options: DevThreadOptions, lastSeq: number): string => {

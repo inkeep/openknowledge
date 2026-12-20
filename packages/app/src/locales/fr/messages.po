@@ -383,6 +383,9 @@ msgstr "{agentName} est prêt"
 msgid "{agentName} is starting over. Try again once it's ready."
 msgstr "{agentName} redémarre. Réessayez quand il sera prêt."
 
+msgid "{agentName} is unavailable. Copy your draft into a new chat with another agent."
+msgstr "{agentName} n’est pas disponible. Copiez votre brouillon dans une nouvelle discussion avec un autre agent."
+
 msgid "{agentName} isn't ready for messages yet."
 msgstr "{agentName} n’est pas encore prêt à recevoir des messages."
 
@@ -1016,11 +1019,17 @@ msgstr "{name} peut toujours ouvrir cette page, car tout le monde dans l’espac
 msgid "{name} can't be copied to a new chat. Attach it again in a new chat."
 msgstr "Impossible de copier {name} dans un nouveau chat. Joignez-le de nouveau dans un nouveau chat."
 
+msgid "{name} can't be copied to a new chat. Remove it to try again, or attach it again in a new chat."
+msgstr "Impossible de copier {name} dans un nouveau chat. Retirez-le pour réessayer, ou joignez-le de nouveau dans un nouveau chat."
+
 msgid "{name} can't take your writing, so it can't be moved there. Download it, or discard it from the brain that couldn't be set up."
 msgstr "{name} ne peut pas recevoir vos écrits : ils ne peuvent pas y être déplacés. Téléchargez-les, ou supprimez-les depuis le cerveau qui n’a pas pu être configuré."
 
 msgid "{name} changed since it was attached. Attach it again in a new chat."
 msgstr "{name} a changé depuis qu’il a été joint. Joignez-le de nouveau dans un nouveau chat."
+
+msgid "{name} changed since it was attached. Remove it to try again, or attach it again in a new chat."
+msgstr "{name} a changé depuis qu’il a été joint. Retirez-le pour réessayer, ou joignez-le de nouveau dans un nouveau chat."
 
 msgid "{name} CLI"
 msgstr "CLI {name}"
@@ -4533,6 +4542,9 @@ msgstr "Impossible de choisir un dossier. Utilisez Parcourir pour réessayer."
 msgid "Couldn't confirm that Cloud sync stopped. The update hasn't started. Try again."
 msgstr "Impossible de confirmer l’arrêt de la synchronisation dans le cloud. La mise à jour n’a pas commencé. Réessayez."
 
+msgid "Couldn't confirm that the chat reopened. Check Chat history before trying again."
+msgstr "Impossible de confirmer la réouverture de la discussion. Consultez l’historique des discussions avant de réessayer."
+
 msgid "Couldn't confirm the change to Start at login. Try again."
 msgstr "Impossible de confirmer la modification de Lancer à l’ouverture de session. Réessayez."
 
@@ -4631,6 +4643,12 @@ msgstr "Impossible de supprimer {skillName} : {detail}"
 
 msgid "Couldn't delete file: {0}"
 msgstr "Impossible de supprimer le fichier : {0}"
+
+msgid "Couldn't delete the chat because the agent service didn't start. Choose Cancel, then Retry in Chat history, and delete it again."
+msgstr "Impossible de supprimer la discussion, car le service d’agents n’a pas démarré. Choisissez Annuler, puis Réessayer dans l’historique des discussions, et supprimez-la à nouveau."
+
+msgid "Couldn't delete the chat. Try again."
+msgstr "Impossible de supprimer la discussion. Réessayez."
 
 msgid "Couldn’t delete this theme. Refresh and try again."
 msgstr "Impossible de supprimer ce thème. Actualisez la page et réessayez."
@@ -4993,6 +5011,12 @@ msgstr "Impossible de renommer {fileName}. Il est toujours enregistré sur cet a
 msgid "Couldn't rename {oldName} to {newName}."
 msgstr "Impossible de renommer {oldName} en {newName}."
 
+msgid "Couldn't reopen the chat. Close another chat or try again later."
+msgstr "Impossible de rouvrir la discussion. Fermez une autre discussion ou réessayez plus tard."
+
+msgid "Couldn't reopen the chat. Your draft was kept. Try again."
+msgstr "Impossible de rouvrir la discussion. Votre brouillon a été conservé. Réessayez."
+
 msgid "Couldn't reopen this brain on this computer. Close any other app or tool using it, then close this dialog again."
 msgstr "Impossible de rouvrir ce cerveau sur cet ordinateur. Fermez toute autre app ou tout autre outil qui l'utilise, puis fermez à nouveau cette boîte de dialogue."
 
@@ -5071,11 +5095,17 @@ msgstr "Impossible d’enregistrer une copie de {fileName} pour la joindre."
 msgid "Couldn't save a recovery copy"
 msgstr "Impossible d’enregistrer une copie de récupération"
 
+msgid "Couldn't save all of this chat's draft on this device. Copy anything you need to keep."
+msgstr "Impossible d’enregistrer tout le brouillon de cette discussion sur cet appareil. Copiez ce que vous souhaitez conserver."
+
 msgid "Couldn’t save changes. Try editing a color again."
 msgstr "Impossible d’enregistrer les modifications. Essayez à nouveau de modifier une couleur."
 
 msgid "Couldn't save the changes. Try again."
 msgstr "Les modifications n’ont pas pu être enregistrées. Réessayez."
+
+msgid "Couldn't save the draft for your new chat. Add it again in that chat."
+msgstr "Impossible d’enregistrer le brouillon de votre nouveau chat. Ajoutez-le de nouveau dans ce chat."
 
 msgid "Couldn't save the resolution for {path}."
 msgstr "Impossible d'enregistrer la résolution pour {path}."
@@ -13640,6 +13670,9 @@ msgstr "Ignorer cette étape de relecture la prochaine fois"
 
 msgid "Skip to content"
 msgstr "Aller au contenu"
+
+msgid "Skipped {path}. Attach the file again."
+msgstr "Le fichier {path} a été ignoré. Joignez-le à nouveau."
 
 msgid "Skipped downloading {0}."
 msgstr "Téléchargement de {0} ignoré."

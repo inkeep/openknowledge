@@ -17,7 +17,7 @@ import { useEffect, useEffectEvent, useSyncExternalStore } from 'react';
 import type { ChatLaunchRequest, ChatLaunchResult } from '@/lib/acp/chat-launch';
 import { clickStamp } from '@/lib/acp/chat-open-timing';
 import { type RestageFailure, restageAttachments } from '@/lib/acp/restage-attachments';
-import { attachmentPathLines } from '@/lib/acp/thread-attachment-paths';
+import { attachmentPathLines, attachmentSourceRoot } from '@/lib/acp/thread-attachment-paths';
 import type { AgentThreadClient } from '@/lib/acp/thread-client';
 import { threadInstallFailureCopy } from '@/lib/acp/thread-install-failure-copy';
 import { threadRefusalCopy } from '@/lib/acp/thread-refusal-copy';
@@ -41,11 +41,12 @@ export type FirstMessageProblem =
 
 export interface HeldFirstMessage {
   readonly message: FirstMessage;
-  readonly sending: boolean;
+  readonly sendingFrom: string | null;
   readonly problem: FirstMessageProblem | null;
   readonly uncertain: FirstMessageSendVia | null;
   readonly attemptFrom: number | null;
   readonly unconfirmedAtRoster: number | null;
+  readonly recovered?: true;
   readonly tooLargeVia: FirstMessageSendVia | null;
 }
 
@@ -90,12 +91,29 @@ export function attachmentKey(part: AttachmentPart): string {
 export function holdFirstMessage(threadId: string, message: FirstMessage): void {
   held.set(threadId, {
     message,
-    sending: false,
+    sendingFrom: null,
     problem: null,
     uncertain: null,
     attemptFrom: null,
     unconfirmedAtRoster: null,
     tooLargeVia: null,
+  });
+  notify();
+}
+
+export function moveUnsentFirstMessage(
+  from: string,
+  to: string,
+  attachments: readonly AttachmentPart[],
+): void {
+  const entry = held.get(from);
+  if (entry === undefined) return;
+  held.delete(from);
+  held.set(to, {
+    ...entry,
+    message: attachments.length === 0 ? entry.message : { ...entry.message, attachments },
+    recovered: true,
+    attemptFrom: null,
   });
   notify();
 }
@@ -114,10 +132,10 @@ export function heldFirstMessage(threadId: string): HeldFirstMessage | null {
 
 export function claimFirstMessageSend(threadId: string, attemptFrom: number): FirstMessage | null {
   const entry = held.get(threadId);
-  if (entry === undefined || entry.sending) return null;
+  if (entry === undefined || entry.sendingFrom !== null) return null;
   held.set(threadId, {
     ...entry,
-    sending: true,
+    sendingFrom: threadId,
     problem: null,
     unconfirmedAtRoster: null,
     attemptFrom: entry.uncertain === null ? attemptFrom : (entry.attemptFrom ?? attemptFrom),
@@ -126,15 +144,22 @@ export function claimFirstMessageSend(threadId: string, attemptFrom: number): Fi
   return entry.message;
 }
 
-export function settleFirstMessageSend(threadId: string, outcome: FirstMessageSendOutcome): void {
-  const entry = held.get(threadId);
-  if (entry === undefined) return;
+function sendOwner(from: string): [string, HeldFirstMessage] | undefined {
+  for (const owner of held) {
+    if (owner[1].sendingFrom === from) return owner;
+  }
+}
+
+export function settleFirstMessageSend(from: string, outcome: FirstMessageSendOutcome): void {
+  const owner = sendOwner(from);
+  if (owner === undefined) return;
+  const [threadId, entry] = owner;
   if (outcome.kind === 'sent') held.delete(threadId);
   else {
     const uncertain = outcome.kind === 'unconfirmed' ? outcome.via : entry.uncertain;
     held.set(threadId, {
       ...entry,
-      sending: false,
+      sendingFrom: null,
       problem: outcome.kind === 'refused' ? outcome.problem : null,
       uncertain,
       attemptFrom: uncertain === null ? null : entry.attemptFrom,
@@ -160,6 +185,7 @@ function inlineBytes(part: AttachmentPart) {
 }
 
 function sameFile(held: AttachmentPart, sent: AttachmentPart): boolean {
+  if (attachmentSourceRoot(held) !== attachmentSourceRoot(sent)) return false;
   if (attachmentKey(held) !== attachmentKey(sent)) return false;
   const heldBytes = inlineBytes(held);
   if (heldBytes === null) return true;
@@ -174,7 +200,11 @@ function sameFile(held: AttachmentPart, sent: AttachmentPart): boolean {
 function carries(event: UserMessageEvent, part: AttachmentPart): boolean {
   if (part.kind === 'project-file' && part.open === true) return true;
   if ((event.attachments ?? []).some((sent) => sameFile(part, sent))) return true;
-  return part.kind === 'path' && event.content.split('\n').includes(part.path);
+  return (
+    part.kind === 'path' &&
+    part.sourceRoot === undefined &&
+    event.content.split('\n').includes(part.path)
+  );
 }
 
 function echoes(event: UserMessageEvent, message: FirstMessage): boolean {
@@ -191,9 +221,9 @@ function echoes(event: UserMessageEvent, message: FirstMessage): boolean {
 
 export function heldFirstMessageFate(
   events: readonly ThreadEvent[],
-  entry: Pick<HeldFirstMessage, 'message' | 'attemptFrom'>,
+  entry: Pick<HeldFirstMessage, 'message' | 'attemptFrom' | 'recovered'>,
 ): FirstMessageFate {
-  const { fate } = firstMessageState(events);
+  const fate = entry.recovered ? 'unsent' : firstMessageState(events).fate;
   const { attemptFrom } = entry;
   if (fate !== 'unsent' || attemptFrom === null) return fate;
   const echoed = events.some(
@@ -246,6 +276,43 @@ function unsentOffer(
   return input.canPrompt && !input.composerBusy ? 'send' : 'wait';
 }
 
+interface RestageProblem {
+  readonly name: string | null;
+  readonly reason: RestageFailure;
+}
+
+export function restageFailureNeedsNewChat(problem: RestageProblem): boolean {
+  return (
+    problem.name !== null &&
+    (problem.reason === 'changed' ||
+      problem.reason === 'unreadable' ||
+      problem.reason === 'protected' ||
+      problem.reason === 'unsafe-path' ||
+      problem.reason === 'not-allowed')
+  );
+}
+
+export function restageFailureCopy(
+  problem: RestageProblem,
+  i18n: I18n,
+  where: 'in-input' | 'held' = 'held',
+): string {
+  if (problem.name === null || !restageFailureNeedsNewChat(problem))
+    return i18n._(msg`Attachments could not be prepared. Try again.`);
+  const name = escapeNameForDisplay(problem.name);
+  if (where === 'in-input')
+    return problem.reason === 'changed'
+      ? i18n._(
+          msg`${name} changed since it was attached. Remove it to try again, or attach it again in a new chat.`,
+        )
+      : i18n._(
+          msg`${name} can't be copied to a new chat. Remove it to try again, or attach it again in a new chat.`,
+        );
+  if (problem.reason === 'changed')
+    return i18n._(msg`${name} changed since it was attached. Attach it again in a new chat.`);
+  return i18n._(msg`${name} can't be copied to a new chat. Attach it again in a new chat.`);
+}
+
 function problemCopy(
   problem: FirstMessageProblem,
   uncertain: FirstMessageSendVia | null,
@@ -257,20 +324,8 @@ function problemCopy(
       return problem.reason === null
         ? i18n._(msg`Your message couldn't be sent. Try again, or start a new chat.`)
         : threadRefusalCopy(problem.reason, agentName);
-    case 'files': {
-      const name = problem.name === null ? null : escapeNameForDisplay(problem.name);
-      if (name !== null && problem.reason === 'changed')
-        return i18n._(msg`${name} changed since it was attached. Attach it again in a new chat.`);
-      if (
-        name !== null &&
-        (problem.reason === 'unreadable' ||
-          problem.reason === 'protected' ||
-          problem.reason === 'unsafe-path' ||
-          problem.reason === 'not-allowed')
-      )
-        return i18n._(msg`${name} can't be copied to a new chat. Attach it again in a new chat.`);
-      return i18n._(msg`Attachments could not be prepared. Try again.`);
-    }
+    case 'files':
+      return restageFailureCopy(problem, i18n);
     case 'not-sent':
       return uncertain === 'new-chat'
         ? i18n._(
@@ -356,7 +411,14 @@ export function firstMessageView(
   return {
     held,
     fate,
-    unsent: { message: held.message, sending: held.sending, offer, headline, note, problem },
+    unsent: {
+      message: held.message,
+      sending: held.sendingFrom !== null,
+      offer,
+      headline,
+      note,
+      problem,
+    },
     announcement,
   };
 }
@@ -470,7 +532,7 @@ export function sendHeldFirstMessageInNewChat(
   const bridge = window.okDesktop?.chatAttachments;
   const separator = window.okDesktop?.platform === 'win32' ? '\\' : '/';
   const release = (draftId: string): Promise<unknown> =>
-    bridge === undefined
+    scope.aborted || bridge === undefined
       ? Promise.resolve()
       : bridge.dispatch({ kind: 'discard', draftId }).catch(() => null);
   void restageAttachments(message.attachments, info.attachmentDraftId, bridge, separator).then(
@@ -482,7 +544,8 @@ export function sendHeldFirstMessageInNewChat(
         });
         return;
       }
-      if (scope.aborted || !isFirstMessageHeld(threadId)) {
+      const stillWanted = () => !scope.aborted && sendOwner(threadId) !== undefined;
+      if (!stillWanted()) {
         if (prepared.kind === 'restaged') await release(prepared.attachmentDraftId);
         return;
       }
@@ -495,7 +558,7 @@ export function sendHeldFirstMessageInNewChat(
         titleHint: message.shownAs ?? null,
         ...(prepared.attachments === undefined ? {} : { attachments: prepared.attachments }),
         ...(prepared.kind === 'restaged' ? { attachmentDraftId: prepared.attachmentDraftId } : {}),
-        stillWanted: () => !scope.aborted && isFirstMessageHeld(threadId),
+        stillWanted,
         toastOnFailure: false,
       });
       if (launched.kind !== 'started' && prepared.kind === 'restaged')

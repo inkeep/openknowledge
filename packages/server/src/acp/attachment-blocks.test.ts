@@ -1,3 +1,4 @@
+import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { PromptCapabilities } from '@agentclientprotocol/sdk';
 import type { AttachmentPart } from '@inkeep/openknowledge-core/acp/thread-protocol';
@@ -632,6 +633,50 @@ describe('path attachment delivery', () => {
 });
 
 describe('accepted attachment markers', () => {
+  test.each([true, false])(
+    'only current folder picks reach the prompt with image support %s',
+    async (image) => {
+      const path = {
+        kind: 'path',
+        path: 'empty.md',
+        name: 'empty.md',
+        attachmentKind: 'file',
+        sizeBytes: 0,
+      } as const;
+      const photo = {
+        kind: 'image',
+        path: 'photo.png',
+        name: 'photo.png',
+        data: 'AAAA',
+        mimeType: 'image/png',
+      } as const;
+      const stale = [
+        { ...path, sourceRoot: '/A' },
+        { ...photo, sourceRoot: '/A' },
+      ];
+      const deps = { attachmentSources: 'project', contentDir: '/B' } as const;
+      expect(await buildPromptBlocks('inspect', stale, { image }, rejectingResolver, deps)).toEqual(
+        {
+          blocks: [{ type: 'text', text: 'inspect' }],
+          dropped: [
+            { part: stale[0], reason: 'path-refused', refusedPath: resolve('/A', 'empty.md') },
+            { part: stale[1], reason: 'path-refused', refusedPath: resolve('/A', 'photo.png') },
+          ],
+        },
+      );
+      const fresh = stale.map((part) => ({ ...part, sourceRoot: '/B' }));
+      expect(await buildPromptBlocks('inspect', fresh, { image }, rejectingResolver, deps)).toEqual(
+        {
+          blocks: [
+            { type: 'text', text: 'empty.md photo.png\n\ninspect' },
+            ...(image ? [{ type: 'image', data: 'AAAA', mimeType: 'image/png' }] : []),
+          ],
+          dropped: [],
+        },
+      );
+    },
+  );
+
   test.each(['assets/screenshot.png', '/Downloads/screenshot #1.png'])(
     'images carry their original path %s with inline bytes',
     async (path) => {

@@ -938,6 +938,7 @@ export function cloudFolderRestartAction(
 
 export interface CloudFolderStateEvent {
   readonly projectUrl: string;
+  readonly bindingRetained?: true;
   readonly state: CloudFolderState | null;
 }
 
@@ -3821,6 +3822,7 @@ export interface OkDesktopBridge {
   };
 
   agents?: {
+    onStopped?(listener: () => void): () => void;
     endpoint(): Promise<OkAgentHostAnswer>;
     catalog(): Promise<AcpCatalogSuccess | null>;
   };

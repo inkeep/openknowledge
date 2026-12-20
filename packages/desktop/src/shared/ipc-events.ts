@@ -51,6 +51,7 @@ export interface EventChannels {
   'ok:sidebar:expand-all': { payload: undefined };
   'ok:sidebar:collapse-all': { payload: undefined };
 
+  'ok:agents:stopped': { payload: undefined };
   'ok:cloud:folder-state': { payload: CloudFolderStateEvent };
   'ok:cloud:folder-branch-request': { payload: CloudFolderBranchRequest };
   'ok:cloud:asset-status': { payload: CloudAssetStatusEvent };

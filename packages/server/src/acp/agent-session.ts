@@ -215,6 +215,7 @@ export function isAuthRequiredError(err: unknown): boolean {
 export class AgentSession {
   readonly child: ChildProcess;
   readonly terminals: AcpTerminalSet;
+  private readonly pluginReleases = new Set<() => Promise<void>>();
   private connection: ClientConnection | null = null;
   private initialized: InitializeResponse | null = null;
   private openSessionId: string | null = null;
@@ -507,6 +508,10 @@ export class AgentSession {
     return { conn, sessionId };
   }
 
+  releasePluginOnStop(release: () => Promise<void>): void {
+    this.pluginReleases.add(release);
+  }
+
   async stop(opts: AgentStopOptions): Promise<boolean> {
     try {
       this.connection?.close();
@@ -517,6 +522,10 @@ export class AgentSession {
       termination,
       opts.terminalCleanup === 'awaited' ? cleanup : undefined,
     ]);
+    if (dead) {
+      await Promise.all(Array.from(this.pluginReleases, (release) => release()));
+      this.pluginReleases.clear();
+    }
     return dead;
   }
 }

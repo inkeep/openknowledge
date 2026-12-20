@@ -383,6 +383,9 @@ msgstr "{agentName} تیار ہے"
 msgid "{agentName} is starting over. Try again once it's ready."
 msgstr "{agentName} نئے سرے سے شروع ہو رہا ہے۔ تیار ہونے پر دوبارہ کوشش کریں۔"
 
+msgid "{agentName} is unavailable. Copy your draft into a new chat with another agent."
+msgstr "{agentName} دستیاب نہیں ہے۔ اپنا مسودہ کسی دوسرے ایجنٹ کے ساتھ نئی چیٹ میں کاپی کریں۔"
+
 msgid "{agentName} isn't ready for messages yet."
 msgstr "{agentName} ابھی پیغامات کے لیے تیار نہیں ہے۔"
 
@@ -1016,11 +1019,17 @@ msgstr "{name} اب بھی یہ صفحہ کھول سکتے ہیں، کیونکہ
 msgid "{name} can't be copied to a new chat. Attach it again in a new chat."
 msgstr "{name} کو نئی چیٹ میں کاپی نہیں کیا جا سکتا۔ اسے نئی چیٹ میں دوبارہ منسلک کریں۔"
 
+msgid "{name} can't be copied to a new chat. Remove it to try again, or attach it again in a new chat."
+msgstr "{name} کو نئی چیٹ میں کاپی نہیں کیا جا سکتا۔ دوبارہ کوشش کرنے کے لیے اسے ہٹائیں، یا اسے نئی چیٹ میں دوبارہ منسلک کریں۔"
+
 msgid "{name} can't take your writing, so it can't be moved there. Download it, or discard it from the brain that couldn't be set up."
 msgstr "{name} آپ کی تحریر نہیں لے سکتا، اس لیے اسے وہاں منتقل نہیں کیا جا سکتا۔ اسے ڈاؤن لوڈ کریں، یا اس دماغ سے رد کریں جو سیٹ اپ نہیں ہو سکا۔"
 
 msgid "{name} changed since it was attached. Attach it again in a new chat."
 msgstr "منسلک کیے جانے کے بعد سے {name} بدل گیا ہے۔ اسے نئی چیٹ میں دوبارہ منسلک کریں۔"
+
+msgid "{name} changed since it was attached. Remove it to try again, or attach it again in a new chat."
+msgstr "منسلک کیے جانے کے بعد سے {name} بدل گیا ہے۔ دوبارہ کوشش کرنے کے لیے اسے ہٹائیں، یا اسے نئی چیٹ میں دوبارہ منسلک کریں۔"
 
 msgid "{name} CLI"
 msgstr "{name} CLI"
@@ -4533,6 +4542,9 @@ msgstr "فولڈر نہیں چنا جا سکا۔ دوبارہ کوشش کرنے 
 msgid "Couldn't confirm that Cloud sync stopped. The update hasn't started. Try again."
 msgstr "تصدیق نہیں ہو سکی کہ کلاؤڈ مطابقت پذیری رک گئی ہے۔ اپ ڈیٹ شروع نہیں ہوئی۔ دوبارہ کوشش کریں۔"
 
+msgid "Couldn't confirm that the chat reopened. Check Chat history before trying again."
+msgstr "اس بات کی تصدیق نہیں ہو سکی کہ چیٹ دوبارہ کھل گئی ہے۔ دوبارہ کوشش کرنے سے پہلے چیٹ کی سرگزشت دیکھیں۔"
+
 msgid "Couldn't confirm the change to Start at login. Try again."
 msgstr "لاگ ان پر شروع کریں میں تبدیلی کی تصدیق نہیں ہو سکی۔ دوبارہ کوشش کریں۔"
 
@@ -4631,6 +4643,12 @@ msgstr "{skillName} حذف نہیں ہو سکی: {detail}"
 
 msgid "Couldn't delete file: {0}"
 msgstr "فائل حذف نہیں کی جا سکی: {0}"
+
+msgid "Couldn't delete the chat because the agent service didn't start. Choose Cancel, then Retry in Chat history, and delete it again."
+msgstr "چیٹ حذف نہیں ہو سکی کیونکہ ایجنٹ سروس شروع نہیں ہوئی۔ \"منسوخ کریں\" منتخب کریں، پھر چیٹ کی سرگزشت میں \"دوبارہ کوشش کریں\" منتخب کریں، اور اسے دوبارہ حذف کریں۔"
+
+msgid "Couldn't delete the chat. Try again."
+msgstr "چیٹ حذف نہیں ہو سکی۔ دوبارہ کوشش کریں۔"
 
 msgid "Couldn’t delete this theme. Refresh and try again."
 msgstr "یہ تھیم حذف نہیں کی جا سکی۔ تازہ کر کے دوبارہ کوشش کریں۔"
@@ -4993,6 +5011,12 @@ msgstr "{fileName} کا نام نہیں بدلا جا سکا۔ یہ اب بھی 
 msgid "Couldn't rename {oldName} to {newName}."
 msgstr "{oldName} کا نام بدل کر {newName} نہیں رکھا جا سکا۔"
 
+msgid "Couldn't reopen the chat. Close another chat or try again later."
+msgstr "چیٹ دوبارہ نہیں کھل سکی۔ کوئی دوسری چیٹ بند کریں یا بعد میں دوبارہ کوشش کریں۔"
+
+msgid "Couldn't reopen the chat. Your draft was kept. Try again."
+msgstr "چیٹ دوبارہ نہیں کھل سکی۔ آپ کا مسودہ محفوظ ہے۔ دوبارہ کوشش کریں۔"
+
 msgid "Couldn't reopen this brain on this computer. Close any other app or tool using it, then close this dialog again."
 msgstr "یہ دماغ اس کمپیوٹر پر دوبارہ نہیں کھل سکا۔ اسے استعمال کرنے والی کوئی بھی دوسری ایپ یا ٹول بند کریں، پھر یہ ڈائیلاگ دوبارہ بند کریں۔"
 
@@ -5071,11 +5095,17 @@ msgstr "منسلک کرنے کے لیے {fileName} کی کاپی محفوظ نہ
 msgid "Couldn't save a recovery copy"
 msgstr "بحالی کی کاپی محفوظ نہیں ہو سکی"
 
+msgid "Couldn't save all of this chat's draft on this device. Copy anything you need to keep."
+msgstr "اس چیٹ کا پورا مسودہ اس آلے پر محفوظ نہیں ہو سکا۔ جو کچھ رکھنا ہو اسے کاپی کر لیں۔"
+
 msgid "Couldn’t save changes. Try editing a color again."
 msgstr "تبدیلیاں محفوظ نہیں ہو سکیں۔ کسی رنگ میں دوبارہ ترمیم کر کے دیکھیں۔"
 
 msgid "Couldn't save the changes. Try again."
 msgstr "تبدیلیاں محفوظ نہیں ہو سکیں۔ دوبارہ کوشش کریں۔"
+
+msgid "Couldn't save the draft for your new chat. Add it again in that chat."
+msgstr "آپ کی نئی چیٹ کا مسودہ محفوظ نہیں ہو سکا۔ اسے اسی چیٹ میں دوبارہ شامل کریں۔"
 
 msgid "Couldn't save the resolution for {path}."
 msgstr "{path} کا حل محفوظ نہیں ہو سکا۔"
@@ -13640,6 +13670,9 @@ msgstr "اگلی بار جائزے کا یہ مرحلہ چھوڑ دیں"
 
 msgid "Skip to content"
 msgstr "مواد پر جائیں"
+
+msgid "Skipped {path}. Attach the file again."
+msgstr "{path} کو چھوڑ دیا گیا۔ فائل دوبارہ منسلک کریں۔"
 
 msgid "Skipped downloading {0}."
 msgstr "{0} کا ڈاؤن لوڈ چھوڑ دیا گیا۔"

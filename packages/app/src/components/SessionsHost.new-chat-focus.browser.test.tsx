@@ -1,6 +1,6 @@
 import type { ThreadInfo } from '@inkeep/openknowledge-core/acp/thread-protocol';
 import { act, cleanup, screen, waitFor } from '@testing-library/react';
-import { useEffect, useState } from 'react';
+import { use, useEffect, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { TooltipProvider } from '@/components/ui/tooltip';
@@ -17,25 +17,39 @@ function holdComposers(): void {
   releaseComposers = held.resolve;
 }
 
+const CODEX = { source: 'registry', id: 'codex-acp', name: 'Codex' } as const;
+
 vi.doMock('@/components/acp/ThreadView', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/components/acp/ThreadView')>();
+  const { ThreadAgentChoiceContext } = await import('./acp/AgentChoiceSub');
   return {
     ...actual,
     ThreadView: ({ info }: { info: ThreadInfo }) => {
+      const choice = use(ThreadAgentChoiceContext);
       const [mounted, setMounted] = useState(false);
       useEffect(() => {
         void composersMounted.then(() => setMounted(true));
       }, []);
       return mounted ? (
-        // biome-ignore lint/a11y/useSemanticElements: stands in for the rich text composer
-        <div
-          contentEditable
-          suppressContentEditableWarning
-          role="textbox"
-          tabIndex={0}
-          aria-label={`Composer ${info.threadId}`}
-          data-testid="agent-thread-composer"
-        />
+        <>
+          {/* biome-ignore lint/a11y/useSemanticElements: stands in for the rich text composer */}
+          <div
+            contentEditable
+            suppressContentEditableWarning
+            role="textbox"
+            tabIndex={0}
+            aria-label={`Composer ${info.threadId}`}
+            data-testid="agent-thread-composer"
+          />
+          <button
+            type="button"
+            tabIndex={-1}
+            data-switching={String(choice?.switchingThreads.has(info.threadId) === true)}
+            onClick={() => choice?.onSwitch(info.threadId, CODEX)}
+          >
+            Move {info.threadId} to Codex
+          </button>
+        </>
       ) : null;
     },
   };
@@ -455,4 +469,53 @@ describe('SessionsHost: a chat opened from the new chat button', () => {
       await waitFor(() => expect(composer.element()).toHaveFocus());
     },
   );
+});
+
+describe('SessionsHost: a chat moved to another agent', () => {
+  beforeEach(() => {
+    sentFrames = [];
+    localStorage.clear();
+    holdComposers();
+    globalThis.WebSocket = FakeThreadSocket as unknown as typeof WebSocket;
+    getAgentThreadClient().setUrl('ws://new-chat-focus.test/collab/thread');
+  });
+
+  afterEach(() => {
+    releaseComposers();
+    cleanup();
+    getAgentThreadClient().setUrl(null);
+    globalThis.WebSocket = realWebSocket;
+  });
+
+  test('keeps the chat open when the new chat is closed while it starts', async () => {
+    await openPanelWithOneChat();
+    releaseComposers();
+    const move = screen.getByRole('button', { name: 'Move first-chat to Codex' });
+
+    const before = sentFrames.length;
+    await userEvent.click(move);
+    await waitFor(() => expect(move.dataset.switching).toBe('true'));
+    await waitFor(() =>
+      expect(sentFrames.slice(before).some((frame) => frame.op === 'create')).toBe(true),
+    );
+    const create = sentFrames.slice(before).find((frame) => frame.op === 'create');
+    act(() => {
+      const client = getAgentThreadClient();
+      client.receiveServerFrame(
+        JSON.stringify({
+          op: 'created',
+          reqId: create?.reqId,
+          info: { ...liveChat('moved-chat', 2), agent: CODEX },
+        }),
+      );
+      client.closeThread('moved-chat');
+    });
+
+    await waitFor(() =>
+      expect(move.isConnected ? move.dataset.switching : 'closed').not.toBe('true'),
+    );
+    expect(sentFrames).toContainEqual({ op: 'close', threadId: 'moved-chat' });
+    expect(sentFrames).not.toContainEqual({ op: 'close', threadId: 'first-chat' });
+    expect(screen.getByRole('textbox', { name: 'Composer first-chat' })).toBeDefined();
+  });
 });

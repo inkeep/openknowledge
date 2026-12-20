@@ -91,6 +91,7 @@ export interface DesktopCloudHost {
   setBound(bound: boolean, overrides?: Partial<CloudFolderState>): void;
   setAgent(status: BackgroundHostStatus): void;
   holdAgentStatusReads(): () => Promise<void>;
+  holdFolderStateReads(): () => Promise<void>;
   stick(stuck: readonly CloudFolderStuckDoc[]): void;
   failFolderStateReads(error: Error): void;
   failRetries(error: Error): void;
@@ -202,6 +203,8 @@ export function installDesktopCloudHost(options: DesktopCloudHostOptions): Deskt
   let seeded: readonly CloudAssetStatusEntry[] = [];
   let stuck: readonly CloudFolderStuckDoc[] = [];
   let folderStateFailure: Error | null = null;
+  let folderReadGate: Promise<void> | null = null;
+  const folderReads: Promise<unknown>[] = [];
   let retryFailure: Error | null = null;
   let removeAnswer: CloudAssetRemoveResult = { ok: true };
   let revealAnswer: CloudAssetRevealResult = { ok: true };
@@ -260,11 +263,17 @@ export function installDesktopCloudHost(options: DesktopCloudHostOptions): Deskt
         },
       },
       cloud: {
-        getFolderState: async ({ projectUrl }: { projectUrl: string }) => {
-          if (folderStateFailure !== null) throw folderStateFailure;
-          return bound && projectUrl === brainUrl
-            ? boundFolderState(brainUrl, stuck, boundOverrides)
-            : null;
+        getFolderState: ({ projectUrl }: { projectUrl: string }) => {
+          const answer = () => {
+            if (folderStateFailure !== null) throw folderStateFailure;
+            return bound && projectUrl === brainUrl
+              ? boundFolderState(brainUrl, stuck, boundOverrides)
+              : null;
+          };
+          const gate = folderReadGate;
+          const read = gate === null ? (async () => answer())() : gate.then(answer);
+          folderReads.push(read);
+          return read;
         },
         onFolderState: (listener: (event: CloudFolderStateEvent) => void) => {
           folderStateListeners.add(listener);
@@ -405,6 +414,15 @@ export function installDesktopCloudHost(options: DesktopCloudHostOptions): Deskt
         agentReadGate = null;
         release();
         await Promise.allSettled(agentReads);
+      };
+    },
+    holdFolderStateReads() {
+      const { promise, resolve: release } = Promise.withResolvers<void>();
+      folderReadGate = promise;
+      return async () => {
+        folderReadGate = null;
+        release();
+        await Promise.allSettled(folderReads);
       };
     },
     stick(docs) {

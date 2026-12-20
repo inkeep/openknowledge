@@ -1,5 +1,10 @@
 import { type ReactNode, useEffect, useLayoutEffect, useState } from 'react';
-import { getBrainScope, markBrainScopeLeaving, switchBrainScope } from '@/lib/brain-scope';
+import {
+  clearBrainScopeLeaving,
+  getBrainScope,
+  markBrainScopeLeaving,
+  switchBrainScope,
+} from '@/lib/brain-scope';
 
 export function BrainScopeBoundary({
   brainPath,
@@ -18,7 +23,8 @@ export function BrainScopeBoundary({
   const current = mounted === brainPath;
 
   useLayoutEffect(() => {
-    if (!current) markBrainScopeLeaving();
+    if (current) clearBrainScopeLeaving();
+    else markBrainScopeLeaving();
   }, [current]);
 
   useEffect(() => {

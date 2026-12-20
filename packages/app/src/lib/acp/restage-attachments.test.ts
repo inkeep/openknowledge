@@ -4,6 +4,7 @@ import type {
   ChatAttachmentResult,
 } from '@inkeep/openknowledge-core/desktop-bridge';
 import { describe, expect, test } from 'vitest';
+import { getBrainScope, switchBrainScope } from '@/lib/brain-scope';
 import { restageAttachments } from './restage-attachments';
 
 const digest = 'a'.repeat(64);
@@ -45,6 +46,24 @@ function desktop(request: ChatAttachmentRequest): ChatAttachmentResult {
 }
 
 describe('restageAttachments', () => {
+  test.for(['create', 'stage-path'])(
+    'leaving the brain during %s stops later paths reaching the next brain',
+    async (step) => {
+      const files = bridge((request) => {
+        if (request.kind === step) switchBrainScope(getBrainScope());
+        return desktop(request);
+      });
+      const later = { ...staged, path: '/drafts/old-draft/copy/later.pdf', name: 'later.pdf' };
+
+      const result = await restageAttachments([staged, later], 'old-draft', files, '/');
+
+      expect(files.requests.map((request) => request.kind)).toEqual(
+        step === 'create' ? ['create'] : ['create', 'stage-path'],
+      );
+      expect(result.kind).toBe('failed');
+    },
+  );
+
   test("copies files staged in the failed chat's folder into a new draft and keeps the rest as they are", async () => {
     const files = bridge(desktop);
 
@@ -98,6 +117,7 @@ describe('restageAttachments', () => {
       kind: 'failed',
       name: 'receipt.pdf',
       reason: 'unreadable',
+      part: staged,
     });
     expect(files.requests.at(-1)).toEqual({ kind: 'discard', draftId: 'new-draft' });
   });
@@ -119,6 +139,7 @@ describe('restageAttachments', () => {
       kind: 'failed',
       name: 'receipt.pdf',
       reason: 'changed',
+      part: staged,
     });
     expect(files.requests.at(-1)).toEqual({ kind: 'discard', draftId: 'new-draft' });
   });
