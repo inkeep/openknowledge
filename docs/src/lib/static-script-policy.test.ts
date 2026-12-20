@@ -53,4 +53,21 @@ describe('the build script policy manifest', () => {
       prerenderedScriptManifest({ '/docs/preview': immutable }, () => ({ html }), true),
     ).toThrow(/srcdoc requires isolation/);
   });
+
+  it('accepts chunked inline flight payloads up to 200 hashes and rejects documents above that cap', () => {
+    const buildHtml = (count: number) =>
+      `<script src="/vc-ap-9f09/_next/static/chunks/a.js"></script>${Array.from(
+        { length: count },
+        (_, i) => `<script>self.__next_f.push([1,"chunk-${i}"]);</script>`,
+      ).join('')}`;
+    const manifest = prerenderedScriptManifest({ '/docs/errors': immutable }, () => ({
+      html: buildHtml(200),
+    }));
+    expect(manifest.routes['/docs/errors']).toHaveLength(200);
+    expect(() =>
+      prerenderedScriptManifest({ '/docs/errors': immutable }, () => ({
+        html: buildHtml(201),
+      })),
+    ).toThrow(/Unexpected script policy shape/);
+  });
 });

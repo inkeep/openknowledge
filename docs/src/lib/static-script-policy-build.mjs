@@ -4,6 +4,7 @@ import { createRequire } from 'node:module';
 import { dirname, join, posix, relative, resolve, sep } from 'node:path';
 
 const manifestName = 'static-script-policy.generated.json';
+const maxInlineScriptHashes = 200;
 const appRequire = createRequire(import.meta.url);
 const assetPrefix = /^((?:\/vc-ap-[a-z0-9]+)?\/_next\/static\/)/;
 const htmlTypes = new Set(['application/json', 'application/ld+json']);
@@ -38,7 +39,7 @@ function extractScriptSources(html, path, requireEnforceable) {
       hashes.add(`'sha256-${createHash('sha256').update(content).digest('base64')}'`);
     }
   }
-  if (!assets.size || !hashes.size || hashes.size > 64) {
+  if (!assets.size || !hashes.size || hashes.size > maxInlineScriptHashes) {
     throw new Error(`Unexpected script policy shape in prerendered document ${path}`);
   }
   return { assets, hashes: [...hashes] };

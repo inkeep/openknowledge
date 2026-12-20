@@ -66,3 +66,26 @@ test('an unusable hosted manifest is visible and fails closed in enforcement mod
   expect(response.get('Content-Security-Policy')).toContain("script-src 'none'");
   expect(error).toHaveBeenCalledOnce();
 });
+
+test('enforces all 200 distinct hashes of a maximal flight manifest within a 12 KiB CSP byte budget', async () => {
+  const scripts = Array.from({ length: 200 }, (_, i) => `self.__next_f.push([1,"chunk-${i}"]);`);
+  const expected = scripts.map(
+    (script) => `'sha256-${createHash('sha256').update(script).digest('base64')}'`,
+  );
+  const html = `<script src="/vc-ap-123abc/_next/static/a.js"></script>${scripts
+    .map((script) => `<script>${script}</script>`)
+    .join('')}`;
+  vi.mocked(readFileSync).mockReturnValue(
+    JSON.stringify({
+      ...prerenderedScriptManifest({ '/docs/errors': { initialRevalidateSeconds: false } }, () => ({
+        html,
+      })),
+      deploymentHosts: [knownHost],
+      mode: 'enforce',
+    }),
+  );
+  const response = await responseFor(knownHost, '/docs/errors');
+  const policy = response.get('Content-Security-Policy') ?? '';
+  expect(new Set(policy.match(/'sha256-[A-Za-z0-9+/]{43}='/g))).toEqual(new Set(expected));
+  expect(Buffer.byteLength(policy, 'utf8')).toBeLessThan(12288);
+});

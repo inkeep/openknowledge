@@ -10,7 +10,7 @@ const manifestSchema = z.object({
       z
         .array(z.string().regex(/^'sha256-[A-Za-z0-9+/]{43}='$/))
         .min(1)
-        .max(64),
+        .max(200),
     )
     .refine((routes) => Object.keys(routes).length > 0),
   mode: z.enum(['report-only', 'enforce']),

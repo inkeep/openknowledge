@@ -32,6 +32,7 @@ const nextConfig: NextConfig = {
     OK_DOCS_BUILD_PROFILE: isolated ?? '',
   },
   reactStrictMode: true,
+  agentRules: false,
   poweredByHeader: false,
   reactCompiler: {
     panicThreshold: 'all_errors',
@@ -40,6 +41,7 @@ const nextConfig: NextConfig = {
     root: fileURLToPath(new URL('..', import.meta.url)),
   },
   experimental: {
+    agentUpgrade: false,
     // UPSTREAM(vercel/next.js#99579): Vercel restores the previous build's .next/cache into every build and a failed build never replaces it, so a Turbopack cache that runs next build out of memory fails every later build.
     turbopackFileSystemCacheForBuild: false,
   },
