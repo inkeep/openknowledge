@@ -45,6 +45,7 @@ export interface HelperBundleStart {
   readonly cloudOrigin?: string | null | undefined;
   readonly logPath?: string;
   readonly startId?: string;
+  readonly launchRequestId?: string | undefined;
 }
 
 export function helperBundleStartArgs(start: HelperBundleStart): string[] {
@@ -71,5 +72,6 @@ export function helperBundleStartArgs(start: HelperBundleStart): string[] {
     '--trigger',
     start.trigger,
     ...(start.startId === undefined ? [] : ['--start-id', start.startId]),
+    ...(start.launchRequestId === undefined ? [] : ['--launch-request-id', start.launchRequestId]),
   ];
 }

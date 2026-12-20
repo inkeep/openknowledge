@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { z } from 'zod';
 import { CLOUD_MCP_PATH } from '../../constants/cloud.ts';
 import { currentDesktopProduct } from '../../constants/product.ts';
+import { RequestIdSchema } from '../../resource-ids.ts';
 import { atomicWriteFileSync } from '../../util/atomic-yaml-write.ts';
 import { readRunFileJson, trustedRunFile } from '../gateway/discovery.ts';
 import { ensurePrivateRunDir } from '../gateway/token.ts';
@@ -64,6 +65,7 @@ const LaunchRequestSchema = z.object({
   trigger: z.enum(HOST_TRIGGERS),
   requestedAt: z.string(),
   by: z.enum(USER_START_SOURCES).optional(),
+  id: RequestIdSchema.optional(),
 });
 
 export type LaunchRequest = z.infer<typeof LaunchRequestSchema>;
@@ -107,16 +109,25 @@ function message(error: unknown): string {
 
 export function writeLaunchRequest(
   paths: Pick<BackgroundHostPaths, 'home' | 'runDir' | 'launchRequestPath'>,
-  request: { readonly trigger: HostTrigger; readonly by?: UserStartSource },
+  request: Readonly<Omit<LaunchRequest, 'requestedAt'>>,
   now: Date = new Date(),
 ): LaunchRequest {
   const written: LaunchRequest = {
     trigger: request.trigger,
     requestedAt: now.toISOString(),
     ...(request.by ? { by: request.by } : {}),
+    ...(request.id === undefined ? {} : { id: request.id }),
   };
   writePrivate(paths, paths.launchRequestPath, written);
   return written;
+}
+
+export function matchesPendingAppLaunch(
+  paths: Pick<BackgroundHostPaths, 'home' | 'launchRequestPath'>,
+  id: string,
+): boolean {
+  const request = readTrusted(paths.home, paths.launchRequestPath, LaunchRequestSchema);
+  return request?.trigger === 'app' && request.id === id;
 }
 
 const ZONED_TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;

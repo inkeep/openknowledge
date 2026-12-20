@@ -32,6 +32,7 @@ import {
   DELETE_LOCAL_BRAIN_REQUEST,
   type DrainParams,
   GatewayConflictError,
+  type GatewayDiscovery,
   type GatewayExpectation,
   type GatewayIdentity,
   type GatewayOwnerFailure,
@@ -211,6 +212,7 @@ export interface BackgroundHostClient {
   readonly stagingBase: string;
   readonly frontDoor: ReturnType<typeof createRemoteAccountAuth>;
   activeService(): GatewayIdentity['service'] | undefined;
+  activeTrayHost(): Pick<GatewayDiscovery, 'pid' | 'startedAt'> | null;
   gatewayExpectation(): GatewayExpectation | undefined;
   status(): BackgroundHostStatus;
   onStatus(listener: (status: BackgroundHostStatus) => void): () => void;
@@ -288,6 +290,7 @@ export function createGatewayEventReader(
 }
 
 export function createBackgroundHostClient(deps: BackgroundHostClientDeps): BackgroundHostClient {
+  const trayHosts = new WeakMap<ControlClient, Pick<GatewayDiscovery, 'pid' | 'startedAt'>>();
   let expectation = deps.expectation;
   let control: ControlClient | null = null;
   let connecting: Promise<ControlClient | null> | null = null;
@@ -844,8 +847,8 @@ export function createBackgroundHostClient(deps: BackgroundHostClientDeps): Back
     connecting ??= (async () => {
       const heldBefore = heldLaunch;
       heldLaunch = null;
-      const inspect = () =>
-        inspectGatewayOwner(deps.paths, {
+      const inspect = async () => {
+        const owner = await inspectGatewayOwner(deps.paths, {
           client: 'app',
           version: deps.version,
           lock: gatewayLock,
@@ -853,6 +856,12 @@ export function createBackgroundHostClient(deps: BackgroundHostClientDeps): Back
           allowOlderProtocolForDrain:
             deps.replaceOtherVersion === true && replacement !== 'cancelled',
         });
+        if (owner.kind === 'owner') {
+          const { pid, startedAt } = owner.discovery;
+          trayHosts.set(owner.control, { pid, startedAt });
+        }
+        return owner;
+      };
       const owner = attached ? { kind: 'owner' as const, control: attached } : await inspect();
       ownerStopping = owner.kind === 'stopping';
       const replacementControl =
@@ -1196,6 +1205,10 @@ export function createBackgroundHostClient(deps: BackgroundHostClientDeps): Back
     stagingBase,
     frontDoor,
     activeService: () => (status === 'running' ? control?.hello.service : undefined),
+    activeTrayHost: () => {
+      if (status !== 'running' || control === null) return null;
+      return trayHosts.get(control) ?? null;
+    },
     gatewayExpectation: () => expectation,
     status: () => status,
     onStatus(listener) {

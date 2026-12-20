@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import {
   chmodSync,
@@ -182,6 +183,27 @@ test('rotate-token replaces the gateway token and prints the new one, so the old
   expect(text.out).toBe(
     `The token for agents that connect by URL was replaced. Agents connected by URL need the new token: ${readGatewayToken(hostHome.paths.tokenPath)}\n`,
   );
+}, 60_000);
+
+test('a background process whose app request was withdrawn exits, says why and leaves no files behind', async () => {
+  const withdrawn = startHostProcess(hostHome, [
+    '--host-kind',
+    'app',
+    '--trigger',
+    'app',
+    '--launch-request-id',
+    randomUUID(),
+  ]);
+  hosts.push(withdrawn);
+  let said = '';
+  withdrawn.child.stderr?.on('data', (chunk) => {
+    said += String(chunk);
+  });
+  await once(withdrawn.child, 'close');
+  expect(withdrawn.child.exitCode, said).toBe(0);
+  expect(said).toContain('the app request for it was withdrawn or could not be read');
+  expect(existsSync(hostHome.paths.runDir)).toBe(false);
+  expect(existsSync(hostHome.paths.logPath)).toBe(false);
 }, 60_000);
 
 test('rotate-token with nothing running starts the background process and answers with the token it holds', async () => {

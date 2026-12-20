@@ -57,8 +57,9 @@ test('the packaged macOS app asks the app launcher for a new instance of its ser
   const made = launch(true);
   const input = { ...made, execPath: made.execPath.split(sep).join('/') };
   const app = posix.dirname(posix.dirname(posix.dirname(input.execPath)));
-  for (const trigger of ['app', 'user'] as const)
-    expect(appHostSpawnArgs(input, trigger, LOG_PATH)).toStrictEqual({
+  for (const trigger of ['app', 'user'] as const) {
+    const requestId = trigger === 'app' ? '44cb5520-632f-404e-96f2-338dfb09b131' : undefined;
+    expect(appHostSpawnArgs(input, trigger, LOG_PATH, requestId)).toStrictEqual({
       file: '/usr/bin/open',
       args: [
         '-g',
@@ -78,6 +79,7 @@ test('the packaged macOS app asks the app launcher for a new instance of its ser
         'app',
         '--trigger',
         trigger,
+        ...(requestId === undefined ? [] : ['--launch-request-id', requestId]),
       ],
       env: {
         ...enrichedSpawnEnv('darwin', input.env),
@@ -85,6 +87,7 @@ test('the packaged macOS app asks the app launcher for a new instance of its ser
         OPENKNOWLEDGE_CHANNEL: 'cloud',
       },
     });
+  }
 });
 
 test('in development the app starts the host itself', () => {
@@ -223,8 +226,10 @@ test('a run from source launches its own background process, under the dev chann
     const dev = backgroundHostPaths(DESKTOP_PRODUCTS.dev, root);
     const logged = () => (existsSync(dev.logPath) ? readFileSync(dev.logPath, 'utf8') : '');
     await expect.poll(logged, { timeout: 20_000 }).toMatch(/\n$/);
+    const request = readLaunchRequest(dev);
+    expect(request).toEqual(expect.objectContaining({ trigger: 'app', id: expect.any(String) }));
     expect(JSON.parse(logged())).toEqual({
-      argv: ['host', '--host-kind', 'app', '--trigger', 'app'],
+      argv: ['host', '--host-kind', 'app', '--trigger', 'app', '--launch-request-id', request?.id],
       channel: 'dev',
       nativeRoot: join(root, 'sqlite-storage', 'native'),
     });
@@ -286,15 +291,70 @@ test("on Windows and Linux the app starts the background host through the launch
     });
     hosts.push(host);
     await host.attach();
+    const paths = backgroundHostPaths(DESKTOP_PRODUCTS.cloud, home);
+    const request = readLaunchRequest(paths);
+    expect(request).toEqual(expect.objectContaining({ trigger: 'app', id: expect.any(String) }));
     expect(requests).toEqual([
       expect.objectContaining({
         file: execPath,
-        logPath: backgroundHostPaths(DESKTOP_PRODUCTS.cloud, home).logPath,
+        logPath: paths.logPath,
+        args: [
+          '/x/cli.mjs',
+          'host',
+          '--host-kind',
+          'app',
+          '--trigger',
+          'app',
+          '--launch-request-id',
+          request?.id,
+        ],
       }),
     ]);
     expect(requests[0]?.env.FOO).toBe('bar');
     expect(requests[0]?.env).not.toHaveProperty('CHROME_CRASHPAD_PIPE_NAME');
   }
+});
+
+test('the app still starts the background host when the launch request cannot be written', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'ok-app-host-'));
+  onTestFinished(() => rmSync(home, { recursive: true, force: true }));
+  const paths = backgroundHostPaths(DESKTOP_PRODUCTS.cloud, home);
+  mkdirSync(paths.launchRequestPath, { recursive: true, mode: 0o700 });
+  const requests: DetachedLaunchRequest[] = [];
+  const host = startCloudBackgroundHost({
+    home,
+    version: 'test',
+    launch: {
+      platform: 'linux',
+      isPackaged: false,
+      channel: 'cloud',
+      execPath: join(home, 'OpenKnowledge Cloud'),
+      cliMjsPath: '/x/cli.mjs',
+      env: { PATH: '/usr/bin' },
+    },
+    forkDetachedLauncher: () => ({
+      once: () => undefined,
+      postMessage: (request) => requests.push(request),
+      kill: () => true,
+    }),
+    showItemInFolder: () => undefined,
+    iconSetting: { read: () => false, subscribe: () => () => undefined },
+    answers: {
+      promptFolder: async () => null,
+      confirmSeedFolder: async () => false,
+      updateFromCli: async () => null,
+    },
+    appBindings: () => [],
+    mirrorBindings: () => undefined,
+    currentPrincipal: () => null,
+    logger: { info: () => undefined, warn: () => undefined, error: () => undefined },
+    startWaitMs: 0,
+  });
+  onTestFinished(() => host.close());
+  await host.attach();
+  expect(requests.map((request) => request.args)).toEqual([
+    ['/x/cli.mjs', 'host', '--host-kind', 'app', '--trigger', 'app'],
+  ]);
 });
 
 test('an app that is quitting asks for no background host, even from a connection under way, and asks again once the quit is cancelled', async () => {
@@ -364,6 +424,7 @@ function recordingRunner(running: boolean, opens = true) {
       spawnTray: (spec: { file: string; args: readonly string[] }) =>
         spawned.push({ file: spec.file, args: spec.args }),
       showIcon: () => showIcon,
+      activeTrayHost: () => ({ pid: process.pid, startedAt: '2026-01-01T00:00:00.000Z' }),
     }),
   };
 }
@@ -411,7 +472,7 @@ function focusedApp(input: ReturnType<typeof launch>, runner: ReturnType<typeof 
   let showIcon = false;
   const ensureUi = backgroundUiReopener(
     input,
-    { run: runner.deps().run, spawnTray: runner.deps().spawnTray, showIcon: () => showIcon },
+    { ...runner.deps(), showIcon: () => showIcon },
     (fields) => warned.push(fields),
   );
   const app = new EventEmitter();

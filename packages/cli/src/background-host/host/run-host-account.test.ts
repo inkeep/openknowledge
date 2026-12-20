@@ -105,7 +105,7 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
-  if (host && host !== 'already-running') await host.stop('stop');
+  if (host && typeof host !== 'string') await host.stop('stop');
   host = undefined;
   hostHome.remove();
 });
@@ -120,7 +120,7 @@ async function startHost() {
     port: await freePort(),
     bundlePath: null,
   });
-  if (host === 'already-running') throw new Error('a host was already running');
+  if (typeof host === 'string') throw new Error(`the host did not start: ${host}`);
 }
 
 const announceSignIn = (accountId: string, from = origin) => {

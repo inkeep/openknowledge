@@ -15,6 +15,7 @@ import {
   ICON_CLOSE_ASK,
   ICON_QUIT_ARGUMENT,
   inspectGatewayOwner,
+  inspectGatewayRecord,
   pinnedHostExpectation,
   QUIT_REQUEST,
   QuitReplySchema,
@@ -43,6 +44,8 @@ import {
   type AppHostLaunch,
   directHostSpawnArgs,
   OPENED_BY_APP_ARGUMENT,
+  TRAY_HOST_ENV,
+  trayHostIdentity,
 } from '../client/app-host.ts';
 import { type HostLog, spawnLoggedProcess } from '../client/logged-spawn.ts';
 import { answerStartAtLoginArgument, BACKGROUND_ARG } from '../login/start-at-login.ts';
@@ -185,12 +188,31 @@ export function runBackgroundTray(options: {
   readonly log: (fields: Record<string, unknown>, message: string) => void;
 }): void {
   const product = DESKTOP_PRODUCTS[options.variant];
+  const paths = backgroundHostPaths(DESKTOP_PRODUCTS[options.launch.channel], options.home);
+  const openedByApp = options.argv.includes(OPENED_BY_APP_ARGUMENT);
+  let firstHost = openedByApp ? options.launch.env[TRAY_HOST_ENV] : undefined;
+  const hasFirstHostRecord = (host: string): boolean => {
+    const record = inspectGatewayRecord(paths, true);
+    return record.kind === 'host' && trayHostIdentity(record.discovery) === host;
+  };
+  const quitWithoutFirstHost = () => {
+    app.quit();
+    options.log(
+      { firstHost },
+      'the tray could not find the background host it was opened for; the tray is exiting',
+    );
+  };
+  if (openedByApp && (firstHost === undefined || !hasFirstHostRecord(firstHost))) {
+    quitWithoutFirstHost();
+    return;
+  }
   app.setPath('userData', join(app.getPath('userData'), 'background'));
   let expected = options.launch.expectation;
   if (
-    !app.requestSingleInstanceLock(
-      expected?.explicitOrigin === undefined ? {} : { explicitOrigin: expected.explicitOrigin },
-    ) ||
+    !app.requestSingleInstanceLock({
+      ...(expected?.explicitOrigin !== undefined && { explicitOrigin: expected.explicitOrigin }),
+      ...(firstHost !== undefined && { trayHost: firstHost }),
+    }) ||
     options.argv.includes(ICON_QUIT_ARGUMENT)
   ) {
     app.quit();
@@ -208,10 +230,19 @@ export function runBackgroundTray(options: {
       app.quit();
       return;
     }
+    if (argv.includes(OPENED_BY_APP_ARGUMENT)) {
+      if (typeof data !== 'object' || data === null || !('trayHost' in data)) return;
+      if (typeof data.trayHost !== 'string') return;
+      if (!hasFirstHostRecord(data.trayHost)) return;
+      if (firstHost !== undefined) firstHost = data.trayHost;
+      tray.show();
+      void connector.connect(null);
+      return;
+    }
+    firstHost = undefined;
     tray.show();
     void connector.connect('app');
   });
-  const paths = backgroundHostPaths(DESKTOP_PRODUCTS[options.launch.channel], options.home);
   if (process.platform === 'win32') startCrashHandler(paths, options.log);
   let darkTaskbar = false;
   let control: ControlClient | null = null;
@@ -237,6 +268,7 @@ export function runBackgroundTray(options: {
   };
 
   const tryAgain = () => {
+    firstHost = undefined;
     void connector.tryAgain();
   };
 
@@ -356,7 +388,13 @@ export function runBackgroundTray(options: {
     revealLog: (path) => shell.showItemInFolder(path),
     tryAgain,
     reopen: () => {
-      app.relaunch();
+      if (openedByApp) {
+        app.relaunch({
+          args: options.argv.slice(1).filter((arg) => arg !== OPENED_BY_APP_ARGUMENT),
+        });
+      } else {
+        app.relaunch();
+      }
       app.exit(0);
     },
     quit,
@@ -415,6 +453,7 @@ export function runBackgroundTray(options: {
   });
 
   const adopt = async (client: ControlClient): Promise<void> => {
+    firstHost = undefined;
     expected = pinnedHostExpectation(expected, client.hello.service);
     client.answer((kind) => {
       if (kind !== ICON_CLOSE_ASK) return null;
@@ -501,12 +540,33 @@ export function runBackgroundTray(options: {
 
   const connector = createTrayHostConnector<ControlClient>({
     confirm: async () => {
+      if (firstHost !== undefined && !hasFirstHostRecord(firstHost)) {
+        quitWithoutFirstHost();
+        return null;
+      }
       let inspected = await inspectGatewayOwner(paths, {
         client: 'tray',
         expectation: expected,
         version: options.version,
         lock: { assess: assessLockHolder, holds: verdictHoldsLock },
       });
+      if (firstHost !== undefined) {
+        if (inspected.kind === 'none') {
+          quitWithoutFirstHost();
+          return null;
+        }
+        const record = inspectGatewayRecord(paths, true);
+        if (
+          inspected.kind === 'owner' &&
+          (trayHostIdentity(inspected.discovery) !== firstHost ||
+            record.kind !== 'host' ||
+            trayHostIdentity(record.discovery) !== firstHost ||
+            record.discovery.draining)
+        ) {
+          inspected.control.close();
+          return null;
+        }
+      }
       if (
         expected &&
         inspected.kind === 'owner' &&
@@ -555,7 +615,7 @@ export function runBackgroundTray(options: {
           options.log({}, 'the background process diagnostic could not be saved');
         diagnosticWriteFailed = !saved;
         unverifiedOwner = { pid: owner.pid, cause: owner.cause, diagnosticSaved: saved };
-        if (!expected && unansweredRecovery === null)
+        if (!expected && firstHost === undefined && unansweredRecovery === null)
           unansweredRecovery = endIfUnanswered(owner)
             .catch((error: unknown) =>
               options.log(
@@ -611,12 +671,16 @@ export function runBackgroundTray(options: {
   app.on('before-quit', () => holdRestarts('quit'));
 
   void app.whenReady().then(async () => {
+    if (firstHost !== undefined && !hasFirstHostRecord(firstHost)) {
+      quitWithoutFirstHost();
+      return;
+    }
     powerMonitor.on('shutdown', () => holdRestarts('shutdown'));
     darkTaskbar = nativeTheme.shouldUseDarkColorsForSystemIntegratedUI;
     tray.show();
     if (process.platform === 'linux') {
       void options.trayPresent().then((present) => {
-        if (present || options.argv.includes(OPENED_BY_APP_ARGUMENT)) return;
+        if (present || openedByApp) return;
         options.log({}, 'no system tray is present, so the tray opens the app window');
         openApp([]);
       });
@@ -637,7 +701,7 @@ export function runBackgroundTray(options: {
     });
     void followTaskbarTheme();
     await connector
-      .connect('login')
+      .connect(firstHost === undefined ? 'login' : null)
       .catch((error: unknown) =>
         options.log(
           { err: error instanceof Error ? error : new Error(String(error)) },

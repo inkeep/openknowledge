@@ -1,5 +1,13 @@
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { hostname, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { DESKTOP_PRODUCTS } from '@inkeep/openknowledge-core';
@@ -12,10 +20,13 @@ import {
   ensurePrivateRunDir,
   GATEWAY_DISCOVERY_VERSION,
   type GatewayIdentity,
+  HOST_STOP_WAIT_MS,
   ICON_CLOSE_ASK,
   ICON_QUIT_ARGUMENT,
+  inspectGatewayOwner,
   QUIT_REQUEST,
   type QuitReply,
+  readGatewayDiscovery,
   serveControlSocket,
 } from '@inkeep/openknowledge-core/server';
 import {
@@ -101,7 +112,7 @@ const fake = vi.hoisted(() => {
       return app;
     },
     whenReady: () => Promise.resolve(),
-    relaunch: () => appCalls.push('relaunch'),
+    relaunch: vi.fn(() => appCalls.push('relaunch')),
     exit: (code: number) => appCalls.push(`exit ${code}`),
     getLoginItemSettings: () => ({ openAtLogin: false, launchItems: [] }),
     setLoginItemSettings: () => undefined,
@@ -157,6 +168,11 @@ vi.mock('electron', () => ({
   shell: { showItemInFolder: (path: string) => fake.revealed.push(path) },
   Tray: fake.FakeTray,
 }));
+
+vi.mock('@inkeep/openknowledge-core/server', async (importOriginal) => {
+  const server = await importOriginal<typeof import('@inkeep/openknowledge-core/server')>();
+  return { ...server, inspectGatewayOwner: vi.fn(server.inspectGatewayOwner) };
+});
 
 vi.mock('./icons/taskbar-theme.ts', () => ({
   readWindowsDarkTaskbar: async () => ({ dark: false }),
@@ -227,6 +243,7 @@ afterEach(() => {
   for (const listener of fake.appListeners.get('will-quit') ?? []) listener();
   fake.appListeners.clear();
   fake.appCalls.length = 0;
+  fake.app.relaunch.mockClear();
   fake.lockRequests.length = 0;
   fake.notified.length = 0;
   logged.length = 0;
@@ -356,8 +373,14 @@ test.skipIf(process.platform === 'win32')(
   'on Linux with no system tray present, a tray the app opened opens no second app window',
   async () => {
     const { home, paths } = trayHome();
-    newerHost(paths);
-    const opened: string[][] = [];
+    await serveHostAt(paths, { 'menu-view': () => MENU_VIEW });
+    const openTray = vi.fn(
+      (spec: { args: readonly string[]; env: Readonly<Record<string, string | undefined>> }) => {
+        const trayHost = spec.env.OK_DESKTOP_TRAY_HOST;
+        if (trayHost === undefined) throw new Error('The app supplied no tray host');
+        startTray(home, { OK_DESKTOP_TRAY_HOST: trayHost }, spec.args, false);
+      },
+    );
     await ensureBackgroundUiRunning(
       {
         platform: 'linux',
@@ -369,13 +392,13 @@ test.skipIf(process.platform === 'win32')(
       },
       {
         run: async () => false,
-        spawnTray: (spec) => opened.push([...spec.args]),
+        spawnTray: openTray,
         showIcon: () => true,
+        activeTrayHost: () => readGatewayDiscovery(paths),
       },
     );
-    expect(opened).toHaveLength(1);
-    startTray(home, {}, opened[0], false);
-    await until(() => fake.FakeTray.created.length === 1 && fake.theme.listeners.length > 0);
+    expect(openTray).toHaveBeenCalledOnce();
+    await until(() => labels(fake.FakeTray.created[0]?.openMenu()).includes(SERVED_VIEW_ROW));
     expect(openedApp()).toEqual([]);
   },
 );
@@ -595,13 +618,20 @@ test('the tray asks the background process to hold for it right after each greet
   const intervals = vi.spyOn(globalThis, 'setInterval');
   let firstViewRequested = false;
   const first = await serveHostAt(paths, {
-    ...handlers,
+    hold: (params, connection) => {
+      handlers.hold?.(params, connection);
+      return new Promise<void>((resolve) => first.server.once('close', resolve));
+    },
     'menu-view': () => {
       firstViewRequested = true;
       return new Promise<void>((resolve) => first.server.once('close', resolve));
     },
   });
-  startTray(home);
+  const authorizingHost = readGatewayDiscovery(paths);
+  if (!authorizingHost) throw new Error('The gateway was not published');
+  startTray(home, { OK_DESKTOP_TRAY_HOST: `${authorizingHost.pid}@${authorizingHost.startedAt}` }, [
+    '--opened-by-app',
+  ]);
   await until(() => held.length === 1 && subscribed(first) && firstViewRequested);
   rmSync(paths.discoveryPath);
   await first.close();
@@ -609,6 +639,7 @@ test('the tray asks the background process to hold for it right after each greet
   await until(() => held.length === 2 && subscribed(second));
   await until(() => intervals.mock.calls.some(([, ms]) => ms === RECONNECT_MS));
   intervals.mockRestore();
+  expect(fake.appCalls).toEqual([]);
   expect(held).toEqual([
     ['tray', false],
     ['tray', false],
@@ -771,6 +802,8 @@ test('a tray run from source watches the background process of the channel it st
   expect(fake.FakeTray.created[0]?.image.path).toBe(join(iconDir, attentionIcon));
 });
 
+const FIRST_HOST_GONE =
+  'the tray could not find the background host it was opened for; the tray is exiting';
 const UNVERIFIED = 'a background host is running that the tray cannot verify; not starting another';
 const RETRY =
   'the background host the tray could not verify was the one it started and has exited; trying the refused start again';
@@ -847,6 +880,7 @@ const serveHostAt = async (
   paths: BackgroundHostPaths,
   handlers: Readonly<Record<string, ControlHandler>> = {},
   service?: GatewayIdentity['service'],
+  greeting?: () => void,
 ): Promise<ControlServer> => {
   ensurePrivateRunDir(paths);
   if (process.platform !== 'win32') {
@@ -857,19 +891,168 @@ const serveHostAt = async (
     }
   }
   const host = await serveControlSocket(paths, {
-    hello: () => ({
-      pid: process.pid,
-      port: 24819,
-      version: 'test',
-      host: 'app',
-      ...(service && { slot: 'oss', buildId: 'a'.repeat(64), instance: 'tray-test', service }),
-    }),
+    hello: () => {
+      greeting?.();
+      return {
+        pid: process.pid,
+        port: 24819,
+        version: 'test',
+        host: 'app',
+        ...(service && { slot: 'oss', buildId: 'a'.repeat(64), instance: 'tray-test', service }),
+      };
+    },
     handlers,
   });
   onTestFinished(() => host.close());
   writeDiscovery(paths, process.pid);
   return host;
 };
+
+test('a delayed app-opened tray exits without starting a host after its host has quit', async () => {
+  const { home } = trayHome();
+  const launchedFor = `${process.pid}@2026-01-01T00:00:00.000Z`;
+  startTray(home, { OK_DESKTOP_TRAY_HOST: launchedFor }, ['--opened-by-app']);
+
+  await until(() => fake.appCalls.length > 0 || hostLaunches().length > 0);
+  expect(hostLaunches()).toEqual([]);
+  expect(fake.appCalls).toEqual(['quit']);
+  expect(logged).toContain(FIRST_HOST_GONE);
+});
+
+test('a delayed app-opened tray leaves a replacement host alone even when it has the old PID', async () => {
+  const { home, paths } = trayHome();
+  const hold = vi.fn(() => null);
+  await serveHostAt(paths, { hold, 'menu-view': () => MENU_VIEW });
+  const launchedFor = `${process.pid}@2026-01-01T00:00:00.000Z`;
+  startTray(home, { OK_DESKTOP_TRAY_HOST: launchedFor }, ['--opened-by-app']);
+
+  await until(() => fake.appCalls.length > 0 || hold.mock.calls.length > 0);
+  expect(hold).not.toHaveBeenCalled();
+  expect(hostLaunches()).toEqual([]);
+  expect(fake.appCalls).toEqual(['quit']);
+});
+
+test('an app-opened tray exits without starting a host when the host that opened it has died', async () => {
+  const { home, paths } = trayHome();
+  ensurePrivateRunDir(paths);
+  const { pid, status } = realChildProcess.spawnSync(process.execPath, ['-e', '']);
+  expect(status).toBe(0);
+  const startedAt = '2026-01-01T00:00:00.000Z';
+  writeDiscovery(paths, pid, { startedAt });
+  startTray(home, { OK_DESKTOP_TRAY_HOST: `${pid}@${startedAt}` }, ['--opened-by-app']);
+
+  await until(() => fake.appCalls.length > 0 || logged.includes('tray host unavailable'));
+  expect(fake.appCalls).toEqual(['quit']);
+  expect(hostLaunches()).toEqual([]);
+});
+
+test('an app-opened tray reports a host it cannot verify, then exits once that host is gone', async () => {
+  const { home, paths } = trayHome();
+  ensurePrivateRunDir(paths);
+  const startedAt = new Date().toISOString();
+  writeDiscovery(paths, process.pid, { startedAt });
+  startTray(home, { OK_DESKTOP_TRAY_HOST: `${process.pid}@${startedAt}` }, ['--opened-by-app']);
+
+  await until(() => fake.FakeTray.created[0]?.toolTip === CANNOT_VERIFY_TIP);
+  expect(refusals()).toBe(1);
+  expect(fake.appCalls).toEqual([]);
+
+  rmSync(paths.discoveryPath);
+  vi.advanceTimersByTime(RECONNECT_MS);
+  await until(() => fake.appCalls.length > 0);
+  expect(fake.appCalls).toEqual(['quit']);
+  expect(hostLaunches()).toEqual([]);
+});
+
+test.skipIf(process.platform === 'win32')(
+  'an app-opened tray leaves running a host that stops answering before the first connection',
+  async () => {
+    const { home, paths } = trayHome();
+    const host = await serveHostAt(paths);
+    const heldSocket = `${paths.controlSocketPath}.held`;
+    renameSync(paths.controlSocketPath, heldSocket);
+    await host.close();
+    renameSync(heldSocket, paths.controlSocketPath);
+    const startedAt = new Date().toISOString();
+    writeDiscovery(paths, process.pid, { startedAt });
+    const inspections = vi.mocked(inspectGatewayOwner).mock;
+    const before = inspections.settledResults.length;
+    const inspected = (count: number) =>
+      until(
+        () =>
+          inspections.settledResults.length === before + count &&
+          inspections.settledResults.every((result) => result.type !== 'incomplete'),
+      );
+    const clockStart = Date.now();
+    let elapsed = 0;
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => clockStart + elapsed);
+    onTestFinished(() => clock.mockRestore());
+
+    startTray(home, { OK_DESKTOP_TRAY_HOST: `${process.pid}@${startedAt}` }, ['--opened-by-app']);
+    await inspected(1);
+    await until(() => fake.FakeTray.created[0]?.toolTip === CANNOT_VERIFY_TIP);
+    expect(inspections.settledResults.at(-1)).toMatchObject({
+      value: { kind: 'unverified', category: 'control-unanswered' },
+    });
+    const polls = Math.ceil(HOST_STOP_WAIT_MS / 15_000) + 1;
+    for (let poll = 1; poll <= polls; poll += 1) {
+      elapsed += 15_000;
+      vi.advanceTimersByTime(RECONNECT_MS);
+      await inspected(poll + 1);
+    }
+    expect(fake.appCalls).toEqual([]);
+    rmSync(paths.discoveryPath);
+    vi.advanceTimersByTime(RECONNECT_MS);
+    await until(() => fake.appCalls.length > 0);
+
+    expect(logged.filter((message) => message.includes('stopped answering'))).toEqual([]);
+    expect(hostLaunches()).toEqual([]);
+  },
+);
+
+test('an app-opened tray does not join a host that starts quitting while it answers the greeting', async () => {
+  const { home, paths } = trayHome();
+  const hold = vi.fn(() => null);
+  const startedAt = new Date().toISOString();
+  const inspections = vi.mocked(inspectGatewayOwner).mock;
+  const before = inspections.settledResults.length;
+  await serveHostAt(paths, { hold, 'menu-view': () => MENU_VIEW }, undefined, () =>
+    writeDiscovery(paths, process.pid, { startedAt, draining: true }),
+  );
+  writeDiscovery(paths, process.pid, { startedAt });
+  startTray(home, { OK_DESKTOP_TRAY_HOST: `${process.pid}@${startedAt}` }, ['--opened-by-app']);
+
+  await until(() => inspections.settledResults[before]?.type === 'fulfilled');
+  expect(inspections.settledResults[before]).toMatchObject({ value: { kind: 'owner' } });
+
+  rmSync(paths.discoveryPath);
+  vi.advanceTimersByTime(RECONNECT_MS);
+  await until(() => fake.appCalls.length > 0);
+  expect(hold).not.toHaveBeenCalled();
+  expect(fake.appCalls).toEqual(['quit']);
+  expect(hostLaunches()).toEqual([]);
+});
+
+test('Reopen Tray uses the current launch arguments without the old app authorization', async () => {
+  const { home, paths } = trayHome();
+  const host = await serveHostAt(paths, { 'menu-view': () => MENU_VIEW });
+  const authorizingHost = readGatewayDiscovery(paths);
+  if (!authorizingHost) throw new Error('The gateway was not published');
+  startTray(home, { OK_DESKTOP_TRAY_HOST: `${authorizingHost.pid}@${authorizingHost.startedAt}` }, [
+    'app',
+    '--background',
+    '--opened-by-app',
+  ]);
+  await until(() => subscribed(host));
+  newerHost(paths);
+  await host.close();
+  await until(() => labels(fake.FakeTray.created[0]?.openMenu()).includes('Reopen Tray'));
+  press(fake.FakeTray.created[0]?.openMenu(), 'Reopen Tray');
+
+  expect(fake.app.relaunch).toHaveBeenCalledExactlyOnceWith({ args: ['--background'] });
+  expect(fake.appCalls).toEqual(['relaunch', 'exit 0']);
+  expect(hostLaunches()).toEqual([]);
+});
 
 const refusedBesideExitedChild = async (): Promise<{
   paths: BackgroundHostPaths;

@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import {
@@ -18,6 +19,7 @@ import {
   backgroundHostPaths,
   desktopGatewayExpectation,
   GatewayConflictError,
+  type GatewayDiscovery,
   type GatewayExpectation,
   ICON_QUIT_ARGUMENT,
   readDesktopBuild,
@@ -117,6 +119,11 @@ export function hasIconProgram(input: IconProgramLaunch): boolean {
 }
 
 export const OPENED_BY_APP_ARGUMENT = '--opened-by-app';
+export const TRAY_HOST_ENV = 'OK_DESKTOP_TRAY_HOST';
+
+export function trayHostIdentity(host: Pick<GatewayDiscovery, 'pid' | 'startedAt'>): string {
+  return `${host.pid}@${host.startedAt}`;
+}
 
 function serviceEnvironment(input: AppHostLaunch): Record<string, string> {
   const origin = input.expectation?.explicitOrigin;
@@ -137,10 +144,18 @@ export function trayQuitSpawnArgs(input: AppHostLaunch) {
   return trayProcessSpawnArgs(input, [ICON_QUIT_ARGUMENT]);
 }
 
-export function appHostSpawnArgs(input: AppHostLaunch, trigger: AppLaunchTrigger, logPath: string) {
+export function appHostSpawnArgs(
+  input: AppHostLaunch,
+  trigger: AppLaunchTrigger,
+  logPath: string,
+  launchRequestId?: string,
+) {
   const origin = input.expectation?.explicitOrigin;
   const direct = directHostSpawnArgs(input, trigger);
-  if (input.platform !== 'darwin' || !input.isPackaged) return direct;
+  if (input.platform !== 'darwin' || !input.isPackaged) {
+    if (launchRequestId === undefined) return direct;
+    return { ...direct, args: [...direct.args, '--launch-request-id', launchRequestId] };
+  }
   return {
     file: SYSTEM_APP_LAUNCHER,
     args: helperBundleStartArgs({
@@ -150,6 +165,7 @@ export function appHostSpawnArgs(input: AppHostLaunch, trigger: AppLaunchTrigger
       cloudOrigin: origin === undefined ? input.env.OK_CLOUD_ORIGIN : origin,
       trigger,
       logPath,
+      launchRequestId,
     }),
     env: direct.env,
   };
@@ -200,6 +216,7 @@ export interface BackgroundUiDeps {
   readonly run: RunFile;
   readonly spawnTray: (spec: SpawnSpec) => void;
   readonly showIcon: () => boolean;
+  readonly activeTrayHost: BackgroundHostClient['activeTrayHost'];
 }
 
 export async function ensureBackgroundUiRunning(
@@ -209,7 +226,14 @@ export async function ensureBackgroundUiRunning(
   if (!deps.showIcon()) return 'off';
   if (input.platform !== 'darwin') {
     if (!input.isPackaged) return 'unavailable';
-    deps.spawnTray(trayProcessSpawnArgs(input, [OPENED_BY_APP_ARGUMENT]));
+    const host = deps.activeTrayHost();
+    if (!host) return 'unavailable';
+    deps.spawnTray(
+      trayProcessSpawnArgs(
+        { ...input, env: { ...input.env, [TRAY_HOST_ENV]: trayHostIdentity(host) } },
+        [OPENED_BY_APP_ARGUMENT],
+      ),
+    );
     return 'launched';
   }
   const menuBar = menuBarApp(input);
@@ -304,8 +328,17 @@ export function startCloudBackgroundHost(
     child.unref();
     return child;
   };
-  const spawnHost = (trigger: AppLaunchTrigger, expectation?: GatewayExpectation) => {
-    const spec = appHostSpawnArgs({ ...deps.launch, expectation }, trigger, paths.logPath);
+  const spawnHost = (
+    trigger: AppLaunchTrigger,
+    expectation: GatewayExpectation | undefined,
+    launchRequestId: string | undefined,
+  ) => {
+    const spec = appHostSpawnArgs(
+      { ...deps.launch, expectation },
+      trigger,
+      paths.logPath,
+      launchRequestId,
+    );
     const child = spawnLogged(spec, 'background host could not be started');
     if (child === undefined || spec.file !== SYSTEM_APP_LAUNCHER) return;
     child.on('exit', (code, signal) => {
@@ -326,6 +359,7 @@ export function startCloudBackgroundHost(
     run,
     spawnTray: (spec) => spawnLogged(spec, 'tray could not be started'),
     showIcon: () => deps.iconSetting.read() ?? false,
+    activeTrayHost: () => client.activeTrayHost(),
   };
   const client = createBackgroundHostClient({
     replaceOtherVersion: true,
@@ -333,12 +367,17 @@ export function startCloudBackgroundHost(
     ...deps,
     paths,
     launch: (trigger, expectation) => {
+      let launchRequestId = trigger === 'app' ? randomUUID() : undefined;
       try {
-        writeLaunchRequest(paths, trigger === 'user' ? { trigger, by: 'app' } : { trigger });
+        writeLaunchRequest(
+          paths,
+          trigger === 'user' ? { trigger, by: 'app' } : { trigger, id: launchRequestId },
+        );
       } catch (err) {
         deps.logger.warn({ err, trigger }, 'could not record the background host launch request');
+        launchRequestId = undefined;
       }
-      spawnHost(trigger, expectation);
+      spawnHost(trigger, expectation, launchRequestId);
     },
   });
   const iconProgram = hasIconProgram(deps.launch);

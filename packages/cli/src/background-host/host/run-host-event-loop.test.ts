@@ -12,9 +12,11 @@ import {
   connectControlSocket,
   ensurePrivateRunDir,
   HOST_STOP_WAIT_MS,
+  QUIT_REQUEST,
   readGatewayDiscovery,
   readStartBrainServerReply,
   START_BRAIN_SERVER_REQUEST,
+  writeLaunchRequest,
 } from '@inkeep/openknowledge-core/server';
 import { FileLock } from '@inkeep/openknowledge-native-config';
 import { initContent, readProcessLockDetailed } from '@inkeep/openknowledge-server';
@@ -424,3 +426,111 @@ test.skipIf(process.platform !== 'linux')(
   },
   HOST_STOP_WAIT_MS * 3,
 );
+
+function holdAppStart(signal: AbortSignal, launchRequestId?: string) {
+  const child = spawn(
+    process.execPath,
+    [
+      fileURLToPath(new URL('../testing/held-app-host.test-helper.mjs', import.meta.url)),
+      hostHome.home,
+      ...(launchRequestId === undefined ? [] : [launchRequestId]),
+    ],
+    {
+      stdio: ['ignore', 'ignore', 'pipe', 'ipc'],
+      env: {
+        PATH: process.env.PATH,
+        SystemRoot: process.env.SystemRoot,
+        HOME: hostHome.home,
+        USERPROFILE: hostHome.home,
+        CODEX_HOME: join(hostHome.home, '.codex'),
+        OPENKNOWLEDGE_CHANNEL: 'cloud',
+        OK_LOCAL_DEV_PROFILE: hostHome.home,
+        OK_CLOUD_ORIGIN: 'http://127.0.0.1:0',
+        OK_CLOUD_ISSUER: 'http://127.0.0.1:0/auth',
+        OK_DESKTOP_E2E_SMOKE: '1',
+        OK_CLOUD_TEST_CREDENTIAL_SEED: '[]',
+        OPENKNOWLEDGE_RECLAIM_DISABLE: '1',
+      },
+      windowsHide: true,
+    },
+  );
+  let stderr = '';
+  child.stderr.on('data', (chunk) => {
+    stderr += String(chunk);
+  });
+  const closed = once(child, 'close');
+  const next = () =>
+    Promise.race([
+      once(child, 'message', { signal }).then(([message]) => message),
+      closed.then(([code]) => {
+        throw new Error(`Background host exited before replying (${code}): ${stderr}`);
+      }),
+    ]);
+  const stop = async () => {
+    if (child.connected) child.send('stop', () => undefined);
+    await closed;
+  };
+  stopContenders.push(stop);
+  return {
+    pid: child.pid,
+    held: next(),
+    closed,
+    release() {
+      const outcome = next();
+      child.send('start');
+      return outcome;
+    },
+    stop,
+  };
+}
+
+function requestAppStart(): string {
+  const id = randomUUID();
+  writeLaunchRequest(hostHome.paths, { trigger: 'app', id });
+  return id;
+}
+
+async function quitHost(): Promise<void> {
+  const control = await connectControlSocket(hostHome.paths.controlSocketPath, {
+    client: 'cli',
+    version: 'test',
+  });
+  try {
+    expect(await control.request(QUIT_REQUEST, { by: 'tray' })).toEqual({ outcome: 'quitting' });
+  } finally {
+    control.close();
+  }
+}
+
+for (const [label, startFresh] of [
+  ['with no later request', false],
+  ['with a fresh app request also waiting for ownership', true],
+] as const) {
+  test(`an app host dispatched before accepted Quit stays down ${label}`, async ({ signal }) => {
+    const contender = async (id?: string) => {
+      const child = holdAppStart(signal, id);
+      expect(await child.held).toBe('held');
+      return child;
+    };
+    const serving = await contender();
+    expect(await serving.release()).toBe('serving');
+    expect(readGatewayDiscovery(hostHome.paths)?.pid).toBe(serving.pid);
+    const stale = await contender(requestAppStart());
+    await quitHost();
+    expect(await serving.closed).toEqual([0, null]);
+    expect(readGatewayDiscovery(hostHome.paths)).toBeNull();
+    const fresh = startFresh ? await contender(requestAppStart()) : null;
+    const outcome = await stale.release();
+    expect.soft(readGatewayDiscovery(hostHome.paths), label).toBeNull();
+    await stale.stop();
+    expect.soft(outcome).toBe('launch-withdrawn');
+    expect(await stale.closed).toEqual([0, null]);
+    if (fresh !== null) {
+      expect(await fresh.release()).toBe('serving');
+      expect(readGatewayDiscovery(hostHome.paths)?.pid).toBe(fresh.pid);
+      await quitHost();
+      expect(await fresh.closed).toEqual([0, null]);
+    }
+    expect(readGatewayDiscovery(hostHome.paths)).toBeNull();
+  });
+}

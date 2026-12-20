@@ -30,8 +30,15 @@ export function hostCommand(): Command {
     .option('--trigger <trigger>', 'login, app, pipe, cli, menu, user or update', 'cli')
     .option('--port <port>', 'gateway port (defaults to the channel port)')
     .option('--start-id <id>', 'the start this process answers if its boot fails')
+    .option('--launch-request-id <id>', 'the pending app request for this start')
     .action(
-      async (opts: { hostKind: string; trigger: string; port?: string; startId?: string }) => {
+      async (opts: {
+        hostKind: string;
+        trigger: string;
+        port?: string;
+        startId?: string;
+        launchRequestId?: string;
+      }) => {
         try {
           await adoptSystemCrashReporter();
           const [{ HOST_TRIGGERS }, { runBackgroundHost }] = await Promise.all([
@@ -43,8 +50,15 @@ export function hostCommand(): Command {
             trigger: HOST_TRIGGERS.find((value) => value === opts.trigger) ?? 'cli',
             ...(opts.port !== undefined ? { port: Number(opts.port) } : {}),
             ...(opts.startId !== undefined ? { startId: opts.startId } : {}),
+            ...(opts.launchRequestId !== undefined
+              ? { launchRequestId: opts.launchRequestId }
+              : {}),
             exitProcess: true,
           });
+          if (host === 'launch-withdrawn')
+            process.stderr.write(
+              '[openknowledge] the background process did not start: the app request for it was withdrawn or could not be read\n',
+            );
           if (typeof host === 'string') process.exit(0);
         } catch (error) {
           if (opts.startId !== undefined) await recordStartFailure(opts.startId, error);

@@ -186,6 +186,7 @@ export {
   type GatewayLockJudgement,
   heldByItsProcess,
   inspectGatewayDiscovery,
+  inspectGatewayRecord,
   readGatewayDiscovery,
   trustedRunFile,
 } from './gateway/discovery.ts';
@@ -262,6 +263,7 @@ export {
   hostChildArg,
   LAUNCH_REQUEST_MAX_AGE_MS,
   type LaunchRequest,
+  matchesPendingAppLaunch,
   PIPE_RECONNECT_POLL_MS,
   REPORTED_HOST_PROCESS_KINDS,
   type ReportedHostProcess,

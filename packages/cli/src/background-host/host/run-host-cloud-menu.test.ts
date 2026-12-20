@@ -111,7 +111,7 @@ afterEach(async () => {
   vi.useRealTimers();
   releaseCloud();
   for (const client of clients.splice(0)) client.close();
-  if (host && host !== 'already-running') await host.stop('stop');
+  if (host && typeof host !== 'string') await host.stop('stop');
   host = undefined;
   hostHome.remove();
 });
@@ -151,7 +151,7 @@ async function startHostAtLogin() {
     port: await freePort(),
     bundlePath: null,
   });
-  if (host === 'already-running') throw new Error('a host was already running');
+  if (typeof host === 'string') throw new Error(`the host did not start: ${host}`);
   const probe = await connectControlSocket(host.paths.controlSocketPath, {
     client: 'cli',
     version: 'test',
@@ -207,7 +207,7 @@ test('a Cloud list that failed at login is tried again within a minute, not five
     port: await freePort(),
     bundlePath: null,
   });
-  if (host === 'already-running') throw new Error('a host was already running');
+  if (typeof host === 'string') throw new Error(`the host did not start: ${host}`);
   const client = await connectControlSocket(host.paths.controlSocketPath, {
     client: 'app',
     version: 'test',
@@ -382,7 +382,7 @@ test('the menu follows the account the app reads: signing in with no account eve
     port: await freePort(),
     bundlePath: null,
   });
-  if (host === 'already-running') throw new Error('a host was already running');
+  if (typeof host === 'string') throw new Error(`the host did not start: ${host}`);
   const menu = await connectMenu(host.paths.controlSocketPath);
   await menu.connected;
   await vi.waitFor(
@@ -451,7 +451,7 @@ test('a first sign-in on a host no menu has opened lists Cloud, so a tray that n
     port: await freePort(),
     bundlePath: null,
   });
-  if (host === 'already-running') throw new Error('a host was already running');
+  if (typeof host === 'string') throw new Error(`the host did not start: ${host}`);
   const tray = await connectControlSocket(host.paths.controlSocketPath, {
     client: 'tray',
     version: 'test',

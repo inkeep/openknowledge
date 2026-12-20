@@ -74,6 +74,7 @@ import {
   LOCAL_ENDPOINT_REQUEST,
   LOCATE_BRAIN_REQUEST,
   LocalEndpointRequestSchema,
+  matchesPendingAppLaunch,
   menuBarReply,
   menuFolderSync,
   menuLayout,
@@ -324,6 +325,7 @@ export interface RunHostOptions {
   readonly brainFolderTrash?: BrainFolderTrash | null;
   readonly clock?: SteadyClock;
   readonly startId?: string;
+  readonly launchRequestId?: string;
 }
 
 export interface BackgroundHost {
@@ -414,7 +416,7 @@ function localBrainStoreIsEmpty(root: string): boolean {
 
 export async function runBackgroundHost(
   options: RunHostOptions,
-): Promise<BackgroundHost | 'already-running'> {
+): Promise<BackgroundHost | 'already-running' | 'launch-withdrawn'> {
   const enteredAt = performance.now();
   const channel = options.channel ?? resolveDesktopProductName();
   const product = DESKTOP_PRODUCTS[channel];
@@ -454,6 +456,11 @@ export async function runBackgroundHost(
       : options.bundlePath;
   const bundleAtStart = bundle === null ? undefined : readHostBundle(bundle);
   const paths = backgroundHostPaths(product, options.home);
+  const launchRequestId =
+    options.kind === 'app' && options.trigger === 'app' ? options.launchRequestId : undefined;
+  const launchStillPending = () =>
+    launchRequestId === undefined || matchesPendingAppLaunch(paths, launchRequestId);
+  if (!launchStillPending()) return 'launch-withdrawn';
   ensurePrivateRunDir(paths);
   let startup = createStartupLog({ path: paths.logPath, source: 'host', startedAt: enteredAt });
   startup.checkpoint('host-enter');
@@ -484,6 +491,10 @@ export async function runBackgroundHost(
     });
   let lock: ReturnType<typeof acquireProcessLock>;
   try {
+    if (!launchStillPending()) {
+      owner.release();
+      return 'launch-withdrawn';
+    }
     try {
       lock = publishRecord();
     } catch (error) {

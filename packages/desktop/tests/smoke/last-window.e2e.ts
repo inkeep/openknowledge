@@ -1,21 +1,13 @@
 import { spawn } from 'node:child_process';
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readlinkSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   backgroundHostPaths,
   confirmGatewayOwner,
   HOST_STOP_WAIT_MS,
-  isProcessAlive,
   type ProcessHolds,
   ProcessHoldsSchema,
   type ProcessLifetime,
@@ -160,23 +152,6 @@ async function processHeldBy(home: string, target = TARGET): Promise<HeldProcess
   }
 }
 
-function appsWithProfilesIn(home: string): number[] {
-  const configRoot = join(home, '.config');
-  if (!existsSync(configRoot)) return [];
-  return readdirSync(configRoot).flatMap((name) => {
-    const lock = join(configRoot, name, 'SingletonLock');
-    let target: string;
-    try {
-      target = readlinkSync(lock);
-    } catch (error) {
-      if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return [];
-      throw error;
-    }
-    const pid = Number(target.slice(target.lastIndexOf('-') + 1));
-    return Number.isInteger(pid) && pid > 0 && isProcessAlive(pid) ? [pid] : [];
-  });
-}
-
 async function openWindowCount(app: ElectronApplication): Promise<number> {
   return app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length);
 }
@@ -265,10 +240,20 @@ test.describe('When the last main window closes', () => {
       const executable =
         options.executablePath ?? (createRequire(import.meta.url)('electron') as string);
       const env = desktopLaunchOptionsInHome(home, options).env;
-      const tray = spawn(executable, [...(options.args ?? []), '--background'], {
-        env,
-        stdio: 'ignore',
-      });
+      const supervisorPath = fileURLToPath(
+        new URL('./_helpers/no-tray-process-scope.py', import.meta.url),
+      );
+      const supervisor = spawn(
+        'python3',
+        ['-I', supervisorPath, executable, ...(options.args ?? []), '--background'],
+        { env, stdio: ['ignore', 'ignore', 'inherit'] },
+      );
+      const processErrors: Error[] = [];
+      supervisor.on('error', (error) => processErrors.push(error));
+      const stopped = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>(
+        (resolve) => supervisor.once('close', (code, signal) => resolve({ code, signal })),
+      );
+      const errors: unknown[] = [];
       const shown = () => readBootLogLines(home).some((line) => line.includes('"windowShown"'));
       try {
         await expect
@@ -286,24 +271,35 @@ test.describe('When the last main window closes', () => {
             message: 'the app the tray opened never showed a main window',
           })
           .toBe(true);
-      } finally {
-        try {
-          await stopBackgroundHostForHome(home, HOST_STOP_WAIT_MS, 'quit');
-          await expect
-            .poll(() => appsWithProfilesIn(home), {
-              timeout: DEFAULT_LAUNCH_TIMEOUT_MS,
-              message: 'the app the tray opened kept running after the Quit',
-            })
-            .toEqual([]);
-        } finally {
-          if (tray.exitCode === null && tray.signalCode === null) tray.kill();
-          await new Promise((resolve) =>
-            tray.exitCode === null && tray.signalCode === null
-              ? tray.once('exit', resolve)
-              : resolve(null),
-          );
-          rmSync(home, { recursive: true, force: true });
-        }
+      } catch (error) {
+        errors.push(error);
+      }
+      try {
+        await stopBackgroundHostForHome(home, HOST_STOP_WAIT_MS, 'quit');
+      } catch (error) {
+        errors.push(error);
+      }
+      try {
+        await test.step(
+          'Join the no-tray process tree',
+          async () => {
+            const result = await stopped;
+            expect({ ...result, errors: processErrors }).toEqual({
+              code: 0,
+              signal: null,
+              errors: [],
+            });
+          },
+          { timeout: DEFAULT_LAUNCH_TIMEOUT_MS },
+        );
+        rmSync(home, { recursive: true, force: true });
+      } catch (error) {
+        supervisor.kill();
+        errors.push(error);
+      }
+      if (errors.length === 1) throw errors[0];
+      if (errors.length > 1) {
+        throw new AggregateError(errors, errors.map(String).join('\n'), { cause: errors[0] });
       }
     });
 
