@@ -409,53 +409,49 @@ test('a launch request names who made a user start only for the start whose trig
     expect(startedForCall(trigger), trigger).toBe(false);
 });
 
-test.each(['beta', 'legacy-beta'])(
-  'the bundled %s CLI host reports the unstamped app version in hello, status and gateway.lock',
-  async (rawVariant) => {
-    const home = createHostHome();
-    onTestFinished(home.remove);
-    const resources = join(home.home, 'app', 'resources');
-    const cliEntry = join(resources, 'cli', 'dist', 'cli.mjs');
-    mkdirSync(dirname(cliEntry), { recursive: true });
-    writeFileSync(join(resources, 'app.asar'), 'app');
-    const build = compile('official', {
-      command: 'build',
-      purpose: 'distribution',
-      sourceVersion: '0.0.0-unknown',
-      rawVariant,
-      embeddedOrigin: 'https://test.example',
-      buildId: 'a'.repeat(64),
-    });
-    if (build.kind !== 'checked') throw new Error(build.message);
-    writeFileSync(join(resources, 'desktop-build.json'), build.bytes);
-    const channel = rawVariant === 'beta' ? 'beta' : 'stable';
-    const host = await runBackgroundHost({
-      ...inProcessHost(home.home),
-      home: home.home,
-      kind: 'cli',
-      channel,
-      cliEntry,
-      trigger: 'cli',
-      port: 0,
-    });
-    if (typeof host === 'string') throw new Error(host);
-    onTestFinished(() => host.stop('stop'));
-    const client = await connectControlSocket(host.paths.controlSocketPath, {
-      client: 'app',
-      version: '0.0.0-beta.0',
-    });
-    onTestFinished(() => client.close());
-    expect(client.hello).toMatchObject({
-      slot: channel,
-      version: '0.0.0-beta.0',
-      buildId: 'a'.repeat(64),
-    });
-    expect(await client.request('status')).toMatchObject({ version: '0.0.0-beta.0' });
-    expect(JSON.parse(readFileSync(host.paths.discoveryPath, 'utf8')).runtimeVersion).toBe(
-      '0.0.0-beta.0',
-    );
-  },
-);
+test('the bundled beta CLI host reports the unstamped app version in hello, status and gateway.lock', async () => {
+  const home = createHostHome();
+  onTestFinished(home.remove);
+  const resources = join(home.home, 'app', 'resources');
+  const cliEntry = join(resources, 'cli', 'dist', 'cli.mjs');
+  mkdirSync(dirname(cliEntry), { recursive: true });
+  writeFileSync(join(resources, 'app.asar'), 'app');
+  const build = compile('official', {
+    command: 'build',
+    purpose: 'distribution',
+    sourceVersion: '0.0.0-unknown',
+    rawVariant: 'beta',
+    embeddedOrigin: 'https://test.example',
+    buildId: 'a'.repeat(64),
+  });
+  if (build.kind !== 'checked') throw new Error(build.message);
+  writeFileSync(join(resources, 'desktop-build.json'), build.bytes);
+  const host = await runBackgroundHost({
+    ...inProcessHost(home.home),
+    home: home.home,
+    kind: 'cli',
+    channel: 'beta',
+    cliEntry,
+    trigger: 'cli',
+    port: 0,
+  });
+  if (typeof host === 'string') throw new Error(host);
+  onTestFinished(() => host.stop('stop'));
+  const client = await connectControlSocket(host.paths.controlSocketPath, {
+    client: 'app',
+    version: '0.0.0-beta.0',
+  });
+  onTestFinished(() => client.close());
+  expect(client.hello).toMatchObject({
+    slot: 'beta',
+    version: '0.0.0-beta.0',
+    buildId: 'a'.repeat(64),
+  });
+  expect(await client.request('status')).toMatchObject({ version: '0.0.0-beta.0' });
+  expect(JSON.parse(readFileSync(host.paths.discoveryPath, 'utf8')).runtimeVersion).toBe(
+    '0.0.0-beta.0',
+  );
+});
 
 test.each(['serve', 'build'] as const)(
   'OSS %s serves the device endpoint without Cloud handlers',

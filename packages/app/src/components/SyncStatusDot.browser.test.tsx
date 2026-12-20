@@ -1749,15 +1749,12 @@ test('update required says the same words in its toast, its popover and the wind
 
 const stableDownloadUrl = 'https://openknowledge.com/download';
 const betaDownloadUrl = 'https://openknowledge.com/download/beta';
-const legacyBetaDownloadUrl =
-  'https://github.com/inkeep/openknowledge/releases?q=beta&expanded=true';
 const cloudDownloadUrl = 'https://openknowledge.com/download/cloud';
 const DESKTOP_UPDATE_REQUIRED_TITLE = "This version can't save to the cloud anymore";
 
 test.for([
   { edition: 'stable', downloadUrl: stableDownloadUrl },
   { edition: 'beta', downloadUrl: betaDownloadUrl },
-  { edition: 'legacy-beta', downloadUrl: legacyBetaDownloadUrl },
   { edition: 'cloud', downloadUrl: cloudDownloadUrl },
 ] as const)(
   'required-update notices offer Update, and the $edition download once update checks are unavailable',
@@ -1805,7 +1802,6 @@ test.for([
   { edition: 'stable', downloadUrl: stableDownloadUrl },
   { edition: 'beta-stamped-stable', downloadUrl: stableDownloadUrl },
   { edition: 'beta', downloadUrl: betaDownloadUrl },
-  { edition: 'legacy-beta', downloadUrl: legacyBetaDownloadUrl },
   { edition: 'cloud', downloadUrl: cloudDownloadUrl },
 ] as const)(
   'Download opens the $edition destination before availability is known',

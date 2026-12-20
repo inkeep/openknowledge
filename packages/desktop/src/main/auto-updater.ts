@@ -13,7 +13,7 @@ import type {
 import type { AppUpdateReport } from '@inkeep/openknowledge-core/server';
 import type { DeviceSettingValue } from '@inkeep/openknowledge-core/settings';
 import type { IpcMain, IpcMainInvokeEvent } from 'electron';
-import type { DesktopVariantIdentity } from '../shared/desktop-variant.ts';
+import { DESKTOP_VARIANTS } from '../shared/desktop-variant.ts';
 import type { OkUpdateDispatchRequest, OkUpdateDispatchResult } from '../shared/ipc-channels.ts';
 import type { EventChannels } from '../shared/ipc-events.ts';
 import { createHandler } from '../shared/ipc-handler.ts';
@@ -149,25 +149,15 @@ export type DispatchKind =
   | 'quit-handoff'
   | 'quit-handoff-failed';
 
-export type BetaManifestChannel = Extract<
-  DesktopVariantIdentity['feedChannel'],
-  'beta' | 'beta-product'
->;
+const BETA_MANIFEST_CHANNEL = DESKTOP_VARIANTS.beta.feedChannel;
 
-export type ProxyFeedSlug =
-  | 'stable'
-  | 'beta'
-  | 'beta-product'
-  | 'v1-stable'
-  | 'v1-beta'
-  | 'v1-beta-product';
+export type ProxyFeedSlug = 'stable' | 'beta-product' | 'v1-stable' | 'v1-beta-product';
 
 export const UPDATE_PROXY_BASE = 'https://openknowledge.com/updates';
 
 export interface ProxyFeedConfig {
   base: string;
   channels: ReadonlySet<UpdateChannel>;
-  betaChannel?: BetaManifestChannel;
 }
 
 interface StartAutoUpdaterOpts {
@@ -398,25 +388,16 @@ export function majorFromVersion(version: string): number | null {
 export function proxyFeedSlugFor(
   buildChannel: UpdateChannel,
   appVersion: string,
-  betaChannel: BetaManifestChannel = 'beta',
 ): ProxyFeedSlug | null {
   if (buildChannel === 'cloud') return null;
   const major = majorFromVersion(appVersion);
   const isV1OrLater = major !== null && major >= 1;
   if (buildChannel === 'latest') return isV1OrLater ? 'v1-stable' : 'stable';
-  if (betaChannel === 'beta-product') return isV1OrLater ? 'v1-beta-product' : 'beta-product';
-  return isV1OrLater ? 'v1-beta' : 'beta';
+  return isV1OrLater ? 'v1-beta-product' : 'beta-product';
 }
 
-export function proxyFeedForVariant(
-  variant: Pick<DesktopVariantIdentity, 'feedChannel'>,
-  base: string = UPDATE_PROXY_BASE,
-): ProxyFeedConfig {
-  return {
-    base,
-    channels: new Set<UpdateChannel>(['beta', 'latest']),
-    betaChannel: variant.feedChannel === 'beta-product' ? 'beta-product' : 'beta',
-  };
+export function proxyFeedConfig(base: string = UPDATE_PROXY_BASE): ProxyFeedConfig {
+  return { base, channels: new Set<UpdateChannel>(['beta', 'latest']) };
 }
 
 const OFFLINE_ERROR = /net::ERR_INTERNET_DISCONNECTED\b/;
@@ -665,9 +646,9 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
   applyChannelSettings(updater, buildChannel);
 
   updater.forceDevUpdateConfig = forceDevBypass;
-  const proxyChannelPath = proxyFeedSlugFor(buildChannel, appVersion, proxyFeed?.betaChannel);
-  if (buildChannel === 'beta' && proxyFeed?.betaChannel) {
-    updater.channel = proxyFeed.betaChannel;
+  const proxyChannelPath = proxyFeedSlugFor(buildChannel, appVersion);
+  if (buildChannel === 'beta' && proxyFeed) {
+    updater.channel = BETA_MANIFEST_CHANNEL;
     updater.allowDowngrade = false;
   }
   const configuredProxyFeed =

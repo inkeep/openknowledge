@@ -11,7 +11,6 @@ test.each([
   ['cloud', 'openknowledge-cloud'],
   ['stable', 'openknowledge'],
   ['beta', 'openknowledge-beta'],
-  ['legacy-beta', 'openknowledge'],
 ])(
   '%s adds the lean project bundle and a launcher named %s, retaining the MCP resource',
   (variant, command) => {

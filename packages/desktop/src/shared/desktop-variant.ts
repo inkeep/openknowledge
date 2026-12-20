@@ -16,7 +16,7 @@ export interface DesktopVariantIdentity {
   readonly packageName: string;
   readonly protocolScheme: string;
   readonly updateChannel: 'latest' | 'beta' | 'cloud';
-  readonly feedChannel: 'latest' | 'beta' | 'beta-product' | 'cloud';
+  readonly feedChannel: 'latest' | 'beta-product' | 'cloud';
   readonly instanceLabel: string | null;
   readonly macIconPath: string;
   readonly windowsIconPath: string;
@@ -113,11 +113,6 @@ export const DESKTOP_VARIANTS = {
     linuxIconsPath: 'build/linux-icons',
     mcpLauncher: 'standard',
   },
-  'legacy-beta': {
-    ...DESKTOP_PRODUCT_VARIANTS.stable,
-    updateChannel: 'beta',
-    feedChannel: 'beta',
-  },
 } as const satisfies Record<OfficialDesktopVariantName, DesktopVariantIdentity> & {
   oss: Omit<DesktopVariantIdentity, 'name' | 'updateChannel' | 'feedChannel'> & {
     name: 'oss';
@@ -125,12 +120,6 @@ export const DESKTOP_VARIANTS = {
     feedChannel: null;
   };
 };
-
-export function usesLegacyBetaInstallers(
-  variant: Pick<DesktopVariantIdentity | typeof DESKTOP_VARIANTS.oss, 'name' | 'feedChannel'>,
-): boolean {
-  return variant.name === 'stable' && variant.feedChannel === 'beta';
-}
 
 export function parseDesktopVariantName(raw: string | undefined): OfficialDesktopVariantName {
   const normalized = raw?.trim().toLowerCase() || 'stable';

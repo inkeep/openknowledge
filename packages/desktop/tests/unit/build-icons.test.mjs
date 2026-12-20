@@ -64,7 +64,6 @@ describe('Windows build icons', () => {
     ['direct Windows', null, 'icon'],
     ['stable Windows release', 'stable', 'icon'],
     ['beta Windows release', 'beta', 'icon-beta'],
-    ['legacy-beta Windows release', 'legacy-beta', 'icon'],
   ])('resolves the %s icon without a conversion tool', async (_label, variant, asset) => {
     const config = variant === null ? baseConfig() : await releaseConfig(variant);
     await expect(resolveIcon(config, 'win', 'ico')).resolves.toEqual([
@@ -85,7 +84,6 @@ describe('Linux build icons', () => {
     ['direct Linux', null, 'linux-icons'],
     ['stable Linux release', 'stable', 'linux-icons'],
     ['beta Linux release', 'beta', 'linux-icons-beta'],
-    ['legacy-beta Linux release', 'legacy-beta', 'linux-icons'],
   ])(
     'resolves every hicolor size for the %s icon without a conversion tool',
     async (_label, variant, folder) => {

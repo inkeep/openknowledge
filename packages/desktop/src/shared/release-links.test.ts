@@ -15,15 +15,6 @@ describe('release links', () => {
     );
   });
 
-  test.each(['darwin', 'win32', 'linux'] as const)(
-    'a legacy-beta build on %s downloads manually from the Beta releases list, whose OpenKnowledge installers keep it on the Beta track',
-    (platform) => {
-      expect(manualDownloadUrl(DESKTOP_VARIANTS['legacy-beta'], platform)).toBe(
-        'https://github.com/inkeep/openknowledge/releases?q=beta&expanded=true',
-      );
-    },
-  );
-
   test('a Beta build on macOS downloads manually from the Beta download page', () => {
     expect(manualDownloadUrl(DESKTOP_VARIANTS.beta, 'darwin')).toBe(
       'https://openknowledge.com/download/beta',

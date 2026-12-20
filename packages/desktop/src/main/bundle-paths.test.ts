@@ -42,7 +42,6 @@ describe('bundledCliEntry', () => {
 describe('commandWrapperPathInBundle', () => {
   test.each([
     ['stable', 'OpenKnowledge', 'openknowledge'],
-    ['legacy-beta', 'OpenKnowledge', 'openknowledge'],
     ['beta', 'OpenKnowledge Beta', 'openknowledge-beta'],
     ['cloud', 'OpenKnowledge Cloud', 'openknowledge-cloud'],
   ] as const)(

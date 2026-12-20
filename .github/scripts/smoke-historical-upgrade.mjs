@@ -18,7 +18,7 @@ export async function smokeHistoricalUpgrade(argv = process.argv.slice(2)) {
   const { _electron, expect } = require_('@playwright/test');
   const { parse } = require_('yaml');
   const [oldDmg, channel] = argv;
-  assert.ok(oldDmg && ['latest', 'beta'].includes(channel));
+  assert.ok(oldDmg && channel === 'latest');
   const outputDir = join(desktopRoot, 'dist-desktop');
   const manifestName = `${channel}-mac.yml`;
   const manifest = parse(readFileSync(join(outputDir, manifestName), 'utf8'));

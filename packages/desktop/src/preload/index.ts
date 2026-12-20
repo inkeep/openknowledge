@@ -97,7 +97,6 @@ import type {
 } from '../shared/ipc-channels.ts';
 import type { EventChannels } from '../shared/ipc-events.ts';
 import { createInvoker } from '../shared/ipc-invoke.ts';
-import { usesLegacyBetaInstallersOf } from '../shared/legacy-beta-installers-arg.ts';
 import { bufferUndeliveredMenuAction } from '../shared/menu-action-buffer.ts';
 import {
   asMenuRendererSnapshot,
@@ -1691,7 +1690,6 @@ const bridge: Omit<OkDesktopBridge, 'windowKind'> = {
 
   platform: process.platform as HandoffHostPlatform,
   appVersion: parseArg('app-version') ?? '0.0.0',
-  usesLegacyBetaInstallers: usesLegacyBetaInstallersOf(process.argv),
   instanceLabel: parseArg('instance-label') ?? null,
   mcpServerName: parseArg(MCP_SERVER_NAME_ARG_NAME) ?? null,
   cliCommandName: parseArg(CLI_COMMAND_NAME_ARG_NAME) ?? null,

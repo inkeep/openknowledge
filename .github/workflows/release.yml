@@ -59,7 +59,7 @@ run-name: ${{ inputs.sha && format('Beta cut at {0}', inputs.sha) || '' }}
 #        Release with the rendered notes (consumed-set marker embedded
 #        for the next cut to read).
 #      - Dispatches desktop-release.yml so the signed DMG +
-#        `beta-mac.yml` land on the prerelease.
+#        `beta-product-mac.yml` land on the prerelease.
 #
 # 2. event_name=workflow_dispatch:
 #    Same code path as the push trigger, and never gated by OK_BETA_CUT.
@@ -828,7 +828,7 @@ jobs:
             gh release edit "$TAG" --notes-file "$BODY_FILE"
           else
             # Create as draft so the release is invisible in the .atom feed
-            # until desktop-release.yml uploads beta-mac.yml AND promotes
+            # until desktop-release.yml uploads beta-product-mac.yml AND promotes
             # draft → published. This closes the publish-window race that
             # surfaced misleading latest-mac.yml 404 errors in user logs
             # during the gap between release creation and DMG upload

@@ -90,30 +90,6 @@ const platformArtifact = (name: string): string => `${name}-${token('arch')}.${t
 const nsisArtifact = (name: string): string => `${name}-Setup-${token('arch')}.${token('ext')}`;
 
 describe('desktop variant builder config', () => {
-  test('legacy Beta preserves the installed identity, CLI wrappers and old manifest names', () => {
-    const stable = createVariantBuilderConfig(
-      parseBuilderConfig(configSource),
-      'stable',
-      paths,
-      '0.78.0-beta.6',
-    );
-    const legacy = createVariantBuilderConfig(
-      parseBuilderConfig(configSource),
-      'legacy-beta',
-      paths,
-      '0.78.0-beta.6',
-    );
-    expect(legacy).toEqual({
-      ...stable,
-      extraMetadata: {
-        ...stable.extraMetadata,
-        okDesktopVariant: 'legacy-beta',
-        version: '0.78.0-beta.6',
-      },
-      publish: stable.publish.map((entry) => ({ ...entry, channel: 'beta' })),
-    });
-  });
-
   test('every variant tells Electron the Linux desktop entry it is installed under', () => {
     const desktopNames = Object.fromEntries(
       (Object.keys(DESKTOP_VARIANTS) as (keyof typeof DESKTOP_VARIANTS)[]).map((variant) => {
@@ -131,7 +107,6 @@ describe('desktop variant builder config', () => {
       stable: 'openknowledge.desktop',
       oss: 'openknowledge-oss.desktop',
       beta: 'openknowledge-beta.desktop',
-      'legacy-beta': 'openknowledge.desktop',
       cloud: 'openknowledge-cloud.desktop',
     });
   });
@@ -313,7 +288,6 @@ describe('desktop variant builder config', () => {
   test.each([
     { variant: 'stable', icon: 'build/okglass.icon' },
     { variant: 'beta', icon: 'build/okglass-beta.icon' },
-    { variant: 'legacy-beta', icon: 'build/okglass.icon' },
     { variant: 'cloud', icon: 'build/okglass.icon' },
   ] as const)(
     'selects the committed Icon Composer icon for $variant on macOS',
@@ -343,7 +317,6 @@ describe('desktop variant builder config', () => {
   test.each([
     { variant: 'stable', icon: 'build/icon.ico' },
     { variant: 'beta', icon: 'build/icon-beta.ico' },
-    { variant: 'legacy-beta', icon: 'build/icon.ico' },
     { variant: 'cloud', icon: 'build/icon.ico' },
   ] as const)('selects the committed Windows icon for $variant', ({ variant, icon }) => {
     expect(existsSync(resolve(desktopRoot, icon)), icon).toBe(true);
@@ -360,7 +333,6 @@ describe('desktop variant builder config', () => {
     { variant: 'stable', icons: 'build/linux-icons' },
     { variant: 'beta', icons: 'build/linux-icons-beta' },
     { variant: 'cloud', icons: 'build/linux-icons' },
-    { variant: 'legacy-beta', icons: 'build/linux-icons' },
   ] as const)('selects the committed Linux icon set for $variant', ({ variant, icons }) => {
     expect(existsSync(resolve(desktopRoot, icons, '512x512.png')), icons).toBe(true);
     const config = createVariantBuilderConfig(
@@ -493,7 +465,7 @@ describe('desktop variant builder config', () => {
     const productMacro = `"$${'{PRODUCT_NAME}'}"`;
     const isUpdatedGuard = `$${'{ifNot}'} $${'{isUpdated}'}`;
     const endIfMacro = `$${'{endIf}'}`;
-    for (const variant of ['stable', 'legacy-beta', 'beta', 'cloud'] as const) {
+    for (const variant of ['stable', 'beta', 'cloud'] as const) {
       const nsis = createVariantNsisInclude(installer, variant);
       const guardStart = nsis.indexOf(isUpdatedGuard);
       const readIdx = nsis.indexOf(`ReadRegStr $0 ${runKey} ${productMacro}`);

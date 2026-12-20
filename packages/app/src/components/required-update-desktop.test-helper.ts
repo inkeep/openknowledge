@@ -3,7 +3,6 @@ import { buildAboutInfo } from '../../../desktop/src/main/about-info.ts';
 import {
   DESKTOP_VARIANTS,
   type DesktopVariantName,
-  usesLegacyBetaInstallers,
 } from '../../../desktop/src/shared/desktop-variant.ts';
 
 const installations = {
@@ -11,7 +10,6 @@ const installations = {
   stable: { variant: 'stable', version: '0.89.20' },
   'beta-stamped-stable': { variant: 'stable', version: '0.89.20-beta.0' },
   beta: { variant: 'beta', version: '0.89.20-beta.0' },
-  'legacy-beta': { variant: 'legacy-beta', version: '0.89.20-beta.0' },
   cloud: { variant: 'cloud', version: '0.89.20-cloud.21204' },
 } as const satisfies Record<string, { variant: DesktopVariantName; version: string }>;
 
@@ -25,7 +23,6 @@ export function requiredUpdateDesktop(
   const bridge = {
     appVersion: installation.version,
     cliCommandName: variant.cliCommandName,
-    usesLegacyBetaInstallers: usesLegacyBetaInstallers(variant),
     platform: 'darwin',
     config: {
       projectPath: '',
@@ -55,12 +52,7 @@ export function requiredUpdateDesktop(
     },
   } satisfies Pick<
     OkDesktopBridge,
-    | 'appVersion'
-    | 'cliCommandName'
-    | 'platform'
-    | 'onUpdateManualCheck'
-    | 'onAboutChanged'
-    | 'usesLegacyBetaInstallers'
+    'appVersion' | 'cliCommandName' | 'platform' | 'onUpdateManualCheck' | 'onAboutChanged'
   > & {
     config: Pick<OkDesktopBridge['config'], 'projectPath' | 'projectKind' | 'updateEligibility'>;
     state: Pick<OkDesktopBridge['state'], 'query'>;

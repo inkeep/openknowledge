@@ -1660,7 +1660,7 @@ describe('public desktop product variants stay independently buildable', () => {
     }
   });
 
-  test('the fast-tier smoke resolves the candidate inventory, including legacy Beta artifacts', () => {
+  test('the fast-tier smoke resolves the candidate inventory, including Beta releases cut before the identity split', () => {
     expect(selectBeta).toContain('node .github/scripts/download-candidate-dmg.mjs');
     expect(selectBeta).toContain('DMG: ${{ steps.download.outputs.dmg_path }}');
     expect(selectBeta).not.toContain("--pattern 'OpenKnowledge-Beta-*.dmg'");

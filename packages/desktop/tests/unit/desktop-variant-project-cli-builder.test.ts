@@ -67,7 +67,6 @@ test.each([
   ['stable', '--mac', 'openknowledge'],
   ['stable', '--dir', 'openknowledge'],
   ['beta', '--mac', 'openknowledge-beta'],
-  ['legacy-beta', '--mac', 'openknowledge'],
 ] as const)(
   'a %s %s build bundles the project CLI, its launcher and the SQLite driver it reads local brains with',
   async (variant, target, command) => {
@@ -143,7 +142,6 @@ test.each([
 test.each([
   ['stable', '--mac', 'darwin'],
   ['beta', '--mac', 'darwin'],
-  ['legacy-beta', '--mac', 'darwin'],
   ['stable', '--win', 'win32'],
   ['beta', '--win', 'win32'],
   ['stable', '--linux', 'linux'],
@@ -177,27 +175,24 @@ test.each([
   },
 );
 
-test.each(['beta', 'legacy-beta'])(
-  'unstamped %s uses the compiled version on the menu and server helper too',
-  async (variant) => {
-    const { fixture, result } = await runBuilder(
-      ['--mac', '--publish', 'never'],
-      0,
-      false,
-      'darwin',
-      variant,
-    );
-    expect(result.status, result.stderr).toBe(0);
-    expect(JSON.parse(readFileSync(join(fixture, 'menubar.json'), 'utf8')).version).toBe(
-      '0.0.0-beta.0',
-    );
-    expect(
-      readFileSync(join(fixture, '.variant-build/helper-Info.plist'), 'utf8').match(
-        /<string>0\.0\.0-beta\.0<\/string>/g,
-      ),
-    ).toHaveLength(2);
-  },
-);
+test('unstamped beta uses the compiled version on the menu and server helper too', async () => {
+  const { fixture, result } = await runBuilder(
+    ['--mac', '--publish', 'never'],
+    0,
+    false,
+    'darwin',
+    'beta',
+  );
+  expect(result.status, result.stderr).toBe(0);
+  expect(JSON.parse(readFileSync(join(fixture, 'menubar.json'), 'utf8')).version).toBe(
+    '0.0.0-beta.0',
+  );
+  expect(
+    readFileSync(join(fixture, '.variant-build/helper-Info.plist'), 'utf8').match(
+      /<string>0\.0\.0-beta\.0<\/string>/g,
+    ),
+  ).toHaveLength(2);
+});
 
 test.each(['cli/dist/cli.mjs', 'cli/project/openknowledge.mjs'])(
   'refuses missing %s before native staging',
@@ -222,7 +217,7 @@ test.each(['cli/dist/cli.mjs', 'cli/project/openknowledge.mjs'])(
 test.each([
   { updates: 'self-managed' },
   { buildId: 'c'.repeat(64) },
-  { rawVariant: 'legacy-beta' },
+  { rawVariant: null },
   { purpose: 'isolated-qa' },
   { slot: 'beta' },
 ])('refuses stale desktop-build.json %j before packaging', async (change) => {

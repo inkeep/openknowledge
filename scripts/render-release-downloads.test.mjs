@@ -59,12 +59,6 @@ function readLink(cell) {
   return match ? { name: match[1], url: match[2] } : null;
 }
 
-function trackOf(cell) {
-  if (/\blegacy\b/i.test(cell)) return 'legacy';
-  if (/\b(?:beta|isolated)\b/i.test(cell)) return 'isolated';
-  return `unlabelled: ${cell}`;
-}
-
 const BETA_BODY =
   'Delta since previous beta v0.43.0-beta.4\n\n### Patch Changes\n\n- fix a thing\n\n<!-- ok-consumed-set: ["abc"] -->\n';
 
@@ -81,54 +75,32 @@ describe('renderDownloadsBlock', () => {
     expect(block).not.toContain('.yml');
   });
 
-  test('offers installers for both Beta tracks and identifies the legacy downloads', () => {
-    const tag = 'v0.89.20-beta.0';
-    const isolatedInstallers = ALL_INSTALLERS.map((name) =>
+  test('lists only the OpenKnowledge Beta installers on a Beta release', () => {
+    const tag = 'v1.2.0-beta.5';
+    const betaInstallers = ALL_INSTALLERS.map((name) =>
       name.replace('OpenKnowledge-', 'OpenKnowledge-Beta-'),
     );
-    const installers = [...ALL_INSTALLERS, ...isolatedInstallers];
     const block = renderDownloadsBlock({
       tag,
       repo: REPO,
       assetNames: [
-        ...installers,
+        ...ALL_INSTALLERS,
+        ...betaInstallers,
         'beta.yml',
         'beta-product.yml',
         'OpenKnowledge-Beta-arm64.dmg.blockmap',
-        'OpenKnowledge-Beta-0.89.20-beta.0-arm64-mac.zip',
+        'OpenKnowledge-Beta-1.2.0-beta.5-arm64-mac.zip',
       ],
     });
     const releaseUrl = `https://github.com/${REPO}/releases/download/${tag}`;
     const { header, rows } = readTable(block);
-    expect(header).toEqual(['Platform', 'Architecture', 'Track', 'Download']);
-    const rendered = rows.map(([platform, arch, track, download, ...extra]) => ({
-      platform,
-      arch,
-      track: trackOf(track),
-      download: readLink(download),
-      extra,
-    }));
-    const expected = INSTALLER_PLATFORMS.flatMap(({ platform, arch, suffix }) =>
-      [
-        { track: 'isolated', name: `OpenKnowledge-Beta${suffix}` },
-        { track: 'legacy', name: `OpenKnowledge${suffix}` },
-      ].map(({ track, name }) => ({
-        platform,
-        arch,
-        track,
-        download: { name, url: `${releaseUrl}/${name}` },
-        extra: [],
-      })),
+    expect(header).toEqual(['Platform', 'Architecture', 'Download']);
+    expect(rows).toEqual(
+      INSTALLER_PLATFORMS.map(({ platform, arch, suffix }) => {
+        const name = `OpenKnowledge-Beta${suffix}`;
+        return [platform, arch, `[${name}](${releaseUrl}/${name})`];
+      }),
     );
-    const byIdentity = (a, b) =>
-      JSON.stringify(a) < JSON.stringify(b) ? -1 : JSON.stringify(a) > JSON.stringify(b) ? 1 : 0;
-    expect([...rendered].sort(byIdentity)).toEqual([...expected].sort(byIdentity));
-    const prose = block
-      .split('\n')
-      .filter((line) => !line.startsWith('|') && !line.startsWith('<!--'));
-    const legacyCue = prose.find((line) => /\blegacy\b/i.test(line));
-    expect(legacyCue).toMatch(/\blegacy\b[^`]*`OpenKnowledge`/i);
-    expect(legacyCue).toMatch(/\bisolated\b[^`]*`OpenKnowledge Beta`/i);
   });
 
   test('omits rows for absent installers instead of rendering dead links', () => {
@@ -143,32 +115,27 @@ describe('renderDownloadsBlock', () => {
     expect(block).not.toContain('.rpm');
   });
 
-  test('labels each attached Mac installer with its own Beta track on a Mac-only cut', () => {
-    const tag = 'v0.89.19-beta.0';
-    const legacy = 'OpenKnowledge-arm64.dmg';
-    const isolated = 'OpenKnowledge-Beta-arm64.dmg';
+  test('renders a Mac-only Beta cut as one macOS row', () => {
+    const tag = 'v1.2.0-beta.5';
+    const name = 'OpenKnowledge-Beta-arm64.dmg';
     const block = renderDownloadsBlock({
       tag,
       repo: REPO,
-      assetNames: [isolated, legacy, 'beta-mac.yml', 'beta-product-mac.yml'],
+      assetNames: [name, 'beta-product-mac.yml'],
     });
-    const links = block
-      .replace(/<!--.*?-->/gs, '')
-      .split('\n')
-      .filter((line) => line.includes('/releases/download/'));
-    const releaseUrl = `https://github.com/${REPO}/releases/download/${tag}`;
-    const legacyRow = links.find((line) => line.includes(`(${releaseUrl}/${legacy})`));
-    const isolatedRow = links.find((line) => line.includes(`(${releaseUrl}/${isolated})`));
-    expect(legacyRow).toMatch(/\blegacy\b/i);
-    expect(isolatedRow).toBeDefined();
-    const isolatedLabel = isolatedRow.replace(/\]\([^)]+\)/g, ']').replace(isolated, '');
-    expect(isolatedLabel).toMatch(/\b(beta|isolated)\b/i);
-    expect(isolatedRow).not.toMatch(/\blegacy\b/i);
-    expect(links).toHaveLength(2);
-    for (const row of links) {
-      expect(row).toContain('macOS');
-      expect(row).toContain('Apple Silicon');
-    }
+    expect(readTable(block).rows).toEqual([
+      [
+        'macOS',
+        'Apple Silicon',
+        `[${name}](https://github.com/${REPO}/releases/download/${tag}/${name})`,
+      ],
+    ]);
+  });
+
+  test('renders nothing for a Beta release that carries only Stable-named installers', () => {
+    expect(
+      renderDownloadsBlock({ tag: 'v1.2.0-beta.5', repo: REPO, assetNames: ALL_INSTALLERS }),
+    ).toBeNull();
   });
 
   test('keeps Stable downloads free of Beta track labels', () => {
@@ -183,7 +150,7 @@ describe('renderDownloadsBlock', () => {
       );
     }
     expect(rows.map((row) => readLink(row[2])?.name)).toContain('OpenKnowledge-Setup-x64.exe');
-    expect(block).not.toMatch(/\b(?:beta|legacy|isolated)\b/i);
+    expect(block).not.toMatch(/\bbeta\b/i);
   });
 
   test('returns null when no known installer is attached', () => {

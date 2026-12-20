@@ -1,13 +1,12 @@
 import { PUBLIC_RELEASES_URL, releaseUrlFor } from '@inkeep/openknowledge-core/cloud-constants';
 import { desktopDownloadUrl } from '@inkeep/openknowledge-core/constants/product';
-import { type DesktopVariantIdentity, usesLegacyBetaInstallers } from './desktop-variant.ts';
+import type { DesktopVariantIdentity } from './desktop-variant.ts';
 
 export { PUBLIC_RELEASES_URL, releaseUrlFor };
 
 export function manualDownloadUrl(
-  variant: Pick<DesktopVariantIdentity, 'name' | 'feedChannel'>,
+  variant: Pick<DesktopVariantIdentity, 'name'>,
   platform: string,
 ): string {
-  const installer = usesLegacyBetaInstallers(variant) ? 'legacy-beta' : variant.name;
-  return desktopDownloadUrl(installer, platform);
+  return desktopDownloadUrl(variant.name, platform);
 }

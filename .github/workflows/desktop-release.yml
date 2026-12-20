@@ -642,7 +642,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: ${{ fromJSON(contains(github.event.client_payload.release_tag || inputs.release_tag, '-beta.') && '["legacy-beta","beta"]' || '["stable"]') }}
+        variant: ${{ fromJSON(contains(github.event.client_payload.release_tag || inputs.release_tag, '-beta.') && '["beta"]' || '["stable"]') }}
     env:
       OK_DESKTOP_VARIANT: ${{ matrix.variant }}
     # macos-26 = Apple Silicon (Tahoe) with Xcode 26.x preinstalled. Apple
@@ -697,10 +697,6 @@ jobs:
               echo "variant=beta"
               echo "version=$VERSION"
             } >> "$GITHUB_OUTPUT"
-            if [[ "$OK_DESKTOP_VARIANT" == "beta" ]]; then
-              echo "channel=beta-product" >> "$GITHUB_OUTPUT"
-            fi
-            echo "variant=$OK_DESKTOP_VARIANT" >> "$GITHUB_OUTPUT"
           elif [[ "$VERSION" == *-* ]]; then
             echo "::error::Unsupported prerelease ID in tag $RELEASE_TAG — this public publisher accepts only -beta.N (prepare's twin step carries the full diagnostics)."
             exit 1
@@ -989,7 +985,7 @@ jobs:
         # + staples + fuse-verifies. `--publish never`: the fan-in publish-assets job is
         # the only publication point — this job stages its outputs as a run
         # artifact below. electron-builder still writes the channel manifest
-        # (`latest-mac.yml` or `beta-mac.yml`, per the generated config's publish channel)
+        # (`latest-mac.yml` or `beta-product-mac.yml`, per the generated config's publish channel)
         # into dist-desktop locally (proven by desktop-build.yml, whose
         # --publish never build uploads that same file).
         #
@@ -1012,7 +1008,7 @@ jobs:
           # env, not `${{ }}`-in-script — the tag these derive from arrives
           # via client_payload (see the Windows job's twin comment).
           BUILD_VERSION: ${{ steps.channel.outputs.version }}
-          BUILD_CHANNEL: ${{ steps.channel.outputs.channel }}
+          BUILD_CHANNEL: ${{ matrix.variant == 'beta' && 'beta-product' || steps.channel.outputs.channel }}
           GITHUB_WORKFLOW_SHA: ${{ github.workflow_sha }}
           OK_CLOUD_ORIGIN: ${{ vars.OK_CLOUD_ORIGIN || 'https://app.openknowledge.com' }}
           OK_DESKTOP_BUILD_PURPOSE: distribution
@@ -1119,12 +1115,12 @@ jobs:
         run: node scripts/assert-packaged-helper-runs-as-node.mjs dist-desktop "desktop-release (signed macOS .app)"
 
       - name: Verify a historical app can update in place
-        if: matrix.variant != 'beta'
+        if: matrix.variant == 'stable'
         env:
           WORKFLOW_SHA: ${{ github.workflow_sha }}
           GH_TOKEN: ${{ github.token }}
-          SOURCE_TAG: ${{ matrix.variant == 'legacy-beta' && 'v0.77.9-beta.0' || 'v0.77.8' }}
-          UPDATER_CHANNEL: ${{ matrix.variant == 'legacy-beta' && 'beta' || 'latest' }}
+          SOURCE_TAG: v0.77.8
+          UPDATER_CHANNEL: latest
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/historical-upgrade"
@@ -1259,7 +1255,7 @@ jobs:
 
       # Stage the smoked outputs for the fan-in publisher. The channel
       # manifest glob (`*-mac.yml`) matches exactly the file the channel flag
-      # produced (latest-mac.yml or beta-mac.yml) — electron-builder writes no
+      # produced (latest-mac.yml or beta-product-mac.yml) — electron-builder writes no
       # other `-mac.yml` into dist-desktop. This artifact doubles as the
       # 14-day audit trail the old flow kept a separate upload for.
       - name: Upload macOS release assets for the fan-in publisher
@@ -1291,7 +1287,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: ${{ fromJSON(contains(github.event.client_payload.release_tag || inputs.release_tag, '-beta.') && '["legacy-beta","beta"]' || '["stable"]') }}
+        variant: ${{ fromJSON(contains(github.event.client_payload.release_tag || inputs.release_tag, '-beta.') && '["beta"]' || '["stable"]') }}
     runs-on: windows-latest
     cache-mode: none
     environment: release-signing
@@ -1694,7 +1690,7 @@ jobs:
       # to repeat the arch that failed. publish-assets still requires BOTH.
       fail-fast: false
       matrix:
-        variant: ${{ fromJSON(contains(github.event.client_payload.release_tag || inputs.release_tag, '-beta.') && '["legacy-beta","beta"]' || '["stable"]') }}
+        variant: ${{ fromJSON(contains(github.event.client_payload.release_tag || inputs.release_tag, '-beta.') && '["beta"]' || '["stable"]') }}
         runner: [ubuntu-26.04, ubuntu-24.04-arm]
         include:
           - runner: ubuntu-26.04
@@ -2024,7 +2020,7 @@ jobs:
             local family
             local families=("${ARTIFACT_NAME}:${CHANNEL}")
             if [[ "$CHANNEL" == "beta" ]]; then
-              families=("OpenKnowledge:beta" "OpenKnowledge-Beta:beta-product")
+              families=("OpenKnowledge-Beta:beta-product")
             fi
             for family in "${families[@]}"; do
               local artifact="${family%:*}"

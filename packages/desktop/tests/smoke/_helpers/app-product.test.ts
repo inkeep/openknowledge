@@ -65,7 +65,6 @@ describe('builtVariantProduct', () => {
   test.each([
     [{}, 'stable'],
     [{ OK_DESKTOP_VARIANT: 'stable' }, 'stable'],
-    [{ OK_DESKTOP_VARIANT: 'legacy-beta' }, 'stable'],
     [{ OK_DESKTOP_VARIANT: 'beta' }, 'beta'],
     [{ OK_DESKTOP_VARIANT: 'cloud' }, 'cloud'],
   ])('a run built with %o is for the %s product', (env, product) => {

@@ -15,13 +15,9 @@ import {
 const signing = (status, { windows = status } = {}) => [
   { name: 'prepare', status: 'completed', conclusion: 'success' },
   { name: 'build-macos (beta)', status, conclusion: null },
-  { name: 'build-macos (legacy-beta)', status, conclusion: null },
   ...(windows === 'skipped'
     ? [{ name: 'build-windows', status: 'completed', conclusion: 'skipped' }]
-    : [
-        { name: 'build-windows (beta)', status: windows, conclusion: null },
-        { name: 'build-windows (legacy-beta)', status: windows, conclusion: null },
-      ]),
+    : [{ name: 'build-windows (beta)', status: windows, conclusion: null }]),
 ];
 const run = (id, title, status = 'waiting') => ({ id, title, status });
 const ids = (runs) => runs.map((entry) => entry.id);

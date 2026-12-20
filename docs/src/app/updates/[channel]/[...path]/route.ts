@@ -57,15 +57,6 @@ const CHANNELS = {
     fallbackTag: null,
     offerGateFeed: 'stable',
   },
-  'v1-beta': {
-    manifestPrefix: 'beta',
-    productPrefix: 'OpenKnowledge-',
-    prerelease: true,
-    major: 1,
-    tagPattern: betaChannel('beta-mac.yml', 1).tagPattern,
-    fallbackTag: null,
-    offerGateFeed: 'beta',
-  },
   'v1-beta-product': {
     manifestPrefix: 'beta-product',
     productPrefix: BETA_PRODUCT_PREFIX,
@@ -77,6 +68,17 @@ const CHANNELS = {
   },
 } as const;
 type UpdateChannel = keyof typeof CHANNELS;
+
+const IN_PLACE_BETA_CHANNEL = 'v1-beta';
+const IN_PLACE_BETA_MANIFEST = /^beta(?=(?:-mac|-linux(?:-arm64)?)?\.yml$)/;
+
+function forwardInPlaceBeta(
+  channel: string,
+  path: readonly string[],
+): { channel: string; path: readonly string[] } {
+  if (channel !== IN_PLACE_BETA_CHANNEL || path.length !== 1) return { channel, path };
+  return { channel: 'v1-stable', path: [path[0].replace(IN_PLACE_BETA_MANIFEST, 'latest')] };
+}
 const SAFE_FILENAME = /^[A-Za-z0-9._-]+$/;
 const ARTIFACT_VERSION =
   /-(\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?)-(?:arm64|x64|universal)-mac\.zip(?:\.blockmap)?$/;
@@ -299,7 +301,8 @@ export async function GET(
   { params }: { params: Promise<{ channel: string; path: string[] }> },
 ): Promise<Response> {
   if (ISOLATED) return errorResponse(404);
-  const { channel, path } = await params;
+  const requested = await params;
+  const { channel, path } = forwardInPlaceBeta(requested.channel, requested.path);
   if (!isUpdateChannel(channel)) return errorResponse(404);
 
   const filename = path.join('/');
@@ -338,7 +341,7 @@ export async function GET(
       event: 'app_update_downloaded',
       distinctId: resolveDistinctId(request),
       properties: {
-        channel,
+        channel: requested.channel,
         artifact_type: type,
         os: OS_BY_ARTIFACT[type],
         arch: archOf(filename),
@@ -357,7 +360,8 @@ export async function HEAD(
   context: { params: Promise<{ channel: string; path: string[] }> },
 ): Promise<Response> {
   if (ISOLATED) return errorResponse(404);
-  const { channel, path } = await context.params;
+  const requested = await context.params;
+  const { channel, path } = forwardInPlaceBeta(requested.channel, requested.path);
   if (holdsV1StableOffer(request, channel, path)) return errorResponse(404);
   if (await withholdsV1Offer(request, channel, path)) return errorResponse(404);
   return GET(request, context);

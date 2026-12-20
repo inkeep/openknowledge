@@ -35,8 +35,7 @@ function payload(filename, version, channel) {
   const prefix = filename.startsWith('OpenKnowledge-Beta-')
     ? 'OpenKnowledge-Beta'
     : 'OpenKnowledge';
-  const productFamily =
-    prefix === 'OpenKnowledge-Beta' ? 'beta' : channel === 'beta' ? 'legacy-beta' : 'stable';
+  const productFamily = prefix === 'OpenKnowledge-Beta' ? 'beta' : 'stable';
   const slots = new Map([
     ['arm64.dmg', ['macos', 'arm64']],
     [`${version}-arm64-mac.zip`, ['macos', 'arm64']],
@@ -49,7 +48,9 @@ function payload(filename, version, channel) {
   ]);
   const slot = slots.get(filename.slice(prefix.length + 1));
   assert(
-    filename.startsWith(`${prefix}-`) && slot && (channel === 'beta' || productFamily === 'stable'),
+    filename.startsWith(`${prefix}-`) &&
+      slot &&
+      (channel === 'beta') === (productFamily === 'beta'),
     'Unknown release payload',
   );
   const [platform, arch] = slot;

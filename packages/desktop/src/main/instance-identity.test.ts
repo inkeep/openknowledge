@@ -86,7 +86,6 @@ describe('resolveWindowInstanceLabels', () => {
     expect(labels).toEqual({
       stable: { title: null, renderer: null },
       beta: { title: 'Beta', renderer: null },
-      'legacy-beta': { title: null, renderer: null },
       cloud: { title: 'Cloud', renderer: null },
       oss: { title: 'OSS', renderer: null },
     });

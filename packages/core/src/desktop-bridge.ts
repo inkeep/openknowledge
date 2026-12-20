@@ -3991,7 +3991,6 @@ export interface OkDesktopBridge {
   readonly platform: HandoffHostPlatform;
   readonly appVersion: string;
   readonly instanceLabel: string | null;
-  readonly usesLegacyBetaInstallers: boolean;
   readonly mcpServerName: string | null;
   readonly cliCommandName: string | null;
 

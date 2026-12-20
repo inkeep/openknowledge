@@ -90,12 +90,8 @@ test('binds the scoped pack and registry basename to one CLI subject and a separ
   }
 });
 
-test('distinguishes legacy and separate Beta installers and normalizes the Linux architecture', (ctx) => {
-  expect(releaseIdentity(fixture(ctx, 'OpenKnowledge-arm64.dmg'))).toMatchObject({
-    platform: 'macos',
-    arch: 'arm64',
-    productFamily: 'legacy-beta',
-  });
+test('identifies Beta and Stable installers by name and normalizes the Linux architecture', (ctx) => {
+  expect(() => releaseIdentity(fixture(ctx, 'OpenKnowledge-arm64.dmg'))).toThrow(/payload/);
   expect(releaseIdentity(fixture(ctx, 'OpenKnowledge-Beta-x86_64.rpm'))).toMatchObject({
     platform: 'linux',
     arch: 'x64',
@@ -112,7 +108,7 @@ test('distinguishes legacy and separate Beta installers and normalizes the Linux
 });
 
 test('rejects missing or changed bytes, mismatched payloads and malformed release coordinates', (ctx) => {
-  const input = fixture(ctx, 'OpenKnowledge-arm64.dmg');
+  const input = fixture(ctx, 'OpenKnowledge-Beta-arm64.dmg');
   expect(() => releaseIdentity({ ...input, subject: join(input.subject, 'missing') })).toThrow();
   expect(() => releaseIdentity({ ...input, sha256: 'f'.repeat(64) })).toThrow(/SHA-256/);
   for (const change of [
@@ -125,10 +121,10 @@ test('rejects missing or changed bytes, mismatched payloads and malformed releas
     expect(() => releaseIdentity({ ...input, ...change })).toThrow();
   }
   for (const name of [
-    'OpenKnowledge-1.0.1-arm64-mac.zip',
+    'OpenKnowledge-Beta-1.0.1-arm64-mac.zip',
     'openknowledge-9.0.1.tgz',
     'beta.yml',
-    'OpenKnowledge-arm64.dmg.cdx.json',
+    'OpenKnowledge-Beta-arm64.dmg.cdx.json',
   ]) {
     expect(() => releaseIdentity(fixture(ctx, name))).toThrow(/payload/);
   }
@@ -163,7 +159,7 @@ test('emits deterministic CycloneDX for the hash of the final installer with all
 });
 
 test('walks linked shipping workspaces and lock snapshots without counting build tools as shipped', (ctx) => {
-  const bom = JSON.parse(generateSbom(fixture(ctx, 'OpenKnowledge-arm64.dmg')));
+  const bom = JSON.parse(generateSbom(fixture(ctx, 'OpenKnowledge-Beta-arm64.dmg')));
   const component = (name) => bom.components.find((c) => c.name === name);
   expect(component('drizzle-orm')).toMatchObject({ purl: `pkg:npm/drizzle-orm@${drizzle}` });
   expect(component('electron').version).toBe(electronVersion);
@@ -175,7 +171,7 @@ test('walks linked shipping workspaces and lock snapshots without counting build
 });
 
 test('lists the bundled Slidev parser and what its entry loads without the separately installed Slidev toolchain', (ctx) => {
-  const { components } = JSON.parse(generateSbom(fixture(ctx, 'OpenKnowledge-arm64.dmg')));
+  const { components } = JSON.parse(generateSbom(fixture(ctx, 'OpenKnowledge-Beta-arm64.dmg')));
   const names = new Set(components.map((c) => c.name));
   for (const shipped of ['@slidev/parser', '@antfu/utils', 'yaml']) {
     expect.soft(names).toContain(shipped);
@@ -186,7 +182,7 @@ test('lists the bundled Slidev parser and what its entry loads without the separ
 });
 
 test('distinguishes linked native-config crates from the keyring snapshot and build-only crates', (ctx) => {
-  const { components } = JSON.parse(generateSbom(fixture(ctx, 'OpenKnowledge-arm64.dmg')));
+  const { components } = JSON.parse(generateSbom(fixture(ctx, 'OpenKnowledge-Beta-arm64.dmg')));
   const crates = components.filter((c) => c.purl.startsWith('pkg:cargo/'));
   expect(crates.map((c) => c.name)).toEqual(expect.arrayContaining(['toml_edit', 'aes']));
   expect(crates.find((c) => c.name === 'toml_edit').properties).toContainEqual({
@@ -385,7 +381,7 @@ test.for(['contributor', 'lock digest'])(
     }
     const altered = `${JSON.stringify(inventory, null, 2)}\n`;
     writeFileSync(join(root, embeddedPath), altered);
-    const input = fixture(ctx, 'OpenKnowledge-arm64.dmg');
+    const input = fixture(ctx, 'OpenKnowledge-Beta-arm64.dmg');
     const bill = JSON.parse(generateSbom(input));
     bill.components = releaseInventory(process.cwd(), releaseIdentity(input), {
       lockBytes: readFileSync('pnpm-lock.yaml'),
@@ -401,7 +397,7 @@ test.for(['contributor', 'lock digest'])(
 );
 
 test('Desktop projects only carried shell members and preserves independent production versions', (ctx) => {
-  const input = fixture(ctx, 'OpenKnowledge-arm64.dmg');
+  const input = fixture(ctx, 'OpenKnowledge-Beta-arm64.dmg');
   const bom = JSON.parse(generateSbom(input));
   const byPurl = (id) => bom.components.filter((c) => c.purl === `pkg:npm/${id}`);
   const shell = byPurl(`just-bash@${shellVersion}`)[0];
@@ -448,7 +444,7 @@ test('Desktop projects only carried shell members and preserves independent prod
 });
 
 test('records the patched archive and ordered upstream pedigree with the parser embedded by yq', (ctx) => {
-  const { components } = JSON.parse(generateSbom(fixture(ctx, 'OpenKnowledge-arm64.dmg')));
+  const { components } = JSON.parse(generateSbom(fixture(ctx, 'OpenKnowledge-Beta-arm64.dmg')));
   const shell = components.find((c) => c.purl === `pkg:npm/just-bash@${shellVersion}`);
   expect(shell['bom-ref']).not.toBe(shell.purl);
   expect(shell.hashes).toContainEqual({
@@ -628,7 +624,7 @@ test('matches both packed entries to replayed chunks and separates exact require
 });
 
 test('validates the release schema, unique references, release binding and strict byte ceiling', (ctx) => {
-  const input = fixture(ctx, 'OpenKnowledge-Setup-x64.exe');
+  const input = fixture(ctx, 'OpenKnowledge-Beta-Setup-x64.exe');
   const bytes = generateSbom(input);
   const bom = JSON.parse(bytes);
   const max = 16 * 1024 * 1024;
@@ -743,7 +739,7 @@ test('extracts CLI evidence for the registry basename only and compares a suppli
 });
 
 test('the command writes only JSON and the validator refuses a changed local file', (ctx) => {
-  const input = fixture(ctx, 'OpenKnowledge-arm64.deb');
+  const input = fixture(ctx, 'OpenKnowledge-Beta-arm64.deb');
   const script = join(import.meta.dirname, 'release-sbom.mjs');
   const args = [
     '--subject',
@@ -803,12 +799,12 @@ test('rejects unknown keys in release coordinates, chunk records and nested bill
   expect(() => validateSbom(JSON.stringify(bom), input)).toThrow(/extra/);
   input.chunks[0].extra = true;
   expect(() => generateSbom(input)).toThrow(/extra/);
-  const desktop = fixture(ctx, 'OpenKnowledge-arm64.dmg');
+  const desktop = fixture(ctx, 'OpenKnowledge-Beta-arm64.dmg');
   expect(() => releaseIdentity({ ...desktop, extra: true })).toThrow(/extra/);
 });
 
 test('encodes Cargo build metadata in PURLs and refuses a literal plus even with a matching reference', (ctx) => {
-  const input = fixture(ctx, 'OpenKnowledge-arm64.dmg');
+  const input = fixture(ctx, 'OpenKnowledge-Beta-arm64.dmg');
   const bom = JSON.parse(generateSbom(input));
   const crate = bom.components.find((c) => c.name === 'toml_edit');
   expect(tomlEditVersion).toContain('+');
@@ -925,7 +921,7 @@ test('captures the packages rendered by each real tsdown build', ({ onTestFinish
 });
 
 test('marks family-wide keyring stores optional on a macOS ARM64 bill', (ctx) => {
-  const { components } = JSON.parse(generateSbom(fixture(ctx, 'OpenKnowledge-arm64.dmg')));
+  const { components } = JSON.parse(generateSbom(fixture(ctx, 'OpenKnowledge-Beta-arm64.dmg')));
   for (const name of [
     'windows-native-keyring-store',
     'linux-keyutils-keyring-store',
@@ -949,7 +945,7 @@ test('keeps matching Linux musl packages optional when the lock omits libc', (ct
     synthetic.packages[`${name}@1.0.0`] = { os: ['linux'], cpu: ['x64'] };
     synthetic.snapshots[`${name}@1.0.0`] = { optional: true };
   }
-  const identity = releaseIdentity(fixture(ctx, 'OpenKnowledge-amd64.deb'));
+  const identity = releaseIdentity(fixture(ctx, 'OpenKnowledge-Beta-amd64.deb'));
   const components = releaseInventory(process.cwd(), identity, {
     lockBytes: Buffer.from(JSON.stringify(synthetic)),
     modified: patchedShell(process.cwd(), head),
@@ -967,14 +963,14 @@ test('requires the platform packages an installer ships and keeps other targets 
         .map((c) => [c.name, c.scope ?? 'required']),
     );
   const expected = {
-    'OpenKnowledge-arm64.dmg': {
+    'OpenKnowledge-Beta-arm64.dmg': {
       '@napi-rs/keyring-darwin-arm64': 'required',
       '@parcel/watcher-darwin-arm64': 'required',
       '@napi-rs/keyring-darwin-x64': 'optional',
       '@napi-rs/keyring-win32-x64-msvc': 'optional',
       '@parcel/watcher-linux-arm64-glibc': 'optional',
     },
-    'OpenKnowledge-Setup-x64.exe': {
+    'OpenKnowledge-Beta-Setup-x64.exe': {
       '@napi-rs/keyring-win32-x64-msvc': 'required',
       '@napi-rs/keyring-win32-arm64-msvc': 'required',
       '@parcel/watcher-win32-x64': 'required',
@@ -982,14 +978,14 @@ test('requires the platform packages an installer ships and keeps other targets 
       '@parcel/watcher-win32-arm64': 'optional',
       '@napi-rs/keyring-darwin-arm64': 'optional',
     },
-    'OpenKnowledge-Setup-arm64.exe': {
+    'OpenKnowledge-Beta-Setup-arm64.exe': {
       '@napi-rs/keyring-win32-x64-msvc': 'required',
       '@napi-rs/keyring-win32-arm64-msvc': 'required',
       '@parcel/watcher-win32-x64': 'required',
       '@napi-rs/keyring-win32-ia32-msvc': 'optional',
       '@parcel/watcher-win32-arm64': 'optional',
     },
-    'OpenKnowledge-amd64.deb': {
+    'OpenKnowledge-Beta-amd64.deb': {
       '@napi-rs/keyring-linux-x64-gnu': 'required',
       '@napi-rs/keyring-linux-arm64-gnu': 'required',
       '@parcel/watcher-linux-x64-glibc': 'required',
@@ -998,7 +994,7 @@ test('requires the platform packages an installer ships and keeps other targets 
       '@parcel/watcher-linux-arm64-glibc': 'optional',
       '@napi-rs/keyring-darwin-arm64': 'optional',
     },
-    'OpenKnowledge-arm64.deb': {
+    'OpenKnowledge-Beta-arm64.deb': {
       '@napi-rs/keyring-linux-arm64-gnu': 'required',
       '@napi-rs/keyring-linux-x64-gnu': 'required',
       '@parcel/watcher-linux-arm64-glibc': 'required',
@@ -1053,7 +1049,7 @@ test('both verifiers require coverage, lock and notices digests, positive counts
 });
 
 test('both verifiers require component evidence and a PURL matching the name and version', (ctx) => {
-  const input = fixture(ctx, 'OpenKnowledge-arm64.dmg');
+  const input = fixture(ctx, 'OpenKnowledge-Beta-arm64.dmg');
   const original = JSON.parse(generateSbom(input));
   for (const field of ['version', 'name', 'evidence']) {
     const bom = structuredClone(original);
@@ -1065,7 +1061,7 @@ test('both verifiers require component evidence and a PURL matching the name and
 });
 
 test('both verifiers bind just-bash to its archive, upstream commit, ordered patches and embedded parser', (ctx) => {
-  const input = fixture(ctx, 'OpenKnowledge-arm64.dmg');
+  const input = fixture(ctx, 'OpenKnowledge-Beta-arm64.dmg');
   const original = JSON.parse(generateSbom(input));
   for (const change of [
     (shell) => {
@@ -1105,7 +1101,7 @@ test('both verifiers bind just-bash to its archive, upstream commit, ordered pat
 });
 
 test('both verifiers refuse a bill that drops shipped components or lists ones the release does not derive', (ctx) => {
-  const desktop = fixture(ctx, 'OpenKnowledge-arm64.dmg');
+  const desktop = fixture(ctx, 'OpenKnowledge-Beta-arm64.dmg');
   const desktopBill = JSON.parse(generateSbom(desktop));
   const cli = pack(ctx);
   const cliBill = JSON.parse(generateSbom(cli));
@@ -1139,7 +1135,7 @@ test('both verifiers refuse a bill that drops shipped components or lists ones t
 
 test('both verifiers refuse a bill that keeps every component but marks a shipped one optional', (ctx) => {
   for (const [input, name] of [
-    [fixture(ctx, 'OpenKnowledge-arm64.dmg'), '@napi-rs/keyring-darwin-arm64'],
+    [fixture(ctx, 'OpenKnowledge-Beta-arm64.dmg'), '@napi-rs/keyring-darwin-arm64'],
     [pack(ctx), 'better-sqlite3'],
   ]) {
     const bom = JSON.parse(generateSbom(input));

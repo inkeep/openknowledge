@@ -73,12 +73,7 @@ describe('desktop variant identities', () => {
     expect(() => parseDesktopVariantName('oss')).toThrow('OK_DESKTOP_VARIANT');
   });
 
-  test('keeps legacy Beta on the original identity and manifest contract', () => {
-    expect(DESKTOP_VARIANTS['legacy-beta']).toEqual({
-      ...DESKTOP_VARIANTS.stable,
-      updateChannel: 'beta',
-      feedChannel: 'beta',
-    });
+  test('publishes Beta on its own beta-product manifest', () => {
     expect(DESKTOP_VARIANTS.beta.feedChannel).toBe('beta-product');
   });
 
@@ -86,13 +81,12 @@ describe('desktop variant identities', () => {
     [undefined, 'stable'],
     ['', 'stable'],
     [' BETA ', 'beta'],
-    ['legacy-beta', 'legacy-beta'],
     ['cloud', 'cloud'],
   ])('parses %j as %s', (raw, expected) => {
     expect(parseDesktopVariantName(raw)).toBe(expected);
   });
 
   test('rejects unknown variants before a build starts', () => {
-    expect(() => parseDesktopVariantName('nightly')).toThrow(/stable, beta, legacy-beta, or cloud/);
+    expect(() => parseDesktopVariantName('nightly')).toThrow(/stable, beta, or cloud/);
   });
 });

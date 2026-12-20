@@ -7,7 +7,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { deflateRawSync } from 'node:zlib';
 
-const SUPPORTED_CHANNELS = /** @type {const} */ (['latest', 'beta', 'beta-product', 'cloud']);
+const SUPPORTED_CHANNELS = /** @type {const} */ (['latest', 'beta-product', 'cloud']);
 const RAW_CHANNEL = process.env.OK_UPDATER_MOCK_CHANNEL ?? 'latest';
 if (!SUPPORTED_CHANNELS.includes(/** @type {any} */ (RAW_CHANNEL))) {
   console.error(
@@ -15,8 +15,8 @@ if (!SUPPORTED_CHANNELS.includes(/** @type {any} */ (RAW_CHANNEL))) {
   );
   process.exit(2);
 }
-/** @type {'latest' | 'beta' | 'beta-product' | 'cloud'} */
-const CHANNEL = /** @type {'latest' | 'beta' | 'beta-product' | 'cloud'} */ (RAW_CHANNEL);
+/** @type {'latest' | 'beta-product' | 'cloud'} */
+const CHANNEL = /** @type {'latest' | 'beta-product' | 'cloud'} */ (RAW_CHANNEL);
 const MANIFEST_NAME = `${CHANNEL}-mac.yml`;
 const DEFAULT_VERSION =
   CHANNEL === 'latest' ? '0.99.0-mock' : CHANNEL === 'cloud' ? '0.4.0-cloud.0' : '0.4.0-beta.0';
@@ -201,8 +201,8 @@ async function main() {
     if (!manifestText.includes(`version: ${VERSION}`)) {
       throw new Error('manifest does not include expected version');
     }
-    if (CHANNEL === 'beta' && !manifestText.includes('channel: beta')) {
-      throw new Error('beta manifest missing `channel: beta` field');
+    if (CHANNEL === 'beta-product' && !manifestText.includes('channel: beta-product')) {
+      throw new Error('beta-product manifest missing `channel: beta-product` field');
     }
     const zipResp = await fetch(`${base}/${zipName}`);
     if (!zipResp.ok) throw new Error(`zip fetch ${zipResp.status}`);

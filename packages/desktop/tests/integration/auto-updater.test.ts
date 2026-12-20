@@ -20,7 +20,7 @@ import {
   MACOS_RELAUNCH_WATCHDOG_MS,
   MANUAL_CHECK_TIMED_OUT_MESSAGE,
   POST_UPDATE_QUIET_MS,
-  proxyFeedForVariant,
+  proxyFeedConfig,
   RELAUNCH_REFRESH_CHECK_MS,
   RELAUNCH_REFRESH_DOWNLOAD_MS,
   RELAUNCH_WATCHDOG_MS,
@@ -265,7 +265,6 @@ function makeRig(
     proxyFeed?: {
       base: string;
       channels: ReadonlySet<UpdateChannel>;
-      betaChannel?: 'beta' | 'beta-product';
     };
     manualDownloadUrl?: string;
     updaterSetup?: (u: FakeUpdater) => void;
@@ -531,22 +530,6 @@ describe('startAutoUpdater — initial configuration (parent §8.10 LOCKED)', ()
     expect(beta.rig.updater.allowPrerelease).toBe(true);
   });
 
-  test('proxyFeed: beta build with beta enabled → generic v1-beta feed + version header while keeping beta manifest channel', () => {
-    const { rig } = makeRig({
-      appVersion: '1.0.0-beta.7',
-      proxyFeed: { base: PROXY_BASE, channels: new Set(['beta']) },
-    });
-    expect(rig.updater.setFeedURL).toHaveBeenCalledWith({
-      provider: 'generic',
-      url: `${PROXY_BASE}/v1-beta`,
-      useMultipleRangeRequest: false,
-    });
-    expect(rig.updater.channel).toBe('beta');
-    expect(rig.updater.requestHeaders).toEqual({
-      'openknowledge-from-version': '1.0.0-beta.7',
-    });
-  });
-
   test('separate Beta uses the v1-beta-product feed and beta-product manifest without enabling downgrades', () => {
     const { rig } = makeRig({
       appVersion: '1.0.0-beta.6',
@@ -560,7 +543,7 @@ describe('startAutoUpdater — initial configuration (parent §8.10 LOCKED)', ()
           },
         });
       },
-      proxyFeed: { base: PROXY_BASE, channels: new Set(['beta']), betaChannel: 'beta-product' },
+      proxyFeed: { base: PROXY_BASE, channels: new Set(['beta']) },
     });
     expect(rig.updater.setFeedURL).toHaveBeenCalledWith({
       provider: 'generic',
@@ -583,12 +566,6 @@ describe('startAutoUpdater — initial configuration (parent §8.10 LOCKED)', ()
       expectedManifestChannel: 'latest',
     },
     {
-      variantKey: 'legacy-beta' as const,
-      appVersion: '0.89.18-beta.0',
-      expectedFeedSlug: 'beta',
-      expectedManifestChannel: 'beta',
-    },
-    {
       variantKey: 'beta' as const,
       appVersion: '0.89.18-beta.0',
       expectedFeedSlug: 'beta-product',
@@ -601,25 +578,19 @@ describe('startAutoUpdater — initial configuration (parent §8.10 LOCKED)', ()
       expectedManifestChannel: 'latest',
     },
     {
-      variantKey: 'legacy-beta' as const,
-      appVersion: '1.0.0-beta.0',
-      expectedFeedSlug: 'v1-beta',
-      expectedManifestChannel: 'beta',
-    },
-    {
       variantKey: 'beta' as const,
       appVersion: '1.0.0-beta.0',
       expectedFeedSlug: 'v1-beta-product',
       expectedManifestChannel: 'beta-product',
     },
   ])(
-    'proxyFeedForVariant: $variantKey at $appVersion polls /updates/$expectedFeedSlug while keeping updater.channel=$expectedManifestChannel',
+    'proxyFeedConfig: $variantKey at $appVersion polls /updates/$expectedFeedSlug while keeping updater.channel=$expectedManifestChannel',
     ({ variantKey, appVersion, expectedFeedSlug, expectedManifestChannel }) => {
       const variant = DESKTOP_VARIANTS[variantKey];
       const { rig } = makeRig({
         appVersion,
         buildChannel: variant.updateChannel,
-        proxyFeed: proxyFeedForVariant(variant, PROXY_BASE),
+        proxyFeed: proxyFeedConfig(PROXY_BASE),
       });
       expect(rig.updater.setFeedURL).toHaveBeenCalledWith({
         provider: 'generic',
@@ -965,7 +936,7 @@ describe('startAutoUpdater — initial configuration (parent §8.10 LOCKED)', ()
     });
     expect(rig.updater.setFeedURL).toHaveBeenLastCalledWith({
       provider: 'generic',
-      url: `${PROXY_BASE}/beta`,
+      url: `${PROXY_BASE}/beta-product`,
       useMultipleRangeRequest: false,
     });
     expect(rig.updater.requestHeaders).toEqual({
@@ -994,7 +965,7 @@ describe('startAutoUpdater — initial configuration (parent §8.10 LOCKED)', ()
     });
     expect(rig.updater.setFeedURL).toHaveBeenLastCalledWith({
       provider: 'generic',
-      url: `${PROXY_BASE}/beta`,
+      url: `${PROXY_BASE}/beta-product`,
       useMultipleRangeRequest: false,
     });
 
@@ -1046,7 +1017,7 @@ describe('startAutoUpdater — initial configuration (parent §8.10 LOCKED)', ()
     });
     expect(rig.updater.setFeedURL).toHaveBeenLastCalledWith({
       provider: 'generic',
-      url: `${PROXY_BASE}/beta`,
+      url: `${PROXY_BASE}/beta-product`,
       useMultipleRangeRequest: false,
     });
     expect(rig.updater.requestHeaders).toEqual({

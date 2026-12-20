@@ -209,7 +209,6 @@ describe('GET /updates/[channel]/[...path]', () => {
     ['v1-stable', 'latest-mac.yml', 'stable', 'latest-mac.yml', 1, 'v1.0.0'],
     ['v1-stable', 'OpenKnowledge-Setup-x64.exe', 'stable', 'latest.yml', 1, 'v1.0.0'],
     ['v1-stable', 'OpenKnowledge-arm64.deb', 'stable', 'latest-linux-arm64.yml', 1, 'v1.0.0'],
-    ['v1-beta', 'beta-mac.yml', 'beta', 'beta-mac.yml', 1, 'v1.0.0-beta.2'],
     ['v1-beta-product', 'beta-product-mac.yml', 'beta', 'beta-product-mac.yml', 1, 'v1.0.0-beta.2'],
   ] as const)(
     '%s/%s resolves %s manifest %s on major v%i → %s',
@@ -231,7 +230,6 @@ describe('GET /updates/[channel]/[...path]', () => {
     ['beta-product', 'beta-product-mac.yml', 'v0.89.18-beta.1'],
     ['beta-product', 'beta-product-linux-arm64.yml', 'v0.89.18-beta.1'],
     ['v1-stable', 'latest-mac.yml', 'v1.0.0'],
-    ['v1-beta', 'beta-linux.yml', 'v1.0.0-beta.2'],
     ['v1-beta-product', 'beta-product.yml', 'v1.0.0-beta.2'],
   ] as const)(
     'after the repo rename to inkeep/openknowledge, %s/%s still resolves to %s',
@@ -270,14 +268,10 @@ describe('GET /updates/[channel]/[...path]', () => {
     expect(_lastCapture).toBeNull();
   });
 
-  test('v1-stable, v1-beta, and v1-beta-product resolve to v1 releases, NOT v0', async () => {
+  test('v1-stable and v1-beta-product resolve to v1 releases, NOT v0', async () => {
     const stable = await call('v1-stable', ['latest-mac.yml']);
     expect(stable.status).toBe(302);
     expect(stable.headers.get('location')).toBe(`${REL}/download/v1.0.0/latest-mac.yml`);
-
-    const beta = await call('v1-beta', ['beta-mac.yml']);
-    expect(beta.status).toBe(302);
-    expect(beta.headers.get('location')).toBe(`${REL}/download/v1.0.0-beta.2/beta-mac.yml`);
 
     const betaProduct = await call('v1-beta-product', ['beta-product-mac.yml']);
     expect(betaProduct.status).toBe(302);
@@ -360,9 +354,6 @@ describe('GET /updates/[channel]/[...path]', () => {
     expect((await call('stable', ['OpenKnowledge-1.0.0-arm64-mac.zip'])).status).toBe(404);
     expect((await call('v1-stable', ['OpenKnowledge-0.89.18-arm64-mac.zip'])).status).toBe(404);
     expect((await call('beta', ['OpenKnowledge-1.0.0-beta.2-arm64-mac.zip'])).status).toBe(404);
-    expect((await call('v1-beta', ['OpenKnowledge-0.89.18-beta.1-arm64-mac.zip'])).status).toBe(
-      404,
-    );
     expect(
       (await call('beta-product', ['OpenKnowledge-Beta-1.0.0-beta.2-arm64-mac.zip'])).status,
     ).toBe(404);
@@ -437,7 +428,6 @@ describe('GET /updates/[channel]/[...path]', () => {
     expect((await call('stable', ['beta-mac.yml'])).status).toBe(404);
     expect((await call('v1-stable', ['beta-mac.yml'])).status).toBe(404);
     expect((await call('beta', ['latest-mac.yml'])).status).toBe(404);
-    expect((await call('v1-beta', ['latest-mac.yml'])).status).toBe(404);
     expect((await call('stable', ['OpenKnowledge-Beta-0.21.0-beta.4-arm64-mac.zip'])).status).toBe(
       404,
     );
@@ -508,7 +498,6 @@ describe('GET /updates/[channel]/[...path]', () => {
     _overrideRedirect = { kind: 'fallback', url: REL, cause: 'API error' };
     for (const [channel, manifest] of [
       ['v1-stable', 'latest-mac.yml'],
-      ['v1-beta', 'beta-mac.yml'],
       ['v1-beta-product', 'beta-product-mac.yml'],
     ] as const) {
       const res = await call(channel, [manifest]);
@@ -656,6 +645,12 @@ const BETA_PRODUCT_MANIFESTS = [
   'beta-product-linux.yml',
   'beta-product-linux-arm64.yml',
 ];
+const IN_PLACE_BETA_MANIFESTS = [
+  { beta: 'beta.yml', stable: 'latest.yml' },
+  { beta: 'beta-mac.yml', stable: 'latest-mac.yml' },
+  { beta: 'beta-linux.yml', stable: 'latest-linux.yml' },
+  { beta: 'beta-linux-arm64.yml', stable: 'latest-linux-arm64.yml' },
+] as const;
 
 function offerGateVersions(minimum: string) {
   const parts = /^(\d+)\.(\d+)\.(\d+)-beta\.(\d+)$/.exec(minimum);
@@ -722,12 +717,6 @@ const V1_CHANNELS = [
     macManifest: 'latest-mac.yml',
     manifests: STABLE_MANIFESTS,
     tag: 'v1.0.0',
-  },
-  {
-    channel: 'v1-beta',
-    macManifest: 'beta-mac.yml',
-    manifests: BETA_MANIFESTS,
-    tag: 'v1.0.0-beta.2',
   },
   {
     channel: 'v1-beta-product',
@@ -908,7 +897,7 @@ describe('HEAD probe of a v1 manifest: the 1.0 offer gate', () => {
     {
       label: 'beta feeds at the minimum, stable below',
       feeds: { stable: OFFER.earlierRelease, beta: OFFER.minimum, betaProduct: OFFER.minimum },
-      withheldOn: ['v1-beta', 'v1-beta-product'],
+      withheldOn: ['v1-beta-product'],
     },
     {
       label: 'stable feed at the minimum, beta feeds below',
@@ -922,7 +911,7 @@ describe('HEAD probe of a v1 manifest: the 1.0 offer gate', () => {
         beta: OFFER.minimum,
         betaProduct: OFFER.betaFeedBelow,
       },
-      withheldOn: ['v1-beta'],
+      withheldOn: [],
     },
     {
       label: 'separate Beta at the minimum, beta feed below',
@@ -1026,7 +1015,7 @@ describe('HEAD probe of a v1 manifest: the 1.0 offer gate', () => {
   });
 });
 
-const [V1_STABLE, V1_BETA, V1_BETA_PRODUCT] = V1_CHANNELS;
+const [V1_STABLE, V1_BETA_PRODUCT] = V1_CHANNELS;
 
 const V1_UPDATE_CHECK_HEADERS = [
   { label: 'no version header', headers: {} },
@@ -1042,7 +1031,7 @@ const V0_CHANNELS = [
     serves: FEEDS_AT_MINIMUM.stable,
     gated: V1_STABLE,
   },
-  { channel: 'beta', manifests: BETA_MANIFESTS, serves: FEEDS_AT_MINIMUM.beta, gated: V1_BETA },
+  { channel: 'beta', manifests: BETA_MANIFESTS, serves: FEEDS_AT_MINIMUM.beta, gated: V1_STABLE },
   {
     channel: 'beta-product',
     manifests: BETA_PRODUCT_MANIFESTS,
@@ -1074,7 +1063,7 @@ const DOWNLOADS_WHILE_GATED = [
     artifactType: 'zip',
     toVersion: FEEDS_AT_MINIMUM.beta,
     fromVersion: OFFER.betaFeedBelow,
-    gated: V1_BETA,
+    gated: V1_STABLE,
   },
   {
     channel: 'beta',
@@ -1082,7 +1071,7 @@ const DOWNLOADS_WHILE_GATED = [
     artifactType: 'deb',
     toVersion: FEEDS_AT_MINIMUM.beta,
     fromVersion: OFFER.betaFeedBelow,
-    gated: V1_BETA,
+    gated: V1_STABLE,
   },
   {
     channel: 'beta-product',
@@ -1107,14 +1096,6 @@ const DOWNLOADS_WHILE_GATED = [
     toVersion: '1.0.0',
     fromVersion: OFFER.minimum,
     gated: V1_STABLE,
-  },
-  {
-    channel: 'v1-beta',
-    file: 'OpenKnowledge-1.0.0-beta.2-arm64-mac.zip',
-    artifactType: 'zip',
-    toVersion: '1.0.0-beta.2',
-    fromVersion: OFFER.minimum,
-    gated: V1_BETA,
   },
   {
     channel: 'v1-beta-product',
@@ -1216,17 +1197,21 @@ const V0_UPGRADE_PATH_STAYS =
 
 describe('the v1 upgrade path installed v0 builds request', () => {
   test.each([
-    ...STABLE_MANIFESTS.map((file) => ['v1-stable', file, 'v1.0.0'] as const),
-    ...BETA_MANIFESTS.map((file) => ['v1-beta', file, 'v1.0.0-beta.2'] as const),
-    ...BETA_PRODUCT_MANIFESTS.map((file) => ['v1-beta-product', file, 'v1.0.0-beta.2'] as const),
+    ...STABLE_MANIFESTS.map((file) => ['v1-stable', file, 'v1.0.0', file] as const),
+    ...IN_PLACE_BETA_MANIFESTS.map(
+      ({ beta, stable }) => ['v1-beta', beta, 'v1.0.0', stable] as const,
+    ),
+    ...BETA_PRODUCT_MANIFESTS.map(
+      (file) => ['v1-beta-product', file, 'v1.0.0-beta.2', file] as const,
+    ),
   ] as const)(
-    'the upgrade probe of /updates/%s/%s finds the v1 release %s',
-    async (channel, file, tag) => {
+    'the upgrade probe of /updates/%s/%s finds the v1 release %s/%s',
+    async (channel, file, tag, served) => {
       _releasesPayload = releasesServing(FEEDS_AT_MINIMUM, { v1Published: true });
       const res = await head(channel, [file], { 'x-ok-from-version': V1_OFFER_MIN_FROM_VERSION });
       expect(res.status, V0_UPGRADE_PATH_STAYS).toBe(302);
       expect(res.headers.get('location'), V0_UPGRADE_PATH_STAYS).toBe(
-        `${REL}/download/${tag}/${file}`,
+        `${REL}/download/${tag}/${served}`,
       );
     },
   );
@@ -1296,7 +1281,7 @@ describe('v1-stable offer hold (OK_V1_STABLE_OFFER_HOLD)', () => {
     },
   );
 
-  test('leaves GET v1-stable, non-manifest HEADs, v0 feeds, and v1-beta channels unaffected while held', async () => {
+  test('leaves GET v1-stable, non-manifest HEADs, v0 feeds, and v1-beta-product unaffected while held', async () => {
     vi.stubEnv('OK_V1_STABLE_OFFER_HOLD', '1');
     _releasesPayload = releasesServing(FEEDS_AT_MINIMUM, { v1Published: true });
     const eligible = { 'x-ok-from-version': OFFER.laterRelease };
@@ -1321,9 +1306,6 @@ describe('v1-stable offer hold (OK_V1_STABLE_OFFER_HOLD)', () => {
       'GET v1-stable artifact',
     ).toEqual(offered('v1.0.0', 'OpenKnowledge-1.0.0-arm64-mac.zip'));
 
-    expect(answerOf(await head('v1-beta', ['beta-mac.yml'], eligible)), 'HEAD v1-beta').toEqual(
-      offered('v1.0.0-beta.2', 'beta-mac.yml'),
-    );
     expect(
       answerOf(await head('v1-beta-product', ['beta-product-mac.yml'], eligible)),
       'HEAD v1-beta-product',
@@ -1426,4 +1408,214 @@ describe('v1-stable offer hold (OK_V1_STABLE_OFFER_HOLD)', () => {
       ).toEqual(WITHHELD);
     },
   );
+});
+
+const REFUSED: Answer = { status: 404, cacheControl: 'no-store', location: null };
+
+const IN_PLACE_BETA_FEEDS = [
+  { feed: 'the v0 stable feed serves the minimum', feeds: FEEDS_AT_MINIMUM, gateOn: true },
+  {
+    feed: 'only the v0 beta feeds serve the minimum',
+    feeds: { stable: OFFER.earlierRelease, beta: OFFER.minimum, betaProduct: OFFER.minimum },
+    gateOn: false,
+  },
+  { feed: 'every v0 feed is below the minimum', feeds: FEEDS_BELOW_MINIMUM, gateOn: false },
+] as const;
+
+const IN_PLACE_BETA_PROBES = [
+  { probe: 'no version header', headers: {}, belowMinimum: true },
+  {
+    probe: 'an earlier release',
+    headers: { 'x-ok-from-version': OFFER.earlierRelease },
+    belowMinimum: true,
+  },
+  {
+    probe: 'a prerelease below the minimum',
+    headers: { 'x-ok-from-version': OFFER.prereleaseBelow },
+    belowMinimum: true,
+  },
+  { probe: 'the minimum', headers: { 'x-ok-from-version': OFFER.minimum }, belowMinimum: false },
+  {
+    probe: 'a later v0 Beta',
+    headers: { 'openknowledge-from-version': OFFER.laterBeta },
+    belowMinimum: false,
+  },
+  {
+    probe: 'a v1 Beta above the Stable release',
+    headers: { 'openknowledge-from-version': '1.2.0-beta.5' },
+    belowMinimum: false,
+  },
+] as const;
+
+describe('the in-place Beta exit: /updates/v1-beta answers as /updates/v1-stable', () => {
+  test.for(
+    IN_PLACE_BETA_MANIFESTS.flatMap((pair) =>
+      PUBLICATION_STATES.map((publication) => ({ ...pair, ...publication })),
+    ),
+  )(
+    'GET v1-beta/$beta answers as GET v1-stable/$stable (v1 published: $v1Published)',
+    async ({ beta, stable, v1Published }) => {
+      _releasesPayload = releasesServing(FEEDS_AT_MINIMUM, { v1Published });
+      const asStable = answerOf(await call('v1-stable', [stable]));
+      expect(asStable).toEqual(answeredToday({ tag: 'v1.0.0', manifest: stable }, { v1Published }));
+      expect(answerOf(await call('v1-beta', [beta]))).toEqual(asStable);
+      expect(_lastCapture).toBeNull();
+    },
+  );
+
+  test.for(
+    IN_PLACE_BETA_MANIFESTS.flatMap((pair) =>
+      IN_PLACE_BETA_FEEDS.flatMap((feed) =>
+        IN_PLACE_BETA_PROBES.flatMap((probe) =>
+          PUBLICATION_STATES.map((publication) => ({
+            ...pair,
+            ...feed,
+            ...probe,
+            ...publication,
+          })),
+        ),
+      ),
+    ),
+  )(
+    'HEAD v1-beta/$beta from $probe answers as v1-stable/$stable while $feed (v1 published: $v1Published)',
+    async ({ beta, stable, feeds, gateOn, headers, belowMinimum, v1Published }) => {
+      _releasesPayload = releasesServing(feeds, { v1Published });
+      const asStable = answerOf(await head('v1-stable', [stable], headers));
+      expect(asStable).toEqual(
+        gateOn && belowMinimum
+          ? WITHHELD
+          : answeredToday({ tag: 'v1.0.0', manifest: stable }, { v1Published }),
+      );
+      expect(answerOf(await head('v1-beta', [beta], headers))).toEqual(asStable);
+    },
+  );
+
+  test.for(STABLE_MANIFESTS)(
+    'the Stable manifest %s answers on v1-beta as on v1-stable',
+    async (manifest) => {
+      _releasesPayload = releasesServing(FEEDS_AT_MINIMUM, { v1Published: true });
+      const headers = { 'x-ok-from-version': OFFER.minimum };
+      expect(answerOf(await call('v1-beta', [manifest]))).toEqual(offered('v1.0.0', manifest));
+      expect(answerOf(await head('v1-beta', [manifest], headers))).toEqual(
+        offered('v1.0.0', manifest),
+      );
+      expect(answerOf(await head('v1-beta', [manifest]))).toEqual(WITHHELD);
+    },
+  );
+
+  test('v1-beta 503s (no-store) like v1-stable when the Stable resolver fails, not counted', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    onTestFinished(() => errorSpy.mockRestore());
+    _overrideRedirect = { kind: 'fallback', url: REL, cause: 'API error' };
+    const unavailable: Answer = { status: 503, cacheControl: 'no-store', location: null };
+    for (const { beta, stable } of IN_PLACE_BETA_MANIFESTS) {
+      expect(answerOf(await call('v1-stable', [stable])), stable).toEqual(unavailable);
+      expect(answerOf(await call('v1-beta', [beta])), beta).toEqual(unavailable);
+    }
+    expect(_lastCapture).toBeNull();
+  });
+
+  test.for(IN_PLACE_BETA_MANIFESTS)(
+    'the offer hold withholds HEAD v1-beta/$beta as it does v1-stable/$stable, without querying GitHub',
+    async ({ beta, stable }) => {
+      vi.stubEnv('OK_V1_STABLE_OFFER_HOLD', '1');
+      _releasesPayload = releasesServing(FEEDS_AT_MINIMUM, { v1Published: true });
+      for (const version of [OFFER.laterRelease, '1.2.0-beta.5']) {
+        const headers = { 'openknowledge-from-version': version };
+        expect(answerOf(await head('v1-stable', [stable], headers)), version).toEqual(WITHHELD);
+        expect(answerOf(await head('v1-beta', [beta], headers)), version).toEqual(WITHHELD);
+      }
+      expect(_releasesRequests).toBe(0);
+    },
+  );
+
+  test('a valid preview token lifts the hold on v1-beta while the minimum-version gate still applies', async () => {
+    vi.stubEnv('OK_V1_STABLE_OFFER_HOLD', '1');
+    vi.stubEnv('OK_V1_OFFER_PREVIEW_TOKEN', 'preview-secret-token');
+    _releasesPayload = releasesServing(FEEDS_AT_MINIMUM, { v1Published: true });
+    const preview = { 'openknowledge-v1-offer-preview': 'preview-secret-token' };
+    const eligible = { 'x-ok-from-version': OFFER.laterRelease };
+
+    expect(
+      answerOf(await head('v1-beta', ['beta-mac.yml'], { ...eligible, ...preview })),
+      'valid preview token + eligible caller',
+    ).toEqual(offered('v1.0.0', 'latest-mac.yml'));
+    expect(
+      answerOf(
+        await head('v1-beta', ['beta-mac.yml'], {
+          ...eligible,
+          'openknowledge-v1-offer-preview': 'preview-secret-tokeX',
+        }),
+      ),
+      'wrong preview token',
+    ).toEqual(WITHHELD);
+    expect(
+      answerOf(await head('v1-beta', ['beta-mac.yml'], preview)),
+      'valid preview token + headerless caller',
+    ).toEqual(WITHHELD);
+  });
+
+  test('the offer hold leaves GET v1-beta answering with the Stable manifest', async () => {
+    vi.stubEnv('OK_V1_STABLE_OFFER_HOLD', '1');
+    _releasesPayload = releasesServing(FEEDS_AT_MINIMUM, { v1Published: true });
+    for (const { beta, stable } of IN_PLACE_BETA_MANIFESTS) {
+      expect(
+        answerOf(await call('v1-beta', [beta], { 'x-ok-from-version': OFFER.laterRelease })),
+        beta,
+      ).toEqual(offered('v1.0.0', stable));
+    }
+  });
+
+  test.for([
+    { file: 'OpenKnowledge-1.0.0-arm64-mac.zip', artifactType: 'zip', os: 'macos', arch: 'arm64' },
+    { file: 'OpenKnowledge-Setup-x64.exe', artifactType: 'exe', os: 'windows', arch: 'x64' },
+    { file: 'OpenKnowledge-arm64.deb', artifactType: 'deb', os: 'linux', arch: 'arm64' },
+  ] as const)(
+    'a Stable $file downloaded through v1-beta redirects to the Stable release and counts as v1-beta',
+    async ({ file, artifactType, os, arch }) => {
+      _releasesPayload = releasesServing(FEEDS_AT_MINIMUM, { v1Published: true });
+      const headers = { 'openknowledge-from-version': OFFER.laterBeta };
+      const asStable = answerOf(await call('v1-stable', [file], headers));
+      expect(asStable).toEqual(offered('v1.0.0', file));
+
+      resetCapture();
+      expect(answerOf(await call('v1-beta', [file], headers))).toEqual(asStable);
+      expect(_lastCapture).toEqual({
+        event: 'app_update_downloaded',
+        distinctId: 'updater-1',
+        properties: {
+          channel: 'v1-beta',
+          artifact_type: artifactType,
+          os,
+          arch,
+          to_version: '1.0.0',
+          from_version: OFFER.laterBeta,
+          ua_class: 'electron',
+        },
+      });
+    },
+  );
+
+  test.for([
+    'OpenKnowledge-Beta-1.0.0-beta.2-arm64-mac.zip',
+    'OpenKnowledge-Beta-Setup-x64.exe',
+    'OpenKnowledge-Beta-arm64.dmg',
+    'OpenKnowledge-Beta-x86_64.rpm',
+    ...BETA_PRODUCT_MANIFESTS,
+    'OpenKnowledge-1.0.0-beta.2-arm64-mac.zip',
+    'OpenKnowledge-1.0.0-beta.2-arm64-mac.zip.blockmap',
+    'OpenKnowledge-0.89.18-beta.1-arm64-mac.zip',
+  ])('v1-beta refuses %s with 404 and counts nothing', async (file) => {
+    _releasesPayload = releasesServing(FEEDS_AT_MINIMUM, { v1Published: true });
+    expect(answerOf(await call('v1-beta', [file])), 'GET').toEqual(REFUSED);
+    expect(
+      answerOf(await head('v1-beta', [file], { 'x-ok-from-version': OFFER.laterRelease })),
+      'HEAD',
+    ).toEqual(REFUSED);
+    expect(_lastCapture).toBeNull();
+  });
+
+  test('v1-beta refuses a multi-segment path', async () => {
+    expect(answerOf(await call('v1-beta', ['..', 'beta-mac.yml']))).toEqual(REFUSED);
+  });
 });

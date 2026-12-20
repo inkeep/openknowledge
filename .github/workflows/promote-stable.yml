@@ -271,7 +271,7 @@ jobs:
 
           # Guard B — the beta cut must be COMPLETE. release.yml creates the
           # beta Release as --draft; desktop-release.yml flips it to published
-          # ONLY after the signed DMG + beta-mac.yml upload succeeds, and it
+          # ONLY after the signed DMG + beta-product-mac.yml upload succeeds, and it
           # runs on a SEPARATE concurrency group, so promote-stable can
           # otherwise acquire the release lock while the DMG is still building
           # (up to 45 min). npm beta publish happens earlier in the same

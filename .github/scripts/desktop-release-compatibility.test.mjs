@@ -105,21 +105,23 @@ describe('legacy desktop release compatibility', () => {
     }
   });
 
-  test('requires both complete Beta product families before publishing', () => {
+  test('requires the complete OpenKnowledge Beta family and nothing Stable-named before publishing', () => {
     const { required, allowed } = inventory('beta', 'mac,windows,linux');
     expect(required).toEqual(allowed);
-    expect(required).toHaveLength(28);
-    expect(new Set(required).size).toBe(28);
-    for (const prefix of ['beta', 'beta-product']) {
-      for (const suffix of ['.yml', '-mac.yml', '-linux.yml', '-linux-arm64.yml']) {
-        expect(required).toContain(`${prefix}${suffix}`);
-      }
+    expect(required).toHaveLength(14);
+    expect(new Set(required).size).toBe(14);
+    for (const suffix of ['.yml', '-mac.yml', '-linux.yml', '-linux-arm64.yml']) {
+      expect(required).toContain(`beta-product${suffix}`);
+      expect(required).not.toContain(`beta${suffix}`);
     }
-    for (const product of ['OpenKnowledge', 'OpenKnowledge-Beta']) {
-      expect(required).toContain(`${product}-0.78.0-beta.6-arm64-mac.zip`);
-      expect(required).toContain(`${product}-Setup-x64.exe`);
-      expect(required).toContain(`${product}-arm64.deb`);
-    }
+    expect(required).toContain('OpenKnowledge-Beta-0.78.0-beta.6-arm64-mac.zip');
+    expect(required).toContain('OpenKnowledge-Beta-Setup-x64.exe');
+    expect(required).toContain('OpenKnowledge-Beta-arm64.deb');
+    expect(
+      required.every(
+        (name) => !name.startsWith('OpenKnowledge-') || name.startsWith('OpenKnowledge-Beta-'),
+      ),
+    ).toBe(true);
   });
 
   test('does not change Stable asset names or manifests', () => {
@@ -130,21 +132,21 @@ describe('legacy desktop release compatibility', () => {
     expect(required.some((name) => name.includes('Beta') || name.includes('beta'))).toBe(false);
   });
 
-  test('a platform override cannot drop legacy macOS compatibility', () => {
+  test('a platform override still requires the complete macOS Beta family', () => {
     const { required, allowed } = inventory('beta', 'mac');
-    expect(required).toHaveLength(10);
-    expect(required).toContain('beta-mac.yml');
+    expect(required).toHaveLength(5);
     expect(required).toContain('beta-product-mac.yml');
-    expect(allowed).toHaveLength(28);
+    expect(required).toContain('OpenKnowledge-Beta-arm64.dmg');
+    expect(allowed).toHaveLength(14);
   });
 
-  test('all platform matrices build legacy and separate Beta, but only one Stable', () => {
+  test('all platform matrices build one Beta and one Stable variant', () => {
     const matrices = ['build-macos', 'build-windows', 'build-linux'].map(
       (name) => workflow.jobs[name].strategy.matrix,
     );
     expect(new Set(matrices.map((matrix) => matrix.variant)).size).toBe(1);
-    expect(matrices[0].variant).toContain('["legacy-beta","beta"]');
-    expect(matrices[0].variant).toContain('["stable"]');
+    expect(matrices[0].variant).toContain(`'["beta"]'`);
+    expect(matrices[0].variant).toContain(`'["stable"]'`);
     expect(matrices[2].runner).toEqual(['ubuntu-26.04', 'ubuntu-24.04-arm']);
   });
 });

@@ -24,14 +24,8 @@ const MENTIONS = '<@U06T51TJQ8G> <@U0437HBLWUW>';
 const CHANGES_URL = 'https://github.com/inkeep/openknowledge/compare/v1.0.0-beta.0...v1.0.0-beta.1';
 
 const job = (name, status, completedAt = null) => ({ name, status, completed_at: completedAt });
-const macos = (status) => [
-  job('build-macos (beta)', status),
-  job('build-macos (legacy-beta)', status),
-];
-const windows = (status) => [
-  job('build-windows (beta)', status),
-  job('build-windows (legacy-beta)', status),
-];
+const macos = (status) => [job('build-macos (beta)', status)];
+const windows = (status) => [job('build-windows (beta)', status)];
 const linux = (status) => [job('build-linux (beta, ubuntu-26.04)', status)];
 const at = (seconds) => new Date(START + seconds * 1000).toISOString();
 
@@ -74,8 +68,8 @@ describe('signingState', () => {
       ...linux('waiting'),
     ]);
     expect(state).toEqual({
-      waiting: ['build-macos (beta)', 'build-macos (legacy-beta)'],
-      unstarted: 2,
+      waiting: ['build-macos (beta)'],
+      unstarted: 1,
       prepareCompletedAt: null,
     });
   });

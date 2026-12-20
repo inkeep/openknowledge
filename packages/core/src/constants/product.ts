@@ -403,11 +403,10 @@ export function desktopProductForCliCommand(command: string | null | undefined):
   return DESKTOP_PRODUCTS[desktopProductNameForCliCommand(command)];
 }
 
-type DesktopInstaller = PackagedDesktopProductName | 'dev' | 'legacy-beta';
+type DesktopInstaller = PackagedDesktopProductName | 'dev';
 
 const DOWNLOAD_PAGES: Readonly<Record<DesktopInstaller, (platform: string) => string>> = {
   stable: () => APP_DOWNLOAD_PAGE_URL,
-  'legacy-beta': () => BETA_RELEASES_PAGE_URL,
   beta: (platform) => (platform === 'darwin' ? BETA_DOWNLOAD_PAGE_URL : BETA_RELEASES_PAGE_URL),
   cloud: () => CLOUD_APP_DOWNLOAD_URL,
   dev: () => APP_DOWNLOAD_PAGE_URL,

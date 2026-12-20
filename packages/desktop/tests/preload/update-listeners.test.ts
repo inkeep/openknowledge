@@ -1,6 +1,4 @@
 import { describe, expect, test, vi } from 'vitest';
-import { DESKTOP_VARIANTS, usesLegacyBetaInstallers } from '../../src/shared/desktop-variant.ts';
-import { legacyBetaInstallersArg } from '../../src/shared/legacy-beta-installers-arg.ts';
 import { windowKindArg } from '../../src/shared/window-kind-arg.ts';
 
 type Listener = (event: unknown, payload: unknown) => void;
@@ -31,12 +29,12 @@ vi.mock('electron', () => ({
 
 type Subscribe = (cb: (payload: unknown) => void) => () => void;
 
-async function loadBridge(runtimeArgs: readonly string[] = []): Promise<Record<string, unknown>> {
+async function loadBridge(): Promise<Record<string, unknown>> {
   exposed.clear();
   listeners.clear();
   vi.resetModules();
   const argv = process.argv;
-  process.argv = [...argv, windowKindArg('main'), ...runtimeArgs];
+  process.argv = [...argv, windowKindArg('main')];
   try {
     await import('../../src/preload/index.ts');
   } finally {
@@ -111,22 +109,4 @@ describe('preload update-listener subscriptions', () => {
     expect(first).not.toHaveBeenCalled();
     expect(second).toHaveBeenCalledWith({ version: '0.2.0' });
   });
-});
-
-describe('preload installer identity', () => {
-  test.for([
-    { variant: 'legacy-beta', usesLegacyBetaInstallers: true },
-    { variant: 'stable', usesLegacyBetaInstallers: false },
-    { variant: 'beta', usesLegacyBetaInstallers: false },
-    { variant: 'cloud', usesLegacyBetaInstallers: false },
-  ] as const)(
-    'a $variant build reports usesLegacyBetaInstallers $usesLegacyBetaInstallers',
-    async ({ variant, usesLegacyBetaInstallers: expected }) => {
-      const bridge = await loadBridge([
-        legacyBetaInstallersArg(usesLegacyBetaInstallers(DESKTOP_VARIANTS[variant])),
-      ]);
-
-      expect(bridge.usesLegacyBetaInstallers).toBe(expected);
-    },
-  );
 });

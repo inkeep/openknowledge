@@ -164,11 +164,7 @@ import type {
   OkMenuActionOrigin,
 } from '../shared/bridge-contract.ts';
 import { cloudServerArg } from '../shared/cloud-server-arg.ts';
-import {
-  DESKTOP_VARIANT,
-  UPDATE_ELIGIBILITY,
-  usesLegacyBetaInstallers,
-} from '../shared/desktop-variant.ts';
+import { DESKTOP_VARIANT, UPDATE_ELIGIBILITY } from '../shared/desktop-variant.ts';
 import { homeDirectoryArg } from '../shared/home-directory-arg.ts';
 import type {
   CliReachability,
@@ -178,7 +174,6 @@ import type {
 import type { EventChannels } from '../shared/ipc-events.ts';
 import { createHandler } from '../shared/ipc-handler.ts';
 import { deliverMenuAction, sendToRenderer } from '../shared/ipc-send.ts';
-import { legacyBetaInstallersArg } from '../shared/legacy-beta-installers-arg.ts';
 import { createPtyPhaseTrace } from '../shared/pty-phase-trace.ts';
 import { manualDownloadUrl } from '../shared/release-links.ts';
 import { UNINSTALL_PRELOAD_ARG } from '../shared/uninstall-preload-arg.ts';
@@ -257,7 +252,7 @@ import {
   bootAutoUpdater,
   cliUpdateNotReadyMessage,
   installWasInFlightDuring,
-  proxyFeedForVariant,
+  proxyFeedConfig,
   type StartAutoUpdaterHandle,
 } from './auto-updater.ts';
 import {
@@ -1523,11 +1518,7 @@ function withWindowRuntimeArgs(args: readonly string[]): string[] {
   const withServerName = withCliCommandNameArg(withMcpServerNameArg(args));
   const withLauncher = [...withServerName, `--ok-mcp-launcher=${DESKTOP_VARIANT.mcpLauncher}`];
   const cloudServer = parseCloudServer(configuredCloudOrigin() ?? '');
-  const withAppFacts = [
-    ...withLauncher,
-    homeDirectoryArg(osHomedir()),
-    legacyBetaInstallersArg(usesLegacyBetaInstallers(DESKTOP_VARIANT)),
-  ];
+  const withAppFacts = [...withLauncher, homeDirectoryArg(osHomedir())];
   if (cloudServer === undefined && activeService?.kind !== 'device')
     throw new Error('No desktop service is ready.');
   const withCloudServer = [
@@ -6613,7 +6604,7 @@ function bootPrimaryInstance(): void {
           isPackaged: app.isPackaged,
           forceDevBypass: process.env.OK_UPDATER_FORCE_DEV === '1',
           feedUrl: updaterFeedOverride,
-          proxyFeed: proxyFeedForVariant(DESKTOP_VARIANT),
+          proxyFeed: proxyFeedConfig(),
           manualDownloadUrl: DESKTOP_MANUAL_DOWNLOAD_URL,
           productName: DESKTOP_VARIANT.productName,
           whenRendererReady: (fn) => {

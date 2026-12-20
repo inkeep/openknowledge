@@ -3,10 +3,9 @@ import {
   applyChannelSettings,
   channelFromVersion,
   majorFromVersion,
-  proxyFeedForVariant,
+  proxyFeedConfig,
   proxyFeedSlugFor,
 } from '../../src/main/auto-updater.ts';
-import { DESKTOP_VARIANTS } from '../../src/shared/desktop-variant.ts';
 
 interface Bag {
   channel: string | null;
@@ -113,23 +112,19 @@ describe('majorFromVersion', () => {
 });
 
 describe('proxyFeedSlugFor', () => {
-  test('keeps v0 and unparseable versions on the legacy v0 feed slugs', () => {
+  test('keeps v0 and unparseable versions on the v0 feed slugs', () => {
     expect(proxyFeedSlugFor('latest', '0.89.18')).toBe('stable');
     expect(proxyFeedSlugFor('latest', '0.0.0-unknown')).toBe('stable');
     expect(proxyFeedSlugFor('latest', '')).toBe('stable');
-    expect(proxyFeedSlugFor('latest', 'not-a-version', 'beta-product')).toBe('stable');
-    expect(proxyFeedSlugFor('beta', '0.89.18-beta.0')).toBe('beta');
-    expect(proxyFeedSlugFor('beta', '0.89.18-beta.0', 'beta')).toBe('beta');
-    expect(proxyFeedSlugFor('beta', '0.89.18-beta.0', 'beta-product')).toBe('beta-product');
+    expect(proxyFeedSlugFor('latest', 'not-a-version')).toBe('stable');
+    expect(proxyFeedSlugFor('beta', '0.89.18-beta.0')).toBe('beta-product');
   });
 
   test('routes v1 and later versions to the dedicated v1 feed slugs', () => {
     expect(proxyFeedSlugFor('latest', '1.0.0')).toBe('v1-stable');
-    expect(proxyFeedSlugFor('latest', '1.2.3+sha.abc', 'beta-product')).toBe('v1-stable');
+    expect(proxyFeedSlugFor('latest', '1.2.3+sha.abc')).toBe('v1-stable');
     expect(proxyFeedSlugFor('latest', '2.0.0')).toBe('v1-stable');
-    expect(proxyFeedSlugFor('beta', '1.0.0-beta.0')).toBe('v1-beta');
-    expect(proxyFeedSlugFor('beta', '1.0.0-beta.0', 'beta')).toBe('v1-beta');
-    expect(proxyFeedSlugFor('beta', '1.0.0-beta.0', 'beta-product')).toBe('v1-beta-product');
+    expect(proxyFeedSlugFor('beta', '1.0.0-beta.0')).toBe('v1-beta-product');
   });
 
   test('returns null for cloud builds because no /updates/* route serves cloud', () => {
@@ -138,22 +133,11 @@ describe('proxyFeedSlugFor', () => {
   });
 });
 
-describe('proxyFeedForVariant', () => {
-  test('derives betaChannel from each desktop variant feedChannel', () => {
-    expect(proxyFeedForVariant(DESKTOP_VARIANTS.stable)).toEqual({
+describe('proxyFeedConfig', () => {
+  test('proxies the stable and beta channels through the update endpoint', () => {
+    expect(proxyFeedConfig()).toEqual({
       base: 'https://openknowledge.com/updates',
       channels: new Set(['beta', 'latest']),
-      betaChannel: 'beta',
-    });
-    expect(proxyFeedForVariant(DESKTOP_VARIANTS['legacy-beta'])).toEqual({
-      base: 'https://openknowledge.com/updates',
-      channels: new Set(['beta', 'latest']),
-      betaChannel: 'beta',
-    });
-    expect(proxyFeedForVariant(DESKTOP_VARIANTS.beta)).toEqual({
-      base: 'https://openknowledge.com/updates',
-      channels: new Set(['beta', 'latest']),
-      betaChannel: 'beta-product',
     });
   });
 });

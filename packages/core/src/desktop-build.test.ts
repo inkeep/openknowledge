@@ -46,28 +46,21 @@ test.each(['dev', 'build:desktop', 'build:dir', 'build:mac:unsigned'] as const)(
     });
   },
 );
-test.each(['beta', 'legacy-beta'] as const)(
-  'uses one effective version for %s with or without a stamp',
-  (rawVariant) => {
-    const build = {
-      ...inputs,
-      purpose: 'distribution',
-      embeddedOrigin: origin,
-      rawVariant,
-    } as const;
-    expect(compile('official', build)).toMatchObject({
-      kind: 'checked',
-      manifest: {
-        slot: rawVariant === 'beta' ? 'beta' : 'stable',
-        rawVariant,
-        version: '0.0.0-beta.0',
-      },
-    });
-    expect(compile('official', { ...build, releaseVersion: '1.1.3-beta.4' })).toMatchObject({
-      manifest: { version: '1.1.3-beta.4' },
-    });
-  },
-);
+test('uses one effective version for beta with or without a stamp', () => {
+  const build = {
+    ...inputs,
+    purpose: 'distribution',
+    embeddedOrigin: origin,
+    rawVariant: 'beta',
+  } as const;
+  expect(compile('official', build)).toMatchObject({
+    kind: 'checked',
+    manifest: { slot: 'beta', rawVariant: 'beta', version: '0.0.0-beta.0' },
+  });
+  expect(compile('official', { ...build, releaseVersion: '1.1.3-beta.4' })).toMatchObject({
+    manifest: { version: '1.1.3-beta.4' },
+  });
+});
 test('only distribution requires an origin and QA preserves the requested beta', () => {
   expect(compile('official', { ...inputs, purpose: 'distribution' })).toMatchObject({
     kind: 'refused',
@@ -102,7 +95,7 @@ test('packaging checks every input and rejects unrecognized fields', () => {
     ...inputs,
     embeddedOrigin: origin,
     purpose: 'distribution',
-    rawVariant: 'legacy-beta',
+    rawVariant: 'beta',
   });
   if (result.kind !== 'checked') throw new Error(result.message);
   const expected = result.manifest;

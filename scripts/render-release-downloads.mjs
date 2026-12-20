@@ -14,52 +14,26 @@ const ROWS = [
   { platform: 'Fedora / RHEL', arch: 'arm64', suffix: '-aarch64.rpm' },
 ];
 
-const BETA_TRACKS = [
-  {
-    stem: 'OpenKnowledge-Beta',
-    label: 'OpenKnowledge Beta (isolated)',
-    note: 'installs a separate app, `OpenKnowledge Beta`, with its own settings and data.',
-  },
-  {
-    stem: 'OpenKnowledge',
-    label: 'Legacy Beta',
-    note: 'is only for a machine already running the legacy Beta: it updates the app named `OpenKnowledge` in place and keeps its settings, and on a machine with Stable `OpenKnowledge` it replaces that app and moves it to the Beta channel.',
-  },
-];
-
 export function stripDownloadsBlock(body) {
   return body.replace(/\n?<!-- ok-downloads:start -->[\s\S]*?<!-- ok-downloads:end -->\n?/g, '\n');
 }
 
 export function renderDownloadsBlock({ tag, repo, assetNames }) {
-  const isBeta = tag.includes('-beta.');
-  const tracks = isBeta ? BETA_TRACKS : [{ stem: 'OpenKnowledge', label: '', note: '' }];
+  const stem = tag.includes('-beta.') ? 'OpenKnowledge-Beta' : 'OpenKnowledge';
   const rows = [];
-  const renderedTracks = new Set();
   for (const { platform, arch, suffix } of ROWS) {
-    for (const track of tracks) {
-      const { stem, label } = track;
-      const name = stem + suffix;
-      if (!assetNames.includes(name)) continue;
-      renderedTracks.add(track);
-      const url = `https://github.com/${repo}/releases/download/${encodeURIComponent(tag)}/${encodeURIComponent(name)}`;
-      const trackCell = isBeta ? ` ${label} |` : '';
-      rows.push(`| ${platform} | ${arch} |${trackCell} [${name}](${url}) |`);
-    }
+    const name = stem + suffix;
+    if (!assetNames.includes(name)) continue;
+    const url = `https://github.com/${repo}/releases/download/${encodeURIComponent(tag)}/${encodeURIComponent(name)}`;
+    rows.push(`| ${platform} | ${arch} | [${name}](${url}) |`);
   }
   if (rows.length === 0) return null;
-  const trackNotes = tracks
-    .filter((track) => isBeta && renderedTracks.has(track))
-    .map(({ label, note }) => `**${label}** ${note}`);
   return [
     DOWNLOADS_START,
     '## Downloads',
     '',
-    ...(trackNotes.length > 0 ? [trackNotes.join(' '), ''] : []),
-    isBeta
-      ? '| Platform | Architecture | Track | Download |'
-      : '| Platform | Architecture | Download |',
-    isBeta ? '| --- | --- | --- | --- |' : '| --- | --- | --- |',
+    '| Platform | Architecture | Download |',
+    '| --- | --- | --- |',
     ...rows,
     DOWNLOADS_END,
   ].join('\n');

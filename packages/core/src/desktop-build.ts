@@ -3,7 +3,7 @@ import { parseAppVersion } from './constants/app-version.ts';
 import { INSTALLED_DESKTOP_PRODUCT_NAMES } from './constants/product.ts';
 import { parseCloudServer } from './names/references.ts';
 
-export const DESKTOP_VARIANT_NAMES = ['stable', 'beta', 'legacy-beta', 'cloud'] as const;
+export const DESKTOP_VARIANT_NAMES = ['stable', 'beta', 'cloud'] as const;
 export const EXPECTED_DESKTOP_VARIANTS = new Intl.ListFormat('en', { type: 'disjunction' }).format(
   DESKTOP_VARIANT_NAMES,
 );
@@ -70,7 +70,6 @@ function effectiveSlot(
   raw: DesktopBuild['rawVariant'],
 ) {
   if (intent === 'self') return 'oss';
-  if (raw === 'legacy-beta') return 'stable';
   return raw ?? (command === 'serve' ? 'cloud' : 'stable');
 }
 
@@ -159,7 +158,7 @@ export function compile(recipe: Recipe, inputs: BuildInputs): CheckedBuild {
       message: 'Invalid desktop package version or BUILD_VERSION for this purpose.',
     };
   }
-  const beta = rawVariant === 'beta' || rawVariant === 'legacy-beta';
+  const beta = rawVariant === 'beta';
   const version =
     stamp ||
     (command === 'build' && beta ? betaBuildVersion(inputs.sourceVersion) : inputs.sourceVersion);

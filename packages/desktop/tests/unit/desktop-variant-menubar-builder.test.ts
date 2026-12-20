@@ -26,14 +26,6 @@ test.each([
     'beta',
   ],
   [
-    'legacy-beta',
-    '--mac',
-    'OpenKnowledge',
-    'com.inkeep.open-knowledge',
-    '.openknowledge',
-    'stable',
-  ],
-  [
     'cloud',
     '--mac',
     'OpenKnowledge Cloud',
