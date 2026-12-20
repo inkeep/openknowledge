@@ -2,16 +2,28 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
-import { clickAppMenuItem, focusAppWindow, focusWindowInMain } from './_helpers/app-menu';
+import { BACKGROUND_START_TRIES } from '../../src/main/background/start-tries';
+import {
+  APP_MENU_CLICK_BOUND_MS,
+  APP_WINDOW_FOCUS_BOUND_MS,
+  clickAppMenuItem,
+  focusAppWindow,
+  focusWindowInMain,
+} from './_helpers/app-menu';
 import { stopBackgroundHostsBeforeRemoving } from './_helpers/background-host-cleanup';
 import { openFolderInWindow } from './_helpers/brain-window';
 import {
+  DEFAULT_LAUNCH_TIMEOUT_MS,
   desktopLaunchOptions,
   resolveDesktopTarget,
   UNREACHABLE_CLOUD_ORIGIN,
 } from './_helpers/launch-desktop';
 import { launchDesktopInHome } from './_helpers/launch-in-home';
-import { waitForWindowByMode } from './_helpers/launch-readiness';
+import {
+  readinessPathOf,
+  readinessWorstCaseMs,
+  waitForWindowByMode,
+} from './_helpers/launch-readiness';
 import { pickedFoldersEnv } from './_helpers/local-brains';
 import { sumOfDeclaredBoundsMs } from './_helpers/parse-timeouts';
 import {
@@ -20,7 +32,23 @@ import {
   SMOKE_ENABLED,
   userDataDirFor,
 } from './_helpers/platform-gate';
+import { settleBudget } from './_helpers/settled-reading';
 import { expect, test } from './_helpers/smoke-test';
+
+const HOST_CONFIRMATION_MS = 20_000;
+const HOST_CONFIRMATION_POLL_MS = 200;
+const CONTROL_CONNECT_AND_HELLO_MS = 2 * 2_000;
+const HOST_RECONNECT_MS = 2_000;
+const STARTUP_LIMIT_MS =
+  DEFAULT_LAUNCH_TIMEOUT_MS +
+  BACKGROUND_START_TRIES *
+    (HOST_CONFIRMATION_MS + HOST_CONFIRMATION_POLL_MS + CONTROL_CONNECT_AND_HELLO_MS) +
+  (BACKGROUND_START_TRIES - 1) * HOST_RECONNECT_MS;
+const HOME_AND_MENU_RESERVE_MS =
+  5_000 +
+  2 * 30_000 +
+  APP_WINDOW_FOCUS_BOUND_MS +
+  4 * (APP_WINDOW_FOCUS_BOUND_MS + APP_MENU_CLICK_BOUND_MS);
 
 const TARGET = resolveDesktopTarget();
 const unregisteredHomes = new Set<string>();
@@ -83,7 +111,16 @@ test.describe("This Mac's Home in a signed-out window", () => {
   test('Home uses its sidebar and history from the application menu', async ({
     captureStderrFor,
   }) => {
+    const startedAt = performance.now();
     test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
+    const { timeout: caseTimeout } = test.info();
+    const startupLimit = Math.min(
+      STARTUP_LIMIT_MS,
+      caseTimeout === 0 ? Infinity : caseTimeout - HOME_AND_MENU_RESERVE_MS,
+    );
+    const startup = settleBudget('signed-out Home startup', {
+      timeout: startupLimit - (performance.now() - startedAt),
+    });
     const home = realpathSync(mkdtempSync(join(tmpdir(), 'ok-this-mac-menu-')));
     unregisteredHomes.add(home);
     const brainDir = join(home, 'menu-brain');
@@ -99,7 +136,25 @@ test.describe("This Mac's Home in a signed-out window", () => {
     );
     captureStderrFor(app, { home, cleanupDirs: [home] });
     unregisteredHomes.delete(home);
-    const page = await waitForWindowByMode(app, 'main');
+    const discovery = settleBudget('main window discovery', {
+      timeout: readinessWorstCaseMs({ path: readinessPathOf(TARGET.mode) }),
+    });
+    const page = await waitForWindowByMode(app, 'main', {
+      budget: {
+        ...discovery,
+        remainingMs: () => Math.min(discovery.remainingMs(), startup.remainingMs()),
+      },
+    });
+    await test.step('Wait for the main window’s local endpoint', async () => {
+      const ready = await page.waitForFunction(
+        () => window.okDesktop?.shellWindow?.localEndpoint.current().state === 'available',
+        null,
+        { timeout: startup.remainingMs() },
+      );
+      await ready.dispose();
+      if (page.isClosed())
+        throw new Error('The main window closed before endpoint observation completed');
+    });
     const homeAddress = /\/this-device\/?$/;
     await expect(page).toHaveURL(homeAddress);
     await openFolderInWindow(page, brainDir, storedDocumentPath('start.md'));

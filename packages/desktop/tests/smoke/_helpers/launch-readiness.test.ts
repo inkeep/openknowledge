@@ -3735,6 +3735,35 @@ describe('readiness consumes its existing shared settle budget', () => {
     expect(probes).toBe(0);
   });
 
+  it('keeps the finder cap reason when the shared deadline expires during a late rearm', async () => {
+    const home = seedHome();
+    mkdirSync(bootLogDirFor(home), { recursive: true });
+    const clock = virtualClock(home, [markAt('windowShown', 0)]);
+    const total = 40_000;
+    const budget = settleBudget('shared renderer window phase', { timeout: total, now: clock.now });
+    const deadlines: number[] = [];
+    await expect(
+      waitForReadySignal<string>({
+        home,
+        what: 'main window',
+        probe: async () => undefined,
+        now: clock.now,
+        sleep: clock.sleep,
+        readLog: clock.readLog,
+        budget,
+        onDeadlineArmed: (deadline) => deadlines.push(deadline),
+        startDeadline: clock.startDeadline,
+        latestRendererObservation: () => {
+          if (clock.now() >= total) return { sequence: 2, receivedAt: 39_899 };
+          if (clock.now() >= BOOT_LOG_CAP_MS) return { sequence: 1, receivedAt: 24_900 };
+          return undefined;
+        },
+      }),
+    ).rejects.toMatchObject({ reason: 'cap' });
+    expect(deadlines).toEqual([BOOT_LOG_CAP_MS, 39_900]);
+    expect(clock.now()).toBe(total);
+  });
+
   it('never arms a narrated extension beyond the time left on its existing owner', async () => {
     const home = seedHome();
     mkdirSync(bootLogDirFor(home), { recursive: true });

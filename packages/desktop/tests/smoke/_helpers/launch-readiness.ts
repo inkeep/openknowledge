@@ -677,8 +677,8 @@ function describeFailure(
 
 class ReadySignalGiveUp extends Error {
   readonly reason: ReadyWaitGiveUpReason;
-  constructor(message: string, reason: ReadyWaitGiveUpReason) {
-    super(message);
+  constructor(message: string, reason: ReadyWaitGiveUpReason, options?: ErrorOptions) {
+    super(message, options);
     this.reason = reason;
   }
 }
@@ -717,9 +717,9 @@ export async function waitForReadySignal<T>(options: ReadySignalOptions<T>): Pro
   const armDeadline = options.startDeadline ?? startTimerDeadline;
   const budget = options.budget;
   let sharedDeadlineAt: number | undefined;
-  const startDeadline = (ms: number) => {
-    const duration = budget === undefined ? ms : Math.min(ms, budget.remainingMs());
-    if (budget !== undefined) sharedDeadlineAt = now() + duration;
+  const startDeadline = (ms: number, remainingMs: number | undefined) => {
+    const duration = remainingMs === undefined ? ms : Math.min(ms, remainingMs);
+    if (remainingMs !== undefined) sharedDeadlineAt = now() + duration;
     return armDeadline(duration);
   };
 
@@ -745,13 +745,33 @@ export async function waitForReadySignal<T>(options: ReadySignalOptions<T>): Pro
       capElapsed = true;
       return DEADLINE_PASSED;
     });
-  let deadline = startDeadline(capMs);
+  let deadline = startDeadline(capMs, budget?.remainingMs());
   let capReached = armCapReached(deadline);
   let armedCapMs = capMs;
   options.onDeadlineArmed?.(sharedDeadlineAt ?? startedAt + armedCapMs);
   let grantedBudget: DeclaredPhaseBudget | undefined;
   let derivedDeadlineAt: number | undefined;
   let probePendingAtGiveUp = false;
+  let rearmFailure: unknown;
+  const rearmDeadline = (nextCapMs: number) => {
+    let remainingMs: number | undefined;
+    try {
+      remainingMs = budget?.remainingMs();
+    } catch (error) {
+      rearmFailure = error;
+      capElapsed = true;
+      return;
+    }
+    deadline.cancel();
+    capElapsed = false;
+    probePendingAtGiveUp = false;
+    const extended = nextCapMs > armedCapMs;
+    armedCapMs = nextCapMs;
+    if (extended) options.onCapExtended?.(armedCapMs);
+    deadline = startDeadline(Math.max(startedAt + armedCapMs - now(), 0), remainingMs);
+    capReached = armCapReached(deadline);
+    options.onDeadlineArmed?.(sharedDeadlineAt ?? startedAt + armedCapMs);
+  };
 
   try {
     for (;;) {
@@ -790,15 +810,7 @@ export async function waitForReadySignal<T>(options: ReadySignalOptions<T>): Pro
           grantedBudget = undefined;
           derivedDeadlineAt = undefined;
           lastRendererRenewalAt = undefined;
-          if (armedCapMs !== capMs) {
-            deadline.cancel();
-            capElapsed = false;
-            probePendingAtGiveUp = false;
-            armedCapMs = capMs;
-            deadline = startDeadline(Math.max(startedAt + armedCapMs - now(), 0));
-            capReached = armCapReached(deadline);
-            options.onDeadlineArmed?.(sharedDeadlineAt ?? startedAt + armedCapMs);
-          }
+          if (armedCapMs !== capMs) rearmDeadline(capMs);
           options.onNewLaunch?.();
         }
         launchBootLine = bootLineNow;
@@ -860,16 +872,7 @@ export async function waitForReadySignal<T>(options: ReadySignalOptions<T>): Pro
               ),
         ),
       );
-      if (effectiveCapMs > armedCapMs) {
-        deadline.cancel();
-        capElapsed = false;
-        probePendingAtGiveUp = false;
-        armedCapMs = effectiveCapMs;
-        options.onCapExtended?.(armedCapMs);
-        deadline = startDeadline(Math.max(startedAt + armedCapMs - now(), 0));
-        capReached = armCapReached(deadline);
-        options.onDeadlineArmed?.(sharedDeadlineAt ?? startedAt + armedCapMs);
-      }
+      if (effectiveCapMs > armedCapMs && rearmFailure === undefined) rearmDeadline(effectiveCapMs);
 
       const probeError: ProbeErrorSummary | undefined =
         lastProbeError === undefined ? undefined : { last: lastProbeError, threwPolls, totalPolls };
@@ -911,6 +914,7 @@ export async function waitForReadySignal<T>(options: ReadySignalOptions<T>): Pro
             rendererActivityMs,
           ),
           giveUpReason('cap', snapshot),
+          rearmFailure === undefined ? undefined : { cause: rearmFailure },
         );
       }
       await sleep(pollMs);
