@@ -6,6 +6,7 @@ import { cloudAccountDeletedCopy } from '@/lib/cloud-connection-copy';
 import { clients } from '@/lib/data/clients/installed-clients';
 import { listedLocalBrains } from '@/lib/data/this-computer-brains';
 import { toast } from '@/lib/toast';
+import { readShellQuery, readSignedInAccount, shellQueries } from '../shell-data';
 import type { AccountSignInAction } from '../this-mac-home-inputs';
 import {
   showBackgroundProcessMessage,
@@ -14,7 +15,7 @@ import {
 } from './background-process-message';
 import { backgroundProcessRunning } from './background-process-status';
 import { cloudBrainSearch } from './brain-arrival';
-import { type SignInLanding, signInLanding } from './sign-in-landing';
+import { isNewAccount, type SignInLanding, signInLanding } from './sign-in-landing';
 import { noteTerminalAccountForNextPage } from './terminal-account-notice';
 import { accountBridge } from './window-bridge';
 import { desktopWindowRouter } from './window-router';
@@ -27,6 +28,8 @@ interface SignInWait {
 
 // precedent #project-scope-as-one-unit app-wide: this window's one sign-in wait, which a brain switch leaves running.
 let waitingFor: SignInWait | null = null;
+// precedent #project-scope-as-one-unit app-wide: whether this window is still choosing where its own sign-in lands.
+let choosingLanding = false;
 const listeners = new Set<() => void>();
 
 function setWait(next: SignInWait | null): void {
@@ -55,8 +58,12 @@ function subscribe(listener: () => void): () => void {
   };
 }
 
-export function signInWaiting(): boolean {
+function signInWaiting(): boolean {
   return waitingFor !== null;
+}
+
+export function signInSettling(): boolean {
+  return waitingFor !== null || choosingLanding;
 }
 
 export function browserSignInWaiting(): boolean {
@@ -70,6 +77,9 @@ function leaveForLanding(landing: SignInLanding): void {
       return;
     case 'where-a-new-window-opens':
       window.location.assign('/');
+      return;
+    case 'workspace-setup':
+      window.location.assign(desktopWindowRouter().buildLocation({ to: '/setup' }).href);
       return;
     case 'cloud-brain':
       window.location.replace(
@@ -85,9 +95,34 @@ function leaveForLanding(landing: SignInLanding): void {
   }
 }
 
-function landAfterSignIn(): void {
-  const { state } = desktopWindowRouter();
-  const landing = signInLanding(
+const ACCOUNT_CHECK_DEADLINE_MS = 3_000;
+
+async function readNewAccountWithoutWorkspace(): Promise<boolean> {
+  const account = await readSignedInAccount({ staleTime: 0, retry: false });
+  if (!isNewAccount(account.createdAt, Date.now())) return false;
+  const workspaces = await readShellQuery({
+    ...shellQueries(account.id).workspaces(),
+    staleTime: 0,
+    retry: false,
+  });
+  return workspaces.items.length === 0 && workspaces.otherWorkspaces === undefined;
+}
+
+function newAccountWithoutWorkspace(): Promise<boolean> {
+  let deadline: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([
+    readNewAccountWithoutWorkspace().catch(() => false),
+    new Promise<boolean>((resolve) => {
+      deadline = setTimeout(resolve, ACCOUNT_CHECK_DEADLINE_MS, false);
+    }),
+  ]).finally(() => clearTimeout(deadline));
+}
+
+async function landAfterSignIn(): Promise<void> {
+  const { state, history } = desktopWindowRouter();
+  const addressBefore = history.location.href;
+  choosingLanding = true;
+  const landing = await signInLanding(
     listedLocalBrains(),
     state.location.state.thisMacArrival,
     state.matches.some(
@@ -96,15 +131,18 @@ function landAfterSignIn(): void {
         routeId === '/cloud_page' ||
         routeId.startsWith('/$workspace/'),
     ),
+    newAccountWithoutWorkspace,
   );
-  leaveDocumentAfterBrainSave(() => leaveForLanding(landing));
+  choosingLanding = false;
+  const movedOn = desktopWindowRouter().history.location.href !== addressBefore;
+  leaveDocumentAfterBrainSave(() => leaveForLanding(movedOn ? { kind: 'stay' } : landing));
 }
 
 function settleSignIn(answer: SignInAnswer): void {
   switch (answer.kind) {
     case 'signed-in':
       if (answer.replacedOtherTerminalAccount) noteTerminalAccountForNextPage();
-      landAfterSignIn();
+      void landAfterSignIn();
       return;
     case 'refused':
       toast.show({ title: cloudAccountDeletedCopy(), tone: 'error' });
@@ -122,7 +160,7 @@ function settleSignIn(answer: SignInAnswer): void {
 }
 
 export function startSignIn(): void {
-  if (waitingFor !== null) return;
+  if (signInSettling()) return;
   const wait: SignInWait = {
     signInId: crypto.randomUUID(),
     browserWaiting: false,

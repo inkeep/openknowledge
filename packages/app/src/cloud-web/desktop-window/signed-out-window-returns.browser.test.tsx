@@ -49,6 +49,7 @@ afterEach(() => {
 
 interface ThisComputer {
   signedIn: string | null;
+  accountCreatedAt: string;
 }
 
 function answerThisComputer(endpoint: LocalEndpointStandIn, computer: ThisComputer): void {
@@ -76,7 +77,7 @@ function answerThisComputer(endpoint: LocalEndpointStandIn, computer: ThisComput
       name: accountId,
       image: null,
       imageSource: null,
-      createdAt: '2026-01-01T00:00:00.000Z',
+      createdAt: computer.accountCreatedAt,
       companyDomain: null,
       deactivatedAt: null,
     })),
@@ -113,7 +114,7 @@ async function signedOutElsewhere(
   place: string,
   answers: DesktopBridgeStandInAnswers = {},
 ): Promise<{ readonly computer: ThisComputer; readonly endpoint: LocalEndpointStandIn }> {
-  const computer: ThisComputer = { signedIn: ADA };
+  const computer: ThisComputer = { signedIn: ADA, accountCreatedAt: '2026-01-01T00:00:00.000Z' };
   const opened = await openDesktopWindow({
     windowKind: 'main',
     startAddress: place,
@@ -188,6 +189,69 @@ test('a window waiting for its own sign-in lands where its sign-in takes it, eve
     });
   await act(async () => {});
   answer.resolve({ kind: 'signed-in', replacedOtherTerminalAccount: false });
+
+  await expect
+    .poll(() => navigations)
+    .toEqual([{ navigationType: 'push', url: new URL('/', window.location.origin).href }]);
+});
+
+test('a brand-new account with no workspace lands on workspace setup, even when the account signal arrives while the workspace list is still loading', async () => {
+  const answer = Promise.withResolvers<SignInAnswer>();
+  const { computer, endpoint } = await signedOutElsewhere('/this-device/', {
+    signIn: () => answer.promise,
+  });
+  const workspaces = Promise.withResolvers<{ items: []; nextCursor: null }>();
+  endpoint.answerCloud('workspaces.list', () => workspaces.promise);
+  const navigations = catchPageNavigations();
+  await userEvent.click(await screen.findByRole('button', { name: 'Sign in' }));
+
+  computer.signedIn = ADA;
+  computer.accountCreatedAt = new Date().toISOString();
+  answer.resolve({ kind: 'signed-in', replacedOtherTerminalAccount: false });
+  endpoint.sendEvent('account');
+  await expect
+    .poll(() => queryClient.getQueryState(SIGNED_IN_SESSION_KEY))
+    .toMatchObject({
+      status: 'success',
+      fetchStatus: 'idle',
+      data: { status: 'signed-in', account: { accountId: ADA } },
+    });
+  workspaces.resolve({ items: [], nextCursor: null });
+
+  await expect
+    .poll(() => navigations)
+    .toEqual([{ navigationType: 'push', url: new URL('/setup', window.location.origin).href }]);
+});
+
+test('a brand-new account that already belongs to a workspace skips workspace setup', async () => {
+  const { computer } = await signedOutElsewhere('/this-device/', {
+    signIn: async () => {
+      computer.signedIn = ADA;
+      computer.accountCreatedAt = new Date().toISOString();
+      return { kind: 'signed-in', replacedOtherTerminalAccount: false };
+    },
+  });
+  const navigations = catchPageNavigations();
+
+  await userEvent.click(await screen.findByRole('button', { name: 'Sign in' }));
+
+  await expect
+    .poll(() => navigations)
+    .toEqual([{ navigationType: 'push', url: new URL('/', window.location.origin).href }]);
+});
+
+test('a brand-new account lands where it would have anyway when its workspace list cannot be read', async () => {
+  const { computer, endpoint } = await signedOutElsewhere('/this-device/', {
+    signIn: async () => {
+      computer.signedIn = ADA;
+      computer.accountCreatedAt = new Date().toISOString();
+      return { kind: 'signed-in', replacedOtherTerminalAccount: false };
+    },
+  });
+  endpoint.answerCloud('workspaces.list', () => endpoint.stateAnswer('cloud_unreachable'));
+  const navigations = catchPageNavigations();
+
+  await userEvent.click(await screen.findByRole('button', { name: 'Sign in' }));
 
   await expect
     .poll(() => navigations)

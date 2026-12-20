@@ -52,7 +52,8 @@ import {
 import { applyTheme, colorContrastOf } from '../../../tests/foundation/color-contrast.test-helper';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { settleAnimations } from '../../../tests/foundation/theme-contrast.test-helper';
-import { LauncherSetupWorkspaceApp } from './SetupWorkspaceApp';
+import { LauncherSetupWorkspaceApp, SetupWorkspaceApp } from './SetupWorkspaceApp';
+import { parseSetupStep } from './setup-workspace';
 
 const api = vi.hoisted(() => ({ fake: {} as Record<string, unknown> }));
 
@@ -544,6 +545,24 @@ function renderSetup() {
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>
         <LauncherSetupWorkspaceApp />
+      </TooltipProvider>
+    </QueryClientProvider>,
+  );
+}
+
+function renderDesktopWindowSetup() {
+  return renderWithI18n(
+    <QueryClientProvider client={queryClient}>
+      <TooltipProvider>
+        <SetupWorkspaceApp
+          desktopWindow
+          stepNavigation={{
+            step: parseSetupStep(null),
+            go: () => {},
+            replace: () => {},
+            back: () => {},
+          }}
+        />
       </TooltipProvider>
     </QueryClientProvider>,
   );
@@ -3326,6 +3345,14 @@ describe('SetupWorkspaceApp', () => {
     expect(screen.queryByTestId('setup-open-projects')).toBeNull();
   });
 
+  test('lets an account without a workspace go back to the desktop app, where a workspace is optional', async () => {
+    signedIn();
+    renderDesktopWindowSetup();
+    await screen.findByTestId('setup-continue');
+    await userEvent.click(screen.getByTestId('setup-open-projects'));
+    expect(navigations.urls()).toContain(resolvedHref('/'));
+  });
+
   test('finds a workspace made in another tab when the person comes back to this one', async () => {
     let items: readonly Record<string, unknown>[] = [];
     signedIn({ workspacesList: async () => ({ items, nextCursor: null }) });
@@ -3482,6 +3509,14 @@ describe('SetupWorkspaceApp', () => {
     );
     expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
     expect(navigations.urls()).toEqual([]);
+  });
+
+  test('lets the desktop app go back to this computer when setup cannot reach OpenKnowledge Cloud', async () => {
+    api.fake = failingApi('SERVICE_UNAVAILABLE');
+    renderDesktopWindowSetup();
+    await screen.findByTestId('setup-unavailable');
+    await userEvent.click(screen.getByRole('button', { name: 'Back to app' }));
+    expect(navigations.urls()).toContain(resolvedHref('/this-device/'));
   });
 
   test('loads setup when Try again reaches OpenKnowledge Cloud after an outage', async () => {

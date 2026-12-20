@@ -228,7 +228,17 @@ export function SetupWorkspaceApp({
       return <SetupLoading />;
     case 'unreachable':
       return (
-        <SetupShell takeArrival={takeArrival} title={t`Set up your workspace`}>
+        <SetupShell
+          takeArrival={takeArrival}
+          title={t`Set up your workspace`}
+          backAction={
+            desktopWindow ? (
+              <BackLink onClick={() => navigate('/this-device/')} data-testid="setup-open-projects">
+                <Trans>Back to app</Trans>
+              </BackLink>
+            ) : undefined
+          }
+        >
           <Alert variant="destructive" data-testid="setup-unavailable">
             <AlertDescription>
               <Trans>
@@ -562,8 +572,12 @@ function SetupSteps({
           <BackLink onClick={navigation.back} disabled={action.kind !== 'idle'}>
             <Trans>Back</Trans>
           </BackLink>
-        ) : account.workspaces === 'some' ? (
-          <BackLink onClick={() => navigate('/')} data-testid="setup-open-projects">
+        ) : account.workspaces === 'some' || desktopWindow ? (
+          <BackLink
+            onClick={() => navigate('/')}
+            disabled={action.kind !== 'idle'}
+            data-testid="setup-open-projects"
+          >
             <Trans>Back to app</Trans>
           </BackLink>
         ) : undefined

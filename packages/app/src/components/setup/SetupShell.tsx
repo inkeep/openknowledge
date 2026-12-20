@@ -2,6 +2,7 @@ import { useLingui } from '@lingui/react/macro';
 import { type ReactNode, type RefObject, useEffect, useRef } from 'react';
 import OkIcon from '@/components/icons/ok.svg?react';
 import { PageHelpMenu } from '@/components/PageHelpMenu';
+import { ElectronDragStrip } from '@/components/ui/electron-drag-strip';
 import { Spinner } from '@/components/ui/spinner';
 import { isOkDesktopHost } from '@/lib/ok-desktop-host';
 import { cn } from '@/lib/utils';
@@ -47,12 +48,13 @@ export function SetupShell({
           : 'relative flex min-h-screen w-full justify-center overflow-y-auto bg-primary-foreground px-6 py-12 text-foreground dark:bg-background'
       }
     >
+      {embedded ? null : <ElectronDragStrip testId="setup-drag-strip" />}
       {backAction !== undefined ? (
         <div
           className={cn(
             'absolute start-[calc(var(--ok-titlebar-reserve-left,0.875rem)+0.625rem)] rtl:start-[calc(var(--ok-titlebar-reserve-right,0.875rem)+0.625rem)]',
             isOkDesktopHost()
-              ? 'top-0 flex h-[var(--ok-app-header-height,2.75rem)] items-center'
+              ? 'top-0 flex h-[var(--ok-app-header-height,2.75rem)] items-center [-webkit-app-region:no-drag]'
               : 'top-4',
           )}
         >

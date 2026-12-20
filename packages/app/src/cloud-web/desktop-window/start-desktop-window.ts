@@ -26,7 +26,7 @@ import { installLeavingKeyGate } from '../leaving-key-gate';
 import { createShellRouter, type ShellRouter } from '../router';
 import type { ShellWindowKind } from '../router-context';
 import { recheckShellAccountSession } from '../shell-data';
-import { signInWaiting } from './sign-in-action';
+import { signInSettling } from './sign-in-action';
 import { askThisComputerWhoIsSignedIn } from './this-computer-account';
 import { windowBackgroundHost } from './window-background-host';
 import { shellWindowKindOf } from './window-kind';
@@ -113,7 +113,7 @@ export function readSessionAgainOnSignals(
 }
 
 function loadAgainWhenSignedInAgain(queries: QueryClient): void {
-  if (!hasAccountSessionEnded() || signInWaiting()) return;
+  if (!hasAccountSessionEnded() || signInSettling()) return;
   const read = queries.getQueryState<SessionAnswer>(SIGNED_IN_SESSION_KEY);
   if (read?.status !== 'success' || read.data?.status !== 'signed-in') return;
   if (read.data.account.accountId !== pageAccountId()) return;
