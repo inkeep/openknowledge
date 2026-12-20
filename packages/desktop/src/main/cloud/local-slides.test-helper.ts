@@ -2,10 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { type IncomingMessage, request } from 'node:http';
 import { vi } from 'vitest';
 import type { DeviceBrainIdentity } from '../brain-opening/brain-opener.ts';
-import type { SlidevProcess } from '../slidev-server.ts';
 import type { LocalSlidevStarter } from './local-deck.ts';
 import { LocalCloudSlides, type SlideDeckBrain } from './local-slides.ts';
-import { compilingDeckChecks } from './slidev-process.test-helper.ts';
+import { compilingSlidevProcess } from './slidev-process.test-helper.ts';
 
 export function localSlidesFixture({
   compilerPort = 12345,
@@ -38,23 +37,10 @@ export function localSlidesFixture({
     },
   };
   let account: string | null = 'account-a';
-  const start = vi.fn<LocalSlidevStarter>(async (entry) => {
-    let alive = true;
-    const listeners: ((code: number | null) => void)[] = [];
-    const process: SlidevProcess = {
-      ...compilingDeckChecks(() => entry),
-      pid: undefined,
-      isAlive: () => alive,
-      onExit: (cb) => {
-        listeners.push(cb);
-      },
-      signal: async () => {
-        alive = false;
-        for (const cb of listeners) cb(0);
-      },
-    };
-    return { port: compilerPort, process };
-  });
+  const start = vi.fn<LocalSlidevStarter>(async (entry) => ({
+    port: compilerPort,
+    process: compilingSlidevProcess(() => entry),
+  }));
   const fetcher = vi.fn<typeof fetch>(async () => Response.json(snapshot));
   const service = new LocalCloudSlides({
     account: () => account,

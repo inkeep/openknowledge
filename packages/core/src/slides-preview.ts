@@ -8,9 +8,11 @@ import {
 import { SlidePreviewDiagnosticSchema } from './slide-preview-diagnostic.ts';
 
 export {
+  collectSlideBodyImages,
   SLIDE_ASSET_LIMITS,
   SLIDE_IMAGE_EXTENSIONS,
   SLIDE_IMAGE_MEDIA_TYPES,
+  type SlideBodySlice,
   type SlideImageReference,
   SlideImageReferenceError,
   slideImageReferences,

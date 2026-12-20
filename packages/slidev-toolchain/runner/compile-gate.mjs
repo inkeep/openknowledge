@@ -1,4 +1,60 @@
 import { createHash } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
+
+export const SLIDE_FIELDS = new Set([
+  'title',
+  'description',
+  'layout',
+  'class',
+  'transition',
+  'hide',
+]);
+export const PREVIEW_POLICY = {
+  editor: false,
+  mcp: false,
+  record: false,
+  presenter: false,
+  browserExporter: false,
+  remoteAssets: false,
+  wakeLock: false,
+  favicon: false,
+  fonts: { webfonts: [] },
+  drawings: { enabled: false, persist: false },
+};
+export const HEAD_FIELDS = new Set([
+  ...SLIDE_FIELDS,
+  'slides',
+  'tags',
+  'createdAt',
+  'updatedAt',
+  ...Object.keys(PREVIEW_POLICY),
+]);
+
+export function refusedFrontmatter(parser, content, entry) {
+  let slides;
+  try {
+    slides = parser.parseSync(content, entry).slides;
+  } catch {
+    return { sourceIndex: 0 };
+  }
+  const head = slides[0]?.frontmatter;
+  if (
+    head?.slides !== true ||
+    Object.entries(PREVIEW_POLICY).some(([field, value]) => !isDeepStrictEqual(head[field], value))
+  )
+    return { sourceIndex: 0 };
+  for (const { index, frontmatter, frontmatterDoc } of slides) {
+    const allowed = index === 0 ? HEAD_FIELDS : SLIDE_FIELDS;
+    if (
+      frontmatterDoc?.errors.length ||
+      typeof frontmatter !== 'object' ||
+      Array.isArray(frontmatter) ||
+      Object.keys(frontmatter).some((field) => !allowed.has(field))
+    )
+      return { sourceIndex: index };
+  }
+  return null;
+}
 
 export const TITLE_RENDERER_ID = '/@slidev/title-renderer.md';
 export const TITLE_RENDERER_SETUP = [

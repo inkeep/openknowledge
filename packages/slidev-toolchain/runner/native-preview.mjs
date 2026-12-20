@@ -1,10 +1,14 @@
-import { timingSafeEqual } from 'node:crypto';
+import { createHash, timingSafeEqual } from 'node:crypto';
 import { readFile, symlink } from 'node:fs/promises';
 import { createServer as createHttpServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { createSlideCompileGate, restrictSlideMarkdown } from './compile-gate.mjs';
+import {
+  createSlideCompileGate,
+  refusedFrontmatter,
+  restrictSlideMarkdown,
+} from './compile-gate.mjs';
 import { slidevEntryPath, slidevPackageRoot } from './slidev-path.mjs';
 
 const option = (name) => {
@@ -34,6 +38,18 @@ const payloadModule = join(payloadRoot, 'payload.mjs');
 const { createDataUtils, createServer, parser, resolveOptions } = await import(
   pathToFileURL(payloadModule).href
 );
+const content = await readFile(entry, 'utf8');
+const refusal = refusedFrontmatter(parser, content, entry);
+if (refusal) {
+  const digest = createHash('sha256').update(content).digest('hex');
+  await new Promise((resolve, reject) => {
+    process.send(
+      { type: 'ok-slidev-checked/1', digest, refusal: { ...refusal, code: 'frontmatter' } },
+      (error) => (error ? reject(error) : resolve()),
+    );
+  });
+  process.exit(2);
+}
 const lookup = createRequire(payloadModule);
 const cliLookup = createRequire(lookup.resolve('@slidev/cli/package.json'));
 const clientLookup = createRequire(cliLookup.resolve('@slidev/client/package.json'));

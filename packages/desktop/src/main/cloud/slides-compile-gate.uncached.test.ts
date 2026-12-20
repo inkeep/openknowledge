@@ -437,6 +437,7 @@ const PARITY_DECKS: [string, SlidePreviewSource][] = [
       ),
     ),
   ],
+  ['flow-style headmatter', deck('---\n{ slides: true, title: Launch }\n---\n# Intro\n')],
   [
     'slide frontmatter, layouts and click lists',
     deck(

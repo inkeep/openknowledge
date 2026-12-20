@@ -60,9 +60,14 @@ The app previews a private copy of the saved deck and its images. Unsaved edits 
 | **Open Slidev settings** | Turn on the plugin or check the download. |
 | **Preview offline** | Reconnect. The last preview stays visible for up to 30 seconds. Losing cloud access stops it. |
 | An older local server | Choose **Restart with this app's version** in the editor. This disconnects agents using MCP. You may need to reconnect them. |
-| An image error | Check that the image exists in the brain and fits the limits. Slidev checks again every few seconds. |
-| A slide error | Check the entire slide that begins on the reported line. Edit the source, then select **Try again** in a separate presentation window. |
+| An image error | Check that the image exists in the brain, fits the limits and matches a saved image reference. Missing or oversized files recheck every few seconds; after editing the deck, select **Try again**. |
+| **Unsupported slide syntax** | Check the slide for unsupported Markdown, HTML or Vue expressions. |
+| **Unsupported slide frontmatter** | Check the [frontmatter](#frontmatter) fields. An image title or alt text in the slide body can also change how Slidev reads a `---` separator. Check the image text near that separator. |
 | Too many previews | Close another preview. You can open up to two distinct decks and 32 viewers. |
+
+Either slide error can appear when the preview starts. Before compilation, the app can point to the exact line of unsupported syntax. Compiler errors for syntax or frontmatter point to the first line of the affected slide. If the compiler can't tell which slide caused an error in the list of titles, it points to the first visible slide. If the app can't match the reported slide number to the source, it omits the line number.
+
+Edit the source, then select **Try again** in a separate presentation window.
 
 ## Supported deck format [#cloud-decks]
 
@@ -75,7 +80,7 @@ The same rules apply to local and cloud decks. A preview error leaves the Markdo
 | Transition | `none`, `fade`, `slide-left`, `slide-right`, `slide-up`, `slide-down` |
 | Math | Inline `$math$` without inner padding, or block math. Escape currency as `\$5`. |
 | Diagrams | Mermaid 11 without ELK layouts or fence attributes |
-| Images | PNG, JPEG, GIF, WebP or AVIF files in the brain. Up to 10 MB each and 20 MB total. |
+| Images | PNG, JPEG, GIF, WebP or AVIF files in the brain. Up to 10 MB each and 20 MB total. Shared reference definitions can live in another slide's Markdown body, outside YAML frontmatter and code examples. |
 | Links | HTTP, HTTPS, email and slide links. Avoid `<` in slide link titles. |
 | Clicks | `v-click`, `v-clicks` and `v-after` with integer `at`, `depth` or `every` values between 1 and 256 |
 

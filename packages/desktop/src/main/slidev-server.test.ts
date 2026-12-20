@@ -288,6 +288,7 @@ describe('slide compile reports', () => {
   it.each([
     { type: 'ok-slidev-checked/1', digest: 'A'.repeat(64), refusal: null },
     { type: 'ok-slidev-checked/1', digest, refusal: { sourceIndex: -1 } },
+    { type: 'ok-slidev-checked/1', digest, refusal: { sourceIndex: 0, code: 'runtime' } },
     { type: 'ok-slidev-checked/1', digest, refusal: { sourceIndex: 0, extra: true } },
     { type: 'ok-slidev-checked/1', digest },
     { type: 'ok-slidev-listening/1', port: 54321 },

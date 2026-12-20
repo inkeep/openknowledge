@@ -14,9 +14,15 @@ import {
 import { windowsPathKey } from '../shared/windows-env.ts';
 import { getLogger } from './desktop-logger.ts';
 
+const SlidevRefusalSchema = z.strictObject({
+  sourceIndex: z.number().int().nonnegative(),
+  code: z.literal('frontmatter').optional(),
+});
+export type SlidevRefusal = Readonly<z.infer<typeof SlidevRefusalSchema>>;
+
 export type SlidevDeckCheck =
   | { readonly digest: string; readonly admitted: true }
-  | { readonly digest: string; readonly admitted: false; readonly sourceIndex: number };
+  | ({ readonly digest: string; readonly admitted: false } & SlidevRefusal);
 
 export interface SlidevProcess {
   onExit(cb: (code: number | null) => void): void;
@@ -42,7 +48,7 @@ export type SlidevStartFailure =
 export type StartSlidevResult =
   | { ok: true; port: number; process: SlidevProcess }
   | { ok: false; reason: SlidevStartFailure }
-  | { ok: false; reason: 'refused'; sourceIndex: number };
+  | ({ ok: false; reason: 'refused' } & SlidevRefusal);
 
 export interface StartSlidevDeps {
   findFreePort(): Promise<number>;
@@ -103,7 +109,7 @@ export async function startSlidevServer(deps: StartSlidevDeps): Promise<StartSli
     const check = child.deckCheck;
     if (check === undefined || check.admitted) return undefined;
     await cleanupFailedStart();
-    return { ok: false, reason: 'refused', sourceIndex: check.sourceIndex };
+    return { ok: false, reason: 'refused', sourceIndex: check.sourceIndex, code: check.code };
   };
 
   const deadline = deps.now() + timeoutMs;
@@ -335,16 +341,14 @@ export function slidevSpawnEnv(
 const DeckCheckMessageSchema = z.strictObject({
   type: z.literal('ok-slidev-checked/1'),
   digest: z.string().regex(/^[a-f0-9]{64}$/),
-  refusal: z.strictObject({ sourceIndex: z.number().int().nonnegative() }).nullable(),
+  refusal: SlidevRefusalSchema.nullable(),
 });
 
 export function slidevDeckCheck(message: unknown): SlidevDeckCheck | undefined {
   const parsed = DeckCheckMessageSchema.safeParse(message);
   if (!parsed.success) return undefined;
   const { digest, refusal } = parsed.data;
-  return refusal === null
-    ? { digest, admitted: true }
-    : { digest, admitted: false, sourceIndex: refusal.sourceIndex };
+  return refusal === null ? { digest, admitted: true } : { digest, admitted: false, ...refusal };
 }
 
 export function adaptSlidevChild(

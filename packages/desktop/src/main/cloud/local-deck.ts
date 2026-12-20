@@ -3,12 +3,14 @@ import { constants } from 'node:fs';
 import { chmod, lstat, mkdir, mkdtemp, open, rename, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, posix, resolve, sep } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { resolveAssetBrainPath } from '@inkeep/openknowledge-core';
 import {
+  collectSlideBodyImages,
   SLIDE_IMAGE_EXTENSIONS,
   SlidePreviewError,
-  slideImageReferences,
 } from '@inkeep/openknowledge-core/slides-preview';
+import { parseSync } from '@slidev/parser/core';
 import { toMarkdown } from 'mdast-util-to-markdown';
 import { getLogger } from '../desktop-logger.ts';
 import {
@@ -16,14 +18,21 @@ import {
   type DeckAdmission,
   type DeckSource,
   deckPreset,
+  deckReferences,
   inProcessDeckAdmission,
 } from '../slides-preview/admission.ts';
+import {
+  escapeHeadmatter,
+  previewPolicy,
+  serializeHeadmatter,
+} from '../slides-preview/frontmatter.ts';
 import { localPreviewFailure } from '../slides-preview/local-failure.ts';
 import type { PreviewRuntime } from '../slides-preview/manager.ts';
 import { PreviewRuntimeStartError } from '../slides-preview/manager.ts';
 import {
   type SlidevDeckCheck,
   type SlidevProcess,
+  type SlidevRefusal,
   type SlidevStartFailure,
   type StartSlidevDeps,
   startSlidevServer,
@@ -49,18 +58,27 @@ export class LocalSlidevStartError extends SlidePreviewError {
 }
 export class LocalSlidevRefusal extends Error {
   readonly sourceIndex: number;
-  constructor(sourceIndex: number) {
+  readonly code: SlidevRefusal['code'];
+  constructor(sourceIndex: number, code?: SlidevRefusal['code']) {
     super('Local compiler refused a slide');
     this.sourceIndex = sourceIndex;
+    this.code = code;
   }
 }
 class LocalSlidevCleanupError extends Error {
   readonly process: SlidevProcess;
   readonly exited: Promise<void>;
-  constructor(process: SlidevProcess, exited: Promise<void>, cause?: unknown) {
+  readonly startupFailure: unknown;
+  constructor(
+    process: SlidevProcess,
+    exited: Promise<void>,
+    startupFailure: unknown,
+    cause: unknown,
+  ) {
     super('Local compiler did not exit', { cause });
     this.process = process;
     this.exited = exited;
+    this.startupFailure = startupFailure;
   }
 }
 
@@ -71,13 +89,13 @@ async function waitForExit(process: SlidevProcess, exited: Promise<void>): Promi
     await Promise.race([
       exited,
       new Promise<void>((_, reject) => {
-        timer = setTimeout(() => reject(new LocalSlidevCleanupError(process, exited)), 5_000);
+        timer = setTimeout(() => reject(new Error('Local compiler did not exit')), 5_000);
       }),
     ]);
   } finally {
     clearTimeout(timer);
   }
-  if (process.isAlive()) throw new LocalSlidevCleanupError(process, exited);
+  if (process.isAlive()) throw new Error('Local compiler did not exit');
 }
 
 export async function startLocalSlidev(deps: StartSlidevDeps): ReturnType<LocalSlidevStarter> {
@@ -93,7 +111,7 @@ export async function startLocalSlidev(deps: StartSlidevDeps): ReturnType<LocalS
       },
     });
     if (result.ok) return { port: result.port, process: result.process };
-    if (result.reason === 'refused') throw new LocalSlidevRefusal(result.sourceIndex);
+    if (result.reason === 'refused') throw new LocalSlidevRefusal(result.sourceIndex, result.code);
     const failure = new LocalSlidevStartError(result.reason, process?.failureOutput);
     log.warn(
       {
@@ -111,7 +129,7 @@ export async function startLocalSlidev(deps: StartSlidevDeps): ReturnType<LocalS
         await process.signal('SIGKILL');
         await waitForExit(process, exited);
       } catch (cleanupError) {
-        throw new LocalSlidevCleanupError(process, exited, cleanupError);
+        throw new LocalSlidevCleanupError(process, exited, error, cleanupError);
       }
     }
     throw error;
@@ -155,12 +173,16 @@ async function writeOwned(root: string, path: string, bytes: string | Uint8Array
   }
 }
 
-function compileRefusal(source: DeckSource, sourceIndex: number, operation: 'start' | 'update') {
+function compileRefusal(
+  source: DeckSource,
+  { sourceIndex, code }: SlidevRefusal,
+  operation: 'start' | 'update',
+) {
   log.warn(
     { event: 'cloud.slides.compile.refused', operation, sourceIndex },
     'Local compiler refused a slide',
   );
-  return compiledSlideRefusal(source.content, sourceIndex);
+  return compiledSlideRefusal(source.content, sourceIndex, code);
 }
 
 const digestOf = (content: string) => createHash('sha256').update(content, 'utf8').digest('hex');
@@ -170,41 +192,138 @@ function entryFile(name: string): string {
   return file.toLowerCase().endsWith('.md') ? file : `${file}.md`;
 }
 
-function projectedSource(source: DeckSource): string {
-  let content = source.content;
-  const replacements: { start: number; end: number; text: string }[] = [];
-  for (const image of slideImageReferences(content)) {
-    const path = resolveAssetBrainPath(image.href, source.name, { literal: false });
-    if (!path) throw new SlidePreviewError({ code: 'asset' }, false);
-    replacements.push({
-      start: image.start,
-      end: image.end,
-      text: toMarkdown({
-        type: 'image',
-        alt: image.alt,
-        title: image.title,
-        url: `/${path.split('/').map(encodeURIComponent).join('/')}`,
-      }).trimEnd(),
-    });
+function projectionRefusal(start: number) {
+  return new SlidePreviewError({ code: 'frontmatter', line: start + 1, column: 1 }, false);
+}
+
+function parseSlides(content: string) {
+  try {
+    return parseSync(content, 'slides.md', { preserveCR: true }).slides;
+  } catch {
+    throw projectionRefusal(0);
   }
-  for (const replacement of replacements.sort((a, b) => b.start - a.start))
-    content =
-      content.slice(0, replacement.start) + replacement.text + content.slice(replacement.end);
-  const head = /^(?:\uFEFF)?---[ \t]*\r?\n/.exec(content);
-  if (!head) throw new SlidePreviewError({ code: 'frontmatter' }, false);
-  const policy = [
-    'editor: false',
-    'mcp: false',
-    'record: false',
-    'presenter: false',
-    'browserExporter: false',
-    'remoteAssets: false',
-    'wakeLock: false',
-    'favicon: false',
-    'fonts: { webfonts: [] }',
-    'drawings: { enabled: false, persist: false }',
-  ].join('\n');
-  return `${head[0]}${policy}\n${content.slice(head[0].length)}`;
+}
+
+function slideBody(slide: ReturnType<typeof parseSlides>[number]) {
+  const { raw, frontmatterStyle, note } = slide;
+  const fence = frontmatterStyle === 'yaml' ? '```' : '---';
+  const afterOpening = frontmatterStyle === 'yaml' ? raw.indexOf(fence) + 3 : raw.indexOf('\n') + 1;
+  const start = frontmatterStyle ? raw.indexOf(fence, afterOpening) + 3 : 0;
+  const end =
+    note === undefined
+      ? raw.length
+      : raw.indexOf('<!--', raw.indexOf(slide.content, start) + slide.content.length);
+  return { start, end, content: raw.slice(start, end) };
+}
+
+function locationInSlide(
+  slide: ReturnType<typeof parseSlides>[number],
+  offsetInRaw: number,
+): { line: number; column: number } {
+  const before = slide.raw.slice(0, offsetInRaw);
+  const lastNewline = before.lastIndexOf('\n');
+  const lineOffset = before.split('\n').length - 1;
+  return {
+    line: slide.start + 1 + lineOffset,
+    column: lastNewline === -1 ? offsetInRaw + 1 : offsetInRaw - lastNewline,
+  };
+}
+
+function projectImages(
+  slides: ReturnType<typeof parseSlides>,
+  bodies: ReturnType<typeof slideBody>[],
+  source: DeckSource,
+) {
+  const perSlide = collectSlideBodyImages(
+    bodies.map(({ content }) => ({ content, offset: 0 })),
+    source.content,
+  );
+  const assetPath = (href: string) => resolveAssetBrainPath(href, source.name, { literal: false });
+  const staged = new Set(deckReferences(source).map(assetPath));
+  return bodies.map(({ start: bodyStart, content }, index) => {
+    const images = perSlide[index];
+    if (images.length === 0) return content;
+    const slide = slides[index];
+    const parts: string[] = [];
+    let cursor = 0;
+    for (const image of images) {
+      const path = assetPath(image.href);
+      if (!path || !staged.has(path)) {
+        const location = locationInSlide(slide, bodyStart + image.start);
+        throw new SlidePreviewError({ code: 'asset', ...location }, false);
+      }
+      const markdown = toMarkdown(
+        {
+          type: 'image',
+          alt: image.alt,
+          title: image.title,
+          url: `/${path.split('/').map(encodeURIComponent).join('/')}`,
+        },
+        {
+          unsafe: [
+            { character: '\r' },
+            { character: '\n' },
+            { character: '&', after: '[#A-Za-z]' },
+          ],
+        },
+      ).trimEnd();
+      parts.push(content.slice(cursor, image.start), markdown);
+      cursor = image.end;
+    }
+    return parts.join('') + content.slice(cursor);
+  });
+}
+
+function projectedSource(source: DeckSource): string {
+  const slides = parseSlides(escapeHeadmatter(source.content));
+  const { frontmatterRaw, frontmatter } = slides[0];
+  if (!frontmatterRaw) throw projectionRefusal(0);
+  const { theme: _theme, ...admitted } = frontmatter;
+  const expectedHead = { ...previewPolicy, ...admitted };
+  const header = serializeHeadmatter(expectedHead);
+  const bodies = slides.map(slideBody);
+  const projectedBodies = projectImages(slides, bodies, source);
+  const lines = source.content.split('\n');
+  const parts: string[] = [];
+  let nextLine = 0;
+  let delta = 0;
+  const expected = slides.map((slide) => {
+    while (nextLine < slide.start) parts.push(lines[nextLine++]);
+    nextLine = slide.end;
+    const start = slide.start + delta;
+    const body = bodies[slide.index];
+    const projectedBody = projectedBodies[slide.index];
+    let raw = slide.raw.slice(0, body.start) + projectedBody + slide.raw.slice(body.end);
+    if (slide.index === 0) {
+      const firstField = raw.indexOf('\n') + 1;
+      raw = `${raw.slice(0, firstField)}${header}${raw.slice(firstField + frontmatterRaw.length)}`;
+      delta += header.split('\n').length - frontmatterRaw.split('\n').length;
+    }
+    const contentStart = slide.contentStart + delta;
+    delta += projectedBody.split('\n').length - body.content.split('\n').length;
+    parts.push(raw);
+    return { start, contentStart, end: slide.end + delta };
+  });
+  if (nextLine < lines.length) parts.push(lines.slice(nextLine).join('\n'));
+  const entry = parts.join('\n');
+  const projected = parseSlides(entry);
+  for (const slide of slides) {
+    const actual = projected[slide.index];
+    const range = expected[slide.index];
+    if (
+      !actual ||
+      actual.start !== range.start ||
+      actual.contentStart !== range.contentStart ||
+      actual.end !== range.end ||
+      actual.note !== slide.note ||
+      actual.frontmatterDoc?.errors.length ||
+      (slide.index > 0 && actual.frontmatterRaw !== slide.frontmatterRaw) ||
+      !isDeepStrictEqual(actual.frontmatter, slide.index === 0 ? expectedHead : slide.frontmatter)
+    )
+      throw projectionRefusal(slide.start);
+  }
+  if (projected.length !== slides.length) throw projectionRefusal(slides[slides.length - 1].start);
+  return entry;
 }
 
 export class LocalSlidesRuntime implements PreviewRuntime {
@@ -289,21 +408,22 @@ export class LocalSlidesRuntime implements PreviewRuntime {
         digestOf(projected),
       );
     } catch (thrown) {
-      const error =
-        thrown instanceof LocalSlidevRefusal
-          ? compileRefusal(validated, thrown.sourceIndex, 'start')
-          : localPreviewFailure(thrown, 'start');
-      if (error instanceof LocalSlidevCleanupError) {
+      const original = thrown instanceof LocalSlidevCleanupError ? thrown.startupFailure : thrown;
+      const failure =
+        original instanceof LocalSlidevRefusal
+          ? compileRefusal(validated, original, 'start')
+          : localPreviewFailure(original, 'start');
+      if (thrown instanceof LocalSlidevCleanupError) {
         throw new PreviewRuntimeStartError(
           {
-            isAlive: () => error.process.isAlive(),
+            isAlive: () => thrown.process.isAlive(),
             stop: async () => {
-              if (error.process.isAlive()) await error.process.signal('SIGKILL');
-              await waitForExit(error.process, error.exited);
+              if (thrown.process.isAlive()) await thrown.process.signal('SIGKILL');
+              await waitForExit(thrown.process, thrown.exited);
               await rm(directory, { recursive: true, force: true, maxRetries: 4, retryDelay: 250 });
             },
           },
-          error,
+          new AggregateError([failure, thrown.cause], 'Compiler startup and shutdown failed'),
         );
       }
       try {
@@ -316,12 +436,12 @@ export class LocalSlidesRuntime implements PreviewRuntime {
               rm(directory, { recursive: true, force: true, maxRetries: 4, retryDelay: 250 }),
           },
           new AggregateError(
-            [error, cleanupError],
+            [failure, cleanupError],
             'Compiler startup and workspace cleanup failed',
           ),
         );
       }
-      throw error;
+      throw failure;
     }
   }
 
@@ -368,7 +488,7 @@ export class LocalSlidesRuntime implements PreviewRuntime {
     };
     if (digest === this.compiled) return write(false);
     const check = await this.compile(digest, () => write(true));
-    if (!check.admitted) throw compileRefusal(validated, check.sourceIndex, 'update');
+    if (!check.admitted) throw compileRefusal(validated, check, 'update');
     this.compiled = digest;
   }
 

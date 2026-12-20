@@ -14,45 +14,13 @@ import remarkParse from 'remark-parse';
 import { unified } from 'unified';
 import { parseDocument } from 'yaml';
 import { z } from 'zod';
+import { escapeHeadmatter, HeadSchema, SlideSchema } from './frontmatter.ts';
 
 export type DeckSource = SlidePreviewSource;
 export interface DeckAdmission {
   admit(input: unknown): Promise<DeckSource>;
   dispose(): void;
 }
-
-const commonFields = z.object({
-  title: z
-    .string()
-    .max(500)
-    .regex(/^[^<>{}]*$/)
-    .optional(),
-  description: z
-    .string()
-    .max(1000)
-    .regex(/^[^<>{}]*$/)
-    .optional(),
-  layout: z.enum(['default', 'center', 'cover', 'two-cols', 'quote', 'end']).optional(),
-  class: z
-    .string()
-    .max(500)
-    .regex(/^[a-zA-Z0-9_\s:./%-]*$/)
-    .optional(),
-  transition: z
-    .enum(['none', 'fade', 'slide-left', 'slide-right', 'slide-up', 'slide-down'])
-    .optional(),
-  hide: z.boolean().optional(),
-});
-const HeadSchema = commonFields
-  .extend({
-    slides: z.literal(true),
-    theme: z.enum(['default', 'none']).optional(),
-    tags: z.array(z.string().max(100)).max(32).optional(),
-    createdAt: z.string().optional(),
-    updatedAt: z.string().optional(),
-  })
-  .strict();
-const SlideSchema = commonFields.strict();
 
 class DeckAdmissionError extends SlidePreviewError {
   readonly code: 'frontmatter' | 'syntax' | 'asset' | 'limit';
@@ -91,7 +59,7 @@ function yamlValue(text: string, line: number): unknown {
 }
 
 export function deckPreset(content: string): 'default' | 'none' {
-  const slide = parseSync(content, 'slides.md', { noParseYAML: true }).slides[0];
+  const slide = parseSync(escapeHeadmatter(content), 'slides.md', { noParseYAML: true }).slides[0];
   const head = HeadSchema.parse(yamlValue(slide.frontmatterRaw ?? '', 1));
   return head.theme ?? 'default';
 }
@@ -385,7 +353,7 @@ export function admitDeckContent(content: string, deckReferences: Iterable<strin
   const references = new Set(deckReferences);
   if (!content.startsWith('---\n') && !content.startsWith('---\r\n'))
     throw new DeckAdmissionError('frontmatter', 1);
-  const parsed = parseSync(content, 'slides.md', { noParseYAML: true });
+  const parsed = parseSync(escapeHeadmatter(content), 'slides.md', { noParseYAML: true });
   if (parsed.slides.length === 0 || parsed.slides.length > 256)
     throw new DeckAdmissionError('limit');
   for (const slide of parsed.slides) {
@@ -424,9 +392,13 @@ export function deckAdmissionError(
     : new SlidePreviewError(diagnostic, retryable);
 }
 
-export function compiledSlideRefusal(content: string, sourceIndex: number): SlidePreviewError {
+export function compiledSlideRefusal(
+  content: string,
+  sourceIndex: number,
+  code: 'syntax' | 'frontmatter' = 'syntax',
+): SlidePreviewError {
   const slide = parseSync(content, 'slides.md', { noParseYAML: true }).slides[sourceIndex];
-  return new DeckAdmissionError('syntax', slide.start + 1);
+  return new DeckAdmissionError(code, slide ? slide.start + 1 : undefined);
 }
 
 export const inProcessDeckAdmission: DeckAdmission = {
