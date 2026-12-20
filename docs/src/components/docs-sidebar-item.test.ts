@@ -10,7 +10,7 @@ import {
 } from 'fumadocs-ui/components/layout/sidebar';
 import { TreeContextProvider } from 'fumadocs-ui/contexts/tree';
 import { CodeXml } from 'lucide-react';
-import { act, createElement, type FC, type ReactElement, type ReactNode } from 'react';
+import { act, createElement, type FC, Fragment, type ReactElement, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { DocsPageTreeItem } from '../lib/sidebar-title.ts';
@@ -48,10 +48,13 @@ vi.doMock('../lib/github-stars', () => ({
   getDocsBuildGitHubStars: async () => ({ stars: 0 }),
 }));
 
+vi.doMock('fumadocs-ui/provider/next', () => ({ RootProvider: Fragment }));
+
 const { source } = await import('../lib/source.ts');
 const { default: Layout } = await import('../app/docs/layout.tsx');
 
-const layout = (await Layout({ children: null } as never)) as ReactElement<{
+const provider = await Layout({ children: null } as never);
+const layout = provider.props.children as ReactElement<{
   sidebar?: { components?: Partial<SidebarComponents> };
 }>;
 const sidebarComponents = layout.props.sidebar?.components;
