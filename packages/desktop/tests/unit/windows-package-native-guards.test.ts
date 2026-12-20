@@ -5,12 +5,14 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   statSync,
   writeFileSync,
 } from 'node:fs';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, test } from 'vitest';
 import {
@@ -116,6 +118,63 @@ function walkFiles(root: string): string[] {
   return found.sort();
 }
 
+type Win32Arch = (typeof WIN32_ARCHES)[number];
+
+const CLI_WATCHER_SCOPE = 'resources/cli/node_modules/@parcel';
+
+const hexWord = (word: number): string => `0x${word.toString(16)}`;
+
+function packageArchitecture(root: string): Win32Arch {
+  const machines = new Set(
+    readdirSync(root, { withFileTypes: true })
+      .filter((entry) => entry.isFile() && /\.exe$/i.test(entry.name))
+      .map((entry) => peMachineType(readFileSync(join(root, entry.name)))),
+  );
+  const [arch, ...others] = WIN32_ARCHES.filter((candidate) => machines.has(PE_MACHINE[candidate]));
+  if (arch === undefined || others.length > 0 || machines.size !== 1) {
+    throw new Error(
+      `the top-level executables carry PE machine words [${[...machines]
+        .sort((left, right) => left - right)
+        .map(hexWord)
+        .join(', ')}], not one Windows architecture`,
+    );
+  }
+  return arch;
+}
+
+const CLI_ENTRY = 'resources/cli/dist/cli.mjs';
+
+function prebuildResolution(root: string, packageName: string): string {
+  try {
+    const fromCli = createRequire(resolve(root, ...CLI_ENTRY.split('/')));
+    return createRequire(fromCli.resolve('@parcel/watcher')).resolve(packageName);
+  } catch (error) {
+    return `no resolution: ${error instanceof Error ? error.message.split('\n')[0] : String(error)}`;
+  }
+}
+
+function cliWatcherProblems(root: string, own: Win32Arch): string[] {
+  return WIN32_ARCHES.flatMap((arch) => {
+    const relativePath = `${CLI_WATCHER_SCOPE}/watcher-${arch}/watcher.node`;
+    const binary = join(root, ...relativePath.split('/'));
+    if (!existsSync(binary)) return arch === own ? [`${relativePath} is missing`] : [];
+    const machine = peMachineType(readFileSync(binary));
+    if (machine !== PE_MACHINE[arch]) {
+      return [
+        `${relativePath} is built for PE machine ${hexWord(machine)}, not ${hexWord(PE_MACHINE[arch])}`,
+      ];
+    }
+    if (arch !== own) return [];
+    const packageName = `@parcel/watcher-${arch}`;
+    const resolved = prebuildResolution(root, packageName);
+    return resolved === realpathSync(binary)
+      ? []
+      : [
+          `${packageName} does not resolve to ${relativePath} from the bundled @parcel/watcher (${resolved})`,
+        ];
+  });
+}
+
 const fixtureDirs: string[] = [];
 afterEach(() => {
   for (const dir of fixtureDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
@@ -193,6 +252,125 @@ describe('Windows package native guard helpers', () => {
     writeFileSync(asar, prefix);
 
     expect(() => readAsarHeader(asar)).toThrow(/implausible asar header length/);
+  });
+
+  function writeWatcherPrebuild(dir: string, arch: string, machine: number): void {
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(
+      join(dir, 'package.json'),
+      JSON.stringify({ name: `@parcel/watcher-${arch}`, main: 'watcher.node' }),
+    );
+    writeFileSync(join(dir, 'watcher.node'), syntheticPe(machine));
+  }
+
+  function syntheticWatcherPackage(
+    appMachine: number,
+    watchers: Partial<Record<Win32Arch, number>>,
+  ): string {
+    const fixture = mkdtempSync(join(tmpdir(), 'ok-win-native-guard-watcher-'));
+    fixtureDirs.push(fixture);
+    const root = join(fixture, 'win-unpacked');
+    const wrapper = join(root, ...CLI_WATCHER_SCOPE.split('/'), 'watcher');
+    mkdirSync(wrapper, { recursive: true });
+    writeFileSync(
+      join(wrapper, 'package.json'),
+      JSON.stringify({ name: '@parcel/watcher', main: 'index.js' }),
+    );
+    writeFileSync(join(wrapper, 'index.js'), '');
+    writeFileSync(join(root, 'OpenKnowledge.exe'), syntheticPe(appMachine));
+    for (const [arch, machine] of Object.entries(watchers)) {
+      writeWatcherPrebuild(
+        join(root, ...CLI_WATCHER_SCOPE.split('/'), `watcher-${arch}`),
+        arch,
+        machine,
+      );
+    }
+    return root;
+  }
+
+  const bothWatchers = {
+    'win32-x64': PE_MACHINE['win32-x64'],
+    'win32-arm64': PE_MACHINE['win32-arm64'],
+  };
+
+  test.each<[string, number, Partial<Record<Win32Arch, number>>, string[]]>([
+    ['passes an x64 package carrying both file watchers', 0x8664, bothWatchers, []],
+    ['passes an arm64 package carrying both file watchers', 0xaa64, bothWatchers, []],
+    [
+      'passes an x64 package carrying only its own file watcher',
+      0x8664,
+      { 'win32-x64': 0x8664 },
+      [],
+    ],
+    [
+      'refuses an arm64 package whose bundled CLI carries only the x64 file watcher',
+      0xaa64,
+      { 'win32-x64': 0x8664 },
+      [`${CLI_WATCHER_SCOPE}/watcher-win32-arm64/watcher.node is missing`],
+    ],
+    [
+      'refuses a file watcher built for the other architecture',
+      0x8664,
+      { 'win32-x64': 0x8664, 'win32-arm64': 0x8664 },
+      [
+        `${CLI_WATCHER_SCOPE}/watcher-win32-arm64/watcher.node is built for PE machine 0x8664, not 0xaa64`,
+      ],
+    ],
+  ])('%s', (_label, appMachine, watchers, expected) => {
+    const root = syntheticWatcherPackage(appMachine, watchers);
+    expect(cliWatcherProblems(root, packageArchitecture(root))).toEqual(expected);
+  });
+
+  test('refuses a file watcher that the bundled @parcel/watcher cannot resolve by package name', () => {
+    const root = syntheticWatcherPackage(0xaa64, bothWatchers);
+    rmSync(join(root, ...CLI_WATCHER_SCOPE.split('/'), 'watcher-win32-arm64', 'package.json'));
+    const problems = cliWatcherProblems(root, packageArchitecture(root));
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatch(
+      /^@parcel\/watcher-win32-arm64 does not resolve to resources\/cli\/node_modules\/@parcel\/watcher-win32-arm64\/watcher\.node from the bundled @parcel\/watcher \(/,
+    );
+  });
+
+  test('refuses a bundled @parcel/watcher whose entry file is missing', () => {
+    const root = syntheticWatcherPackage(0xaa64, bothWatchers);
+    rmSync(join(root, ...CLI_WATCHER_SCOPE.split('/'), 'watcher', 'index.js'));
+    const problems = cliWatcherProblems(root, packageArchitecture(root));
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatch(
+      /^@parcel\/watcher-win32-arm64 does not resolve to resources\/cli\/node_modules\/@parcel\/watcher-win32-arm64\/watcher\.node from the bundled @parcel\/watcher \(no resolution: Cannot find module '.*[\\/]@parcel[\\/]watcher[\\/]index\.js'/,
+    );
+  });
+
+  test.each<[string, (path: string) => string]>([
+    ['an absolute', (path) => path],
+    ['a relative', (path) => relative(process.cwd(), path)],
+  ])(
+    'refuses a file watcher that resolves to a copy above the package, given %s package root',
+    (_spelling, spell) => {
+      const withAncestorCopy = (): { root: string; ancestorBinary: string } => {
+        const root = syntheticWatcherPackage(0xaa64, bothWatchers);
+        const ancestorCopy = join(dirname(root), 'node_modules', '@parcel', 'watcher-win32-arm64');
+        writeWatcherPrebuild(ancestorCopy, 'win32-arm64', PE_MACHINE['win32-arm64']);
+        return { root, ancestorBinary: join(ancestorCopy, 'watcher.node') };
+      };
+
+      const intact = withAncestorCopy().root;
+      expect(cliWatcherProblems(spell(intact), packageArchitecture(spell(intact)))).toEqual([]);
+
+      const { root, ancestorBinary } = withAncestorCopy();
+      rmSync(join(root, ...CLI_WATCHER_SCOPE.split('/'), 'watcher-win32-arm64', 'package.json'));
+      expect(cliWatcherProblems(spell(root), packageArchitecture(spell(root)))).toEqual([
+        `@parcel/watcher-win32-arm64 does not resolve to ${CLI_WATCHER_SCOPE}/watcher-win32-arm64/watcher.node from the bundled @parcel/watcher (${realpathSync(ancestorBinary)})`,
+      ]);
+    },
+  );
+
+  test('refuses to name an architecture for top-level executables that disagree', () => {
+    const root = syntheticWatcherPackage(0x8664, bothWatchers);
+    writeFileSync(join(root, 'helper.exe'), syntheticPe(0xaa64));
+    expect(() => packageArchitecture(root)).toThrow(
+      /PE machine words \[0x8664, 0xaa64\], not one Windows architecture/,
+    );
   });
 });
 
@@ -344,5 +522,21 @@ describe.skipIf(packageDir === null)('packaged Windows node-pty payload', () => 
       bytes,
       'unpacked node-pty exceeds the ~4 MB payload budget — a shipped .pdb or third_party/ tree adds megabytes',
     ).toBeLessThanOrEqual(4 * 1024 * 1024);
+  });
+});
+
+describe.skipIf(packageDir === null)('packaged Windows file watcher for the bundled CLI', () => {
+  const root = packageDir ?? '';
+
+  test('control: the bundled CLI carries the @parcel/watcher wrapper', () => {
+    expect(
+      existsSync(join(root, ...CLI_WATCHER_SCOPE.split('/'), 'watcher', 'package.json')),
+      `no @parcel/watcher wrapper under ${CLI_WATCHER_SCOPE}`,
+    ).toBe(true);
+  });
+
+  test('carries the file watcher for the package architecture, and every file watcher it carries is built for its own architecture', () => {
+    const arch = packageArchitecture(root);
+    expect(cliWatcherProblems(root, arch), `${arch} package`).toEqual([]);
   });
 });

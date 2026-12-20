@@ -275,6 +275,37 @@ let betaMenuBarKeys: [String: Any] = [
   #expect(config.userHomeDirName == ".openknowledge-beta")
 }
 
+@Test func theMenuBarStartsTheHostFromTheCommandLineItsAppBundles() throws {
+  let app = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).app")
+  defer { try? FileManager.default.removeItem(at: app) }
+  let (bundle, _) = try menuBarBundle(
+    betaMenuBarKeys, in: app.appendingPathComponent("Contents/Library/LoginItems"))
+  let config = try #require(Configuration.from(bundle: bundle, environment: [:]))
+  let outer = try #require(config.outerApp)
+  #expect(config.cliEntry == outer.appendingPathComponent("Contents/Resources/cli/dist/cli.mjs").path)
+  let overridden = try #require(
+    Configuration.from(bundle: bundle, environment: ["OK_MENUBAR_CLI_ENTRY": "/c/cli.mjs"]))
+  #expect(overridden.cliEntry == "/c/cli.mjs")
+}
+
+@Test func anOSSMenuBarStartsTheHostFromTheCommandLineItsAppBundlesWhateverTheEnvironmentSays() throws {
+  let app = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).app")
+  defer { try? FileManager.default.removeItem(at: app) }
+  let (bundle, _) = try menuBarBundle([
+    "OKProductName": "OpenKnowledge-OSS", "OKChannel": "oss", "OKUserHomeDirName": ".openknowledge-oss",
+    "CFBundleIdentifier": "com.openknowledge.oss.menubar",
+  ], in: app.appendingPathComponent("Contents/Library/LoginItems"))
+  let resources = app.appendingPathComponent("Contents/Resources")
+  try FileManager.default.createDirectory(at: resources, withIntermediateDirectories: true)
+  let manifest = ["slot": "oss", "command": "build", "intent": "self", "updates": "self-managed",
+                  "buildId": String(repeating: "a", count: 64)]
+  try JSONSerialization.data(withJSONObject: manifest).write(to: resources.appendingPathComponent("desktop-build.json"))
+  let config = try #require(
+    Configuration.from(bundle: bundle, environment: ["OK_MENUBAR_CLI_ENTRY": "/c/cli.mjs"]))
+  let outer = try #require(config.outerApp)
+  #expect(config.cliEntry == outer.appendingPathComponent("Contents/Resources/cli/dist/cli.mjs").path)
+}
+
 @Test(arguments: ["OKChannel", "OKProductName", "OKUserHomeDirName"])
 func aMenuBarWhoseBundleLacksARequiredKeyHasNoConfiguration(_ missing: String) throws {
   let (bundle, app) = try menuBarBundle(betaMenuBarKeys.filter { $0.key != missing })

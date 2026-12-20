@@ -307,21 +307,7 @@ async function okMcpCommand(
     resourcesPath: process.resourcesPath,
   }));
   if (PRODUCT === 'cloud') return { command: packagedCliWrapper(execPath), args: ['mcp'] };
-  return {
-    command: execPath,
-    args: [
-      join(
-        resourcesPath,
-        'app.asar.unpacked',
-        'node_modules',
-        '@inkeep',
-        'openknowledge',
-        'dist',
-        'cli.mjs',
-      ),
-      'mcp',
-    ],
-  };
+  return { command: execPath, args: [join(resourcesPath, 'cli', 'dist', 'cli.mjs'), 'mcp'] };
 }
 
 function stringEnv(env: NodeJS.ProcessEnv): Record<string, string> {

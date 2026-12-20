@@ -2,7 +2,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { NativesError, prepareKeyringNatives } from './prepare-platform-natives.mjs';
+import { NativesError, preparePlatformPackages } from './prepare-platform-natives.mjs';
 
 if (process.platform !== 'darwin') {
   console.log(`[prepare-universal] platform=${process.platform} — no-op (darwin-only).`);
@@ -27,10 +27,9 @@ if (!existsSync(hostPkgJson)) {
 const version = JSON.parse(readFileSync(hostPkgJson, 'utf8')).version;
 
 try {
-  await prepareKeyringNatives({
+  await preparePlatformPackages({
     repoRoot: REPO_ROOT,
-    version,
-    suffixes: ARCHES,
+    packages: ARCHES.map((arch) => ({ name: `@napi-rs/keyring-${arch}`, version })),
     registry: 'https://registry.npmjs.org/',
   });
   console.log('[prepare-universal] both darwin arches present; universal merge unblocked.');

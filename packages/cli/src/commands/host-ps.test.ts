@@ -14,7 +14,7 @@ afterEach(() => {
 });
 
 const APP = '/Applications/OpenKnowledge Cloud.app/Contents';
-const CLI = `${APP}/Resources/app.asar.unpacked/node_modules/@inkeep/openknowledge/dist/cli.mjs`;
+const CLI = `${APP}/Resources/cli/dist/cli.mjs`;
 const ME = 501;
 
 const row = (pid: number, command: string, uid = ME): ProcessTableRow => ({
@@ -167,10 +167,12 @@ test('a bare brain-check command identifies a child only under its confirmed Clo
   ]);
 });
 
+const ASAR_CLI = `${APP}/Resources/app.asar.unpacked/node_modules/@inkeep/openknowledge/dist/cli.mjs`;
 const PRE_RENAME_CLI = `${APP}/Resources/app.asar.unpacked/node_modules/${PRE_RENAME_NPM_PACKAGE}/dist/cli.mjs`;
 
 test.each([
   ['this version', CLI],
+  ['a version that ran the command line inside app.asar.unpacked', ASAR_CLI],
   ['a version from before the npm package rename', PRE_RENAME_CLI],
 ])(
   'a brain check the packaged app of %s launched is its host’s child, and an orphan once that host is gone',

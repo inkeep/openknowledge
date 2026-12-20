@@ -60,10 +60,7 @@ public struct Configuration {
     }
     let defaultHost = contents?
       .appendingPathComponent("Frameworks/\(product) Server.app/Contents/MacOS/\(product) Helper").path
-    let defaultCli = contents?
-      .appendingPathComponent(
-        "Resources/app.asar.unpacked/node_modules/@inkeep/openknowledge/dist/cli.mjs"
-      ).path
+    let defaultCli = contents?.appendingPathComponent("Resources/cli/dist/cli.mjs").path
     return Configuration(
       productName: product,
       version: info["CFBundleShortVersionString"] as? String,

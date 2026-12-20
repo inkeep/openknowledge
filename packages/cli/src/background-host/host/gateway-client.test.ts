@@ -337,14 +337,7 @@ test('a launch whose own reads take longer than the start wait still gives the p
 function installedApp(root: string) {
   const contents = join(root, 'OpenKnowledge Cloud.app', 'Contents');
   const resources = join(contents, 'Resources');
-  const dist = join(
-    resources,
-    'app.asar.unpacked',
-    'node_modules',
-    '@inkeep',
-    'openknowledge',
-    'dist',
-  );
+  const dist = join(resources, 'cli', 'dist');
   mkdirSync(dist, { recursive: true });
   writeFileSync(join(resources, 'app.asar'), '');
   return {

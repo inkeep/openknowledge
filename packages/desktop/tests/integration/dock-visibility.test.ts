@@ -19,7 +19,7 @@ describe('detached-server spawn: macOS Dock visibility regression guard', () => 
   test('runtime pin — resolveDetachedSpawnArgs() returns a structurally safe shape on darwin packaged', () => {
     const parentAppPath = '/Applications/OpenKnowledge.app';
     const parentExecPath = `${parentAppPath}/Contents/MacOS/OpenKnowledge`;
-    const bundleCliMjsPath = `${parentAppPath}/Contents/Resources/app.asar.unpacked/node_modules/@inkeep/openknowledge/dist/cli.mjs`;
+    const bundleCliMjsPath = `${parentAppPath}/Contents/Resources/cli/dist/cli.mjs`;
     const reactShellDistDir = `${parentAppPath}/Contents/Resources/app`;
 
     const result = resolveDetachedSpawnArgs({

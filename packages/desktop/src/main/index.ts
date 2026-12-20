@@ -302,6 +302,7 @@ import { createBugReportSidecarStore } from './bug-report-sidecar.ts';
 import { DESKTOP_BUILD_SHA } from './build-sha.ts';
 import {
   appBundleRootFromExecutable,
+  bundledCliEntry,
   commandWrapperPathInBundle,
   wrapperPathInBundle,
 } from './bundle-paths.ts';
@@ -2215,16 +2216,8 @@ function ensureWindowManager() {
   const rendererEntryPath = appRendererEntryPath();
 
   const bundleCliMjsPath = app.isPackaged
-    ? join(
-        process.resourcesPath,
-        'app.asar.unpacked',
-        'node_modules',
-        '@inkeep',
-        'openknowledge',
-        'dist',
-        'cli.mjs',
-      )
-    : join(__dirname, '../../../cli/dist/cli.mjs');
+    ? bundledCliEntry(process.resourcesPath)
+    : checkoutCliEntry(__dirname);
 
   const spawnCliServer: NonNullable<WindowManagerDeps['spawnSingleFileServer']> = async ({
     contentDir,

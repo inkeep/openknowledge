@@ -26,6 +26,7 @@ import {
 } from '@inkeep/openknowledge-core/server';
 import { enrichedSpawnEnv, getMeter } from '@inkeep/openknowledge-server';
 import { withoutAppCrashHandler } from '../../app-crash-handler-env.ts';
+import { bundledCliEntry } from '../../bundle-paths.ts';
 import { desktopChannel } from '../../dev-channel.ts';
 import { checkoutCliEntry } from '../../local-dev.ts';
 import { resolveDetachedSqliteNativeRoot } from '../../resolve-detached-spawn-args.ts';
@@ -86,15 +87,7 @@ export function appHostLaunchFor(input: {
       : {}),
     execPath: input.execPath,
     cliMjsPath: input.isPackaged
-      ? join(
-          input.resourcesPath,
-          'app.asar.unpacked',
-          'node_modules',
-          '@inkeep',
-          'openknowledge',
-          'dist',
-          'cli.mjs',
-        )
+      ? bundledCliEntry(input.resourcesPath)
       : checkoutCliEntry(input.mainDir),
     env: input.isPackaged
       ? input.env

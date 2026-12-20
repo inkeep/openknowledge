@@ -1,7 +1,6 @@
-import { win32 } from 'node:path';
 import { type HostCliInvocation, isDevChannel } from '@inkeep/openknowledge-core/constants/product';
 import { DESKTOP_VARIANT } from '../shared/desktop-variant.ts';
-import { wrapperPathInBundle } from './bundle-paths.ts';
+import { bundledCliEntry, wrapperPathInBundle } from './bundle-paths.ts';
 
 export type { HostCliInvocation };
 
@@ -14,10 +13,6 @@ export interface ResolveLocalOpCliInvocationInput {
   readonly parentEnv: Readonly<Record<string, string | undefined>>;
   readonly workspaceCliEntry: string;
   readonly workspaceCliBuilt: boolean;
-}
-
-function bundledCliEntryOnWindows(resourcesPath: string): string {
-  return win32.join(resourcesPath, 'cli', 'dist', 'cli.mjs');
 }
 
 export function resolveLocalOpCliInvocation(
@@ -40,7 +35,7 @@ export function resolveLocalOpCliInvocation(
   if (input.platform === 'win32') {
     const nodeOptions = input.parentEnv.NODE_OPTIONS;
     return {
-      cliArgs: [input.execPath, bundledCliEntryOnWindows(input.resourcesPath)],
+      cliArgs: [input.execPath, bundledCliEntry(input.resourcesPath, input.platform)],
       cliEnv: {
         ELECTRON_RUN_AS_NODE: '1',
         NODE_OPTIONS: undefined,

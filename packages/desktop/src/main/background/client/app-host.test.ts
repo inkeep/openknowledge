@@ -109,17 +109,7 @@ test('a packaged Cloud app starts only its background process from its bundled c
   const app = join(root, 'OpenKnowledge Cloud.app');
   const execPath = join(app, 'Contents', 'MacOS', 'OpenKnowledge Cloud');
   const env = { PATH: '/usr/bin', HOME: '/home/someone' };
-  const cliMjsPath = join(
-    app,
-    'Contents',
-    'Resources',
-    'app.asar.unpacked',
-    'node_modules',
-    '@inkeep',
-    'openknowledge',
-    'dist',
-    'cli.mjs',
-  );
+  const cliMjsPath = join(app, 'Contents', 'Resources', 'cli', 'dist', 'cli.mjs');
   const packaged = appHostLaunchFor({
     isPackaged: true,
     resourcesPath: join(app, 'Contents', 'Resources'),

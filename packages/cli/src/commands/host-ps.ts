@@ -145,9 +145,12 @@ const BRAIN_CHECK_ARGS = new RegExp(
 );
 const helperRuntimes = () =>
   new Set(['node', 'electron', 'Electron', brainCliProduct().linuxExecutableName]);
-const PACKAGED_CLIS = NPM_PACKAGES.map(
-  (name) => `/Contents/Resources/app.asar.unpacked/node_modules/${name}/dist/cli.mjs`,
-);
+const PACKAGED_CLIS = [
+  '/Contents/Resources/cli/dist/cli.mjs',
+  ...NPM_PACKAGES.map(
+    (name) => `/Contents/Resources/app.asar.unpacked/node_modules/${name}/dist/cli.mjs`,
+  ),
+];
 
 function matchesBrainCheckRuntime(runtime: string, entry: string): boolean {
   const { productName } = brainCliProduct();

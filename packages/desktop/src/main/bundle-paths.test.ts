@@ -1,6 +1,7 @@
 import { afterAll, describe, expect, test } from 'vitest';
 import {
   appBundleRootFromExecutable,
+  bundledCliEntry,
   commandWrapperPathInBundle,
   wrapperPathInBundle,
 } from './bundle-paths.ts';
@@ -15,6 +16,27 @@ describe('wrapperPathInBundle', () => {
       wrapperPathInBundle('/Applications/OpenKnowledge.app/Contents/MacOS/OpenKnowledge', 'darwin'),
     ).toBe('/Applications/OpenKnowledge.app/Contents/Resources/cli/bin/ok.sh');
   });
+});
+
+describe('bundledCliEntry', () => {
+  test.each<[NodeJS.Platform, string, string]>([
+    [
+      'darwin',
+      '/Applications/OpenKnowledge.app/Contents/Resources',
+      '/Applications/OpenKnowledge.app/Contents/Resources/cli/dist/cli.mjs',
+    ],
+    ['linux', '/opt/OpenKnowledge/resources', '/opt/OpenKnowledge/resources/cli/dist/cli.mjs'],
+    [
+      'win32',
+      'C:\\Users\\q\\AppData\\Local\\Programs\\OpenKnowledge\\resources',
+      'C:\\Users\\q\\AppData\\Local\\Programs\\OpenKnowledge\\resources\\cli\\dist\\cli.mjs',
+    ],
+  ])(
+    'a packaged %s app runs the command line bundled under its resources',
+    (platform, resources, entry) => {
+      expect(bundledCliEntry(resources, platform)).toBe(entry);
+    },
+  );
 });
 
 describe('commandWrapperPathInBundle', () => {

@@ -69,7 +69,54 @@ const archive = gzipSync(
     { name: 'package/keyring.win32-arm64-msvc.node', data: nativeBytes },
   ]),
 );
-const integrity = `sha512-${createHash('sha512').update(archive).digest('base64')}`;
+const sha512 = (bytes) => `sha512-${createHash('sha512').update(bytes).digest('base64')}`;
+const integrity = sha512(archive);
+
+const WATCHER_VERSION = '2.5.6';
+const WATCHER_ARCHES = ['win32-x64', 'win32-arm64'];
+const watcherPackage = (arch) => `@parcel/watcher-${arch}`;
+const watcherBytes = {
+  'win32-x64': Buffer.alloc(20_000, 1),
+  'win32-arm64': Buffer.alloc(20_000, 2),
+};
+const watcherArchives = Object.fromEntries(
+  WATCHER_ARCHES.map((arch) => [
+    arch,
+    gzipSync(
+      tarBytes([
+        {
+          name: 'package/package.json',
+          data: Buffer.from(
+            JSON.stringify({ name: watcherPackage(arch), version: WATCHER_VERSION }),
+          ),
+        },
+        { name: 'package/watcher.node', data: watcherBytes[arch] },
+      ]),
+    ),
+  ]),
+);
+
+const tarballPath = (name, version) => `/${name}/-/${name.split('/')[1]}-${version}.tgz`;
+const KEYRING_TARBALL = tarballPath(ARM64, VERSION);
+const published = new Map([
+  [KEYRING_TARBALL, archive],
+  ...WATCHER_ARCHES.map((arch) => [
+    tarballPath(watcherPackage(arch), WATCHER_VERSION),
+    watcherArchives[arch],
+  ]),
+]);
+
+const lockfileFor = (pins) =>
+  `packages:\n${Object.entries(pins)
+    .map(([key, pin]) => `\n  '${key}':\n    resolution: {integrity: ${pin}}\n`)
+    .join('')}`;
+const watcherPins = Object.fromEntries(
+  WATCHER_ARCHES.map((arch) => [
+    `${watcherPackage(arch)}@${WATCHER_VERSION}`,
+    sha512(watcherArchives[arch]),
+  ]),
+);
+const pins = { [`${ARM64}@${VERSION}`]: integrity, ...watcherPins };
 
 let server;
 let registry;
@@ -87,12 +134,13 @@ beforeAll(async () => {
       response.writeHead(503, 'Service Unavailable').end();
       return;
     }
-    if (!request.url.endsWith(`/keyring-win32-arm64-msvc-${VERSION}.tgz`)) {
+    const body = published.get(request.url);
+    if (body === undefined) {
       response.writeHead(404, 'Not Found').end();
       return;
     }
     response.writeHead(200, { 'content-type': 'application/octet-stream' });
-    response.end(mode === 'tampered' ? gzipSync(tarBytes([])) : archive);
+    response.end(mode === 'tampered' ? gzipSync(tarBytes([])) : body);
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   registry = `http://127.0.0.1:${server.address().port}/`;
@@ -125,10 +173,10 @@ function fixtureRoot() {
   mkdirSync(hostPackage, { recursive: true });
   writeFileSync(join(hostPackage, 'package.json'), JSON.stringify({ name: X64, version: VERSION }));
   symlinkSync(hostPackage, join(napi, 'keyring-win32-x64-msvc'));
-  writeFileSync(
-    join(root, 'pnpm-lock.yaml'),
-    `packages:\n\n  '${ARM64}@${VERSION}':\n    resolution: {integrity: ${integrity}}\n`,
-  );
+  const watcher = join(root, 'node_modules', '@parcel', 'watcher');
+  mkdirSync(watcher, { recursive: true });
+  writeFileSync(join(watcher, 'package.json'), JSON.stringify({ version: WATCHER_VERSION }));
+  writeFileSync(join(root, 'pnpm-lock.yaml'), lockfileFor(pins));
   return root;
 }
 
@@ -156,7 +204,10 @@ const parseFailure = (text) => {
   }
 };
 const leftovers = (root) =>
-  readdirSync(join(root, 'node_modules', '@napi-rs')).filter((name) => name.startsWith('.staging'));
+  ['@napi-rs', '@parcel'].flatMap((scope) =>
+    readdirSync(join(root, 'node_modules', scope)).filter((name) => name.startsWith('.staging')),
+  );
+const watcherDir = (root, arch) => join(root, 'node_modules', '@parcel', `watcher-${arch}`);
 
 describe('prepare-platform-natives', () => {
   test('publishes a verified prebuild and records its completion marker', async () => {
@@ -176,6 +227,36 @@ describe('prepare-platform-natives', () => {
       }),
     ).toEqual({ valid: true, reason: 'verified' });
     expect(leftovers(root)).toEqual([]);
+  });
+
+  test('installs both Windows file watcher prebuilds at the installed watcher version, verified against their lockfile pins', async () => {
+    const root = fixtureRoot();
+    await run(root);
+    for (const arch of WATCHER_ARCHES) {
+      expect(readFileSync(join(watcherDir(root, arch), 'watcher.node'))).toEqual(
+        watcherBytes[arch],
+      );
+    }
+    const before = hits;
+    const lines = await run(root, { checkOnly: true });
+    expect(hits).toBe(before);
+    for (const arch of WATCHER_ARCHES) {
+      expect(lines.join('\n')).toContain(
+        `${watcherPackage(arch)}@${WATCHER_VERSION}: verified (verified)`,
+      );
+    }
+    expect(leftovers(root)).toEqual([]);
+  });
+
+  test('refuses a Windows run before fetching anything when the file watcher is not installed', async () => {
+    const root = fixtureRoot();
+    rmSync(join(root, 'node_modules', '@parcel', 'watcher'), { recursive: true });
+    const before = hits;
+    const failure = await run(root).catch((error) => error);
+    expect(failure).toBeInstanceOf(NativesError);
+    expect(failure.message).toContain('@parcel/watcher not present');
+    expect(hits).toBe(before);
+    expect(existsSync(arm64Dir(root))).toBe(false);
   });
 
   test('skips a verified install without touching the registry', async () => {
@@ -208,7 +289,8 @@ describe('prepare-platform-natives', () => {
     const root = fixtureRoot();
     let attempts = 0;
     const lines = await run(root, {
-      fetchImpl: async () => {
+      fetchImpl: async (url) => {
+        if (!url.endsWith(KEYRING_TARBALL)) return fetch(url);
         attempts += 1;
         if (attempts === 1) return new Response('unavailable', { status: 503 });
         return new Response(archive, { status: 200 });
@@ -232,7 +314,8 @@ describe('prepare-platform-natives', () => {
     const root = fixtureRoot();
     let attempts = 0;
     const lines = await run(root, {
-      fetchImpl: async () => {
+      fetchImpl: async (url) => {
+        if (!url.endsWith(KEYRING_TARBALL)) return fetch(url);
         attempts += 1;
         if (attempts === 1) {
           const error = new Error('connection timed out');
@@ -254,7 +337,8 @@ describe('prepare-platform-natives', () => {
     const root = fixtureRoot();
     let attempts = 0;
     const failure = await run(root, {
-      fetchImpl: async () => {
+      fetchImpl: async (url) => {
+        if (!url.endsWith(KEYRING_TARBALL)) return fetch(url);
         attempts += 1;
         const error = new Error('connection timed out');
         error.cause = { code: 'UND_ERR_CONNECT_TIMEOUT', message: 'connection timed out' };
@@ -272,7 +356,8 @@ describe('prepare-platform-natives', () => {
     const root = fixtureRoot();
     let attempts = 0;
     const failure = await run(root, {
-      fetchImpl: async () => {
+      fetchImpl: async (url) => {
+        if (!url.endsWith(KEYRING_TARBALL)) return fetch(url);
         attempts += 1;
         return new Response('missing', { status: 404, statusText: 'Not Found' });
       },
@@ -288,7 +373,8 @@ describe('prepare-platform-natives', () => {
     const root = fixtureRoot();
     let attempts = 0;
     const failure = await run(root, {
-      fetchImpl: async () => {
+      fetchImpl: async (url) => {
+        if (!url.endsWith(KEYRING_TARBALL)) return fetch(url);
         attempts += 1;
         return new Response(Buffer.from('tampered archive'), { status: 200 });
       },
@@ -305,7 +391,8 @@ describe('prepare-platform-natives', () => {
     const root = fixtureRoot();
     let attempts = 0;
     const lines = await run(root, {
-      fetchImpl: async () => {
+      fetchImpl: async (url) => {
+        if (!url.endsWith(KEYRING_TARBALL)) return fetch(url);
         attempts += 1;
         if (attempts === 1) {
           const error = new Error('response body timed out');
@@ -461,10 +548,9 @@ describe('prepare-platform-natives', () => {
   test('refetches when the lockfile pins another archive', async () => {
     const root = fixtureRoot();
     await run(root);
-    const other = `sha512-${createHash('sha512').update('other').digest('base64')}`;
     writeFileSync(
       join(root, 'pnpm-lock.yaml'),
-      `packages:\n\n  '${ARM64}@${VERSION}':\n    resolution: {integrity: ${other}}\n`,
+      lockfileFor({ ...pins, [`${ARM64}@${VERSION}`]: sha512('other') }),
     );
     await expect(run(root, { checkOnly: true })).rejects.toThrow(
       `${ARM64}@${VERSION} (completion marker is for another version or archive)`,
@@ -483,7 +569,7 @@ describe('prepare-platform-natives', () => {
     );
     writeFileSync(
       join(root, 'pnpm-lock.yaml'),
-      `packages:\n\n  '${ARM64}@1.4.0':\n    resolution: {integrity: ${integrity}}\n`,
+      lockfileFor({ ...watcherPins, [`${ARM64}@1.4.0`]: integrity }),
     );
     await expect(run(root, { checkOnly: true })).rejects.toThrow(
       `${ARM64}@1.4.0 (completion marker is for another version or archive)`,

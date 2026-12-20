@@ -368,14 +368,7 @@ test('a host started from a packaged app opens imported brains with its packaged
     contentRoot: folder,
   });
   const resources = join(hostHome.home, 'OpenKnowledge Cloud.app', 'Contents', 'Resources');
-  const dist = join(
-    resources,
-    'app.asar.unpacked',
-    'node_modules',
-    '@inkeep',
-    'openknowledge',
-    'dist',
-  );
+  const dist = join(resources, 'cli', 'dist');
   mkdirSync(dist, { recursive: true });
   writeFileSync(join(resources, 'app.asar'), '');
   const started = await runBackgroundHost({

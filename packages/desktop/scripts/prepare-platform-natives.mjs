@@ -18,13 +18,17 @@ import { fileURLToPath } from 'node:url';
 import { gunzipSync } from 'node:zlib';
 
 export const PLATFORM_PACKAGES = {
-  win32: ['win32-x64-msvc', 'win32-arm64-msvc'],
-  linux: ['linux-x64-gnu', 'linux-arm64-gnu'],
+  win32: {
+    '@napi-rs/keyring': ['win32-x64-msvc', 'win32-arm64-msvc'],
+    '@parcel/watcher': ['win32-x64', 'win32-arm64'],
+  },
+  linux: {
+    '@napi-rs/keyring': ['linux-x64-gnu', 'linux-arm64-gnu'],
+  },
 };
 
 const LOG_PREFIX = '[prepare-platform-natives]';
 const DEFAULT_REGISTRY = 'https://registry.npmjs.org/';
-const STAGING_PREFIX = '.staging-keyring-';
 const BLOCK = 512;
 const MAX_FETCH_ATTEMPTS = 2;
 const RETRY_BACKOFF_MS = 250;
@@ -336,11 +340,22 @@ function publish({ stagingDir, targetDir, markerPath, marker }) {
   }
 }
 
+function unscopedName(pkgName) {
+  return pkgName.slice(pkgName.lastIndexOf('/') + 1);
+}
+
+function targetDirFor(repoRoot, pkgName) {
+  return join(repoRoot, 'node_modules', pkgName);
+}
+
+function stagingPrefixFor(pkgName) {
+  return `.staging-${unscopedName(pkgName)}-`;
+}
+
 async function prepareOne({
   repoRoot,
-  napiDir,
   lockfile,
-  suffix,
+  pkgName,
   version,
   registry,
   fetchImpl,
@@ -348,8 +363,7 @@ async function prepareOne({
   extract,
   log,
 }) {
-  const pkgName = `@napi-rs/keyring-${suffix}`;
-  const targetDir = join(napiDir, `keyring-${suffix}`);
+  const targetDir = targetDirFor(repoRoot, pkgName);
   const integrity = lockfileIntegrityFor(lockfile, pkgName, version);
   const state = installedState({ repoRoot, targetDir, pkgName, version, integrity });
   if (state.valid) {
@@ -362,7 +376,8 @@ async function prepareOne({
     );
   }
   log(`${LOG_PREFIX}   ${pkgName}@${version} ${state.reason} — fetching`);
-  const url = new URL(`${pkgName}/-/keyring-${suffix}-${version}.tgz`, registry).href;
+  const tarball = `${unscopedName(pkgName)}-${version}`;
+  const url = new URL(`${pkgName}/-/${tarball}.tgz`, registry).href;
   const bytes = await fetchVerified({
     fetchImpl,
     url,
@@ -379,8 +394,8 @@ async function prepareOne({
     throw new NativesError(`archive rejected: gunzip ${error.code ?? 'failed'}: ${error.message}`);
   }
   const expected = readTarEntries(tar);
-  const stagingDir = join(napiDir, `${STAGING_PREFIX}${suffix}-${process.pid}`);
-  const archivePath = join(tmpdir(), `keyring-${suffix}-${version}-${process.pid}.tgz`);
+  const stagingDir = join(dirname(targetDir), `${stagingPrefixFor(pkgName)}${process.pid}`);
+  const archivePath = join(tmpdir(), `${tarball}-${process.pid}.tgz`);
   rmSync(stagingDir, { recursive: true, force: true });
   mkdirSync(stagingDir, { recursive: true });
   try {
@@ -409,34 +424,39 @@ async function prepareOne({
   log(`${LOG_PREFIX}   extracted ${pkgName}@${version} → ${targetDir}`);
 }
 
+function installedVersion(repoRoot, pkgName) {
+  const manifestPath = join(targetDirFor(repoRoot, pkgName), 'package.json');
+  if (!existsSync(manifestPath)) {
+    throw new NativesError(
+      `${pkgName} not present at ${manifestPath}. Run \`pnpm install\` first.`,
+    );
+  }
+  return JSON.parse(readFileSync(manifestPath, 'utf8')).version;
+}
+
 export async function prepareNatives({
   repoRoot,
   platform = process.platform,
   log = console.log,
   ...options
 }) {
-  const suffixes = PLATFORM_PACKAGES[platform];
-  if (!suffixes) {
+  const wrappers = PLATFORM_PACKAGES[platform];
+  if (!wrappers) {
     log(
       `${LOG_PREFIX} platform=${platform} — no-op (win32/linux only; darwin uses prepare-universal.mjs).`,
     );
     return;
   }
-  const napiDir = join(repoRoot, 'node_modules', '@napi-rs');
-  const wrapperPkgJson = join(napiDir, 'keyring', 'package.json');
-  if (!existsSync(wrapperPkgJson)) {
-    throw new NativesError(
-      `@napi-rs/keyring not present at ${wrapperPkgJson}. Run \`pnpm install\` first.`,
-    );
-  }
-  const version = JSON.parse(readFileSync(wrapperPkgJson, 'utf8')).version;
-  return prepareKeyringNatives({ ...options, repoRoot, platform, log, version, suffixes });
+  const packages = Object.entries(wrappers).flatMap(([wrapper, suffixes]) => {
+    const version = installedVersion(repoRoot, wrapper);
+    return suffixes.map((suffix) => ({ name: `${wrapper}-${suffix}`, version }));
+  });
+  return preparePlatformPackages({ ...options, repoRoot, platform, log, packages });
 }
 
-export async function prepareKeyringNatives({
+export async function preparePlatformPackages({
   repoRoot,
-  version,
-  suffixes,
+  packages,
   platform = process.platform,
   registry = process.env.npm_config_registry || DEFAULT_REGISTRY,
   fetchImpl = fetch,
@@ -445,22 +465,26 @@ export async function prepareKeyringNatives({
   checkOnly = false,
   log = console.log,
 }) {
-  const napiDir = join(repoRoot, 'node_modules', '@napi-rs');
   const lockfile = readFileSync(join(repoRoot, 'pnpm-lock.yaml'), 'utf8');
-  log(`${LOG_PREFIX} target version: @napi-rs/keyring-* v${version}`);
-  log(`${LOG_PREFIX} @napi-rs root: ${napiDir}`);
-  for (const leftover of readdirSync(napiDir).filter((name) => name.startsWith(STAGING_PREFIX))) {
-    removeIfPresent(join(napiDir, leftover), log);
+  log(
+    `${LOG_PREFIX} target packages: ${packages.map(({ name, version }) => `${name}@${version}`).join(', ')}`,
+  );
+  log(`${LOG_PREFIX} node_modules root: ${join(repoRoot, 'node_modules')}`);
+  for (const { name } of packages) {
+    const scopeDir = dirname(targetDirFor(repoRoot, name));
+    const prefix = stagingPrefixFor(name);
+    for (const leftover of readdirSync(scopeDir).filter((entry) => entry.startsWith(prefix))) {
+      removeIfPresent(join(scopeDir, leftover), log);
+    }
   }
   const registryBase = registry.endsWith('/') ? registry : `${registry}/`;
   const invalid = [];
-  for (const suffix of suffixes) {
+  for (const { name: pkgName, version } of packages) {
     if (checkOnly) {
-      const pkgName = `@napi-rs/keyring-${suffix}`;
       const integrity = lockfileIntegrityFor(lockfile, pkgName, version);
       const state = installedState({
         repoRoot,
-        targetDir: join(napiDir, `keyring-${suffix}`),
+        targetDir: targetDirFor(repoRoot, pkgName),
         pkgName,
         version,
         integrity,
@@ -473,9 +497,8 @@ export async function prepareKeyringNatives({
     }
     await prepareOne({
       repoRoot,
-      napiDir,
       lockfile,
-      suffix,
+      pkgName,
       version,
       registry: registryBase,
       fetchImpl,
@@ -485,9 +508,9 @@ export async function prepareKeyringNatives({
     });
   }
   if (invalid.length > 0) {
-    throw new NativesError(`keyring prebuilds not verified: ${invalid.join('; ')}`);
+    throw new NativesError(`prebuilds not verified: ${invalid.join('; ')}`);
   }
-  log(`${LOG_PREFIX} all target-platform keyring prebuilds present.`);
+  log(`${LOG_PREFIX} all target-platform prebuilds present.`);
 }
 
 if (import.meta.main) {

@@ -9,7 +9,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { isAbsolute, join, relative, sep } from 'node:path';
+import { dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { DESKTOP_PRODUCTS } from '@inkeep/openknowledge-core';
 import {
   backgroundHostPaths,
@@ -28,44 +28,53 @@ afterEach(() => {
   root = undefined;
 });
 
-function installedApp(withMenuBar: boolean) {
+const BUNDLED_CLI = ['cli', 'dist', 'cli.mjs'];
+const ASAR_CLI = [
+  'app.asar.unpacked',
+  'node_modules',
+  '@inkeep',
+  'openknowledge',
+  'dist',
+  'cli.mjs',
+];
+
+function installedApp(withMenuBar: boolean, entry: readonly string[] = BUNDLED_CLI) {
   root ??= mkdtempSync(join(tmpdir(), 'ok-launch-'));
   const home = root;
   const contents = join(home, 'OpenKnowledge Cloud.app', 'Contents');
   const resources = join(contents, 'Resources');
-  const dist = join(
-    resources,
-    'app.asar.unpacked',
-    'node_modules',
-    '@inkeep',
-    'openknowledge',
-    'dist',
-  );
-  mkdirSync(dist, { recursive: true });
+  const cliEntry = join(resources, ...entry);
+  mkdirSync(dirname(cliEntry), { recursive: true });
   writeFileSync(join(resources, 'app.asar'), '');
   const menuBar = join(contents, 'Library', 'LoginItems', 'OpenKnowledge Cloud Menu.app');
   if (withMenuBar) mkdirSync(menuBar, { recursive: true });
-  return { cliEntry: join(dist, 'cli.mjs'), menuBar, home };
+  return { cliEntry, menuBar, home };
 }
 
-test('a CLI inside an installed Cloud app on macOS finds the server program bundled beside the app, and nothing elsewhere', () => {
-  const env = { OPENKNOWLEDGE_CHANNEL: 'cloud' };
-  const { cliEntry, home } = installedApp(false);
-  expect(serverBundleFor(cliEntry, env, 'darwin')).toBe(
-    join(
-      home,
-      'OpenKnowledge Cloud.app',
-      'Contents',
-      'Frameworks',
-      'OpenKnowledge Cloud Server.app',
-    ),
-  );
-  expect(serverBundleFor(cliEntry, env, 'linux')).toBeNull();
-  expect(hostKindFor(cliEntry)).toBe('app');
-  const outside = '/usr/local/lib/node_modules/@inkeep/openknowledge/dist/cli.mjs';
-  expect(serverBundleFor(outside, env, 'darwin')).toBeNull();
-  expect(hostKindFor(outside)).toBe('cli');
-});
+test.each([
+  ['the command line bundled in its resources', BUNDLED_CLI],
+  ['the copy inside app.asar.unpacked that an older menu bar still starts', ASAR_CLI],
+])(
+  '%s of an installed Cloud app on macOS finds the server program bundled beside the app, and nothing elsewhere',
+  (_name, entry) => {
+    const env = { OPENKNOWLEDGE_CHANNEL: 'cloud' };
+    const { cliEntry, home } = installedApp(false, entry);
+    expect(serverBundleFor(cliEntry, env, 'darwin')).toBe(
+      join(
+        home,
+        'OpenKnowledge Cloud.app',
+        'Contents',
+        'Frameworks',
+        'OpenKnowledge Cloud Server.app',
+      ),
+    );
+    expect(serverBundleFor(cliEntry, env, 'linux')).toBeNull();
+    expect(hostKindFor(cliEntry)).toBe('app');
+    const outside = '/usr/local/lib/node_modules/@inkeep/openknowledge/dist/cli.mjs';
+    expect(serverBundleFor(outside, env, 'darwin')).toBeNull();
+    expect(hostKindFor(outside)).toBe('cli');
+  },
+);
 
 async function launchInsideInstalledApp(options: {
   readonly trigger: HostTrigger;

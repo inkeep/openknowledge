@@ -30,10 +30,7 @@ export async function startPackagedBackgroundHost(
     );
   const paths = backgroundHostPaths(smokeDesktopProduct(target, env), env.HOME);
   const home = env.HOME;
-  const cli = join(
-    target.appPath,
-    'Contents/Resources/app.asar.unpacked/node_modules/@inkeep/openknowledge/dist/cli.mjs',
-  );
+  const cli = join(target.appPath, 'Contents/Resources/cli/dist/cli.mjs');
   const { child, commandResult } = spawnUnderOwnerLifeline(
     resolveHelperBundleBinary(target.targetPath),
     [cli, 'host', '--host-kind', 'app', '--trigger', 'app'],

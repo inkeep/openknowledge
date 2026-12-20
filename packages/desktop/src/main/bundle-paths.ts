@@ -25,6 +25,13 @@ export function wrapperPathInBundle(
   return posix.join(bundleRoot, 'Contents', 'Resources', 'cli', 'bin', 'ok.sh');
 }
 
+export function bundledCliEntry(
+  resourcesPath: string,
+  platform: NodeJS.Platform = process.platform,
+): string {
+  return (platform === 'win32' ? win32 : posix).join(resourcesPath, 'cli', 'dist', 'cli.mjs');
+}
+
 export function appBundleRootFromExecutable(
   executablePath: string,
   platform: 'darwin' | 'win32' | 'linux' | string = process.platform,
