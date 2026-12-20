@@ -4,7 +4,7 @@ import remarkParse from 'remark-parse';
 import { unified } from 'unified';
 import { visit } from 'unist-util-visit';
 import { assert, describe, expect, test } from 'vitest';
-import { GET, generateStaticParams } from '@/app/llms.mdx/[...slug]/route';
+import { installChangelogFixture } from '@/lib/changelog.test-helper';
 import { getLLMText } from '@/lib/get-llm-text';
 import type { FidelityViolation } from '@/lib/markdown-fidelity.test-helper';
 import { markdownFidelityViolations } from '@/lib/markdown-fidelity.test-helper';
@@ -13,6 +13,8 @@ import { absoluteSiteUrl, SITE_URL } from '@/lib/site';
 import { source } from '@/lib/source';
 import nextConfig from '../../next.config.ts';
 
+installChangelogFixture();
+const { GET, generateStaticParams } = await import('@/app/llms.mdx/[...slug]/route');
 const pages = source.getPages();
 
 function hrefsIn(markdown: string): string[] {
@@ -187,7 +189,9 @@ test('the index Markdown alias serves the canonical Overview and has one static 
   const body = await response.text();
   expect(body.trim()).not.toBe('');
   expect(body).toBe(await getLLMText(overview));
-  expect(generateStaticParams().filter(({ slug }) => slug.join('/') === 'index')).toHaveLength(1);
+  expect(
+    (await generateStaticParams()).filter(({ slug }) => slug.join('/') === 'index'),
+  ).toHaveLength(1);
 });
 
 test('skills Markdown keeps its canonical URL and links to the skill discovery section', async () => {

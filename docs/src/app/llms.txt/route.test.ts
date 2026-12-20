@@ -44,9 +44,12 @@ describe('GET /llms.txt', () => {
     expect(revalidate).toBe(3600);
   });
 
-  test('lists one entry per docs page, derived from the corpus rather than a count', async () => {
+  test('lists the docs corpus and changelog once without requesting release data', async () => {
     const docsSection = (await body()).split('## Blog')[0];
-    expect(listedUrls(docsSection)).toHaveLength(pages.length);
+    expect(listedUrls(docsSection)).toHaveLength(pages.length + 1);
+    expect(docsSection).toContain('- [Changelog](https://openknowledge.com/docs/changelog.md)');
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(fetch).toHaveBeenCalledWith('https://openknowledge.com/blog/rss.xml', expect.anything());
     expect(pages.length).toBeGreaterThan(50);
   });
 

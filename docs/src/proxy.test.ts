@@ -336,6 +336,18 @@ describe('proxy: Accept negotiation', () => {
     );
   });
 
+  test.each(['changelog', 'changelog/', 'changelog/v0.4.0', 'changelog/v1.2.3/'])(
+    'negotiates /docs/%s with the query intact and leaves HTML alone',
+    (slug) => {
+      const url = `https://${APEX}/docs/${slug}?ref=agent`;
+      const res = proxy(new NextRequest(url, { headers: { accept: MARKDOWN } }));
+      expect(res.headers.get('x-middleware-rewrite')).toBe(
+        `https://${APEX}/llms.mdx/${slug.replace(/\/$/, '')}?ref=agent`,
+      );
+      expect(negotiate(`/docs/${slug}`, BROWSER_ACCEPT).rewrittenTo).toBeNull();
+    },
+  );
+
   test('a one-segment slug resolves too', () => {
     expect(negotiate('/docs/overview', MARKDOWN).rewrittenTo).toBe('/llms.mdx/overview');
   });
@@ -367,8 +379,8 @@ describe('proxy: Accept negotiation', () => {
 
   test.each([
     ['the docs index, which only redirects', '/docs'],
-    ['the changelog, built from a different source adapter', '/docs/changelog'],
-    ['a changelog release page', '/docs/changelog/v0.4.0'],
+    ['the changelog feed', '/docs/changelog/rss.xml'],
+    ['the changelog feed with a trailing slash', '/docs/changelog/rss.xml/'],
   ])('%s is never negotiated', (_label, path) => {
     expect(negotiate(path, MARKDOWN).rewrittenTo).toBeNull();
   });

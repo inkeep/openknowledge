@@ -55,6 +55,9 @@ describe('parseChangelog', () => {
 
   test('strips the changeset commit-hash prefix and renders GFM to HTML', () => {
     const [first] = parseChangelog(SAMPLE);
+    expect(first.bodyMarkdown).toBe(
+      '### Minor Changes\n\n- Added the command palette.\n\n### Patch Changes\n\n- Fixed a clone bug.',
+    );
     expect(first.bodyHtml).toContain('<h3');
     expect(first.bodyHtml).toContain('<li>Added the command palette.</li>');
     expect(first.bodyHtml).not.toContain('3c124b0');
@@ -839,7 +842,7 @@ describe('mergeReleaseNotes', () => {
       changelog,
       new Map([
         ['v0.36.0', '### Patch Changes\n\n- From the tag.'],
-        ['v0.34.0', '### Patch Changes\n\n- Corrected in the Release body.'],
+        ['v0.34.0', '### Patch Changes\n\n- 123abcd: Corrected in the Release body.'],
         ['v0.10.0', '### Patch Changes\n\n- Sorted by version, not text.'],
       ]),
       dates,
@@ -849,10 +852,12 @@ describe('mergeReleaseNotes', () => {
       tag: 'v0.36.0',
       title: 'v0.36.0',
       publishedAt: '2026-08-01T00:00:00Z',
+      bodyMarkdown: '### Patch Changes\n\n- From the tag.',
       bodyHtml: expect.stringContaining('<li>From the tag.</li>'),
       htmlUrl: 'https://github.com/inkeep/openknowledge/releases/tag/v0.36.0',
     });
-    expect(out[2]?.bodyHtml).toContain('Corrected in the Release body.');
+    expect(out[2]?.bodyMarkdown).toContain('- 123abcd: Corrected in the Release body.');
+    expect(out[2]?.bodyHtml).toContain('123abcd: Corrected in the Release body.');
     expect(out[2]?.bodyHtml).not.toContain('95380ab');
     expect(out[1]).toBe(changelog[0]);
   });

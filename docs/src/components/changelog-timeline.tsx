@@ -1,3 +1,4 @@
+import { EMPTY_TIMELINE, formatReleaseDate } from '@/lib/changelog-source';
 import type { ReleaseNote } from '@/lib/releases';
 import { CHANGELOG_ROUTE, GITHUB_URL } from '@/lib/site';
 
@@ -5,7 +6,7 @@ export function ChangelogTimeline({ releases }: { releases: ReleaseNote[] }) {
   if (releases.length === 0) {
     return (
       <p className="text-fd-muted-foreground">
-        No v1 release notes to show yet. See{' '}
+        {EMPTY_TIMELINE} See{' '}
         <a href={`${GITHUB_URL}/releases`} className="underline underline-offset-4">
           OpenKnowledge releases on GitHub
         </a>
@@ -23,7 +24,7 @@ export function ChangelogTimeline({ releases }: { releases: ReleaseNote[] }) {
 }
 
 function ChangelogEntry({ release }: { release: ReleaseNote }) {
-  const date = formatDate(release.publishedAt);
+  const date = formatReleaseDate(release.publishedAt);
 
   return (
     <section
@@ -78,16 +79,4 @@ function ChangelogEntry({ release }: { release: ReleaseNote }) {
       </div>
     </section>
   );
-}
-
-function formatDate(iso: string | null): string | null {
-  if (!iso) return null;
-  const ms = Date.parse(iso);
-  if (Number.isNaN(ms)) return null;
-  return new Intl.DateTimeFormat('en-US', {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-    timeZone: 'UTC',
-  }).format(ms);
 }

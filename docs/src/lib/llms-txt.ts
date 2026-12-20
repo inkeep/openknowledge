@@ -3,13 +3,25 @@ import {
   type MarketingMarkdownPage,
 } from '@/lib/marketing-markdown-pages';
 import { escapeInlineProse, markdownLink } from '@/lib/mdx-serializer';
-import { absoluteSiteUrl, ISOLATED, SITE_DESCRIPTION, SITE_NAME } from '@/lib/site';
+import {
+  absoluteSiteUrl,
+  CHANGELOG_ROUTE,
+  ISOLATED,
+  SITE_DESCRIPTION,
+  SITE_NAME,
+} from '@/lib/site';
 
 export interface LlmsTxtLink {
   readonly url: string;
   readonly name: string;
   readonly description?: string;
 }
+
+export const changelogLink: LlmsTxtLink = {
+  url: absoluteSiteUrl(`${CHANGELOG_ROUTE}.md`),
+  name: 'Changelog',
+  description: 'Release notes for OpenKnowledge v1 and later.',
+};
 
 const LLMS_TXT_SECTIONS = ['Docs', 'Blog', 'Product'] as const;
 export type LlmsTxtSection = (typeof LLMS_TXT_SECTIONS)[number];

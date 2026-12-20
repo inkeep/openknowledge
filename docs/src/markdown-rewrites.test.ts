@@ -47,6 +47,15 @@ describe('docs Markdown rewrites', () => {
     },
   );
 
+  test.each(['changelog', 'changelog/v0.4.0', 'changelog/v1.2.3', 'changelog/rss.xml'])(
+    'all explicit suffixes reach the Markdown handler for %s',
+    async (slug) => {
+      for (const suffix of ['.md', '.mdx', '.html.md']) {
+        expect(await rewriteOf(`/docs/${slug}${suffix}`)).toBe(`/llms.mdx/${slug}`);
+      }
+    },
+  );
+
   test('a single-segment slug resolves too', async () => {
     expect(await rewriteOf('/docs/overview.html.md')).toBe('/llms.mdx/overview');
   });

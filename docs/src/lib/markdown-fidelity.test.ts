@@ -1,4 +1,5 @@
 import { describe, expect, test, vi } from 'vitest';
+import { installChangelogFixture } from './changelog.test-helper';
 import { type CorpusSourcePage, corpusSourcePages, readCorpus } from './docs-corpus.test-helper.ts';
 import {
   FIDELITY_FIXTURES,
@@ -23,6 +24,7 @@ vi.doMock('@/lib/marketing-blog-index', () => ({
   ],
 }));
 
+installChangelogFixture();
 const { GET } = await import('@/app/llms.mdx/[...slug]/route.ts');
 const { GET: llmsTxtGet } = await import('@/app/llms.txt/route.ts');
 const { GET: llmsFullGet } = await import('@/app/llms-full.txt/route.ts');
@@ -40,6 +42,10 @@ async function serve(slug: string[]): Promise<string> {
 
 const served = new Map<string, string>();
 for (const page of pages) served.set(page.url, await serve(slugOf(page)));
+for (const slug of [['changelog'], ['changelog', 'v1.2.3'], ['changelog', 'v0.4.0']]) {
+  const body = await serve(slug);
+  served.set(`/docs/${slug.join('/')}`, body);
+}
 served.set('/docs/<unknown>', await serve(['no', 'such', 'page']));
 served.set('/llms.txt', await (await llmsTxtGet()).text());
 served.set('/llms-full.txt', await (await llmsFullGet()).text());
@@ -54,6 +60,10 @@ describe('the fidelity oracle', () => {
 describe('every page the docs app serves as Markdown', () => {
   test('is a census, so a broken content glob cannot vacuously pass this suite', () => {
     expect(served.size).toBeGreaterThan(50);
+    expect(served.get('/docs/changelog')).toContain('Marked notes.');
+    expect(served.get('/docs/changelog/v1.2.3')).toContain('Marked notes.');
+    expect(served.get('/docs/changelog/v0.4.0')).toContain('Frozen notes.');
+    expect(served.get('/llms-full.txt')).not.toMatch(/Marked notes\.|Frozen notes\./);
     for (const [slug, markdown] of served) expect(markdown.length, slug).toBeGreaterThan(0);
   });
 

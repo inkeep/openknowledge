@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Marked } from 'marked';
+import { z } from 'zod';
 
 const REPO = 'inkeep/openknowledge';
 const REPO_URL = `https://github.com/${REPO}`;
@@ -34,13 +35,17 @@ const STABLE_TAG = /^v(\d+)\.(\d+)\.(\d+)$/;
 
 const CHANGELOG_PATH = join(process.cwd(), '..', 'packages', 'cli', 'CHANGELOG.md');
 
-export interface ReleaseNote {
-  tag: string;
-  title: string;
-  publishedAt: string | null;
-  bodyHtml: string;
-  htmlUrl: string;
-}
+export const releaseSchema = z.object({
+  tag: z.string().regex(STABLE_TAG),
+  title: z.string(),
+  publishedAt: z.string().nullable(),
+  bodyMarkdown: z.string(),
+  bodyHtml: z.string(),
+  htmlUrl: z.string(),
+});
+
+export type Release = z.infer<typeof releaseSchema>;
+export type ReleaseNote = Omit<Release, 'bodyMarkdown'>;
 
 const VERSION_HEADING = /^## (\d+\.\d+\.\d+)\s*$/;
 
@@ -54,10 +59,13 @@ function escapeHtml(text: string): string {
     .replaceAll('"', '&quot;');
 }
 
-function safeReleaseUrl(href: string, allowMailto = false): string | null {
-  const protocol = URL.parse(href, REPO_URL)?.protocol;
-  return protocol === 'https:' || protocol === 'http:' || (allowMailto && protocol === 'mailto:')
-    ? escapeHtml(href)
+export function releaseUrl(href: string, base: string, allowMailto: boolean): URL | null {
+  const url = URL.parse(href, base);
+  if (!url) return null;
+  return url.protocol === 'https:' ||
+    url.protocol === 'http:' ||
+    (allowMailto && url.protocol === 'mailto:')
+    ? url
     : null;
 }
 
@@ -72,41 +80,44 @@ const releaseMarkdown = new Marked({
     },
     link({ href, title, tokens }) {
       const label = this.parser.parseInline(tokens);
-      const url = safeReleaseUrl(href, true);
-      return url === null ? label : `<a href="${url}"${titleAttribute(title)}>${label}</a>`;
+      const url = releaseUrl(href, REPO_URL, true);
+      return url === null
+        ? label
+        : `<a href="${escapeHtml(href)}"${titleAttribute(title)}>${label}</a>`;
     },
     image({ href, title, tokens }) {
       const alt = escapeHtml(this.parser.parseInline(tokens, this.parser.textRenderer));
-      const url = safeReleaseUrl(href);
-      return url === null ? alt : `<img src="${url}" alt="${alt}"${titleAttribute(title)}>`;
+      const url = releaseUrl(href, REPO_URL, false);
+      return url === null
+        ? alt
+        : `<img src="${escapeHtml(href)}" alt="${alt}"${titleAttribute(title)}>`;
     },
   },
 });
 
-function renderNotes(markdown: string): string {
-  const body = markdown.trim();
-  if (!body) return '';
-  return releaseMarkdown.parse(body, { gfm: true, async: false });
+function releaseNote(tag: string, markdown: string, dates: ReadonlyMap<string, string>): Release {
+  const bodyMarkdown = markdown.trim();
+  return {
+    tag,
+    title: tag,
+    publishedAt: dates.get(tag) ?? null,
+    bodyMarkdown,
+    bodyHtml: bodyMarkdown ? releaseMarkdown.parse(bodyMarkdown, { gfm: true, async: false }) : '',
+    htmlUrl: `${REPO_URL}/releases/tag/${tag}`,
+  };
 }
 
 export function parseChangelog(
   markdown: string,
   dates: Map<string, string> = new Map(),
-): ReleaseNote[] {
-  const releases: ReleaseNote[] = [];
+): Release[] {
+  const releases: Release[] = [];
   let version: string | null = null;
   let body: string[] = [];
 
   const flush = () => {
     if (version === null) return;
-    const tag = `v${version}`;
-    releases.push({
-      tag,
-      title: tag,
-      publishedAt: dates.get(tag) ?? null,
-      bodyHtml: renderNotes(body.join('\n').replace(HASH_PREFIX, '$1')),
-      htmlUrl: `${REPO_URL}/releases/tag/${tag}`,
-    });
+    releases.push(releaseNote(`v${version}`, body.join('\n').replace(HASH_PREFIX, '$1'), dates));
   };
 
   for (const line of markdown.split('\n')) {
@@ -388,18 +399,12 @@ function compareTagsDescending(a: ReleaseNote, b: ReleaseNote): number {
 }
 
 export function mergeReleaseNotes(
-  changelogReleases: ReleaseNote[],
+  changelogReleases: Release[],
   notes: ReadonlyMap<string, string>,
   dates: ReadonlyMap<string, string>,
-): ReleaseNote[] {
+): Release[] {
   if (notes.size === 0) return changelogReleases;
-  const fromBodies = [...notes].map(([tag, markdown]) => ({
-    tag,
-    title: tag,
-    publishedAt: dates.get(tag) ?? null,
-    bodyHtml: renderNotes(markdown),
-    htmlUrl: `${REPO_URL}/releases/tag/${tag}`,
-  }));
+  const fromBodies = [...notes].map(([tag, markdown]) => releaseNote(tag, markdown, dates));
   return [...fromBodies, ...changelogReleases.filter((release) => !notes.has(release.tag))].sort(
     compareTagsDescending,
   );
@@ -465,7 +470,7 @@ export async function loadStableReleases(
     env?: BuildEnv;
     sleep?: (ms: number) => Promise<void>;
   } = {},
-): Promise<ReleaseNote[]> {
+): Promise<Release[]> {
   const markdown = readChangelog();
   if (markdown === null) return [];
   const changelogTags = new Set(

@@ -1,6 +1,7 @@
 import { autoImplementMethods } from 'next/dist/server/route-modules/app-route/helpers/auto-implement-methods';
 import type { AppRouteHandlers } from 'next/dist/server/route-modules/app-route/module';
 import { describe, expect, test, vi } from 'vitest';
+import { installChangelogFixture } from '@/lib/changelog.test-helper';
 import nextConfig from '../next.config.ts';
 import { filesNamed, ROUTE_FILES, readAppFile } from './app/app-files.test-helper.ts';
 
@@ -49,6 +50,7 @@ vi.stubGlobal(
     ),
 );
 
+installChangelogFixture();
 const perPageRoute = await import('@/app/llms.mdx/[...slug]/route.ts');
 const llmsTxtRoute = await import('@/app/llms.txt/route.ts');
 const llmsFullRoute = await import('@/app/llms-full.txt/route.ts');
@@ -90,6 +92,24 @@ const ROUTES: MarkdownRoute[] = [
     module: perPageRoute,
     call: slugCall('https://openknowledge.com/docs/nope.md', ['nope']),
   },
+  ...[
+    'changelog',
+    'changelog/v0.4.0',
+    'changelog/v1.2.3',
+    'changelog/rss.xml',
+    'changelog/v999.0.0',
+  ].map((slug) => {
+    const url = `https://openknowledge.com/docs/${slug}`;
+    const missing = slug === 'changelog/rss.xml' || slug === 'changelog/v999.0.0';
+    return {
+      name: slug,
+      file: 'llms.mdx/[...slug]/route.ts',
+      canonicalUrl: missing ? null : url,
+      status: missing ? 404 : 200,
+      module: perPageRoute,
+      call: slugCall(`${url}.md`, slug.split('/')),
+    };
+  }),
   {
     name: 'llms.txt',
     file: 'llms.txt/route.ts',

@@ -1,8 +1,8 @@
 import { DocsPage, DocsTitle } from 'fumadocs-ui/page';
 import type { Metadata } from 'next';
 import { ChangelogTimeline } from '@/components/changelog-timeline';
-import { getChangelogSource } from '@/lib/changelog-source';
-import { CHANGELOG_ROUTE, metaDescription, SITE_NAME, SITE_URL } from '@/lib/site';
+import { EMPTY_TIMELINE, getChangelogSource } from '@/lib/changelog-source';
+import { CHANGELOG_ROUTE, ISOLATED, metaDescription, SITE_NAME, SITE_URL } from '@/lib/site';
 
 export const dynamic = 'force-static';
 
@@ -15,7 +15,10 @@ export const metadata: Metadata = {
   description: metaDescription(PAGE_DESCRIPTION),
   alternates: {
     canonical: `${SITE_URL}${CHANGELOG_ROUTE}`,
-    types: { 'application/rss+xml': `${SITE_URL}${RSS_ROUTE}` },
+    types: {
+      'application/rss+xml': `${SITE_URL}${RSS_ROUTE}`,
+      'text/markdown': `${SITE_URL}${CHANGELOG_ROUTE}.md`,
+    },
   },
   openGraph: {
     title: `${PAGE_TITLE} · ${SITE_NAME}`,
@@ -37,7 +40,7 @@ export default async function ChangelogPage() {
   return (
     <DocsPage toc={toc} tableOfContent={{ style: 'clerk' }} article={{ className: 'pb-12' }}>
       <DocsTitle>{PAGE_TITLE}</DocsTitle>
-      <ChangelogTimeline releases={releases} />
+      {ISOLATED ? <p>{EMPTY_TIMELINE}</p> : <ChangelogTimeline releases={releases} />}
     </DocsPage>
   );
 }

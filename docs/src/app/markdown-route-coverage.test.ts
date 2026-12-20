@@ -12,10 +12,6 @@ const NO_MARKDOWN: Record<string, string> = {
   '/continue': 'temporary first-run return screen for v0 Desktop with no durable content',
   '/d/[encoded]':
     'tells people an old share link no longer opens; carries no durable content and is unlisted',
-  '/docs/changelog':
-    "built from the CLI's own CHANGELOG.md through a source adapter the Markdown handler cannot read",
-  '/docs/changelog/[tag]':
-    "built from the CLI's own CHANGELOG.md through a source adapter the Markdown handler cannot read",
 };
 
 const ROUTE_GROUP = /^\(.+\)$/;
@@ -77,7 +73,9 @@ describe('markdown route coverage', () => {
   });
 
   test('the census reaches the pages it is meant to police', () => {
-    expect(pageRoutes.map(({ route }) => route)).toContain('/docs/[...slug]');
+    expect(pageRoutes.map(({ route }) => route)).toEqual(
+      expect.arrayContaining(['/docs/[...slug]', '/docs/changelog', '/docs/changelog/[tag]']),
+    );
   });
 
   test.each(Object.entries(NO_MARKDOWN))('%s is exempt from markdown: %s', (route, reason) => {
@@ -97,7 +95,7 @@ describe('markdown route coverage', () => {
       .filter((route) => markdownHandlerForPage(sampleUrlOf(route)) !== null)
       .map(
         (route) =>
-          `${route}: a Markdown-preferring agent gets a 404 instead of this route's own body; add its prefix to NO_MARKDOWN_PREFIXES in src/lib/markdown-routes.ts`,
+          `${route}: a Markdown-preferring agent gets a 404 instead of this route's own body; exclude this path in src/lib/markdown-routes.ts`,
       );
 
     expect(negotiating, 'non-page routes that shape alone maps to a slug handler').toEqual([]);

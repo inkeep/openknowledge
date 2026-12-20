@@ -3,7 +3,7 @@ import { ArrowLeft } from 'lucide-react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { getChangelogSource, getReleasePages } from '@/lib/changelog-source';
+import { formatReleaseDate, getChangelogSource, getReleasePages } from '@/lib/changelog-source';
 import { CHANGELOG_ROUTE, metaDescription, SITE_NAME, SITE_URL } from '@/lib/site';
 
 export const dynamic = 'force-static';
@@ -25,14 +25,17 @@ export async function generateMetadata(
   const url = `${CHANGELOG_ROUTE}/${tag}`;
   const description = metaDescription(
     `Release notes for ${SITE_NAME} ${release.tag}${
-      release.publishedAt ? `, published ${formatDate(release.publishedAt)}` : ''
+      release.publishedAt ? `, published ${formatReleaseDate(release.publishedAt)}` : ''
     }.`,
   );
 
   return {
     title: `${release.title} · Changelog`,
     description,
-    alternates: { canonical: `${SITE_URL}${url}` },
+    alternates: {
+      canonical: `${SITE_URL}${url}`,
+      types: { 'text/markdown': `${SITE_URL}${url}.md` },
+    },
     openGraph: {
       type: 'article',
       siteName: SITE_NAME,
@@ -49,7 +52,7 @@ export default async function ReleasePage(props: PageProps<'/docs/changelog/[tag
   const release = source.getPage([tag])?.data.releases[0];
   if (!release) notFound();
 
-  const date = formatDate(release.publishedAt);
+  const date = formatReleaseDate(release.publishedAt);
 
   return (
     <DocsPage article={{ className: 'pb-12' }}>
@@ -77,16 +80,4 @@ export default async function ReleasePage(props: PageProps<'/docs/changelog/[tag
       </DocsBody>
     </DocsPage>
   );
-}
-
-function formatDate(iso: string | null): string | null {
-  if (!iso) return null;
-  const ms = Date.parse(iso);
-  if (Number.isNaN(ms)) return null;
-  return new Intl.DateTimeFormat('en-US', {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-    timeZone: 'UTC',
-  }).format(ms);
 }
