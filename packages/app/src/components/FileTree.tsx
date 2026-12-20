@@ -50,6 +50,7 @@ import {
 import { z } from 'zod';
 import { takeFilesArrivalFocus } from '@/cloud-web/files-arrival';
 import { Confirmation } from '@/components/confirmation/confirmation';
+import { useConfirmationRequest } from '@/components/confirmation/confirmation-request';
 import { DeleteConfirmationDialog } from '@/components/DeleteConfirmationDialog';
 import { EntityName, renderEntityName, renderFilePath } from '@/components/entity-name';
 import {
@@ -234,6 +235,7 @@ import {
   type ResolvedNavigationTarget,
 } from '@/components/navigation-targets';
 import { usePageList } from '@/components/PageListContext';
+import { RemoveUploadDialog } from '@/components/RemoveUploadDialog';
 import { RenameLinkWarning } from '@/components/RenameLinkWarning';
 import { RestartServerButton } from '@/components/RestartServerButton';
 import { sidebarDragPayloadForTreePath } from '@/components/sidebar-drag-payload';
@@ -832,6 +834,7 @@ interface FileTreeMenuProps {
   onStartRenaming: (path: string) => void;
   onDuplicate: (target: FileTreeTarget) => void;
   onDelete: (targets: FileTreeTarget[]) => void;
+  onRemoveUpload: (relPath: string) => void;
   onExpandSubtree: (treePath: string) => void;
   onCollapseSubtree: (treePath: string) => void;
   folderTreePaths: readonly string[];
@@ -903,6 +906,7 @@ function FileTreeMenu({
   onStartRenaming,
   onDuplicate,
   onDelete,
+  onRemoveUpload,
   onExpandSubtree,
   onCollapseSubtree,
   folderTreePaths,
@@ -1016,6 +1020,7 @@ function FileTreeMenu({
               fileName={rowStatus.fileName}
               daemon={daemonUpload}
               revealLabel={revealLabel ?? t`Show in folder`}
+              onRemove={onRemoveUpload}
               close={close}
             />
           ),
@@ -1315,6 +1320,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
   const unconfirmedTreeMovesRef = useRef<readonly UnconfirmedTreeMove[]>([]);
   const movedExpandedFoldersRef = useRef<ReadonlySet<string>>(new Set());
   const [deleteRequest, setDeleteRequest] = useState<FileTreeDeleteRequest | null>(null);
+  const uploadRemoval = useConfirmationRequest<string>();
   const { conflicts: activeConflicts } = useConflicts();
   const [workspace, setWorkspace] = useState<WorkspaceInfo | null>(null);
   const deletesTo = useDeleteDestination();
@@ -5381,6 +5387,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
                 onStartRenaming={startRenamingRow}
                 onDuplicate={handleDuplicateTarget}
                 onDelete={requestDelete}
+                onRemoveUpload={(relPath) => uploadRemoval.ask(relPath, null)}
                 onExpandSubtree={expandSubtree}
                 onCollapseSubtree={collapseSubtree}
                 folderTreePaths={folderTreePaths}
@@ -5425,6 +5432,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
           />
         )}
       </Confirmation>
+      <RemoveUploadDialog removal={uploadRemoval} />
     </>
   );
 }

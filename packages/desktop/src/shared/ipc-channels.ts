@@ -67,6 +67,7 @@ import type {
   CloudFolderState,
   CloudFolderSuggestion,
   CloudFolderUnbindResult,
+  CloudFolderUploadRecheckOutcome,
   CloudLocalOnlyListRequest,
   CloudLocalOnlyListResult,
   CloudLocalOnlyOpenResult,
@@ -196,6 +197,7 @@ export type CloudDispatchRequest =
   | { readonly kind: 'open-folder'; readonly brainUrl: string }
   | { readonly kind: 'get-folder-state'; readonly brainUrl: string }
   | { readonly kind: 'folder-retry-doc'; readonly brainUrl: string; readonly path: string }
+  | { readonly kind: 'folder-recheck-upload'; readonly brainUrl: string; readonly path: string }
   | { readonly kind: 'folder-repair-doc'; readonly brainUrl: string; readonly path: string }
   | {
       readonly kind: 'folder-resolve-doc';
@@ -340,6 +342,7 @@ export type CloudDispatchResult =
   | { readonly kind: 'open-folder'; readonly result: CloudFolderOpenResult }
   | { readonly kind: 'get-folder-state'; readonly result: CloudFolderState | null }
   | { readonly kind: 'folder-retry-doc'; readonly result: CloudFolderCommandResult }
+  | { readonly kind: 'folder-recheck-upload'; readonly result: CloudFolderUploadRecheckOutcome }
   | { readonly kind: 'folder-repair-doc'; readonly result: CloudFolderCommandResult }
   | { readonly kind: 'folder-resolve-doc'; readonly result: CloudFolderCommandResult }
   | {

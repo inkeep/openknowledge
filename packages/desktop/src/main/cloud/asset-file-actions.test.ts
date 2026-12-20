@@ -48,7 +48,10 @@ describe('createAssetFileActions', () => {
 
   function actions() {
     return createAssetFileActions({
-      roots: () => [{ kind: 'folder', folder }],
+      roots: () => [
+        { kind: 'folder', folder },
+        { kind: 'staging', folder },
+      ],
       showItemInFolder: (absolutePath) => revealed.push(absolutePath),
       removeGate: () => ({ kind: 'drop', sha256: sha256(PNG) }),
       onRemoved: (_brainUrl, relPath) => removed.push(relPath),
@@ -143,7 +146,7 @@ describe('Remove reaches only the app’s own drops that are still uploading', (
 
   function actions() {
     return createAssetFileActions({
-      roots: () => [{ kind: 'folder', folder }],
+      roots: () => [{ kind: 'staging', folder }],
       showItemInFolder: () => {},
       removeGate: assetRemoveGate({ relay, drops }),
       onRemoved: (_brainUrl, relPath) => removed.push(relPath),
@@ -152,7 +155,7 @@ describe('Remove reaches only the app’s own drops that are still uploading', (
 
   async function dropThroughTheApp(name: string, bytes: Uint8Array = FULL_PNG): Promise<string> {
     const writer = createAssetWriter({
-      writeRoot: () => ({ kind: 'folder', folder, projectDir: folder }),
+      writeRoot: () => ({ kind: 'staging', folder, projectDir: folder }),
       isBound: () => true,
       rememberAttachmentFolder: () => './',
       publisher: createAssetPublisher(),
@@ -356,7 +359,7 @@ describe('Remove reaches only the app’s own drops that are still uploading', (
     daemonReports({ kind: 'upload-status', relPath: pending, status: { kind: 'settling' } });
     log.warn.mockClear();
     const busy = createAssetFileActions({
-      roots: () => [{ kind: 'folder', folder }],
+      roots: () => [{ kind: 'staging', folder }],
       showItemInFolder: () => {},
       removeGate: assetRemoveGate({ relay, drops }),
       unlink: () => {
@@ -478,6 +481,86 @@ describe('Remove and Show in folder for a drop staged in a brain with no synced 
     expect(existsSync(join(staging, staged))).toBe(false);
     expect(existsSync(join(bound, staged))).toBe(true);
     expect(removed).toEqual([['staging', staged]]);
+  });
+
+  test('with a synced folder holding the same bytes under the same name, Remove deletes the staged drop and leaves the synced file', async () => {
+    const staged = await stageThroughTheApp('shot.png');
+    writeFileSync(join(bound, staged), FULL_PNG);
+    roots = [
+      { kind: 'folder', folder: bound },
+      { kind: 'staging', folder: staging },
+    ];
+
+    await expect(
+      actions().remove(BRAIN, { kind: 'asset-remove', relPath: staged }),
+    ).resolves.toEqual({ ok: true });
+
+    expect(existsSync(join(staging, staged))).toBe(false);
+    expect(existsSync(join(bound, staged))).toBe(true);
+    expect(removed).toEqual([['staging', staged]]);
+  });
+
+  test('once the staged drop is gone, Remove refuses the same bytes in the synced folder', async () => {
+    const staged = await stageThroughTheApp('shot.png');
+    writeFileSync(join(bound, staged), FULL_PNG);
+    rmSync(join(staging, staged));
+    roots = [
+      { kind: 'folder', folder: bound },
+      { kind: 'staging', folder: staging },
+    ];
+
+    await expect(
+      actions().remove(BRAIN, { kind: 'asset-remove', relPath: staged }),
+    ).resolves.toEqual({ ok: false, reason: 'not-found' });
+    expect(existsSync(join(bound, staged))).toBe(true);
+  });
+
+  test('a staged drop that finished uploading and left the staging folder reads as no longer pending, so its page link is kept', async () => {
+    const staged = await stageThroughTheApp('shot.png');
+    const settled: DaemonEvent = { kind: 'upload-settled', relPath: staged, finalPath: staged };
+    relay.observe(BRAIN, settled);
+    drops.observe(BRAIN, settled);
+    rmSync(join(staging, staged));
+
+    await expect(
+      actions().remove(BRAIN, { kind: 'asset-remove', relPath: staged }),
+    ).resolves.toEqual({ ok: false, reason: 'not-pending' });
+  });
+
+  test.each([
+    ['still on disk', false],
+    ['already drained', true],
+  ])(
+    'a staged drop that finishes uploading while a Remove is being handled, %s, reads as no longer pending and is not deleted',
+    async (_label, drained) => {
+      const staged = await stageThroughTheApp('shot.png');
+      const removal = actions().remove(BRAIN, { kind: 'asset-remove', relPath: staged });
+      const settled: DaemonEvent = { kind: 'upload-settled', relPath: staged, finalPath: staged };
+      relay.observe(BRAIN, settled);
+      drops.observe(BRAIN, settled);
+      if (drained) rmSync(join(staging, staged));
+
+      await expect(removal).resolves.toEqual({ ok: false, reason: 'not-pending' });
+      expect(existsSync(join(staging, staged))).toBe(!drained);
+      expect(removed).toEqual([]);
+    },
+  );
+
+  test('a new drop that takes the name while a Remove is being handled is kept', async () => {
+    const staged = await stageThroughTheApp('shot.png');
+    const removal = actions().remove(BRAIN, { kind: 'asset-remove', relPath: staged });
+    writeFileSync(join(staging, staged), PNG);
+    drops.written({
+      projectUrl: BRAIN,
+      relPath: staged,
+      sha256: sha256(PNG),
+      deduped: false,
+      root: { kind: 'staging', folder: staging },
+    });
+
+    await expect(removal).resolves.toEqual({ ok: false, reason: 'not-a-drop' });
+    expect(existsSync(join(staging, staged))).toBe(true);
+    expect(removed).toEqual([]);
   });
 
   test('a staged drop is never revealed even when a synced folder exists beside it, and Show in folder still reveals the synced file', async () => {

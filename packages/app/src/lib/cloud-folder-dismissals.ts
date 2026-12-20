@@ -52,23 +52,40 @@ export function dismissedCloudFolderIncidents(brainUrl: string | null): Readonly
   return incidents;
 }
 
-export function dismissCloudFolderIncident(_brainUrl: string, incidentId: string): void {
+function rewriteWithout(incidentId: string, added: readonly string[]): void {
   const dismissals = shownCloudBrainDismissals();
   if (dismissals === undefined) return;
-  const kept = storedIncidents(dismissals.item.read()).filter(
-    (incident) => incident !== incidentId,
-  );
-  kept.push(incidentId);
+  const kept = storedIncidents(dismissals.item.read())
+    .filter((incident) => incident !== incidentId)
+    .concat(added);
   if (!dismissals.item.write(JSON.stringify(kept.slice(-DISMISSED_INCIDENTS_KEPT)))) return;
   for (const listener of listeners) listener();
 }
 
+export function dismissCloudFolderIncident(_brainUrl: string, incidentId: string): void {
+  rewriteWithout(incidentId, [incidentId]);
+}
+
+export function restoreCloudFolderIncident(_brainUrl: string, incidentId: string): void {
+  rewriteWithout(incidentId, []);
+}
+
+function watchShownDismissals(listener: () => void): () => void {
+  return shownCloudBrainDismissals()?.item.watch(listener) ?? (() => {});
+}
+
 function subscribe(listener: () => void): () => void {
   listeners.add(listener);
-  const unsubscribeBrain = subscribePageBrain(listener);
+  let stopWatching = watchShownDismissals(listener);
+  const unsubscribeBrain = subscribePageBrain(() => {
+    stopWatching();
+    stopWatching = watchShownDismissals(listener);
+    listener();
+  });
   return () => {
     listeners.delete(listener);
     unsubscribeBrain();
+    stopWatching();
   };
 }
 

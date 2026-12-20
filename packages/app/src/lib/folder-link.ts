@@ -9,7 +9,7 @@ import {
   isFolderSyncConnectingHold,
   orderCloudFolderHolds,
 } from '@inkeep/openknowledge-core/desktop-bridge';
-import { t } from '@lingui/core/macro';
+import { plural, t } from '@lingui/core/macro';
 
 export type FolderLinkWork =
   | 'connecting'
@@ -30,6 +30,7 @@ export type FolderPauseCause = 'review' | 'branch' | 'git' | 'account' | 'update
 
 export type FolderLinkStatus =
   | { readonly kind: 'in-sync' }
+  | { readonly kind: 'dismissed-files'; readonly count: number }
   | { readonly kind: 'working'; readonly work: FolderLinkWork }
   | { readonly kind: 'offline' }
   | { readonly kind: 'paused'; readonly cause: FolderPauseCause }
@@ -156,15 +157,24 @@ function cloudStatus(state: CloudFolderState): FolderLinkStatus {
   }
 }
 
-export function folderLinkOfCloud(state: CloudFolderState | null): FolderLink {
+export function folderLinkOfCloud(
+  state: CloudFolderState | null,
+  dismissed: readonly CloudFolderStuckDoc[] = [],
+): FolderLink {
   if (state === null) return { folder: null };
-  return { folder: state.folder, status: cloudStatus(state) };
+  const status = cloudStatus(state);
+  const count = dismissed.filter(cloudFolderStuckNeedsAttention).length;
+  return {
+    folder: state.folder,
+    status: status.kind === 'in-sync' && count > 0 ? { kind: 'dismissed-files', count } : status,
+  };
 }
 
 export function folderIndicatorTone(link: FolderLink): FolderIndicatorTone | null {
   if (link.folder === null) return null;
   switch (link.status.kind) {
     case 'in-sync':
+    case 'dismissed-files':
     case 'offline':
       return 'quiet';
     case 'working':
@@ -309,6 +319,10 @@ export function folderStatusLabel(status: FolderLinkStatus): string {
   switch (status.kind) {
     case 'in-sync':
       return t`In sync`;
+    case 'dismissed-files': {
+      const count = status.count;
+      return plural(count, { one: '# file not synced', other: '# files not synced' });
+    }
     case 'working':
       return workLabel(status.work);
     case 'offline':

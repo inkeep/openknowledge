@@ -20,6 +20,7 @@ import {
   cloudFolderLeadHoldCause,
   cloudFolderRecoveryCause,
   cloudFolderRepairCategory,
+  cloudFolderStuckRecheckable,
   cloudFolderStuckStanding,
   cloudFolderSyncOf,
   folderSyncAction,
@@ -562,14 +563,6 @@ function stuckRetry(file: FolderSyncStuckFile): CloudFolderStuckStanding {
   return standing === 'needs-you' && file.rechecksAutomatically === true ? 'retrying' : standing;
 }
 
-function rechecks(file: FolderSyncStuckFile): boolean {
-  return (
-    stuckRetry(file) === 'stopped' &&
-    file.recovery?.localCopy === 'present' &&
-    file.recovery?.unsentLocalChange !== 'deletion'
-  );
-}
-
 function isSyncedFolderPath(path: string): boolean {
   return (
     path !== '' &&
@@ -611,7 +604,7 @@ function syncStateJson(state: FolderSyncState | undefined) {
         reason: file.reason,
         detail: stuckDetail(file),
         retry,
-        ...(rechecks(file) && { action: 'recheck' }),
+        ...(cloudFolderStuckRecheckable(file) && { action: 'recheck' }),
       };
     }),
     unreadableStuck: state.unreadableStuck,
@@ -644,7 +637,7 @@ function syncStateText(state: FolderSyncState | undefined, brainUrl: string): st
     lines.push(
       `  and ${state.unreadableStuck} more that this CLI cannot read. Update ${brainCliProduct().productName}.`,
     );
-  if (state.stuck.some(rechecks))
+  if (state.stuck.some(cloudFolderStuckRecheckable))
     lines.push(
       `To check one stopped upload, run \`${folderSyncCommandLine()} recheck <path> ${brainFlag(brainUrl)}\` with the path shown above.`,
     );
@@ -652,7 +645,9 @@ function syncStateText(state: FolderSyncState | undefined, brainUrl: string): st
     lines.push(
       `Resolve files marked "needs you" in the folder sync settings of the ${brainCliProduct().productName} app.`,
     );
-  if (state.stuck.some((file) => stuckRetry(file) === 'stopped' && !rechecks(file)))
+  if (
+    state.stuck.some((file) => stuckRetry(file) === 'stopped' && !cloudFolderStuckRecheckable(file))
+  )
     lines.push(
       `Other stopped files are resolved in the folder sync settings of the ${brainCliProduct().productName} app.`,
     );

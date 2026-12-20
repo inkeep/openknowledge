@@ -109,7 +109,7 @@ test('pressing Enter on the folder badge link opens Folder sync over the open br
     folderState({ phase: 'needs-attention', stuck: [stuckDoc()] }),
   );
   await userEvent.click(await screen.findByTestId('cloud-folder-badge'));
-  const link = await screen.findByRole('link', { name: 'Folder settings' });
+  const link = await screen.findByRole('link', { name: 'Fix in folder settings' });
   link.focus();
   expect(link).toHaveFocus();
 

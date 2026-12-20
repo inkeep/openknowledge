@@ -253,6 +253,10 @@ function makeRig(
       calls.push(`retry-doc:${boundUrl}:${documentPath}`);
       return { ok: true } as const;
     },
+    recheckUpload: async (boundUrl: string, relPath: string) => {
+      calls.push(`recheck-upload:${boundUrl}:${relPath}`);
+      return { ok: true, result: 'wait' } as const;
+    },
     retryAsset: async (boundUrl: string, relPath: string) => {
       calls.push(`retry-asset:${boundUrl}:${relPath}`);
       return { ok: true } as const;
@@ -506,6 +510,9 @@ describe('ok:cloud:dispatch recovery kinds', () => {
       rig.dispatch({ kind: 'folder-retry-doc', brainUrl: BRAIN, path: 'a.md' }),
     ).resolves.toEqual({ kind: 'folder-retry-doc', result: { ok: true } });
     await expect(
+      rig.dispatch({ kind: 'folder-recheck-upload', brainUrl: BRAIN, path: 'a.md' }),
+    ).resolves.toEqual({ kind: 'folder-recheck-upload', result: { ok: true, result: 'wait' } });
+    await expect(
       rig.dispatch({ kind: 'folder-repair-doc', brainUrl: BRAIN, path: 'a.md' }),
     ).resolves.toEqual({ kind: 'folder-repair-doc', result: { ok: true } });
     await expect(
@@ -574,6 +581,7 @@ describe('ok:cloud:dispatch recovery kinds', () => {
     const rig = makeRig();
 
     await rig.dispatch({ kind: 'folder-retry-doc', brainUrl: BRAIN, path: 'notes/a.md' });
+    await rig.dispatch({ kind: 'folder-recheck-upload', brainUrl: BRAIN, path: 'notes/b.md' });
     await rig.dispatch({
       kind: 'folder-resolve-doc',
       brainUrl: BRAIN,
@@ -582,6 +590,7 @@ describe('ok:cloud:dispatch recovery kinds', () => {
     });
 
     expect(rig.calls).toContain(`retry-doc:${BRAIN}:notes/a.md`);
+    expect(rig.calls).toContain(`recheck-upload:${BRAIN}:notes/b.md`);
     expect(rig.calls).toContain(
       'resolve-doc:plan.md:{"strategy":"content","content":"# merged"}:(none)',
     );
@@ -624,6 +633,7 @@ describe('ok:cloud:dispatch folder review and staging kinds', () => {
     'open-folder',
     'get-folder-state',
     'folder-retry-doc',
+    'folder-recheck-upload',
     'folder-repair-doc',
     'folder-resolve-doc',
     'folder-conflict-content',
@@ -1571,7 +1581,12 @@ describe('ok:cloud:dispatch asset-remove and asset-reveal', () => {
       createAssetFileActions({
         roots: (boundUrl) => {
           const folder = boundFolders[boundUrl];
-          return folder === undefined ? [] : [{ kind: 'folder', folder }];
+          return folder === undefined
+            ? []
+            : [
+                { kind: 'folder', folder },
+                { kind: 'staging', folder },
+              ];
         },
         showItemInFolder: (absolutePath) => revealed.push(absolutePath),
         removeGate: drops.gate,
@@ -1607,6 +1622,7 @@ describe('ok:cloud:dispatch asset-remove and asset-reveal', () => {
     drops = pendingDrops();
     drops.pending(BRAIN, 'notes/photo.png', 'mine');
     drops.pending(BRAIN, 'notes/keep.png', 'mine too');
+    drops.pending(BRAIN, 'notes/gone.png', 'gone');
     drops.pending(OTHER_BRAIN, 'notes/photo.png', 'theirs');
   });
 
@@ -2702,7 +2718,7 @@ describe('ok:cloud:dispatch asset-status-seed', () => {
         'Team notes',
         ASSET_WRITER_NOT_UNDER_TEST,
         createAssetFileActions({
-          roots: (boundUrl) => (boundUrl === BRAIN ? [{ kind: 'folder', folder: root }] : []),
+          roots: (boundUrl) => (boundUrl === BRAIN ? [{ kind: 'staging', folder: root }] : []),
           showItemInFolder: () => {},
           removeGate: drops.gate,
           onRemoved: (boundUrl, relPath) => relay.removed(boundUrl, relPath),

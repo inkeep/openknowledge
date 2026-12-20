@@ -11,6 +11,10 @@ import {
   carriedHoldCause,
   cloudFolderAttachmentChangeRejected,
   cloudFolderNewAttachmentRejected,
+  cloudFolderStuckRecheckable,
+  cloudFolderStuckRetryingSlowly,
+  cloudFolderStuckStopped,
+  cloudFolderWaitingForOpenDocument,
   isCloudFolderStuckReason,
 } from '@inkeep/openknowledge-core/desktop-bridge';
 import { escapeNameForDisplay } from '@inkeep/openknowledge-core/unsafe-name-characters';
@@ -106,8 +110,16 @@ const STUCK_REASON_COPY: Record<
     t`This computer can't hold this file's name, so it isn't written here`,
 };
 
-const STUCK_NEXT_STEP_COPY: Partial<Record<CloudFolderStuckNextStep, () => string>> = {
+type StuckNextStepKey = CloudFolderStuckNextStep | 'shrink';
+
+const STUCK_NEXT_STEP_COPY: Partial<Record<StuckNextStepKey, (doc: StuckRowFacts) => string>> = {
   shrink: () => t`Make the file smaller to sync it.`,
+  'shrink-or-move-out': (doc) => {
+    if (doc.limitBytes === undefined)
+      return t`Make it smaller and it syncs on its own. To keep it only on this computer, move it out of the synced folder. Moving it out also deletes any copy already in the cloud.`;
+    const limit = formatLocalizedFileSize(doc.limitBytes);
+    return t`Make it ${limit} or smaller and it syncs on its own. To keep it only on this computer, move it out of the synced folder. Moving it out also deletes any copy already in the cloud.`;
+  },
   'shrink-or-keep-as-file': () =>
     t`Make the file smaller, or keep it as a read-only file. Keeping it replaces the shared editable document with a file for everyone in this brain.`,
   'save-as-utf8-or-keep-as-file': () =>
@@ -163,6 +175,8 @@ type StuckRowFacts = Pick<
   | 'canKeepAsFile'
 >;
 
+type StuckDocFacts = StuckRowFacts & Pick<CloudFolderStuckDoc, 'owner' | 'attempts' | 'recovery'>;
+
 function stuckRowRefusal(doc: StuckRowFacts): UploadRefusal | undefined {
   const fileName = assetFileName(doc.relPath);
   switch (doc.reason) {
@@ -211,17 +225,20 @@ function inDecomposedFolder(relPath: string): boolean {
   return decomposedPathSegment(relPath.split('/').slice(0, -1).join('/')) !== undefined;
 }
 
-function stuckRowNextStep(reason: string, canKeepAsFile = true): string | null {
-  const nextStep =
-    reason === 'page-too-large' && !canKeepAsFile
-      ? STUCK_NEXT_STEP_COPY.shrink
-      : isCloudFolderStuckReason(reason)
-        ? STUCK_NEXT_STEP_COPY[CLOUD_FOLDER_STUCK_NEXT_STEP[reason]]
-        : undefined;
-  return nextStep === undefined ? null : nextStep();
+function stuckNextStepKey(doc: StuckRowFacts): StuckNextStepKey | undefined {
+  if (doc.reason === 'page-too-large' && doc.canKeepAsFile === false) return 'shrink';
+  return isCloudFolderStuckReason(doc.reason)
+    ? CLOUD_FOLDER_STUCK_NEXT_STEP[doc.reason]
+    : undefined;
 }
 
-export function cloudFolderStuckRowCopy(doc: StuckRowFacts): CloudFolderStuckRowCopy {
+function stuckRowNextStep(doc: StuckRowFacts): string | null {
+  const key = stuckNextStepKey(doc);
+  const nextStep = key === undefined ? undefined : STUCK_NEXT_STEP_COPY[key];
+  return nextStep === undefined ? null : nextStep(doc);
+}
+
+function userStuckDocCopy(doc: StuckRowFacts): CloudFolderStuckRowCopy {
   if (cloudFolderAttachmentChangeRejected(doc)) {
     return { reason: rejectedFileReason(), nextStep: null };
   }
@@ -234,7 +251,7 @@ export function cloudFolderStuckRowCopy(doc: StuckRowFacts): CloudFolderStuckRow
     };
   }
   if (doc.reason === 'changes-too-often' && doc.lastSyncedAt !== undefined) {
-    return { reason: churnCopy(doc, doc.lastSyncedAt), nextStep: stuckRowNextStep(doc.reason) };
+    return { reason: churnCopy(doc, doc.lastSyncedAt), nextStep: stuckRowNextStep(doc) };
   }
   if (doc.reason === 'reserved-path') {
     const reserved = reservedFolderCopy(doc);
@@ -243,23 +260,93 @@ export function cloudFolderStuckRowCopy(doc: StuckRowFacts): CloudFolderStuckRow
   if (doc.reason === 'name-refused' && doc.detail !== null && inDecomposedFolder(doc.relPath)) {
     return {
       reason: t`The cloud won't accept the name of this file or of a folder it's in. Rename the file or folder to sync it`,
-      nextStep: stuckRowNextStep(doc.reason),
+      nextStep: stuckRowNextStep(doc),
     };
   }
   if (doc.reason === 'page-too-large' && doc.limitBytes !== undefined) {
     return {
       reason: pageLineCopy(doc, doc.limitBytes),
-      nextStep: stuckRowNextStep(doc.reason, doc.canKeepAsFile),
+      nextStep: stuckRowNextStep(doc),
     };
   }
   const refusal = stuckRowRefusal(doc);
   if (refusal !== undefined) {
-    return { reason: uploadRefusalCopy(refusal).title, nextStep: stuckRowNextStep(doc.reason) };
+    return { reason: uploadRefusalCopy(refusal).title, nextStep: stuckRowNextStep(doc) };
   }
   return {
     reason: cloudFolderStuckReasonCopy(doc.reason, doc.shape),
-    nextStep: stuckRowNextStep(doc.reason),
+    nextStep: stuckRowNextStep(doc),
   };
+}
+
+function retryingNextStep(): string {
+  return t`Sync tries again on its own, so there's nothing to do.`;
+}
+
+function systemStuckDocCopy(doc: StuckDocFacts): CloudFolderStuckRowCopy {
+  const recovery = doc.recovery;
+  const recheckable = cloudFolderStuckRecheckable(doc);
+  if (recovery?.identityUncertain === true) {
+    return {
+      reason: t`Couldn't confirm this file reached the cloud`,
+      nextStep: recheckable
+        ? t`Your file is unchanged. Check again looks in the cloud first and uploads only if that can't duplicate the document or overwrite changes.`
+        : t`Your file is unchanged. Compare it with the cloud copy before you decide what to keep.`,
+    };
+  }
+  if (cloudFolderStuckStopped(doc) && recovery?.unsentLocalChange === 'deletion') {
+    return {
+      reason: t`Couldn't sync this deletion`,
+      nextStep: t`Automatic retries stopped. This file is no longer in the folder, but its cloud copy wasn't deleted. To delete it, delete the page in the app. To keep it, put the file back in the folder.`,
+    };
+  }
+  if (cloudFolderStuckStopped(doc) && recovery?.localCopy === 'absent') {
+    return {
+      reason: t`Couldn't sync this file`,
+      nextStep: t`Automatic retries stopped. This file isn't in the folder on this device. Report the problem if it should be here.`,
+    };
+  }
+  if (recheckable) {
+    return {
+      reason: t`Couldn't sync this file`,
+      nextStep: t`Automatic retries stopped. Your file is kept. Choose Check again to try once more safely, or edit the file.`,
+    };
+  }
+  if (cloudFolderStuckStopped(doc)) {
+    return { reason: t`Couldn't sync this file`, nextStep: rejectedFileNextStep() };
+  }
+  if (cloudFolderWaitingForOpenDocument(doc)) {
+    return {
+      reason: t`Waiting to sync`,
+      nextStep: t`This brain has reached its limit for open documents. Sync will try again automatically.`,
+    };
+  }
+  if (cloudFolderStuckRetryingSlowly(doc) && recovery?.unsentLocalChange === 'deletion') {
+    return {
+      reason: t`Couldn't sync this deletion`,
+      nextStep: t`This file is no longer in the folder, but its cloud copy wasn't deleted. Sync keeps trying on its own and catches up when the cloud answers.`,
+    };
+  }
+  if (cloudFolderStuckRetryingSlowly(doc) && recovery?.localCopy === 'absent') {
+    return {
+      reason: t`Couldn't sync this file`,
+      nextStep: t`This file isn't in the folder on this device. Sync keeps trying on its own and catches up when the cloud answers.`,
+    };
+  }
+  if (cloudFolderStuckRetryingSlowly(doc)) {
+    return {
+      reason: t`Couldn't sync this file`,
+      nextStep: t`Sync keeps trying on its own and catches up when the cloud answers.`,
+    };
+  }
+  if (recovery === undefined) return { reason: t`Retrying`, nextStep: retryingNextStep() };
+  const attempt = doc.attempts;
+  const limit = recovery.maxAttempts;
+  return { reason: t`Retrying · attempt ${attempt} of ${limit}`, nextStep: retryingNextStep() };
+}
+
+export function cloudFolderStuckDocCopy(doc: StuckDocFacts): CloudFolderStuckRowCopy {
+  return doc.owner === 'system' ? systemStuckDocCopy(doc) : userStuckDocCopy(doc);
 }
 
 export function assetHoldReasonCopy(

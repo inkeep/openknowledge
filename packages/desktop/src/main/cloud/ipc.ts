@@ -394,6 +394,7 @@ const DISPATCH_COMMAND_TARGET = {
   'open-folder': 'project',
   'get-folder-state': 'project',
   'folder-retry-doc': 'project',
+  'folder-recheck-upload': 'project',
   'folder-repair-doc': 'project',
   'folder-resolve-doc': 'project',
   'folder-conflict-content': 'project',
@@ -705,6 +706,11 @@ export function registerCloudIpc(runtime: CloudWindowLookup, deps: CloudIpcDeps)
         return {
           kind: 'folder-retry-doc' as const,
           result: await deps.folderBindings.retryDoc(request.brainUrl, request.path),
+        };
+      case 'folder-recheck-upload':
+        return {
+          kind: 'folder-recheck-upload' as const,
+          result: await deps.folderBindings.recheckUpload(request.brainUrl, request.path),
         };
       case 'folder-repair-doc':
         return {

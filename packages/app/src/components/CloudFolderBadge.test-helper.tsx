@@ -7,6 +7,7 @@ import type {
   CloudFolderState,
   CloudFolderStateEvent,
   CloudFolderStuckDoc,
+  CloudFolderUploadRecheckOutcome,
   OkDesktopBridge,
   OkDesktopWindowKind,
 } from '@inkeep/openknowledge-core/desktop-bridge';
@@ -147,6 +148,7 @@ export interface Bridge {
   openFolder: ReturnType<typeof vi.fn>;
   getFolderState: ReturnType<typeof vi.fn>;
   retryFolderDoc: ReturnType<typeof vi.fn>;
+  recheckFolderUpload: ReturnType<typeof vi.fn>;
   repairFolderDoc: ReturnType<typeof vi.fn>;
   resolveFolderDoc: ReturnType<typeof vi.fn>;
   folderConflictContent: ReturnType<typeof vi.fn>;
@@ -194,6 +196,9 @@ export function installDesktop(
   const getFolderState = vi.fn(async () => seed);
   const ok = async () => ({ ok: true as const });
   const retryFolderDoc = vi.fn(ok);
+  const recheckFolderUpload = vi.fn(
+    async (): Promise<CloudFolderUploadRecheckOutcome> => ({ ok: true, result: 'synced' }),
+  );
   const repairFolderDoc = vi.fn(ok);
   const resolveFolderDoc = vi.fn(ok);
   const folderConflictContent = vi.fn(async () => null);
@@ -224,6 +229,7 @@ export function installDesktop(
           return () => bridgeListeners.delete(listener);
         },
         retryFolderDoc,
+        recheckFolderUpload,
         repairFolderDoc,
         resolveFolderDoc,
         folderConflictContent,
@@ -252,6 +258,7 @@ export function installDesktop(
     openFolder,
     getFolderState,
     retryFolderDoc,
+    recheckFolderUpload,
     repairFolderDoc,
     resolveFolderDoc,
     folderConflictContent,

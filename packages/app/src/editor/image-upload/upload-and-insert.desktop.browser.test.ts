@@ -394,9 +394,9 @@ describe('Remove on a file dropped into the synced folder', () => {
     const linked = markdownOf(editor);
     expect(linked).toContain('docs/shot.png');
 
-    await removeDaemonUpload('docs/shot.png');
-
+    expect(await removeDaemonUpload('docs/shot.png')).toBe(
+      "Folder sync couldn't do that. Try again.",
+    );
     expect(markdownOf(editor)).toBe(linked);
-    expect(publishedTitles('error')).toEqual(["Folder sync couldn't do that. Try again."]);
   });
 });

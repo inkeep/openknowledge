@@ -267,13 +267,12 @@ test('Shift+F10 opens the paused file’s status and its available actions befor
     within(group)
       .getAllByRole('menuitem')
       .map((item) => item.textContent),
-  ).toEqual(['Open containing folder', 'Remove']);
+  ).toEqual(['Open containing folder']);
   expect(
     within(group)
       .getByRole('menuitem', { name: 'Open containing folder' })
       .getAttribute('aria-describedby'),
   ).toBe(within(group).getByText("The cloud is out of storage. It uploads once there's room.").id);
-  expect(within(menu).getAllByRole('menuitem', { name: 'Remove' })).toHaveLength(1);
   expect(group.nextElementSibling?.getAttribute('role')).toBe('separator');
   expect(within(menu).getByRole('menuitem', { name: /copy relative path/i })).toBeTruthy();
 });

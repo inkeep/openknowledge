@@ -668,7 +668,7 @@ describe('FileTree rows for Desktop drops the listing does not know yet', () => 
     expect([...model.items.keys()].filter((path) => path === 'draft.pdf')).toHaveLength(1);
   });
 
-  test('a failed row offers Upload again, Remove and Show in folder through the Desktop bridge', async () => {
+  test('a failed row in a synced folder offers Upload again and Show in folder through the Desktop bridge, and no Remove', async () => {
     host = installDesktopCloudHost({ bound: true });
     host.seed([status('assets/shot.png', { kind: 'held', reason: 'cloud-folder-deleted' })]);
     host.stick([
@@ -693,6 +693,7 @@ describe('FileTree rows for Desktop drops the listing does not know yet', () => 
     expect(retry.getAttribute('aria-describedby')).toBe(
       within(group).getByText('Its folder was deleted in the cloud').id,
     );
+    expect(within(group).queryByRole('menuitem', { name: 'Remove' })).toBeNull();
     await userEvent.click(retry);
     await waitFor(() => expect(host?.retries).toEqual(['asset:assets/shot.png']));
 
@@ -700,22 +701,18 @@ describe('FileTree rows for Desktop drops the listing does not know yet', () => 
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Reveal in Finder' }));
     await waitFor(() => expect(host?.reveals).toEqual(['assets/shot.png']));
 
-    act(() => contextMenu.open({ kind: 'file', path: 'assets/shot.png' }));
-    await userEvent.click(await screen.findByRole('menuitem', { name: 'Remove' }));
-    await waitFor(() => expect(host?.removes).toEqual(['assets/shot.png']));
-    await waitFor(() => expect(shadowRow('assets/shot.png')).toBeNull());
     expect(errorNotices).not.toHaveBeenCalled();
   });
 
-  test('a pending row offers Remove and Show in folder but no Retry', async () => {
+  test('a pending row in a synced folder offers Show in folder but no Remove or Retry', async () => {
     host = installDesktopCloudHost({ bound: true });
     host.seed([status('shot.png', { kind: 'waiting-for-connection' })]);
     await renderTreeWith('shot.png');
 
     act(() => contextMenu.open({ kind: 'file', path: 'shot.png' }));
 
-    expect(await screen.findByRole('menuitem', { name: 'Remove' })).toBeTruthy();
-    expect(screen.getByRole('menuitem', { name: 'Reveal in Finder' })).toBeTruthy();
+    expect(await screen.findByRole('menuitem', { name: 'Reveal in Finder' })).toBeTruthy();
+    expect(screen.queryByRole('menuitem', { name: 'Remove' })).toBeNull();
     expect(screen.queryByRole('menuitem', { name: 'Try again' })).toBeNull();
   });
 
@@ -774,14 +771,14 @@ describe('FileTree rows for Desktop drops the listing does not know yet', () => 
     expect(screen.queryByRole('menuitem', { name: 'Reveal in Finder' })).toBeNull();
   });
 
-  test('a pending row offers Remove and no Delete that could only be refused', async () => {
+  test('a held row offers no Delete that could only be refused', async () => {
     host = installDesktopCloudHost({ bound: true });
     host.seed([status('shot.png', { kind: 'held', reason: 'name-refused' })]);
     await renderTreeWith('shot.png');
 
     act(() => contextMenu.open({ kind: 'file', path: 'shot.png' }));
 
-    expect(await screen.findByRole('menuitem', { name: 'Remove' })).toBeTruthy();
+    expect(await screen.findByRole('menuitem', { name: 'Reveal in Finder' })).toBeTruthy();
     expect(screen.queryByRole('menuitem', { name: 'Delete' })).toBeNull();
     expect(mutationRequests).toEqual([]);
   });
@@ -953,7 +950,7 @@ describe('FileTree upload rows in a cloud window whose folder sync is on and its
     await renderTreeWith('shot.png');
 
     act(() => contextMenu.open({ kind: 'file', path: 'shot.png' }));
-    expect(await screen.findByRole('menuitem', { name: 'Remove' })).toBeTruthy();
+    expect(await screen.findByRole('menuitem', { name: 'Reveal in Finder' })).toBeTruthy();
     await waitFor(() =>
       expect(revealEntries().map((entry) => entry.textContent)).toEqual(['Reveal in Finder']),
     );
@@ -964,14 +961,13 @@ describe('FileTree upload rows in a cloud window whose folder sync is on and its
     expect(host.syncedReveals).toEqual([]);
   });
 
-  test('a failed row offers Upload again, Remove and one Linux reveal entry', async () => {
+  test('a failed row offers Upload again and one Linux reveal entry', async () => {
     host = installDesktopCloudHost({ bound: true, agent: 'running', platform: 'linux' });
     host.seed([status('assets/shot.png', { kind: 'held', reason: 'cloud-folder-deleted' })]);
     await renderTreeWith('assets/shot.png');
 
     act(() => contextMenu.open({ kind: 'file', path: 'assets/shot.png' }));
     expect(await screen.findByRole('menuitem', { name: 'Upload again' })).toBeTruthy();
-    expect(screen.getByRole('menuitem', { name: 'Remove' })).toBeTruthy();
     await waitFor(() =>
       expect(
         screen

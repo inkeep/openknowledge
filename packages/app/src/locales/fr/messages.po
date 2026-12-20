@@ -530,6 +530,9 @@ msgstr "{count, plural, one {# commentaire ici} many {# de commentaires ici} oth
 msgid "{count, plural, one {# file from this account hasn't finished uploading.} other {# files from this account haven't finished uploading.}}"
 msgstr "{count, plural, one {# fichier de ce compte n’a pas fini d’être envoyé.} many {# fichiers de ce compte n’ont pas fini d’être envoyés.} other {# fichiers de ce compte n’ont pas fini d’être envoyés.}}"
 
+msgid "{count, plural, one {# file not synced} other {# files not synced}}"
+msgstr "{count, plural, one {# fichier non synchronisé} many {# fichiers non synchronisés} other {# fichiers non synchronisés}}"
+
 msgid "{count, plural, one {# image attached} other {# images attached}}"
 msgstr "{count, plural, one {# image jointe} many {# images jointes} other {# images jointes}}"
 
@@ -992,6 +995,9 @@ msgstr "{missingName} (introuvable)"
 msgid "{model} · default"
 msgstr "{model} · par défaut"
 
+msgid "{more, plural, one {And # more file} other {And # more files}}"
+msgstr "{more, plural, one {Et # autre fichier} many {Et # autres fichiers} other {Et # autres fichiers}}"
+
 msgid "{name} ({agentName})"
 msgstr "{name} ({agentName})"
 
@@ -1061,6 +1067,9 @@ msgstr "{name} n’est plus dans ce cerveau."
 msgid "{name} is no longer in this workspace."
 msgstr "{name} ne fait plus partie de cet espace de travail."
 
+msgid "{name} is no longer stopped, so there was nothing to check"
+msgstr "{name} n'est plus arrêté, il n'y avait donc rien à vérifier"
+
 msgid "{name} is not used by this component. To use it, pick it in Properties once it is listed there."
 msgstr "Ce composant n’utilise pas {name}. Pour l’utiliser, choisissez-le dans Propriétés dès qu’il y apparaît."
 
@@ -1087,6 +1096,9 @@ msgstr "{name} dépasse sa limite de stockage de documents."
 
 msgid "{name} is over its storage limits."
 msgstr "{name} dépasse ses limites de stockage."
+
+msgid "{name} is synced"
+msgstr "{name} est synchronisé"
 
 msgid "{name} looks busy."
 msgstr "{name} a l'air très occupé."
@@ -2937,6 +2949,9 @@ msgstr "Les nouvelles tentatives automatiques sont arrêtées. Ce fichier n'est 
 msgid "Automatic retries stopped. This file isn't in the folder on this device. Report the problem if it should be here."
 msgstr "Les nouvelles tentatives automatiques sont arrêtées. Ce fichier n'est pas dans le dossier sur cet appareil. Signalez le problème s'il devrait s'y trouver."
 
+msgid "Automatic retries stopped. Your file is kept. Choose Check again to try once more safely, or edit the file."
+msgstr "Les nouvelles tentatives automatiques sont arrêtées. Votre fichier est conservé. Choisissez Vérifier à nouveau pour réessayer une fois en toute sécurité, ou modifiez le fichier."
+
 msgid "Automatic retries stopped. Your file is kept. Edit it to try again, or report the problem."
 msgstr "Les nouvelles tentatives automatiques sont arrêtées. Votre fichier est conservé. Modifiez-le pour réessayer, ou signalez le problème."
 
@@ -3558,6 +3573,9 @@ msgstr "Vérification de la source"
 
 msgid "Checking that {checkingCli} is on this computer before sending your prompt from Home."
 msgstr "Vérification que {checkingCli} est sur cet ordinateur avant d’envoyer votre invite depuis l’accueil."
+
+msgid "Checking the cloud…"
+msgstr "Vérification du cloud…"
 
 msgid "Checking the folder"
 msgstr "Vérification du dossier"
@@ -5699,6 +5717,9 @@ msgstr "Ignorer retire seulement cette copie de cet appareil."
 msgid "Dismiss the notice about unsaved edits"
 msgstr "Ignorer la notification sur les modifications non enregistrées"
 
+msgid "Dismissed"
+msgstr "Ignorés"
+
 msgid "Display text"
 msgstr "Texte affiché"
 
@@ -6699,6 +6720,9 @@ msgstr "Fichiers qui ne sont pas en UTF-8 valide"
 msgid "Files that changed while OpenKnowledge was writing them"
 msgstr "Fichiers modifiés pendant qu’OpenKnowledge les écrivait"
 
+msgid "Files that need attention"
+msgstr "Fichiers qui nécessitent votre attention"
+
 msgid "Files that still need attention"
 msgstr "Fichiers qui nécessitent encore votre attention"
 
@@ -6906,6 +6930,9 @@ msgstr "La synchronisation du dossier est en cours d’arrêt. Réessayez dans u
 
 msgid "Folder sync isn't paused anymore. Choose again to resolve this conflict now."
 msgstr "La synchronisation du dossier n’est plus en pause. Choisissez à nouveau pour résoudre ce conflit maintenant."
+
+msgid "Folder sync isn't ready to check this file. Try again in a moment."
+msgstr "La synchronisation du dossier ne peut pas encore vérifier ce fichier. Réessayez dans un instant."
 
 msgid "Folder sync needs a branch checked out. Check out <0/> and sync resumes on its own."
 msgstr "La synchronisation du dossier nécessite une branche extraite. Extrayez <0/> et la synchronisation reprendra d’elle-même."
@@ -8676,6 +8703,12 @@ msgstr "Faire de {names} des Propriétaires de {brainName} ?"
 
 msgid "Make Admin"
 msgstr "Faire Administrateur"
+
+msgid "Make it {limit} or smaller and it syncs on its own. To keep it only on this computer, move it out of the synced folder. Moving it out also deletes any copy already in the cloud."
+msgstr "Réduisez-le à {limit} ou moins et il se synchronisera automatiquement. Pour le garder uniquement sur cet ordinateur, déplacez-le hors du dossier synchronisé. Le déplacer supprime aussi toute copie déjà présente dans le cloud."
+
+msgid "Make it smaller and it syncs on its own. To keep it only on this computer, move it out of the synced folder. Moving it out also deletes any copy already in the cloud."
+msgstr "Réduisez sa taille et il se synchronisera automatiquement. Pour le garder uniquement sur cet ordinateur, déplacez-le hors du dossier synchronisé. Le déplacer supprime aussi toute copie déjà présente dans le cloud."
 
 msgid "Make Member"
 msgstr "Faire Membre"
@@ -10698,6 +10731,9 @@ msgstr "OpenKnowledge n’a pas pu vérifier la synchronisation du dossier de ce
 msgid "OpenKnowledge couldn't confirm that the cloud can sync this folder safely. Folder sync checks again on its own."
 msgstr "OpenKnowledge n’a pas pu confirmer que le cloud peut synchroniser ce dossier en toute sécurité. La synchronisation du dossier vérifie à nouveau d’elle-même."
 
+msgid "OpenKnowledge couldn't confirm this is the file it saved, so it wasn't removed."
+msgstr "OpenKnowledge n'a pas pu confirmer qu'il s'agit du fichier qu'il avait enregistré ; il n'a donc pas été retiré."
+
 msgid "OpenKnowledge couldn’t confirm whether the folder was removed. Check its location and the {trash} before trying again."
 msgstr "OpenKnowledge n’a pas pu confirmer si le dossier a été retiré. Vérifiez son emplacement et la {trash} avant de réessayer."
 
@@ -12005,6 +12041,9 @@ msgstr "Retirer {name} de {workspaceName} ?"
 msgid "Remove {name} from recent brains"
 msgstr "Retirer {name} des cerveaux récents"
 
+msgid "Remove {name} from this computer?"
+msgstr "Retirer {name} de cet ordinateur ?"
+
 msgid "Remove {name}?"
 msgstr "Retirer {name} ?"
 
@@ -13229,6 +13268,9 @@ msgstr "Afficher {hidden} de plus"
 msgid "Show {hiddenCount} more"
 msgstr "Afficher {hiddenCount} de plus"
 
+msgid "Show again"
+msgstr "Afficher à nouveau"
+
 msgid "Show Agents"
 msgstr "Afficher les agents"
 
@@ -14280,6 +14322,9 @@ msgstr "Synchronisez la branche extraite à la place pour reprendre"
 
 msgid "Sync these branches"
 msgstr "Synchroniser ces branches"
+
+msgid "Sync tries again on its own, so there's nothing to do."
+msgstr "La synchronisation réessaie automatiquement, vous n'avez donc rien à faire."
 
 msgid "Sync was paused when its Git data was removed. Resume to sync the folder as it is now. Edits you made here are merged in."
 msgstr "La synchronisation a été mise en pause quand les données Git ont été supprimées. Reprenez-la pour synchroniser le dossier tel qu’il est maintenant. Les modifications faites ici sont fusionnées."
@@ -16192,6 +16237,9 @@ msgstr "Ce PC"
 msgid "This permanently deletes {folder} and any identical copies in other AI tool folders."
 msgstr "Cette action supprime définitivement {folder} et toutes les copies identiques dans les autres dossiers d'outils d'IA."
 
+msgid "This permanently deletes OpenKnowledge's copy of the file from this computer and takes it out of the pages you added it to."
+msgstr "Cette action supprime définitivement de cet ordinateur la copie du fichier conservée par OpenKnowledge et retire le fichier des pages où vous l'avez ajouté."
+
 msgid "This permanently deletes this brain's history, comments and trash. Existing backups are kept."
 msgstr "L’historique, les commentaires et le contenu de la corbeille de ce cerveau seront définitivement supprimés. Les sauvegardes existantes seront conservées."
 
@@ -16867,6 +16915,9 @@ msgstr "Réessayer de quitter"
 
 msgid "Trying again"
 msgstr "Nouvelle tentative"
+
+msgid "Trying again could duplicate the document or overwrite changes. Compare your file with the brain in the app, where the document may be at another path, before you change either copy."
+msgstr "Une nouvelle tentative pourrait dupliquer le document ou écraser des modifications. Comparez votre fichier avec le cerveau dans l'application, où le document se trouve peut-être à un autre chemin, avant de modifier l'une ou l'autre copie."
 
 msgid "Trying again now"
 msgstr "Nouvel essai en cours"
@@ -18537,6 +18588,9 @@ msgstr "Vos modifications n’ont pas pu être enregistrées sur cet appareil. G
 
 msgid "Your edits could not be saved on this device. Try again before closing this window, or your unsaved edits will be lost."
 msgstr "Vos modifications n’ont pas pu être enregistrées sur cet appareil. Réessayez avant de fermer cette fenêtre, sinon vos modifications non enregistrées seront perdues."
+
+msgid "Your file is unchanged. Check again looks in the cloud first and uploads only if that can't duplicate the document or overwrite changes."
+msgstr "Votre fichier n’a pas changé. Vérifier à nouveau regarde d'abord dans le cloud et ne l'envoie que si cela ne peut ni dupliquer le document ni écraser des modifications."
 
 msgid "Your file is unchanged. Compare it with the cloud copy before you decide what to keep."
 msgstr "Votre fichier n’a pas changé. Comparez-le avec la copie dans le cloud avant de décider quoi conserver."

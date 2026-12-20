@@ -5,26 +5,29 @@ import {
   type CloudFolderState,
   type CloudFolderStuckDoc,
   type CloudFolderStuckReason,
+  type CloudFolderUploadRecheckResult,
   carriedHoldCause,
   cloudFolderAttachmentChangeRejected,
   cloudFolderNewAttachmentRejected,
   cloudFolderRecoveryIsAutomatic,
+  cloudFolderStuckRecheckable,
   cloudFolderStuckRetryingSlowly,
   cloudFolderStuckStopped,
-  cloudFolderWaitingForOpenDocument,
   isCloudFolderStuckReason,
 } from '@inkeep/openknowledge-core/desktop-bridge';
 import { DocumentPathSchema } from '@inkeep/openknowledge-core/document-path';
 import { escapeNameForDisplay } from '@inkeep/openknowledge-core/unsafe-name-characters';
-import { t } from '@lingui/core/macro';
+import { msg, t } from '@lingui/core/macro';
 import { Plural, Trans, useLingui } from '@lingui/react/macro';
 import { Link, useParams, useRouter } from '@tanstack/react-router';
 import { ChevronRight, CircleAlert } from 'lucide-react';
 import { type ReactElement, useEffect, useId, useRef, useState } from 'react';
 import { dismissBrainSettings } from '@/cloud-web/brain-settings-navigation';
 import { isPlainActivation } from '@/cloud-web/brain-switch';
+import { CloudFolderFilePath } from '@/components/CloudFolderFilePath';
 import { CopyLabelButton } from '@/components/copy/CopyLabelButton';
 import { useCopyAction } from '@/components/copy/use-copy';
+import { renderEntityName } from '@/components/entity-name';
 import { Button } from '@/components/ui/base-button';
 import {
   CollapsibleCard,
@@ -32,7 +35,9 @@ import {
   CollapsibleCardTrigger,
 } from '@/components/ui/base-collapsible';
 import { currentRoute, pushRouteClosingSettings } from '@/lib/app-route';
+import { assetFileName } from '@/lib/asset-file-name';
 import { useAssetUploadStatuses } from '@/lib/asset-upload-status';
+import { getBrainScopeGeneration } from '@/lib/brain-scope';
 import {
   errorRowText,
   formatRelative,
@@ -40,29 +45,34 @@ import {
   listedNotices,
   lossNotices,
 } from '@/lib/cloud-folder-attention';
-import { dismissCloudFolderIncident } from '@/lib/cloud-folder-dismissals';
+import {
+  dismissCloudFolderIncident,
+  restoreCloudFolderIncident,
+} from '@/lib/cloud-folder-dismissals';
 import {
   cloudFolderCommandFailureCopy,
   dismissCloudFolderActivity,
   markCloudFolderSeen,
+  recheckCloudFolderUpload,
   repairCloudFolderDoc,
   resolveCloudFolderDoc,
   retryCloudFolderDoc,
 } from '@/lib/cloud-folder-state';
 import {
-  type CloudFolderStuckRowCopy,
+  cloudFolderStuckDocCopy,
   cloudFolderStuckGroupReasonCopy,
-  cloudFolderStuckRowCopy,
 } from '@/lib/cloud-folder-stuck-copy';
 import {
   daemonRetryLabel,
-  removeDaemonUpload,
+  retryCanHelpHold,
   revealDaemonUpload,
 } from '@/lib/daemon-upload-actions';
 import { hashFromDocPath } from '@/lib/doc-hash';
 import { emitLocalMenuAction } from '@/lib/local-menu-action-bus';
+import { renderLocalizedMessage } from '@/lib/render-localized-message';
 import { setReportBugPrefill } from '@/lib/report-bug-prefill';
 import { toIsoString } from '@/lib/time';
+import { toast } from '@/lib/toast';
 import { cn } from '@/lib/utils';
 import { SettingsNavButton } from '@/settings/kit/settings-nav-button';
 import { SettingsSectionLayout } from '@/settings/kit/settings-section-layout';
@@ -165,63 +175,6 @@ function isHeldFile(
   );
 }
 
-function stuckRowCopy(doc: CloudFolderStuckDoc): CloudFolderStuckRowCopy {
-  if (doc.owner !== 'system') return cloudFolderStuckRowCopy(doc);
-  const recovery = doc.recovery;
-  if (recovery?.identityUncertain === true) {
-    return {
-      reason: t`Couldn't confirm this file reached the cloud`,
-      nextStep: t`Your file is unchanged. Compare it with the cloud copy before you decide what to keep.`,
-    };
-  }
-  if (cloudFolderStuckStopped(doc) && recovery?.unsentLocalChange === 'deletion') {
-    return {
-      reason: t`Couldn't sync this deletion`,
-      nextStep: t`Automatic retries stopped. This file is no longer in the folder, but its cloud copy wasn't deleted. To delete it, delete the page in the app. To keep it, put the file back in the folder.`,
-    };
-  }
-  if (cloudFolderStuckStopped(doc) && recovery?.localCopy === 'absent') {
-    return {
-      reason: t`Couldn't sync this file`,
-      nextStep: t`Automatic retries stopped. This file isn't in the folder on this device. Report the problem if it should be here.`,
-    };
-  }
-  if (cloudFolderStuckStopped(doc)) {
-    return {
-      reason: t`Couldn't sync this file`,
-      nextStep: t`Automatic retries stopped. Your file is kept. Edit it to try again, or report the problem.`,
-    };
-  }
-  if (cloudFolderWaitingForOpenDocument(doc)) {
-    return {
-      reason: t`Waiting to sync`,
-      nextStep: t`This brain has reached its limit for open documents. Sync will try again automatically.`,
-    };
-  }
-  if (cloudFolderStuckRetryingSlowly(doc) && recovery?.unsentLocalChange === 'deletion') {
-    return {
-      reason: t`Couldn't sync this deletion`,
-      nextStep: t`This file is no longer in the folder, but its cloud copy wasn't deleted. Sync keeps trying on its own and catches up when the cloud answers.`,
-    };
-  }
-  if (cloudFolderStuckRetryingSlowly(doc) && recovery?.localCopy === 'absent') {
-    return {
-      reason: t`Couldn't sync this file`,
-      nextStep: t`This file isn't in the folder on this device. Sync keeps trying on its own and catches up when the cloud answers.`,
-    };
-  }
-  if (cloudFolderStuckRetryingSlowly(doc)) {
-    return {
-      reason: t`Couldn't sync this file`,
-      nextStep: t`Sync keeps trying on its own and catches up when the cloud answers.`,
-    };
-  }
-  if (recovery === undefined) return { reason: t`Retrying`, nextStep: null };
-  const attempt = doc.attempts;
-  const limit = recovery.maxAttempts;
-  return { reason: t`Retrying · attempt ${attempt} of ${limit}`, nextStep: null };
-}
-
 function recoveryDetailRows(doc: CloudFolderStuckDoc): string[] {
   const recovery = doc.recovery;
   if (recovery === undefined) return ['recovery: not reported by this background process'];
@@ -241,18 +194,20 @@ function recoveryDetailRows(doc: CloudFolderStuckDoc): string[] {
 interface StuckRowHandlers {
   readonly busy: boolean;
   readonly docLink: DocLink | null;
+  readonly recheckAnswer: (doc: CloudFolderStuckDoc) => RowRecheckAnswer | null;
+  readonly onRecheck: (doc: CloudFolderStuckDoc) => void;
   readonly onRetry: (doc: CloudFolderStuckDoc) => void;
   readonly onRepair: (doc: CloudFolderStuckDoc) => void;
   readonly onKeepAsFile: (doc: CloudFolderStuckDoc) => void;
   readonly onOpenFolder: () => void;
   readonly details: (doc: CloudFolderStuckDoc) => string;
   readonly onReport: (doc: CloudFolderStuckDoc) => void;
-  readonly onRemove: (doc: CloudFolderStuckDoc) => void;
   readonly onReveal: (doc: CloudFolderStuckDoc) => void;
   readonly onDismiss: (doc: CloudFolderStuckDoc, from: HTMLElement) => void;
 }
 
 type StuckAction =
+  | 'recheck'
   | 'resolve'
   | 'open-cloud'
   | 'repair'
@@ -263,23 +218,16 @@ type StuckAction =
   | 'try-again'
   | 'details'
   | 'report'
-  | 'remove'
   | 'reveal'
   | 'dismiss';
 
 const ESCALATED_ACTIONS: readonly StuckAction[] = ['repair', 'open-folder', 'details', 'report'];
 
-const STOPPED_ACTIONS: readonly StuckAction[] = ['open-folder', 'details', 'report'];
+const STOPPED_ACTIONS: readonly StuckAction[] = ['recheck', 'open-folder', 'details', 'report'];
 
-const HELD_FILE_ACTIONS: readonly StuckAction[] = ['retry', 'remove', 'reveal', 'dismiss'];
+const HELD_FILE_ACTIONS: readonly StuckAction[] = ['retry', 'reveal', 'dismiss'];
 
-const HELD_REJECTED_FILE_ACTIONS: readonly StuckAction[] = [
-  'retry',
-  'remove',
-  'reveal',
-  'report',
-  'dismiss',
-];
+const HELD_REJECTED_FILE_ACTIONS: readonly StuckAction[] = ['retry', 'reveal', 'report', 'dismiss'];
 
 const STUCK_REASON_ACTIONS: Record<CloudFolderStuckReason, readonly StuckAction[]> = {
   conflict: ['resolve'],
@@ -289,7 +237,7 @@ const STUCK_REASON_ACTIONS: Record<CloudFolderStuckReason, readonly StuckAction[
   'cloud-rejected': ESCALATED_ACTIONS,
   unreachable: ESCALATED_ACTIONS,
   internal: ESCALATED_ACTIONS,
-  'too-large': ['retry', 'reveal', 'dismiss'],
+  'too-large': ['reveal', 'dismiss'],
   'cloud-open-too-large': ['retry', 'open-folder'],
   'cloud-open-failed': ['retry', 'open-folder'],
   'page-too-large': ['keep-as-file', 'reveal', 'dismiss'],
@@ -320,7 +268,40 @@ const STUCK_REASON_ACTIONS: Record<CloudFolderStuckReason, readonly StuckAction[
 
 const UNKNOWN_REASON_ACTIONS: readonly StuckAction[] = ['open-folder', 'dismiss'];
 
+type RowRecheckAnswer = Extract<CloudFolderUploadRecheckResult, 'wait' | 'compare'> | 'checking';
+
+const RECHECK_ANSWER_COPY: Record<RowRecheckAnswer, () => string> = {
+  checking: () => t`Checking the cloud…`,
+  wait: () => t`Folder sync isn't ready to check this file. Try again in a moment.`,
+  compare: () =>
+    t`Trying again could duplicate the document or overwrite changes. Compare your file with the brain in the app, where the document may be at another path, before you change either copy.`,
+};
+
+function showRecheckEnded(
+  doc: CloudFolderStuckDoc,
+  result: Exclude<CloudFolderUploadRecheckResult, RowRecheckAnswer>,
+): void {
+  const name = renderEntityName(assetFileName(doc.relPath));
+  if (result === 'synced') {
+    toast.show({
+      scope: 'brain',
+      title: renderLocalizedMessage(msg({ message: '{name} is synced' }), { name }),
+      tone: 'success',
+    });
+    return;
+  }
+  toast.show({
+    scope: 'brain',
+    title: renderLocalizedMessage(
+      msg({ message: '{name} is no longer stopped, so there was nothing to check' }),
+      { name },
+    ),
+    tone: 'info',
+  });
+}
+
 const STUCK_ACTION_IS_PRIMARY: Readonly<Record<StuckAction, boolean>> = {
+  recheck: true,
   resolve: true,
   'open-cloud': false,
   repair: true,
@@ -331,12 +312,13 @@ const STUCK_ACTION_IS_PRIMARY: Readonly<Record<StuckAction, boolean>> = {
   'try-again': false,
   details: false,
   report: false,
-  remove: false,
   reveal: false,
   dismiss: false,
 };
 
 function offersAction(doc: CloudFolderStuckDoc, action: StuckAction): boolean {
+  if (action === 'recheck') return cloudFolderStuckRecheckable(doc);
+  if (action === 'retry') return retryCanHelpHold(doc.reason);
   if (action === 'keep-as-file') return doc.canKeepAsFile !== false;
   if (action === 'details' && doc.reason === 'name-refused') return doc.detail !== null;
   return true;
@@ -391,6 +373,19 @@ function StuckActionButton({
   const outline = besidePrimary ? 'outline-mono' : 'outline';
   const ghost = besidePrimary ? 'ghost-mono' : 'ghost';
   switch (action) {
+    case 'recheck':
+      return (
+        <Button
+          {...label}
+          size="xs"
+          disabled={handlers.busy}
+          focusableWhenDisabled
+          data-testid="cloud-folder-stuck-recheck"
+          onClick={() => handlers.onRecheck(doc)}
+        >
+          <Trans>Check again</Trans>
+        </Button>
+      );
     case 'resolve':
       return handlers.docLink === null ? null : (
         <SettingsNavButton
@@ -506,18 +501,6 @@ function StuckActionButton({
           onClick={() => handlers.onReport(doc)}
         >
           <Trans>Report problem</Trans>
-        </Button>
-      );
-    case 'remove':
-      return (
-        <Button
-          {...label}
-          size="xs"
-          variant={outline}
-          data-testid="cloud-folder-stuck-remove"
-          onClick={() => handlers.onRemove(doc)}
-        >
-          <Trans>Remove</Trans>
         </Button>
       );
     case 'reveal':
@@ -657,8 +640,8 @@ function StuckRow({
   card: boolean;
 }) {
   const rowId = useId();
-  const copy = stuckRowCopy(doc);
-  const path = escapeNameForDisplay(doc.relPath);
+  const copy = cloudFolderStuckDocCopy(doc);
+  const answer = handlers.recheckAnswer(doc);
   return (
     <li
       className={cn(
@@ -674,20 +657,21 @@ function StuckRow({
       data-doc={doc.documentPath}
       data-attention={held ? 'true' : undefined}
     >
-      <span className="flex min-w-0 items-center gap-1">
+      <span className="flex min-w-0 items-start gap-1">
         {held ? (
-          <CircleAlert aria-hidden="true" className="size-3.5 shrink-0 text-destructive" />
+          <CircleAlert aria-hidden="true" className="mt-0.75 size-3.5 shrink-0 text-destructive" />
         ) : null}
-        <span
+        <CloudFolderFilePath
+          path={doc.relPath}
           id={`${rowId}-path`}
-          className="truncate text-sm font-medium"
-          title={path}
+          className="text-sm"
           data-testid="cloud-folder-stuck-path"
-        >
-          {path}
-        </span>
+        />
       </span>
-      <span className="text-1sm text-muted-foreground" data-testid="cloud-folder-stuck-reason">
+      <span
+        className="wrap-break-word text-1sm text-muted-foreground"
+        data-testid="cloud-folder-stuck-reason"
+      >
         {copy.reason}
       </span>
       {copy.nextStep === null ? null : (
@@ -702,7 +686,25 @@ function StuckRow({
         rowId={rowId}
         handlers={handlers}
       />
+      {answer !== null || offersAction(doc, 'recheck') ? (
+        <span
+          role="status"
+          className="text-1sm empty:sr-only"
+          data-testid="cloud-folder-stuck-recheck-answer"
+        >
+          {answer === null ? null : RECHECK_ANSWER_COPY[answer]()}
+        </span>
+      ) : null}
     </li>
+  );
+}
+
+function DisclosureChevron() {
+  return (
+    <ChevronRight
+      aria-hidden="true"
+      className="size-4 shrink-0 text-muted-foreground transition-transform group-data-panel-open:rotate-90 motion-reduce:transition-none rtl:-scale-x-100 rtl:group-data-panel-open:rotate-90"
+    />
   );
 }
 
@@ -727,15 +729,13 @@ function StuckGroup({
     <CollapsibleCard
       render={<li />}
       data-testid="cloud-folder-stuck-group"
+      data-group={group.key}
       data-reason={group.lead.reason}
       data-count={fileCount}
       data-attention={attention ? 'true' : undefined}
     >
       <CollapsibleCardTrigger>
-        <ChevronRight
-          aria-hidden="true"
-          className="size-4 shrink-0 text-muted-foreground transition-transform group-data-panel-open:rotate-90 motion-reduce:transition-none rtl:-scale-x-100 rtl:group-data-panel-open:rotate-90"
-        />
+        <DisclosureChevron />
         <span className="flex min-w-0 flex-1 flex-col gap-1">
           <span className="flex min-w-0 items-center gap-1">
             {attention ? (
@@ -824,9 +824,77 @@ function StuckList({
   );
 }
 
+function DismissedRow({
+  doc,
+  onShowAgain,
+}: {
+  doc: CloudFolderStuckDoc;
+  onShowAgain: (doc: CloudFolderStuckDoc) => void;
+}) {
+  const rowId = useId();
+  return (
+    <li className="flex min-w-0 items-start gap-3 px-4 py-3">
+      <span className="flex min-w-0 flex-1 flex-col gap-1">
+        <CloudFolderFilePath path={doc.relPath} id={`${rowId}-path`} className="text-sm" />
+        <span className="wrap-break-word text-1sm text-muted-foreground">
+          {cloudFolderStuckDocCopy(doc).reason}
+        </span>
+      </span>
+      <Button
+        id={`${rowId}-show`}
+        aria-labelledby={`${rowId}-show ${rowId}-path`}
+        size="xs"
+        variant="outline"
+        onClick={() => onShowAgain(doc)}
+      >
+        <Trans>Show again</Trans>
+      </Button>
+    </li>
+  );
+}
+
+function DismissedFiles({
+  files,
+  onShowAgain,
+}: {
+  files: readonly CloudFolderStuckDoc[];
+  onShowAgain: (doc: CloudFolderStuckDoc) => void;
+}) {
+  const { t } = useLingui();
+  const fileCount = files.length;
+  return (
+    <CollapsibleCard data-testid="cloud-folder-dismissed">
+      <CollapsibleCardTrigger>
+        <DisclosureChevron />
+        <span className="font-medium">
+          <Trans>Dismissed</Trans>
+        </span>{' '}
+        <span className="text-muted-foreground">
+          <Plural value={fileCount} one="# file" other="# files" />
+        </span>
+      </CollapsibleCardTrigger>
+      <CollapsibleCardContent>
+        <ul aria-label={t`Dismissed`} className="divide-y">
+          {files.map((doc) => (
+            <DismissedRow key={doc.incidentId} doc={doc} onShowAgain={onShowAgain} />
+          ))}
+        </ul>
+      </CollapsibleCardContent>
+    </CollapsibleCard>
+  );
+}
+
 function survivingRow(from: HTMLElement): Element | null {
   const row = from.closest('li');
   return row?.nextElementSibling ?? row?.previousElementSibling ?? null;
+}
+
+function closedGroupOf(stuck: readonly CloudFolderStuckDoc[], incidentId: string): Element | null {
+  for (const item of stuckListItems(stuck)) {
+    if (item.kind === 'group' && item.docs.some((doc) => doc.incidentId === incidentId))
+      return document.querySelector(`li[data-group="${CSS.escape(item.key)}"]`);
+  }
+  return null;
 }
 
 function firstControl(row: Element): HTMLElement | null {
@@ -836,12 +904,14 @@ function firstControl(row: Element): HTMLElement | null {
 export function FolderStuckFiles({
   projectUrl: brainUrl,
   state,
+  dismissed,
   commands,
   onOpenFolder,
   onLastDismissed,
 }: {
   readonly projectUrl: string;
   readonly state: CloudFolderState;
+  readonly dismissed: readonly CloudFolderStuckDoc[];
   readonly commands: FolderCommands;
   readonly onOpenFolder: () => void;
   readonly onLastDismissed: () => void;
@@ -849,18 +919,50 @@ export function FolderStuckFiles({
   const statuses = useAssetUploadStatuses();
   const docLink = useFolderDocLink();
   const refocusIncident = useRef<string | null>(null);
+  const [recheck, setRecheck] = useState<{
+    readonly incidentId: string;
+    readonly relPath: string;
+    readonly result: RowRecheckAnswer;
+  } | null>(null);
   useEffect(() => {
     const incident = refocusIncident.current;
     if (incident === null) return;
     refocusIncident.current = null;
     const row = document.querySelector(`li[data-incident="${CSS.escape(incident)}"]`);
-    if (row === null || row.contains(document.activeElement)) return;
-    firstControl(row)?.focus();
+    const shown = row ?? closedGroupOf(state.stuck, incident);
+    if (shown === null || shown.contains(document.activeElement)) return;
+    firstControl(shown)?.focus();
   });
-  if (state.stuck.length === 0) return null;
+  if (state.stuck.length === 0 && dismissed.length === 0) return null;
   const handlers: StuckRowHandlers = {
     busy: commands.busy,
     docLink,
+    recheckAnswer: (doc) =>
+      recheck?.incidentId === doc.incidentId &&
+      recheck.relPath === doc.relPath &&
+      (recheck.result === 'checking' || cloudFolderStuckRecheckable(doc))
+        ? recheck.result
+        : null,
+    onRecheck: (doc) => {
+      const { incidentId, relPath } = doc;
+      setRecheck({ incidentId, relPath, result: 'checking' });
+      const generation = getBrainScopeGeneration();
+      commands.run(async () => {
+        const outcome = await recheckCloudFolderUpload(brainUrl, relPath);
+        if (generation !== getBrainScopeGeneration()) return { ok: true };
+        if (!outcome.ok) {
+          setRecheck(null);
+          return outcome;
+        }
+        if (outcome.result === 'synced' || outcome.result === 'not-stopped') {
+          setRecheck(null);
+          showRecheckEnded(doc, outcome.result);
+        } else {
+          setRecheck({ incidentId, relPath, result: outcome.result });
+        }
+        return { ok: true };
+      });
+    },
     onRetry: (doc) => commands.run(() => retryCloudFolderDoc(brainUrl, doc.documentPath)),
     onRepair: (doc) => commands.run(() => repairCloudFolderDoc(brainUrl, doc.documentPath)),
     onKeepAsFile: (doc) =>
@@ -895,9 +997,6 @@ export function FolderStuckFiles({
       );
       emitLocalMenuAction('report-bug', { launcherBorne: true });
     },
-    onRemove: (doc) => {
-      void removeDaemonUpload(doc.relPath);
-    },
     onReveal: (doc) => {
       void revealDaemonUpload(doc.relPath);
     },
@@ -915,12 +1014,25 @@ export function FolderStuckFiles({
   };
   return (
     <SettingsSectionLayout entry="folderSync.stuckFiles" searchUnit="whole">
-      <StuckList
-        stuck={state.stuck}
-        statuses={statuses}
-        automatic={cloudFolderRecoveryIsAutomatic(state)}
-        handlers={handlers}
-      />
+      <div className="flex flex-col gap-2">
+        {state.stuck.length === 0 ? null : (
+          <StuckList
+            stuck={state.stuck}
+            statuses={statuses}
+            automatic={cloudFolderRecoveryIsAutomatic(state)}
+            handlers={handlers}
+          />
+        )}
+        {dismissed.length === 0 ? null : (
+          <DismissedFiles
+            files={dismissed}
+            onShowAgain={(doc) => {
+              refocusIncident.current = doc.incidentId;
+              restoreCloudFolderIncident(brainUrl, doc.incidentId);
+            }}
+          />
+        )}
+      </div>
     </SettingsSectionLayout>
   );
 }

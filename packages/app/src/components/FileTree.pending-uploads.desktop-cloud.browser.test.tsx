@@ -939,12 +939,67 @@ describe('FileTree rows for Desktop drops the listing does not know yet', () => 
     expect(screen.queryByRole('menuitem', { name: 'Reveal in Finder' })).toBeNull();
     expect(screen.queryByRole('menuitem', { name: 'Delete' })).toBeNull();
     fireEvent.click(screen.getByRole('menuitem', { name: 'Remove' }));
+    const confirmation = await screen.findByRole('alertdialog', {
+      name: 'Remove diagram.png from this computer?',
+    });
+    expect(host.removes).toEqual([]);
+    fireEvent.click(within(confirmation).getByRole('button', { name: 'Remove' }));
     await waitFor(() => expect(host?.removes).toEqual(['diagram.png']));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    await waitFor(() => expect(rowPathsNamed('diagram.png')).toHaveLength(1));
 
     act(() => contextMenu.open({ kind: 'file', path: 'diagram.png' }));
     expect(await screen.findByRole('menuitem', { name: 'Delete' })).toBeTruthy();
     expect(screen.queryByRole('menuitem', { name: 'Try again' })).toBeNull();
     expect(screen.queryByRole('menuitem', { name: 'Remove' })).toBeNull();
+  });
+
+  test('an open Remove question closes when its file goes, so it never removes a new file under that name', async () => {
+    host = installDesktopCloudHost({ bound: false });
+    const waiting = staged('sketch.png', { kind: 'waiting-for-connection' });
+    host.seed([waiting]);
+    await renderTreeWith('sketch.png');
+    act(() => contextMenu.open({ kind: 'file', path: 'sketch.png' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Remove' }));
+    await screen.findByRole('alertdialog', { name: 'Remove sketch.png from this computer?' });
+
+    act(() => host?.emit({ kind: 'removed', relPath: 'sketch.png' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    act(() => host?.emit(waiting));
+    await waitFor(() => expect(shadowRow('sketch.png')).not.toBeNull());
+
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(host.removes).toEqual([]);
+  });
+
+  test('a late answer about one file leaves the question about the next file open', async () => {
+    host = installDesktopCloudHost({ bound: false });
+    host.seed([
+      staged('first.png', { kind: 'waiting-for-connection' }),
+      staged('second.png', { kind: 'waiting-for-connection' }),
+    ]);
+    const reply = Promise.withResolvers<{ ok: false; reason: 'not-found' }>();
+    const cloud = window.okDesktop?.cloud;
+    if (cloud === undefined) throw new Error('no cloud bridge');
+    const removeAsset = vi.spyOn(cloud, 'removeAsset').mockReturnValue(reply.promise);
+    await renderTreeWith('second.png');
+    const ask = async (name: string) => {
+      act(() => contextMenu.open({ kind: 'file', path: name }));
+      fireEvent.click(await screen.findByRole('menuitem', { name: 'Remove' }));
+      return screen.findByRole('alertdialog', { name: `Remove ${name} from this computer?` });
+    };
+    const first = await ask('first.png');
+    fireEvent.click(within(first).getByRole('button', { name: 'Remove' }));
+    await waitFor(() => expect(removeAsset.mock.calls).toEqual([[{ relPath: 'first.png' }]]));
+    act(() => host?.emit({ kind: 'removed', relPath: 'first.png' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    const second = await ask('second.png');
+
+    await act(async () => reply.resolve({ ok: false, reason: 'not-found' }));
+
+    expect(screen.getByRole('alertdialog')).toBe(second);
+    expect(second).toHaveAttribute('data-open');
+    removeAsset.mockRestore();
   });
 
   test('the teammate’s file keeps its own operations while a staged file of that name is held, and the staged row stays refused', async () => {

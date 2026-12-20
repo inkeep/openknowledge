@@ -188,6 +188,7 @@ type BridgeProbe = ShellWindowMembers & {
       iconPlace(): Promise<unknown>;
     };
     retryFolderDoc(input: { projectUrl: string; documentPath: string }): Promise<unknown>;
+    recheckFolderUpload(input: { projectUrl: string; relPath: string }): Promise<unknown>;
     repairFolderDoc(input: { projectUrl: string; documentPath: string }): Promise<unknown>;
     resolveFolderDoc(input: {
       projectUrl: string;
@@ -874,6 +875,20 @@ describe('preload cloud local-folder marshalling', () => {
     });
 
     invokeMock.mockClear();
+    invokeMock.mockResolvedValueOnce({
+      kind: 'folder-recheck-upload',
+      result: { ok: true, result: 'compare' },
+    } as never);
+    await expect(
+      bridge.cloud.recheckFolderUpload({ projectUrl: BRAIN, relPath: 'notes/a.md' }),
+    ).resolves.toEqual({ ok: true, result: 'compare' });
+    expect(dispatchedPayload('ok:cloud:dispatch')).toEqual({
+      kind: 'folder-recheck-upload',
+      brainUrl: BRAIN,
+      path: 'notes/a.md',
+    });
+
+    invokeMock.mockClear();
     invokeMock.mockResolvedValueOnce({ kind: 'folder-repair-doc', result: { ok: true } } as never);
     await bridge.cloud.repairFolderDoc({ projectUrl: BRAIN, documentPath: 'a.md' });
     expect(dispatchedPayload('ok:cloud:dispatch')).toEqual({
@@ -966,6 +981,10 @@ describe('preload cloud local-folder marshalling', () => {
     await expect(
       bridge.cloud.retryFolderDoc({ projectUrl: BRAIN, documentPath: 'a' }),
     ).rejects.toThrow('expected folder-retry-doc');
+    invokeMock.mockResolvedValueOnce({ kind: 'folder-retry-doc', result: { ok: true } } as never);
+    await expect(
+      bridge.cloud.recheckFolderUpload({ projectUrl: BRAIN, relPath: 'a.md' }),
+    ).rejects.toThrow('expected folder-recheck-upload');
   });
 
   it('forwards the chosen outcome for pending uploads with a launcher sign-out, and asks main how many are pending', async () => {
@@ -1795,8 +1814,10 @@ describe('preload asset remove and reveal payloads reaching the main-process act
 
   beforeEach(() => {
     root = realpathSync.native(mkdtempSync(join(tmpdir(), 'ok-preload-asset-files-')));
-    mkdirSync(join(root, 'bound', 'notes'), { recursive: true });
-    writeFileSync(join(root, 'bound', 'notes', 'photo.png'), 'bytes');
+    for (const place of ['bound', 'staging']) {
+      mkdirSync(join(root, place, 'notes'), { recursive: true });
+      writeFileSync(join(root, place, 'notes', 'photo.png'), 'bytes');
+    }
     revealed = [];
     drops = pendingDrops();
     drops.pending(BRAIN, 'notes/photo.png', 'bytes');
@@ -1818,17 +1839,21 @@ describe('preload asset remove and reveal payloads reaching the main-process act
 
   function actions() {
     return createAssetFileActions({
-      roots: () => [{ kind: 'folder', folder: join(root, 'bound') }],
+      roots: () => [
+        { kind: 'folder', folder: join(root, 'bound') },
+        { kind: 'staging', folder: join(root, 'staging') },
+      ],
       showItemInFolder: (absolutePath) => revealed.push(absolutePath),
       removeGate: drops.gate,
     });
   }
 
-  it('a remove from the page deletes that file in the bound folder', async () => {
+  it('a remove from the page deletes the copy the app keeps and leaves the bound folder alone', async () => {
     const payload = await dispatchedFor('removeAsset');
 
     await expect(actions().remove(BRAIN, payload)).resolves.toEqual({ ok: true });
-    expect(existsSync(join(root, 'bound', 'notes', 'photo.png'))).toBe(false);
+    expect(existsSync(join(root, 'staging', 'notes', 'photo.png'))).toBe(false);
+    expect(existsSync(join(root, 'bound', 'notes', 'photo.png'))).toBe(true);
   });
 
   it('a reveal from the page shows that file in the bound folder', async () => {

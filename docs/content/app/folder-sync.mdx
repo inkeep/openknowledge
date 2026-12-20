@@ -45,7 +45,17 @@ On Linux without a tray, turn off **Keep running in the background** and quit. W
 
 ### Large files
 
-Files over the upload limit wait until they fit. Files listed as too large during **Move to cloud** stay local at their original paths for that folder connection, even if the size or limit changes.
+Files over the upload limit wait until they fit. The file's row in **Brain settings > Folder sync** names the limit and has no retry, since the same file would be refused again. Make the file smaller and it syncs on its own.
+
+To keep the file only on this computer, move it out of the synced folder. **This also deletes any copy already in the cloud.**
+
+Files listed as too large during **Move to cloud** stay local at their original paths for that folder connection, even if the size or limit changes.
+
+### Dismissed files
+
+If a file's row offers **Dismiss**, choosing it stops the warning in the window header and moves the file to **Dismissed** in **Brain settings > Folder sync**. The file still isn't synced, so the status there counts it instead of saying **In sync**. Credentials files aren't counted, since they always stay on this computer.
+
+Choose **Show again** to move the file back to the list.
 
 ### Limits that pause sync
 

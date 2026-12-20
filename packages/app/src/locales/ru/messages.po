@@ -532,6 +532,9 @@ msgstr "{count, plural, one {# комментарий здесь} few {# ком�
 msgid "{count, plural, one {# file from this account hasn't finished uploading.} other {# files from this account haven't finished uploading.}}"
 msgstr "{count, plural, one {# файл из этого аккаунта ещё не загружен.} few {# файла из этого аккаунта ещё не загружены.} many {# файлов из этого аккаунта ещё не загружены.} other {# файла из этого аккаунта ещё не загружены.}}"
 
+msgid "{count, plural, one {# file not synced} other {# files not synced}}"
+msgstr "{count, plural, one {# файл не синхронизирован} few {# файла не синхронизированы} many {# файлов не синхронизировано} other {# файла не синхронизировано}}"
+
 msgid "{count, plural, one {# image attached} other {# images attached}}"
 msgstr "{count, plural, one {Прикреплено # изображение} few {Прикреплено # изображения} many {Прикреплено # изображений} other {Прикреплено # изображения}}"
 
@@ -994,6 +997,9 @@ msgstr "{missingName} (не найдено)"
 msgid "{model} · default"
 msgstr "{model} · по умолчанию"
 
+msgid "{more, plural, one {And # more file} other {And # more files}}"
+msgstr "{more, plural, one {И ещё # файл} few {И ещё # файла} many {И ещё # файлов} other {И ещё # файла}}"
+
 msgid "{name} ({agentName})"
 msgstr "{name} ({agentName})"
 
@@ -1063,6 +1069,9 @@ msgstr "Элемента «{name}» больше нет в этом мозге."
 msgid "{name} is no longer in this workspace."
 msgstr "Пользователя {name} больше нет в этом рабочем пространстве."
 
+msgid "{name} is no longer stopped, so there was nothing to check"
+msgstr "Файл {name} больше не остановлен, поэтому проверять было нечего"
+
 msgid "{name} is not used by this component. To use it, pick it in Properties once it is listed there."
 msgstr "Этот компонент не использует файл {name}. Чтобы использовать его, выберите его в свойствах, когда он там появится."
 
@@ -1089,6 +1098,9 @@ msgstr "Рабочее пространство {name} превысило лим
 
 msgid "{name} is over its storage limits."
 msgstr "Рабочее пространство {name} превысило лимиты хранилища."
+
+msgid "{name} is synced"
+msgstr "Файл {name} синхронизирован"
 
 msgid "{name} looks busy."
 msgstr "{name}: дел невпроворот."
@@ -2939,6 +2951,9 @@ msgstr "Автоматические повторные попытки оста�
 msgid "Automatic retries stopped. This file isn't in the folder on this device. Report the problem if it should be here."
 msgstr "Автоматические повторные попытки остановлены. Этого файла нет в папке на этом устройстве. Если он должен здесь быть, сообщите о проблеме."
 
+msgid "Automatic retries stopped. Your file is kept. Choose Check again to try once more safely, or edit the file."
+msgstr "Автоматические повторные попытки остановлены. Ваш файл сохранён. Нажмите «Проверить снова», чтобы безопасно попробовать ещё раз, или измените файл."
+
 msgid "Automatic retries stopped. Your file is kept. Edit it to try again, or report the problem."
 msgstr "Автоматические повторные попытки остановлены. Ваш файл сохранён. Измените его, чтобы повторить попытку, или сообщите о проблеме."
 
@@ -3560,6 +3575,9 @@ msgstr "Проверка источника"
 
 msgid "Checking that {checkingCli} is on this computer before sending your prompt from Home."
 msgstr "Проверяем, есть ли {checkingCli} на этом компьютере, прежде чем отправить запрос с главной."
+
+msgid "Checking the cloud…"
+msgstr "Проверка облака…"
 
 msgid "Checking the folder"
 msgstr "Проверка папки"
@@ -5701,6 +5719,9 @@ msgstr "Кнопка «Скрыть» удаляет эту копию толь�
 msgid "Dismiss the notice about unsaved edits"
 msgstr "Скрыть уведомление о несохранённых изменениях"
 
+msgid "Dismissed"
+msgstr "Скрытые"
+
 msgid "Display text"
 msgstr "Отображаемый текст"
 
@@ -6701,6 +6722,9 @@ msgstr "Файлы не в корректной кодировке UTF-8"
 msgid "Files that changed while OpenKnowledge was writing them"
 msgstr "Файлы, которые изменились, пока OpenKnowledge их записывал"
 
+msgid "Files that need attention"
+msgstr "Файлы, которые требуют внимания"
+
 msgid "Files that still need attention"
 msgstr "Файлы, которые всё ещё требуют внимания"
 
@@ -6908,6 +6932,9 @@ msgstr "Синхронизация папки останавливается. П
 
 msgid "Folder sync isn't paused anymore. Choose again to resolve this conflict now."
 msgstr "Синхронизация папки больше не приостановлена. Выберите ещё раз, чтобы разрешить этот конфликт сейчас."
+
+msgid "Folder sync isn't ready to check this file. Try again in a moment."
+msgstr "Синхронизация папок пока не может проверить этот файл. Повторите попытку чуть позже."
 
 msgid "Folder sync needs a branch checked out. Check out <0/> and sync resumes on its own."
 msgstr "Для синхронизации папок нужна активная ветка. Переключитесь на <0/>, и синхронизация возобновится сама."
@@ -8678,6 +8705,12 @@ msgstr "Назначить владельцами мозга {brainName}: {names
 
 msgid "Make Admin"
 msgstr "Назначить администратором"
+
+msgid "Make it {limit} or smaller and it syncs on its own. To keep it only on this computer, move it out of the synced folder. Moving it out also deletes any copy already in the cloud."
+msgstr "Уменьшите его до {limit} или меньше, и он синхронизируется автоматически. Чтобы хранить его только на этом компьютере, переместите его из синхронизируемой папки. При перемещении также удаляется любая копия, которая уже есть в облаке."
+
+msgid "Make it smaller and it syncs on its own. To keep it only on this computer, move it out of the synced folder. Moving it out also deletes any copy already in the cloud."
+msgstr "Уменьшите его, и он синхронизируется автоматически. Чтобы хранить его только на этом компьютере, переместите его из синхронизируемой папки. При перемещении также удаляется любая копия, которая уже есть в облаке."
 
 msgid "Make Member"
 msgstr "Назначить участником"
@@ -10700,6 +10733,9 @@ msgstr "OpenKnowledge не удалось проверить синхрониз�
 msgid "OpenKnowledge couldn't confirm that the cloud can sync this folder safely. Folder sync checks again on its own."
 msgstr "OpenKnowledge не удалось подтвердить, что облако может безопасно синхронизировать эту папку. Синхронизация папки автоматически проверит это снова."
 
+msgid "OpenKnowledge couldn't confirm this is the file it saved, so it wasn't removed."
+msgstr "OpenKnowledge не удалось подтвердить, что это сохранённый им файл, поэтому он не был удалён."
+
 msgid "OpenKnowledge couldn’t confirm whether the folder was removed. Check its location and the {trash} before trying again."
 msgstr "OpenKnowledge не удалось подтвердить, удалена ли папка. Проверьте её расположение и системную папку «{trash}», прежде чем повторять попытку."
 
@@ -12007,6 +12043,9 @@ msgstr "Удалить пользователя {name} из рабочего п�
 msgid "Remove {name} from recent brains"
 msgstr "Убрать мозг «{name}» из недавних"
 
+msgid "Remove {name} from this computer?"
+msgstr "Удалить {name} с этого компьютера?"
+
 msgid "Remove {name}?"
 msgstr "Удалить пользователя {name}?"
 
@@ -13231,6 +13270,9 @@ msgstr "Показать ещё {hidden}"
 msgid "Show {hiddenCount} more"
 msgstr "Показать ещё {hiddenCount}"
 
+msgid "Show again"
+msgstr "Показать снова"
+
 msgid "Show Agents"
 msgstr "Показать панель агентов"
 
@@ -14282,6 +14324,9 @@ msgstr "Чтобы продолжить, синхронизируйте вмес
 
 msgid "Sync these branches"
 msgstr "Синхронизировать эти ветки"
+
+msgid "Sync tries again on its own, so there's nothing to do."
+msgstr "Синхронизация повторяет попытки автоматически, поэтому ничего делать не нужно."
 
 msgid "Sync was paused when its Git data was removed. Resume to sync the folder as it is now. Edits you made here are merged in."
 msgstr "Синхронизация была приостановлена, когда удалили данные Git. Возобновите её, чтобы синхронизировать папку в текущем виде. Правки, сделанные здесь, будут объединены."
@@ -16194,6 +16239,9 @@ msgstr "Этот компьютер"
 msgid "This permanently deletes {folder} and any identical copies in other AI tool folders."
 msgstr "{folder} и все идентичные копии в папках других инструментов ИИ будут удалены без возможности восстановления."
 
+msgid "This permanently deletes OpenKnowledge's copy of the file from this computer and takes it out of the pages you added it to."
+msgstr "Копия файла, которую хранит OpenKnowledge, будет безвозвратно удалена с этого компьютера, а сам файл будет убран со страниц, на которые вы его добавили."
+
 msgid "This permanently deletes this brain's history, comments and trash. Existing backups are kept."
 msgstr "История, комментарии и содержимое корзины этого мозга будут удалены навсегда. Существующие резервные копии сохранятся."
 
@@ -16869,6 +16917,9 @@ msgstr "Повторить попытку выхода"
 
 msgid "Trying again"
 msgstr "Повторная попытка"
+
+msgid "Trying again could duplicate the document or overwrite changes. Compare your file with the brain in the app, where the document may be at another path, before you change either copy."
+msgstr "Повторная попытка может создать копию документа или перезаписать изменения. Прежде чем менять какую-либо копию, сравните свой файл с мозгом в приложении, где документ может находиться по другому пути."
 
 msgid "Trying again now"
 msgstr "Повторяем попытку"
@@ -18539,6 +18590,9 @@ msgstr "Не удалось сохранить изменения на этом 
 
 msgid "Your edits could not be saved on this device. Try again before closing this window, or your unsaved edits will be lost."
 msgstr "Не удалось сохранить изменения на этом устройстве. Повторите попытку, прежде чем закрывать окно, иначе несохранённые изменения будут потеряны."
+
+msgid "Your file is unchanged. Check again looks in the cloud first and uploads only if that can't duplicate the document or overwrite changes."
+msgstr "Ваш файл не изменён. «Проверить снова» сначала проверяет облако и загружает файл, только если это не может создать копию документа или перезаписать изменения."
 
 msgid "Your file is unchanged. Compare it with the cloud copy before you decide what to keep."
 msgstr "Ваш файл не изменён. Сравните его с копией в облаке, прежде чем решить, что оставить."

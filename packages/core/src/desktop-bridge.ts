@@ -530,7 +530,7 @@ export const CLOUD_FOLDER_STUCK_NEXT_STEP = {
   'cloud-rejected': 'see-details-or-report',
   unreachable: 'see-details-or-report',
   internal: 'see-details-or-report',
-  'too-large': 'shrink',
+  'too-large': 'shrink-or-move-out',
   'unsupported-file': 'keep-out-of-folder',
   'name-refused': 'rename',
   'reserved-path': 'move-to-other-folder',
@@ -637,6 +637,21 @@ export function cloudFolderNewAttachmentRejected(
 export function cloudFolderStuckStopped(doc: CloudFolderStuckClassInput): boolean {
   const lifecycle = doc.recovery?.lifecycle;
   return doc.owner === 'system' && (lifecycle === 'exhausted' || lifecycle === 'blocked');
+}
+
+export function cloudFolderStuckRecheckable(
+  doc: Pick<CloudFolderStuckDoc, 'owner'> & {
+    readonly recovery?: Pick<
+      CloudFolderRecoveryState,
+      'lifecycle' | 'localCopy' | 'unsentLocalChange'
+    >;
+  },
+): boolean {
+  return (
+    cloudFolderStuckStopped(doc) &&
+    doc.recovery?.localCopy === 'present' &&
+    doc.recovery.unsentLocalChange !== 'deletion'
+  );
 }
 
 export type CloudFolderStuckStanding = 'needs-you' | 'stays-local' | 'retrying' | 'stopped';
@@ -1916,6 +1931,10 @@ export type CloudFolderCommandResult =
       readonly message: string;
       readonly limitBytes?: number;
     };
+
+export type CloudFolderUploadRecheckOutcome =
+  | { readonly ok: true; readonly result: CloudFolderUploadRecheckResult }
+  | Extract<CloudFolderCommandResult, { ok: false }>;
 
 export type CloudFolderBindFailureReason =
   | 'cancelled'
@@ -3684,6 +3703,10 @@ export interface OkDesktopBridge {
       projectUrl: string;
       documentPath: string;
     }): Promise<CloudFolderCommandResult>;
+    recheckFolderUpload(input: {
+      projectUrl: string;
+      relPath: string;
+    }): Promise<CloudFolderUploadRecheckOutcome>;
     repairFolderDoc(input: {
       projectUrl: string;
       documentPath: string;

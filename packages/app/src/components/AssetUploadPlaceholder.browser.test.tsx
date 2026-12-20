@@ -6,7 +6,6 @@ import { cleanup, screen, within } from '@testing-library/react';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { TooltipProvider as BaseTooltipProvider } from '@/components/ui/base-tooltip';
-import { daemonFileActions } from '@/lib/daemon-upload-actions';
 import { installDesktopCloudHost } from '@/lib/desktop-cloud-host.test-helper';
 import { fileStatus } from '@/lib/file-status';
 import { exposedAccessibilityNodes } from '@/test-utils/chromium-accessibility.test-helper';
@@ -190,16 +189,15 @@ test.each([
     <AssetUploadPlaceholder fileName="photo.png" view={failed('folder', 'unsupported-file')} />,
   );
   const buttons = screen.getAllByRole('button');
-  expect(buttons.map((button) => button.textContent)).toEqual(['Remove', label, 'Try again']);
+  expect(buttons.map((button) => button.textContent)).toEqual([label, 'Try again']);
   expect(buttons.map((button) => button.getAttribute('data-variant'))).toEqual([
-    'ghost',
     'ghost',
     'outline',
   ]);
-  expect(buttons[1]).toHaveAccessibleName(`${label}: photo.png`);
-  expect(buttons[1].querySelector('svg.lucide-arrow-up-right')).toBeVisible();
-  expect(buttons[2]).toHaveAccessibleName('Try again: photo.png');
-  expect(buttons[2].querySelector('svg.lucide-rotate-cw')).toBeVisible();
+  expect(buttons[0]).toHaveAccessibleName(`${label}: photo.png`);
+  expect(buttons[0].querySelector('svg.lucide-arrow-up-right')).toBeVisible();
+  expect(buttons[1]).toHaveAccessibleName('Try again: photo.png');
+  expect(buttons[1].querySelector('svg.lucide-rotate-cw')).toBeVisible();
   const card = renderWithI18n(
     <FileStatusCard fileName="photo.png" state={failed('folder', 'unsupported-file')} />,
   );
@@ -209,6 +207,29 @@ test.each([
       .map((button) => button.getAttribute('aria-label') ?? button.textContent),
   ).toEqual([label, 'Try again']);
 });
+
+test.each([
+  ['folder', ['Show in folder'], ['Show in folder']],
+  ['staging', ['Remove'], []],
+] as const)(
+  'a %s file over the upload limit offers no Try again, which would send the same file',
+  (root, placeholderActions, cardActions) => {
+    renderWithI18n(
+      <AssetUploadPlaceholder fileName="photo.png" view={failed(root, 'too-large')} />,
+    );
+    expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual(
+      placeholderActions,
+    );
+    const card = renderWithI18n(
+      <FileStatusCard fileName="photo.png" state={failed(root, 'too-large')} />,
+    );
+    expect(
+      within(card.container)
+        .queryAllByRole('button')
+        .map((button) => button.textContent),
+    ).toEqual(cardActions);
+  },
+);
 
 test.each([
   ['unsupported-file', 'Try again'],
@@ -285,15 +306,5 @@ test.each([
       expect(card.container.textContent).not.toMatch(/edit|report/i);
       expect(description).toBeNull();
     } else expect(description?.textContent).toMatch(sentence);
-  },
-);
-
-test.for([
-  [false, ['retry', 'remove', 'reveal']],
-  [true, ['retry', 'reveal']],
-] as const)(
-  'a rejected folder file offers Remove only when no cloud copy is kept (kept %s)',
-  ([cloudCopyKept, actions]) => {
-    expect(daemonFileActions('folder', 'cloud-rejected', cloudCopyKept)).toEqual(actions);
   },
 );

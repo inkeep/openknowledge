@@ -16,6 +16,13 @@ import { isPauseReason, pauseReasonLabel } from './folder-pause';
 
 const NOTICE_ROW_LIMIT = 20;
 
+export function dismissedFiles(
+  state: CloudFolderState | null | undefined,
+  dismissed: ReadonlySet<string>,
+): CloudFolderState['stuck'] {
+  return state?.stuck.filter((doc) => dismissed.has(doc.incidentId)) ?? [];
+}
+
 export function withoutDismissed(
   state: CloudFolderState,
   dismissed: ReadonlySet<string>,

@@ -301,6 +301,7 @@ export const SETTINGS_SEARCH_ENTRIES = {
   },
   'folderSync.stuckFiles': {
     label: msg`Files that are not syncing`,
+    keywords: [msg`Dismissed`, msg`Show again`],
   },
   'folderSync.notices': { label: msg`Folder sync notices` },
   'folderSync.dangerZone': {

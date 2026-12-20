@@ -1,7 +1,7 @@
 import { carriedHoldDetail } from '@inkeep/openknowledge-core/desktop-bridge';
 import { beforeAll, describe, expect, test } from 'vitest';
 import { i18n } from '@/lib/i18n';
-import { assetHoldReasonCopy, cloudFolderStuckRowCopy } from './cloud-folder-stuck-copy';
+import { assetHoldReasonCopy, cloudFolderStuckDocCopy } from './cloud-folder-stuck-copy';
 
 beforeAll(() => {
   i18n.activate('en');
@@ -10,7 +10,9 @@ beforeAll(() => {
 describe('cloud folder growth-limit copy', () => {
   test('a JSON document is described as a document rather than a page', () => {
     expect(
-      cloudFolderStuckRowCopy({
+      cloudFolderStuckDocCopy({
+        owner: 'user',
+        attempts: 1,
         relPath: 'config/data.json',
         reason: 'page-too-large',
         shape: null,
@@ -26,12 +28,41 @@ describe('cloud folder growth-limit copy', () => {
   });
 });
 
+describe('cloud folder upload-limit copy', () => {
+  const oversized = {
+    owner: 'user',
+    attempts: 1,
+    relPath: 'Recordings/review/walkthrough.mp4',
+    reason: 'too-large',
+    shape: null,
+    detail: null,
+  } as const;
+
+  test('a file over the upload limit names the limit, says it syncs once smaller and how to keep it local', () => {
+    expect(cloudFolderStuckDocCopy({ ...oversized, limitBytes: 100 * 1024 * 1024 })).toEqual({
+      reason: 'walkthrough.mp4 is larger than the 100 MiB upload limit.',
+      nextStep:
+        'Make it 100 MiB or smaller and it syncs on its own. To keep it only on this computer, move it out of the synced folder. Moving it out also deletes any copy already in the cloud.',
+    });
+  });
+
+  test('a file over a limit the host did not name still says how to recover', () => {
+    expect(cloudFolderStuckDocCopy(oversized)).toEqual({
+      reason: 'This file is too large to upload',
+      nextStep:
+        'Make it smaller and it syncs on its own. To keep it only on this computer, move it out of the synced folder. Moving it out also deletes any copy already in the cloud.',
+    });
+  });
+});
+
 describe('cloud folder name-refused copy', () => {
   const folder = 'Résumés'.normalize('NFD');
 
   test('a page refused in a folder whose name has decomposed accents is told the refused name may be the folder’s', () => {
     expect(
-      cloudFolderStuckRowCopy({
+      cloudFolderStuckDocCopy({
+        owner: 'user',
+        attempts: 1,
         relPath: `${folder}/notes.md`,
         reason: 'name-refused',
         shape: null,
@@ -46,7 +77,9 @@ describe('cloud folder name-refused copy', () => {
 
   test('an attachment hold in a folder whose name has decomposed accents keeps the general copy', () => {
     expect(
-      cloudFolderStuckRowCopy({
+      cloudFolderStuckDocCopy({
+        owner: 'user',
+        attempts: 1,
         relPath: `${folder}/CON.png`,
         reason: 'name-refused',
         shape: null,
@@ -64,7 +97,9 @@ describe('cloud folder hold carried over from the move', () => {
     'a %s hold carried over from the move names its cause and says it has been on hold since the move',
     (shape) => {
       expect(
-        cloudFolderStuckRowCopy({
+        cloudFolderStuckDocCopy({
+          owner: 'user',
+          attempts: 1,
           relPath: 'notes/plan.md',
           reason: 'conflict',
           shape,
@@ -80,7 +115,9 @@ describe('cloud folder hold carried over from the move', () => {
 
   test('an ordinary conflict keeps its own copy', () => {
     expect(
-      cloudFolderStuckRowCopy({
+      cloudFolderStuckDocCopy({
+        owner: 'user',
+        attempts: 1,
         relPath: 'notes/plan.md',
         reason: 'conflict',
         shape: 'both-modified',

@@ -530,6 +530,9 @@ msgstr "{count, plural, one {# comment here} other {# comments here}}"
 msgid "{count, plural, one {# file from this account hasn't finished uploading.} other {# files from this account haven't finished uploading.}}"
 msgstr "{count, plural, one {# file from this account hasn't finished uploading.} other {# files from this account haven't finished uploading.}}"
 
+msgid "{count, plural, one {# file not synced} other {# files not synced}}"
+msgstr "{count, plural, one {# file not synced} other {# files not synced}}"
+
 msgid "{count, plural, one {# image attached} other {# images attached}}"
 msgstr "{count, plural, one {# image attached} other {# images attached}}"
 
@@ -992,6 +995,9 @@ msgstr "{missingName} (not found)"
 msgid "{model} · default"
 msgstr "{model} · default"
 
+msgid "{more, plural, one {And # more file} other {And # more files}}"
+msgstr "{more, plural, one {And # more file} other {And # more files}}"
+
 msgid "{name} ({agentName})"
 msgstr "{name} ({agentName})"
 
@@ -1061,6 +1067,9 @@ msgstr "{name} is no longer in this brain."
 msgid "{name} is no longer in this workspace."
 msgstr "{name} is no longer in this workspace."
 
+msgid "{name} is no longer stopped, so there was nothing to check"
+msgstr "{name} is no longer stopped, so there was nothing to check"
+
 msgid "{name} is not used by this component. To use it, pick it in Properties once it is listed there."
 msgstr "{name} is not used by this component. To use it, pick it in Properties once it is listed there."
 
@@ -1087,6 +1096,9 @@ msgstr "{name} is over its document storage limit."
 
 msgid "{name} is over its storage limits."
 msgstr "{name} is over its storage limits."
+
+msgid "{name} is synced"
+msgstr "{name} is synced"
 
 msgid "{name} looks busy."
 msgstr "{name} looks busy."
@@ -2937,6 +2949,9 @@ msgstr "Automatic retries stopped. This file is no longer in the folder, but its
 msgid "Automatic retries stopped. This file isn't in the folder on this device. Report the problem if it should be here."
 msgstr "Automatic retries stopped. This file isn't in the folder on this device. Report the problem if it should be here."
 
+msgid "Automatic retries stopped. Your file is kept. Choose Check again to try once more safely, or edit the file."
+msgstr "Automatic retries stopped. Your file is kept. Choose Check again to try once more safely, or edit the file."
+
 msgid "Automatic retries stopped. Your file is kept. Edit it to try again, or report the problem."
 msgstr "Automatic retries stopped. Your file is kept. Edit it to try again, or report the problem."
 
@@ -3558,6 +3573,9 @@ msgstr "Checking source"
 
 msgid "Checking that {checkingCli} is on this computer before sending your prompt from Home."
 msgstr "Checking that {checkingCli} is on this computer before sending your prompt from Home."
+
+msgid "Checking the cloud…"
+msgstr "Checking the cloud…"
 
 msgid "Checking the folder"
 msgstr "Checking the folder"
@@ -5699,6 +5717,9 @@ msgstr "Dismiss only removes this copy from this device."
 msgid "Dismiss the notice about unsaved edits"
 msgstr "Dismiss the notice about unsaved edits"
 
+msgid "Dismissed"
+msgstr "Dismissed"
+
 msgid "Display text"
 msgstr "Display text"
 
@@ -6699,6 +6720,9 @@ msgstr "Files that aren't valid UTF-8"
 msgid "Files that changed while OpenKnowledge was writing them"
 msgstr "Files that changed while OpenKnowledge was writing them"
 
+msgid "Files that need attention"
+msgstr "Files that need attention"
+
 msgid "Files that still need attention"
 msgstr "Files that still need attention"
 
@@ -6906,6 +6930,9 @@ msgstr "Folder sync is stopping. Try again in a moment."
 
 msgid "Folder sync isn't paused anymore. Choose again to resolve this conflict now."
 msgstr "Folder sync isn't paused anymore. Choose again to resolve this conflict now."
+
+msgid "Folder sync isn't ready to check this file. Try again in a moment."
+msgstr "Folder sync isn't ready to check this file. Try again in a moment."
 
 msgid "Folder sync needs a branch checked out. Check out <0/> and sync resumes on its own."
 msgstr "Folder sync needs a branch checked out. Check out <0/> and sync resumes on its own."
@@ -8676,6 +8703,12 @@ msgstr "Make {names} Owners of {brainName}?"
 
 msgid "Make Admin"
 msgstr "Make Admin"
+
+msgid "Make it {limit} or smaller and it syncs on its own. To keep it only on this computer, move it out of the synced folder. Moving it out also deletes any copy already in the cloud."
+msgstr "Make it {limit} or smaller and it syncs on its own. To keep it only on this computer, move it out of the synced folder. Moving it out also deletes any copy already in the cloud."
+
+msgid "Make it smaller and it syncs on its own. To keep it only on this computer, move it out of the synced folder. Moving it out also deletes any copy already in the cloud."
+msgstr "Make it smaller and it syncs on its own. To keep it only on this computer, move it out of the synced folder. Moving it out also deletes any copy already in the cloud."
 
 msgid "Make Member"
 msgstr "Make Member"
@@ -10698,6 +10731,9 @@ msgstr "OpenKnowledge couldn't check folder sync for this brain, so it can't be 
 msgid "OpenKnowledge couldn't confirm that the cloud can sync this folder safely. Folder sync checks again on its own."
 msgstr "OpenKnowledge couldn't confirm that the cloud can sync this folder safely. Folder sync checks again on its own."
 
+msgid "OpenKnowledge couldn't confirm this is the file it saved, so it wasn't removed."
+msgstr "OpenKnowledge couldn't confirm this is the file it saved, so it wasn't removed."
+
 msgid "OpenKnowledge couldn’t confirm whether the folder was removed. Check its location and the {trash} before trying again."
 msgstr "OpenKnowledge couldn’t confirm whether the folder was removed. Check its location and the {trash} before trying again."
 
@@ -12005,6 +12041,9 @@ msgstr "Remove {name} from {workspaceName}?"
 msgid "Remove {name} from recent brains"
 msgstr "Remove {name} from recent brains"
 
+msgid "Remove {name} from this computer?"
+msgstr "Remove {name} from this computer?"
+
 msgid "Remove {name}?"
 msgstr "Remove {name}?"
 
@@ -13229,6 +13268,9 @@ msgstr "Show {hidden} more"
 msgid "Show {hiddenCount} more"
 msgstr "Show {hiddenCount} more"
 
+msgid "Show again"
+msgstr "Show again"
+
 msgid "Show Agents"
 msgstr "Show Agents"
 
@@ -14280,6 +14322,9 @@ msgstr "Sync the checked-out branch instead to resume"
 
 msgid "Sync these branches"
 msgstr "Sync these branches"
+
+msgid "Sync tries again on its own, so there's nothing to do."
+msgstr "Sync tries again on its own, so there's nothing to do."
 
 msgid "Sync was paused when its Git data was removed. Resume to sync the folder as it is now. Edits you made here are merged in."
 msgstr "Sync was paused when its Git data was removed. Resume to sync the folder as it is now. Edits you made here are merged in."
@@ -16192,6 +16237,9 @@ msgstr "This PC"
 msgid "This permanently deletes {folder} and any identical copies in other AI tool folders."
 msgstr "This permanently deletes {folder} and any identical copies in other AI tool folders."
 
+msgid "This permanently deletes OpenKnowledge's copy of the file from this computer and takes it out of the pages you added it to."
+msgstr "This permanently deletes OpenKnowledge's copy of the file from this computer and takes it out of the pages you added it to."
+
 msgid "This permanently deletes this brain's history, comments and trash. Existing backups are kept."
 msgstr "This permanently deletes this brain's history, comments and trash. Existing backups are kept."
 
@@ -16867,6 +16915,9 @@ msgstr "Try quitting again"
 
 msgid "Trying again"
 msgstr "Trying again"
+
+msgid "Trying again could duplicate the document or overwrite changes. Compare your file with the brain in the app, where the document may be at another path, before you change either copy."
+msgstr "Trying again could duplicate the document or overwrite changes. Compare your file with the brain in the app, where the document may be at another path, before you change either copy."
 
 msgid "Trying again now"
 msgstr "Trying again now"
@@ -18537,6 +18588,9 @@ msgstr "Your edits could not be saved on this device. Keep this tab open and try
 
 msgid "Your edits could not be saved on this device. Try again before closing this window, or your unsaved edits will be lost."
 msgstr "Your edits could not be saved on this device. Try again before closing this window, or your unsaved edits will be lost."
+
+msgid "Your file is unchanged. Check again looks in the cloud first and uploads only if that can't duplicate the document or overwrite changes."
+msgstr "Your file is unchanged. Check again looks in the cloud first and uploads only if that can't duplicate the document or overwrite changes."
 
 msgid "Your file is unchanged. Compare it with the cloud copy before you decide what to keep."
 msgstr "Your file is unchanged. Compare it with the cloud copy before you decide what to keep."

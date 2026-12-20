@@ -530,6 +530,9 @@ msgstr "{count, plural, one {# comentario aquí} many {# de comentarios aquí} o
 msgid "{count, plural, one {# file from this account hasn't finished uploading.} other {# files from this account haven't finished uploading.}}"
 msgstr "{count, plural, one {# archivo de esta cuenta no ha terminado de subirse.} many {# archivos de esta cuenta no han terminado de subirse.} other {# archivos de esta cuenta no han terminado de subirse.}}"
 
+msgid "{count, plural, one {# file not synced} other {# files not synced}}"
+msgstr "{count, plural, one {# archivo sin sincronizar} many {# archivos sin sincronizar} other {# archivos sin sincronizar}}"
+
 msgid "{count, plural, one {# image attached} other {# images attached}}"
 msgstr "{count, plural, one {# imagen adjunta} many {# imágenes adjuntas} other {# imágenes adjuntas}}"
 
@@ -992,6 +995,9 @@ msgstr "{missingName} (no encontrado)"
 msgid "{model} · default"
 msgstr "{model} · predeterminado"
 
+msgid "{more, plural, one {And # more file} other {And # more files}}"
+msgstr "{more, plural, one {Y # archivo más} many {Y # archivos más} other {Y # archivos más}}"
+
 msgid "{name} ({agentName})"
 msgstr "{name} ({agentName})"
 
@@ -1061,6 +1067,9 @@ msgstr "{name} ya no está en este cerebro."
 msgid "{name} is no longer in this workspace."
 msgstr "{name} ya no está en este espacio de trabajo."
 
+msgid "{name} is no longer stopped, so there was nothing to check"
+msgstr "{name} ya no está detenido, así que no había nada que comprobar"
+
 msgid "{name} is not used by this component. To use it, pick it in Properties once it is listed there."
 msgstr "Este componente no usa {name}. Para usarlo, elígelo en Propiedades cuando aparezca allí."
 
@@ -1087,6 +1096,9 @@ msgstr "{name} supera su límite de almacenamiento de documentos."
 
 msgid "{name} is over its storage limits."
 msgstr "{name} supera sus límites de almacenamiento."
+
+msgid "{name} is synced"
+msgstr "{name} está sincronizado"
 
 msgid "{name} looks busy."
 msgstr "{name} tiene mucho que hacer."
@@ -2937,6 +2949,9 @@ msgstr "Se detuvieron los reintentos automáticos. Este archivo ya no está en l
 msgid "Automatic retries stopped. This file isn't in the folder on this device. Report the problem if it should be here."
 msgstr "Se detuvieron los reintentos automáticos. Este archivo no está en la carpeta de este dispositivo. Informa del problema si debería estar aquí."
 
+msgid "Automatic retries stopped. Your file is kept. Choose Check again to try once more safely, or edit the file."
+msgstr "Se detuvieron los reintentos automáticos. Tu archivo se conserva. Elige Volver a comprobar para intentarlo una vez más de forma segura, o edita el archivo."
+
 msgid "Automatic retries stopped. Your file is kept. Edit it to try again, or report the problem."
 msgstr "Se detuvieron los reintentos automáticos. Tu archivo se conserva. Edítalo para intentarlo de nuevo o informa del problema."
 
@@ -3558,6 +3573,9 @@ msgstr "Comprobando el origen"
 
 msgid "Checking that {checkingCli} is on this computer before sending your prompt from Home."
 msgstr "Comprobando que {checkingCli} está en este equipo antes de enviar tu prompt desde Inicio."
+
+msgid "Checking the cloud…"
+msgstr "Comprobando la nube…"
 
 msgid "Checking the folder"
 msgstr "Comprobando la carpeta"
@@ -5699,6 +5717,9 @@ msgstr "Descartar solo quita esta copia de este dispositivo."
 msgid "Dismiss the notice about unsaved edits"
 msgstr "Descartar el aviso sobre las ediciones sin guardar"
 
+msgid "Dismissed"
+msgstr "Descartados"
+
 msgid "Display text"
 msgstr "Texto mostrado"
 
@@ -6699,6 +6720,9 @@ msgstr "Archivos que no son UTF-8 válido"
 msgid "Files that changed while OpenKnowledge was writing them"
 msgstr "Archivos que cambiaron mientras OpenKnowledge los escribía"
 
+msgid "Files that need attention"
+msgstr "Archivos que requieren atención"
+
 msgid "Files that still need attention"
 msgstr "Archivos que todavía requieren atención"
 
@@ -6906,6 +6930,9 @@ msgstr "La sincronización de carpeta se está deteniendo. Vuelve a intentarlo e
 
 msgid "Folder sync isn't paused anymore. Choose again to resolve this conflict now."
 msgstr "La sincronización de carpeta ya no está en pausa. Vuelve a elegir para resolver este conflicto ahora."
+
+msgid "Folder sync isn't ready to check this file. Try again in a moment."
+msgstr "La sincronización de carpeta aún no puede comprobar este archivo. Vuelve a intentarlo en un momento."
 
 msgid "Folder sync needs a branch checked out. Check out <0/> and sync resumes on its own."
 msgstr "La sincronización de carpeta necesita una rama extraída. Extrae <0/> y la sincronización se reanudará sola."
@@ -8676,6 +8703,12 @@ msgstr "¿Hacer a {names} Propietarios de {brainName}?"
 
 msgid "Make Admin"
 msgstr "Hacer Administrador"
+
+msgid "Make it {limit} or smaller and it syncs on its own. To keep it only on this computer, move it out of the synced folder. Moving it out also deletes any copy already in the cloud."
+msgstr "Reduce su tamaño a {limit} o menos y se sincronizará automáticamente. Para conservarlo solo en este equipo, sácalo de la carpeta sincronizada. Al sacarlo también se elimina cualquier copia que ya esté en la nube."
+
+msgid "Make it smaller and it syncs on its own. To keep it only on this computer, move it out of the synced folder. Moving it out also deletes any copy already in the cloud."
+msgstr "Reduce su tamaño y se sincronizará automáticamente. Para conservarlo solo en este equipo, sácalo de la carpeta sincronizada. Al sacarlo también se elimina cualquier copia que ya esté en la nube."
 
 msgid "Make Member"
 msgstr "Hacer Miembro"
@@ -10698,6 +10731,9 @@ msgstr "OpenKnowledge no pudo comprobar la sincronización de carpeta de este ce
 msgid "OpenKnowledge couldn't confirm that the cloud can sync this folder safely. Folder sync checks again on its own."
 msgstr "OpenKnowledge no pudo confirmar que la nube pueda sincronizar esta carpeta de forma segura. La sincronización de carpeta vuelve a comprobarlo por sí sola."
 
+msgid "OpenKnowledge couldn't confirm this is the file it saved, so it wasn't removed."
+msgstr "OpenKnowledge no pudo confirmar que este es el archivo que guardó, así que no se quitó."
+
 msgid "OpenKnowledge couldn’t confirm whether the folder was removed. Check its location and the {trash} before trying again."
 msgstr "OpenKnowledge no pudo confirmar si se quitó la carpeta. Comprueba su ubicación y la {trash} antes de volver a intentarlo."
 
@@ -12005,6 +12041,9 @@ msgstr "¿Quitar a {name} de {workspaceName}?"
 msgid "Remove {name} from recent brains"
 msgstr "Quitar {name} de los cerebros recientes"
 
+msgid "Remove {name} from this computer?"
+msgstr "¿Quitar {name} de este equipo?"
+
 msgid "Remove {name}?"
 msgstr "¿Quitar a {name}?"
 
@@ -13229,6 +13268,9 @@ msgstr "Mostrar {hidden} más"
 msgid "Show {hiddenCount} more"
 msgstr "Mostrar {hiddenCount} más"
 
+msgid "Show again"
+msgstr "Mostrar de nuevo"
+
 msgid "Show Agents"
 msgstr "Mostrar Agentes"
 
@@ -14280,6 +14322,9 @@ msgstr "Sincroniza la rama extraída en su lugar para reanudar"
 
 msgid "Sync these branches"
 msgstr "Sincronizar estas ramas"
+
+msgid "Sync tries again on its own, so there's nothing to do."
+msgstr "La sincronización vuelve a intentarlo automáticamente, así que no tienes que hacer nada."
 
 msgid "Sync was paused when its Git data was removed. Resume to sync the folder as it is now. Edits you made here are merged in."
 msgstr "La sincronización se pausó cuando se eliminaron los datos de Git. Reanúdala para sincronizar la carpeta tal como está ahora. Las ediciones que hiciste aquí se combinan."
@@ -16192,6 +16237,9 @@ msgstr "Este equipo"
 msgid "This permanently deletes {folder} and any identical copies in other AI tool folders."
 msgstr "Esto elimina de forma permanente {folder} y cualquier copia idéntica en otras carpetas de herramientas de IA."
 
+msgid "This permanently deletes OpenKnowledge's copy of the file from this computer and takes it out of the pages you added it to."
+msgstr "Esto elimina de forma permanente de este equipo la copia del archivo que guarda OpenKnowledge y quita el archivo de las páginas donde lo añadiste."
+
 msgid "This permanently deletes this brain's history, comments and trash. Existing backups are kept."
 msgstr "Se eliminarán permanentemente el historial, los comentarios y el contenido de la papelera de este cerebro. Se conservarán las copias de seguridad existentes."
 
@@ -16867,6 +16915,9 @@ msgstr "Volver a intentar salir"
 
 msgid "Trying again"
 msgstr "Intentándolo de nuevo"
+
+msgid "Trying again could duplicate the document or overwrite changes. Compare your file with the brain in the app, where the document may be at another path, before you change either copy."
+msgstr "Volver a intentarlo podría duplicar el documento o sobrescribir cambios. Compara tu archivo con el cerebro en la aplicación, donde el documento puede estar en otra ruta, antes de cambiar cualquiera de las dos copias."
 
 msgid "Trying again now"
 msgstr "Intentándolo de nuevo ahora"
@@ -18537,6 +18588,9 @@ msgstr "No se pudieron guardar tus cambios en este dispositivo. Mantén esta pes
 
 msgid "Your edits could not be saved on this device. Try again before closing this window, or your unsaved edits will be lost."
 msgstr "No se pudieron guardar tus cambios en este dispositivo. Inténtalo de nuevo antes de cerrar esta ventana o perderás los cambios sin guardar."
+
+msgid "Your file is unchanged. Check again looks in the cloud first and uploads only if that can't duplicate the document or overwrite changes."
+msgstr "Tu archivo no ha cambiado. Volver a comprobar busca primero en la nube y solo lo sube si eso no puede duplicar el documento ni sobrescribir cambios."
 
 msgid "Your file is unchanged. Compare it with the cloud copy before you decide what to keep."
 msgstr "Tu archivo no ha cambiado. Compáralo con la copia en la nube antes de decidir qué conservar."

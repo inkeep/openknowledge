@@ -28,11 +28,17 @@ import {
   stuckDoc,
   uninstallDesktop,
 } from '@/components/CloudFolderBadge.test-helper';
+import { BaseToaster } from '@/components/ui/base-toast';
 import { currentRoute, subscribeRoute } from '@/lib/app-route';
-import { dismissedCloudFolderIncidents } from '@/lib/cloud-folder-dismissals';
+import { getBrainScope, switchBrainScope } from '@/lib/brain-scope';
+import {
+  dismissCloudFolderIncident,
+  dismissedCloudFolderIncidents,
+} from '@/lib/cloud-folder-dismissals';
 import { getCloudFolderState } from '@/lib/cloud-folder-state';
 import { takeReportBugPrefill } from '@/lib/report-bug-prefill';
-import { toast } from '@/lib/toast';
+import { hasActiveNotices, toast } from '@/lib/toast';
+import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 
 const shownNotices = vi.hoisted(() => [] as import('@/lib/toast').Notice[]);
 
@@ -147,6 +153,9 @@ describe('Folder sync settings: files that are not syncing', () => {
     renderFolderSync();
 
     expect((await screen.findByTestId('cloud-folder-stuck-reason')).textContent).toBe('Retrying');
+    expect(screen.getByTestId('cloud-folder-stuck-next-step').textContent).toBe(
+      "Sync tries again on its own, so there's nothing to do.",
+    );
     expect(screen.queryByTestId('cloud-folder-stuck-repair')).toBeNull();
     expect(screen.queryByTestId('cloud-folder-stuck-retry')).toBeNull();
   });
@@ -442,7 +451,7 @@ describe('Folder sync settings: files that are not syncing', () => {
       .getAllByRole('button')
       .map((button) => button.textContent);
 
-  test('an oversized file names the limit the cloud advertised, says what to do, and offers Retry, Show in folder and Dismiss', async () => {
+  test('an oversized file names the limit the cloud advertised, says it syncs once smaller or can move out of the folder, and offers no Retry', async () => {
     const bridge = installDesktop(
       folderState({
         phase: 'needs-attention',
@@ -465,11 +474,48 @@ describe('Folder sync settings: files that are not syncing', () => {
       'huge.mov is larger than the 5 GiB upload limit.',
     );
     expect(within(row).getByTestId('cloud-folder-stuck-next-step').textContent).toBe(
-      'Make the file smaller to sync it.',
+      'Make it 5 GiB or smaller and it syncs on its own. To keep it only on this computer, move it out of the synced folder. Moving it out also deletes any copy already in the cloud.',
     );
-    expect(rowButtons(row)).toEqual(['Retry', 'Show in folder', 'Dismiss']);
+    expect(rowButtons(row)).toEqual(['Show in folder', 'Dismiss']);
     await userEvent.click(within(row).getByTestId('cloud-folder-stuck-reveal'));
     expect(bridge.revealAsset).toHaveBeenCalledWith({ relPath: 'media/huge.mov' });
+  });
+
+  test('an oversized file held in the upload queue offers Show in folder and Dismiss but no Retry', async () => {
+    const relPath = 'media/huge.mov';
+    const bridge = installDesktop(
+      folderState({
+        phase: 'needs-attention',
+        stuck: [
+          stuckDoc({
+            reason: 'too-large',
+            shape: null,
+            documentPath: relPath,
+            relPath,
+            limitBytes: 100 * 1024 ** 2,
+          }),
+        ],
+      }),
+      {
+        assetStatuses: [
+          {
+            kind: 'status',
+            relPath,
+            root: 'folder',
+            status: { kind: 'held', reason: 'too-large' },
+          },
+        ],
+      },
+    );
+    renderFolderSync();
+
+    const row = await screen.findByTestId('cloud-folder-stuck-row');
+    await waitFor(() => expect(row.dataset.attention).toBe('true'));
+    expect(within(row).getByTestId('cloud-folder-stuck-next-step').textContent).toBe(
+      'Make it 100 MiB or smaller and it syncs on its own. To keep it only on this computer, move it out of the synced folder. Moving it out also deletes any copy already in the cloud.',
+    );
+    expect(rowButtons(row)).toEqual(['Show in folder', 'Dismiss']);
+    expect(bridge.retryFolderDoc).not.toHaveBeenCalled();
   });
 
   test('a page over the page line names the line, says how to recover, and Keep as read-only file asks the host to keep it as a file', async () => {
@@ -665,7 +711,10 @@ describe('Folder sync settings: files that are not syncing', () => {
     expect(within(row).getByTestId('cloud-folder-stuck-reason').textContent).toBe(
       'This file is too large to upload',
     );
-    expect(rowButtons(row)).toEqual(['Retry', 'Show in folder', 'Dismiss']);
+    expect(within(row).getByTestId('cloud-folder-stuck-next-step').textContent).toBe(
+      'Make it smaller and it syncs on its own. To keep it only on this computer, move it out of the synced folder. Moving it out also deletes any copy already in the cloud.',
+    );
+    expect(rowButtons(row)).toEqual(['Show in folder', 'Dismiss']);
   });
 
   test('a name-clash row that names the clashing file says which file it clashes with and what to do next', async () => {
@@ -776,7 +825,37 @@ describe('Folder sync settings: files that are not syncing', () => {
 
     const path = await screen.findByTestId('cloud-folder-stuck-path');
     expect(path.textContent).toBe('invoices/report\\u202efdp.exe');
-    expect(path.getAttribute('title')).toBe('invoices/report\\u202efdp.exe');
+  });
+
+  test('a long path wraps so the whole file name stays on screen, with the folder shown before it', async () => {
+    const { innerWidth, innerHeight } = window;
+    onTestFinished(() => page.viewport(innerWidth, innerHeight));
+    await page.viewport(480, 800);
+    const relPath =
+      'Recordings/2026-12 review/session two/walkthrough-final-cut-with-captions-and-chapter-markers.mp4';
+    installDesktop(
+      folderState({
+        phase: 'needs-attention',
+        stuck: [stuckDoc({ reason: 'symlink', shape: null, documentPath: relPath, relPath })],
+      }),
+    );
+    renderFolderSync();
+
+    const row = await screen.findByTestId('cloud-folder-stuck-row');
+    const path = within(row).getByTestId('cloud-folder-stuck-path');
+    expect(path.textContent).toBe(relPath);
+    expect(path.scrollWidth).toBeLessThanOrEqual(path.clientWidth);
+    const name = within(path).getByText(
+      'walkthrough-final-cut-with-captions-and-chapter-markers.mp4',
+    );
+    expect(name).toBeVisible();
+    const box = row.getBoundingClientRect();
+    for (const glyphs of name.getClientRects()) {
+      expect(glyphs.width).toBeGreaterThan(0);
+      expect(glyphs.left).toBeGreaterThanOrEqual(box.left);
+      expect(glyphs.right).toBeLessThanOrEqual(box.right);
+    }
+    expect(within(row).getByRole('button', { name: `Show in folder ${relPath}` })).toBeVisible();
   });
 
   test('each row action is named for the file it acts on, so Dismiss on one link dismisses only that file', async () => {
@@ -974,7 +1053,7 @@ function heldStatus(
 async function heldRowButtons(): Promise<HTMLElement> {
   const row = await screen.findByTestId('cloud-folder-stuck-row');
   await waitFor(() => {
-    expect(within(row).queryByTestId('cloud-folder-stuck-remove')).not.toBeNull();
+    expect(within(row).queryByTestId('cloud-folder-stuck-reveal')).not.toBeNull();
   });
   return row;
 }
@@ -1251,14 +1330,11 @@ describe('Folder sync settings: automatic recovery', () => {
     expect(copied).toContain('unsent local change: none');
   });
 
-  test.each([
-    ['is still in the folder', { localCopy: 'present' as const }],
-    ['was not checked', {}],
-  ])('a stopped file whose local copy %s keeps the edit-to-retry advice', async (_case, fact) => {
+  test('a stopped file whose local copy was not checked keeps the edit-to-retry advice and offers no Check again', async () => {
     installDesktop(
       folderState({
         phase: 'needs-attention',
-        stuck: [machineDoc({ attempts: 6, recovery: recoveryOf('exhausted', fact) })],
+        stuck: [machineDoc({ attempts: 6, recovery: recoveryOf('exhausted') })],
       }),
     );
     renderFolderSync();
@@ -1270,6 +1346,244 @@ describe('Folder sync settings: automatic recovery', () => {
     expect(within(row).getByTestId('cloud-folder-stuck-next-step').textContent).toBe(
       'Automatic retries stopped. Your file is kept. Edit it to try again, or report the problem.',
     );
+    expect(buttonsIn(row)).toEqual([
+      'Open folder',
+      'Copy details for notes/stuck.md',
+      'Report problem',
+    ]);
+  });
+
+  test('a stopped file still in the folder offers Check again first, which asks the host to check that path', async () => {
+    const bridge = installDesktop(
+      folderState({
+        phase: 'needs-attention',
+        stuck: [
+          machineDoc({ attempts: 6, recovery: recoveryOf('exhausted', { localCopy: 'present' }) }),
+        ],
+      }),
+    );
+    renderFolderSync();
+
+    const row = await screen.findByTestId('cloud-folder-stuck-row');
+    expect(within(row).getByTestId('cloud-folder-stuck-reason').textContent).toBe(
+      "Couldn't sync this file",
+    );
+    expect(within(row).getByTestId('cloud-folder-stuck-next-step').textContent).toBe(
+      'Automatic retries stopped. Your file is kept. Choose Check again to try once more safely, or edit the file.',
+    );
+    expect(buttonsIn(row)).toEqual([
+      'Check again',
+      'Open folder',
+      'Copy details for notes/stuck.md',
+      'Report problem',
+    ]);
+
+    await userEvent.click(within(row).getByRole('button', { name: 'Check again notes/stuck.md' }));
+    expect(bridge.recheckFolderUpload).toHaveBeenCalledWith({
+      projectUrl: BRAIN_URL,
+      relPath: 'notes/stuck.md',
+    });
+    expect(bridge.retryFolderDoc).not.toHaveBeenCalled();
+    expect(bridge.repairFolderDoc).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    ['wait', "Folder sync isn't ready to check this file. Try again in a moment."],
+    [
+      'compare',
+      'Trying again could duplicate the document or overwrite changes. Compare your file with the brain in the app, where the document may be at another path, before you change either copy.',
+    ],
+  ] as const)(
+    'Check again that answers %s says so in the row, and the answer goes when the row changes',
+    async (result, answer) => {
+      const stopped = machineDoc({
+        attempts: 6,
+        recovery: recoveryOf('exhausted', { localCopy: 'present' }),
+      });
+      const bridge = installDesktop(folderState({ phase: 'needs-attention', stuck: [stopped] }));
+      bridge.recheckFolderUpload.mockResolvedValue({ ok: true, result });
+      renderFolderSync();
+
+      const row = await screen.findByTestId('cloud-folder-stuck-row');
+      const status = within(row).getByTestId('cloud-folder-stuck-recheck-answer');
+      expect(status.getAttribute('role')).toBe('status');
+      expect(status.textContent).toBe('');
+      await userEvent.click(within(row).getByTestId('cloud-folder-stuck-recheck'));
+
+      await waitFor(() => expect(status.textContent).toBe(answer));
+      expect(screen.queryByTestId('cloud-folder-command-error')).toBeNull();
+
+      act(() => {
+        bridge.emit({
+          projectUrl: BRAIN_URL,
+          state: folderState({
+            phase: 'repairing',
+            stuck: [{ ...stopped, attempts: 1, recovery: recoveryOf('scheduled') }],
+          }),
+        });
+      });
+      expect(screen.queryByTestId('cloud-folder-stuck-recheck-answer')).toBeNull();
+    },
+  );
+
+  test('a Check again still waiting on the host says the cloud is being checked until it answers', async () => {
+    const bridge = installDesktop(
+      folderState({
+        phase: 'needs-attention',
+        stuck: [
+          machineDoc({ attempts: 6, recovery: recoveryOf('exhausted', { localCopy: 'present' }) }),
+        ],
+      }),
+    );
+    const pending = Promise.withResolvers<{ ok: true; result: 'wait' }>();
+    bridge.recheckFolderUpload.mockReturnValue(pending.promise);
+    renderFolderSync();
+
+    const row = await screen.findByTestId('cloud-folder-stuck-row');
+    const status = within(row).getByTestId('cloud-folder-stuck-recheck-answer');
+    const checkAgain = within(row).getByTestId('cloud-folder-stuck-recheck');
+    await userEvent.click(checkAgain);
+
+    await waitFor(() => expect(status.textContent).toBe('Checking the cloud…'));
+    expect(checkAgain.getAttribute('aria-disabled')).toBe('true');
+    expect(checkAgain).toHaveFocus();
+
+    await act(async () => pending.resolve({ ok: true, result: 'wait' }));
+    await waitFor(() =>
+      expect(status.textContent).toBe(
+        "Folder sync isn't ready to check this file. Try again in a moment.",
+      ),
+    );
+    expect(checkAgain.getAttribute('aria-disabled')).not.toBe('true');
+    expect(checkAgain).toHaveFocus();
+  });
+
+  test('a Check again the host refuses shows the refusal where folder commands report failures', async () => {
+    const bridge = installDesktop(
+      folderState({
+        phase: 'needs-attention',
+        stuck: [
+          machineDoc({ attempts: 6, recovery: recoveryOf('exhausted', { localCopy: 'present' }) }),
+        ],
+      }),
+    );
+    bridge.recheckFolderUpload.mockResolvedValue({
+      ok: false,
+      reason: 'busy',
+      message: 'Folder sync is still checking this folder, so nothing was changed.',
+    });
+    renderFolderSync();
+
+    const row = await screen.findByTestId('cloud-folder-stuck-row');
+    await userEvent.click(within(row).getByTestId('cloud-folder-stuck-recheck'));
+
+    expect((await screen.findByTestId('cloud-folder-command-error')).textContent).toBe(
+      'Folder sync is busy. Try again in a moment.',
+    );
+    expect(within(row).getByTestId('cloud-folder-stuck-recheck-answer').textContent).toBe('');
+  });
+
+  test.each([
+    ['synced', 'stuck.md is synced'],
+    ['not-stopped', 'stuck.md is no longer stopped, so there was nothing to check'],
+  ] as const)(
+    'a Check again keeps saying the cloud is being checked while the row retries, and an answer of %s outlives the row',
+    async (result, answer) => {
+      const stopped = machineDoc({
+        attempts: 6,
+        recovery: recoveryOf('exhausted', { localCopy: 'present' }),
+      });
+      const bridge = installDesktop(folderState({ phase: 'needs-attention', stuck: [stopped] }));
+      const pending = Promise.withResolvers<{ ok: true; result: typeof result }>();
+      bridge.recheckFolderUpload.mockReturnValue(pending.promise);
+      renderFolderSync();
+      renderWithI18n(<BaseToaster />);
+
+      const row = await screen.findByTestId('cloud-folder-stuck-row');
+      const status = within(row).getByTestId('cloud-folder-stuck-recheck-answer');
+      await userEvent.click(within(row).getByTestId('cloud-folder-stuck-recheck'));
+      await waitFor(() => expect(status.textContent).toBe('Checking the cloud…'));
+
+      act(() => {
+        bridge.emit({
+          projectUrl: BRAIN_URL,
+          state: folderState({
+            phase: 'repairing',
+            stuck: [{ ...stopped, attempts: 0, recovery: recoveryOf('scheduled') }],
+          }),
+        });
+      });
+      expect(row.dataset.recovery).toBe('scheduled');
+      expect(status).toBeVisible();
+      expect(status.textContent).toBe('Checking the cloud…');
+
+      act(() => bridge.emit({ projectUrl: BRAIN_URL, state: folderState() }));
+      expect(screen.queryByTestId('cloud-folder-stuck-row')).toBeNull();
+      await act(async () => pending.resolve({ ok: true, result }));
+      await expect.element(page.getByText(answer, { exact: true })).toBeVisible();
+    },
+  );
+
+  test('an answer to Check again goes when the person switches brains, and one that arrives after the switch is not shown', async () => {
+    const home = getBrainScope();
+    onTestFinished(() => switchBrainScope(home));
+    const bridge = installDesktop(
+      folderState({
+        phase: 'needs-attention',
+        stuck: [
+          machineDoc({ attempts: 6, recovery: recoveryOf('exhausted', { localCopy: 'present' }) }),
+        ],
+      }),
+    );
+    const late = Promise.withResolvers<{ ok: true; result: 'synced' }>();
+    bridge.recheckFolderUpload
+      .mockResolvedValueOnce({ ok: true, result: 'synced' })
+      .mockReturnValueOnce(late.promise);
+    renderFolderSync();
+    renderWithI18n(<BaseToaster />);
+    const checkAgain = await screen.findByTestId('cloud-folder-stuck-recheck');
+
+    await userEvent.click(checkAgain);
+    await expect.element(page.getByText('stuck.md is synced', { exact: true })).toBeVisible();
+    expect(hasActiveNotices()).toBe(true);
+    act(() => switchBrainScope({ brainPath: '/acme/second' }));
+    expect(hasActiveNotices()).toBe(false);
+
+    await waitFor(() => expect(checkAgain.getAttribute('aria-disabled')).not.toBe('true'));
+    await userEvent.click(checkAgain);
+    await waitFor(() => expect(bridge.recheckFolderUpload).toHaveBeenCalledTimes(2));
+    act(() => switchBrainScope({ brainPath: '/acme/third' }));
+    await act(async () => late.resolve({ ok: true, result: 'synced' }));
+    await waitFor(() => expect(checkAgain.getAttribute('aria-disabled')).not.toBe('true'));
+    expect(shownNotices).toHaveLength(1);
+  });
+
+  test('an answer to Check again does not follow the file to a path that was not checked', async () => {
+    const stopped = machineDoc({
+      attempts: 6,
+      recovery: recoveryOf('exhausted', { localCopy: 'present' }),
+    });
+    const bridge = installDesktop(folderState({ phase: 'needs-attention', stuck: [stopped] }));
+    bridge.recheckFolderUpload.mockResolvedValue({ ok: true, result: 'wait' });
+    renderFolderSync();
+
+    const row = await screen.findByTestId('cloud-folder-stuck-row');
+    const status = within(row).getByTestId('cloud-folder-stuck-recheck-answer');
+    await userEvent.click(within(row).getByTestId('cloud-folder-stuck-recheck'));
+    await waitFor(() => expect(status.textContent).not.toBe('Checking the cloud…'));
+    expect(status.textContent).not.toBe('');
+
+    act(() => {
+      bridge.emit({
+        projectUrl: BRAIN_URL,
+        state: folderState({
+          phase: 'needs-attention',
+          stuck: [{ ...stopped, relPath: 'archive/stuck.md' }],
+        }),
+      });
+    });
+    expect(within(row).getByTestId('cloud-folder-stuck-path').textContent).toBe('archive/stuck.md');
+    expect(status.textContent).toBe('');
   });
 
   test('a file still being retried shows its attempt out of the limit and offers no action', async () => {
@@ -1287,7 +1601,38 @@ describe('Folder sync settings: automatic recovery', () => {
     expect(within(row).getByTestId('cloud-folder-stuck-reason').textContent).toBe(
       'Retrying · attempt 2 of 6',
     );
+    expect(within(row).getByTestId('cloud-folder-stuck-next-step').textContent).toBe(
+      "Sync tries again on its own, so there's nothing to do.",
+    );
     expect(buttonsIn(row)).toEqual([]);
+  });
+
+  test('an interrupted creation still in the folder offers Check again and says it checks the cloud before uploading', async () => {
+    installDesktop(
+      folderState({
+        phase: 'needs-attention',
+        stuck: [
+          machineDoc({
+            recovery: recoveryOf('blocked', { identityUncertain: true, localCopy: 'present' }),
+          }),
+        ],
+      }),
+    );
+    renderFolderSync();
+
+    const row = await screen.findByTestId('cloud-folder-stuck-row');
+    expect(within(row).getByTestId('cloud-folder-stuck-reason').textContent).toBe(
+      "Couldn't confirm this file reached the cloud",
+    );
+    expect(within(row).getByTestId('cloud-folder-stuck-next-step').textContent).toBe(
+      "Your file is unchanged. Check again looks in the cloud first and uploads only if that can't duplicate the document or overwrite changes.",
+    );
+    expect(buttonsIn(row)).toEqual([
+      'Check again',
+      'Open folder',
+      'Copy details for notes/stuck.md',
+      'Report problem',
+    ]);
   });
 
   test('an interrupted creation says it could not confirm the file reached the cloud and offers no way to force it', async () => {
@@ -1389,7 +1734,7 @@ describe('Folder sync settings: automatic recovery', () => {
 });
 
 describe('Folder sync settings: held files', () => {
-  test('a held file seeded at launch names itself and the reason and offers Upload again, Remove, Show in folder and Dismiss', async () => {
+  test('a held file seeded at launch names itself and the reason and offers Upload again, Show in folder and Dismiss', async () => {
     const bridge = installDesktop(folderState({ phase: 'needs-attention', stuck: [heldFile()] }), {
       assetStatuses: [heldStatus()],
     });
@@ -1407,7 +1752,7 @@ describe('Folder sync settings: held files', () => {
       within(row)
         .getAllByRole('button')
         .map((button) => button.textContent),
-    ).toEqual(['Upload again', 'Remove', 'Show in folder', 'Dismiss']);
+    ).toEqual(['Upload again', 'Show in folder', 'Dismiss']);
 
     await userEvent.click(within(row).getByTestId('cloud-folder-stuck-retry'));
     expect(bridge.retryFolderDoc).toHaveBeenCalledWith({
@@ -1416,22 +1761,6 @@ describe('Folder sync settings: held files', () => {
     });
     await userEvent.click(within(row).getByTestId('cloud-folder-stuck-reveal'));
     expect(bridge.revealAsset).toHaveBeenCalledWith({ relPath: HELD_PATH });
-    await userEvent.click(within(row).getByTestId('cloud-folder-stuck-remove'));
-    expect(bridge.removeAsset).toHaveBeenCalledWith({ relPath: HELD_PATH });
-    expect(shownNotices.filter(({ tone }) => tone === 'warning' || tone === 'error')).toEqual([]);
-  });
-
-  test('Remove with no link registered in this window still hands the file to main, whose sync daemon removes its page links', async () => {
-    const bridge = installDesktop(folderState({ phase: 'needs-attention', stuck: [heldFile()] }), {
-      assetStatuses: [heldStatus()],
-    });
-    renderFolderSync();
-    const row = await heldRowButtons();
-
-    await userEvent.click(within(row).getByTestId('cloud-folder-stuck-remove'));
-
-    await waitFor(() => expect(bridge.removeAsset).toHaveBeenCalledWith({ relPath: HELD_PATH }));
-    expect(bridge.removeAsset).toHaveBeenCalledTimes(1);
     expect(shownNotices.filter(({ tone }) => tone === 'warning' || tone === 'error')).toEqual([]);
   });
 
@@ -1447,12 +1776,12 @@ describe('Folder sync settings: held files', () => {
 
     expect(screen.queryByTestId('cloud-folder-stuck-row')).toBeNull();
     expect(screen.queryByTestId('cloud-folder-badge')).toBeNull();
-    expect(screen.getByTestId('folder-sync-status').textContent).toBe('In sync');
+    expect(screen.getByTestId('folder-sync-status').textContent).toBe('1 file not synced');
     expect(screen.getByRole('button', { name: 'Change folder' })).toHaveFocus();
 
     view.unmount();
     renderFolderSync();
-    expect((await screen.findByTestId('folder-sync-status')).textContent).toBe('In sync');
+    expect((await screen.findByTestId('folder-sync-status')).textContent).toBe('1 file not synced');
     expect(screen.queryByTestId('cloud-folder-stuck-row')).toBeNull();
     expect(screen.queryByTestId('cloud-folder-badge')).toBeNull();
 
@@ -1471,6 +1800,89 @@ describe('Folder sync settings: held files', () => {
       ).textContent,
     ).toBe('This file is too large to upload');
     expect((await screen.findByTestId('cloud-folder-badge')).dataset.phase).toBe('needs-attention');
+  });
+
+  test('a dismissed file stays listed under Dismissed, and Show again brings back its warning', async () => {
+    installDesktop(folderState({ phase: 'needs-attention', stuck: [heldFile()] }), {
+      assetStatuses: [heldStatus()],
+    });
+    renderFolderSync();
+    expect((await screen.findByTestId('cloud-folder-badge')).dataset.phase).toBe('needs-attention');
+    expect(screen.queryByTestId('cloud-folder-dismissed')).toBeNull();
+    await userEvent.click(
+      within(await heldRowButtons()).getByRole('button', { name: `Dismiss ${HELD_PATH}` }),
+    );
+
+    const disclosure = screen.getByRole('button', { name: 'Dismissed 1 file' });
+    expect(disclosure).toHaveAttribute('aria-expanded', 'false');
+    await userEvent.click(disclosure);
+    const dismissed = screen.getByRole('list', { name: 'Dismissed' });
+    expect(within(dismissed).getByText('Removed from the cloud')).toBeVisible();
+    await userEvent.click(
+      within(dismissed).getByRole('button', { name: `Show again ${HELD_PATH}` }),
+    );
+
+    const row = await heldRowButtons();
+    expect(row).toContainElement(document.activeElement as HTMLElement);
+    expect(screen.queryByTestId('cloud-folder-dismissed')).toBeNull();
+    expect((await screen.findByTestId('cloud-folder-badge')).dataset.phase).toBe('needs-attention');
+    expect(screen.getByTestId('folder-sync-status').textContent).toBe('Needs attention');
+  });
+
+  test('Show again on a file that returns to a closed folder group moves focus to that group', async () => {
+    const link = (name: string) =>
+      stuckDoc({
+        incidentId: `incident-${name}`,
+        reason: 'symlink',
+        shape: null,
+        documentPath: `asset:docs/${name}`,
+        relPath: `docs/${name}`,
+      });
+    installDesktop(
+      folderState({ phase: 'needs-attention', stuck: [link('AGENTS.md'), link('CLAUDE.md')] }),
+    );
+    renderFolderSync();
+    await expandFolderRow(await screen.findByTestId('cloud-folder-stuck'), 'docs/');
+    await userEvent.click(screen.getByRole('button', { name: 'Dismiss docs/AGENTS.md' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Dismissed 1 file' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Show again docs/AGENTS.md' }));
+
+    const group = await screen.findByTestId('cloud-folder-stuck-group');
+    expect(group.dataset.count).toBe('2');
+    expect(group).toContainElement(document.activeElement as HTMLElement);
+  });
+
+  test('the header popover does not call the folder in sync while a dismissed file is not synced', async () => {
+    installDesktop(
+      folderState({
+        phase: 'needs-attention',
+        stuck: [heldFile()],
+        unseen: 1,
+        activity: [activityRow({ id: 'unseen-row', kind: 'info', reason: null, unseen: true })],
+      }),
+      { assetStatuses: [heldStatus()] },
+    );
+    dismissCloudFolderIncident(BRAIN_URL, 'incident-held');
+    renderFolderSync({ at: 'editor' });
+
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Folder sync: 1 file not synced' }),
+    );
+    expect((await screen.findByTestId('cloud-folder-phase')).textContent).toBe('1 file not synced');
+  });
+
+  test('a dismissed credentials file, which is meant to stay on this computer, does not count as not synced', async () => {
+    installDesktop(
+      folderState({
+        stuck: [heldFile({ reason: 'secret-floor', relPath: '.env', documentPath: 'asset:.env' })],
+      }),
+    );
+    renderFolderSync();
+    expect((await screen.findByTestId('folder-sync-status')).textContent).toBe('In sync');
+    await userEvent.click(await screen.findByTestId('cloud-folder-stuck-dismiss'));
+
+    expect(screen.getByRole('button', { name: 'Dismissed 1 file' })).toBeVisible();
+    expect(screen.getByTestId('folder-sync-status').textContent).toBe('In sync');
   });
 
   test('a new file the cloud rejected says retries stopped and the file is kept, and offers Report problem', async () => {
@@ -1495,7 +1907,7 @@ describe('Folder sync settings: held files', () => {
       within(row)
         .getAllByRole('button')
         .map((button) => button.textContent),
-    ).toEqual(['Retry', 'Remove', 'Show in folder', 'Report problem', 'Dismiss']);
+    ).toEqual(['Retry', 'Show in folder', 'Report problem', 'Dismiss']);
 
     await userEvent.click(within(row).getByTestId('cloud-folder-stuck-report'));
     expect(takeReportBugPrefill()).toContain('cloud-rejected');
@@ -1555,7 +1967,7 @@ describe('Folder sync settings: held files', () => {
       within(row)
         .getAllByRole('button')
         .map((button) => button.textContent),
-    ).toEqual(['Retry', 'Remove', 'Show in folder', 'Report problem', 'Dismiss']);
+    ).toEqual(['Retry', 'Show in folder', 'Report problem', 'Dismiss']);
   });
 
   test('a folder of new files the cloud rejected names the stopped sync before upload statuses arrive', async () => {
@@ -1610,7 +2022,7 @@ describe('Folder sync settings: held files', () => {
       "Couldn't sync this file",
     );
     expect(within(row).queryByTestId('cloud-folder-stuck-next-step')).toBeNull();
-    expect(within(row).queryByTestId('cloud-folder-stuck-remove')).toBeNull();
+    expect(within(row).queryByTestId('cloud-folder-stuck-dismiss')).toBeNull();
     expect(within(row).getByRole('button', { name: `Copy details for ${HELD_PATH}` })).toBeTruthy();
     expect(within(row).getByTestId('cloud-folder-stuck-report')).toBeTruthy();
   });

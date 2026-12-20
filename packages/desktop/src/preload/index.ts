@@ -773,6 +773,17 @@ const bridge: Omit<OkDesktopBridge, 'windowKind'> = {
       }
       return result.result;
     },
+    recheckFolderUpload: async (input: { projectUrl: string; relPath: string }) => {
+      const result = await invoke('ok:cloud:dispatch', {
+        kind: 'folder-recheck-upload',
+        brainUrl: input.projectUrl,
+        path: input.relPath,
+      });
+      if (result.kind !== 'folder-recheck-upload') {
+        throw new Error(`ok:cloud:dispatch: expected folder-recheck-upload, got ${result.kind}`);
+      }
+      return result.result;
+    },
     repairFolderDoc: async (input: { projectUrl: string; documentPath: string }) => {
       const result = await invoke('ok:cloud:dispatch', {
         kind: 'folder-repair-doc',

@@ -1,9 +1,11 @@
 import { escapeNameForDisplay } from '@inkeep/openknowledge-core/unsafe-name-characters';
 import { Trans, useLingui } from '@lingui/react/macro';
 import { type ComponentProps, type ReactNode, useId } from 'react';
+import { useConfirmationRequest } from '@/components/confirmation/confirmation-request';
 import { renderEntityName } from '@/components/entity-name';
 import { fileStatusCopy, fileStatusIconKind } from '@/components/file-status-copy';
 import { NoticeActionControl, NoticeIcon } from '@/components/notice-card';
+import { RemoveUploadDialog } from '@/components/RemoveUploadDialog';
 import { Button } from '@/components/ui/base-button';
 import { Progress } from '@/components/ui/base-progress';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/base-tooltip';
@@ -72,12 +74,14 @@ function UploaderProgress({ local, fileName }: { local: LocalUploadProgress; fil
 function FailedFileActions({
   view,
   fileName,
+  askToRemove,
 }: {
   view: Extract<NotReadyAssetUploadView, { kind: 'failed' }>;
   fileName: string;
+  askToRemove: (relPath: string, invoker: HTMLElement) => void;
 }) {
   const { i18n } = useLingui();
-  const { remove, reveal, retry } = heldFileRecoveryActions(view, i18n, fileName);
+  const { remove, reveal, retry } = heldFileRecoveryActions(view, i18n, fileName, askToRemove);
   return (
     <span className="inline-flex max-w-full flex-wrap items-center gap-2">
       {[remove, reveal, retry].map(
@@ -127,6 +131,7 @@ export function AssetUploadPlaceholder({
   const descriptionId = useId();
   const fileName = escapeNameForDisplay(storedName);
   const limits = useUploadLimits();
+  const removal = useConfirmationRequest<string>();
   const { title, sentence } = fileStatusCopy(view, limits);
   const needsAction = view.kind === 'failed' || view.kind === 'unfinished';
   const state = i18n._({ ...title, values: { name: fileName } });
@@ -171,7 +176,10 @@ export function AssetUploadPlaceholder({
             {hoverSentence}
           </span>
         )}
-        {view.kind === 'failed' && <FailedFileActions view={view} fileName={fileName} />}
+        {view.kind === 'failed' && (
+          <FailedFileActions view={view} fileName={fileName} askToRemove={removal.ask} />
+        )}
+        <RemoveUploadDialog removal={removal} />
         {view.kind === 'uploading' && view.local !== undefined && (
           <UploaderProgress local={view.local} fileName={fileName} />
         )}

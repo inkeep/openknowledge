@@ -1,10 +1,11 @@
 import type {
   CloudAssetFileStatus,
+  CloudAssetRoot,
   CloudFolderStuckDoc,
 } from '@inkeep/openknowledge-core/desktop-bridge';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, assert, beforeEach, describe, expect, test, vi } from 'vitest';
-import { page } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import { expectPageListDoublesToConform } from '@/components/page-list-contract.test-helper';
 import { type PageList, pageListDouble } from '@/components/page-list-double.test-helper';
 import { BaseToaster } from '@/components/ui/base-toast';
@@ -55,8 +56,12 @@ function seedListing(states: [string, ListingState][]): void {
   });
 }
 
-function seedStatus(relPath: string, status: CloudAssetFileStatus): void {
-  host.seed([{ kind: 'status', root: 'folder', relPath, status }]);
+function seedStatus(
+  relPath: string,
+  status: CloudAssetFileStatus,
+  root: CloudAssetRoot = 'folder',
+): void {
+  host.seed([{ kind: 'status', root, relPath, status }]);
 }
 
 function stuckRow(relPath: string, documentPath: string): CloudFolderStuckDoc {
@@ -88,6 +93,14 @@ async function placeholderIn(state: string): Promise<HTMLElement> {
     expect(status.getAttribute('data-upload-state')).toBe(state);
     return status;
   });
+}
+
+async function confirmRemove(name: string): Promise<void> {
+  await userEvent.click(screen.getByRole('button', { name: `Remove ${name}` }));
+  const confirmation = await screen.findByRole('alertdialog', {
+    name: `Remove ${name} from this computer?`,
+  });
+  await userEvent.click(within(confirmation).getByRole('button', { name: 'Remove' }));
 }
 
 beforeEach(() => {
@@ -195,10 +208,9 @@ describe('a dropped file the cloud does not list yet shows the daemon’s state 
     ['cloud-folder-deleted', 'Its folder was deleted in the cloud', 'Upload again'],
     ['name-refused', "The cloud won't accept this file's name. Rename it to sync it", 'Try again'],
     ['unsupported-file', "The cloud can't store this kind of file", 'Try again'],
-    ['too-large', 'This file is too large to upload', 'Try again'],
     ['empty-file', 'This file was emptied, so the cloud keeps its earlier copy', 'Try again'],
   ] as const)(
-    'a file held for %s explains why and offers Remove, Reveal in Finder and %s',
+    'a file held for %s explains why and offers Reveal in Finder and %s',
     async ([reason, copy, action]) => {
       seedStatus(SHOT, { kind: 'held', reason });
       renderWithI18n(<BareImg src={`/${SHOT}`} />);
@@ -208,16 +220,29 @@ describe('a dropped file the cloud does not list yet shows the daemon’s state 
       expect(shown).toHaveAccessibleName("Couldn't sync shot.png");
       expect(screen.getByTestId('asset-upload-failure-reason').textContent).toBe(copy);
       expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual([
-        'Remove',
         'Reveal in Finder',
         action,
       ]);
-      expect(screen.getAllByRole('button')[2]?.getAttribute('aria-label')).toMatch(
+      expect(screen.getAllByRole('button')[1]?.getAttribute('aria-label')).toMatch(
         new RegExp(`^${action}\\b.*shot\\.png$`),
       );
       expect(screen.queryByText('Upload it again to keep it in the brain.')).toBeNull();
     },
   );
+
+  test('a file held as too large explains why and offers Reveal in Finder, with no Try again that would send it unchanged', async () => {
+    seedStatus(SHOT, { kind: 'held', reason: 'too-large' });
+    renderWithI18n(<BareImg src={`/${SHOT}`} />);
+
+    const shown = await placeholderIn('failed');
+    expect(shown).toHaveAccessibleName("Couldn't sync shot.png");
+    expect(screen.getByTestId('asset-upload-failure-reason').textContent).toBe(
+      'This file is too large to upload',
+    );
+    expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual([
+      'Reveal in Finder',
+    ]);
+  });
 
   test('a file held as too large names the upload limit the brain advertises, once the window learns it', async () => {
     const { CLOUD_UPLOAD_LIMITS } = await import('@inkeep/openknowledge-core/uploads');
@@ -356,7 +381,7 @@ describe('a dropped file the cloud does not list yet shows the daemon’s state 
       within(screen.getByTestId('asset-upload-placeholder'))
         .getAllByRole('button')
         .map((button) => button.textContent),
-    ).toEqual(['Remove', 'Reveal in Finder', 'Try again']);
+    ).toEqual(['Reveal in Finder', 'Try again']);
     expect(reads).toEqual([]);
   });
 });
@@ -611,55 +636,138 @@ describe('the failed file’s actions', () => {
     );
   });
 
-  test('Remove deletes the local file, and the placeholder leaves with it', async () => {
-    seedStatus(SHOT, { kind: 'held', reason: 'cloud-removed-by-member' });
+  test('Remove on a file kept outside a synced folder asks first, and Cancel keeps the file', async () => {
+    seedStatus(SHOT, { kind: 'held', reason: 'cloud-removed-by-member' }, 'staging');
     renderWithI18n(<BareImg src={`/${SHOT}`} />);
     await placeholderIn('failed');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Remove shot.png' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Remove shot.png' }));
+    const confirmation = await screen.findByRole('alertdialog', {
+      name: 'Remove shot.png from this computer?',
+    });
+    expect(confirmation).toHaveAccessibleDescription(
+      "This permanently deletes OpenKnowledge's copy of the file from this computer and takes it out of the pages you added it to.",
+    );
+    await userEvent.click(within(confirmation).getByRole('button', { name: 'Cancel' }));
+
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(host.removes).toEqual([]);
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Remove shot.png' })).toHaveFocus(),
+    );
+  });
+
+  test('a confirmed Remove deletes the local file, and the placeholder leaves with it', async () => {
+    answerAsAnEmptyCloudBrain(host.endpoint, () => PIXEL_PNG);
+    seedStatus(SHOT, { kind: 'held', reason: 'cloud-removed-by-member' }, 'staging');
+    renderWithI18n(<BareImg src={`/${SHOT}`} />);
+    await placeholderIn('failed');
+
+    await confirmRemove('shot.png');
 
     await waitFor(() => expect(screen.queryByTestId('asset-upload-placeholder')).toBeNull());
+    expect(screen.queryByRole('alertdialog')).toBeNull();
     expect(host.removes).toEqual([SHOT]);
     expect(shownNotices()).toEqual([]);
   });
 
   test('Remove on a file a component prop names asks main to remove that file', async () => {
-    seedStatus('docs/report.pdf', { kind: 'held', reason: 'cloud-removed-by-member' });
+    seedStatus('docs/report.pdf', { kind: 'held', reason: 'cloud-removed-by-member' }, 'staging');
     renderWithI18n(<FileBlock src="/docs/report.pdf" />);
     await placeholderIn('failed');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Remove report.pdf' }));
+    await confirmRemove('report.pdf');
 
     await waitFor(() => expect(host.removes).toEqual(['docs/report.pdf']));
     expect(shownNotices()).toEqual([]);
   });
 
-  test('a refused Remove keeps the failed file and says why', async () => {
-    host.answerRemove({ ok: false, reason: 'not-bound' });
-    seedStatus(SHOT, { kind: 'held', reason: 'cloud-removed-by-member' });
+  test('a refused Remove keeps the question open with the reason, and Remove can be pressed again', async () => {
+    answerAsAnEmptyCloudBrain(host.endpoint, () => PIXEL_PNG);
+    host.answerRemove({ ok: false, reason: 'disk' });
+    seedStatus(SHOT, { kind: 'held', reason: 'cloud-removed-by-member' }, 'staging');
     renderWithI18n(<BareImg src={`/${SHOT}`} />);
     await placeholderIn('failed');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Remove shot.png' }));
+    await confirmRemove('shot.png');
 
-    await waitFor(() =>
-      expect(shownNotices()).toEqual([
-        { type: 'error', title: "This folder isn't syncing right now", description: null },
-      ]),
-    );
+    const confirmation = screen.getByRole('alertdialog');
+    const refusal = "Folder sync couldn't do that. Try again.";
+    expect((await within(confirmation).findByRole('alert')).textContent).toBe(refusal);
+    await waitFor(() => expect(shownNotices().map((notice) => notice.title)).toEqual([refusal]));
     expect(host.removes).toEqual([SHOT]);
-    expect(screen.getByTestId('asset-upload-placeholder').getAttribute('data-upload-state')).toBe(
-      'failed',
+
+    host.answerRemove({ ok: true });
+    await userEvent.click(within(confirmation).getByRole('button', { name: 'Remove' }));
+    await waitFor(() => expect(screen.queryByTestId('asset-upload-placeholder')).toBeNull());
+    expect(host.removes).toEqual([SHOT, SHOT]);
+  });
+
+  test('a Remove refused for a file Desktop does not recognize says so instead of asking to try again', async () => {
+    host.answerRemove({ ok: false, reason: 'not-a-drop' });
+    seedStatus(SHOT, { kind: 'held', reason: 'too-large' }, 'staging');
+    renderWithI18n(<BareImg src={`/${SHOT}`} />);
+    await placeholderIn('failed');
+
+    await confirmRemove('shot.png');
+
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      "OpenKnowledge couldn't confirm this is the file it saved, so it wasn't removed.",
     );
+  });
+
+  test('a Remove refused after the upload started again still says why', async () => {
+    const reply = Promise.withResolvers<{ ok: false; reason: 'disk' }>();
+    const cloud = window.okDesktop?.cloud;
+    assert(cloud);
+    const removeAsset = vi.spyOn(cloud, 'removeAsset').mockReturnValue(reply.promise);
+    seedStatus(SHOT, { kind: 'held', reason: 'lost-access' }, 'staging');
+    renderWithI18n(<BareImg src={`/${SHOT}`} />);
+    await placeholderIn('failed');
+    await confirmRemove('shot.png');
+
+    act(() =>
+      host.emit({ kind: 'status', root: 'staging', relPath: SHOT, status: { kind: 'retrying' } }),
+    );
+    await placeholderIn('retrying');
+    reply.resolve({ ok: false, reason: 'disk' });
+
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      "Folder sync couldn't do that. Try again.",
+    );
+    removeAsset.mockRestore();
+  });
+
+  test('while Desktop is removing the file the question stays open and busy, and a second press sends nothing', async () => {
+    const reply = Promise.withResolvers<{ ok: true }>();
+    const cloud = window.okDesktop?.cloud;
+    assert(cloud);
+    const removeAsset = vi.spyOn(cloud, 'removeAsset').mockReturnValue(reply.promise);
+    seedStatus(SHOT, { kind: 'held', reason: 'cloud-removed-by-member' }, 'staging');
+    renderWithI18n(<BareImg src={`/${SHOT}`} />);
+    await placeholderIn('failed');
+
+    await confirmRemove('shot.png');
+    const confirmation = screen.getByRole('alertdialog');
+    const busy = within(confirmation).getByRole('button', { name: 'Removing' });
+    expect(busy).toHaveAttribute('aria-busy', 'true');
+    fireEvent.click(busy);
+    await userEvent.keyboard('{Escape}');
+    expect(confirmation).toBeVisible();
+    expect(removeAsset).toHaveBeenCalledTimes(1);
+
+    reply.resolve({ ok: true });
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    removeAsset.mockRestore();
   });
 
   test('a Remove refused because the file already finished uploading says it syncs normally and keeps it', async () => {
     host.answerRemove({ ok: false, reason: 'not-pending' });
-    seedStatus(SHOT, { kind: 'held', reason: 'cloud-removed-by-member' });
+    seedStatus(SHOT, { kind: 'held', reason: 'cloud-removed-by-member' }, 'staging');
     renderWithI18n(<BareImg src={`/${SHOT}`} />);
     await placeholderIn('failed');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Remove shot.png' }));
+    await confirmRemove('shot.png');
 
     await waitFor(() =>
       expect(shownNotices()).toEqual([
@@ -667,24 +775,6 @@ describe('the failed file’s actions', () => {
       ]),
     );
     expect(host.removes).toEqual([SHOT]);
-  });
-
-  test('a Remove refused for a file the app did not write says sync could not do that and keeps it', async () => {
-    host.answerRemove({ ok: false, reason: 'not-a-drop' });
-    seedStatus(SHOT, { kind: 'held', reason: 'too-large' });
-    renderWithI18n(<BareImg src={`/${SHOT}`} />);
-    await placeholderIn('failed');
-
-    fireEvent.click(screen.getByRole('button', { name: 'Remove shot.png' }));
-
-    await waitFor(() =>
-      expect(shownNotices()).toEqual([
-        { type: 'error', title: "Folder sync couldn't do that. Try again.", description: null },
-      ]),
-    );
-    expect(screen.getByTestId('asset-upload-placeholder').getAttribute('data-upload-state')).toBe(
-      'failed',
-    );
   });
 
   test('Reveal in Finder reveals that file', async () => {
@@ -696,6 +786,21 @@ describe('the failed file’s actions', () => {
 
     await waitFor(() => expect(host.reveals).toEqual([SHOT]));
     expect(shownNotices()).toEqual([]);
+  });
+
+  test('a Reveal in Finder the window refuses never mentions removing the file', async () => {
+    host.answerReveal({ ok: false, reason: 'path-escape' });
+    seedStatus(SHOT, { kind: 'held', reason: 'too-large' });
+    renderWithI18n(<BareImg src={`/${SHOT}`} />);
+    await placeholderIn('failed');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Reveal in Finder: shot.png' }));
+
+    await waitFor(() =>
+      expect(shownNotices().map((notice) => notice.title)).toEqual([
+        "Folder sync couldn't do that. Try again.",
+      ]),
+    );
   });
 
   test('Reveal in Finder on a file that is gone says so', async () => {
@@ -747,12 +852,12 @@ describe('several upload placeholders on one page name their file for screen rea
       within(diagram)
         .getAllByRole('button')
         .map((button) => button.getAttribute('aria-label')),
-    ).toEqual(['Remove diagram.png', 'Reveal in Finder: diagram.png', 'Try again: diagram.png']);
+    ).toEqual(['Reveal in Finder: diagram.png', 'Try again: diagram.png']);
     expect(
       within(chart)
         .getAllByRole('button')
         .map((button) => button.getAttribute('aria-label')),
-    ).toEqual(['Remove chart.png', 'Reveal in Finder: chart.png', 'Upload again: chart.png']);
+    ).toEqual(['Reveal in Finder: chart.png', 'Upload again: chart.png']);
     const ax = await exposedAccessibilityNodes();
     for (const [name, retry] of [
       ['diagram.png', 'Try again'],
@@ -764,7 +869,7 @@ describe('several upload placeholders on one page name their file for screen rea
       const buttons = ax
         .filter((node) => node.role?.value === 'button')
         .map((node) => node.name?.value);
-      for (const label of [`Remove ${name}`, `Reveal in Finder: ${name}`, `${retry}: ${name}`])
+      for (const label of [`Reveal in Finder: ${name}`, `${retry}: ${name}`])
         expect(buttons).toContain(label);
     }
     expect(

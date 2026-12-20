@@ -530,6 +530,9 @@ msgstr "{count, plural, other {여기에 댓글 #개}}"
 msgid "{count, plural, one {# file from this account hasn't finished uploading.} other {# files from this account haven't finished uploading.}}"
 msgstr "{count, plural, other {이 계정의 파일 #개가 아직 업로드를 마치지 않았습니다.}}"
 
+msgid "{count, plural, one {# file not synced} other {# files not synced}}"
+msgstr "{count, plural, other {파일 #개가 동기화되지 않음}}"
+
 msgid "{count, plural, one {# image attached} other {# images attached}}"
 msgstr "{count, plural, other {이미지 #개 첨부됨}}"
 
@@ -992,6 +995,9 @@ msgstr "{missingName} (찾을 수 없음)"
 msgid "{model} · default"
 msgstr "{model} · 기본값"
 
+msgid "{more, plural, one {And # more file} other {And # more files}}"
+msgstr "{more, plural, other {외 #개 파일}}"
+
 msgid "{name} ({agentName})"
 msgstr "{name} ({agentName})"
 
@@ -1061,6 +1067,9 @@ msgstr "{name}은(는) 더 이상 이 브레인에 없습니다."
 msgid "{name} is no longer in this workspace."
 msgstr "{name}님은 더 이상 이 워크스페이스에 없습니다."
 
+msgid "{name} is no longer stopped, so there was nothing to check"
+msgstr "{name} 파일은 더 이상 중지된 상태가 아니어서 확인할 것이 없었습니다"
+
 msgid "{name} is not used by this component. To use it, pick it in Properties once it is listed there."
 msgstr "이 컴포넌트는 {name}을(를) 사용하지 않습니다. 사용하려면 속성에 표시된 후 그곳에서 선택하세요."
 
@@ -1087,6 +1096,9 @@ msgstr "{name}이(가) 문서 저장 공간 한도를 초과했습니다."
 
 msgid "{name} is over its storage limits."
 msgstr "{name}이(가) 저장 공간 한도를 초과했습니다."
+
+msgid "{name} is synced"
+msgstr "{name} 동기화됨"
 
 msgid "{name} looks busy."
 msgstr "{name}, 바빠 보여."
@@ -2937,6 +2949,9 @@ msgstr "자동 재시도가 중지되었습니다. 이 파일은 더 이상 폴�
 msgid "Automatic retries stopped. This file isn't in the folder on this device. Report the problem if it should be here."
 msgstr "자동 재시도가 중지되었습니다. 이 파일은 이 기기의 폴더에 없습니다. 여기에 있어야 한다면 문제를 신고하세요."
 
+msgid "Automatic retries stopped. Your file is kept. Choose Check again to try once more safely, or edit the file."
+msgstr "자동 재시도가 중지되었습니다. 파일은 그대로 보관됩니다. 안전하게 한 번 더 시도하려면 다시 확인을 선택하거나 파일을 편집하세요."
+
 msgid "Automatic retries stopped. Your file is kept. Edit it to try again, or report the problem."
 msgstr "자동 재시도가 중지되었습니다. 파일은 그대로 보관됩니다. 다시 시도하려면 파일을 편집하거나 문제를 신고하세요."
 
@@ -3558,6 +3573,9 @@ msgstr "소스 확인 중"
 
 msgid "Checking that {checkingCli} is on this computer before sending your prompt from Home."
 msgstr "홈에서 보낸 프롬프트를 보내기 전에 이 컴퓨터에 {checkingCli}이(가) 있는지 확인하는 중입니다."
+
+msgid "Checking the cloud…"
+msgstr "클라우드 확인 중…"
 
 msgid "Checking the folder"
 msgstr "폴더 확인 중"
@@ -5699,6 +5717,9 @@ msgstr "닫기를 누르면 이 기기에서 이 사본만 삭제됩니다."
 msgid "Dismiss the notice about unsaved edits"
 msgstr "닫기: 저장되지 않은 편집에 관한 알림"
 
+msgid "Dismissed"
+msgstr "닫은 항목"
+
 msgid "Display text"
 msgstr "표시 텍스트"
 
@@ -6699,6 +6720,9 @@ msgstr "올바른 UTF-8이 아닌 파일"
 msgid "Files that changed while OpenKnowledge was writing them"
 msgstr "OpenKnowledge가 쓰는 동안 변경된 파일"
 
+msgid "Files that need attention"
+msgstr "확인이 필요한 파일"
+
 msgid "Files that still need attention"
 msgstr "아직 확인이 필요한 파일"
 
@@ -6906,6 +6930,9 @@ msgstr "폴더 동기화를 중지하는 중입니다. 잠시 후 다시 시도�
 
 msgid "Folder sync isn't paused anymore. Choose again to resolve this conflict now."
 msgstr "폴더 동기화가 더 이상 일시 중지되어 있지 않습니다. 지금 이 충돌을 해결하려면 다시 선택하세요."
+
+msgid "Folder sync isn't ready to check this file. Try again in a moment."
+msgstr "폴더 동기화가 아직 이 파일을 확인할 준비가 되지 않았습니다. 잠시 후 다시 시도하세요."
 
 msgid "Folder sync needs a branch checked out. Check out <0/> and sync resumes on its own."
 msgstr "폴더 동기화에는 체크아웃된 브랜치가 필요합니다. <0/>을(를) 체크아웃하면 동기화가 자동으로 재개됩니다."
@@ -8676,6 +8703,12 @@ msgstr "{names}님을 {brainName}의 소유자로 지정할까요?"
 
 msgid "Make Admin"
 msgstr "관리자로 지정"
+
+msgid "Make it {limit} or smaller and it syncs on its own. To keep it only on this computer, move it out of the synced folder. Moving it out also deletes any copy already in the cloud."
+msgstr "{limit} 이하로 줄이면 자동으로 동기화됩니다. 이 컴퓨터에만 보관하려면 동기화된 폴더 밖으로 옮기세요. 폴더 밖으로 옮기면 이미 클라우드에 있는 사본도 삭제됩니다."
+
+msgid "Make it smaller and it syncs on its own. To keep it only on this computer, move it out of the synced folder. Moving it out also deletes any copy already in the cloud."
+msgstr "크기를 줄이면 자동으로 동기화됩니다. 이 컴퓨터에만 보관하려면 동기화된 폴더 밖으로 옮기세요. 폴더 밖으로 옮기면 이미 클라우드에 있는 사본도 삭제됩니다."
 
 msgid "Make Member"
 msgstr "멤버로 지정"
@@ -10698,6 +10731,9 @@ msgstr "OpenKnowledge가 이 브레인의 폴더 동기화를 확인할 수 없�
 msgid "OpenKnowledge couldn't confirm that the cloud can sync this folder safely. Folder sync checks again on its own."
 msgstr "클라우드에서 이 폴더를 안전하게 동기화할 수 있는지 OpenKnowledge가 확인하지 못했습니다. 폴더 동기화가 자동으로 다시 확인합니다."
 
+msgid "OpenKnowledge couldn't confirm this is the file it saved, so it wasn't removed."
+msgstr "OpenKnowledge가 저장한 파일인지 확인할 수 없어 제거하지 않았습니다."
+
 msgid "OpenKnowledge couldn’t confirm whether the folder was removed. Check its location and the {trash} before trying again."
 msgstr "OpenKnowledge가 폴더가 제거되었는지 확인할 수 없었습니다. 다시 시도하기 전에 폴더의 원래 위치와 {trash}을 확인하세요."
 
@@ -12005,6 +12041,9 @@ msgstr "{workspaceName}에서 {name}을(를) 제거할까요?"
 msgid "Remove {name} from recent brains"
 msgstr "{name}을 최근 브레인에서 제거"
 
+msgid "Remove {name} from this computer?"
+msgstr "이 컴퓨터에서 {name}을(를) 제거할까요?"
+
 msgid "Remove {name}?"
 msgstr "{name}님을 제거하시겠습니까?"
 
@@ -13229,6 +13268,9 @@ msgstr "{hidden}개 더 보기"
 msgid "Show {hiddenCount} more"
 msgstr "{hiddenCount}개 더 보기"
 
+msgid "Show again"
+msgstr "다시 표시"
+
 msgid "Show Agents"
 msgstr "에이전트 표시"
 
@@ -14280,6 +14322,9 @@ msgstr "재개하려면 대신 체크아웃된 브랜치를 동기화하세요"
 
 msgid "Sync these branches"
 msgstr "이 브랜치 동기화"
+
+msgid "Sync tries again on its own, so there's nothing to do."
+msgstr "동기화가 자동으로 다시 시도하므로 따로 할 일은 없습니다."
 
 msgid "Sync was paused when its Git data was removed. Resume to sync the folder as it is now. Edits you made here are merged in."
 msgstr "Git 데이터가 제거되어 동기화가 일시 중지되었습니다. 재개하면 폴더를 지금 상태 그대로 동기화합니다. 여기서 한 편집은 병합됩니다."
@@ -16192,6 +16237,9 @@ msgstr "이 PC"
 msgid "This permanently deletes {folder} and any identical copies in other AI tool folders."
 msgstr "{folder} 및 다른 AI 도구 폴더에 있는 동일한 사본이 영구적으로 삭제됩니다."
 
+msgid "This permanently deletes OpenKnowledge's copy of the file from this computer and takes it out of the pages you added it to."
+msgstr "OpenKnowledge가 보관하는 파일 사본이 이 컴퓨터에서 영구적으로 삭제되고, 파일을 추가한 페이지에서도 제거됩니다."
+
 msgid "This permanently deletes this brain's history, comments and trash. Existing backups are kept."
 msgstr "이 브레인의 기록, 댓글 및 휴지통에 있는 항목이 영구적으로 삭제됩니다. 기존 백업은 유지됩니다."
 
@@ -16867,6 +16915,9 @@ msgstr "종료 다시 시도"
 
 msgid "Trying again"
 msgstr "다시 시도하는 중"
+
+msgid "Trying again could duplicate the document or overwrite changes. Compare your file with the brain in the app, where the document may be at another path, before you change either copy."
+msgstr "다시 시도하면 문서가 중복되거나 변경 사항을 덮어쓸 수 있습니다. 어느 사본이든 변경하기 전에 앱에서 파일을 브레인과 비교하세요. 문서가 다른 경로에 있을 수 있습니다."
 
 msgid "Trying again now"
 msgstr "지금 다시 시도하는 중"
@@ -18537,6 +18588,9 @@ msgstr "수정 내용을 이 기기에 저장하지 못했습니다. 이 탭을 
 
 msgid "Your edits could not be saved on this device. Try again before closing this window, or your unsaved edits will be lost."
 msgstr "수정 내용을 이 기기에 저장하지 못했습니다. 이 창을 닫기 전에 다시 시도하세요. 그러지 않으면 저장되지 않은 수정 내용이 사라집니다."
+
+msgid "Your file is unchanged. Check again looks in the cloud first and uploads only if that can't duplicate the document or overwrite changes."
+msgstr "파일은 변경되지 않았습니다. 다시 확인은 먼저 클라우드를 살펴보고, 문서가 중복되거나 변경 사항을 덮어쓰지 않을 때만 업로드합니다."
 
 msgid "Your file is unchanged. Compare it with the cloud copy before you decide what to keep."
 msgstr "파일은 변경되지 않았습니다. 무엇을 유지할지 정하기 전에 클라우드 사본과 비교하세요."

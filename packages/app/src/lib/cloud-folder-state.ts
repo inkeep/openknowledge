@@ -31,6 +31,7 @@ import {
   type CloudFolderStateEvent,
   type CloudFolderUnsafeLocation,
   type CloudFolderUnstageChoiceRequest,
+  type CloudFolderUploadRecheckOutcome,
   cloudFolderActivityKeptUntilDismissed,
 } from '@inkeep/openknowledge-core/desktop-bridge';
 import { t } from '@lingui/core/macro';
@@ -189,6 +190,10 @@ interface CloudFolderBridge {
     projectUrl: string;
     documentPath: string;
   }) => Promise<CloudFolderCommandResult>;
+  recheckFolderUpload?: (input: {
+    projectUrl: string;
+    relPath: string;
+  }) => Promise<CloudFolderUploadRecheckOutcome>;
   repairFolderDoc?: (input: {
     projectUrl: string;
     documentPath: string;
@@ -498,13 +503,15 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-function commandFailure(message: string): CloudFolderCommandResult {
+type CloudFolderCommandFailure = Extract<CloudFolderCommandResult, { ok: false }>;
+
+function commandFailure(message: string): CloudFolderCommandFailure {
   return { ok: false, reason: 'error', message };
 }
 
-async function runCommand(
-  call: (() => Promise<CloudFolderCommandResult>) | undefined,
-): Promise<CloudFolderCommandResult> {
+async function runCommand<Result extends { readonly ok: boolean }>(
+  call: (() => Promise<Result>) | undefined,
+): Promise<Result | CloudFolderCommandFailure> {
   if (typeof call !== 'function') return commandFailure(BRIDGE_UNAVAILABLE);
   try {
     return await call();
@@ -531,6 +538,14 @@ export async function retryCloudFolderDoc(
   return runCommand(
     typeof call === 'function' ? () => call({ projectUrl, documentPath }) : undefined,
   );
+}
+
+export async function recheckCloudFolderUpload(
+  projectUrl: string,
+  relPath: string,
+): Promise<CloudFolderUploadRecheckOutcome> {
+  const call = cloudBridge()?.recheckFolderUpload;
+  return runCommand(typeof call === 'function' ? () => call({ projectUrl, relPath }) : undefined);
 }
 
 export async function repairCloudFolderDoc(

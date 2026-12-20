@@ -530,6 +530,9 @@ msgstr "{count, plural, zero {# تعليق هنا} one {# تعليق هنا} two
 msgid "{count, plural, one {# file from this account hasn't finished uploading.} other {# files from this account haven't finished uploading.}}"
 msgstr "{count, plural, zero {لم يكتمل رفع # ملف من هذا الحساب.} one {لم يكتمل رفع ملف واحد من هذا الحساب.} two {لم يكتمل رفع ملفين من هذا الحساب.} few {لم يكتمل رفع # ملفات من هذا الحساب.} many {لم يكتمل رفع # ملفًا من هذا الحساب.} other {لم يكتمل رفع # ملف من هذا الحساب.}}"
 
+msgid "{count, plural, one {# file not synced} other {# files not synced}}"
+msgstr "{count, plural, zero {# ملف غير متزامن} one {ملف واحد غير متزامن} two {ملفان غير متزامنين} few {# ملفات غير متزامنة} many {# ملفًا غير متزامن} other {# ملف غير متزامن}}"
+
 msgid "{count, plural, one {# image attached} other {# images attached}}"
 msgstr "{count, plural, zero {تم إرفاق # صورة} one {تم إرفاق # صورة} two {تم إرفاق # صورتين} few {تم إرفاق # صور} many {تم إرفاق # صورة} other {تم إرفاق # صورة}}"
 
@@ -992,6 +995,9 @@ msgstr "{missingName} (غير موجود)"
 msgid "{model} · default"
 msgstr "{model} · افتراضي"
 
+msgid "{more, plural, one {And # more file} other {And # more files}}"
+msgstr "{more, plural, zero {و# ملف آخر} one {وملف واحد آخر} two {وملفان آخران} few {و# ملفات أخرى} many {و# ملفًا آخر} other {و# ملف آخر}}"
+
 msgid "{name} ({agentName})"
 msgstr "{name} ({agentName})"
 
@@ -1061,6 +1067,9 @@ msgstr "لم يعد {name} في هذا الدماغ."
 msgid "{name} is no longer in this workspace."
 msgstr "لم يعد {name} في مساحة العمل هذه."
 
+msgid "{name} is no longer stopped, so there was nothing to check"
+msgstr "لم يعد {name} متوقفًا، لذا لم يكن هناك ما يمكن التحقق منه"
+
 msgid "{name} is not used by this component. To use it, pick it in Properties once it is listed there."
 msgstr "هذا المكوّن لا يستخدم {name}. لاستخدامه، اختره في الخصائص بعد ظهوره هناك."
 
@@ -1087,6 +1096,9 @@ msgstr "تجاوزت {name} حد تخزين المستندات."
 
 msgid "{name} is over its storage limits."
 msgstr "تجاوزت {name} حدود التخزين."
+
+msgid "{name} is synced"
+msgstr "تمت مزامنة {name}"
 
 msgid "{name} looks busy."
 msgstr "{name} يبدو مشغولًا."
@@ -2937,6 +2949,9 @@ msgstr "توقفت إعادة المحاولة التلقائية. لم يعد �
 msgid "Automatic retries stopped. This file isn't in the folder on this device. Report the problem if it should be here."
 msgstr "توقفت إعادة المحاولة التلقائية. هذا الملف غير موجود في المجلد على هذا الجهاز. أبلغ عن المشكلة إذا كان يُفترض أن يكون هنا."
 
+msgid "Automatic retries stopped. Your file is kept. Choose Check again to try once more safely, or edit the file."
+msgstr "توقفت إعادة المحاولة التلقائية. ملفك محفوظ. اختر «تحقّق مرة أخرى» لإعادة المحاولة مرة واحدة بأمان، أو عدّل الملف."
+
 msgid "Automatic retries stopped. Your file is kept. Edit it to try again, or report the problem."
 msgstr "توقفت إعادة المحاولة التلقائية. ملفك محفوظ. عدّله لإعادة المحاولة، أو أبلغ عن المشكلة."
 
@@ -3558,6 +3573,9 @@ msgstr "يجري التحقق من المصدر"
 
 msgid "Checking that {checkingCli} is on this computer before sending your prompt from Home."
 msgstr "يجري التحقق من وجود {checkingCli} على هذا الكمبيوتر قبل إرسال موجّهك من الرئيسية."
+
+msgid "Checking the cloud…"
+msgstr "جارٍ التحقق من السحابة…"
 
 msgid "Checking the folder"
 msgstr "جارٍ فحص المجلد"
@@ -5699,6 +5717,9 @@ msgstr "يزيل «تجاهل» هذه النسخة من هذا الجهاز ف�
 msgid "Dismiss the notice about unsaved edits"
 msgstr "تجاهل الإشعار المتعلق بالتعديلات غير المحفوظة"
 
+msgid "Dismissed"
+msgstr "تم تجاهلها"
+
 msgid "Display text"
 msgstr "نص العرض"
 
@@ -6699,6 +6720,9 @@ msgstr "ملفات ليست بترميز UTF-8 صالح"
 msgid "Files that changed while OpenKnowledge was writing them"
 msgstr "ملفات تغيّرت أثناء كتابة OpenKnowledge لها"
 
+msgid "Files that need attention"
+msgstr "ملفات بحاجة إلى انتباه"
+
 msgid "Files that still need attention"
 msgstr "ملفات لا تزال بحاجة إلى انتباه"
 
@@ -6906,6 +6930,9 @@ msgstr "يجري إيقاف مزامنة المجلد. أعد المحاولة �
 
 msgid "Folder sync isn't paused anymore. Choose again to resolve this conflict now."
 msgstr "لم تعد مزامنة المجلد متوقفة مؤقتًا. اختر مجددًا لحل هذا التعارض الآن."
+
+msgid "Folder sync isn't ready to check this file. Try again in a moment."
+msgstr "مزامنة المجلد ليست جاهزة بعد للتحقق من هذا الملف. حاول مرة أخرى بعد قليل."
 
 msgid "Folder sync needs a branch checked out. Check out <0/> and sync resumes on its own."
 msgstr "تحتاج مزامنة المجلد إلى فرع مسحوب. اسحب <0/> وستُستأنف المزامنة تلقائيًا."
@@ -8676,6 +8703,12 @@ msgstr "هل تريد جعل {names} مالكين لـ {brainName}؟"
 
 msgid "Make Admin"
 msgstr "جعله مسؤولًا"
+
+msgid "Make it {limit} or smaller and it syncs on its own. To keep it only on this computer, move it out of the synced folder. Moving it out also deletes any copy already in the cloud."
+msgstr "صغّره إلى {limit} أو أقل وستتم مزامنته تلقائيًا. للاحتفاظ به على هذا الكمبيوتر فقط، انقله خارج المجلد المتزامن. ونقله إلى خارج المجلد يحذف أيضًا أي نسخة موجودة بالفعل في السحابة."
+
+msgid "Make it smaller and it syncs on its own. To keep it only on this computer, move it out of the synced folder. Moving it out also deletes any copy already in the cloud."
+msgstr "صغّره وستتم مزامنته تلقائيًا. للاحتفاظ به على هذا الكمبيوتر فقط، انقله خارج المجلد المتزامن. ونقله إلى خارج المجلد يحذف أيضًا أي نسخة موجودة بالفعل في السحابة."
 
 msgid "Make Member"
 msgstr "جعله عضوًا"
@@ -10698,6 +10731,9 @@ msgstr "تعذّر على OpenKnowledge التحقق من مزامنة المج�
 msgid "OpenKnowledge couldn't confirm that the cloud can sync this folder safely. Folder sync checks again on its own."
 msgstr "تعذر على OpenKnowledge التأكد من أن السحابة قادرة على مزامنة هذا المجلد بأمان. تعيد مزامنة المجلد التحقق تلقائيًا."
 
+msgid "OpenKnowledge couldn't confirm this is the file it saved, so it wasn't removed."
+msgstr "تعذّر على OpenKnowledge التأكد من أن هذا هو الملف الذي حفظه، لذلك لم تتم إزالته."
+
 msgid "OpenKnowledge couldn’t confirm whether the folder was removed. Check its location and the {trash} before trying again."
 msgstr "تعذّر على OpenKnowledge التأكد من إزالة المجلد. تحقّق من مكانه ومن {trash} قبل إعادة المحاولة."
 
@@ -12005,6 +12041,9 @@ msgstr "هل تريد إزالة {name} من {workspaceName}؟"
 msgid "Remove {name} from recent brains"
 msgstr "إزالة {name} من الأدمغة الحديثة"
 
+msgid "Remove {name} from this computer?"
+msgstr "إزالة {name} من هذا الكمبيوتر؟"
+
 msgid "Remove {name}?"
 msgstr "إزالة {name}؟"
 
@@ -13229,6 +13268,9 @@ msgstr "إظهار {hidden} إضافية"
 msgid "Show {hiddenCount} more"
 msgstr "إظهار {hiddenCount} إضافية"
 
+msgid "Show again"
+msgstr "إظهار مجددًا"
+
 msgid "Show Agents"
 msgstr "إظهار الوكلاء"
 
@@ -14280,6 +14322,9 @@ msgstr "زامِن الفرع المسحوب بدلًا من ذلك للاستئ
 
 msgid "Sync these branches"
 msgstr "مزامنة هذه الفروع"
+
+msgid "Sync tries again on its own, so there's nothing to do."
+msgstr "تعيد المزامنة المحاولة تلقائيًا، لذا لا يلزمك فعل شيء."
 
 msgid "Sync was paused when its Git data was removed. Resume to sync the folder as it is now. Edits you made here are merged in."
 msgstr "توقفت المزامنة مؤقتًا عند إزالة بيانات Git. استأنفها لمزامنة المجلد كما هو الآن. تُدمج التعديلات التي أجريتها هنا."
@@ -16192,6 +16237,9 @@ msgstr "هذا الكمبيوتر"
 msgid "This permanently deletes {folder} and any identical copies in other AI tool folders."
 msgstr "يؤدي هذا إلى حذف {folder} وأي نسخ مطابقة في مجلدات أدوات الذكاء الاصطناعي الأخرى نهائيًا."
 
+msgid "This permanently deletes OpenKnowledge's copy of the file from this computer and takes it out of the pages you added it to."
+msgstr "يؤدي هذا إلى حذف نسخة الملف التي يحتفظ بها OpenKnowledge من هذا الكمبيوتر نهائيًا وإزالة الملف من الصفحات التي أضفته إليها."
+
 msgid "This permanently deletes this brain's history, comments and trash. Existing backups are kept."
 msgstr "سيُحذف سجلّ هذا الدماغ وتعليقاته ومحتويات سلة مهملاته نهائيًا. ستبقى النسخ الاحتياطية الحالية."
 
@@ -16867,6 +16915,9 @@ msgstr "حاول الإنهاء مرة أخرى"
 
 msgid "Trying again"
 msgstr "جارٍ إعادة المحاولة"
+
+msgid "Trying again could duplicate the document or overwrite changes. Compare your file with the brain in the app, where the document may be at another path, before you change either copy."
+msgstr "قد تؤدي إعادة المحاولة إلى تكرار المستند أو الكتابة فوق التغييرات. قبل تغيير أي من النسختين، قارن ملفك بالدماغ في التطبيق، حيث قد يكون المستند في مسار آخر."
 
 msgid "Trying again now"
 msgstr "تجري المحاولة مرة أخرى الآن"
@@ -18537,6 +18588,9 @@ msgstr "تعذّر حفظ تعديلاتك على هذا الجهاز. أبقِ 
 
 msgid "Your edits could not be saved on this device. Try again before closing this window, or your unsaved edits will be lost."
 msgstr "تعذّر حفظ تعديلاتك على هذا الجهاز. أعد المحاولة قبل إغلاق هذه النافذة، وإلا فستُفقد تعديلاتك غير المحفوظة."
+
+msgid "Your file is unchanged. Check again looks in the cloud first and uploads only if that can't duplicate the document or overwrite changes."
+msgstr "لم يتغير ملفك. يبحث «تحقّق مرة أخرى» في السحابة أولاً، ولا يرفع الملف إلا إذا كان ذلك لن يؤدي إلى تكرار المستند أو الكتابة فوق التغييرات."
 
 msgid "Your file is unchanged. Compare it with the cloud copy before you decide what to keep."
 msgstr "لم يتغير ملفك. قارنه بالنسخة الموجودة في السحابة قبل أن تقرر ما الذي تحتفظ به."

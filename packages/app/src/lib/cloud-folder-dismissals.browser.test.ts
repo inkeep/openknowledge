@@ -3,12 +3,14 @@ import {
   parseCloudServer,
   parseDeviceBrainId,
 } from '@inkeep/openknowledge-core/names';
+import { renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, test } from 'vitest';
 import { enterBrain, switchBrainScope } from './brain-scope';
 import {
   DISMISSED_INCIDENTS_KEPT,
   dismissCloudFolderIncident,
   dismissedCloudFolderIncidents,
+  useDismissedCloudFolderIncidents,
 } from './cloud-folder-dismissals';
 
 function issued<T>(value: T | undefined): T {
@@ -54,6 +56,24 @@ describe('cloud folder dismissals', () => {
 
     showCloudBrainAs('usr_1', OTHER_CLOUD_BRAIN);
     expect(dismissedCloudFolderIncidents(BRAIN_URL).size).toBe(0);
+  });
+
+  test('a file shown again in another window is shown again here', async () => {
+    showCloudBrainAs('usr_1');
+    dismissCloudFolderIncident(BRAIN_URL, 'incident-1');
+    const { result } = renderHook(() => useDismissedCloudFolderIncidents(BRAIN_URL));
+    expect([...result.current]).toEqual(['incident-1']);
+
+    localStorage.setItem(STORED_NAME, '[]');
+    window.dispatchEvent(
+      new StorageEvent('storage', {
+        key: STORED_NAME,
+        newValue: '[]',
+        storageArea: localStorage,
+      }),
+    );
+
+    await expect.poll(() => [...result.current]).toEqual([]);
   });
 
   test('with no Cloud brain shown nothing is read or written', () => {

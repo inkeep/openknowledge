@@ -32,7 +32,7 @@ import { Spinner } from '@/components/ui/spinner';
 import { appliedWindowView, subscribeAppliedWindowView } from '@/lib/applied-window-report';
 import { useBackgroundHostIconPlace } from '@/lib/background-host-status';
 import { getCloudBrain } from '@/lib/brain-capabilities';
-import { withoutDismissed } from '@/lib/cloud-folder-attention';
+import { dismissedFiles, withoutDismissed } from '@/lib/cloud-folder-attention';
 import { useDismissedCloudFolderIncidents } from '@/lib/cloud-folder-dismissals';
 import { folderRemovalChanges, safetyNoticeHolds } from '@/lib/cloud-folder-safety';
 import {
@@ -290,7 +290,8 @@ function FolderSync({
   const { view, hold } = useFolderLinkHold(brainUrl, liveView);
   const reported = view === undefined ? undefined : view.state;
   const state = reported == null ? reported : withoutDismissed(reported, dismissed);
-  const link = state === undefined ? undefined : folderLinkOfCloud(state);
+  const setAside = dismissedFiles(reported, dismissed);
+  const link = state === undefined ? undefined : folderLinkOfCloud(state, setAside);
   const currentFolder = link?.folder ?? null;
   const safety = state?.safety ?? null;
   const expect: CloudFolderSafetyExpectation | null =
@@ -771,6 +772,7 @@ function FolderSync({
           <FolderStuckFiles
             projectUrl={brainUrl}
             state={state}
+            dismissed={setAside}
             commands={commands}
             onOpenFolder={opener.open}
             onLastDismissed={() => folderAction.current?.focus()}

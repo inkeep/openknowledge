@@ -122,19 +122,23 @@ export function createAssetFileActions(deps: AssetFileActionsDeps): AssetFileAct
   async function removeLocated(
     brainUrl: string,
     candidates: readonly LocatedFile[],
+    asked: AssetRemoveGate,
+    current: () => AssetRemoveGate,
   ): Promise<CloudAssetRemoveResult> {
     let refusal: CloudAssetRemoveRefusal = 'not-a-drop';
     for (const located of candidates) {
       const relPath = toPosix(relative(located.folder, located.absolutePath));
       if (routeAndAdmit(folderFileAt(located.folder, relPath), NAME_ONLY_SCOPE).route !== 'file')
         return removeRefused('not-an-asset');
-      const gate = deps.removeGate(brainUrl, relPath);
-      if (gate.kind === 'refused') return removeRefused(gate.reason);
-      const mismatch = await dropMismatch(located.absolutePath, gate);
+      if (asked.kind === 'refused') return removeRefused(asked.reason);
+      const mismatch = await dropMismatch(located.absolutePath, asked);
       if (mismatch !== null) {
         refusal = mismatch;
         continue;
       }
+      const now = current();
+      if (now.kind === 'refused') return removeRefused(now.reason);
+      if (now.sha256 !== asked.sha256) return removeRefused('not-a-drop');
       try {
         unlink(located.absolutePath);
       } catch (err) {
@@ -142,7 +146,7 @@ export function createAssetFileActions(deps: AssetFileActionsDeps): AssetFileAct
         logDiskRefusal('unlink', err);
         return removeRefused('disk');
       }
-      deps.onRemoved?.(brainUrl, relPath, gate.sha256, located.root);
+      deps.onRemoved?.(brainUrl, relPath, asked.sha256, located.root);
       return { ok: true };
     }
     return removeRefused(refusal);
@@ -152,9 +156,15 @@ export function createAssetFileActions(deps: AssetFileActionsDeps): AssetFileAct
     async remove(brainUrl, raw) {
       const request = admit('asset-remove', brainUrl, raw);
       if (request.kind === 'refused') return { ok: false, reason: request.reason };
-      const located = await locateAll(deps.roots(request.projectUrl), request.relPath);
-      if (typeof located === 'string') return removeRefused(located);
-      return removeLocated(request.projectUrl, located);
+      const current = () => deps.removeGate(request.projectUrl, request.relPath);
+      const asked = current();
+      const staging = deps.roots(request.projectUrl).filter((root) => root.kind === 'staging');
+      const located = await locateAll(staging, request.relPath);
+      if (typeof located !== 'string')
+        return removeLocated(request.projectUrl, located, asked, current);
+      const now = current();
+      const settled = now.kind === 'refused' && now.reason === 'not-pending';
+      return removeRefused(located === 'not-found' && settled ? 'not-pending' : located);
     },
 
     async reveal(brainUrl, raw) {

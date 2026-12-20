@@ -1,23 +1,27 @@
 import {
   type CloudFolderState,
+  type CloudFolderStuckDoc,
+  cloudFolderStuckNeedsAttention,
   isCloudFolderSyncStateProblem,
 } from '@inkeep/openknowledge-core/desktop-bridge';
 import { escapeNameForDisplay } from '@inkeep/openknowledge-core/unsafe-name-characters';
 import { i18n } from '@lingui/core';
 import { plural, t } from '@lingui/core/macro';
-import { Trans } from '@lingui/react/macro';
+import { Plural, Trans, useLingui } from '@lingui/react/macro';
 import { useParams, useRouter } from '@tanstack/react-router';
 import { FolderOpen, Settings } from 'lucide-react';
 import { useEffect, useEffectEvent, useId, useState } from 'react';
 import { BrainSettingsLink } from '@/cloud-web/BrainSettingsLink';
 import { openBrainSettingsSection } from '@/cloud-web/brain-settings-navigation';
 import { SETTINGS_FOLDER_SYNC_SECTION } from '@/cloud-web/settings-sections';
+import { CloudFolderFilePath } from '@/components/CloudFolderFilePath';
 import { FolderLinkIndicator, useSettledFolderLink } from '@/components/FolderLinkIndicator';
 import { Button } from '@/components/ui/base-button';
 import { buttonVariants } from '@/components/ui/button-variants';
 import { getCloudBrain } from '@/lib/brain-capabilities';
 import {
   attentionSummary,
+  dismissedFiles,
   folderNoticeWaiting,
   formatRelative,
   infoRowCopy,
@@ -33,6 +37,7 @@ import {
   useCloudFolderOpenRequest,
   useReadableCloudFolderState,
 } from '@/lib/cloud-folder-state';
+import { cloudFolderStuckDocCopy } from '@/lib/cloud-folder-stuck-copy';
 import {
   type FolderLinkStatus,
   type FolderLinkWork,
@@ -52,6 +57,8 @@ import { cn } from '@/lib/utils';
 import { useHeldFolderView } from '@/settings/sections/folder-link-hold';
 
 const ACTIVITY_TICK_MS = 30_000;
+
+const LISTED_ATTENTION_FILES = 3;
 
 function workingLine(state: CloudFolderState, work: FolderLinkWork): string {
   switch (work) {
@@ -131,6 +138,7 @@ function statusLine(state: CloudFolderState, status: FolderLinkStatus, now: numb
       return pausedLine(state, status);
     case 'needs-attention':
       return attentionSummary(state) ?? folderStatusLabel(status);
+    case 'dismissed-files':
     case 'not-found':
       return folderStatusLabel(status);
     case 'error':
@@ -178,6 +186,63 @@ function FolderSettingsLink({ close, fix }: { readonly close: () => void; readon
       <Settings aria-hidden="true" />
       {fix ? <Trans>Fix in folder settings</Trans> : <Trans>Folder settings</Trans>}
     </BrainSettingsLink>
+  );
+}
+
+function shownAttentionFiles(
+  files: readonly CloudFolderStuckDoc[],
+): readonly CloudFolderStuckDoc[] {
+  return files.length > LISTED_ATTENTION_FILES + 1 ? files.slice(0, LISTED_ATTENTION_FILES) : files;
+}
+
+function AttentionFiles({ files }: { readonly files: readonly CloudFolderStuckDoc[] }) {
+  const { t } = useLingui();
+  const shown = shownAttentionFiles(files);
+  const more = files.length - shown.length;
+  return (
+    <div className="flex min-w-0 flex-col gap-2">
+      <ul
+        className="flex min-w-0 flex-col gap-2"
+        aria-label={t`Files that need attention`}
+        data-testid="cloud-folder-attention-files"
+      >
+        {shown.map((doc) => {
+          const copy = cloudFolderStuckDocCopy(doc);
+          return (
+            <li
+              key={doc.incidentId}
+              className="flex min-w-0 flex-col gap-0.5 rounded-md border p-2"
+              data-testid="cloud-folder-attention-file"
+            >
+              <CloudFolderFilePath
+                path={doc.relPath}
+                className="text-sm"
+                data-testid="cloud-folder-attention-path"
+              />
+              <span
+                className="wrap-break-word text-1sm text-muted-foreground"
+                data-testid="cloud-folder-attention-reason"
+              >
+                {copy.reason}
+              </span>
+              {copy.nextStep === null ? null : (
+                <span
+                  className="text-1sm text-muted-foreground"
+                  data-testid="cloud-folder-attention-next-step"
+                >
+                  {copy.nextStep}
+                </span>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      {more === 0 ? null : (
+        <p className="text-muted-foreground text-sm" data-testid="cloud-folder-attention-more">
+          <Plural value={more} one="And # more file" other="And # more files" />
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -237,7 +302,8 @@ function CloudFolderIndicator({ projectUrl: brainUrl }: { readonly projectUrl: s
   const reported = held === null ? current : held.state;
   const dismissed = useDismissedCloudFolderIncidents(brainUrl);
   const state = reported == null ? reported : withoutDismissed(reported, dismissed);
-  const link = state === undefined ? undefined : folderLinkOfCloud(state);
+  const link =
+    state === undefined ? undefined : folderLinkOfCloud(state, dismissedFiles(reported, dismissed));
   const noticeWaiting = state != null && folderNoticeWaiting(state);
   const live = link === undefined ? undefined : liveFolderHeader(link, noticeWaiting);
   const shown = useSettledFolderLink(live);
@@ -291,6 +357,8 @@ function CloudFolderIndicator({ projectUrl: brainUrl }: { readonly projectUrl: s
   const status = link.status;
   const notFound = status.kind === 'not-found' ? status.cause : null;
   const needsYou = notFound === null ? needsYouLine(state, status) : null;
+  const attentionFiles = state.stuck.filter(cloudFolderStuckNeedsAttention);
+  const fix = attentionFiles.length > 0 || isCloudFolderSyncStateProblem(state.pauseReason);
   const folder = escapeNameForDisplay(state.folder);
 
   const onOpenChange = (next: boolean) => {
@@ -298,6 +366,7 @@ function CloudFolderIndicator({ projectUrl: brainUrl }: { readonly projectUrl: s
     if (!next) opener.clear();
   };
   const close = () => onOpenChange(false);
+  const settingsLink = <FolderSettingsLink close={close} fix={fix} />;
 
   return (
     <>
@@ -342,6 +411,7 @@ function CloudFolderIndicator({ projectUrl: brainUrl }: { readonly projectUrl: s
                   {needsYou}
                 </p>
               )}
+              {attentionFiles.length === 0 ? null : <AttentionFiles files={attentionFiles} />}
             </div>
           ) : (
             <FolderNotFound cause={notFound} close={close} />
@@ -357,6 +427,7 @@ function CloudFolderIndicator({ projectUrl: brainUrl }: { readonly projectUrl: s
           )}
           {notFound !== null ? null : (
             <div className="flex flex-wrap items-center gap-2">
+              {fix ? settingsLink : null}
               <Button
                 variant="outline-mono"
                 size="sm"
@@ -366,10 +437,7 @@ function CloudFolderIndicator({ projectUrl: brainUrl }: { readonly projectUrl: s
                 <FolderOpen aria-hidden="true" />
                 <Trans>Open folder</Trans>
               </Button>
-              <FolderSettingsLink
-                close={close}
-                fix={isCloudFolderSyncStateProblem(state.pauseReason)}
-              />
+              {fix ? null : settingsLink}
             </div>
           )}
         </FolderLinkIndicator>

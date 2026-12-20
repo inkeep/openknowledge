@@ -6,6 +6,7 @@ import type {
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
+import { userEvent as browserEvent, page } from 'vitest/browser';
 import { BaseToaster } from '@/components/ui/base-toast';
 import { shownNotices } from '@/components/ui/base-toast.test-helper';
 import {
@@ -678,6 +679,159 @@ describe('CloudFolderBadge popover', () => {
   });
 });
 
+describe('CloudFolderBadge files that need attention', () => {
+  const MIB = 1024 * 1024;
+  const VIDEO = 'Recordings/2026-12 review/walkthrough-final-cut.mp4';
+  const oversized = stuckDoc({
+    incidentId: 'video',
+    documentPath: VIDEO,
+    relPath: VIDEO,
+    reason: 'too-large',
+    shape: null,
+    limitBytes: 100 * MIB,
+  });
+  const stoppedRecovery = {
+    lifecycle: 'exhausted',
+    stage: 'ordinary',
+    stop: 'attempts',
+    identityUncertain: true,
+    maxAttempts: 6,
+    deadlineAt: Date.now() + 60_000,
+    localCopy: 'present',
+  } as const;
+  const unconfirmed = stuckDoc({
+    incidentId: 'unconfirmed',
+    documentPath: 'Meetings/planning.md',
+    relPath: 'Meetings/planning.md',
+    reason: 'internal',
+    owner: 'system',
+    shape: null,
+    attempts: 6,
+    recovery: stoppedRecovery,
+  });
+  const retrying = stuckDoc({
+    incidentId: 'retrying',
+    documentPath: 'Projects/roadmap.md',
+    relPath: 'Projects/roadmap.md',
+    reason: 'unreachable',
+    owner: 'system',
+    shape: null,
+    attempts: 2,
+    recovery: { ...stoppedRecovery, lifecycle: 'scheduled', stop: null, identityUncertain: false },
+  });
+
+  function listedFiles(content: HTMLElement) {
+    const list = within(content).getByRole('list', { name: 'Files that need attention' });
+    return within(list)
+      .getAllByTestId('cloud-folder-attention-file')
+      .map((item) => [
+        within(item).getByTestId('cloud-folder-attention-path').textContent,
+        within(item).getByTestId('cloud-folder-attention-reason').textContent,
+        within(item).queryByTestId('cloud-folder-attention-next-step')?.textContent ?? null,
+      ]);
+  }
+
+  test('the warning names each file, why it stopped and what to do, skips files sync is still retrying, and leads with Fix in folder settings', async () => {
+    installDesktop(
+      folderState({ phase: 'needs-attention', stuck: [oversized, retrying, unconfirmed] }),
+    );
+    const { router } = renderBadge();
+    await openBadge();
+
+    const content = popoverContent();
+    expect(within(content).getByTestId('cloud-folder-phase').textContent).toBe(
+      "1 file needs you · 1 file couldn't sync",
+    );
+    expect(listedFiles(content)).toEqual([
+      [
+        VIDEO,
+        'walkthrough-final-cut.mp4 is larger than the 100 MiB upload limit.',
+        'Make it 100 MiB or smaller and it syncs on its own. To keep it only on this computer, move it out of the synced folder. Moving it out also deletes any copy already in the cloud.',
+      ],
+      [
+        'Meetings/planning.md',
+        "Couldn't confirm this file reached the cloud",
+        "Your file is unchanged. Check again looks in the cloud first and uploads only if that can't duplicate the document or overwrite changes.",
+      ],
+    ]);
+    expect(content.textContent).not.toContain('roadmap.md');
+    expect(within(content).queryByTestId('cloud-folder-attention-more')).toBeNull();
+    expect(
+      Array.from(content.querySelectorAll('a, button'), (control) => control.textContent),
+    ).toEqual(['Fix in folder settings', 'Open folder']);
+
+    await userEvent.click(within(content).getByRole('link', { name: 'Fix in folder settings' }));
+    await expect.poll(() => inFolderSyncSettings(router)).toBe(true);
+  });
+
+  test.each([
+    [4, 4, null],
+    [5, 3, 'And 2 more files'],
+  ] as const)(
+    'with %i files the warning lists %i of them and counts the rest',
+    async (count, listed, more) => {
+      const stuck = Array.from({ length: count }, (_, index) =>
+        stuckDoc({
+          incidentId: `incident-${index}`,
+          documentPath: `notes/file-${index}.md`,
+          relPath: `notes/file-${index}.md`,
+        }),
+      );
+      installDesktop(folderState({ phase: 'needs-attention', stuck }));
+      renderBadge();
+      await openBadge();
+
+      const content = popoverContent();
+      expect(listedFiles(content).map(([path]) => path)).toEqual(
+        stuck.slice(0, listed).map((doc) => doc.relPath),
+      );
+      expect(
+        within(content).queryByTestId('cloud-folder-attention-more')?.textContent ?? null,
+      ).toBe(more);
+    },
+  );
+
+  test('in the smallest window a list of long paths opens at its first file and scrolls to Fix in folder settings', async () => {
+    const { innerWidth, innerHeight } = window;
+    onTestFinished(() => page.viewport(innerWidth, innerHeight));
+    await page.viewport(480, 480);
+    const stuck = Array.from({ length: 4 }, (_, index) => {
+      const relPath = `Recordings/2026-12 review/session ${index}/${VIDEO}`;
+      return { ...oversized, incidentId: `incident-${index}`, documentPath: relPath, relPath };
+    });
+    installDesktop(folderState({ phase: 'needs-attention', stuck }));
+    renderBadge();
+    await openBadge();
+
+    const content = popoverContent();
+    await waitFor(() => expect(content).toContainElement(document.activeElement as HTMLElement));
+    await Promise.all(content.getAnimations().map((animation) => animation.finished));
+    expect(content.scrollHeight).toBeGreaterThan(content.clientHeight);
+    expect(content.getBoundingClientRect().bottom).toBeLessThanOrEqual(window.innerHeight);
+    expect(content.scrollTop).toBe(0);
+
+    const fix = page.elementLocator(
+      within(content).getByRole('link', { name: 'Fix in folder settings' }),
+    );
+    await browserEvent.wheel(content, { delta: { y: content.scrollHeight } });
+    await expect.element(fix).toBeInViewport({ ratio: 1 });
+  });
+
+  test('a folder with a notice whose only troubled file is still retrying lists no files and keeps Folder settings', async () => {
+    installDesktop(withNotice(folderState({ phase: 'repairing', stuck: [retrying] })));
+    renderBadge();
+    await openBadge();
+
+    const content = popoverContent();
+    expect(within(content).queryByTestId('cloud-folder-attention-files')).toBeNull();
+    expect(
+      within(content)
+        .getAllByRole('link')
+        .map((link) => link.textContent),
+    ).toEqual(['Folder settings']);
+  });
+});
+
 describe('CloudFolderBadge trigger', () => {
   test('shows its status in a tooltip on hover', async () => {
     installDesktop(
@@ -736,10 +890,6 @@ describe('CloudFolderBadge folder actions', () => {
   });
 
   test.each([
-    [
-      'files that need a person',
-      folderState({ ...NEEDS_ATTENTION, automaticRecovery: 'unsupported-provider' }),
-    ],
     ['a stopped host', folderState({ phase: 'error', lastError: 'host crashed' })],
     ['a notice', withNotice(folderState({ automaticRecovery: 'unsupported-provider' }))],
     [
@@ -821,7 +971,7 @@ describe('CloudFolderBadge folder actions', () => {
   });
 
   test('Folder settings opens the Folder sync page in settings', async () => {
-    installDesktop(folderState(NEEDS_ATTENTION));
+    installDesktop(withNotice(folderState()));
     const { router } = renderBadge();
     await openBadge();
 

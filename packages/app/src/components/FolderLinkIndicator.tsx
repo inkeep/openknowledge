@@ -8,7 +8,14 @@ import {
   FolderSync,
   FolderX,
 } from 'lucide-react';
-import { type ReactNode, useEffect, useEffectEvent, useLayoutEffect, useState } from 'react';
+import {
+  type ReactNode,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import { Button } from '@/components/ui/base-button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/base-popover';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/base-tooltip';
@@ -53,6 +60,7 @@ export function useSettledFolderLink(
 function FolderLinkIcon({ status }: { readonly status: FolderLinkStatus }) {
   switch (status.kind) {
     case 'in-sync':
+    case 'dismissed-files':
     case 'offline':
       return <Folder aria-hidden="true" />;
     case 'working':
@@ -102,6 +110,7 @@ export function FolderLinkIndicator({
   const label = folderStatusLabel(link.status);
   const name = t`Folder sync: ${label}`;
   const labelled = face.kind === 'labelled';
+  const popup = useRef<HTMLDivElement>(null);
   return (
     <Popover open={open} onOpenChange={onOpenChange}>
       <Tooltip>
@@ -134,9 +143,11 @@ export function FolderLinkIndicator({
         <TooltipContent>{name}</TooltipContent>
       </Tooltip>
       <PopoverContent
+        ref={popup}
+        initialFocus={popup}
         align="end"
         aria-label={t`Folder sync`}
-        className="flex w-96 flex-col gap-3 p-4"
+        className="subtle-scrollbar flex max-h-(--available-height) w-96 flex-col gap-3 overflow-y-auto overscroll-contain p-4"
       >
         {children}
       </PopoverContent>

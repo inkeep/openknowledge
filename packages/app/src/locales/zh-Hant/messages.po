@@ -530,6 +530,9 @@ msgstr "{count, plural, other {此處有 # 則註解}}"
 msgid "{count, plural, one {# file from this account hasn't finished uploading.} other {# files from this account haven't finished uploading.}}"
 msgstr "{count, plural, other {此帳號有 # 個檔案尚未上傳完成。}}"
 
+msgid "{count, plural, one {# file not synced} other {# files not synced}}"
+msgstr "{count, plural, other {# 個檔案未同步}}"
+
 msgid "{count, plural, one {# image attached} other {# images attached}}"
 msgstr "{count, plural, other {已附加 # 張圖片}}"
 
@@ -992,6 +995,9 @@ msgstr "{missingName}（找不到）"
 msgid "{model} · default"
 msgstr "{model} · 預設"
 
+msgid "{more, plural, one {And # more file} other {And # more files}}"
+msgstr "{more, plural, other {另有 # 個檔案}}"
+
 msgid "{name} ({agentName})"
 msgstr "{name}（{agentName}）"
 
@@ -1061,6 +1067,9 @@ msgstr "{name} 已不在此大腦中。"
 msgid "{name} is no longer in this workspace."
 msgstr "{name} 已不在此工作區中。"
 
+msgid "{name} is no longer stopped, so there was nothing to check"
+msgstr "{name} 已不再處於停止狀態，因此沒有需要檢查的內容"
+
 msgid "{name} is not used by this component. To use it, pick it in Properties once it is listed there."
 msgstr "此元件未使用 {name}。若要使用，請在它出現在屬性中後於該處選取它。"
 
@@ -1087,6 +1096,9 @@ msgstr "{name} 已超出文件儲存空間上限。"
 
 msgid "{name} is over its storage limits."
 msgstr "{name} 已超出儲存空間上限。"
+
+msgid "{name} is synced"
+msgstr "{name} 已同步"
 
 msgid "{name} looks busy."
 msgstr "{name} 看起來很忙。"
@@ -2937,6 +2949,9 @@ msgstr "自動重試已停止。此檔案已不在資料夾中，但其雲端副
 msgid "Automatic retries stopped. This file isn't in the folder on this device. Report the problem if it should be here."
 msgstr "自動重試已停止。此檔案不在這部裝置的資料夾中。如果它應該在這裡，請回報問題。"
 
+msgid "Automatic retries stopped. Your file is kept. Choose Check again to try once more safely, or edit the file."
+msgstr "自動重試已停止。你的檔案已保留。選擇「重新檢查」即可安全地再試一次，或編輯該檔案。"
+
 msgid "Automatic retries stopped. Your file is kept. Edit it to try again, or report the problem."
 msgstr "自動重試已停止。你的檔案已保留。編輯檔案即可再試一次，或回報問題。"
 
@@ -3558,6 +3573,9 @@ msgstr "正在檢查來源"
 
 msgid "Checking that {checkingCli} is on this computer before sending your prompt from Home."
 msgstr "正在確認這部電腦上有 {checkingCli}，然後再傳送你在首頁輸入的提示。"
+
+msgid "Checking the cloud…"
+msgstr "正在檢查雲端…"
 
 msgid "Checking the folder"
 msgstr "正在檢查資料夾"
@@ -5699,6 +5717,9 @@ msgstr "「關閉」只會從此裝置移除這份副本。"
 msgid "Dismiss the notice about unsaved edits"
 msgstr "關閉關於未儲存編輯的通知"
 
+msgid "Dismissed"
+msgstr "已關閉"
+
 msgid "Display text"
 msgstr "顯示文字"
 
@@ -6699,6 +6720,9 @@ msgstr "不是有效 UTF-8 的檔案"
 msgid "Files that changed while OpenKnowledge was writing them"
 msgstr "在 OpenKnowledge 寫入期間變更的檔案"
 
+msgid "Files that need attention"
+msgstr "需要處理的檔案"
+
 msgid "Files that still need attention"
 msgstr "仍需處理的檔案"
 
@@ -6906,6 +6930,9 @@ msgstr "資料夾同步正在停止。請稍後再試。"
 
 msgid "Folder sync isn't paused anymore. Choose again to resolve this conflict now."
 msgstr "資料夾同步已不再暫停。請重新選擇，以立即解決這個衝突。"
+
+msgid "Folder sync isn't ready to check this file. Try again in a moment."
+msgstr "資料夾同步尚未準備好檢查此檔案。請稍後再試。"
 
 msgid "Folder sync needs a branch checked out. Check out <0/> and sync resumes on its own."
 msgstr "資料夾同步需要簽出一個分支。簽出 <0/> 後，同步就會自動恢復。"
@@ -8676,6 +8703,12 @@ msgstr "要將 {names} 設為 {brainName} 的擁有者嗎？"
 
 msgid "Make Admin"
 msgstr "設為管理員"
+
+msgid "Make it {limit} or smaller and it syncs on its own. To keep it only on this computer, move it out of the synced folder. Moving it out also deletes any copy already in the cloud."
+msgstr "將它縮小到 {limit} 或更小，它就會自動同步。若只想保留在這部電腦上，請將它移出同步資料夾。移出後，雲端已有的任何副本也會被刪除。"
+
+msgid "Make it smaller and it syncs on its own. To keep it only on this computer, move it out of the synced folder. Moving it out also deletes any copy already in the cloud."
+msgstr "將它縮小後，它就會自動同步。若只想保留在這部電腦上，請將它移出同步資料夾。移出後，雲端已有的任何副本也會被刪除。"
 
 msgid "Make Member"
 msgstr "設為成員"
@@ -10698,6 +10731,9 @@ msgstr "OpenKnowledge 無法檢查這個大腦的資料夾同步，因此現在�
 msgid "OpenKnowledge couldn't confirm that the cloud can sync this folder safely. Folder sync checks again on its own."
 msgstr "OpenKnowledge 無法確認雲端能否安全地同步這個資料夾。資料夾同步會自動重新檢查。"
 
+msgid "OpenKnowledge couldn't confirm this is the file it saved, so it wasn't removed."
+msgstr "OpenKnowledge 無法確認這是它儲存的檔案，因此未將其移除。"
+
 msgid "OpenKnowledge couldn’t confirm whether the folder was removed. Check its location and the {trash} before trying again."
 msgstr "OpenKnowledge 無法確認資料夾是否已移除。請先查看資料夾的原本位置和{trash}，再試一次。"
 
@@ -12005,6 +12041,9 @@ msgstr "要將 {name} 從 {workspaceName} 中移除嗎？"
 msgid "Remove {name} from recent brains"
 msgstr "把 {name} 從最近的大腦中移除"
 
+msgid "Remove {name} from this computer?"
+msgstr "從這部電腦移除 {name}？"
+
 msgid "Remove {name}?"
 msgstr "移除 {name}？"
 
@@ -13229,6 +13268,9 @@ msgstr "再顯示 {hidden} 個"
 msgid "Show {hiddenCount} more"
 msgstr "再顯示 {hiddenCount} 個"
 
+msgid "Show again"
+msgstr "重新顯示"
+
 msgid "Show Agents"
 msgstr "顯示「代理」"
 
@@ -14280,6 +14322,9 @@ msgstr "改為同步已簽出的分支以恢復"
 
 msgid "Sync these branches"
 msgstr "同步這些分支"
+
+msgid "Sync tries again on its own, so there's nothing to do."
+msgstr "同步會自動重試，你不需要執行任何操作。"
 
 msgid "Sync was paused when its Git data was removed. Resume to sync the folder as it is now. Edits you made here are merged in."
 msgstr "同步在 Git 資料被移除時已暫停。恢復後將依資料夾目前的狀態同步。你在這裡所做的編輯會被合併。"
@@ -16192,6 +16237,9 @@ msgstr "此電腦"
 msgid "This permanently deletes {folder} and any identical copies in other AI tool folders."
 msgstr "這會永久刪除 {folder} 以及其他 AI 工具資料夾中的相同副本。"
 
+msgid "This permanently deletes OpenKnowledge's copy of the file from this computer and takes it out of the pages you added it to."
+msgstr "這會從這部電腦永久刪除 OpenKnowledge 保存的檔案副本，並將該檔案從你新增過它的頁面中移除。"
+
 msgid "This permanently deletes this brain's history, comments and trash. Existing backups are kept."
 msgstr "這會永久刪除此大腦的歷史記錄、留言和垃圾桶中的內容。現有的備份會保留。"
 
@@ -16867,6 +16915,9 @@ msgstr "重試結束"
 
 msgid "Trying again"
 msgstr "正在再試一次"
+
+msgid "Trying again could duplicate the document or overwrite changes. Compare your file with the brain in the app, where the document may be at another path, before you change either copy."
+msgstr "重試可能會產生重複的文件或覆寫變更。在變更任一副本之前，請在應用程式中將你的檔案與大腦進行比較，該文件可能位於其他路徑。"
 
 msgid "Trying again now"
 msgstr "正在再次嘗試"
@@ -18537,6 +18588,9 @@ msgstr "無法將你的編輯儲存到此裝置。請保持此分頁開啟，然
 
 msgid "Your edits could not be saved on this device. Try again before closing this window, or your unsaved edits will be lost."
 msgstr "無法將你的編輯儲存到此裝置。請在關閉此視窗前再試一次，否則未儲存的編輯將會遺失。"
+
+msgid "Your file is unchanged. Check again looks in the cloud first and uploads only if that can't duplicate the document or overwrite changes."
+msgstr "你的檔案沒有變更。「重新檢查」會先查看雲端，只有在不會產生重複文件或覆寫變更時才會上傳。"
 
 msgid "Your file is unchanged. Compare it with the cloud copy before you decide what to keep."
 msgstr "你的檔案沒有變更。請先與雲端副本比較，再決定要保留哪一份。"

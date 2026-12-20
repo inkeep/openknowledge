@@ -530,6 +530,9 @@ msgstr "{count, plural, one {یہاں # تبصرہ} other {یہاں # تبصرے
 msgid "{count, plural, one {# file from this account hasn't finished uploading.} other {# files from this account haven't finished uploading.}}"
 msgstr "{count, plural, one {اس اکاؤنٹ کی # فائل کا اپ لوڈ ابھی مکمل نہیں ہوا۔} other {اس اکاؤنٹ کی # فائلوں کا اپ لوڈ ابھی مکمل نہیں ہوا۔}}"
 
+msgid "{count, plural, one {# file not synced} other {# files not synced}}"
+msgstr "{count, plural, one {# فائل مطابق نہیں ہوئی} other {# فائلیں مطابق نہیں ہوئیں}}"
+
 msgid "{count, plural, one {# image attached} other {# images attached}}"
 msgstr "{count, plural, one {# تصویر منسلک کی گئی} other {# تصاویر منسلک کی گئیں}}"
 
@@ -992,6 +995,9 @@ msgstr "{missingName} (نہیں ملا)"
 msgid "{model} · default"
 msgstr "{model} · ڈیفالٹ"
 
+msgid "{more, plural, one {And # more file} other {And # more files}}"
+msgstr "{more, plural, one {اور # فائل} other {اور # فائلیں}}"
+
 msgid "{name} ({agentName})"
 msgstr "{name} ({agentName})"
 
@@ -1061,6 +1067,9 @@ msgstr "{name} اب اس دماغ میں نہیں ہے۔"
 msgid "{name} is no longer in this workspace."
 msgstr "{name} اب اس ورک اسپیس میں نہیں ہیں۔"
 
+msgid "{name} is no longer stopped, so there was nothing to check"
+msgstr "{name} اب رکی ہوئی نہیں ہے، اس لیے چیک کرنے کے لیے کچھ نہیں تھا"
+
 msgid "{name} is not used by this component. To use it, pick it in Properties once it is listed there."
 msgstr "یہ جزو {name} استعمال نہیں کرتا۔ اسے استعمال کرنے کے لیے، خصوصیات میں نظر آنے پر اسے وہاں منتخب کریں۔"
 
@@ -1087,6 +1096,9 @@ msgstr "{name} دستاویز اسٹوریج کی حد سے تجاوز کر گئ
 
 msgid "{name} is over its storage limits."
 msgstr "{name} اسٹوریج کی حدوں سے تجاوز کر گئی ہے۔"
+
+msgid "{name} is synced"
+msgstr "{name} مطابقت پذیر ہو گئی ہے"
 
 msgid "{name} looks busy."
 msgstr "{name} میں بہت کام چل رہا ہے۔"
@@ -2937,6 +2949,9 @@ msgstr "خودکار دوبارہ کوششیں رک گئیں۔ یہ فائل ا�
 msgid "Automatic retries stopped. This file isn't in the folder on this device. Report the problem if it should be here."
 msgstr "خودکار دوبارہ کوششیں رک گئیں۔ یہ فائل اس ڈیوائس کے فولڈر میں نہیں ہے۔ اگر اسے یہاں ہونا چاہیے تو مسئلے کی اطلاع دیں۔"
 
+msgid "Automatic retries stopped. Your file is kept. Choose Check again to try once more safely, or edit the file."
+msgstr "خودکار دوبارہ کوششیں رک گئیں۔ آپ کی فائل محفوظ ہے۔ محفوظ طریقے سے ایک بار اور کوشش کرنے کے لیے دوبارہ جانچیں منتخب کریں، یا فائل میں ترمیم کریں۔"
+
 msgid "Automatic retries stopped. Your file is kept. Edit it to try again, or report the problem."
 msgstr "خودکار دوبارہ کوششیں رک گئیں۔ آپ کی فائل محفوظ ہے۔ دوبارہ کوشش کرنے کے لیے اس میں ترمیم کریں، یا مسئلے کی اطلاع دیں۔"
 
@@ -3558,6 +3573,9 @@ msgstr "ماخذ جانچا جا رہا ہے"
 
 msgid "Checking that {checkingCli} is on this computer before sending your prompt from Home."
 msgstr "ہوم سے آپ کا پرامپٹ بھیجنے سے پہلے جانچا جا رہا ہے کہ {checkingCli} اس کمپیوٹر پر ہے۔"
+
+msgid "Checking the cloud…"
+msgstr "کلاؤڈ کی جانچ ہو رہی ہے…"
 
 msgid "Checking the folder"
 msgstr "فولڈر کی جانچ ہو رہی ہے"
@@ -5699,6 +5717,9 @@ msgstr "برخاست کریں صرف اس ڈیوائس سے یہ نقل ہٹات
 msgid "Dismiss the notice about unsaved edits"
 msgstr "برخاست کریں: غیر محفوظ ترامیم کے بارے میں اطلاع"
 
+msgid "Dismissed"
+msgstr "برخاست شدہ"
+
 msgid "Display text"
 msgstr "ظاہری متن"
 
@@ -6699,6 +6720,9 @@ msgstr "ایسی فائلیں جو درست UTF-8 نہیں ہیں"
 msgid "Files that changed while OpenKnowledge was writing them"
 msgstr "ایسی فائلیں جو OpenKnowledge کے لکھتے وقت بدل گئیں"
 
+msgid "Files that need attention"
+msgstr "فائلیں جن پر توجہ درکار ہے"
+
 msgid "Files that still need attention"
 msgstr "فائلیں جن پر ابھی بھی توجہ درکار ہے"
 
@@ -6906,6 +6930,9 @@ msgstr "فولڈر کی مطابقت پذیری رک رہی ہے۔ کچھ دیر
 
 msgid "Folder sync isn't paused anymore. Choose again to resolve this conflict now."
 msgstr "فولڈر کی مطابقت پذیری اب رکی ہوئی نہیں ہے۔ یہ تنازع ابھی حل کرنے کے لیے دوبارہ انتخاب کریں۔"
+
+msgid "Folder sync isn't ready to check this file. Try again in a moment."
+msgstr "فولڈر کی مطابقت پذیری ابھی اس فائل کو جانچنے کے لیے تیار نہیں ہے۔ تھوڑی دیر میں دوبارہ کوشش کریں۔"
 
 msgid "Folder sync needs a branch checked out. Check out <0/> and sync resumes on its own."
 msgstr "فولڈر کی مطابقت پذیری کے لیے کوئی برانچ چیک آؤٹ ہونی چاہیے۔ <0/> چیک آؤٹ کریں، اور مطابقت پذیری خود بخود دوبارہ شروع ہو جائے گی۔"
@@ -8676,6 +8703,12 @@ msgstr "{names} کو {brainName} کا مالک بنائیں؟"
 
 msgid "Make Admin"
 msgstr "ایڈمن بنائیں"
+
+msgid "Make it {limit} or smaller and it syncs on its own. To keep it only on this computer, move it out of the synced folder. Moving it out also deletes any copy already in the cloud."
+msgstr "اسے {limit} یا اس سے چھوٹا کریں تو یہ خود بخود مطابقت پذیر ہو جائے گی۔ اسے صرف اس کمپیوٹر پر رکھنے کے لیے، اسے مطابقت پذیر فولڈر سے باہر منتقل کریں۔ اسے باہر منتقل کرنے سے کلاؤڈ میں پہلے سے موجود کوئی بھی کاپی بھی حذف ہو جاتی ہے۔"
+
+msgid "Make it smaller and it syncs on its own. To keep it only on this computer, move it out of the synced folder. Moving it out also deletes any copy already in the cloud."
+msgstr "اسے چھوٹا کریں تو یہ خود بخود مطابقت پذیر ہو جائے گی۔ اسے صرف اس کمپیوٹر پر رکھنے کے لیے، اسے مطابقت پذیر فولڈر سے باہر منتقل کریں۔ اسے باہر منتقل کرنے سے کلاؤڈ میں پہلے سے موجود کوئی بھی کاپی بھی حذف ہو جاتی ہے۔"
 
 msgid "Make Member"
 msgstr "رکن بنائیں"
@@ -10698,6 +10731,9 @@ msgstr "OpenKnowledge اس دماغ کی فولڈر مطابقت پذیری کی
 msgid "OpenKnowledge couldn't confirm that the cloud can sync this folder safely. Folder sync checks again on its own."
 msgstr "OpenKnowledge تصدیق نہیں کر سکا کہ کلاؤڈ اس فولڈر کی محفوظ طریقے سے مطابقت پذیری کر سکتا ہے۔ فولڈر کی مطابقت پذیری خود بخود دوبارہ جانچتی ہے۔"
 
+msgid "OpenKnowledge couldn't confirm this is the file it saved, so it wasn't removed."
+msgstr "OpenKnowledge تصدیق نہیں کر سکا کہ یہ وہی فائل ہے جو اس نے محفوظ کی تھی، اس لیے اسے ہٹایا نہیں گیا۔"
+
 msgid "OpenKnowledge couldn’t confirm whether the folder was removed. Check its location and the {trash} before trying again."
 msgstr "OpenKnowledge اس بات کی تصدیق نہیں کر سکا کہ فولڈر ہٹا دیا گیا ہے یا نہیں۔ دوبارہ کوشش کرنے سے پہلے فولڈر کی جگہ اور {trash} دیکھیں۔"
 
@@ -12005,6 +12041,9 @@ msgstr "{name} کو {workspaceName} سے ہٹائیں؟"
 msgid "Remove {name} from recent brains"
 msgstr "{name} کو حالیہ دماغوں سے ہٹائیں"
 
+msgid "Remove {name} from this computer?"
+msgstr "{name} کو اس کمپیوٹر سے ہٹائیں؟"
+
 msgid "Remove {name}?"
 msgstr "{name} کو ہٹائیں؟"
 
@@ -13229,6 +13268,9 @@ msgstr "{hidden} مزید دکھائیں"
 msgid "Show {hiddenCount} more"
 msgstr "{hiddenCount} مزید دکھائیں"
 
+msgid "Show again"
+msgstr "دوبارہ دکھائیں"
+
 msgid "Show Agents"
 msgstr "ایجنٹس دکھائیں"
 
@@ -14280,6 +14322,9 @@ msgstr "دوبارہ شروع کرنے کے لیے اس کے بجائے چیک �
 
 msgid "Sync these branches"
 msgstr "ان برانچوں کو مطابقت پذیر کریں"
+
+msgid "Sync tries again on its own, so there's nothing to do."
+msgstr "مطابقت پذیری خود بخود دوبارہ کوشش کرتی ہے، اس لیے آپ کو کچھ کرنے کی ضرورت نہیں۔"
 
 msgid "Sync was paused when its Git data was removed. Resume to sync the folder as it is now. Edits you made here are merged in."
 msgstr "Git ڈیٹا ہٹائے جانے پر مطابقت پذیری روک دی گئی تھی۔ فولڈر کو اس کی موجودہ حالت میں مطابقت پذیر کرنے کے لیے دوبارہ شروع کریں۔ آپ نے یہاں جو ترامیم کیں وہ ضم کر دی جاتی ہیں۔"
@@ -16192,6 +16237,9 @@ msgstr "یہ PC"
 msgid "This permanently deletes {folder} and any identical copies in other AI tool folders."
 msgstr "اس سے {folder} اور دیگر AI ٹول فولڈرز میں موجود ہو بہو کاپیاں مستقل طور پر حذف ہو جاتی ہیں۔"
 
+msgid "This permanently deletes OpenKnowledge's copy of the file from this computer and takes it out of the pages you added it to."
+msgstr "اس سے OpenKnowledge کی رکھی ہوئی فائل کی کاپی اس کمپیوٹر سے مستقل طور پر حذف ہو جاتی ہے اور فائل ان صفحات سے بھی ہٹ جاتی ہے جن میں آپ نے اسے شامل کیا تھا۔"
+
 msgid "This permanently deletes this brain's history, comments and trash. Existing backups are kept."
 msgstr "اس دماغ کی سرگزشت، تبصرے اور کوڑے دان کا مواد مستقل طور پر حذف ہو جائے گا۔ موجودہ بیک اپ برقرار رہیں گے۔"
 
@@ -16867,6 +16915,9 @@ msgstr "دوبارہ بند کرنے کی کوشش کریں"
 
 msgid "Trying again"
 msgstr "دوبارہ کوشش کی جا رہی ہے"
+
+msgid "Trying again could duplicate the document or overwrite changes. Compare your file with the brain in the app, where the document may be at another path, before you change either copy."
+msgstr "دوبارہ کوشش کرنے سے دستاویز کی نقل بن سکتی ہے یا تبدیلیاں اوور رائٹ ہو سکتی ہیں۔ کسی بھی کاپی کو تبدیل کرنے سے پہلے، ایپ میں اپنی فائل کا دماغ سے موازنہ کریں، جہاں دستاویز کسی دوسرے راستے پر ہو سکتی ہے۔"
 
 msgid "Trying again now"
 msgstr "ابھی دوبارہ کوشش ہو رہی ہے"
@@ -18537,6 +18588,9 @@ msgstr "آپ کی ترامیم اس ڈیوائس پر محفوظ نہیں ہو �
 
 msgid "Your edits could not be saved on this device. Try again before closing this window, or your unsaved edits will be lost."
 msgstr "آپ کی ترامیم اس ڈیوائس پر محفوظ نہیں ہو سکیں۔ یہ ونڈو بند کرنے سے پہلے دوبارہ کوشش کریں، ورنہ آپ کی غیر محفوظ شدہ ترامیم ضائع ہو جائیں گی۔"
+
+msgid "Your file is unchanged. Check again looks in the cloud first and uploads only if that can't duplicate the document or overwrite changes."
+msgstr "آپ کی فائل تبدیل نہیں ہوئی۔ دوبارہ جانچیں پہلے کلاؤڈ میں دیکھتا ہے اور صرف تب اپ لوڈ کرتا ہے جب اس سے دستاویز کی نقل نہ بن سکے یا تبدیلیاں اوور رائٹ نہ ہوں۔"
 
 msgid "Your file is unchanged. Compare it with the cloud copy before you decide what to keep."
 msgstr "آپ کی فائل تبدیل نہیں ہوئی۔ کیا رکھنا ہے یہ طے کرنے سے پہلے اس کا کلاؤڈ کاپی سے موازنہ کریں۔"

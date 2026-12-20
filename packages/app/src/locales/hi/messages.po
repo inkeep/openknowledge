@@ -530,6 +530,9 @@ msgstr "{count, plural, one {यहाँ # टिप्पणी} other {यह
 msgid "{count, plural, one {# file from this account hasn't finished uploading.} other {# files from this account haven't finished uploading.}}"
 msgstr "{count, plural, one {इस खाते की # फ़ाइल का अपलोड अभी पूरा नहीं हुआ है।} other {इस खाते की # फ़ाइलों का अपलोड अभी पूरा नहीं हुआ है।}}"
 
+msgid "{count, plural, one {# file not synced} other {# files not synced}}"
+msgstr "{count, plural, one {# फ़ाइल सिंक नहीं हुई} other {# फ़ाइलें सिंक नहीं हुईं}}"
+
 msgid "{count, plural, one {# image attached} other {# images attached}}"
 msgstr "{count, plural, one {# छवि संलग्न की गई} other {# छवियाँ संलग्न की गईं}}"
 
@@ -992,6 +995,9 @@ msgstr "{missingName} (नहीं मिला)"
 msgid "{model} · default"
 msgstr "{model} · डिफ़ॉल्ट"
 
+msgid "{more, plural, one {And # more file} other {And # more files}}"
+msgstr "{more, plural, one {और # फ़ाइल} other {और # फ़ाइलें}}"
+
 msgid "{name} ({agentName})"
 msgstr "{name} ({agentName})"
 
@@ -1061,6 +1067,9 @@ msgstr "{name} अब इस ब्रेन में नहीं है।"
 msgid "{name} is no longer in this workspace."
 msgstr "{name} अब इस कार्यक्षेत्र में नहीं हैं।"
 
+msgid "{name} is no longer stopped, so there was nothing to check"
+msgstr "{name} अब रुकी हुई नहीं है, इसलिए जाँचने के लिए कुछ नहीं था"
+
 msgid "{name} is not used by this component. To use it, pick it in Properties once it is listed there."
 msgstr "यह घटक {name} का उपयोग नहीं करता। इसका उपयोग करने के लिए, प्रॉपर्टी में दिखने पर उसे वहाँ चुनें।"
 
@@ -1087,6 +1096,9 @@ msgstr "{name} दस्तावेज़ संग्रहण सीमा �
 
 msgid "{name} is over its storage limits."
 msgstr "{name} संग्रहण सीमाओं से अधिक है।"
+
+msgid "{name} is synced"
+msgstr "{name} सिंक हो गई है"
 
 msgid "{name} looks busy."
 msgstr "{name} में बहुत काम चल रहा है।"
@@ -2937,6 +2949,9 @@ msgstr "अपने-आप दोबारा कोशिश करना ब�
 msgid "Automatic retries stopped. This file isn't in the folder on this device. Report the problem if it should be here."
 msgstr "अपने-आप दोबारा कोशिश करना बंद हो गया। यह फ़ाइल इस डिवाइस के फ़ोल्डर में नहीं है। अगर इसे यहाँ होना चाहिए, तो समस्या की रिपोर्ट करें।"
 
+msgid "Automatic retries stopped. Your file is kept. Choose Check again to try once more safely, or edit the file."
+msgstr "अपने-आप दोबारा कोशिश करना बंद हो गया। आपकी फ़ाइल रखी गई है। सुरक्षित रूप से एक बार और कोशिश करने के लिए फिर से जाँचें चुनें, या फ़ाइल संपादित करें।"
+
 msgid "Automatic retries stopped. Your file is kept. Edit it to try again, or report the problem."
 msgstr "अपने-आप दोबारा कोशिश करना बंद हो गया। आपकी फ़ाइल रखी गई है। फिर कोशिश करने के लिए इसे संपादित करें, या समस्या की रिपोर्ट करें।"
 
@@ -3558,6 +3573,9 @@ msgstr "स्रोत जाँचा जा रहा है"
 
 msgid "Checking that {checkingCli} is on this computer before sending your prompt from Home."
 msgstr "होम से आपका प्रॉम्प्ट भेजने से पहले जाँचा जा रहा है कि {checkingCli} इस कंप्यूटर पर है।"
+
+msgid "Checking the cloud…"
+msgstr "क्लाउड की जाँच की जा रही है…"
 
 msgid "Checking the folder"
 msgstr "फ़ोल्डर की जाँच हो रही है"
@@ -5699,6 +5717,9 @@ msgstr "ख़ारिज करें से यह प्रति केव�
 msgid "Dismiss the notice about unsaved edits"
 msgstr "ख़ारिज करें: बिना सहेजे गए संपादनों के बारे में सूचना"
 
+msgid "Dismissed"
+msgstr "ख़ारिज की गई"
+
 msgid "Display text"
 msgstr "प्रदर्शित पाठ"
 
@@ -6699,6 +6720,9 @@ msgstr "ऐसी फ़ाइलें जो मान्य UTF-8 नही�
 msgid "Files that changed while OpenKnowledge was writing them"
 msgstr "ऐसी फ़ाइलें जो OpenKnowledge के लिखते समय बदल गईं"
 
+msgid "Files that need attention"
+msgstr "फ़ाइलें जिन पर ध्यान देना ज़रूरी है"
+
 msgid "Files that still need attention"
 msgstr "फ़ाइलें जिन पर अब भी ध्यान देना ज़रूरी है"
 
@@ -6906,6 +6930,9 @@ msgstr "फ़ोल्डर सिंक बंद हो रहा है। 
 
 msgid "Folder sync isn't paused anymore. Choose again to resolve this conflict now."
 msgstr "फ़ोल्डर सिंक अब रुका हुआ नहीं है। इस टकराव को अभी सुलझाने के लिए फिर से चुनें।"
+
+msgid "Folder sync isn't ready to check this file. Try again in a moment."
+msgstr "फ़ोल्डर सिंक अभी इस फ़ाइल की जाँच के लिए तैयार नहीं है। थोड़ी देर में फिर से कोशिश करें।"
 
 msgid "Folder sync needs a branch checked out. Check out <0/> and sync resumes on its own."
 msgstr "फ़ोल्डर सिंक के लिए कोई ब्रांच चेक आउट होनी चाहिए। <0/> चेक आउट करें, और सिंक अपने आप फिर से शुरू हो जाएगा।"
@@ -8676,6 +8703,12 @@ msgstr "{names} को {brainName} का स्वामी बनाएँ?"
 
 msgid "Make Admin"
 msgstr "एडमिन बनाएँ"
+
+msgid "Make it {limit} or smaller and it syncs on its own. To keep it only on this computer, move it out of the synced folder. Moving it out also deletes any copy already in the cloud."
+msgstr "इसे {limit} या उससे छोटा करें, तो यह अपने-आप सिंक हो जाएगी। इसे केवल इस कंप्यूटर पर रखने के लिए, इसे सिंक किए गए फ़ोल्डर से बाहर ले जाएँ। बाहर ले जाने पर क्लाउड में पहले से मौजूद कोई भी प्रति भी हट जाती है।"
+
+msgid "Make it smaller and it syncs on its own. To keep it only on this computer, move it out of the synced folder. Moving it out also deletes any copy already in the cloud."
+msgstr "इसे छोटा करें, तो यह अपने-आप सिंक हो जाएगी। इसे केवल इस कंप्यूटर पर रखने के लिए, इसे सिंक किए गए फ़ोल्डर से बाहर ले जाएँ। बाहर ले जाने पर क्लाउड में पहले से मौजूद कोई भी प्रति भी हट जाती है।"
 
 msgid "Make Member"
 msgstr "सदस्य बनाएँ"
@@ -10698,6 +10731,9 @@ msgstr "OpenKnowledge इस ब्रेन का फ़ोल्डर सि
 msgid "OpenKnowledge couldn't confirm that the cloud can sync this folder safely. Folder sync checks again on its own."
 msgstr "OpenKnowledge पुष्टि नहीं कर सका कि क्लाउड इस फ़ोल्डर को सुरक्षित रूप से सिंक कर सकता है। फ़ोल्डर सिंक अपने आप फिर से जाँच करता है।"
 
+msgid "OpenKnowledge couldn't confirm this is the file it saved, so it wasn't removed."
+msgstr "OpenKnowledge पुष्टि नहीं कर सका कि यह वही फ़ाइल है जो उसने सहेजी थी, इसलिए इसे नहीं हटाया गया।"
+
 msgid "OpenKnowledge couldn’t confirm whether the folder was removed. Check its location and the {trash} before trying again."
 msgstr "OpenKnowledge पुष्टि नहीं कर पाया कि फ़ोल्डर हटाया गया है या नहीं। फिर कोशिश करने से पहले उसकी जगह और {trash} की जाँच करें।"
 
@@ -12005,6 +12041,9 @@ msgstr "{name} को {workspaceName} से हटाएँ?"
 msgid "Remove {name} from recent brains"
 msgstr "{name} को हाल के ब्रेन से हटाएँ"
 
+msgid "Remove {name} from this computer?"
+msgstr "{name} को इस कंप्यूटर से हटाएँ?"
+
 msgid "Remove {name}?"
 msgstr "{name} को हटाएँ?"
 
@@ -13229,6 +13268,9 @@ msgstr "{hidden} और दिखाएँ"
 msgid "Show {hiddenCount} more"
 msgstr "{hiddenCount} और दिखाएँ"
 
+msgid "Show again"
+msgstr "फिर से दिखाएँ"
+
 msgid "Show Agents"
 msgstr "Agents दिखाएँ"
 
@@ -14280,6 +14322,9 @@ msgstr "फिर से शुरू करने के लिए इसके
 
 msgid "Sync these branches"
 msgstr "इन ब्रांच को सिंक करें"
+
+msgid "Sync tries again on its own, so there's nothing to do."
+msgstr "सिंक अपने-आप फिर से कोशिश करता है, इसलिए आपको कुछ करने की ज़रूरत नहीं है।"
 
 msgid "Sync was paused when its Git data was removed. Resume to sync the folder as it is now. Edits you made here are merged in."
 msgstr "Git डेटा हटाए जाने पर सिंक रोक दिया गया था। फ़ोल्डर को उसकी अभी की स्थिति में सिंक करने के लिए फिर से शुरू करें। आपने यहाँ जो बदलाव किए हैं, वे मर्ज कर दिए जाते हैं।"
@@ -16192,6 +16237,9 @@ msgstr "यह PC"
 msgid "This permanently deletes {folder} and any identical copies in other AI tool folders."
 msgstr "इससे {folder} और दूसरे AI टूल फ़ोल्डर में मौजूद उसकी हूबहू कॉपी हमेशा के लिए हट जाती हैं।"
 
+msgid "This permanently deletes OpenKnowledge's copy of the file from this computer and takes it out of the pages you added it to."
+msgstr "इससे OpenKnowledge के पास रखी फ़ाइल की कॉपी इस कंप्यूटर से हमेशा के लिए हट जाती है और फ़ाइल उन पेजों से भी हट जाती है जिनमें आपने उसे जोड़ा था।"
+
 msgid "This permanently deletes this brain's history, comments and trash. Existing backups are kept."
 msgstr "इस ब्रेन का इतिहास, टिप्पणियाँ और ट्रैश की सामग्री हमेशा के लिए हटा दी जाएगी। मौजूदा बैकअप रखे जाएँगे।"
 
@@ -16867,6 +16915,9 @@ msgstr "फिर बंद करने की कोशिश करें"
 
 msgid "Trying again"
 msgstr "फिर कोशिश की जा रही है"
+
+msgid "Trying again could duplicate the document or overwrite changes. Compare your file with the brain in the app, where the document may be at another path, before you change either copy."
+msgstr "फिर से कोशिश करने से दस्तावेज़ की दोहरी प्रति बन सकती है या बदलाव ओवरराइट हो सकते हैं। किसी भी प्रति को बदलने से पहले, ऐप में अपनी फ़ाइल की तुलना ब्रेन से करें, जहाँ दस्तावेज़ किसी दूसरे पथ पर हो सकता है।"
 
 msgid "Trying again now"
 msgstr "अभी फिर कोशिश हो रही है"
@@ -18537,6 +18588,9 @@ msgstr "आपके संपादन इस डिवाइस पर सह�
 
 msgid "Your edits could not be saved on this device. Try again before closing this window, or your unsaved edits will be lost."
 msgstr "आपके संपादन इस डिवाइस पर सहेजे नहीं जा सके। यह विंडो बंद करने से पहले फिर कोशिश करें, नहीं तो आपके बिना सहेजे संपादन खो जाएंगे।"
+
+msgid "Your file is unchanged. Check again looks in the cloud first and uploads only if that can't duplicate the document or overwrite changes."
+msgstr "आपकी फ़ाइल नहीं बदली है। फिर से जाँचें पहले क्लाउड में देखता है और तभी अपलोड करता है जब इससे दस्तावेज़ की दोहरी प्रति न बने या बदलाव ओवरराइट न हों।"
 
 msgid "Your file is unchanged. Compare it with the cloud copy before you decide what to keep."
 msgstr "आपकी फ़ाइल नहीं बदली है। क्या रखना है, यह तय करने से पहले इसकी तुलना क्लाउड प्रति से करें।"

@@ -256,11 +256,11 @@ describe('the page cover of a Desktop drop', () => {
       },
       {
         name: `${'W'.repeat(220)}.png`,
-        hold: 'too-large',
-        reasonText: 'This file is too large to upload',
+        hold: 'unsupported-file',
+        reasonText: "The cloud can't store this kind of file",
       },
     ] as const)(
-      'the title, reason and three recovery buttons fit on a phone-width cover ($hold)',
+      'the title, reason and recovery buttons fit on a phone-width cover ($hold)',
       async ({ name, hold, reasonText }) => {
         const path = `assets/${name}`;
         const original = { width: innerWidth, height: innerHeight };
@@ -283,7 +283,6 @@ describe('the page cover of a Desktop drop', () => {
         const reason = within(status).getByText(reasonText);
         const buttons = within(status).getAllByRole('button');
         expect(buttons.map((button) => button.textContent)).toEqual([
-          'Remove',
           'Reveal in Finder',
           'Try again',
         ]);
@@ -323,7 +322,7 @@ describe('the page cover of a Desktop drop', () => {
             kind: 'status',
             relPath: path,
             root: 'folder',
-            status: { kind: 'held', reason: 'too-large' },
+            status: { kind: 'held', reason: 'unsupported-file' },
           },
         ]);
         setListing([]);
@@ -333,7 +332,6 @@ describe('the page cover of a Desktop drop', () => {
         expect(icon).toBeVisible();
         const buttons = within(status).getAllByRole('button');
         expect(buttons.map((button) => button.textContent)).toEqual([
-          'Remove',
           'Reveal in Finder',
           'Try again',
         ]);
@@ -439,6 +437,7 @@ describe('the page cover of a Desktop drop', () => {
       {
         kind: 'status',
         relPath: SHOT,
+        root: 'folder',
         status: { kind: 'held', reason: 'cloud-removed-by-member' },
       },
     ]);
@@ -447,7 +446,8 @@ describe('the page cover of a Desktop drop', () => {
     expect(await screen.findByText('Removed from the cloud')).toBeTruthy();
     expect(banner().getAttribute('data-upload-state')).toBe('failed');
     expect(screen.getByRole('status', { name: "Couldn't sync shot.png" })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Remove shot.png' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Reveal in Finder: shot.png' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Remove shot.png' })).toBeNull();
   });
 
   test('Remove on a held cover asks main to remove the file, which takes the cover out of the page through the sync daemon', async () => {
@@ -455,6 +455,7 @@ describe('the page cover of a Desktop drop', () => {
       {
         kind: 'status',
         relPath: SHOT,
+        root: 'staging',
         status: { kind: 'held', reason: 'cloud-folder-deleted' },
       },
     ]);
@@ -462,6 +463,10 @@ describe('the page cover of a Desktop drop', () => {
     await screen.findByText('Its folder was deleted in the cloud');
 
     act(() => screen.getByTestId('asset-upload-remove').click());
+    const confirmation = await screen.findByRole('alertdialog', {
+      name: 'Remove shot.png from this computer?',
+    });
+    act(() => within(confirmation).getByRole('button', { name: 'Remove' }).click());
 
     await vi.waitFor(() => expect(host.removes).toEqual([SHOT]));
   });

@@ -25,17 +25,19 @@ interface DaemonFileBridge {
 
 export type DaemonFileAction = 'retry' | 'remove' | 'reveal';
 
+export function retryCanHelpHold(hold: CloudFolderStuckReason): boolean {
+  return hold !== 'too-large';
+}
+
 export function daemonFileActions(
   root: CloudAssetRoot,
   hold: CloudFolderStuckReason | null,
-  cloudCopyKept: boolean,
 ): readonly DaemonFileAction[] {
-  const retry = hold !== null && !(root === 'staging' && hold === 'local-copy-damaged');
-  return [
-    ...(retry ? (['retry'] as const) : []),
-    ...(cloudCopyKept ? [] : (['remove'] as const)),
-    ...(root === 'staging' ? [] : (['reveal'] as const)),
-  ];
+  const retry =
+    hold !== null &&
+    retryCanHelpHold(hold) &&
+    !(root === 'staging' && hold === 'local-copy-damaged');
+  return [...(retry ? (['retry'] as const) : []), root === 'staging' ? 'remove' : 'reveal'];
 }
 
 function specificRetryLabel(hold: CloudFolderStuckReason | null): string | undefined {
@@ -66,12 +68,12 @@ export function heldFileRecoveryActions(
     root: CloudAssetRoot;
     reason: CloudFolderStuckReason;
     relPath: string;
-    cloudCopyKept?: true;
   },
   i18n: I18n,
   fileName?: string,
+  askToRemove?: (relPath: string, invoker: HTMLElement) => void,
 ) {
-  const eligible = daemonFileActions(file.root, file.reason, file.cloudCopyKept === true);
+  const eligible = daemonFileActions(file.root, file.reason);
   const bridge = window.okDesktop;
   const revealLabel = i18n._(
     bridge ? revealInFileManagerMessage(bridge.platform) : msg`Show in folder`,
@@ -80,16 +82,17 @@ export function heldFileRecoveryActions(
   const qualifiedName = (label: string) =>
     fileName === undefined ? undefined : () => t`${label}: ${fileName}`;
   return {
-    remove: eligible.includes('remove')
-      ? {
-          key: 'remove',
-          kind: 'act',
-          label: i18n._(msg`Remove`),
-          ariaLabel: fileName === undefined ? undefined : () => t`Remove ${fileName}`,
-          completion: 'keep',
-          onSelect: () => void removeDaemonUpload(file.relPath),
-        }
-      : undefined,
+    remove:
+      askToRemove !== undefined && eligible.includes('remove')
+        ? {
+            key: 'remove',
+            kind: 'act',
+            label: i18n._(msg`Remove`),
+            ariaLabel: fileName === undefined ? undefined : () => t`Remove ${fileName}`,
+            completion: 'keep',
+            onSelect: (invoker) => askToRemove(file.relPath, invoker),
+          }
+        : undefined,
     reveal: eligible.includes('reveal')
       ? {
           key: 'reveal',
@@ -152,12 +155,13 @@ function fileActionFailureCopy(reason: CloudAssetRemoveRefusal): string {
       return t`This file is no longer in the synced folder`;
     case 'not-pending':
       return cloudFolderCommandFailureCopy('not-stuck');
+    case 'not-a-drop':
+      return t`OpenKnowledge couldn't confirm this is the file it saved, so it wasn't removed.`;
     case 'not-cloud-window':
     case 'invalid-request':
     case 'path-escape':
     case 'not-a-file':
     case 'not-an-asset':
-    case 'not-a-drop':
     case 'disk':
       return cloudFolderCommandFailureCopy('error');
   }
@@ -178,24 +182,25 @@ function reportFileActionError(generation: number, operation: string, error: unk
     toast.show({ title: cloudFolderCommandFailureCopy('error'), tone: 'error' });
 }
 
-export async function removeDaemonUpload(relPath: string): Promise<void> {
+export async function removeDaemonUpload(relPath: string): Promise<string | null> {
   const removeAsset = daemonFileBridge()?.removeAsset;
-  if (typeof removeAsset !== 'function') return;
+  if (typeof removeAsset !== 'function') return null;
   const generation = getBrainScopeGeneration();
   const links = [...(ownLinks.get(relPath) ?? [])];
   const release = holdRemoval(relPath);
   try {
     const result = await removeAsset({ relPath });
-    if (generation !== getBrainScopeGeneration()) return;
+    if (generation !== getBrainScopeGeneration()) return null;
     if (result.ok || result.reason === 'not-found') {
       for (const link of links) link.remove();
-      return;
+      return null;
     }
-    if (result.reason === 'not-pending')
-      toast.show({ title: fileActionFailureCopy(result.reason), tone: 'info' });
-    else toast.show({ title: fileActionFailureCopy(result.reason), tone: 'error' });
+    if (result.reason !== 'not-pending') return fileActionFailureCopy(result.reason);
+    toast.show({ title: fileActionFailureCopy(result.reason), tone: 'info' });
+    return null;
   } catch (error) {
-    reportFileActionError(generation, 'removing', error);
+    console.error('[daemon-upload-actions] removing the file failed', error);
+    return generation === getBrainScopeGeneration() ? cloudFolderCommandFailureCopy('error') : null;
   } finally {
     release();
   }

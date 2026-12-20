@@ -264,7 +264,7 @@ describe('a removed file reaching the daemon', () => {
           }),
       });
       const files = createAssetFileActions({
-        roots: () => [{ kind: 'folder', folder }],
+        roots: () => [{ kind: 'staging', folder }],
         showItemInFolder: () => {},
         removeGate: drops.gate,
         onRemoved: (brainUrl, relPath, sha256) => {

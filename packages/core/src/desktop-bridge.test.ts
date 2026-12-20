@@ -13,6 +13,7 @@ import {
   cloudFolderReviewDependencyRemedy,
   cloudFolderReviewStaleNeedsFileRepair,
   cloudFolderReviewStaleRemedy,
+  cloudFolderStuckRecheckable,
   isCloudFolderPolicyRootFailureReason,
   isCloudFolderReviewDependencyGapReason,
   isCloudFolderReviewFailureCode,
@@ -331,5 +332,42 @@ describe('a hold carried over from before a move', () => {
     { reason: 'permission', detail: carriedHoldDetail('file-changed') },
   ] as const)('names no cause for $reason with detail $detail', (doc) => {
     expect(carriedHoldCause(doc)).toBeNull();
+  });
+});
+
+describe('which stopped uploads can be checked again', () => {
+  const stopped = { lifecycle: 'exhausted', localCopy: 'present' } as const;
+
+  it.each([
+    ['a stopped upload whose file is still in the folder', { owner: 'system', recovery: stopped }],
+    [
+      'a blocked upload whose file is still in the folder',
+      { owner: 'system', recovery: { ...stopped, lifecycle: 'blocked' } },
+    ],
+  ] as const)('offers a recheck for %s', (_case, doc) => {
+    expect(cloudFolderStuckRecheckable(doc)).toBe(true);
+  });
+
+  it.each([
+    [
+      'an upload still retrying',
+      { owner: 'system', recovery: { ...stopped, lifecycle: 'scheduled' } },
+    ],
+    ['a file that needs the person', { owner: 'user', recovery: stopped }],
+    [
+      'a file no longer in the folder',
+      { owner: 'system', recovery: { ...stopped, localCopy: 'absent' } },
+    ],
+    [
+      'a file whose local copy was not reported',
+      { owner: 'system', recovery: { lifecycle: 'exhausted' } },
+    ],
+    [
+      'an unsent deletion',
+      { owner: 'system', recovery: { ...stopped, unsentLocalChange: 'deletion' } },
+    ],
+    ['a row with no recovery report', { owner: 'system' }],
+  ] as const)('offers no recheck for %s', (_case, doc) => {
+    expect(cloudFolderStuckRecheckable(doc)).toBe(false);
   });
 });

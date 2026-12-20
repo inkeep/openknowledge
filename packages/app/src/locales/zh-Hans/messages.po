@@ -530,6 +530,9 @@ msgstr "{count, plural, other {此处有 # 条评论}}"
 msgid "{count, plural, one {# file from this account hasn't finished uploading.} other {# files from this account haven't finished uploading.}}"
 msgstr "{count, plural, other {此账号有 # 个文件尚未上传完成。}}"
 
+msgid "{count, plural, one {# file not synced} other {# files not synced}}"
+msgstr "{count, plural, other {# 个文件未同步}}"
+
 msgid "{count, plural, one {# image attached} other {# images attached}}"
 msgstr "{count, plural, other {已附加 # 张图片}}"
 
@@ -992,6 +995,9 @@ msgstr "{missingName}（未找到）"
 msgid "{model} · default"
 msgstr "{model} · 默认"
 
+msgid "{more, plural, one {And # more file} other {And # more files}}"
+msgstr "{more, plural, other {另有 # 个文件}}"
+
 msgid "{name} ({agentName})"
 msgstr "{name}（{agentName}）"
 
@@ -1061,6 +1067,9 @@ msgstr "{name} 已不在此大脑中。"
 msgid "{name} is no longer in this workspace."
 msgstr "{name} 已不在此工作区中。"
 
+msgid "{name} is no longer stopped, so there was nothing to check"
+msgstr "{name} 已不再处于停止状态，因此没有需要检查的内容"
+
 msgid "{name} is not used by this component. To use it, pick it in Properties once it is listed there."
 msgstr "此组件未使用 {name}。要使用它，请在它出现在属性中后在那里选择它。"
 
@@ -1087,6 +1096,9 @@ msgstr "{name} 已超出文档存储空间上限。"
 
 msgid "{name} is over its storage limits."
 msgstr "{name} 已超出存储空间上限。"
+
+msgid "{name} is synced"
+msgstr "{name} 已同步"
 
 msgid "{name} looks busy."
 msgstr "{name} 看起来很忙。"
@@ -2937,6 +2949,9 @@ msgstr "自动重试已停止。此文件已不在文件夹中，但其云端副
 msgid "Automatic retries stopped. This file isn't in the folder on this device. Report the problem if it should be here."
 msgstr "自动重试已停止。此文件不在这台设备的文件夹中。如果它应该在这里，请报告问题。"
 
+msgid "Automatic retries stopped. Your file is kept. Choose Check again to try once more safely, or edit the file."
+msgstr "自动重试已停止。你的文件已保留。选择“重新检查”可安全地再试一次，或编辑该文件。"
+
 msgid "Automatic retries stopped. Your file is kept. Edit it to try again, or report the problem."
 msgstr "自动重试已停止。你的文件已保留。编辑它即可重试，或报告问题。"
 
@@ -3558,6 +3573,9 @@ msgstr "正在检查来源"
 
 msgid "Checking that {checkingCli} is on this computer before sending your prompt from Home."
 msgstr "正在确认此电脑上有 {checkingCli}，然后再发送你在主页输入的提示词。"
+
+msgid "Checking the cloud…"
+msgstr "正在检查云端…"
 
 msgid "Checking the folder"
 msgstr "正在检查文件夹"
@@ -5699,6 +5717,9 @@ msgstr "“忽略”只会从此设备移除这份副本。"
 msgid "Dismiss the notice about unsaved edits"
 msgstr "忽略关于未保存编辑的通知"
 
+msgid "Dismissed"
+msgstr "已忽略"
+
 msgid "Display text"
 msgstr "显示文本"
 
@@ -6699,6 +6720,9 @@ msgstr "不是有效 UTF-8 的文件"
 msgid "Files that changed while OpenKnowledge was writing them"
 msgstr "在 OpenKnowledge 写入期间发生更改的文件"
 
+msgid "Files that need attention"
+msgstr "需要处理的文件"
+
 msgid "Files that still need attention"
 msgstr "仍需处理的文件"
 
@@ -6906,6 +6930,9 @@ msgstr "文件夹同步正在停止。请稍后重试。"
 
 msgid "Folder sync isn't paused anymore. Choose again to resolve this conflict now."
 msgstr "文件夹同步已不再暂停。请重新选择，以立即解决此冲突。"
+
+msgid "Folder sync isn't ready to check this file. Try again in a moment."
+msgstr "文件夹同步尚未准备好检查此文件。请稍后重试。"
 
 msgid "Folder sync needs a branch checked out. Check out <0/> and sync resumes on its own."
 msgstr "文件夹同步需要检出一个分支。检出 <0/> 后，同步会自动恢复。"
@@ -8676,6 +8703,12 @@ msgstr "要将 {names} 设为 {brainName} 的所有者吗？"
 
 msgid "Make Admin"
 msgstr "设为管理员"
+
+msgid "Make it {limit} or smaller and it syncs on its own. To keep it only on this computer, move it out of the synced folder. Moving it out also deletes any copy already in the cloud."
+msgstr "将它缩小到 {limit} 或更小，它就会自动同步。若只想保留在此电脑上，请将它移出同步文件夹。移出后，云端已有的任何副本也会被删除。"
+
+msgid "Make it smaller and it syncs on its own. To keep it only on this computer, move it out of the synced folder. Moving it out also deletes any copy already in the cloud."
+msgstr "将它缩小后，它就会自动同步。若只想保留在此电脑上，请将它移出同步文件夹。移出后，云端已有的任何副本也会被删除。"
 
 msgid "Make Member"
 msgstr "设为成员"
@@ -10698,6 +10731,9 @@ msgstr "OpenKnowledge 无法检查这个大脑的文件夹同步，因此现在�
 msgid "OpenKnowledge couldn't confirm that the cloud can sync this folder safely. Folder sync checks again on its own."
 msgstr "OpenKnowledge 无法确认云端能否安全地同步此文件夹。文件夹同步会自动重新检查。"
 
+msgid "OpenKnowledge couldn't confirm this is the file it saved, so it wasn't removed."
+msgstr "OpenKnowledge 无法确认这是它保存的文件，因此未将其移除。"
+
 msgid "OpenKnowledge couldn’t confirm whether the folder was removed. Check its location and the {trash} before trying again."
 msgstr "OpenKnowledge 无法确认文件夹是否已移除。请检查文件夹的原位置和{trash}后再试。"
 
@@ -12005,6 +12041,9 @@ msgstr "要将 {name} 从 {workspaceName} 中移除吗？"
 msgid "Remove {name} from recent brains"
 msgstr "把 {name} 从最近的大脑中移除"
 
+msgid "Remove {name} from this computer?"
+msgstr "从此电脑中移除 {name}？"
+
 msgid "Remove {name}?"
 msgstr "移除 {name}？"
 
@@ -13229,6 +13268,9 @@ msgstr "再显示 {hidden} 个"
 msgid "Show {hiddenCount} more"
 msgstr "再显示 {hiddenCount} 个"
 
+msgid "Show again"
+msgstr "重新显示"
+
 msgid "Show Agents"
 msgstr "显示「智能体」"
 
@@ -14280,6 +14322,9 @@ msgstr "改为同步已检出的分支以恢复"
 
 msgid "Sync these branches"
 msgstr "同步这些分支"
+
+msgid "Sync tries again on its own, so there's nothing to do."
+msgstr "同步会自动重试，无需你执行任何操作。"
 
 msgid "Sync was paused when its Git data was removed. Resume to sync the folder as it is now. Edits you made here are merged in."
 msgstr "同步在 Git 数据被移除时已暂停。恢复后将按文件夹当前的状态同步。你在这里所做的编辑会被合并。"
@@ -16192,6 +16237,9 @@ msgstr "此电脑"
 msgid "This permanently deletes {folder} and any identical copies in other AI tool folders."
 msgstr "这会永久删除 {folder} 以及其他 AI 工具文件夹中的相同副本。"
 
+msgid "This permanently deletes OpenKnowledge's copy of the file from this computer and takes it out of the pages you added it to."
+msgstr "这会从此电脑中永久删除 OpenKnowledge 保存的文件副本，并将该文件从你添加过它的页面中移除。"
+
 msgid "This permanently deletes this brain's history, comments and trash. Existing backups are kept."
 msgstr "这将永久删除此大脑的历史记录、评论和回收站中的内容。现有备份将保留。"
 
@@ -16867,6 +16915,9 @@ msgstr "重试退出"
 
 msgid "Trying again"
 msgstr "正在重试"
+
+msgid "Trying again could duplicate the document or overwrite changes. Compare your file with the brain in the app, where the document may be at another path, before you change either copy."
+msgstr "重试可能会产生重复的文档或覆盖更改。在更改任一副本之前，请在应用中将你的文件与大脑进行比较，该文档可能位于其他路径。"
 
 msgid "Trying again now"
 msgstr "正在再次尝试"
@@ -18537,6 +18588,9 @@ msgstr "无法将你的编辑保存到此设备。请保持此标签页打开，
 
 msgid "Your edits could not be saved on this device. Try again before closing this window, or your unsaved edits will be lost."
 msgstr "无法将你的编辑保存到此设备。请在关闭此窗口前重试，否则未保存的编辑将会丢失。"
+
+msgid "Your file is unchanged. Check again looks in the cloud first and uploads only if that can't duplicate the document or overwrite changes."
+msgstr "你的文件没有变化。“重新检查”会先查看云端，只有在不会产生重复文档或覆盖更改时才会上传。"
 
 msgid "Your file is unchanged. Compare it with the cloud copy before you decide what to keep."
 msgstr "你的文件没有变化。请先与云端副本比较，再决定保留哪一份。"

@@ -530,6 +530,9 @@ msgstr "{count, plural, other {# komentar di sini}}"
 msgid "{count, plural, one {# file from this account hasn't finished uploading.} other {# files from this account haven't finished uploading.}}"
 msgstr "{count, plural, other {# berkas dari akun ini belum selesai diunggah.}}"
 
+msgid "{count, plural, one {# file not synced} other {# files not synced}}"
+msgstr "{count, plural, other {# berkas tidak disinkronkan}}"
+
 msgid "{count, plural, one {# image attached} other {# images attached}}"
 msgstr "{count, plural, other {# gambar dilampirkan}}"
 
@@ -992,6 +995,9 @@ msgstr "{missingName} (tidak ditemukan)"
 msgid "{model} · default"
 msgstr "{model} · bawaan"
 
+msgid "{more, plural, one {And # more file} other {And # more files}}"
+msgstr "{more, plural, other {Dan # file lainnya}}"
+
 msgid "{name} ({agentName})"
 msgstr "{name} ({agentName})"
 
@@ -1061,6 +1067,9 @@ msgstr "{name} sudah tidak ada di otak ini."
 msgid "{name} is no longer in this workspace."
 msgstr "{name} sudah tidak ada di ruang kerja ini."
 
+msgid "{name} is no longer stopped, so there was nothing to check"
+msgstr "{name} tidak lagi terhenti, jadi tidak ada yang perlu diperiksa"
+
 msgid "{name} is not used by this component. To use it, pick it in Properties once it is listed there."
 msgstr "Komponen ini tidak menggunakan {name}. Untuk menggunakannya, pilih di Properti setelah muncul di sana."
 
@@ -1087,6 +1096,9 @@ msgstr "{name} melebihi batas penyimpanan dokumen."
 
 msgid "{name} is over its storage limits."
 msgstr "{name} melebihi batas penyimpanan."
+
+msgid "{name} is synced"
+msgstr "{name} sudah tersinkron"
 
 msgid "{name} looks busy."
 msgstr "{name} kelihatan sibuk."
@@ -2937,6 +2949,9 @@ msgstr "Percobaan ulang otomatis dihentikan. Berkas ini sudah tidak ada di folde
 msgid "Automatic retries stopped. This file isn't in the folder on this device. Report the problem if it should be here."
 msgstr "Percobaan ulang otomatis dihentikan. Berkas ini tidak ada di folder pada perangkat ini. Laporkan masalahnya jika berkas ini seharusnya ada di sini."
 
+msgid "Automatic retries stopped. Your file is kept. Choose Check again to try once more safely, or edit the file."
+msgstr "Percobaan ulang otomatis dihentikan. Berkas Anda tetap disimpan. Pilih Periksa lagi untuk mencoba sekali lagi dengan aman, atau edit berkasnya."
+
 msgid "Automatic retries stopped. Your file is kept. Edit it to try again, or report the problem."
 msgstr "Percobaan ulang otomatis dihentikan. Berkas Anda tetap disimpan. Edit berkas untuk mencoba lagi, atau laporkan masalahnya."
 
@@ -3558,6 +3573,9 @@ msgstr "Memeriksa sumber"
 
 msgid "Checking that {checkingCli} is on this computer before sending your prompt from Home."
 msgstr "Memeriksa apakah {checkingCli} ada di komputer ini sebelum mengirim prompt Anda dari Beranda."
+
+msgid "Checking the cloud…"
+msgstr "Memeriksa cloud…"
 
 msgid "Checking the folder"
 msgstr "Memeriksa folder"
@@ -5699,6 +5717,9 @@ msgstr "Tutup hanya menghapus salinan ini dari perangkat ini."
 msgid "Dismiss the notice about unsaved edits"
 msgstr "Tutup pemberitahuan tentang suntingan yang belum disimpan"
 
+msgid "Dismissed"
+msgstr "Ditutup"
+
 msgid "Display text"
 msgstr "Teks tampilan"
 
@@ -6699,6 +6720,9 @@ msgstr "File yang bukan UTF-8 yang valid"
 msgid "Files that changed while OpenKnowledge was writing them"
 msgstr "File yang berubah saat OpenKnowledge sedang menulisnya"
 
+msgid "Files that need attention"
+msgstr "File yang perlu perhatian"
+
 msgid "Files that still need attention"
 msgstr "File yang masih perlu perhatian"
 
@@ -6906,6 +6930,9 @@ msgstr "Sinkronisasi folder sedang berhenti. Coba lagi sebentar lagi."
 
 msgid "Folder sync isn't paused anymore. Choose again to resolve this conflict now."
 msgstr "Sinkronisasi folder tidak lagi dijeda. Pilih lagi untuk menyelesaikan konflik ini sekarang."
+
+msgid "Folder sync isn't ready to check this file. Try again in a moment."
+msgstr "Sinkronisasi folder belum siap memeriksa berkas ini. Coba lagi sebentar lagi."
 
 msgid "Folder sync needs a branch checked out. Check out <0/> and sync resumes on its own."
 msgstr "Sinkronisasi folder memerlukan cabang yang di-checkout. Checkout <0/>, dan sinkronisasi akan berlanjut dengan sendirinya."
@@ -8676,6 +8703,12 @@ msgstr "Jadikan {names} Pemilik {brainName}?"
 
 msgid "Make Admin"
 msgstr "Jadikan Admin"
+
+msgid "Make it {limit} or smaller and it syncs on its own. To keep it only on this computer, move it out of the synced folder. Moving it out also deletes any copy already in the cloud."
+msgstr "Perkecil menjadi {limit} atau kurang dan berkas akan tersinkron sendiri. Untuk menyimpannya hanya di komputer ini, pindahkan keluar dari folder yang disinkronkan. Memindahkannya keluar juga menghapus salinan apa pun yang sudah ada di cloud."
+
+msgid "Make it smaller and it syncs on its own. To keep it only on this computer, move it out of the synced folder. Moving it out also deletes any copy already in the cloud."
+msgstr "Perkecil berkas ini dan berkas akan tersinkron sendiri. Untuk menyimpannya hanya di komputer ini, pindahkan keluar dari folder yang disinkronkan. Memindahkannya keluar juga menghapus salinan apa pun yang sudah ada di cloud."
 
 msgid "Make Member"
 msgstr "Jadikan Anggota"
@@ -10698,6 +10731,9 @@ msgstr "OpenKnowledge tidak bisa memeriksa sinkronisasi folder untuk otak ini, j
 msgid "OpenKnowledge couldn't confirm that the cloud can sync this folder safely. Folder sync checks again on its own."
 msgstr "OpenKnowledge tidak dapat memastikan bahwa cloud bisa menyinkronkan folder ini dengan aman. Sinkronisasi folder memeriksa lagi dengan sendirinya."
 
+msgid "OpenKnowledge couldn't confirm this is the file it saved, so it wasn't removed."
+msgstr "OpenKnowledge tidak dapat memastikan bahwa ini adalah berkas yang disimpannya, jadi berkas ini tidak dihapus."
+
 msgid "OpenKnowledge couldn’t confirm whether the folder was removed. Check its location and the {trash} before trying again."
 msgstr "OpenKnowledge tidak dapat memastikan apakah folder sudah dihapus dari perangkat ini. Periksa lokasinya dan {trash} sebelum mencoba lagi."
 
@@ -12005,6 +12041,9 @@ msgstr "Hapus {name} dari {workspaceName}?"
 msgid "Remove {name} from recent brains"
 msgstr "Hapus {name} dari otak terbaru"
 
+msgid "Remove {name} from this computer?"
+msgstr "Hapus {name} dari komputer ini?"
+
 msgid "Remove {name}?"
 msgstr "Hapus {name}?"
 
@@ -13229,6 +13268,9 @@ msgstr "Tampilkan {hidden} lagi"
 msgid "Show {hiddenCount} more"
 msgstr "Tampilkan {hiddenCount} lagi"
 
+msgid "Show again"
+msgstr "Tampilkan lagi"
+
 msgid "Show Agents"
 msgstr "Tampilkan Agen"
 
@@ -14280,6 +14322,9 @@ msgstr "Sinkronkan cabang yang di-checkout sebagai gantinya untuk melanjutkan"
 
 msgid "Sync these branches"
 msgstr "Sinkronkan cabang ini"
+
+msgid "Sync tries again on its own, so there's nothing to do."
+msgstr "Sinkronisasi mencoba lagi secara otomatis, jadi tidak ada yang perlu dilakukan."
 
 msgid "Sync was paused when its Git data was removed. Resume to sync the folder as it is now. Edits you made here are merged in."
 msgstr "Sinkronisasi dijeda saat data Git-nya dihapus. Lanjutkan untuk menyinkronkan folder sebagaimana adanya sekarang. Suntingan yang Anda buat di sini akan digabungkan."
@@ -16192,6 +16237,9 @@ msgstr "PC ini"
 msgid "This permanently deletes {folder} and any identical copies in other AI tool folders."
 msgstr "Tindakan ini menghapus {folder} dan semua salinan yang identik di folder alat AI lainnya secara permanen."
 
+msgid "This permanently deletes OpenKnowledge's copy of the file from this computer and takes it out of the pages you added it to."
+msgstr "Tindakan ini menghapus salinan berkas yang disimpan OpenKnowledge dari komputer ini secara permanen dan menghapus berkas itu dari halaman tempat Anda menambahkannya."
+
 msgid "This permanently deletes this brain's history, comments and trash. Existing backups are kept."
 msgstr "Riwayat, komentar, dan isi tempat sampah otak ini akan dihapus secara permanen. Cadangan yang ada tetap disimpan."
 
@@ -16867,6 +16915,9 @@ msgstr "Coba keluar lagi"
 
 msgid "Trying again"
 msgstr "Mencoba lagi"
+
+msgid "Trying again could duplicate the document or overwrite changes. Compare your file with the brain in the app, where the document may be at another path, before you change either copy."
+msgstr "Mencoba lagi dapat menduplikasi dokumen atau menimpa perubahan. Bandingkan berkas Anda dengan otak di aplikasi, tempat dokumen itu mungkin berada di jalur lain, sebelum mengubah salah satu salinan."
 
 msgid "Trying again now"
 msgstr "Sedang mencoba lagi"
@@ -18537,6 +18588,9 @@ msgstr "Perubahan Anda tidak dapat disimpan di perangkat ini. Biarkan tab ini te
 
 msgid "Your edits could not be saved on this device. Try again before closing this window, or your unsaved edits will be lost."
 msgstr "Perubahan Anda tidak dapat disimpan di perangkat ini. Coba lagi sebelum menutup jendela ini, atau perubahan yang belum disimpan akan hilang."
+
+msgid "Your file is unchanged. Check again looks in the cloud first and uploads only if that can't duplicate the document or overwrite changes."
+msgstr "Berkas Anda tidak berubah. Periksa lagi memeriksa cloud terlebih dahulu dan hanya mengunggah jika itu tidak dapat menduplikasi dokumen atau menimpa perubahan."
 
 msgid "Your file is unchanged. Compare it with the cloud copy before you decide what to keep."
 msgstr "Berkas Anda tidak berubah. Bandingkan dengan salinan cloud sebelum memutuskan mana yang disimpan."
