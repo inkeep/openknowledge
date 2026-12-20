@@ -32,6 +32,7 @@ const nextConfig: NextConfig = {
     OK_DOCS_BUILD_PROFILE: isolated ?? '',
   },
   reactStrictMode: true,
+  poweredByHeader: false,
   reactCompiler: {
     panicThreshold: 'all_errors',
   },
@@ -76,7 +77,14 @@ const nextConfig: NextConfig = {
             key: 'Strict-Transport-Security',
             value: 'max-age=63072000; includeSubDomains; preload',
           },
+          { key: 'X-Content-Type-Options', value: 'nosniff' },
+          { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=()' },
+          { key: 'Cross-Origin-Opener-Policy', value: 'same-origin' },
         ],
+      },
+      {
+        source: '/:path((?!(?:d|html-preview)(?:/|$)).*)',
+        headers: [{ key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' }],
       },
       {
         source: '/d/:token*',
