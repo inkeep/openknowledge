@@ -37,6 +37,19 @@ export const MARKETING_MARKDOWN_PAGES: readonly MarketingMarkdownPage[] = [
     description: 'Logo and icon files, and the rules for using them.',
   },
   {
+    path: '/launch-week.md',
+    section: 'Product',
+    name: 'Launch Week',
+    description: 'Markdown in motion: five days of OpenKnowledge announcements, Aug 17 to 21.',
+  },
+  {
+    path: '/legal.md',
+    section: 'Product',
+    name: 'Legal',
+    description:
+      'The terms, policies, and agreements that govern OpenKnowledge, each with its full version history.',
+  },
+  {
     path: '/blog.md',
     section: 'Blog',
     name: 'Blog index',
