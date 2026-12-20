@@ -111,6 +111,7 @@ export function activeBinding(
   brainId: string,
   nativeBinding: string | undefined,
   root: RootIdentity,
+  states: readonly InspectedBinding['state'][] = ['active'],
 ): ActiveBinding {
   let isFile: boolean;
   try {
@@ -137,7 +138,7 @@ export function activeBinding(
   if (!inspection.ok)
     return { state: 'uninspectable', reason: inspection.reason, detail: inspection.detail };
   const binding = inspection.bindings.find(
-    (candidate) => candidate.projectId === brainId && candidate.state === 'active',
+    (candidate) => candidate.projectId === brainId && states.includes(candidate.state),
   );
   if (!binding) return { state: 'unbound' };
   const recorded = binding.rootIdentity;

@@ -66,7 +66,14 @@ import {
   recordedEarlierDatabases,
   restoreConvergedBrain,
 } from './converge.ts';
-import { assertBrainNotConverted } from './conversion.ts';
+import {
+  assertConvertingFolder,
+  type BrainConversionOwner,
+  type BrainConversionStatus,
+  BrainConvertedError,
+} from './conversion.ts';
+import { recordForBrain, statusOf } from './conversion-read.ts';
+import { directoryConversionSync } from './directory-conversion.ts';
 import { diskIntakeWriter } from './disk-intake-writer.ts';
 import { earlierBrainRefusal } from './earlier-brain.ts';
 import {
@@ -105,6 +112,8 @@ import {
   adoptEarlierBrainLocator,
   type BrainLocator,
   readBrainLocator,
+  readSetAsideLocator,
+  restoreSetAsideLocator,
   retireBrainLocator,
   UnrecognisedBrainIdError,
 } from './locator.ts';
@@ -129,6 +138,7 @@ interface OpenLocalBrainBaseOptions {
   readonly onImportProgress?: LocalImportProgressListener;
   readonly derivedSynchronous?: 'normal';
   readonly allowConverting?: boolean;
+  readonly conversionOwner?: BrainConversionOwner;
   readonly converge?: ConvergeOptions;
   readonly singleDocRelPath?: string;
   readonly metadataRoot?: string;
@@ -428,7 +438,11 @@ async function retireReplacedLocator(
   const locator = await readBrainLocator(root, ceiling);
   if (!locator) return;
   const database = brainDatabasePath(stateRoot, locator.projectId);
-  if (activeBinding(database, locator.projectId, nativeBinding, root).state !== 'replaced') return;
+  if (
+    activeBinding(database, locator.projectId, nativeBinding, root, ['active', 'paused']).state !==
+    'replaced'
+  )
+    return;
   const lock = acquire(locator);
   try {
     await retireBrainLocator(root, locator, ceiling);
@@ -467,7 +481,14 @@ async function brainLocation(
       activeBinding(database, mapping.projectId, nativeBinding, root).state !== 'replaced'
     );
   };
-  if (existing && (await reusable(existing))) return existing;
+  if (existing && (await reusable(existing))) {
+    const setAside = await readSetAsideLocator(root, existing.projectId, ceiling);
+    if (setAside?.generation === existing.generation) {
+      own(existing);
+      await restoreSetAsideLocator(root, existing, ceiling);
+    }
+    return existing;
+  }
   const converged =
     requestedFormatVersion === 3 || locator?.formatVersion === 3 || existing?.formatVersion === 3;
   const proposed: BrainLocator = {
@@ -505,11 +526,15 @@ export async function openLocalBrain(options: OpenLocalBrainOptions): Promise<Op
   const ceiling = LOCATOR_VERSION_CEILING;
   const convergence =
     options.converge === undefined ? undefined : convergeTarget(options.converge, root, stateRoot);
-  assertBrainNotConverted(root.metadataRoot ?? root.path, {
-    stateRoot,
-    versionCeiling: ceiling,
-    ...(options.allowConverting === true ? { allowConverting: true } : {}),
-  });
+  const refuseMovedBrain = (move: BrainConversionStatus | null) => {
+    if (!move || (move.state === 'converting' && options.allowConverting === true)) return;
+    throw new BrainConvertedError(move.root, move);
+  };
+  const checkFolder = () =>
+    refuseMovedBrain(
+      directoryConversionSync(root.metadataRoot ?? root.path, stateRoot, ceiling, nativeBinding),
+    );
+  checkFolder();
   const ownership = FolderLock.acquire({ folder: root.path, stateDir: stateRoot });
   let owned: OwnedBrain | undefined;
   const acquire = (locator: BrainLocator) => acquireBrainOwnership(root, stateRoot, locator);
@@ -524,6 +549,12 @@ export async function openLocalBrain(options: OpenLocalBrainOptions): Promise<Op
   let db: NodeBrainDb | undefined;
   let importer: LocalBrainImport | undefined;
   try {
+    checkFolder();
+    if (options.conversionOwner)
+      await assertConvertingFolder(
+        { identity: root, stateRoot, nativeBinding },
+        options.conversionOwner,
+      );
     await retireReplacedLocator(root, stateRoot, nativeBinding, ceiling, acquire);
     await adoptEarlierBrainLocator(root, ceiling);
     const recorded = convergence ? recordedConvergedBrain(convergence) : undefined;
@@ -548,6 +579,11 @@ export async function openLocalBrain(options: OpenLocalBrainOptions): Promise<Op
       own,
     );
     const brainOwnership = own(location);
+    const active = await readBrainLocator(root, ceiling);
+    if (active)
+      refuseMovedBrain(
+        statusOf(root.path, recordForBrain(stateRoot, active.projectId, root.path), active),
+      );
     if (convergence) await convergeFolder(convergence, location);
     const databasePath = brainDatabasePath(stateRoot, location.projectId);
     const stat = await lstat(databasePath);
@@ -608,7 +644,6 @@ export async function openLocalBrain(options: OpenLocalBrainOptions): Promise<Op
         ? {}
         : { writer: diskIntakeWriter(principal.id, location.projectId) }),
     } satisfies Omit<LocalImportOptions, 'db'>;
-    const active = await readBrainLocator(root, ceiling);
     const source = { stateRoot, databasePath, sourceFolder: root.path, location };
     let rebuiltOnThisOpen = false;
     if (active && !active.conversion) {

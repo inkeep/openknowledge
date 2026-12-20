@@ -4,7 +4,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { findStartErrorMarker } from '@inkeep/openknowledge-core';
 import { LOCAL_HOST_SANDBOX_MARKER } from '@inkeep/openknowledge-core/server';
-import { markBrainConverted, openLocalBrain } from '@inkeep/openknowledge-local-brain';
+import {
+  markBrainConverted,
+  markBrainConverting,
+  openLocalBrain,
+} from '@inkeep/openknowledge-local-brain';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { START_BRAIN_CONVERTED_EXIT_CODE } from '../constants.ts';
 
@@ -56,7 +60,9 @@ describe('open-knowledge start on a brain moved to the Cloud', () => {
     writeFileSync(join(folder, 'note.md'), '# Note\n', 'utf-8');
     const brain = await openLocalBrain({ projectDir: folder, folder });
     brain.close();
-    await markBrainConverted(folder, CLOUD_TARGET);
+    const move = { ...CLOUD_TARGET, localBrainId: brain.projectId };
+    await markBrainConverting(folder, move);
+    await markBrainConverted(folder, move);
 
     expectConvertedRefusal(runStart(['--cwd', folder, 'start', '--port', '0', '--only', 'server']));
   }, 60_000);

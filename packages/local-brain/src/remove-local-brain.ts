@@ -16,7 +16,7 @@ import {
   recordedRemovalRoot,
   removeOtherImportMappings,
 } from './brain-removal-inventory.ts';
-import { conversionRecordPath } from './conversion-read.ts';
+import { brainConversionRecordPath } from './conversion-read.ts';
 import { failedImportsForBrain } from './failed-imports.ts';
 import { isBrainId } from './locator.ts';
 import { importRecordsDirectory } from './mapping-read.ts';
@@ -138,7 +138,7 @@ export async function removeLocalBrain({
       retained.push({
         kind: 'preserved',
         piece: 'conversion-record',
-        path: conversionRecordPath(stateRoot, root.path),
+        path: brainConversionRecordPath(stateRoot, brainId),
         reason: 'conversion-owned',
       });
       if (

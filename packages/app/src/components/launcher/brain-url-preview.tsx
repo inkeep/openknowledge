@@ -102,6 +102,7 @@ export function BrainUrlPreview({
   prefix,
   alias,
   retry,
+  proposed = false,
   testId,
 }: {
   readonly id: string;
@@ -109,6 +110,7 @@ export function BrainUrlPreview({
   readonly prefix: string;
   readonly alias: string | null;
   readonly retry: () => void;
+  readonly proposed?: boolean;
   readonly testId: string;
 }) {
   const url = (
@@ -146,12 +148,21 @@ export function BrainUrlPreview({
           className="flex min-w-0 items-center gap-1"
           title={alias === null ? undefined : prefix + alias}
         >
-          <Trans>
-            URL:{' '}
-            <bdi dir="ltr" translate="no" className="flex min-w-0">
-              {url}
-            </bdi>
-          </Trans>
+          {proposed ? (
+            <Trans>
+              Proposed URL:{' '}
+              <bdi dir="ltr" translate="no" className="flex min-w-0">
+                {url}
+              </bdi>
+            </Trans>
+          ) : (
+            <Trans>
+              URL:{' '}
+              <bdi dir="ltr" translate="no" className="flex min-w-0">
+                {url}
+              </bdi>
+            </Trans>
+          )}
           {status === 'checking' ? (
             <>
               <Spinner aria-hidden="true" className="size-3 shrink-0" />

@@ -14,7 +14,6 @@ import {
   convertStopAllowed,
   convertStopRequested,
   describeConvertAttempt,
-  inheritedLocalHold,
   isConvertAttemptActive,
   keptHandoff,
   startConvertAttempt,
@@ -248,7 +247,7 @@ describe('the conversion attempt machine', () => {
   ] as const;
 
   test.each(HOLD_MOVES)(
-    '%s moves the %s hold from %s to %s while the attempt runs or cleans up, and nowhere else',
+    '%s moves the %s hold from %s to %s only from that hold',
     (kind, side, from, to) => {
       const values: readonly string[] = side === 'local' ? LOCAL_HOLDS : CLOUD_HOLDS;
       for (const value of values) {
@@ -266,10 +265,30 @@ describe('the conversion attempt machine', () => {
           else expect(next).toBe(state);
         }
       }
+      if (kind === 'local-restored') return;
       for (const state of [READY, STOPPED, FAILED, STATES.handoffKept, STATES.attentionMoving])
         expect(transitionConvertAttempt(state, { kind })).toBe(state);
     },
   );
+
+  test('a verified local release reaches a move that already ended, and a sealed one becomes stopped', () => {
+    const restored = (state: ConvertAttemptState) =>
+      transitionConvertAttempt(state, { kind: 'local-restored' });
+    const failed = { ...FAILED, holds: { local: 'moving', cloud: 'importing' } } as const;
+    expect(restored(failed)).toEqual({
+      ...failed,
+      holds: { local: 'stopped', cloud: 'importing' },
+    });
+    for (const state of [READY, STATES.handoffKept, STATES.attentionMoving])
+      expect(restored(state)).toEqual({
+        kind: 'stopped',
+        holds: { local: 'stopped', cloud: 'sealed' },
+      });
+    for (const local of ['serving', 'stopped'] as const) {
+      const state = { ...FAILED, holds: { local, cloud: 'none' } } as const;
+      expect(restored(state)).toBe(state);
+    }
+  });
 
   test('the local brain is marked moved only after the cloud brain is sealed', () => {
     for (const cloud of CLOUD_HOLDS) {
@@ -331,13 +350,7 @@ describe('what the attempt shows and allows', () => {
     expect(convertStopRequested(STATES.cleaningStopped)).toBe(false);
   });
 
-  test('a new attempt starts preparing and inherits a local brain an earlier attempt left stopped', () => {
-    expect(inheritedLocalHold(null)).toBe('serving');
-    expect(
-      LOCAL_HOLDS.map((local) =>
-        inheritedLocalHold({ kind: 'stopped', holds: { local, cloud: 'none' } }),
-      ),
-    ).toEqual(['serving', 'stopped', 'stopped', 'serving']);
-    expect(startConvertAttempt('stopped')).toEqual(running('preparing', 'stopped', 'none'));
+  test('a new attempt starts with no authority over an earlier local hold', () => {
+    expect(startConvertAttempt()).toEqual(running('preparing', 'serving', 'none'));
   });
 });

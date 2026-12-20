@@ -68,20 +68,27 @@ export {
   type BrainConversion,
   type BrainConversionDatabaseAccess,
   type BrainConversionLocation,
+  type BrainConversionOwner,
   type BrainConversionRecord,
+  type BrainConversionRelease,
+  type BrainConversionReleaseOwner,
   type BrainConversionState,
   type BrainConversionStatus,
   type BrainConversionTarget,
   BrainConvertedError,
+  brainConversionRecordPath,
   clearBrainConversion,
   conversionRecordPath,
   isConversionOf,
   type MarkBrainConversionOptions,
   markBrainConverted,
   markBrainConverting,
+  ownsBrainConversion,
   readBrainConversion,
+  withBrainConversionLock,
+  withConvertedFolder,
 } from './conversion.ts';
-export { recordedBrainConversion } from './conversion-read.ts';
+export { recordedBrainConversion, UnreadableCloudMoveError } from './conversion-read.ts';
 export {
   type BackfillLocalBrainsOptions,
   type BackfillLocalBrainsResult,

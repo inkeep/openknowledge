@@ -59,9 +59,20 @@ Click **Continue**. For a folder with files, review the size and file count befo
 4. Resolve anything under **Needs attention before this brain can move** and choose **Check again**. Finish any Git operation and stop sync in any other app that links the same folder, its parent or a subfolder.
 5. Choose **Move to cloud**. The brain appears in the workspace. If it had a folder, that folder stays in place and syncs both ways. Files over 20 MiB that fit the upload limit finish uploading through folder sync.
 
-If the upload finishes but the folder won't connect, choose **Try again** before closing the dialog. If another app is using the folder, close that app first.
+#### If a move stops
 
-After an interruption, **Open in cloud** opens the uploaded brain. If the local brain is still separate, moving it again creates a second cloud brain.
+**Stop setup** asks the app to stop uploading. Your files stay on this computer. Once the move stops, choose **Close** to return to the local brain or **Start again** to set up another move.
+
+If the app can't confirm what happened, editing may stay paused. Reconnect to the internet, sign in with the account that started the move and make sure the original folder is available at its original location. If the dialog is still open, choose **Try again** to check the move. Otherwise, reopen the desktop app. If Cloud is still unavailable, the app may need to try again on a later restart.
+
+- If the upload finished but the cloud window didn't open, choose **Open cloud brain**. If a notice about the move appears after a restart, choose **Open in cloud**.
+- If the app still needs to finish local setup or connect the folder, close any other app using the folder and choose **Try again** before closing the dialog. You can also [set up folder sync](/docs/app/folder-sync) from the cloud brain.
+
+If the workspace is full and the app offers to finish creating a brain, use the original workspace, name and access settings. Check **Who has access** before continuing.
+
+If you stopped during upload, the cloud brain already exists. Starting another move needs room for a new brain, even if you use the same name and access settings.
+
+Stopping or retrying a move leaves any cloud brain it created in place. Another move may be using it. An unused brain can keep its address and count toward your plan. Check the address shown in the dialog. If you're unsure which copy is in use or can't open the brain, contact support with that address before [deleting anything](#transfer-or-delete-a-brain).
 
 Stopping sync leaves the brain in the cloud. To use the folder as a local brain again, read [how to delete the cloud brain and keep the folder](#transfer-or-delete-a-brain) first.
 
@@ -135,9 +146,9 @@ Brain Owners can open **Danger zone** under **General**.
 
 **Delete brain** removes everyone's access, cancels page invitations and takes down published pages. Type the brain's name to confirm. Other people's synced folders stay on their computers, and [folder sync turns off](./folder-sync.mdx#when-a-brain-is-deleted-somewhere-else) for them once OpenKnowledge confirms the deletion.
 
-To reopen a synced folder as a local brain, delete the cloud brain **in the desktop app on the computer that holds the folder**. Leave **Keep a copy on this computer** selected. Clearing it moves the folder to the system Trash or Recycle Bin.
+To keep a synced folder when you delete the cloud brain, leave **Keep a copy on this computer** selected. Clearing it moves the folder to the system Trash or Recycle Bin. If you already stopped syncing, the app keeps the folder without asking.
 
-If you already stopped syncing, the desktop app keeps the folder without asking. Deleting from a browser or another computer can prevent the folder from opening as a local brain. See [deleting a synced brain](./folder-sync.mdx#deleting-a-cloud-brain-that-syncs-to-this-computer).
+If you originally used **Move to cloud**, delete the brain on that computer in the same edition of the desktop app. Deleting from a browser, another computer or another edition, such as Beta, can leave the original folder locked. If the app asks you to restart, first make sure the original folder is accessible at its original location. Don't overwrite a different folder there. Restart OpenKnowledge, then choose **File > Open folder…**. See [deleting a synced brain](./folder-sync.mdx#deleting-a-cloud-brain-that-syncs-to-this-computer).
 
 ### Leave or delete a workspace
 

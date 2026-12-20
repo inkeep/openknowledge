@@ -754,9 +754,19 @@ export async function exportMove(
   const diskBefore = await diskEntries(brain.folder);
   const startedAt = Date.now();
   const attemptId = randomUUID();
-  await host({ kind: 'mark', project: brain.brain, state: 'converting', ...cloud, attemptId });
+  await host({
+    kind: 'mark',
+    localBrainId: inventory.localBrainId,
+    project: brain.brain,
+    state: 'converting',
+    ...cloud,
+    attemptId,
+  });
   const exported = await host({
     kind: 'export',
+    attemptId,
+    cloudProjectId: cloud.cloudProjectId,
+    localBrainId: inventory.localBrainId,
     project: brain.brain,
     ownerLocalIds: owner.ids,
     include: { history: true, comments: true, attachments: true, settings: true },
@@ -808,9 +818,19 @@ export interface SeededMove {
 }
 
 export async function seedMove(moved: ExportedMove, stateDir: string): Promise<SeededMove> {
-  const workspaceId = `ws-${randomUUID()}`;
+  const workspaceId = moved.cloud.cloudProjectId;
+  await moved.host({
+    kind: 'mark',
+    project: moved.brain.brain,
+    localBrainId: moved.inventory.localBrainId,
+    state: 'converted',
+    attemptId: moved.attemptId,
+    ...moved.cloud,
+  });
   const result = await moved.host({
     kind: 'seed',
+    localBrainId: moved.inventory.localBrainId,
+    cloudProjectId: moved.cloud.cloudProjectId,
     stateDir,
     workspaceId,
     folder: moved.brain.folder,

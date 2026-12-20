@@ -627,23 +627,24 @@ const bridge: Omit<OkDesktopBridge, 'windowKind'> = {
       }
       return result.result;
     },
-    convertStop: async () => {
-      const result = await invoke('ok:cloud:dispatch', { kind: 'convert-stop' });
+    convertStop: async (attemptId) => {
+      const result = await invoke('ok:cloud:dispatch', { kind: 'convert-stop', attemptId });
       if (result.kind !== 'convert-stop') {
         throw new Error(`ok:cloud:dispatch: expected convert-stop, got ${result.kind}`);
       }
     },
-    convertDismiss: async () => {
-      const result = await invoke('ok:cloud:dispatch', { kind: 'convert-dismiss' });
+    convertDismiss: async (attemptId) => {
+      const result = await invoke('ok:cloud:dispatch', { kind: 'convert-dismiss', attemptId });
       if (result.kind !== 'convert-dismiss') {
         throw new Error(`ok:cloud:dispatch: expected convert-dismiss, got ${result.kind}`);
       }
     },
-    convertResume: async () => {
-      const result = await invoke('ok:cloud:dispatch', { kind: 'convert-resume' });
+    convertResume: async (attemptId) => {
+      const result = await invoke('ok:cloud:dispatch', { kind: 'convert-resume', attemptId });
       if (result.kind !== 'convert-resume') {
         throw new Error(`ok:cloud:dispatch: expected convert-resume, got ${result.kind}`);
       }
+      return result.result;
     },
     convertRelease: async (input: { projectUrl: string }) => {
       const result = await invoke('ok:cloud:dispatch', {

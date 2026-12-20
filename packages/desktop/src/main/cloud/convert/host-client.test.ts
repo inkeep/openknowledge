@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import type { ConvertHostIncoming } from '../../../shared/convert-host-protocol.ts';
 import { type ConvertHostProcess, createConvertHostClient } from './host-client.ts';
 
-function fakeProcess() {
+function fakeProcess(terminationAccepted = true) {
   const sent: ConvertHostIncoming[] = [];
   const listeners: {
     message: ((message: unknown) => void)[];
@@ -22,7 +22,7 @@ function fakeProcess() {
     }) as ConvertHostProcess['on'],
     kill: () => {
       killed = true;
-      return true;
+      return terminationAccepted;
     },
   };
   return {
@@ -55,7 +55,13 @@ describe('convert host client', () => {
     });
     const progress: [number, number][] = [];
     const first = client.request(
-      { kind: 'clear', project: { kind: 'folder', projectDir: '/p', contentDir: '/p', name: 'p' } },
+      {
+        kind: 'clear',
+        attemptId: 'test',
+        localBrainId: 'local',
+        cloudProjectId: 'cloud',
+        project: { kind: 'folder', projectDir: '/p', contentDir: '/p', name: 'p' },
+      },
       (done, total) => progress.push([done, total]),
     );
     const second = client.request({
@@ -95,6 +101,9 @@ describe('convert host client', () => {
     });
     const pending = client.request({
       kind: 'clear',
+      attemptId: 'test',
+      localBrainId: 'local',
+      cloudProjectId: 'cloud',
       project: { kind: 'folder', projectDir: '/p', contentDir: '/p', name: 'p' },
     });
     fake.exit(1);
@@ -102,9 +111,32 @@ describe('convert host client', () => {
     await expect(
       client.request({
         kind: 'clear',
+        attemptId: 'test',
+        localBrainId: 'local',
+        cloudProjectId: 'cloud',
         project: { kind: 'folder', projectDir: '/p', contentDir: '/p', name: 'p' },
       }),
     ).rejects.toThrow('The conversion helper stopped: it exited unexpectedly (code 1)');
+  });
+
+  test('a refused termination requests shutdown without blocking the caller', async () => {
+    const fake = fakeProcess(false);
+    const client = createConvertHostClient({
+      fork: () => fake.process,
+      nativeBindingRoot: null,
+      randomUUID: () => 'only',
+    });
+    const pending = client.request({
+      kind: 'read-conversion',
+      project: { kind: 'folder', projectDir: '/p', contentDir: '/p', name: 'p' },
+    });
+    client.dispose('terminate');
+    await expect(pending).rejects.toThrow('closed');
+    expect(fake.killed).toBe(true);
+    expect(fake.sent.at(-1)).toEqual({ type: 'shutdown' });
+    fake.exit(0);
+    client.dispose();
+    expect(fake.sent).toHaveLength(2);
   });
 
   test('a closed helper refuses later requests by saying it was closed', async () => {
@@ -116,6 +148,9 @@ describe('convert host client', () => {
     });
     const pending = client.request({
       kind: 'clear',
+      attemptId: 'test',
+      localBrainId: 'local',
+      cloudProjectId: 'cloud',
       project: { kind: 'folder', projectDir: '/p', contentDir: '/p', name: 'p' },
     });
     client.dispose();
@@ -124,6 +159,9 @@ describe('convert host client', () => {
     await expect(
       client.request({
         kind: 'clear',
+        attemptId: 'test',
+        localBrainId: 'local',
+        cloudProjectId: 'cloud',
         project: { kind: 'folder', projectDir: '/p', contentDir: '/p', name: 'p' },
       }),
     ).rejects.toThrow('The conversion helper was closed');

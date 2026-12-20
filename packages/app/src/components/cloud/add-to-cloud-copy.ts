@@ -1,17 +1,20 @@
+import type { MeasureId } from '@inkeep/openknowledge-core/public-api';
 import type { MessageDescriptor } from '@lingui/core';
 import { msg, t } from '@lingui/core/macro';
 import type { BrainOpenState } from '@/lib/brain-open-store';
-import { formatLocalizedFileSize } from '@/lib/byte-size';
+import { formatLocalizedDecimalByteSize, formatLocalizedFileSize } from '@/lib/byte-size';
 import { CLOUD_ACCOUNT_DELETED_MESSAGE } from '@/lib/cloud-connection-copy';
 import type { CloudConvertPreviewFailureReason } from '@/lib/cloud-convert';
 import type {
   CloudConvertCategoryKey,
   CloudConvertListedBlockerReason,
   CloudConvertOtherApp,
+  CloudConvertPlanLimit,
   CloudConvertPlanLimitBilling,
   CloudConvertProblem,
   CloudConvertStage,
   CloudConvertStartResult,
+  CloudConvertStatus,
   CloudConvertStaysLocalKind,
 } from '@/lib/desktop-bridge-types';
 import { REASON_COPY } from '@/lib/reason-copy';
@@ -120,6 +123,8 @@ export const STAGE_LABELS: Record<CloudConvertStage, MessageDescriptor> = {
 };
 
 export const PROBLEM_COPY: Record<CloudConvertProblem, MessageDescriptor> = {
+  'move-unconfirmed': msg`The app couldn't confirm the move. Local editing may be paused. Check your connection and try again.`,
+  'local-mark-pending': msg`Your cloud brain is ready. Try again to finish setup on this computer.`,
   'create-unconfirmed': msg`Couldn't confirm the change. Check the brain's details before trying again.`,
   'create-conflict': msg`Another brain took this URL first. Try again to get a new one.`,
   'workspace-read-only': REASON_COPY.workspace_read_only(),
@@ -131,8 +136,9 @@ export const PROBLEM_COPY: Record<CloudConvertProblem, MessageDescriptor> = {
   'brain-action-superseded': msg`Your brain access changed. Ask a brain Owner to check your access before trying again.`,
   'brain-action-stale': msg`Brain permissions could not be checked. Try again shortly.`,
   'sign-in-required': msg`Your cloud sign-in expired or changed to a different account. Try again and sign in with the same account.`,
+  'folder-release-pending': msg`The cloud brain was deleted. Make sure the original folder is available, then choose Close to retry local setup.`,
   'journal-unreadable': msg`OpenKnowledge couldn't read the history of moves to the cloud on this computer. Contact support before trying again.`,
-  'receipt-mismatch': msg`The cloud copy didn't match this brain, so nobody can open it. Nothing changed on this computer. Try again.`,
+  'receipt-mismatch': msg`The cloud copy didn't match this brain. Nothing changed on this computer. Try again.`,
   'schema-mismatch': msg`This version of the app can't move a brain to OpenKnowledge. Update the app, then try again.`,
   'local-busy': msg`Another app or tool is using this brain on this computer. Close it, then try again.`,
   'cloud-unavailable': msg`The cloud service isn't available right now. Try again in a few minutes.`,
@@ -141,6 +147,40 @@ export const PROBLEM_COPY: Record<CloudConvertProblem, MessageDescriptor> = {
   network: msg`Couldn't reach the cloud. Check your connection, then try again.`,
   unexpected: msg`Something went wrong while moving this brain to the cloud. Try again.`,
 };
+
+function planLimitMessage(
+  planLimit: CloudConvertPlanLimit,
+  translate: (message: MessageDescriptor) => string,
+): string {
+  switch (planLimit.limit) {
+    case 'brainCount' satisfies MeasureId:
+      return `${translate(REASON_COPY.plan_limit(planLimit.maximum))} ${planLimitRemedy(planLimit.billing)}`;
+    case 'documentStorage' satisfies MeasureId: {
+      const limit = formatLocalizedDecimalByteSize(planLimit.maximum);
+      const reached = t`Moving this brain's pages would take the workspace past its document storage limit of ${limit}.`;
+      return `${reached} ${storageLimitRemedy(planLimit.billing)}`;
+    }
+    case 'assetStorage' satisfies MeasureId: {
+      const limit = formatLocalizedDecimalByteSize(planLimit.maximum);
+      const reached = t`Moving this brain's attachments would take the workspace past its asset storage limit of ${limit}.`;
+      return `${reached} ${storageLimitRemedy(planLimit.billing)}`;
+    }
+    default: {
+      const reached = t`This workspace has reached a limit of its plan.`;
+      return `${reached} ${planLimitRemedy(planLimit.billing)}`;
+    }
+  }
+}
+
+export function cloudMoveProblem(
+  status: CloudConvertStatus,
+  translate: (message: MessageDescriptor) => string,
+): string {
+  const problem = status.problem ?? 'unexpected';
+  return problem === 'plan-limit' && status.planLimit !== null
+    ? planLimitMessage(status.planLimit, translate)
+    : translate(PROBLEM_COPY[problem]);
+}
 
 export type PreviewFailure =
   | Exclude<CloudConvertPreviewFailureReason, 'held-by-open'>
@@ -169,6 +209,7 @@ export const PREVIEW_FAILURE_COPY: Record<PreviewFailure, MessageDescriptor> = {
   'sign-in-failed': msg`Sign-in didn't finish. Try again.`,
   'account-deactivated': CLOUD_ACCOUNT_DELETED_MESSAGE,
   'journal-unreadable': PROBLEM_COPY['journal-unreadable'],
+  'different-account': msg`Sign out from the account menu at the bottom of the sidebar. Sign in with the account that started this move, then try again.`,
   unavailable: msg`Couldn't check this brain right now. Try again.`,
   converting: msg`This brain is already moving to the cloud.`,
   'already-converted': msg`This brain already moved to the cloud.`,

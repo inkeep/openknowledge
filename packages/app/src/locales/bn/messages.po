@@ -2640,6 +2640,9 @@ msgstr "{fileName}-এ বাইরের পরিবর্তনটি বৈ�
 msgid "An unexpected error occurred."
 msgstr "একটি অপ্রত্যাশিত ত্রুটি ঘটেছে।"
 
+msgid "An unused cloud brain can still hold its address and count toward your plan."
+msgstr "অব্যবহৃত ক্লাউড ব্রেইন তার ঠিকানা ধরে রাখতে পারে এবং আপনার প্ল্যানের সীমার মধ্যে গণ্য হতে পারে।"
+
 msgid "Anchor in this page"
 msgstr "এই পাতায় অ্যাংকর"
 
@@ -2699,12 +2702,6 @@ msgstr "<0>{domain}</0>-এ Google Workspace অ্যাকাউন্ট থ�
 
 msgid "Anyone with the link can view this page."
 msgstr "লিংক থাকা যে কেউ এই পৃষ্ঠাটি দেখতে পারবেন।"
-
-msgid "Anything already uploaded is removed from cloud before anyone can open it. This brain stays a local brain on this computer."
-msgstr "যা কিছু আগেই আপলোড হয়েছে, কেউ খোলার আগেই তা ক্লাউড থেকে সরিয়ে ফেলা হয়। এই ব্রেইনটি এই কম্পিউটারে লোকাল ব্রেইনই থাকে।"
-
-msgid "Anything already uploaded was removed from cloud. This brain stays a local brain on this computer."
-msgstr "যা কিছু আগেই আপলোড হয়েছিল, তা ক্লাউড থেকে সরিয়ে ফেলা হয়েছে। এই ব্রেইনটি এই কম্পিউটারে লোকাল ব্রেইনই থাকে।"
 
 msgid "Anything you'd like to add? (optional)"
 msgstr "আর কিছু যোগ করতে চান? (ঐচ্ছিক)"
@@ -3502,6 +3499,9 @@ msgstr "এই ব্রেইন যে ব্রাঞ্চ থেকে স�
 msgid "Check spelling while typing"
 msgstr "টাইপ করার সময় বানান দেখুন"
 
+msgid "Check that the original folder is accessible at its original location. To open it as a local brain, restart OpenKnowledge and then use File > Open folder…"
+msgstr "মূল ফোল্ডারটি আগের অবস্থানে অ্যাক্সেস করা যাচ্ছে কি না দেখুন। এটি লোকাল ব্রেইন হিসেবে খুলতে, OpenKnowledge আবার শুরু করুন এবং তারপর ফাইল > ফোল্ডার খুলুন ব্যবহার করুন।"
+
 msgid "Check that you opened the complete link from the invitation email. If it still does not open, ask the person who invited you to send a new one."
 msgstr "দেখুন আপনি আমন্ত্রণ ইমেলের সম্পূর্ণ লিংকটি খুলেছেন কি না। তবুও না খুললে, যিনি আপনাকে আমন্ত্রণ জানিয়েছেন তাঁকে নতুন একটি পাঠাতে বলুন।"
 
@@ -4287,6 +4287,9 @@ msgstr "পৃষ্ঠা কপি করুন"
 msgid "Copy path"
 msgstr "পথ কপি করুন"
 
+msgid "Copy previous brain URL"
+msgstr "আগের ব্রেইনের URL কপি করুন"
+
 msgid "Copy reference"
 msgstr "রেফারেন্স কপি করুন"
 
@@ -4683,6 +4686,9 @@ msgstr "{name}-এর ফোল্ডার খুঁজে পাওয়া �
 msgid "Couldn't finish installing {0} — see below."
 msgstr "{0}-এর ইনস্টল শেষ করা যায়নি — নিচে দেখুন।"
 
+msgid "Couldn't finish recovery. Check your connection and access to the original folder, then try closing again."
+msgstr "পুনরুদ্ধার শেষ করা যায়নি। সংযোগ এবং মূল ফোল্ডারে অ্যাক্সেস পরীক্ষা করে আবার বন্ধ করার চেষ্টা করুন।"
+
 msgid "Couldn't finish uploading {name}"
 msgstr "{name} আপলোড শেষ করা যায়নি"
 
@@ -5016,9 +5022,6 @@ msgstr "চ্যাটটি আবার খোলা যায়নি। �
 
 msgid "Couldn't reopen the chat. Your draft was kept. Try again."
 msgstr "চ্যাটটি আবার খোলা যায়নি। আপনার খসড়া রাখা হয়েছে। আবার চেষ্টা করুন।"
-
-msgid "Couldn't reopen this brain on this computer. Close any other app or tool using it, then close this dialog again."
-msgstr "এই কম্পিউটারে এই ব্রেইনটি আবার খোলা যায়নি। এটি ব্যবহার করছে এমন অন্য যেকোনো অ্যাপ বা টুল বন্ধ করুন, তারপর এই ডায়ালগটি আবার বন্ধ করুন।"
 
 msgid "Couldn't resend the invitation to {email}. If it was accepted, declined or canceled, it leaves the list. Otherwise, try again."
 msgstr "{email}-এ আমন্ত্রণ আবার পাঠানো যায়নি। এটি গ্রহণ, প্রত্যাখ্যান বা বাতিল হয়ে থাকলে তালিকা থেকে সরে যাবে। তা না হলে আবার চেষ্টা করুন।"
@@ -7291,6 +7294,9 @@ msgstr "বৈশ্বিক স্কিল এই কম্পিউটার
 msgid "Go back"
 msgstr "ফিরে যান"
 
+msgid "Go back to check the workspace, brain name and access."
+msgstr "ফিরে গিয়ে ওয়ার্কস্পেস, ব্রেইনের নাম এবং কাদের অ্যাক্সেস আছে তা যাচাই করুন।"
+
 msgid "Go to account"
 msgstr "অ্যাকাউন্টে যান"
 
@@ -7609,9 +7615,6 @@ msgstr "এটি চলতে থাকলে, যে ইমেল ঠিকা
 
 msgid "If you close this, you can start folder sync later in the cloud brain's Folder sync settings."
 msgstr "এটি বন্ধ করলে পরে ক্লাউড ব্রেইনের ফোল্ডার সিঙ্ক সেটিংসে ফোল্ডার সিঙ্ক শুরু করতে পারবেন।"
-
-msgid "If you close this, you can't try again from here. To start over, delete the cloud brain in this app, then open the folder and move it again."
-msgstr "এটি বন্ধ করলে এখান থেকে আর আবার চেষ্টা করতে পারবেন না। নতুন করে শুরু করতে, এই অ্যাপে ক্লাউড ব্রেইনটি মুছে ফেলুন, তারপর ফোল্ডারটি খুলে আবার সরান।"
 
 msgid "If you don't run them, the brain's skills still work without their hooks, and the brain's CLAUDE.md is not loaded. Your answer is saved for this brain on this computer and also covers files added later."
 msgstr "আপনি এগুলো না চালালে ব্রেইনের স্কিলগুলো তাদের হুক ছাড়াই কাজ করে, আর ব্রেইনের CLAUDE.md লোড হয় না। আপনার উত্তর এই কম্পিউটারে এই ব্রেইনের জন্য সংরক্ষিত থাকে এবং পরে যোগ করা ফাইলেও প্রযোজ্য হয়।"
@@ -9941,9 +9944,6 @@ msgstr "কেউ {0} বা এর ব্রেইনগুলো খুলত�
 msgid "Nobody can open {0} or its brains. This can't be undone."
 msgstr "কেউ {0} বা এর ব্রেইনগুলো খুলতে পারবে না। এটি আর ফিরিয়ে আনা যাবে না।"
 
-msgid "Nobody can open the cloud brain until setup finishes."
-msgstr "সেটআপ শেষ না হওয়া পর্যন্ত কেউ ক্লাউড ব্রেইনটি খুলতে পারবে না।"
-
 msgid "None"
 msgstr "নেই"
 
@@ -11544,6 +11544,9 @@ msgstr "পূর্বরূপ উপলব্ধ নয়।"
 msgid "Preview unavailable. Source editing still works."
 msgstr "পূর্বরূপ উপলব্ধ নয়। উৎস সম্পাদনা এখনও কাজ করছে।"
 
+msgid "Previous cloud brain address: <0>{brainUrl}</0>"
+msgstr "আগের ক্লাউড ব্রেইনের ঠিকানা: <0>{brainUrl}</0>"
+
 msgid "Previous image"
 msgstr "আগের ছবি"
 
@@ -11594,6 +11597,12 @@ msgstr "প্রপার্টি \"{trimmed}\" আগে থেকেই আ�
 
 msgid "Property name"
 msgstr "প্রপার্টির নাম"
+
+msgid "Proposed URL: {previewUrl}"
+msgstr "প্রস্তাবিত URL: {previewUrl}"
+
+msgid "Proposed URL: <0>{url}</0>"
+msgstr "প্রস্তাবিত URL: <0>{url}</0>"
 
 msgid "Publish"
 msgstr "প্রকাশ করুন"
@@ -13538,6 +13547,9 @@ msgstr "{label} থেকে সাইন আউট করুন, এই সে�
 msgid "Sign out before your writing reaches {brains}?"
 msgstr "আপনার লেখা {brains}-এ পৌঁছানোর আগেই সাইন আউট করবেন?"
 
+msgid "Sign out from the account menu at the bottom of the sidebar. Sign in with the account that started this move, then try again."
+msgstr "সাইডবারের নিচের অ্যাকাউন্ট মেনু থেকে সাইন আউট করুন। যে অ্যাকাউন্ট দিয়ে সরানো শুরু করেছিলেন সেটি দিয়ে সাইন ইন করে আবার চেষ্টা করুন।"
+
 msgid "Sign out now"
 msgstr "এখনই সাইন আউট করুন"
 
@@ -14173,6 +14185,9 @@ msgstr "আপনার অনুমোদনের অপেক্ষা বন
 msgid "Stopping"
 msgstr "থামানো হচ্ছে"
 
+msgid "Stopping won't delete the cloud brain. Your files stay on this computer."
+msgstr "সেটআপ বন্ধ করলে ক্লাউডের ব্রেইন মুছবে না। আপনার ফাইলগুলো এই কম্পিউটারেই থাকবে।"
+
 msgid "Stopping…"
 msgstr "থামানো হচ্ছে…"
 
@@ -14700,6 +14715,9 @@ msgstr "এজেন্টের OpenKnowledge টুলগুলো সার�
 msgid "The agents you want to work with within the OpenKnowledge app."
 msgstr "OpenKnowledge অ্যাপে আপনি যেসব এজেন্টের সঙ্গে কাজ করতে চান।"
 
+msgid "The app couldn't confirm the move. Local editing may be paused. Check your connection and try again."
+msgstr "স্থানান্তর সম্পন্ন হয়েছে কি না অ্যাপটি নিশ্চিত করতে পারেনি। স্থানীয়ভাবে সম্পাদনা সাময়িক বন্ধ থাকতে পারে। সংযোগ পরীক্ষা করে আবার চেষ্টা করুন।"
+
 msgid "The app switches to the cloud brain automatically. There's nothing else to do."
 msgstr "অ্যাপটি নিজে থেকেই ক্লাউড ব্রেইনে চলে যায়। আপনাকে আর কিছু করতে হবে না।"
 
@@ -14766,11 +14784,14 @@ msgstr "ক্লাউড ব্রেইন প্রস্তুত, কি�
 msgid "The cloud brain is ready, but its window couldn't open. Open it to finish setup."
 msgstr "ক্লাউড ব্রেইন প্রস্তুত, কিন্তু এর উইন্ডো খোলা যায়নি। সেটআপ শেষ করতে এটি খুলুন।"
 
+msgid "The cloud brain was deleted. Make sure the original folder is available, then choose Close to retry local setup."
+msgstr "ক্লাউডের ব্রেইনটি মুছে ফেলা হয়েছে। মূল ফোল্ডারটি খোলা যাচ্ছে কি না দেখে নিন, তারপর আবার স্থানীয়ভাবে সেট আপ করতে “বন্ধ করুন” বেছে নিন।"
+
 msgid "The cloud can't store this kind of file"
 msgstr "ক্লাউড এই ধরনের ফাইল সংরক্ষণ করতে পারে না"
 
-msgid "The cloud copy didn't match this brain, so nobody can open it. Nothing changed on this computer. Try again."
-msgstr "ক্লাউড কপিটি এই ব্রেইনের সঙ্গে মেলেনি, তাই কেউ এটি খুলতে পারবে না। এই কম্পিউটারে কিছুই বদলায়নি। আবার চেষ্টা করুন।"
+msgid "The cloud copy didn't match this brain. Nothing changed on this computer. Try again."
+msgstr "ক্লাউড কপিটি এই ব্রেইনের সঙ্গে মেলেনি। এই কম্পিউটারে কিছুই বদলায়নি। আবার চেষ্টা করুন।"
 
 msgid "The cloud copy has conflict markers; fix it in the cloud editor"
 msgstr "ক্লাউড কপিতে দ্বন্দ্বের চিহ্ন আছে; ক্লাউড এডিটরে এটি ঠিক করুন"
@@ -16696,6 +16717,9 @@ msgstr "করণীয়"
 msgid "To do."
 msgstr "করণীয়।"
 
+msgid "To finish an earlier move, use its original name and access."
+msgstr "আগেরবার সরানোর কাজ শেষ করতে তখনকার নাম এবং অ্যাক্সেস সেটিংস ব্যবহার করুন।"
+
 msgid "To help trace bugs, OpenKnowledge keeps a 30-minute recording of how it runs in this browser. It's sent only if you add it to a bug report, or as a short health note if a tab crashes."
 msgstr "বাগ খুঁজে পেতে সাহায্য করার জন্য, OpenKnowledge এই ব্রাউজারে এটি কীভাবে চলে তার 30 মিনিটের একটি রেকর্ডিং রাখে। এটি কেবল তখনই পাঠানো হয় যখন আপনি এটি বাগ রিপোর্টে যোগ করেন, অথবা কোনো ট্যাব ক্র্যাশ করলে একটি ছোট অবস্থা-নোট হিসেবে।"
 
@@ -16723,9 +16747,6 @@ msgstr "জায়গা খালি করতে, এই ওয়ার্�
 msgid "To make room, delete content in this workspace, or a workspace owner can upgrade the plan from the workspace Billing settings."
 msgstr "জায়গা খালি করতে, এই ওয়ার্কস্পেসের কিছু বিষয়বস্তু মুছুন, অথবা ওয়ার্কস্পেসের একজন মালিক ওয়ার্কস্পেসের বিলিং সেটিংস থেকে প্ল্যান আপগ্রেড করতে পারেন।"
 
-msgid "To open it as a local brain, restart OpenKnowledge and then use File > Open folder…"
-msgstr "এটি লোকাল ব্রেইন হিসেবে খুলতে, OpenKnowledge আবার শুরু করুন এবং তারপর ফাইল > ফোল্ডার খুলুন ব্যবহার করুন।"
-
 msgid "To raise these limits, <0>talk to sales</0>"
 msgstr "এই সীমা বাড়াতে, <0>সেলস টিমের সঙ্গে কথা বলুন</0>"
 
@@ -16746,6 +16767,9 @@ msgstr "ফাইলটি সিঙ্ক করতে, লিংকটির �
 
 msgid "To sync this folder, you need edit access to this brain."
 msgstr "এই ফোল্ডারটি সিঙ্ক করতে আপনার এই ব্রেইনটি সম্পাদনা করার অনুমতি থাকতে হবে।"
+
+msgid "To use different settings, start a new move when the workspace has room."
+msgstr "অন্য সেটিংস ব্যবহার করতে ওয়ার্কস্পেসে জায়গা হলে নতুন করে সরানো শুরু করুন।"
 
 msgid "Today"
 msgstr "আজ"
@@ -16939,6 +16963,9 @@ msgstr "একটি প্রম্পট চেষ্টা করে দে�
 
 msgid "Try again"
 msgstr "আবার চেষ্টা করুন"
+
+msgid "Try again before closing this window. You won't be able to reconnect this folder here after you close it."
+msgstr "এই উইন্ডোটি বন্ধ করার আগে আবার চেষ্টা করুন। বন্ধ করার পরে এখান থেকে এই ফোল্ডারটি আবার সংযুক্ত করতে পারবেন না।"
 
 msgid "Try again later."
 msgstr "পরে আবার চেষ্টা করুন।"
@@ -17694,6 +17721,9 @@ msgstr "দৃশ্য সম্পাদকের টেবিল নির্
 
 msgid "Wait a moment, then add the file again."
 msgstr "একটু অপেক্ষা করুন, তারপর ফাইলটি আবার যোগ করুন।"
+
+msgid "Wait for the other brain to finish moving, then try again."
+msgstr "অন্য ব্রেইনটি সরানো শেষ হওয়া পর্যন্ত অপেক্ষা করুন, তারপর আবার চেষ্টা করুন।"
 
 msgid "Wait for uploads"
 msgstr "আপলোডের জন্য অপেক্ষা করুন"
@@ -18565,6 +18595,9 @@ msgstr "আপনার পরিবর্তন সংরক্ষিত হয
 msgid "Your choice: {pendingLabel}"
 msgstr "আপনার পছন্দ: {pendingLabel}"
 
+msgid "Your cloud brain is ready. Try again to finish setup on this computer."
+msgstr "আপনার ক্লাউড ব্রেইন প্রস্তুত। এই কম্পিউটারে সেটআপ শেষ করতে আবার চেষ্টা করুন।"
+
 msgid "Your cloud sign-in expired or changed to a different account. Try again and sign in with the same account."
 msgstr "আপনার ক্লাউড সাইন ইনের মেয়াদ শেষ হয়েছে বা অন্য অ্যাকাউন্টে বদলে গেছে। আবার চেষ্টা করুন এবং একই অ্যাকাউন্ট দিয়ে সাইন ইন করুন।"
 
@@ -18636,6 +18669,9 @@ msgstr "আপনার ফাইল অপরিবর্তিত আছে।
 
 msgid "Your file is unchanged. Compare it with the cloud copy before you decide what to keep."
 msgstr "আপনার ফাইল অপরিবর্তিত আছে। কোনটি রাখবেন তা ঠিক করার আগে এটিকে ক্লাউড কপির সাথে তুলনা করুন।"
+
+msgid "Your files are still on this computer."
+msgstr "আপনার ফাইলগুলো এখনও এই কম্পিউটারে আছে।"
 
 msgid "Your files here haven't changed. Download the cloud copy into a new, empty folder, then copy over any changes that are missing."
 msgstr "এখানে আপনার ফাইল বদলায়নি। ক্লাউড কপিটি একটি নতুন, খালি ফোল্ডারে ডাউনলোড করুন, তারপর যে পরিবর্তনগুলো নেই সেগুলো কপি করে নিন।"

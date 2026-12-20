@@ -4,6 +4,7 @@ import {
   isConvertStageTerminal,
 } from '@/lib/cloud-convert';
 import type {
+  CloudConvertResumeResult,
   CloudConvertStage,
   CloudConvertStartResult,
   CloudConvertStatus,
@@ -34,10 +35,12 @@ export type AddToCloudStop =
   | { readonly kind: 'confirming'; readonly failed: boolean }
   | { readonly kind: 'stopping' };
 
+type ResumeFailure = Extract<CloudConvertResumeResult, { ok: false }>['reason'];
+
 export type AddToCloudHandoff =
   | { readonly kind: 'idle' }
   | { readonly kind: 'resuming' }
-  | { readonly kind: 'failed' };
+  | { readonly kind: 'failed'; readonly reason: ResumeFailure };
 
 export type AddToCloudSetup = {
   readonly kind: 'setup';
@@ -45,14 +48,15 @@ export type AddToCloudSetup = {
   readonly preview: AddToCloudPreview;
   readonly request: PreviewRequest;
   readonly start: AddToCloudStart;
-  readonly dismissOnClose: boolean;
+  readonly dismissAttemptId: string | null;
   readonly leftAttemptId: string | null;
+  readonly keptBrainUrl: string | null;
 };
 
 export type AddToCloudRun = {
   readonly kind: 'running';
   readonly status: CloudConvertStatus | null;
-  readonly dismissOnClose: boolean;
+  readonly dismissAttemptId: string | null;
   readonly stop: AddToCloudStop;
   readonly handoff: AddToCloudHandoff;
   readonly lastPreview: CloudConvertReadyPreview | null;
@@ -93,7 +97,12 @@ export type AddToCloudEvent =
   | { readonly kind: 'stop-failed' }
   | { readonly kind: 'resume-chosen' }
   | { readonly kind: 'resume-sent' }
-  | { readonly kind: 'resume-failed' }
+  | {
+      readonly kind: 'resume-checked';
+      readonly attemptId: string;
+      readonly status: CloudConvertStatus | null;
+    }
+  | { readonly kind: 'resume-failed'; readonly reason: ResumeFailure }
   | { readonly kind: 'retry-chosen' }
   | { readonly kind: 'closed' };
 
@@ -121,8 +130,8 @@ export function isHandoffPending(status: CloudConvertStatus | null): boolean {
   return status?.canResume === true;
 }
 
-export function dismissesOnClose(state: AddToCloudState): boolean {
-  return (state.kind === 'setup' || state.kind === 'running') && state.dismissOnClose;
+export function attemptToDismiss(state: AddToCloudState): string | null {
+  return state.kind === 'setup' || state.kind === 'running' ? state.dismissAttemptId : null;
 }
 
 export function isRunActive(state: AddToCloudState): boolean {
@@ -155,8 +164,9 @@ function requested(
 
 function setupFrom(
   previous: CloudConvertReadyPreview | null,
-  dismissOnClose: boolean,
+  dismissAttemptId: string | null,
   leftAttemptId: string | null,
+  keptBrainUrl: string | null = null,
 ): AddToCloudSetup {
   const request: PreviewRequest = { seq: 1, interactive: false };
   return {
@@ -165,8 +175,9 @@ function setupFrom(
     preview: requested(previous, request),
     request,
     start: { kind: 'idle' },
-    dismissOnClose,
+    dismissAttemptId,
     leftAttemptId,
+    keptBrainUrl,
   };
 }
 
@@ -182,7 +193,7 @@ function runFrom(
   return {
     kind: 'running',
     status,
-    dismissOnClose: status !== null && DISMISS_STAGES.has(status.stage),
+    dismissAttemptId: status !== null && DISMISS_STAGES.has(status.stage) ? status.attemptId : null,
     stop: { kind: 'idle', failed: false },
     handoff: { kind: 'idle' },
     lastPreview,
@@ -248,7 +259,7 @@ function transitionSetup(setup: AddToCloudSetup, event: AddToCloudEvent): AddToC
     case 'start-refused':
       return setup.start.kind === 'starting' ? refusedStart(setup, event.reason) : setup;
     case 'closed':
-      return setup.dismissOnClose ? { ...setup, dismissOnClose: false } : setup;
+      return setup.dismissAttemptId ? { ...setup, dismissAttemptId: null } : setup;
     default:
       return setup;
   }
@@ -263,10 +274,14 @@ function stopAfterRead(stop: AddToCloudStop, status: CloudConvertStatus): AddToC
 function transitionRun(run: AddToCloudRun, event: AddToCloudEvent): AddToCloudState {
   switch (event.kind) {
     case 'status-read':
+      if (run.status !== null && run.status.attemptId !== event.status.attemptId)
+        return runFrom(event.status, run.lastPreview);
       return {
         ...run,
         status: event.status,
-        dismissOnClose: run.dismissOnClose || DISMISS_STAGES.has(event.status.stage),
+        dismissAttemptId: DISMISS_STAGES.has(event.status.stage)
+          ? event.status.attemptId
+          : run.dismissAttemptId,
         stop: stopAfterRead(run.stop, event.status),
       };
     case 'stop-chosen':
@@ -293,17 +308,29 @@ function transitionRun(run: AddToCloudRun, event: AddToCloudEvent): AddToCloudSt
       return run.handoff.kind === 'resuming'
         ? { ...runFrom(null, run.lastPreview), stop: run.stop }
         : run;
+    case 'resume-checked': {
+      if (run.handoff.kind !== 'resuming' || run.status?.attemptId !== event.attemptId) return run;
+      if (event.status === null) return setupFrom(null, null, null);
+      if (event.status.attemptId !== event.attemptId) return runFrom(event.status, null);
+      const current = runFrom(event.status, run.lastPreview);
+      return event.status.canResume
+        ? { ...current, handoff: { kind: 'failed', reason: 'unavailable' } }
+        : current;
+    }
     case 'resume-failed':
-      return run.handoff.kind === 'resuming' ? { ...run, handoff: { kind: 'failed' } } : run;
+      return run.handoff.kind === 'resuming'
+        ? { ...run, handoff: { kind: 'failed', reason: event.reason } }
+        : run;
     case 'retry-chosen':
       if (run.status === null || !RETRY_STAGES.has(run.status.stage)) return run;
       return setupFrom(
         run.lastPreview,
-        run.dismissOnClose,
+        run.dismissAttemptId,
         run.status.stage === 'needs-attention' ? null : run.status.attemptId,
+        run.status.stage === 'needs-attention' ? null : run.status.projectUrl,
       );
     case 'closed':
-      return run.dismissOnClose ? { ...run, dismissOnClose: false } : run;
+      return run.dismissAttemptId ? { ...run, dismissAttemptId: null } : run;
     default:
       return run;
   }
@@ -319,7 +346,7 @@ export function transitionAddToCloud(
       return state;
     case 'checking-run':
       if (event.kind === 'run-found') return runFrom(event.status, null);
-      if (event.kind === 'no-run-found') return setupFrom(null, false, null);
+      if (event.kind === 'no-run-found') return setupFrom(null, null, null);
       return state;
     case 'setup':
       return transitionSetup(state, event);

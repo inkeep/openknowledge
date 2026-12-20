@@ -71,6 +71,9 @@ test('each import step calls its route under /v1/brains/{brainId}/imports/{impor
         body: typeof init.body === 'string' ? init.body : null,
       });
       return Response.json({
+        id: IMPORT_ID,
+        status:
+          init.method === 'DELETE' ? 'canceled' : init.method === 'POST' ? 'sealed' : 'importing',
         nextBatchNumber: 2,
         ownerPrincipalId: 'owner',
         receipt: { digest: 'd' },
@@ -139,4 +142,22 @@ test('conversion marks skill companions inert on the Cloud import request', asyn
   );
   expect(calls[0]?.headers.get('openknowledge-skill-file')).toBe('1');
   expect(calls[0]?.headers.get('content-type')).toBe('application/octet-stream');
+});
+
+test('a completed receipt or cancellation naming another import cannot finish this attempt', async () => {
+  const client = createCloudImportClient({
+    projectUrl: `https://cloud.example/brains/${BRAIN_ID}`,
+    brainId: BRAIN_ID,
+    token: async () => 'token',
+    fetch: async (_, init) =>
+      Response.json({
+        status: init.method === 'POST' ? 'sealed' : 'canceled',
+        id: 'another-import',
+        receipt: { digest: 'a'.repeat(64) },
+      }),
+  });
+  await expect(client.seal(IMPORT_ID, 'a'.repeat(64))).rejects.toMatchObject({
+    code: 'invalid-response',
+  });
+  await expect(client.cancel(IMPORT_ID)).rejects.toMatchObject({ code: 'invalid-response' });
 });

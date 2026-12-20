@@ -37,7 +37,7 @@ function renderUnfinishedSetup(
     problem,
     planLimit: null,
     message: null,
-    projectUrl: 'https://cloud.example/brains/sample',
+    projectUrl: BRAIN_ADDRESS,
     canStop: false,
     canResume,
     waiting: [],
@@ -64,7 +64,7 @@ function renderFailure(
   return renderWithI18n(<AddToCloudProgress status={status} showFolderStage={false} />);
 }
 
-const BRAIN_CLOSED = 'Nobody can open the cloud brain until setup finishes.';
+const BRAIN_ADDRESS = 'https://cloud.example/brains/sample';
 
 test.each([
   [
@@ -109,15 +109,15 @@ test('Add to Cloud displays the creation limit in the active language’s digits
   expect(view.getByTestId('add-to-cloud-problem').textContent).toContain('৩');
 });
 
-test('setup that cannot be resumed says nobody can open the cloud brain yet', async () => {
+test('setup that cannot be resumed gives the address without guessing whether the brain is open', async () => {
   const view = renderUnfinishedSetup(false);
-  expect(view.queryByText(BRAIN_CLOSED)).not.toBeNull();
+  expect(view.queryByText(BRAIN_ADDRESS)).not.toBeNull();
 });
 
-test('setup that can be resumed does not claim the cloud brain is closed, because its window is already open', async () => {
+test('setup that can be resumed need not repeat the address of the open window', async () => {
   const view = renderUnfinishedSetup(true);
   expect(view.getByTestId('add-to-cloud-needs-attention')).not.toBeNull();
-  expect(view.queryByText(BRAIN_CLOSED)).toBeNull();
+  expect(view.queryByText(BRAIN_ADDRESS)).toBeNull();
 });
 
 test('a moved brain whose folder sync could not start says so and where to start it later, never to delete the cloud brain', async () => {
@@ -130,7 +130,7 @@ test('a moved brain whose folder sync could not start says so and where to start
     "If you close this, you can start folder sync later in the cloud brain's Folder sync settings.",
   );
   expect(panel.textContent).not.toMatch(/delete the cloud brain/i);
-  expect(view.queryByText(BRAIN_CLOSED)).toBeNull();
+  expect(view.queryByText(BRAIN_ADDRESS)).toBeNull();
 });
 
 test('an import refused for the document storage limit names that limit and its size, and links someone who manages billing to Billing', async () => {

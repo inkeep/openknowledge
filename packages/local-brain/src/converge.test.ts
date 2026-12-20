@@ -229,6 +229,7 @@ describe('a converged open', () => {
     closeAll();
     await markBrainConverting(folder, {
       stateRoot,
+      localBrainId: ordinary.projectId,
       projectUrl: 'https://openknowledge.ai/p/acme/notes',
       cloudProjectId: 'cloud-1',
       attemptId: 'attempt-1',

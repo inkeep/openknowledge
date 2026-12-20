@@ -12,6 +12,7 @@ import {
   lookupLocalBrain,
   NewerBrainLocatorError,
   readBrainConversion,
+  UnreadableCloudMoveError,
 } from '@inkeep/openknowledge-local-brain';
 import { startingPlaceAt } from '../mcp/brain/starting-place.ts';
 import { prepareBrainFolder, undoBrainFolder } from './brain-folder-preparation.ts';
@@ -41,18 +42,6 @@ function folderPlace(folder: string): FolderPlace {
       missing: typeof code === 'string' && MISSING_FOLDER_CODES.has(code),
       detail: errorDetail(error),
     };
-  }
-}
-
-async function conversionAt(
-  folder: string,
-  stateRoot: string,
-): Promise<BrainConversionStatus | null> {
-  try {
-    return await readBrainConversion(folder, { stateRoot });
-  } catch (error) {
-    if (error instanceof NewerBrainLocatorError) return null;
-    throw error;
   }
 }
 
@@ -96,21 +85,23 @@ const ANSWERING: Answering = {
   lookup: ({ discovery, brainId }) => lookupLocalBrain(brainId, discovery),
   folder: async ({ discovery, brainId }) => {
     const folder = checkLocalBrainFolder(brainId, discovery);
-    switch (folder.kind) {
-      case 'no-folder':
-        return folder;
-      case 'present':
-        return {
-          ...folder,
-          place: folderPlace(folder.contentRoot),
-          conversion: await conversionAt(folder.contentRoot, discovery.stateRoot),
-        };
-      default:
-        return {
-          ...folder,
-          conversion: await conversionAt(folder.contentRoot, discovery.stateRoot),
-        };
+    if (folder.kind === 'no-folder') return folder;
+    const { contentRoot } = folder;
+    let conversion: BrainConversionStatus | null;
+    try {
+      conversion = await readBrainConversion(contentRoot, {
+        stateRoot: discovery.stateRoot,
+        localBrainId: brainId,
+      });
+    } catch (error) {
+      if (error instanceof UnreadableCloudMoveError)
+        return { kind: 'unreadable', contentRoot, detail: error.message, conversion: null };
+      if (!(error instanceof NewerBrainLocatorError)) throw error;
+      conversion = null;
     }
+    return folder.kind === 'present'
+      ? { ...folder, place: folderPlace(contentRoot), conversion }
+      : { ...folder, conversion };
   },
   place: async ({ folder, discovery }) => {
     const place = folderPlace(folder);

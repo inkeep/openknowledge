@@ -4057,11 +4057,8 @@ function moveWindows(): MoveWindows {
     windowByContents: (webContentsId) =>
       installedAppWindows().registry.byWebContents(webContentsId),
     shownBrainFolder: (id) => shellWindowMain?.shownBrainFolder(id) ?? null,
-    brainFolder: (brain) => shellWindowMain?.brainFolder(brain) ?? null,
-    recentBrains: () => installedLanding().recentBrains(),
     land: (target) => installedLanding().land(target),
     landIn: (window, target) => installedLanding().landIn(window, target),
-    routeLink: (link) => installedLanding().routeLink(link),
     forgetBrain: (brain) => installedLanding().forgetBrain(brain),
   });
 }

@@ -2640,6 +2640,9 @@ msgstr "{fileName}의 외부 변경이 올바른 설정이 아니어서 기존 �
 msgid "An unexpected error occurred."
 msgstr "예기치 않은 오류가 발생했습니다."
 
+msgid "An unused cloud brain can still hold its address and count toward your plan."
+msgstr "사용하지 않는 클라우드 브레인도 주소를 계속 차지하고 요금제 한도에 포함될 수 있습니다."
+
 msgid "Anchor in this page"
 msgstr "이 페이지의 앵커"
 
@@ -2699,12 +2702,6 @@ msgstr "<0>{domain}</0>의 Google Workspace 계정이 있는 사람은 누구나
 
 msgid "Anyone with the link can view this page."
 msgstr "링크가 있는 사람은 누구나 이 페이지를 볼 수 있습니다."
-
-msgid "Anything already uploaded is removed from cloud before anyone can open it. This brain stays a local brain on this computer."
-msgstr "이미 업로드된 내용은 누구도 열기 전에 클라우드에서 제거됩니다. 이 브레인은 이 컴퓨터의 로컬 브레인으로 유지됩니다."
-
-msgid "Anything already uploaded was removed from cloud. This brain stays a local brain on this computer."
-msgstr "이미 업로드된 내용은 클라우드에서 제거되었습니다. 이 브레인은 이 컴퓨터의 로컬 브레인으로 유지됩니다."
 
 msgid "Anything you'd like to add? (optional)"
 msgstr "추가할 내용이 있나요? (선택 사항)"
@@ -3502,6 +3499,9 @@ msgstr "이 브레인이 동기화하는 브랜치를 체크아웃하면 동기�
 msgid "Check spelling while typing"
 msgstr "입력하는 동안 맞춤법 검사"
 
+msgid "Check that the original folder is accessible at its original location. To open it as a local brain, restart OpenKnowledge and then use File > Open folder…"
+msgstr "원래 위치에서 기존 폴더에 접근할 수 있는지 확인하세요. 로컬 브레인으로 열려면 OpenKnowledge를 다시 시작한 다음 파일 > 폴더 열기를 사용하세요."
+
 msgid "Check that you opened the complete link from the invitation email. If it still does not open, ask the person who invited you to send a new one."
 msgstr "초대 이메일의 전체 링크를 열었는지 확인하세요. 그래도 열리지 않으면 초대한 사람에게 새 초대를 보내 달라고 요청하세요."
 
@@ -4287,6 +4287,9 @@ msgstr "페이지 복사"
 msgid "Copy path"
 msgstr "경로 복사"
 
+msgid "Copy previous brain URL"
+msgstr "이전 브레인 URL 복사"
+
 msgid "Copy reference"
 msgstr "참조 복사"
 
@@ -4683,6 +4686,9 @@ msgstr "{name}의 폴더를 찾을 수 없습니다."
 msgid "Couldn't finish installing {0} — see below."
 msgstr "{0} 설치 완료 실패. 아래 내용 확인."
 
+msgid "Couldn't finish recovery. Check your connection and access to the original folder, then try closing again."
+msgstr "복구를 완료하지 못했습니다. 연결과 원래 폴더에 대한 접근 권한을 확인한 후 다시 닫아 보세요."
+
 msgid "Couldn't finish uploading {name}"
 msgstr "{name} 업로드를 완료하지 못했습니다"
 
@@ -5016,9 +5022,6 @@ msgstr "채팅을 다시 열지 못했습니다. 다른 채팅을 닫거나 나�
 
 msgid "Couldn't reopen the chat. Your draft was kept. Try again."
 msgstr "채팅을 다시 열지 못했습니다. 초안은 유지되었습니다. 다시 시도하세요."
-
-msgid "Couldn't reopen this brain on this computer. Close any other app or tool using it, then close this dialog again."
-msgstr "이 컴퓨터에서 이 브레인을 다시 열 수 없습니다. 이 브레인을 사용 중인 다른 앱이나 도구를 닫은 뒤 이 대화 상자를 다시 닫으세요."
 
 msgid "Couldn't resend the invitation to {email}. If it was accepted, declined or canceled, it leaves the list. Otherwise, try again."
 msgstr "{email}님에게 초대를 다시 보낼 수 없습니다. 초대가 수락, 거절 또는 취소되었다면 목록에서 사라집니다. 그렇지 않으면 다시 시도하세요."
@@ -7291,6 +7294,9 @@ msgstr "전역 스킬은 이 컴퓨터에만 있습니다. 클라우드 브레�
 msgid "Go back"
 msgstr "뒤로 가기"
 
+msgid "Go back to check the workspace, brain name and access."
+msgstr "뒤로 돌아가 워크스페이스, 브레인 이름, 접근 권한을 확인하세요."
+
 msgid "Go to account"
 msgstr "계정으로 이동"
 
@@ -7609,9 +7615,6 @@ msgstr "계속 이런 일이 생기면 로그인할 때 쓰는 이메일 주소�
 
 msgid "If you close this, you can start folder sync later in the cloud brain's Folder sync settings."
 msgstr "이 창을 닫아도 나중에 클라우드 브레인의 폴더 동기화 설정에서 폴더 동기화를 시작할 수 있습니다."
-
-msgid "If you close this, you can't try again from here. To start over, delete the cloud brain in this app, then open the folder and move it again."
-msgstr "이 창을 닫으면 여기서 다시 시도할 수 없습니다. 처음부터 다시 하려면 이 앱에서 클라우드 브레인을 삭제한 다음 폴더를 열고 다시 옮기세요."
 
 msgid "If you don't run them, the brain's skills still work without their hooks, and the brain's CLAUDE.md is not loaded. Your answer is saved for this brain on this computer and also covers files added later."
 msgstr "실행하지 않아도 브레인의 스킬은 hooks 없이 계속 작동하며, 브레인의 CLAUDE.md는 로드되지 않습니다. 답변은 이 컴퓨터에서 이 브레인에 대해 저장되며 나중에 추가되는 파일에도 적용됩니다."
@@ -9941,9 +9944,6 @@ msgstr "아무도 {0} 또는 해당 브레인을 열 수 없습니다. 구독은
 msgid "Nobody can open {0} or its brains. This can't be undone."
 msgstr "아무도 {0} 또는 해당 브레인을 열 수 없습니다. 이 작업은 되돌릴 수 없습니다."
 
-msgid "Nobody can open the cloud brain until setup finishes."
-msgstr "설정이 끝날 때까지 누구도 클라우드 브레인을 열 수 없습니다."
-
 msgid "None"
 msgstr "없음"
 
@@ -11544,6 +11544,9 @@ msgstr "미리보기를 사용할 수 없습니다."
 msgid "Preview unavailable. Source editing still works."
 msgstr "미리보기를 사용할 수 없습니다. 원문 편집은 계속 사용할 수 있습니다."
 
+msgid "Previous cloud brain address: <0>{brainUrl}</0>"
+msgstr "이전 클라우드 브레인 주소: <0>{brainUrl}</0>"
+
 msgid "Previous image"
 msgstr "이전 이미지"
 
@@ -11594,6 +11597,12 @@ msgstr "속성 \"{trimmed}\"이 이미 있습니다"
 
 msgid "Property name"
 msgstr "속성 이름"
+
+msgid "Proposed URL: {previewUrl}"
+msgstr "제안된 URL: {previewUrl}"
+
+msgid "Proposed URL: <0>{url}</0>"
+msgstr "제안된 URL: <0>{url}</0>"
 
 msgid "Publish"
 msgstr "게시"
@@ -13538,6 +13547,9 @@ msgstr "{label}에서 로그아웃, 이 세션"
 msgid "Sign out before your writing reaches {brains}?"
 msgstr "작성한 내용이 {brains}에 반영되기 전에 로그아웃할까요?"
 
+msgid "Sign out from the account menu at the bottom of the sidebar. Sign in with the account that started this move, then try again."
+msgstr "사이드바 하단의 계정 메뉴에서 로그아웃하세요. 이 이동을 시작한 계정으로 로그인한 후 다시 시도하세요."
+
 msgid "Sign out now"
 msgstr "지금 로그아웃"
 
@@ -14173,6 +14185,9 @@ msgstr "승인 대기를 중단함"
 msgid "Stopping"
 msgstr "중지 중"
 
+msgid "Stopping won't delete the cloud brain. Your files stay on this computer."
+msgstr "설정을 중지해도 클라우드 브레인은 삭제되지 않습니다. 파일은 이 컴퓨터에 남습니다."
+
 msgid "Stopping…"
 msgstr "중지 중…"
 
@@ -14700,6 +14715,9 @@ msgstr "에이전트의 OpenKnowledge 도구가 서버에 연결하지 못했습
 msgid "The agents you want to work with within the OpenKnowledge app."
 msgstr "OpenKnowledge 앱에서 함께 작업할 에이전트입니다."
 
+msgid "The app couldn't confirm the move. Local editing may be paused. Check your connection and try again."
+msgstr "앱에서 이동이 완료되었는지 확인하지 못했습니다. 로컬 편집이 일시 중지되었을 수 있습니다. 연결을 확인한 후 다시 시도하세요."
+
 msgid "The app switches to the cloud brain automatically. There's nothing else to do."
 msgstr "앱이 자동으로 클라우드 브레인으로 전환됩니다. 더 할 일은 없습니다."
 
@@ -14766,11 +14784,14 @@ msgstr "클라우드 브레인이 준비되었지만 폴더 동기화를 시작�
 msgid "The cloud brain is ready, but its window couldn't open. Open it to finish setup."
 msgstr "클라우드 브레인이 준비되었지만 창을 열 수 없습니다. 브레인을 열어 설정을 완료하세요."
 
+msgid "The cloud brain was deleted. Make sure the original folder is available, then choose Close to retry local setup."
+msgstr "클라우드 브레인이 삭제되었습니다. 원래 폴더를 사용할 수 있는지 확인한 다음 닫기를 선택하여 로컬 설정을 다시 시도하세요."
+
 msgid "The cloud can't store this kind of file"
 msgstr "클라우드에 이 유형의 파일을 저장할 수 없습니다"
 
-msgid "The cloud copy didn't match this brain, so nobody can open it. Nothing changed on this computer. Try again."
-msgstr "클라우드 사본이 이 브레인과 일치하지 않아 누구도 열 수 없습니다. 이 컴퓨터에서는 아무것도 바뀌지 않았습니다. 다시 시도하세요."
+msgid "The cloud copy didn't match this brain. Nothing changed on this computer. Try again."
+msgstr "클라우드 사본이 이 브레인과 일치하지 않습니다. 이 컴퓨터에서는 아무것도 바뀌지 않았습니다. 다시 시도하세요."
 
 msgid "The cloud copy has conflict markers; fix it in the cloud editor"
 msgstr "클라우드 사본에 충돌 표시가 있습니다. 클라우드 편집기에서 수정하세요"
@@ -16696,6 +16717,9 @@ msgstr "할 일"
 msgid "To do."
 msgstr "할 일"
 
+msgid "To finish an earlier move, use its original name and access."
+msgstr "이전에 시작한 이동을 완료하려면 원래 이름과 접근 권한을 사용하세요."
+
 msgid "To help trace bugs, OpenKnowledge keeps a 30-minute recording of how it runs in this browser. It's sent only if you add it to a bug report, or as a short health note if a tab crashes."
 msgstr "버그 추적을 돕기 위해 OpenKnowledge는 이 브라우저에서 앱이 실행되는 방식을 30분 동안 기록합니다. 버그 신고에 추가한 경우에만 전송되며, 탭이 비정상 종료되면 짧은 상태 메모가 전송될 수 있습니다."
 
@@ -16723,9 +16747,6 @@ msgstr "공간을 확보하려면 이 워크스페이스의 콘텐츠를 삭제�
 msgid "To make room, delete content in this workspace, or a workspace owner can upgrade the plan from the workspace Billing settings."
 msgstr "공간을 확보하려면 이 워크스페이스의 콘텐츠를 삭제하세요. 워크스페이스 소유자는 워크스페이스 결제 설정에서 요금제를 업그레이드할 수도 있습니다."
 
-msgid "To open it as a local brain, restart OpenKnowledge and then use File > Open folder…"
-msgstr "로컬 브레인으로 열려면 OpenKnowledge를 다시 시작한 다음 파일 > 폴더 열기를 사용하세요."
-
 msgid "To raise these limits, <0>talk to sales</0>"
 msgstr "한도를 늘리려면 <0>영업팀에 문의하세요</0>"
 
@@ -16746,6 +16767,9 @@ msgstr "파일을 동기화하려면 링크를 링크가 가리키는 파일의 
 
 msgid "To sync this folder, you need edit access to this brain."
 msgstr "이 폴더를 동기화하려면 이 브레인을 편집할 권한이 필요합니다."
+
+msgid "To use different settings, start a new move when the workspace has room."
+msgstr "다른 설정을 사용하려면 워크스페이스에 여유가 생겼을 때 새로 이동을 시작하세요."
 
 msgid "Today"
 msgstr "오늘"
@@ -16939,6 +16963,9 @@ msgstr "프롬프트 사용"
 
 msgid "Try again"
 msgstr "다시 시도"
+
+msgid "Try again before closing this window. You won't be able to reconnect this folder here after you close it."
+msgstr "이 창을 닫기 전에 다시 시도하세요. 창을 닫으면 여기에서 이 폴더를 다시 연결할 수 없습니다."
 
 msgid "Try again later."
 msgstr "나중에 다시 시도하세요."
@@ -17694,6 +17721,9 @@ msgstr "비주얼 편집기 표 선택 영역"
 
 msgid "Wait a moment, then add the file again."
 msgstr "잠시 기다린 뒤 파일을 다시 추가하세요."
+
+msgid "Wait for the other brain to finish moving, then try again."
+msgstr "다른 브레인의 이동이 끝날 때까지 기다린 후 다시 시도하세요."
 
 msgid "Wait for uploads"
 msgstr "업로드 기다리기"
@@ -18565,6 +18595,9 @@ msgstr "변경 사항이 저장되지 않았습니다. 잠시 후 다시 시도�
 msgid "Your choice: {pendingLabel}"
 msgstr "내 선택: {pendingLabel}"
 
+msgid "Your cloud brain is ready. Try again to finish setup on this computer."
+msgstr "클라우드 브레인이 준비되었습니다. 이 컴퓨터에서 설정을 완료하려면 다시 시도하세요."
+
 msgid "Your cloud sign-in expired or changed to a different account. Try again and sign in with the same account."
 msgstr "클라우드 로그인이 만료되었거나 다른 계정으로 바뀌었습니다. 다시 시도하고 같은 계정으로 로그인하세요."
 
@@ -18636,6 +18669,9 @@ msgstr "파일은 변경되지 않았습니다. 다시 확인은 먼저 클라�
 
 msgid "Your file is unchanged. Compare it with the cloud copy before you decide what to keep."
 msgstr "파일은 변경되지 않았습니다. 무엇을 유지할지 정하기 전에 클라우드 사본과 비교하세요."
+
+msgid "Your files are still on this computer."
+msgstr "파일은 이 컴퓨터에 그대로 있습니다."
 
 msgid "Your files here haven't changed. Download the cloud copy into a new, empty folder, then copy over any changes that are missing."
 msgstr "이곳의 파일은 바뀌지 않았습니다. 클라우드 사본을 비어 있는 새 폴더에 다운로드한 다음, 빠진 변경 사항을 복사하세요."

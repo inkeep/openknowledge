@@ -2640,6 +2640,9 @@ msgstr "{fileName} میں باہر سے کی گئی تبدیلی درست ترت
 msgid "An unexpected error occurred."
 msgstr "ایک غیر متوقع خرابی پیش آئی۔"
 
+msgid "An unused cloud brain can still hold its address and count toward your plan."
+msgstr "غیر استعمال شدہ کلاؤڈ دماغ کا پتہ برقرار رہ سکتا ہے اور یہ آپ کے پلان کی حد میں شمار ہو سکتا ہے۔"
+
 msgid "Anchor in this page"
 msgstr "اس صفحے میں اینکر"
 
@@ -2699,12 +2702,6 @@ msgstr "<0>{domain}</0> پر Google Workspace اکاؤنٹ رکھنے والا �
 
 msgid "Anyone with the link can view this page."
 msgstr "لنک رکھنے والا کوئی بھی شخص یہ صفحہ دیکھ سکتا ہے۔"
-
-msgid "Anything already uploaded is removed from cloud before anyone can open it. This brain stays a local brain on this computer."
-msgstr "جو کچھ پہلے ہی اپ لوڈ ہو چکا ہے، کسی کے کھولنے سے پہلے کلاؤڈ سے ہٹا دیا جاتا ہے۔ یہ دماغ اس کمپیوٹر پر لوکل دماغ ہی رہتا ہے۔"
-
-msgid "Anything already uploaded was removed from cloud. This brain stays a local brain on this computer."
-msgstr "جو کچھ پہلے اپ لوڈ ہو چکا تھا، کلاؤڈ سے ہٹا دیا گیا۔ یہ دماغ اس کمپیوٹر پر لوکل دماغ ہی رہتا ہے۔"
 
 msgid "Anything you'd like to add? (optional)"
 msgstr "کچھ اور شامل کرنا چاہیں گے؟ (اختیاری)"
@@ -3502,6 +3499,9 @@ msgstr "وہ برانچ چیک آؤٹ کریں جس سے یہ دماغ مطاب�
 msgid "Check spelling while typing"
 msgstr "ٹائپ کرتے وقت املا جانچیں"
 
+msgid "Check that the original folder is accessible at its original location. To open it as a local brain, restart OpenKnowledge and then use File > Open folder…"
+msgstr "چیک کریں کہ اصل فولڈر اپنی اصل جگہ پر قابل رسائی ہے۔ اسے لوکل دماغ کے طور پر کھولنے کے لیے OpenKnowledge دوبارہ شروع کریں اور پھر فائل > فولڈر کھولیں استعمال کریں۔"
+
 msgid "Check that you opened the complete link from the invitation email. If it still does not open, ask the person who invited you to send a new one."
 msgstr "یقینی بنائیں کہ آپ نے دعوتی ای میل کا پورا لنک کھولا ہے۔ اگر پھر بھی نہ کھلے تو جس نے آپ کو دعوت دی ہے اس سے نئی دعوت بھیجنے کو کہیں۔"
 
@@ -4287,6 +4287,9 @@ msgstr "صفحہ کاپی کریں"
 msgid "Copy path"
 msgstr "راستہ نقل کریں"
 
+msgid "Copy previous brain URL"
+msgstr "پچھلے دماغ کا URL کاپی کریں"
+
 msgid "Copy reference"
 msgstr "حوالہ کاپی کریں"
 
@@ -4683,6 +4686,9 @@ msgstr "{name} کا فولڈر نہیں مل سکا۔"
 msgid "Couldn't finish installing {0} — see below."
 msgstr "{0} کی تنصیب مکمل نہیں ہو سکی — نیچے دیکھیں۔"
 
+msgid "Couldn't finish recovery. Check your connection and access to the original folder, then try closing again."
+msgstr "بحالی مکمل نہیں ہو سکی۔ اپنا کنکشن اور اصل فولڈر تک رسائی چیک کریں، پھر دوبارہ بند کرنے کی کوشش کریں۔"
+
 msgid "Couldn't finish uploading {name}"
 msgstr "{name} کا اپ لوڈ مکمل نہیں ہو سکا"
 
@@ -5016,9 +5022,6 @@ msgstr "چیٹ دوبارہ نہیں کھل سکی۔ کوئی دوسری چیٹ 
 
 msgid "Couldn't reopen the chat. Your draft was kept. Try again."
 msgstr "چیٹ دوبارہ نہیں کھل سکی۔ آپ کا مسودہ محفوظ ہے۔ دوبارہ کوشش کریں۔"
-
-msgid "Couldn't reopen this brain on this computer. Close any other app or tool using it, then close this dialog again."
-msgstr "یہ دماغ اس کمپیوٹر پر دوبارہ نہیں کھل سکا۔ اسے استعمال کرنے والی کوئی بھی دوسری ایپ یا ٹول بند کریں، پھر یہ ڈائیلاگ دوبارہ بند کریں۔"
 
 msgid "Couldn't resend the invitation to {email}. If it was accepted, declined or canceled, it leaves the list. Otherwise, try again."
 msgstr "{email} کو دعوت دوبارہ نہیں بھیجی جا سکی۔ اگر اسے قبول، مسترد یا منسوخ کر دیا گیا ہے تو یہ فہرست سے ہٹ جائے گی۔ ورنہ دوبارہ کوشش کریں۔"
@@ -7291,6 +7294,9 @@ msgstr "عالمی مہارتیں اسی کمپیوٹر پر رہتی ہیں: ک
 msgid "Go back"
 msgstr "واپس جائیں"
 
+msgid "Go back to check the workspace, brain name and access."
+msgstr "واپس جا کر ورک اسپیس، دماغ کا نام اور رسائی کی ترتیبات دیکھیں۔"
+
 msgid "Go to account"
 msgstr "اکاؤنٹ پر جائیں"
 
@@ -7609,9 +7615,6 @@ msgstr "اگر ایسا ہوتا رہے تو جس ای میل پتے سے آپ �
 
 msgid "If you close this, you can start folder sync later in the cloud brain's Folder sync settings."
 msgstr "اگر آپ اسے بند کریں تو بعد میں کلاؤڈ دماغ کی فولڈر کی مطابقت پذیری کی ترتیبات میں فولڈر کی مطابقت پذیری شروع کر سکتے ہیں۔"
-
-msgid "If you close this, you can't try again from here. To start over, delete the cloud brain in this app, then open the folder and move it again."
-msgstr "اگر آپ اسے بند کریں تو یہاں سے دوبارہ کوشش نہیں کر سکیں گے۔ نئے سرے سے شروع کرنے کے لیے اس ایپ میں کلاؤڈ دماغ حذف کریں، پھر فولڈر کھولیں اور اسے دوبارہ منتقل کریں۔"
 
 msgid "If you don't run them, the brain's skills still work without their hooks, and the brain's CLAUDE.md is not loaded. Your answer is saved for this brain on this computer and also covers files added later."
 msgstr "اگر آپ انہیں نہیں چلاتے تو دماغ کی مہارتیں اپنے ہکس کے بغیر کام کرتی رہتی ہیں، اور دماغ کی CLAUDE.md لوڈ نہیں ہوتی۔ آپ کا جواب اس کمپیوٹر پر اس دماغ کے لیے محفوظ ہوتا ہے اور بعد میں شامل کی گئی فائلوں پر بھی لاگو ہوتا ہے۔"
@@ -9941,9 +9944,6 @@ msgstr "کوئی بھی {0} یا اس کے دماغ نہیں کھول سکے گ�
 msgid "Nobody can open {0} or its brains. This can't be undone."
 msgstr "کوئی بھی {0} یا اس کے دماغ نہیں کھول سکے گا۔ یہ عمل واپس نہیں کیا جا سکتا۔"
 
-msgid "Nobody can open the cloud brain until setup finishes."
-msgstr "سیٹ اپ مکمل ہونے تک کوئی بھی کلاؤڈ دماغ نہیں کھول سکتا۔"
-
 msgid "None"
 msgstr "کوئی نہیں"
 
@@ -11544,6 +11544,9 @@ msgstr "پیش منظر دستیاب نہیں ہے۔"
 msgid "Preview unavailable. Source editing still works."
 msgstr "پیش منظر دستیاب نہیں ہے۔ ماخذ میں ترمیم اب بھی کام کر رہی ہے۔"
 
+msgid "Previous cloud brain address: <0>{brainUrl}</0>"
+msgstr "پچھلے کلاؤڈ دماغ کا پتا: <0>{brainUrl}</0>"
+
 msgid "Previous image"
 msgstr "پچھلی تصویر"
 
@@ -11594,6 +11597,12 @@ msgstr "خصوصیت «{trimmed}» پہلے سے موجود ہے"
 
 msgid "Property name"
 msgstr "خصوصیت کا نام"
+
+msgid "Proposed URL: {previewUrl}"
+msgstr "تجویز کردہ URL: {previewUrl}"
+
+msgid "Proposed URL: <0>{url}</0>"
+msgstr "تجویز کردہ URL: <0>{url}</0>"
 
 msgid "Publish"
 msgstr "شائع کریں"
@@ -13538,6 +13547,9 @@ msgstr "{label} سے سائن آؤٹ کریں، یہ سیشن"
 msgid "Sign out before your writing reaches {brains}?"
 msgstr "آپ کی تحریر {brains} تک پہنچنے سے پہلے سائن آؤٹ کریں؟"
 
+msgid "Sign out from the account menu at the bottom of the sidebar. Sign in with the account that started this move, then try again."
+msgstr "سائیڈ بار کے نیچے اکاؤنٹ مینو سے سائن آؤٹ کریں۔ جس اکاؤنٹ سے منتقلی شروع کی تھی اسی سے سائن اِن کریں، پھر دوبارہ کوشش کریں۔"
+
 msgid "Sign out now"
 msgstr "ابھی سائن آؤٹ کریں"
 
@@ -14173,6 +14185,9 @@ msgstr "آپ کی منظوری کا انتظار بند کر دیا"
 msgid "Stopping"
 msgstr "روکا جا رہا ہے"
 
+msgid "Stopping won't delete the cloud brain. Your files stay on this computer."
+msgstr "سیٹ اپ روکنے سے کلاؤڈ کا دماغ حذف نہیں ہوگا۔ آپ کی فائلیں اسی کمپیوٹر پر رہیں گی۔"
+
 msgid "Stopping…"
 msgstr "روکا جا رہا ہے…"
 
@@ -14700,6 +14715,9 @@ msgstr "ایجنٹ کے OpenKnowledge ٹولز سرور تک نہیں پہنچ �
 msgid "The agents you want to work with within the OpenKnowledge app."
 msgstr "وہ ایجنٹس جن کے ساتھ آپ OpenKnowledge ایپ میں کام کرنا چاہتے ہیں۔"
 
+msgid "The app couldn't confirm the move. Local editing may be paused. Check your connection and try again."
+msgstr "ایپ منتقلی کی تصدیق نہیں کر سکی۔ مقامی تدوین عارضی طور پر رکی ہوئی ہو سکتی ہے۔ اپنا کنکشن چیک کریں اور دوبارہ کوشش کریں۔"
+
 msgid "The app switches to the cloud brain automatically. There's nothing else to do."
 msgstr "ایپ خود بخود کلاؤڈ دماغ پر چلی جاتی ہے۔ آپ کو مزید کچھ نہیں کرنا۔"
 
@@ -14766,11 +14784,14 @@ msgstr "کلاؤڈ دماغ تیار ہے، لیکن فولڈر کی مطابق�
 msgid "The cloud brain is ready, but its window couldn't open. Open it to finish setup."
 msgstr "کلاؤڈ دماغ تیار ہے، لیکن اس کی ونڈو نہیں کھل سکی۔ سیٹ اپ مکمل کرنے کے لیے اسے کھولیں۔"
 
+msgid "The cloud brain was deleted. Make sure the original folder is available, then choose Close to retry local setup."
+msgstr "کلاؤڈ پر موجود دماغ حذف کر دیا گیا ہے۔ یقینی بنائیں کہ اصل فولڈر دستیاب ہے، پھر مقامی سیٹ اپ دوبارہ آزمانے کے لیے ”بند کریں“ منتخب کریں۔"
+
 msgid "The cloud can't store this kind of file"
 msgstr "کلاؤڈ اس قسم کی فائل محفوظ نہیں کر سکتا"
 
-msgid "The cloud copy didn't match this brain, so nobody can open it. Nothing changed on this computer. Try again."
-msgstr "کلاؤڈ کاپی اس دماغ سے میل نہیں کھاتی تھی، اس لیے کوئی اسے نہیں کھول سکتا۔ اس کمپیوٹر پر کچھ نہیں بدلا۔ دوبارہ کوشش کریں۔"
+msgid "The cloud copy didn't match this brain. Nothing changed on this computer. Try again."
+msgstr "کلاؤڈ کاپی اس دماغ سے میل نہیں کھاتی تھی۔ اس کمپیوٹر پر کچھ نہیں بدلا۔ دوبارہ کوشش کریں۔"
 
 msgid "The cloud copy has conflict markers; fix it in the cloud editor"
 msgstr "کلاؤڈ کاپی میں تصادم کے نشانات ہیں؛ اسے کلاؤڈ ایڈیٹر میں درست کریں"
@@ -16696,6 +16717,9 @@ msgstr "کرنا ہے"
 msgid "To do."
 msgstr "کرنا ہے۔"
 
+msgid "To finish an earlier move, use its original name and access."
+msgstr "پچھلی منتقلی مکمل کرنے کے لیے اصل نام اور رسائی کی اصل ترتیبات استعمال کریں۔"
+
 msgid "To help trace bugs, OpenKnowledge keeps a 30-minute recording of how it runs in this browser. It's sent only if you add it to a bug report, or as a short health note if a tab crashes."
 msgstr "بگ کا سراغ لگانے میں مدد کے لیے، OpenKnowledge اس براؤزر میں اپنے چلنے کے طریقے کی 30 منٹ کی ریکارڈنگ رکھتا ہے۔ یہ صرف تب بھیجی جاتی ہے جب آپ اسے بگ رپورٹ میں شامل کریں، یا ٹیب کریش ہونے پر ایک مختصر حالت نوٹ کے طور پر۔"
 
@@ -16723,9 +16747,6 @@ msgstr "جگہ بنانے کے لیے، اس ورک اسپیس میں کچھ م�
 msgid "To make room, delete content in this workspace, or a workspace owner can upgrade the plan from the workspace Billing settings."
 msgstr "جگہ بنانے کے لیے، اس ورک اسپیس میں کچھ مواد حذف کریں، یا ورک اسپیس کا کوئی مالک ورک اسپیس کی بلنگ سیٹنگز سے پلان اپ گریڈ کر سکتا ہے۔"
 
-msgid "To open it as a local brain, restart OpenKnowledge and then use File > Open folder…"
-msgstr "اسے لوکل دماغ کے طور پر کھولنے کے لیے OpenKnowledge دوبارہ شروع کریں اور پھر فائل > فولڈر کھولیں استعمال کریں۔"
-
 msgid "To raise these limits, <0>talk to sales</0>"
 msgstr "ان حدوں کو بڑھانے کے لیے، <0>سیلز ٹیم سے بات کریں</0>"
 
@@ -16746,6 +16767,9 @@ msgstr "فائل کو مطابقت پذیر کرنے کے لیے، لنک کو �
 
 msgid "To sync this folder, you need edit access to this brain."
 msgstr "اس فولڈر کی مطابقت پذیری کے لیے آپ کو اس دماغ میں ترمیم کی اجازت درکار ہے۔"
+
+msgid "To use different settings, start a new move when the workspace has room."
+msgstr "مختلف ترتیبات استعمال کرنے کے لیے ورک اسپیس میں جگہ دستیاب ہونے پر نئی منتقلی شروع کریں۔"
 
 msgid "Today"
 msgstr "آج"
@@ -16939,6 +16963,9 @@ msgstr "کوئی پرامپٹ آزمائیں"
 
 msgid "Try again"
 msgstr "دوبارہ کوشش کریں"
+
+msgid "Try again before closing this window. You won't be able to reconnect this folder here after you close it."
+msgstr "یہ ونڈو بند کرنے سے پہلے دوبارہ کوشش کریں۔ بند کرنے کے بعد آپ اس فولڈر کو یہاں سے دوبارہ منسلک نہیں کر سکیں گے۔"
 
 msgid "Try again later."
 msgstr "بعد میں دوبارہ کوشش کریں۔"
@@ -17694,6 +17721,9 @@ msgstr "بصری ایڈیٹر کے ٹیبل کا انتخاب"
 
 msgid "Wait a moment, then add the file again."
 msgstr "ذرا انتظار کریں، پھر فائل دوبارہ شامل کریں۔"
+
+msgid "Wait for the other brain to finish moving, then try again."
+msgstr "دوسرے دماغ کی منتقلی مکمل ہونے کا انتظار کریں، پھر دوبارہ کوشش کریں۔"
 
 msgid "Wait for uploads"
 msgstr "اپ لوڈ کا انتظار کریں"
@@ -18565,6 +18595,9 @@ msgstr "آپ کی تبدیلی محفوظ نہیں ہوئی۔ تھوڑی دیر 
 msgid "Your choice: {pendingLabel}"
 msgstr "آپ کا انتخاب: {pendingLabel}"
 
+msgid "Your cloud brain is ready. Try again to finish setup on this computer."
+msgstr "آپ کا کلاؤڈ دماغ تیار ہے۔ اس کمپیوٹر پر سیٹ اپ مکمل کرنے کے لیے دوبارہ کوشش کریں۔"
+
 msgid "Your cloud sign-in expired or changed to a different account. Try again and sign in with the same account."
 msgstr "آپ کے کلاؤڈ سائن اِن کی میعاد ختم ہو گئی یا وہ کسی دوسرے اکاؤنٹ میں بدل گیا۔ دوبارہ کوشش کریں اور اسی اکاؤنٹ سے سائن اِن کریں۔"
 
@@ -18636,6 +18669,9 @@ msgstr "آپ کی فائل تبدیل نہیں ہوئی۔ دوبارہ جانچ�
 
 msgid "Your file is unchanged. Compare it with the cloud copy before you decide what to keep."
 msgstr "آپ کی فائل تبدیل نہیں ہوئی۔ کیا رکھنا ہے یہ طے کرنے سے پہلے اس کا کلاؤڈ کاپی سے موازنہ کریں۔"
+
+msgid "Your files are still on this computer."
+msgstr "آپ کی فائلیں اب بھی اسی کمپیوٹر پر ہیں۔"
 
 msgid "Your files here haven't changed. Download the cloud copy into a new, empty folder, then copy over any changes that are missing."
 msgstr "یہاں آپ کی فائلیں تبدیل نہیں ہوئیں۔ کلاؤڈ کاپی کو ایک نئے، خالی فولڈر میں ڈاؤن لوڈ کریں، پھر جو تبدیلیاں موجود نہیں وہ کاپی کر لیں۔"

@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events';
-import { mkdir, mkdtempDisposable, realpath, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtempDisposable, readFile, realpath, rename, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { CLOUD_RELEASE_PATH } from '@inkeep/openknowledge-core/cloud-constants';
@@ -84,15 +84,17 @@ async function openFolder() {
   const folder = join(root, 'notes');
   await mkdir(folder);
   await writeFile(join(folder, 'note.md'), '# Note\n');
-  const runtime = await local.openLocalBrainRuntime({
-    folder,
-    projectDir: folder,
-    resident: async () => undefined,
-    invalidateResident: async () => undefined,
-    onError: (err) => {
-      throw err;
-    },
-  });
+  const open = () =>
+    local.openLocalBrainRuntime({
+      folder,
+      projectDir: folder,
+      resident: async () => undefined,
+      invalidateResident: async () => undefined,
+      onError: (err) => {
+        throw err;
+      },
+    });
+  const runtime = await open();
   await runtime.close();
   const brainId = DeviceBrainIdSchema.parse(runtime.project.projectId);
   const holdForDeletion = () =>
@@ -170,41 +172,43 @@ async function openFolder() {
     throw new Error(`Unexpected request: ${request}`);
   });
   const showRecoveredBrain = vi.fn();
-  const coordinator = createDesktopConvertCoordinator({
-    logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
-    frontDoor: {
-      apiToken: async () => ({
-        kind: 'token',
-        token: {
-          accessToken: 'synthetic',
-          expiresAt: Number.MAX_SAFE_INTEGER,
-          clientId: 'desktop',
-          issuer: 'https://issuer.example',
-        },
-      }),
-      ensure: vi.fn(),
-      accountTokenResult: vi.fn(),
-      accountStatus: vi.fn(),
-      rejectToken: vi.fn(),
-      signOut: vi.fn(),
-      resumePendingRevocations: vi.fn(),
-      close: vi.fn(),
-    },
-    cloudOrigin: () => 'https://cloud.example',
-    localWindow: () => ({ projectPath: folder, brainId }),
-    readServerLock: () => null,
-    boundFolders: () => [],
-    otherAppSyncing: () => undefined,
-    openCloudBrain: vi.fn(),
-    showRecoveredBrain,
-    bindingTarget: vi.fn(),
-    bindPrepared: vi.fn(),
-    closeWindow: vi.fn(),
-    openLocalBrain: vi.fn(),
-    forgetLocalRecent: vi.fn(),
-    userDataDir: root,
-    forkHost: forks,
-  });
+  const makeCoordinator = () =>
+    createDesktopConvertCoordinator({
+      logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+      frontDoor: {
+        apiToken: async () => ({
+          kind: 'token',
+          token: {
+            accessToken: 'synthetic',
+            expiresAt: Number.MAX_SAFE_INTEGER,
+            clientId: 'desktop',
+            issuer: 'https://issuer.example',
+          },
+        }),
+        ensure: vi.fn(),
+        accountTokenResult: vi.fn(),
+        accountStatus: vi.fn(),
+        rejectToken: vi.fn(),
+        signOut: vi.fn(),
+        resumePendingRevocations: vi.fn(),
+        close: vi.fn(),
+      },
+      cloudOrigin: () => 'https://cloud.example',
+      localWindow: () => ({ projectPath: folder, brainId }),
+      readServerLock: () => null,
+      boundFolders: () => [],
+      otherAppSyncing: () => undefined,
+      openCloudBrain: vi.fn(),
+      showRecoveredBrain,
+      bindingTarget: vi.fn(),
+      bindPrepared: vi.fn(),
+      closeWindow: vi.fn(),
+      openLocalBrain: vi.fn(),
+      forgetLocalRecent: vi.fn(),
+      userDataDir: root,
+      forkHost: forks,
+    });
+  const coordinator = makeCoordinator();
   async function review() {
     const preview = await coordinator.preview(event, false);
     expect(preview).toMatchObject({
@@ -218,12 +222,15 @@ async function openFolder() {
   }
   return {
     folder,
+    brainId,
+    open,
     showRecoveredBrain,
     journal: createFileConversionJournal(join(root, 'cloud-conversions.json')),
     databaseFile: runtime.project.db.file,
     forks,
     review,
     coordinator,
+    makeCoordinator,
     helpersAtCreate,
     holdForDeletion,
     canDelete,
@@ -245,7 +252,7 @@ async function confirmToCreate(rig: Awaited<ReturnType<typeof openFolder>>, with
   expect(rig.requests).toEqual([`GET ${CLOUD_RELEASE_PATH}`, 'GET /v1/me', `POST ${createPath}`]);
 }
 
-test('relaunch after seal restores the folder and offers the cloud brain from the on-disk journal', async () => {
+test('relaunch after seal finishes the moved marker and offers the cloud brain from the on-disk journal', async () => {
   const rig = await openFolder();
   const { folder, journal, coordinator, showRecoveredBrain } = rig;
   const destination = {
@@ -253,7 +260,7 @@ test('relaunch after seal restores the folder and offers the cloud brain from th
     projectUrl: cloudUrl,
     cloudProjectId: cloudId,
   };
-  await local.markBrainConverting(folder, destination);
+  await local.markBrainConverting(folder, { ...destination, localBrainId: rig.brainId });
   journal.upsert({
     ...destination,
     state: 'sealed',
@@ -265,13 +272,81 @@ test('relaunch after seal restores the folder and offers the cloud brain from th
 
   await coordinator.recover();
 
-  expect(await local.readBrainConversion(folder)).toBeNull();
+  expect(await local.readBrainConversion(folder)).toMatchObject({
+    ...destination,
+    state: 'converted',
+  });
   expect(showRecoveredBrain).toHaveBeenCalledExactlyOnceWith({
     projectUrl: cloudUrl,
     projectName: input.name,
   });
-  expect(journal.list()).toEqual([]);
+  expect(journal.list()).toMatchObject([
+    { ...destination, state: 'converted', move: { owner: { localBrainId: rig.brainId } } },
+  ]);
   expect(rig.requests).toEqual([`GET /v1/brains/${cloudId}`]);
+});
+
+test('a displaced folder keeps its own release through replacement, restart and its return', async () => {
+  const { folder, brainId, open, makeCoordinator, journal } = await openFolder();
+  const destination = { attemptId: 'first', projectUrl: cloudUrl, cloudProjectId: cloudId };
+  const original = { ...destination, localBrainId: brainId };
+  await local.markBrainConverting(folder, original);
+  await local.markBrainConverted(folder, original);
+  const entry = {
+    ...destination,
+    state: 'converted',
+    projectPath: folder,
+    projectName: input.name,
+    at: 1,
+    project: { kind: 'folder', projectDir: folder, contentDir: folder, name: 'notes' },
+    move: { owner: { localBrainId: brainId }, local: 'held', upload: 'unknown' },
+  } as const;
+  journal.upsert(entry);
+  const elsewhere = join(folder, '..', 'displaced');
+  await rename(folder, elsewhere);
+  await mkdir(folder);
+  await writeFile(join(folder, 'replacement.md'), '# Replacement');
+  expect(await makeCoordinator().release(cloudUrl)).toMatchObject({
+    ok: false,
+    reason: 'unavailable',
+  });
+  const second = await open();
+  const otherId = second.project.projectId;
+  await second.close();
+  expect(otherId).not.toBe(brainId);
+  const otherCloudId = '33333333-3333-4333-8333-333333333333';
+  const other = {
+    attemptId: 'second',
+    cloudProjectId: otherCloudId,
+    projectUrl: `https://cloud.example/brains/${otherCloudId}`,
+  };
+  const replacement = { ...other, localBrainId: otherId };
+  await local.markBrainConverting(folder, replacement);
+  await local.markBrainConverted(folder, replacement);
+  journal.upsert({ ...entry, ...other, move: { ...entry.move, owner: { localBrainId: otherId } } });
+  await makeCoordinator().recover();
+  expect(await local.readBrainConversion(folder)).toMatchObject(other);
+  expect(journal.list()).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ ...destination, state: 'clearing' }),
+      expect.objectContaining({ ...other, state: 'converted' }),
+    ]),
+  );
+  expect(await makeCoordinator().release(other.projectUrl)).toEqual({ ok: true, folder });
+  const reopened = await open();
+  expect(reopened.project.projectId).toBe(otherId);
+  await reopened.close();
+  expect(await readFile(join(folder, 'replacement.md'), 'utf8')).toBe('# Replacement');
+  await rename(folder, join(folder, '..', 'other'));
+  await rename(elsewhere, folder);
+  await expect(open()).rejects.toMatchObject({ conversion: destination });
+  await makeCoordinator().recover();
+  await makeCoordinator().recover();
+  expect(journal.list()).toEqual([]);
+  const back = await open();
+  expect(back.project.projectId).toBe(brainId);
+  await back.close();
+  expect(await readFile(join(folder, 'note.md'), 'utf8')).toBe('# Note\n');
 });
 
 test('a confirmed folder move reaches create with one conversion helper', async ({ task }) => {

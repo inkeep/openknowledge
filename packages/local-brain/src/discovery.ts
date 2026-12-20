@@ -43,7 +43,8 @@ import {
   recordImportedBrain,
 } from './brain-metadata.ts';
 import { canonical } from './brain-root.ts';
-import { conversionStatusSync, isConversionOf } from './conversion-read.ts';
+import { isConversionOf } from './conversion-read.ts';
+import { directoryConversionSync } from './directory-conversion.ts';
 import { earlierBrainRefusal } from './earlier-brain.ts';
 import {
   errorDetail,
@@ -1003,7 +1004,7 @@ function recordedBrainRefusal(
   stateRoot: string,
   ceiling: LocatorVersionCeiling,
 ): string | undefined {
-  const conversion = conversionStatusSync(place, stateRoot, ceiling);
+  const conversion = directoryConversionSync(place, stateRoot, ceiling);
   if (conversion !== null) return cloudMoveMessage(place, conversion);
   const stat = lstatSync(place, { bigint: true });
   const root = { path: place, device: String(stat.dev), inode: String(stat.ino) };
@@ -1055,7 +1056,7 @@ function localOwnerAt(place: string, brainsRoot: string, binding: DiscoveryBindi
     };
   if (record.kind !== 'imported') {
     try {
-      const conversion = conversionStatusSync(place, stateRoot, ceiling);
+      const conversion = directoryConversionSync(place, stateRoot, ceiling);
       if (conversion?.state === 'converted' && isConversionOf(conversion, brainId))
         return { kind: 'refused', message: cloudMoveMessage(place, conversion) };
     } catch (error) {

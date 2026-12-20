@@ -2640,6 +2640,9 @@ msgstr "An outside change to {fileName} was not valid settings, so your settings
 msgid "An unexpected error occurred."
 msgstr "An unexpected error occurred."
 
+msgid "An unused cloud brain can still hold its address and count toward your plan."
+msgstr "An unused cloud brain can still hold its address and count toward your plan."
+
 msgid "Anchor in this page"
 msgstr "Anchor in this page"
 
@@ -2699,12 +2702,6 @@ msgstr "Anyone with a Google Workspace account at <0>{domain}</0> can join as a 
 
 msgid "Anyone with the link can view this page."
 msgstr "Anyone with the link can view this page."
-
-msgid "Anything already uploaded is removed from cloud before anyone can open it. This brain stays a local brain on this computer."
-msgstr "Anything already uploaded is removed from cloud before anyone can open it. This brain stays a local brain on this computer."
-
-msgid "Anything already uploaded was removed from cloud. This brain stays a local brain on this computer."
-msgstr "Anything already uploaded was removed from cloud. This brain stays a local brain on this computer."
 
 msgid "Anything you'd like to add? (optional)"
 msgstr "Anything you'd like to add? (optional)"
@@ -3502,6 +3499,9 @@ msgstr "Check out the branch this brain syncs from and sync resumes on its own."
 msgid "Check spelling while typing"
 msgstr "Check spelling while typing"
 
+msgid "Check that the original folder is accessible at its original location. To open it as a local brain, restart OpenKnowledge and then use File > Open folder…"
+msgstr "Check that the original folder is accessible at its original location. To open it as a local brain, restart OpenKnowledge and then use File > Open folder…"
+
 msgid "Check that you opened the complete link from the invitation email. If it still does not open, ask the person who invited you to send a new one."
 msgstr "Check that you opened the complete link from the invitation email. If it still does not open, ask the person who invited you to send a new one."
 
@@ -4287,6 +4287,9 @@ msgstr "Copy page"
 msgid "Copy path"
 msgstr "Copy path"
 
+msgid "Copy previous brain URL"
+msgstr "Copy previous brain URL"
+
 msgid "Copy reference"
 msgstr "Copy reference"
 
@@ -4683,6 +4686,9 @@ msgstr "Couldn't find the folder for {name}."
 msgid "Couldn't finish installing {0} — see below."
 msgstr "Couldn't finish installing {0} — see below."
 
+msgid "Couldn't finish recovery. Check your connection and access to the original folder, then try closing again."
+msgstr "Couldn't finish recovery. Check your connection and access to the original folder, then try closing again."
+
 msgid "Couldn't finish uploading {name}"
 msgstr "Couldn't finish uploading {name}"
 
@@ -5016,9 +5022,6 @@ msgstr "Couldn't reopen the chat. Close another chat or try again later."
 
 msgid "Couldn't reopen the chat. Your draft was kept. Try again."
 msgstr "Couldn't reopen the chat. Your draft was kept. Try again."
-
-msgid "Couldn't reopen this brain on this computer. Close any other app or tool using it, then close this dialog again."
-msgstr "Couldn't reopen this brain on this computer. Close any other app or tool using it, then close this dialog again."
 
 msgid "Couldn't resend the invitation to {email}. If it was accepted, declined or canceled, it leaves the list. Otherwise, try again."
 msgstr "Couldn't resend the invitation to {email}. If it was accepted, declined or canceled, it leaves the list. Otherwise, try again."
@@ -7291,6 +7294,9 @@ msgstr "Global skills stay on this computer: agents connected to a Cloud brain d
 msgid "Go back"
 msgstr "Go back"
 
+msgid "Go back to check the workspace, brain name and access."
+msgstr "Go back to check the workspace, brain name and access."
+
 msgid "Go to account"
 msgstr "Go to account"
 
@@ -7609,9 +7615,6 @@ msgstr "If this keeps happening, email {cancelEmail} from the email address you 
 
 msgid "If you close this, you can start folder sync later in the cloud brain's Folder sync settings."
 msgstr "If you close this, you can start folder sync later in the cloud brain's Folder sync settings."
-
-msgid "If you close this, you can't try again from here. To start over, delete the cloud brain in this app, then open the folder and move it again."
-msgstr "If you close this, you can't try again from here. To start over, delete the cloud brain in this app, then open the folder and move it again."
 
 msgid "If you don't run them, the brain's skills still work without their hooks, and the brain's CLAUDE.md is not loaded. Your answer is saved for this brain on this computer and also covers files added later."
 msgstr "If you don't run them, the brain's skills still work without their hooks, and the brain's CLAUDE.md is not loaded. Your answer is saved for this brain on this computer and also covers files added later."
@@ -9941,9 +9944,6 @@ msgstr "Nobody can open {0} or its brains. Its subscription is cancelled right a
 msgid "Nobody can open {0} or its brains. This can't be undone."
 msgstr "Nobody can open {0} or its brains. This can't be undone."
 
-msgid "Nobody can open the cloud brain until setup finishes."
-msgstr "Nobody can open the cloud brain until setup finishes."
-
 msgid "None"
 msgstr "None"
 
@@ -11544,6 +11544,9 @@ msgstr "Preview unavailable."
 msgid "Preview unavailable. Source editing still works."
 msgstr "Preview unavailable. Source editing still works."
 
+msgid "Previous cloud brain address: <0>{brainUrl}</0>"
+msgstr "Previous cloud brain address: <0>{brainUrl}</0>"
+
 msgid "Previous image"
 msgstr "Previous image"
 
@@ -11594,6 +11597,12 @@ msgstr "Property \"{trimmed}\" already exists"
 
 msgid "Property name"
 msgstr "Property name"
+
+msgid "Proposed URL: {previewUrl}"
+msgstr "Proposed URL: {previewUrl}"
+
+msgid "Proposed URL: <0>{url}</0>"
+msgstr "Proposed URL: <0>{url}</0>"
 
 msgid "Publish"
 msgstr "Publish"
@@ -13538,6 +13547,9 @@ msgstr "Sign out {label}, this session"
 msgid "Sign out before your writing reaches {brains}?"
 msgstr "Sign out before your writing reaches {brains}?"
 
+msgid "Sign out from the account menu at the bottom of the sidebar. Sign in with the account that started this move, then try again."
+msgstr "Sign out from the account menu at the bottom of the sidebar. Sign in with the account that started this move, then try again."
+
 msgid "Sign out now"
 msgstr "Sign out now"
 
@@ -14173,6 +14185,9 @@ msgstr "Stopped waiting for your approval"
 msgid "Stopping"
 msgstr "Stopping"
 
+msgid "Stopping won't delete the cloud brain. Your files stay on this computer."
+msgstr "Stopping won't delete the cloud brain. Your files stay on this computer."
+
 msgid "Stopping…"
 msgstr "Stopping…"
 
@@ -14700,6 +14715,9 @@ msgstr "The agent's OpenKnowledge tools couldn't reach the server. Ask the agent
 msgid "The agents you want to work with within the OpenKnowledge app."
 msgstr "The agents you want to work with within the OpenKnowledge app."
 
+msgid "The app couldn't confirm the move. Local editing may be paused. Check your connection and try again."
+msgstr "The app couldn't confirm the move. Local editing may be paused. Check your connection and try again."
+
 msgid "The app switches to the cloud brain automatically. There's nothing else to do."
 msgstr "The app switches to the cloud brain automatically. There's nothing else to do."
 
@@ -14766,11 +14784,14 @@ msgstr "The cloud brain is ready, but folder sync couldn't start. Try again."
 msgid "The cloud brain is ready, but its window couldn't open. Open it to finish setup."
 msgstr "The cloud brain is ready, but its window couldn't open. Open it to finish setup."
 
+msgid "The cloud brain was deleted. Make sure the original folder is available, then choose Close to retry local setup."
+msgstr "The cloud brain was deleted. Make sure the original folder is available, then choose Close to retry local setup."
+
 msgid "The cloud can't store this kind of file"
 msgstr "The cloud can't store this kind of file"
 
-msgid "The cloud copy didn't match this brain, so nobody can open it. Nothing changed on this computer. Try again."
-msgstr "The cloud copy didn't match this brain, so nobody can open it. Nothing changed on this computer. Try again."
+msgid "The cloud copy didn't match this brain. Nothing changed on this computer. Try again."
+msgstr "The cloud copy didn't match this brain. Nothing changed on this computer. Try again."
 
 msgid "The cloud copy has conflict markers; fix it in the cloud editor"
 msgstr "The cloud copy has conflict markers; fix it in the cloud editor"
@@ -16696,6 +16717,9 @@ msgstr "To do"
 msgid "To do."
 msgstr "To do."
 
+msgid "To finish an earlier move, use its original name and access."
+msgstr "To finish an earlier move, use its original name and access."
+
 msgid "To help trace bugs, OpenKnowledge keeps a 30-minute recording of how it runs in this browser. It's sent only if you add it to a bug report, or as a short health note if a tab crashes."
 msgstr "To help trace bugs, OpenKnowledge keeps a 30-minute recording of how it runs in this browser. It's sent only if you add it to a bug report, or as a short health note if a tab crashes."
 
@@ -16723,9 +16747,6 @@ msgstr "To make room, delete content in this workspace or upgrade the plan in th
 msgid "To make room, delete content in this workspace, or a workspace owner can upgrade the plan from the workspace Billing settings."
 msgstr "To make room, delete content in this workspace, or a workspace owner can upgrade the plan from the workspace Billing settings."
 
-msgid "To open it as a local brain, restart OpenKnowledge and then use File > Open folder…"
-msgstr "To open it as a local brain, restart OpenKnowledge and then use File > Open folder…"
-
 msgid "To raise these limits, <0>talk to sales</0>"
 msgstr "To raise these limits, <0>talk to sales</0>"
 
@@ -16746,6 +16767,9 @@ msgstr "To sync the file, replace the link with a copy of the file it points to.
 
 msgid "To sync this folder, you need edit access to this brain."
 msgstr "To sync this folder, you need edit access to this brain."
+
+msgid "To use different settings, start a new move when the workspace has room."
+msgstr "To use different settings, start a new move when the workspace has room."
 
 msgid "Today"
 msgstr "Today"
@@ -16939,6 +16963,9 @@ msgstr "Try a prompt"
 
 msgid "Try again"
 msgstr "Try again"
+
+msgid "Try again before closing this window. You won't be able to reconnect this folder here after you close it."
+msgstr "Try again before closing this window. You won't be able to reconnect this folder here after you close it."
 
 msgid "Try again later."
 msgstr "Try again later."
@@ -17694,6 +17721,9 @@ msgstr "Visual editor table selection"
 
 msgid "Wait a moment, then add the file again."
 msgstr "Wait a moment, then add the file again."
+
+msgid "Wait for the other brain to finish moving, then try again."
+msgstr "Wait for the other brain to finish moving, then try again."
 
 msgid "Wait for uploads"
 msgstr "Wait for uploads"
@@ -18565,6 +18595,9 @@ msgstr "Your change was not saved. Try again in a moment."
 msgid "Your choice: {pendingLabel}"
 msgstr "Your choice: {pendingLabel}"
 
+msgid "Your cloud brain is ready. Try again to finish setup on this computer."
+msgstr "Your cloud brain is ready. Try again to finish setup on this computer."
+
 msgid "Your cloud sign-in expired or changed to a different account. Try again and sign in with the same account."
 msgstr "Your cloud sign-in expired or changed to a different account. Try again and sign in with the same account."
 
@@ -18636,6 +18669,9 @@ msgstr "Your file is unchanged. Check again looks in the cloud first and uploads
 
 msgid "Your file is unchanged. Compare it with the cloud copy before you decide what to keep."
 msgstr "Your file is unchanged. Compare it with the cloud copy before you decide what to keep."
+
+msgid "Your files are still on this computer."
+msgstr "Your files are still on this computer."
 
 msgid "Your files here haven't changed. Download the cloud copy into a new, empty folder, then copy over any changes that are missing."
 msgstr "Your files here haven't changed. Download the cloud copy into a new, empty folder, then copy over any changes that are missing."

@@ -2283,6 +2283,7 @@ describe('brain child supervisor', () => {
         const { supervisor: host } = supervisor();
         const { contentRoot, projectId: brainId } = brain;
         const target = {
+          localBrainId: brainId,
           stateRoot: join(home, '.openknowledge'),
           projectUrl: 'https://openknowledge.ai/p/acme/notes',
           cloudProjectId: 'cloud-project-1',
@@ -2334,6 +2335,7 @@ describe('brain child supervisor', () => {
       const brain = await folderBrain('notes');
       const { supervisor: host } = supervisor();
       await markBrainConverting(brain.contentRoot, {
+        localBrainId: brain.projectId,
         stateRoot: join(home, '.openknowledge'),
         projectUrl: 'https://openknowledge.ai/p/acme/notes',
         cloudProjectId: 'cloud-project-1',

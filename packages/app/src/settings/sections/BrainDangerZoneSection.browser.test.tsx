@@ -431,7 +431,7 @@ describe('Deleting a folder-synced brain from the desktop app', () => {
   const TRASH_UNCONFIRMED =
     "OpenKnowledge couldn't confirm whether your folder moved to the Trash. Check its location and the Trash.";
   const RESTART =
-    'To open it as a local brain, restart OpenKnowledge and then use File > Open folder…';
+    'Check that the original folder is accessible at its original location. To open it as a local brain, restart OpenKnowledge and then use File > Open folder…';
 
   afterEach(() => {
     vi.unstubAllGlobals();
@@ -857,6 +857,21 @@ describe('Deleting a folder-synced brain from the desktop app', () => {
     expect(deleted).not.toHaveBeenCalled();
   });
 
+  test('a damaged move directs the user to support instead of promising a restart can repair it', async () => {
+    const deleted = vi.fn();
+    const { h } = mountOnDesktop({
+      deleted,
+      released: { ok: false, reason: 'journal-unreadable' },
+    });
+    const dialog = await openDialog(h);
+    await submitName(h, dialog);
+    const title = await screen.findByRole('heading', {
+      name: /Docs deleted.*Contact support before trying again/,
+    });
+    expect(title).not.toHaveTextContent('restart');
+    expect(deleted).toHaveBeenCalledOnce();
+  });
+
   test('when the moved folder cannot be freed yet, the toast says to restart OpenKnowledge and open the folder', async () => {
     const deleted = vi.fn();
     const { h } = mountOnDesktop({
@@ -870,7 +885,7 @@ describe('Deleting a folder-synced brain from the desktop app', () => {
     await vi.waitFor(() => expect(deleted).toHaveBeenCalledOnce());
     expect(
       await screen.findByRole('heading', {
-        name: 'Docs deleted. Your folder was kept on this computer. To open it as a local brain, restart OpenKnowledge and then use File > Open folder…',
+        name: 'Docs deleted. Your folder was kept on this computer. Check that the original folder is accessible at its original location. To open it as a local brain, restart OpenKnowledge and then use File > Open folder…',
       }),
     ).toBeTruthy();
   });

@@ -7,8 +7,8 @@ import {
   type AddToCloudSetup,
   type AddToCloudState,
   addToCloudStateLabel,
+  attemptToDismiss,
   canStart,
-  dismissesOnClose,
   IDLE_ADD_TO_CLOUD,
   isRunActive,
   showsFolderStage,
@@ -83,8 +83,9 @@ function setup(over: Partial<Omit<AddToCloudSetup, 'kind'>> = {}): AddToCloudSet
     preview: { kind: 'loading', previous: null },
     request: { seq: 1, interactive: false },
     start: { kind: 'idle' },
-    dismissOnClose: false,
+    dismissAttemptId: null,
     leftAttemptId: null,
+    keptBrainUrl: null,
     ...over,
   };
 }
@@ -96,7 +97,7 @@ function run(
   return {
     kind: 'running',
     status: current,
-    dismissOnClose: false,
+    dismissAttemptId: null,
     stop: { kind: 'idle', failed: false },
     handoff: { kind: 'idle' },
     lastPreview: PREVIEW,
@@ -115,7 +116,7 @@ const STATES = {
   checkingRun: { kind: 'checking-run' },
   destinationLoading: setup(),
   destinationReady: setup({ preview: ready }),
-  retriedReady: setup({ preview: ready, dismissOnClose: true }),
+  retriedReady: setup({ preview: ready, dismissAttemptId: 'attempt-1' }),
   destinationHeld: setup({ preview: { kind: 'failed', reason: 'held-by-open' } }),
   destinationSigningIn: setup({ preview: { kind: 'signing-in' }, request: signIn2 }),
   review: setup({ step: 'review', preview: ready }),
@@ -135,12 +136,12 @@ const STATES = {
   confirmingStop: run(UPLOADING, { stop: { kind: 'confirming', failed: false } }),
   stopping: run(UPLOADING, { stop: { kind: 'stopping' } }),
   stoppingPastStop: run(SEALING, { stop: { kind: 'stopping' } }),
-  failed: run(FAILED, { dismissOnClose: true }),
-  handoff: run(HANDOFF, { dismissOnClose: true }),
-  resuming: run(HANDOFF, { dismissOnClose: true, handoff: { kind: 'resuming' } }),
-  folderHandoff: run(FOLDER_HANDOFF, { dismissOnClose: true }),
-  sealedFailure: run(SEALED_FAILURE, { dismissOnClose: true }),
-  stopped: run(STOPPED, { dismissOnClose: true }),
+  failed: run(FAILED, { dismissAttemptId: 'attempt-1' }),
+  handoff: run(HANDOFF, { dismissAttemptId: 'attempt-1' }),
+  resuming: run(HANDOFF, { dismissAttemptId: 'attempt-1', handoff: { kind: 'resuming' } }),
+  folderHandoff: run(FOLDER_HANDOFF, { dismissAttemptId: 'attempt-1' }),
+  sealedFailure: run(SEALED_FAILURE, { dismissAttemptId: 'attempt-1' }),
+  stopped: run(STOPPED, { dismissAttemptId: 'attempt-1' }),
 } as const satisfies Record<string, AddToCloudState>;
 
 const EVENTS = {
@@ -172,7 +173,8 @@ const EVENTS = {
   'stop-failed': { kind: 'stop-failed' },
   'resume-chosen': { kind: 'resume-chosen' },
   'resume-sent': { kind: 'resume-sent' },
-  'resume-failed': { kind: 'resume-failed' },
+  'resume-failed': { kind: 'resume-failed', reason: 'unavailable' },
+  'resume-busy': { kind: 'resume-failed', reason: 'busy' },
   'retry-chosen': { kind: 'retry-chosen' },
   closed: { kind: 'closed' },
 } as const satisfies Record<string, AddToCloudEvent>;
@@ -184,7 +186,7 @@ const CHECKING_RUN: AddToCloudState = { kind: 'checking-run' };
 
 const retried = setup({
   preview: { kind: 'loading', previous: PREVIEW },
-  dismissOnClose: true,
+  dismissAttemptId: 'attempt-1',
   leftAttemptId: 'attempt-1',
 });
 
@@ -215,16 +217,16 @@ const MOVES: Record<StateName, Partial<Record<EventName, AddToCloudState>>> = {
     'preview-requested': setup({
       preview: { kind: 'loading', previous: PREVIEW },
       request: seq2,
-      dismissOnClose: true,
+      dismissAttemptId: 'attempt-1',
     }),
     'sign-in-requested': setup({
       preview: { kind: 'signing-in' },
       request: signIn2,
-      dismissOnClose: true,
+      dismissAttemptId: 'attempt-1',
     }),
-    'preview-loaded': setup({ preview: readyOther, dismissOnClose: true }),
-    'preview-failed': setup({ preview: unavailable, dismissOnClose: true }),
-    'review-chosen': setup({ step: 'review', preview: ready, dismissOnClose: true }),
+    'preview-loaded': setup({ preview: readyOther, dismissAttemptId: 'attempt-1' }),
+    'preview-failed': setup({ preview: unavailable, dismissAttemptId: 'attempt-1' }),
+    'review-chosen': setup({ step: 'review', preview: ready, dismissAttemptId: 'attempt-1' }),
     closed: setup({ preview: ready }),
   },
   destinationHeld: {
@@ -342,76 +344,98 @@ const MOVES: Record<StateName, Partial<Record<EventName, AddToCloudState>>> = {
   waitingForStatus: {
     'status-read uploading': run(UPLOADING),
     'status-read sealing': run(SEALING),
-    'status-read failed': run(FAILED, { dismissOnClose: true }),
+    'status-read failed': run(FAILED, { dismissAttemptId: 'attempt-1' }),
   },
   uploading: {
     'status-read sealing': run(SEALING),
-    'status-read failed': run(FAILED, { dismissOnClose: true }),
+    'status-read failed': run(FAILED, { dismissAttemptId: 'attempt-1' }),
     'stop-chosen': run(UPLOADING, { stop: { kind: 'confirming', failed: false } }),
   },
   confirmingStop: {
     'status-read sealing': run(SEALING),
-    'status-read failed': run(FAILED, { dismissOnClose: true }),
+    'status-read failed': run(FAILED, { dismissAttemptId: 'attempt-1' }),
     'stop-dismissed': run(UPLOADING),
     'stop-confirmed': run(UPLOADING, { stop: { kind: 'stopping' } }),
   },
   stopping: {
     'status-read sealing': run(SEALING, { stop: { kind: 'stopping' } }),
-    'status-read failed': run(FAILED, { dismissOnClose: true, stop: { kind: 'stopping' } }),
+    'status-read failed': run(FAILED, {
+      dismissAttemptId: 'attempt-1',
+      stop: { kind: 'stopping' },
+    }),
     'stop-sent': run(UPLOADING),
     'stop-failed': run(UPLOADING, { stop: { kind: 'confirming', failed: true } }),
   },
   stoppingPastStop: {
     'status-read uploading': run(UPLOADING, { stop: { kind: 'stopping' } }),
-    'status-read failed': run(FAILED, { dismissOnClose: true, stop: { kind: 'stopping' } }),
+    'status-read failed': run(FAILED, {
+      dismissAttemptId: 'attempt-1',
+      stop: { kind: 'stopping' },
+    }),
     'stop-sent': run(SEALING),
     'stop-failed': run(SEALING, { stop: { kind: 'idle', failed: true } }),
   },
   failed: {
-    'status-read uploading': run(UPLOADING, { dismissOnClose: true }),
-    'status-read sealing': run(SEALING, { dismissOnClose: true }),
+    'status-read uploading': run(UPLOADING, { dismissAttemptId: 'attempt-1' }),
+    'status-read sealing': run(SEALING, { dismissAttemptId: 'attempt-1' }),
     'retry-chosen': retried,
     closed: run(FAILED),
   },
   handoff: {
-    'status-read uploading': run(UPLOADING, { dismissOnClose: true }),
-    'status-read sealing': run(SEALING, { dismissOnClose: true }),
-    'status-read failed': run(FAILED, { dismissOnClose: true }),
-    'resume-chosen': run(HANDOFF, { dismissOnClose: true, handoff: { kind: 'resuming' } }),
+    'status-read uploading': run(UPLOADING, { dismissAttemptId: 'attempt-1' }),
+    'status-read sealing': run(SEALING, { dismissAttemptId: 'attempt-1' }),
+    'status-read failed': run(FAILED, { dismissAttemptId: 'attempt-1' }),
+    'resume-chosen': run(HANDOFF, { dismissAttemptId: 'attempt-1', handoff: { kind: 'resuming' } }),
     'retry-chosen': { ...retried, leftAttemptId: null },
     closed: run(HANDOFF),
   },
   resuming: {
     'status-read uploading': run(UPLOADING, {
-      dismissOnClose: true,
+      dismissAttemptId: 'attempt-1',
       handoff: { kind: 'resuming' },
     }),
-    'status-read sealing': run(SEALING, { dismissOnClose: true, handoff: { kind: 'resuming' } }),
-    'status-read failed': run(FAILED, { dismissOnClose: true, handoff: { kind: 'resuming' } }),
+    'status-read sealing': run(SEALING, {
+      dismissAttemptId: 'attempt-1',
+      handoff: { kind: 'resuming' },
+    }),
+    'status-read failed': run(FAILED, {
+      dismissAttemptId: 'attempt-1',
+      handoff: { kind: 'resuming' },
+    }),
     'resume-sent': run(null),
-    'resume-failed': run(HANDOFF, { dismissOnClose: true, handoff: { kind: 'failed' } }),
+    'resume-failed': run(HANDOFF, {
+      dismissAttemptId: 'attempt-1',
+      handoff: { kind: 'failed', reason: 'unavailable' },
+    }),
+    'resume-busy': run(HANDOFF, {
+      dismissAttemptId: 'attempt-1',
+      handoff: { kind: 'failed', reason: 'busy' },
+    }),
     'retry-chosen': { ...retried, leftAttemptId: null },
     closed: run(HANDOFF, { handoff: { kind: 'resuming' } }),
   },
   folderHandoff: {
-    'status-read uploading': run(UPLOADING, { dismissOnClose: true }),
-    'status-read sealing': run(SEALING, { dismissOnClose: true }),
-    'status-read failed': run(FAILED, { dismissOnClose: true }),
-    'resume-chosen': run(FOLDER_HANDOFF, { dismissOnClose: true, handoff: { kind: 'resuming' } }),
+    'status-read uploading': run(UPLOADING, { dismissAttemptId: 'attempt-1' }),
+    'status-read sealing': run(SEALING, { dismissAttemptId: 'attempt-1' }),
+    'status-read failed': run(FAILED, { dismissAttemptId: 'attempt-1' }),
+    'resume-chosen': run(FOLDER_HANDOFF, {
+      dismissAttemptId: 'attempt-1',
+      handoff: { kind: 'resuming' },
+    }),
     'retry-chosen': { ...retried, leftAttemptId: null },
     closed: run(FOLDER_HANDOFF),
   },
   sealedFailure: {
-    'status-read uploading': run(UPLOADING, { dismissOnClose: true }),
-    'status-read sealing': run(SEALING, { dismissOnClose: true }),
-    'status-read failed': run(FAILED, { dismissOnClose: true }),
+    'status-read uploading': run(UPLOADING, { dismissAttemptId: 'attempt-1' }),
+    'status-read sealing': run(SEALING, { dismissAttemptId: 'attempt-1' }),
+    'status-read failed': run(FAILED, { dismissAttemptId: 'attempt-1' }),
     'retry-chosen': { ...retried, leftAttemptId: null },
     closed: run(SEALED_FAILURE),
   },
   stopped: {
-    'status-read uploading': run(UPLOADING, { dismissOnClose: true }),
-    'status-read sealing': run(SEALING, { dismissOnClose: true }),
-    'status-read failed': run(FAILED, { dismissOnClose: true }),
+    'status-read uploading': run(UPLOADING, { dismissAttemptId: 'attempt-1' }),
+    'status-read sealing': run(SEALING, { dismissAttemptId: 'attempt-1' }),
+    'status-read failed': run(FAILED, { dismissAttemptId: 'attempt-1' }),
     'retry-chosen': retried,
     closed: run(STOPPED),
   },
@@ -439,11 +463,11 @@ describe('what the dialog derives from its state', () => {
   });
 
   test('closing dismisses a finished attempt, including after Try again went back to setup', () => {
-    expect(dismissesOnClose(STATES.failed)).toBe(true);
-    expect(dismissesOnClose(STATES.retriedReady)).toBe(true);
-    expect(dismissesOnClose(STATES.uploading)).toBe(false);
-    expect(dismissesOnClose(STATES.destinationReady)).toBe(false);
-    expect(dismissesOnClose(STATES.checkingRun)).toBe(false);
+    expect(attemptToDismiss(STATES.failed)).toBe('attempt-1');
+    expect(attemptToDismiss(STATES.retriedReady)).toBe('attempt-1');
+    expect(attemptToDismiss(STATES.uploading)).toBeNull();
+    expect(attemptToDismiss(STATES.destinationReady)).toBeNull();
+    expect(attemptToDismiss(STATES.checkingRun)).toBeNull();
   });
 
   test('the folder step shows unless the last preview was a brain kept only in the app', () => {
@@ -473,6 +497,16 @@ test('Move to cloud cannot start while the review step is still checking the bra
   expect(canStart(review)).toBe(true);
 });
 
+test('a replacement move needs its own stop confirmation', () => {
+  const replacement = status('uploading', { attemptId: 'attempt-2', canStop: true });
+  const next = transitionAddToCloud(STATES.confirmingStop, {
+    kind: 'status-read',
+    status: replacement,
+  });
+  expect(next).toEqual(run(replacement));
+  expect(transitionAddToCloud(next, { kind: 'stop-confirmed' })).toBe(next);
+});
+
 test('a status read for the move Try again left behind does not replace the new setup, while another move does', () => {
   const afterRetry = transitionAddToCloud(STATES.failed, { kind: 'retry-chosen' });
   expect(afterRetry).toEqual(retried);
@@ -485,7 +519,7 @@ test('a status read for the move Try again left behind does not replace the new 
 
 test('a retry from an open sealed failure returns to the move when the folder still reports it is converting', () => {
   const sealed = status('needs-attention', { problem: 'local-busy' });
-  const afterRetry = transitionAddToCloud(run(sealed, { dismissOnClose: true }), {
+  const afterRetry = transitionAddToCloud(run(sealed, { dismissAttemptId: 'attempt-1' }), {
     kind: 'retry-chosen',
   });
   expect(afterRetry.kind).toBe('setup');

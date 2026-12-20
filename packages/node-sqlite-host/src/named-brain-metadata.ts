@@ -37,6 +37,7 @@ export const BrainMetadataSchema = z.discriminatedUnion('version', [
 export type NamedBrainConversion = z.infer<typeof NamedBrainConversionSchema>;
 
 export interface NamedBrainConversionTarget {
+  readonly localBrainId: string;
   readonly projectUrl: string;
   readonly cloudProjectId: string;
   readonly attemptId: string;
@@ -114,6 +115,14 @@ export async function readNamedBrainMetadata(
     !(metadata.conversion.state === 'converting' && options.allowConverting === true)
   )
     throw new NamedBrainConvertedError(name, directory, metadata.conversion);
+  return readNamedBrainFiles(directory, metadata);
+}
+
+export async function readNamedBrainFiles(
+  directory: string,
+  metadata: BrainMetadata,
+): Promise<NamedBrain> {
+  const { name } = metadata;
   try {
     if (!(await stat(join(directory, BRAIN_DATABASE_FILE))).isFile()) throw new Error('Not a file');
   } catch {

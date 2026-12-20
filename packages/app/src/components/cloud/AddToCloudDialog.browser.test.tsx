@@ -9,6 +9,7 @@ import type {
   CloudConvertAliasPreviewInput,
   CloudConvertAliasPreviewResult,
   CloudConvertPreview,
+  CloudConvertResumeResult,
   CloudConvertStartInput,
   CloudConvertStartResult,
   CloudConvertStatus,
@@ -37,7 +38,7 @@ function movePickerBridge(workspaces: CloudConvertReadyPreview['workspaces']) {
         async (_input: CloudConvertAliasPreviewInput): Promise<CloudConvertAliasPreviewResult> =>
           cloud.convertAliasPreview(),
       ),
-      convertResume: vi.fn(async () => {}),
+      convertResume: vi.fn(async () => ({ ok: true as const })),
     },
   };
 }
@@ -77,7 +78,7 @@ test('a plan limit names the brain limit and opens Billing in the system browser
       convertStatus: vi.fn(async () => status),
       convertStop: vi.fn(async () => {}),
       convertDismiss: vi.fn(async () => {}),
-      convertResume: vi.fn(async () => {}),
+      convertResume: vi.fn(async () => ({ ok: true as const })),
     },
   };
   renderWithI18n(<AddToCloudDialog open onOpenChange={() => {}} bridge={bridge} />);
@@ -126,7 +127,7 @@ test('a plan limit does not tell an owner to ask an owner when the billing check
 const MOVED_BRAIN_URL = 'https://cloud.example/brains/22222222-2222-4222-8222-222222222222';
 
 const CLOSING_GIVES_UP_TRY_AGAIN =
-  "If you close this, you can't try again from here. To start over, delete the cloud brain in this app, then open the folder and move it again.";
+  "Try again before closing this window. You won't be able to reconnect this folder here after you close it.";
 
 test('a moved brain whose cloud window could not open keeps its address and opens it to finish setup instead of asking to sign in again', async () => {
   let status: CloudConvertStatus = {
@@ -151,6 +152,7 @@ test('a moved brain whose cloud window could not open keeps its address and open
       convertDismiss: vi.fn(async () => {}),
       convertResume: vi.fn(async () => {
         status = { ...status, stage: 'connecting', problem: null, message: null, canResume: false };
+        return { ok: true as const };
       }),
     },
   };
@@ -177,6 +179,7 @@ test('a moved brain whose cloud window could not open keeps its address and open
 
   await userEvent.click(screen.getByRole('button', { name: 'Open cloud brain' }));
   expect(bridge.cloud.convertResume).toHaveBeenCalledTimes(1);
+  expect(bridge.cloud.convertResume).toHaveBeenCalledWith('attempt-1');
   await waitFor(() => {
     expect(screen.getByTestId('add-to-cloud-stage-connecting').getAttribute('data-state')).toBe(
       'current',
@@ -184,6 +187,36 @@ test('a moved brain whose cloud window could not open keeps its address and open
   });
   expect(bridge.cloud.convertPreview).not.toHaveBeenCalled();
   expect(bridge.cloud.convertDismiss).not.toHaveBeenCalled();
+});
+
+test('a busy Resume asks the user to wait for the other move and leaves the same handoff available', async () => {
+  const { bridge, cloud } = progressBridge(
+    movingStatus({
+      stage: 'needs-attention',
+      problem: 'cloud-open-failed',
+      projectUrl: MOVED_BRAIN_URL,
+      canResume: true,
+    }),
+  );
+  cloud.convertResume
+    .mockResolvedValueOnce({ ok: false, reason: 'busy' })
+    .mockResolvedValueOnce({ ok: false, reason: 'unavailable' });
+  renderDialog(bridge);
+
+  const open = await screen.findByRole('button', { name: 'Open cloud brain' });
+  await userEvent.click(open);
+  const issue = await screen.findByTestId('add-to-cloud-resume-error');
+  expect(issue).toHaveTextContent('Wait for the other brain to finish moving, then try again.');
+  expect(open).toHaveAccessibleDescription(
+    'Wait for the other brain to finish moving, then try again.',
+  );
+  expect(open).toHaveFocus();
+  await userEvent.click(open);
+  expect(await screen.findByTestId('add-to-cloud-resume-error')).toHaveTextContent(
+    "Couldn't open the cloud brain. Try again.",
+  );
+  expect(cloud.convertResume.mock.calls).toEqual([['attempt-1'], ['attempt-1']]);
+  expect(cloud.convertStart).not.toHaveBeenCalled();
 });
 
 test('an Open cloud brain that fails says so, keeps focus on the button and works when tried again', async () => {
@@ -199,7 +232,7 @@ test('an Open cloud brain that fails says so, keeps focus on the button and work
     canResume: true,
     waiting: [],
   };
-  const failedHandoff = Promise.withResolvers<void>();
+  const failedHandoff = Promise.withResolvers<CloudConvertResumeResult>();
   const handoff = Promise.withResolvers<void>();
   let calls = 0;
   const bridge = {
@@ -215,6 +248,7 @@ test('an Open cloud brain that fails says so, keeps focus on the button and work
         if (calls === 1) return failedHandoff.promise;
         await handoff.promise;
         status = { ...status, stage: 'connecting', problem: null, canResume: false };
+        return { ok: true as const };
       }),
     },
   };
@@ -269,10 +303,11 @@ test('a moved brain whose folder could not connect offers Try again, which retri
       convertStop: vi.fn(async () => {}),
       convertDismiss: vi.fn(async () => {}),
       convertResume: vi
-        .fn<() => Promise<void>>()
+        .fn<() => Promise<CloudConvertResumeResult>>()
         .mockRejectedValueOnce(new Error('The main process did not answer.'))
         .mockImplementation(async () => {
           status = { ...status, stage: 'connecting', problem: null, canResume: false };
+          return { ok: true };
         }),
     },
   };
@@ -302,16 +337,78 @@ test('a moved brain whose folder could not connect offers Try again, which retri
   expect(screen.queryByTestId('add-to-cloud-name')).toBeNull();
 });
 
+test.each(['stopped', 'missing', 'replaced'] as const)(
+  'a retired handoff refreshes the displayed move when the attempt is %s',
+  async (outcome) => {
+    const { bridge, cloud } = progressBridge(
+      movingStatus({
+        stage: 'needs-attention',
+        problem: 'unexpected',
+        projectUrl: MOVED_BRAIN_URL,
+        canResume: true,
+      }),
+    );
+    cloud.convertResume.mockResolvedValue({ ok: false, reason: 'unavailable' });
+    renderDialog(bridge);
+    const retry = await screen.findByTestId('add-to-cloud-resume');
+    cloud.convertStatus.mockResolvedValue(
+      outcome === 'missing'
+        ? null
+        : movingStatus({
+            attemptId: outcome === 'replaced' ? 'attempt-2' : 'attempt-1',
+            stage: outcome === 'replaced' ? 'checking' : 'stopped',
+          }),
+    );
+    await userEvent.click(retry);
+    if (outcome === 'missing') await waitForDestination();
+    else if (outcome === 'replaced') await screen.findByTestId('add-to-cloud-stage-checking');
+    else await screen.findByTestId('add-to-cloud-stopped');
+    expect(screen.queryByTestId('add-to-cloud-resume')).toBeNull();
+    expect(screen.queryByText(CLOSING_GIVES_UP_TRY_AGAIN)).toBeNull();
+    expect(cloud.convertStart).not.toHaveBeenCalled();
+  },
+);
+
+test('a deleted destination with pending folder cleanup offers Close and no handoff', async () => {
+  const { bridge, cloud } = progressBridge(
+    movingStatus({
+      stage: 'needs-attention',
+      problem: 'unexpected',
+      projectUrl: MOVED_BRAIN_URL,
+      canResume: true,
+    }),
+  );
+  cloud.convertResume.mockResolvedValue({ ok: false, reason: 'unavailable' });
+  renderDialog(bridge);
+  const retry = await screen.findByTestId('add-to-cloud-resume');
+  cloud.convertStatus.mockResolvedValue(
+    movingStatus({ stage: 'needs-attention', problem: 'folder-release-pending' }),
+  );
+  await userEvent.click(retry);
+  await waitFor(() =>
+    expect(screen.getByTestId('add-to-cloud-problem').textContent).toBe(
+      'The cloud brain was deleted. Make sure the original folder is available, then choose Close to retry local setup.',
+    ),
+  );
+  expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+  await userEvent.click(screen.getByTestId('add-to-cloud-close'));
+  expect(cloud.convertDismiss).toHaveBeenCalledExactlyOnceWith('attempt-1');
+});
+
 function terminalBridge(convertStatus: () => Promise<CloudConvertStatus | null>) {
   return {
     cloud: {
       convertAliasPreview: vi.fn(async () => ({ ok: true as const, alias: 'team-notes' })),
-      convertPreview: vi.fn(async () => READY_PREVIEW),
+      convertPreview: vi
+        .fn<OkDesktopBridge['cloud']['convertPreview']>()
+        .mockResolvedValue(READY_PREVIEW),
       convertStart: vi.fn(async () => ({ ok: true as const, attemptId: 'attempt-2' })),
       convertStatus: vi.fn(convertStatus),
       convertStop: vi.fn(async () => {}),
       convertDismiss: vi.fn(async () => {}),
-      convertResume: vi.fn(async () => {}),
+      convertResume: vi
+        .fn<OkDesktopBridge['cloud']['convertResume']>()
+        .mockResolvedValue({ ok: true }),
     },
   };
 }
@@ -363,7 +460,7 @@ test('reopening after a sign-in was abandoned asks for nothing the last opening 
       convertStatus: vi.fn(async () => null),
       convertStop: vi.fn(async () => {}),
       convertDismiss: vi.fn(async () => {}),
-      convertResume: vi.fn(async () => {}),
+      convertResume: vi.fn(async () => ({ ok: true as const })),
     },
   };
   const view = renderWithI18n(
@@ -402,7 +499,7 @@ function signInBridge() {
         convertStatus: vi.fn(async () => null),
         convertStop: vi.fn(async () => {}),
         convertDismiss: vi.fn(async () => {}),
-        convertResume: vi.fn(async () => {}),
+        convertResume: vi.fn(async () => ({ ok: true as const })),
       },
     },
   };
@@ -913,6 +1010,215 @@ test('a member at the brain limit is told to ask a workspace owner to upgrade', 
   expect(screen.queryByText(/admin/)).toBeNull();
 });
 
+const FULL_ACME = { ...AT_LIMIT, brainLimit: { billing: { access: 'none' } } } as const;
+const TEAM_REQUEST = {
+  workspaceId: 'ws-acme',
+  name: 'Team Notes',
+  alias: 'team-notes-7',
+  audience: 'team',
+} as const;
+
+test('starting on Personal preserves the team default until the user chooses access', async () => {
+  const bridge = movePickerBridge([
+    {
+      ...AT_LIMIT,
+      workspaceId: 'ws-me',
+      name: 'Personal',
+      alias: 'me',
+      kind: 'personal',
+      canCreate: true,
+    },
+    ...READY_PREVIEW.workspaces,
+  ]);
+  renderDialog(bridge);
+  expect(await screen.findByTestId('add-to-cloud-workspaces')).toHaveTextContent('Personal');
+  await userEvent.click(await workspaceChoice('ws-acme'));
+  expect(await screen.findByRole('combobox', { name: 'Who has access' })).toHaveTextContent(
+    'Everyone in Acme',
+  );
+});
+
+test('an owner can keep different access by upgrading or finish the original move', async () => {
+  const { bridge } = destinationBridge({
+    preview: {
+      workspaces: [
+        {
+          ...FULL_ACME,
+          brainLimit: {
+            billing: {
+              access: 'manage',
+              url: 'https://cloud.example/~/workspaces/ws-acme/settings/billing',
+            },
+          },
+        },
+      ],
+      pendingCreations: [TEAM_REQUEST],
+    },
+  });
+  renderDialog(bridge);
+  const access = await screen.findByRole('combobox', { name: 'Who has access' });
+  await userEvent.click(access);
+  await userEvent.click(await screen.findByRole('option', { name: 'Only people added' }));
+  expect(access).toHaveAccessibleDescription(
+    /original name and access.*Everyone in Acme.*Upgrade the plan in the workspace's Billing settings/,
+  );
+});
+
+test('Check again keeps restricted access when only a workspace-wide move fits the plan', async () => {
+  const bridge = movePickerBridge(READY_PREVIEW.workspaces);
+  bridge.cloud.convertPreview
+    .mockResolvedValueOnce({
+      ...READY_PREVIEW,
+      pendingCreations: [TEAM_REQUEST],
+      blockers: [{ reason: 'name-collision', items: ['notes/Plan.md', 'notes/plan.md'] }],
+    })
+    .mockResolvedValue({
+      ...READY_PREVIEW,
+      workspaces: [FULL_ACME],
+      pendingCreations: [TEAM_REQUEST],
+    });
+  renderDialog(bridge);
+  await userEvent.click(await screen.findByRole('combobox', { name: 'Who has access' }));
+  await userEvent.click(await screen.findByRole('option', { name: 'Only people added' }));
+  await goToReview();
+  await userEvent.click(await screen.findByRole('button', { name: 'Check again' }));
+  await waitFor(() => expect(screen.queryByRole('region', { name: BLOCKERS_HEADING })).toBeNull());
+  expect(screen.getByRole('button', { name: 'Move to cloud' })).toBeDisabled();
+  expect(screen.getByText('Only people added')).toBeVisible();
+  expect(screen.getByText(/Go back to check the workspace/, { selector: 'p' })).toBeVisible();
+  expect(bridge.cloud.convertStart).not.toHaveBeenCalled();
+
+  await userEvent.click(screen.getByRole('button', { name: 'Back' }));
+  const access = await screen.findByRole('combobox', { name: 'Who has access' });
+  expect(access).toHaveTextContent('Only people added');
+  expect(access).toHaveAccessibleDescription(
+    /Team Notes.*Everyone in Acme.*Ask a workspace owner to upgrade the plan/,
+  );
+  await userEvent.click(access);
+  await userEvent.click(await screen.findByRole('option', { name: 'Everyone in Acme' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Review' }));
+  expect(await screen.findByText('Everyone in Acme')).toBeVisible();
+  await userEvent.click(screen.getByRole('button', { name: 'Move to cloud' }));
+  expect(bridge.cloud.convertStart).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining(TEAM_REQUEST),
+  );
+});
+
+test('visiting a full workspace leaves the chosen name and access alone when switching back', async () => {
+  const fullGlobex = { ...FULL_ACME, workspaceId: 'ws-globex', name: 'Globex', alias: 'globex' };
+  const { bridge, cloud } = destinationBridge({
+    preview: {
+      workspaces: [...READY_PREVIEW.workspaces, fullGlobex],
+      pendingCreations: [{ ...TEAM_REQUEST, workspaceId: 'ws-globex' }],
+    },
+  });
+  renderDialog(bridge);
+  const name = await screen.findByRole('textbox', { name: 'Brain name' });
+  await userEvent.fill(name, 'Private notes');
+  const access = screen.getByRole('combobox', { name: 'Who has access' });
+  await userEvent.click(access);
+  await userEvent.click(await screen.findByRole('option', { name: 'Only people added' }));
+  await userEvent.click(await workspaceChoice('ws-globex'));
+  expect(screen.getByTestId('add-to-cloud-workspaces')).toHaveTextContent('Globex');
+  expect(name).toHaveValue('Private notes');
+  expect(access).toHaveTextContent('Only people added');
+  await userEvent.click(await workspaceChoice('ws-acme'));
+  expect(screen.getByTestId('add-to-cloud-workspaces')).toHaveTextContent('Acme');
+  await goToReview();
+  expect(screen.getByText('Private notes')).toBeVisible();
+  await userEvent.click(screen.getByRole('button', { name: 'Move to cloud' }));
+  expect(cloud.convertStart).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      workspaceId: 'ws-acme',
+      name: 'Private notes',
+      audience: 'restricted',
+    }),
+  );
+});
+
+test('a recheck cannot send the move to a different workspace if the chosen one fills up', async () => {
+  const bridge = movePickerBridge(READY_PREVIEW.workspaces);
+  bridge.cloud.convertPreview
+    .mockResolvedValueOnce({
+      ...READY_PREVIEW,
+      blockers: [{ reason: 'name-collision', items: ['notes/Plan.md', 'notes/plan.md'] }],
+    })
+    .mockResolvedValue({
+      ...READY_PREVIEW,
+      workspaces: [
+        FULL_ACME,
+        { ...AT_LIMIT, workspaceId: 'ws-globex', name: 'Globex', alias: 'globex', canCreate: true },
+      ],
+    });
+  renderDialog(bridge);
+  await goToReview();
+  await userEvent.click(await screen.findByRole('button', { name: 'Check again' }));
+  await waitFor(() => expect(screen.queryByRole('region', { name: BLOCKERS_HEADING })).toBeNull());
+  expect(screen.getByRole('button', { name: 'Move to cloud' })).toBeDisabled();
+  expect(screen.getByText('Everyone in Acme')).toBeVisible();
+  expect(screen.getByTestId('add-to-cloud-announcer')).toHaveTextContent(
+    "This workspace has reached its plan's brain limit. Go back to check the workspace, brain name and access.",
+  );
+  expect(screen.getByRole('dialog')).toHaveAccessibleDescription(
+    /Check what moves to the Acme workspace/,
+  );
+  await userEvent.click(screen.getByRole('button', { name: 'Back' }));
+  expect(await screen.findByTestId('add-to-cloud-workspaces')).toHaveTextContent(
+    'Choose a workspace',
+  );
+  expect(bridge.cloud.convertStart).not.toHaveBeenCalled();
+});
+
+test('a full workspace still finishes the brain it already accepted, and starts no other', async () => {
+  const { bridge } = destinationBridge({
+    preview: {
+      workspaces: [FULL_ACME],
+      pendingCreations: [
+        { workspaceId: 'ws-acme', name: 'Handbook', alias: 'handbook-7', audience: 'restricted' },
+      ],
+    },
+  });
+  renderDialog(bridge);
+  const name = await screen.findByTestId('add-to-cloud-name');
+  await waitFor(() => expect(name).toHaveValue('Handbook'));
+  await waitFor(() =>
+    expect(screen.getByTestId('add-to-cloud-url')).toHaveTextContent(
+      'URL: cloud.example/acme/handbook-7',
+    ),
+  );
+  expect(screen.queryByText(/brain limit/)).toBeNull();
+
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    await userEvent.fill(name, 'Another brain');
+    await act(() => vi.runOnlyPendingTimersAsync());
+    expect(bridge.cloud.convertAliasPreview).not.toHaveBeenCalled();
+  } finally {
+    vi.useRealTimers();
+  }
+  expect(screen.getByText(/original name and access/)).toBeVisible();
+  expect(name).toHaveAccessibleDescription(
+    /brain limit.*original name and access.*Handbook.*Only people added/,
+  );
+  expect(screen.queryByTestId('add-to-cloud-url')).toBeNull();
+  await userEvent.click(screen.getByRole('button', { name: 'Review' }));
+  expect(screen.queryByTestId('add-to-cloud-review')).toBeNull();
+
+  await userEvent.fill(name, 'Handbook');
+  await userEvent.click(screen.getByRole('button', { name: 'Review' }));
+  await userEvent.click(await screen.findByRole('button', { name: 'Move to cloud' }));
+  await waitFor(() =>
+    expect(bridge.cloud.convertStart).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        workspaceId: 'ws-acme',
+        name: 'Handbook',
+        alias: 'handbook-7',
+        audience: 'restricted',
+      }),
+    ),
+  );
+});
+
 test('a workspace at the brain limit beside one closed by role leaves each to its own note', async () => {
   const bridge = movePickerBridge([
     { ...AT_LIMIT, brainLimit: { billing: { access: 'none' } } },
@@ -1150,7 +1456,7 @@ test('the move names its destination workspace and sends every category to conve
       convertStatus: vi.fn(async () => status),
       convertStop: vi.fn(async () => {}),
       convertDismiss: vi.fn(async () => {}),
-      convertResume: vi.fn(async () => {}),
+      convertResume: vi.fn(async () => ({ ok: true as const })),
     },
   };
   renderWithI18n(<AddToCloudDialog open onOpenChange={() => {}} bridge={bridge} />);
@@ -1246,7 +1552,7 @@ test('a repository with no branch checked out says so, and Sync starts without c
       convertStatus: vi.fn(async (): Promise<CloudConvertStatus | null> => null),
       convertStop: vi.fn(async () => {}),
       convertDismiss: vi.fn(async () => {}),
-      convertResume: vi.fn(async () => {}),
+      convertResume: vi.fn(async () => ({ ok: true as const })),
     },
   };
   renderWithI18n(<AddToCloudDialog open onOpenChange={() => {}} bridge={bridge} />);
@@ -1302,7 +1608,7 @@ test('Hide closes the dialog without stopping or dismissing the move', async () 
       convertStatus: vi.fn(async () => movingStatus({ stage: 'checking', canStop: true })),
       convertStop: vi.fn(async () => {}),
       convertDismiss: vi.fn(async () => {}),
-      convertResume: vi.fn(async () => {}),
+      convertResume: vi.fn(async () => ({ ok: true as const })),
     },
   };
   const onOpenChange = vi.fn((_open: boolean) => {});
@@ -1350,23 +1656,27 @@ test('reopening during a move follows its stages, and stops it only after a conf
 
   await userEvent.click(screen.getByTestId('add-to-cloud-stop'));
   expect((await screen.findByTestId('add-to-cloud-stop-confirm')).textContent).toContain(
-    'removed from cloud before anyone can open it',
+    "Stopping won't delete the cloud brain. Your files stay on this computer.",
   );
   expect(bridge.cloud.convertStop).not.toHaveBeenCalled();
   await userEvent.click(screen.getByTestId('add-to-cloud-stop-confirm-button'));
   await waitFor(() => expect(bridge.cloud.convertStop).toHaveBeenCalledTimes(1));
+  expect(bridge.cloud.convertStop).toHaveBeenCalledWith('attempt-1');
 
-  status = movingStatus({ stage: 'stopped' });
+  status = movingStatus({ stage: 'stopped', projectUrl: MOVED_BRAIN_URL });
   await act(() => vi.advanceTimersByTimeAsync(CONVERT_STATUS_POLL_MS));
-  await screen.findByTestId('add-to-cloud-stopped');
+  const stopped = await screen.findByTestId('add-to-cloud-stopped');
+  expect(stopped.textContent).toContain(MOVED_BRAIN_URL);
+  expect(stopped.textContent).toContain('count toward your plan');
   expect(bridge.cloud.convertDismiss).not.toHaveBeenCalled();
   await userEvent.click(screen.getByTestId('add-to-cloud-close'));
   await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
   expect(bridge.cloud.convertDismiss).toHaveBeenCalledTimes(1);
+  expect(bridge.cloud.convertDismiss).toHaveBeenCalledWith('attempt-1');
 });
 
 const REOPEN_REFUSED =
-  "Couldn't reopen this brain on this computer. Close any other app or tool using it, then close this dialog again.";
+  "Couldn't finish recovery. Check your connection and access to the original folder, then try closing again.";
 
 function sealedWithTheFolderHeld() {
   const bridge = terminalBridge(async () =>
@@ -1540,7 +1850,7 @@ test('a hidden move keeps telling the window it runs, until it ends', async () =
       convertStatus: vi.fn(async () => status),
       convertStop: vi.fn(async () => {}),
       convertDismiss: vi.fn(async () => {}),
-      convertResume: vi.fn(async () => {}),
+      convertResume: vi.fn(async () => ({ ok: true as const })),
     },
   };
   renderWithI18n(<HideableMove bridge={bridge} />);
@@ -2241,10 +2551,11 @@ describe('AddToCloudDialog progress', () => {
 
     await userEvent.click(screen.getByTestId('add-to-cloud-cancel'));
     expect(cloud.convertDismiss).toHaveBeenCalledTimes(1);
+    expect(cloud.convertDismiss).toHaveBeenCalledWith('attempt-1');
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
   });
 
-  test('an unexpected failure shows its details and mentions the closed cloud project only when one exists', async () => {
+  test('an unexpected failure shows its details and identifies the unused destination', async () => {
     const { bridge } = progressBridge(
       movingStatus({
         stage: 'failed',
@@ -2260,8 +2571,126 @@ describe('AddToCloudDialog progress', () => {
       );
     });
     expect(screen.getByTestId('add-to-cloud-failed').textContent).toContain(
-      'Nobody can open the cloud brain',
+      'count toward your plan',
     );
+  });
+
+  test.each([
+    ['move-unconfirmed', 'Local editing may be paused'],
+    ['local-mark-pending', 'Your cloud brain is ready'],
+  ] as const)(
+    'a pending %s explains recovery without suggesting cleanup',
+    async (problem, guidance) => {
+      const { bridge } = progressBridge(
+        movingStatus({
+          stage: problem === 'move-unconfirmed' ? 'failed' : 'needs-attention',
+          problem,
+          projectUrl: MOVED_BRAIN_URL,
+        }),
+      );
+      renderDialog(bridge);
+      expect((await screen.findByTestId('add-to-cloud-problem')).textContent).toContain(guidance);
+      expect(screen.getByText(MOVED_BRAIN_URL)).toBeVisible();
+      expect(screen.queryByText(/unused cloud brain|delete the cloud brain/i)).toBeNull();
+    },
+  );
+
+  test('a brain that stays in the cloud after a failure keeps a copyable address, even after Try again', async () => {
+    const { bridge } = progressBridge(
+      movingStatus({
+        stage: 'failed',
+        problem: 'receipt-mismatch',
+        projectUrl: MOVED_BRAIN_URL,
+      }),
+    );
+    renderDialog(bridge);
+    const problem =
+      "The cloud copy didn't match this brain. Nothing changed on this computer. Try again.";
+    expect(await screen.findByTestId('add-to-cloud-problem')).toHaveTextContent(problem);
+    expect(screen.getByTestId('add-to-cloud-announcer')).toHaveTextContent(
+      `Setup failed. ${problem}`,
+    );
+    expect(screen.getByRole('button', { name: 'Copy brain URL' })).toBeVisible();
+
+    await userEvent.click(screen.getByTestId('add-to-cloud-retry'));
+    await waitForDestination();
+    expect(screen.getByText(MOVED_BRAIN_URL)).toBeVisible();
+    expect(screen.getByTestId('add-to-cloud-project-url')).toHaveTextContent(
+      `Previous cloud brain address: ${MOVED_BRAIN_URL}`,
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId('add-to-cloud-url')).toHaveTextContent(
+        'Proposed URL: cloud.example/acme/team-notes',
+      ),
+    );
+    expect(screen.getByTestId('add-to-cloud-url-announcement')).toHaveTextContent(
+      'Proposed URL: cloud.example/acme/team-notes',
+    );
+    const writeText = vi.fn(async (_value: string) => {});
+    Object.defineProperty(window, 'okDesktop', {
+      configurable: true,
+      value: { clipboard: { writeText } },
+    });
+    const copyPrevious = screen.getByRole('button', { name: 'Copy previous brain URL' });
+    expect(copyPrevious).toBeVisible();
+    await userEvent.click(copyPrevious);
+    expect(writeText).toHaveBeenCalledExactlyOnceWith(MOVED_BRAIN_URL);
+  });
+
+  test('Start again preserves restricted access after a stop even if a wider move fits the plan', async () => {
+    const stopped = movingStatus({
+      attemptId: 'attempt-2',
+      stage: 'stopped',
+      projectUrl: MOVED_BRAIN_URL,
+    });
+    const bridge = terminalBridge(async () => stopped);
+    bridge.cloud.convertStatus.mockResolvedValueOnce(null);
+    bridge.cloud.convertPreview.mockResolvedValueOnce(READY_PREVIEW).mockResolvedValue({
+      ...READY_PREVIEW,
+      workspaces: [FULL_ACME],
+      pendingCreations: [TEAM_REQUEST],
+    });
+    renderDialog(bridge);
+    await userEvent.click(await screen.findByRole('combobox', { name: 'Who has access' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Only people added' }));
+    await goToReview();
+    await userEvent.click(screen.getByRole('button', { name: 'Move to cloud' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Start again' }));
+    const access = await screen.findByRole('combobox', { name: 'Who has access' });
+    await waitFor(() => expect(access).toHaveAccessibleDescription(/Everyone in Acme/));
+    expect(access).toHaveTextContent('Only people added');
+    expect(screen.getByTestId('add-to-cloud-project-url')).toHaveTextContent(
+      `Previous cloud brain address: ${MOVED_BRAIN_URL}`,
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Review' }));
+    expect(screen.queryByTestId('add-to-cloud-review')).toBeNull();
+    expect(bridge.cloud.convertStart).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ audience: 'restricted' }),
+    );
+  });
+
+  test('a move recovered under another account asks for the original account and can be tried again', async () => {
+    const { bridge, cloud } = progressBridge(
+      movingStatus({
+        stage: 'failed',
+        problem: 'sign-in-required',
+        projectUrl: MOVED_BRAIN_URL,
+      }),
+    );
+    cloud.convertPreview.mockResolvedValueOnce({ ok: false, reason: 'different-account' });
+    renderDialog(bridge);
+    await userEvent.click(await screen.findByTestId('add-to-cloud-retry'));
+    const account =
+      'Sign out from the account menu at the bottom of the sidebar. Sign in with the account that started this move, then try again.';
+    const panel = await screen.findByTestId('add-to-cloud-preview-state');
+    await waitFor(() => expect(panel).toHaveTextContent(account));
+    expect(panel).toBeVisible();
+    const announcement = screen.getByTestId('add-to-cloud-announcer');
+    expect(announcement).toHaveAttribute('aria-live', 'polite');
+    expect(announcement).toHaveTextContent(account);
+    await userEvent.click(screen.getByTestId('add-to-cloud-preview-retry'));
+    await waitForDestination();
+    expect(cloud.convertPreview).toHaveBeenCalledTimes(2);
   });
 
   test('a cloud outage names the cloud service and shows the failing request', async () => {
@@ -2281,7 +2710,7 @@ describe('AddToCloudDialog progress', () => {
     );
   });
 
-  test('a failure before any cloud project exists names no details and no closed project', async () => {
+  test('a failure before any cloud project exists names no details and no unused project', async () => {
     const { bridge } = progressBridge(
       movingStatus({ stage: 'failed', problem: 'create-conflict', message: 'taken' }),
     );
@@ -2291,7 +2720,7 @@ describe('AddToCloudDialog progress', () => {
     });
     expect(screen.queryByTestId('add-to-cloud-problem-detail')).toBeNull();
     expect(screen.getByTestId('add-to-cloud-failed').textContent).not.toContain(
-      'Nobody can open the cloud brain',
+      'count toward your plan',
     );
   });
 

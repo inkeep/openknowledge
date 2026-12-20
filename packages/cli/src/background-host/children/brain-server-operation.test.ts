@@ -42,6 +42,7 @@ import {
   discoverLocalBrains,
   type ImportedLocalBrain,
   markBrainConverted,
+  markBrainConverting,
   openLocalBrain,
 } from '@inkeep/openknowledge-local-brain';
 import {
@@ -1144,12 +1145,18 @@ describe('the start-brain-server operation', () => {
     const locator = join(resolveLockDir(folder), 'brain.json');
     await expect.poll(() => existsSync(locator), { timeout: 30_000 }).toBe(true);
     await supervisor.stop(resolveLockDir(folder));
-    await markBrainConverted(folder, {
+    const { projectId: brainId } = JSON.parse(readFileSync(locator, 'utf8')) as {
+      projectId: string;
+    };
+    const move = {
+      localBrainId: brainId,
       stateRoot: stateRoot(),
       projectUrl: CLOUD_BRAIN_URL,
       cloudProjectId: CLOUD_BRAIN_ID,
       attemptId: 'attempt-1',
-    });
+    };
+    await markBrainConverting(folder, move);
+    await markBrainConverted(folder, move);
     for (let open = 0; open < 3; open++)
       expect(await start(target)).toEqual({
         kind: 'failed',
@@ -1159,7 +1166,7 @@ describe('the start-brain-server operation', () => {
           conversion: { state: 'converted', projectUrl: CLOUD_BRAIN_URL },
         },
       });
-    await clearBrainConversion(folder, { stateRoot: stateRoot() });
+    expect(await clearBrainConversion(folder, move)).toBe('cleared');
     expect(supervisor.status()[0]).toMatchObject({ serving: 'stopped', owner: null });
     expect(await start(target)).toMatchObject({ kind: 'ready', storage: 'folder', folder });
   }, 120_000);
@@ -1226,12 +1233,15 @@ describe('the start-brain-server operation', () => {
   test("by its id, a folder brain moved to the Cloud answers with the Cloud brain, from its server's own refusal while its folder is there and from the move's record once the folder is deleted, a plain folder takes its path or its marker cannot be read, and a brain moved to the Cloud from another brain's old folder is not taken for that brain", async () => {
     const brainId = await importedFolder('atlas');
     const folder = join(home, 'atlas');
-    await markBrainConverted(folder, {
+    const move = {
+      localBrainId: brainId,
       stateRoot: stateRoot(),
       projectUrl: CLOUD_BRAIN_URL,
       cloudProjectId: CLOUD_BRAIN_ID,
       attemptId: 'attempt-1',
-    });
+    };
+    await markBrainConverting(folder, move);
+    await markBrainConverted(folder, move);
     const { start, spawned } = harness();
     const converted = {
       kind: 'failed',
@@ -1257,14 +1267,17 @@ describe('the start-brain-server operation', () => {
     const leftId = await importedFolder('notes');
     const left = join(home, 'notes');
     renameSync(left, join(home, 'notes-moved'));
-    await importedFolder('notes');
+    const otherId = await importedFolder('notes');
     const otherCloudBrainId = randomUUID();
-    await markBrainConverted(left, {
+    const otherMove = {
+      localBrainId: otherId,
       stateRoot: stateRoot(),
       projectUrl: `https://cloud.example.test/projects/${otherCloudBrainId}`,
       cloudProjectId: otherCloudBrainId,
       attemptId: 'attempt-2',
-    });
+    };
+    await markBrainConverting(left, otherMove);
+    await markBrainConverted(left, otherMove);
     expect(await start({ kind: 'id', projectId: leftId })).toEqual({
       kind: 'failed',
       failure: { kind: 'project-folder-changed', message: expect.any(String), folder: left },

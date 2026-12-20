@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { CLOUD_INTAKE_MAX_ASSET_BYTES, DOCUMENT_OPEN_BYTE_LIMIT } from '@inkeep/openknowledge-core';
@@ -307,14 +307,14 @@ test('a full export replays into a matching import and a latest-only export keep
 });
 
 test('conversion markers gate opening an app-only brain and the way back restores it', async () => {
-  await markNamedBrainConverting('notes', { brainsRoot, ...target });
+  await markNamedBrainConverting('notes', { brainsRoot, localBrainId: brain.brainId, ...target });
   await expect(openNamedBrain('notes', { brainsRoot })).rejects.toBeInstanceOf(
     NamedBrainConvertedError,
   );
   expect((await openNamedBrain('notes', { brainsRoot, allowConverting: true })).brainId).toBe(
     brain.brainId,
   );
-  await markNamedBrainConverted('notes', { brainsRoot, ...target });
+  await markNamedBrainConverted('notes', { brainsRoot, localBrainId: brain.brainId, ...target });
   expect(await readNamedBrainConversion('notes', { brainsRoot })).toMatchObject({
     state: 'converted',
     ...target,
@@ -327,11 +327,93 @@ test('conversion markers gate opening an app-only brain and the way back restore
       include: { history: true, comments: true, attachments: false, settings: true },
     }),
   ).rejects.toMatchObject({ code: 'project-converted' });
-  await expect(markNamedBrainConverting('notes', { brainsRoot, ...target })).rejects.toBeInstanceOf(
+  await expect(
+    markNamedBrainConverting('notes', { brainsRoot, localBrainId: brain.brainId, ...target }),
+  ).rejects.toBeInstanceOf(NamedBrainConvertedError);
+  expect(
+    await clearNamedBrainConversion('notes', {
+      brainsRoot,
+      ...target,
+      localBrainId: brain.brainId,
+    }),
+  ).toBe('cleared');
+  expect(await readNamedBrainConversion('notes', { brainsRoot })).toBeNull();
+  expect((await openNamedBrain('notes', { brainsRoot })).brainId).toBe(brain.brainId);
+});
+
+test('only the owning attempt can mark or release an app-only brain', async () => {
+  const owner = { brainsRoot, ...target, localBrainId: brain.brainId };
+  const stale = { ...owner, attemptId: 'attempt-0' };
+  await markNamedBrainConverting('notes', owner);
+  const snapshot = {
+    name: 'notes',
+    brainsRoot,
+    ownerLocalIds: [brain.principal.id],
+    include: { history: true, comments: true, attachments: false, settings: true },
+  };
+  await expect(
+    exportNamedBrainForCloud({ ...snapshot, conversionOwner: stale }),
+  ).rejects.toBeInstanceOf(NamedBrainConvertedError);
+  await expect(
+    exportNamedBrainForCloud({ ...snapshot, conversionOwner: owner }),
+  ).resolves.toMatchObject({
+    localBrainId: brain.brainId,
+  });
+  await expect(markNamedBrainConverted('notes', stale)).rejects.toBeInstanceOf(
     NamedBrainConvertedError,
   );
-  await clearNamedBrainConversion('notes', { brainsRoot });
-  expect(await readNamedBrainConversion('notes', { brainsRoot })).toBeNull();
+  await expect(markNamedBrainConverting('notes', stale)).rejects.toBeInstanceOf(
+    NamedBrainConvertedError,
+  );
+  await markNamedBrainConverted('notes', owner);
+  expect(await clearNamedBrainConversion('notes', stale)).toBe('pending');
+  expect(
+    await clearNamedBrainConversion('notes', {
+      ...owner,
+      localBrainId: generateResourceId('brain'),
+    }),
+  ).toBe('pending');
+  expect(
+    await clearNamedBrainConversion('notes', {
+      ...owner,
+      localBrainId: null,
+      cloudProjectId: 'other',
+    }),
+  ).toBe('pending');
+  expect(await readNamedBrainConversion('notes', owner)).toMatchObject({
+    state: 'converted',
+    ...target,
+  });
+  expect(await clearNamedBrainConversion('notes', { ...owner, localBrainId: null })).toBe(
+    'cleared',
+  );
+  expect(await clearNamedBrainConversion('notes', owner)).toBe('cleared');
+  await expect(markNamedBrainConverted('notes', owner)).rejects.toThrow();
+  expect((await openNamedBrain('notes', { brainsRoot })).brainId).toBe(brain.brainId);
+});
+
+test('a named brain replacement and two competing claims cannot steal the original move', async () => {
+  const owner = { ...target, brainsRoot, localBrainId: brain.brainId };
+  await markNamedBrainConverting('notes', owner);
+  await rename(brain.directory, join(brainsRoot, 'away'));
+  const other = await createNamedBrain('notes', { brainsRoot });
+  expect(await clearNamedBrainConversion('notes', owner)).toBe('pending');
+  await expect(markNamedBrainConverting('notes', owner)).rejects.toThrow();
+  const attempts = ['a', 'b'].map((attemptId) => ({
+    ...owner,
+    attemptId,
+    localBrainId: other.brainId,
+  }));
+  const claims = await Promise.allSettled(
+    attempts.map((move) => markNamedBrainConverting('notes', move)),
+  );
+  const won = claims.filter((claim) => claim.status === 'fulfilled');
+  expect(won).toHaveLength(1);
+  expect(await clearNamedBrainConversion('notes', owner)).toBe('pending');
+  expect(await readNamedBrainConversion('notes', { brainsRoot })).toEqual(won[0].value);
+  await rename(other.directory, join(brainsRoot, 'replacement'));
+  await rename(join(brainsRoot, 'away'), brain.directory);
+  expect(await clearNamedBrainConversion('notes', owner)).toBe('cleared');
   expect((await openNamedBrain('notes', { brainsRoot })).brainId).toBe(brain.brainId);
 });
 

@@ -2640,6 +2640,9 @@ msgstr "لم يكن التغيير الخارجي في {fileName} إعدادات
 msgid "An unexpected error occurred."
 msgstr "حدث خطأ غير متوقع."
 
+msgid "An unused cloud brain can still hold its address and count toward your plan."
+msgstr "قد يحتفظ الدماغ السحابي غير المستخدم بعنوانه ويُحتسب ضمن الحد المسموح به في خطتك."
+
 msgid "Anchor in this page"
 msgstr "مرساة في هذه الصفحة"
 
@@ -2699,12 +2702,6 @@ msgstr "يمكن لأي شخص لديه حساب Google Workspace على <0>{dom
 
 msgid "Anyone with the link can view this page."
 msgstr "يمكن لأي شخص لديه الرابط عرض هذه الصفحة."
-
-msgid "Anything already uploaded is removed from cloud before anyone can open it. This brain stays a local brain on this computer."
-msgstr "يُزال كل ما رُفع بالفعل من السحابة قبل أن يتمكن أي شخص من فتحه. يبقى هذا الدماغ دماغًا محليًا على هذا الكمبيوتر."
-
-msgid "Anything already uploaded was removed from cloud. This brain stays a local brain on this computer."
-msgstr "أُزيل كل ما رُفع بالفعل من السحابة. يبقى هذا الدماغ دماغًا محليًا على هذا الكمبيوتر."
 
 msgid "Anything you'd like to add? (optional)"
 msgstr "هل تودّ إضافة شيء؟ (اختياري)"
@@ -3502,6 +3499,9 @@ msgstr "اسحب الفرع الذي يُزامَن منه هذا الدماغ �
 msgid "Check spelling while typing"
 msgstr "التدقيق الإملائي أثناء الكتابة"
 
+msgid "Check that the original folder is accessible at its original location. To open it as a local brain, restart OpenKnowledge and then use File > Open folder…"
+msgstr "تأكد من إمكانية الوصول إلى المجلد الأصلي في موقعه الأصلي. لفتحه كدماغ محلي، أعد تشغيل OpenKnowledge ثم استخدم ملف > فتح مجلد."
+
 msgid "Check that you opened the complete link from the invitation email. If it still does not open, ask the person who invited you to send a new one."
 msgstr "تأكد من أنك فتحت الرابط الكامل من رسالة الدعوة. إذا لم يُفتح بعد ذلك، فاطلب من الشخص الذي دعاك أن يرسل دعوة جديدة."
 
@@ -4287,6 +4287,9 @@ msgstr "نسخ الصفحة"
 msgid "Copy path"
 msgstr "نسخ المسار"
 
+msgid "Copy previous brain URL"
+msgstr "نسخ عنوان URL للدماغ السابق"
+
 msgid "Copy reference"
 msgstr "نسخ المرجع"
 
@@ -4683,6 +4686,9 @@ msgstr "تعذر العثور على مجلد {name}."
 msgid "Couldn't finish installing {0} — see below."
 msgstr "تعذّر إتمام تثبيت {0} — انظر أدناه."
 
+msgid "Couldn't finish recovery. Check your connection and access to the original folder, then try closing again."
+msgstr "تعذّر إكمال الاستعادة. تحقّق من اتصالك وإمكانية الوصول إلى المجلد الأصلي، ثم حاول الإغلاق مرة أخرى."
+
 msgid "Couldn't finish uploading {name}"
 msgstr "تعذّر إكمال رفع {name}"
 
@@ -5016,9 +5022,6 @@ msgstr "تعذّر إعادة فتح الدردشة. أغلق دردشة أخر�
 
 msgid "Couldn't reopen the chat. Your draft was kept. Try again."
 msgstr "تعذّر إعادة فتح الدردشة. تم الاحتفاظ بمسودتك. أعد المحاولة."
-
-msgid "Couldn't reopen this brain on this computer. Close any other app or tool using it, then close this dialog again."
-msgstr "تعذّرت إعادة فتح هذا الدماغ على هذا الكمبيوتر. أغلق أي تطبيق أو أداة أخرى تستخدمه، ثم أغلق مربع الحوار هذا مرة أخرى."
 
 msgid "Couldn't resend the invitation to {email}. If it was accepted, declined or canceled, it leaves the list. Otherwise, try again."
 msgstr "تعذّرت إعادة إرسال الدعوة إلى {email}. إذا قُبلت أو رُفضت أو أُلغيت، فستختفي من القائمة. وإلا فحاول مرة أخرى."
@@ -7291,6 +7294,9 @@ msgstr "تبقى المهارات العامة على هذا الكمبيوتر:
 msgid "Go back"
 msgstr "رجوع"
 
+msgid "Go back to check the workspace, brain name and access."
+msgstr "ارجع للتحقق من مساحة العمل واسم الدماغ وأذونات الوصول."
+
 msgid "Go to account"
 msgstr "الانتقال إلى الحساب"
 
@@ -7609,9 +7615,6 @@ msgstr "إذا استمر ذلك، فراسل {cancelEmail} من عنوان ال
 
 msgid "If you close this, you can start folder sync later in the cloud brain's Folder sync settings."
 msgstr "إذا أغلقت هذا، فيمكنك بدء مزامنة المجلد لاحقًا من إعدادات مزامنة المجلد للدماغ السحابي."
-
-msgid "If you close this, you can't try again from here. To start over, delete the cloud brain in this app, then open the folder and move it again."
-msgstr "إذا أغلقت هذا، فلن تتمكن من إعادة المحاولة من هنا. للبدء من جديد، احذف الدماغ السحابي في هذا التطبيق، ثم افتح المجلد وانقله مرة أخرى."
 
 msgid "If you don't run them, the brain's skills still work without their hooks, and the brain's CLAUDE.md is not loaded. Your answer is saved for this brain on this computer and also covers files added later."
 msgstr "إذا لم تشغّلها، فستظل مهارات الدماغ تعمل دون خطافاتها، ولن يُحمَّل ملف CLAUDE.md الخاص بالدماغ. تُحفظ إجابتك لهذا الدماغ على هذا الكمبيوتر وتشمل أيضًا الملفات المضافة لاحقًا."
@@ -9941,9 +9944,6 @@ msgstr "لن يتمكن أحد من فتح {0} أو أدمغتها. يُلغى �
 msgid "Nobody can open {0} or its brains. This can't be undone."
 msgstr "لن يتمكن أحد من فتح {0} أو أدمغتها. لا يمكن التراجع عن هذا الإجراء."
 
-msgid "Nobody can open the cloud brain until setup finishes."
-msgstr "لا يمكن لأحد فتح الدماغ السحابي حتى ينتهي الإعداد."
-
 msgid "None"
 msgstr "لا شيء"
 
@@ -11544,6 +11544,9 @@ msgstr "المعاينة غير متاحة."
 msgid "Preview unavailable. Source editing still works."
 msgstr "المعاينة غير متاحة. لا يزال تحرير المصدر يعمل."
 
+msgid "Previous cloud brain address: <0>{brainUrl}</0>"
+msgstr "عنوان الدماغ السحابي السابق: <0>{brainUrl}</0>"
+
 msgid "Previous image"
 msgstr "الصورة السابقة"
 
@@ -11594,6 +11597,12 @@ msgstr "الخاصية «{trimmed}» موجودة بالفعل"
 
 msgid "Property name"
 msgstr "اسم الخاصية"
+
+msgid "Proposed URL: {previewUrl}"
+msgstr "عنوان URL المقترح: {previewUrl}"
+
+msgid "Proposed URL: <0>{url}</0>"
+msgstr "عنوان URL المقترح: <0>{url}</0>"
 
 msgid "Publish"
 msgstr "نشر"
@@ -13538,6 +13547,9 @@ msgstr "تسجيل الخروج من {label}، هذه الجلسة"
 msgid "Sign out before your writing reaches {brains}?"
 msgstr "هل تريد تسجيل الخروج قبل أن تصل كتابتك إلى {brains}؟"
 
+msgid "Sign out from the account menu at the bottom of the sidebar. Sign in with the account that started this move, then try again."
+msgstr "سجّل الخروج من قائمة الحساب أسفل الشريط الجانبي. سجّل الدخول بالحساب الذي بدأ عملية النقل هذه، ثم حاول مرة أخرى."
+
 msgid "Sign out now"
 msgstr "تسجيل الخروج الآن"
 
@@ -14173,6 +14185,9 @@ msgstr "توقف عن انتظار موافقتك"
 msgid "Stopping"
 msgstr "يجري الإيقاف"
 
+msgid "Stopping won't delete the cloud brain. Your files stay on this computer."
+msgstr "لن يؤدي إيقاف الإعداد إلى حذف الدماغ السحابي. ستبقى ملفاتك على هذا الكمبيوتر."
+
 msgid "Stopping…"
 msgstr "يجري الإيقاف…"
 
@@ -14700,6 +14715,9 @@ msgstr "تعذّر على أدوات OpenKnowledge لدى الوكيل الوص�
 msgid "The agents you want to work with within the OpenKnowledge app."
 msgstr "الوكلاء الذين تريد العمل معهم داخل تطبيق OpenKnowledge."
 
+msgid "The app couldn't confirm the move. Local editing may be paused. Check your connection and try again."
+msgstr "تعذّر على التطبيق تأكيد اكتمال النقل. قد يكون التحرير المحلي متوقفًا مؤقتًا. تحقّق من اتصالك وحاول مرة أخرى."
+
 msgid "The app switches to the cloud brain automatically. There's nothing else to do."
 msgstr "ينتقل التطبيق إلى الدماغ السحابي تلقائيًا. لا شيء آخر عليك فعله."
 
@@ -14766,11 +14784,14 @@ msgstr "الدماغ السحابي جاهز، لكن تعذّر بدء مزام
 msgid "The cloud brain is ready, but its window couldn't open. Open it to finish setup."
 msgstr "الدماغ السحابي جاهز، لكن تعذّر فتح نافذته. افتحه لإنهاء الإعداد."
 
+msgid "The cloud brain was deleted. Make sure the original folder is available, then choose Close to retry local setup."
+msgstr "حُذف الدماغ السحابي. تأكّد من توفّر المجلد الأصلي، ثم اختر «إغلاق» لإعادة محاولة الإعداد المحلي."
+
 msgid "The cloud can't store this kind of file"
 msgstr "لا تستطيع السحابة تخزين هذا النوع من الملفات"
 
-msgid "The cloud copy didn't match this brain, so nobody can open it. Nothing changed on this computer. Try again."
-msgstr "لم تتطابق النسخة السحابية مع هذا الدماغ، لذا لا يمكن لأحد فتحها. لم يتغير شيء على هذا الكمبيوتر. أعد المحاولة."
+msgid "The cloud copy didn't match this brain. Nothing changed on this computer. Try again."
+msgstr "لم تتطابق النسخة السحابية مع هذا الدماغ. لم يتغير شيء على هذا الكمبيوتر. أعد المحاولة."
 
 msgid "The cloud copy has conflict markers; fix it in the cloud editor"
 msgstr "تحتوي النسخة في السحابة على علامات تعارض؛ صحّحها في محرّر السحابة"
@@ -16696,6 +16717,9 @@ msgstr "للقيام به"
 msgid "To do."
 msgstr "للقيام به."
 
+msgid "To finish an earlier move, use its original name and access."
+msgstr "لإكمال عملية نقل سابقة، استخدم الاسم وأذونات الوصول الأصليين."
+
 msgid "To help trace bugs, OpenKnowledge keeps a 30-minute recording of how it runs in this browser. It's sent only if you add it to a bug report, or as a short health note if a tab crashes."
 msgstr "للمساعدة في تتبّع العلل، يحتفظ OpenKnowledge بتسجيل مدته 30 دقيقة لطريقة عمله في هذا المتصفح. لا يُرسَل إلا إذا أضفته إلى بلاغ عن علة، أو كملاحظة حالة قصيرة إذا تعطّلت علامة تبويب."
 
@@ -16723,9 +16747,6 @@ msgstr "لإفساح المجال، احذف بعض المحتوى في مساح
 msgid "To make room, delete content in this workspace, or a workspace owner can upgrade the plan from the workspace Billing settings."
 msgstr "لإفساح المجال، احذف بعض المحتوى في مساحة العمل هذه، أو يمكن لمالك مساحة العمل ترقية الخطة من إعدادات الفوترة لمساحة العمل."
 
-msgid "To open it as a local brain, restart OpenKnowledge and then use File > Open folder…"
-msgstr "لفتحه كدماغ محلي، أعد تشغيل OpenKnowledge ثم استخدم ملف > فتح مجلد."
-
 msgid "To raise these limits, <0>talk to sales</0>"
 msgstr "لرفع هذه الحدود، <0>تحدّث إلى فريق المبيعات</0>"
 
@@ -16746,6 +16767,9 @@ msgstr "لمزامنة الملف، استبدل الرابط بنسخة من ا
 
 msgid "To sync this folder, you need edit access to this brain."
 msgstr "لمزامنة هذا المجلد، تحتاج إلى إذن لتعديل هذا الدماغ."
+
+msgid "To use different settings, start a new move when the workspace has room."
+msgstr "لاستخدام إعدادات مختلفة، ابدأ عملية نقل جديدة عندما تتوفر مساحة في مساحة العمل."
 
 msgid "Today"
 msgstr "اليوم"
@@ -16939,6 +16963,9 @@ msgstr "جرّب موجّهًا"
 
 msgid "Try again"
 msgstr "أعد المحاولة"
+
+msgid "Try again before closing this window. You won't be able to reconnect this folder here after you close it."
+msgstr "حاول مرة أخرى قبل إغلاق هذه النافذة. بعد إغلاقها، لن تتمكن من إعادة ربط هذا المجلد من هنا."
 
 msgid "Try again later."
 msgstr "حاول مرة أخرى لاحقًا."
@@ -17694,6 +17721,9 @@ msgstr "تحديد جدول المحرر المرئي"
 
 msgid "Wait a moment, then add the file again."
 msgstr "انتظر لحظة، ثم أضف الملف مرة أخرى."
+
+msgid "Wait for the other brain to finish moving, then try again."
+msgstr "انتظر حتى يكتمل نقل الدماغ الآخر، ثم حاول مرة أخرى."
 
 msgid "Wait for uploads"
 msgstr "انتظار اكتمال الرفع"
@@ -18565,6 +18595,9 @@ msgstr "لم يُحفظ تغييرك. حاول مرة أخرى بعد قليل."
 msgid "Your choice: {pendingLabel}"
 msgstr "اختيارك: {pendingLabel}"
 
+msgid "Your cloud brain is ready. Try again to finish setup on this computer."
+msgstr "دماغك السحابي جاهز. حاول مرة أخرى لإكمال الإعداد على هذا الكمبيوتر."
+
 msgid "Your cloud sign-in expired or changed to a different account. Try again and sign in with the same account."
 msgstr "انتهت صلاحية تسجيل دخولك إلى السحابة أو تغيّر إلى حساب آخر. أعد المحاولة وسجّل الدخول بالحساب نفسه."
 
@@ -18636,6 +18669,9 @@ msgstr "لم يتغير ملفك. يبحث «تحقّق مرة أخرى» في �
 
 msgid "Your file is unchanged. Compare it with the cloud copy before you decide what to keep."
 msgstr "لم يتغير ملفك. قارنه بالنسخة الموجودة في السحابة قبل أن تقرر ما الذي تحتفظ به."
+
+msgid "Your files are still on this computer."
+msgstr "لا تزال ملفاتك على هذا الكمبيوتر."
 
 msgid "Your files here haven't changed. Download the cloud copy into a new, empty folder, then copy over any changes that are missing."
 msgstr "لم تتغير ملفاتك هنا. نزّل النسخة السحابية في مجلد جديد فارغ، ثم انسخ إليه أي تغييرات ناقصة."

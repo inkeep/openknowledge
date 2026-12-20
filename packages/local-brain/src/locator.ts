@@ -34,6 +34,7 @@ import { assertRootIdentity, type RootIdentity } from './inventory.ts';
 import {
   type BrainLocator,
   earlierLocatorDirectory,
+  isMissingPathError,
   locatorFileNameIn,
   locatorWithConversion,
   parseBrainLocator,
@@ -256,14 +257,56 @@ function isSameBrain(a: BrainIdentity, b: BrainIdentity): boolean {
   return a.projectId === b.projectId && a.generation === b.generation;
 }
 
+function setAsidePath(path: string, brainId: string): string {
+  return path.replace(/\.json$/, `.orphaned-${brainId}.json`);
+}
+
+export async function readSetAsideLocator(
+  root: RootIdentity,
+  brainId: string,
+  ceiling: LocatorVersionCeiling,
+): Promise<BrainLocator | null> {
+  return (await setAsideLocatorFile(root, brainId, ceiling))?.locator ?? null;
+}
+
+async function setAsideLocatorFile(
+  root: RootIdentity,
+  brainId: string,
+  ceiling: LocatorVersionCeiling,
+): Promise<LocatorFile | null> {
+  const directory = await metadataDirectory(root, false);
+  if (directory === null) return null;
+  for (const name of brainLocatorFileNames()) {
+    const path = setAsidePath(join(directory, name), brainId);
+    try {
+      if (!(await lstat(path)).isFile()) continue;
+      const locator = parseBrainLocator(JSON.parse(await readFile(path, 'utf8')), ceiling);
+      if (locator.projectId === brainId) return { path, locator };
+    } catch (error) {
+      if (!isMissingPathError(error)) throw error;
+    }
+  }
+  return null;
+}
+
+export async function restoreSetAsideLocator(
+  root: RootIdentity,
+  locator: BrainLocator,
+  ceiling: LocatorVersionCeiling,
+): Promise<void> {
+  const aside = await setAsideLocatorFile(root, locator.projectId, ceiling);
+  if (!aside || !isSameBrain(aside.locator, locator))
+    throw new Error('Project locator changed while restoring it');
+  const current = await readLocatorFile(root, ceiling);
+  if (current) await setLocatorAside(current);
+  await publishBrainLocator(root, aside.locator, ceiling);
+  await tracedRm(aside.path, { force: true });
+}
+
 async function setLocatorAside({ path, locator }: LocatorFile): Promise<void> {
-  await tracedRename(
-    path,
-    path.replace(/\.json$/, `.orphaned-${locator.projectId}.json`),
-    async (from, to) => {
-      publishFile(from, to, true);
-    },
-  );
+  await tracedRename(path, setAsidePath(path, locator.projectId), async (from, to) => {
+    publishFile(from, to, true);
+  });
 }
 
 export async function publishBrainLocator(

@@ -14,6 +14,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { generateResourceId } from '@inkeep/openknowledge-core/resource-ids';
 import {
+  brainConversionRecordPath,
   type LocalBrainEntry,
   localBrainEntry,
   localBrainsRoot,
@@ -239,6 +240,23 @@ test('repeated checks of a quiescent imported brain leave its WAL index untouche
     value: { kind: 'found', brainId: brain.brainId },
   });
   expect(indexModified()).toBe(before);
+});
+
+test('a folder check answers when the local Cloud move cannot be read', async () => {
+  const brain = await folderBrain('wiki');
+  mkdirSync(join(stateRoot, 'converted'));
+  writeFileSync(brainConversionRecordPath(stateRoot, brain.brainId), '{');
+  const { checks } = checksWith({}, { bound: neverEnds });
+
+  expect(await checks.folder(brain.brainId, new AbortController().signal)).toEqual({
+    kind: 'answered',
+    value: {
+      kind: 'unreadable',
+      contentRoot: brain.folder,
+      detail: 'Cannot read the local Cloud move',
+      conversion: null,
+    },
+  });
 });
 
 test('a fresh listing reads WAL-only changes and notices a missing folder', async () => {

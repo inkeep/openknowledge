@@ -2642,6 +2642,9 @@ msgstr "Внешнее изменение файла {fileName} содержит
 msgid "An unexpected error occurred."
 msgstr "Произошла непредвиденная ошибка."
 
+msgid "An unused cloud brain can still hold its address and count toward your plan."
+msgstr "Даже неиспользуемый мозг в облаке может занимать свой адрес и учитываться в лимите тарифа."
+
 msgid "Anchor in this page"
 msgstr "Якорь на этой странице"
 
@@ -2701,12 +2704,6 @@ msgstr "Любой пользователь с аккаунтом Google Workspa
 
 msgid "Anyone with the link can view this page."
 msgstr "Просматривать эту страницу могут все, у кого есть ссылка."
-
-msgid "Anything already uploaded is removed from cloud before anyone can open it. This brain stays a local brain on this computer."
-msgstr "Всё, что уже загружено, будет удалено из облака, прежде чем кто-либо сможет это открыть. Этот мозг останется локальным на этом компьютере."
-
-msgid "Anything already uploaded was removed from cloud. This brain stays a local brain on this computer."
-msgstr "Всё, что уже было загружено, удалено из облака. Этот мозг останется локальным на этом компьютере."
 
 msgid "Anything you'd like to add? (optional)"
 msgstr "Хотите что-нибудь добавить? (необязательно)"
@@ -3504,6 +3501,9 @@ msgstr "Переключитесь на ветку, с которой синхр
 msgid "Check spelling while typing"
 msgstr "Проверять орфографию при вводе"
 
+msgid "Check that the original folder is accessible at its original location. To open it as a local brain, restart OpenKnowledge and then use File > Open folder…"
+msgstr "Убедитесь, что исходная папка доступна по прежнему пути. Чтобы открыть её как локальный мозг, перезапустите OpenKnowledge и выберите «Файл» > «Открыть папку»."
+
 msgid "Check that you opened the complete link from the invitation email. If it still does not open, ask the person who invited you to send a new one."
 msgstr "Убедитесь, что вы открыли полную ссылку из письма с приглашением. Если она по-прежнему не открывается, попросите пригласившего вас человека отправить новое приглашение."
 
@@ -4289,6 +4289,9 @@ msgstr "Копировать страницу"
 msgid "Copy path"
 msgstr "Копировать путь"
 
+msgid "Copy previous brain URL"
+msgstr "Скопировать URL предыдущего мозга"
+
 msgid "Copy reference"
 msgstr "Скопировать номер отчёта"
 
@@ -4685,6 +4688,9 @@ msgstr "Не удалось найти папку мозга {name}."
 msgid "Couldn't finish installing {0} — see below."
 msgstr "Не удалось завершить установку: {0}. Подробности ниже."
 
+msgid "Couldn't finish recovery. Check your connection and access to the original folder, then try closing again."
+msgstr "Не удалось завершить восстановление. Проверьте подключение и доступ к исходной папке, затем попробуйте закрыть окно ещё раз."
+
 msgid "Couldn't finish uploading {name}"
 msgstr "Не удалось завершить загрузку {name}"
 
@@ -5018,9 +5024,6 @@ msgstr "Не удалось снова открыть чат. Закройте �
 
 msgid "Couldn't reopen the chat. Your draft was kept. Try again."
 msgstr "Не удалось снова открыть чат. Черновик сохранён. Повторите попытку."
-
-msgid "Couldn't reopen this brain on this computer. Close any other app or tool using it, then close this dialog again."
-msgstr "Не удалось снова открыть этот мозг на этом компьютере. Закройте другое приложение или инструмент, который его использует, а затем снова закройте это окно."
 
 msgid "Couldn't resend the invitation to {email}. If it was accepted, declined or canceled, it leaves the list. Otherwise, try again."
 msgstr "Не удалось повторно отправить приглашение на адрес {email}. Если его приняли, отклонили или отменили, оно исчезнет из списка. В противном случае повторите попытку."
@@ -7293,6 +7296,9 @@ msgstr "Глобальные навыки остаются на этом ком�
 msgid "Go back"
 msgstr "Назад"
 
+msgid "Go back to check the workspace, brain name and access."
+msgstr "Вернитесь назад и проверьте рабочее пространство, название мозга и права доступа."
+
 msgid "Go to account"
 msgstr "Перейти в аккаунт"
 
@@ -7611,9 +7617,6 @@ msgstr "Если проблема повторяется, напишите на 
 
 msgid "If you close this, you can start folder sync later in the cloud brain's Folder sync settings."
 msgstr "Если закрыть это окно, синхронизацию папок можно будет запустить позже в настройках синхронизации папок облачного мозга."
-
-msgid "If you close this, you can't try again from here. To start over, delete the cloud brain in this app, then open the folder and move it again."
-msgstr "Если закрыть это окно, повторить попытку отсюда будет нельзя. Чтобы начать заново, удалите облачный мозг в этом приложении, затем откройте папку и снова перенесите мозг в облако."
 
 msgid "If you don't run them, the brain's skills still work without their hooks, and the brain's CLAUDE.md is not loaded. Your answer is saved for this brain on this computer and also covers files added later."
 msgstr "Если не запускать их, навыки мозга продолжат работать без своих хуков, а CLAUDE.md мозга не загружается. Ваш ответ сохраняется для этого мозга на этом компьютере и распространяется на файлы, добавленные позже."
@@ -9943,9 +9946,6 @@ msgstr "Никто не сможет открыть рабочее простр�
 msgid "Nobody can open {0} or its brains. This can't be undone."
 msgstr "Никто не сможет открыть рабочее пространство {0} и его мозги. Это действие нельзя отменить."
 
-msgid "Nobody can open the cloud brain until setup finishes."
-msgstr "Никто не сможет открыть облачный мозг, пока настройка не завершится."
-
 msgid "None"
 msgstr "Нет"
 
@@ -11546,6 +11546,9 @@ msgstr "Предпросмотр недоступен."
 msgid "Preview unavailable. Source editing still works."
 msgstr "Предпросмотр недоступен. Исходный код по-прежнему можно редактировать."
 
+msgid "Previous cloud brain address: <0>{brainUrl}</0>"
+msgstr "Адрес предыдущего облачного мозга: <0>{brainUrl}</0>"
+
 msgid "Previous image"
 msgstr "Предыдущее изображение"
 
@@ -11596,6 +11599,12 @@ msgstr "Свойство «{trimmed}» уже существует"
 
 msgid "Property name"
 msgstr "Название свойства"
+
+msgid "Proposed URL: {previewUrl}"
+msgstr "Предлагаемый URL: {previewUrl}"
+
+msgid "Proposed URL: <0>{url}</0>"
+msgstr "Предлагаемый URL: <0>{url}</0>"
 
 msgid "Publish"
 msgstr "Публикация"
@@ -13540,6 +13549,9 @@ msgstr "Завершить сеанс «{label}» (текущий сеанс)"
 msgid "Sign out before your writing reaches {brains}?"
 msgstr "Выйти из аккаунта до того, как ваш текст попадёт сюда: {brains}?"
 
+msgid "Sign out from the account menu at the bottom of the sidebar. Sign in with the account that started this move, then try again."
+msgstr "Выйдите из аккаунта через меню внизу боковой панели. Войдите в аккаунт, с которого начался перенос, и повторите попытку."
+
 msgid "Sign out now"
 msgstr "Выйти сейчас"
 
@@ -14175,6 +14187,9 @@ msgstr "Больше не ожидает вашего одобрения"
 msgid "Stopping"
 msgstr "Остановка"
 
+msgid "Stopping won't delete the cloud brain. Your files stay on this computer."
+msgstr "Если остановить настройку, мозг в облаке не удалится. Файлы останутся на этом компьютере."
+
 msgid "Stopping…"
 msgstr "Остановка…"
 
@@ -14702,6 +14717,9 @@ msgstr "Инструментам OpenKnowledge, которые использу�
 msgid "The agents you want to work with within the OpenKnowledge app."
 msgstr "Агенты, с которыми вы хотите работать в приложении OpenKnowledge."
 
+msgid "The app couldn't confirm the move. Local editing may be paused. Check your connection and try again."
+msgstr "Приложению не удалось подтвердить перенос. Локальное редактирование может быть приостановлено. Проверьте подключение и повторите попытку."
+
 msgid "The app switches to the cloud brain automatically. There's nothing else to do."
 msgstr "Приложение автоматически переключится на облачный мозг. Больше ничего делать не нужно."
 
@@ -14768,11 +14786,14 @@ msgstr "Облачный мозг готов, но синхронизацию п
 msgid "The cloud brain is ready, but its window couldn't open. Open it to finish setup."
 msgstr "Облачный мозг готов, но его окно не удалось открыть. Откройте мозг, чтобы завершить настройку."
 
+msgid "The cloud brain was deleted. Make sure the original folder is available, then choose Close to retry local setup."
+msgstr "Облачный мозг удалён. Убедитесь, что исходная папка доступна, и выберите «Закрыть», чтобы повторить локальную настройку."
+
 msgid "The cloud can't store this kind of file"
 msgstr "Облако не может хранить файлы этого типа"
 
-msgid "The cloud copy didn't match this brain, so nobody can open it. Nothing changed on this computer. Try again."
-msgstr "Облачная копия не совпала с этим мозгом, поэтому никто не сможет её открыть. На этом компьютере ничего не изменилось. Повторите попытку."
+msgid "The cloud copy didn't match this brain. Nothing changed on this computer. Try again."
+msgstr "Облачная копия не совпала с этим мозгом. На этом компьютере ничего не изменилось. Повторите попытку."
 
 msgid "The cloud copy has conflict markers; fix it in the cloud editor"
 msgstr "В облачной копии есть маркеры конфликта; исправьте их в облачном редакторе"
@@ -16698,6 +16719,9 @@ msgstr "Задача"
 msgid "To do."
 msgstr "Осталось сделать."
 
+msgid "To finish an earlier move, use its original name and access."
+msgstr "Чтобы завершить начатый ранее перенос, используйте исходное название и исходные права доступа."
+
 msgid "To help trace bugs, OpenKnowledge keeps a 30-minute recording of how it runs in this browser. It's sent only if you add it to a bug report, or as a short health note if a tab crashes."
 msgstr "Чтобы помочь найти причину ошибок, OpenKnowledge хранит 30-минутную запись того, как он работает в этом браузере. Она отправляется, только если вы добавите её в отчёт об ошибке, или в виде краткой заметки о состоянии при сбое вкладки."
 
@@ -16725,9 +16749,6 @@ msgstr "Чтобы освободить место, удалите часть с
 msgid "To make room, delete content in this workspace, or a workspace owner can upgrade the plan from the workspace Billing settings."
 msgstr "Чтобы освободить место, удалите часть содержимого в этом рабочем пространстве, либо владелец рабочего пространства может повысить тариф в разделе настроек «Оплата»."
 
-msgid "To open it as a local brain, restart OpenKnowledge and then use File > Open folder…"
-msgstr "Чтобы открыть её как локальный мозг, перезапустите OpenKnowledge и выберите «Файл» > «Открыть папку»."
-
 msgid "To raise these limits, <0>talk to sales</0>"
 msgstr "Чтобы повысить эти лимиты, <0>свяжитесь с отделом продаж</0>"
 
@@ -16748,6 +16769,9 @@ msgstr "Чтобы синхронизировать файл, замените �
 
 msgid "To sync this folder, you need edit access to this brain."
 msgstr "Чтобы синхронизировать эту папку, вам нужны права на редактирование этого мозга."
+
+msgid "To use different settings, start a new move when the workspace has room."
+msgstr "Чтобы использовать другие настройки, начните новый перенос, когда в рабочем пространстве появится место."
 
 msgid "Today"
 msgstr "Сегодня"
@@ -16941,6 +16965,9 @@ msgstr "Попробуйте запрос"
 
 msgid "Try again"
 msgstr "Повторить попытку"
+
+msgid "Try again before closing this window. You won't be able to reconnect this folder here after you close it."
+msgstr "Повторите попытку перед закрытием окна. После закрытия вы не сможете заново подключить эту папку отсюда."
 
 msgid "Try again later."
 msgstr "Повторите попытку позже."
@@ -17696,6 +17723,9 @@ msgstr "Выделение таблицы в визуальном редакто
 
 msgid "Wait a moment, then add the file again."
 msgstr "Подождите немного и добавьте файл снова."
+
+msgid "Wait for the other brain to finish moving, then try again."
+msgstr "Дождитесь завершения переноса другого мозга и повторите попытку."
 
 msgid "Wait for uploads"
 msgstr "Дождаться загрузки"
@@ -18567,6 +18597,9 @@ msgstr "Изменение не сохранено. Повторите попы�
 msgid "Your choice: {pendingLabel}"
 msgstr "Ваш выбор: {pendingLabel}"
 
+msgid "Your cloud brain is ready. Try again to finish setup on this computer."
+msgstr "Мозг в облаке готов. Повторите попытку, чтобы завершить настройку на этом компьютере."
+
 msgid "Your cloud sign-in expired or changed to a different account. Try again and sign in with the same account."
 msgstr "Срок действия входа в облако истёк, или выполнен вход в другой аккаунт. Повторите попытку и войдите в тот же аккаунт."
 
@@ -18638,6 +18671,9 @@ msgstr "Ваш файл не изменён. «Проверить снова» �
 
 msgid "Your file is unchanged. Compare it with the cloud copy before you decide what to keep."
 msgstr "Ваш файл не изменён. Сравните его с копией в облаке, прежде чем решить, что оставить."
+
+msgid "Your files are still on this computer."
+msgstr "Файлы по-прежнему на этом компьютере."
 
 msgid "Your files here haven't changed. Download the cloud copy into a new, empty folder, then copy over any changes that are missing."
 msgstr "Ваши файлы здесь не изменились. Скачайте копию из облака в новую пустую папку, затем скопируйте в неё недостающие изменения."

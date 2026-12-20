@@ -401,14 +401,15 @@ function makeRig(
       status: () => {
         throw new Error('convert-status is not under test here');
       },
-      stop: async () => {
-        throw new Error('convert-stop is not under test here');
+      stop: async (event, attemptId) => {
+        calls.push(`convert-stop:${event.sender.id}:${attemptId}`);
       },
-      dismiss: async () => {
-        throw new Error('convert-dismiss is not under test here');
+      dismiss: async (event, attemptId) => {
+        calls.push(`convert-dismiss:${event.sender.id}:${attemptId}`);
       },
-      resume: async () => {
-        throw new Error('convert-resume is not under test here');
+      resume: async (event, attemptId) => {
+        calls.push(`convert-resume:${event.sender.id}:${attemptId}`);
+        return { ok: false, reason: 'busy' };
       },
       release: async (boundUrl) => {
         calls.push(`convert-release:${boundUrl}`);
@@ -671,6 +672,19 @@ describe('ok:cloud:dispatch folder kinds', () => {
     });
   });
 });
+
+test.each(['convert-stop', 'convert-dismiss', 'convert-resume'] as const)(
+  '%s forwards the invoking window and displayed move',
+  async (kind) => {
+    const rig = makeRig();
+    const reply = await rig.dispatch({ kind, attemptId: 'shown-move' }, LOCAL_WINDOW);
+    expect(reply).toEqual({
+      kind,
+      result: kind === 'convert-resume' ? { ok: false, reason: 'busy' } : null,
+    });
+    expect(rig.calls).toContain(`${kind}:${LOCAL_WINDOW}:shown-move`);
+  },
+);
 
 describe('ok:cloud:dispatch recovery kinds', () => {
   test('each recovery kind answers its own discriminant on the one dispatch channel', async () => {

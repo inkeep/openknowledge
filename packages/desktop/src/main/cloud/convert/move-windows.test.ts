@@ -1,5 +1,5 @@
 import { cloudBrainBaseUrl } from '@inkeep/openknowledge-core/cloud-brain-url';
-import { type BrainIdentity, type BrainRef, brainKey } from '@inkeep/openknowledge-core/names';
+import type { BrainIdentity, BrainRef } from '@inkeep/openknowledge-core/names';
 import type { WindowTarget } from '@inkeep/openknowledge-core/shell-bridge';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { OkDesktopWindowKind } from '../../../shared/bridge-contract.ts';
@@ -12,7 +12,6 @@ import {
   localBrainRef,
 } from '../../landing/references.test-helper.ts';
 import { translateEnglish } from '../../menu-translator.ts';
-import type { AppLink } from '../../url-scheme.ts';
 import { createMoveWindows } from './move-windows.ts';
 
 class FakeWindow {
@@ -57,11 +56,8 @@ interface RigWindow {
 function moveRig() {
   const windows: RigWindow[] = [];
   const shown = new Map<AppWindowId, { brain: BrainRef; folder: string | null }>();
-  const folders = new Map<string, string>();
-  const recents: Array<{ brain: BrainIdentity }> = [];
   const landed: WindowTarget[] = [];
   const landedIn: { window: AppWindowId; target: WindowTarget }[] = [];
-  const routed: AppLink[] = [];
   const forgotten: BrainIdentity[] = [];
   const addWindow = (
     kind: OkDesktopWindowKind,
@@ -89,11 +85,8 @@ function moveRig() {
     windowByContents: (webContentsId) =>
       windows.find((entry) => entry.webContentsId === webContentsId),
     shownBrainFolder: (id) => shown.get(id) ?? null,
-    brainFolder: (brain) => folders.get(brainKey(brain)) ?? null,
-    recentBrains: () => recents,
     land: (target) => landed.push(target),
     landIn: (window, target) => landedIn.push({ window, target }),
-    routeLink: (link) => routed.push(link),
     forgetBrain: (brain) => forgotten.push(brain),
   });
 
@@ -102,11 +95,8 @@ function moveRig() {
     showMessageBox,
     showFirstWindow,
     addWindow,
-    folders,
-    recents,
     landed,
     landedIn,
-    routed,
     forgotten,
   };
 }
@@ -233,56 +223,40 @@ describe('the windows a move to the Cloud uses', () => {
     expect(stuck.window.isDestroyed()).toBe(true);
   });
 
-  it('reopens a local brain by its folder, the way a folder link does', async () => {
+  it('reopens a stopped device brain by ID outside its issuing window', async () => {
     const rig = moveRig();
-
-    await rig.moves.openLocalBrain('/work/notes');
-
-    expect(rig.routed).toEqual([{ kind: 'folder', folder: '/work/notes' }]);
-    expect(rig.landed).toEqual([]);
+    const source = localBrain(1);
+    await rig.moves.openLocalBrain(source.brainId);
+    expect(rig.landed).toEqual([{ kind: 'brain', brain: source, reopenAfterMove: true }]);
   });
 
-  it('recovers the original device brain when the issuing window now shows another brain', async () => {
+  it('reopens the original device brain in its own window', async () => {
     const rig = moveRig();
-    const origin = rig.addWindow('main', { brain: localBrainRef(2), folder: '/other' });
     const source = localBrain(1);
-
-    await rig.moves.openLocalBrain('/work/notes', {
-      windowId: origin.webContentsId,
-      brainId: source.brainId,
-    });
-
+    const origin = rig.addWindow('main', { brain: localBrainRef(1), folder: '/work/notes' });
+    await rig.moves.openLocalBrain(source.brainId, origin.webContentsId);
     expect(rig.landedIn).toEqual([
       { window: origin.id, target: { kind: 'brain', brain: source, reopenAfterMove: true } },
     ]);
   });
 
-  it('uses the original folder link when the issuing window has closed', async () => {
-    const rig = moveRig();
-    const origin = rig.addWindow('main');
-    origin.window.close();
+  it.each(['closed', 'replaced'])(
+    'reopens the original device brain by ID after the issuing window was %s',
+    async (kind) => {
+      const rig = moveRig();
+      const source = localBrain(1);
+      const origin = rig.addWindow('main', { brain: localBrainRef(2), folder: '/work/notes' });
+      if (kind === 'closed') origin.window.close();
+      await rig.moves.openLocalBrain(source.brainId, origin.webContentsId);
+      expect(rig.landedIn).toEqual([]);
+      expect(rig.landed).toEqual([{ kind: 'brain', brain: source, reopenAfterMove: true }]);
+    },
+  );
 
-    await rig.moves.openLocalBrain('/work/notes', {
-      windowId: origin.webContentsId,
-      brainId: localBrain(1).brainId,
-    });
-
-    expect(rig.routed).toEqual([{ kind: 'folder', folder: '/work/notes' }]);
-    expect(rig.landedIn).toEqual([]);
-  });
-
-  it('forgets the recent local brain whose folder moved, and keeps every other recent brain', () => {
+  it('forgets only the exact moved device brain', () => {
     const rig = moveRig();
     const moved = localBrain(1);
-    const sameNameElsewhere = localBrain(2);
-    const cloud = cloudBrain(1);
-    rig.folders.set(brainKey(moved), '/work/notes');
-    rig.folders.set(brainKey(sameNameElsewhere), '/archive/notes');
-    rig.folders.set(brainKey(cloud), '/work/notes');
-    rig.recents.push({ brain: cloud }, { brain: sameNameElsewhere }, { brain: moved });
-
-    rig.moves.forgetLocalRecent('/work/notes');
-
+    rig.moves.forgetLocalRecent(moved.brainId);
     expect(rig.forgotten).toEqual([moved]);
   });
 });

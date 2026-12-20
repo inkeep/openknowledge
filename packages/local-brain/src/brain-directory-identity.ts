@@ -41,6 +41,17 @@ function secondPart(identity: BrainDirectoryIdentity, platform: NodeJS.Platform)
   }
 }
 
+type FileId = Pick<BrainDirectoryIdentity, 'inode' | 'device'>;
+
+export function canShareFileId(
+  a: FileId,
+  b: FileId,
+  platform: NodeJS.Platform = process.platform,
+): boolean {
+  if (a.inode !== b.inode) return false;
+  return platform !== 'win32' || a.device === '0' || b.device === '0' || a.device === b.device;
+}
+
 interface DirectoryComparisonOptions {
   readonly recorded: BrainDirectoryIdentity;
   readonly current: BrainDirectoryIdentity;

@@ -448,11 +448,13 @@ test.each([
 );
 
 test('export after the server stopped captures offline edits and replays into a verified import', async () => {
-  await seedV1Comment(await startRuntime());
+  const active = await startRuntime();
+  await seedV1Comment(active);
   await stopRuntime();
   await writeFile(join(folder, 'note.md'), '# Note\n\nEdited while the app was closed.\n');
   await markBrainConverting(folder, {
     stateRoot,
+    localBrainId: active.project.projectId,
     projectUrl: 'https://openknowledge.ai/p/acme/handbook',
     cloudProjectId: 'cloud-1',
     attemptId: 'attempt-1',
@@ -554,6 +556,7 @@ test('documents ignored after they were imported, and a legacy skill added later
   );
   await markBrainConverting(folder, {
     stateRoot,
+    localBrainId: inventory.localProjectId,
     projectUrl: 'https://openknowledge.ai/p/acme/handbook',
     cloudProjectId: 'cloud-1',
     attemptId: 'attempt-1',
@@ -592,10 +595,11 @@ test("the move carries OpenKnowledge's own skill like any other and leaves out f
   await bundle.truncate(21 * 1024 * 1024);
   await bundle.close();
   await mkdir(join(folder, 'empty-dir'), { recursive: true });
-  await startRuntime();
+  const active = await startRuntime();
   await stopRuntime();
   await markBrainConverting(folder, {
     stateRoot,
+    localBrainId: active.project.projectId,
     projectUrl: 'https://openknowledge.ai/p/acme/handbook',
     cloudProjectId: 'cloud-1',
     attemptId: 'attempt-1',
@@ -677,6 +681,7 @@ test('export leaves old comment files untouched and refuses converted folders', 
   expect(await readFile(old, 'utf8')).toBe(oldBytes);
   const target = {
     stateRoot,
+    localBrainId: exported.localProjectId,
     projectUrl: 'https://openknowledge.ai/p/acme/handbook',
     cloudProjectId: 'cloud-1',
     attemptId: 'attempt-1',
@@ -1219,6 +1224,7 @@ test('a folder brain holding links and an imported skill moves its links, the sk
   await stopRuntime();
   await markBrainConverting(folder, {
     stateRoot,
+    localBrainId: active.project.projectId,
     projectUrl: 'https://openknowledge.ai/p/acme/handbook',
     cloudProjectId: 'cloud-1',
     attemptId: 'attempt-1',
@@ -1308,6 +1314,7 @@ test('a skill imported from a private git repository moves to Cloud with its rec
   await stopRuntime();
   await markBrainConverting(folder, {
     stateRoot,
+    localBrainId: active.project.projectId,
     projectUrl: 'https://openknowledge.ai/p/acme/handbook',
     cloudProjectId: 'cloud-1',
     attemptId: 'attempt-1',
@@ -1492,6 +1499,7 @@ test('a brain moved to Cloud with its history names a private git repository by 
   });
   await markBrainConverting(folder, {
     stateRoot,
+    localBrainId: brainId,
     projectUrl: 'https://openknowledge.ai/p/acme/handbook',
     cloudProjectId: 'cloud-1',
     attemptId: 'attempt-1',
@@ -1554,6 +1562,7 @@ test('a brain moved to Cloud without its history names a private git repository 
   await stopRuntime();
   await markBrainConverting(folder, {
     stateRoot,
+    localBrainId: active.project.projectId,
     projectUrl: 'https://openknowledge.ai/p/acme/handbook',
     cloudProjectId: 'cloud-1',
     attemptId: 'attempt-1',

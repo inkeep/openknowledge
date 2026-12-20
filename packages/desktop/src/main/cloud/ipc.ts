@@ -21,6 +21,7 @@ import type {
   CloudConvertAliasPreviewResult,
   CloudConvertPreview,
   CloudConvertReleaseResult,
+  CloudConvertResumeResult,
   CloudConvertStartInput,
   CloudConvertStartResult,
   CloudConvertStatus,
@@ -229,9 +230,9 @@ export interface CloudConvertController {
   ): Promise<CloudConvertAliasPreviewResult>;
   start(event: IpcMainInvokeEvent, input: CloudConvertStartInput): Promise<CloudConvertStartResult>;
   status(event: IpcMainInvokeEvent): CloudConvertStatus | null;
-  stop(event: IpcMainInvokeEvent): Promise<void>;
-  dismiss(event: IpcMainInvokeEvent): Promise<void>;
-  resume(event: IpcMainInvokeEvent): Promise<void>;
+  stop(event: IpcMainInvokeEvent, attemptId: string): Promise<void>;
+  dismiss(event: IpcMainInvokeEvent, attemptId: string): Promise<void>;
+  resume(event: IpcMainInvokeEvent, attemptId: string): Promise<CloudConvertResumeResult>;
   release(brainUrl: string): Promise<CloudConvertReleaseResult>;
 }
 
@@ -979,14 +980,18 @@ export function registerCloudIpc(runtime: CloudWindowLookup, deps: CloudIpcDeps)
           result: deps.convert ? deps.convert.status(event) : null,
         };
       case 'convert-stop':
-        await deps.convert?.stop(event);
+        await deps.convert?.stop(event, request.attemptId);
         return { kind: 'convert-stop' as const, result: null };
       case 'convert-dismiss':
-        await deps.convert?.dismiss(event);
+        await deps.convert?.dismiss(event, request.attemptId);
         return { kind: 'convert-dismiss' as const, result: null };
       case 'convert-resume':
-        await deps.convert?.resume(event);
-        return { kind: 'convert-resume' as const, result: null };
+        return {
+          kind: 'convert-resume' as const,
+          result: deps.convert
+            ? await deps.convert.resume(event, request.attemptId)
+            : { ok: false as const, reason: 'unavailable' as const },
+        };
       case 'convert-release':
         return {
           kind: 'convert-release' as const,

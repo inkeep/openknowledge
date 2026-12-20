@@ -700,6 +700,7 @@ describe('discoverLocalBrains', () => {
     } else if (condition === 'converting') {
       await markBrainConverting(contentRoot, {
         stateRoot,
+        localBrainId: id,
         projectUrl: 'https://example.test/acme/stale',
         cloudProjectId: 'cloud-stale',
         attemptId: 'move-stale',

@@ -34,7 +34,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/base-dialog';
-import { Field, FieldControl, FieldError, FieldLabel } from '@/components/ui/base-field';
+import {
+  Field,
+  FieldControl,
+  FieldDescription,
+  FieldError,
+  FieldLabel,
+} from '@/components/ui/base-field';
 import { Label } from '@/components/ui/base-label';
 import {
   Select,
@@ -55,7 +61,6 @@ import {
 } from '@/lib/cloud-convert';
 import { reportCloudConvertStatus } from '@/lib/cloud-convert-running';
 import type {
-  CloudConvertPlanLimitBilling,
   CloudConvertPreview,
   CloudConvertStartResult,
   CloudConvertStatus,
@@ -65,10 +70,11 @@ import { useDialogFocusReturn } from '@/lib/focus-return';
 import { thisComputerLabel } from '@/lib/platform-labels';
 import { desktopUpdateGuidance } from '@/lib/public-api-guidance';
 import { REASON_COPY } from '@/lib/reason-copy';
-import { AddToCloudProgress } from './AddToCloudProgress';
+import { AddToCloudProgress, CloudDestination } from './AddToCloudProgress';
 import { AddToCloudReview, branchProblemsBlock, convertNeedsBranches } from './AddToCloudReview';
 import { AddToCloudWaiting } from './AddToCloudWaiting';
 import {
+  cloudMoveProblem,
   PREVIEW_FAILURE_COPY,
   PROBLEM_COPY,
   planLimitRemedy,
@@ -80,9 +86,9 @@ import { forgetAddToCloudResume, noteAddToCloudResume } from './add-to-cloud-res
 import {
   type AddToCloudPreview,
   addToCloudStateLabel,
+  attemptToDismiss,
   canResume,
   canStart,
-  dismissesOnClose,
   IDLE_ADD_TO_CLOUD,
   isHandoffPending,
   isPreviewBusy,
@@ -114,22 +120,42 @@ type AddToCloudStep = SetupStep | 'progress';
 interface Destination {
   readonly workspaceId: string | null;
   readonly name: string;
-  readonly audience: BrainAudience;
+  readonly teamAudience: BrainAudience;
 }
 
-const EMPTY_DESTINATION: Destination = { workspaceId: null, name: '', audience: 'team' };
+const EMPTY_DESTINATION: Destination = { workspaceId: null, name: '', teamAudience: 'team' };
 
 const NO_PREVIEW_YET: AddToCloudPreview = { kind: 'loading', previous: null };
 
-function seedDestination(preview: CloudConvertReadyPreview, current: Destination): Destination {
-  const creatable = preview.workspaces.filter((workspace) => workspace.canCreate);
-  const keepWorkspace = creatable.some(
-    (workspace) => workspace.workspaceId === current.workspaceId,
+type DestinationWorkspace = CloudConvertReadyPreview['workspaces'][number];
+
+function pendingCreations(preview: CloudConvertReadyPreview | null, workspaceId: string | null) {
+  return (preview?.pendingCreations ?? []).filter((entry) => entry.workspaceId === workspaceId);
+}
+
+function canReceive(preview: CloudConvertReadyPreview, workspace: DestinationWorkspace): boolean {
+  return (
+    workspace.canCreate ||
+    (workspace.brainLimit !== undefined &&
+      pendingCreations(preview, workspace.workspaceId).length > 0)
   );
+}
+
+function initialDestination(preview: CloudConvertReadyPreview): Destination {
+  const workspace =
+    preview.workspaces.find((entry) => entry.canCreate) ??
+    preview.workspaces.find((entry) => canReceive(preview, entry));
+  const workspaceId = workspace?.workspaceId ?? null;
+  const name = preview.projectName;
+  const audience = workspace?.kind === 'team' ? 'team' : 'restricted';
+  const pending = workspace?.canCreate === false ? pendingCreations(preview, workspaceId) : [];
+  const original =
+    pending.find((entry) => entry.name === name.trim() && entry.audience === audience) ??
+    pending[0];
   return {
-    workspaceId: keepWorkspace ? current.workspaceId : (creatable[0]?.workspaceId ?? null),
-    name: current.name.trim() === '' ? preview.projectName : current.name,
-    audience: current.audience,
+    workspaceId,
+    name: original?.name ?? name,
+    teamAudience: workspace?.kind === 'team' && original ? original.audience : 'team',
   };
 }
 
@@ -187,6 +213,8 @@ export function AddToCloudDialog({
   const updateNoteId = `${idPrefix}-workspace-update`;
   const workspaceErrorId = `${idPrefix}-workspace-error`;
   const audienceTriggerId = `${idPrefix}-audience`;
+  const replayNoteId = `${idPrefix}-replay-note`;
+  const destinationErrorId = `${idPrefix}-destination-error`;
   const urlId = `${idPrefix}-url`;
   const blockersHeadingId = `${idPrefix}-blockers`;
   const branchProblemsId = `${idPrefix}-branch-problems`;
@@ -197,7 +225,8 @@ export function AddToCloudDialog({
   const closeErrorId = `${idPrefix}-close-error`;
 
   const [state, send] = useReducer(transitionAddToCloud, IDLE_ADD_TO_CLOUD);
-  const [destination, setDestination] = useState<Destination>(EMPTY_DESTINATION);
+  const [draft, setDraft] = useState<Destination | null>(null);
+  const destination = draft ?? EMPTY_DESTINATION;
   const [nameTouched, setNameTouched] = useState(false);
   const [destinationSubmitted, setDestinationSubmitted] = useState(false);
   const [reviewWhenChecked, setReviewWhenChecked] = useState(false);
@@ -221,7 +250,7 @@ export function AddToCloudDialog({
     if (open) {
       send({ kind: 'opened' });
       if (runFound !== null) send({ kind: 'run-found', status: runFound });
-      setDestination(EMPTY_DESTINATION);
+      setDraft(null);
       setNameTouched(false);
       setDestinationSubmitted(false);
       setReviewWhenChecked(false);
@@ -263,7 +292,7 @@ export function AddToCloudDialog({
       if (cancelled) return;
       if (result.ok) {
         send({ kind: 'preview-loaded', seq, preview: result });
-        setDestination((current) => seedDestination(result, current));
+        setDraft((current) => current ?? initialDestination(result));
         if (focusNameOnReadyRef.current) {
           focusNameOnReadyRef.current = false;
           requestAnimationFrame(() => nameInputRef.current?.focus());
@@ -319,14 +348,15 @@ export function AddToCloudDialog({
   const stopping = stop?.kind === 'stopping';
   const stopFailed = stop !== null && stop.kind !== 'stopping' && stop.failed;
   const resuming = run?.handoff.kind === 'resuming';
-  const resumeFailed = run?.handoff.kind === 'failed';
+  const resumeFailure = run?.handoff.kind === 'failed' ? run.handoff.reason : null;
   const canStop = status?.canStop === true;
   const closePending = closing === 'pending';
   const closeFailed = closing === 'failed';
 
   const preview = setup !== null ? previewOf(setup.preview) : null;
   const workspaces = preview?.workspaces ?? [];
-  const creatableWorkspaces = workspaces.filter((workspace) => workspace.canCreate);
+  const creatableWorkspaces =
+    preview === null ? [] : workspaces.filter((workspace) => canReceive(preview, workspace));
   const hasUnfamiliarWorkspace = workspaces.some((workspace) => workspace.kind === null);
   const needsWorkspaceUpdate = creatableWorkspaces.length === 0 && hasUnfamiliarWorkspace;
   const creationBlocked = creatableWorkspaces.length === 0 && !hasUnfamiliarWorkspace;
@@ -338,18 +368,20 @@ export function AddToCloudDialog({
       workspace.brainLimit === undefined,
   );
   const atBrainLimit = workspaces.some((workspace) => workspace.brainLimit !== undefined);
-  const brainLimitNote = (billing: CloudConvertPlanLimitBilling): string =>
-    `${t`This workspace has reached its plan's brain limit.`} ${planLimitRemedy(billing)}`;
+  const brainLimit = t`This workspace has reached its plan's brain limit.`;
+  const checkDestination = t`Go back to check the workspace, brain name and access.`;
+  const draftWorkspace = workspaces.find(
+    (workspace) => workspace.workspaceId === destination.workspaceId,
+  );
   const selectedWorkspace =
-    creatableWorkspaces.find((workspace) => workspace.workspaceId === destination.workspaceId) ??
-    null;
+    draftWorkspace && preview && canReceive(preview, draftWorkspace) ? draftWorkspace : null;
   const nameProblem = cloudBrainNameProblem(destination.name);
   const trimmedName = destination.name.trim();
   const showWorkspaceError =
     destinationSubmitted && selectedWorkspace === null && workspaces.length > 0;
   const showNameError = nameProblem !== null && (nameTouched || destinationSubmitted);
   const audience: BrainAudience =
-    selectedWorkspace?.kind === 'team' ? destination.audience : 'restricted';
+    draftWorkspace?.kind === 'team' ? destination.teamAudience : 'restricted';
   const lookupAlias: AliasLookup = async (input) => {
     try {
       const result = await bridge.cloud.convertAliasPreview(input);
@@ -363,15 +395,19 @@ export function AddToCloudDialog({
       return { ok: false, reason: 'failed' };
     }
   };
-  const pending = preview?.pendingCreations?.find(
-    (entry) =>
-      entry.workspaceId === selectedWorkspace?.workspaceId &&
-      entry.name === trimmedName &&
-      entry.audience === audience,
+  const originals = pendingCreations(preview, selectedWorkspace?.workspaceId ?? null);
+  const pending = originals.find(
+    (entry) => entry.name === trimmedName && entry.audience === audience,
   );
+  const replayRequired = selectedWorkspace?.canCreate === false && pending === undefined;
+  const destinationUnavailable = selectedWorkspace === null || replayRequired;
+  const destinationError =
+    draftWorkspace?.brainLimit !== undefined
+      ? `${brainLimit} ${checkDestination}`
+      : checkDestination;
   const aliasPreview = useBrainAliasPreview(
     lookupAlias,
-    open && preview !== null && selectedWorkspace !== null ? selectedWorkspace.workspaceId : null,
+    open && preview !== null && !destinationUnavailable ? selectedWorkspace.workspaceId : null,
     nameProblem === null ? trimmedName : '',
     pending?.alias ?? null,
     () => send({ kind: 'preview-requested', interactive: false }),
@@ -382,7 +418,7 @@ export function AddToCloudDialog({
       ? aliasPreview.preview.alias
       : null;
   const urlPrefix =
-    preview !== null && selectedWorkspace !== null
+    preview !== null && !destinationUnavailable
       ? `${new URL(preview.account.origin).host}/${selectedWorkspace.alias}/`
       : null;
   const branchProposal = preview?.branches ?? null;
@@ -404,9 +440,12 @@ export function AddToCloudDialog({
     status !== null && isConvertStageTerminal(status.stage) ? status.stage : null;
   const handoffPending = isHandoffPending(status);
   const cloudWindowFailed = status?.problem === 'cloud-open-failed';
-  const resumeFailedCopy = cloudWindowFailed
-    ? msg`Couldn't open the cloud brain. Try again.`
-    : PROBLEM_COPY.unexpected;
+  const resumeFailedCopy =
+    resumeFailure === 'busy'
+      ? msg`Wait for the other brain to finish moving, then try again.`
+      : cloudWindowFailed
+        ? msg`Couldn't open the cloud brain. Try again.`
+        : PROBLEM_COPY.unexpected;
 
   const focusAfterStep = (next: AddToCloudStep) => {
     requestAnimationFrame(() => {
@@ -459,12 +498,13 @@ export function AddToCloudDialog({
   };
 
   const closeDialog = async (leaveIfRefused = false) => {
-    if (dismissesOnClose(state)) {
+    const attemptId = attemptToDismiss(state);
+    if (attemptId !== null) {
       const timesLeft = timesLeftRef.current;
       let refused = false;
       setClosing('pending');
       try {
-        await bridge.cloud.convertDismiss();
+        await bridge.cloud.convertDismiss(attemptId);
       } catch (error) {
         console.warn('[AddToCloudDialog] convertDismiss failed:', error);
         refused = true;
@@ -501,6 +541,7 @@ export function AddToCloudDialog({
     }
     if (
       nameProblem !== null ||
+      replayRequired ||
       aliasPreview.preview.status === 'failed' ||
       aliasPreview.preview.status === 'forbidden'
     ) {
@@ -537,7 +578,7 @@ export function AddToCloudDialog({
   const startable =
     setup !== null &&
     canStart(setup) &&
-    selectedWorkspace !== null &&
+    !destinationUnavailable &&
     alias !== null &&
     !blocked &&
     !closePending;
@@ -587,13 +628,23 @@ export function AddToCloudDialog({
   const resumable = run !== null && canResume(run) && !closePending;
 
   const onResume = async () => {
-    if (!resumable) return;
+    if (!resumable || status === null) return;
     send({ kind: 'resume-chosen' });
     try {
-      await bridge.cloud.convertResume();
+      const result = await bridge.cloud.convertResume(status.attemptId);
+      if (!result.ok) {
+        if (result.reason === 'unavailable') {
+          const current = await bridge.cloud.convertStatus();
+          reportCloudConvertStatus(current);
+          send({ kind: 'resume-checked', attemptId: status.attemptId, status: current });
+          return;
+        }
+        send({ kind: 'resume-failed', reason: result.reason });
+        return;
+      }
     } catch (error) {
       console.warn('[AddToCloudDialog] convertResume failed:', error);
-      send({ kind: 'resume-failed' });
+      send({ kind: 'resume-failed', reason: 'unavailable' });
       return;
     }
     send({ kind: 'resume-sent' });
@@ -601,9 +652,10 @@ export function AddToCloudDialog({
   };
 
   const onConfirmStop = async () => {
+    if (!status?.canStop) return;
     send({ kind: 'stop-confirmed' });
     try {
-      await bridge.cloud.convertStop();
+      await bridge.cloud.convertStop(status.attemptId);
     } catch (error) {
       console.warn('[AddToCloudDialog] convertStop failed:', error);
       send({ kind: 'stop-failed' });
@@ -614,6 +666,13 @@ export function AddToCloudDialog({
 
   const waitingFilesAtReady =
     status?.stage === 'ready' ? cloudConvertWaitingFileCount(status.waiting) : 0;
+  const statusAnnouncement = (shown: CloudConvertStatus): string => {
+    const stage = t(STAGE_LABELS[shown.stage]);
+    if (shown.stage === 'stopped') return `${stage}. ${t`Your files are still on this computer.`}`;
+    return shown.stage === 'failed' || shown.stage === 'needs-attention'
+      ? `${stage}. ${cloudMoveProblem(shown, t)}`
+      : stage;
+  };
   const announcement =
     step === 'progress'
       ? status === null
@@ -623,9 +682,11 @@ export function AddToCloudDialog({
               one: '# file still needs attention.',
               other: '# files still need attention.',
             })}`
-          : t(STAGE_LABELS[status.stage])
+          : statusAnnouncement(status)
       : step === 'review'
-        ? t`Review what moves to the cloud`
+        ? destinationUnavailable
+          ? destinationError
+          : t`Review what moves to the cloud`
         : t`Choose the workspace this brain moves into`;
 
   const title =
@@ -658,7 +719,7 @@ export function AddToCloudDialog({
       t`It will appear in the workspace instead of under ${thisComputer}.`
     );
 
-  const reviewWorkspaceName = selectedWorkspace?.name ?? '';
+  const reviewWorkspaceName = draftWorkspace?.name ?? '';
   const reviewDescription =
     reviewWorkspaceName.length === 0 ? (
       t`Check what moves to the cloud before you start.`
@@ -683,35 +744,31 @@ export function AddToCloudDialog({
         ? reviewDescription
         : destinationDescription;
 
+  const previewMessage =
+    previewFailureKind !== null
+      ? t(PREVIEW_FAILURE_COPY[previewFailureKind])
+      : previewState.kind === 'signing-in'
+        ? t`Finish signing in using your browser.`
+        : previewState.kind === 'loading'
+          ? t`Checking this brain`
+          : null;
   const previewPanel =
-    preview !== null ? null : (
+    step !== 'destination' || preview !== null ? null : (
       <div
         className="flex items-start gap-3 rounded-md border border-border bg-muted/40 px-3 py-3 text-sm"
         data-testid="add-to-cloud-preview-state"
         data-state={previewState.kind}
       >
         {previewBusy ? <Spinner aria-hidden="true" role="presentation" className="mt-0.5" /> : null}
-        <p>
-          {previewState.kind === 'loading' ? (
-            <span>
-              <Trans>Checking this brain</Trans>
-            </span>
-          ) : previewState.kind === 'signing-in' ? (
-            <span>
-              <Trans>Finish signing in using your browser.</Trans>
-            </span>
-          ) : previewFailureKind !== null ? (
-            t(PREVIEW_FAILURE_COPY[previewFailureKind])
-          ) : null}
-        </p>
+        <p>{previewMessage}</p>
       </div>
     );
 
   useFailureToast(startError === null ? null : t(START_FAILURE_COPY[startError]));
   useFailureToast(stopFailed ? t`Couldn't stop setup. Try again.` : null);
-  useFailureToast(resumeFailed ? t(resumeFailedCopy) : null);
+  useFailureToast(resumeFailure !== null ? t(resumeFailedCopy) : null);
   const closeFailure = closeFailed
-    ? t`Couldn't reopen this brain on this computer. Close any other app or tool using it, then close this dialog again.`
+    ? t`Couldn't finish recovery. Check your connection and access to the original folder, then try closing again.`
     : null;
   useFailureToast(closeFailure);
   const startErrorBox =
@@ -734,10 +791,11 @@ export function AddToCloudDialog({
   const workspaceNote = (workspace: (typeof workspaces)[number]): string => {
     if (workspace.kind === null) return workspaceUpdateNote;
     if (workspace.readOnly) return t(REASON_COPY.workspace_read_only());
-    if (workspace.brainLimit !== undefined) return brainLimitNote(workspace.brainLimit.billing);
+    if (workspace.brainLimit !== undefined)
+      return `${brainLimit} ${planLimitRemedy(workspace.brainLimit.billing)}`;
     return t`You can't create brains in this workspace. Ask one of its admins for access.`;
   };
-  const targetName = selectedWorkspace?.name ?? '';
+  const targetName = draftWorkspace?.name ?? '';
   const audienceChoices = {
     team: {
       value: 'team',
@@ -748,6 +806,7 @@ export function AddToCloudDialog({
   } as const;
   const audienceItems = Object.values(audienceChoices);
   const selectedAudience = audienceChoices[audience];
+  const previousUrl = setup?.keptBrainUrl ?? null;
   const previewUrl = alias === null || urlPrefix === null ? null : urlPrefix + alias;
 
   const destinationBody =
@@ -772,7 +831,7 @@ export function AddToCloudDialog({
               }))}
               value={selectedWorkspace?.workspaceId ?? null}
               onValueChange={(next) => {
-                if (next !== null) setDestination((current) => ({ ...current, workspaceId: next }));
+                if (next !== null) setDraft({ ...destination, workspaceId: next });
               }}
             >
               <SelectTrigger
@@ -795,9 +854,9 @@ export function AddToCloudDialog({
                   <SelectItem
                     key={workspace.workspaceId}
                     value={workspace.workspaceId}
-                    disabled={!workspace.canCreate}
+                    disabled={!canReceive(preview, workspace)}
                     aria-describedby={
-                      workspace.canCreate
+                      canReceive(preview, workspace)
                         ? undefined
                         : `${idPrefix}-workspace-${workspace.workspaceId}-note`
                     }
@@ -805,7 +864,7 @@ export function AddToCloudDialog({
                   >
                     <span className="flex min-w-0 flex-col">
                       <span className="break-words">{workspace.name}</span>
-                      {workspace.canCreate ? null : (
+                      {canReceive(preview, workspace) ? null : (
                         <span
                           id={`${idPrefix}-workspace-${workspace.workspaceId}-note`}
                           className="text-1sm text-muted-foreground"
@@ -855,7 +914,7 @@ export function AddToCloudDialog({
             value={destination.name}
             onValueChange={(name) => {
               setNameTouched(true);
-              setDestination((current) => ({ ...current, name }));
+              setDraft({ ...destination, name });
             }}
             autoComplete="off"
             data-testid="add-to-cloud-name"
@@ -864,10 +923,32 @@ export function AddToCloudDialog({
             <FieldError match className={URL_LINE_HEIGHT} data-testid="add-to-cloud-name-error">
               {t(NAME_PROBLEM_COPY[nameProblem])}
             </FieldError>
+          ) : replayRequired ? (
+            <FieldDescription id={replayNoteId} role="status" className="text-foreground">
+              {brainLimit}{' '}
+              <Trans>To finish an earlier move, use its original name and access.</Trans>
+              {originals.map((entry) => (
+                <span
+                  key={`${entry.audience}:${entry.alias}:${entry.name}`}
+                  className="block wrap-anywhere"
+                >
+                  {renderEntityName(entry.name)} · {audienceChoices[entry.audience].label}
+                </span>
+              ))}
+              {selectedWorkspace.brainLimit !== undefined ? (
+                <span className="block">
+                  <Trans>
+                    To use different settings, start a new move when the workspace has room.
+                  </Trans>{' '}
+                  {planLimitRemedy(selectedWorkspace.brainLimit.billing)}
+                </span>
+              ) : null}
+            </FieldDescription>
           ) : urlPrefix !== null ? (
             <BrainUrlPreview
               id={urlId}
               testId="add-to-cloud-url"
+              proposed={previousUrl !== null}
               status={aliasPreview.preview.status}
               prefix={urlPrefix}
               alias={alias}
@@ -884,7 +965,9 @@ export function AddToCloudDialog({
             nameProblem !== null || urlPrefix === null
               ? null
               : previewUrl !== null
-                ? t`URL: ${previewUrl}`
+                ? previousUrl === null
+                  ? t`URL: ${previewUrl}`
+                  : t`Proposed URL: ${previewUrl}`
                 : aliasPreview.preview.status === 'unavailable'
                   ? t`This workspace is no longer available.`
                   : aliasPreview.preview.status === 'forbidden'
@@ -904,11 +987,14 @@ export function AddToCloudDialog({
               items={audienceItems}
               value={audience}
               onValueChange={(next) => {
-                if (next !== null)
-                  setDestination((current) => ({ ...current, audience: audienceOf(next) }));
+                if (next !== null) setDraft({ ...destination, teamAudience: audienceOf(next) });
               }}
             >
-              <SelectTrigger id={audienceTriggerId} data-testid="add-to-cloud-audience">
+              <SelectTrigger
+                id={audienceTriggerId}
+                aria-describedby={replayRequired && !showNameError ? replayNoteId : undefined}
+                data-testid="add-to-cloud-audience"
+              >
                 <SelectValue>
                   <span className="flex min-w-0 items-center gap-2">
                     <selectedAudience.icon aria-hidden="true" className="text-muted-foreground" />
@@ -937,7 +1023,8 @@ export function AddToCloudDialog({
     previewFailureKind === 'sign-in-required' ||
     previewFailureKind === 'sign-in-failed' ||
     previewFailureKind === 'account-deactivated';
-  const retryPreviewOffered = previewFailureKind === 'unavailable';
+  const retryPreviewOffered =
+    previewFailureKind === 'unavailable' || previewFailureKind === 'different-account';
 
   return (
     <Dialog open={open} onOpenChange={onDialogOpenChange}>
@@ -953,9 +1040,6 @@ export function AddToCloudDialog({
         finalFocus={() => focusReturn.restore()}
         data-testid="add-to-cloud-dialog"
       >
-        <span aria-live="polite" className="sr-only" data-testid="add-to-cloud-announcer">
-          {announcement}
-        </span>
         <DialogHeader>
           <DialogTitle ref={titleRef} tabIndex={-1} className="outline-none">
             {title}
@@ -964,6 +1048,13 @@ export function AddToCloudDialog({
         </DialogHeader>
 
         <DialogBody className="flex flex-col gap-4">
+          <div
+            aria-live="polite"
+            className={previewPanel === null ? 'sr-only' : undefined}
+            data-testid="add-to-cloud-announcer"
+          >
+            {previewPanel ?? announcement}
+          </div>
           {step === 'progress' ? (
             status === null ? (
               <div className="flex items-center gap-3 text-sm" data-testid="add-to-cloud-starting">
@@ -984,19 +1075,46 @@ export function AddToCloudDialog({
           ) : (
             <>
               {startErrorBox}
-              {previewPanel}
+              {step === 'destination' && previousUrl !== null ? (
+                <div className="text-sm">
+                  <CloudDestination brainUrl={previousUrl} kind="previous" />
+                </div>
+              ) : null}
               {step === 'destination' ? destinationBody : null}
               {step === 'review' && preview !== null ? (
-                <AddToCloudReview
-                  preview={preview}
-                  blockersHeadingId={blockersHeadingId}
-                  branchProblemsId={branchProblemsId}
-                  checking={previewBusy}
-                  onCheckAgain={checkAgain}
-                  waitingSection={
-                    <AddToCloudWaiting waiting={waiting} when="review" introId={waitingIntroId} />
-                  }
-                />
+                <>
+                  <dl className="flex flex-wrap gap-x-6 gap-y-1 text-sm wrap-anywhere">
+                    <div>
+                      <dt className="text-muted-foreground">
+                        <Trans>Brain name</Trans>
+                      </dt>
+                      <dd>{renderEntityName(trimmedName)}</dd>
+                    </div>
+                    {draftWorkspace?.kind === 'team' ? (
+                      <div>
+                        <dt className="text-muted-foreground">
+                          <Trans>Who has access</Trans>
+                        </dt>
+                        <dd>{selectedAudience.label}</dd>
+                      </div>
+                    ) : null}
+                  </dl>
+                  {destinationUnavailable ? (
+                    <p id={destinationErrorId} className="text-sm">
+                      {destinationError}
+                    </p>
+                  ) : null}
+                  <AddToCloudReview
+                    preview={preview}
+                    blockersHeadingId={blockersHeadingId}
+                    branchProblemsId={branchProblemsId}
+                    checking={previewBusy}
+                    onCheckAgain={checkAgain}
+                    waitingSection={
+                      <AddToCloudWaiting waiting={waiting} when="review" introId={waitingIntroId} />
+                    }
+                  />
+                </>
               ) : null}
             </>
           )}
@@ -1012,7 +1130,7 @@ export function AddToCloudDialog({
               </p>
             </DialogFailureMessage>
           ) : null}
-          {resumeFailed ? (
+          {resumeFailure !== null ? (
             <DialogFailureMessage>
               <p
                 id={resumeErrorId}
@@ -1104,12 +1222,14 @@ export function AddToCloudDialog({
                 onClick={() => void onStart()}
                 disabled={!startable}
                 aria-describedby={
-                  blockersDescriptionId ??
-                  (startError !== null
-                    ? startErrorId
-                    : waiting.length > 0
-                      ? waitingIntroId
-                      : undefined)
+                  destinationUnavailable
+                    ? destinationErrorId
+                    : (blockersDescriptionId ??
+                      (startError !== null
+                        ? startErrorId
+                        : waiting.length > 0
+                          ? waitingIntroId
+                          : undefined))
                 }
                 data-testid="add-to-cloud-start"
               >
@@ -1162,7 +1282,7 @@ export function AddToCloudDialog({
                   onClick={() => void onResume()}
                   disabled={!resumable}
                   focusableWhenDisabled
-                  aria-describedby={resumeFailed ? resumeErrorId : undefined}
+                  aria-describedby={resumeFailure !== null ? resumeErrorId : undefined}
                   aria-busy={resuming || undefined}
                   data-testid="add-to-cloud-resume"
                 >
@@ -1171,7 +1291,9 @@ export function AddToCloudDialog({
                     {cloudWindowFailed ? <Trans>Open cloud brain</Trans> : <Trans>Try again</Trans>}
                   </span>
                 </Button>
-              ) : terminalStage === 'needs-attention' || terminalStage === 'failed' ? (
+              ) : (terminalStage === 'needs-attention' || terminalStage === 'failed') &&
+                status?.problem !== 'folder-release-pending' &&
+                status?.problem !== 'journal-unreadable' ? (
                 <Button
                   type="button"
                   onClick={onRetry}
@@ -1209,8 +1331,7 @@ export function AddToCloudDialog({
             </AlertDialogTitle>
             <AlertDialogDescription>
               <Trans>
-                Anything already uploaded is removed from cloud before anyone can open it. This
-                brain stays a local brain on this computer.
+                Stopping won't delete the cloud brain. Your files stay on this computer.
               </Trans>
             </AlertDialogDescription>
           </AlertDialogHeader>

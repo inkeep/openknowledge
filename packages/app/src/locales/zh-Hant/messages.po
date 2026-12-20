@@ -2640,6 +2640,9 @@ msgstr "{fileName} 的外部變更不是有效的設定，因此保留了你的�
 msgid "An unexpected error occurred."
 msgstr "發生了非預期的錯誤。"
 
+msgid "An unused cloud brain can still hold its address and count toward your plan."
+msgstr "閒置的雲端大腦仍可能占用原本的網址和方案名額。"
+
 msgid "Anchor in this page"
 msgstr "這個頁面中的錨點"
 
@@ -2699,12 +2702,6 @@ msgstr "任何擁有 <0>{domain}</0> Google Workspace 帳戶的人，無需邀�
 
 msgid "Anyone with the link can view this page."
 msgstr "任何擁有連結的人都可以檢視此頁面。"
-
-msgid "Anything already uploaded is removed from cloud before anyone can open it. This brain stays a local brain on this computer."
-msgstr "已上傳的內容會在任何人能開啟之前從雲端移除。這個大腦仍是這部電腦上的本機大腦。"
-
-msgid "Anything already uploaded was removed from cloud. This brain stays a local brain on this computer."
-msgstr "已上傳的內容已從雲端移除。這個大腦仍是這部電腦上的本機大腦。"
 
 msgid "Anything you'd like to add? (optional)"
 msgstr "還有什麼想補充的嗎？（選填）"
@@ -3502,6 +3499,9 @@ msgstr "簽出此大腦同步的分支後，同步就會自動恢復。"
 msgid "Check spelling while typing"
 msgstr "輸入時檢查拼字"
 
+msgid "Check that the original folder is accessible at its original location. To open it as a local brain, restart OpenKnowledge and then use File > Open folder…"
+msgstr "請確認可以在原本的位置存取原始資料夾。若要將它以本機大腦開啟，請重新啟動 OpenKnowledge，然後使用「檔案 > 開啟資料夾」。"
+
 msgid "Check that you opened the complete link from the invitation email. If it still does not open, ask the person who invited you to send a new one."
 msgstr "請確認你開啟的是邀請郵件中的完整連結。如果仍無法開啟，請邀請你的人重新寄送一份。"
 
@@ -4287,6 +4287,9 @@ msgstr "複製頁面"
 msgid "Copy path"
 msgstr "複製路徑"
 
+msgid "Copy previous brain URL"
+msgstr "複製前一個大腦的 URL"
+
 msgid "Copy reference"
 msgstr "複製編號"
 
@@ -4683,6 +4686,9 @@ msgstr "找不到 {name} 的資料夾。"
 msgid "Couldn't finish installing {0} — see below."
 msgstr "無法完成 {0} 的安裝——詳見下方。"
 
+msgid "Couldn't finish recovery. Check your connection and access to the original folder, then try closing again."
+msgstr "無法完成復原。請檢查網路連線並確認可以存取原始資料夾，然後再試著關閉。"
+
 msgid "Couldn't finish uploading {name}"
 msgstr "無法完成 {name} 的上傳"
 
@@ -5016,9 +5022,6 @@ msgstr "無法重新開啟聊天。請關閉另一個聊天，或稍後再試。
 
 msgid "Couldn't reopen the chat. Your draft was kept. Try again."
 msgstr "無法重新開啟聊天。已為你保留草稿，請再試一次。"
-
-msgid "Couldn't reopen this brain on this computer. Close any other app or tool using it, then close this dialog again."
-msgstr "無法在這部電腦上重新開啟這個大腦。請關閉正在使用它的其他應用程式或工具，然後再次關閉此對話方塊。"
 
 msgid "Couldn't resend the invitation to {email}. If it was accepted, declined or canceled, it leaves the list. Otherwise, try again."
 msgstr "無法重新寄送邀請給 {email}。如果該邀請已被接受、拒絕或取消，它會從清單中消失。否則，請再試一次。"
@@ -7291,6 +7294,9 @@ msgstr "全域技能會留在這台電腦上：連線到雲端大腦的智慧代
 msgid "Go back"
 msgstr "返回"
 
+msgid "Go back to check the workspace, brain name and access."
+msgstr "請返回確認工作區、大腦名稱和存取權限。"
+
 msgid "Go to account"
 msgstr "前往帳號"
 
@@ -7609,9 +7615,6 @@ msgstr "如果持續發生，請使用你登入所用的電子郵件地址寄送
 
 msgid "If you close this, you can start folder sync later in the cloud brain's Folder sync settings."
 msgstr "關閉後，你可以稍後在該雲端大腦的「資料夾同步」設定中啟動資料夾同步。"
-
-msgid "If you close this, you can't try again from here. To start over, delete the cloud brain in this app, then open the folder and move it again."
-msgstr "關閉後，就無法在這裡再試一次。若要重新開始，請在此應用程式中刪除該雲端大腦，再開啟資料夾，重新將它移到雲端。"
 
 msgid "If you don't run them, the brain's skills still work without their hooks, and the brain's CLAUDE.md is not loaded. Your answer is saved for this brain on this computer and also covers files added later."
 msgstr "如果不執行它們，此大腦的技能仍可在沒有鉤子的情況下使用，且不會載入此大腦的 CLAUDE.md。你的回答會為這台電腦上的此大腦儲存，並同樣適用於之後新增的檔案。"
@@ -9941,9 +9944,6 @@ msgstr "所有人都將無法開啟 {0} 或其中的大腦。其訂閱將立即�
 msgid "Nobody can open {0} or its brains. This can't be undone."
 msgstr "所有人都將無法開啟 {0} 或其中的大腦。此操作無法復原。"
 
-msgid "Nobody can open the cloud brain until setup finishes."
-msgstr "設定完成前，任何人都無法開啟雲端大腦。"
-
 msgid "None"
 msgstr "無"
 
@@ -11544,6 +11544,9 @@ msgstr "無法使用預覽。"
 msgid "Preview unavailable. Source editing still works."
 msgstr "無法使用預覽。仍可編輯原始文件。"
 
+msgid "Previous cloud brain address: <0>{brainUrl}</0>"
+msgstr "前一個雲端大腦的位址：<0>{brainUrl}</0>"
+
 msgid "Previous image"
 msgstr "上一張圖片"
 
@@ -11594,6 +11597,12 @@ msgstr "屬性「{trimmed}」已存在"
 
 msgid "Property name"
 msgstr "屬性名稱"
+
+msgid "Proposed URL: {previewUrl}"
+msgstr "建議的 URL：{previewUrl}"
+
+msgid "Proposed URL: <0>{url}</0>"
+msgstr "建議的 URL：<0>{url}</0>"
 
 msgid "Publish"
 msgstr "發布"
@@ -13538,6 +13547,9 @@ msgstr "登出 {label}，目前的工作階段"
 msgid "Sign out before your writing reaches {brains}?"
 msgstr "要在你寫的內容到達 {brains} 之前登出嗎？"
 
+msgid "Sign out from the account menu at the bottom of the sidebar. Sign in with the account that started this move, then try again."
+msgstr "請從側邊欄底部的帳號選單登出，再用當初開始這次移動的帳號登入，然後重試。"
+
 msgid "Sign out now"
 msgstr "立即登出"
 
@@ -14173,6 +14185,9 @@ msgstr "已停止等你核准"
 msgid "Stopping"
 msgstr "正在停止"
 
+msgid "Stopping won't delete the cloud brain. Your files stay on this computer."
+msgstr "停止設定不會刪除雲端大腦。檔案會保留在這部電腦上。"
+
 msgid "Stopping…"
 msgstr "正在停止…"
 
@@ -14700,6 +14715,9 @@ msgstr "智慧代理的 OpenKnowledge 工具無法連接到伺服器。請讓智
 msgid "The agents you want to work with within the OpenKnowledge app."
 msgstr "你想在 OpenKnowledge 應用程式中一起工作的智慧代理。"
 
+msgid "The app couldn't confirm the move. Local editing may be paused. Check your connection and try again."
+msgstr "應用程式無法確認移動是否完成。本機編輯可能已暫停。請檢查網路連線後再試一次。"
+
 msgid "The app switches to the cloud brain automatically. There's nothing else to do."
 msgstr "應用程式會自動切換到雲端大腦，你不需要再做任何事。"
 
@@ -14766,11 +14784,14 @@ msgstr "雲端大腦已就緒，但資料夾同步無法啟動。請再試一次
 msgid "The cloud brain is ready, but its window couldn't open. Open it to finish setup."
 msgstr "雲端大腦已就緒，但無法開啟它的視窗。請開啟它以完成設定。"
 
+msgid "The cloud brain was deleted. Make sure the original folder is available, then choose Close to retry local setup."
+msgstr "雲端大腦已刪除。請確認原本的資料夾可供使用，然後選擇「關閉」以重試本機設定。"
+
 msgid "The cloud can't store this kind of file"
 msgstr "雲端無法儲存這類檔案"
 
-msgid "The cloud copy didn't match this brain, so nobody can open it. Nothing changed on this computer. Try again."
-msgstr "雲端副本與這個大腦不一致，因此任何人都無法開啟。這部電腦上沒有任何變更。請再試一次。"
+msgid "The cloud copy didn't match this brain. Nothing changed on this computer. Try again."
+msgstr "雲端副本與這個大腦不一致。這部電腦上沒有任何變更。請再試一次。"
 
 msgid "The cloud copy has conflict markers; fix it in the cloud editor"
 msgstr "雲端副本帶有衝突標記；請在雲端編輯器中修復"
@@ -16696,6 +16717,9 @@ msgstr "待辦"
 msgid "To do."
 msgstr "待辦。"
 
+msgid "To finish an earlier move, use its original name and access."
+msgstr "若要完成先前的移動，請使用原本的名稱和存取權限。"
+
 msgid "To help trace bugs, OpenKnowledge keeps a 30-minute recording of how it runs in this browser. It's sent only if you add it to a bug report, or as a short health note if a tab crashes."
 msgstr "為了協助追蹤問題，OpenKnowledge 會在此瀏覽器中保留一段 30 分鐘的執行紀錄。只有在你將其加入問題回報時才會傳送；分頁當機時也可能傳送一則簡短的狀態說明。"
 
@@ -16723,9 +16747,6 @@ msgstr "若要騰出空間，請刪除此工作區中的內容，或在工作區
 msgid "To make room, delete content in this workspace, or a workspace owner can upgrade the plan from the workspace Billing settings."
 msgstr "若要騰出空間，請刪除此工作區中的內容，或由工作區擁有者在工作區的帳單設定中升級方案。"
 
-msgid "To open it as a local brain, restart OpenKnowledge and then use File > Open folder…"
-msgstr "若要將它以本機大腦開啟，請重新啟動 OpenKnowledge，然後使用「檔案 > 開啟資料夾」。"
-
 msgid "To raise these limits, <0>talk to sales</0>"
 msgstr "如要提高這些上限，請<0>聯絡業務團隊</0>"
 
@@ -16746,6 +16767,9 @@ msgstr "若要同步該檔案，請將連結替換為其指向檔案的副本。
 
 msgid "To sync this folder, you need edit access to this brain."
 msgstr "你必須有這個大腦的編輯權限，才能同步這個資料夾。"
+
+msgid "To use different settings, start a new move when the workspace has room."
+msgstr "若要使用其他設定，請在工作區有空位時重新開始移動。"
 
 msgid "Today"
 msgstr "今天"
@@ -16939,6 +16963,9 @@ msgstr "試試一段提示"
 
 msgid "Try again"
 msgstr "再試一次"
+
+msgid "Try again before closing this window. You won't be able to reconnect this folder here after you close it."
+msgstr "請在關閉此視窗前再試一次。關閉後，你將無法在這裡重新連接此資料夾。"
 
 msgid "Try again later."
 msgstr "請稍後再試。"
@@ -17694,6 +17721,9 @@ msgstr "視覺化編輯器表格選取範圍"
 
 msgid "Wait a moment, then add the file again."
 msgstr "請稍候，然後重新加入該檔案。"
+
+msgid "Wait for the other brain to finish moving, then try again."
+msgstr "請等另一個大腦移動完畢後再試。"
 
 msgid "Wait for uploads"
 msgstr "等待上傳"
@@ -18565,6 +18595,9 @@ msgstr "你的變更未儲存。請稍後再試。"
 msgid "Your choice: {pendingLabel}"
 msgstr "你的選擇：{pendingLabel}"
 
+msgid "Your cloud brain is ready. Try again to finish setup on this computer."
+msgstr "雲端大腦已就緒。請再試一次以完成這部電腦上的設定。"
+
 msgid "Your cloud sign-in expired or changed to a different account. Try again and sign in with the same account."
 msgstr "你的雲端登入已過期，或已切換為其他帳號。請再試一次，並使用同一個帳號登入。"
 
@@ -18636,6 +18669,9 @@ msgstr "你的檔案沒有變更。「重新檢查」會先查看雲端，只有
 
 msgid "Your file is unchanged. Compare it with the cloud copy before you decide what to keep."
 msgstr "你的檔案沒有變更。請先與雲端副本比較，再決定要保留哪一份。"
+
+msgid "Your files are still on this computer."
+msgstr "檔案仍在這部電腦上。"
 
 msgid "Your files here haven't changed. Download the cloud copy into a new, empty folder, then copy over any changes that are missing."
 msgstr "此處的檔案沒有變更。請將雲端副本下載到一個新的空資料夾，然後把缺少的變更複製過去。"

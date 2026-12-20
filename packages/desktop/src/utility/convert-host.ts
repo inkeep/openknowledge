@@ -125,6 +125,7 @@ async function inventory(
     });
     return {
       ...inventorySummary(result),
+      localBrainId: result.localProjectId,
       waiting: result.waiting,
       settings: result.settings,
     };
@@ -133,10 +134,15 @@ async function inventory(
     ...namedLocation(brain),
     ...nativeOnly(context),
   });
-  return { ...inventorySummary(result), waiting: [], settings: result.settings };
+  return {
+    ...inventorySummary(result),
+    localBrainId: result.localBrainId,
+    waiting: [],
+    settings: result.settings,
+  };
 }
 
-type InventorySummary = Omit<ConvertInventory, 'settings' | 'waiting'>;
+type InventorySummary = Omit<ConvertInventory, 'settings' | 'waiting' | 'localBrainId'>;
 
 function inventorySummary(result: InventorySummary): InventorySummary {
   return {
@@ -203,16 +209,20 @@ async function exportFromSource(
   context: ConvertHostContext,
   request: Extract<ConvertHostRequest, { kind: 'export' }>,
 ): Promise<ExportedBrain> {
-  const { project: brain } = request;
+  const { project: brain, localBrainId, attemptId, cloudProjectId } = request;
+  const conversionOwner = { localBrainId, attemptId, cloudProjectId };
   if (brain.kind === 'folder') {
     const exported = await context.modules.local.exportLocalBrainForCloud({
       contentDir: folderOf(brain),
       projectDir: brain.projectDir,
+      conversionOwner,
       ownerLocalIds: request.ownerLocalIds,
       include: request.include,
       maxFileBytes: request.maxFileBytes,
       ...binding(context),
     });
+    if (exported.localProjectId !== request.localBrainId)
+      throw new Error('The local brain changed during export');
     return {
       manifest: exported.manifest,
       batches: exported.batches,
@@ -231,10 +241,13 @@ async function exportFromSource(
   }
   const exported = await context.modules.named.exportNamedBrainForCloud({
     ...namedLocation(brain),
+    conversionOwner,
     ownerLocalIds: request.ownerLocalIds,
     include: request.include,
     ...nativeOnly(context),
   });
+  if (exported.localBrainId !== request.localBrainId)
+    throw new Error('The local brain changed during export');
   return {
     manifest: exported.manifest,
     batches: exported.batches,
@@ -337,30 +350,40 @@ async function seed(
   request: Extract<ConvertHostRequest, { kind: 'seed' }>,
 ): Promise<ConvertHostResults['seed']> {
   const parsed = JSON.parse(await readFile(request.seedFile, 'utf8')) as SeedFile;
-  const result = await context.modules.daemon.seedImportedBinding({
-    stateDir: request.stateDir,
-    workspaceId: request.workspaceId,
-    folder: request.folder,
-    attemptId: request.attemptId,
-    documents: parsed.documents.map((document) => ({
-      relPath: document.relPath,
-      documentPath: document.documentPath,
-      replicaUpdate: fromBase64(document.replicaUpdate),
-      baseBytes: fromBase64(document.baseBytes),
-      ...(document.hold === undefined ? {} : { hold: document.hold }),
-      ...(document.deletedOnDisk === true ? { deletedOnDisk: true } : {}),
-    })),
-    assets: request.assets.map((asset) => ({
-      relPath: asset.relPath,
-      sha256: asset.sha256,
-      byteLength: asset.byteLength,
-      ...(asset.assetId === null ? {} : { assetId: asset.assetId }),
-    })),
-    links: parsed.links,
-    stranded: parsed.stranded,
-    localOnly: request.localOnly,
-    keptAttachments: request.keptAttachments,
-  });
+  const result = await context.modules.local.withConvertedFolder(
+    request.folder,
+    {
+      ...binding(context),
+      localBrainId: request.localBrainId,
+      cloudProjectId: request.cloudProjectId,
+      attemptId: request.attemptId,
+    },
+    () =>
+      context.modules.daemon.seedImportedBinding({
+        stateDir: request.stateDir,
+        workspaceId: request.workspaceId,
+        folder: request.folder,
+        attemptId: request.attemptId,
+        documents: parsed.documents.map((document) => ({
+          relPath: document.relPath,
+          documentPath: document.documentPath,
+          replicaUpdate: fromBase64(document.replicaUpdate),
+          baseBytes: fromBase64(document.baseBytes),
+          ...(document.hold === undefined ? {} : { hold: document.hold }),
+          ...(document.deletedOnDisk === true ? { deletedOnDisk: true } : {}),
+        })),
+        assets: request.assets.map((asset) => ({
+          relPath: asset.relPath,
+          sha256: asset.sha256,
+          byteLength: asset.byteLength,
+          ...(asset.assetId === null ? {} : { assetId: asset.assetId }),
+        })),
+        links: parsed.links,
+        stranded: parsed.stranded,
+        localOnly: request.localOnly,
+        keptAttachments: request.keptAttachments,
+      }),
+  );
   const protectedPaths = new Set(result.stranded);
   const held = new Set(result.documents.held);
   return {
@@ -402,6 +425,7 @@ export async function handleConvertHostRequest(
     }
     case 'mark': {
       const target = {
+        localBrainId: request.localBrainId,
         projectUrl: request.projectUrl,
         cloudProjectId: request.cloudProjectId,
         attemptId: request.attemptId,
@@ -422,36 +446,35 @@ export async function handleConvertHostRequest(
       return null;
     }
     case 'clear': {
-      const { project: brain } = request;
+      const { project: brain, localBrainId, attemptId, cloudProjectId } = request;
+      const owner = { localBrainId, attemptId, cloudProjectId };
       if (brain.kind === 'folder')
-        await local.clearBrainConversion(folderOf(brain), binding(context));
-      else {
-        const location = namedLocation(brain);
-        await named.clearNamedBrainConversion(location.name, {
-          brainsRoot: location.brainsRoot,
-        });
-      }
-      return null;
+        return local.clearBrainConversion(folderOf(brain), { ...binding(context), ...owner });
+      const location = namedLocation(brain);
+      return named.clearNamedBrainConversion(location.name, {
+        brainsRoot: location.brainsRoot,
+        ...owner,
+      });
     }
     case 'read-conversion': {
       const { project: brain } = request;
       const conversion =
         brain.kind === 'folder'
-          ? await local.readBrainConversion(
-              folderOf(brain),
-              context.stateRoot === undefined ? {} : { stateRoot: context.stateRoot },
-            )
-          : await named.readNamedBrainConversion(namedLocation(brain).name, {
+          ? await local.readBrainConversion(folderOf(brain), binding(context))
+          : await named.readNamedBrainConversionStatus(namedLocation(brain).name, {
               brainsRoot: namedLocation(brain).brainsRoot,
             });
-      return conversion === null
-        ? null
-        : {
-            state: conversion.state,
-            projectUrl: conversion.projectUrl,
-            cloudProjectId: conversion.cloudProjectId,
-            attemptId: conversion.attemptId,
-          };
+      if (conversion === null) return null;
+      const localBrainId =
+        'localProjectId' in conversion ? conversion.localProjectId : conversion.localBrainId;
+      if (localBrainId === null) return null;
+      return {
+        localBrainId,
+        state: conversion.state,
+        projectUrl: conversion.projectUrl,
+        cloudProjectId: conversion.cloudProjectId,
+        attemptId: conversion.attemptId,
+      };
     }
     case 'export':
       return exportBrain(context, request);

@@ -89,18 +89,22 @@ export type ConvertAttemptEvent =
       readonly stopped: boolean;
       readonly handoff: ConvertExportSummary | null;
     }
+  | {
+      readonly kind: 'recovery-pending';
+      readonly problem: 'local-mark-pending' | 'move-unconfirmed' | 'sign-in-required';
+      readonly message: string;
+    }
   | { readonly kind: 'cleaned-up' }
   | { readonly kind: 'resumed' }
   | { readonly kind: 'handoff-released' };
 
-export function startConvertAttempt(local: ConvertLocalHold): ConvertAttemptState {
-  return { kind: 'running', stage: 'preparing', stop: 'none', holds: { local, cloud: 'none' } };
-}
-
-export function inheritedLocalHold(previous: ConvertAttemptState | null): ConvertLocalHold {
-  if (previous === null) return 'serving';
-  const { local } = previous.holds;
-  return local === 'stopped' || local === 'moving' ? 'stopped' : 'serving';
+export function startConvertAttempt(): ConvertAttemptState {
+  return {
+    kind: 'running',
+    stage: 'preparing',
+    stop: 'none',
+    holds: { local: 'serving', cloud: 'none' },
+  };
 }
 
 export function isConvertAttemptActive(state: ConvertAttemptState): boolean {
@@ -155,6 +159,22 @@ function moveCloud(
   return state.holds.cloud === from ? withHolds(state, { ...state.holds, cloud: to }) : state;
 }
 
+function restoreLocal(state: ConvertAttemptState): ConvertAttemptState {
+  const { local, cloud } = state.holds;
+  if (local !== 'moving' && local !== 'moved') return state;
+  switch (state.kind) {
+    case 'running':
+    case 'cleaning-up':
+      return moveLocal(state, 'moving', 'stopped');
+    case 'stopped':
+    case 'failed':
+      return { ...state, holds: { local: 'stopped', cloud } };
+    case 'needs-attention':
+    case 'ready':
+      return { kind: 'stopped', holds: { local: 'stopped', cloud } };
+  }
+}
+
 function isSealed(holds: ConvertHolds): holds is SealedHolds {
   return holds.cloud === 'sealed';
 }
@@ -178,7 +198,7 @@ export function transitionConvertAttempt(
     case 'local-marked-moving':
       return moveLocal(state, 'stopped', 'moving');
     case 'local-restored':
-      return moveLocal(state, 'moving', 'stopped');
+      return restoreLocal(state);
     case 'local-moved':
       return state.kind === 'running' && isSealed(state.holds)
         ? moveLocal(state, 'moving', 'moved')
@@ -221,6 +241,22 @@ export function transitionConvertAttempt(
             : { kind: 'failed', outcome: event.outcome },
         holds,
       };
+    }
+    case 'recovery-pending': {
+      if (state.kind !== 'cleaning-up') return state;
+      const outcome: ConvertOutcome = {
+        problem: event.problem,
+        message: event.message,
+        planLimit: null,
+      };
+      return event.problem === 'local-mark-pending'
+        ? {
+            kind: 'needs-attention',
+            outcome,
+            handoff: { kind: 'none' },
+            holds: { ...state.holds, cloud: 'sealed' },
+          }
+        : { kind: 'failed', holds: state.holds, outcome };
     }
     case 'cleaned-up':
       if (state.kind !== 'cleaning-up') return state;

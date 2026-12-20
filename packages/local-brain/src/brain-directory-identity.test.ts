@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest';
 import {
   type BrainDirectoryIdentity,
+  canShareFileId,
   compareBrainDirectories,
   compareRecordedDirectory,
 } from './brain-directory-identity.ts';
@@ -32,6 +33,17 @@ test('Windows distinguishes file ids within a volume and equal file ids on diffe
   expect(compare({ device: '0' })).toBe('cannot-tell');
   expect(compare({ path: 'W:\\notes' }, { device: '0' })).toBe('cannot-tell');
   expect(compare({ inode: '281474976710695' }, { device: '0' })).toBe('cannot-tell');
+  const moved = { ...recorded, path: 'W:\\notes' };
+  expect(compareRecordedDirectory({ recorded, current: moved, platform: 'win32' })).toBe(
+    'full-match',
+  );
+  expect(
+    compareRecordedDirectory({
+      recorded,
+      current: { ...moved, device: '1823172104' },
+      platform: 'win32',
+    }),
+  ).toBe('different');
 });
 
 test('macOS compares volume UUIDs and uses the recorded place only when the record lacks a UUID', () => {
@@ -111,4 +123,14 @@ test('Linux distinguishes a remade directory from an inconclusive file id or cre
   expect(compare({}, { inode: '231', birth: later }, false)).toBe('cannot-tell');
   expect(compare({ birth: null }, {})).toBe('same');
   expect(compare({ birth: null }, { path: '/mnt/moved' })).toBe('cannot-tell');
+});
+
+test('only known Windows volume serials distinguish equal file IDs without a database', () => {
+  const held = { inode: '15', device: '246' };
+  const other = { inode: '15', device: '123' };
+  expect(canShareFileId(held, other, 'win32')).toBe(false);
+  expect(canShareFileId(held, { ...other, device: '0' }, 'win32')).toBe(true);
+  expect(canShareFileId({ ...held, device: '0' }, other, 'win32')).toBe(true);
+  expect(canShareFileId(held, other, 'darwin')).toBe(true);
+  expect(canShareFileId(held, other, 'linux')).toBe(true);
 });

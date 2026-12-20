@@ -1,7 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import {
+  closeSync,
   existsSync,
+  fsyncSync,
   mkdirSync,
+  openSync,
   readFileSync,
   realpathSync,
   renameSync,
@@ -10,7 +13,7 @@ import {
 } from 'node:fs';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { brainLockDir } from '@inkeep/openknowledge-core/brain-discovery';
 import { accountTokenOrThrow } from '@inkeep/openknowledge-core/cloud-auth';
 import type {
@@ -48,7 +51,7 @@ export interface DesktopConvertInput {
   readonly showRecoveredBrain: CloudConvertCoordinatorDeps['showRecoveredBrain'];
   readonly openCloudBrain: (
     brainUrl: string,
-    movingWebContentsId: number,
+    movingWebContentsId: number | undefined,
   ) => Promise<CloudOpenResult>;
   readonly bindingTarget: (
     brainUrl: string,
@@ -69,10 +72,10 @@ export interface DesktopConvertInput {
   readonly branchProposal?: (folder: string) => Promise<CloudFolderBranchProposal | null>;
   readonly closeWindow: (webContentsId: number) => Promise<void>;
   readonly openLocalBrain: (
-    brainPath: string,
-    origin?: Pick<ConvertWindowBrain, 'windowId' | 'brainId'>,
+    brainId: ConvertWindowBrain['brainId'],
+    originWindowId?: number,
   ) => Promise<void>;
-  readonly forgetLocalRecent: (brainPath: string) => void;
+  readonly forgetLocalRecent: CloudConvertCoordinatorDeps['forgetLocalRecent'];
   readonly userDataDir: string;
   readonly forkHost: () => ConvertHostProcess;
 }
@@ -88,8 +91,15 @@ function readTextOrNull(path: string): string | null {
 function writeAtomically(path: string, contents: string): void {
   mkdirSync(join(path, '..'), { recursive: true });
   const temporary = `${path}.${process.pid}.${randomUUID()}.tmp`;
-  writeFileSync(temporary, contents, { mode: 0o600 });
+  writeFileSync(temporary, contents, { mode: 0o600, flush: true });
   renameSync(temporary, path);
+  if (process.platform === 'win32') return;
+  const directory = openSync(dirname(path), 'r');
+  try {
+    fsyncSync(directory);
+  } finally {
+    closeSync(directory);
+  }
 }
 
 export function createFileConversionJournal(path: string): ConversionJournal {
@@ -186,7 +196,10 @@ export function createDesktopConvertCoordinator(
     closeWindow: input.closeWindow,
     reopenLocalBrain: async (source, recipient) => {
       if (recipient === 'origin') knownWindows.delete(source.windowId);
-      await input.openLocalBrain(source.projectPath, recipient === 'origin' ? source : undefined);
+      await input.openLocalBrain(
+        source.brainId,
+        recipient === 'origin' ? source.windowId : undefined,
+      );
     },
     forgetLocalRecent: input.forgetLocalRecent,
     journal: createFileConversionJournal(journalPath),

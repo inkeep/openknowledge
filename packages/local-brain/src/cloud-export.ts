@@ -49,12 +49,14 @@ import {
   type WaitingRow,
   waitingPages,
 } from './cloud-waiting.ts';
+import type { BrainConversionOwner } from './conversion.ts';
 import { identifyRoot } from './inventory.ts';
 import { readBrainLocator } from './locator.ts';
 import { openLocalBrainRuntime } from './runtime.ts';
 import { brainDatabasePath, folderStateRoot } from './state-root.ts';
 
 export interface ExportLocalBrainOptions extends NativeBindingChoice {
+  readonly conversionOwner?: BrainConversionOwner;
   readonly contentDir: string;
   readonly projectDir: string;
   readonly stateRoot?: string;
@@ -216,6 +218,7 @@ export async function exportLocalBrainForCloud(
       ? { nativeBindingRoot: options.nativeBindingRoot }
       : {}),
     allowConverting: true,
+    ...(options.conversionOwner ? { conversionOwner: options.conversionOwner } : {}),
     holdDocument: (docId) => held.has(docId),
     holdUnreadableDocuments: true,
     resident: async () => undefined,

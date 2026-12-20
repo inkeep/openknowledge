@@ -3,7 +3,11 @@ import { dirname } from 'node:path';
 import { cloudStateDirectoryMode } from '@inkeep/openknowledge-core/constants/openknowledge-user-home';
 import { tracedMkdir, tracedRename, tracedRm, tracedWriteFile } from '@inkeep/openknowledge-server';
 
-export async function writeJsonAtomically(path: string, value: object): Promise<void> {
+export async function writeJsonAtomically(
+  path: string,
+  value: object,
+  beforePublish?: () => Promise<void>,
+): Promise<void> {
   await tracedMkdir(dirname(path), {
     recursive: true,
     mode: cloudStateDirectoryMode(dirname(path)),
@@ -15,6 +19,7 @@ export async function writeJsonAtomically(path: string, value: object): Promise<
     flush: true,
   });
   try {
+    await beforePublish?.();
     await tracedRename(temporary, path);
   } finally {
     await tracedRm(temporary, { force: true });

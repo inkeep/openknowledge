@@ -6,6 +6,7 @@ import { Trans, useLingui } from '@lingui/react/macro';
 import { useIsMutating, useMutation, useQuery } from '@tanstack/react-query';
 import { TriangleAlert } from 'lucide-react';
 import { useId, useState, useSyncExternalStore } from 'react';
+import { PROBLEM_COPY } from '@/components/cloud/add-to-cloud-copy';
 import { Confirmation } from '@/components/confirmation/confirmation';
 import { renderEntityName } from '@/components/entity-name';
 import { Button } from '@/components/ui/base-button';
@@ -235,7 +236,7 @@ function sentences(first: string, second: string | null): string {
   return second === null ? first : `${first} ${second}`;
 }
 
-type MovedFolderRelease = 'none' | 'freed' | 'pending';
+type MovedFolderRelease = 'none' | 'freed' | 'pending' | 'journal-unreadable';
 
 type SyncAfterFailure = 'back-on' | 'not-started' | 'still-off';
 
@@ -359,7 +360,7 @@ function BrainDeletionDialog({
       const answer = await target.bridge.cloud.convertRelease({ projectUrl: target.projectUrl });
       if (answer.ok) return answer.folder === null ? 'none' : 'freed';
       console.warn('[BrainDeletionDialog] convertRelease did not finish:', answer.message);
-      return 'pending';
+      return answer.reason === 'journal-unreadable' ? answer.reason : 'pending';
     } catch (error) {
       console.warn('[BrainDeletionDialog] convertRelease failed:', error);
       return 'none';
@@ -479,26 +480,33 @@ function BrainDeletionDialog({
       if (outcome.kind === 'folder-refused' || outcome.kind === 'failed') return;
       const { folder, release } = outcome;
       const partial = folder === 'not-moved' || folder === 'unknown';
-      const restart =
-        release === 'pending' && folder !== 'trashed'
-          ? t`To open it as a local brain, restart OpenKnowledge and then use File > Open folder…`
-          : null;
+      const guidance =
+        release === 'journal-unreadable'
+          ? t(PROBLEM_COPY['journal-unreadable'])
+          : release === 'pending' && folder !== 'trashed'
+            ? t`Check that the original folder is accessible at its original location. To open it as a local brain, restart OpenKnowledge and then use File > Open folder…`
+            : null;
       const message =
         outcome.kind === 'gone'
           ? sentences(t`This brain is no longer available.`, goneFolder(folder, release))
           : deletedMessage(folder, release);
-      const tone = partial ? 'warning' : outcome.kind === 'gone' ? 'info' : 'success';
+      const tone =
+        partial || release === 'journal-unreadable'
+          ? 'warning'
+          : outcome.kind === 'gone'
+            ? 'info'
+            : 'success';
       toast.show({
         title:
-          restart === null ? (
+          guidance === null ? (
             message
           ) : (
             <>
-              {message} {restart}
+              {message} {guidance}
             </>
           ),
         tone,
-        lifetime: partial || restart !== null ? { kind: 'until-closed' } : undefined,
+        lifetime: partial || guidance !== null ? { kind: 'until-closed' } : undefined,
       });
       deleted();
     },

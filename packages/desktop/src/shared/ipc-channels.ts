@@ -42,6 +42,7 @@ import type {
   CloudConvertAliasPreviewResult,
   CloudConvertPreview,
   CloudConvertReleaseResult,
+  CloudConvertResumeResult,
   CloudConvertStartInput,
   CloudConvertStartResult,
   CloudConvertStatus,
@@ -164,6 +165,7 @@ export type {
   CloudConvertAliasPreviewResult,
   CloudConvertPreview,
   CloudConvertReleaseResult,
+  CloudConvertResumeResult,
   CloudConvertStartInput,
   CloudConvertStartResult,
   CloudConvertStatus,
@@ -313,9 +315,9 @@ export type CloudDispatchRequest =
   | { readonly kind: 'convert-alias-preview'; readonly input: CloudConvertAliasPreviewInput }
   | { readonly kind: 'convert-start'; readonly input: CloudConvertStartInput }
   | { readonly kind: 'convert-status' }
-  | { readonly kind: 'convert-stop' }
-  | { readonly kind: 'convert-dismiss' }
-  | { readonly kind: 'convert-resume' }
+  | { readonly kind: 'convert-stop'; readonly attemptId: string }
+  | { readonly kind: 'convert-dismiss'; readonly attemptId: string }
+  | { readonly kind: 'convert-resume'; readonly attemptId: string }
   | { readonly kind: 'convert-release'; readonly brainUrl: string };
 
 export type CloudAssetWriteSource =
@@ -413,7 +415,7 @@ export type CloudDispatchResult =
   | { readonly kind: 'convert-status'; readonly result: CloudConvertStatus | null }
   | { readonly kind: 'convert-stop'; readonly result: null }
   | { readonly kind: 'convert-dismiss'; readonly result: null }
-  | { readonly kind: 'convert-resume'; readonly result: null }
+  | { readonly kind: 'convert-resume'; readonly result: CloudConvertResumeResult }
   | { readonly kind: 'convert-release'; readonly result: CloudConvertReleaseResult };
 
 export type { OkSlidesOpenResult, SlidevOpenFailureReason };

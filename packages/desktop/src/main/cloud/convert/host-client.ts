@@ -119,11 +119,12 @@ export function createConvertHostClient(options: {
         });
       });
     },
-    dispose(): void {
+    dispose(mode = 'shutdown'): void {
       const previous = lifecycle;
       if (previous.kind === 'closed') return;
       close({ kind: 'disposed' });
       if (previous.kind === 'idle') return;
+      if (mode === 'terminate' && previous.child.kill()) return;
       try {
         previous.child.postMessage({ type: 'shutdown' });
       } catch {

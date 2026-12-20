@@ -158,7 +158,9 @@ export function createCloudImportClient(options: CloudImportClientOptions): Clou
   return {
     async register(importId, manifest) {
       const body = await call('register', { importId }, json({ manifest }));
-      const owner = body?.ownerPrincipalId;
+      if (body?.id !== importId || body.status !== 'importing')
+        invalidResponse('Unexpected import registration');
+      const owner = body.ownerPrincipalId;
       if (typeof owner !== 'string' || owner.length === 0)
         invalidResponse('Missing ownerPrincipalId');
       return { nextBatchNumber: nextBatchNumber(body), ownerPrincipalId: owner };
@@ -192,12 +194,16 @@ export function createCloudImportClient(options: CloudImportClientOptions): Clou
     },
     async seal(importId, expectedDigest) {
       const body = await call('seal', { importId }, json({ expectedDigest }));
-      const receipt = body?.receipt;
+      if (body?.id !== importId || body.status !== 'sealed')
+        invalidResponse('Unexpected sealed import');
+      const receipt = body.receipt;
       if (typeof receipt !== 'object' || receipt === null) invalidResponse('Missing receipt');
       return { receipt: receipt as ConvertReceipt, assetRecords: sealedAssetRecords(body) };
     },
     async cancel(importId) {
-      await call('cancel', { importId }, {});
+      const body = await call('cancel', { importId }, {});
+      if (body?.id !== importId || body.status !== 'canceled')
+        invalidResponse('Unexpected canceled import');
     },
   };
 }

@@ -26,7 +26,7 @@ import {
 } from './brain-directory-identity.ts';
 import { probeCaseInsensitiveTmp } from './case-insensitive-tmp.test-helper.ts';
 import { markBrainConverted, markBrainConverting, readBrainConversion } from './conversion.ts';
-import { conversionRecordPath } from './conversion-read.ts';
+import { brainConversionRecordPath } from './conversion-read.ts';
 import {
   backfillLocalBrainMetadata,
   checkLocalBrainFolder,
@@ -280,14 +280,15 @@ describe('lookupFolderOwner', () => {
 
   test('a folder whose brain records only an unfinished move, with a brain ID this version does not accept, answers the earlier-version refusal naming its brain records', async () => {
     const halfMoved = await folderWithNote('half-moved');
-    await importedBrain(halfMoved);
+    const id = await importedBrain(halfMoved);
     await markBrainConverting(halfMoved, {
+      localBrainId: id,
       stateRoot,
       projectUrl: cloudBrainAddress(),
       cloudProjectId: randomUUID(),
       attemptId: randomUUID(),
     });
-    const moveRecord = conversionRecordPath(stateRoot, halfMoved);
+    const moveRecord = brainConversionRecordPath(stateRoot, id);
     const recordedMove = JSON.parse(await readFile(moveRecord, 'utf8')) as Record<string, unknown>;
     await writeFile(
       moveRecord,
@@ -310,14 +311,17 @@ describe('lookupFolderOwner', () => {
     'a folder with a completed move and no database for %j answers where the brain moved',
     async (brainId) => {
       const moved = await folderWithNote('moved-earlier');
-      await importedBrain(moved);
+      const id = await importedBrain(moved);
       const brainUrl = cloudBrainAddress();
-      await markBrainConverted(moved, {
+      const move = {
+        localBrainId: id,
         stateRoot,
         projectUrl: brainUrl,
         cloudProjectId: randomUUID(),
         attemptId: randomUUID(),
-      });
+      };
+      await markBrainConverting(moved, move);
+      await markBrainConverted(moved, move);
       await rm(join(stateRoot, 'converted'), { recursive: true, force: true });
       await nameBrainInRecords(moved, brainId);
 
@@ -493,12 +497,15 @@ describe('lookupFolderOwner', () => {
     const moved = await folderWithNote('moved');
     const brainId = await importedBrain(moved);
     const brainUrl = cloudBrainAddress();
-    await markBrainConverted(moved, {
+    const move = {
+      localBrainId: brainId,
       stateRoot,
       projectUrl: brainUrl,
       cloudProjectId: randomUUID(),
       attemptId: randomUUID(),
-    });
+    };
+    await markBrainConverting(moved, move);
+    await markBrainConverted(moved, move);
     expect(await readBrainConversion(moved, { stateRoot })).toEqual(
       expect.objectContaining({ state: 'converted', localProjectId: brainId }),
     );
@@ -792,12 +799,15 @@ async function brainIn(name: string): Promise<Brain> {
 async function movedToCloud(name: string): Promise<{ brain: Brain; projectUrl: string }> {
   const brain = await brainIn(name);
   const brainUrl = cloudBrainAddress();
-  await markBrainConverted(brain.folder, {
+  const move = {
+    localBrainId: brain.projectId,
     stateRoot,
     projectUrl: brainUrl,
     cloudProjectId: randomUUID(),
     attemptId: randomUUID(),
-  });
+  };
+  await markBrainConverting(brain.folder, move);
+  await markBrainConverted(brain.folder, move);
   return { brain, projectUrl: brainUrl };
 }
 

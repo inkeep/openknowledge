@@ -2640,6 +2640,9 @@ msgstr "{fileName} 的外部更改不是有效的设置，因此保留了你的�
 msgid "An unexpected error occurred."
 msgstr "发生了意外错误。"
 
+msgid "An unused cloud brain can still hold its address and count toward your plan."
+msgstr "闲置的云端大脑仍可能占用原地址和套餐名额。"
+
 msgid "Anchor in this page"
 msgstr "本页中的锚点"
 
@@ -2699,12 +2702,6 @@ msgstr "任何拥有 <0>{domain}</0> 的 Google Workspace 账号的人，无需�
 
 msgid "Anyone with the link can view this page."
 msgstr "任何拥有链接的人都可以查看此页面。"
-
-msgid "Anything already uploaded is removed from cloud before anyone can open it. This brain stays a local brain on this computer."
-msgstr "已上传的内容会在任何人能打开之前从云端移除。此大脑仍是这台电脑上的本地大脑。"
-
-msgid "Anything already uploaded was removed from cloud. This brain stays a local brain on this computer."
-msgstr "已上传的内容已从云端移除。此大脑仍是这台电脑上的本地大脑。"
 
 msgid "Anything you'd like to add? (optional)"
 msgstr "还有什么想补充的吗？（可选）"
@@ -3502,6 +3499,9 @@ msgstr "检出此大脑同步的分支后，同步会自动恢复。"
 msgid "Check spelling while typing"
 msgstr "输入时检查拼写"
 
+msgid "Check that the original folder is accessible at its original location. To open it as a local brain, restart OpenKnowledge and then use File > Open folder…"
+msgstr "请确认可以在原位置访问原文件夹。要将它作为本地大脑打开，请重新启动 OpenKnowledge，然后使用“文件 > 打开文件夹”。"
+
 msgid "Check that you opened the complete link from the invitation email. If it still does not open, ask the person who invited you to send a new one."
 msgstr "请确认你打开的是邀请邮件中的完整链接。如果仍无法打开，请让邀请你的人重新发送一份。"
 
@@ -4287,6 +4287,9 @@ msgstr "复制页面"
 msgid "Copy path"
 msgstr "复制路径"
 
+msgid "Copy previous brain URL"
+msgstr "复制上一个大脑的 URL"
+
 msgid "Copy reference"
 msgstr "复制编号"
 
@@ -4683,6 +4686,9 @@ msgstr "找不到 {name} 的文件夹。"
 msgid "Couldn't finish installing {0} — see below."
 msgstr "无法完成 {0} 的安装——详见下方。"
 
+msgid "Couldn't finish recovery. Check your connection and access to the original folder, then try closing again."
+msgstr "未能完成恢复。请检查网络连接并确认可以访问原文件夹，然后再次尝试关闭。"
+
 msgid "Couldn't finish uploading {name}"
 msgstr "未能完成 {name} 的上传"
 
@@ -5016,9 +5022,6 @@ msgstr "无法重新打开聊天。请关闭其他聊天或稍后重试。"
 
 msgid "Couldn't reopen the chat. Your draft was kept. Try again."
 msgstr "无法重新打开聊天。草稿已保留，请重试。"
-
-msgid "Couldn't reopen this brain on this computer. Close any other app or tool using it, then close this dialog again."
-msgstr "无法在此电脑上重新打开这个大脑。请关闭正在使用它的其他应用或工具，然后再次关闭此对话框。"
 
 msgid "Couldn't resend the invitation to {email}. If it was accepted, declined or canceled, it leaves the list. Otherwise, try again."
 msgstr "无法重新发送邀请给 {email}。如果该邀请已被接受、拒绝或取消，它会从列表中消失。否则，请重试。"
@@ -7291,6 +7294,9 @@ msgstr "全局技能保留在这台电脑上：连接到云端大脑的智能体
 msgid "Go back"
 msgstr "返回"
 
+msgid "Go back to check the workspace, brain name and access."
+msgstr "返回并检查工作区、大脑名称和访问权限。"
+
 msgid "Go to account"
 msgstr "前往账户"
 
@@ -7609,9 +7615,6 @@ msgstr "如果一直出现这种情况，请使用你登录所用的电子邮件
 
 msgid "If you close this, you can start folder sync later in the cloud brain's Folder sync settings."
 msgstr "关闭后，你可以稍后在该云端大脑的“文件夹同步”设置中启动文件夹同步。"
-
-msgid "If you close this, you can't try again from here. To start over, delete the cloud brain in this app, then open the folder and move it again."
-msgstr "关闭后，将无法在此处重试。如需重新开始，请在此应用中删除该云端大脑，然后打开文件夹，再次将其移到云端。"
 
 msgid "If you don't run them, the brain's skills still work without their hooks, and the brain's CLAUDE.md is not loaded. Your answer is saved for this brain on this computer and also covers files added later."
 msgstr "如果不运行它们，此大脑的技能仍可在没有钩子的情况下使用，且不会加载此大脑的 CLAUDE.md。你的回答会为这台电脑上的此大脑保存，并同样适用于之后添加的文件。"
@@ -9941,9 +9944,6 @@ msgstr "任何人都无法打开 {0} 或其大脑。其订阅将立即取消，�
 msgid "Nobody can open {0} or its brains. This can't be undone."
 msgstr "任何人都无法打开 {0} 或其大脑。此操作无法撤销。"
 
-msgid "Nobody can open the cloud brain until setup finishes."
-msgstr "设置完成前，任何人都无法打开云端大脑。"
-
 msgid "None"
 msgstr "无"
 
@@ -11544,6 +11544,9 @@ msgstr "预览不可用。"
 msgid "Preview unavailable. Source editing still works."
 msgstr "预览不可用。仍可编辑源文档。"
 
+msgid "Previous cloud brain address: <0>{brainUrl}</0>"
+msgstr "上一个云端大脑的地址：<0>{brainUrl}</0>"
+
 msgid "Previous image"
 msgstr "上一张图片"
 
@@ -11594,6 +11597,12 @@ msgstr "属性 \"{trimmed}\" 已存在"
 
 msgid "Property name"
 msgstr "属性名"
+
+msgid "Proposed URL: {previewUrl}"
+msgstr "建议的 URL：{previewUrl}"
+
+msgid "Proposed URL: <0>{url}</0>"
+msgstr "建议的 URL：<0>{url}</0>"
 
 msgid "Publish"
 msgstr "发布"
@@ -13538,6 +13547,9 @@ msgstr "退出 {label} 的登录，当前会话"
 msgid "Sign out before your writing reaches {brains}?"
 msgstr "要在你写的内容到达 {brains} 之前退出登录吗？"
 
+msgid "Sign out from the account menu at the bottom of the sidebar. Sign in with the account that started this move, then try again."
+msgstr "请在侧边栏底部的账号菜单中退出登录。使用发起此次移动的账号登录，然后重试。"
+
 msgid "Sign out now"
 msgstr "立即退出登录"
 
@@ -14173,6 +14185,9 @@ msgstr "已停止等待你的批准"
 msgid "Stopping"
 msgstr "正在停止"
 
+msgid "Stopping won't delete the cloud brain. Your files stay on this computer."
+msgstr "停止设置不会删除云端大脑。文件会保留在这台电脑上。"
+
 msgid "Stopping…"
 msgstr "正在停止…"
 
@@ -14700,6 +14715,9 @@ msgstr "智能体的 OpenKnowledge 工具无法连接到服务器。请让智能
 msgid "The agents you want to work with within the OpenKnowledge app."
 msgstr "你希望在 OpenKnowledge 应用中协作的智能体。"
 
+msgid "The app couldn't confirm the move. Local editing may be paused. Check your connection and try again."
+msgstr "应用无法确认移动是否完成。本地编辑可能已暂停。请检查网络连接后重试。"
+
 msgid "The app switches to the cloud brain automatically. There's nothing else to do."
 msgstr "应用会自动切换到云端大脑，你无需再做任何操作。"
 
@@ -14766,11 +14784,14 @@ msgstr "云端大脑已就绪，但文件夹同步无法启动。请重试。"
 msgid "The cloud brain is ready, but its window couldn't open. Open it to finish setup."
 msgstr "云端大脑已就绪，但无法打开它的窗口。请打开它以完成设置。"
 
+msgid "The cloud brain was deleted. Make sure the original folder is available, then choose Close to retry local setup."
+msgstr "云端大脑已删除。请确保原文件夹可用，然后选择“关闭”以重试本地设置。"
+
 msgid "The cloud can't store this kind of file"
 msgstr "云端无法存储此类文件"
 
-msgid "The cloud copy didn't match this brain, so nobody can open it. Nothing changed on this computer. Try again."
-msgstr "云端副本与此大脑不一致，因此任何人都无法打开它。这台电脑上没有任何更改。请重试。"
+msgid "The cloud copy didn't match this brain. Nothing changed on this computer. Try again."
+msgstr "云端副本与此大脑不一致。这台电脑上没有任何更改。请重试。"
 
 msgid "The cloud copy has conflict markers; fix it in the cloud editor"
 msgstr "云端副本带有冲突标记；请在云端编辑器中修复"
@@ -16696,6 +16717,9 @@ msgstr "待办"
 msgid "To do."
 msgstr "待办。"
 
+msgid "To finish an earlier move, use its original name and access."
+msgstr "要完成之前的移动，请使用原来的名称和访问权限。"
+
 msgid "To help trace bugs, OpenKnowledge keeps a 30-minute recording of how it runs in this browser. It's sent only if you add it to a bug report, or as a short health note if a tab crashes."
 msgstr "为了帮助追踪问题，OpenKnowledge 会在此浏览器中保留一段 30 分钟的运行记录。只有在你将其添加到问题报告中时才会发送；标签页崩溃时也可能发送一条简短的状态说明。"
 
@@ -16723,9 +16747,6 @@ msgstr "若要腾出空间，请删除此工作区中的内容，或在工作区
 msgid "To make room, delete content in this workspace, or a workspace owner can upgrade the plan from the workspace Billing settings."
 msgstr "若要腾出空间，请删除此工作区中的内容，或由工作区所有者在工作区的账单设置中升级方案。"
 
-msgid "To open it as a local brain, restart OpenKnowledge and then use File > Open folder…"
-msgstr "要将它作为本地大脑打开，请重新启动 OpenKnowledge，然后使用“文件 > 打开文件夹”。"
-
 msgid "To raise these limits, <0>talk to sales</0>"
 msgstr "如需提高这些上限，请<0>联系销售</0>"
 
@@ -16746,6 +16767,9 @@ msgstr "要同步该文件，请将链接替换为其指向文件的副本。"
 
 msgid "To sync this folder, you need edit access to this brain."
 msgstr "要同步此文件夹，你需要拥有此大脑的编辑权限。"
+
+msgid "To use different settings, start a new move when the workspace has room."
+msgstr "如需使用其他设置，请在工作区有空余名额时重新发起移动。"
 
 msgid "Today"
 msgstr "今天"
@@ -16939,6 +16963,9 @@ msgstr "试试一段提示词"
 
 msgid "Try again"
 msgstr "重试"
+
+msgid "Try again before closing this window. You won't be able to reconnect this folder here after you close it."
+msgstr "请在关闭此窗口前重试。关闭后，你将无法在这里重新连接此文件夹。"
 
 msgid "Try again later."
 msgstr "请稍后再试。"
@@ -17694,6 +17721,9 @@ msgstr "可视化编辑器表格选区"
 
 msgid "Wait a moment, then add the file again."
 msgstr "请稍候，然后重新添加该文件。"
+
+msgid "Wait for the other brain to finish moving, then try again."
+msgstr "请等待另一个大脑移动完成后再试。"
 
 msgid "Wait for uploads"
 msgstr "等待上传"
@@ -18565,6 +18595,9 @@ msgstr "你的更改未保存。请稍后重试。"
 msgid "Your choice: {pendingLabel}"
 msgstr "你的选择：{pendingLabel}"
 
+msgid "Your cloud brain is ready. Try again to finish setup on this computer."
+msgstr "云端大脑已就绪。请重试以完成这台电脑上的设置。"
+
 msgid "Your cloud sign-in expired or changed to a different account. Try again and sign in with the same account."
 msgstr "你的云端登录已过期，或已切换为其他账户。请重试，并使用同一个账户登录。"
 
@@ -18636,6 +18669,9 @@ msgstr "你的文件没有变化。“重新检查”会先查看云端，只有
 
 msgid "Your file is unchanged. Compare it with the cloud copy before you decide what to keep."
 msgstr "你的文件没有变化。请先与云端副本比较，再决定保留哪一份。"
+
+msgid "Your files are still on this computer."
+msgstr "文件仍在这台电脑上。"
 
 msgid "Your files here haven't changed. Download the cloud copy into a new, empty folder, then copy over any changes that are missing."
 msgstr "此处的文件没有变化。请将云端副本下载到一个新的空文件夹，然后把缺少的更改复制过去。"

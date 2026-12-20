@@ -2188,6 +2188,7 @@ export type CloudConvertPreview =
         | 'sign-in-required'
         | 'sign-in-failed'
         | 'account-deactivated'
+        | 'different-account'
         | 'unavailable'
         | 'held-by-open'
         | 'journal-unreadable'
@@ -2208,6 +2209,9 @@ export type CloudConvertStage =
   | 'failed';
 
 export type CloudConvertProblem =
+  | 'move-unconfirmed'
+  | 'local-mark-pending'
+  | 'folder-release-pending'
   | 'brain-action-permission'
   | 'brain-action-superseded'
   | 'brain-action-stale'
@@ -2283,9 +2287,17 @@ export type CloudConvertStartResult =
       readonly message?: string;
     };
 
+export type CloudConvertResumeResult =
+  | { readonly ok: true }
+  | { readonly ok: false; readonly reason: 'busy' | 'unavailable' };
+
 export type CloudConvertReleaseResult =
   | { readonly ok: true; readonly folder: string | null }
-  | { readonly ok: false; readonly reason: 'unavailable'; readonly message?: string };
+  | {
+      readonly ok: false;
+      readonly reason: 'unavailable' | 'journal-unreadable';
+      readonly message?: string;
+    };
 
 export const CLOUD_FOLDER_BIND_ADVICE = [
   'choose-folder',
@@ -3812,9 +3824,9 @@ export interface OkDesktopBridge {
     ): Promise<CloudConvertAliasPreviewResult>;
     convertStart(input: CloudConvertStartInput): Promise<CloudConvertStartResult>;
     convertStatus(): Promise<CloudConvertStatus | null>;
-    convertStop(): Promise<void>;
-    convertDismiss(): Promise<void>;
-    convertResume(): Promise<void>;
+    convertStop(attemptId: string): Promise<void>;
+    convertDismiss(attemptId: string): Promise<void>;
+    convertResume(attemptId: string): Promise<CloudConvertResumeResult>;
     convertRelease(input: { projectUrl: string }): Promise<CloudConvertReleaseResult>;
   };
 

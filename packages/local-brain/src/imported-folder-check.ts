@@ -7,8 +7,9 @@ import type { BrainDirectoryComparison } from './brain-directory-identity.ts';
 import { brainRootFor, canonical } from './brain-root.ts';
 import {
   type BrainConversionStatus,
-  conversionStatusSync,
+  brainConversionStatusSync,
   isConversionOf,
+  UnreadableCloudMoveError,
 } from './conversion-read.ts';
 import type { RootStat } from './inventory.ts';
 import {
@@ -151,10 +152,15 @@ export function observeImportedFolder({
 }: ImportedFolderQuestion): ImportedFolderObservation {
   let conversion: BrainConversionStatus | null;
   try {
-    conversion = conversionStatusSync(binding.rootPath, stateRoot, ceiling);
+    conversion = brainConversionStatusSync(binding.rootPath, stateRoot, ceiling, brainId);
   } catch (error) {
     if (error instanceof NewerBrainLocatorError)
       return { kind: 'newer-release', message: error.message };
+    if (error instanceof UnreadableCloudMoveError)
+      return {
+        kind: 'active',
+        folder: { kind: 'unreadable', detail: error.message, newerRelease: false },
+      };
     throw error;
   }
   if (conversion && isConversionOf(conversion, brainId)) return { kind: 'converted', conversion };

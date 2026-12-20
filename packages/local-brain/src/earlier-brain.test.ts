@@ -18,7 +18,7 @@ import { isResourceId } from '@inkeep/openknowledge-core/resource-ids';
 import { LOCATOR_VERSION_CEILING } from '@inkeep/openknowledge-core/server';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { BrainConvertedError, markBrainConverted, markBrainConverting } from './conversion.ts';
-import { conversionRecordPath, recordsDirectory } from './conversion-read.ts';
+import { brainConversionRecordPath, recordsDirectory } from './conversion-read.ts';
 import { EarlierBrainError, earlierBrainRefusal } from './earlier-brain.ts';
 import { identifyRoot } from './inventory.ts';
 import {
@@ -232,15 +232,18 @@ test('a brain record whose brain ID does not validate and that is damaged elsewh
 
 test('a folder whose brain file records a move to the Cloud keeps saying where the brain moved when the brain ID no longer validates, and names nothing to delete', async () => {
   await writeFile(join(folder, 'note.md'), '# Note\n');
-  await open();
+  const brain = await open();
   await closeAll();
   const projectUrl = 'https://cloud.example.com/brains/field-notes';
-  await markBrainConverted(folder, {
+  const move = {
+    localBrainId: brain.projectId,
     stateRoot,
     projectUrl,
     cloudProjectId: 'cloud-brain-1',
     attemptId: 'attempt-1',
-  });
+  };
+  await markBrainConverting(folder, move);
+  await markBrainConverted(folder, move);
   await rm(recordsDirectory(stateRoot), { recursive: true, force: true });
   const { locator, mapping } = await brainRecords();
   await nameBrain(locator, UNSAFE_BRAIN_ID);
@@ -258,15 +261,16 @@ test('a folder whose brain file records a move to the Cloud keeps saying where t
 
 test('a folder whose brain records only an unfinished move is refused as a brain from an earlier version, naming its brain records, and deleting them adds the folder again as a new brain, since no app can finish or stop that move', async () => {
   await writeFile(join(folder, 'note.md'), '# Note\n');
-  await open();
+  const brain = await open();
   await closeAll();
   await markBrainConverting(folder, {
+    localBrainId: brain.projectId,
     stateRoot,
     projectUrl: 'https://cloud.example.com/brains/half-moved',
     cloudProjectId: 'cloud-brain-2',
     attemptId: 'attempt-2',
   });
-  const moveRecord = conversionRecordPath(stateRoot, folder);
+  const moveRecord = brainConversionRecordPath(stateRoot, brain.projectId);
   const recordedMove = JSON.parse(await readFile(moveRecord, 'utf8')) as Record<string, unknown>;
   await writeFile(moveRecord, JSON.stringify({ ...recordedMove, localProjectId: UNSAFE_BRAIN_ID }));
   const { locator, mapping } = await brainRecords();

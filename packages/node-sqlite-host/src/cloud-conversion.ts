@@ -1,7 +1,11 @@
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { CLOUD_INTAKE_MAX_ASSET_BYTES, carryLocalPrincipalId } from '@inkeep/openknowledge-core';
+import {
+  CLOUD_INTAKE_MAX_ASSET_BYTES,
+  carryLocalPrincipalId,
+  currentCloudBrainUrl,
+} from '@inkeep/openknowledge-core';
 import type {
   CloudConvertBlocker,
   CloudConvertInclude,
@@ -10,10 +14,14 @@ import type {
   CloudConvertStaysLocalItem,
 } from '@inkeep/openknowledge-core/desktop-bridge';
 import {
+  type BrainConversionOwner,
+  type BrainConversionRelease,
+  type BrainConversionReleaseOwner,
   type CloudConversionSettings,
   chosenBrainSettings,
   liveDocuments as liveCloudDocuments,
   NO_CLOUD_EXCLUSIONS,
+  ownsBrainConversion,
   pathSample,
   planCloudImport,
   preflightDocuments,
@@ -21,8 +29,9 @@ import {
   type ReplayedDocument,
   staysLocalItem,
   tooLargeFilesItem,
+  withBrainConversionLock,
 } from '@inkeep/openknowledge-local-brain';
-import { isProcessAlive, readServerLock } from '@inkeep/openknowledge-server';
+import { getLogger, isProcessAlive, readServerLock } from '@inkeep/openknowledge-server';
 import { assetContentTypeForPath } from '@inkeep/openknowledge-server/asset-serving';
 import {
   type BrainImportBatch,
@@ -47,8 +56,9 @@ import {
   NamedBrainConversionSchema,
   type NamedBrainConversionTarget,
   NamedBrainConvertedError,
+  namedBrainsRoot,
   readMetadata,
-  readNamedBrainConversion,
+  readNamedBrainFiles,
 } from './named-brain-metadata.ts';
 import { type NativeBindingOptions, nativeBindingFor } from './native-binding.ts';
 
@@ -208,13 +218,29 @@ function assertNotServed(brain: NamedBrain): void {
     throw new Error(`SQLite brain '${brain.name}' is still being served (pid ${lock.pid})`);
 }
 
+interface NamedCloudExportOptions extends NamedCloudBrainOptions {
+  readonly ownerLocalIds: readonly string[];
+  readonly include: CloudConvertInclude;
+  readonly conversionOwner?: BrainConversionOwner;
+}
+
 export async function exportNamedBrainForCloud(
-  options: NamedCloudBrainOptions & {
-    readonly ownerLocalIds: readonly string[];
-    readonly include: CloudConvertInclude;
-  },
+  options: NamedCloudExportOptions,
 ): Promise<NamedCloudExport> {
-  const brain = await openNamedBrain(options.name, { ...options, allowConverting: true });
+  const { name, conversionOwner } = options;
+  if (!conversionOwner)
+    return exportNamedBrain(
+      await openNamedBrain(name, { ...options, allowConverting: true }),
+      options,
+    );
+  return withNamedHold(name, { ...options, ...conversionOwner }, async ({ brain, current }) => {
+    if (current?.state !== 'converting')
+      throw new Error('The Cloud move no longer holds this brain');
+    return exportNamedBrain(brain, options);
+  });
+}
+
+async function exportNamedBrain(brain: NamedBrain, options: NamedCloudExportOptions) {
   assertNotServed(brain);
   const db: NodeBrainDb = openNodeSqliteDb(brain.databasePath, {
     fileMustExist: true,
@@ -265,16 +291,71 @@ export async function readNamedBrainOwnerLocalIdsForCloud(options: {
   return (await principalFileClaimable(brain.directory, path)) ? { ids: [id] } : { ids: [] };
 }
 
-async function rewriteConversion(
+export async function readNamedBrainConversionStatus(name: string, options: NamedBrainOptions) {
+  const { metadata } = await readMetadata(name, options);
+  return metadata.version === 2
+    ? { ...metadata.conversion, localBrainId: metadata.projectId }
+    : null;
+}
+
+async function withNamedHold<T>(
   name: string,
-  options: NamedBrainOptions,
-  conversion: NamedBrainConversion | null,
+  owner: NamedBrainOptions & BrainConversionReleaseOwner,
+  work: (hold: {
+    brain: NamedBrain;
+    current: NamedBrainConversion | null;
+    metadataPath: string;
+  }) => Promise<T>,
+): Promise<T> {
+  const directory = brainDirectory(name, owner);
+  const projectId =
+    owner.localBrainId === null
+      ? (await readMetadata(name, owner)).metadata.projectId
+      : owner.localBrainId;
+  return withBrainConversionLock(
+    { folder: directory, stateDir: join(namedBrainsRoot(owner), '.conversion'), projectId },
+    async () => {
+      const { metadata, metadataPath } = await readMetadata(name, owner);
+      if (metadata.projectId !== projectId)
+        throw new Error('The original local brain is no longer here');
+      const current = metadata.version === 2 ? metadata.conversion : null;
+      if (current && !ownsBrainConversion(owner, current))
+        throw new NamedBrainConvertedError(name, directory, current);
+      if (!current && owner.localBrainId === null)
+        throw new Error('The Cloud move no longer holds this brain');
+      return work({ brain: await readNamedBrainFiles(directory, metadata), current, metadataPath });
+    },
+  );
+}
+
+async function changeNamedHold(
+  name: string,
+  options: NamedBrainOptions & BrainConversionReleaseOwner,
+  next: NamedBrainConversion | null,
 ): Promise<void> {
-  const { metadataPath, metadata } = await readMetadata(name, options);
-  const next: BrainMetadata = conversion
-    ? { version: 2, name: metadata.name, projectId: metadata.projectId, conversion }
-    : { version: 1, name: metadata.name, projectId: metadata.projectId };
-  await writeJsonAtomically(metadataPath, next);
+  await withNamedHold(name, options, async ({ brain, current, metadataPath }) => {
+    if (
+      current &&
+      next &&
+      (currentCloudBrainUrl(current.projectUrl) !== currentCloudBrainUrl(next.projectUrl) ||
+        (current.state === 'converted' && next.state === 'converting'))
+    )
+      throw new NamedBrainConvertedError(name, brain.directory, current);
+    if (!current && next?.state === 'converted')
+      throw new Error('The Cloud move no longer holds this brain');
+    if (!current && !next) return;
+    const projectId = brain.brainId;
+    const updated: BrainMetadata = next
+      ? { version: 2, name, projectId, conversion: next }
+      : { version: 1, name, projectId };
+    await writeJsonAtomically(metadataPath, updated, async () => {
+      const latest = await readMetadata(name, options);
+      if (latest.metadata.projectId !== projectId)
+        throw new Error('The local brain changed during the Cloud move');
+    });
+    if (!next && (await openNamedBrain(name, options)).brainId !== projectId)
+      throw new Error('The local brain changed during release');
+  });
 }
 
 async function markNamedBrainConversion(
@@ -282,9 +363,6 @@ async function markNamedBrainConversion(
   state: NamedBrainConversion['state'],
   options: NamedBrainOptions & NamedBrainConversionTarget,
 ): Promise<NamedBrainConversion> {
-  const current = await readNamedBrainConversion(name, options);
-  if (current?.state === 'converted' && state === 'converting')
-    throw new NamedBrainConvertedError(name, brainDirectory(name, options), current);
   const conversion = NamedBrainConversionSchema.parse({
     state,
     projectUrl: options.projectUrl,
@@ -292,7 +370,7 @@ async function markNamedBrainConversion(
     attemptId: options.attemptId,
     at: new Date().toISOString(),
   });
-  await rewriteConversion(name, options, conversion);
+  await changeNamedHold(name, options, conversion);
   return conversion;
 }
 
@@ -312,9 +390,18 @@ export function markNamedBrainConverted(
 
 export async function clearNamedBrainConversion(
   name: string,
-  options: NamedBrainOptions = {},
-): Promise<void> {
-  await rewriteConversion(name, options, null);
+  options: NamedBrainOptions & BrainConversionReleaseOwner,
+): Promise<BrainConversionRelease> {
+  try {
+    await changeNamedHold(name, options, null);
+    return 'cleared';
+  } catch (error) {
+    getLogger('named-brain').warn(
+      { err: error, outcome: 'cloud-move-release-pending' },
+      'Could not restore the original local brain',
+    );
+    return 'pending';
+  }
 }
 
 export { readNamedBrainConversion } from './named-brain-metadata.ts';

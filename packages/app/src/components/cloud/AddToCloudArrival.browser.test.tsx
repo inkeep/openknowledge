@@ -90,7 +90,7 @@ function moveInto(brainId: typeof MOVED_BRAIN, stage: CloudConvertStatus['stage'
       convertStatus: vi.fn(async (): Promise<CloudConvertStatus | null> => status.current),
       convertStop: vi.fn(async () => {}),
       convertDismiss: vi.fn(async () => {}),
-      convertResume: vi.fn(async () => {}),
+      convertResume: vi.fn(async () => ({ ok: true as const })),
     },
   };
   return { bridge, status };

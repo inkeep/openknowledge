@@ -17,6 +17,7 @@ export interface ConvertBrainRef {
 export type ConvertBrainSettings = Partial<SettingValues<BrainSettingsList>>;
 
 export interface ConvertInventory {
+  readonly localBrainId: string;
   readonly projectName: string;
   readonly projectDescription: string;
   readonly counts: {
@@ -77,11 +78,15 @@ export interface ConvertStorageBytes {
   readonly assetStorage: number;
 }
 
-interface ConvertConversionRecord {
-  readonly state: 'converting' | 'converted';
-  readonly projectUrl: string;
+interface ConvertOwner {
+  readonly localBrainId: string;
   readonly cloudProjectId: string;
   readonly attemptId: string;
+}
+
+interface ConvertConversionRecord extends ConvertOwner {
+  readonly state: 'converting' | 'converted';
+  readonly projectUrl: string;
 }
 
 interface ConvertSeedResult {
@@ -101,36 +106,34 @@ export type ConvertHostRequest =
       readonly maxFileBytes: number;
     }
   | { readonly kind: 'owner-ids'; readonly project: ConvertBrainRef }
+  | (ConvertConversionRecord & { readonly kind: 'mark'; readonly project: ConvertBrainRef })
   | {
-      readonly kind: 'mark';
+      readonly kind: 'clear';
       readonly project: ConvertBrainRef;
-      readonly state: 'converting' | 'converted';
-      readonly projectUrl: string;
-      readonly cloudProjectId: string;
+      readonly localBrainId: string | null;
       readonly attemptId: string;
+      readonly cloudProjectId: string;
     }
-  | { readonly kind: 'clear'; readonly project: ConvertBrainRef }
   | { readonly kind: 'read-conversion'; readonly project: ConvertBrainRef }
-  | {
+  | (ConvertOwner & {
       readonly kind: 'export';
       readonly project: ConvertBrainRef;
       readonly ownerLocalIds: readonly string[];
       readonly include: CloudConvertInclude;
       readonly outDir: string;
       readonly maxFileBytes: number;
-    }
+    })
   | {
       readonly kind: 'expected-receipt';
       readonly manifestFile: string;
       readonly batchFiles: readonly string[];
       readonly ownerSubject: string;
     }
-  | {
+  | (ConvertOwner & {
       readonly kind: 'seed';
       readonly stateDir: string;
       readonly workspaceId: string;
       readonly folder: string;
-      readonly attemptId: string;
       readonly seedFile: string;
       readonly localOnly: readonly string[];
       readonly keptAttachments: readonly string[];
@@ -140,13 +143,13 @@ export type ConvertHostRequest =
         readonly sha256: string;
         readonly byteLength: number;
       }[];
-    };
+    });
 
 export interface ConvertHostResults {
   readonly inventory: ConvertInventory;
   readonly 'owner-ids': ConvertOwnerIds;
   readonly mark: null;
-  readonly clear: null;
+  readonly clear: 'cleared' | 'pending';
   readonly 'read-conversion': ConvertConversionRecord | null;
   readonly export: ConvertExportSummary;
   readonly 'expected-receipt': ConvertReceipt;

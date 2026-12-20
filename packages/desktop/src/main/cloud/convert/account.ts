@@ -184,7 +184,7 @@ export async function accountRequest<T>(
   try {
     return await request(client);
   } catch (error) {
-    if (isConvertSignal(error)) throw error;
+    if (isConvertSignal(error) || error instanceof ConvertAccountRequestError) throw error;
     throw new ConvertAccountRequestError(step, error, rateLimit);
   }
 }
@@ -237,24 +237,6 @@ async function workspaceBillingAccess(
   return { access: 'none' };
 }
 
-async function planLimitRefusal(
-  api: ConvertAccountApi,
-  workspaceId: string,
-  err: unknown,
-): Promise<ConvertPlanLimitError | null> {
-  const failure = classifyPublicApiError(err);
-  if (!failure.defined || failure.code !== 'CONFLICT') return null;
-  const refusal = PlanLimitSchema.safeParse(failure.data);
-  if (!refusal.success) return null;
-  const { limit, maximum } = refusal.data;
-  return planLimitError(
-    api,
-    workspaceId,
-    { limit, maximum },
-    `This workspace has reached its plan limit (${limit}: ${maximum}).`,
-  );
-}
-
 export function storageLimitRefusal(
   api: ConvertAccountApi,
   workspaceId: string,
@@ -288,15 +270,6 @@ async function planLimitError(
   }
 }
 
-function readOnlyRefusal(err: unknown): boolean {
-  const failure = classifyPublicApiError(err);
-  return (
-    failure.defined &&
-    failure.code === 'CONFLICT' &&
-    decodeRefusal(failure.data).reason === 'workspace_read_only'
-  );
-}
-
 function workspaceUnavailable(err: unknown): boolean {
   const failure = classifyPublicApiError(err);
   return (
@@ -309,22 +282,12 @@ function workspaceUnavailable(err: unknown): boolean {
 
 const WORKSPACE_UNAVAILABLE = 'This workspace is no longer available.';
 
-function errorKind(err: unknown): 'conflict' | 'forbidden' | null {
-  const { kind } = classifyPublicApiError(err);
-  return kind === 'conflict' || kind === 'forbidden' ? kind : null;
-}
-
 export async function previewConvertAlias(
   api: ConvertAccountApi,
   input: CloudConvertAliasPreviewInput,
   logger: { warn(payload: Record<string, unknown>, message: string): void },
-  reusable?: { readonly userId: string; readonly alias: string },
 ): Promise<CloudConvertAliasPreviewResult> {
   try {
-    if (reusable) {
-      const { id: userId } = await api.client.me.get();
-      if (reusable.userId === userId) return { ok: true, alias: reusable.alias };
-    }
     const { alias } = await api.client.workspaces.brainAliases.preview(input);
     return { ok: true, alias };
   } catch (err) {
@@ -385,22 +348,32 @@ export async function createImportBrain(
       throw new ConvertAccountRequestError('Creating the cloud brain', err, rateLimitResponse);
     if (workspaceUnavailable(err))
       throw new ConvertProblemError('workspace-unavailable', WORKSPACE_UNAVAILABLE);
-    const planLimit = await planLimitRefusal(api, input.workspaceId, err);
-    if (planLimit !== null) throw planLimit;
-    if (readOnlyRefusal(err))
-      throw new ConvertProblemError(
-        'workspace-read-only',
-        'This workspace is read-only until a workspace owner subscribes.',
-      );
-    const kind = errorKind(err);
-    if (kind === 'conflict') {
+    const failure = classifyPublicApiError(err);
+    if (failure.kind === 'conflict') {
       input.onEnded();
-      const failure = classifyPublicApiError(err);
-      if (failure.defined && decodeRefusal(failure.data).reason === 'idempotency_conflict')
-        throw new ConvertProblemError('create-unconfirmed', 'Cloud creation key conflict.');
+      if (failure.defined) {
+        const plan = PlanLimitSchema.safeParse(failure.data);
+        if (plan.success) {
+          const { limit, maximum } = plan.data;
+          throw await planLimitError(
+            api,
+            input.workspaceId,
+            { limit, maximum },
+            `This workspace has reached its plan limit (${limit}: ${maximum}).`,
+          );
+        }
+        const { reason } = decodeRefusal(failure.data);
+        if (reason === 'workspace_read_only')
+          throw new ConvertProblemError(
+            'workspace-read-only',
+            'This workspace is read-only until a workspace owner subscribes.',
+          );
+        if (reason === 'idempotency_conflict')
+          throw new ConvertProblemError('create-unconfirmed', 'Cloud creation key conflict.');
+      }
       throw new ConvertCreateError('conflict', 'That brain address is already taken.');
     }
-    if (kind === 'forbidden')
+    if (failure.kind === 'forbidden')
       throw new ConvertCreateError(
         'forbidden',
         'You do not have permission to create brains here.',
@@ -408,7 +381,12 @@ export async function createImportBrain(
     throw err;
   }
   const projectId = brain.id;
-  if (brain.status !== 'failed') input.onAccepted(projectId);
+  if (brain.workspaceId !== input.workspaceId)
+    throw new ConvertProblemError(
+      'create-unconfirmed',
+      'Cloud creation returned a different workspace.',
+    );
+  input.onAccepted(projectId);
   const { now } = input;
   const deadline = now() + CREATE_BRAIN_TIMEOUT_MS;
   let pollDelayMs = 0;
@@ -435,6 +413,8 @@ export async function createImportBrain(
       const latestBrain = onlyCloudBrain(
         await client.brains.get({ brainId: projectId }, { signal: timeout }),
       );
+      if (latestBrain.id !== projectId || latestBrain.workspaceId !== input.workspaceId)
+        throw new ConvertProblemError('create-unconfirmed', 'Cloud returned a different brain.');
       if (latestBrain.status !== 'failed' && now() >= deadline) break;
       brain = latestBrain;
     } catch (error) {
@@ -455,21 +435,7 @@ export async function createImportBrain(
   if (brain.status === 'pending')
     throw new ConvertCreateError('timeout', 'Creating the cloud brain took too long.');
   const parsed = brain.origin === null ? null : parseCloudBrainUrl(brain.origin);
-  if (parsed === null)
+  if (parsed === null || parsed.projectId !== projectId || parsed.origin !== api.apiOrigin)
     throw new ConvertCreateError('failed', 'The new cloud brain has no reachable address.');
   return { projectId, projectUrl: parsed.projectUrl };
-}
-
-export async function removeImportBrain(
-  api: ConvertAccountApi,
-  brainId: string,
-  keepReady: boolean,
-): Promise<'removed' | 'kept-ready'> {
-  const brain = onlyCloudBrain(await api.client.brains.get({ brainId }));
-  if (keepReady && brain.status === 'ready') return 'kept-ready';
-  await api.client.brains.delete({
-    params: { brainId },
-    query: { expectedWorkspaceId: brain.workspaceId },
-  });
-  return 'removed';
 }

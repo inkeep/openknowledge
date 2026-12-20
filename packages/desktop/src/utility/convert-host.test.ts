@@ -1,9 +1,13 @@
+import { createHash } from 'node:crypto';
 import {
+  chmod,
   mkdir,
   mkdtemp,
   readFile,
   realpath,
+  rename,
   rm,
+  stat,
   symlink,
   truncate,
   writeFile,
@@ -21,6 +25,7 @@ import {
   currentMigrationTag,
 } from '@inkeep/openknowledge-sqlite-storage/brain-import/format';
 import * as records from '@inkeep/openknowledge-sqlite-storage/brain-import/records';
+import { resolveInstalledNativeBinding } from '@inkeep/openknowledge-sqlite-storage/db/installed-native-binding.test-helper';
 import * as binding from '@inkeep/openknowledge-sqlite-storage/db/native-binding';
 import { afterEach, expect, test } from 'vitest';
 import * as Y from 'yjs';
@@ -28,6 +33,18 @@ import type { ConvertExportSummary } from '../shared/convert-host-protocol.ts';
 import { handleConvertHostRequest } from './convert-host.ts';
 
 const made: string[] = [];
+const move = { attemptId: 'attempt-1', cloudProjectId: 'cloud-1' };
+const destination = { ...move, projectUrl: 'https://openknowledge.ai/brains/cloud-1' };
+
+async function movedFolder(root: string, folder: string) {
+  const stateRoot = join(root, 'local');
+  const brain = await local.openLocalBrain({ projectDir: folder, folder, stateRoot });
+  brain.close();
+  const owner = { ...destination, stateRoot, localBrainId: brain.projectId };
+  await local.markBrainConverting(folder, owner);
+  await local.markBrainConverted(folder, owner);
+  return owner;
+}
 
 afterEach(async () => {
   for (const directory of made.splice(0)) await rm(directory, { recursive: true, force: true });
@@ -68,6 +85,8 @@ test('an app-only export writes each page that moves as a read-only file into th
     },
     {
       kind: 'export',
+      ...move,
+      localBrainId: exported.localBrainId,
       project: {
         kind: 'app-only',
         projectDir: join(outDir, 'notes'),
@@ -170,6 +189,8 @@ test('an export writes its batches as import records to files numbered from 1, i
 
   const summary = await handleConvertHostRequest(context, {
     kind: 'export',
+    ...move,
+    localBrainId: exported.localBrainId,
     project: {
       kind: 'app-only',
       projectDir: join(outDir, 'notes'),
@@ -260,6 +281,11 @@ test('a folder export reports the bytes its pages take and the bytes of its atta
     },
   });
   await runtime.close();
+  await local.markBrainConverting(folder, {
+    stateRoot,
+    localBrainId: runtime.project.projectId,
+    ...destination,
+  });
 
   const summary = await handleConvertHostRequest(
     {
@@ -269,6 +295,8 @@ test('a folder export reports the bytes its pages take and the bytes of its atta
     },
     {
       kind: 'export',
+      ...move,
+      localBrainId: runtime.project.projectId,
       project: { kind: 'folder', projectDir: folder, contentDir: folder, name: 'handbook' },
       ownerLocalIds: [],
       include: { history: true, comments: true, attachments: true, settings: true },
@@ -331,6 +359,11 @@ test.each([
       },
     });
     await runtime.close();
+    await local.markBrainConverting(folder, {
+      stateRoot,
+      localBrainId: runtime.project.projectId,
+      ...destination,
+    });
 
     const summary = (await handleConvertHostRequest(
       {
@@ -340,6 +373,8 @@ test.each([
       },
       {
         kind: 'export',
+        ...move,
+        localBrainId: runtime.project.projectId,
         project: { kind: 'folder', projectDir: folder, contentDir: folder, name: 'handbook' },
         ownerLocalIds: [],
         include: { history: true, comments: true, attachments: true, settings: true },
@@ -365,7 +400,7 @@ test('a folder export carries its links into the seed, which records each one st
   await mkdir(join(folder, '.claude'));
   await symlink('../.agents/skills', join(folder, '.claude/skills'));
   const exported: Awaited<ReturnType<typeof local.exportLocalBrainForCloud>> = {
-    localProjectId: 'local-project',
+    localProjectId: (await movedFolder(root, folder)).localBrainId,
     manifest: {
       formatVersion: 1,
       migrationTag: currentMigrationTag().tag,
@@ -398,9 +433,12 @@ test('a folder export carries its links into the seed, which records each one st
       named,
     },
     nativeBindingRoot: undefined,
+    stateRoot: join(root, 'local'),
   };
   const summary = (await handleConvertHostRequest(context, {
     kind: 'export',
+    ...move,
+    localBrainId: exported.localProjectId,
     project: { kind: 'folder', projectDir: folder, contentDir: folder, name: 'handbook' },
     ownerLocalIds: [],
     include: { history: true, comments: true, attachments: false, settings: true },
@@ -411,6 +449,8 @@ test('a folder export carries its links into the seed, which records each one st
   const stateDir = join(root, 'state');
   const seeded = await handleConvertHostRequest(context, {
     kind: 'seed',
+    localBrainId: exported.localProjectId,
+    cloudProjectId: move.cloudProjectId,
     stateDir,
     workspaceId: 'ws-cloud',
     folder,
@@ -438,6 +478,107 @@ test('a folder export carries its links into the seed, which records each one st
   } finally {
     custody.close();
   }
+});
+
+test('a delayed export or folder sync cannot attach to another folder at the same path', async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'ok-swap-')));
+  made.push(root);
+  const folder = join(root, 'source');
+  const stateRoot = join(root, 'local');
+  const stateDir = join(root, 'cloud');
+  await mkdir(folder);
+  await writeFile(join(folder, 'source.md'), '# Source\n');
+  const brain = await local.openLocalBrain({ projectDir: folder, folder, stateRoot });
+  brain.close();
+  const context = {
+    modules: { local, daemon, receipt, records, binding, named },
+    nativeBindingRoot: undefined,
+    stateRoot,
+  };
+  const project = {
+    kind: 'folder',
+    projectDir: folder,
+    contentDir: folder,
+    name: 'source',
+  } as const;
+  const owner = { ...move, localBrainId: brain.projectId };
+  await handleConvertHostRequest(context, {
+    kind: 'mark',
+    ...destination,
+    ...owner,
+    project,
+    state: 'converting',
+  });
+  const request = {
+    kind: 'export',
+    project,
+    ...owner,
+    ownerLocalIds: [],
+    include: { history: true, comments: true, attachments: true, settings: true },
+    outDir: join(root, 'out'),
+    maxFileBytes: CLOUD_UPLOAD_LIMITS.maxSize,
+  } as const;
+  await expect(
+    handleConvertHostRequest(context, { ...request, attemptId: 'stale' }),
+  ).rejects.toThrow();
+  await rename(folder, join(root, 'away'));
+  await mkdir(folder);
+  await writeFile(join(folder, 'replacement.md'), '# Other\n');
+  const misdirected = join(root, 'misdirected');
+  await expect(
+    handleConvertHostRequest(context, { ...request, outDir: misdirected }),
+  ).rejects.toThrow('The folder no longer matches the local brain binding');
+  await expect(stat(misdirected)).rejects.toMatchObject({ code: 'ENOENT' });
+  await rename(folder, join(root, 'unrelated'));
+  await rename(join(root, 'away'), folder);
+  const exported = (await handleConvertHostRequest(context, request)) as ConvertExportSummary;
+  await handleConvertHostRequest(context, {
+    kind: 'mark',
+    ...destination,
+    ...owner,
+    project,
+    state: 'converted',
+  });
+  const seed = {
+    kind: 'seed',
+    folder,
+    ...owner,
+    stateDir,
+    workspaceId: 'workspace',
+    seedFile: exported.seedFile ?? '',
+    localOnly: [],
+    keptAttachments: [],
+    assets: [],
+  } as const;
+  if (process.platform !== 'win32' && process.getuid?.() !== 0) {
+    const hold = local.brainConversionRecordPath(stateRoot, brain.projectId);
+    await chmod(hold, 0o000);
+    try {
+      await expect(readFile(hold)).rejects.toMatchObject({ code: 'EACCES' });
+      await expect(handleConvertHostRequest(context, seed)).rejects.toThrow();
+      expect(daemon.readImportStamp(stateDir)).toBeNull();
+      expect(await handleConvertHostRequest(context, { kind: 'clear', project, ...owner })).toBe(
+        'pending',
+      );
+    } finally {
+      await chmod(hold, 0o600);
+    }
+  }
+  await rename(folder, join(root, 'away'));
+  await mkdir(folder);
+  await writeFile(join(folder, 'replacement.md'), '# Other\n');
+  await expect(handleConvertHostRequest(context, seed)).rejects.toThrow();
+  expect(daemon.readImportStamp(stateDir)).toBeNull();
+  expect(await handleConvertHostRequest(context, { kind: 'clear', project, ...owner })).toBe(
+    'pending',
+  );
+  await rename(folder, join(root, 'other'));
+  await rename(join(root, 'away'), folder);
+  await handleConvertHostRequest(context, seed);
+  expect(daemon.readImportStamp(stateDir)).toMatchObject({ attemptId: move.attemptId, folder });
+  expect(await handleConvertHostRequest(context, { kind: 'clear', project, ...owner })).toBe(
+    'cleared',
+  );
 });
 
 function pageUpdate(text: string): Uint8Array {
@@ -475,7 +616,7 @@ test('a folder export lists what waits and writes each hold and each stranded fi
     { cause: 'symlink', paths: ['linked.md'] },
   ] as const;
   const exported: local.CloudConversionExport = {
-    localProjectId: 'local-project',
+    localProjectId: (await movedFolder(root, folder)).localBrainId,
     manifest: {
       formatVersion: 1,
       migrationTag: currentMigrationTag().tag,
@@ -514,9 +655,12 @@ test('a folder export lists what waits and writes each hold and each stranded fi
       named,
     },
     nativeBindingRoot: undefined,
+    stateRoot: join(root, 'local'),
   };
   const summary = (await handleConvertHostRequest(context, {
     kind: 'export',
+    ...move,
+    localBrainId: exported.localProjectId,
     project: { kind: 'folder', projectDir: folder, contentDir: folder, name: 'handbook' },
     ownerLocalIds: [],
     include: { history: true, comments: true, attachments: false, settings: true },
@@ -530,6 +674,8 @@ test('a folder export lists what waits and writes each hold and each stranded fi
   const stateDir = join(root, 'state');
   const seeded = await handleConvertHostRequest(context, {
     kind: 'seed',
+    localBrainId: exported.localProjectId,
+    cloudProjectId: move.cloudProjectId,
     stateDir,
     workspaceId: 'ws-cloud',
     folder,
@@ -592,4 +738,57 @@ test('a folder export lists what waits and writes each hold and each stranded fi
     '# Plan\n\nThe file on disk says otherwise.\n',
   );
   expect(await readFile(join(folder, 'old-plan.md'), 'utf8')).toBe(strandedText);
+});
+
+test('reading a moved folder uses the packaged SQLite engine even after the summary is gone', async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'ok-move-read-')));
+  made.push(root);
+  const folder = join(root, 'handbook');
+  await mkdir(folder);
+  await writeFile(join(folder, 'note.md'), '# Note\n');
+  const { stateRoot, localBrainId } = await movedFolder(root, folder);
+  await rm(join(stateRoot, 'brains', localBrainId, 'summary.json'));
+  const context = {
+    modules: { local, named, daemon, receipt, records, binding },
+    stateRoot,
+    nativeBindingRoot: join(root, 'missing-engine'),
+  };
+  const request = {
+    kind: 'read-conversion',
+    project: { kind: 'folder', projectDir: folder, contentDir: folder, name: 'handbook' },
+  } as const;
+  await expect(handleConvertHostRequest(context, request)).rejects.toBeInstanceOf(
+    binding.SqliteNativeBindingError,
+  );
+  const moved = join(root, 'renamed');
+  await rename(folder, moved);
+  const renamed = {
+    ...request,
+    project: { ...request.project, projectDir: moved, contentDir: moved },
+  };
+  const target = binding.currentNativeBindingTarget();
+  async function readWith(addon: Buffer, name: string) {
+    const nativeBindingRoot = join(root, name);
+    const directory = join(
+      nativeBindingRoot,
+      [target.platform, target.arch, target.runtime, target.abi].join('-'),
+    );
+    await mkdir(directory, { recursive: true });
+    await writeFile(join(directory, 'better_sqlite3.node'), addon);
+    await writeFile(
+      join(directory, 'manifest.json'),
+      JSON.stringify({
+        ...target,
+        target: process.versions.node,
+        sha256: createHash('sha256').update(addon).digest('hex'),
+      }),
+    );
+    return handleConvertHostRequest({ ...context, nativeBindingRoot }, renamed);
+  }
+  await expect(readWith(Buffer.from('not a native addon'), 'broken')).rejects.toBeInstanceOf(
+    local.UnreadableCloudMoveError,
+  );
+  await expect(
+    readWith(await readFile(resolveInstalledNativeBinding()), 'engine'),
+  ).resolves.toMatchObject({ ...destination, localBrainId, state: 'converted' });
 });

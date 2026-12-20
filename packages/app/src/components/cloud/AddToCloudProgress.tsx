@@ -1,24 +1,16 @@
 import { cloudConvertWaitingFileCount } from '@inkeep/openknowledge-core/desktop-bridge';
-import type { MeasureId } from '@inkeep/openknowledge-core/public-api';
 import { Plural, Trans, useLingui } from '@lingui/react/macro';
 import { AlertTriangle, Check, Circle, CircleCheck, CircleX, CloudCheck } from 'lucide-react';
+import { useId } from 'react';
+import { CopyButton } from '@/components/copy/CopyButton';
+import { CopyFailureLine } from '@/components/copy/CopyFailureLine';
+import { useCopyAction } from '@/components/copy/use-copy';
 import { Progress } from '@/components/ui/base-progress';
 import { Spinner } from '@/components/ui/spinner';
 import { TextLink } from '@/components/ui/text-link';
-import { formatLocalizedDecimalByteSize } from '@/lib/byte-size';
-import type {
-  CloudConvertPlanLimit,
-  CloudConvertStage,
-  CloudConvertStatus,
-} from '@/lib/desktop-bridge-types';
-import { REASON_COPY } from '@/lib/reason-copy';
+import type { CloudConvertStage, CloudConvertStatus } from '@/lib/desktop-bridge-types';
 import { cn } from '@/lib/utils';
-import {
-  PROBLEM_COPY,
-  planLimitRemedy,
-  STAGE_LABELS,
-  storageLimitRemedy,
-} from './add-to-cloud-copy';
+import { cloudMoveProblem, STAGE_LABELS } from './add-to-cloud-copy';
 
 const ACTIVE_STAGES = ['preparing', 'creating', 'uploading', 'checking', 'connecting'] as const;
 
@@ -81,31 +73,57 @@ function StageRow({ stage, state }: { stage: ActiveStage; state: StageState }) {
   );
 }
 
+export function CloudDestination({
+  brainUrl,
+  kind,
+}: {
+  brainUrl: string;
+  kind: 'current' | 'unused' | 'previous';
+}) {
+  const { t } = useLingui();
+  const addressId = useId();
+  const copy = useCopyAction(brainUrl, { valueId: addressId });
+  return (
+    <>
+      <div className="flex items-start gap-1">
+        <p className="min-w-0 break-all text-foreground" data-testid="add-to-cloud-project-url">
+          {kind === 'previous' ? (
+            <Trans>
+              Previous cloud brain address:{' '}
+              <bdi dir="ltr" id={addressId} translate="no">
+                {brainUrl}
+              </bdi>
+            </Trans>
+          ) : (
+            <Trans>
+              Cloud brain address:{' '}
+              <bdi dir="ltr" id={addressId} translate="no">
+                {brainUrl}
+              </bdi>
+            </Trans>
+          )}
+        </p>
+        <CopyButton
+          action={copy}
+          label={kind === 'previous' ? t`Copy previous brain URL` : t`Copy brain URL`}
+        />
+      </div>
+      <CopyFailureLine action={copy} />
+      {kind !== 'current' ? (
+        <p className="text-foreground">
+          <Trans>
+            An unused cloud brain can still hold its address and count toward your plan.
+          </Trans>
+        </p>
+      ) : null}
+    </>
+  );
+}
+
 export function AddToCloudProgress({ status, showFolderStage }: AddToCloudProgressProps) {
   const { t, i18n } = useLingui();
   const numberFormat = new Intl.NumberFormat(i18n.locale || undefined);
   const stages = ACTIVE_STAGES.filter((stage) => showFolderStage || stage !== 'connecting');
-
-  const planLimitMessage = (planLimit: CloudConvertPlanLimit): string => {
-    switch (planLimit.limit) {
-      case 'brainCount' satisfies MeasureId:
-        return `${t(REASON_COPY.plan_limit(planLimit.maximum))} ${planLimitRemedy(planLimit.billing)}`;
-      case 'documentStorage' satisfies MeasureId: {
-        const limit = formatLocalizedDecimalByteSize(planLimit.maximum);
-        const reached = t`Moving this brain's pages would take the workspace past its document storage limit of ${limit}.`;
-        return `${reached} ${storageLimitRemedy(planLimit.billing)}`;
-      }
-      case 'assetStorage' satisfies MeasureId: {
-        const limit = formatLocalizedDecimalByteSize(planLimit.maximum);
-        const reached = t`Moving this brain's attachments would take the workspace past its asset storage limit of ${limit}.`;
-        return `${reached} ${storageLimitRemedy(planLimit.billing)}`;
-      }
-      default: {
-        const reached = t`This workspace has reached a limit of its plan.`;
-        return `${reached} ${planLimitRemedy(planLimit.billing)}`;
-      }
-    }
-  };
 
   if (status.stage === 'ready') {
     const waitingFiles = cloudConvertWaitingFileCount(status.waiting);
@@ -149,11 +167,11 @@ export function AddToCloudProgress({ status, showFolderStage }: AddToCloudProgre
             <Trans>Setup stopped</Trans>
           </p>
           <p className="text-muted-foreground">
-            <Trans>
-              Anything already uploaded was removed from cloud. This brain stays a local brain on
-              this computer.
-            </Trans>
+            <Trans>Your files are still on this computer.</Trans>
           </p>
+          {status.projectUrl !== null ? (
+            <CloudDestination brainUrl={status.projectUrl} kind="unused" />
+          ) : null}
         </div>
       </div>
     );
@@ -196,7 +214,7 @@ export function AddToCloudProgress({ status, showFolderStage }: AddToCloudProgre
             )}
           </p>
           <p className="text-foreground" data-testid="add-to-cloud-problem">
-            {planLimit === null ? t(PROBLEM_COPY[problem]) : planLimitMessage(planLimit)}
+            {cloudMoveProblem(status, t)}
           </p>
           {billingUrl !== null ? (
             <p>
@@ -213,20 +231,12 @@ export function AddToCloudProgress({ status, showFolderStage }: AddToCloudProgre
               <Trans>Details: {detail}</Trans>
             </p>
           ) : null}
-          {brainUrl === null ? null : problem === 'cloud-open-failed' ? (
-            <p className="break-all text-muted-foreground" data-testid="add-to-cloud-project-url">
-              <Trans>
-                Cloud brain address:{' '}
-                <bdi dir="ltr" translate="no">
-                  {brainUrl}
-                </bdi>
-              </Trans>
-            </p>
-          ) : status.canResume ? null : (
-            <p className="text-muted-foreground">
-              <Trans>Nobody can open the cloud brain until setup finishes.</Trans>
-            </p>
-          )}
+          {brainUrl !== null && (!status.canResume || problem === 'cloud-open-failed') ? (
+            <CloudDestination
+              brainUrl={brainUrl}
+              kind={!needsAttention && problem !== 'move-unconfirmed' ? 'unused' : 'current'}
+            />
+          ) : null}
           {problem === 'folder-sync-not-started' ? (
             <p className="text-muted-foreground">
               <Trans>
@@ -237,8 +247,8 @@ export function AddToCloudProgress({ status, showFolderStage }: AddToCloudProgre
           ) : status.canResume && problem !== 'cloud-open-failed' ? (
             <p className="text-muted-foreground">
               <Trans>
-                If you close this, you can't try again from here. To start over, delete the cloud
-                brain in this app, then open the folder and move it again.
+                Try again before closing this window. You won't be able to reconnect this folder
+                here after you close it.
               </Trans>
             </p>
           ) : null}

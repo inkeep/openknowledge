@@ -51,8 +51,8 @@ import {
 import { DEFAULT_DIAGNOSTICS_RECORD } from '@inkeep/openknowledge-core/settings';
 import { FolderLock } from '@inkeep/openknowledge-daemon';
 import {
+  brainConversionRecordPath,
   checkLocalBrainFolder,
-  conversionRecordPath,
   discoverLocalBrains,
   listLocalBrainRecords,
   localBrainCheck,
@@ -645,6 +645,7 @@ test('a local delete advises retry only while the Cloud move is running', async 
   if ('heldBy' in move) throw new Error('The move could not reserve the brain.');
   try {
     await markBrainConverting(folder, {
+      localBrainId: brainId,
       stateRoot,
       projectUrl: `https://cloud.example.test/projects/${CLOUD_BRAIN_ID}`,
       cloudProjectId: CLOUD_BRAIN_ID,
@@ -665,7 +666,7 @@ test('a local delete advises retry only while the Cloud move is running', async 
   });
   expect(interrupted.headers['retry-after']).toBeUndefined();
 
-  writeFileSync(conversionRecordPath(stateRoot, folder), '{');
+  writeFileSync(brainConversionRecordPath(stateRoot, brainId), '{');
   const unreadable = await remove();
   expect(unreadable.status).toBe(409);
   expect(JSON.parse(unreadable.body)).toMatchObject({
@@ -700,12 +701,15 @@ test('a brain moved to the Cloud is left out of this computer’s list, and anot
     expect.arrayContaining([listedFolder(wiki, available), listedFolder(notes, available)]),
   );
 
-  await markBrainConverted(wiki.folder, {
+  const move = {
+    localBrainId: wiki.brainId,
     stateRoot: hostHome.paths.stateRoot,
     projectUrl: `https://cloud.example.test/projects/${CLOUD_BRAIN_ID}`,
     cloudProjectId: CLOUD_BRAIN_ID,
     attemptId: 'attempt-1',
-  });
+  };
+  await markBrainConverting(wiki.folder, move);
+  await markBrainConverted(wiki.folder, move);
 
   expect(await thisComputersBrains(value)).toEqual([listedFolder(notes, available)]);
 }, 40_000);
@@ -2049,6 +2053,7 @@ test('a fresh CLI host reports Cloud move refusals to the agent and preserves th
   const { brainId, folder } = await folderBrain('notes');
   const { stateRoot } = hostHome.paths;
   await markBrainConverting(folder, {
+    localBrainId: brainId,
     stateRoot,
     projectUrl: `https://cloud.example.test/projects/${CLOUD_BRAIN_ID}`,
     cloudProjectId: CLOUD_BRAIN_ID,
@@ -2066,7 +2071,7 @@ test('a fresh CLI host reports Cloud move refusals to the agent and preserves th
   expect((await remove()).structuredContent).toMatchObject({
     error: { code: 'cloud-move-incomplete', retryable: false },
   });
-  const record = conversionRecordPath(stateRoot, folder);
+  const record = brainConversionRecordPath(stateRoot, brainId);
   writeFileSync(record, '{');
   expect((await remove()).structuredContent).toMatchObject({
     error: { code: 'cloud-move-status-unknown', retryable: false },

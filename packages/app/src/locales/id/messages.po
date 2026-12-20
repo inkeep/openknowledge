@@ -2640,6 +2640,9 @@ msgstr "Perubahan dari luar pada {fileName} bukan pengaturan yang valid, jadi pe
 msgid "An unexpected error occurred."
 msgstr "Terjadi galat yang tidak terduga."
 
+msgid "An unused cloud brain can still hold its address and count toward your plan."
+msgstr "Otak di cloud yang tidak digunakan masih bisa menempati alamatnya dan dihitung dalam batas paket Anda."
+
 msgid "Anchor in this page"
 msgstr "Jangkar di halaman ini"
 
@@ -2699,12 +2702,6 @@ msgstr "Siapa pun yang memiliki akun Google Workspace di <0>{domain}</0> dapat b
 
 msgid "Anyone with the link can view this page."
 msgstr "Siapa pun yang memiliki tautan dapat melihat halaman ini."
-
-msgid "Anything already uploaded is removed from cloud before anyone can open it. This brain stays a local brain on this computer."
-msgstr "Apa pun yang sudah diunggah dihapus dari cloud sebelum ada yang bisa membukanya. Otak ini tetap menjadi otak lokal di komputer ini."
-
-msgid "Anything already uploaded was removed from cloud. This brain stays a local brain on this computer."
-msgstr "Apa pun yang sudah diunggah telah dihapus dari cloud. Otak ini tetap menjadi otak lokal di komputer ini."
 
 msgid "Anything you'd like to add? (optional)"
 msgstr "Ada yang ingin Anda tambahkan? (opsional)"
@@ -3502,6 +3499,9 @@ msgstr "Checkout cabang yang disinkronkan otak ini, dan sinkronisasi akan berlan
 msgid "Check spelling while typing"
 msgstr "Periksa ejaan saat mengetik"
 
+msgid "Check that the original folder is accessible at its original location. To open it as a local brain, restart OpenKnowledge and then use File > Open folder…"
+msgstr "Pastikan folder asal bisa diakses di lokasi semula. Untuk membukanya sebagai otak lokal, mulai ulang OpenKnowledge lalu gunakan Berkas > Buka folder."
+
 msgid "Check that you opened the complete link from the invitation email. If it still does not open, ask the person who invited you to send a new one."
 msgstr "Pastikan Anda membuka tautan lengkap dari email undangan. Jika masih tidak terbuka, minta orang yang mengundang Anda untuk mengirim undangan baru."
 
@@ -4287,6 +4287,9 @@ msgstr "Salin halaman"
 msgid "Copy path"
 msgstr "Salin jalur"
 
+msgid "Copy previous brain URL"
+msgstr "Salin URL otak sebelumnya"
+
 msgid "Copy reference"
 msgstr "Salin referensi"
 
@@ -4683,6 +4686,9 @@ msgstr "Tidak dapat menemukan folder untuk {name}."
 msgid "Couldn't finish installing {0} — see below."
 msgstr "Pemasangan {0} tidak bisa diselesaikan — lihat di bawah."
 
+msgid "Couldn't finish recovery. Check your connection and access to the original folder, then try closing again."
+msgstr "Pemulihan belum selesai. Periksa koneksi dan akses ke folder asal, lalu coba tutup lagi."
+
 msgid "Couldn't finish uploading {name}"
 msgstr "Tidak dapat menyelesaikan unggahan {name}"
 
@@ -5016,9 +5022,6 @@ msgstr "Chat tidak dapat dibuka kembali. Tutup chat lain atau coba lagi nanti."
 
 msgid "Couldn't reopen the chat. Your draft was kept. Try again."
 msgstr "Chat tidak dapat dibuka kembali. Draf Anda disimpan. Coba lagi."
-
-msgid "Couldn't reopen this brain on this computer. Close any other app or tool using it, then close this dialog again."
-msgstr "Tidak dapat membuka kembali otak ini di komputer ini. Tutup aplikasi atau alat lain yang sedang memakainya, lalu tutup dialog ini lagi."
 
 msgid "Couldn't resend the invitation to {email}. If it was accepted, declined or canceled, it leaves the list. Otherwise, try again."
 msgstr "Tidak dapat mengirim ulang undangan ke {email}. Jika undangan sudah diterima, ditolak, atau dibatalkan, undangan itu hilang dari daftar. Jika tidak, coba lagi."
@@ -7291,6 +7294,9 @@ msgstr "Keterampilan Global tetap di komputer ini: agen yang terhubung ke otak c
 msgid "Go back"
 msgstr "Kembali"
 
+msgid "Go back to check the workspace, brain name and access."
+msgstr "Kembali untuk memeriksa ruang kerja, nama otak, dan siapa yang memiliki akses."
+
 msgid "Go to account"
 msgstr "Buka akun"
 
@@ -7609,9 +7615,6 @@ msgstr "Jika terus terjadi, kirim email ke {cancelEmail} dari alamat email yang 
 
 msgid "If you close this, you can start folder sync later in the cloud brain's Folder sync settings."
 msgstr "Jika Anda menutup ini, Anda dapat memulai sinkronisasi folder nanti di pengaturan Sinkronisasi folder otak cloud tersebut."
-
-msgid "If you close this, you can't try again from here. To start over, delete the cloud brain in this app, then open the folder and move it again."
-msgstr "Jika Anda menutup ini, Anda tidak bisa mencoba lagi dari sini. Untuk memulai ulang, hapus otak cloud di aplikasi ini, lalu buka folder dan pindahkan lagi."
 
 msgid "If you don't run them, the brain's skills still work without their hooks, and the brain's CLAUDE.md is not loaded. Your answer is saved for this brain on this computer and also covers files added later."
 msgstr "Jika Anda tidak menjalankannya, keterampilan otak ini tetap berfungsi tanpa hooks-nya, dan CLAUDE.md otak ini tidak dimuat. Jawaban Anda disimpan untuk otak ini di komputer ini dan juga berlaku untuk file yang ditambahkan nanti."
@@ -9941,9 +9944,6 @@ msgstr "Tidak ada yang dapat membuka {0} atau otaknya. Langganannya langsung dib
 msgid "Nobody can open {0} or its brains. This can't be undone."
 msgstr "Tidak ada yang dapat membuka {0} atau otaknya. Tindakan ini tidak dapat dibatalkan."
 
-msgid "Nobody can open the cloud brain until setup finishes."
-msgstr "Tidak ada yang bisa membuka otak cloud sampai penyiapan selesai."
-
 msgid "None"
 msgstr "Tidak ada"
 
@@ -11544,6 +11544,9 @@ msgstr "Pratinjau tidak tersedia."
 msgid "Preview unavailable. Source editing still works."
 msgstr "Pratinjau tidak tersedia. Penyuntingan sumber tetap berfungsi."
 
+msgid "Previous cloud brain address: <0>{brainUrl}</0>"
+msgstr "Alamat otak cloud sebelumnya: <0>{brainUrl}</0>"
+
 msgid "Previous image"
 msgstr "Gambar sebelumnya"
 
@@ -11594,6 +11597,12 @@ msgstr "Properti \"{trimmed}\" sudah ada"
 
 msgid "Property name"
 msgstr "Nama properti"
+
+msgid "Proposed URL: {previewUrl}"
+msgstr "URL yang diusulkan: {previewUrl}"
+
+msgid "Proposed URL: <0>{url}</0>"
+msgstr "URL yang diusulkan: <0>{url}</0>"
 
 msgid "Publish"
 msgstr "Terbitkan"
@@ -13538,6 +13547,9 @@ msgstr "Keluar dari {label}, sesi ini"
 msgid "Sign out before your writing reaches {brains}?"
 msgstr "Keluar sebelum tulisan Anda sampai di {brains}?"
 
+msgid "Sign out from the account menu at the bottom of the sidebar. Sign in with the account that started this move, then try again."
+msgstr "Keluar melalui menu akun di bagian bawah bilah sisi. Masuk dengan akun yang memulai pemindahan ini, lalu coba lagi."
+
 msgid "Sign out now"
 msgstr "Keluar sekarang"
 
@@ -14173,6 +14185,9 @@ msgstr "Berhenti menunggu persetujuan Anda"
 msgid "Stopping"
 msgstr "Menghentikan"
 
+msgid "Stopping won't delete the cloud brain. Your files stay on this computer."
+msgstr "Menghentikan penyiapan tidak akan menghapus otak di cloud. File Anda tetap ada di komputer ini."
+
 msgid "Stopping…"
 msgstr "Menghentikan…"
 
@@ -14700,6 +14715,9 @@ msgstr "Alat OpenKnowledge milik agen tidak bisa menjangkau server. Minta agen u
 msgid "The agents you want to work with within the OpenKnowledge app."
 msgstr "Agen yang ingin Anda gunakan di aplikasi OpenKnowledge."
 
+msgid "The app couldn't confirm the move. Local editing may be paused. Check your connection and try again."
+msgstr "Aplikasi tidak dapat memastikan pemindahan. Pengeditan lokal mungkin dijeda. Periksa koneksi Anda dan coba lagi."
+
 msgid "The app switches to the cloud brain automatically. There's nothing else to do."
 msgstr "Aplikasi beralih ke otak cloud secara otomatis. Tidak ada lagi yang perlu dilakukan."
 
@@ -14766,11 +14784,14 @@ msgstr "Otak cloud sudah siap, tetapi sinkronisasi folder tidak dapat dimulai. C
 msgid "The cloud brain is ready, but its window couldn't open. Open it to finish setup."
 msgstr "Otak cloud sudah siap, tetapi jendelanya tidak dapat dibuka. Buka untuk menyelesaikan penyiapan."
 
+msgid "The cloud brain was deleted. Make sure the original folder is available, then choose Close to retry local setup."
+msgstr "Otak di cloud telah dihapus. Pastikan folder asli tersedia, lalu pilih Tutup untuk mencoba lagi pengaturan lokal."
+
 msgid "The cloud can't store this kind of file"
 msgstr "Cloud tidak dapat menyimpan jenis berkas ini"
 
-msgid "The cloud copy didn't match this brain, so nobody can open it. Nothing changed on this computer. Try again."
-msgstr "Salinan cloud tidak cocok dengan otak ini, jadi tidak ada yang bisa membukanya. Tidak ada yang berubah di komputer ini. Coba lagi."
+msgid "The cloud copy didn't match this brain. Nothing changed on this computer. Try again."
+msgstr "Salinan cloud tidak cocok dengan otak ini. Tidak ada yang berubah di komputer ini. Coba lagi."
 
 msgid "The cloud copy has conflict markers; fix it in the cloud editor"
 msgstr "Salinan di cloud memiliki penanda konflik; perbaiki di editor cloud"
@@ -16696,6 +16717,9 @@ msgstr "Akan dikerjakan"
 msgid "To do."
 msgstr "Akan dikerjakan."
 
+msgid "To finish an earlier move, use its original name and access."
+msgstr "Untuk menyelesaikan pemindahan sebelumnya, gunakan nama dan pengaturan akses awal."
+
 msgid "To help trace bugs, OpenKnowledge keeps a 30-minute recording of how it runs in this browser. It's sent only if you add it to a bug report, or as a short health note if a tab crashes."
 msgstr "Untuk membantu melacak bug, OpenKnowledge menyimpan rekaman 30 menit tentang cara aplikasi berjalan di browser ini. Rekaman hanya dikirim jika Anda menambahkannya ke laporan bug, atau sebagai catatan kondisi singkat jika tab mogok."
 
@@ -16723,9 +16747,6 @@ msgstr "Untuk mengosongkan ruang, hapus konten di ruang kerja ini atau tingkatka
 msgid "To make room, delete content in this workspace, or a workspace owner can upgrade the plan from the workspace Billing settings."
 msgstr "Untuk mengosongkan ruang, hapus konten di ruang kerja ini, atau pemilik ruang kerja dapat meningkatkan paket dari pengaturan Penagihan ruang kerja."
 
-msgid "To open it as a local brain, restart OpenKnowledge and then use File > Open folder…"
-msgstr "Untuk membukanya sebagai otak lokal, mulai ulang OpenKnowledge lalu gunakan Berkas > Buka folder."
-
 msgid "To raise these limits, <0>talk to sales</0>"
 msgstr "Untuk menaikkan batas ini, <0>hubungi tim penjualan</0>"
 
@@ -16746,6 +16767,9 @@ msgstr "Untuk menyinkronkan file, ganti tautan dengan salinan file yang ditunjuk
 
 msgid "To sync this folder, you need edit access to this brain."
 msgstr "Untuk menyinkronkan folder ini, Anda memerlukan izin untuk mengedit otak ini."
+
+msgid "To use different settings, start a new move when the workspace has room."
+msgstr "Untuk menggunakan pengaturan lain, mulai pemindahan baru saat ruang kerja memiliki kapasitas yang cukup."
 
 msgid "Today"
 msgstr "Hari ini"
@@ -16939,6 +16963,9 @@ msgstr "Coba sebuah prompt"
 
 msgid "Try again"
 msgstr "Coba lagi"
+
+msgid "Try again before closing this window. You won't be able to reconnect this folder here after you close it."
+msgstr "Coba lagi sebelum menutup jendela ini. Setelah ditutup, Anda tidak bisa menyambungkan kembali folder ini dari sini."
 
 msgid "Try again later."
 msgstr "Coba lagi nanti."
@@ -17694,6 +17721,9 @@ msgstr "Pilihan tabel penyunting visual"
 
 msgid "Wait a moment, then add the file again."
 msgstr "Tunggu sebentar, lalu tambahkan berkas itu lagi."
+
+msgid "Wait for the other brain to finish moving, then try again."
+msgstr "Tunggu hingga otak lain selesai dipindahkan, lalu coba lagi."
 
 msgid "Wait for uploads"
 msgstr "Tunggu unggahan"
@@ -18565,6 +18595,9 @@ msgstr "Perubahan Anda tidak tersimpan. Coba lagi sebentar lagi."
 msgid "Your choice: {pendingLabel}"
 msgstr "Pilihan Anda: {pendingLabel}"
 
+msgid "Your cloud brain is ready. Try again to finish setup on this computer."
+msgstr "Otak Anda di cloud sudah siap. Coba lagi untuk menyelesaikan penyiapan di komputer ini."
+
 msgid "Your cloud sign-in expired or changed to a different account. Try again and sign in with the same account."
 msgstr "Sesi masuk cloud Anda kedaluwarsa atau berganti ke akun lain. Coba lagi dan masuk dengan akun yang sama."
 
@@ -18636,6 +18669,9 @@ msgstr "Berkas Anda tidak berubah. Periksa lagi memeriksa cloud terlebih dahulu 
 
 msgid "Your file is unchanged. Compare it with the cloud copy before you decide what to keep."
 msgstr "Berkas Anda tidak berubah. Bandingkan dengan salinan cloud sebelum memutuskan mana yang disimpan."
+
+msgid "Your files are still on this computer."
+msgstr "File Anda masih ada di komputer ini."
 
 msgid "Your files here haven't changed. Download the cloud copy into a new, empty folder, then copy over any changes that are missing."
 msgstr "File Anda di sini tidak berubah. Unduh salinan cloud ke folder baru yang kosong, lalu salin perubahan yang belum ada."
