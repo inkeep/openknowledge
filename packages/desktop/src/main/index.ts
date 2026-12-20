@@ -1655,6 +1655,10 @@ function installAppSessionAtReady(): void {
   appWindows = installAppWindows({
     session: appSession(),
     appAddress,
+    // UPSTREAM(electron/electron#56087): answering this event synchronously from a webContents listener crashes main, so it is taken from app.
+    onCertificateError: (listener) => {
+      app.on('certificate-error', listener);
+    },
     deliveredCertificate: () => shellWindowMain?.deliveredCertificate() ?? null,
     displayCapture: { ownsFrame: frameBelongsToOwnWindow, logger: getLogger('display-capture') },
     onWebContentsCreated: (listener) => {

@@ -12,7 +12,13 @@ import {
   type LocalEndpointCertificate,
   makeLocalEndpointCertificate,
 } from '@inkeep/openknowledge-core/server';
-import { _electron as electron, expect, type Page, test } from '@playwright/test';
+import {
+  type ElectronApplication,
+  _electron as electron,
+  expect,
+  type Page,
+  test,
+} from '@playwright/test';
 import { PLATFORM_SKIP_REASON, PLATFORM_SUPPORTED, SMOKE_ENABLED } from './_helpers/platform-gate';
 import { PIN_LAUNCH_ENV } from './local-endpoint-certificate-pin-launch.test-helper.ts';
 
@@ -122,6 +128,48 @@ function openSocketFrom(page: Page, url: string): Promise<'open' | 'refused'> {
   );
 }
 
+interface NetworkProcess {
+  readonly pid: number;
+  readonly creationTime: number;
+}
+
+function networkProcesses(app: ElectronApplication): Promise<NetworkProcess[]> {
+  return app.evaluate(({ app: electronApp }) =>
+    electronApp
+      .getAppMetrics()
+      .filter((metric) => metric.serviceName === 'network.mojom.NetworkService')
+      .map(({ pid, creationTime }) => ({ pid, creationTime })),
+  );
+}
+
+async function replaceNetworkProcess(app: ElectronApplication): Promise<void> {
+  const [recorded, ...others] = await networkProcesses(app);
+  if (recorded === undefined) throw new Error('Electron reports no networking process');
+  expect(others).toEqual([]);
+  expect(recorded.creationTime, 'networking process start time is readable').toBeGreaterThan(0);
+  const signalled = await app.evaluate(({ app: electronApp }, { pid, creationTime }) => {
+    const stillTheSame = electronApp
+      .getAppMetrics()
+      .some((metric) => metric.pid === pid && metric.creationTime === creationTime);
+    return stillTheSame && process.kill(pid, 'SIGKILL');
+  }, recorded);
+  expect(signalled).toBe(true);
+  await expect
+    .poll(
+      async () => {
+        const [current, ...rest] = await networkProcesses(app);
+        return (
+          current !== undefined &&
+          rest.length === 0 &&
+          current.creationTime > 0 &&
+          (current.pid !== recorded.pid || current.creationTime !== recorded.creationTime)
+        );
+      },
+      { timeout: 30_000 },
+    )
+    .toBe(true);
+}
+
 test.describe('local endpoint certificate pin in a real Electron session', () => {
   test.skip(!SMOKE_ENABLED, 'Set OK_DESKTOP_E2E_SMOKE=1 to run Electron smoke tests.');
   test.skip(!PLATFORM_SUPPORTED, PLATFORM_SKIP_REASON);
@@ -140,7 +188,7 @@ test.describe('local endpoint certificate pin in a real Electron session', () =>
     if (failures.length > 0) throw new AggregateError(failures, 'certificate pin cleanup failed');
   });
 
-  test('on the endpoint host only the delivered certificate is accepted, for fetches and sockets, and under no other host name', async () => {
+  async function launchPinnedPage() {
     const deliveredCertificate = makeLocalEndpointCertificate();
     const delivered = await startLoopback((observed) =>
       servingCertificate(deliveredCertificate, 'delivered', observed),
@@ -169,6 +217,11 @@ test.describe('local endpoint certificate pin in a real Electron session', () =>
     releases.push(() => app.close());
     const page = await app.firstWindow();
     await page.goto(`http://${LOCAL_ENDPOINT_HOST}:${pageServer.port}/`);
+    return { app, page, delivered, other };
+  }
+
+  test('on the endpoint host only the delivered certificate is accepted, for fetches and sockets, and under no other host name', async () => {
+    const { page, delivered, other } = await launchPinnedPage();
 
     await test.step('the server holding the delivered certificate answers a fetch and opens a socket', async () => {
       expect(await fetchFrom(page, `https://${LOCAL_ENDPOINT_HOST}:${delivered.port}/`)).toEqual({
@@ -203,6 +256,41 @@ test.describe('local endpoint certificate pin in a real Electron session', () =>
         requests: before.requests,
         upgrades: before.upgrades,
       });
+    });
+  });
+
+  test('after the networking process is replaced the delivered certificate is still the only one accepted', async () => {
+    const { app, page, delivered, other } = await launchPinnedPage();
+    const deliveredUrl = `https://${LOCAL_ENDPOINT_HOST}:${delivered.port}/`;
+    expect(await fetchFrom(page, deliveredUrl)).toEqual({ reached: true, answer: 'delivered' });
+
+    await replaceNetworkProcess(app);
+
+    await expect
+      .poll(() => fetchFrom(page, deliveredUrl), { timeout: 30_000 })
+      .toEqual({ reached: true, answer: 'delivered' });
+    expect(await openSocketFrom(page, `wss://${LOCAL_ENDPOINT_HOST}:${delivered.port}/`)).toBe(
+      'open',
+    );
+
+    expect(await fetchFrom(page, `https://${LOCAL_ENDPOINT_HOST}:${other.port}/`)).toEqual({
+      reached: false,
+    });
+    expect(await openSocketFrom(page, `wss://${LOCAL_ENDPOINT_HOST}:${other.port}/`)).toBe(
+      'refused',
+    );
+    expect(other.observed.connections).toBeGreaterThan(0);
+    expect(other.observed).toMatchObject({ requests: 0, upgrades: 0 });
+
+    const before = { ...delivered.observed };
+    expect(await fetchFrom(page, `https://localhost:${delivered.port}/`)).toEqual({
+      reached: false,
+    });
+    expect(await openSocketFrom(page, `wss://localhost:${delivered.port}/`)).toBe('refused');
+    expect(delivered.observed.connections).toBeGreaterThan(before.connections);
+    expect(delivered.observed).toMatchObject({
+      requests: before.requests,
+      upgrades: before.upgrades,
     });
   });
 });

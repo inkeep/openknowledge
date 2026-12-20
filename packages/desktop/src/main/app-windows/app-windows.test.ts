@@ -67,6 +67,7 @@ function rig() {
   const appWindows = installAppWindows<WindowStandIn, AppSession<Frame>, Frame>({
     session,
     appAddress,
+    onCertificateError: () => {},
     deliveredCertificate: () => null,
     displayCapture: { ownsFrame: () => true, logger: { info: () => {}, warn: () => {} } },
     onWebContentsCreated: (listener) => created.push(listener),

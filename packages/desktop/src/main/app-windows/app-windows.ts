@@ -11,6 +11,7 @@ import {
 } from '../display-capture.ts';
 import { EMBED_HOST_PATTERNS, rewriteEmbedRequestHeaders } from '../embed-referer.ts';
 import {
+  type CertificateErrorListener,
   type CertificateVerifyingSession,
   type DeliveredLocalEndpointCertificate,
   installLocalEndpointCertificatePin,
@@ -110,6 +111,7 @@ export interface AppWindowsDeps<
 > {
   readonly session: S;
   readonly appAddress: AppAddressHandler;
+  readonly onCertificateError: (listener: CertificateErrorListener) => void;
   readonly deliveredCertificate: () => DeliveredLocalEndpointCertificate;
   readonly displayCapture: {
     readonly ownsFrame: (frame: Frame) => boolean;
@@ -164,7 +166,7 @@ export function installAppWindows<
     });
   });
   deps.session.protocol.handle(APP_SHELL_SCHEME, deps.appAddress);
-  installLocalEndpointCertificatePin(deps.session, deps.deliveredCertificate);
+  installLocalEndpointCertificatePin(deps);
   installEmbedRefererRewriter(deps.session);
   installSystemHandOverRefusal(deps.session);
   installOwnWindowDisplayCapture(deps.session, deps.displayCapture);

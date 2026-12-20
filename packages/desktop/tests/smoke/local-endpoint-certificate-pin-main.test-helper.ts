@@ -15,7 +15,13 @@ app.setPath('userData', requiredEnv(PIN_LAUNCH_ENV.userData));
 
 void app.whenReady().then(async () => {
   const pinned = session.fromPartition('persist:local-endpoint-certificate-pin');
-  installLocalEndpointCertificatePin(pinned, () => ({ fingerprint256 }));
+  installLocalEndpointCertificatePin({
+    session: pinned,
+    onCertificateError: (listener) => {
+      app.on('certificate-error', listener);
+    },
+    deliveredCertificate: () => ({ fingerprint256 }),
+  });
   const window = new BrowserWindow({ show: false, webPreferences: { session: pinned } });
   await window.loadURL('about:blank');
 });
