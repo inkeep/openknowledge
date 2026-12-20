@@ -47,6 +47,12 @@ export type FolderSyncRenameDependency = Exclude<
 type FolderSyncOperationResult = Awaited<ReturnType<Procedures['batches']['execute']>>;
 type ExecuteInput = Parameters<Procedures['batches']['execute']>[0];
 export type FolderSyncOperationContent = NonNullable<ExecuteInput['content']>;
+type GroupedExecuteInput = Parameters<Procedures['batches']['operations']['execute']>[0];
+export type FolderSyncGroupedOperation = GroupedExecuteInput['operations'][number];
+export type FolderSyncGroupedResult = Awaited<
+  ReturnType<Procedures['batches']['operations']['execute']>
+>['results'][number];
+export type FolderSyncGroupedExecution = NonNullable<FolderSyncCapabilities['groupedExecution']>;
 
 interface FolderSyncSnapshot {
   readonly entries: readonly FolderSyncSnapshotEntry[];
@@ -87,7 +93,7 @@ export type FolderSyncFailure =
       readonly retryAfterMs: number | null;
     }
   | { readonly kind: 'unreachable'; readonly answered: boolean }
-  | { readonly kind: 'malformed' }
+  | { readonly kind: 'malformed'; readonly status?: number }
   | { readonly kind: 'invalid'; readonly field?: 'subjects.item.itemId' }
   | { readonly kind: 'invalid'; readonly field: 'subjects.path'; readonly subject: number };
 
@@ -224,7 +230,7 @@ function classifyFolderSyncError(error: unknown, qualification?: 'edit-access'):
   if (failure.source === 'gateway') {
     if (status === 404) return { kind: 'route-missing' };
     if (status >= 500 || status === 429) return { kind: 'unavailable', cause: null, retryAfterMs };
-    return { kind: 'malformed' };
+    return { kind: 'malformed', status };
   }
   if (failure.kind === 'client-outdated') return { kind: 'client-outdated' };
   const data = errorData(error, failure.defined ? failure.data : undefined);
@@ -350,6 +356,13 @@ export interface FolderSyncApi {
     assertAdmitted?: () => void,
     dispatched?: () => void,
   ): Promise<FolderSyncOperationResult>;
+  executeGroup(
+    identity: FolderSyncBindingIdentity,
+    batchId: string,
+    operations: readonly FolderSyncGroupedOperation[],
+    assertAdmitted?: () => void,
+    dispatched?: () => void,
+  ): Promise<readonly FolderSyncGroupedResult[]>;
 }
 
 function chunks<T>(items: readonly T[], size: number): T[][] {
@@ -392,6 +405,29 @@ export function createFolderSyncApi(serverUrl: string, transport?: DaemonTranspo
       },
     });
   const procedures = clientFor().brains.folderSync;
+  const writing = async <T>(
+    what: string,
+    assertAdmitted: (() => void) | undefined,
+    dispatched: (() => void) | undefined,
+    write: (admitted: Procedures) => Promise<T>,
+  ): Promise<T> => {
+    const admission = assertAdmitted === undefined ? null : new AdmissionCheck(assertAdmitted);
+    try {
+      return await call(
+        what,
+        () =>
+          write(
+            admission === null && dispatched === undefined
+              ? procedures
+              : clientFor(admission?.assert, dispatched).brains.folderSync,
+          ),
+        'edit-access',
+      );
+    } catch (error) {
+      admission?.throwIfFailed();
+      throw error;
+    }
+  };
   const uploads = createUploadClient({
     connection: { connectionType: 'folder_sync' },
     uploadsUrl: () => brainUploadsUrl(serverUrl, brainId),
@@ -547,38 +583,28 @@ export function createFolderSyncApi(serverUrl: string, transport?: DaemonTranspo
           summaryDigest,
         }),
       ),
-    execute: async (
-      identity,
-      batchId,
-      operationId,
-      operationHash,
-      content,
-      assertAdmitted,
-      dispatched,
-    ) => {
-      const admission = assertAdmitted === undefined ? null : new AdmissionCheck(assertAdmitted);
-      try {
-        return await call(
-          'operation',
-          () =>
-            (admission === null && dispatched === undefined
-              ? procedures
-              : clientFor(admission?.assert, dispatched).brains.folderSync
-            ).batches.execute({
-              brainId,
-              bindingId: identity.bindingId,
-              batchId,
-              operationId,
-              incarnationId: identity.incarnationId,
-              operationHash,
-              ...(content === undefined ? {} : { content }),
-            }),
-          'edit-access',
-        );
-      } catch (error) {
-        admission?.throwIfFailed();
-        throw error;
-      }
-    },
+    execute: (identity, batchId, operationId, operationHash, content, assertAdmitted, dispatched) =>
+      writing('operation', assertAdmitted, dispatched, (admitted) =>
+        admitted.batches.execute({
+          brainId,
+          bindingId: identity.bindingId,
+          batchId,
+          operationId,
+          incarnationId: identity.incarnationId,
+          operationHash,
+          ...(content === undefined ? {} : { content }),
+        }),
+      ),
+    executeGroup: (identity, batchId, operations, assertAdmitted, dispatched) =>
+      writing('operation group', assertAdmitted, dispatched, async (admitted) => {
+        const { results } = await admitted.batches.operations.execute({
+          brainId,
+          bindingId: identity.bindingId,
+          batchId,
+          incarnationId: identity.incarnationId,
+          operations: [...operations],
+        });
+        return results;
+      }),
   };
 }

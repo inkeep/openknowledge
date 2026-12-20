@@ -168,6 +168,92 @@ describe('Folder sync settings: the status under the folder path', () => {
   });
 });
 
+describe('Folder sync settings: the results of changes sent to the cloud', () => {
+  const sent = (
+    unanswered: number,
+    unknown: number,
+    outcomes: CloudFolderSafety['outcomes'] = null,
+  ): CloudFolderState =>
+    folderState({
+      phase: 'starting',
+      safety: {
+        ...readyPhase('ready'),
+        pendingOutcomeCount: unanswered,
+        unknownOutcomeCount: unknown,
+        outcomes,
+      },
+    });
+  const checkingLine = () =>
+    screen.queryByTestId('cloud-folder-outcomes-checking')?.textContent ?? null;
+
+  test.each([
+    { folder: 'no reviewed changes', outcomes: null },
+    {
+      folder: 'the counts of an earlier review on the page',
+      outcomes: { applied: 3, refused: 0, checking: 0, notAttempted: 0, interrupted: false },
+    },
+  ])(
+    'a folder with $folder shows no check and stays still while its uploads wait for their answers',
+    async ({ outcomes }) => {
+      const bridge = installDesktop(sent(0, 0, outcomes));
+      renderFolderSync({ badge: false });
+      const path = await screen.findByTestId('folder-sync-path');
+      const page = screen.getByRole('region', { name: 'Folder sync' });
+      let changes = 0;
+      const observer = new MutationObserver((records) => {
+        changes += records.length;
+      });
+      observer.observe(page, { childList: true, characterData: true, subtree: true });
+      const top = path.getBoundingClientRect().top;
+
+      const seen: { readonly line: string | null; readonly moved: number }[] = [];
+      for (const unanswered of [48, 0, 4, 0, 1]) {
+        await act(async () => {
+          bridge.emit({ projectUrl: BRAIN_URL, state: sent(unanswered, 0, outcomes) });
+        });
+        seen.push({ line: checkingLine(), moved: path.getBoundingClientRect().top - top });
+      }
+      const changesWhileUploading = changes;
+      await act(async () => {
+        bridge.emit({ projectUrl: BRAIN_URL, state: sent(48, 48, outcomes) });
+      });
+      observer.disconnect();
+
+      expect(seen).toEqual(Array.from({ length: 5 }, () => ({ line: null, moved: 0 })));
+      expect(changesWhileUploading).toBe(0);
+      expect(checkingLine()).toBe('Checking whether 48 changes were applied');
+      expect(changes).toBeGreaterThan(0);
+    },
+  );
+
+  test('a change whose result is unknown is announced with its count and stays until the result is known, while other uploads come and go', async () => {
+    const bridge = installDesktop(sent(1, 0));
+    renderFolderSync({ badge: false });
+    await screen.findByTestId('folder-sync-path');
+    expect(checkingLine()).toBeNull();
+
+    await act(async () => {
+      bridge.emit({ projectUrl: BRAIN_URL, state: sent(1, 1) });
+    });
+    const outcomes = screen.getByTestId('cloud-folder-outcomes');
+    expect(screen.getAllByRole('status')).toContain(outcomes);
+    expect(outcomes.textContent).toBe('Checking whether 1 change was applied');
+
+    for (const unanswered of [49, 1]) {
+      await act(async () => {
+        bridge.emit({ projectUrl: BRAIN_URL, state: sent(unanswered, 1) });
+      });
+      expect(outcomes).toBeVisible();
+      expect(outcomes.textContent).toBe('Checking whether 1 change was applied');
+    }
+
+    await act(async () => {
+      bridge.emit({ projectUrl: BRAIN_URL, state: sent(0, 0) });
+    });
+    expect(checkingLine()).toBeNull();
+  });
+});
+
 describe('Folder sync settings: opening the folder', () => {
   test('the folder button beside the path asks the host to open the folder, and a missing folder is reported', async () => {
     const bridge = installDesktop(folderState());

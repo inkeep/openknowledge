@@ -899,7 +899,8 @@ describe('review and staging commands', () => {
     const shown = {
       ...safety(3, ['bulk-review-required']),
       outcomes: OUTCOMES,
-      pendingOutcomeCount: 0,
+      pendingOutcomeCount: 3,
+      unknownOutcomeCount: 1,
     };
     installBridge(folderState({ phase: 'paused', safety: shown }));
     const unsubscribe = subscribeCloudFolderState(BRAIN_URL, () => {});
@@ -918,7 +919,8 @@ describe('review and staging commands', () => {
     expect(getCloudFolderState(BRAIN_URL)?.safety).toEqual({
       ...safety(4, ['bulk-review-required']),
       outcomes: OUTCOMES,
-      pendingOutcomeCount: 0,
+      pendingOutcomeCount: 3,
+      unknownOutcomeCount: 1,
     });
     unsubscribe();
   });

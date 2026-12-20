@@ -3,23 +3,33 @@ import { Trans, useLingui } from '@lingui/react/macro';
 import { checkingOutcomeCopy } from '@/lib/cloud-folder-review';
 import { cn } from '@/lib/utils';
 
+function unansweredCount(safety: CloudFolderSafety): number {
+  return Math.max(safety.outcomes?.checking ?? 0, safety.pendingOutcomeCount ?? 0);
+}
+
+function unknownCount(safety: CloudFolderSafety): number {
+  return safety.unknownOutcomeCount ?? unansweredCount(safety);
+}
+
 export function outcomesWorthShowing(safety: CloudFolderSafety | null | undefined): boolean {
   if (safety === null || safety === undefined) return false;
-  return (safety.outcomes ?? null) !== null || (safety.pendingOutcomeCount ?? 0) > 0;
+  return (safety.outcomes ?? null) !== null || unknownCount(safety) > 0;
 }
 
 export function CloudFolderOutcomes({
   safety,
+  applying = false,
   stopReason,
   className,
 }: {
   safety: CloudFolderSafety;
+  applying?: boolean;
   stopReason?: string | null;
   className?: string;
 }) {
   const { t } = useLingui();
   const outcomes = safety.outcomes ?? null;
-  const checking = Math.max(outcomes?.checking ?? 0, safety.pendingOutcomeCount ?? 0);
+  const checking = applying ? unansweredCount(safety) : unknownCount(safety);
   const rows: { readonly key: string; readonly label: string; readonly count: number }[] =
     outcomes === null
       ? []

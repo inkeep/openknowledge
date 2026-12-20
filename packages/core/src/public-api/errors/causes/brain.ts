@@ -296,7 +296,7 @@ export const BRAIN_CAUSES = {
     data: {
       operations: z.array(z.string()).optional().meta({
         description:
-          'Requested operations this server cannot run, when it names them. An empty list means it runs none of the operations the family offers.',
+          'Requested operations this server cannot run, or cannot run the way the request asks, when it names them. An empty list means it runs none of the operations the family offers.',
       }),
     },
     legacyReason: 'not_supported',

@@ -137,12 +137,28 @@ function deleteOperation(
   };
 }
 
+function groupedOperationIds(body: Record<string, unknown> | null): string[] {
+  const operations = Array.isArray(body?.operations) ? body.operations : [];
+  return operations.flatMap((operation: unknown) =>
+    typeof operation === 'object' &&
+    operation !== null &&
+    'operationId' in operation &&
+    typeof operation.operationId === 'string'
+      ? [operation.operationId]
+      : [],
+  );
+}
+
+const isGroupedExecute = (seen: Pick<Seen, 'method' | 'path'>) =>
+  seen.method === 'POST' && /\/batches\/[^/]+\/operations\/execute$/.test(seen.path);
+
 class FakeCloud {
   readonly seen: Seen[] = [];
   readonly batches = new Map<string, ServerBatch>();
   readonly bindings: { bindingId: string; incarnationId: string }[] = [];
   readonly overrides: Answer[] = [];
   offered: readonly string[] = FOLDER_SYNC_LISTED_OPERATION_KINDS;
+  groupedExecution: Record<string, unknown> | undefined = undefined;
   registeredStatus = 'open';
   refusalReason: string | null = null;
 
@@ -180,7 +196,11 @@ class FakeCloud {
   async #serve(seen: Seen): Promise<Response> {
     const { method, path, body } = seen;
     if (method === 'GET' && path === '/folder-sync/capabilities')
-      return Response.json({ protocol: 1, operations: this.offered });
+      return Response.json({
+        protocol: 1,
+        operations: this.offered,
+        ...(this.groupedExecution === undefined ? {} : { groupedExecution: this.groupedExecution }),
+      });
     if (isRegistration(seen) && body !== null) {
       const binding = this.bindingAnswer();
       return Response.json(
@@ -237,6 +257,29 @@ class FakeCloud {
         batch.hashes.set(operation.operationId, await folderSyncOperationHash(operation));
       batch.status = 'open';
       return Response.json(this.output(batch));
+    }
+    if (method === 'POST' && action === '/operations/execute' && body !== null) {
+      const requested = groupedOperationIds(body);
+      const operations = requested.map((operationId) =>
+        batch.operations.find((candidate) => candidate.operationId === operationId),
+      );
+      if (operations.includes(undefined))
+        return refusal(404, 'NOT_FOUND', { resource: 'operation' });
+      const results: Record<string, unknown>[] = [];
+      for (const operation of operations) {
+        if (operation === undefined) continue;
+        const previous = results.at(-1);
+        if (previous !== undefined && previous.kind !== 'applied') {
+          results.push({ operationId: operation.operationId, kind: 'not_attempted' });
+          continue;
+        }
+        if (this.refusalReason !== null)
+          batch.refused.set(operation.operationId, this.refusalReason);
+        else batch.applied.add(operation.operationId);
+        results.push(this.outcome(batch, operation));
+      }
+      if (batch.applied.size === batch.operations.length) batch.status = 'completed';
+      return Response.json({ results });
     }
     const execute = /^\/operations\/([^/]+)\/execute$/.exec(action);
     if (method === 'POST' && execute !== null) {
@@ -2388,6 +2431,498 @@ describe('the folder sync session on the final wire contract', () => {
     expect(
       cloud.requests((seen) => seen.path.endsWith('/execute')).map((seen) => seen.body?.content),
     ).toEqual(pages.map(({ source }) => ({ kind: 'document', source })));
+  });
+
+  const groupedCreates = (maxOperations = 48, maxRequestBytes = 1024 * 1024) => {
+    cloud.groupedExecution = { operations: ['document_create'], maxOperations, maxRequestBytes };
+  };
+
+  function executedPaths(): string[][] {
+    const [registration] = cloud.requests(
+      (seen) => seen.method === 'POST' && seen.path.endsWith('/batches'),
+    );
+    const paths = new Map(
+      FolderSyncOperationSchema.array()
+        .parse(registration?.body?.operations ?? [])
+        .map((operation) => [operation.operationId, 'path' in operation ? operation.path : '']),
+    );
+    return cloud
+      .requests((seen) => seen.method === 'POST' && seen.path.endsWith('/execute'))
+      .map((seen) =>
+        (isGroupedExecute(seen)
+          ? groupedOperationIds(seen.body)
+          : [decodeURIComponent(/\/operations\/([^/]+)\/execute$/.exec(seen.path)?.[1] ?? '')]
+        ).map((operationId) => paths.get(operationId) ?? operationId),
+      );
+  }
+
+  const remoteStates = () =>
+    session.journal.unacknowledged().flatMap((batch) => batch.operations.map((op) => op.remote));
+
+  test('new pages go to Cloud in groups the advertised count and size allow, and a page too large for a group goes alone', async () => {
+    groupedCreates(3, 64 * 1024);
+    const sizes = [0, 0, 0, 0, 30 * 1024, 30 * 1024, 70 * 1024, 0];
+    const pages = initialPages(...sizes.map((_, index) => `page-${index}.md`)).map(
+      (page, index) => ({
+        ...page,
+        source: `# ${page.relPath}\n${'é'.repeat((sizes[index] ?? 0) / 2)}`,
+      }),
+    );
+
+    const outcomes = await new FolderSyncDocuments(session, silent).createInitial(pages);
+
+    expect([...outcomes.values()].map(({ kind }) => kind)).toEqual(pages.map(() => 'created'));
+    expect(executedPaths()).toEqual([
+      ['page-0.md', 'page-1.md', 'page-2.md'],
+      ['page-3.md', 'page-4.md'],
+      ['page-5.md'],
+      ['page-6.md'],
+      ['page-7.md'],
+    ]);
+    expect(cloud.requests(isGroupedExecute)).toHaveLength(2);
+  });
+
+  test.for([
+    {
+      refused: 'a.md',
+      groups: [],
+      kinds: { 'a.md': 'failed', 'b.md': 'retry', 'c.md': 'retry', 'd.md': 'retry' },
+    },
+    {
+      refused: 'c.md',
+      groups: [['a.md', 'b.md']],
+      kinds: { 'a.md': 'created', 'b.md': 'created', 'c.md': 'failed', 'd.md': 'retry' },
+    },
+  ])(
+    'a group whose page $refused is refused admission as it is dispatched sends only the pages before it and stops there',
+    async ({ refused, groups, kinds }) => {
+      groupedCreates();
+      const pages = initialPages('a.md', 'b.md', 'c.md', 'd.md');
+      let checks = 0;
+      admitPath = (path) => {
+        if (path === refused && ++checks >= 3) throw new DocumentAdmissionRefused();
+      };
+
+      const outcomes = await new FolderSyncDocuments(session, silent).createInitial(pages);
+
+      expect(Object.fromEntries([...outcomes].map(([path, { kind }]) => [path, kind]))).toEqual(
+        kinds,
+      );
+      const failed = outcomes.get(refused);
+      expect(failed?.kind === 'failed' && failed.error).toBeInstanceOf(DocumentAdmissionRefused);
+      expect(failed?.kind === 'failed' && creationNotCommitted(failed.error)).toBe(true);
+      expect(executedPaths()).toEqual(groups);
+    },
+  );
+
+  test('a page excluded while the credentials for its group are read never leaves in that group', async () => {
+    groupedCreates();
+    let prepared = 0;
+    const pages = initialPages('a.md', 'b.md', 'c.md').map((page) => ({
+      ...page,
+      prepare: async () => {
+        prepared += 1;
+      },
+    }));
+    const signedIn = readCredentials;
+    readCredentials = async () => {
+      if (prepared === pages.length)
+        admitPath = (path) => {
+          if (path === 'c.md') throw new DocumentAdmissionRefused();
+        };
+      return signedIn();
+    };
+
+    const outcomes = await new FolderSyncDocuments(session, silent).createInitial(pages);
+
+    expect(executedPaths()).toEqual([['a.md', 'b.md']]);
+    expect(Object.fromEntries([...outcomes].map(([path, { kind }]) => [path, kind]))).toEqual({
+      'a.md': 'created',
+      'b.md': 'created',
+      'c.md': 'failed',
+    });
+  });
+
+  const isExecute = (seen: Pick<Seen, 'method' | 'path'>) =>
+    seen.method === 'POST' && seen.path.endsWith('/execute');
+  const isSeal = (seen: Pick<Seen, 'method' | 'path'>) =>
+    seen.method === 'POST' && seen.path.endsWith('/seal');
+
+  const resultCounts = () => {
+    const { pendingOutcomeCount, unknownOutcomeCount } = session.status();
+    return { unanswered: pendingOutcomeCount, unknown: unknownOutcomeCount };
+  };
+
+  const CREATE_REQUESTS = [
+    { sending: 'a group of new pages', grouped: true, perRequest: 2, requests: 1 },
+    { sending: 'each new page alone', grouped: false, perRequest: 1, requests: 2 },
+  ] as const;
+
+  test.each(CREATE_REQUESTS)(
+    'while $sending waits for its answer, also after Cloud throttled it, the pages are unanswered and no result is unknown',
+    async ({ grouped, perRequest, requests }) => {
+      if (grouped) groupedCreates();
+      const inFlight: ReturnType<typeof resultCounts>[] = [];
+      const whileThrottled: ReturnType<typeof resultCounts>[] = [];
+      pause = async () => {
+        whileThrottled.push(resultCounts());
+      };
+      cloud.overrides.push((seen) => {
+        if (!isExecute(seen)) return undefined;
+        inFlight.push(resultCounts());
+        return inFlight.length === 1
+          ? refusal(429, 'TOO_MANY_REQUESTS', {}, { 'retry-after': '1' })
+          : undefined;
+      });
+
+      const outcomes = await new FolderSyncDocuments(session, silent).createInitial(
+        initialPages('a.md', 'b.md'),
+      );
+
+      expect([...outcomes.values()].map(({ kind }) => kind)).toEqual(['created', 'created']);
+      expect({ inFlight, whileThrottled, after: resultCounts() }).toEqual({
+        inFlight: Array.from({ length: requests + 1 }, () => ({
+          unanswered: perRequest,
+          unknown: 0,
+        })),
+        whileThrottled: [{ unanswered: 0, unknown: 0 }],
+        after: { unanswered: 0, unknown: 0 },
+      });
+    },
+  );
+
+  test.each(CREATE_REQUESTS)(
+    'when the answer to $sending is lost its pages have an unknown result until Cloud says what it did',
+    async ({ grouped, perRequest }) => {
+      if (grouped) groupedCreates();
+      const whileAsking: ReturnType<typeof resultCounts>[] = [];
+      cloud.overrides.push((seen) => {
+        if (isExecute(seen)) throw new TypeError('the reply was lost');
+        if (!isSeal(seen)) return undefined;
+        whileAsking.push(resultCounts());
+        if (whileAsking.length === 1) throw new TypeError('offline');
+        return undefined;
+      });
+
+      await new FolderSyncDocuments(session, silent).createInitial(initialPages('a.md', 'b.md'));
+
+      const lost = { unanswered: perRequest, unknown: perRequest };
+      expect({ whileAsking, after: resultCounts() }).toEqual({
+        whileAsking: [lost, lost],
+        after: { unanswered: 0, unknown: 0 },
+      });
+    },
+  );
+
+  test.each(CREATE_REQUESTS)(
+    'when Cloud answers $sending without a result the unknown pages are reported before the resend leaves',
+    async ({ grouped, perRequest }) => {
+      if (grouped) groupedCreates();
+      await session.stop();
+      const reports: ReturnType<typeof resultCounts>[] = [];
+      session = new FolderSyncSession({
+        serverUrl: BRAIN_URL,
+        transport,
+        identity,
+        journal: custody.folderSyncJournalFor(WORKSPACE),
+        gate,
+        logger: silent,
+        retryDelaysMs: [60_000],
+        sleep: (ms) => pause(ms),
+        onStatus: () => reports.push(resultCounts()),
+      });
+      const resend = Promise.withResolvers<void>();
+      onTestFinished(() => resend.resolve());
+      pause = () => resend.promise;
+      const answer = Promise.withResolvers<void>();
+      onTestFinished(() => answer.resolve());
+      let sent = 0;
+      cloud.overrides.push(async (seen) => {
+        if (!isExecute(seen) || ++sent > 1) return undefined;
+        await answer.promise;
+        return refusal(503, 'FOLDER_SYNC_UNAVAILABLE', { cause: 'busy' }, { 'retry-after': '60' });
+      });
+
+      const creating = new FolderSyncDocuments(session, silent).createInitial(
+        initialPages('a.md', 'b.md'),
+      );
+      await vi.waitFor(
+        () => expect(reports.at(-1)).toEqual({ unanswered: perRequest, unknown: 0 }),
+        { timeout: 4_000 },
+      );
+      answer.resolve();
+      await vi.waitFor(
+        () => expect(reports.at(-1)).toEqual({ unanswered: perRequest, unknown: perRequest }),
+        { timeout: 4_000 },
+      );
+      expect(sent).toBe(1);
+      resend.resolve();
+      await creating;
+
+      expect(resultCounts()).toEqual({ unanswered: 0, unknown: 0 });
+    },
+    15_000,
+  );
+
+  test('a page Cloud leaves unsettled in a group stays sent and goes again with the pages after it once the delay Cloud gave has passed', async () => {
+    groupedCreates();
+    const pages = initialPages('a.md', 'b.md', 'c.md');
+    const atSend: string[][] = [];
+    const whileWaiting: string[][] = [];
+    const counts: ReturnType<typeof resultCounts>[] = [];
+    pause = async () => {
+      whileWaiting.push(remoteStates());
+      counts.push(resultCounts());
+    };
+    cloud.overrides.push((seen) => {
+      if (!isGroupedExecute(seen)) return undefined;
+      atSend.push(remoteStates());
+      counts.push(resultCounts());
+      if (atSend.length > 1) return undefined;
+      const [batch] = cloud.batches.values();
+      const [a, b, c] = groupedOperationIds(seen.body);
+      const applied = batch?.operations.find(({ operationId }) => operationId === a);
+      if (batch === undefined || applied === undefined) throw new Error('no batch was registered');
+      batch.applied.add(applied.operationId);
+      return Response.json({
+        results: [
+          cloud.outcome(batch, applied),
+          { operationId: b, kind: 'unsettled', retryAfterSeconds: 2 },
+          { operationId: c, kind: 'not_attempted' },
+        ],
+      });
+    });
+
+    const outcomes = await new FolderSyncDocuments(session, silent).createInitial(pages);
+
+    expect([...outcomes.values()].map(({ kind }) => kind)).toEqual([
+      'created',
+      'created',
+      'created',
+    ]);
+    expect({ atSend, whileWaiting, sleeps }).toEqual({
+      atSend: [
+        ['sent', 'sent', 'sent'],
+        ['applied', 'sent', 'sent'],
+      ],
+      whileWaiting: [['applied', 'sent', 'unsent']],
+      sleeps: [2_000],
+    });
+    expect(counts).toEqual([
+      { unanswered: 3, unknown: 0 },
+      { unanswered: 1, unknown: 1 },
+      { unanswered: 2, unknown: 1 },
+    ]);
+    expect(executedPaths()).toEqual([
+      ['a.md', 'b.md', 'c.md'],
+      ['b.md', 'c.md'],
+    ]);
+  });
+
+  test('pages a group answer did not reach go in the next group without waiting', async () => {
+    groupedCreates();
+    const pages = initialPages('a.md', 'b.md', 'c.md');
+    let answered = 0;
+    cloud.overrides.push((seen) => {
+      if (!isGroupedExecute(seen) || answered++ > 0) return undefined;
+      const [batch] = cloud.batches.values();
+      const [a, b, c] = groupedOperationIds(seen.body);
+      const applied = batch?.operations.find(({ operationId }) => operationId === a);
+      if (batch === undefined || applied === undefined) throw new Error('no batch was registered');
+      batch.applied.add(applied.operationId);
+      return Response.json({
+        results: [
+          cloud.outcome(batch, applied),
+          { operationId: b, kind: 'not_attempted' },
+          { operationId: c, kind: 'not_attempted' },
+        ],
+      });
+    });
+
+    const outcomes = await new FolderSyncDocuments(session, silent).createInitial(pages);
+
+    expect([...outcomes.values()].map(({ kind }) => kind)).toEqual([
+      'created',
+      'created',
+      'created',
+    ]);
+    expect({ sleeps, sent: executedPaths() }).toEqual({
+      sleeps: [],
+      sent: [
+        ['a.md', 'b.md', 'c.md'],
+        ['b.md', 'c.md'],
+      ],
+    });
+  });
+
+  const answeringFirstGroup = (
+    answer: (batch: ServerBatch, operations: readonly FolderSyncOperation[]) => unknown[],
+  ): Answer => {
+    let answered = false;
+    return (seen) => {
+      if (answered || !isGroupedExecute(seen)) return undefined;
+      answered = true;
+      const [batch] = cloud.batches.values();
+      if (batch === undefined) throw new Error('no batch was registered');
+      const requested = new Set(groupedOperationIds(seen.body));
+      return Response.json({
+        results: answer(
+          batch,
+          batch.operations.filter(({ operationId }) => requested.has(operationId)),
+        ),
+      });
+    };
+  };
+
+  const firstAppliedSecondUnsettled = () =>
+    answeringFirstGroup((batch, operations) =>
+      operations.map((operation, index) => {
+        const { operationId } = operation;
+        if (index > 1) return { operationId, kind: 'not_attempted' };
+        if (index === 1) return { operationId, kind: 'unsettled', retryAfterSeconds: 2 };
+        batch.applied.add(operationId);
+        return cloud.outcome(batch, operation);
+      }),
+    );
+
+  const unansweredSeal: Answer = (seen) => {
+    if (seen.method === 'POST' && seen.path.endsWith('/seal')) throw new TypeError('offline');
+    return undefined;
+  };
+
+  test('stopping while Cloud leaves a page of a group unsettled keeps that page uncertain and returns the pages it never reached for another try', async () => {
+    groupedCreates();
+    const pages = initialPages('a.md', 'b.md', 'c.md');
+    cloud.overrides.push(firstAppliedSecondUnsettled(), unansweredSeal);
+    const waiting = Promise.withResolvers<void>();
+    pause = () => {
+      waiting.resolve();
+      return new Promise(() => {});
+    };
+
+    const creating = new FolderSyncDocuments(session, silent).createInitial(pages);
+    await waiting.promise;
+    await session.stop();
+    const outcomes = await creating;
+
+    expect(executedPaths()).toEqual([['a.md', 'b.md', 'c.md']]);
+    const uncertain = outcomes.get('b.md');
+    if (uncertain?.kind !== 'failed') throw new Error('the unsettled page should fail');
+    expect(creationNotCommitted(uncertain.error)).toBe(false);
+    expect(Object.fromEntries([...outcomes].map(([path, { kind }]) => [path, kind]))).toEqual({
+      'a.md': 'created',
+      'b.md': 'failed',
+      'c.md': 'retry',
+    });
+  });
+
+  test('a page Cloud left unsettled in a group stays sent when its request alone is then refused by the rate limit', async () => {
+    groupedCreates();
+    const pages = initialPages('a.md', 'b.md', 'c.md');
+    cloud.overrides.push(
+      firstAppliedSecondUnsettled(),
+      (seen) => {
+        if (isGroupedExecute(seen)) return refusal(404, 'NOT_FOUND', {});
+        return seen.path.endsWith('/execute')
+          ? refusal(429, 'RATE_LIMITED', {}, { 'retry-after': '1' })
+          : undefined;
+      },
+      unansweredSeal,
+    );
+
+    const outcomes = await new FolderSyncDocuments(session, silent).createInitial(pages);
+
+    expect(executedPaths()).toEqual([
+      ['a.md', 'b.md', 'c.md'],
+      ['b.md', 'c.md'],
+      ['b.md'],
+      ['b.md'],
+      ['b.md'],
+    ]);
+    expect(remoteStates()).toEqual(['applied', 'sent', 'unsent']);
+    const uncertain = outcomes.get('b.md');
+    if (uncertain?.kind !== 'failed') throw new Error('the unconfirmed page should fail');
+    expect(creationNotCommitted(uncertain.error)).toBe(false);
+  });
+
+  test('a page whose earlier request may have reached Cloud stays sent when a later answer says it was not attempted', async () => {
+    groupedCreates();
+    const pages = initialPages('a.md', 'b.md', 'c.md');
+    let answered = 0;
+    cloud.overrides.push((seen) => {
+      if (!isGroupedExecute(seen)) return undefined;
+      answered += 1;
+      if (answered === 1)
+        return refusal(503, 'FOLDER_SYNC_UNAVAILABLE', { cause: 'busy' }, { 'retry-after': '1' });
+      const [batch] = cloud.batches.values();
+      const [a, b, c] = batch?.operations ?? [];
+      if (batch === undefined || a === undefined) throw new Error('no batch was registered');
+      admitPath = (path) => {
+        if (path === 'b.md') throw new DocumentAdmissionRefused();
+      };
+      batch.applied.add(a.operationId);
+      return Response.json({
+        results: [
+          cloud.outcome(batch, a),
+          { operationId: b?.operationId, kind: 'not_attempted' },
+          { operationId: c?.operationId, kind: 'not_attempted' },
+        ],
+      });
+    }, unansweredSeal);
+
+    const outcomes = await new FolderSyncDocuments(session, silent).createInitial(pages);
+
+    expect(executedPaths()).toEqual([
+      ['a.md', 'b.md', 'c.md'],
+      ['a.md', 'b.md', 'c.md'],
+    ]);
+    expect(remoteStates()).toEqual(['applied', 'sent', 'sent']);
+    const uncertain = outcomes.get('b.md');
+    if (uncertain?.kind !== 'failed') throw new Error('the unconfirmed page should fail');
+    expect(creationNotCommitted(uncertain.error)).toBe(false);
+  });
+
+  test('a lost group reply whose seal shows Cloud refused a page returns the pages after it for another try', async () => {
+    groupedCreates();
+    const pages = initialPages('a.md', 'b.md', 'c.md');
+    cloud.overrides.push(
+      answeringFirstGroup((batch, [a, b]) => {
+        if (a === undefined || b === undefined) throw new Error('the group holds three pages');
+        batch.applied.add(a.operationId);
+        batch.refused.set(b.operationId, 'destination_conflict');
+        throw new TypeError('the reply was lost');
+      }),
+    );
+
+    const outcomes = await new FolderSyncDocuments(session, silent).createInitial(pages);
+
+    expect(Object.fromEntries([...outcomes].map(([path, { kind }]) => [path, kind]))).toEqual({
+      'a.md': 'created',
+      'b.md': 'exists',
+      'c.md': 'retry',
+    });
+  });
+
+  test('a group Cloud never starts fails only its first page and returns the rest for another try', async () => {
+    groupedCreates();
+    const pages = initialPages('a.md', 'b.md', 'c.md');
+    cloud.overrides.push((seen) =>
+      isGroupedExecute(seen)
+        ? refusal(503, 'FOLDER_SYNC_UNAVAILABLE', { cause: 'busy' }, { 'retry-after': '1' })
+        : undefined,
+    );
+
+    const outcomes = await new FolderSyncDocuments(session, silent).createInitial(pages);
+
+    expect(executedPaths()).toHaveLength(3);
+    expect(Object.fromEntries([...outcomes].map(([path, { kind }]) => [path, kind]))).toEqual({
+      'a.md': 'failed',
+      'b.md': 'retry',
+      'c.md': 'retry',
+    });
+    const failed = outcomes.get('a.md');
+    if (failed?.kind !== 'failed') throw new Error('the page that was never created should fail');
+    expect(creationNotCommitted(failed.error)).toBe(true);
   });
 
   test('the Cloud text of stored pages is read together while another folder sync batch is running', async () => {

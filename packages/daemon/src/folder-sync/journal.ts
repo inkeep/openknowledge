@@ -13,7 +13,7 @@ import {
   folderSyncOperationKindOf,
   type OpenEnum,
 } from '@inkeep/openknowledge-core/public-api';
-import { type CloudEtag, cloudEquivalent, parseCloudEtag } from '../asset-model.ts';
+import { type CloudEtag, cloudEquivalent, cloudNameFold, parseCloudEtag } from '../asset-model.ts';
 import type { HeldConflictStore } from '../binding-safety/held-conflict-store.ts';
 import type { FolderSyncBindingIdentity } from './identity.ts';
 
@@ -104,6 +104,13 @@ export type ReportedRefusalReason = OpenEnum<FolderSyncOperationRefusalReason>;
 export type RemoteOutcome =
   | { readonly state: 'applied'; readonly receipt: FolderSyncReceipt }
   | { readonly state: 'refused'; readonly reason: ReportedRefusalReason };
+
+export type NeverCreated = (path: string, startedAtMs: number) => boolean;
+
+interface AutomaticCreations {
+  readonly operations: readonly JournalOperation[];
+  readonly prunedThroughMs: number;
+}
 
 export interface OutcomeCounts {
   readonly applied: number;
@@ -406,29 +413,63 @@ export class FolderSyncJournal {
       .filter((batch): batch is JournalBatch => batch !== null);
   }
 
-  automaticCreation(path: string): 'not-applied' | 'unknown' | { itemId: string } {
+  #automaticCreations(): AutomaticCreations | 'unknown' {
     if (this.readBinding()?.identity == null) return 'unknown';
     const batches = this.#db
       .prepare(
-        `SELECT batch_key, state FROM folder_sync_batch
+        `SELECT batch_key, state, created_at FROM folder_sync_batch
           WHERE workspace_id = ? AND origin = 'automatic'`,
       )
       .all(this.#workspaceId);
-    const acknowledged = batches.filter((row) => row.state === 'acknowledged');
-    if (acknowledged.length >= RETAINED_ACKNOWLEDGED_BATCHES) return 'unknown';
-    let applied: { itemId: string } | undefined;
+    const acknowledged = batches
+      .filter((row) => row.state === 'acknowledged')
+      .map((row) => count(row.created_at, 'created_at'));
+    const operations: JournalOperation[] = [];
     for (const row of batches) {
       const batch = this.readBatch(text(row.batch_key, 'batch_key'));
       if (batch === null) return 'unknown';
-      for (const { operation, remote, receipt } of batch.operations) {
-        if (operation.kind !== 'document_create' || !cloudEquivalent(operation.path, path))
-          continue;
-        if (remote === 'refused' || remote === 'unsent') continue;
-        if (applied || remote !== 'applied' || receipt?.item.kind !== 'document') return 'unknown';
-        applied = { itemId: receipt.item.itemId };
-      }
+      operations.push(...batch.operations.filter(({ kind }) => kind === 'document_create'));
+    }
+    return {
+      operations,
+      prunedThroughMs:
+        acknowledged.length < RETAINED_ACKNOWLEDGED_BATCHES
+          ? Number.NEGATIVE_INFINITY
+          : Math.min(...acknowledged),
+    };
+  }
+
+  automaticCreation(
+    path: string,
+    startedAtMs: number,
+  ): 'not-applied' | 'unknown' | { itemId: string } {
+    const creations = this.#automaticCreations();
+    if (creations === 'unknown' || startedAtMs <= creations.prunedThroughMs) return 'unknown';
+    let applied: { itemId: string } | undefined;
+    for (const { operation, remote, receipt } of creations.operations) {
+      if (operation.kind !== 'document_create' || !cloudEquivalent(operation.path, path)) continue;
+      if (remote === 'refused' || remote === 'unsent') continue;
+      if (applied || remote !== 'applied' || receipt?.item.kind !== 'document') return 'unknown';
+      applied = { itemId: receipt.item.itemId };
     }
     return applied ?? 'not-applied';
+  }
+
+  neverCreated(): NeverCreated {
+    const creations = this.#automaticCreations();
+    if (creations === 'unknown') return () => false;
+    const uncreated = new Set<string>();
+    const reached = new Set<string>();
+    for (const { operation, remote } of creations.operations) {
+      if (operation.kind !== 'document_create') continue;
+      (remote === 'refused' || remote === 'unsent' ? uncreated : reached).add(
+        cloudNameFold(operation.path),
+      );
+    }
+    return (path, startedAtMs) => {
+      const name = cloudNameFold(path);
+      return startedAtMs > creations.prunedThroughMs && uncreated.has(name) && !reached.has(name);
+    };
   }
 
   unacknowledged(): JournalBatch[] {
@@ -467,6 +508,12 @@ export class FolderSyncJournal {
       "remote = 'sent', attempted = 1",
       "remote IN ('unsent', 'sent')",
     );
+  }
+
+  markAllSent(batchKey: string, positions: readonly number[]): void {
+    this.#transaction(() => {
+      for (const position of positions) this.markSent(batchKey, position);
+    });
   }
 
   markUnsent(batchKey: string, position: number): void {

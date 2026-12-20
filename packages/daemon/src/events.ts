@@ -129,6 +129,7 @@ interface SafetyOutcomeCounts {
 
 export interface SafetyOutcomeFields {
   readonly pendingOutcomeCount?: number;
+  readonly unknownOutcomeCount?: number;
   readonly outcomes?: SafetyOutcomeCounts | null;
 }
 

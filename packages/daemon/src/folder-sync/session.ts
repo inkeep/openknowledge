@@ -46,6 +46,7 @@ import {
   createFolderSyncApi,
   type FolderSyncApi,
   type FolderSyncFailure,
+  type FolderSyncGroupedExecution,
   failureOf,
 } from './api.ts';
 import {
@@ -77,6 +78,7 @@ const MAX_TIMER_DELAY_MS = 2_147_483_647;
 
 export interface FolderSyncStatus {
   readonly pendingOutcomeCount: number;
+  readonly unknownOutcomeCount: number;
   readonly outcomes: (OutcomeCounts & { readonly interrupted: boolean }) | null;
 }
 
@@ -243,6 +245,7 @@ function noticingOutcomes(api: FolderSyncApi, outcome: (answered: boolean) => vo
     sealBatch: (...args) => noticed(api.sealBatch(...args)),
     acknowledgeBatch: (...args) => noticed(api.acknowledgeBatch(...args)),
     execute: (...args) => noticed(api.execute(...args)),
+    executeGroup: (...args) => noticed(api.executeGroup(...args)),
   };
 }
 
@@ -267,6 +270,7 @@ export class FolderSyncSession {
   readonly #replacedBatches: ReplacedBatchSink | undefined;
   readonly #onApprovedRecovered: (reviewId: string) => void;
   #variants: readonly OperationVariant[] = [];
+  #groupedExecution: FolderSyncGroupedExecution | null = null;
   #negotiated = false;
   #recoveryOwed = true;
   #crashedApproved = new Set<string>();
@@ -348,6 +352,9 @@ export class FolderSyncSession {
         this.#batchesWithUnknownStatus.add(batchKey);
         this.#holdUpgrade({ cause: 'batch-status' });
       },
+      groupingWithdrawn: () => {
+        this.#groupedExecution = null;
+      },
     });
     this.#identity.set(this.#readStoredIdentity());
   }
@@ -397,6 +404,7 @@ export class FolderSyncSession {
       const status = this.#journal.status();
       return {
         pendingOutcomeCount: status.pendingOutcomeCount,
+        unknownOutcomeCount: status.pendingOutcomeCount - this.#executor.awaitingFirstAnswerCount,
         outcomes:
           status.latest === null
             ? null
@@ -410,7 +418,7 @@ export class FolderSyncSession {
       };
     } catch (error) {
       this.#log.error({ err: asError(error) }, 'the folder sync journal could not be read');
-      return { pendingOutcomeCount: 0, outcomes: null };
+      return { pendingOutcomeCount: 0, unknownOutcomeCount: 0, outcomes: null };
     }
   }
 
@@ -637,7 +645,9 @@ export class FolderSyncSession {
       | 'dispatched'
       | 'prepareTogether'
       | 'settled'
+      | 'reached'
     > & {
+      readonly groupCreates?: true;
       readonly acceptOutcome?: (
         operation: JournalOperation,
         settle: () => void,
@@ -709,11 +719,15 @@ export class FolderSyncSession {
     };
     let result: Awaited<ReturnType<FolderSyncExecutor['run']>>;
     try {
-      result = await this.#executor.run(batchKey, {
-        ...hooks,
-        admit: this.admitting(hooks.admit),
-        applied: (operation, receipt, key) => this.#settleAutomatic(operation, receipt, key),
-      });
+      result = await this.#executor.run(
+        batchKey,
+        {
+          ...hooks,
+          admit: this.admitting(hooks.admit),
+          applied: (operation, receipt, key) => this.#settleAutomatic(operation, receipt, key),
+        },
+        hooks.groupCreates ? this.#groupedExecution : null,
+      );
     } catch (error) {
       const batch = this.#journal.readBatch(batchKey);
       if (
@@ -948,6 +962,7 @@ export class FolderSyncSession {
       return 'held';
     }
     this.#variants = OPERATION_VARIANTS.filter((variant) => offered.has(variant));
+    this.#groupedExecution = capabilities.groupedExecution;
     const registered = await this.#registerBinding();
     if (registered !== 'ready') return registered;
     if (this.#halted !== null) return 'held';

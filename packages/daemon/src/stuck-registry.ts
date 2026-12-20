@@ -17,6 +17,7 @@ import { type HeldStuckFacts, pathFold } from './asset-model.ts';
 import type { CustodyStore, DocKey, DocStatusRow } from './custody-store.ts';
 import type { ConflictShape, DaemonEvent, StuckOwner, StuckReason, UnstuckHow } from './events.ts';
 import { DEFAULT_OWNER, STUCK_REASONS } from './failure-classes.ts';
+import type { NeverCreated } from './folder-sync/journal.ts';
 import {
   countDocStuck,
   countDocUnstuck,
@@ -1035,6 +1036,30 @@ export class StuckRegistry {
     )
       this.#emitStuck(entry);
     return entry;
+  }
+
+  retryUncreated(
+    docId: string,
+    creationId: string,
+    neverCreated: NeverCreated,
+    detail: string,
+  ): void {
+    const released = this.#custody.atomically(() => {
+      const held = this.get(docId);
+      if (
+        held === null ||
+        !this.#custody.confirmInterruptedCreation(creationId, held.relPath, neverCreated)
+      )
+        return null;
+      const entry = this.#refresh(held);
+      const now = this.#now();
+      entry.detail = detail;
+      entry.recovery = { ...entry.recovery, deadlineAtMs: now + this.#escalation.ms };
+      this.#applySchedule(entry, now);
+      this.#persist(entry);
+      return entry;
+    });
+    if (released?.emitted) this.#emitStuck(released);
   }
 
   #rearmInPlace(entry: StuckEntry, cause: CloudFolderRecoveryRearmCause): void {

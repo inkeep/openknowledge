@@ -71,9 +71,12 @@ at the open-document limit. A page waiting for an open document (`resident-limit
 handling, and a Cloud refusal (`cloud-rejected`), including a rate limit or busy answer the Cloud
 API itself classifies, or an unclassified failure (`internal`) still stops. The incident's reason is
 that of its most recently recorded failure, including one reported during a scheduled wait. One that
-began `unreachable` therefore stops, once its six starts or its 15-minute window are spent, if its
-recorded reason has become `cloud-rejected` or `internal`; one now refused at the open-document limit
-stays scheduled. A gateway 429 on one page's existence check is recorded as `cloud-rejected`.
+began `unreachable` therefore starts no more, once its six starts or its 15-minute window are spent,
+if its recorded reason has become `cloud-rejected` or `internal`. When either of those two reasons
+is reported during the wait after its sixth start, the incident stays `scheduled`, so the desktop
+shows the page as retrying, until its recorded deadline passes and it is recorded `exhausted` with
+the limit `deadline`. One now refused at the open-document limit stays scheduled past that deadline.
+A gateway 429 on one page's existence check is recorded as `cloud-rejected`.
 
 For a scheduled unreachable page, a sign-in refusal on its first metadata request asks for
 sign-in and restores the previous attempt count and due time when recovery storage can record
@@ -89,7 +92,20 @@ for an open document (`resident-limit`) is recorded as `internal` instead, with 
 that can run out.
 
 A new file whose creation was cut off before its Cloud identity could be confirmed is held for
-comparison with no retry scheduled, whatever its incident's cause.
+comparison with no retry scheduled, whatever its incident's cause. Settling the batch that carried
+the creation, at the next start of folder sync or when the pause for the unanswered batch ends, can
+end the hold in two ways. A page Cloud created is bound to its file once its identity and text are
+verified. A page Cloud never created gets a scheduled retry: the starts already charged still
+count, the wait is the usual one for that count, and the 15-minute window begins again. If its six
+starts are already spent, it stops as `exhausted` instead, unless the incident is `unreachable`. A
+page whose batch was registered but whose creation was not sent yet is not held, and the next start
+of folder sync gives it the same retry. The journal shows that a page was never created only while
+it still holds every automatic batch registered since that creation started, and no batch it holds
+may have created a page at the same path. It keeps the newest 100 finished batches, so a folder
+with a longer history still has that proof at the next start. Without it, a held page stays held
+and a page not sent yet keeps its old 15-minute window. A page Cloud created that is excluded before
+that start stays held after it is included again, until a recheck of the upload finds the same text
+on both sides and links it.
 
 When a due resident-page retry discovers that its Cloud page is missing or replaced, the same
 attempt goes through authoritative listing reconciliation. An incomplete confirmation leaves
@@ -134,7 +150,8 @@ two failures record the destination, so an attempt that failed any other way, su
 timed out, and an incident recorded by an earlier build do not reopen this way. Unchanged content,
 the daemon's own writes and echoes, timers, opening the window and restarting the same build do not
 reopen it, apart from those resident-limit reopenings. Conflict and conflict-marker rows keep their
-content choices, and an interrupted creation whose identity is uncertain stays held for comparison.
+content choices, and an interrupted creation whose identity is uncertain stays held for comparison
+until its batch is settled and shows whether Cloud created the page.
 
 Before a binding is replaced, the disk file, base, saved replica, live copy and any conflict
 sides are written to `recovery_version` as one checkpoint referenced from the episode, with one

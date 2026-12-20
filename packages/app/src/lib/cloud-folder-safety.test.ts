@@ -219,7 +219,7 @@ describe('what removing a synced folder says about changes that have not synced'
     ['a file cannot sync', folder({ stuck: [STUCK] })],
     [
       'sent operations have no recorded outcome',
-      folder({ safety: safety({ pendingOutcomeCount: 1 }) }),
+      folder({ safety: safety({ pendingOutcomeCount: 1, unknownOutcomeCount: 0 }) }),
     ],
     [
       'conflict choices are staged and not applied',

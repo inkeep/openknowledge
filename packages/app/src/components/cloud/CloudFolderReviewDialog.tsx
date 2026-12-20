@@ -574,7 +574,11 @@ function ReviewSession({
                   {t`Applying reviewed changes`}
                 </p>
               ) : null}
-              <CloudFolderOutcomes safety={safety} stopReason={session.applyStop} />
+              <CloudFolderOutcomes
+                safety={safety}
+                applying={applying}
+                stopReason={session.applyStop}
+              />
             </div>
           ) : null}
           {applied ? (

@@ -2191,12 +2191,12 @@ export const executeFolderSyncOperationGroup = procedure(
     operationId: 'brains_folderSync_batches_operations_execute',
     summary: 'Execute a group of folder sync operations',
     description:
-      'Executes registered operations of one batch in the order sent, each as `brains_folderSync_batches_execute` would, with its own receipt. One that is repeated, not in the batch or not groupable fails the request before anything runs. The group stops at the first not applied, or at a time limit, and the rest answer `not_attempted`. If the first cannot finish, the request answers its error. Sending a group again returns saved results up to the first that is not applied.',
+      'Executes registered operations of one batch in request order, each as `brains_folderSync_batches_execute` would, with its own receipt. A missing batch, or an operation repeated, not in it or not groupable, fails the request before anything runs, even where alone it answers `409`. The group stops at the first not applied or a time limit; the rest answer `not_attempted`. If the first cannot finish, the request answers its error. Resending the group returns saved results up to the first not applied.',
   },
   {
     credentials: 'api-client',
     permission: folderSyncGroupPermission,
-    stability: 'alpha',
+    stability: 'beta',
     effect: 'action',
     idempotent: true,
     headers: FOLDER_SYNC_EXECUTE_HEADERS,

@@ -892,6 +892,7 @@ export interface CloudFolderSafety {
   readonly settling?: CloudFolderSettling | null;
   readonly review?: CloudFolderReviewBrief | null;
   readonly pendingOutcomeCount?: number;
+  readonly unknownOutcomeCount?: number;
   readonly outcomes?: CloudFolderOutcomeCounts | null;
 }
 

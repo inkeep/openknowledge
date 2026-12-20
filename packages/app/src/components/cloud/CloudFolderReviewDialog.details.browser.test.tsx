@@ -488,6 +488,29 @@ describe('reviewing bulk folder changes', () => {
     expect(outcomes.textContent).not.toMatch(/failed/i);
   });
 
+  test('while reviewed changes are applied the dialog counts the one waiting for its answer', async () => {
+    installBridge({});
+    renderDialog(
+      safety({
+        phase: 'applying',
+        pendingOutcomeCount: 1,
+        unknownOutcomeCount: 0,
+        outcomes: { applied: 3, refused: 0, checking: 1, notAttempted: 4, interrupted: false },
+      }),
+    );
+    const progress = await screen.findByTestId('cloud-folder-review-progress');
+    expect(progress.textContent).toContain('Applying reviewed changes');
+    expect(within(progress).getByTestId('cloud-folder-outcomes-checking').textContent).toBe(
+      'Checking whether 1 change was applied',
+    );
+    expect(within(progress).getByTestId('cloud-folder-outcome-applied').textContent).toBe(
+      'Applied3',
+    );
+    expect(within(progress).getByTestId('cloud-folder-outcome-checking').textContent).toBe(
+      'Checking outcome1',
+    );
+  });
+
   test('keep paused records the choice and closes without applying anything', async () => {
     const bridge = installBridge({});
     const user = userEvent.setup();

@@ -1205,6 +1205,8 @@ const CONFLICT_MARKERS = 'conflict-markers';
 
 const SERVICE_ACTOR = 'openknowledge-service';
 
+const OPERATION_INTERRUPTED = 'The previous sync operation was interrupted.';
+
 interface OwedBirth {
   readonly docId: string;
   readonly relPath: string;
@@ -2792,8 +2794,8 @@ export class SyncCoordinator {
   }
 
   #outcomeFields(): SafetyOutcomeFields {
-    const folderSync = this.#folderSync.status();
-    return { pendingOutcomeCount: folderSync.pendingOutcomeCount, outcomes: folderSync.outcomes };
+    const { pendingOutcomeCount, unknownOutcomeCount, outcomes } = this.#folderSync.status();
+    return { pendingOutcomeCount, unknownOutcomeCount, outcomes };
   }
 
   safetyStatus(): SafetyStatus {
@@ -3023,7 +3025,12 @@ export class SyncCoordinator {
       if (!this.#recoveryStartAllowed(this.#clock.now())) return 'wait';
       if (
         uncertain &&
-        !this.#custody.confirmInterruptedCreation(receipt.operationId, relPath, null)
+        !this.#custody.confirmInterruptedCreation(
+          receipt.operationId,
+          relPath,
+          (path, startedAtMs) =>
+            session.journal.automaticCreation(path, startedAtMs) === 'not-applied',
+        )
       )
         return 'compare';
       this.#stuck.resetForManualRetry(docId);
@@ -3085,7 +3092,7 @@ export class SyncCoordinator {
       const bound = this.#custody.readMapping(key);
       if (bound !== null && (bound.relPath !== relPath || saved === null)) return 'compare';
       if (uncertain) {
-        const previous = session.journal.automaticCreation(relPath);
+        const previous = session.journal.automaticCreation(relPath, receipt.startedAtMs);
         if (
           previous === 'unknown' ||
           (previous !== 'not-applied' && previous.itemId !== remote.item.itemId)
@@ -4694,6 +4701,7 @@ export class SyncCoordinator {
         await this.#recordOriginalFailure(this.#targetForDocId(key.docId), error, 'recover-bind');
       }
     }
+    this.#releaseUncreatedPages();
     for (const receipt of this.#custody.unsettledRecoveryOperations(this.#workspaceId)) {
       if (receipt.completedAtMs === null && this.#custody.readPublication(receipt) !== null)
         continue;
@@ -4745,7 +4753,7 @@ export class SyncCoordinator {
         owner: 'system',
         detail: uncertain
           ? 'Cloud creation was interrupted before its identity could be confirmed. Local work is retained for comparison.'
-          : 'The previous sync operation was interrupted.',
+          : OPERATION_INTERRUPTED,
         originalOperationId: receipt.operationId,
         trigger: receipt.origin,
       });
@@ -4854,6 +4862,50 @@ export class SyncCoordinator {
       }
     } finally {
       this.#fencing = false;
+    }
+  }
+
+  #releaseUncreatedPages(): void {
+    const heldPages = () =>
+      this.#stuck.all().filter(({ recovery }) => recovery.outcome === 'identity-uncertain');
+    const interrupted = this.#custody
+      .unsettledRecoveryOperations(this.#workspaceId)
+      .filter(
+        ({ docId, operationId, incidentId, completedAtMs }) =>
+          completedAtMs === null &&
+          this.#originalOperations.get(docId)?.receipt.operationId !== operationId &&
+          this.#custody.readRecoveryEpisodeById(incidentId)?.lifecycle === 'running',
+      );
+    if (interrupted.length === 0 && heldPages().length === 0) return;
+    const neverCreated = this.#folderSync.session.journal.neverCreated();
+    const releasable = (key: DocKey, relPath: string, startedAtMs: number) =>
+      neverCreated(relPath, startedAtMs) &&
+      this.#custody.readMapping(key) === null &&
+      this.#custody.readReplica(key) === null &&
+      this.#savedCloudIdentity(key) === null;
+    for (const receipt of interrupted) {
+      const relPath =
+        this.#custody.originalCreationPath(receipt.operationId) ??
+        this.#targetForDocId(receipt.docId).relPath;
+      if (releasable(receipt, relPath, receipt.startedAtMs))
+        this.#custody.recordOriginalCreationResult(receipt.operationId, {
+          kind: 'not-created',
+          deadlineAtMs: this.#clock.now() + this.#stuck.escalation.ms,
+        });
+    }
+    for (const { docId, relPath, incidentId } of heldPages()) {
+      const creation = this.#custody
+        .recoveryOperationsNewestFirst(incidentId)
+        .find(({ operationId }) => this.#custody.originalCreationPath(operationId) === relPath);
+      if (creation === undefined) continue;
+      const key = { workspaceId: this.#workspaceId, docId };
+      if (releasable(key, relPath, creation.startedAtMs))
+        this.#stuck.retryUncreated(
+          docId,
+          creation.operationId,
+          neverCreated,
+          OPERATION_INTERRUPTED,
+        );
     }
   }
 
@@ -6981,6 +7033,10 @@ export class SyncCoordinator {
         const result = results === null ? undefined : results.get(relPath);
         if (results !== null && result === undefined) throw new FolderSyncOutcomeUnknownError();
         if (result?.kind === 'failed' && operation === undefined) throw result.error;
+        if (result?.kind === 'retry' && operation != null)
+          this.#custody.recordOriginalCreationResult(operation.operationId, {
+            kind: 'not-created',
+          });
         if (result?.kind === 'retry' && (await this.#admitDocument(relPath)).kind !== 'admitted')
           continue;
         await this.#mint(relPath, content, docId, {

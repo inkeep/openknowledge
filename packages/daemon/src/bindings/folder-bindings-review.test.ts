@@ -439,6 +439,7 @@ describe('the safety event in the folder state', () => {
         settling,
         review,
         pendingOutcomeCount: 1,
+        unknownOutcomeCount: 1,
         outcomes,
       } as never,
     });
@@ -447,6 +448,7 @@ describe('the safety event in the folder state', () => {
       settling,
       review,
       pendingOutcomeCount: 1,
+      unknownOutcomeCount: 1,
       outcomes,
     });
 
@@ -463,6 +465,7 @@ describe('the safety event in the folder state', () => {
       review,
       outcomes,
       pendingOutcomeCount: 1,
+      unknownOutcomeCount: 1,
     });
   });
 });

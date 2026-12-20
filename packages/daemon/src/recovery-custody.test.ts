@@ -434,6 +434,49 @@ test('an uncertain creation on an existing episode attaches its new charge and p
   }
 });
 
+test.for([
+  { starts: 2, lifecycle: 'scheduled', outcome: null },
+  { starts: 6, lifecycle: 'exhausted', outcome: 'attempts' },
+] as const)(
+  'a held page that Cloud never created keeps its $starts used starts, gets a new 15-minute window and is $lifecycle',
+  ({ starts, lifecycle, outcome }) => {
+    const store = CustodyStore.open(path, { logger });
+    try {
+      let now = original.startedAtMs;
+      const incidents = registry(store, () => now);
+      for (let start = 1; start <= starts; start++) {
+        now = incidents.get(original.docId)?.nextRetryAtMs ?? now;
+        const operationId = `start-${start}`;
+        store.startOriginalOperation({ ...original, operationId, startedAtMs: now });
+        if (start === starts)
+          store.prepareOriginalCreation(operationId, 'note.md', new TextEncoder().encode('kept'));
+        incidents.mark({
+          docId: original.docId,
+          relPath: 'note.md',
+          reason: 'internal',
+          owner: 'system',
+          originalOperationId: operationId,
+        });
+      }
+      expect(incidents.get(original.docId)).toMatchObject({
+        attempts: starts,
+        nextRetryAtMs: null,
+        recovery: { lifecycle: 'blocked', outcome: 'identity-uncertain' },
+      });
+      now += 60 * 60_000;
+
+      incidents.retryUncreated(original.docId, `start-${starts}`, () => true, 'Interrupted');
+
+      expect(incidents.get(original.docId)).toMatchObject({
+        attempts: starts,
+        recovery: { lifecycle, outcome, deadlineAtMs: now + 15 * 60_000 },
+      });
+    } finally {
+      store.close();
+    }
+  },
+);
+
 test('a bound creation that cannot close its operation leaves the creation uncertain and the operation open', () => {
   let store = CustodyStore.open(path, { logger });
   const second = { ...original, operationId: 'second', startedAtMs: 3000 };

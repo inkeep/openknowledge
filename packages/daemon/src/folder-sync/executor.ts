@@ -11,7 +11,7 @@ import {
   folderSyncSummaryDigest,
   folderSyncTerminalSummary,
 } from '@inkeep/openknowledge-core/public-api';
-import { isSafetyRefusal, type SafetyPermit } from '../binding-safety/safety-model.ts';
+import { crossAll, isSafetyRefusal, type SafetyPermit } from '../binding-safety/safety-model.ts';
 import { messageOf } from '../error-message.ts';
 import { FolderSyncNotReadyError, requestNeverSent } from '../failure-classes.ts';
 import { countInterruptedBatch, countOperationRefusal } from '../folder-sync-telemetry.ts';
@@ -22,6 +22,9 @@ import {
   type FolderSyncApi,
   type FolderSyncBatchHeader,
   type FolderSyncFailure,
+  type FolderSyncGroupedExecution,
+  type FolderSyncGroupedOperation,
+  type FolderSyncGroupedResult,
   type FolderSyncOperationContent,
   failureOf,
 } from './api.ts';
@@ -39,6 +42,27 @@ const SEAL_ATTEMPTS = 3;
 const UNAVAILABLE_ATTEMPTS = 3;
 const NO_ANSWER_RETRY_DELAYS_MS = [500, 1_500, 4_000] as const;
 const RETRY_AFTER_CEILING_MS = 60_000;
+const GROUP_REQUEST_MARGIN_BYTES = 8 * 1024;
+const GROUPED_KINDS: ReadonlySet<string> = new Set<FolderSyncOperationKind>(['document_create']);
+
+type GroupLimits = Pick<FolderSyncGroupedExecution, 'maxOperations' | 'maxRequestBytes'>;
+
+function leadingGroupSize(
+  envelopeBytes: number,
+  itemBytes: readonly number[],
+  limits: GroupLimits,
+): number {
+  const most = Math.min(limits.maxOperations, FOLDER_SYNC_LIMITS.groupedOperations);
+  const budget = limits.maxRequestBytes - GROUP_REQUEST_MARGIN_BYTES;
+  let bytes = envelopeBytes;
+  let count = 0;
+  for (const item of itemBytes) {
+    if (count === most || bytes + item + (count === 0 ? 0 : 1) > budget) break;
+    bytes += item + (count === 0 ? 0 : 1);
+    count += 1;
+  }
+  return count;
+}
 
 export interface PlannedOperation {
   readonly operation: FolderSyncOperation;
@@ -164,17 +188,63 @@ export type Readmission =
   | { readonly kind: 'admitted' }
   | Extract<ContentResult, { readonly kind: 'changed' }>;
 
-type PreparedOperation =
-  | StopCause
+interface ReadyOperation {
+  readonly kind: 'ready';
+  readonly content: Exclude<ContentResult, { kind: 'changed' }>;
+  readonly permit: SafetyPermit;
+  readonly admission: AdmissionCheck;
+}
+
+type PreparedOperation = StopCause | ReadyOperation;
+
+interface GroupItem {
+  readonly operation: JournalOperation;
+  readonly ready: ReadyOperation;
+  readonly wire: FolderSyncGroupedOperation | null;
+  readonly bytes: number;
+  mayHaveApplied: boolean;
+}
+
+interface Stopped {
+  readonly operation: JournalOperation;
+  readonly cause: StopCause;
+}
+
+interface GroupRefusal {
+  readonly item: GroupItem;
+  readonly error: unknown;
+}
+
+type GroupEnd =
+  | { readonly kind: 'sent'; readonly unsent: readonly GroupItem[] }
+  | { readonly kind: 'withdrawn'; readonly unsent: readonly GroupItem[] }
+  | { readonly kind: 'stopped'; readonly stopped: Stopped }
   | {
-      readonly kind: 'ready';
-      readonly content: Exclude<ContentResult, { kind: 'changed' }>;
-      readonly permit: SafetyPermit;
-      readonly admission: AdmissionCheck;
+      readonly kind: 'refused-at-dispatch';
+      readonly refusal: GroupRefusal;
+      readonly unsent: readonly GroupItem[];
     };
+
+const utf8Bytes = (value: unknown) => utf8.encode(JSON.stringify(value)).byteLength;
+
+function groupedResults(
+  items: readonly GroupItem[],
+  results: readonly FolderSyncGroupedResult[],
+): readonly FolderSyncGroupedResult[] | null {
+  const aligned =
+    results.length === items.length &&
+    results.every(
+      (result, index) =>
+        ('operationId' in result ? result.operationId : result.raw.operationId) ===
+        items[index]?.operation.operationId,
+    ) &&
+    results[0]?.kind !== 'not_attempted';
+  return aligned ? results : null;
+}
 
 export interface OperationHooks {
   readonly prepareTogether?: boolean;
+  reached?(operation: JournalOperation): void;
   settled?(operation: JournalOperation, receipt: FolderSyncReceipt): Promise<void>;
   admit(operation: JournalOperation): SafetyPermit;
   readmit?(
@@ -214,6 +284,7 @@ export interface FolderSyncExecutorDeps {
     reason: 'malformed' | 'manifest-mismatch' | 'batch-status',
   ) => void;
   readonly batchStatusUnknown?: (batchKey: string) => void;
+  readonly groupingWithdrawn?: () => void;
 }
 
 function delay(ms: number): Promise<void> {
@@ -245,6 +316,22 @@ function settlesLater(failure: FolderSyncFailure | null): boolean {
     failure?.kind === 'unavailable' ||
     (failure?.kind === 'refused' && failure.retryAfterMs !== null)
   );
+}
+
+function failureStop(operationId: string, failure: FolderSyncFailure, error: unknown): StopCause {
+  switch (failure.kind) {
+    case 'unreachable':
+    case 'malformed':
+      return { kind: 'unknown', operationId };
+    case 'not-supported':
+      return { kind: 'not-supported', operationId, operations: failure.operations };
+    case 'client-outdated':
+      return { kind: 'client-outdated', operationId };
+    case 'identity-refused':
+      return { kind: 'refused', operationId, reason: failure.reason };
+    default:
+      return { kind: 'failed', operationId, message: messageOf(error) };
+  }
 }
 
 function editAccessEvidence(failure: FolderSyncFailure): boolean | null {
@@ -283,7 +370,9 @@ export class FolderSyncExecutor {
     reason: 'malformed' | 'manifest-mismatch' | 'batch-status',
   ) => void;
   readonly #batchStatusUnknown: (batchKey: string) => void;
+  readonly #groupingWithdrawn: () => void;
   readonly #unknownStatusLogged = new Set<string>();
+  readonly #awaitingFirstAnswer = new Set<string>();
 
   constructor(deps: FolderSyncExecutorDeps) {
     this.#api = deps.api;
@@ -298,10 +387,15 @@ export class FolderSyncExecutor {
     this.#registrationPending = deps.registrationPending ?? (() => {});
     this.#registrationBlocked = deps.registrationBlocked ?? (() => {});
     this.#batchStatusUnknown = deps.batchStatusUnknown ?? (() => {});
+    this.#groupingWithdrawn = deps.groupingWithdrawn ?? (() => {});
   }
 
   get journal(): FolderSyncJournal {
     return this.#journal;
+  }
+
+  get awaitingFirstAnswerCount(): number {
+    return this.#awaitingFirstAnswer.size;
   }
 
   async #wait(ms: number): Promise<boolean> {
@@ -362,10 +456,51 @@ export class FolderSyncExecutor {
     return this.#registerJournaled(batch);
   }
 
-  async run(batchKey: string, hooks: OperationHooks): Promise<ExecutionResult> {
-    let batch = this.#read(batchKey);
+  async run(
+    batchKey: string,
+    hooks: OperationHooks,
+    grouping: FolderSyncGroupedExecution | null = null,
+  ): Promise<ExecutionResult> {
+    const batch = this.#read(batchKey);
     if (batch.batchId === null) throw new Error('a folder sync batch runs only after registration');
     const pending = batch.operations.filter((operation) => operation.remote === 'unsent');
+    const stopped =
+      grouping === null || hooks.prepareTogether || hooks.readmit !== undefined
+        ? await this.#runEach(batch, pending, hooks)
+        : await this.#runGrouped(batch, pending, hooks, grouping);
+    if (stopped === null) {
+      await this.#settleCompleted(batchKey);
+      return { kind: 'completed', batch: this.#read(batchKey) };
+    }
+    const { operation, cause: stop } = stopped;
+    const current = this.#read(batchKey);
+    this.#log.warn(
+      {
+        batchKey,
+        origin: current.origin,
+        operationId: operation.operationId,
+        operation: earlierSpelledFolderSyncOperationKind(operation.kind),
+        cause: stop.kind,
+        path:
+          'path' in operation.operation ? operation.operation.path : operation.operation.fromPath,
+        ...('message' in stop ? { message: stop.message } : {}),
+        ...('reason' in stop ? { reason: stop.reason } : {}),
+        ...('error' in stop ? { err: stop.error } : {}),
+      },
+      'a folder sync operation stopped the batch',
+    );
+    if (!current.interrupted) countInterruptedBatch(current.origin, stop.kind);
+    const sealed =
+      stop.kind === 'unknown' && stop.requiresUpgrade ? false : await this.interrupt(batchKey);
+    return { kind: 'stopped', batch: this.#read(batchKey), cause: stop, sealed };
+  }
+
+  async #runEach(
+    started: JournalBatch,
+    pending: readonly JournalOperation[],
+    hooks: OperationHooks,
+  ): Promise<Stopped | null> {
+    let batch = started;
     const controller = new AbortController();
     const preparations = hooks.prepareTogether
       ? pending.map((operation) => this.#prepare(batch, operation, hooks, controller.signal))
@@ -379,38 +514,359 @@ export class FolderSyncExecutor {
           prepared.kind === 'ready'
             ? await this.#publish(batch, operation, hooks, prepared, controller.signal)
             : prepared;
-        batch = this.#read(batchKey);
-        if (stop === null) continue;
-        controller.abort();
-        await drained;
-        this.#log.warn(
-          {
-            batchKey,
-            origin: batch.origin,
-            operationId: operation.operationId,
-            operation: earlierSpelledFolderSyncOperationKind(operation.kind),
-            cause: stop.kind,
-            path:
-              'path' in operation.operation
-                ? operation.operation.path
-                : operation.operation.fromPath,
-            ...('message' in stop ? { message: stop.message } : {}),
-            ...('reason' in stop ? { reason: stop.reason } : {}),
-            ...('error' in stop ? { err: stop.error } : {}),
-          },
-          'a folder sync operation stopped the batch',
-        );
-        if (!batch.interrupted) countInterruptedBatch(batch.origin, stop.kind);
-        const sealed =
-          stop.kind === 'unknown' && stop.requiresUpgrade ? false : await this.interrupt(batchKey);
-        return { kind: 'stopped', batch: this.#read(batchKey), cause: stop, sealed };
+        if (stop !== null) return { operation, cause: stop };
+        batch = this.#read(batch.batchKey);
       }
+      return null;
     } finally {
       controller.abort();
       await drained;
     }
-    await this.#settleCompleted(batchKey);
-    return { kind: 'completed', batch: this.#read(batchKey) };
+  }
+
+  async #runGrouped(
+    batch: JournalBatch,
+    pending: readonly JournalOperation[],
+    hooks: OperationHooks,
+    grouping: FolderSyncGroupedExecution,
+  ): Promise<Stopped | null> {
+    const controller = new AbortController();
+    const groupable = new Set<string>(
+      grouping.operations.filter((kind) => GROUPED_KINDS.has(kind)),
+    );
+    const envelopeBytes = utf8Bytes({
+      incarnationId: batch.identity.incarnationId,
+      operations: [],
+    });
+    const most = Math.min(grouping.maxOperations, FOLDER_SYNC_LIMITS.groupedOperations);
+    const queue: GroupItem[] = [];
+    let limits: FolderSyncGroupedExecution | null = grouping;
+    let next = 0;
+    let preparing: Stopped | null = null;
+    let blocked: GroupRefusal | null = null;
+    const leading = () =>
+      limits === null
+        ? 0
+        : leadingGroupSize(
+            envelopeBytes,
+            queue.map(({ bytes }) => bytes),
+            limits,
+          );
+    const alone = async (
+      operation: JournalOperation,
+      ready: PreparedOperation,
+      mayHaveApplied = false,
+    ) => {
+      hooks.reached?.(operation);
+      const stop =
+        ready.kind === 'ready'
+          ? await this.#publish(batch, operation, hooks, ready, controller.signal, mayHaveApplied)
+          : ready;
+      return stop === null ? null : { operation, cause: stop };
+    };
+    try {
+      for (;;) {
+        while (limits !== null && blocked === null && preparing === null) {
+          const operation = pending[next];
+          if (operation === undefined || !groupable.has(operation.kind)) break;
+          if (queue.length >= most || leading() < queue.length) break;
+          next += 1;
+          const ready = await this.#prepare(batch, operation, hooks, controller.signal);
+          if (ready.kind !== 'ready') {
+            preparing = { operation, cause: ready };
+            break;
+          }
+          const wire =
+            ready.content.kind === 'content' && ready.content.content.kind === 'document'
+              ? {
+                  operationId: operation.operationId,
+                  operationHash: operation.operationHash,
+                  content: ready.content.content,
+                }
+              : null;
+          queue.push({
+            operation,
+            ready,
+            wire,
+            bytes: wire === null ? Number.POSITIVE_INFINITY : utf8Bytes(wire),
+            mayHaveApplied: false,
+          });
+        }
+        const head = queue[0];
+        if (head === undefined) {
+          if (preparing !== null) {
+            hooks.reached?.(preparing.operation);
+            return preparing;
+          }
+          const operation = pending[next];
+          if (operation === undefined) return null;
+          next += 1;
+          const stopped = await alone(
+            operation,
+            await this.#prepare(batch, operation, hooks, controller.signal),
+          );
+          if (stopped !== null) return stopped;
+          continue;
+        }
+        if (blocked?.item === head) {
+          hooks.reached?.(head.operation);
+          return { operation: head.operation, cause: this.#refusalStop(blocked) };
+        }
+        const before = blocked === null ? queue.length : queue.indexOf(blocked.item);
+        const size = Math.min(leading(), before);
+        if (size < 2) {
+          queue.shift();
+          const stopped = await alone(head.operation, head.ready, head.mayHaveApplied);
+          if (stopped !== null) return stopped;
+          continue;
+        }
+        const end = await this.#sendGroup(batch, queue.splice(0, size), hooks);
+        if (end.kind === 'stopped') return end.stopped;
+        queue.unshift(...end.unsent);
+        switch (end.kind) {
+          case 'sent':
+            continue;
+          case 'withdrawn':
+            limits = null;
+            continue;
+          case 'refused-at-dispatch':
+            blocked = end.refusal;
+            continue;
+        }
+      }
+    } finally {
+      controller.abort();
+    }
+  }
+
+  #refusalStop({ item, error }: GroupRefusal): StopCause {
+    item.ready.admission.throwIfFailed();
+    if (isSafetyRefusal(error))
+      return {
+        kind: 'held',
+        operationId: item.operation.operationId,
+        message: error.message,
+        error,
+      };
+    throw error;
+  }
+
+  #firstRefusal(items: readonly GroupItem[]): GroupRefusal | null {
+    for (const item of items) {
+      try {
+        item.ready.permit.cross(() => item.ready.admission.assert());
+      } catch (error) {
+        return { item, error };
+      }
+    }
+    return null;
+  }
+
+  #groupAwaitsFirstAnswer(items: readonly GroupItem[]): void {
+    for (const { operation, mayHaveApplied } of items)
+      if (!mayHaveApplied) this.#awaitingFirstAnswer.add(operation.operationId);
+  }
+
+  #groupRequestEnded(items: readonly GroupItem[]): void {
+    for (const { operation } of items) this.#awaitingFirstAnswer.delete(operation.operationId);
+  }
+
+  #markUnsent(batch: JournalBatch, items: readonly GroupItem[]): void {
+    for (const item of items)
+      if (!item.mayHaveApplied) this.#journal.markUnsent(batch.batchKey, item.operation.position);
+    this.#changed();
+  }
+
+  async #sendGroup(
+    batch: JournalBatch,
+    chunk: readonly GroupItem[],
+    hooks: OperationHooks,
+  ): Promise<GroupEnd> {
+    const batchId = batch.batchId ?? '';
+    let items = chunk;
+    for (let attempt = 0; ; attempt += 1) {
+      const [head] = items;
+      if (head === undefined) return { kind: 'sent', unsent: [] };
+      hooks.reached?.(head.operation);
+      const stopped = (cause: StopCause): GroupEnd => ({
+        kind: 'stopped',
+        stopped: { operation: head.operation, cause },
+      });
+      const refused = this.#firstRefusal(items);
+      if (refused !== null) return { kind: 'refused-at-dispatch', refusal: refused, unsent: items };
+      const dispatch: { refusal: GroupRefusal | null } = { refusal: null };
+      let results: readonly FolderSyncGroupedResult[];
+      try {
+        results = await crossAll(
+          items.map(({ ready }) => ready.permit),
+          () => {
+            this.#journal.markAllSent(
+              batch.batchKey,
+              items.map(({ operation }) => operation.position),
+            );
+            this.#groupAwaitsFirstAnswer(items);
+            this.#changed();
+            return this.#api.executeGroup(
+              batch.identity,
+              batchId,
+              items.flatMap(({ wire }) => (wire === null ? [] : [wire])),
+              () => {
+                dispatch.refusal = this.#firstRefusal(items);
+                if (dispatch.refusal !== null) throw dispatch.refusal.error;
+              },
+              hooks.dispatched === undefined
+                ? undefined
+                : () => {
+                    for (const { operation } of items)
+                      hooks.dispatched?.(operation, batch.batchKey);
+                  },
+            );
+          },
+        );
+      } catch (error) {
+        this.#groupRequestEnded(items);
+        if (dispatch.refusal !== null) {
+          this.#markUnsent(batch, items);
+          return { kind: 'refused-at-dispatch', refusal: dispatch.refusal, unsent: items };
+        }
+        const failure = failureOf(error);
+        const withdrawn =
+          failure?.kind === 'route-missing' ||
+          ((failure?.kind === 'refused' || failure?.kind === 'malformed') &&
+            failure.status === 413);
+        const processed = !(
+          withdrawn ||
+          isSafetyRefusal(error) ||
+          requestNeverSent(error) ||
+          (failure?.kind === 'unavailable' && failure.cause === 'rate-limited')
+        );
+        for (const item of items) item.mayHaveApplied ||= processed;
+        this.#markUnsent(batch, items);
+        const { operationId } = head.operation;
+        if (isSafetyRefusal(error))
+          return stopped({ kind: 'held', operationId, message: error.message, error });
+        if (error instanceof DaemonAuthenticationError)
+          return stopped({ kind: 'failed', operationId, message: error.message });
+        this.#observeWriteFailure(batch.batchKey, failure);
+        if (failure === null) return stopped({ kind: 'unknown', operationId });
+        if (withdrawn) {
+          this.#log.warn(
+            { batchKey: batch.batchKey, failure: failure.kind, operations: items.length },
+            'the cloud did not take a group of new pages in one request; they and the rest of this session go one at a time',
+          );
+          this.#groupingWithdrawn();
+          return { kind: 'withdrawn', unsent: items };
+        }
+        if (
+          await this.#resendAfter(
+            inPlaceRetryAfterMs(failure),
+            failure,
+            attempt,
+            UNAVAILABLE_ATTEMPTS,
+          )
+        )
+          continue;
+        return stopped(failureStop(operationId, failure, error));
+      }
+      this.#groupRequestEnded(items);
+      this.#onWriteEditAccess?.(batch.batchKey, false);
+      const answered = groupedResults(items, results);
+      if (answered === null) {
+        for (const item of items) item.mayHaveApplied = true;
+        this.#log.error(
+          { batchKey: batch.batchKey, operations: items.length, results: results.length },
+          'the cloud answered a group of folder sync operations with results that do not match it',
+        );
+        return stopped({ kind: 'unknown', operationId: head.operation.operationId });
+      }
+      await this.#recordGroup(batch, items, answered, hooks);
+      const first = answered.findIndex(({ kind }) => kind !== 'applied');
+      const result = answered[first];
+      const item = items[first];
+      if (result === undefined || item === undefined) return { kind: 'sent', unsent: [] };
+      const notAttempted = items.filter((_, index) => answered[index]?.kind === 'not_attempted');
+      const { operationId } = item.operation;
+      hooks.reached?.(item.operation);
+      const at = (cause: StopCause): GroupEnd => ({
+        kind: 'stopped',
+        stopped: { operation: item.operation, cause },
+      });
+      switch (result.kind) {
+        case 'refused':
+          return at({ kind: 'refused', operationId, reason: result.reason });
+        case 'not_attempted':
+          return { kind: 'sent', unsent: notAttempted };
+        case 'unsettled': {
+          const failure: FolderSyncFailure = {
+            kind: 'unavailable',
+            cause: null,
+            retryAfterMs:
+              result.retryAfterSeconds === null ? null : result.retryAfterSeconds * 1000,
+          };
+          if (first > 0) attempt = 0;
+          items = [item, ...notAttempted];
+          if (
+            await this.#resendAfter(
+              inPlaceRetryAfterMs(failure),
+              failure,
+              attempt,
+              UNAVAILABLE_ATTEMPTS,
+            )
+          )
+            continue;
+          return at({
+            kind: 'failed',
+            operationId,
+            message: 'the cloud did not finish the operation',
+          });
+        }
+        default:
+          this.#batchStatusUnknown(batch.batchKey);
+          return at({ kind: 'unknown', operationId, requiresUpgrade: true });
+      }
+    }
+  }
+
+  async #recordGroup(
+    batch: JournalBatch,
+    items: readonly GroupItem[],
+    results: readonly FolderSyncGroupedResult[],
+    hooks: OperationHooks,
+  ): Promise<void> {
+    for (const [index, result] of results.entries()) {
+      const item = items[index];
+      if (item === undefined) continue;
+      const { position, kind } = item.operation;
+      switch (result.kind) {
+        case 'applied':
+          this.#journal.recordOutcome(batch.batchKey, position, {
+            state: 'applied',
+            receipt: result.receipt,
+          });
+          break;
+        case 'refused':
+          this.#journal.recordOutcome(batch.batchKey, position, {
+            state: 'refused',
+            reason: result.reason,
+          });
+          countOperationRefusal(result.reason, kind, batch.origin);
+          break;
+        case 'not_attempted':
+          if (!item.mayHaveApplied) this.#journal.markUnsent(batch.batchKey, position);
+          break;
+        default:
+          item.mayHaveApplied = true;
+      }
+    }
+    this.#changed();
+    for (const [index, result] of results.entries()) {
+      const item = items[index];
+      if (item === undefined || result.kind !== 'applied') continue;
+      const phase =
+        (await hooks.applied?.(item.operation, result.receipt, batch.batchKey)) ?? 'not-required';
+      this.#journal.markLocalPhase(batch.batchKey, item.operation.position, phase);
+      if (hooks.settled) await hooks.settled(item.operation, result.receipt);
+    }
   }
 
   async interrupt(batchKey: string): Promise<boolean> {
@@ -732,10 +1188,11 @@ export class FolderSyncExecutor {
     hooks: OperationHooks,
     { content, permit, admission }: Extract<PreparedOperation, { kind: 'ready' }>,
     signal: AbortSignal,
+    appliedEarlier = false,
   ): Promise<StopCause | null> {
     const { operationId } = operation;
     const batchId = batch.batchId ?? '';
-    let mayHaveApplied = false;
+    let mayHaveApplied = appliedEarlier;
     for (let attempt = 0; ; attempt += 1) {
       const readmitted = await this.#readmit(operation, hooks, permit, signal);
       if (readmitted !== null) return readmitted;
@@ -744,6 +1201,7 @@ export class FolderSyncExecutor {
         result = await permit.cross(() => {
           admission.assert();
           this.#journal.markSent(batch.batchKey, operation.position);
+          if (!mayHaveApplied) this.#awaitingFirstAnswer.add(operationId);
           this.#changed();
           return this.#api.execute(
             batch.identity,
@@ -761,6 +1219,7 @@ export class FolderSyncExecutor {
           );
         });
       } catch (error) {
+        this.#awaitingFirstAnswer.delete(operationId);
         admission.throwIfFailed();
         const failure = failureOf(error);
         mayHaveApplied ||= !(
@@ -768,10 +1227,8 @@ export class FolderSyncExecutor {
           requestNeverSent(error) ||
           (failure?.kind === 'unavailable' && failure.cause === 'rate-limited')
         );
-        if (!mayHaveApplied) {
-          this.#journal.markUnsent(batch.batchKey, operation.position);
-          this.#changed();
-        }
+        if (!mayHaveApplied) this.#journal.markUnsent(batch.batchKey, operation.position);
+        this.#changed();
         if (isSafetyRefusal(error))
           return { kind: 'held', operationId, message: error.message, error };
         if (error instanceof DaemonAuthenticationError)
@@ -787,20 +1244,9 @@ export class FolderSyncExecutor {
           )
         )
           continue;
-        switch (failure.kind) {
-          case 'unreachable':
-          case 'malformed':
-            return { kind: 'unknown', operationId };
-          case 'not-supported':
-            return { kind: 'not-supported', operationId, operations: failure.operations };
-          case 'client-outdated':
-            return { kind: 'client-outdated', operationId };
-          case 'identity-refused':
-            return { kind: 'refused', operationId, reason: failure.reason };
-          default:
-            return { kind: 'failed', operationId, message: messageOf(error) };
-        }
+        return failureStop(operationId, failure, error);
       }
+      this.#awaitingFirstAnswer.delete(operationId);
       this.#onWriteEditAccess?.(batch.batchKey, false);
       if (result.kind === 'unknown') {
         this.#batchStatusUnknown(batch.batchKey);

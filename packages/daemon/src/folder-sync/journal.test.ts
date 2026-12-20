@@ -36,6 +36,23 @@ function deleteOperation(index: number): FolderSyncOperation {
   };
 }
 
+function createOperation(path: string): FolderSyncOperation {
+  return {
+    kind: 'document_create',
+    operationId: 'op-1',
+    dependsOn: [],
+    guards: [],
+    path,
+    destination: {
+      resource: { kind: 'path', path, parent: { kind: 'root' } },
+      predicate: 'absent',
+      expected: { kind: 'snapshot', version: 'ofs1.destination' },
+    },
+    effects: { createsFolders: [] },
+    content: { digest: `sha256:${'e'.repeat(64)}`, length: 7 },
+  };
+}
+
 function modeOperation(index: number, executable: boolean): FolderSyncOperation {
   return {
     kind: 'document_mode',
@@ -418,10 +435,10 @@ describe('the folder sync journal in custody', () => {
           },
         ],
       });
-    expect(store.automaticCreation('held.md')).toBe('unknown');
+    expect(store.automaticCreation('held.md', 0)).toBe('unknown');
     store.ensureClientBindingId();
     store.writeIdentity(identity);
-    expect(store.automaticCreation('held.md')).toBe('not-applied');
+    expect(store.automaticCreation('held.md', 0)).toBe('not-applied');
     const intent = make('approved');
     const open = make('automatic');
     store.markRegistered(open.batchKey, 'remote', 1);
@@ -441,7 +458,7 @@ describe('the folder sync journal in custody', () => {
           .filter((batch) => batch.origin === origin && batch.state === 'acknowledged'),
       ).toHaveLength(100);
     }
-    expect(store.automaticCreation('held.md')).toBe('unknown');
+    expect(store.automaticCreation('held.md', 0)).toBe('unknown');
     expect(
       store
         .unacknowledged()
@@ -467,30 +484,17 @@ describe('the folder sync journal in custody', () => {
         manifestHash: `sha256:${'d'.repeat(64)}`,
         operations: [
           {
-            operation: {
-              kind: 'document_create',
-              operationId: 'op-1',
-              dependsOn: [],
-              guards: [],
-              path,
-              destination: {
-                resource: { kind: 'path', path, parent: { kind: 'root' } },
-                predicate: 'absent',
-                expected: { kind: 'snapshot', version: 'ofs1.destination' },
-              },
-              effects: { createsFolders: [] },
-              content: { digest: `sha256:${'e'.repeat(64)}`, length: 7 },
-            },
+            operation: createOperation(path),
             operationHash: `sha256:${'f'.repeat(64)}`,
             sourcePath: null,
           },
         ],
       });
     const unsent = create('held.md');
-    expect(store.automaticCreation('held.md')).toBe('not-applied');
+    expect(store.automaticCreation('held.md', 0)).toBe('not-applied');
     store.markRegistered(unsent.batchKey, 'remote', 1);
     store.markSent(unsent.batchKey, 0);
-    expect(store.automaticCreation('held.md')).toBe('unknown');
+    expect(store.automaticCreation('held.md', 0)).toBe('unknown');
     const item = { kind: 'document', itemId } as const;
     store.recordOutcome(unsent.batchKey, 0, {
       state: 'applied',
@@ -501,8 +505,83 @@ describe('the folder sync journal in custody', () => {
         commitId: 'commit-1',
       },
     });
-    expect(store.automaticCreation('held.md')).toEqual({ itemId });
-    expect(store.automaticCreation('other.md')).toBe('not-applied');
+    expect(store.automaticCreation('held.md', 0)).toEqual({ itemId });
+    expect(store.automaticCreation('other.md', 0)).toBe('not-applied');
+  });
+
+  test('answers for a creation after older batches are pruned only when it started after them', () => {
+    const { custody, journal: bound } = journal();
+    bound.ensureClientBindingId();
+    bound.writeIdentity(identity);
+    const db = new DatabaseSync(join(dir, 'custody.db'));
+    let now = 0;
+    const store = new FolderSyncJournal(
+      db,
+      'ws-1',
+      custody.heldConflictsFor('ws-1'),
+      () => undefined,
+      () => now,
+    );
+    const create = (path: string) => {
+      now += 10;
+      return store.createBatch({
+        origin: 'automatic',
+        reviewId: path,
+        reviewRevision: 0,
+        safetyGeneration: 0,
+        policyVersion: 1,
+        identity,
+        manifestHash: `sha256:${'d'.repeat(64)}`,
+        operations: [
+          {
+            operation: createOperation(path),
+            operationHash: `sha256:${'f'.repeat(64)}`,
+            sourcePath: null,
+          },
+        ],
+      }).batchKey;
+    };
+    const finish = (batchKey: string) => {
+      store.recordOutcome(batchKey, 0, { state: 'refused', reason: 'batch_sealed' });
+      store.markTerminal(batchKey, 'summary');
+      store.markAcknowledged(batchKey);
+    };
+    try {
+      const pruned = create('earlier.md');
+      finish(pruned);
+      const oldestKept = now + 10;
+      for (let index = 0; index < 100; index++) finish(create(`page-${index}.md`));
+      expect(store.readBatch(pruned)).toBeNull();
+      const started = now + 5;
+      const held = create('held.md');
+
+      expect(store.neverCreated()('HELD.md', started)).toBe(true);
+      expect(store.automaticCreation('held.md', started)).toBe('not-applied');
+      expect(store.neverCreated()('page-99.md', oldestKept + 1)).toBe(true);
+      expect(store.neverCreated()('page-99.md', oldestKept)).toBe(false);
+      expect(store.automaticCreation('page-99.md', oldestKept)).toBe('unknown');
+      expect(store.neverCreated()('never-registered.md', started)).toBe(false);
+
+      store.markRegistered(held, 'remote', 1);
+      store.markSent(held, 0);
+      expect(store.neverCreated()('held.md', started)).toBe(false);
+      expect(store.automaticCreation('held.md', started)).toBe('unknown');
+
+      const item = { kind: 'document', itemId: randomUUID() } as const;
+      store.recordOutcome(held, 0, {
+        state: 'applied',
+        receipt: {
+          item,
+          result: { state: 'present', path: 'held.md', version: 'ofs1.v1' },
+          produced: [{ resource: item, version: 'ofs1.v1' }],
+          commitId: 'commit-1',
+        },
+      });
+      expect(store.neverCreated()('held.md', started)).toBe(false);
+      expect(store.automaticCreation('held.md', started)).toEqual({ itemId: item.itemId });
+    } finally {
+      db.close();
+    }
   });
 
   test('aggregates status without reading descriptors and rejects corrupt journal rows on recovery', () => {

@@ -13,6 +13,7 @@ export function negotiatedFolderSync(): FolderSyncProtocolConfig {
     capabilities: async () => ({
       protocol: FOLDER_SYNC_PROTOCOL,
       operations: [...OPERATION_VARIANTS],
+      groupedExecution: null,
     }),
     registerBinding: async (clientBindingId) => ({
       id: 'binding-negotiated',
@@ -31,6 +32,7 @@ export function negotiatedFolderSync(): FolderSyncProtocolConfig {
     sealBatch: unanswered,
     acknowledgeBatch: unanswered,
     execute: unanswered,
+    executeGroup: unanswered,
   };
   return { identity: new FolderSyncIdentitySlot(), api };
 }

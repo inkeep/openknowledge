@@ -639,6 +639,9 @@ function withKnownProjection(
     ...(next.pendingOutcomeCount === undefined && known.pendingOutcomeCount !== undefined
       ? { pendingOutcomeCount: known.pendingOutcomeCount }
       : {}),
+    ...(next.unknownOutcomeCount === undefined && known.unknownOutcomeCount !== undefined
+      ? { unknownOutcomeCount: known.unknownOutcomeCount }
+      : {}),
     ...(next.outcomes === undefined && known.outcomes !== undefined
       ? { outcomes: known.outcomes }
       : {}),

@@ -420,14 +420,23 @@ export class FolderSyncDocuments {
         }
         if (byId.size === 0) return;
         await this.#session.runAutomatic(identity, plan(builder), {
+          groupCreates: true,
           admit: (op) => pageFor(op.operationId).permit,
+          reached: (op) => {
+            active = pageFor(op.operationId).relPath;
+          },
           content: async (op) => {
             const page = pageFor(op.operationId);
             active = page.relPath;
             try {
               await page.prepare();
             } catch (error) {
-              results.set(page.relPath, { kind: 'failed', error: beforeCreateSent(error) });
+              results.set(
+                page.relPath,
+                error instanceof DocumentAdmissionRefused
+                  ? { kind: 'retry' }
+                  : { kind: 'failed', error: beforeCreateSent(error) },
+              );
               throw error;
             }
             return { kind: 'content', content: { kind: 'document', source: page.source } };
@@ -449,7 +458,8 @@ export class FolderSyncDocuments {
             } else if (refusal !== null) results.set(relPath, createRefusal(relPath, refusal));
             else if (relPath === active)
               notCommitted = op.remote === 'refused' || op.remote === 'unsent';
-            else if (!op.attempted) results.set(relPath, { kind: 'retry' });
+            else if (!op.attempted || op.refusalReason === 'batch_sealed')
+              results.set(relPath, { kind: 'retry' });
           },
         });
       });

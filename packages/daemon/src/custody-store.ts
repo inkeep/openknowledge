@@ -1,6 +1,7 @@
 import { rmSync } from 'node:fs';
 import type { DatabaseSync, SQLInputValue, SQLOutputValue } from 'node:sqlite';
 import { withSpanSync } from '@inkeep/openknowledge-server/telemetry';
+import type { Synchronous } from '@inkeep/openknowledge-sqlite-storage/db/contract';
 import { LEGACY_RECOVERY_EPISODES } from '@inkeep/openknowledge-sqlite-storage/local-projection/recovery-migration';
 import {
   type RecoveryEpisode,
@@ -20,7 +21,11 @@ import { BindingSafetyStore } from './binding-safety/safety-store.ts';
 import { UnackedPushStore } from './binding-safety/unacked-push-store.ts';
 import { openCustodyDatabase } from './custody-migrations.ts';
 import { type FileId, fileIdOfIdentity, fileIdsAsText, optFileId } from './file-id.ts';
-import { FolderSyncJournal, type OperationAttempt } from './folder-sync/journal.ts';
+import {
+  FolderSyncJournal,
+  type NeverCreated,
+  type OperationAttempt,
+} from './folder-sync/journal.ts';
 import { birthsAgree } from './fs-identity.ts';
 import { type DaemonLogger, getDaemonLogger } from './logger.ts';
 import {
@@ -570,7 +575,7 @@ export class CustodyStore {
   recordOriginalCreationResult(
     operationId: string,
     result:
-      | { readonly kind: 'not-created' }
+      | { readonly kind: 'not-created'; readonly deadlineAtMs?: number }
       | { readonly kind: 'bound'; readonly cloudIdentity: string | null },
   ): void {
     this.#transaction(() => {
@@ -583,10 +588,9 @@ export class CustodyStore {
       this.#putRecoveryEpisode({
         ...episode,
         outcome: null,
-        evidence:
-          result.kind === 'bound'
-            ? { ...episode.evidence, cloudIdentity: result.cloudIdentity }
-            : episode.evidence,
+        ...(result.kind === 'bound'
+          ? { evidence: { ...episode.evidence, cloudIdentity: result.cloudIdentity } }
+          : { deadlineAtMs: result.deadlineAtMs ?? episode.deadlineAtMs }),
       });
     });
   }
@@ -601,7 +605,7 @@ export class CustodyStore {
   confirmInterruptedCreation(
     operationId: string,
     relPath: string,
-    cloudIdentity: string | null,
+    proof: string | NeverCreated,
   ): boolean {
     return this.#transaction(() => {
       const receipt = this.readRecoveryOperation(operationId);
@@ -616,17 +620,19 @@ export class CustodyStore {
       if (this.originalCreationPath(operationId) !== relPath)
         throw new Error('Confirmation requires the creation captured for this path');
       if (
-        cloudIdentity === null &&
+        typeof proof !== 'string' &&
         (receipt.outcome !== 'failed' ||
           episode.lifecycle !== 'blocked' ||
-          this.folderSyncJournalFor(receipt.workspaceId).automaticCreation(relPath) !==
-            'not-applied')
+          !proof(relPath, receipt.startedAtMs))
       )
         return false;
       this.#putRecoveryEpisode({
         ...episode,
         outcome: null,
-        evidence: { ...episode.evidence, cloudIdentity },
+        evidence: {
+          ...episode.evidence,
+          cloudIdentity: typeof proof === 'string' ? proof : null,
+        },
       });
       return true;
     });
@@ -1982,6 +1988,10 @@ export class CustodyStore {
     this.#transaction(() => this.#writeMapping(settlement));
     if (haltAfterStep === 'mapping') return;
     this.#transaction(() => this.#writeBase(settlement));
+  }
+
+  atomically<T>(body: () => Synchronous<T>): T {
+    return this.#transaction(body);
   }
 
   #transaction<T>(body: () => T): T {

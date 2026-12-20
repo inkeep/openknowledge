@@ -534,14 +534,16 @@ describe('projecting the safety event into the folder state', () => {
       zeroChange: false,
     },
     pendingOutcomeCount: 2,
+    unknownOutcomeCount: 1,
     outcomes: { applied: 10, refused: 1, checking: 2, notAttempted: 7, interrupted: true },
   };
 
-  test('settling, review, pending outcome count and outcome categories are all carried', () => {
+  test('settling, review, the unanswered and unknown outcome counts and outcome categories are all carried', () => {
     expect(safetyProjectionOf(EVENT)).toEqual({
       settling: EVENT.settling,
       review: EVENT.review,
       pendingOutcomeCount: 2,
+      unknownOutcomeCount: 1,
       outcomes: EVENT.outcomes,
     });
     expect(safetyProjectionOf({ kind: 'safety', ...STATUS })).toEqual({});
@@ -555,6 +557,7 @@ describe('projecting the safety event into the folder state', () => {
       settling: EVENT.settling,
       review: EVENT.review,
       pendingOutcomeCount: 2,
+      unknownOutcomeCount: 1,
       outcomes: EVENT.outcomes,
     });
     expect(mergeSafetyProjection(projected, { ...later, review: null })).toMatchObject({

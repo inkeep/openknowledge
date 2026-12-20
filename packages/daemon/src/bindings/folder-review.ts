@@ -830,7 +830,7 @@ function outcomesOf(value: unknown): CloudFolderOutcomeCounts | null {
 
 type SafetyProjection = Pick<
   CloudFolderSafety,
-  'settling' | 'review' | 'pendingOutcomeCount' | 'outcomes'
+  'settling' | 'review' | 'pendingOutcomeCount' | 'unknownOutcomeCount' | 'outcomes'
 >;
 
 export function safetyProjectionOf(value: unknown): SafetyProjection {
@@ -839,12 +839,15 @@ export function safetyProjectionOf(value: unknown): SafetyProjection {
     settling?: CloudFolderSettling | null;
     review?: CloudFolderReviewBrief | null;
     pendingOutcomeCount?: number;
+    unknownOutcomeCount?: number;
     outcomes?: CloudFolderOutcomeCounts | null;
   } = {};
   if ('settling' in value) projection.settling = settlingOf(value.settling);
   if ('review' in value) projection.review = reviewBriefOf(value.review);
   if (isCount(value.pendingOutcomeCount))
     projection.pendingOutcomeCount = value.pendingOutcomeCount;
+  if (isCount(value.unknownOutcomeCount))
+    projection.unknownOutcomeCount = value.unknownOutcomeCount;
   if ('outcomes' in value) projection.outcomes = outcomesOf(value.outcomes);
   return projection;
 }
@@ -858,6 +861,7 @@ export function mergeSafetyProjection(
     settling?: CloudFolderSettling | null;
     review?: CloudFolderReviewBrief | null;
     pendingOutcomeCount?: number;
+    unknownOutcomeCount?: number;
     outcomes?: CloudFolderOutcomeCounts | null;
   } = {};
   if (next.settling === undefined && previous.settling !== undefined)
@@ -865,6 +869,8 @@ export function mergeSafetyProjection(
   if (next.review === undefined && previous.review !== undefined) kept.review = previous.review;
   if (next.pendingOutcomeCount === undefined && previous.pendingOutcomeCount !== undefined)
     kept.pendingOutcomeCount = previous.pendingOutcomeCount;
+  if (next.unknownOutcomeCount === undefined && previous.unknownOutcomeCount !== undefined)
+    kept.unknownOutcomeCount = previous.unknownOutcomeCount;
   if (next.outcomes === undefined && previous.outcomes !== undefined)
     kept.outcomes = previous.outcomes;
   return { ...next, ...kept };
