@@ -16,6 +16,11 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/base-to
 import type { NewSessionChoice } from '@/lib/new-session-choice';
 import { cn } from '@/lib/utils';
 
+const NEW_TAB_DARK_HOVER = 'dark:hover:bg-foreground/10 dark:aria-expanded:bg-foreground/10';
+const SPLIT_SIBLING_HOVER = 'group-hover/split:bg-muted/60 dark:group-hover/split:bg-foreground/5';
+const SPLIT_SIBLING_OPEN =
+  'group-has-aria-expanded/split:bg-muted/60 dark:group-has-aria-expanded/split:bg-foreground/5';
+
 interface TerminalNewChatButtonProps {
   readonly selected: NewSessionChoice;
   readonly onLaunchSelected: () => void;
@@ -68,26 +73,28 @@ export function TerminalNewChatButton({
   }
 
   return (
-    <div className={cn('flex shrink-0 items-center', className)}>
+    <div className={cn('group/split flex shrink-0 items-center gap-0.5', className)}>
       <Tooltip>
         <TooltipTrigger
           render={
             <Button
               type="button"
               variant="ghost"
-              size="xs"
+              size={selected.kind === 'cli' ? 'xs' : 'icon-xs'}
               aria-label={primaryLabel}
               data-testid="terminal-new-chat"
               className={cn(
-                'cursor-pointer gap-0.5 px-1.5 text-muted-foreground hover:text-foreground',
-                showClis && 'rounded-r-none',
+                'cursor-pointer text-muted-foreground hover:text-foreground',
+                NEW_TAB_DARK_HOVER,
+                selected.kind === 'cli' && 'gap-0.5 px-1.5',
+                showClis && [SPLIT_SIBLING_HOVER, SPLIT_SIBLING_OPEN],
               )}
               onClick={onLaunchSelected}
             />
           }
         >
           {cliIcon('size-3.5')}
-          <PlusIcon aria-hidden="true" className="size-3" />
+          <PlusIcon aria-hidden="true" className="size-3.5" />
         </TooltipTrigger>
         <TooltipContent side="bottom" sideOffset={8}>
           {primaryLabel}
@@ -103,7 +110,11 @@ export function TerminalNewChatButton({
                 size="icon-xs"
                 aria-label={t`Choose what a new tab starts`}
                 data-testid="terminal-new-chat-menu"
-                className="cursor-pointer rounded-s-none text-muted-foreground hover:text-foreground"
+                className={cn(
+                  'w-5 cursor-pointer text-muted-foreground hover:text-foreground pointer-coarse:w-(--btn-size)',
+                  SPLIT_SIBLING_HOVER,
+                  NEW_TAB_DARK_HOVER,
+                )}
               />
             }
           >

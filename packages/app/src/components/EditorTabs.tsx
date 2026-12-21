@@ -1135,7 +1135,7 @@ export function EditorTabs({
             aria-label={newTabLabel}
             data-testid="editor-new-tab-button"
             className={cn(
-              'shrink-0',
+              'shrink-0 dark:hover:bg-foreground/10',
               tabless ? 'ms-auto text-muted-foreground' : 'pointer-coarse:ms-1.5',
               isElectronHost && '[-webkit-app-region:no-drag]',
             )}
