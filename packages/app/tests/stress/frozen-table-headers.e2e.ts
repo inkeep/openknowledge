@@ -1345,6 +1345,35 @@ test('a table drag beside a wide table selects the frozen header at its height',
   await expect(header.and(page.locator('.selectedCell'))).toHaveCount(16);
 });
 
+test('a right-to-left table drag past the left edge selects each column as it scrolls into view', async ({
+  page,
+  api,
+  workerServer,
+}) => {
+  const rows = await openTableDoc(
+    { page, api, workerServer },
+    'table-drag-right-to-left',
+    TALL_WIDE_TABLE_MARKDOWN,
+  );
+  await page.evaluate(() => {
+    document.documentElement.dir = 'rtl';
+  });
+  const cells = rows.nth(1).locator('td');
+  const middleCell = cells.nth(10);
+  await expect(middleCell).not.toBeInViewport();
+  expect((await centerOf(cells.nth(1))).x).toBeLessThan((await centerOf(cells.first())).x);
+  const wrapper = await boxOf(page.locator('.ProseMirror .tableWrapper').first());
+
+  await dragCellsOutside(
+    page,
+    { first: cells.first(), second: cells.nth(1), last: middleCell },
+    { x: wrapper.x - 12 },
+  );
+
+  await expect(page.locator('.ProseMirror .selectedCell')).toHaveCount(11);
+  await expect(middleCell).toBeInViewport();
+});
+
 test('a selected row scrolled beneath the frozen header does not tint it', async ({
   page,
   api,
