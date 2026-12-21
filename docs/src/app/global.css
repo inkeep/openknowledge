@@ -6,6 +6,7 @@
 
 @theme inline {
   --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
   --color-slide-bg: var(--slide-bg);
   --color-slide-bg-elevated: var(--slide-bg-elevated);
   --color-slide-text: var(--slide-text);
@@ -156,6 +157,7 @@
        failed WCAG 2 AA both as a fill under white label text and as link text
        on the page background, the same way --slide-accent above does. */
     --primary: oklch(0.5621 0.1983 259.59);
+    --primary-foreground: #ffffff;
   }
 
   .dark {
@@ -170,6 +172,7 @@
        over --slide-bg (#0c0c0c). */
     --border: #1e1e1e;
     --primary: var(--color-sky-blue);
+    --primary-foreground: oklch(0.205 0 0);
   }
 }
 

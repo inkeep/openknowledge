@@ -225,6 +225,13 @@ describe('tab groups', () => {
     expect(md.startsWith('## One\n')).toBe(true);
   });
 
+  test('level-two steps stay under their tab labels in Markdown', () => {
+    const md = serialize(
+      "<Tabs items={['Desktop', 'Web']}>\n\n<Tab>\n\n<Step>\n\n## Install\n\n### Linux\n\n</Step>\n\n</Tab>\n\n<Tab>\n\n### Run\n\n</Tab>\n\n</Tabs>",
+    );
+    expect(md).toBe('## Desktop\n\n### Install\n\n#### Linux\n\n## Web\n\n### Run');
+  });
+
   test('an explicit panel value wins over its position in the items list', () => {
     const md = serialize(
       '<Tabs items={[\'Ignored\']}>\n\n<Tab value="Chosen">\n\nBody\n\n</Tab>\n\n</Tabs>',

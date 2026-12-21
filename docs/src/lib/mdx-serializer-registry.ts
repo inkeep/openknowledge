@@ -68,12 +68,19 @@ const accordion: ComponentDisposition = (node, api) => {
   return titledBlockquote(api.attribute(node, 'title'), body);
 };
 
-function tabHeadingDepth(tabs: readonly MdxJsxNode[]): number {
+function nestTabHeadings(tabs: readonly MdxJsxNode[]): number {
   let shallowest = Number.POSITIVE_INFINITY;
   for (const tab of tabs) {
+    let panelDepth = Number.POSITIVE_INFINITY;
     visit(tab, 'heading', (heading) => {
-      shallowest = Math.min(shallowest, heading.depth);
+      panelDepth = Math.min(panelDepth, heading.depth);
     });
+    if (panelDepth === 2) {
+      visit(tab, 'heading', (heading) => {
+        if (heading.depth < 6) heading.depth++;
+      });
+    }
+    shallowest = Math.min(shallowest, panelDepth);
   }
   return Number.isFinite(shallowest) ? Math.max(2, shallowest - 1) : 3;
 }
@@ -123,7 +130,7 @@ function tabs(...childNames: string[]): ComponentDisposition {
   return (node, api) => {
     const labels = tabLabels(node);
     const panels = childNames.flatMap((name) => collectItems(node, name, node.name ?? ''));
-    const depth = '#'.repeat(tabHeadingDepth(panels));
+    const depth = '#'.repeat(nestTabHeadings(panels));
     return panels
       .map((panel, index) => {
         const label =

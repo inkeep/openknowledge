@@ -114,6 +114,21 @@ test.each([
   expect(flattenTree(source.pageTree.children).map((item) => item.url)).toContain(page.url);
 });
 
+test('Quickstart lists the steps in both tabs as top-level sections', () => {
+  const quickstart = source.getPage(['get-started', 'quickstart']);
+  assert(quickstart);
+  const sections = quickstart.data.toc.filter((item) => item.depth === 2);
+  expect(sections.map((item) => item.url)).toEqual(
+    expect.arrayContaining([
+      '#install-the-desktop-app-macos-windows-linux',
+      '#create-a-new-brain',
+      '#open-the-knowledge-base-in-your-ai-agent',
+      '#install-the-cli-and-open-the-editor',
+      '#open-the-knowledge-base-in-your-ai-agent-1',
+    ]),
+  );
+});
+
 test('Overview links to every Cloud guide in the docs collection and sidebar', async () => {
   const overview = source.getPage(['get-started', 'overview']);
   assert(overview);

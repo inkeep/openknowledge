@@ -53,12 +53,12 @@ export function MarketingButton({
     'disabled:cursor-not-allowed disabled:opacity-60',
     variant === 'primary'
       ? [
-          'rounded-full bg-azure-600 font-medium text-white leading-[115%] tracking-[-0.64px] uppercase hover:-translate-y-0.5 hover:bg-blue-dark hover:shadow-lg active:scale-[0.98]',
+          'rounded-full bg-primary font-medium text-primary-foreground leading-[115%] tracking-[-0.64px] uppercase hover:-translate-y-0.5 hover:bg-blue-dark hover:shadow-lg active:scale-[0.98] dark:hover:bg-azure-300',
           size === 'sm'
             ? 'h-9 px-[22px] py-2.5 text-sm'
             : 'h-12 px-[18px] py-[14px] text-sm sm:text-base',
         ]
-      : 'rounded border border-azure-blue bg-transparent px-5 py-[13px] font-normal text-azure-blue text-sm leading-[115%] tracking-normal hover:bg-azure-blue hover:text-white sm:text-base',
+      : 'rounded border border-primary bg-transparent px-5 py-[13px] font-normal text-primary text-sm leading-[115%] tracking-normal hover:bg-primary hover:text-primary-foreground sm:text-base',
     showIcon && 'pr-2.5',
     className,
     disabled && 'pointer-events-none cursor-not-allowed opacity-60',

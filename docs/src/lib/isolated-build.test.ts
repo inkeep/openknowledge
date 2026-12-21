@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import { afterEach, expect, test, vi } from 'vitest';
+import { afterEach, assert, expect, test, vi } from 'vitest';
 import { isolatedContent } from '../../scripts/isolated-content';
 import { readCorpus } from './docs-corpus.test-helper';
 import { isolatedBuild } from './isolated-build';
@@ -98,7 +98,7 @@ test('projects the complete corpus, including generated API pages and navigation
   expect(pages.get('reference/cli')).toContain(cli + ' uninstall --dry-run --brain-path');
   expect(pages.get('ai-tools/cli')).toContain('resources\\cli\\bin\\' + cli + '.cmd --help');
   expect(pages.get('integrations/claude-code')).toContain('lists `' + cli + '`');
-  expect(pages.get('get-started/quickstart')).toContain('### Create and serve a local brain');
+  expect(pages.get('get-started/quickstart')).toMatch(/^## Create and serve a local brain$/m);
   expect(pages.get('migrate/v0-to-v1')).toContain('`~/.openknowledge-beta`');
   for (const slug of [
     'migrate/v0-to-v1',
@@ -148,6 +148,26 @@ test('isolated integration guides keep editor-specific setup and omit public plu
     if (guide.source.includes('After the entry is added'))
       expect(body).toContain('After the entry is added');
   }
+});
+
+test('isolated Quickstart exports every Web app step one level below its tab label', async () => {
+  enable();
+  const { serializeMdx } = await import('./mdx-serializer');
+  const { DOCS_SERIALIZER_REGISTRY } = await import('./mdx-serializer-registry');
+  const quickstart = (await readCorpus()).find((page) => page.slug === 'get-started/quickstart');
+  assert(quickstart);
+  const { body } = serializeMdx(isolatedContent(quickstart.source, build), {
+    registry: DOCS_SERIALIZER_REGISTRY,
+    pageUrl: build.site + '/docs/get-started/quickstart',
+  });
+  const headings = body.replace(/^```[\s\S]*?^```$/gm, '').match(/^#{1,6} .+$/gm) ?? [];
+  const web = headings.slice(headings.indexOf('## Web app'));
+  const end = web.findIndex((heading, index) => index > 0 && /^##? /.test(heading));
+  expect(web.slice(0, end)).toEqual([
+    '## Web app',
+    '### Create and serve a local brain',
+    '### Open the knowledge base in your AI agent',
+  ]);
 });
 
 test('isolated release routes stop before resolving assets or redirecting', async () => {
