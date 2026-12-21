@@ -1167,12 +1167,17 @@ describe('main’s read of the background process’s endpoint', () => {
     expect(launches).toEqual(['user']);
   });
 
-  test('personal settings follow readiness, settings signals and a reconnected control socket', async () => {
+  test('personal settings follow readiness, settings signals and a reconnected control socket', async ({
+    signal,
+    onTestFailed,
+  }) => {
     let theme: 'light' | 'dark' = 'dark';
     let language: LanguagePreference = 'fr';
     let reads = 0;
     let activeReads = 0;
     let maximumActiveReads = 0;
+    let deviceReads = 0;
+    let activeDeviceReads = 0;
     let gate: Promise<void> | null = null;
     let started = () => {};
     let available = true;
@@ -1229,7 +1234,10 @@ describe('main’s read of the background process’s endpoint', () => {
           return outcome;
         },
         read: async () => {
+          deviceReads += 1;
+          activeDeviceReads += 1;
           const result = await service.read();
+          activeDeviceReads -= 1;
           if (!undecodable) return result;
           return {
             ...result,
@@ -1306,8 +1314,53 @@ describe('main’s read of the background process’s endpoint', () => {
       await stop();
       endpoint.dispose();
     });
+    const waitForPublication = async (
+      phase: string,
+      setting: 'appearance.language' | 'spelling.checkWhileTyping',
+    ) => {
+      signal.throwIfAborted();
+      const startedAt = performance.now();
+      const publication = Promise.withResolvers<void>();
+      const unsubscribe = settings.subscribe(setting, (reading) => {
+        if (!reading.contactLost) publication.resolve();
+      });
+      const abort = () => {
+        const reading = settings.read(setting);
+        const error = new Error(
+          `Settings publication interrupted: ${JSON.stringify({
+            phase,
+            setting,
+            elapsedMs: Math.round(performance.now() - startedAt),
+            hostStatus: host.status(),
+            endpointState: endpoint.current().state,
+            state: reading.state,
+            contactLost: reading.contactLost,
+            accountReads: reads,
+            activeAccountReads: activeReads,
+            deviceReads,
+            activeDeviceReads,
+            settingsSignals,
+            appearance: settings.current(),
+          })}`,
+        );
+        onTestFailed(() => {
+          throw error;
+        });
+        publication.reject(error);
+      };
+      signal.addEventListener('abort', abort, { once: true });
+      try {
+        if (!settings.read(setting).contactLost) publication.resolve();
+        await publication.promise;
+        signal.throwIfAborted();
+      } finally {
+        unsubscribe();
+        signal.removeEventListener('abort', abort);
+      }
+    };
     expect(reads).toBe(0);
-    await host.attach();
+    expect(await host.attach()).toBe('running');
+    await waitForPublication('initial attachment', 'appearance.language');
     await expect.poll(() => settings.current()).toEqual({ theme: 'dark', language: 'fr' });
     expect(applied).toEqual([{ theme: 'dark' }, { language: 'fr' }]);
 
@@ -1461,6 +1514,8 @@ describe('main’s read of the background process’s endpoint', () => {
     language = 'pt-BR';
     await serveBackgroundProcess({ [LOCAL_ENDPOINT_REQUEST]: () => answering.endpoint.value });
     expect(await host.attach()).toBe('running');
+    await waitForPublication('reattachment', 'appearance.language');
+    await waitForPublication('reattachment', 'spelling.checkWhileTyping');
     await expect.poll(() => settings.current()).toEqual({ theme: 'dark', language: 'pt-BR' });
     await expect.poll(() => settings.canChangeSpelling()).toBe(true);
   });
