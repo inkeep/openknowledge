@@ -31,6 +31,7 @@ import {
   type MarkdownLinkMatch,
   markdownLinkScanner,
   type ReferenceUses,
+  readMarkdownLinkAt,
   readWikiLinkAt,
   type WikiLinkMatch,
 } from './link-syntax.ts';
@@ -1445,6 +1446,7 @@ export function removeAssetCover(
 }
 
 export interface SourceMoveTargets {
+  readonly hasTargetBefore?: (path: string) => boolean;
   readonly pages?: ReadonlyMap<string, string>;
   readonly files?: ReadonlyMap<string, string>;
   readonly folder?: FolderLinkDestination;
@@ -1452,6 +1454,7 @@ export interface SourceMoveTargets {
 }
 
 interface MoveLookup {
+  readonly hasTargetBefore: (path: string) => boolean;
   readonly page: (documentPath: string) => string | undefined;
   readonly file: (path: string) => string | undefined;
   readonly folder: FolderLinkDestination;
@@ -1471,6 +1474,7 @@ function moveLookup(targets: SourceMoveTargets): MoveLookup {
   const canonical = targets.canonical ?? exactPath;
   const files = targets.files === undefined ? undefined : foldFileMoves(targets.files);
   return {
+    hasTargetBefore: (path) => targets.hasTargetBefore?.(path) === true,
     page: (documentPath) => targets.pages?.get(canonical(documentPath)),
     file: (path) => files?.get(foldCatalogName(path)),
     folder: targets.folder ?? (() => undefined),
@@ -1484,6 +1488,16 @@ function movedTargetPath(path: string, lookup: MoveLookup): string {
   return movedPage === undefined ? path : linkTextFor(path, movedPage);
 }
 
+function isUnmatchedPastedUrl(href: string, path: string, lookup: MoveLookup): boolean {
+  if (!href.startsWith('[')) return false;
+  const link = readMarkdownLinkAt(href, 0);
+  const external =
+    link === null
+      ? href.endsWith(']') && isExternalHref(href.slice(1, -1))
+      : link.end === href.length && isExternalHref(link.href);
+  return external && !lookup.hasTargetBefore(path);
+}
+
 function rebaseSourceMoveHref(
   value: string,
   oldSourcePath: string,
@@ -1493,6 +1507,7 @@ function rebaseSourceMoveHref(
 ): string | null {
   const oldTarget = resolveAssetBrainPath(value, oldSourcePath, { literal: options.literal });
   if (oldTarget === null) return null;
+  if (isUnmatchedPastedUrl(value, oldTarget, lookup)) return null;
   const nextTarget = movedTargetPath(oldTarget, lookup);
   const fromNewSource = resolveAssetBrainPath(value, newSourcePath, {
     literal: options.literal,
@@ -1510,6 +1525,7 @@ function rebaseOutboundMarkdownHref(
 ): string | null {
   const resolved = resolveInternalHrefPath(href, oldSourcePath);
   if (resolved === null) return null;
+  if (isUnmatchedPastedUrl(href, resolved.documentPath, lookup)) return null;
   const movedPage = lookup.page(resolved.documentPath);
   const movedFolder =
     movedPage === undefined ? lookup.folder(href, resolved.documentPath) : undefined;

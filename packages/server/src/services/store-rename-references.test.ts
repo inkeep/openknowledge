@@ -1429,6 +1429,90 @@ describe('links a move cannot rewrite are skipped or reported, never thrown', ()
   });
 });
 
+describe('pasted URLs on a page move', () => {
+  const from = 'Team/export/Plan.md';
+  const to = 'Team/Plan.md';
+  const moves = new Map([[from, to]]);
+  const url = 'https://images.example.com/a/b.png';
+  const paste = `[${url}](${url})`;
+  const rewrite = referenceRewriter(
+    createWikiRenameContext([from, 'Team/export/Other.md'], moves),
+    [],
+    [],
+    [],
+  );
+
+  test('keeps the pasted destination and updates the sibling link', () => {
+    const risks = `[Risks](${paste})`;
+    expect(rewrite(`${risks}\n\n[Real](Other.md)\n`, from, to)).toEqual({
+      markdown: `${risks}\n\n[Real](export/Other.md)\n`,
+      rewrites: 1,
+    });
+  });
+
+  test.each([
+    ['a bracketed URL', `[Risks]([${url}])`],
+    ['a titled link', `[Risks](<[Photo](${url})> "Title")`],
+    ['a link definition', `[Risks][photo]\n\n[photo]: ${paste}\n`],
+    ['an image', `![Risks](${paste})`],
+    ['a URL with a query', `[Risks]([${url}?v=2](${url}?v=2))`],
+    ['an HTML image', `<img src="${paste}" />`],
+    ['an HTML link', `<a href="${paste}">Risks</a>`],
+  ])('keeps %s', (_, markdown) => {
+    expect(rewrite(markdown, from, to)).toEqual({ markdown, rewrites: 0 });
+  });
+
+  test('rebases ordinary forward references', () => {
+    const markdown = `[Future]([Q1].md?source=${url}) [Draft]([Draft](Notes)) [Later]([Notes])`;
+    expect(rewrite(markdown, from, to)).toEqual({
+      markdown: `[Future](export/%5BQ1%5D.md?source=${url}) [Draft](export/%5BDraft%5D%28Notes%29) [Later](export/%5BNotes%5D)`,
+      rewrites: 3,
+    });
+  });
+
+  const target =
+    'Team/export/[https:/images.example.com/a/b.png](https:/images.example.com/a/b.png)';
+  const rebased =
+    'export/%5Bhttps%3A/images.example.com/a/b.png%5D%28https%3A/images.example.com/a/b.png%29';
+
+  test('rebases a matching local page', () => {
+    const context = createWikiRenameContext([from, `${target}.md`], moves);
+    const move = referenceRewriter(context, [], [], []);
+    expect(move(`[Page](${paste})`, from, to)).toEqual({
+      markdown: `[Page](${rebased})`,
+      rewrites: 1,
+    });
+  });
+
+  test('rebases a matching local file', () => {
+    const context = createWikiRenameContext([from], moves);
+    const move = referenceRewriter(context, [], [], [target]);
+    expect(move(`[File](${paste}) ![Image](${paste})`, from, to)).toEqual({
+      markdown: `[File](${rebased}) ![Image](${rebased})`,
+      rewrites: 2,
+    });
+  });
+
+  test('follows a matching page moved with the source', () => {
+    const page = `${target}.md`;
+    const context = createWikiRenameContext(
+      [from, page],
+      new Map(moves).set(page, 'Team/Moved.md'),
+    );
+    const move = referenceRewriter(context, [], [], []);
+    expect(move(`[Page](${paste})`, from, to).markdown).toBe('[Page](Moved)');
+  });
+
+  test('follows a matching file moved with the source', () => {
+    const context = createWikiRenameContext([from], moves);
+    const files = [{ fromPath: target, toPath: 'Team/moved.png' }];
+    const move = referenceRewriter(context, files, [], [target]);
+    expect(move(`[File](${paste}) ![Image](${paste})`, from, to).markdown).toBe(
+      '[File](moved.png) ![Image](moved.png)',
+    );
+  });
+});
+
 describe('pages that link to a moved code, config or data file', () => {
   const LINKING_PAGE = [
     '[c](config.yaml)',

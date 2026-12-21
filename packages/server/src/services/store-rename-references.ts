@@ -1,6 +1,8 @@
 import {
+  asTargetNamespace,
   documentSourceBytes,
   growsPastPageLine,
+  resolveName,
   SUPPORTED_DOC_EXTENSIONS,
 } from '@inkeep/openknowledge-core';
 import { type DocumentPath, storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
@@ -304,8 +306,22 @@ export function referenceRewriter(
     movedPaths(wikiContext.renames.keys(), renamedAssets),
     pageContext,
   );
+  let filesBefore: ReadonlySet<string> | undefined;
+  function hasTargetBefore(path: string): boolean {
+    if (resolveName(pageContext.before.pages, path) !== undefined) return true;
+    filesBefore ??= asTargetNamespace('file', context.wikiFilesBefore);
+    return resolveName(filesBefore, path) !== undefined;
+  }
   return (content, previousName, name) => {
-    const links = applyRenameMap(content, previousName, pageContext, moves, folders, name);
+    const links = applyRenameMap(
+      content,
+      previousName,
+      pageContext,
+      moves,
+      folders,
+      name,
+      hasTargetBefore,
+    );
     const assets = rewriteAssetLinksForMoves(
       links.markdown,
       { from: name, to: name, wikiFrom: previousName },

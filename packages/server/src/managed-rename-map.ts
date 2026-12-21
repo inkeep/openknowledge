@@ -81,6 +81,7 @@ export function applyRenameMap(
   movedFiles: ReadonlyMap<string, string> = new Map(),
   folders?: FolderLinkDestinations,
   movedTo?: string,
+  hasTargetBefore?: (path: string) => boolean,
 ): ManagedRenameRewriteSummary {
   const { frontmatter, body } = stripFrontmatter(content);
   const wikiRewrite = rewriteWikiLinksForRenameMap(body, currentPath, wikiContext);
@@ -104,6 +105,7 @@ export function applyRenameMap(
     rewrites += selfPass.rewrites;
 
     const targets = {
+      hasTargetBefore,
       pages: wikiContext.renames,
       files: movedFiles,
       ...(folders === undefined ? {} : { folder: folders.holding }),
