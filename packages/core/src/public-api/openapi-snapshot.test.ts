@@ -710,7 +710,7 @@ describe('public API OpenAPI snapshot', () => {
       operations.length,
     );
     for (const operation of operations) {
-      expect(['draft', 'alpha', 'beta', 'stable'], String(operation.operationId)).toContain(
+      expect(['draft', 'alpha', 'beta'], String(operation.operationId)).toContain(
         operation['x-stability-level'],
       );
       expect(operation['x-openknowledge'], String(operation.operationId)).toHaveProperty(
@@ -1751,7 +1751,7 @@ describe('public API OpenAPI snapshot', () => {
     expect([...operationTags(await freshPublicApiDocument())].sort()).toEqual([...grouped].sort());
   });
 
-  it('publishes Cloud and current-host servers and bearer authentication, non-empty request bodies, stable storage imports and clean terminology', async () => {
+  it('publishes Cloud and current-host servers and bearer authentication, non-empty request bodies, beta storage imports and clean terminology', async () => {
     const document = await freshPublicApiDocument();
     expect(document.servers).toEqual([
       { url: 'https://app.openknowledge.com', description: 'OpenKnowledge Cloud' },
@@ -1765,7 +1765,7 @@ describe('public API OpenAPI snapshot', () => {
         if (typeof value !== 'object' || value === null || !('operationId' in value)) continue;
         const operation = value as OpenApiOperation & { 'x-stability-level'?: string };
         if (path.startsWith('/v1/brains/{brainId}/imports/'))
-          expect(operation['x-stability-level'], `${method} ${path}`).toBe('stable');
+          expect(operation['x-stability-level'], `${method} ${path}`).toBe('beta');
         const schema = operation.requestBody?.content?.['application/json']?.schema as
           | {
               type?: string;

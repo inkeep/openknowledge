@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import { CLOUD_API_DEPRECATION_DAYS } from '../constants/cloud.ts';
 import { LOCAL_SERVER_ORIGIN_TEXT } from '../local-api/admission.ts';
 import {
   BUG_REPORT_WINDOW_SECONDS,
@@ -139,6 +138,16 @@ export const FOLDER_SYNC_GUIDE = [
 
 export const LOCAL_SETTINGS_ERRORS =
   'For `409 SETTINGS_UNREADABLE` on a device or personal settings change, `data.reasons` includes `settings_unreadable`. Fix the file at `data.location`. A read reports a blocked group in the setting’s `problem` and a whole-file error in `unreadable`.';
+
+export const API_STABILITY =
+  'The API, CLI, and MCP tools are in beta and may change during early 1.x. Updates preserve stored brain content. Each operation declares `x-stability-level`.';
+
+export const API_SCHEMA_EVOLUTION = [
+  '- Ignore unknown response fields. Send extra fields only where requests allow them. Keep unknown keys in a custom theme’s `scheme` when you send it back.',
+  '- Treat new `x-extensible-enum` values as unknown unless the field says otherwise.',
+  '- For `x-openknowledge-open-union`, keep objects with an unknown `kind`. For grouped alternatives, use the outer union’s marker.',
+  '- Adding a value to an `x-openknowledge-closed-enum` or a branch to an `x-openknowledge-closed-union` is a breaking change.',
+].join('\n');
 
 export const GUIDES = {
   name: 'Guides',
@@ -411,25 +420,12 @@ export const GUIDES = {
     {
       name: 'Stability',
       description: [
-        'Operations declare their status in `x-stability-level` (`draft`, `alpha`, `beta` or `stable`).',
-        'These guarantees apply from the first stable release of OpenKnowledge 1.x:',
-        [
-          '- Released operations, parameters and fields remain compatible at every stability level. Removing one requires deprecation in a prior release.',
-          '- A field returned by every successful response stays available, even after deprecation.',
-          `- Deprecated \`beta\` and \`stable\` features remain available until \`x-sunset\`. The minimum notice is ${CLOUD_API_DEPRECATION_DAYS.beta} days for beta and ${CLOUD_API_DEPRECATION_DAYS.stable} days for stable. Check \`appMajor\` at \`/.well-known/openknowledge-cloud\` for the current major app version.`,
-        ].join('\n'),
+        API_STABILITY,
         '### Deprecated operations',
-        'The spec publishes an `x-sunset` date and, if there is a replacement, names its operationId in `x-openknowledge-replacement`.',
-        'Responses carry the deprecation date in `Deprecation` as `@` followed by Unix seconds ([RFC 9745](https://www.rfc-editor.org/rfc/rfc9745.html#section-2.1)). `Sunset` gives the withdrawal date as an HTTP date ([RFC 8594](https://www.rfc-editor.org/rfc/rfc8594.html#section-3)). A request refused before the operation runs can omit these headers.',
+        '`x-sunset` gives the removal date. `x-openknowledge-replacement` gives the replacement’s `operationId`, if any.',
+        'Responses include `Deprecation` (`@` followed by Unix seconds) and `Sunset` (HTTP date). Requests rejected before execution may omit both headers.',
         '### Handling new fields and values',
-        [
-          '- A model shared with responses can allow extra fields in the schema that the server rejects in requests. Preserve extension keys where explicitly allowed, such as in a custom theme’s `scheme`.',
-          '- Ignore response fields your client does not recognize.',
-          '- For `x-extensible-enum`, follow the field’s guidance for new values or treat them as unknown.',
-          '- An `x-openknowledge-closed-enum` can gain values only in a declared breaking change.',
-          '- A union marked `x-openknowledge-open-union` can gain branches with a new `kind`. Handle an object whose `kind` you do not recognize as unknown, and keep it rather than dropping it.',
-          '- For grouped alternatives, use the outer union’s marker. On a `beta` or `stable` operation, adding a branch to a union marked `x-openknowledge-closed-union` requires a declared breaking change.',
-        ].join('\n'),
+        API_SCHEMA_EVOLUTION,
       ].join('\n\n'),
     },
     ...fileTransferGuides,

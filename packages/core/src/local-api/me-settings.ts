@@ -79,7 +79,7 @@ export const getLocalMySettings = procedure(
   },
   {
     permission: localEndpoint('cloud_unreachable'),
-    stability: 'stable',
+    stability: 'beta',
     effect: 'read',
     earlierAnswer: accountSettingsFilledIn,
   },
@@ -97,7 +97,7 @@ export const updateLocalMySettings = procedure(
   },
   {
     permission: localEndpoint('signed_out', 'cloud_unreachable', 'outcome_unknown'),
-    stability: 'stable',
+    stability: 'beta',
     effect: 'update',
     earlierAnswer: accountSettingsFilledIn,
     idempotent: true,

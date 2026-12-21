@@ -112,7 +112,7 @@ export const importSkill = procedure(
   {
     credentials: 'api-client',
     permission: skillFilesAction,
-    stability: 'stable',
+    stability: 'beta',
     effect: 'create',
     headers: AGENT_IDENTITY_HEADERS,
     reachesOutside: ['skills.sh', 'github'],
@@ -189,7 +189,7 @@ export const reimportSkill = procedure(
   {
     credentials: 'api-client',
     permission: skillFilesAction,
-    stability: 'stable',
+    stability: 'beta',
     effect: 'action',
     headers: AGENT_IDENTITY_HEADERS,
     idempotent: true,
@@ -235,7 +235,7 @@ export const getSkillUpstream = procedure(
   {
     credentials: 'api-client',
     permission: brainReadPermission,
-    stability: 'stable',
+    stability: 'beta',
     effect: 'read',
     reachesOutside: ['skills.sh', 'github'],
   },
@@ -282,7 +282,7 @@ export const revertSkill = procedure(
   {
     credentials: 'api-client',
     permission: skillFilesAction,
-    stability: 'stable',
+    stability: 'beta',
     effect: 'action',
     headers: AGENT_IDENTITY_HEADERS,
     idempotent: true,

@@ -1196,7 +1196,7 @@ export const getFolderSyncCapabilities = procedure(
   {
     credentials: 'api-client',
     permission: folderSyncReadPermission(localServing.capabilities),
-    stability: 'stable',
+    stability: 'beta',
     effect: 'read',
     earlierAnswer: nullFilledIn('groupedExecution'),
   },
@@ -1247,7 +1247,7 @@ export const registerFolderSyncBinding = procedure(
   {
     credentials: 'api-client',
     permission: folderSyncControlPermission(localServing.bookkeeping),
-    stability: 'stable',
+    stability: 'beta',
     effect: 'create',
     idempotent: true,
   },
@@ -1280,7 +1280,7 @@ export const replaceFolderSyncBinding = procedure(
   {
     credentials: 'api-client',
     permission: folderSyncControlPermission(localServing.bookkeeping),
-    stability: 'stable',
+    stability: 'beta',
     effect: 'action',
     idempotent: true,
     earlierAnswer: replacementFilledIn,
@@ -1337,7 +1337,7 @@ export const registerFolderSyncBatch = procedure(
   {
     credentials: 'api-client',
     permission: folderSyncControlPermission(),
-    stability: 'stable',
+    stability: 'beta',
     effect: 'create',
     idempotent: true,
   },
@@ -1409,7 +1409,7 @@ export const stageFolderSyncBatch = procedure(
   {
     credentials: 'api-client',
     permission: folderSyncControlPermission(localServing.bookkeeping),
-    stability: 'stable',
+    stability: 'beta',
     effect: 'create',
     idempotent: true,
   },
@@ -1472,7 +1472,7 @@ export const putFolderSyncBatchPage = procedure(
   {
     credentials: 'api-client',
     permission: folderSyncControlPermission(),
-    stability: 'stable',
+    stability: 'beta',
     effect: 'action',
     idempotent: true,
   },
@@ -1520,7 +1520,7 @@ export const finalizeFolderSyncBatch = procedure(
   {
     credentials: 'api-client',
     permission: folderSyncControlPermission(localServing.bookkeeping),
-    stability: 'stable',
+    stability: 'beta',
     effect: 'action',
     idempotent: true,
   },
@@ -1562,7 +1562,7 @@ export const getFolderSyncBatch = procedure(
   {
     credentials: 'api-client',
     permission: folderSyncReadPermission(localServing.bookkeeping),
-    stability: 'stable',
+    stability: 'beta',
     effect: 'read',
   },
 )
@@ -1583,7 +1583,7 @@ export const sealFolderSyncBatch = procedure(
   {
     credentials: 'api-client',
     permission: folderSyncControlPermission(localServing.bookkeeping),
-    stability: 'stable',
+    stability: 'beta',
     effect: 'action',
     idempotent: true,
   },
@@ -1622,7 +1622,7 @@ export const acknowledgeFolderSyncBatch = procedure(
   {
     credentials: 'api-client',
     permission: folderSyncControlPermission(localServing.bookkeeping),
-    stability: 'stable',
+    stability: 'beta',
     effect: 'action',
     idempotent: true,
   },
@@ -1952,7 +1952,7 @@ export const readFolderSyncSnapshot = procedure(
   {
     credentials: 'api-client',
     permission: folderSyncReadPermission(),
-    stability: 'stable',
+    stability: 'beta',
     effect: 'read',
   },
 )
@@ -2107,7 +2107,7 @@ export const executeFolderSyncOperation = procedure(
   {
     credentials: 'api-client',
     permission: folderSyncExecutePermission,
-    stability: 'stable',
+    stability: 'beta',
     effect: 'action',
     idempotent: true,
     headers: FOLDER_SYNC_EXECUTE_HEADERS,

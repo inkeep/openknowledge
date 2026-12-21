@@ -61,7 +61,7 @@ export const getBrainAudience = procedure(
       requires: brainRelationAction('can_view'),
       text: 'Requires `can_view` on the brain and `can_discover` on the workspace. Workspace Admins without brain access receive `404`.',
     },
-    stability: 'stable',
+    stability: 'beta',
     effect: 'read',
   },
 )
@@ -84,7 +84,7 @@ export const updateBrainAudience = procedure(
       requires: brainRelationAction('can_manage_owners'),
       text: 'Requires `can_manage_owners` on the brain and `can_discover` on the workspace. Only brain Owners with active workspace membership qualify, even in a read-only workspace. Without `can_view`, the API returns `404`.',
     },
-    stability: 'stable',
+    stability: 'beta',
     ifMatch: 'handler',
     headers: [VERSION_IF_MATCH_HEADER],
     effect: 'update',

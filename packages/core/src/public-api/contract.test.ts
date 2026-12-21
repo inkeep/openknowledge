@@ -742,22 +742,16 @@ describe('public API contract', () => {
     expect(description).not.toContain('no brain access');
   });
 
-  it('marks workspaces_update stable', () => {
-    const entry = procedures.find(
-      (candidate) => candidate.route.operationId === 'workspaces_update',
-    );
-    expect(entry?.meta.stability).toBe('stable');
-  });
-
   it.each([
+    'workspaces_update',
     'workspaces_members_remove',
     'workspaces_leave',
     'brains_transfer',
     'brains_audience_get',
     'brains_audience_switch',
-  ])('marks %s stable, as the product owner promoted it in PRD-12095', (operationId) => {
+  ])('marks %s as beta', (operationId) => {
     const entry = procedures.find((candidate) => candidate.route.operationId === operationId);
-    expect(entry?.meta.stability).toBe('stable');
+    expect(entry?.meta.stability).toBe('beta');
   });
 
   it('declares on brains_settings_get the role refusal its can_view check answers, beside a 403 with no data', () => {

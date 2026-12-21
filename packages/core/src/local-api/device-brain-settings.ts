@@ -52,7 +52,7 @@ export const getLocalDeviceBrainSettings = procedure(
   },
   {
     permission: localEndpoint(),
-    stability: 'stable',
+    stability: 'beta',
     effect: 'read',
   },
 )
@@ -73,7 +73,7 @@ export const updateLocalDeviceBrainSettings = procedure(
   },
   {
     permission: localEndpoint(),
-    stability: 'stable',
+    stability: 'beta',
     effect: 'update',
     idempotent: true,
   },

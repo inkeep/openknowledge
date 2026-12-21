@@ -192,7 +192,7 @@ export const getBrainSite = procedure(
     description:
       'Returns the brain’s public site address and status. A site can exist before its first page goes live.',
   },
-  { credentials: 'api-client', permission: readPermission, stability: 'stable', effect: 'read' },
+  { credentials: 'api-client', permission: readPermission, stability: 'beta', effect: 'read' },
 )
   .errors({ NOT_FOUND: {} })
   .input(z.strictObject({ brainId: BrainPathIdSchema }))
@@ -211,7 +211,7 @@ export const listSitePages = procedure(
     credentials: 'api-client',
     defaultOrder: newestFirst(),
     permission: pageListPermission,
-    stability: 'stable',
+    stability: 'beta',
     effect: 'read',
     pagination: PAGE_PAGINATION,
   },
@@ -239,7 +239,7 @@ export const getSitePage = procedure(
   {
     credentials: 'api-client',
     permission: pageReadPermission,
-    stability: 'stable',
+    stability: 'beta',
     effect: 'read',
   },
 )
@@ -260,7 +260,7 @@ export const publishBrainPage = procedure(
   {
     credentials: 'api-client',
     permission: publishPermission,
-    stability: 'stable',
+    stability: 'beta',
     effect: 'action',
     idempotent: false,
     mcp: { omit: ['card', 'diagrams'] },
@@ -289,7 +289,7 @@ export const getSiteSnapshot = procedure(
     description:
       'Returns a page build’s status. Poll every 1 to 2 seconds while `status` is `queued` or `building`; publishing continues without polling.',
   },
-  { credentials: 'api-client', permission: readPermission, stability: 'stable', effect: 'read' },
+  { credentials: 'api-client', permission: readPermission, stability: 'beta', effect: 'read' },
 )
   .errors({ NOT_FOUND: {} })
   .input(z.strictObject({ brainId: BrainPathIdSchema, snapshotId: SiteSnapshotIdSchema }))
@@ -307,7 +307,7 @@ export const unpublishSitePage = procedure(
   {
     credentials: 'api-client',
     permission: publishPermission,
-    stability: 'stable',
+    stability: 'beta',
     effect: 'action',
     idempotent: false,
     mcp: {

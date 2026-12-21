@@ -147,7 +147,7 @@ const listDetectedSkills = procedure(
   {
     defaultOrder: { kind: 'fields', keys: [{ field: 'path', direction: 'asc' }] },
     permission: localServer('ingress'),
-    stability: 'stable',
+    stability: 'beta',
     effect: 'read',
     pagination: PAGE_PAGINATION,
   },
@@ -166,7 +166,7 @@ const editExternalSkill = procedure(
       'Opens the `SKILL.md` in the folder at `path` and returns its `path` and `id`. For skills inside a local brain, the editor uses the existing document and `id` is its document ID. Otherwise `id` is `null`. An ignored file returns `400` (`EXCLUDED_FROM_BRAIN`). A missing folder returns `404`.',
     tags,
   },
-  { permission: localServer('loopback'), stability: 'stable', effect: 'action', idempotent: true },
+  { permission: localServer('loopback'), stability: 'beta', effect: 'action', idempotent: true },
 )
   .errors({ NOT_FOUND: {}, INTERNAL_SERVER_ERROR: {}, ...causes('EXCLUDED_FROM_BRAIN') })
   .input(SkillOpenExternalRequestSchema)
@@ -184,7 +184,7 @@ const moveSkillScope = procedure(
   },
   {
     permission: localServer('ingress'),
-    stability: 'stable',
+    stability: 'beta',
     effect: 'action',
     headers: AGENT_IDENTITY_HEADERS,
   },
@@ -232,7 +232,7 @@ const getDetectedSkillFile = procedure(
       'Returns the text and `etag` of one file of a read-only skill `local_detectedSkills_list` lists: `skillPath` is a listed skill’s `path` as it is now, and `path` is `SKILL.md` or one of its `filePaths`. Anything else, or a link leaving the skill folder, answers `404`. A file that is not UTF-8 has a null `text`.',
     tags: detectedSkillsTags,
   },
-  { permission: localServer('ingress'), stability: 'stable', effect: 'read' },
+  { permission: localServer('ingress'), stability: 'beta', effect: 'read' },
 )
   .errors({ NOT_FOUND: {}, INTERNAL_SERVER_ERROR: {} })
   .input(DetectedSkillFileRequestSchema)

@@ -38,7 +38,7 @@ const listLocalMentionCandidates = procedure(
       ],
     },
     permission: localServer('ingress'),
-    stability: 'stable',
+    stability: 'beta',
     effect: 'read',
   },
 )

@@ -48,7 +48,7 @@ export const listTrash = procedure(
       ],
     },
     permission: brainReadPermission,
-    stability: 'stable',
+    stability: 'beta',
     effect: 'read',
     pagination: PAGE_PAGINATION,
   },
@@ -75,7 +75,7 @@ export const getTrashEntry = procedure(
   {
     credentials: 'api-client',
     permission: brainReadPermission,
-    stability: 'stable',
+    stability: 'beta',
     effect: 'read',
   },
 )
@@ -99,7 +99,7 @@ export const deleteTrashEntry = procedure(
   {
     credentials: 'api-client',
     permission: brainEditAction,
-    stability: 'stable',
+    stability: 'beta',
     effect: 'delete',
     idempotent: true,
     headers: [...AGENT_IDENTITY_HEADERS, ...FOLDER_SYNC_OPERATION_ROUTE_HEADERS],
@@ -120,7 +120,7 @@ export const restoreTrashEntry = procedure(
   {
     credentials: 'api-client',
     permission: brainEditAction,
-    stability: 'stable',
+    stability: 'beta',
     effect: 'action',
     idempotent: true,
     headers: [...AGENT_IDENTITY_HEADERS, ...FOLDER_SYNC_OPERATION_ROUTE_HEADERS],
@@ -152,7 +152,7 @@ export const emptyTrash = procedure(
   {
     credentials: 'api-client',
     permission: brainEditAction,
-    stability: 'stable',
+    stability: 'beta',
     effect: 'delete',
     idempotent: true,
     headers: [...AGENT_IDENTITY_HEADERS, ...FOLDER_SYNC_OPERATION_ROUTE_HEADERS],

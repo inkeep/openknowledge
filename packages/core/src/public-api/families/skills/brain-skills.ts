@@ -339,7 +339,7 @@ export const listSkills = procedure(
       keys: [{ field: 'name', direction: 'asc', comparison: 'utf16_code_unit' }],
     },
     permission: brainReadPermission,
-    stability: 'stable',
+    stability: 'beta',
     effect: 'read',
     pagination: PAGE_PAGINATION,
     mcp: { omit: ['includeContent'] },
@@ -370,7 +370,7 @@ export const getSkill = procedure(
   {
     credentials: 'api-client',
     permission: brainReadPermission,
-    stability: 'stable',
+    stability: 'beta',
     effect: 'read',
   },
 )
@@ -463,7 +463,7 @@ export const putSkill = procedure(
   {
     credentials: 'api-client',
     permission: skillFilesAction,
-    stability: 'stable',
+    stability: 'beta',
     effect: 'update',
     headers: AGENT_IDENTITY_HEADERS,
     idempotent: true,
@@ -495,7 +495,7 @@ export const patchSkill = procedure(
   {
     credentials: 'api-client',
     permission: brainEditAction,
-    stability: 'stable',
+    stability: 'beta',
     effect: 'update',
     headers: AGENT_IDENTITY_HEADERS,
     idempotent: true,
@@ -552,7 +552,7 @@ export const deleteSkill = procedure(
   {
     credentials: 'api-client',
     permission: brainEditAction,
-    stability: 'stable',
+    stability: 'beta',
     effect: 'delete',
     headers: AGENT_IDENTITY_HEADERS,
     idempotent: true,
@@ -595,7 +595,7 @@ export const renameSkill = procedure(
   {
     credentials: 'api-client',
     permission: brainEditAction,
-    stability: 'stable',
+    stability: 'beta',
     effect: 'action',
     headers: AGENT_IDENTITY_HEADERS,
     idempotent: false,
@@ -640,7 +640,7 @@ export const duplicateSkill = procedure(
   {
     credentials: 'api-client',
     permission: skillFilesAction,
-    stability: 'stable',
+    stability: 'beta',
     effect: 'create',
     headers: AGENT_IDENTITY_HEADERS,
   },
@@ -691,7 +691,7 @@ export const moveSkillToAgents = procedure(
   {
     credentials: 'api-client',
     permission: brainEditAction,
-    stability: 'stable',
+    stability: 'beta',
     effect: 'action',
     headers: AGENT_IDENTITY_HEADERS,
     idempotent: false,
@@ -744,7 +744,7 @@ export const resolveSkillFork = procedure(
   {
     credentials: 'api-client',
     permission: brainEditAction,
-    stability: 'stable',
+    stability: 'beta',
     effect: 'action',
     headers: AGENT_IDENTITY_HEADERS,
     idempotent: false,

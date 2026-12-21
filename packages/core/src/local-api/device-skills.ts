@@ -82,7 +82,7 @@ const copyChangeErrors = { ...takenErrors, ...causes('CONCURRENT_OPERATION') } a
 
 const agentsMoveErrors = { ...copyChangeErrors, ...causes('SKILL_FOLDER_LINKED') } as const;
 
-const read = { permission: localEndpoint(), stability: 'stable', effect: 'read' } as const;
+const read = { permission: localEndpoint(), stability: 'beta', effect: 'read' } as const;
 
 const includeContent = booleanQuery.optional().meta({
   description:
@@ -146,7 +146,7 @@ const putLocalDeviceSkill = procedure(
       201: { description: 'The new skill.' },
     },
   },
-  { permission: localEndpoint(), stability: 'stable', effect: 'update', idempotent: true },
+  { permission: localEndpoint(), stability: 'beta', effect: 'update', idempotent: true },
 )
   .errors({ ...takenErrors, ...causes('FRONTMATTER_MALFORMED') })
   .input(SkillReplacementInputSchema.extend({ host }))
@@ -161,7 +161,7 @@ const patchLocalDeviceSkill = procedure(
     description: `Changes an existing \`SKILL.md\`. Send at least one of \`frontmatter\`, \`body\` or \`listChanges\`. Name each property once. Omitted properties and an omitted body stay unchanged.`,
     tags,
   },
-  { permission: localEndpoint(), stability: 'stable', effect: 'update', idempotent: true },
+  { permission: localEndpoint(), stability: 'beta', effect: 'update', idempotent: true },
 )
   .meta(skillUpdateBody)
   .errors({ ...errors, ...causes('FRONTMATTER_MALFORMED') })
@@ -179,7 +179,7 @@ const deleteLocalDeviceSkill = procedure(
       'Permanently removes one Global skill, its links and identical copies. There is no trash. Use `host` to choose among differing copies. If another appears during deletion, even a request with `host` can return `409 SKILL_FORKED`. On `409 CONCURRENT_OVERWRITE_REFUSED`, reread the copies before retrying. A missing skill or copy returns `existed: false` without `If-Match` or `412` with it.',
     tags,
   },
-  { permission: localEndpoint(), stability: 'stable', effect: 'delete', idempotent: true },
+  { permission: localEndpoint(), stability: 'beta', effect: 'delete', idempotent: true },
 )
   .errors({
     ...errors,
@@ -210,7 +210,7 @@ const renameLocalDeviceSkill = procedure(
       'Renames the skill folder and its `name` frontmatter. Links that point into the folder follow it. A skill that does not exist answers `404`, and a name another Global skill uses answers `409`.',
     tags,
   },
-  { permission: localEndpoint(), stability: 'stable', effect: 'action', idempotent: false },
+  { permission: localEndpoint(), stability: 'beta', effect: 'action', idempotent: false },
 )
   .errors(copyChangeErrors)
   .input(
@@ -235,7 +235,7 @@ const duplicateLocalDeviceSkill = procedure(
     tags,
     successStatus: 201,
   },
-  { permission: localEndpoint(), stability: 'stable', effect: 'create' },
+  { permission: localEndpoint(), stability: 'beta', effect: 'create' },
 )
   .errors({ ...copyChangeErrors, ...keyedChangeErrors, ...causes('BRAIN_BUSY') })
   .input(
@@ -260,7 +260,7 @@ const moveLocalDeviceSkillToAgents = procedure(
       "Moves the skill's folder into `~/.agents/skills`, leaving a link at the old path. If it is already there, `moved` is false and identical copies elsewhere become links to it. If `~/.agents/skills` holds a different skill of that name, `moved` is false and nothing changes; `local_device_skills_resolveFork` settles it. Answers `409` `SKILL_FOLDER_LINKED` when `~/.agents` or `~/.agents/skills` is a link, and `409` when another copy or file of that name is in the way.",
     tags,
   },
-  { permission: localEndpoint(), stability: 'stable', effect: 'action', idempotent: false },
+  { permission: localEndpoint(), stability: 'beta', effect: 'action', idempotent: false },
 )
   .errors(agentsMoveErrors)
   .input(z.strictObject({ name: writableName }))
@@ -276,7 +276,7 @@ const resolveLocalDeviceSkillFork = procedure(
       'Settles a skill whose differing copies the list shows as `forks`. With `keep: agents` the `~/.agents/skills` copy wins; with another host id, that copy moves into `~/.agents/skills`. Every losing copy is replaced by a link to it and removed for good, since the home folder has no trash, even in folders made by hand. Answers `409` `NOT_FORKED` when there is nothing to resolve, and `400` when `keep` names a folder with no copy.',
     tags,
   },
-  { permission: localEndpoint(), stability: 'stable', effect: 'action', idempotent: false },
+  { permission: localEndpoint(), stability: 'beta', effect: 'action', idempotent: false },
 )
   .errors({
     ...agentsMoveErrors,
@@ -303,7 +303,7 @@ const importLocalDeviceSkill = procedure(
   },
   {
     permission: localEndpoint(),
-    stability: 'stable',
+    stability: 'beta',
     effect: 'create',
     reachesOutside: ['skills.sh', 'github'],
   },
@@ -324,7 +324,7 @@ const reimportLocalDeviceSkill = procedure(
   },
   {
     permission: localEndpoint(),
-    stability: 'stable',
+    stability: 'beta',
     effect: 'action',
     idempotent: true,
     reachesOutside: ['skills.sh', 'github'],
@@ -443,7 +443,7 @@ const putLocalDeviceSkillFile = procedure(
   },
   {
     permission: localEndpoint(),
-    stability: 'stable',
+    stability: 'beta',
     effect: 'update',
     idempotent: true,
     ifMatch: 'handler',
@@ -498,7 +498,7 @@ const deleteLocalDeviceSkillFile = procedure(
   },
   {
     permission: localEndpoint(),
-    stability: 'stable',
+    stability: 'beta',
     effect: 'delete',
     idempotent: true,
     ifMatch: 'handler',
@@ -538,7 +538,7 @@ const moveLocalDeviceSkillFile = procedure(
       'Renames or moves one file inside the skill folder and answers the file at its new path. `SKILL.md` cannot be moved, and neither path may leave the skill folder. A skill or a file that does not exist answers `404`, and a destination that already exists answers `409` `DOCUMENT_ALREADY_EXISTS`.',
     tags,
   },
-  { permission: localEndpoint(), stability: 'stable', effect: 'action', idempotent: false },
+  { permission: localEndpoint(), stability: 'beta', effect: 'action', idempotent: false },
 )
   .errors(takenErrors)
   .input(
@@ -564,7 +564,7 @@ const moveLocalDeviceSkillScope = procedure(
   },
   {
     permission: localEndpoint(),
-    stability: 'stable',
+    stability: 'beta',
     effect: 'action',
     idempotent: false,
   },

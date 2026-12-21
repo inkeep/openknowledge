@@ -265,11 +265,18 @@ it.each(DOCUMENTS)(
   },
 );
 
-it('documents the Cloud notice periods and when the guarantees start', async () => {
-  const { tags } = await freshPublicApiDocument();
-  const guide = tags?.find((tag) => tag.name === 'Stability')?.description;
-  expect(guide).toContain('first stable release of OpenKnowledge 1.x');
-  expect(guide).toContain('14 days for beta and 90 days for stable');
+it.each(DOCUMENTS)('explains early 1.x beta stability in the %s API guide', async (name, build) => {
+  const { info, tags } = await build();
+  const guide =
+    name === 'public'
+      ? tags?.find((tag) => tag.name === 'Stability')?.description
+      : info.description?.split('## Stability\n')[1]?.split('\n## ')[0];
+  expect(guide).toContain('`x-stability-level`');
+  expect(guide).toContain(
+    'The API, CLI, and MCP tools are in beta and may change during early 1.x.',
+  );
+  expect(guide).toContain('Updates preserve stored brain content.');
+  expect(guide).not.toMatch(/first stable release|remain compatible|\b(?:14|90) days\b/i);
 });
 
 describe.each(DOCUMENTS)(

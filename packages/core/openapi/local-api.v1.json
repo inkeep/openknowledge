@@ -2,7 +2,7 @@
   "info": {
     "title": "OpenKnowledge local API",
     "version": "1.0.0",
-    "description": "The `/v1/local` endpoints run on this computer. Check **Required permissions** to find the host for each operation.\n\n- **Local brain server.** Start it with `openknowledge start` or the desktop app. Use it for server diagnostics, local files and agent metrics.\n- **Desktop background process.** The desktop app uses these endpoints for account and device settings. They do not serve brain content.\n\nThe cloud API at `/v1/openapi.json` excludes these endpoints.\n\n## Folder sync\n\n`/v1/brains/{brainId}/folder-sync/capabilities` takes `local` or the brain ID and returns an empty `operations` list, because only a cloud brain runs folder sync.\n\n## Errors and limits\n\nThe local server uses the JSON error format and `x-request-id` header described in `/v1/openapi.json`. See **Local server** and **Errors and limits** for other responses.\n\n- `403` indicates an invalid origin, host, client address or forwarding header.\n- `421` means the request targets a different brain.\n- `503` can mean the server is reloading files or shutting down. If you retry, follow `Retry-After` when present.\n- `504` means a read timed out.\n\n**Desktop background process.** An invalid host returns `421`. An invalid origin or capability returns `403`. Neither response includes a body or CORS headers. When present, the `openknowledge-local-state` header explains the error.\n\n| Status | State |\n| --- | --- |\n| `401` | `signed_out` |\n| `503` | `cloud_unreachable` |\n| `504` | `outcome_unknown` |\n\nFor `409 SETTINGS_UNREADABLE` on a device or personal settings change, `data.reasons` includes `settings_unreadable`. Fix the file at `data.location`. A read reports a blocked group in the setting’s `problem` and a whole-file error in `unreadable`.\n\n## Connecting\n\nConnect to the local brain server from this computer. You don’t need an access token. The desktop background process is for the OpenKnowledge desktop app.\n\nThe local server accepts only its own HTTP origin (same host and port) and the OpenKnowledge desktop app’s origin. Requests from other sites can return `403` even without an `Origin` header.\n\n## Local MCP headers\n\nThe background process serves MCP to agents on this computer at `/mcp`, outside this document’s operations. `openknowledge mcp` sends these headers for you. Always send `Authorization`, `Content-Type` and `Accept`. Newer MCP versions also require the `Mcp` headers marked below.\n\n| Header | Meaning |\n| --- | --- |\n| `Authorization` | `Bearer` and the background process’s token. A missing or wrong token returns `401`. |\n| `Content-Type` | `application/json`. Any other value returns `415`. |\n| `Accept` | `application/json, text/event-stream`. Versions before `2026-07-28` return `406` unless it lists both. |\n| `openknowledge-client-cwd` | The agent’s working folder, as an absolute path. A relative path is ignored. |\n| `openknowledge-brain` | The brain to use, by percent-encoded name. An empty or malformed value returns `400`. |\n| `openknowledge-pinned-brain-id` | The brain to use, by ID. |\n| `openknowledge-connection-type` | How the agent connected. An unlisted value, `browser`, `desktop` or `folder_sync` returns `400`. |\n| `openknowledge-session-id` | Identifies the agent’s connection. |\n| `openknowledge-session-name` | The agent’s display name. |\n| `MCP-Protocol-Version` | The MCP version. Required from `2026-07-28`. |\n| `Mcp-Method` | The method in the request body. Required from `2026-07-28`. |\n| `Mcp-Name` | The tool, prompt or resource in the request body. Required from `2026-07-28` when the method names one. |\n| `mcp-session-id` | Versions before `2026-07-28` only. The value the server gave you when you connected. |\n\n## Stability\n\nCheck `x-stability-level` for each operation. Within a major app version, `beta` and `stable` operations, parameters and fields remain compatible. Removal requires deprecation in an earlier release. Expect breaking changes in `draft` and `alpha` operations.\n\nA model shared by a request and its reply can allow extra fields in the schema that the server rejects in the request. Preserve extension keys where explicitly allowed, such as in a custom theme’s `scheme`. Ignore unfamiliar response fields. An `x-extensible-enum` can gain values beyond those in `examples`. Follow the field’s guidance or treat new values as unknown. Adding a value to an `x-openknowledge-closed-enum` is a breaking change.\n\nA union marked `x-openknowledge-open-union` can gain a branch with a new `kind`. If your client does not recognize the `kind`, treat the object as unknown and keep it in place. For grouped alternatives, use the outer union’s marker. On a `beta` or `stable` operation, adding a branch to a union marked `x-openknowledge-closed-union` requires a declared breaking change."
+    "description": "The `/v1/local` endpoints run on this computer. Check **Required permissions** to find the host for each operation.\n\n- **Local brain server.** Start it with `openknowledge start` or the desktop app. Use it for server diagnostics, local files and agent metrics.\n- **Desktop background process.** The desktop app uses these endpoints for account and device settings. They do not serve brain content.\n\nThe cloud API at `/v1/openapi.json` excludes these endpoints.\n\n## Folder sync\n\n`/v1/brains/{brainId}/folder-sync/capabilities` takes `local` or the brain ID and returns an empty `operations` list, because only a cloud brain runs folder sync.\n\n## Errors and limits\n\nThe local server uses the JSON error format and `x-request-id` header described in `/v1/openapi.json`. See **Local server** and **Errors and limits** for other responses.\n\n- `403` indicates an invalid origin, host, client address or forwarding header.\n- `421` means the request targets a different brain.\n- `503` can mean the server is reloading files or shutting down. If you retry, follow `Retry-After` when present.\n- `504` means a read timed out.\n\n**Desktop background process.** An invalid host returns `421`. An invalid origin or capability returns `403`. Neither response includes a body or CORS headers. When present, the `openknowledge-local-state` header explains the error.\n\n| Status | State |\n| --- | --- |\n| `401` | `signed_out` |\n| `503` | `cloud_unreachable` |\n| `504` | `outcome_unknown` |\n\nFor `409 SETTINGS_UNREADABLE` on a device or personal settings change, `data.reasons` includes `settings_unreadable`. Fix the file at `data.location`. A read reports a blocked group in the setting’s `problem` and a whole-file error in `unreadable`.\n\n## Connecting\n\nConnect to the local brain server from this computer. You don’t need an access token. The desktop background process is for the OpenKnowledge desktop app.\n\nThe local server accepts only its own HTTP origin (same host and port) and the OpenKnowledge desktop app’s origin. Requests from other sites can return `403` even without an `Origin` header.\n\n## Local MCP headers\n\nThe background process serves MCP to agents on this computer at `/mcp`, outside this document’s operations. `openknowledge mcp` sends these headers for you. Always send `Authorization`, `Content-Type` and `Accept`. Newer MCP versions also require the `Mcp` headers marked below.\n\n| Header | Meaning |\n| --- | --- |\n| `Authorization` | `Bearer` and the background process’s token. A missing or wrong token returns `401`. |\n| `Content-Type` | `application/json`. Any other value returns `415`. |\n| `Accept` | `application/json, text/event-stream`. Versions before `2026-07-28` return `406` unless it lists both. |\n| `openknowledge-client-cwd` | The agent’s working folder, as an absolute path. A relative path is ignored. |\n| `openknowledge-brain` | The brain to use, by percent-encoded name. An empty or malformed value returns `400`. |\n| `openknowledge-pinned-brain-id` | The brain to use, by ID. |\n| `openknowledge-connection-type` | How the agent connected. An unlisted value, `browser`, `desktop` or `folder_sync` returns `400`. |\n| `openknowledge-session-id` | Identifies the agent’s connection. |\n| `openknowledge-session-name` | The agent’s display name. |\n| `MCP-Protocol-Version` | The MCP version. Required from `2026-07-28`. |\n| `Mcp-Method` | The method in the request body. Required from `2026-07-28`. |\n| `Mcp-Name` | The tool, prompt or resource in the request body. Required from `2026-07-28` when the method names one. |\n| `mcp-session-id` | Versions before `2026-07-28` only. The value the server gave you when you connected. |\n\n## Stability\n\nThe API, CLI, and MCP tools are in beta and may change during early 1.x. Updates preserve stored brain content. Each operation declares `x-stability-level`.\n\n- Ignore unknown response fields. Send extra fields only where requests allow them. Keep unknown keys in a custom theme’s `scheme` when you send it back.\n- Treat new `x-extensible-enum` values as unknown unless the field says otherwise.\n- For `x-openknowledge-open-union`, keep objects with an unknown `kind`. For grouped alternatives, use the outer union’s marker.\n- Adding a value to an `x-openknowledge-closed-enum` or a branch to an `x-openknowledge-closed-union` is a breaking change."
   },
   "servers": [
     {
@@ -7210,7 +7210,7 @@
             "OkServerInstanceSecret": []
           }
         ],
-        "x-stability-level": "stable",
+        "x-stability-level": "beta",
         "x-openknowledge": {
           "effect": "action",
           "permission": {
@@ -7295,7 +7295,7 @@
             "OkServerInstanceSecret": []
           }
         ],
-        "x-stability-level": "stable",
+        "x-stability-level": "beta",
         "x-openknowledge": {
           "effect": "update",
           "permission": {
@@ -7385,7 +7385,7 @@
           }
         ],
         "security": [],
-        "x-stability-level": "stable",
+        "x-stability-level": "beta",
         "x-openknowledge": {
           "effect": "read",
           "permission": {
@@ -7507,7 +7507,7 @@
           }
         ],
         "security": [],
-        "x-stability-level": "stable",
+        "x-stability-level": "beta",
         "x-openknowledge": {
           "effect": "read",
           "permission": {
@@ -7637,7 +7637,7 @@
           }
         ],
         "security": [],
-        "x-stability-level": "stable",
+        "x-stability-level": "beta",
         "x-openknowledge": {
           "effect": "read",
           "permission": {
@@ -7745,7 +7745,7 @@
           }
         ],
         "security": [],
-        "x-stability-level": "stable",
+        "x-stability-level": "beta",
         "x-openknowledge": {
           "effect": "read",
           "permission": {
@@ -7886,7 +7886,7 @@
           }
         },
         "security": [],
-        "x-stability-level": "stable",
+        "x-stability-level": "beta",
         "x-openknowledge": {
           "effect": "action",
           "permission": {
@@ -8014,7 +8014,7 @@
           }
         },
         "security": [],
-        "x-stability-level": "stable",
+        "x-stability-level": "beta",
         "x-openknowledge": {
           "effect": "read",
           "pagination": {
@@ -8136,7 +8136,7 @@
           }
         },
         "security": [],
-        "x-stability-level": "stable",
+        "x-stability-level": "beta",
         "x-openknowledge": {
           "effect": "read",
           "defaultOrder": {
@@ -8258,7 +8258,7 @@
           }
         },
         "security": [],
-        "x-stability-level": "stable",
+        "x-stability-level": "beta",
         "x-openknowledge": {
           "effect": "action",
           "permission": {
@@ -8365,7 +8365,7 @@
           }
         },
         "security": [],
-        "x-stability-level": "stable",
+        "x-stability-level": "beta",
         "x-openknowledge": {
           "effect": "action",
           "permission": {
@@ -8438,7 +8438,7 @@
           }
         ],
         "security": [],
-        "x-stability-level": "stable",
+        "x-stability-level": "beta",
         "x-openknowledge": {
           "effect": "read",
           "permission": {
@@ -8588,7 +8588,7 @@
           }
         },
         "security": [],
-        "x-stability-level": "stable",
+        "x-stability-level": "beta",
         "x-openknowledge": {
           "effect": "action",
           "permission": {
@@ -8668,7 +8668,7 @@
           }
         ],
         "security": [],
-        "x-stability-level": "stable",
+        "x-stability-level": "beta",
         "x-openknowledge": {
           "effect": "action",
           "permission": {
@@ -8820,7 +8820,7 @@
           }
         ],
         "security": [],
-        "x-stability-level": "stable",
+        "x-stability-level": "beta",
         "x-openknowledge": {
           "effect": "read",
           "permission": {
@@ -8994,7 +8994,7 @@
           }
         },
         "security": [],
-        "x-stability-level": "stable",
+        "x-stability-level": "beta",
         "x-openknowledge": {
           "effect": "read",
           "defaultOrder": {
@@ -9085,7 +9085,7 @@
           }
         ],
         "security": [],
-        "x-stability-level": "stable",
+        "x-stability-level": "beta",
         "x-openknowledge": {
           "effect": "read",
           "permission": {
@@ -9434,7 +9434,7 @@
           }
         },
         "security": [],
-        "x-stability-level": "stable",
+        "x-stability-level": "beta",
         "x-openknowledge": {
           "effect": "action",
           "permission": {
@@ -9596,7 +9596,7 @@
           }
         },
         "security": [],
-        "x-stability-level": "stable",
+        "x-stability-level": "beta",
         "x-openknowledge": {
           "effect": "action",
           "permission": {
@@ -9780,7 +9780,7 @@
           }
         },
         "security": [],
-        "x-stability-level": "stable",
+        "x-stability-level": "beta",
         "x-openknowledge": {
           "effect": "action",
           "permission": {
@@ -10198,7 +10198,7 @@
           }
         },
         "security": [],
-        "x-stability-level": "stable",
+        "x-stability-level": "beta",
         "x-openknowledge": {
           "effect": "action",
           "permission": {
@@ -10279,7 +10279,7 @@
           }
         },
         "security": [],
-        "x-stability-level": "stable",
+        "x-stability-level": "beta",
         "x-openknowledge": {
           "effect": "read",
           "defaultOrder": {
@@ -10378,7 +10378,7 @@
           }
         },
         "security": [],
-        "x-stability-level": "stable",
+        "x-stability-level": "beta",
         "x-openknowledge": {
           "effect": "read",
           "permission": {
@@ -10435,7 +10435,7 @@
             "OkLocalCapability": []
           }
         ],
-        "x-stability-level": "stable",
+        "x-stability-level": "beta",
         "x-openknowledge": {
           "effect": "read",
           "permission": {
@@ -10537,7 +10537,7 @@
             "OkLocalCapability": []
           }
         ],
-        "x-stability-level": "stable",
+        "x-stability-level": "beta",
         "x-openknowledge": {
           "effect": "read",
           "defaultOrder": {
@@ -10622,7 +10622,7 @@
             "OkLocalCapability": []
           }
         ],
-        "x-stability-level": "stable",
+        "x-stability-level": "beta",
         "x-openknowledge": {
           "effect": "read",
           "permission": {
@@ -10820,7 +10820,7 @@
             "OkLocalCapability": []
           }
         ],
-        "x-stability-level": "stable",
+        "x-stability-level": "beta",
         "x-openknowledge": {
           "effect": "delete",
           "destructive": true,
@@ -11220,7 +11220,7 @@
           }
         },
         "security": [],
-        "x-stability-level": "stable",
+        "x-stability-level": "beta",
         "x-openknowledge": {
           "effect": "read",
           "permission": {
@@ -11277,7 +11277,7 @@
             "OkLocalCapability": []
           }
         ],
-        "x-stability-level": "stable",
+        "x-stability-level": "beta",
         "x-openknowledge": {
           "effect": "read",
           "permission": {
@@ -11339,7 +11339,7 @@
             "OkLocalCapability": []
           }
         ],
-        "x-stability-level": "stable",
+        "x-stability-level": "beta",
         "x-openknowledge": {
           "effect": "read",
           "permission": {
@@ -11582,7 +11582,7 @@
             "OkLocalCapability": []
           }
         ],
-        "x-stability-level": "stable",
+        "x-stability-level": "beta",
         "x-openknowledge": {
           "effect": "update",
           "permission": {
@@ -11645,7 +11645,7 @@
             "OkLocalCapability": []
           }
         ],
-        "x-stability-level": "stable",
+        "x-stability-level": "beta",
         "x-openknowledge": {
           "effect": "read",
           "permission": {
@@ -11770,7 +11770,7 @@
             "OkLocalCapability": []
           }
         ],
-        "x-stability-level": "stable",
+        "x-stability-level": "beta",
         "x-openknowledge": {
           "effect": "update",
           "permission": {
@@ -11889,7 +11889,7 @@
             "OkLocalCapability": []
           }
         ],
-        "x-stability-level": "stable",
+        "x-stability-level": "beta",
         "x-openknowledge": {
           "effect": "read",
           "permission": {
@@ -12036,7 +12036,7 @@
             "OkLocalCapability": []
           }
         ],
-        "x-stability-level": "stable",
+        "x-stability-level": "beta",
         "x-openknowledge": {
           "effect": "update",
           "permission": {
@@ -12156,7 +12156,7 @@
             "OkLocalCapability": []
           }
         ],
-        "x-stability-level": "stable",
+        "x-stability-level": "beta",
         "x-openknowledge": {
           "effect": "read",
           "permission": {
@@ -12245,7 +12245,7 @@
             "OkLocalCapability": []
           }
         ],
-        "x-stability-level": "stable",
+        "x-stability-level": "beta",
         "x-openknowledge": {
           "effect": "read",
           "permission": {
@@ -12424,7 +12424,7 @@
             "OkLocalCapability": []
           }
         ],
-        "x-stability-level": "stable",
+        "x-stability-level": "beta",
         "x-openknowledge": {
           "effect": "update",
           "permission": {
@@ -12567,7 +12567,7 @@
             "OkLocalCapability": []
           }
         ],
-        "x-stability-level": "stable",
+        "x-stability-level": "beta",
         "x-openknowledge": {
           "effect": "update",
           "permission": {
@@ -12728,7 +12728,7 @@
             "OkLocalCapability": []
           }
         ],
-        "x-stability-level": "stable",
+        "x-stability-level": "beta",
         "x-openknowledge": {
           "effect": "delete",
           "destructive": true,
@@ -12874,7 +12874,7 @@
             "OkLocalCapability": []
           }
         ],
-        "x-stability-level": "stable",
+        "x-stability-level": "beta",
         "x-openknowledge": {
           "effect": "action",
           "permission": {
@@ -13050,7 +13050,7 @@
             "OkLocalCapability": []
           }
         ],
-        "x-stability-level": "stable",
+        "x-stability-level": "beta",
         "x-openknowledge": {
           "effect": "create",
           "permission": {
@@ -13165,7 +13165,7 @@
             "OkLocalCapability": []
           }
         ],
-        "x-stability-level": "stable",
+        "x-stability-level": "beta",
         "x-openknowledge": {
           "effect": "action",
           "permission": {
@@ -13387,7 +13387,7 @@
             "OkLocalCapability": []
           }
         ],
-        "x-stability-level": "stable",
+        "x-stability-level": "beta",
         "x-openknowledge": {
           "effect": "action",
           "permission": {
@@ -13542,7 +13542,7 @@
             "OkLocalCapability": []
           }
         ],
-        "x-stability-level": "stable",
+        "x-stability-level": "beta",
         "x-openknowledge": {
           "effect": "create",
           "permission": {
@@ -13653,7 +13653,7 @@
             "OkLocalCapability": []
           }
         ],
-        "x-stability-level": "stable",
+        "x-stability-level": "beta",
         "x-openknowledge": {
           "effect": "action",
           "permission": {
@@ -13749,7 +13749,7 @@
             "OkLocalCapability": []
           }
         ],
-        "x-stability-level": "stable",
+        "x-stability-level": "beta",
         "x-openknowledge": {
           "effect": "read",
           "permission": {
@@ -13821,7 +13821,7 @@
             "OkLocalCapability": []
           }
         ],
-        "x-stability-level": "stable",
+        "x-stability-level": "beta",
         "x-openknowledge": {
           "effect": "read",
           "permission": {
@@ -13934,7 +13934,7 @@
             "OkLocalCapability": []
           }
         ],
-        "x-stability-level": "stable",
+        "x-stability-level": "beta",
         "x-openknowledge": {
           "effect": "update",
           "permission": {
@@ -14033,7 +14033,7 @@
             "OkLocalCapability": []
           }
         ],
-        "x-stability-level": "stable",
+        "x-stability-level": "beta",
         "x-openknowledge": {
           "effect": "delete",
           "destructive": true,
@@ -14132,7 +14132,7 @@
             "OkLocalCapability": []
           }
         ],
-        "x-stability-level": "stable",
+        "x-stability-level": "beta",
         "x-openknowledge": {
           "effect": "action",
           "permission": {
@@ -14447,7 +14447,7 @@
             "OkLocalCapability": []
           }
         ],
-        "x-stability-level": "stable",
+        "x-stability-level": "beta",
         "x-openknowledge": {
           "effect": "action",
           "permission": {
@@ -14515,7 +14515,7 @@
             "OkLocalCapability": []
           }
         ],
-        "x-stability-level": "stable",
+        "x-stability-level": "beta",
         "x-openknowledge": {
           "effect": "read",
           "permission": {
@@ -14600,7 +14600,7 @@
             "OkLocalCapability": []
           }
         ],
-        "x-stability-level": "stable",
+        "x-stability-level": "beta",
         "x-openknowledge": {
           "effect": "read",
           "permission": {
@@ -14657,7 +14657,7 @@
             "OkLocalCapability": []
           }
         ],
-        "x-stability-level": "stable",
+        "x-stability-level": "beta",
         "x-openknowledge": {
           "effect": "read",
           "permission": {
@@ -14880,7 +14880,7 @@
             "OkLocalCapability": []
           }
         ],
-        "x-stability-level": "stable",
+        "x-stability-level": "beta",
         "x-openknowledge": {
           "effect": "update",
           "permission": {
@@ -14960,7 +14960,7 @@
             "OkLocalCapability": []
           }
         ],
-        "x-stability-level": "stable",
+        "x-stability-level": "beta",
         "x-openknowledge": {
           "effect": "read",
           "defaultOrder": {
@@ -15101,7 +15101,7 @@
             "OkLocalCapability": []
           }
         ],
-        "x-stability-level": "stable",
+        "x-stability-level": "beta",
         "x-openknowledge": {
           "effect": "create",
           "permission": {
@@ -15177,7 +15177,7 @@
             "OkLocalCapability": []
           }
         ],
-        "x-stability-level": "stable",
+        "x-stability-level": "beta",
         "x-openknowledge": {
           "effect": "read",
           "permission": {
@@ -15309,7 +15309,7 @@
             "OkLocalCapability": []
           }
         ],
-        "x-stability-level": "stable",
+        "x-stability-level": "beta",
         "x-openknowledge": {
           "effect": "update",
           "permission": {
@@ -15398,7 +15398,7 @@
             "OkLocalCapability": []
           }
         ],
-        "x-stability-level": "stable",
+        "x-stability-level": "beta",
         "x-openknowledge": {
           "effect": "delete",
           "destructive": true,

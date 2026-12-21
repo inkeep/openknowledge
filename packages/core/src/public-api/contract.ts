@@ -377,7 +377,7 @@ export const getMe = procedure(
       requires: { kind: 'authenticated-account' },
       text: 'Requires a signed-in account. If the account is deactivated, access tokens return `401`.',
     },
-    stability: 'stable',
+    stability: 'beta',
     effect: 'read',
   },
 ).output(MeSchema);
@@ -397,7 +397,7 @@ const updateMe = procedure(
       requires: { kind: 'authenticated-account' },
       text: 'Sign in to update your own account.',
     },
-    stability: 'stable',
+    stability: 'beta',
     effect: 'update',
     idempotent: true,
   },
@@ -441,7 +441,7 @@ const reactivateMe = procedure(
       text: 'Use the web app to reactivate your account. Access tokens are not accepted. If you get `SESSION_BEFORE_DEACTIVATION`, sign out and sign back in.',
     },
     credentials: 'browser-session',
-    stability: 'stable',
+    stability: 'beta',
     ifMatch: 'handler',
     effect: 'action',
   },
@@ -477,7 +477,7 @@ const listMyNotifications = procedure(
       requires: { kind: 'authenticated-account' },
       text: notificationsPermission,
     },
-    stability: 'stable',
+    stability: 'beta',
     effect: 'read',
     pagination: page,
   },
@@ -518,7 +518,7 @@ const getMyNotification = procedure(
       requires: { kind: 'authenticated-account' },
       text: notificationsPermission,
     },
-    stability: 'stable',
+    stability: 'beta',
     effect: 'read',
   },
 )
@@ -541,7 +541,7 @@ const markMyNotificationsRead = procedure(
       requires: { kind: 'authenticated-account' },
       text: 'Sign in to mark your own notifications as read.',
     },
-    stability: 'stable',
+    stability: 'beta',
     effect: 'action',
     idempotent: false,
   },
@@ -567,7 +567,7 @@ export const getMySettings = procedure(
   {
     credentials: 'api-client',
     permission: accountSettingsPermission,
-    stability: 'stable',
+    stability: 'beta',
     effect: 'read',
     mcp: { op: 'get_my_settings' },
   },
@@ -585,7 +585,7 @@ export const updateMySettings = procedure(
   {
     credentials: 'api-client',
     permission: accountSettingsPermission,
-    stability: 'stable',
+    stability: 'beta',
     effect: 'update',
     idempotent: true,
     mcp: { op: 'update_my_settings' },
@@ -607,7 +607,7 @@ export const listMySettingsThemes = procedure(
     credentials: 'api-client',
     defaultOrder: SETTINGS_THEMES_DEFAULT_ORDER,
     permission: accountSettingsPermission,
-    stability: 'stable',
+    stability: 'beta',
     effect: 'read',
     pagination: page,
   },
@@ -627,7 +627,7 @@ export const createMySettingsTheme = procedure(
   {
     credentials: 'api-client',
     permission: accountSettingsPermission,
-    stability: 'stable',
+    stability: 'beta',
     effect: 'create',
   },
 )
@@ -646,7 +646,7 @@ export const getMySettingsTheme = procedure(
   {
     credentials: 'api-client',
     permission: accountSettingsPermission,
-    stability: 'stable',
+    stability: 'beta',
     effect: 'read',
   },
 )
@@ -666,7 +666,7 @@ export const replaceMySettingsTheme = procedure(
   {
     credentials: 'api-client',
     permission: accountSettingsPermission,
-    stability: 'stable',
+    stability: 'beta',
     ifMatch: 'handler',
     headers: [VERSION_IF_MATCH_HEADER],
     effect: 'update',
@@ -693,7 +693,7 @@ export const deleteMySettingsTheme = procedure(
   {
     credentials: 'api-client',
     permission: accountSettingsPermission,
-    stability: 'stable',
+    stability: 'beta',
     ifMatch: 'handler',
     headers: [VERSION_IF_MATCH_HEADER],
     effect: 'delete',
@@ -756,7 +756,7 @@ const listJoinableWorkspaces = procedure(
       requires: { kind: 'authenticated-account' },
       text: 'Sign in to list workspaces. If `me_get` returns no `companyDomain`, the list is empty.',
     },
-    stability: 'stable',
+    stability: 'beta',
     effect: 'read',
     pagination: page,
   },
@@ -792,7 +792,7 @@ const listMyInvitations = procedure(
       requires: { kind: 'authenticated-account' },
       text: 'Sign in with a verified email address. Unverified addresses return an empty list. The API returns `503` if it can’t locate an invited document.',
     },
-    stability: 'stable',
+    stability: 'beta',
     effect: 'read',
     pagination: page,
     mcp: { fixed: { kind: 'all' } },
@@ -832,7 +832,7 @@ export const listWorkspaces = procedure(
       requires: { kind: 'authenticated-account' },
       text: `Requires a signed-in account. ${WORKSPACE_USAGE_DISCLOSURE}`,
     },
-    stability: 'stable',
+    stability: 'beta',
     effect: 'read',
     pagination: page,
     mcp: {
@@ -874,7 +874,7 @@ const getWorkspace = procedure(
       },
       text: `Requires \`can_discover\` on the workspace (Owner, Admin or Member). ${WORKSPACE_USAGE_DISCLOSURE}`,
     },
-    stability: 'stable',
+    stability: 'beta',
     effect: 'read',
     mcp: {
       summary: 'Get one of your workspaces by its ID or alias, with your role, its plan and usage',
@@ -921,7 +921,7 @@ const createWorkspace = procedure(
       requires: { kind: 'authenticated-account' },
       text: 'Requires a signed-in account.',
     },
-    stability: 'stable',
+    stability: 'beta',
     effect: 'create',
   },
 )
@@ -987,7 +987,7 @@ const joinWorkspace = procedure(
       requires: { kind: 'company-email-domain', email: 'google-workspace-domain-approved' },
       text: 'Your verified `companyDomain` from `me_get` must match an approved domain. Otherwise the API returns `404`. If the workspace removed you, you need an invitation to rejoin.',
     },
-    stability: 'stable',
+    stability: 'beta',
     effect: 'action',
     idempotent: true,
   },
@@ -1031,7 +1031,7 @@ const listWorkspaceCompanyDomains = procedure(
       },
       text: COMPANY_DOMAIN_MANAGERS,
     },
-    stability: 'stable',
+    stability: 'beta',
     effect: 'read',
     pagination: page,
   },
@@ -1066,7 +1066,7 @@ export const listBrains = procedure(
       },
       text: 'Requires `can_discover` on the workspace. Even Owners and Admins see only the brains they can access.',
     },
-    stability: 'stable',
+    stability: 'beta',
     effect: 'read',
     pagination: page,
   },
@@ -1113,7 +1113,7 @@ export const getBrain = procedure(
       requires: brainGetPermission.requires,
       text: `**Cloud** ${brainGetPermission.text}\n\n**Local** No credentials required.`,
     },
-    stability: 'stable',
+    stability: 'beta',
     effect: 'read',
     mcp: {
       summary:
@@ -1136,7 +1136,7 @@ const getWorkspaceBrain = procedure(
   {
     credentials: 'api-client',
     permission: brainGrantOrPendingCreatorPermission,
-    stability: 'stable',
+    stability: 'beta',
     effect: 'read',
   },
 )
@@ -1209,7 +1209,7 @@ const getDocument = procedure(
   {
     credentials: 'api-client',
     permission: documentViewPermission,
-    stability: 'stable',
+    stability: 'beta',
     effect: 'read',
   },
 )
@@ -1232,7 +1232,7 @@ const lookupDocument = procedure(
   {
     credentials: 'api-client',
     permission: documentViewPermission,
-    stability: 'stable',
+    stability: 'beta',
     effect: 'read',
   },
 )
@@ -1256,7 +1256,7 @@ const getDocumentContent = procedure(
   {
     credentials: 'api-client',
     permission: documentViewPermission,
-    stability: 'stable',
+    stability: 'beta',
     effect: 'read',
   },
 )
@@ -1281,7 +1281,7 @@ const lookupDocumentContent = procedure(
   {
     credentials: 'api-client',
     permission: documentViewPermission,
-    stability: 'stable',
+    stability: 'beta',
     effect: 'read',
   },
 )
@@ -1385,7 +1385,7 @@ const listDocumentVersions = procedure(
       reason: 'newest first, by where each entry ends in the document’s history',
     },
     permission: { requires: brainMembership, text: memberReadPermission },
-    stability: 'stable',
+    stability: 'beta',
     effect: 'read',
     pagination: page,
   },
@@ -1416,7 +1416,7 @@ const getDocumentVersion = procedure(
   {
     credentials: 'api-client',
     permission: { requires: brainMembership, text: memberReadPermission },
-    stability: 'stable',
+    stability: 'beta',
     effect: 'read',
   },
 )
@@ -1444,7 +1444,7 @@ const listDocumentHeadings = procedure(
       reason: 'document order, from the first heading to the last',
     },
     permission: documentViewPermission,
-    stability: 'stable',
+    stability: 'beta',
     effect: 'read',
     pagination: page,
   },
@@ -1554,7 +1554,7 @@ const searchBrain = procedure(
       reason: 'best match first, then equal matches by `path` ascending, then by `id` ascending',
     },
     permission: brainReadPermission,
-    stability: 'stable',
+    stability: 'beta',
     effect: 'read',
     earlierAnswer: searchAnswerFilledIn,
   },
@@ -1604,7 +1604,7 @@ const allHostsLinkIndexRead = (route: PublicApiRoute) =>
     {
       credentials: 'api-client',
       permission: brainReadPermission,
-      stability: 'stable',
+      stability: 'beta',
       effect: 'read',
     },
   ).errors({ NOT_FOUND: {}, ...causes('DERIVED_INDEX_BUILDING') });
@@ -1629,7 +1629,7 @@ const allHostsLinkIndexList = ({
       credentials: 'api-client',
       defaultOrder,
       permission: brainReadPermission,
-      stability: 'stable',
+      stability: 'beta',
       effect: 'read',
       pagination: page,
     },
@@ -1703,7 +1703,7 @@ const listForwardLinks = procedure(
       reason: 'documents and folders by `target` ascending, then URLs by `url` ascending',
     },
     permission: linkingDocumentViewPermission,
-    stability: 'stable',
+    stability: 'beta',
     effect: 'read',
     pagination: page,
   },
@@ -1882,7 +1882,7 @@ const listComments = commentReadProcedure(
       },
       text: 'Cloud requests require `can_comment` on the specified document or, if omitted, on the brain. Guest Viewers cannot read comments. Local requests need no credentials.',
     },
-    stability: 'stable',
+    stability: 'beta',
     effect: 'read',
     pagination: page,
   },
@@ -1919,7 +1919,7 @@ const createComment = commentWriteProcedure(
     permission: commentWrite(
       `${commentBodyPermissionText} You own the new thread. ${commentAuthorText}`,
     ),
-    stability: 'stable',
+    stability: 'beta',
     effect: 'create',
     headers: AGENT_IDENTITY_HEADERS,
     idempotent: false,
@@ -1959,7 +1959,7 @@ const getComment = commentReadProcedure(
   {
     credentials: 'api-client',
     permission: documentCommentPermission,
-    stability: 'stable',
+    stability: 'beta',
     effect: 'read',
   },
 )
@@ -1978,7 +1978,7 @@ const updateComment = commentWriteProcedure(
   {
     credentials: 'api-client',
     permission: commentWrite('Anyone with comment access can resolve or reopen a visible thread.'),
-    stability: 'stable',
+    stability: 'beta',
     effect: 'update',
     headers: AGENT_IDENTITY_HEADERS,
     idempotent: true,
@@ -2001,7 +2001,7 @@ const deleteComment = commentWriteProcedure(
     permission: commentWrite('Deleting a thread deletes every message in it, whoever wrote them.', {
       authorOnly: 'thread',
     }),
-    stability: 'stable',
+    stability: 'beta',
     effect: 'delete',
     headers: AGENT_IDENTITY_HEADERS,
     idempotent: true,
@@ -2023,7 +2023,7 @@ const replyToComment = commentWriteProcedure(
   {
     credentials: 'api-client',
     permission: commentWrite(`${commentBodyPermissionText} ${commentAuthorText}`),
-    stability: 'stable',
+    stability: 'beta',
     effect: 'create',
     headers: AGENT_IDENTITY_HEADERS,
     idempotent: false,
@@ -2056,7 +2056,7 @@ const getCommentMessage = commentReadProcedure(
   {
     credentials: 'api-client',
     permission: documentCommentPermission,
-    stability: 'stable',
+    stability: 'beta',
     effect: 'read',
   },
 )
@@ -2077,7 +2077,7 @@ const editCommentMessage = commentWriteProcedure(
     permission: commentWrite(`${commentAuthorText} ${commentBodyPermissionText}`, {
       authorOnly: 'message',
     }),
-    stability: 'stable',
+    stability: 'beta',
     effect: 'update',
     headers: AGENT_IDENTITY_HEADERS,
     idempotent: true,
@@ -2099,7 +2099,7 @@ const deleteCommentMessage = commentWriteProcedure(
   {
     credentials: 'api-client',
     permission: commentWrite(commentAuthorText, { authorOnly: 'message' }),
-    stability: 'stable',
+    stability: 'beta',
     effect: 'delete',
     headers: AGENT_IDENTITY_HEADERS,
     idempotent: true,
@@ -2125,7 +2125,7 @@ export const listBrainMembers = procedure(
       requires: brainRelationAction('can_view'),
       text: `\`can_view\` on the brain. Workspace administration does not grant access to the member list.`,
     },
-    stability: 'stable',
+    stability: 'beta',
     effect: 'read',
     pagination: page,
     mcp: {
@@ -2164,7 +2164,7 @@ const getBrainMember = procedure(
       requires: brainRelationAction('can_view'),
       text: 'Requires `can_view` on the brain. If the person has no access, the API returns `404`.',
     },
-    stability: 'stable',
+    stability: 'beta',
     effect: 'read',
     mcp: {
       summary:
@@ -2231,7 +2231,7 @@ const listWorkspaceMembers = procedure(
       },
       'A brain grant is not required.',
     ),
-    stability: 'stable',
+    stability: 'beta',
     effect: 'read',
     pagination: page,
     mcp: {
@@ -2261,7 +2261,7 @@ const getWorkspaceMember = procedure(
       },
       text: 'Requires `can_discover` on the workspace (Owner, Admin or Member). If the user never belonged to the workspace, the API returns `404` with `data.resource` set to `member`.',
     },
-    stability: 'stable',
+    stability: 'beta',
     effect: 'read',
     mcp: {
       summary:
@@ -2334,7 +2334,7 @@ const listInvitations = procedure(
           'a brain’s sharers manage the invitations that affect it, so without `sender`, Owners and Admins or anyone who can share the brain can list them.',
       },
     ),
-    stability: 'stable',
+    stability: 'beta',
     effect: 'read',
     pagination: page,
     mcp: {
@@ -2448,7 +2448,7 @@ const getSentInvitation = procedure(
       },
       'Unknown invitations return `404`.',
     ),
-    stability: 'stable',
+    stability: 'beta',
     effect: 'read',
   },
 )
@@ -2472,7 +2472,7 @@ const deleteSentInvitation = procedure(
   {
     credentials: 'api-client',
     permission: invitationRevocationPermission,
-    stability: 'stable',
+    stability: 'beta',
     effect: 'delete',
     mcp: {
       summary:
@@ -2502,7 +2502,7 @@ const updateSentInvitation = procedure(
     permission: invitationUpdatePermission(
       'Unknown invitations or a mismatched `kind` return `404`. An invitation that is no longer pending returns `INVITATION_UNUSABLE`.',
     ),
-    stability: 'stable',
+    stability: 'beta',
     effect: 'update',
     idempotent: true,
     mcp: {
@@ -2543,7 +2543,7 @@ const resendSentInvitation = procedure(
     permission: invitationResendPermission(
       'Unknown invitations return `404`. `INVITATION_UNUSABLE` means the invitation is no longer pending or a selected brain is unavailable.',
     ),
-    stability: 'stable',
+    stability: 'beta',
     effect: 'action',
     mcp: {
       summary:
@@ -2612,7 +2612,7 @@ const getInvitation = procedure(
       exempt:
         'Use the ID from the email link. For document invitations, also include the token. Keep these values private. An unknown ID or invalid token returns `404`.',
     },
-    stability: 'stable',
+    stability: 'beta',
     effect: 'read',
   },
 )
@@ -2649,7 +2649,7 @@ const getInvitationForYou = procedure(
       requires: { kind: 'invitation-recipient', email: 'verified-match' },
       text: `${RECIPIENT_ONLY} The API returns \`503\` if it can’t locate an invited document.`,
     },
-    stability: 'stable',
+    stability: 'beta',
     effect: 'read',
   },
 )
@@ -2669,7 +2669,7 @@ const acceptInvitationForYou = procedure(
   {
     credentials: 'api-client',
     permission: invitationAcceptancePermission,
-    stability: 'stable',
+    stability: 'beta',
     effect: 'action',
     mcp: {
       summary:
@@ -2697,7 +2697,7 @@ const declineInvitationForYou = procedure(
       requires: { kind: 'invitation-recipient', email: 'verified-match' },
       text: `${RECIPIENT_ONLY} Declining twice succeeds. A pending document invitation returns \`DOCUMENT_INVITATION_DECLINE_UNSUPPORTED\`. Leave it unanswered or ask the sender to cancel it. Other invitations that are no longer pending return \`INVITATION_UNUSABLE\`.`,
     },
-    stability: 'stable',
+    stability: 'beta',
     effect: 'action',
     idempotent: true,
   },
@@ -2726,7 +2726,7 @@ const updateBrain = procedure(
       requires: brainRelationAction('can_rename'),
       text: 'Cloud requests require `can_rename` on the brain (Owner or Editor) and `can_discover` on the workspace. Local requests need no credentials.',
     },
-    stability: 'stable',
+    stability: 'beta',
     effect: 'update',
     idempotent: true,
     mcp: {
@@ -2791,7 +2791,7 @@ const addBrainMembers = procedure(
   {
     credentials: 'api-client',
     permission: brainSharingPermission,
-    stability: 'stable',
+    stability: 'beta',
     effect: 'action',
     mcp: {
       summary:
@@ -2817,7 +2817,7 @@ const updateBrainMemberRole = procedure(
   {
     credentials: 'api-client',
     permission: brainMemberAction('changeRole', brainMemberChangeText),
-    stability: 'stable',
+    stability: 'beta',
     ifMatch: 'handler',
     headers: [VERSION_IF_MATCH_HEADER],
     effect: 'update',
@@ -2852,7 +2852,7 @@ const removeBrainMember = procedure(
   {
     credentials: 'api-client',
     permission: brainMemberAction('remove', brainMemberChangeText),
-    stability: 'stable',
+    stability: 'beta',
     ifMatch: 'handler',
     headers: [VERSION_IF_MATCH_HEADER],
     effect: 'delete',
@@ -2889,7 +2889,7 @@ const leaveBrain = procedure(
       requires: brainRelationAction('can_view'),
       text: `Requires \`can_view\` on the brain and \`can_discover\` on the workspace. The last Owner must assign another Owner before leaving (\`LAST_OWNER\`). Leaving cancels your pending invitations that include this brain.`,
     },
-    stability: 'stable',
+    stability: 'beta',
     effect: 'action',
     idempotent: false,
   },

@@ -33,7 +33,11 @@ import {
   withoutDefinedFlags,
 } from '../public-api/openapi-document-builders.ts';
 import { listCodesWithoutData } from '../public-api/openapi-error-lists.ts';
-import { LOCAL_SETTINGS_ERRORS } from '../public-api/openapi-guides.ts';
+import {
+  API_SCHEMA_EVOLUTION,
+  API_STABILITY,
+  LOCAL_SETTINGS_ERRORS,
+} from '../public-api/openapi-guides.ts';
 import { composeHttpKindErrors } from '../public-api/openapi-http-kind-errors.ts';
 import {
   acceptUnknownKinds,
@@ -172,9 +176,8 @@ export async function buildLocalApiDocument(): Promise<OpenAPIDocument<'3.2.0'>>
           '## Local MCP headers',
           `The background process serves MCP to agents on this computer at \`/mcp\`, outside this document’s operations. \`openknowledge mcp\` sends these headers for you. Always send \`Authorization\`, \`Content-Type\` and \`Accept\`. Newer MCP versions also require the \`Mcp\` headers marked below.\n\n${LOCAL_MCP_HEADERS}`,
           '## Stability',
-          'Check `x-stability-level` for each operation. Within a major app version, `beta` and `stable` operations, parameters and fields remain compatible. Removal requires deprecation in an earlier release. Expect breaking changes in `draft` and `alpha` operations.',
-          'A model shared by a request and its reply can allow extra fields in the schema that the server rejects in the request. Preserve extension keys where explicitly allowed, such as in a custom theme’s `scheme`. Ignore unfamiliar response fields. An `x-extensible-enum` can gain values beyond those in `examples`. Follow the field’s guidance or treat new values as unknown. Adding a value to an `x-openknowledge-closed-enum` is a breaking change.',
-          'A union marked `x-openknowledge-open-union` can gain a branch with a new `kind`. If your client does not recognize the `kind`, treat the object as unknown and keep it in place. For grouped alternatives, use the outer union’s marker. On a `beta` or `stable` operation, adding a branch to a union marked `x-openknowledge-closed-union` requires a declared breaking change.',
+          API_STABILITY,
+          API_SCHEMA_EVOLUTION,
         ].join('\n\n'),
       },
       servers: [{ url: '/' }],

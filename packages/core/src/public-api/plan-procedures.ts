@@ -44,7 +44,7 @@ export const listPlans = procedure(
     credentials: 'api-client',
     defaultOrder: newestFirst(),
     permission: planCatalogPermission,
-    stability: 'stable',
+    stability: 'beta',
     effect: 'read',
     pagination: PAGE_PAGINATION,
   },
@@ -63,7 +63,7 @@ export const getPlan = procedure(
   {
     credentials: 'api-client',
     permission: planCatalogPermission,
-    stability: 'stable',
+    stability: 'beta',
     effect: 'read',
   },
 )
@@ -140,7 +140,7 @@ export const listTrialOffers = procedure(
     credentials: 'api-client',
     defaultOrder: newestFirst(),
     permission: planCatalogPermission,
-    stability: 'stable',
+    stability: 'beta',
     effect: 'read',
     pagination: PAGE_PAGINATION,
   },
@@ -160,7 +160,7 @@ export const getTrialOffer = procedure(
   {
     credentials: 'api-client',
     permission: planCatalogPermission,
-    stability: 'stable',
+    stability: 'beta',
     effect: 'read',
   },
 )

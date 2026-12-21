@@ -216,7 +216,7 @@ const contentEdit = (
     {
       credentials: 'api-client',
       permission: editPermission,
-      stability: 'stable',
+      stability: 'beta',
       effect: 'action',
       earlierAnswer: writeSummaryFilledIn,
       ...meta,

@@ -24,7 +24,7 @@ export const updateServerDiagnostics = procedure(
   },
   {
     permission: localServer('managed-instance'),
-    stability: 'stable',
+    stability: 'beta',
     effect: 'update',
     idempotent: true,
   },
