@@ -251,20 +251,20 @@ export type WorkspaceCheckFacts = Pick<
 >;
 
 export function workspaceCapabilityChecks(
-  facts: WorkspaceCheckFacts,
+  facts: WorkspaceCheckFacts | 'all',
 ): readonly WorkspacePermission[] {
-  const inputs = workspaceCapabilityInputs(facts);
+  const inputs = facts === 'all' ? undefined : workspaceCapabilityInputs(facts);
   const checks = new Set<WorkspacePermission>();
   for (const action of WORKSPACE_ACTIONS) {
     const asked: WorkspacePermission[] = [];
     let decidedByFacts = false;
     for (const rule of WORKSPACE_ACTION_RULES[action]) {
-      if (!rule.refusesWhen(inputs)) continue;
+      if (inputs && !rule.refusesWhen(inputs)) continue;
       if (rule.unlessHeld !== undefined) {
         asked.push(rule.unlessHeld);
         continue;
       }
-      if (rule.replacesRoleReason) {
+      if (inputs && rule.replacesRoleReason) {
         decidedByFacts = true;
         break;
       }

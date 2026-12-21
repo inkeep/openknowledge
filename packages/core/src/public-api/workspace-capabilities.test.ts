@@ -605,6 +605,11 @@ describe('what a person can do in a workspace, and why not', () => {
     );
   });
 
+  test('before the workspace facts are known, the batch covers every possible permission check', () => {
+    const required = new Set(EVERY_WORKSPACE_FACT.flatMap(workspaceCapabilityChecks));
+    expect(new Set(workspaceCapabilityChecks('all'))).toEqual(required);
+  });
+
   test('the answer reads only the permissions the workspace facts say to check', () => {
     for (const facts of EVERY_WORKSPACE_FACT) {
       const checked = new Set(workspaceCapabilityChecks(facts));
