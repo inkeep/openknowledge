@@ -3223,9 +3223,6 @@ msgstr "Przeglądarka"
 msgid "Browser storage is unavailable. Allow this site to store data or free up space, then try again."
 msgstr "Pamięć przeglądarki jest niedostępna. Zezwól tej stronie na zapisywanie danych lub zwolnij trochę miejsca, a następnie spróbuj ponownie."
 
-msgid "Browser verified"
-msgstr "Przeglądarka zweryfikowana"
-
 msgid "Bug report {0}"
 msgstr "Zgłoszenie błędu {0}"
 
@@ -3636,9 +3633,6 @@ msgstr "Sprawdzanie, czy pliki z tego konta są nadal przesyłane. Jeśli wylogu
 
 msgid "Checking your AI tools…"
 msgstr "Sprawdzanie Twoich narzędzi AI…"
-
-msgid "Checking your browser"
-msgstr "Sprawdzanie przeglądarki"
 
 msgid "Checking: {done} / {total}"
 msgstr "Sprawdzanie: {done} / {total}"
@@ -4226,6 +4220,9 @@ msgstr "Kontynuuj z płatnością miesięczną"
 
 msgid "Continue with yearly"
 msgstr "Kontynuuj z płatnością roczną"
+
+msgid "Continuing with {name}…"
+msgstr "Logowanie przez {name}…"
 
 msgid "Convert selection to footnote"
 msgstr "Zamień zaznaczenie na przypis"
@@ -5175,6 +5172,9 @@ msgstr "Nie udało się rozstrzygnąć kopii {name}. {detail}"
 
 msgid "Couldn't share this page. Try again."
 msgstr "Nie udało się udostępnić tej strony. Spróbuj ponownie."
+
+msgid "Couldn't sign in. Try again or reload."
+msgstr "Nie udało się zalogować. Spróbuj ponownie lub odśwież stronę."
 
 msgid "Couldn't sign out. Try again."
 msgstr "Nie udało się wylogować. Spróbuj ponownie."
@@ -14491,6 +14491,9 @@ msgstr "Rzuc okiem, jeśli chcesz. Dokładnie ten plik otrzymujemy."
 msgid "Take upstream"
 msgstr "Weź ze źródła"
 
+msgid "Taking longer than usual."
+msgstr "To trwa dłużej niż zwykle."
+
 msgid "Talk to sales"
 msgstr "Porozmawiaj z działem sprzedaży"
 
@@ -17874,12 +17877,6 @@ msgstr "Nie udało się wyłączyć synchronizacji folderu, ponieważ OpenKnowle
 
 msgid "We couldn't turn off folder sync, so this brain wasn't deleted. Try again."
 msgstr "Nie udało się wyłączyć synchronizacji folderu, więc ten mózg nie został usunięty. Spróbuj ponownie."
-
-msgid "We couldn't verify your browser. Reload the page, allow challenges.cloudflare.com, or try another browser or network."
-msgstr "Nie udało się zweryfikować Twojej przeglądarki. Odśwież stronę, zezwól na dostęp do challenges.cloudflare.com lub spróbuj użyć innej przeglądarki lub sieci."
-
-msgid "We couldn't verify your browser. Try again or reload the page."
-msgstr "Nie udało się zweryfikować Twojej przeglądarki. Spróbuj ponownie lub odśwież stronę."
 
 msgid "We don't know who this mention is for. Choose a person to fix it."
 msgstr "Nie wiemy, kogo dotyczy ta wzmianka. Wybierz osobę, aby to poprawić."

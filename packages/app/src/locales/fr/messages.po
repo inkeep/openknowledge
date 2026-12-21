@@ -3223,9 +3223,6 @@ msgstr "Navigateur"
 msgid "Browser storage is unavailable. Allow this site to store data or free up space, then try again."
 msgstr "Le stockage du navigateur est indisponible. Autorisez ce site à enregistrer des données ou libérez de l’espace, puis réessayez."
 
-msgid "Browser verified"
-msgstr "Navigateur vérifié"
-
 msgid "Bug report {0}"
 msgstr "Rapport de bug {0}"
 
@@ -3636,9 +3633,6 @@ msgstr "Vérification des fichiers de ce compte encore en cours d’envoi. Si vo
 
 msgid "Checking your AI tools…"
 msgstr "Vérification de vos outils d'IA…"
-
-msgid "Checking your browser"
-msgstr "Vérification de votre navigateur"
 
 msgid "Checking: {done} / {total}"
 msgstr "Vérification : {done} / {total}"
@@ -4226,6 +4220,9 @@ msgstr "Continuer en mensuel"
 
 msgid "Continue with yearly"
 msgstr "Continuer en annuel"
+
+msgid "Continuing with {name}…"
+msgstr "Connexion avec {name}…"
 
 msgid "Convert selection to footnote"
 msgstr "Convertir la sélection en note de bas de page"
@@ -5175,6 +5172,9 @@ msgstr "Impossible de départager les copies de {name}. {detail}"
 
 msgid "Couldn't share this page. Try again."
 msgstr "Impossible de partager cette page. Réessayez."
+
+msgid "Couldn't sign in. Try again or reload."
+msgstr "Connexion impossible. Réessayez ou rechargez la page."
 
 msgid "Couldn't sign out. Try again."
 msgstr "Impossible de se déconnecter. Réessayez."
@@ -14491,6 +14491,9 @@ msgstr "Jetez-y un œil si vous le souhaitez. C'est exactement ce fichier que no
 msgid "Take upstream"
 msgstr "Prendre la source"
 
+msgid "Taking longer than usual."
+msgstr "Cela prend plus de temps que d’habitude."
+
 msgid "Talk to sales"
 msgstr "Contacter l’équipe commerciale"
 
@@ -17874,12 +17877,6 @@ msgstr "Nous n’avons pas pu désactiver la synchronisation du dossier, car Ope
 
 msgid "We couldn't turn off folder sync, so this brain wasn't deleted. Try again."
 msgstr "Nous n’avons pas pu désactiver la synchronisation du dossier, donc ce cerveau n’a pas été supprimé. Réessayez."
-
-msgid "We couldn't verify your browser. Reload the page, allow challenges.cloudflare.com, or try another browser or network."
-msgstr "Nous n’avons pas pu vérifier votre navigateur. Rechargez la page, autorisez l’accès à challenges.cloudflare.com ou essayez avec un autre navigateur ou réseau."
-
-msgid "We couldn't verify your browser. Try again or reload the page."
-msgstr "Nous n’avons pas pu vérifier votre navigateur. Réessayez ou rechargez la page."
 
 msgid "We don't know who this mention is for. Choose a person to fix it."
 msgstr "Nous ne savons pas qui cette mention désigne. Choisissez une personne pour la corriger."

@@ -3223,9 +3223,6 @@ msgstr "ব্রাউজার"
 msgid "Browser storage is unavailable. Allow this site to store data or free up space, then try again."
 msgstr "ব্রাউজারের স্টোরেজ ব্যবহার করা যাচ্ছে না। এই সাইটকে ডেটা সংরক্ষণের অনুমতি দিন অথবা কিছু জায়গা খালি করে আবার চেষ্টা করুন।"
 
-msgid "Browser verified"
-msgstr "ব্রাউজার যাচাই হয়েছে"
-
 msgid "Bug report {0}"
 msgstr "বাগ রিপোর্ট {0}"
 
@@ -3636,9 +3633,6 @@ msgstr "এই অ্যাকাউন্টের কোনো ফাইল �
 
 msgid "Checking your AI tools…"
 msgstr "আপনার AI টুল যাচাই করা হচ্ছে…"
-
-msgid "Checking your browser"
-msgstr "আপনার ব্রাউজার যাচাই করা হচ্ছে"
 
 msgid "Checking: {done} / {total}"
 msgstr "যাচাই করা হচ্ছে: {done} / {total}"
@@ -4226,6 +4220,9 @@ msgstr "মাসিক দিয়ে চালিয়ে যান"
 
 msgid "Continue with yearly"
 msgstr "বার্ষিক দিয়ে চালিয়ে যান"
+
+msgid "Continuing with {name}…"
+msgstr "{name} দিয়ে এগিয়ে যাওয়া হচ্ছে…"
 
 msgid "Convert selection to footnote"
 msgstr "নির্বাচনকে পাদটীকায় রূপান্তর করুন"
@@ -5175,6 +5172,9 @@ msgstr "{name}-এর কপিগুলোর মীমাংসা করা �
 
 msgid "Couldn't share this page. Try again."
 msgstr "এই পেজটি শেয়ার করা যায়নি। আবার চেষ্টা করুন।"
+
+msgid "Couldn't sign in. Try again or reload."
+msgstr "সাইন ইন করা যায়নি। আবার চেষ্টা করুন বা পৃষ্ঠাটি আবার লোড করুন।"
 
 msgid "Couldn't sign out. Try again."
 msgstr "সাইন আউট করা যায়নি। আবার চেষ্টা করুন।"
@@ -14491,6 +14491,9 @@ msgstr "ইচ্ছে করলে দেখে নিন। ঠিক এই 
 msgid "Take upstream"
 msgstr "উৎসেরটি নিন"
 
+msgid "Taking longer than usual."
+msgstr "স্বাভাবিকের চেয়ে বেশি সময় লাগছে।"
+
 msgid "Talk to sales"
 msgstr "সেলস টিমের সঙ্গে কথা বলুন"
 
@@ -17874,12 +17877,6 @@ msgstr "OpenKnowledge কিছু সম্পাদনা সংরক্ষ�
 
 msgid "We couldn't turn off folder sync, so this brain wasn't deleted. Try again."
 msgstr "আমরা ফোল্ডার সিঙ্ক বন্ধ করতে পারিনি, তাই এই ব্রেইনটি মুছে ফেলা হয়নি। আবার চেষ্টা করুন।"
-
-msgid "We couldn't verify your browser. Reload the page, allow challenges.cloudflare.com, or try another browser or network."
-msgstr "আপনার ব্রাউজার যাচাই করা যায়নি। পৃষ্ঠাটি আবার লোড করুন, challenges.cloudflare.com-এ প্রবেশের অনুমতি দিন, অথবা অন্য ব্রাউজার বা নেটওয়ার্ক ব্যবহার করে দেখুন।"
-
-msgid "We couldn't verify your browser. Try again or reload the page."
-msgstr "আপনার ব্রাউজার যাচাই করা যায়নি। আবার চেষ্টা করুন বা পৃষ্ঠাটি আবার লোড করুন।"
 
 msgid "We don't know who this mention is for. Choose a person to fix it."
 msgstr "এই উল্লেখটি কার জন্য তা আমরা জানি না। ঠিক করতে একজনকে বেছে নিন।"

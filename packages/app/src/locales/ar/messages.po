@@ -3223,9 +3223,6 @@ msgstr "المتصفح"
 msgid "Browser storage is unavailable. Allow this site to store data or free up space, then try again."
 msgstr "مساحة تخزين المتصفح غير متاحة. اسمح لهذا الموقع بتخزين البيانات أو حرّر بعض المساحة، ثم حاول مرة أخرى."
 
-msgid "Browser verified"
-msgstr "تم التحقق من المتصفح"
-
 msgid "Bug report {0}"
 msgstr "تقرير علة {0}"
 
@@ -3636,9 +3633,6 @@ msgstr "يجري التحقق مما إذا كانت ملفات من هذا ال
 
 msgid "Checking your AI tools…"
 msgstr "جارٍ التحقق من أدوات الذكاء الاصطناعي لديك…"
-
-msgid "Checking your browser"
-msgstr "جارٍ التحقق من متصفحك"
 
 msgid "Checking: {done} / {total}"
 msgstr "جارٍ التحقق: {done} / {total}"
@@ -4226,6 +4220,9 @@ msgstr "المتابعة بالدفع الشهري"
 
 msgid "Continue with yearly"
 msgstr "المتابعة بالدفع السنوي"
+
+msgid "Continuing with {name}…"
+msgstr "جارٍ المتابعة باستخدام {name}…"
 
 msgid "Convert selection to footnote"
 msgstr "تحويل التحديد إلى حاشية"
@@ -5175,6 +5172,9 @@ msgstr "تعذر حسم نسخ {name}. {detail}"
 
 msgid "Couldn't share this page. Try again."
 msgstr "تعذّرت مشاركة هذه الصفحة. حاول مرة أخرى."
+
+msgid "Couldn't sign in. Try again or reload."
+msgstr "تعذّر تسجيل الدخول. أعد المحاولة أو أعد تحميل الصفحة."
 
 msgid "Couldn't sign out. Try again."
 msgstr "تعذّر تسجيل الخروج. حاول مرة أخرى."
@@ -14491,6 +14491,9 @@ msgstr "ألقِ نظرة إن أردت. هذا الملف بعينه هو ما 
 msgid "Take upstream"
 msgstr "أخذ نسخة المصدر"
 
+msgid "Taking longer than usual."
+msgstr "يستغرق هذا وقتًا أطول من المعتاد."
+
 msgid "Talk to sales"
 msgstr "تحدّث إلى فريق المبيعات"
 
@@ -17874,12 +17877,6 @@ msgstr "تعذّر علينا إيقاف مزامنة المجلد لأن OpenKn
 
 msgid "We couldn't turn off folder sync, so this brain wasn't deleted. Try again."
 msgstr "تعذّر علينا إيقاف مزامنة المجلد، لذا لم يُحذف هذا الدماغ. حاول مجددًا."
-
-msgid "We couldn't verify your browser. Reload the page, allow challenges.cloudflare.com, or try another browser or network."
-msgstr "تعذّر التحقق من متصفحك. أعد تحميل الصفحة، أو اسمح بالوصول إلى challenges.cloudflare.com، أو جرّب متصفحًا أو شبكة أخرى."
-
-msgid "We couldn't verify your browser. Try again or reload the page."
-msgstr "تعذّر التحقق من متصفحك. حاول مرة أخرى أو أعد تحميل الصفحة."
 
 msgid "We don't know who this mention is for. Choose a person to fix it."
 msgstr "لا نعرف الشخص المقصود بهذه الإشارة. اختر شخصًا لإصلاحها."

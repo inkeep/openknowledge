@@ -3225,9 +3225,6 @@ msgstr "Браузер"
 msgid "Browser storage is unavailable. Allow this site to store data or free up space, then try again."
 msgstr "Хранилище браузера недоступно. Разрешите этому сайту сохранять данные или освободите место, затем повторите попытку."
 
-msgid "Browser verified"
-msgstr "Браузер проверен"
-
 msgid "Bug report {0}"
 msgstr "Отчёт об ошибке {0}"
 
@@ -3638,9 +3635,6 @@ msgstr "Проверяем, загружаются ли ещё файлы из �
 
 msgid "Checking your AI tools…"
 msgstr "Проверка ваших инструментов ИИ…"
-
-msgid "Checking your browser"
-msgstr "Проверяем ваш браузер"
 
 msgid "Checking: {done} / {total}"
 msgstr "Проверка: {done} / {total}"
@@ -4228,6 +4222,9 @@ msgstr "Продолжить с ежемесячной оплатой"
 
 msgid "Continue with yearly"
 msgstr "Продолжить с ежегодной оплатой"
+
+msgid "Continuing with {name}…"
+msgstr "Вход через {name}…"
 
 msgid "Convert selection to footnote"
 msgstr "Преобразовать выделенное в сноску"
@@ -5177,6 +5174,9 @@ msgstr "Не удалось разрешить конфликт копий {name
 
 msgid "Couldn't share this page. Try again."
 msgstr "Не удалось поделиться этой страницей. Повторите попытку."
+
+msgid "Couldn't sign in. Try again or reload."
+msgstr "Не удалось войти. Повторите попытку или обновите страницу."
 
 msgid "Couldn't sign out. Try again."
 msgstr "Не удалось выйти. Повторите попытку."
@@ -14493,6 +14493,9 @@ msgstr "Можете посмотреть, если хотите. Именно �
 msgid "Take upstream"
 msgstr "Взять из источника"
 
+msgid "Taking longer than usual."
+msgstr "Это занимает больше времени, чем обычно."
+
 msgid "Talk to sales"
 msgstr "Связаться с отделом продаж"
 
@@ -17876,12 +17879,6 @@ msgstr "Не удалось отключить синхронизацию пап
 
 msgid "We couldn't turn off folder sync, so this brain wasn't deleted. Try again."
 msgstr "Не удалось отключить синхронизацию папки, поэтому этот мозг не был удалён. Повторите попытку."
-
-msgid "We couldn't verify your browser. Reload the page, allow challenges.cloudflare.com, or try another browser or network."
-msgstr "Не удалось проверить ваш браузер. Обновите страницу, разрешите доступ к challenges.cloudflare.com или попробуйте другой браузер или другую сеть."
-
-msgid "We couldn't verify your browser. Try again or reload the page."
-msgstr "Не удалось проверить ваш браузер. Попробуйте снова или обновите страницу."
 
 msgid "We don't know who this mention is for. Choose a person to fix it."
 msgstr "Не удалось определить, к кому относится это упоминание. Выберите человека, чтобы исправить его."

@@ -9,14 +9,19 @@ interface WelcomeFailure {
   readonly provider: CloudSocialProvider | null;
 }
 
+interface SocialAttempt {
+  readonly provider: CloudSocialProvider;
+  readonly attemptId: number;
+}
+
 type WelcomeStart =
   | { readonly kind: 'idle' }
-  | { readonly kind: 'starting'; readonly provider: CloudSocialProvider }
-  | { readonly kind: 'leaving'; readonly provider: CloudSocialProvider };
+  | ({ readonly kind: 'waiting-for-challenge' | 'starting' | 'leaving' } & SocialAttempt);
 
 type WelcomeFocus =
   | { readonly target: 'first-option' }
   | { readonly target: 'retry' }
+  | { readonly target: 'challenge-retry' }
   | { readonly target: 'provider'; readonly provider: CloudSocialProvider };
 
 export type WelcomeState = {
@@ -41,12 +46,14 @@ export type WelcomeEvent =
     }
   | { readonly kind: 'retry-chosen' }
   | { readonly kind: 'method-changed'; readonly query: WelcomeQuery }
-  | { readonly kind: 'start-chosen'; readonly provider: CloudSocialProvider }
-  | {
+  | ({ readonly kind: 'start-waiting' | 'start-chosen' } & SocialAttempt)
+  | ({
       readonly kind: 'start-answered';
-      readonly provider: CloudSocialProvider;
       readonly outcome: SocialSignInResult['status'];
-    }
+    } & SocialAttempt)
+  | { readonly kind: 'wait-cancelled'; readonly restoreFocus: boolean }
+  | { readonly kind: 'challenge-failed'; readonly focusRecovery: boolean }
+  | { readonly kind: 'start-aborted' }
   | { readonly kind: 'page-restored' };
 
 const IDLE: WelcomeStart = { kind: 'idle' };
@@ -89,23 +96,56 @@ export function transitionWelcome(state: WelcomeState, event: WelcomeEvent): Wel
             : { error: event.query.error, provider: event.query.provider },
         focus: event.query.emailCode ? null : { target: 'first-option' },
       };
-    case 'start-chosen':
-      if (state.status !== 'ready' || state.start.kind !== 'idle') return state;
+    case 'start-waiting':
+    case 'start-chosen': {
+      if (state.status !== 'ready') return state;
+      const { provider, attemptId } = event;
+      if (
+        state.start.kind !== 'idle' &&
+        !(
+          event.kind === 'start-chosen' &&
+          state.start.kind === 'waiting-for-challenge' &&
+          state.start.provider === provider &&
+          state.start.attemptId === attemptId
+        )
+      )
+        return state;
       return {
         ...state,
-        start: { kind: 'starting', provider: event.provider },
+        start: {
+          kind: event.kind === 'start-waiting' ? 'waiting-for-challenge' : 'starting',
+          provider,
+          attemptId,
+        },
         failure: null,
         focus: null,
+      };
+    }
+    case 'wait-cancelled':
+    case 'challenge-failed':
+      if (state.status !== 'ready' || state.start.kind !== 'waiting-for-challenge') return state;
+      return {
+        ...state,
+        start: IDLE,
+        focus:
+          event.kind === 'challenge-failed'
+            ? event.focusRecovery
+              ? { target: 'challenge-retry' }
+              : null
+            : event.restoreFocus
+              ? { target: 'provider', provider: state.start.provider }
+              : null,
       };
     case 'start-answered':
       if (
         state.status !== 'ready' ||
         state.start.kind !== 'starting' ||
-        state.start.provider !== event.provider
+        state.start.provider !== event.provider ||
+        state.start.attemptId !== event.attemptId
       )
         return state;
       return event.outcome === 'started'
-        ? { ...state, start: { kind: 'leaving', provider: event.provider }, focus: null }
+        ? { ...state, start: { ...state.start, kind: 'leaving' }, focus: null }
         : {
             ...state,
             start: IDLE,
@@ -115,6 +155,7 @@ export function transitionWelcome(state: WelcomeState, event: WelcomeEvent): Wel
             },
             focus: { target: 'provider', provider: event.provider },
           };
+    case 'start-aborted':
     case 'page-restored':
       if (state.status !== 'ready' || state.start.kind === 'idle') return state;
       return { ...state, start: IDLE, focus: null };
@@ -122,12 +163,11 @@ export function transitionWelcome(state: WelcomeState, event: WelcomeEvent): Wel
 }
 
 export function startingProvider(state: WelcomeState): CloudSocialProvider | null {
-  if (state.status !== 'ready') return null;
-  switch (state.start.kind) {
-    case 'idle':
-      return null;
-    case 'starting':
-    case 'leaving':
-      return state.start.provider;
-  }
+  return state.status === 'ready' && state.start.kind !== 'idle' ? state.start.provider : null;
+}
+
+export function waitingProvider(state: WelcomeState): CloudSocialProvider | null {
+  return state.status === 'ready' && state.start.kind === 'waiting-for-challenge'
+    ? state.start.provider
+    : null;
 }

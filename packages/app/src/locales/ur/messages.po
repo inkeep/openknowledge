@@ -3223,9 +3223,6 @@ msgstr "براؤزر"
 msgid "Browser storage is unavailable. Allow this site to store data or free up space, then try again."
 msgstr "براؤزر کی اسٹوریج دستیاب نہیں ہے۔ اس سائٹ کو ڈیٹا محفوظ کرنے کی اجازت دیں یا کچھ جگہ خالی کریں، پھر دوبارہ کوشش کریں۔"
 
-msgid "Browser verified"
-msgstr "براؤزر کی تصدیق ہو گئی"
-
 msgid "Bug report {0}"
 msgstr "بگ رپورٹ {0}"
 
@@ -3636,9 +3633,6 @@ msgstr "دیکھا جا رہا ہے کہ آیا اس اکاؤنٹ کی فائل�
 
 msgid "Checking your AI tools…"
 msgstr "آپ کے AI ٹولز چیک کیے جا رہے ہیں…"
-
-msgid "Checking your browser"
-msgstr "آپ کے براؤزر کی تصدیق ہو رہی ہے"
 
 msgid "Checking: {done} / {total}"
 msgstr "جانچ جاری ہے: {done} / {total}"
@@ -4226,6 +4220,9 @@ msgstr "ماہانہ کے ساتھ جاری رکھیں"
 
 msgid "Continue with yearly"
 msgstr "سالانہ کے ساتھ جاری رکھیں"
+
+msgid "Continuing with {name}…"
+msgstr "{name} کے ساتھ آگے بڑھ رہے ہیں…"
 
 msgid "Convert selection to footnote"
 msgstr "انتخاب کو فٹ نوٹ میں بدلیں"
@@ -5175,6 +5172,9 @@ msgstr "{name} کی کاپیوں کا فیصلہ نہیں ہو سکا۔ {detail}
 
 msgid "Couldn't share this page. Try again."
 msgstr "یہ صفحہ شیئر نہیں کیا جا سکا۔ دوبارہ کوشش کریں۔"
+
+msgid "Couldn't sign in. Try again or reload."
+msgstr "سائن اِن نہیں ہو سکا۔ دوبارہ کوشش کریں یا صفحہ دوبارہ لوڈ کریں۔"
 
 msgid "Couldn't sign out. Try again."
 msgstr "سائن آؤٹ نہیں ہو سکا۔ دوبارہ کوشش کریں۔"
@@ -14491,6 +14491,9 @@ msgstr "چاہیں تو دیکھ لیں۔ ہمیں بالکل یہی فائل م
 msgid "Take upstream"
 msgstr "ماخذ والی لیں"
 
+msgid "Taking longer than usual."
+msgstr "معمول سے زیادہ وقت لگ رہا ہے۔"
+
 msgid "Talk to sales"
 msgstr "سیلز ٹیم سے بات کریں"
 
@@ -17874,12 +17877,6 @@ msgstr "ہم فولڈر کی مطابقت پذیری بند نہیں کر سکے
 
 msgid "We couldn't turn off folder sync, so this brain wasn't deleted. Try again."
 msgstr "ہم فولڈر کی مطابقت پذیری بند نہیں کر سکے، اس لیے یہ دماغ حذف نہیں ہوا۔ دوبارہ کوشش کریں۔"
-
-msgid "We couldn't verify your browser. Reload the page, allow challenges.cloudflare.com, or try another browser or network."
-msgstr "ہم آپ کے براؤزر کی تصدیق نہیں کر سکے۔ صفحہ دوبارہ لوڈ کریں، challenges.cloudflare.com تک رسائی کی اجازت دیں، یا کوئی اور براؤزر یا نیٹ ورک آزمائیں۔"
-
-msgid "We couldn't verify your browser. Try again or reload the page."
-msgstr "ہم آپ کے براؤزر کی تصدیق نہیں کر سکے۔ پھر کوشش کریں یا صفحہ دوبارہ لوڈ کریں۔"
 
 msgid "We don't know who this mention is for. Choose a person to fix it."
 msgstr "ہمیں معلوم نہیں کہ یہ تذکرہ کس کے لیے ہے۔ اسے درست کرنے کے لیے کسی شخص کو منتخب کریں۔"

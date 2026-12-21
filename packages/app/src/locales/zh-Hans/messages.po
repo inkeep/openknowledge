@@ -3223,9 +3223,6 @@ msgstr "浏览器"
 msgid "Browser storage is unavailable. Allow this site to store data or free up space, then try again."
 msgstr "无法使用浏览器存储空间。请允许此网站存储数据或腾出一些空间，然后重试。"
 
-msgid "Browser verified"
-msgstr "浏览器已通过验证"
-
 msgid "Bug report {0}"
 msgstr "错误报告 {0}"
 
@@ -3636,9 +3633,6 @@ msgstr "正在检查此账号是否还有文件在上传。如果现在退出登
 
 msgid "Checking your AI tools…"
 msgstr "正在检查你的 AI 工具…"
-
-msgid "Checking your browser"
-msgstr "正在验证你的浏览器"
 
 msgid "Checking: {done} / {total}"
 msgstr "正在检查：{done} / {total}"
@@ -4226,6 +4220,9 @@ msgstr "按月继续"
 
 msgid "Continue with yearly"
 msgstr "按年继续"
+
+msgid "Continuing with {name}…"
+msgstr "正在使用 {name} 继续登录…"
 
 msgid "Convert selection to footnote"
 msgstr "把所选内容转换为脚注"
@@ -5175,6 +5172,9 @@ msgstr "无法处理{name}的多个副本。 {detail}"
 
 msgid "Couldn't share this page. Try again."
 msgstr "无法共享此页面。请重试。"
+
+msgid "Couldn't sign in. Try again or reload."
+msgstr "无法登录。请重试或刷新页面。"
 
 msgid "Couldn't sign out. Try again."
 msgstr "无法退出登录。请重试。"
@@ -14491,6 +14491,9 @@ msgstr "愿意的话可以看看。我们收到的就是这个文件本身。"
 msgid "Take upstream"
 msgstr "采用来源版本"
 
+msgid "Taking longer than usual."
+msgstr "用时比平常更久。"
+
 msgid "Talk to sales"
 msgstr "联系销售"
 
@@ -17874,12 +17877,6 @@ msgstr "OpenKnowledge 无法保存部分编辑内容，因此我们无法关闭�
 
 msgid "We couldn't turn off folder sync, so this brain wasn't deleted. Try again."
 msgstr "我们无法关闭文件夹同步，因此此大脑未被删除。请重试。"
-
-msgid "We couldn't verify your browser. Reload the page, allow challenges.cloudflare.com, or try another browser or network."
-msgstr "无法验证您的浏览器。请重新加载页面、允许访问 challenges.cloudflare.com，或尝试使用其他浏览器或网络。"
-
-msgid "We couldn't verify your browser. Try again or reload the page."
-msgstr "无法验证您的浏览器。请重试或重新加载页面。"
 
 msgid "We don't know who this mention is for. Choose a person to fix it."
 msgstr "我们不知道此提及指向谁。请选择一个人来修正。"

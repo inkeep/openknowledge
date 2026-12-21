@@ -3223,9 +3223,6 @@ msgstr "Navegador"
 msgid "Browser storage is unavailable. Allow this site to store data or free up space, then try again."
 msgstr "O armazenamento do navegador está indisponível. Permita que este site armazene dados ou libere espaço e tente novamente."
 
-msgid "Browser verified"
-msgstr "Navegador verificado"
-
 msgid "Bug report {0}"
 msgstr "Relatório de erro {0}"
 
@@ -3636,9 +3633,6 @@ msgstr "Verificando se ainda há arquivos desta conta sendo enviados. Se você s
 
 msgid "Checking your AI tools…"
 msgstr "Verificando suas ferramentas de IA…"
-
-msgid "Checking your browser"
-msgstr "Verificando seu navegador"
 
 msgid "Checking: {done} / {total}"
 msgstr "Verificando: {done} / {total}"
@@ -4226,6 +4220,9 @@ msgstr "Continuar com mensal"
 
 msgid "Continue with yearly"
 msgstr "Continuar com anual"
+
+msgid "Continuing with {name}…"
+msgstr "Continuando com {name}…"
 
 msgid "Convert selection to footnote"
 msgstr "Converter a seleção em nota de rodapé"
@@ -5175,6 +5172,9 @@ msgstr "Não foi possível resolver as cópias de {name}. {detail}"
 
 msgid "Couldn't share this page. Try again."
 msgstr "Não foi possível compartilhar esta página. Tente novamente."
+
+msgid "Couldn't sign in. Try again or reload."
+msgstr "Não foi possível entrar. Tente de novo ou recarregue a página."
 
 msgid "Couldn't sign out. Try again."
 msgstr "Não foi possível sair. Tente novamente."
@@ -14491,6 +14491,9 @@ msgstr "Dê uma olhada se quiser. Este arquivo exato é o que recebemos."
 msgid "Take upstream"
 msgstr "Usar a da fonte"
 
+msgid "Taking longer than usual."
+msgstr "Está demorando mais que o normal."
+
 msgid "Talk to sales"
 msgstr "Falar com vendas"
 
@@ -17874,12 +17877,6 @@ msgstr "Não conseguimos desligar a sincronização de pasta porque o OpenKnowle
 
 msgid "We couldn't turn off folder sync, so this brain wasn't deleted. Try again."
 msgstr "Não conseguimos desligar a sincronização de pasta, então este cérebro não foi excluído. Tente novamente."
-
-msgid "We couldn't verify your browser. Reload the page, allow challenges.cloudflare.com, or try another browser or network."
-msgstr "Não conseguimos verificar seu navegador. Recarregue a página, permita o acesso a challenges.cloudflare.com ou tente usar outro navegador ou outra rede."
-
-msgid "We couldn't verify your browser. Try again or reload the page."
-msgstr "Não conseguimos verificar seu navegador. Tente novamente ou recarregue a página."
 
 msgid "We don't know who this mention is for. Choose a person to fix it."
 msgstr "Não sabemos a quem esta menção se refere. Escolha uma pessoa para corrigir."

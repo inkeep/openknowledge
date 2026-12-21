@@ -3223,9 +3223,6 @@ msgstr "Browser"
 msgid "Browser storage is unavailable. Allow this site to store data or free up space, then try again."
 msgstr "Browser storage is unavailable. Allow this site to store data or free up space, then try again."
 
-msgid "Browser verified"
-msgstr "Browser verified"
-
 msgid "Bug report {0}"
 msgstr "Bug report {0}"
 
@@ -3636,9 +3633,6 @@ msgstr "Checking whether files from this account are still uploading. If you sig
 
 msgid "Checking your AI tools…"
 msgstr "Checking your AI tools…"
-
-msgid "Checking your browser"
-msgstr "Checking your browser"
 
 msgid "Checking: {done} / {total}"
 msgstr "Checking: {done} / {total}"
@@ -4226,6 +4220,9 @@ msgstr "Continue with monthly"
 
 msgid "Continue with yearly"
 msgstr "Continue with yearly"
+
+msgid "Continuing with {name}…"
+msgstr "Continuing with {name}…"
 
 msgid "Convert selection to footnote"
 msgstr "Convert selection to footnote"
@@ -5175,6 +5172,9 @@ msgstr "Couldn't settle the copies of {name}. {detail}"
 
 msgid "Couldn't share this page. Try again."
 msgstr "Couldn't share this page. Try again."
+
+msgid "Couldn't sign in. Try again or reload."
+msgstr "Couldn't sign in. Try again or reload."
 
 msgid "Couldn't sign out. Try again."
 msgstr "Couldn't sign out. Try again."
@@ -14491,6 +14491,9 @@ msgstr "Take a look if you'd like. This exact file is what we receive."
 msgid "Take upstream"
 msgstr "Take upstream"
 
+msgid "Taking longer than usual."
+msgstr "Taking longer than usual."
+
 msgid "Talk to sales"
 msgstr "Talk to sales"
 
@@ -17874,12 +17877,6 @@ msgstr "We couldn't turn off folder sync because OpenKnowledge can't save some e
 
 msgid "We couldn't turn off folder sync, so this brain wasn't deleted. Try again."
 msgstr "We couldn't turn off folder sync, so this brain wasn't deleted. Try again."
-
-msgid "We couldn't verify your browser. Reload the page, allow challenges.cloudflare.com, or try another browser or network."
-msgstr "We couldn't verify your browser. Reload the page, allow challenges.cloudflare.com, or try another browser or network."
-
-msgid "We couldn't verify your browser. Try again or reload the page."
-msgstr "We couldn't verify your browser. Try again or reload the page."
 
 msgid "We don't know who this mention is for. Choose a person to fix it."
 msgstr "We don't know who this mention is for. Choose a person to fix it."

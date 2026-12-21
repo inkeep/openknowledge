@@ -3223,9 +3223,6 @@ msgstr "Browser"
 msgid "Browser storage is unavailable. Allow this site to store data or free up space, then try again."
 msgstr "Penyimpanan browser tidak tersedia. Izinkan situs ini menyimpan data atau kosongkan sebagian ruang penyimpanan, lalu coba lagi."
 
-msgid "Browser verified"
-msgstr "Browser terverifikasi"
-
 msgid "Bug report {0}"
 msgstr "Laporan bug {0}"
 
@@ -3636,9 +3633,6 @@ msgstr "Memeriksa apakah berkas dari akun ini masih diunggah. Jika Anda keluar s
 
 msgid "Checking your AI tools…"
 msgstr "Memeriksa alat AI Anda…"
-
-msgid "Checking your browser"
-msgstr "Memverifikasi browser Anda"
 
 msgid "Checking: {done} / {total}"
 msgstr "Memeriksa: {done} / {total}"
@@ -4226,6 +4220,9 @@ msgstr "Lanjutkan dengan bulanan"
 
 msgid "Continue with yearly"
 msgstr "Lanjutkan dengan tahunan"
+
+msgid "Continuing with {name}…"
+msgstr "Melanjutkan dengan {name}…"
 
 msgid "Convert selection to footnote"
 msgstr "Ubah pilihan menjadi catatan kaki"
@@ -5175,6 +5172,9 @@ msgstr "Tidak dapat menyelesaikan salinan {name}. {detail}"
 
 msgid "Couldn't share this page. Try again."
 msgstr "Tidak dapat membagikan halaman ini. Coba lagi."
+
+msgid "Couldn't sign in. Try again or reload."
+msgstr "Tidak dapat masuk. Coba lagi atau muat ulang halaman."
 
 msgid "Couldn't sign out. Try again."
 msgstr "Tidak dapat keluar. Coba lagi."
@@ -14491,6 +14491,9 @@ msgstr "Silakan lihat kalau mau. Berkas persis inilah yang kami terima."
 msgid "Take upstream"
 msgstr "Ambil dari sumber"
 
+msgid "Taking longer than usual."
+msgstr "Proses ini lebih lama dari biasanya."
+
 msgid "Talk to sales"
 msgstr "Hubungi tim penjualan"
 
@@ -17874,12 +17877,6 @@ msgstr "Kami tidak bisa menonaktifkan sinkronisasi folder karena OpenKnowledge t
 
 msgid "We couldn't turn off folder sync, so this brain wasn't deleted. Try again."
 msgstr "Kami tidak bisa menonaktifkan sinkronisasi folder, jadi otak ini tidak dihapus. Coba lagi."
-
-msgid "We couldn't verify your browser. Reload the page, allow challenges.cloudflare.com, or try another browser or network."
-msgstr "Kami tidak dapat memverifikasi browser Anda. Muat ulang halaman, izinkan akses ke challenges.cloudflare.com, atau coba browser atau jaringan lain."
-
-msgid "We couldn't verify your browser. Try again or reload the page."
-msgstr "Kami tidak dapat memverifikasi browser Anda. Coba lagi atau muat ulang halaman."
 
 msgid "We don't know who this mention is for. Choose a person to fix it."
 msgstr "Kami tidak tahu untuk siapa sebutan ini. Pilih seseorang untuk memperbaikinya."

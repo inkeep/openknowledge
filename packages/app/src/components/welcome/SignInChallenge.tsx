@@ -15,9 +15,14 @@ export function useSignInChallenge(
   containerRef: RefObject<HTMLDivElement | null>,
 ) {
   const widgetRef = useRef<ChallengeWidget>(null);
-  const [attempt, retry] = useReducer((attempt: number) => attempt + 1, 0);
+  const [attempt, bumpAttempt] = useReducer((attempt: number) => attempt + 1, 0);
+  const [retrying, setRetrying] = useState(false);
   const [answer, setAnswer] = useState<{ attempt: number; status: ChallengeStatus } | null>(null);
   const status = answer?.attempt === attempt ? answer.status : 'pending';
+  const retry = () => {
+    setRetrying(true);
+    bumpAttempt();
+  };
 
   useEffect(() => {
     const container = containerRef.current;
@@ -44,6 +49,7 @@ export function useSignInChallenge(
       token: null,
       refresh: () => {
         if (turnstile === undefined || widgetId === undefined) return;
+        setRetrying(false);
         update('pending');
         turnstile.reset(widgetId);
       },
@@ -98,6 +104,7 @@ export function useSignInChallenge(
 
   return {
     status,
+    retrying,
     retry,
     consume,
     ready: siteKey === undefined || status === 'ready',
@@ -107,14 +114,23 @@ export function useSignInChallenge(
 export function SignInChallenge({
   ref,
   status,
+  retrying,
+  retryButtonRef,
+  suppressPendingStatus,
+  suppressFailure,
   onRetry,
 }: {
   ref: Ref<HTMLDivElement>;
   status: ChallengeStatus;
+  retrying: boolean;
+  retryButtonRef: Ref<HTMLButtonElement>;
+  suppressPendingStatus: boolean;
+  suppressFailure: boolean;
   onRetry: () => void;
 }) {
   const { t } = useLingui();
   const statusRef = useRef<HTMLParagraphElement>(null);
+  const failed = status === 'failed' && !suppressFailure;
   return (
     <div className="flex w-full flex-col items-center gap-2">
       <div ref={ref} hidden={status !== 'pending'} />
@@ -124,17 +140,20 @@ export function SignInChallenge({
         role="status"
         className={cn(
           'text-center text-muted-foreground text-sm',
-          status !== 'failed' && 'sr-only focus:not-sr-only',
+          !failed && 'sr-only focus-visible:not-sr-only',
         )}
       >
-        {status === 'pending'
-          ? t`Checking your browser`
-          : status === 'failed'
-            ? t`We couldn't verify your browser. Reload the page, allow challenges.cloudflare.com, or try another browser or network.`
-            : t`Browser verified`}
+        {failed
+          ? t`Couldn't sign in. Try again or reload.`
+          : suppressPendingStatus || !retrying || status === 'failed'
+            ? ''
+            : status === 'pending'
+              ? t`Retrying…`
+              : t`Ready`}
       </p>
-      {status === 'failed' ? (
+      {failed ? (
         <Button
+          ref={retryButtonRef}
           type="button"
           variant="outline"
           onClick={() => {

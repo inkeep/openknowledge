@@ -48,18 +48,22 @@ export function EmailCodeSignIn({
   initialEmail,
   socialProviders,
   providerButtons,
+  providerStatus,
   challengePending,
   challengeReady,
   consumeChallenge,
+  onDifferentEmail,
   onOtherOptions,
   onSignedIn,
 }: {
   initialEmail: string | null;
   socialProviders: readonly CloudSocialProvider[];
   providerButtons: ReactNode;
+  providerStatus: ReactNode;
   challengePending: boolean;
   challengeReady: boolean;
   consumeChallenge: ConsumeSignInChallenge;
+  onDifferentEmail: () => void;
   onOtherOptions: () => void;
   onSignedIn: (href: string) => void;
 }) {
@@ -142,7 +146,7 @@ export function EmailCodeSignIn({
       case 'rate-limited':
         return t`Too many requests. Wait a minute, then try again.`;
       case 'challenge-rejected':
-        return t`We couldn't verify your browser. Try again or reload the page.`;
+        return t`Couldn't sign in. Try again or reload.`;
       case 'challenge-unavailable':
         return t`Sign-in is unavailable right now. Try again in a moment.`;
       case 'challenge-reload':
@@ -270,7 +274,7 @@ export function EmailCodeSignIn({
         >
           {sending || checking ? <Spinner className="size-4" aria-hidden={checking} /> : null}
           <span className="min-w-0 whitespace-normal">
-            {checking ? <Trans>Checking your browser</Trans> : <Trans>Send code</Trans>}
+            <Trans>Send code</Trans>
           </span>
         </Button>
         {alert}
@@ -298,9 +302,7 @@ export function EmailCodeSignIn({
   const resent = entering && state.notice.kind === 'resent';
   const resendStatus = resent
     ? t`We sent a new code. Codes from earlier emails no longer work.`
-    : checkingForResend && !checking
-      ? t`Checking your browser`
-      : '';
+    : '';
   return (
     <form key="code-step" className="flex w-full flex-col gap-6" onSubmit={submit} noValidate>
       <div className="flex flex-col items-center gap-2 text-center">
@@ -361,7 +363,7 @@ export function EmailCodeSignIn({
       >
         {verifying || checking ? <Spinner className="size-4" aria-hidden={checking} /> : null}
         <span className="min-w-0 whitespace-normal">
-          {checking ? <Trans>Checking your browser</Trans> : <Trans>Verify</Trans>}
+          <Trans>Verify</Trans>
         </span>
       </Button>
       {alert}
@@ -372,9 +374,12 @@ export function EmailCodeSignIn({
         {resendStatus}
       </p>
       {locked ? (
-        <div className="flex w-full flex-col gap-3" data-testid="welcome-locked-providers">
-          {providerButtons}
-        </div>
+        <>
+          <div className="flex w-full flex-col gap-3" data-testid="welcome-locked-providers">
+            {providerButtons}
+          </div>
+          {providerStatus}
+        </>
       ) : null}
       <div className="flex flex-col items-center gap-2 text-muted-foreground text-sm">
         {locked ? null : (
@@ -400,6 +405,7 @@ export function EmailCodeSignIn({
           variant="ghost-mono"
           disabled={!entering && !locked}
           onClick={() => {
+            onDifferentEmail();
             forgetPendingEmailCode();
             dispatch({ kind: 'different-email-chosen' });
           }}

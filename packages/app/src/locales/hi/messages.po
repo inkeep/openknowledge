@@ -3223,9 +3223,6 @@ msgstr "ब्राउज़र"
 msgid "Browser storage is unavailable. Allow this site to store data or free up space, then try again."
 msgstr "ब्राउज़र का स्टोरेज उपलब्ध नहीं है। इस साइट को डेटा सेव करने की अनुमति दें या कुछ जगह खाली करें, फिर दोबारा कोशिश करें।"
 
-msgid "Browser verified"
-msgstr "ब्राउज़र की पुष्टि हो गई"
-
 msgid "Bug report {0}"
 msgstr "बग रिपोर्ट {0}"
 
@@ -3636,9 +3633,6 @@ msgstr "देखा जा रहा है कि इस खाते की �
 
 msgid "Checking your AI tools…"
 msgstr "आपके AI टूल जाँचे जा रहे हैं…"
-
-msgid "Checking your browser"
-msgstr "आपके ब्राउज़र की पुष्टि हो रही है"
 
 msgid "Checking: {done} / {total}"
 msgstr "जाँच जारी है: {done} / {total}"
@@ -4226,6 +4220,9 @@ msgstr "मासिक के साथ जारी रखें"
 
 msgid "Continue with yearly"
 msgstr "वार्षिक के साथ जारी रखें"
+
+msgid "Continuing with {name}…"
+msgstr "{name} के साथ आगे बढ़ रहे हैं…"
 
 msgid "Convert selection to footnote"
 msgstr "चयन को फ़ुटनोट में बदलें"
@@ -5175,6 +5172,9 @@ msgstr "{name} की कॉपियों का निपटारा नह�
 
 msgid "Couldn't share this page. Try again."
 msgstr "यह पेज शेयर नहीं किया जा सका। फिर से कोशिश करें।"
+
+msgid "Couldn't sign in. Try again or reload."
+msgstr "साइन इन नहीं हो सका। फिर कोशिश करें या पेज दोबारा लोड करें।"
 
 msgid "Couldn't sign out. Try again."
 msgstr "साइन आउट नहीं हो सका। फिर से कोशिश करें।"
@@ -14491,6 +14491,9 @@ msgstr "चाहें तो देख लें। हमें ठीक य
 msgid "Take upstream"
 msgstr "स्रोत वाला लें"
 
+msgid "Taking longer than usual."
+msgstr "सामान्य से ज़्यादा समय लग रहा है।"
+
 msgid "Talk to sales"
 msgstr "सेल्स टीम से बात करें"
 
@@ -17874,12 +17877,6 @@ msgstr "हम फ़ोल्डर सिंक बंद नहीं कर 
 
 msgid "We couldn't turn off folder sync, so this brain wasn't deleted. Try again."
 msgstr "हम फ़ोल्डर सिंक बंद नहीं कर सके, इसलिए यह ब्रेन नहीं हटाया गया। फिर कोशिश करें।"
-
-msgid "We couldn't verify your browser. Reload the page, allow challenges.cloudflare.com, or try another browser or network."
-msgstr "हम आपके ब्राउज़र की पुष्टि नहीं कर सके। पेज फिर से लोड करें, challenges.cloudflare.com को अनुमति दें या किसी दूसरे ब्राउज़र या नेटवर्क से कोशिश करें।"
-
-msgid "We couldn't verify your browser. Try again or reload the page."
-msgstr "हम आपके ब्राउज़र की पुष्टि नहीं कर सके। दोबारा कोशिश करें या पेज फिर से लोड करें।"
 
 msgid "We don't know who this mention is for. Choose a person to fix it."
 msgstr "हमें नहीं पता कि यह उल्लेख किसके लिए है। इसे ठीक करने के लिए किसी व्यक्ति को चुनें।"

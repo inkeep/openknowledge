@@ -9,9 +9,13 @@ import { Mail } from 'lucide-react';
 import {
   type ComponentProps,
   type ComponentType,
+  type ReactNode,
+  type RefObject,
   type SVGProps,
   useEffect,
+  useEffectEvent,
   useId,
+  useLayoutEffect,
   useReducer,
   useRef,
   useState,
@@ -46,7 +50,12 @@ import {
   type WelcomeQuery,
   welcomeMethodHref,
 } from './welcome';
-import { initialWelcomeState, startingProvider, transitionWelcome } from './welcome-state';
+import {
+  initialWelcomeState,
+  startingProvider,
+  transitionWelcome,
+  waitingProvider,
+} from './welcome-state';
 
 const PROVIDER_ICONS: Readonly<
   Record<CloudSocialProvider, ComponentType<SVGProps<SVGSVGElement>>>
@@ -75,16 +84,35 @@ function readLastLoginMethod(query: WelcomeQuery): CloudLastLoginMethod | null {
   return CLOUD_LAST_LOGIN_METHODS.find((value) => value === method) ?? null;
 }
 
+interface ActiveSocialAttempt {
+  readonly id: number;
+  readonly provider: CloudSocialProvider;
+  readonly controller: AbortController | null;
+}
+
+function abortSocialAttempt(ref: RefObject<ActiveSocialAttempt | null>) {
+  const active = ref.current;
+  ref.current = null;
+  active?.controller?.abort();
+}
+
 function SignInOption({
   lastUsed,
+  icon,
   children,
   ...props
-}: ComponentProps<typeof Button> & { lastUsed: boolean }) {
+}: ComponentProps<typeof Button> & { lastUsed: boolean; icon: ReactNode }) {
+  const labelId = useId();
   const description = useId();
   return (
     <div className={cn('relative w-full', lastUsed && 'mt-2')}>
-      <Button {...props} aria-describedby={lastUsed ? description : undefined}>
-        {children}
+      <Button
+        {...props}
+        aria-labelledby={labelId}
+        aria-describedby={lastUsed ? description : undefined}
+      >
+        {icon}
+        <span id={labelId}>{children}</span>
       </Button>
       {lastUsed ? (
         <>
@@ -116,7 +144,11 @@ export function WelcomeApp() {
   const emailOption = useRef<HTMLButtonElement>(null);
   const status = useRef<HTMLParagraphElement>(null);
   const challengeContainerRef = useRef<HTMLDivElement>(null);
-  const socialStartRequest = useRef<AbortController>(null);
+  const nextAttemptIdRef = useRef(0);
+  const activeSocialAttemptRef = useRef<ActiveSocialAttempt>(null);
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  const slowRetryRef = useRef<HTMLButtonElement>(null);
+  const challengeRetryRef = useRef<HTMLButtonElement>(null);
 
   useThemeColorTransitions(true);
   useApplyConfigLanguage({ preference: readCachedLanguagePreference(), userConfigSynced: true });
@@ -152,26 +184,48 @@ export function WelcomeApp() {
     return () => controller.abort();
   }, [loadingAttempt, query]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const syncMethod = () => {
+      abortSocialAttempt(activeSocialAttemptRef);
       const currentQuery = readWelcomeQuery(window.location.search);
-      socialStartRequest.current?.abort();
       setEmailCodeRequested(currentQuery.emailCode);
       dispatch({ kind: 'method-changed', query: currentQuery });
     };
-    window.addEventListener('popstate', syncMethod);
-    return () => window.removeEventListener('popstate', syncMethod);
-  }, []);
-
-  useEffect(() => {
-    const restored = (event: PageTransitionEvent) => {
-      if (event.persisted) {
-        setLastLoginMethod(readLastLoginMethod(query));
-        dispatch({ kind: 'page-restored' });
-      }
+    const visibilityChanged = () => {
+      if (
+        document.visibilityState !== 'hidden' ||
+        activeSocialAttemptRef.current?.controller !== null
+      )
+        return;
+      activeSocialAttemptRef.current = null;
+      dispatch({
+        kind: 'wait-cancelled',
+        restoreFocus:
+          document.activeElement === cancelRef.current ||
+          document.activeElement === slowRetryRef.current,
+      });
     };
+    const hide = () => {
+      abortSocialAttempt(activeSocialAttemptRef);
+      dispatch({ kind: 'start-aborted' });
+    };
+    const restored = (event: PageTransitionEvent) => {
+      if (!event.persisted) return;
+      abortSocialAttempt(activeSocialAttemptRef);
+      setLastLoginMethod(readLastLoginMethod(query));
+      dispatch({ kind: 'page-restored' });
+    };
+    window.addEventListener('popstate', syncMethod);
+    window.addEventListener('pagehide', hide);
     window.addEventListener('pageshow', restored);
-    return () => window.removeEventListener('pageshow', restored);
+    document.addEventListener('visibilitychange', visibilityChanged);
+    return () => {
+      abortSocialAttempt(activeSocialAttemptRef);
+      window.removeEventListener('popstate', syncMethod);
+      window.removeEventListener('pagehide', hide);
+      window.removeEventListener('pageshow', restored);
+      document.removeEventListener('visibilitychange', visibilityChanged);
+    };
   }, [query]);
 
   useEffect(() => {
@@ -184,6 +238,9 @@ export function WelcomeApp() {
       case 'retry':
         retry.current?.focus();
         break;
+      case 'challenge-retry':
+        challengeRetryRef.current?.focus();
+        break;
       case 'provider':
         options.current.get(focus.provider)?.focus();
         break;
@@ -195,25 +252,114 @@ export function WelcomeApp() {
   const methods = state.status === 'ready' ? state.methods : null;
   const providers = methods?.socialProviders ?? [];
   const challenge = useSignInChallenge(challengeSiteKey, challengeContainerRef);
-  const start = async (provider: CloudSocialProvider) => {
-    const verification = challenge.consume();
-    if (verification === null) return;
-    const request = new AbortController();
-    socialStartRequest.current = request;
+  const starting = startingProvider(state);
+  const waiting = waitingProvider(state);
+  const busy = starting !== null;
+  const waitingId =
+    state.status === 'ready' && state.start.kind === 'waiting-for-challenge'
+      ? state.start.attemptId
+      : null;
+  const [slowAttemptId, setSlowAttemptId] = useState<number | null>(null);
+  const slowWait = waitingId !== null && waitingId === slowAttemptId;
+
+  useEffect(() => {
+    if (waitingId === null) return;
+    const timer = setTimeout(() => setSlowAttemptId(waitingId), 10_000);
+    return () => clearTimeout(timer);
+  }, [waitingId]);
+
+  const start = async (provider: CloudSocialProvider, id: number, token: string | null) => {
+    const controller = new AbortController();
+    activeSocialAttemptRef.current = { id, provider, controller };
     forgetPendingEmailCode();
-    dispatch({ kind: 'start-chosen', provider });
+    dispatch({ kind: 'start-chosen', provider, attemptId: id });
     const result = await startSocialSignIn(
       provider,
       window.location,
       query.email,
-      verification.token,
-      request.signal,
+      token,
+      controller.signal,
     );
-    if (request.signal.aborted) return;
-    socialStartRequest.current = null;
-    dispatch({ kind: 'start-answered', provider, outcome: result.status });
+    if (controller.signal.aborted || activeSocialAttemptRef.current?.id !== id) return;
+    activeSocialAttemptRef.current = null;
+    dispatch({ kind: 'start-answered', provider, attemptId: id, outcome: result.status });
     if (result.status === 'started') navigate(result.href);
   };
+
+  const chooseProvider = (provider: CloudSocialProvider) => {
+    if (activeSocialAttemptRef.current !== null) return;
+    const verification = challenge.ready ? challenge.consume() : null;
+    const id = ++nextAttemptIdRef.current;
+    activeSocialAttemptRef.current = { id, provider, controller: null };
+    if (verification === null) {
+      dispatch({ kind: 'start-waiting', provider, attemptId: id });
+      return;
+    }
+    void start(provider, id, verification.token);
+  };
+
+  const resolveWait = useEffectEvent(() => {
+    const active = activeSocialAttemptRef.current;
+    if (active?.id !== waitingId || active.controller !== null) return;
+    const focusRecovery =
+      document.activeElement === cancelRef.current ||
+      document.activeElement === slowRetryRef.current;
+    if (challenge.status === 'failed') {
+      activeSocialAttemptRef.current = null;
+      dispatch({ kind: 'challenge-failed', focusRecovery });
+      return;
+    }
+    if (challenge.status !== 'ready' || document.visibilityState === 'hidden') return;
+    const verification = challenge.consume();
+    if (verification === null) return;
+    if (focusRecovery) options.current.get(active.provider)?.focus();
+    void start(active.provider, active.id, verification.token);
+  });
+
+  useLayoutEffect(() => {
+    if (waitingId !== null && challenge.status !== 'pending') resolveWait();
+  }, [waitingId, challenge.status]);
+
+  const cancelWait = (retry: boolean) => {
+    if (activeSocialAttemptRef.current?.controller !== null) return;
+    activeSocialAttemptRef.current = null;
+    dispatch({ kind: 'wait-cancelled', restoreFocus: true });
+    if (retry) challenge.retry();
+  };
+
+  const name = waiting === null ? null : SOCIAL_PROVIDER_NAMES[waiting];
+  const providerStatus = (
+    <div className={slowWait ? 'flex flex-col items-center gap-2' : 'contents'}>
+      <p
+        role="status"
+        className={slowWait ? 'text-center text-muted-foreground text-sm' : 'sr-only'}
+      >
+        {slowWait ? t`Taking longer than usual.` : name === null ? '' : t`Continuing with ${name}…`}
+      </p>
+      {slowWait ? (
+        <div className="flex flex-wrap justify-center gap-2">
+          <Button
+            ref={slowRetryRef}
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => cancelWait(true)}
+          >
+            <Trans>Try again</Trans>
+          </Button>
+          <Button
+            ref={cancelRef}
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => cancelWait(false)}
+          >
+            <Trans>Cancel</Trans>
+          </Button>
+        </div>
+      ) : null}
+    </div>
+  );
 
   const failureMessage = (error: WelcomeError, provider: CloudSocialProvider | null): string => {
     const name = provider === null ? null : SOCIAL_PROVIDER_NAMES[provider];
@@ -239,7 +385,7 @@ export function WelcomeApp() {
       case 'session-expired':
         return t`Your sign-in session expired. Please try again.`;
       case 'challenge-rejected':
-        return t`We couldn't verify your browser. Try again or reload the page.`;
+        return t`Couldn't sign in. Try again or reload.`;
       case 'challenge-unavailable':
         return t`Sign-in is unavailable right now. Try again in a moment.`;
       case 'challenge-reload':
@@ -255,12 +401,10 @@ export function WelcomeApp() {
   const emailCodeStep = emailCodeRequested && methods?.emailCode === true;
   const selectMethod = (method: 'email' | null) => {
     window.history.pushState(window.history.state, '', welcomeMethodHref(window.location, method));
-    socialStartRequest.current?.abort();
+    abortSocialAttempt(activeSocialAttemptRef);
     setEmailCodeRequested(method === 'email');
     dispatch({ kind: 'method-changed', query: { ...query, emailCode: method === 'email' } });
   };
-  const starting = startingProvider(state);
-  const busy = starting !== null;
   const providerButtons = providers.map((provider) => {
     const Icon = PROVIDER_ICONS[provider];
     const name = SOCIAL_PROVIDER_NAMES[provider];
@@ -275,21 +419,23 @@ export function WelcomeApp() {
         type="button"
         variant="outline"
         size="lg"
-        className="h-11 w-full gap-3"
-        disabled={busy || !challenge.ready}
+        className="h-11 w-full gap-3 aria-busy:data-disabled:opacity-100"
+        disabled={busy || (challengeSiteKey !== undefined && challenge.status === 'failed')}
         focusableWhenDisabled
         aria-busy={starting === provider}
-        onClick={() => void start(provider)}
+        onClick={() => chooseProvider(provider)}
         data-testid={`welcome-${provider}`}
+        icon={
+          waiting === provider ? (
+            <Spinner aria-hidden="true" role="presentation" />
+          ) : starting === provider ? (
+            <Spinner />
+          ) : (
+            <Icon aria-hidden="true" className="size-4" />
+          )
+        }
       >
-        {starting === provider ? (
-          <Spinner className="size-4" />
-        ) : (
-          <Icon aria-hidden="true" className="size-4" />
-        )}
-        <span>
-          <Trans>Continue with {name}</Trans>
-        </span>
+        <Trans>Continue with {name}</Trans>
       </SignInOption>
     );
   });
@@ -345,6 +491,11 @@ export function WelcomeApp() {
             initialEmail={email}
             socialProviders={providers}
             providerButtons={providerButtons}
+            providerStatus={providerStatus}
+            onDifferentEmail={() => {
+              abortSocialAttempt(activeSocialAttemptRef);
+              dispatch({ kind: 'start-aborted' });
+            }}
             challengePending={challengeSiteKey !== undefined && challenge.status === 'pending'}
             challengeReady={challenge.ready}
             consumeChallenge={challenge.consume}
@@ -387,8 +538,8 @@ export function WelcomeApp() {
                 }}
                 ref={emailOption}
                 data-testid="welcome-email-code"
+                icon={<Mail aria-hidden="true" className="size-4" />}
               >
-                <Mail aria-hidden="true" className="size-4" />
                 <Trans>Continue with email</Trans>
               </SignInOption>
             ) : null}
@@ -396,11 +547,18 @@ export function WelcomeApp() {
         )}
         <div className="flex w-full flex-col items-center gap-4">
           {challengeSiteKey === undefined ? null : (
-            <SignInChallenge
-              ref={challengeContainerRef}
-              status={challenge.status}
-              onRetry={challenge.retry}
-            />
+            <div className="w-full">
+              {emailCodeStep ? null : providerStatus}
+              <SignInChallenge
+                ref={challengeContainerRef}
+                status={challenge.status}
+                retrying={challenge.retrying}
+                onRetry={challenge.retry}
+                retryButtonRef={challengeRetryRef}
+                suppressPendingStatus={busy}
+                suppressFailure={busy && waiting === null}
+              />
+            </div>
           )}
           <p className="text-center text-muted-foreground text-xs" data-testid="welcome-terms">
             <Trans>

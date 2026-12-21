@@ -3223,9 +3223,6 @@ msgstr "브라우저"
 msgid "Browser storage is unavailable. Allow this site to store data or free up space, then try again."
 msgstr "브라우저 저장소를 사용할 수 없습니다. 이 사이트에서 데이터를 저장하도록 허용하거나 저장 공간을 확보한 후 다시 시도하세요."
 
-msgid "Browser verified"
-msgstr "브라우저 확인 완료"
-
 msgid "Bug report {0}"
 msgstr "버그 보고서 {0}"
 
@@ -3636,9 +3633,6 @@ msgstr "이 계정의 파일이 아직 업로드 중인지 확인하고 있습�
 
 msgid "Checking your AI tools…"
 msgstr "내 AI 도구 확인 중…"
-
-msgid "Checking your browser"
-msgstr "브라우저 확인 중"
 
 msgid "Checking: {done} / {total}"
 msgstr "확인 중: {done} / {total}"
@@ -4226,6 +4220,9 @@ msgstr "월간으로 계속"
 
 msgid "Continue with yearly"
 msgstr "연간으로 계속"
+
+msgid "Continuing with {name}…"
+msgstr "{name}(으)로 계속하는 중…"
 
 msgid "Convert selection to footnote"
 msgstr "선택 영역을 각주로 변환"
@@ -5175,6 +5172,9 @@ msgstr "{name}의 사본을 정리할 수 없습니다. {detail}"
 
 msgid "Couldn't share this page. Try again."
 msgstr "이 페이지를 공유할 수 없습니다. 다시 시도하세요."
+
+msgid "Couldn't sign in. Try again or reload."
+msgstr "로그인할 수 없습니다. 다시 시도하거나 페이지를 새로고침하세요."
 
 msgid "Couldn't sign out. Try again."
 msgstr "로그아웃하지 못했습니다. 다시 시도하세요."
@@ -14491,6 +14491,9 @@ msgstr "원한다면 확인해 보세요. 수신하는 정확한 파일입니다
 msgid "Take upstream"
 msgstr "소스 버전 받기"
 
+msgid "Taking longer than usual."
+msgstr "평소보다 오래 걸리고 있습니다."
+
 msgid "Talk to sales"
 msgstr "영업팀에 문의"
 
@@ -17874,12 +17877,6 @@ msgstr "OpenKnowledge가 일부 편집 내용을 저장할 수 없어 폴더 동
 
 msgid "We couldn't turn off folder sync, so this brain wasn't deleted. Try again."
 msgstr "폴더 동기화를 끌 수 없어 이 브레인을 삭제하지 못했습니다. 다시 시도하세요."
-
-msgid "We couldn't verify your browser. Reload the page, allow challenges.cloudflare.com, or try another browser or network."
-msgstr "브라우저를 확인하지 못했습니다. 페이지를 새로고침하거나 challenges.cloudflare.com에 대한 접근을 허용하거나 다른 브라우저 또는 네트워크를 사용해 보세요."
-
-msgid "We couldn't verify your browser. Try again or reload the page."
-msgstr "브라우저를 확인하지 못했습니다. 다시 시도하거나 페이지를 새로고침하세요."
 
 msgid "We don't know who this mention is for. Choose a person to fix it."
 msgstr "이 멘션의 대상을 알 수 없습니다. 바로잡으려면 사람을 선택하세요."

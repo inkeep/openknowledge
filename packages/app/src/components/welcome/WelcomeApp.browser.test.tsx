@@ -16,6 +16,7 @@ import {
   resolvedHref,
 } from '@/test-utils/document-navigations.test-helper';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
+import { readPendingEmailCode, rememberPendingEmailCode } from './pending-email-code';
 import { loadTurnstile, type Turnstile } from './turnstile';
 import { WelcomeApp } from './WelcomeApp';
 import { readWelcomeQuery, resolveWelcomeArrival } from './welcome';
@@ -704,15 +705,22 @@ describe('WelcomeApp', () => {
       'Sign-in is unavailable right now. Try again in a moment.',
     );
     await waitFor(() => expect(document.activeElement).toBe(google));
-    expect(google.getAttribute('aria-disabled')).toBe('true');
+    expect(google.getAttribute('aria-disabled')).not.toBe('true');
     expect(reset).toHaveBeenCalledExactlyOnceWith('widget');
     await userEvent.keyboard('{Enter}');
+    expectWaiting(google);
     expect(starts).toHaveLength(1);
+    const widget = renderWidget.mock.calls[0]?.[1];
+    if (!widget) throw new Error('Missing sign-in widget');
+    act(() => widget.callback('renewed'));
+    await screen.findByTestId('welcome-error');
+    expect(starts).toHaveLength(2);
+    expect(document.activeElement).toBe(google);
 
     await userEvent.click(screen.getByTestId('welcome-email-code'));
     await userEvent.click(await screen.findByTestId('welcome-other-options'));
     const restoredGoogle = await screen.findByTestId('welcome-google');
-    expect(restoredGoogle.getAttribute('aria-disabled')).toBe('true');
+    expect(restoredGoogle.getAttribute('aria-disabled')).not.toBe('true');
     await waitFor(() => expect(document.activeElement).toBe(restoredGoogle));
   });
 
@@ -808,6 +816,528 @@ function enteredCode() {
     .join('');
 }
 
+const protectedMethods = { ...allMethods, emailCode: true, turnstileSiteKey: 'site-key' };
+const signInFailure = "Couldn't sign in. Try again or reload.";
+const providerUrl = 'https://idp.example.test/authorize';
+const continuing = 'Continuing with Google…';
+const takingLonger = 'Taking longer than usual.';
+
+async function openProtectedChooser(start: Answer = () => Response.json({ url: providerUrl })) {
+  const render = vi.fn<Turnstile['render']>(() => 'widget');
+  const reset = vi.fn<Turnstile['reset']>();
+  const remove = vi.fn<Turnstile['remove']>();
+  vi.mocked(loadTurnstile).mockResolvedValue({ render, reset, remove });
+  onTestFinished(() => {
+    vi.mocked(loadTurnstile).mockReset();
+  });
+  const posts: RequestInit[] = [];
+  const requests = cloudAuth({
+    '/auth/sign-in-methods': () => Response.json(protectedMethods),
+    '/auth/sign-in/social': (init) => {
+      if (!init) throw new Error('Missing sign-in request');
+      posts.push(init);
+      return start(init);
+    },
+    '/auth/email-otp/send-verification-otp': () => Response.json({ success: true }),
+    '/auth/sign-in/email-otp': () =>
+      Response.json({ code: 'EMAIL_CODE_LIMIT_REACHED' }, { status: 429 }),
+  });
+  const view = renderWelcome();
+  await screen.findByTestId('welcome-email-code');
+  await waitFor(() => expect(render).toHaveBeenCalledOnce());
+  const widget = render.mock.calls[0];
+  if (!widget) throw new Error('Missing sign-in widget');
+  return { view, host: widget[0], challenge: widget[1], render, reset, remove, posts, requests };
+}
+
+async function settleLateSuccess(reply: PromiseWithResolvers<Response>) {
+  const response = Response.json({ url: providerUrl });
+  const read = vi.spyOn(response, 'json');
+  await act(async () => {
+    reply.resolve(response);
+    await vi.waitFor(() => expect(read.mock.settledResults[0]?.type).toBe('fulfilled'));
+  });
+}
+
+function enabledGoogle() {
+  const google = screen.getByRole('button', { name: 'Continue with Google' });
+  expect(google.getAttribute('aria-disabled')).not.toBe('true');
+  return google;
+}
+
+function expectWaiting(google: HTMLElement) {
+  expect(google.getAttribute('aria-busy')).toBe('true');
+  const status = screen.getByText(continuing);
+  expect(status.getAttribute('role')).toBe('status');
+  expect(status.getBoundingClientRect().height).toBeLessThanOrEqual(1);
+  expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+  return status;
+}
+
+function reachSlowWait(google: HTMLElement) {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  act(() => google.click());
+  const status = expectWaiting(google);
+  act(() => {
+    vi.advanceTimersByTime(9_999);
+  });
+  expect(expectWaiting(google)).toBe(status);
+  act(() => {
+    vi.advanceTimersByTime(1);
+  });
+  vi.useRealTimers();
+  expect(screen.getByText(takingLonger)).toBe(status);
+  expect(status.getBoundingClientRect().height).toBeGreaterThan(1);
+  const retry = screen.getByRole('button', { name: 'Try again' });
+  const cancel = screen.getByRole('button', { name: 'Cancel' });
+  for (const control of [retry, cancel]) {
+    expect(control.getAttribute('type')).toBe('button');
+    expect(status.contains(control)).toBe(false);
+  }
+  return { status, retry, cancel };
+}
+
+async function lockEmail(challenge: Parameters<Turnstile['render']>[1]) {
+  await userEvent.click(screen.getByTestId('welcome-email-code'));
+  act(() => challenge.callback('send'));
+  await sendCodeTo('ada@example.test');
+  await pasteCode('123456');
+  act(() => challenge.callback('verify'));
+  await userEvent.click(screen.getByTestId('welcome-verify'));
+  await screen.findByTestId('welcome-locked-providers');
+  await expect.element(screen.getByTestId('welcome-email-error')).toHaveFocus();
+}
+
+describe('WelcomeApp social sign-in', () => {
+  test('offers all providers while the challenge is pending', async () => {
+    const { host, challenge } = await openProtectedChooser();
+    expect(host.hidden).toBe(false);
+    expect(screen.queryByText('Retrying…')).toBeNull();
+    expect(screen.queryByText('Ready')).toBeNull();
+    for (const name of ['Google', 'Microsoft', 'GitHub']) {
+      const button = screen.getByRole('button', { name: `Continue with ${name}` });
+      expect.soft(button.getAttribute('aria-disabled')).not.toBe('true');
+      expect.soft(button.hasAttribute('data-disabled')).toBe(false);
+      expect.soft(getComputedStyle(button).opacity).toBe('1');
+      expect.soft(getComputedStyle(button).pointerEvents).not.toBe('none');
+    }
+    act(() => challenge.callback('proof'));
+    expect(screen.queryByText('Retrying…')).toBeNull();
+    expect(screen.queryByText('Ready')).toBeNull();
+    await userEvent.click(screen.getByTestId('welcome-email-code'));
+    await sendCodeTo('ada@example.test');
+    expect(screen.queryByText('Retrying…')).toBeNull();
+    act(() => challenge.callback('verify-proof'));
+    expect(screen.queryByText('Ready')).toBeNull();
+  });
+
+  test('hides a background challenge failure while a social request is in flight', async () => {
+    const reply = Promise.withResolvers<Response>();
+    const { challenge, posts } = await openProtectedChooser(() => reply.promise);
+    act(() => challenge.callback('initial-proof'));
+    await userEvent.click(enabledGoogle());
+    expect(posts).toHaveLength(1);
+    act(() => challenge['error-callback']('110200'));
+    expect(screen.queryByText(signInFailure)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+    await act(async () => {
+      reply.resolve(Response.json({ code: 'PROVIDER_UNAVAILABLE' }, { status: 503 }));
+    });
+    expect(await screen.findByText(signInFailure)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
+  });
+
+  test('keeps background challenge failure hidden through redirect when the request succeeds', async () => {
+    const reply = Promise.withResolvers<Response>();
+    const { challenge, posts } = await openProtectedChooser(() => reply.promise);
+    act(() => challenge.callback('initial-proof'));
+    await userEvent.click(enabledGoogle());
+    expect(posts).toHaveLength(1);
+    act(() => challenge['error-callback']('110200'));
+    expect(screen.queryByText(signInFailure)).toBeNull();
+    await act(async () => {
+      reply.resolve(Response.json({ url: providerUrl }));
+    });
+    await waitFor(() => expect(navigations.urls()).toEqual([providerUrl]));
+    expect(screen.queryByText(signInFailure)).toBeNull();
+  });
+
+  test.each(['click', 'Enter', 'Space'])(
+    'queues one sign-in by %s and sends only after verification',
+    async (input) => {
+      const reply = Promise.withResolvers<Response>();
+      const { host, challenge, reset, posts } = await openProtectedChooser(() => reply.promise);
+      const google = enabledGoogle();
+      const rows = within(screen.getByTestId('welcome')).getAllByRole('button');
+      expect(rows).toHaveLength(4);
+      const positions = () => rows.map((row) => row.getBoundingClientRect().toJSON());
+      await document.fonts.ready;
+      const before = positions();
+      const liveRegions = screen.getAllByRole('status');
+      if (input === 'click') await userEvent.click(google);
+      else {
+        google.focus();
+        expect(document.activeElement).toBe(google);
+        await userEvent.keyboard(input === 'Enter' ? '{Enter}' : ' ');
+      }
+      const status = expectWaiting(google);
+      expect(liveRegions).toContain(status);
+      expect(host.hidden).toBe(false);
+      expect(screen.getAllByRole('status').filter((node) => node.textContent)).toEqual([status]);
+      expect(google.querySelector('svg[aria-hidden="true"][role="presentation"]')).not.toBeNull();
+      expect(google).toHaveAccessibleName('Continue with Google');
+      for (const row of rows.slice(1)) {
+        expect(row.hasAttribute('data-disabled')).toBe(true);
+        await expect.element(row).toHaveStyle({ opacity: '0.5' });
+      }
+      expect(getComputedStyle(google).opacity).toBe('1');
+      expect(positions()).toEqual(before);
+      await userEvent.keyboard('{Enter}{Enter}');
+      expect(posts).toEqual([]);
+      expect(reset).not.toHaveBeenCalled();
+      act(() => challenge.callback('proof'));
+      expect(posts).toHaveLength(1);
+      expect(posts[0]?.method).toBe('POST');
+      expect(JSON.parse(String(posts[0]?.body))).toMatchObject({ provider: 'google' });
+      expect(new Headers(posts[0]?.headers).get('x-captcha-response')).toBe('proof');
+      expect(reset).toHaveBeenCalledExactlyOnceWith('widget');
+      expect(status.textContent).toBe('');
+      const spinner = within(google).getByRole('status', { name: 'Loading' });
+      expect(
+        screen
+          .getAllByRole('status')
+          .filter((node) => node.textContent || node.hasAttribute('aria-label')),
+      ).toEqual([spinner]);
+      expect(google).toHaveAccessibleName('Continue with Google');
+      expect(google.getAttribute('aria-busy')).toBe('true');
+      await Promise.allSettled(google.getAnimations().map((animation) => animation.finished));
+      expect(getComputedStyle(google).opacity).toBe('1');
+      expect(positions()).toEqual(before);
+      reply.resolve(Response.json({ url: providerUrl }));
+      await waitFor(() => expect(navigations.urls()).toEqual([providerUrl]));
+      expect(posts).toHaveLength(1);
+    },
+  );
+
+  test('uses ready proof immediately and ignores a second activation in the same task', async () => {
+    const { challenge, posts, reset } = await openProtectedChooser();
+    act(() => challenge.callback('ready'));
+    const google = enabledGoogle();
+    act(() => {
+      google.click();
+      google.click();
+      expect(posts).toHaveLength(1);
+    });
+    expect(screen.queryByText(continuing)).toBeNull();
+    expect(google).toHaveAccessibleName('Continue with Google');
+    expect(reset).toHaveBeenCalledOnce();
+    await waitFor(() => expect(navigations.urls()).toEqual([providerUrl]));
+  });
+
+  test('queues when the displayed ready proof expires on the click tick', async () => {
+    const { challenge, posts, reset } = await openProtectedChooser();
+    act(() => challenge.callback('old'));
+    const google = enabledGoogle();
+    act(() => {
+      challenge['expired-callback']();
+      google.click();
+      google.click();
+    });
+    expectWaiting(google);
+    expect(posts).toEqual([]);
+    await act(async () => challenge.callback('fresh'));
+    expect(posts).toHaveLength(1);
+    expect(new Headers(posts[0]?.headers).get('x-captcha-response')).toBe('fresh');
+    expect(reset).toHaveBeenCalledOnce();
+    await waitFor(() => expect(navigations.urls()).toEqual([providerUrl]));
+  });
+
+  test('offers recovery ten seconds after selection and retries without restarting sign-in', async () => {
+    const { challenge, render, remove, posts } = await openProtectedChooser();
+    const google = enabledGoogle();
+    const { status, retry } = reachSlowWait(google);
+    expect(status.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+      screen.getByTestId('welcome-email-code').getBoundingClientRect().bottom,
+    );
+    expect(retry.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+      screen.getByTestId('welcome-terms').getBoundingClientRect().top,
+    );
+    await userEvent.click(retry);
+    await waitFor(() => expect(render).toHaveBeenCalledTimes(2));
+    expect(remove).toHaveBeenCalledExactlyOnceWith('widget');
+    expect(document.activeElement).toBe(google);
+    const next = render.mock.calls[1]?.[1];
+    if (!next) throw new Error('Missing retry widget');
+    await act(async () => {
+      challenge.callback('discarded');
+      next.callback('fresh');
+    });
+    expect(posts).toEqual([]);
+    expect(navigations.urls()).toEqual([]);
+    expect(enabledGoogle()).toBe(google);
+  });
+
+  test.each(['Try again', 'Cancel'])(
+    'hands focus from %s to recovery on failure and enables a fresh choice',
+    async (name) => {
+      const { challenge, render, posts } = await openProtectedChooser();
+      const google = enabledGoogle();
+      const { retry, cancel } = reachSlowWait(google);
+      const control = name === 'Cancel' ? cancel : retry;
+      control.focus();
+      expect(document.activeElement).toBe(control);
+      act(() => challenge['error-callback']('110200'));
+      expect(screen.getByText(signInFailure).getBoundingClientRect().height).toBeGreaterThan(1);
+      const recovery = screen.getByRole('button', { name: 'Try again' });
+      expect(recovery).not.toBe(retry);
+      expect(document.activeElement).toBe(recovery);
+      for (const provider of allMethods.socialProviders) {
+        expect(screen.getByTestId(`welcome-${provider}`).hasAttribute('data-disabled')).toBe(true);
+      }
+      await userEvent.click(recovery);
+      await waitFor(() => expect(render).toHaveBeenCalledTimes(2));
+      expect(enabledGoogle()).toBe(google);
+      await expect.element(google).toHaveStyle({ opacity: '1' });
+      const next = render.mock.calls[1]?.[1];
+      if (!next) throw new Error('Missing retry widget');
+      await act(async () => next.callback('new'));
+      expect(posts).toEqual([]);
+      expect(navigations.urls()).toEqual([]);
+      await userEvent.click(google);
+      await waitFor(() => expect(navigations.urls()).toEqual([providerUrl]));
+      expect(posts).toHaveLength(1);
+      expect(new Headers(posts[0]?.headers).get('x-captcha-response')).toBe('new');
+    },
+  );
+
+  test.each(['Try again', 'Cancel', 'Terms of Service'])(
+    'hiding the tab ends the wait and only restores focus if %s disappears',
+    async (name) => {
+      const { challenge, posts } = await openProtectedChooser();
+      const google = enabledGoogle();
+      const { retry, cancel } = reachSlowWait(google);
+      const terms = screen.getByRole('link', { name: 'Terms of Service' });
+      const control = { 'Try again': retry, Cancel: cancel, 'Terms of Service': terms }[name];
+      if (!control) throw new Error(`Unknown control ${name}`);
+      const expected = control === terms ? terms : google;
+      control.focus();
+      expect(document.activeElement).toBe(control);
+      const visibility = vi.spyOn(document, 'visibilityState', 'get');
+      visibility.mockReturnValue('hidden');
+      act(() => document.dispatchEvent(new Event('visibilitychange')));
+      expect(retry.isConnected).toBe(false);
+      expect(cancel.isConnected).toBe(false);
+      expect(terms.isConnected).toBe(true);
+      expect(document.activeElement).toBe(expected);
+      visibility.mockReturnValue('visible');
+      act(() => document.dispatchEvent(new Event('visibilitychange')));
+      await act(async () => challenge.callback('proof'));
+      expect(posts).toEqual([]);
+      expect(document.activeElement).toBe(expected);
+    },
+  );
+
+  test.each(['Cancel', 'Terms of Service'])(
+    'only restores focus on dispatch if %s disappears',
+    async (name) => {
+      const { challenge, posts } = await openProtectedChooser(unanswered);
+      const google = enabledGoogle();
+      const { cancel } = reachSlowWait(google);
+      const target = name === 'Cancel' ? cancel : screen.getByRole('link', { name });
+      target.focus();
+      expect(document.activeElement).toBe(target);
+      act(() => challenge.callback('proof'));
+      expect(posts).toHaveLength(1);
+      expect(document.activeElement).toBe(target === cancel ? google : target);
+      expect(screen.queryByText('Retrying…')).toBeNull();
+      expect(screen.queryByText('Ready')).toBeNull();
+    },
+  );
+
+  test('cancelling keeps the pending code until a provider actually starts', async () => {
+    const pending = { address: 'ada@example.test', sentAt: Date.now() };
+    rememberPendingEmailCode(pending);
+    const { challenge, posts } = await openProtectedChooser();
+    const google = enabledGoogle();
+    const { cancel } = reachSlowWait(google);
+    await userEvent.click(cancel);
+    expect(document.activeElement).toBe(google);
+    await act(async () => challenge.callback('proof'));
+    expect(posts).toEqual([]);
+    expect(navigations.urls()).toEqual([]);
+    expect(readPendingEmailCode()).toEqual(pending);
+    await userEvent.click(enabledGoogle());
+    await waitFor(() => expect(navigations.urls()).toEqual([providerUrl]));
+    expect(readPendingEmailCode()).toBeNull();
+  });
+
+  test('opens email after cancellation and abandons a queued provider on history traversal', async () => {
+    const { challenge, posts } = await openProtectedChooser();
+    const { cancel } = reachSlowWait(enabledGoogle());
+    await userEvent.click(cancel);
+    await userEvent.click(screen.getByTestId('welcome-email-code'));
+    await userEvent.click(await screen.findByTestId('welcome-other-options'));
+    const google = await screen.findByTestId('welcome-google');
+    await expect.element(google).toHaveFocus();
+    await userEvent.keyboard('{Enter}');
+    expectWaiting(google);
+    history.back();
+    await screen.findByTestId('welcome-email-address');
+    await act(async () => challenge.callback('proof'));
+    expect(posts).toEqual([]);
+    expect(navigations.all).toEqual([
+      { type: 'traverse', url: resolvedHref('/welcome?method=email') },
+    ]);
+  });
+
+  test.each(['hidden', 'pagehide', 'pageshow', 'unmount'])(
+    'abandons a wait on %s even when proof arrives later',
+    async (exit) => {
+      const { view, challenge, posts } = await openProtectedChooser();
+      const google = enabledGoogle();
+      await userEvent.click(google);
+      expectWaiting(google);
+      if (exit === 'unmount') view.unmount();
+      else if (exit === 'hidden') {
+        const visibility = vi.spyOn(document, 'visibilityState', 'get');
+        for (const state of ['hidden', 'visible'] as const) {
+          visibility.mockReturnValue(state);
+          act(() => document.dispatchEvent(new Event('visibilitychange')));
+        }
+      } else {
+        act(() => window.dispatchEvent(new PageTransitionEvent(exit, { persisted: true })));
+      }
+      await act(async () => challenge.callback('proof'));
+      expect(posts).toEqual([]);
+      expect(navigations.urls()).toEqual([]);
+      if (exit === 'unmount') expect(google.isConnected).toBe(false);
+      else {
+        await userEvent.click(enabledGoogle());
+        await waitFor(() => expect(navigations.urls()).toEqual([providerUrl]));
+      }
+    },
+  );
+
+  test.each(['hidden', 'pagehide', 'unmount'])(
+    'a request already sent survives %s only when the page stays',
+    async (exit) => {
+      const reply = Promise.withResolvers<Response>();
+      const { view, challenge, posts } = await openProtectedChooser(() => reply.promise);
+      act(() => challenge.callback('proof'));
+      await userEvent.click(enabledGoogle());
+      expect(posts).toHaveLength(1);
+      expect(posts[0]?.signal?.aborted).toBe(false);
+      if (exit === 'unmount') view.unmount();
+      else if (exit === 'hidden') {
+        const visibility = vi.spyOn(document, 'visibilityState', 'get');
+        for (const state of ['hidden', 'visible'] as const) {
+          visibility.mockReturnValue(state);
+          act(() => document.dispatchEvent(new Event('visibilitychange')));
+        }
+      } else {
+        act(() => window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: false })));
+      }
+      if (exit === 'hidden') {
+        expect(posts[0]?.signal?.aborted).toBe(false);
+        reply.resolve(Response.json({ url: providerUrl }));
+        await waitFor(() => expect(navigations.urls()).toEqual([providerUrl]));
+      } else {
+        expect(posts[0]?.signal?.aborted).toBe(true);
+        await settleLateSuccess(reply);
+        expect(navigations.urls()).toEqual([]);
+      }
+      expect(posts).toHaveLength(1);
+    },
+  );
+
+  test.each(['waiting', 'in flight'])(
+    'changing email abandons a social sign-in while %s',
+    async (phase) => {
+      const reply = Promise.withResolvers<Response>();
+      const { challenge, posts, requests } = await openProtectedChooser(() => reply.promise);
+      await lockEmail(challenge);
+      const google = screen.getByRole('button', { name: 'Continue with Google' });
+      const form = google.closest('form');
+      if (!form) throw new Error('Missing code form');
+      const submit = vi.fn();
+      form.addEventListener('submit', submit);
+      expect(google.getAttribute('type')).toBe('button');
+      if (phase === 'waiting') {
+        const { status } = reachSlowWait(enabledGoogle());
+        expect(form.contains(status)).toBe(true);
+        expect(status.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+          screen.getByTestId('welcome-locked-providers').getBoundingClientRect().bottom,
+        );
+        expect(posts).toEqual([]);
+      } else {
+        act(() => challenge.callback('proof'));
+        await userEvent.click(google);
+        expect(posts).toHaveLength(1);
+        expect(posts[0]?.signal?.aborted).toBe(false);
+      }
+      await userEvent.click(screen.getByRole('button', { name: 'Use a different email' }));
+      await screen.findByTestId('welcome-email-address');
+      expect(submit).not.toHaveBeenCalled();
+      if (phase === 'in flight') {
+        expect(posts[0]?.signal?.aborted).toBe(true);
+        await settleLateSuccess(reply);
+      }
+      await act(async () => challenge.callback('fresh'));
+      expect(posts).toHaveLength(phase === 'waiting' ? 0 : 1);
+      expect(requests.filter((path) => path === '/auth/sign-in/email-otp')).toHaveLength(1);
+      expect(navigations.urls()).toEqual([]);
+      await userEvent.click(screen.getByTestId('welcome-other-options'));
+      expect(await screen.findByTestId('welcome-google')).toBe(enabledGoogle());
+    },
+  );
+
+  test('restoring the page discards a late success even after reselecting Google', async () => {
+    const first = Promise.withResolvers<Response>();
+    const second = Promise.withResolvers<Response>();
+    const { challenge, posts } = await openProtectedChooser(
+      vi.fn<Answer>().mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise),
+    );
+    act(() => challenge.callback('first'));
+    await userEvent.click(enabledGoogle());
+    expect(posts[0]?.signal?.aborted).toBe(false);
+    act(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
+    expect(posts[0]?.signal?.aborted).toBe(true);
+    act(() => challenge.callback('second'));
+    const google = enabledGoogle();
+    await userEvent.click(google);
+    expect(posts).toHaveLength(2);
+    await settleLateSuccess(first);
+    expect(navigations.urls()).toEqual([]);
+    expect(google.getAttribute('aria-busy')).toBe('true');
+    expect(posts[1]?.signal?.aborted).toBe(false);
+    second.resolve(Response.json({ url: `${providerUrl}/second` }));
+    await waitFor(() => expect(navigations.urls()).toEqual([`${providerUrl}/second`]));
+  });
+
+  test.each(['email', 'social'])(
+    'shows a brief remedy when the server rejects %s proof',
+    async (method) => {
+      const rejected = () =>
+        Response.json({ code: 'TURNSTILE_VERIFICATION_FAILED' }, { status: 403 });
+      if (method === 'email') {
+        emailCodeServer({ send: rejected });
+        visit('?method=email&email=ada%40example.test');
+        renderWelcome();
+        await userEvent.click(await screen.findByTestId('welcome-send-code'));
+      } else {
+        const { challenge } = await openProtectedChooser(rejected);
+        act(() => challenge.callback('proof'));
+        await userEvent.click(enabledGoogle());
+      }
+      expect((await screen.findByRole('alert')).textContent).toBe(signInFailure);
+    },
+  );
+});
+
 describe('WelcomeApp email code', () => {
   test('a signed-in arrival preserves the email code this tab already sent', async () => {
     emailCodeServer();
@@ -860,17 +1390,17 @@ describe('WelcomeApp email code', () => {
     await waitFor(() => expect(scripts).toHaveLength(1));
     act(() => scripts[0]?.dispatchEvent(new Event('error')));
 
-    const status = await screen.findByText(/allow challenges\.cloudflare\.com/);
+    const status = await screen.findByText(signInFailure);
     const retry = screen.getByRole('button', { name: 'Try again' });
     retry.focus();
     await userEvent.keyboard('{Enter}');
     await waitFor(() => expect(scripts).toHaveLength(2));
-    expect(status.textContent).toBe('Checking your browser');
+    expect(status.textContent).toBe('Retrying…');
     expect(document.activeElement).toBe(status);
 
     vi.stubGlobal('turnstile', { render: renderWidget, reset: vi.fn(), remove: vi.fn() });
     act(() => scripts[1]?.dispatchEvent(new Event('load')));
-    await waitFor(() => expect(status.textContent).toBe('Browser verified'));
+    await waitFor(() => expect(status.textContent).toBe('Ready'));
     expect(renderWidget).toHaveBeenCalledTimes(1);
     expect(document.activeElement).toBe(status);
     const google = await screen.findByTestId('welcome-google');
@@ -962,7 +1492,9 @@ describe('WelcomeApp email code', () => {
     );
     expect(requests).toEqual(['/auth/sign-in-methods']);
     await userEvent.fill(email, 'ada@example.test');
-    expect(send.textContent).toBe('Checking your browser');
+    expect(send.textContent).toBe('Send code');
+    expect(send.getAttribute('aria-busy')).toBe('true');
+    expect(send.hasAttribute('disabled')).toBe(true);
     act(() => widget.callback('send-token'));
     expect(top(email)).toBeCloseTo(emailTop, 0);
     expect(top(send)).toBeCloseTo(sendTop, 0);
@@ -975,12 +1507,16 @@ describe('WelcomeApp email code', () => {
     const verifyTop = top(verify);
     const resend = screen.getByRole('button', { name: 'Resend code' });
     expect(resend.getAttribute('aria-busy')).toBe('true');
-    const resendStatus = screen.getByText('Checking your browser', {
-      selector: 'form [role=status]',
-    });
-    expect(resendStatus.getBoundingClientRect().height).toBeGreaterThan(1);
+    expect(resend.hasAttribute('disabled')).toBe(true);
+    const form = resend.closest('form');
+    if (!form) throw new Error('Missing code form');
+    const resendStatus = within(form).getByRole('status');
+    expect(resendStatus.textContent).toBe('');
+    expect(resendStatus.getBoundingClientRect().height).toBeLessThanOrEqual(1);
     await pasteCode('123456');
-    expect(verify.textContent).toBe('Checking your browser');
+    expect(verify.textContent).toBe('Verify');
+    expect(verify.getAttribute('aria-busy')).toBe('true');
+    expect(verify.hasAttribute('disabled')).toBe(true);
     act(() => widget['error-callback']('110200'));
     expect(console.warn).toHaveBeenCalledWith('[welcome] Turnstile widget failed', {
       reason: 'widget-error',
