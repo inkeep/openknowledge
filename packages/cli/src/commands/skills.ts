@@ -10,6 +10,7 @@ import {
 } from '@inkeep/openknowledge-core/public-api';
 import { resolveBrainIdentity } from '@inkeep/openknowledge-core/shadow-repo-layout';
 import { enumerateInstalledSkills } from '@inkeep/openknowledge-core/skills-catalog';
+import { escapeNameForDisplay } from '@inkeep/openknowledge-core/unsafe-name-characters';
 import { findEnclosingBrainRoot, resolveLockDir } from '@inkeep/openknowledge-server';
 import { Command } from 'commander';
 import { publicAgentIdentityHeaders, unrepresentableIdentityMessage } from '../brain/identity.ts';
@@ -44,7 +45,10 @@ export function skillsCommand(): Command {
       }
       process.stdout.write(`${accent(`${result.skills.length} installed skill(s):`)}\n`);
       for (const s of result.skills) {
-        const ver = s.provenance.version ? dim(` v${s.provenance.version}`) : '';
+        const ver = s.provenance.version
+          ? dim(` v${escapeNameForDisplay(s.provenance.version)}`)
+          : '';
+        const harnesses = escapeNameForDisplay(s.sourceHarnesses.join(', '));
         const cap = [
           s.inert.commands && 'commands',
           s.inert.hooks && 'hooks',
@@ -52,13 +56,13 @@ export function skillsCommand(): Command {
         ].filter(Boolean);
         const capStr = cap.length > 0 ? dim(` [${cap.join(', ')}]`) : '';
         process.stdout.write(
-          `  ${success(s.name)}${ver}  ${dim(s.sourceHarnesses.join(', '))}${capStr}\n`,
+          `  ${success(escapeNameForDisplay(s.name))}${ver}  ${dim(harnesses)}${capStr}\n`,
         );
       }
       process.stdout.write(`\n${accent(`${result.packs.length} pack(s):`)}\n`);
       for (const p of result.packs) {
         process.stdout.write(
-          `  ${info(p.name)} ${dim(`v${p.version}`)} — ${p.skills.length} skill(s)\n`,
+          `  ${info(escapeNameForDisplay(p.name))} ${dim(`v${escapeNameForDisplay(p.version)}`)} — ${p.skills.length} skill(s)\n`,
         );
       }
     });
@@ -73,8 +77,9 @@ export function skillsCommand(): Command {
       const lockDir = resolveLockDir(process.cwd());
       const state = inspectLock(lockDir, 'server');
       if (state.status === 'foreign-owner') {
+        const lockPath = escapeNameForDisplay(state.lockPath);
         process.stderr.write(
-          `${errorColor('Error:')} Cannot import the skill because ${describeUntrustedServerLock(state.lockPath, 'start the server before retrying the import')}\n`,
+          `${errorColor('Error:')} Cannot import the skill because ${describeUntrustedServerLock(lockPath, 'start the server before retrying the import')}\n`,
         );
         process.exitCode = 1;
         return;
@@ -83,7 +88,9 @@ export function skillsCommand(): Command {
         const detail = state.obstruction
           ? `${state.error}. Confirm no OpenKnowledge server is using this folder, move the file or link at ${state.obstruction} aside, leaving any link target where it is, create a regular folder at that path, and retry.`
           : `the server lock at ${state.lockPath} could not be read (${state.error}).`;
-        process.stderr.write(`${errorColor('Error:')} Cannot import the skill because ${detail}\n`);
+        process.stderr.write(
+          `${errorColor('Error:')} Cannot import the skill because ${escapeNameForDisplay(detail)}\n`,
+        );
         process.exitCode = 1;
         return;
       }
@@ -123,8 +130,9 @@ export function skillsCommand(): Command {
         });
       } catch (error) {
         const failure = classifyPublicApiError(error);
-        const message =
-          publicApiFailureDetail(error) ?? (error instanceof Error ? error.message : String(error));
+        const message = escapeLinesForDisplay(
+          publicApiFailureDetail(error) ?? (error instanceof Error ? error.message : String(error)),
+        );
         process.stderr.write(
           failure.kind === 'network'
             ? `${errorColor('Error:')} could not reach the server: ${message}\n`
@@ -135,14 +143,13 @@ export function skillsCommand(): Command {
         process.exitCode = 1;
         return;
       }
-      const name = imported.name;
+      const name = escapeNameForDisplay(imported.name);
       if (imported.outcome === 'unchanged') {
         process.stdout.write(`${info('Already imported:')} ${accent(name)} (identical content).\n`);
         return;
       }
-      process.stdout.write(
-        `${success('Imported')} ${accent(name)} from ${dim(imported.origin?.source ?? source)}.\n`,
-      );
+      const origin = escapeNameForDisplay(imported.origin?.source ?? source);
+      process.stdout.write(`${success('Imported')} ${accent(name)} from ${dim(origin)}.\n`);
       if (
         imported.outcome === 'created' ||
         imported.outcome === 'replaced' ||
@@ -153,7 +160,8 @@ export function skillsCommand(): Command {
         );
       }
       for (const w of imported.warnings ?? []) {
-        process.stdout.write(`  ${dim(`! ${typeof w === 'string' ? w : w.detail}`)}\n`);
+        const detail = escapeNameForDisplay(typeof w === 'string' ? w : w.detail);
+        process.stdout.write(`  ${dim(`! ${detail}`)}\n`);
       }
     });
 
@@ -161,6 +169,10 @@ export function skillsCommand(): Command {
 }
 
 const IMPORT_TIMEOUT_MS = 5 * 60_000;
+
+function escapeLinesForDisplay(text: string): string {
+  return text.split('\n').map(escapeNameForDisplay).join('\n  | ');
+}
 
 function importOutcomeUnknown(message: string): string {
   return `${errorColor('Import result unknown:')} ${message}\n${dim('The skill may already have been saved. Check before importing again.')}\n`;

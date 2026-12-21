@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { chmod, type FileHandle, mkdtemp, open, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { UploadCreatedReply } from '@inkeep/openknowledge-core/uploads';
 import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vitest';
 import {
   answeringBrainServer,
@@ -128,6 +129,7 @@ const discardRefusedAsComplete = () =>
   );
 
 interface Replies {
+  readonly warnings?: UploadCreatedReply['warnings'];
   readonly part?: () => Response;
   readonly complete: (request: Request) => Promise<Response>;
   readonly status: () => Response;
@@ -143,7 +145,10 @@ function cloudAnswering(replies: Replies) {
     const short = path.replace(/^\/brains\/[^/]+\/v1\/brains\/[^/]+\/uploads/, '/v1/uploads');
     sent.push(`${request.method} ${short.replace(UPLOAD_ID, ':id')}`);
     if (request.method === 'POST' && short === '/v1/uploads')
-      return Response.json({ ...UPLOADING, kind: 'upload', pageUrl: null }, { status: 201 });
+      return Response.json(
+        { ...UPLOADING, kind: 'upload', pageUrl: null, warnings: replies.warnings },
+        { status: 201 },
+      );
     if (request.method === 'PUT' && short === `/v1/uploads/${UPLOAD_ID}/parts/1`)
       return (
         replies.part?.() ??
@@ -731,6 +736,37 @@ describe('upload --json says whether a refusal is worth retrying, as the MCP upl
       expect.objectContaining({ code: 'invalid-arguments', retryable: false }),
     ]);
   });
+});
+
+test('upload escapes storage warnings on stderr and leaves the saved path intact', async () => {
+  const cloud = cloudAnswering({
+    warnings: [{ code: 'storage_near_limit', detail: 'Storage\rnear\u001b[0m limit' }],
+    complete: async () => Response.json(LANDED),
+    status: () => Response.json(LANDED),
+    discard: lost,
+  });
+  const run = await upload(file, cloud.fetch);
+  expect(run).toEqual({
+    exit: 0,
+    out: [RESERVED_PATH],
+    err: ['warning: Storage\\u000dnear\\u001b[0m limit'],
+  });
+});
+
+test('upload escapes a refusal title for display and preserves it in JSON', async () => {
+  const message = 'Reserved\rname\u001b[0m';
+  const cloud = cloudAnswering({
+    complete: async () =>
+      Response.json({ code: 'RESERVED_DOCUMENT_NAME', message }, { status: 400 }),
+    status: () => Response.json(UPLOADING),
+    discard: () => Response.json(UPLOADING),
+  });
+  const json = await upload(file, cloud.fetch, ['--json']);
+  expect(json.out.map((line) => JSON.parse(line))).toMatchObject([{ error: { message } }]);
+  const text = await upload(file, cloud.fetch);
+  expect(text.err).toEqual([
+    'error: Reserved\\u000dname\\u001b[0m [urn:openknowledge:error:reserved-document-name]',
+  ]);
 });
 
 test('a file refused by a brain action refusal says nothing was uploaded, as the MCP upload tool does', async () => {

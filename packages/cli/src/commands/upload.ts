@@ -154,7 +154,11 @@ function uploadFailureReporter(io: CloudCliIo, json: boolean): Fail {
     if (reported) return exit;
     reported = true;
     if (json) io.out(JSON.stringify({ error: { code, message, retryable: false, ...detail } }));
-    else io.err(text ?? `error: ${message}${shown === undefined ? '' : ` [${shown}]`}`);
+    else
+      io.err(
+        text ??
+          `error: ${escapeNameForDisplay(message)}${shown === undefined ? '' : ` [${shown}]`}`,
+      );
     return exit;
   };
 }
@@ -1351,7 +1355,7 @@ async function uploadParsed(
     case 'unknown':
       return savedFile(io, json, outcome.raw);
     case 'completed': {
-      for (const detail of storageWarnings) io.err(`warning: ${detail}`);
+      for (const detail of storageWarnings) io.err(`warning: ${escapeNameForDisplay(detail)}`);
       const { result } = outcome.completed;
       if (
         !replacing &&
