@@ -155,7 +155,7 @@ export function assertServerContentFolder(
 
 export type ContentPathAdmission = (
   contentRelativePath: string,
-  extent: 'entry' | 'subtree' | 'source' | 'subtree-source',
+  extent: 'entry' | 'subtree' | 'source' | 'subtree-source' | 'target',
 ) => void;
 
 function contentPathOf(roots: readonly string[], fullPath: string): string | undefined {
@@ -255,6 +255,13 @@ export function contentPathAdmission(
             contentDir,
             resolveEntry(scope, contentDir, contentRelativePath),
             true,
+          );
+          return;
+        case 'target':
+          if (admitsSourceUnderFile(scope, contentDir, contentRelativePath)) return;
+          assertServerContentPath(
+            scope,
+            resolveUncheckedFolderEntryPath(contentDir, contentRelativePath),
           );
           return;
         case 'subtree-source':

@@ -946,7 +946,7 @@ export {
 } from './storage/providers.ts';
 export { makeUnimplementedProviderBundle } from './storage/unimplemented-provider-bundle.ts';
 export { sourceRendersAsBaseline, storeKeepsBaseline } from './store-baseline.ts';
-export { symlinkFinder } from './symlink-finder.ts';
+export { diskLinkFinder } from './symlink-finder.ts';
 export type { SymlinkFinder } from './symlinked-path-refusal.ts';
 export type { TagSummaryEntry } from './tag-catalog.ts';
 export {

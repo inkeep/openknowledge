@@ -98,6 +98,13 @@ function outsideHint(path: string): string {
     : ` The brain is at ${BRAIN_ROOT}, the folder earlier releases called ${PREVIOUS_PROJECT_ROOT}: write ${current} instead.`;
 }
 
+const LINK_TARGET_FIX =
+  'Give the link another target, or place it where its target resolves somewhere allowed.';
+
+function linkTargetMessage(path: string, target: string, cause: string): string {
+  return `Refused: ${path} would link to ${escapeNameForDisplay(target)}, ${cause} ${LINK_TARGET_FIX}`;
+}
+
 function nestedBrainMessage(path: string, nestedBrain: string, relPath: string): string {
   const root = escapeNameForDisplay(brainPath(nestedBrain));
   if (relPath === nestedBrain)
@@ -110,18 +117,43 @@ function nestedBrainMessage(path: string, nestedBrain: string, relPath: string):
 const REFUSAL_MESSAGES: Readonly<
   Record<
     Exclude<RefusalCode, 'storage-quota-exceeded'>,
-    (path: string, detail: string | undefined, relPath: string, op: string) => string
+    (
+      path: string,
+      detail: string | undefined,
+      relPath: string,
+      op: string,
+      linkTarget: string | undefined,
+    ) => string
   >
 > = {
-  'outside-brain': (path, detail, relPath, op) =>
-    detail === undefined
-      ? `Refused: ${path} is outside the brain (${BRAIN_ROOT}).${outsideHint(path)}`
-      : op === 'symlink'
-        ? `Refused: ${path} would link to ${escapeNameForDisplay(detail)}, outside the brain (${BRAIN_ROOT}). A link target must be a relative path that stays inside the brain, or a path under ${BRAIN_ROOT}.`
+  'outside-brain': (path, detail, relPath, _op, linkTarget) =>
+    linkTarget !== undefined
+      ? linkTargetMessage(
+          path,
+          linkTarget,
+          detail === undefined
+            ? `outside the brain (${BRAIN_ROOT}). A link target must be a relative path that stays inside the brain, or a path under ${BRAIN_ROOT}.`
+            : `which resolves into the nested brain at ${escapeNameForDisplay(brainPath(detail))}, a separate brain inside this one; a link cannot point into another brain.`,
+        )
+      : detail === undefined
+        ? `Refused: ${path} is outside the brain (${BRAIN_ROOT}).${outsideHint(path)}`
         : nestedBrainMessage(path, detail, relPath),
-  'reserved-path': (path, _detail, relPath) => reservedPathMessage(path, relPath),
-  'secret-path': (path) =>
-    `Refused: ${path} names a credentials file or folder, such as .env, .envrc, id_rsa or .ssh/; credentials stay on the user's computer and are not stored in the brain. If this file holds no credentials, write it under another name.`,
+  'reserved-path': (path, _detail, relPath, _op, linkTarget) =>
+    linkTarget === undefined
+      ? reservedPathMessage(path, relPath)
+      : linkTargetMessage(
+          path,
+          linkTarget,
+          `which resolves into ${OPENKNOWLEDGE_DIR}/, ${RETIRED_CONFIG_DIR}/, .git/ or a root folder reserved for the app; a link cannot point there.`,
+        ),
+  'secret-path': (path, _detail, _relPath, _op, linkTarget) =>
+    linkTarget === undefined
+      ? `Refused: ${path} names a credentials file or folder, such as .env, .envrc, id_rsa or .ssh/; credentials stay on the user's computer and are not stored in the brain. If this file holds no credentials, write it under another name.`
+      : linkTargetMessage(
+          path,
+          linkTarget,
+          "which resolves to a credentials file or folder, such as .env, .envrc, id_rsa or .ssh/; credentials stay on the user's computer, so a link cannot point at one.",
+        ),
   'ignored-path': (path) =>
     `Refused: ${path} is a name sync treats as a temporary file, such as a ._ AppleDouble file or an atomic-write temp file, so it is not stored in the brain. Choose another name.`,
   'invalid-name': (path, detail) =>
@@ -140,10 +172,22 @@ const REFUSAL_MESSAGES: Readonly<
     detail === undefined
       ? `Refused: ${path} would be a hard link. Hard links are not supported; use ln -s for a symlink.`
       : `Refused: ${path} is a link, so it isn't synced. ${detail}`,
-  'symlink-loop': (path) =>
-    `Refused: ${path} would be a link that loops back on itself or into its own folder; links follow at most 40 hops.`,
-  'symlink-kind-mismatch': (path) =>
-    `Refused: ${path} would link a page to something that is not a page, or a file or folder to a page. A link named like a page (.md or .mdx) must point at a page.`,
+  'symlink-loop': (path, _detail, _relPath, _op, linkTarget) =>
+    linkTarget === undefined
+      ? `Refused: ${path} would be a link that loops back on itself or into its own folder; links follow at most 40 hops.`
+      : linkTargetMessage(
+          path,
+          linkTarget,
+          'which leads back to the link itself or to a folder that contains it; links follow at most 40 hops.',
+        ),
+  'symlink-kind-mismatch': (path, _detail, _relPath, _op, linkTarget) =>
+    linkTarget === undefined
+      ? `Refused: ${path} would link a page to something that is not a page, or a file or folder to a page. A link named like a page (.md or .mdx) must point at a page.`
+      : linkTargetMessage(
+          path,
+          linkTarget,
+          'which is not a page while the link is named like one, or is a page while the link is not. A link named like a page (.md or .mdx) must point at a page.',
+        ),
   'document-too-large': (path, detail) =>
     detail === QUARANTINED_PAGE_DETAIL
       ? `Refused: ${path}. ${detail}`
@@ -202,6 +246,7 @@ function refusalError(refusal: Refusal): ToolError {
           refusal.detail,
           brainRelative(undefined, path) ?? refusal.path,
           refusal.op,
+          refusal.linkTarget,
         );
   return {
     code: refusal.code,

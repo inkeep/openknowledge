@@ -32,7 +32,15 @@ import {
 } from '@inkeep/openknowledge-core/constants/document-open';
 import { isReservedBrainStatePath } from '@inkeep/openknowledge-core/constants/openknowledge-dir';
 import { type DocumentPath, storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
-import { type FinalSegment, resolveLinkPath } from '@inkeep/openknowledge-core/link-resolution';
+import {
+  type FinalSegment,
+  type LinkLanding,
+  type LinkResolution,
+  type LinkStore,
+  type LinkTree,
+  resolveLinkLanding,
+  resolveLinkPath,
+} from '@inkeep/openknowledge-core/link-resolution';
 import {
   fileRouteOfName,
   isAbsoluteLinkTarget,
@@ -245,6 +253,11 @@ export interface StagedStoredFile {
   readonly replacesDocument?: DocumentPath;
 }
 
+export interface SymlinkScopePath {
+  readonly path: string;
+  readonly link?: { readonly path: string; readonly target: string };
+}
+
 export interface StagedChanges {
   readonly wrote: readonly WroteEntry[];
   readonly unchanged: readonly UnchangedEntry[];
@@ -253,6 +266,9 @@ export interface StagedChanges {
   readonly catalog: StagedCatalog;
   readonly movedDocs: readonly StagedRename[];
   readonly movedAssets: readonly StagedPathRename[];
+  readonly movedLinks?: readonly StagedPathRename[];
+  readonly removedLinks?: readonly string[];
+  readonly symlinkScopePaths?: readonly SymlinkScopePath[];
   readonly stagedBytes: number;
   readonly assetLinkRewrites: number;
   readonly linkRewriteOnlyDocuments?: number;
@@ -296,6 +312,16 @@ interface DirNode {
 interface LinkNode {
   readonly target: string;
   readonly origin: string | undefined;
+}
+
+interface MissingNode {
+  readonly kind: 'missing';
+  reported: boolean;
+}
+
+interface LinkWalk {
+  readonly proposed?: { readonly path: string; readonly target: string };
+  readonly quiet?: boolean;
 }
 
 interface StagedFileBytes {
@@ -441,6 +467,21 @@ function parentOf(path: string): string {
 
 function joinPath(parent: string, name: string): string {
   return parent === '' ? name : `${parent}/${name}`;
+}
+
+function landingOf(resolution: LinkLanding): string | undefined {
+  return resolution.kind === 'resolved' || resolution.kind === 'dangling-landing'
+    ? resolution.path
+    : undefined;
+}
+
+function sameResolution<Resolution extends LinkResolution | LinkLanding>(
+  a: Resolution,
+  b: NoInfer<Resolution>,
+): boolean {
+  return (
+    a.kind === b.kind && ('path' in a ? a.path : undefined) === ('path' in b ? b.path : undefined)
+  );
 }
 
 function isWithin(path: string, ancestor: string): boolean {
@@ -702,51 +743,51 @@ export class CrdtFileSystem implements IFileSystem {
     return root;
   }
 
-  private resolveLinks(path: string, final: FinalSegment, proposedTarget?: string) {
-    interface Missing {
-      readonly kind: 'missing';
-      reported: boolean;
-    }
-    const missing = new Map<DirNode | Missing, Map<string, Missing>>();
-    const report = (node: Missing, segments: readonly string[]) => {
+  private linkTree({ proposed, quiet = false }: LinkWalk = {}): LinkTree<TreeNode | MissingNode> {
+    const missing = new Map<DirNode | MissingNode, Map<string, MissingNode>>();
+    const report = (node: MissingNode, segments: readonly string[]) => {
       if (node.reported) return;
-      this.noteMissing(segments);
+      if (!quiet) this.noteMissing(segments);
       node.reported = true;
     };
-    return resolveLinkPath<TreeNode | Missing>(
-      {
-        root: this.root(),
-        proposedLink: proposedTarget === undefined ? undefined : { path, target: proposedTarget },
-        lookupChild: (parent, name, ancestors) => {
-          if (parent.kind === 'dir') {
-            const link = parent.links.get(name);
-            if (link !== undefined) return link;
-            const node = parent.children.get(name);
-            if (node !== undefined) return { node };
-          } else if (parent.kind === 'missing') {
-            report(parent, ancestors);
-          } else return undefined;
-          if (this.missedOverLimit) return undefined;
-          let children = missing.get(parent);
-          if (children === undefined) {
-            children = new Map();
-            missing.set(parent, children);
-          }
-          let node = children.get(name);
-          if (node === undefined) {
-            node = { kind: 'missing', reported: false };
-            children.set(name, node);
-          }
-          return { node };
-        },
-        targetExists: (node, segments) => {
-          if (node?.kind === 'missing') report(node, segments);
-          return node !== undefined && node.kind !== 'missing';
-        },
+    return {
+      root: this.root(),
+      proposedLink: proposed,
+      lookupChild: (parent, name, ancestors) => {
+        if (parent.kind === 'dir') {
+          const link = parent.links.get(name);
+          if (link !== undefined) return link;
+          const node = parent.children.get(name);
+          if (node !== undefined) return { node };
+        } else if (parent.kind === 'missing') {
+          report(parent, ancestors);
+        } else return undefined;
+        if (this.missedOverLimit) return undefined;
+        let children = missing.get(parent);
+        if (children === undefined) {
+          children = new Map();
+          missing.set(parent, children);
+        }
+        let node = children.get(name);
+        if (node === undefined) {
+          node = { kind: 'missing', reported: false };
+          children.set(name, node);
+        }
+        return { node };
       },
-      segmentsOf(path).join('/'),
-      { final },
-    );
+      targetExists: (node, segments) => {
+        if (node?.kind === 'missing') report(node, segments);
+        return node !== undefined && node.kind !== 'missing';
+      },
+    };
+  }
+
+  private resolveLinks(path: string, final: FinalSegment, walk: LinkWalk = {}): LinkResolution {
+    return resolveLinkPath(this.linkTree(walk), segmentsOf(path).join('/'), { final });
+  }
+
+  private landingResolution(path: string, walk: LinkWalk = {}): LinkLanding {
+    return resolveLinkLanding(this.linkTree(walk), segmentsOf(path).join('/'));
   }
 
   private linkPath(op: string, path: string, final: FinalSegment = 'follow'): string {
@@ -767,8 +808,11 @@ export class CrdtFileSystem implements IFileSystem {
     return parent?.kind === 'dir' ? parent.links.get(leaf) : undefined;
   }
 
-  private kindAt(path: string): Exclude<ExecSymlinkTargetKind, 'unknown'> | undefined {
-    const node = this.lookup(path);
+  private kindAt(
+    path: string,
+    options: { quiet?: boolean } = {},
+  ): Exclude<ExecSymlinkTargetKind, 'unknown'> | undefined {
+    const node = this.lookup(path, options);
     if (node === undefined) return undefined;
     if (node.kind === 'dir') return 'folder';
     return node.kind === 'file' && fileRouteOfName(path) === 'page' ? 'page' : 'file';
@@ -823,14 +867,14 @@ export class CrdtFileSystem implements IFileSystem {
     else if (!this.missedPaths.has(path)) this.missedOverLimit = true;
   }
 
-  private lookup(path: string): TreeNode | undefined {
+  private lookup(path: string, { quiet = false }: { quiet?: boolean } = {}): TreeNode | undefined {
     let node: TreeNode = this.root();
     const segments = segmentsOf(path);
     for (const segment of segments) {
       if (node.kind !== 'dir') return undefined;
       const child: TreeNode | undefined = node.children.get(segment);
       if (!child) {
-        this.noteMissing(segments);
+        if (!quiet) this.noteMissing(segments);
         return undefined;
       }
       node = child;
@@ -868,6 +912,10 @@ export class CrdtFileSystem implements IFileSystem {
 
   private refuse(code: RefusalCode, op: string, path: string, detail?: string): Error {
     return this.deps.refusals.refuse(code, op, segmentsOf(path).join('/'), detail);
+  }
+
+  private refuseLinkTarget(code: RefusalCode, op: string, path: string, target: string): Error {
+    return this.deps.refusals.refuse(code, op, segmentsOf(path).join('/'), undefined, target);
   }
 
   private replayRefusal(
@@ -1974,7 +2022,7 @@ export class CrdtFileSystem implements IFileSystem {
     const link = from.node ? undefined : from.parent?.links.get(from.name);
     if (link) return this.moveLink(from, link, dest);
     if (!from.node) throw noEntry('rename', src);
-    this.parentFor('rename', from, src);
+    const sourceParent = this.parentFor('rename', from, src);
     const to = this.locate(dest);
     const parent = this.parentFor('rename', to, dest);
     if (from.path === to.path) throw this.refuse('same-file', 'rename', dest);
@@ -2022,7 +2070,7 @@ export class CrdtFileSystem implements IFileSystem {
       if (from.node.kind !== 'dir' && to.node.kind === 'dir') {
         throw fsError('EISDIR', 'is a directory', 'rename', dest);
       }
-      if (to.node.kind === 'dir' && to.node.children.size > 0) {
+      if (to.node.kind === 'dir' && (to.node.children.size > 0 || to.node.links.size > 0)) {
         throw fsError('ENOTEMPTY', 'directory not empty', 'rename', dest);
       }
       if (from.node.kind === 'asset' || to.node.kind === 'asset') {
@@ -2040,8 +2088,18 @@ export class CrdtFileSystem implements IFileSystem {
     }
     this.assertNoCollision(parent, to.name, from.node.kind, from.node, 'rename', dest);
     if (to.node) this.detach(to, at);
-    from.parent?.children.delete(from.name);
+    sourceParent.children.delete(from.name);
     parent.children.set(to.name, from.node);
+    if (from.node.kind === 'dir' && this.linked) {
+      try {
+        this.checkMovedLinks(from.node, to.path);
+      } catch (error) {
+        sourceParent.children.set(from.name, from.node);
+        if (to.node) parent.children.set(to.name, to.node);
+        else parent.children.delete(to.name);
+        throw error;
+      }
+    }
     this.touch(from.node, at);
   }
 
@@ -2061,33 +2119,86 @@ export class CrdtFileSystem implements IFileSystem {
     if (at.node || at.parent?.links.has(at.name))
       throw fsError('EEXIST', 'File exists', 'symlink', linked);
     this.checkIntroducedName('symlink', at.path);
-    if (isProtectedPath(at.path)) throw this.refuse('reserved-path', 'symlink', at.path);
-    if (isSecretPath(at.path)) throw this.refuse('secret-path', 'symlink', at.path);
+    this.checkSymlink('symlink', at.path, target);
     const parent = this.parentFor('symlink', at, path);
-    if (target === '') throw noEntry('symlink', linked);
-    if (isAbsoluteLinkTarget(target))
-      throw this.refuse('outside-brain', 'symlink', at.path, target);
-    const resolution = this.resolveLinks(at.path, 'follow', target);
-    if (resolution.kind === 'loop') throw this.refuse('symlink-loop', 'symlink', at.path);
-    if (resolution.kind === 'outside-project')
-      throw this.refuse('outside-brain', 'symlink', at.path, target);
-    if (isProtectedPath(resolution.path)) throw this.refuse('reserved-path', 'symlink', at.path);
-    const kind = resolution.kind === 'resolved' ? this.kindAt(resolution.path) : undefined;
-    if (kind !== undefined && (fileRouteOfName(at.name) === 'page') !== (kind === 'page'))
-      throw this.refuse('symlink-kind-mismatch', 'symlink', at.path);
-    const parentPath = segmentsOf(at.path).slice(0, -1).join('/');
-    if (kind === 'folder' && isWithin(parentPath, resolution.path))
-      throw this.refuse('symlink-loop', 'symlink', at.path);
     this.assertNoCollision(parent, at.name, 'file', undefined, 'symlink', at.path);
     parent.links.set(at.name, { target, origin: undefined });
     this.linked = true;
   }
 
-  private createdLink(path: string, target: string): ExecCreatedSymlink {
-    const resolution = this.resolveLinks(path, 'follow');
-    const targetKind =
-      resolution.kind === 'resolved' ? (this.kindAt(resolution.path) ?? 'unknown') : 'unknown';
-    return { path, target, targetKind, hops: resolution.hops };
+  private checkSymlink(op: 'symlink' | 'rename', path: string, target: string): void {
+    if (isProtectedPath(path)) throw this.refuse('reserved-path', op, path);
+    if (isSecretPath(path)) throw this.refuse('secret-path', op, path);
+    if (target === '') throw noEntry(op, path);
+    if (isAbsoluteLinkTarget(target))
+      throw this.refuseLinkTarget('outside-brain', op, path, target);
+    const landed = this.landingResolution(path, { proposed: { path, target } });
+    const code = this.resolvedLinkRefusal(path, landed);
+    if (code !== undefined) throw this.refuseLinkTarget(code, op, path, target);
+  }
+
+  private resolvedLinkRefusal(path: string, landed: LinkLanding): RefusalCode | undefined {
+    if (landed.kind === 'loop') return 'symlink-loop';
+    const landing = landingOf(landed);
+    if (landing === undefined) return 'outside-brain';
+    if (isProtectedPath(landing)) return 'reserved-path';
+    if (isSecretPath(landing)) return 'secret-path';
+    const kind = this.kindAt(landing);
+    if (kind !== undefined && (fileRouteOfName(path) === 'page') !== (kind === 'page'))
+      return 'symlink-kind-mismatch';
+    if (kind === 'folder' && isWithin(parentOf(path), landing)) return 'symlink-loop';
+    return undefined;
+  }
+
+  private originalLinkStore(): LinkStore {
+    return {
+      linkTarget: (candidate) => this.originalLinks.get(candidate)?.target,
+      exists: (candidate) =>
+        this.originalDirs.has(candidate) ||
+        this.originalFiles.has(candidate) ||
+        this.originalAssets.has(candidate),
+    };
+  }
+
+  private originalKindAt(path: string): Exclude<ExecSymlinkTargetKind, 'unknown'> | undefined {
+    if (this.originalDirs.has(path)) return 'folder';
+    if (this.originalFiles.has(path)) return fileRouteOfName(path) === 'page' ? 'page' : 'file';
+    return this.originalAssets.has(path) ? 'file' : undefined;
+  }
+
+  private resolvesAsOriginally(path: string): boolean {
+    const quiet = { quiet: true };
+    const original = this.originalLinkStore();
+    const landed = this.landingResolution(path, quiet);
+    if (!sameResolution(landed, resolveLinkLanding(original, path))) return false;
+    if (!sameResolution(this.resolveLinks(path, 'follow', quiet), resolveLinkPath(original, path)))
+      return false;
+    const landing = landingOf(landed);
+    return landing === undefined || this.kindAt(landing, quiet) === this.originalKindAt(landing);
+  }
+
+  private *linksIn(dir: DirNode, path: string): Generator<{ path: string; link: LinkNode }> {
+    for (const [name, link] of dir.links) yield { path: joinPath(path, name), link };
+    for (const [name, child] of dir.children)
+      if (child.kind === 'dir') yield* this.linksIn(child, joinPath(path, name));
+  }
+
+  refuseInadmissibleLinks(): void {
+    if (this.tree === undefined || !this.linked) return;
+    for (const { path, link } of this.linksIn(this.tree, '')) {
+      if (link.origin === path && this.resolvesAsOriginally(path)) continue;
+      const code = this.resolvedLinkRefusal(path, this.landingResolution(path));
+      if (code === undefined) continue;
+      this.refuseLinkTarget(code, 'symlink', path, link.target);
+      return;
+    }
+  }
+
+  private checkMovedLinks(dir: DirNode, path: string): void {
+    for (const [name, link] of dir.links)
+      this.checkSymlink('rename', joinPath(path, name), link.target);
+    for (const [name, child] of dir.children)
+      if (child.kind === 'dir') this.checkMovedLinks(child, joinPath(path, name));
   }
 
   private moveLink(from: Located, link: LinkNode, dest: string): void {
@@ -2095,9 +2206,9 @@ export class CrdtFileSystem implements IFileSystem {
     const parent = this.parentFor('rename', to, dest);
     if (to.node || parent.links.has(to.name)) throw this.refuse('name-collision', 'rename', dest);
     this.checkIntroducedName('rename', to.path);
-    if (isProtectedPath(to.path)) throw this.refuse('reserved-path', 'rename', dest);
     from.parent?.links.delete(from.name);
     try {
+      this.checkSymlink('rename', to.path, link.target);
       this.assertNoCollision(parent, to.name, 'file', undefined, 'rename', dest);
     } catch (error) {
       from.parent?.links.set(from.name, link);
@@ -2340,6 +2451,10 @@ export class CrdtFileSystem implements IFileSystem {
     const removedSymlinks: string[] = [];
     const renamedSymlinks: StagedPathRename[] = [];
     const createdSymlinks: ExecCreatedSymlink[] = [];
+    const symlinkScopePaths = new Map<string, SymlinkScopePath>();
+    const addScopePath = (entry: SymlinkScopePath) => {
+      if (!symlinkScopePaths.has(entry.path)) symlinkScopePaths.set(entry.path, entry);
+    };
     const movedDocs: StagedRename[] = [];
     const movedAssets: StagedPathRename[] = [];
     const keptDirs = new Set<string>(['']);
@@ -2479,18 +2594,42 @@ export class CrdtFileSystem implements IFileSystem {
     }
 
     const presentLinks = new Set<LinkNode>();
+    const placedLinks = new Set<LinkNode>();
+    const movedLinks: StagedPathRename[] = [];
     for (const dir of linkDirs) {
       for (const [name, link] of dir.node.links) {
         const path = joinPath(dir.path, name);
         const carried = dir.origin === undefined ? undefined : joinPath(dir.origin, name);
         const kept = link.origin !== undefined && keptDirs.has(parentOf(link.origin));
+        placedLinks.add(link);
         if (kept) presentLinks.add(link);
-        if (!kept) createdSymlinks.push(this.createdLink(path, link.target));
-        else if (link.origin !== carried) renamedSymlinks.push({ from: link.origin, to: path });
+        if (link.origin !== undefined && link.origin !== path)
+          movedLinks.push({ from: link.origin, to: path });
+        const unchanged = kept && link.origin === carried && path === carried;
+        if (unchanged && this.resolvesAsOriginally(path)) continue;
+        const landing = landingOf(this.landingResolution(path));
+        if (landing !== undefined)
+          addScopePath({ path: landing, link: { path, target: link.target } });
+        if (unchanged) continue;
+        if (!kept) {
+          const resolution = this.resolveLinks(path, 'follow');
+          const targetKind =
+            resolution.kind === 'resolved'
+              ? (this.kindAt(resolution.path) ?? 'unknown')
+              : 'unknown';
+          createdSymlinks.push({ path, target: link.target, targetKind, hops: resolution.hops });
+        } else if (link.origin !== carried) {
+          renamedSymlinks.push({ from: link.origin, to: path });
+        } else {
+          addScopePath({ path });
+        }
       }
     }
-    for (const [path, link] of this.originalLinks)
+    const removedLinks: string[] = [];
+    for (const [path, link] of this.originalLinks) {
+      if (!placedLinks.has(link)) removedLinks.push(path);
       if (!presentLinks.has(link) && keptDirs.has(parentOf(path))) removedSymlinks.push(path);
+    }
 
     const wrote = ranked
       .map((item, index) => ({ ...item, index }))
@@ -2521,6 +2660,11 @@ export class CrdtFileSystem implements IFileSystem {
       },
       movedDocs,
       movedAssets,
+      ...(movedLinks.length === 0 ? {} : { movedLinks }),
+      ...(removedLinks.length === 0 ? {} : { removedLinks }),
+      ...(symlinkScopePaths.size === 0
+        ? {}
+        : { symlinkScopePaths: [...symlinkScopePaths.values()] }),
       stagedBytes: this.stagedByteCount,
       assetLinkRewrites: this.assetLinkRewriteCount,
       linkRewriteOnlyDocuments: this.linkRewriteOnlyCount,

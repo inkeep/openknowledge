@@ -177,9 +177,9 @@ For binary files, use [`read_asset`](#read-an-asset). The shell skips binary con
 
 | Code | Retryable | What to do |
 | --- | --- | --- |
-| `outside-brain` | `false` | Check the path. Open a nested brain separately. |
-| `reserved-path` | `false` | Avoid `.git/` and `.openknowledge/`. |
-| `secret-path` | `false` | Keep credentials, keys and environment files out of the brain. |
+| `outside-brain` | `false` | Check the path. Open a nested brain separately. For a link, choose a target inside the brain. |
+| `reserved-path` | `false` | Avoid `.git/` and `.openknowledge/`, and links that point into them. |
+| `secret-path` | `false` | Keep credentials, keys and environment files out of the brain, and don't link to them. |
 | `ignored-path` | `false` | Choose a name that isn't a temporary file. |
 | `invalid-name` | `false` | Check the [naming rules](#file-names-and-size-limits). |
 | `binary-unsupported` | `false` | Upload binary files. Check new text for NUL. |
@@ -221,6 +221,8 @@ Use [`links`](#link-reads) to check references first. Moving a page, folder or a
 **Changing a document to an asset filename can discard its document history.** For example, `mv notes.md notes.bak` starts a new asset history. Use `cp` to keep the original.
 
 Use `rm` or `rm -r` to move items to the [trash](#trash). For a symbolic link, `rm` removes only the link and skips the trash. Deleting a file through a folder link deletes the real file.
+
+Moving a link, or a folder that holds links, checks each link's target from its new place. Every link a command creates or moves, and every existing link whose target the command replaces or makes resolve somewhere else, must still point inside the brain, away from reserved and credentials paths, at the right kind of item and not into a loop. Otherwise the command is refused with `outside-brain`, `reserved-path`, `secret-path`, `symlink-kind-mismatch` or `symlink-loop`, and nothing it did is saved.
 
 ### File names and size limits
 

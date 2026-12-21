@@ -2,6 +2,14 @@ import { type BrainOperationError, operationProblem } from './brain-operation-er
 
 export type SymlinkFinder = (contentRelativePath: string) => string | undefined;
 
+export interface DiskLink {
+  readonly path: string;
+  readonly entry: string;
+  readonly hardLinked: boolean;
+}
+
+export type DiskLinkFinder = (contentRelativePath: string) => DiskLink | undefined;
+
 export type SymlinkedPathUse = 'edit' | 'destination' | 'restore';
 
 export interface SymlinkedPath {

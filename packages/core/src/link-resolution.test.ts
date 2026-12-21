@@ -1,5 +1,10 @@
 import { describe, expect, test } from 'vitest';
-import { type LinkStore, MAX_LINK_HOPS, resolveLinkPath } from './link-resolution.ts';
+import {
+  type LinkStore,
+  MAX_LINK_HOPS,
+  resolveLinkLanding,
+  resolveLinkPath,
+} from './link-resolution.ts';
 
 function store(links: Record<string, string>, entries: readonly string[]): LinkStore {
   const existing = new Set(entries);
@@ -273,5 +278,44 @@ test('backtracking to the same child reuses a lookup only for the current walk',
     path: 'b',
     viaLink: true,
     hops: 1,
+  });
+});
+
+describe('resolveLinkLanding', () => {
+  const tree = store({ hop: 'missing', 'd/e/via': '../../f', l0: 'hop/../l1' }, [
+    'd',
+    'd/e',
+    'f',
+    'l1',
+  ]);
+  const walk = (path: string) => resolveLinkLanding(tree, path);
+
+  test.each([
+    ['climbs from where a link after the missing target leads', 'hop/../d/e/via/../x', 'x'],
+    ['stays under the missing target', 'hop/x', 'missing/x'],
+    ['lands on an existing path', 'hop/../f', 'f'],
+  ])('a path past a missing target %s', (_label, path, landing) => {
+    expect(walk(path)).toMatchObject({ kind: 'dangling-landing', path: landing });
+  });
+
+  test('a link after the missing target that climbs out leaves the project', () => {
+    expect(walk('hop/../d/e/via/../../x')).toEqual({ kind: 'outside-project', hops: 2 });
+  });
+
+  test('a path whose targets all exist still resolves', () => {
+    expect(walk('d/e/via')).toEqual({ kind: 'resolved', path: 'f', viaLink: true, hops: 1 });
+  });
+
+  test('a target that reaches an existing path past a missing one is still dangling', () => {
+    expect(walk('l0')).toEqual({ kind: 'dangling-landing', path: 'l1', hops: 2 });
+  });
+
+  test('hops past a missing target count toward the loop bound', () => {
+    const links: Record<string, string> = { hop: 'missing' };
+    for (let i = 0; i < MAX_LINK_HOPS; i++) links[`l${i}`] = `l${i + 1}`;
+    expect(resolveLinkLanding(store(links, []), 'hop/../l0')).toMatchObject({
+      kind: 'loop',
+      hops: MAX_LINK_HOPS + 1,
+    });
   });
 });

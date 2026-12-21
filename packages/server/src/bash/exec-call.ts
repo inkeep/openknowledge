@@ -642,6 +642,9 @@ export function brainExecDeps(
         delete: remove,
       },
       ...(storeFileOps.findSymlink === undefined ? {} : { findSymlink: storeFileOps.findSymlink }),
+      ...(storeFileOps.findDiskLink === undefined
+        ? {}
+        : { findDiskLink: storeFileOps.findDiskLink }),
       docsThroughLink: (linkPath) => {
         const target = registry.resolveLinkedPath?.(linkPath);
         if (target === undefined) return [];

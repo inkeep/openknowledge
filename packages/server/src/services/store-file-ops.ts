@@ -35,7 +35,11 @@ import type {
   StagedWritesCommit,
 } from '../storage/providers.ts';
 import { AgentWriteRefusedError } from '../storage/providers.ts';
-import { refuseSymlinkedPaths, type SymlinkFinder } from '../symlinked-path-refusal.ts';
+import {
+  type DiskLinkFinder,
+  refuseSymlinkedPaths,
+  type SymlinkFinder,
+} from '../symlinked-path-refusal.ts';
 import { stageTextOnlyContent } from '../text-only-write.ts';
 import { type ExecCommitSettlement, settleExecCommit } from './exec-settlement.ts';
 import {
@@ -156,6 +160,7 @@ export interface StoreFileOps {
   ) => Promise<AssetDocumentSwapResult>;
   readonly duplicate?: StoreDuplicate;
   readonly findSymlink?: SymlinkFinder;
+  readonly findDiskLink?: DiskLinkFinder;
   readonly admitContentPath?: ContentPathAdmission;
 }
 

@@ -1,11 +1,30 @@
+import { execFileSync } from 'node:child_process';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import type { Document } from '@hocuspocus/server';
+import { resolveLinkPath } from '@inkeep/openknowledge-core';
 import type { DocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { describe, expect, onTestFinished, test } from 'vitest';
 import * as Y from 'yjs';
 import { parseAgentBodyFields, toBroadcasterKey } from '../agent-id.ts';
 import { DocumentAdmission } from '../document-admission.ts';
+import {
+  type ContentPathAdmission,
+  contentPathAdmission,
+  snapshotServerContentScope,
+} from '../server-content-policy.ts';
 import { rewriteStoreRenameReferences } from '../services/store-rename-references.ts';
+import { foldAssetName } from '../storage/asset-naming-policy.ts';
 import { parseDocId } from '../storage/doc-id.ts';
 import { LinkCandidatesOverCapError } from '../storage/document-corpus-read-service.ts';
 import type {
@@ -14,6 +33,9 @@ import type {
   StoredStateReplay,
 } from '../storage/providers.ts';
 import { QUARANTINED_PAGE_DETAIL, unloadResidents } from '../storage/providers.ts';
+import { diskLinkFinder } from '../symlink-finder.ts';
+import type { DiskLinkFinder } from '../symlinked-path-refusal.ts';
+import { runBrainCommand } from './brain-shell.ts';
 import { inertExecCommit, noPageReplay, refusingExecCommit } from './commit-staged.test-helper.ts';
 import {
   commitStagedChanges,
@@ -22,7 +44,502 @@ import {
   stagedUpdate,
 } from './commit-staged.ts';
 import { ConnectionViews } from './connection-views.ts';
+import { memoryStore } from './crdt-fs.test-helper.ts';
 import type { StagedDocument, StagedStoredFile } from './crdt-fs.ts';
+
+type Volume = 'host' | 'case-insensitive' | 'case-sensitive';
+
+function diskSpelling(root: string, volume: Volume): (path: string) => string {
+  if (volume === 'host') return (path) => path;
+  if (volume === 'case-sensitive')
+    return (path) =>
+      path
+        .replace(/[A-Z]/g, (letter) => `^${letter.toLowerCase()}`)
+        .replace(/[^ -~]/g, (unit) => `%${unit.charCodeAt(0).toString(16).padStart(4, '0')}`);
+  return (path) => {
+    let dir = root;
+    return path
+      .split('/')
+      .map((segment) => {
+        const names = statSync(dir, { throwIfNoEntry: false })?.isDirectory()
+          ? readdirSync(dir)
+          : [];
+        const name = names.includes(segment)
+          ? segment
+          : (names.find((entry) => entry.toLowerCase() === segment.toLowerCase()) ?? segment);
+        dir = join(dir, name);
+        return name;
+      })
+      .join('/');
+  };
+}
+
+function linkNameFold(path: string): string {
+  const slash = path.lastIndexOf('/');
+  return `${path.slice(0, slash + 1)}${foldAssetName(path.slice(slash + 1))}`;
+}
+
+function storedLinkResolver(
+  links: Record<string, string>,
+  stored: ReadonlySet<string>,
+): (path: string) => string | undefined {
+  const byFold = new Map(
+    Object.entries(links).map(([path, target]) => [linkNameFold(path), target]),
+  );
+  const store = {
+    linkTarget: (path: string) => byFold.get(linkNameFold(path)),
+    exists: (path: string) => stored.has(path),
+  };
+  return (path) => {
+    const resolution = resolveLinkPath(store, path);
+    return resolution.kind === 'resolved' && resolution.viaLink ? resolution.path : undefined;
+  };
+}
+
+function storedEntries(folders: readonly string[], pages: Record<string, string>): Set<string> {
+  return new Set([
+    ...folders,
+    ...Object.keys(pages).flatMap((page) =>
+      page.split('/').map((_, depth, segments) => segments.slice(0, depth + 1).join('/')),
+    ),
+  ]);
+}
+
+function volumeSeams(
+  root: string,
+  volume: Volume,
+  links: Record<string, string>,
+  stored: ReadonlySet<string>,
+) {
+  const findOnDisk = diskLinkFinder(root);
+  const admit = contentPathAdmission(snapshotServerContentScope(root), root);
+  const spell = diskSpelling(root, volume);
+  const findDiskLink: DiskLinkFinder = (path) => {
+    const link = findOnDisk(spell(path));
+    if (link === undefined) return undefined;
+    const depth = link.path.split('/').length;
+    return { ...link, path: path.split('/').slice(0, depth).join('/') };
+  };
+  const resolveLinkedPath = storedLinkResolver(links, stored);
+  const admitContentPath: ContentPathAdmission = (path, extent) => admit(spell(path), extent);
+  return {
+    findSymlink: (path: string) => findDiskLink(resolveLinkedPath(path) ?? path)?.path,
+    findDiskLink,
+    admitContentPath,
+  };
+}
+
+describe('symlink changes near a nested brain', () => {
+  async function commit(
+    command: string,
+    links: Record<string, string>,
+    {
+      alias = 'public',
+      aliasAt = 'alias',
+      hardLinks = {},
+      pages = {},
+      volume = 'host',
+    }: {
+      alias?: string;
+      aliasAt?: string | readonly string[];
+      hardLinks?: Record<string, string>;
+      pages?: Record<string, string>;
+      volume?: Volume;
+    } = {},
+  ) {
+    const root = mkdtempSync(join(tmpdir(), 'ok-link-scope-'));
+    onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+    const state = join(root, 'public', 'knowledge', '.openknowledge');
+    mkdirSync(state, { recursive: true });
+    writeFileSync(join(state, 'config.yml'), '');
+    const spell = diskSpelling(root, volume);
+    for (const at of typeof aliasAt === 'string' ? [aliasAt] : aliasAt) {
+      const linkPath = join(root, spell(at));
+      mkdirSync(dirname(linkPath), { recursive: true });
+      symlinkSync(join(root, alias), linkPath, 'junction');
+    }
+    for (const [name, existing] of Object.entries(hardLinks)) {
+      const namePath = join(root, spell(name));
+      mkdirSync(dirname(namePath), { recursive: true });
+      execFileSync('ln', ['-P', join(root, spell(existing)), namePath]);
+    }
+    for (const [path, content] of Object.entries(pages))
+      writeFileSync(join(root, spell(path)), content);
+    const folders = ['', 'public', 'a', 'a/b'];
+    const store = memoryStore(pages, folders, { links });
+    const run = await runBrainCommand({ store, command });
+    expect(run.exitCode).toBe(0);
+    if (run.refusal) throw new Error(run.refusal.code);
+    const deps: StagedCommitDeps = {
+      ...volumeSeams(root, volume, links, storedEntries(folders, pages)),
+      fileOps: {
+        createDocument: noPageReplay,
+        createFolder: noPageReplay,
+        rename: noPageReplay,
+        delete: noPageReplay,
+      },
+      persistence: {
+        replayStoredState: noPageReplay,
+        commitStagedWrites: async () => ({ kind: 'committed', committed: [], unsettled: [] }),
+      },
+      maxDocBytes: 1024,
+      residents: { open: async () => undefined, unload: async () => {} },
+      runExecCommit: inertExecCommit(),
+    };
+    return commitStagedChanges(deps, { ...stagedRequest([]), command, changes: run.changes });
+  }
+
+  test.each([
+    ['ln -s ../a public/knowledge', {}],
+    ['mv old public/knowledge', { old: 'missing' }],
+    ['mv public/knowledge old', { 'public/knowledge': 'missing' }],
+    ['rm public/knowledge', { 'public/knowledge': 'missing' }],
+  ])('refuses %s before committing', async (command, links) => {
+    const outcome = await commit(command, links);
+    expect(outcome).toMatchObject({
+      kind: 'refused',
+      refusal: {
+        code: 'outside-brain',
+        op: 'write',
+        path: 'public/knowledge',
+        detail: 'public/knowledge',
+      },
+    });
+    expect(outcome.kind === 'refused' && outcome.refusal.linkTarget).toBe(undefined);
+  });
+
+  test.each([
+    [
+      'ln -s ../public/knowledge/child.md a/link.md',
+      {},
+      'a/link.md',
+      '../public/knowledge/child.md',
+    ],
+    ['ln -s via/child.md link.md', { via: 'public/knowledge' }, 'link.md', 'via/child.md'],
+    [
+      'mv a/b/link.md public/link.md',
+      { 'a/b/link.md': 'knowledge/child.md' },
+      'public/link.md',
+      'knowledge/child.md',
+    ],
+    [
+      'mv a/b public/c',
+      { 'a/b/link.md': '../knowledge/child.md' },
+      'public/c/link.md',
+      '../knowledge/child.md',
+    ],
+    ['ln -s public via', { 'x.md': 'via/knowledge/child.md' }, 'x.md', 'via/knowledge/child.md'],
+    [
+      'ln -s missing hop && ln -s hop/../public/knowledge/child.md s.md',
+      {},
+      's.md',
+      'hop/../public/knowledge/child.md',
+    ],
+    [
+      'ln -s missing hop && ln -s hop/../via/child.md s.md',
+      { via: 'public/knowledge' },
+      's.md',
+      'hop/../via/child.md',
+    ],
+    [
+      'ln -s public via',
+      { hop: 'missing', 's.md': 'hop/../via/knowledge/child.md' },
+      's.md',
+      'hop/../via/knowledge/child.md',
+    ],
+  ])('refuses %s for its target before committing', async (command, links, path, linkTarget) => {
+    expect(await commit(command, links)).toMatchObject({
+      kind: 'refused',
+      refusal: { code: 'outside-brain', op: 'write', path, linkTarget, detail: 'public/knowledge' },
+    });
+  });
+
+  test('admits a dangling link to a sibling of the nested brain', async () => {
+    expect((await commit('ln -s ../public/other.md a/link.md', {})).kind).toBe('committed');
+  });
+
+  test.each(['ln -s a alias', 'mv old alias'])(
+    'refuses %s when the destination is an untracked link on disk',
+    async (command) => {
+      expect(await commit(command, { old: 'a' })).toMatchObject({
+        kind: 'refused',
+        refusal: { code: 'symlink-unsupported', path: 'alias' },
+      });
+    },
+  );
+
+  test('admits a link replacement that removes the original link', async () => {
+    expect((await commit('ln -sfn a alias', { alias: 'public' })).kind).toBe('committed');
+  });
+
+  test('admits a new link named after a dangling link the same command moved away', async () => {
+    const outcome = await commit(
+      'mv alias parked && ln -s a alias',
+      { alias: 'missing' },
+      {
+        alias: 'missing',
+      },
+    );
+    expect(outcome).toMatchObject({ kind: 'committed' });
+  });
+
+  test.each([
+    ['replacing', 'inside the nested brain', 'ln -sfn a alias', 'public/knowledge'],
+    ['replacing', 'outside the brain', 'ln -sfn a alias', '..'],
+    ['replacing', 'the link itself', 'ln -sfn a alias', 'alias'],
+    ['moving', 'inside the nested brain', 'mv alias a/moved', 'public/knowledge'],
+  ])('admits %s a link whose old target is %s', async (_verb, _place, command, target) => {
+    const outcome = await commit(command, { alias: target }, { alias: target });
+    expect(outcome).toMatchObject({ kind: 'committed' });
+  });
+
+  test.each([
+    ['rm alias', 'inside the nested brain', 'alias/child.md', 'public/knowledge'],
+    ['mv alias a/parked', 'inside the nested brain', 'alias/child.md', 'public/knowledge'],
+    ['rm alias', 'outside the brain', 'alias/child.md', '..'],
+    ['rm alias', 'inside the nested brain', 'alias', 'public/knowledge'],
+  ])(
+    'admits %s when its old target is %s and another link still resolves to %s through it',
+    async (command, _place, through, target) => {
+      const outcome = await commit(
+        command,
+        { alias: target, shortcut: through },
+        { alias: target },
+      );
+      expect(outcome).toMatchObject({ kind: 'committed' });
+    },
+  );
+
+  test.each([
+    ['mv alias parked', 'parked', 'public/knowledge'],
+    ['rm alias && ln -s public/knowledge/child.md other', 'other', 'public/knowledge/child.md'],
+  ])(
+    'refuses %s for the link that lands in the nested brain, not one left dangling through the removed link',
+    async (command, path, linkTarget) => {
+      const outcome = await commit(
+        command,
+        { alias: 'public/knowledge', shortcut: 'alias/child.md' },
+        { alias: 'public/knowledge' },
+      );
+      expect(outcome).toMatchObject({
+        kind: 'refused',
+        refusal: {
+          code: 'outside-brain',
+          op: 'write',
+          path,
+          linkTarget,
+          detail: 'public/knowledge',
+        },
+      });
+    },
+  );
+
+  test.each(['ln -s notes.md/x.md y.md', 'mv notes.md archived.md && ln -s notes.md/x.md y.md'])(
+    'admits %s when the target lies under a page on disk',
+    async (command) => {
+      const outcome = await commit(command, {}, { pages: { 'notes.md': 'notes' } });
+      expect(outcome).toMatchObject({ kind: 'committed' });
+    },
+  );
+
+  test.each(['rm -r f', 'mv f g'])(
+    'admits %s when a stored link resolves through a link that leaves with the folder',
+    async (command) => {
+      const outcome = await commit(
+        command,
+        { 'f/alias': '../public', s: 'f/alias/knowledge/child.md' },
+        { aliasAt: 'f/alias' },
+      );
+      expect(outcome).toMatchObject({ kind: 'committed' });
+    },
+  );
+
+  const storedVendor = { 'f/vendor': '../public' };
+  const throughVendor = 'ln -s f/vendor/knowledge/child.md s';
+
+  test.each<[Volume, string]>([
+    ['host', 'mv f g && mkdir -p f/vendor'],
+    ['host', 'mv f g && mkdir f && ln -s ../a f/vendor'],
+    ['case-insensitive', 'rm -r f && mkdir -p F/vendor'],
+  ])(
+    'on a %s volume, admits %s, which reuses the path of a link that leaves with its folder',
+    async (volume, command) => {
+      const outcome = await commit(command, storedVendor, {
+        aliasAt: 'f/vendor',
+        pages: { 'f/x.md': 'x' },
+        volume,
+      });
+      expect(outcome).toMatchObject({ kind: 'committed' });
+    },
+  );
+
+  test.each<[Volume, string, string, Record<string, string>]>([
+    ['host', 'a case-only rename of a link', 'mv f/vendor f/Vendor', storedVendor],
+    ['case-insensitive', 'a case-only rename of a link', 'mv f/vendor f/Vendor', storedVendor],
+    ['case-sensitive', 'a case-only rename of a link', 'mv f/vendor f/Vendor', storedVendor],
+    [
+      'host',
+      'a new link through a respelling of a link the batch removes',
+      'rm -r f && ln -s f/Vendor/knowledge/child.md s',
+      storedVendor,
+    ],
+    [
+      'case-insensitive',
+      'a new link through a respelling of a link the batch removes',
+      'rm -r f && ln -s f/Vendor/knowledge/child.md s',
+      storedVendor,
+    ],
+    [
+      'case-sensitive',
+      'a new link through a link a case-only folder rename moves away',
+      `mv f F && ${throughVendor}`,
+      storedVendor,
+    ],
+    [
+      'case-sensitive',
+      'a new link through a link a case-only rename moves away',
+      `mv f/vendor f/Vendor && ${throughVendor}`,
+      storedVendor,
+    ],
+  ])('on a %s volume, admits %s', async (volume, _change, command, links) => {
+    const outcome = await commit(command, links, {
+      aliasAt: 'f/vendor',
+      pages: { 'f/x.md': 'x' },
+      volume,
+    });
+    expect(outcome).toMatchObject({ kind: 'committed' });
+  });
+
+  test.each<[Volume, string, string, Record<string, string>]>([
+    ['host', 'an untracked link a removed folder keeps on disk', 'rm -r f', {}],
+    ['host', 'an untracked link a moved folder keeps on disk', 'mv f g', {}],
+    ['case-insensitive', 'an untracked link a removed folder keeps on disk', 'rm -r f', {}],
+    ['case-sensitive', 'an untracked link a removed folder keeps on disk', 'rm -r f', {}],
+    ['case-insensitive', 'a link a case-only folder rename keeps in place', 'mv f F', storedVendor],
+    [
+      'case-insensitive',
+      'a link a case-only rename keeps in place',
+      'mv f/vendor f/Vendor',
+      storedVendor,
+    ],
+  ])(
+    'on a %s volume, refuses a new link into the nested brain through %s',
+    async (volume, _through, command, links) => {
+      const outcome = await commit(`${command} && ${throughVendor}`, links, {
+        aliasAt: 'f/vendor',
+        pages: { 'f/x.md': 'x' },
+        volume,
+      });
+      expect(outcome).toMatchObject({
+        kind: 'refused',
+        refusal: {
+          code: 'outside-brain',
+          op: 'write',
+          path: 's',
+          linkTarget: 'f/vendor/knowledge/child.md',
+        },
+      });
+    },
+  );
+
+  test('on a case-sensitive volume, refuses a case-only rename onto a different untracked link', async () => {
+    const outcome = await commit('mv f/vendor f/Vendor', storedVendor, {
+      aliasAt: ['f/vendor', 'f/Vendor'],
+      pages: { 'f/x.md': 'x' },
+      volume: 'case-sensitive',
+    });
+    expect(outcome).toMatchObject({
+      kind: 'refused',
+      refusal: { code: 'symlink-unsupported', path: 'f/Vendor' },
+    });
+  });
+
+  const decomposed = 'f/cafe\u0301';
+  const composed = 'f/caf\u00e9';
+
+  test.each<[Volume, string, string, string, Record<string, string>, Parameters<typeof commit>[2]]>(
+    [
+      [
+        'case-insensitive',
+        'a respelling of a link the batch recreates in place',
+        'rm f/vendor && ln -s ../public f/vendor && ln -s f/Vendor/knowledge/child.md s',
+        'f/Vendor/knowledge/child.md',
+        storedVendor,
+        { aliasAt: 'f/vendor' },
+      ],
+      [
+        'case-sensitive',
+        'the old spelling of a link a Unicode-only rename keeps in place',
+        `mv ${decomposed} ${composed} && ln -s ${decomposed}/knowledge/child.md s`,
+        `${decomposed}/knowledge/child.md`,
+        { [decomposed]: '../public' },
+        { aliasAt: decomposed },
+      ],
+    ],
+  )(
+    'on a %s volume, refuses a new link into the nested brain through %s',
+    async (volume, _through, command, linkTarget, links, options) => {
+      const outcome = await commit(command, links, {
+        ...options,
+        pages: { 'f/x.md': 'x' },
+        volume,
+      });
+      expect(outcome).toMatchObject({
+        kind: 'refused',
+        refusal: { code: 'outside-brain', op: 'write', path: 's', linkTarget },
+      });
+    },
+  );
+
+  describe.skipIf(process.platform === 'win32')('when another name on disk keeps the link', () => {
+    const hardLinkedVendor = {
+      aliasAt: 'f/vendor',
+      hardLinks: { 'h/vendor': 'f/vendor' },
+      pages: { 'f/x.md': 'x' },
+    };
+
+    test('refuses a new link into the nested brain through that name once the batch removes the link', async () => {
+      const outcome = await commit(
+        'rm f/vendor && ln -s h/vendor/knowledge/child.md s',
+        storedVendor,
+        hardLinkedVendor,
+      );
+      expect(outcome).toMatchObject({
+        kind: 'refused',
+        refusal: {
+          code: 'outside-brain',
+          op: 'write',
+          path: 's',
+          linkTarget: 'h/vendor/knowledge/child.md',
+        },
+      });
+    });
+
+    test.each([
+      'rm f/vendor && mkdir h && ln -s ../a h/vendor',
+      'ln -sfn ../a f/vendor && mkdir h && ln -s ../a h/vendor',
+    ])('refuses %s, a new link onto that name', async (command) => {
+      const outcome = await commit(command, storedVendor, hardLinkedVendor);
+      expect(outcome).toMatchObject({
+        kind: 'refused',
+        refusal: { code: 'symlink-unsupported', path: 'h/vendor' },
+      });
+    });
+
+    test.each(['ln -sfn ../a f/vendor', 'mv f/vendor f/parked && mkdir f/vendor'])(
+      'admits %s at the name the link leaves',
+      async (command) => {
+        const outcome = await commit(command, storedVendor, hardLinkedVendor);
+        expect(outcome).toMatchObject({ kind: 'committed' });
+      },
+    );
+  });
+
+  test('admits a link whose target climbs back out of a dangling link', async () => {
+    const outcome = await commit('ln -s missing hop && ln -s hop/../a shortcut', {});
+    expect(outcome).toMatchObject({ kind: 'committed' });
+  });
+});
 
 test('a link rewrite that lands while a linking page is open reports the page and refreshes it', async () => {
   const index = new Y.Doc();

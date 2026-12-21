@@ -1,8 +1,16 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test } from 'vitest';
-import { symlinkFinder } from './symlink-finder.ts';
+import { diskLinkFinder } from './symlink-finder.ts';
 
 let root: string;
 let contentDir: string;
@@ -15,7 +23,8 @@ beforeEach(() => {
   writeFileSync(join(contentDir, 'plain', 'page.md'), '# Page\n');
   writeFileSync(join(contentDir, 'target.md'), '# Target\n');
   mkdirSync(join(root, 'outside'));
-  findSymlink = symlinkFinder(contentDir);
+  const findDiskLink = diskLinkFinder(contentDir);
+  findSymlink = (path) => findDiskLink(path)?.path;
 });
 
 afterEach(() => {
@@ -53,5 +62,29 @@ test('a name the file system cannot hold is not a link, so the store decides it'
 test('a symlinked content folder is trusted', () => {
   const linkedContent = join(root, 'linked-content');
   symlinkSync(contentDir, linkedContent);
-  expect(symlinkFinder(linkedContent)('plain/page.md')).toBeUndefined();
+  expect(diskLinkFinder(linkedContent)('plain/page.md')).toBeUndefined();
+});
+
+test('a link is one entry on disk whichever path reaches it, and another link is a different one', () => {
+  symlinkSync('target.md', join(contentDir, 'alias.md'));
+  symlinkSync(join(root, 'outside'), join(contentDir, 'plain', 'linked'));
+  const findDiskLink = diskLinkFinder(contentDir);
+  const alias = findDiskLink('alias.md');
+  const linked = findDiskLink('plain/linked');
+  expect(alias?.path).toBe('alias.md');
+  expect(findDiskLink('alias.md')).toEqual(alias);
+  expect(findDiskLink('plain/linked/deeper/new.md')).toEqual(linked);
+  expect(linked?.entry).not.toBe(alias?.entry);
+  expect(findDiskLink('plain/page.md')).toBeUndefined();
+});
+
+test('a respelled path reaches the same link exactly when the volume folds letter case', () => {
+  writeFileSync(join(root, 'case-probe'), '');
+  const foldsCase = existsSync(join(root, 'CASE-PROBE'));
+  symlinkSync(join(root, 'outside'), join(contentDir, 'plain', 'vendor'));
+  const findDiskLink = diskLinkFinder(contentDir);
+  const original = findDiskLink('plain/vendor');
+  expect(findDiskLink('plain/Vendor/new.md')).toEqual(
+    foldsCase ? { path: 'plain/Vendor', entry: original?.entry, hardLinked: false } : undefined,
+  );
 });

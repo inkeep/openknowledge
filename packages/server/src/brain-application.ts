@@ -94,7 +94,7 @@ import {
   swapStoredFileForDocument,
 } from './stored-file-to-document.ts';
 import type { StoredFileCaller, StoredFileWrite, StoredFileWriteResult } from './stored-files.ts';
-import type { SymlinkFinder } from './symlinked-path-refusal.ts';
+import type { DiskLinkFinder, SymlinkFinder } from './symlinked-path-refusal.ts';
 import {
   type LocalWriteTargets,
   registryWriteAdvisoryTargets,
@@ -178,6 +178,7 @@ interface BrainApplicationBaseOptions {
     caller: StoredFileCaller,
   ) => Promise<StoredFileWriteResult>;
   findSymlink?: SymlinkFinder;
+  findDiskLink?: DiskLinkFinder;
   admitContentPath?: ContentPathAdmission;
 }
 
@@ -401,6 +402,7 @@ export function createBrainApplication(options: BrainApplicationOptions) {
     ...(options.uploadFile === undefined ? {} : { uploadFile: options.uploadFile }),
     ...(options.writeStoredFile === undefined ? {} : { writeStoredFile: options.writeStoredFile }),
     ...(options.findSymlink === undefined ? {} : { findSymlink: options.findSymlink }),
+    ...(options.findDiskLink === undefined ? {} : { findDiskLink: options.findDiskLink }),
     ...(options.admitContentPath === undefined
       ? {}
       : { admitContentPath: options.admitContentPath }),

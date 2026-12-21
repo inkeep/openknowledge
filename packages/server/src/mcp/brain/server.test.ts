@@ -1,9 +1,16 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { expect, onTestFinished, test, vi } from 'vitest';
+import { inertExecCommit, noPageReplay } from '../../bash/commit-staged.test-helper.ts';
+import type { StagedCommitDeps } from '../../bash/commit-staged.ts';
 import { memoryStore } from '../../bash/crdt-fs.test-helper.ts';
 import type { ExecCallDeps, ExecCallOutcome, ExecQueue } from '../../bash/exec-call.ts';
 import { type OperationTracing, withOperationTracing } from '../../operation-tracing.ts';
+import { contentPathAdmission, snapshotServerContentScope } from '../../server-content-policy.ts';
 import { createSkillCatalog } from '../../skills-served/catalog.ts';
 import type { HistoryStore } from '../../storage/providers.ts';
+import { diskLinkFinder } from '../../symlink-finder.ts';
 import { generatedToolProcedures } from './generated/binding/brain-host.ts';
 import type { FederatedApiCall } from './generated/binding/types.ts';
 import { cloudMcpServed } from './generated/tools/assemble.ts';
@@ -201,8 +208,9 @@ async function callTool(
   name: string,
   args: Record<string, unknown>,
   project?: { scope: string; name: string },
+  overrides: Partial<ExecCallDeps> = {},
 ) {
-  const { deps } = observedExecDeps();
+  const deps = { ...observedExecDeps().deps, ...overrides } as ExecCallDeps;
   let entered = false;
   const exec = {
     ...deps,
@@ -665,6 +673,150 @@ test.each([
   },
   30_000,
 );
+
+test.each([
+  ['a new link to a credentials file', 'ln -s .env alias.png', 'secret-path', 'alias.png', '.env'],
+  ['a new link into a reserved folder', 'ln -s __file__/s x', 'reserved-path', 'x', '__file__/s'],
+  [
+    'a link moved where its target escapes',
+    'mkdir -p a/b && ln -s ../../t.md a/b/link.md && mv a/b/link.md link.md',
+    'outside-brain',
+    'link.md',
+    '../../t.md',
+  ],
+  [
+    'a link carried by a folder move where its target escapes',
+    'mkdir -p a/b && ln -s ../../t.md a/b/link.md && mv a/b c',
+    'outside-brain',
+    'c/link.md',
+    '../../t.md',
+  ],
+  [
+    'a link moved where its target is reserved',
+    'mkdir -p a/b && ln -s __file__/state a/b/link.md && mv a/b/link.md link.md',
+    'reserved-path',
+    'link.md',
+    '__file__/state',
+  ],
+  [
+    'a link whose target a later link turns into a credentials file',
+    'mkdir -p .config/gh && ln -s y/hosts.yml x && ln -s .config/gh y',
+    'secret-path',
+    'x',
+    'y/hosts.yml',
+  ],
+  ['a new link to itself', 'ln -s self self', 'symlink-loop', 'self', 'self'],
+  [
+    'a new page link to a folder',
+    'mkdir d && ln -s d page.md',
+    'symlink-kind-mismatch',
+    'page.md',
+    'd',
+  ],
+])(
+  'an exec refusal of %s names the link and its target as the cause',
+  async (_label, command, code, link, target) => {
+    const { text } = await callTool('exec', { command });
+
+    const error = execError(text);
+    expect(error.code).toBe(code);
+    expect(error.message).toContain(`/brain/${link} would link to ${target}`);
+    expect(error.message).not.toMatch(/nested brain|under another name|is reserved;/);
+  },
+  30_000,
+);
+
+function nestedBrainCommit(): StagedCommitDeps {
+  const root = mkdtempSync(join(tmpdir(), 'ok-exec-nested-link-'));
+  onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+  const state = join(root, 'public', 'knowledge', '.openknowledge');
+  mkdirSync(state, { recursive: true });
+  writeFileSync(join(state, 'config.yml'), '');
+  const findDiskLink = diskLinkFinder(root);
+  return {
+    findSymlink: (path) => findDiskLink(path)?.path,
+    findDiskLink,
+    admitContentPath: contentPathAdmission(snapshotServerContentScope(root), root),
+    fileOps: {
+      createDocument: noPageReplay,
+      createFolder: noPageReplay,
+      rename: noPageReplay,
+      delete: noPageReplay,
+    },
+    persistence: {
+      replayStoredState: noPageReplay,
+      commitStagedWrites: async () => ({ kind: 'committed', committed: [], unsettled: [] }),
+    },
+    maxDocBytes: 1024,
+    residents: { open: async () => undefined, unload: async () => {} },
+    runExecCommit: inertExecCommit(),
+  };
+}
+
+test.each([
+  [
+    'a new link',
+    'ln -s ../public/knowledge/child.md a/link.md',
+    {},
+    'a/link.md',
+    '../public/knowledge/child.md',
+  ],
+  [
+    'a link carried by a folder move',
+    'mv a/b public/c',
+    { 'a/b/link.md': '../knowledge/child.md' },
+    'public/c/link.md',
+    '../knowledge/child.md',
+  ],
+  [
+    'a stored link a new link redirects',
+    'ln -s public via',
+    { 'x.md': 'via/knowledge/child.md' },
+    'x.md',
+    'via/knowledge/child.md',
+  ],
+])(
+  'an exec commit refusing %s for a target inside a nested brain names the link and its target',
+  async (_label, command, links, link, target) => {
+    const { text } = await callTool('exec', { command }, undefined, {
+      store: memoryStore({}, ['', 'public', 'a', 'a/b'], { links }),
+      commit: nestedBrainCommit(),
+    });
+
+    const error = execError(text);
+    expect(error.code).toBe('outside-brain');
+    expect(error.message).toContain(
+      `/brain/${link} would link to ${target}, which resolves into the nested brain at /brain/public/knowledge`,
+    );
+    expect(error.message).toContain('Give the link another target');
+    expect(error.message).not.toContain('as its own brain');
+  },
+  30_000,
+);
+
+test('an exec commit refusing a link placed inside a nested brain keeps the nested-brain advice', async () => {
+  const { text } = await callTool('exec', { command: 'ln -s ../a public/knowledge' }, undefined, {
+    store: memoryStore({}, ['', 'public', 'a', 'a/b']),
+    commit: nestedBrainCommit(),
+  });
+
+  const error = execError(text);
+  expect(error.code).toBe('outside-brain');
+  expect(error.message).toContain(
+    'Refused: /brain/public/knowledge is a nested brain, a separate brain inside this one, so this brain cannot change it. Open /brain/public/knowledge as its own brain to change it.',
+  );
+}, 30_000);
+
+test('an exec link whose own name is a credentials file keeps the rename advice', async () => {
+  const { text } = await callTool('exec', { command: 'ln -s missing .env' });
+
+  const error = execError(text);
+  expect(error.code).toBe('secret-path');
+  expect(error.message).toContain('/brain/.env names a credentials file');
+  expect(error.message).toContain(
+    'If this file holds no credentials, write it under another name.',
+  );
+}, 30_000);
 
 test.each([
   ['stable', 'openknowledge'],

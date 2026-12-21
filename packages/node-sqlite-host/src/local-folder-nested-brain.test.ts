@@ -3,6 +3,7 @@ import {
   mkdtemp,
   readdir,
   readFile,
+  readlink,
   realpath,
   rename,
   rm,
@@ -199,6 +200,20 @@ test.each(['mv public moved', 'rm -r public'])(
     await unchanged();
   },
 );
+
+test('exec removes a folder holding a stored link and adds a link through the place that link leaves', async () => {
+  const { host, folder } = await parentOfNestedBrain();
+  expect(await runExec(host, 'mkdir f && ln -s ../public f/vendor')).not.toContain('Refused');
+  expect(await host.settleProjection(10_000)).toBe(true);
+  expect(await readlink(join(folder, 'f', 'vendor'))).toBe('../public');
+
+  const text = await runExec(host, 'rm -r f && ln -s f/vendor/knowledge/child.md s');
+
+  expect(text).not.toContain('Refused');
+  expect(await host.settleProjection(10_000)).toBe(true);
+  expect(await readlink(join(folder, 's'))).toBe('f/vendor/knowledge/child.md');
+  expect(await readdir(folder)).not.toContain('f');
+});
 
 test('the parent host refuses writes into a folder that became a brain after it started', async () => {
   const { host, folder } = await parentOfNestedBrain({ 'outer/page.md': '# Outer\n' });

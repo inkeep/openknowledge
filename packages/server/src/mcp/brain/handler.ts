@@ -267,6 +267,7 @@ export function brainRuntimeStoreFileOps(application: BrainRuntime['application'
     rewriteRenameReferences: application.rewriteRenameReferences,
     tallyRenameReferences: application.tallyRenameReferences,
     ...(application.findSymlink === undefined ? {} : { findSymlink: application.findSymlink }),
+    ...(application.findDiskLink === undefined ? {} : { findDiskLink: application.findDiskLink }),
     ...(application.admitContentPath === undefined
       ? {}
       : { admitContentPath: application.admitContentPath }),

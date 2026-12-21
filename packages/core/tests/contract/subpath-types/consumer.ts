@@ -389,10 +389,12 @@ export type {
 } from '@inkeep/openknowledge-core/i18n/resolve-locale';
 export type {
   FinalSegment,
+  LinkLanding,
   LinkResolution,
   LinkStore,
   LinkTree,
   MAX_LINK_HOPS,
+  resolveLinkLanding,
   resolveLinkPath,
 } from '@inkeep/openknowledge-core/link-resolution';
 export type {

@@ -46,7 +46,7 @@ import {
   linksNotRewritten,
 } from '../services/store-rename-references.ts';
 import { STAGED_DERIVE_ORIGIN, STAGED_SOURCE_ORIGIN } from '../staged-write-origin.ts';
-import { foldAssetName } from '../storage/asset-naming-policy.ts';
+import { foldAssetName, foldCatalogName } from '../storage/asset-naming-policy.ts';
 import type { DocId } from '../storage/doc-id.ts';
 import { LinkCandidatesOverCapError } from '../storage/document-corpus-read-service.ts';
 import { MAX_DOCUMENT_STATE_BYTES } from '../storage/document-size.ts';
@@ -71,6 +71,7 @@ import {
   unloadResidents,
 } from '../storage/providers.ts';
 import {
+  type DiskLinkFinder,
   findSymlinkedPath,
   type SymlinkedPath,
   type SymlinkedPathUse,
@@ -90,6 +91,7 @@ import type {
   StagedDocument,
   StagedPathRename,
   StagedStoredFile,
+  SymlinkScopePath,
 } from './crdt-fs.ts';
 import { type Refusal, type RefusalCode, refusalOf } from './refusals.ts';
 
@@ -121,6 +123,7 @@ export interface StagedCommitDeps {
   ) => Promise<T>;
   readonly admission?: DocumentAdmission;
   readonly findSymlink?: SymlinkFinder;
+  readonly findDiskLink?: DiskLinkFinder;
   readonly docsThroughLink?: (linkPath: string) => readonly string[];
   readonly admitContentPath?: ContentPathAdmission;
 }
@@ -563,10 +566,61 @@ function residentsByOrigin(
   };
 }
 
+function symlinkDestinations(catalog: StagedCatalog): string[] {
+  return [
+    ...(catalog.createdSymlinks ?? []).map(({ path }) => path),
+    ...(catalog.renamedSymlinks ?? []).map(({ to }) => to),
+  ];
+}
+
+function catalogDepartingSymlinks(catalog: StagedCatalog): string[] {
+  return [
+    ...(catalog.removedSymlinks ?? []),
+    ...(catalog.renamedSymlinks ?? []).map(({ from }) => from),
+  ];
+}
+
+function diskEntryAt(findDiskLink: DiskLinkFinder | undefined, path: string): string | undefined {
+  const link = findDiskLink?.(path);
+  return link?.path === path ? link.entry : undefined;
+}
+
+function soleDiskEntryAt(
+  findDiskLink: DiskLinkFinder | undefined,
+  path: string,
+): string | undefined {
+  const link = findDiskLink?.(path);
+  return link?.path === path && !link.hardLinked ? link.entry : undefined;
+}
+
+function allDepartingLinks({ removedLinks = [], movedLinks = [] }: StagedChanges): string[] {
+  return [...removedLinks, ...movedLinks.map(({ from }) => from)];
+}
+
+function vacatedDiskEntries(
+  findDiskLink: DiskLinkFinder | undefined,
+  changes: StagedChanges,
+): Set<string> {
+  const surviving = [
+    ...(changes.catalog.createdSymlinks ?? []).map(({ path }) => path),
+    ...(changes.movedLinks ?? []).map(({ to }) => to),
+  ];
+  const survivingNames = new Set(surviving.map(foldCatalogName));
+  const kept = new Set(surviving.flatMap((path) => diskEntryAt(findDiskLink, path) ?? []));
+  return new Set(
+    allDepartingLinks(changes).flatMap((path) => {
+      if (survivingNames.has(foldCatalogName(path))) return [];
+      const entry = soleDiskEntryAt(findDiskLink, path);
+      return entry === undefined || kept.has(entry) ? [] : [entry];
+    }),
+  );
+}
+
 function symlinkedDestination(
-  findSymlink: SymlinkFinder | undefined,
-  { documents, files, catalog, movedDocs, movedAssets }: StagedCommitRequest['changes'],
+  { findSymlink, findDiskLink }: Pick<StagedCommitDeps, 'findSymlink' | 'findDiskLink'>,
+  changes: StagedChanges,
 ): Refusal | undefined {
+  const { documents, files, catalog, movedDocs, movedAssets } = changes;
   const edited = findSymlinkedPath(findSymlink, [
     ...documents.flatMap((document) =>
       document.documentPath === undefined ? [document.path] : [],
@@ -574,10 +628,20 @@ function symlinkedDestination(
     ...files.map(({ path }) => path),
   ]);
   if (edited !== undefined) return symlinkRefusal(edited, 'edit');
-  const removed = new Set(catalog.removedSymlinks);
+  const departingPaths = new Set(allDepartingLinks(changes));
+  const departingEntries = new Set(
+    [...departingPaths].flatMap((path) => soleDiskEntryAt(findDiskLink, path) ?? []),
+  );
+  const departs = (link: string, entry?: string) => {
+    if (departingPaths.has(link)) return true;
+    const resolved = entry ?? diskEntryAt(findDiskLink, link);
+    return resolved !== undefined && departingEntries.has(resolved);
+  };
   const keptLink = (path: string) => {
+    const onDisk = findDiskLink?.(path);
+    if (onDisk !== undefined && !departs(onDisk.path, onDisk.entry)) return onDisk.path;
     const link = findSymlink?.(path);
-    return link === undefined || removed.has(link) ? undefined : link;
+    return link === undefined || departs(link) ? undefined : link;
   };
   const destination = findSymlinkedPath(keptLink, [
     ...catalog.createdFolders,
@@ -587,15 +651,22 @@ function symlinkedDestination(
     ...catalog.renamedAssets.map(({ to }) => to),
     ...catalog.createdAssets.map(({ to }) => to),
     ...movedAssets.map(({ to }) => to),
+    ...symlinkDestinations(catalog),
   ]);
   return destination === undefined ? undefined : symlinkRefusal(destination, 'destination');
 }
 
 function pathOutsideScope(
-  admitContentPath: ContentPathAdmission | undefined,
-  { documents, files, catalog, movedDocs, movedAssets }: StagedCommitRequest['changes'],
+  { admitContentPath, findDiskLink }: Pick<StagedCommitDeps, 'admitContentPath' | 'findDiskLink'>,
+  changes: StagedChanges,
 ): Refusal | undefined {
   if (admitContentPath === undefined) return undefined;
+  const { documents, files, catalog, movedDocs, movedAssets, symlinkScopePaths = [] } = changes;
+  const vacated = vacatedDiskEntries(findDiskLink, changes);
+  const targets = symlinkScopePaths.filter(({ path }) => {
+    const link = findDiskLink?.(path);
+    return link === undefined || !vacated.has(link.entry);
+  });
   const entries = [
     ...documents.map(({ path }) => path),
     ...files.map(({ path }) => path),
@@ -609,26 +680,40 @@ function pathOutsideScope(
     ...catalog.deletedAssets,
     ...movedAssets.flatMap(({ from, to }) => [from, to]),
   ];
+  const sources = [...catalogDepartingSymlinks(catalog), ...symlinkDestinations(catalog)];
   const subtrees = [...catalog.deletedFolders, ...catalog.renamedFolders.map(({ from }) => from)];
-  const checks = [
-    ...entries.map((path) => [path, 'entry'] as const),
-    ...subtrees.map((path) => [path, 'subtree'] as const),
+  const checks: readonly ScopeCheck[] = [
+    ...entries.map((path) => ({ path, extent: 'entry' as const })),
+    ...sources.map((path) => ({ path, extent: 'source' as const })),
+    ...targets.map((scope) => ({ ...scope, extent: 'target' as const })),
+    ...subtrees.map((path) => ({ path, extent: 'subtree' as const })),
   ];
-  for (const [path, extent] of checks) {
+  for (const { path, extent, link } of checks) {
     try {
       admitContentPath(path, extent);
     } catch (error) {
-      if (isLinkLoop(error)) return refusalOf('symlink-loop', 'write', path);
-      if (isLinkEscape(error)) return refusalOf('outside-brain', 'write', path);
-      if (!isContentScopeRefusal(error)) throw error;
-      const nestedBrain = nestedBrainPathOf(error);
-      return {
-        ...refusalOf('outside-brain', 'write', path),
-        ...(nestedBrain === undefined ? {} : { detail: nestedBrain }),
-      };
+      const refusal = scopeRefusal(error, path);
+      return link === undefined
+        ? refusal
+        : { ...refusal, path: link.path, linkTarget: link.target };
     }
   }
   return undefined;
+}
+
+interface ScopeCheck extends SymlinkScopePath {
+  readonly extent: Parameters<ContentPathAdmission>[1];
+}
+
+function scopeRefusal(error: unknown, path: string): Refusal {
+  if (isLinkLoop(error)) return refusalOf('symlink-loop', 'write', path);
+  if (isLinkEscape(error)) return refusalOf('outside-brain', 'write', path);
+  if (!isContentScopeRefusal(error)) throw error;
+  const nestedBrain = nestedBrainPathOf(error);
+  return {
+    ...refusalOf('outside-brain', 'write', path),
+    ...(nestedBrain === undefined ? {} : { detail: nestedBrain }),
+  };
 }
 
 function symlinkRefusal(found: SymlinkedPath, use: SymlinkedPathUse): Refusal {
@@ -685,9 +770,9 @@ function stagedRefusal(
   request: StagedCommitRequest,
 ): StagedCommitOutcome | undefined {
   const { changes } = request;
-  const symlinked = symlinkedDestination(deps.findSymlink, changes);
+  const symlinked = symlinkedDestination(deps, changes);
   if (symlinked !== undefined) return { kind: 'refused', refusal: symlinked };
-  const outside = pathOutsideScope(deps.admitContentPath, changes);
+  const outside = pathOutsideScope(deps, changes);
   if (outside !== undefined) return { kind: 'refused', refusal: outside };
   if (request.limitWrittenFiles === true) {
     const { documents, files } = changes;

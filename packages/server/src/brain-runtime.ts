@@ -376,7 +376,7 @@ import type { DocumentEditIdempotency } from './public-api/document-edits.ts';
 import { createKeyedChanges, type KeyedChangeLedger } from './public-api/keyed-changes.ts';
 import type { ContentPathAdmission } from './server-content-policy.ts';
 import { HOSTED_READ_ONLY_SKILL_NAMES, INTERNAL_BUNDLE_SKILL_NAMES } from './skill-bundles.ts';
-import type { SymlinkFinder } from './symlinked-path-refusal.ts';
+import type { DiskLinkFinder, SymlinkFinder } from './symlinked-path-refusal.ts';
 import type { LocalWriteTargets } from './write-advisory-links.ts';
 
 export type { HostOwnedDocuments } from './host-owned-documents.ts';
@@ -545,6 +545,7 @@ export interface BrainRuntimeOptions {
   readonly onDocumentsDeleted?: (deleted: readonly DocDeleteEntry[]) => Promise<void>;
   readonly writeTargets?: LocalWriteTargets;
   readonly findSymlink?: SymlinkFinder;
+  readonly findDiskLink?: DiskLinkFinder;
   readonly admitContentPath?: ContentPathAdmission;
   readonly assetInventory?: BrainAssetInventory;
   readonly storedLinkSource?: StoredLinkSource;
@@ -1247,6 +1248,7 @@ export async function createBrainRuntime(options: BrainRuntimeOptions) {
       ...(assetInventory === undefined ? {} : { assetResolvers: assetInventory }),
       ...(options.writeTargets === undefined ? {} : { writeTargets: options.writeTargets }),
       ...(options.findSymlink === undefined ? {} : { findSymlink: options.findSymlink }),
+      ...(options.findDiskLink === undefined ? {} : { findDiskLink: options.findDiskLink }),
       ...(options.admitContentPath === undefined
         ? {}
         : { admitContentPath: options.admitContentPath }),

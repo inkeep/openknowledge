@@ -1086,10 +1086,12 @@ export {
 } from './installed-skills/schema.ts';
 export {
   type FinalSegment,
+  type LinkLanding,
   type LinkResolution,
   type LinkStore,
   type LinkTree,
   MAX_LINK_HOPS,
+  resolveLinkLanding,
   resolveLinkPath,
 } from './link-resolution.ts';
 export {

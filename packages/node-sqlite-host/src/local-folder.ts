@@ -54,6 +54,7 @@ import {
   createLocalSkillImports,
   createLocalWriteTargets,
   createSkillBaselineRecorder,
+  diskLinkFinder,
   getLocalDir,
   getLogger,
   isClientPathErrno,
@@ -73,7 +74,6 @@ import {
   scopedDeleteSource,
   settleSingleFileSession,
   snapshotServerContentScope,
-  symlinkFinder,
   V1_BRAIN_FAMILIES_CAPABILITY,
   withLocalDiscoveryLease,
 } from '@inkeep/openknowledge-server';
@@ -670,8 +670,9 @@ async function openLocalFolderBrain(
       (sha256) => local.assets.pathsForSha256(sha256),
     );
     const registry = local.storage.docRegistry;
-    const onDiskLink = symlinkFinder(contentDir);
-    const findSymlink = (path: string) => onDiskLink(registry.resolveLinkedPath?.(path) ?? path);
+    const findDiskLink = diskLinkFinder(contentDir);
+    const findSymlink = (path: string) =>
+      findDiskLink(registry.resolveLinkedPath?.(path) ?? path)?.path;
     const admitContentPath = contentPathAdmission(scope, contentDir);
     const assets = createLocalAssets({
       projectId: local.project.projectId,
@@ -799,6 +800,7 @@ async function openLocalFolderBrain(
           local.storage.docRegistry.resolveAssetPath(name) !== undefined,
       },
       findSymlink,
+      findDiskLink,
       admitContentPath,
       hostDocuments: externalSkills,
       skillCopies: skillCopies.recorder,

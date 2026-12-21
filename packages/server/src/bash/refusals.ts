@@ -15,6 +15,7 @@ export interface Refusal {
   readonly path: string;
   readonly retryable: boolean;
   readonly detail?: string;
+  readonly linkTarget?: string;
   readonly storage?: StorageQuotaFigures;
 }
 
@@ -40,10 +41,11 @@ export function refusalOf(code: RefusalCode, op: string, path: string): Refusal 
 export class RefusalLog {
   private readonly recorded: Refusal[] = [];
 
-  refuse(code: RefusalCode, op: string, path: string, detail?: string): Error {
+  refuse(code: RefusalCode, op: string, path: string, detail?: string, linkTarget?: string): Error {
     this.recorded.push({
       ...refusalOf(code, op, path),
       ...(detail === undefined ? {} : { detail }),
+      ...(linkTarget === undefined ? {} : { linkTarget }),
     });
     const errno = REFUSAL_ERRNO[code];
     return Object.assign(new Error(`${errno}: ${code}, ${op} '${escapeNameForDisplay(path)}'`), {

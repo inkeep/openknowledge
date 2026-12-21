@@ -129,13 +129,18 @@ describe('the source admission of a document rename or delete', () => {
   const admission = (singleFile?: string) =>
     contentPathAdmission(snapshotServerContentScope(content, singleFile), content);
 
-  test('admits a page whose file is a link outside the folder, without following it, where an entry is refused', () => {
+  test('admits a page whose file is a link outside the folder, without following it, where an entry or a link target is refused', () => {
     symlinkSync(join(outside, 'page.md'), join(content, 'page.md'));
     const admit = admission();
     expect({
       source: thrown(() => admit('page.md', 'source')),
       entry: thrown(() => admit('page.md', 'entry')),
-    }).toEqual({ source: 'admitted', entry: SymlinkEscapeError.name });
+      target: thrown(() => admit('page.md', 'target')),
+    }).toEqual({
+      source: 'admitted',
+      entry: SymlinkEscapeError.name,
+      target: SymlinkEscapeError.name,
+    });
   });
 
   test('admits a page whose file is a link that loops, where an entry is refused', () => {
@@ -260,6 +265,14 @@ describe('the admission of a path under a file where one of its folders should b
     }).toEqual({ folder: 'admitted', deeper: 'admitted' });
   });
 
+  test('admits a link target under the file', () => {
+    const admit = admission();
+    expect({
+      page: refusal(() => admit('sub/page.md', 'target')),
+      deeper: refusal(() => admit('sub/deeper/page.md', 'target')),
+    }).toEqual({ page: 'admitted', deeper: 'admitted' });
+  });
+
   test('refuses a path under a file reached through a folder link outside the folder as an escape, without naming it', () => {
     writeFileSync(join(outside, 'file'), 'Outside.\n');
     symlinkSync(outside, join(content, 'linked'));
@@ -267,7 +280,12 @@ describe('the admission of a path under a file where one of its folders should b
     expect({
       entry: refusal(() => admit('linked/file/page.md', 'entry')),
       folderSource: refusal(() => admit('linked/file/inner', 'subtree-source')),
-    }).toEqual({ entry: SymlinkEscapeError.name, folderSource: SymlinkEscapeError.name });
+      target: refusal(() => admit('linked/file/page.md', 'target')),
+    }).toEqual({
+      entry: SymlinkEscapeError.name,
+      folderSource: SymlinkEscapeError.name,
+      target: SymlinkEscapeError.name,
+    });
   });
 
   test('refuses, on a single-file server, a path under a file it does not own as out of scope', () => {
@@ -276,9 +294,11 @@ describe('the admission of a path under a file where one of its folders should b
     expect({
       entry: refusal(() => admit('sub/page.md', 'entry')),
       folderSource: refusal(() => admit('sub/inner', 'subtree-source')),
+      target: refusal(() => admit('sub/page.md', 'target')),
     }).toEqual({
       entry: ContentScopeAdmissionError.name,
       folderSource: ContentScopeAdmissionError.name,
+      target: ContentScopeAdmissionError.name,
     });
   });
 });

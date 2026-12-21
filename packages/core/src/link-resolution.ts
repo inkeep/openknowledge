@@ -7,16 +7,33 @@ export interface LinkStore {
 
 export type FinalSegment = 'follow' | 'nofollow';
 
-export type LinkResolution =
-  | {
-      readonly kind: 'resolved';
-      readonly path: string;
-      readonly viaLink: boolean;
-      readonly hops: number;
-    }
-  | { readonly kind: 'dangling'; readonly path: string; readonly hops: number }
+interface ResolvedLinkPath {
+  readonly kind: 'resolved';
+  readonly path: string;
+  readonly viaLink: boolean;
+  readonly hops: number;
+}
+
+type UnresolvableLinkPath =
   | { readonly kind: 'loop'; readonly hops: number }
   | { readonly kind: 'outside-project'; readonly hops: number };
+
+export type LinkResolution =
+  | ResolvedLinkPath
+  | { readonly kind: 'dangling'; readonly path: string; readonly hops: number }
+  | UnresolvableLinkPath;
+
+export type LinkLanding =
+  | ResolvedLinkPath
+  | { readonly kind: 'dangling-landing'; readonly path: string; readonly hops: number }
+  | UnresolvableLinkPath;
+
+type MissingTarget = 'stop' | 'continue';
+
+type Walked =
+  | ResolvedLinkPath
+  | { readonly kind: 'missing'; readonly path: string; readonly hops: number }
+  | UnresolvableLinkPath;
 
 const TARGET_END = Symbol('target-end');
 
@@ -58,12 +75,33 @@ export function resolveLinkPath<Node>(
   path: string,
   options: { readonly final?: FinalSegment } = {},
 ): LinkResolution {
-  const final = options.final ?? 'follow';
-  if (!('lookupChild' in store)) return walk(pathTree(store), path, final);
+  const walked = walkStore(store, path, options.final ?? 'follow', 'stop');
+  return walked.kind === 'missing'
+    ? { kind: 'dangling', path: walked.path, hops: walked.hops }
+    : walked;
+}
+
+export function resolveLinkLanding<Node>(
+  store: LinkStore | LinkTree<Node>,
+  path: string,
+): LinkLanding {
+  const walked = walkStore(store, path, 'follow', 'continue');
+  return walked.kind === 'missing'
+    ? { kind: 'dangling-landing', path: walked.path, hops: walked.hops }
+    : walked;
+}
+
+function walkStore<Node>(
+  store: LinkStore | LinkTree<Node>,
+  path: string,
+  final: FinalSegment,
+  missing: MissingTarget,
+): Walked {
+  if (!('lookupChild' in store)) return walk(pathTree(store), path, final, missing);
   let previous:
     | { parent: Node; name: string; child: ReturnType<typeof store.lookupChild> }
     | undefined;
-  return walk(store, path, final, (parent, name, ancestors) => {
+  return walk(store, path, final, missing, (parent, name, ancestors) => {
     if (previous !== undefined && previous.parent === parent && previous.name === name)
       return previous.child;
     const child = store.lookupChild(parent, name, ancestors);
@@ -76,8 +114,9 @@ function walk<Node>(
   tree: LinkTree<Node>,
   path: string,
   final: FinalSegment,
+  missing: MissingTarget,
   lookupChild = tree.lookupChild,
-): LinkResolution {
+): Walked {
   const resolved: string[] = [];
   const nodes: (Node | undefined)[] = [tree.root];
   const pending: Pending[] = [];
@@ -86,12 +125,17 @@ function walk<Node>(
   const proposedPath = proposal?.path.split('/');
   let matched = 0;
   let hops = 0;
+  let missed = false;
   for (let segment = pending.pop(); segment !== undefined; segment = pending.pop()) {
     const parent = nodes[nodes.length - 1];
     if (segment === TARGET_END) {
       if (!tree.targetExists(parent, resolved)) {
+        if (missing === 'continue') {
+          missed = true;
+          continue;
+        }
         const rest = pending.reverse().filter((entry) => entry !== TARGET_END);
-        return { kind: 'dangling', path: [...resolved, ...rest].join('/'), hops };
+        return { kind: 'missing', path: [...resolved, ...rest].join('/'), hops };
       }
       continue;
     }
@@ -124,5 +168,6 @@ function walk<Node>(
     pending.push(TARGET_END);
     pushSegments(pending, child.target);
   }
+  if (missed) return { kind: 'missing', path: resolved.join('/'), hops };
   return { kind: 'resolved', path: resolved.join('/'), viaLink: hops > 0, hops };
 }

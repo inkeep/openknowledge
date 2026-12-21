@@ -798,6 +798,7 @@ export async function runBrainCommand(input: BrainCommandInput): Promise<BrainCo
     if (input.refuseUnreadOverwrites && refusals.entries().length === 0)
       project.refuseUnreadOverwrites();
     if (refusals.entries().length === 0) project.refuseSecretFiles();
+    if (refusals.entries().length === 0) project.refuseInadmissibleLinks();
     if (refusals.entries().length === 0) {
       await project.stageAssetLinkRewrites(stop.signal).catch((error: unknown) => {
         if (refusals.entries().length === 0) throw error;

@@ -154,6 +154,7 @@ export interface ComposeNodeBrainOptions
       | 'recordSkillBaseline'
       | 'writeTargets'
       | 'findSymlink'
+      | 'findDiskLink'
       | 'admitContentPath'
       | 'agentThreads'
       | 'localPageEditingLine'
@@ -361,6 +362,7 @@ export async function composeNodeBrain(
       agentSessionOptions: options.agentSessionOptions,
       ...(options.writeTargets === undefined ? {} : { writeTargets: options.writeTargets }),
       ...(options.findSymlink === undefined ? {} : { findSymlink: options.findSymlink }),
+      ...(options.findDiskLink === undefined ? {} : { findDiskLink: options.findDiskLink }),
       ...(options.admitContentPath === undefined
         ? {}
         : { admitContentPath: options.admitContentPath }),
