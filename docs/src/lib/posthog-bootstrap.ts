@@ -1,4 +1,3 @@
-import { ISOLATED } from '@/lib/site';
 import 'posthog-js/dist/posthog-recorder';
 import posthog from 'posthog-js/dist/module.no-external';
 import { isLegacySharePath } from '@/lib/legacy-share-link';
@@ -8,11 +7,15 @@ import {
   startUnifiedWebVitals,
 } from '@/lib/web-vitals-rum';
 
-const key = process.env.NEXT_PUBLIC_POSTHOG_KEY;
 const rumDisabled = process.env.NEXT_PUBLIC_OK_RUM_DISABLED === '1';
 const buildId = process.env.NEXT_PUBLIC_VERCEL_GIT_COMMIT_SHA?.slice(0, 12) || 'local';
 
-if (!ISOLATED && key && !isLegacySharePath(window.location.pathname)) {
+let started = false;
+
+export function startPostHog(key: string) {
+  if (started || isLegacySharePath(window.location.pathname)) return;
+  started = true;
+
   posthog.init(key, {
     api_host: '/ingest',
     ui_host: process.env.NEXT_PUBLIC_POSTHOG_HOST ?? 'https://us.posthog.com',

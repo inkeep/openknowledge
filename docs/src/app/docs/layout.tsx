@@ -11,6 +11,10 @@ import { DocsProvider } from './provider';
 
 export default async function Layout({ children }: LayoutProps<'/docs'>) {
   const stars = ISOLATED ? null : (await getDocsBuildGitHubStars()).stars;
+  const { DocsAnalytics } =
+    !process.env.OK_DOCS_BUILD_PROFILE && process.env.NEXT_PUBLIC_POSTHOG_KEY
+      ? await import('@/components/docs-analytics')
+      : { DocsAnalytics: null };
   return (
     <DocsProvider>
       <DocsLayout
@@ -45,6 +49,7 @@ export default async function Layout({ children }: LayoutProps<'/docs'>) {
           )}
         </Banner>
         {children}
+        {DocsAnalytics ? <DocsAnalytics /> : null}
       </DocsLayout>
     </DocsProvider>
   );

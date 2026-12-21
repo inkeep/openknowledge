@@ -31,6 +31,7 @@ const isolated = process.env.OK_DOCS_BUILD_PROFILE;
 const nextConfig: NextConfig = {
   env: {
     OK_DOCS_BUILD_PROFILE: isolated ?? '',
+    NEXT_PUBLIC_POSTHOG_KEY: process.env.NEXT_PUBLIC_POSTHOG_KEY ?? '',
   },
   reactStrictMode: true,
   agentRules: false,

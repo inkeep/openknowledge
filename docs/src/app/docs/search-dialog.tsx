@@ -44,6 +44,21 @@ function focusTrigger(event: MouseEvent) {
   }
 }
 
+function warmSearch(event: Event) {
+  if (event.target instanceof Element && event.target.matches(searchTrigger)) warmWidget();
+}
+
+export function listenForSearchTriggers() {
+  const controller = new AbortController();
+  const { signal } = controller;
+  const capture = { capture: true, signal };
+  document.addEventListener('pointerenter', warmSearch, capture);
+  document.addEventListener('focus', warmSearch, capture);
+  document.addEventListener('click', focusTrigger, capture);
+  document.addEventListener('click', keepSidebarToggleFocus, { signal });
+  return () => controller.abort();
+}
+
 export function SearchDialog({ open, onOpenChange }: SharedProps) {
   const pathname = usePathname();
   const ask = useRef<HTMLButtonElement>(null);
@@ -65,14 +80,7 @@ export function SearchDialog({ open, onOpenChange }: SharedProps) {
     }
   });
 
-  useLayoutEffect(() => {
-    document.addEventListener('click', focusTrigger, true);
-    document.addEventListener('click', keepSidebarToggleFocus);
-    return () => {
-      document.removeEventListener('click', focusTrigger, true);
-      document.removeEventListener('click', keepSidebarToggleFocus);
-    };
-  }, []);
+  useLayoutEffect(listenForSearchTriggers, []);
 
   useLayoutEffect(() => {
     providerChanged(open);

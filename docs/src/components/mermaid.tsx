@@ -1,16 +1,50 @@
 'use client';
 
 import { useTheme } from 'next-themes';
-import { Suspense, use, useDeferredValue, useEffect, useState } from 'react';
+import { Suspense, use, useDeferredValue, useLayoutEffect, useRef, useState } from 'react';
+
+const IDLE_MOUNT_TIMEOUT_MS = 300;
+
+export function scheduleMermaid(container: Element, mount: () => void) {
+  if (typeof IntersectionObserver === 'undefined') {
+    mount();
+    return;
+  }
+
+  let watching = true;
+  let cancel: (() => void) | undefined;
+  const observer = new IntersectionObserver(
+    (entries) => {
+      if (!watching || !entries.some((entry) => entry.isIntersecting)) return;
+      watching = false;
+      observer.disconnect();
+      if (typeof window.requestIdleCallback === 'function') {
+        const id = window.requestIdleCallback(mount, { timeout: IDLE_MOUNT_TIMEOUT_MS });
+        cancel = () => window.cancelIdleCallback(id);
+      } else {
+        const id = window.setTimeout(mount, 0);
+        cancel = () => window.clearTimeout(id);
+      }
+    },
+    { rootMargin: '200px' },
+  );
+  observer.observe(container);
+  return () => {
+    watching = false;
+    observer.disconnect();
+    cancel?.();
+  };
+}
 
 export function Mermaid({ chart }: { chart: string }) {
   const [mounted, setMounted] = useState(false);
 
-  useEffect(() => {
-    setMounted(true);
+  const container = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (container.current) return scheduleMermaid(container.current, () => setMounted(true));
   }, []);
 
-  const placeholder = <div className="min-h-[70px]" aria-busy="true" />;
+  const placeholder = <div ref={container} className="min-h-[70px]" aria-busy="true" />;
   if (!mounted) return placeholder;
   return (
     <Suspense fallback={placeholder}>
