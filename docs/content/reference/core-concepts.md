@@ -156,9 +156,12 @@ Use the [`links` tool](./mcp.mdx#link-reads) with one of these operations.
 .gt-tabs .tab{font:600 11.5px ui-monospace,monospace;border:1px solid var(--border);border-radius:999px;padding:4px 11px;background:var(--card);color:var(--muted-foreground);cursor:pointer;transition:border-color .3s,background .3s,color .3s}
 .gt-tabs .tab.on{border-color:var(--primary);background:var(--accent-soft);color:var(--accent-ink)}
 .gt-nodes{display:flex;flex-wrap:wrap;gap:8px}
-.gt-nodes .n{border:1px solid var(--border);border-radius:10px;padding:8px 11px;background:var(--card);font:12.5px ui-monospace,monospace;color:var(--muted-foreground);transition:border-color .3s,box-shadow .3s,color .3s}
+.gt-nodes .n{display:grid;align-content:start;border:1px solid var(--border);border-radius:10px;padding:8px 11px;background:var(--card);font:12.5px ui-monospace,monospace;color:var(--muted-foreground);transition:border-color .3s,box-shadow .3s,color .3s}
 .gt-nodes .n.hot{border-color:var(--primary);box-shadow:0 0 0 3px var(--accent-soft);color:var(--accent-ink)}
-.gt-nodes .n .tag{display:block;font:11px system-ui;margin-top:2px;color:var(--primary)}
+.gt-nodes .n .tag{grid-area:2/1;font:11px system-ui;margin-top:2px;color:var(--primary)}
+#gt-cap{display:grid}
+#gt-cap span{grid-area:1/1}
+#gt-cap [aria-hidden=true],.gt-nodes [aria-hidden=true]{visibility:hidden}
 .cap{margin-top:12px;color:var(--muted-foreground);font-size:12.5px;min-height:1.2em}
 @media (prefers-reduced-motion:reduce){.gt-tabs .tab,.gt-nodes .n{transition:none}}
 </style>
@@ -171,7 +174,37 @@ var views=[
 ];
 var tabsEl=document.getElementById("gt-tabs"),nodesEl=document.getElementById("gt-nodes"),capEl=document.getElementById("gt-cap"),tabs=[];
 views.forEach(function(v,i){var t=document.createElement("div");t.className="tab";t.textContent=v.k;t.onclick=function(){pinned=true;set(i);};tabsEl.appendChild(t);tabs.push(t);});
-function set(i){var v=views[i];tabs.forEach(function(t,j){t.classList.toggle("on",j===i);});nodesEl.innerHTML=nodes.map(function(n,j){var tag=v.hot[j]?'<span class="tag">'+v.hot[j]+'</span>':'';return '<div class="n'+(v.hot[j]?' hot':'')+'">'+n+tag+'</div>';}).join("");capEl.innerHTML=v.cap;}
+var cards=nodes.map(function(name,j){
+  var card=document.createElement("div");
+  card.className="n";
+  card.textContent=name;
+  views.forEach(function(view,i){
+    if(!view.hot[j])return;
+    var tag=document.createElement("span");
+    tag.className="tag";
+    tag.dataset.view=i;
+    tag.innerHTML=view.hot[j];
+    card.appendChild(tag);
+  });
+  nodesEl.appendChild(card);
+  return card;
+});
+var captions=views.map(function(view){
+  var caption=document.createElement("span");
+  caption.textContent=view.cap;
+  capEl.appendChild(caption);
+  return caption;
+});
+function set(i){
+  tabs.forEach(function(tab,j){
+    tab.classList.toggle("on",j===i);
+    captions[j].setAttribute("aria-hidden",j!==i);
+  });
+  cards.forEach(function(card,j){
+    card.classList.toggle("hot",!!views[i].hot[j]);
+    card.querySelectorAll(".tag").forEach(function(tag){tag.setAttribute("aria-hidden",Number(tag.dataset.view)!==i);});
+  });
+}
 var cur=0,pinned=false;set(0);
 if(!matchMedia("(prefers-reduced-motion:reduce)").matches)setInterval(function(){if(!pinned){cur=(cur+1)%views.length;set(cur);}},2400);
 </script>

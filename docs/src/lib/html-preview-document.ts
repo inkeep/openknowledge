@@ -16,6 +16,7 @@ const BRIDGE = `
   if (parent === window) return;
   const post = () => parent.postMessage({
     type: '${PREVIEW_HEIGHT_MESSAGE}',
+    width: window.innerWidth,
     height: document.body.getBoundingClientRect().height
   }, '*');
   addEventListener('load', post);

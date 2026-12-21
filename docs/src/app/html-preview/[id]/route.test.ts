@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { reviewedHtmlPreviewId } from '@/lib/html-preview-catalogue';
+import { reviewedHtmlPreviewProps } from '@/lib/html-preview-catalogue';
 import { GET, generateStaticParams } from './route';
 
 const get = (id: string) =>
@@ -38,7 +38,7 @@ describe('the reviewed HTML preview catalogue', () => {
 
   it('rejects both an unspecified id and markup outside the reviewed source set', async () => {
     expect((await get('0'.repeat(64))).status).toBe(404);
-    expect(() => reviewedHtmlPreviewId('<p>not a reviewed preview</p>')).toThrow(
+    expect(() => reviewedHtmlPreviewProps('<p>not a reviewed preview</p>')).toThrow(
       /not in the reviewed catalogue/,
     );
   });

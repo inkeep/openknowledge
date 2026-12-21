@@ -38,7 +38,12 @@ export default async function ChangelogPage() {
   }));
 
   return (
-    <DocsPage toc={toc} tableOfContent={{ style: 'clerk' }} article={{ className: 'pb-12' }}>
+    <DocsPage
+      toc={toc}
+      container={{ className: toc.length > 0 ? 'xl:on-root:[--fd-toc-width:286px]' : undefined }}
+      tableOfContent={{ style: 'clerk' }}
+      article={{ className: 'pb-12' }}
+    >
       <DocsTitle>{PAGE_TITLE}</DocsTitle>
       {ISOLATED ? <p>{EMPTY_TIMELINE}</p> : <ChangelogTimeline releases={releases} />}
     </DocsPage>

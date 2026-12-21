@@ -7,7 +7,7 @@ import { z } from 'zod';
 import {
   isHtmlPreview,
   type PreviewNode,
-  reviewedHtmlPreviewId,
+  reviewedHtmlPreviewProps,
 } from './src/lib/html-preview-catalogue';
 
 export const docs = defineDocs({
@@ -29,11 +29,15 @@ function remarkHtmlPreview() {
         const child = node.children[i] as PreviewNode;
         if (isHtmlPreview(child)) {
           const source = file.path ? path.relative(process.cwd(), file.path) : undefined;
-          const id = reviewedHtmlPreviewId(child.value ?? '', source);
+          const props = reviewedHtmlPreviewProps(child.value ?? '', source);
           node.children[i] = {
             type: 'mdxJsxFlowElement',
             name: 'HtmlPreview',
-            attributes: [{ type: 'mdxJsxAttribute', name: 'id', value: id }],
+            attributes: Object.entries(props).map(([name, value]) => ({
+              type: 'mdxJsxAttribute',
+              name,
+              value,
+            })),
             children: [],
           } as unknown;
         } else {

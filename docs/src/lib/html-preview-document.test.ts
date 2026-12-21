@@ -9,7 +9,7 @@ test('the preview reports content shorter than its initial viewport in one step'
   const messages: unknown[] = [];
 
   runInNewContext(script[1], {
-    window: {},
+    window: { innerWidth: 356 },
     parent: { postMessage: (message: unknown) => messages.push(message) },
     document: {
       documentElement: { scrollHeight: 198 },
@@ -19,5 +19,5 @@ test('the preview reports content shorter than its initial viewport in one step'
     setInterval() {},
   });
 
-  expect(messages).toEqual([{ type: 'ok-preview-height', height: 149 }]);
+  expect(messages).toEqual([{ type: 'ok-preview-height', width: 356, height: 149 }]);
 });

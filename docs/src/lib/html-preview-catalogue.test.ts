@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
-import { buildReviewedHtmlPreviews, reviewedHtmlPreviewId } from './html-preview-catalogue';
+import { buildReviewedHtmlPreviews, reviewedHtmlPreviewProps } from './html-preview-catalogue';
 
 const retiredSource = 'workflows/codebase-wiki.mdx';
 const requiredSources = [
@@ -18,7 +18,7 @@ let content: string | undefined;
 function fixture() {
   const root = mkdtempSync(join(tmpdir(), 'html-preview-catalogue-'));
   content = root;
-  const approvals: Record<string, string[]> = {};
+  const approvals: Record<string, { digest: string; reserve: string }[]> = {};
   function write(path: string, markup: string) {
     const file = join(root, path);
     mkdirSync(dirname(file), { recursive: true });
@@ -26,7 +26,10 @@ function fixture() {
   }
   function approve(path: string, markup: string) {
     approvals[path] ??= [];
-    approvals[path].push(createHash('sha256').update(markup).digest('hex'));
+    approvals[path].push({
+      digest: createHash('sha256').update(markup).digest('hex'),
+      reserve: 'h-40',
+    });
     write(path, markup);
   }
   for (const [index, path] of requiredSources.entries()) approve(path, `<p>Preview ${index}</p>`);
@@ -82,7 +85,9 @@ test('accepts CRLF line endings in checked-out previews against LF-approved dige
   const lfMarkup = '<div>\n  <p>Multi-line preview</p>\n</div>';
   const crlfMarkup = lfMarkup.replaceAll('\n', '\r\n');
   const targetPath = requiredSources[0];
-  approvals[targetPath] = [createHash('sha256').update(lfMarkup).digest('hex')];
+  approvals[targetPath] = [
+    { digest: createHash('sha256').update(lfMarkup).digest('hex'), reserve: 'h-40' },
+  ];
   writeFileSync(join(root, targetPath), ['```html preview', crlfMarkup, '```', ''].join('\r\n'));
 
   const previews = buildReviewedHtmlPreviews(root, approvals);
@@ -102,7 +107,7 @@ test('accepts CRLF line endings in checked-out previews against LF-approved dige
   const fence = /```html preview\r?\n([\s\S]*?)\r?\n```/.exec(realPage);
   if (fence === null) throw new Error(`Missing html preview fence in ${targetPath}`);
   const realMarkup = fence[1];
-  expect(reviewedHtmlPreviewId(realMarkup.replace(/\r?\n/g, '\r\n'), targetPath)).toBe(
-    reviewedHtmlPreviewId(realMarkup.replace(/\r?\n/g, '\n'), targetPath),
+  expect(reviewedHtmlPreviewProps(realMarkup.replace(/\r?\n/g, '\r\n'), targetPath)).toEqual(
+    reviewedHtmlPreviewProps(realMarkup.replace(/\r?\n/g, '\n'), targetPath),
   );
 });

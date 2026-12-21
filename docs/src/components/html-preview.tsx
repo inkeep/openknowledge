@@ -3,18 +3,23 @@
 import { useTheme } from 'next-themes';
 import { useEffect, useRef, useState } from 'react';
 import { PREVIEW_HEIGHT_MESSAGE, PREVIEW_THEME_MESSAGE } from '@/lib/html-preview-protocol';
-import {
-  DEFAULT_PREVIEW_RESERVE_PX,
-  MAX_PREVIEW_HEIGHT_PX,
-  recallPreviewHeight,
-  rememberPreviewHeight,
-  restorePreviewHeights,
-} from './preview-height-memory';
+
+const MAX_PREVIEW_HEIGHT_PX = 5000;
+const WIDTH_ROUNDING_PX = 1;
+
+interface PreviewProps {
+  id: string;
+  reserve: string;
+}
 
 export function isPreviewHeightMessage(
   event: Pick<MessageEvent<unknown>, 'data' | 'origin' | 'source'>,
   frame: Window | null | undefined,
-): event is MessageEvent<{ type: typeof PREVIEW_HEIGHT_MESSAGE; height?: unknown }> {
+): event is MessageEvent<{
+  type: typeof PREVIEW_HEIGHT_MESSAGE;
+  width?: unknown;
+  height?: unknown;
+}> {
   return (
     frame != null &&
     event.origin === 'null' &&
@@ -26,35 +31,51 @@ export function isPreviewHeightMessage(
   );
 }
 
-export function HtmlPreview({ id }: { id: string }) {
+export function HtmlPreview({ id, reserve }: PreviewProps) {
   if (!/^[0-9a-f]{64}$/.test(id)) throw new Error('Invalid HTML preview id');
-  return <PreviewFrame key={id} id={id} />;
+  return <PreviewFrame key={id} id={id} reserve={reserve} />;
 }
 
-function PreviewFrame({ id }: { id: string }) {
+function PreviewFrame({ id, reserve }: PreviewProps) {
   const { resolvedTheme } = useTheme();
   const frameRef = useRef<HTMLIFrameElement>(null);
-  const [height, setHeight] = useState(() => recallPreviewHeight(id));
   const [frameLoaded, setFrameLoaded] = useState(false);
 
   useEffect(() => {
-    restorePreviewHeights();
-  }, []);
+    const frame = frameRef.current;
+    if (!frame) return;
+    let width = frame.clientWidth;
+    let closestOffset = Number.POSITIVE_INFINITY;
 
-  useEffect(() => {
     const onMessage = (event: MessageEvent) => {
-      if (!isPreviewHeightMessage(event, frameRef.current?.contentWindow)) return;
-      const { data } = event;
+      if (!isPreviewHeightMessage(event, frame.contentWindow)) return;
       setFrameLoaded(true);
-      if (typeof data.height === 'number' && Number.isFinite(data.height) && data.height > 0) {
-        const measured = Math.min(Math.ceil(data.height), MAX_PREVIEW_HEIGHT_PX);
-        setHeight(measured);
-        rememberPreviewHeight(id, measured);
+      const { height, width: measuredWidth } = event.data;
+      if (
+        typeof measuredWidth !== 'number' ||
+        Math.abs(measuredWidth - frame.clientWidth) > WIDTH_ROUNDING_PX ||
+        typeof height !== 'number' ||
+        !Number.isFinite(height) ||
+        height <= 0
+      )
+        return;
+      if (width !== frame.clientWidth) {
+        width = frame.clientWidth;
+        closestOffset = Number.POSITIVE_INFINITY;
+        frame.style.minHeight = '';
       }
+      const offset = Math.abs(measuredWidth - width);
+      if (offset > closestOffset) return;
+      if (offset < closestOffset) {
+        closestOffset = offset;
+        frame.style.minHeight = '';
+      }
+      const measured = Math.min(Math.ceil(height), MAX_PREVIEW_HEIGHT_PX);
+      if (measured > frame.clientHeight) frame.style.minHeight = `${measured}px`;
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [id]);
+  }, []);
 
   useEffect(() => {
     if (!frameLoaded) return;
@@ -70,8 +91,7 @@ function PreviewFrame({ id }: { id: string }) {
         ref={frameRef}
         title="Interactive preview"
         sandbox="allow-scripts"
-        className="w-full @max-lg:min-h-82"
-        style={{ height: Math.max(DEFAULT_PREVIEW_RESERVE_PX, height ?? 0) }}
+        className={`w-full ${reserve}`}
         src={`/html-preview/${id}`}
         onLoad={() => setFrameLoaded(true)}
       />

@@ -81,12 +81,21 @@ export function DownloadSplitButton({
       >
         {variant === 'compact' ? null : <Download className="size-4 shrink-0" aria-hidden="true" />}
         {variant === 'compact' ? (
-          <span className="truncate">Download</span>
+          <span>Download</span>
         ) : (
           <span className="text-center text-balance">{label}</span>
         )}
       </a>
 
+      {variant === 'compact' && !detected && (
+        <span
+          aria-hidden="true"
+          className={cn(
+            COMPACT.base,
+            'pointer-events-none w-(--caret-width) shrink-0 rounded-r-lg',
+          )}
+        />
+      )}
       {detected && (
         <DropdownMenu>
           <DropdownMenuTrigger
@@ -150,13 +159,13 @@ const PILL = {
 } as const;
 
 const COMPACT = {
-  group: cn('group rounded-lg', FOCUS_RING),
+  group: cn('group relative rounded-lg [--caret-width:calc(1.75rem+1px)]', FOCUS_RING),
   base: cn(
     'inline-flex h-8 items-center justify-center gap-2 overflow-hidden whitespace-nowrap text-sm font-medium text-white focus-visible:outline-hidden',
     'bg-azure-blue group-hover:bg-blue-dark dark:group-hover:bg-primary',
     'group-has-[[data-state=open]]:bg-blue-dark dark:group-has-[[data-state=open]]:bg-primary',
     'transition duration-200 ease-in-out cursor-pointer',
   ),
-  primary: 'min-w-0 flex-1 rounded-l-lg px-3 only:rounded-lg',
-  caret: 'shrink-0 rounded-r-lg border-l border-white/25 px-1.5',
+  primary: 'min-w-0 flex-1 rounded-l-lg px-1 after:absolute after:inset-0 active:after:z-10',
+  caret: 'relative w-(--caret-width) shrink-0 rounded-r-lg border-l border-white/25',
 } as const;

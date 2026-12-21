@@ -6,21 +6,8 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { GET, generateStaticParams } from '@/app/html-preview/[id]/route';
 import { HtmlPreview } from './html-preview.tsx';
-import {
-  DEFAULT_PREVIEW_RESERVE_PX,
-  MAX_PREVIEW_HEIGHT_PX,
-  resetPreviewHeightMemory,
-} from './preview-height-memory.ts';
 
 const actEnv = globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean };
-
-const setViewportWidth = (width: number) => {
-  Object.defineProperty(window, 'innerWidth', {
-    value: width,
-    writable: true,
-    configurable: true,
-  });
-};
 
 const BLOCK_A = 'a'.repeat(64);
 const BLOCK_B = 'b'.repeat(64);
@@ -29,8 +16,6 @@ let container: HTMLDivElement;
 let root: Root;
 
 beforeEach(() => {
-  resetPreviewHeightMemory();
-  setViewportWidth(1024);
   actEnv.IS_REACT_ACT_ENVIRONMENT = true;
   container = document.createElement('div');
   document.body.appendChild(container);
@@ -42,135 +27,108 @@ afterEach(() => {
   container.remove();
 });
 
-const reservedEl = () =>
-  container.querySelector<HTMLElement>('iframe[title="Interactive preview"]') ??
-  container.querySelector<HTMLElement>('div[style]');
+function render(id: string) {
+  act(() => root.render(createElement(HtmlPreview, { id, reserve: 'h-40' })));
+  const iframe = container.querySelector('iframe');
+  expect.assert(iframe);
+  return iframe;
+}
 
-const reservedHeight = () => {
-  const el = reservedEl();
-  if (!el) throw new Error('component rendered nothing to reserve space with');
-  const px = /height:\s*([\d.]+)px/.exec(el.getAttribute('style') ?? '');
-  if (!px) throw new Error(`no inline height on reserved element: ${el.outerHTML}`);
-  return Number(px[1]);
-};
-
-const render = (id: string) => {
-  act(() => {
-    root.render(createElement(HtmlPreview, { id }));
-  });
-};
-
-const firstPaintReserve = (id: string) => {
-  const fresh = document.createElement('div');
-  document.body.appendChild(fresh);
-  const freshRoot = createRoot(fresh);
-  let height: number;
-  try {
-    act(() => {
-      freshRoot.render(createElement(HtmlPreview, { id }));
-    });
-    const el =
-      fresh.querySelector<HTMLElement>('iframe[title="Interactive preview"]') ??
-      fresh.querySelector<HTMLElement>('div[style]');
-    const px = /height:\s*([\d.]+)px/.exec(el?.getAttribute('style') ?? '');
-    if (!px) throw new Error(`no inline height on first paint: ${fresh.innerHTML}`);
-    height = Number(px[1]);
-  } finally {
-    act(() => freshRoot.unmount());
-    fresh.remove();
-  }
-  return height;
-};
-
-const reportMeasuredHeight = (height: number) => {
-  const iframe = container.querySelector<HTMLIFrameElement>('iframe[title="Interactive preview"]');
-  if (!iframe) throw new Error('iframe has not mounted; cannot report a height');
+function report(iframe: HTMLIFrameElement, height: number, width = iframe.clientWidth) {
   act(() => {
     window.dispatchEvent(
       new MessageEvent('message', {
-        data: { type: 'ok-preview-height', height },
+        data: { type: 'ok-preview-height', height, width },
         source: iframe.contentWindow,
         origin: 'null',
       }),
     );
   });
-};
+}
 
 describe('HtmlPreview space reservation', () => {
   test('adopts the height the iframe reports', () => {
-    render(BLOCK_A);
-    reportMeasuredHeight(328);
-    expect(reservedHeight()).toBe(328);
-  });
-
-  test('reserves a measured block at its measured height when it is rendered again', () => {
-    render(BLOCK_A);
-    reportMeasuredHeight(328);
-    expect(reservedHeight()).toBe(328);
-
-    expect(firstPaintReserve(BLOCK_A)).toBe(328);
+    const frame = render(BLOCK_A);
+    Object.defineProperty(frame, 'clientHeight', {
+      get: () => Math.max(328, Number.parseFloat(frame.style.minHeight) || 0),
+    });
+    report(frame, 304.625);
+    report(frame, 328);
+    expect(frame.style.minHeight).toBe('');
+    report(frame, 419.875);
+    expect(frame.style.minHeight).toBe('420px');
+    report(frame, 362.25);
+    expect(frame.style.minHeight).toBe('420px');
   });
 
   test('does not lend one block its neighbour’s measured height', () => {
-    render(BLOCK_A);
-    reportMeasuredHeight(328);
-
-    expect(firstPaintReserve(BLOCK_B)).not.toBe(328);
+    const first = render(BLOCK_A);
+    const source = first.contentWindow;
+    expect.assert(source);
+    const next = render(BLOCK_B);
+    act(() => {
+      window.dispatchEvent(
+        new MessageEvent('message', {
+          data: { type: 'ok-preview-height', height: 512, width: next.clientWidth },
+          source,
+          origin: 'null',
+        }),
+      );
+    });
+    expect(next.style.minHeight).toBe('');
   });
 
   test('does not recall a height measured at a different viewport width', () => {
-    setViewportWidth(360);
-    render(BLOCK_A);
-    reportMeasuredHeight(422);
-    expect(reservedHeight()).toBe(422);
-
-    setViewportWidth(1280);
-    expect(firstPaintReserve(BLOCK_A)).toBe(DEFAULT_PREVIEW_RESERVE_PX);
-
-    setViewportWidth(360);
-    expect(firstPaintReserve(BLOCK_A)).toBe(422);
+    const frame = render(BLOCK_A);
+    Object.defineProperty(frame, 'clientHeight', {
+      get: () => Number.parseFloat(frame.style.minHeight) || 0,
+    });
+    Object.defineProperty(frame, 'clientWidth', { value: 356, configurable: true });
+    report(frame, 422);
+    expect(frame.style.minHeight).toBe('422px');
+    Object.defineProperty(frame, 'clientWidth', { value: 802 });
+    report(frame, 313);
+    expect(frame.style.minHeight).toBe('313px');
+    report(frame, 422, 356);
+    expect(frame.style.minHeight).toBe('313px');
+    Object.defineProperty(frame, 'clientWidth', { value: 541 });
+    report(frame, 556, 540);
+    expect(frame.style.minHeight).toBe('556px');
+    report(frame, 433);
+    expect(frame.style.minHeight).toBe('433px');
+    report(frame, 556, 540);
+    expect(frame.style.minHeight).toBe('433px');
+    Object.defineProperty(frame, 'clientWidth', { value: 640 });
+    report(frame, 500, 641);
+    expect(frame.style.minHeight).toBe('500px');
   });
 
   test('drops a block’s remembered height when the code prop changes on a live root', () => {
-    render(BLOCK_A);
-    reportMeasuredHeight(512);
-    expect(reservedHeight()).toBe(512);
-
-    render(BLOCK_B);
-    expect(reservedHeight()).toBe(DEFAULT_PREVIEW_RESERVE_PX);
+    const frame = render(BLOCK_A);
+    report(frame, 512);
+    expect(frame.style.minHeight).toBe('512px');
+    expect(render(BLOCK_B).style.minHeight).toBe('');
+    expect(render(BLOCK_A).style.minHeight).toBe('');
   });
 
   test('clamps an implausible reported height', () => {
-    render(BLOCK_A);
-    reportMeasuredHeight(MAX_PREVIEW_HEIGHT_PX + 1000);
-    expect(reservedHeight()).toBe(MAX_PREVIEW_HEIGHT_PX);
+    const frame = render(BLOCK_A);
+    report(frame, 6000);
+    expect(frame.style.minHeight).toBe('5000px');
   });
 
   test('answers the frame even before a theme resolves', () => {
-    render(BLOCK_A);
-    const iframe = container.querySelector<HTMLIFrameElement>(
-      'iframe[title="Interactive preview"]',
-    );
-    if (!iframe) throw new Error('iframe did not render');
-
+    const iframe = render(BLOCK_A);
     const sent: unknown[] = [];
     Object.defineProperty(iframe, 'contentWindow', {
       value: { postMessage: (msg: unknown) => sent.push(msg) },
       configurable: true,
     });
 
-    reportMeasuredHeight(300);
+    report(iframe, 300);
 
     expect(sent.length).toBeGreaterThan(0);
     expect(sent).toContainEqual({ type: 'ok-preview-theme', theme: undefined });
-  });
-
-  test('reserves the same height before and after the iframe replaces the placeholder', () => {
-    render(BLOCK_A);
-    reportMeasuredHeight(412);
-    const withIframe = reservedHeight();
-
-    expect(firstPaintReserve(BLOCK_A)).toBe(withIframe);
   });
 });
 

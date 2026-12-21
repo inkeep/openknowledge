@@ -5,7 +5,7 @@ import { HtmlPreview, isPreviewHeightMessage } from './html-preview';
 
 test('server renders a separate sandboxed preview document', () => {
   const id = 'a'.repeat(64);
-  const html = renderToStaticMarkup(createElement(HtmlPreview, { id }));
+  const html = renderToStaticMarkup(createElement(HtmlPreview, { id, reserve: 'h-40' }));
 
   expect(html).toContain('<iframe');
   expect(html).toContain(`src="/html-preview/${id}"`);
@@ -17,7 +17,7 @@ test('accepts height messages only from the current opaque preview frame', () =>
   const frame = {} as Window;
   const otherWindow = {} as Window;
   const message = {
-    data: { type: 'ok-preview-height', height: 400 },
+    data: { type: 'ok-preview-height', width: 356, height: 400 },
     source: frame,
     origin: 'null',
   };
