@@ -7,7 +7,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, win32 } from 'node:path';
 import { classifyMcpLauncherEntry } from '@inkeep/openknowledge-core/constants/mcp-launcher';
 import type { Page } from '@playwright/test';
 import { smokeDesktopProduct } from './_helpers/app-product.ts';
@@ -35,7 +35,15 @@ const PRODUCT = smokeDesktopProduct(TARGET);
 
 const WINDOWS = process.platform === 'win32';
 
-const EXPECTED_COMMAND = WINDOWS ? 'powershell' : '/bin/sh';
+const EXPECTED_COMMAND = WINDOWS
+  ? win32.join(
+      process.env.SystemRoot ?? 'C:\\Windows',
+      'System32',
+      'WindowsPowerShell',
+      'v1.0',
+      'powershell.exe',
+    )
+  : '/bin/sh';
 const EXPECTED_FAMILY = WINDOWS ? 'windows-chain' : 'unix-chain';
 
 function userDataDirFor(tmpHome: string): string {

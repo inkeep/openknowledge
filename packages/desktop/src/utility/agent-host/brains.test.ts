@@ -21,7 +21,7 @@ import fs, {
 } from 'node:fs/promises';
 import { createRequire, syncBuiltinESMExports } from 'node:module';
 import { homedir, tmpdir } from 'node:os';
-import { basename, delimiter, dirname, join, posix, relative, sep } from 'node:path';
+import { basename, delimiter, dirname, join, posix, relative, sep, win32 } from 'node:path';
 import {
   ACP_LAUNCH_FAILURE_LOG,
   DESKTOP_PRODUCTS,
@@ -2038,7 +2038,13 @@ describe.each(['claude-acp', 'codex-acp'] as const)('OSS %s', (id) => {
       const launcher =
         process.platform === 'win32'
           ? {
-              command: 'powershell',
+              command: win32.join(
+                process.env.SystemRoot ?? 'C:\\Windows',
+                'System32',
+                'WindowsPowerShell',
+                'v1.0',
+                'powershell.exe',
+              ),
               args: [
                 '-NoProfile',
                 '-NonInteractive',

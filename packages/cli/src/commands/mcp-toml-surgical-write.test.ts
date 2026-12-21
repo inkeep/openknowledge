@@ -9,13 +9,14 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   createTomlConfigEngine,
   setTomlConfigEngineForTesting,
 } from '../native/toml-config-engine.ts';
-import { CHAIN_V7, EDITOR_TARGETS, type EditorMcpTarget } from './editors.ts';
+import { CHAIN_V7, CHAIN_WIN_V7, EDITOR_TARGETS, type EditorMcpTarget } from './editors.ts';
 import { writeEditorMcpConfig } from './mcp-config-write.ts';
+import { LEGACY_WIN_V6_ENTRY, SYSTEM_POWERSHELL } from './windows-launcher-history.test-helper.ts';
 
 function codexTargetForFile(configPath: string): EditorMcpTarget {
   return { ...EDITOR_TARGETS.codex, configPath: () => configPath };
@@ -462,4 +463,68 @@ describe('surgical TOML MCP write reconciles ownership before it merges', () => 
     expect(result.action).toBe('skipped-flag');
     expect(readFileSync(configPath, 'utf-8')).toBe(before);
   });
+});
+
+describe('upgrading the Windows launcher an earlier build wrote to Codex', () => {
+  let dir: string;
+
+  beforeEach(() => {
+    const engine = createTomlConfigEngine();
+    if (engine.backend !== 'native') {
+      throw new Error('native toml_edit addon must be built for the surgical TOML write gate');
+    }
+    setTomlConfigEngineForTesting(engine);
+    vi.stubEnv('SystemRoot', 'C:\\Windows');
+    dir = mkdtempSync(join(tmpdir(), 'ok-win-upgrade-toml-'));
+  });
+
+  afterEach(() => {
+    setTomlConfigEngineForTesting(null);
+    vi.unstubAllEnvs();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  const CURRENT = {
+    command: SYSTEM_POWERSHELL,
+    args: ['-NoProfile', '-NonInteractive', '-Command', CHAIN_WIN_V7],
+  };
+
+  it.each([
+    { mode: 'merge', replaceEntry: false, expected: { ...CURRENT, startup_timeout_ms: 45000 } },
+    { mode: 'replace', replaceEntry: true, expected: CURRENT },
+  ])(
+    '$mode moves bare powershell to Windows PowerShell 5.1 by path, then rewrites nothing',
+    ({ replaceEntry, expected }) => {
+      const configPath = join(dir, 'config.toml');
+      writeFileSync(
+        configPath,
+        [
+          '[mcp_servers.github]',
+          'command = "npx"',
+          '',
+          '[mcp_servers.openknowledge]',
+          `command = ${JSON.stringify(LEGACY_WIN_V6_ENTRY.command)}`,
+          `args = ${JSON.stringify(LEGACY_WIN_V6_ENTRY.args)}`,
+          'startup_timeout_ms = 45000',
+          '',
+        ].join('\n'),
+      );
+      const writeWindows = () =>
+        writeEditorMcpConfig(codexTargetForFile(configPath), '', {
+          mode: 'published',
+          skipAvailabilityCheck: true,
+          platformName: 'win32',
+          ...(replaceEntry ? { replaceEntry: true } : {}),
+        });
+
+      expect(writeWindows().action).toBe('overwritten');
+      const once = readFileSync(configPath, 'utf-8');
+      const servers = parseToml(once).mcp_servers;
+      expect(servers.openknowledge).toEqual(expected);
+      expect(servers.github).toEqual({ command: 'npx' });
+
+      writeWindows();
+      expect(readFileSync(configPath, 'utf-8')).toBe(once);
+    },
+  );
 });

@@ -24,11 +24,13 @@ import {
 } from '../native/toml-config-engine.ts';
 import {
   buildManagedServerEntry,
+  CHAIN_WIN_V7,
   EDITOR_TARGETS,
   PI_EXTENSION_OWNERSHIP_MARKER,
 } from './editors.ts';
 import { planOwnMcpEntryRemoval, removeOwnMcpEntry } from './mcp-config-removal.ts';
 import { ensurePiBridge } from './pi-acp-bridge.ts';
+import { LEGACY_WIN_V6_ENTRY, SYSTEM_POWERSHELL } from './windows-launcher-history.test-helper.ts';
 
 function tmp(): string {
   return realpathSync(mkdtempSync(join(tmpdir(), 'ok-mcp-remove-')));
@@ -38,6 +40,7 @@ let ownEntry: ReturnType<typeof buildManagedServerEntry>;
 
 beforeEach(() => {
   vi.stubEnv('OPENKNOWLEDGE_CHANNEL', 'stable');
+  vi.stubEnv('SystemRoot', 'C:\\Windows');
   ownEntry = buildManagedServerEntry({ mode: 'published' });
 });
 
@@ -105,6 +108,49 @@ describe('removeOwnMcpEntry — JSON', () => {
     }
   });
 
+  test('removes the entry a machine whose Windows lives in another folder wrote', ({
+    onTestFinished,
+  }) => {
+    const dir = tmp();
+    onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+    const configPath = join(dir, 'config.json');
+    const elsewhere = {
+      command: 'D:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe',
+      args: ['-NoProfile', '-NonInteractive', '-Command', CHAIN_WIN_V7],
+    };
+    writeFileSync(
+      configPath,
+      `${JSON.stringify({ mcpServers: { other: { command: 'node' }, [MCP_SERVER_NAME]: elsewhere } }, null, 2)}\n`,
+    );
+    const outcome = removeOwnMcpEntry(EDITOR_TARGETS.claude, dir, undefined, configPath);
+    expect(outcome.kind).toBe('removed');
+    expect(JSON.parse(readFileSync(configPath, 'utf-8')).mcpServers).toEqual({
+      other: { command: 'node' },
+    });
+  });
+
+  test.for([
+    'D:\\Tools\\powershell.exe',
+    '\\\\server\\share\\System32\\WindowsPowerShell\\v1.0\\powershell.exe',
+    'C:\\Windows\\System32\\cmd.exe',
+  ])(
+    'leaves an entry carrying the Windows chain under %j untouched',
+    (command, { onTestFinished }) => {
+      const dir = tmp();
+      onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+      const configPath = join(dir, 'config.json');
+      const lookalike = {
+        command,
+        args: ['-NoProfile', '-NonInteractive', '-Command', CHAIN_WIN_V7],
+      };
+      const raw = `${JSON.stringify({ mcpServers: { [MCP_SERVER_NAME]: lookalike } }, null, 2)}\n`;
+      writeFileSync(configPath, raw);
+      const outcome = removeOwnMcpEntry(EDITOR_TARGETS.claude, dir, undefined, configPath);
+      expect(outcome.kind).toBe('left-foreign');
+      expect(readFileSync(configPath, 'utf-8')).toBe(raw);
+    },
+  );
+
   test('leaves a FOREIGN server that shares the openknowledge key untouched', () => {
     const dir = tmp();
     try {
@@ -121,6 +167,19 @@ describe('removeOwnMcpEntry — JSON', () => {
   });
 
   test.each([
+    ['Windows v6 started by bare powershell', LEGACY_WIN_V6_ENTRY],
+    [
+      'Windows v7 started by the absolute path, with a key added',
+      {
+        command: SYSTEM_POWERSHELL,
+        args: ['-NoProfile', '-NonInteractive', '-Command', CHAIN_WIN_V7],
+        env: { HTTPS_PROXY: 'http://proxy.internal:3128' },
+      },
+    ],
+    [
+      'Windows v6 started by the absolute path',
+      { ...LEGACY_WIN_V6_ENTRY, command: SYSTEM_POWERSHELL },
+    ],
     [
       'Windows v1',
       {

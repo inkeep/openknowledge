@@ -1,11 +1,12 @@
 import { chmodSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
-import { parse as parseYaml } from 'yaml';
-import { CHAIN_V7, EDITOR_TARGETS, type EditorMcpTarget } from './editors.ts';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
+import { CHAIN_V7, CHAIN_WIN_V7, EDITOR_TARGETS, type EditorMcpTarget } from './editors.ts';
 import { removeOwnMcpEntry } from './mcp-config-removal.ts';
 import { writeEditorMcpConfig } from './mcp-config-write.ts';
+import { LEGACY_WIN_V6_ENTRY, SYSTEM_POWERSHELL } from './windows-launcher-history.test-helper.ts';
 
 let dir: string;
 
@@ -396,4 +397,55 @@ describe('surgical YAML MCP write when the caller asks for a replacement', () =>
     expect(result.action).toBe('skipped-flag');
     expect(readFileSync(configPath, 'utf-8')).toBe(before);
   });
+});
+
+describe('upgrading the Windows launcher an earlier build wrote to Hermes', () => {
+  beforeEach(() => {
+    vi.stubEnv('SystemRoot', 'C:\\Windows');
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    if (dir) rmSync(dir, { recursive: true, force: true });
+  });
+
+  const CURRENT = {
+    command: SYSTEM_POWERSHELL,
+    args: ['-NoProfile', '-NonInteractive', '-Command', CHAIN_WIN_V7],
+  };
+
+  it.each([
+    { mode: 'merge', replaceEntry: false, expected: { ...CURRENT, timeout: 90 } },
+    { mode: 'replace', replaceEntry: true, expected: CURRENT },
+  ])(
+    '$mode moves bare powershell to Windows PowerShell 5.1 by path, then rewrites nothing',
+    ({ replaceEntry, expected }) => {
+      const configPath = tempFile('config.yaml');
+      writeFileSync(
+        configPath,
+        stringifyYaml({
+          mcp_servers: {
+            github: { command: 'npx' },
+            openknowledge: { ...LEGACY_WIN_V6_ENTRY, timeout: 90 },
+          },
+        }),
+      );
+      const writeWindows = () =>
+        writeEditorMcpConfig(hermesTargetForFile(configPath), '', {
+          mode: 'published',
+          skipAvailabilityCheck: true,
+          platformName: 'win32',
+          ...(replaceEntry ? { replaceEntry: true } : {}),
+        });
+
+      expect(writeWindows().action).toBe('overwritten');
+      const once = readFileSync(configPath, 'utf-8');
+      const servers = parseYaml(once).mcp_servers;
+      expect(servers.openknowledge).toEqual(expected);
+      expect(servers.github).toEqual({ command: 'npx' });
+
+      writeWindows();
+      expect(readFileSync(configPath, 'utf-8')).toBe(once);
+    },
+  );
 });

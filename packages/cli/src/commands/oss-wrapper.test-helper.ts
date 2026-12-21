@@ -1,5 +1,5 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, win32 } from 'node:path';
 import { onTestFinished } from 'vitest';
 
 export function ossBundle(root: string, appDir: string) {
@@ -18,7 +18,13 @@ export function ossBundle(root: string, appDir: string) {
 export function expectedOssLauncher(wrapper: string) {
   return process.platform === 'win32'
     ? {
-        command: 'powershell',
+        command: win32.join(
+          process.env.SystemRoot ?? 'C:\\Windows',
+          'System32',
+          'WindowsPowerShell',
+          'v1.0',
+          'powershell.exe',
+        ),
         args: [
           '-NoProfile',
           '-NonInteractive',

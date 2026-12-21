@@ -1,3 +1,4 @@
+import { isWindowsPowerShellPath, windowsPowerShellPath } from '../util/windows-program-lookup.ts';
 import { currentDesktopProduct, type DesktopProduct } from './product.ts';
 
 type McpChainTag = DesktopProduct['mcpChainTag'];
@@ -73,6 +74,7 @@ const STABLE_MCP_LAUNCHER_REVISION_CATALOG = {
     4: ['windows-global-cli', 'npx-fallback'],
     5: ['windows-global-cli'],
     6: ['windows-global-cli'],
+    7: ['windows-global-cli'],
   },
   'cloud-chain': {
     1: ['macos-cloud-bundle'],
@@ -98,6 +100,7 @@ const MCP_LAUNCHER_REVISION_CATALOGS = {
       4: ['windows-global-cli', 'npx-fallback'],
       5: STABLE_MCP_LAUNCHER_REVISION_CATALOG['windows-chain'][5],
       6: STABLE_MCP_LAUNCHER_REVISION_CATALOG['windows-chain'][6],
+      7: STABLE_MCP_LAUNCHER_REVISION_CATALOG['windows-chain'][7],
     },
     'cloud-chain': STABLE_MCP_LAUNCHER_REVISION_CATALOG['cloud-chain'],
   },
@@ -111,6 +114,7 @@ const MCP_LAUNCHER_REVISION_CATALOGS = {
       4: ['windows-global-cli', 'ready-check'],
       5: ['windows-global-cli'],
       6: ['windows-global-cli'],
+      7: ['windows-global-cli'],
     },
     'cloud-chain': STABLE_MCP_LAUNCHER_REVISION_CATALOG['cloud-chain'],
   },
@@ -132,7 +136,18 @@ type ExtractedLauncher = {
   readonly envelope: McpLauncherEnvelope;
   readonly family: McpLauncherFamily;
   readonly body: string;
+  readonly currentInterpreter: boolean;
 };
+
+export type WindowsPowerShellCommand = 'current' | 'bare' | 'other-root' | 'foreign';
+
+export const LEGACY_WINDOWS_POWERSHELL_COMMAND = 'powershell';
+
+export function windowsPowerShellCommand(command: unknown): WindowsPowerShellCommand {
+  if (command === LEGACY_WINDOWS_POWERSHELL_COMMAND) return 'bare';
+  if (typeof command !== 'string' || !isWindowsPowerShellPath(command)) return 'foreign';
+  return command.toLowerCase() === windowsPowerShellPath().toLowerCase() ? 'current' : 'other-root';
+}
 
 function decline(reason: McpLauncherDeclineReason): McpLauncherClassification {
   return { kind: 'declined', reason };
@@ -145,30 +160,7 @@ function extractLauncher(
 
   if (typeof entry.command === 'string') {
     if (!Array.isArray(entry.args)) return decline('malformed-argv');
-    if (entry.command === '/bin/sh') {
-      if (
-        entry.args.length !== 3 ||
-        entry.args[0] !== '-l' ||
-        entry.args[1] !== '-c' ||
-        typeof entry.args[2] !== 'string'
-      ) {
-        return decline('malformed-argv');
-      }
-      return { envelope: 'split-command-args', family: 'unix-chain', body: entry.args[2] };
-    }
-    if (entry.command === 'powershell') {
-      if (
-        entry.args.length !== 4 ||
-        entry.args[0] !== '-NoProfile' ||
-        entry.args[1] !== '-NonInteractive' ||
-        entry.args[2] !== '-Command' ||
-        typeof entry.args[3] !== 'string'
-      ) {
-        return decline('malformed-argv');
-      }
-      return { envelope: 'split-command-args', family: 'windows-chain', body: entry.args[3] };
-    }
-    return decline('foreign-command');
+    return extractFromArgv('split-command-args', entry.command, entry.args);
   }
 
   if (entry.type !== 'local' || !Array.isArray(entry.command)) {
@@ -176,25 +168,37 @@ function extractLauncher(
   }
   const [interpreter, ...args] = entry.command;
   if (interpreter === 'node') return decline('dev-mode');
+  return extractFromArgv('opencode-argv', interpreter, args);
+}
+
+function extractFromArgv(
+  envelope: McpLauncherEnvelope,
+  interpreter: unknown,
+  args: readonly unknown[],
+): ExtractedLauncher | McpLauncherClassification {
   if (interpreter === '/bin/sh') {
     if (args.length !== 3 || args[0] !== '-l' || args[1] !== '-c' || typeof args[2] !== 'string') {
       return decline('malformed-argv');
     }
-    return { envelope: 'opencode-argv', family: 'unix-chain', body: args[2] };
+    return { envelope, family: 'unix-chain', body: args[2], currentInterpreter: true };
   }
-  if (interpreter === 'powershell') {
-    if (
-      args.length !== 4 ||
-      args[0] !== '-NoProfile' ||
-      args[1] !== '-NonInteractive' ||
-      args[2] !== '-Command' ||
-      typeof args[3] !== 'string'
-    ) {
-      return decline('malformed-argv');
-    }
-    return { envelope: 'opencode-argv', family: 'windows-chain', body: args[3] };
+  const powershell = windowsPowerShellCommand(interpreter);
+  if (powershell === 'foreign') return decline('foreign-command');
+  if (
+    args.length !== 4 ||
+    args[0] !== '-NoProfile' ||
+    args[1] !== '-NonInteractive' ||
+    args[2] !== '-Command' ||
+    typeof args[3] !== 'string'
+  ) {
+    return decline('malformed-argv');
   }
-  return decline('foreign-command');
+  return {
+    envelope,
+    family: 'windows-chain',
+    body: args[3],
+    currentInterpreter: powershell === 'current',
+  };
 }
 
 export function mcpChainMarkerPrefix(family: McpLauncherFamily, chainTag: McpChainTag): string {
@@ -283,7 +287,7 @@ export function classifyMcpLauncherEntry(
   if (capabilities === undefined) return decline('unknown-revision');
   return {
     kind: 'recognized',
-    disposition: revision === highestKnown ? 'keep' : 'upgrade',
+    disposition: revision === highestKnown && extracted.currentInterpreter ? 'keep' : 'upgrade',
     descriptor: {
       envelope: extracted.envelope,
       family,

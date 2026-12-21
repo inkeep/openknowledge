@@ -1,5 +1,6 @@
 import { win32 } from 'node:path';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { SYSTEM_POWERSHELL } from './windows-launcher-history.test-helper.ts';
 
 const installed = vi.hoisted(() => new Set<string>());
 const denied = vi.hoisted(() => new Set<string>());
@@ -23,7 +24,7 @@ vi.mock('node:fs', async (importOriginal) => {
 
 const {
   buildManagedServerEntry,
-  CHAIN_WIN_V6,
+  CHAIN_WIN_V7,
   EDITOR_TARGETS,
   entryRunsOwnManagedServer,
   isEntryUpToDate,
@@ -68,6 +69,20 @@ function useWindowsOss(onTestFinished: (cleanup: () => void) => void, installDir
   return wrapper;
 }
 
+beforeEach(() => {
+  vi.stubEnv('SystemRoot', 'C:\\Windows');
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
+function launchedBy(command: string, entry: Record<string, unknown>): Record<string, unknown> {
+  return Array.isArray(entry.command)
+    ? { ...entry, command: [command, ...entry.command.slice(1)] }
+    : { ...entry, command };
+}
+
 describe('the Windows OpenKnowledge-OSS MCP entry', () => {
   it.for([
     { label: 'a plain install path', dir: 'C:\\Program Files\\OpenKnowledge-OSS' },
@@ -82,7 +97,7 @@ describe('the Windows OpenKnowledge-OSS MCP entry', () => {
       const entry = buildManagedServerEntry({ mode: 'published', platformName: 'win32' });
 
       expect(entry.command).not.toMatch(/\.(cmd|bat)$/i);
-      expect(entry.command).toBe('powershell');
+      expect(entry.command).toBe(SYSTEM_POWERSHELL);
       const args = entry.args as string[];
       expect(args.slice(0, 3)).toEqual(['-NoProfile', '-NonInteractive', '-Command']);
       expect(args).toHaveLength(4);
@@ -126,7 +141,7 @@ describe('the Windows OpenKnowledge-OSS MCP entry', () => {
     };
     const stableWindows = {
       command: 'powershell',
-      args: ['-NoProfile', '-NonInteractive', '-Command', CHAIN_WIN_V6],
+      args: ['-NoProfile', '-NonInteractive', '-Command', CHAIN_WIN_V7],
     };
     expect.soft(isOwnManagedEntry(otherInstall)).toBe(false);
     expect.soft(isOwnManagedEntry(stableWindows)).toBe(false);
@@ -196,5 +211,112 @@ describe('the Windows OpenKnowledge-OSS MCP entry', () => {
       readPowerShellCall(String(buildManagedServerEntry({ platformName: 'win32' }).args?.[3]))
         .literal,
     ).toBe(current);
+  });
+
+  it('reclaims the entry an earlier build wrote with bare powershell for the live wrapper, without trusting it, in both shapes', ({
+    onTestFinished,
+  }) => {
+    useWindowsOss(onTestFinished, "C:\\Users\\Ann O'Brien\\OpenKnowledge-OSS");
+    for (const current of [
+      buildManagedServerEntry({ mode: 'published', platformName: 'win32' }),
+      EDITOR_TARGETS.opencode.buildEntry('', {}),
+    ]) {
+      const legacy = launchedBy('powershell', current);
+      expect.soft(isReclaimableOwnEntry(legacy)).toBe(true);
+      expect.soft(isOwnManagedEntry(legacy)).toBe(false);
+      expect.soft(isEntryUpToDate(legacy)).toBe(false);
+      const runsOwn = Array.isArray(legacy.command)
+        ? openCodeEntryRunsOwnManagedServer(legacy)
+        : entryRunsOwnManagedServer(legacy);
+      expect.soft(runsOwn).toBe(true);
+      expect.soft(isReclaimableOwnEntry({ ...legacy, env: { CUSTOM: 'keep' } })).toBe(false);
+      expect.soft(isReclaimableOwnEntry(launchedBy('pwsh', current))).toBe(false);
+    }
+  });
+
+  it('reclaims the entry a machine whose Windows lives in another folder wrote for this wrapper, without trusting or running it, in both shapes', ({
+    onTestFinished,
+  }) => {
+    useWindowsOss(onTestFinished, "C:\\Users\\Ann O'Brien\\OpenKnowledge-OSS");
+    for (const current of [
+      buildManagedServerEntry({ mode: 'published', platformName: 'win32' }),
+      EDITOR_TARGETS.opencode.buildEntry('', {}),
+    ]) {
+      const elsewhere = launchedBy(
+        'D:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe',
+        current,
+      );
+      expect.soft(isReclaimableOwnEntry(elsewhere)).toBe(true);
+      expect.soft(isOwnManagedEntry(elsewhere)).toBe(false);
+      expect.soft(isEntryUpToDate(elsewhere)).toBe(false);
+      const runsOwn = Array.isArray(elsewhere.command)
+        ? openCodeEntryRunsOwnManagedServer(elsewhere)
+        : entryRunsOwnManagedServer(elsewhere);
+      expect.soft(runsOwn).toBe(false);
+      expect.soft(isReclaimableOwnEntry({ ...elsewhere, env: { CUSTOM: 'keep' } })).toBe(false);
+      expect
+        .soft(isReclaimableOwnEntry(launchedBy('D:\\Tools\\powershell.exe', current)))
+        .toBe(false);
+    }
+  });
+
+  it('owns the entry a machine whose Windows folder reads C:\\WINDOWS wrote for this wrapper, in both shapes', ({
+    onTestFinished,
+  }) => {
+    useWindowsOss(onTestFinished, "C:\\Users\\Ann O'Brien\\OpenKnowledge-OSS");
+    vi.stubEnv('SystemRoot', 'C:\\WINDOWS');
+    const written = [
+      buildManagedServerEntry({ mode: 'published', platformName: 'win32' }),
+      EDITOR_TARGETS.opencode.buildEntry('', {}),
+    ];
+    vi.stubEnv('SystemRoot', 'C:\\Windows');
+    for (const entry of written) {
+      expect.soft(isOwnManagedEntry(entry)).toBe(true);
+      expect.soft(isEntryUpToDate(entry)).toBe(true);
+      expect.soft(isReclaimableOwnEntry(entry)).toBe(true);
+    }
+  });
+
+  it.for([
+    { label: 'spelled in another case', root: 'C:\\WINDOWS' },
+    { label: 'in another folder', root: 'D:\\Windows' },
+  ])(
+    'reclaims an entry another machine wrote for an earlier wrapper, with its Windows folder $label, once that wrapper is gone',
+    ({ root }, { onTestFinished }) => {
+      const earlier = useWindowsOss(onTestFinished, 'C:\\Users\\ann\\Downloads\\OpenKnowledge-OSS');
+      vi.stubEnv('SystemRoot', root);
+      const recorded = buildManagedServerEntry({ mode: 'published', platformName: 'win32' });
+      vi.stubEnv('SystemRoot', 'C:\\Windows');
+      const currentDir = 'C:\\Program Files\\OpenKnowledge-OSS';
+      const current = win32.join(currentDir, 'resources', 'cli', 'bin', 'openknowledge-oss.cmd');
+      installed.add(current);
+      onTestFinished(() => installed.delete(current));
+      process.execPath = win32.join(currentDir, 'OpenKnowledge-OSS.exe');
+
+      expect.soft(isReclaimableOwnEntry(recorded)).toBe(false);
+      installed.delete(earlier);
+      expect.soft(isReclaimableOwnEntry(recorded)).toBe(true);
+      expect.soft(isOwnManagedEntry(recorded)).toBe(false);
+    },
+  );
+
+  it('reclaims a bare-powershell entry for an earlier wrapper only once that wrapper is gone', ({
+    onTestFinished,
+  }) => {
+    const earlier = useWindowsOss(onTestFinished, 'C:\\Users\\ann\\Downloads\\OpenKnowledge-OSS');
+    const recorded = launchedBy(
+      'powershell',
+      buildManagedServerEntry({ mode: 'published', platformName: 'win32' }),
+    );
+    const currentDir = 'C:\\Program Files\\OpenKnowledge-OSS';
+    const current = win32.join(currentDir, 'resources', 'cli', 'bin', 'openknowledge-oss.cmd');
+    installed.add(current);
+    onTestFinished(() => installed.delete(current));
+    process.execPath = win32.join(currentDir, 'OpenKnowledge-OSS.exe');
+
+    expect.soft(isReclaimableOwnEntry(recorded)).toBe(false);
+    installed.delete(earlier);
+    expect.soft(isReclaimableOwnEntry(recorded)).toBe(true);
+    expect.soft(isOwnManagedEntry(recorded)).toBe(false);
   });
 });

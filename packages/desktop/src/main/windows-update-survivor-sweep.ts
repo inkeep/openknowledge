@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { win32 } from 'node:path';
-import { getWindowsEnvValue } from '../shared/windows-env.ts';
+import { windowsPowerShellPath } from '@inkeep/openknowledge-core/util/windows-program-lookup';
 
 interface WindowsConsoleProcess {
   processId: number;
@@ -84,14 +84,7 @@ function listWindowsConsoleProcesses(
   env: NodeJS.ProcessEnv,
   processIds?: readonly number[],
 ): WindowsConsoleProcess[] {
-  const systemRoot = getWindowsEnvValue(env, 'SystemRoot') ?? 'C:\\Windows';
-  const powershell = win32.join(
-    systemRoot,
-    'System32',
-    'WindowsPowerShell',
-    'v1.0',
-    'powershell.exe',
-  );
+  const powershell = windowsPowerShellPath(env);
   const output = execFileSync(
     powershell,
     [

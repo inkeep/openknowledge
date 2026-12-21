@@ -29,7 +29,6 @@ import {
   type EditorId,
   type EditorMcpTarget,
   entryCarriesOwnChain,
-  isOwnManagedEntry,
   isReclaimableOwnEntry,
   type McpInstallOptions,
   managedEntryKeys,
@@ -141,7 +140,7 @@ function upsertJsonMcpConfig(
   const managedKeys = managedEntryKeys(entry);
   const exactMatch =
     entryExists && replaceEntry
-      ? isOwnManagedEntry(existing)
+      ? jsonValueEqual(existing, entry)
       : entryExists && managedEntryFieldsEqual(existing, entry, managedKeys);
   if (exactMatch) {
     return { kind: pruneOnly ? 'unchanged' : 'overwritten' };

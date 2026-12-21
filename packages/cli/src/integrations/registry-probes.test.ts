@@ -17,6 +17,7 @@ import {
   writerReplacesForeignEntry,
 } from '../commands/editors.ts';
 import { writeEditorMcpConfig } from '../commands/mcp-config-write.ts';
+import { LEGACY_WIN_V6_ENTRY } from '../commands/windows-launcher-history.test-helper.ts';
 import {
   createTomlConfigEngine,
   setTomlConfigEngineForTesting,
@@ -36,6 +37,7 @@ let root: string;
 let ctx: CliProbeContext;
 
 beforeEach(() => {
+  vi.stubEnv('SystemRoot', 'C:\\Windows');
   root = mkdtempSync(join(tmpdir(), 'ok-registry-probes-'));
   mkdirSync(join(root, 'project'), { recursive: true });
   mkdirSync(join(root, 'home'), { recursive: true });
@@ -43,6 +45,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   rmSync(root, { recursive: true, force: true });
 });
 
@@ -275,6 +278,24 @@ describe('an MCP entry', () => {
     });
   });
 
+  it('reads the current Windows launcher, started by the absolute path, as satisfied', async () => {
+    writeProjectMcpJson(buildManagedServerEntry({ mode: 'published', platformName: 'win32' }));
+    expect(await answerFor('claude/mcp/project/config-entry')).toEqual({
+      state: 'satisfied',
+      strictness: ['reclaim_permissive', 'pre_approval_exact', 'injection_functional'],
+    });
+  });
+
+  it('reads a Windows launcher started by bare powershell as outdated and never pre-approves it', async () => {
+    const current = buildManagedServerEntry({ mode: 'published', platformName: 'win32' });
+    for (const entry of [LEGACY_WIN_V6_ENTRY, { ...current, command: 'powershell' }]) {
+      writeProjectMcpJson(entry);
+      const answer = await answerFor('claude/mcp/project/config-entry');
+      expect(answer?.state).toBe('drifted');
+      expect(answer?.strictness).toEqual(['injection_functional']);
+    }
+  });
+
   it('reads our entry with keys added after we wrote it as drifted, not connected', async () => {
     writeProjectMcpJson({
       ...buildManagedServerEntry({ mode: 'published', platformName: 'darwin' }),
@@ -434,6 +455,19 @@ describe('an MCP entry', () => {
     if (item === undefined) throw new Error('no project probe for pi');
     const answer = await createCliProbeResolver(ctx)(item);
     expect(answer?.state).toBe('satisfied');
+  });
+
+  it('reads a Pi bridge an earlier revision wrote as outdated, not as another extension', async () => {
+    const bridgePath = join(ctx.cwd, '.pi', 'extensions', 'openknowledge.ts');
+    mkdirSync(join(ctx.cwd, '.pi', 'extensions'), { recursive: true });
+    const item = planProbes().find(
+      (candidate) => candidate.agent === 'pi' && candidate.pathId === 'editor-project-config:pi',
+    );
+    if (item === undefined) throw new Error('no project probe for pi');
+    for (const revision of [3, 4]) {
+      writeFileSync(bridgePath, `// ok-pi-bridge-v${revision}\nconst LAUNCHERS = {} as const;\n`);
+      expect((await createCliProbeResolver(ctx)(item))?.state, `v${revision}`).toBe('drifted');
+    }
   });
 
   it('reads a project holding only the Pi bridge an older build wrote as outdated', async () => {

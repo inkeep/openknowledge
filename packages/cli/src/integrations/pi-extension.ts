@@ -2,6 +2,7 @@ import { currentDesktopProduct, piToolNamespace } from '@inkeep/openknowledge-co
 import {
   buildManagedServerEntry,
   type McpInstallOptions,
+  opensWithPiExtensionRevision,
   PI_MANAGED_FILE_ENTRY_COMMAND,
   piExtensionDevHeader,
   piExtensionOwnershipMarker,
@@ -17,7 +18,7 @@ export function isOwnPiExtensionSource(text: string): boolean {
 }
 
 export function isPiExtensionSourceUpToDate(text: string): boolean {
-  return text.startsWith(piExtensionVersionSentinel(currentDesktopProduct()));
+  return opensWithPiExtensionRevision(text, currentDesktopProduct());
 }
 
 export function isOwnPiManagedFileEntry(entry: unknown): boolean {
@@ -38,7 +39,7 @@ export function buildPiExtensionSource(options: McpInstallOptions = {}): string 
   const toolPrefix = `${piToolNamespace(product)}_`;
   const launchers = {
     unix: buildManagedServerEntry({ ...options, platformName: 'darwin' }),
-    win32: buildManagedServerEntry({ ...options, platformName: 'win32' }),
+    win32: { args: buildManagedServerEntry({ ...options, platformName: 'win32' }).args },
   };
   return `${header}
 /**
@@ -54,8 +55,15 @@ export function buildPiExtensionSource(options: McpInstallOptions = {}): string 
  */
 import { spawn } from "node:child_process";
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
+import { win32 } from "node:path";
 
 const LAUNCHERS = ${JSON.stringify(launchers, null, 2)} as const;
+
+function windowsPowerShell(): string {
+  const root = process.env.SystemRoot;
+  const windows = root !== undefined && /^[A-Za-z]:[\\\\/]/.test(root) ? root : "C:\\\\Windows";
+  return win32.join(windows, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+}
 
 const TOOL_PREFIX = ${JSON.stringify(toolPrefix)};
 const INIT_TIMEOUT_MS = 120000;
@@ -86,7 +94,10 @@ class OkMcpClient {
   alive = true;
 
   constructor(cwd: string, onExit: () => void) {
-    const launcher = process.platform === "win32" ? LAUNCHERS.win32 : LAUNCHERS.unix;
+    const launcher =
+      process.platform === "win32"
+        ? { command: windowsPowerShell(), ...LAUNCHERS.win32 }
+        : LAUNCHERS.unix;
     const env: Record<string, string | undefined> = { ...process.env };
     const launcherEnv = (launcher as { env?: Record<string, string> }).env;
     if (launcherEnv) Object.assign(env, launcherEnv);

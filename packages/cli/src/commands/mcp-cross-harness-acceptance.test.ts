@@ -9,16 +9,26 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { planProbes } from '@inkeep/openknowledge-core';
 import { parse as parseJsonc } from 'jsonc-parser';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { reconcileTrackedMcpConfig } from '../../../server/src/mcp-config-reconciler.ts';
 import { buildPiExtensionSource } from '../integrations/pi-extension.ts';
+import { createCliProbeResolver } from '../integrations/registry-probes.ts';
 import {
   createTomlConfigEngine,
   setTomlConfigEngineForTesting,
 } from '../native/toml-config-engine.ts';
-import { CHAIN_V7, EDITOR_TARGETS, type EditorId, type EditorMcpTarget } from './editors.ts';
+import {
+  buildManagedServerEntry,
+  CHAIN_V7,
+  EDITOR_TARGETS,
+  type EditorId,
+  type EditorMcpTarget,
+} from './editors.ts';
+import { removeOwnMcpEntry } from './mcp-config-removal.ts';
 import { writeEditorMcpConfig } from './mcp-config-write.ts';
+import { LEGACY_WIN_V6_ENTRY, SYSTEM_POWERSHELL } from './windows-launcher-history.test-helper.ts';
 
 const PUBLISHED_CHAIN_ENTRY = { command: '/bin/sh', args: ['-l', '-c', CHAIN_V7] };
 const OPENCODE_ENTRY = {
@@ -372,6 +382,109 @@ describe('pi file-drop write path (whole-file sibling of the entry upserts)', ()
     } finally {
       rmSync(outside, { recursive: true, force: true });
     }
+  });
+});
+
+describe('server reconciliation of a tracked Windows launcher', () => {
+  it('moves the bare-powershell revision a teammate committed to the absolute-path revision', () => {
+    vi.stubEnv('SystemRoot', 'C:\\Windows');
+    try {
+      const json = (entry: unknown) =>
+        `${JSON.stringify({ mcpServers: { openknowledge: entry, other: { command: 'other' } } }, null, 2)}\n`;
+      const v6 = json(LEGACY_WIN_V6_ENTRY);
+      const v7 = json(buildManagedServerEntry({ mode: 'published', platformName: 'win32' }));
+      for (const layers of [
+        { base: v6, head: v6, index: v6, worktree: v6, incoming: v7 },
+        { base: v6, head: v7, index: v7, worktree: v7, incoming: v6 },
+      ]) {
+        const plan = reconcileTrackedMcpConfig({ target: '.mcp.json', layers });
+        expect(plan.kind).toBe('resolved');
+        if (plan.kind !== 'resolved') return;
+        expect(JSON.parse(plan.raw).mcpServers).toEqual({
+          openknowledge: { command: SYSTEM_POWERSHELL, args: expect.any(Array) },
+          other: { command: 'other' },
+        });
+        expect(plan.raw).toContain('# ok-mcp-win-v7');
+      }
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+});
+
+describe('a Windows launcher a teammate committed on a machine whose Windows lives in another folder', () => {
+  const ELSEWHERE = 'D:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
+  const json = (entry: unknown) =>
+    `${JSON.stringify({ mcpServers: { openknowledge: entry, other: { command: 'other' } } }, null, 2)}\n`;
+
+  function checkOutTeammateCommit(onTestFinished: (cleanup: () => void) => void) {
+    vi.stubEnv('SystemRoot', 'C:\\Windows');
+    const cwd = mkdtempSync(join(tmpdir(), 'ok-acceptance-elsewhere-'));
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+      rmSync(cwd, { recursive: true, force: true });
+    });
+    const current = buildManagedServerEntry({ mode: 'published', platformName: 'win32' });
+    const v6 = json(LEGACY_WIN_V6_ENTRY);
+    const plan = reconcileTrackedMcpConfig({
+      target: '.mcp.json',
+      layers: {
+        base: v6,
+        head: v6,
+        index: v6,
+        worktree: v6,
+        incoming: json({ ...current, command: ELSEWHERE }),
+      },
+    });
+    if (plan.kind !== 'resolved')
+      throw new Error(`reconciliation declined: ${JSON.stringify(plan)}`);
+    const projectConfig = join(cwd, '.mcp.json');
+    writeFileSync(projectConfig, plan.raw);
+    return { cwd, projectConfig, current };
+  }
+
+  async function projectEntryAnswer(cwd: string) {
+    const item = planProbes().find(
+      (candidate) => candidate.satisfierId === 'claude/mcp/project/config-entry',
+    );
+    if (item === undefined) throw new Error('no probe for the Claude project entry');
+    return await createCliProbeResolver({ cwd, home: cwd })(item);
+  }
+
+  it('reads as outdated and never pre-approved until Update rewrites it for this machine', async ({
+    onTestFinished,
+  }) => {
+    const { cwd, projectConfig, current } = checkOutTeammateCommit(onTestFinished);
+    expect(JSON.parse(readFileSync(projectConfig, 'utf-8')).mcpServers.openknowledge.command).toBe(
+      ELSEWHERE,
+    );
+    expect(await projectEntryAnswer(cwd)).toMatchObject({ state: 'drifted', strictness: [] });
+
+    writeEditorMcpConfig(targetForFile('claude', projectConfig), cwd, {
+      mode: 'published',
+      platformName: 'win32',
+      skipAvailabilityCheck: true,
+    });
+
+    expect(JSON.parse(readFileSync(projectConfig, 'utf-8')).mcpServers).toEqual({
+      openknowledge: current,
+      other: { command: 'other' },
+    });
+    expect(current.command).toBe(SYSTEM_POWERSHELL);
+    expect(await projectEntryAnswer(cwd)).toMatchObject({
+      state: 'satisfied',
+      strictness: ['reclaim_permissive', 'pre_approval_exact', 'injection_functional'],
+    });
+  });
+
+  it('is removed on uninstall, leaving its neighbour', ({ onTestFinished }) => {
+    const { cwd, projectConfig } = checkOutTeammateCommit(onTestFinished);
+    expect(removeOwnMcpEntry(EDITOR_TARGETS.claude, cwd, undefined, projectConfig).kind).toBe(
+      'removed',
+    );
+    expect(JSON.parse(readFileSync(projectConfig, 'utf-8')).mcpServers).toEqual({
+      other: { command: 'other' },
+    });
   });
 });
 

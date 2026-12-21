@@ -7,7 +7,7 @@ import {
   buildManagedServerEntry,
   CHAIN_V2,
   CHAIN_V7,
-  CHAIN_WIN_V6,
+  CHAIN_WIN_V7,
   isEntryUpToDate,
   isOwnManagedEntry,
 } from './editors.ts';
@@ -111,12 +111,13 @@ describe('launcher selection', () => {
     expect(CHAIN_V7.split('\n', 1)[0]).toBe('# ok-mcp-v7');
   });
 
-  test('writes the Stable win-v6 launcher on Windows', () => {
+  test('writes the Stable win-v7 launcher on Windows, started by Windows PowerShell 5.1 under SystemRoot', () => {
+    vi.stubEnv('SystemRoot', 'C:\\Windows');
     expect(buildManagedServerEntry({ mode: 'published', platformName: 'win32' })).toEqual({
-      command: 'powershell',
-      args: ['-NoProfile', '-NonInteractive', '-Command', CHAIN_WIN_V6],
+      command: 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe',
+      args: ['-NoProfile', '-NonInteractive', '-Command', CHAIN_WIN_V7],
     });
-    expect(CHAIN_WIN_V6.split('\n', 1)[0]).toBe('# ok-mcp-win-v6');
+    expect(CHAIN_WIN_V7.split('\n', 1)[0]).toBe('# ok-mcp-win-v7');
   });
 
   test('uses the host platform when no launcher platform is specified', () => {
@@ -136,7 +137,7 @@ describe('launcher selection', () => {
       args: (entry.args as string[]).map((arg, i) => (i === index ? arg.replace(from, to) : arg)),
     });
     expect(isEntryUpToDate(older(unix, 2, '# ok-mcp-cloud-v7', '# ok-mcp-cloud-v5'))).toBe(false);
-    expect(isEntryUpToDate(older(win, 3, '# ok-mcp-cloud-win-v6', '# ok-mcp-cloud-win-v4'))).toBe(
+    expect(isEntryUpToDate(older(win, 3, '# ok-mcp-cloud-win-v7', '# ok-mcp-cloud-win-v4'))).toBe(
       false,
     );
   });
@@ -149,14 +150,14 @@ describe('launcher selection', () => {
   });
 
   test('the Windows launchers keep the PATHEXT guard and no longer check readiness', () => {
-    expect(CHAIN_WIN_V6).toContain("$env:PATHEXT -notmatch 'CMD'");
-    expect(CHAIN_WIN_V6).not.toContain('--ready-check');
+    expect(CHAIN_WIN_V7).toContain("$env:PATHEXT -notmatch 'CMD'");
+    expect(CHAIN_WIN_V7).not.toContain('--ready-check');
     vi.stubEnv('OPENKNOWLEDGE_CHANNEL', 'cloud');
     const { args } = buildManagedServerEntry({ platformName: 'win32' });
     assert.isArray(args);
     const cloud: unknown = args[3];
     assert.isString(cloud);
-    expect(cloud.split('\n', 1)[0]).toBe('# ok-mcp-cloud-win-v6');
+    expect(cloud.split('\n', 1)[0]).toBe('# ok-mcp-cloud-win-v7');
     expect(cloud).not.toContain('--ready-check');
     expect(cloud).toContain("$env:PATHEXT -notmatch 'CMD'");
     expect(cloud).toContain('openknowledge-cloud.cmd');

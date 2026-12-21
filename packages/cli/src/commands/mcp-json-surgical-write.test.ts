@@ -10,9 +10,17 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { parse as parseJsonc } from 'jsonc-parser';
-import { afterEach, describe, expect, it } from 'vitest';
-import { CHAIN_V7, EDITOR_TARGETS, type EditorId, type EditorMcpTarget } from './editors.ts';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  buildManagedServerEntry,
+  CHAIN_V7,
+  CHAIN_WIN_V7,
+  EDITOR_TARGETS,
+  type EditorId,
+  type EditorMcpTarget,
+} from './editors.ts';
 import { readExistingMcpEntry, writeEditorMcpConfig } from './mcp-config-write.ts';
+import { LEGACY_WIN_V6_ENTRY, SYSTEM_POWERSHELL } from './windows-launcher-history.test-helper.ts';
 
 function targetForFile(id: EditorId, configPath: string): EditorMcpTarget {
   return {
@@ -681,5 +689,75 @@ describe('prune-only JSON write', () => {
       cwd: '/srv/notes',
     });
     expect(servers.other).toEqual({ command: 'node' });
+  });
+});
+
+describe('upgrading the Windows launcher an earlier build wrote', () => {
+  let dir: string;
+
+  beforeEach(() => {
+    vi.stubEnv('SystemRoot', 'C:\\Windows');
+    dir = mkdtempSync(join(tmpdir(), 'ok-win-upgrade-json-'));
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  const CURRENT = {
+    command: SYSTEM_POWERSHELL,
+    args: ['-NoProfile', '-NonInteractive', '-Command', CHAIN_WIN_V7],
+  };
+
+  function seed(entry: Record<string, unknown>): string {
+    const configPath = join(dir, 'config.json');
+    writeFileSync(
+      configPath,
+      `{\n  // mine\n  "mcpServers": {\n    "linear": { "command": "npx" },\n    "openknowledge": ${JSON.stringify(entry)}\n  }\n}\n`,
+    );
+    return configPath;
+  }
+
+  function writeWindows(configPath: string, replaceEntry: boolean) {
+    return writeEditorMcpConfig(targetForFile('claude', configPath), '', {
+      mode: 'published',
+      skipAvailabilityCheck: true,
+      platformName: 'win32',
+      ...(replaceEntry ? { replaceEntry: true } : {}),
+    });
+  }
+
+  it.each([
+    { mode: 'merge', replaceEntry: false, expected: { ...CURRENT, disabled: true } },
+    { mode: 'replace', replaceEntry: true, expected: CURRENT },
+  ])(
+    '$mode moves bare powershell to Windows PowerShell 5.1 by path, then rewrites nothing',
+    ({ replaceEntry, expected }) => {
+      const configPath = seed({ ...LEGACY_WIN_V6_ENTRY, disabled: true });
+
+      expect(writeWindows(configPath, replaceEntry).action).toBe('overwritten');
+      const once = readFileSync(configPath, 'utf-8');
+      const servers = (parseConfig(once) as { mcpServers: Record<string, unknown> }).mcpServers;
+      expect(servers.openknowledge).toEqual(expected);
+      expect(servers.linear).toEqual({ command: 'npx' });
+      expect(once).toContain('// mine');
+
+      writeWindows(configPath, replaceEntry);
+      expect(readFileSync(configPath, 'utf-8')).toBe(once);
+    },
+  );
+
+  it('replaces the exact entry of the other platform when the caller asks for a replacement', () => {
+    const configPath = seed(buildManagedServerEntry({ mode: 'published', platformName: 'darwin' }));
+
+    writeWindows(configPath, true);
+
+    const servers = (
+      parseConfig(readFileSync(configPath, 'utf-8')) as {
+        mcpServers: Record<string, unknown>;
+      }
+    ).mcpServers;
+    expect(servers.openknowledge).toEqual(CURRENT);
   });
 });

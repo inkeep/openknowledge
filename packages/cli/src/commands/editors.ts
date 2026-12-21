@@ -8,7 +8,11 @@ import {
   type EditorId as CoreEditorId,
   piExtensionProjectPath,
 } from '@inkeep/openknowledge-core/constants/editors';
-import { mcpChainMarkerPrefix } from '@inkeep/openknowledge-core/constants/mcp-launcher';
+import {
+  LEGACY_WINDOWS_POWERSHELL_COMMAND,
+  mcpChainMarkerPrefix,
+  windowsPowerShellCommand,
+} from '@inkeep/openknowledge-core/constants/mcp-launcher';
 import {
   CHANNEL_PRODUCTS,
   CHECKOUT_CLI_COMMAND,
@@ -23,6 +27,11 @@ import {
   resolveDesktopProductName,
 } from '@inkeep/openknowledge-core/constants/product';
 import { psQuoteArg } from '@inkeep/openknowledge-core/handoff';
+import {
+  PROGRAM_LOOKUP_SWITCH,
+  SET_BY_OPEN_KNOWLEDGE,
+  windowsPowerShellPath,
+} from '@inkeep/openknowledge-core/util/windows-program-lookup';
 import { getTomlConfigEngine } from '../native/toml-config-engine.ts';
 import { NPM_PACKAGES, PRE_RENAME_NPM_PACKAGE } from '../npm-package.ts';
 
@@ -38,8 +47,8 @@ const DEV_MCP_ENV = {
 } as const;
 
 const UNIX_CHAIN_REVISION = 7;
-const WIN_CHAIN_REVISION = 6;
-const PI_EXTENSION_REVISION = 4;
+const WIN_CHAIN_REVISION = 7;
+const PI_EXTENSION_REVISION = 5;
 
 const OK_MCP_CHAIN_MARKER = '# ok-mcp';
 
@@ -77,6 +86,7 @@ function buildWinChain(name: PackagedDesktopProductName): string {
   const cmd = `${product.cliCommandName}.cmd`;
   const channelLine = name === 'stable' ? '' : `\n$env:${OK_CHANNEL_ENV} = '${name}'`;
   return `${winChainSentinel(product)}${channelLine}
+if (-not (Test-Path Env:${PROGRAM_LOOKUP_SWITCH})) { $env:${PROGRAM_LOOKUP_SWITCH} = '${SET_BY_OPEN_KNOWLEDGE}' }
 if ($env:PATHEXT -notmatch 'CMD') { $env:PATHEXT = '.COM;.EXE;.BAT;.CMD;' + $env:PATHEXT }
 if ($env:APPDATA) {
   $shim = Join-Path $env:APPDATA 'npm\\${cmd}'
@@ -146,7 +156,7 @@ export const CHAIN_V7 = buildUnixChain('stable');
 
 export const CHAIN_WIN_VERSION_SENTINEL = winChainSentinel(DESKTOP_PRODUCTS.stable);
 
-export const CHAIN_WIN_V6 = buildWinChain('stable');
+export const CHAIN_WIN_V7 = buildWinChain('stable');
 
 export function piExtensionOwnershipMarker(product: DesktopProduct): string {
   return `// ok-pi-bridge${product.mcpChainTag}`;
@@ -158,6 +168,12 @@ export function piExtensionVersionSentinel(product: DesktopProduct): string {
 
 export function piExtensionDevHeader(product: DesktopProduct): string {
   return `${piExtensionOwnershipMarker(product)}-dev`;
+}
+
+export function opensWithPiExtensionRevision(text: unknown, product: DesktopProduct): boolean {
+  return (
+    typeof text === 'string' && text.split(/\r?\n/, 1)[0] === piExtensionVersionSentinel(product)
+  );
 }
 
 export const PI_EXTENSION_OWNERSHIP_MARKER = piExtensionOwnershipMarker(DESKTOP_PRODUCTS.stable);
@@ -194,7 +210,7 @@ export function isEntryUpToDate(entry: unknown): boolean {
     return unixChainIsCurrent(body);
   }
 
-  if (e.command === 'powershell') {
+  if (windowsPowerShellCommand(e.command) === 'current') {
     if (!Array.isArray(e.args)) return false;
     if (e.args[0] !== '-NoProfile' || e.args[1] !== '-NonInteractive' || e.args[2] !== '-Command') {
       return false;
@@ -209,7 +225,7 @@ export function isEntryUpToDate(entry: unknown): boolean {
       const body = e.command[3];
       return unixChainIsCurrent(body);
     }
-    if (e.command[0] === 'powershell') {
+    if (windowsPowerShellCommand(e.command[0]) === 'current') {
       if (
         e.command[1] !== '-NoProfile' ||
         e.command[2] !== '-NonInteractive' ||
@@ -225,8 +241,7 @@ export function isEntryUpToDate(entry: unknown): boolean {
 
   if (e.command === PI_MANAGED_FILE_ENTRY_COMMAND) {
     if (!Array.isArray(e.args)) return false;
-    const text = e.args[0];
-    return typeof text === 'string' && text.startsWith(piExtensionVersionSentinel(product));
+    return opensWithPiExtensionRevision(e.args[0], product);
   }
 
   return false;
@@ -354,7 +369,7 @@ function ossLauncherFor(
 ): { command: string; args: string[] } {
   return platform === 'win32'
     ? {
-        command: 'powershell',
+        command: windowsPowerShellPath(),
         args: [
           '-NoProfile',
           '-NonInteractive',
@@ -365,17 +380,39 @@ function ossLauncherFor(
     : { command: wrapper, args: ['mcp'] };
 }
 
+function launchedByBarePowerShell(launcher: {
+  command: string;
+  args: string[];
+}): { command: string; args: string[] } | null {
+  return launcher.command === windowsPowerShellPath()
+    ? { ...launcher, command: LEGACY_WINDOWS_POWERSHELL_COMMAND }
+    : null;
+}
+
 function isOssEntry(entry: Record<string, unknown>): boolean {
   const launcher = ossLauncher();
-  if (launcher === null) return false;
+  return launcher !== null && isExactEntryFor(entry, launcher);
+}
+
+function isLegacyOssEntry(entry: Record<string, unknown>): boolean {
+  const current = ossLauncher();
+  const legacy = current === null ? null : launchedByBarePowerShell(current);
+  return legacy !== null && isExactEntryFor(entry, legacy);
+}
+
+function isExactEntryFor(
+  entry: Record<string, unknown>,
+  launcher: { command: string; args: string[] },
+): boolean {
   if (Array.isArray(entry.command)) {
-    const argv = [launcher.command, ...launcher.args];
+    const [command, ...args] = entry.command;
     return (
       entry.type === 'local' &&
       entry.enabled === true &&
       Object.keys(entry).length === 3 &&
-      entry.command.length === argv.length &&
-      entry.command.every((token, index) => token === argv[index])
+      sameLauncherCommand(command, launcher.command) &&
+      args.length === launcher.args.length &&
+      args.every((token, index) => token === launcher.args[index])
     );
   }
   return matchesCanonicalExactly(entry, launcher);
@@ -391,11 +428,18 @@ function isOssEntryOfMissingWrapper(entry: Record<string, unknown>): boolean {
     : entry;
   if (launcher === null) return false;
   const recorded = recordedOssWrapper(launcher, platform);
+  if (
+    recorded === null ||
+    !pathApiForPlatform(platform).isAbsolute(recorded) ||
+    !hasPackagedOssWrapperLayout(recorded, platform)
+  ) {
+    return false;
+  }
+  const written = ossLauncherFor(recorded, platform);
+  const legacy = launchedByBarePowerShell(written);
   return (
-    recorded !== null &&
-    pathApiForPlatform(platform).isAbsolute(recorded) &&
-    hasPackagedOssWrapperLayout(recorded, platform) &&
-    matchesCanonicalExactly(launcher, ossLauncherFor(recorded, platform)) &&
+    (matchesCanonicalExactly(launcher, written) ||
+      (legacy !== null && matchesCanonicalExactly(launcher, legacy))) &&
     recordedWrapperIsGone(recorded)
   );
 }
@@ -418,7 +462,7 @@ function managedLauncher(options: McpInstallOptions) {
   const channel = launcherChannel();
   return platform === 'win32'
     ? {
-        command: 'powershell',
+        command: windowsPowerShellPath(),
         args: ['-NoProfile', '-NonInteractive', '-Command', buildWinChain(channel)],
       }
     : { command: '/bin/sh', args: ['-l', '-c', buildUnixChain(channel)] };
@@ -452,10 +496,31 @@ export function isOwnManagedEntry(entry: unknown): boolean {
 export function isReclaimableOwnEntry(entry: unknown): boolean {
   if (isOwnManagedEntry(entry)) return true;
   if (typeof entry !== 'object' || entry === null || isDevChannel()) return false;
+  const e = entry as Record<string, unknown>;
+  const onThisHost = withThisHostPowerShell(e);
+  if (resolveDesktopProductName() !== 'oss') {
+    return (
+      onThisHost !== null &&
+      isExactEntryFor(onThisHost, managedLauncher({ mode: 'published', platformName: 'win32' }))
+    );
+  }
   return (
-    resolveDesktopProductName() === 'oss' &&
-    isOssEntryOfMissingWrapper(entry as Record<string, unknown>)
+    isLegacyOssEntry(e) ||
+    isOssEntryOfMissingWrapper(e) ||
+    (onThisHost !== null && (isOssEntry(onThisHost) || isOssEntryOfMissingWrapper(onThisHost)))
   );
+}
+
+function withThisHostPowerShell(entry: Record<string, unknown>): Record<string, unknown> | null {
+  if (Array.isArray(entry.command)) {
+    const [command, ...args] = entry.command;
+    return windowsPowerShellCommand(command) === 'other-root'
+      ? { ...entry, command: [windowsPowerShellPath(), ...args] }
+      : null;
+  }
+  return windowsPowerShellCommand(entry.command) === 'other-root'
+    ? { ...entry, command: windowsPowerShellPath() }
+    : null;
 }
 
 function matchesCanonicalExactly(
@@ -470,23 +535,36 @@ function commandArgsMatchCanonical(
   e: Record<string, unknown>,
   canonical: Record<string, unknown>,
 ): boolean {
-  if (e.command !== canonical.command) return false;
+  if (!sameLauncherCommand(e.command, canonical.command)) return false;
   const canonicalArgs = canonical.args;
   if (!Array.isArray(canonicalArgs) || !Array.isArray(e.args)) return false;
   if (e.args.length !== canonicalArgs.length) return false;
   return e.args.every((v, i) => v === canonicalArgs[i]);
 }
 
+function sameLauncherCommand(stored: unknown, written: unknown): boolean {
+  return (
+    stored === written ||
+    (windowsPowerShellCommand(stored) === 'current' &&
+      windowsPowerShellCommand(written) === 'current')
+  );
+}
+
 function runsOwnLauncher(command: string, argv: unknown[]): boolean {
   if (resolveDesktopProductName() === 'oss') {
     const launcher = ossLauncher();
-    return launcher !== null && commandArgsMatchCanonical({ command, args: argv }, launcher);
+    const legacy = launcher === null ? null : launchedByBarePowerShell(launcher);
+    return [launcher, legacy].some(
+      (candidate) =>
+        candidate !== null && commandArgsMatchCanonical({ command, args: argv }, candidate),
+    );
   }
   const bodyIsOk = (body: unknown): boolean => scriptBodyOpensWithMarker(body);
   if (command === '/bin/sh') {
     return argv[0] === '-l' && argv[1] === '-c' && bodyIsOk(argv[2]);
   }
-  if (command === 'powershell') {
+  const powershell = windowsPowerShellCommand(command);
+  if (powershell === 'current' || powershell === 'bare') {
     return (
       argv[0] === '-NoProfile' &&
       argv[1] === '-NonInteractive' &&

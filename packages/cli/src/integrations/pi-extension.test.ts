@@ -2,10 +2,10 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { currentDesktopProduct } from '@inkeep/openknowledge-core';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   CHAIN_V7,
-  CHAIN_WIN_V6,
+  CHAIN_WIN_V7,
   isEntryUpToDate,
   PI_EXTENSION_OWNERSHIP_MARKER,
   PI_EXTENSION_VERSION_SENTINEL,
@@ -32,8 +32,34 @@ describe('buildPiExtensionSource', () => {
   it('embeds BOTH platform launcher chains so one committed file serves every teammate', () => {
     const source = buildPiExtensionSource();
     expect(source).toContain(JSON.stringify(CHAIN_V7));
-    expect(source).toContain(JSON.stringify(CHAIN_WIN_V6));
+    expect(source).toContain(JSON.stringify(CHAIN_WIN_V7));
     expect(source).toContain('process.platform === "win32"');
+  });
+
+  it('records no Windows folder of the machine that wrote it, only the arguments of the Windows launcher', () => {
+    vi.stubEnv('SystemRoot', 'D:\\WINNT');
+    try {
+      const source = buildPiExtensionSource();
+      const launchers = /^const LAUNCHERS = ([\s\S]*?) as const;$/m.exec(source)?.[1];
+      expect(JSON.parse(launchers ?? 'null')).toEqual({
+        unix: { command: '/bin/sh', args: ['-l', '-c', CHAIN_V7] },
+        win32: { args: ['-NoProfile', '-NonInteractive', '-Command', CHAIN_WIN_V7] },
+      });
+      expect(source).not.toContain('WINNT');
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('a newer bridge revision whose number only starts with the current one is not current', () => {
+    const source = buildPiExtensionSource();
+    const later = source.replace(
+      PI_EXTENSION_VERSION_SENTINEL,
+      `${PI_EXTENSION_VERSION_SENTINEL}0`,
+    );
+    expect(isPiExtensionSourceUpToDate(later)).toBe(false);
+    expect(isEntryUpToDate(makePiManagedFileEntry(later))).toBe(false);
+    expect(isOwnPiExtensionSource(later)).toBe(true);
   });
 
   it('treats a dev-header bridge an earlier release wrote as owned but stale', () => {
@@ -205,4 +231,51 @@ rl.on("line", (line) => {
       await handlers.get('session_shutdown')?.({}, {});
     }
   }, 20000);
+
+  it('on Windows starts Windows PowerShell 5.1 under the SystemRoot of the machine it runs on, read at session start', async ({
+    onTestFinished,
+  }) => {
+    const spawnImport = 'import { spawn } from "node:child_process";';
+    const published = buildPiExtensionSource();
+    expect(published).toContain(spawnImport);
+    const extensionPath = join(dir, 'recording.ts');
+    writeFileSync(
+      extensionPath,
+      published.replace(
+        spawnImport,
+        'const spawn = (command: string, args: string[]) => { (globalThis as unknown as { okPiSpawns: unknown[] }).okPiSpawns.push({ command, args }); throw new Error("recorded"); };',
+      ),
+      'utf-8',
+    );
+    const spawns: unknown[] = [];
+    (globalThis as unknown as { okPiSpawns: unknown[] }).okPiSpawns = spawns;
+    const platform = Object.getOwnPropertyDescriptor(process, 'platform');
+    onTestFinished(() => {
+      if (platform) Object.defineProperty(process, 'platform', platform);
+      Reflect.deleteProperty(globalThis, 'okPiSpawns');
+      vi.unstubAllEnvs();
+    });
+
+    const handlers = new Map<string, (event: unknown, ctx: unknown) => unknown>();
+    const mod = (await import(extensionPath)) as {
+      default: (pi: {
+        on(event: string, handler: (event: unknown, ctx: unknown) => unknown): void;
+        registerTool(definition: Record<string, unknown>): void;
+      }) => void;
+    };
+    mod.default({ on: (event, handler) => handlers.set(event, handler), registerTool: () => {} });
+    Object.defineProperty(process, 'platform', { value: 'win32', configurable: true });
+
+    for (const root of ['D:\\WINNT', 'E:\\Win', '\\WINNT']) {
+      vi.stubEnv('SystemRoot', root);
+      await handlers.get('session_start')?.({}, { cwd: dir });
+    }
+
+    const args = ['-NoProfile', '-NonInteractive', '-Command', CHAIN_WIN_V7];
+    expect(spawns).toEqual([
+      { command: 'D:\\WINNT\\System32\\WindowsPowerShell\\v1.0\\powershell.exe', args },
+      { command: 'E:\\Win\\System32\\WindowsPowerShell\\v1.0\\powershell.exe', args },
+      { command: 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe', args },
+    ]);
+  });
 });

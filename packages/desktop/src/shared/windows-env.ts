@@ -4,20 +4,17 @@ import {
   resolveWindowsShellFamily,
   type TerminalLaunchCommand,
 } from '@inkeep/openknowledge-core/handoff';
+import {
+  getWindowsEnvValue,
+  windowsSystemRoot,
+} from '@inkeep/openknowledge-core/util/windows-program-lookup';
+
+export { getWindowsEnvValue };
 
 const DEFAULT_PATHEXT = '.COM;.EXE;.BAT;.CMD';
 
-export function getWindowsEnvValue(
-  env: Record<string, string | undefined>,
-  wantedKey: string,
-): string | undefined {
-  return Object.entries(env).find(
-    ([key, value]) => key.toLowerCase() === wantedKey.toLowerCase() && value !== undefined,
-  )?.[1];
-}
-
 export function windowsDirectory(env: Record<string, string | undefined>): string {
-  return getWindowsEnvValue(env, 'SystemRoot') ?? 'C:\\Windows';
+  return windowsSystemRoot(env);
 }
 
 export function windowsWhereExe(env: Record<string, string | undefined>): string {

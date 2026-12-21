@@ -155,6 +155,31 @@ describe('reconcileTrackedMcpConfig', () => {
     ).toEqual({ kind: 'declined', reason: 'foreign-entry' });
   });
 
+  test('takes the newer Windows launcher a teammate committed under another Windows folder', ({
+    onTestFinished,
+  }) => {
+    vi.stubEnv('SystemRoot', 'C:\\Windows');
+    onTestFinished(() => vi.unstubAllEnvs());
+    const flags = ['-NoProfile', '-NonInteractive', '-Command'];
+    const bare = { command: 'powershell', args: [...flags, '# ok-mcp-win-v6\nexit 127'] };
+    const elsewhere = {
+      command: 'D:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe',
+      args: [...flags, '# ok-mcp-win-v7\nexit 127'],
+    };
+    const base = config(bare);
+
+    expect(
+      reconcileTrackedMcpConfig({
+        target: '.mcp.json',
+        layers: { base, head: base, index: base, worktree: base, incoming: config(elsewhere) },
+      }),
+    ).toMatchObject({
+      kind: 'resolved',
+      winner: { family: 'windows-chain', revision: 7 },
+      winnerEntry: elsewhere,
+    });
+  });
+
   test('declines truthfully when every layer lacks the managed entry', () => {
     const withoutEntry = JSON.stringify({ mcpServers: { other: { command: 'keep-me' } } });
     expect(

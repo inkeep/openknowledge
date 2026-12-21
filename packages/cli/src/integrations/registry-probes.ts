@@ -214,7 +214,9 @@ function mcpEntryAnswer(
             !passed.includes('pre_approval_exact')));
       if (editedSinceWritten) return { state: 'drifted', strictness: passed, path };
       if (passed.length > 0) return { state: 'satisfied', strictness: passed, path };
-      if (isReclaimableOwnEntry(entry)) return { state: 'drifted', strictness: [], path };
+      if (isReclaimableOwnEntry(entry) || isOwnPiManagedFileEntry(entry)) {
+        return { state: 'drifted', strictness: [], path };
+      }
       return writerReplacesForeignEntry(target)
         ? { state: 'foreign-replaceable', path }
         : { state: 'foreign', path };

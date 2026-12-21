@@ -32,3 +32,56 @@ export function withReceivedProgramLookup<Value extends string | undefined>(
   }
   return received;
 }
+
+const DEFAULT_WINDOWS_ROOT = 'C:\\Windows';
+const WINDOWS_POWERSHELL_UNDER_ROOT = ['System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'];
+const WINDOWS_POWERSHELL_SUFFIX = `\\${WINDOWS_POWERSHELL_UNDER_ROOT.join('\\')}`;
+const DRIVE_ABSOLUTE = /^[A-Za-z]:[\\/]/u;
+const UNUSABLE_SEGMENT = /^\.{1,2}$|[<>:"|?*]|\p{Cc}/u;
+
+export function getWindowsEnvValue(
+  env: Readonly<Environment>,
+  wantedKey: string,
+): string | undefined {
+  return Object.entries(env).find(
+    ([key, value]) => key.toLowerCase() === wantedKey.toLowerCase() && value !== undefined,
+  )?.[1];
+}
+
+function driveAbsoluteFolder(value: string | undefined): string | null {
+  if (value === undefined || !DRIVE_ABSOLUTE.test(value)) return null;
+  const segments = value
+    .slice('C:\\'.length)
+    .split(/[\\/]+/u)
+    .filter((segment) => segment !== '');
+  if (segments.length === 0 || segments.some((segment) => UNUSABLE_SEGMENT.test(segment))) {
+    return null;
+  }
+  return [`${value.charAt(0).toUpperCase()}:`, ...segments].join('\\');
+}
+
+export function windowsSystemRoot(
+  env: Readonly<Environment> = globalThis.process?.env ?? {},
+): string {
+  return (
+    driveAbsoluteFolder(getWindowsEnvValue(env, 'SystemRoot')) ??
+    driveAbsoluteFolder(getWindowsEnvValue(env, 'WINDIR')) ??
+    DEFAULT_WINDOWS_ROOT
+  );
+}
+
+function windowsPowerShellUnder(root: string): string {
+  return [root, ...WINDOWS_POWERSHELL_UNDER_ROOT].join('\\');
+}
+
+export function windowsPowerShellPath(
+  env: Readonly<Environment> = globalThis.process?.env ?? {},
+): string {
+  return windowsPowerShellUnder(windowsSystemRoot(env));
+}
+
+export function isWindowsPowerShellPath(command: string): boolean {
+  if (!command.toLowerCase().endsWith(WINDOWS_POWERSHELL_SUFFIX.toLowerCase())) return false;
+  const root = driveAbsoluteFolder(command.slice(0, -WINDOWS_POWERSHELL_SUFFIX.length));
+  return root !== null && windowsPowerShellUnder(root).toLowerCase() === command.toLowerCase();
+}

@@ -53,6 +53,18 @@ const TEST_CATALOG_BEFORE_WINDOWS_V2 = {
   },
 } as const satisfies McpLauncherRevisionCatalog;
 
+const POWERSHELL = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
+const POWERSHELL_UNDER_UPPERCASE_ROOT =
+  'C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
+
+beforeEach(() => {
+  vi.stubEnv('SystemRoot', 'C:\\Windows');
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
 function marker(family: McpLauncherFamily, revision: number): string {
   return family === 'unix-chain' ? `# ok-mcp-v${revision}` : `# ok-mcp-win-v${revision}`;
 }
@@ -67,7 +79,7 @@ const SHAPES = [
     name: 'split Windows',
     family: 'windows-chain',
     wrap: (body: string): unknown => ({
-      command: 'powershell',
+      command: POWERSHELL,
       args: ['-NoProfile', '-NonInteractive', '-Command', body],
     }),
   },
@@ -86,7 +98,7 @@ const SHAPES = [
     wrap: (body: string): unknown => ({
       type: 'local',
       enabled: true,
-      command: ['powershell', '-NoProfile', '-NonInteractive', '-Command', body],
+      command: [POWERSHELL, '-NoProfile', '-NonInteractive', '-Command', body],
     }),
   },
 ] as const;
@@ -120,7 +132,7 @@ describe('classifyMcpLauncherEntry', () => {
   });
 
   test.each(SHAPES)('$name keeps its family-local current revision', ({ family, wrap }) => {
-    const currentRevision = family === 'unix-chain' ? 7 : 6;
+    const currentRevision = 7;
     const result = classifyMcpLauncherEntry(wrap(`${marker(family, currentRevision)}\nexit 127`));
     expect(result).toMatchObject({
       kind: 'recognized',
@@ -130,7 +142,7 @@ describe('classifyMcpLauncherEntry', () => {
   });
 
   test.each(SHAPES)('$name preserves a strictly recognized future revision', ({ family, wrap }) => {
-    const futureRevision = family === 'unix-chain' ? 8 : 7;
+    const futureRevision = 8;
     expect(
       classifyMcpLauncherEntry(wrap(`${marker(family, futureRevision)}\nexit 127`)),
     ).toMatchObject({
@@ -200,7 +212,7 @@ describe('classifyMcpLauncherEntry', () => {
     expect(
       classifyMcpLauncherEntry(
         {
-          command: 'powershell',
+          command: POWERSHELL,
           args: ['-NoProfile', '-NonInteractive', '-Command', WINDOWS_V1_HISTORICAL_CHAIN],
         },
         TEST_CATALOG_BEFORE_WINDOWS_V2,
@@ -349,7 +361,7 @@ describe('channel-tagged launcher markers', () => {
 
   test('every product moves to the launcher without the ready-check or the npx fallback', () => {
     const windows = (body: string) => ({
-      command: 'powershell',
+      command: POWERSHELL,
       args: ['-NoProfile', '-NonInteractive', '-Command', body],
     });
     expect(
@@ -360,9 +372,12 @@ describe('channel-tagged launcher markers', () => {
     ).toMatchObject({ disposition: 'upgrade', descriptor: { revision: 5 } });
     expect(
       classifyMcpLauncherEntry(windows('# ok-mcp-cloud-win-v6\n'), undefined, '-cloud'),
+    ).toMatchObject({ disposition: 'upgrade', descriptor: { revision: 6 } });
+    expect(
+      classifyMcpLauncherEntry(windows('# ok-mcp-cloud-win-v7\n'), undefined, '-cloud'),
     ).toMatchObject({
       disposition: 'keep',
-      descriptor: { revision: 6, capabilities: ['windows-global-cli'] },
+      descriptor: { revision: 7, capabilities: ['windows-global-cli'] },
     });
     for (const [tag, prefix] of [
       ['', '# ok-mcp'],
@@ -391,9 +406,12 @@ describe('channel-tagged launcher markers', () => {
         { disposition: 'upgrade', descriptor: { revision: 5 } },
       );
       expect(classifyMcpLauncherEntry(windows(`${prefix}-win-v6\n`), undefined, tag)).toMatchObject(
+        { disposition: 'upgrade', descriptor: { revision: 6 } },
+      );
+      expect(classifyMcpLauncherEntry(windows(`${prefix}-win-v7\n`), undefined, tag)).toMatchObject(
         {
           disposition: 'keep',
-          descriptor: { revision: 6, capabilities: ['windows-global-cli'] },
+          descriptor: { revision: 7, capabilities: ['windows-global-cli'] },
         },
       );
     }
@@ -438,7 +456,7 @@ describe('the early OpenKnowledge Cloud launcher family', () => {
 describe('the unified launcher revisions', () => {
   const unix = (body: string) => ({ command: '/bin/sh', args: ['-l', '-c', body] });
   const windows = (body: string) => ({
-    command: 'powershell',
+    command: POWERSHELL,
     args: ['-NoProfile', '-NonInteractive', '-Command', body],
   });
 
@@ -482,6 +500,9 @@ describe('the unified launcher revisions', () => {
       disposition: 'upgrade',
     });
     expect(classifyMcpLauncherEntry(windows('# ok-mcp-win-v6\n'))).toMatchObject({
+      disposition: 'upgrade',
+    });
+    expect(classifyMcpLauncherEntry(windows('# ok-mcp-win-v7\n'))).toMatchObject({
       disposition: 'keep',
     });
   });
@@ -502,5 +523,139 @@ describe('the unified launcher revisions', () => {
       disposition: 'keep',
       descriptor: { knowledge: 'future' },
     });
+  });
+});
+
+describe('the Windows PowerShell a launcher names', () => {
+  const split = (command: string, body: string): unknown => ({
+    command,
+    args: ['-NoProfile', '-NonInteractive', '-Command', body],
+  });
+  const openCode = (command: string, body: string): unknown => ({
+    type: 'local',
+    enabled: true,
+    command: [command, '-NoProfile', '-NonInteractive', '-Command', body],
+  });
+
+  test.each([
+    ['split', split],
+    ['OpenCode', openCode],
+  ] as const)(
+    '%s keeps the current revision under the absolute path of this host in any letter case',
+    (_name, wrap) => {
+      for (const command of [POWERSHELL, POWERSHELL_UNDER_UPPERCASE_ROOT]) {
+        expect(
+          classifyMcpLauncherEntry(wrap(command, '# ok-mcp-win-v7\nexit 127')),
+          command,
+        ).toMatchObject({
+          kind: 'recognized',
+          disposition: 'keep',
+          descriptor: { family: 'windows-chain', revision: 7, knowledge: 'known' },
+        });
+      }
+      expect(
+        classifyMcpLauncherEntry(wrap('powershell', '# ok-mcp-win-v7\nexit 127')),
+      ).toMatchObject({
+        kind: 'recognized',
+        disposition: 'upgrade',
+        descriptor: { family: 'windows-chain', revision: 7, knowledge: 'known' },
+      });
+    },
+  );
+
+  test.each([
+    ['split', split],
+    ['OpenCode', openCode],
+  ] as const)(
+    '%s recognizes the sixth revision for upgrade by its bare or absolute name',
+    (_name, wrap) => {
+      for (const command of ['powershell', POWERSHELL]) {
+        expect(
+          classifyMcpLauncherEntry(wrap(command, '# ok-mcp-win-v6\nexit 127')),
+          command,
+        ).toMatchObject({
+          kind: 'recognized',
+          disposition: 'upgrade',
+          descriptor: { family: 'windows-chain', revision: 6, knowledge: 'known' },
+        });
+      }
+    },
+  );
+
+  test.each([
+    ['split', split],
+    ['OpenCode', openCode],
+  ] as const)(
+    '%s offers the current revision under another Windows folder for upgrade instead of keeping it',
+    (_name, wrap) => {
+      for (const command of [
+        'D:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe',
+        'e:\\winnt\\system32\\windowspowershell\\v1.0\\powershell.exe',
+      ]) {
+        expect(
+          classifyMcpLauncherEntry(wrap(command, '# ok-mcp-win-v7\nexit 127')),
+          command,
+        ).toMatchObject({
+          kind: 'recognized',
+          disposition: 'upgrade',
+          descriptor: { family: 'windows-chain', revision: 7, knowledge: 'known' },
+        });
+      }
+    },
+  );
+
+  test('follows SystemRoot to the path it keeps', () => {
+    vi.stubEnv('SystemRoot', 'D:\\WINNT');
+    const moved = 'D:\\WINNT\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
+    expect(classifyMcpLauncherEntry(split(moved, '# ok-mcp-win-v7\n'))).toMatchObject({
+      disposition: 'keep',
+    });
+    expect(classifyMcpLauncherEntry(split(POWERSHELL, '# ok-mcp-win-v7\n'))).toMatchObject({
+      kind: 'recognized',
+      disposition: 'upgrade',
+    });
+  });
+
+  test.each([
+    'powershell.exe',
+    'PowerShell',
+    'pwsh',
+    'C:\\evil\\powershell.exe',
+    'D:\\Tools\\powershell.exe',
+    '\\\\server\\share\\System32\\WindowsPowerShell\\v1.0\\powershell.exe',
+    'C:Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe',
+    'D:\\Windows\\..\\Evil\\System32\\WindowsPowerShell\\v1.0\\powershell.exe',
+    'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\pwsh.exe',
+    'C:\\Windows\\System32\\cmd.exe',
+    `${POWERSHELL} `,
+  ])('declines a launcher started by %j', (command) => {
+    for (const wrap of [split, openCode]) {
+      expect(classifyMcpLauncherEntry(wrap(command, '# ok-mcp-win-v7\nexit 127'))).toEqual({
+        kind: 'declined',
+        reason: 'foreign-command',
+      });
+    }
+  });
+
+  test('keeps the exact flags for the absolute path', () => {
+    expect(
+      classifyMcpLauncherEntry({
+        command: POWERSHELL,
+        args: ['-NonInteractive', '-NoProfile', '-Command', '# ok-mcp-win-v7\n'],
+      }),
+    ).toEqual({ kind: 'declined', reason: 'malformed-argv' });
+    expect(
+      classifyMcpLauncherEntry({
+        type: 'local',
+        command: [
+          POWERSHELL,
+          '-NoProfile',
+          '-NonInteractive',
+          '-Command',
+          '# ok-mcp-win-v7\n',
+          'x',
+        ],
+      }),
+    ).toEqual({ kind: 'declined', reason: 'malformed-argv' });
   });
 });

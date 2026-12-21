@@ -11,7 +11,7 @@ import {
 import {
   buildManagedServerEntry,
   CHAIN_V7,
-  CHAIN_WIN_V6,
+  CHAIN_WIN_V7,
   DEV_CHANNEL_LAUNCHER_REFUSAL,
   EDITOR_TARGETS,
   isEntryUpToDate,
@@ -28,7 +28,8 @@ CLI_ON_PATH="$(command -v openknowledge 2>/dev/null)" && ok_try "$CLI_ON_PATH"
 echo "OpenKnowledge: no installed OpenKnowledge can serve your brains. Install or update OpenKnowledge, then restart your editor" >&2
 exit 127`;
 
-const STABLE_WIN_CHAIN = `# ok-mcp-win-v6
+const STABLE_WIN_CHAIN = `# ok-mcp-win-v7
+if (-not (Test-Path Env:NoDefaultCurrentDirectoryInExePath)) { $env:NoDefaultCurrentDirectoryInExePath = 'openknowledge' }
 if ($env:PATHEXT -notmatch 'CMD') { $env:PATHEXT = '.COM;.EXE;.BAT;.CMD;' + $env:PATHEXT }
 if ($env:APPDATA) {
   $shim = Join-Path $env:APPDATA 'npm\\openknowledge.cmd'
@@ -49,8 +50,9 @@ CLI_ON_PATH="$(command -v openknowledge-beta 2>/dev/null)" && ok_try "$CLI_ON_PA
 echo "OpenKnowledge: no installed OpenKnowledge Beta can serve your brains. Install or update OpenKnowledge Beta, then restart your editor" >&2
 exit 127`;
 
-const BETA_WIN_CHAIN = `# ok-mcp-beta-win-v6
+const BETA_WIN_CHAIN = `# ok-mcp-beta-win-v7
 $env:OPENKNOWLEDGE_CHANNEL = 'beta'
+if (-not (Test-Path Env:NoDefaultCurrentDirectoryInExePath)) { $env:NoDefaultCurrentDirectoryInExePath = 'openknowledge' }
 if ($env:PATHEXT -notmatch 'CMD') { $env:PATHEXT = '.COM;.EXE;.BAT;.CMD;' + $env:PATHEXT }
 if ($env:APPDATA) {
   $shim = Join-Path $env:APPDATA 'npm\\openknowledge-beta.cmd'
@@ -66,6 +68,7 @@ describe('per-channel MCP registration', () => {
 
   beforeEach(() => {
     vi.stubEnv('OPENKNOWLEDGE_CHANNEL', 'stable');
+    vi.stubEnv('SystemRoot', 'C:\\Windows');
     home = mkdtempSync(join(tmpdir(), 'ok-channel-key-'));
   });
 
@@ -120,11 +123,12 @@ describe('per-channel MCP registration', () => {
 
   it('stable chains are pinned byte-for-byte to the shipped launcher', () => {
     expect(CHAIN_V7).toBe(STABLE_UNIX_CHAIN);
-    expect(CHAIN_WIN_V6).toBe(STABLE_WIN_CHAIN);
+    expect(CHAIN_WIN_V7).toBe(STABLE_WIN_CHAIN);
     const unix = buildManagedServerEntry({ mode: 'published', platformName: 'darwin' });
     const win = buildManagedServerEntry({ mode: 'published', platformName: 'win32' });
     expect((unix.args as string[])[2]).toBe(STABLE_UNIX_CHAIN);
     expect((win.args as string[])[3]).toBe(STABLE_WIN_CHAIN);
+    expect(win.command).toBe('C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe');
   });
 
   it('beta chains are pinned byte-for-byte so no launch target falls back to stable', () => {
@@ -161,7 +165,7 @@ describe('per-channel MCP registration', () => {
     expect(isOwnManagedEntry(betaEntry)).toBe(true);
     expect(isEntryUpToDate(stableEntry)).toBe(false);
     expect(isOwnManagedEntry(stableEntry)).toBe(false);
-    expect((betaWin.args as string[])[3]).toMatch(/^# ok-mcp-beta-win-v6\n/);
+    expect((betaWin.args as string[])[3]).toMatch(/^# ok-mcp-beta-win-v7\n/);
     expect((betaWin.args as string[])[3]).toContain('Get-Command openknowledge-beta.cmd');
     expect((betaWin.args as string[])[3].split('\n')[1]).toBe(
       "$env:OPENKNOWLEDGE_CHANNEL = 'beta'",
@@ -198,7 +202,7 @@ describe('per-channel MCP registration', () => {
 
     expect(stablePath).toBe(join('/p', '.pi', 'extensions', 'openknowledge.ts'));
     expect(betaPath).toBe(join('/p', '.pi', 'extensions', 'openknowledge-beta.ts'));
-    expect(betaSource.split('\n')[0]).toBe('// ok-pi-bridge-beta-v4');
+    expect(betaSource.split('\n')[0]).toBe('// ok-pi-bridge-beta-v5');
     expect(betaSource).toContain('# ok-mcp-beta-v7');
     expect(betaSource).toContain('const TOOL_PREFIX = "ok-beta_"');
     expect(stableSource).toContain('const TOOL_PREFIX = "ok_"');
@@ -208,7 +212,7 @@ describe('per-channel MCP registration', () => {
     expect(isPiExtensionSourceUpToDate(stableSource)).toBe(false);
 
     vi.stubEnv('OPENKNOWLEDGE_CHANNEL', 'stable');
-    expect(stableSource.split('\n')[0]).toBe('// ok-pi-bridge-v4');
+    expect(stableSource.split('\n')[0]).toBe('// ok-pi-bridge-v5');
     expect(isOwnPiExtensionSource(stableSource)).toBe(true);
     expect(isOwnPiExtensionSource(betaSource)).toBe(false);
     expect(isPiExtensionSourceUpToDate(betaSource)).toBe(false);

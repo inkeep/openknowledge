@@ -226,7 +226,7 @@ describe('a Beta Pi bridge', () => {
 
     expect(actionFor(report, 'pi/mcp/project/managed-file')?.action).toBe('written');
     expect(readFileSync(stablePath, 'utf-8')).toBe(stableBytes);
-    expect(readFileSync(betaPath, 'utf-8').split('\n')[0]).toBe('// ok-pi-bridge-beta-v4');
+    expect(readFileSync(betaPath, 'utf-8').split('\n')[0]).toBe('// ok-pi-bridge-beta-v5');
     expect(await stateOf('pi/mcp/project/managed-file')).toBe('satisfied');
   });
 });

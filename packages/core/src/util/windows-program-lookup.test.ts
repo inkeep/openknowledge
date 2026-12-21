@@ -8,6 +8,8 @@ import { describe, expect, test } from 'vitest';
 import {
   excludeWorkingDirectoryFromProgramLookup,
   isProgramLookupSwitch,
+  isWindowsPowerShellPath,
+  windowsPowerShellPath,
   withReceivedProgramLookup,
 } from './windows-program-lookup.ts';
 
@@ -131,3 +133,87 @@ test.skipIf(process.platform !== 'win32')(
     expect(await lookup('exclude')).toEqual({ error: 'ENOENT' });
   },
 );
+
+describe('windowsPowerShellPath', () => {
+  const UNDER_ROOT = '\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
+
+  test('joins Windows PowerShell 5.1 under SystemRoot with Windows separators and an uppercase drive', () => {
+    expect(windowsPowerShellPath({ SystemRoot: 'd:/WINNT/' })).toBe(`D:\\WINNT${UNDER_ROOT}`);
+    expect(windowsPowerShellPath({ SystemRoot: 'C:\\My Windows' })).toBe(
+      `C:\\My Windows${UNDER_ROOT}`,
+    );
+  });
+
+  test('reads SystemRoot and WINDIR in any spelling', () => {
+    expect(windowsPowerShellPath({ SYSTEMROOT: 'E:\\Win' })).toBe(`E:\\Win${UNDER_ROOT}`);
+    expect(windowsPowerShellPath({ windir: 'F:\\Win' })).toBe(`F:\\Win${UNDER_ROOT}`);
+  });
+
+  test('takes WINDIR when SystemRoot is not a drive-absolute folder', () => {
+    for (const SystemRoot of [
+      '',
+      'Windows',
+      '\\WINNT',
+      'C:Windows',
+      'C:\\',
+      '\\\\server\\share\\Windows',
+      '\\\\?\\C:\\Windows',
+      '\\\\.\\C:\\Windows',
+      'C:\\Windows\\..\\Temp',
+      'C:\\.\\Windows',
+      'C:\\Win:dows',
+      'C:\\Win\u0007dows',
+    ]) {
+      expect(windowsPowerShellPath({ SystemRoot, WINDIR: 'D:\\Windows' }), SystemRoot).toBe(
+        `D:\\Windows${UNDER_ROOT}`,
+      );
+    }
+  });
+
+  test('falls back to C:\\Windows when neither SystemRoot nor WINDIR is usable', () => {
+    expect(windowsPowerShellPath({})).toBe(`C:\\Windows${UNDER_ROOT}`);
+    expect(windowsPowerShellPath({ SystemRoot: '\\WINNT', WINDIR: 'Windows' })).toBe(
+      `C:\\Windows${UNDER_ROOT}`,
+    );
+  });
+});
+
+describe('isWindowsPowerShellPath', () => {
+  const UNDER_ROOT = '\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
+
+  test('accepts the path windowsPowerShellPath names under any usable Windows folder, in any letter case', () => {
+    for (const SystemRoot of [
+      'C:\\Windows',
+      'D:\\Windows',
+      'd:/WINNT/',
+      'E:\\My Windows\\Nested',
+    ]) {
+      const path = windowsPowerShellPath({ SystemRoot });
+      for (const spelling of [path, path.toLowerCase(), path.toUpperCase()]) {
+        expect(isWindowsPowerShellPath(spelling), spelling).toBe(true);
+      }
+    }
+  });
+
+  test.each([
+    'powershell',
+    'powershell.exe',
+    'D:\\Tools\\powershell.exe',
+    `\\\\server\\share${UNDER_ROOT}`,
+    `\\\\?\\C:\\Windows${UNDER_ROOT}`,
+    `\\\\.\\C:\\Windows${UNDER_ROOT}`,
+    `C:Windows${UNDER_ROOT}`,
+    `C:${UNDER_ROOT}`,
+    `C:\\${UNDER_ROOT}`,
+    `D:\\Windows\\..\\Evil${UNDER_ROOT}`,
+    `D:\\.\\Windows${UNDER_ROOT}`,
+    `D:\\Win:dows${UNDER_ROOT}`,
+    `D:\\Windows\\${UNDER_ROOT}`,
+    'D:/Windows/System32/WindowsPowerShell/v1.0/powershell.exe',
+    `D:\\Windows${UNDER_ROOT} `,
+    'D:\\Windows\\System32\\WindowsPowerShell\\v1.0\\pwsh.exe',
+    'D:\\Windows\\System32\\cmd.exe',
+  ])('rejects %j', (command) => {
+    expect(isWindowsPowerShellPath(command)).toBe(false);
+  });
+});
