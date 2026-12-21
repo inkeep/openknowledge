@@ -9,18 +9,29 @@ import { pageIdleMs, resumeAfterUnlock, subscribeToPollingResume } from './input
 
 export { subscribeToPollingResume };
 
+const FRESH_READ_MS = 10_000;
+
 function isActivityPoll(interval: unknown): interval is (query: Query) => number | false {
   return typeof interval === 'function' && 'resumeOnActivity' in interval;
 }
 
+function updatePollTimers(client: QueryClient): void {
+  for (const query of client.getQueryCache().getAll()) {
+    for (const observer of query.observers) {
+      if (isActivityPoll(observer.options.refetchInterval)) observer.setOptions(observer.options);
+    }
+  }
+}
+
+function readWithin({ state }: Query, ms: number): boolean {
+  const age = Date.now() - state.dataUpdatedAt;
+  return state.status === 'success' && !state.isInvalidated && age >= 0 && age < ms;
+}
+
 export function watchScreenLock(client: QueryClient) {
   return window.okDesktop?.screenLock?.onChange((locked) => {
-    if (!locked) return resumeAfterUnlock();
-    for (const query of client.getQueryCache().getAll()) {
-      for (const observer of query.observers) {
-        if (isActivityPoll(observer.options.refetchInterval)) observer.setOptions(observer.options);
-      }
-    }
+    if (locked) updatePollTimers(client);
+    else resumeAfterUnlock();
   });
 }
 
@@ -64,17 +75,19 @@ export function pollWhileActive<Q>(
 }
 
 export function resumePollingQueries(client: QueryClient): void {
+  updatePollTimers(client);
   void client.refetchQueries(
     {
       type: 'active',
       predicate: (query) =>
         query.observers.some((observer) => {
           const interval = observer.options.refetchInterval;
-          return (
-            isActivityPoll(interval) &&
-            observer.getCurrentResult().isEnabled &&
-            interval(query) !== false
-          );
+          if (!isActivityPoll(interval) || !observer.getCurrentResult().isEnabled) return false;
+          const delay = interval(query);
+          if (delay === false) return false;
+          const { refetchOnWindowFocus: onReturn } = observer.options;
+          const always = (typeof onReturn === 'function' ? onReturn(query) : onReturn) === 'always';
+          return always || !readWithin(query, Math.min(delay, FRESH_READ_MS));
         }),
     },
     { cancelRefetch: false },

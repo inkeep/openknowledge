@@ -5,19 +5,37 @@ import { browserReleaseCadence } from './cloud-release-watch';
 import { queryClient } from './data/query-client';
 import { DEVICE_ROOT } from './data/query-roots';
 import { documentVersionsOptions } from './document-versions-client';
-import { resetPageActivity } from './input-modality';
+import { resetPageActivity, resumeAfterUnlock } from './input-modality';
 import { pollWhileActive } from './page-polling';
 
 const MINUTE = 60_000;
 const input = () => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Shift' }));
 
+let visibility: DocumentVisibilityState;
+function show(state: DocumentVisibilityState): void {
+  visibility = state;
+  document.dispatchEvent(new Event('visibilitychange', { bubbles: true }));
+}
+
+function watchPoll(intervalMs: number, read: () => Promise<unknown>): void {
+  const observer = new QueryObserver(queryClient, {
+    queryKey: ['poll', intervalMs],
+    queryFn: read,
+    refetchInterval: pollWhileActive(intervalMs),
+  });
+  onTestFinished(observer.subscribe(() => {}));
+}
+
 beforeEach(() => {
   vi.useFakeTimers();
+  visibility = 'visible';
+  vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => visibility);
   resetPageActivity();
 });
 
 afterEach(() => {
   queryClient.clear();
+  vi.restoreAllMocks();
   vi.useRealTimers();
   resetPageActivity();
 });
@@ -66,4 +84,65 @@ test('mirror search and history wait past the cutoff and only active polls resum
   expect(search).toHaveBeenCalledTimes(2);
   expect(history).toHaveBeenCalledTimes(2);
   expect(finished).toHaveBeenCalledTimes(1);
+});
+
+test('quick tab switches reuse a fresh read and keep its next check on time', async () => {
+  const read = vi.fn(async () => 'read');
+  watchPoll(MINUTE, read);
+  await vi.advanceTimersByTimeAsync(0);
+  for (let flip = 0; flip < 5; flip += 1) {
+    show('hidden');
+    await vi.advanceTimersByTimeAsync(1_000);
+    show('visible');
+    await vi.advanceTimersByTimeAsync(0);
+  }
+  expect(read).toHaveBeenCalledTimes(1);
+  await vi.advanceTimersByTimeAsync(MINUTE - 5_000);
+  expect(read).toHaveBeenCalledTimes(2);
+});
+
+test('a read that lands while the page is hidden still schedules the next check on a quick return', async () => {
+  const answer = Promise.withResolvers<string>();
+  const read = vi.fn(() => answer.promise);
+  watchPoll(MINUTE, read);
+  await vi.advanceTimersByTimeAsync(0);
+  show('hidden');
+  answer.resolve('read');
+  await vi.advanceTimersByTimeAsync(3_000);
+  show('visible');
+  await vi.advanceTimersByTimeAsync(0);
+  expect(read).toHaveBeenCalledTimes(1);
+  await vi.advanceTimersByTimeAsync(MINUTE);
+  expect(read).toHaveBeenCalledTimes(2);
+});
+
+test('a quick return rereads at once when a short poll is overdue', async () => {
+  const read = vi.fn(async () => 'read');
+  watchPoll(2_000, read);
+  await vi.advanceTimersByTimeAsync(0);
+  show('hidden');
+  await vi.advanceTimersByTimeAsync(5_000);
+  expect(read).toHaveBeenCalledTimes(1);
+  show('visible');
+  await vi.advanceTimersByTimeAsync(0);
+  expect(read).toHaveBeenCalledTimes(2);
+});
+
+test('an unlock reuses a fresh read but rereads one that was signalled or has grown old', async () => {
+  const quiet = vi.fn(async () => 'quiet');
+  const signalled = vi.fn(async () => 'signalled');
+  watchPoll(MINUTE, quiet);
+  watchPoll(2 * MINUTE, signalled);
+  await vi.advanceTimersByTimeAsync(0);
+  void queryClient.invalidateQueries({ queryKey: ['poll', 2 * MINUTE], refetchType: 'none' });
+  await vi.advanceTimersByTimeAsync(1_000);
+  resumeAfterUnlock();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(quiet).toHaveBeenCalledTimes(1);
+  expect(signalled).toHaveBeenCalledTimes(2);
+  await vi.advanceTimersByTimeAsync(9_000);
+  resumeAfterUnlock();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(quiet).toHaveBeenCalledTimes(2);
+  expect(signalled).toHaveBeenCalledTimes(2);
 });

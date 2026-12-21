@@ -124,6 +124,26 @@ test('an idle shell stops reading account settings and applies changes on the fi
   expect(sent(fake, 'me.settings.get')).toBe(paused + 1);
 });
 
+test('input after idle rereads account settings at once when the last read fell back to the saved copy', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
+  const { fake } = mountReader(queryClient);
+  const theme = page.getByTestId('theme');
+  await expect.element(theme).toHaveAttribute('data-state', 'current');
+  await act(() => vi.advanceTimersByTimeAsync(6 * 60_000));
+  await vi.waitFor(() => expect(queryClient.isFetching()).toBe(0));
+  const before = sent(fake, 'me.settings.get');
+  fake.failNext('me.settings.get', { answer: 'none', applied: false });
+  for (let waited = 0; waited < 6 * 60_000; waited += 5_000) {
+    if (sent(fake, 'me.settings.get') > before) break;
+    await act(() => vi.advanceTimersByTimeAsync(5_000));
+  }
+  await expect.element(theme).toHaveAttribute('data-state', 'last-known');
+  expect(sent(fake, 'me.settings.get')).toBe(before + 1);
+  fireEvent.keyDown(document, { key: 'Shift' });
+  await expect.element(theme).toHaveAttribute('data-state', 'current');
+  expect(sent(fake, 'me.settings.get')).toBe(before + 2);
+});
+
 test('the personal read pauses its poll while hidden and resumes when visible', async () => {
   vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
   const { fake } = mountReader();
