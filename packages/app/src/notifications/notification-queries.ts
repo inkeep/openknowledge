@@ -1,3 +1,4 @@
+import { notificationPollInterval } from '@inkeep/openknowledge-core/notifications-api';
 import {
   classifyPublicApiError,
   isPublicApiRouteNotFound,
@@ -24,6 +25,7 @@ import { tabSessionId } from '@/editor/tab-identity';
 import { accountQueryPrefix } from '@/lib/data/query-client';
 import { retryTransientOnceWhileOnline } from '@/lib/data/resource-error';
 import { subscribeToDocumentsChanged } from '@/lib/documents-events';
+import { pageIdleMs, subscribeToPageActivity } from '@/lib/input-modality';
 import { type InboxEntry, inboxEntries } from './inbox-entries';
 import { reportMarkReadFailure } from './inbox-list';
 import {
@@ -38,7 +40,7 @@ import type {
   NotificationsApi,
 } from './notifications-client';
 
-const NOTIFICATIONS_MAX_AGE_MS = 60_000;
+const ACTIVE_POLL_MS = 60_000;
 export const NOTIFICATIONS_READ_CHANNEL = 'ok-notifications-read-v2';
 
 const INBOX_PAGE_SIZE = 50;
@@ -68,6 +70,7 @@ export function notificationKeys(accountId: string) {
   const all = [accountQueryPrefix(accountId), 'notifications'] as const;
   return {
     all,
+    arrivals: [accountQueryPrefix(accountId), 'new-notifications'] as const,
     unreadCount: (workspaceId: string | null) => [...all, 'unread-count', workspaceId] as const,
     unreadCountsEverywhere: [...all, 'unread-counts'] as const,
     unreadCounts: (workspaceId: string | null) => [...all, 'unread-counts', workspaceId] as const,
@@ -124,7 +127,7 @@ export function unreadCountOptions(source: NotificationsSource | null, workspace
     enabled: source !== null,
     networkMode: 'offlineFirst',
     retry: retryTransientOnceWhileOnline,
-    refetchInterval: NOTIFICATIONS_MAX_AGE_MS,
+    refetchInterval: notificationRefetchInterval,
     meta: { diagnostic: 'notification count' },
   });
 }
@@ -147,7 +150,7 @@ export function unreadCountsOptions(source: NotificationsSource, workspaceId: st
     },
     networkMode: 'offlineFirst',
     retry: retryTransientOnceWhileOnline,
-    refetchInterval: NOTIFICATIONS_MAX_AGE_MS,
+    refetchInterval: notificationRefetchInterval,
     meta: { diagnostic: 'notification counts' },
   });
 }
@@ -757,13 +760,30 @@ export function markNotificationsRead(
     );
 }
 
-export function useNotificationsLive(source: NotificationsSource | null): void {
+export function notificationRefetchInterval() {
+  return notificationPollInterval(pageIdleMs(), ACTIVE_POLL_MS);
+}
+
+export function useNotificationsLive(accountId: string | null): void {
   const queryClient = useQueryClient();
-  const accountId = source?.accountId ?? null;
   useEffect(() => {
     if (accountId === null) return;
     const keys = notificationKeys(accountId);
-    const refresh = () => void queryClient.invalidateQueries({ queryKey: keys.all });
+    const refresh = () => {
+      const deferred =
+        document.visibilityState === 'hidden' || notificationRefetchInterval() === false;
+      if (deferred) void queryClient.cancelQueries({ queryKey: keys.all });
+      void queryClient.invalidateQueries({
+        queryKey: keys.all,
+        refetchType: deferred ? 'none' : 'active',
+      });
+    };
+    const stopActivity = subscribeToPageActivity((idleMs) => {
+      if (notificationPollInterval(idleMs, ACTIVE_POLL_MS) === ACTIVE_POLL_MS) return;
+      for (const queryKey of [keys.all, keys.arrivals]) {
+        void queryClient.refetchQueries({ queryKey, type: 'active' }, { cancelRefetch: false });
+      }
+    });
     const stopDocuments = subscribeToDocumentsChanged((channels) => {
       if (channels.includes('notifications')) refresh();
     });
@@ -785,6 +805,7 @@ export function useNotificationsLive(source: NotificationsSource | null): void {
       };
     return () => {
       stopDocuments();
+      stopActivity();
       channel?.close();
     };
   }, [queryClient, accountId]);

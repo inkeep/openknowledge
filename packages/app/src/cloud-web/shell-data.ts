@@ -68,10 +68,12 @@ import {
 import { httpDateMs } from '@/lib/time';
 import {
   type NotificationsSource,
+  notificationKeys,
+  notificationRefetchInterval,
   unreadCountOptions,
   unreadCountsOptions,
 } from '@/notifications/notification-queries';
-import { NEW_NOTIFICATIONS_POLL_MS, type ShellArrivalsRead } from './new-notifications';
+import type { ShellArrivalsRead } from './new-notifications';
 import { shellBrains } from './shell-lists';
 import { isLocalBrainPath } from './this-computer-paths';
 import { settingUpPoll, settingUpPollInterval } from './workspace-home-state';
@@ -631,12 +633,12 @@ export function shellQueries(accountId: string) {
     unreadCounts: (workspaceId: string | null) =>
       unreadCountsOptions(shellNotificationsSource(accountId), workspaceId),
     newNotifications: () => {
-      const queryKey = [accountQueryPrefix(accountId), 'new-notifications'] as const;
+      const queryKey = notificationKeys(accountId).arrivals;
       return queryOptions({
         queryKey,
         networkMode: 'offlineFirst',
         retry: retryTransientOnceWhileOnline,
-        refetchInterval: NEW_NOTIFICATIONS_POLL_MS,
+        refetchInterval: notificationRefetchInterval,
         queryFn: ({ signal }) =>
           watchingAccountSession({
             next: () =>

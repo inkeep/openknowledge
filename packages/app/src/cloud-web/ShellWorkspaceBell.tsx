@@ -40,9 +40,7 @@ interface ShellBell {
   readonly unreadNotifications: number | null;
 }
 
-export function useShellBell(): ShellBell | null {
-  const account = useSignedInAccount();
-  const accountId = account.data?.id ?? null;
+export function useShellBell(accountId: string | null): ShellBell | null {
   const { queries, workspace, openBrain } = useShellWorkspace(accountId);
   const inWorkspace = workspace !== undefined;
   const counted = useQueries({
@@ -69,7 +67,7 @@ export function useShellBell(): ShellBell | null {
 }
 
 export function ShellWorkspaceBell() {
-  const bell = useShellBell();
+  const bell = useShellBell(useSignedInAccount().data?.id ?? null);
   if (bell === null) return null;
   return <WorkspaceBell key={bell.workspace.workspaceId} bell={bell} />;
 }

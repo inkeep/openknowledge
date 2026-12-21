@@ -413,6 +413,7 @@ interface RigState {
   accessToken: string;
   accountId: string | undefined;
   focused: string | null;
+  systemIdleMs: number | 'locked';
   random: number;
 }
 
@@ -447,6 +448,7 @@ function rig(
     accessToken: SAM_TOKEN,
     accountId: SAM_ACCOUNT,
     focused: null,
+    systemIdleMs: 0,
     random: 0.5,
   };
   const tokenRequests: Array<{ readonly origin: string; readonly interactive: boolean }> = [];
@@ -486,6 +488,7 @@ function rig(
     notifications,
     badge: { setUnread: (count) => badge.push(count) },
     focusedBrain: () => state.focused,
+    systemIdleMs: () => state.systemIdleMs,
     brainName: (brainUrl) => brainNames[brainUrl] ?? null,
     now: () => clock.now,
     random: () => state.random,
@@ -890,6 +893,53 @@ describe('polling cadence', () => {
     r.state.random = 0.5;
     await r.fire();
     expect(r.pending()).toEqual([45_000]);
+  });
+
+  test('polling slows after five idle minutes, stops after thirty and resumes on system activity', async () => {
+    const r = rig();
+    r.state.random = 0;
+    await started(r);
+
+    r.state.systemIdleMs = 5 * MINUTE;
+    for (let tick = 0; tick < 9; tick++) await r.fire();
+    expect(r.tokenRequests).toHaveLength(1);
+    r.state.systemIdleMs = 30 * MINUTE - 1;
+    await r.fire();
+    expect(r.server.listRequests).toHaveLength(2);
+
+    r.state.systemIdleMs = 30 * MINUTE;
+    r.clock.now += 8 * 60 * MINUTE;
+    await r.fire();
+    expect(r.tokenRequests).toHaveLength(2);
+
+    r.state.systemIdleMs = 0;
+    r.server.record(comment('m-1', { at: r.clock.now }));
+    await r.fire();
+    expect(r.server.listRequests).toHaveLength(3);
+    expect(r.banners()).toHaveLength(1);
+    expect(r.badge).toEqual([0, 0, 1]);
+  });
+
+  test('a locked screen skips even a wake refresh until unlock', async () => {
+    const r = rig();
+    r.state.systemIdleMs = 'locked';
+    const poll = await started(r);
+    await r.fire();
+    await poll.pollNow();
+    expect(r.tokenRequests).toEqual([]);
+
+    r.state.systemIdleMs = 0;
+    await poll.pollNow();
+    expect(r.server.listRequests).toHaveLength(1);
+    expect(r.pending()).toHaveLength(1);
+  });
+
+  test('setting the clock back does not stall the next active poll', async () => {
+    const r = rig();
+    await started(r);
+    r.clock.now -= 60 * MINUTE;
+    await r.fire();
+    expect(r.server.listRequests).toHaveLength(2);
   });
 
   test('a failed poll keeps its mark, so the next poll still raises the banner', async () => {

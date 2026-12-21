@@ -8,7 +8,6 @@ import { compareTimes, msSince } from '@/lib/time';
 import { type InboxEntry, inboxEntries } from '@/notifications/inbox-entries';
 import type { NotificationItem } from '@/notifications/notifications-client';
 
-export const NEW_NOTIFICATIONS_POLL_MS = 60_000;
 const NEW_NOTIFICATION_MAX_AGE_MS = 10 * 60_000;
 
 export interface ShellArrivalsRead extends ArrivalsRead<NotificationItem> {
@@ -47,7 +46,7 @@ export function membershipRefreshFor(
   read: ShellArrivalsRead,
   workspaceId: string,
 ): MembershipRefresh {
-  return fresh(read).some(
+  return read.items.some(
     (item) => item.eventName === 'membership_added' && item.workspaceId !== workspaceId,
   )
     ? { kind: 'workspaces' }

@@ -2123,4 +2123,34 @@ describe('keeping the bell current', () => {
     await settleRequests();
     expect(api.countRequests.length).toBe(2);
   });
+
+  test('a hidden window defers a notification signal even when an earlier inbox read finishes', async () => {
+    api.items = unreadNotifications(1);
+    const popover = await openBell();
+    await entryRows();
+    await screen.findByRole('button', { name: 'Inbox (1 unread)' });
+    const earlier = heldResponse();
+    api.holdList = earlier.hold;
+    void queryClient.refetchQueries({ queryKey: notificationKeys('account-sam').lists });
+    await waitFor(() => expect(api.listRequests).toHaveLength(2));
+
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    onTestFinished(() => visibility.mockRestore());
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange', { bubbles: true }));
+      emitDocumentsChanged(['notifications']);
+    });
+    earlier.release();
+    await settleRequests();
+    expect(api.countRequests).toHaveLength(1);
+    expect(api.listRequests).toHaveLength(2);
+
+    api.items.push(...unreadNotifications(2));
+    visibility.mockRestore();
+    act(() => returnToWindow());
+    await screen.findByRole('button', { name: 'Inbox (3 unread)' });
+    await waitFor(() => expect(within(popover).getAllByRole('listitem')).toHaveLength(2));
+    expect(api.countRequests).toHaveLength(2);
+    expect(api.listRequests).toHaveLength(3);
+  });
 });

@@ -2564,6 +2564,10 @@ function startHostedNotificationPoll(frontDoor: FrontDoorAuth): void {
     }),
     notifications: ensureDesktopNotifications(),
     badge: ensureAppBadge(),
+    systemIdleMs: () =>
+      powerMonitor.getSystemIdleState(1) === 'locked'
+        ? 'locked'
+        : powerMonitor.getSystemIdleTime() * 1_000,
     focusedBrain: () => {
       const focused = BrowserWindow.getFocusedWindow();
       if (focused === null) return null;
@@ -2579,6 +2583,7 @@ function startHostedNotificationPoll(frontDoor: FrontDoorAuth): void {
   });
   if (poll === null) return;
   powerMonitor.on('resume', () => void poll.pollNow());
+  powerMonitor.on('unlock-screen', () => void poll.pollNow());
   app.once('will-quit', () => poll.stop());
   void poll.start();
 }

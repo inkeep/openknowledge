@@ -383,7 +383,7 @@ async function showWorkspaceList(watched: Awaited<ReturnType<typeof watchWorkspa
   await readShellQuery(watched.queries.workspaces());
 }
 
-test('being added to another workspace refreshes the workspace list on the next poll, with nothing toasted here', async () => {
+test('being added to another workspace refreshes the workspace list even after the toast window', async () => {
   const watched = await watchWorkspace();
   await showWorkspaceList(watched);
   const listedAliases = () =>
@@ -403,6 +403,7 @@ test('being added to another workspace refreshes the workspace list on the next 
   await watched.poll(
     notification({
       id: 'added-to-globex',
+      at: Date.now() - 11 * MINUTE,
       workspaceId: 'wsp_01jcx3r7m8e9fq2v5w6yz0gbex',
       brainId: null,
       subject: { kind: 'workspace', id: 'wsp_01jcx3r7m8e9fq2v5w6yz0gbex' },

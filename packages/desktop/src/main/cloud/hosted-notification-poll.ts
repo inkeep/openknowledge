@@ -7,6 +7,7 @@ import {
   type InboxNotificationEventName,
   type NotificationSubject,
   notificationInboxPath,
+  notificationPollInterval,
   workspacePathById,
   workspaceSettingsPathById,
 } from '@inkeep/openknowledge-core/notifications-api';
@@ -64,6 +65,7 @@ export interface HostedNotificationPollDeps {
   readonly notifications: Pick<DesktopNotifications, 'show'>;
   readonly badge: { setUnread(count: number): void };
   readonly focusedBrain: () => string | null;
+  readonly systemIdleMs: () => number | 'locked';
   readonly brainName: (brainUrl: string) => string | null;
   readonly now: () => number;
   readonly random: () => number;
@@ -123,6 +125,7 @@ export function createHostedNotificationPoll(
   let timer: unknown = null;
   let running: Promise<void> = Promise.resolve();
   let reported: HostedNotificationPollOutcome['kind'] | null = null;
+  let lastPollAt: number | undefined;
 
   const warn = (stage: PollStage, error: unknown): void => {
     deps.log.warn(
@@ -326,6 +329,16 @@ export function createHostedNotificationPoll(
     reported = outcome.kind;
   };
 
+  const pollIfDue = async (): Promise<void> => {
+    const idleMs = deps.systemIdleMs();
+    const interval = idleMs === 'locked' ? false : notificationPollInterval(idleMs, 0);
+    if (interval === false) return;
+    const now = deps.now();
+    if (lastPollAt !== undefined && now >= lastPollAt && now - lastPollAt < interval) return;
+    lastPollAt = now;
+    settle(await pollOnce());
+  };
+
   const dispatch = (event: HostedNotificationPollEvent): Promise<void> => {
     const step = stepHostedNotificationPoll(state, event);
     state = step.next;
@@ -345,9 +358,7 @@ export function createHostedNotificationPoll(
           break;
         }
         case 'start-round':
-          running = pollOnce()
-            .then(settle)
-            .finally(() => void dispatch('round-ended'));
+          running = pollIfDue().finally(() => void dispatch('round-ended'));
           break;
         default:
           effect satisfies never;

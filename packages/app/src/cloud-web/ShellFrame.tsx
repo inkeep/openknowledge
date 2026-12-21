@@ -64,7 +64,7 @@ import { ShellSidebarLoadingFooter, ShellSidebarNav } from './ShellSidebarNav';
 import { ShellSwitchStatus, SwitchUploadsPrompt, UploadsStoppedToast } from './ShellSwitchFeedback';
 import { ShellTopBar, ShellTopBarActions } from './ShellTopBar';
 import { ShellActionsHoldContext, useShellBell } from './ShellWorkspaceBell';
-import { shellNotificationsSource } from './shell-data';
+import { useSignedInAccount } from './shell-data';
 import { useShellPaletteBrainSwitch } from './shell-palette-brains';
 import type { ShellPlace } from './shell-place-state';
 import { setShellSidebarSavedOpen, useShellSidebarSavedOpen } from './shell-sidebar-preference';
@@ -263,8 +263,9 @@ function ShellLayout({ desktopWindow }: { desktopWindow: boolean }) {
   const [actionHolds, setActionHolds] = useState(0);
   const [actionsInPage, setActionsInPage] = useState(false);
   if (actionHolds === 0 && actionsInPage !== actionClaims > 0) setActionsInPage(actionClaims > 0);
-  const bell = useShellBell();
-  useNotificationsLive(bell === null ? null : shellNotificationsSource(bell.accountId));
+  const accountId = useSignedInAccount().data?.id;
+  const bell = useShellBell(accountId ?? null);
+  useNotificationsLive(accountId ?? null);
   const [claimActions] = useState(() => () => {
     setActionClaims((claims) => claims + 1);
     return () => setActionClaims((claims) => claims - 1);
@@ -316,7 +317,7 @@ function ShellLayout({ desktopWindow }: { desktopWindow: boolean }) {
     joinAction: actionsInPage && joinOffered ? <ShellJoinWorkspaceButton /> : null,
     actions: actionsInPage ? <ShellTopBarActions /> : null,
     actionsUnread: bell?.unread ?? 0,
-    liveInboxAccountId: bell?.accountId,
+    liveInboxAccountId: accountId,
     claimActions,
   };
 
