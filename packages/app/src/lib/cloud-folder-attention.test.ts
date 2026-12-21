@@ -5,8 +5,10 @@ import type {
 import { beforeAll, describe, expect, test } from 'vitest';
 import {
   attentionSummary,
+  errorRowText,
   folderNoticeWaiting,
   infoRowCopy,
+  listedNotices,
   unseenNoticeCount,
   withoutDismissed,
 } from './cloud-folder-attention';
@@ -61,6 +63,100 @@ describe('whether a notice waits for the person', () => {
     expect(folderNoticeWaiting(linked([row({ kind: 'error', reason: null, unseen: true })]))).toBe(
       true,
     );
+  });
+
+  test('a full list of newer notices still shows the last sign-in error when opened', () => {
+    const newer = Array.from({ length: 20 }, (_, i) => row({ id: String(i) }));
+    const auth = row({ kind: 'error', reason: 'auth', path: '', unseen: true });
+    expect(folderNoticeWaiting(linked([...newer, auth]))).toBe(true);
+    const read = linked([...newer, { ...auth, unseen: false }]);
+    expect(folderNoticeWaiting(read)).toBe(false);
+    expect(listedNotices(read).at(-1)?.reason).toBe('auth');
+  });
+
+  test('a past sign-in error cannot hide the only unread file notice', () => {
+    const newer = Array.from({ length: 19 }, (_, i) => row({ id: String(i) }));
+    const unread = row({ id: 'file', unseen: true });
+    const auth = row({ kind: 'error', reason: 'auth', path: '' });
+    expect(folderNoticeWaiting(linked([...newer, unread, auth]))).toBe(true);
+    const visited = linked([...newer, { ...unread, unseen: false }, auth]);
+    expect(listedNotices(visited).map((entry) => entry.id)).toContain('file');
+  });
+
+  test('opening settings keeps every notice that prompted the visit listed', () => {
+    const unread = Array.from({ length: 20 }, (_, i) => row({ id: String(i), unseen: true }));
+    const auth = row({ id: 'auth', kind: 'error', reason: 'auth', path: '' });
+    const before = listedNotices(linked([...unread, auth])).map((entry) => entry.id);
+    const read = unread.map((entry) => ({ ...entry, unseen: false }));
+    const after = listedNotices(linked([...read, auth])).map((entry) => entry.id);
+    expect(after).toEqual(expect.arrayContaining(before));
+  });
+
+  test('a new sign-in error keeps the dot when an older one was already read', () => {
+    const newer = Array.from({ length: 20 }, (_, i) => row({ id: String(i) }));
+    const latest = row({ id: 'latest', kind: 'error', reason: 'auth', path: '', unseen: true });
+    const older = row({ id: 'older', kind: 'error', reason: 'auth', path: '' });
+    const state = linked([...newer, latest, older]);
+    expect(folderNoticeWaiting(state)).toBe(true);
+    expect(listedNotices(state).map((entry) => entry.id)).toContain('latest');
+  });
+
+  test('a sign-in error stays listed while a review hold leads the folder status', () => {
+    const auth = row({ id: 'auth', kind: 'error', reason: 'auth', path: '', unseen: true });
+    const state: CloudFolderState = {
+      ...linked([auth]),
+      phase: 'paused',
+      pauseReason: 'auth',
+      safety: {
+        bindingId: 'binding-1',
+        generation: 1,
+        phase: 'paused',
+        holds: [{ kind: 'bulk-review-required', since: 1, detail: { cause: 'bulk-change' } }],
+        rescanRequired: false,
+      },
+    };
+    expect(listedNotices(state).map((entry) => entry.id)).toEqual(['auth']);
+    expect(unseenNoticeCount(state)).toBe(1);
+    expect(errorRowText(auth, state.pauseReason)).toBe('Sign in to continue');
+  });
+
+  test('a sign-in error from a pause that has ended says it paused sync', () => {
+    const auth = row({ id: 'auth', kind: 'error', reason: 'auth', path: '', unseen: true });
+    expect(errorRowText(auth, null)).toBe('A sign-in problem paused folder sync');
+  });
+
+  test('a sign-in error the paused status already states is not listed twice', () => {
+    const auth = row({ id: 'auth', kind: 'error', reason: 'auth', path: '', unseen: true });
+    const state: CloudFolderState = { ...linked([auth]), phase: 'paused', pauseReason: 'auth' };
+    expect(listedNotices(state)).toEqual([]);
+  });
+
+  test('a sign-in error asks to sign in while a review hold leads a signed-out pause', () => {
+    const auth = row({ id: 'auth', kind: 'error', reason: 'auth', path: '', unseen: true });
+    const state: CloudFolderState = {
+      ...linked([auth]),
+      phase: 'paused',
+      pauseReason: 'signed-out',
+      safety: {
+        bindingId: 'binding-1',
+        generation: 1,
+        phase: 'paused',
+        holds: [{ kind: 'bulk-review-required', since: 1, detail: { cause: 'bulk-change' } }],
+        rescanRequired: false,
+      },
+    };
+    expect(listedNotices(state).map((entry) => entry.id)).toEqual(['auth']);
+    expect(errorRowText(auth, state.pauseReason)).toBe('Sign in to continue');
+  });
+
+  test('a sign-in error the signed-out status already states is not listed twice', () => {
+    const auth = row({ id: 'auth', kind: 'error', reason: 'auth', path: '', unseen: true });
+    const state: CloudFolderState = {
+      ...linked([auth]),
+      phase: 'paused',
+      pauseReason: 'signed-out',
+    };
+    expect(listedNotices(state)).toEqual([]);
   });
 
   test.each(['reached-cloud', 'downloaded', 'syncing', 'created-locally', 'stuck'] as const)(

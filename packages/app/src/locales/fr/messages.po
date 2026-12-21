@@ -2082,6 +2082,9 @@ msgstr "Un siège est ajouté lorsqu’une personne accepte une invitation ou re
 msgid "A sign-in is still in progress. Try again once it finishes."
 msgstr "Une connexion est toujours en cours. Réessayez une fois qu’elle est terminée."
 
+msgid "A sign-in problem paused folder sync"
+msgstr "Un problème de connexion a suspendu la synchronisation du dossier"
+
 msgid "A simple bulleted list."
 msgstr "Une simple liste à puces."
 

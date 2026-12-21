@@ -2831,13 +2831,18 @@ describe('state folding', () => {
 });
 
 describe('pause and failure folding', () => {
-  test('an auth-error event pauses on auth', async () => {
+  test('an auth-error event pauses sync and leaves an unseen error', async () => {
     const h = makeHarness();
     const host = await bindAndSettle(h);
 
     host.send({ type: 'event', event: { kind: 'auth-error', message: 'token rejected' } });
 
-    expect(h.manager.getState(URL_A)).toMatchObject({ phase: 'paused', pauseReason: 'auth' });
+    expect(h.manager.getState(URL_A)).toMatchObject({
+      phase: 'paused',
+      pauseReason: 'auth',
+      unseen: 1,
+      activity: [{ kind: 'error', reason: 'auth', detail: 'token rejected', unseen: true }],
+    });
   });
 
   test('a rejected credential stops the host, pauses on auth and asks for the credential to be checked once', async () => {
@@ -2849,11 +2854,15 @@ describe('pause and failure folding', () => {
 
     await vi.waitFor(() => expect(h.rejectedCredentials).toEqual([URL_A]));
     expect(host.received).toContainEqual({ type: 'shutdown' });
-    expect(h.manager.getState(URL_A)).toMatchObject({ phase: 'paused', pauseReason: 'auth' });
+    expect(h.manager.getState(URL_A)).toMatchObject({
+      phase: 'paused',
+      pauseReason: 'auth',
+      unseen: 1,
+    });
     expect(h.hosts).toHaveLength(1);
   });
 
-  test('a renewed credential restarts a folder stopped for a rejected credential', async () => {
+  test('renewing a rejected credential restarts sync and keeps the error unseen until read', async () => {
     const h = makeHarness();
     const host = await bindAndSettle(h);
     host.send({ type: 'credential-rejected', message: 'Cloud authentication failed.' });
@@ -2861,8 +2870,77 @@ describe('pause and failure folding', () => {
 
     h.authListeners[0]?.(authState('authenticated'));
 
-    await vi.waitFor(() => expect(h.hosts).toHaveLength(2));
-    expect(h.manager.getState(URL_A)).toMatchObject({ pauseReason: null });
+    await startedHost(h, 1);
+    expect(h.hosts).toHaveLength(2);
+    expect(h.manager.getState(URL_A)).toMatchObject({
+      phase: 'up-to-date',
+      pauseReason: null,
+      unseen: 1,
+      activity: [
+        { kind: 'error', reason: 'auth', detail: 'Cloud authentication failed.', unseen: true },
+      ],
+    });
+
+    await h.manager.markSeen(URL_A);
+    expect(h.manager.getState(URL_A)).toMatchObject({
+      unseen: 0,
+      activity: [{ kind: 'error', unseen: false }],
+    });
+  });
+
+  test('a rejection after a read and recovered sign-in error brings the dot back', async () => {
+    const h = makeHarness();
+    const host = await bindAndSettle(h);
+    host.send({ type: 'credential-rejected', message: 'Cloud authentication failed.' });
+    await vi.waitFor(() => expect(h.rejectedCredentials).toHaveLength(1));
+    h.authListeners[0]?.(authState('authenticated'));
+    const renewed = await startedHost(h, 1);
+    await h.manager.markSeen(URL_A);
+    expect(h.manager.getState(URL_A)?.unseen).toBe(0);
+
+    renewed.send({ type: 'credential-rejected', message: 'Cloud authentication failed again.' });
+
+    await vi.waitFor(() => expect(h.rejectedCredentials).toHaveLength(2));
+    const state = h.manager.getState(URL_A);
+    expect(state?.unseen).toBe(1);
+    expect(state?.activity.find((row) => row.reason === 'auth')).toMatchObject({
+      detail: 'Cloud authentication failed again.',
+      unseen: true,
+    });
+  });
+
+  test('an unrelated error and a busy recovery cannot bury an unread sign-in failure', async () => {
+    const h = makeHarness();
+    const host = await bindAndSettle(h);
+    host.send({ type: 'event', event: { kind: 'auth-error', message: 'expired' } });
+    host.send({
+      type: 'event',
+      event: { kind: 'error', message: 'Connection lost', documentPath: null },
+    });
+    expect(h.manager.getState(URL_A)?.activity).toMatchObject([
+      { detail: 'Connection lost' },
+      { reason: 'auth', unseen: true },
+    ]);
+    host.send({ type: 'event', event: { kind: 'auth-error', message: 'still expired' } });
+    expect(h.manager.getState(URL_A)?.activity).toMatchObject([
+      { reason: 'auth', detail: 'still expired', unseen: true },
+      { detail: 'Connection lost' },
+    ]);
+    expect(h.manager.getState(URL_A)?.activity).toHaveLength(2);
+
+    h.authListeners[0]?.(authState('authenticated'));
+    await vi.waitFor(() => expect(h.manager.getState(URL_A)?.phase).toBe('up-to-date'));
+    for (let i = 0; i < 60; i += 1) {
+      host.send({
+        type: 'event',
+        event: { kind: 'materialized', documentPath: `d${i}`, relPath: `d${i}.md`, initial: true },
+      });
+    }
+
+    const state = h.manager.getState(URL_A);
+    expect(state?.activity).toHaveLength(50);
+    expect(state?.activity.at(-1)).toMatchObject({ reason: 'auth', unseen: true });
+    expect(state?.unseen).toBe(1);
   });
 
   describe('restarting after rejected credentials', () => {
@@ -2873,13 +2951,17 @@ describe('pause and failure folding', () => {
       vi.useRealTimers();
     });
 
-    async function rejectLatest(h: Harness): Promise<void> {
+    async function rejectAndStop(h: Harness): Promise<void> {
       const host = h.hosts.at(-1);
       if (host === undefined) throw new Error('no host');
       const before = h.rejectedCredentials.length;
       host.send({ type: 'credential-rejected', message: 'Cloud authentication failed.' });
       await vi.waitFor(() => expect(h.rejectedCredentials).toHaveLength(before + 1));
       await vi.waitFor(() => expect(host.killed).toBe(true));
+    }
+
+    async function rejectLatest(h: Harness): Promise<void> {
+      await rejectAndStop(h);
       h.authListeners[0]?.(authState('authenticated'));
     }
 
@@ -2911,6 +2993,21 @@ describe('pause and failure folding', () => {
       }
     });
 
+    test('rejections during one outage leave a single unread sign-in notice', async () => {
+      const h = makeHarness();
+      await bindAndSettle(h);
+      await rejectLatest(h);
+      await expectRestartAfter(h, 0);
+      await elapse(h, 10_000);
+      await rejectLatest(h);
+
+      const state = h.manager.getState(URL_A);
+      expect(state?.activity.filter((row) => row.reason === 'auth')).toMatchObject([
+        { unseen: true },
+      ]);
+      expect(state?.unseen).toBe(1);
+    });
+
     test('a rejection thirty minutes after the last one restarts without waiting', async () => {
       const h = makeHarness();
       await bindAndSettle(h);
@@ -2936,6 +3033,48 @@ describe('pause and failure folding', () => {
       h.credential.value = SESSION;
       h.authListeners[0]?.(authState('authenticated'));
       await expectRestartAfter(h, 0);
+    });
+
+    test('a second failed stop during credential backoff preserves the original restart deadline', async () => {
+      const h = makeHarness({ now: Date.now });
+      await bindAndSettle(h);
+      await rejectLatest(h);
+      await expectRestartAfter(h, 0);
+      const restartAt = Date.now() + 30_000;
+      await rejectAndStop(h);
+      const hosts = h.hosts.length;
+      h.deps.retiredBindings.retire = () => {
+        throw new Error('disk full');
+      };
+
+      const stop = h.manager.unbind(URL_A);
+      h.credential.value = { mode: 'bearer', accessToken: 'renewed', expiresAt: 0 };
+      h.authListeners[0]?.(authState('authenticated'));
+      await expect(stop).rejects.toThrow('disk full');
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(h.manager.getState(URL_A)?.pauseReason).toBe('auth');
+      await expect(h.manager.unbind(URL_A)).rejects.toThrow('disk full');
+      await vi.advanceTimersByTimeAsync(restartAt - Date.now() - 1);
+      expect(h.hosts).toHaveLength(hosts);
+      expect(h.manager.getState(URL_A)?.pauseReason).toBe('auth');
+      await vi.advanceTimersByTimeAsync(1);
+      expect(h.hosts).toHaveLength(hosts + 1);
+      expect(h.hosts.at(-1)?.lastInit?.headers).toEqual({ Authorization: 'Bearer renewed' });
+    });
+
+    test('a successful stop during credential backoff discards the pending sign-in', async () => {
+      const h = makeHarness();
+      await bindAndSettle(h);
+      await rejectLatest(h);
+      await expectRestartAfter(h, 0);
+      await rejectLatest(h);
+      const hosts = h.hosts.length;
+
+      await h.manager.unbind(URL_A);
+      await elapse(h, 30_000);
+
+      expect(h.hosts).toHaveLength(hosts);
+      expect(h.manager.getState(URL_A)).toBeNull();
     });
 
     test('stopping a folder cancels a restart still waiting out its backoff', async () => {
@@ -3000,6 +3139,10 @@ describe('pause and failure folding', () => {
     await vi.waitFor(() => expect(h.hosts).toHaveLength(2));
     await new Promise<void>((resolve) => setImmediate(resolve));
     expect(h.hosts).toHaveLength(2);
+    expect(h.manager.getState(URL_A)).toMatchObject({
+      unseen: 1,
+      activity: [{ kind: 'error', reason: 'auth', detail: 'credential refused', unseen: true }],
+    });
   });
 
   test('a locked folder gets one new host when the user retries it, and pauses again if it is still locked', async () => {
@@ -4256,6 +4399,7 @@ describe('credential lifecycle', () => {
       }),
     );
 
+    expect(h.manager.getState(URL_A)).toMatchObject({ unseen: 1 });
     expect(h.hosts).toHaveLength(1);
     expect(host.received).toContainEqual({
       type: 'credential',
@@ -4302,7 +4446,12 @@ describe('credential lifecycle', () => {
     await binding;
 
     expect(h.hosts).toHaveLength(0);
-    expect(h.manager.getState(URL_A)).toMatchObject({ phase: 'paused', pauseReason: 'auth' });
+    expect(h.manager.getState(URL_A)).toMatchObject({
+      phase: 'paused',
+      pauseReason: 'auth',
+      unseen: 1,
+      activity: [{ kind: 'error', reason: 'auth', unseen: true }],
+    });
   });
 
   test('a locked folder stays paused through a credential renewal', async () => {
@@ -5084,8 +5233,636 @@ describe('resume, unbind, open and quit', () => {
     expect(h.manager.getState(URL_A)).toMatchObject({
       phase: 'paused',
       pauseReason: 'signed-out',
+      unseen: 0,
+      activity: [],
     });
   });
+
+  test('a credential lost while resume checks the folder pauses on auth with an unread notice', async () => {
+    const { promise: gate, resolve: release } = Promise.withResolvers<void>();
+    const { promise: checking, resolve: checkStarted } = Promise.withResolvers<void>();
+    const h = makeHarness({
+      custodyState: async () => {
+        checkStarted();
+        await gate;
+        return 'present';
+      },
+    });
+    h.bindings.push({
+      projectUrl: URL_A,
+      folder: '/Users/me/Documents/Notes',
+      principalId: PRINCIPAL_A,
+    });
+
+    const resumed = h.manager.resumeForBrain(URL_A);
+    await checking;
+    h.credential.value = null;
+    release();
+    await resumed;
+
+    expect(h.hosts).toHaveLength(0);
+    expect(h.manager.getState(URL_A)).toMatchObject({
+      phase: 'paused',
+      pauseReason: 'auth',
+      unseen: 1,
+      activity: [{ kind: 'error', reason: 'auth', unseen: true }],
+    });
+    expect(h.events.at(-1)?.state).toMatchObject({
+      phase: 'paused',
+      pauseReason: 'auth',
+      unseen: 1,
+      activity: [{ kind: 'error', reason: 'auth', unseen: true }],
+    });
+  });
+
+  test('a credential lost while a retry after a failed start checks the folder pauses on auth, not the earlier error', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    onTestFinished(() => vi.useRealTimers());
+    const { promise: gate, resolve: release } = Promise.withResolvers<void>();
+    const { promise: checking, resolve: checkStarted } = Promise.withResolvers<void>();
+    let checks = 0;
+    const h = makeHarness({
+      custodyState: async () => {
+        checks += 1;
+        if (checks > 1) {
+          checkStarted();
+          await gate;
+        }
+        return 'present';
+      },
+      forkHost: unforkable().forkHost,
+    });
+    onTestFinished(() => h.manager.dispose());
+    h.bindings.push({
+      projectUrl: URL_A,
+      folder: '/Users/me/Documents/Notes',
+      projectDir: '/Users/me/Documents/Notes',
+      principalId: PRINCIPAL_A,
+    });
+
+    await h.manager.resumeForBrain(URL_A);
+    expect(h.manager.getState(URL_A)).toMatchObject({
+      phase: 'error',
+      lastError: 'spawn EAGAIN',
+      startRetry: 'waiting',
+    });
+
+    await vi.advanceTimersByTimeAsync(60_000);
+    await checking;
+    h.credential.value = null;
+    release();
+    await vi.advanceTimersByTimeAsync(0);
+
+    const expected = {
+      phase: 'paused',
+      pauseReason: 'auth',
+      lastError: null,
+      unseen: 1,
+      activity: [{ kind: 'error', reason: 'auth', unseen: true }],
+    };
+    expect(h.manager.getState(URL_A)).toMatchObject(expected);
+    expect(h.events.at(-1)?.state).toMatchObject(expected);
+  });
+
+  test.each(['retry', 'sign-out event', 'explicit sign-out'] as const)(
+    'losing the credential after a failed start shows the sign-in pause (%s)',
+    async (trigger) => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      onTestFinished(() => vi.useRealTimers());
+      let checks = 0;
+      const h = makeHarness({
+        custodyState: async () => {
+          checks += 1;
+          return 'present';
+        },
+        forkHost: unforkable().forkHost,
+      });
+      onTestFinished(() => h.manager.dispose());
+      h.bindings.push({
+        projectUrl: URL_A,
+        folder: '/Users/me/Documents/Notes',
+        projectDir: '/Users/me/Documents/Notes',
+        principalId: PRINCIPAL_A,
+      });
+
+      await h.manager.resumeForBrain(URL_A);
+      expect(h.manager.getState(URL_A)).toMatchObject({
+        phase: 'error',
+        lastError: 'spawn EAGAIN',
+        startRetry: 'waiting',
+      });
+
+      const before = h.events.length;
+      h.credential.value = null;
+      if (trigger === 'sign-out event') {
+        for (const listener of h.authListeners) listener(authState('idle'));
+      }
+      if (trigger === 'explicit sign-out') await h.manager.pauseForSignOut(URL_A);
+      await vi.advanceTimersByTimeAsync(60_000);
+
+      expect(checks).toBe(trigger === 'retry' ? 2 : 1);
+      const expected = {
+        phase: 'paused',
+        pauseReason: 'signed-out',
+        startRetry: null,
+        lastError: null,
+        unseen: 0,
+      };
+      expect(h.manager.getState(URL_A)).toMatchObject(expected);
+      expect(h.events.at(-1)?.state).toMatchObject(expected);
+      const published = h.events.slice(before);
+      const checked =
+        trigger === 'retry'
+          ? published.filter((event) => event.state?.pauseReason === 'signed-out')
+          : published;
+      expect(checked.length).toBeGreaterThan(0);
+      for (const event of checked) {
+        expect(event.state).toMatchObject({ startRetry: null, lastError: null });
+      }
+    },
+  );
+
+  test.each([
+    ['after the failed host reported its error', 'sign-out event'],
+    ['after the failed host reported its error', 'explicit sign-out'],
+    ['while the retried host is starting', 'sign-out event'],
+    ['while the retried host is starting', 'explicit sign-out'],
+    ['after Retry now was pressed', 'sign-out event'],
+    ['after Retry now was pressed', 'explicit sign-out'],
+  ] as const)(
+    'signing out %s drops the canceled launch error and retry (%s)',
+    async (moment, trigger) => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      onTestFinished(() => vi.useRealTimers());
+      const h = makeHarness({ custodyState: async () => 'present' });
+      onTestFinished(() => h.manager.dispose());
+      h.bindings.push({
+        projectUrl: URL_A,
+        folder: '/Users/me/Documents/Notes',
+        projectDir: '/Users/me/Documents/Notes',
+        principalId: PRINCIPAL_A,
+      });
+      await h.manager.resumeForBrain(URL_A);
+      await vi.advanceTimersByTimeAsync(0);
+      const failed = h.hosts[0] as FakeHost;
+      expect(failed.lastInit?.projectDir).toBe('/Users/me/Documents/Notes');
+      failed.send({ type: 'error', message: 'sqlite would not open', kind: 'startup' });
+      if (moment === 'while the retried host is starting') {
+        failed.exit(1);
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(h.hosts).toHaveLength(2);
+      }
+      const retrying =
+        moment === 'after Retry now was pressed'
+          ? h.manager.retryFolder(URL_A).then(
+              () => undefined,
+              () => undefined,
+            )
+          : Promise.resolve();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(h.manager.getState(URL_A)).toMatchObject({
+        phase: 'error',
+        lastError: 'sqlite would not open',
+        startRetry: moment === 'after the failed host reported its error' ? 'waiting' : 'starting',
+      });
+      const live = h.hosts.at(-1) as FakeHost;
+
+      const before = h.events.length;
+      h.credential.value = null;
+      if (trigger === 'sign-out event') {
+        for (const listener of h.authListeners) listener(authState('idle'));
+      }
+      const parked =
+        trigger === 'explicit sign-out' ? h.manager.pauseForSignOut(URL_A) : Promise.resolve();
+      await vi.advanceTimersByTimeAsync(0);
+      live.exit(1);
+      await parked;
+      await retrying;
+      await vi.advanceTimersByTimeAsync(60_000);
+
+      const expected = {
+        phase: 'paused',
+        pauseReason: 'signed-out',
+        startRetry: null,
+        lastError: null,
+      };
+      expect(h.manager.getState(URL_A)).toMatchObject(expected);
+      expect(h.hosts).toHaveLength(moment === 'while the retried host is starting' ? 2 : 1);
+      const published = h.events.slice(before);
+      expect(published.length).toBeGreaterThan(0);
+      for (const event of published) expect(event.state).toMatchObject(expected);
+    },
+  );
+
+  test('a turn-off that cannot be recorded keeps the waiting start retry and runs it', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    onTestFinished(() => vi.useRealTimers());
+    const { promise: picked, resolve: pick } = Promise.withResolvers<string | null>();
+    const { promise: pickerOpen, resolve: openPicker } = Promise.withResolvers<void>();
+    const fork = unforkable();
+    const h = makeHarness({
+      custodyState: async () => 'present',
+      forkHost: fork.forkHost,
+      promptFolder: () => {
+        openPicker();
+        return picked;
+      },
+    });
+    onTestFinished(() => h.manager.dispose());
+    h.bindings.push({
+      projectUrl: URL_A,
+      folder: '/Users/me/Documents/Notes',
+      projectDir: '/Users/me/Documents/Notes',
+      principalId: PRINCIPAL_A,
+    });
+    await h.manager.resumeForBrain(URL_A);
+    expect(h.manager.getState(URL_A)).toMatchObject({
+      phase: 'error',
+      lastError: 'spawn EAGAIN',
+      startRetry: 'waiting',
+    });
+
+    const change = h.manager.change(URL_A, 'My Project');
+    await pickerOpen;
+    h.deps.retiredBindings.retire = () => {
+      throw new Error('disk full');
+    };
+    const turnOff = h.manager.unbind(URL_A);
+    const before = h.events.length;
+    await h.manager.markSeen(URL_A);
+    expect(h.events.length).toBeGreaterThan(before);
+    pick(null);
+    await expect(change).resolves.toMatchObject({ ok: false, reason: 'cancelled' });
+    await expect(turnOff).rejects.toThrow('disk full');
+
+    const expected = { phase: 'error', lastError: 'spawn EAGAIN', startRetry: 'waiting' };
+    expect(h.manager.getState(URL_A)).toMatchObject(expected);
+    expect(h.events.at(-1)?.state).toMatchObject(expected);
+
+    fork.recover();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(fork.hosts).toHaveLength(1);
+  });
+
+  test('an explicit sign-out held behind Change folder hides the waiting start retry until sign-in', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    onTestFinished(() => vi.useRealTimers());
+    const { promise: picked, resolve: pick } = Promise.withResolvers<string | null>();
+    const { promise: pickerOpen, resolve: openPicker } = Promise.withResolvers<void>();
+    const h = makeHarness({
+      custodyState: async () => 'present',
+      forkHost: unforkable().forkHost,
+      promptFolder: () => {
+        openPicker();
+        return picked;
+      },
+    });
+    onTestFinished(() => h.manager.dispose());
+    h.bindings.push({
+      projectUrl: URL_A,
+      folder: '/Users/me/Documents/Notes',
+      projectDir: '/Users/me/Documents/Notes',
+      principalId: PRINCIPAL_A,
+    });
+    await h.manager.resumeForBrain(URL_A);
+    expect(h.manager.getState(URL_A)).toMatchObject({ startRetry: 'waiting' });
+
+    const change = h.manager.change(URL_A, 'My Project');
+    await pickerOpen;
+    const before = h.events.length;
+    h.credential.value = null;
+    const parked = h.manager.pauseForSignOut(URL_A);
+    await h.manager.markSeen(URL_A);
+    expect(h.events.length).toBeGreaterThan(before);
+    pick(null);
+    await change;
+    await parked;
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    expect(h.manager.getState(URL_A)).toMatchObject({
+      phase: 'paused',
+      pauseReason: 'signed-out',
+      startRetry: null,
+      lastError: null,
+    });
+    for (const event of h.events.slice(before)) {
+      expect(event.state).toMatchObject({ startRetry: null, lastError: null });
+    }
+
+    h.credential.value = SESSION;
+    for (const listener of h.authListeners) listener(authState('authenticated'));
+    await vi.advanceTimersByTimeAsync(0);
+    const expected = { phase: 'error', lastError: 'spawn EAGAIN', startRetry: 'waiting' };
+    expect(h.manager.getState(URL_A)).toMatchObject(expected);
+    expect(h.events.at(-1)?.state).toMatchObject(expected);
+  });
+
+  test('a sign-in rejection from the starting host after sign-out does not bring back the retry', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    onTestFinished(() => vi.useRealTimers());
+    const { promise: picked, resolve: pick } = Promise.withResolvers<string | null>();
+    const { promise: pickerOpen, resolve: openPicker } = Promise.withResolvers<void>();
+    const h = makeHarness({
+      custodyState: async () => 'present',
+      promptFolder: () => {
+        openPicker();
+        return picked;
+      },
+    });
+    onTestFinished(() => h.manager.dispose());
+    h.bindings.push({
+      projectUrl: URL_A,
+      folder: '/Users/me/Documents/Notes',
+      projectDir: '/Users/me/Documents/Notes',
+      principalId: PRINCIPAL_A,
+    });
+    await h.manager.resumeForBrain(URL_A);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(h.hosts).toHaveLength(1);
+    const failed = h.hosts[0] as FakeHost;
+    failed.send({ type: 'error', message: 'sqlite would not open', kind: 'startup' });
+    failed.exit(1);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(h.hosts).toHaveLength(2);
+    expect(h.manager.getState(URL_A)).toMatchObject({ startRetry: 'starting' });
+    const live = h.hosts[1] as FakeHost;
+
+    const change = h.manager.change(URL_A, 'My Project');
+    await pickerOpen;
+    const before = h.events.length;
+    h.credential.value = null;
+    for (const listener of h.authListeners) listener(authState('idle'));
+    await vi.advanceTimersByTimeAsync(0);
+    live.send({ type: 'event', event: { kind: 'auth-error', message: 'token rejected' } });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(h.events.at(-1)?.state).toMatchObject({ pauseReason: 'auth' });
+    pick(null);
+    await change;
+    await vi.advanceTimersByTimeAsync(0);
+    expect(live.received).toContainEqual({ type: 'shutdown', oweEnds: true });
+    live.exit(1);
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    expect(h.manager.getState(URL_A)).toMatchObject({ startRetry: null, lastError: null });
+    expect(h.hosts).toHaveLength(2);
+    const published = h.events.slice(before);
+    expect(published.length).toBeGreaterThan(0);
+    for (const event of published) {
+      expect(event.state).toMatchObject({ startRetry: null, lastError: null });
+    }
+  });
+
+  test.each([null, 'disk-full'] as const)(
+    'signing back in behind Change folder publishes the retry that is still starting (host pause %s)',
+    async (pause) => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      onTestFinished(() => vi.useRealTimers());
+      const { promise: picked, resolve: pick } = Promise.withResolvers<string | null>();
+      const { promise: pickerOpen, resolve: openPicker } = Promise.withResolvers<void>();
+      const h = makeHarness({
+        custodyState: async () => 'present',
+        promptFolder: () => {
+          openPicker();
+          return picked;
+        },
+      });
+      onTestFinished(() => h.manager.dispose());
+      h.bindings.push({
+        projectUrl: URL_A,
+        folder: '/Users/me/Documents/Notes',
+        projectDir: '/Users/me/Documents/Notes',
+        principalId: PRINCIPAL_A,
+      });
+      await h.manager.resumeForBrain(URL_A);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(h.hosts).toHaveLength(1);
+      const failed = h.hosts[0] as FakeHost;
+      failed.send({ type: 'error', message: 'sqlite would not open', kind: 'startup' });
+      failed.exit(1);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(h.hosts).toHaveLength(2);
+
+      const change = h.manager.change(URL_A, 'My Project');
+      await pickerOpen;
+      h.credential.value = null;
+      for (const listener of h.authListeners) listener(authState('idle'));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(h.events.at(-1)?.state).toMatchObject({ pauseReason: 'signed-out', startRetry: null });
+
+      const live = h.hosts[1] as FakeHost;
+      if (pause !== null) {
+        live.send({ type: 'event', event: { kind: 'error', message: pause } });
+        expect(h.manager.getState(URL_A)).toMatchObject({ pauseReason: pause });
+      }
+      const beforeSignIn = h.events.length;
+      h.credential.value = SESSION;
+      for (const listener of h.authListeners) listener(authState('authenticated'));
+      await vi.advanceTimersByTimeAsync(0);
+      const resumed = { pauseReason: pause, startRetry: 'starting' };
+      expect(h.manager.getState(URL_A)).toMatchObject(resumed);
+      expect(h.events[beforeSignIn]?.state).toMatchObject(resumed);
+      expect(h.events.at(-1)?.state).toMatchObject(resumed);
+      pick(null);
+      await change;
+      live.send({ type: 'error', message: 'sqlite would not open', kind: 'startup' });
+      live.exit(1);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(h.hosts).toHaveLength(3);
+    },
+  );
+
+  test('an explicit sign-out behind Change folder shows the sign-in pause in place of a starting retry', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    onTestFinished(() => vi.useRealTimers());
+    const { promise: picked, resolve: pick } = Promise.withResolvers<string | null>();
+    const { promise: pickerOpen, resolve: openPicker } = Promise.withResolvers<void>();
+    const h = makeHarness({
+      custodyState: async () => 'present',
+      promptFolder: () => {
+        openPicker();
+        return picked;
+      },
+    });
+    onTestFinished(() => h.manager.dispose());
+    h.bindings.push({
+      projectUrl: URL_A,
+      folder: '/Users/me/Documents/Notes',
+      projectDir: '/Users/me/Documents/Notes',
+      principalId: PRINCIPAL_A,
+    });
+    await h.manager.resumeForBrain(URL_A);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(h.hosts).toHaveLength(1);
+    const failed = h.hosts[0] as FakeHost;
+    failed.send({ type: 'error', message: 'sqlite would not open', kind: 'startup' });
+    failed.exit(1);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(h.hosts).toHaveLength(2);
+    expect(h.manager.getState(URL_A)).toMatchObject({ phase: 'error', startRetry: 'starting' });
+
+    const change = h.manager.change(URL_A, 'My Project');
+    await pickerOpen;
+    const before = h.events.length;
+    h.credential.value = null;
+    const parked = h.manager.pauseForSignOut(URL_A);
+    expect(h.events[before]?.state).toMatchObject({ pauseReason: 'signed-out', startRetry: null });
+    await h.manager.markSeen(URL_A);
+    const published = h.events.slice(before);
+    for (const event of published) {
+      expect(event.state).toMatchObject({
+        phase: 'paused',
+        pauseReason: 'signed-out',
+        startRetry: null,
+        lastError: null,
+      });
+    }
+    pick(null);
+    await change;
+    await vi.advanceTimersByTimeAsync(0);
+    (h.hosts[1] as FakeHost).exit(0);
+    await parked;
+  });
+
+  test.each([
+    { stops: 1, pause: 'disk-full' },
+    { stops: 2, pause: 'disk-full' },
+    { stops: 1, pause: null },
+    { stops: 2, pause: null },
+  ] as const)(
+    'signing back in restores the retry (failed stops $stops, host pause $pause)',
+    async ({ stops, pause }) => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      onTestFinished(() => vi.useRealTimers());
+      const { promise: picked, resolve: pick } = Promise.withResolvers<string | null>();
+      const { promise: pickerOpen, resolve: openPicker } = Promise.withResolvers<void>();
+      const h = makeHarness({
+        custodyState: async () => 'present',
+        promptFolder: () => {
+          openPicker();
+          return picked;
+        },
+      });
+      onTestFinished(() => h.manager.dispose());
+      h.bindings.push({
+        projectUrl: URL_A,
+        folder: '/Users/me/Documents/Notes',
+        projectDir: '/Users/me/Documents/Notes',
+        principalId: PRINCIPAL_A,
+      });
+      await h.manager.resumeForBrain(URL_A);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(h.hosts).toHaveLength(1);
+      const failed = h.hosts[0] as FakeHost;
+      failed.send({ type: 'error', message: 'sqlite would not open', kind: 'startup' });
+      failed.exit(1);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(h.hosts).toHaveLength(2);
+      const live = h.hosts[1] as FakeHost;
+
+      const change = h.manager.change(URL_A, 'My Project');
+      await pickerOpen;
+      h.deps.retiredBindings.retire = () => {
+        throw new Error('disk full');
+      };
+      const turnOff = h.manager.unbind(URL_A);
+      h.credential.value = null;
+      for (const listener of h.authListeners) listener(authState('idle'));
+      await vi.advanceTimersByTimeAsync(0);
+      if (pause !== null) {
+        live.send({ type: 'event', event: { kind: 'error', message: pause } });
+        await vi.advanceTimersByTimeAsync(0);
+      }
+      expect(h.manager.getState(URL_A)).toMatchObject({ pauseReason: pause ?? 'signed-out' });
+      const events: DaemonEvent[] = [];
+      const unsubscribe = h.manager.onDaemonEvent((_brainUrl, event) => events.push(event));
+      onTestFinished(unsubscribe);
+      h.deps.handoffs.hold(URL_A, NOTES_ROOT, HANDOFF);
+      h.credential.value = { mode: 'bearer', accessToken: 'fresh', expiresAt: 0 };
+      for (const listener of h.authListeners) listener(authState('authenticated'));
+      await vi.advanceTimersByTimeAsync(0);
+      const secondTurnOff = stops === 2 ? h.manager.unbind(URL_A) : null;
+      pick(null);
+      await change;
+      await expect(turnOff).rejects.toThrow('disk full');
+      if (secondTurnOff !== null) await expect(secondTurnOff).rejects.toThrow('disk full');
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(h.hosts).toHaveLength(2);
+      expect(live.received).not.toContainEqual(expect.objectContaining({ type: 'shutdown' }));
+      expect(live.received.filter((message) => message.type === 'credential')).toEqual([
+        {
+          type: 'credential',
+          headers: { Authorization: 'Bearer fresh' },
+          principalId: PRINCIPAL_A,
+        },
+      ]);
+      expect(events).toContainEqual({
+        kind: 'upload-status',
+        relPath: HANDOFF.relPath,
+        status: { kind: 'settling' },
+      });
+      const retrying = { pauseReason: pause, startRetry: 'starting' };
+      expect(h.manager.getState(URL_A)).toMatchObject(retrying);
+      expect(h.events.at(-1)?.state).toMatchObject(retrying);
+
+      live.send({ type: 'ready' });
+      const ready = { pauseReason: pause, startRetry: null };
+      expect(h.manager.getState(URL_A)).toMatchObject(ready);
+      expect(h.events.at(-1)?.state).toMatchObject(ready);
+    },
+  );
+
+  test.each([
+    ['sign-out', 'signed-out'],
+    ['auth-error', 'auth'],
+    ['credential refresh', null],
+  ] as const)(
+    'a failed stop during %s must respect the retry delay when the worker has exited',
+    async (interruption, pause) => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      onTestFinished(() => vi.useRealTimers());
+      const h = makeHarness({ custodyState: async () => 'present' });
+      onTestFinished(() => h.manager.dispose());
+      h.bindings.push({
+        projectUrl: URL_A,
+        folder: NOTES_ROOT.folder,
+        projectDir: NOTES_ROOT.folder,
+        principalId: PRINCIPAL_A,
+      });
+      await h.manager.resumeForBrain(URL_A);
+      expect(h.hosts).toHaveLength(1);
+      const host = h.hosts[0] as FakeHost;
+      const retirement = Promise.withResolvers<string>();
+      vi.spyOn(h.deps, 'stateDirFor').mockReturnValueOnce(retirement.promise);
+      const stop = h.manager.unbind(URL_A);
+      await vi.advanceTimersByTimeAsync(0);
+      if (interruption === 'sign-out') {
+        h.credential.value = null;
+        for (const listener of h.authListeners) listener(authState('idle'));
+      } else if (interruption === 'auth-error') {
+        host.send({ type: 'event', event: { kind: 'auth-error', message: 'expired' } });
+      }
+      expect(h.manager.getState(URL_A)?.pauseReason).toBe(pause);
+      host.exit(1);
+      h.credential.value = { mode: 'bearer', accessToken: 'renewed', expiresAt: 0 };
+      for (const listener of h.authListeners) listener(authState('authenticated'));
+      vi.spyOn(h.deps, 'forkHost').mockImplementationOnce(() => {
+        throw new Error('spawn EAGAIN');
+      });
+      retirement.reject(new Error('disk full'));
+      await expect(stop).rejects.toThrow('disk full');
+      await vi.advanceTimersByTimeAsync(0);
+      expect(h.manager.getState(URL_A)).toMatchObject({
+        startRetry: 'waiting',
+        lastError: 'spawn EAGAIN',
+      });
+      await vi.advanceTimersByTimeAsync(999);
+      expect(h.hosts).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(h.hosts).toHaveLength(2);
+      expect(h.hosts[1]?.lastInit?.headers).toEqual({ Authorization: 'Bearer renewed' });
+    },
+  );
 
   test('unbind stops the host, forgets the binding and announces a null state', async () => {
     const h = makeHarness();

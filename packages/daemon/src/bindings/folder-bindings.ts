@@ -1149,6 +1149,7 @@ interface BindingRuntime {
   startRetryTimer: ReturnType<typeof setTimeout> | null;
   limitedStartRetries: number;
   startRetriesStopped: boolean;
+  signingOut: boolean;
 }
 
 type FolderStartRequest =
@@ -1650,6 +1651,7 @@ export function createFolderBindingManager(
       startRetryTimer: null,
       limitedStartRetries: 0,
       startRetriesStopped: false,
+      signingOut: false,
     };
   }
 
@@ -1693,6 +1695,7 @@ export function createFolderBindingManager(
   function startWanting(runtime: BindingRuntime): void {
     runtime.desiredRunning = true;
     runtime.startRetriesStopped = false;
+    runtime.signingOut = false;
   }
 
   function stopWanting(runtime: BindingRuntime): void {
@@ -1782,8 +1785,9 @@ export function createFolderBindingManager(
   }
 
   function startRetryStatus(runtime: BindingRuntime): CloudFolderStartRetry | null {
-    if (folderHostRetryRequested(runtime.hostState)) return 'starting';
-    if (folderHostRetrying(runtime.hostState))
+    const signedOut = runtime.signingOut || runtime.pauseReason === 'signed-out';
+    if (!signedOut && folderHostRetryRequested(runtime.hostState)) return 'starting';
+    if (!signedOut && folderHostRetrying(runtime.hostState))
       return runtime.hostState.kind === 'starting' ? 'starting' : 'waiting';
     return runtime.startRetriesStopped ? 'stopped' : null;
   }
@@ -1836,6 +1840,7 @@ export function createFolderBindingManager(
       newest !== undefined &&
       newest.kind === input.kind &&
       newest.path === input.path &&
+      (input.kind !== 'error' || newest.reason === reason) &&
       newest.reason !== CLOUD_FOLDER_LOSS_NOTICE_REASON &&
       reason !== CLOUD_FOLDER_LOSS_NOTICE_REASON &&
       at - newest.at <= ACTIVITY_COALESCE_WINDOW_MS
@@ -1862,13 +1867,26 @@ export function createFolderBindingManager(
       unseen,
     });
     while (runtime.activity.length > ACTIVITY_ROW_CAP) {
+      const latestUnreadAuth = runtime.activity.find((row) => row.reason === 'auth' && row.unseen);
       const oldest = runtime.activity.findLastIndex(
-        (row) => !cloudFolderActivityKeptUntilDismissed(row),
+        (row) => row !== latestUnreadAuth && !cloudFolderActivityKeptUntilDismissed(row),
       );
       if (oldest === -1) break;
       const [dropped] = runtime.activity.splice(oldest, 1);
       if (dropped?.unseen === true && runtime.unseen > 0) runtime.unseen -= 1;
     }
+  }
+
+  function addAuthError(runtime: BindingRuntime, detail: string): void {
+    const unread = runtime.activity.find((row) => row.reason === 'auth' && row.unseen);
+    if (unread === undefined) {
+      addActivity(runtime, { kind: 'error', path: '', detail, reason: 'auth', unseen: true });
+      return;
+    }
+    runtime.activity = [
+      { ...unread, at: deps.now(), detail },
+      ...runtime.activity.filter((row) => row !== unread),
+    ];
   }
 
   function markStuck(
@@ -2088,7 +2106,7 @@ export function createFolderBindingManager(
         break;
       case 'auth-error':
         runtime.pauseReason = 'auth';
-        addActivity(runtime, { kind: 'error', path: '', detail: event.message });
+        addAuthError(runtime, event.message);
         break;
       case 'safety': {
         const safety = folderSafetyOf(event);
@@ -2163,6 +2181,7 @@ export function createFolderBindingManager(
     const pause = kind === undefined ? null : START_FAILURE_POLICY[kind].pause;
     if (pause !== null) {
       runtime.pauseReason = pause;
+      if (pause === 'auth') addAuthError(runtime, message);
       runtime.syncStateBackup = syncStateBackup ?? null;
       runtime.lastError = null;
     } else {
@@ -2180,13 +2199,17 @@ export function createFolderBindingManager(
     return runtime.crashTimes.length >= 2;
   }
 
-  function markRowsSeen(runtime: BindingRuntime): void {
+  function markRowsSeen(runtime: BindingRuntime, cause: 'session-reset' | 'acknowledged'): void {
     runtime.unseen = 0;
     for (let index = 0; index < runtime.activity.length; index += 1) {
       const row = runtime.activity[index];
       if (row?.unseen !== true) continue;
-      if (cloudFolderActivityKeptUntilDismissed(row)) runtime.unseen += 1;
-      else runtime.activity[index] = { ...row, unseen: false };
+      if (
+        cloudFolderActivityKeptUntilDismissed(row) ||
+        (cause === 'session-reset' && row.reason === 'auth')
+      ) {
+        runtime.unseen += 1;
+      } else runtime.activity[index] = { ...row, unseen: false };
     }
   }
 
@@ -2196,7 +2219,7 @@ export function createFolderBindingManager(
     runtime.incoming = 0;
     runtime.stuck.clear();
     runtime.reachable = true;
-    markRowsSeen(runtime);
+    markRowsSeen(runtime, 'session-reset');
   }
 
   function failPendingCommands(
@@ -2696,12 +2719,26 @@ export function createFolderBindingManager(
     void enqueue(runtime, () => doStart(runtime));
   }
 
+  function pauseOnExpiredStart(runtime: BindingRuntime): void {
+    stopWanting(runtime);
+    runtime.pauseReason = 'auth';
+    runtime.lastError = null;
+    addAuthError(runtime, 'The Cloud sign-in expired before folder sync could start.');
+    touch(runtime);
+  }
+
   async function doStart(runtime: BindingRuntime): Promise<void> {
     if (!runtime.desiredRunning || runtime.host !== null || deps.mayStartHost?.() === false) return;
+    const signedIn = ownedHeaders(runtime) !== null;
     if (runtime.kind === 'folder' && !(await custodyKept(runtime))) return;
     if (ownedHeaders(runtime) === null) {
+      if (signedIn) {
+        pauseOnExpiredStart(runtime);
+        return;
+      }
       stopWanting(runtime);
       runtime.pauseReason = 'signed-out';
+      runtime.lastError = null;
       touch(runtime);
       return;
     }
@@ -2732,9 +2769,7 @@ export function createFolderBindingManager(
 
     const initHeaders = ownedHeaders(runtime);
     if (initHeaders === null) {
-      stopWanting(runtime);
-      runtime.pauseReason = 'auth';
-      touch(runtime);
+      pauseOnExpiredStart(runtime);
       return;
     }
 
@@ -2995,9 +3030,17 @@ export function createFolderBindingManager(
     return enqueue(runtime, () => doStop(runtime), true);
   }
 
-  function markStopping(brainUrl: string): void {
+  function markSigningOut(brainUrl: string): void {
     const runtime = runtimes.get(brainUrl);
-    if (runtime !== undefined) runtime.desiredRunning = false;
+    if (runtime === undefined) return;
+    runtime.desiredRunning = false;
+    runtime.signingOut = true;
+    if (folderHostRetrying(runtime.hostState) || folderHostRetryRequested(runtime.hostState))
+      runtime.lastError = null;
+    forgetCredentialRejections(runtime);
+    runtime.pauseReason = 'signed-out';
+    endRetryWait(runtime);
+    touch(runtime);
   }
 
   function ownedHeaders(runtime: BindingRuntime): Record<string, string> | null {
@@ -3145,7 +3188,7 @@ export function createFolderBindingManager(
         : 1;
     runtime.credentialRejectedAt = at;
     runtime.pauseReason = 'auth';
-    addActivity(runtime, { kind: 'error', path: '', detail: message });
+    addAuthError(runtime, message);
     deps.logger.warn(
       { projectUrl: runtime.projectUrl, rejections: runtime.credentialRejections },
       'cloud folder credential was rejected; sync stopped until it is renewed',
@@ -3321,6 +3364,14 @@ export function createFolderBindingManager(
     await startBinding(runtime);
   }
 
+  function pausedForSignIn(runtime: BindingRuntime): boolean {
+    return runtime.pauseReason === 'auth' || runtime.pauseReason === 'signed-out';
+  }
+
+  function resumesOnSignIn(runtime: BindingRuntime): boolean {
+    return runtime.signingOut || pausedForSignIn(runtime);
+  }
+
   async function handleAuthState(
     request: Extract<FolderStartRequest, { kind: 'auth' }>,
   ): Promise<void> {
@@ -3331,11 +3382,7 @@ export function createFolderBindingManager(
     if (prior === undefined && !resumedBrains.has(state.projectUrl)) return;
     if (credentialHeaders(deps.currentCredential(state.projectUrl)) === null) {
       if (prior !== undefined && CREDENTIAL_LOST_PHASES.has(state.phase)) {
-        markStopping(state.projectUrl);
-        forgetCredentialRejections(prior);
-        prior.pauseReason = 'signed-out';
-        endRetryWait(prior);
-        touch(prior);
+        markSigningOut(state.projectUrl);
         await queueAdmission(state.projectUrl, async () => {
           if (currentStartRequest(request)) await parkForSignOut(state.projectUrl);
         });
@@ -3358,14 +3405,14 @@ export function createFolderBindingManager(
       return;
     }
     pushCredential(runtime, ownedHeaders(runtime));
-    if (state.phase !== 'authenticated') return;
-    if (runtime.pauseReason !== 'auth' && runtime.pauseReason !== 'signed-out') return;
+    if (state.phase !== 'authenticated' || !resumesOnSignIn(runtime)) return;
     if (
       !folderHostRunning(runtime.hostState) &&
       deferCredentialResume(runtime, () => handleAuthState(request))
     )
       return;
-    runtime.pauseReason = null;
+    if (pausedForSignIn(runtime)) runtime.pauseReason = null;
+    runtime.signingOut = false;
     touch(runtime);
     await startBinding(runtime);
   }
@@ -5007,6 +5054,13 @@ export function createFolderBindingManager(
     return root === 'staging' ? stagingRuntime(brainUrl) : boundRuntime(brainUrl);
   }
 
+  function pendingSignIn(brainUrl: string) {
+    const request = startRequests.get(brainUrl);
+    return request?.kind === 'auth' && request.state.phase === 'authenticated'
+      ? request
+      : undefined;
+  }
+
   function beginRelease(
     brainUrl: string,
     runtime: BindingRuntime | undefined,
@@ -5016,12 +5070,17 @@ export function createFolderBindingManager(
       previous !== undefined &&
       previous.epoch === lifecycleEpoch(brainUrl) &&
       previous.runtime === runtime;
+    const inCredentialBackoff = runtime !== undefined && runtime.credentialResume !== null;
+    const deferred = inherit || inCredentialBackoff ? pendingSignIn(brainUrl) : undefined;
     const intent: FolderReleaseIntent = {
       epoch: cancelStartRequest(brainUrl),
       runtime,
       folder: persistedFolder(brainUrl),
       desiredRunning: inherit ? previous.desiredRunning : (runtime?.desiredRunning ?? false),
     };
+    if (deferred !== undefined) {
+      startRequests.set(brainUrl, { ...deferred, epoch: intent.epoch });
+    }
     releases.set(brainUrl, intent);
     if (runtime !== undefined) runtime.desiredRunning = false;
     return intent;
@@ -5253,7 +5312,8 @@ export function createFolderBindingManager(
       if (
         runtime !== undefined &&
         runtimes.get(brainUrl) === runtime &&
-        lifecycleEpochs.get(brainUrl) === intent.epoch
+        lifecycleEpochs.get(brainUrl) === intent.epoch &&
+        (pendingSignIn(brainUrl) === undefined || !resumesOnSignIn(runtime))
       ) {
         runtime.desiredRunning = desiredRunning && ownedHeaders(runtime) !== null;
         if (typeof action === 'object' && runtime.hostExit !== null)
@@ -5450,7 +5510,7 @@ export function createFolderBindingManager(
 
     pauseForSignOut: (brainUrl) => {
       cancelStartRequest(brainUrl);
-      markStopping(brainUrl);
+      markSigningOut(brainUrl);
       return queueAdmission(brainUrl, () => parkForSignOut(brainUrl));
     },
     async openFolder(brainUrl: string): Promise<CloudFolderOpenResult> {
@@ -5537,7 +5597,7 @@ export function createFolderBindingManager(
     async markSeen(brainUrl: string): Promise<void> {
       const runtime = runtimes.get(brainUrl);
       if (runtime === undefined) return;
-      markRowsSeen(runtime);
+      markRowsSeen(runtime, 'acknowledged');
       touch(runtime);
     },
     async dismissActivity(brainUrl: string, rowId: string): Promise<void> {

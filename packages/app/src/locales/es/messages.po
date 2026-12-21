@@ -2082,6 +2082,9 @@ msgstr "Se añade un puesto cuando alguien acepta una invitación o se une con u
 msgid "A sign-in is still in progress. Try again once it finishes."
 msgstr "Todavía hay un inicio de sesión en curso. Inténtalo de nuevo cuando termine."
 
+msgid "A sign-in problem paused folder sync"
+msgstr "La sincronización de la carpeta se pausó por un problema al iniciar sesión"
+
 msgid "A simple bulleted list."
 msgstr "Una lista simple con viñetas."
 

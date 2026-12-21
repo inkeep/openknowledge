@@ -2082,6 +2082,9 @@ msgstr "有人接受邀请或通过已批准的电子邮件域加入时，就会
 msgid "A sign-in is still in progress. Try again once it finishes."
 msgstr "登录仍在进行中。完成后再试。"
 
+msgid "A sign-in problem paused folder sync"
+msgstr "登录问题导致文件夹同步暂停"
+
 msgid "A simple bulleted list."
 msgstr "简单的项目符号列表。"
 

@@ -2082,6 +2082,9 @@ msgstr "جب کوئی دعوت قبول کرتا ہے یا منظور شدہ ا�
 msgid "A sign-in is still in progress. Try again once it finishes."
 msgstr "ایک سائن ان ابھی جاری ہے۔ مکمل ہونے پر دوبارہ کوشش کریں۔"
 
+msgid "A sign-in problem paused folder sync"
+msgstr "سائن ان میں مسئلے کی وجہ سے فولڈر کی مطابقت پذیری عارضی طور پر رک گئی تھی"
+
 msgid "A simple bulleted list."
 msgstr "ایک سادہ بلٹ فہرست۔"
 

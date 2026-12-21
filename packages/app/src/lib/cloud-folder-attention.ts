@@ -11,6 +11,7 @@ import {
 import { escapeNameForDisplay } from '@inkeep/openknowledge-core/unsafe-name-characters';
 import { plural, t } from '@lingui/core/macro';
 import { timeAgo } from '@/lib/time-display';
+import { safetyNoticeHolds } from './cloud-folder-safety';
 import { type FolderLinkStatus, folderLinkOfCloud } from './folder-link';
 import { isPauseReason, pauseReasonLabel } from './folder-pause';
 
@@ -72,6 +73,10 @@ function isNotice(row: CloudFolderActivityRow): boolean {
   return row.kind === 'info' || row.kind === 'error';
 }
 
+function asksToSignIn(pauseReason: CloudFolderState['pauseReason']): boolean {
+  return pauseReason === 'auth' || pauseReason === 'signed-out';
+}
+
 function restatesStatus(
   row: CloudFolderActivityRow,
   state: CloudFolderState,
@@ -79,23 +84,25 @@ function restatesStatus(
 ): boolean {
   const reason = row.reason;
   if (row.kind !== 'error' || reason === null) return false;
-  return (
-    reason === state.pauseReason || (reason === 'folder-missing' && status.kind === 'not-found')
-  );
+  if (reason === 'folder-missing' && status.kind === 'not-found') return true;
+  const restated =
+    reason === state.pauseReason || (reason === 'auth' && asksToSignIn(state.pauseReason));
+  return restated && safetyNoticeHolds(state.safety).length === 0;
 }
 
 export function listedNotices(state: CloudFolderState): CloudFolderActivityRow[] {
   const link = folderLinkOfCloud(state);
   if (link.folder === null) return [];
   const status = link.status;
-  return state.activity
-    .filter(
-      (row) =>
-        isNotice(row) &&
-        !cloudFolderActivityKeptUntilDismissed(row) &&
-        !restatesStatus(row, state, status),
-    )
-    .slice(0, NOTICE_ROW_LIMIT);
+  const notices = state.activity.filter(
+    (row) =>
+      isNotice(row) &&
+      !cloudFolderActivityKeptUntilDismissed(row) &&
+      !restatesStatus(row, state, status),
+  );
+  const listed = notices.slice(0, NOTICE_ROW_LIMIT);
+  const latestAuth = notices.find((row) => row.reason === 'auth');
+  return latestAuth === undefined || listed.includes(latestAuth) ? listed : [...listed, latestAuth];
 }
 
 export function lossNotices(state: CloudFolderState): CloudFolderActivityRow[] {
@@ -178,8 +185,14 @@ export function infoRowCopy(row: CloudFolderActivityRow): string {
   return copy ?? t`Handled automatically`;
 }
 
-export function errorRowText(row: CloudFolderActivityRow): string {
+export function errorRowText(
+  row: CloudFolderActivityRow,
+  pauseReason: CloudFolderState['pauseReason'],
+): string {
   const reason = row.reason;
+  if (reason === 'auth' && !asksToSignIn(pauseReason)) {
+    return t`A sign-in problem paused folder sync`;
+  }
   if (isPauseReason(reason)) return pauseReasonLabel(reason);
   const detail = row.detail?.trim() ?? '';
   return /\s/.test(detail) ? escapeNameForDisplay(detail) : t`Folder sync ran into a problem`;

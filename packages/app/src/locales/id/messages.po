@@ -2082,6 +2082,9 @@ msgstr "Kursi ditambahkan saat seseorang menerima undangan atau bergabung dengan
 msgid "A sign-in is still in progress. Try again once it finishes."
 msgstr "Proses masuk masih berlangsung. Coba lagi setelah selesai."
 
+msgid "A sign-in problem paused folder sync"
+msgstr "Sinkronisasi folder sempat terhenti karena masalah saat masuk"
+
 msgid "A simple bulleted list."
 msgstr "Daftar berpoin sederhana."
 

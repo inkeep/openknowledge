@@ -1037,7 +1037,15 @@ export function FolderStuckFiles({
   );
 }
 
-function NoticeRow({ row, now }: { readonly row: CloudFolderActivityRow; readonly now: number }) {
+function NoticeRow({
+  row,
+  now,
+  pauseReason,
+}: {
+  readonly row: CloudFolderActivityRow;
+  readonly now: number;
+  readonly pauseReason: CloudFolderState['pauseReason'];
+}) {
   const { i18n } = useLingui();
   const time = (
     <span className="shrink-0 text-muted-foreground tabular-nums">
@@ -1054,7 +1062,7 @@ function NoticeRow({ row, now }: { readonly row: CloudFolderActivityRow; readonl
     );
   }
   const path = escapeNameForDisplay(row.path);
-  const detail = errorRowText(row);
+  const detail = errorRowText(row, pauseReason);
   return (
     <li className={rowClass} data-unseen={row.unseen ? 'true' : undefined}>
       <span className="min-w-0 truncate" title={path}>
@@ -1064,7 +1072,7 @@ function NoticeRow({ row, now }: { readonly row: CloudFolderActivityRow; readonl
         <Trans>Error</Trans>
       </span>
       <span
-        className="min-w-12 max-w-fit flex-1 truncate text-muted-foreground/70"
+        className="min-w-12 max-w-fit flex-1 truncate text-muted-foreground"
         title={detail}
         data-testid="cloud-folder-notice-detail"
       >
@@ -1080,6 +1088,7 @@ export function FolderNotices({ state }: { readonly state: CloudFolderState }) {
   const now = useNow();
   const notices = listedNotices(state);
   if (notices.length === 0) return null;
+  const currentSignIn = notices.find((row) => row.reason === 'auth');
   return (
     <SettingsSectionLayout entry="folderSync.notices" searchUnit="whole">
       <ul
@@ -1088,7 +1097,12 @@ export function FolderNotices({ state }: { readonly state: CloudFolderState }) {
         data-testid="cloud-folder-notices"
       >
         {notices.map((row) => (
-          <NoticeRow key={row.id} row={row} now={now} />
+          <NoticeRow
+            key={row.id}
+            row={row}
+            now={now}
+            pauseReason={row === currentSignIn ? state.pauseReason : null}
+          />
         ))}
       </ul>
     </SettingsSectionLayout>

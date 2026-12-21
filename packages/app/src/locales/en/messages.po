@@ -2082,6 +2082,9 @@ msgstr "A seat is added when someone accepts an invite or joins with an approved
 msgid "A sign-in is still in progress. Try again once it finishes."
 msgstr "A sign-in is still in progress. Try again once it finishes."
 
+msgid "A sign-in problem paused folder sync"
+msgstr "A sign-in problem paused folder sync"
+
 msgid "A simple bulleted list."
 msgstr "A simple bulleted list."
 

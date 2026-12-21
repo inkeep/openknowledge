@@ -2082,6 +2082,9 @@ msgstr "يُضاف مقعد عندما يقبل شخص دعوة أو ينضم ب
 msgid "A sign-in is still in progress. Try again once it finishes."
 msgstr "لا يزال تسجيل الدخول جاريًا. أعد المحاولة عند انتهائه."
 
+msgid "A sign-in problem paused folder sync"
+msgstr "توقفت مزامنة المجلد مؤقتًا بسبب مشكلة في تسجيل الدخول"
+
 msgid "A simple bulleted list."
 msgstr "قائمة نقطية بسيطة."
 

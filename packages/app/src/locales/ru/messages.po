@@ -2084,6 +2084,9 @@ msgstr "Место добавляется, когда пользователь �
 msgid "A sign-in is still in progress. Try again once it finishes."
 msgstr "Вход ещё выполняется. Повторите попытку, когда он завершится."
 
+msgid "A sign-in problem paused folder sync"
+msgstr "Из-за проблемы со входом синхронизация папок была приостановлена"
+
 msgid "A simple bulleted list."
 msgstr "Простой маркированный список."
 

@@ -2082,6 +2082,9 @@ msgstr "Miejsce jest dodawane, gdy ktoś przyjmie zaproszenie lub dołączy prze
 msgid "A sign-in is still in progress. Try again once it finishes."
 msgstr "Logowanie wciąż trwa. Spróbuj ponownie, gdy się zakończy."
 
+msgid "A sign-in problem paused folder sync"
+msgstr "Problem z logowaniem wstrzymał synchronizację folderu"
+
 msgid "A simple bulleted list."
 msgstr "Prosta lista punktowana."
 

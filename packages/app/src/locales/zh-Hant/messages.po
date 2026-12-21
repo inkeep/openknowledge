@@ -2082,6 +2082,9 @@ msgstr "有人接受邀請或透過核准的電子郵件網域加入時，就會
 msgid "A sign-in is still in progress. Try again once it finishes."
 msgstr "登入仍在進行中。完成後再試。"
 
+msgid "A sign-in problem paused folder sync"
+msgstr "登入問題導致資料夾同步暫停"
+
 msgid "A simple bulleted list."
 msgstr "簡單的項目符號清單。"
 

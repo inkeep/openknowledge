@@ -2082,6 +2082,9 @@ msgstr "누군가 초대를 수락하거나 승인된 이메일 도메인으로 
 msgid "A sign-in is still in progress. Try again once it finishes."
 msgstr "로그인이 아직 진행 중입니다. 끝나면 다시 시도하세요."
 
+msgid "A sign-in problem paused folder sync"
+msgstr "로그인 문제로 폴더 동기화가 일시 중지되었습니다"
+
 msgid "A simple bulleted list."
 msgstr "간단한 글머리 기호 목록입니다."
 

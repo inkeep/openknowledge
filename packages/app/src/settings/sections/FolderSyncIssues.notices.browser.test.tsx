@@ -385,6 +385,80 @@ describe('Folder sync settings notices', () => {
     });
   });
 
+  test('after sign-in recovers, the badge stays until the person reads the error in Folder settings', async () => {
+    const error = activityRow({
+      kind: 'error',
+      path: '',
+      reason: 'auth',
+      detail: 'Cloud authentication failed. Sign in again.',
+      unseen: true,
+    });
+    const recovered = folderState({ unseen: 1, activity: [error] });
+    const bridge = installDesktop({ ...recovered, phase: 'paused', pauseReason: 'auth' });
+    renderFolderSync({ at: 'editor' });
+    await screen.findByRole('button', { name: 'Folder sync: Paused' });
+
+    act(() => bridge.emit({ projectUrl: BRAIN_URL, state: recovered }));
+
+    const badge = await screen.findByRole('button', { name: 'Folder sync: In sync' });
+    expect(within(badge).getByTestId('folder-link-unseen')).toBeVisible();
+    expect(badge).toHaveAccessibleDescription('1 new notice about your files');
+    await userEvent.click(badge);
+    expect(bridge.markFolderSeen).not.toHaveBeenCalled();
+
+    await userEvent.click(screen.getByRole('link', { name: 'Folder settings' }));
+    const notices = await screen.findByRole('list', { name: 'Folder sync notices' });
+    expect(within(notices).getByText('A sign-in problem paused folder sync')).toBeVisible();
+    await waitFor(() => expect(screen.queryByTestId('cloud-folder-badge')).toBeNull());
+    expect(bridge.markFolderSeen).toHaveBeenCalledWith({ projectUrl: BRAIN_URL });
+  });
+
+  test('under a review hold, only the current sign-in error asks to sign in and an earlier one keeps its history', async () => {
+    const now = Date.now();
+    installDesktop(
+      folderState({
+        phase: 'paused',
+        pauseReason: 'auth',
+        unseen: 1,
+        safety: {
+          bindingId: 'binding-1',
+          generation: 1,
+          phase: 'paused',
+          holds: [{ kind: 'bulk-review-required', since: 1, detail: { cause: 'bulk-change' } }],
+          rescanRequired: false,
+        },
+        activity: [
+          activityRow({
+            id: 'current',
+            kind: 'error',
+            path: '',
+            reason: 'auth',
+            detail: 'Cloud authentication failed. Sign in again.',
+            at: now - 60_000,
+            unseen: true,
+          }),
+          activityRow({
+            id: 'earlier',
+            kind: 'error',
+            path: '',
+            reason: 'auth',
+            detail: 'Cloud authentication failed. Sign in again.',
+            at: now - 3_600_000,
+            unseen: false,
+          }),
+        ],
+      }),
+    );
+    renderFolderSync();
+
+    const list = await screen.findByRole('list', { name: 'Folder sync notices' });
+    expect(
+      within(list)
+        .getAllByTestId('cloud-folder-notice-detail')
+        .map((detail) => detail.textContent),
+    ).toEqual(['Sign in to continue', 'A sign-in problem paused folder sync']);
+  });
+
   test('a settings search that draws Folder sync to look for matches marks no notice seen', async () => {
     const bridge = installDesktop(
       folderState({

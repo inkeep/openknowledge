@@ -2082,6 +2082,9 @@ msgstr "Um assento é adicionado quando alguém aceita um convite ou entra com u
 msgid "A sign-in is still in progress. Try again once it finishes."
 msgstr "Uma entrada na conta ainda está em andamento. Tente de novo quando terminar."
 
+msgid "A sign-in problem paused folder sync"
+msgstr "Um problema de login pausou a sincronização da pasta"
+
 msgid "A simple bulleted list."
 msgstr "Uma lista simples com marcadores."
 

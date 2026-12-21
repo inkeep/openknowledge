@@ -2082,6 +2082,9 @@ msgstr "কেউ আমন্ত্রণ গ্রহণ করলে বা �
 msgid "A sign-in is still in progress. Try again once it finishes."
 msgstr "একটি সাইন ইন এখনও চলছে। শেষ হলে আবার চেষ্টা করুন।"
 
+msgid "A sign-in problem paused folder sync"
+msgstr "সাইন-ইন সমস্যার কারণে ফোল্ডার সিঙ্ক সাময়িকভাবে বন্ধ ছিল"
+
 msgid "A simple bulleted list."
 msgstr "একটি সাধারণ বুলেট তালিকা।"
 
