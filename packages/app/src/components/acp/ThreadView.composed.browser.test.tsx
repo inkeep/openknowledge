@@ -146,6 +146,7 @@ const ROW_TESTIDS = [
   'agent-thread-thought',
   'agent-thread-notice',
   'agent-thread-tool-call',
+  'agent-thread-step-run',
 ] as const;
 
 function transcriptRows(): [string, string][] {
@@ -504,7 +505,7 @@ describe('composed transcript: existing rows keep their behaviour', () => {
     expect(screen.getByTestId('agent-thread-composer').textContent).toBe('summarise the skills');
   });
 
-  test('replies, thoughts, and tool calls draw as they always did alongside a warning', () => {
+  test('replies and a thought folded with its tool call keep their rows alongside a warning', () => {
     render(<ThreadView info={openThread()} />);
 
     pushEvents(
@@ -529,12 +530,11 @@ describe('composed transcript: existing rows keep their behaviour', () => {
 
     expect(transcriptRows().map(([id]) => id)).toEqual([
       'agent-thread-user-message',
-      'agent-thread-thought',
-      'agent-thread-tool-call',
+      'agent-thread-step-run',
       'agent-thread-agent-notice',
       'agent-thread-agent-message',
     ]);
-    expect(screen.getByTestId('agent-thread-tool-call').textContent).toContain('Run tests');
+    expect(screen.getByTestId('agent-thread-step-run').textContent).toContain('Ran 1 command');
     expect(screen.getByTestId('agent-thread-agent-message').textContent).toContain(
       'Everything passes.',
     );

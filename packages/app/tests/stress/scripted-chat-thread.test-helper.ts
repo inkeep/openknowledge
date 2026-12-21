@@ -9,6 +9,8 @@ import {
 
 const escaped = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+const TURN_END = '*[@data-testid="agent-thread-turn-end"]';
+
 interface ScriptedThread {
   readonly surface: Locator;
   readonly threadId: string;
@@ -17,7 +19,9 @@ interface ScriptedThread {
   openGate(name: string): void;
   row(title: string): Locator;
   card(title: string): Locator;
-  foldedRow(label: string): Locator;
+  stepRun(label: string): Locator;
+  turnEnd(prompt: string): Locator;
+  showTurnSteps(prompt: string): Promise<void>;
 }
 
 type WithScriptedThread = (
@@ -49,6 +53,35 @@ export const test = base.extend<{ withScriptedThread: WithScriptedThread }>({
             await page.keyboard.insertText(prompt);
             await surface.getByTestId('agent-thread-send').click();
           };
+          const turnEnd = (prompt: string): Locator =>
+            surface
+              .getByTestId('agent-thread-user-message')
+              .filter({ hasText: prompt })
+              .locator(`xpath=following::${TURN_END}[1]`);
+          const showTurnSteps = async (prompt: string): Promise<void> => {
+            const end = turnEnd(prompt);
+            await expect(end).toHaveAttribute('aria-expanded', 'false');
+            await end.click();
+            await expect(end).toHaveAttribute('aria-expanded', 'true');
+            const earlierTurns = await end.evaluate(
+              (line, path) =>
+                line.ownerDocument.evaluate(
+                  `count(preceding::${path})`,
+                  line,
+                  null,
+                  XPathResult.NUMBER_TYPE,
+                  null,
+                ).numberValue,
+              TURN_END,
+            );
+            const collapsed = surface.locator(
+              `xpath=.//*[@data-testid="agent-thread-step-run-toggle"][@aria-expanded="false"][count(preceding::${TURN_END}) = ${earlierTurns + 1}]`,
+            );
+            for (let left = await collapsed.count(); left > 0; left -= 1) {
+              await collapsed.first().click();
+              await expect(collapsed).toHaveCount(left - 1);
+            }
+          };
           await use({
             surface,
             threadId: agent.threadId,
@@ -59,10 +92,12 @@ export const test = base.extend<{ withScriptedThread: WithScriptedThread }>({
               surface
                 .getByTestId('agent-thread-tool-call')
                 .filter({ has: page.getByRole('button', titled(title)) }),
-            foldedRow: (label) =>
+            stepRun: (label) =>
               surface
-                .getByTestId('agent-thread-tool-group-expand')
+                .getByTestId('agent-thread-step-run-toggle')
                 .and(surface.getByRole('button', titled(label))),
+            turnEnd,
+            showTurnSteps,
             send: async (prompt) => {
               await submit(prompt);
               await expect(

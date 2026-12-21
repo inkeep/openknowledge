@@ -52,7 +52,9 @@ import {
 import {
   type CSSProperties,
   Fragment,
+  type MouseEvent,
   type ReactNode,
+  type Ref,
   type RefObject,
   use,
   useEffect,
@@ -63,6 +65,7 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
+import { flushSync } from 'react-dom';
 import { Composer } from '@/components/Composer';
 import {
   COMPOSER_SETTINGS_TONE_TEXT,
@@ -150,6 +153,7 @@ import {
 } from '@/lib/acp/restage-attachments';
 import { formatShellCommand, revealHiddenCharacters } from '@/lib/acp/shell-command-format';
 import { parseSignInOutput, shortenUrl } from '@/lib/acp/sign-in-output';
+import { type StepKind, stepRunFailures, stepRunLabel, stepTallyOf } from '@/lib/acp/step-run-copy';
 import { renderTerminalText } from '@/lib/acp/terminal-text';
 import { thoughtPreview } from '@/lib/acp/thought-preview';
 import { threadAttachmentPaths } from '@/lib/acp/thread-attachment-paths';
@@ -186,17 +190,15 @@ import {
   useThreadDraftAutosave,
 } from '@/lib/acp/thread-draft-storage';
 import {
-  type EndedTurn,
   type ItemSpan,
-  isUnfinishedToolStatus,
   type PermissionOutcome,
   type RenderedItem,
   type RenderedPermission,
   type RenderedTerminal,
   type RenderedToolCall,
-  type RenderedTurn,
   resolvePermissionOutcome,
   SKIPPED_ATTACHMENT,
+  type ThreadRenderModel,
   threadHasUserMessage,
 } from '@/lib/acp/thread-event-model';
 import {
@@ -214,10 +216,8 @@ import {
   describeToolCall,
   describeToolPurpose,
   type ToolCallGlyph,
-  toolRunKey,
-  toolRunLabel,
 } from '@/lib/acp/tool-call-display';
-import { adjacentToolRuns } from '@/lib/acp/tool-call-groups';
+import { isUnfinishedToolStatus } from '@/lib/acp/tool-call-status';
 import { toolFailureHint } from '@/lib/acp/tool-failure-hint';
 import {
   jsonMarkdown,
@@ -226,6 +226,15 @@ import {
   type ToolOutputMode,
   toolOutputMode,
 } from '@/lib/acp/tool-output-format';
+import {
+  foldedRows,
+  type SegmentRow,
+  type StepRun,
+  segmentRows,
+  splitAtSteers,
+  type TranscriptEntry,
+  transcriptSegments,
+} from '@/lib/acp/transcript-segments';
 import {
   dropFirstMessage,
   heldFirstMessage,
@@ -313,7 +322,7 @@ import { ReplySelectionAction } from './ReplySelectionAction';
 import { useSteerCopy } from './steer-copy';
 import { ThreadSavedLogNotice } from './ThreadSavedLogNotice';
 import { TurnElapsed } from './TurnElapsed';
-import { TurnEndLine } from './TurnEndLine';
+import { TurnEndLine, TurnFold, TurnSteps } from './TurnEndLine';
 import {
   clickableAuthMethods,
   isThreadResumable,
@@ -339,9 +348,14 @@ import {
   transitionThreadStart,
 } from './thread-start-state';
 import { type PlanAnswer, stopRequested, TURN_REQUEST_MACHINE } from './thread-turn-request-state';
-import { transcriptItemId } from './transcript-item-id';
+import { transcriptItemId, turnEndItemId } from './transcript-item-id';
 import { UnsentFirstMessageBar } from './UnsentFirstMessageBar';
-import { type ResendTarget, UserMessageActions, UserMessageEditor } from './UserMessageActions';
+import {
+  type EditDraft,
+  type ResendTarget,
+  UserMessageActions,
+  UserMessageEditor,
+} from './UserMessageActions';
 import { useDelayedInstallStatus } from './use-delayed-install-status';
 import { useThreadMachine } from './use-thread-machine';
 import {
@@ -350,6 +364,10 @@ import {
   type WorkingStatus,
   workingStatus,
 } from './working-status';
+
+function turnPartId(turnIndex: number, part: number): string {
+  return part === 0 ? turnEndItemId(turnIndex) : `${turnEndItemId(turnIndex)}-${part}`;
+}
 
 const CANCEL_STALL_MS = 10_000;
 
@@ -454,6 +472,50 @@ function highlightStderr(machineDetail: string): ReactNode {
   });
 }
 
+type DisclosurePart = 'body' | 'input' | 'output' | 'edit';
+
+interface ChosenOpen {
+  readonly open: boolean | null;
+  readonly choose: (open: boolean, keepStill: Element | null) => void;
+}
+
+type DisclosureMemory = (part: DisclosurePart) => ChosenOpen;
+
+type ChosenParts = Readonly<Partial<Record<DisclosurePart, boolean>>>;
+
+type ChooseOpen = (itemId: string, part: DisclosurePart, open: boolean) => void;
+
+type ScrollApi = ReturnType<typeof useMessageScroller>;
+
+const holdStill = (
+  viewportRef: RefObject<HTMLDivElement | null>,
+  scrollApiRef: RefObject<ScrollApi | null>,
+  keepStill: Element | null,
+  change: () => void,
+): void => {
+  const viewport = viewportRef.current;
+  const item = keepStill?.closest<HTMLElement>('[data-message-id]');
+  const itemId = item?.dataset.messageId;
+  if (viewport === null || keepStill === null || item == null || itemId === undefined) {
+    flushSync(change);
+    return;
+  }
+  const top = keepStill.getBoundingClientRect().top;
+  const spacerShowing =
+    viewport.querySelector('[data-message-scroller-spacer]:not([hidden])') !== null;
+  flushSync(change);
+  const heldScrollTop = viewport.scrollTop + keepStill.getBoundingClientRect().top - top;
+  if (!spacerShowing && heldScrollTop >= viewport.scrollHeight - viewport.clientHeight - 1) {
+    scrollApiRef.current?.scrollToEnd();
+    return;
+  }
+  const offsetInItem = keepStill.getBoundingClientRect().top - item.getBoundingClientRect().top;
+  scrollApiRef.current?.scrollToMessage(itemId, {
+    align: 'start',
+    scrollMargin: top - offsetInItem - viewport.getBoundingClientRect().top,
+  });
+};
+
 interface StrandedMessage {
   readonly text: string;
   readonly sentText?: string;
@@ -487,34 +549,6 @@ function latestOfferNoticeIndex(
     if (reason === 'exited' && offerKind === 'new-chat') return index;
   }
   return -1;
-}
-
-type TranscriptRow =
-  | { kind: 'entry'; item: RenderedItem; modelIndex: number; index: number }
-  | { kind: 'turn-end'; turn: EndedTurn; turnIndex: number };
-
-function transcriptRows(
-  entries: readonly { item: RenderedItem; modelIndex: number }[],
-  turns: readonly RenderedTurn[],
-  revertedModelIndices: ReadonlySet<number>,
-): TranscriptRow[] {
-  const turnEnds: Extract<TranscriptRow, { kind: 'turn-end' }>[] = [];
-  turns.forEach((turn, turnIndex) => {
-    if (turn.outcome === undefined) return;
-    if (turn.noticeIndex !== undefined && revertedModelIndices.has(turn.noticeIndex)) return;
-    turnEnds.push({ kind: 'turn-end', turn, turnIndex });
-  });
-  const rows: TranscriptRow[] = [];
-  let nextTurnEnd = 0;
-  entries.forEach(({ item, modelIndex }, index) => {
-    while (nextTurnEnd < turnEnds.length && turnEnds[nextTurnEnd].turn.itemsBefore <= modelIndex) {
-      rows.push(turnEnds[nextTurnEnd]);
-      nextTurnEnd += 1;
-    }
-    rows.push({ kind: 'entry', item, modelIndex, index });
-  });
-  rows.push(...turnEnds.slice(nextTurnEnd));
-  return rows;
 }
 
 function latestStartFailureHeadline(
@@ -584,6 +618,21 @@ function latestTurnStart(events: readonly ThreadEvent[]): number {
   return -1;
 }
 
+function withToggled<Key>(set: ReadonlySet<Key>, key: Key): ReadonlySet<Key> {
+  const next = new Set(set);
+  if (!next.delete(key)) next.add(key);
+  return next;
+}
+
+function segmentRowKey(row: SegmentRow<StepKind>): string {
+  return row.kind === 'steps' ? row.run.id : transcriptItemId(row.entry.item, row.entry.modelIndex);
+}
+
+interface RunChoice {
+  readonly open: boolean;
+  readonly seq: number;
+}
+
 function composerInstruction(handle: ComposerMentionInputHandle | null): string {
   return handle?.getContent().instruction.trim() ?? '';
 }
@@ -621,11 +670,47 @@ export function ThreadView({
   }, []);
   const settingsTriggerRef = useRef<HTMLButtonElement>(null);
   const [imagePreview, setImagePreview] = useState<ImagePreview | null>(null);
-  const [expandedToolRuns, setExpandedToolRuns] = useState<ReadonlySet<string>>(
-    () => new Set<string>(),
+  const transcriptViewport = useRef<HTMLDivElement>(null);
+  const scrollApiRef = useRef<ScrollApi | null>(null);
+  const runToggles = useRef(new Map<string, HTMLButtonElement>());
+  const turnEndToggles = useRef(new Map<number, HTMLButtonElement>());
+  const [runChoices, setRunChoices] = useState<ReadonlyMap<string, RunChoice>>(
+    () => new Map<string, RunChoice>(),
   );
-  const [pendingToolFocus, setPendingToolFocus] = useState<string | null>(null);
-  const clearPendingToolFocus = () => setPendingToolFocus(null);
+  const runChoice = (run: StepRun<StepKind>): RunChoice | null =>
+    run.steps.reduce<RunChoice | null>((latest, step) => {
+      const choice = runChoices.get(transcriptItemId(step.item, step.modelIndex));
+      return choice !== undefined && (latest === null || choice.seq > latest.seq) ? choice : latest;
+    }, null);
+  const runExpanded = (run: StepRun<StepKind>): boolean => runChoice(run)?.open === true;
+  const toggleRun = (run: StepRun<StepKind>): void => {
+    const stepIds = run.steps.map((step) => transcriptItemId(step.item, step.modelIndex));
+    const open = !runExpanded(run);
+    holdStill(transcriptViewport, scrollApiRef, runToggles.current.get(run.id) ?? null, () =>
+      setRunChoices((previous) => {
+        const seq = Math.max(0, ...[...previous.values()].map((choice) => choice.seq)) + 1;
+        const next = new Map(previous);
+        for (const id of stepIds) next.set(id, { open, seq });
+        return next;
+      }),
+    );
+  };
+  const [chosenOpen, setChosenOpen] = useState<ReadonlyMap<string, ChosenParts>>(
+    () => new Map<string, ChosenParts>(),
+  );
+  const chooseOpen: ChooseOpen = (itemId, part, open) => {
+    setChosenOpen((previous) =>
+      new Map(previous).set(itemId, { ...previous.get(itemId), [part]: open }),
+    );
+  };
+  const [editDrafts] = useState(() => new Map<string, JSONContent>());
+  const [unfoldedTurns, setUnfoldedTurns] = useState<ReadonlySet<number>>(() => new Set<number>());
+  const toggleTurn = (turnIndex: number): void => {
+    holdStill(transcriptViewport, scrollApiRef, turnEndToggles.current.get(turnIndex) ?? null, () =>
+      setUnfoldedTurns((previous) => withToggled(previous, turnIndex)),
+    );
+  };
+  const focusedStepRef = useRef<{ readonly element: Element; readonly row: string } | null>(null);
   const openImagePreview = (preview: ImagePreview) => setImagePreview(preview);
   const [dragActive, setDragActive] = useState(false);
   const [dropNotice, setDropNotice] = useState<{ text: string; id: number } | null>(null);
@@ -721,7 +806,6 @@ export function ThreadView({
   const followingAgent =
     followedAgent !== null &&
     isSameAgent(followedAgent.agentId, threadAgentSessionId(info.threadId));
-  const scrollApiRef = useRef<ReturnType<typeof useMessageScroller> | null>(null);
   const initialSeqRef = useRef<number | null>(null);
   const followNavRef = useRef<FollowNavState>(INITIAL_FOLLOW_NAV_STATE);
   const prevTurnActiveRef = useRef(false);
@@ -1800,39 +1884,83 @@ export function ThreadView({
       ),
   );
   const visibleItems = visibleEntries.map((entry) => entry.item);
-  const rows =
-    model === null ? [] : transcriptRows(visibleEntries, model.turns, revertedModelIndices);
-  const toolRunByIndex = new Map<
-    number,
-    { runId: string; calls: RenderedToolCall[]; isHead: boolean; expanded: boolean }
-  >();
-  for (const run of adjacentToolRuns(rows, (row) =>
-    row.kind === 'entry' &&
-    row.item.kind === 'tool_call' &&
-    (row.item.status === 'completed' || row.item.status === 'failed')
-      ? `${row.item.status}:${toolRunKey(row.item)}`
-      : null,
-  )) {
-    const members = rows
-      .slice(run.start, run.start + run.size)
-      .flatMap((row) =>
-        row.kind === 'entry' && row.item.kind === 'tool_call'
-          ? [{ index: row.index, call: row.item }]
-          : [],
-      );
-    const head = members[0];
-    if (head === undefined) continue;
-    const calls = members.map((member) => member.call);
-    const expanded = calls.some((call) => expandedToolRuns.has(call.toolCallId));
-    members.forEach((member, offset) => {
-      toolRunByIndex.set(member.index, {
-        runId: head.call.toolCallId,
-        calls,
-        isHead: offset === 0,
-        expanded,
-      });
+  const toolsLive = !archived && !cancelPending;
+  const shownEntries = visibleEntries.map((entry) =>
+    !toolsLive && entry.item.kind === 'tool_call' && isUnfinishedToolStatus(entry.item.status)
+      ? { ...entry, item: { ...entry.item, status: 'stopped' as const } }
+      : entry,
+  );
+  const segments =
+    model === null
+      ? []
+      : transcriptSegments(
+          shownEntries,
+          model.turns,
+          revertedModelIndices,
+          stepTallyOf,
+          model.supersededAttemptEnds,
+        );
+  const joinedChoices = segments
+    .flatMap((segment) => segmentRows(segment))
+    .flatMap((row) => {
+      if (row.kind !== 'steps') return [];
+      const choice = runChoice(row.run);
+      if (choice === null) return [];
+      return row.run.steps
+        .map((step) => transcriptItemId(step.item, step.modelIndex))
+        .filter((id) => !runChoices.has(id))
+        .map((id) => [id, choice] as const);
     });
-  }
+  if (joinedChoices.length > 0) setRunChoices(new Map([...runChoices, ...joinedChoices]));
+  const foldedTurns: ReadonlySet<number> = new Set(
+    segments.flatMap((segment) =>
+      segment.end !== null &&
+      foldedRows(segment).length > 0 &&
+      !unfoldedTurns.has(segment.end.turnIndex)
+        ? [segment.end.turnIndex]
+        : [],
+    ),
+  );
+  useLayoutEffect(() => {
+    const focused = focusedStepRef.current;
+    if (focused === null || focused.element.isConnected) return;
+    focusedStepRef.current = null;
+    if (document.activeElement !== null && document.activeElement !== document.body) return;
+    const holder = segments
+      .flatMap((segment) => segmentRows(segment))
+      .find(
+        (row) =>
+          row.kind === 'steps' &&
+          row.run.steps.some(
+            (step) => transcriptItemId(step.item, step.modelIndex) === focused.row,
+          ),
+      );
+    const rowKey = holder === undefined ? focused.row : segmentRowKey(holder);
+    const end =
+      segments.find(
+        (segment) =>
+          segment.end !== null && foldedRows(segment).some((row) => segmentRowKey(row) === rowKey),
+      )?.end ?? null;
+    const successor =
+      end !== null && foldedTurns.has(end.turnIndex)
+        ? turnEndToggles.current.get(end.turnIndex)
+        : (runToggles.current.get(rowKey) ??
+          transcriptViewport.current
+            ?.querySelector(`[data-turn-step="${CSS.escape(rowKey)}"]`)
+            ?.querySelector<HTMLElement>('button, [tabindex]'));
+    successor?.focus({ preventScroll: true });
+  });
+  const noteTranscriptFocus = (target: Element): void => {
+    const row = target.closest('[data-turn-step]')?.getAttribute('data-turn-step') ?? null;
+    focusedStepRef.current = row === null ? null : { element: target, row };
+  };
+  const noteTranscriptBlur = (left: Element): void => {
+    queueMicrotask(() => {
+      if (focusedStepRef.current?.element === left && left.isConnected && document.hasFocus()) {
+        focusedStepRef.current = null;
+      }
+    });
+  };
   const agentNotices =
     model === null
       ? []
@@ -1905,6 +2033,152 @@ export function ThreadView({
       break;
     }
   }
+
+  const renderThreadItem = (
+    rendered: ThreadRenderModel,
+    { item, modelIndex, index }: TranscriptEntry,
+    inToolRun: boolean,
+  ): ReactNode => {
+    const itemId = transcriptItemId(item, modelIndex);
+    return (
+      <ThreadItem
+        cloudPageFilenames={cloudPageFilenames}
+        item={item}
+        threadId={info.threadId}
+        agent={info.agent}
+        actionable={!archived && status !== 'exited' && status !== 'error'}
+        streaming={turnActive && index === visibleItems.length - 1}
+        turnCopy={turnCopies.get(index)}
+        terminals={rendered.terminals}
+        permissionsByToolCall={rendered.permissionsByToolCall}
+        span={
+          item.kind === 'tool_call'
+            ? rendered.toolCallSpans[item.toolCallId]
+            : rendered.thoughtSpans[modelIndex]
+        }
+        inToolRun={inToolRun}
+        itemId={itemId}
+        chosen={chosenOpen.get(itemId)}
+        onChooseOpen={chooseOpen}
+        editDrafts={editDrafts}
+        transcriptViewport={transcriptViewport}
+        scrollApiRef={scrollApiRef}
+        showRetry={index === retryNoticeIndex}
+        onRetry={retryThread}
+        showRestore={index === restoreNoticeIndex}
+        onRestore={() => restoreFailedPromptToComposer(index)}
+        authOffer={index === authOfferNoticeIndex ? authOffer : authHistoryOffer}
+        onAuthAction={runAuthAction}
+        runningAuthAction={runningAuthAction}
+        onResend={resendMessage}
+        canSendHere={canPrompt || canQueue}
+        isLatestUserTurn={index === lastUserTurnIndex}
+      />
+    );
+  };
+
+  const renderSegmentRow = (
+    rendered: ThreadRenderModel,
+    row: SegmentRow<StepKind>,
+    place: 'own' | 'turn' | 'fold',
+  ): ReactNode => {
+    const key = segmentRowKey(row);
+    const run = row.kind === 'steps' && row.run.steps.length > 1 ? row.run : null;
+    const entry = row.kind === 'entry' ? row.entry : row.run.steps[0];
+    const toolCall = run === null ? entry.item.kind === 'tool_call' : run.summary.toolCalls > 0;
+    const shared = {
+      'data-tool-call': toolCall ? '' : undefined,
+      'data-turn-step': key,
+    };
+    let content: ReactNode;
+    if (run === null) {
+      content = renderThreadItem(rendered, entry, false);
+    } else {
+      const lastStep = run.steps[run.steps.length - 1];
+      content = (
+        <StepRunRow
+          ref={(node) => {
+            if (node === null) return;
+            runToggles.current.set(run.id, node);
+            return () => {
+              runToggles.current.delete(run.id);
+            };
+          }}
+          run={run}
+          thoughtMs={thoughtRunMs(run, rendered.thoughtSpans)}
+          streaming={turnActive && lastStep.index === visibleItems.length - 1}
+          expanded={runExpanded(run)}
+          onToggle={() => toggleRun(run)}
+        >
+          {run.steps.map((step) => (
+            <Fragment key={transcriptItemId(step.item, step.modelIndex)}>
+              {renderThreadItem(rendered, step, true)}
+            </Fragment>
+          ))}
+        </StepRunRow>
+      );
+    }
+    const sizing = cn(
+      'flex min-w-0 flex-col',
+      place === 'fold'
+        ? '[content-visibility:visible]'
+        : '[contain-intrinsic-size:auto_10rem] [content-visibility:auto] focus-within:[content-visibility:visible]',
+    );
+    if (place !== 'own') {
+      return (
+        <div key={key} className={sizing} {...shared}>
+          {content}
+        </div>
+      );
+    }
+    return (
+      <MessageScrollerItem
+        key={key}
+        messageId={key}
+        className={sizing}
+        scrollAnchor={entry.item.kind === 'message' && entry.item.role === 'user'}
+        {...shared}
+      >
+        {content}
+      </MessageScrollerItem>
+    );
+  };
+
+  const workingRow = (
+    <Fragment key="working">
+      {status === 'awaiting_permission' ? (
+        <div
+          className="flex items-center gap-2 px-1 py-1 text-muted-foreground text-sm shimmer"
+          data-testid="agent-thread-awaiting-permission"
+        >
+          <span>{t`Waiting for your approval`}</span>
+        </div>
+      ) : (
+        <WorkingAvatar
+          status={working.text}
+          statusVerbatim={working.verbatim}
+          detail={working.preview}
+          className="px-1 py-1"
+          testId="agent-thread-working"
+        >
+          {lastTurn !== undefined && lastTurn.outcome === undefined ? (
+            <TurnElapsed key={lastTurn.startedAt} startedAt={lastTurn.startedAt} />
+          ) : null}
+        </WorkingAvatar>
+      )}
+    </Fragment>
+  );
+
+  const renderTurn = (turnIndex: number, children: ReactNode, part = 0): ReactNode => (
+    <MessageScrollerItem
+      key={turnPartId(turnIndex, part)}
+      messageId={turnPartId(turnIndex, part)}
+      className="flex flex-col gap-4 [content-visibility:visible] [&>[data-tool-call]+[data-tool-call]]:-mt-1"
+      data-testid="agent-thread-turn"
+    >
+      {children}
+    </MessageScrollerItem>
+  );
 
   const resumeFailure =
     recovery.kind === 'resume-failed'
@@ -2083,6 +2357,7 @@ export function ThreadView({
                   className={cn('min-h-0 flex-1', unsentFirstMessage !== null && 'min-h-20')}
                 >
                   <MessageScrollerViewport
+                    ref={transcriptViewport}
                     aria-label={t`Agent transcript`}
                     className="pt-6 pb-4 subtle-scrollbar scroll-fade-mask"
                     data-testid="agent-thread-transcript"
@@ -2092,105 +2367,124 @@ export function ThreadView({
                         CHAT_COLUMN_CLASS,
                         'gap-4 px-5 [&>[data-tool-call]+[data-tool-call]]:-mt-1',
                       )}
+                      onFocus={(event) => noteTranscriptFocus(event.target)}
+                      onBlur={(event) => noteTranscriptBlur(event.target)}
                     >
-                      {rows.map((row) => {
-                        if (row.kind === 'turn-end') {
-                          return <TurnEndLine key={`turn-end-${row.turnIndex}`} turn={row.turn} />;
-                        }
-                        const { item, modelIndex, index } = row;
-                        const id = transcriptItemId(item, modelIndex);
-                        const group = toolRunByIndex.get(index);
-                        const collapsed = group !== undefined && !group.expanded;
-                        if (collapsed && !group.isHead) return null;
-                        if (collapsed && group.isHead) {
-                          const runId = group.runId;
-                          return (
-                            <MessageScrollerItem
-                              key={id}
-                              messageId={id}
-                              className="flex flex-col"
-                              data-tool-call=""
-                            >
-                              <ToolCallGroupRow
-                                calls={group.calls}
-                                onExpand={() => {
-                                  setExpandedToolRuns((previous) => new Set(previous).add(runId));
-                                  setPendingToolFocus(runId);
-                                }}
-                              />
-                            </MessageScrollerItem>
+                      {[
+                        ...segments.flatMap((segment, index) => {
+                          const lead = segment.lead.map((row) =>
+                            renderSegmentRow(model, row, 'own'),
                           );
-                        }
-                        return (
-                          <MessageScrollerItem
-                            key={id}
-                            messageId={id}
-                            className="flex flex-col"
-                            scrollAnchor={item.kind === 'message' && item.role === 'user'}
-                            data-tool-call={item.kind === 'tool_call' ? '' : undefined}
-                          >
-                            <ThreadItem
-                              cloudPageFilenames={cloudPageFilenames}
-                              item={item}
-                              threadId={info.threadId}
-                              agent={info.agent}
-                              actionable={!archived && status !== 'exited' && status !== 'error'}
-                              toolsLive={!archived && !cancelPending}
-                              streaming={turnActive && index === visibleItems.length - 1}
-                              turnCopy={turnCopies.get(index)}
-                              terminals={model.terminals}
-                              permissionsByToolCall={model.permissionsByToolCall}
-                              span={
-                                item.kind === 'tool_call'
-                                  ? model.toolCallSpans[item.toolCallId]
-                                  : model.thoughtSpans[modelIndex]
-                              }
-                              inToolRun={group !== undefined}
-                              takeToolFocus={
-                                item.kind === 'tool_call' && item.toolCallId === pendingToolFocus
-                              }
-                              onToolFocusTaken={clearPendingToolFocus}
-                              showRetry={index === retryNoticeIndex}
-                              onRetry={retryThread}
-                              showRestore={index === restoreNoticeIndex}
-                              onRestore={() => restoreFailedPromptToComposer(index)}
-                              authOffer={
-                                index === authOfferNoticeIndex ? authOffer : authHistoryOffer
-                              }
-                              onAuthAction={runAuthAction}
-                              runningAuthAction={runningAuthAction}
-                              onResend={resendMessage}
-                              canSendHere={canPrompt || canQueue}
-                              isLatestUserTurn={index === lastUserTurnIndex}
-                            />
-                          </MessageScrollerItem>
-                        );
-                      })}
-                      {turnActive ? (
-                        status === 'awaiting_permission' ? (
-                          <div
-                            className="flex items-center gap-2 px-1 py-1 text-muted-foreground text-sm shimmer"
-                            data-testid="agent-thread-awaiting-permission"
-                          >
-                            <span>{t`Waiting for your approval`}</span>
-                          </div>
-                        ) : (
-                          <WorkingAvatar
-                            status={working.text}
-                            statusVerbatim={working.verbatim}
-                            detail={working.preview}
-                            className="px-1 py-1"
-                            testId="agent-thread-working"
-                          >
-                            {lastTurn !== undefined && lastTurn.outcome === undefined ? (
-                              <TurnElapsed
-                                key={lastTurn.startedAt}
-                                startedAt={lastTurn.startedAt}
-                              />
-                            ) : null}
-                          </WorkingAvatar>
-                        )
-                      ) : status === 'installing' || status === 'spawning' ? (
+                          if (segment.end === null) {
+                            const live = turnActive && index === segments.length - 1;
+                            if (!live) {
+                              return [
+                                ...lead,
+                                ...segment.rest.map((row) => renderSegmentRow(model, row, 'own')),
+                              ];
+                            }
+                            const liveTurn = model.turns.length - 1;
+                            const [before, steers] = splitAtSteers(segment.rest);
+                            return [
+                              ...lead,
+                              ...(steers.length === 0
+                                ? []
+                                : [
+                                    renderTurn(
+                                      liveTurn,
+                                      before.map((row) => renderSegmentRow(model, row, 'turn')),
+                                    ),
+                                  ]),
+                              ...steers.flatMap(({ steer, work }, at) => [
+                                renderSegmentRow(model, steer, 'own'),
+                                ...(at < steers.length - 1
+                                  ? work.length === 0
+                                    ? []
+                                    : [
+                                        renderTurn(
+                                          liveTurn,
+                                          work.map((row) => renderSegmentRow(model, row, 'turn')),
+                                          at + 1,
+                                        ),
+                                      ]
+                                  : []),
+                              ]),
+                              renderTurn(
+                                liveTurn,
+                                [
+                                  ...(steers.at(-1)?.work ?? before).map((row) =>
+                                    renderSegmentRow(model, row, 'turn'),
+                                  ),
+                                  workingRow,
+                                ],
+                                steers.length,
+                              ),
+                            ];
+                          }
+                          const { turn, turnIndex } = segment.end;
+                          const reply = segment.reply.map((row) =>
+                            renderSegmentRow(model, row, 'turn'),
+                          );
+                          if (segment.work.length === 0 && segment.steers.length === 0) {
+                            return [
+                              ...lead,
+                              renderTurn(turnIndex, [
+                                ...reply,
+                                <TurnEndLine key="turn-end" turn={turn} />,
+                              ]),
+                            ];
+                          }
+                          const after = [
+                            ...segment.waiting.map((row) => renderSegmentRow(model, row, 'turn')),
+                            ...reply,
+                          ];
+                          return [
+                            ...lead,
+                            renderTurn(turnIndex, [
+                              <TurnFold
+                                key="turn-end"
+                                turn={turn}
+                                failed={segment.failed}
+                                open={!foldedTurns.has(turnIndex)}
+                                onToggle={() => toggleTurn(turnIndex)}
+                                triggerRef={(node) => {
+                                  if (node === null) return;
+                                  turnEndToggles.current.set(turnIndex, node);
+                                  return () => {
+                                    turnEndToggles.current.delete(turnIndex);
+                                  };
+                                }}
+                              >
+                                {segment.work.map((row) => renderSegmentRow(model, row, 'fold'))}
+                              </TurnFold>,
+                              ...(segment.steers.length === 0 ? after : []),
+                            ]),
+                            ...segment.steers.flatMap(({ steer, work }, at) => {
+                              const last = at === segment.steers.length - 1;
+                              const shown = [
+                                ...(foldedTurns.has(turnIndex) || work.length === 0
+                                  ? []
+                                  : [
+                                      <TurnSteps key="turn-steps">
+                                        {work.map((row) => renderSegmentRow(model, row, 'fold'))}
+                                      </TurnSteps>,
+                                    ]),
+                                ...(last ? after : []),
+                              ];
+                              return [
+                                renderSegmentRow(model, steer, 'own'),
+                                ...(shown.length === 0
+                                  ? []
+                                  : [renderTurn(turnIndex, shown, at + 1)]),
+                              ];
+                            }),
+                          ];
+                        }),
+                        ...(turnActive && segments.at(-1)?.end !== null
+                          ? [renderTurn(model.turns.length - 1, workingRow)]
+                          : []),
+                      ]}
+                      {!turnActive && (status === 'installing' || status === 'spawning') ? (
                         <div
                           className="flex items-center gap-2 px-1 py-1 text-muted-foreground text-sm"
                           data-testid="agent-thread-starting"
@@ -2938,15 +3232,18 @@ function ThreadItem({
   threadId,
   agent,
   actionable,
-  toolsLive,
   streaming,
   turnCopy,
   terminals,
   permissionsByToolCall,
   span,
   inToolRun,
-  takeToolFocus,
-  onToolFocusTaken,
+  itemId,
+  chosen,
+  onChooseOpen,
+  editDrafts,
+  transcriptViewport,
+  scrollApiRef,
   showRetry,
   onRetry,
   showRestore,
@@ -2963,15 +3260,18 @@ function ThreadItem({
   threadId: string;
   agent: ThreadInfo['agent'];
   actionable: boolean;
-  toolsLive: boolean;
   streaming: boolean;
   turnCopy: AgentTurnCopy | undefined;
   terminals: Record<string, RenderedTerminal>;
   permissionsByToolCall: Record<string, RenderedPermission>;
   span: ItemSpan | undefined;
   inToolRun: boolean;
-  takeToolFocus: boolean;
-  onToolFocusTaken: () => void;
+  itemId: string;
+  chosen: ChosenParts | undefined;
+  onChooseOpen: ChooseOpen;
+  editDrafts: Map<string, JSONContent>;
+  transcriptViewport: RefObject<HTMLDivElement | null>;
+  scrollApiRef: RefObject<ScrollApi | null>;
   showRetry: boolean;
   onRetry: () => void;
   showRestore: boolean;
@@ -2987,6 +3287,13 @@ function ThreadItem({
   canSendHere: boolean;
   isLatestUserTurn: boolean;
 }): ReactNode {
+  const disclosure: DisclosureMemory = (part) => ({
+    open: chosen?.[part] ?? null,
+    choose: (open, keepStill) =>
+      holdStill(transcriptViewport, scrollApiRef, keepStill, () =>
+        onChooseOpen(itemId, part, open),
+      ),
+  });
   switch (item.kind) {
     case 'message':
       return (
@@ -2995,6 +3302,8 @@ function ThreadItem({
           item={item}
           streaming={streaming}
           span={span}
+          disclosure={disclosure}
+          editDraft={{ drafts: editDrafts, key: itemId }}
           turnCopy={turnCopy}
           agent={agent}
           onResend={onResend}
@@ -3005,17 +3314,12 @@ function ThreadItem({
     case 'tool_call':
       return (
         <ToolCallCard
-          call={
-            toolsLive || !isUnfinishedToolStatus(item.status)
-              ? item
-              : { ...item, status: 'stopped' }
-          }
+          call={item}
           terminals={terminals}
           permission={permissionsByToolCall[item.toolCallId]}
           span={span}
           inToolRun={inToolRun}
-          takeFocus={takeToolFocus}
-          onFocusTaken={onToolFocusTaken}
+          disclosure={disclosure}
         />
       );
     case 'permission':
@@ -3085,52 +3389,79 @@ function AgentNoticeCard({
   );
 }
 
+function ThoughtLabel({ ms }: { ms: number | null }): ReactNode {
+  const { t, i18n } = useLingui();
+  if (ms === null) return t`Thinking`;
+  const duration = formatSpanDuration(ms, i18n.locale);
+  return (
+    <Trans>
+      Thought for <span className="normal-case">{duration}</span>
+    </Trans>
+  );
+}
+
+const THOUGHT_TOGGLE_CLASS =
+  'h-auto w-full justify-start gap-1 px-0 py-0.5 text-[10px] text-muted-foreground uppercase tracking-wide hover:bg-transparent';
+
+function ThoughtToggleContent({
+  expanded,
+  ms,
+  preview,
+  labelTestId,
+}: {
+  expanded: boolean;
+  ms: number | null;
+  preview: string | null;
+  labelTestId?: string;
+}): ReactNode {
+  const Chevron = expanded ? ChevronDown : ChevronRight;
+  return (
+    <>
+      <Chevron className="size-3 rtl:-scale-x-100" aria-hidden="true" />
+      <span data-testid={labelTestId}>
+        <ThoughtLabel ms={ms} />
+      </span>
+      {expanded || preview === null ? null : (
+        <bdi
+          data-testid="agent-thread-thought-preview"
+          className="min-w-0 flex-1 truncate text-start font-normal text-xs normal-case italic tracking-normal"
+        >
+          {preview}
+        </bdi>
+      )}
+    </>
+  );
+}
+
 function ThoughtBlock({
   item,
   streaming,
   span,
+  chosen,
 }: {
   item: Extract<RenderedItem, { kind: 'message' }>;
   streaming: boolean;
   span: ItemSpan | undefined;
+  chosen: ChosenOpen;
 }): ReactNode {
-  const { t, i18n } = useLingui();
   const endedAt = span?.endedAt ?? null;
-  const duration =
-    span === undefined || endedAt === null
-      ? null
-      : formatSpanDuration(endedAt - span.startedAt, i18n.locale);
-  const label =
-    duration === null ? (
-      t`Thinking`
-    ) : (
-      <Trans>
-        Thought for <span className="normal-case">{duration}</span>
-      </Trans>
-    );
-  const [open, setOpen] = useState(false);
+  const open = chosen.open ?? false;
   return (
     <div data-testid="agent-thread-thought">
       <Button
         type="button"
         variant="ghost"
         size="sm"
-        className="h-auto w-full justify-start gap-1 px-0 py-0.5 text-[10px] text-muted-foreground uppercase tracking-wide hover:bg-transparent"
-        onClick={() => setOpen((value) => !value)}
         aria-expanded={open}
+        onClick={(event) => chosen.choose(!open, event.currentTarget)}
         data-testid="agent-thread-thought-toggle"
+        className={THOUGHT_TOGGLE_CLASS}
       >
-        {open ? (
-          <ChevronDown className="size-3" aria-hidden="true" />
-        ) : (
-          <ChevronRight className="size-3" aria-hidden="true" />
-        )}
-        <span>{label}</span>
-        {open ? null : (
-          <span className="min-w-0 flex-1 truncate text-left font-normal text-xs normal-case italic tracking-normal">
-            {thoughtPreview(item.text, streaming)}
-          </span>
-        )}
+        <ThoughtToggleContent
+          expanded={open}
+          ms={span === undefined || endedAt === null ? null : endedAt - span.startedAt}
+          preview={thoughtPreview(item.text, streaming)}
+        />
       </Button>
       {open ? (
         <div className="px-1 text-muted-foreground text-xs italic **:not-[.katex,.katex_*]:font-normal! **:not-[.katex,.katex_*]:text-xs!">
@@ -3580,6 +3911,8 @@ function MessageBubble({
   item,
   streaming,
   span,
+  disclosure,
+  editDraft,
   turnCopy,
   agent,
   onResend,
@@ -3590,6 +3923,8 @@ function MessageBubble({
   item: Extract<RenderedItem, { kind: 'message' }>;
   streaming?: boolean;
   span?: ItemSpan;
+  disclosure: DisclosureMemory;
+  editDraft: EditDraft;
   turnCopy?: AgentTurnCopy;
   agent: ThreadInfo['agent'];
   onResend: (
@@ -3600,20 +3935,29 @@ function MessageBubble({
   canSendHere: boolean;
   isLatestUserTurn: boolean;
 }): ReactNode {
-  const [editing, setEditing] = useState(false);
+  const edit = disclosure('edit');
+  const editing = edit.open === true;
   const [restoreFocus, setRestoreFocus] = useState(false);
   const editSession = useRef(0);
   const openEditor = (): void => {
     editSession.current += 1;
-    setEditing(true);
+    edit.choose(true, null);
   };
   const closeEditor = (restore: boolean): void => {
     editSession.current += 1;
-    setEditing(false);
+    editDraft.drafts.delete(editDraft.key);
+    edit.choose(false, null);
     setRestoreFocus(restore);
   };
   if (item.role === 'thought') {
-    return <ThoughtBlock item={item} streaming={streaming === true} span={span} />;
+    return (
+      <ThoughtBlock
+        item={item}
+        streaming={streaming === true}
+        span={span}
+        chosen={disclosure('body')}
+      />
+    );
   }
   if (item.role !== 'user') {
     return (
@@ -3651,6 +3995,7 @@ function MessageBubble({
         {editing ? (
           <UserMessageEditor
             initialText={item.text}
+            draft={editDraft}
             currentAgent={agent}
             canSendHere={canSendHere}
             onCancel={() => closeEditor(true)}
@@ -3929,13 +4274,19 @@ function ToolOutputBlock({ text, mode }: { text: string; mode: ToolOutputMode })
   );
 }
 
-function CappedToolBody({ children }: { children: ReactNode }): ReactNode {
+function CappedToolBody({
+  chosen,
+  children,
+}: {
+  chosen: ChosenOpen;
+  children: ReactNode;
+}): ReactNode {
   const { t } = useLingui();
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const contentRef = useRef<HTMLDivElement | null>(null);
-  const [overflowing, setOverflowing] = useState(false);
-  const [showAll, setShowAll] = useState(false);
-  useEffect(() => {
+  const [overflowing, setOverflowing] = useState<boolean | null>(null);
+  const showAll = chosen.open ?? false;
+  useLayoutEffect(() => {
     if (showAll) return;
     const body = bodyRef.current;
     const content = contentRef.current;
@@ -3947,7 +4298,7 @@ function CappedToolBody({ children }: { children: ReactNode }): ReactNode {
     observer.observe(content);
     return () => observer.disconnect();
   }, [showAll]);
-  const capped = !showAll && overflowing;
+  const capped = !showAll && overflowing === true;
   return (
     <>
       <div
@@ -3963,13 +4314,15 @@ function CappedToolBody({ children }: { children: ReactNode }): ReactNode {
           {children}
         </div>
       </div>
-      {overflowing ? (
+      {showAll || overflowing !== false ? (
         <Button
           type="button"
           variant="ghost"
           size="sm"
           className="h-auto self-start px-1 py-0.5 text-[10px] text-muted-foreground uppercase tracking-wide hover:bg-transparent"
-          onClick={() => setShowAll((value) => !value)}
+          onClick={(event) =>
+            chosen.choose(!showAll, showAll ? event.currentTarget : bodyRef.current)
+          }
           aria-expanded={showAll}
           data-testid="agent-thread-tool-show-all"
         >
@@ -4007,66 +4360,143 @@ function stripWrappingFence(text: string): string {
   return lines.slice(1, -1).join('\n');
 }
 
-function ToolCallGroupRow({
-  calls,
-  onExpand,
+const STEP_ICONS: Record<StepKind, typeof Wrench> = {
+  command: TerminalIcon,
+  edit: SquarePen,
+  read: FileText,
+  search: Search,
+  delete: Trash2,
+  move: FolderInput,
+  fetch: Globe,
+  other: Wrench,
+};
+
+function thoughtRunMs(run: StepRun<StepKind>, spans: Record<number, ItemSpan>): number | null {
+  let total = 0;
+  for (const step of run.steps) {
+    const span = spans[step.modelIndex];
+    if (span === undefined || span.endedAt === null) return null;
+    total += span.endedAt - span.startedAt;
+  }
+  return total;
+}
+
+function isClipped(element: HTMLElement | null): boolean {
+  return element !== null && element.scrollWidth > element.clientWidth;
+}
+
+function StepRunRow({
+  ref,
+  run,
+  thoughtMs,
+  streaming,
+  expanded,
+  onToggle,
+  children,
 }: {
-  calls: readonly RenderedToolCall[];
-  onExpand: () => void;
+  ref: Ref<HTMLButtonElement>;
+  run: StepRun<StepKind>;
+  thoughtMs: number | null;
+  streaming: boolean;
+  expanded: boolean;
+  onToggle: () => void;
+  children: ReactNode;
 }): ReactNode {
-  const { t } = useLingui();
-  const head = calls[0];
-  if (head === undefined) return null;
-  const Icon = TOOL_ICONS[describeToolCall(head).glyph];
-  const label = toolRunLabel(head);
-  const details = calls
-    .map((call) => {
-      const path = call.locations[0]?.path ?? call.diffs[0]?.path;
-      return path !== undefined ? (path.split('/').pop() ?? path) : describeToolCall(call).preview;
-    })
-    .filter((detail): detail is string => detail !== undefined && detail !== '');
-  const shown = [...new Set(details)].slice(0, 2);
-  const rest = details.length - shown.length;
-  const summary =
-    shown.length === 0 ? '' : rest > 0 ? t`${shown.join(', ')} +${rest} more` : shown.join(', ');
-  const tooltip = toolTooltipText(head, label);
-  const button = (
-    <Button
-      type="button"
-      variant="ghost"
-      size="sm"
-      className="h-auto w-full justify-start gap-1.5 rounded-md px-2 py-1.5 font-normal"
-      onClick={onExpand}
-      aria-expanded={false}
-      data-testid="agent-thread-tool-group-expand"
-    >
-      <Icon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-      <span className="min-w-0 truncate" data-testid="agent-thread-tool-group-label">
-        {t`${calls.length} × ${label}`}
-      </span>
-      {summary === '' ? null : (
-        <span className="min-w-0 flex-1 truncate text-left text-muted-foreground/70">
-          {summary}
-        </span>
-      )}
-      <span className="ml-auto flex shrink-0 items-center gap-1.5">
-        {head.status === 'failed' ? (
-          <ToolStatusIndicator status="failed" completedLive={false} checkVisible={false} />
-        ) : null}
-        <ChevronRight className="size-3 shrink-0 text-muted-foreground" aria-hidden />
-      </span>
-    </Button>
-  );
+  const { i18n } = useLingui();
+  const stepsId = useId();
+  const { summary } = run;
+  const lastStep = run.steps[run.steps.length - 1];
+  const Icon = STEP_ICONS[summary.kinds[0]?.kind ?? 'other'];
+  const Chevron = expanded ? ChevronDown : ChevronRight;
+  const label = stepRunLabel(summary, i18n.locale);
+  const labelElement = useRef<HTMLSpanElement>(null);
+  const toolRun = summary.toolCalls > 0;
   return (
-    <div className="text-xs" data-testid="agent-thread-tool-group">
-      {tooltip === null ? (
-        button
-      ) : (
-        <Tooltip>
-          <TooltipTrigger render={button} />
-          <ToolTooltipContent text={tooltip} />
-        </Tooltip>
-      )}
+    <div className="text-xs" data-testid="agent-thread-step-run">
+      <Tooltip
+        disabled={!toolRun}
+        onOpenChange={(open, details) => {
+          if (open && !isClipped(labelElement.current)) details.cancel();
+        }}
+      >
+        <TooltipTrigger
+          render={
+            <Button
+              ref={ref}
+              type="button"
+              variant="ghost"
+              size="sm"
+              aria-expanded={expanded}
+              aria-controls={expanded ? stepsId : undefined}
+              onClick={onToggle}
+              data-testid="agent-thread-step-run-toggle"
+              className={
+                toolRun
+                  ? 'h-auto w-full justify-start gap-1.5 rounded-md px-2 py-1.5 font-normal'
+                  : THOUGHT_TOGGLE_CLASS
+              }
+            >
+              {toolRun ? (
+                <>
+                  <Icon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                  <span
+                    ref={labelElement}
+                    className={
+                      expanded
+                        ? 'min-w-0 text-start whitespace-normal break-words'
+                        : 'min-w-0 truncate'
+                    }
+                    data-testid="agent-thread-step-run-label"
+                  >
+                    {label}
+                  </span>
+                  <span className="ms-auto flex shrink-0 items-center gap-1.5">
+                    {summary.failed > 0 ? (
+                      <Badge
+                        variant="destructive"
+                        className="px-1.5 py-0 text-[10px]"
+                        data-testid="agent-thread-step-run-failed"
+                      >
+                        {stepRunFailures(summary.failed)}
+                      </Badge>
+                    ) : null}
+                    {summary.unfinished > 0 ? (
+                      <Spinner className="size-3.5 text-muted-foreground" aria-hidden="true" />
+                    ) : null}
+                    <Chevron
+                      className="size-3 shrink-0 text-muted-foreground rtl:-scale-x-100"
+                      aria-hidden="true"
+                    />
+                  </span>
+                </>
+              ) : (
+                <ThoughtToggleContent
+                  expanded={expanded}
+                  ms={thoughtMs}
+                  preview={
+                    lastStep.item.kind === 'message'
+                      ? thoughtPreview(lastStep.item.text, streaming)
+                      : null
+                  }
+                  labelTestId="agent-thread-step-run-label"
+                />
+              )}
+            </Button>
+          }
+        />
+        <TooltipContent side="top" align="start">
+          {label}
+        </TooltipContent>
+      </Tooltip>
+      {expanded ? (
+        <div
+          id={stepsId}
+          className="ms-2 mt-1 flex flex-col gap-1 border-border/60 border-s ps-2"
+          data-testid="agent-thread-step-run-steps"
+        >
+          {children}
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -4077,20 +4507,18 @@ function ToolCallCard({
   permission,
   span,
   inToolRun,
-  takeFocus,
-  onFocusTaken,
+  disclosure,
 }: {
   call: RenderedToolCall;
   terminals: Record<string, RenderedTerminal>;
   permission?: RenderedPermission;
   span?: ItemSpan;
   inToolRun: boolean;
-  takeFocus: boolean;
-  onFocusTaken: () => void;
+  disclosure: DisclosureMemory;
 }): ReactNode {
   const { t, i18n } = useLingui();
-  const [chosenOpen, setChosenOpen] = useState<boolean | null>(null);
-  const open = chosenOpen ?? (call.status === 'failed' && !inToolRun);
+  const chosen = disclosure('body');
+  const open = chosen.open ?? (call.status === 'failed' && !inToolRun);
   const prevStatusRef = useRef(call.status);
   const rowButtonRef = useRef<HTMLButtonElement>(null);
   const focusedInBodyRef = useRef<Element | null>(null);
@@ -4145,14 +4573,8 @@ function ToolCallCard({
       return () => clearTimeout(timer);
     }
   }, [call.status]);
-  const reportFocusTaken = useEffectEvent(onFocusTaken);
-  useEffect(() => {
-    if (!takeFocus) return;
-    (rowButtonRef.current ?? cardRef.current)?.focus();
-    reportFocusTaken();
-  }, [takeFocus]);
-  const toggleOpen = (): void => {
-    setChosenOpen(!open);
+  const toggleOpen = (event: MouseEvent<HTMLButtonElement>): void => {
+    chosen.choose(!open, event.currentTarget);
   };
   const display = describeToolCall(call);
   const Icon = TOOL_ICONS[display.glyph];
@@ -4251,7 +4673,7 @@ function ToolCallCard({
       )}
       {expanded ? (
         <div className="flex flex-col gap-1.5 border-border/60 border-t px-2 py-1.5">
-          <CappedToolBody>
+          <CappedToolBody chosen={disclosure('output')}>
             {call.diffs.map((diff, index) => (
               // biome-ignore lint/suspicious/noArrayIndexKey: diffs are positional within a card
               <InlineDiff key={index} diff={diff} />
@@ -4275,7 +4697,9 @@ function ToolCallCard({
                 ) : null}
               </div>
             ) : null}
-            {rawInput !== null ? <RawInputBlock text={rawInput} /> : null}
+            {rawInput !== null ? (
+              <RawInputBlock text={rawInput} chosen={disclosure('input')} />
+            ) : null}
             {call.locations.length > 0 ? (
               <div className="flex flex-wrap gap-1 text-muted-foreground">
                 {call.locations.map((loc, index) => (
@@ -4543,9 +4967,9 @@ function TerminalBlock({
   );
 }
 
-function RawInputBlock({ text }: { text: string }): ReactNode {
+function RawInputBlock({ text, chosen }: { text: string; chosen: ChosenOpen }): ReactNode {
   const { t } = useLingui();
-  const [open, setOpen] = useState(false);
+  const open = chosen.open ?? false;
   return (
     <div data-testid="agent-thread-tool-raw-input">
       <Button
@@ -4553,7 +4977,7 @@ function RawInputBlock({ text }: { text: string }): ReactNode {
         variant="ghost"
         size="sm"
         className="h-auto w-full justify-start gap-1 px-0 py-0.5 text-[10px] text-muted-foreground uppercase tracking-wide hover:bg-transparent"
-        onClick={() => setOpen((value) => !value)}
+        onClick={(event) => chosen.choose(!open, event.currentTarget)}
         aria-expanded={open}
       >
         {open ? (

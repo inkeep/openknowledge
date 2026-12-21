@@ -165,12 +165,6 @@ msgstr "{0, plural, other {클라우드에서 문서 #개를 열 수 있을 때�
 msgid "{0} (opens in a new tab)"
 msgstr "{0}(새 탭에서 열림)"
 
-msgid "{0} +{rest} more"
-msgstr "{0} 외 {rest}개"
-
-msgid "{0} × {label}"
-msgstr "{0} × {label}"
-
 msgid "{0} acts without asking — OpenKnowledge can't add permission prompts for it"
 msgstr "{0}이 확인 없이 작업합니다. OpenKnowledge는 이 에이전트에 권한 확인을 추가할 수 없습니다."
 
@@ -566,11 +560,53 @@ msgstr "{count, plural, other {변경 사항 #개를 확인할 수 없습니다}
 msgid "{count, plural, one {Delete} other {Delete # items}}"
 msgstr "{count, plural, other {#개 항목 삭제}}"
 
+msgid "{count, plural, one {deleted # file} other {deleted # files}}"
+msgstr "{count, plural, other {파일 #개 삭제함}}"
+
+msgid "{count, plural, one {deleting # file} other {deleting # files}}"
+msgstr "{count, plural, other {파일 #개 삭제 중}}"
+
+msgid "{count, plural, one {edited # file} other {edited # files}}"
+msgstr "{count, plural, other {파일 #개 편집함}}"
+
+msgid "{count, plural, one {editing # file} other {editing # files}}"
+msgstr "{count, plural, other {파일 #개 편집 중}}"
+
+msgid "{count, plural, one {fetched # page} other {fetched # pages}}"
+msgstr "{count, plural, other {페이지 #개 가져옴}}"
+
+msgid "{count, plural, one {fetching # page} other {fetching # pages}}"
+msgstr "{count, plural, other {페이지 #개 가져오는 중}}"
+
 msgid "{count, plural, one {Move to Trash} other {Move # items to the Trash}}"
 msgstr "{count, plural, other {#개 항목을 휴지통으로 이동}}"
 
+msgid "{count, plural, one {moved # file} other {moved # files}}"
+msgstr "{count, plural, other {파일 #개 이동함}}"
+
+msgid "{count, plural, one {moving # file} other {moving # files}}"
+msgstr "{count, plural, other {파일 #개 이동 중}}"
+
+msgid "{count, plural, one {ran # command} other {ran # commands}}"
+msgstr "{count, plural, other {명령 #개 실행함}}"
+
+msgid "{count, plural, one {ran # search} other {ran # searches}}"
+msgstr "{count, plural, other {검색 #회 실행함}}"
+
+msgid "{count, plural, one {read # file} other {read # files}}"
+msgstr "{count, plural, other {파일 #개 읽음}}"
+
+msgid "{count, plural, one {reading # file} other {reading # files}}"
+msgstr "{count, plural, other {파일 #개 읽는 중}}"
+
 msgid "{count, plural, one {Removed # brain whose temporary folder no longer exists.} other {Removed # brains whose temporary folders no longer exist.}}"
 msgstr "{count, plural, other {임시 폴더가 더 이상 없는 브레인 #개를 제거했습니다.}}"
+
+msgid "{count, plural, one {running # command} other {running # commands}}"
+msgstr "{count, plural, other {명령 #개 실행 중}}"
+
+msgid "{count, plural, one {running # search} other {running # searches}}"
+msgstr "{count, plural, other {검색 #회 실행 중}}"
 
 msgid "{count, plural, one {They're the only Owner of # brain. Ask a workspace Owner to remove {name}.} other {They're the only Owner of # brains. Ask a workspace Owner to remove {name}.}}"
 msgstr "{count, plural, other {이 사람은 브레인 #개의 유일한 소유자입니다. 워크스페이스 소유자에게 {name}을(를) 제거해 달라고 요청하세요.}}"
@@ -586,6 +622,36 @@ msgstr "{count, plural, other {{name} 로그인 #개가 모두 로그아웃됩�
 
 msgid "{count, plural, one {This signs out # {name} sign-in.} other {This signs out all # {name} sign-ins.}}"
 msgstr "{count, plural, other {{name} 로그인 #개가 모두 로그아웃됩니다.}}"
+
+msgid "{count, plural, one {tried to delete # file} other {tried to delete # files}}"
+msgstr "{count, plural, other {파일 #개 삭제 시도함}}"
+
+msgid "{count, plural, one {tried to edit # file} other {tried to edit # files}}"
+msgstr "{count, plural, other {파일 #개 편집 시도함}}"
+
+msgid "{count, plural, one {tried to fetch # page} other {tried to fetch # pages}}"
+msgstr "{count, plural, other {페이지 #개 가져오기 시도함}}"
+
+msgid "{count, plural, one {tried to move # file} other {tried to move # files}}"
+msgstr "{count, plural, other {파일 #개 이동 시도함}}"
+
+msgid "{count, plural, one {tried to read # file} other {tried to read # files}}"
+msgstr "{count, plural, other {파일 #개 읽기 시도함}}"
+
+msgid "{count, plural, one {tried to run # command} other {tried to run # commands}}"
+msgstr "{count, plural, other {명령 #개 실행 시도함}}"
+
+msgid "{count, plural, one {tried to run # search} other {tried to run # searches}}"
+msgstr "{count, plural, other {검색 #회 실행 시도함}}"
+
+msgid "{count, plural, one {tried to use # tool} other {tried to use # tools}}"
+msgstr "{count, plural, other {도구 #개 사용 시도함}}"
+
+msgid "{count, plural, one {used # tool} other {used # tools}}"
+msgstr "{count, plural, other {도구 #개 사용함}}"
+
+msgid "{count, plural, one {using # tool} other {using # tools}}"
+msgstr "{count, plural, other {도구 #개 사용 중}}"
 
 msgid "{count} skills"
 msgstr "스킬 {count}개"
@@ -661,6 +727,12 @@ msgstr "{entry}은(는) 본인의 이메일 주소입니다."
 
 msgid "{existingCount, plural, one {One file was already there} other {{existingCount} files were already there}}"
 msgstr "{existingCount, plural, other {파일 {existingCount}개가 이미 있었습니다}}"
+
+msgid "{failed, plural, one {# failed} other {# failed}}"
+msgstr "{failed, plural, other {#개 실패}}"
+
+msgid "{failed, plural, one {# tool call failed} other {# tool calls failed}}"
+msgstr "{failed, plural, other {도구 호출 #개 실패}}"
 
 msgid "{failedCount, plural, one {1 file failed to upload} other {{failedCount} files failed to upload}}"
 msgstr "{failedCount, plural, other {{failedCount}개 파일을 업로드하지 못했습니다}}"
@@ -6684,9 +6756,6 @@ msgstr "빠름"
 msgid "Feedback isn't available right now. Please try again later."
 msgstr "현재 피드백을 사용할 수 없습니다. 나중에 다시 시도하세요."
 
-msgid "Fetch"
-msgstr "가져오기"
-
 msgid "Fetches a web page"
 msgstr "웹 페이지를 가져옵니다"
 
@@ -11796,9 +11865,6 @@ msgstr "계정 다시 활성화"
 msgid "Reactivate your account to use it again."
 msgstr "계정을 다시 사용하려면 다시 활성화하세요."
 
-msgid "Read"
-msgstr "읽기"
-
 msgid "Read through this codebase and draft a technical spec for the most complex module: an overview, the architecture, key files, and open questions, all linked from a specs index page."
 msgstr "이 코드베이스를 읽고 가장 복잡한 모듈의 기술 사양 초안을 작성합니다. 개요, 아키텍처, 주요 파일, 미해결 질문을 모두 사양 색인 페이지에서 연결합니다."
 
@@ -12736,9 +12802,6 @@ msgstr "행 옵션"
 
 msgid "Ruminating…"
 msgstr "곰곰이 생각 중…"
-
-msgid "Run"
-msgstr "실행"
 
 msgid "Run {0} {1} without verification?"
 msgstr "검증 없이 {0} {1}을(를) 실행할까요?"
@@ -15524,9 +15587,6 @@ msgstr "이 초대를 수락하면 워크스페이스에 다시 액세스할 수
 
 msgid "They're still in the trash. Try again."
 msgstr "아직 휴지통에 있습니다. 다시 시도하세요."
-
-msgid "Think"
-msgstr "생각"
 
 msgid "Thinking"
 msgstr "생각 중"

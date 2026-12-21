@@ -165,12 +165,6 @@ msgstr "{0, plural, one {क्लाउड में # दस्तावेज
 msgid "{0} (opens in a new tab)"
 msgstr "{0} (नए टैब में खुलता है)"
 
-msgid "{0} +{rest} more"
-msgstr "{0} +{rest} और"
-
-msgid "{0} × {label}"
-msgstr "{0} × {label}"
-
 msgid "{0} acts without asking — OpenKnowledge can't add permission prompts for it"
 msgstr "{0} बिना पूछे काम करता है — OpenKnowledge इसके लिए अनुमति संकेत नहीं जोड़ सकता"
 
@@ -566,11 +560,53 @@ msgstr "{count, plural, one {# बदलाव की पुष्टि नह�
 msgid "{count, plural, one {Delete} other {Delete # items}}"
 msgstr "{count, plural, one {मिटाएँ} other {# आइटम मिटाएँ}}"
 
+msgid "{count, plural, one {deleted # file} other {deleted # files}}"
+msgstr "{count, plural, one {# फ़ाइल हटाई} other {# फ़ाइलें हटाईं}}"
+
+msgid "{count, plural, one {deleting # file} other {deleting # files}}"
+msgstr "{count, plural, one {# फ़ाइल हटा रहा है} other {# फ़ाइलें हटा रहा है}}"
+
+msgid "{count, plural, one {edited # file} other {edited # files}}"
+msgstr "{count, plural, one {# फ़ाइल संपादित की} other {# फ़ाइलें संपादित कीं}}"
+
+msgid "{count, plural, one {editing # file} other {editing # files}}"
+msgstr "{count, plural, one {# फ़ाइल संपादित कर रहा है} other {# फ़ाइलें संपादित कर रहा है}}"
+
+msgid "{count, plural, one {fetched # page} other {fetched # pages}}"
+msgstr "{count, plural, one {# पेज लाया} other {# पेज लाए}}"
+
+msgid "{count, plural, one {fetching # page} other {fetching # pages}}"
+msgstr "{count, plural, one {# पेज ला रहा है} other {# पेज ला रहा है}}"
+
 msgid "{count, plural, one {Move to Trash} other {Move # items to the Trash}}"
 msgstr "{count, plural, one {ट्रैश में ले जाएँ} other {# आइटम ट्रैश में ले जाएँ}}"
 
+msgid "{count, plural, one {moved # file} other {moved # files}}"
+msgstr "{count, plural, one {# फ़ाइल स्थानांतरित की} other {# फ़ाइलें स्थानांतरित कीं}}"
+
+msgid "{count, plural, one {moving # file} other {moving # files}}"
+msgstr "{count, plural, one {# फ़ाइल स्थानांतरित कर रहा है} other {# फ़ाइलें स्थानांतरित कर रहा है}}"
+
+msgid "{count, plural, one {ran # command} other {ran # commands}}"
+msgstr "{count, plural, one {# कमांड चलाया} other {# कमांड चलाए}}"
+
+msgid "{count, plural, one {ran # search} other {ran # searches}}"
+msgstr "{count, plural, one {# खोज की} other {# खोजें कीं}}"
+
+msgid "{count, plural, one {read # file} other {read # files}}"
+msgstr "{count, plural, one {# फ़ाइल पढ़ी} other {# फ़ाइलें पढ़ीं}}"
+
+msgid "{count, plural, one {reading # file} other {reading # files}}"
+msgstr "{count, plural, one {# फ़ाइल पढ़ रहा है} other {# फ़ाइलें पढ़ रहा है}}"
+
 msgid "{count, plural, one {Removed # brain whose temporary folder no longer exists.} other {Removed # brains whose temporary folders no longer exist.}}"
 msgstr "{count, plural, one {# ब्रेन हटाया गया, जिसका अस्थायी फ़ोल्डर अब मौजूद नहीं है।} other {# ब्रेन हटाए गए, जिनके अस्थायी फ़ोल्डर अब मौजूद नहीं हैं।}}"
+
+msgid "{count, plural, one {running # command} other {running # commands}}"
+msgstr "{count, plural, one {# कमांड चला रहा है} other {# कमांड चला रहा है}}"
+
+msgid "{count, plural, one {running # search} other {running # searches}}"
+msgstr "{count, plural, one {# खोज कर रहा है} other {# खोजें कर रहा है}}"
 
 msgid "{count, plural, one {They're the only Owner of # brain. Ask a workspace Owner to remove {name}.} other {They're the only Owner of # brains. Ask a workspace Owner to remove {name}.}}"
 msgstr "{count, plural, one {वे # ब्रेन के एकमात्र स्वामी हैं। {name} को हटाने के लिए किसी कार्यक्षेत्र स्वामी से कहें।} other {वे # ब्रेन के एकमात्र स्वामी हैं। {name} को हटाने के लिए किसी कार्यक्षेत्र स्वामी से कहें।}}"
@@ -586,6 +622,36 @@ msgstr "{count, plural, one {इससे {name} का # साइन-इन �
 
 msgid "{count, plural, one {This signs out # {name} sign-in.} other {This signs out all # {name} sign-ins.}}"
 msgstr "{count, plural, one {इससे {name} का # साइन-इन साइन आउट हो जाएगा।} other {इससे {name} के सभी # साइन-इन साइन आउट हो जाएंगे।}}"
+
+msgid "{count, plural, one {tried to delete # file} other {tried to delete # files}}"
+msgstr "{count, plural, one {# फ़ाइल हटाने की कोशिश की} other {# फ़ाइलें हटाने की कोशिश की}}"
+
+msgid "{count, plural, one {tried to edit # file} other {tried to edit # files}}"
+msgstr "{count, plural, one {# फ़ाइल संपादित करने की कोशिश की} other {# फ़ाइलें संपादित करने की कोशिश की}}"
+
+msgid "{count, plural, one {tried to fetch # page} other {tried to fetch # pages}}"
+msgstr "{count, plural, one {# पेज लाने की कोशिश की} other {# पेज लाने की कोशिश की}}"
+
+msgid "{count, plural, one {tried to move # file} other {tried to move # files}}"
+msgstr "{count, plural, one {# फ़ाइल स्थानांतरित करने की कोशिश की} other {# फ़ाइलें स्थानांतरित करने की कोशिश की}}"
+
+msgid "{count, plural, one {tried to read # file} other {tried to read # files}}"
+msgstr "{count, plural, one {# फ़ाइल पढ़ने की कोशिश की} other {# फ़ाइलें पढ़ने की कोशिश की}}"
+
+msgid "{count, plural, one {tried to run # command} other {tried to run # commands}}"
+msgstr "{count, plural, one {# कमांड चलाने की कोशिश की} other {# कमांड चलाने की कोशिश की}}"
+
+msgid "{count, plural, one {tried to run # search} other {tried to run # searches}}"
+msgstr "{count, plural, one {# खोज करने की कोशिश की} other {# खोजें करने की कोशिश की}}"
+
+msgid "{count, plural, one {tried to use # tool} other {tried to use # tools}}"
+msgstr "{count, plural, one {# टूल इस्तेमाल करने की कोशिश की} other {# टूल इस्तेमाल करने की कोशिश की}}"
+
+msgid "{count, plural, one {used # tool} other {used # tools}}"
+msgstr "{count, plural, one {# टूल इस्तेमाल किया} other {# टूल इस्तेमाल किए}}"
+
+msgid "{count, plural, one {using # tool} other {using # tools}}"
+msgstr "{count, plural, one {# टूल इस्तेमाल कर रहा है} other {# टूल इस्तेमाल कर रहा है}}"
 
 msgid "{count} skills"
 msgstr "{count} स्किलें"
@@ -661,6 +727,12 @@ msgstr "{entry} आपका अपना ईमेल पता है।"
 
 msgid "{existingCount, plural, one {One file was already there} other {{existingCount} files were already there}}"
 msgstr "{existingCount, plural, one {एक फ़ाइल पहले से मौजूद थी} other {{existingCount} फ़ाइलें पहले से मौजूद थीं}}"
+
+msgid "{failed, plural, one {# failed} other {# failed}}"
+msgstr "{failed, plural, one {# विफल} other {# विफल}}"
+
+msgid "{failed, plural, one {# tool call failed} other {# tool calls failed}}"
+msgstr "{failed, plural, one {# टूल कॉल विफल रहा} other {# टूल कॉल विफल रहे}}"
 
 msgid "{failedCount, plural, one {1 file failed to upload} other {{failedCount} files failed to upload}}"
 msgstr "{failedCount, plural, one {1 फ़ाइल अपलोड नहीं हो सकी} other {{failedCount} फ़ाइलें अपलोड नहीं हो सकीं}}"
@@ -6684,9 +6756,6 @@ msgstr "तेज़"
 msgid "Feedback isn't available right now. Please try again later."
 msgstr "प्रतिक्रिया अभी उपलब्ध नहीं है। कृपया बाद में फिर कोशिश करें।"
 
-msgid "Fetch"
-msgstr "लाना"
-
 msgid "Fetches a web page"
 msgstr "एक वेब पेज लाता है"
 
@@ -11796,9 +11865,6 @@ msgstr "खाता फिर से सक्रिय करें"
 msgid "Reactivate your account to use it again."
 msgstr "अपना खाता फिर से इस्तेमाल करने के लिए उसे फिर से सक्रिय करें।"
 
-msgid "Read"
-msgstr "पढ़ना"
-
 msgid "Read through this codebase and draft a technical spec for the most complex module: an overview, the architecture, key files, and open questions, all linked from a specs index page."
 msgstr "इस कोडबेस को पढ़ें और सबसे जटिल मॉड्यूल के लिए एक तकनीकी स्पेक का मसौदा बनाएँ: एक सिंहावलोकन, संरचना, प्रमुख फ़ाइलें और खुले प्रश्न, ये सभी एक स्पेक अनुक्रमणिका पेज से जुड़े हों।"
 
@@ -12736,9 +12802,6 @@ msgstr "पंक्ति विकल्प"
 
 msgid "Ruminating…"
 msgstr "मनन किया जा रहा है…"
-
-msgid "Run"
-msgstr "चलाना"
 
 msgid "Run {0} {1} without verification?"
 msgstr "क्या {0} {1} को सत्यापन के बिना चलाएँ?"
@@ -15524,9 +15587,6 @@ msgstr "यह आमंत्रण स्वीकार करने के �
 
 msgid "They're still in the trash. Try again."
 msgstr "वे अब भी ट्रैश में हैं। फिर से कोशिश करें।"
-
-msgid "Think"
-msgstr "सोचना"
 
 msgid "Thinking"
 msgstr "सोच रहा है"

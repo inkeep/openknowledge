@@ -62,6 +62,22 @@ function statusLine(text: string): HTMLElement {
   return within(workingRow()).getByText(text, { normalizer: (raw) => raw });
 }
 
+function expandStepRuns(): void {
+  act(() => {
+    for (const toggle of screen.queryAllByTestId('agent-thread-step-run-toggle')) {
+      if (toggle.getAttribute('aria-expanded') === 'false') toggle.click();
+    }
+  });
+}
+
+function openEndedTurns(): void {
+  act(() => {
+    for (const line of screen.queryAllByTestId('agent-thread-turn-end')) {
+      if (line.getAttribute('aria-expanded') === 'false') line.click();
+    }
+  });
+}
+
 async function tick(): Promise<void> {
   await act(async () => {
     vi.advanceTimersByTime(1000);
@@ -460,6 +476,7 @@ test('a tool call path reads left to right and is never auto-translated on a rig
     bash('done', 'completed', NOW - 50_000),
     bash('live', 'in_progress', NOW - 40_000),
   ]);
+  expandStepRuns();
 
   const transcriptPreviews = screen.getAllByTestId('agent-thread-tool-preview');
   expect(transcriptPreviews.map((preview) => preview.textContent)).toEqual([path, path]);
@@ -534,6 +551,7 @@ test('a command the agent reports as its title is never auto-translated and read
       ts: NOW - 40_000,
     },
   ]);
+  expandStepRuns();
 
   expect(screen.queryAllByTestId('agent-thread-tool-preview')).toEqual([]);
   const titles = screen.getAllByText(command, { normalizer: (raw) => raw });
@@ -916,7 +934,7 @@ function completedRead(toolCallId: string, path: string, ts: number): ThreadEven
   };
 }
 
-test('reads on either side of a turn line never fold into one row across it', () => {
+test('reads on either side of a turn line never fold into one line across it', () => {
   const runningTurn = turnStartedAt(NOW - 60_000);
   mountThread(echoThread({ status: 'running' }), [
     ...runningTurn,
@@ -934,18 +952,16 @@ test('reads on either side of a turn line never fold into one row across it', ()
     { kind: 'turn_started', ts: NOW - 3_000 },
     completedRead('r2', 'src/file-2.ts', NOW - 2_000),
   ]);
+  openEndedTurns();
 
-  expect(screen.queryByTestId('agent-thread-tool-group')).toBeNull();
+  const run = screen.getByTestId('agent-thread-step-run');
+  expect(run.textContent).toContain('Read 2 files');
   const calls = screen.getAllByTestId('agent-thread-tool-call');
-  expect(calls.map((call) => call.textContent?.includes('file-2.ts'))).toEqual([
-    false,
-    false,
-    true,
-  ]);
+  expect(calls.map((call) => call.textContent?.includes('file-2.ts'))).toEqual([true]);
   const line = screen.getByTestId('agent-thread-turn-end');
   expect(line.textContent).toBe('Worked for 10s');
-  expect(follows(calls[1] as HTMLElement, line)).toBe(true);
-  expect(follows(line, calls[2] as HTMLElement)).toBe(true);
+  expect(follows(line, run)).toBe(true);
+  expect(follows(run, calls[0] as HTMLElement)).toBe(true);
 });
 
 function sessionUpdate(ts: number, update: Record<string, unknown>): ThreadEvent {
@@ -1019,6 +1035,7 @@ test('a thought after an approved tool call says how long that thought took', ()
       content: { type: 'text', text: 'All green.' },
     }),
   ]);
+  expandStepRuns();
 
   expect(screen.getByTestId('agent-thread-thought-toggle').textContent).toContain('Thought for 7s');
 });
@@ -1036,6 +1053,7 @@ test('a finished tool call says how long it took, a running one does not', async
     }),
   ];
   mountThread(info, events);
+  expandStepRuns();
   expect(
     screen.getAllByTestId('agent-thread-tool-duration').map((node) => node.textContent),
   ).toEqual(['340ms']);

@@ -22,3 +22,7 @@ export function transcriptItemId(item: RenderedItem, index: number): string {
       return `agent-notice:${index}`;
   }
 }
+
+export function turnEndItemId(turnIndex: number): string {
+  return `turn-end:${turnIndex}`;
+}

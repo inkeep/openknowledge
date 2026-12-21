@@ -1,7 +1,8 @@
 import { t } from '@lingui/core/macro';
 import { useEffect, useState } from 'react';
-import { isUnfinishedToolStatus, type ThreadRenderModel } from '@/lib/acp/thread-event-model';
+import type { ThreadRenderModel } from '@/lib/acp/thread-event-model';
 import { describeToolCall, type ToolCallDisplay } from '@/lib/acp/tool-call-display';
+import { isUnfinishedToolStatus } from '@/lib/acp/tool-call-status';
 
 export type WorkingStatus = Pick<ToolCallDisplay, 'text' | 'preview' | 'verbatim'>;
 

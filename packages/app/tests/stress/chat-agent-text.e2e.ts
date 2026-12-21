@@ -140,13 +140,11 @@ test('a thought shows its latest line while it streams in, and its first line on
       ),
       'Think it through': [thinks('**Planning the change**\n\nThen the tests.')],
     },
-    async ({ surface, send, openGate }) => {
+    async ({ surface, send, openGate, showTurnSteps }) => {
       const preview = surface
         .getByTestId('agent-thread-thought')
         .last()
-        .getByTestId('agent-thread-thought-toggle')
-        .locator('span')
-        .last();
+        .getByTestId('agent-thread-thought-preview');
       for (const [index, row] of STREAMING_THOUGHTS.entries()) {
         await send(prompts[index] ?? '');
         await expect(preview).toHaveText(row.preview);
@@ -154,6 +152,7 @@ test('a thought shows its latest line while it streams in, and its first line on
         await expect(surface.getByRole('button', { name: 'Stop' })).toBeHidden();
       }
       await sendEach(surface, send, ['Think it through']);
+      await showTurnSteps('Think it through');
       await expect(preview).toHaveText('Planning the change');
     },
   );
@@ -192,8 +191,9 @@ test('tool output that is markdown shows raw HTML and images as text', async ({
         },
       ],
     },
-    async ({ surface, send, row }) => {
+    async ({ surface, send, row, showTurnSteps }) => {
       await sendEach(surface, send, ['Read the notes']);
+      await showTurnSteps('Read the notes');
       await row('Read notes.md').click();
       const output = surface.getByTestId('agent-thread-tool-markdown');
       await expect(output).toContainText('<script>alert(1)</script>');

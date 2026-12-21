@@ -1,5 +1,6 @@
 import type { AttachmentPart } from '@inkeep/openknowledge-core/acp/thread-protocol';
 import { Trans, useLingui } from '@lingui/react/macro';
+import type { JSONContent } from '@tiptap/core';
 import { ChevronDown, Pencil } from 'lucide-react';
 import { type ReactNode, use, useEffect, useRef, useState } from 'react';
 import { RegisteredAgentIcon } from '@/components/acp/RegisteredAgentIcon';
@@ -88,14 +89,21 @@ export function UserMessageActions({
   );
 }
 
+export interface EditDraft {
+  readonly drafts: Map<string, JSONContent>;
+  readonly key: string;
+}
+
 export function UserMessageEditor({
   initialText,
+  draft: draftSlot,
   currentAgent,
   canSendHere,
   onCancel,
   onSend,
 }: {
   initialText: string;
+  draft?: EditDraft;
   currentAgent: { source: 'registry' | 'custom'; id: string; name: string; iconUrl?: string };
   canSendHere: boolean;
   onCancel: () => void;
@@ -109,10 +117,15 @@ export function UserMessageEditor({
   const [sending, setSending] = useState(false);
   const otherAgents = useOtherResendAgents(currentAgent);
 
+  const [draft] = useState(draftSlot);
+
   useEffect(() => {
-    fieldRef.current?.setText(initialText);
+    const saved = draft?.drafts.get(draft.key);
+    if (saved === undefined || fieldRef.current?.setDoc(saved) !== true) {
+      fieldRef.current?.setText(initialText);
+    }
     fieldRef.current?.focusEnd();
-  }, [initialText]);
+  }, [initialText, draft]);
 
   const send = (target: ResendTarget): void => {
     if (sending) return;
@@ -136,6 +149,9 @@ export function UserMessageEditor({
         placeholder={t`Edit and send again`}
         attachmentDrop={{ kind: 'host' }}
         onEmptyChange={setDraftEmpty}
+        onContentChange={
+          draft === undefined ? undefined : (doc) => draft.drafts.set(draft.key, doc)
+        }
         onSubmit={sendHere}
         onEscape={onCancel}
         className="max-h-60 overflow-y-auto text-sm"

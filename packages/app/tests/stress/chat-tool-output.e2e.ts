@@ -141,8 +141,9 @@ test('an opened tool card shows its output as markdown, as code or as JSON', asy
 }) => {
   await withScriptedThread(
     { 'Show the output': finishedCalls(OUTPUT_ROWS) },
-    async ({ surface, send }) => {
+    async ({ surface, send, showTurnSteps }) => {
       await send('Show the output');
+      await showTurnSteps('Show the output');
       const cards = await openEachCard(surface, OUTPUT_ROWS.length);
       const card = (name: string): Locator =>
         cards.nth(OUTPUT_ROWS.findIndex((row) => row.name === name));
@@ -198,8 +199,9 @@ test('a tool call that changed a file shows the changed lines with a little cont
   );
   await withScriptedThread(
     { 'Change the files': finishedCalls(calls) },
-    async ({ surface, send }) => {
+    async ({ surface, send, showTurnSteps }) => {
       await send('Change the files');
+      await showTurnSteps('Change the files');
       const cards = await openEachCard(surface, DIFF_ROWS.length);
       const shown = await cards.evaluateAll((nodes) =>
         nodes.map((node) =>
@@ -325,7 +327,7 @@ test('a failed tool call says what to do about the failure', async ({ withScript
         ],
       ),
     },
-    async ({ surface, send, openGate }) => {
+    async ({ surface, send, openGate, showTurnSteps }) => {
       const cards = surface.getByTestId('agent-thread-tool-call');
       const help = surface.getByTestId('agent-thread-tool-failure-help');
       const card = (title: string) => cards.filter({ hasText: title });
@@ -335,6 +337,7 @@ test('a failed tool call says what to do about the failure', async ({ withScript
       const stop = surface.getByRole('button', { name: 'Stop' });
 
       await send('Save the notes');
+      await showTurnSteps('Save the notes');
       await expect(cards).toHaveCount(FAILED_CALLS.length);
       await expect(stop).toBeHidden();
       const hints = await cards.evaluateAll((nodes) =>
@@ -349,21 +352,25 @@ test('a failed tool call says what to do about the failure', async ({ withScript
       await send('Run the unit tests');
       await expect(deny).toHaveText('Reject');
       await deny.click();
+      await showTurnSteps('Run the unit tests');
       await expect(hintOf('Unit tests')).toContainText(DENIED_HINT);
 
       await send('Deploy the site');
       await expect(deny).toHaveText('Deny');
       await deny.click();
+      await showTurnSteps('Deploy the site');
       await expect(hintOf('Deploy')).toContainText(DENIED_HINT);
 
       await send('Format the code');
       await allow.click();
+      await showTurnSteps('Format the code');
       await expect(card('Format')).toContainText('Error: exit code 1');
       await expect(hintOf('Format')).not.toContainText(DENIED_HINT);
 
       await send('Build the docs');
       await expect(deny).toBeVisible();
       await stop.click();
+      await showTurnSteps('Build the docs');
       await expect(card('Build docs')).toContainText('Error: exit code 1');
       await expect(stop).toBeHidden();
       await expect(hintOf('Build docs')).not.toContainText(DENIED_HINT);
@@ -379,6 +386,8 @@ test('a failed tool call says what to do about the failure', async ({ withScript
       await expect(hintOf('Lint')).toHaveCount(0);
       openGate('lint-finished');
       await expect(stop).toBeHidden();
+      await showTurnSteps('Lint the code');
+      await expect(lint.getByRole('button', { expanded: true })).toBeVisible();
       await expect(lint).toContainText('Error: exit code 1');
       await expect(hintOf('Lint')).toHaveCount(0);
       await expect(help.filter({ hasText: DENIED_HINT })).toHaveCount(2);

@@ -8,6 +8,7 @@ import {
   ThreadRenderModelBuilder,
   threadHasUserMessage,
 } from './thread-event-model';
+import { type SegmentRow, transcriptSegments } from './transcript-segments';
 
 function ev(event: ThreadEvent): ThreadEvent {
   return event;
@@ -217,6 +218,153 @@ describe('buildThreadRenderModel', () => {
     expect(model.openTurn).toBeUndefined();
   });
 
+  test('a refused steer the server resends for the next turn stays in view where it was sent, above the turn that answers it', () => {
+    const tool = (toolCallId: string, ts: number) =>
+      ev({
+        kind: 'session_update',
+        ts,
+        update: {
+          sessionUpdate: 'tool_call',
+          toolCallId,
+          title: toolCallId,
+          kind: 'read',
+          status: 'completed',
+        } as never,
+      });
+    const says = (text: string, ts: number) =>
+      ev({
+        kind: 'session_update',
+        ts,
+        update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } } as never,
+      });
+    const model = buildThreadRenderModel(
+      [
+        ev({ kind: 'user_message', content: 'go', ts: 1 }),
+        ev({ kind: 'turn_started', ts: 2 }),
+        tool('a', 3),
+        ev({ kind: 'user_message', content: 'steer', ts: 4 }),
+        tool('b', 5),
+        says('first reply', 6),
+        ev({ kind: 'turn_ended', stopReason: 'end_turn', ts: 7 }),
+        ev({ kind: 'user_message', content: 'steer', resendOfSeq: 3, ts: 8 }),
+        ev({ kind: 'turn_started', ts: 9 }),
+        tool('c', 10),
+        says('second reply', 11),
+        ev({ kind: 'turn_ended', stopReason: 'end_turn', ts: 12 }),
+      ],
+      null,
+    );
+    const shown = (rows: readonly SegmentRow<string>[]) =>
+      rows.map((row) =>
+        row.kind === 'steps'
+          ? row.run.steps.map(({ item }) =>
+              item.kind === 'tool_call' ? item.toolCallId : item.kind,
+            )
+          : row.entry.item.kind === 'message'
+            ? `${row.entry.item.role}:${row.entry.item.text}`
+            : row.entry.item.kind,
+      );
+
+    const segments = transcriptSegments(
+      model.items.map((item, modelIndex) => ({ item, modelIndex })),
+      model.turns,
+      new Set(),
+      (call) => ({ kind: call.toolKind, targets: [] }),
+    );
+
+    expect(
+      segments.map((segment) =>
+        segment.end === null
+          ? { open: shown([...segment.lead, ...segment.rest]) }
+          : {
+              lead: shown(segment.lead),
+              work: shown(segment.work),
+              steers: segment.steers.map(({ steer, work }) => [...shown([steer]), shown(work)]),
+              reply: shown(segment.reply),
+            },
+      ),
+    ).toEqual([
+      {
+        lead: ['user:go'],
+        work: [['a']],
+        steers: [['user:steer', [['b']]]],
+        reply: ['agent:first reply'],
+      },
+      { lead: [], work: [['c']], steers: [], reply: ['agent:second reply'] },
+    ]);
+  });
+
+  test('work an attempt did before it needed sign-in stays out of the resent prompt’s fold', () => {
+    const tool = (toolCallId: string, ts: number) =>
+      ev({
+        kind: 'session_update',
+        ts,
+        update: {
+          sessionUpdate: 'tool_call',
+          toolCallId,
+          title: toolCallId,
+          kind: 'read',
+          status: 'completed',
+        } as never,
+      });
+    const says = (text: string, ts: number) =>
+      ev({
+        kind: 'session_update',
+        ts,
+        update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } } as never,
+      });
+    const model = buildThreadRenderModel(
+      [
+        ev({ kind: 'user_message', content: 'go', ts: 1 }),
+        ev({ kind: 'turn_started', ts: 2 }),
+        says('looking first', 3),
+        tool('a', 4),
+        ev({ kind: 'turn_ended', stopReason: 'cancelled', ts: 5 }),
+        ev({ kind: 'status', status: 'auth_required', detail: 'sign in required', ts: 6 }),
+        ev({ kind: 'user_message', content: 'go', resendOfSeq: 0, ts: 7 }),
+        ev({ kind: 'turn_started', ts: 8 }),
+        tool('b', 9),
+        says('retry reply', 10),
+        ev({ kind: 'turn_ended', stopReason: 'end_turn', ts: 11 }),
+      ],
+      null,
+    );
+    const shown = (rows: readonly SegmentRow<string>[]) =>
+      rows.map((row) =>
+        row.kind === 'steps'
+          ? row.run.steps.map(({ item }) =>
+              item.kind === 'tool_call' ? item.toolCallId : item.kind,
+            )
+          : row.entry.item.kind === 'message'
+            ? `${row.entry.item.role}:${row.entry.item.text}`
+            : row.entry.item.kind,
+      );
+
+    const segments = transcriptSegments(
+      model.items.map((item, modelIndex) => ({ item, modelIndex })),
+      model.turns,
+      new Set(),
+      (call) => ({ kind: call.toolKind, targets: [] }),
+      model.supersededAttemptEnds,
+    );
+
+    expect(
+      segments.map((segment) =>
+        segment.end === null
+          ? { open: shown([...segment.lead, ...segment.rest]) }
+          : {
+              lead: shown(segment.lead),
+              work: shown(segment.work),
+              steers: segment.steers.map(({ steer, work }) => [...shown([steer]), shown(work)]),
+              reply: shown(segment.reply),
+            },
+      ),
+    ).toEqual([
+      { open: ['user:go', 'agent:looking first', ['a'], 'notice'] },
+      { lead: [], work: [['b']], steers: [], reply: ['agent:retry reply'] },
+    ]);
+  });
+
   test('a tool call between chunks starts a new message block (chronological transcript)', () => {
     const chunk = (ts: number, text: string): ThreadEvent =>
       ev({
@@ -348,6 +496,83 @@ describe('buildThreadRenderModel', () => {
     expect(call).toMatchObject({ toolCallId: 'c1', status: 'completed', toolKind: 'edit' });
     if (call?.kind !== 'tool_call') throw new Error('unreachable');
     expect(call.diffs).toEqual([{ path: 'a.md', oldText: 'x', newText: 'y' }]);
+  });
+
+  test('an update that sends new diffs replaces the earlier ones, and one without diffs keeps them', () => {
+    const update = (ts: number, content: unknown[]): ThreadEvent =>
+      ev({
+        kind: 'session_update',
+        ts,
+        update: { sessionUpdate: 'tool_call_update', toolCallId: 'c1', content } as never,
+      });
+    const events: ThreadEvent[] = [
+      ev({
+        kind: 'session_update',
+        ts: 1,
+        update: {
+          sessionUpdate: 'tool_call',
+          toolCallId: 'c1',
+          title: 'Edit',
+          kind: 'edit',
+          status: 'pending',
+          content: [{ type: 'diff', path: 'a.md', oldText: 'x', newText: 'y' }],
+        } as never,
+      }),
+      update(2, [{ type: 'diff', path: 'a.md', oldText: 'x', newText: 'y' }]),
+      update(3, [{ type: 'diff', path: 'b.md', oldText: null, newText: 'z' }]),
+      update(4, [{ type: 'content', content: { type: 'text', text: 'done' } }]),
+    ];
+    const call = buildThreadRenderModel(events, null).items.find((i) => i.kind === 'tool_call');
+    if (call?.kind !== 'tool_call') throw new Error('unreachable');
+    expect(call.diffs).toEqual([{ path: 'b.md', oldText: null, newText: 'z' }]);
+  });
+
+  test('a later title for a failed call renames that call and keeps its error output', () => {
+    const failure = [
+      { type: 'content', content: { type: 'text', text: 'tag: no such collection' } },
+    ];
+    const started: ThreadEvent[] = [
+      ev({
+        kind: 'session_update',
+        ts: 1,
+        update: {
+          sessionUpdate: 'tool_call',
+          toolCallId: 'tag',
+          title: 'mcp.sculptures.tag',
+          kind: 'other',
+          status: 'failed',
+          content: failure,
+        } as never,
+      }),
+    ];
+    const before = buildThreadRenderModel(started, null).items;
+    if (before[0]?.kind !== 'tool_call') throw new Error('unreachable');
+
+    const after = buildThreadRenderModel(
+      [
+        ...started,
+        ev({
+          kind: 'session_update',
+          ts: 2,
+          update: {
+            sessionUpdate: 'tool_call_update',
+            toolCallId: 'tag',
+            title: 'Tag the sculptures',
+          } as never,
+        }),
+      ],
+      null,
+    ).items;
+
+    expect(after).toHaveLength(1);
+    expect(after[0]).toMatchObject({
+      kind: 'tool_call',
+      toolCallId: 'tag',
+      title: 'Tag the sculptures',
+      status: 'failed',
+      content: before[0].content,
+    });
+    expect(before[0].content).not.toEqual([]);
   });
 
   test('marks a permission as resolved when the resolution event follows', () => {

@@ -165,12 +165,6 @@ msgstr "{0, plural, other {正在等候雲端開啟 # 份文件}}"
 msgid "{0} (opens in a new tab)"
 msgstr "{0}（在新分頁中開啟）"
 
-msgid "{0} +{rest} more"
-msgstr "{0} 等 {rest} 項"
-
-msgid "{0} × {label}"
-msgstr "{0} × {label}"
-
 msgid "{0} acts without asking — OpenKnowledge can't add permission prompts for it"
 msgstr "{0} 不經詢問即執行操作 — OpenKnowledge 無法為其加入權限確認"
 
@@ -566,11 +560,53 @@ msgstr "{count, plural, other {無法確認 # 項變更}}"
 msgid "{count, plural, one {Delete} other {Delete # items}}"
 msgstr "{count, plural, other {刪除 # 個項目}}"
 
+msgid "{count, plural, one {deleted # file} other {deleted # files}}"
+msgstr "{count, plural, other {刪除了 # 個檔案}}"
+
+msgid "{count, plural, one {deleting # file} other {deleting # files}}"
+msgstr "{count, plural, other {正在刪除 # 個檔案}}"
+
+msgid "{count, plural, one {edited # file} other {edited # files}}"
+msgstr "{count, plural, other {編輯了 # 個檔案}}"
+
+msgid "{count, plural, one {editing # file} other {editing # files}}"
+msgstr "{count, plural, other {正在編輯 # 個檔案}}"
+
+msgid "{count, plural, one {fetched # page} other {fetched # pages}}"
+msgstr "{count, plural, other {擷取了 # 個網頁}}"
+
+msgid "{count, plural, one {fetching # page} other {fetching # pages}}"
+msgstr "{count, plural, other {正在擷取 # 個網頁}}"
+
 msgid "{count, plural, one {Move to Trash} other {Move # items to the Trash}}"
 msgstr "{count, plural, other {將 # 個項目移到垃圾桶}}"
 
+msgid "{count, plural, one {moved # file} other {moved # files}}"
+msgstr "{count, plural, other {移動了 # 個檔案}}"
+
+msgid "{count, plural, one {moving # file} other {moving # files}}"
+msgstr "{count, plural, other {正在移動 # 個檔案}}"
+
+msgid "{count, plural, one {ran # command} other {ran # commands}}"
+msgstr "{count, plural, other {執行了 # 個指令}}"
+
+msgid "{count, plural, one {ran # search} other {ran # searches}}"
+msgstr "{count, plural, other {進行了 # 次搜尋}}"
+
+msgid "{count, plural, one {read # file} other {read # files}}"
+msgstr "{count, plural, other {讀取了 # 個檔案}}"
+
+msgid "{count, plural, one {reading # file} other {reading # files}}"
+msgstr "{count, plural, other {正在讀取 # 個檔案}}"
+
 msgid "{count, plural, one {Removed # brain whose temporary folder no longer exists.} other {Removed # brains whose temporary folders no longer exist.}}"
 msgstr "{count, plural, other {已移除 # 個暫存資料夾已不存在的大腦。}}"
+
+msgid "{count, plural, one {running # command} other {running # commands}}"
+msgstr "{count, plural, other {正在執行 # 個指令}}"
+
+msgid "{count, plural, one {running # search} other {running # searches}}"
+msgstr "{count, plural, other {正在進行 # 次搜尋}}"
 
 msgid "{count, plural, one {They're the only Owner of # brain. Ask a workspace Owner to remove {name}.} other {They're the only Owner of # brains. Ask a workspace Owner to remove {name}.}}"
 msgstr "{count, plural, other {此人是 # 個大腦的唯一擁有者。請讓工作區擁有者移除 {name}。}}"
@@ -586,6 +622,36 @@ msgstr "{count, plural, other {這會登出 {name} 的全部 # 個登入工作�
 
 msgid "{count, plural, one {This signs out # {name} sign-in.} other {This signs out all # {name} sign-ins.}}"
 msgstr "{count, plural, other {這會登出 {name} 的全部 # 個登入工作階段。}}"
+
+msgid "{count, plural, one {tried to delete # file} other {tried to delete # files}}"
+msgstr "{count, plural, other {嘗試刪除 # 個檔案}}"
+
+msgid "{count, plural, one {tried to edit # file} other {tried to edit # files}}"
+msgstr "{count, plural, other {嘗試編輯 # 個檔案}}"
+
+msgid "{count, plural, one {tried to fetch # page} other {tried to fetch # pages}}"
+msgstr "{count, plural, other {嘗試擷取 # 個網頁}}"
+
+msgid "{count, plural, one {tried to move # file} other {tried to move # files}}"
+msgstr "{count, plural, other {嘗試移動 # 個檔案}}"
+
+msgid "{count, plural, one {tried to read # file} other {tried to read # files}}"
+msgstr "{count, plural, other {嘗試讀取 # 個檔案}}"
+
+msgid "{count, plural, one {tried to run # command} other {tried to run # commands}}"
+msgstr "{count, plural, other {嘗試執行 # 個指令}}"
+
+msgid "{count, plural, one {tried to run # search} other {tried to run # searches}}"
+msgstr "{count, plural, other {嘗試進行 # 次搜尋}}"
+
+msgid "{count, plural, one {tried to use # tool} other {tried to use # tools}}"
+msgstr "{count, plural, other {嘗試使用 # 個工具}}"
+
+msgid "{count, plural, one {used # tool} other {used # tools}}"
+msgstr "{count, plural, other {使用了 # 個工具}}"
+
+msgid "{count, plural, one {using # tool} other {using # tools}}"
+msgstr "{count, plural, other {正在使用 # 個工具}}"
 
 msgid "{count} skills"
 msgstr "{count} 個技能"
@@ -661,6 +727,12 @@ msgstr "{entry} 是你自己的電子郵件地址。"
 
 msgid "{existingCount, plural, one {One file was already there} other {{existingCount} files were already there}}"
 msgstr "{existingCount, plural, other {{existingCount} 個檔案已存在}}"
+
+msgid "{failed, plural, one {# failed} other {# failed}}"
+msgstr "{failed, plural, other {# 個失敗}}"
+
+msgid "{failed, plural, one {# tool call failed} other {# tool calls failed}}"
+msgstr "{failed, plural, other {# 個工具呼叫失敗}}"
 
 msgid "{failedCount, plural, one {1 file failed to upload} other {{failedCount} files failed to upload}}"
 msgstr "{failedCount, plural, other {{failedCount} 個檔案上傳失敗}}"
@@ -6684,9 +6756,6 @@ msgstr "快速"
 msgid "Feedback isn't available right now. Please try again later."
 msgstr "意見回饋功能目前無法使用。請稍後再試。"
 
-msgid "Fetch"
-msgstr "取得"
-
 msgid "Fetches a web page"
 msgstr "擷取網頁"
 
@@ -11796,9 +11865,6 @@ msgstr "重新啟用帳戶"
 msgid "Reactivate your account to use it again."
 msgstr "重新啟用你的帳戶即可再次使用。"
 
-msgid "Read"
-msgstr "讀取"
-
 msgid "Read through this codebase and draft a technical spec for the most complex module: an overview, the architecture, key files, and open questions, all linked from a specs index page."
 msgstr "把這個程式碼庫讀過一遍，為其中最複雜的模組草擬一份技術規格：總覽、架構、關鍵檔案和待解決的問題，全部從規格索引頁連過去。"
 
@@ -12736,9 +12802,6 @@ msgstr "列選項"
 
 msgid "Ruminating…"
 msgstr "反覆琢磨中…"
-
-msgid "Run"
-msgstr "執行"
 
 msgid "Run {0} {1} without verification?"
 msgstr "要在未經驗證的情況下執行 {0} {1} 嗎？"
@@ -15524,9 +15587,6 @@ msgstr "接受此邀請後，對方將重新取得工作區的存取權限。"
 
 msgid "They're still in the trash. Try again."
 msgstr "它們仍在垃圾桶中。請再試一次。"
-
-msgid "Think"
-msgstr "思考"
 
 msgid "Thinking"
 msgstr "思考中"

@@ -87,7 +87,7 @@ function pathsOf(value: unknown): string[] {
 
 const TARGET_KEYS = ['document', 'documents', 'folder', 'file', 'asset', 'path', 'from', 'name'];
 
-function targetPaths(args: Record<string, unknown>): string[] {
+export function targetPaths(args: Record<string, unknown>): string[] {
   for (const key of TARGET_KEYS) {
     const found = pathsOf(args[key]);
     if (found.length > 0) return found;
@@ -265,29 +265,6 @@ const KIND_GLYPHS: Record<string, ToolCallGlyph> = {
   switch_mode: 'switch_mode',
 };
 
-function kindLabel(toolKind: string): string | null {
-  switch (toolKind) {
-    case 'read':
-      return t`Read`;
-    case 'edit':
-      return t`Edit`;
-    case 'delete':
-      return t`Delete`;
-    case 'move':
-      return t`Move`;
-    case 'search':
-      return t`Search`;
-    case 'execute':
-      return t`Run`;
-    case 'fetch':
-      return t`Fetch`;
-    case 'think':
-      return t`Think`;
-    default:
-      return null;
-  }
-}
-
 function openKnowledgePurpose(tool: string): string | null {
   switch (tool) {
     case 'exec':
@@ -357,25 +334,6 @@ export function describeToolPurpose(call: ToolCallFacts): string | null {
     return t`${mcpTool} from the ${server} MCP server`;
   }
   return kindPurpose(call.toolKind);
-}
-
-export function toolRunLabel(call: ToolCallFacts): string {
-  const tool = openKnowledgeToolName(call.identity);
-  if (tool !== null) return `OpenKnowledge ${tool.replace(/_/g, ' ')}`;
-  return (
-    mcpServerAndTool(call.identity) ?? call.identity?.name ?? kindLabel(call.toolKind) ?? call.title
-  );
-}
-
-export function toolRunKey(call: ToolCallFacts): string {
-  const tool = openKnowledgeToolName(call.identity);
-  if (tool !== null) return `ok:${tool}`;
-  const mcp = mcpServerTool(call.identity);
-  if (mcp !== null) return `mcp:${mcp.server}.${mcp.tool}`;
-  if (call.identity !== null) return `tool:${call.identity.name}`;
-  return kindLabel(call.toolKind) === null
-    ? `title:${call.toolKind}:${call.title}`
-    : `kind:${call.toolKind}`;
 }
 
 export function describeToolCall(

@@ -22,6 +22,7 @@ import {
 import { escapeNameForDisplay } from '@inkeep/openknowledge-core/unsafe-name-characters';
 import { i18n } from '@lingui/core';
 import { msg, t } from '@lingui/core/macro';
+import { isUnfinishedToolStatus } from './tool-call-status';
 
 export const SKIPPED_ATTACHMENT = msg({ message: 'Skipped {path}. Attach the file again.' });
 
@@ -251,6 +252,7 @@ export interface ThreadRenderModel {
   plan: PlanEntry[];
   turnActive: boolean;
   turns: RenderedTurn[];
+  supersededAttemptEnds?: number[];
   openTurn?: number;
   tokenUsage: { used?: number; size?: number } | null;
   terminals: Record<string, RenderedTerminal>;
@@ -262,10 +264,6 @@ export interface ThreadRenderModel {
 export interface ItemSpan {
   startedAt: number;
   endedAt: number | null;
-}
-
-export function isUnfinishedToolStatus(status: RenderedToolCall['status']): boolean {
-  return status === 'pending' || status === 'in_progress';
 }
 
 function textFromContent(content: unknown): string | null {
@@ -308,6 +306,7 @@ export class ThreadRenderModelBuilder {
   private items: RenderedItem[] = [];
   private plan: PlanEntry[] = [];
   private settledTurns: SettledTurn[] = [];
+  private supersededAttemptEnds: number[] = [];
   private currentTurn: CurrentTurn | null = null;
   private turn = 0;
   private tokenUsage: ThreadRenderModel['tokenUsage'] = null;
@@ -356,6 +355,7 @@ export class ThreadRenderModelBuilder {
         plan: this.plan,
         turnActive: this.currentTurn?.phase === 'running',
         turns: currentTurn === null ? settledTurns : [...settledTurns, currentTurn],
+        supersededAttemptEnds: [...this.supersededAttemptEnds],
         ...(this.currentTurn?.phase === 'running' ? { openTurn: this.turn } : {}),
         tokenUsage: this.tokenUsage,
         terminals: { ...this.terminals },
@@ -372,6 +372,7 @@ export class ThreadRenderModelBuilder {
     this.items = [];
     this.plan = [];
     this.settledTurns = [];
+    this.supersededAttemptEnds = [];
     this.currentTurn = null;
     this.turn = 0;
     this.tokenUsage = null;
@@ -482,7 +483,11 @@ export class ThreadRenderModelBuilder {
         this.shownSeqOfUserMessage.set(seq, shownAt ?? seq);
         if (event.beforeReady !== true) this.shownUserMessageSeq = shownAt ?? seq;
         if (shownAt !== undefined) {
-          this.settledTurns = this.settledTurns.filter((settled) => settled.openedBy !== shownAt);
+          const kept = this.settledTurns.filter((settled) => settled.openedBy !== shownAt);
+          if (kept.length < this.settledTurns.length) {
+            this.supersededAttemptEnds.push(this.items.length);
+          }
+          this.settledTurns = kept;
           break;
         }
         const message: RenderedMessage = {
@@ -986,7 +991,7 @@ export class ThreadRenderModelBuilder {
         if (existing.kind !== 'tool_call') break;
         const call: RenderedToolCall = {
           ...existing,
-          diffs: [...existing.diffs],
+          diffs: hasDiffBlock(update.content) ? [] : [...existing.diffs],
           terminalIds: [...existing.terminalIds],
           content: [...existing.content],
         };
@@ -1122,11 +1127,24 @@ function isSameExit(a: ThreadFailureDetail['exit'], b: ThreadFailureDetail['exit
   return a.cause === b.cause && a.exitCode === b.exitCode && a.signal === b.signal;
 }
 
+function isDiffBlock(b: Record<string, unknown>): b is Record<string, unknown> & {
+  path: string;
+  newText: string;
+} {
+  return b.type === 'diff' && typeof b.path === 'string' && typeof b.newText === 'string';
+}
+
+function hasDiffBlock(content: unknown): boolean {
+  return (
+    Array.isArray(content) && content.some((block) => isDiffBlock(block as Record<string, unknown>))
+  );
+}
+
 function mergeToolContent(call: RenderedToolCall, content: unknown): void {
   if (!Array.isArray(content)) return;
   for (const block of content) {
     const b = block as Record<string, unknown>;
-    if (b.type === 'diff' && typeof b.path === 'string' && typeof b.newText === 'string') {
+    if (isDiffBlock(b)) {
       call.diffs.push({
         path: b.path,
         oldText: typeof b.oldText === 'string' ? b.oldText : null,

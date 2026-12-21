@@ -1235,17 +1235,14 @@ describe('ThreadView tool-call status', () => {
     expect(screen.getByRole('button', { name: /Run tests/ }).textContent).toContain('done');
   });
 
-  test('a live call spins, then flashes a check on completion', () => {
+  test('a live call spins, then flashes a check when it completes while the turn runs on', () => {
     model = makeModel({ items: [toolCall({ status: 'in_progress', content: ['out'] })] });
     const { rerender } = render(<ThreadView info={makeInfo()} />);
     expect(screen.getByTestId('agent-thread-tool-spinner')).toBeDefined();
     expect(screen.queryByTestId('agent-thread-tool-check')).toBeNull();
 
-    model = makeModel({
-      items: [toolCall({ status: 'completed', content: ['out'] })],
-      turnActive: false,
-    });
-    rerender(<ThreadView info={makeInfo({ status: 'ready' })} />);
+    model = makeModel({ items: [toolCall({ status: 'completed', content: ['out'] })] });
+    rerender(<ThreadView info={makeInfo()} />);
     expect(screen.queryByTestId('agent-thread-tool-spinner')).toBeNull();
     expect(screen.getByTestId('agent-thread-tool-check')).toBeDefined();
   });
@@ -1439,11 +1436,8 @@ describe('ThreadView tool-call status', () => {
     model = makeModel({ items: [toolCall({ status: 'in_progress', content: ['out'] })] });
     const { rerender } = render(<ThreadView info={makeInfo()} />);
 
-    model = makeModel({
-      items: [toolCall({ status: 'completed', content: ['out'] })],
-      turnActive: false,
-    });
-    rerender(<ThreadView info={makeInfo({ status: 'ready' })} />);
+    model = makeModel({ items: [toolCall({ status: 'completed', content: ['out'] })] });
+    rerender(<ThreadView info={makeInfo()} />);
     expect(screen.getByTestId('agent-thread-tool-check').getAttribute('class')).toContain(
       'opacity-100',
     );
@@ -1686,7 +1680,7 @@ describe('ThreadView tool-call collapse', () => {
   });
 });
 
-describe('ThreadView tool-call grouping', () => {
+describe('ThreadView tool-run summary', () => {
   const reads = (count: number) =>
     Array.from({ length: count }, (_, index) =>
       toolCall({
@@ -1698,49 +1692,11 @@ describe('ThreadView tool-call grouping', () => {
       }),
     );
 
-  test('folds a run of same-kind calls into one row that counts them by tool, not by title', () => {
-    model = makeModel({ turnActive: false, items: reads(3) });
-    render(<ThreadView info={makeInfo({ status: 'ready' })} />);
-
-    expect(screen.queryAllByTestId('agent-thread-tool-call')).toHaveLength(0);
-    const group = screen.getByTestId('agent-thread-tool-group');
-    expect(group.textContent).toContain('3 × Read');
-    expect(group.textContent).not.toContain('3 × Read file-0.ts');
-    expect(group.textContent).toContain('file-0.ts, file-1.ts +1 more');
-  });
-
-  test('expanding gives every call in the run its own row back', async () => {
-    model = makeModel({ turnActive: false, items: reads(3) });
-    render(<ThreadView info={makeInfo({ status: 'ready' })} />);
-
-    await userEvent.click(screen.getByTestId('agent-thread-tool-group-expand'));
-
-    expect(screen.queryByTestId('agent-thread-tool-group')).toBeNull();
-    expect(screen.getAllByTestId('agent-thread-tool-call')).toHaveLength(3);
-  });
-
-  test('expanding by keyboard keeps focus on the run when its first call has no details', async () => {
-    const [first, second, third] = reads(3);
-    model = makeModel({
-      turnActive: false,
-      items: [{ ...first, locations: [] }, second, third].filter((item) => item !== undefined),
-    });
-    render(<ThreadView info={makeInfo({ status: 'ready' })} />);
-
-    screen.getByTestId('agent-thread-tool-group-expand').focus();
-    await userEvent.keyboard('{Enter}');
-
-    const [head] = screen.getAllByTestId('agent-thread-tool-call');
-    expect(screen.getAllByTestId('agent-thread-tool-call')).toHaveLength(3);
-    expect(head?.textContent).toContain('Read');
-    await vi.waitFor(() => expect(head?.contains(document.activeElement)).toBe(true));
-  });
-
-  test('leaves a pair alone, and a call of another tool splits the run around it', () => {
+  test('a run of calls of any tool shows one line that counts them by kind, not by title', () => {
     model = makeModel({ turnActive: false, items: reads(2) });
     render(<ThreadView info={makeInfo({ status: 'ready' })} />);
-    expect(screen.queryByTestId('agent-thread-tool-group')).toBeNull();
-    expect(screen.getAllByTestId('agent-thread-tool-call')).toHaveLength(2);
+    expect(screen.queryAllByTestId('agent-thread-tool-call')).toHaveLength(0);
+    expect(screen.getByTestId('agent-thread-step-run-label').textContent).toBe('Read 2 files');
 
     cleanup();
     const [first, second, third, fourth, fifth] = reads(5);
@@ -1757,21 +1713,27 @@ describe('ThreadView tool-call grouping', () => {
     });
     render(<ThreadView info={makeInfo({ status: 'ready' })} />);
 
-    expect(screen.getByTestId('agent-thread-tool-group').textContent).toContain('3 × Read');
-    expect(screen.getAllByTestId('agent-thread-tool-call')).toHaveLength(3);
+    expect(screen.queryAllByTestId('agent-thread-tool-call')).toHaveLength(0);
+    expect(
+      screen.getAllByTestId('agent-thread-step-run-label').map((label) => label.textContent),
+    ).toEqual(['Read 5 files and ran 1 command']);
   });
 
-  test('a call still running holds its own row rather than being folded away', () => {
+  test('expanding by keyboard gives every call its own row beneath the line, which keeps focus', async () => {
     const [first, second, third] = reads(3);
     model = makeModel({
-      items: [first, second, { ...third, status: 'in_progress' as const }].filter(
-        (item) => item !== undefined,
-      ),
+      turnActive: false,
+      items: [{ ...first, locations: [] }, second, third].filter((item) => item !== undefined),
     });
-    render(<ThreadView info={makeInfo()} />);
+    render(<ThreadView info={makeInfo({ status: 'ready' })} />);
 
-    expect(screen.queryByTestId('agent-thread-tool-group')).toBeNull();
+    const toggle = screen.getByTestId('agent-thread-step-run-toggle');
+    toggle.focus();
+    await userEvent.keyboard('{Enter}');
+
     expect(screen.getAllByTestId('agent-thread-tool-call')).toHaveLength(3);
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(document.activeElement).toBe(toggle);
   });
 });
 

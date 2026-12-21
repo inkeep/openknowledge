@@ -165,12 +165,6 @@ msgstr "{0, plural, one {Waiting for the cloud to open # document} other {Waitin
 msgid "{0} (opens in a new tab)"
 msgstr "{0} (opens in a new tab)"
 
-msgid "{0} +{rest} more"
-msgstr "{0} +{rest} more"
-
-msgid "{0} × {label}"
-msgstr "{0} × {label}"
-
 msgid "{0} acts without asking — OpenKnowledge can't add permission prompts for it"
 msgstr "{0} acts without asking — OpenKnowledge can't add permission prompts for it"
 
@@ -566,11 +560,53 @@ msgstr "{count, plural, one {Could not confirm # change} other {Could not confir
 msgid "{count, plural, one {Delete} other {Delete # items}}"
 msgstr "{count, plural, one {Delete} other {Delete # items}}"
 
+msgid "{count, plural, one {deleted # file} other {deleted # files}}"
+msgstr "{count, plural, one {deleted # file} other {deleted # files}}"
+
+msgid "{count, plural, one {deleting # file} other {deleting # files}}"
+msgstr "{count, plural, one {deleting # file} other {deleting # files}}"
+
+msgid "{count, plural, one {edited # file} other {edited # files}}"
+msgstr "{count, plural, one {edited # file} other {edited # files}}"
+
+msgid "{count, plural, one {editing # file} other {editing # files}}"
+msgstr "{count, plural, one {editing # file} other {editing # files}}"
+
+msgid "{count, plural, one {fetched # page} other {fetched # pages}}"
+msgstr "{count, plural, one {fetched # page} other {fetched # pages}}"
+
+msgid "{count, plural, one {fetching # page} other {fetching # pages}}"
+msgstr "{count, plural, one {fetching # page} other {fetching # pages}}"
+
 msgid "{count, plural, one {Move to Trash} other {Move # items to the Trash}}"
 msgstr "{count, plural, one {Move to Trash} other {Move # items to the Trash}}"
 
+msgid "{count, plural, one {moved # file} other {moved # files}}"
+msgstr "{count, plural, one {moved # file} other {moved # files}}"
+
+msgid "{count, plural, one {moving # file} other {moving # files}}"
+msgstr "{count, plural, one {moving # file} other {moving # files}}"
+
+msgid "{count, plural, one {ran # command} other {ran # commands}}"
+msgstr "{count, plural, one {ran # command} other {ran # commands}}"
+
+msgid "{count, plural, one {ran # search} other {ran # searches}}"
+msgstr "{count, plural, one {ran # search} other {ran # searches}}"
+
+msgid "{count, plural, one {read # file} other {read # files}}"
+msgstr "{count, plural, one {read # file} other {read # files}}"
+
+msgid "{count, plural, one {reading # file} other {reading # files}}"
+msgstr "{count, plural, one {reading # file} other {reading # files}}"
+
 msgid "{count, plural, one {Removed # brain whose temporary folder no longer exists.} other {Removed # brains whose temporary folders no longer exist.}}"
 msgstr "{count, plural, one {Removed # brain whose temporary folder no longer exists.} other {Removed # brains whose temporary folders no longer exist.}}"
+
+msgid "{count, plural, one {running # command} other {running # commands}}"
+msgstr "{count, plural, one {running # command} other {running # commands}}"
+
+msgid "{count, plural, one {running # search} other {running # searches}}"
+msgstr "{count, plural, one {running # search} other {running # searches}}"
 
 msgid "{count, plural, one {They're the only Owner of # brain. Ask a workspace Owner to remove {name}.} other {They're the only Owner of # brains. Ask a workspace Owner to remove {name}.}}"
 msgstr "{count, plural, one {They're the only Owner of # brain. Ask a workspace Owner to remove {name}.} other {They're the only Owner of # brains. Ask a workspace Owner to remove {name}.}}"
@@ -586,6 +622,36 @@ msgstr "{count, plural, one {This signs out # {name} sign-in.} other {This signs
 
 msgid "{count, plural, one {This signs out # {name} sign-in.} other {This signs out all # {name} sign-ins.}}"
 msgstr "{count, plural, one {This signs out # {name} sign-in.} other {This signs out all # {name} sign-ins.}}"
+
+msgid "{count, plural, one {tried to delete # file} other {tried to delete # files}}"
+msgstr "{count, plural, one {tried to delete # file} other {tried to delete # files}}"
+
+msgid "{count, plural, one {tried to edit # file} other {tried to edit # files}}"
+msgstr "{count, plural, one {tried to edit # file} other {tried to edit # files}}"
+
+msgid "{count, plural, one {tried to fetch # page} other {tried to fetch # pages}}"
+msgstr "{count, plural, one {tried to fetch # page} other {tried to fetch # pages}}"
+
+msgid "{count, plural, one {tried to move # file} other {tried to move # files}}"
+msgstr "{count, plural, one {tried to move # file} other {tried to move # files}}"
+
+msgid "{count, plural, one {tried to read # file} other {tried to read # files}}"
+msgstr "{count, plural, one {tried to read # file} other {tried to read # files}}"
+
+msgid "{count, plural, one {tried to run # command} other {tried to run # commands}}"
+msgstr "{count, plural, one {tried to run # command} other {tried to run # commands}}"
+
+msgid "{count, plural, one {tried to run # search} other {tried to run # searches}}"
+msgstr "{count, plural, one {tried to run # search} other {tried to run # searches}}"
+
+msgid "{count, plural, one {tried to use # tool} other {tried to use # tools}}"
+msgstr "{count, plural, one {tried to use # tool} other {tried to use # tools}}"
+
+msgid "{count, plural, one {used # tool} other {used # tools}}"
+msgstr "{count, plural, one {used # tool} other {used # tools}}"
+
+msgid "{count, plural, one {using # tool} other {using # tools}}"
+msgstr "{count, plural, one {using # tool} other {using # tools}}"
 
 msgid "{count} skills"
 msgstr "{count} skills"
@@ -661,6 +727,12 @@ msgstr "{entry} is your own email address."
 
 msgid "{existingCount, plural, one {One file was already there} other {{existingCount} files were already there}}"
 msgstr "{existingCount, plural, one {One file was already there} other {{existingCount} files were already there}}"
+
+msgid "{failed, plural, one {# failed} other {# failed}}"
+msgstr "{failed, plural, one {# failed} other {# failed}}"
+
+msgid "{failed, plural, one {# tool call failed} other {# tool calls failed}}"
+msgstr "{failed, plural, one {# tool call failed} other {# tool calls failed}}"
 
 msgid "{failedCount, plural, one {1 file failed to upload} other {{failedCount} files failed to upload}}"
 msgstr "{failedCount, plural, one {1 file failed to upload} other {{failedCount} files failed to upload}}"
@@ -6684,9 +6756,6 @@ msgstr "Fast"
 msgid "Feedback isn't available right now. Please try again later."
 msgstr "Feedback isn't available right now. Please try again later."
 
-msgid "Fetch"
-msgstr "Fetch"
-
 msgid "Fetches a web page"
 msgstr "Fetches a web page"
 
@@ -11796,9 +11865,6 @@ msgstr "Reactivate account"
 msgid "Reactivate your account to use it again."
 msgstr "Reactivate your account to use it again."
 
-msgid "Read"
-msgstr "Read"
-
 msgid "Read through this codebase and draft a technical spec for the most complex module: an overview, the architecture, key files, and open questions, all linked from a specs index page."
 msgstr "Read through this codebase and draft a technical spec for the most complex module: an overview, the architecture, key files, and open questions, all linked from a specs index page."
 
@@ -12736,9 +12802,6 @@ msgstr "Row options"
 
 msgid "Ruminating…"
 msgstr "Ruminating…"
-
-msgid "Run"
-msgstr "Run"
 
 msgid "Run {0} {1} without verification?"
 msgstr "Run {0} {1} without verification?"
@@ -15524,9 +15587,6 @@ msgstr "They'll regain workspace access after accepting this invitation."
 
 msgid "They're still in the trash. Try again."
 msgstr "They're still in the trash. Try again."
-
-msgid "Think"
-msgstr "Think"
 
 msgid "Thinking"
 msgstr "Thinking"

@@ -8,7 +8,8 @@ import { I18nProvider } from '@lingui/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, render, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
-import { expect, vi } from 'vitest';
+import { expect, onTestFinished, vi } from 'vitest';
+import { userEvent } from 'vitest/browser';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { getAgentThreadClient, useAgentThread } from '@/lib/acp/thread-client';
 import { stageThreadDraftContent } from '@/lib/acp/thread-draft-staging';
@@ -124,10 +125,13 @@ function threadTree(
         <TooltipProvider>
           <div
             className={
-              frame === undefined ? 'h-[40rem] w-[40rem]' : 'flex flex-col overflow-hidden'
+              frame === undefined
+                ? 'flex h-[40rem] w-[40rem] flex-col overflow-hidden'
+                : 'flex flex-col overflow-hidden'
             }
             style={frame === undefined ? undefined : { height: frame.height, width: frame.width }}
             hidden={!active}
+            data-testid="agent-thread-frame"
           >
             <LiveThread threadId={threadId} active={active} />
           </div>
@@ -211,4 +215,20 @@ export async function typeDraft(threadId: string, text: string): Promise<void> {
       attachments: [],
     }),
   );
+}
+
+export async function shiftTabTo(target: HTMLElement): Promise<void> {
+  for (let press = 0; press < 40 && document.activeElement !== target; press += 1) {
+    await userEvent.keyboard('{Shift>}{Tab}{/Shift}');
+  }
+  expect(document.activeElement).toBe(target);
+}
+
+export async function leaveFocusOnNothing(): Promise<void> {
+  const chrome = document.createElement('div');
+  chrome.textContent = 'Window chrome';
+  document.body.prepend(chrome);
+  onTestFinished(() => chrome.remove());
+  await userEvent.click(chrome);
+  expect(document.activeElement).toBe(document.body);
 }

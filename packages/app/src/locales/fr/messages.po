@@ -165,12 +165,6 @@ msgstr "{0, plural, one {En attente de l’ouverture de # document dans le cloud
 msgid "{0} (opens in a new tab)"
 msgstr "{0} (s'ouvre dans un nouvel onglet)"
 
-msgid "{0} +{rest} more"
-msgstr "{0} +{rest} de plus"
-
-msgid "{0} × {label}"
-msgstr "{0} × {label}"
-
 msgid "{0} acts without asking — OpenKnowledge can't add permission prompts for it"
 msgstr "{0} agit sans demander — OpenKnowledge ne peut pas lui ajouter de demandes de permission"
 
@@ -566,11 +560,53 @@ msgstr "{count, plural, one {Impossible de confirmer # modification} many {Impos
 msgid "{count, plural, one {Delete} other {Delete # items}}"
 msgstr "{count, plural, one {Supprimer} many {Supprimer # éléments} other {Supprimer # éléments}}"
 
+msgid "{count, plural, one {deleted # file} other {deleted # files}}"
+msgstr "{count, plural, one {a supprimé # fichier} many {a supprimé # fichiers} other {a supprimé # fichiers}}"
+
+msgid "{count, plural, one {deleting # file} other {deleting # files}}"
+msgstr "{count, plural, one {supprime # fichier} many {supprime # fichiers} other {supprime # fichiers}}"
+
+msgid "{count, plural, one {edited # file} other {edited # files}}"
+msgstr "{count, plural, one {a modifié # fichier} many {a modifié # fichiers} other {a modifié # fichiers}}"
+
+msgid "{count, plural, one {editing # file} other {editing # files}}"
+msgstr "{count, plural, one {modifie # fichier} many {modifie # fichiers} other {modifie # fichiers}}"
+
+msgid "{count, plural, one {fetched # page} other {fetched # pages}}"
+msgstr "{count, plural, one {a récupéré # page} many {a récupéré # pages} other {a récupéré # pages}}"
+
+msgid "{count, plural, one {fetching # page} other {fetching # pages}}"
+msgstr "{count, plural, one {récupère # page} many {récupère # pages} other {récupère # pages}}"
+
 msgid "{count, plural, one {Move to Trash} other {Move # items to the Trash}}"
 msgstr "{count, plural, one {Mettre à la corbeille} many {Mettre # éléments à la corbeille} other {Mettre # éléments à la corbeille}}"
 
+msgid "{count, plural, one {moved # file} other {moved # files}}"
+msgstr "{count, plural, one {a déplacé # fichier} many {a déplacé # fichiers} other {a déplacé # fichiers}}"
+
+msgid "{count, plural, one {moving # file} other {moving # files}}"
+msgstr "{count, plural, one {déplace # fichier} many {déplace # fichiers} other {déplace # fichiers}}"
+
+msgid "{count, plural, one {ran # command} other {ran # commands}}"
+msgstr "{count, plural, one {a exécuté # commande} many {a exécuté # commandes} other {a exécuté # commandes}}"
+
+msgid "{count, plural, one {ran # search} other {ran # searches}}"
+msgstr "{count, plural, one {a effectué # recherche} many {a effectué # recherches} other {a effectué # recherches}}"
+
+msgid "{count, plural, one {read # file} other {read # files}}"
+msgstr "{count, plural, one {a lu # fichier} many {a lu # fichiers} other {a lu # fichiers}}"
+
+msgid "{count, plural, one {reading # file} other {reading # files}}"
+msgstr "{count, plural, one {lit # fichier} many {lit # fichiers} other {lit # fichiers}}"
+
 msgid "{count, plural, one {Removed # brain whose temporary folder no longer exists.} other {Removed # brains whose temporary folders no longer exist.}}"
 msgstr "{count, plural, one {# cerveau dont le dossier temporaire n’existe plus a été retiré.} many {# cerveaux dont les dossiers temporaires n’existent plus ont été retirés.} other {# cerveaux dont les dossiers temporaires n’existent plus ont été retirés.}}"
+
+msgid "{count, plural, one {running # command} other {running # commands}}"
+msgstr "{count, plural, one {exécute # commande} many {exécute # commandes} other {exécute # commandes}}"
+
+msgid "{count, plural, one {running # search} other {running # searches}}"
+msgstr "{count, plural, one {effectue # recherche} many {effectue # recherches} other {effectue # recherches}}"
 
 msgid "{count, plural, one {They're the only Owner of # brain. Ask a workspace Owner to remove {name}.} other {They're the only Owner of # brains. Ask a workspace Owner to remove {name}.}}"
 msgstr "{count, plural, one {Cette personne est la seule propriétaire de # cerveau. Demandez à un propriétaire de l’espace de travail de retirer {name}.} many {Cette personne est la seule propriétaire de # cerveaux. Demandez à un propriétaire de l’espace de travail de retirer {name}.} other {Cette personne est la seule propriétaire de # cerveaux. Demandez à un propriétaire de l’espace de travail de retirer {name}.}}"
@@ -586,6 +622,36 @@ msgstr "{count, plural, one {Cette action déconnectera # session de {name}.} ma
 
 msgid "{count, plural, one {This signs out # {name} sign-in.} other {This signs out all # {name} sign-ins.}}"
 msgstr "{count, plural, one {Cette action déconnectera # session de {name}.} many {Cette action déconnectera les # sessions de {name}.} other {Cette action déconnectera les # sessions de {name}.}}"
+
+msgid "{count, plural, one {tried to delete # file} other {tried to delete # files}}"
+msgstr "{count, plural, one {a tenté de supprimer # fichier} many {a tenté de supprimer # fichiers} other {a tenté de supprimer # fichiers}}"
+
+msgid "{count, plural, one {tried to edit # file} other {tried to edit # files}}"
+msgstr "{count, plural, one {a tenté de modifier # fichier} many {a tenté de modifier # fichiers} other {a tenté de modifier # fichiers}}"
+
+msgid "{count, plural, one {tried to fetch # page} other {tried to fetch # pages}}"
+msgstr "{count, plural, one {a tenté de récupérer # page} many {a tenté de récupérer # pages} other {a tenté de récupérer # pages}}"
+
+msgid "{count, plural, one {tried to move # file} other {tried to move # files}}"
+msgstr "{count, plural, one {a tenté de déplacer # fichier} many {a tenté de déplacer # fichiers} other {a tenté de déplacer # fichiers}}"
+
+msgid "{count, plural, one {tried to read # file} other {tried to read # files}}"
+msgstr "{count, plural, one {a tenté de lire # fichier} many {a tenté de lire # fichiers} other {a tenté de lire # fichiers}}"
+
+msgid "{count, plural, one {tried to run # command} other {tried to run # commands}}"
+msgstr "{count, plural, one {a tenté d’exécuter # commande} many {a tenté d’exécuter # commandes} other {a tenté d’exécuter # commandes}}"
+
+msgid "{count, plural, one {tried to run # search} other {tried to run # searches}}"
+msgstr "{count, plural, one {a tenté d’effectuer # recherche} many {a tenté d’effectuer # recherches} other {a tenté d’effectuer # recherches}}"
+
+msgid "{count, plural, one {tried to use # tool} other {tried to use # tools}}"
+msgstr "{count, plural, one {a tenté d’utiliser # outil} many {a tenté d’utiliser # outils} other {a tenté d’utiliser # outils}}"
+
+msgid "{count, plural, one {used # tool} other {used # tools}}"
+msgstr "{count, plural, one {a utilisé # outil} many {a utilisé # outils} other {a utilisé # outils}}"
+
+msgid "{count, plural, one {using # tool} other {using # tools}}"
+msgstr "{count, plural, one {utilise # outil} many {utilise # outils} other {utilise # outils}}"
 
 msgid "{count} skills"
 msgstr "{count} compétences"
@@ -661,6 +727,12 @@ msgstr "{entry} est votre propre adresse e-mail."
 
 msgid "{existingCount, plural, one {One file was already there} other {{existingCount} files were already there}}"
 msgstr "{existingCount, plural, one {Un fichier était déjà là} many {{existingCount} fichiers étaient déjà là} other {{existingCount} fichiers étaient déjà là}}"
+
+msgid "{failed, plural, one {# failed} other {# failed}}"
+msgstr "{failed, plural, one {# échec} many {# échecs} other {# échecs}}"
+
+msgid "{failed, plural, one {# tool call failed} other {# tool calls failed}}"
+msgstr "{failed, plural, one {# appel d’outil a échoué} many {# appels d’outil ont échoué} other {# appels d’outil ont échoué}}"
 
 msgid "{failedCount, plural, one {1 file failed to upload} other {{failedCount} files failed to upload}}"
 msgstr "{failedCount, plural, one {L'envoi d'un fichier a échoué} many {L'envoi de {failedCount} fichiers a échoué} other {L'envoi de {failedCount} fichiers a échoué}}"
@@ -6684,9 +6756,6 @@ msgstr "Rapide"
 msgid "Feedback isn't available right now. Please try again later."
 msgstr "Le retour d'expérience n'est pas disponible pour le moment. Veuillez réessayer plus tard."
 
-msgid "Fetch"
-msgstr "Récupérer"
-
 msgid "Fetches a web page"
 msgstr "Récupère une page web"
 
@@ -11796,9 +11865,6 @@ msgstr "Réactiver le compte"
 msgid "Reactivate your account to use it again."
 msgstr "Réactivez votre compte pour l'utiliser à nouveau."
 
-msgid "Read"
-msgstr "Lire"
-
 msgid "Read through this codebase and draft a technical spec for the most complex module: an overview, the architecture, key files, and open questions, all linked from a specs index page."
 msgstr "Parcours ce code et rédige une spécification technique pour le module le plus complexe : une synthèse, l'architecture, les fichiers clés et les questions ouvertes, le tout relié depuis une page d'index des spécifications."
 
@@ -12736,9 +12802,6 @@ msgstr "Options de ligne"
 
 msgid "Ruminating…"
 msgstr "Rumination…"
-
-msgid "Run"
-msgstr "Exécuter"
 
 msgid "Run {0} {1} without verification?"
 msgstr "Exécuter {0} {1} sans vérification ?"
@@ -15524,9 +15587,6 @@ msgstr "Cette personne retrouvera l’accès à l’espace de travail après avo
 
 msgid "They're still in the trash. Try again."
 msgstr "Ils sont toujours dans la corbeille. Réessayez."
-
-msgid "Think"
-msgstr "Réfléchir"
 
 msgid "Thinking"
 msgstr "Réflexion"

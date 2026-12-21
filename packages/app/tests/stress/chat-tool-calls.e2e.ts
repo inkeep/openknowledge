@@ -1,14 +1,23 @@
 import type { Locator } from '@playwright/test';
 import { expect } from './_helpers';
-import type { ScriptedStep } from './scripted-chat-agent.test-helper';
+import { type ScriptedStep, says, thinks } from './scripted-chat-agent.test-helper';
 import { test } from './scripted-chat-thread.test-helper';
 
-type ToolStatus = 'in_progress' | 'completed' | 'failed';
+type ToolStatus = 'pending' | 'in_progress' | 'completed' | 'failed';
 
 interface ToolCall {
   readonly toolCallId: string;
   readonly title: string;
-  readonly kind: 'execute' | 'other' | 'switch_mode' | 'read' | 'edit';
+  readonly kind:
+    | 'execute'
+    | 'other'
+    | 'switch_mode'
+    | 'read'
+    | 'edit'
+    | 'search'
+    | 'delete'
+    | 'move'
+    | 'fetch';
   readonly status: ToolStatus;
   readonly text?: string;
   readonly path?: string;
@@ -48,6 +57,19 @@ const upload = (file: string, status: ToolStatus): ScriptedStep =>
     text: `Could not upload ${file}`,
   });
 
+const note = (
+  kind: 'read' | 'edit',
+  name: string,
+  status: ToolStatus = 'completed',
+): ScriptedStep =>
+  toolCall({
+    toolCallId: `${kind}-${name}`,
+    title: `${kind === 'read' ? 'Read' : 'Edit'} ${name}`,
+    kind,
+    status,
+    path: `/workspace/notes/${name}`,
+  });
+
 const toolUpdate = (
   toolCallId: string,
   change: Readonly<Record<string, unknown>>,
@@ -68,6 +90,21 @@ const allowOnce = (file: string): ScriptedStep => ({
 const CUBISTS = ['gleizes.jpg', 'exter.jpg', 'rivera.jpg'];
 const FAUVES = ['matisse.jpg', 'derain.jpg', 'vlaminck.jpg'];
 
+const TRANSCRIPT_ROWS = [
+  'agent-thread-user-message',
+  'agent-thread-step-run-label',
+  'agent-thread-tool-call',
+  'agent-thread-thought',
+  'agent-thread-permission',
+  'agent-thread-agent-message',
+  'agent-thread-turn-end',
+]
+  .map((testId) => `[data-testid="${testId}"]`)
+  .join(', ');
+
+const WORKED = /^Worked for (?:\d+m )?\d{1,2}s$/;
+const WORKED_ONE_FAILED = /^Worked for (?:\d+m )?\d{1,2}s1 tool call failed$/;
+
 test('a running tool call reads as stopped from the moment Stop is pressed', async ({
   withScriptedThread,
 }) => {
@@ -85,7 +122,7 @@ test('a running tool call reads as stopped from the moment Stop is pressed', asy
         { gate: 'stop-acknowledged' },
       ],
     },
-    async ({ surface, send, openGate, row }) => {
+    async ({ surface, send, openGate, row, showTurnSteps }) => {
       await send('Run the tests');
       await expect(surface.getByTestId('agent-thread-tool-spinner')).toBeVisible();
       await expect(surface.getByTestId('agent-thread-working')).toContainText('Run tests');
@@ -101,6 +138,7 @@ test('a running tool call reads as stopped from the moment Stop is pressed', asy
       openGate('stop-acknowledged');
 
       await expect(surface.getByTestId('agent-thread-working')).toHaveCount(0);
+      await showTurnSteps('Run the tests');
       await expect(surface.getByTestId('agent-thread-tool-stopped')).toBeVisible();
       await expect(surface.getByTestId('agent-thread-tool-spinner')).toHaveCount(0);
       await expect(row('Run tests')).toHaveAccessibleName(
@@ -118,7 +156,7 @@ test('a tool call that ran when its chat closed reads as stopped in Chat history
     {
       'Run the tests': [toolCall(runTests('in_progress', 'starting')), { gate: 'never' }],
     },
-    async ({ surface, send, row, threadId }) => {
+    async ({ surface, send, row, threadId, showTurnSteps }) => {
       await send('Run the tests');
       await expect(surface.getByTestId('agent-thread-tool-spinner')).toBeVisible();
 
@@ -128,6 +166,7 @@ test('a tool call that ran when its chat closed reads as stopped in Chat history
       await surface.getByRole('button', { name: 'Chat history' }).click();
       await page.getByTestId(`agent-thread-history-open-${threadId}`).click();
 
+      await showTurnSteps('Run the tests');
       await expect(row('Run tests')).toHaveAccessibleName(
         /^Run tests\s*(?:\d+(?:ms|s)\s*)?stopped$/,
       );
@@ -140,148 +179,269 @@ test('a tool call that ran when its chat closed reads as stopped in Chat history
   );
 });
 
-test('failures of one tool in a row fold into one row, and other failures keep their own rows', async ({
+test('tool calls in a row read as one line per run, live while one runs, and fold behind Worked for once the turn ends', async ({
   withScriptedThread,
 }) => {
-  const failedOther = (toolCallId: string, title: string, kind: ToolCall['kind'] = 'other') =>
-    toolCall({ toolCallId, title, kind, status: 'failed', text: 'blocked' });
-  const failedNative = (toolName: string, title: string, kind: ToolCall['kind']) =>
-    toolCall({ toolCallId: title, title, kind, status: 'failed', toolName, text: 'blocked' });
-  const approved = ['braque.jpg', 'gris.jpg', 'leger.jpg'];
   await withScriptedThread(
     {
-      'Run the tests': [toolCall(runTests('failed', 'The tests did not start'))],
-      'Upload the cubists': CUBISTS.map((file) => upload(file, 'failed')),
-      'Upload the fauves': [
-        ...FAUVES.map((file) => upload(file, 'completed')),
-        upload('dufy.jpg', 'failed'),
+      'Tidy the notes': [
+        thinks('Looking at the notes first.'),
+        note('read', 'a.md'),
+        note('edit', 'b.md', 'in_progress'),
+        { gate: 'edit-done' },
+        toolUpdate('edit-b.md', { status: 'completed' }),
+        says('Checking the next files.'),
+        toolCall(runTests('completed')),
+        note('read', 'c.md'),
+        upload('cover.jpg', 'failed'),
+        { gate: 'finish' },
+        says('All tidy.'),
       ],
-      'Upload with approval': approved.flatMap((file) => [
-        upload(file, 'in_progress'),
-        allowOnce(file),
-        uploadStatus(file, 'failed'),
-      ]),
-      'Tidy the artworks': [
-        failedOther('fetch', 'Fetch the price list'),
-        failedOther('resize', 'Resize the thumbnails'),
-        failedOther('retitle', 'Retitle the scans'),
-      ],
-      'Tag the artworks': [0, 1, 2].map((index) => failedOther(`tag-${index}`, 'Tag the artworks')),
-      'Check the build': [
-        failedNative('Bash', 'Bash step', 'execute'),
-        failedNative('BashOutput', 'BashOutput step', 'execute'),
-        failedNative('KillShell', 'KillShell step', 'execute'),
-      ],
-      'Check the build again': ['Grep', 'Glob'].flatMap((toolName) =>
-        [0, 1, 2].map((attempt) => failedNative(toolName, `${toolName} try ${attempt}`, 'execute')),
-      ),
-      'Update the todos': [1, 2, 3].map((index) =>
-        failedNative('TodoWrite', `Update todo ${index}`, 'other'),
-      ),
-      'Plan the tidy': (['other', 'switch_mode', 'other'] as const).map((kind, index) =>
-        failedOther(`mode-${index}`, 'Switch to plan mode', kind),
-      ),
     },
-    async ({ surface, send, row, foldedRow }) => {
-      await send('Run the tests');
-      await expect(row('Run tests')).toHaveAccessibleName(
-        /^Run tests\s*(?:\d+(?:ms|s)\s*)?failed$/,
-      );
+    async ({ surface, send, openGate, stepRun, turnEnd, showTurnSteps }) => {
+      const rows = surface.locator(TRANSCRIPT_ROWS);
+      const firstRun = 'Read 1 file and edited 1 file';
+      const secondRun = 'Ran 1 command, read 1 file, and tried to run 1 command';
 
-      await send('Upload the cubists');
-      await expect(foldedRow('3 × Run gleizes.jpg')).toHaveAccessibleName(
-        /^3 × Run\s*gleizes\.jpg, exter\.jpg \+1 more\s*(?:\d+(?:ms|s)\s*)?failed$/,
+      await send('Tidy the notes');
+      await expect(rows).toHaveText([/Tidy the notes/, 'Reading 1 file and editing 1 file']);
+
+      openGate('edit-done');
+      await expect(rows).toHaveText([
+        /Tidy the notes/,
+        firstRun,
+        /Checking the next files\./,
+        secondRun,
+      ]);
+      await expect(stepRun(secondRun).getByTestId('agent-thread-step-run-failed')).toHaveText(
+        '1 failed',
       );
+      await expect(stepRun(firstRun).getByTestId('agent-thread-step-run-failed')).toHaveCount(0);
+
+      openGate('finish');
+      const folded = [/Tidy the notes/, WORKED_ONE_FAILED, /All tidy\./];
+      await expect(rows).toHaveText(folded);
+      await expect(turnEnd('Tidy the notes')).toHaveAttribute('aria-expanded', 'false');
       await expect(
-        foldedRow('3 × Run gleizes.jpg').getByTestId('agent-thread-tool-failed'),
-      ).toBeVisible();
-      for (const file of CUBISTS) {
-        await expect(row(`Upload ${file}`)).toHaveCount(0);
-        await expect(surface.getByText(`Could not upload ${file}`)).toHaveCount(0);
-      }
+        turnEnd('Tidy the notes').getByTestId('agent-thread-turn-end-failed'),
+      ).toHaveText('1 tool call failed');
 
-      await send('Upload the fauves');
-      await expect(foldedRow('3 × Run matisse.jpg')).toHaveAccessibleName(
-        /^3 × Run\s*matisse\.jpg, derain\.jpg \+1 more$/,
-      );
-      await expect(row('Upload dufy.jpg')).toHaveAttribute('aria-expanded', 'true');
-      await expect(surface.getByText('Could not upload dufy.jpg')).toBeVisible();
+      await turnEnd('Tidy the notes').click();
+      await expect(rows).toHaveText([
+        /Tidy the notes/,
+        WORKED_ONE_FAILED,
+        firstRun,
+        /Checking the next files\./,
+        secondRun,
+        /All tidy\./,
+      ]);
+      await expect(turnEnd('Tidy the notes')).toHaveAttribute('aria-expanded', 'true');
+      await expect(
+        turnEnd('Tidy the notes').getByTestId('agent-thread-turn-end-failed'),
+      ).toHaveText('1 tool call failed');
+      await expect(stepRun(firstRun)).toHaveAttribute('aria-expanded', 'false');
+      await expect(stepRun(secondRun)).toHaveAttribute('aria-expanded', 'false');
 
-      await send('Upload with approval');
-      for (const file of approved) {
-        await expect(surface.getByTestId('agent-thread-permission')).toContainText(file);
-        await surface.getByRole('button', { name: 'Allow' }).click();
-      }
-      await expect(foldedRow('3 × Run braque.jpg')).toHaveAccessibleName(
-        /^3 × Run\s*braque\.jpg, gris\.jpg \+1 more\s*(?:\d+(?:ms|s)\s*)?failed$/,
-      );
-      for (const file of approved) await expect(row(`Upload ${file}`)).toHaveCount(0);
-      await expect(surface.getByTestId('agent-thread-permission')).toHaveCount(0);
+      await stepRun(firstRun).click();
+      await expect(surface.getByTestId('agent-thread-thought')).toBeVisible();
+      await expect(rows).toHaveText([
+        /Tidy the notes/,
+        WORKED_ONE_FAILED,
+        firstRun,
+        /Looking at the notes first\./,
+        /^Read a\.md/,
+        /^Edit b\.md/,
+        /Checking the next files\./,
+        secondRun,
+        /All tidy\./,
+      ]);
 
-      await send('Tidy the artworks');
-      for (const title of ['Fetch the price list', 'Resize the thumbnails', 'Retitle the scans']) {
-        await expect(row(title)).toHaveAccessibleName(/failed$/);
-      }
+      await turnEnd('Tidy the notes').click();
+      await expect(rows).toHaveText(folded);
 
-      await send('Tag the artworks');
-      await expect(foldedRow('3 × Tag the artworks')).toHaveAccessibleName(
-        /^3 × Tag the artworks\b.*failed$/,
-      );
-
-      await send('Check the build');
-      for (const title of ['Bash step', 'BashOutput step', 'KillShell step']) {
-        await expect(row(title)).toHaveAccessibleName(/failed$/);
-      }
-
-      await send('Check the build again');
-      await expect(foldedRow('3 × Grep')).toHaveAccessibleName(/^3 × Grep\b.*failed$/);
-      await expect(foldedRow('3 × Glob')).toHaveAccessibleName(/^3 × Glob\b.*failed$/);
-
-      await send('Update the todos');
-      await expect(foldedRow('3 × TodoWrite')).toHaveAccessibleName(/^3 × TodoWrite\b.*failed$/);
-
-      await send('Plan the tidy');
-      await expect(row('Switch to plan mode')).toHaveCount(3);
-      await expect(surface.getByTestId('agent-thread-tool-group-expand')).toHaveCount(7);
+      await showTurnSteps('Tidy the notes');
+      await expect(rows).toHaveText([
+        /Tidy the notes/,
+        WORKED_ONE_FAILED,
+        firstRun,
+        /Looking at the notes first\./,
+        /^Read a\.md/,
+        /^Edit b\.md/,
+        /Checking the next files\./,
+        secondRun,
+        /^Run tests/,
+        /^Read c\.md/,
+        /^Upload cover\.jpg/,
+        /All tidy\./,
+      ]);
     },
   );
 });
 
-test('expanding folded failures lists each one closed, with focus on the first', async ({
+test('a permission request and the call waiting on it keep their own rows outside the summary of the calls before them, and the request can still be answered', async ({
   withScriptedThread,
 }) => {
   await withScriptedThread(
-    { 'Upload the cubists': CUBISTS.map((file) => upload(file, 'failed')) },
-    async ({ surface, send, row, foldedRow }) => {
+    {
+      'Upload the artworks': [
+        note('read', 'list.md'),
+        note('read', 'sizes.md'),
+        toolCall({
+          toolCallId: 'upload-logo.png',
+          title: 'Upload logo.png',
+          kind: 'execute',
+          status: 'pending',
+        }),
+        { gate: 'ask' },
+        allowOnce('logo.png'),
+        uploadStatus('logo.png', 'completed'),
+        note('read', 'credits.md'),
+        { gate: 'finish' },
+      ],
+    },
+    async ({ surface, send, openGate, stepRun }) => {
+      const rows = surface.locator(TRANSCRIPT_ROWS);
+      const permission = surface.getByTestId('agent-thread-permission');
+
+      await send('Upload the artworks');
+      await expect(rows).toHaveText([
+        /Upload the artworks/,
+        'Reading 2 files and running 1 command',
+      ]);
+      openGate('ask');
+      await expect(rows).toHaveText([
+        /Upload the artworks/,
+        'Read 2 files',
+        /Upload logo\.png/,
+        /Upload logo\.png/,
+      ]);
+      await expect(surface.getByTestId('agent-thread-tool-call')).toHaveText(/Upload logo\.png/);
+      await expect(permission.getByRole('button', { name: 'Allow' })).toBeVisible();
+      await expect(stepRun('Read 2 files')).toHaveAttribute('aria-expanded', 'false');
+
+      await permission.getByRole('button', { name: 'Allow' }).click();
+
+      await expect(rows).toHaveText([/Upload the artworks/, 'Read 3 files and ran 1 command']);
+      await expect(permission).toHaveCount(0);
+
+      openGate('finish');
+      await expect(rows).toHaveText([/Upload the artworks/, WORKED]);
+    },
+  );
+});
+
+test('a summary line and a turn end line toggle from the keyboard and say whether they are expanded', async ({
+  page,
+  withScriptedThread,
+}) => {
+  await withScriptedThread(
+    {
+      'Upload the cubists': [
+        ...CUBISTS.map((file) => upload(file, 'failed')),
+        { gate: 'finish' },
+        says('None of the cubists uploaded.'),
+      ],
+    },
+    async ({ surface, send, openGate, row, stepRun, turnEnd }) => {
+      const line = stepRun('Tried to run 3 commands');
+      const end = turnEnd('Upload the cubists');
+      const cards = surface.getByTestId('agent-thread-tool-call');
+
       await send('Upload the cubists');
+      await expect(line).toHaveAccessibleName(/^Tried to run 3 commands\s*3 failed$/);
+      await surface.getByTestId('agent-thread-user-message-edit').focus();
+      await page.keyboard.press('Tab');
+      await expect(line).toBeFocused();
+      await expect(line).toHaveAttribute('aria-expanded', 'false');
 
-      await foldedRow('3 × Run').press('Enter');
-
-      await expect(row('Upload gleizes.jpg')).toBeFocused();
-      await expect(surface.getByTestId('agent-thread-tool-call')).toHaveCount(3);
+      await page.keyboard.press('Enter');
+      await expect(line).toHaveAttribute('aria-expanded', 'true');
+      await expect(line).toBeFocused();
+      await expect(cards).toHaveCount(3);
       for (const file of CUBISTS) {
         await expect(row(`Upload ${file}`)).toHaveAttribute('aria-expanded', 'false');
         await expect(row(`Upload ${file}`).getByTestId('agent-thread-tool-failed')).toBeVisible();
       }
       await expect(surface.getByText('Could not upload gleizes.jpg')).toHaveCount(0);
 
-      await row('Upload gleizes.jpg').click();
-      await expect(surface.getByText('Could not upload gleizes.jpg')).toBeVisible();
+      await page.keyboard.press('Space');
+      await expect(line).toHaveAttribute('aria-expanded', 'false');
+      await expect(line).toBeFocused();
+      await expect(cards).toHaveCount(0);
+
+      openGate('finish');
+      await expect(line).toHaveCount(0);
+      await expect(end).toHaveAttribute('aria-expanded', 'false');
+      await expect(end).toBeFocused();
+
+      await surface.getByRole('button', { name: 'Copy reply' }).focus();
+      await page.keyboard.press('Shift+Tab');
+      await expect(end).toBeFocused();
+
+      await page.keyboard.press('Enter');
+      await expect(end).toHaveAttribute('aria-expanded', 'true');
+      await expect(line).toHaveAttribute('aria-expanded', 'false');
+      await expect(end).toBeFocused();
+
+      await page.keyboard.press('Space');
+      await expect(end).toHaveAttribute('aria-expanded', 'false');
+      await expect(line).toHaveCount(0);
     },
   );
 });
 
-test('a failure that joins or leaves failures you expanded follows the run, and your own choice wins', async ({
+test('a lone call keeps its own row, and calls of any tools and statuses in a row read as one line that shows its failures', async ({
   withScriptedThread,
 }) => {
-  const failedTag = (index: number, status: ToolStatus, text = 'blocked'): ScriptedStep =>
-    toolCall({
-      toolCallId: `tag-${index}`,
-      title: 'Tag the artworks',
-      kind: 'other',
-      status,
-      text,
-    });
+  const failedOther = (toolCallId: string, title: string): ScriptedStep =>
+    toolCall({ toolCallId, title, kind: 'other', status: 'failed', text: 'blocked' });
+  await withScriptedThread(
+    {
+      'Run the tests': [toolCall(runTests('failed', 'The tests did not start'))],
+      'Upload the fauves': [
+        ...FAUVES.map((file) => upload(file, 'completed')),
+        upload('dufy.jpg', 'failed'),
+      ],
+      'Tidy the artworks': [
+        failedOther('fetch', 'Fetch the price list'),
+        failedOther('resize', 'Resize the thumbnails'),
+        failedOther('retitle', 'Retitle the scans'),
+      ],
+    },
+    async ({ surface, send, row, stepRun, turnEnd, showTurnSteps }) => {
+      await send('Run the tests');
+      await showTurnSteps('Run the tests');
+      await expect(row('Run tests')).toHaveAccessibleName(
+        /^Run tests\s*(?:\d+(?:ms|s)\s*)?failed$/,
+      );
+      await expect(surface.getByTestId('agent-thread-step-run')).toHaveCount(0);
+
+      await send('Upload the fauves');
+      await turnEnd('Upload the fauves').click();
+      const fauves = stepRun('Ran 3 commands and tried to run 1 command');
+      await expect(fauves).toHaveAccessibleName(
+        /^Ran 3 commands and tried to run 1 command\s*1 failed$/,
+      );
+      await expect(fauves).toHaveAttribute('aria-expanded', 'false');
+      await expect(row('Upload dufy.jpg')).toHaveCount(0);
+      await expect(surface.getByText('Could not upload dufy.jpg')).toHaveCount(0);
+
+      await send('Tidy the artworks');
+      await turnEnd('Tidy the artworks').click();
+      await expect(stepRun('Tried to use 3 tools')).toHaveAccessibleName(
+        /^Tried to use 3 tools\s*3 failed$/,
+      );
+      for (const title of ['Fetch the price list', 'Resize the thumbnails', 'Retitle the scans']) {
+        await expect(row(title)).toHaveCount(0);
+      }
+      await expect(surface.getByTestId('agent-thread-step-run')).toHaveCount(2);
+    },
+  );
+});
+
+test('a call that joins a run you expanded shows as a closed row, and a call you opened stays open when it fails', async ({
+  withScriptedThread,
+}) => {
   await withScriptedThread(
     {
       'Upload the cubists': [
@@ -289,154 +449,100 @@ test('a failure that joins or leaves failures you expanded follows the run, and 
         upload('leger.jpg', 'in_progress'),
         { gate: 'leger-fails' },
         uploadStatus('leger.jpg', 'failed'),
-      ],
-      'Upload the fauves': [
-        ...FAUVES.map((file) => upload(file, 'failed')),
-        upload('dufy.jpg', 'in_progress'),
-        { gate: 'dufy-fails' },
-        uploadStatus('dufy.jpg', 'failed'),
-      ],
-      'Upload the futurists': [
-        ...['boccioni.jpg', 'balla.jpg', 'severini.jpg', 'carra.jpg'].map((file) =>
-          upload(file, 'in_progress'),
-        ),
-        ...['balla.jpg', 'severini.jpg', 'carra.jpg'].map((file) => uploadStatus(file, 'failed')),
-        { gate: 'boccioni-fails' },
-        uploadStatus('boccioni.jpg', 'failed'),
-      ],
-      'Upload the orphists': [
-        ...['delaunay.jpg', 'kupka.jpg', 'picabia.jpg'].map((file) => upload(file, 'failed')),
-        upload('terk.jpg', 'in_progress'),
-        upload('villon.jpg', 'in_progress'),
-        { gate: 'villon-fails' },
-        uploadStatus('villon.jpg', 'failed'),
-        { gate: 'terk-fails' },
-        uploadStatus('terk.jpg', 'failed'),
-      ],
-      'Tag everything': [
-        failedTag(0, 'failed'),
-        failedTag(1, 'failed'),
-        failedTag(2, 'failed'),
-        failedTag(3, 'in_progress', 'Could not tag the sculptures'),
-        { gate: 'tag-fails' },
-        toolUpdate('tag-3', { status: 'failed' }),
-        { gate: 'tag-renamed' },
-        toolUpdate('tag-3', { title: 'Tag the sculptures' }),
+        { gate: 'gris-joins' },
+        upload('gris.jpg', 'in_progress'),
+        { gate: 'gris-fails' },
+        uploadStatus('gris.jpg', 'failed'),
+        { gate: 'finish' },
       ],
     },
-    async ({ surface, send, openGate, row, foldedRow }) => {
+    async ({ surface, send, openGate, row, stepRun }) => {
+      const line = surface.getByTestId('agent-thread-step-run-toggle');
       await send('Upload the cubists');
-      await foldedRow('3 × Run gleizes.jpg').click();
+      await expect(stepRun('Running 1 command and tried to run 3 commands')).toHaveAccessibleName(
+        /^Running 1 command and tried to run 3 commands\s*3 failed$/,
+      );
+      await line.click();
       await expect(row('Upload leger.jpg')).toHaveAccessibleName(/running$/);
+      await row('Upload leger.jpg').click();
+      await expect(row('Upload leger.jpg')).toHaveAttribute('aria-expanded', 'true');
+
       openGate('leger-fails');
       await expect(row('Upload leger.jpg')).toHaveAccessibleName(/failed$/);
-      await expect(row('Upload leger.jpg')).toHaveAttribute('aria-expanded', 'false');
-      await expect(surface.getByText('Could not upload leger.jpg')).toHaveCount(0);
+      await expect(row('Upload leger.jpg')).toHaveAttribute('aria-expanded', 'true');
+      await expect(surface.getByText('Could not upload leger.jpg')).toBeVisible();
 
-      await send('Upload the fauves');
-      await foldedRow('3 × Run matisse.jpg').click();
-      await row('Upload dufy.jpg').click();
-      await expect(row('Upload dufy.jpg')).toHaveAttribute('aria-expanded', 'true');
-      openGate('dufy-fails');
-      await expect(row('Upload dufy.jpg')).toHaveAccessibleName(/failed$/);
-      await expect(row('Upload dufy.jpg')).toHaveAttribute('aria-expanded', 'true');
-      await expect(surface.getByText('Could not upload dufy.jpg')).toBeVisible();
+      openGate('gris-joins');
+      await expect(stepRun('Running 1 command and tried to run 4 commands')).toHaveAttribute(
+        'aria-expanded',
+        'true',
+      );
+      await expect(row('Upload gris.jpg')).toHaveAccessibleName(/running$/);
+      await expect(row('Upload gris.jpg')).toHaveAttribute('aria-expanded', 'false');
 
-      await send('Upload the futurists');
-      await foldedRow('3 × Run balla.jpg').click();
-      await expect(row('Upload carra.jpg')).toBeVisible();
-      openGate('boccioni-fails');
-      await expect(row('Upload boccioni.jpg')).toHaveAccessibleName(/failed$/);
-      for (const file of ['boccioni.jpg', 'balla.jpg', 'severini.jpg', 'carra.jpg']) {
-        await expect(row(`Upload ${file}`)).toBeVisible();
+      openGate('gris-fails');
+      await expect(stepRun('Tried to run 5 commands')).toHaveAccessibleName(
+        /^Tried to run 5 commands\s*5 failed$/,
+      );
+      await expect(stepRun('Tried to run 5 commands')).toHaveAttribute('aria-expanded', 'true');
+      await expect(row('Upload gris.jpg')).toHaveAccessibleName(/failed$/);
+      await expect(row('Upload gris.jpg')).toHaveAttribute('aria-expanded', 'false');
+      await expect(surface.getByText('Could not upload gris.jpg')).toHaveCount(0);
+      for (const file of CUBISTS) {
+        await expect(row(`Upload ${file}`)).toHaveAttribute('aria-expanded', 'false');
       }
-      await expect(foldedRow('4 × Run')).toHaveCount(0);
-
-      await send('Upload the orphists');
-      await foldedRow('3 × Run delaunay.jpg').click();
-      openGate('villon-fails');
-      await expect(row('Upload villon.jpg')).toHaveAttribute('aria-expanded', 'true');
-      await expect(surface.getByText('Could not upload villon.jpg')).toBeVisible();
-      openGate('terk-fails');
-      await expect(row('Upload terk.jpg')).toHaveAccessibleName(/failed$/);
-      await expect(row('Upload villon.jpg')).toHaveAttribute('aria-expanded', 'false');
-      await expect(surface.getByText('Could not upload villon.jpg')).toHaveCount(0);
-
-      await send('Tag everything');
-      await foldedRow('3 × Tag the artworks').click();
-      openGate('tag-fails');
-      const tagRows = surface.getByRole('button', {
-        name: /^Tag the artworks\s*(?:\d+(?:ms|s)\s*)?failed$/,
-      });
-      await expect(tagRows).toHaveCount(4);
-      await expect(tagRows.nth(3)).toHaveAttribute('aria-expanded', 'false');
-      openGate('tag-renamed');
-      await expect(row('Tag the sculptures')).toHaveAttribute('aria-expanded', 'true');
-      await expect(surface.getByText('Could not tag the sculptures')).toBeVisible();
     },
   );
 });
 
-test('a failure that closes when it joins expanded failures hands focus to its row only if focus was inside it', async ({
+test('a lone failure that a new call joins hands focus to the summary line only if focus was inside it', async ({
   page,
   withScriptedThread,
 }) => {
-  const joining = (run: {
-    readonly folded: readonly string[];
-    readonly running: string;
-    readonly open: readonly string[];
-    readonly gate: string;
-  }) => [
-    ...run.folded.map((file) => upload(file, 'failed')),
-    upload(run.running, 'in_progress'),
-    ...run.open.map((file) => upload(file, 'failed')),
-    { gate: run.gate },
-    uploadStatus(run.running, 'failed'),
+  const joining = (first: string, second: string, gate: string): ScriptedStep[] => [
+    upload(first, 'failed'),
+    { gate },
+    upload(second, 'in_progress'),
+    { gate: `${gate}-done` },
   ];
   await withScriptedThread(
     {
-      'Upload the cubists': joining({
-        folded: CUBISTS,
-        running: 'leger.jpg',
-        open: ['gris.jpg', 'blanchard.jpg'],
-        gate: 'leger-fails',
-      }),
-      'Upload the fauves': joining({
-        folded: FAUVES,
-        running: 'dufy.jpg',
-        open: ['marquet.jpg'],
-        gate: 'dufy-fails',
-      }),
+      'Upload the cubists': joining('gleizes.jpg', 'exter.jpg', 'exter-joins'),
+      'Upload the fauves': joining('matisse.jpg', 'derain.jpg', 'derain-joins'),
     },
-    async ({ send, openGate, row, card, foldedRow }) => {
+    async ({ send, openGate, row, card, stepRun }) => {
       const copyError = (file: string): Locator =>
         card(`Upload ${file}`).getByRole('button', { name: 'Copy error' });
 
       await send('Upload the cubists');
-      await foldedRow('3 × Run gleizes.jpg').click();
-      await row('Upload gris.jpg').press('Tab');
-      await expect(copyError('gris.jpg')).toBeFocused();
-      await row('Upload blanchard.jpg').press('Tab');
-      await expect(copyError('blanchard.jpg')).toBeFocused();
-      openGate('leger-fails');
-      await expect(row('Upload blanchard.jpg')).toHaveAttribute('aria-expanded', 'false');
-      await expect(row('Upload gris.jpg')).toHaveAttribute('aria-expanded', 'false');
-      await expect(row('Upload blanchard.jpg')).toBeFocused();
+      await expect(row('Upload gleizes.jpg')).toHaveAttribute('aria-expanded', 'true');
+      await row('Upload gleizes.jpg').press('Tab');
+      await expect(copyError('gleizes.jpg')).toBeFocused();
+      openGate('exter-joins');
+      await expect(stepRun('Running 1 command and tried to run 1 command')).toHaveAttribute(
+        'aria-expanded',
+        'false',
+      );
+      await expect(stepRun('Running 1 command and tried to run 1 command')).toBeFocused();
+      openGate('exter-joins-done');
 
       await send('Upload the fauves');
-      await foldedRow('3 × Run matisse.jpg').click();
-      await row('Upload marquet.jpg').press('Tab');
-      await expect(copyError('marquet.jpg')).toBeFocused();
+      await expect(row('Upload matisse.jpg')).toHaveAttribute('aria-expanded', 'true');
+      await row('Upload matisse.jpg').press('Tab');
+      await expect(copyError('matisse.jpg')).toBeFocused();
       await page.getByRole('banner').click({ position: { x: 300, y: 10 } });
       await expect(page.locator('body')).toBeFocused();
-      openGate('dufy-fails');
-      await expect(row('Upload marquet.jpg')).toHaveAttribute('aria-expanded', 'false');
+      openGate('derain-joins');
+      await expect(stepRun('Running 1 command and tried to run 1 command')).toHaveAttribute(
+        'aria-expanded',
+        'false',
+      );
       await expect(page.locator('body')).toBeFocused();
     },
   );
 });
 
-test('a success that joins successes you expanded fades its check at its own deadline', async ({
+test('a success that joins a run you expanded fades its check at its own deadline', async ({
   page,
   withScriptedThread,
 }) => {
@@ -452,9 +558,10 @@ test('a success that joins successes you expanded fades its check at its own dea
         uploadStatus('gris.jpg', 'completed'),
         { gate: 'leger-done' },
         uploadStatus('leger.jpg', 'completed'),
+        { gate: 'finish' },
       ],
     },
-    async ({ send, openGate, row, foldedRow }) => {
+    async ({ send, openGate, row, stepRun }) => {
       const check = (file: string): Locator =>
         row(`Upload ${file}`).getByTestId('agent-thread-tool-check');
       const pageTaskTurn = (): Promise<void> =>
@@ -467,7 +574,7 @@ test('a success that joins successes you expanded fades its check at its own dea
             }),
         );
       await send('Upload the cubists');
-      await foldedRow('3 × Run gleizes.jpg').click();
+      await stepRun('Running 5 commands').click();
       await expect(row('Upload gris.jpg')).toHaveAccessibleName(/running$/);
       const clockPauseAt = await page.evaluate(() => Date.now());
       await page.clock.setFixedTime(clockPauseAt);
@@ -490,41 +597,50 @@ test('a success that joins successes you expanded fades its check at its own dea
   );
 });
 
-test('a long tool name leaves the failed badge in view in a narrow chat', async ({
+test('a run whose summary names many kinds of work leaves its failed badge in view in a narrow chat', async ({
   page,
   withScriptedThread,
 }) => {
   const longName = 'mcp__a-very-long-upload-server-name__upload_artwork_with_a_long_tool_name';
+  const kinds = ['execute', 'edit', 'read', 'search', 'delete', 'move', 'fetch'] as const;
   await page.setViewportSize({ width: 400, height: 800 });
   await withScriptedThread(
     {
-      'Upload the cubists': [0, 1, 2].map((index) =>
+      'Tidy the artworks': [
+        ...kinds.map((kind) =>
+          toolCall({ toolCallId: kind, title: `A ${kind} step`, kind, status: 'completed' }),
+        ),
         toolCall({
-          toolCallId: `long-${index}`,
+          toolCallId: 'long',
           title: longName,
           kind: 'other',
           status: 'failed',
           toolName: longName,
-          text: `Could not upload artwork ${index}`,
+          text: 'Could not upload the artwork',
         }),
-      ),
+        { gate: 'finish' },
+      ],
     },
-    async ({ surface, send, foldedRow }) => {
-      await send('Upload the cubists');
+    async ({ surface, send }) => {
+      await send('Tidy the artworks');
 
-      const badge = foldedRow('3 × ').getByTestId('agent-thread-tool-failed');
-      await expect(badge).toBeVisible();
+      const line = surface.getByTestId('agent-thread-step-run-toggle');
+      const label = line.getByTestId('agent-thread-step-run-label');
+      const badge = line.getByTestId('agent-thread-step-run-failed');
+      await expect(label).toHaveText(/^Ran 1 command, edited 1 file, .+, and tried to use 1 tool$/);
+      await expect(badge).toHaveText('1 failed');
       await expect(badge).toBeInViewport({ ratio: 1 });
-      const [badgeBox, rowBox, surfaceBox] = await Promise.all([
+      expect(await label.evaluate((node) => node.scrollWidth > node.clientWidth)).toBe(true);
+      const [badgeBox, lineBox, surfaceBox] = await Promise.all([
         badge.boundingBox(),
-        foldedRow('3 × ').boundingBox(),
+        line.boundingBox(),
         surface.boundingBox(),
       ]);
-      if (badgeBox === null || rowBox === null || surfaceBox === null) {
-        throw new Error('The folded row, its badge or the chat has no box');
+      if (badgeBox === null || lineBox === null || surfaceBox === null) {
+        throw new Error('The summary line, its badge or the chat has no box');
       }
-      expect(rowBox.width).toBeLessThan(400);
-      expect(badgeBox.x + badgeBox.width).toBeLessThanOrEqual(rowBox.x + rowBox.width);
+      expect(lineBox.width).toBeLessThan(400);
+      expect(badgeBox.x + badgeBox.width).toBeLessThanOrEqual(lineBox.x + lineBox.width);
       expect(badgeBox.x + badgeBox.width).toBeLessThanOrEqual(surfaceBox.x + surfaceBox.width);
     },
   );
@@ -588,85 +704,4 @@ test('Edit and resend after an approved tool call brings back the message that f
       await expect(surface.getByTestId('agent-thread-notice')).toHaveCount(0);
     },
   );
-});
-
-type RunKind = 'read' | 'edit';
-
-const finishedCall = (turn: string, kind: RunKind, index: number): ScriptedStep =>
-  toolCall({
-    toolCallId: `${turn}-${index}`,
-    title: `${kind === 'read' ? 'Read' : 'Edit'} ${turn}${index}.md`,
-    kind,
-    status: 'completed',
-    path: `/workspace/notes/${turn}${index}.md`,
-  });
-
-const between: ScriptedStep = {
-  update: {
-    sessionUpdate: 'agent_message_chunk',
-    content: { type: 'text', text: 'Checking the next files.' },
-  },
-};
-
-const calls = (turn: string, kinds: readonly (RunKind | 'message')[]): ScriptedStep[] =>
-  kinds.map((kind, index) => (kind === 'message' ? between : finishedCall(turn, kind, index)));
-
-const FOLD_TURNS: readonly (readonly [string, readonly (RunKind | 'message')[]])[] = [
-  ['Read three notes', ['read', 'read', 'read']],
-  ['Read two notes', ['read', 'read']],
-  ['Read and edit the notes', ['read', 'read', 'edit', 'read']],
-  ['Read the notes in two parts', ['read', 'read', 'message', 'read', 'read']],
-  [
-    'Read and then edit the notes',
-    ['read', 'read', 'read', 'message', 'edit', 'edit', 'edit', 'edit'],
-  ],
-  ['Read the notes and edit one', ['read', 'read', 'read', 'edit']],
-];
-
-const FOLD_ROWS = [
-  'fold: 3 × Read',
-  'Read b0.md',
-  'Read b1.md',
-  'Read c0.md',
-  'Read c1.md',
-  'Edit c2.md',
-  'Read c3.md',
-  'Read d0.md',
-  'Read d1.md',
-  'Read d3.md',
-  'Read d4.md',
-  'fold: 3 × Read',
-  'fold: 4 × Edit',
-  'fold: 3 × Read',
-  'Edit f3.md',
-];
-
-test('three or more finished calls of one tool in a row fold into one row, and anything else between them keeps them apart', async ({
-  withScriptedThread,
-}) => {
-  const turns = Object.fromEntries(
-    FOLD_TURNS.map(([prompt, kinds], index) => [prompt, calls('abcdef'[index] ?? '', kinds)]),
-  );
-  await withScriptedThread(turns, async ({ surface, send }) => {
-    for (const [prompt] of FOLD_TURNS) {
-      await send(prompt);
-      await expect(surface.getByRole('button', { name: 'Stop' })).toBeHidden();
-    }
-    const rows = surface.locator(
-      '[data-testid="agent-thread-tool-group"], [data-testid="agent-thread-tool-call"]',
-    );
-    await expect(rows).toHaveCount(FOLD_ROWS.length);
-    const shown = await rows.evaluateAll((nodes) =>
-      nodes.map((node) => {
-        const label =
-          node.querySelector(
-            '[data-testid="agent-thread-tool-title"], [data-testid="agent-thread-tool-group-label"]',
-          )?.textContent ?? '';
-        return node.getAttribute('data-testid') === 'agent-thread-tool-group'
-          ? `fold: ${label}`
-          : label;
-      }),
-    );
-    expect(shown).toEqual(FOLD_ROWS);
-  });
 });

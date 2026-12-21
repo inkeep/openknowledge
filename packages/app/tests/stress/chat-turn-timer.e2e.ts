@@ -72,7 +72,7 @@ test('a turn whose agent process dies reads as failed, below the notice that the
   );
 });
 
-test('a turn that runs a tool shows how long it took below the reply, not between the tool and the reply', async ({
+test('a turn that runs a tool shows how long it took above the reply, with the tool row folded behind that line', async ({
   withScriptedThread,
 }) => {
   await withScriptedThread(
@@ -97,14 +97,13 @@ test('a turn that runs a tool shows how long it took below the reply, not betwee
         says('The tool ran.'),
       ],
     },
-    async ({ surface, send }) => {
+    async ({ surface, send, showTurnSteps }) => {
+      const rows = surface.locator(TRANSCRIPT_ROWS);
+      const worked = /^Worked for (?:\d+m )?\d{1,2}s$/;
       await send('Run a tool');
-      await expect(surface.locator(TRANSCRIPT_ROWS)).toHaveText([
-        /Run a tool/,
-        /Run tests/,
-        /The tool ran\./,
-        /^Worked for (?:\d+m )?\d{1,2}s$/,
-      ]);
+      await expect(rows).toHaveText([/Run a tool/, worked, /The tool ran\./]);
+      await showTurnSteps('Run a tool');
+      await expect(rows).toHaveText([/Run a tool/, worked, /Run tests/, /The tool ran\./]);
       await expect(surface.getByTestId('agent-thread-tool-duration')).toHaveText(/^\d+(?:ms|s)$/);
     },
   );

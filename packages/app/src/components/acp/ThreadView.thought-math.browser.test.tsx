@@ -81,6 +81,7 @@ test('math in an opened Thinking block keeps its own sizing', async () => {
     },
     { kind: 'turn_ended', stopReason: 'end_turn', ts: 4 },
   ]);
+  await userEvent.click(await screen.findByTestId('agent-thread-turn-end'));
   await userEvent.click(await screen.findByTestId('agent-thread-thought-toggle'));
 
   const thought = screen.getByTestId('agent-thread-thought');

@@ -165,12 +165,6 @@ msgstr "{0, plural, other {Menunggu cloud membuka # dokumen}}"
 msgid "{0} (opens in a new tab)"
 msgstr "{0} (terbuka di tab baru)"
 
-msgid "{0} +{rest} more"
-msgstr "{0} +{rest} lainnya"
-
-msgid "{0} × {label}"
-msgstr "{0} × {label}"
-
 msgid "{0} acts without asking — OpenKnowledge can't add permission prompts for it"
 msgstr "{0} bertindak tanpa bertanya — OpenKnowledge tidak dapat menambahkan permintaan izin untuknya"
 
@@ -566,11 +560,53 @@ msgstr "{count, plural, other {Tidak dapat mengonfirmasi # perubahan}}"
 msgid "{count, plural, one {Delete} other {Delete # items}}"
 msgstr "{count, plural, other {Hapus # item}}"
 
+msgid "{count, plural, one {deleted # file} other {deleted # files}}"
+msgstr "{count, plural, other {telah menghapus # file}}"
+
+msgid "{count, plural, one {deleting # file} other {deleting # files}}"
+msgstr "{count, plural, other {sedang menghapus # file}}"
+
+msgid "{count, plural, one {edited # file} other {edited # files}}"
+msgstr "{count, plural, other {telah mengedit # file}}"
+
+msgid "{count, plural, one {editing # file} other {editing # files}}"
+msgstr "{count, plural, other {sedang mengedit # file}}"
+
+msgid "{count, plural, one {fetched # page} other {fetched # pages}}"
+msgstr "{count, plural, other {telah mengambil # halaman}}"
+
+msgid "{count, plural, one {fetching # page} other {fetching # pages}}"
+msgstr "{count, plural, other {sedang mengambil # halaman}}"
+
 msgid "{count, plural, one {Move to Trash} other {Move # items to the Trash}}"
 msgstr "{count, plural, other {Pindahkan # item ke Tempat Sampah}}"
 
+msgid "{count, plural, one {moved # file} other {moved # files}}"
+msgstr "{count, plural, other {telah memindahkan # file}}"
+
+msgid "{count, plural, one {moving # file} other {moving # files}}"
+msgstr "{count, plural, other {sedang memindahkan # file}}"
+
+msgid "{count, plural, one {ran # command} other {ran # commands}}"
+msgstr "{count, plural, other {telah menjalankan # perintah}}"
+
+msgid "{count, plural, one {ran # search} other {ran # searches}}"
+msgstr "{count, plural, other {telah menjalankan # pencarian}}"
+
+msgid "{count, plural, one {read # file} other {read # files}}"
+msgstr "{count, plural, other {telah membaca # file}}"
+
+msgid "{count, plural, one {reading # file} other {reading # files}}"
+msgstr "{count, plural, other {sedang membaca # file}}"
+
 msgid "{count, plural, one {Removed # brain whose temporary folder no longer exists.} other {Removed # brains whose temporary folders no longer exist.}}"
 msgstr "{count, plural, other {# otak yang folder sementaranya sudah tidak ada telah dihapus.}}"
+
+msgid "{count, plural, one {running # command} other {running # commands}}"
+msgstr "{count, plural, other {sedang menjalankan # perintah}}"
+
+msgid "{count, plural, one {running # search} other {running # searches}}"
+msgstr "{count, plural, other {sedang menjalankan # pencarian}}"
 
 msgid "{count, plural, one {They're the only Owner of # brain. Ask a workspace Owner to remove {name}.} other {They're the only Owner of # brains. Ask a workspace Owner to remove {name}.}}"
 msgstr "{count, plural, other {Orang ini satu-satunya Pemilik # otak. Minta Pemilik ruang kerja untuk menghapus {name}.}}"
@@ -586,6 +622,36 @@ msgstr "{count, plural, other {Ini akan mengeluarkan semua # sesi masuk {name}. 
 
 msgid "{count, plural, one {This signs out # {name} sign-in.} other {This signs out all # {name} sign-ins.}}"
 msgstr "{count, plural, other {Ini akan mengeluarkan semua # sesi masuk {name}.}}"
+
+msgid "{count, plural, one {tried to delete # file} other {tried to delete # files}}"
+msgstr "{count, plural, other {telah mencoba menghapus # file}}"
+
+msgid "{count, plural, one {tried to edit # file} other {tried to edit # files}}"
+msgstr "{count, plural, other {telah mencoba mengedit # file}}"
+
+msgid "{count, plural, one {tried to fetch # page} other {tried to fetch # pages}}"
+msgstr "{count, plural, other {telah mencoba mengambil # halaman}}"
+
+msgid "{count, plural, one {tried to move # file} other {tried to move # files}}"
+msgstr "{count, plural, other {telah mencoba memindahkan # file}}"
+
+msgid "{count, plural, one {tried to read # file} other {tried to read # files}}"
+msgstr "{count, plural, other {telah mencoba membaca # file}}"
+
+msgid "{count, plural, one {tried to run # command} other {tried to run # commands}}"
+msgstr "{count, plural, other {telah mencoba menjalankan # perintah}}"
+
+msgid "{count, plural, one {tried to run # search} other {tried to run # searches}}"
+msgstr "{count, plural, other {telah mencoba menjalankan # pencarian}}"
+
+msgid "{count, plural, one {tried to use # tool} other {tried to use # tools}}"
+msgstr "{count, plural, other {telah mencoba menggunakan # alat}}"
+
+msgid "{count, plural, one {used # tool} other {used # tools}}"
+msgstr "{count, plural, other {telah menggunakan # alat}}"
+
+msgid "{count, plural, one {using # tool} other {using # tools}}"
+msgstr "{count, plural, other {sedang menggunakan # alat}}"
 
 msgid "{count} skills"
 msgstr "{count} keterampilan"
@@ -661,6 +727,12 @@ msgstr "{entry} adalah alamat surel Anda sendiri."
 
 msgid "{existingCount, plural, one {One file was already there} other {{existingCount} files were already there}}"
 msgstr "{existingCount, plural, other {{existingCount} berkas sudah ada di sana}}"
+
+msgid "{failed, plural, one {# failed} other {# failed}}"
+msgstr "{failed, plural, other {# gagal}}"
+
+msgid "{failed, plural, one {# tool call failed} other {# tool calls failed}}"
+msgstr "{failed, plural, other {# panggilan alat gagal}}"
 
 msgid "{failedCount, plural, one {1 file failed to upload} other {{failedCount} files failed to upload}}"
 msgstr "{failedCount, plural, other {{failedCount} berkas gagal diunggah}}"
@@ -6684,9 +6756,6 @@ msgstr "Cepat"
 msgid "Feedback isn't available right now. Please try again later."
 msgstr "Masukan tidak tersedia saat ini. Silakan coba lagi nanti."
 
-msgid "Fetch"
-msgstr "Ambil"
-
 msgid "Fetches a web page"
 msgstr "Mengambil halaman web"
 
@@ -11796,9 +11865,6 @@ msgstr "Aktifkan kembali akun"
 msgid "Reactivate your account to use it again."
 msgstr "Aktifkan kembali akun Anda untuk menggunakannya lagi."
 
-msgid "Read"
-msgstr "Baca"
-
 msgid "Read through this codebase and draft a technical spec for the most complex module: an overview, the architecture, key files, and open questions, all linked from a specs index page."
 msgstr "Baca basis kode ini dan susun spesifikasi teknis untuk modul yang paling rumit: sebuah ikhtisar, arsitekturnya, berkas-berkas utamanya, dan pertanyaan terbuka, semuanya tertaut dari sebuah halaman indeks spesifikasi."
 
@@ -12736,9 +12802,6 @@ msgstr "Opsi baris"
 
 msgid "Ruminating…"
 msgstr "Merenung…"
-
-msgid "Run"
-msgstr "Jalankan"
 
 msgid "Run {0} {1} without verification?"
 msgstr "Jalankan {0} {1} tanpa verifikasi?"
@@ -15524,9 +15587,6 @@ msgstr "Orang ini akan mendapatkan kembali akses ke ruang kerja setelah menerima
 
 msgid "They're still in the trash. Try again."
 msgstr "Item tersebut masih ada di Tempat Sampah. Coba lagi."
-
-msgid "Think"
-msgstr "Berpikir"
 
 msgid "Thinking"
 msgstr "Berpikir"

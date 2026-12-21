@@ -305,7 +305,7 @@ An **In app** request starts a new chat. To continue a conversation, open **Agen
 
 At [app.openknowledge.com](https://app.openknowledge.com), **Agents** shows how to [connect an AI tool](../ai-tools/connect-mcp.mdx) or get the desktop app. Use `Cmd+Shift+L` there to toggle the panel. In a source or text view with one passage selected, this shortcut selects all matches instead.
 
-When an agent finishes, hover over its reply and click **Copy reply**. On touchscreens, the button stays visible. You get the full reply as Markdown, without tool calls or the agent's thinking. Beside the button is the time the reply finished arriving, shown the same way as the time on your own messages.
+When an agent finishes, hover over its reply and click **Copy reply**. On touchscreens, the button stays visible. You get every message the agent wrote in that turn as Markdown, including progress updates folded behind the turn's end line, without tool calls or the agent's thinking. Beside the button is the time the reply finished arriving, shown the same way as the time on your own messages.
 
 To quote part of a reply, select the text and choose **Add to chat**. You can edit the quote and type a follow-up below it before sending. If your draft is waiting to send when the agent starts, choose **Keep as draft** first.
 
@@ -345,9 +345,11 @@ Open **Chat history** in **Agents** to search by title. Hover over a tab to chec
 
 To change how wide chats read, click **Chat width** beside **Chat history** and choose **Comfortable**, **Wide** or **Full**. **Wide** is the default. OpenKnowledge remembers your choice on this computer and applies it to every chat.
 
-While the agent works, the chat shows **Working for** and how long the turn has run. Each finished turn says **Worked for**, **Interrupted after** or **Failed after**, and thinking and tool calls show how long they took.
+While the agent works, the chat shows **Working for** and how long the turn has run. Tool calls and thinking in a row share one line that you select to see each step, and most finished steps show how long they took. When a turn ends, its steps and the agent's progress updates fold behind its **Worked for**, **Interrupted after** or **Failed after** line, which sits above the final reply. The final reply, any failure notice and any request waiting for your approval stay in view. Select that line to show what the turn did. A turn with no tool calls or thinking keeps a plain line below its reply, with nothing to select. When tool calls fail, the line that groups them shows how many failed, and so does the turn's end line, whether or not the turn itself failed.
 
-Messages you send while the agent works wait above the input. If you press **Stop** or a message fails, the ones not yet sent stay there, held: release one to send it, or edit or remove it. If the agent stops unexpectedly, they stay there marked as not sent, and you can edit or remove them.
+A message you send into a running turn with **Steer now** or **Send now** stays in view where you sent it after the turn ends. The steps and progress updates before and after it fold behind the turn's one end line. If the agent can't take that message during the turn, it gets it when the turn ends, and the message stays where you sent it, above the turn that answers it.
+
+Messages you send while the agent works wait above the input. A waiting message is sent when the turn ends and starts the next turn, so it sits above that turn's work rather than inside the turn it waited through. If you press **Stop** or a message fails, the ones not yet sent stay there, held: release one to send it, or edit or remove it. If the agent stops unexpectedly, they stay there marked as not sent, and you can edit or remove them.
 
 OpenKnowledge keeps the 50 most recent drafts per brain on this device for up to 30 days. Drafts keep text, page mentions and selected passages with their notes. Reattach files and images after restarting or switching brains.
 

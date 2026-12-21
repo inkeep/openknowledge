@@ -332,8 +332,9 @@ test('an Open Knowledge tool call reads as what OpenKnowledge did, with the icon
   const rows = [...KIND_ROWS, ...OPEN_KNOWLEDGE_ROWS];
   await withScriptedThread(
     { 'Update the wine notes': finishedCalls(rows.map(({ call }) => call)) },
-    async ({ surface, send }) => {
+    async ({ surface, send, showTurnSteps }) => {
       await send('Update the wine notes');
+      await showTurnSteps('Update the wine notes');
       await expectRows(surface, rows);
     },
   );
@@ -345,8 +346,9 @@ test("a tool call from another source keeps the agent's name for it, and shows i
   const rows = [...KIND_ROWS, ...OTHER_SOURCE_ROWS];
   await withScriptedThread(
     { 'Check the open issues': finishedCalls(rows.map(({ call }) => call)) },
-    async ({ surface, send }) => {
+    async ({ surface, send, showTurnSteps }) => {
       await send('Check the open issues');
+      await showTurnSteps('Check the open issues');
       await expectRows(surface, rows);
     },
   );
@@ -380,8 +382,9 @@ test('a tool row explains what its tool is for', async ({ page, withScriptedThre
   ];
   await withScriptedThread(
     { 'Show every tool': finishedCalls(calls) },
-    async ({ surface, send, row }) => {
+    async ({ surface, send, row, showTurnSteps }) => {
       await send('Show every tool');
+      await showTurnSteps('Show every tool');
       const cards = surface.getByTestId('agent-thread-tool-call');
       await expect(cards).toHaveText([
         ...OPEN_KNOWLEDGE_MCP_TOOLS.map(
