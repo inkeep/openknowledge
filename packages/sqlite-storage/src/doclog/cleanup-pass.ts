@@ -40,6 +40,7 @@ import {
   dueObjectDeleteExists,
   dueObjectDeletes,
   failObjectDelete,
+  objectDeleteStillDue,
   paceDueObjectDeletes,
   STORED_OBJECT_DELETE_DUE_AT_SQL,
   type StoredKeyClaim,
@@ -193,12 +194,14 @@ type ObjectDeleteOptions = Pick<CleanupPassOptions, 'db' | 'files' | 'brainId'> 
 function settleClaim(
   tx: BrainTransaction,
   options: ObjectDeleteOptions,
-  storedKey: string,
-): StoredKeyClaim {
+  job: DueObjectDelete,
+): StoredKeyClaim | 'unreached' {
+  if (!objectDeleteStillDue(tx, options.brainId, job)) return 'unreached';
+  const { storedKey } = job;
   const claim = storedKeyClaim(tx, options.brainId, storedKey);
   switch (claim) {
     case 'adopted':
-      dropObjectDelete(tx, options.brainId, storedKey);
+      dropObjectDelete(tx, options.brainId, job);
       return claim;
     case 'held':
       deferObjectDelete(tx, options.brainId, storedKey, options.now() + options.backoff.maxMs);
@@ -224,7 +227,7 @@ async function attemptDelete(
 }
 
 interface SettledObjectDelete {
-  readonly outcome: ObjectDeleteOutcome;
+  readonly outcome: ObjectDeleteOutcome | 'unreached';
   readonly endsBatch: boolean;
 }
 
@@ -235,10 +238,11 @@ async function settleObjectDelete(
 ): Promise<SettledObjectDelete> {
   const { db, brainId } = options;
   const { storedKey } = job;
-  const claim = await db.transaction((tx) => settleClaim(tx, options, storedKey), {
+  const claim = await db.transaction((tx) => settleClaim(tx, options, job), {
     mode: 'immediate',
     alarmScheduling: true,
   });
+  if (claim === 'unreached') return { outcome: claim, endsBatch: false };
   if (claim !== 'free') {
     log.info(
       { event: OBJECT_DELETE_SKIPPED_EVENT, storedKey, claim },
@@ -249,7 +253,7 @@ async function settleObjectDelete(
   const result = await attemptDelete(options.files, storedKey);
   const settledAt = options.now();
   if (result.ok) {
-    await db.transaction((tx) => dropObjectDelete(tx, brainId, storedKey), {
+    await db.transaction((tx) => dropObjectDelete(tx, brainId, job), {
       mode: 'immediate',
       alarmScheduling: true,
     });
@@ -257,24 +261,36 @@ async function settleObjectDelete(
   }
   const attempts = job.attempts + 1;
   const retryAt = settledAt + backoffDelay(attempts, options.backoff);
-  log.error(
-    {
-      event: OBJECT_DELETE_FAILED_EVENT,
-      storedKey,
-      cause: result.cause,
-      attempts,
-      ageMs: settledAt - job.createdAt,
-      retryAt,
-    },
-    'a stored file queued for delete could not be deleted, so its delete job retries later',
-  );
   const endsBatch = result.timedOut || failuresInARow + 1 >= OBJECT_DELETE_FAILURES_IN_A_ROW;
-  await db.transaction(
-    (tx) => {
-      failObjectDelete(tx, brainId, storedKey, { attempts, retryAt, cause: result.cause });
-      if (endsBatch) paceDueObjectDeletes(tx, brainId, settledAt, retryAt);
-    },
-    { mode: 'immediate', alarmScheduling: true },
+  const fields = {
+    event: OBJECT_DELETE_FAILED_EVENT,
+    storedKey,
+    cause: result.cause,
+    ageMs: settledAt - job.createdAt,
+  };
+  const recorded = await db
+    .transaction(
+      (tx) => {
+        const failed = failObjectDelete(tx, brainId, job, {
+          attempts,
+          retryAt,
+          cause: result.cause,
+        });
+        if (endsBatch) paceDueObjectDeletes(tx, brainId, settledAt, retryAt);
+        return failed;
+      },
+      { mode: 'immediate', alarmScheduling: true },
+    )
+    .catch((bookkeepingError: unknown) => {
+      log.error(
+        { ...fields, bookkeepingErr: dbErrorFields(bookkeepingError) },
+        'a stored file queued for delete could not be deleted, and recording the failure failed too',
+      );
+      throw bookkeepingError;
+    });
+  log.error(
+    { ...fields, ...(recorded ? { attempts, retryAt } : {}) },
+    'a stored file queued for delete could not be deleted, so its delete job retries later',
   );
   return { outcome: result.timedOut ? 'timed-out' : 'failed', endsBatch };
 }
@@ -293,9 +309,10 @@ async function deleteDueObjects(
   for (const [index, job] of due.entries()) {
     const settled = await settleObjectDelete(options, job, failuresInARow);
     deletes[settled.outcome] += 1;
-    failuresInARow = settled.outcome === 'failed' ? failuresInARow + 1 : 0;
+    if (settled.outcome === 'failed') failuresInARow += 1;
+    else if (settled.outcome === 'deleted') failuresInARow = 0;
     if (settled.endsBatch) {
-      deletes.unreached = due.length - index - 1;
+      deletes.unreached += due.length - index - 1;
       break;
     }
   }

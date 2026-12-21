@@ -4,7 +4,7 @@ import type { DocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { CLOUD_BRAIN_STORAGE_QUOTA } from '@inkeep/openknowledge-core/uploads';
 import type { DocMutationAttribution } from '@inkeep/openknowledge-server/storage-runtime';
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import {
   ARCHIVE_UNAVAILABLE,
   type ArchiveDeletePrefixResult,
@@ -15,9 +15,14 @@ import { docObjectPrefix } from '../archive/object-codec.ts';
 import { wipeBrainImport } from '../brain-import/apply.ts';
 import type { BrainTransaction } from '../db/contract.ts';
 import { type AssetRecordRef, assetEtagOf } from '../registry/asset-records.ts';
+import { sqlRecordStoredObject } from '../registry/catalog/statements.ts';
 import { RELEASED_STORED_OBJECT_GRACE_MS } from '../registry/registry.ts';
 import type { UploadReserveTarget } from '../registry/uploads/upload-records.ts';
-import { sqlStoredKeyReferenced } from '../registry/uploads/upload-statements.ts';
+import {
+  sqlReleasePart,
+  sqlSettleReturnedObject,
+  sqlStoredKeyReferenced,
+} from '../registry/uploads/upload-statements.ts';
 import {
   OBJECT_DELETE_COUNTS_SQL,
   type ObjectDeleteCountsField,
@@ -183,7 +188,9 @@ const files: StoredFileDelete = {
   },
 };
 
-function pass(options: Pick<CleanupPassOptions, 'recordsErasedItems'> = {}): Promise<CleanupPass> {
+function pass(
+  options: Partial<Pick<CleanupPassOptions, 'recordsErasedItems' | 'files'>> = {},
+): Promise<CleanupPass> {
   return runCleanupPass({
     db: fixture.db,
     archive,
@@ -1355,6 +1362,39 @@ describe('erasing attachments', () => {
     ]);
   });
 
+  test('a refused delete whose retry cannot be recorded logs the recording error with no retry, and the pass fails with it', async () => {
+    await open();
+    await attach('pics', 'map.png', SHA_A);
+    await deleteAttachment('pics/map.png', true);
+    await pass();
+    fileDelete = 'refuses';
+    const transaction = fixture.db.transaction.bind(fixture.db);
+    const spy = vi
+      .spyOn(fixture.db, 'transaction')
+      .mockImplementation(((fn: never, options: never) =>
+        fileDeleteCalls.length > 0
+          ? Promise.reject(new Error('database is locked'))
+          : transaction(fn, options)) as typeof fixture.db.transaction);
+
+    await expect(pass()).rejects.toThrow('database is locked');
+    spy.mockRestore();
+
+    expect(fileDeleteCalls).toEqual([leafOf(SHA_A)]);
+    const logged = fixture.errorsNamed('doclog.cleanup-object-delete-failed');
+    expect(logged).toEqual([
+      expect.objectContaining({
+        storedKey: leafOf(SHA_A),
+        cause: 'storage-error',
+        bookkeepingErr: expect.objectContaining({ message: 'database is locked' }),
+      }),
+    ]);
+    expect(logged[0]).not.toHaveProperty('attempts');
+    expect(logged[0]).not.toHaveProperty('retryAt');
+    expect(await objectDeletes()).toMatchObject([
+      { storedKey: leafOf(SHA_A), attempts: 0, lastError: null },
+    ]);
+  });
+
   test('erasing a file again while an earlier delete job for it is backing off starts the job afresh', async () => {
     await open();
     await attach('pics', 'map.png', SHA_A);
@@ -1602,14 +1642,24 @@ describe('erasing attachments', () => {
     expect(schedule?.due_at).toBe(deletedAt);
   });
 
-  function reserve(folder: string, filename: string, mode: 'single' | 'parts' = 'single') {
+  function reserve(
+    folder: string,
+    filename: string,
+    mode: 'single' | 'parts' = 'single',
+    limitBytes: number = CLOUD_BRAIN_STORAGE_QUOTA.limitBytes,
+  ) {
     return reserveFor(
       { kind: 'create', assetId: randomUUID(), folder, filename, sha256Claim: undefined },
       mode,
+      limitBytes,
     );
   }
 
-  function reserveFor(target: UploadReserveTarget, mode: 'single' | 'parts' = 'single') {
+  function reserveFor(
+    target: UploadReserveTarget,
+    mode: 'single' | 'parts' = 'single',
+    limitBytes: number = CLOUD_BRAIN_STORAGE_QUOTA.limitBytes,
+  ) {
     return fixture.registry.reserveUpload({
       assertCurrent() {},
       uploadId: randomUUID(),
@@ -1627,7 +1677,7 @@ describe('erasing attachments', () => {
       idempotencyKey: undefined,
       requestHash: randomUUID(),
       caps: { perMember: 64, perBrain: 512 },
-      quota: { limitBytes: CLOUD_BRAIN_STORAGE_QUOTA.limitBytes },
+      quota: { limitBytes },
       target,
     });
   }
@@ -1732,6 +1782,368 @@ describe('erasing attachments', () => {
     await passUntilIdle();
     expect(await count("SELECT COUNT(*) AS n FROM folders WHERE name = 'pics'", [])).toBe(0);
     expect(await count('SELECT COUNT(*) AS n FROM uploads', [])).toBe(0);
+  });
+
+  async function reserveSingle(limitBytes?: number) {
+    const reserved = await reserve('pics', 'draft.png', 'single', limitBytes);
+    if (reserved.kind !== 'created') throw new Error(reserved.kind);
+    return reserved.upload;
+  }
+
+  async function leaseSingle(uploadId: string) {
+    const lease = { uploadId, partNumber: 1, token: randomUUID() };
+    expect(
+      (
+        await fixture.registry.leaseUploadPart({
+          ...lease,
+          now,
+          leaseExpiresAt: now + 1000,
+          agentHoldMs: 60000,
+        })
+      ).kind,
+    ).toBe('leased');
+    return lease;
+  }
+
+  function recordSingle(lease: Awaited<ReturnType<typeof leaseSingle>>, sha256: string) {
+    return fixture.registry.recordUploadPart({
+      ...lease,
+      size: 3,
+      sha256,
+      r2Etag: null,
+      admitted: { ext: 'png', contentType: 'image/png', storedKey: leafOf(sha256) },
+      now,
+      idleExpiryMs: 60000,
+      agentHoldMs: 60000,
+    });
+  }
+
+  async function expectReleased(sha256: string) {
+    expect(await objectDeletes()).toMatchObject([
+      { storedKey: leafOf(sha256), byteLength: 3, retryAt: now + RELEASED_STORED_OBJECT_GRACE_MS },
+    ]);
+    expect(await storedObject(leafOf(sha256))).toBe(0);
+  }
+
+  test.for(['abandon', 'discard', 'expire', 'page-import'] as const)(
+    'a recorded single part loses its charge at %s and waits an hour for cleanup',
+    async (event) => {
+      await open();
+      const { uploadId } = await reserveSingle();
+      expect((await recordSingle(await leaseSingle(uploadId), SHA_A)).kind).toBe('recorded');
+      expect(await committedBytes()).toBe(3);
+      now += event === 'expire' ? 60000 : 1000;
+      const moved =
+        event === 'page-import'
+          ? await fixture.registry.startPageImport(uploadId, now, '{}')
+          : await fixture.registry.applyUploadEvent(uploadId, event, now);
+      expect(moved).toMatchObject({
+        kind: 'moved',
+        before: { storedKey: leafOf(SHA_A) },
+        after: { storedKey: null },
+      });
+      expect((await fixture.registry.readUpload(uploadId))?.storedKey).toBeNull();
+      expect(await committedBytes()).toBe(0);
+      await expectReleased(SHA_A);
+      now += 3_600_000 - 1;
+      await passUntilIdle();
+      expect(fileDeleteCalls).toEqual([]);
+      now++;
+      await passUntilIdle();
+      expect(deletedFiles).toEqual([leafOf(SHA_A)]);
+      expect(await objectDeletes()).toEqual([]);
+    },
+  );
+
+  async function legacyUnfinishedHolding(sha256: string) {
+    await open();
+    const before = await reserveSingle();
+    expect((await fixture.registry.applyUploadEvent(before.uploadId, 'abandon', now)).kind).toBe(
+      'moved',
+    );
+    await fixture.db.transaction((tx) => {
+      sqlRecordStoredObject(tx, fixture.brainId, leafOf(sha256), 3);
+      tx.query("UPDATE uploads SET stored_key = $1 WHERE upload_id = $2 AND state = 'unfinished'", [
+        leafOf(sha256),
+        before.uploadId,
+      ]);
+    });
+    expect(await fixture.registry.readUpload(before.uploadId)).toMatchObject({
+      state: 'unfinished',
+      storedKey: leafOf(sha256),
+    });
+    expect(await committedBytes()).toBe(3);
+    now += 1000;
+    return before;
+  }
+
+  test.for(['takeover', 'discard'] as const)(
+    'a legacy unfinished upload releases its stored key on %s, before a takeover is admitted',
+    async (event) => {
+      const before = await legacyUnfinishedHolding(SHA_A);
+      if (event === 'takeover') {
+        const roomForOneFile = 5;
+        const next = await reserveSingle(roomForOneFile);
+        expect(next.assetId).toBe(before.assetId);
+        expect(next.uploadId).not.toBe(before.uploadId);
+        expect(next.storedKey).toBeNull();
+      } else {
+        expect(
+          await fixture.registry.applyUploadEvent(before.uploadId, 'discard', now),
+        ).toMatchObject({ kind: 'moved', after: { storedKey: null } });
+      }
+      await expectReleased(SHA_A);
+      expect(await committedBytes()).toBe(0);
+    },
+  );
+
+  test('a refused takeover leaves a legacy unfinished upload holding its stored key and charge', async () => {
+    const before = await legacyUnfinishedHolding(SHA_A);
+    const tooSmallForOneFile = 2;
+    expect(await reserve('pics', 'draft.png', 'single', tooSmallForOneFile)).toMatchObject({
+      kind: 'over-quota',
+    });
+    expect(await fixture.registry.readUpload(before.uploadId)).toMatchObject({
+      state: 'unfinished',
+      storedKey: leafOf(SHA_A),
+    });
+    expect(await committedBytes()).toBe(3);
+    expect(await storedObject(leafOf(SHA_A))).toBe(1);
+    expect(await objectDeletes()).toEqual([]);
+  });
+
+  test.for(['stale', 'occupied', 'current', 'uncreated'] as const)(
+    'a returned single part preserves ownership and releases unused bytes (%s)',
+    async (scenario) => {
+      await open();
+      const { uploadId } = await reserveSingle();
+      if (scenario === 'occupied')
+        expect((await recordSingle(await leaseSingle(uploadId), SHA_B)).kind).toBe('recorded');
+      const lease = await leaseSingle(uploadId);
+      now += 1000;
+      if (scenario === 'stale') await leaseSingle(uploadId);
+      await fixture.db.transaction((tx) => {
+        const leaseCurrent = sqlReleasePart(tx, uploadId, lease.partNumber, lease.token);
+        expect(leaseCurrent).toBe(scenario !== 'stale');
+        sqlSettleReturnedObject(tx, {
+          brainId: fixture.brainId,
+          uploadId,
+          leaseCurrent,
+          stored: { key: leafOf(SHA_A), byteLength: 3, created: scenario !== 'uncreated' },
+          now,
+        });
+      });
+      if (scenario === 'occupied' || scenario === 'stale') await expectReleased(SHA_A);
+      else expect(await objectDeletes()).toEqual([]);
+      const held = scenario === 'occupied' ? SHA_B : scenario === 'current' ? SHA_A : null;
+      expect((await fixture.registry.readUpload(uploadId))?.storedKey).toBe(
+        held === null ? null : leafOf(held),
+      );
+      expect(await fixture.registry.readStorageUsage()).toEqual(
+        held === null
+          ? { committedBytes: 0, reservedBytes: 3 }
+          : { committedBytes: 3, reservedBytes: 0 },
+      );
+    },
+  );
+
+  test.for(['not-found', 'refused', 'lease-lost'] as const)(
+    'a single part rejected as %s releases its charge without a lease callback',
+    async (reason) => {
+      await open();
+      const { uploadId } = await reserveSingle();
+      const lease = await leaseSingle(uploadId);
+      now += 1000;
+      if (reason === 'lease-lost') await leaseSingle(uploadId);
+      else {
+        expect((await fixture.registry.applyUploadEvent(uploadId, 'abandon', now)).kind).toBe(
+          'moved',
+        );
+        if (reason === 'not-found') expect((await reserveSingle()).uploadId).not.toBe(uploadId);
+      }
+      now++;
+      expect((await recordSingle(lease, SHA_A)).kind).toBe(reason);
+      await expectReleased(SHA_A);
+      expect(await fixture.registry.readStorageUsage()).toEqual({
+        committedBytes: 0,
+        reservedBytes: reason === 'refused' ? 0 : 3,
+      });
+    },
+  );
+
+  test('a single part retried with the same bytes keeps them and replacing it releases only the previous bytes', async () => {
+    await open();
+    const { uploadId } = await reserveSingle();
+    for (const sha of [SHA_A, SHA_A, SHA_B]) {
+      now += 1000;
+      expect((await recordSingle(await leaseSingle(uploadId), sha)).kind).toBe('recorded');
+      expect((await fixture.registry.readUpload(uploadId))?.storedKey).toBe(leafOf(sha));
+      expect(await storedObject(leafOf(sha))).toBe(1);
+      if (sha === SHA_A) expect(await objectDeletes()).toEqual([]);
+    }
+    await expectReleased(SHA_A);
+    expect(await fixture.registry.readStorageUsage()).toEqual({
+      committedBytes: 3,
+      reservedBytes: 0,
+    });
+  });
+
+  test('releasing a single part again extends an earlier delete retry and preserves a later one', async () => {
+    await open();
+    await attach('pics', 'erased.png', SHA_A);
+    await deleteAttachment('pics/erased.png', true);
+    fileDelete = 'refuses';
+    await passUntilIdle();
+    expect(await objectDeletes()).toMatchObject([{ storedKey: leafOf(SHA_A), attempts: 1 }]);
+    const release = (dueAt: number) =>
+      fixture.db.transaction((tx) =>
+        releaseUnusedFile(tx, fixture.brainId, { storedKey: leafOf(SHA_A), byteLength: 3 }, dueAt),
+      );
+    const dueAt = now + RELEASED_STORED_OBJECT_GRACE_MS;
+    await release(dueAt);
+    await expectReleased(SHA_A);
+    await release(dueAt - 1);
+    expect(await objectDeletes()).toMatchObject([
+      { storedKey: leafOf(SHA_A), retryAt: dueAt, attempts: 1 },
+    ]);
+    fileDelete = 'works';
+    now = dueAt;
+    await passUntilIdle();
+    expect(deletedFiles).toEqual([leafOf(SHA_A)]);
+  });
+
+  test.for(['succeeds', 'fails'] as const)(
+    'a release during a cleanup batch keeps its grace when the first delete %s',
+    async (outcome) => {
+      await open();
+      await attach('pics', 'a.png', SHA_A);
+      await attach('pics', 'b.png', SHA_B);
+      await deleteAttachment('pics/a.png', true);
+      await deleteAttachment('pics/b.png', true);
+      expect((await pass()).run).toMatchObject({ outcome: 'entries', assets: 2 });
+      const attempted: string[] = [];
+      await pass({
+        files: {
+          async deleteStoredFile(key) {
+            attempted.push(key);
+            if (key === leafOf(SHA_A)) {
+              now++;
+              const { uploadId } = await reserveSingle();
+              for (const sha of [SHA_A, SHA_B])
+                expect((await recordSingle(await leaseSingle(uploadId), sha)).kind).toBe(
+                  'recorded',
+                );
+              expect((await fixture.registry.applyUploadEvent(uploadId, 'discard', now)).kind).toBe(
+                'moved',
+              );
+              if (outcome === 'fails')
+                return { ok: false, cause: 'storage-error', timedOut: false };
+            }
+            return { ok: true };
+          },
+        },
+      });
+      expect({ attempted, jobs: await objectDeletes() }).toMatchObject({
+        attempted: [leafOf(SHA_A)],
+        jobs: [SHA_A, SHA_B].map((sha) => ({
+          storedKey: leafOf(sha),
+          retryAt: now + RELEASED_STORED_OBJECT_GRACE_MS,
+        })),
+      });
+      expect(
+        fixture
+          .errorsNamed('doclog.cleanup-object-delete-failed')
+          .map(({ storedKey, attempts, retryAt }) => ({ storedKey, attempts, retryAt })),
+      ).toEqual(
+        outcome === 'fails'
+          ? [{ storedKey: leafOf(SHA_A), attempts: undefined, retryAt: undefined }]
+          : [],
+      );
+      now += RELEASED_STORED_OBJECT_GRACE_MS;
+      await passUntilIdle();
+      expect(deletedFiles.sort()).toEqual([leafOf(SHA_A), leafOf(SHA_B)]);
+    },
+  );
+
+  test.for([
+    ['released', { adopted: 0, unreached: 2 }],
+    ['recorded again by an upload', { adopted: 1, unreached: 1 }],
+  ] as const)(
+    'a job %s between refused deletes is skipped without breaking their run, so the third refusal still ends the pass’s deletes',
+    async ([skip, skipped]) => {
+      await open();
+      const SHA_C = 'c3'.repeat(32);
+      const SHA_D = 'd4'.repeat(32);
+      const SHA_E = 'e5'.repeat(32);
+      const shas = [SHA_A, SHA_B, SHA_C, SHA_D, SHA_E];
+      for (const [n, sha] of shas.entries()) await attach('pics', `f${n}.png`, sha);
+      for (const n of shas.keys()) await deleteAttachment(`pics/f${n}.png`, true);
+      await pass();
+      const attempted: string[] = [];
+
+      const refused = await pass({
+        files: {
+          async deleteStoredFile(key) {
+            attempted.push(key);
+            if (key === leafOf(SHA_B)) {
+              if (skip === 'released') {
+                await fixture.db.transaction((tx) =>
+                  releaseUnusedFile(
+                    tx,
+                    fixture.brainId,
+                    { storedKey: leafOf(SHA_C), byteLength: 3 },
+                    now + RELEASED_STORED_OBJECT_GRACE_MS,
+                  ),
+                );
+              } else {
+                const { uploadId } = await reserveSingle();
+                expect((await recordSingle(await leaseSingle(uploadId), SHA_C)).kind).toBe(
+                  'recorded',
+                );
+              }
+            }
+            return { ok: false, cause: 'storage-error', timedOut: false };
+          },
+        },
+      });
+
+      expect({ attempted, objectDeletes: refused.objectDeletes }).toEqual({
+        attempted: [SHA_A, SHA_B, SHA_D].map(leafOf),
+        objectDeletes: { deleted: 0, held: 0, failed: 3, 'timed-out': 0, ...skipped },
+      });
+    },
+  );
+
+  test('a confirmed delete between refused deletes breaks their run, so the pass goes on to the files after it', async () => {
+    await open();
+    const shas = [SHA_A, SHA_B, 'c3'.repeat(32), 'd4'.repeat(32), 'e5'.repeat(32)];
+    for (const [n, sha] of shas.entries()) await attach('pics', `f${n}.png`, sha);
+    for (const n of shas.keys()) await deleteAttachment(`pics/f${n}.png`, true);
+    await pass();
+    const attempted: string[] = [];
+
+    const settled = await pass({
+      files: {
+        async deleteStoredFile(key) {
+          attempted.push(key);
+          return key === leafOf('c3'.repeat(32))
+            ? { ok: true }
+            : { ok: false, cause: 'storage-error', timedOut: false };
+        },
+      },
+    });
+
+    expect({ attempted, objectDeletes: settled.objectDeletes }).toEqual({
+      attempted: shas.map(leafOf),
+      objectDeletes: {
+        deleted: 1,
+        adopted: 0,
+        held: 0,
+        failed: 4,
+        'timed-out': 0,
+        unreached: 0,
+      },
+    });
   });
 
   test('a parts upload that ends after its file was assembled releases that file and its charge, and a delete R2 refuses is retried until it lands', async () => {

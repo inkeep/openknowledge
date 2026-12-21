@@ -113,7 +113,8 @@ import {
 } from '../db/schema.ts';
 import { appendLogUpdate } from '../doclog/append.ts';
 import { isDocCleanupRestoreViolation, RestoreArchivedError } from '../doclog/cleanup-restore.ts';
-import { queueObjectDelete } from '../doclog/object-deletes.ts';
+import { releaseUnusedFile } from '../doclog/erase-assets.ts';
+import { queueObjectDelete, RELEASED_STORED_OBJECT_GRACE_MS } from '../doclog/object-deletes.ts';
 import type { HistoryDoc } from '../history/history-store.ts';
 import { FenceTokenChangedError, type SyncLeaseQueryExecutor } from '../lease/lease.ts';
 import { replayContiguousInTransaction } from '../persistence/replay.ts';
@@ -316,6 +317,7 @@ import {
   sqlRecordPageImport,
   sqlReleaseAssembledObjectNotKept,
   sqlReleasePart,
+  sqlReleaseUploadObject,
   sqlRestorePart,
   sqlRetireUploadKey,
   sqlSettleAssembledObject,
@@ -332,7 +334,7 @@ import {
 
 const log = getLogger('sqlite-storage:registry');
 
-export const RELEASED_STORED_OBJECT_GRACE_MS = 60 * 60 * 1000;
+export { RELEASED_STORED_OBJECT_GRACE_MS };
 
 const SYMLINK_CREATE_SPAN_REFUSAL = {
   'invalid-path': 'invalid-name',
@@ -371,6 +373,18 @@ interface PlannedAncestors {
 type UploadAdmission =
   | { readonly kind: 'fits'; readonly upload: AdmittedUploadRecord }
   | Extract<UploadReserveResult, { kind: 'storage-limit-reached' | 'over-cap' | 'over-quota' }>;
+
+type UploadAdmissionRefusal = Exclude<UploadAdmission, { kind: 'fits' }>;
+
+class UploadTakeoverRefused extends Error {
+  readonly refusal: UploadAdmissionRefusal;
+
+  constructor(refusal: UploadAdmissionRefusal) {
+    super(`The upload takeover was refused: ${refusal.kind}`);
+    this.name = 'UploadTakeoverRefused';
+    this.refusal = refusal;
+  }
+}
 
 export interface SqliteDocRegistryOptions {
   readonly db: BrainDb;
@@ -4030,6 +4044,18 @@ export class SqliteDocRegistry implements DocRegistry, AssetRecords, UploadRecor
       if (before === undefined) return undefined;
       const step = decideUploadEvent(before.state, 'takeover');
       if (step.kind !== 'move') return undefined;
+      if (
+        before.abortAfter === null &&
+        before.folderSync === undefined &&
+        before.storedKey !== null
+      )
+        sqlReleaseUploadObject(
+          conn,
+          this.brainId,
+          before,
+          before.storedKey,
+          request.now + RELEASED_STORED_OBJECT_GRACE_MS,
+        );
       const admitted = this.admitInTx(conn, request, {
         ...base,
         assetId: before.assetId,
@@ -4040,7 +4066,7 @@ export class SqliteDocRegistry implements DocRegistry, AssetRecords, UploadRecor
         sha256Claim: target.sha256Claim ?? null,
         demotedFromDocId: this.demotedPageIn(conn, target, before.parentFolderId, before.name),
       });
-      if (admitted.kind !== 'fits') return admitted;
+      if (admitted.kind !== 'fits') throw new UploadTakeoverRefused(admitted);
       if (staleReceipt !== undefined) sqlRetireUploadKey(conn, this.brainId, staleReceipt);
       const next: AdmittedUploadRecord =
         before.abortAfter === null
@@ -4053,6 +4079,9 @@ export class SqliteDocRegistry implements DocRegistry, AssetRecords, UploadRecor
             };
       sqlRebindUpload(conn, this.brainId, before.uploadId, next);
       return { kind: 'rebound' as const, before, next };
+    }).catch((err: unknown) => {
+      if (err instanceof UploadTakeoverRefused) return err.refusal;
+      throw err;
     });
     if (taken === undefined) return { kind: 'name-refused', reason: 'name-taken' };
     if (taken.kind !== 'rebound') return taken;
@@ -4183,13 +4212,24 @@ export class SqliteDocRegistry implements DocRegistry, AssetRecords, UploadRecor
       this.withUploadTransaction((conn): UploadRecordPartResult => {
         const storedKey = receipt.admitted?.storedKey;
         if (storedKey != null) sqlRecordStoredObject(conn, this.brainId, storedKey, receipt.size);
+        const reject = (result: Exclude<UploadRecordPartResult, { kind: 'recorded' }>) => {
+          if (storedKey != null)
+            releaseUnusedFile(
+              conn,
+              this.brainId,
+              { storedKey, byteLength: receipt.size },
+              receipt.now + RELEASED_STORED_OBJECT_GRACE_MS,
+            );
+          return result;
+        };
         const upload = sqlReadUpload(conn, this.brainId, receipt.uploadId);
-        if (upload === undefined) return { kind: 'not-found' };
+        if (upload === undefined) return reject({ kind: 'not-found' });
         const step = decideUploadEvent(upload.state, 'part');
-        if (step.kind === 'refuse') return { kind: 'refused', refusal: step.refusal, upload };
-        if (!sqlReceivePart(conn, receipt)) return { kind: 'lease-lost', upload };
+        if (step.kind === 'refuse')
+          return reject({ kind: 'refused', refusal: step.refusal, upload });
+        if (!sqlReceivePart(conn, receipt)) return reject({ kind: 'lease-lost', upload });
         if (receipt.admitted !== undefined)
-          sqlAdmitUpload(conn, this.brainId, receipt.uploadId, receipt.admitted);
+          sqlAdmitUpload(conn, this.brainId, upload, receipt.admitted, receipt.now);
         sqlSlideUploadExpiry(
           conn,
           this.brainId,

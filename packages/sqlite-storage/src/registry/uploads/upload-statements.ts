@@ -7,6 +7,7 @@ import {
 import { z } from 'zod';
 import type { BrainTransaction } from '../../db/contract.ts';
 import { releaseUnusedFile } from '../../doclog/erase-assets.ts';
+import { RELEASED_STORED_OBJECT_GRACE_MS } from '../../doclog/object-deletes.ts';
 import {
   recordNamespaceContentChange,
   recordNamespaceCreate,
@@ -646,20 +647,29 @@ export function sqlSlideUploadExpiry(
 export function sqlAdmitUpload(
   conn: BrainTransaction,
   brainId: string,
-  uploadId: string,
+  upload: UploadRecord,
   admitted: {
     readonly ext: string;
     readonly contentType: string;
     readonly storedKey: string | null;
   },
+  now: number,
 ): void {
+  const previous = singlePartKeyOf(upload);
   conn.wrote('upload');
   conn.query(
     `UPDATE uploads SET admitted_ext = $1, admitted_content_type = $2,
        stored_key = coalesce($3, stored_key)
      WHERE upload_id = $4 AND brain_id = $5`,
-    [admitted.ext, admitted.contentType, admitted.storedKey, uploadId, brainId],
+    [admitted.ext, admitted.contentType, admitted.storedKey, upload.uploadId, brainId],
   );
+  if (previous !== null && admitted.storedKey !== null && previous !== admitted.storedKey)
+    releaseUnusedFile(
+      conn,
+      brainId,
+      { storedKey: previous, byteLength: upload.declaredSize },
+      now + RELEASED_STORED_OBJECT_GRACE_MS,
+    );
 }
 
 export function sqlSetUploadMultipart(
@@ -783,7 +793,7 @@ export function sqlReleasePart(
   );
 }
 
-export function sqlHoldReturnedObject(
+function sqlHoldReturnedObject(
   conn: BrainTransaction,
   brainId: string,
   uploadId: string,
@@ -993,7 +1003,8 @@ export function sqlApplyUploadEvent(
   if (step.kind === 'stay') return { kind: 'unchanged', upload: before };
   const effects = uploadEffects(before.state, step);
   const ended = step.to === 'unfinished' || step.to === 'discarded';
-  const assembled = effects.abortParts ? assembledObjectOf(before) : null;
+  const single = ended ? singlePartKeyOf(before) : null;
+  const released = single ?? (effects.abortParts ? assembledObjectOf(before) : null);
   const after: UploadRecord = {
     ...before,
     state: step.to,
@@ -1001,12 +1012,25 @@ export function sqlApplyUploadEvent(
     endCause: step.cause ?? null,
     endedAt: ended ? (before.endedAt ?? now) : before.endedAt,
     abortAfter: effects.abortParts && holdsObjectToRelease(before) ? now : before.abortAfter,
-    storedKey: assembled === null ? before.storedKey : null,
+    storedKey: released === null ? before.storedKey : null,
   };
   sqlMoveUpload(conn, brainId, before, after);
   if (ended) sqlDropParts(conn, before.uploadId);
-  if (assembled !== null) releaseAssembledObject(conn, brainId, before, assembled, now);
+  if (released !== null)
+    sqlReleaseUploadObject(
+      conn,
+      brainId,
+      before,
+      released,
+      single === null ? now : now + RELEASED_STORED_OBJECT_GRACE_MS,
+    );
   return { kind: 'moved', event, before, after, effects };
+}
+
+function singlePartKeyOf(upload: UploadRecord): string | null {
+  return upload.mode === 'single' && upload.folderSync === undefined && upload.r2UploadId === null
+    ? upload.storedKey
+    : null;
 }
 
 function assembledObjectOf(upload: UploadRecord): string | null {
@@ -1024,21 +1048,21 @@ export function sqlReleaseAssembledObjectNotKept(
 ): void {
   const assembled = assembledObjectOf(upload);
   if (assembled !== null && assembled !== keptKey)
-    releaseAssembledObject(conn, brainId, upload, assembled, now);
+    sqlReleaseUploadObject(conn, brainId, upload, assembled, now);
 }
 
-function releaseAssembledObject(
+export function sqlReleaseUploadObject(
   conn: BrainTransaction,
   brainId: string,
   upload: UploadRecord,
   storedKey: string,
-  now: number,
+  dueAt: number,
 ): void {
   conn.query(
     'UPDATE uploads SET stored_key = NULL WHERE upload_id = $1 AND brain_id = $2 AND stored_key = $3',
     [upload.uploadId, brainId, storedKey],
   );
-  releaseUnusedFile(conn, brainId, { storedKey, byteLength: upload.declaredSize }, now);
+  releaseUnusedFile(conn, brainId, { storedKey, byteLength: upload.declaredSize }, dueAt);
 }
 
 function holdsObjectToRelease(upload: UploadRecord): boolean {
@@ -1074,6 +1098,32 @@ export function sqlStoredKeyReferenced(
     [brainId, storedKey],
   ).rows[0];
   return Number(row?.referenced ?? 0) === 1;
+}
+
+export function sqlSettleReturnedObject(
+  conn: BrainTransaction,
+  input: {
+    readonly brainId: string;
+    readonly uploadId: string;
+    readonly leaseCurrent: boolean;
+    readonly stored: {
+      readonly key: string;
+      readonly byteLength: number;
+      readonly created: boolean;
+    };
+    readonly now: number;
+  },
+): void {
+  const { brainId, uploadId, leaseCurrent, stored } = input;
+  if (stored.created) sqlRecordStoredObject(conn, brainId, stored.key, stored.byteLength);
+  if (leaseCurrent) sqlHoldReturnedObject(conn, brainId, uploadId, stored.key);
+  if (stored.created)
+    releaseUnusedFile(
+      conn,
+      brainId,
+      { storedKey: stored.key, byteLength: stored.byteLength },
+      input.now + RELEASED_STORED_OBJECT_GRACE_MS,
+    );
 }
 
 export function sqlSettleAssembledObject(

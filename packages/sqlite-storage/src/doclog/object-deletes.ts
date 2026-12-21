@@ -1,5 +1,7 @@
 import type { BrainTransaction } from '../db/contract.ts';
 
+export const RELEASED_STORED_OBJECT_GRACE_MS = 60 * 60 * 1000;
+
 export const STORED_OBJECT_DELETE_DUE_AT_SQL =
   'SELECT MIN(retry_at) AS due FROM stored_object_deletes';
 
@@ -9,6 +11,7 @@ export interface DueObjectDelete {
   readonly storedKey: string;
   readonly attempts: number;
   readonly createdAt: number;
+  readonly retryAt: number;
 }
 
 export interface FailedObjectDelete {
@@ -44,7 +47,8 @@ export function queueObjectDeleteUnlessQueued(
     `INSERT INTO stored_object_deletes (brain_id, stored_key, byte_length, created_at, retry_at)
      VALUES ($1, $2, $3, $4, $4)
      ON CONFLICT (brain_id, stored_key) DO UPDATE SET
-       byte_length = MAX(stored_object_deletes.byte_length, excluded.byte_length)`,
+       byte_length = MAX(stored_object_deletes.byte_length, excluded.byte_length),
+       retry_at = MAX(stored_object_deletes.retry_at, excluded.retry_at)`,
     [brainId, storedKey, byteLength, dueAt],
   );
 }
@@ -63,8 +67,8 @@ export function dueObjectDeletes(
   limit: number,
 ): DueObjectDelete[] {
   return tx
-    .query<{ stored_key: string; attempts: number; created_at: number }>(
-      `SELECT stored_key, attempts, created_at FROM stored_object_deletes
+    .query<{ stored_key: string; attempts: number; created_at: number; retry_at: number }>(
+      `SELECT stored_key, attempts, created_at, retry_at FROM stored_object_deletes
         WHERE brain_id = $1 AND retry_at <= $2 ORDER BY retry_at, attempts, stored_key LIMIT $3`,
       [brainId, now, limit],
     )
@@ -72,6 +76,7 @@ export function dueObjectDeletes(
       storedKey: row.stored_key,
       attempts: Number(row.attempts),
       createdAt: Number(row.created_at),
+      retryAt: Number(row.retry_at),
     }));
 }
 
@@ -91,10 +96,31 @@ export function storedKeyClaim(
   return 'free';
 }
 
-export function dropObjectDelete(tx: BrainTransaction, brainId: string, storedKey: string): void {
-  tx.query('DELETE FROM stored_object_deletes WHERE brain_id = $1 AND stored_key = $2', [
+const MATCHING_DELETE = 'brain_id = $1 AND stored_key = $2 AND retry_at = $3';
+
+export function objectDeleteStillDue(
+  tx: BrainTransaction,
+  brainId: string,
+  job: DueObjectDelete,
+): boolean {
+  return (
+    tx.query(`SELECT 1 FROM stored_object_deletes WHERE ${MATCHING_DELETE}`, [
+      brainId,
+      job.storedKey,
+      job.retryAt,
+    ]).rows.length > 0
+  );
+}
+
+export function dropObjectDelete(
+  tx: BrainTransaction,
+  brainId: string,
+  job: DueObjectDelete,
+): void {
+  tx.query(`DELETE FROM stored_object_deletes WHERE ${MATCHING_DELETE}`, [
     brainId,
-    storedKey,
+    job.storedKey,
+    job.retryAt,
   ]);
 }
 
@@ -113,13 +139,15 @@ export function deferObjectDelete(
 export function failObjectDelete(
   tx: BrainTransaction,
   brainId: string,
-  storedKey: string,
+  job: DueObjectDelete,
   failed: FailedObjectDelete & { readonly cause: string },
-): void {
-  tx.query(
-    `UPDATE stored_object_deletes SET attempts = $3, last_error = $4, retry_at = $5
-      WHERE brain_id = $1 AND stored_key = $2`,
-    [brainId, storedKey, failed.attempts, failed.cause, failed.retryAt],
+): boolean {
+  return (
+    tx.query(
+      `UPDATE stored_object_deletes SET attempts = $4, last_error = $5, retry_at = $6
+        WHERE ${MATCHING_DELETE}`,
+      [brainId, job.storedKey, job.retryAt, failed.attempts, failed.cause, failed.retryAt],
+    ).rowCount === 1
   );
 }
 

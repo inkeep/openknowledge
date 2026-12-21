@@ -67,11 +67,11 @@ export function releaseUnusedFile(
   tx: BrainTransaction,
   brainId: string,
   file: { readonly storedKey: string; readonly byteLength: number },
-  now: number,
+  dueAt: number,
 ): void {
   if (filesInUse(tx, brainId, [file.storedKey]).size > 0) return;
   const charged = forgetCharge(tx, brainId, file.storedKey);
-  queueObjectDeleteUnlessQueued(tx, brainId, file.storedKey, charged ?? file.byteLength, now);
+  queueObjectDeleteUnlessQueued(tx, brainId, file.storedKey, charged ?? file.byteLength, dueAt);
   tx.wrote('stored-object');
 }
 
