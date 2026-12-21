@@ -8,8 +8,16 @@ import {
   pathHasSecretBearingDirSegment,
 } from '@inkeep/openknowledge-core/secret-paths';
 import { escapeNameForDisplay } from '@inkeep/openknowledge-core/unsafe-name-characters';
-import { isAgentWriterId } from '@inkeep/openknowledge-core/utils/identity';
-import { parseDocId } from '@inkeep/openknowledge-server/storage-runtime';
+import {
+  isAgentWriterId,
+  isSystemWriterId,
+  SERVICE_WRITER_ID,
+} from '@inkeep/openknowledge-core/utils/identity';
+import {
+  foldAssetName,
+  foldCatalogName,
+  parseDocId,
+} from '@inkeep/openknowledge-server/storage-runtime';
 import { getTableColumns, type Table } from 'drizzle-orm';
 import type { BrainTransaction } from '../db/contract.ts';
 import { dbErrorCode, isForeignKeyViolation, isUniqueViolation } from '../db/errors.ts';
@@ -130,8 +138,10 @@ function text(row: DecodedRow, column: string): string {
 }
 
 const IMPORT_RECORD_NAMES_UNSUPPLIED = 'This record names a record the import has not supplied';
+const IMPORT_RECORD_REPEATED =
+  'This record repeats one the import already supplied: the same ID, or the same name in its folder';
 
-function refuseDeletedComment(table: BrainImportTable, row: DecodedRow): void {
+function validateImportedComment(table: BrainImportTable, row: DecodedRow): void {
   const comment =
     table === 'comment_threads'
       ? `thread ${String(row.thread_id)} and its messages`
@@ -144,6 +154,14 @@ function refuseDeletedComment(table: BrainImportTable, row: DecodedRow): void {
         {},
         { column },
       );
+  const writer = nullableText(row, 'principal_id');
+  if (writer !== null && isSystemWriterId(writer))
+    throw new BrainImportRefusedError(
+      'invalid-record',
+      'A comment cannot be attributed to a system writer',
+      {},
+      { column: 'principal_id' },
+    );
 }
 
 function nullableText(row: DecodedRow, column: string): string | null {
@@ -426,6 +444,13 @@ function applyRow(
   context: BrainImportApplyContext,
 ): void {
   const row = decodeRow(table, raw);
+  if (row.actor_connection_type === 'system' && row.principal_id !== SERVICE_WRITER_ID)
+    throw new BrainImportRefusedError(
+      'invalid-record',
+      'Only the OpenKnowledge service can use the system connection type',
+      {},
+      { column: 'actor_connection_type' },
+    );
   const map = context.principals;
   switch (table) {
     case 'principals': {
@@ -450,6 +475,7 @@ function applyRow(
       }
       const { path, fileName } = importedEntryPath(tx, row);
       refuseImportedPath(table, row, path, fileName);
+      if (row.name_fold !== null) row.name_fold = foldCatalogName(text(row, 'name'));
       row.brain_id = context.brainId;
       insertRow(tx, table, row);
       return;
@@ -457,6 +483,7 @@ function applyRow(
     case 'symlinks': {
       const path = importedRowPath(tx, row);
       refuseImportedSymlink(row, path);
+      row.name_fold = foldAssetName(text(row, 'name'));
       row.brain_id = context.brainId;
       insertRow(tx, table, row);
       return;
@@ -520,7 +547,7 @@ function applyRow(
       });
       return;
     case 'comment_threads': {
-      refuseDeletedComment(table, row);
+      validateImportedComment(table, row);
       const leftOut = isAgentWriterId(text(row, 'created_by'));
       const mapped = mapImportPrincipal(text(row, 'created_by'), map);
       const visibility = text(row, 'visibility');
@@ -539,7 +566,7 @@ function applyRow(
       return;
     }
     case 'comment_messages': {
-      refuseDeletedComment(table, row);
+      validateImportedComment(table, row);
       if (isAgentWriterId(text(row, 'created_by'))) {
         requireSuppliedThread(tx, text(row, 'thread_id'));
         return;
@@ -597,8 +624,7 @@ function locatedRefusal(cause: unknown, table: BrainImportTable, recordIndex: nu
 }
 
 function constraintRefusal(cause: unknown): string {
-  if (isUniqueViolation(cause))
-    return 'This record repeats one the import already supplied: the same ID, or the same name in its folder';
+  if (isUniqueViolation(cause)) return IMPORT_RECORD_REPEATED;
   if (isForeignKeyViolation(cause)) return IMPORT_RECORD_NAMES_UNSUPPLIED;
   return IMPORT_RECORD_BREAKS_A_RULE;
 }
@@ -638,9 +664,17 @@ function assertImportedNamesDistinct(tx: BrainTransaction, brainId: string): voi
   for (const { parent_folder_id: parent, spelling } of entries) {
     const slot = `${parent ?? ''}\u0000${portableNameKey(spelling)}`;
     const earlier = seen.get(slot);
-    if (earlier === undefined) seen.set(slot, spelling);
-    if (earlier === undefined || earlier === spelling) continue;
+    if (earlier === undefined) {
+      seen.set(slot, spelling);
+      continue;
+    }
     const folder = importedFolderPath(tx, parent) ?? '';
+    if (earlier === spelling)
+      throw new BrainImportRefusedError(
+        'invalid-record',
+        `Two entries use the path ${escapeNameForDisplay(folder + spelling)}. Rename one and try again.`,
+        { reason: 'name-collision', path: folder + spelling },
+      );
     throw new BrainImportRefusedError(
       'invalid-record',
       `${folder}${spelling} differs from ${folder}${earlier} only in letter case or Unicode form, so the two can't share a folder`,

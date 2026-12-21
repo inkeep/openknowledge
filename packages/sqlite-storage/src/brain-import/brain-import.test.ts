@@ -1374,16 +1374,27 @@ test('an import refuses a folder that repeats a name its parent already holds un
   });
 });
 
-test('an import refuses a folder whose name differs from a sibling only in letter case when both share a nameFold, with batch-rejected naming the record', async () => {
-  const refused = applyFolders([
-    { ...folderRow(randomUUID(), 'Plans'), name_fold: 'plans' },
-    { ...folderRow(randomUUID(), 'plans'), name_fold: 'plans' },
-  ]);
-  await expect(refused).rejects.toMatchObject({
-    code: 'batch-rejected',
-    details: { recordIndex: 1 },
-  });
-});
+test.each([
+  { layout: 'one batch', split: 2 },
+  { layout: 'two batches', split: 1 },
+])(
+  'an import refuses sibling folders that differ only in letter case and share a nameFold as a case clash naming the kept path, sent in $layout',
+  async ({ split }) => {
+    const rows = [
+      { ...folderRow(randomUUID(), 'Plans'), name_fold: 'plans' },
+      { ...folderRow(randomUUID(), 'plans'), name_fold: 'plans' },
+    ];
+    const batches = [rows.slice(0, split), rows.slice(split)]
+      .filter((part) => part.length > 0)
+      .map((part) => ({ formatVersion: 1 as const, table: 'folders' as const, rows: part }));
+
+    await expect(importInto(await freshDb(), randomUUID(), batches)).rejects.toMatchObject({
+      name: 'ProjectImportRefusedError',
+      code: 'invalid-record',
+      details: { reason: 'case-clash', path: 'Plans' },
+    });
+  },
+);
 
 test('an import refuses a value no column of the record holds, naming the record and the value but no record field', async () => {
   const refused = await applyFolders([
