@@ -1,4 +1,3 @@
-import 'posthog-js/dist/posthog-recorder';
 import posthog from 'posthog-js/dist/module.no-external';
 import { isLegacySharePath } from '@/lib/legacy-share-link';
 import {
@@ -20,6 +19,7 @@ export function startPostHog(key: string) {
     api_host: '/ingest',
     ui_host: process.env.NEXT_PUBLIC_POSTHOG_HOST ?? 'https://us.posthog.com',
     disable_external_dependency_loading: true,
+    disable_session_recording: true,
     capture_performance: { web_vitals: false },
     before_send: (event) => sanitizeWebVitalsBeforeSend(event, isLegacySharePath),
     defaults: '2026-05-30',

@@ -108,14 +108,16 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-test('analytics start when the module loads in the browser, with the recorder before the SDK and the built-in observer off', async () => {
+test('browser analytics start without session replay or the built-in web vitals observer', async () => {
   const { init, startUnifiedWebVitals, loaded } = await analyticsOn('/docs/changelog');
-  expect(loaded).toEqual(['recorder', 'sdk']);
+  expect(loaded).toEqual(['sdk']);
   expect(init).toHaveBeenCalledOnce();
   expect(init.mock.calls[0]?.[1]).toMatchObject({
     api_host: '/ingest',
     disable_external_dependency_loading: true,
+    disable_session_recording: true,
     capture_performance: { web_vitals: false },
+    defaults: '2026-05-30',
   });
   expect(startUnifiedWebVitals).toHaveBeenCalledOnce();
   expect(startUnifiedWebVitals.mock.calls[0]?.[0]).toMatchObject({ zone: 'docs' });
