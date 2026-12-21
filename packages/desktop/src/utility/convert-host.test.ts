@@ -14,6 +14,7 @@ import {
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Worker } from 'node:worker_threads';
 import { carriedHoldDetail } from '@inkeep/openknowledge-core/desktop-bridge';
 import { CLOUD_UPLOAD_LIMITS } from '@inkeep/openknowledge-core/uploads';
 import * as daemon from '@inkeep/openknowledge-daemon';
@@ -740,9 +741,17 @@ test('a folder export lists what waits and writes each hold and each stranded fi
   expect(await readFile(join(folder, 'old-plan.md'), 'utf8')).toBe(strandedText);
 });
 
-test('reading a moved folder uses the packaged SQLite engine even after the summary is gone', async () => {
-  const root = await realpath(await mkdtemp(join(tmpdir(), 'ok-move-read-')));
-  made.push(root);
+test('reading a moved folder uses the packaged SQLite engine even after the summary is gone', async ({
+  onTestFinished,
+  signal,
+}) => {
+  const scratch = await mkdtemp(join(tmpdir(), 'ok-move-read-'));
+  let worker: Worker | undefined;
+  onTestFinished(async () => {
+    if (worker) await worker.terminate();
+    await rm(scratch, { recursive: true, force: true });
+  });
+  const root = await realpath(scratch);
   const folder = join(root, 'handbook');
   await mkdir(folder);
   await writeFile(join(folder, 'note.md'), '# Note\n');
@@ -767,7 +776,7 @@ test('reading a moved folder uses the packaged SQLite engine even after the summ
     project: { ...request.project, projectDir: moved, contentDir: moved },
   };
   const target = binding.currentNativeBindingTarget();
-  async function readWith(addon: Buffer, name: string) {
+  async function stageBinding(addon: Buffer, name: string) {
     const nativeBindingRoot = join(root, name);
     const directory = join(
       nativeBindingRoot,
@@ -783,12 +792,40 @@ test('reading a moved folder uses the packaged SQLite engine even after the summ
         sha256: createHash('sha256').update(addon).digest('hex'),
       }),
     );
-    return handleConvertHostRequest({ ...context, nativeBindingRoot }, renamed);
+    return nativeBindingRoot;
   }
-  await expect(readWith(Buffer.from('not a native addon'), 'broken')).rejects.toBeInstanceOf(
-    local.UnreadableCloudMoveError,
+  const brokenBindingRoot = await stageBinding(Buffer.from('not a native addon'), 'broken');
+  const nativeBindingRoot = await stageBinding(
+    await readFile(resolveInstalledNativeBinding()),
+    'engine',
   );
-  await expect(
-    readWith(await readFile(resolveInstalledNativeBinding()), 'engine'),
-  ).resolves.toMatchObject({ ...destination, localBrainId, state: 'converted' });
+  signal.throwIfAborted();
+  const readWorker = new Worker(new URL('./convert-host-read.test-helper.ts', import.meta.url), {
+    execArgv: ['--conditions=development'],
+    env: {
+      HOME: root,
+      USERPROFILE: root,
+      APPDATA: root,
+      LOCALAPPDATA: root,
+      TEMP: root,
+      TMP: root,
+      TMPDIR: root,
+      OPENKNOWLEDGE_RECLAIM_DISABLE: '1',
+    },
+    workerData: { stateRoot, request: renamed, brokenBindingRoot, nativeBindingRoot },
+  });
+  worker = readWorker;
+  const conversion = await new Promise<unknown>((resolve, reject) => {
+    let result: unknown;
+    readWorker.once('message', (message: unknown) => {
+      result = message;
+    });
+    readWorker.once('messageerror', reject);
+    readWorker.once('error', reject);
+    readWorker.once('exit', (code) => {
+      if (code === 0) resolve(result);
+      else reject(new Error(`Moved folder read worker exited with code ${code}`));
+    });
+  });
+  expect(conversion).toMatchObject({ ...destination, localBrainId, state: 'converted' });
 });
