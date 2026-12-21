@@ -174,6 +174,7 @@ export type FolderSyncRequest = FolderSyncCall &
         readonly alias?: string;
         readonly workspaceId?: string;
         readonly uploadConsent: boolean;
+        readonly answerOnceLinked?: boolean;
       }
     | {
         readonly kind: 'bind_folder';

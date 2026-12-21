@@ -17,17 +17,18 @@ import {
   cloudFolderHoldCauses,
   cloudFolderLinked,
 } from '@inkeep/openknowledge-core/desktop-bridge';
-import type {
-  FolderSyncBlocked,
-  FolderSyncBlockedCode,
-  FolderSyncBrain,
-  FolderSyncOutcome,
-  FolderSyncRefusal,
-  FolderSyncRefusalCode,
-  FolderSyncReply,
-  FolderSyncReport,
-  FolderSyncRequest,
-  FolderSyncRetry,
+import {
+  classifyFolderState,
+  type FolderSyncBlocked,
+  type FolderSyncBlockedCode,
+  type FolderSyncBrain,
+  type FolderSyncOutcome,
+  type FolderSyncRefusal,
+  type FolderSyncRefusalCode,
+  type FolderSyncReply,
+  type FolderSyncReport,
+  type FolderSyncRequest,
+  type FolderSyncRetry,
 } from '@inkeep/openknowledge-core/server';
 import {
   ACCOUNT_CHANGED_REFUSAL,
@@ -381,6 +382,22 @@ export function createFolderSyncService(deps: FolderSyncServiceDeps): FolderSync
     return report(outcome, state, brain, folder, created);
   };
 
+  const linkedReport = (
+    brain: SyncedBrain,
+    folder: string,
+    created: boolean,
+  ): Promise<FolderSyncReport> => {
+    const state = manager.syncPassState(brain.projectUrl);
+    const outcome = state === null ? null : classifyFolderState(state);
+    return report(
+      outcome?.kind === 'blocked' ? outcome : { kind: 'progressing' },
+      state,
+      brain,
+      folder,
+      created,
+    );
+  };
+
   const consentText = (size: FolderSize, uploadTo: string) =>
     `The folder has ${folderContents(size)}, to be uploaded to ${uploadTo}. That needs the user's consent: tell the user the folder, the file count, the size and who will be able to open the files, ask, and only after a yes call again with uploadConsent.`;
 
@@ -436,6 +453,7 @@ export function createFolderSyncService(deps: FolderSyncServiceDeps): FolderSync
     created: boolean,
     deadline: number,
     signal: AbortSignal,
+    answerOnceLinked = false,
   ): Promise<FolderSyncReply> =>
     deps.syncing(async (): Promise<FolderSyncReply> => {
       await deps.ensureCredential(brain.projectUrl);
@@ -496,7 +514,9 @@ export function createFolderSyncService(deps: FolderSyncServiceDeps): FolderSync
       deps.pending.forgetDestination(bound.folder);
       return {
         kind: 'report',
-        report: await settle(brain, bound.folder, created, deadline, signal),
+        report: answerOnceLinked
+          ? await linkedReport(brain, bound.folder, created)
+          : await settle(brain, bound.folder, created, deadline, signal),
       };
     });
 
@@ -1056,6 +1076,7 @@ export function createFolderSyncService(deps: FolderSyncServiceDeps): FolderSync
       true,
       deadline,
       signal,
+      request.answerOnceLinked,
     );
   };
 

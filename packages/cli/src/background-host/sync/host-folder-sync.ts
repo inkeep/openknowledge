@@ -134,7 +134,7 @@ export function createBrainFromFolderHandler(folderSync: FolderSyncService): Con
         'create-brain-from-folder takes folder, name, workspaceId, uploadConsent and waitMs.',
       );
     return folderSync(
-      { kind: 'create_from_folder', ...request.data },
+      { kind: 'create_from_folder', ...request.data, answerOnceLinked: true },
       new AbortController().signal,
     );
   };

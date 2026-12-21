@@ -17,7 +17,7 @@ import type {
 } from '@inkeep/openknowledge-core/desktop-bridge';
 import { brainCapabilities } from '@inkeep/openknowledge-core/public-api';
 import { NameSchema } from '@inkeep/openknowledge-core/public-api/schemas';
-import type { FolderSyncReply } from '@inkeep/openknowledge-core/server';
+import type { ControlConnection, FolderSyncReply } from '@inkeep/openknowledge-core/server';
 import {
   ACCOUNT_CHANGED_REFUSAL,
   type CloudFolderBinding,
@@ -40,6 +40,7 @@ import {
 } from './folder-sync-cloud.ts';
 import { commandWord } from './folder-sync-running.ts';
 import { createFolderSyncService, type FolderSyncManager } from './folder-sync-service.ts';
+import { createBrainFromFolderHandler } from './host-folder-sync.ts';
 import { type PendingFolderBrain, pendingFolderBrains } from './pending-folder-brains.ts';
 
 const ORIGIN = 'https://cloud.example';
@@ -257,7 +258,10 @@ function rig() {
     r.bindings = bindings;
     current = state({});
   };
-  return { r, service, pending, alreadySynced, cloud, restart };
+  const holdState = (held: CloudFolderState) => {
+    current = held;
+  };
+  return { r, service, pending, alreadySynced, holdState, cloud, restart };
 }
 
 function refusedCall(
@@ -408,6 +412,33 @@ test('a pass still working at the deadline answers syncing', async () => {
     kind: 'report',
     report: { result: 'syncing', pending: 3 },
   });
+});
+
+test('the app asking for a brain from a folder is answered as soon as the folder is linked, while its first pass is still syncing', async () => {
+  const { r, service } = rig();
+  r.afterPass = state({ phase: 'syncing', pending: 3 });
+  const app: ControlConnection = { id: 1, client: 'app', topics: new Set(), ask: async () => null };
+  const askFromApp = createBrainFromFolderHandler(service);
+
+  const reply = await askFromApp(
+    { folder, name: 'Notes', workspaceId: 'ws1', uploadConsent: true, waitMs: 20_000 },
+    app,
+    () => undefined,
+  );
+
+  expect(reply).toMatchObject({
+    kind: 'report',
+    report: {
+      result: 'syncing',
+      created: true,
+      brain: { id: BRAIN_ID, qualifiedName: 'acme/notes' },
+      folder,
+      phase: 'syncing',
+      pending: 2,
+    },
+  });
+  expect(r.binds).toEqual([`${BRAIN_URL} ${folder}`]);
+  expect(r.uploads).toEqual([folder]);
 });
 
 test('with more than one workspace able to hold it, the brain is not created until one is named, and a workspace that cannot hold it is not offered', async () => {
@@ -622,6 +653,33 @@ test('a new brain whose folder is linked but could not start syncing is reported
   });
   expect(r.binds).toHaveLength(1);
   expect(pending.get(folder)).toBeNull();
+});
+
+test('the app asking for a brain from a folder that is linked but could not start syncing is answered at once as blocked, not as syncing', async () => {
+  const { r, service, alreadySynced, holdState } = rig();
+  alreadySynced([]);
+  r.bindAnswers = [{ ok: false, reason: 'not-started', folder, message: 'spawn EAGAIN' }];
+  holdState(state({ phase: 'error', lastError: 'spawn EAGAIN', startRetry: 'waiting' }));
+  r.afterPass = state({});
+  const app: ControlConnection = { id: 1, client: 'app', topics: new Set(), ask: async () => null };
+
+  const reply = await createBrainFromFolderHandler(service)(
+    { folder, name: 'Notes', workspaceId: 'ws1', uploadConsent: true, waitMs: 20_000 },
+    app,
+    () => undefined,
+  );
+
+  expect(reply).toMatchObject({
+    kind: 'report',
+    report: {
+      result: 'blocked',
+      created: true,
+      folder,
+      phase: 'error',
+      blocked: { code: 'error', message: expect.stringContaining('folder-sync status') },
+    },
+  });
+  expect(r.binds).toHaveLength(1);
 });
 
 test('a new brain whose folder sync Cloud refuses to register for an app below its minimum version keeps that brain, asks for the update, and syncs into the same brain after it', async () => {

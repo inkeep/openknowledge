@@ -101,11 +101,11 @@ const PARAMS = {
 };
 
 describe('the app asking the background process to make a Cloud brain from a folder', () => {
-  test('runs the same create_from_folder the CLI and local MCP run, and answers with its reply', async () => {
+  test('runs the create_from_folder the CLI and local MCP run, answering once the folder is linked, and answers with its reply', async () => {
     const { handler, asked } = handlerRecording();
 
     expect(await handler(PARAMS, connection('app'), () => undefined)).toBe(REPLY);
-    expect(asked).toEqual([{ kind: 'create_from_folder', ...PARAMS }]);
+    expect(asked).toEqual([{ kind: 'create_from_folder', ...PARAMS, answerOnceLinked: true }]);
   });
 
   test.each(['cli', 'tray', 'pipe'] as const)('is refused to a %s connection', async (client) => {
