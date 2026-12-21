@@ -368,6 +368,7 @@ vi.doMock('@/editor/DocumentContext', async (importOriginal) => {
       openTabs: [folderTabId('notes'), folderTabId('notes/old'), assetTabId('notes/photo.png')],
       tabMountKeys: new Map([[assetTabId('notes/photo.png'), 'original-photo']]),
       providerPool: {
+        documentPathsAwaitingCreate: () => [],
         localDocumentIds: async () =>
           new Map(
             ['source', 'closed', 'moved', 'reused'].map((name) => [
@@ -688,35 +689,29 @@ describe('naming a new file in the tree when Cloud cannot confirm the change', (
     menuItem = { kind: 'directory', path: 'notes/' };
   });
 
-  test.each([
-    { name: 'a page name', typed: 'notes/plan.md' },
-    { name: 'a text file name', typed: 'notes/plan.py' },
-  ])(
-    'to $name sends the create again with its key, then says it may already be created, leaves the message up and reads the files again',
-    async ({ typed }) => {
-      createPageAnswers = lostAnswers();
-      await renderTree();
-      const listingsBefore = listingRequests();
+  test('to a text file name sends the create again with its key, then says it may already be created, leaves the message up and reads the files again', async () => {
+    createPageAnswers = lostAnswers();
+    await renderTree();
+    const listingsBefore = listingRequests();
 
-      await namePlaceholderAs(typed);
-      await waitFor(() => expect(shownNotices()).toHaveLength(1));
-      await waitPastDefaultToastLifetime();
+    await namePlaceholderAs('notes/plan.py');
+    await waitFor(() => expect(shownNotices()).toHaveLength(1));
+    await waitPastDefaultToastLifetime();
 
-      expect(shownNotices()).toEqual([
-        {
-          type: 'error',
-          title: 'Your page may already be created. Check Files before trying again.',
-          description: null,
-        },
-      ]);
-      expect(onlyToastCanBeClosed()).toBe(true);
-      expect(writeRequests().map((request) => `${request.method} ${request.route}`)).toEqual(
-        Array.from({ length: SENDS_OF_A_LOST_CHANGE }, () => 'POST documents'),
-      );
-      expect(sentWithOneKey(writeRequests())).toBe(true);
-      expect(listingRequests()).toBeGreaterThan(listingsBefore);
-    },
-  );
+    expect(shownNotices()).toEqual([
+      {
+        type: 'error',
+        title: 'Your page may already be created. Check Files before trying again.',
+        description: null,
+      },
+    ]);
+    expect(onlyToastCanBeClosed()).toBe(true);
+    expect(writeRequests().map((request) => `${request.method} ${request.route}`)).toEqual(
+      Array.from({ length: SENDS_OF_A_LOST_CHANGE }, () => 'POST documents'),
+    );
+    expect(sentWithOneKey(writeRequests())).toBe(true);
+    expect(listingRequests()).toBeGreaterThan(listingsBefore);
+  });
 
   test('to a text file name just before the window shows another brain sends that brain no delete of the new file', async () => {
     onTestFinished(() => switchBrainScope({ brainPath: null }));
@@ -746,7 +741,7 @@ describe('naming a new file in the tree when Cloud cannot confirm the change', (
     expect(shownNotices()).toEqual([]);
   });
 
-  test('a refusal that arrives after the tree was hidden and shown again reopens the name field', async () => {
+  test('a refusal of a text file name that arrives after the tree was hidden and shown again reopens the name field', async () => {
     const answer = Promise.withResolvers<Response>();
     createPageAnswers = [() => answer.promise];
     let showTree: (mode: 'visible' | 'hidden') => void = () => {};
@@ -769,7 +764,7 @@ describe('naming a new file in the tree when Cloud cannot confirm the change', (
       timeout: FIRST_LISTING_TIMEOUT_MS,
     });
 
-    await namePlaceholderAs('notes/plan.md');
+    await namePlaceholderAs('notes/plan.py');
     await waitFor(() => expect(writeRequests()).toHaveLength(1));
     act(() => showTree('hidden'));
     act(() => showTree('visible'));
@@ -782,16 +777,16 @@ describe('naming a new file in the tree when Cloud cannot confirm the change', (
     await waitFor(() =>
       expect(model.startRenaming.mock.calls.map(([path]) => path)).toEqual([
         'notes/Untitled.md',
-        'notes/plan.md',
+        'notes/plan.py',
       ]),
     );
   });
 
-  test('to a name the server refuses outright reopens the name field on that name and says why', async () => {
+  test('to a text file name the server refuses outright reopens the name field on that name and says why', async () => {
     createPageAnswers = [() => workerRefusal(500)];
     await renderTree();
 
-    await namePlaceholderAs('notes/plan.md');
+    await namePlaceholderAs('notes/plan.py');
     await waitFor(() => expect(shownNotices()).toHaveLength(1));
 
     expect(shownNotices()).toEqual([
@@ -799,7 +794,7 @@ describe('naming a new file in the tree when Cloud cannot confirm the change', (
     ]);
     expect(model.startRenaming.mock.calls.map(([path]) => path)).toEqual([
       'notes/Untitled.md',
-      'notes/plan.md',
+      'notes/plan.py',
     ]);
     expect(writeRequests().map((request) => `${request.method} ${request.route}`)).toEqual([
       'POST documents',
@@ -902,18 +897,20 @@ describe('creating in the tree when Cloud cannot confirm the change', () => {
   test.each([
     {
       item: /new file/i,
+      typed: 'notes/plan.py',
       copy: 'Your page may already be created. Check Files before trying again.',
     },
     {
       item: /new folder/i,
+      typed: 'notes/plan',
       copy: 'Your folder may already be created. Check Files before trying again.',
     },
   ])(
     '($item) once named sends it again with its key, then says it may already be created and leaves the message up',
-    async ({ item, copy }) => {
+    async ({ item, typed, copy }) => {
       await renderTree();
 
-      await namePlaceholderAs('notes/plan', item);
+      await namePlaceholderAs(typed, item);
       await waitFor(() => expect(shownNotices()).toHaveLength(1));
       await waitPastDefaultToastLifetime();
 
@@ -1410,7 +1407,7 @@ describe('a new file Cloud refuses because the workspace is out of storage for d
   test('shows a notice that says the workspace is out of storage and to delete documents or upgrade, with See storage', async () => {
     await renderTree(<BaseToaster />);
 
-    await namePlaceholderAs('notes/plan.md');
+    await namePlaceholderAs('notes/plan.py');
 
     await waitFor(() =>
       expect(shownNotices()).toEqual([
@@ -1427,7 +1424,7 @@ describe('a new file Cloud refuses because the workspace is out of storage for d
     expect(writeRequests()).toHaveLength(1);
     expect(model.startRenaming.mock.calls.map(([path]) => path)).toEqual([
       'notes/Untitled.md',
-      'notes/plan.md',
+      'notes/plan.py',
     ]);
     expect(screen.queryByRole('alertdialog')).toBeNull();
   });

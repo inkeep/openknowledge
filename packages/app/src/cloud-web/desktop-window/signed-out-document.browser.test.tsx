@@ -1,12 +1,13 @@
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { parseDeviceBrainId } from '@inkeep/openknowledge-core/names';
 import { act, cleanup, screen } from '@testing-library/react';
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { openPaneWindow } from '@/components/pane-window.test-helper';
 import { hasAccountSessionEnded } from '@/lib/brain-session-ended';
 import { queryClient } from '@/lib/data/query-client';
 import { sentFileChange } from '@/lib/keyed-file-change.test-helper';
+import { documentItem } from '@/test-utils/file-items.test-helper';
 import { brainDocumentSocket } from './brain-document-socket.test-helper';
 import {
   BRAIN_SERVER,
@@ -104,14 +105,18 @@ test("with nobody signed in, a window on this computer's brain connects to the b
 
 test("with nobody signed in, a window on this computer's brain can still create a file", async () => {
   const documents = ['note.md'];
+  const answer = Promise.withResolvers<void>();
+  onTestFinished(() => answer.resolve());
   await openPaneWindow({
     brainId: BRAIN_ID,
     documents,
     answerRequest(url, init) {
       if (!url.pathname.endsWith('/documents') || init.method !== 'POST') return undefined;
       const { path } = sentFileChange<{ path: string }>(init.body);
-      documents.push(path);
-      return Response.json({ documentPath: path, path });
+      return answer.promise.then(() => {
+        documents.push(path);
+        return Response.json({ document: documentItem(path) }, { status: 201 });
+      });
     },
   });
 
@@ -121,6 +126,12 @@ test("with nobody signed in, a window on this computer's brain can still create 
   await userEvent.click(newFile);
   await page.getByRole('textbox', { name: 'Rename Untitled.md' }).fill('Shopping');
   await userEvent.keyboard('{Enter}');
+  const creating = page.getByRole('button', { name: 'Creating Shopping', exact: true });
+  await expect.element(creating).toBeVisible();
+
+  answer.resolve();
+
+  await expect.element(creating).not.toBeInTheDocument();
   await expect
     .element(page.getByRole('treeitem', { name: 'Shopping.md', exact: true }))
     .toBeVisible();

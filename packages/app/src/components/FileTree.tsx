@@ -1,6 +1,7 @@
 import { isDocumentOverOpenByteLimit } from '@inkeep/openknowledge-core/constants/document-open';
 import { isTextDocumentName } from '@inkeep/openknowledge-core/constants/upload';
 import type { CloudSyncedItem } from '@inkeep/openknowledge-core/desktop-bridge';
+import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import type {
   HandoffOutcome,
   HandoffTarget,
@@ -286,9 +287,11 @@ import {
   cancelRenameFocusIntent,
   resolveExplicitRenameFocus,
 } from '@/editor/rename-focus-intent';
+import { useHeldPageCreate } from '@/editor/use-held-page-create';
 import { useConflicts } from '@/hooks/use-conflicts';
 import { useOfflineStatus } from '@/hooks/use-offline-status';
 import { currentRoute } from '@/lib/app-route';
+import { withdrawArrivalEditorFocus } from '@/lib/arrival-editor-focus';
 import { useDroppedUploadRows, useSettledAssetRows } from '@/lib/arriving-asset-links';
 import { useAssetUploadStatuses } from '@/lib/asset-upload-status';
 import {
@@ -299,7 +302,7 @@ import {
   useLocalFilesConfirmed,
 } from '@/lib/brain-capabilities';
 import { joinBrainPath } from '@/lib/brain-paths';
-import { getShownBrain } from '@/lib/brain-scope';
+import { getBrainScope, getShownBrain } from '@/lib/brain-scope';
 import { formatLocalizedFileSize } from '@/lib/byte-size';
 import { isCloudBrain } from '@/lib/cloud-connection-copy';
 import {
@@ -1268,6 +1271,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
   const { resolvedTheme } = useTheme();
   const pageList = usePageList();
   const { addPage, documentIndex, filePaths, pageMeta, pages } = pageList;
+  const heldPageCreate = useHeldPageCreate();
   const showHiddenFiles = useSettingValue('files.showHidden');
   const sidebarSort = {
     order: useSettingValue('files.sortOrder'),
@@ -1382,6 +1386,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
   const stillUploadingPathsRef = useRef(stillUploadingPaths);
   const withPendingRowsRef = useRef((entries: readonly FileEntry[]) => entries);
   const pendingCreatePathsRef = useRef(pendingCreatePaths);
+  const awaitingCreatePathsRef = useRef(pathsAwaitingCreate);
   const openTabsRef = useRef(openTabs);
   const pageMetaRef = useRef(pageMeta);
   const documentIndexRef = useRef(documentIndex);
@@ -1558,7 +1563,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
       !sameTreePath(pendingCreateRef.current.renamePath, treePath));
   const isPendingCreateTarget = (target: FileTreeTarget) =>
     target.kind !== 'asset' &&
-    pendingCreateTreePaths().some(
+    [...pendingCreateTreePaths(), ...awaitingCreatePathsRef.current.split('\n')].some(
       (treePath) =>
         treePath.endsWith('/') === (target.kind === 'folder') &&
         stripTrailingSlash(treePath) === target.path,
@@ -2205,6 +2210,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
     });
   };
   const requestDeleteRef = useRef(requestDelete);
+  const isPendingCreateTargetRef = useRef(isPendingCreateTarget);
 
   const isAssetTreePath = (treePath: string) => assetTreePathsRef.current.has(treePath);
   const isTextDocumentTreePath = (treePath: string) =>
@@ -3205,13 +3211,49 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
     return scope.signal.aborted ? null : sendPendingCreate(pending, treePath, scope);
   }
 
+  function recordCreatedItem(kind: PendingCreate['kind'], path: string) {
+    const createdTreePath = kind === 'file' ? path : folderPathToTreeDirectoryPath(path);
+    recordFileOp({
+      kind: 'create',
+      label: treePathDisplayName(createdTreePath),
+      place: { in: 'tree', items: [{ kind, path }] },
+    });
+  }
+
+  function openNewPageFirst(pending: PendingCreate, treePath: string): Promise<void> | null {
+    if (pending.kind !== 'file' || !isPagePath(treePath)) return null;
+    const documentPath = storedDocumentPath(treePath);
+    if (heldPageCreate.showHeldPage(documentPath)) return Promise.resolve();
+    if (busyPlaces.overlaps([treePath]) || trashesTouching([treePathPlace(treePath)]) !== null)
+      return null;
+    const pool = heldPageCreate.poolOpeningFirst();
+    if (pool === null) return null;
+    return heldPageCreate.openBeforeCreate(documentPath, pool, {
+      fileName: treeLeafName(treePath),
+      reserved: () => busyPlaces.snapshot().claimed,
+      retrying: (attempt) => {
+        void finishBeforeUndo(attempt);
+      },
+      showCreated: (createdPath) => {
+        listCreatedDocument(createdPath);
+        recordCreatedItem('file', createdPath);
+      },
+    });
+  }
+
   async function commitPendingCreate(pending: PendingCreate, treePath: string) {
     if (pendingCreateRef.current === pending) pendingCreateRef.current = null;
-    committingCreateRef.current = pending;
     pending.disposeListeners();
     pending.renamePath = treePath;
-    pending.row.moveTo(treePath);
     setError(null);
+    const openedFirst = openNewPageFirst(pending, treePath);
+    if (openedFirst !== null) {
+      pending.row.release();
+      await openedFirst;
+      return;
+    }
+    committingCreateRef.current = pending;
+    pending.row.moveTo(treePath);
     const claim = busyPlaces.claim([treePath]);
     const scope = takeBrainRequestScope();
     const outcome = await releaseWhenSettled(
@@ -3234,13 +3276,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
           showCreatedFolder(outcome.path);
         }
         pending.row.release();
-        const createdTreePath =
-          pending.kind === 'file' ? outcome.path : folderPathToTreeDirectoryPath(outcome.path);
-        recordFileOp({
-          kind: 'create',
-          label: treePathDisplayName(createdTreePath),
-          place: { in: 'tree', items: [{ kind: pending.kind, path: outcome.path }] },
-        });
+        recordCreatedItem(pending.kind, outcome.path);
         return;
       }
       case 'refused':
@@ -3849,6 +3885,11 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
   }
 
   function showCreatedDocument(path: string) {
+    listCreatedDocument(path);
+    navigateWithPulse({ kind: 'doc', documentPath: path });
+  }
+
+  function listCreatedDocument(path: string) {
     const docExt = pageExtensionOf(path);
     const newFileEntry: FileEntry = {
       kind: 'document',
@@ -3868,7 +3909,6 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
       return next;
     });
     emitDocumentsChanged(['files', 'backlinks', 'graph'], SIDEBAR_REFRESH_FOLLOWS_SERVER_SIGNAL);
-    navigateWithPulse({ kind: 'doc', documentPath: path });
   }
 
   function beginCreating(kind: 'file' | 'folder', parentDir: string) {
@@ -3892,6 +3932,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
     }
     if (busyPlaces.overlaps([placeholder.renamePath])) return;
     setError(null);
+    withdrawArrivalEditorFocus(getBrainScope().brainPath);
     nameCreatedItem(
       {
         kind,
@@ -3974,6 +4015,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
     documentsBeforeRemovalsRef.current = documentsBeforeRemovals;
     stillUploadingPathsRef.current = stillUploadingPaths;
     requestDeleteRef.current = requestDelete;
+    isPendingCreateTargetRef.current = isPendingCreateTarget;
     withPendingRowsRef.current = (entries) =>
       withPendingTreeCreates(
         withoutPendingTreeRemovals(
@@ -3989,6 +4031,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
         pendingTreeCreates,
       ).documents;
     pendingCreatePathsRef.current = pendingCreatePaths;
+    awaitingCreatePathsRef.current = pathsAwaitingCreate;
     rowDecorationIndexRef.current = rowDecorationIndex;
     openTabsRef.current = openTabs;
     pageMetaRef.current = pageMeta;
@@ -4165,7 +4208,8 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
           mirroredSelectionPathRef.current,
         );
         if (targets.length === 0) return;
-        if (rowActionsHeld(busyPlaces, targets.map(targetTreePath))) return;
+        const deletable = targets.filter((target) => !isPendingCreateTargetRef.current(target));
+        if (rowActionsHeld(busyPlaces, deletable.map(targetTreePath))) return;
         requestDeleteRef.current(targets);
         event.preventDefault();
         event.stopPropagation();

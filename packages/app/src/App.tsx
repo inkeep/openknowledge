@@ -99,6 +99,11 @@ import type { ProviderPool } from '@/editor/provider-pool';
 import type { ReadOnlyDocument } from '@/editor/read-only-document';
 import { getRenameFocusTarget } from '@/editor/rename-focus-intent';
 import { StaleTabReloadPrompt } from '@/editor/StaleTabReloadPrompt';
+import {
+  documentPathDir,
+  documentPathLeaf,
+  useHeldPageCreate,
+} from '@/editor/use-held-page-create';
 import { ConflictsProvider } from '@/hooks/use-conflicts';
 import { DocNoticesProvider } from '@/hooks/use-doc-notices';
 import { OfflineStatusProvider } from '@/hooks/use-offline-status';
@@ -117,11 +122,7 @@ import {
   subscribeRoute,
   useCurrentRoute,
 } from '@/lib/app-route';
-import {
-  moveArrivalEditorFocus,
-  nameArrivalPage,
-  requestArrivalEditorFocus,
-} from '@/lib/arrival-editor-focus';
+import { nameArrivalPage } from '@/lib/arrival-editor-focus';
 import {
   boardAssetOpensAsDocument,
   brainCapabilities,
@@ -129,19 +130,10 @@ import {
   useHasLocalFs,
   useWorkspacePaletteMode,
 } from '@/lib/brain-capabilities';
-import { brainOpenAllowsEditing } from '@/lib/brain-open-store';
 import { getBrainScope, getBrainScopeGeneration } from '@/lib/brain-scope';
 import { announceSearchOpen } from '@/lib/cloud-search-open';
 import { subscribeToCreateUntitledFile } from '@/lib/create-file-events';
-import {
-  createPageErrorMessage,
-  nextFreePagePath,
-  nextUntitledPagePath,
-  openCreatedPage,
-  registerCreatedPage,
-  showCreatePageError,
-  writeCreatedPageHash,
-} from '@/lib/create-page';
+import { nextFreePagePath, openCreatedPage, showCreatePageError } from '@/lib/create-page';
 import { createPageRequest } from '@/lib/create-page-request';
 import { machineSkillsHidden } from '@/lib/device-skills';
 import {
@@ -180,20 +172,11 @@ import { subscribeLocalMenuAction } from '@/lib/local-menu-action-bus';
 import { installMenuActionShortcuts } from '@/lib/menu-action-shortcuts';
 import { isExplicitInitialDocumentNavigation } from '@/lib/narrow-workspace-session';
 import { NEW_DOC_HASH, takeNewDocumentIntent } from '@/lib/new-doc-intent';
-import {
-  createKeyStillRemembered,
-  createNewPage,
-  NEW_PAGE_CREATE_ATTEMPT_MS,
-  type NewPageCreateHost,
-  type NewPageCreateKey,
-  waitToResendCreate,
-} from '@/lib/new-page-create';
+import { createKeyStillRemembered, type NewPageCreateKey } from '@/lib/new-page-create';
 import { isNoteWindow } from '@/lib/note-window-mode';
 import { isOverlayLayerOpen } from '@/lib/overlay-layers';
-import { notePageCreateRefused, notePageCreateSettled } from '@/lib/page-create-refusals';
 import { presentedPendingBrain } from '@/lib/pending-brain-presentation';
 import { mark, ProfilerBoundary } from '@/lib/perf';
-import { takeBrainRequestScope } from '@/lib/public-api-client';
 import { revealEditor } from '@/lib/reveal-editor';
 import { SingleFileModeProvider, useSingleFileMode } from '@/lib/single-file-mode';
 import { revealSyncedItem, useSyncedFolderActive } from '@/lib/synced-folder';
@@ -208,7 +191,6 @@ import { useServerKeepalive } from '@/lib/use-server-keepalive';
 import { cn } from '@/lib/utils';
 import { useReportEditorMenuPresence } from '@/lib/view-menu-state-store';
 import { consumeWorkspaceHashWrite } from '@/lib/workspace-hash-writes';
-import { storageLimitRefusing } from '@/lib/workspace-storage-refusal';
 import { AgentFollowHost } from '@/presence/AgentFollowHost';
 import { HiddenFilesMenuState } from '@/settings/root/HiddenFilesMenuState';
 import { useSettingValue } from '@/settings/root/use-setting';
@@ -967,23 +949,15 @@ function HomeAskArrivalHandler() {
   return null;
 }
 
-function documentPathDir(documentPath: string): string {
-  const slash = documentPath.lastIndexOf('/');
-  return slash < 0 ? '' : documentPath.slice(0, slash);
-}
-
 function NewItemShortcutHandler() {
-  const { activeTarget, panes, focusPane, providerPool, remapTabIds } = useDocumentContext();
+  const { activeTarget, panes, focusPane, providerPool } = useDocumentContext();
   const { pages, addPage, loading: pagesLoading } = usePageList();
   const [dialogOpen, setDialogOpen] = useState(false);
   const [dialogName, setDialogName] = useState<string | undefined>();
   const initialDir = createDirForNavigationTarget(activeTarget);
   const createInFlightRef = useRef(false);
   const newDocIntentConsumedRef = useRef(false);
-  const pagesRef = useRef(pages);
-  useEffect(() => {
-    pagesRef.current = pages;
-  }, [pages]);
+  const { takenNames, poolOpeningFirst, driveHeldCreate, openBeforeCreate } = useHeldPageCreate();
 
   const createAfterAnswer = (
     dir: string,
@@ -1030,130 +1004,21 @@ function NewItemShortcutHandler() {
       });
   };
 
-  const takenNames = (pool: ProviderPool, tried: ReadonlySet<string> = new Set()) =>
-    new Set([
-      ...pagesRef.current,
-      ...pool.openPaths(),
-      ...pool.documentPathsAwaitingCreate(),
-      ...tried,
-    ]);
-
-  const driveHeldCreate = (
-    documentPath: DocumentPath,
-    pool: ProviderPool,
-    createKey: NewPageCreateKey,
-    fileName?: string,
-  ) => {
-    const brainPath = getBrainScope().brainPath;
-    const dir = documentPathDir(documentPath);
-    const holdRow = (name: string) => holdPendingTreeCreate('file', name, { awaitingCreate: true });
-    let row = holdRow(documentPath);
-    const moveHeldPage = (
-      fromDocumentPath: DocumentPath,
-      toDocumentPath: DocumentPath,
-    ): boolean => {
-      const moved = pool.moveAwaitingCreate(fromDocumentPath, toDocumentPath, (fromShown) => {
-        moveArrivalEditorFocus(brainPath, fromDocumentPath, toDocumentPath, fromShown);
-        notePageCreatedHere(toDocumentPath);
-        remapTabIds(
-          (tabId) => (tabId === docTabId(fromDocumentPath) ? docTabId(toDocumentPath) : tabId),
-          {
-            routeWrite: 'replace-or-keep',
-          },
-        );
-      });
-      if (!moved) return false;
-      notePageCreateSettled(fromDocumentPath);
-      row.moveTo(toDocumentPath);
-      return true;
-    };
-    const poolDisposed = new AbortController();
-    pool.addDisposeListener(() => {
-      poolDisposed.abort();
-      row.release();
-    });
-    const refuseHeld: NewPageCreateHost['refused'] = (refusedPath, error, retry) => {
-      console.warn('[NewItemShortcutHandler] could not confirm a new page', {
-        documentPath: refusedPath,
-        status: error.kind === 'http' ? error.status : null,
-        title: error.kind === 'http' ? (error.title ?? null) : null,
-      });
-      row.release();
-      if (retry === undefined) {
-        pool.noteCreateRefused(refusedPath, {
-          committed: error.kind === 'unconfirmed' && error.committed === true,
-        });
-        showCreatePageError(error);
-        return;
-      }
-      if (error.kind === 'http' && (error.brainOpenFailed === true || error.outOfStorage === true))
-        showCreatePageError(error);
-      if (pool.noteCreateRefused(refusedPath) === 'abandoned') return;
-      notePageCreateRefused(
-        refusedPath,
-        () => {
-          if (!pool.beginCreateRetry(refusedPath)) return Promise.resolve(false);
-          row = holdRow(refusedPath);
-          return retry();
-        },
-        createPageErrorMessage(error),
-        'window',
-      );
-    };
-    const requestScope = takeBrainRequestScope();
-    const signal = AbortSignal.any([requestScope.signal, poolDisposed.signal]);
-    const host: NewPageCreateHost = {
-      signal,
-      send: async (name, key, recovering) => {
-        await pool.noteCreateKey(name, key);
-        if (signal.aborted) return { ok: false, error: { kind: 'network', notSent: true } };
-        return createPageRequest({ path: name }, requestScope, {
-          callerManagedKey: key,
-          recovering,
-          signal: AbortSignal.timeout(NEW_PAGE_CREATE_ATTEMPT_MS),
-        });
-      },
-      freeName: (tried) => nextFreePagePath(dir, takenNames(pool, tried), fileName),
-      rename: moveHeldPage,
-      created: (sentPath, createdPath, documentId) => {
-        if (createdPath !== sentPath && !moveHeldPage(sentPath, createdPath)) return false;
-        notePageCreateSettled(createdPath);
-        pool.releaseCreated(createdPath, documentId);
-        registerCreatedPage(createdPath, addPage);
-        void releaseAfterFolderReread(row, createdPath);
-        return true;
-      },
-      refused: refuseHeld,
-      waitToResend: waitToResendCreate,
-    };
-    void createNewPage(documentPath, host, createKey).catch((err: unknown) =>
-      console.warn('[NewItemShortcutHandler] create failed:', err),
-    );
-  };
-
-  const openBeforeCreate = (dir: string, pool: ProviderPool, fileName: string | undefined) => {
-    const brainPath = getBrainScope().brainPath;
-    const documentPath = nextFreePagePath(dir, takenNames(pool), fileName);
-    if (!pool.holdUntilCreated(documentPath)) return;
-    const generation = getBrainScopeGeneration();
-    notePageCreatedHere(documentPath);
-    requestArrivalEditorFocus(brainPath, documentPath);
-    if (!writeCreatedPageHash(documentPath, generation)) {
-      pool.releaseCreated(documentPath);
-      return;
-    }
-    driveHeldCreate(documentPath, pool, { kind: 'new' }, fileName);
-  };
-
   const resumeHeldCreate = useEffectEvent(
     (documentPath: DocumentPath, pool: ProviderPool, createKey: NewPageCreateKey) => {
       notePageCreatedHere(documentPath);
-      driveHeldCreate(documentPath, pool, createKey);
+      void driveHeldCreate(documentPath, pool, createKey, {
+        fileName: documentPathLeaf(documentPath),
+      });
     },
   );
 
   const freeNameBeside = useEffectEvent((documentPath: string, pool: ProviderPool) =>
-    nextUntitledPagePath(documentPathDir(documentPath), takenNames(pool, new Set([documentPath]))),
+    nextFreePagePath(
+      documentPathDir(documentPath),
+      takenNames(pool, new Set([documentPath])),
+      documentPathLeaf(documentPath),
+    ),
   );
 
   useEffect(() => {
@@ -1170,14 +1035,12 @@ function NewItemShortcutHandler() {
     const pane = paneId === undefined ? undefined : panes.find((each) => each.id === paneId);
     if (pane !== undefined) focusPane(pane.id);
     const dir = pane === undefined ? initialDir : createDirForNavigationTarget(pane.activeTarget);
-    if (
-      !providerPool ||
-      presentedPendingBrain() !== null ||
-      !brainOpenAllowsEditing() ||
-      storageLimitRefusing('createDocuments') !== null
-    )
+    const pool = poolOpeningFirst();
+    if (pool === null) {
       createAfterAnswer(dir, pane, fileName);
-    else openBeforeCreate(dir, providerPool, fileName);
+      return;
+    }
+    void openBeforeCreate(nextFreePagePath(dir, takenNames(pool), fileName), pool, { fileName });
   });
 
   useEffect(() => {

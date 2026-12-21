@@ -139,7 +139,27 @@ function defaultName(base: string, index: number) {
   return index === 0 ? base : `${base} ${index + 1}`;
 }
 
-async function commitDefaultFileCreate(page: Page, documentPath: string): Promise<void> {
+function awaitingCreate(page: Page, documentPath: string): Promise<boolean | null> {
+  return page.evaluate(
+    (path) => window.__providerPool?.documentPathsAwaitingCreate().includes(path) ?? null,
+    documentPath,
+  );
+}
+
+async function expectPageCreateConfirmed(
+  page: Page,
+  contentDir: string,
+  documentPath: string,
+): Promise<void> {
+  await expect.poll(() => existsSync(join(contentDir, documentPath))).toBe(true);
+  await expect.poll(() => awaitingCreate(page, documentPath)).toBe(false);
+}
+
+async function commitDefaultFileCreate(
+  page: Page,
+  contentDir: string,
+  documentPath: string,
+): Promise<void> {
   await page.getByRole('button', { name: 'New file', exact: true }).click();
   const input = page.getByRole('textbox', {
     name: new RegExp(`rename ${documentPath}\\.md`, 'i'),
@@ -161,6 +181,7 @@ async function commitDefaultFileCreate(page: Page, documentPath: string): Promis
   await expect(page.getByRole('button', { name: `${documentPath}.md`, exact: true })).toBeVisible({
     timeout: 10_000,
   });
+  await expectPageCreateConfirmed(page, contentDir, `${documentPath}.md`);
 }
 
 async function commitDefaultFolderCreate(page: Page, folderName: string): Promise<void> {
@@ -193,51 +214,91 @@ async function gotoRootAndAwaitSidebar(page: Page): Promise<void> {
   ).toBeVisible({ timeout: 15_000 });
 }
 
-for (const kind of ['file', 'folder'] as const) {
-  test(`malformed ${kind} success adds no guessed sidebar entry`, async ({ page, api }) => {
-    const seed = `creation-response-${randomUUID()}`;
-    await api.createPage(`${seed}.md`);
-    await page.goto(`/#/${seed}.md`);
-    const sidebar = page.locator('[data-slot="sidebar-container"]');
-    await expect(sidebar.getByRole('treeitem').first()).toBeVisible();
-    const initialUrl = page.url();
-    let creations = 0;
-    let createdPath = '';
-    await routeBrainMutation(
-      page,
-      kind === 'file' ? 'create-page' : 'create-folder',
-      async (route) => {
-        creations++;
-        createdPath = CreatePageRequestSchema.parse(route.request().postDataJSON()).path;
-        await route.fulfill({ status: 200, json: {} });
-      },
-    );
-
-    await page
-      .getByRole('button', { name: kind === 'file' ? 'New file' : 'New folder', exact: true })
-      .click();
-    const nameField = page.getByRole('textbox', {
-      name: kind === 'file' ? /rename Untitled\.md/i : /rename New Folder/i,
-    });
-    await expect(nameField).toBeVisible();
-    expect(creations).toBe(0);
-    await nameField.press('Enter');
-
-    const warning = page.locator('[data-slot="toast-viewport"] [data-slot="notice-card"]', {
-      hasText: `Your ${kind === 'file' ? 'page' : 'folder'} may already be created. Check Files before trying again.`,
-    });
-    await expect(warning).toBeVisible();
-    await expect(warning.getByRole('button', { name: 'Close toast' })).toBeVisible();
-    await expect(
-      sidebarItemByPath(page, kind === 'folder' ? `${createdPath}/` : createdPath),
-    ).toHaveCount(0);
-    await expect(page.getByRole('textbox', { name: /rename/i })).toHaveCount(0);
-    expect(page.url()).toBe(initialUrl);
-    expect(creations).toBe(1);
-    await warning.getByRole('button', { name: 'Close toast' }).click();
-    await expect(warning).toHaveCount(0);
+test('malformed folder success adds no guessed sidebar entry', async ({ page, api }) => {
+  const seed = `creation-response-${randomUUID()}`;
+  await api.createPage(`${seed}.md`);
+  await page.goto(`/#/${seed}.md`);
+  const sidebar = page.locator('[data-slot="sidebar-container"]');
+  await expect(sidebar.getByRole('treeitem').first()).toBeVisible();
+  const initialUrl = page.url();
+  let creations = 0;
+  let createdPath = '';
+  await routeBrainMutation(page, 'create-folder', async (route) => {
+    creations++;
+    createdPath = CreatePageRequestSchema.parse(route.request().postDataJSON()).path;
+    await route.fulfill({ status: 200, json: {} });
   });
-}
+
+  await page.getByRole('button', { name: 'New folder', exact: true }).click();
+  const nameField = page.getByRole('textbox', {
+    name: /rename New Folder/i,
+  });
+  await expect(nameField).toBeVisible();
+  expect(creations).toBe(0);
+  await nameField.press('Enter');
+
+  const warning = page.locator('[data-slot="toast-viewport"] [data-slot="notice-card"]', {
+    hasText: 'Your folder may already be created. Check Files before trying again.',
+  });
+  await expect(warning).toBeVisible();
+  await expect(warning.getByRole('button', { name: 'Close toast' })).toBeVisible();
+  await expect(sidebarItemByPath(page, `${createdPath}/`)).toHaveCount(0);
+  await expect(page.getByRole('textbox', { name: /rename/i })).toHaveCount(0);
+  expect(page.url()).toBe(initialUrl);
+  expect(creations).toBe(1);
+  await warning.getByRole('button', { name: 'Close toast' }).click();
+  await expect(warning).toHaveCount(0);
+});
+
+test('uncertain sidebar page creation keeps the new page open and sends the create again without a warning', async ({
+  page,
+  api,
+  workerServer,
+}) => {
+  const seed = `creation-sidebar-${randomUUID()}`;
+  const created = `${seed}-new.md`;
+  await api.createPage(`${seed}.md`);
+  let creations = 0;
+  const pendingSeen = Promise.withResolvers<void>();
+  await routeBrainMutation(page, 'create-page', async (route) => {
+    creations++;
+    if (creations === 1) return route.fulfill({ status: 200, json: {} });
+    await pendingSeen.promise;
+    return route.fallback();
+  });
+  await page.goto(`/#/${seed}.md`);
+  await expect(
+    page.locator('[data-slot="sidebar-container"]').getByRole('treeitem').first(),
+  ).toBeVisible();
+
+  await page.getByRole('button', { name: 'New file', exact: true }).click();
+  const nameField = page.getByRole('textbox', { name: /rename Untitled\.md/i });
+  await expect(nameField).toBeVisible();
+  await nameField.fill(`${seed}-new`);
+  await nameField.press('Enter');
+
+  await expect(page).toHaveURL(new RegExp(`#/${created}$`));
+  await withCleanup(async () => {
+    await expect.poll(() => awaitingCreate(page, created)).toBe(true);
+    pendingSeen.resolve();
+    await expect.poll(() => awaitingCreate(page, created), { timeout: 15_000 }).toBe(false);
+    expect(creations).toBe(2);
+    expect(existsSync(join(workerServer.contentDir, created))).toBe(true);
+    await expect(page.getByRole('textbox', { name: /rename/i })).toHaveCount(0);
+    await expect(
+      page.locator('[data-slot="toast-viewport"] [data-slot="notice-card"]', {
+        hasText: 'Your page may already be created',
+      }),
+    ).toHaveCount(0);
+    await expect(sidebarTreeItem(page, created)).toBeVisible();
+    await expect(page).toHaveURL(new RegExp(`#/${created}$`));
+  }, [
+    () => {
+      pendingSeen.resolve();
+      return deleteBrainPath(workerServer.baseURL, 'file', created);
+    },
+  ]);
+});
 
 test('uncertain shortcut creation keeps the new page open and sends the create again without a warning', async ({
   page,
@@ -511,7 +572,7 @@ test.describe('FileTree sidebar create', () => {
       await gotoRootAndAwaitSidebar(page);
 
       for (const documentPath of fileNames) {
-        await commitDefaultFileCreate(page, documentPath);
+        await commitDefaultFileCreate(page, workerServer.contentDir, documentPath);
       }
 
       for (const folderName of folderNames) {
@@ -649,6 +710,7 @@ test.describe('FileTree sidebar create', () => {
         ).toBeVisible({
           timeout: 10_000,
         });
+        await expectPageCreateConfirmed(page, workerServer.contentDir, `${documentPath}.md`);
       }
 
       await page.getByRole('button', { name: 'New folder', exact: true }).click();
@@ -755,7 +817,7 @@ test.describe('FileTree sidebar create', () => {
 
       expect(existsSync(join(workerServer.contentDir, name))).toBe(true);
       expect(statSync(join(workerServer.contentDir, name)).isDirectory()).toBe(true);
-      expect(existsSync(join(workerServer.contentDir, `${name}.md`))).toBe(true);
+      await expect.poll(() => existsSync(join(workerServer.contentDir, `${name}.md`))).toBe(true);
     } finally {
       await deletePathIfExists(workerServer.baseURL, 'file', `${name}.md`);
       await deletePathIfExists(workerServer.baseURL, 'folder', name);
@@ -796,6 +858,7 @@ test.describe('FileTree sidebar create', () => {
       await expect(page.getByRole('button', { name: 'New Folder.md', exact: true })).toHaveCount(0);
 
       await createFileViaSidebar(page, witness);
+      await expectPageCreateConfirmed(page, workerServer.contentDir, `${witness}.md`);
       expect(createdPaths).toEqual([`${witness}.md`]);
       expect(existsSync(join(workerServer.contentDir, 'Untitled.md'))).toBe(false);
       expect(existsSync(join(workerServer.contentDir, 'New Folder'))).toBe(false);
@@ -841,7 +904,7 @@ test.describe('FileTree sidebar create', () => {
 
       await expect(sidebarTreeItem(page, 'Untitled.md')).toBeVisible({ timeout: 10_000 });
       await expect(page).toHaveURL(/#\/Untitled\.md$/);
-      expect(existsSync(join(workerServer.contentDir, 'Untitled.md'))).toBe(true);
+      await expectPageCreateConfirmed(page, workerServer.contentDir, 'Untitled.md');
       await expectDocumentLoads(workerServer.baseURL, 'Untitled.md');
 
       await page.getByRole('button', { name: 'New folder', exact: true }).click();

@@ -23,7 +23,7 @@ import type { SettingsApiFake } from '@/lib/data/settings-api.test-helper';
 import { presentPendingBrain } from '@/lib/pending-brain-presentation';
 import { setBrainRuntime } from '@/lib/runtime-profile';
 import { toast } from '@/lib/toast';
-import { brainApiRoute } from '@/test-utils/brain-api-fetch.test-helper';
+import { brainApiRoute, publicApiError } from '@/test-utils/brain-api-fetch.test-helper';
 import { documentItem } from '@/test-utils/file-items.test-helper';
 import { renderWithI18n } from '../tests/foundation/render-with-i18n.test-helper';
 
@@ -304,9 +304,12 @@ function heldPageState(text: string): Uint8Array {
   return state;
 }
 
-async function keepCopyOfCrashedWindow(resume: RecoveredEdit['resume']): Promise<void> {
+async function keepCopyOfCrashedWindow(
+  resume: RecoveredEdit['resume'],
+  documentPath: string = HELD_PAGE,
+): Promise<void> {
   await saveRecoveredEdit(RECOVERY_SCOPE, {
-    documentPath: HELD_PAGE,
+    documentPath,
     branch: '_unknown_',
     markdown: `${KEPT_TEXT}\n`,
     reason: 'page-not-created',
@@ -394,6 +397,28 @@ describe('a new page a window was still creating when it crashed', () => {
     expect(visibleEditorTexts()).toContain(KEPT_TEXT);
     expect(creates).toHaveLength(1);
     expectNoRecoveryOffer();
+  });
+
+  test('a page named in Files keeps its name as the stem when the name is taken after the crash', async () => {
+    const named = 'notes/Ideas.md';
+    window.history.replaceState(null, '', `${window.location.pathname}#/${named}`);
+    await keepCopyOfCrashedWindow(
+      { create: 'sending', idempotencyKey: null, keyFirstSentAt: null },
+      named,
+    );
+
+    await renderApp();
+
+    await waitFor(() => expect(creates).toHaveLength(1), { timeout: 10_000 });
+    const first = await heldCreate(0);
+    expect(first.path).toBe(named);
+    first.answer(
+      publicApiError(409, 'CONFLICT', 'File already exists.', { reason: 'already_exists' }),
+    );
+
+    await waitFor(() => expect(creates).toHaveLength(2), { timeout: 10_000 });
+    expect((await heldCreate(1)).path).toBe('notes/Ideas-2.md');
+    await waitFor(() => expect(window.location.hash).toBe('#/notes/Ideas-2.md'));
   });
 
   test('offers the draft for recovery once the original key has expired', async () => {

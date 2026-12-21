@@ -181,7 +181,13 @@ Keep each name within 255 UTF-8 bytes. Avoid a final dot, control characters, Wi
 
 #### If a new page hasn't saved yet
 
-You can start typing when an untitled tab opens. OpenKnowledge saves a draft on this device while it creates the page. Closing the tab doesn't cancel creation. After a crash, you can lose the last moment of typing.
+A new page usually opens as soon as you create it, whether from `Cmd+N`, a new tab or a name you enter with **New file** in **Files**, and you can start typing right away. OpenKnowledge saves a draft on this device while it creates the page. Closing the tab doesn't cancel creation. After a crash, you can lose the last moment of typing.
+
+A new page opens only after the server has created it while the brain is still being set up, while you can't edit it, while the workspace is out of storage, or, for a name entered in **Files**, while an earlier move or trash of that name is still in progress.
+
+If another page already has the name, the open page moves to the next free name, such as `Ideas-2.md`. If an earlier attempt may already have created the page, OpenKnowledge stops and shows **Couldn't create** instead, so check **Files** before choosing **Try again**. If the page can't be created, it leaves **Files** but its tab stays open with your text. Naming a page that's waiting for **Try again** opens that page instead of creating a second one.
+
+A new folder or text document shows its row in **Files** while it's being created, and opens once the server has created it.
 
 Check the [sync status dot](./cloud-brains.mdx#sync-status) if the page doesn't appear.
 
