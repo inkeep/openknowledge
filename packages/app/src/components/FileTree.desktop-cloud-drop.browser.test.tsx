@@ -37,6 +37,7 @@ import {
 } from '@/editor/image-upload/cloud-lifecycle.test-helper';
 import {
   dismissUploadsStoppedOnLeave,
+  hasPendingCloudUploads,
   useUploadsStoppedOnLeave,
 } from '@/editor/image-upload/cloud-upload-queue';
 import { dynamicActivate } from '@/lib/activate-locale';
@@ -79,6 +80,7 @@ import { enterListedBrain } from '@/lib/shown-brain-listing.test-helper';
 import { _resetSyncedFolder } from '@/lib/synced-folder';
 import { toast } from '@/lib/toast';
 import { __resetUploadLimitsForTests, setUploadLimits } from '@/lib/upload-limits-store';
+import { documentItem } from '@/test-utils/file-items.test-helper';
 import { renderWithPersonalSettings } from '@/test-utils/personal-settings.test-helper';
 import {
   fileDeletedAnswer,
@@ -626,6 +628,7 @@ beforeEach(() => {
   _resetCloudFolderState();
   _resetAssetUploadStatus();
   _resetLocalRender();
+  dismissUploadsStoppedOnLeave();
   model.items.clear();
   model.listeners.clear();
   __resetFileOpsCapabilityStoreForTests();
@@ -1657,6 +1660,39 @@ describe('FileTree external file drop in a Desktop window showing a Cloud brain'
     expect(windowUploadRequests()).toEqual([]);
   });
 
+  test('without a bound folder, one drop of a page and a file shows one success notice that counts both', async () => {
+    openDesktopCloudWindow({ bound: false });
+    const cloud = issued(window.okDesktop?.cloud);
+    const writeAsset = cloud.writeAsset;
+    vi.spyOn(cloud, 'writeAsset').mockImplementation(async (file, target) => {
+      if (file.name.endsWith('.md')) return { ok: false, reason: 'not-bound' };
+      return writeAsset(file, target);
+    });
+    const imported: string[] = [];
+    endpoint.answerCloud('brains.files.import', async (request) => {
+      const body = (await request.json()) as { path: string };
+      imported.push(body.path);
+      return Response.json(documentItem(body.path, { brainId: BRAIN_ID, size: 7 }), {
+        status: 201,
+      });
+    });
+    const dropZone = await renderEmptyTree();
+    await folderStateReadAs(false);
+
+    drop(dropZone, [
+      new File(['# Plan\n'], 'plan.md', { type: 'text/markdown' }),
+      photoFile('photo.png'),
+    ]);
+
+    await waitFor(() =>
+      expect(shownNotices().filter((shown) => shown.type === 'success')).not.toEqual([]),
+    );
+    expect(imported).toEqual(['plan.md']);
+    expect(shownNotices().filter((shown) => shown.type === 'success')).toEqual([
+      { type: 'success', title: 'Added 2 files', description: 'Brain root' },
+    ]);
+  });
+
   test('without a bound folder, a write call refused because the account is signed out says so and uploads nothing from the window', async () => {
     const host = openDesktopCloudWindow({ bound: false });
     host.answer({ ok: false, reason: 'staging-unavailable' });
@@ -1727,6 +1763,57 @@ describe('FileTree external file drop in a Desktop window showing a Cloud brain'
       { type: 'success', title: 'Added one file to Knowledge', description: 'Brain root' },
     ]);
     expect(stopped.result.current).toBe(true);
+  });
+
+  test('without a bound folder, a page uploaded before another brain opens is reported under the first brain once the drop settles', async () => {
+    openDesktopCloudWindow({ bound: false });
+    const cloud = issued(window.okDesktop?.cloud);
+    const reply = Promise.withResolvers<void>();
+    releaseAtTeardown(() => reply.resolve());
+    vi.spyOn(cloud, 'writeAsset').mockImplementation(async (file) => {
+      if (file.name !== 'plan.md') await reply.promise;
+      return { ok: false, reason: 'not-bound' };
+    });
+    const imported: string[] = [];
+    endpoint.answerCloud('brains.files.import', async (request) => {
+      const body = (await request.json()) as { path: string };
+      imported.push(body.path);
+      return Response.json(documentItem(body.path, { brainId: BRAIN_ID, size: 7 }), {
+        status: 201,
+      });
+    });
+    const dropZone = await renderEmptyTree();
+    await folderStateReadAs(false);
+
+    drop(dropZone, [
+      new File(['# Plan\n'], 'plan.md', { type: 'text/markdown' }),
+      new File(['# Notes\n'], 'notes.md', { type: 'text/markdown' }),
+    ]);
+    await waitFor(() => expect(imported).toEqual(['plan.md']));
+    await waitFor(() => expect(hasPendingCloudUploads()).toBe(false));
+    expect(shownNotices()).toEqual([]);
+
+    const previous = getShownBrain();
+    if (previous?.kind !== 'cloud') expect.unreachable('the drop started in a Cloud brain');
+    onTestFinished(() => dismissUploadsStoppedOnLeave());
+    switchBrainScope({ brainPath: null });
+    enterBrain({
+      brain: {
+        ...previous.brain,
+        brainId: issued(parseCloudBrainId('0195ca00-0000-7000-8000-0000000000d2')),
+      },
+      name: 'Binder',
+    });
+    setBrowserBrainEntryAccess({ canEdit: true, canComment: true });
+    expect(getShownBrain()).toMatchObject({ kind: 'cloud', name: 'Binder' });
+    reply.resolve();
+
+    await waitFor(() =>
+      expect(shownNotices().filter((shown) => shown.type === 'success')).not.toEqual([]),
+    );
+    expect(shownNotices()).toEqual([
+      { type: 'success', title: 'Uploaded one file to Knowledge', description: 'Brain root' },
+    ]);
   });
 
   test('without a bound folder, a file refused for storage while a page awaits Desktop shows no storage notice once another brain opens, lists it in a failed-files notice that stays until closed, and the stopped page says uploads stopped', async () => {

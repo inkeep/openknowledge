@@ -3871,17 +3871,17 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
     },
   ) {
     const { uploadedCount, addedCount, uploadedTo } = report;
-    if (uploadedCount + addedCount === 0) return;
+    const fileCount = uploadedCount + addedCount;
+    if (fileCount === 0) return;
     emitDocumentsChanged(['files', 'backlinks', 'graph'], SIDEBAR_REFRESH_FOLLOWS_SERVER_SIGNAL);
-    const description = parentDir ? renderFilePath(parentDir) : <Trans>Brain root</Trans>;
-    if (uploadedCount > 0)
-      toast.show({
-        title: uploadedFilesTitle(uploadedCount, uploadedTo),
-        tone: 'success',
-        description,
-      });
-    if (addedCount > 0)
-      toast.show({ title: addedFilesTitle(addedCount, uploadedTo), tone: 'success', description });
+    toast.show({
+      title:
+        addedCount > 0
+          ? addedFilesTitle(fileCount, uploadedTo)
+          : uploadedFilesTitle(fileCount, uploadedTo),
+      tone: 'success',
+      description: parentDir ? renderFilePath(parentDir) : <Trans>Brain root</Trans>,
+    });
   }
 
   function showCreatedDocument(path: string) {
