@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { type BigIntStats, constants } from 'node:fs';
+import type { BigIntStats } from 'node:fs';
 import { type FileHandle, lstat, open, readlink, realpath, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, isAbsolute, join, parse, relative, resolve, sep } from 'node:path';
@@ -7,11 +7,7 @@ import {
   isStorableAssetName,
   resolveUploadPlacement,
 } from '@inkeep/openknowledge-core/asset-naming';
-import {
-  ASSET_CLASS_PROBE_BYTES,
-  cloudAssetClassFor,
-  cloudUploadContentType,
-} from '@inkeep/openknowledge-core/asset-type';
+import { cloudAssetClassFor, cloudUploadContentType } from '@inkeep/openknowledge-core/asset-type';
 import { cloudClientOutdatedSentence } from '@inkeep/openknowledge-core/cloud-constants';
 import {
   type AgentUploadFolders,
@@ -106,6 +102,7 @@ import {
   type UploadSleep,
   uploadIdempotencyKey,
 } from './upload-part-digests.ts';
+import { readHead, readWhole, sameFile, UPLOAD_READ_FLAGS } from './upload-source.ts';
 
 const CLOUD = DESKTOP_PRODUCTS.cloud.productName;
 const otherDoors = () =>
@@ -117,9 +114,6 @@ const NOT_STARTED: { readonly error: ToolError } = {
     retryable: true,
   },
 };
-const O_NOFOLLOW_ANY = 0x20000000;
-const NO_FOLLOW = process.platform === 'darwin' ? O_NOFOLLOW_ANY : (constants.O_NOFOLLOW ?? 0);
-const READ_FLAGS = constants.O_RDONLY | NO_FOLLOW | (constants.O_NONBLOCK ?? 0);
 const MOVED_AWAY: ReadonlySet<string> = new Set(['ENOENT', 'ELOOP']);
 const LINK_HOPS = 32;
 const IMPORT_TIMEOUT_MS = 5 * 60_000;
@@ -378,10 +372,6 @@ function fileChanged(requested: string): CallToolResult {
   );
 }
 
-function sameFile(a: BigIntStats, b: BigIntStats): boolean {
-  return a.dev === b.dev && a.ino === b.ino;
-}
-
 async function rootDrift(root: FolderRoot): Promise<Resolved | undefined> {
   try {
     return sameFile(await stat(root.real, { bigint: true }), root.approved) ? undefined : CHANGED;
@@ -532,23 +522,6 @@ async function locate(fence: LocalUploadFence, brainUrl: string, path: string): 
     stats: resolved.stats,
     recheck: () => resolveReal(requested),
   };
-}
-
-async function readHead(handle: FileHandle): Promise<Uint8Array> {
-  const head = new Uint8Array(ASSET_CLASS_PROBE_BYTES);
-  const { bytesRead } = await handle.read(head, 0, head.byteLength, 0);
-  return head.subarray(0, bytesRead);
-}
-
-async function readWhole(handle: FileHandle, size: number): Promise<Uint8Array | undefined> {
-  const bytes = new Uint8Array(size);
-  for (let offset = 0; offset < size; ) {
-    const { bytesRead } = await handle.read(bytes, offset, size - offset, offset);
-    if (bytesRead === 0) return undefined;
-    offset += bytesRead;
-  }
-  const { bytesRead } = await handle.read(new Uint8Array(1), 0, 1, size);
-  return bytesRead === 0 ? bytes : undefined;
 }
 
 function cloudUnavailable(
@@ -1188,7 +1161,7 @@ export function createLocalUploads(options: {
     token: string,
     args: LocalUploadArgs,
     name: string,
-    bytes: Uint8Array,
+    bytes: Buffer,
     located: ReadFile,
   ): Promise<CallToolResult> => {
     if (!isStorableAssetName(name))
@@ -1226,7 +1199,7 @@ export function createLocalUploads(options: {
       const imported = await api.brains.files.import({
         brainId,
         path,
-        base64: Buffer.from(bytes).toString('base64'),
+        base64: bytes.toString('base64'),
         idempotencyKey: randomUUID(),
         ...(args.summary === undefined ? {} : { summary: args.summary }),
       });
@@ -1314,7 +1287,7 @@ export function createLocalUploads(options: {
       );
     let handle: FileHandle;
     try {
-      handle = await open(located.real, READ_FLAGS);
+      handle = await open(located.real, UPLOAD_READ_FLAGS);
     } catch (error) {
       const code = errnoCodeOrUnknown(error);
       return MOVED_AWAY.has(code)

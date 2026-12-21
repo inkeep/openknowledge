@@ -1,9 +1,12 @@
 import {
   foldName,
   foldNameAsResolved,
+  OK_USER_HOME_CREDENTIAL_FILES,
+  RETIRED_CONFIG_DIR,
   shortNamePattern,
   withoutStream,
 } from './constants/openknowledge-dir.ts';
+import { internalHomeId, PROTECTED_DESKTOP_PRODUCTS } from './constants/product.ts';
 
 export const SECRET_FILE_HEAD_BYTES = 4;
 
@@ -163,8 +166,38 @@ export function isSecretStoredFileOrAlias(relativePath: string, zipContainer: bo
   return isSecretPathOrAlias(relativePath, zipContainer ? () => ZIP_LOCAL_FILE_HEAD : undefined);
 }
 
+const EARLIER_VERSION_HOME_NAMES = ['', '-beta', '-dev', '-cloud'].map(
+  (suffix) => `${RETIRED_CONFIG_DIR}${suffix}`,
+);
+
+const PRODUCT_HOME_NAMES = new Set(
+  [
+    ...PROTECTED_DESKTOP_PRODUCTS.flatMap(({ userHomeDirName, retiredUserHomeDirNames }) => [
+      userHomeDirName,
+      ...retiredUserHomeDirNames,
+    ]),
+    ...EARLIER_VERSION_HOME_NAMES,
+  ].map(foldName),
+);
+const PRODUCT_HOME_SHORT_NAME = shortNamePattern(PRODUCT_HOME_NAMES);
+const HOME_CREDENTIAL_FILES = new Set(OK_USER_HOME_CREDENTIAL_FILES.map(foldName));
+
+function isHomeCredential(path: string): boolean {
+  const segments = path.split('/');
+  const parent = segments.at(-2);
+  if (parent === undefined || !HOME_CREDENTIAL_FILES.has(foldNameAsResolved(segments.at(-1) ?? '')))
+    return false;
+  const home = foldNameAsResolved(parent);
+  return (
+    PRODUCT_HOME_NAMES.has(home) ||
+    internalHomeId(home) !== undefined ||
+    PRODUCT_HOME_SHORT_NAME.test(home)
+  );
+}
+
 export function isProtectedUploadSource(path: string, head?: Uint8Array): boolean {
   const posix = path.replaceAll('\\', '/');
+  if (isHomeCredential(posix)) return true;
   return head === undefined
     ? isSecretStoredFileOrAlias(posix, true)
     : isSecretPathOrAlias(posix, () => head.subarray(0, SECRET_FILE_HEAD_BYTES));

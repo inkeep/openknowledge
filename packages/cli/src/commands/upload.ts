@@ -1,16 +1,13 @@
 import { randomUUID } from 'node:crypto';
-import { type FileHandle, open, readFile, realpath, stat } from 'node:fs/promises';
+import type { BigIntStats } from 'node:fs';
+import { open, realpath, stat } from 'node:fs/promises';
 import { basename, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import {
   isStorableAssetName,
   resolveUploadPlacement,
 } from '@inkeep/openknowledge-core/asset-naming';
-import {
-  ASSET_CLASS_PROBE_BYTES,
-  cloudAssetClassFor,
-  cloudUploadContentType,
-} from '@inkeep/openknowledge-core/asset-type';
+import { cloudAssetClassFor, cloudUploadContentType } from '@inkeep/openknowledge-core/asset-type';
 import { selectedCloudServer } from '@inkeep/openknowledge-core/brain-discovery';
 import {
   agentConnectionType,
@@ -51,6 +48,7 @@ import {
   knownStoredFileReason,
   takesDocumentImport,
 } from '@inkeep/openknowledge-core/schemas/api';
+import { SECRET_FILE_HEAD_BYTES } from '@inkeep/openknowledge-core/secret-paths';
 import { escapeNameForDisplay } from '@inkeep/openknowledge-core/unsafe-name-characters';
 import {
   abortableUploadSleep,
@@ -78,6 +76,7 @@ import {
   uploadRefusal,
   uploadRefusalOfProblem,
 } from '@inkeep/openknowledge-core/uploads';
+import { errnoCodeOrUnknown } from '@inkeep/openknowledge-core/util/cause-code';
 import { formatDecimalByteSize, formatFileSize } from '@inkeep/openknowledge-core/utils/file-size';
 import {
   FederatedBrainError,
@@ -128,6 +127,13 @@ import {
   hashUploadFile,
   uploadIdempotencyKey,
 } from '../brain/upload-part-digests.ts';
+import {
+  readHead,
+  readWhole,
+  sameFile,
+  UPLOAD_READ_FLAGS,
+  unchangedSince,
+} from '../brain/upload-source.ts';
 import { outputFormat } from '../output-format.ts';
 import { createCliCloudAuth } from './cli-auth.ts';
 import { classifyCloudCommandError } from './command-error.ts';
@@ -546,18 +552,14 @@ async function waitForUploadBrain(
   }
 }
 
-async function readHead(handle: FileHandle): Promise<Uint8Array> {
-  const head = new Uint8Array(ASSET_CLASS_PROBE_BYTES);
-  const { bytesRead } = await handle.read(head, 0, head.byteLength, 0);
-  return head.subarray(0, bytesRead);
-}
+const NO_LONGER_THERE: ReadonlySet<string> = new Set(['ENOENT', 'ENOTDIR', 'ELOOP']);
 
-async function fileHead(path: string): Promise<Uint8Array> {
-  const handle = await open(path, 'r');
+async function stillAdmitted(path: string, real: string, stats: BigIntStats): Promise<boolean> {
   try {
-    return await readHead(handle);
-  } finally {
-    await handle.close();
+    return (await realpath(path)) === real && sameFile(stats, await stat(path, { bigint: true }));
+  } catch (error) {
+    if (NO_LONGER_THERE.has(errnoCodeOrUnknown(error))) return false;
+    throw error;
   }
 }
 
@@ -744,7 +746,6 @@ interface MarkdownImport {
   readonly io: CloudCliIo;
   readonly fail: Fail;
   readonly signal: AbortSignal | undefined;
-  readonly waitForBrain: () => Promise<number | undefined>;
   readonly file: string;
 }
 
@@ -843,8 +844,6 @@ function refuseMarkdownFolder(name: string, fail: Fail): number {
 async function importMarkdown(markdown: MarkdownImport): Promise<number> {
   const { api, io, fail, name, brainId } = markdown;
   const options = markdown.signal === undefined ? undefined : { signal: markdown.signal };
-  const stopped = await markdown.waitForBrain();
-  if (stopped !== undefined) return stopped;
   let answer: PublicApiOutputs['brains']['files']['import'];
   let requestedPath: string;
   let sentTo: string | undefined;
@@ -1031,8 +1030,8 @@ async function uploadParsed(
     );
   const path = resolve(deps.cwd ?? '.', file);
   let missing = false;
-  const stats = await stat(path).catch((error: unknown) => {
-    missing = (error as { code?: unknown }).code === 'ENOENT';
+  const stats = await stat(path, { bigint: true }).catch((error: unknown) => {
+    missing = errnoCodeOrUnknown(error) === 'ENOENT';
     return undefined;
   });
   if (!stats?.isFile())
@@ -1040,6 +1039,15 @@ async function uploadParsed(
       ...invalidArguments(`${escapeNameForDisplay(file)} is not a file.`),
       ...(missing ? { code: 'file-not-found' } : {}),
     });
+  const fileChanged = () =>
+    fail({
+      code: 'file-changed',
+      shown: 'file-changed',
+      message: `${escapeNameForDisplay(file)} changed while it was read, so nothing was uploaded. Upload it again once it stops changing.`,
+      exit: EXIT.retry,
+      detail: { retryable: true },
+    });
+  const size = Number(stats.size);
   const real = await realpath(path);
   const protectedFile = () =>
     fail({
@@ -1048,11 +1056,26 @@ async function uploadParsed(
       message: `${escapeNameForDisplay(path)} is a protected file (keys, credentials and environment files are never uploaded), so nothing was uploaded. Credentials stay on your computer; if this file holds none, rename it and upload it again.`,
       exit: EXIT.refused,
     });
-  if (isProtectedUploadSource(path) || isProtectedUploadSource(real)) return protectedFile();
+  const protectedSource = (bytes?: Uint8Array) =>
+    isProtectedUploadSource(path, bytes) || isProtectedUploadSource(real, bytes);
+  if (protectedSource()) return protectedFile();
   const name = values.name ?? basename(file);
-  const head = await fileHead(path);
-  if (isProtectedUploadSource(path, head) || isProtectedUploadSource(real, head))
-    return protectedFile();
+  await using handle = await open(real, UPLOAD_READ_FLAGS).catch((error: unknown) => {
+    if (NO_LONGER_THERE.has(errnoCodeOrUnknown(error))) return undefined;
+    throw error;
+  });
+  if (handle === undefined || !sameFile(stats, await handle.stat({ bigint: true })))
+    return fileChanged();
+  const unreadable = async () =>
+    (await unchangedSince(handle, stats))
+      ? fail(
+          invalidArguments(
+            `${escapeNameForDisplay(file)} holds more or less than the size it reports, as Linux system files do, so nothing was uploaded. Copy it to a regular file and upload the copy.`,
+          ),
+        )
+      : fileChanged();
+  const head = await readHead(handle, Math.min(size, SECRET_FILE_HEAD_BYTES));
+  if (protectedSource(head)) return protectedFile();
 
   const identity = publicAgentIdentityHeaders(deps.env ?? process.env);
   if (identity.kind === 'unrepresentable')
@@ -1078,7 +1101,7 @@ async function uploadParsed(
       message: `This computer is not signed in to ${CLOUD}. ${signInHint()}`,
       exit: EXIT.service,
     });
-  const importsDocument = !replacing && takesDocumentImport(name, stats.size);
+  const importsDocument = !replacing && takesDocumentImport(name, size);
   let explicitMarkdownFolder: string | undefined;
   if (importsDocument) {
     if (!isStorableAssetName(name)) {
@@ -1125,17 +1148,22 @@ async function uploadParsed(
   const connection = {
     connectionType: agentConnectionType(deps.env ?? process.env, 'cli'),
   };
-  const waitForBrain = async () =>
-    brain.setup === undefined
-      ? undefined
-      : waitForUploadBrain(
-          { connection, origin, token, headers },
-          brain.id,
-          brain.setup.first,
-          file,
-          { ...deps, fail },
-        );
+  if (brain.setup !== undefined) {
+    const stopped = await waitForUploadBrain(
+      { connection, origin, token, headers },
+      brain.id,
+      brain.setup.first,
+      file,
+      { ...deps, fail },
+    );
+    if (stopped !== undefined) return stopped;
+  }
   if (importsDocument) {
+    if (!(await stillAdmitted(path, real, stats))) return fileChanged();
+    const bytes = await readWhole(handle, size);
+    if (bytes === undefined) return await unreadable();
+    if (protectedSource(bytes)) return protectedFile();
+    await handle.close();
     const client = {
       origin,
       token,
@@ -1148,7 +1176,7 @@ async function uploadParsed(
       api: createPublicApiClient({ ...client, validation: 'full' }),
       settingsApi: createPublicApiClient({ ...client, validation: 'except-outputs' }),
       brainId: brain.id,
-      bytes: await readFile(path),
+      bytes,
       name,
       explicitFolder: explicitMarkdownFolder,
       parent: values.parent,
@@ -1158,12 +1186,9 @@ async function uploadParsed(
       io,
       fail,
       signal: deps.signal,
-      waitForBrain,
       file,
     });
   }
-  const stopped = await waitForBrain();
-  if (stopped !== undefined) return stopped;
   let limits: UploadLimits;
   try {
     limits = await advertisedUploadLimits(
@@ -1177,7 +1202,7 @@ async function uploadParsed(
         validation: 'full',
       }),
       brain.id,
-      stats.size,
+      size,
       {
         ...(deps.signal === undefined ? {} : { signal: deps.signal }),
         ...(deps.sleep === undefined ? {} : { sleep: deps.sleep }),
@@ -1211,9 +1236,7 @@ async function uploadParsed(
   });
   const { client, completionMayHaveCommitted } = watchingCompletion(sentClient);
 
-  const uploadPath = await realpath(path);
-  if (isProtectedUploadSource(uploadPath)) return protectedFile();
-  const handle = await open(uploadPath, 'r');
+  if (!(await stillAdmitted(path, real, stats))) return fileChanged();
   let reserved: string | undefined;
   let reservedAt: string | undefined;
   let storageWarnings: readonly string[] = [];
@@ -1221,16 +1244,9 @@ async function uploadParsed(
   let landedEtag: string | undefined;
   try {
     const uploadHead = await readHead(handle);
-    if (isProtectedUploadSource(uploadPath, uploadHead)) return protectedFile();
-    const hashed = await hashUploadFile(handle, stats.size, limits);
-    if (hashed === undefined)
-      return fail({
-        code: 'file-changed',
-        shown: 'file-changed',
-        message: `${escapeNameForDisplay(file)} changed while it was read, so nothing was uploaded. Upload it again once it stops changing.`,
-        exit: EXIT.retry,
-        detail: { retryable: true },
-      });
+    if (protectedSource(uploadHead)) return protectedFile();
+    const hashed = await hashUploadFile(handle, size, limits);
+    if (hashed === undefined) return await unreadable();
     const { sha256, partSha256 } = hashed;
     const placed = {
       ...(values.folder === undefined ? {} : { folder: values.folder }),
@@ -1246,7 +1262,7 @@ async function uploadParsed(
               ...(values.parent === undefined ? {} : { parentDocumentPath: values.parent }),
             }
           : { kind: 'replace' as const, assetId: values.replace, ifMatch: values['if-match'] },
-      size: stats.size,
+      size,
       contentType: cloudUploadContentType(await cloudAssetClassFor(name, uploadHead)),
       sha256,
     };
@@ -1268,7 +1284,7 @@ async function uploadParsed(
             if (result.kind === 'asset') landedEtag = result.storedEtag;
           }),
       source: {
-        size: stats.size,
+        size,
         readPart: async ({ start, end }: { readonly start: number; readonly end: number }) => {
           const bytes = new Uint8Array(end - start);
           const { bytesRead } = await handle
@@ -1304,7 +1320,11 @@ async function uploadParsed(
     if (!(await discardEarly(client, reserved))) io.err(`warning: ${UNCONFIRMED_DISCARD}`);
     throw error;
   } finally {
-    await handle.close();
+    await handle.close().catch((error: unknown) => {
+      io.err(
+        `warning: could not close ${escapeNameForDisplay(file)} after reading it: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    });
   }
 
   const shownFile = escapeNameForDisplay(file);
@@ -1362,9 +1382,9 @@ async function uploadParsed(
         result.kind === 'asset' &&
         result.asset !== null &&
         isDocumentName(name) &&
-        stats.size > DOCUMENT_OPEN_BYTE_LIMIT
+        size > DOCUMENT_OPEN_BYTE_LIMIT
       )
-        io.err(readOnlyNote(result.asset.path, stats.size, 'too-large'));
+        io.err(readOnlyNote(result.asset.path, size, 'too-large'));
       return landed(result);
     }
     case 'deduped': {

@@ -274,6 +274,48 @@ describe('a move never brings a path into the secret floor', () => {
 
 describe('a file on disk an agent asks to upload', () => {
   test.each([
+    '.openknowledge',
+    '.open-knowledge',
+    '.openknowledge-beta',
+    '.open-knowledge-beta',
+    '.openknowledge-cloud',
+    '.open-knowledge-cloud',
+    '.openknowledge-oss',
+    '.openknowledge-dev',
+    '.open-knowledge-dev',
+    '.openknowledge-internal-0123456789abcdef',
+    '.ok',
+    '.ok-beta',
+    '.ok-dev',
+    '.ok-cloud',
+  ])('protects both credential files directly under %s', (home) => {
+    for (const name of ['auth.yml', 'secrets.yml']) {
+      const path = `/home/user/${home}/${name}`;
+      expect(isProtectedUploadSource(path), path).toBe(true);
+      expect(isProtectedUploadSource(path, KEYNOTE_HEAD), path).toBe(true);
+    }
+  });
+
+  test('recognizes product home aliases on disk', () => {
+    expect(isProtectedUploadSource('C:\\Users\\me\\.OPENKNOWLEDGE-BETA\\AUTH.YML::$DATA')).toBe(
+      true,
+    );
+    expect(isProtectedUploadSource('C:\\Users\\me\\OPENKN~1\\secrets.yml')).toBe(true);
+  });
+
+  test('keeps ordinary YAML files available outside the product home credential paths', () => {
+    for (const path of [
+      'project/auth.yml',
+      'project/secrets.yml',
+      '.openknowledge/uploads/auth.yml',
+      '.openknowledge/config.yml',
+      '.openknowledge-internal-notes/secrets.yml',
+    ]) {
+      expect(isProtectedUploadSource(path), path).toBe(false);
+    }
+  });
+
+  test.each([
     '/Users/me/project/.env',
     '/Users/me/project/.env.local',
     '/Users/me/.ssh/config',
