@@ -22,6 +22,7 @@ import {
   workspaceCapabilities,
   workspaceCapabilityInputs,
 } from '@inkeep/openknowledge-core/public-api';
+import { IMPORT_FORMAT_VERSION } from '@inkeep/openknowledge-core/public-api/import-records';
 import { BrainConvertedError, LocalBrainHeldByOpenError } from '@inkeep/openknowledge-local-brain';
 import { NamedBrainConvertedError } from '@inkeep/openknowledge-node-sqlite-host/named-brain-metadata';
 import type { RetireOutcome } from '@inkeep/openknowledge-server';
@@ -241,6 +242,7 @@ const IMPORT_ROUTE = new RegExp(`^${IMPORTS_PATH}([^/]+)(?:/batches/([0-9]+)|/(a
 const IMPORT_CANCELLED = expect.stringMatching(new RegExp(`^DELETE ${IMPORTS_PATH}[^/]+$`));
 
 const LOCAL_MIGRATION_HASHES = migrations.map(({ hash }) => hash);
+const IMPORT_VERSIONS = { min: IMPORT_FORMAT_VERSION, max: IMPORT_FORMAT_VERSION };
 
 function createFakeCloud(options: FakeCloudOptions = {}) {
   const log: string[] = [];
@@ -271,7 +273,7 @@ function createFakeCloud(options: FakeCloudOptions = {}) {
     if (parsed.origin !== ORIGIN) return new Response('Forbidden', { status: 403 });
     if (path === CLOUD_RELEASE_PATH)
       return options.cloudRelease === undefined
-        ? json({ migrationHashes: LOCAL_MIGRATION_HASHES })
+        ? json({ migrationHashes: LOCAL_MIGRATION_HASHES, importFormatVersions: IMPORT_VERSIONS })
         : options.cloudRelease();
     if (path === '/v1/me') {
       const status = options.accountStatusSequence?.[accountReads++] ?? 200;
@@ -861,7 +863,7 @@ function createRig(options: RigOptions = {}) {
     readText: async (path) =>
       options.readText?.(path) ??
       (path.endsWith('manifest.json')
-        ? JSON.stringify({ formatVersion: 2 })
+        ? JSON.stringify({ formatVersion: IMPORT_FORMAT_VERSION })
         : JSON.stringify({ kind: 'document', records: [] })),
     makeTempDir: async () => '/tmp/out',
     removeDir: async (path) => {
@@ -979,7 +981,7 @@ describe('local recovery on move dismissal', () => {
       onTestFinished(() => rm(folder, { recursive: true, force: true }));
       const manifestFile = join(folder, 'manifest.json');
       const batchFile = join(folder, 'batch.json');
-      await writeFile(manifestFile, JSON.stringify({ formatVersion: 2 }));
+      await writeFile(manifestFile, JSON.stringify({ formatVersion: IMPORT_FORMAT_VERSION }));
       await writeFile(batchFile, JSON.stringify({ kind: 'document', records: [] }));
       const { landing, brain, moves, origin } = localMoveWindows(folder);
       const event = { sender: { id: origin.webContentsId } } as IpcMainInvokeEvent;
@@ -3560,7 +3562,7 @@ describe('cloud convert coordinator', () => {
     const rig = createRig({
       cloudRelease: async () =>
         json({
-          migrationHashes: LOCAL_MIGRATION_HASHES,
+          importFormatVersions: IMPORT_VERSIONS,
           uploadLimits: {
             maxSize: 6 * 1024 * 1024 * 1024,
             singlePartMaxSize: 20 * 1024 * 1024,
@@ -3663,11 +3665,57 @@ describe('cloud convert coordinator', () => {
     },
   );
 
-  test('Cloud-ahead migration fingerprint blocks preview and start before side effects', async () => {
-    const rig = createRig({
-      cloudRelease: async () =>
-        json({ migrationHashes: [...LOCAL_MIGRATION_HASHES, 'cloud-ahead-migration'] }),
-    });
+  test.each([
+    {
+      history: 'Cloud ahead',
+      migrationHashes: [...LOCAL_MIGRATION_HASHES, 'backfill'],
+      importFormatVersions: { min: IMPORT_FORMAT_VERSION - 1, max: IMPORT_FORMAT_VERSION },
+    },
+    {
+      history: 'Desktop ahead',
+      migrationHashes: LOCAL_MIGRATION_HASHES.slice(0, -1),
+      importFormatVersions: { min: IMPORT_FORMAT_VERSION, max: IMPORT_FORMAT_VERSION + 1 },
+    },
+  ])(
+    'a compatible import range admits preview and start with $history',
+    async ({ migrationHashes, importFormatVersions }) => {
+      const rig = createRig({
+        cloudRelease: async () => json({ migrationHashes, importFormatVersions }),
+      });
+
+      expect(await rig.coordinator.preview(rig.event, false)).toMatchObject({
+        ok: true,
+        blockers: [],
+      });
+      expect(await rig.coordinator.start(rig.event, INPUT)).toMatchObject({ ok: true });
+      expect(await rig.settle()).toMatchObject({ stage: 'ready' });
+    },
+  );
+
+  test.each([
+    {
+      reason: 'a legacy Cloud is ahead of Desktop',
+      release: { migrationHashes: [...LOCAL_MIGRATION_HASHES, 'cloud-ahead-migration'] },
+    },
+    {
+      reason: 'Cloud only reads older exports despite matching migrations',
+      release: {
+        migrationHashes: LOCAL_MIGRATION_HASHES,
+        importFormatVersions: { min: 1, max: IMPORT_FORMAT_VERSION - 1 },
+      },
+    },
+    {
+      reason: 'Cloud requires newer exports and publishes no migrations',
+      release: {
+        importFormatVersions: { min: IMPORT_FORMAT_VERSION + 1, max: IMPORT_FORMAT_VERSION + 1 },
+      },
+    },
+    {
+      reason: 'Cloud publishes an invalid range',
+      release: { migrationHashes: LOCAL_MIGRATION_HASHES, importFormatVersions: null },
+    },
+  ])('preview and start block before side effects when $reason', async ({ release }) => {
+    const rig = createRig({ cloudRelease: async () => json(release) });
 
     expect(await rig.coordinator.preview(rig.event, false)).toMatchObject({
       ok: true,
@@ -3677,11 +3725,66 @@ describe('cloud convert coordinator', () => {
       ok: false,
       reason: 'blocked',
     });
+    expect(rig.calls).not.toContain('host:export');
     expect(rig.calls).not.toContain('retire');
     expect(rig.cloud.createKeys).toEqual([]);
   });
 
-  test('equal Cloud migration fingerprint preserves conversion admission', async () => {
+  test('start rechecks format support when Cloud deploys after preview', async () => {
+    let version: number = IMPORT_FORMAT_VERSION;
+    const rig = createRig({
+      cloudRelease: async () => json({ importFormatVersions: { min: version, max: version } }),
+    });
+
+    expect(await rig.coordinator.preview(rig.event, false)).toMatchObject({
+      ok: true,
+      blockers: [],
+    });
+    version += 1;
+    expect(await rig.coordinator.start(rig.event, INPUT)).toEqual({
+      ok: false,
+      reason: 'blocked',
+    });
+    expect(rig.calls).not.toContain('host:export');
+    expect(rig.calls).not.toContain('retire');
+    expect(rig.cloud.createKeys).toEqual([]);
+  });
+
+  function formatRefusal() {
+    return importRefusal(
+      422,
+      'IMPORT_VERSION_INCOMPATIBLE',
+      'Update OpenKnowledge and try again.',
+      {
+        incompatibility: 'format_version',
+      },
+    );
+  }
+
+  test('a deploy that refuses registration after start prevents uploads and conversion', async () => {
+    const rig = createRig({ registerRefusal: formatRefusal });
+    expect(await rig.coordinator.start(rig.event, INPUT)).toMatchObject({ ok: true });
+    expect(await rig.settle()).toMatchObject({ stage: 'failed', problem: 'schema-mismatch' });
+    expect(rig.cloud.batches).toEqual([]);
+    expect(rig.calls).not.toContain('host:mark:converted');
+  });
+
+  test('losing format support during upload cancels the import without sealing it', async () => {
+    const rig = createRig({ assetGate: async () => formatRefusal() });
+    await rig.coordinator.start(rig.event, INPUT);
+    expect(await rig.settle()).toMatchObject({ stage: 'failed', problem: 'schema-mismatch' });
+    expect(rig.cloud.batches).toEqual([1, 2, 3]);
+    const importCalls = rig.cloud.log.filter((entry) => entry.includes(IMPORTS_PATH));
+    const registered = importCalls[0]?.replace(/^PUT /, '');
+    expect(registered).toMatch(new RegExp(`^${IMPORTS_PATH}[^/]+$`));
+    expect(importCalls.filter((entry) => entry.startsWith('DELETE '))).toEqual([
+      `DELETE ${registered}`,
+    ]);
+    expect(rig.cloud.log.filter((entry) => entry.endsWith('/seal'))).toEqual([]);
+    expect(rig.calls).not.toContain('host:mark:converted');
+  });
+
+  test('equal migration fingerprints preserve admission on a legacy Cloud', async () => {
     const rig = createRig({
       cloudRelease: async () => json({ migrationHashes: LOCAL_MIGRATION_HASHES }),
     });

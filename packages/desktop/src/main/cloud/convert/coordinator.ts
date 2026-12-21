@@ -11,6 +11,7 @@ import { cloudBrainBaseUrl } from '@inkeep/openknowledge-core/cloud-brain-url';
 import {
   CLOUD_RELEASE_PATH,
   type CloudReleaseUnreadReason,
+  parseCloudImportFormatVersions,
   parseCloudMigrationFingerprint,
   parseCloudReleaseUploadMaxSize,
 } from '@inkeep/openknowledge-core/cloud-constants';
@@ -49,6 +50,7 @@ import {
   onlyCloudBrain,
   retryAfterMs,
 } from '@inkeep/openknowledge-core/public-api';
+import { IMPORT_FORMAT_VERSION } from '@inkeep/openknowledge-core/public-api/import-records';
 import { AliasSchema } from '@inkeep/openknowledge-core/public-api-alias';
 import type { OtherInstallSync } from '@inkeep/openknowledge-core/server';
 import type { BrainLockHold } from '@inkeep/openknowledge-daemon';
@@ -236,7 +238,7 @@ const ENDING_EVENTS: ReadonlySet<ConvertAttemptEvent['kind']> = new Set([
 type CloudReleaseRead =
   | {
       readonly kind: 'read';
-      readonly migrationHashes: readonly string[];
+      readonly blocksImport: boolean;
       readonly uploadMaxSize: number | null;
     }
   | {
@@ -245,7 +247,14 @@ type CloudReleaseRead =
       readonly err: string | null;
     };
 
-function cloudIsAhead(cloudHashes: readonly string[]): boolean {
+function cloudBlocksImport(body: unknown): boolean | null {
+  const range = parseCloudImportFormatVersions(body);
+  if (range === 'invalid') return true;
+  if (range !== null) return IMPORT_FORMAT_VERSION < range.min || IMPORT_FORMAT_VERSION > range.max;
+
+  const fingerprint = parseCloudMigrationFingerprint(body);
+  if (fingerprint === null) return null;
+  const cloudHashes = fingerprint.migrationHashes;
   return (
     cloudHashes.length > migrations.length &&
     migrations.every(({ hash }, index) => hash === cloudHashes[index])
@@ -1983,11 +1992,11 @@ export function createCloudConvertCoordinator(
         err: errorMessage(error),
       };
     }
-    const fingerprint = parseCloudMigrationFingerprint(body);
-    if (fingerprint === null) return { kind: 'unread', reason: 'no-fingerprint', err: null };
+    const blocksImport = cloudBlocksImport(body);
+    if (blocksImport === null) return { kind: 'unread', reason: 'no-fingerprint', err: null };
     return {
       kind: 'read',
-      migrationHashes: fingerprint.migrationHashes,
+      blocksImport,
       uploadMaxSize: parseCloudReleaseUploadMaxSize(body),
     };
   }
@@ -2013,7 +2022,7 @@ export function createCloudConvertCoordinator(
     const blockers = [...inventory.blockers];
     const folder = folderBlocker(brain);
     if (folder !== null) blockers.push(folder);
-    if (release?.kind === 'read' && cloudIsAhead(release.migrationHashes))
+    if (release?.kind === 'read' && release.blocksImport)
       blockers.push({ reason: 'schema-mismatch', items: [] });
     return { inventory, blockers, maxFileBytes };
   }

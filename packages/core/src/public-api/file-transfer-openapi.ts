@@ -319,6 +319,7 @@ const TRANSFER_ERRORS: Readonly<
     ...IMPORT_ATTEMPT_ERRORS,
     RECORD_REFUSED,
     ...causeErrors(
+      'IMPORT_VERSION_INCOMPATIBLE',
       'IMPORT_BATCH_CONFLICT',
       'IMPORT_BATCH_OUT_OF_ORDER',
       'IMPORT_PATH_REFUSED',
@@ -334,6 +335,7 @@ const TRANSFER_ERRORS: Readonly<
     ...causeErrors(
       'CONTENT_MISMATCH',
       'REQUEST_TIMEOUT',
+      'IMPORT_VERSION_INCOMPATIBLE',
       'IMPORT_BATCHES_INCOMPLETE',
       'ASSET_NAME_REFUSED',
       'IMPORT_PATH_REFUSED',
@@ -348,6 +350,7 @@ const TRANSFER_ERRORS: Readonly<
     ...IMPORT_ATTEMPT_ERRORS,
     RECORD_REFUSED,
     ...causeErrors(
+      'IMPORT_VERSION_INCOMPATIBLE',
       'IMPORT_BATCHES_INCOMPLETE',
       'IMPORT_RECEIPT_MISMATCH',
       'IMPORT_DOCUMENT_TOO_LARGE',
@@ -376,7 +379,8 @@ const schemas = {
       manifest: ImportManifestSchema.meta({ description: 'Manifest from the source export.' }),
     })
     .meta({
-      description: 'Starts an import. Reuse the same `importId` and manifest to resume it.',
+      description:
+        'Starts an import. Reuse the same `importId` and manifest to resume it while Cloud can read the format it was registered with.',
     }),
   FileTransferImportBatchRequest: z
     .strictObject({
@@ -673,7 +677,7 @@ export const fileTransferOpenApi: {
       [FILE_TRANSFER_IMPORT_ROUTES.register.method]: operation(
         'brains_imports_register',
         'Register or resume a brain import',
-        `Starts an import in an empty brain or resumes an existing import. Use the manifest from a matching release. Set \`formatVersion\` to ${IMPORT_FORMAT_VERSION} and match the destination’s \`migrationTag\`.\n\nReuse the same \`importId\` and manifest to get the current \`status\` and \`nextBatchNumber\`. A different manifest returns \`409\` \`IMPORT_ATTEMPT_MISMATCH\`. A different ID during an active import returns \`409\` \`IMPORT_ATTEMPT_ACTIVE\`. If you get \`409\` \`IMPORT_CLEANUP_PENDING\`, call \`DELETE\` with the previous \`importId\`, or register again after \`Retry-After\`.`,
+        `Starts an import in an empty brain. Send the export manifest with \`formatVersion\` set to ${IMPORT_FORMAT_VERSION}.\n\nTo resume at \`nextBatchNumber\`, send the same \`importId\` and original manifest. A different manifest returns \`409\` \`IMPORT_ATTEMPT_MISMATCH\`. A different ID returns \`409\` \`IMPORT_ATTEMPT_ACTIVE\`. If Cloud can no longer read the saved import’s format, it returns \`422\` \`IMPORT_VERSION_INCOMPATIBLE\`. Call \`DELETE\`, then register a new ID.\n\nAfter \`409\` \`IMPORT_CLEANUP_PENDING\`, call \`DELETE\` with the previous \`importId\`, or register again after \`Retry-After\`.`,
         importPermission,
         {
           parameters: [brain, importId, ifMatch('an active import with this ID')],

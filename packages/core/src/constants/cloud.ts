@@ -185,7 +185,13 @@ export interface CloudMigrationFingerprint {
   readonly migrationHashes: readonly string[];
 }
 
+interface ImportFormatVersions {
+  readonly min: number;
+  readonly max: number;
+}
+
 export interface CloudReleaseFacts extends CloudMigrationFingerprint {
+  readonly importFormatVersions?: ImportFormatVersions;
   readonly uploadLimits?: AdvertisedUploadLimits;
 }
 
@@ -205,8 +211,32 @@ export function cloudReleaseDocument(
     appMajor,
     fragmentFormat,
     migrationHashes: [...facts.migrationHashes],
+    ...(facts.importFormatVersions === undefined
+      ? {}
+      : { importFormatVersions: facts.importFormatVersions }),
     ...(facts.uploadLimits === undefined ? {} : { uploadLimits: facts.uploadLimits }),
   };
+}
+
+export function parseCloudImportFormatVersions(
+  value: unknown,
+): ImportFormatVersions | 'invalid' | null {
+  if (typeof value !== 'object' || value === null || !('importFormatVersions' in value))
+    return null;
+  const range = value.importFormatVersions;
+  if (typeof range !== 'object' || range === null || !('min' in range) || !('max' in range))
+    return 'invalid';
+  const { min, max } = range;
+  if (
+    typeof min !== 'number' ||
+    typeof max !== 'number' ||
+    !Number.isSafeInteger(min) ||
+    !Number.isSafeInteger(max) ||
+    min < 1 ||
+    max < min
+  )
+    return 'invalid';
+  return { min, max };
 }
 
 export function parseCloudMigrationFingerprint(value: unknown): CloudMigrationFingerprint | null {

@@ -3496,6 +3496,9 @@ msgstr "फ़ाइल अनुमतियाँ और सिस्टम �
 msgid "Check folder permissions and repair the repository's Git data. Sync stays paused until the check succeeds."
 msgstr "फ़ोल्डर अनुमतियाँ जाँचें और रिपॉज़िटरी का Git डेटा ठीक करें। जाँच सफल होने तक सिंक रुका रहेगा।"
 
+msgid "Check for app updates. If the app is up to date, try again later."
+msgstr "देखें कि ऐप का कोई अपडेट उपलब्ध है या नहीं। अगर ऐप पहले से अप टू डेट है, तो बाद में फिर से कोशिश करें।"
+
 msgid "Check for updates"
 msgstr "अपडेट देखें"
 
@@ -16255,6 +16258,9 @@ msgstr "यह संदेश इस चैट में भेजने के
 msgid "This message is too large to send, even in a new chat. Copy what you want to keep from it, discard it, then start a new chat with a shorter message or fewer attachments."
 msgstr "यह संदेश भेजने के लिए बहुत बड़ा है, नई चैट में भी। इसमें से जो रखना चाहते हैं उसे कॉपी करें, इसे हटाएँ, फिर छोटे संदेश या कम अटैचमेंट के साथ नई चैट शुरू करें।"
 
+msgid "This move can't continue. Check for app updates or start the move again later."
+msgstr "स्थानांतरण जारी नहीं रह सकता। देखें कि ऐप का कोई अपडेट उपलब्ध है या नहीं या बाद में स्थानांतरण फिर से शुरू करें।"
+
 msgid "This move would change the value of a property"
 msgstr "यह स्थानांतरण किसी प्रॉपर्टी का मान बदल देगा"
 
@@ -16596,9 +16602,6 @@ msgstr "OpenKnowledge का यह संस्करण इस सेटिं
 
 msgid "This version of OpenKnowledge doesn't recognize this setting. Update the app to see it, or choose a setting to replace it."
 msgstr "OpenKnowledge का यह संस्करण इस सेटिंग को नहीं पहचानता। इसे देखने के लिए ऐप अपडेट करें, या इसे बदलने के लिए कोई सेटिंग चुनें।"
-
-msgid "This version of the app can't move a brain to OpenKnowledge. Update the app, then try again."
-msgstr "ऐप का यह संस्करण किसी ब्रेन को OpenKnowledge में नहीं ले जा सकता। ऐप अपडेट करें, फिर पुनः प्रयास करें।"
 
 msgid "This video can't be played in this browser. Try an MP4 or WebM video."
 msgstr "यह वीडियो इस ब्राउज़र में नहीं चल सकता। MP4 या WebM वीडियो आज़माएँ।"
@@ -17347,9 +17350,6 @@ msgstr "अपडेट तैयार है"
 
 msgid "Update required"
 msgstr "अपडेट ज़रूरी है"
-
-msgid "Update the app, then check again."
-msgstr "ऐप अपडेट करें, फिर से जाँचें।"
 
 msgid "Update the destination and optional section anchor."
 msgstr "गंतव्य और वैकल्पिक अनुभाग एंकर बदलें।"

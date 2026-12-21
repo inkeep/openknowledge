@@ -3496,6 +3496,9 @@ msgstr "Vérifiez les autorisations des fichiers et la limite de surveillance de
 msgid "Check folder permissions and repair the repository's Git data. Sync stays paused until the check succeeds."
 msgstr "Vérifiez les autorisations du dossier et réparez les données Git du dépôt. La synchronisation reste en pause jusqu’à ce que la vérification réussisse."
 
+msgid "Check for app updates. If the app is up to date, try again later."
+msgstr "Vérifiez si une mise à jour de l’application est disponible. Si l’application est à jour, réessayez plus tard."
+
 msgid "Check for updates"
 msgstr "Rechercher les mises à jour"
 
@@ -16255,6 +16258,9 @@ msgstr "Ce message est trop volumineux pour être envoyé dans ce chat. Envoyez-
 msgid "This message is too large to send, even in a new chat. Copy what you want to keep from it, discard it, then start a new chat with a shorter message or fewer attachments."
 msgstr "Ce message est trop volumineux pour être envoyé, même dans un nouveau chat. Copiez ce que vous voulez en garder, supprimez-le, puis démarrez un nouveau chat avec un message plus court ou moins de pièces jointes."
 
+msgid "This move can't continue. Check for app updates or start the move again later."
+msgstr "Le transfert ne peut pas continuer. Vérifiez si une mise à jour de l’application est disponible ou relancez le transfert plus tard."
+
 msgid "This move would change the value of a property"
 msgstr "Ce déplacement modifierait la valeur d'une propriété"
 
@@ -16596,9 +16602,6 @@ msgstr "Cette version d’OpenKnowledge ne reconnaît pas ce réglage. Rechargez
 
 msgid "This version of OpenKnowledge doesn't recognize this setting. Update the app to see it, or choose a setting to replace it."
 msgstr "Cette version d’OpenKnowledge ne reconnaît pas ce réglage. Mettez l’app à jour pour le voir, ou choisissez un réglage pour le remplacer."
-
-msgid "This version of the app can't move a brain to OpenKnowledge. Update the app, then try again."
-msgstr "Cette version de l'application ne peut pas déplacer un cerveau vers OpenKnowledge. Mettez à jour l'application, puis réessayez."
 
 msgid "This video can't be played in this browser. Try an MP4 or WebM video."
 msgstr "Cette vidéo ne peut pas être lue dans ce navigateur. Essayez une vidéo MP4 ou WebM."
@@ -17347,9 +17350,6 @@ msgstr "Mise à jour prête"
 
 msgid "Update required"
 msgstr "Mise à jour requise"
-
-msgid "Update the app, then check again."
-msgstr "Mettez l’app à jour, puis vérifiez à nouveau."
 
 msgid "Update the destination and optional section anchor."
 msgstr "Mettez à jour la destination et l'ancre de section facultative."

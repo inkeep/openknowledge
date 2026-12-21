@@ -3,6 +3,7 @@ import {
   CLOUD_RELEASE_PATH,
   cloudReleaseDocument,
   fetchCloudRelease,
+  parseCloudImportFormatVersions,
   parseCloudMigrationFingerprint,
   parseCloudReleaseUploadMaxSize,
   readCloudRelease,
@@ -98,6 +99,26 @@ describe('fetchCloudRelease', () => {
         serve(() => new Response('', { status: 404 })),
       ),
     ).toBeNull();
+  });
+});
+
+describe('whole-brain import versions in the release document', () => {
+  test('reads an inclusive range without requiring storage history', () => {
+    const importFormatVersions = { min: 3, max: 4 };
+    expect(parseCloudImportFormatVersions({ importFormatVersions })).toEqual(importFormatVersions);
+    expect(parseCloudImportFormatVersions({ migrationHashes: ['old'] })).toBeNull();
+  });
+
+  test.each([
+    null,
+    { min: 0, max: 4 },
+    { min: 4, max: 3 },
+    { min: 3.5, max: 4 },
+    { min: '3', max: 4 },
+    { min: 3, max: Number.MAX_SAFE_INTEGER + 1 },
+    { min: 3 },
+  ])('distinguishes an invalid range %j from a legacy release', (importFormatVersions) => {
+    expect(parseCloudImportFormatVersions({ importFormatVersions })).toBe('invalid');
   });
 });
 

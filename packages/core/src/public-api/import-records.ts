@@ -357,11 +357,11 @@ export const ImportManifestSchema = z
       .meta({ description: `Import format version. Always \`${IMPORT_FORMAT_VERSION}\`.` }),
     migrationTag: z.string().min(1).meta({
       description:
-        'Identifies the export’s data format. Use the hash supplied by the exporter. It must match the destination’s `migrationTag`.',
+        'The source’s last migration hash. Keep this value unchanged when resuming an import.',
     }),
     migrationCount: z.number().int().nonnegative().meta({
       description:
-        'Migration count from the export. If the tags differ, the server uses this count to answer `IMPORT_VERSION_INCOMPATIBLE` with `source_schema_newer` or `source_schema_older`.',
+        'The source’s migration count. Older servers use this count to diagnose a storage mismatch.',
     }),
     ownerLocalIds: z.array(z.string().min(1)).max(64).meta({
       description:
@@ -383,8 +383,7 @@ export const ImportManifestSchema = z
     batches: z.number().int().nonnegative().meta({ description: 'Total batches in the export.' }),
   })
   .meta({
-    description:
-      'Describes the export you’re importing. Its `migrationTag` must match the destination.',
+    description: 'The export’s format version determines whether Cloud can read it.',
   });
 export type ImportManifest = z.output<typeof ImportManifestSchema>;
 

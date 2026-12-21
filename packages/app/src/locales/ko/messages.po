@@ -3496,6 +3496,9 @@ msgstr "파일 권한과 시스템의 파일 감시 한도를 확인한 다음 �
 msgid "Check folder permissions and repair the repository's Git data. Sync stays paused until the check succeeds."
 msgstr "폴더 권한을 확인하고 저장소의 Git 데이터를 복구하세요. 검사가 성공할 때까지 동기화가 일시 중지됩니다."
 
+msgid "Check for app updates. If the app is up to date, try again later."
+msgstr "앱 업데이트를 확인하세요. 이미 최신 버전이면 나중에 다시 시도하세요."
+
 msgid "Check for updates"
 msgstr "업데이트 확인"
 
@@ -16255,6 +16258,9 @@ msgstr "이 메시지는 이 채팅에서 보내기에 너무 큽니다. 새 채
 msgid "This message is too large to send, even in a new chat. Copy what you want to keep from it, discard it, then start a new chat with a shorter message or fewer attachments."
 msgstr "이 메시지는 새 채팅에서도 보내기에 너무 큽니다. 남겨 둘 내용을 복사하고 메시지를 버린 다음, 더 짧은 메시지나 더 적은 첨부 파일로 새 채팅을 시작하세요."
 
+msgid "This move can't continue. Check for app updates or start the move again later."
+msgstr "이동을 계속할 수 없습니다. 앱 업데이트를 확인하거나 나중에 이동을 다시 시작하세요."
+
 msgid "This move would change the value of a property"
 msgstr "이렇게 옮기면 속성 값이 바뀝니다"
 
@@ -16596,9 +16602,6 @@ msgstr "이 버전의 OpenKnowledge는 이 설정을 인식하지 못합니다. 
 
 msgid "This version of OpenKnowledge doesn't recognize this setting. Update the app to see it, or choose a setting to replace it."
 msgstr "이 버전의 OpenKnowledge는 이 설정을 인식하지 못합니다. 설정을 보려면 앱을 업데이트하거나, 다른 설정을 선택해 대체하세요."
-
-msgid "This version of the app can't move a brain to OpenKnowledge. Update the app, then try again."
-msgstr "이 앱 버전에서는 브레인을 OpenKnowledge로 이동할 수 없습니다. 앱을 업데이트한 후 다시 시도하세요."
 
 msgid "This video can't be played in this browser. Try an MP4 or WebM video."
 msgstr "이 브라우저에서 재생할 수 없는 동영상입니다. MP4 또는 WebM 동영상을 사용해 보세요."
@@ -17347,9 +17350,6 @@ msgstr "업데이트 준비됨"
 
 msgid "Update required"
 msgstr "업데이트 필요"
-
-msgid "Update the app, then check again."
-msgstr "앱을 업데이트한 뒤 다시 확인하세요."
 
 msgid "Update the destination and optional section anchor."
 msgstr "대상과 선택적 섹션 앵커를 업데이트하세요."

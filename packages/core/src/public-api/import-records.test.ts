@@ -5,6 +5,8 @@ import { SkillLockEntrySchema } from '../skills-catalog/acquire/lockfile.ts';
 import {
   IMPORT_COMMENT_TARGET_MAX_BYTES,
   ImportBatchSchema,
+  ImportManifestSchema,
+  type ImportRecordKind,
   publishedImportPathReason,
 } from './import-records.ts';
 
@@ -86,23 +88,102 @@ function refusedFields(batch: { kind: string; records: unknown[] }) {
   return parsed.success ? [] : parsed.error.issues.map((issue) => issue.path.join('.'));
 }
 
-test('document import records reject an executable field', () => {
-  const document = {
-    id: 'doc-1',
-    parentFolderId: null,
-    name: 'notes.md',
-    nameFold: null,
-    sortExtension: '.md',
-    sortKey: null,
-    sortUnicodeKey: null,
-    sortUpperRank: null,
-    sortLowerRank: null,
-    contentModifiedAt: AT,
-    currentEpoch: '11111111-1111-4111-8111-111111111111',
-    pathRevision: 0,
-    createdAt: AT,
-    updatedAt: AT,
+const entry = {
+  parentFolderId: null,
+  nameFold: null,
+  sortKey: null,
+  sortUnicodeKey: null,
+  sortUpperRank: null,
+  sortLowerRank: null,
+  contentModifiedAt: AT,
+  createdAt: AT,
+  updatedAt: AT,
+};
+
+const document = {
+  ...entry,
+  id: 'doc-1',
+  name: 'notes.md',
+  sortExtension: '.md',
+  currentEpoch: '11111111-1111-4111-8111-111111111111',
+  pathRevision: 0,
+};
+
+test('format 4 reads each shipped record shape without losing fields', () => {
+  const update = { documentId: document.id, epoch: document.currentEpoch, sequence: 1 };
+  const records = {
+    principal: { id: 'local-person', displayName: null },
+    folder: { ...entry, id: 'folder-1', name: 'notes' },
+    directory_revision: { folderId: null, revision: 1, childCount: 2, updatedAt: AT },
+    document,
+    symlink: {
+      id: 'link-1',
+      parentFolderId: null,
+      name: 'link',
+      nameFold: 'link',
+      target: 'notes.md',
+      targetKind: 'document',
+      createdAt: AT,
+      updatedAt: AT,
+    },
+    catalog_event: catalogEvent('Create notes'),
+    document_update: {
+      ...update,
+      bytes: 'AA==',
+      byteLength: 2,
+      chunkCount: 2,
+      session: 'session-1',
+      actedAt: AT,
+      summary: null,
+      principalId: 'local-person',
+      actorClientId: null,
+      actorConnectionType: 'desktop',
+      actorSessionId: null,
+      actorSessionName: null,
+    },
+    document_update_chunk: { ...update, chunkIndex: 1, bytes: 'AA==' },
+    comment_thread: commentThread('{"kind":"text","quote":"notes"}'),
+    comment_message: commentMessage('Looks good'),
+    skill_import: {
+      name: 'notes',
+      lockEntry: JSON.stringify(
+        SkillLockEntrySchema.parse({
+          source: 'https://example.com/skills/notes',
+          contentHash: 'a'.repeat(64),
+          importedAt: AT,
+        }),
+      ),
+      updatedAt: AT,
+    },
+    skill_baseline: {
+      id: 'baseline-1',
+      subjectKey: 'notes',
+      path: 'notes/SKILL.md',
+      metadata: '{}',
+      bytes: 'YQ==',
+      byteLength: 2,
+      chunkCount: 2,
+      createdBy: 'local-person',
+      createdAt: AT,
+    },
+    skill_baseline_chunk: { skillBaselineId: 'baseline-1', chunkIndex: 1, bytes: 'Yg==' },
+  } satisfies Record<ImportRecordKind, unknown>;
+  const manifest = {
+    formatVersion: 4,
+    migrationTag: 'older',
+    migrationCount: 6,
+    ownerLocalIds: ['local-person'],
+    counts: Object.fromEntries(Object.keys(records).map((kind) => [kind, 1])),
+    batches: Object.keys(records).length,
   };
+  expect(ImportManifestSchema.parse(manifest)).toEqual(manifest);
+  for (const [kind, record] of Object.entries(records)) {
+    const batch = { kind, records: [record] };
+    expect(ImportBatchSchema.parse(batch), kind).toEqual(batch);
+  }
+});
+
+test('document import records reject an executable field', () => {
   const batch = { kind: 'document', records: [document] };
   expect(refusedFields({ ...batch, records: [{ ...document, executable: true }] })).toEqual([
     'records.0',

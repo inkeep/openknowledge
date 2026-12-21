@@ -3496,6 +3496,9 @@ msgstr "تحقق من أذونات الملفات وحد مراقبة الملف
 msgid "Check folder permissions and repair the repository's Git data. Sync stays paused until the check succeeds."
 msgstr "تحقق من أذونات المجلد وأصلح بيانات Git للمستودع. تبقى المزامنة متوقفة مؤقتًا حتى ينجح الفحص."
 
+msgid "Check for app updates. If the app is up to date, try again later."
+msgstr "تحقق من وجود تحديثات للتطبيق. إذا كان التطبيق محدّثًا، فأعِد المحاولة لاحقًا."
+
 msgid "Check for updates"
 msgstr "التحقق من التحديثات"
 
@@ -16255,6 +16258,9 @@ msgstr "هذه الرسالة أكبر من أن تُرسل في هذه المح
 msgid "This message is too large to send, even in a new chat. Copy what you want to keep from it, discard it, then start a new chat with a shorter message or fewer attachments."
 msgstr "هذه الرسالة أكبر من أن تُرسل، حتى في محادثة جديدة. انسخ ما تريد الاحتفاظ به منها، ثم تجاهلها وابدأ محادثة جديدة برسالة أقصر أو بمرفقات أقل."
 
+msgid "This move can't continue. Check for app updates or start the move again later."
+msgstr "لا يمكن متابعة النقل. تحقق من وجود تحديثات للتطبيق أو ابدأ النقل من جديد لاحقًا."
+
 msgid "This move would change the value of a property"
 msgstr "هذا النقل سيغير قيمة خاصية"
 
@@ -16596,9 +16602,6 @@ msgstr "لا يتعرّف هذا الإصدار من OpenKnowledge على هذا
 
 msgid "This version of OpenKnowledge doesn't recognize this setting. Update the app to see it, or choose a setting to replace it."
 msgstr "لا يتعرّف هذا الإصدار من OpenKnowledge على هذا الإعداد. حدّث التطبيق لرؤيته، أو اختر إعدادًا ليحلّ محله."
-
-msgid "This version of the app can't move a brain to OpenKnowledge. Update the app, then try again."
-msgstr "لا يستطيع هذا الإصدار من التطبيق نقل دماغ إلى OpenKnowledge. حدّث التطبيق ثم حاول مجدداً."
 
 msgid "This video can't be played in this browser. Try an MP4 or WebM video."
 msgstr "لا يمكن تشغيل هذا الفيديو في هذا المتصفح. جرّب فيديو بصيغة MP4 أو WebM."
@@ -17347,9 +17350,6 @@ msgstr "التحديث جاهز"
 
 msgid "Update required"
 msgstr "التحديث مطلوب"
-
-msgid "Update the app, then check again."
-msgstr "حدّث التطبيق، ثم تحقّق مرة أخرى."
 
 msgid "Update the destination and optional section anchor."
 msgstr "حدّث الوجهة ومرساة القسم الاختيارية."

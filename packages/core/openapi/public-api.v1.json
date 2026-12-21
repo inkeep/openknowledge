@@ -17838,13 +17838,13 @@
           "migrationTag": {
             "type": "string",
             "minLength": 1,
-            "description": "Identifies the export’s data format. Use the hash supplied by the exporter. It must match the destination’s `migrationTag`."
+            "description": "The source’s last migration hash. Keep this value unchanged when resuming an import."
           },
           "migrationCount": {
             "type": "integer",
             "minimum": 0,
             "maximum": 9007199254740991,
-            "description": "Migration count from the export. If the tags differ, the server uses this count to answer `IMPORT_VERSION_INCOMPATIBLE` with `source_schema_newer` or `source_schema_older`."
+            "description": "The source’s migration count. Older servers use this count to diagnose a storage mismatch."
           },
           "ownerLocalIds": {
             "maxItems": 64,
@@ -17874,7 +17874,7 @@
           "batches"
         ],
         "additionalProperties": false,
-        "description": "Describes the export you’re importing. Its `migrationTag` must match the destination."
+        "description": "The export’s format version determines whether Cloud can read it."
       },
       "FileTransferImportBatch": {
         "oneOf": [
@@ -17930,7 +17930,7 @@
         },
         "required": ["manifest"],
         "additionalProperties": false,
-        "description": "Starts an import. Reuse the same `importId` and manifest to resume it."
+        "description": "Starts an import. Reuse the same `importId` and manifest to resume it while Cloud can read the format it was registered with."
       },
       "FileTransferImportBatchRequest": {
         "type": "object",
@@ -19535,7 +19535,7 @@
                   "source_schema_older"
                 ],
                 "examples": ["format_version", "source_schema_newer", "source_schema_older"],
-                "description": "Which version differs: `format_version` (the manifest’s `formatVersion`), `source_schema_newer` (the export is newer than Cloud) or `source_schema_older` (the export is too old for Cloud)."
+                "description": "`format_version` covers unsupported formats and missing or unreadable saved versions. Older servers also check migration tags. For `source_schema_older` or `source_schema_newer`, wait for a compatible server before registering or resuming. Resume an active import with its original manifest."
               }
             },
             "required": ["incompatibility"],
@@ -19543,7 +19543,7 @@
           }
         },
         "required": ["code", "message", "data"],
-        "description": "The export’s format or storage version does not match Cloud. Update OpenKnowledge and export again; for `source_schema_newer`, wait for Cloud to update. Retrying the same request does not help.",
+        "description": "For new imports, update the app and re-export if `formatVersion` is too low. If too high, wait for Cloud to update. Cancel and restart only if Cloud cannot read an unfinished import. Retrying the same request does not help.",
         "additionalProperties": false
       },
       "ImportRecordRefusal": {
@@ -64539,7 +64539,7 @@
             "$ref": "#/components/responses/UnlistedStatus"
           }
         },
-        "description": "Starts an import in an empty brain or resumes an existing import. Use the manifest from a matching release. Set `formatVersion` to 4 and match the destination’s `migrationTag`.\n\nReuse the same `importId` and manifest to get the current `status` and `nextBatchNumber`. A different manifest returns `409` `IMPORT_ATTEMPT_MISMATCH`. A different ID during an active import returns `409` `IMPORT_ATTEMPT_ACTIVE`. If you get `409` `IMPORT_CLEANUP_PENDING`, call `DELETE` with the previous `importId`, or register again after `Retry-After`.\n\n### Required permissions\n\nRequires `can_edit` on the brain. Only the original Owner who created the brain for this import can perform this operation.",
+        "description": "Starts an import in an empty brain. Send the export manifest with `formatVersion` set to 4.\n\nTo resume at `nextBatchNumber`, send the same `importId` and original manifest. A different manifest returns `409` `IMPORT_ATTEMPT_MISMATCH`. A different ID returns `409` `IMPORT_ATTEMPT_ACTIVE`. If Cloud can no longer read the saved import’s format, it returns `422` `IMPORT_VERSION_INCOMPATIBLE`. Call `DELETE`, then register a new ID.\n\nAfter `409` `IMPORT_CLEANUP_PENDING`, call `DELETE` with the previous `importId`, or register again after `Retry-After`.\n\n### Required permissions\n\nRequires `can_edit` on the brain. Only the original Owner who created the brain for this import can perform this operation.",
         "x-openknowledge": {
           "permission": {
             "requires": {
@@ -64914,6 +64914,9 @@
                       "$ref": "#/components/schemas/ImportPathRefused"
                     },
                     {
+                      "$ref": "#/components/schemas/ImportVersionIncompatible"
+                    },
+                    {
                       "allOf": [
                         {
                           "$ref": "#/components/schemas/ErrorBody"
@@ -64923,7 +64926,11 @@
                             "required": ["code"],
                             "properties": {
                               "code": {
-                                "enum": ["UNPROCESSABLE_CONTENT", "IMPORT_PATH_REFUSED"]
+                                "enum": [
+                                  "UNPROCESSABLE_CONTENT",
+                                  "IMPORT_PATH_REFUSED",
+                                  "IMPORT_VERSION_INCOMPATIBLE"
+                                ]
                               }
                             }
                           }
@@ -65254,6 +65261,9 @@
                       "$ref": "#/components/schemas/ImportPathRefused"
                     },
                     {
+                      "$ref": "#/components/schemas/ImportVersionIncompatible"
+                    },
+                    {
                       "allOf": [
                         {
                           "$ref": "#/components/schemas/ErrorBody"
@@ -65263,7 +65273,7 @@
                             "required": ["code"],
                             "properties": {
                               "code": {
-                                "enum": ["IMPORT_PATH_REFUSED"]
+                                "enum": ["IMPORT_PATH_REFUSED", "IMPORT_VERSION_INCOMPATIBLE"]
                               }
                             }
                           }
@@ -65488,6 +65498,9 @@
                       "$ref": "#/components/schemas/ImportDocumentTooLarge"
                     },
                     {
+                      "$ref": "#/components/schemas/ImportVersionIncompatible"
+                    },
+                    {
                       "allOf": [
                         {
                           "$ref": "#/components/schemas/ErrorBody"
@@ -65497,7 +65510,11 @@
                             "required": ["code"],
                             "properties": {
                               "code": {
-                                "enum": ["UNPROCESSABLE_CONTENT", "IMPORT_DOCUMENT_TOO_LARGE"]
+                                "enum": [
+                                  "UNPROCESSABLE_CONTENT",
+                                  "IMPORT_DOCUMENT_TOO_LARGE",
+                                  "IMPORT_VERSION_INCOMPATIBLE"
+                                ]
                               }
                             }
                           }

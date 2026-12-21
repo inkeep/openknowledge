@@ -3496,6 +3496,9 @@ msgstr "检查文件权限和系统的文件监视器限制，然后重启应用
 msgid "Check folder permissions and repair the repository's Git data. Sync stays paused until the check succeeds."
 msgstr "检查文件夹权限并修复仓库的 Git 数据。同步将保持暂停，直到检查成功。"
 
+msgid "Check for app updates. If the app is up to date, try again later."
+msgstr "检查应用更新。如果应用已是最新版本，请稍后重试。"
+
 msgid "Check for updates"
 msgstr "检查更新"
 
@@ -16255,6 +16258,9 @@ msgstr "这条消息太大，无法在此对话中发送。请在新对话中发
 msgid "This message is too large to send, even in a new chat. Copy what you want to keep from it, discard it, then start a new chat with a shorter message or fewer attachments."
 msgstr "这条消息太大，即使在新对话中也无法发送。请先复制你想保留的内容，再将其舍弃，然后用更短的消息或更少的附件开始新对话。"
 
+msgid "This move can't continue. Check for app updates or start the move again later."
+msgstr "无法继续移动。请检查应用更新，或稍后重新开始移动。"
+
 msgid "This move would change the value of a property"
 msgstr "此移动会改变某个属性的值"
 
@@ -16596,9 +16602,6 @@ msgstr "此版本的 OpenKnowledge 无法识别此设置。请重新加载页面
 
 msgid "This version of OpenKnowledge doesn't recognize this setting. Update the app to see it, or choose a setting to replace it."
 msgstr "此版本的 OpenKnowledge 无法识别此设置。请更新应用以查看，或选择一个设置来替换它。"
-
-msgid "This version of the app can't move a brain to OpenKnowledge. Update the app, then try again."
-msgstr "此版本的应用无法将大脑迁移到 OpenKnowledge。请更新应用后再试。"
 
 msgid "This video can't be played in this browser. Try an MP4 or WebM video."
 msgstr "此浏览器无法播放该视频。请尝试 MP4 或 WebM 格式的视频。"
@@ -17347,9 +17350,6 @@ msgstr "更新已就绪"
 
 msgid "Update required"
 msgstr "需要更新"
-
-msgid "Update the app, then check again."
-msgstr "请更新应用，然后重新检查。"
 
 msgid "Update the destination and optional section anchor."
 msgstr "更新目标地址和可选的章节锚点。"

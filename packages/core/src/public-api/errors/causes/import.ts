@@ -114,11 +114,11 @@ export const IMPORT_CAUSES = {
     status: 422,
     retryable: false,
     summary:
-      'The export’s format or storage version does not match Cloud. Update OpenKnowledge and export again; for `source_schema_newer`, wait for Cloud to update.',
+      'For new imports, update the app and re-export if `formatVersion` is too low. If too high, wait for Cloud to update. Cancel and restart only if Cloud cannot read an unfinished import.',
     data: {
       incompatibility: responseEnum(IMPORT_VERSION_INCOMPATIBILITIES).meta({
         description:
-          'Which version differs: `format_version` (the manifest’s `formatVersion`), `source_schema_newer` (the export is newer than Cloud) or `source_schema_older` (the export is too old for Cloud).',
+          '`format_version` covers unsupported formats and missing or unreadable saved versions. Older servers also check migration tags. For `source_schema_older` or `source_schema_newer`, wait for a compatible server before registering or resuming. Resume an active import with its original manifest.',
       }),
     },
     legacyReason: null,

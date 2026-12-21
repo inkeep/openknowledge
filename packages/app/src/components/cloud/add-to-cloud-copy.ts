@@ -88,7 +88,7 @@ export const BLOCKER_COPY: Record<
   },
   'schema-mismatch': {
     title: msg`This app version doesn't match the cloud`,
-    nextStep: msg`Update the app, then check again.`,
+    nextStep: msg`Check for app updates. If the app is up to date, try again later.`,
   },
 };
 
@@ -139,7 +139,7 @@ export const PROBLEM_COPY: Record<CloudConvertProblem, MessageDescriptor> = {
   'folder-release-pending': msg`The cloud brain was deleted. Make sure the original folder is available, then choose Close to retry local setup.`,
   'journal-unreadable': msg`OpenKnowledge couldn't read the history of moves to the cloud on this computer. Contact support before trying again.`,
   'receipt-mismatch': msg`The cloud copy didn't match this brain. Nothing changed on this computer. Try again.`,
-  'schema-mismatch': msg`This version of the app can't move a brain to OpenKnowledge. Update the app, then try again.`,
+  'schema-mismatch': msg`This move can't continue. Check for app updates or start the move again later.`,
   'local-busy': msg`Another app or tool is using this brain on this computer. Close it, then try again.`,
   'cloud-unavailable': msg`The cloud service isn't available right now. Try again in a few minutes.`,
   'cloud-open-failed': msg`The cloud brain is ready, but its window couldn't open. Open it to finish setup.`,
