@@ -6125,6 +6125,9 @@ msgstr "Edited"
 msgid "Edited {editedAgo}"
 msgstr "Edited {editedAgo}"
 
+msgid "Edited files"
+msgstr "Edited files"
+
 msgid "Edited locally since it was installed"
 msgstr "Edited locally since it was installed"
 

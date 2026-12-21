@@ -6125,6 +6125,9 @@ msgstr "সম্পাদিত"
 msgid "Edited {editedAgo}"
 msgstr "{editedAgo} সম্পাদিত"
 
+msgid "Edited files"
+msgstr "ফাইলগুলো সম্পাদনা করা হয়েছে"
+
 msgid "Edited locally since it was installed"
 msgstr "ইনস্টল হওয়ার পর থেকে স্থানীয়ভাবে সম্পাদিত"
 

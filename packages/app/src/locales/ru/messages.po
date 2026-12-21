@@ -6127,6 +6127,9 @@ msgstr "Изменено"
 msgid "Edited {editedAgo}"
 msgstr "Изменено {editedAgo}"
 
+msgid "Edited files"
+msgstr "Файлы отредактированы"
+
 msgid "Edited locally since it was installed"
 msgstr "Изменён локально после установки"
 

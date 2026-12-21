@@ -6125,6 +6125,9 @@ msgstr "已编辑"
 msgid "Edited {editedAgo}"
 msgstr "{editedAgo}编辑"
 
+msgid "Edited files"
+msgstr "已编辑文件"
+
 msgid "Edited locally since it was installed"
 msgstr "自安装以来在本地被编辑过"
 

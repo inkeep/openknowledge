@@ -6125,6 +6125,9 @@ msgstr "ترمیم شدہ"
 msgid "Edited {editedAgo}"
 msgstr "{editedAgo} ترمیم ہوئی"
 
+msgid "Edited files"
+msgstr "فائلوں میں ترمیم کر دی گئی"
+
 msgid "Edited locally since it was installed"
 msgstr "نصب ہونے کے بعد مقامی طور پر ترمیم ہوئی"
 

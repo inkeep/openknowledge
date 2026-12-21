@@ -6125,6 +6125,9 @@ msgstr "Disunting"
 msgid "Edited {editedAgo}"
 msgstr "Disunting {editedAgo}"
 
+msgid "Edited files"
+msgstr "Berkas telah disunting"
+
 msgid "Edited locally since it was installed"
 msgstr "Disunting secara lokal sejak dipasang"
 

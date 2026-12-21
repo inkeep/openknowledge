@@ -6125,6 +6125,9 @@ msgstr "مُحرَّر"
 msgid "Edited {editedAgo}"
 msgstr "حُرِّر {editedAgo}"
 
+msgid "Edited files"
+msgstr "تم تعديل الملفات"
+
 msgid "Edited locally since it was installed"
 msgstr "حُرِّر محليًا منذ تثبيته"
 

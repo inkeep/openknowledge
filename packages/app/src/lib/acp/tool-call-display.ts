@@ -9,6 +9,7 @@ import {
 import { fileNameTitle } from '@inkeep/openknowledge-core/constants/doc-extensions';
 import { graphemePrefix } from '@inkeep/openknowledge-core/utils/grapheme-clip';
 import { plural, t } from '@lingui/core/macro';
+import type { RenderedToolCall } from './thread-event-model';
 
 export type ToolCallGlyph =
   | 'read'
@@ -377,15 +378,24 @@ export function toolRunKey(call: ToolCallFacts): string {
     : `kind:${call.toolKind}`;
 }
 
-export function describeToolCall(call: ToolCallFacts): ToolCallDisplay {
+export function describeToolCall(
+  call: ToolCallFacts & Pick<RenderedToolCall, 'status'>,
+): ToolCallDisplay {
   const openKnowledge = identifyOpenKnowledgeToolCall(call.identity, call.rawInput);
   if (openKnowledge !== null) return openKnowledgeDisplay(openKnowledge.tool, openKnowledge.args);
-  const text = mcpServerAndTool(call.identity) ?? call.title;
+  const isCompletedGenericEdit =
+    call.status === 'completed' &&
+    call.toolKind === 'edit' &&
+    call.identity === null &&
+    call.title === 'Editing files';
+  const text = isCompletedGenericEdit
+    ? t`Edited files`
+    : (mcpServerAndTool(call.identity) ?? call.title);
   const value = argumentValue(call.rawInput);
   const redundant = value !== undefined && text.includes(value);
   return {
     text,
-    verbatim: true,
+    ...(isCompletedGenericEdit ? {} : { verbatim: true }),
     glyph: KIND_GLYPHS[call.toolKind] ?? 'other',
     ...(value === undefined || redundant ? {} : { preview: ellipsize(value) }),
   };
