@@ -217,7 +217,7 @@ Do this before a folder opens in v1: a project MCP entry can override the v1 con
 
 </Callout>
 
-**Old MCP entries.** Opening a folder or running `openknowledge start` leaves saved MCP entries unchanged. In each project's settings, and once in the user's settings for all projects, delete a file that contains only stale v0 OpenKnowledge entries. Otherwise, delete just those entries and keep other servers, settings and comments intact. Record each removal in the report.
+**Old MCP entries.** Opening a folder or running `openknowledge start` leaves saved MCP entries unchanged. In each project's settings, and once in the user's settings for all projects, remove only the stale v0 OpenKnowledge entries and keep every other server, setting and comment. Never delete a settings file, even one that holds nothing else: tools such as Claude Code keep other state in the same file. Record each removal in the report.
 
 **Old OpenKnowledge skill.** The v0 `open-knowledge` and `open-knowledge-discovery` skills tell agents to use outdated commands such as `ok init`. Delete the copies the plan lists, in each project and in `~/.claude/skills`, `~/.codex/skills` and `~/.cursor/skills`. For a symbolic link, remove only the link. To tell whether a copy was customized, compare it with the other v0 copies: unedited copies match each other. A single copy, or copies that all differ the same way, may still carry the user's edits, so delete them only after the backup holds them. Leave the v1 `openknowledge` skill and unrelated skills alone.
 
