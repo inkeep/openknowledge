@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { COMMENT_RESTING_LINE_ALPHA } from '@inkeep/openknowledge-core/theme/base16';
+import { COMMENT_RESTING_RING_ALPHA } from '@inkeep/openknowledge-core/theme/base16';
 import { assert, describe, expect, test } from 'vitest';
 
 const GLOBALS_CSS = resolve(dirname(fileURLToPath(import.meta.url)), '../globals.css');
@@ -62,14 +62,14 @@ describe('comment highlight hue', () => {
   test.each([
     ['light', 0],
     ['dark', 1],
-  ] as const)('resting underline clears 3:1 on the %s canvas', (theme, index) => {
+  ] as const)('resting media ring clears 3:1 on the %s canvas', (theme, index) => {
     const canvas = CANVASES[theme].rgb;
-    const line = composite(
+    const ring = composite(
       hue(declarations('--ok-comment-hue')[index]),
-      COMMENT_RESTING_LINE_ALPHA,
+      COMMENT_RESTING_RING_ALPHA,
       canvas,
     );
-    expect(contrast(line, canvas)).toBeGreaterThanOrEqual(MIN_NONTEXT_CONTRAST);
+    expect(contrast(ring, canvas)).toBeGreaterThanOrEqual(MIN_NONTEXT_CONTRAST);
   });
 
   test('the two themes take different hues', () => {

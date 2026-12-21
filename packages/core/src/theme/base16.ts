@@ -203,17 +203,17 @@ export const VIEWER_FIND_ACTIVE_TINT = 0.6;
 
 export const CALLOUT_WASH_TINT = 0.06;
 
-export const COMMENT_RESTING_LINE_ALPHA = 0.7;
+export const COMMENT_RESTING_RING_ALPHA = 0.7;
 
 function commentHue(surface: string, preferred: string): string {
   const endpoint = highestContrast(surface, ['#000000', '#ffffff']);
-  const restingLineReads = (candidate: string) =>
-    contrastRatio(surface, mixHex(surface, candidate, COMMENT_RESTING_LINE_ALPHA)) >=
+  const restingRingReads = (candidate: string) =>
+    contrastRatio(surface, mixHex(surface, candidate, COMMENT_RESTING_RING_ALPHA)) >=
     MINIMUM_CONTRAST_RATIO.graphical;
   return readingOrEndpoint(
-    nearestReading(preferred, endpoint, restingLineReads),
+    nearestReading(preferred, endpoint, restingRingReads),
     endpoint,
-    `No comment hue keeps a ${MINIMUM_CONTRAST_RATIO.graphical}:1 resting underline against ${surface}`,
+    `No comment hue keeps a ${MINIMUM_CONTRAST_RATIO.graphical}:1 resting media ring against ${surface}`,
   );
 }
 

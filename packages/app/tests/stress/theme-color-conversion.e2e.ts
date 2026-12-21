@@ -2,7 +2,7 @@ import { E2E_PAGE_MODULES_SOURCE } from '../../src/build/prebuilt-dev-contract.t
 import type * as PageModules from '../../src/test-utils/e2e-page-modules.ts';
 import { expect, servedModuleUrl, test } from './_helpers';
 
-test('painted comment underlines retain their sRGB contrast in both default modes', async ({
+test('painted comment rings on media retain their sRGB contrast in both default modes', async ({
   page,
 }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -13,8 +13,18 @@ test('painted comment underlines retain their sRGB contrast in both default mode
     const originalClass = root.className;
     const surface = document.createElement('div');
     surface.className = 'bg-background';
-    const probe = document.createElement('span');
-    surface.append(probe);
+    const editor = document.createElement('div');
+    editor.className = 'ProseMirror';
+    const probe = document.createElement('div');
+    probe.setAttribute('data-comment-media', '');
+    const wrapper = document.createElement('div');
+    wrapper.className = 'jsx-component-wrapper';
+    const image = document.createElement('div');
+    image.className = 'ok-image-slot';
+    wrapper.append(image);
+    probe.append(wrapper);
+    editor.append(probe);
+    surface.append(editor);
     document.body.append(surface);
     const canvas = document.createElement('canvas');
     canvas.width = canvas.height = 1;
@@ -25,23 +35,23 @@ test('painted comment underlines retain their sRGB contrast in both default mode
         root.classList.toggle('dark', mode === 'dark');
         root.classList.toggle('light', mode === 'light');
         const segment = buildAnchorSegments([{ id: 'comment', from: 0, to: 1 }])[0];
-        probe.style.cssText = segment.style;
-        const shadow = getComputedStyle(probe).boxShadow;
+        probe.style.cssText = segment.mediaStyle;
+        const ring = getComputedStyle(image).outlineColor;
         probe.style.backgroundColor = commentColor(0.7);
-        const lineColor = getComputedStyle(probe).backgroundColor;
+        const restingRingColor = getComputedStyle(probe).backgroundColor;
         const background = getComputedStyle(surface).backgroundColor;
         context.clearRect(0, 0, 1, 1);
         context.fillStyle = background;
         context.fillRect(0, 0, 1, 1);
         const backgroundPixels = [...context.getImageData(0, 0, 1, 1).data];
         const backgroundRgb = backgroundPixels.slice(0, 3);
-        context.fillStyle = lineColor;
+        context.fillStyle = restingRingColor;
         context.fillRect(0, 0, 1, 1);
         const paintedRgb = [...context.getImageData(0, 0, 1, 1).data].slice(0, 3);
         return {
           mode,
-          shadow,
-          lineColor,
+          ring,
+          restingRingColor,
           background,
           backgroundRgb,
           backgroundAlpha: backgroundPixels[3],
@@ -61,7 +71,7 @@ test('painted comment underlines retain their sRGB contrast in both default mode
     }, 0);
   for (const sample of samples) {
     expect(sample.backgroundAlpha, JSON.stringify(sample)).toBe(255);
-    expect(sample.shadow).toContain(sample.lineColor);
+    expect(sample.ring).toBe(sample.restingRingColor);
     const [low, high] = [luminance(sample.paintedRgb), luminance(sample.backgroundRgb)].sort(
       (a, b) => a - b,
     );

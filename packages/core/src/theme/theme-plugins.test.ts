@@ -5,7 +5,7 @@ import {
   type Base16Scheme,
   base16ToTokens,
   CALLOUT_WASH_TINT,
-  COMMENT_RESTING_LINE_ALPHA,
+  COMMENT_RESTING_RING_ALPHA,
   DIFF_DELETION_OPACITY,
   DIFF_DELETION_TINT,
   EDITOR_FIND_ACTIVE_TINT,
@@ -137,8 +137,8 @@ function expectEditorMarksReadable(label: string, tokens: Record<string, string>
     `${label} code block title`,
   ).toBeGreaterThanOrEqual(4.5);
   expect(
-    contrast(mixHex(page, tokens['ok-comment-hue'] ?? '', COMMENT_RESTING_LINE_ALPHA), page),
-    `${label} resting comment underline`,
+    contrast(mixHex(page, tokens['ok-comment-hue'] ?? '', COMMENT_RESTING_RING_ALPHA), page),
+    `${label} resting comment media ring`,
   ).toBeGreaterThanOrEqual(3);
   const faded = (color: string) => mixHex(page, color, DIFF_DELETION_OPACITY);
   expect(
@@ -405,7 +405,7 @@ describe('token mapping + generateColorThemesCss', () => {
     }
   });
 
-  test('every generated palette theme keeps code block titles, unresolved links and deleted diff text readable, and comment underlines visible', () => {
+  test('every generated palette theme keeps code block titles, unresolved links and deleted diff text readable, and comment media rings visible', () => {
     for (const theme of THEME_PLUGINS) {
       if (!theme.toTokens) continue;
       expectEditorMarksReadable(theme.id, theme.toTokens());

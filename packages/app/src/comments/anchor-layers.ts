@@ -1,4 +1,4 @@
-import { COMMENT_RESTING_LINE_ALPHA } from '@inkeep/openknowledge-core/theme/base16';
+import { COMMENT_RESTING_RING_ALPHA } from '@inkeep/openknowledge-core/theme/base16';
 
 export interface PlacedAnchor {
   id: string | null;
@@ -17,22 +17,21 @@ export interface AnchorSegment {
 
 const COMMENT_HUE = 'var(--ok-comment-hue, rgb(37 99 235))';
 
-const RESTING = { fill: 0.12, line: COMMENT_RESTING_LINE_ALPHA };
+const RESTING = { fill: 0.12, ring: COMMENT_RESTING_RING_ALPHA };
 
-const ACTIVE = { fill: 0.28, line: 1 };
+const ACTIVE = { fill: 0.28, ring: 1 };
 
 export function commentColor(alpha: number): string {
   return `color-mix(in srgb,${COMMENT_HUE} ${alpha * 100}%,transparent)`;
 }
 
 function style(anchor: PlacedAnchor, active: boolean): string {
-  const { fill, line } = active ? ACTIVE : RESTING;
+  const { fill } = active ? ACTIVE : RESTING;
   return [
     'border-radius:2px',
     'padding-bottom:1px',
     ...(anchor.id === null ? [] : ['cursor:pointer']),
     `background-color:${commentColor(fill)}`,
-    `box-shadow:inset 0 -2px 0 ${commentColor(line)}`,
     '',
   ].join(';');
 }
@@ -48,10 +47,10 @@ function blockStyle(anchor: PlacedAnchor, active: boolean): string {
 }
 
 function mediaStyle(anchor: PlacedAnchor, active: boolean): string {
-  const { fill, line } = active ? ACTIVE : RESTING;
+  const { fill, ring } = active ? ACTIVE : RESTING;
   return [
     ...(anchor.id === null ? [] : ['cursor:pointer']),
-    `--ok-comment-media-ring:${commentColor(line)}`,
+    `--ok-comment-media-ring:${commentColor(ring)}`,
     `--ok-comment-media-fill:${commentColor(fill)}`,
     '',
   ].join(';');

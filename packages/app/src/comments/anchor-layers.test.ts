@@ -4,12 +4,8 @@ import { buildAnchorSegments, commentColor, type PlacedAnchor } from './anchor-l
 const at = (id: string | null, from: number, to: number): PlacedAnchor => ({ id, from, to });
 
 const ACTIVE_FILL = commentColor(0.28);
-const RESTING =
-  `border-radius:2px;padding-bottom:1px;cursor:pointer;background-color:${commentColor(0.12)};` +
-  `box-shadow:inset 0 -2px 0 ${commentColor(0.7)};`;
-const ACTIVE =
-  `border-radius:2px;padding-bottom:1px;cursor:pointer;background-color:${ACTIVE_FILL};` +
-  `box-shadow:inset 0 -2px 0 ${commentColor(1)};`;
+const RESTING = `border-radius:2px;padding-bottom:1px;cursor:pointer;background-color:${commentColor(0.12)};`;
+const ACTIVE = `border-radius:2px;padding-bottom:1px;cursor:pointer;background-color:${ACTIVE_FILL};`;
 
 describe('buildAnchorSegments', () => {
   it('mixes comment opacity in sRGB to preserve the contrast contract', () => {
