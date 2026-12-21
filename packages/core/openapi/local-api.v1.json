@@ -6127,7 +6127,7 @@
           }
         }
       },
-      "ConcurrentOperation": {
+      "ConcurrentOperationOrDocumentAlreadyExists": {
         "description": "Conflict",
         "content": {
           "application/json": {
@@ -6135,6 +6135,9 @@
               "anyOf": [
                 {
                   "$ref": "#/components/schemas/ConcurrentOperation"
+                },
+                {
+                  "$ref": "#/components/schemas/DocumentAlreadyExists"
                 },
                 {
                   "allOf": [
@@ -6146,7 +6149,7 @@
                         "required": ["code"],
                         "properties": {
                           "code": {
-                            "enum": ["CONCURRENT_OPERATION"]
+                            "enum": ["CONCURRENT_OPERATION", "DOCUMENT_ALREADY_EXISTS"]
                           }
                         }
                       }
@@ -12771,44 +12774,7 @@
             "$ref": "#/components/responses/DetectedSkillsAndSkillsNotFound"
           },
           "409": {
-            "description": "Conflict",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/ConcurrentOperation"
-                    },
-                    {
-                      "$ref": "#/components/schemas/DocumentAlreadyExists"
-                    },
-                    {
-                      "allOf": [
-                        {
-                          "$ref": "#/components/schemas/ErrorBody"
-                        },
-                        {
-                          "not": {
-                            "required": ["code"],
-                            "properties": {
-                              "code": {
-                                "enum": ["CONCURRENT_OPERATION", "DOCUMENT_ALREADY_EXISTS"]
-                              }
-                            }
-                          }
-                        }
-                      ],
-                      "description": "An error this operation does not list, such as a code a later release added. A code the operation lists always matches its own schema."
-                    }
-                  ]
-                }
-              }
-            },
-            "headers": {
-              "Retry-After": {
-                "$ref": "#/components/headers/RetryAfter"
-              }
-            }
+            "$ref": "#/components/responses/ConcurrentOperationOrDocumentAlreadyExists"
           },
           "412": {
             "$ref": "#/components/responses/PreconditionFailed"
@@ -13565,7 +13531,7 @@
       "post": {
         "operationId": "local_device_skills_reimport",
         "summary": "Update an imported Global skill from its source",
-        "description": "Replaces the chosen folder from the source recorded for the skill name. This overwrites edits and removes all files absent from the source, including local additions. Preview with `local_device_skills_upstream_get`. A skill with no recorded source answers `400`.\n\n### Required permissions\n\nRequires the desktop background process. The local brain server returns `404`.",
+        "description": "Updates the chosen copy from its recorded source. Overwrites edits to files the source ships and keeps files you added. The preferred copy also loses files the source removed since the last import. A local folder where the source ships a file, or the reverse, answers `409` `DOCUMENT_ALREADY_EXISTS` and changes nothing. Preview with `local_device_skills_upstream_get`. No recorded source answers `400`.\n\n### Required permissions\n\nRequires the desktop background process. The local brain server returns `404`.",
         "tags": ["Device"],
         "parameters": [
           {
@@ -13596,7 +13562,7 @@
             "$ref": "#/components/responses/DetectedSkillsAndSkillsNotFound"
           },
           "409": {
-            "$ref": "#/components/responses/ConcurrentOperation"
+            "$ref": "#/components/responses/ConcurrentOperationOrDocumentAlreadyExists"
           },
           "412": {
             "$ref": "#/components/responses/PreconditionFailed"
@@ -13726,7 +13692,41 @@
             "$ref": "#/components/responses/DetectedSkillsAndSkillsNotFound"
           },
           "409": {
-            "$ref": "#/components/responses/ConcurrentOperation"
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ConcurrentOperation"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/ErrorBody"
+                        },
+                        {
+                          "not": {
+                            "required": ["code"],
+                            "properties": {
+                              "code": {
+                                "enum": ["CONCURRENT_OPERATION"]
+                              }
+                            }
+                          }
+                        }
+                      ],
+                      "description": "An error this operation does not list, such as a code a later release added. A code the operation lists always matches its own schema."
+                    }
+                  ]
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            }
           },
           "412": {
             "$ref": "#/components/responses/PreconditionFailed"

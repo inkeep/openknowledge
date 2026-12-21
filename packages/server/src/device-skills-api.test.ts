@@ -6,6 +6,7 @@ import {
   mkdirSync,
   openSync,
   readFileSync,
+  readlinkSync,
   rmdirSync,
   rmSync,
   symlinkSync,
@@ -1541,6 +1542,113 @@ async function importedDeviceFork() {
     },
   };
 }
+
+async function importedGlobalBundle() {
+  const home = skillCopyFixture();
+  const skillMd = (body: string) => `---\nname: writer\ndescription: Writes.\n---\n${body}\n`;
+  let published: Record<string, string> = {
+    'SKILL.md': skillMd('First'),
+    'guide.md': 'Guide v1',
+    'old.md': 'Old',
+  };
+  const request = deviceSkillRequest(home, async (url) => {
+    if (String(url).endsWith('/index.json'))
+      return Response.json({ skills: [{ name: 'writer', files: Object.keys(published) }] });
+    const file = Object.keys(published).find((path) => String(url).endsWith(`/writer/${path}`));
+    return file === undefined ? new Response(null, { status: 404 }) : new Response(published[file]);
+  });
+  expect(
+    (await request('POST', 'import', { source: 'skills.fixture.example', skill: 'writer' })).status,
+  ).toBe(201);
+  const dir = join(home, '.agents/skills/writer');
+  expect(readFileSync(join(dir, 'old.md'), 'utf8')).toBe('Old');
+  return {
+    home,
+    dir,
+    request,
+    skillMd,
+    publish(files: Record<string, string>) {
+      published = files;
+    },
+  };
+}
+
+test('a Global reimport keeps added files and deletes only files the source dropped', async () => {
+  const { home, dir, request, skillMd, publish } = await importedGlobalBundle();
+  mkdirSync(join(dir, 'notes'), { recursive: true });
+  writeFileSync(join(dir, 'notes/mine.md'), 'Mine');
+  symlinkSync('guide.md', join(dir, 'alias.md'));
+  symlinkSync('old.md', join(dir, 'stale.md'));
+  symlinkSync(join(dir, 'old.md'), join(dir, 'stale-absolute.md'));
+  symlinkSync('../writer/notes/mine.md', join(dir, 'outward.md'));
+  rmSync(join(dir, 'guide.md'));
+  symlinkSync(join(home, 'elsewhere.md'), join(dir, 'guide.md'));
+  publish({ 'SKILL.md': skillMd('Second'), 'guide.md': 'Guide v2' });
+  expect(await request('POST', 'writer/reimport', {})).toMatchObject({
+    status: 200,
+    body: { updated: true },
+  });
+  expect(readFileSync(join(dir, 'SKILL.md'), 'utf8')).toContain('Second');
+  expect(readFileSync(join(dir, 'guide.md'), 'utf8')).toBe('Guide v2');
+  expect(lstatSync(join(dir, 'guide.md')).isFile()).toBe(true);
+  expect(existsSync(join(home, 'elsewhere.md'))).toBe(false);
+  expect(existsSync(join(dir, 'old.md'))).toBe(false);
+  expect(readFileSync(join(dir, 'notes/mine.md'), 'utf8')).toBe('Mine');
+  expect(readlinkSync(join(dir, 'alias.md'))).toBe('guide.md');
+  expect(readFileSync(join(dir, 'outward.md'), 'utf8')).toBe('Mine');
+  expect(lstatSync(join(dir, 'stale.md'), { throwIfNoEntry: false })).toBeUndefined();
+  expect(lstatSync(join(dir, 'stale-absolute.md'), { throwIfNoEntry: false })).toBeUndefined();
+  expect(await request('POST', 'writer/reimport', {})).toMatchObject({
+    status: 200,
+    body: { updated: false },
+  });
+});
+
+test('a Global source update that only drops a file deletes it', async () => {
+  const { dir, request, skillMd, publish } = await importedGlobalBundle();
+  writeFileSync(join(dir, 'mine.md'), 'Mine');
+  publish({ 'SKILL.md': skillMd('First'), 'guide.md': 'Guide v1' });
+  expect(await request('GET', 'writer/upstream')).toMatchObject({
+    body: { updateAvailable: true },
+  });
+  expect(await request('POST', 'writer/reimport', {})).toMatchObject({
+    status: 200,
+    body: { updated: true },
+  });
+  expect(existsSync(join(dir, 'old.md'))).toBe(false);
+  expect(readFileSync(join(dir, 'mine.md'), 'utf8')).toBe('Mine');
+});
+
+test('a Global reimport refuses to replace a local folder at a path the source ships', async () => {
+  const { dir, request, skillMd, publish } = await importedGlobalBundle();
+  mkdirSync(join(dir, 'extra.md'));
+  writeFileSync(join(dir, 'extra.md/inside.md'), 'Mine');
+  publish({ 'SKILL.md': skillMd('Second'), 'guide.md': 'Guide v1', 'extra.md': 'Extra' });
+  expect(await request('POST', 'writer/reimport', {})).toMatchObject({
+    status: 409,
+    body: { message: expect.stringContaining('extra.md') },
+  });
+  expect(readFileSync(join(dir, 'extra.md/inside.md'), 'utf8')).toBe('Mine');
+  expect(readFileSync(join(dir, 'SKILL.md'), 'utf8')).toContain('First');
+});
+
+test('a reimported host copy that kept an added file reads as up to date', async () => {
+  const { request, fork, published } = await importedDeviceFork();
+  writeFileSync(join(fork, 'mine.md'), 'Mine');
+  expect(await request('POST', 'writer/reimport', { host: 'claude' })).toMatchObject({
+    status: 200,
+    body: { updated: true },
+  });
+  expect(readFileSync(join(fork, 'SKILL.md'), 'utf8')).toBe(published);
+  expect(readFileSync(join(fork, 'mine.md'), 'utf8')).toBe('Mine');
+  expect(await request('GET', 'writer/upstream?host=claude')).toMatchObject({
+    body: { updateAvailable: false },
+  });
+  expect(await request('POST', 'writer/reimport', { host: 'claude' })).toMatchObject({
+    status: 200,
+    body: { updated: false },
+  });
+});
 
 test('a fork that rejoins the preferred copy during reimport cannot redirect the write', async () => {
   const { request, restoreDuringFetch } = await importedDeviceFork();

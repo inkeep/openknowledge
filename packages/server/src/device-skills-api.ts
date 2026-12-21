@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, lstatSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import {
   AGENTS_SKILLS_ROOT,
@@ -421,6 +421,7 @@ export function createDeviceSkillsApi(options: DeviceSkillsApiOptions): DeviceSk
     replace: boolean,
     target?: MachineSkillSelection,
     signal?: AbortSignal,
+    merge?: { readonly removed: readonly string[] },
   ) => {
     const imported = await operations.importInline(
       {
@@ -434,9 +435,27 @@ export function createDeviceSkillsApi(options: DeviceSkillsApiOptions): DeviceSk
       bundle.files,
       target,
       signal,
+      merge,
     );
     if (!imported.ok) throw refusal(imported);
     return imported.success;
+  };
+
+  const upstreamPathsHash = (
+    absDir: string,
+    upstream: { readonly files: readonly { readonly path: string }[] },
+  ) => {
+    try {
+      const files = [];
+      for (const { path } of upstream.files) {
+        const abs = join(absDir, path);
+        if (lstatSync(abs, { throwIfNoEntry: false })?.isFile() !== true) return null;
+        files.push({ relPath: path, bytes: readFileSync(abs), content: null });
+      }
+      return skillBundleContentHash(readFileSync(join(absDir, 'SKILL.md'), 'utf-8'), files);
+    } catch {
+      return null;
+    }
   };
 
   const upstreamOf = async (name: string, host?: string) => {
@@ -481,15 +500,19 @@ export function createDeviceSkillsApi(options: DeviceSkillsApiOptions): DeviceSk
       skillMd,
       upstream.files.map(({ path, bytes }) => ({ relPath: path, bytes, content: null })),
     );
-    const recordCurrent =
-      target.preferred &&
-      planReimportDiff({
-        upstreamHash: upstream.contentHash,
-        upstreamFiles: upstream.files.map((file) => file.path),
-        entry,
-        local: { contentHash: row.contentHash, files: listSkillBundledFilePaths(absDir) },
-      }).upToDate;
-    const upToDate = row.contentHash === localHash || recordCurrent;
+    const plan = target.preferred
+      ? planReimportDiff({
+          upstreamHash: upstream.contentHash,
+          upstreamFiles: upstream.files.map((file) => file.path),
+          entry,
+          local: { contentHash: row.contentHash, files: listSkillBundledFilePaths(absDir) },
+        })
+      : { upToDate: false, removedUpstream: [] };
+    const recordCurrent = plan.upToDate;
+    const upToDate =
+      row.contentHash === localHash ||
+      recordCurrent ||
+      (!target.preferred && upstreamPathsHash(absDir, upstream) === localHash);
     return {
       absDir,
       entry,
@@ -497,6 +520,7 @@ export function createDeviceSkillsApi(options: DeviceSkillsApiOptions): DeviceSk
       ref: acquired.ref,
       upToDate,
       recordCurrent,
+      removedUpstream: plan.removedUpstream,
       localHash,
       target,
       skillMd,
@@ -1391,8 +1415,17 @@ export function createDeviceSkillsApi(options: DeviceSkillsApiOptions): DeviceSk
         reimport: api.reimport.handler(({ input, errors }) =>
           runOperation(errors, async () => {
             const { name, host } = input;
-            const { entry, upstream, ref, upToDate, recordCurrent, localHash, target, skillMd } =
-              await upstreamOf(name, host);
+            const {
+              entry,
+              upstream,
+              ref,
+              upToDate,
+              recordCurrent,
+              removedUpstream,
+              localHash,
+              target,
+              skillMd,
+            } = await upstreamOf(name, host);
             const updated = !upToDate;
             if (updated) {
               editableDir(name, host);
@@ -1402,6 +1435,8 @@ export function createDeviceSkillsApi(options: DeviceSkillsApiOptions): DeviceSk
                 entry.source,
                 true,
                 target,
+                undefined,
+                { removed: removedUpstream },
               );
             }
             if (!target.preferred || recordCurrent)

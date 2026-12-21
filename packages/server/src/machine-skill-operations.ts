@@ -1,5 +1,13 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { existsSync, lstatSync, readFileSync, readlinkSync, realpathSync, statSync } from 'node:fs';
+import {
+  existsSync,
+  lstatSync,
+  readdirSync,
+  readFileSync,
+  readlinkSync,
+  realpathSync,
+  statSync,
+} from 'node:fs';
 import { mkdtemp, readFile } from 'node:fs/promises';
 import { basename, dirname, join, relative, resolve, sep, win32 } from 'node:path';
 import {
@@ -32,6 +40,7 @@ import {
 import { describeFmEditError, fmEditProblemInWords } from './fm-edit-error.ts';
 import {
   tracedChmodSync,
+  tracedCpSync,
   tracedMkdirSync,
   tracedRenameSync,
   tracedRmdirSync,
@@ -426,6 +435,35 @@ export function backupLocationsAtRemoval(
   ].join(' ');
 }
 
+function keepLocalFiles(
+  from: string,
+  to: string,
+  removed: ReadonlySet<string>,
+): string | undefined {
+  const removedPaths = new Set([...removed].map((rel) => join(from, rel)));
+  const walk = (prefix: string): string | undefined => {
+    for (const entry of readdirSync(join(from, prefix), { withFileTypes: true })) {
+      const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
+      if (removed.has(rel)) continue;
+      const source = join(from, rel);
+      const staged = join(to, rel);
+      const there = lstatSync(staged, { throwIfNoEntry: false });
+      if (there !== undefined && entry.isDirectory() !== there.isDirectory()) return rel;
+      if (entry.isDirectory()) {
+        if (there === undefined) tracedMkdirSync(staged);
+        const clash = walk(rel);
+        if (clash !== undefined) return clash;
+      } else if (there !== undefined) continue;
+      else if (entry.isSymbolicLink()) {
+        const target = readlinkSync(source);
+        if (!removedPaths.has(resolve(dirname(source), target))) tracedSymlinkSync(target, staged);
+      } else if (entry.isFile()) tracedCpSync(source, staged);
+    }
+    return undefined;
+  };
+  return walk('');
+}
+
 function concurrentOperation(title: string): MachineSkillRefusal {
   return { ok: false, status: 409, urn: 'urn:openknowledge:error:concurrent-operation', title };
 }
@@ -641,6 +679,7 @@ export interface MachineSkillOperations {
     files: NonNullable<SkillInlineImportRequest['files']>,
     target?: MachineSkillSelection,
     signal?: AbortSignal,
+    merge?: { readonly removed: readonly string[] },
   ): Promise<MachineSkillImport>;
   deleteSkill(
     name: string,
@@ -759,6 +798,7 @@ export function createMachineSkillOperations(shared: MachineSkillCatalog): Machi
     files: NonNullable<SkillInlineImportRequest['files']>,
     target?: MachineSkillSelection,
     signal?: AbortSignal,
+    merge?: { readonly removed: readonly string[] },
   ): Promise<MachineSkillImport> => {
     const name = body.skill ?? '';
     if (!isValidAgentSkillName(name) || isReservedSkillName(name)) {
@@ -817,6 +857,11 @@ export function createMachineSkillOperations(shared: MachineSkillCatalog): Machi
         signal?.throwIfAborted();
         const failure = target && selectionFailure(target);
         if (failure) return failure;
+        const clash = existing && merge && keepLocalFiles(dest, tmp, new Set(merge.removed));
+        if (clash)
+          return occupied(
+            `Updating ${escapeNameForDisplay(clash)} would replace a local file or folder. Move it and try again.`,
+          );
         tracedMkdirSync(root, { recursive: true });
         let oldMoved = false;
         let placed = false;

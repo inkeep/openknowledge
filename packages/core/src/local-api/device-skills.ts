@@ -319,7 +319,7 @@ const reimportLocalDeviceSkill = procedure(
     operationId: 'local_device_skills_reimport',
     summary: 'Update an imported Global skill from its source',
     description:
-      'Replaces the chosen folder from the source recorded for the skill name. This overwrites edits and removes all files absent from the source, including local additions. Preview with `local_device_skills_upstream_get`. A skill with no recorded source answers `400`.',
+      'Updates the chosen copy from its recorded source. Overwrites edits to files the source ships and keeps files you added. The preferred copy also loses files the source removed since the last import. A local folder where the source ships a file, or the reverse, answers `409` `DOCUMENT_ALREADY_EXISTS` and changes nothing. Preview with `local_device_skills_upstream_get`. No recorded source answers `400`.',
     tags,
   },
   {
@@ -330,7 +330,7 @@ const reimportLocalDeviceSkill = procedure(
     reachesOutside: ['skills.sh', 'github'],
   },
 )
-  .errors({ ...sourceErrors, ...causes('CONCURRENT_OPERATION') })
+  .errors({ ...sourceErrors, ...causes('CONCURRENT_OPERATION', 'DOCUMENT_ALREADY_EXISTS') })
   .input(z.strictObject({ name: importedSkillName, host }))
   .output(SkillReimportSuccessSchema);
 
