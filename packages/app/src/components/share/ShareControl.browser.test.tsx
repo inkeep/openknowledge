@@ -16,7 +16,8 @@ import { DocumentExport } from '@/components/publish/PageExportActions';
 import { PublishSiteProvider } from '@/components/publish/PublishSite';
 import { BaseToaster } from '@/components/ui/base-toast';
 import { __resetPageListCacheForTests } from '@/editor/page-list-cache';
-import { setBrowserBrainId } from '@/lib/brain-capabilities';
+import { bindBrowserBrainPrincipal, setBrowserBrainId } from '@/lib/brain-capabilities';
+import { brainPrincipalFor } from '@/lib/brain-role-principal.test-helper';
 import { enterBrain, initializeBrainScope, switchBrainScope } from '@/lib/brain-scope';
 import { createDesktopClients } from '@/lib/data/clients/desktop-clients';
 import { installClients } from '@/lib/data/clients/installed-clients';
@@ -239,16 +240,24 @@ async function openPendingShare(result: 'share' | 'hidden' | 'copy') {
   const brain = Promise.withResolvers<void>();
   const access = Promise.withResolvers<void>();
   const brainRequested = Promise.withResolvers<void>();
+  const usageRequested = Promise.withResolvers<void>();
+  const usage = Promise.withResolvers<void>();
   onTestFinished(() => {
     brain.resolve();
     access.resolve();
+    usage.resolve();
   });
   vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
     const request = input instanceof Request ? input : new Request(String(input), init);
-    const { pathname } = new URL(request.url);
+    const { pathname, searchParams } = new URL(request.url);
     if (pathname === `/v1/brains/${BRAIN_ID}`) {
-      brainRequested.resolve();
-      await brain.promise;
+      if (searchParams.has('includeUsage')) {
+        usageRequested.resolve();
+        await usage.promise;
+      } else {
+        brainRequested.resolve();
+        await brain.promise;
+      }
     }
     if (pathname === `${BRAIN_PATH}/v1/brains/${BRAIN_ID}/documents/${DOCUMENT_ID}/access`)
       await access.promise;
@@ -310,11 +319,12 @@ async function openPendingShare(result: 'share' | 'hidden' | 'copy') {
   await browserUser.keyboard('{Enter}');
   expect(focusedRow).toHaveFocus();
   expect(page.getByRole('dialog').query()).toBeNull();
-  return { brain, access, menu, item, focusedRow };
+  return { brain, access, usageRequested, usage, menu, item, focusedRow };
 }
 
 test('folded Share exposes setup, loading and known access through the same menu item', async () => {
-  const { brain, access, menu, item, focusedRow } = await openPendingShare('share');
+  const { brain, access, usageRequested, usage, menu, item, focusedRow } =
+    await openPendingShare('share');
   brain.resolve();
   await expect.element(item).not.toHaveAttribute('aria-disabled', 'true');
   expect(item.element()).toBe(focusedRow);
@@ -323,6 +333,46 @@ test('folded Share exposes setup, loading and known access through the same menu
   await expect.element(allowed).toHaveFocus();
   expect(allowed.element()).toBe(focusedRow);
   expect(menu.getByRole('menuitem', { name: /^Share/ }).elements()).toHaveLength(1);
+
+  bindBrowserBrainPrincipal(brainPrincipalFor('owner', SARAH.userId));
+  await usageRequested.promise;
+  expect(focusedRow).toHaveFocus();
+  expect(focusedRow).toHaveAttribute('aria-disabled', 'true');
+  expect(focusedRow).toHaveAccessibleDescription('Checking sharing permissions…');
+  usage.resolve();
+  await expect.element(allowed).not.toHaveAttribute('aria-disabled', 'true');
+  expect(allowed.element()).toBe(focusedRow);
+  expect(focusedRow).toHaveFocus();
+});
+
+test('a Share row first shown enabled keeps focus while editor access is checked again', async () => {
+  const { brain, access, usageRequested, usage, menu } = await openPendingShare('share');
+  brain.resolve();
+  access.resolve();
+  const allowed = menu.getByRole('menuitem', { name: 'Share. Only people with access' });
+  await expect.element(allowed).not.toHaveAttribute('aria-disabled', 'true');
+  const more = page.getByRole('button', { name: 'More actions' });
+  await browserUser.keyboard('{Escape}');
+  await expect.element(more).toHaveFocus();
+  await more.click();
+  await expect.element(allowed).toBeVisible();
+  await browserUser.keyboard('{ArrowDown}');
+  await expect.element(allowed).toHaveFocus();
+  const focusedRow = allowed.element();
+
+  bindBrowserBrainPrincipal(brainPrincipalFor('owner', SARAH.userId));
+  await usageRequested.promise;
+  const checking = menu.getByRole('menuitem', { name: 'Share', exact: true });
+  await expect.element(checking).toHaveAccessibleDescription('Checking sharing permissions…');
+  expect(checking.element()).toBe(focusedRow);
+  expect(focusedRow).toHaveFocus();
+  expect(focusedRow).toHaveAttribute('aria-disabled', 'true');
+  usage.resolve();
+  await expect.element(allowed).not.toHaveAttribute('aria-disabled', 'true');
+  expect(allowed.element()).toBe(focusedRow);
+  expect(focusedRow).toHaveFocus();
+  await browserUser.keyboard('{ArrowDown}');
+  await expect.element(menu.getByRole('menuitem', { name: 'Copy page' })).toHaveFocus();
 });
 
 test('when sharing is denied the next page action takes focus', async () => {

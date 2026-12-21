@@ -182,9 +182,11 @@ function ShareMenuItem({
   const reasonId = useId();
   const { mode } = model;
   const settingUp = mode === 'pending';
-  const [wasSettingUp, setWasSettingUp] = useState(settingUp);
-  if (mode !== 'undecided' && wasSettingUp !== settingUp) setWasSettingUp(settingUp);
-  if (mode === 'hidden' || (mode === 'undecided' && !wasSettingUp)) return null;
+  const showsShareRow = settingUp || mode === 'share';
+  const [hadShareRow, setHadShareRow] = useState(showsShareRow);
+  if (showsShareRow && !hadShareRow) setHadShareRow(true);
+  if (mode === 'hidden' && hadShareRow) setHadShareRow(false);
+  if (mode === 'hidden' || (mode === 'undecided' && !hadShareRow)) return null;
   mode satisfies 'undecided' | 'copy' | 'share' | 'pending';
 
   const copying = mode === 'copy';
