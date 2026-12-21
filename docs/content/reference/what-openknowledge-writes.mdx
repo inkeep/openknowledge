@@ -349,6 +349,17 @@ Removing the connection or selecting the folder during uninstall restores the pr
 
 To remove a remaining grant, close Pi and remove only the exact folder key named in the cleanup message. Check parent folders and global trust settings too. Removing trust can stop Pi from loading extensions or skills.
 
+## Cursor folder trust
+
+Cursor won't start a chat in a folder it doesn't trust. OpenKnowledge starts Cursor with `--trust` in two cases:
+
+- The chat runs in a working folder OpenKnowledge creates for it under `agent-sessions/workspaces/`. That covers chats with no brain, chats in a brain with no synced folder, and earlier chats that started in a working folder before their brain got one. Cursor trusts only that working folder.
+- The chat runs in a brain's folder, a Team brain's synced folder or a local brain's folder, and you chose **Run them** for that brain's [config](../features/editor.mdx#config-in-a-team-brains-synced-folder). Cursor then trusts that folder.
+
+In any other brain folder, including one with no saved answer and one set to **Don't run them**, OpenKnowledge doesn't pass `--trust` and a Cursor chat there doesn't start. Trusting the folder in Cursor yourself lets it start, and also lets Cursor use the config in that folder.
+
+Cursor records each trusted folder in `~/.cursor/projects/<name>/.workspace-trusted`, where `<name>` is the folder's full path with each run of characters other than ASCII letters and digits turned into one `-` and any `-` at either end dropped, for example `Users-me-Team-Notes` for `/Users/me/Team Notes`. A record also covers the folder's subfolders, so a record for a parent folder covers the brain too. OpenKnowledge doesn't remove these records. To take trust back, set the brain's answer in `agents.trustedBrains` to `declined` so chats don't pass `--trust` the next time they start, Retry included, then delete the record for the brain folder and for any parent folder.
+
 ## Opt-outs in one place
 
 | To prevent | What to do |

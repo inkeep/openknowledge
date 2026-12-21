@@ -612,6 +612,7 @@ interface AcpThreadManagerCommonOptions {
     resumedFrom?: string,
   ) => string | undefined | Promise<string | undefined>;
   onSessionEnd?: (threadId: string, cwd: string) => void | Promise<void>;
+  trustAgentCwd?: (threadId: string) => boolean;
   workspaceOutdated?: (threadId: string) => boolean;
   onChatOpened?: () => void;
   onThreadsChanged?: () => void;
@@ -1753,7 +1754,12 @@ export class AcpThreadManager {
           )
         : { ...launch.env, ...threadConnectionEnv(record.info.threadId) };
     if (this.opts.threadIdEnv === true) env = { ...env, [OK_THREAD_ID_ENV]: record.info.threadId };
-    return { launch: { ...launch, env }, terminals };
+    const args =
+      registryAgent(record.agentRef, 'cursor') &&
+      this.opts.trustAgentCwd?.(record.info.threadId) === true
+        ? [...launch.args, '--trust']
+        : launch.args;
+    return { launch: { ...launch, env, args }, terminals };
   }
 
   private spawnAgent(

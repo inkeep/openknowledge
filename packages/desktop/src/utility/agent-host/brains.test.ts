@@ -1279,7 +1279,7 @@ process.stdin.on('data', (chunk) => {
         const denied = _meta?.claudeCode?.options?.settings?.deniedMcpServers ?? [];
         const { settingSources, plugins } = _meta?.claudeCode?.options ?? {};
         const pluginReady = plugins?.length ? existsSync(plugins[0].path + '/.claude-plugin/plugin.json') : undefined;
-        appendFileSync(sessionLog, JSON.stringify({cwd, servers, entryEnv, denied, settingSources, plugins, pluginReady}));
+        appendFileSync(sessionLog, JSON.stringify({cwd, servers, entryEnv, denied, settingSources, plugins, pluginReady, argv: process.argv.slice(2), spawnCwd: process.cwd()}));
         if (existsSync(sessionLog + '.login')) {
           write({ jsonrpc: '2.0', id: msg.id, error: { code: -32000, message: 'Authentication required' } });
           continue;
@@ -1315,9 +1315,9 @@ async function registryHost(home: string, brain: AgentBrain, id: string, install
   const prompt = join(home, 'prompt.json');
   await writeFile(script, echoAgent(session));
   if (process.platform === 'win32')
-    await writeFile(join(bin, 'npx.cmd'), `@"${registryNode}" "${script}"\r\n`);
+    await writeFile(join(bin, 'npx.cmd'), `@"${registryNode}" "${script}" %*\r\n`);
   else
-    await writeFile(join(bin, 'npx'), `#!/bin/sh\nexec "${registryNode}" "${script}"\n`, {
+    await writeFile(join(bin, 'npx'), `#!/bin/sh\nexec "${registryNode}" "${script}" "$@"\n`, {
       mode: 0o755,
     });
   const env = {
@@ -1415,6 +1415,88 @@ test('an OSS brain run from a bundled script hands the chat MCP entry its Node a
   ]);
   expect(entryEnv).toEqual([{ ELECTRON_RUN_AS_NODE: '1', OPENKNOWLEDGE_CHANNEL: 'oss' }]);
 }, 60000);
+
+test.each([
+  { location: 'scratch', folder: false, saved: undefined, trusted: true },
+  {
+    location: 'scratch folder of a brain set to not run its config',
+    folder: false,
+    saved: 'declined',
+    trusted: true,
+  },
+  { location: 'brain folder with no saved answer', folder: true, saved: undefined, trusted: false },
+  {
+    location: 'brain folder set to not run its config',
+    folder: true,
+    saved: 'declined',
+    trusted: false,
+  },
+  { location: 'brain folder set to run its config', folder: true, saved: 'trusted', trusted: true },
+] as const)(
+  'a Cursor chat in a $location starts with --trust: $trusted',
+  async ({ folder, saved, trusted }) => {
+    const home = agentHome('stable');
+    const synced = folder ? realpathSync(tmp()) : null;
+    const brain = {
+      ...cloudChatBrain(home, synced),
+      ...(saved === undefined ? {} : { trust: saved }),
+    };
+    const { manager, ready, session } = await registryHost(home, brain, 'cursor', true);
+    const { threadId } = await manager.createThread({
+      agent: { source: 'registry', id: 'cursor' },
+    });
+    await ready(threadId);
+    const { cwd, argv, spawnCwd } = JSON.parse(await readFile(session, 'utf8'));
+    expect(cwd === synced).toBe(folder);
+    expect(realpathSync(spawnCwd)).toBe(realpathSync(cwd));
+    expect(argv.includes('--trust')).toBe(trusted);
+  },
+  60000,
+);
+
+test.each([
+  { kind: 'Cloud', brainFor: cloudChatBrain, before: undefined, after: 'trusted', trusted: true },
+  { kind: 'Cloud', brainFor: cloudChatBrain, before: 'trusted', after: 'declined', trusted: false },
+  { kind: 'local', brainFor: folderChatBrain, before: undefined, after: 'trusted', trusted: true },
+  {
+    kind: 'local',
+    brainFor: folderChatBrain,
+    before: 'trusted',
+    after: 'declined',
+    trusted: false,
+  },
+] as const)(
+  'retrying a failed Cursor chat in a $kind brain folder after the saved answer changes from $before to $after starts with --trust: $trusted',
+  async ({ brainFor, before, after, trusted }) => {
+    const home = agentHome('stable');
+    const synced = realpathSync(tmp());
+    const brain = brainFor(home, synced);
+    const { host, manager, ready, session } = await registryHost(
+      home,
+      { ...brain, ...(before === undefined ? {} : { trust: before }) },
+      'cursor',
+      true,
+    );
+    await writeFile(`${session}.refuse`, '');
+    const { threadId } = await manager.createThread({
+      agent: { source: 'registry', id: 'cursor' },
+    });
+    await vi.waitFor(
+      () => expect(manager.getInfo(threadId)?.status, agentPhase(session)).toBe('error'),
+      { timeout: 15_000 },
+    );
+    expect(JSON.parse(await readFile(session, 'utf8')).argv.includes('--trust')).toBe(!trusted);
+    await rm(session);
+    await rm(`${session}.refuse`);
+    host.register({ ...brain, trust: after });
+    await manager.retryThread(threadId);
+    await ready(threadId);
+    const { cwd, argv } = JSON.parse(await readFile(session, 'utf8'));
+    expect(cwd).toBe(synced);
+    expect(argv.includes('--trust')).toBe(trusted);
+  },
+  60000,
+);
 
 function agentHome(channel: 'oss' | 'stable') {
   const home = realpathSync(tmp());

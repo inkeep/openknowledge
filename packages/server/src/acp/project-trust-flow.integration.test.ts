@@ -62,7 +62,7 @@ function recordingRegistryFetch(binDir: string, record: string, id: string): typ
   );
   writeFileSync(
     join(binDir, 'npx'),
-    `#!/bin/sh\nif [ "$1" = "--version" ]; then echo 1.0.0; exit 0; fi\nexec "${process.execPath}" "${recorder}"\n`,
+    `#!/bin/sh\nif [ "$1" = "--version" ]; then echo 1.0.0; exit 0; fi\nprintf '%s\\n' "$@" > "${record}.argv"\nexec "${process.execPath}" "${recorder}"\n`,
     { mode: 0o755 },
   );
   return (async () =>
@@ -84,6 +84,7 @@ function recordingRegistryFetch(binDir: string, record: string, id: string): typ
 function makeManager(
   checkProjectConfig: AcpThreadManagerOptions['checkProjectConfig'],
   agentId = 'claude-acp',
+  extra: Partial<AcpThreadManagerOptions> = {},
 ): { manager: AcpThreadManager; record: string } {
   const localDir = tmp();
   const record = join(tmp(), 'agent-stdin.ndjson');
@@ -107,6 +108,7 @@ function makeManager(
     resolveLoginShellPath: async () => null,
     checkProjectConfig,
     log,
+    ...extra,
   });
   managers.push(manager);
   return { manager, record };
@@ -272,6 +274,46 @@ describe('trust for a synced brain folder that holds agent config', () => {
     await waitFor(() => manager.getInfo(threadId)?.status === 'ready', 8_000, 'the thread');
     expect(trustRequest(events)).toBeUndefined();
     expect(claudeOptions(sessionMeta(record)).settingSources).toEqual(['user']);
+  }, 30_000);
+});
+
+describe('Cursor workspace trust at launch', () => {
+  function launchArgs(record: string): string[] {
+    return readFileSync(`${record}.argv`, 'utf8')
+      .split('\n')
+      .filter((a) => a !== '');
+  }
+
+  test('a Cursor chat in a folder OK trusts launches with --trust', async () => {
+    const asked: string[] = [];
+    const { manager, record } = makeManager(async () => null, 'cursor', {
+      trustAgentCwd: (threadId) => {
+        asked.push(threadId);
+        return true;
+      },
+    });
+    const { threadId } = await startThread(manager, 'cursor');
+    await waitFor(() => manager.getInfo(threadId)?.status === 'ready', 8_000, 'the thread');
+    expect(launchArgs(record)).toContain('--trust');
+    expect(asked).toEqual([threadId]);
+  }, 30_000);
+
+  test('a Cursor chat in a folder OK does not trust launches without --trust', async () => {
+    const { manager, record } = makeManager(async () => null, 'cursor', {
+      trustAgentCwd: () => false,
+    });
+    const { threadId } = await startThread(manager, 'cursor');
+    await waitFor(() => manager.getInfo(threadId)?.status === 'ready', 8_000, 'the thread');
+    expect(launchArgs(record)).not.toContain('--trust');
+  }, 30_000);
+
+  test('other agents never get the Cursor flag', async () => {
+    const { manager, record } = makeManager(async () => null, 'gemini', {
+      trustAgentCwd: () => true,
+    });
+    const { threadId } = await startThread(manager, 'gemini');
+    await waitFor(() => manager.getInfo(threadId)?.status === 'ready', 8_000, 'the thread');
+    expect(launchArgs(record)).not.toContain('--trust');
   }, 30_000);
 });
 

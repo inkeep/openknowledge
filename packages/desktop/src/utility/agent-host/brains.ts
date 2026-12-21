@@ -576,6 +576,12 @@ export function createAgentBrains(
         }
         return (await stageWorkbench(now, threadId, agentIdOf(agent), 'scratch')).scratch;
       },
+      trustAgentCwd: (threadId) => {
+        const workspace = workspaces.get(threadId);
+        if (workspace === undefined) return false;
+        workspace.trust = latest().trust;
+        return workspace.scratch || workspace.trust === 'trusted';
+      },
       onSessionEnd: async (threadId) => {
         await signIns.end(threadId).catch((err: unknown) => {
           log.warn({ err, brainKey: brain.key, threadId }, 'agent sign-in cleanup failed');
