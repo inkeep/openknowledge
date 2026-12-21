@@ -14,7 +14,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, assert, describe, expect, test } from 'vitest';
 import {
   listAsarHeaderPaths,
   MAX_ASAR_HEADER_BYTES,
@@ -59,6 +59,38 @@ function peMachineType(binary: Buffer): number {
 
 const OPTIONAL_HEADER_MAGIC = { pe32: 0x10b, pe32Plus: 0x20b } as const;
 const SECURITY_DIRECTORY_INDEX = 4;
+
+function importedDlls(image: Buffer): Set<string> {
+  const pe = image.readUInt32LE(0x3c);
+  const sectionCount = image.readUInt16LE(pe + 6);
+  const optionalHeader = pe + 24;
+  expect(image.readUInt16LE(optionalHeader)).toBe(OPTIONAL_HEADER_MAGIC.pe32Plus);
+  const sections = optionalHeader + image.readUInt16LE(pe + 20);
+  function fileOffset(rva: number): number {
+    for (let i = 0; i < sectionCount; i++) {
+      const section = sections + i * 40;
+      const offset = rva - image.readUInt32LE(section + 12);
+      if (offset >= 0 && offset < image.readUInt32LE(section + 16)) {
+        return image.readUInt32LE(section + 20) + offset;
+      }
+    }
+    throw new Error(`Unmapped PE address ${hexWord(rva)}`);
+  }
+
+  const importDirectory = optionalHeader + 112 + 8;
+  const start = fileOffset(image.readUInt32LE(importDirectory));
+  const end = start + image.readUInt32LE(importDirectory + 4);
+  const names = new Set<string>();
+  for (let descriptor = start; descriptor + 20 <= end; descriptor += 20) {
+    const nameRva = image.readUInt32LE(descriptor + 12);
+    if (nameRva === 0) return names;
+    const name = fileOffset(nameRva);
+    let terminator = name;
+    while (image.readUInt8(terminator) !== 0) terminator++;
+    names.add(image.toString('ascii', name, terminator).toLowerCase());
+  }
+  throw new Error('Unterminated PE import directory');
+}
 
 function hasEmbeddedSignature(binary: Buffer): boolean {
   peMachineType(binary);
@@ -419,6 +451,30 @@ describe.skipIf(packageDir === null)('packaged Windows signing coverage', () => 
       expect(loadable.filter((file) => !isSigned(file))).toEqual([]);
     },
   );
+});
+
+describe.skipIf(packageDir === null)('packaged Windows native-config', () => {
+  test('resolves its Visual C++ runtime without a machine-wide installation', () => {
+    const root = packageDir ?? '';
+    const arch = packageArchitecture(root);
+    const binding = readFileSync(
+      join(
+        root,
+        'resources/app.asar.unpacked/node_modules/@inkeep/openknowledge-native-config',
+        `native-config.${arch}-msvc.node`,
+      ),
+    );
+    expect(peMachineType(binding)).toBe(PE_MACHINE[arch]);
+    const dependencies = importedDlls(binding);
+    expect(dependencies).toContain('kernel32.dll');
+    const files = readdirSync(root);
+    for (const dll of dependencies) {
+      if (!/^vcruntime\d+(_\d+)?\.dll$/.test(dll)) continue;
+      const provider = files.find((file) => file.toLowerCase() === dll);
+      assert.isDefined(provider, `${arch} native-config requires ${dll} beside the app`);
+      expect(peMachineType(readFileSync(join(root, provider))), dll).toBe(PE_MACHINE[arch]);
+    }
+  });
 });
 
 describe.skipIf(packageDir === null)('packaged Windows SQLite bindings', () => {
