@@ -34,6 +34,7 @@ test.each(permanentRenames)('permanently redirects %s and its Markdown versions'
 });
 
 test.each([
+  ['features/comments', 'app/comments'],
   ['features/share', 'teams/share-a-page'],
   ['features/cloud-projects', 'features/cloud-brains'],
   ['features/skills/cloud-projects', 'features/skills/cloud-brains'],

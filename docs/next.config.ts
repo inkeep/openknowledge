@@ -6,6 +6,7 @@ import type { NextConfig } from 'next';
 import { MARKDOWN_TWIN_SUFFIXES, markdownRewrites } from './src/lib/markdown-routes';
 
 const RENAMED_PAGES = [
+  ['/docs/features/comments', '/docs/app/comments'],
   ['/docs/features/share', '/docs/teams/share-a-page'],
   ['/docs/features/cloud-projects', '/docs/features/cloud-brains'],
   ['/docs/features/skills/cloud-projects', '/docs/features/skills/cloud-brains'],
