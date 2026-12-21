@@ -932,6 +932,33 @@ describe('ExternalHandoffGate in the Cloud desktop app', () => {
     )?.id;
   }
 
+  type SavedStep = ApplyAgentConnectionsResult['report']['actions'][number];
+
+  function unprobedSave(
+    steps: readonly (readonly ['mcp' | 'skill', SavedStep['desired'], SavedStep['action']])[],
+  ): ApplyAgentConnectionsResult {
+    const actions = steps.map(([piece, desired, action]): SavedStep => {
+      const satisfier = AGENT_REGISTRY.codex.satisfiers.find(
+        (candidate) => candidate.piece === piece && candidate.scope === 'user',
+      );
+      if (satisfier === undefined) throw new Error(`codex has no user ${piece} satisfier`);
+      return {
+        satisfierId: satisfier.id,
+        agentId: 'codex',
+        piece: satisfier.piece,
+        scope: satisfier.scope,
+        kind: satisfier.kind,
+        desired,
+        action,
+      };
+    });
+    return {
+      ok: true,
+      report: { actions, conflicts: [], withheld: [] },
+      snapshot: { probes: EMPTY_PROBE_SNAPSHOT, detection: EMPTY_DETECTION_SNAPSHOT },
+    };
+  }
+
   test('after an unconfirmed Skill-only save, Save and open checks again when the new read misses the terminal command', async () => {
     inCloudDesktop();
     const applyConnections = vi
@@ -964,9 +991,7 @@ describe('ExternalHandoffGate in the Cloud desktop app', () => {
       .mockResolvedValueOnce(
         result(cloudCliRouteSnapshot('codex', { cliReachable: false, globalSkill: true })),
       )
-      .mockResolvedValue(
-        result({ probes: EMPTY_PROBE_SNAPSHOT, detection: EMPTY_DETECTION_SNAPSHOT }),
-      );
+      .mockResolvedValue(unprobedSave([['mcp', 'present', 'written']]));
     const rawDispatch = vi.fn(async () => ({ ok: true as const }));
     renderGate(applyConnections, <GateHarness rawDispatch={rawDispatch} target="codex" />);
 
@@ -976,13 +1001,151 @@ describe('ExternalHandoffGate in the Cloud desktop app', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save and open' }));
     await screen.findByText(/Changes were saved, but OpenKnowledge could not confirm/);
     await userEvent.click(screen.getByRole('checkbox', { name: 'Skill' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Save and open' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Remove' }));
 
     await waitFor(() => expect(applyConnections).toHaveBeenCalledTimes(3));
     expect(applyConnections.mock.calls[2]?.[0]).toContainEqual({
       satisfierId: codexUserSatisfier('skill'),
       desired: 'absent',
     });
+    expect(rawDispatch).not.toHaveBeenCalled();
+  });
+
+  test.each(['removed', 'no_op'] as const)(
+    'a post-save read that probes nothing keeps a Skill removal the save reported as %s, so ticking Skill again installs it',
+    async (removal) => {
+      inCloudDesktop();
+      const applyConnections = vi
+        .fn<ApplyConnections>()
+        .mockResolvedValueOnce(
+          result(cloudCliRouteSnapshot('codex', { cliReachable: false, globalSkill: true })),
+        )
+        .mockResolvedValue(
+          unprobedSave([
+            ['mcp', 'present', 'written'],
+            ['skill', 'absent', removal],
+          ]),
+        );
+      const rawDispatch = vi.fn(async () => ({ ok: true as const }));
+      renderGate(applyConnections, <GateHarness rawDispatch={rawDispatch} target="codex" />);
+
+      await userEvent.click(screen.getByRole('button', { name: 'Open codex' }));
+      await screen.findByRole('dialog');
+      await userEvent.click(screen.getByRole('checkbox', { name: 'Global MCP server' }));
+      await userEvent.click(screen.getByRole('checkbox', { name: 'Skill' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Save and open' }));
+      await screen.findByText(/Changes were saved, but OpenKnowledge could not confirm/);
+      await userEvent.click(screen.getByRole('checkbox', { name: 'Skill' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Save and open' }));
+
+      await waitFor(() => expect(applyConnections).toHaveBeenCalledTimes(3));
+      expect(applyConnections.mock.calls[2]?.[0]).toEqual([
+        { satisfierId: codexUserSatisfier('skill'), desired: 'present' },
+      ]);
+      expect(rawDispatch).not.toHaveBeenCalled();
+    },
+  );
+
+  test.each(['unchanged', 'no_op'] as const)(
+    'a Skill install the save reported as %s counts as installed when the read after it probes nothing, so unticking Skill removes it',
+    async (install) => {
+      inCloudDesktop();
+      const applyConnections = vi
+        .fn<ApplyConnections>()
+        .mockResolvedValueOnce(
+          result(cloudCliRouteSnapshot('codex', { cliReachable: false, globalSkill: false })),
+        )
+        .mockResolvedValue(
+          unprobedSave([
+            ['mcp', 'present', 'written'],
+            ['skill', 'present', install],
+          ]),
+        );
+      const rawDispatch = vi.fn(async () => ({ ok: true as const }));
+      renderGate(applyConnections, <GateHarness rawDispatch={rawDispatch} target="codex" />);
+
+      await userEvent.click(screen.getByRole('button', { name: 'Open codex' }));
+      await screen.findByRole('dialog');
+      await userEvent.click(screen.getByRole('button', { name: 'Save and open' }));
+      await screen.findByText(/Changes were saved, but OpenKnowledge could not confirm/);
+      await userEvent.click(screen.getByRole('checkbox', { name: 'Skill' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Remove' }));
+
+      await waitFor(() => expect(applyConnections).toHaveBeenCalledTimes(3));
+      expect(applyConnections.mock.calls[2]?.[0]).toEqual([
+        { satisfierId: codexUserSatisfier('skill'), desired: 'absent' },
+      ]);
+      expect(rawDispatch).not.toHaveBeenCalled();
+    },
+  );
+
+  test('a removal the save left unchanged is offered again when the read after it probes nothing', async () => {
+    inCloudDesktop();
+    const applyConnections = vi
+      .fn<ApplyConnections>()
+      .mockResolvedValueOnce(
+        result(cloudCliRouteSnapshot('codex', { cliReachable: false, globalSkill: true })),
+      )
+      .mockResolvedValue(
+        unprobedSave([
+          ['mcp', 'present', 'written'],
+          ['skill', 'absent', 'unchanged'],
+        ]),
+      );
+    const rawDispatch = vi.fn(async () => ({ ok: true as const }));
+    renderGate(applyConnections, <GateHarness rawDispatch={rawDispatch} target="codex" />);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Open codex' }));
+    await screen.findByRole('dialog');
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Global MCP server' }));
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Skill' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save and open' }));
+    await screen.findByText(/Changes were saved, but OpenKnowledge could not confirm/);
+    await userEvent.click(screen.getByRole('button', { name: 'Remove' }));
+
+    await waitFor(() => expect(applyConnections).toHaveBeenCalledTimes(3));
+    expect(applyConnections.mock.calls[2]?.[0]).toEqual([
+      { satisfierId: codexUserSatisfier('skill'), desired: 'absent' },
+    ]);
+    expect(rawDispatch).not.toHaveBeenCalled();
+  });
+
+  test('after an unconfirmed save replaced a drifted MCP entry, removing Skill no longer asks to replace it', async () => {
+    inCloudDesktop();
+    const mcp = codexUserSatisfier('mcp');
+    if (mcp === undefined) throw new Error('codex has no user MCP satisfier');
+    const opening = cloudCliRouteSnapshot('codex', { cliReachable: false, globalSkill: true });
+    const drifted: HostSnapshot = {
+      ...opening,
+      probes: {
+        ...opening.probes,
+        satisfiers: { ...opening.probes.satisfiers, [mcp]: { state: 'drifted' } },
+      },
+    };
+    const applyConnections = vi
+      .fn<ApplyConnections>()
+      .mockResolvedValueOnce(result(drifted))
+      .mockResolvedValue(unprobedSave([['mcp', 'present', 'overwritten']]));
+    const rawDispatch = vi.fn(async () => ({ ok: true as const }));
+    renderGate(applyConnections, <GateHarness rawDispatch={rawDispatch} target="codex" />);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Open codex' }));
+    await screen.findByRole('dialog');
+    const replaceWarning =
+      'This entry changed after OpenKnowledge wrote it. Turning it on replaces it.';
+    expect(screen.getByText(replaceWarning)).toBeTruthy();
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Global MCP server' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Replace and save' }));
+    await screen.findByText(/Changes were saved, but OpenKnowledge could not confirm/);
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Skill' }));
+
+    expect(screen.queryByText(replaceWarning)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Replace and save' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Remove' }));
+    await waitFor(() => expect(applyConnections).toHaveBeenCalledTimes(3));
+    expect(applyConnections.mock.calls[2]?.[0]).toEqual([
+      { satisfierId: codexUserSatisfier('skill'), desired: 'absent' },
+    ]);
     expect(rawDispatch).not.toHaveBeenCalled();
   });
 

@@ -1,7 +1,10 @@
 import {
   type AgentId,
+  type ApplyReport,
   agentIdForHandoffTarget,
+  type ConnectionCell,
   KNOWN_HANDOFF_TARGETS,
+  statePolicyFor,
 } from '@inkeep/openknowledge-core/agent-registry';
 import type { HandoffOutcome, HandoffTarget } from '@inkeep/openknowledge-core/handoff';
 import { useLingui } from '@lingui/react/macro';
@@ -180,7 +183,34 @@ function externalReadiness(
     : { kind: 'setup', connection, cliReachable: cliRouteReachable(agentId, snapshot) };
 }
 
-function keepProbedCells(previous: AgentConnection, next: AgentConnection): AgentConnection {
+function settledState(step: ApplyReport['actions'][number] | undefined) {
+  switch (step?.action) {
+    case 'written':
+    case 'overwritten':
+      return 'satisfied';
+    case 'removed':
+      return 'absent';
+    case 'no_op':
+      return step.desired === 'present' ? 'satisfied' : 'absent';
+    case 'unchanged':
+      return step.desired === 'present' ? 'satisfied' : null;
+    default:
+      return null;
+  }
+}
+
+function settledCell(cell: ConnectionCell, report: ApplyReport): ConnectionCell {
+  const state = settledState(report.actions.find((step) => step.satisfierId === cell.satisfierId));
+  if (state === null) return cell;
+  const policy = statePolicyFor(state);
+  return { ...cell, state, checked: policy.counts, exception: policy.exception };
+}
+
+function keepProbedCells(
+  previous: AgentConnection,
+  next: AgentConnection,
+  report: ApplyReport,
+): AgentConnection {
   const cells = { ...next.cells };
   for (const part of CONNECTION_PARTS) {
     const before = previous.cells[part];
@@ -189,7 +219,7 @@ function keepProbedCells(previous: AgentConnection, next: AgentConnection): Agen
       before.state !== 'unprobed' &&
       (cells[part]?.state ?? 'unprobed') === 'unprobed'
     ) {
-      cells[part] = before;
+      cells[part] = settledCell(before, report);
     }
   }
   return { ...next, cells };
@@ -445,7 +475,11 @@ export function ExternalHandoffGateProvider({
                 current.kind === 'setup' && current.pending.id === saved.id
                   ? {
                       ...current,
-                      connection: keepProbedCells(current.connection, readiness.connection),
+                      connection: keepProbedCells(
+                        current.connection,
+                        readiness.connection,
+                        result.report,
+                      ),
                     }
                   : current,
               );
