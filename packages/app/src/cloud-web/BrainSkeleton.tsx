@@ -1,7 +1,13 @@
 import { detectEmbeddedHostFromBrowser } from '@inkeep/openknowledge-core/constants/embedded-host';
 import { parseDocRoute } from '@inkeep/openknowledge-core/doc-route';
 import { type CSSProperties, useLayoutEffect, useRef, useState } from 'react';
+import { PANE_CARD_GAP_PX } from '@/components/ui/pane-card';
 import { Skeleton } from '@/components/ui/skeleton';
+import {
+  AgentsPanelPlaceholder,
+  type ParkedBox,
+  useParkedAgentsPanel,
+} from '@/components/window-agent-panel';
 import { savedSessionOpensDocument } from '@/editor/editor-tabs';
 import { routeInBrain } from '@/lib/app-route';
 import { fitBrainLayout, readSavedBrainLayout } from '@/lib/brain-layout';
@@ -49,6 +55,19 @@ function SkeletonRows({ widths, delayed }: { widths: readonly string[]; delayed:
   );
 }
 
+function parkedRoom(parked: ParkedBox | null): number {
+  switch (parked?.side) {
+    case undefined:
+      return 0;
+    case 'top':
+    case 'bottom':
+      return parked.height;
+    case 'left':
+    case 'right':
+      return parked.width;
+  }
+}
+
 export function BrainLayoutSkeleton({
   brainPath,
   delayed = true,
@@ -61,6 +80,7 @@ export function BrainLayoutSkeleton({
   );
   const [documentExpected] = useState(() => brainOpensDocument(brainPath));
   const fileSidebarSide = useFileSidebarSide();
+  const parkedPanel = useParkedAgentsPanel();
   const card = useRef<HTMLDivElement>(null);
   const [cardWidthPx, setCardWidthPx] = useState<number | null>(null);
   useLayoutEffect(() => {
@@ -102,7 +122,22 @@ export function BrainLayoutSkeleton({
   ) : null;
   return (
     <ShellPageFrame aria-hidden="true" data-slot="project-skeleton">
-      <div ref={card} className={cn(SHELL_PAGE_CARD_CLASS, 'flex-row')}>
+      <div
+        ref={card}
+        className={cn(
+          SHELL_PAGE_CARD_CLASS,
+          'flex-row',
+          parkedPanel?.side === 'right' && 'mr-(--parked-agents-panel-room)',
+          parkedPanel?.side === 'left' && 'ml-(--parked-agents-panel-room)',
+          parkedPanel?.side === 'top' && 'mt-(--parked-agents-panel-room)',
+          parkedPanel?.side === 'bottom' && 'mb-(--parked-agents-panel-room)',
+        )}
+        style={
+          {
+            '--parked-agents-panel-room': `${parkedRoom(parkedPanel) + PANE_CARD_GAP_PX}px`,
+          } as CSSProperties
+        }
+      >
         {files.side === 'start' ? filesRegion : null}
         {documentPanel.side === 'start' ? documentRegion : null}
         <div
@@ -128,5 +163,10 @@ export function BrainLayoutSkeleton({
 
 export function BrainSkeleton({ delayed = true }: { delayed?: boolean }) {
   const { brainPath } = usePresentedRoute();
-  return <BrainLayoutSkeleton key={brainPath} brainPath={brainPath} delayed={delayed} />;
+  return (
+    <>
+      <AgentsPanelPlaceholder />
+      <BrainLayoutSkeleton key={brainPath} brainPath={brainPath} delayed={delayed} />
+    </>
+  );
 }

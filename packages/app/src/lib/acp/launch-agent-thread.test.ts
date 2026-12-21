@@ -452,6 +452,58 @@ test('a chat holds its first message as soon as it is created, before its launch
   expect(await launched).toBe('started');
 });
 
+test('a launch owned by a held chat still holds its first message when the shown brain changes before creation', async () => {
+  const created = startedThread('owned-across-switch');
+  const acknowledged = Promise.withResolvers<void>();
+  let heldWhenCreated = false;
+  createThread.mockImplementationOnce(
+    async (_params: unknown, onCreated?: (info: typeof created) => void) => {
+      await acknowledged.promise;
+      onCreated?.(created);
+      heldWhenCreated = isFirstMessageHeld(created.threadId);
+      return created;
+    },
+  );
+  const client = threadClients[0] as unknown as NonNullable<
+    Parameters<typeof launchAgentThread>[0]['owner']
+  >['client'];
+  const launched = launchAgentThread({
+    agent: nextAgent(),
+    prompt: 'Summarize the notes',
+    owner: { brain: null, client },
+    outlivesBrainSwitch: true,
+  });
+  switchBrainScope(getBrainScope());
+
+  acknowledged.resolve();
+
+  expect(await launched).toBe('started');
+  expect(heldWhenCreated).toBe(true);
+});
+
+test('a launch owned by a held chat whose connection drops after the shown brain changes says it may still appear', async () => {
+  const held = Promise.withResolvers<never>();
+  createThread.mockReturnValueOnce(held.promise);
+  const onFailure = vi.fn();
+  const client = threadClients[0] as unknown as NonNullable<
+    Parameters<typeof launchAgentThread>[0]['owner']
+  >['client'];
+  const launched = launchAgentThread({
+    agent: nextAgent(),
+    prompt: 'prompt',
+    onFailure,
+    toastOnFailure: false,
+    owner: { brain: null, client },
+    outlivesBrainSwitch: true,
+  });
+  switchBrainScope(getBrainScope());
+
+  held.reject(new ThreadChannelUnavailableError('channel-dropped'));
+
+  expect(await launched).toBe('failed');
+  expect(onFailure).toHaveBeenCalledWith(expect.any(String), { kind: 'unconfirmed' });
+});
+
 test('a launch the caller no longer wants before it is sent ends quietly', async () => {
   createThread.mockRejectedValueOnce(new ThreadLaunchAbandonedError());
   const onFailure = vi.fn();

@@ -206,7 +206,7 @@ export interface CloudIpcDeps {
   logger: Pick<DesktopLogger, 'warn'>;
   closeGuard: Pick<CloudCloseGuard, 'decide'>;
   refreshAgentBrain: (brainUrl: string) => Promise<void>;
-  agentsEndpoint: (event: IpcMainInvokeEvent) => Promise<OkAgentHostAnswer>;
+  agentsEndpoint: (event: IpcMainInvokeEvent, host?: string) => Promise<OkAgentHostAnswer>;
   agentsCatalog: () => Promise<AcpCatalogSuccess | null>;
   cloudOrigin: () => string | null;
   convert?: CloudConvertController;
@@ -385,6 +385,8 @@ export function broadcastCloudFolderState(
     sendToRenderer(win.webContents, 'ok:cloud:folder-state', event);
   }
 }
+
+const MAX_CHAT_HOST_LENGTH = 2048;
 
 const DISPATCH_COMMAND_TARGET = {
   'agents-endpoint': 'sender',
@@ -615,7 +617,15 @@ export function registerCloudIpc(runtime: CloudWindowLookup, deps: CloudIpcDeps)
     }
     switch (request.kind) {
       case 'agents-endpoint':
-        return { kind: 'agents-endpoint' as const, result: await deps.agentsEndpoint(event) };
+        return {
+          kind: 'agents-endpoint' as const,
+          result: await deps.agentsEndpoint(
+            event,
+            typeof request.host === 'string' && request.host.length <= MAX_CHAT_HOST_LENGTH
+              ? request.host
+              : undefined,
+          ),
+        };
       case 'agents-catalog':
         return { kind: 'agents-catalog' as const, result: await deps.agentsCatalog() };
       case 'account-state':

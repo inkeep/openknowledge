@@ -114,7 +114,7 @@ function indexPageFilenames(
   return { byFilename, revision };
 }
 
-interface PageListContextValue {
+export interface PageListContextValue {
   pages: ReadonlySet<string>;
   pagesBySlug: ReadonlyMap<string, string>;
   pagesByBasename: ReadonlyMap<string, string>;
@@ -831,4 +831,20 @@ export function usePageList(): PageListContextValue {
 
 export function useOptionalPageList(): PageListContextValue | null {
   return use(PageListContext);
+}
+
+export function PageListContextBridge({
+  value,
+  listedFilenames,
+  children,
+}: {
+  readonly value: PageListContextValue | null;
+  readonly listedFilenames: ListedPageFilenames | undefined;
+  readonly children: ReactNode;
+}) {
+  return (
+    <PageListContext value={value}>
+      <ListedPageFilenamesContext value={listedFilenames}>{children}</ListedPageFilenamesContext>
+    </PageListContext>
+  );
 }

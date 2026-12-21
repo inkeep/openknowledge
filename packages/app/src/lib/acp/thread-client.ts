@@ -43,6 +43,7 @@ import {
 import { shownHome, subscribeWindowReportTaken } from '@/lib/acp/agent-host';
 import { rememberAgentOffer } from '@/lib/acp/agent-offers';
 import { type ChatEntryPoint, chatOpenTimings, clickLeadAt } from '@/lib/acp/chat-open-timing';
+import { announceHeldChatsReleased, answerWhichChatsAreHeld } from '@/lib/acp/held-chats';
 import { appliedWindowView, subscribeAppliedWindowView } from '@/lib/applied-window-report';
 import {
   brainScopeLeaving,
@@ -56,9 +57,11 @@ import {
 import type { BrowserStorageScope } from '@/lib/browser-storage/web-storage';
 import { nameLocalBrainSocket } from '@/lib/local-brain-request';
 import { hasAccountSessionEnded, subscribeAccountSession } from '@/lib/page-account';
+import { usePinnedPlace } from '@/lib/pinned-place';
 import { accountWhoseSessionEnds } from '@/lib/storage-scope';
 import { toast } from '@/lib/toast';
 import { AgentSessionSignalTracker, agentSessionStoppedWaiting } from './agent-session-signals';
+import { type ChatAttachmentChannel, chatAttachmentChannel } from './chat-attachment-channel';
 import {
   type NewChatSettingsRead,
   newChatSettingsFor,
@@ -356,7 +359,7 @@ export class ThreadLaunchAbandonedError extends Error {
   }
 }
 
-type AttachmentBridge = NonNullable<NonNullable<Window['okDesktop']>['chatAttachments']>;
+type AttachmentBridge = ChatAttachmentChannel;
 
 interface FolderHold {
   readonly draftId: string | undefined;
@@ -423,9 +426,24 @@ type PendingDraftTab = 'preparing' | ArrivalHold;
 
 export class AgentThreadClient {
   private readonly commandsScope: BrowserStorageScope | undefined;
+  private readonly host: string | undefined;
+  private readonly draftsBrain: ShownBrain | null | undefined;
 
-  constructor(commandsScope?: BrowserStorageScope) {
+  constructor(commandsScope?: BrowserStorageScope, host?: string, draftsBrain?: ShownBrain | null) {
     this.commandsScope = commandsScope;
+    this.host = host;
+    this.draftsBrain = draftsBrain;
+  }
+
+  private draftPlaceOf(threadId: string): ThreadDraftPlace | null {
+    return threadDraftPlace(
+      threadId,
+      this.draftsBrain === undefined ? getShownBrain() : this.draftsBrain,
+    );
+  }
+
+  attachmentChannel(): ChatAttachmentChannel | undefined {
+    return chatAttachmentChannel(this.steppedAside ? this.host : undefined);
   }
 
   readonly newChat: NewChatDraft = new NewChatDraft({
@@ -440,6 +458,8 @@ export class AgentThreadClient {
   });
   private url: string | null = null;
   private background = false;
+  private steppedAside = false;
+  private displayedAside: string | null = null;
   private replacement: 'pending' | 'unavailable' | null = null;
   private ws: WebSocket | null = null;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
@@ -505,8 +525,23 @@ export class AgentThreadClient {
     this.newChat.withdraw();
   }
 
-  keepWhileUnfinished(): void {
+  stepAside(): void {
     this.withdrawIntent();
+    this.steppedAside = true;
+  }
+
+  displayAside(threadId: string | null): void {
+    this.displayedAside = threadId;
+  }
+
+  private toastsAbout(threadId: string | undefined): boolean {
+    if (!this.steppedAside && servesTheShownPlace(this)) return true;
+    if (this.displayedAside === null) return false;
+    return threadId === undefined || threadId === this.displayedAside;
+  }
+
+  keepWhileUnfinished(): void {
+    this.stepAside();
     this.background = true;
     this.departures += 1;
     for (const id of this.openedArchived) {
@@ -537,6 +572,7 @@ export class AgentThreadClient {
   showAt(url: string | null): void {
     if (this.replacement !== null && this.url === null) {
       this.background = false;
+      this.steppedAside = false;
       if (url === null) {
         this.replacement = 'unavailable';
         this.bump();
@@ -547,9 +583,13 @@ export class AgentThreadClient {
       this.connect();
       return;
     }
-    const returning = this.background && url !== null && url === this.url;
+    const sameAddress = url !== null && url === this.url;
+    const returning = this.background && sameAddress;
+    const rejoining = this.steppedAside && !this.background && sameAddress;
     this.background = false;
+    this.steppedAside = false;
     this.setUrl(url);
+    if (rejoining) this.send({ op: 'list' });
     this.returning = returning || this.returning;
     if (returning) {
       for (const [threadId, state] of this.threads) {
@@ -696,9 +736,12 @@ export class AgentThreadClient {
     draftId: string,
     restoring = false,
   ): Promise<boolean> {
-    const bridge = typeof window === 'undefined' ? undefined : window.okDesktop?.chatAttachments;
+    const bridge = this.attachmentChannel();
     if (bridge === undefined) return true;
-    if (this.background) return false;
+    if (this.background) {
+      if (!restoring) this.pendingAssociations.set(draftId, info);
+      return false;
+    }
     const scope = this.url;
     try {
       const result = await bridge.dispatch({ kind: 'associate', draftId, threadId: info.threadId });
@@ -859,7 +902,7 @@ export class AgentThreadClient {
   ): Promise<ThreadInfo> {
     const requestedAt = performance.now();
     const { clickedAt, entryPoint } = options;
-    const bridge = typeof window === 'undefined' ? undefined : window.okDesktop?.chatAttachments;
+    const bridge = this.attachmentChannel();
     const folder = this.newChat.folderForCreate(params.agent, params.attachmentDraftId);
     this.connectNow();
     const inputs = this.createInputs(
@@ -1115,7 +1158,8 @@ export class AgentThreadClient {
     shownAs?: string,
     resendOfSeq?: number,
   ): Promise<PromptReceipt> {
-    if (brainScopeLeaving()) return Promise.resolve({ kind: 'not-sent' });
+    const followsShownBrain = !heldClients.has(this);
+    if (followsShownBrain && brainScopeLeaving()) return Promise.resolve({ kind: 'not-sent' });
     const scope = this.url;
     const departures = this.departures;
     const brainSignal = getBrainScopeSignal();
@@ -1123,9 +1167,8 @@ export class AgentThreadClient {
     const stillHere = (): boolean =>
       scope === this.url &&
       departures === this.departures &&
-      !brainSignal.aborted &&
-      leaves === getBrainScopeLeaveCount() &&
-      !brainScopeLeaving();
+      (!followsShownBrain ||
+        (!brainSignal.aborted && leaves === getBrainScopeLeaveCount() && !brainScopeLeaving()));
     const pending = this.confirmationTail.then(() =>
       stillHere()
         ? this.messageAndConfirm(
@@ -1319,7 +1362,7 @@ export class AgentThreadClient {
         'configure',
         { reqId, threadId, timeoutMs: CONFIGURE_TIMEOUT_MS },
         (ending) => {
-          if (ending.kind === 'refused' && !this.background) {
+          if (ending.kind === 'refused' && this.toastsAbout(threadId)) {
             toast.show({ title: t`Setting not changed: ${ending.message}`, tone: 'error' });
           }
           resolve(ending.kind === 'answered' && ending.answer);
@@ -1387,7 +1430,7 @@ export class AgentThreadClient {
 
   deleteThread(threadId: string): boolean {
     if (this.replacement !== null || !this.send({ op: 'delete', threadId })) return false;
-    this.pendingDeletes.set(threadId, threadDraftPlace(threadId));
+    this.pendingDeletes.set(threadId, this.draftPlaceOf(threadId));
     dropFirstMessage(threadId);
     this.openedArchived.delete(threadId);
     this.modelBuilders.delete(threadId);
@@ -1885,8 +1928,9 @@ export class AgentThreadClient {
           if (this.background || seen.has(threadId)) continue;
           this.pendingDeletes.delete(threadId);
           if (place !== null) forgetStoredThreadDraft(place);
-          if (typeof window !== 'undefined' && window.okDesktop?.chatAttachments !== undefined) {
-            void window.okDesktop.chatAttachments
+          const bridge = this.attachmentChannel();
+          if (bridge !== undefined) {
+            void bridge
               .dispatch({ kind: 'delete-thread', threadId })
               .then((result) => {
                 if (!result.ok) console.warn('[chat-attachments] cleanup refused', result.reason);
@@ -1968,7 +2012,7 @@ export class AgentThreadClient {
           };
           if (this.pending.refuse(frame.reqId, refusal) !== null) return;
           if (
-            !this.background &&
+            this.toastsAbout(frame.threadId) &&
             (frame.reqId.startsWith('prompt-') || frame.reqId.startsWith('steer-'))
           ) {
             toast.show({ title: t`Message not sent: ${frame.message}`, tone: 'error' });
@@ -1984,7 +2028,7 @@ export class AgentThreadClient {
           const state = this.threads.get(frame.threadId);
           if (state !== undefined && state.lastSeq < state.replayThroughSeq) {
             this.closeThread(frame.threadId);
-            if (!this.background)
+            if (this.toastsAbout(frame.threadId))
               toast.show({
                 title: t`Chat history could not be loaded. Try opening the chat again from Chat history.`,
                 tone: 'error',
@@ -2076,7 +2120,7 @@ export class AgentThreadClient {
     } else {
       this.threads.set(info.threadId, { ...existing, info });
     }
-    this.bump();
+    if (batchedCommands === undefined) this.bump();
   }
 
   private bump(): void {
@@ -2105,6 +2149,12 @@ interface BrainThreadClient {
 const clients = new Map<ThreadClientKey, BrainThreadClient>();
 // precedent #project-scope-as-one-unit app-wide: the last bound client stays connected through pages without an agent binder.
 let lastBound: AgentThreadClient | undefined;
+// precedent #project-scope-as-one-unit app-wide: the window's agent panel keeps a place's chats mounted after the window leaves that place, so it holds that place's client connected until it lets the place go.
+const heldClients = new Map<AgentThreadClient, number>();
+
+answerWhichChatsAreHeld((threadId) =>
+  [...heldClients.keys()].some((client) => client.getThread(threadId) !== null),
+);
 
 type ThreadClientKey = AgentChatHost | null;
 
@@ -2162,6 +2212,7 @@ function releaseEndedAccountClients(): void {
   const shown = clients.get(threadClientKey(getShownBrain(), appliedWindowView()))?.client;
   for (const { client, account } of clients.values()) {
     if (client === lastBound || client === shown || account === undefined) continue;
+    if (heldClients.has(client)) continue;
     if (accountKey(account) === accountKey(ended)) client.setUrl(null);
   }
 }
@@ -2181,20 +2232,27 @@ export function getAgentThreadClient(
   const key = threadClientKey(shown, view);
   const existing = clients.get(key);
   if (existing !== undefined) return existing.client;
-  const client = new AgentThreadClient(agentCommandsScope(shown, view));
+  const client = new AgentThreadClient(agentCommandsScope(shown, view), key ?? undefined, shown);
   clients.set(key, { client, account: threadClientAccount(shown, view) });
   return client;
 }
 
 export function useAppliedWindowView(): WindowView | null {
-  return useSyncExternalStore(subscribeAppliedWindowView, appliedWindowView, appliedWindowView);
+  const live = useSyncExternalStore(
+    subscribeAppliedWindowView,
+    appliedWindowView,
+    appliedWindowView,
+  );
+  const pinned = usePinnedPlace();
+  return pinned === null ? live : pinned.view;
 }
 
 export function switchToAgentThreadClient(client: AgentThreadClient): void {
   if (client === lastBound) return;
   const previous = lastBound;
   lastBound = client;
-  previous?.keepWhileUnfinished();
+  if (previous !== undefined && heldClients.has(previous)) previous.stepAside();
+  else previous?.keepWhileUnfinished();
   releaseEndedAccountClients();
 }
 
@@ -2203,8 +2261,30 @@ export function bindAgentThreadAddress(client: AgentThreadClient, url: string | 
   client.showAt(url);
 }
 
+export function holdAgentThreadClient(client: AgentThreadClient): () => void {
+  heldClients.set(client, (heldClients.get(client) ?? 0) + 1);
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    const holds = (heldClients.get(client) ?? 1) - 1;
+    if (holds > 0) {
+      heldClients.set(client, holds);
+      return;
+    }
+    heldClients.delete(client);
+    if (client !== lastBound) client.keepWhileUnfinished();
+    announceHeldChatsReleased((threadId) => client.getThread(threadId) !== null);
+  };
+}
+
 export function useAgentChatHost(): AgentChatHost | null {
   return threadClientKey(useShownBrain(), useAppliedWindowView());
+}
+
+export function useHeldChatHost(): string | undefined {
+  const host = useAgentChatHost();
+  return usePinnedPlace() === null ? undefined : (host ?? undefined);
 }
 
 export function useAgentThreadClient(): AgentThreadClient {

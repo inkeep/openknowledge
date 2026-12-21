@@ -24,6 +24,7 @@ import {
   listedCloudAssets,
   mergeCloudConvertWaiting,
   normalizeCloudFolderReviewDependencyGapReason,
+  parseAgentsPlacement,
   TERMINAL_SUPPORT_FILE_NOTICE_REASONS,
 } from './desktop-bridge.ts';
 
@@ -332,6 +333,31 @@ describe('a hold carried over from before a move', () => {
     { reason: 'permission', detail: carriedHoldDetail('file-changed') },
   ] as const)('names no cause for $reason with detail $detail', (doc) => {
     expect(carriedHoldCause(doc)).toBeNull();
+  });
+});
+
+describe('the agent panel side and width a window sends', () => {
+  it('keeps an edge and a length in pixels', () => {
+    expect(parseAgentsPlacement({ edge: 'start', lengthPx: 439, extra: true })).toEqual({
+      edge: 'start',
+      lengthPx: 439,
+    });
+  });
+
+  it.each([
+    null,
+    'start',
+    [],
+    { edge: 'left', lengthPx: 400 },
+    { edge: 'end' },
+    { edge: 'end', share: 0.3 },
+    { edge: 'end', lengthPx: 0 },
+    { edge: 'end', lengthPx: -10 },
+    { edge: 'end', lengthPx: Number.POSITIVE_INFINITY },
+    { edge: 'end', lengthPx: Number.NaN },
+    { edge: 'end', lengthPx: '400' },
+  ])('refuses %j', (raw) => {
+    expect(parseAgentsPlacement(raw)).toBeUndefined();
   });
 });
 

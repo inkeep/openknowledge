@@ -23,6 +23,9 @@ msgstr " آپ کا انتخاب بحال نہیں کیا جا سکا۔"
 msgid " Your selection has been restored."
 msgstr " آپ کا انتخاب بحال کر دیا گیا ہے۔"
 
+msgid ", {brainName}"
+msgstr "، {brainName}"
+
 msgid ", {status}"
 msgstr "، {status}"
 

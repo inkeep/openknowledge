@@ -122,7 +122,11 @@ import type {
   ComposerMentionInputHandle,
 } from '@/editor/ComposerMentionInput';
 import { composerDocHasContent } from '@/editor/composer-mention/composer-doc';
-import { type MentionRecency, OPEN_BRAIN_PAGES } from '@/editor/composer-mention/composer-mention';
+import {
+  type MentionRecency,
+  NO_MENTION_PAGES,
+  OPEN_BRAIN_PAGES,
+} from '@/editor/composer-mention/composer-mention';
 import { useOptionalDocumentContext } from '@/editor/DocumentContext';
 import { isAuthoritativeListing } from '@/editor/listed-file-targets';
 import { currentDocumentIndex, subscribeDocumentIndex } from '@/editor/page-list-cache';
@@ -136,6 +140,7 @@ import { chatOpenTimings, clickStamp } from '@/lib/acp/chat-open-timing';
 import { exitSummary } from '@/lib/acp/exit-summary';
 import { formatCompactTokens } from '@/lib/acp/format-compact-tokens';
 import { terminalLaunchAvailable, useHarnessTerminalCli } from '@/lib/acp/harness-terminal-cli';
+import { isChatHeldAcrossBrains } from '@/lib/acp/held-chats';
 import { collectAllFiles, logAttachmentRejection } from '@/lib/acp/image-attachment';
 import { computeDiffRows } from '@/lib/acp/inline-diff';
 import {
@@ -158,7 +163,6 @@ import { renderTerminalText } from '@/lib/acp/terminal-text';
 import { thoughtPreview } from '@/lib/acp/thought-preview';
 import { threadAttachmentPaths } from '@/lib/acp/thread-attachment-paths';
 import {
-  getAgentThreadClient,
   ThreadAttachmentsUnavailableError,
   ThreadChannelUnavailableError,
   ThreadCreateError,
@@ -167,6 +171,7 @@ import {
   threadInstallFailureOf,
   threadRefusalOf,
   useAgentThread,
+  useAgentThreadClient,
   useAgentThreadDeliversOpenFile,
   useAgentThreadModel,
 } from '@/lib/acp/thread-client';
@@ -264,6 +269,7 @@ import type { AgentSendOutcome } from '@/lib/local-diagnostics/diagnostic-entry'
 import { recordAgentSend } from '@/lib/local-diagnostics/recorder';
 import { recordOnboardingUsedAgents } from '@/lib/onboarding-signals';
 import { isOverlayLayerOpen } from '@/lib/overlay-layers';
+import { usePlaceIsLive } from '@/lib/pinned-place';
 import { renderLocalizedMessage } from '@/lib/render-localized-message';
 import { formatSpanDuration } from '@/lib/time-display';
 import { toast } from '@/lib/toast';
@@ -299,8 +305,8 @@ import {
   isShowableConfigOption,
   selectOptionHeaderText,
 } from './config-menu-items';
-import { buildDocPathResolver, setDocPathResolver } from './doc-path-links';
-import { DocPathResolverReadyContext } from './doc-path-links-context';
+import { type BuildDocPathResolverInput, buildDocPathResolver } from './doc-path-links';
+import { DocPathResolverContext } from './doc-path-links-context';
 import { ElicitationPrompt } from './ElicitationPrompt';
 import {
   decideFollowNavigation,
@@ -658,7 +664,8 @@ export function ThreadView({
 }): ReactNode {
   const { t, i18n } = useLingui();
   const state = useAgentThread(info.threadId);
-  const client = getAgentThreadClient();
+  const client = useAgentThreadClient();
+  const draftBrain = useShownBrain();
   const workspace = useBrain();
   const composerRef = useRef<ComposerMentionInputHandle>(null);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -777,7 +784,7 @@ export function ThreadView({
       hasStagedStoredThreadDraft(info.threadId)
     )
       return;
-    const stored = loadStoredThreadDraft(info.threadId);
+    const stored = loadStoredThreadDraft(threadDraftPlace(info.threadId, draftBrain));
     if (stored === null) return;
     composer.setDoc(stored.doc);
     if (stored.passages.length > 0) attachments.appendParts(stored.passages);
@@ -812,6 +819,7 @@ export function ThreadView({
   const prevTurnActiveRef = useRef(false);
   const prevFollowingAgentRef = useRef(followingAgent);
 
+  const handedOverPlace = useEffectEvent(() => threadDraftPlace(info.threadId, draftBrain));
   const readPendingAttachments = useEffectEvent(() => attachments.getAttachments());
   const appendStagedAttachments = useEffectEvent((content: ThreadDraftContent) =>
     attachments.appendParts(content.attachments, content.images, content.refused),
@@ -906,7 +914,7 @@ export function ThreadView({
       if (accepted && (content.attachments.length > 0 || (content.refused?.length ?? 0) > 0)) {
         appendStagedAttachments(content);
       }
-      if (accepted) releaseHandedOverThreadDraft(info.threadId);
+      if (accepted) releaseHandedOverThreadDraft(handedOverPlace());
       if (accepted && content.focusOnRestore && document.activeElement === document.body)
         composerRef.current?.focus();
       return accepted;
@@ -968,11 +976,13 @@ export function ThreadView({
   const recoverDraft = useEffectEvent(async () => {
     if (restoring.current || !state?.detachedDraft) return;
     restoring.current = true;
-    const scope = getBrainScopeSignal();
     const { threadId } = info;
+    const scope = isChatHeldAcrossBrains(threadId)
+      ? new AbortController().signal
+      : getBrainScopeSignal();
     const sourceDraftId = () => info.attachmentDraftId ?? attachments.stagedDraftId();
     const stillWanted = () => !scope.aborted && client.getThread(threadId) === state;
-    const bridge = window.okDesktop?.chatAttachments;
+    const bridge = client.attachmentChannel();
     const separator = window.okDesktop?.platform === 'win32' ? '\\' : '/';
     let first: readonly AttachmentPart[];
     let draft: readonly AttachmentPart[];
@@ -1035,7 +1045,7 @@ export function ThreadView({
       const added = current.filter((part) => !copies.has(part));
       if (added.length === 0) {
         const doc = composerRef.current?.getDoc() ?? undefined;
-        const place = threadDraftPlace(created.threadId);
+        const place = threadDraftPlace(created.threadId, draftBrain);
         const kept =
           place !== null && keepHandedOverThreadDraft(place, { doc, attachments: current });
         stageThreadDraftContent(created.threadId, {
@@ -1182,6 +1192,7 @@ export function ThreadView({
   const [revertedModelIndices, setRevertedModelIndices] = useState<ReadonlySet<number>>(new Set());
   const canQueue = !archived && turnActive;
   const pageList = useOptionalPageList();
+  const placeIsLive = usePlaceIsLive();
   const shownBrain = useShownBrain();
   const listedPageFilenames = use(ListedPageFilenamesContext);
   const cloudPageFilenames =
@@ -1191,17 +1202,29 @@ export function ThreadView({
     isAuthoritativeListing(pageList)
       ? listedPageFilenames
       : undefined;
-  const docPathResolver =
-    pageList === null || pageList.loading
+  const [ownPages, setOwnPages] = useState<BuildDocPathResolverInput | null>(null);
+  if (
+    placeIsLive &&
+    pageList !== null &&
+    !pageList.loading &&
+    (ownPages?.documentIndex !== pageList.documentIndex ||
+      ownPages.workspace?.contentDir !== workspace?.contentDir ||
+      ownPages.workspace?.pathSeparator !== workspace?.pathSeparator)
+  )
+    setOwnPages({ workspace, documentIndex: pageList.documentIndex });
+  const pagesInUse = !placeIsLive
+    ? ownPages
+    : pageList === null || pageList.loading
       ? null
-      : buildDocPathResolver({ workspace, documentIndex: pageList.documentIndex });
-  setDocPathResolver(docPathResolver);
-  setChatFileLinkScope({
-    workspace,
-    isListedFile: (relPath) =>
-      pageList?.assetPaths.has(relPath) === true || pageList?.filePaths.has(relPath) === true,
-  });
-  const resolverReady = docPathResolver !== null;
+      : { workspace, documentIndex: pageList.documentIndex };
+  const docPathResolver = pagesInUse === null ? null : buildDocPathResolver(pagesInUse);
+  if (placeIsLive) {
+    setChatFileLinkScope({
+      workspace,
+      isListedFile: (relPath) =>
+        pageList?.assetPaths.has(relPath) === true || pageList?.filePaths.has(relPath) === true,
+    });
+  }
   const transcriptFollowTarget = model !== null ? latestFollowTarget(model.items, workspace) : null;
 
   const documentContext = useOptionalDocumentContext();
@@ -1377,7 +1400,7 @@ export function ThreadView({
     currentDocumentIndex,
   );
   useEffect(() => {
-    if (!active || !followingAgent || followTarget === null || !turnActive) return;
+    if (!active || !placeIsLive || !followingAgent || followTarget === null || !turnActive) return;
     if (initialSeqRef.current === null || lastSeq === null || lastSeq <= initialSeqRef.current) {
       return;
     }
@@ -1387,10 +1410,14 @@ export function ThreadView({
     followNavRef.current = decision.state;
     if (decision.navigateTo !== null)
       pushPreviewHash(hashFromDocOrArtifactName(decision.navigateTo));
-  }, [active, followingAgent, followTarget, turnActive, lastSeq, followDocumentIndex]);
+  }, [active, placeIsLive, followingAgent, followTarget, turnActive, lastSeq, followDocumentIndex]);
 
+  const placeIsLiveRef = useRef(placeIsLive);
+  useEffect(() => {
+    placeIsLiveRef.current = placeIsLive;
+  }, [placeIsLive]);
   const followAgentOnSend = (): void => {
-    if (!loadFollowFilePref()) return;
+    if (!placeIsLiveRef.current || !loadFollowFilePref()) return;
     followAgentForMessage({
       agentId: threadAgentSessionId(info.threadId),
       name: agentDisplayName(info.agent.name),
@@ -1557,7 +1584,12 @@ export function ThreadView({
     });
 
   const sendFirstMessageInNewChat = (): void =>
-    sendHeldFirstMessageInNewChat(info, client, launchChat, state?.events.length ?? 0);
+    sendHeldFirstMessageInNewChat(
+      info,
+      client,
+      (request) => launchChat({ ...request, owner: { brain: draftBrain, client } }),
+      state?.events.length ?? 0,
+    );
 
   const discardFirstMessage = (): void => {
     const refocus = focusStillWithFirstMessage();
@@ -1574,6 +1606,7 @@ export function ThreadView({
       return sendText(text, null, attachments);
     }
     const launched = await launchChat({
+      owner: { brain: draftBrain, client },
       agent: { source: target.agent.source, id: target.agent.id },
       agentName: target.agent.name,
       entryPoint: 'thread-view',
@@ -1783,6 +1816,7 @@ export function ThreadView({
     const undeliveredPrompt = starting.fallback?.prompt ?? null;
     const draftText = composerText();
     void launchChat({
+      owner: { brain: draftBrain, client },
       agent: { source: info.agent.source, id: info.agent.id },
       agentName: info.agent.name,
       entryPoint: 'thread-view',
@@ -2048,6 +2082,7 @@ export function ThreadView({
         threadId={info.threadId}
         agent={info.agent}
         actionable={!archived && status !== 'exited' && status !== 'error'}
+        displayed={active}
         streaming={turnActive && index === visibleItems.length - 1}
         turnCopy={turnCopies.get(index)}
         terminals={rendered.terminals}
@@ -2265,7 +2300,7 @@ export function ThreadView({
             void ingestFiles(files);
           }}
         >
-          <DocPathResolverReadyContext value={resolverReady}>
+          <DocPathResolverContext value={docPathResolver}>
             <ThreadHeader info={info} followFile={followFile} onToggleFollow={toggleFollow} />
             <AgentNoticeAnnouncer
               notices={agentNotices}
@@ -2795,7 +2830,7 @@ export function ThreadView({
               />
             </div>
             {dragActive ? <ChatPanelDropOverlay onDismiss={() => setDragActive(false)} /> : null}
-          </DocPathResolverReadyContext>
+          </DocPathResolverContext>
         </div>
       </ImagePreviewContext.Provider>
     </MentionRecencyContext>
@@ -2907,7 +2942,7 @@ function AgentSettingsPopover({
       className="size-3.5"
     />
   );
-  const client = getAgentThreadClient();
+  const client = useAgentThreadClient();
   const newChats = useNewChatSettings(info);
   const applyConfig = (option: SessionConfigOption, value: string | boolean): void => {
     newChats.pickedOption(option, value, client.setConfigOption(info.threadId, option.id, value));
@@ -3233,6 +3268,7 @@ function ThreadItem({
   threadId,
   agent,
   actionable,
+  displayed,
   streaming,
   turnCopy,
   terminals,
@@ -3261,6 +3297,7 @@ function ThreadItem({
   threadId: string;
   agent: ThreadInfo['agent'];
   actionable: boolean;
+  displayed: boolean;
   streaming: boolean;
   turnCopy: AgentTurnCopy | undefined;
   terminals: Record<string, RenderedTerminal>;
@@ -3328,7 +3365,14 @@ function ThreadItem({
     case 'elicitation':
       return <ElicitationPrompt item={item} threadId={threadId} actionable={actionable} />;
     case 'binary_consent':
-      return <BinaryConsentPrompt item={item} threadId={threadId} actionable={actionable} />;
+      return (
+        <BinaryConsentPrompt
+          item={item}
+          threadId={threadId}
+          actionable={actionable}
+          displayed={displayed}
+        />
+      );
     case 'runtime_consent':
       return (
         <RuntimeConsentPrompt
@@ -5044,7 +5088,7 @@ function PermissionPrompt({
 }): ReactNode {
   const { t } = useLingui();
   const outcomeLabel = usePermissionOutcomeLabel();
-  const client = getAgentThreadClient();
+  const client = useAgentThreadClient();
   const outcome = resolvePermissionOutcome(item);
   const pending = outcome === null;
   const cardRef = useRef<HTMLDivElement>(null);
@@ -5236,7 +5280,7 @@ function RuntimeConsentPrompt({
   threadId: string;
 }): ReactNode {
   const { t } = useLingui();
-  const client = getAgentThreadClient();
+  const client = useAgentThreadClient();
   const downloadLabelId = useId();
 
   if (item.resolved !== null && item.resolved !== 'granted') {
@@ -5399,7 +5443,7 @@ function ProjectTrustPrompt({
   threadId: string;
 }): ReactNode {
   const { t } = useLingui();
-  const client = getAgentThreadClient();
+  const client = useAgentThreadClient();
   const trust = useSetting('agents.trustedBrains', {
     setting: t`Brain trust`,
     completionNotice: 'feature',
@@ -5503,7 +5547,7 @@ function PiBridgeConsentPrompt({
   threadId: string;
 }): ReactNode {
   const { t } = useLingui();
-  const client = getAgentThreadClient();
+  const client = useAgentThreadClient();
 
   if (item.row === 'notice') {
     return <PiBridgeOutcomeRow outcome={item.outcome} bridgePath={item.bridgePath} />;
@@ -5732,6 +5776,7 @@ function ThreadComposer({
   const bugReport = useBugReport();
   const canReportProblem = typeof window !== 'undefined' && window.okDesktop != null;
   const { t, i18n } = useLingui();
+  const mentionsShownBrain = usePlaceIsLive();
   const agentName = agentDisplayName(info.agent.name);
   const steerCopy = useSteerCopy(info.steerMode);
 
@@ -5815,7 +5860,7 @@ function ThreadComposer({
       state={{
         empty: isEmpty,
         commands: info.availableCommands ?? null,
-        pages: OPEN_BRAIN_PAGES,
+        pages: mentionsShownBrain ? OPEN_BRAIN_PAGES : NO_MENTION_PAGES,
       }}
       actions={{ attachFiles: onIngestAllFiles }}
       meta={{ inputRef: composerRef }}
@@ -6070,7 +6115,7 @@ function QueuedMessageRow({
 }): ReactNode {
   const { t } = useLingui();
   const steerCopy = useSteerCopy(steerMode);
-  const client = getAgentThreadClient();
+  const client = useAgentThreadClient();
   const [editing, setEditing] = useState(false);
   const [value, setValue] = useState('');
 

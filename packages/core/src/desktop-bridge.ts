@@ -198,12 +198,42 @@ export function parseAgentsSplit(raw: unknown): OkAgentsSplit | undefined {
   return { first, second };
 }
 
+export const AGENTS_PLACEMENT_EDGES = ['start', 'end', 'top', 'bottom'] as const;
+
+export interface OkAgentsPlacement {
+  edge: (typeof AGENTS_PLACEMENT_EDGES)[number];
+  lengthPx: number;
+}
+
+export function parseAgentsPlacement(raw: unknown): OkAgentsPlacement | undefined {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return undefined;
+  const edge: unknown = Reflect.get(raw, 'edge');
+  const lengthPx: unknown = Reflect.get(raw, 'lengthPx');
+  const knownEdge = AGENTS_PLACEMENT_EDGES.find((candidate) => candidate === edge);
+  if (knownEdge === undefined) return undefined;
+  if (typeof lengthPx !== 'number' || !Number.isFinite(lengthPx) || lengthPx <= 0) return undefined;
+  return { edge: knownEdge, lengthPx };
+}
+
 export interface OkTerminalDockState extends OkTerminalLayout {
   terminalVisible: boolean;
   agentPanelVisible: boolean;
   terminal?: { order: string[]; activeKey: string | null };
   terminalSnapshot?: OkTerminalRestartSnapshot;
   agents?: { order: string[]; activeKey: string | null; split?: OkAgentsSplit };
+  agentsPlacement?: OkAgentsPlacement;
+  agentTabs?: OkAgentPanelTabs;
+}
+
+export interface OkHeldChat {
+  readonly host: string;
+  readonly threadId: string;
+}
+
+export interface OkAgentPanelTabs {
+  readonly held: readonly string[];
+  readonly chats: readonly OkHeldChat[];
+  readonly record: unknown;
 }
 
 export type OkNoteWindowMainAction =
@@ -255,6 +285,15 @@ export type OkTerminalDockStateUpdate =
       order: string[];
       activeKey: string | null;
       split?: OkAgentsSplit;
+      host?: string;
+    }
+  | {
+      surface: 'agents-placement';
+      placement: OkAgentsPlacement;
+    }
+  | {
+      surface: 'agents-tabs';
+      tabs: OkAgentPanelTabs;
     };
 
 export type OkTerminalDockStateWriteResult =
@@ -3232,11 +3271,12 @@ export type OkDesktopNotificationContent =
 export interface OkDesktopNotificationShowRequest {
   readonly subject: string;
   readonly content: OkDesktopNotificationContent;
+  readonly host?: string;
 }
 
 export type OkDesktopNotificationDispatchRequest =
   | { readonly kind: 'notification-show'; readonly request: OkDesktopNotificationShowRequest }
-  | { readonly kind: 'notification-withdraw'; readonly subject: string };
+  | { readonly kind: 'notification-withdraw'; readonly subject: string; readonly host?: string };
 
 export type OkSpellingChange =
   | { readonly status: 'applied'; readonly enabled: boolean }
@@ -3835,13 +3875,14 @@ export interface OkDesktopBridge {
   };
 
   chatAttachments?: {
-    dispatch(request: ChatAttachmentRequest): Promise<ChatAttachmentResult>;
+    dispatch(request: ChatAttachmentRequest, host?: string): Promise<ChatAttachmentResult>;
   };
 
   agents?: {
     onStopped?(listener: () => void): () => void;
-    endpoint(): Promise<OkAgentHostAnswer>;
+    endpoint(host?: string): Promise<OkAgentHostAnswer>;
     catalog(): Promise<AcpCatalogSuccess | null>;
+    onOpenHeldChat?(listener: (chat: OkHeldChat) => void): () => void;
   };
 
   slides: {
@@ -3952,7 +3993,7 @@ export interface OkDesktopBridge {
 
   notifications: {
     show(request: OkDesktopNotificationShowRequest): Promise<void>;
-    withdraw(subject: string): Promise<void>;
+    withdraw(subject: string, host?: string): Promise<void>;
   };
 
   startup: {
@@ -3990,7 +4031,7 @@ export interface OkDesktopBridge {
       },
     ): void;
     setOrder(orderedPtyIds: readonly string[]): void;
-    getDockState(): Promise<OkTerminalDockState>;
+    getDockState(host?: string): Promise<OkTerminalDockState>;
     setDockState(state: OkTerminalDockStateUpdate): Promise<OkTerminalDockStateWriteResult>;
     setLayout(write: OkTerminalLayoutWrite): Promise<OkTerminalDockStateWriteResult>;
     onData(cb: (msg: OkPtyData) => void): OkUnsubscribe;

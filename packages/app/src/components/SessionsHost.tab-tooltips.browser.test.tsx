@@ -58,18 +58,22 @@ vi.doMock('@/lib/acp/thread-client', async (importOriginal) => {
     useAgentThreadScope: () => 'ws://project-a/collab/thread',
     useAgentThreadUnread: (threadId: string) => unreadThreadIds.has(threadId),
     useAgentThreadStoppedWaiting: () => false,
-    getAgentThreadClient: () => ({
-      getConnectionGeneration: () => 0,
-      closeThread: (threadId: string) => {
-        setOpenThreads(openThreads.filter((thread) => thread.threadId !== threadId));
-      },
-      renameThread: () => {},
-      openArchivedThread: () => {},
-      deleteThread: () => {},
-      markThreadViewed: () => {},
-      refreshThreads: async () => openThreads,
-      getThreadModel: () => null,
-    }),
+    ...(() => {
+      const client = {
+        getConnectionGeneration: () => 0,
+        closeThread: (threadId: string) => {
+          setOpenThreads(openThreads.filter((thread) => thread.threadId !== threadId));
+        },
+        renameThread: () => {},
+        openArchivedThread: () => {},
+        deleteThread: () => {},
+        markThreadViewed: () => {},
+        displayAside: () => {},
+        refreshThreads: async () => openThreads,
+        getThreadModel: () => null,
+      };
+      return { getAgentThreadClient: () => client, useAgentThreadClient: () => client };
+    })(),
     ThreadChannelUnavailableError: class ThreadChannelUnavailableError extends Error {},
   };
 });

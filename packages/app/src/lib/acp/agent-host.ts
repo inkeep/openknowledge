@@ -65,9 +65,22 @@ export function shownHome(
   return brain === null && view?.kind === 'home' ? view.place : undefined;
 }
 
-function homePlaceOf(brain: ShownBrain | null) {
-  const home = shownHome(brain);
+function homePlaceOf(brain: ShownBrain | null, view: WindowView | null = appliedWindowView()) {
+  const home = shownHome(brain, view);
   return home === undefined ? undefined : placeKey(home);
+}
+
+export async function heldPlaceEndpoint(
+  host: string,
+  brain: ShownBrain | null,
+  view: WindowView | null,
+): Promise<OkAgentHostEndpoint | null> {
+  const agents = globalThis.window?.okDesktop?.agents;
+  if (agents === undefined) return null;
+  const answer = await agents.endpoint(host);
+  return answer.brainId === brainIdOf(brain) && answer.homePlace === homePlaceOf(brain, view)
+    ? answer.endpoint
+    : null;
 }
 
 function brainKeyOf(brain: ShownBrain | null): string | null {

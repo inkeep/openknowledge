@@ -144,6 +144,7 @@ const threadClient = {
 vi.doMock('@/lib/acp/thread-client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/acp/thread-client')>()),
   getAgentThreadClient: () => threadClient,
+  useAgentThreadClient: () => threadClient,
   useAgentThread: () => threadState,
   useAgentThreadModel: () => model,
   useAgentThreadDeliversOpenFile: () => false,

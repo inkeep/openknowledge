@@ -11,9 +11,10 @@ import { useEffect, useRef } from 'react';
 import { z } from 'zod';
 import type { ComposerContentEdit } from '@/editor/ComposerMentionInput';
 import { composerDocHasContent } from '@/editor/composer-mention/composer-doc';
+import { type ShownBrain, useShownBrain } from '@/lib/brain-scope';
 import { baseWithTail, localItemsWithBase } from '@/lib/browser-storage/scoped-names';
 import { localItem, type StoredItem } from '@/lib/browser-storage/web-storage';
-import { brainStorageScope } from '@/lib/storage-scope';
+import { placeStorageScope } from '@/lib/storage-scope';
 import { toast } from '@/lib/toast';
 import { isPassageAttachment, type PassageAttachment } from './passage-attachment';
 import type { AgentThreadClient } from './thread-client';
@@ -56,8 +57,11 @@ export interface ThreadDraftPlace {
   readonly threadId: string;
 }
 
-export function threadDraftPlace(threadId: string): ThreadDraftPlace | null {
-  const scope = brainStorageScope();
+export function threadDraftPlace(
+  threadId: string,
+  shown: ShownBrain | null,
+): ThreadDraftPlace | null {
+  const scope = placeStorageScope(shown);
   return scope === undefined ? null : { scope, threadId };
 }
 
@@ -303,8 +307,7 @@ export function keepHandedOverThreadDraft(
   });
 }
 
-export function releaseHandedOverThreadDraft(threadId: string): void {
-  const place = threadDraftPlace(threadId);
+export function releaseHandedOverThreadDraft(place: ThreadDraftPlace | null): void {
   const item = place === null ? undefined : itemAt(place);
   if (place === null || item === undefined) return;
   const draft = readStored(item);
@@ -313,10 +316,9 @@ export function releaseHandedOverThreadDraft(threadId: string): void {
 }
 
 export function loadStoredThreadDraft(
-  threadId: string,
+  place: ThreadDraftPlace | null,
   now = Date.now(),
 ): StoredThreadDraftContent | null {
-  const place = threadDraftPlace(threadId);
   const item = place === null ? undefined : itemAt(place);
   if (place === null || item === undefined) return null;
   const draft = readStored(item);
@@ -324,7 +326,7 @@ export function loadStoredThreadDraft(
   if (isFresh(draft, now)) return contentOf(draft);
   item.remove();
   publishDraftEviction(place.scope, {
-    threadId,
+    threadId: place.threadId,
     rev: draftRevisionTag(draft),
     persist: false,
   });
@@ -332,11 +334,11 @@ export function loadStoredThreadDraft(
 }
 
 export function adoptDraftLeftInUnsentChat(
-  threadId: string,
-  client: AgentThreadClient,
+  place: ThreadDraftPlace | null,
+  client: Pick<AgentThreadClient, 'getThread'>,
 ): StoredThreadDraftContent | null {
-  const place = threadDraftPlace(threadId);
   if (place === null) return null;
+  const { threadId } = place;
   const now = Date.now();
   let newest: { item: StoredItem; draft: StoredThreadDraft } | null = null;
   for (const { item, tail } of localItemsWithBase(THREAD_DRAFTS_BASE, place.scope)) {
@@ -1545,6 +1547,7 @@ export function useThreadDraftAutosave(
   threadId: string,
   client: AgentThreadClient,
 ): (draft: ComposerDraftSeen, edit?: ComposerContentEdit) => void {
+  const shown = useShownBrain();
   const latest = useRef<{
     readonly place: ThreadDraftPlace;
     readonly draft: ComposerDraftSeen;
@@ -1555,8 +1558,9 @@ export function useThreadDraftAutosave(
   const owned = useRef<OwnedDraftRecord>(EMPTY_OWNED_RECORD);
   const tracker = useRef<DocTracker>(createEmptyDocTracker());
   useEffect(() => {
+    const ownPlace = threadDraftPlace(threadId, shown);
     if (!initialized.current) {
-      syncOwnedDraft(threadDraftPlace(threadId), owned, tracker.current, initialized);
+      syncOwnedDraft(ownPlace, owned, tracker.current, initialized);
     }
     const save = (pageLeaving: boolean) => {
       const seen = latest.current;
@@ -1582,7 +1586,7 @@ export function useThreadDraftAutosave(
       const detail = data as { readonly key?: unknown; readonly rev?: unknown };
       if (typeof detail.key !== 'string' || typeof detail.rev !== 'string') return;
       if (owned.current.rev === null || owned.current.raw === PEER_TOMBSTONE) return;
-      const activePlace = latest.current?.place ?? threadDraftPlace(threadId);
+      const activePlace = latest.current?.place ?? ownPlace;
       if (activePlace === null || detail.key !== draftStorageKey(activePlace)) return;
       if (detail.rev !== owned.current.rev) return;
       owned.current = evictedOwnedRecord(owned.current.savedAt);
@@ -1596,7 +1600,7 @@ export function useThreadDraftAutosave(
     if (channel !== null) {
       channel.onmessage = (event: MessageEvent<unknown>) => handlePruned(event.data);
     }
-    const watchPlace = latest.current?.place ?? threadDraftPlace(threadId);
+    const watchPlace = latest.current?.place ?? ownPlace;
     const watchItem = watchPlace === null ? undefined : itemAt(watchPlace);
     const stopWatching = watchItem?.watch((value) => {
       if (value === null) return;
@@ -1652,9 +1656,9 @@ export function useThreadDraftAutosave(
       tracker.current.lastPmDoc = null;
       clearDocTracker(tracker.current);
     };
-  }, [client, threadId]);
+  }, [client, threadId, shown]);
   return (draft, edit) => {
-    const place = threadDraftPlace(threadId);
+    const place = threadDraftPlace(threadId, shown);
     if (place === null) return;
     if (!initialized.current) syncOwnedDraft(place, owned, tracker.current, initialized);
     advanceDocTracker(tracker.current, draft.doc, edit);

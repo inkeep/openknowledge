@@ -378,7 +378,10 @@ function makeRig(
     assetLinkLeases,
     logger: { warn: (data, message) => warnings.push({ data, message }) },
     closeGuard,
-    agentsEndpoint: async () => ({ brainId: null, endpoint: null }),
+    agentsEndpoint: async (_event, host) => {
+      calls.push(`agents-endpoint:${host ?? 'shown'}`);
+      return { brainId: null, endpoint: null };
+    },
     agentsCatalog: async () => ({
       agents: [],
       stale: false,
@@ -1340,6 +1343,21 @@ describe('ok:cloud:dispatch agents-catalog', () => {
       kind: 'agents-catalog',
       result: { agents: [], stale: false, registryUnreachable: false, maxThreads: 8 },
     });
+  });
+});
+
+describe('ok:cloud:dispatch agents-endpoint', () => {
+  test("a window asks for the shown brain's chat address, or names a held brain's host, which main checks", async () => {
+    const rig = makeRig();
+    await rig.dispatch({ kind: 'agents-endpoint' }, HOME_WINDOW);
+    await rig.dispatch({ kind: 'agents-endpoint', host: 'local\u0000p' }, HOME_WINDOW);
+    await rig.dispatch({ kind: 'agents-endpoint', host: 'x'.repeat(2049) }, HOME_WINDOW);
+
+    expect(rig.calls.filter((call) => call.startsWith('agents-endpoint:'))).toEqual([
+      'agents-endpoint:shown',
+      'agents-endpoint:local\u0000p',
+      'agents-endpoint:shown',
+    ]);
   });
 });
 

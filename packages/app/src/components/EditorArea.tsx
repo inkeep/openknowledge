@@ -24,7 +24,7 @@ import { AssetPreview } from '@/components/AssetPreview';
 import { BrainOpenStatus } from '@/components/BrainOpenStatus';
 import { OkBlobRunnerPage } from '@/components/blob-run/OkBlobRunnerPage';
 import { DocChangeNotice } from '@/components/DocChangeNotice';
-import { DockWorkspace } from '@/components/DockWorkspace';
+import { type DockHeldPane, DockWorkspace } from '@/components/DockWorkspace';
 import { DocPanel, type PanelTab } from '@/components/DocPanel';
 import { DocPanelToggle } from '@/components/DocPanelToggle';
 import {
@@ -421,6 +421,7 @@ interface EditorAreaProps {
   agentsFocusRevealNonce?: number;
   dockTree: DockNode;
   onDockTreeChange: (update: (tree: DockNode) => DockNode) => void;
+  dockHeldPane?: DockHeldPane;
   onSessionPlacements?: (placements: SessionPlacements) => void;
   renderWorkspaceHeader?: (tabs: ReactNode, chrome: WorkspaceHeaderChrome) => ReactNode;
 }
@@ -560,6 +561,7 @@ function EditorAreaInner({
   agentsFocusRevealNonce = 0,
   dockTree,
   onDockTreeChange,
+  dockHeldPane,
   onSessionPlacements,
   renderWorkspaceHeader = renderTabsWithoutHeader,
 }: EditorAreaProps) {
@@ -2286,6 +2288,7 @@ function EditorAreaInner({
           paneLabel={(pane) => t(PANE_LABEL[pane])}
           onTreeChange={onDockTreeChange}
           onLayoutChange={setDockLayout}
+          heldPane={dockHeldPane}
           redockable={!noteWindow}
         />
       </div>

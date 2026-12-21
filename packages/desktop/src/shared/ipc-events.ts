@@ -5,6 +5,7 @@ import type {
   CloudCloseBlocked,
   CloudFolderBranchRequest,
   OkDeepLinkPayload,
+  OkHeldChat,
   OkMcpWiringShowPayload,
   OkNoteWindowMainAction,
   OkOnboardingToastPayload,
@@ -74,4 +75,5 @@ export interface EventChannels {
   'ok:shell-window:local-endpoint': { payload: LocalEndpointRead };
   'ok:shell-window:native-fullscreen': { payload: boolean };
   'ok:landing:target': { payload: WindowTargetDelivery };
+  'ok:agents:open-held-chat': { payload: OkHeldChat };
 }

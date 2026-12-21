@@ -365,7 +365,21 @@ On desktop, if the agent service didn't start, choose **Retry** in the chat or i
 
 If you leave the brain while a chat reopens, your draft is in that chat's tab when you return. If that chat is gone, neither open in a tab nor listed in **Chat history**, open a **New chat** in that brain with nothing typed to get the draft's text, page mentions and passage notes back.
 
-Closing the tab, reloading or switching to another brain can discard an unsent first message above the input. Copy it before leaving. For a request made from a comment, retry from the comment.
+Closing the tab or reloading can discard an unsent first message above the input. Copy it before leaving. In the desktop app, switching to another brain keeps it while the chat stays open as a tab. For a request made from a comment, retry from the comment.
+
+### Keep chats open across brains
+
+In the desktop app, the **Agents** panel belongs to the window. In a window 48rem or wider, switching to another brain, another workspace or Home keeps the panel open or closed, at the same side and size, and keeps **Chat history** open or closed.
+
+- **Chats keep running.** Chats you leave open stay as tabs, with their scroll position and unsent text. They keep running after you sign out too.
+- **Each tab names its brain** when the panel holds chats from more than one brain, as in “what is the color · Notes”. A long title is shortened first. When chats come from more than one workspace, the tooltip names the workspace too.
+- **Actions stay with the chat's brain.** Sending, renaming or closing a chat goes to its own brain. A chat from a brain that isn't on screen never sees the page on screen, and typing `@` in it lists no pages.
+- **New chats start on the brain on screen.** While another brain's tab is selected, **Send** and **Add to draft** in **Ask AI** also start a new chat there. A chat started from inside a tab starts on that tab's brain.
+- **Split view pairs chats from the brain on screen.** Another brain's tab can't join a split.
+- **One tab order.** `Cmd+1` through `Cmd+9` choose tabs in the order the strip shows, whichever brain they belong to. Moving a tab by dragging, or with `Cmd+Shift+←` and `Cmd+Shift+→` while its tab is focused, can place it among another brain's tabs, and a reload keeps that order.
+- **Links and notifications.** Clicking a link to a page or file in another brain's chat switches the window to that brain, then opens it. A notification from such a chat names its brain, and clicking it selects the chat's tab without switching.
+
+A reload brings back every brain's tabs. After a full app restart, the window brings back only the tabs of the brain it opens on, and a new window opens the panel the way it was last left in its brain. Chats that ended because the app or its server restarted reopen as past chats when you return to their brain.
 
 ### Open with AI
 
@@ -438,6 +452,8 @@ If Claude won't install on Windows because npm excludes optional packages, allow
 ### Approving an unverified agent binary
 
 If a download has no published checksum, check the source host, archive URL and version. Choose **Trust source and continue** only if you trust that source. **Not now** cancels the launch.
+
+In the desktop app, this prompt for a chat from a brain that isn't on screen waits until you select that chat's tab, and it can expire before you do.
 
 Approval covers one launch, even for an installed copy. It doesn't verify the download. OpenKnowledge blocks a download if it fails a published checksum.
 

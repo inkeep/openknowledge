@@ -12,7 +12,7 @@ import { AgentThreadClient } from './thread-client';
 
 type IpcMain = Parameters<typeof registerChatAttachmentIpc>[0]['ipc'];
 type IpcMainInvokeEvent = Parameters<
-  Parameters<typeof registerChatAttachmentIpc>[0]['brainForSender']
+  Parameters<typeof registerChatAttachmentIpc>[0]['placeOfSender']
 >[0];
 type IpcRenderer = Parameters<typeof createInvoker>[0];
 
@@ -56,7 +56,7 @@ async function stagedThread() {
   registerChatAttachmentIpc({
     ipc,
     attachments: createChatAttachments({ home, sources: attachmentSourcesHere }),
-    brainForSender: () => 'local:project',
+    placeOfSender: () => ({ shown: 'local:project', holds: () => false }),
   });
   const renderer = {
     invoke: async (key: string, ...args: unknown[]) => {

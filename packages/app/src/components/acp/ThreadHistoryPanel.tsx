@@ -47,7 +47,7 @@ import {
   retryAgentHost,
   useAgentHostUnavailable,
 } from '@/lib/acp/agent-host';
-import { getAgentThreadClient, type ThreadListStatus } from '@/lib/acp/thread-client';
+import { type ThreadListStatus, useAgentThreadClient } from '@/lib/acp/thread-client';
 import { threadChannelUnavailableCopy } from '@/lib/acp/thread-refusal-copy';
 import { isOverlayLayerOpen } from '@/lib/overlay-layers';
 import { timeAgo } from '@/lib/time-display';
@@ -139,6 +139,7 @@ function ThreadDeleteDialog({
 }): ReactNode {
   const { t } = useLingui();
   const [thread, setThread] = useState<ThreadInfo | null>(null);
+  const client = useAgentThreadClient();
   const [refusal, setRefusal] = useState<string | null>(null);
   useImperativeHandle(
     controllerRef,
@@ -161,7 +162,7 @@ function ThreadDeleteDialog({
         if (!open) setThread(null);
       }}
       onConfirm={() => {
-        if (getAgentThreadClient().deleteThread(thread.threadId)) {
+        if (client.deleteThread(thread.threadId)) {
           setThread(null);
           return;
         }
@@ -206,6 +207,7 @@ function ThreadHistoryRow({
   readonly onDismiss: (reason: 'explicit' | 'selection') => void;
 }): ReactNode {
   const { t, i18n } = useLingui();
+  const client = useAgentThreadClient();
   const [draftTitle, setDraftTitle] = useState<string | null>(null);
   const cancelRenameRef = useRef(false);
 
@@ -213,7 +215,7 @@ function ThreadHistoryRow({
     const endRename = (): void => {
       const title = draftTitle.trim();
       if (!cancelRenameRef.current && title !== '' && title !== thread.title) {
-        getAgentThreadClient().renameThread(thread.threadId, title);
+        client.renameThread(thread.threadId, title);
       }
       cancelRenameRef.current = false;
       setDraftTitle(null);

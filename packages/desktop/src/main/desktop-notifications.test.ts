@@ -8,6 +8,7 @@ import {
   type DesktopNotificationTarget,
   desktopNotificationKey,
   desktopNotificationText,
+  dispatchHeldChatNotification,
   dispatchShellWindowNotification,
   landingTargetOf,
   MAX_LIVE_DESKTOP_NOTIFICATIONS,
@@ -773,5 +774,72 @@ describe('where a clicked banner lands', () => {
 
   test('a banner that opens a page in the browser lands in no window', () => {
     expect(landingTargetOf({ kind: 'browser', url: `${CLOUD_SERVER}/inbox` })).toBeNull();
+  });
+});
+
+describe('banners a window asks for from the tab of a brain it does not show', () => {
+  const needsInput = {
+    kind: 'notification-show',
+    request: {
+      subject: 'session-1',
+      content: { kind: 'agent-session', state: 'needs-input', session: 'p-chat' },
+      host: brainKey(localBrain(1)),
+    },
+  };
+  const held = {
+    windowId: 7,
+    host: brainKey(localBrain(1)),
+    source: { kind: 'brain', brain: localBrain(1), brainName: 'Roadmap' },
+  } as const;
+
+  test('is named for the brain of the chat, and a click asks for that tab in the window holding it', () => {
+    const { notifications, calls, opened, click } = rig('darwin');
+    dispatchHeldChatNotification(notifications, held, needsInput);
+    const key = desktopNotificationKey(
+      windowNotificationSubject(brainKey(localBrain(1)), 'session-1'),
+    );
+    expect(calls[0]).toMatchObject({
+      op: 'create',
+      options: { title: 'Agent needs input in Roadmap', id: key, groupId: key },
+    });
+    click(0);
+    expect(opened).toEqual([
+      {
+        kind: 'held-chat',
+        windowId: 7,
+        chat: { host: brainKey(localBrain(1)), threadId: 'p-chat' },
+        fallback: {
+          kind: 'brain',
+          brain: localBrain(1),
+          destination: { kind: 'agent-session', agentSession: 'p-chat' },
+        },
+      },
+    ]);
+    expect(landingTargetOf(opened[0] as DesktopNotificationTarget)).toEqual({
+      kind: 'brain',
+      brain: localBrain(1),
+      destination: { kind: 'agent-session', agentSession: 'p-chat' },
+    });
+  });
+
+  test('withdrawing it closes the banner the brain showed while it was on screen', () => {
+    const { notifications, calls } = rig('linux');
+    dispatchShellWindowNotification(
+      notifications,
+      { kind: 'brain', brain: localBrain(1), brainName: 'Roadmap' },
+      needsInput,
+    );
+    dispatchHeldChatNotification(notifications, held, {
+      kind: 'notification-withdraw',
+      subject: 'session-1',
+      host: brainKey(localBrain(1)),
+    });
+    expect(calls.map((call) => call.op)).toEqual(['create', 'show', 'close']);
+  });
+
+  test('a window that does not hold the brain shows nothing', () => {
+    const { notifications, calls } = rig('linux');
+    dispatchHeldChatNotification(notifications, null, needsInput);
+    expect(calls).toEqual([]);
   });
 });

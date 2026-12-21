@@ -36,11 +36,33 @@ export interface BuildDocPathResolverInput {
   readonly documentIndex: DocumentIndex;
 }
 
+// precedent #project-scope-as-one-unit app-wide: one resolver per brain's own page index object, so no brain reads another's
+const resolversByIndex = new WeakMap<DocumentIndex, Map<string, DocPathResolver>>();
+// precedent #project-scope-as-one-unit app-wide: a key per resolver, holding no brain data
+const resolverKeys = new WeakMap<DocPathResolver, number>();
+
 export function buildDocPathResolver(input: BuildDocPathResolverInput): DocPathResolver | null {
   const { workspace, documentIndex } = input;
   if (workspace === null || documentIndex.paths.size === 0) return null;
-  const listed = documentIndex;
+  const at = `${workspace.pathSeparator}${workspace.contentDir}`;
+  const known = resolversByIndex.get(documentIndex) ?? new Map<string, DocPathResolver>();
+  resolversByIndex.set(documentIndex, known);
+  const existing = known.get(at);
+  if (existing !== undefined) return existing;
+  const resolver = resolverOver(workspace, documentIndex);
+  known.set(at, resolver);
+  resolverKeys.set(resolver, nextResolverKey());
+  return resolver;
+}
 
+// precedent #project-scope-as-one-unit app-wide: a count of resolvers made, holding no brain data
+let resolverCount = 0;
+function nextResolverKey(): number {
+  resolverCount += 1;
+  return resolverCount;
+}
+
+function resolverOver(workspace: Brain, listed: ListedPaths): DocPathResolver {
   return (candidate: string): DocumentPath | null => {
     const hashIdx = candidate.indexOf('#');
     const path = (hashIdx === -1 ? candidate : candidate.slice(0, hashIdx))
@@ -133,27 +155,32 @@ interface MdastNode {
   children?: MdastNode[];
 }
 
-let currentResolver: DocPathResolver | null = null;
-
-export function setDocPathResolver(resolver: DocPathResolver | null): void {
-  currentResolver = resolver;
+interface DocPathLinkSettings {
+  readonly resolver: DocPathResolver | null;
+  readonly resolverKey: number | null;
+  readonly listing?: ListedPageFilenames;
 }
 
-function docPathLinks(listing?: ListedPageFilenames) {
+function docPathLinks({ resolver, listing }: DocPathLinkSettings) {
   return (tree: MdastNode): void => {
     const cloudPageFilenames = listing?.byFilename;
-    const resolver = cloudPageFilenames === undefined ? currentResolver : null;
-    if (resolver === null && cloudPageFilenames === undefined) return;
+    const used = cloudPageFilenames === undefined ? resolver : null;
+    if (used === null && cloudPageFilenames === undefined) return;
     try {
-      rewriteNode(tree, resolver, cloudPageFilenames);
+      rewriteNode(tree, used, cloudPageFilenames);
     } catch (err) {
       console.warn('[remarkDocPathLinks] rewrite failed, partial rewrites may remain', err);
     }
   };
 }
 
-export function remarkDocPathLinks() {
-  return docPathLinks;
+export function remarkDocPathLinks(
+  resolver: DocPathResolver | null,
+): [typeof docPathLinks, DocPathLinkSettings] {
+  return [
+    docPathLinks,
+    { resolver, resolverKey: resolver === null ? null : (resolverKeys.get(resolver) ?? null) },
+  ];
 }
 
 export function withCloudPageFilenames(
@@ -161,7 +188,11 @@ export function withCloudPageFilenames(
   listing: ListedPageFilenames | undefined,
 ): PluggableList | undefined {
   if (plugins === undefined || listing === undefined) return plugins;
-  return plugins.map((plugin) => (plugin === docPathLinks ? [docPathLinks, listing] : plugin));
+  return plugins.map((plugin) =>
+    Array.isArray(plugin) && plugin[0] === docPathLinks
+      ? [docPathLinks, { ...(plugin[1] as DocPathLinkSettings), listing }]
+      : plugin,
+  );
 }
 
 function rewriteNode(

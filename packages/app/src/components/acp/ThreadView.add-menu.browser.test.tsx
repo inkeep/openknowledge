@@ -33,31 +33,34 @@ vi.doMock('@/lib/acp/thread-client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/acp/thread-client')>();
   return {
     ...actual,
-    getAgentThreadClient: () => ({
-      respondPermission: () => {},
-      respondRuntimeConsent: () => {},
-      cancel: () => {},
-      prompt: () => {},
-      promptAndConfirm: async () => ({ kind: 'accepted' }),
-      steer: () => {},
-      steerAndConfirm: async () => ({ kind: 'accepted' }),
-      editQueued: async () => {},
-      holdQueued: () => {},
-      removeQueued: () => {},
-      sendQueuedNow: () => {},
-      setMode,
-      setConfigOption,
-      closeThread: () => {},
-      createThread: async () => ({ threadId: 'thread-2' }),
-      resumeThread: async () => {},
-      retryThread: async () => makeInfo({ status: 'ready' }),
-      terminalAuthLaunch: async () => {
-        throw new Error('unused');
-      },
-      authenticateThread: async () => {},
-      getThread: () => null,
-      subscribe: () => () => {},
-    }),
+    ...(() => {
+      const client = {
+        respondPermission: () => {},
+        respondRuntimeConsent: () => {},
+        cancel: () => {},
+        prompt: () => {},
+        promptAndConfirm: async () => ({ kind: 'accepted' }),
+        steer: () => {},
+        steerAndConfirm: async () => ({ kind: 'accepted' }),
+        editQueued: async () => {},
+        holdQueued: () => {},
+        removeQueued: () => {},
+        sendQueuedNow: () => {},
+        setMode,
+        setConfigOption,
+        closeThread: () => {},
+        createThread: async () => ({ threadId: 'thread-2' }),
+        resumeThread: async () => {},
+        retryThread: async () => makeInfo({ status: 'ready' }),
+        terminalAuthLaunch: async () => {
+          throw new Error('unused');
+        },
+        authenticateThread: async () => {},
+        getThread: () => null,
+        subscribe: () => () => {},
+      };
+      return { getAgentThreadClient: () => client, useAgentThreadClient: () => client };
+    })(),
     useAgentThread: () => ({ info: undefined, events: [], lastSeq: 5, replayThroughSeq: 5 }),
     useAgentThreadModel: () => model,
     useAgentThreadDeliversOpenFile: () => false,

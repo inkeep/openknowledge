@@ -58,6 +58,10 @@ function setOpenThreads(next: ThreadInfo[]) {
   refreshAgentThreads();
   notifyStore();
 }
+function rosterArrives(next: ThreadInfo[]) {
+  initialRosterIds = new Set(next.map((thread) => thread.threadId));
+  setOpenThreads(next);
+}
 function setArchivedThreads(next: ThreadInfo[]) {
   archivedThreads = next;
   refreshAgentThreads();
@@ -107,6 +111,7 @@ const CHAT_HOST = 'home:this-computer';
 
 vi.doMock('@/lib/acp/thread-client', () => ({
   useAgentChatHost: () => CHAT_HOST,
+  useHeldChatHost: () => undefined,
   useAgentThreads: () =>
     useSyncExternalStore(
       subscribeStore,
@@ -140,16 +145,20 @@ vi.doMock('@/lib/acp/thread-client', () => ({
     ),
   useAgentThreadUnread: (threadId: string) => unreadThreadIds.has(threadId),
   useAgentThreadStoppedWaiting: (threadId: string) => stoppedWaitingThreadIds.has(threadId),
-  getAgentThreadClient: () => ({
-    getConnectionGeneration: () => 0,
-    closeThread,
-    renameThread,
-    openArchivedThread,
-    deleteThread,
-    markThreadViewed,
-    refreshThreads,
-    getThreadModel: (threadId: string) => threadModels.get(threadId) ?? null,
-  }),
+  ...(() => {
+    const client = {
+      getConnectionGeneration: () => 0,
+      closeThread,
+      renameThread,
+      openArchivedThread,
+      deleteThread,
+      markThreadViewed,
+      displayAside: () => {},
+      refreshThreads,
+      getThreadModel: (threadId: string) => threadModels.get(threadId) ?? null,
+    };
+    return { getAgentThreadClient: () => client, useAgentThreadClient: () => client };
+  })(),
   ThreadChannelUnavailableError: class ThreadChannelUnavailableError extends Error {},
 }));
 
@@ -588,7 +597,7 @@ describe('SessionsHost — agents desktop order-restore gate', () => {
     });
 
     act(() => {
-      setOpenThreads([
+      rosterArrives([
         makeThread({ threadId: 't1', title: 'One' }),
         makeThread({ threadId: 't2', title: 'Two', createdAt: 2, lastActivityAt: 2 }),
       ]);
@@ -662,7 +671,7 @@ describe('SessionsHost — agents desktop order-restore gate', () => {
     expect(agentsDockWrites(setDockState)).toEqual([]);
 
     act(() => {
-      setOpenThreads([
+      rosterArrives([
         makeThread({ threadId: 't1', title: 'One' }),
         makeThread({ threadId: 't2', title: 'Two', createdAt: 2, lastActivityAt: 2 }),
       ]);
@@ -780,7 +789,7 @@ describe('SessionsHost — agents desktop order-restore gate', () => {
     await act(async () => {});
 
     act(() => {
-      setOpenThreads([
+      rosterArrives([
         makeThread({ threadId: 't1', title: 'One' }),
         makeThread({ threadId: 't2', title: 'Two', createdAt: 2, lastActivityAt: 2 }),
       ]);
@@ -827,7 +836,7 @@ describe('SessionsHost — agents desktop order-restore gate', () => {
       ).toBe(true);
 
       act(() => {
-        setOpenThreads([
+        rosterArrives([
           makeThread({ threadId: 't1', title: 'One' }),
           makeThread({ threadId: 't2', title: 'Two', createdAt: 2, lastActivityAt: 2 }),
         ]);
@@ -869,7 +878,7 @@ describe('SessionsHost — agents desktop order-restore gate', () => {
       await act(async () => {});
 
       act(() => {
-        setOpenThreads([makeThread({ threadId: 't1', title: 'One' })]);
+        rosterArrives([makeThread({ threadId: 't1', title: 'One' })]);
       });
       act(() => {
         setOpenThreads([
@@ -935,7 +944,7 @@ describe('SessionsHost — agents desktop order-restore gate', () => {
       await act(async () => {});
 
       act(() => {
-        setOpenThreads([makeThread({ threadId: 't1', title: 'One' })]);
+        rosterArrives([makeThread({ threadId: 't1', title: 'One' })]);
       });
       act(() => {
         setOpenThreads([

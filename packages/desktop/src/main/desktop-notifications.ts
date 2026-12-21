@@ -8,6 +8,7 @@ import type {
   OkAgentSessionBannerState,
   OkDesktopNotificationContent,
   OkDesktopNotificationDispatchRequest,
+  OkHeldChat,
 } from '@inkeep/openknowledge-core/desktop-bridge';
 import {
   type BrainIdentity,
@@ -60,6 +61,12 @@ export type DesktopNotificationTarget =
       readonly open: CloudWindowDestination | null;
     }
   | { readonly kind: 'landing'; readonly target: WindowTarget }
+  | {
+      readonly kind: 'held-chat';
+      readonly windowId: number;
+      readonly chat: OkHeldChat;
+      readonly fallback: WindowTarget;
+    }
   | { readonly kind: 'browser'; readonly url: string };
 
 function brainDestinationOf(open: CloudWindowDestination): BrainDestination {
@@ -72,6 +79,8 @@ export function landingTargetOf(target: DesktopNotificationTarget): WindowTarget
   switch (target.kind) {
     case 'landing':
       return target.target;
+    case 'held-chat':
+      return target.fallback;
     case 'project': {
       const brain = cloudBrainOfUrl(target.projectKey);
       if (brain === null) return null;
@@ -384,7 +393,7 @@ function parseWindowNotificationRequest(
   const request = value as Record<string, unknown>;
   if (request.kind === 'notification-withdraw') {
     return isBoundedText(request.subject)
-      ? { kind: 'notification-withdraw', subject: request.subject }
+      ? { kind: 'notification-withdraw', subject: request.subject, ...hostOf(request.host) }
       : null;
   }
   if (request.kind !== 'notification-show') return null;
@@ -392,7 +401,20 @@ function parseWindowNotificationRequest(
   const show = request.request as Record<string, unknown>;
   const content = parseWindowContent(show.content);
   if (!isBoundedText(show.subject) || content === null) return null;
-  return { kind: 'notification-show', request: { subject: show.subject, content } };
+  return {
+    kind: 'notification-show',
+    request: { subject: show.subject, content, ...hostOf(show.host) },
+  };
+}
+
+function hostOf(value: unknown): { readonly host?: string } {
+  return isBoundedText(value) ? { host: value } : {};
+}
+
+export function notificationRequestHost(value: unknown): string | undefined {
+  const request = parseWindowNotificationRequest(value);
+  if (request === null) return undefined;
+  return request.kind === 'notification-show' ? request.request.host : request.host;
 }
 
 export function windowNotificationSubject(brainWindowKey: string, subject: string): string {
@@ -441,45 +463,81 @@ function dispatchWindowRequest(
   });
 }
 
+interface WindowNotificationRoute {
+  readonly key: string;
+  readonly name: string;
+  readonly landing: (content: OkDesktopNotificationContent) => WindowTarget;
+}
+
+function windowNotificationRoute(source: ShellNotificationSource): WindowNotificationRoute {
+  if (source.kind === 'home')
+    return {
+      key: homeKey(source.place),
+      name:
+        source.placeName === undefined
+          ? source.homeName
+          : backgroundCopy('rowLine', { label: source.homeName, detail: source.placeName }),
+      landing: (content) =>
+        content.kind === 'agent-session'
+          ? {
+              kind: 'home',
+              place: source.place,
+              destination: { kind: 'agent-session', agentSession: content.session },
+            }
+          : { kind: 'home', place: source.place },
+    };
+  return {
+    key: brainKey(source.brain),
+    name: source.brainName,
+    landing: (content) => ({
+      kind: 'brain',
+      brain: source.brain,
+      destination: brainDestinationOf(windowDestination(content)),
+    }),
+  };
+}
+
 export function dispatchShellWindowNotification(
   notifications: DesktopNotifications,
   source: ShellNotificationSource | null,
   value: unknown,
 ): void {
   if (source === null) return;
-  if (source.kind === 'home') {
-    dispatchWindowRequest(
-      notifications,
-      homeKey(source.place),
-      source.placeName === undefined
-        ? source.homeName
-        : backgroundCopy('rowLine', { label: source.homeName, detail: source.placeName }),
-      (content) => ({
-        kind: 'landing',
-        target:
-          content.kind === 'agent-session'
-            ? {
-                kind: 'home',
-                place: source.place,
-                destination: { kind: 'agent-session', agentSession: content.session },
-              }
-            : { kind: 'home', place: source.place },
-      }),
-      value,
-    );
-    return;
-  }
+  const route = windowNotificationRoute(source);
   dispatchWindowRequest(
     notifications,
-    brainKey(source.brain),
-    source.brainName,
+    route.key,
+    route.name,
+    (content) => ({ kind: 'landing', target: route.landing(content) }),
+    value,
+  );
+}
+
+export interface HeldChatNotificationSource {
+  readonly windowId: number;
+  readonly host: string;
+  readonly source: ShellNotificationSource;
+}
+
+export function dispatchHeldChatNotification(
+  notifications: DesktopNotifications,
+  held: HeldChatNotificationSource | null,
+  value: unknown,
+): void {
+  if (held === null) return;
+  const route = windowNotificationRoute(held.source);
+  dispatchWindowRequest(
+    notifications,
+    route.key,
+    route.name,
     (content) => ({
-      kind: 'landing',
-      target: {
-        kind: 'brain',
-        brain: source.brain,
-        destination: brainDestinationOf(windowDestination(content)),
+      kind: 'held-chat',
+      windowId: held.windowId,
+      chat: {
+        host: held.host,
+        threadId: content.kind === 'agent-session' ? content.session : content.thread,
       },
+      fallback: route.landing(content),
     }),
     value,
   );

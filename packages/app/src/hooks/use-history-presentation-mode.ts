@@ -26,7 +26,7 @@ export function useHistoryPresentationMode(
         setMode(historyModeForPaneWidth(container.getBoundingClientRect().width));
       });
     };
-    updateMode();
+    setMode(historyModeForPaneWidth(container.getBoundingClientRect().width));
     const observer = new ResizeObserver(updateMode);
     observer.observe(container);
     return () => {

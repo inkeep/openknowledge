@@ -1,12 +1,12 @@
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { type ReactNode, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import type { DockExtent, DockLayout } from '@/lib/dock-layout';
+import type { DockExtent, DockLayout, DockPaneLength } from '@/lib/dock-layout';
 import { DEFAULT_DOCK_TREE, type DockNode, moveDockPane } from '@/lib/dock-tree';
 import type { PaneId } from '@/lib/pane-visibility-store';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { withAppStylesheet } from '../../tests/foundation/theme-cases.test-helper';
-import { DockWorkspace } from './DockWorkspace';
+import { type DockHeldPane, DockWorkspace } from './DockWorkspace';
 
 withAppStylesheet();
 
@@ -60,6 +60,7 @@ function Workspace({
   onLayoutChange,
   units,
   redockable,
+  heldPane,
 }: {
   tree: DockNode;
   visible?: Record<PaneId, boolean>;
@@ -67,6 +68,7 @@ function Workspace({
   onLayoutChange?: (layout: DockLayout) => void;
   units?: Record<PaneId, ReactNode>;
   redockable?: boolean;
+  heldPane?: DockHeldPane;
 }) {
   return (
     <DockWorkspace
@@ -79,6 +81,7 @@ function Workspace({
       onTreeChange={onTreeChange}
       onLayoutChange={onLayoutChange}
       redockable={redockable}
+      heldPane={heldPane}
     />
   );
 }
@@ -772,3 +775,125 @@ describe('DockWorkspace re-docking', () => {
 function layoutBoxes() {
   return { editor: box('editor'), agents: box('agents'), terminal: box('terminal') };
 }
+
+describe('DockWorkspace holding the agents pane at a width', () => {
+  function HeldHarness({
+    held,
+    onLengthChange,
+  }: {
+    held: DockPaneLength;
+    onLengthChange: (length: DockPaneLength) => void;
+  }) {
+    const [tree, setTree] = useState<DockNode>(DEFAULT_DOCK_TREE);
+    const [length, setLength] = useState(held);
+    return (
+      <Workspace
+        tree={tree}
+        onTreeChange={setTree}
+        heldPane={{
+          pane: 'agents',
+          arrangement: 'brain',
+          length,
+          onLengthChange: (next) => {
+            setLength(next);
+            onLengthChange(next);
+          },
+        }}
+      />
+    );
+  }
+
+  test('shows the pane at the held width and keeps it when the workspace is resized', async () => {
+    const onLengthChange = vi.fn();
+    render(<HeldHarness held={{ edge: 'end', lengthPx: 400 }} onLengthChange={onLengthChange} />);
+    expect(px(unit('agents'), 'width')).toBe(400);
+
+    host.style.width = '1000px';
+    await waitFor(() => expect(px(unit('editor'), 'width')).toBe(1000 - GAP - 400));
+
+    expect(px(unit('agents'), 'width')).toBe(400);
+    expect(onLengthChange).not.toHaveBeenCalled();
+  });
+
+  test('a seam moved by the user hands the owner the new width, and the pane keeps it', () => {
+    const onLengthChange = vi.fn();
+    render(<HeldHarness held={{ edge: 'end', lengthPx: 400 }} onLengthChange={onLengthChange} />);
+
+    fireEvent.keyDown(screen.getByRole('separator', { name: 'Resize Agents' }), {
+      key: 'ArrowRight',
+    });
+
+    expect(onLengthChange).toHaveBeenLastCalledWith({ edge: 'end', lengthPx: 384 });
+    expect(px(unit('agents'), 'width')).toBe(384);
+  });
+
+  test('a workspace too narrow for the held width shows the pane narrower, and it comes back when there is room', async () => {
+    const onLengthChange = vi.fn();
+    render(<HeldHarness held={{ edge: 'end', lengthPx: 900 }} onLengthChange={onLengthChange} />);
+    expect(px(unit('agents'), 'width')).toBe(WIDTH - GAP - MINS.editor.width);
+
+    host.style.width = '1400px';
+    await waitFor(() => expect(px(unit('agents'), 'width')).toBe(900));
+
+    expect(onLengthChange).not.toHaveBeenCalled();
+  });
+
+  test('agents shown alone in a narrow workspace with no held width get the default share once the workspace widens', async () => {
+    const WIDE: Record<PaneId, boolean> = { editor: true, agents: true, terminal: false };
+    const NARROW: Record<PaneId, boolean> = { editor: false, agents: true, terminal: false };
+    const controlHost = document.createElement('div');
+    controlHost.style.cssText = host.style.cssText;
+    document.body.append(controlHost);
+    const control = renderWithI18n(<Workspace tree={DEFAULT_DOCK_TREE} visible={WIDE} />, {
+      container: controlHost,
+    });
+    const controlAgents = controlHost.querySelector<HTMLElement>('[data-dock-unit="agents"]');
+    if (controlAgents === null) throw new Error('no agents unit in the control workspace');
+    const defaultWidth = px(controlAgents, 'width');
+    control.unmount();
+    controlHost.remove();
+    expect(defaultWidth).toBeLessThan(WIDTH / 2);
+
+    function UnplacedHarness({
+      visible,
+      onLengthChange,
+    }: {
+      visible: Record<PaneId, boolean>;
+      onLengthChange: (length: DockPaneLength) => void;
+    }) {
+      const [tree, setTree] = useState<DockNode>(DEFAULT_DOCK_TREE);
+      const [length, setLength] = useState<DockPaneLength | null>(null);
+      return (
+        <Workspace
+          tree={tree}
+          visible={visible}
+          onTreeChange={setTree}
+          heldPane={{
+            pane: 'agents',
+            arrangement: 'brain',
+            length,
+            onLengthChange: (next) => {
+              setLength(next);
+              onLengthChange(next);
+            },
+          }}
+        />
+      );
+    }
+
+    const onLengthChange = vi.fn();
+    host.style.width = '600px';
+    const { rerender } = render(
+      <UnplacedHarness visible={NARROW} onLengthChange={onLengthChange} />,
+    );
+    expect(px(unit('agents'), 'width')).toBe(600);
+
+    host.style.width = `${WIDTH}px`;
+    await waitFor(() => expect(px(unit('agents'), 'width')).toBe(WIDTH));
+    rerender(<UnplacedHarness visible={WIDE} onLengthChange={onLengthChange} />);
+    await waitFor(() => expect(px(unit('editor'), 'width')).toBe(WIDTH - GAP - defaultWidth));
+
+    expect(px(unit('agents'), 'width')).toBe(defaultWidth);
+    expect(onLengthChange).not.toHaveBeenCalledWith({ edge: 'end', lengthPx: 600 });
+  });
+});

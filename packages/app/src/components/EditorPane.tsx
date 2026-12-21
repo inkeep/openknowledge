@@ -55,6 +55,7 @@ import {
   withDockTree,
   writeShownDockArrangement,
 } from '@/lib/dock-arrangement-store';
+import type { DockPaneLength } from '@/lib/dock-layout';
 import { type DockPaneMove, subscribeDockPaneMoves } from '@/lib/dock-move-requests';
 import { readWebDockSessionOrder } from '@/lib/dock-session-persistence';
 import type { DockEdge, DockNode } from '@/lib/dock-tree';
@@ -84,6 +85,7 @@ import {
   noteRestoreVisibilityLevel,
   type RestoreVisibilityGate,
   resetRestoreVisibilityGate,
+  restoreVisibilityLevelUnestablished,
 } from '@/lib/restore-visibility-gate';
 import { revealEditorBeforeActing } from '@/lib/reveal-editor';
 import { recordTerminalOpened } from '@/lib/terminal-telemetry';
@@ -126,6 +128,7 @@ import {
 } from './handoff/terminal-launch-events';
 import { useAgentChatsAvailable } from './use-agent-chats-available';
 import { useDocumentEditorKind } from './use-document-editor-kind';
+import { AgentsPanelSlot, useWindowAgentPanelState } from './window-agent-panel';
 
 const EDITOR_PANE_MENU_ACTIONS = [
   'toggle-terminal',
@@ -547,6 +550,10 @@ export function EditorPane() {
   const [activeTab, setActiveTab] = useState<PanelTab>(TABS[0].id);
   const desktopBridge = typeof window !== 'undefined' ? (window.okDesktop ?? null) : null;
   const noteWindow = isNoteWindow();
+  const windowPanelState = useWindowAgentPanelState();
+  const windowPanel = noteWindow ? null : windowPanelState;
+  const setWindowLevel = windowPanel?.setLevel;
+  const [windowLevelAtMount] = useState(() => windowPanel?.level ?? null);
   const workspace = useBrain();
   const belowMainBreakpoint = useNarrowViewport();
   const exclusive = belowMainBreakpoint && !noteWindow;
@@ -625,6 +632,10 @@ export function EditorPane() {
         : { key: current.key, arrangement, edited: true };
     });
   }
+  const landWindowPlacement = useEffectEvent((placement: DockPaneLength | undefined) => {
+    if (windowPanel === null || windowPanel.placement !== null || placement === undefined) return;
+    windowPanel.setPlacement(placement);
+  });
   function changeDockTree(update: (tree: DockNode) => DockNode) {
     updateDockArrangement((current) => withDockTree(current, update(current.tree)));
   }
@@ -652,11 +663,17 @@ export function EditorPane() {
     if (noteWindow) return;
     return subscribeDockPaneMoves(moveDockPaneEvent);
   }, [noteWindow]);
-  const [agentsVisible, setAgentsVisible] = useState<boolean>(() =>
-    desktopBridge == null
-      ? (readWebDockSessionOrder('agents')?.agentPanelVisible ?? false)
-      : RESTORE_UNESTABLISHED_LEVEL,
+  const [agentsVisible, setAgentsVisible] = useState<boolean>(
+    () =>
+      windowLevelAtMount ??
+      (desktopBridge == null
+        ? (readWebDockSessionOrder('agents')?.agentPanelVisible ?? false)
+        : RESTORE_UNESTABLISHED_LEVEL),
   );
+  function chooseAgentsVisible(visible: boolean) {
+    setAgentsVisible(visible);
+    setWindowLevel?.(visible);
+  }
   useLayoutEffect(() => {
     if (exclusive && !wasExclusiveRef.current) {
       const last = lastInteractedPaneRef.current;
@@ -804,7 +821,7 @@ export function EditorPane() {
         selectedShortcut.cancel(pane);
         cancelPendingPreferredSessionsForState(preferredCancellationState, pane);
       },
-      setAgentsVisible,
+      setAgentsVisible: chooseAgentsVisible,
       setTerminalVisible,
     });
 
@@ -889,6 +906,7 @@ export function EditorPane() {
         case 'agents':
           applyPaneRequest(pane, open);
           setAgentsVisible(open);
+          setWindowLevel?.(open);
           return;
         case 'terminal':
           applyPaneRequest(pane, open);
@@ -898,7 +916,15 @@ export function EditorPane() {
           return assertNeverPaneId(pane);
       }
     });
-  }, [noteWindow, terminalAvailable, agentsAvailable, exclusive, selectPane, applyPaneRequest]);
+  }, [
+    noteWindow,
+    terminalAvailable,
+    agentsAvailable,
+    exclusive,
+    selectPane,
+    applyPaneRequest,
+    setWindowLevel,
+  ]);
 
   function focusEditorOrFallback() {
     if (effectiveEditorVisible) placements.editorRegion?.focus();
@@ -1059,7 +1085,7 @@ export function EditorPane() {
     selectPane('agents');
     if (!exclusive) {
       if (agentsVisible) paneVisibilityStore.request('agents', true);
-      else setAgentsVisible(true);
+      else chooseAgentsVisible(true);
     }
   });
 
@@ -1133,7 +1159,7 @@ export function EditorPane() {
     const restoreDeadline = window.setTimeout(() => {
       abandoned = true;
       armRestoreVisibilityGate(terminalRestoreGateRef);
-      armRestoreVisibilityGate(agentsRestoreGateRef);
+      if (windowLevelAtMount === null) armRestoreVisibilityGate(agentsRestoreGateRef);
       console.warn(
         `[dock] dock-state restore exceeded its ${RESTORE_SETTLE_TIMEOUT_MS}ms bound; the agents panel and terminal start closed; a read that still lands reveals nothing; each level still unrestored is withheld from the view menu and the dock record, so a later reveal or toggle still publishes`,
       );
@@ -1143,7 +1169,9 @@ export function EditorPane() {
       .getDockState()
       .then((state) => {
         if (cancelled || abandoned) return;
-        setAgentsVisible((current) => (current ? current : state.agentPanelVisible === true));
+        if (windowLevelAtMount === null)
+          setAgentsVisible((current) => (current ? current : state.agentPanelVisible === true));
+        landWindowPlacement(state.agentsPlacement);
         if (!state.terminalVisible) return;
         restoreRevealRef.current = true;
         setTerminalRestoreRevealNonce((nonce) => nonce + 1);
@@ -1153,7 +1181,7 @@ export function EditorPane() {
         if (cancelled) return;
         if (!abandoned) {
           armRestoreVisibilityGate(terminalRestoreGateRef);
-          armRestoreVisibilityGate(agentsRestoreGateRef);
+          if (windowLevelAtMount === null) armRestoreVisibilityGate(agentsRestoreGateRef);
         }
         console.error(
           '[dock] dock-state restore failed; the agents panel and terminal start closed without their saved state applied; each un-restored level is withheld from the view menu and the dock record, so a later reveal or toggle still publishes:',
@@ -1171,7 +1199,14 @@ export function EditorPane() {
       resetRestoreVisibilityGate(terminalRestoreGateRef);
       resetRestoreVisibilityGate(agentsRestoreGateRef);
     };
-  }, [noteWindow]);
+  }, [noteWindow, windowLevelAtMount]);
+
+  useEffect(() => {
+    noteRestoreVisibilityLevel(agentsRestoreGateRef, agentsVisible);
+    if (setWindowLevel === undefined || !dockRestoreSettled) return;
+    if (restoreVisibilityLevelUnestablished(agentsRestoreGateRef)) return;
+    setWindowLevel(agentsVisible);
+  }, [setWindowLevel, dockRestoreSettled, agentsVisible]);
 
   useEffect(() => {
     if (window.okDesktop == null) return;
@@ -1273,6 +1308,16 @@ export function EditorPane() {
             agentsFocusRevealNonce={agentsFocusRevealNonce}
             dockTree={dockTree}
             onDockTreeChange={changeDockTree}
+            dockHeldPane={
+              windowPanel === null
+                ? undefined
+                : {
+                    pane: 'agents',
+                    arrangement: dock.key,
+                    length: windowPanel.placement,
+                    onLengthChange: dockRestoreSettled ? windowPanel.setPlacement : undefined,
+                  }
+            }
             onSessionPlacements={setPlacements}
             renderWorkspaceHeader={createWorkspaceHeaderRenderer({
               noteWindow,
@@ -1285,26 +1330,23 @@ export function EditorPane() {
         </div>
       </div>
       {!agentsHostRendered ? null : (
-        <Suspense fallback={null}>
-          <LazySessionsHost
-            surface="agents-panel"
-            bridge={desktopBridge}
-            terminalCapable={terminalAvailable}
-            visible={effectiveAgentsVisible}
-            wideVisible={agentsVisible}
-            onVisibleChange={handleAgentsVisibleChange}
-            onPreferredSessionHostReady={onPreferredSessionHostReady}
-            selectedShortcut={selectedShortcut}
-            agentsVisibilityRestoreSettled={desktopBridge == null || dockRestoreSettled}
-            chatLaunches={chatLaunches}
-            focusRevealRequestNonce={agentsFocusRevealNonce - agentsRevealNonceWithoutHost}
-            installedClis={installedClis}
-            container={placements.agents.container}
-            isShowing={placements.agents.isShowing}
-            revealFocusHold={layoutRestoreFocusHold}
-            onRequestEditorFocus={focusEditorOrFallback}
-          />
-        </Suspense>
+        <AgentsPanelSlot
+          bridge={desktopBridge}
+          terminalCapable={terminalAvailable}
+          visible={effectiveAgentsVisible}
+          wideVisible={agentsVisible}
+          onVisibleChange={handleAgentsVisibleChange}
+          onPreferredSessionHostReady={onPreferredSessionHostReady}
+          selectedShortcut={selectedShortcut}
+          agentsVisibilityRestoreSettled={desktopBridge == null || dockRestoreSettled}
+          chatLaunches={chatLaunches}
+          focusRevealRequestNonce={agentsFocusRevealNonce - agentsRevealNonceWithoutHost}
+          installedClis={installedClis}
+          container={placements.agents.container}
+          isShowing={placements.agents.isShowing}
+          revealFocusHold={layoutRestoreFocusHold}
+          onRequestEditorFocus={focusEditorOrFallback}
+        />
       )}
       {terminalAvailable ? (
         <Suspense fallback={null}>

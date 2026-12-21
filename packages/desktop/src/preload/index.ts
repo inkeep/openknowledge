@@ -57,6 +57,7 @@ import type {
   OkEditorActiveTargetSnapshot,
   OkEditorServerCapabilitiesSnapshot,
   OkEditorViewMenuStateChange,
+  OkHeldChat,
   OkMcpWiringShowPayload,
   OkMenuAction,
   OkMenuActionDispatch,
@@ -615,8 +616,11 @@ const bridge: Omit<OkDesktopBridge, 'windowKind'> = {
       ipcRenderer.on('ok:agents:stopped', stopped);
       return () => ipcRenderer.removeListener('ok:agents:stopped', stopped);
     },
-    endpoint: async () => {
-      const result = await invoke('ok:cloud:dispatch', { kind: 'agents-endpoint' });
+    endpoint: async (host) => {
+      const result = await invoke(
+        'ok:cloud:dispatch',
+        host === undefined ? { kind: 'agents-endpoint' } : { kind: 'agents-endpoint', host },
+      );
       if (result.kind !== 'agents-endpoint') {
         throw new Error(`ok:cloud:dispatch: expected agents-endpoint, got ${result.kind}`);
       }
@@ -628,6 +632,12 @@ const bridge: Omit<OkDesktopBridge, 'windowKind'> = {
         throw new Error(`ok:cloud:dispatch: expected agents-catalog, got ${result.kind}`);
       }
       return result.result;
+    },
+    onOpenHeldChat(listener: (chat: OkHeldChat) => void) {
+      const wrapped = (_event: IpcRendererEvent, chat: OkHeldChat) =>
+        listener({ host: chat.host, threadId: chat.threadId });
+      ipcRenderer.on('ok:agents:open-held-chat', wrapped);
+      return () => ipcRenderer.removeListener('ok:agents:open-held-chat', wrapped);
     },
   },
 
@@ -1611,8 +1621,13 @@ const bridge: Omit<OkDesktopBridge, 'windowKind'> = {
     show: async (request: OkDesktopNotificationShowRequest) => {
       await invoke('ok:menu:dispatch', { kind: 'notification-show', request });
     },
-    withdraw: async (subject: string) => {
-      await invoke('ok:menu:dispatch', { kind: 'notification-withdraw', subject });
+    withdraw: async (subject: string, host?: string) => {
+      await invoke(
+        'ok:menu:dispatch',
+        host === undefined
+          ? { kind: 'notification-withdraw', subject }
+          : { kind: 'notification-withdraw', subject, host },
+      );
     },
   },
 
@@ -1656,27 +1671,45 @@ const bridge: Omit<OkDesktopBridge, 'windowKind'> = {
     setOrder: (orderedPtyIds) => {
       invoke('ok:pty:set-order', { orderedPtyIds: [...orderedPtyIds] }).catch(() => {});
     },
-    getDockState: () => invoke('ok:terminal:dock-state'),
+    getDockState: (host) => invoke('ok:terminal:dock-state', host),
     setDockState: async (state) => {
       const request =
-        state.surface === 'terminal'
+        state.surface === 'agents-placement'
           ? {
               surface: state.surface,
-              order: [...state.order],
-              activeKey: state.activeKey,
-              terminalSnapshot: {
-                tabs: state.terminalSnapshot.tabs.map((tab) => ({ ...tab })),
-                activeOrdinal: state.terminalSnapshot.activeOrdinal,
-              },
+              placement: { edge: state.placement.edge, lengthPx: state.placement.lengthPx },
             }
-          : {
-              surface: state.surface,
-              order: [...state.order],
-              activeKey: state.activeKey,
-              ...(state.split === undefined
-                ? {}
-                : { split: { first: state.split.first, second: state.split.second } }),
-            };
+          : state.surface === 'agents-tabs'
+            ? {
+                surface: state.surface,
+                tabs: {
+                  held: [...state.tabs.held],
+                  chats: state.tabs.chats.map((chat) => ({
+                    host: chat.host,
+                    threadId: chat.threadId,
+                  })),
+                  record: structuredClone(state.tabs.record),
+                },
+              }
+            : state.surface === 'terminal'
+              ? {
+                  surface: state.surface,
+                  order: [...state.order],
+                  activeKey: state.activeKey,
+                  terminalSnapshot: {
+                    tabs: state.terminalSnapshot.tabs.map((tab) => ({ ...tab })),
+                    activeOrdinal: state.terminalSnapshot.activeOrdinal,
+                  },
+                }
+              : {
+                  surface: state.surface,
+                  order: [...state.order],
+                  activeKey: state.activeKey,
+                  ...(state.split === undefined
+                    ? {}
+                    : { split: { first: state.split.first, second: state.split.second } }),
+                  ...(state.host === undefined ? {} : { host: state.host }),
+                };
       try {
         return await invoke('ok:terminal:set-dock-state', request);
       } catch (error) {

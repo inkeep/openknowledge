@@ -5,7 +5,7 @@ import type { JSONContent } from '@tiptap/core';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import { BaseToaster } from '@/components/ui/base-toast';
 import { shownNotices } from '@/components/ui/base-toast.test-helper';
-import { getBrainScope, switchBrainScope } from '@/lib/brain-scope';
+import { getBrainScope, getShownBrain, switchBrainScope } from '@/lib/brain-scope';
 import { i18n } from '@/lib/i18n';
 import { enterListedBrain } from '@/lib/shown-brain-listing.test-helper';
 import { toast } from '@/lib/toast';
@@ -91,13 +91,20 @@ test("a chat that starts after its brain was left keeps the shown brain's unsent
 
   switchBrainScope(getBrainScope());
   enterNewBrain('Borealis');
-  const left = threadDraftPlace('borealis-unsent-chat') ?? expect.unreachable('a brain is shown');
+  const left =
+    threadDraftPlace('borealis-unsent-chat', getShownBrain()) ??
+    expect.unreachable('a brain is shown');
   saveStoredThreadDraft(left, draft('kept for Borealis'), { leftInUnsentChat: true });
 
   launch.resolve({ threadId: 'atlas-new-chat' });
   await expect(launched).resolves.toBe('started');
 
-  expect(adoptDraftLeftInUnsentChat('borealis-next-chat', getAgentThreadClient())).toEqual({
+  expect(
+    adoptDraftLeftInUnsentChat(
+      threadDraftPlace('borealis-next-chat', getShownBrain()),
+      getAgentThreadClient(),
+    ),
+  ).toEqual({
     doc: draft('kept for Borealis'),
     passages: [],
   });
@@ -141,10 +148,10 @@ test('a draft handed to a chat that starts after its brain was left is saved in 
   launch.resolve({ threadId: 'atlas-handed-chat' });
   await expect(launched).resolves.toBe('started');
 
-  expect(loadStoredThreadDraft('atlas-handed-chat')).toBeNull();
+  expect(loadStoredThreadDraft(threadDraftPlace('atlas-handed-chat', getShownBrain()))).toBeNull();
   expect(hasThreadDraft('atlas-handed-chat')).toBe(false);
   returnToAtlas();
-  expect(loadStoredThreadDraft('atlas-handed-chat')).toEqual({
+  expect(loadStoredThreadDraft(threadDraftPlace('atlas-handed-chat', getShownBrain()))).toEqual({
     doc: draft('Check the pricing'),
     passages: [notedPassage],
   });

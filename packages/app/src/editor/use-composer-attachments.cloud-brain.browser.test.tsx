@@ -1,11 +1,16 @@
 import type { OkDesktopBridge } from '@inkeep/openknowledge-core/desktop-bridge';
-import { parseCloudBrainId, parseCloudServer } from '@inkeep/openknowledge-core/names';
+import {
+  parseCloudBrainId,
+  parseCloudServer,
+  parseDeviceBrainId,
+} from '@inkeep/openknowledge-core/names';
 import { i18n } from '@lingui/core';
 import { I18nProvider } from '@lingui/react';
 import { act, renderHook } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, expect, test } from 'vitest';
 import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
+import { type PinnedPlace, PinnedPlaceContext } from '@/lib/pinned-place';
 import { stagedPathOf, stagingBridge } from './composer-drop.test-helper';
 import { useComposerAttachments } from './use-composer-attachments';
 
@@ -82,4 +87,67 @@ test('Desktop showing a Cloud brain whose folder sync is on delivers the same pa
   });
   expect(result.current.pendingAttachments[2]).toMatchObject({ kind: 'file', path: 'inside.txt' });
   expect(errors).toEqual([]);
+});
+
+test("a held local brain's composer, while the window shows a Cloud brain with folder sync on, stages a file from that Cloud brain's folder like any outside file", async () => {
+  i18n.load('en', {});
+  i18n.activate('en');
+  const folderLookups: string[] = [];
+  window.okDesktop = {
+    windowKind: 'main',
+    getPathForFile: (file: File) => `/bound/${file.name}`,
+    chatAttachments: stagingBridge(),
+    platform: 'darwin',
+    cloud: {
+      getFolderState: async ({ projectUrl: brainUrl }: { projectUrl: string }) => {
+        folderLookups.push(brainUrl);
+        return brainUrl === BRAIN_URL ? { folder: '/bound' } : null;
+      },
+    },
+  } as unknown as OkDesktopBridge;
+  enterBrain({
+    brain: {
+      host: 'cloud',
+      account: { server: SERVER, accountId: 'account-a' },
+      workspaceId: 'workspace-a',
+      brainId: BRAIN_ID,
+    },
+    name: 'Cloud notes',
+  });
+  const heldBrainId =
+    parseDeviceBrainId('9b2e1c44-7d3a-4f0e-8a51-2c6d0f9e1b77') ??
+    expect.unreachable('the brain id parses');
+  const held: PinnedPlace = {
+    live: false,
+    shown: {
+      kind: 'local',
+      brain: { host: 'device', brainId: heldBrainId },
+      server: 'http://127.0.0.1:1',
+    },
+    view: null,
+    brain: null,
+  };
+  const { result } = renderHook(
+    () =>
+      useComposerAttachments({
+        absPathOf: window.okDesktop?.getPathForFile,
+        onError: () => {},
+      }),
+    {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <I18nProvider i18n={i18n}>
+          <PinnedPlaceContext value={held}>{children}</PinnedPlaceContext>
+        </I18nProvider>
+      ),
+    },
+  );
+
+  await act(() =>
+    result.current.ingestFiles([new File(['inside'], 'inside.txt', { type: 'text/plain' })]),
+  );
+
+  expect(folderLookups).toEqual([]);
+  expect(result.current.pendingAttachments).toEqual([
+    expect.objectContaining({ kind: 'blob', path: stagedPathOf('inside.txt'), data: 'inside' }),
+  ]);
 });

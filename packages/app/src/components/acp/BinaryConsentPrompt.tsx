@@ -11,20 +11,24 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/base-alert-dialog';
 import { Button } from '@/components/ui/base-button';
-import { getAgentThreadClient } from '@/lib/acp/thread-client';
+import { useAgentThreadClient } from '@/lib/acp/thread-client';
 import type { RenderedItem } from '@/lib/acp/thread-event-model';
+import { usePlaceIsLive } from '@/lib/pinned-place';
 
 export function BinaryConsentPrompt({
   item,
   threadId,
   actionable,
+  displayed,
 }: {
   item: Extract<RenderedItem, { kind: 'binary_consent' }>;
   threadId: string;
   actionable: boolean;
+  displayed: boolean;
 }): ReactNode {
   const { t } = useLingui();
-  const client = getAgentThreadClient();
+  const client = useAgentThreadClient();
+  const placeIsLive = usePlaceIsLive();
   const [submittedDecision, setSubmittedDecision] = useState<{
     requestId: string;
     kind: 'granted' | 'declined';
@@ -38,7 +42,7 @@ export function BinaryConsentPrompt({
   };
   const title = t`Run ${item.agentName} ${item.version} without verification?`;
   const warning = t`No checksum is available to verify this agent. Approval is required for every run, including installed copies. This agent will run with your permissions. Continue only if you trust the source below.`;
-  if (actionable && resolution === null) {
+  if (actionable && (placeIsLive || displayed) && resolution === null) {
     return (
       <AlertDialog
         open

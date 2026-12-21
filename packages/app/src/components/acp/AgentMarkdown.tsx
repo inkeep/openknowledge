@@ -37,7 +37,7 @@ import {
   remarkDocPathLinks,
   withCloudPageFilenames,
 } from './doc-path-links';
-import { DocPathResolverReadyContext } from './doc-path-links-context';
+import { DocPathResolverContext } from './doc-path-links-context';
 import { type MentionLink, remarkMentionLinks } from './mention-links';
 import { remarkReferenceLinks } from './reference-links';
 
@@ -116,7 +116,7 @@ function AgentAnchor(props: { href?: string; children?: ReactNode }): ReactNode 
   const { t } = useLingui();
   const shownBrain = useShownBrain();
   const pageList = useOptionalPageList();
-  const resolverReady = use(DocPathResolverReadyContext);
+  const resolverReady = use(DocPathResolverContext) !== null;
   const cloudPageFilenames = use(ReplyPageFilenamesContext);
   const { href, children } = props;
   if (href?.startsWith('#/')) {
@@ -190,7 +190,8 @@ export function AgentMarkdown({
   untrusted?: boolean;
   mentionLinks?: readonly MentionLink[];
 }): ReactNode {
-  const resolverReady = use(DocPathResolverReadyContext);
+  const resolver = use(DocPathResolverContext);
+  const resolverReady = resolver !== null;
   const loadedMath = useSyncExternalStore(subscribeChatMath, currentChatMath, currentChatMath);
   const wantsMath = text.includes('$$');
   const math = wantsMath ? loadedMath : null;
@@ -219,7 +220,7 @@ export function AgentMarkdown({
             remarkHardBreaks,
             ...(untrusted ? [remarkUntrustedContent()] : []),
             remarkMentionLinks(mentionLinks),
-            remarkDocPathLinks(),
+            remarkDocPathLinks(resolver),
             remarkReferenceLinks,
           ]}
           rehypePlugins={REPLY_REHYPE_PLUGINS}

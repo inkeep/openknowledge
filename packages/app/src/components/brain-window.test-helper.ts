@@ -58,7 +58,7 @@ afterEach(async () => {
   await Promise.allSettled(Array.from(closeOpenings, (close) => close()));
 });
 
-function trackPublishedPools() {
+export function trackPublishedPools(): ReadonlySet<ProviderPool> {
   const previous = Object.getOwnPropertyDescriptor(window, '__providerPool');
   let current = window.__providerPool;
   const pools = new Set<ProviderPool>();
@@ -76,6 +76,48 @@ function trackPublishedPools() {
     else Object.defineProperty(window, '__providerPool', previous);
   });
   return pools;
+}
+
+export async function unmountAndSettleReplay(
+  pools: ReadonlySet<ProviderPool>,
+  label: string,
+  openingCompleted: boolean,
+): Promise<void> {
+  const hookTimeout = server.config.hookTimeout;
+  const replayTimeout = Math.max(
+    2 * REPLAY_OUTBOX_TIMEOUT_MS,
+    hookTimeout - REPLAY_OUTBOX_TIMEOUT_MS,
+  );
+  const observePools = () =>
+    Array.from(pools, (pool) => ({
+      disposed: pool.isDisposed,
+      pendingReplay: pool.hasPendingReplay(),
+    }));
+  let lastObservation: ReturnType<typeof observePools> | undefined;
+  try {
+    cleanup();
+    if (pools.size === 0) {
+      if (openingCompleted) throw new Error(`The completed ${label} published no provider pool`);
+      return;
+    }
+    if (hookTimeout > 0 && replayTimeout >= hookTimeout)
+      throw new Error(`Replay needs ${replayTimeout} ms inside the ${hookTimeout} ms cleanup hook`);
+    await expect
+      .poll(
+        () => {
+          lastObservation = observePools();
+          return lastObservation.every(({ disposed, pendingReplay }) => disposed && !pendingReplay);
+        },
+        { timeout: replayTimeout },
+      )
+      .toBe(true);
+  } catch (cause) {
+    const states = JSON.stringify(lastObservation ?? observePools());
+    throw new Error(
+      `Failed to unmount ${label} and settle replay\nReplay wait bound: ${replayTimeout} ms. Pools in publication order: ${states}`,
+      { cause },
+    );
+  }
 }
 
 export async function openBrainWindow(options: BrainWindowOptions) {
@@ -128,49 +170,8 @@ export async function openBrainWindow(options: BrainWindowOptions) {
   const pools = trackPublishedPools();
   let openingCompleted = false;
   let completion: Promise<void> | undefined;
-  async function unmountAndWait() {
-    const hookTimeout = server.config.hookTimeout;
-    const replayTimeout = Math.max(
-      2 * REPLAY_OUTBOX_TIMEOUT_MS,
-      hookTimeout - REPLAY_OUTBOX_TIMEOUT_MS,
-    );
-    const observePools = () =>
-      Array.from(pools, (pool) => ({
-        disposed: pool.isDisposed,
-        pendingReplay: pool.hasPendingReplay(),
-      }));
-    let lastObservation: ReturnType<typeof observePools> | undefined;
-    try {
-      cleanup();
-      if (pools.size === 0) {
-        if (openingCompleted)
-          throw new Error('The completed brain window published no provider pool');
-        return;
-      }
-      if (hookTimeout > 0 && replayTimeout >= hookTimeout)
-        throw new Error(
-          `Replay needs ${replayTimeout} ms inside the ${hookTimeout} ms cleanup hook`,
-        );
-      await expect
-        .poll(
-          () => {
-            lastObservation = observePools();
-            return lastObservation.every(
-              ({ disposed, pendingReplay }) => disposed && !pendingReplay,
-            );
-          },
-          { timeout: replayTimeout },
-        )
-        .toBe(true);
-    } catch (cause) {
-      const states = JSON.stringify(lastObservation ?? observePools());
-      throw new Error(
-        `Failed to unmount brain window ${brainId} and settle replay\nReplay wait bound: ${replayTimeout} ms. Pools in publication order: ${states}`,
-        { cause },
-      );
-    }
-  }
-  const close = () => (completion ??= unmountAndWait());
+  const close = () =>
+    (completion ??= unmountAndSettleReplay(pools, `brain window ${brainId}`, openingCompleted));
   closeOpenings.add(close);
   onTestFinished(async () => {
     try {

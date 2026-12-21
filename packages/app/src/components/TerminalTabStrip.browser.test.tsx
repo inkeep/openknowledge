@@ -3,7 +3,15 @@ import { useEffect } from 'react';
 import { afterEach, assert, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { commands, page, userEvent } from 'vitest/browser';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
-import { withAppStylesheet } from '../../tests/foundation/theme-cases.test-helper';
+import {
+  applyTheme,
+  THEME_CASES,
+  withAppStylesheet,
+} from '../../tests/foundation/theme-cases.test-helper';
+import {
+  settleAnimations,
+  textMeasurement,
+} from '../../tests/foundation/theme-contrast.test-helper';
 import { type TerminalTabDescriptor, TerminalTabStrip } from './TerminalTabStrip';
 import { TooltipProvider } from './ui/base-tooltip';
 
@@ -751,4 +759,79 @@ describe('TerminalTabStrip as a card top bar', () => {
       expect(region).not.toBe(row);
     }
   });
+});
+
+describe("a chat tab's brain", () => {
+  withAppStylesheet();
+
+  const LONG_TITLE = 'what is the color of the sky over the harbour at dusk';
+
+  function brainOf(tab: HTMLElement): HTMLElement {
+    const brain = tab.querySelector('[data-tab-brain]');
+    assert.instanceOf(brain, HTMLElement);
+    return brain;
+  }
+
+  function titleOf(tab: HTMLElement): HTMLElement {
+    const title = tab.querySelector('[data-tab-title]');
+    assert.instanceOf(title, HTMLElement);
+    return title;
+  }
+
+  test('sits muted on the title line at the height of a tab without one, and the title truncates before it', async () => {
+    renderChatStrip([
+      { id: 's1', label: LONG_TITLE, brain: { name: 'Notes', fullName: 'Notes' } },
+      { id: 's2', label: 'Plain chat' },
+    ]);
+    const tab = screen.getByRole('tab', { name: /^what is the color/ });
+    const plain = screen.getByRole('tab', { name: 'Plain chat' });
+    const title = titleOf(tab);
+    const brain = brainOf(tab);
+
+    expect(brain.textContent).toBe('Notes');
+    expect(tab.getBoundingClientRect().height).toBe(plain.getBoundingClientRect().height);
+    expect(centerOf(brain).y).toBe(centerOf(title).y);
+    expect(brain.getBoundingClientRect().left).toBeGreaterThan(title.getBoundingClientRect().right);
+    expect(title.scrollWidth).toBeGreaterThan(title.clientWidth);
+    expect(brain.scrollWidth).toBe(brain.clientWidth);
+    expect(brain.getBoundingClientRect().right).toBeLessThanOrEqual(
+      tab.getBoundingClientRect().right,
+    );
+    expect(getComputedStyle(brain).color).not.toBe(getComputedStyle(title).color);
+    await expect.element(tab).toHaveAccessibleName(new RegExp(`^${LONG_TITLE} ?, Notes$`));
+  });
+
+  test('shows only the brain when the tabs span workspaces, and keeps the workspace in the accessible name', async () => {
+    renderChatStrip([
+      { id: 's1', label: 'Docs chat', brain: { name: 'Docs', fullName: 'Acme · Docs' } },
+      { id: 's2', label: 'Other docs chat', brain: { name: 'Docs', fullName: 'Beta · Docs' } },
+    ]);
+    const acme = screen.getByRole('tab', { name: /^Docs chat/ });
+    const beta = screen.getByRole('tab', { name: /^Other docs chat/ });
+
+    expect(brainOf(acme).textContent).toBe('Docs');
+    expect(brainOf(acme).parentElement?.textContent).toBe('·Docs');
+    expect(brainOf(beta).parentElement?.textContent).toBe('·Docs');
+    await expect.element(acme).toHaveAccessibleName(/^Docs chat ?, Acme · Docs$/);
+    await expect.element(beta).toHaveAccessibleName(/^Other docs chat ?, Beta · Docs$/);
+  });
+
+  describe.each(THEME_CASES.filter((theme) => theme.id === 'default'))(
+    'in the $id $kind theme',
+    (theme) => {
+      test('reads at 4.5:1 or better on the selected tab and on another tab', async () => {
+        applyTheme(theme);
+        renderChatStrip([
+          { id: 's1', label: 'Selected chat', brain: { name: 'Notes', fullName: 'Notes' } },
+          { id: 's2', label: 'Other chat', brain: { name: 'Plans', fullName: 'Plans' } },
+        ]);
+        await settleAnimations();
+        const selected = screen.getByRole('tab', { name: /^Selected chat/ });
+        const other = screen.getByRole('tab', { name: /^Other chat/ });
+        expect(selected.getAttribute('aria-selected')).toBe('true');
+        expect(textMeasurement(brainOf(selected)).ratio).toBeGreaterThanOrEqual(4.5);
+        expect(textMeasurement(brainOf(other)).ratio).toBeGreaterThanOrEqual(4.5);
+      });
+    },
+  );
 });

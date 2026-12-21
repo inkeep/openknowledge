@@ -80,7 +80,7 @@ function composer(): HTMLElement {
 }
 
 function savedText(threadId: string): string {
-  return JSON.stringify(loadStoredThreadDraft(threadId));
+  return JSON.stringify(loadStoredThreadDraft(threadDraftPlace(threadId, getShownBrain())));
 }
 
 async function typeInComposer(text: string): Promise<void> {
@@ -1054,12 +1054,16 @@ test('a passage the browser has no room for, added with no typed text, leaves th
   showBrain('Atlas');
   const info = mountSentChat();
   await addPassageAndSave(info.threadId, notedPassage);
-  expect(loadStoredThreadDraft(info.threadId)?.passages).toEqual([notedPassage]);
+  expect(loadStoredThreadDraft(threadDraftPlace(info.threadId, getShownBrain()))?.passages).toEqual(
+    [notedPassage],
+  );
   refuseToStore(billingPassage);
 
   await addPassageAndSave(info.threadId, billingPassage);
 
-  expect(loadStoredThreadDraft(info.threadId)?.passages).toEqual([notedPassage]);
+  expect(loadStoredThreadDraft(threadDraftPlace(info.threadId, getShownBrain()))?.passages).toEqual(
+    [notedPassage],
+  );
 });
 
 test('a passage the browser has no room for, added with no typed text just before the page goes away, leaves the passage saved before it', async () => {
@@ -1072,14 +1076,18 @@ test('a passage the browser has no room for, added with no typed text just befor
 
   window.dispatchEvent(new PageTransitionEvent('pagehide'));
 
-  expect(loadStoredThreadDraft(info.threadId)?.passages).toEqual([notedPassage]);
+  expect(loadStoredThreadDraft(threadDraftPlace(info.threadId, getShownBrain()))?.passages).toEqual(
+    [notedPassage],
+  );
 });
 
 test('a refused save after removing an earlier saved passage clears that removed passage instead of restoring it', async () => {
   showBrain('Atlas');
   const info = mountSentChat();
   await addPassageAndSave(info.threadId, notedPassage);
-  expect(loadStoredThreadDraft(info.threadId)?.passages).toEqual([notedPassage]);
+  expect(loadStoredThreadDraft(threadDraftPlace(info.threadId, getShownBrain()))?.passages).toEqual(
+    [notedPassage],
+  );
   refuseToStore(billingPassage);
 
   await addPassageAndSave(info.threadId, billingPassage);
@@ -1094,7 +1102,7 @@ test('a refused save after removing an earlier saved passage clears that removed
     vi.useRealTimers();
   }
 
-  expect(loadStoredThreadDraft(info.threadId)).toBeNull();
+  expect(loadStoredThreadDraft(threadDraftPlace(info.threadId, getShownBrain()))).toBeNull();
   relaunch(info);
   await waitFor(() => expect(readThreadDraft(info.threadId)?.attachments ?? []).toEqual([]));
 });
@@ -1104,7 +1112,9 @@ test('oversized text appended to a saved instruction and passage keeps the saved
   const info = mountSentChat();
   await addPassageAndSave(info.threadId, notedPassage);
   await typeAndSave(info.threadId, 'Keep these instructions');
-  expect(loadStoredThreadDraft(info.threadId)?.passages).toEqual([notedPassage]);
+  expect(loadStoredThreadDraft(threadDraftPlace(info.threadId, getShownBrain()))?.passages).toEqual(
+    [notedPassage],
+  );
 
   const setItem = Storage.prototype.setItem;
   let refusals = 0;
@@ -1133,7 +1143,9 @@ test('oversized text appended to a saved instruction and passage keeps the saved
   expect(refusals).toBeGreaterThan(0);
   expect(savedText(info.threadId)).toContain('Keep these instructions');
   expect(savedText(info.threadId)).not.toContain('way too large');
-  expect(loadStoredThreadDraft(info.threadId)?.passages).toEqual([notedPassage]);
+  expect(loadStoredThreadDraft(threadDraftPlace(info.threadId, getShownBrain()))?.passages).toEqual(
+    [notedPassage],
+  );
 });
 
 test('removing the last passage and appending oversized text still preserves the saved instructions', async () => {
@@ -1141,7 +1153,9 @@ test('removing the last passage and appending oversized text still preserves the
   const info = mountSentChat();
   await addPassageAndSave(info.threadId, notedPassage);
   await typeAndSave(info.threadId, 'Keep these instructions');
-  expect(loadStoredThreadDraft(info.threadId)?.passages).toEqual([notedPassage]);
+  expect(loadStoredThreadDraft(threadDraftPlace(info.threadId, getShownBrain()))?.passages).toEqual(
+    [notedPassage],
+  );
 
   const setItem = Storage.prototype.setItem;
   let refusals = 0;
@@ -1174,13 +1188,16 @@ test('removing the last passage and appending oversized text still preserves the
   expect(refusals).toBeGreaterThan(0);
   expect(savedText(info.threadId)).toContain('Keep these instructions');
   expect(savedText(info.threadId)).not.toContain('way too large');
-  expect(loadStoredThreadDraft(info.threadId)?.passages).toEqual([]);
+  expect(loadStoredThreadDraft(threadDraftPlace(info.threadId, getShownBrain()))?.passages).toEqual(
+    [],
+  );
 });
 
 test('removing a saved mention and passage before pasting oversized text keeps only the remaining passage without restoring the removed mention', async () => {
   showBrain('Atlas');
   const info = mountSentChat();
-  const place = threadDraftPlace(info.threadId) ?? expect.unreachable('a brain is shown');
+  const place =
+    threadDraftPlace(info.threadId, getShownBrain()) ?? expect.unreachable('a brain is shown');
   saveStoredThreadDraft(place, mentionDoc, { passages: [notedPassage, billingPassage] });
   expect(savedText(info.threadId)).toContain('composerMention');
   expect(savedText(info.threadId)).toContain('notes/plan.md');
@@ -1220,7 +1237,9 @@ test('removing a saved mention and passage before pasting oversized text keeps o
   }
 
   expect(refusals).toBeGreaterThan(0);
-  expect(loadStoredThreadDraft(info.threadId)?.passages).toEqual([billingPassage]);
+  expect(loadStoredThreadDraft(threadDraftPlace(info.threadId, getShownBrain()))?.passages).toEqual(
+    [billingPassage],
+  );
   expect(savedText(info.threadId)).not.toContain('Replacement text too large');
   expect(savedText(info.threadId)).not.toContain('Review');
   expect(savedText(info.threadId)).not.toContain('composerMention');
@@ -1342,13 +1361,16 @@ test('a failed unsent-exit marker write on tight quota leaves saved instructions
   expect(refusals).toBeGreaterThan(0);
   expect(savedText(info.threadId)).toContain('Keep intact on tight exit');
   expect(savedText(info.threadId)).not.toContain('oversized exit');
-  expect(loadStoredThreadDraft(info.threadId)?.passages).toEqual([notedPassage]);
+  expect(loadStoredThreadDraft(threadDraftPlace(info.threadId, getShownBrain()))?.passages).toEqual(
+    [notedPassage],
+  );
 });
 
 test('removing only a saved page chip before an oversized paste keeps the remaining saved text without restoring the chip', async () => {
   showBrain('Atlas');
   const info = mountSentChat();
-  const place = threadDraftPlace(info.threadId) ?? expect.unreachable('a brain is shown');
+  const place =
+    threadDraftPlace(info.threadId, getShownBrain()) ?? expect.unreachable('a brain is shown');
   saveStoredThreadDraft(place, mentionDoc);
   expect(savedText(info.threadId)).toContain('composerMention');
   expect(savedText(info.threadId)).toContain('notes/plan.md');
@@ -1436,7 +1458,9 @@ test('swapping saved mention order before removing the last passage and appendin
   } finally {
     vi.useRealTimers();
   }
-  expect(loadStoredThreadDraft(info.threadId)?.passages).toEqual([notedPassage]);
+  expect(loadStoredThreadDraft(threadDraftPlace(info.threadId, getShownBrain()))?.passages).toEqual(
+    [notedPassage],
+  );
   expect(savedText(info.threadId)).toContain('notes/a.md');
   expect(savedText(info.threadId)).toContain('notes/b.md');
 
@@ -1470,7 +1494,7 @@ test('swapping saved mention order before removing the last passage and appendin
   }
 
   expect(refusals).toBeGreaterThan(0);
-  expect(loadStoredThreadDraft(info.threadId)).toBeNull();
+  expect(loadStoredThreadDraft(threadDraftPlace(info.threadId, getShownBrain()))).toBeNull();
 });
 
 function pastePlainText(text: string): void {
@@ -1508,7 +1532,9 @@ test('removing a saved hard break before removing the last passage and appending
   } finally {
     vi.useRealTimers();
   }
-  expect(loadStoredThreadDraft(info.threadId)?.passages).toEqual([notedPassage]);
+  expect(loadStoredThreadDraft(threadDraftPlace(info.threadId, getShownBrain()))?.passages).toEqual(
+    [notedPassage],
+  );
   expect(savedText(info.threadId)).toContain('hardBreak');
 
   const setItem = Storage.prototype.setItem;
@@ -1542,16 +1568,17 @@ test('removing a saved hard break before removing the last passage and appending
   }
 
   expect(refusals).toBeGreaterThan(0);
-  expect(loadStoredThreadDraft(info.threadId)).toBeNull();
+  expect(loadStoredThreadDraft(threadDraftPlace(info.threadId, getShownBrain()))).toBeNull();
 });
 
 test('a stale tab whose refused save runs after another tab cleared the draft does not recreate the cleared draft', async () => {
   showBrain('Atlas');
   const info = mountSentChat();
   await typeAndSave(info.threadId, 'Already sent elsewhere');
-  const place = threadDraftPlace(info.threadId) ?? expect.unreachable('a brain is shown');
+  const place =
+    threadDraftPlace(info.threadId, getShownBrain()) ?? expect.unreachable('a brain is shown');
   forgetStoredThreadDraft(place);
-  expect(loadStoredThreadDraft(info.threadId)).toBeNull();
+  expect(loadStoredThreadDraft(threadDraftPlace(info.threadId, getShownBrain()))).toBeNull();
 
   const setItem = Storage.prototype.setItem;
   let refusals = 0;
@@ -1579,14 +1606,15 @@ test('a stale tab whose refused save runs after another tab cleared the draft do
   }
 
   expect(refusals).toBeGreaterThan(0);
-  expect(loadStoredThreadDraft(info.threadId)).toBeNull();
+  expect(loadStoredThreadDraft(threadDraftPlace(info.threadId, getShownBrain()))).toBeNull();
 });
 
 test('a draft evicted by pruning still recovers its text when a later passage save is refused', async () => {
   showBrain('Atlas');
   const info = mountSentChat();
   await typeAndSave(info.threadId, 'Recover after pruning');
-  const place = threadDraftPlace(info.threadId) ?? expect.unreachable('a brain is shown');
+  const place =
+    threadDraftPlace(info.threadId, getShownBrain()) ?? expect.unreachable('a brain is shown');
   const baseNow = Date.now() + 1_000;
   for (let index = 0; index < KEPT_THREAD_DRAFTS; index += 1) {
     saveStoredThreadDraft(
@@ -1598,7 +1626,7 @@ test('a draft evicted by pruning still recovers its text when a later passage sa
       { now: baseNow + index },
     );
   }
-  expect(loadStoredThreadDraft(info.threadId)).toBeNull();
+  expect(loadStoredThreadDraft(threadDraftPlace(info.threadId, getShownBrain()))).toBeNull();
 
   const setItem = Storage.prototype.setItem;
   let refusals = 0;
@@ -1627,7 +1655,9 @@ test('a draft evicted by pruning still recovers its text when a later passage sa
 
   expect(refusals).toBeGreaterThan(0);
   expect(savedText(info.threadId)).toContain('Recover after pruning');
-  expect(loadStoredThreadDraft(info.threadId)?.passages).toEqual([]);
+  expect(loadStoredThreadDraft(threadDraftPlace(info.threadId, getShownBrain()))?.passages).toEqual(
+    [],
+  );
 });
 
 test('refreshing slash command metadata during an oversized edit keeps the saved command and instructions', async () => {
@@ -1829,7 +1859,7 @@ test('clearing a saved instruction and pasting oversized text that reuses its wo
   }
 
   expect(refusals).toBeGreaterThan(0);
-  expect(loadStoredThreadDraft(info.threadId)).toBeNull();
+  expect(loadStoredThreadDraft(threadDraftPlace(info.threadId, getShownBrain()))).toBeNull();
 });
 
 test('correcting literal interior spaces while an oversized passage is attached still saves the corrected text', async () => {
@@ -1956,7 +1986,8 @@ test('clearing unrelated drafts after a chat was evicted by pruning still lets t
   showBrain('Atlas');
   const info = mountSentChat();
   await typeAndSave(info.threadId, 'Recover after later clears');
-  const place = threadDraftPlace(info.threadId) ?? expect.unreachable('a brain is shown');
+  const place =
+    threadDraftPlace(info.threadId, getShownBrain()) ?? expect.unreachable('a brain is shown');
   const baseNow = Date.now() + 1_000;
   for (let index = 0; index < KEPT_THREAD_DRAFTS; index += 1) {
     saveStoredThreadDraft(
@@ -1968,7 +1999,7 @@ test('clearing unrelated drafts after a chat was evicted by pruning still lets t
       { now: baseNow + index },
     );
   }
-  expect(loadStoredThreadDraft(info.threadId)).toBeNull();
+  expect(loadStoredThreadDraft(threadDraftPlace(info.threadId, getShownBrain()))).toBeNull();
   forgetStoredThreadDraft({ scope: place.scope, threadId: 'other-chat-0' });
   forgetStoredThreadDraft({ scope: place.scope, threadId: 'other-chat-1' });
 
@@ -1999,14 +2030,17 @@ test('clearing unrelated drafts after a chat was evicted by pruning still lets t
 
   expect(refusals).toBeGreaterThan(0);
   expect(savedText(info.threadId)).toContain('Recover after later clears');
-  expect(loadStoredThreadDraft(info.threadId)?.passages).toEqual([]);
+  expect(loadStoredThreadDraft(threadDraftPlace(info.threadId, getShownBrain()))?.passages).toEqual(
+    [],
+  );
 });
 
 test('explicitly clearing the oldest of fifty saved drafts still blocks a stale tab from recreating it on refusal', async () => {
   showBrain('Atlas');
   const info = mountSentChat();
   await typeAndSave(info.threadId, 'Oldest of fifty');
-  const place = threadDraftPlace(info.threadId) ?? expect.unreachable('a brain is shown');
+  const place =
+    threadDraftPlace(info.threadId, getShownBrain()) ?? expect.unreachable('a brain is shown');
   const baseNow = Date.now() + 1_000;
   for (let index = 0; index < KEPT_THREAD_DRAFTS - 1; index += 1) {
     saveStoredThreadDraft(
@@ -2020,7 +2054,7 @@ test('explicitly clearing the oldest of fifty saved drafts still blocks a stale 
   }
   expect(savedText(info.threadId)).toContain('Oldest of fifty');
   forgetStoredThreadDraft(place);
-  expect(loadStoredThreadDraft(info.threadId)).toBeNull();
+  expect(loadStoredThreadDraft(threadDraftPlace(info.threadId, getShownBrain()))).toBeNull();
 
   const setItem = Storage.prototype.setItem;
   let refusals = 0;
@@ -2048,7 +2082,7 @@ test('explicitly clearing the oldest of fifty saved drafts still blocks a stale 
   }
 
   expect(refusals).toBeGreaterThan(0);
-  expect(loadStoredThreadDraft(info.threadId)).toBeNull();
+  expect(loadStoredThreadDraft(threadDraftPlace(info.threadId, getShownBrain()))).toBeNull();
 });
 
 test('selecting all and pasting an oversized replacement that shares the saved prefix withdraws the old instruction', async () => {
@@ -2082,7 +2116,7 @@ test('selecting all and pasting an oversized replacement that shares the saved p
   }
 
   expect(refusals).toBeGreaterThan(0);
-  expect(loadStoredThreadDraft(info.threadId)).toBeNull();
+  expect(loadStoredThreadDraft(threadDraftPlace(info.threadId, getShownBrain()))).toBeNull();
 });
 
 test('deleting from an oversized paste prepended with the same prefix keeps the untouched saved instruction', async () => {
@@ -2167,7 +2201,8 @@ test('undoing a deleted character before an oversized append keeps the restored 
 test('undoing a chip removal after unsaved typing before an oversized append restores the mention chip in the backup', async () => {
   showBrain('Atlas');
   const info = mountSentChat();
-  const place = threadDraftPlace(info.threadId) ?? expect.unreachable('a brain is shown');
+  const place =
+    threadDraftPlace(info.threadId, getShownBrain()) ?? expect.unreachable('a brain is shown');
   saveStoredThreadDraft(place, mentionDoc);
   relaunch(info);
   await waitFor(() =>
@@ -2221,7 +2256,8 @@ test('production pruning broadcasts revision metadata without draft content and 
   const info = mountSentChat();
   await addPassageAndSave(info.threadId, notedPassage);
   await typeAndSave(info.threadId, 'Secret draft text for eviction');
-  const place = threadDraftPlace(info.threadId) ?? expect.unreachable('a brain is shown');
+  const place =
+    threadDraftPlace(info.threadId, getShownBrain()) ?? expect.unreachable('a brain is shown');
   const key =
     Object.keys(localStorage).find((name) => name.includes(info.threadId)) ??
     expect.unreachable('stored key');
@@ -2256,7 +2292,7 @@ test('production pruning broadcasts revision metadata without draft content and 
       { now: baseNow + index },
     );
   }
-  expect(loadStoredThreadDraft(info.threadId)).toBeNull();
+  expect(loadStoredThreadDraft(threadDraftPlace(info.threadId, getShownBrain()))).toBeNull();
   const payload = await firstMessage;
   const serialized = JSON.stringify(payload);
   expect(serialized).toContain(key);
@@ -2303,7 +2339,8 @@ test('explicitly clearing the oldest of fifty drafts and refilling its slot stil
   showBrain('Atlas');
   const info = mountSentChat();
   await typeAndSave(info.threadId, 'Oldest refilled');
-  const place = threadDraftPlace(info.threadId) ?? expect.unreachable('a brain is shown');
+  const place =
+    threadDraftPlace(info.threadId, getShownBrain()) ?? expect.unreachable('a brain is shown');
   const baseNow = Date.now() + 1_000;
   for (let index = 0; index < KEPT_THREAD_DRAFTS - 1; index += 1) {
     saveStoredThreadDraft(
@@ -2351,14 +2388,15 @@ test('explicitly clearing the oldest of fifty drafts and refilling its slot stil
   }
 
   expect(refusals).toBeGreaterThan(0);
-  expect(loadStoredThreadDraft(info.threadId)).toBeNull();
+  expect(loadStoredThreadDraft(threadDraftPlace(info.threadId, getShownBrain()))).toBeNull();
 });
 
 test('a peer rewrite and clear after pruning still blocks stale recovery', async () => {
   showBrain('Atlas');
   const info = mountSentChat();
   await typeAndSave(info.threadId, 'Stale before peer rewrite');
-  const place = threadDraftPlace(info.threadId) ?? expect.unreachable('a brain is shown');
+  const place =
+    threadDraftPlace(info.threadId, getShownBrain()) ?? expect.unreachable('a brain is shown');
   const key =
     Object.keys(localStorage).find((name) => name.includes(info.threadId)) ??
     expect.unreachable('stored key');
@@ -2373,7 +2411,7 @@ test('a peer rewrite and clear after pruning still blocks stale recovery', async
       { now: baseNow + index },
     );
   }
-  expect(loadStoredThreadDraft(info.threadId)).toBeNull();
+  expect(loadStoredThreadDraft(threadDraftPlace(info.threadId, getShownBrain()))).toBeNull();
   const peerRaw = JSON.stringify({
     savedAt: baseNow + KEPT_THREAD_DRAFTS + 1,
     doc: {
@@ -2414,7 +2452,7 @@ test('a peer rewrite and clear after pruning still blocks stale recovery', async
   }
 
   expect(refusals).toBeGreaterThan(0);
-  expect(loadStoredThreadDraft(info.threadId)).toBeNull();
+  expect(loadStoredThreadDraft(threadDraftPlace(info.threadId, getShownBrain()))).toBeNull();
 });
 
 test('leaving an unsent text-only chat when no marked backup fits still saves a fitting unmarked append', async () => {
@@ -2518,7 +2556,7 @@ test('correcting an interior space before an oversized append does not restore t
   }
 
   expect(refusals).toBeGreaterThan(0);
-  expect(loadStoredThreadDraft(info.threadId)).toBeNull();
+  expect(loadStoredThreadDraft(threadDraftPlace(info.threadId, getShownBrain()))).toBeNull();
 });
 
 test('undoing a single history group that deleted and retyped saved text restores recovery eligibility', async () => {
@@ -2692,7 +2730,8 @@ test('a delayed peer storage event or stale eviction notice does not invalidate 
   showBrain('Atlas');
   const info = mountSentChat();
   await typeAndSave(info.threadId, 'Local v1');
-  const place = threadDraftPlace(info.threadId) ?? expect.unreachable('a brain is shown');
+  const place =
+    threadDraftPlace(info.threadId, getShownBrain()) ?? expect.unreachable('a brain is shown');
   const key =
     Object.keys(localStorage).find((name) => name.includes(info.threadId)) ??
     expect.unreachable('stored key');
@@ -2769,7 +2808,7 @@ test('a delayed peer storage event or stale eviction notice does not invalidate 
   }
 
   expect(refusals).toBeGreaterThan(0);
-  expect(loadStoredThreadDraft(info.threadId)).toBeNull();
+  expect(loadStoredThreadDraft(threadDraftPlace(info.threadId, getShownBrain()))).toBeNull();
 });
 
 test('a pagehide save right after eviction recovers text even before async eviction messages arrive', async () => {
@@ -2784,7 +2823,8 @@ test('a pagehide save right after eviction recovers text even before async evict
 
   const info = mountSentChat();
   await typeAndSave(info.threadId, 'Recover synchronously on exit');
-  const place = threadDraftPlace(info.threadId) ?? expect.unreachable('a brain is shown');
+  const place =
+    threadDraftPlace(info.threadId, getShownBrain()) ?? expect.unreachable('a brain is shown');
 
   const setItem = Storage.prototype.setItem;
   let refusals = 0;
@@ -2817,7 +2857,7 @@ test('a pagehide save right after eviction recovers text even before async evict
         { now: baseNow + index },
       );
     }
-    expect(loadStoredThreadDraft(info.threadId)).toBeNull();
+    expect(loadStoredThreadDraft(threadDraftPlace(info.threadId, getShownBrain()))).toBeNull();
     forgetStoredThreadDraft({ scope: place.scope, threadId: 'sync-exit-prune-0' });
     window.dispatchEvent(new PageTransitionEvent('pagehide'));
   } finally {
@@ -2860,13 +2900,14 @@ test('a same-text paste over a saved selection withdraws the saved instruction e
   }
 
   expect(refusals).toBeGreaterThan(0);
-  expect(loadStoredThreadDraft(info.threadId)).toBeNull();
+  expect(loadStoredThreadDraft(threadDraftPlace(info.threadId, getShownBrain()))).toBeNull();
 });
 
 test('the first oversized append after a Strict Mode remount keeps the restored draft intact', async () => {
   showBrain('Atlas');
   const info = echoThread({ status: 'ready', lastSeq: 0 });
-  const place = threadDraftPlace(info.threadId) ?? expect.unreachable('a brain is shown');
+  const place =
+    threadDraftPlace(info.threadId, getShownBrain()) ?? expect.unreachable('a brain is shown');
   saveStoredThreadDraft(place, {
     type: 'doc',
     content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Strict mode saved' }] }],
@@ -2982,7 +3023,7 @@ test('successive partial saves around a blank paragraph still withdraw a later d
   }
 
   expect(refusals).toBeGreaterThan(0);
-  expect(loadStoredThreadDraft(info.threadId)).toBeNull();
+  expect(loadStoredThreadDraft(threadDraftPlace(info.threadId, getShownBrain()))).toBeNull();
 });
 
 test('undoing a deletion that triggers ProseMirror history trimming still keeps the saved draft recoverable', async () => {
@@ -3083,7 +3124,7 @@ test('deleting indentation on a later paragraph before an oversized append does 
   }
 
   expect(refusals).toBeGreaterThan(0);
-  expect(loadStoredThreadDraft(info.threadId)).toBeNull();
+  expect(loadStoredThreadDraft(threadDraftPlace(info.threadId, getShownBrain()))).toBeNull();
 });
 
 test('deleting a trailing hard break on an earlier paragraph before an oversized append does not restore the deleted break', async () => {
@@ -3138,12 +3179,13 @@ test('deleting a trailing hard break on an earlier paragraph before an oversized
   }
 
   expect(refusals).toBeGreaterThan(0);
-  expect(loadStoredThreadDraft(info.threadId)).toBeNull();
+  expect(loadStoredThreadDraft(threadDraftPlace(info.threadId, getShownBrain()))).toBeNull();
 });
 
 test('eviction bookkeeping never displaces a fitting incoming 51st draft when freed quota only fits the draft', () => {
   showBrain('Atlas');
-  const place = threadDraftPlace('seed-0') ?? expect.unreachable('a brain is shown');
+  const place =
+    threadDraftPlace('seed-0', getShownBrain()) ?? expect.unreachable('a brain is shown');
   const baseNow = Date.now() + 1_000;
   for (let index = 0; index < KEPT_THREAD_DRAFTS; index += 1) {
     saveStoredThreadDraft(
@@ -3189,7 +3231,7 @@ test('eviction bookkeeping never displaces a fitting incoming 51st draft when fr
     { now: baseNow + KEPT_THREAD_DRAFTS },
   );
   expect(saved).toBe(true);
-  expect(loadStoredThreadDraft('incoming-51st')?.doc).toEqual({
+  expect(loadStoredThreadDraft(threadDraftPlace('incoming-51st', getShownBrain()))?.doc).toEqual({
     type: 'doc',
     content: [{ type: 'paragraph', content: [{ type: 'text', text: 'new 51st' }] }],
   });
@@ -3207,7 +3249,8 @@ test('a delayed peer storage event arriving after the newer local save was prune
 
   const info = mountSentChat();
   await typeAndSave(info.threadId, 'Saved before peer and prune');
-  const place = threadDraftPlace(info.threadId) ?? expect.unreachable('a brain is shown');
+  const place =
+    threadDraftPlace(info.threadId, getShownBrain()) ?? expect.unreachable('a brain is shown');
   const key =
     Object.keys(localStorage).find((name) => name.includes(info.threadId)) ??
     expect.unreachable('stored key');
@@ -3223,7 +3266,7 @@ test('a delayed peer storage event arriving after the newer local save was prune
       { now: baseNow + index },
     );
   }
-  expect(loadStoredThreadDraft(info.threadId)).toBeNull();
+  expect(loadStoredThreadDraft(threadDraftPlace(info.threadId, getShownBrain()))).toBeNull();
 
   const olderPeerRaw = JSON.stringify({
     savedAt: baseNow - 10_000,
@@ -3508,7 +3551,7 @@ test('deleting a retained lone hard break between paragraphs after a partial bac
   }
 
   expect(refusals).toBeGreaterThan(0);
-  expect(loadStoredThreadDraft(info.threadId)).toBeNull();
+  expect(loadStoredThreadDraft(threadDraftPlace(info.threadId, getShownBrain()))).toBeNull();
 });
 
 test('a delayed older peer storage event after marker refusal still allows the queued BroadcastChannel eviction to recover text', async () => {
@@ -3519,7 +3562,8 @@ test('a delayed older peer storage event after marker refusal still allows the q
 
   const info = mountSentChat();
   await typeAndSave(info.threadId, 'Survive older event and marker refusal');
-  const place = threadDraftPlace(info.threadId) ?? expect.unreachable('a brain is shown');
+  const place =
+    threadDraftPlace(info.threadId, getShownBrain()) ?? expect.unreachable('a brain is shown');
   const key =
     Object.keys(localStorage).find((name) => name.includes(info.threadId)) ??
     expect.unreachable('stored key');
@@ -3561,7 +3605,7 @@ test('a delayed older peer storage event after marker refusal still allows the q
       { now: baseNow + index },
     );
   }
-  expect(loadStoredThreadDraft(info.threadId)).toBeNull();
+  expect(loadStoredThreadDraft(threadDraftPlace(info.threadId, getShownBrain()))).toBeNull();
   const strictlyOlderPeerRaw = JSON.stringify({
     savedAt: ownedSavedAt - 10_000,
     doc: {
@@ -3633,7 +3677,8 @@ test('a delayed older peer storage event after marker refusal still allows the q
 
 test('a refused full save at capacity lets the fitting text-only retry use freed quota before writing eviction markers', async () => {
   showBrain('Atlas');
-  const place = threadDraftPlace('cap-seed') ?? expect.unreachable('a brain is shown');
+  const place =
+    threadDraftPlace('cap-seed', getShownBrain()) ?? expect.unreachable('a brain is shown');
   const baseNow = Date.now() + 1_000;
   for (let index = 0; index < KEPT_THREAD_DRAFTS; index += 1) {
     saveStoredThreadDraft(
@@ -3696,7 +3741,9 @@ test('a refused full save at capacity lets the fitting text-only retry use freed
 
   expect(refusals).toBeGreaterThan(0);
   expect(savedText(info.threadId)).toContain('Fitting text retry at capacity');
-  expect(loadStoredThreadDraft(info.threadId)?.passages).toEqual([]);
+  expect(loadStoredThreadDraft(threadDraftPlace(info.threadId, getShownBrain()))?.passages).toEqual(
+    [],
+  );
   expect(await evictedNotified).toContain('retry-cap-0');
 });
 
@@ -3761,7 +3808,7 @@ test('selecting a middle mention and its trailing space together in one Backspac
   }
 
   expect(refusals).toBeGreaterThan(0);
-  expect(loadStoredThreadDraft(info.threadId)?.doc).toEqual({
+  expect(loadStoredThreadDraft(threadDraftPlace(info.threadId, getShownBrain()))?.doc).toEqual({
     type: 'doc',
     content: [
       { type: 'paragraph', content: [{ type: 'text', text: 'First' }] },
@@ -3830,7 +3877,7 @@ test('deleting the trailing space first and then removing the middle mention bef
   }
 
   expect(refusals).toBeGreaterThan(0);
-  expect(loadStoredThreadDraft(info.threadId)?.doc).toEqual({
+  expect(loadStoredThreadDraft(threadDraftPlace(info.threadId, getShownBrain()))?.doc).toEqual({
     type: 'doc',
     content: [
       { type: 'paragraph', content: [{ type: 'text', text: 'First' }] },
@@ -3852,7 +3899,8 @@ test('two queued older peer storage events arriving after a capacity eviction st
 
   const info = mountSentChat();
   await typeAndSave(info.threadId, 'Survive two queued older events');
-  const place = threadDraftPlace(info.threadId) ?? expect.unreachable('a brain is shown');
+  const place =
+    threadDraftPlace(info.threadId, getShownBrain()) ?? expect.unreachable('a brain is shown');
   const key =
     Object.keys(localStorage).find((name) => name.includes(info.threadId)) ??
     expect.unreachable('stored key');
@@ -3873,7 +3921,7 @@ test('two queued older peer storage events arriving after a capacity eviction st
       { now: baseNow + index },
     );
   }
-  expect(loadStoredThreadDraft(info.threadId)).toBeNull();
+  expect(loadStoredThreadDraft(threadDraftPlace(info.threadId, getShownBrain()))).toBeNull();
 
   const firstOlderRaw = JSON.stringify({
     savedAt: ownedSavedAt - 20_000,
@@ -3933,7 +3981,8 @@ test('a live peer replacement with a lower wall-clock timestamp still invalidate
 
   const info = mountSentChat();
   await typeAndSave(info.threadId, 'Before clock jump');
-  const place = threadDraftPlace(info.threadId) ?? expect.unreachable('a brain is shown');
+  const place =
+    threadDraftPlace(info.threadId, getShownBrain()) ?? expect.unreachable('a brain is shown');
   const key =
     Object.keys(localStorage).find((name) => name.includes(info.threadId)) ??
     expect.unreachable('stored key');
@@ -4007,7 +4056,7 @@ test('a live peer replacement with a lower wall-clock timestamp still invalidate
   }
 
   expect(refusals).toBeGreaterThan(0);
-  expect(loadStoredThreadDraft(info.threadId)).toBeNull();
+  expect(loadStoredThreadDraft(threadDraftPlace(info.threadId, getShownBrain()))).toBeNull();
 });
 
 test('explicitly clearing an evicted thread removes its persisted eviction marker and blocks stale recovery on exit', async () => {
@@ -4022,7 +4071,8 @@ test('explicitly clearing an evicted thread removes its persisted eviction marke
 
   const info = mountSentChat();
   await typeAndSave(info.threadId, 'Evicted then explicitly cleared');
-  const place = threadDraftPlace(info.threadId) ?? expect.unreachable('a brain is shown');
+  const place =
+    threadDraftPlace(info.threadId, getShownBrain()) ?? expect.unreachable('a brain is shown');
 
   const setItem = Storage.prototype.setItem;
   let refusals = 0;
@@ -4055,7 +4105,7 @@ test('explicitly clearing an evicted thread removes its persisted eviction marke
         { now: baseNow + index },
       );
     }
-    expect(loadStoredThreadDraft(info.threadId)).toBeNull();
+    expect(loadStoredThreadDraft(threadDraftPlace(info.threadId, getShownBrain()))).toBeNull();
     forgetStoredThreadDraft(place);
     window.dispatchEvent(new PageTransitionEvent('pagehide'));
   } finally {
@@ -4063,7 +4113,7 @@ test('explicitly clearing an evicted thread removes its persisted eviction marke
   }
 
   expect(refusals).toBeGreaterThan(0);
-  expect(loadStoredThreadDraft(info.threadId)).toBeNull();
+  expect(loadStoredThreadDraft(threadDraftPlace(info.threadId, getShownBrain()))).toBeNull();
 });
 
 test('oversized typed text after removing one of two saved passages still preserves the remaining saved passage', async () => {
@@ -4071,7 +4121,9 @@ test('oversized typed text after removing one of two saved passages still preser
   const info = mountSentChat();
   await addPassageAndSave(info.threadId, notedPassage);
   await addPassageAndSave(info.threadId, billingPassage);
-  expect(loadStoredThreadDraft(info.threadId)?.passages).toEqual([notedPassage, billingPassage]);
+  expect(loadStoredThreadDraft(threadDraftPlace(info.threadId, getShownBrain()))?.passages).toEqual(
+    [notedPassage, billingPassage],
+  );
 
   const setItem = Storage.prototype.setItem;
   const refuse = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (
@@ -4090,7 +4142,9 @@ test('oversized typed text after removing one of two saved passages still preser
     await act(() =>
       userEvent.click(page.getByRole('button', { name: /Remove the passage from .*billing/ })),
     );
-    expect(loadStoredThreadDraft(info.threadId)?.passages).toEqual([notedPassage, billingPassage]);
+    expect(
+      loadStoredThreadDraft(threadDraftPlace(info.threadId, getShownBrain()))?.passages,
+    ).toEqual([notedPassage, billingPassage]);
     await userEvent.click(composer());
     await userEvent.keyboard('Too large to fit');
     expect(composer().textContent).toContain('Too large to fit');
@@ -4099,7 +4153,9 @@ test('oversized typed text after removing one of two saved passages still preser
     vi.useRealTimers();
   }
 
-  expect(loadStoredThreadDraft(info.threadId)?.passages).toEqual([notedPassage]);
+  expect(loadStoredThreadDraft(threadDraftPlace(info.threadId, getShownBrain()))?.passages).toEqual(
+    [notedPassage],
+  );
   relaunch(info);
   await waitFor(() => expect(readThreadDraft(info.threadId)?.attachments).toEqual([notedPassage]));
 });
@@ -4109,7 +4165,8 @@ test('a refused save after another tab updated the shared draft keeps the other 
   const info = mountSentChat();
   await addPassageAndSave(info.threadId, notedPassage);
   await typeAndSave(info.threadId, 'Tab one v1');
-  const place = threadDraftPlace(info.threadId) ?? expect.unreachable('a brain is shown');
+  const place =
+    threadDraftPlace(info.threadId, getShownBrain()) ?? expect.unreachable('a brain is shown');
   saveStoredThreadDraft(
     place,
     {
@@ -4123,13 +4180,16 @@ test('a refused save after another tab updated the shared draft keeps the other 
   await addPassageAndSave(info.threadId, billingPassage);
 
   expect(savedText(info.threadId)).toContain('Tab two updated');
-  expect(loadStoredThreadDraft(info.threadId)?.passages).toEqual([notedPassage]);
+  expect(loadStoredThreadDraft(threadDraftPlace(info.threadId, getShownBrain()))?.passages).toEqual(
+    [notedPassage],
+  );
 });
 
 test('a refused passage save in an empty composer leaves another tab’s saved draft untouched', async () => {
   showBrain('Atlas');
   const info = mountSentChat();
-  const place = threadDraftPlace(info.threadId) ?? expect.unreachable('a brain is shown');
+  const place =
+    threadDraftPlace(info.threadId, getShownBrain()) ?? expect.unreachable('a brain is shown');
   saveStoredThreadDraft(place, mentionDoc);
   expect(savedText(info.threadId)).toContain('Review');
   refuseToStore(billingPassage);
@@ -4168,7 +4228,9 @@ test('a draft the browser cannot fully save warns once, and warns again after a 
   } finally {
     vi.useRealTimers();
   }
-  expect(loadStoredThreadDraft(info.threadId)?.passages).toEqual([]);
+  expect(loadStoredThreadDraft(threadDraftPlace(info.threadId, getShownBrain()))?.passages).toEqual(
+    [],
+  );
   expect(savedText(info.threadId)).toContain('More notes');
   expect(shownNotices()).toEqual([]);
   await addPassageAndSave(info.threadId, billingPassage);
@@ -4181,7 +4243,8 @@ test('attaching an image in an empty chat leaves the draft another tab saved for
   const info = echoThread({ status: 'ready', lastSeq: 0, promptCapabilities: { image: true } });
   mountThread(info, [earlierMessage]);
   await waitFor(() => expect(composer()).toBeDefined());
-  const place = threadDraftPlace(info.threadId) ?? expect.unreachable('a brain is shown');
+  const place =
+    threadDraftPlace(info.threadId, getShownBrain()) ?? expect.unreachable('a brain is shown');
   saveStoredThreadDraft(place, mentionDoc);
   expect(savedText(info.threadId)).toContain('Review');
 
@@ -4331,7 +4394,7 @@ test('a chat deleted just before leaving its brain loses its saved draft once th
   await receive({ op: 'threads', threads: [archived] });
   expect(savedText(info.threadId)).toContain('throwaway idea');
   await receive({ op: 'threads', threads: [] });
-  expect(loadStoredThreadDraft(info.threadId)).toBeNull();
+  expect(loadStoredThreadDraft(threadDraftPlace(info.threadId, getShownBrain()))).toBeNull();
 });
 
 test('sending the message clears the saved draft', async () => {
@@ -4346,7 +4409,7 @@ test('sending the message clears the saved draft', async () => {
 
   relaunch(info);
 
-  expect(loadStoredThreadDraft(info.threadId)).toBeNull();
+  expect(loadStoredThreadDraft(threadDraftPlace(info.threadId, getShownBrain()))).toBeNull();
   expect(composer().textContent).not.toContain('ship it');
 });
 
@@ -4381,7 +4444,7 @@ test('deleting the chat removes its saved draft', async () => {
   expect(framesOf('delete')).toEqual([{ op: 'delete', threadId: info.threadId }]);
   expect(savedText(info.threadId)).toContain('throwaway idea');
   await receive({ op: 'threads', threads: [] });
-  expect(loadStoredThreadDraft(info.threadId)).toBeNull();
+  expect(loadStoredThreadDraft(threadDraftPlace(info.threadId, getShownBrain()))).toBeNull();
 
   relaunch(info);
 
@@ -4433,7 +4496,9 @@ test('a new chat opened after a reload leaves the held message with its chat whe
   await relaunchIntoNewChat({}, [starting]);
 
   expect(composer().textContent).not.toContain('first prompt');
-  expect(JSON.stringify(loadStoredThreadDraft(starting.threadId))).toContain('first prompt');
+  expect(
+    JSON.stringify(loadStoredThreadDraft(threadDraftPlace(starting.threadId, getShownBrain()))),
+  ).toContain('first prompt');
 });
 
 test('a new chat already on screen when its launch ends gets the held message while its input is empty', async () => {

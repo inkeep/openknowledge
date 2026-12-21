@@ -1,19 +1,27 @@
 export interface RestoreVisibilityGate {
   pendingWithhold: boolean;
+  restoreMissed: boolean;
   levelEstablished: boolean;
   lastLevel: boolean;
 }
 
 export function makeRestoreVisibilityGate(mountLevel: boolean): RestoreVisibilityGate {
-  return { pendingWithhold: false, levelEstablished: false, lastLevel: mountLevel };
+  return {
+    pendingWithhold: false,
+    restoreMissed: false,
+    levelEstablished: false,
+    lastLevel: mountLevel,
+  };
 }
 
 export function armRestoreVisibilityGate(gate: { current: RestoreVisibilityGate }): void {
   gate.current.pendingWithhold = true;
+  gate.current.restoreMissed = true;
 }
 
 export function resetRestoreVisibilityGate(gate: { current: RestoreVisibilityGate }): void {
   gate.current.pendingWithhold = false;
+  gate.current.restoreMissed = false;
   gate.current.levelEstablished = false;
 }
 
@@ -30,4 +38,10 @@ export function consumeRestoreVisibilityGate(gate: { current: RestoreVisibilityG
   if (!gate.current.pendingWithhold) return true;
   gate.current.pendingWithhold = false;
   return gate.current.levelEstablished;
+}
+
+export function restoreVisibilityLevelUnestablished(gate: {
+  current: RestoreVisibilityGate;
+}): boolean {
+  return gate.current.restoreMissed && !gate.current.levelEstablished;
 }

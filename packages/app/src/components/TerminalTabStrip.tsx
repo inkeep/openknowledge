@@ -91,6 +91,13 @@ export interface TerminalTabDescriptor {
   readonly tooltip?: ReactNode;
   readonly tooltipDescription?: (openedAt: number) => string;
   readonly srStatus?: ReactNode;
+  readonly brain?: TabBrain;
+  readonly panelId?: string;
+}
+
+export interface TabBrain {
+  readonly name: string;
+  readonly fullName: string;
 }
 
 export type SessionPanelEdge = 'bottom' | 'right';
@@ -231,6 +238,8 @@ interface TerminalTabStripProps {
     readonly open: (offer: SplitOffer) => boolean;
   };
   readonly onCloseSplit?: () => void;
+  readonly listHidden?: boolean;
+  readonly ownsTab?: (id: string) => boolean;
 }
 
 export function TerminalTabStrip({
@@ -256,8 +265,11 @@ export function TerminalTabStrip({
   splitPartnerId = null,
   splitOffers,
   onCloseSplit,
+  listHidden = false,
+  ownsTab = () => true,
 }: TerminalTabStripProps) {
   const { t } = useLingui();
+  const brainSuffix = (brainName: string) => t`, ${brainName}`;
   const menuTabRef = useRef<string | null>(null);
   const [menuOffer, setMenuOffer] = useState<{
     readonly offer: SplitOffer;
@@ -331,7 +343,7 @@ export function TerminalTabStrip({
   function focusTrigger(id: string) {
     const safeId = typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(id) : id;
     queueMicrotask(() => {
-      document.querySelector<HTMLElement>(`[role="tab"][data-tab-id="${safeId}"]`)?.focus();
+      rowRef.current?.querySelector<HTMLElement>(`[role="tab"][data-tab-id="${safeId}"]`)?.focus();
     });
   }
 
@@ -430,10 +442,12 @@ export function TerminalTabStrip({
             if (event.pointerType === 'touch') captureMenuTarget(event.target);
           }}
           data-terminal-tab-row=""
+          hidden={listHidden}
           data-dock-handle={draggable ? undefined : ''}
           data-electron-drag={windowDragRegion ? '' : undefined}
           className={cn(
             'flex shrink-0 flex-row items-center gap-1 px-1.5 py-1',
+            listHidden && 'hidden',
             !draggable && PANE_CARD_TOP_BAR_CLASS,
             windowDragRegion && '[-webkit-app-region:drag]',
             draggable &&
@@ -502,10 +516,12 @@ export function TerminalTabStrip({
                                   ref={setNodeRef}
                                   value={session.id}
                                   data-terminal-tab-sortable=""
-                                  {...(sessionKind === 'agent'
+                                  {...(sessionKind === 'agent' && ownsTab(session.id)
                                     ? {
                                         id: sessionTabElementId(session.id),
-                                        'aria-controls': sessionPanelElementId(session.id),
+                                        'aria-controls': sessionPanelElementId(
+                                          session.panelId ?? session.id,
+                                        ),
                                       }
                                     : {})}
                                   data-tab-id={session.id}
@@ -542,15 +558,46 @@ export function TerminalTabStrip({
                               }
                             >
                               {session.icon}
-                              <span
-                                className={cn(
-                                  'min-w-0 flex-1',
-                                  isActive || isHovered ? TAB_TITLE_FADE_CLASS : 'truncate',
-                                )}
-                                data-tab-title=""
-                              >
-                                {session.label}
-                              </span>
+                              {session.brain === undefined ? (
+                                <span
+                                  className={cn(
+                                    'min-w-0 flex-1',
+                                    isActive || isHovered ? TAB_TITLE_FADE_CLASS : 'truncate',
+                                  )}
+                                  data-tab-title=""
+                                >
+                                  {session.label}
+                                </span>
+                              ) : (
+                                <span className="flex min-w-0 flex-1 gap-1">
+                                  <span
+                                    className={cn(
+                                      'min-w-0',
+                                      isActive || isHovered ? TAB_TITLE_FADE_CLASS : 'truncate',
+                                    )}
+                                    data-tab-title=""
+                                  >
+                                    {session.label}
+                                  </span>
+                                  <span
+                                    aria-hidden="true"
+                                    className={cn(
+                                      'flex max-w-2/3 shrink-0 gap-1',
+                                      isActive
+                                        ? 'text-sidebar-selected-foreground/80'
+                                        : 'text-muted-foreground',
+                                    )}
+                                  >
+                                    <span>·</span>
+                                    <span className="min-w-0 truncate" data-tab-brain="">
+                                      {session.brain.name}
+                                    </span>
+                                  </span>
+                                  <span className="sr-only">
+                                    {brainSuffix(session.brain.fullName)}
+                                  </span>
+                                </span>
+                              )}
                               {session.srStatus !== undefined ? (
                                 <span className="sr-only">{session.srStatus}</span>
                               ) : null}

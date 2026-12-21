@@ -201,7 +201,7 @@ export interface PoolEntrySnapshot {
   poolEventId: string;
 }
 
-interface DocumentContextValue {
+export interface DocumentContextValue {
   readOnlyDocument: ReadOnlyDocument | undefined;
   collaborationSession: CollaborationSession | null;
   providerPool: ProviderPool | null;
@@ -2925,6 +2925,16 @@ export function DocumentProvider({
 
 export function useOptionalDocumentContext() {
   return use(DocumentContext);
+}
+
+export function DocumentContextBridge({
+  value,
+  children,
+}: {
+  readonly value: DocumentContextValue | null;
+  readonly children: ReactNode;
+}) {
+  return <DocumentContext value={value}>{children}</DocumentContext>;
 }
 
 export function useOpenBlobRunner(): (() => void) | null {

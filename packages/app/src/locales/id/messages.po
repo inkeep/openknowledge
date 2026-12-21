@@ -23,6 +23,9 @@ msgstr " Pilihan Anda tidak dapat dipulihkan."
 msgid " Your selection has been restored."
 msgstr " Pilihan Anda telah dipulihkan."
 
+msgid ", {brainName}"
+msgstr ", {brainName}"
+
 msgid ", {status}"
 msgstr ", {status}"
 

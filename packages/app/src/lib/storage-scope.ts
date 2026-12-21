@@ -36,10 +36,13 @@ function localWebUiBrain(): PageBrain | undefined {
   return brainId === undefined ? undefined : { kind: 'local', brain: { host: 'device', brainId } };
 }
 
-export function pageBrain(): PageBrain | undefined {
-  const shown = getShownBrain();
+function pageBrainOf(shown: ShownBrain | null): PageBrain | undefined {
   if (shown !== null) return shown;
   return isShellPage() ? undefined : localWebUiBrain();
+}
+
+export function pageBrain(): PageBrain | undefined {
+  return pageBrainOf(getShownBrain());
 }
 
 export function pageBrainKey(): BrainKey | null {
@@ -64,9 +67,13 @@ export function shownBrainStorageScope(shown: PageBrain | ShownBrain): ScopedSto
   }
 }
 
-export function brainStorageScope(): ScopedStorageScope | undefined {
-  const brain = pageBrain();
+export function placeStorageScope(shown: ShownBrain | null): ScopedStorageScope | undefined {
+  const brain = pageBrainOf(shown);
   return brain === undefined ? undefined : shownBrainStorageScope(brain);
+}
+
+export function brainStorageScope(): ScopedStorageScope | undefined {
+  return placeStorageScope(getShownBrain());
 }
 
 export function subscribePageBrain(listener: () => void): () => void {

@@ -1,7 +1,15 @@
 import { APP_HEADER_HEIGHT } from '@inkeep/openknowledge-core/constants/chrome';
 import { Trans, useLingui } from '@lingui/react/macro';
 import { useRouter, useRouterState } from '@tanstack/react-router';
-import { type CSSProperties, useEffect, useEffectEvent, useReducer, useRef, useState } from 'react';
+import {
+  type CSSProperties,
+  useEffect,
+  useEffectEvent,
+  useReducer,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import { AppUpdateRequiredBanner } from '@/components/AppUpdateRequiredBanner';
 import { type AppHeaderHost, AppHeaderHostContext } from '@/components/app-header-host';
 import { CornerCardStack } from '@/components/CornerCardStack';
@@ -22,8 +30,11 @@ import {
   useShellSidebar,
 } from '@/components/ui/shell-sidebar';
 import { Skeleton } from '@/components/ui/skeleton';
+import { WindowAgentPanel } from '@/components/window-agent-panel';
 import { useProactiveCardsCoordinator } from '@/hooks/use-proactive-cards';
+import { desktopRunsAgents } from '@/lib/acp/agent-host';
 import { useAppUpdateRequired } from '@/lib/app-update-required';
+import { getBrainScope, subscribeBrainScope } from '@/lib/brain-scope';
 import { useAccountSessionEnded } from '@/lib/brain-session-ended';
 import { lazyWithPreload } from '@/lib/lazy-with-preload';
 import { subscribeLocalMenuAction } from '@/lib/local-menu-action-bus';
@@ -76,7 +87,12 @@ import {
   shellSidebarOpen,
   transitionBrainSidebar,
 } from './shell-sidebar-state';
-import { usePresentedRoute, useShellLeaving, useShellLocation } from './use-shell-location';
+import {
+  usePresentedRoute,
+  useShellLeaving,
+  useShellLocation,
+  useShellLocationResolved,
+} from './use-shell-location';
 
 const PaletteSettings = lazyWithPreload(
   () => import('./palette-settings').then((module) => ({ default: module.PaletteSettings })),
@@ -86,6 +102,10 @@ const PaletteSettings = lazyWithPreload(
 const SHELL_STYLE = { '--ok-app-header-height': APP_HEADER_HEIGHT } as CSSProperties;
 
 const OUTLINE_SIDEBAR_ROWS = 4;
+
+function scopedBrainPath(): string | null {
+  return getBrainScope().brainPath;
+}
 
 function OutlineSidebarFooter() {
   const { narrow } = useShellSidebar();
@@ -247,6 +267,9 @@ function ShellLayout({ desktopWindow }: { desktopWindow: boolean }) {
   const shownAddress = brainOpen ? shownHref : presented.pagePath;
   if (!inSettings && settingsReturn !== shownAddress) setSettingsReturn(shownAddress);
   const leaving = useShellLeaving();
+  const locationResolved = useShellLocationResolved();
+  const scopePath = useSyncExternalStore(subscribeBrainScope, scopedBrainPath, scopedBrainPath);
+  const [panelLayer, setPanelLayer] = useState<HTMLElement | null>(null);
   const [header, setHeader] = useState<HTMLElement | null>(null);
   const [leading, setLeading] = useState<HTMLElement | null>(null);
   const [leadingSlot, setLeadingSlot] = useState<HTMLElement | null>(null);
@@ -409,7 +432,17 @@ function ShellLayout({ desktopWindow }: { desktopWindow: boolean }) {
                       <PaletteSettingsContext value={PaletteSettings}>
                         <FilesToolbarActionContext value={<BrainSettingsToolbarLink />}>
                           <ShellDocumentTitle desktopWindow={desktopWindow}>
-                            <BrainScopeOutlet />
+                            {desktopWindow && desktopRunsAgents() ? (
+                              <WindowAgentPanel
+                                layer={panelLayer}
+                                leaving={leaving}
+                                settling={!locationResolved || scopePath !== presented.brainPath}
+                              >
+                                <BrainScopeOutlet />
+                              </WindowAgentPanel>
+                            ) : (
+                              <BrainScopeOutlet />
+                            )}
                           </ShellDocumentTitle>
                         </FilesToolbarActionContext>
                       </PaletteSettingsContext>
@@ -421,6 +454,7 @@ function ShellLayout({ desktopWindow }: { desktopWindow: boolean }) {
           </SettingsSearchProvider>
           {presented.brainPath === null ? <ShellCachedLanguage /> : null}
           {desktopWindow ? null : <ShellNotificationToasts />}
+          {desktopWindow ? <div ref={setPanelLayer} className="contents" /> : null}
           <PendingBrainFollowers />
           <CornerCardStack hidden={!cardsCanShowAt(presented.place)} onFocusLost={focusContent} />
           <UpdateNoticeToasts />

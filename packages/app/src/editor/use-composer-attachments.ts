@@ -3,6 +3,7 @@ import type { ChatAttachmentRefusal } from '@inkeep/openknowledge-core/desktop-b
 import { plural } from '@lingui/core/macro';
 import { useLingui } from '@lingui/react/macro';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
+import { chatAttachmentChannel } from '@/lib/acp/chat-attachment-channel';
 import {
   type AttachmentRefusal,
   type AttachmentSurface,
@@ -19,7 +20,9 @@ import {
 } from '@/lib/acp/image-attachment';
 import { FolderUnavailableError, type NewChatDraft } from '@/lib/acp/new-chat-draft';
 import { attachmentSourceRoot } from '@/lib/acp/thread-attachment-paths';
-import { getCloudBrain } from '@/lib/brain-capabilities';
+import { useHeldChatHost } from '@/lib/acp/thread-client';
+import { cloudBrainOf } from '@/lib/brain-capabilities';
+import { useShownBrain } from '@/lib/brain-scope';
 
 function isAbsolutePath(path: string, separator: '/' | '\\'): boolean {
   if (separator === '/') return path.startsWith('/');
@@ -175,6 +178,8 @@ export function useComposerAttachments(
   options: UseComposerAttachmentsOptions,
 ): ComposerAttachments {
   const { t } = useLingui();
+  const heldHost = useHeldChatHost();
+  const ownBrain = useShownBrain();
   const [pendingAttachments, setPendingAttachments] = useState<readonly AttachmentPart[]>([]);
   const [pendingUploads, setPendingUploads] = useState<readonly ComposerPendingUpload[]>([]);
   const [refusedAttachments, setRefusedAttachments] = useState<
@@ -193,7 +198,7 @@ export function useComposerAttachments(
   const imageProject = pendingAttachments.some(
     (part) => part.kind === 'path' && part.attachmentKind === 'image',
   )
-    ? getCloudBrain()?.projectUrl
+    ? cloudBrainOf(ownBrain)?.projectUrl
     : undefined;
   const draftRef = useRef<Promise<string> | null>(null);
   const draftIdRef = useRef<string | undefined>(undefined);
@@ -217,7 +222,7 @@ export function useComposerAttachments(
 
   const discardDraft = (threadId: string | undefined): void => {
     const draft = draftRef.current;
-    const bridge = window.okDesktop?.chatAttachments;
+    const bridge = chatAttachmentChannel(heldHost);
     if (
       draft !== null &&
       bridge !== undefined &&
@@ -267,7 +272,7 @@ export function useComposerAttachments(
   }, [options.threadId]);
 
   const createDraft = (): Promise<string> => {
-    const bridge = window.okDesktop?.chatAttachments;
+    const bridge = chatAttachmentChannel(heldHost);
     if (bridge === undefined) throw new Error('staging-unavailable');
     return bridge
       .dispatch(
@@ -309,7 +314,7 @@ export function useComposerAttachments(
   };
 
   const stageInDraft = async (file: File, draft: Promise<string>): Promise<string> => {
-    const bridge = window.okDesktop?.chatAttachments;
+    const bridge = chatAttachmentChannel(heldHost);
     if (bridge === undefined) throw new Error('staging-unavailable');
     const draftId = await draft;
     const source = options.absPathOf?.(file);
@@ -477,7 +482,7 @@ export function useComposerAttachments(
     let workspaceContentDir = options.workspaceContentDir;
     const desktop = window.okDesktop;
     const separator = options.pathSeparator ?? (desktop?.platform === 'win32' ? '\\' : '/');
-    const cloudBrain = getCloudBrain();
+    const cloudBrain = cloudBrainOf(ownBrain);
     if (cloudBrain !== null && desktop?.cloud !== undefined) {
       try {
         const folder = await desktop.cloud.getFolderState({ projectUrl: cloudBrain.projectUrl });
@@ -763,7 +768,7 @@ export function useComposerAttachments(
       const live = parts.filter(stillSelected);
       if (live.length !== parts.length) {
         if (mustCopy && targetId !== undefined)
-          await window.okDesktop?.chatAttachments?.dispatch({ kind: 'discard', draftId: targetId });
+          await chatAttachmentChannel(heldHost)?.dispatch({ kind: 'discard', draftId: targetId });
         if (generation !== generationRef.current) return null;
         parts = live;
         continue;

@@ -15,12 +15,16 @@ import {
   clampDockSeam,
   type DockExtent,
   type DockLayout,
+  type DockPaneLength,
   type DockRect,
   type DockSeam,
+  dockPaneLength,
   dockSeamPercent,
   dockSeamShares,
   EMPTY_DOCK_LAYOUT,
   layoutDock,
+  sameDockPaneLength,
+  withDockPaneLength,
 } from '@/lib/dock-layout';
 import {
   DOCK_PANES,
@@ -48,6 +52,19 @@ function dockUnitId(pane: PaneId): string {
   return `dock-unit-${pane}`;
 }
 
+export interface DockHeldPane {
+  readonly pane: PaneId;
+  readonly arrangement: string | null;
+  readonly length: DockPaneLength | null;
+  readonly onLengthChange?: (length: DockPaneLength) => void;
+}
+
+interface HeldPaneMatch {
+  readonly arrangement: string | null;
+  readonly tree: DockNode;
+  readonly fitted: DockNode | null;
+}
+
 interface DockWorkspaceProps {
   readonly tree: DockNode;
   readonly visible: Readonly<Record<PaneId, boolean>>;
@@ -57,6 +74,7 @@ interface DockWorkspaceProps {
   readonly paneLabel: (pane: PaneId) => string;
   readonly onTreeChange: (update: (tree: DockNode) => DockNode) => void;
   readonly onLayoutChange?: (layout: DockLayout) => void;
+  readonly heldPane?: DockHeldPane;
   readonly redockable?: boolean;
 }
 
@@ -169,6 +187,7 @@ export function DockWorkspace({
   paneLabel,
   onTreeChange,
   onLayoutChange,
+  heldPane,
   redockable = false,
 }: DockWorkspaceProps) {
   const { t } = useLingui();
@@ -240,6 +259,42 @@ export function DockWorkspace({
   useLayoutEffect(() => {
     reportLayout();
   }, [signature]);
+
+  const heldMatchRef = useRef<HeldPaneMatch | null>(null);
+  const holdPane = useEffectEvent(() => {
+    if (
+      heldPane === undefined ||
+      liveDrag !== null ||
+      layout.panes.size < 2 ||
+      !layout.panes.has(heldPane.pane)
+    ) {
+      return;
+    }
+    const { pane, arrangement, length, onLengthChange } = heldPane;
+    const previous =
+      heldMatchRef.current?.arrangement === arrangement ? heldMatchRef.current : null;
+    const edited = previous !== null && previous.tree !== tree && previous.fitted !== tree;
+    heldMatchRef.current = { arrangement, tree, fitted: previous?.fitted ?? null };
+    const shown = dockPaneLength(layout, tree, pane);
+    if (shown === null || sameDockPaneLength(shown, length)) return;
+    if (length === null || edited) {
+      onLengthChange?.(shown);
+      return;
+    }
+    const fitted = withDockPaneLength(tree, pane, length, layoutOf);
+    if (sameDockPaneLength(dockPaneLength(layoutOf(fitted), fitted, pane), shown)) return;
+    heldMatchRef.current = { arrangement, tree, fitted };
+    onTreeChangeRef.current((current) => (current === tree ? fitted : current));
+  });
+  const holdsPane = heldPane !== undefined;
+  const heldArrangement = heldPane?.arrangement;
+  const heldLength = heldPane?.length;
+  const reportsHeldLength = heldPane?.onLengthChange !== undefined;
+  const heldPaneDragging = liveDrag !== null;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: each input that changes the held pane's fit or its shown length owns a pass
+  useLayoutEffect(() => {
+    holdPane();
+  }, [signature, holdsPane, heldArrangement, heldLength, reportsHeldLength, heldPaneDragging]);
 
   function stopDragging() {
     releaseDragRef.current?.();

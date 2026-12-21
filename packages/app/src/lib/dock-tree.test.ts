@@ -5,6 +5,7 @@ import {
   type DockGroup,
   type DockNode,
   dockPaneDirection,
+  dockPaneEdgePlacement,
   dockTreePanes,
   isDockLeaf,
   isVisibleDockLeaf,
@@ -16,6 +17,7 @@ import {
   swapDockPanes,
   type VisibleDockGroup,
   visibleDockTree,
+  withDockPaneEdgePlacement,
 } from './dock-tree.ts';
 import type { PaneId } from './pane-visibility-store.ts';
 
@@ -426,5 +428,44 @@ describe('swapDockPanes', () => {
     const swapped = swapDockPanes(DEFAULT_DOCK_TREE, 'editor', 'agents');
     expect(shape(swapped)).toEqual({ row: [{ column: ['agents', 'terminal'] }, 'editor'] });
     expect(sizeShape(swapped)).toEqual(sizeShape(DEFAULT_DOCK_TREE));
+  });
+});
+
+describe('the chat pane placement a window carries between docks', () => {
+  test('reads chat on the end edge of the default dock at its share', () => {
+    expect(dockPaneEdgePlacement(DEFAULT_DOCK_TREE, 'agents')).toEqual({
+      edge: 'end',
+      share: DEFAULT_DOCK_TREE.items[1]?.size,
+    });
+  });
+
+  test('reads no placement for chat nested beside another pane', () => {
+    const nested = moveDockPane(DEFAULT_DOCK_TREE, 'agents', 'terminal', 'start', 0.5);
+    expect(dockPaneEdgePlacement(nested, 'agents')).toBeNull();
+  });
+
+  test('resizes chat on its edge and scales the rest to fill the window', () => {
+    const placed = withDockPaneEdgePlacement(DEFAULT_DOCK_TREE, 'agents', {
+      edge: 'end',
+      share: 0.4,
+    });
+    expect(dockPaneEdgePlacement(placed, 'agents')).toEqual({ edge: 'end', share: 0.4 });
+    if (isDockLeaf(placed)) throw new Error('expected a group');
+    expect(placed.items.reduce((sum, item) => sum + item.size, 0)).toBeCloseTo(1);
+  });
+
+  test('moves chat to the window side from another edge or from beside a pane, keeping every pane', () => {
+    const nested = moveDockPane(DEFAULT_DOCK_TREE, 'agents', 'terminal', 'start', 0.5);
+    for (const tree of [DEFAULT_DOCK_TREE, nested]) {
+      const placed = withDockPaneEdgePlacement(tree, 'agents', { edge: 'start', share: 0.3 });
+      expect(dockPaneEdgePlacement(placed, 'agents')).toEqual({ edge: 'start', share: 0.3 });
+      expect(dockTreePanes(placed).sort()).toEqual(['agents', 'editor', 'terminal']);
+    }
+  });
+
+  test('leaves a dock alone when chat already sits at the window side and width', () => {
+    const current = dockPaneEdgePlacement(DEFAULT_DOCK_TREE, 'agents');
+    if (current === null) throw new Error('expected chat on an edge');
+    expect(withDockPaneEdgePlacement(DEFAULT_DOCK_TREE, 'agents', current)).toBe(DEFAULT_DOCK_TREE);
   });
 });

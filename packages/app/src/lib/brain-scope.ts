@@ -13,6 +13,7 @@ import {
 import { useSyncExternalStore } from 'react';
 import type { CloudBrainRef, DeviceBrainRef } from './data/clients/clients';
 import './desktop-bridge-types';
+import { usePinnedPlace } from './pinned-place';
 
 export interface BrainScope {
   readonly brainPath: string | null;
@@ -161,7 +162,9 @@ export function subscribeShownBrain(listener: () => void): () => void {
 }
 
 export function useShownBrain(): ShownBrain | null {
-  return useSyncExternalStore(subscribeShownBrain, getShownBrain, getShownBrain);
+  const live = useSyncExternalStore(subscribeShownBrain, getShownBrain, getShownBrain);
+  const pinned = usePinnedPlace();
+  return pinned === null ? live : pinned.shown;
 }
 
 export function isShownLocalBrain(brain: DeviceBrainRef): boolean {

@@ -32,8 +32,8 @@ import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-
 import { withAppStylesheet } from '../../../tests/foundation/theme-cases.test-helper';
 import { AgentMarkdown } from './AgentMarkdown';
 import { setChatFileLinkScope } from './chat-file-links';
-import { buildDocPathResolver, setDocPathResolver } from './doc-path-links';
-import { DocPathResolverReadyContext } from './doc-path-links-context';
+import { buildDocPathResolver } from './doc-path-links';
+import { DocPathResolverContext } from './doc-path-links-context';
 
 const listBrainEntries = vi.hoisted(() =>
   vi.fn<(query: BrainListingQuery, signal?: AbortSignal) => Promise<BrainListing>>(),
@@ -57,13 +57,12 @@ const documentIndex = documentIndexOf(
 
 function renderReply(text: string, width?: number) {
   const resolver = buildDocPathResolver({ workspace, documentIndex });
-  setDocPathResolver(resolver);
   return renderWithI18n(
-    <DocPathResolverReadyContext value={resolver !== null}>
+    <DocPathResolverContext value={resolver}>
       <div data-testid="message" style={width === undefined ? undefined : { width }}>
         <AgentMarkdown text={text} />
       </div>
-    </DocPathResolverReadyContext>,
+    </DocPathResolverContext>,
   );
 }
 
@@ -71,7 +70,6 @@ afterEach(async () => {
   toast.clearAll();
   await waitForToastRemovals();
   cleanup();
-  setDocPathResolver(null);
   setChatFileLinkScope(null);
 });
 
@@ -432,16 +430,17 @@ test('a page path in the brain stays text until the page listing loads, then ope
   showBrain('device');
   setChatFileLinkScope({ workspace, isListedFile: () => false });
   const reply = (listingLoaded: boolean) => (
-    <DocPathResolverReadyContext value={listingLoaded}>
+    <DocPathResolverContext
+      value={listingLoaded ? buildDocPathResolver({ workspace, documentIndex }) : null}
+    >
       <AgentMarkdown text="Updated [Atwater Vineyards](/Users/sam/wine-notes/wineries/atwater-vineyards.md)." />
-    </DocPathResolverReadyContext>
+    </DocPathResolverContext>
   );
   const { container, rerender } = renderWithI18n(reply(false));
 
   expect(screen.queryByRole('link')).toBeNull();
   expect(container.textContent).toBe('Updated Atwater Vineyards.');
 
-  setDocPathResolver(buildDocPathResolver({ workspace, documentIndex }));
   rerender(reply(true));
 
   expect(screen.getByRole('link', { name: 'Atwater Vineyards' }).getAttribute('href')).toBe(
@@ -501,15 +500,14 @@ function ThreadReply({ text }: { text: string }) {
     pageList === null || pageList.loading
       ? null
       : buildDocPathResolver({ workspace, documentIndex: pageList.documentIndex });
-  setDocPathResolver(resolver);
   return (
-    <DocPathResolverReadyContext value={resolver !== null}>
+    <DocPathResolverContext value={resolver}>
       <AgentMarkdown text={text} />
       {pageList?.error != null && <span data-testid="listing-failed" />}
       {pageList?.loading === true && (
         <span data-testid={pageList.savedListing ? 'saved-list-shown' : 'first-listing-loading'} />
       )}
-    </DocPathResolverReadyContext>
+    </DocPathResolverContext>
   );
 }
 
@@ -942,11 +940,10 @@ const docsIndex = documentIndexOf(
 
 function renderWithResolver(text: string) {
   const resolver = buildDocPathResolver({ workspace: docsWorkspace, documentIndex: docsIndex });
-  setDocPathResolver(resolver);
   return renderWithI18n(
-    <DocPathResolverReadyContext value={resolver !== null}>
+    <DocPathResolverContext value={resolver}>
       <AgentMarkdown text={text} />
-    </DocPathResolverReadyContext>,
+    </DocPathResolverContext>,
   );
 }
 
@@ -1043,21 +1040,19 @@ describe('AgentMarkdown doc-path links', () => {
   });
 
   test('paths become links when the resolver flips null → ready — the cold-page-load path', async () => {
-    setDocPathResolver(null);
     const text = 'see reports/foo/REPORT.md please';
     const { container, rerender } = renderWithI18n(
-      <DocPathResolverReadyContext value={false}>
+      <DocPathResolverContext value={null}>
         <AgentMarkdown text={text} />
-      </DocPathResolverReadyContext>,
+      </DocPathResolverContext>,
     );
     expect(container.querySelector('a[data-testid="agent-thread-doc-link"]')).toBeNull();
 
     const resolver = buildDocPathResolver({ workspace: docsWorkspace, documentIndex: docsIndex });
-    setDocPathResolver(resolver);
     rerender(
-      <DocPathResolverReadyContext value={resolver !== null}>
+      <DocPathResolverContext value={resolver}>
         <AgentMarkdown text={text} />
-      </DocPathResolverReadyContext>,
+      </DocPathResolverContext>,
     );
     const link = container.querySelector('a[data-testid="agent-thread-doc-link"]');
     expect(link).not.toBeNull();
@@ -1069,11 +1064,10 @@ describe('AgentMarkdown doc-path links', () => {
       workspace: docsWorkspace,
       documentIndex: documentIndexOf(new Set([storedDocumentPath('docs/intro.mdx')]), true),
     });
-    setDocPathResolver(resolver);
     const { container } = renderWithI18n(
-      <DocPathResolverReadyContext value={resolver !== null}>
+      <DocPathResolverContext value={resolver}>
         <AgentMarkdown text="open docs/intro.mdx for the setup steps" />
-      </DocPathResolverReadyContext>,
+      </DocPathResolverContext>,
     );
     const link = container.querySelector('a[data-testid="agent-thread-doc-link"]');
     expect(link).not.toBeNull();

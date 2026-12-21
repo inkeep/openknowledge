@@ -37,7 +37,7 @@ import {
   holdFirstMessage,
   isFirstMessageHeld,
 } from '@/lib/acp/unsent-first-message';
-import { getBrainScope, switchBrainScope } from '@/lib/brain-scope';
+import { getBrainScope, getShownBrain, switchBrainScope } from '@/lib/brain-scope';
 import type { OkDesktopNotificationShowRequest } from '@/lib/desktop-bridge-types';
 import { setBrainRuntime } from '@/lib/runtime-profile';
 import {
@@ -584,10 +584,10 @@ describe('a Cloud folder window whose desktop agent host has no endpoint for it'
       type: 'doc',
       content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Unsent notes' }] }],
     };
-    const place = threadDraftPlace(threadId) ?? expect.unreachable();
+    const place = threadDraftPlace(threadId, getShownBrain()) ?? expect.unreachable();
     saveStoredThreadDraft(place, doc);
     try {
-      expect(loadStoredThreadDraft(threadId)?.doc).toEqual(doc);
+      expect(loadStoredThreadDraft(threadDraftPlace(threadId, getShownBrain()))?.doc).toEqual(doc);
       renderWithI18n(
         <TooltipProvider>
           <ThreadHistorySearchProvider scope="retained">
@@ -618,7 +618,7 @@ describe('a Cloud folder window whose desktop agent host has no endpoint for it'
       expect(dialog.getByRole('alert').element()).toHaveTextContent(
         "Couldn't delete the chat. Try again.",
       );
-      expect(loadStoredThreadDraft(threadId)?.doc).toEqual(doc);
+      expect(loadStoredThreadDraft(threadDraftPlace(threadId, getShownBrain()))?.doc).toEqual(doc);
       expect(client.getThreads()).toEqual([saved]);
       expect(next.sent).not.toContainEqual({ op: 'delete', threadId });
       await act(async () => next.deliver({ op: 'threads', threads: [saved] }));
@@ -626,7 +626,7 @@ describe('a Cloud folder window whose desktop agent host has no endpoint for it'
       await expect.element(dialog).not.toBeInTheDocument();
       expect(next.sent).toContainEqual({ op: 'delete', threadId });
       await act(async () => next.deliver({ op: 'threads', threads: [saved] }));
-      expect(loadStoredThreadDraft(threadId)?.doc).toEqual(doc);
+      expect(loadStoredThreadDraft(threadDraftPlace(threadId, getShownBrain()))?.doc).toEqual(doc);
     } finally {
       forgetStoredThreadDraft(place);
     }

@@ -1,6 +1,7 @@
 import type { AttachmentPart } from '@inkeep/openknowledge-core/acp/thread-protocol';
 import type { JSONContent } from '@tiptap/core';
 import type { DraftImages, RefusedComposerAttachment } from '@/editor/use-composer-attachments';
+import { isChatHeldAcrossBrains, onHeldChatsReleased } from '@/lib/acp/held-chats';
 import { registerBrainScopeReset } from '@/lib/brain-scope';
 
 export interface ThreadDraftContent {
@@ -32,13 +33,18 @@ const readers = new Map<string, () => ThreadDraftSnapshot>();
 
 const pendingSends = new Set<string>();
 
+// precedent #project-scope-as-one-unit app-wide: each listener belongs to a mounted chat view, which removes it on unmount.
 const sendListeners = new Map<string, () => void>();
 
-registerBrainScopeReset(() => {
-  pendingContent.clear();
-  pendingSends.clear();
-  sendListeners.clear();
-});
+function dropSendsOf(released: (threadId: string) => boolean): void {
+  for (const threadId of pendingContent.keys()) {
+    if (released(threadId)) pendingContent.delete(threadId);
+  }
+  for (const threadId of pendingSends) if (released(threadId)) pendingSends.delete(threadId);
+}
+
+registerBrainScopeReset(() => dropSendsOf((threadId) => !isChatHeldAcrossBrains(threadId)));
+onHeldChatsReleased(dropSendsOf);
 
 export function stageThreadDraft(threadId: string, text: string): void {
   if (text.trim() === '') return;

@@ -3,6 +3,7 @@ import { useLocalFilesConfirmed } from './brain-capabilities';
 import type { Brain } from './brain-paths';
 import { getShownBrain } from './brain-scope';
 import { readShownLocalBrainFolder } from './local-brain-folder';
+import { usePinnedPlace } from './pinned-place';
 import { shownLocalBrainFolder, useShownLocalBrainFolder } from './shown-brain-listing';
 
 function currentWindow(): Window | undefined {
@@ -10,6 +11,7 @@ function currentWindow(): Window | undefined {
 }
 
 export function useBrain(): Brain | null {
+  const pinned = usePinnedPlace();
   const listed = syncBrain(currentWindow(), useShownLocalBrainFolder());
   const listedKnown = listed !== null;
   const localFiles = useLocalFilesConfirmed();
@@ -32,7 +34,7 @@ export function useBrain(): Brain | null {
     };
   }, [listedKnown, localFiles]);
 
-  return listed ?? fetched;
+  return pinned === null ? (listed ?? fetched) : pinned.brain;
 }
 
 export function resolveSyncBrain(windowLike: Window | undefined = currentWindow()): Brain | null {

@@ -153,10 +153,11 @@ export function writeAgentsPanelLevel(
 export async function readDockRestoreState(
   bridge: OkDesktopBridge | null | undefined,
   surface: DockSurface,
+  heldHost?: string,
 ): Promise<DockRestoreState> {
   if (typeof bridge?.terminal?.getDockState === 'function') {
     try {
-      const state = await bridge.terminal.getDockState();
+      const state = await bridge.terminal.getDockState(heldHost);
       const record = state[surface];
       if (record == null) {
         return { sessionOrder: null, terminalSnapshot: state.terminalSnapshot, failed: false };
@@ -189,13 +190,13 @@ export function writeDockSessionOrder(
 export function writeDockSessionOrder(
   bridge: OkDesktopBridge | null | undefined,
   surface: 'agents',
-  state: AgentsDockSessionOrder & { readonly agentPanelVisible?: never },
+  state: AgentsDockSessionOrder & { readonly agentPanelVisible?: never; readonly host?: string },
   terminalSnapshot?: OkTerminalRestartSnapshot,
 ): void;
 export function writeDockSessionOrder(
   bridge: OkDesktopBridge | null | undefined,
   surface: DockSurface,
-  state: AgentsDockSessionOrder,
+  state: AgentsDockSessionOrder & { readonly host?: string },
   terminalSnapshot: OkTerminalRestartSnapshot = { tabs: [], activeOrdinal: null },
 ): void {
   if (typeof bridge?.terminal?.setDockState === 'function') {
@@ -210,6 +211,7 @@ export function writeDockSessionOrder(
             surface: 'agents',
             ...sessionState,
             ...(state.split === undefined ? {} : { split: { ...state.split } }),
+            ...(state.host === undefined ? {} : { host: state.host }),
           });
     void Promise.resolve(write)
       .then((result) => {
@@ -228,7 +230,7 @@ export function writeDockSessionOrder(
       });
     return;
   }
-  if (bridge?.terminal != null) return;
+  if (bridge?.terminal != null || state.host !== undefined) return;
   if (surface === 'agents') {
     const merged = mergeAgentsWebRecord({
       order: state.order,

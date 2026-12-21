@@ -1,13 +1,16 @@
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
+import { unified } from 'unified';
 import { describe, expect, test } from 'vitest';
+import type { ListedPageFilenames } from '@/components/PageListContext';
 import { documentIndexOf } from '@/editor/document-index';
 import type { Brain } from '@/lib/brain-paths';
 import { hashFromDocPath } from '@/lib/doc-hash';
 import {
   buildDocPathResolver,
+  type DocPathResolver,
   isPagePathHref,
   remarkDocPathLinks,
-  setDocPathResolver,
+  withCloudPageFilenames,
 } from './doc-path-links';
 
 const workspace: Brain = {
@@ -246,6 +249,16 @@ function makeTree(children: MdastNode[]): MdastNode {
   return { type: 'root', children };
 }
 
+function rewrite(
+  tree: MdastNode,
+  resolver: DocPathResolver | null,
+  listing?: ListedPageFilenames,
+): void {
+  unified()
+    .use(withCloudPageFilenames([remarkDocPathLinks(resolver)], listing) ?? [])
+    .runSync(tree);
+}
+
 describe('an .html page in a reply', () => {
   test('resolves to its document, whose name keeps the extension', () => {
     const resolve = buildDocPathResolver({
@@ -278,9 +291,6 @@ describe('an .html page in a reply', () => {
   });
 
   test('named in text or linked to, opens the page in the app', () => {
-    setDocPathResolver(
-      buildDocPathResolver({ workspace, documentIndex: listedDocs('report.html') }),
-    );
     const tree = makeTree([
       {
         type: 'paragraph',
@@ -293,7 +303,7 @@ describe('an .html page in a reply', () => {
       },
     ]);
 
-    remarkDocPathLinks()()(tree);
+    rewrite(tree, buildDocPathResolver({ workspace, documentIndex: listedDocs('report.html') }));
 
     const links = (tree.children?.[0]?.children ?? []).filter((node) => node.type === 'link');
     expect(links.map((link) => link.url)).toEqual([
@@ -322,8 +332,7 @@ describe('remarkDocPathLinks', () => {
     const tree = makeTree([
       { type: 'paragraph', children: [{ type: 'text', value: 'see reports/foo/REPORT.md ok' }] },
     ]);
-    setDocPathResolver(null);
-    remarkDocPathLinks()()(tree);
+    rewrite(tree, null);
     expect(tree.children?.[0]?.children?.[0]).toEqual({
       type: 'text',
       value: 'see reports/foo/REPORT.md ok',
@@ -337,8 +346,7 @@ describe('remarkDocPathLinks', () => {
         children: [{ type: 'text', value: 'see @reports/foo/REPORT.md for details' }],
       },
     ]);
-    setDocPathResolver(resolve);
-    remarkDocPathLinks()()(tree);
+    rewrite(tree, resolve);
     const kids = tree.children?.[0]?.children ?? [];
     expect(kids).toHaveLength(3);
     expect(kids[1]).toMatchObject({
@@ -353,14 +361,13 @@ describe('remarkDocPathLinks', () => {
       workspace,
       documentIndex: listedDocs('docs/intro.mdx'),
     });
-    setDocPathResolver(resolveForMdx);
     const tree = makeTree([
       {
         type: 'paragraph',
         children: [{ type: 'text', value: 'edited docs/intro.mdx successfully' }],
       },
     ]);
-    remarkDocPathLinks()()(tree);
+    rewrite(tree, resolveForMdx);
     const kids = tree.children?.[0]?.children ?? [];
     expect(kids).toHaveLength(3);
     expect(kids[1]).toMatchObject({
@@ -377,8 +384,7 @@ describe('remarkDocPathLinks', () => {
         children: [{ type: 'text', value: 'Written to reports/foo/REPORT.md (458 lines)' }],
       },
     ]);
-    setDocPathResolver(resolve);
-    remarkDocPathLinks()()(tree);
+    rewrite(tree, resolve);
     const kids = tree.children?.[0]?.children ?? [];
     expect(kids).toHaveLength(3);
     expect(kids[0]).toEqual({ type: 'text', value: 'Written to ' });
@@ -400,8 +406,7 @@ describe('remarkDocPathLinks', () => {
         ],
       },
     ]);
-    setDocPathResolver(resolve);
-    remarkDocPathLinks()()(tree);
+    rewrite(tree, resolve);
     const kids = tree.children?.[0]?.children ?? [];
     expect(kids).toHaveLength(2);
     expect(kids[1]).toMatchObject({
@@ -418,8 +423,7 @@ describe('remarkDocPathLinks', () => {
         children: [{ type: 'inlineCode', value: 'const x = 1;' }],
       },
     ]);
-    setDocPathResolver(resolve);
-    remarkDocPathLinks()()(tree);
+    rewrite(tree, resolve);
     expect(tree.children?.[0]?.children?.[0]).toEqual({
       type: 'inlineCode',
       value: 'const x = 1;',
@@ -439,8 +443,7 @@ describe('remarkDocPathLinks', () => {
         ],
       },
     ]);
-    setDocPathResolver(resolve);
-    remarkDocPathLinks()()(tree);
+    rewrite(tree, resolve);
     const kids = tree.children?.[0]?.children ?? [];
     expect(kids).toHaveLength(1);
     expect(kids[0]?.url).toBe('https://example.com');
@@ -461,8 +464,7 @@ describe('remarkDocPathLinks', () => {
         children: [{ type: 'text', value: 'see foo/README.md for details' }],
       },
     ]);
-    setDocPathResolver(ambiguous);
-    remarkDocPathLinks()()(tree);
+    rewrite(tree, ambiguous);
     expect(tree.children?.[0]?.children).toEqual([
       { type: 'text', value: 'see foo/README.md for details' },
     ]);
@@ -475,8 +477,7 @@ describe('remarkDocPathLinks', () => {
         children: [{ type: 'text', value: 'writing to reports/foo/REPOR' }],
       },
     ]);
-    setDocPathResolver(resolve);
-    remarkDocPathLinks()()(tree);
+    rewrite(tree, resolve);
     expect(tree.children?.[0]?.children).toEqual([
       { type: 'text', value: 'writing to reports/foo/REPOR' },
     ]);
@@ -493,8 +494,7 @@ describe('remarkDocPathLinks', () => {
         children: [{ type: 'text', value: 'moved a/one.md into b/two.md' }],
       },
     ]);
-    setDocPathResolver(resolveMany);
-    remarkDocPathLinks()()(tree);
+    rewrite(tree, resolveMany);
     const kids = tree.children?.[0]?.children ?? [];
     expect(kids).toHaveLength(4);
     expect(kids[0]).toEqual({ type: 'text', value: 'moved ' });
@@ -516,8 +516,7 @@ describe('remarkDocPathLinks', () => {
           children: [{ type: 'link', url: href, children: [{ type: 'text', value: 'REPORT.md' }] }],
         },
       ]);
-      setDocPathResolver(resolve);
-      remarkDocPathLinks()()(tree);
+      rewrite(tree, resolve);
       const link = tree.children?.[0]?.children?.[0];
       expect(link?.url, href).toBe('#/reports/foo/REPORT.md');
       expect(link?.children?.[0]).toEqual({ type: 'text', value: 'REPORT.md' });
@@ -539,8 +538,7 @@ describe('remarkDocPathLinks', () => {
           children: [{ type: 'link', url: href, children: [{ type: 'text', value: 'x' }] }],
         },
       ]);
-      setDocPathResolver(resolve);
-      remarkDocPathLinks()()(tree);
+      rewrite(tree, resolve);
       expect(tree.children?.[0]?.children?.[0]?.url, href).toBe(href);
     }
   });
@@ -557,8 +555,7 @@ describe('remarkDocPathLinks', () => {
           children: [{ type: 'link', url: href, children: [{ type: 'text', value: 'x' }] }],
         },
       ]);
-      setDocPathResolver(resolveOdd);
-      remarkDocPathLinks()()(tree);
+      rewrite(tree, resolveOdd);
       expect(tree.children?.[0]?.children?.[0]?.url, href).toBe(href);
     }
   });
@@ -576,8 +573,7 @@ describe('remarkDocPathLinks', () => {
           children: [{ type: 'link', url: href, children: [{ type: 'text', value: 'x' }] }],
         },
       ]);
-      setDocPathResolver(resolve);
-      remarkDocPathLinks()()(tree);
+      rewrite(tree, resolve);
       expect(tree.children?.[0]?.children?.[0]?.url, href).toBe(expected);
     }
   });
@@ -595,8 +591,7 @@ describe('remarkDocPathLinks', () => {
         ],
       },
     ]);
-    setDocPathResolver(resolve);
-    remarkDocPathLinks()()(tree);
+    rewrite(tree, resolve);
     expect(tree.children?.[0]?.children?.[0]?.url).toBe('#/reports/foo/REPORT.md#findings');
   });
 
@@ -613,8 +608,7 @@ describe('remarkDocPathLinks', () => {
         ],
       },
     ]);
-    setDocPathResolver(resolve);
-    remarkDocPathLinks()()(tree);
+    rewrite(tree, resolve);
     expect(tree.children?.[0]?.children?.[0]?.url).toBe('#/reports/foo/REPORT.md#my%20heading');
   });
 
@@ -631,8 +625,7 @@ describe('remarkDocPathLinks', () => {
         ],
       },
     ]);
-    setDocPathResolver(resolve);
-    remarkDocPathLinks()()(tree);
+    rewrite(tree, resolve);
     expect(tree.children?.[0]?.children?.[0]?.url).toBe('#/reports/foo/REPORT.md#findings');
   });
 
@@ -651,8 +644,7 @@ describe('remarkDocPathLinks', () => {
         ],
       },
     ]);
-    setDocPathResolver(routes);
-    remarkDocPathLinks()()(tree);
+    rewrite(tree, routes);
     const kids = tree.children?.[0]?.children ?? [];
     expect(kids[0]?.type).toBe('inlineCode');
     expect(kids[2]?.url).toBe('/settings');
@@ -669,8 +661,7 @@ describe('remarkDocPathLinks', () => {
         ],
       },
     ]);
-    setDocPathResolver(resolve);
-    remarkDocPathLinks()()(tree);
+    rewrite(tree, resolve);
     const kids = tree.children?.[0]?.children ?? [];
     expect(kids.map((k) => k.type)).toEqual([
       'text',
@@ -707,8 +698,7 @@ describe('remarkDocPathLinks', () => {
           children: [{ type: 'link', url: href, children: [{ type: 'text', value: 'x' }] }],
         },
       ]);
-      setDocPathResolver(resolveWindows);
-      remarkDocPathLinks()()(tree);
+      rewrite(tree, resolveWindows);
       expect(tree.children?.[0]?.children?.[0]?.url, href).toBe('#/reports/foo/REPORT.md');
     }
   });
@@ -721,8 +711,7 @@ describe('remarkDocPathLinks', () => {
       },
       { type: 'definition', url: 'books/manual/reports/foo/REPORT.md', title: null },
     ]);
-    setDocPathResolver(resolve);
-    remarkDocPathLinks()()(tree);
+    rewrite(tree, resolve);
     expect(tree.children?.[1]?.url).toBe('#/reports/foo/REPORT.md');
     expect(tree.children?.[0]?.children?.[0]?.type).toBe('linkReference');
   });
@@ -747,8 +736,7 @@ describe('remarkDocPathLinks', () => {
         ],
       },
     ]);
-    setDocPathResolver(resolveLiteral);
-    remarkDocPathLinks()()(tree);
+    rewrite(tree, resolveLiteral);
     const kids = tree.children?.[0]?.children ?? [];
     expect(kids[0]?.url).toBe('#/reports/100%25/REPORT.md');
     expect(kids[1]?.url).toBe('reports/foo%zz/REPORT.md');
@@ -764,8 +752,7 @@ describe('remarkDocPathLinks — paths in any script', () => {
 
   function linkify(value: string): MdastNode[] {
     const tree = makeTree([{ type: 'paragraph', children: [{ type: 'text', value }] }]);
-    setDocPathResolver(resolveUnicode);
-    remarkDocPathLinks()()(tree);
+    rewrite(tree, resolveUnicode);
     return tree.children?.[0]?.children ?? [];
   }
 
@@ -823,8 +810,7 @@ describe('remarkDocPathLinks with a confirmed Cloud listing', () => {
         children: [{ type: 'link', url: href, children: [{ type: 'text', value: 'x' }] }],
       },
     ]);
-    setDocPathResolver(null);
-    remarkDocPathLinks()(listing)(tree);
+    rewrite(tree, null, listing);
     return tree.children?.[0]?.children?.[0]?.url;
   }
 
@@ -849,8 +835,7 @@ describe('remarkDocPathLinks with a confirmed Cloud listing', () => {
       },
       { type: 'definition', url: 'Guide/Day%20One.md', title: null },
     ]);
-    setDocPathResolver(null);
-    remarkDocPathLinks()(listing)(tree);
+    rewrite(tree, null, listing);
     expect(tree.children?.[1]?.url).toBe(hashFromDocPath(storedDocumentPath('Guide/Day One.md')));
   });
 

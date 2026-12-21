@@ -132,6 +132,23 @@ vi.doMock('@/components/settings/settings-page-opener', async (importOriginal) =
 
 const terminalOpenedCalls: true[] = [];
 
+vi.doMock('@/cloud-web/use-shell-location', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/cloud-web/use-shell-location')>();
+  return {
+    ...actual,
+    useShellLocation: (): ReturnType<typeof actual.useShellLocation> => ({
+      place: { kind: 'frameless' },
+      workspaceAlias: null,
+      workspaceId: null,
+      workspaceName: null,
+      brainAlias: null,
+      brainName: null,
+      brainAudience: null,
+      settings: false,
+    }),
+  };
+});
+
 vi.doMock('@/lib/terminal-telemetry', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/terminal-telemetry')>();
   return { ...actual, recordTerminalOpened: () => terminalOpenedCalls.push(true) };
@@ -139,6 +156,7 @@ vi.doMock('@/lib/terminal-telemetry', async (importOriginal) => {
 
 const { HomeAgentChatPage } = await import('./HomeAgentChatPage');
 const { LazySessionsHost } = await import('@/components/AgentsPanel');
+const { WindowAgentPanel } = await import('@/components/window-agent-panel');
 
 const realWebSocket = globalThis.WebSocket;
 let sentFrames: Array<Record<string, unknown>> = [];
@@ -194,6 +212,24 @@ function homePage(mount: number, home: keyof typeof HOME_PLACES = 'home') {
   );
 }
 
+function windowShowingHome(home: keyof typeof HOME_PLACES) {
+  return (
+    <WindowAgentPanel layer={null} leaving={false} settling={false}>
+      {homePage(0, home)}
+    </WindowAgentPanel>
+  );
+}
+
+function homeViewThreadClient(home: keyof typeof HOME_PLACES) {
+  return getAgentThreadClient(null, MAIN_VIEWS[home]);
+}
+
+function receiveIn(home: keyof typeof HOME_PLACES, frame: Record<string, unknown>): void {
+  act(() => {
+    homeViewThreadClient(home).receiveServerFrame(JSON.stringify(frame));
+  });
+}
+
 async function openHome(threads: ThreadInfo[]): Promise<RenderResult> {
   const view = renderWithI18n(homePage(0));
   await waitFor(() => expect(sentFrames.some((frame) => frame.op === 'list')).toBe(true));
@@ -231,6 +267,21 @@ function chatTabs(): Array<{ chat: string | undefined; selected: boolean }> {
   return [...agentsPanel().querySelectorAll<HTMLElement>('[role="tab"][data-tab-id]')].map(
     (tab) => ({ chat: tab.dataset.tabId, selected: tab.getAttribute('aria-selected') === 'true' }),
   );
+}
+
+function shownChatTabs(): Array<string | undefined> {
+  return [...agentsPanel().querySelectorAll<HTMLElement>('[role="tab"][data-tab-id]')]
+    .filter((tab) => tab.closest('[inert]') === null)
+    .map((tab) => tab.dataset.tabId);
+}
+
+function visibleChatTabs(): Array<{ tab: string; selected: boolean }> {
+  return [...agentsPanel().querySelectorAll<HTMLElement>('[role="tab"][data-tab-id]')]
+    .filter((tab) => tab.checkVisibility({ visibilityProperty: true }))
+    .map((tab) => ({
+      tab: decodeURIComponent(tab.dataset.tabId ?? ''),
+      selected: tab.getAttribute('aria-selected') === 'true',
+    }));
 }
 
 function loadPageAgain(): void {
@@ -381,6 +432,122 @@ describe('Home agents dock in a desktop window', () => {
     },
   );
 
+  test("a workspace Home the window switches to shows none of the left Home's chats when its restore deadline passes before main shows it, and its own beside the left Home's tab once main does", async () => {
+    const chatSocket = 'ws://home-agents-dock.test/collab/thread';
+    desktop.dockMemory.workspaceHome.agentPanelVisible = true;
+    desktop.reportView('workspaceHome');
+    onTestFinished(() => {
+      homeViewThreadClient('workspaceHome').setUrl(null);
+      homeViewThreadClient('otherWorkspaceHome').setUrl(null);
+    });
+    sentFrames = [];
+    homeViewThreadClient('workspaceHome').setUrl(chatSocket);
+    const shell = renderWithI18n(windowShowingHome('workspaceHome'));
+    await waitFor(() => expect(sentFrames.some((frame) => frame.op === 'list')).toBe(true));
+    receiveIn('workspaceHome', { op: 'threads', threads: [ready(liveChat('left-chat'))] });
+    await answerHomeThenHostDockReads();
+    await waitFor(() =>
+      expect(shownChatTabs(), 'chats shown on the Home the window leaves').toEqual(['left-chat']),
+    );
+
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      shell.rerender(windowShowingHome('otherWorkspaceHome'));
+      await act(async () => {
+        vi.advanceTimersByTime(RESTORE_SETTLE_TIMEOUT_MS);
+      });
+      expect(
+        warnSpy.mock.calls.some((call) =>
+          String(call[0]).includes('[dock] Home dock-state restore exceeded'),
+        ),
+        'the arriving Home restore deadline passed',
+      ).toBe(true);
+    } finally {
+      vi.useRealTimers();
+      warnSpy.mockRestore();
+    }
+    expect(agentsPanel().inert, 'agents panel inert on the arriving Home').toBe(false);
+    expect(chatTabs(), 'chats in the arriving Home panel before main shows it').toEqual([]);
+
+    desktop.reportView('otherWorkspaceHome');
+    sentFrames = [];
+    homeViewThreadClient('otherWorkspaceHome').setUrl(chatSocket);
+    await waitFor(() => expect(sentFrames.some((frame) => frame.op === 'list')).toBe(true));
+    receiveIn('otherWorkspaceHome', { op: 'threads', threads: [ready(liveChat('arrived-chat'))] });
+    await desktop.answerDockReads();
+
+    await waitFor(() =>
+      expect(
+        visibleChatTabs(),
+        "chats shown once main shows the arriving Home: the left Home's chat as its guest tab, then the arriving Home's own",
+      ).toEqual([
+        {
+          tab: 'guest-home:https%3A%2F%2Fcloud.home-agents-dock.test/a/acct-home-dock/w/ws-home-dock-left-chat',
+          selected: true,
+        },
+        { tab: 'arrived-chat', selected: false },
+      ]),
+    );
+  });
+
+  test('a workspace Home opens its panel from the level it kept after the Home the window left could not read its own', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    onTestFinished(() => errorSpy.mockRestore());
+    desktop.dockMemory.otherWorkspaceHome.agentPanelVisible = true;
+    desktop.reportView('workspaceHome');
+    const shell = renderWithI18n(windowShowingHome('workspaceHome'));
+    await desktop.failDockReads();
+    expect(
+      errorSpy.mock.calls.some((call) =>
+        String(call[0]).includes('[dock] Home dock-state restore failed'),
+      ),
+      'the left Home dock read failed',
+    ).toBe(true);
+    expect(agentsPanel().inert, 'agents panel inert on the left Home').toBe(true);
+
+    shell.rerender(windowShowingHome('otherWorkspaceHome'));
+    desktop.reportView('otherWorkspaceHome');
+    await desktop.answerDockReads();
+
+    await waitFor(() =>
+      expect(agentsPanel().inert, 'agents panel inert on the arriving Home').toBe(false),
+    );
+  });
+
+  test('a panel opened on a workspace Home before its kept level is read stays open on the next Home, whose kept level is closed', async () => {
+    const warnSpy = vi.spyOn(console, 'warn');
+    onTestFinished(() => warnSpy.mockRestore());
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    onTestFinished(() => vi.useRealTimers());
+    desktop.reportView('workspaceHome');
+    const shell = renderWithI18n(windowShowingHome('workspaceHome'));
+    act(() => emitLocalMenuAction('toggle-agent-panel'));
+    await act(async () => {
+      vi.advanceTimersByTime(RESTORE_SETTLE_TIMEOUT_MS - 1);
+    });
+    expect(agentsPanel().inert, 'agents panel inert after it is opened').toBe(false);
+
+    shell.rerender(windowShowingHome('otherWorkspaceHome'));
+    vi.useRealTimers();
+    expect(
+      warnSpy.mock.calls.some((call) =>
+        String(call[0]).includes('[dock] Home dock-state restore exceeded'),
+      ),
+      'the left Home restore deadline passed before the window left it',
+    ).toBe(false);
+    desktop.reportView('otherWorkspaceHome');
+    await answerHomeThenHostDockReads();
+
+    await waitFor(() =>
+      expect(agentsPanel().inert, 'agents panel inert on the next Home').toBe(false),
+    );
+    expect(
+      desktop.dockMemory.otherWorkspaceHome.agentPanelVisible,
+      'the level the next Home kept',
+    ).toBe(true);
+  });
+
   test('a Home returned to from settings selects the chat Home kept, and Home keeps it', async () => {
     const keptChats = { order: ['first-chat', 'second-chat'], activeKey: 'first-chat' };
     const keptTabs = [
@@ -476,7 +643,7 @@ describe('Home agents dock in a desktop window', () => {
     }
   });
 
-  test('a Home that main still does not show at the restore deadline lists its chats and leaves the settings chats alone', async () => {
+  test('a Home that main still does not show at the restore deadline lists none of the chats of the view main shows, and its own once main shows it', async () => {
     const chats = [ready(liveChat('first-chat')), ready(liveChat('second-chat'))];
     const settingsChats = { order: ['settings-chat'], activeKey: 'settings-chat' };
     desktop.dockMemory.settings.agents = { ...settingsChats, order: [...settingsChats.order] };
@@ -489,7 +656,7 @@ describe('Home agents dock in a desktop window', () => {
     sentFrames = [];
     settingsThreadClient.setUrl('ws://home-agents-dock.test/collab/thread');
     await waitFor(() => expect(sentFrames.some((frame) => frame.op === 'list')).toBe(true));
-    receive({ op: 'threads', threads: chats });
+    receive({ op: 'threads', threads: [ready(liveChat('settings-chat'))] });
     await openHomePastRestoreDeadline(1);
     await desktop.answerDockReads();
     act(() => emitLocalMenuAction('toggle-agent-panel'));
@@ -497,12 +664,16 @@ describe('Home agents dock in a desktop window', () => {
     await waitFor(() =>
       expect(agentsPanel().inert, 'agents panel inert after it is opened').toBe(false),
     );
+    expect(chatTabs(), 'chats listed while main shows settings').toEqual([]);
+
+    desktop.reportView('home');
+    await desktop.answerDockReads();
     await waitFor(() =>
       expect(
         chatTabs()
           .map((tab) => tab.chat)
           .sort(),
-        'chats listed after the deadline',
+        'chats listed once main shows Home',
       ).toEqual(['first-chat', 'second-chat']),
     );
     expect(desktop.dockMemory.settings.agents, 'the settings chats').toEqual(settingsChats);

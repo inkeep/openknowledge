@@ -183,7 +183,7 @@ export type {
 };
 
 export type CloudDispatchRequest =
-  | { readonly kind: 'agents-endpoint' }
+  | { readonly kind: 'agents-endpoint'; readonly host?: string }
   | { readonly kind: 'agents-catalog' }
   | { readonly kind: 'account-state' }
   | { readonly kind: 'account-sign-out'; readonly pending?: CloudSignOutPendingChoice }
@@ -579,7 +579,7 @@ export const TYPED_IPC_MIGRATION_CHANNEL_CAP = 86;
 
 export interface RequestChannels {
   'ok:chat-attachments:dispatch': {
-    args: [request: ChatAttachmentRequest];
+    args: [request: ChatAttachmentRequest, host?: string];
     result: ChatAttachmentResult;
   };
   'ok:dialog:open-folder': {
@@ -825,7 +825,7 @@ export interface RequestChannels {
     result: OkWindowsTerminalShellsResult;
   };
   'ok:terminal:dock-state': {
-    args: [];
+    args: [host?: string];
     result: OkTerminalDockState;
   };
   'ok:terminal:set-dock-state': {

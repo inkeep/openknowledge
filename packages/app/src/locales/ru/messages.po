@@ -25,6 +25,9 @@ msgstr " Не удалось восстановить выделение."
 msgid " Your selection has been restored."
 msgstr " Выделение восстановлено."
 
+msgid ", {brainName}"
+msgstr ", {brainName}"
+
 msgid ", {status}"
 msgstr ", {status}"
 

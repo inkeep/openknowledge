@@ -1,7 +1,13 @@
-import type { ThreadEvent, ThreadStatus } from '@inkeep/openknowledge-core/acp/thread-protocol';
+import type {
+  ThreadEvent,
+  ThreadInfo,
+  ThreadStatus,
+} from '@inkeep/openknowledge-core/acp/thread-protocol';
 import { OK_THREAD_SURFACE_PREAMBLE } from '@inkeep/openknowledge-core/handoff';
 import { setupI18n } from '@lingui/core';
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
+import type { ChatLaunchRequest, ChatLaunchResult } from '@/lib/acp/chat-launch';
+import { announceHeldChatsReleased, answerWhichChatsAreHeld } from '@/lib/acp/held-chats';
 import { switchBrainScope } from '@/lib/brain-scope';
 import {
   claimFirstMessageSend,
@@ -14,13 +20,18 @@ import {
   holdFirstMessage,
   isFirstMessageHeld,
   moveUnsentFirstMessage,
+  sendHeldFirstMessageInNewChat,
   settleFirstMessageSend,
   worthHolding,
 } from './unsent-first-message';
 
 const i18n = setupI18n({ locale: 'en', messages: { en: {} } });
 
-afterEach(() => switchBrainScope({ brainPath: null }));
+afterEach(() => {
+  vi.unstubAllGlobals();
+  answerWhichChatsAreHeld(() => false);
+  switchBrainScope({ brainPath: null });
+});
 
 function status(next: ThreadStatus): ThreadEvent {
   return { kind: 'status', status: next, ts: 1 };
@@ -297,5 +308,56 @@ describe('a held first message', () => {
     switchBrainScope({ brainPath: '/brains/other' });
 
     expect(isFirstMessageHeld('chat-1')).toBe(false);
+  });
+
+  test('outlives a brain switch while the window holds its chat, and goes when the window lets that chat go', () => {
+    const heldChats = new Set(['chat-held']);
+    answerWhichChatsAreHeld((threadId) => heldChats.has(threadId));
+    holdFirstMessage('chat-held', message);
+    holdFirstMessage('chat-other', message);
+
+    switchBrainScope({ brainPath: '/brains/other' });
+
+    expect(isFirstMessageHeld('chat-held')).toBe(true);
+    expect(isFirstMessageHeld('chat-other')).toBe(false);
+
+    holdFirstMessage('chat-shown', message);
+    heldChats.clear();
+    announceHeldChatsReleased((threadId) => threadId === 'chat-held');
+
+    expect(isFirstMessageHeld('chat-held')).toBe(false);
+    expect(isFirstMessageHeld('chat-shown')).toBe(true);
+  });
+
+  test('sent in a new chat from a tab the window holds, it reaches its own brain even when the brain on screen changes while it is prepared', async () => {
+    vi.stubGlobal('window', {});
+    answerWhichChatsAreHeld((threadId) => threadId === 'chat-held');
+    switchBrainScope({ brainPath: '/brains/shown' });
+    holdFirstMessage('chat-held', message);
+    const launched: ChatLaunchRequest[] = [];
+    const { promise: answered, resolve: answer } = Promise.withResolvers<void>();
+    const launch = async (request: ChatLaunchRequest): Promise<ChatLaunchResult> => {
+      launched.push(request);
+      answer();
+      return { kind: 'started', chat: null };
+    };
+    const client = {
+      promptAndConfirm: async () => ({ kind: 'sent' as const }),
+      getRosterCount: () => 1,
+      refreshThreads: async () => [],
+      attachmentChannel: () => undefined,
+    };
+    const chat = {
+      threadId: 'chat-held',
+      agent: { source: 'registered', id: 'agent-1', name: 'Agent' },
+      attachmentDraftId: undefined,
+    } as unknown as Pick<ThreadInfo, 'threadId' | 'agent' | 'attachmentDraftId'>;
+
+    sendHeldFirstMessageInNewChat(chat, client as never, launch, 0);
+    switchBrainScope({ brainPath: '/brains/another' });
+    await answered;
+
+    expect(launched.map((request) => request.prompt)).toEqual([message.content]);
+    expect(launched[0]?.stillWanted?.()).toBe(true);
   });
 });

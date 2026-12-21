@@ -2,15 +2,24 @@ import { describe, expect, test } from 'vitest';
 import {
   clampDockSeam,
   type DockExtent,
+  type DockLayout,
   type DockRect,
+  dockPaneLength,
   dockSeamPercent,
   dockSeamShares,
   EMPTY_DOCK_LAYOUT,
   fitDockLengths,
   layoutDock,
   minDockExtent,
+  withDockPaneLength,
 } from './dock-layout.ts';
-import { DEFAULT_DOCK_TREE, resizeDockGroup, visibleDockTree } from './dock-tree.ts';
+import {
+  DEFAULT_DOCK_TREE,
+  type DockNode,
+  moveDockPaneToEdge,
+  resizeDockGroup,
+  visibleDockTree,
+} from './dock-tree.ts';
 import type { PaneId } from './pane-visibility-store.ts';
 
 const MINS: Record<PaneId, DockExtent> = {
@@ -164,5 +173,81 @@ describe('dock seams', () => {
     expect(value.now).toBeLessThanOrEqual(value.max);
     expect(value.max).toBeLessThanOrEqual(100);
     expect(value.min).toBeGreaterThanOrEqual(0);
+  });
+});
+
+describe('a pane held at a length in pixels', () => {
+  function layoutIn(bounds: DockRect, isVisible: (pane: PaneId) => boolean = everyPane) {
+    return (tree: DockNode): DockLayout =>
+      layoutDock(visibleDockTree(tree, isVisible), bounds, GAP, minOf);
+  }
+  const wide = layoutIn(BOUNDS);
+  const narrow = layoutIn({ ...BOUNDS, width: 1000 });
+  const onLeft = moveDockPaneToEdge(DEFAULT_DOCK_TREE, 'agents', 'start', 0.3);
+
+  test('reads the side and width the pane takes on screen', () => {
+    expect(dockPaneLength(wide(onLeft), onLeft, 'agents')).toEqual({
+      edge: 'start',
+      lengthPx: wide(onLeft).panes.get('agents')?.width,
+    });
+    expect(dockPaneLength(EMPTY_DOCK_LAYOUT, onLeft, 'agents')).toBeNull();
+  });
+
+  test('a dock of another width shows the pane at the same width', () => {
+    const held = { edge: 'start' as const, lengthPx: 439 };
+    const fitted = withDockPaneLength(onLeft, 'agents', held, narrow);
+    expect(dockPaneLength(narrow(fitted), fitted, 'agents')).toEqual(held);
+    const back = withDockPaneLength(fitted, 'agents', held, wide);
+    expect(dockPaneLength(wide(back), back, 'agents')).toEqual(held);
+  });
+
+  test('moves the pane to the side it is held on', () => {
+    const held = { edge: 'start' as const, lengthPx: 400 };
+    const fitted = withDockPaneLength(DEFAULT_DOCK_TREE, 'agents', held, wide);
+    expect(dockPaneLength(wide(fitted), fitted, 'agents')).toEqual(held);
+  });
+
+  test('a pane held on the bottom edge keeps its height in docks of two sizes', () => {
+    const noTerminal = (pane: PaneId) => pane !== 'terminal';
+    const tall = layoutIn(BOUNDS, noTerminal);
+    const short = layoutIn({ ...BOUNDS, width: 1000, height: 600 }, noTerminal);
+    const atBottom = moveDockPaneToEdge(DEFAULT_DOCK_TREE, 'agents', 'bottom', 0.5);
+    const held = { edge: 'bottom' as const, lengthPx: 300 };
+
+    const inTall = withDockPaneLength(atBottom, 'agents', held, tall);
+    expect(tall(inTall).panes.get('agents')).toMatchObject({ width: 1200, height: 300 });
+    expect(dockPaneLength(tall(inTall), inTall, 'agents')).toEqual(held);
+
+    const inShort = withDockPaneLength(inTall, 'agents', held, short);
+    expect(short(inShort).panes.get('agents')).toMatchObject({ width: 1000, height: 300 });
+    expect(dockPaneLength(short(inShort), inShort, 'agents')).toEqual(held);
+  });
+
+  test('counts only the panes on screen', () => {
+    const agentsAndEditor = layoutIn(BOUNDS, (pane) => pane !== 'terminal');
+    const held = { edge: 'end' as const, lengthPx: 500 };
+    const fitted = withDockPaneLength(DEFAULT_DOCK_TREE, 'agents', held, agentsAndEditor);
+    expect(dockPaneLength(agentsAndEditor(fitted), fitted, 'agents')).toEqual(held);
+  });
+
+  test('a dock too small for the width leaves the other panes their minimum', () => {
+    const editorAndAgents = layoutIn({ ...BOUNDS, width: 800 }, (pane) => pane !== 'terminal');
+    const fitted = withDockPaneLength(
+      DEFAULT_DOCK_TREE,
+      'agents',
+      { edge: 'end', lengthPx: 700 },
+      editorAndAgents,
+    );
+    expect(dockPaneLength(editorAndAgents(fitted), fitted, 'agents')).toEqual({
+      edge: 'end',
+      lengthPx: 800 - GAP - MINS.editor.width,
+    });
+  });
+
+  test('leaves the tree alone while the pane is off screen', () => {
+    const agentsHidden = layoutIn(BOUNDS, (pane) => pane !== 'agents');
+    expect(
+      withDockPaneLength(onLeft, 'agents', { edge: 'start', lengthPx: 400 }, agentsHidden),
+    ).toBe(onLeft);
   });
 });

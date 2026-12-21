@@ -11,7 +11,7 @@ import { Checkbox } from '@/components/ui/base-checkbox';
 import { Label } from '@/components/ui/base-label';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/base-radio-group';
 import { Input } from '@/components/ui/input';
-import { getAgentThreadClient } from '@/lib/acp/thread-client';
+import { useAgentThreadClient } from '@/lib/acp/thread-client';
 import type { RenderedElicitation } from '@/lib/acp/thread-event-model';
 import { cn } from '@/lib/utils';
 
@@ -195,7 +195,7 @@ export function ElicitationPrompt({
   actionable: boolean;
 }): ReactNode {
   const { t } = useLingui();
-  const client = getAgentThreadClient();
+  const client = useAgentThreadClient();
   const id = useId();
   const [draft, setDraft] = useState<Draft>(() => initialDraft(item.fields));
   const pending = item.resolved === null;

@@ -23,6 +23,9 @@ msgstr " تعذّرت استعادة تحديدك."
 msgid " Your selection has been restored."
 msgstr " تمت استعادة تحديدك."
 
+msgid ", {brainName}"
+msgstr "، {brainName}"
+
 msgid ", {status}"
 msgstr "، {status}"
 

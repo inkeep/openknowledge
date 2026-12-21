@@ -18,6 +18,7 @@ export interface LocalBrainSwitch {
   readonly focus: 'stay' | 'heading' | 'files';
   readonly hash?: string;
   readonly keepsShownPage?: boolean;
+  readonly onAccepted?: () => void;
 }
 
 export function switchToLocalBrain(router: ShellRouter, target: LocalBrainSwitch): Promise<void> {
@@ -29,6 +30,7 @@ export function switchToLocalBrain(router: ShellRouter, target: LocalBrainSwitch
     focus: target.focus,
     keepsShownPage: target.keepsShownPage,
     ...(target.hash === undefined ? {} : { hash: target.hash }),
+    ...(target.onAccepted === undefined ? {} : { onAccepted: target.onAccepted }),
   });
 }
 

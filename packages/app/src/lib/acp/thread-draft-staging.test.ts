@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
+import { announceHeldChatsReleased, answerWhichChatsAreHeld } from '@/lib/acp/held-chats';
 import { getBrainScope, switchBrainScope } from '@/lib/brain-scope';
 import {
   flushStagedThreadDraft,
@@ -16,6 +17,7 @@ import {
 } from './thread-draft-staging';
 
 afterEach(() => {
+  answerWhichChatsAreHeld(() => false);
   resetStagedThreadDrafts();
 });
 
@@ -295,5 +297,24 @@ describe('asking a thread to send its draft', () => {
     subscribeThreadDraftSend('thread-1', () => sends.push('send'));
 
     expect(sends).toEqual([]);
+  });
+
+  test('a send waiting for a chat the window still holds fires there after a brain switch, until the window lets that chat go', () => {
+    const sends: string[] = [];
+    answerWhichChatsAreHeld((threadId) => threadId === 'held-thread');
+    requestThreadDraftSend('held-thread');
+    requestThreadDraftSend('released-thread');
+
+    switchBrainScope(getBrainScope());
+    subscribeThreadDraftSend('held-thread', () => sends.push('held'));
+
+    expect(sends).toEqual(['held']);
+
+    requestThreadDraftSend('released-thread');
+    answerWhichChatsAreHeld(() => false);
+    announceHeldChatsReleased((threadId) => threadId === 'released-thread');
+    subscribeThreadDraftSend('released-thread', () => sends.push('released'));
+
+    expect(sends).toEqual(['held']);
   });
 });

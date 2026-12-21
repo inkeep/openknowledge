@@ -1,3 +1,4 @@
 import { createContext } from 'react';
+import type { DocPathResolver } from './doc-path-links';
 
-export const DocPathResolverReadyContext = createContext(false);
+export const DocPathResolverContext = createContext<DocPathResolver | null>(null);

@@ -363,3 +363,40 @@ export function dockPaneDirection(tree: DockNode, pane: PaneId): DockDirection |
   }
   return null;
 }
+
+export interface DockPanePlacement {
+  readonly edge: DockEdge;
+  readonly share: number;
+}
+
+export function dockPaneEdgePlacement(tree: DockNode, pane: PaneId): DockPanePlacement | null {
+  if (isDockLeaf(tree)) return null;
+  const first = tree.items[0];
+  const last = tree.items.at(-1);
+  if (first !== undefined && isDockLeaf(first.node) && first.node.pane === pane)
+    return { edge: tree.direction === 'row' ? 'start' : 'top', share: first.size };
+  if (last !== undefined && isDockLeaf(last.node) && last.node.pane === pane)
+    return { edge: tree.direction === 'row' ? 'end' : 'bottom', share: last.size };
+  return null;
+}
+
+export function withDockPaneEdgePlacement(
+  tree: DockNode,
+  pane: PaneId,
+  placement: DockPanePlacement,
+): DockNode {
+  const current = dockPaneEdgePlacement(tree, pane);
+  if (isDockLeaf(tree) || current === null || current.edge !== placement.edge)
+    return moveDockPaneToEdge(tree, pane, placement.edge, placement.share);
+  const share = clampDockShare(placement.share);
+  if (share === current.share) return tree;
+  const placed = edgeLeads(placement.edge) ? 0 : tree.items.length - 1;
+  const scale = (1 - share) / (1 - current.share);
+  return {
+    direction: tree.direction,
+    items: tree.items.map((item, index) => ({
+      ...item,
+      size: index === placed ? share : item.size * scale,
+    })),
+  };
+}

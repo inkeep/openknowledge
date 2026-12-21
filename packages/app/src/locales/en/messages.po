@@ -23,6 +23,9 @@ msgstr " Your selection could not be restored."
 msgid " Your selection has been restored."
 msgstr " Your selection has been restored."
 
+msgid ", {brainName}"
+msgstr ", {brainName}"
+
 msgid ", {status}"
 msgstr ", {status}"
 

@@ -1,4 +1,4 @@
-import { BrainIdentitySchema, brainKey } from '@inkeep/openknowledge-core/names';
+import { BrainIdentitySchema, brainKey, homeKey } from '@inkeep/openknowledge-core/names';
 import { describe, expect, test } from 'vitest';
 import { cloudBrain, localBrain, workspace } from './landing/references.test-helper';
 import { createDockMemories, type DockShown, persistedDockKeyFor } from './terminal-dock-memory.ts';
@@ -13,13 +13,12 @@ describe('dock memory per window and what it shows', () => {
   test('a window remembers its dock for each brain apart', () => {
     const memories = createDockMemories();
 
-    memories.remember(1, BRAIN_A, { terminalVisible: true, agentPanelVisible: false });
+    memories.remember(1, BRAIN_A, { terminalVisible: true });
     memories.rememberOrder(1, BRAIN_A, 'terminal', { order: ['t1', 't2'], activeKey: 't2' });
 
     expect(memories.of(1, BRAIN_B)).toEqual({});
     expect(memories.of(1, BRAIN_A)).toEqual({
       terminalVisible: true,
-      agentPanelVisible: false,
       orders: { terminal: { order: ['t1', 't2'], activeKey: 't2' } },
     });
   });
@@ -27,13 +26,13 @@ describe('dock memory per window and what it shows', () => {
   test('a later write keeps what it does not change', () => {
     const memories = createDockMemories();
     memories.rememberOrder(1, BRAIN_A, 'terminal', { order: ['t1'], activeKey: 't1' });
-    memories.remember(1, BRAIN_A, { agentPanelVisible: true });
+    memories.remember(1, BRAIN_A, { terminalVisible: true });
 
     memories.rememberOrder(1, BRAIN_A, 'agents', { order: ['a1'], activeKey: null });
-    memories.remember(1, BRAIN_A, { agentPanelVisible: false });
+    memories.remember(1, BRAIN_A, { terminalVisible: false });
 
     expect(memories.of(1, BRAIN_A)).toEqual({
-      agentPanelVisible: false,
+      terminalVisible: false,
       orders: {
         terminal: { order: ['t1'], activeKey: 't1' },
         agents: { order: ['a1'], activeKey: null },
@@ -78,33 +77,75 @@ describe("what a window's dock is kept under", () => {
   test('each Home keeps its dock in memory apart from a brain and from a window showing nothing', () => {
     const memories = createDockMemories();
 
-    memories.remember(1, BRAIN_A, { agentPanelVisible: true });
-    memories.remember(1, { kind: 'nothing' }, { agentPanelVisible: true });
-    memories.remember(1, THIS_MAC_HOME, { agentPanelVisible: false });
+    memories.remember(1, BRAIN_A, { terminalVisible: true });
+    memories.remember(1, { kind: 'nothing' }, { terminalVisible: true });
+    memories.remember(1, THIS_MAC_HOME, { terminalVisible: false });
 
-    expect(memories.of(1, THIS_MAC_HOME)).toEqual({ agentPanelVisible: false });
-    expect(memories.of(1, BRAIN_A)).toEqual({ agentPanelVisible: true });
-    expect(memories.of(1, { kind: 'nothing' })).toEqual({ agentPanelVisible: true });
+    expect(memories.of(1, THIS_MAC_HOME)).toEqual({ terminalVisible: false });
+    expect(memories.of(1, BRAIN_A)).toEqual({ terminalVisible: true });
+    expect(memories.of(1, { kind: 'nothing' })).toEqual({ terminalVisible: true });
   });
 
-  test('This Mac Home and each workspace Home in one window keep their own panel level and chat order', () => {
+  test('This Mac Home and each workspace Home in one window keep their own terminal level and chat order', () => {
     const memories = createDockMemories();
 
-    memories.remember(1, THIS_MAC_HOME, { agentPanelVisible: true });
+    memories.remember(1, THIS_MAC_HOME, { terminalVisible: true });
     memories.rememberOrder(1, THIS_MAC_HOME, 'agents', {
       order: ['mac-chat'],
       activeKey: 'mac-chat',
     });
-    memories.remember(1, WORKSPACE_HOME, { agentPanelVisible: false });
-    memories.remember(1, BRAIN_A, { agentPanelVisible: false });
+    memories.remember(1, WORKSPACE_HOME, { terminalVisible: false });
+    memories.remember(1, BRAIN_A, { terminalVisible: false });
 
     expect(memories.of(1, THIS_MAC_HOME)).toEqual({
-      agentPanelVisible: true,
+      terminalVisible: true,
       orders: { agents: { order: ['mac-chat'], activeKey: 'mac-chat' } },
     });
-    expect(memories.of(1, WORKSPACE_HOME)).toEqual({ agentPanelVisible: false });
+    expect(memories.of(1, WORKSPACE_HOME)).toEqual({ terminalVisible: false });
     expect(memories.of(1, OTHER_WORKSPACE_HOME)).toEqual({});
     expect(memories.of(1, { kind: 'nothing' })).toEqual({});
+  });
+
+  test("a place the window holds while showing another is read back by the place's chat host", () => {
+    const memories = createDockMemories();
+    memories.rememberOrder(1, BRAIN_A, 'agents', { order: ['a-chat'], activeKey: 'a-chat' });
+    memories.rememberOrder(1, WORKSPACE_HOME, 'agents', { order: ['w-chat'], activeKey: null });
+    memories.rememberOrder(1, BRAIN_B, 'agents', { order: ['b-chat'], activeKey: 'b-chat' });
+
+    expect(memories.ofPlace(1, brainKey(localBrain(1))).orders?.agents).toEqual({
+      order: ['a-chat'],
+      activeKey: 'a-chat',
+    });
+    expect(memories.ofPlace(1, homeKey(workspace('ws_one'))).orders?.agents).toEqual({
+      order: ['w-chat'],
+      activeKey: null,
+    });
+    expect(memories.ofPlace(2, brainKey(localBrain(1)))).toEqual({});
+  });
+
+  test("a held place's own tab order replaces what its chat host reads back, leaving the window's other places alone", () => {
+    const memories = createDockMemories();
+    memories.remember(1, BRAIN_A, { terminalVisible: true });
+    memories.rememberOrder(1, BRAIN_A, 'agents', {
+      order: ['a-chat', 'a-archived'],
+      activeKey: 'a-archived',
+    });
+    memories.rememberOrder(1, BRAIN_B, 'agents', { order: ['b-chat'], activeKey: 'b-chat' });
+
+    memories.rememberPlaceOrder(1, brainKey(localBrain(1)), {
+      order: ['a-chat'],
+      activeKey: 'a-chat',
+    });
+
+    expect(memories.of(1, BRAIN_A)).toEqual({
+      terminalVisible: true,
+      orders: { agents: { order: ['a-chat'], activeKey: 'a-chat' } },
+    });
+    expect(memories.of(1, BRAIN_B).orders?.agents).toEqual({
+      order: ['b-chat'],
+      activeKey: 'b-chat',
+    });
+    expect(memories.ofPlace(2, brainKey(localBrain(1)))).toEqual({});
   });
 
   test('a Home keeps no durable dock', () => {

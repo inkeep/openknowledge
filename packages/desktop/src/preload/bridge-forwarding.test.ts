@@ -149,12 +149,7 @@ type BridgeProbe = ShellWindowMembers & {
     }): Promise<unknown>;
   };
   terminal: {
-    setDockState(state: {
-      surface: 'terminal';
-      order: string[];
-      activeKey: string | null;
-      terminalSnapshot: { tabs: []; activeOrdinal: null };
-    }): Promise<{ ok: true } | { ok: false; reason: string }>;
+    setDockState: OkDesktopBridge['terminal']['setDockState'];
     setLayout(write: {
       intent: 'choice' | 'seed';
       layout: { placement?: 'bottom' | 'right'; rightWidth?: number };
@@ -693,6 +688,49 @@ describe('preload terminal dock-state marshalling', () => {
       order: ['thread-a', 'thread-b'],
       activeKey: 'thread-b',
       split: { first: 'thread-a', second: 'thread-b' },
+    });
+  });
+
+  it("asks main for a held brain's dock state by that brain's chat host", async () => {
+    const bridge = await loadBridge();
+
+    await bridge.terminal.getDockState('local:brn_held');
+
+    expect(invokeMock.mock.calls.find((call) => call[0] === 'ok:terminal:dock-state')).toEqual([
+      'ok:terminal:dock-state',
+      'local:brn_held',
+    ]);
+  });
+
+  it("forwards a held brain's chat order with the brain it belongs to", async () => {
+    const bridge = await loadBridge();
+
+    await bridge.terminal.setDockState({
+      surface: 'agents',
+      order: ['thread-a'],
+      activeKey: 'thread-a',
+      host: 'local:brn_held',
+    });
+
+    expect(dispatchedPayload('ok:terminal:set-dock-state')).toEqual({
+      surface: 'agents',
+      order: ['thread-a'],
+      activeKey: 'thread-a',
+      host: 'local:brn_held',
+    });
+  });
+
+  it("forwards the window agent panel's side and width", async () => {
+    const bridge = await loadBridge();
+
+    await bridge.terminal.setDockState({
+      surface: 'agents-placement',
+      placement: { edge: 'start', lengthPx: 439 },
+    });
+
+    expect(dispatchedPayload('ok:terminal:set-dock-state')).toEqual({
+      surface: 'agents-placement',
+      placement: { edge: 'start', lengthPx: 439 },
     });
   });
 

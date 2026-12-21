@@ -23,6 +23,9 @@ msgstr " আপনার নির্বাচন পুনরুদ্ধার
 msgid " Your selection has been restored."
 msgstr " আপনার নির্বাচন পুনরুদ্ধার করা হয়েছে।"
 
+msgid ", {brainName}"
+msgstr ", {brainName}"
+
 msgid ", {status}"
 msgstr ", {status}"
 

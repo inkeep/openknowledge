@@ -16,12 +16,13 @@ import { useLingui } from '@lingui/react/macro';
 import { useEffect, useEffectEvent, useSyncExternalStore } from 'react';
 import type { ChatLaunchRequest, ChatLaunchResult } from '@/lib/acp/chat-launch';
 import { clickStamp } from '@/lib/acp/chat-open-timing';
+import { isChatHeldAcrossBrains, onHeldChatsReleased } from '@/lib/acp/held-chats';
 import { type RestageFailure, restageAttachments } from '@/lib/acp/restage-attachments';
 import { attachmentPathLines, attachmentSourceRoot } from '@/lib/acp/thread-attachment-paths';
 import type { AgentThreadClient } from '@/lib/acp/thread-client';
 import { threadInstallFailureCopy } from '@/lib/acp/thread-install-failure-copy';
 import { threadRefusalCopy } from '@/lib/acp/thread-refusal-copy';
-import { getBrainScopeSignal, registerBrainScopeReset } from '@/lib/brain-scope';
+import { registerBrainScopeReset } from '@/lib/brain-scope';
 
 export type FirstMessage = LaunchFirstMessage;
 
@@ -67,10 +68,18 @@ function subscribe(listener: () => void): () => void {
   return () => listeners.delete(listener);
 }
 
-registerBrainScopeReset(() => {
-  held.clear();
-  notify();
-});
+function letGoOf(released: (threadId: string) => boolean): void {
+  let dropped = false;
+  for (const threadId of held.keys()) {
+    if (!released(threadId)) continue;
+    held.delete(threadId);
+    dropped = true;
+  }
+  if (dropped) notify();
+}
+
+registerBrainScopeReset(() => letGoOf((threadId) => !isChatHeldAcrossBrains(threadId)));
+onHeldChatsReleased(letGoOf);
 
 function promptOnlyFromApp(message: FirstMessage): boolean {
   return message.shownAs === undefined && message.content.startsWith(OK_THREAD_SURFACE_PREAMBLE);
@@ -441,7 +450,7 @@ export function useFirstMessageView(
 
 type FirstMessageClient = Pick<
   AgentThreadClient,
-  'promptAndConfirm' | 'getRosterCount' | 'refreshThreads'
+  'promptAndConfirm' | 'getRosterCount' | 'refreshThreads' | 'attachmentChannel'
 >;
 
 export function sendHeldFirstMessage(
@@ -528,11 +537,10 @@ export function sendHeldFirstMessageInNewChat(
   const message = claimFirstMessageSend(threadId, attemptFrom);
   if (message === null) return;
   const clickedAt = clickStamp();
-  const scope = getBrainScopeSignal();
-  const bridge = window.okDesktop?.chatAttachments;
+  const bridge = client.attachmentChannel();
   const separator = window.okDesktop?.platform === 'win32' ? '\\' : '/';
   const release = (draftId: string): Promise<unknown> =>
-    scope.aborted || bridge === undefined
+    bridge === undefined
       ? Promise.resolve()
       : bridge.dispatch({ kind: 'discard', draftId }).catch(() => null);
   void restageAttachments(message.attachments, info.attachmentDraftId, bridge, separator).then(
@@ -544,7 +552,7 @@ export function sendHeldFirstMessageInNewChat(
         });
         return;
       }
-      const stillWanted = () => !scope.aborted && sendOwner(threadId) !== undefined;
+      const stillWanted = () => sendOwner(threadId) !== undefined;
       if (!stillWanted()) {
         if (prepared.kind === 'restaged') await release(prepared.attachmentDraftId);
         return;
@@ -560,6 +568,7 @@ export function sendHeldFirstMessageInNewChat(
         ...(prepared.kind === 'restaged' ? { attachmentDraftId: prepared.attachmentDraftId } : {}),
         stillWanted,
         toastOnFailure: false,
+        outlivesBrainSwitch: true,
       });
       if (launched.kind !== 'started' && prepared.kind === 'restaged')
         await release(prepared.attachmentDraftId);

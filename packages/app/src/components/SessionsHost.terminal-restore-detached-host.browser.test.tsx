@@ -114,17 +114,22 @@ vi.doMock('@/lib/acp/thread-client', () => ({
   useAgentThreadListStatus: () => 'loaded',
   useInitialRosterThreadIds: () => null,
   useAgentChatHost: () => null,
+  useHeldChatHost: () => undefined,
   useAgentThreadConnection: () => 'open',
   useAgentThreadScope: () => null,
   useAgentThreadUnread: () => false,
   useAgentThreadStoppedWaiting: () => false,
-  getAgentThreadClient: () => ({
-    closeThread: vi.fn(),
-    renameThread: vi.fn(),
-    openArchivedThread: vi.fn(),
-    deleteThread: vi.fn(),
-    markThreadViewed: vi.fn(),
-  }),
+  ...(() => {
+    const client = {
+      closeThread: vi.fn(),
+      renameThread: vi.fn(),
+      openArchivedThread: vi.fn(),
+      deleteThread: vi.fn(),
+      markThreadViewed: vi.fn(),
+      displayAside: () => {},
+    };
+    return { getAgentThreadClient: () => client, useAgentThreadClient: () => client };
+  })(),
   ThreadChannelUnavailableError: class ThreadChannelUnavailableError extends Error {},
 }));
 vi.doMock('@/lib/acp/registered-agents', () => ({

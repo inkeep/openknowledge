@@ -27,6 +27,7 @@ export const SPEC_PLATFORM_GATES = {
   'chat-attachments.e2e.ts': ['!PLATFORM_SUPPORTED'],
   'composer-settings-label.e2e.ts': ['!PLATFORM_SUPPORTED'],
   'agent-commands-per-brain.e2e.ts': ['!PLATFORM_SUPPORTED'],
+  'agent-panel-across-brains.e2e.ts': ['!PLATFORM_SUPPORTED'],
   'agent-patch-divergence-probe.e2e.ts': ['!PLATFORM_SUPPORTED'],
   'background-throttle.e2e.ts': ['!PLATFORM_SUPPORTED'],
   'cloud-duplicate-desktop.e2e.ts': [],

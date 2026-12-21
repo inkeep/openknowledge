@@ -67,6 +67,7 @@ import {
   type OkAgentHostEndpoint,
   type OkServerRestartOutcome,
   type OkTerminalDockStateWriteResult,
+  parseAgentsPlacement,
   type SlidevPluginStatus,
 } from '@inkeep/openknowledge-core/desktop-bridge';
 import { type DocumentPath, DocumentPathSchema } from '@inkeep/openknowledge-core/document-path';
@@ -75,7 +76,9 @@ import {
   type BrainIdentity,
   type BrainRef,
   brainKey,
+  homeKey,
   identityOf,
+  type PlaceKey,
   parseCloudServer,
   placeKey,
 } from '@inkeep/openknowledge-core/names';
@@ -192,6 +195,12 @@ import {
   EditorActiveTargetRegistry,
 } from './active-target-registry.ts';
 import { createAgentCliSessions } from './agent-cli-sessions.ts';
+import { createAgentPanelHeldPlaces } from './agent-panel-held-places.ts';
+import {
+  agentPanelDockState,
+  createAgentPanelWindowMemory,
+  parseAgentPanelTabs,
+} from './agent-panel-window-memory.ts';
 import {
   createAgentIntegrationsApplyDelegate,
   type GlobalWriterSurface,
@@ -219,6 +228,7 @@ import {
   cloudAgentWindowBrain,
   followOpenBrainTrust,
   openCloudAgentBrain,
+  registrationBrain,
   type ShownBrain,
   shownAgentBrain,
   terminalAgentWindowBrain,
@@ -425,8 +435,11 @@ import {
   createDesktopNotifications,
   type DesktopNotifications,
   type DesktopNotificationTarget,
+  dispatchHeldChatNotification,
   dispatchShellWindowNotification,
+  type HeldChatNotificationSource,
   landingTargetOf,
+  notificationRequestHost,
   type ShellNotificationSource,
 } from './desktop-notifications.ts';
 import { createDesktopPersonalSettings } from './desktop-personal-settings.ts';
@@ -479,6 +492,12 @@ import {
   mainEndpointFetch,
 } from './endpoint-client/main-endpoint-client.ts';
 import { showErrorDialog } from './error-dialog.ts';
+import {
+  chatOfLink,
+  type HeldChatRouting,
+  openChatLinkWhereHeld,
+  openHeldChat,
+} from './held-chat-route.ts';
 import { agentConnectionsAvailability, isSupportedInstallShape } from './install-shape.ts';
 import {
   formatInstanceAppName,
@@ -663,7 +682,6 @@ import {
   commitTerminalShutdownState,
   parseTerminalLayoutWrite,
   rememberAgentsOrder,
-  resolveRestoredAgentPanelVisible,
   resolveRestoredAgentsOrder,
   shutdownStateByStateKey,
 } from './terminal-dock-persistence.ts';
@@ -723,7 +741,7 @@ import {
   type UpdateStateHandlerDeps,
 } from './update-state-handlers.ts';
 import { reclaimPendingUpdateCache } from './updater-cache.ts';
-import { registerProtocolHandler } from './url-scheme.ts';
+import { type AppLink, registerProtocolHandler } from './url-scheme.ts';
 import { migrateLegacyUserDataDir } from './userdata-migration.ts';
 import { buildUtilityForkEnv } from './utility-fork-env.ts';
 import { buildViewMenuStateDeps, EditorViewMenuStateRegistry } from './view-menu-state.ts';
@@ -1186,6 +1204,56 @@ const cloudSlides = new CloudSlidesCoordinator({
     }),
 });
 const dockMemories = createDockMemories();
+const agentPanelWindows = createAgentPanelWindowMemory();
+
+interface HeldAgentPlace {
+  readonly resolved: AgentWindowBrain;
+  readonly notification: ShellNotificationSource | null;
+  readonly brainId: string | null;
+  readonly homePlace?: PlaceKey;
+}
+
+const agentPanelHeldPlaces = createAgentPanelHeldPlaces<HeldAgentPlace>();
+
+function shownChatHostOf(win: BrowserWindow | null): string | null {
+  const brainWindow = brainWindowOf(win);
+  if (brainWindow === undefined) return null;
+  const shown = brainShownIn(brainWindow);
+  if (shown !== null) return brainKey(shown.brain);
+  const view = shellWindowMain?.states.window(brainWindow.id)?.view;
+  return view?.kind === 'home' ? homeKey(view.place) : null;
+}
+
+const heldChatRouting: HeldChatRouting = {
+  holdersOf: (threadId) => agentPanelHeldPlaces.holdersOf(threadId),
+  holds: (windowId, host) => agentPanelHeldPlaces.held(windowId, host) !== null,
+  shownHost: (windowId) => shownChatHostOf(BrowserWindow.fromId(windowId)),
+  bringToFront: (windowId) => {
+    const win = BrowserWindow.fromId(windowId);
+    if (win !== null) bringBrowserWindowToFront(win);
+  },
+  openChat: (windowId, chat) => {
+    const win = BrowserWindow.fromId(windowId);
+    if (win !== null && !win.isDestroyed())
+      sendToRenderer(win.webContents, 'ok:agents:open-held-chat', chat);
+  },
+};
+
+function routeAppLink(link: AppLink, route: (link: AppLink) => void): void {
+  const threadId = chatOfLink(link);
+  if (threadId !== null && openChatLinkWhereHeld(heldChatRouting, threadId)) return;
+  route(link);
+}
+
+function heldNotificationSourceFor(
+  sender: WebContents,
+  host: string,
+): HeldChatNotificationSource | null {
+  const win = BrowserWindow.fromWebContents(sender);
+  const held = win === null ? null : agentPanelHeldPlaces.held(win.id, host);
+  if (win === null || held === null || held.notification === null) return null;
+  return { windowId: win.id, host, source: held.notification };
+}
 
 function terminalStateKey(win: BrowserWindow): string | null {
   return persistedDockKeyFor(dockShownOf(win));
@@ -1197,6 +1265,13 @@ function persistTerminalDockForWindow(
 ): OkTerminalDockStateWriteResult {
   const stateKey = terminalStateKey(win);
   if (stateKey === null) return { ok: true };
+  return persistTerminalDockForKey(stateKey, update);
+}
+
+function persistTerminalDockForKey(
+  stateKey: string,
+  update: Partial<PersistedTerminalDockState>,
+): OkTerminalDockStateWriteResult {
   const committed = commitTerminalDockState({
     current: appState,
     stateKey,
@@ -1705,6 +1780,8 @@ function prepareEditorWindow(
   if (terminalReaper)
     wireWindowTerminalReap(win, terminalReaper, (windowId) => {
       dockMemories.forgetWindow(windowId);
+      agentPanelWindows.forgetWindow(windowId);
+      agentPanelHeldPlaces.forgetWindow(windowId);
     });
 }
 
@@ -1792,6 +1869,8 @@ function openMainWindow(
       if (terminalReaper)
         wireWindowTerminalReap(win, terminalReaper, (windowId) => {
           dockMemories.forgetWindow(windowId);
+          agentPanelWindows.forgetWindow(windowId);
+          agentPanelHeldPlaces.forgetWindow(windowId);
         });
     },
   }).id;
@@ -2605,6 +2684,8 @@ function openDesktopNotificationTarget(target: DesktopNotificationTarget): void 
     });
     return;
   }
+  if (target.kind === 'held-chat' && openHeldChat(heldChatRouting, target.windowId, target.chat))
+    return;
   const landed = landingTargetOf(target);
   if (landed !== null) landing?.land(landed);
 }
@@ -4205,19 +4286,23 @@ async function registerIpcHandlers() {
   registerChatAttachmentIpc({
     ipc: ipcMain,
     attachments: chatAttachments,
-    brainForSender: (event) => {
+    placeOfSender: (event) => {
       if (!senderIsMainFrame(event)) return null;
       const win = BrowserWindow.fromWebContents(event.sender);
       const brainWindow = brainWindowOf(win);
-      if (brainWindow !== undefined)
-        return brainWindowAgentOwner(
+      if (win !== null && brainWindow !== undefined) {
+        const shown = brainWindowAgentOwner(
           brainShownIn(brainWindow),
           shellWindowMain?.states.window(brainWindow.id)?.view,
         );
+        return shown === null
+          ? null
+          : { shown, holds: (host) => agentPanelHeldPlaces.held(win.id, host) !== null };
+      }
       const ctx =
         win && wm ? wm.getContextForBrowserWindow(win as unknown as BrowserWindowLike) : undefined;
       if (ctx === undefined) return null;
-      return `local:${ctx.projectPath}`;
+      return { shown: `local:${ctx.projectPath}`, holds: () => false };
     },
   });
 
@@ -4766,7 +4851,7 @@ async function registerIpcHandlers() {
 
   handle('ok:terminal:windows-shells', () => listWindowsTerminalShellsOnThisComputer());
 
-  handle('ok:terminal:dock-state', async (event) => {
+  handle('ok:terminal:dock-state', async (event, host) => {
     const win = BrowserWindow.fromWebContents(event.sender);
     if (!win)
       return {
@@ -4774,15 +4859,21 @@ async function registerIpcHandlers() {
         agentPanelVisible: false,
         ...appState.terminalLayout,
       };
+    if (host !== undefined) {
+      const held = agentPanelHeldPlaces.held(win.id, host) !== null;
+      return {
+        terminalVisible: false,
+        agentPanelVisible: false,
+        agents: held ? dockMemories.ofPlace(win.id, host).orders?.agents : undefined,
+        ...appState.terminalLayout,
+      };
+    }
     const stateKey = terminalStateKey(win);
     const persisted = stateKey === null ? null : getTerminalDockState(appState, stateKey);
     const memory = dockMemories.of(win.id, dockShownOf(win));
     return {
       terminalVisible: memory.terminalVisible ?? persisted?.terminalVisible ?? false,
-      agentPanelVisible: resolveRestoredAgentPanelVisible({
-        inMemory: memory.agentPanelVisible,
-        persisted,
-      }),
+      ...agentPanelDockState({ record: agentPanelWindows.of(win.id), persisted }),
       terminal: memory.orders?.terminal,
       terminalSnapshot: memory.terminalSnapshot ?? persisted?.terminalSnapshot,
       agents: resolveRestoredAgentsOrder({ inMemory: memory.orders?.agents, persisted }),
@@ -4808,7 +4899,12 @@ async function registerIpcHandlers() {
 
   handle('ok:terminal:set-dock-state', async (event, req) => {
     const surface = Reflect.get(req, 'surface');
-    if (surface !== 'terminal' && surface !== 'agents') {
+    if (
+      surface !== 'terminal' &&
+      surface !== 'agents' &&
+      surface !== 'agents-placement' &&
+      surface !== 'agents-tabs'
+    ) {
       logIpcError({
         event: 'ipc.error',
         channel: 'ok:terminal:set-dock-state',
@@ -4827,6 +4923,35 @@ async function registerIpcHandlers() {
       });
       return { ok: false, reason: 'no-window-context' } as const;
     }
+    if (surface === 'agents-placement') {
+      const placement = parseAgentsPlacement(Reflect.get(req, 'placement'));
+      if (placement === undefined) {
+        logIpcError({
+          event: 'ipc.error',
+          channel: 'ok:terminal:set-dock-state',
+          reason: 'invalid-request',
+          handler: 'setTerminalDockState',
+        });
+        return { ok: false, reason: 'invalid-request' } as const;
+      }
+      agentPanelWindows.rememberPlacement(win.id, placement);
+      return { ok: true } as const;
+    }
+    if (surface === 'agents-tabs') {
+      const tabs = parseAgentPanelTabs(Reflect.get(req, 'tabs'));
+      if (tabs === undefined) {
+        logIpcError({
+          event: 'ipc.error',
+          channel: 'ok:terminal:set-dock-state',
+          reason: 'invalid-request',
+          handler: 'setTerminalDockState',
+        });
+        return { ok: false, reason: 'invalid-request' } as const;
+      }
+      agentPanelWindows.rememberTabs(win.id, tabs);
+      agentPanelHeldPlaces.hold(win.id, tabs.held, tabs.chats);
+      return { ok: true } as const;
+    }
     const order = Reflect.get(req, 'order');
     const activeKey = Reflect.get(req, 'activeKey');
     if (!Array.isArray(order) || (typeof activeKey !== 'string' && activeKey !== null)) {
@@ -4842,6 +4967,27 @@ async function registerIpcHandlers() {
     const dockShown = dockShownOf(win);
     const shown = persistedDockKeyFor(dockShown);
     if (surface === 'agents') {
+      const host = Reflect.get(req, 'host');
+      if (host !== undefined) {
+        const held = typeof host === 'string' ? agentPanelHeldPlaces.held(win.id, host) : null;
+        if (typeof host !== 'string' || held === null) {
+          logIpcError({
+            event: 'ipc.error',
+            channel: 'ok:terminal:set-dock-state',
+            reason: 'invalid-request',
+            handler: 'setTerminalDockState',
+          });
+          return { ok: false, reason: 'invalid-request' } as const;
+        }
+        return rememberAgentsOrder(
+          { order: validOrder, activeKey, split: Reflect.get(req, 'split') },
+          {
+            remember: (agentsOrder) => dockMemories.rememberPlaceOrder(win.id, host, agentsOrder),
+            persist: (update) =>
+              held.brainId === null ? { ok: true } : persistTerminalDockForKey(host, update),
+          },
+        );
+      }
       return rememberAgentsOrder(
         { order: validOrder, activeKey, split: Reflect.get(req, 'split') },
         {
@@ -5150,7 +5296,7 @@ async function registerIpcHandlers() {
         rememberTerminalVisible: (windowId, visible) =>
           dockMemories.remember(windowId, dockShown, { terminalVisible: visible }),
         rememberAgentPanelVisible: (windowId, visible) =>
-          dockMemories.remember(windowId, dockShown, { agentPanelVisible: visible }),
+          agentPanelWindows.rememberLevel(windowId, visible),
         persist: (update) =>
           win === null
             ? { ok: false, reason: 'no-window-context' }
@@ -5269,13 +5415,26 @@ async function registerIpcHandlers() {
       case 'spelling-languages-query':
         return querySpellingLanguages(appSession(), app.getLocale());
       case 'notification-show':
-      case 'notification-withdraw':
+      case 'notification-withdraw': {
+        const host = notificationRequestHost(request);
+        if (
+          host !== undefined &&
+          host !== shownChatHostOf(BrowserWindow.fromWebContents(event.sender))
+        ) {
+          dispatchHeldChatNotification(
+            ensureDesktopNotifications(),
+            heldNotificationSourceFor(event.sender, host),
+            request,
+          );
+          return undefined;
+        }
         dispatchShellWindowNotification(
           ensureDesktopNotifications(),
           shellNotificationSourceFor(event.sender),
           request,
         );
         return undefined;
+      }
       default: {
         const _exhaustive: never = request;
         return _exhaustive;
@@ -5711,7 +5870,10 @@ async function agentBrainForWindow(win: BrowserWindow | null): Promise<AgentBrai
   return resolved === null ? null : agentBrainOf(resolved);
 }
 
-async function agentsEndpointFor(event: IpcMainInvokeEvent): Promise<OkAgentHostAnswer> {
+async function agentsEndpointFor(
+  event: IpcMainInvokeEvent,
+  host?: string,
+): Promise<OkAgentHostAnswer> {
   const win = BrowserWindow.fromWebContents(event.sender);
   const brainWindow = brainWindowOf(win);
   const shown = brainWindow === undefined ? null : brainShownIn(brainWindow);
@@ -5719,10 +5881,23 @@ async function agentsEndpointFor(event: IpcMainInvokeEvent): Promise<OkAgentHost
     brainWindow === undefined || shown !== null
       ? undefined
       : shellWindowMain?.states.window(brainWindow.id)?.view;
-  return {
+  const shownHost = shownChatHostOf(win);
+  if (host !== undefined && host !== shownHost) return heldAgentsEndpoint(win, host);
+  const place = {
     brainId: shown?.brain.brainId ?? null,
     ...(view?.kind === 'home' ? { homePlace: placeKey(view.place) } : {}),
-    endpoint: await agentHostEndpointFor(win),
+  };
+  if (brainWindow !== undefined) agentHost.warm();
+  const resolved = await agentWindowBrain(win);
+  if (win !== null && brainWindow !== undefined && resolved !== null && shownHost !== null)
+    agentPanelHeldPlaces.shown(win.id, shownHost, {
+      resolved,
+      notification: shellNotificationSourceFor(event.sender),
+      ...place,
+    });
+  return {
+    ...place,
+    endpoint: resolved === null ? null : await agentHostEndpointOf(resolved, 'shown'),
   };
 }
 
@@ -5749,18 +5924,31 @@ async function refreshOpenAgentBrain(brain: BrainRef): Promise<void> {
   }
 }
 
-async function agentHostEndpointFor(
-  win: BrowserWindow | null,
-): Promise<OkAgentHostEndpoint | null> {
-  const brainWindow = brainWindowOf(win);
-  if (brainWindow !== undefined) agentHost.warm();
-  const resolved = await agentWindowBrain(win);
-  if (resolved === null) return null;
+function agentHostEndpointOf(
+  resolved: AgentWindowBrain,
+  reachedAs: 'shown' | 'held',
+): Promise<OkAgentHostEndpoint> {
   const brain = agentHostBrainOf(resolved);
   if (resolved.identity.kind !== 'cloud' || resolved.cloudOrigin === undefined)
     return agentHost.endpointFor(brain);
   const url = cloudBrainBaseUrl(resolved.cloudOrigin, resolved.identity.projectId);
-  return agentHost.endpointFor(brain, () => agentBrainForOpenCloudWindow(url));
+  return agentHost.endpointFor(
+    brain,
+    registrationBrain(brain, () => agentBrainForOpenCloudWindow(url), reachedAs),
+  );
+}
+
+async function heldAgentsEndpoint(
+  win: BrowserWindow | null,
+  host: string,
+): Promise<OkAgentHostAnswer> {
+  const held = win === null ? null : agentPanelHeldPlaces.held(win.id, host);
+  if (held === null) return { brainId: null, endpoint: null };
+  return {
+    brainId: held.brainId,
+    ...(held.homePlace === undefined ? {} : { homePlace: held.homePlace }),
+    endpoint: await agentHostEndpointOf(held.resolved, 'held'),
+  };
 }
 
 function agentHostBrainOf(resolved: AgentWindowBrain): AgentBrain {
@@ -6464,7 +6652,7 @@ function bootPrimaryInstance(): void {
       removeAsDefaultProtocolClient: (scheme) => app.removeAsDefaultProtocolClient(scheme),
     },
     registerDevProtocol: process.env.OK_DEV_PROTOCOL === '1',
-    routeLink: (link) => landing?.routeLink(link),
+    routeLink: (link) => routeAppLink(link, (routed) => landing?.routeLink(routed)),
     confirmLinkDestination: (link, location) => {
       const answer = askAboutLinkDestination(link, location);
       landing?.awaitLinkAnswer(answer);
@@ -6881,6 +7069,7 @@ function bootPrimaryInstance(): void {
     desktopProcessObservability?.stop();
     desktopProcessObservability = null;
     dockMemories.clear();
+    agentPanelWindows.clear();
     openFolderRequests.dispose();
     landing?.dispose();
     accountRead?.dispose();

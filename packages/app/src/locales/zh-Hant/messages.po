@@ -23,6 +23,9 @@ msgstr " 無法還原你的選取內容。"
 msgid " Your selection has been restored."
 msgstr " 已還原你的選取內容。"
 
+msgid ", {brainName}"
+msgstr "，{brainName}"
+
 msgid ", {status}"
 msgstr "，{status}"
 

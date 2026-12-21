@@ -40,6 +40,11 @@ import { PANE_LABEL } from '@/components/pane-icons';
 import { TerminalPaneMount } from '@/components/TerminalPaneMount';
 import { useDismissOnCloseRequest } from '@/components/ui/dismiss-on-close-request';
 import { PANE_CARD_GAP_PX } from '@/components/ui/pane-card';
+import {
+  AgentsPanelPlaceholder,
+  AgentsPanelSlot,
+  useWindowAgentPanelState,
+} from '@/components/window-agent-panel';
 import { useInstalledClis } from '@/hooks/use-installed-clis';
 import { useNarrowViewport } from '@/hooks/use-narrow-viewport';
 import { useTrailingOverflow } from '@/hooks/use-trailing-overflow';
@@ -47,6 +52,7 @@ import { desktopHostsAgents } from '@/lib/acp/agent-host';
 import { AGENT_SETUP_SHORTCUT, isAgentSetupShortcut } from '@/lib/acp/agent-setup';
 import { appliedWindowView, subscribeAppliedWindowView } from '@/lib/applied-window-report';
 import { dockTerminalPlacement } from '@/lib/dock-arrangement-store';
+import type { DockPaneLength } from '@/lib/dock-layout';
 import { dockPaneMinExtent } from '@/lib/dock-layout';
 import { DEFAULT_DOCK_TREE, type DockNode } from '@/lib/dock-tree';
 import { matchesRendererShortcut } from '@/lib/keyboard-shortcuts';
@@ -59,6 +65,7 @@ import {
   makeRestoreVisibilityGate,
   noteRestoreVisibilityLevel,
   resetRestoreVisibilityGate,
+  restoreVisibilityLevelUnestablished,
 } from '@/lib/restore-visibility-gate';
 import { TerminalHostLeavingContext } from '@/lib/terminal-host-leaving';
 import { recordTerminalOpened } from '@/lib/terminal-telemetry';
@@ -218,7 +225,9 @@ function HomeAgentsDock({
       (bar.clientWidth - (header?.centre.offsetWidth ?? 0)) / 2 -
       Number.parseFloat(getComputedStyle(trailing).marginInlineEnd),
   });
-  const [visible, setVisible] = useState(false);
+  const windowPanel = useWindowAgentPanelState();
+  const [windowLevelAtMount] = useState(() => windowPanel?.level ?? null);
+  const [visible, setVisible] = useState(windowLevelAtMount ?? false);
   const visibleChosenSinceMountRef = useRef(false);
   function chooseVisible(next: SetStateAction<boolean>) {
     visibleChosenSinceMountRef.current = true;
@@ -230,9 +239,12 @@ function HomeAgentsDock({
   const homeShown = useSyncExternalStore(subscribeAppliedWindowView, () => mainShowsHome(home));
   const [homeShownOnce, setHomeShownOnce] = useState(homeShown);
   if (homeShown && !homeShownOnce) setHomeShownOnce(true);
-  const sessionsHostReadsHome = !readsDockState || homeShownOnce || readSettled;
-  const restoreGateRef = useRef(makeRestoreVisibilityGate(false));
+  const restoreGateRef = useRef(makeRestoreVisibilityGate(windowLevelAtMount ?? false));
   const [tree, setTree] = useState<DockNode>(DEFAULT_DOCK_TREE);
+  const landWindowPlacement = useEffectEvent((placement: DockPaneLength | undefined) => {
+    if (windowPanel === null || windowPanel.placement !== null || placement === undefined) return;
+    windowPanel.setPlacement(placement);
+  });
   const [container, setContainer] = useState<HTMLElement | null>(null);
   const terminalAvailable = useTerminalAvailable(bridge);
   const [terminalVisible, setTerminalVisible] = useState(false);
@@ -333,7 +345,7 @@ function HomeAgentsDock({
     const restoreDeadline = window.setTimeout(() => {
       abandoned = true;
       stopWaiting();
-      armRestoreVisibilityGate(restoreGateRef);
+      if (windowLevelAtMount === null) armRestoreVisibilityGate(restoreGateRef);
       armRestoreVisibilityGate(terminalRestoreGateRef);
       console.warn(
         `[dock] Home dock-state restore exceeded its ${RESTORE_SETTLE_TIMEOUT_MS}ms bound; the agents panel and terminal start closed, a read that still lands reveals nothing, and each unrestored level is withheld from the view menu and the dock record until it changes`,
@@ -345,7 +357,9 @@ function HomeAgentsDock({
         .getDockState()
         .then((state) => {
           if (cancelled || abandoned) return;
-          if (!visibleChosenSinceMountRef.current) setVisible(state.agentPanelVisible);
+          if (windowLevelAtMount === null && !visibleChosenSinceMountRef.current)
+            setVisible(state.agentPanelVisible);
+          landWindowPlacement(state.agentsPlacement);
           if (!state.terminalVisible || terminalVisibleChosenSinceMountRef.current) return;
           terminalRestoreRevealRef.current = true;
           setTerminalRestoreRevealNonce((nonce) => nonce + 1);
@@ -354,7 +368,7 @@ function HomeAgentsDock({
         .catch((err) => {
           if (cancelled) return;
           if (!abandoned) {
-            armRestoreVisibilityGate(restoreGateRef);
+            if (windowLevelAtMount === null) armRestoreVisibilityGate(restoreGateRef);
             armRestoreVisibilityGate(terminalRestoreGateRef);
           }
           console.error(
@@ -375,7 +389,18 @@ function HomeAgentsDock({
       resetRestoreVisibilityGate(restoreGateRef);
       resetRestoreVisibilityGate(terminalRestoreGateRef);
     };
-  }, [bridge, readsDockState, home]);
+  }, [bridge, readsDockState, home, windowLevelAtMount]);
+  const setWindowLevel = windowPanel?.setLevel;
+  useEffect(() => {
+    noteRestoreVisibilityLevel(restoreGateRef, visible);
+    if (setWindowLevel === undefined) return;
+    if (
+      !visibleChosenSinceMountRef.current &&
+      (!restoreSettled || !homeShown || restoreVisibilityLevelUnestablished(restoreGateRef))
+    )
+      return;
+    setWindowLevel(visible);
+  }, [setWindowLevel, restoreSettled, homeShown, visible]);
   useEffect(() => {
     noteRestoreVisibilityLevel(restoreGateRef, visible);
     if (!restoreSettled || !homeShown) return;
@@ -434,25 +459,33 @@ function HomeAgentsDock({
         minExtent={dockPaneMinExtent}
         paneLabel={(pane) => t(PANE_LABEL[pane])}
         onTreeChange={setTree}
+        heldPane={
+          windowPanel === null
+            ? undefined
+            : {
+                pane: 'agents',
+                arrangement: null,
+                length: windowPanel.placement,
+                onLengthChange: restoreSettled && homeShown ? windowPanel.setPlacement : undefined,
+              }
+        }
       />
-      {sessionsHostReadsHome && (
-        <Suspense fallback={null}>
-          <LazySessionsHost
-            surface="agents-panel"
-            bridge={bridge}
-            terminalCapable={terminalAvailable}
-            visible={visible}
-            onVisibleChange={chooseVisible}
-            agentsVisibilityRestoreSettled={restoreSettled}
-            dockOrderRestoreHold={!homeShownOnce}
-            chatLaunches={chatLaunches}
-            installedClis={installedClis}
-            container={container}
-            isShowing={visible}
-            onPreferredSessionHostReady={drainPendingPreferredSessions}
-            onRequestEditorFocus={focusPage}
-          />
-        </Suspense>
+      {homeShownOnce ? (
+        <AgentsPanelSlot
+          bridge={bridge}
+          terminalCapable={terminalAvailable}
+          visible={visible}
+          onVisibleChange={chooseVisible}
+          agentsVisibilityRestoreSettled={restoreSettled}
+          chatLaunches={chatLaunches}
+          installedClis={installedClis}
+          container={container}
+          isShowing={visible}
+          onPreferredSessionHostReady={drainPendingPreferredSessions}
+          onRequestEditorFocus={focusPage}
+        />
+      ) : (
+        <AgentsPanelPlaceholder />
       )}
       {terminalAvailable && homeShownOnce && (
         <TerminalHostLeavingContext value={terminalHostLeaving}>

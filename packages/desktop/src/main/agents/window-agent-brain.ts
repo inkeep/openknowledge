@@ -1,5 +1,6 @@
 import { type BrainIdentity, type BrainRef, identityOf } from '@inkeep/openknowledge-core/names';
 import type { WindowView } from '@inkeep/openknowledge-core/shell-bridge';
+import type { AgentBrain } from '../../shared/agent-host.ts';
 import type { SignedInAccount } from '../endpoint-client/account-read.ts';
 import type { createMainPersonalSettings } from '../personal-settings.ts';
 import { cloudBrainOfUrl } from '../url-scheme.ts';
@@ -71,4 +72,12 @@ export function openCloudAgentBrain(
     if (resolved) return resolved;
   }
   return null;
+}
+
+export function registrationBrain(
+  brain: AgentBrain,
+  openBrain: () => AgentBrain | null,
+  reachedAs: 'shown' | 'held',
+): () => AgentBrain | null {
+  return () => openBrain() ?? (reachedAs === 'held' ? brain : null);
 }

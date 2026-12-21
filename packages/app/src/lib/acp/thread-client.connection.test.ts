@@ -8,11 +8,14 @@ import { parseCloudServer } from '@inkeep/openknowledge-core/names';
 import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { _resetAppliedWindowView, noteAppliedReport } from '@/lib/applied-window-report';
 import { clearBrainScopeLeaving, markBrainScopeLeaving, switchBrainScope } from '@/lib/brain-scope';
+import { toast, toastId } from '@/lib/toast';
 import { AGENT_CHAT_OPEN_BREADCRUMB, chatOpenTimings } from './chat-open-timing';
 import { RECONNECT_MAX_MS } from './thread-channel-machine';
 import {
   AgentThreadClient,
+  bindAgentThreadAddress,
   getAgentThreadClient,
+  holdAgentThreadClient,
   type PromptReceipt,
   ThreadAttachmentsUnavailableError,
   ThreadChannelUnavailableError,
@@ -57,8 +60,8 @@ class FakeSocket {
 
 const clients: AgentThreadClient[] = [];
 
-function newClient(): AgentThreadClient {
-  const client = new AgentThreadClient();
+function newClient(host?: string): AgentThreadClient {
+  const client = new AgentThreadClient(undefined, host);
   clients.push(client);
   return client;
 }
@@ -1816,6 +1819,39 @@ describe('a client the window leaves while a request that starts a turn waits fo
     expect(next.sent.map((frame) => frame.op)).not.toContain('prompt');
   });
 
+  test("with a message waiting for its connection to open in a chat the window's agent panel keeps, still sends it after the window switches brains", async () => {
+    vi.stubGlobal('WebSocket', FakeSocket);
+    switchBrainScope({ brainPath: '/brain-a' });
+    onTestFinished(() => switchBrainScope({ brainPath: null }));
+    const client = newClient();
+    onTestFinished(holdAgentThreadClient(client));
+    client.setUrl('ws://project-a/collab/thread');
+    const socket = latestSocket();
+    socket.open();
+    const running: ThreadInfo = { ...info, threadId: 't2', status: 'running' };
+    const roster: ThreadServerFrame = {
+      op: 'threads',
+      threads: [readyThread, running],
+      attachmentCapabilities: { pathOnly: true, maxFrameBytes: 1024 * 1024 },
+    };
+    socket.receive(roster);
+    socket.drop();
+    void client.promptAndConfirm('t1', 'written before the switch');
+    await flush();
+    const next = latestSocket();
+    expect(next).not.toBe(socket);
+
+    markBrainScopeLeaving();
+    switchBrainScope({ brainPath: '/brain-b' });
+    next.open();
+    next.receive(roster);
+    await flush();
+
+    expect(next.sent.flatMap((frame) => (frame.op === 'prompt' ? [frame.content] : []))).toEqual([
+      'written before the switch',
+    ]);
+  });
+
   test('with a navigation withdrawn via Back, keeps the earlier queued prompt cancelled while permitting fresh prompts', async () => {
     vi.stubGlobal('WebSocket', FakeSocket);
     switchBrainScope({ brainPath: '/brain-a' });
@@ -2313,5 +2349,276 @@ describe('an intent to start a chat', () => {
     client.keepWhileUnfinished();
 
     expect(intentFrames(socket)).toEqual([]);
+  });
+});
+
+describe('a client the window holds while another place is shown', () => {
+  const A_URL = 'ws://project-a/collab/thread';
+  const B_URL = 'ws://project-b/collab/thread';
+  const DRAFT_ID = '11111111-1111-4111-8111-111111111111';
+
+  type AttachmentRequest = { kind: string; threadId?: string; host?: string };
+
+  function attachmentRequests(): AttachmentRequest[] {
+    const requests: AttachmentRequest[] = [];
+    vi.stubGlobal('window', {
+      okDesktop: {
+        chatAttachments: {
+          dispatch: async (request: AttachmentRequest, host?: string) => {
+            requests.push(host === undefined ? request : { ...request, host });
+            return { ok: true, kind: request.kind };
+          },
+        },
+      },
+    });
+    return requests;
+  }
+
+  function placeAShownThenB(threads: ThreadInfo[]) {
+    vi.stubGlobal('WebSocket', FakeSocket);
+    const a = newClient('place-a');
+    const b = newClient('place-b');
+    onTestFinished(holdAgentThreadClient(a));
+    bindAgentThreadAddress(a, A_URL);
+    const socketA = latestSocket();
+    socketA.open();
+    socketA.receive({ op: 'threads', threads });
+    const showB = () => {
+      bindAgentThreadAddress(b, B_URL);
+      latestSocket().open();
+    };
+    const showA = () => bindAgentThreadAddress(a, A_URL);
+    return { a, socketA, showB, showA };
+  }
+
+  const second: ThreadInfo = { ...readyThread, threadId: 't2' };
+
+  test("cleans up a deleted chat's attachments under its own place while another place is shown", async () => {
+    const requests = attachmentRequests();
+    const { a, socketA, showB } = placeAShownThenB([readyThread, second]);
+
+    a.deleteThread('t2');
+    showB();
+    socketA.receive({ op: 'threads', threads: [readyThread] });
+    await flush();
+    expect(requests.filter((request) => request.kind === 'delete-thread')).toEqual([
+      { kind: 'delete-thread', threadId: 't2', host: 'place-a' },
+    ]);
+  });
+
+  test("associates a chat's attachments under its own place while another place is shown", async () => {
+    const requests = attachmentRequests();
+    const { socketA, showB } = placeAShownThenB([readyThread]);
+    const withFiles: ThreadInfo = { ...second, attachmentDraftId: DRAFT_ID };
+
+    showB();
+    socketA.receive({ op: 'threads', threads: [readyThread, withFiles] });
+    await flush();
+    expect(requests.filter((request) => request.kind === 'associate')).toEqual([
+      { kind: 'associate', draftId: DRAFT_ID, threadId: 't2', host: 'place-a' },
+    ]);
+  });
+
+  test("keeps a chat's attachment association until a place the window let go is shown again", async () => {
+    const requests = attachmentRequests();
+    vi.stubGlobal('WebSocket', FakeSocket);
+    const a = newClient('place-a');
+    const b = newClient('place-b');
+    bindAgentThreadAddress(a, A_URL);
+    const socketA = latestSocket();
+    socketA.open();
+    socketA.receive({ op: 'threads', threads: [{ ...readyThread, status: 'working' }] });
+    bindAgentThreadAddress(b, B_URL);
+    latestSocket().open();
+    const withFiles: ThreadInfo = { ...second, attachmentDraftId: DRAFT_ID };
+
+    socketA.receive({ op: 'threads', threads: [{ ...readyThread, status: 'working' }, withFiles] });
+    await flush();
+    expect(requests.filter((request) => request.kind === 'associate')).toEqual([]);
+
+    bindAgentThreadAddress(a, A_URL);
+    socketA.receive({ op: 'threads', threads: [readyThread, withFiles] });
+    await flush();
+    expect(requests.filter((request) => request.kind === 'associate')).toEqual([
+      { kind: 'associate', draftId: DRAFT_ID, threadId: 't2' },
+    ]);
+  });
+
+  test("logs no association warning for a listed chat's expired attachments once a place the window let go is shown again", async () => {
+    const associations: string[] = [];
+    vi.stubGlobal('window', {
+      okDesktop: {
+        chatAttachments: {
+          dispatch: async (request: { kind: string; draftId?: string }) => {
+            if (request.kind !== 'associate') return { ok: true, kind: request.kind };
+            associations.push(request.draftId ?? '');
+            return { ok: false, reason: 'cancelled' };
+          },
+        },
+      },
+    });
+    const logged = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    onTestFinished(() => logged.mockRestore());
+    vi.stubGlobal('WebSocket', FakeSocket);
+    const a = newClient('place-a');
+    const b = newClient('place-b');
+    bindAgentThreadAddress(a, A_URL);
+    const socketA = latestSocket();
+    socketA.open();
+    socketA.receive({ op: 'threads', threads: [{ ...readyThread, status: 'working' }] });
+    bindAgentThreadAddress(b, B_URL);
+    latestSocket().open();
+    const withFiles: ThreadInfo = { ...second, attachmentDraftId: DRAFT_ID };
+
+    socketA.receive({ op: 'threads', threads: [{ ...readyThread, status: 'working' }, withFiles] });
+    await flush();
+    expect(associations).toEqual([]);
+    bindAgentThreadAddress(a, A_URL);
+    socketA.receive({ op: 'threads', threads: [readyThread, withFiles] });
+    await flush();
+
+    expect(associations).toEqual([DRAFT_ID]);
+    const warnings = logged.mock.calls.map((call) => String(call[0]));
+    expect(warnings.filter((line) => line.startsWith('[chat-attachments]'))).toEqual([]);
+  });
+
+  test('shows no refusal toasts while another place is shown', async () => {
+    const shown = vi.spyOn(toast, 'show').mockImplementation(() => toastId('held-client-test'));
+    onTestFinished(() => shown.mockRestore());
+    const logged = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    onTestFinished(() => logged.mockRestore());
+    const { a, socketA, showB } = placeAShownThenB([{ ...readyThread, status: 'running' }]);
+
+    showB();
+    a.prompt('t1', 'use annual pricing');
+    const prompt = socketA.sent.find((frame) => frame.op === 'prompt');
+    socketA.receive({
+      op: 'error',
+      code: 'internal',
+      message: 'x',
+      reqId: prompt !== undefined && 'reqId' in prompt ? prompt.reqId : '',
+    });
+    void a.setMode('t1', 'plan');
+    const configure = socketA.sent.at(-1);
+    socketA.receive({
+      op: 'error',
+      code: 'not-ready',
+      message: 'not saved',
+      reqId: configure !== undefined && 'reqId' in configure ? configure.reqId : '',
+      threadId: 't1',
+    });
+    await flush();
+
+    expect(prompt?.op).toBe('prompt');
+    expect(configure?.op).toBe('set_mode');
+    expect(shown).not.toHaveBeenCalled();
+  });
+
+  test('a roster that archives its open chat and lists a new one never shows its listeners zero open chats', () => {
+    const { a, socketA, showB } = placeAShownThenB([readyThread]);
+    showB();
+    const seen: string[][] = [];
+    onTestFinished(a.subscribe(() => seen.push(a.getOpenTabs().map((tab) => tab.threadId))));
+
+    socketA.receive({ op: 'threads', threads: [{ ...readyThread, archived: true }, second] });
+
+    expect(a.getOpenTabs().map((tab) => tab.threadId)).toEqual(['t2']);
+    expect(seen.length).toBeGreaterThan(0);
+    expect(seen.filter((tabs) => tabs.length === 0)).toEqual([]);
+  });
+
+  test('toasts a refusal of the chat the window displays while another place is shown, and of no other chat', async () => {
+    const shown = vi.spyOn(toast, 'show').mockImplementation(() => toastId('held-client-test'));
+    onTestFinished(() => shown.mockRestore());
+    const logged = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    onTestFinished(() => logged.mockRestore());
+    const { a, socketA, showB } = placeAShownThenB([readyThread, second]);
+
+    showB();
+    a.displayAside('t1');
+    for (const threadId of ['t2', 't1']) {
+      void a.setMode(threadId, 'plan');
+      const configure = socketA.sent.at(-1);
+      socketA.receive({
+        op: 'error',
+        code: 'not-ready',
+        message: `${threadId} not saved`,
+        reqId: configure !== undefined && 'reqId' in configure ? configure.reqId : '',
+        threadId,
+      });
+    }
+    await flush();
+
+    expect(shown.mock.calls.map(([options]) => options.title)).toEqual([
+      'Setting not changed: t1 not saved',
+    ]);
+  });
+
+  test('asks for the roster again when its place is shown at the address it kept', () => {
+    const { a, socketA, showB, showA } = placeAShownThenB([readyThread]);
+
+    showB();
+    showA();
+    expect(socketA.readyState).toBe(FakeSocket.OPEN);
+    expect(socketA.sent.at(-1)).toEqual({ op: 'list' });
+
+    socketA.receive({ op: 'threads', threads: [readyThread, second] });
+    expect(a.getOpenTabs().map((tab) => tab.threadId)).toEqual(['t1', 't2']);
+  });
+});
+
+describe('refusals for the client of a Home', () => {
+  const ACCOUNT = {
+    server: parseCloudServer('https://cloud.example') ?? expect.unreachable('it parses'),
+    accountId: 'account-1',
+  } as const;
+  const HOME_A = { host: 'cloud', account: ACCOUNT, workspaceId: 'workspace-a' } as const;
+  const HOME_B = { host: 'cloud', account: ACCOUNT, workspaceId: 'workspace-b' } as const;
+
+  test.each([
+    ['shows them while the window still shows that Home', HOME_A, 3],
+    ['shows none once the window shows another Home, before that Home binds', HOME_B, 0],
+  ] as const)('%s', async (_name, shownHome, toasts) => {
+    onTestFinished(_resetAppliedWindowView);
+    const shown = vi.spyOn(toast, 'show').mockImplementation(() => toastId('home-refusal-test'));
+    onTestFinished(() => shown.mockRestore());
+    const logged = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    onTestFinished(() => logged.mockRestore());
+    vi.stubGlobal('WebSocket', FakeSocket);
+    noteAppliedReport({ kind: 'home', place: HOME_A });
+    const client = getAgentThreadClient(null);
+    clients.push(client);
+    client.setUrl('ws://home-a/collab/thread');
+    const socket = latestSocket();
+    socket.open();
+    const past: ThreadInfo = { ...readyThread, threadId: 'past', archived: true };
+    socket.receive({ op: 'threads', threads: [{ ...readyThread, status: 'running' }, past] });
+    client.prompt('t1', 'use annual pricing');
+    const prompt = socket.sent.find((frame) => frame.op === 'prompt');
+    void client.setMode('t1', 'plan');
+    const configure = socket.sent.at(-1);
+    client.openArchivedThread('past');
+
+    noteAppliedReport({ kind: 'home', place: shownHome });
+    socket.receive({
+      op: 'error',
+      code: 'internal',
+      message: 'x',
+      reqId: prompt !== undefined && 'reqId' in prompt ? prompt.reqId : '',
+    });
+    socket.receive({
+      op: 'error',
+      code: 'not-ready',
+      message: 'not saved',
+      reqId: configure !== undefined && 'reqId' in configure ? configure.reqId : '',
+      threadId: 't1',
+    });
+    socket.receive({ op: 'error', code: 'internal', message: 'gone', threadId: 'past' });
+    await flush();
+
+    expect(prompt?.op).toBe('prompt');
+    expect(configure?.op).toBe('set_mode');
+    expect(client.getOpenTabs().map((tab) => tab.threadId)).toEqual(['t1']);
+    expect(shown).toHaveBeenCalledTimes(toasts);
   });
 });

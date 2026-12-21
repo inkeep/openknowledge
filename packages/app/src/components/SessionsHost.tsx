@@ -77,12 +77,13 @@ import {
   useRegisteredAgents,
 } from '@/lib/acp/registered-agents';
 import {
-  getAgentThreadClient,
   useAgentChatHost,
+  useAgentThreadClient,
   useAgentThreadConnection,
   useAgentThreadListStatus,
   useAgentThreadScope,
   useAgentThreads,
+  useHeldChatHost,
   useInitialRosterThreadIds,
   useOpenAgentThreadTabs,
 } from '@/lib/acp/thread-client';
@@ -98,6 +99,7 @@ import { threadChannelUnavailableCopy } from '@/lib/acp/thread-refusal-copy';
 import { dropFirstMessage } from '@/lib/acp/unsent-first-message';
 import { usePreferredSessionSelection } from '@/lib/acp/use-preferred-session-selection';
 import { isCloudHost, isDesktopPage } from '@/lib/brain-capabilities';
+import { useShownBrain } from '@/lib/brain-scope';
 import type {
   OkAgentsSplit,
   OkDesktopBridge,
@@ -182,6 +184,7 @@ import {
   type TerminalTabDescriptor,
   TerminalTabStrip,
 } from './TerminalTabStrip';
+import type { WindowTabsBinding } from './window-agent-tabs';
 
 interface BaseSessionDescriptor {
   readonly id: string;
@@ -268,6 +271,16 @@ function focusTerminalSession(id: string): boolean {
 function threadTabFocusElement(id: string, root: ParentNode = document): HTMLElement | null {
   const safeId = typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(id) : id;
   return root.querySelector<HTMLElement>(`[role="tab"][data-tab-id="${safeId}"]`);
+}
+
+function sameSavedTabs(a: AgentsDockSessionOrder, b: AgentsDockSessionOrder): boolean {
+  return (
+    a.activeKey === b.activeKey &&
+    a.order.length === b.order.length &&
+    a.order.every((key, index) => key === b.order[index]) &&
+    a.split?.first === b.split?.first &&
+    a.split?.second === b.split?.second
+  );
 }
 
 function focusThreadComposer(id: string, root: ParentNode = document): boolean {
@@ -516,6 +529,8 @@ interface SessionsHostSharedProps {
   readonly isShowing: boolean;
   readonly revealFocusHold?: boolean;
   readonly onRequestEditorFocus: () => void;
+  readonly held?: boolean;
+  readonly windowTabs?: WindowTabsBinding;
 }
 
 type SessionsHostProps = SessionsHostSharedProps &
@@ -523,12 +538,10 @@ type SessionsHostProps = SessionsHostSharedProps &
     | {
         readonly surface: Extract<SessionSurface, 'agents-panel'>;
         readonly agentsVisibilityRestoreSettled: boolean;
-        readonly dockOrderRestoreHold?: boolean;
       }
     | {
         readonly surface: Extract<SessionSurface, 'terminal-dock' | 'terminal-window'>;
         readonly agentsVisibilityRestoreSettled?: never;
-        readonly dockOrderRestoreHold?: never;
       }
   );
 
@@ -563,7 +576,6 @@ export function SessionsHost({
   onPreferredSessionHostReady,
   selectedShortcut,
   agentsVisibilityRestoreSettled,
-  dockOrderRestoreHold = false,
   launch = null,
   commandLaunch = null,
   chatLaunches = null,
@@ -573,6 +585,8 @@ export function SessionsHost({
   isShowing,
   revealFocusHold = false,
   onRequestEditorFocus,
+  held = false,
+  windowTabs,
 }: SessionsHostProps) {
   const { t, i18n } = useLingui();
   const configureAgents = useAgentSettingsOpener();
@@ -582,6 +596,8 @@ export function SessionsHost({
     chatLaunches?.waiting ?? noWaitingLaunch,
   );
   const chatHost = useAgentChatHost();
+  const threadClient = useAgentThreadClient();
+  const shownBrain = useShownBrain();
 
   const isWindow = surface === 'terminal-window';
   const hostThreads = surface === 'agents-panel';
@@ -589,6 +605,10 @@ export function SessionsHost({
   const terminalAvailable = hostTerminals && terminalCapable && bridge?.terminal != null;
   const edge: SessionPanelEdge = hostThreads ? 'right' : terminalPlacement;
   const persistSurface: DockSurface = hostThreads ? 'agents' : 'terminal';
+  const heldChatHost = useHeldChatHost();
+  const readOwnDockRestoreState = useEffectEvent(() =>
+    readDockRestoreState(bridge, persistSurface, heldChatHost),
+  );
   const persistedPanelLevel = hostThreads && wideVisible;
   const persistsOrder = !isWindow;
   const shortcutPlatform: ShortcutPlatform | undefined =
@@ -620,11 +640,13 @@ export function SessionsHost({
     setAttachedHostEl(hostEl);
   }, [hostEl, container]);
 
-  const [historyOpen, setHistoryOpen] = useState(false);
+  const [ownHistoryOpen, setOwnHistoryOpen] = useState(false);
+  const historyOpen = windowTabs?.historyOpen ?? ownHistoryOpen;
+  const setHistoryOpen = windowTabs?.setHistoryOpen ?? setOwnHistoryOpen;
   const chatHistorySide = useChatHistorySide();
   const { mode: historyMode, remeasure: remeasureHistoryMode } = useHistoryPresentationMode(
     container,
-    hostThreads,
+    hostThreads && historyOpen,
   );
   const historyPanelId = useId();
   const historyToggleRef = useRef<HTMLButtonElement>(null);
@@ -636,7 +658,7 @@ export function SessionsHost({
     if (historyOpen && previousMode === 'docked' && historyMode === 'cover') {
       closeHistory(setHistoryOpen, 'if-panel-focused', historyPanelId, historyToggleRef);
     }
-  }, [historyMode, historyOpen, historyPanelId]);
+  }, [historyMode, historyOpen, historyPanelId, setHistoryOpen]);
   const canRehydrate = hostTerminals && typeof bridge?.terminal?.list === 'function';
   const restoresDesktopDockOrder =
     hostThreads && typeof bridge?.terminal?.getDockState === 'function';
@@ -654,9 +676,11 @@ export function SessionsHost({
   const savedActiveKeyRef = useRef<string | null>(webReloadOrder?.activeKey ?? null);
   const pendingSplitRef = useRef<OkAgentsSplit | null>(webReloadOrder?.split ?? null);
   const reopeningThreadIdsRef = useRef(new Set<string>());
+  const [archivedToRestore, setArchivedToRestore] = useState<ReadonlySet<string>>(() => new Set());
   const engagedSessionIdRef = useRef<string | null>(null);
   const stopRestoredFocusRef = useRef<(() => void) | null>(null);
-  const savedChatsRestoredRef = useRef(false);
+  const savedChatsRestoredForRef = useRef<string | null>(null);
+  const lastSavedTabsRef = useRef<AgentsDockSessionOrder | null>(null);
   const awaitingRestoredChatsRef = useRef(false);
   const requestedThreadIdRef = useRef<string | null>(null);
   const [sessions, setSessions] = useState<readonly SessionDescriptor[]>(() =>
@@ -795,7 +819,7 @@ export function SessionsHost({
   useEffect(() => {
     if (hostThreads && !visible && historyOpen)
       closeHistory(setHistoryOpen, 'never', historyPanelId, historyToggleRef);
-  }, [historyOpen, historyPanelId, hostThreads, visible]);
+  }, [historyOpen, historyPanelId, hostThreads, setHistoryOpen, visible]);
   useEffect(() => {
     if (hostThreads && visible) preloadThreadView();
   }, [hostThreads, visible]);
@@ -824,8 +848,27 @@ export function SessionsHost({
   const liveThreadCount = openThreadTabs.filter((info) => info.archived !== true).length;
   const threadInfoById = new Map(openThreadTabs.map((info) => [info.threadId, info]));
   const openThreadIds = new Set(threadInfoById.keys());
+  const windowTabsRef = useRef(windowTabs);
+  useLayoutEffect(() => {
+    windowTabsRef.current = windowTabs;
+  });
+  const windowTabActionsRef = useRef({
+    select: (_id: string) => {},
+    close: (_id: string) => {},
+    rename: (_id: string, _label: string) => {},
+    reorder: (_ids: readonly string[]) => {},
+    focus: (_id: string): boolean => false,
+  });
+  const [windowTabActions] = useState(() => ({
+    select: (id: string) => windowTabActionsRef.current.select(id),
+    close: (id: string) => windowTabActionsRef.current.close(id),
+    rename: (id: string, label: string) => windowTabActionsRef.current.rename(id, label),
+    reorder: (ids: readonly string[]) => windowTabActionsRef.current.reorder(ids),
+    focus: (id: string) => windowTabActionsRef.current.focus(id),
+  }));
 
   function selectHistoryThread(threadId: string) {
+    windowTabsRef.current?.selectOwn(threadId);
     noteUserArrangement();
     pendingActiveKeyRef.current = null;
     reopeningThreadIdsRef.current.delete(threadId);
@@ -839,7 +882,7 @@ export function SessionsHost({
       return;
     }
     requestedThreadIdRef.current = threadId;
-    getAgentThreadClient().openArchivedThread(threadId, clickStamp());
+    threadClient.openArchivedThread(threadId, clickStamp());
   }
 
   function openRequestedChat(threadId: string) {
@@ -850,14 +893,12 @@ export function SessionsHost({
       return;
     }
     requestedThreadIdRef.current = threadId;
-    void getAgentThreadClient()
-      .refreshThreads()
-      .then(
-        () => selectHistoryThreadRef.current(threadId),
-        () => {
-          if (requestedThreadIdRef.current === threadId) requestedThreadIdRef.current = null;
-        },
-      );
+    void threadClient.refreshThreads().then(
+      () => selectHistoryThreadRef.current(threadId),
+      () => {
+        if (requestedThreadIdRef.current === threadId) requestedThreadIdRef.current = null;
+      },
+    );
   }
 
   function dismissHistory(reason: 'explicit' | 'selection') {
@@ -1053,11 +1094,13 @@ export function SessionsHost({
     const { onSettled, ...launch } = request;
     return (chatLaunches?.launch ?? launchChat)({
       ...launch,
+      owner: { brain: shownBrain, client: threadClient },
       agent: { source: request.agent.source, id: request.agent.id },
       clickedAt,
       entryPoint: launch.entryPoint ?? (provenance === 'user' ? 'sessions' : 'seed'),
       onCreated: (info) => {
         if (provenance === 'user') {
+          windowTabsRef.current?.selectOwn(info.threadId);
           noteUserArrangement();
           pendingActiveKeyRef.current = null;
         }
@@ -1135,7 +1178,7 @@ export function SessionsHost({
       const agent = newSessionChoice.agent;
       const seededLaunch = {
         agentKey: chatAgentKey(agent),
-        connectionGeneration: getAgentThreadClient().getConnectionGeneration(),
+        connectionGeneration: threadClient.getConnectionGeneration(),
       };
       seededThreadIdRef.current = null;
       seededThreadLaunchRef.current = seededLaunch;
@@ -1253,7 +1296,10 @@ export function SessionsHost({
     else requestHostPaneReveal();
     dismissCoveringHistory();
     const activeId = activeSessionIdRef.current;
-    const active = sessionsRef.current.find((s) => s.id === activeId);
+    const active =
+      windowTabsRef.current?.guestActiveId != null
+        ? undefined
+        : sessionsRef.current.find((s) => s.id === activeId);
     if (!newTab && active != null) {
       if (active.kind === 'thread') {
         if (passageDraft === undefined) stageThreadDraft(active.threadId, text);
@@ -1358,7 +1404,7 @@ export function SessionsHost({
         ? { stageDraft: { doc: draft.doc, attachments: draft.attachments } }
         : {}),
     };
-    const switchingClient = getAgentThreadClient();
+    const switchingClient = threadClient;
     setSwitchingThreads((previous) => new Set(previous).add(threadId));
     void launchAgentForPane(request, 'user', focusNewChatOnceCreated()).then(({ kind }) => {
       setSwitchingThreads((previous) => {
@@ -1390,7 +1436,7 @@ export function SessionsHost({
     const session = sessionsRef.current.find((s) => s.id === id);
     if (session == null) return;
     if (session.kind === 'thread') {
-      getAgentThreadClient().renameThread(session.threadId, label);
+      threadClient.renameThread(session.threadId, label);
       return;
     }
     const next = label.trim() === '' ? null : label.trim();
@@ -1446,23 +1492,48 @@ export function SessionsHost({
     if (orderedPtyIds.length > 0) bridge?.terminal?.setOrder?.(orderedPtyIds);
   }
 
+  const stripTabsRef = useRef<readonly TerminalTabDescriptor[]>([]);
   function moveActiveSession(direction: -1 | 1): string | null {
-    const current = sessionsRef.current;
-    const from = current.findIndex((session) => session.id === activeSessionIdRef.current);
+    const ids = stripTabsRef.current.map((tab) => tab.id);
+    const from = ids.indexOf(windowTabs?.guestActiveId ?? activeSessionIdRef.current);
     if (from < 0) return null;
     const to = from + direction;
-    if (to < 0 || to >= current.length) return null;
-    const ids = current.map((session) => session.id);
+    if (to < 0 || to >= ids.length) return null;
     const [movedId] = ids.splice(from, 1);
     ids.splice(to, 0, movedId);
-    reorderSessions(ids);
+    (windowTabs?.reorder ?? reorderSessions)(ids);
     return movedId;
   }
   function placeOfSession(id: string): { label: string; position: number; total: number } | null {
-    const current = sessionsRef.current;
-    const index = current.findIndex((session) => session.id === id);
+    const tabs = stripTabsRef.current;
+    const index = tabs.findIndex((tab) => tab.id === id);
     if (index < 0) return null;
-    return { label: sessionLabel(current[index]), position: index + 1, total: current.length };
+    return { label: tabs[index].label, position: index + 1, total: tabs.length };
+  }
+  function selectStripTab(id: string) {
+    if (windowTabs?.isGuest(id) === true) {
+      windowTabs.selectGuest(id);
+      return;
+    }
+    windowTabs?.selectOwn(id);
+    if (id !== activeSessionIdRef.current) noteUserArrangement();
+    pendingActiveKeyRef.current = null;
+    setActiveSessionId(id);
+  }
+  function focusStripTab(id: string) {
+    if (windowTabs?.isGuest(id) === true) {
+      windowTabs.focusChat(id);
+      return;
+    }
+    const session = sessionsRef.current.find((s) => s.id === id);
+    if (session != null) queueMicrotask(() => focusSession(session));
+  }
+  function selectNumberedTab(position: number): boolean {
+    const id = stripTabsRef.current[position - 1]?.id;
+    if (id === undefined) return false;
+    selectStripTab(id);
+    focusStripTab(id);
+    return true;
   }
   const preferredLaunchesBeforeRestoreRef = useRef(0);
   function launchPreferredSession() {
@@ -1475,9 +1546,10 @@ export function SessionsHost({
     launchSelectedNewTab();
   }
 
-  const noteUserArrangementRef = useRef(noteUserArrangement);
   const moveActiveSessionRef = useRef(moveActiveSession);
   const placeOfSessionRef = useRef(placeOfSession);
+  const selectNumberedTabRef = useRef(selectNumberedTab);
+  const focusStripTabRef = useRef(focusStripTab);
   const openSessionRef = useRef(openSession);
   const announceSignInTerminalRef = useRef(announceSignInTerminal);
   const seedOnRevealRef = useRef(seedOnReveal);
@@ -1497,7 +1569,7 @@ export function SessionsHost({
     noteUserArrangement();
     const session = current[index];
     notifySignInExitOnce(session);
-    const isLast = current.length === 1;
+    const isLast = current.length === 1 && (windowTabsRef.current?.otherTabs ?? 0) === 0;
     pendingActiveKeyRef.current = null;
     const pair = splitPairRef.current;
     const splitPartner =
@@ -1510,10 +1582,11 @@ export function SessionsHost({
       const neighborId = neighbor?.id ?? '';
       setActiveSessionId(neighborId);
       if (neighbor != null) queueMicrotask(() => focusSession(neighbor));
+      else if (!held) windowTabsRef.current?.selectNeighbourOf(id);
     }
     if (session.kind === 'thread') {
       dropFirstMessage(session.threadId);
-      getAgentThreadClient().closeThread(session.threadId);
+      threadClient.closeThread(session.threadId);
     } else {
       setSessions(current.filter((s) => s.id !== id));
     }
@@ -1589,9 +1662,10 @@ export function SessionsHost({
     openRequestedChatRef.current = openRequestedChat;
     selectHistoryThreadRef.current = selectHistoryThread;
     preferredSessionKindRef.current = preferredSessionSelection.kind;
-    noteUserArrangementRef.current = noteUserArrangement;
     moveActiveSessionRef.current = moveActiveSession;
     placeOfSessionRef.current = placeOfSession;
+    selectNumberedTabRef.current = selectNumberedTab;
+    focusStripTabRef.current = focusStripTab;
     announceSignInTerminalRef.current = announceSignInTerminal;
     activeSessionIdRef.current = activeSessionId;
     splitPairRef.current = splitPair;
@@ -1620,9 +1694,19 @@ export function SessionsHost({
 
   useEffect(() => {
     if (!hostThreads || !persistsOrder) return;
+    if (initialRosterThreadIds === null) savedChatsRestoredForRef.current = null;
     if (!rehydrationSettled || initialRosterThreadIds === null) return;
-    if (savedChatsRestoredRef.current) return;
-    savedChatsRestoredRef.current = true;
+    if (savedChatsRestoredForRef.current === threadScope) return;
+    savedChatsRestoredForRef.current = threadScope;
+    rosterPopulatedRef.current = false;
+    const lastSaved = lastSavedTabsRef.current;
+    if (lastSaved !== null) {
+      reloadOrderRef.current = lastSaved.order;
+      savedActiveKeyRef.current = lastSaved.activeKey;
+      pendingSplitRef.current = lastSaved.split ?? null;
+      userArrangedRef.current = false;
+      engagedSessionIdRef.current = null;
+    }
     const archivedThreadIds = new Set(
       agentThreads.filter((info) => info.archived === true).map((info) => info.threadId),
     );
@@ -1645,34 +1729,45 @@ export function SessionsHost({
     )
       pendingActiveKeyRef.current = savedActiveKey;
     if (restoring.length === 0) return;
+    setArchivedToRestore(new Set(restoring));
     awaitingRestoredChatsRef.current = true;
     for (const threadId of restoring) {
       reopeningThreadIdsRef.current.add(threadId);
-      getAgentThreadClient().openArchivedThread(threadId);
+      threadClient.openArchivedThread(threadId);
     }
-  }, [hostThreads, persistsOrder, rehydrationSettled, initialRosterThreadIds, agentThreads]);
+  }, [
+    hostThreads,
+    persistsOrder,
+    rehydrationSettled,
+    initialRosterThreadIds,
+    agentThreads,
+    threadClient,
+    threadScope,
+  ]);
 
   useLayoutEffect(() => {
     awaitingRestoredChatsRef.current = false;
   });
 
   useEffect(() => {
-    if (!persistsOrder) return;
+    if (!persistsOrder || (held && heldChatHost === undefined)) return;
+    const writeLevel = () => {
+      if (!held) writeAgentsPanelLevel(bridge, persistedPanelLevel);
+    };
     if (!rehydrationSettled) return;
     if (persistSuppressedRef.current()) return;
     if (
       hostThreads &&
-      sessions.length === 0 &&
-      !rosterPopulatedRef.current &&
       (initialRosterThreadIds === null ||
-        initialRosterThreadIds.size > 0 ||
-        awaitingRestoredChatsRef.current)
+        (sessions.length === 0 &&
+          !rosterPopulatedRef.current &&
+          (initialRosterThreadIds.size > 0 || awaitingRestoredChatsRef.current)))
     ) {
-      writeAgentsPanelLevel(bridge, persistedPanelLevel);
+      writeLevel();
       return;
     }
     if (hostThreads && pendingSplitRef.current !== null && !userArrangedRef.current) {
-      writeAgentsPanelLevel(bridge, persistedPanelLevel);
+      writeLevel();
       return;
     }
     const ptyMap = ptyIdBySessionRef.current;
@@ -1684,13 +1779,17 @@ export function SessionsHost({
     const snapshot = buildTerminalRestartSnapshot(sessions, activeSessionId);
     if (hostThreads) {
       const split = splitPair === null ? undefined : splitOfSessions(splitPair, sessions);
+      const saved = { order, activeKey, ...(split === undefined ? {} : { split }) };
+      const lastSaved = lastSavedTabsRef.current;
+      if (held && lastSaved !== null && sameSavedTabs(lastSaved, saved)) return;
+      lastSavedTabsRef.current = saved;
       writeDockSessionOrder(
         bridge,
         'agents',
-        { order, activeKey, ...(split === undefined ? {} : { split }) },
+        held ? { ...saved, host: heldChatHost } : saved,
         snapshot,
       );
-      writeAgentsPanelLevel(bridge, persistedPanelLevel);
+      writeLevel();
     } else {
       writeDockSessionOrder(bridge, 'terminal', { order, activeKey }, snapshot);
     }
@@ -1704,6 +1803,8 @@ export function SessionsHost({
     persistedPanelLevel,
     hostThreads,
     initialRosterThreadIds,
+    held,
+    heldChatHost,
   ]);
 
   useEffect(() => {
@@ -1812,7 +1913,7 @@ export function SessionsHost({
           landing === null ? null : focusNewChatOnceMounted(newChatFocus, attachedHostEl, landing);
       } else if (revealFocusRef.current != null) {
         revealFocusRef.current.pendingThreadId = newest;
-      } else {
+      } else if (windowTabsRef.current?.guestActiveId == null) {
         queueMicrotask(() => focusThreadSession(newest));
       }
     }
@@ -1850,7 +1951,7 @@ export function SessionsHost({
       if (id === seededThreadIdRef.current) return true;
       if (
         seededLaunch === null ||
-        seededLaunch.connectionGeneration !== getAgentThreadClient().getConnectionGeneration()
+        seededLaunch.connectionGeneration !== threadClient.getConnectionGeneration()
       )
         return false;
       const info = openThreadTabs.find((thread) => thread.threadId === id);
@@ -1870,7 +1971,7 @@ export function SessionsHost({
     const absorbsReloadSnapshot = newArrival.every(
       (id) => initialRosterThreadIds?.has(id) === true,
     );
-    if (!absorbsReloadSnapshot) onVisibleChange(true);
+    if (!absorbsReloadSnapshot && !held) onVisibleChange(true);
   }, [
     liveThreadIds,
     openThreadTabs,
@@ -1879,6 +1980,8 @@ export function SessionsHost({
     visible,
     initialRosterThreadIds,
     onVisibleChange,
+    held,
+    threadClient,
   ]);
 
   const handOffRestoredFocus = useEffectEvent((targetId: string) => {
@@ -2032,7 +2135,7 @@ export function SessionsHost({
   }, [selectedShortcut, terminalAvailable, rehydrationSettled]);
 
   useEffect(() => {
-    if (!rehydrationSettled) return;
+    if (!rehydrationSettled || held) return;
     const wasVisible = prevVisibleRef.current;
     prevVisibleRef.current = visible;
     if (terminalLaunchBeforeSeedRef.current === sessionsRef.current) {
@@ -2042,7 +2145,10 @@ export function SessionsHost({
     terminalLaunchBeforeSeedRef.current = null;
 
     const threadLaunchPending = hostThreads && waitingThreadLaunch !== null;
-    const threadTabsOpen = openThreadTabs.length > 0 || awaitingRestoredChatsRef.current;
+    const threadTabsOpen =
+      openThreadTabs.length > 0 ||
+      awaitingRestoredChatsRef.current ||
+      (windowTabs?.otherTabs ?? 0) > 0;
     const restoredVisibility =
       hostTerminals && terminalRestoreRevealNonce !== consumedRestoreRevealNonceRef.current;
     if (restoredVisibility) consumedRestoreRevealNonceRef.current = terminalRestoreRevealNonce;
@@ -2101,6 +2207,8 @@ export function SessionsHost({
     openThreadTabs.length,
     hostTerminals,
     terminalRestoreRevealNonce,
+    held,
+    windowTabs?.otherTabs,
   ]);
 
   useEffect(() => {
@@ -2146,7 +2254,7 @@ export function SessionsHost({
           sessionOrder: persisted,
           terminalSnapshot: restartSnapshot,
           failed: restoreReadFailed,
-        } = await readDockRestoreState(bridge, persistSurface);
+        } = await readOwnDockRestoreState();
         if (cancelled || abandoned) return;
         if (restoreReadFailed) restoreUnreadRef.current = true;
         if (persisted != null) {
@@ -2265,10 +2373,10 @@ export function SessionsHost({
       seedOwedRef.current = false;
       persistDeclineLoggedRef.current = false;
     };
-  }, [bridge, hostTerminals, persistSurface]);
+  }, [bridge, hostTerminals]);
 
   useEffect(() => {
-    if (canRehydrate || !persistsOrder || dockOrderRestoreHold) return;
+    if (canRehydrate || !persistsOrder) return;
     if (typeof bridge?.terminal?.getDockState !== 'function') return;
     let cancelled = false;
     let abandoned = false;
@@ -2283,7 +2391,7 @@ export function SessionsHost({
       restoreUnreadRef.current = true;
       settle();
     }, RESTORE_SETTLE_TIMEOUT_MS);
-    void readDockRestoreState(bridge, persistSurface)
+    void readOwnDockRestoreState()
       .then(({ sessionOrder: persisted, failed: restoreReadFailed }) => {
         if (cancelled || abandoned) return;
         if (restoreReadFailed) restoreUnreadRef.current = true;
@@ -2320,7 +2428,7 @@ export function SessionsHost({
       engagedSessionIdRef.current = null;
       persistDeclineLoggedRef.current = false;
     };
-  }, [bridge, canRehydrate, persistsOrder, persistSurface, dockOrderRestoreHold]);
+  }, [bridge, canRehydrate, persistsOrder]);
 
   useEffect(() => {
     if (canRehydrate) return;
@@ -2331,11 +2439,11 @@ export function SessionsHost({
   }, [canRehydrate]);
 
   useEffect(() => {
-    if (!terminalAvailable && !hostThreads) return;
+    if (held || (!terminalAvailable && !hostThreads)) return;
     return subscribeToActiveTerminalInput((detail) => {
       void dispatchAskAiRef.current(detail);
     });
-  }, [terminalAvailable, hostThreads]);
+  }, [held, terminalAvailable, hostThreads]);
 
   useEffect(() => {
     if (selectedShortcut === undefined || !hostThreads) return;
@@ -2343,6 +2451,7 @@ export function SessionsHost({
   }, [selectedShortcut, hostThreads]);
 
   useEffect(() => {
+    if (held) return;
     const unsubscribe = subscribeToPreferredSessionRequests(
       () => launchPreferredSessionRef.current(),
       window,
@@ -2356,15 +2465,15 @@ export function SessionsHost({
     );
     onPreferredSessionHostReady?.();
     return unsubscribe;
-  }, [hostThreads, isWindow, onPreferredSessionHostReady]);
+  }, [held, hostThreads, isWindow, onPreferredSessionHostReady]);
 
   useEffect(() => {
-    if (!hostThreads || chatHost === null) return;
+    if (held || !hostThreads || chatHost === null) return;
     return subscribeToOpenAgentChatRequests(
       (chatId) => openRequestedChatRef.current(chatId),
       chatHost,
     );
-  }, [hostThreads, chatHost]);
+  }, [held, hostThreads, chatHost]);
 
   useEffect(() => {
     if (!hostTerminals) return;
@@ -2383,16 +2492,12 @@ export function SessionsHost({
       if (!/^[1-9]$/.test(event.key)) return;
       if (!chordTargetsHost(hostEl, isWindow)) return;
       if (isOverlayLayerOpen()) return;
-      const target = sessionsRef.current[Number(event.key) - 1];
-      if (target == null) {
+      if (!selectNumberedTabRef.current(Number(event.key))) {
         if (hostThreads) event.preventDefault();
         return;
       }
       event.preventDefault();
       event.stopPropagation();
-      if (target.id !== activeSessionIdRef.current) noteUserArrangementRef.current();
-      setActiveSessionId(target.id);
-      queueMicrotask(() => focusSession(target));
     }
     window.addEventListener('keydown', onKeyDown, { capture: true });
     return () => window.removeEventListener('keydown', onKeyDown, { capture: true });
@@ -2440,9 +2545,7 @@ export function SessionsHost({
       if (movedId == null) return;
       event.preventDefault();
       event.stopPropagation();
-      const activeId = activeSessionIdRef.current;
-      const active = sessionsRef.current.find((s) => s.id === activeId);
-      if (active != null) queueMicrotask(() => focusSession(active));
+      focusStripTabRef.current(movedId);
       if (reorderAnnounceTimer !== null) window.clearTimeout(reorderAnnounceTimer);
       reorderAnnounceTimer = window.setTimeout(() => {
         reorderAnnounceTimer = null;
@@ -2487,6 +2590,10 @@ export function SessionsHost({
   useEffect(() => {
     const revealFocus = revealFocusRef.current;
     if (!isShowing || attachedHostEl == null || revealFocus === null) return;
+    if (windowTabsRef.current?.guestActiveId != null) {
+      revealFocusRef.current = null;
+      return;
+    }
     const focusOrigin = document.activeElement;
     const focusRevealRequested = revealFocusRequestedRef.current;
     revealFocusRequestedRef.current = false;
@@ -2685,6 +2792,7 @@ export function SessionsHost({
       : null;
   };
   const splitOfferFor = (id: string): SplitOffer | null => {
+    if (windowTabs?.guestActiveId != null || windowTabs?.isGuest(id) === true) return null;
     const partner = splitPartnerFor(id);
     return partner === null ? null : offeredSplit(id, partner, activeSessionId, splitPair);
   };
@@ -2705,11 +2813,13 @@ export function SessionsHost({
   const activeThreadActivityAt = activeThreadInfoForView?.lastActivityAt ?? null;
   const activeThreadStatus = activeThreadInfoForView?.status ?? null;
   const historyCovering = hostThreads && historyOpen && historyMode === 'cover';
+  const guestCovering = windowTabs?.guestActiveId != null;
   // biome-ignore lint/correctness/useExhaustiveDependencies: activity and status are dep-only, so a visible chat's viewed mark is checked again when either changes.
   useEffect(() => {
-    if (!isShowing || historyCovering) return;
+    if ((held && windowTabs?.overlaid !== true) || guestCovering || !isShowing || historyCovering)
+      return;
     for (const threadId of [activeThreadIdForView, splitThreadIdForView]) {
-      if (threadId !== null) getAgentThreadClient().markThreadViewed(threadId);
+      if (threadId !== null) threadClient.markThreadViewed(threadId);
     }
   }, [
     activeThreadIdForView,
@@ -2719,20 +2829,38 @@ export function SessionsHost({
     splitThreadInfoForView?.lastActivityAt,
     splitThreadInfoForView?.status,
     historyCovering,
+    guestCovering,
     isShowing,
+    held,
+    windowTabs?.overlaid,
   ]);
+  const displayedAside =
+    held && windowTabs?.overlaid === true && isShowing && !historyCovering
+      ? activeThreadIdForView
+      : null;
+  useEffect(() => {
+    threadClient.displayAside(displayedAside);
+    return () => threadClient.displayAside(null);
+  }, [threadClient, displayedAside]);
 
-  const tabDescriptors: TerminalTabDescriptor[] = sessions.map((session) => {
+  const brain = windowTabs?.brain;
+  const ownTabDescriptors: TerminalTabDescriptor[] = sessions.map((session) => {
     const label = sessionLabel(session);
     if (session.kind === 'terminal') return { id: session.id, label, icon: terminalTabIcon() };
     const info = threadInfoById.get(session.threadId);
     return {
       id: session.id,
       label,
+      ...(brain === undefined ? {} : { brain }),
       icon: <ThreadTabIcon info={info} threadId={session.threadId} />,
       tooltip:
         info === undefined ? undefined : (
-          <ThreadTabPeek info={info} threadId={session.threadId} label={label} />
+          <ThreadTabPeek
+            info={info}
+            threadId={session.threadId}
+            label={label}
+            {...(brain === undefined ? {} : { brain: brain.fullName })}
+          />
         ),
       tooltipDescription:
         info === undefined
@@ -2748,8 +2876,13 @@ export function SessionsHost({
     };
   });
 
+  const tabDescriptors = windowTabs?.compose(ownTabDescriptors) ?? ownTabDescriptors;
+  const guestActiveId = windowTabs?.guestActiveId ?? null;
+  const otherWindowTabs = windowTabs?.otherTabs ?? 0;
+
   const panelSessions = [...sessions].sort((a, b) => a.ordinal - b.ordinal);
-  const shownInPanel = (id: string) => id === activeSessionId || id === shownSplitPartner;
+  const shownInPanel = (id: string) =>
+    guestActiveId === null && (id === activeSessionId || id === shownSplitPartner);
   const secondSplitPaneId = shownSplitPartner === null ? null : (splitPair?.second ?? null);
 
   const agentChoice: ThreadAgentChoice = {
@@ -2758,7 +2891,7 @@ export function SessionsHost({
     switchingThreads,
     onSwitch: switchThreadAgent,
     onOpenChat: openChatWithAgent,
-    onPrepare: (agent) => prepareChatLaunchOutsideComposer(agent, getAgentThreadClient()),
+    onPrepare: (agent) => prepareChatLaunchOutsideComposer(agent, threadClient),
     onConfigure: configureAgents,
   };
 
@@ -2789,7 +2922,7 @@ export function SessionsHost({
     </div>
   ) : null;
 
-  const showStrip = sessions.length > 0 || (visible && !isWindow);
+  const showStrip = sessions.length > 0 || otherWindowTabs > 0 || (visible && !isWindow);
 
   useEffect(() => {
     if (!hostTerminals) return;
@@ -2828,7 +2961,8 @@ export function SessionsHost({
           ? 'starting'
           : emptyAgentStateFromLaunchState(emptyAgentLaunchState));
   const showEmptyAgentState =
-    hostThreads && (sessions.length === 0 || emptyAgentStatePreview !== null);
+    hostThreads &&
+    ((sessions.length === 0 && otherWindowTabs === 0) || emptyAgentStatePreview !== null);
 
   const installAgentHint =
     emptyAgentState === 'no-agents' &&
@@ -2855,7 +2989,7 @@ export function SessionsHost({
       actionButtonRef={emptyAgentActionButtonRef}
     />
   ) : sessions.length === 0 ? (
-    terminalAvailable ? null : (
+    terminalAvailable || otherWindowTabs > 0 ? null : (
       <EmptySessionsState />
     )
   ) : (
@@ -2906,7 +3040,7 @@ export function SessionsHost({
           key={session.id}
           role="tabpanel"
           id={sessionPanelElementId(session.id)}
-          aria-labelledby={sessionTabElementId(session.id)}
+          aria-labelledby={sessionTabElementId(windowTabs?.labelTabId(session.id) ?? session.id)}
           tabIndex={shownInPanel(session.id) ? 0 : undefined}
           data-session-id={session.id}
           hidden={!shownInPanel(session.id)}
@@ -2931,12 +3065,66 @@ export function SessionsHost({
             threadId={session.threadId}
             info={threadInfoById.get(session.threadId)}
             showConnectionBanner={threadConnectionDown && session.id === activeSessionId}
-            active={visible && !historyCovering && session.id === activeSessionId}
+            active={
+              (!held || windowTabs?.overlaid === true) &&
+              guestActiveId === null &&
+              visible &&
+              !historyCovering &&
+              session.id === activeSessionId
+            }
           />
         </div>
       ),
     )
   );
+  const guestOutlet =
+    guestActiveId === null || historyCovering ? null : (
+      <div
+        ref={windowTabs?.setOutlet}
+        data-agent-guest-outlet=""
+        className="flex min-h-0 min-w-0 flex-1"
+      />
+    );
+
+  useLayoutEffect(() => {
+    stripTabsRef.current = tabDescriptors;
+    windowTabActionsRef.current = {
+      select: (id) => {
+        pendingActiveKeyRef.current = null;
+        setActiveSessionId(id);
+      },
+      close: closeSession,
+      rename: renameSession,
+      reorder: reorderSessions,
+      focus: (id) => focusThreadComposer(id),
+    };
+  });
+  const archivedStillRestoring = [...archivedToRestore].some(
+    (threadId) =>
+      !openThreadIds.has(threadId) &&
+      agentThreads.some((info) => info.threadId === threadId && info.archived === true),
+  );
+  useEffect(() => {
+    if (archivedToRestore.size > 0 && !archivedStillRestoring) setArchivedToRestore(new Set());
+  }, [archivedToRestore, archivedStillRestoring]);
+  const restoringTabs =
+    hostThreads &&
+    persistsOrder &&
+    (!rehydrationSettled || initialRosterThreadIds === null || archivedStillRestoring);
+  const publishWindowTabs = windowTabs?.publish;
+  const windowTabsPublished = sessions.flatMap((session) =>
+    session.kind === 'thread'
+      ? [{ id: session.id, threadId: session.threadId, label: sessionLabel(session) }]
+      : [],
+  );
+  useLayoutEffect(() => {
+    publishWindowTabs?.({
+      tabs: windowTabsPublished,
+      activeId: activeSessionId,
+      actions: windowTabActions,
+      restoring: restoringTabs,
+    });
+  });
 
   const historyPanel = historyOpen ? (
     <ThreadHistoryPanel
@@ -2956,17 +3144,15 @@ export function SessionsHost({
     <TerminalTabStrip
       sessions={tabDescriptors}
       sessionKind={hostThreads ? 'agent' : 'terminal'}
-      activeSessionId={activeSessionId}
-      onSelect={(id) => {
-        if (id !== activeSessionIdRef.current) noteUserArrangement();
-        pendingActiveKeyRef.current = null;
-        setActiveSessionId(id);
-      }}
+      activeSessionId={guestActiveId ?? activeSessionId}
+      listHidden={windowTabs?.overlaid === true}
+      ownsTab={held ? (id) => windowTabs?.isGuest(id) !== true : undefined}
+      onSelect={selectStripTab}
       onTabActivate={(id) => {
         const session = sessionsRef.current.find((s) => s.id === id);
         if (session != null) queueMicrotask(() => focusSession(session));
       }}
-      splitPartnerId={shownSplitPartner}
+      splitPartnerId={guestActiveId === null ? shownSplitPartner : null}
       splitOffers={hostThreads ? { offerFor: splitOfferFor, open: openSplitOffer } : undefined}
       onCloseSplit={splitPartner !== null ? () => closeSplitPane(splitPartner) : undefined}
       newButton={newButton}
@@ -2974,9 +3160,15 @@ export function SessionsHost({
       trailingControls={chatHistorySide === 'end' ? historyToggle : null}
       rowMenu={hostThreads ? <ChatHistorySideMenuItem side={chatHistorySide} /> : undefined}
       rowMenuFocusFallback={hostThreads ? historyToggleRef : undefined}
-      onClose={closeSession}
-      onRename={renameSession}
-      onReorder={reorderSessions}
+      onClose={(id) => {
+        if (windowTabs?.isGuest(id) === true) windowTabs.closeGuest(id);
+        else closeSession(id);
+      }}
+      onRename={(id, label) => {
+        if (windowTabs?.isGuest(id) === true) windowTabs.renameGuest(id, label);
+        else renameSession(id, label);
+      }}
+      onReorder={windowTabs?.reorder ?? reorderSessions}
       onDragActiveChange={(active) => {
         dragActiveRef.current = active;
       }}
@@ -2995,6 +3187,7 @@ export function SessionsHost({
           )}
         >
           <ThreadAgentChoiceContext value={agentChoice}>{sessionContent}</ThreadAgentChoiceContext>
+          {guestOutlet}
         </div>
       ) : (
         sessionContent

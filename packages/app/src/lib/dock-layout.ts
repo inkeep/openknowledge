@@ -1,10 +1,15 @@
 import { MIN_TERMINAL_RIGHT_WIDTH } from '@inkeep/openknowledge-core/terminal-layout';
 import {
   type DockDirection,
+  type DockEdge,
+  type DockNode,
   type DockPath,
+  dockEdgeDirection,
+  dockPaneEdgePlacement,
   isVisibleDockLeaf,
   type VisibleDockGroup,
   type VisibleDockNode,
+  withDockPaneEdgePlacement,
 } from './dock-tree';
 import type { PaneId } from './pane-visibility-store';
 
@@ -226,4 +231,52 @@ export function dockSeamPercent(seam: DockSeam): { now: number; min: number; max
     min: Math.min(percent(minAfter), percent(after)),
     max: Math.max(100 - percent(minBefore), percent(after)),
   };
+}
+
+export interface DockPaneLength {
+  readonly edge: DockEdge;
+  readonly lengthPx: number;
+}
+
+export function dockPaneLength(
+  layout: DockLayout,
+  tree: DockNode,
+  pane: PaneId,
+): DockPaneLength | null {
+  const placement = dockPaneEdgePlacement(tree, pane);
+  const rect = layout.panes.get(pane);
+  if (placement === null || rect === undefined) return null;
+  const lengthPx = dockEdgeDirection(placement.edge) === 'row' ? rect.width : rect.height;
+  return { edge: placement.edge, lengthPx };
+}
+
+export function sameDockPaneLength(a: DockPaneLength | null, b: DockPaneLength | null): boolean {
+  return a !== null && b !== null && a.edge === b.edge && a.lengthPx === b.lengthPx;
+}
+
+const DOCK_LENGTH_SEARCH_STEPS = 32;
+
+export function withDockPaneLength(
+  tree: DockNode,
+  pane: PaneId,
+  held: DockPaneLength,
+  layoutOf: (tree: DockNode) => DockLayout,
+): DockNode {
+  if (!layoutOf(tree).panes.has(pane)) return tree;
+  const placedAt = (share: number) =>
+    withDockPaneEdgePlacement(tree, pane, { edge: held.edge, share });
+  const lengthAt = (share: number) => {
+    const placed = placedAt(share);
+    return dockPaneLength(layoutOf(placed), placed, pane)?.lengthPx ?? 0;
+  };
+  let low = 0;
+  let high = 1;
+  for (let step = 0; step < DOCK_LENGTH_SEARCH_STEPS; step += 1) {
+    const middle = (low + high) / 2;
+    if (lengthAt(middle) < held.lengthPx) low = middle;
+    else high = middle;
+  }
+  const share =
+    Math.abs(lengthAt(low) - held.lengthPx) < Math.abs(lengthAt(high) - held.lengthPx) ? low : high;
+  return placedAt(share);
 }

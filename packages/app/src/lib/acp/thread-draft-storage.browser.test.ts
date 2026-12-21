@@ -1,15 +1,21 @@
 import { THREAD_DOCUMENT_PATH } from '@inkeep/openknowledge-core/acp/thread-protocol';
 import { parseDeviceBrainId } from '@inkeep/openknowledge-core/names';
+import { act, renderHook } from '@testing-library/react';
 import type { JSONContent } from '@tiptap/core';
+import { createElement, type ReactNode } from 'react';
 import { afterEach, expect, onTestFinished, test } from 'vitest';
-import { switchBrainScope } from '@/lib/brain-scope';
+import { getShownBrain, switchBrainScope } from '@/lib/brain-scope';
+import { type PinnedPlace, PinnedPlaceContext } from '@/lib/pinned-place';
 import { enterListedBrain } from '@/lib/shown-brain-listing.test-helper';
+import { getAgentThreadClient } from './thread-client';
 import {
+  adoptDraftLeftInUnsentChat,
   KEPT_THREAD_DRAFTS,
   loadStoredThreadDraft,
   saveStoredThreadDraft,
   THREAD_DRAFT_MAX_AGE_MS,
   threadDraftPlace,
+  useThreadDraftAutosave,
 } from './thread-draft-storage';
 
 afterEach(() => {
@@ -35,7 +41,8 @@ function draft(text: string): JSONContent {
 }
 
 function save(threadId: string, text: string, now: number): void {
-  const place = threadDraftPlace(threadId) ?? expect.unreachable('a brain is shown');
+  const place =
+    threadDraftPlace(threadId, getShownBrain()) ?? expect.unreachable('a brain is shown');
   saveStoredThreadDraft(place, draft(text), { now });
 }
 
@@ -44,21 +51,32 @@ test('a brain keeps only its most recently saved chat drafts', () => {
   for (let index = 0; index <= KEPT_THREAD_DRAFTS; index += 1)
     save(`chat-${index}`, `draft ${index}`, 1_000 + index);
 
-  expect(loadStoredThreadDraft('chat-0', 2_000)).toBeNull();
-  expect(loadStoredThreadDraft('chat-1', 2_000)?.doc).toEqual(draft('draft 1'));
-  expect(loadStoredThreadDraft(`chat-${KEPT_THREAD_DRAFTS}`, 2_000)?.doc).toEqual(
-    draft(`draft ${KEPT_THREAD_DRAFTS}`),
+  expect(loadStoredThreadDraft(threadDraftPlace('chat-0', getShownBrain()), 2_000)).toBeNull();
+  expect(loadStoredThreadDraft(threadDraftPlace('chat-1', getShownBrain()), 2_000)?.doc).toEqual(
+    draft('draft 1'),
   );
+  expect(
+    loadStoredThreadDraft(threadDraftPlace(`chat-${KEPT_THREAD_DRAFTS}`, getShownBrain()), 2_000)
+      ?.doc,
+  ).toEqual(draft(`draft ${KEPT_THREAD_DRAFTS}`));
 });
 
 test('a chat draft is restored within the keep period and not after it', () => {
   showBrain();
   save('chat-recent', 'still wanted', 0);
 
-  expect(loadStoredThreadDraft('chat-recent', THREAD_DRAFT_MAX_AGE_MS - 1)?.doc).toEqual(
-    draft('still wanted'),
-  );
-  expect(loadStoredThreadDraft('chat-recent', THREAD_DRAFT_MAX_AGE_MS)).toBeNull();
+  expect(
+    loadStoredThreadDraft(
+      threadDraftPlace('chat-recent', getShownBrain()),
+      THREAD_DRAFT_MAX_AGE_MS - 1,
+    )?.doc,
+  ).toEqual(draft('still wanted'));
+  expect(
+    loadStoredThreadDraft(
+      threadDraftPlace('chat-recent', getShownBrain()),
+      THREAD_DRAFT_MAX_AGE_MS,
+    ),
+  ).toBeNull();
 });
 
 test('saving a new draft removes drafts abandoned past the keep period', () => {
@@ -67,8 +85,48 @@ test('saving a new draft removes drafts abandoned past the keep period', () => {
 
   save('chat-new', 'fresh', THREAD_DRAFT_MAX_AGE_MS);
 
-  expect(loadStoredThreadDraft('chat-abandoned', 1)).toBeNull();
-  expect(loadStoredThreadDraft('chat-new', THREAD_DRAFT_MAX_AGE_MS)?.doc).toEqual(draft('fresh'));
+  expect(loadStoredThreadDraft(threadDraftPlace('chat-abandoned', getShownBrain()), 1)).toBeNull();
+  expect(
+    loadStoredThreadDraft(threadDraftPlace('chat-new', getShownBrain()), THREAD_DRAFT_MAX_AGE_MS)
+      ?.doc,
+  ).toEqual(draft('fresh'));
+});
+
+test("a chat kept for a brain the window left saves its draft under that brain, so the shown brain's next chat cannot take it", () => {
+  showBrain();
+  const atlas = getShownBrain();
+  showBrain();
+  const borealis = getShownBrain();
+  expect(borealis).not.toBe(atlas);
+  const held: PinnedPlace = { live: false, shown: atlas, view: null, brain: null };
+  const view = renderHook(
+    () => useThreadDraftAutosave('atlas-chat', getAgentThreadClient(atlas, null)),
+    {
+      wrapper: ({ children }: { children: ReactNode }) =>
+        createElement(PinnedPlaceContext, { value: held }, children),
+    },
+  );
+
+  act(() => view.result.current({ doc: draft('written in Atlas'), passages: [] }));
+  window.dispatchEvent(new PageTransitionEvent('pagehide'));
+  view.unmount();
+
+  expect(
+    adoptDraftLeftInUnsentChat(threadDraftPlace('borealis-next-chat', borealis), {
+      getThread: () => null,
+    }),
+  ).toBeNull();
+  expect(loadStoredThreadDraft(threadDraftPlace('atlas-chat', borealis))).toBeNull();
+  expect(loadStoredThreadDraft(threadDraftPlace('atlas-chat', atlas))).toEqual({
+    doc: draft('written in Atlas'),
+    passages: [],
+  });
+  expect(
+    adoptDraftLeftInUnsentChat(
+      threadDraftPlace('atlas-next-chat', atlas),
+      getAgentThreadClient(atlas, null),
+    ),
+  ).toEqual({ doc: draft('written in Atlas'), passages: [] });
 });
 
 const passage = {
@@ -85,7 +143,8 @@ const passage = {
 } as const;
 
 function storeRaw(threadId: string, record: unknown): void {
-  const place = threadDraftPlace(threadId) ?? expect.unreachable('a brain is shown');
+  const place =
+    threadDraftPlace(threadId, getShownBrain()) ?? expect.unreachable('a brain is shown');
   saveStoredThreadDraft(place, draft('placeholder'), { now: 1_000 });
   const key = Object.keys(localStorage).find((name) => name.includes(threadId));
   localStorage.setItem(key ?? expect.unreachable('the draft was saved'), JSON.stringify(record));
@@ -95,7 +154,7 @@ test('a stored passage with a complete selection is restored with its note', () 
   showBrain();
   storeRaw('chat-passage', { savedAt: 1_000, doc: draft('Look at this'), passages: [passage] });
 
-  expect(loadStoredThreadDraft('chat-passage', 2_000)).toEqual({
+  expect(loadStoredThreadDraft(threadDraftPlace('chat-passage', getShownBrain()), 2_000)).toEqual({
     doc: draft('Look at this'),
     passages: [passage],
   });
@@ -115,5 +174,7 @@ test.for([
     passages: [{ ...passage, source: { ...passage.source, selection } }],
   });
 
-  expect(loadStoredThreadDraft('chat-malformed', 2_000)).toBeNull();
+  expect(
+    loadStoredThreadDraft(threadDraftPlace('chat-malformed', getShownBrain()), 2_000),
+  ).toBeNull();
 });

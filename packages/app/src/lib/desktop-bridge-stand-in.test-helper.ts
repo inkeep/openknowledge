@@ -83,6 +83,7 @@ export interface DesktopBridgeStandInAnswers {
   readonly recentBrains?: () => readonly RecentBrainEntry[] | Promise<readonly RecentBrainEntry[]>;
   readonly openLink?: Answer<LoneFileLinkRequest, LoneFileLinkOutcome>;
   readonly openFileLink?: Answer<string, LoneFileLinkOutcome>;
+  readonly report?: (report: Omit<WindowReport, 'page'>) => void | Promise<void>;
 }
 
 export interface DesktopBridgeStandInOptions {
@@ -364,6 +365,7 @@ export function installDesktopBridgeStandIn(
       report: async ({ page, ...report }) => {
         requests.reports.push(report);
         if (page !== undefined) requests.pages.push(page);
+        if (answers.report !== undefined) await answers.report(report);
       },
       localEndpoint: copiedAcrossTheBridge(options.localEndpoint ?? ENDPOINT_NONE_YET),
     },

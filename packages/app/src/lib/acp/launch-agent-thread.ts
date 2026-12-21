@@ -11,6 +11,7 @@ import { agentHostUnavailable, retryAgentHost } from '@/lib/acp/agent-host';
 import type { ChatEntryPoint } from '@/lib/acp/chat-open-timing';
 import { getRegisteredAgentOptions } from '@/lib/acp/registered-agents';
 import {
+  type AgentThreadClient,
   getAgentThreadClient,
   ThreadAttachmentsUnavailableError,
   ThreadChannelUnavailableError,
@@ -28,16 +29,27 @@ import {
 import {
   adoptDraftLeftInUnsentChat,
   keepHandedOverThreadDraft,
+  threadDraftPlace,
 } from '@/lib/acp/thread-draft-storage';
 import { threadInstallFailureCopy } from '@/lib/acp/thread-install-failure-copy';
 import { threadChannelUnavailableCopy } from '@/lib/acp/thread-refusal-copy';
 import { holdFirstMessage, worthHolding } from '@/lib/acp/unsent-first-message';
-import { getBrainScopeSignal } from '@/lib/brain-scope';
-import { brainStorageScope } from '@/lib/storage-scope';
+import { getBrainScopeSignal, getShownBrain, type ShownBrain } from '@/lib/brain-scope';
+import { placeStorageScope } from '@/lib/storage-scope';
 import { toast } from '@/lib/toast';
 
 const IMAGE_CAPABILITY_WATCH_MS = 60_000;
 const inflightLaunches = new WeakMap<object, Map<string, AbortSignal>>();
+// precedent #project-scope-as-one-unit app-wide: keyed by a chat client that outlives the switch on purpose, holding no project data.
+const ownedLaunchScopes = new WeakMap<object, AbortSignal>();
+
+function ownedLaunchScope(client: object): AbortSignal {
+  const known = ownedLaunchScopes.get(client);
+  if (known !== undefined) return known;
+  const scope = new AbortController().signal;
+  ownedLaunchScopes.set(client, scope);
+  return scope;
+}
 
 function launchesInFlightAt(client: object): Map<string, AbortSignal> {
   const known = inflightLaunches.get(client);
@@ -62,6 +74,7 @@ export type ThreadLaunchFailure =
     };
 
 function warnWhenLaunchedImagesAreUnsupported(
+  client: AgentThreadClient,
   info: ThreadInfo,
   attachments: readonly AttachmentPart[] | undefined,
   scope: AbortSignal,
@@ -72,7 +85,6 @@ function warnWhenLaunchedImagesAreUnsupported(
     !attachments.some((part) => part.kind === 'image' && part.path === undefined)
   )
     return;
-  const client = getAgentThreadClient();
   const agentName = agentDisplayName(info.agent.name);
   const stop = () => {
     clearTimeout(timer);
@@ -99,10 +111,14 @@ function warnWhenLaunchedImagesAreUnsupported(
   check();
 }
 
-function handOverDraftLeftInUnsentChat(threadId: string): void {
+function handOverDraftLeftInUnsentChat(
+  threadId: string,
+  brain: ShownBrain | null,
+  client: AgentThreadClient,
+): void {
   const shown = readThreadDraft(threadId);
   if (shown !== null && !isEmptyThreadDraft(shown)) return;
-  const left = adoptDraftLeftInUnsentChat(threadId, getAgentThreadClient());
+  const left = adoptDraftLeftInUnsentChat(threadDraftPlace(threadId, brain), client);
   if (left !== null && shown !== null)
     stageThreadDraftContent(threadId, {
       storedAsDraft: true,
@@ -113,6 +129,7 @@ function handOverDraftLeftInUnsentChat(threadId: string): void {
 
 export type AgentThreadLaunchRequest = {
   readonly agent: { source: 'registry' | 'custom'; id: string };
+  readonly owner?: { readonly brain: ShownBrain | null; readonly client: AgentThreadClient };
   readonly agentName?: string;
   readonly documentPath?: string | null;
   readonly titleHint?: string | null;
@@ -126,6 +143,7 @@ export type AgentThreadLaunchRequest = {
   readonly onClosedWhileStarting?: () => void;
   readonly stillWanted?: () => boolean;
   readonly toastOnFailure?: boolean;
+  readonly outlivesBrainSwitch?: boolean;
 } & (
   | { readonly prompt?: string | null; readonly stageDraft?: never }
   | { readonly prompt?: never; readonly stageDraft: string | ThreadDraftContent }
@@ -157,11 +175,16 @@ export function launchAgentThread({
   onClosedWhileStarting,
   stillWanted,
   toastOnFailure = true,
+  owner,
+  outlivesBrainSwitch,
 }: AgentThreadLaunchRequest): Promise<ThreadLaunchOutcome> {
   const launchKey = `${agent.source}:${agent.id}`;
-  const scope = getBrainScopeSignal();
-  const draftScope = brainStorageScope();
-  const client = getAgentThreadClient();
+  const { brain, client } = owner ?? {
+    brain: getShownBrain(),
+    client: getAgentThreadClient(),
+  };
+  const scope = outlivesBrainSwitch === true ? ownedLaunchScope(client) : getBrainScopeSignal();
+  const draftScope = placeStorageScope(brain);
   const inFlight = launchesInFlightAt(client);
   if (inFlight.get(launchKey) === scope) return Promise.resolve('deduped');
   const opensEmpty = prompt === null && stageDraft == null && (attachments?.length ?? 0) === 0;
@@ -208,9 +231,9 @@ export function launchAgentThread({
       },
     )
     .then((info) => {
-      warnWhenLaunchedImagesAreUnsupported(info, attachments, scope);
+      warnWhenLaunchedImagesAreUnsupported(client, info, attachments, scope);
       if (closedWhileStarting) return 'started' as const;
-      if (opensEmpty && !scope.aborted) handOverDraftLeftInUnsentChat(info.threadId);
+      if (opensEmpty && !scope.aborted) handOverDraftLeftInUnsentChat(info.threadId, brain, client);
       if (stageDraft != null) {
         try {
           if (typeof stageDraft === 'string') stageThreadDraft(info.threadId, stageDraft);

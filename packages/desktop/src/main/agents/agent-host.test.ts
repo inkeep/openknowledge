@@ -15,6 +15,7 @@ import {
   forwardAgentHostOutput,
 } from './agent-host.ts';
 import { TERMINAL_FOLDER_TIMEOUT_MS } from './agent-host-requests.ts';
+import { registrationBrain } from './window-agent-brain.ts';
 
 function fakeChild(acknowledge = true) {
   const listeners: {
@@ -438,6 +439,47 @@ describe('createAgentHost', () => {
     second.ready();
     expect(await next).toMatchObject({ apiBase: 'http://127.0.0.1:4000' });
     expect(forks).toBe(2);
+  });
+});
+
+describe("a Cloud brain the window's agent panel keeps after the window leaves it", () => {
+  const held: AgentBrain = { ...brain, key: 'cloud:held-id', workDir: '/held-folder' };
+
+  test('a chat in it reaches the host registered at that brain’s own folder while no window shows it', async () => {
+    const fake = fakeChild();
+    const host = createAgentHost({ fork: () => fake.child, log: recordingLog().log });
+    const endpoint = host.endpointFor(
+      held,
+      registrationBrain(held, () => null, 'held'),
+    );
+    fake.ready();
+    await expect(endpoint).resolves.toMatchObject({ token: 't' });
+    expect(fake.sent).toEqual([expect.objectContaining({ type: 'register', project: held })]);
+  });
+
+  test('a window showing it again lends the brain’s current folder to the registration', async () => {
+    const fake = fakeChild();
+    const host = createAgentHost({ fork: () => fake.child, log: recordingLog().log });
+    const shownAgain: AgentBrain = { ...held, workDir: '/moved-folder' };
+    const endpoint = host.endpointFor(
+      held,
+      registrationBrain(held, () => shownAgain, 'held'),
+    );
+    fake.ready();
+    await expect(endpoint).resolves.toMatchObject({ token: 't' });
+    expect(fake.sent).toMatchObject([{ type: 'register', project: { workDir: '/moved-folder' } }]);
+  });
+
+  test('the brain shown in the window still refuses an endpoint once no window shows it', async () => {
+    const fake = fakeChild();
+    const host = createAgentHost({ fork: () => fake.child, log: recordingLog().log });
+    const endpoint = host.endpointFor(
+      held,
+      registrationBrain(held, () => null, 'shown'),
+    );
+    fake.ready();
+    await expect(endpoint).rejects.toThrow('The window changed before registration.');
+    expect(fake.sent).toEqual([]);
   });
 });
 

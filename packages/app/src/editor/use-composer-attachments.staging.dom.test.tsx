@@ -61,7 +61,7 @@ vi.mock('node:fs/promises', async (importOriginal) => {
 });
 
 type IpcMain = Parameters<typeof registerChatAttachmentIpc>[0]['ipc'];
-type IpcEvent = Parameters<Parameters<typeof registerChatAttachmentIpc>[0]['brainForSender']>[0];
+type IpcEvent = Parameters<Parameters<typeof registerChatAttachmentIpc>[0]['placeOfSender']>[0];
 type IpcRenderer = Parameters<typeof createInvoker>[0];
 let home: string;
 let client: AgentThreadClient;
@@ -109,7 +109,7 @@ beforeEach(() => {
   registerChatAttachmentIpc({
     ipc,
     attachments: createChatAttachments({ home, sources: attachmentSourcesHere }),
-    brainForSender: () => 'project',
+    placeOfSender: () => ({ shown: 'project', holds: () => false }),
   });
   const renderer = {
     invoke: async (key: string, ...args: unknown[]) => {

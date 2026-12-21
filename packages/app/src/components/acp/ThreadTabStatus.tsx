@@ -53,10 +53,12 @@ export function ThreadTabPeek({
   info,
   threadId,
   label,
+  brain,
 }: {
   info: ThreadInfo;
   threadId: string;
   label: string;
+  brain?: string;
 }): ReactNode {
   const { t, i18n } = useLingui();
   const now = useActivityClock();
@@ -67,6 +69,7 @@ export function ThreadTabPeek({
   return (
     <span className="flex max-w-64 flex-col gap-0.5 text-start">
       <span className="break-words font-medium">{label}</span>
+      {brain === undefined ? null : <span className="break-words">{brain}</span>}
       <span>{status}</span>
       {stoppedWaiting ? <span>{t`Stopped waiting for your approval`}</span> : null}
       {unread ? <span>{t`New activity`}</span> : null}

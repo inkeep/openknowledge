@@ -25,6 +25,7 @@ import {
   getShownBrain,
   registerBrainScopeReset,
   rememberBrowserLocalBrainId,
+  type ShownBrain,
   shownOnThisComputer,
   subscribeShownBrain,
 } from './brain-scope';
@@ -378,7 +379,10 @@ export interface CloudBrain {
 }
 
 export function getCloudBrain(windowLike?: WindowLike): CloudBrain | null {
-  const shown = getShownBrain();
+  return cloudBrainOf(getShownBrain(), windowLike);
+}
+
+export function cloudBrainOf(shown: ShownBrain | null, windowLike?: WindowLike): CloudBrain | null {
   if (!onDesktop(windowLike) || shown?.kind !== 'cloud') return null;
   const origin = shown.brain.account.server;
   const brainId = shown.brain.brainId;

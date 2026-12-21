@@ -19,6 +19,8 @@ import { switchToLocalBrain } from './local-brain-navigation';
 export interface BrainArrival {
   readonly focus: 'stay' | 'heading' | 'files';
   readonly destination?: BrainDestination;
+  readonly hash?: string;
+  readonly onAccepted?: () => void;
   readonly reopenAfterMove?: true;
 }
 
@@ -48,14 +50,22 @@ function goToCloudBrainByIdentity(
 export async function goToBrain(
   router: ShellRouter,
   brain: BrainIdentity,
-  { focus, destination, reopenAfterMove }: BrainArrival,
+  { focus, destination, hash: route, onAccepted, reopenAfterMove }: BrainArrival,
 ): Promise<void> {
-  const hash = arrivalHash(brain, destination);
+  const hash = arrivalHash(brain, destination) ?? route;
   const at = hash === undefined ? { keepsShownPage: true } : { hash };
+  const accepted = () => {
+    finishArrival(brain, destination);
+    onAccepted?.();
+  };
   if (brain.host === 'device') {
     prepareArrival(brain, destination);
-    await switchToLocalBrain(router, { brainId: brain.brainId, focus, ...at });
-    finishArrival(brain, destination);
+    await switchToLocalBrain(router, {
+      brainId: brain.brainId,
+      focus,
+      ...at,
+      onAccepted: accepted,
+    });
     return;
   }
   const order = takePlaceInNavigationOrder(router);
@@ -80,7 +90,7 @@ export async function goToBrain(
         }),
       focus,
       ...at,
-      onAccepted: () => finishArrival(brain, destination),
+      onAccepted: accepted,
     },
     order.attempt(),
   );
