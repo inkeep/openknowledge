@@ -10,6 +10,7 @@ const DROP_NAMES = new Set([
   'tableRowEdges',
   'trailingAffordance',
   'fileHandler',
+  'pageFolderDrop',
   'pastedFileUpload',
   'gfmAutolink',
   'inlineLinkInputRule',

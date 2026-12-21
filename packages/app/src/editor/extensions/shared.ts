@@ -7,7 +7,7 @@ import FileHandler from '@tiptap/extension-file-handler';
 import { KeyboardNav } from '../block-ux/keyboard-nav';
 import { TiptapFindReplace } from '../find-replace/tiptap-find-replace-extension';
 import { GfmAutolink } from '../gfm-autolink-plugin';
-import { admitAssetUpload, uploadAndInsert } from '../image-upload/index.ts';
+import { admitAssetUpload } from '../image-upload/index.ts';
 import { uploadTransferBreadcrumbs } from '../image-upload/upload-breadcrumbs.ts';
 import { InlineLinkInputRule } from '../inline-link-input-rule';
 import { MathInputRule } from '../math-input-rule';
@@ -40,12 +40,12 @@ import { LocalRenderDrag } from './local-render-drag';
 import { MarkdownCheckboxes } from './markdown-checkboxes';
 import { MathInline } from './math-inline';
 import { MentionSuggestionExtension } from './mention-suggestion';
+import { insertDroppedFiles, PageFolderDrop } from './page-file-drop';
 import { PastedFileUpload } from './pasted-file-upload';
 import { RawMdxFallback } from './raw-mdx-fallback';
 import { ReadOnlyPointerSelection } from './read-only-pointer-selection';
 import { RetargetedPressCaret } from './retargeted-press-caret';
 import { SelectionStatePlugin } from './selection-state-plugin';
-import { positionOutsideSelfClosingComponent } from './self-closing-component-selection';
 import { SlashCommand } from './slash-command';
 import { SourceDirtyObserver } from './source-dirty-observer';
 import { SuggestionCompositionEnd } from './suggestion-ime';
@@ -117,13 +117,11 @@ export const sharedExtensions = [
       return [uploadTransferBreadcrumbs()];
     },
   }),
+  PageFolderDrop,
   FileHandler.configure({
     onDrop(editor, files, pos) {
       if (!admitAssetUpload(editor, files)) return;
-      const insertPos = positionOutsideSelfClosingComponent(editor.state.doc, pos);
-      for (const file of files) {
-        uploadAndInsert(file, editor, insertPos, { entry: 'drop' });
-      }
+      insertDroppedFiles(editor, files, pos);
     },
   }),
   PastedFileUpload,

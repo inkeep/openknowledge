@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { rmSync } from 'node:fs';
-import { writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { ElementHandle, Locator, Page } from '@playwright/test';
+import type { ElementHandle, Locator, Page, TestInfo } from '@playwright/test';
 import {
   type ApiHelpers,
   createMp3Buffer,
@@ -719,6 +719,87 @@ test('an OS image file dropped on the page body in rich mode uploads and inserts
   expect(uploads.length).toBeGreaterThan(0);
   await stored;
   await expect(page).toHaveURL(new RegExp(`#/${escapeRegExp(seed.target)}\\.md$`));
+});
+
+const FOLDER_DROP_MESSAGE =
+  "Folders can't be dropped here. Drop the files inside the folder instead.";
+
+async function makeOsFolder(testInfo: TestInfo, name: string): Promise<string> {
+  const folder = testInfo.outputPath(name);
+  await mkdir(folder, { recursive: true });
+  await writeFile(join(folder, 'inside.txt'), 'inside the folder');
+  return folder;
+}
+
+const UPLOAD_ATTEMPT_LINE = '{"event":"ok-upload-attempt"';
+
+function recordUploadAttempts(page: Page): unknown[] {
+  const attempts: unknown[] = [];
+  page.on('console', (message) => {
+    if (message.text().startsWith(UPLOAD_ATTEMPT_LINE)) attempts.push(JSON.parse(message.text()));
+  });
+  return attempts;
+}
+
+async function dropOsPathsOnRichBody(page: Page, seed: Seed, paths: string[]): Promise<void> {
+  const to = await pointBetweenBravoAndCharlie(page, seed, 'rich');
+  const data = { items: [], files: paths, dragOperationsMask: 1 };
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Input.dispatchDragEvent', { type: 'dragEnter', x: to.x, y: to.y, data });
+  await cdp.send('Input.dispatchDragEvent', { type: 'dragOver', x: to.x, y: to.y, data });
+  await cdp.send('Input.dispatchDragEvent', { type: 'drop', x: to.x, y: to.y, data });
+}
+
+test('an OS folder dropped on the page body in rich mode is refused as a folder', async ({
+  page,
+  api,
+}, testInfo) => {
+  const seed = newSeed();
+  await seedTarget(api, seed);
+  await openTarget(page, seed, 'rich');
+  const folder = await makeOsFolder(testInfo, `Trip ${seed.id}`);
+  const attempts = recordUploadAttempts(page);
+  const before = await sourceText(page);
+
+  await dropOsPathsOnRichBody(page, seed, [folder]);
+
+  await expect(page.getByText(FOLDER_DROP_MESSAGE)).toBeVisible();
+  expect(attempts).toEqual([]);
+  expect(await sourceText(page)).toBe(before);
+});
+
+test('an OS folder dropped beside an image on the page body is refused while the image still uploads', async ({
+  page,
+  api,
+}, testInfo) => {
+  const seed = newSeed();
+  await seedTarget(api, seed);
+  await openTarget(page, seed, 'rich');
+  const folder = await makeOsFolder(testInfo, `Trip ${seed.id}`);
+  const fileName = `sidebar-drop-mixed-${seed.id}.png`;
+  const filePath = testInfo.outputPath(fileName);
+  await writeFile(filePath, createPngBuffer(`mixed-${seed.id}`));
+  const attempts = recordUploadAttempts(page);
+  const stored = uploadStored(page);
+
+  await dropOsPathsOnRichBody(page, seed, [folder, filePath]);
+
+  await expect(page.getByText(FOLDER_DROP_MESSAGE)).toBeVisible();
+  await stored;
+  const src = `${seed.target}.assets/${fileName}`;
+  const shape = new RegExp(`<img\\s+src="/?${escapeRegExp(src)}"`);
+  await expect.poll(() => sourceText(page)).toMatch(shape);
+  const text = await sourceText(page);
+  expectInsertedBetweenBravoAndCharlie(text, seed, shape, fileName);
+  expectOwnBlockBetweenBravoAndCharlie(text, seed, mediaLine('img', src));
+  await expect(page.getByText(/Couldn't read/)).toHaveCount(0);
+  expect(attempts).toEqual([
+    expect.objectContaining({
+      entry: 'drop',
+      documentPath: `${seed.target}.md`,
+      assetName: fileName,
+    }),
+  ]);
 });
 
 interface Box {
