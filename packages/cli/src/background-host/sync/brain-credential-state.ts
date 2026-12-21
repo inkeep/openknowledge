@@ -11,7 +11,7 @@ export type HeldCredential =
 export type CredentialRefresh =
   | { readonly kind: 'ok' }
   | { readonly kind: 'retrying' }
-  | { readonly kind: 'not-found'; readonly inMs: number }
+  | { readonly kind: 'backoff'; readonly inMs: number }
   | { readonly kind: 'deleted' };
 
 export interface BrainCredentialState {
@@ -27,7 +27,10 @@ export type BrainCredentialEvent =
       readonly credential: CloudCredential;
       readonly principal: string | null;
     }
-  | { readonly kind: 'refresh-failed'; readonly reason: 'sign-in-required' | 'not-found' | 'other' }
+  | {
+      readonly kind: 'refresh-failed';
+      readonly reason: 'sign-in-required' | 'brain-read' | 'other';
+    }
   | { readonly kind: 'reset' }
   | { readonly kind: 'deleted' };
 
@@ -39,7 +42,7 @@ export type BrainCredentialTimer =
 
 export const CREDENTIAL_RENEW_LEAD_MS = 60_000;
 const RETRY_MS = 30_000;
-const NOT_FOUND_MAX_MS = 10 * 60_000;
+const MAX_RETRY_MS = 10 * 60_000;
 
 const NONE: HeldCredential = Object.freeze({ kind: 'none' });
 const OK: CredentialRefresh = Object.freeze({ kind: 'ok' });
@@ -67,7 +70,7 @@ export function stepBrainCredential(
       const changed = state.held.kind === 'held';
       return {
         next: { revision: state.revision + (changed ? 1 : 0), held: NONE, refresh: OK },
-        timer: state.refresh.kind === 'not-found' ? { kind: 'cancel' } : { kind: 'keep' },
+        timer: state.refresh.kind === 'backoff' ? { kind: 'cancel' } : { kind: 'keep' },
         announce: true,
       };
     }
@@ -90,11 +93,11 @@ export function stepBrainCredential(
       if (event.reason === 'sign-in-required')
         return { next: { ...state, refresh: OK }, timer: { kind: 'cancel' }, announce: false };
       const inMs =
-        event.reason === 'not-found' && state.refresh.kind === 'not-found'
-          ? Math.min(state.refresh.inMs * 2, NOT_FOUND_MAX_MS)
+        event.reason === 'brain-read' && state.refresh.kind === 'backoff'
+          ? Math.min(state.refresh.inMs * 2, MAX_RETRY_MS)
           : RETRY_MS;
       const refresh: CredentialRefresh =
-        event.reason === 'not-found' ? { kind: 'not-found', inMs } : { kind: 'retrying' };
+        event.reason === 'brain-read' ? { kind: 'backoff', inMs } : { kind: 'retrying' };
       return {
         next: { ...state, refresh },
         timer: { kind: 'retry', inMs },

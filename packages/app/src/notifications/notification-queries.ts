@@ -1,4 +1,3 @@
-import { notificationPollInterval } from '@inkeep/openknowledge-core/notifications-api';
 import {
   classifyPublicApiError,
   isPublicApiRouteNotFound,
@@ -23,9 +22,10 @@ import {
 import { useEffect } from 'react';
 import { tabSessionId } from '@/editor/tab-identity';
 import { accountQueryPrefix } from '@/lib/data/query-client';
+import { readAgain } from '@/lib/data/read-again';
 import { retryTransientOnceWhileOnline } from '@/lib/data/resource-error';
 import { subscribeToDocumentsChanged } from '@/lib/documents-events';
-import { pageIdleMs, subscribeToPageActivity } from '@/lib/input-modality';
+import { pagePollingState, pollWhileActive, subscribeToPollingResume } from '@/lib/page-polling';
 import { type InboxEntry, inboxEntries } from './inbox-entries';
 import { reportMarkReadFailure } from './inbox-list';
 import {
@@ -232,7 +232,7 @@ export function brainWorkspaceOptions(accountId: string | null, brainId: string)
     enabled: accountId !== null,
     networkMode: 'offlineFirst',
     retry: lookupRetry,
-    refetchInterval: lookupRecoveryInterval,
+    refetchInterval: pollWhileActive(lookupRecoveryInterval),
     refetchOnReconnect: lookupRefetchOnReconnect,
     staleTime: Number.POSITIVE_INFINITY,
     meta: { diagnostic: 'inbox brain workspace' },
@@ -258,7 +258,7 @@ export function workspaceBrainsOptions(accountId: string, workspaceId: string) {
     },
     networkMode: 'offlineFirst',
     retry: lookupRetry,
-    refetchInterval: lookupRecoveryInterval,
+    refetchInterval: pollWhileActive(lookupRecoveryInterval),
     refetchOnReconnect: lookupRefetchOnReconnect,
     meta: { diagnostic: 'inbox workspace brains' },
   });
@@ -760,30 +760,28 @@ export function markNotificationsRead(
     );
 }
 
-export function notificationRefetchInterval() {
-  return notificationPollInterval(pageIdleMs(), ACTIVE_POLL_MS);
-}
+export const notificationRefetchInterval = pollWhileActive(ACTIVE_POLL_MS);
 
 export function useNotificationsLive(accountId: string | null): void {
   const queryClient = useQueryClient();
   useEffect(() => {
     if (accountId === null) return;
     const keys = notificationKeys(accountId);
-    const refresh = () => {
-      const deferred =
-        document.visibilityState === 'hidden' || notificationRefetchInterval() === false;
-      if (deferred) void queryClient.cancelQueries({ queryKey: keys.all });
-      void queryClient.invalidateQueries({
-        queryKey: keys.all,
-        refetchType: deferred ? 'none' : 'active',
-      });
+    const refreshStale = () => {
+      if (pagePollingState() === 'paused') return;
+      void queryClient.refetchQueries(
+        { queryKey: keys.all, type: 'active', stale: true },
+        { cancelRefetch: false },
+      );
     };
-    const stopActivity = subscribeToPageActivity((idleMs) => {
-      if (notificationPollInterval(idleMs, ACTIVE_POLL_MS) === ACTIVE_POLL_MS) return;
-      for (const queryKey of [keys.all, keys.arrivals]) {
-        void queryClient.refetchQueries({ queryKey, type: 'active' }, { cancelRefetch: false });
+    const refresh = () => {
+      if (pagePollingState() === 'paused') {
+        void readAgain(queryClient, { queryKey: keys.all, refetchType: 'none' }).then(refreshStale);
+      } else {
+        void queryClient.invalidateQueries({ queryKey: keys.all });
       }
-    });
+    };
+    const stopActivity = subscribeToPollingResume(refreshStale);
     const stopDocuments = subscribeToDocumentsChanged((channels) => {
       if (channels.includes('notifications')) refresh();
     });

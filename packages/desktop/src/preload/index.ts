@@ -209,6 +209,14 @@ ipcRenderer.on('ok:accessibility:changed', (_event, info: { screenReaderActive: 
   screenReaderActive = info.screenReaderActive === true;
 });
 
+let screenLocked = parseArg('screen-locked') === '1';
+const screenLockListeners = new Set<(locked: boolean) => void>();
+ipcRenderer.on('ok:screen-lock', (_event, locked: boolean) => {
+  if (screenLocked === locked) return;
+  screenLocked = locked;
+  for (const listener of screenLockListeners) listener(locked);
+});
+
 const menuActionListeners = new Set<(action: OkMenuAction, origin: OkMenuActionOrigin) => void>();
 function deliverMenuAction(dispatch: OkMenuActionDispatch): void {
   for (const listener of menuActionListeners) {
@@ -1682,6 +1690,14 @@ const bridge: Omit<OkDesktopBridge, 'windowKind'> = {
     cliPreflight: (cli) => invoke('ok:terminal:cli-preflight', { cli }),
     cliInstalledMap: () => invoke('ok:terminal:cli-installed-map'),
     windowsShells: () => invoke('ok:terminal:windows-shells'),
+  },
+
+  screenLock: {
+    isLocked: () => screenLocked,
+    onChange(listener) {
+      screenLockListeners.add(listener);
+      return () => screenLockListeners.delete(listener);
+    },
   },
 
   accessibility: {

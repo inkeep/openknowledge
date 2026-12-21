@@ -139,6 +139,7 @@ export interface HostSyncOptions {
   readonly publish: (event: FolderRelayEvent) => void;
   readonly registry?: HostProcessRegistry;
   readonly onBindingsChanged?: () => void;
+  readonly onNetworkUp?: () => void;
   readonly holdFolderEdit?: () => () => void;
   readonly holdSync?: () => () => void;
   readonly holdSyncFor?: (connection: ControlConnection, ended: () => void) => void;
@@ -718,7 +719,8 @@ export function startHostSync(options: HostSyncOptions): HostSync {
   reachability.onNetworkUp(() => {
     const unchecked = [...disconnected];
     disconnected.clear();
-    for (const brainUrl of unchecked) void options.credentials.ensure(brainUrl);
+    for (const brainUrl of unchecked) void options.credentials.ensure(brainUrl, 'network-up');
+    options.onNetworkUp?.();
   });
   const handoffs = createHostHandoffs(paths, log, logger);
   const stagingBase = join(paths.dataDir, STAGING_ROOTS_DIR);

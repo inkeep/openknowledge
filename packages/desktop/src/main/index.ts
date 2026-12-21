@@ -368,6 +368,7 @@ import type { FrontDoorAuth } from './cloud/front-door-auth.ts';
 import {
   createHostedNotificationMarkFile,
   createHostedNotificationPoll,
+  type HostedNotificationPoll,
 } from './cloud/hosted-notification-poll.ts';
 import { createCloudRuntime } from './cloud/index.ts';
 import {
@@ -428,6 +429,7 @@ import {
   type ShellNotificationSource,
 } from './desktop-notifications.ts';
 import { createDesktopPersonalSettings } from './desktop-personal-settings.ts';
+import { watchDesktopPolling } from './desktop-polling.ts';
 import {
   createDesktopProcessObservability,
   type DesktopProcessObservability,
@@ -1628,6 +1630,7 @@ function loneFileSessionOf(appWindow: AppWindow<BrowserWindow>): LoneFileSession
 function appWindowRuntimeArgs(): string[] {
   return withWindowRuntimeArgs([
     `--ok-app-version=${app.getVersion()}`,
+    ...(desktopPolling?.isLocked() ? ['--ok-screen-locked=1'] : []),
     ...(windowInstanceLabels.renderer === null
       ? []
       : [`--ok-instance-label=${windowInstanceLabels.renderer}`]),
@@ -2552,9 +2555,20 @@ function ensureDesktopNotifications(): DesktopNotifications {
   return desktopNotifications;
 }
 
-function startHostedNotificationPoll(frontDoor: FrontDoorAuth): void {
+let desktopPolling: ReturnType<typeof watchDesktopPolling> | undefined;
+
+function startDesktopPolling(frontDoor: FrontDoorAuth | undefined): void {
+  let poll: HostedNotificationPoll | null = null;
+  desktopPolling = watchDesktopPolling({
+    platform: process.platform,
+    powerMonitor,
+    registry: installedAppWindows().registry,
+    reportPollingState: (state) => cloudBackgroundHost?.reportPollingState(state),
+    onWake: () => void poll?.pollNow(),
+  });
+  if (!frontDoor) return;
   const log = getLogger('hosted-notifications');
-  const poll = createHostedNotificationPoll({
+  poll = createHostedNotificationPoll({
     account: frontDoor,
     origin: launcherCloudOrigin,
     fetch: (url, init) => fetch(url, init),
@@ -2564,10 +2578,7 @@ function startHostedNotificationPoll(frontDoor: FrontDoorAuth): void {
     }),
     notifications: ensureDesktopNotifications(),
     badge: ensureAppBadge(),
-    systemIdleMs: () =>
-      powerMonitor.getSystemIdleState(1) === 'locked'
-        ? 'locked'
-        : powerMonitor.getSystemIdleTime() * 1_000,
+    pollingState: desktopPolling.sample,
     focusedBrain: () => {
       const focused = BrowserWindow.getFocusedWindow();
       if (focused === null) return null;
@@ -2582,9 +2593,7 @@ function startHostedNotificationPoll(frontDoor: FrontDoorAuth): void {
     log,
   });
   if (poll === null) return;
-  powerMonitor.on('resume', () => void poll.pollNow());
-  powerMonitor.on('unlock-screen', () => void poll.pollNow());
-  app.once('will-quit', () => poll.stop());
+  app.once('will-quit', () => poll?.stop());
   void poll.start();
 }
 
@@ -4232,7 +4241,7 @@ async function registerIpcHandlers() {
   serviceReady.resolve();
   const frontDoor = activeService?.kind === 'device' ? undefined : hostAuth;
   cloudFrontDoor = frontDoor;
-  if (frontDoor) startHostedNotificationPoll(frontDoor);
+  startDesktopPolling(frontDoor);
   agentSignIn =
     frontDoor &&
     createAgentSignIn({
@@ -6381,6 +6390,7 @@ function bootPrimaryInstance(): void {
     });
     const retryDelivery = () => crashDetection?.notifyRendererReady();
     contents.on('did-finish-load', () => {
+      desktopPolling?.windowLoaded(contents.id);
       retryDelivery();
       desktopProcessObservability?.sampleNow('renderer-ready', {
         contentsId: contents.id,

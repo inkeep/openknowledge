@@ -13,6 +13,7 @@ import {
   type QueryKey,
 } from '@tanstack/react-query';
 import { linkIndexBuildingWaitMs } from '@/lib/link-index-building';
+import { resumePollingQueries, subscribeToPollingResume } from '@/lib/page-polling';
 import { refetchOnReturn } from '@/lib/return-refresh';
 import { thisPageCloudServer } from '@/lib/storage-scope';
 import type { DeviceBrainSettingsPlace } from './clients/device-brain-settings-client';
@@ -175,6 +176,8 @@ export function createQueryClient(): QueryClient {
 export const queryClient = createQueryClient();
 
 queryClient.mount();
+if (typeof document !== 'undefined')
+  subscribeToPollingResume(() => resumePollingQueries(queryClient));
 
 export interface QueryAnswer<T> {
   readonly data: T;

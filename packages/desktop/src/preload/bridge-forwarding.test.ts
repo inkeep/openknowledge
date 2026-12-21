@@ -111,6 +111,7 @@ type ShellWindowMembers = Required<
 >;
 
 type BridgeProbe = ShellWindowMembers & {
+  screenLock: NonNullable<OkDesktopBridge['screenLock']>;
   agents: Required<NonNullable<OkDesktopBridge['agents']>>;
   spellcheck: OkDesktopBridge['spellcheck'];
   onDeepLink(cb: (payload: OkDeepLinkPayload) => void): () => void;
@@ -301,6 +302,21 @@ afterEach(() => {
 });
 
 describe('preload argv config', () => {
+  it('remembers a screen lock before the renderer mounts and delivers changes until unsubscribed', async () => {
+    const { screenLock } = await loadBridge();
+    emit('ok:screen-lock', true);
+    expect(screenLock.isLocked()).toBe(true);
+    const changes: boolean[] = [];
+    const stop = screenLock.onChange((locked) => changes.push(locked));
+    emit('ok:screen-lock', false);
+    expect(screenLock.isLocked()).toBe(false);
+    stop();
+    emit('ok:screen-lock', true);
+    expect(changes).toEqual([false]);
+    expect(screenLock.isLocked()).toBe(true);
+    expect(invokeMock).not.toHaveBeenCalled();
+  });
+
   it('receives Cloud navigation before the renderer mounts and delivers it once after subscription', async () => {
     const bridge = await loadBridge();
     const payload: OkDeepLinkPayload = {

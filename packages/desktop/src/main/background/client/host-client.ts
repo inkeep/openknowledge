@@ -7,7 +7,7 @@ import {
   currentCloudBrainUrl,
   earlierCloudProjectUrl,
 } from '@inkeep/openknowledge-core/cloud-brain-url';
-import { compareAppVersions } from '@inkeep/openknowledge-core/cloud-constants';
+import { compareAppVersions, type PollingState } from '@inkeep/openknowledge-core/cloud-constants';
 import type {
   BackgroundHostAccountEvent,
   BackgroundHostAddresses,
@@ -18,6 +18,7 @@ import type {
 } from '@inkeep/openknowledge-core/desktop-bridge';
 import {
   APP_CHATS_REQUEST,
+  APP_POLLING_REQUEST,
   APP_WINDOWS_REQUEST,
   type AppChat,
   type AppWindowEntry,
@@ -229,6 +230,7 @@ export interface BackgroundHostClient {
   resumeAfterUpdate(): void;
   ask(kind: string, params: Record<string, unknown>): Promise<HostAnswer>;
   reportOpenBrains(brains: readonly AppWindowEntry[]): void;
+  reportPollingState(state: PollingState): void;
   reportChats(chats: readonly AppChat[]): void;
   close(): void;
 }
@@ -668,6 +670,19 @@ export function createBackgroundHostClient(deps: BackgroundHostClientDeps): Back
       );
   };
 
+  let polling: PollingState | undefined;
+  const sendPollingState = (client: ControlClient) => {
+    if (polling === undefined) return;
+    client
+      .request(APP_POLLING_REQUEST, { state: polling })
+      .catch((error: unknown) =>
+        deps.logger.warn(
+          { err: error instanceof Error ? error : new Error(String(error)) },
+          'could not tell the background host the app’s polling state',
+        ),
+      );
+  };
+
   let openBrains: readonly AppWindowEntry[] = [];
   const sendOpenBrains = (client: ControlClient) => {
     client
@@ -778,6 +793,7 @@ export function createBackgroundHostClient(deps: BackgroundHostClientDeps): Back
     owedStart = null;
     if (sameBuild) replacementTriesSpent = false;
     setStatus('running');
+    sendPollingState(client);
     if (openBrains.length > 0) sendOpenBrains(client);
     if (chats.length > 0) sendChats(client);
     return client;
@@ -1231,6 +1247,11 @@ export function createBackgroundHostClient(deps: BackgroundHostClientDeps): Back
     reportOpenBrains(brains) {
       openBrains = [...brains];
       if (control) sendOpenBrains(control);
+    },
+    reportPollingState(state) {
+      if (polling === state) return;
+      polling = state;
+      if (control) sendPollingState(control);
     },
     drainForUpdate(timeoutMs = 20_000) {
       updateDrain ??= (async () => {

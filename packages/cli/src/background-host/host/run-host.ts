@@ -27,6 +27,7 @@ import {
   describeCloudError,
   type SignedInAccount,
 } from '@inkeep/openknowledge-core/cloud-auth';
+import type { PollingState } from '@inkeep/openknowledge-core/cloud-constants';
 import type { BackgroundHostAccountEvent } from '@inkeep/openknowledge-core/desktop-bridge';
 import {
   LOCAL_ENDPOINT_EVENT_TYPES,
@@ -40,8 +41,10 @@ import {
 import { classifyPublicApiError } from '@inkeep/openknowledge-core/public-api';
 import {
   APP_CHATS_REQUEST,
+  APP_POLLING_REQUEST,
   APP_WINDOWS_REQUEST,
   AppChatsRequestSchema,
+  AppPollingRequestSchema,
   AppWindowsRequestSchema,
   answerGatewayOwnerProof,
   type BackgroundHostPaths,
@@ -1016,6 +1019,9 @@ export async function runBackgroundHost(
         publish: (event) => control?.publish('folders', writeFolderMessage(event)),
         registry,
         onBindingsChanged: () => refreshDiscoverySkill(),
+        onNetworkUp: () => {
+          if (cloudBrains?.unreachable?.()) refreshDiscovery();
+        },
         holdFolderEdit: () => holds.take('folder-edit'),
         holdSync: () => holds.take('sync'),
         holdSyncFor: (connection, ended) => holds.holdSyncFor(connection, ended),
@@ -1110,9 +1116,16 @@ export async function runBackgroundHost(
             }
           : {}),
       });
+  let discoveryDue = false;
   const relistQuietly = () =>
     void cloudBrains
       ?.list({ signIn: 'never' })
+      .then(() => {
+        const result = cloudBrains.settled();
+        discoveryDue &&=
+          result?.reach === 'offline' || (result?.reach === 'unavailable' && result.retryable);
+        menuPushes?.changed();
+      })
       .catch((error: unknown) =>
         log(
           `cloud project relist failed: ${error instanceof Error ? `${error.name}: ${error.message}` : String(error)}`,
@@ -1362,8 +1375,6 @@ export async function runBackgroundHost(
     if (signedIn) return relistQuietly();
     forgetBrainList();
   });
-  const discoveryRelist = cloudBrains && setInterval(relistQuietly, DISCOVERY_RELIST_MS);
-  discoveryRelist?.unref();
   const eventLoopGaps = recordEventLoopGaps({
     intervalMs: options.eventLoopRecordMs ?? EVENT_LOOP_RECORD_MS,
     event: (fields, message) => logger.info(fields, message),
@@ -1546,6 +1557,33 @@ export async function runBackgroundHost(
       event: endpointLog.event,
     });
   const mySettings = accountSettings || thisComputersSettings;
+  const appPolling = new Map<number, PollingState>();
+  const currentPolling = (): PollingState => {
+    const states = [...appPolling.values()];
+    if (!states.length) {
+      const appConnected = control?.connections().some((client) => client.client === 'app');
+      return options.kind === 'app' && !appConnected ? 'paused' : 'active';
+    }
+    if (states.includes('active')) return 'active';
+    return states.includes('slow') ? 'slow' : 'paused';
+  };
+  const discoveryRelist =
+    cloudBrains &&
+    setInterval(() => {
+      discoveryDue = currentPolling() === 'paused';
+      if (!discoveryDue || cloudBrains.unreachable?.()) relistQuietly();
+    }, DISCOVERY_RELIST_MS);
+  discoveryRelist?.unref();
+  const refreshDiscovery = () => {
+    discoveryDue = currentPolling() === 'paused';
+    discoveryRelist?.refresh();
+    relistQuietly();
+  };
+  const updatePolling = () => {
+    const state = currentPolling();
+    if (accountSettings) accountSettings.setPollingState(state);
+    if (discoveryDue && state !== 'paused') refreshDiscovery();
+  };
   const delivery =
     deviceSettings &&
     deliverServerDiagnostics({
@@ -1650,7 +1688,10 @@ export async function runBackgroundHost(
       sendSettings?.();
     };
     if (accountSettings)
-      localEndpoint.onEventStreamsChanged((open) => accountSettings.eventStreams(open));
+      localEndpoint.onEventStreamsChanged((open) => {
+        accountSettings.setPollingState(currentPolling());
+        accountSettings.eventStreams(open);
+      });
     const temporaryFolders = {
       platform: process.platform,
       userHomes: pathSpellings(homedir(), process.platform),
@@ -2016,6 +2057,7 @@ export async function runBackgroundHost(
       notifications?.unsubscribed(connection.id);
       if (appWindows.drop(connection.id)) menuPushes?.changed();
       if (appChats.drop(connection.id)) menuPushes?.changed();
+      if (appPolling.delete(connection.id)) updatePolling();
     },
     onTopicsChanged: (connection) => {
       if (connection.topics.has('notifications')) notifications?.subscribed(connection.id);
@@ -2106,6 +2148,16 @@ export async function runBackgroundHost(
           throw new ControlError('bad-request', 'app-chats needs chats: the live in-app chats.');
         appChats.report(connection.id, request.data.chats);
         menuPushes?.changed();
+        return null;
+      },
+      [APP_POLLING_REQUEST]: (params, connection) => {
+        if (connection.client !== 'app')
+          throw new ControlError('unsupported', 'Only the app reports its polling state.');
+        const request = AppPollingRequestSchema.safeParse(params);
+        if (!request.success)
+          throw new ControlError('bad-request', 'app-polling needs a polling state.');
+        appPolling.set(connection.id, request.data.state);
+        updatePolling();
         return null;
       },
       [APP_WINDOWS_REQUEST]: (params, connection) => {

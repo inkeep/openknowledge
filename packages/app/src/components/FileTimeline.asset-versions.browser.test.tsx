@@ -12,6 +12,7 @@ import { setBrowserBrainId } from '@/lib/brain-capabilities';
 import { brainMemberPage } from '@/lib/data/brain-member-page.test-helper';
 import { removeResource } from '@/lib/data/resource';
 import { mentionPeople } from '@/lib/data/resources/mention-people';
+import { resetPageActivity } from '@/lib/input-modality';
 import {
   assetIdOf,
   assetLookupAnswer,
@@ -173,7 +174,7 @@ beforeEach(() => {
     lookup: (path) => assetLookupAnswer(path),
     list: () => listed([]),
   };
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
   vi.stubGlobal('fetch', answer);
   window.history.replaceState(null, '', `/projects/${PROJECT}/`);
   setBrowserBrainId(PROJECT);
@@ -184,12 +185,48 @@ afterEach(() => {
   setCommentsAvailable(false);
   removeResource(mentionPeople);
   vi.useRealTimers();
+  resetPageActivity();
   vi.unstubAllGlobals();
   setBrowserBrainId(null);
   window.history.replaceState(null, '', originalLocation);
 });
 
 describe('the file Timeline reaches a file’s versions by its asset ID', () => {
+  test('idle file history slows down, pauses, and refreshes on activity', async () => {
+    const minute = 60_000;
+    const wake = async () => {
+      document.dispatchEvent(new WheelEvent('wheel', { deltaY: 20 }));
+      await settle();
+    };
+    history.list = () => listed([version(`v${lists.length}`, 1, { current: true })]);
+    const listedVersion = (name: string) =>
+      vi.waitFor(() => expect(listedVersions()[0]).toBe(versionIdOf(name)));
+    const expectNoLookups = async (ms: number) => {
+      const before = lookups.length;
+      await settle(ms);
+      await act(() => afterAnimationFrames(2));
+      expect(lookups).toHaveLength(before);
+    };
+    await openTimeline();
+    await listedVersion('v1');
+    vi.setSystemTime(Date.now() + 5 * minute);
+    await settle(FILE_HISTORY_POLL_BASE_MS);
+    await listedVersion('v2');
+    await expectNoLookups(4 * minute);
+    await settle(minute);
+    await listedVersion('v3');
+
+    await settle(minute);
+    await wake();
+    await listedVersion('v4');
+    vi.setSystemTime(Date.now() + 30 * minute);
+    await expectNoLookups(10 * minute);
+    await wake();
+    await listedVersion('v5');
+    await settle(FILE_HISTORY_POLL_BASE_MS);
+    await listedVersion('v6');
+  });
+
   test('looks the file up by its path, then lists and pages its versions at that file’s routes, naming the file in no query', async () => {
     history.list = (assetId, cursor) =>
       assetId !== assetIdOf(PATH)

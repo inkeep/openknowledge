@@ -3,6 +3,7 @@ import type { OutgoingHttpHeaders } from 'node:http';
 import { dirname } from 'node:path';
 import { Readable, Writable } from 'node:stream';
 import { CONNECTION_TYPE_HEADER } from '@inkeep/openknowledge-core/client-version';
+import { type PollingState, pollInterval } from '@inkeep/openknowledge-core/cloud-constants';
 import {
   CLOUD_AUTH_ERROR,
   CLOUD_REQUEST_HEADER,
@@ -214,6 +215,7 @@ export interface MySettingsResolverOptions {
 
 export interface MySettingsResolver extends LocalEndpointMySettings {
   eventStreams(open: number): void;
+  setPollingState(state: PollingState): void;
   close(): Promise<void>;
 }
 
@@ -478,6 +480,7 @@ export function createMySettingsResolver(options: MySettingsResolverOptions): My
   let copyWork: Promise<unknown> = Promise.resolve();
   let lastView: string | undefined;
   let streamsOpen = 0;
+  let polling: PollingState = 'active';
   let timer: unknown;
   let timerGeneration = 0;
 
@@ -1298,7 +1301,7 @@ export function createMySettingsResolver(options: MySettingsResolverOptions): My
   };
 
   const check = async ({ firstRead }: { readonly firstRead: boolean }): Promise<void> => {
-    if (stopped || cloud.simulatedOffline) return;
+    if (stopped || cloud.simulatedOffline || polling === 'paused') return;
     const current = await who();
     if (current.kind !== 'account') return;
     const held = stateFor(current.accountId);
@@ -1315,6 +1318,7 @@ export function createMySettingsResolver(options: MySettingsResolverOptions): My
   const rearm = async (): Promise<void> => {
     timerGeneration += 1;
     const generation = timerGeneration;
+    if (polling === 'paused') return;
     const current = streamsOpen > 0 && !stopped ? await who() : undefined;
     if (generation !== timerGeneration) return;
     if (stopped || current?.kind !== 'account') {
@@ -1322,10 +1326,12 @@ export function createMySettingsResolver(options: MySettingsResolverOptions): My
       return;
     }
     if (timer !== undefined) return;
+    const delay = pollInterval(polling, accountSettingsPollDelayMs(random));
+    if (delay === false) return;
     timer = setTimer(() => {
       timer = undefined;
       void check({ firstRead: true }).then(rearm);
-    }, accountSettingsPollDelayMs(random));
+    }, delay);
   };
 
   const stopAccountChanges = cloud.onAccountChange(() => {
@@ -1349,6 +1355,13 @@ export function createMySettingsResolver(options: MySettingsResolverOptions): My
     eventStreams: (open) => {
       streamsOpen = open;
       void rearm();
+    },
+    setPollingState: (next) => {
+      if (polling === next) return;
+      polling = next;
+      cancelTimer();
+      if (next === 'active' && streamsOpen > 0) void check({ firstRead: true }).then(rearm);
+      else void rearm();
     },
     close: async () => {
       stopped = true;

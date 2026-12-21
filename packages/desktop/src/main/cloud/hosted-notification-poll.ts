@@ -2,12 +2,12 @@ import { readFileSync } from 'node:fs';
 import { parseCloudBrainUrl } from '@inkeep/openknowledge-core';
 import { accountTokenOrThrow } from '@inkeep/openknowledge-core/cloud-auth';
 import { cloudBrainBaseUrl } from '@inkeep/openknowledge-core/cloud-brain-url';
+import { type PollingState, pollInterval } from '@inkeep/openknowledge-core/cloud-constants';
 import {
   INBOX_NOTIFICATION_EVENT_NAMES,
   type InboxNotificationEventName,
   type NotificationSubject,
   notificationInboxPath,
-  notificationPollInterval,
   workspacePathById,
   workspaceSettingsPathById,
 } from '@inkeep/openknowledge-core/notifications-api';
@@ -65,7 +65,7 @@ export interface HostedNotificationPollDeps {
   readonly notifications: Pick<DesktopNotifications, 'show'>;
   readonly badge: { setUnread(count: number): void };
   readonly focusedBrain: () => string | null;
-  readonly systemIdleMs: () => number | 'locked';
+  readonly pollingState: () => PollingState;
   readonly brainName: (brainUrl: string) => string | null;
   readonly now: () => number;
   readonly random: () => number;
@@ -330,8 +330,7 @@ export function createHostedNotificationPoll(
   };
 
   const pollIfDue = async (): Promise<void> => {
-    const idleMs = deps.systemIdleMs();
-    const interval = idleMs === 'locked' ? false : notificationPollInterval(idleMs, 0);
+    const interval = pollInterval(deps.pollingState(), 0);
     if (interval === false) return;
     const now = deps.now();
     if (lastPollAt !== undefined && now >= lastPollAt && now - lastPollAt < interval) return;

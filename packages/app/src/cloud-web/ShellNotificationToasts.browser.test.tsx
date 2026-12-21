@@ -13,6 +13,7 @@ import { brainScopeFromPath, getBrainScope, switchBrainScope } from '@/lib/brain
 import { reportBrainAccountChanged } from '@/lib/brain-session-ended';
 import { queryClient } from '@/lib/data/query-client';
 import { emitDocumentsChanged } from '@/lib/documents-events';
+import { resetPageActivity } from '@/lib/input-modality';
 import { resetLeaveRequestsForTests } from '@/lib/leave-requests';
 import { notification, threadIdFor } from '@/notifications/notifications-api.test-helper';
 import { serveLocalBrainBootstrap } from '@/test-utils/brain-server-reads.test-helper';
@@ -53,43 +54,56 @@ function toastTitle(shown: HTMLElement): string {
   return shown.querySelector('[data-slot="notice-title"]')?.textContent ?? '';
 }
 
-test('an idle window slows then stops checking counts and arrivals until the next input', async () => {
-  vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
-  onTestFinished(() => vi.useRealTimers());
+test('idle counts and arrivals resume on input even after the clock moves backward', async () => {
+  vi.useFakeTimers({ toFake: ['Date', 'performance', 'setInterval', 'clearInterval'] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+    resetPageActivity();
+  });
   const { notifications } = await openShellAt('/acme', [], [], 'mounted');
   const requests = () => [notifications.countRequests.length, notifications.listRequests.length];
-  const advanceMinutes = (minutes: number) =>
-    act(() => vi.advanceTimersByTimeAsync(minutes * 60_000));
-  await vi.waitFor(() => {
-    expect(requests()).toEqual([2, 1]);
-    expect(queryClient.isFetching()).toBe(0);
-  });
+  const settled = (counts: number, arrivals: number) =>
+    vi.waitFor(() => {
+      expect(requests()).toEqual([counts, arrivals]);
+      expect(queryClient.isFetching()).toBe(0);
+    });
+  const advanceMinutes = async (minutes: number) => {
+    await act(() => vi.advanceTimersByTimeAsync(minutes * 60_000));
+    await vi.waitFor(() => expect(queryClient.isFetching()).toBe(0));
+  };
+  await settled(2, 1);
+  await userEvent.keyboard('{Shift}');
+  const start = Date.now();
   await advanceMinutes(1);
-  expect(requests()).toEqual([4, 2]);
+  await settled(4, 2);
 
   await advanceMinutes(5);
   const idle = requests();
   await advanceMinutes(3);
   expect(requests()).toEqual(idle);
   await advanceMinutes(2);
-  expect(requests()).toEqual([idle[0] + 2, idle[1] + 1]);
+  await settled(idle[0] + 2, idle[1] + 1);
 
   await advanceMinutes(20);
   const paused = requests();
   act(() => emitDocumentsChanged(['notifications']));
-  await advanceMinutes(60);
+  await advanceMinutes(24 * 60);
   expect(requests()).toEqual(paused);
+  vi.setSystemTime(start);
   await userEvent.keyboard('{Shift}');
-  expect(requests()).toEqual([paused[0] + 2, paused[1] + 1]);
+  await settled(paused[0] + 2, paused[1] + 1);
   await advanceMinutes(1);
-  expect(requests()).toEqual([paused[0] + 4, paused[1] + 2]);
+  await settled(paused[0] + 4, paused[1] + 2);
 });
 
 test('the sidebar resumes its account count even outside a workspace', async () => {
   const { notifications } = await openShellAt('/~/account/profile', [], [], 'mounted');
   await waitFor(() => expect(notifications.countRequests).toHaveLength(1));
   vi.useFakeTimers({ toFake: ['Date'] });
-  onTestFinished(() => vi.useRealTimers());
+  onTestFinished(() => {
+    vi.useRealTimers();
+    resetPageActivity();
+  });
   vi.setSystemTime(Date.now() + 31 * 60_000);
   act(() => {
     document.dispatchEvent(new WheelEvent('wheel', { deltaY: 20 }));

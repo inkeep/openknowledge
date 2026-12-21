@@ -1,3 +1,4 @@
+import { pollingState } from '@inkeep/openknowledge-core/cloud-constants';
 import { subscribeToReturn } from './return-refresh';
 
 type InputModality = 'keyboard' | 'pointer' | 'touch';
@@ -8,28 +9,40 @@ let inputModality: InputModality = 'pointer';
 let inputModalityTracked = false;
 // precedent #project-scope-as-one-unit app-wide: the pointer position belongs to the page
 const pointerPosition = { x: 0, y: 0, version: 0 };
-const activityListeners = new Set<(idleMs: number) => void>();
-// precedent #project-scope-as-one-unit app-wide: interaction time belongs to this page across brain switches.
-let lastActivityAt = Date.now();
+const resumeListeners = new Set<() => void>();
+// precedent #project-scope-as-one-unit app-wide: activity and visibility belong to the window across brain switches.
+const activity = { at: Date.now(), tick: performance.now(), suspended: false };
+
+export function resetPageActivity(): void {
+  activity.at = Date.now();
+  activity.tick = performance.now();
+  activity.suspended = document.visibilityState === 'hidden';
+}
 
 export function pageIdleMs(): number {
-  return Date.now() - lastActivityAt;
+  return Math.max(Date.now() - activity.at, performance.now() - activity.tick);
 }
 
 function recordActivity(): void {
-  if (activityListeners.size === 0) return;
-  const now = Date.now();
-  const idleMs = now - lastActivityAt;
-  lastActivityAt = now;
-  for (const listener of activityListeners) listener(idleMs);
+  if (resumeListeners.size === 0 || document.visibilityState === 'hidden') return;
+  const returning = activity.suspended || pollingState(pageIdleMs()) !== 'active';
+  resetPageActivity();
+  if (!returning) return;
+  const pending = [...resumeListeners];
+  for (const resume of pending) resume();
 }
 
-export function subscribeToPageActivity(listener: (idleMs: number) => void): () => void {
+export function resumeAfterUnlock(): void {
+  activity.suspended = true;
+  recordActivity();
+}
+
+export function subscribeToPollingResume(listener: () => void): () => void {
   trackInputModality();
-  if (activityListeners.size === 0) lastActivityAt = Date.now();
-  activityListeners.add(listener);
+  if (resumeListeners.size === 0) resetPageActivity();
+  resumeListeners.add(listener);
   return () => {
-    activityListeners.delete(listener);
+    resumeListeners.delete(listener);
   };
 }
 
@@ -45,6 +58,9 @@ export function trackInputModality(): void {
   if (inputModalityTracked) return;
   inputModalityTracked = true;
   subscribeToReturn(recordActivity);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') activity.suspended = true;
+  });
   document.addEventListener('wheel', recordActivity, { capture: true, passive: true });
   document.addEventListener(
     'pointerdown',

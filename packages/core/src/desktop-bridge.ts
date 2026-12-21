@@ -3998,6 +3998,11 @@ export interface OkDesktopBridge {
     windowsShells(): Promise<OkWindowsTerminalShellsResult>;
   };
 
+  screenLock?: {
+    isLocked(): boolean;
+    onChange(listener: (locked: boolean) => void): OkUnsubscribe;
+  };
+
   accessibility?: {
     isScreenReaderActive(): boolean;
     onScreenReaderChanged(cb: (active: boolean) => void): OkUnsubscribe;

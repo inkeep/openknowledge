@@ -60,6 +60,7 @@ import {
 } from '@/lib/data/settings-reads';
 import type { CloudBrainScope, SettingsWriteHost } from '@/lib/data/settings-write';
 import { bindPageAccount, pageAccountId } from '@/lib/page-account';
+import { pollWhileActive } from '@/lib/page-polling';
 import {
   answersAccountDeactivated,
   interceptPublicApiCalls,
@@ -609,11 +610,11 @@ export function shellQueries(accountId: string) {
           accountId,
           workspaceId,
         }),
-        refetchInterval: ({ state: { data, status } }) => {
+        refetchInterval: pollWhileActive(({ state: { data, status } }) => {
           if (data === undefined) return false;
           if (data.reopening) return settingUpPollInterval(status === 'error');
           return settingUpPoll(shellBrains(data), status === 'error');
-        },
+        }),
       }),
     workspaceUsage: (workspaceId: string) =>
       workspaceUsageReadOptions({ accountApi }, { accountId, workspaceId }),

@@ -73,6 +73,7 @@ import {
   fileRestoreRefusalRelists,
 } from '@/lib/file-restore-refusal';
 import { messageText } from '@/lib/named-message';
+import { pagePollInterval, pagePollingState, subscribeToPollingResume } from '@/lib/page-polling';
 import { type BrainRequestScope, takeBrainRequestScope } from '@/lib/public-api-client';
 import { createSelfSchedulingPoll, type SelfSchedulingPoll } from '@/lib/self-scheduling-poll';
 import { useCloudOfflineRetry } from '@/lib/use-cloud-offline-retry';
@@ -433,8 +434,9 @@ export function FileTimeline({ path, onScreen, onPreviewShown }: FileTimelinePro
     const loop = createSelfSchedulingPoll({
       baseMs: FILE_HISTORY_POLL_BASE_MS,
       maxBackoffMs: FILE_HISTORY_POLL_MAX_BACKOFF_MS,
+      nextDelay: pagePollInterval,
       isPaused: () =>
-        document.visibilityState === 'hidden' || (!onScreenRef.current && !awaitingRelist.current),
+        pagePollingState() === 'paused' || (!onScreenRef.current && !awaitingRelist.current),
       poll: async (signal) => {
         const scope = takeBrainRequestScope();
         const assetIdAtPath = async (): Promise<string> => {
@@ -475,13 +477,12 @@ export function FileTimeline({ path, onScreen, onPreviewShown }: FileTimelinePro
       },
     });
     poll.current = loop;
+    const unsubscribe = subscribeToPollingResume(loop.resume);
     loop.start();
-    const onVisibilityChange = () => loop.resume();
-    document.addEventListener('visibilitychange', onVisibilityChange);
     return () => {
       loop.stop();
       if (poll.current === loop) poll.current = null;
-      document.removeEventListener('visibilitychange', onVisibilityChange);
+      unsubscribe();
     };
   }, [path, reader, pathBinding]);
 

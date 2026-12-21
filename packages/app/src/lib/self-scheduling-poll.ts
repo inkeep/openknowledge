@@ -5,6 +5,7 @@ export interface SelfSchedulingPollOptions {
   baseMs: number;
   maxBackoffMs: number;
   isPaused: () => boolean;
+  nextDelay?: (delayMs: number) => number | false;
   setTimer?: (fn: () => void, ms: number) => unknown;
   clearTimer?: (handle: unknown) => void;
 }
@@ -24,23 +25,21 @@ export function createSelfSchedulingPoll(opts: SelfSchedulingPollOptions): SelfS
   let timer: unknown = null;
   let controller: AbortController | null = null;
   let backoffMs = opts.baseMs;
-  let parked = false;
+  let deferred = false;
 
   const scheduleNext = (delayMs: number): void => {
     if (stopped) return;
-    if (opts.isPaused()) {
-      parked = true;
-      return;
-    }
-    timer = setTimer(tick, delayMs);
+    const delay = opts.isPaused() ? false : (opts.nextDelay?.(delayMs) ?? delayMs);
+    deferred = delay === false || delay > delayMs;
+    if (delay !== false) timer = setTimer(tick, delay);
   };
 
   async function tick(): Promise<void> {
     timer = null;
-    parked = false;
+    deferred = false;
     if (stopped) return;
     if (opts.isPaused()) {
-      parked = true;
+      deferred = true;
       return;
     }
     controller = new AbortController();
@@ -70,11 +69,9 @@ export function createSelfSchedulingPoll(opts: SelfSchedulingPollOptions): SelfS
       else void tick();
     },
     resume() {
-      if (stopped) return;
-      if (!opts.isPaused() && parked && timer === null) {
-        parked = false;
-        void tick();
-      }
+      if (stopped || !deferred || opts.isPaused()) return;
+      if (timer !== null) clearTimer(timer);
+      void tick();
     },
     stop() {
       stopped = true;

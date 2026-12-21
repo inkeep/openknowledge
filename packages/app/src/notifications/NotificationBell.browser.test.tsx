@@ -138,6 +138,19 @@ function returnToWindow(): void {
   document.dispatchEvent(new Event('visibilitychange', { bubbles: true }));
 }
 
+function signalWhileHidden() {
+  const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+  onTestFinished(() => visibility.mockRestore());
+  act(() => {
+    document.dispatchEvent(new Event('visibilitychange', { bubbles: true }));
+    emitDocumentsChanged(['notifications']);
+  });
+  return () => {
+    visibility.mockRestore();
+    act(() => returnToWindow());
+  };
+}
+
 function issued<T>(value: T | undefined): T {
   if (value === undefined) throw new Error('a fixture value was refused');
   return value;
@@ -2134,23 +2147,53 @@ describe('keeping the bell current', () => {
     void queryClient.refetchQueries({ queryKey: notificationKeys('account-sam').lists });
     await waitFor(() => expect(api.listRequests).toHaveLength(2));
 
-    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
-    onTestFinished(() => visibility.mockRestore());
-    act(() => {
-      document.dispatchEvent(new Event('visibilitychange', { bubbles: true }));
-      emitDocumentsChanged(['notifications']);
-    });
+    const returnToInbox = signalWhileHidden();
     earlier.release();
     await settleRequests();
     expect(api.countRequests).toHaveLength(1);
     expect(api.listRequests).toHaveLength(2);
 
     api.items.push(...unreadNotifications(2));
-    visibility.mockRestore();
-    act(() => returnToWindow());
+    returnToInbox();
     await screen.findByRole('button', { name: 'Inbox (3 unread)' });
     await waitFor(() => expect(within(popover).getAllByRole('listitem')).toHaveLength(2));
     expect(api.countRequests).toHaveLength(2);
     expect(api.listRequests).toHaveLength(3);
+  });
+
+  test('a hidden signal keeps a pending Load more and refreshes both pages after return', async () => {
+    api.items = Array.from({ length: PAGE + 1 }, () => unreadNotifications(1)).flat();
+    await openBell();
+    const loadMore = await screen.findByRole('button', { name: 'Load more' });
+    const nextPage = heldResponse();
+    api.holdList = nextPage.hold;
+    await userEvent.click(loadMore);
+    await waitFor(() => expect(api.listRequests).toHaveLength(2));
+
+    api.items.push(...unreadNotifications(1));
+    const returnToInbox = signalWhileHidden();
+    returnToInbox();
+    await screen.findByRole('button', { name: `Inbox (${PAGE + 2} unread)` });
+    nextPage.release();
+    await waitFor(async () => expect(await entryRows()).toHaveLength(PAGE + 2));
+  });
+
+  test('a hidden signal lets the badge finish confirming Mark all as read', async () => {
+    api.items = unreadNotifications(1);
+    await openBell();
+    await entryRows();
+    const count = heldResponse();
+    api.holdCount = count.hold;
+    await userEvent.click(await screen.findByRole('button', { name: 'Mark all as read' }));
+    await waitFor(() => expect(api.countRequests).toHaveLength(2));
+
+    const returnToInbox = signalWhileHidden();
+    api.items.push(...unreadNotifications(2));
+    count.release();
+    await screen.findByRole('button', { name: 'Inbox (2 unread)' });
+    expect(api.countRequests).toHaveLength(2);
+    api.items.push(...unreadNotifications(1));
+    returnToInbox();
+    await screen.findByRole('button', { name: 'Inbox (3 unread)' });
   });
 });

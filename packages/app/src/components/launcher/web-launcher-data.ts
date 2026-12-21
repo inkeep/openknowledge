@@ -20,6 +20,7 @@ import { CLOUD_CREATION_SETTLES_WITHIN_MS } from '@/lib/cloud-creation-window';
 import { endAccountSession } from '@/lib/data/resource';
 import { launcherAfterSignOut, signOutOutcome } from '@/lib/launcher-url';
 import { pageAccountId } from '@/lib/page-account';
+import { schedulePagePoll } from '@/lib/page-polling';
 import { accountStorageScope } from '@/lib/storage-scope';
 import { clearBrowserAppearance } from './clear-browser-appearance';
 import { noteCreation } from './creation-watch';
@@ -142,13 +143,14 @@ export function unfinishedCreationAlias(
 }
 
 function pause(ms: number, signal: AbortSignal): Promise<void> {
+  signal.throwIfAborted();
   return new Promise((resolve) => {
     const done = () => {
-      clearTimeout(timer);
+      cancel();
       signal.removeEventListener('abort', done);
       resolve();
     };
-    const timer = setTimeout(done, ms);
+    const cancel = schedulePagePoll(done, ms);
     signal.addEventListener('abort', done, { once: true });
   });
 }

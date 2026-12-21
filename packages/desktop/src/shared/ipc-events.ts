@@ -65,6 +65,7 @@ export interface EventChannels {
   'ok:pty:exit': { payload: OkPtyExit };
   'ok:pty:notice': { payload: OkPtyNotice };
   'ok:accessibility:changed': { payload: { screenReaderActive: boolean } };
+  'ok:screen-lock': { payload: boolean };
   'ok:bug-report:crash-detected': { payload: OkBugReportCrashDetectedEvent };
 
   'ok:local-brains:open-event': { payload: BrainOpenEvent };

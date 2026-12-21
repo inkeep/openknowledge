@@ -9,6 +9,7 @@ import type {
 import { type DeviceBrainId, parseDeviceBrainId } from '@inkeep/openknowledge-core/names';
 import {
   APP_CHATS_REQUEST,
+  APP_POLLING_REQUEST,
   APP_WINDOWS_REQUEST,
   type AppChat,
   type AppWindowEntry,
@@ -1557,6 +1558,7 @@ test('main exchanges requests, events, and open windows with a replacement backg
     settingsChanged = true;
   });
   host.reportOpenBrains(openBrains);
+  host.reportPollingState('paused');
   const chats: AppChat[] = [
     {
       threadId: 'thread-1',
@@ -1593,6 +1595,7 @@ test('main exchanges requests, events, and open windows with a replacement backg
     const folderStates: (typeof binding)[] = [];
     let reportedBrains: unknown;
     let reportedChats: unknown;
+    const polling: unknown[] = [];
     const server = await serveBackgroundProcess({
       'front-door': serveMethodRelay(
         {
@@ -1602,6 +1605,10 @@ test('main exchanges requests, events, and open windows with a replacement backg
         ['accountStatus'],
       ),
       'folder-states': () => folderStates,
+      [APP_POLLING_REQUEST]: ({ state }) => {
+        polling.push(state);
+        return null;
+      },
       [APP_WINDOWS_REQUEST]: ({ projects: brains }) => {
         reportedBrains = brains;
         return null;
@@ -1612,10 +1619,13 @@ test('main exchanges requests, events, and open windows with a replacement backg
       },
     });
     expect(await host.attach(), `${phase} host attaches`).toBe('running');
+    host.reportPollingState('paused');
+    if (phase === 'replacement') host.reportPollingState('active');
     expect(
       await host.frontDoor.accountStatus(origin),
       `${phase} host answers for the account`,
     ).toBe(accountStatus);
+    expect(polling).toEqual(phase === 'first' ? ['paused'] : ['paused', 'active']);
 
     settingsChanged = false;
     folderStates.push(binding);

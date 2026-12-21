@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import type { MenuBarReply } from '@inkeep/openknowledge-core/server';
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import * as bindings from '@inkeep/openknowledge-daemon/bindings';
+import { afterEach, assert, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { inProcessHost } from '../../brain-checks/brain-checks.test-helper.ts';
 import { createHostHome, freePort, type HostHome } from '../testing/host-process.test-helper.ts';
 
@@ -14,6 +15,7 @@ const apiToken = vi.hoisted(() => ({
 type CloudAnsweredError = { code: string; message: string; retryable: boolean };
 
 const account = vi.hoisted(() => ({
+  connectionClosed: vi.fn(),
   status: 'unknown' as 'signed-in' | 'signed-out' | 'unknown',
   listeners: [] as ((origin: string, signedIn: boolean) => void)[],
 }));
@@ -47,7 +49,7 @@ vi.mock('../auth/host-auth.ts', async (importOriginal) => ({
     cloudReachable: async () => ({ reachable: true }),
     keyringService: 'test',
     handlers: {},
-    connectionClosed: () => undefined,
+    connectionClosed: account.connectionClosed,
     tokenSocket: undefined,
     passedOver: [],
     close: async () => undefined,
@@ -70,7 +72,7 @@ vi.mock('@inkeep/openknowledge-server/brain-mcp', async (importOriginal) => {
   };
 });
 
-const { runBackgroundHost } = await import('./run-host.ts');
+const { DISCOVERY_RELIST_MS, runBackgroundHost } = await import('./run-host.ts');
 const { menuViewSchema } = await import('../../commands/ps.ts');
 const { connectControlSocket, writeFederatedMcpPointer } = await import(
   '@inkeep/openknowledge-core/server'
@@ -89,6 +91,17 @@ const TWO_LISTED = 'online · 2 · online';
 const OFFLINE = 'offline · 0 · offline';
 const ONE_BRAIN = [{ id: 'p-1', name: 'handbook', qualifiedName: 'acme/handbook' }];
 const TWO_BRAINS = [...ONE_BRAIN, { id: 'p-2', name: 'runbooks', qualifiedName: 'acme/runbooks' }];
+const CLOUD_OFFLINE: CloudState = { fail: 'cloud-unreachable', projects: [] };
+const CLOUD_BUSY: CloudState = {
+  fail: null,
+  projects: [],
+  error: { code: 'cloud-unavailable', message: 'Cloud is busy.', retryable: true },
+};
+const CLOUD_FORBIDDEN: CloudState = {
+  fail: null,
+  projects: [],
+  error: { code: 'forbidden', message: 'This account cannot list projects.', retryable: false },
+};
 
 let hostHome: HostHome;
 let host: Awaited<ReturnType<typeof runBackgroundHost>> | undefined;
@@ -102,6 +115,7 @@ beforeEach(() => {
   apiToken.answered = Promise.resolve();
   cloudList.projects = [];
   cloudList.error = undefined;
+  account.connectionClosed.mockClear();
   account.status = 'unknown';
   account.listeners = [];
   vi.useFakeTimers({ toFake: ['Date'] });
@@ -192,6 +206,144 @@ async function connectMenu(socketPath: string) {
   return menu;
 }
 
+async function startOfflineTray() {
+  vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+  setCloud(CLOUD_OFFLINE);
+  const { socketPath } = await startHostAtLogin();
+  const menu = await connectMenu(socketPath);
+  await menu.connected;
+  await vi.waitFor(() => expect(menu.cloud).toBe(OFFLINE), { timeout: 5_000 });
+  return { socketPath, menu, initial: apiToken.asked };
+}
+
+test('the tray recovers from offline without a synced folder or reopening the menu', async () => {
+  const { socketPath, menu, initial } = await startOfflineTray();
+  setCloud({ fail: null, projects: ONE_BRAIN });
+  await vi.advanceTimersByTimeAsync(DISCOVERY_RELIST_MS);
+  await vi.waitFor(() => expect(menu.cloud).toBe(ONE_LISTED), { timeout: 5_000 });
+
+  await vi.advanceTimersByTimeAsync(DISCOVERY_RELIST_MS / 2);
+  const app = await connectControlSocket(socketPath, { client: 'app', version: 'test' });
+  clients.push(app);
+  await app.request('app-polling', { state: 'active' });
+  await app.request('app-polling', { state: 'paused' });
+  await vi.advanceTimersByTimeAsync(DISCOVERY_RELIST_MS * 2);
+  expect(apiToken.asked).toBe(initial + 1);
+}, 40_000);
+
+test('folder sync coming back online refreshes the offline tray before the next tick', async () => {
+  const createWatch = vi.spyOn(bindings, 'createCloudReachabilityWatch');
+  onTestFinished(() => createWatch.mockRestore());
+  const { menu, initial } = await startOfflineTray();
+  const watch = createWatch.mock.results[0];
+  assert(watch.type === 'return');
+  const brain = 'https://cloud.example/brains/p-1';
+  watch.value.observe(brain, { kind: 'reachability', reachable: false, detail: null });
+  setCloud({ fail: null, projects: ONE_BRAIN });
+  watch.value.observe(brain, { kind: 'reachability', reachable: true, detail: null });
+  await vi.waitFor(() => expect(menu.cloud).toBe(ONE_LISTED), { timeout: 5_000 });
+  expect(apiToken.asked).toBe(initial + 1);
+}, 40_000);
+
+test.each([
+  { outcome: 'offline', cloud: CLOUD_OFFLINE, view: OFFLINE, retries: 1 },
+  { outcome: 'busy', cloud: CLOUD_BUSY, view: RETRYING, retries: 1 },
+  { outcome: 'forbidden', cloud: CLOUD_FORBIDDEN, view: RETRYING, retries: 0 },
+])(
+  'returning retries a paused tray check only for temporary failures ($outcome)',
+  async ({ cloud, view, retries }) => {
+    const { socketPath, menu, initial } = await startOfflineTray();
+    setCloud(cloud);
+    await vi.advanceTimersByTimeAsync(DISCOVERY_RELIST_MS);
+    await menu.quiet();
+    await vi.waitFor(() => expect(menu.cloud).toBe(view), { timeout: 5_000 });
+    expect(apiToken.asked).toBe(initial + 1);
+
+    setCloud({ fail: null, projects: ONE_BRAIN });
+    holdCloudAnswers();
+    const app = await connectControlSocket(socketPath, { client: 'app', version: 'test' });
+    clients.push(app);
+    await app.request('app-polling', { state: 'active' });
+    await app.request('app-polling', { state: 'active' });
+    releaseCloud();
+    const expected = retries ? ONE_LISTED : view;
+    await vi.waitFor(() => expect(menu.cloud).toBe(expected), { timeout: 5_000 });
+    expect(apiToken.asked).toBe(initial + 1 + retries);
+  },
+  40_000,
+);
+
+test('a detached menu bar skips healthy discovery and a desktop without idle reports retains its cadence', async () => {
+  vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+  setCloud({ fail: null, projects: ONE_BRAIN });
+  const { socketPath } = await startHostAtLogin();
+  const tray = await connectControlSocket(socketPath, { client: 'tray', version: 'test' });
+  clients.push(tray);
+  await vi.waitFor(async () => expect(await cloudState(tray)).toBe(ONE_LISTED), { timeout: 5_000 });
+  const initial = apiToken.asked;
+  await vi.advanceTimersByTimeAsync(DISCOVERY_RELIST_MS * 2);
+  expect(apiToken.asked).toBe(initial);
+  await expect(tray.request('app-polling', { state: 'paused' })).rejects.toMatchObject({
+    code: 'unsupported',
+  });
+
+  const app = await connectControlSocket(socketPath, { client: 'app', version: 'older' });
+  clients.push(app);
+  await expect(app.request('app-polling', { state: 'invalid' })).rejects.toMatchObject({
+    code: 'bad-request',
+  });
+  await vi.advanceTimersByTimeAsync(DISCOVERY_RELIST_MS);
+  await vi.waitFor(() => expect(apiToken.asked).toBe(initial + 1), { timeout: 5_000 });
+}, 40_000);
+
+test('one active desktop keeps discovery running until it disconnects', async () => {
+  vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+  setCloud({ fail: null, projects: ONE_BRAIN });
+  const { socketPath, hostCloud } = await startHostAtLogin();
+  const active = await connectControlSocket(socketPath, { client: 'app', version: 'test' });
+  const paused = await connectControlSocket(socketPath, { client: 'app', version: 'test' });
+  clients.push(active, paused);
+  await vi.waitFor(async () => expect(await hostCloud()).toBe(ONE_LISTED), { timeout: 5_000 });
+  const initial = apiToken.asked;
+  await active.request('app-polling', { state: 'active' });
+  await paused.request('app-polling', { state: 'paused' });
+  await vi.advanceTimersByTimeAsync(DISCOVERY_RELIST_MS);
+  await vi.waitFor(() => expect(apiToken.asked).toBe(initial + 1), { timeout: 5_000 });
+
+  active.close();
+  await vi.waitFor(() => expect(account.connectionClosed).toHaveBeenCalled(), { timeout: 5_000 });
+  await vi.advanceTimersByTimeAsync(DISCOVERY_RELIST_MS);
+  expect(apiToken.asked).toBe(initial + 1);
+  await paused.request('app-polling', { state: 'active' });
+  await vi.waitFor(() => expect(apiToken.asked).toBe(initial + 2), { timeout: 5_000 });
+}, 40_000);
+
+test('desktop idle pauses automatic discovery, but a menu request still lists brains and return catches up once', async () => {
+  vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+  setCloud({ fail: null, projects: ONE_BRAIN });
+  const { socketPath, hostCloud } = await startHostAtLogin();
+  const app = await connectControlSocket(socketPath, { client: 'app', version: 'test' });
+  clients.push(app);
+  await vi.waitFor(async () => expect(await hostCloud()).toBe(ONE_LISTED), { timeout: 5_000 });
+  const initial = apiToken.asked;
+
+  await app.request('app-polling', { state: 'paused' });
+  await vi.advanceTimersByTimeAsync(DISCOVERY_RELIST_MS * 2);
+  expect(apiToken.asked).toBe(initial);
+  setCloud({ fail: null, projects: TWO_BRAINS });
+  await vi.waitFor(async () => expect(await hostCloud()).toBe(TWO_LISTED), { timeout: 5_000 });
+  expect(apiToken.asked).toBe(initial + 1);
+
+  await vi.advanceTimersByTimeAsync(1.5 * DISCOVERY_RELIST_MS);
+  expect(apiToken.asked).toBe(initial + 1);
+  await app.request('app-polling', { state: 'active' });
+  await vi.waitFor(() => expect(apiToken.asked).toBe(initial + 2), { timeout: 5_000 });
+  await vi.advanceTimersByTimeAsync(0.75 * DISCOVERY_RELIST_MS);
+  expect(apiToken.asked).toBe(initial + 2);
+  await vi.advanceTimersByTimeAsync(0.25 * DISCOVERY_RELIST_MS);
+  await vi.waitFor(() => expect(apiToken.asked).toBe(initial + 3), { timeout: 5_000 });
+}, 40_000);
+
 test('a Cloud list that failed at login is tried again within a minute, not five', async () => {
   writeFederatedMcpPointer(hostHome.home, {
     resource: 'https://cloud.example/mcp',
@@ -236,7 +388,7 @@ test.each([
     change: 'a failed list finds Cloud offline',
     before: { fail: 'discovery-failed', projects: [] },
     beforeCloud: RETRYING,
-    after: { fail: 'cloud-unreachable', projects: [] },
+    after: CLOUD_OFFLINE,
     laterMs: 61_000,
     afterCloud: OFFLINE,
     logged: 'cloud project list changed: unavailable -> offline, 0 project(s)',
@@ -332,20 +484,12 @@ test.each([
   },
   {
     failure: 'Cloud answers that retrying will help',
-    cloud: {
-      fail: null,
-      projects: [],
-      error: { code: 'cloud-unavailable', message: 'Cloud is busy.', retryable: true },
-    },
+    cloud: CLOUD_BUSY,
     retriedAfter30s: true,
   },
   {
     failure: 'Cloud answers that retrying will not help',
-    cloud: {
-      fail: null,
-      projects: [],
-      error: { code: 'forbidden', message: 'This account cannot list projects.', retryable: false },
-    },
+    cloud: CLOUD_FORBIDDEN,
     retriedAfter30s: false,
   },
 ])(

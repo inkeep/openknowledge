@@ -7,7 +7,6 @@ import {
   cloudBrainApiAddress,
   createPublicApiClient,
   isPublicApiAnswerObject,
-  isPublicApiRouteNotFound,
   type PublicApiErrorClassification,
 } from '@inkeep/openknowledge-core/public-api';
 import type { CloudCredential } from '@inkeep/openknowledge-daemon/bindings';
@@ -24,12 +23,14 @@ import {
 
 const BRAIN_READ_TIMEOUT_MS = 10_000;
 
+type BrainReadTrigger = 'automatic' | 'manual' | 'network-up';
+
 export interface HostBrainCredentials {
   currentCredential(brainUrl: string): CloudCredential | null;
   apiOrigin(brainUrl: string): string | null;
   currentPrincipal(brainUrl: string): string | null;
   onAuthState(listener: (state: CloudAuthState) => void): () => void;
-  ensure(brainUrl: string, trigger?: 'automatic' | 'manual'): Promise<void>;
+  ensure(brainUrl: string, trigger?: BrainReadTrigger): Promise<void>;
   refreshFailed(brainUrl: string): boolean;
   rejected(brainUrl: string): void;
   brainDeleted(brainUrl: string): void;
@@ -49,6 +50,7 @@ interface Entry {
   state: BrainCredentialState;
   timer?: ReturnType<typeof setTimeout>;
   pending?: Promise<void>;
+  networkRecoveredDuringRead?: boolean;
   signIns: number;
 }
 
@@ -173,6 +175,7 @@ export function createHostBrainCredentials(
     const signIns = entry.signIns;
     const superseded = () => !stillCurrent(brainUrl, entry, signIns);
     if (superseded()) return;
+    entry.networkRecoveredDuringRead = false;
     let token: AccountToken | null = null;
     try {
       token = accountTokenOrThrow(
@@ -205,15 +208,12 @@ export function createHostBrainCredentials(
       const reason =
         error instanceof CloudAuthError && error.code === 'sign-in-required'
           ? 'sign-in-required'
-          : token &&
-              failure.defined &&
-              failure.code === 'NOT_FOUND' &&
-              !isPublicApiRouteNotFound(error)
-            ? 'not-found'
+          : token
+            ? 'brain-read'
             : 'other';
       apply(brainUrl, entry, { kind: 'refresh-failed', reason });
       const wait =
-        entry.state.refresh.kind === 'not-found'
+        entry.state.refresh.kind === 'backoff'
           ? `, next check in ${entry.state.refresh.inMs / 1_000}s`
           : '';
       log(
@@ -224,21 +224,32 @@ export function createHostBrainCredentials(
 
   const ensure = (
     brainUrl: string,
-    trigger: 'automatic' | 'manual' | 'timer' = 'automatic',
+    trigger: BrainReadTrigger | 'timer' = 'automatic',
   ): Promise<void> => {
     if (closed) return Promise.resolve();
     const entry = entryFor(brainUrl);
     if (!entry.pending) {
-      if (trigger === 'automatic' && entry.state.refresh.kind === 'not-found')
+      if (trigger === 'automatic' && entry.state.refresh.kind === 'backoff')
         return Promise.resolve();
-      track(entry, () => refresh(brainUrl, entry));
+      track(brainUrl, entry, () => refresh(brainUrl, entry));
+    } else if (trigger === 'network-up') {
+      entry.networkRecoveredDuringRead = true;
     }
     return settled(entry);
   };
 
-  const track = (entry: Entry, read: () => Promise<void>) => {
+  const track = (brainUrl: string, entry: Entry, read: () => Promise<void>) => {
+    const signIns = entry.signIns;
     const run: Promise<void> = read().finally(() => {
-      if (entry.pending === run) entry.pending = undefined;
+      if (entry.pending !== run) return;
+      entry.pending = undefined;
+      const { kind } = entry.state.refresh;
+      if (
+        entry.networkRecoveredDuringRead &&
+        (kind === 'backoff' || kind === 'retrying') &&
+        stillCurrent(brainUrl, entry, signIns)
+      )
+        void ensure(brainUrl, 'network-up');
     });
     entry.pending = run;
   };
@@ -255,7 +266,7 @@ export function createHostBrainCredentials(
       return;
     }
     const signIns = entry.signIns;
-    track(entry, async () => {
+    track(brainUrl, entry, async () => {
       await earlier;
       if (stillCurrent(brainUrl, entry, signIns)) await refresh(brainUrl, entry);
     });

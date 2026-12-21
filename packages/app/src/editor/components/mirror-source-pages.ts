@@ -4,6 +4,7 @@ import { fetchBrainSearchEntries } from '@/components/command-palette-search';
 import { useServerServesSearch } from '@/lib/brain-capabilities';
 import { type BrainReadScope, brainReadKey, useBrainReadScope } from '@/lib/data/brain-read-scope';
 import { channelReadPolicy, queryClient } from '@/lib/data/query-client';
+import { pollWhileActive } from '@/lib/page-polling';
 
 const MIRROR_SOURCE_TAG = 'MirrorSource';
 const MIRROR_SOURCE_PAGES_SOUGHT = 100;
@@ -28,7 +29,7 @@ export function mirrorSourceFilesReadOptions(scope: BrainReadScope) {
       const found = await fetchBrainSearchEntries(query, { ...options, signal });
       return found.rows < MIRROR_SOURCE_PAGES_SOUGHT ? found.pageFiles : null;
     },
-    refetchInterval: MIRROR_SOURCE_REFRESH_MS,
+    refetchInterval: pollWhileActive(MIRROR_SOURCE_REFRESH_MS),
   });
 }
 

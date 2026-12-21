@@ -14,6 +14,13 @@ import {
   releaseUrlFor,
 } from './download-urls.ts';
 
+export {
+  PAUSE_POLLING_AFTER_MS,
+  type PollingState,
+  pollInterval,
+  pollingState,
+} from '../polling.ts';
+
 export const CLOUD_DOCUMENT_MAX_BYTES = 4 * 1024 * 1024;
 
 export const ARCHIVE_MAX_TEXT_BYTES = 64 * 1024;

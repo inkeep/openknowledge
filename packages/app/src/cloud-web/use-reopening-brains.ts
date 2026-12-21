@@ -2,6 +2,7 @@ import { readWorkspaceCapabilities } from '@inkeep/openknowledge-core/public-api
 import { hashKey, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useSyncExternalStore } from 'react';
 import type { KnownWorkspace } from '@/lib/data/settings-reads';
+import { pollWhileActive } from '@/lib/page-polling';
 import { shellQueries } from './shell-data';
 import { callerMembershipPending } from './shell-lists';
 import { settingUpPollInterval, type WorkspaceBrainsWait } from './workspace-home-state';
@@ -83,12 +84,12 @@ export function useReopeningBrains(accountId: string, workspaceId: string): Work
   const brainsQuery = queries.brains(workspaceId);
   const workspaces = useQuery({
     ...queries.workspaces(),
-    refetchInterval: (read) => {
+    refetchInterval: pollWhileActive((read) => {
       const entry = read.state.data?.items.find((item) => item.id === workspaceId);
       return membershipChangePending(entry)
         ? settingUpPollInterval(read.state.status === 'error')
         : false;
-    },
+    }),
   });
   const entry = workspaces.data?.items.find((item) => item.id === workspaceId);
   const pending = membershipChangePending(entry);

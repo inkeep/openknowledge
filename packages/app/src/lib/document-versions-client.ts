@@ -16,6 +16,7 @@ import { type BrainApiConnection, callBrainApi, connectBrainApi } from '@/lib/br
 import { type BrainReadScope, brainReadKey } from '@/lib/data/brain-read-scope';
 import { rereadWhenListChanged } from '@/lib/data/reread-changed-list';
 import { nextPageQuery, readEveryPage } from '@/lib/list-pages';
+import { pollWhileActive } from '@/lib/page-polling';
 import { type BrainRequestScope, takeBrainRequestScope } from '@/lib/public-api-client';
 import { publicApiCall, warnUnreadablePublicApiResponse } from '@/lib/public-api-failure';
 import { unreadableAnswerGuidance } from '@/lib/public-api-guidance';
@@ -145,7 +146,7 @@ const TIMELINE_VERSION_LIMIT = 100;
 const TIMELINE_POLL_MS = 10_000;
 
 export function documentVersionsOptions(scope: BrainReadScope, documentPath: string) {
-  return queryOptions({
+  return queryOptions<VersionListing>({
     queryKey: brainReadKey(scope, ['brains', 'documents', 'versions', 'list'], {
       brainId: scope.brainId,
       documentPath,
@@ -162,8 +163,9 @@ export function documentVersionsOptions(scope: BrainReadScope, documentPath: str
       }
     },
     networkMode: 'offlineFirst',
-    refetchInterval: (query) =>
+    refetchInterval: pollWhileActive((query) =>
       query.state.status === 'error' ? TIMELINE_POLL_MS * 2 : TIMELINE_POLL_MS,
+    ),
   });
 }
 

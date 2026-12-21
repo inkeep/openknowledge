@@ -1,7 +1,6 @@
-const MINUTE = 60_000;
+import { pollInterval, pollingState } from '../polling.ts';
 
 export function notificationPollInterval(idleMs: number, activeIntervalMs: number): number | false {
-  if (idleMs >= 30 * MINUTE) return false;
-  if (idleMs >= 5 * MINUTE) return 5 * MINUTE;
-  return activeIntervalMs;
+  const state = pollingState(idleMs);
+  return state === 'active' ? activeIntervalMs : pollInterval(state, 0);
 }

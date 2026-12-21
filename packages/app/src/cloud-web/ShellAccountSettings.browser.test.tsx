@@ -29,6 +29,7 @@ import {
   type SettingsApiOperation,
 } from '@/lib/data/settings-api.test-helper';
 import { SettingsWriteError } from '@/lib/data/settings-write';
+import { resetPageActivity } from '@/lib/input-modality';
 import { bindPageAccount, resetPageAccountForTests } from '@/lib/page-account';
 import { startPageSessionAfresh } from '@/lib/page-session.test-helper';
 import { SavedThemesProvider, useSavedThemesClient } from '@/lib/saved-themes-client';
@@ -59,6 +60,7 @@ afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+  resetPageActivity();
   resetPageAccountForTests();
   const fake = installed;
   installed = undefined;
@@ -74,9 +76,8 @@ function Reading() {
   );
 }
 
-function mountReader() {
+function mountReader(queries = createQueryClient()) {
   installed = installSettingsApi({ settings: { 'appearance.theme': 'light' } });
-  const queries = createQueryClient();
   client = queries;
   queries.setQueryData(SIGNED_IN_SESSION_KEY, { status: 'signed-in', account: ACCOUNT });
   const tree = (
@@ -106,6 +107,21 @@ test('the personal read keeps the account poll while the shell re-renders', asyn
   }
   await expect.element(page.getByTestId('theme')).toHaveTextContent('dark');
   expect(sent(fake, 'me.settings.get')).toBeGreaterThan(1);
+});
+
+test('an idle shell stops reading account settings and applies changes on the first input', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
+  const { fake } = mountReader(queryClient);
+  await expect.element(page.getByTestId('theme')).toHaveTextContent('light');
+  await act(() => vi.advanceTimersByTimeAsync(30 * 60_000));
+  await vi.waitFor(() => expect(queryClient.isFetching()).toBe(0));
+  const paused = sent(fake, 'me.settings.get');
+  await fake.changeAccountSettings({ 'appearance.theme': 'dark' });
+  await act(() => vi.advanceTimersByTimeAsync(24 * 60 * 60_000));
+  expect(sent(fake, 'me.settings.get')).toBe(paused);
+  fireEvent.keyDown(document, { key: 'Shift' });
+  await expect.element(page.getByTestId('theme')).toHaveTextContent('dark');
+  expect(sent(fake, 'me.settings.get')).toBe(paused + 1);
 });
 
 test('the personal read pauses its poll while hidden and resumes when visible', async () => {

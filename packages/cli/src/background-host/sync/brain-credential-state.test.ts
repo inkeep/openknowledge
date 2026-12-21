@@ -290,19 +290,19 @@ test('a held credential is usable only until it expires, and a failing refresh k
   expect(usableCredential(BRAIN_CREDENTIAL_UNREAD, NOW)).toBeNull();
 });
 
-test('a missing-brain wait ends on sign-out and falls back to thirty seconds on any other failure', () => {
+test('brain read backoff ends on sign-out or a failure fetching the account token', () => {
   const waiting = stepBrainCredential(
     STATES.held,
-    { kind: 'refresh-failed', reason: 'not-found' },
+    { kind: 'refresh-failed', reason: 'brain-read' },
     NOW,
   ).next;
-  expect(waiting.refresh).toEqual({ kind: 'not-found', inMs: 30_000 });
+  expect(waiting.refresh).toEqual({ kind: 'backoff', inMs: 30_000 });
   const signedOut = stepBrainCredential(waiting, { kind: 'signed-out' }, NOW);
   expect(signedOut.next.refresh).toEqual({ kind: 'ok' });
   expect(signedOut.timer).toEqual({ kind: 'cancel' });
   const doubled = stepBrainCredential(
     waiting,
-    { kind: 'refresh-failed', reason: 'not-found' },
+    { kind: 'refresh-failed', reason: 'brain-read' },
     NOW,
   ).next;
   const other = stepBrainCredential(doubled, { kind: 'refresh-failed', reason: 'other' }, NOW);

@@ -5,6 +5,7 @@ import { HourglassIcon } from 'lucide-react';
 import { useEffect } from 'react';
 import { renderEntityName } from '@/components/entity-name';
 import { recheckBrainAccess } from '@/lib/brain-admission';
+import { pollWhileActive } from '@/lib/page-polling';
 import { renderLocalizedMessage } from '@/lib/render-localized-message';
 import type { SettingUpAccess } from './brain-access';
 import { classifySettingUpBrain } from './brain-setting-up-state';
@@ -23,7 +24,9 @@ export function BrainSettingUp({ access }: { access: SettingUpAccess }) {
   const { id: brainId, workspaceId, name: brainName } = access.brain;
   const listing = useQuery({
     ...shellQueries(access.principalId).brains(workspaceId),
-    refetchInterval: (read) => settingUpPollInterval(read.state.status === 'error'),
+    refetchInterval: pollWhileActive((read) =>
+      settingUpPollInterval(read.state.status === 'error'),
+    ),
   });
   const readFailed = listing.status === 'error';
   const state = classifySettingUpBrain(

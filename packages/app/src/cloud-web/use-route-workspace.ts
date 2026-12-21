@@ -1,5 +1,6 @@
 import { readWorkspaceCapabilities } from '@inkeep/openknowledge-core/public-api';
 import { queryOptions, useQueries } from '@tanstack/react-query';
+import { pollWhileActive } from '@/lib/page-polling';
 import { shellQueries, useSignedInAccount } from './shell-data';
 import {
   pendingGeneralAccess,
@@ -26,13 +27,13 @@ export function workspaceMembershipRead(
   if (watchAlias === null) return options;
   return queryOptions({
     ...options,
-    refetchInterval: ({ state }) => {
+    refetchInterval: pollWhileActive(({ state }) => {
       const entry = state.data?.items.find((item) => item.alias === watchAlias);
       return entry !== undefined &&
         pendingGeneralAccess(readWorkspaceCapabilities(entry.capabilities)) !== null
         ? settingUpPollInterval(state.status === 'error')
         : false;
-    },
+    }),
   });
 }
 

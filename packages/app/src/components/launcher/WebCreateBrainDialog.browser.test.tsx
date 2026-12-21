@@ -1,7 +1,7 @@
 import { createPublicApiClient, type PublicApiClient } from '@inkeep/openknowledge-core/public-api';
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { useRef, useState } from 'react';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { installShellClients } from '@/cloud-web/shell-data';
 import { Button } from '@/components/ui/base-button';
@@ -14,7 +14,7 @@ import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-
 import { CREATION_STATUS_DELAY_MS } from './creation-attempt';
 import { resetWatchedCreationsForTests } from './creation-watch';
 import { WebCreateBrainDialog } from './WebCreateBrainDialog';
-import { stopCreationFollowersForTests } from './web-launcher-data';
+import { createCloudBrain, stopCreationFollowersForTests } from './web-launcher-data';
 
 beforeEach(() => installShellClients());
 
@@ -331,6 +331,36 @@ describe('while a brain is being created', () => {
 });
 
 describe('a busy answer while a brain is being created', () => {
+  test('cancelling before a retry finishes the wait even while the tab is hidden', async () => {
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    onTestFinished(() => visibility.mockRestore());
+    const controller = new AbortController();
+    const client = createPublicApiClient({
+      connection: { connectionType: 'cli' },
+      origin: 'https://cloud.example.test',
+      validation: 'except-outputs',
+      fetch: async (input, init) =>
+        new Request(input, init).method === 'POST'
+          ? Response.json(
+              { id: 'prj_roadmap', alias: 'roadmap', status: 'pending' },
+              { status: 201 },
+            )
+          : publicApiError(503, 'SERVICE_UNAVAILABLE', 'Busy'),
+    });
+    const creation = createCloudBrain(
+      client,
+      {
+        workspace: workspace('o1', 'Acme', true, null),
+        audience: 'team',
+        name: 'Roadmap',
+        alias: 'roadmap',
+        description: '',
+      },
+      { signal: controller.signal, onAccepted: () => true, onReach: () => controller.abort() },
+    );
+    await expect(creation).rejects.toMatchObject({ name: 'AbortError' });
+  });
+
   test('keeps saying setup continues, reads the status again later and finishes the creation', async () => {
     const finalRead = Promise.withResolvers<Response>();
     const statusAnswers: (() => Response | Promise<Response>)[] = [

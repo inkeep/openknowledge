@@ -101,6 +101,22 @@ test('keeps rechecking when a recheck leaves the presented access unchanged', as
   }
 });
 
+test('a hidden setup page waits for the user to return before rechecking', async () => {
+  recordAcceptedBrain(account.id, identity);
+  markPendingBrainReady(account.id, identity.brainId);
+  readiness({ ...identity, phase: 'ready', wroteAt: null }, 'answered');
+  const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+  try {
+    document.dispatchEvent(new Event('visibilitychange'));
+    await vi.advanceTimersByTimeAsync(SETTING_UP_POLL_MS * 2);
+    expect(rechecks()).toBe(0);
+  } finally {
+    visibility.mockRestore();
+    document.dispatchEvent(new Event('visibilitychange'));
+  }
+  expect(rechecks()).toBe(1);
+});
+
 test('waits the longer interval after a server read that failed', async () => {
   recordAcceptedBrain(account.id, identity);
   markPendingBrainReady(account.id, identity.brainId);

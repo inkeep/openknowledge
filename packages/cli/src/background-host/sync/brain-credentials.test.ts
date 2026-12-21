@@ -280,19 +280,107 @@ test('changing accounts retries a missing brain immediately and cancels its old 
   expect(reads).toBe(2);
 });
 
-test('a gateway 404 keeps the ordinary retry interval', async () => {
+test.each([403, 404, 503])(
+  'a failed brain read (HTTP %i) backs off automatic checks but allows an immediate manual retry',
+  async (status) => {
+    vi.useFakeTimers({ now: NOW });
+    const reads: string[] = [];
+    let accessible = false;
+    credentials = createHostBrainCredentials({
+      frontDoor: tokenOnlyFrontDoor(),
+      fetch: async (input) => brainReadFetch(reads, accessible ? 200 : status)(input),
+    });
+    await credentials.ensure(BRAIN);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(reads).toHaveLength(2);
+    await credentials.ensure(BRAIN);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(reads).toHaveLength(2);
+    accessible = true;
+    await credentials.ensure(BRAIN, 'manual');
+    expect(credentials.currentPrincipal(BRAIN)).toBe('principal-a');
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(reads).toHaveLength(3);
+  },
+);
+
+test.each([
+  {
+    result: 'retries a failure immediately',
+    first: 503,
+    next: 200,
+    reads: 2,
+    principal: 'principal-a',
+  },
+  {
+    result: 'retries only once if still offline',
+    first: 503,
+    next: 503,
+    reads: 2,
+    principal: null,
+  },
+  { result: 'keeps a success', first: 200, next: 503, reads: 1, principal: 'principal-a' },
+])('network recovery during a brain read $result', async ({ first, next, reads, principal }) => {
   vi.useFakeTimers({ now: NOW });
-  const reads: string[] = [];
+  const started = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  let requests = 0;
   credentials = createHostBrainCredentials({
     frontDoor: tokenOnlyFrontDoor(),
-    fetch: brainReadFetch(reads, 404),
+    fetch: async (input) => {
+      if (++requests === 1) {
+        started.resolve();
+        await release.promise;
+        return brainReadFetch([], first)(input);
+      }
+      return brainReadFetch([], next)(input);
+    },
   });
-  await credentials.ensure(BRAIN);
-  await vi.advanceTimersByTimeAsync(60_000);
-  expect(reads).toHaveLength(3);
+  const pending = credentials.ensure(BRAIN);
+  await started.promise;
+  const recovery = credentials.ensure(BRAIN, 'network-up');
+  const duplicate = credentials.ensure(BRAIN, 'network-up');
+  await vi.advanceTimersByTimeAsync(0);
+  expect(requests).toBe(1);
+  release.resolve();
+  await Promise.all([pending, recovery, duplicate]);
+  expect(requests).toBe(reads);
+  expect(credentials.currentPrincipal(BRAIN)).toBe(principal);
+  await vi.advanceTimersByTimeAsync(30_000);
+  expect(requests).toBe(reads);
 });
 
-test('a route-level 404 keeps the ordinary retry interval', async () => {
+test.each(['sign-in', 'sign-out', 'deletion'])(
+  'network recovery during a failed renewal defers to a later %s',
+  async (change) => {
+    vi.useFakeTimers({ now: NOW });
+    const events = accountEvents();
+    const renewal = Promise.withResolvers<Response>();
+    let requests = 0;
+    credentials = createHostBrainCredentials({
+      frontDoor: { ...tokenOnlyFrontDoor(), onAccountChange: events.onAccountChange },
+      fetch: async (input) => {
+        requests++;
+        if (requests === 1) return missingBrain();
+        if (requests === 2) return renewal.promise;
+        return brainReadFetch()(input);
+      },
+    });
+    await credentials.ensure(BRAIN);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(requests).toBe(2);
+    const recovery = credentials.ensure(BRAIN, 'network-up');
+    if (change === 'sign-in') events.signIn();
+    if (change === 'sign-out') events.signOut();
+    if (change === 'deletion') credentials.brainDeleted(BRAIN);
+    renewal.resolve(new Response(null, { status: 503 }));
+    await recovery;
+    expect(requests).toBe(change === 'sign-in' ? 3 : 2);
+    expect(credentials.currentPrincipal(BRAIN)).toBe(change === 'sign-in' ? 'principal-a' : null);
+  },
+);
+
+test('a route-level 404 backs off and retries after a minute', async () => {
   vi.useFakeTimers({ now: NOW });
   let reads = 0;
   credentials = createHostBrainCredentials({
@@ -305,6 +393,8 @@ test('a route-level 404 keeps the ordinary retry interval', async () => {
   });
   await credentials.ensure(BRAIN);
   await vi.advanceTimersByTimeAsync(60_000);
+  expect(reads).toBe(2);
+  await vi.advanceTimersByTimeAsync(30_000);
   expect(reads).toBe(3);
 });
 

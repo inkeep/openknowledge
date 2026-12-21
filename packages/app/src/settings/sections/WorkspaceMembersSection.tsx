@@ -88,6 +88,7 @@ import {
   type RoleChangeCopy,
 } from '@/lib/data/workspace-role';
 import { namedMessage, type ProseMessage } from '@/lib/named-message';
+import { pollWhileActive } from '@/lib/page-polling';
 import { REASON_COPY } from '@/lib/reason-copy';
 import { renderLocalizedMessage } from '@/lib/render-localized-message';
 import { compareTimes } from '@/lib/time';
@@ -198,10 +199,11 @@ export function WorkspaceMembersSection({
   const cancellation = useConfirmationRequest<SentInvitationTarget>();
   const members = useQuery({
     ...workspaceRosterReadOptions(host, scope),
-    refetchInterval: ({ state }) =>
+    refetchInterval: pollWhileActive(({ state }) =>
       membersMembershipPending(state.data?.items)
         ? settingUpPollInterval(state.status === 'error')
         : false,
+    ),
   });
   const invitations = useQuery(workspaceInvitationsReadOptions(host, scope));
   const access = workspaceSettingsAccess(entry);
@@ -393,8 +395,9 @@ export function WorkspaceMemberDirectorySection({
   const options = workspaceActiveMembersReadOptions(async () => host, scope);
   const directory = useQuery({
     ...options,
-    refetchInterval: ({ state }) =>
+    refetchInterval: pollWhileActive(({ state }) =>
       directoryMembershipPending(state.error) ? SETTING_UP_POLL_MS : false,
+    ),
   });
   const key = hashKey(options.queryKey);
   const [pendingKey, setPendingKey] = useState<string | null>(null);

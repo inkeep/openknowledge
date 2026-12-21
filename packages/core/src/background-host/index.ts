@@ -8,7 +8,9 @@ export {
   appChat,
 } from './control/app-chats.ts';
 export {
+  APP_POLLING_REQUEST,
   APP_WINDOWS_REQUEST,
+  AppPollingRequestSchema,
   type AppWindowEntry,
   AppWindowsRequestSchema,
   appWindowKey,

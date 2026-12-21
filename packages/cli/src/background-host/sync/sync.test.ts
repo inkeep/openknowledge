@@ -2847,6 +2847,7 @@ function startWithFakeWorkers(auth: HostBrainCredentials, names: readonly string
   const forked: number[] = [];
   const running = new Set<number>();
   const deletedAtTurnOff: (readonly string[])[] = [];
+  const onNetworkUp = vi.fn();
   const started = startHostSync({
     paths,
     cliEntry,
@@ -2861,6 +2862,7 @@ function startWithFakeWorkers(auth: HostBrainCredentials, names: readonly string
       remove: (pid) => running.delete(pid),
     },
     onBindingsChanged: () => deletedAtTurnOff.push(readRegistry(paths).deletedBrains),
+    onNetworkUp,
     appConnection: () => undefined,
     publish: () => undefined,
   });
@@ -2871,6 +2873,7 @@ function startWithFakeWorkers(auth: HostBrainCredentials, names: readonly string
     forked,
     running,
     deletedAtTurnOff,
+    onNetworkUp,
     syncing: () =>
       vi.waitFor(
         () =>
@@ -2922,6 +2925,34 @@ test('a folder that loses Cloud because its brain was deleted is asked about onc
   expect(createStagingRoots(stagingBase).list()).toEqual([staged]);
   expect(started.manager.getState(gone)).toBeNull();
   expect(started.manager.getState(cloudBrain('Kept'))?.phase).toBe('up-to-date');
+});
+
+test('a disconnected folder retries a failed credential read as soon as Cloud answers', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+  let offline = false;
+  const cloud = cloudAccount((id) =>
+    offline ? new Response(null, { status: 503 }) : openBrain(id),
+  );
+  const auth = cloud.signIn();
+  const { started, syncing, reports, onNetworkUp } = startWithFakeWorkers(auth, ['Notes']);
+  await started.start();
+  await syncing();
+
+  offline = true;
+  vi.setSystemTime(Date.now() + ONE_HOUR_MS);
+  const brain = cloudBrain('Notes');
+  await auth.ensure(brain);
+  expect(auth.currentCredential(brain)).toBeNull();
+  expect(auth.refreshFailed(brain)).toBe(true);
+  await reports('Notes', 'offline');
+  expect(onNetworkUp).not.toHaveBeenCalled();
+
+  offline = false;
+  await vi.advanceTimersByTimeAsync(1_000);
+  expect(auth.currentPrincipal(brain)).toBe('principal-a');
+  expect(onNetworkUp).toHaveBeenCalledTimes(1);
+  await vi.advanceTimersByTimeAsync(30_000);
+  expect(cloud.asked).toHaveLength(3);
 });
 
 test('each disconnection is checked once: not again when Cloud next answers, and not for a folder that came back', async () => {

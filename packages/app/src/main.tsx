@@ -63,6 +63,7 @@ import {
   saveEnteredBrainForOffline,
 } from '@/lib/offline-service-worker';
 import { installOwnLinkHandOffInThisPage } from '@/lib/own-link-hand-off';
+import { watchScreenLock } from '@/lib/page-polling';
 import { initWebVitals } from '@/lib/perf';
 import {
   installColdMountInstrumentation,
@@ -206,6 +207,7 @@ if (typeof window !== 'undefined') {
 }
 
 routeQueryFocusToReturns(focusManager);
+watchScreenLock(queryClient);
 
 const root = document.getElementById('root');
 if (!root) throw new Error('Root element not found');

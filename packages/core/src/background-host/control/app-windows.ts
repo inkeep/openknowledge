@@ -1,5 +1,11 @@
 import { z } from 'zod';
+import { POLLING_STATES } from '../../polling.ts';
 import { AbsolutePathSchema, BrainIdSchema } from './brain-server.ts';
+
+export const APP_POLLING_REQUEST = 'app-polling';
+export const AppPollingRequestSchema = z.strictObject({
+  state: z.enum(POLLING_STATES),
+});
 
 export const APP_WINDOWS_REQUEST = 'app-windows';
 

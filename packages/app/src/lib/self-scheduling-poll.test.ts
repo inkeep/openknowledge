@@ -161,6 +161,35 @@ describe('createSelfSchedulingPoll (PRD-6972 FR1)', () => {
     loop.stop();
   });
 
+  test('resuming a slowed poll replaces its pending timer without overlapping reads', async () => {
+    const timer = makeTimerHarness();
+    const ctrl = makePollController();
+    let slow = true;
+    const loop = createSelfSchedulingPoll({
+      poll: ctrl.poll,
+      baseMs: 1000,
+      maxBackoffMs: 4000,
+      isPaused: () => false,
+      nextDelay: (ms) => (slow ? 5000 : ms),
+      setTimer: timer.setTimer,
+      clearTimer: timer.clearTimer,
+    });
+
+    loop.start();
+    ctrl.resolve('error');
+    await flush();
+    expect(timer.timers[0]?.ms).toBe(5000);
+    slow = false;
+    loop.resume();
+    loop.resume();
+    expect(ctrl.calls).toBe(2);
+    expect(timer.timers).toHaveLength(0);
+    ctrl.resolve('ok');
+    await flush();
+    expect(timer.timers.map((timer) => timer.ms)).toEqual([1000]);
+    loop.stop();
+  });
+
   test('errors back off exponentially up to the cap; success resets to base', async () => {
     const timer = makeTimerHarness();
     const ctrl = makePollController();

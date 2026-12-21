@@ -2,17 +2,20 @@ import type { HocuspocusProvider } from '@hocuspocus/provider';
 import { LINEAGE_DOC_ID_KEY } from '@inkeep/openknowledge-core/constants/doc-lifecycle';
 import { SUPPORTED_LOCALES } from '@inkeep/openknowledge-core/i18n/locales';
 import { I18nProvider } from '@lingui/react';
+import { QueryObserver } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import * as Y from 'yjs';
 import { dynamicActivate } from '@/lib/activate-locale';
+import { queryClient } from '@/lib/data/query-client';
 import type { OkServerRestartOutcome } from '@/lib/desktop-bridge-types';
 import { i18n } from '@/lib/i18n';
 import {
   restartDisruptionWarning,
   restartWithAppVersionLabel,
 } from '@/lib/install-server-drift-listener';
+import { pollWhileActive, watchScreenLock } from '@/lib/page-polling';
 import { onServerRestartSucceeded, restartCollabServer } from '@/lib/restart-collab-server';
 import { createSlidevSettingFixture } from '@/settings/root/slidev-setting.test-helper';
 import { SlidePreview } from './SlidePreview';
@@ -112,6 +115,42 @@ test('hiding a pooled viewer releases its known lease and removes executable con
   await screen.findByTestId('slide-preview-frame');
   expect(calls.filter((call) => call.operation === 'open').at(-1)?.viewerId).not.toBe(first);
   mounted.provider.document.destroy();
+});
+
+test('locking a visible window pauses routine checks and keeps the preview lease alive', async () => {
+  vi.useFakeTimers();
+  onTestFinished(() => vi.useRealTimers());
+  let locked = false;
+  const onChange = vi.fn<(listener: (locked: boolean) => void) => () => void>();
+  vi.stubGlobal('okDesktop', {
+    ...window.okDesktop,
+    screenLock: { isLocked: () => locked, onChange },
+  });
+  watchScreenLock(queryClient);
+  const [notify] = onChange.mock.calls[0];
+  const read = vi.fn(async () => 'ok');
+  const poll = new QueryObserver(queryClient, {
+    queryKey: ['routine'],
+    queryFn: read,
+    refetchInterval: pollWhileActive(1000),
+  });
+  onTestFinished(poll.subscribe(() => {}));
+  await mount();
+  await vi.waitFor(() => screen.getByTestId('slide-preview-frame'));
+  const heartbeats = () => calls.filter((call) => call.operation === 'state').length;
+  const before = heartbeats();
+  const reads = read.mock.calls.length;
+  locked = true;
+  notify(locked);
+  try {
+    await act(() => vi.advanceTimersByTimeAsync(2020));
+    expect(heartbeats()).toBeGreaterThan(before);
+    expect(read).toHaveBeenCalledTimes(reads);
+  } finally {
+    locked = false;
+    notify(locked);
+  }
+  expect(read).toHaveBeenCalledTimes(reads + 1);
 });
 
 test('a stale snapshot keeps its existing frame and displays offline feedback', async () => {

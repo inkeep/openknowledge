@@ -5,6 +5,7 @@ import {
   type CloudReleaseUnreadReason,
   cloudReleaseMismatch,
 } from '@inkeep/openknowledge-core/cloud-constants';
+import { pagePollingState, schedulePagePoll } from './page-polling';
 
 const RECHECK_INTERVAL_MS = 5 * 60_000;
 export const UNREADABLE_ANSWER_RECHECK_MS = 60_000;
@@ -49,17 +50,17 @@ function versionReloadReason(release: CloudRelease, appVersion: string): CloudRe
 }
 
 export function browserReleaseCadence(check: () => void): () => void {
-  const checkWhenVisible = (): void => {
-    if (document.visibilityState === 'visible') check();
+  let cancel: (() => void) | undefined;
+  const run = (): void => {
+    cancel?.();
+    cancel = schedulePagePoll(run, RECHECK_INTERVAL_MS);
+    if (pagePollingState() !== 'paused') check();
   };
-  const timer = setInterval(checkWhenVisible, RECHECK_INTERVAL_MS);
-  window.addEventListener('online', check);
-  document.addEventListener('visibilitychange', checkWhenVisible);
-  check();
+  window.addEventListener('online', run);
+  run();
   return () => {
-    clearInterval(timer);
-    window.removeEventListener('online', check);
-    document.removeEventListener('visibilitychange', checkWhenVisible);
+    cancel?.();
+    window.removeEventListener('online', run);
   };
 }
 

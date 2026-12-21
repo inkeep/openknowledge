@@ -18,6 +18,7 @@ import { TooltipProvider } from '@/components/ui/tooltip';
 import { switchBrainScope } from '@/lib/brain-scope';
 import { clients } from '@/lib/data/clients/installed-clients';
 import { queryClient } from '@/lib/data/query-client';
+import { resetPageActivity } from '@/lib/input-modality';
 import { endPageAccountChange, resetPageAccountForTests } from '@/lib/page-account';
 import { TEAMS_PRO_PLAN } from '@/lib/plan-offers.test-helper';
 import { routePublicApiRequests } from '@/lib/public-api-client';
@@ -162,11 +163,12 @@ beforeEach(() => {
   resetPageAccountForTests();
   switchBrainScope({ brainPath: `/${WORKSPACE.alias}/${BRAIN.alias}` });
   routePublicApiRequests(window, async (_scope, input) => answer(new URL(input, location.origin)));
-  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+  vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
 });
 
 afterEach(() => {
   vi.useRealTimers();
+  resetPageActivity();
   cleanup();
   queryClient.clear();
   endPageAccountChange();
@@ -215,6 +217,27 @@ test('while the brain is set up the page reads the list again and checks the bra
 
   await advanceUntil(() => expect(screen.getByText('Brain content')).toBeTruthy());
   expect(brainReads).toBe(2);
+});
+
+test('an idle setup page pauses and checks for completion on the first input', async () => {
+  openBrainAddress();
+  await screen.findByRole('heading', { name: 'Setting up Roadmap' });
+  await vi.waitFor(() => expect(listReads).toBeGreaterThan(0));
+  vi.setSystemTime(Date.now() + 6 * 60_000);
+  await act(() => vi.advanceTimersByTimeAsync(SETTING_UP_POLL_MS));
+  await vi.waitFor(() => expect(queryClient.isFetching()).toBe(0));
+  const slowed = listReads;
+  await act(() => vi.advanceTimersByTimeAsync(2 * SETTING_UP_POLL_MS));
+  expect(listReads).toBe(slowed);
+  vi.setSystemTime(Date.now() + 30 * 60_000);
+  await act(() => vi.advanceTimersByTimeAsync(5 * 60_000));
+  const paused = listReads;
+  await act(() => vi.advanceTimersByTimeAsync(24 * 60 * 60_000));
+  expect(listReads).toBe(paused);
+  brain = 'ready';
+  act(() => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Shift' })));
+  await vi.waitFor(() => expect(screen.getByText('Brain content')).toBeTruthy());
+  expect(listReads).toBe(paused + 1);
 });
 
 test('a brain that stops being set up without becoming ready leaves the page for the unavailable one, which takes focus', async () => {

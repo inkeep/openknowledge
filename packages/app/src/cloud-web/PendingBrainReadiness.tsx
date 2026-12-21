@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useSyncExternalStore } from 'react';
 import { followPendingBrain } from '@/components/launcher/pending-brain-follower';
 import { recheckBrainAccess } from '@/lib/brain-admission';
+import { schedulePagePoll } from '@/lib/page-polling';
 import { readPendingBrains, subscribePendingBrains } from '@/lib/pending-brain-record';
 import type { PendingBrainAccess } from './brain-access';
 import { accountApiOf } from './shell-data';
@@ -19,10 +20,10 @@ export function PendingBrainReadiness({ access }: { access: PendingBrainAccess }
   );
   const nextRecheckIn = useEffectEvent(() => settingUpPollInterval(serverRead === 'failed'));
   useEffect(() => {
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    let cancel: () => void;
     let stopped = false;
     const scheduleRecheck = () => {
-      timer = setTimeout(() => {
+      cancel = schedulePagePoll(() => {
         void recheckBrainAccess().finally(() => {
           if (!stopped) scheduleRecheck();
         });
@@ -31,7 +32,7 @@ export function PendingBrainReadiness({ access }: { access: PendingBrainAccess }
     scheduleRecheck();
     return () => {
       stopped = true;
-      clearTimeout(timer);
+      cancel();
     };
   }, []);
   useEffect(() => {

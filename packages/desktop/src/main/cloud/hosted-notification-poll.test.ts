@@ -1,11 +1,13 @@
+import { EventEmitter } from 'node:events';
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type NotificationItem, publicApiContract } from '@inkeep/openknowledge-core/public-api';
-import { afterEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import recorded from '../../../../../test-support/fixtures/notification-list-answers.json' with {
   type: 'json',
 };
+import { createAppWindowRegistry } from '../app-windows/registry.ts';
 import {
   MENU_CATALOG_DIR,
   recordingNotificationApi,
@@ -15,6 +17,7 @@ import {
   type DesktopNotificationTarget,
   landingTargetOf,
 } from '../desktop-notifications.ts';
+import { watchDesktopPolling } from '../desktop-polling.ts';
 import { createMenuTranslator } from '../main-i18n.ts';
 import {
   createHostedNotificationMarkFile,
@@ -426,20 +429,24 @@ function rig(
     readonly fetch?: NotificationsServer['fetch'];
     readonly clock?: { now: number };
     readonly account?: 'none';
+    readonly locked?: boolean;
+    readonly platform?: NodeJS.Platform;
   } = {},
 ) {
   const clock = options.clock ?? { now: T0 };
+  const platform = options.platform ?? 'darwin';
   const server = options.server ?? notificationsServer();
   const recorder = recordingNotificationApi();
   const opened: DesktopNotificationTarget[] = [];
   const notifications = createDesktopNotifications({
-    platform: 'darwin',
+    platform,
     api: recorder.api,
     translate: () => english,
     open: (target) => opened.push(target),
     log: { info: () => {}, warn: () => {} },
   });
   const badge: number[] = [];
+  const reportPollingState = vi.fn();
   const timers = new Map<number, { readonly fn: () => Promise<void>; readonly ms: number }>();
   let nextTimer = 1;
   const state: RigState = {
@@ -448,7 +455,7 @@ function rig(
     accessToken: SAM_TOKEN,
     accountId: SAM_ACCOUNT,
     focused: null,
-    systemIdleMs: 0,
+    systemIdleMs: options.locked ? 'locked' : 0,
     random: 0.5,
   };
   const tokenRequests: Array<{ readonly origin: string; readonly interactive: boolean }> = [];
@@ -457,6 +464,22 @@ function rig(
     [ROADMAP_URL]: 'Roadmap',
     [HANDBOOK_URL]: 'Handbook',
   };
+  const powerMonitor = Object.assign(new EventEmitter(), {
+    getSystemIdleState: (): 'locked' | 'active' =>
+      state.systemIdleMs === 'locked' ? 'locked' : 'active',
+    getSystemIdleTime: () => Number(state.systemIdleMs) / 1_000,
+  });
+  const windows = createAppWindowRegistry();
+  let wakeRefresh: Promise<void> | undefined;
+  const desktop = watchDesktopPolling({
+    platform,
+    powerMonitor,
+    registry: windows.registry,
+    reportPollingState,
+    onWake: () => {
+      wakeRefresh = poll?.pollNow();
+    },
+  });
   const poll = createHostedNotificationPoll({
     account:
       options.account === 'none'
@@ -488,7 +511,7 @@ function rig(
     notifications,
     badge: { setUnread: (count) => badge.push(count) },
     focusedBrain: () => state.focused,
-    systemIdleMs: () => state.systemIdleMs,
+    pollingState: desktop.sample,
     brainName: (brainUrl) => brainNames[brainUrl] ?? null,
     now: () => clock.now,
     random: () => state.random,
@@ -524,6 +547,11 @@ function rig(
     recorder,
     opened,
     badge,
+    reportPollingState,
+    desktop,
+    wakeRefresh: () => wakeRefresh,
+    powerMonitor,
+    windows,
     banners,
     pending,
     fire,
@@ -537,6 +565,26 @@ async function started(r: ReturnType<typeof rig>): Promise<HostedNotificationPol
   if (poll === null) throw new Error('the rig built no poll');
   await poll.start();
   return poll;
+}
+
+function openWindow(r: ReturnType<typeof rig>) {
+  const send = vi.fn();
+  const window = r.windows.add(
+    {
+      id: 1,
+      isDestroyed: () => false,
+      webContents: {
+        id: 11,
+        getURL: () => 'ok-app://localhost/brains/b1',
+        isDestroyed: () => false,
+        send,
+      },
+    },
+    'main',
+    null,
+  );
+  r.desktop.windowLoaded(window.webContentsId);
+  return send;
 }
 
 const ARRIVALS_FROM_THE_TOP = {
@@ -902,6 +950,7 @@ describe('polling cadence', () => {
 
     r.state.systemIdleMs = 5 * MINUTE;
     for (let tick = 0; tick < 9; tick++) await r.fire();
+    expect(r.reportPollingState).toHaveBeenLastCalledWith('slow');
     expect(r.tokenRequests).toHaveLength(1);
     r.state.systemIdleMs = 30 * MINUTE - 1;
     await r.fire();
@@ -910,11 +959,13 @@ describe('polling cadence', () => {
     r.state.systemIdleMs = 30 * MINUTE;
     r.clock.now += 8 * 60 * MINUTE;
     await r.fire();
+    expect(r.reportPollingState).toHaveBeenLastCalledWith('paused');
     expect(r.tokenRequests).toHaveLength(2);
 
     r.state.systemIdleMs = 0;
     r.server.record(comment('m-1', { at: r.clock.now }));
     await r.fire();
+    expect(r.reportPollingState).toHaveBeenLastCalledWith('active');
     expect(r.server.listRequests).toHaveLength(3);
     expect(r.banners()).toHaveLength(1);
     expect(r.badge).toEqual([0, 0, 1]);
@@ -922,10 +973,14 @@ describe('polling cadence', () => {
 
   test('a locked screen skips even a wake refresh until unlock', async () => {
     const r = rig();
+    const send = openWindow(r);
     r.state.systemIdleMs = 'locked';
     const poll = await started(r);
+    expect(send).toHaveBeenLastCalledWith('ok:screen-lock', true);
     await r.fire();
-    await poll.pollNow();
+    r.powerMonitor.emit('resume');
+    await r.wakeRefresh();
+    expect(send).toHaveBeenLastCalledWith('ok:screen-lock', true);
     expect(r.tokenRequests).toEqual([]);
 
     r.state.systemIdleMs = 0;
@@ -933,6 +988,82 @@ describe('polling cadence', () => {
     expect(r.server.listRequests).toHaveLength(1);
     expect(r.pending()).toHaveLength(1);
   });
+
+  test('a device-only window receives the initial lock and each change without a notification poll', () => {
+    const r = rig({ account: 'none', locked: true });
+    expect(r.poll).toBeNull();
+    expect(r.desktop.isLocked()).toBe(true);
+    const send = openWindow(r);
+    r.state.systemIdleMs = 0;
+    r.powerMonitor.emit('unlock-screen');
+    r.powerMonitor.emit('lock-screen');
+    expect(send.mock.calls).toEqual([
+      ['ok:screen-lock', true],
+      ['ok:screen-lock', false],
+      ['ok:screen-lock', true],
+    ]);
+  });
+
+  test('a device-only Linux window detects unlock after a locked startup or resume without an unlock event', () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    onTestFinished(() => vi.useRealTimers());
+    const r = rig({ platform: 'linux', account: 'none', locked: true });
+    const send = openWindow(r);
+    r.state.systemIdleMs = 0;
+    vi.advanceTimersByTime(30_000);
+    expect(send).toHaveBeenLastCalledWith('ok:screen-lock', false);
+    expect(r.desktop.isLocked()).toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
+
+    r.state.systemIdleMs = 'locked';
+    r.powerMonitor.emit('resume');
+    r.powerMonitor.emit('resume');
+    vi.advanceTimersByTime(30_000);
+    expect(send).toHaveBeenLastCalledWith('ok:screen-lock', true);
+    expect(vi.getTimerCount()).toBe(1);
+    r.state.systemIdleMs = 0;
+    vi.advanceTimersByTime(30_000);
+    expect(send).toHaveBeenLastCalledWith('ok:screen-lock', false);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  test('checking for a Linux unlock leaves the next Cloud notification read on its existing timer', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    onTestFinished(() => vi.useRealTimers());
+    const r = rig({ platform: 'linux', locked: true });
+    await started(r);
+    r.state.systemIdleMs = 0;
+    vi.advanceTimersByTime(5_000);
+    expect(r.desktop.isLocked()).toBe(false);
+    expect(r.tokenRequests).toEqual([]);
+    await r.fire();
+    expect(r.tokenRequests).toHaveLength(1);
+  });
+
+  test.each(['unlock-screen', 'resume'])(
+    '%s reaches a window and the host before a pending notification read finishes',
+    async (event) => {
+      const r = rig();
+      await started(r);
+      const send = openWindow(r);
+      const held = r.server.holdNextPage();
+      const polling = r.fire();
+      await held.asked;
+      try {
+        r.powerMonitor.emit('lock-screen');
+        expect(send).toHaveBeenLastCalledWith('ok:screen-lock', true);
+        expect(r.reportPollingState).toHaveBeenLastCalledWith('paused');
+        r.powerMonitor.emit(event);
+        expect(send).toHaveBeenLastCalledWith('ok:screen-lock', false);
+        expect(r.reportPollingState).toHaveBeenLastCalledWith('active');
+        expect(r.tokenRequests).toHaveLength(2);
+      } finally {
+        held.release();
+        await Promise.all([polling, r.wakeRefresh()]);
+      }
+      expect(r.tokenRequests).toHaveLength(3);
+    },
+  );
 
   test('setting the clock back does not stall the next active poll', async () => {
     const r = rig();
