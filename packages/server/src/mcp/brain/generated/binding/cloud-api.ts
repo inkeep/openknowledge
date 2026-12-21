@@ -134,11 +134,10 @@ export async function runFederatedApiOperation(
   }
   let resolved: Awaited<ReturnType<typeof resolveFederated>>;
   try {
-    resolved = await resolveFederated(
-      brains,
-      typeof project === 'string' ? project : undefined,
-      readExactId ? { exactIdMissing: true } : undefined,
-    );
+    resolved = await resolveFederated(brains, typeof project === 'string' ? project : undefined, {
+      fresh: !op.read,
+      ...(readExactId && { exactIdMissing: true }),
+    });
   } catch (error) {
     return brainsUnavailable(error);
   }

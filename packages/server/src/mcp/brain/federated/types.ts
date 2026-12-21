@@ -114,7 +114,7 @@ export interface FederatedBrains {
   call(project: FederatedBrain, call: ForwardedToolCall): Promise<CallToolResult>;
   selectorError?(selector: string): ToolError | undefined;
   findById?(id: string): Promise<BrainLookupResult>;
-  qualified?(selector: string): Promise<BrainLookupResult>;
+  qualified?(selector: string, options?: { readonly fresh?: boolean }): Promise<BrainLookupResult>;
   defaultProject?(): Promise<BrainResolution<FederatedBrain>>;
   current?(): Promise<FederatedBrain | undefined>;
   folderBound?(project: FederatedBrain): Promise<boolean>;

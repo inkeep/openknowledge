@@ -17,6 +17,7 @@ Call `brains` with no arguments. Copy the ID or qualified name from the result i
 - `acme/handbook` selects a cloud brain in the `acme` workspace.
 - `this-device/handbook` selects a local brain on this computer.
 - A short name works if it's unique. An exact cloud ID takes priority over a short name.
+- A short or qualified name can move to another brain. When a task reads a brain and then changes it, such as a `search` followed by an `exec` edit, send the brain's ID on every call.
 
 Use the listing even if the tool description names a brain. The description can be incomplete. For `brain-required`, `unknown-brain` or `ambiguous-brain`, list again and specify the target. Nothing ran.
 

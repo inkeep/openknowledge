@@ -344,17 +344,23 @@ describe('federated MCP', () => {
     expect(calls).toHaveLength(0);
   });
 
-  test('an unknown name re-reads the list once, so a brain created after connecting resolves', async () => {
-    const { projects, calls, lists } = fakeBrains([beer], [beer, wineAcme]);
-    const client = await connect(projects);
-    const result = await client.callTool({
-      name: 'exec',
-      arguments: { command: 'ls', brain: 'wine' },
-    });
-    expect(text(result)).toContain('served id-wine-acme');
-    expect(lists).toEqual([false, true]);
-    expect(calls).toHaveLength(1);
-  });
+  test.each([
+    { name: 'search', args: { query: 'red' }, expected: [false, true] },
+    { name: 'exec', args: { command: 'ls' }, expected: [true] },
+  ])(
+    '$name resolves a brain created after connecting with one fresh listing',
+    async ({ name, args, expected }) => {
+      const { projects, calls, lists } = fakeBrains([beer], [beer, wineAcme]);
+      const client = await connect(projects);
+      const result = await client.callTool({
+        name,
+        arguments: { ...args, brain: 'wine' },
+      });
+      expect(text(result)).toContain('served id-wine-acme');
+      expect(lists).toEqual(expected);
+      expect(calls).toHaveLength(1);
+    },
+  );
 
   test('a name still unknown after the re-read is refused and nothing is forwarded', async () => {
     const { projects, calls } = fakeBrains([beer]);

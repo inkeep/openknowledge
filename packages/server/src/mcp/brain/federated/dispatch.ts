@@ -48,7 +48,7 @@ export async function listBrainsCall(
   if (typeof args.brain !== 'string') return listFederatedBrains(projects);
   let resolved: Awaited<ReturnType<typeof resolveFederated>>;
   try {
-    resolved = await resolveFederated(projects, args.brain);
+    resolved = await resolveFederated(projects, args.brain, { fresh: false });
   } catch (error) {
     return brainsUnavailable(error);
   }
@@ -116,9 +116,10 @@ export async function dispatchFederatedTool(
   const run = tool && boundExtraRunner(tool, call.arguments);
   if (run) return run(call.arguments, { projects, signal: call.signal });
   const selector = typeof call.arguments.brain === 'string' ? call.arguments.brain : undefined;
+  const readOnly = call.readOnly ?? isReadOnlyTool(call.tool, call.arguments);
   let resolved: Awaited<ReturnType<typeof resolveFederated>>;
   try {
-    resolved = await resolveFederated(projects, selector);
+    resolved = await resolveFederated(projects, selector, { fresh: !readOnly });
   } catch (error) {
     const result = brainsUnavailable(error);
     const refusal = result.structuredContent.error;
@@ -134,7 +135,6 @@ export async function dispatchFederatedTool(
     const message = [error.message, ...about].join(' ');
     return withNotices(toolResult({ error: { ...error, message } }), projects, message);
   }
-  const readOnly = call.readOnly ?? isReadOnlyTool(call.tool, call.arguments);
   const project = resolved.project;
   const result = await Promise.resolve(skillsHintFor?.(project))
     .then((skillsHint) =>

@@ -4,7 +4,11 @@ import type { FederatedBrains } from './types.ts';
 export async function resolveFederated(
   brains: FederatedBrains,
   selector: string | undefined,
-  options?: { readonly exactIdMissing?: true; readonly purpose?: 'delete' },
+  options?: {
+    readonly exactIdMissing?: true;
+    readonly purpose?: 'delete';
+    readonly fresh?: boolean;
+  },
 ) {
   const invalid = selector === undefined ? undefined : brains.selectorError?.(selector);
   if (invalid) return { ok: false as const, error: invalid };
@@ -16,7 +20,10 @@ export async function resolveFederated(
   const early = await brains.resolve?.(selector, options?.purpose);
   if (early) return early;
   if (selector === undefined && brains.defaultProject) return brains.defaultProject();
-  const direct = selector?.includes('/') ? await brains.qualified?.(selector) : undefined;
+  const requireFresh = options?.fresh ?? false;
+  const direct = selector?.includes('/')
+    ? await brains.qualified?.(selector, { fresh: requireFresh })
+    : undefined;
   if (direct !== undefined && direct !== 'list') return direct;
   const current = selector === undefined ? await brains.current?.() : undefined;
   const fallback =
@@ -28,10 +35,12 @@ export async function resolveFederated(
       ? reachable
       : reachable.filter((brain) => brain.id !== missingId && brain.projectId !== missingId);
   };
-  const cached = resolveBrain(selector, await list(false), current);
-  if (cached.ok || selector === undefined || cached.error.code !== 'unknown-brain') return cached;
-  const fresh = resolveBrain(selector, await list(true));
-  if (fresh.ok || fresh.error.code !== 'unknown-brain') return fresh;
+  if (!requireFresh) {
+    const cached = resolveBrain(selector, await list(false), current);
+    if (cached.ok || selector === undefined || cached.error.code !== 'unknown-brain') return cached;
+  }
+  const fresh = resolveBrain(selector, await list(true), current);
+  if (fresh.ok || selector === undefined || fresh.error.code !== 'unknown-brain') return fresh;
   const former = await brains.formerAlias?.(selector);
   if (former) return { ok: true as const, project: former };
   if (!brains.unknownProjectHint) return fresh;
