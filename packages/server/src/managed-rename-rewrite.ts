@@ -20,9 +20,10 @@ import {
   rawSegmentOr,
   resolveAssetBrainPath,
   resolveInternalHrefPath,
+  stripFrontmatter,
 } from '@inkeep/openknowledge-core/rename-links';
 import type { Nodes as MdastNodes, Root as MdastRoot } from 'mdast';
-import { isScalar, Scalar, type YAMLMap } from 'yaml';
+import { isScalar, Scalar, visit, type YAMLMap } from 'yaml';
 import { buildBrainWikiLinkLookup } from './brain-wiki-link-lookup.ts';
 import { wikiLinkStem } from './doc-extensions.ts';
 import { resolveJsxSrcRefTarget } from './jsx-src-ref-tags.ts';
@@ -896,7 +897,119 @@ export function rewriteAssetReferencesForMoves(
       ? { markdown: line, rewrites: 0 }
       : rewriteAssetReferencesInLine(line, rewrite, references?.uses.get(row)),
   );
-  return { ...rewritten, rewrittenAssets: rewrite.rewritten };
+  const readable = keepFrontmatterReadable(markdown, rewritten, (text) =>
+    rewriteAssetReferencesInLine(text, rewrite, undefined),
+  );
+  return { ...readable, rewrittenAssets: rewrite.rewritten };
+}
+
+interface QuotedScalar {
+  readonly start: number;
+  readonly end: number;
+  readonly value: string;
+}
+
+const YAML_UNSAFE_LITERAL_RE = /[\u007f-\u009f\u2028\u2029\ufeff]/g;
+
+function doubleQuotedLiteral(value: string): string {
+  return JSON.stringify(value).replace(
+    YAML_UNSAFE_LITERAL_RE,
+    (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`,
+  );
+}
+
+function lineStartsOf(text: string): number[] {
+  const starts = [0];
+  for (let at = text.indexOf('\n'); at !== -1; at = text.indexOf('\n', at + 1)) starts.push(at + 1);
+  return starts;
+}
+
+function rowOf(lineStarts: readonly number[], offset: number): number {
+  let low = 0;
+  let high = lineStarts.length - 1;
+  while (low < high) {
+    const mid = (low + high + 1) >> 1;
+    if ((lineStarts[mid] ?? 0) <= offset) low = mid;
+    else high = mid - 1;
+  }
+  return low;
+}
+
+function quotedScalars(map: YAMLMap): QuotedScalar[] {
+  const scalars: QuotedScalar[] = [];
+  visit(map, {
+    Scalar(key, node) {
+      if (key === 'key' || typeof node.value !== 'string' || !node.range) return;
+      if (node.type !== Scalar.QUOTE_SINGLE && node.type !== Scalar.QUOTE_DOUBLE) return;
+      scalars.push({ start: node.range[0], end: node.range[1], value: node.value });
+    },
+  });
+  return scalars.sort((a, b) => a.start - b.start);
+}
+
+function keepFrontmatterReadable(
+  original: string,
+  rewritten: RenameRewriteResult,
+  rewriteText: (text: string) => RenameRewriteResult,
+): RenameRewriteResult {
+  const { frontmatter: head } = stripFrontmatter(original);
+  if (head === '' || rewritten.markdown.startsWith(head)) return rewritten;
+  const before = readPageFrontmatter(original);
+  if (before === null) return rewritten;
+  const after = readPageFrontmatter(rewritten.markdown);
+  if (after !== null && !after.region.includes("''")) return rewritten;
+  const writtenScalars = after && quotedScalars(after.map);
+
+  const region = before.region;
+  const lineStarts = lineStartsOf(region);
+  const regionRows = lineStarts.length - 1;
+  const originalLines = region.split('\n', regionRows);
+  const markdownLines = rewritten.markdown.split('\n');
+  const rewrittenLines = markdownLines.slice(1, regionRows + 1);
+  const changedRows = new Set(
+    originalLines.flatMap((line, row) => (rewrittenLines[row] === line ? [] : [row])),
+  );
+  const repairedRows = new Set<number>();
+  const repairs = quotedScalars(before.map).flatMap((scalar, index) => {
+    const written = writtenScalars?.[index];
+    if (written && (region[scalar.start] !== "'" || written.value === scalar.value)) return [];
+    const first = rowOf(lineStarts, scalar.start);
+    const last = rowOf(lineStarts, scalar.end);
+    let touched = false;
+    for (let row = first; row <= last; row++) touched ||= changedRows.has(row);
+    if (!touched) return [];
+    const next = rewriteText(scalar.value);
+    if (next.markdown === scalar.value || next.markdown === written?.value) return [];
+    for (let row = first; row <= last; row++) repairedRows.add(row);
+    return [{ ...scalar, next }];
+  });
+  if (repairs.length === 0) return rewritten;
+
+  let rewrites = rewritten.rewrites;
+  for (const row of repairedRows) rewrites -= rewriteText(originalLines[row] ?? '').rewrites;
+  const rewriteGap = (gap: string, from: number) =>
+    gap
+      .split('\n')
+      .map((piece, index) => {
+        const row = rowOf(lineStarts, from) + index;
+        if (!repairedRows.has(row)) return rewrittenLines[row] ?? piece;
+        const next = rewriteText(piece);
+        rewrites += next.rewrites;
+        return next.markdown;
+      })
+      .join('\n');
+  let repaired = '';
+  let at = 0;
+  for (const scalar of repairs) {
+    repaired += rewriteGap(region.slice(at, scalar.start), at);
+    repaired += doubleQuotedLiteral(scalar.next.markdown);
+    rewrites += scalar.next.rewrites;
+    at = scalar.end;
+  }
+  repaired += rewriteGap(region.slice(at), at);
+  const body = markdownLines.slice(regionRows + 2).join('\n');
+  const markdown = `${before.opening}${repaired}${before.closing}${body}`;
+  return readPageFrontmatter(markdown) === null ? rewritten : { markdown, rewrites };
 }
 
 interface CoverRewrite {
@@ -970,9 +1083,16 @@ export function rewriteAssetCoverForMoves(
   return rewriteAssetCoverWithLookup(markdown, assetMoveLookup(moves));
 }
 
+function coverValues(markdown: string): ReadonlyMap<number, string> {
+  const frontmatter = readPageFrontmatter(markdown);
+  if (frontmatter === null) return new Map();
+  return new Map(pageCoverScalars(frontmatter.map).map(({ item, node }) => [item, node.value]));
+}
+
 function rewriteAssetCoverWithLookup(
   markdown: string,
   lookup: AssetMoveLookup,
+  before?: ReadonlyMap<number, string>,
 ): AssetMovesRewriteResult {
   const unchanged = { markdown, rewrites: 0, rewrittenAssets: new Set<string>() };
   const frontmatter = readPageFrontmatter(markdown);
@@ -981,6 +1101,7 @@ function rewriteAssetCoverWithLookup(
 
   const edits: CoverEdit[] = [];
   for (const { item, node } of pageCoverScalars(frontmatter.map)) {
+    if (before !== undefined && before.get(item) !== node.value) continue;
     const rewritten = rewriteCoverValue(node.value, lookup);
     if (rewritten === null) continue;
     edits.push({
@@ -1020,7 +1141,13 @@ export function rewriteAssetLinksForMoves(
   context: AssetMoveRewriteContext,
 ): AssetMovesRewriteResult {
   const body = rewriteAssetReferencesForMoves(markdown, page, context);
-  const cover = rewriteAssetCoverWithLookup(body.markdown, context.move);
+  const { frontmatter: head } = stripFrontmatter(markdown);
+  const headChanged = head !== '' && !body.markdown.startsWith(head);
+  const cover = rewriteAssetCoverWithLookup(
+    body.markdown,
+    context.move,
+    headChanged ? coverValues(markdown) : undefined,
+  );
   return {
     markdown: cover.markdown,
     rewrites: body.rewrites + cover.rewrites,
