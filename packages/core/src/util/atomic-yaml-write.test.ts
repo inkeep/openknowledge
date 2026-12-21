@@ -12,6 +12,7 @@ import { rename, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { atomicTempPath } from './atomic-temp-path.ts';
 import {
   type AtomicWriteOptions,
   atomicWriteBytes,
@@ -31,6 +32,12 @@ beforeEach(() => {
 afterEach(() => {
   if (existsSync(testDir)) rmSync(testDir, { recursive: true, force: true });
 });
+
+function writeStaleFile(path: string, content: string): void {
+  writeFileSync(path, content);
+  const ancient = new Date('2000-01-01T00:00:00Z');
+  utimesSync(path, ancient, ancient);
+}
 
 function orphanTmps(): string[] {
   return readdirSync(testDir).filter((f) => f.startsWith('state.yml.tmp.'));
@@ -183,19 +190,23 @@ describe('atomicWriteFile (async) — failure cleanup', () => {
 });
 
 describe('atomicWriteFileSync — crash-orphan sweep', () => {
-  test('unlinks stale .tmp siblings of the target', () => {
-    const ancientTmp = join(testDir, 'state.yml.tmp.ancient-uuid');
-    writeFileSync(ancientTmp, 'crashed mid-write');
-    const ancient = new Date('2000-01-01T00:00:00Z');
-    utimesSync(ancientTmp, ancient, ancient);
+  test('sweeps the stale UUID temp but keeps the backup and its own temp', () => {
+    const ancientTmp = atomicTempPath(target);
+    const backup = `${target}.tmp.backup`;
+    const backupTmp = atomicTempPath(backup);
+    writeStaleFile(ancientTmp, 'crashed mid-write');
+    writeStaleFile(backup, 'backup');
+    writeStaleFile(backupTmp, 'other write');
 
     atomicWriteFileSync(target, 'new');
     expect(existsSync(ancientTmp)).toBe(false);
     expect(readFileSync(target, 'utf-8')).toBe('new');
+    expect(readFileSync(backup, 'utf-8')).toBe('backup');
+    expect(readFileSync(backupTmp, 'utf-8')).toBe('other write');
   });
 
   test('preserves recent .tmp siblings of the target (concurrent writers)', () => {
-    const freshTmp = join(testDir, 'state.yml.tmp.in-flight-uuid');
+    const freshTmp = atomicTempPath(target);
     writeFileSync(freshTmp, 'concurrent writer');
 
     atomicWriteFileSync(target, 'new');
@@ -204,10 +215,8 @@ describe('atomicWriteFileSync — crash-orphan sweep', () => {
   });
 
   test('does not sweep stale .tmp siblings of unrelated targets', () => {
-    const unrelatedTmp = join(testDir, 'other.yml.tmp.ancient-uuid');
-    writeFileSync(unrelatedTmp, 'unrelated');
-    const ancient = new Date('2000-01-01T00:00:00Z');
-    utimesSync(unrelatedTmp, ancient, ancient);
+    const unrelatedTmp = atomicTempPath(join(testDir, 'other.yml'));
+    writeStaleFile(unrelatedTmp, 'unrelated');
 
     atomicWriteFileSync(target, 'new');
     expect(existsSync(unrelatedTmp)).toBe(true);
@@ -215,19 +224,23 @@ describe('atomicWriteFileSync — crash-orphan sweep', () => {
 });
 
 describe('atomicWriteFile (async) — crash-orphan sweep', () => {
-  test('unlinks stale .tmp siblings of the target', async () => {
-    const ancientTmp = join(testDir, 'state.yml.tmp.ancient-uuid');
-    writeFileSync(ancientTmp, 'crashed mid-write');
-    const ancient = new Date('2000-01-01T00:00:00Z');
-    utimesSync(ancientTmp, ancient, ancient);
+  test('sweeps the stale UUID temp but keeps the backup and its own temp', async () => {
+    const ancientTmp = atomicTempPath(target);
+    const backup = `${target}.tmp.backup`;
+    const backupTmp = atomicTempPath(backup);
+    writeStaleFile(ancientTmp, 'crashed mid-write');
+    writeStaleFile(backup, 'backup');
+    writeStaleFile(backupTmp, 'other write');
 
     await atomicWriteFile(target, 'new');
     expect(existsSync(ancientTmp)).toBe(false);
     expect(readFileSync(target, 'utf-8')).toBe('new');
+    expect(readFileSync(backup, 'utf-8')).toBe('backup');
+    expect(readFileSync(backupTmp, 'utf-8')).toBe('other write');
   });
 
   test('preserves recent .tmp siblings of the target (concurrent writers)', async () => {
-    const freshTmp = join(testDir, 'state.yml.tmp.in-flight-uuid');
+    const freshTmp = atomicTempPath(target);
     writeFileSync(freshTmp, 'concurrent writer');
 
     await atomicWriteFile(target, 'new');
@@ -235,20 +248,16 @@ describe('atomicWriteFile (async) — crash-orphan sweep', () => {
   });
 
   test('does not sweep stale .tmp siblings of unrelated targets', async () => {
-    const unrelatedTmp = join(testDir, 'other.yml.tmp.ancient-uuid');
-    writeFileSync(unrelatedTmp, 'unrelated');
-    const ancient = new Date('2000-01-01T00:00:00Z');
-    utimesSync(unrelatedTmp, ancient, ancient);
+    const unrelatedTmp = atomicTempPath(join(testDir, 'other.yml'));
+    writeStaleFile(unrelatedTmp, 'unrelated');
 
     await atomicWriteFile(target, 'new');
     expect(existsSync(unrelatedTmp)).toBe(true);
   });
 
   test('can skip the directory sweep while a finite-staleness lock is held', async () => {
-    const ancientTmp = join(testDir, 'state.yml.tmp.ancient-uuid');
-    writeFileSync(ancientTmp, 'crashed mid-write');
-    const ancient = new Date('2000-01-01T00:00:00Z');
-    utimesSync(ancientTmp, ancient, ancient);
+    const ancientTmp = atomicTempPath(target);
+    writeStaleFile(ancientTmp, 'crashed mid-write');
 
     await atomicWriteFile(target, 'new', { sweepStaleTmps: false });
 
@@ -301,10 +310,8 @@ describe('atomicWriteBytes', () => {
   });
 
   test('sweeps stale temps of the target before writing', async () => {
-    const ancientTmp = join(testDir, 'state.yml.tmp.ancient-uuid');
-    writeFileSync(ancientTmp, 'crashed mid-write');
-    const ancient = new Date('2000-01-01T00:00:00Z');
-    utimesSync(ancientTmp, ancient, ancient);
+    const ancientTmp = atomicTempPath(target);
+    writeStaleFile(ancientTmp, 'crashed mid-write');
 
     await atomicWriteBytes(target, Uint8Array.from([0x80]));
 

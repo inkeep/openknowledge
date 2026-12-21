@@ -8,7 +8,7 @@ import {
 } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { ATOMIC_TEMP_INFIX, atomicTempPath } from './atomic-temp-path.ts';
+import { ATOMIC_TEMP_PATH_RE, atomicTempPath } from './atomic-temp-path.ts';
 
 const STALE_TMP_AGE_MS = 30_000;
 const WINDOWS_RENAME_ATTEMPTS = 8;
@@ -42,16 +42,20 @@ export interface AtomicWriteSyncOptions {
   mode?: number;
 }
 
-// STOP: removes <target>.tmp.* siblings older than 30 s, safe only for temps that live one write-then-rename; a temp that can outlive 30 s needs its own record, not this sweep.
+function isAtomicTempOf(name: string, target: string): boolean {
+  return name.startsWith(target) && name.search(ATOMIC_TEMP_PATH_RE) === target.length;
+}
+
+// STOP: removes <target>.tmp.<uuid> siblings older than 30 s, safe only for temps that live one write-then-rename; a temp that can outlive 30 s needs its own record, not this sweep.
 export async function sweepStaleAtomicTemps(absPath: string): Promise<void> {
   try {
     const parent = dirname(absPath);
-    const prefix = `${basename(absPath)}${ATOMIC_TEMP_INFIX}`;
+    const target = basename(absPath);
     const cutoff = Date.now() - STALE_TMP_AGE_MS;
     const entries = await nodeReaddir(parent);
     await Promise.all(
       entries.map(async (name) => {
-        if (!name.startsWith(prefix)) return;
+        if (!isAtomicTempOf(name, target)) return;
         const full = join(parent, name);
         try {
           const st = await nodeStat(full);
@@ -65,10 +69,10 @@ export async function sweepStaleAtomicTemps(absPath: string): Promise<void> {
 function sweepStaleTmpsSync(absPath: string): void {
   try {
     const parent = dirname(absPath);
-    const prefix = `${basename(absPath)}${ATOMIC_TEMP_INFIX}`;
+    const target = basename(absPath);
     const cutoff = Date.now() - STALE_TMP_AGE_MS;
     for (const name of readdirSync(parent)) {
-      if (!name.startsWith(prefix)) continue;
+      if (!isAtomicTempOf(name, target)) continue;
       const full = join(parent, name);
       try {
         const st = statSync(full);

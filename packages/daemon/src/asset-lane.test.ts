@@ -14366,20 +14366,25 @@ describe('AssetLane downloads through a staging file', () => {
     expect(hex(rig.read('small.png'))).toBe(hex(small));
   });
 
-  test('an unrecorded staging copy at least 30 s old beside the target is swept by the next download of it', async () => {
+  test('a download sweeps the stale UUID staging copy and preserves a local file with the same prefix', async () => {
+    useFakeClock();
     const rig = createRig();
     const data = bytes(145, 400);
     rig.cloud.seed('photo.png', data);
     const leftover = join(rig.folder, `photo.png.tmp.${randomUUID()}`);
+    const keep = join(rig.folder, 'photo.png.tmp.keep');
     writeFileSync(leftover, bytes(146, 4_000));
+    writeFileSync(keep, 'local copy');
     const hourAgo = new Date(Date.now() - 3_600_000);
     utimesSync(leftover, hourAgo, hourAgo);
+    utimesSync(keep, hourAgo, hourAgo);
 
     await rig.start();
     await rig.settle({ until: () => existsSync(join(rig.folder, 'photo.png')) });
 
-    expect(rig.files()).toEqual(['photo.png']);
     expect(hex(rig.read('photo.png'))).toBe(hex(data));
+    expect(rig.files()).toEqual(['photo.png', 'photo.png.tmp.keep']);
+    expect(readFileSync(keep, 'utf-8')).toBe('local copy');
   });
 
   test('a download that finishes after stop() leaves no staging copy behind', async () => {
