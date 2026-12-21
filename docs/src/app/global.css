@@ -153,7 +153,7 @@
        over --slide-bg (#fbf9f4). Solid color so dashed borders + small
        squares render cleanly without alpha self-overlap. */
     --border: #e4e3e0;
-    --primary: oklch(0.53 0.1983 259.59);
+    --primary: oklch(0.5621 0.1983 259.59);
     --primary-foreground: #ffffff;
   }
 
