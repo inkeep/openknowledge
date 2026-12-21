@@ -16,7 +16,6 @@ import fs, {
   mkdtemp,
   readdir,
   readFile,
-  rename,
   rm,
   writeFile,
 } from 'node:fs/promises';
@@ -1428,10 +1427,11 @@ function agentHome(channel: 'oss' | 'stable') {
 }
 
 function cloudChatBrain(home: string, syncedFolder: string | null, workspaceId = WORKSPACE_ID) {
+  const cliPath = join(home, 'openknowledge');
   return agentBrainFor({
     home,
-    cliPath: join(home, 'openknowledge'),
-    cliCommand: process.execPath,
+    cliPath,
+    cliCommand: cliPath,
     cliCommandName: 'openknowledge',
     name: 'Notes',
     project: { kind: 'cloud', workspaceId, projectId: BRAIN_ID },
@@ -1818,16 +1818,20 @@ test('chat close retries cleanup when the plugin parent was unavailable at proce
   await rm(`${session}.login`);
   await writeFile(`${session}.refuse`, '');
   host.register({ ...brain, trust: 'trusted' });
-  const moved = `${brain.stateDir}-held`;
-  await rename(brain.stateDir, moved);
+  const remove = fs.rm;
+  const cleanup = vi.spyOn(fs, 'rm').mockImplementation(async (path, options) => {
+    if (path === staged) throw new Error('Plugin parent unavailable');
+    await remove(path, options);
+  });
+  syncBuiltinESMExports();
   try {
-    await writeFile(brain.stateDir, '');
     await expect(manager.authenticateThread(threadId, 'login')).rejects.toThrow(
       'Cannot open session',
     );
+    expect(cleanup).toHaveBeenCalledWith(staged, expect.anything());
   } finally {
-    await rm(brain.stateDir, { force: true });
-    await rename(moved, brain.stateDir);
+    cleanup.mockRestore();
+    syncBuiltinESMExports();
   }
   expect(existsSync(staged)).toBe(true);
   await manager.closeThread(threadId);
