@@ -123,8 +123,8 @@ test('a touch viewer can find text in a shared plain-text file', async () => {
   await userEvent.keyboard('shared');
   await userEvent.keyboard('{Enter}');
   await expect
-    .element(page.getByText(/current match.*Words from the shared text file/i))
-    .toBeInTheDocument();
+    .poll(() => document.querySelector('.cm-searchMatch-selected')?.textContent)
+    .toBe('shared');
   expect(page.getByRole('textbox', { name: 'Replace', exact: true }).query()).toBeNull();
 });
 

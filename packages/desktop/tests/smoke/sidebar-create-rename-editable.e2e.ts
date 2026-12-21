@@ -310,12 +310,14 @@ test.describe('Files tree choices in a brain window', () => {
             ?.submenu?.items.find((item) => item.label === 'Show hidden files')?.checked,
       );
     await expect.poll(checked).toBe(false);
-    let checkedAtWrite: boolean | undefined;
+    const writeHeld = Promise.withResolvers<void>();
+    const releaseWrite = Promise.withResolvers<void>();
     await page.route(
       (url) => url.pathname === endpoint,
       async (route) => {
         if (route.request().method() === 'PATCH') {
-          checkedAtWrite = await checked();
+          writeHeld.resolve();
+          await releaseWrite.promise;
           const document = parseDocument(existsSync(path) ? readFileSync(path, 'utf8') : '{}');
           document.setIn(['brains', key, 'files'], 'blocked');
           mkdirSync(dirname(path), { recursive: true });
@@ -329,11 +331,15 @@ test.describe('Files tree choices in a brain window', () => {
         (reply) =>
           new URL(reply.url()).pathname === endpoint && reply.request().method() === 'PATCH',
       ),
-      clickAppMenuItem(app, page, { label: 'Show hidden files', accelerator: null }),
+      (async () => {
+        await clickAppMenuItem(app, page, { label: 'Show hidden files', accelerator: null });
+        await writeHeld.promise;
+        await expect.poll(checked).toBe(true);
+        releaseWrite.resolve();
+      })(),
     ]);
     expect(response.status()).toBe(409);
     expect(await response.json()).toMatchObject({ code: 'SETTINGS_UNREADABLE' });
-    expect(checkedAtWrite).toBe(true);
     await expect(page.getByText('Not saved', { exact: true })).toBeVisible();
     await expect.poll(checked).toBe(false);
   });

@@ -732,7 +732,8 @@ describe('Deleting a folder-synced brain from the desktop app', () => {
   ] as const)(
     'with Keep a copy %s, a delete that fails after folder sync turned off turns it back on for the same folder, and a retry turns it off again',
     async ([, clear]) => {
-      const deleted = vi.fn();
+      const finished = Promise.withResolvers<void>();
+      const deleted = vi.fn(() => finished.resolve());
       const { h, bridge, steps } = mountOnDesktop({ deleted });
       const dialog = await openDialog(h);
       if (clear) await clearKeepCopy(h, dialog);
@@ -752,7 +753,8 @@ describe('Deleting a folder-synced brain from the desktop app', () => {
 
       await h.user.click(within(dialog).getByRole('button', { name: 'Delete brain' }));
 
-      await vi.waitFor(() => expect(deleted).toHaveBeenCalledOnce());
+      await finished.promise;
+      expect(deleted).toHaveBeenCalledOnce();
       expect(steps).toEqual([
         'sync off after 0',
         'sync on after 1',
