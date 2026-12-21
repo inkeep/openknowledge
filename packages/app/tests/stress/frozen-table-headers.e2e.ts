@@ -1,4 +1,11 @@
-import { expect, test, waitForActiveProviderSynced } from './_helpers';
+import type { Locator, Page } from '@playwright/test';
+import {
+  type ApiHelpers,
+  expect,
+  test,
+  type WorkerServer,
+  waitForActiveProviderSynced,
+} from './_helpers';
 
 // WARN: trace DOM snapshots force layouts that this file's LayoutCount assertion counts.
 test.use({ trace: 'off' });
@@ -50,6 +57,47 @@ const WIDE_TABLE_MARKDOWN = `# Monthly KPIs
 | Zeta | 160 | 165 | 170 | 175 | 180 | 850 |
 | Eta | 172 | 177 | 182 | 187 | 192 | 910 |
 | Theta | 184 | 189 | 194 | 199 | 204 | 970 |
+`;
+
+const TALL_WIDE_TABLE_MARKDOWN = `# Yearly Grid
+
+| ${Array.from({ length: 16 }, (_, i) => `Week ${i + 1}`).join(' | ')} |
+|${'---|'.repeat(16)}
+${Array.from({ length: 30 }, (_, r) => `| ${Array.from({ length: 16 }, (_, c) => `R${r + 1} C${c + 1}`).join(' | ')} |`).join('\n')}
+`;
+
+const SHORT_LAST_ROW_TABLE_MARKDOWN = `# Open Tasks
+
+| Task | Owner | Status |
+|------|-------|--------|
+${Array.from({ length: 30 }, (_, i) => `| Task ${i + 1} | Dima | Open |`).join('\n')}
+| Total |
+
+${Array.from({ length: 30 }, (_, i) => `Paragraph ${i + 1} below the table.`).join('\n\n')}
+`;
+
+const TALL_ROW_TABLE_MARKDOWN = `# Release Log
+
+| Version | Notes |
+|---------|-------|
+| One | Short |
+| Two | ${Array.from({ length: 60 }, (_, i) => `Line ${i + 1}`).join('<br>')} |
+| Three | Short |
+| Four | Short |
+`;
+
+const TABLE_AND_CHART_MARKDOWN = `# Flow
+
+| Step | Owner |
+|------|-------|
+| Draft | Dima |
+| Review | Dima |
+| Publish | Dima |
+
+\`\`\`mermaid
+flowchart LR
+  Draft --> Review --> Publish
+\`\`\`
 `;
 
 const VIRTUALIZED_TABLE_MARKDOWN = `# Long Report
@@ -472,6 +520,79 @@ async function dragSelectCells(
   await cells.nth(fromCell).dragTo(cells.nth(toCell));
 }
 
+type Point = { x: number; y: number };
+
+async function boxOf(locator: Locator): Promise<Point & { width: number; height: number }> {
+  const box = await locator.boundingBox();
+  if (!box) throw new Error(`${locator} has no box`);
+  return box;
+}
+
+async function centerOf(locator: Locator): Promise<Point> {
+  const { x, y, width, height } = await boxOf(locator);
+  return { x: x + width / 2, y: y + height / 2 };
+}
+
+async function dragAlong(page: Page, [start, ...path]: [Point, ...Point[]]): Promise<void> {
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  for (const point of path) await page.mouse.move(point.x, point.y);
+  await page.mouse.up();
+}
+
+async function dragCellsOutside(
+  page: Page,
+  cells: { first: Locator; second: Locator; last: Locator },
+  outside: { x: number; y?: number } | { x?: number; y: number },
+  movesAfterLast = 0,
+): Promise<void> {
+  const start = await centerOf(cells.first);
+  const next = await centerOf(cells.second);
+  const pointer = { ...start, ...outside };
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  try {
+    await page.mouse.move(next.x, next.y, { steps: 4 });
+    await page.mouse.move(pointer.x, pointer.y, { steps: 4 });
+    for (let step = 0; step < 160; step++) {
+      if (await cells.last.evaluate((cell) => cell.classList.contains('selectedCell'))) break;
+      await page.mouse.move(pointer.x + (step % 2), pointer.y);
+    }
+    await expect(cells.last).toHaveClass(/selectedCell/);
+    for (let step = 0; step < movesAfterLast; step++) {
+      await page.mouse.move(pointer.x + (step % 2), pointer.y);
+    }
+  } finally {
+    await page.mouse.up();
+  }
+}
+
+async function openTableDoc(
+  { page, api, workerServer }: { page: Page; api: ApiHelpers; workerServer: WorkerServer },
+  name: string,
+  markdown: string,
+): Promise<Locator> {
+  await api.seedDocs([{ name, markdown }]);
+  await page.goto(`${workerServer.baseURL}/#/${name}.md`);
+  await waitForActiveProviderSynced(page, { timeout: 30_000 });
+  await page.locator('table').first().waitFor({ state: 'visible' });
+  await waitForQuiescence(page, SCROLL_SELECTOR);
+  return page.locator('.ProseMirror .tableWrapper > table > tbody tr');
+}
+
+async function pointAboveEditor(page: Page): Promise<number> {
+  return (await boxOf(page.locator(SCROLL_SELECTOR))).y / 2;
+}
+
+async function pointBelowEditor(page: Page): Promise<number> {
+  const scrollBox = await boxOf(page.locator(SCROLL_SELECTOR));
+  const viewport = page.viewportSize();
+  if (!viewport) throw new Error('viewport size not available');
+  const scrollBottom = scrollBox.y + scrollBox.height;
+  expect(viewport.height - scrollBottom).toBeGreaterThan(8);
+  return (scrollBottom + viewport.height) / 2;
+}
+
 async function scrollTopPlacingRow(
   page: Parameters<typeof test>[1]['page'],
   rowIndex: number,
@@ -648,6 +769,499 @@ test('a table drag stops when the pressed cell disappears', async ({ page, api, 
   await twoFrames(page);
   await expect(page.locator('.ProseMirror .selectedCell')).toHaveCount(0);
   expect(pageErrors).toEqual([]);
+});
+
+test('a table drag below the editor scrolls down until it selects the last row', async ({
+  page,
+  api,
+  workerServer,
+}) => {
+  const rows = await openTableDoc(
+    { page, api, workerServer },
+    'table-drag-scroll-down',
+    LONG_TABLE_MARKDOWN,
+  );
+  const firstCell = rows.nth(1).locator('td').first();
+  const lastCell = rows.last().locator('td').first();
+  await expect(firstCell).toHaveText('Alpha');
+  await expect(lastCell).toHaveText('Alpha-2');
+  await expect(lastCell).not.toBeInViewport();
+
+  await dragCellsOutside(
+    page,
+    { first: firstCell, second: rows.nth(2).locator('td').first(), last: lastCell },
+    { y: await pointBelowEditor(page) },
+    20,
+  );
+
+  const selected = page.locator('.ProseMirror .selectedCell');
+  await expect(selected).toHaveCount(25);
+  await expect(selected.first()).toHaveText('Alpha');
+  await expect(selected.last()).toHaveText('Alpha-2');
+  const card = await boxOf(page.getByTestId('ask-ai-composer-card'));
+  const end = await boxOf(lastCell);
+  expect(end.y + end.height).toBeLessThanOrEqual(card.y);
+});
+
+test('a table drag keeps its rows when it crosses the bottom edge of the editor', async ({
+  page,
+  api,
+  workerServer,
+}) => {
+  const rows = await openTableDoc(
+    { page, api, workerServer },
+    'table-drag-cross-bottom',
+    LONG_TABLE_MARKDOWN,
+  );
+  const scrollBox = await boxOf(page.locator(SCROLL_SELECTOR));
+  const firstCell = await boxOf(rows.nth(3).locator('td').first());
+  const besideTable = firstCell.x - 12;
+  const bottom = scrollBox.y + scrollBox.height;
+  const selected = page.locator('.ProseMirror .selectedCell');
+
+  await page.mouse.move(firstCell.x + 20, firstCell.y + firstCell.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(besideTable, bottom - 1, { steps: 8 });
+  const inside = await selected.count();
+  await page.mouse.move(besideTable, bottom + 1);
+  const outside = await selected.count();
+  await page.mouse.up();
+
+  expect(inside).toBeGreaterThan(3);
+  expect(outside).toBeGreaterThanOrEqual(inside);
+});
+
+test('a table drag above the editor scrolls up until it selects the header row', async ({
+  page,
+  api,
+  workerServer,
+}) => {
+  const rows = await openTableDoc(
+    { page, api, workerServer },
+    'table-drag-scroll-up',
+    LONG_TABLE_MARKDOWN,
+  );
+  await scrollToFrozen(page, await scrollTopPlacingRow(page, 20, 200));
+  const firstCell = rows.nth(20).locator('td').first();
+  const firstBodyRow = rows.nth(1);
+  await expect(firstCell).toHaveText('Upsilon');
+  await expect(firstBodyRow).not.toBeInViewport();
+
+  await dragCellsOutside(
+    page,
+    {
+      first: firstCell,
+      second: rows.nth(19).locator('td').first(),
+      last: rows.first().locator('th').first(),
+    },
+    { y: await pointAboveEditor(page) },
+  );
+
+  const selected = page.locator('.ProseMirror .selectedCell');
+  await expect(selected).toHaveCount(21);
+  await expect(selected.first()).toHaveText('Metric');
+  await expect(selected.last()).toHaveText('Upsilon');
+  await expect(firstBodyRow).toBeInViewport();
+});
+
+test('an upward table drag reaches the header of a table at a fractional offset', async ({
+  page,
+  api,
+  workerServer,
+}) => {
+  const rows = await openTableDoc(
+    { page, api, workerServer },
+    'table-drag-fractional-top',
+    LONG_TABLE_MARKDOWN,
+  );
+  const scroll = page.locator(SCROLL_SELECTOR);
+  const tableOffset = () =>
+    scroll.evaluate((element) => {
+      const table = element.querySelector('.ProseMirror .tableWrapper > table');
+      if (!table) throw new Error('table not found');
+      return (
+        table.getBoundingClientRect().top - element.getBoundingClientRect().top + element.scrollTop
+      );
+    });
+  const offset = await tableOffset();
+  await page.addStyleTag({
+    content: `.ProseMirror h1 { padding-top: ${Math.ceil(offset) + 0.75 - offset}px !important; }`,
+  });
+  expect((await tableOffset()) % 1).toBeCloseTo(0.75, 1);
+  await scrollToFrozen(page, await scrollTopPlacingRow(page, 20, 200));
+
+  await dragCellsOutside(
+    page,
+    {
+      first: rows.nth(20).locator('td').first(),
+      second: rows.nth(19).locator('td').first(),
+      last: rows.first().locator('th').first(),
+    },
+    { y: await pointAboveEditor(page) },
+  );
+});
+
+test('an upward table drag keeps the row it ends on below the frozen header', async ({
+  page,
+  api,
+  workerServer,
+}) => {
+  const rows = await openTableDoc(
+    { page, api, workerServer },
+    'table-drag-up-visible-end',
+    LONG_TABLE_MARKDOWN,
+  );
+  await scrollToFrozen(page, await scrollTopPlacingRow(page, 20, 200));
+
+  await dragCellsOutside(
+    page,
+    {
+      first: rows.nth(20).locator('td').first(),
+      second: rows.nth(19).locator('td').first(),
+      last: rows.nth(10).locator('td').first(),
+    },
+    { y: await pointAboveEditor(page) },
+  );
+  await twoFrames(page);
+
+  const header = await boxOf(rows.first().locator('th').first());
+  const end = await boxOf(page.locator('.ProseMirror .selectedCell').first());
+  expect(end.y + end.height).toBeGreaterThan(header.y + header.height + 1);
+});
+
+test('a table drag down the pinned first column selects no column hidden behind it', async ({
+  page,
+  api,
+  workerServer,
+}) => {
+  const rows = await openTableDoc(
+    { page, api, workerServer },
+    'table-drag-pinned-column',
+    TALL_WIDE_TABLE_MARKDOWN,
+  );
+  const pinned = rows.nth(1).locator('td').first();
+  const covered = rows.nth(1).locator('td').nth(1);
+  const { width: pinnedWidth } = await boxOf(pinned);
+  await page
+    .locator('.ProseMirror .tableWrapper')
+    .first()
+    .evaluate((wrapper, left) => {
+      wrapper.scrollLeft = left;
+    }, pinnedWidth);
+  const pinnedCenter = await centerOf(pinned);
+  expect(Math.abs((await centerOf(covered)).x - pinnedCenter.x)).toBeLessThan(pinnedWidth / 2);
+
+  const belowEditor = await pointBelowEditor(page);
+  const lastSelected = rows.last().locator('td.selectedCell').first();
+  let hiddenColumnCells = 0;
+  await page.mouse.move(pinnedCenter.x, pinnedCenter.y);
+  await page.mouse.down();
+  try {
+    for (let step = 1; step < 200 && !(await lastSelected.isVisible()); step++) {
+      const approach = pinnedCenter.y + ((belowEditor - pinnedCenter.y) * step) / 8;
+      await page.mouse.move(pinnedCenter.x, step <= 8 ? approach : belowEditor - (step % 12));
+      hiddenColumnCells += await page
+        .locator('.ProseMirror tr > .selectedCell:not(:first-child)')
+        .count();
+    }
+  } finally {
+    await page.mouse.up();
+  }
+
+  await expect(page.locator('.ProseMirror .selectedCell')).toHaveCount(30);
+  expect(hiddenColumnCells).toBe(0);
+});
+
+test('a table drag scrolls down in a column outside the editor box', async ({
+  page,
+  api,
+  workerServer,
+}) => {
+  await page.setViewportSize({ width: 2200, height: 720 });
+  const rows = await openTableDoc(
+    { page, api, workerServer },
+    'table-drag-breakout-column',
+    TALL_WIDE_TABLE_MARKDOWN,
+  );
+  const editorBox = await boxOf(page.locator('.ProseMirror').first());
+  const column = 15;
+  const firstCell = rows.nth(1).locator('td').nth(column);
+  const lastCell = rows.last().locator('td').nth(column);
+  expect((await centerOf(firstCell)).x).toBeGreaterThan(editorBox.x + editorBox.width);
+
+  await dragCellsOutside(
+    page,
+    { first: firstCell, second: rows.nth(2).locator('td').nth(column), last: lastCell },
+    { y: await pointBelowEditor(page) },
+  );
+
+  await expect(page.locator('.ProseMirror .selectedCell')).toHaveCount(30);
+  await expect(lastCell).toBeInViewport();
+});
+
+test('a table drag scrolls past a row taller than the editor', async ({
+  page,
+  api,
+  workerServer,
+}) => {
+  const rows = await openTableDoc(
+    { page, api, workerServer },
+    'table-drag-tall-row',
+    TALL_ROW_TABLE_MARKDOWN,
+  );
+  const scrollBox = await boxOf(page.locator(SCROLL_SELECTOR));
+  const tallRow = await boxOf(rows.nth(2));
+  expect(tallRow.height).toBeGreaterThan(scrollBox.height);
+  const lastCell = rows.last().locator('td').first();
+
+  await dragCellsOutside(
+    page,
+    {
+      first: rows.nth(1).locator('td').first(),
+      second: rows.nth(1).locator('td').nth(1),
+      last: lastCell,
+    },
+    { y: await pointBelowEditor(page) },
+  );
+
+  await expect(page.locator('.ProseMirror .selectedCell')).toHaveCount(4);
+  await expect(lastCell).toBeInViewport();
+});
+
+test('a table drag reaches a last row that has fewer cells, and a cut there keeps the header', async ({
+  page,
+  api,
+  workerServer,
+}) => {
+  const rows = await openTableDoc(
+    { page, api, workerServer },
+    'table-drag-short-row',
+    SHORT_LAST_ROW_TABLE_MARKDOWN,
+  );
+  const lastCell = rows.last().locator('td').first();
+  await expect(lastCell).toHaveText('Total');
+
+  await dragCellsOutside(
+    page,
+    {
+      first: rows.nth(1).locator('td').nth(2),
+      second: rows.nth(2).locator('td').nth(2),
+      last: lastCell,
+    },
+    { y: await pointBelowEditor(page) },
+  );
+
+  await expect(lastCell).toBeInViewport();
+
+  await page.keyboard.press('ControlOrMeta+x');
+  await expect(lastCell).toHaveText('');
+  await expect(rows.first().locator('th')).toHaveText(['Task', 'Owner', 'Status']);
+});
+
+test('a Shift-click outside the table does not extend its cell selection', async ({
+  page,
+  api,
+  workerServer,
+}) => {
+  const rows = await openTableDoc(
+    { page, api, workerServer },
+    'table-shift-click-outside',
+    LONG_TABLE_MARKDOWN,
+  );
+  const selected = page.locator('.ProseMirror .selectedCell');
+  await rows.nth(3).locator('td').first().dragTo(rows.nth(5).locator('td').first());
+  await expect(selected).toHaveCount(3);
+
+  await page.keyboard.down('Shift');
+  await page.locator('.ProseMirror h1').first().click();
+  await page.keyboard.up('Shift');
+  await twoFrames(page);
+
+  await expect(selected).toHaveText(['Gamma']);
+});
+
+test('a table drag down selects a merged cell from its lower half', async ({
+  page,
+  api,
+  workerServer,
+}) => {
+  const rows = await openTableDoc(
+    { page, api, workerServer },
+    'table-drag-merged-cell',
+    LONG_TABLE_MARKDOWN,
+  );
+  const merged = await page.evaluate(() => {
+    const editor = window.__activeEditor;
+    if (!editor) throw new Error('window.__activeEditor not set');
+    const tableRows = document.querySelectorAll('.ProseMirror .tableWrapper > table > tbody tr');
+    const cellPos = (row: number) => {
+      const cell = tableRows[row]?.querySelector('td');
+      if (!cell) throw new Error('table cell not found');
+      return editor.state.doc.resolve(editor.view.posAtDOM(cell, 0)).before();
+    };
+    editor.commands.setCellSelection({ anchorCell: cellPos(24), headCell: cellPos(25) });
+    return editor.commands.mergeCells();
+  });
+  expect(merged).toBe(true);
+  const mergedCell = rows.nth(24).locator('td').first();
+  await expect(mergedCell).toHaveAttribute('rowspan', '2');
+
+  await scrollToFrozen(page, await scrollTopPlacingRow(page, 23, 200));
+  const start = await centerOf(rows.nth(23).locator('td').first());
+  const box = await boxOf(mergedCell);
+  const besideTable = box.x - 12;
+  await dragAlong(page, [
+    start,
+    { x: besideTable, y: start.y },
+    { x: besideTable, y: box.y + box.height * 0.75 },
+  ]);
+
+  await expect(page.locator('.ProseMirror .selectedCell')).toHaveCount(2);
+  await expect(mergedCell).toHaveClass(/selectedCell/);
+});
+
+test('a table drag beside body rows ignores the header of a nested table', async ({
+  page,
+  api,
+  workerServer,
+}) => {
+  const rows = await openTableDoc(
+    { page, api, workerServer },
+    'table-drag-nested-header',
+    LONG_TABLE_MARKDOWN,
+  );
+  await page.evaluate(() => {
+    const editor = window.__activeEditor;
+    const firstCell = document.querySelector('.ProseMirror th');
+    if (!editor || !firstCell) throw new Error('table editor not ready');
+    const inFirstCell = editor.view.posAtDOM(firstCell, 0);
+    editor.commands.setTextSelection(inFirstCell + 1);
+    editor.commands.toggleHeaderRow();
+    editor.commands.insertContentAt(inFirstCell, {
+      type: 'table',
+      content: [
+        { type: 'tableRow', content: [{ type: 'tableHeader', content: [{ type: 'paragraph' }] }] },
+      ],
+    });
+  });
+  await expect(page.locator('.ProseMirror td th')).toHaveCount(1);
+  const scroll = page.locator(SCROLL_SELECTOR);
+  await scroll.evaluate((element) => {
+    element.scrollTop = 600;
+  });
+  await waitForQuiescence(page, SCROLL_SELECTOR);
+  const startCell = rows.filter({ hasText: 'Upsilon' }).locator('td').first();
+  const start = await centerOf(startCell);
+  const besideTable = (await boxOf(startCell)).x - 12;
+  await dragAlong(page, [
+    start,
+    { x: besideTable, y: start.y },
+    { x: besideTable, y: (await boxOf(scroll)).y + 12 },
+  ]);
+
+  const selected = page.locator('.ProseMirror .selectedCell');
+  await expect(selected.nth(3)).toBeVisible();
+  await expect(selected.first()).toBeInViewport();
+});
+
+test('one fast move past the bottom edge scrolls a table drag', async ({
+  page,
+  api,
+  workerServer,
+}) => {
+  const rows = await openTableDoc(
+    { page, api, workerServer },
+    'table-drag-one-move',
+    LONG_TABLE_MARKDOWN,
+  );
+  const start = await centerOf(rows.nth(1).locator('td').first());
+  await dragAlong(page, [start, { x: start.x, y: await pointBelowEditor(page) }]);
+
+  await expect(page.locator('.ProseMirror .selectedCell').nth(5)).toBeVisible();
+  expect(
+    await page.locator(SCROLL_SELECTOR).evaluate((element) => element.scrollTop),
+  ).toBeGreaterThan(0);
+});
+
+for (const { name, rowsAbove, cellCount } of [
+  { name: 'sideways inside a low row', rowsAbove: 0, cellCount: 2 },
+  { name: 'down to a low row', rowsAbove: 3, cellCount: 8 },
+]) {
+  test(`a table drag ${name} does not scroll while the Ask AI card is under the pointer`, async ({
+    page,
+    api,
+    workerServer,
+  }) => {
+    const rows = await openTableDoc(
+      { page, api, workerServer },
+      `table-drag-low-row-${cellCount}`,
+      LONG_TABLE_MARKDOWN,
+    );
+    const scroll = page.locator(SCROLL_SELECTOR);
+    const lowRow = 15;
+    const card = await boxOf(page.getByTestId('ask-ai-composer-card'));
+    const lowCenter = await centerOf(rows.nth(lowRow));
+    await scroll.evaluate((element, distance) => {
+      element.scrollTop += distance;
+    }, lowCenter.y - card.y);
+    await waitForQuiescence(page, SCROLL_SELECTOR);
+    const scrollTop = await scroll.evaluate((element) => element.scrollTop);
+    const firstCell = await boxOf(
+      rows
+        .nth(lowRow - rowsAbove)
+        .locator('td')
+        .first(),
+    );
+    const secondCell = await centerOf(rows.nth(lowRow).locator('td').nth(1));
+    const overCard = { x: secondCell.x, y: card.y + 8 };
+    const cardIsAt = (point: Point) =>
+      page.evaluate(
+        ({ x, y }) =>
+          Boolean(document.elementFromPoint(x, y)?.closest('[data-testid="ask-ai-composer-card"]')),
+        point,
+      );
+    expect(await cardIsAt(overCard)).toBe(true);
+
+    await page.mouse.move(firstCell.x + firstCell.width / 2, firstCell.y + 8);
+    await page.mouse.down();
+    await page.mouse.move(overCard.x, overCard.y, { steps: 12 });
+    await page.mouse.move(overCard.x + 1, overCard.y);
+    expect(await cardIsAt(overCard)).toBe(true);
+    await page.mouse.up();
+
+    await expect(page.locator('.ProseMirror .selectedCell')).toHaveCount(cellCount);
+    expect(await scroll.evaluate((element) => element.scrollTop)).toBe(scrollTop);
+  });
+}
+
+test('a table drag released over a chart does not follow the pointer afterwards', async ({
+  page,
+  api,
+  workerServer,
+}) => {
+  const rows = await openTableDoc(
+    { page, api, workerServer },
+    'table-drag-release-on-chart',
+    TABLE_AND_CHART_MARKDOWN,
+  );
+  const chart = page.locator('.ok-mermaid-svg svg').first();
+  await chart.waitFor({ state: 'visible' });
+  const first = await centerOf(rows.nth(1).locator('td').first());
+  const second = await centerOf(rows.nth(2).locator('td').first());
+  const release = await centerOf(chart);
+
+  await page.mouse.move(first.x, first.y);
+  await page.mouse.down();
+  await page.mouse.move(second.x, second.y, { steps: 4 });
+  await page.mouse.move(release.x, release.y, { steps: 4 });
+  await page.mouse.up();
+  const selected = page.locator('.ProseMirror .selectedCell');
+  const atRelease = await selected.allTextContents();
+  expect(atRelease.length).toBeGreaterThan(1);
+  await page.mouse.move(first.x, first.y - 60, { steps: 6 });
+  await twoFrames(page);
+
+  expect(await selected.allTextContents()).toEqual(atRelease);
 });
 
 test('a selected row scrolled beneath the frozen header does not tint it', async ({

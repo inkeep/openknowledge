@@ -90,20 +90,13 @@ export function serializeCellSelectionAsText(
   selection: CellSelection,
   resolveName?: UserMentionNameResolver,
 ): string {
-  const rows: string[][] = [];
-  let currentRowTop: number | null = null;
-  let currentRow: string[] = [];
-  selection.forEachCell((cell, pos) => {
-    const rowTop = selection.$anchorCell.doc.resolve(pos).before();
-    if (currentRowTop === null || rowTop !== currentRowTop) {
-      if (currentRow.length > 0) rows.push(currentRow);
-      currentRow = [];
-      currentRowTop = rowTop;
-    }
-    currentRow.push(encodeTsvField(cellText(cell, resolveName)));
+  const rows: string[] = [];
+  selection.content().content.descendants((node) => {
+    if (node.type.spec.tableRole !== 'row') return true;
+    rows.push(node.children.map((cell) => encodeTsvField(cellText(cell, resolveName))).join('\t'));
+    return false;
   });
-  if (currentRow.length > 0) rows.push(currentRow);
-  return rows.map((r) => r.join('\t')).join('\n');
+  return rows.join('\n');
 }
 
 function cellText(cell: Node, resolveName?: UserMentionNameResolver): string {

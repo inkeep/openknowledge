@@ -1,8 +1,97 @@
 diff --git a/dist/index.cjs b/dist/index.cjs
-index 6c65eb7d57e207a8cd1f2a2ae3bb99507c405cef..c37016cd117227e1ccadca3e78372a6f84c5eba1 100644
+index 6c65eb7d57e207a8cd1f2a2ae3bb99507c405cef..12013337a6bbf06f8ef4b5363eb3f089e8980387 100644
 --- a/dist/index.cjs
 +++ b/dist/index.cjs
-@@ -2237,7 +2237,7 @@ function handleMouseDown$1(view, startEvent) {
+@@ -69,10 +69,13 @@ var TableMap = class {
+ 		const { left, right, top, bottom } = this.findCell(pos);
+ 		if (axis == "horiz") {
+ 			if (dir < 0 ? left == 0 : right == this.width) return null;
+-			return this.map[top * this.width + (dir < 0 ? left - 1 : right)];
++			return this.map[top * this.width + (dir < 0 ? left - 1 : right)] || null;
+ 		} else {
+-			if (dir < 0 ? top == 0 : bottom == this.height) return null;
+-			return this.map[left + this.width * (dir < 0 ? top - 1 : bottom)];
++			for (let row = dir < 0 ? top - 1 : bottom; row >= 0 && row < this.height; row += dir) {
++				const pos = this.map[left + this.width * row];
++				if (pos != 0) return pos;
++			}
++			return null;
+ 		}
+ 	}
+ 	rectBetween(a, b) {
+@@ -91,7 +94,7 @@ var TableMap = class {
+ 		for (let row = rect.top; row < rect.bottom; row++) for (let col = rect.left; col < rect.right; col++) {
+ 			const index = row * this.width + col;
+ 			const pos = this.map[index];
+-			if (seen[pos]) continue;
++			if (pos == 0 || seen[pos]) continue;
+ 			seen[pos] = true;
+ 			if (col == rect.left && col && this.map[index - 1] == pos || row == rect.top && row && this.map[index - this.width] == pos) continue;
+ 			result.push(pos);
+@@ -546,6 +549,10 @@ var CellSelection = class CellSelection extends prosemirror_state.Selection {
+ 			const rowContent = [];
+ 			for (let index = row * map.width + rect.left, col = rect.left; col < rect.right; col++, index++) {
+ 				const pos = map.map[index];
++				if (pos == 0) {
++					rowContent.push(tableNodeTypes(table.type.schema).cell.createAndFill());
++					continue;
++				}
+ 				if (seen[pos]) continue;
+ 				seen[pos] = true;
+ 				const cellRect = map.findCell(pos);
+@@ -612,11 +619,11 @@ var CellSelection = class CellSelection extends prosemirror_state.Selection {
+ 		const headRect = map.findCell($headCell.pos - tableStart);
+ 		const doc = $anchorCell.node(0);
+ 		if (anchorRect.top <= headRect.top) {
+-			if (anchorRect.top > 0) $anchorCell = doc.resolve(tableStart + map.map[anchorRect.left]);
+-			if (headRect.bottom < map.height) $headCell = doc.resolve(tableStart + map.map[map.width * (map.height - 1) + headRect.right - 1]);
++			if (anchorRect.top > 0) $anchorCell = doc.resolve(tableStart + nearestCell(map, anchorRect.left, map.width));
++			if (headRect.bottom < map.height) $headCell = doc.resolve(tableStart + nearestCell(map, map.width * (map.height - 1) + headRect.right - 1, -map.width));
+ 		} else {
+-			if (headRect.top > 0) $headCell = doc.resolve(tableStart + map.map[headRect.left]);
+-			if (anchorRect.bottom < map.height) $anchorCell = doc.resolve(tableStart + map.map[map.width * (map.height - 1) + anchorRect.right - 1]);
++			if (headRect.top > 0) $headCell = doc.resolve(tableStart + nearestCell(map, headRect.left, map.width));
++			if (anchorRect.bottom < map.height) $anchorCell = doc.resolve(tableStart + nearestCell(map, map.width * (map.height - 1) + anchorRect.right - 1, -map.width));
+ 		}
+ 		return new CellSelection($anchorCell, $headCell);
+ 	}
+@@ -643,10 +650,10 @@ var CellSelection = class CellSelection extends prosemirror_state.Selection {
+ 		const doc = $anchorCell.node(0);
+ 		if (anchorRect.left <= headRect.left) {
+ 			if (anchorRect.left > 0) $anchorCell = doc.resolve(tableStart + map.map[anchorRect.top * map.width]);
+-			if (headRect.right < map.width) $headCell = doc.resolve(tableStart + map.map[map.width * (headRect.top + 1) - 1]);
++			if (headRect.right < map.width) $headCell = doc.resolve(tableStart + nearestCell(map, map.width * (headRect.top + 1) - 1, -1));
+ 		} else {
+ 			if (headRect.left > 0) $headCell = doc.resolve(tableStart + map.map[headRect.top * map.width]);
+-			if (anchorRect.right < map.width) $anchorCell = doc.resolve(tableStart + map.map[map.width * (anchorRect.top + 1) - 1]);
++			if (anchorRect.right < map.width) $anchorCell = doc.resolve(tableStart + nearestCell(map, map.width * (anchorRect.top + 1) - 1, -1));
+ 		}
+ 		return new CellSelection($anchorCell, $headCell);
+ 	}
+@@ -2164,7 +2171,7 @@ function shiftArrow(axis, dir) {
+ 			cellSel = new CellSelection(state.doc.resolve(end));
+ 		}
+ 		const $head = nextCell(cellSel.$headCell, axis, dir);
+-		if (!$head) return false;
++		if (!$head) return sel instanceof CellSelection;
+ 		return maybeSetSelection(state, dispatch, new CellSelection(cellSel.$anchorCell, $head));
+ 	};
+ }
+@@ -2214,7 +2221,7 @@ function handleMouseDown$1(view, startEvent) {
+ 		startEvent.preventDefault();
+ 	} else if (!startDOMCell) return;
+ 	function setCellSelection($anchor$1, event) {
+-		let $head = cellUnderMouse(view, event);
++		let $head = event.type == "mousedown" ? cellUnderMouse(view, event) : cellForDrag(view, $anchor$1, event);
+ 		const starting = tableEditingKey.getState(view.state) == null;
+ 		if (!$head || !inSameTable($anchor$1, $head)) if (starting) $head = $anchor$1;
+ 		else return;
+@@ -2233,11 +2240,12 @@ function handleMouseDown$1(view, startEvent) {
+ 	}
+ 	function move(_event) {
+ 		const event = _event;
++		if (event.buttons == 0) return stop();
+ 		const anchor = tableEditingKey.getState(view.state);
  		let $anchor$1;
  		if (anchor != null) $anchor$1 = view.state.doc.resolve(anchor);
  		else if (domInCell(view, event.target) != startDOMCell) {
@@ -11,11 +100,154 @@ index 6c65eb7d57e207a8cd1f2a2ae3bb99507c405cef..c37016cd117227e1ccadca3e78372a6f
  			if (!$anchor$1) return stop();
  		}
  		if ($anchor$1) setCellSelection($anchor$1, event);
+@@ -2264,6 +2272,53 @@ function domInCell(view, dom) {
+ 	for (; dom && dom != view.dom; dom = dom.parentNode) if (dom.nodeName == "TD" || dom.nodeName == "TH") return dom;
+ 	return null;
+ }
++function nearestCell(map, index, step) {
++	while (map.map[index] == 0) index += step;
++	return map.map[index];
++}
++function clamp(value, min, max) {
++	return Math.max(min, Math.min(value, max));
++}
++function verticalScroller(element) {
++	for (let parent = element.parentElement; parent; parent = parent.parentElement) if (parent.scrollHeight > parent.clientHeight && /auto|scroll/.test(getComputedStyle(parent).overflowY)) return parent;
++	return element.ownerDocument.scrollingElement;
++}
++function scrollWithinTable(scroller, table, distance) {
++	const { top, bottom } = scroller.getBoundingClientRect();
++	const visibleBottom = bottom - (parseFloat(getComputedStyle(scroller).scrollPaddingBottom) || 0);
++	const box = table.getBoundingClientRect();
++	scroller.scrollTop += clamp(distance, Math.min(0, box.top - top), Math.max(0, box.bottom - visibleBottom));
++}
++function cellForDrag(view, $anchor, event) {
++	const anchorDOM = view.nodeDOM($anchor.pos);
++	const table = anchorDOM && anchorDOM.closest("table");
++	if (!table || table.contains(event.target)) return cellUnderMouse(view, event);
++	const { clientX, clientY } = event;
++	const scroller = verticalScroller(table);
++	const { top, bottom } = scroller.getBoundingClientRect();
++	const { left, right } = table.parentElement.getBoundingClientRect();
++	scrollWithinTable(scroller, table, clientY - clamp(clientY, top, bottom));
++	const box = table.getBoundingClientRect();
++	const header = table.rows[0];
++	const headerPinned = box.top < top - 1 && Array.from(header.cells).some((cell) => cell.nodeName == "TH");
++	const bodyTop = headerPinned ? top + header.getBoundingClientRect().height : top;
++	const y = clamp(clientY < top ? bodyTop + 1 : Math.min(clientY, bottom - 1), box.top + 1, box.bottom - 1);
++	const overHeader = clientY >= top && clientY < bodyTop;
++	const rowIndex = overHeader ? 0 : Array.from(table.rows).findIndex((row) => y <= row.getBoundingClientRect().bottom);
++	const cells = cellsInRow(view, $anchor, rowIndex);
++	if (!cells.length) return null;
++	const x = clamp(clamp(clientX, left + 1, right - 1), box.left + 1, box.right - 1);
++	const cell = cells.find((cell) => x >= cell.box.left && x <= cell.box.right) || cells[cells.length - 1];
++	return view.state.doc.resolve(cell.pos);
++}
++function cellsInRow(view, $anchor, rowIndex) {
++	const { map, width } = TableMap.get($anchor.node(-1));
++	const tableStart = $anchor.start(-1);
++	return map.slice(rowIndex * width, (rowIndex + 1) * width).filter((pos) => pos != 0).map((pos) => ({
++		pos: tableStart + pos,
++		box: view.nodeDOM(tableStart + pos).getBoundingClientRect()
++	}));
++}
+ function cellUnderMouse(view, event) {
+ 	const mousePos = view.posAtCoords({
+ 		left: event.clientX,
 diff --git a/dist/index.js b/dist/index.js
-index 5b4ac25594ba5722409332b1e5c812f108c9bf11..024448e9ee9a2c40d36efc7a72541f95011fc733 100644
+index 5b4ac25594ba5722409332b1e5c812f108c9bf11..c877c67e4a0bab4580b4138e5122d25102cc0554 100644
 --- a/dist/index.js
 +++ b/dist/index.js
-@@ -2237,7 +2237,7 @@ function handleMouseDown$1(view, startEvent) {
+@@ -69,10 +69,13 @@ var TableMap = class {
+ 		const { left, right, top, bottom } = this.findCell(pos);
+ 		if (axis == "horiz") {
+ 			if (dir < 0 ? left == 0 : right == this.width) return null;
+-			return this.map[top * this.width + (dir < 0 ? left - 1 : right)];
++			return this.map[top * this.width + (dir < 0 ? left - 1 : right)] || null;
+ 		} else {
+-			if (dir < 0 ? top == 0 : bottom == this.height) return null;
+-			return this.map[left + this.width * (dir < 0 ? top - 1 : bottom)];
++			for (let row = dir < 0 ? top - 1 : bottom; row >= 0 && row < this.height; row += dir) {
++				const pos = this.map[left + this.width * row];
++				if (pos != 0) return pos;
++			}
++			return null;
+ 		}
+ 	}
+ 	rectBetween(a, b) {
+@@ -91,7 +94,7 @@ var TableMap = class {
+ 		for (let row = rect.top; row < rect.bottom; row++) for (let col = rect.left; col < rect.right; col++) {
+ 			const index = row * this.width + col;
+ 			const pos = this.map[index];
+-			if (seen[pos]) continue;
++			if (pos == 0 || seen[pos]) continue;
+ 			seen[pos] = true;
+ 			if (col == rect.left && col && this.map[index - 1] == pos || row == rect.top && row && this.map[index - this.width] == pos) continue;
+ 			result.push(pos);
+@@ -546,6 +549,10 @@ var CellSelection = class CellSelection extends Selection {
+ 			const rowContent = [];
+ 			for (let index = row * map.width + rect.left, col = rect.left; col < rect.right; col++, index++) {
+ 				const pos = map.map[index];
++				if (pos == 0) {
++					rowContent.push(tableNodeTypes(table.type.schema).cell.createAndFill());
++					continue;
++				}
+ 				if (seen[pos]) continue;
+ 				seen[pos] = true;
+ 				const cellRect = map.findCell(pos);
+@@ -612,11 +619,11 @@ var CellSelection = class CellSelection extends Selection {
+ 		const headRect = map.findCell($headCell.pos - tableStart);
+ 		const doc = $anchorCell.node(0);
+ 		if (anchorRect.top <= headRect.top) {
+-			if (anchorRect.top > 0) $anchorCell = doc.resolve(tableStart + map.map[anchorRect.left]);
+-			if (headRect.bottom < map.height) $headCell = doc.resolve(tableStart + map.map[map.width * (map.height - 1) + headRect.right - 1]);
++			if (anchorRect.top > 0) $anchorCell = doc.resolve(tableStart + nearestCell(map, anchorRect.left, map.width));
++			if (headRect.bottom < map.height) $headCell = doc.resolve(tableStart + nearestCell(map, map.width * (map.height - 1) + headRect.right - 1, -map.width));
+ 		} else {
+-			if (headRect.top > 0) $headCell = doc.resolve(tableStart + map.map[headRect.left]);
+-			if (anchorRect.bottom < map.height) $anchorCell = doc.resolve(tableStart + map.map[map.width * (map.height - 1) + anchorRect.right - 1]);
++			if (headRect.top > 0) $headCell = doc.resolve(tableStart + nearestCell(map, headRect.left, map.width));
++			if (anchorRect.bottom < map.height) $anchorCell = doc.resolve(tableStart + nearestCell(map, map.width * (map.height - 1) + anchorRect.right - 1, -map.width));
+ 		}
+ 		return new CellSelection($anchorCell, $headCell);
+ 	}
+@@ -643,10 +650,10 @@ var CellSelection = class CellSelection extends Selection {
+ 		const doc = $anchorCell.node(0);
+ 		if (anchorRect.left <= headRect.left) {
+ 			if (anchorRect.left > 0) $anchorCell = doc.resolve(tableStart + map.map[anchorRect.top * map.width]);
+-			if (headRect.right < map.width) $headCell = doc.resolve(tableStart + map.map[map.width * (headRect.top + 1) - 1]);
++			if (headRect.right < map.width) $headCell = doc.resolve(tableStart + nearestCell(map, map.width * (headRect.top + 1) - 1, -1));
+ 		} else {
+ 			if (headRect.left > 0) $headCell = doc.resolve(tableStart + map.map[headRect.top * map.width]);
+-			if (anchorRect.right < map.width) $anchorCell = doc.resolve(tableStart + map.map[map.width * (anchorRect.top + 1) - 1]);
++			if (anchorRect.right < map.width) $anchorCell = doc.resolve(tableStart + nearestCell(map, map.width * (anchorRect.top + 1) - 1, -1));
+ 		}
+ 		return new CellSelection($anchorCell, $headCell);
+ 	}
+@@ -2164,7 +2171,7 @@ function shiftArrow(axis, dir) {
+ 			cellSel = new CellSelection(state.doc.resolve(end));
+ 		}
+ 		const $head = nextCell(cellSel.$headCell, axis, dir);
+-		if (!$head) return false;
++		if (!$head) return sel instanceof CellSelection;
+ 		return maybeSetSelection(state, dispatch, new CellSelection(cellSel.$anchorCell, $head));
+ 	};
+ }
+@@ -2214,7 +2221,7 @@ function handleMouseDown$1(view, startEvent) {
+ 		startEvent.preventDefault();
+ 	} else if (!startDOMCell) return;
+ 	function setCellSelection($anchor$1, event) {
+-		let $head = cellUnderMouse(view, event);
++		let $head = event.type == "mousedown" ? cellUnderMouse(view, event) : cellForDrag(view, $anchor$1, event);
+ 		const starting = tableEditingKey.getState(view.state) == null;
+ 		if (!$head || !inSameTable($anchor$1, $head)) if (starting) $head = $anchor$1;
+ 		else return;
+@@ -2233,11 +2240,12 @@ function handleMouseDown$1(view, startEvent) {
+ 	}
+ 	function move(_event) {
+ 		const event = _event;
++		if (event.buttons == 0) return stop();
+ 		const anchor = tableEditingKey.getState(view.state);
  		let $anchor$1;
  		if (anchor != null) $anchor$1 = view.state.doc.resolve(anchor);
  		else if (domInCell(view, event.target) != startDOMCell) {
@@ -24,3 +256,57 @@ index 5b4ac25594ba5722409332b1e5c812f108c9bf11..024448e9ee9a2c40d36efc7a72541f95
  			if (!$anchor$1) return stop();
  		}
  		if ($anchor$1) setCellSelection($anchor$1, event);
+@@ -2264,6 +2272,53 @@ function domInCell(view, dom) {
+ 	for (; dom && dom != view.dom; dom = dom.parentNode) if (dom.nodeName == "TD" || dom.nodeName == "TH") return dom;
+ 	return null;
+ }
++function nearestCell(map, index, step) {
++	while (map.map[index] == 0) index += step;
++	return map.map[index];
++}
++function clamp(value, min, max) {
++	return Math.max(min, Math.min(value, max));
++}
++function verticalScroller(element) {
++	for (let parent = element.parentElement; parent; parent = parent.parentElement) if (parent.scrollHeight > parent.clientHeight && /auto|scroll/.test(getComputedStyle(parent).overflowY)) return parent;
++	return element.ownerDocument.scrollingElement;
++}
++function scrollWithinTable(scroller, table, distance) {
++	const { top, bottom } = scroller.getBoundingClientRect();
++	const visibleBottom = bottom - (parseFloat(getComputedStyle(scroller).scrollPaddingBottom) || 0);
++	const box = table.getBoundingClientRect();
++	scroller.scrollTop += clamp(distance, Math.min(0, box.top - top), Math.max(0, box.bottom - visibleBottom));
++}
++function cellForDrag(view, $anchor, event) {
++	const anchorDOM = view.nodeDOM($anchor.pos);
++	const table = anchorDOM && anchorDOM.closest("table");
++	if (!table || table.contains(event.target)) return cellUnderMouse(view, event);
++	const { clientX, clientY } = event;
++	const scroller = verticalScroller(table);
++	const { top, bottom } = scroller.getBoundingClientRect();
++	const { left, right } = table.parentElement.getBoundingClientRect();
++	scrollWithinTable(scroller, table, clientY - clamp(clientY, top, bottom));
++	const box = table.getBoundingClientRect();
++	const header = table.rows[0];
++	const headerPinned = box.top < top - 1 && Array.from(header.cells).some((cell) => cell.nodeName == "TH");
++	const bodyTop = headerPinned ? top + header.getBoundingClientRect().height : top;
++	const y = clamp(clientY < top ? bodyTop + 1 : Math.min(clientY, bottom - 1), box.top + 1, box.bottom - 1);
++	const overHeader = clientY >= top && clientY < bodyTop;
++	const rowIndex = overHeader ? 0 : Array.from(table.rows).findIndex((row) => y <= row.getBoundingClientRect().bottom);
++	const cells = cellsInRow(view, $anchor, rowIndex);
++	if (!cells.length) return null;
++	const x = clamp(clamp(clientX, left + 1, right - 1), box.left + 1, box.right - 1);
++	const cell = cells.find((cell) => x >= cell.box.left && x <= cell.box.right) || cells[cells.length - 1];
++	return view.state.doc.resolve(cell.pos);
++}
++function cellsInRow(view, $anchor, rowIndex) {
++	const { map, width } = TableMap.get($anchor.node(-1));
++	const tableStart = $anchor.start(-1);
++	return map.slice(rowIndex * width, (rowIndex + 1) * width).filter((pos) => pos != 0).map((pos) => ({
++		pos: tableStart + pos,
++		box: view.nodeDOM(tableStart + pos).getBoundingClientRect()
++	}));
++}
+ function cellUnderMouse(view, event) {
+ 	const mousePos = view.posAtCoords({
+ 		left: event.clientX,
