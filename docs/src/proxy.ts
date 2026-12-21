@@ -1,7 +1,7 @@
 import { type NextRequest, NextResponse } from 'next/server';
 import { markdownRewrite } from './lib/accept-negotiation';
 import { markdownHandlerForPage } from './lib/markdown-routes';
-import { applyPublicHtmlPolicy } from './lib/static-script-policy';
+import { applyPublicHtmlPolicy, hasMarkdownTwin } from './lib/static-script-policy';
 
 const CANONICAL_HOST = 'openknowledge.com';
 const CANONICAL_ORIGIN = `https://${CANONICAL_HOST}`;
@@ -14,18 +14,6 @@ function isDocumentRequest(request: NextRequest): boolean {
   return (
     (request.method === 'GET' || request.method === 'HEAD') && request.headers.get('rsc') !== '1'
   );
-}
-
-function publicHtmlResponse(request: NextRequest, response: NextResponse): NextResponse {
-  if (isDocumentRequest(request)) {
-    applyPublicHtmlPolicy(
-      response.headers,
-      request.headers,
-      request.nextUrl.pathname,
-      "connect-src 'self' https://api.inkeep.com https://api.io.inkeep.com",
-    );
-  }
-  return response;
 }
 
 export function proxy(request: NextRequest): NextResponse {
@@ -78,11 +66,31 @@ export function proxy(request: NextRequest): NextResponse {
   if (negotiated) return negotiated;
 
   const response = NextResponse.next();
-  return resource ||
+  if (
+    !isDocumentRequest(request) ||
+    resource ||
     /^\/(?:\.well-known|download|manifest\.webmanifest)(?:\/|$)/.test(pathname) ||
     /\.mdx?\/?$/i.test(pathname)
-    ? response
-    : publicHtmlResponse(request, response);
+  )
+    return response;
+
+  applyPublicHtmlPolicy(
+    response.headers,
+    request.headers,
+    pathname,
+    "connect-src 'self' https://api.inkeep.com https://api.io.inkeep.com",
+  );
+  if (host === CANONICAL_HOST && handler && hasMarkdownTwin(pathname)) {
+    response.headers.append(
+      'Link',
+      `<${CANONICAL_ORIGIN}${pathname}.md>; rel="alternate"; type="text/markdown"`,
+    );
+    response.headers.append(
+      'Link',
+      `<${CANONICAL_ORIGIN}/llms.txt>; rel="describedby"; type="text/markdown"`,
+    );
+  }
+  return response;
 }
 
 export const config = {

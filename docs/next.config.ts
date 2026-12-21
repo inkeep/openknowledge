@@ -13,14 +13,15 @@ const RENAMED_PAGES = [
   ['/docs/reference/components/toggle', '/docs/reference/components/accordion'],
 ] as const;
 
-function temporaryPageRedirects(source: string, destination: string, markdownBase = destination) {
+function pageRedirects(source: string, destination: string, permanent = false) {
+  const [markdownBase] = destination.split('#');
   return [
-    { source, destination, permanent: false },
-    { source: `${source}/`, destination, permanent: false },
+    { source, destination, permanent },
+    { source: `${source}/`, destination, permanent },
     ...MARKDOWN_TWIN_SUFFIXES.map((suffix) => ({
       source: `${source}${suffix}`,
       destination: `${markdownBase}${suffix}`,
-      permanent: false,
+      permanent,
     })),
   ];
 }
@@ -96,41 +97,21 @@ const nextConfig: NextConfig = {
   },
   async redirects() {
     return [
-      ...RENAMED_PAGES.flatMap(([source, destination]) =>
-        temporaryPageRedirects(source, destination),
-      ),
+      ...RENAMED_PAGES.flatMap(([source, destination]) => pageRedirects(source, destination)),
       ...['/docs/plugins/okf', '/docs/workflows/supporting-open-knowledge-format'].flatMap(
         (source) =>
-          temporaryPageRedirects(
-            source,
-            '/docs/reference/local-host-upgrade#editor-and-brain-settings',
-            '/docs/reference/local-host-upgrade',
-          ),
+          pageRedirects(source, '/docs/reference/local-host-upgrade#editor-and-brain-settings'),
       ),
       { source: '/docs', destination: '/docs/get-started/overview', permanent: false },
       { source: '/docs/', destination: '/docs/get-started/overview', permanent: false },
       { source: '/docs/index', destination: '/docs/get-started/overview', permanent: false },
       { source: '/docs/index/', destination: '/docs/get-started/overview', permanent: false },
-      {
-        source: '/docs/features/skills/manage-and-share',
-        destination: '/docs/features/skills/symlink-skills',
-        permanent: true,
-      },
-      {
-        source: '/docs/features/skills/manage-and-share/',
-        destination: '/docs/features/skills/symlink-skills',
-        permanent: true,
-      },
-      {
-        source: '/docs/get-started/install',
-        destination: '/docs/get-started/quickstart',
-        permanent: true,
-      },
-      {
-        source: '/docs/get-started/install/',
-        destination: '/docs/get-started/quickstart',
-        permanent: true,
-      },
+      ...pageRedirects(
+        '/docs/features/skills/manage-and-share',
+        '/docs/features/skills/symlink-skills',
+        true,
+      ),
+      ...pageRedirects('/docs/get-started/install', '/docs/get-started/quickstart', true),
       {
         source: '/docs/features/ignore-patterns',
         destination: '/docs/reference/configuration#excluded-paths',
@@ -181,11 +162,7 @@ const nextConfig: NextConfig = {
         destination: '/docs/features/broken-links',
         permanent: false,
       },
-      ...temporaryPageRedirects(
-        '/docs/features/github',
-        '/docs/features/folder-sync#git-branches',
-        '/docs/features/folder-sync',
-      ),
+      ...pageRedirects('/docs/features/github', '/docs/features/folder-sync#git-branches'),
       {
         source: '/docs/features/git/github',
         destination: '/docs/features/folder-sync#git-branches',
@@ -216,23 +193,14 @@ const nextConfig: NextConfig = {
         destination: '/docs/features/folder-sync#git-branches',
         permanent: false,
       },
-      {
-        source: '/docs/get-started/obsidian',
-        destination: '/docs/migrate/obsidian',
-        permanent: true,
-      },
-      {
-        source: '/docs/get-started/obsidian/',
-        destination: '/docs/migrate/obsidian',
-        permanent: true,
-      },
+      ...pageRedirects('/docs/get-started/obsidian', '/docs/migrate/obsidian', true),
       {
         source: '/docs/remote-control',
         destination: '/docs/features/cloud-brains',
         permanent: false,
       },
-      ...temporaryPageRedirects('/docs/remote-control/methods/cli', '/docs/reference/cli'),
-      ...temporaryPageRedirects('/docs/remote-control/connecting-agents', '/docs/reference/mcp'),
+      ...pageRedirects('/docs/remote-control/methods/cli', '/docs/reference/cli'),
+      ...pageRedirects('/docs/remote-control/connecting-agents', '/docs/reference/mcp'),
       {
         source: '/docs/remote-control/:path*',
         destination: '/docs/features/cloud-brains',

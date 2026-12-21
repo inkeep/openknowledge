@@ -83,6 +83,30 @@ describe('GET /llms.txt', () => {
     );
   });
 
+  test('only lists canonical posts from a mixed feed', async ({ onTestFinished }) => {
+    const invalid = [
+      'https://docs-git-test.vercel.app/blog/preview',
+      'https://docs.preview.inkeep.com/blog/preview',
+      'https://openknowledge.com/blog/undefined',
+      'https://openknowledge.com/blog/',
+      'https://openknowledge.com/blog/../post',
+      'https://openknowledge.com/blog/a%2Fb',
+      'https://openknowledge.com/blog/why?draft',
+      'https://openknowledge.com/blog/broken#fragment',
+    ];
+    const items = invalid.map((url) => `<item><title>Draft</title><link>${url}</link></item>`);
+    const feed = FEED.replace('</channel>', `${items.join('')}</channel>`);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    onTestFinished(() => warn.mockRestore());
+    vi.stubGlobal('fetch', async () => new Response(feed));
+
+    const blog = (await body()).split('## Blog')[1].split('## Product')[0];
+    expect(listedUrls(blog)).toEqual([
+      'https://openknowledge.com/blog.md',
+      'https://openknowledge.com/blog/markdownlint-support.md',
+    ]);
+  });
+
   test('keeps its own promise that every page it names negotiates Markdown', async () => {
     const docsPages = [...(await body()).matchAll(/^- \[(?:\\.|[^\]\\])*]\((\S+)\.md\)/gm)]
       .map((match) => match[1].replace('https://openknowledge.com', ''))

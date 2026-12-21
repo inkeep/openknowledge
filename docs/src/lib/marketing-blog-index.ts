@@ -142,7 +142,12 @@ function readPost(item: string, postPrefix: string): LlmsTxtLink | string {
   const title = element(item, 'title');
   const link = element(item, 'link');
   if (!title || !link) return 'an <item> with no <title> or no <link>';
-  if (!link.startsWith(postPrefix) || link.slice(postPrefix.length).includes('/')) {
+  const slug = link.slice(postPrefix.length);
+  if (
+    !link.startsWith(postPrefix) ||
+    slug === 'undefined' ||
+    !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)
+  ) {
     return `${quoteForMessage(link)} is not a post at ${postPrefix}<slug>`;
   }
   const description = element(item, 'description');

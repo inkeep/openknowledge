@@ -128,9 +128,17 @@ describe('blog posts read from the marketing zone feed', () => {
     expect((await fetchBlogPostLinks(3600))[0].name).toBe('before ]]> after');
   });
 
-  test('decodes XML entities in a link', async () => {
-    respondWith(feed({ title: 'A', link: 'https://openknowledge.com/blog/a&amp;b' }));
-    expect((await fetchBlogPostLinks(3600))[0].url).toBe('https://openknowledge.com/blog/a&b.md');
+  test('decodes XML entities in a link before checking it against the slug grammar', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    respondWith(feed(MARKDOWNLINT, { title: 'A', link: 'https://openknowledge.com/blog/a&amp;b' }));
+
+    expect((await fetchBlogPostLinks(3600)).map((post) => post.url)).toEqual([
+      'https://openknowledge.com/blog/markdownlint-support.md',
+    ]);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0]?.[0]).toContain(
+      '"https://openknowledge.com/blog/a&b" is not a post at',
+    );
   });
 
   test('carries no description when the feed has none to give', async () => {

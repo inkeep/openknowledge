@@ -2,6 +2,8 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join, posix, relative, resolve, sep } from 'node:path';
+import { markdownHandlerForPage } from './markdown-routes.ts';
+import { staticBuildId } from './static-build-id.ts';
 
 const manifestName = 'static-script-policy.generated.json';
 const maxInlineScriptHashes = 200;
@@ -42,30 +44,52 @@ function extractScriptSources(html, path, requireEnforceable) {
   if (!assets.size || !hashes.size || hashes.size > maxInlineScriptHashes) {
     throw new Error(`Unexpected script policy shape in prerendered document ${path}`);
   }
-  return { assets, hashes: [...hashes] };
+  const alternate = document.querySelector('head link[rel="alternate"][type="text/markdown"]');
+  return { assets, hashes: [...hashes], alternate: alternate?.getAttribute('href') };
 }
 
-export function prerenderedScriptManifest(routes, readDocument, requireEnforceable = false) {
+function immutable(route) {
+  return (
+    route?.initialRevalidateSeconds === false &&
+    (route.initialStatus === undefined || route.initialStatus === 200) &&
+    route.renderingMode !== 'PARTIALLY_STATIC'
+  );
+}
+
+function verifiedMarkdown(path, alternate, routes, readOutput) {
+  const handler = markdownHandlerForPage(path);
+  if (!handler || !immutable(routes[handler])) return false;
+  for (const route of [routes[path], routes[handler]]) {
+    if (route.response !== 'complete' || route.compute !== 'static') return false;
+  }
+  const canonical = `https://openknowledge.com${path}`;
+  if (alternate !== `${canonical}.md`) return false;
+  const markdown = readOutput(handler, '.body');
+  return (
+    markdown !== undefined &&
+    (markdown.status ?? 200) === 200 &&
+    markdown.body.trim().length > 0 &&
+    markdown.headers?.['content-type']?.split(';')[0] === 'text/markdown' &&
+    markdown.headers.link === `<${canonical}>; rel="canonical"`
+  );
+}
+
+export function prerenderedScriptManifest(routes, readOutput, requireEnforceable = false) {
   const assets = new Set();
   const documents = {};
+  const markdownPaths = [];
   for (const [path, route] of Object.entries(routes)) {
-    if (
-      !path.startsWith('/') ||
-      path.startsWith('/_') ||
-      path.includes('[') ||
-      route.initialRevalidateSeconds !== false ||
-      (route.initialStatus !== undefined && route.initialStatus !== 200) ||
-      route.renderingMode === 'PARTIALLY_STATIC'
-    ) {
+    if (!path.startsWith('/') || path.startsWith('/_') || path.includes('[') || !immutable(route)) {
       continue;
     }
-    const document = readDocument(path);
+    const document = readOutput(path, '.html');
     if (!document || (document.status !== undefined && document.status !== 200)) continue;
     const parsed = extractScriptSources(document.html, path, requireEnforceable);
     for (const prefix of parsed.assets) assets.add(prefix);
     documents[path] = parsed.hashes;
+    if (verifiedMarkdown(path, parsed.alternate, routes, readOutput)) markdownPaths.push(path);
   }
-  return { assets: [...assets], routes: documents };
+  return { assets: [...assets], routes: documents, markdownPaths };
 }
 
 function installRuntimeManifest(dist, adapterConfig, content) {
@@ -106,16 +130,24 @@ function installRuntimeManifest(dist, adapterConfig, content) {
   writeFileSync(manifestFile, content);
 }
 
-function readAdapterDocument(functions, route) {
+function readAdapterOutput(functions, route, extension) {
   const configFile = resolve(functions, `${route}.prerender-config.json`);
   if (!configFile.startsWith(functions + sep) || !existsSync(configFile)) return undefined;
-  const { fallback, initialStatus } = JSON.parse(readFileSync(configFile, 'utf8'));
-  if (typeof fallback !== 'string' || !fallback.endsWith('.html')) return undefined;
+  const { fallback, initialStatus, initialHeaders, expiration } = JSON.parse(
+    readFileSync(configFile, 'utf8'),
+  );
+  if (typeof fallback !== 'string' || !fallback.endsWith(extension)) return undefined;
   const file = resolve(dirname(configFile), fallback);
   if (!file.startsWith(functions + sep)) {
     throw new Error('Prerendered document escaped Vercel adapter output');
   }
-  return { html: readFileSync(file, 'utf8'), status: initialStatus };
+  if (extension === '.body' && (expiration !== false || !existsSync(file))) return undefined;
+  return readOutputFile(file, extension, initialStatus, initialHeaders);
+}
+
+function readOutputFile(file, extension, status, headers) {
+  const content = readFileSync(file, 'utf8');
+  return extension === '.body' ? { body: content, status, headers } : { html: content, status };
 }
 
 function finalize(dist) {
@@ -138,19 +170,19 @@ function finalize(dist) {
   const { routes } = JSON.parse(readFileSync(join(dist, 'prerender-manifest.json'), 'utf8'));
   const serverApp = resolve(dist, 'server', 'app');
   const functions = resolve(dist, 'output', 'functions');
-  const manifest = prerenderedScriptManifest(
+  const { markdownPaths, ...manifest } = prerenderedScriptManifest(
     routes,
-    (path) => {
+    (path, extension) => {
       const route = path === '/' ? 'index' : path.slice(1);
-      if (adapterConfig) return readAdapterDocument(functions, route);
-      const file = resolve(serverApp, `${route}.html`);
+      if (adapterConfig) return readAdapterOutput(functions, route, extension);
+      const file = resolve(serverApp, `${route}${extension}`);
       if (!file.startsWith(serverApp + sep)) {
         throw new Error('Prerendered document escaped build output');
       }
       if (!existsSync(file)) return undefined;
-      const meta = file.replace(/\.html$/, '.meta');
-      const status = existsSync(meta) ? JSON.parse(readFileSync(meta, 'utf8')).status : undefined;
-      return { html: readFileSync(file, 'utf8'), status };
+      const meta = resolve(serverApp, `${route}.meta`);
+      const { status, headers } = existsSync(meta) ? JSON.parse(readFileSync(meta, 'utf8')) : {};
+      return readOutputFile(file, extension, status, headers);
     },
     mode === 'enforce',
   );
@@ -169,10 +201,16 @@ function finalize(dist) {
   installRuntimeManifest(
     dist,
     adapterConfig,
-    JSON.stringify({ ...manifest, mode, deploymentHosts }),
+    JSON.stringify({
+      ...manifest,
+      mode,
+      deploymentHosts,
+      discovery: { id: staticBuildId(), paths: markdownPaths },
+    }),
   );
   console.log(
-    `Generated ${mode} script policies for ${Object.keys(manifest.routes).length} immutable documents`,
+    `Generated ${mode} script policies for ${Object.keys(manifest.routes).length} immutable documents ` +
+      `and ${markdownPaths.length} verified Markdown alternates`,
   );
 }
 

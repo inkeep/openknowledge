@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
+import { staticBuildId } from './static-build-id';
 
 const manifestSchema = z.object({
   assets: z.array(z.string().regex(/^\/(?:vc-ap-[a-z0-9]+\/)?_next\/static\/$/)).min(1),
@@ -16,7 +17,6 @@ const manifestSchema = z.object({
   mode: z.enum(['report-only', 'enforce']),
   deploymentHosts: z.array(z.string().regex(/^[a-z0-9.-]+$/)),
 });
-
 const publicHosts = [
   'openknowledge.ai',
   'openknowledge.com',
@@ -26,27 +26,55 @@ const publicHosts = [
 const baseline =
   "base-uri 'none'; object-src 'none'; script-src-attr 'none'; frame-ancestors 'none'";
 
-let manifest: z.infer<typeof manifestSchema> | null | undefined;
+const runtimeSchema = manifestSchema.extend({
+  discovery: z
+    .object({
+      id: z.string().min(1),
+      paths: z.array(z.string().startsWith('/docs/')),
+    })
+    .optional()
+    .catch(undefined),
+});
+
+let manifest: z.infer<typeof runtimeSchema> | null | undefined;
+let markdownPaths: ReadonlySet<string> | undefined;
 const reported = new Set<string>();
 
 function reportOnce(message: string): void {
-  if (process.env.VERCEL !== '1' || reported.has(message)) return;
+  if (reported.has(message)) return;
   reported.add(message);
   console.error(`[product-docs-csp] ${message}`);
+}
+
+function reportOnVercel(message: string): void {
+  if (process.env.VERCEL === '1') reportOnce(message);
 }
 
 function readManifest() {
   if (manifest === undefined) {
     try {
       const file = join(process.cwd(), 'static-script-policy.generated.json');
-      const parsed = manifestSchema.safeParse(JSON.parse(readFileSync(file, 'utf8')));
+      const parsed = runtimeSchema.safeParse(JSON.parse(readFileSync(file, 'utf8')));
       manifest = parsed.success ? parsed.data : null;
     } catch {
       manifest = null;
     }
-    if (!manifest) reportOnce('Static script policy manifest is missing, unreadable or invalid');
+    if (!manifest)
+      reportOnVercel('Static script policy manifest is missing, unreadable or invalid');
   }
   return manifest;
+}
+
+export function hasMarkdownTwin(pathname: string): boolean {
+  const data = readManifest();
+  if (!data?.discovery || !Object.hasOwn(data.routes, pathname)) return false;
+  if (!markdownPaths) {
+    const current = data.discovery.id === staticBuildId();
+    if (!current)
+      reportOnce('Markdown discovery inventory belongs to another build; omitting alternates');
+    markdownPaths = new Set(current ? data.discovery.paths : []);
+  }
+  return markdownPaths.has(pathname);
 }
 
 function assetOrigin(headers: Headers, deploymentHosts: readonly string[]): string | null {
@@ -83,7 +111,7 @@ export function applyPublicHtmlPolicy(
   const reporting: string[] = [];
   const connectMode = process.env.OK_PUBLIC_CONNECT_CSP_MODE || 'report-only';
   if (connectMode !== 'report-only' && connectMode !== 'enforce') {
-    reportOnce('Invalid connection canary mode; retaining report-only');
+    reportOnVercel('Invalid connection canary mode; retaining report-only');
   }
   const enforceConnections = connectMode === 'enforce';
   (enforceConnections ? enforced : reporting).push(connect);

@@ -1,10 +1,112 @@
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { basename, dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { prerenderedScriptManifest } from './static-script-policy-build.mjs';
 
-const immutable = { initialRevalidateSeconds: false };
+const immutable = { initialRevalidateSeconds: false, response: 'complete', compute: 'static' };
 
 describe('the build script policy manifest', () => {
+  it.for(['Next', 'Vercel'])(
+    'advertises only matching immutable %s outputs',
+    (format, { onTestFinished }) => {
+      const cwd = mkdtempSync(join(tmpdir(), 'markdown-twins-'));
+      onTestFinished(() => rmSync(cwd, { recursive: true, force: true }));
+      const put = (path: string, value: unknown) => {
+        const file = join(cwd, '.next', path);
+        mkdirSync(dirname(file), { recursive: true });
+        writeFileSync(file, typeof value === 'string' ? value : JSON.stringify(value));
+      };
+      const adapter = format === 'Vercel';
+      put('BUILD_ID', 'next-id');
+      put('server/middleware.js.nft.json', { files: [] });
+      if (adapter) {
+        put('output/config.json', { routes: [{ middlewarePath: '/proxy' }] });
+        put('output/functions/proxy.func/.vc-config.json', {
+          handler: 'index.js',
+          useWebApi: true,
+          filePathMap: {},
+        });
+      }
+      const routes: Record<string, unknown> = {};
+      function output(
+        route: string,
+        ext: string,
+        content: string,
+        status: number | undefined,
+        headers: Record<string, string>,
+      ) {
+        if (adapter) {
+          const fallback = `${basename(route)}.prerender-fallback.${ext}`;
+          put(`output/functions${route}.prerender-config.json`, {
+            fallback,
+            expiration: false,
+            initialStatus: status,
+            initialHeaders: headers,
+          });
+          put(`output/functions${dirname(route)}/${fallback}`, content);
+        } else {
+          put(`server/app${route}.${ext}`, content);
+          put(`server/app${route}.meta`, { status, headers });
+        }
+      }
+      const slugs = [
+        'changelog/v1.2.3',
+        'absent',
+        'empty',
+        'redirect',
+        'failed',
+        'dynamic',
+        'revalidating',
+        'partial',
+        'wrong-type',
+        'wrong-page',
+        'wrong-alternate',
+        'default-status',
+      ];
+      for (const slug of slugs) {
+        const url = `https://openknowledge.com/docs/${slug}`;
+        const href = slug === 'wrong-alternate' ? `${url}-elsewhere.md` : `${url}.md`;
+        const html = `<head><link rel="alternate" type="text/markdown" href="${href}"></head><script src="/_next/static/a.js"></script><script>run()</script>`;
+        const headers = {
+          'content-type': slug === 'wrong-type' ? 'text/html' : 'text/markdown; charset=utf-8',
+          link: `<${slug === 'wrong-page' ? 'https://openknowledge.com/docs/other' : url}>; rel="canonical"`,
+        };
+        const status = slug === 'failed' ? 404 : slug === 'default-status' ? undefined : 200;
+        routes[`/docs/${slug}`] =
+          slug === 'redirect' ? { ...immutable, initialStatus: 308 } : immutable;
+        routes[`/llms.mdx/${slug}`] =
+          slug === 'dynamic'
+            ? { initialRevalidateSeconds: 60 }
+            : slug === 'revalidating'
+              ? { ...immutable, initialRevalidateSeconds: 60 }
+              : immutable;
+        if (slug === 'partial')
+          routes['/docs/partial'] = { ...immutable, response: 'initial', compute: 'resuming' };
+        const body = slug === 'empty' ? '' : '# Release';
+        output(`/docs/${slug}`, 'html', html, 200, {});
+        if (slug !== 'absent') output(`/llms.mdx/${slug}`, 'body', body, status, headers);
+      }
+      put('prerender-manifest.json', { routes });
+      const script = fileURLToPath(new URL('./static-script-policy-build.mjs', import.meta.url));
+      execFileSync(process.execPath, [script, 'finalize'], {
+        cwd,
+        env: adapter ? { VERCEL: '1', VERCEL_DEPLOYMENT_ID: 'deploy-id' } : {},
+      });
+      const manifest = JSON.parse(
+        readFileSync(join(cwd, 'static-script-policy.generated.json'), 'utf8'),
+      );
+      expect(Object.keys(manifest.routes)).toHaveLength(slugs.length - 1);
+      expect(manifest.discovery).toEqual({
+        id: adapter ? 'deploy-id' : 'next-id',
+        paths: ['/docs/changelog/v1.2.3', '/docs/default-status'],
+      });
+    },
+  );
+
   it('records paths and exact executable script bytes only from immutable documents', () => {
     const inline = 'self.__next_f.push([0]);\n';
     const hash = createHash('sha256').update(inline).digest('base64');
@@ -28,6 +130,7 @@ describe('the build script policy manifest', () => {
       read,
     );
     expect(manifest).toEqual({
+      markdownPaths: [],
       assets: ['/vc-ap-9f09/_next/static/'],
       routes: {
         '/landing/macos': [`'sha256-${hash}'`],

@@ -46,7 +46,9 @@ export function CopyPrompt({ children }: CopyPromptProps) {
         ) : (
           <Copy className="size-3.5" aria-hidden="true" />
         )}
-        <span aria-live="polite">{copied ? 'Copied' : 'Copy'}</span>
+        <span aria-live="polite" data-mdast="ignore">
+          {copied ? 'Copied' : 'Copy'}
+        </span>
       </span>
     </button>
   );

@@ -1,6 +1,8 @@
-import { NextRequest } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { proxy } from './proxy.ts';
+
+const readPolicy = vi.hoisted(() => vi.fn(() => '{}'));
 
 vi.mock('node:fs', async (importOriginal) => {
   const fs = await importOriginal<typeof import('node:fs')>();
@@ -8,7 +10,7 @@ vi.mock('node:fs', async (importOriginal) => {
     ...fs,
     readFileSync: (...args: Parameters<typeof fs.readFileSync>) =>
       typeof args[0] === 'string' && args[0].endsWith('static-script-policy.generated.json')
-        ? '{}'
+        ? readPolicy()
         : fs.readFileSync(...args),
   };
 });
@@ -262,6 +264,121 @@ function negotiate(pathAndQuery: string, accept?: string) {
 const MARKDOWN = 'text/markdown';
 const BROWSER_ACCEPT =
   'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8';
+
+describe('Markdown discovery', () => {
+  const path = '/docs/get-started/overview';
+  const links = [
+    `<https://openknowledge.com${path}.md>; rel="alternate"; type="text/markdown"`,
+    '<https://openknowledge.com/llms.txt>; rel="describedby"; type="text/markdown"',
+  ].join(', ');
+  const hash = "'sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA='";
+  const discovery = { id: 'current', paths: [path] };
+
+  async function withManifest(inventory: unknown) {
+    vi.resetModules();
+    vi.stubEnv('VERCEL', '1');
+    vi.stubEnv('VERCEL_DEPLOYMENT_ID', 'current');
+    readPolicy.mockReturnValueOnce(
+      JSON.stringify({
+        assets: ['/_next/static/'],
+        routes: { [path]: [hash], '/docs/html-only': [hash] },
+        deploymentHosts: ['docs.vercel.app'],
+        mode: 'enforce',
+        discovery: inventory,
+      }),
+    );
+    return (await import('./proxy.ts')).proxy;
+  }
+
+  afterEach(() => {
+    readPolicy.mockReset();
+    vi.restoreAllMocks();
+    vi.resetModules();
+  });
+
+  test.for(['GET', 'HEAD'])(
+    'appends verified discovery links to %s without changing HTML Vary',
+    async (method) => {
+      const handle = await withManifest(discovery);
+      const preload = '</style.css>; rel=preload; as=style';
+      const response = NextResponse.next({ headers: { Link: preload } });
+      vi.spyOn(NextResponse, 'next').mockReturnValueOnce(response);
+      const result = handle(
+        new NextRequest(`https://${APEX}${path}?ref=docs`, { method, headers: { host: APEX } }),
+      );
+      expect(result.headers.get('link')).toBe(`${preload}, ${links}`);
+      expect(result.headers.get('vary')).toBeNull();
+      expect(result.headers.get('content-security-policy')).toContain(hash);
+    },
+  );
+
+  test.each([
+    ['stale', { ...discovery, id: 'previous' }],
+    ['missing', undefined],
+    ['malformed', { ...discovery, paths: [path, null] }],
+  ])('keeps script enforcement with %s discovery data', async (_, inventory) => {
+    const request = new NextRequest(`https://${APEX}${path}`, { headers: { host: APEX } });
+    const current = (await withManifest(discovery))(request).headers;
+    expect(current.get('link')).toBe(links);
+    expect(current.get('content-security-policy')).toContain(hash);
+    const result = (await withManifest(inventory))(request).headers;
+    expect(result.get('link')).toBeNull();
+    for (const field of ['content-security-policy', 'content-security-policy-report-only']) {
+      expect(result.get(field)).toBe(current.get(field));
+    }
+  });
+
+  test.each([
+    ['on Vercel', {}],
+    ['under next start', { VERCEL: undefined, NEXT_DEPLOYMENT_ID: 'current' }],
+  ])('reports a discovery inventory built for another deployment once %s', async (_, env) => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const request = new NextRequest(`https://${APEX}${path}`, { headers: { host: APEX } });
+    const serve = async (inventory: unknown) => {
+      const handle = await withManifest(inventory);
+      for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value);
+      return handle;
+    };
+    const matching = await serve(discovery);
+    expect(matching(request).headers.get('link')).toBe(links);
+    expect(error).not.toHaveBeenCalled();
+    const stale = await serve({ ...discovery, id: 'previous' });
+    expect(stale(request).headers.get('link')).toBeNull();
+    expect(stale(request).headers.get('link')).toBeNull();
+    expect(error).toHaveBeenCalledOnce();
+  });
+
+  test('requires a runtime deployment ID even when the manifest is valid', async () => {
+    const handle = await withManifest(discovery);
+    vi.stubEnv('VERCEL_DEPLOYMENT_ID', undefined);
+    const result = handle(new NextRequest(`https://${APEX}${path}`, { headers: { host: APEX } }));
+    expect(result.headers.get('link')).toBeNull();
+    expect(result.headers.get('content-security-policy')).toContain(hash);
+  });
+
+  test('only advertises the exact canonical HTML document', async () => {
+    const handle = await withManifest(discovery);
+    const url = `https://${APEX}${path}`;
+    const headers = { host: APEX };
+    expect(handle(new NextRequest(url, { headers })).headers.get('link')).toBe(links);
+    for (const request of [
+      new NextRequest(url, { method: 'POST' }),
+      new NextRequest(url, { headers: { rsc: '1' } }),
+      new NextRequest(url, { headers: { accept: MARKDOWN } }),
+      new NextRequest(url, { headers: { host: 'docs.vercel.app' } }),
+      new NextRequest(url, { headers: { host: WWW } }),
+      new NextRequest(`${url}/`, { headers }),
+      new NextRequest(`${url}.md`),
+      new NextRequest(`https://${APEX}/docs/html-only`, { headers }),
+      new NextRequest(`https://${APEX}/docs/nonexistent`),
+      new NextRequest(`https://${APEX}/docs/get-started/install`),
+      new NextRequest(`https://${APEX}/docs/changelog/rss.xml`),
+      new NextRequest(`https://${APEX}/llms.mdx/get-started/overview`),
+    ]) {
+      expect(handle(request).headers.get('link'), request.url).toBeNull();
+    }
+  });
+});
 
 describe('public HTML policy', () => {
   function policy(path: string, headers?: HeadersInit) {

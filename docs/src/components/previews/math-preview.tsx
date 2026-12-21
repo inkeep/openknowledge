@@ -7,7 +7,6 @@ export function MathPreview({ formula, display = true }: { formula: string; disp
     html = katex.renderToString(formula, {
       displayMode: display,
       throwOnError: false,
-      output: 'html',
     });
   } catch (error) {
     return (

@@ -2,6 +2,11 @@ import { assert, expect, test } from 'vitest';
 import nextConfig from '../next.config.ts';
 
 const pageSuffixes = ['', '/', '.md', '.mdx', '.html.md'];
+const permanentRenames = [
+  ['/docs/features/skills/manage-and-share', '/docs/features/skills/symlink-skills'],
+  ['/docs/get-started/install', '/docs/get-started/quickstart'],
+  ['/docs/get-started/obsidian', '/docs/migrate/obsidian'],
+];
 
 assert(nextConfig.redirects);
 const redirects = await nextConfig.redirects();
@@ -14,13 +19,18 @@ test('each source has a single redirect', () => {
 test('only established docs destinations are permanent during the migration', () => {
   const permanent = redirects.filter((rule) => rule.permanent).map((rule) => rule.source);
   expect(permanent.sort()).toEqual([
-    '/docs/features/skills/manage-and-share',
-    '/docs/features/skills/manage-and-share/',
-    '/docs/get-started/install',
-    '/docs/get-started/install/',
-    '/docs/get-started/obsidian',
-    '/docs/get-started/obsidian/',
+    ...permanentRenames.flatMap(([from]) => pageSuffixes.map((suffix) => from + suffix)).sort(),
   ]);
+});
+
+test.each(permanentRenames)('permanently redirects %s and its Markdown versions', (from, to) => {
+  for (const suffix of pageSuffixes) {
+    const source = from + suffix;
+    expect(bySource.get(source), source).toMatchObject({
+      destination: to + (suffix === '/' ? '' : suffix),
+      permanent: true,
+    });
+  }
 });
 
 test.each([

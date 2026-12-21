@@ -3,13 +3,15 @@ import remarkGfm from 'remark-gfm';
 import remarkParse from 'remark-parse';
 import { unified } from 'unified';
 import { visit } from 'unist-util-visit';
-import { assert, describe, expect, test } from 'vitest';
+import { assert, describe, expect, test, vi } from 'vitest';
+import { GET as getIndex } from '@/app/llms.txt/route';
 import { installChangelogFixture } from '@/lib/changelog.test-helper';
 import { getLLMText } from '@/lib/get-llm-text';
 import type { FidelityViolation } from '@/lib/markdown-fidelity.test-helper';
 import { markdownFidelityViolations } from '@/lib/markdown-fidelity.test-helper';
 import { MARKDOWN_TWIN_SUFFIXES } from '@/lib/markdown-routes';
-import { absoluteSiteUrl, SITE_URL } from '@/lib/site';
+import { MARKETING_MARKDOWN_PAGES } from '@/lib/marketing-markdown-pages';
+import { absoluteSiteUrl, ISOLATED, SITE_URL } from '@/lib/site';
 import { source } from '@/lib/source';
 import nextConfig from '../../next.config.ts';
 
@@ -33,6 +35,45 @@ describe('every page the real loader hands to the Markdown pipeline', () => {
     expect(pages.length).toBeGreaterThan(50);
   });
 
+  test('lists exactly the loader, navigation and feed destinations in /llms.txt', async ({
+    onTestFinished,
+  }) => {
+    const origin = SITE_URL;
+    const post = `${SITE_URL}/blog/example-post`;
+    const feed = `<rss><channel><item><title>Example</title><link>${post}</link></item></channel></rss>`;
+    const fetchFeed = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(feed));
+    onTestFinished(() => fetchFeed.mockRestore());
+
+    const text = await (await getIndex()).text();
+    const paths: string[] = [];
+    visit(unified().use(remarkParse).parse(text), 'listItem', (item) => {
+      const [paragraph] = item.children;
+      assert(paragraph.type === 'paragraph');
+      const [link] = paragraph.children;
+      assert(link.type === 'link');
+      const url = new URL(link.url);
+      expect(url.origin).toBe(origin);
+      expect(link.url).toBe(origin + url.pathname);
+      expect(url.pathname).toMatch(/^(?:\/(?!undefined(?:\/|\.md$))[a-z0-9-]+)+\.md$/);
+      paths.push(url.pathname);
+    });
+    const expected = pages.map(({ url }) => `${url}.md`);
+    if (!ISOLATED) {
+      expected.push(
+        '/docs/changelog.md',
+        '/blog/example-post.md',
+        ...MARKETING_MARKDOWN_PAGES.map(({ path }) => path),
+      );
+    }
+    expect(paths.toSorted()).toEqual(expected.toSorted());
+    const navigation = flattenTree(source.pageTree.children).filter((page) => !page.external);
+    expect(navigation.length).toBeGreaterThan(50);
+    for (const { url } of navigation) {
+      if (ISOLATED && url === '/docs/changelog') continue;
+      expect(paths).toContain(`${url}.md`);
+    }
+  });
+
   test('reads as Markdown, with no JSX, indented code, base64 or source-form links', async () => {
     const violations: FidelityViolation[] = [];
     for (const page of pages) {
@@ -47,7 +88,13 @@ describe('every page the real loader hands to the Markdown pipeline', () => {
     for (const page of pages) {
       for (const href of hrefsIn(await getLLMText(page))) {
         const target = href.split(/[#?]/)[0] ?? href;
-        if (target.startsWith(`${SITE_URL}/docs/`) && !pageUrls.has(target)) {
+        const url = URL.parse(target);
+        const docsHost =
+          url?.pathname.startsWith('/docs/') &&
+          /(?:^(?:www\.)?openknowledge\.(?:ai|com)|\.vercel\.app|\.preview\.inkeep\.com)$/.test(
+            url.hostname,
+          );
+        if ((target.startsWith(`${SITE_URL}/docs/`) || docsHost) && !pageUrls.has(target)) {
           failures.push(`${page.url}: resolved docs href is not a page (${target})`);
         }
       }
