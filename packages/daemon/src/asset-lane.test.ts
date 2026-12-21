@@ -23,7 +23,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, dirname, join } from 'node:path';
+import { basename, dirname, join, relative, sep } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { ASSET_RENAME_REFERENCE_CEILING } from '@inkeep/openknowledge-core';
 import type { FetchLike } from '@inkeep/openknowledge-core/cloud-auth';
@@ -4136,6 +4136,29 @@ describe('AssetLane', () => {
   });
 
   describe('a mint that supersedes a deleted record retires its settlement only when the mint commits', () => {
+    test('a throttled parked mint retries with its original name', async () => {
+      useFakeClock();
+      const rig = createRig();
+      const original = rel('a.png');
+      const asset = rig.seedSettled(original, bytes(136, 100));
+      await rig.start();
+      await rig.settle();
+      const parked = parkingPath(original, asset.assetId);
+      renameSync(join(rig.folder, original), join(rig.folder, parked));
+      rig.cloud.remove(asset.assetId);
+      rig.cloud.refuse(original, { kind: 'throttled', retryAfterMs: 5_000 });
+      rig.lane.touch([original, parked]);
+      await rig.settle({ until: () => rig.cloud.calls.includes('create a.png') });
+      await elapse(5_000);
+      await rig.settle();
+
+      expect(rig.cloud.calls.filter((call) => call.startsWith('create '))).toEqual([
+        'create a.png',
+        'create a.png',
+      ]);
+      expect(rig.cloud.listing().map(({ path }) => path)).toEqual([original]);
+    });
+
     test('a crash-parked mint capped by a full upload pool keeps its settlement, so the next tick mints under the origin name', async () => {
       useFakeClock();
       spanExporter.reset();
@@ -7338,26 +7361,1780 @@ describe('AssetLane per-file upload events', () => {
     expect(rig.cloud.renames).toEqual([]);
   });
 
-  function namingRig(filesystem: keyof typeof SAME_NAME): Rig {
+  function namingRig(
+    filesystem: keyof typeof SAME_NAME,
+    mode: AssetLaneConfig['mode'] = 'two-way',
+    beforeRead: (name: string) => void = () => {},
+    beforeList: (folder: string) => void = () => {},
+    overrides: Partial<AssetLaneConfig> = {},
+  ): Rig {
     const sameName = SAME_NAME[filesystem];
     let folder = '';
+    const stagedPath = (absPath: string): string | null => {
+      const path = relative(folder, absPath);
+      return path === '' || path.startsWith('..') ? null : path;
+    };
+    const resolved = async (absPath: string): Promise<string | null> => {
+      const path = stagedPath(absPath);
+      if (path === null) return absPath;
+      let stored = folder;
+      for (const segment of path.split(sep)) {
+        const entry = (await defaultAssetLaneFs.entries(stored))?.find((name) =>
+          sameName(name, segment),
+        );
+        if (entry === undefined) return null;
+        stored = join(stored, entry);
+      }
+      return stored;
+    };
     const rig = createRig({
+      ...overrides,
+      mode,
       fs: {
         ...defaultAssetLaneFs,
         async lstat(absPath) {
-          if (dirname(absPath) !== folder) return defaultAssetLaneFs.lstat(absPath);
-          const entry = (await defaultAssetLaneFs.entries(folder))?.find((name) =>
-            sameName(name, basename(absPath)),
-          );
-          return entry === undefined
-            ? { kind: 'absent' }
-            : defaultAssetLaneFs.lstat(join(folder, entry));
+          const path = stagedPath(absPath);
+          if (path !== null) beforeRead(path.split(sep).join('/'));
+          const stored = await resolved(absPath);
+          return stored === null ? { kind: 'absent' } : defaultAssetLaneFs.lstat(stored);
+        },
+        async entries(absDir) {
+          beforeList(relative(folder, absDir).split(sep).join('/'));
+          const stored = await resolved(absDir);
+          return stored === null ? null : defaultAssetLaneFs.entries(stored);
+        },
+        async readRange(absPath, ...range) {
+          return defaultAssetLaneFs.readRange((await resolved(absPath)) ?? absPath, ...range);
+        },
+        async unlink(absPath) {
+          return defaultAssetLaneFs.unlink((await resolved(absPath)) ?? absPath);
         },
       },
     });
     folder = rig.folder;
     return rig;
   }
+
+  const createsOf = (rig: Rig, name: string): string[] =>
+    rig.cloud.calls.filter((call) => call === `create ${name}`);
+
+  const heldNames = (rig: Rig): string[] =>
+    rig.custody.holds(WS).map(({ relPath, reason }) => `${relPath} ${reason}`);
+
+  function seedConflict(rig: Rig, path: string): void {
+    rig.cloud.seed(path, bytes(100, 100));
+    rig.cloud.refuse(basename(path), { kind: 'name-refused' });
+  }
+
+  async function pauseUploads(rig: Rig): Promise<void> {
+    rig.write('other.png', bytes(103, 130));
+    rig.cloud.refuse('other.png', { kind: 'throttled', retryAfterMs: 60_000 });
+    await firstAttempt(rig);
+    expect(trail(rig).at(-1)).toBe('other.png leg-paused rate-limited');
+  }
+
+  function failingReads(failure: (name: string, reads: number) => NodeJS.ErrnoException | null): {
+    fs: AssetLaneFs;
+    reads: string[];
+  } {
+    const reads: string[] = [];
+    return {
+      reads,
+      fs: {
+        ...defaultAssetLaneFs,
+        async lstat(absPath) {
+          const name = basename(absPath);
+          reads.push(name);
+          const error = failure(name, reads.filter((read) => read === name).length);
+          if (error !== null) throw error;
+          return defaultAssetLaneFs.lstat(absPath);
+        },
+      },
+    };
+  }
+
+  const readError = (code: string): NodeJS.ErrnoException =>
+    Object.assign(new Error('read failure'), { code });
+
+  test.each([
+    { label: 'the same spelling', cloudName: 'Taken.png', stagedName: 'Taken.png' },
+    {
+      label: 'an NFC Cloud name and a decomposed staged name',
+      cloudName: 'caf\u00e9.png',
+      stagedName: 'cafe\u0301.png',
+    },
+    {
+      label: 'a decomposed Cloud name and an NFC staged name',
+      cloudName: 'cafe\u0301.png',
+      stagedName: 'caf\u00e9.png',
+    },
+  ])(
+    'an upload-only file whose first two reads fail is observed on the next tick when Cloud has $label',
+    async ({ cloudName, stagedName }) => {
+      useFakeClock();
+      const { fs, reads } = failingReads((name, n) =>
+        name === stagedName && n <= 2 ? readError('EIO') : null,
+      );
+      const rig = createRig({ mode: 'upload-only', fs });
+      rig.cloud.seed(cloudName, bytes(100, 100));
+      rig.write(stagedName, bytes(101, 110));
+      await rig.start();
+      await rig.tick();
+      expect(reads.filter((name) => name === stagedName)).toHaveLength(2);
+      expect(trail(rig)).toEqual([]);
+
+      await rig.tick();
+
+      expect(reads.filter((name) => name === stagedName)).toHaveLength(3);
+      expect(trail(rig)).toEqual([`${stagedName} settling`]);
+    },
+  );
+
+  test('an upload-only file whose read failed is observed once a later listing has its name, without probing the Cloud spelling', async () => {
+    useFakeClock();
+    const stagedName = 'cafe\u0301.png';
+    const cloudName = 'caf\u00e9.png';
+    const { fs, reads } = failingReads((name, n) =>
+      name === stagedName && n === 1 ? readError('EIO') : null,
+    );
+    const rig = createRig({ mode: 'upload-only', fs });
+    rig.write(stagedName, bytes(101, 110));
+    await rig.start();
+    await rig.tick();
+    expect(reads).toEqual([stagedName]);
+
+    rig.cloud.seed(cloudName, bytes(100, 100));
+    await rig.tick();
+
+    expect(reads).toEqual([stagedName, stagedName]);
+    expect(trail(rig)).toEqual([`${stagedName} settling`]);
+  });
+
+  test('a spelling queued while an older upload-only read is failing is the one observed and retried next', async () => {
+    useFakeClock();
+    const olderName = 'caf\u00e9.png';
+    const newerName = 'cafe\u0301.png';
+    let replace = (): void => {};
+    const { fs, reads } = failingReads((name, n) => {
+      if (name === newerName) return n === 1 ? readError('EIO') : null;
+      if (name !== olderName) return null;
+      replace();
+      return readError('EIO');
+    });
+    const rig = createRig({ mode: 'upload-only', fs });
+    replace = () => {
+      rmSync(join(rig.folder, olderName));
+      rig.write(newerName, bytes(102, 120));
+      rig.lane.touch([rel(newerName)]);
+    };
+    rig.cloud.seed(olderName, bytes(100, 100));
+    rig.write(olderName, bytes(101, 110));
+    await rig.start();
+    expect(reads).toEqual([olderName]);
+
+    await rig.tick();
+    expect(reads).toEqual([olderName, newerName]);
+    expect(trail(rig)).toEqual([]);
+
+    await rig.tick();
+
+    expect(reads).toEqual([olderName, newerName, newerName]);
+    expect(trail(rig)).toEqual([`${newerName} settling`]);
+  });
+
+  test.each([
+    { noticedBy: 'a full scan', notice: (rig: Rig) => rig.start() },
+    {
+      noticedBy: 'a watcher event alone',
+      notice: (rig: Rig) => {
+        rig.lane.touch([rel('taken.png')]);
+        return rig.tick();
+      },
+    },
+  ])(
+    'a failed read does not bring back its old spelling after a case-only replacement noticed by $noticedBy',
+    async ({ notice }) => {
+      useFakeClock();
+      const reads: string[] = [];
+      const rig = namingRig('case-insensitive', 'upload-only', (name) => {
+        reads.push(name);
+        if (name === 'Taken.png' && reads.length === 1) throw readError('EIO');
+      });
+      rig.write('Taken.png', bytes(101, 110));
+      await rig.start();
+      expect(reads).toEqual(['Taken.png']);
+      rmSync(join(rig.folder, 'Taken.png'));
+      rig.write('taken.png', bytes(102, 120));
+      await notice(rig);
+
+      rig.cloud.seed('Taken.png', bytes(100, 100));
+      await rig.tick();
+
+      expect(trail(rig)).toEqual(['taken.png settling']);
+    },
+  );
+
+  test.each([
+    { before: 'was read', firstReadFails: false },
+    { before: 'failed its first read', firstReadFails: true },
+  ])(
+    'a staged file replaced under another letter case after it $before is offered to Cloud only under its new spelling when the watcher reports both names',
+    async ({ firstReadFails }) => {
+      useFakeClock();
+      const reads: string[] = [];
+      const rig = namingRig('case-insensitive', 'upload-only', (name) => {
+        reads.push(name);
+        if (firstReadFails && reads.length === 1) throw readError('EIO');
+      });
+      rig.write('Taken.png', bytes(101, 110));
+      rig.lane.touch([rel('Taken.png')]);
+      await rig.tick();
+      expect(reads).toEqual(['Taken.png']);
+      expect(trail(rig)).toEqual(firstReadFails ? [] : ['Taken.png settling']);
+
+      rmSync(join(rig.folder, 'Taken.png'));
+      rig.cloud.seed('Taken.png', bytes(100, 100));
+      rig.write('taken.png', bytes(102, 120));
+      rig.lane.touch([rel('taken.png'), rel('Taken.png')], [rel('Taken.png')]);
+      await rig.settle();
+
+      expect(rig.cloud.calls.filter((call) => call.startsWith('create '))).toEqual([
+        'create taken.png',
+      ]);
+    },
+  );
+
+  test('a staged file replaced under another letter case uploads once, under its new spelling, when Cloud has neither', async () => {
+    useFakeClock();
+    const rig = namingRig('case-insensitive', 'upload-only');
+    rig.write('Taken.png', bytes(101, 110));
+    rig.lane.touch([rel('Taken.png')]);
+    await rig.tick();
+    expect(trail(rig)).toEqual(['Taken.png settling']);
+
+    const replacement = bytes(102, 120);
+    rmSync(join(rig.folder, 'Taken.png'));
+    rig.write('taken.png', replacement);
+    rig.lane.touch([rel('taken.png'), rel('Taken.png')], [rel('Taken.png')]);
+    await rig.settle();
+
+    expect(rig.cloud.uploads.map(({ name, bytes: sent }) => [name, hex(sent)])).toEqual([
+      ['taken.png', hex(replacement)],
+    ]);
+    expect(rig.files()).toEqual([]);
+    expect(rig.custody.holds(WS)).toEqual([]);
+  });
+
+  test.each([
+    {
+      change: 'its folder is renamed only by letter case',
+      older: 'Notes/photo.png',
+      newer: 'notes/photo.png',
+      listable: true,
+    },
+    {
+      change: 'its folder is renamed only by letter case and folders cannot be listed',
+      older: 'Notes/photo.png',
+      newer: 'notes/photo.png',
+      listable: false,
+    },
+    {
+      change: 'it is replaced under another letter case and folders cannot be listed',
+      older: 'Taken.png',
+      newer: 'taken.png',
+      listable: false,
+    },
+  ])(
+    'a staged file whose first read failed uploads once, under its new spelling, after $change',
+    async ({ older, newer, listable }) => {
+      useFakeClock();
+      let failedReads = 0;
+      let failedListings = 0;
+      const rig = namingRig(
+        'case-insensitive',
+        'upload-only',
+        (name) => {
+          if (name !== older || failedReads > 0) return;
+          failedReads += 1;
+          throw readError('EIO');
+        },
+        () => {
+          if (listable) return;
+          failedListings += 1;
+          throw readError('EACCES');
+        },
+      );
+      mkdirSync(dirname(join(rig.folder, older)), { recursive: true });
+      rig.write(older, bytes(101, 110));
+      rig.lane.observeWalk([rel(older)]);
+      await rig.tick();
+      expect(failedReads).toBe(1);
+      expect(trail(rig)).toEqual([]);
+
+      if (dirname(older) === dirname(newer)) rmSync(join(rig.folder, older));
+      else renameSync(dirname(join(rig.folder, older)), dirname(join(rig.folder, newer)));
+      const current = bytes(102, 120);
+      rig.write(newer, current);
+      rig.lane.observeWalk([rel(newer)]);
+      await rig.tick();
+      rig.cloud.seed(older, bytes(100, 100));
+      rig.cloud.refuse(basename(newer), { kind: 'name-refused' });
+      await rig.settle();
+
+      expect(rig.cloud.calls.filter((call) => call.startsWith('create '))).toEqual([
+        `create ${basename(newer)}`,
+      ]);
+      expect(heldNames(rig)).toEqual([`${newer} name-refused`]);
+      expect(hex(readFileSync(join(rig.folder, newer)))).toBe(hex(current));
+      expect(failedListings > 0).toBe(!listable);
+      expect(trail(rig).filter((line) => line.startsWith(`${older} `))).toEqual([
+        `${older} settling`,
+        `${older} gone`,
+      ]);
+    },
+  );
+
+  test('a file whose reads failed under both spellings of a renamed folder uploads once, under the new one, when Cloud has the old one', async () => {
+    useFakeClock();
+    const failuresLeft = new Map([
+      ['Notes/photo.png', 1],
+      ['notes/photo.png', 1],
+    ]);
+    const rig = namingRig('case-insensitive', 'upload-only', (name) => {
+      const left = failuresLeft.get(name) ?? 0;
+      if (left === 0) return;
+      failuresLeft.set(name, left - 1);
+      throw readError('EIO');
+    });
+    mkdirSync(join(rig.folder, 'Notes'));
+    rig.write('Notes/photo.png', bytes(101, 110));
+    rig.lane.observeWalk([rel('Notes/photo.png')]);
+    await rig.tick();
+    renameSync(join(rig.folder, 'Notes'), join(rig.folder, 'notes'));
+    rig.lane.observeWalk([rel('notes/photo.png')]);
+    await rig.tick();
+    expect([...failuresLeft.values()]).toEqual([0, 0]);
+    expect(trail(rig)).toEqual([]);
+
+    seedConflict(rig, 'Notes/photo.png');
+    await rig.settle();
+
+    expect(createsOf(rig, 'photo.png')).toHaveLength(1);
+    expect(heldNames(rig)).toEqual(['notes/photo.png name-refused']);
+    expect(rig.files()).toEqual(['notes', join('notes', 'photo.png')]);
+  });
+
+  test.each([
+    { older: 'Notes/photo.png', newer: 'notes/photo.png', listable: true, inCloud: true },
+    { older: 'Notes/photo.png', newer: 'notes/photo.png', listable: false, inCloud: true },
+    { older: 'Taken.png', newer: 'taken.png', listable: false, inCloud: true },
+    { older: 'taken.png', newer: 'Taken.png', listable: false, inCloud: true },
+    { older: 'Taken.png', newer: 'taken.png', listable: false, inCloud: false },
+  ])(
+    'a staged $older that becomes $newer uploads once, under its new name, when the watcher reports both as present (folders listable: $listable, old name in Cloud: $inCloud)',
+    async ({ older, newer, listable, inCloud }) => {
+      useFakeClock();
+      let listings = 0;
+      const rig = namingRig(
+        'case-insensitive',
+        'upload-only',
+        () => {},
+        () => {
+          listings += 1;
+          if (!listable) throw readError('EACCES');
+        },
+      );
+      mkdirSync(dirname(join(rig.folder, older)), { recursive: true });
+      rig.write(older, bytes(101, 110));
+      rig.lane.touch([rel(older)]);
+      await rig.tick();
+      expect(trail(rig)).toEqual([`${older} settling`]);
+
+      if (dirname(older) === dirname(newer)) rmSync(join(rig.folder, older));
+      else renameSync(dirname(join(rig.folder, older)), dirname(join(rig.folder, newer)));
+      const current = bytes(102, 120);
+      rig.write(newer, current);
+      if (inCloud) {
+        rig.cloud.seed(older, bytes(100, 100));
+        rig.cloud.refuse(basename(newer), { kind: 'name-refused' });
+      }
+      rig.lane.touch([rel(newer), rel(older)]);
+      await rig.settle();
+
+      expect(listings).toBeGreaterThan(0);
+      expect(rig.cloud.calls.filter((call) => call.startsWith('create '))).toEqual([
+        `create ${basename(newer)}`,
+      ]);
+      expect(heldNames(rig)).toEqual(inCloud ? [`${newer} name-refused`] : []);
+      if (inCloud) expect(hex(readFileSync(join(rig.folder, newer)))).toBe(hex(current));
+      else expect(rig.cloud.uploads.map(({ bytes: sent }) => hex(sent))).toEqual([hex(current)]);
+      expect(trail(rig).filter((line) => line.startsWith(`${older} `))).toEqual([
+        `${older} settling`,
+        `${older} gone`,
+      ]);
+    },
+  );
+
+  test('a staged file whose folder is renamed to the letter case Cloud has uploads once, under that name', async () => {
+    useFakeClock();
+    const rig = namingRig('case-insensitive', 'upload-only');
+    mkdirSync(join(rig.folder, 'notes'));
+    const staged = bytes(101, 110);
+    rig.write('notes/photo.png', staged);
+    rig.lane.touch([rel('notes/photo.png')]);
+    await rig.tick();
+    renameSync(join(rig.folder, 'notes'), join(rig.folder, 'Notes'));
+    rig.cloud.seed('Notes/photo.png', bytes(100, 100));
+    rig.lane.touch([rel('Notes/photo.png'), rel('notes/photo.png')]);
+    await rig.settle();
+
+    expect(rig.cloud.uploads.map(({ bytes: sent }) => hex(sent))).toEqual([hex(staged)]);
+    expect(trail(rig).filter((line) => line.includes(' created '))).toEqual([
+      'Notes/photo.png created Notes/photo-1.png',
+    ]);
+  });
+
+  test('a staged file whose folder is renamed by letter case just before it would upload waits for the new name to settle', async () => {
+    useFakeClock();
+    const rig = namingRig('case-insensitive', 'upload-only');
+    mkdirSync(join(rig.folder, 'Notes'));
+    rig.write('Notes/photo.png', bytes(101, 110));
+    rig.lane.touch([rel('Notes/photo.png')]);
+    await rig.tick();
+    await elapse(STABILITY_MS - 1);
+    renameSync(join(rig.folder, 'Notes'), join(rig.folder, 'notes'));
+    seedConflict(rig, 'Notes/photo.png');
+    rig.lane.touch([rel('Notes/photo.png'), rel('notes/photo.png')]);
+    await elapse(1);
+    await rig.tick();
+    await rig.drain();
+    expect(trail(rig)).toContain('notes/photo.png settling');
+    expect(createsOf(rig, 'photo.png')).toEqual([]);
+    await rig.settle();
+
+    expect(createsOf(rig, 'photo.png')).toHaveLength(1);
+    expect(heldNames(rig)).toEqual(['notes/photo.png name-refused']);
+    expect(rig.files()).toEqual(['notes', join('notes', 'photo.png')]);
+  });
+
+  test('a drop handed over under another spelling of its folder keeps its own upload when the watcher reports the stored spelling during a pause', async () => {
+    useFakeClock();
+    const handedOver = rel('notes/photo.png');
+    const stored = rel('Notes/photo.png');
+    const rig = namingRig('case-insensitive', 'upload-only');
+    mkdirSync(join(rig.folder, 'Notes'));
+    const staged = bytes(101, 110);
+    rig.write(stored, staged);
+    rig.cloud.seed(handedOver, bytes(100, 100));
+    rig.cloud.refuse('photo.png', { kind: 'throttled', retryAfterMs: 5_000 });
+    rig.lane.uploadNow({
+      relPath: handedOver,
+      sha256: sha256Bytes(staged),
+      hints: rig.hintsOf(stored),
+    });
+    await firstAttempt(rig);
+    expect(trail(rig).at(-1)).toBe('notes/photo.png leg-paused rate-limited');
+    rig.lane.touch([stored]);
+    for (let round = 0; round < 4; round++) {
+      await elapse(STABILITY_MS);
+      await rig.tick();
+      await rig.drain();
+    }
+    expect(trail(rig)).toContain('Notes/photo.png settling');
+
+    await elapse(5_000);
+    await rig.settle();
+
+    expect(rig.cloud.calls.filter((call) => call === 'create photo.png')).toHaveLength(2);
+    expect(trail(rig).filter((line) => line.includes(' settled '))).toEqual([
+      'notes/photo.png settled notes/photo-1.png',
+    ]);
+    expect(existsSync(join(rig.folder, stored))).toBe(false);
+  });
+
+  async function passesWhilePaused(rig: Rig): Promise<void> {
+    for (let round = 0; round < 4; round++) {
+      await elapse(STABILITY_MS);
+      await rig.tick();
+      await rig.drain();
+    }
+  }
+
+  function handOver(
+    rig: Rig,
+    spelling: string,
+    stored: string,
+    staged: Uint8Array,
+    hints = rig.hintsOf(stored),
+  ): void {
+    const sha256 = sha256Bytes(staged);
+    rig.custody.recordLink(WS, {
+      relPath: rel(spelling),
+      documentPath: `page for ${spelling}`,
+      createdMs: Date.now(),
+      sha256,
+      localHints: hints,
+    });
+    rig.lane.uploadNow({ relPath: rel(spelling), sha256, hints });
+  }
+
+  test.each([
+    { inCloud: false, uploadedAs: 'Notes/photo.png' },
+    { inCloud: true, uploadedAs: 'Notes/photo-1.png' },
+  ])(
+    'one staged file handed over under two spellings of its folder while uploads are paused uploads once as $uploadedAs and settles both page links',
+    async ({ inCloud, uploadedAs }) => {
+      useFakeClock();
+      const rig = namingRig('case-insensitive', 'upload-only');
+      await pauseUploads(rig);
+      mkdirSync(join(rig.folder, 'Notes'));
+      const staged = bytes(101, 110);
+      rig.write('Notes/photo.png', staged);
+      handOver(rig, 'Notes/photo.png', 'Notes/photo.png', staged);
+      handOver(rig, 'notes/photo.png', 'Notes/photo.png', staged);
+      await passesWhilePaused(rig);
+      expect(createsOf(rig, 'photo.png')).toEqual([]);
+      expect(rig.custody.links(WS)).toHaveLength(2);
+
+      if (inCloud) rig.cloud.seed('Notes/photo.png', bytes(100, 100));
+      for (const folder of ['Notes', 'notes'])
+        rig.cloud.pages.set(`page for ${folder}/photo.png`, [`${folder}/photo.png`]);
+      await elapse(60_000);
+      await rig.settle();
+
+      expect(createsOf(rig, 'photo.png')).toHaveLength(1);
+      expect(trail(rig).filter((line) => line.includes('photo.png settled'))).toEqual([
+        `Notes/photo.png settled ${uploadedAs}`,
+      ]);
+      expect(rig.custody.links(WS)).toEqual([]);
+      expect([...rig.cloud.pages.values()]).toEqual([[uploadedAs], [uploadedAs]]);
+      expect(rig.files()).toEqual(['Notes']);
+      expect(rig.lane.workStatus()).toBe('settled');
+    },
+  );
+
+  test('the original paused drop remains removable with both page links after reuse under the listed folder name', async () => {
+    useFakeClock();
+    const rig = namingRig('case-insensitive', 'upload-only');
+    await pauseUploads(rig);
+    mkdirSync(join(rig.folder, 'Notes'));
+    const staged = bytes(101, 110);
+    const original = 'notes/photo.png';
+    const stored = 'Notes/photo.png';
+    rig.write(stored, staged);
+    for (const path of [original, stored]) {
+      rig.cloud.pages.set(`page for ${path}`, [path]);
+      handOver(rig, path, stored, staged);
+      await passesWhilePaused(rig);
+    }
+
+    expect(trail(rig)).toContain('notes/photo.png leg-paused rate-limited');
+    expect(trail(rig)).not.toContain('notes/photo.png gone');
+    expect(rig.lane.removeLinks(rel(original), sha256Bytes(staged))).toBe(2);
+    await rig.drain();
+    expect([...rig.cloud.pages.values()]).toEqual([[], []]);
+  });
+
+  test.each([false, true])(
+    'an edit before the first observation keeps the original handoff in charge of both pages (listing fails once: %s)',
+    async (interrupted) => {
+      useFakeClock();
+      let listingFailed = false;
+      const rig = namingRig(
+        'case-insensitive',
+        'upload-only',
+        undefined,
+        (folder) => {
+          if (interrupted && !listingFailed && folder === '') {
+            listingFailed = true;
+            throw readError('EIO');
+          }
+        },
+        { backoffMs: [100] },
+      );
+      const first = 'notes/photo.png';
+      const listed = 'Notes/photo.png';
+      mkdirSync(join(rig.folder, 'Notes'));
+      const staged = bytes(101, 110);
+      rig.write(listed, staged);
+      for (const path of [first, listed]) {
+        rig.cloud.pages.set(`page for ${path}`, [path]);
+        handOver(rig, path, listed, staged);
+      }
+      rig.write(listed, bytes(103, 130));
+      rig.lane.touch([rel(listed)]);
+      await rig.settle();
+      expect(listingFailed).toBe(interrupted);
+      expect(trail(rig)).toContain(`${first} created ${first}`);
+      expect([...rig.cloud.pages.values()]).toEqual([[first], [first]]);
+      expect(createsOf(rig, 'photo.png')).toHaveLength(1);
+    },
+  );
+
+  test.each(['before', 'during'])(
+    'a first drop %s observation keeps ownership if edited before the next drop',
+    async (timing) => {
+      useFakeClock();
+      const first = 'notes/photo.png';
+      const stored = 'Notes/photo.png';
+      let submitted = false;
+      const staged = bytes(101, 110);
+      const edited = bytes(103, 130);
+      const rig = namingRig('case-insensitive', 'upload-only', (name) => {
+        if (timing === 'during' && !submitted && name === first) submitAndEdit();
+      });
+      mkdirSync(join(rig.folder, 'Notes'));
+      rig.write(stored, staged);
+      function submitAndEdit() {
+        submitted = true;
+        rig.cloud.pages.set(`page for ${first}`, [first]);
+        handOver(rig, first, stored, staged);
+        rig.write(stored, edited);
+      }
+      if (timing === 'before') submitAndEdit();
+      else rig.lane.touch([rel(first)]);
+      await rig.tick();
+      expect(submitted).toBe(true);
+      await rig.drain();
+      expect(trail(rig)).toContain(`${first} settling`);
+      expect(createsOf(rig, 'photo.png')).toEqual([]);
+
+      rig.cloud.pages.set(`page for ${stored}`, [stored]);
+      handOver(rig, stored, stored, edited);
+      await rig.settle();
+
+      expect(trail(rig)).toContain(`${first} created ${first}`);
+      expect([...rig.cloud.pages.values()]).toEqual([[first], [first]]);
+      expect(createsOf(rig, 'photo.png')).toHaveLength(1);
+      expect(rig.cloud.listing().map(({ sha256 }) => sha256)).toEqual([sha256Bytes(edited)]);
+    },
+  );
+
+  test('a later page naming the Cloud path does not bypass an existing case clash', async () => {
+    useFakeClock();
+    const rig = namingRig('case-insensitive', 'upload-only');
+    const owner = 'Notes/photo.png';
+    const alias = 'notes/photo.png';
+    mkdirSync(join(rig.folder, 'Notes'));
+    const staged = bytes(101, 110);
+    rig.write(owner, staged);
+    const theirs = bytes(100, 100);
+    const other = rig.cloud.seed(alias, theirs);
+    rig.cloud.refuse('photo.png', { kind: 'name-clash', clashesWith: rel(alias) });
+    for (const path of [owner, alias]) {
+      rig.cloud.pages.set(`page for ${path}`, [path]);
+      handOver(rig, path, owner, staged);
+      await rig.settle();
+      expect(rig.custody.holds(WS)).toMatchObject([
+        { relPath: owner, reason: 'name-clash', fingerprint: { clashesWith: alias } },
+      ]);
+      expect(createsOf(rig, 'photo.png')).toHaveLength(1);
+      expect(rig.cloud.listing()).toMatchObject([{ path: alias, sha256: sha256Bytes(theirs) }]);
+    }
+    rig.cloud.renameRecord(other.assetId, 'other.png');
+    await rig.settle();
+    expect(rig.cloud.listing().find(({ path }) => path === owner)?.sha256).toBe(
+      sha256Bytes(staged),
+    );
+    expect([...rig.cloud.pages.values()]).toEqual([[owner], [owner]]);
+    expect(rig.custody.links(WS)).toEqual([]);
+    expect(rig.custody.holds(WS)).toEqual([]);
+  });
+
+  test('a folder read failure after two drops share one upload does not split them again', async () => {
+    useFakeClock();
+    let unavailable = false;
+    const rig = namingRig('case-insensitive', 'upload-only', undefined, (folder) => {
+      if (unavailable && folder === '') throw readError('EIO');
+    });
+    await pauseUploads(rig);
+    const owner = 'notes/photo.png';
+    const stored = 'Notes/photo.png';
+    mkdirSync(join(rig.folder, 'Notes'));
+    const staged = bytes(101, 110);
+    rig.write(stored, staged);
+    for (const path of [owner, stored]) {
+      rig.cloud.pages.set(`page for ${path}`, [path]);
+      handOver(rig, path, stored, staged);
+    }
+    await passesWhilePaused(rig);
+    expect(createsOf(rig, 'photo.png')).toEqual([]);
+    unavailable = true;
+    await elapse(60_000);
+    await rig.settle();
+    expect(createsOf(rig, 'photo.png')).toHaveLength(1);
+    expect(trail(rig)).toContain(`${owner} created ${owner}`);
+    expect([...rig.cloud.pages.values()]).toEqual([[owner], [owner]]);
+  });
+
+  test('an edit while paused keeps both pages with the same upload after folder spelling reuse', async () => {
+    useFakeClock();
+    const rig = namingRig('case-insensitive', 'upload-only');
+    await pauseUploads(rig);
+    mkdirSync(join(rig.folder, 'Notes'));
+    const staged = bytes(101, 110);
+    const stored = 'Notes/photo.png';
+    rig.write(stored, staged);
+    for (const path of [stored, 'notes/photo.png']) {
+      rig.cloud.pages.set(`page for ${path}`, [path]);
+      handOver(rig, path, stored, staged);
+    }
+    await passesWhilePaused(rig);
+    const edited = bytes(105, 115);
+    rig.write(stored, edited);
+    rig.lane.touch([rel(stored)]);
+    await passesWhilePaused(rig);
+    await elapse(60_000);
+    await rig.settle();
+
+    expect(createsOf(rig, 'photo.png')).toHaveLength(1);
+    expect(rig.cloud.listing().find((row) => row.path === stored)?.sha256).toBe(
+      sha256Bytes(edited),
+    );
+    expect([...rig.cloud.pages.values()]).toEqual([[stored], [stored]]);
+    expect(rig.custody.links(WS)).toEqual([]);
+  });
+
+  test.each([
+    { occupied: false, target: 'Notes/photo.png' },
+    { occupied: true, target: 'Notes/photo-1.png' },
+  ])(
+    'a second page reusing a settled file before relisting keeps the local copy until it follows $target',
+    async ({ occupied, target }) => {
+      useFakeClock();
+      const rig = namingRig('case-insensitive', 'upload-only');
+      mkdirSync(join(rig.folder, 'Notes'));
+      const staged = bytes(101, 110);
+      const stored = 'Notes/photo.png';
+      const alias = 'notes/photo.png';
+      if (occupied) rig.cloud.seed(stored, bytes(100, 100));
+      const earlier = rig.cloud.listing();
+      const listing = () => earlier;
+      const previous = bytes(103, 130);
+      rig.write(stored, previous);
+      const beforeEdit = rig.hintsOf(stored);
+      rig.write(stored, staged);
+      rig.cloud.pages.set(`page for ${stored}`, [stored]);
+      rig.lane.leaseLinks(rel(stored), `page for ${stored}`);
+      handOver(rig, stored, stored, staged);
+      await rig.settle({ listing });
+      expect(trail(rig)).toContain(`Notes/photo.png settled ${target}`);
+
+      rig.cloud.pages.set(`page for ${alias}`, [alias]);
+      rig.lane.leaseLinks(rel(alias), `page for ${alias}`);
+      if (occupied) handOver(rig, alias, stored, previous, beforeEdit);
+      else handOver(rig, alias, stored, staged);
+      await rig.settle({ listing });
+      rig.lane.releaseLinks(rel(stored), `page for ${stored}`);
+      await rig.settle({ listing });
+
+      expect(trail(rig)).toContain(`notes/photo.png settled ${target}`);
+      expect(rig.cloud.pages.get(`page for ${alias}`)).toEqual([alias]);
+      expect(existsSync(join(rig.folder, stored))).toBe(true);
+      rig.lane.releaseLinks(rel(alias), `page for ${alias}`);
+      await rig.settle();
+      expect(existsSync(join(rig.folder, stored))).toBe(false);
+      expect(createsOf(rig, 'photo.png')).toHaveLength(1);
+      expect(rig.cloud.pages.get(`page for ${alias}`)).toEqual([target]);
+      expect(rig.custody.links(WS)).toEqual([]);
+      expect(rig.lane.workStatus()).toBe('settled');
+    },
+  );
+
+  test.each([true, false])(
+    'a blocked admission defers both spellings without listing the blocked path (prior read failed: %s)',
+    async (failedRead) => {
+      useFakeClock();
+      const old = rel('Notes/photo.png');
+      const current = rel('notes/photo.png');
+      let fail = false;
+      let blocked = false;
+      const listed: string[] = [];
+      const rig = namingRig(
+        'case-insensitive',
+        'upload-only',
+        (name) => {
+          if (name === old && fail) throw readError('EIO');
+        },
+        (folder) => listed.push(folder),
+        {
+          assetAdmission: (path) =>
+            path === old && blocked ? unavailableAdmission() : PATH_ADMITTED,
+        },
+      );
+      mkdirSync(join(rig.folder, 'Notes'));
+      rig.write(old, bytes(101, 110));
+      rig.lane.touch([old]);
+      await rig.tick();
+      if (failedRead) {
+        fail = true;
+        await rig.tick();
+      }
+      renameSync(join(rig.folder, 'Notes'), join(rig.folder, 'notes'));
+      blocked = true;
+      listed.length = 0;
+      rig.lane.touch([current]);
+      await passesWhilePaused(rig);
+
+      expect(listed).not.toContain('Notes');
+      expect(trail(rig)).not.toContain('Notes/photo.png gone');
+      expect(createsOf(rig, 'photo.png')).toHaveLength(0);
+      blocked = false;
+      fail = false;
+      await rig.settle();
+      expect(createsOf(rig, 'photo.png')).toHaveLength(1);
+      expect(rig.cloud.listing().map((row) => row.path)).toEqual([current]);
+    },
+  );
+
+  test('an upload whose owner cannot be read again blocks a second create from another handoff', async () => {
+    useFakeClock();
+    const owner = 'notes/photo.png';
+    const stored = 'Notes/photo.png';
+    let fail = false;
+    const rig = namingRig('case-insensitive', 'upload-only', (name) => {
+      if (name === owner && fail) throw readError('EIO');
+    });
+    mkdirSync(join(rig.folder, 'Notes'));
+    const staged = bytes(101, 110);
+    rig.write(stored, staged);
+    rig.cloud.refuse('photo.png', { kind: 'throttled', retryAfterMs: 5_000 });
+    handOver(rig, owner, stored, staged);
+    await firstAttempt(rig);
+    await rig.tick();
+    expect(rig.custody.uploads(WS).map((row) => row.relPath)).toEqual([owner]);
+
+    fail = true;
+    rig.cloud.pages.set(`page for ${stored}`, [stored]);
+    handOver(rig, stored, stored, staged);
+    await elapse(5_000);
+    await rig.tick();
+    await rig.drain();
+    expect(createsOf(rig, 'photo.png')).toHaveLength(1);
+    fail = false;
+    await rig.settle();
+    expect(createsOf(rig, 'photo.png')).toHaveLength(2);
+    expect(rig.cloud.listing().map((row) => row.path)).toEqual([owner]);
+    expect(rig.cloud.pages.get(`page for ${stored}`)).toEqual([owner]);
+  });
+
+  test.each([
+    'first drop without a page',
+    'first create throttled',
+    'first unknown outcome followed by a name refusal',
+  ])('a later handoff supplies the existing Cloud folder after the %s', async (scenario) => {
+    useFakeClock();
+    const rig = namingRig('case-insensitive', 'upload-only');
+    const requests = vi.spyOn(rig.cloud, 'createUpload');
+    const owner = 'Notes/photo.png';
+    const stored = 'notes/photo.png';
+    mkdirSync(join(rig.folder, 'notes'));
+    const staged = bytes(101, 110);
+    rig.write(stored, staged);
+    rig.cloud.seed('notes/other.png', bytes(100, 100));
+    if (scenario !== 'first drop without a page') {
+      if (scenario === 'first create throttled')
+        rig.cloud.refuse('photo.png', { kind: 'throttled', retryAfterMs: 5_000 });
+      else rig.cloud.refuse('photo.png', { kind: 'transient' }, { kind: 'name-refused' });
+      rig.cloud.pages.set(`page for ${owner}`, [owner]);
+      handOver(rig, owner, stored, staged);
+      await firstAttempt(rig);
+      if (scenario === 'first create throttled')
+        expect(trail(rig)).toContain(`${owner} leg-paused rate-limited`);
+      else expect(createsOf(rig, 'photo.png')).toHaveLength(1);
+    } else {
+      rig.lane.uploadNow({
+        relPath: rel(owner),
+        sha256: sha256Bytes(staged),
+        hints: rig.hintsOf(stored),
+      });
+    }
+    rig.cloud.pages.set(`page for ${stored}`, [stored]);
+    handOver(rig, stored, stored, staged);
+    await elapse(5_000);
+    await rig.settle();
+
+    if (scenario === 'first unknown outcome followed by a name refusal') {
+      const attempts = requests.mock.calls.map(([request]) => request);
+      expect(attempts).toHaveLength(3);
+      const [initial, retry, afterRefusal] = attempts;
+      expect(retry).toEqual(initial);
+      expect(afterRefusal?.idempotencyKey).not.toBe(initial?.idempotencyKey);
+    }
+    expect(trail(rig)).toContain(`${owner} settled ${stored}`);
+    expect(
+      rig.cloud
+        .listing()
+        .filter((row) => row.sha256 === sha256Bytes(staged))
+        .map((row) => row.path),
+    ).toEqual([stored]);
+    for (const links of rig.cloud.pages.values()) expect(links).toEqual([stored]);
+    expect(rig.custody.links(WS)).toEqual([]);
+  });
+
+  test('a folder that changes back during a create uses the refreshed spelling after refusal', async () => {
+    useFakeClock();
+    const rig = namingRig('case-insensitive', 'upload-only');
+    const owner = 'Notes/photo.png';
+    const alias = 'notes/photo.png';
+    mkdirSync(join(rig.folder, 'Notes'));
+    const staged = bytes(101, 110);
+    rig.write(owner, staged);
+    const other = rig.cloud.seed('notes/other.png', bytes(100, 100));
+    rig.cloud.refuse('photo.png', { kind: 'name-refused' });
+    const requests = vi.spyOn(rig.cloud, 'createUpload');
+    rig.cloud.createGate = async () => {
+      rig.cloud.createGate = null;
+      rig.cloud.renameRecord(other.assetId, 'Notes/other.png');
+      rig.lane.setListing(rig.cloud.listing(), rig.lane.cloudEpoch);
+    };
+    for (const path of [owner, alias]) {
+      rig.cloud.pages.set(`page for ${path}`, [path]);
+      handOver(rig, path, owner, staged);
+    }
+    await rig.settle();
+    expect(requests.mock.calls.map(([request]) => request.target)).toEqual([
+      { kind: 'mint', folder: 'notes' },
+      { kind: 'mint', folder: 'Notes' },
+    ]);
+    expect([...rig.cloud.pages.values()]).toEqual([[owner], [owner]]);
+    expect(rig.custody.holds(WS)).toEqual([]);
+  });
+
+  test('a throttled upload follows its local folder again after the other page removes its link', async () => {
+    useFakeClock();
+    const rig = namingRig('case-insensitive', 'upload-only');
+    const owner = 'Notes/photo.png';
+    const alias = 'notes/photo.png';
+    mkdirSync(join(rig.folder, 'Notes'));
+    const staged = bytes(101, 110);
+    rig.write(owner, staged);
+    const other = rig.cloud.seed('notes/other.png', bytes(100, 100));
+    rig.cloud.refuse('photo.png', { kind: 'throttled', retryAfterMs: 5_000 });
+    const requests = vi.spyOn(rig.cloud, 'createUpload');
+    for (const path of [owner, alias]) {
+      rig.cloud.pages.set(`page for ${path}`, [path]);
+      handOver(rig, path, owner, staged);
+    }
+    await firstAttempt(rig);
+    expect(trail(rig)).toContain(`${owner} leg-paused rate-limited`);
+    expect(rig.lane.removeLinks(rel(alias), sha256Bytes(staged))).toBe(1);
+    await rig.drain();
+    expect(rig.cloud.pages.get(`page for ${alias}`)).toEqual([]);
+    expect(rig.custody.links(WS).map((link) => link.relPath)).toEqual([owner]);
+    rig.cloud.renameRecord(other.assetId, 'Notes/other.png');
+    rig.lane.setListing(rig.cloud.listing(), rig.lane.cloudEpoch);
+    await elapse(5_000);
+    await rig.settle();
+
+    expect(requests.mock.calls.map(([request]) => request.target)).toEqual([
+      { kind: 'mint', folder: 'notes' },
+      { kind: 'mint', folder: 'Notes' },
+    ]);
+    expect([...rig.cloud.pages.values()]).toEqual([[owner], []]);
+    expect(rig.custody.holds(WS)).toEqual([]);
+  });
+
+  test('a drop handed over under the old spelling of a renamed folder while its folders are listed still settles its page link', async () => {
+    useFakeClock();
+    let duringListing: (() => void) | null = null;
+    const rig = namingRig(
+      'case-insensitive',
+      'upload-only',
+      () => {},
+      (folder) => {
+        if (folder !== '') return;
+        duringListing?.();
+        duringListing = null;
+      },
+    );
+    mkdirSync(join(rig.folder, 'Notes'));
+    const staged = bytes(101, 110);
+    rig.write('Notes/photo.png', staged);
+    rig.lane.touch([rel('Notes/photo.png')]);
+    await rig.tick();
+    renameSync(join(rig.folder, 'Notes'), join(rig.folder, 'notes'));
+    rig.lane.touch([rel('notes/photo.png'), rel('Notes/photo.png')]);
+    rig.cloud.pages.set('page for Notes/photo.png', ['Notes/photo.png']);
+    duringListing = () => handOver(rig, 'Notes/photo.png', 'notes/photo.png', staged);
+    await rig.tick();
+    expect(duringListing).toBeNull();
+
+    await rig.settle();
+
+    expect(createsOf(rig, 'photo.png')).toHaveLength(1);
+    const uploaded = rig.cloud.listing().find((row) => row.sha256 === sha256Bytes(staged));
+    expect(uploaded).toBeDefined();
+    expect(rig.cloud.pages.get('page for Notes/photo.png')).toEqual([uploaded?.path]);
+    expect(rig.custody.links(WS)).toEqual([]);
+  });
+
+  test.each(['Notes', 'notes'])(
+    'a folder renamed back while its folders are listed uploads once under its final name (first seen as %s)',
+    async (initial) => {
+      useFakeClock();
+      let rootListed = false;
+      let duringListing: (() => void) | null = null;
+      const rig = namingRig(
+        'case-insensitive',
+        'upload-only',
+        () => {},
+        (folder) => {
+          if (duringListing === null) return;
+          if (folder === '') rootListed = true;
+          if (folder !== 'notes' || !rootListed) return;
+          duringListing();
+          duringListing = null;
+        },
+      );
+      mkdirSync(join(rig.folder, initial));
+      rig.write(`${initial}/photo.png`, bytes(101, 110));
+      rig.lane.touch([rel(`${initial}/photo.png`)]);
+      await rig.tick();
+      vi.setSystemTime(Date.now() + STABILITY_MS);
+      if (initial === 'Notes') renameSync(join(rig.folder, 'Notes'), join(rig.folder, 'notes'));
+      rig.lane.touch([rel('notes/photo.png'), rel('Notes/photo.png')]);
+      duringListing = () => {
+        renameSync(join(rig.folder, 'notes'), join(rig.folder, 'Notes'));
+        rig.lane.touch([rel('Notes/photo.png')]);
+      };
+      await rig.tick();
+      expect(duringListing).toBeNull();
+
+      await rig.settle();
+
+      expect(trail(rig).filter((line) => line.includes(' created '))).toEqual([
+        'Notes/photo.png created Notes/photo.png',
+      ]);
+    },
+  );
+
+  test.each([{ listable: true }, { listable: false }])(
+    'the old spelling of a renamed folder does not upload while the new one cannot be read again (folders listable: $listable)',
+    async ({ listable }) => {
+      useFakeClock();
+      let reads = 0;
+      const rig = namingRig(
+        'case-insensitive',
+        'upload-only',
+        (name) => {
+          if (name === 'notes/photo.png' && ++reads === 2) throw readError('EIO');
+        },
+        () => {
+          if (!listable) throw readError('EACCES');
+        },
+      );
+      mkdirSync(join(rig.folder, 'Notes'));
+      rig.write('Notes/photo.png', bytes(101, 110));
+      rig.lane.touch([rel('Notes/photo.png')]);
+      await rig.tick();
+      await elapse(STABILITY_MS - 1);
+      renameSync(join(rig.folder, 'Notes'), join(rig.folder, 'notes'));
+      seedConflict(rig, 'Notes/photo.png');
+      rig.lane.touch([rel('Notes/photo.png'), rel('notes/photo.png')]);
+      await elapse(1);
+      await rig.settle();
+
+      expect(reads).toBeGreaterThan(2);
+      expect(createsOf(rig, 'photo.png')).toHaveLength(1);
+      expect(heldNames(rig)).toEqual(['notes/photo.png name-refused']);
+    },
+  );
+
+  function relocatedRig(
+    storedAs: Map<string, string>,
+    {
+      assetAdmission,
+      listError,
+      beforeRead,
+      afterRead,
+    }: {
+      readonly assetAdmission?: AssetLaneConfig['assetAdmission'];
+      readonly listError?: NodeJS.ErrnoException;
+      readonly beforeRead?: (path: string) => Promise<void>;
+      readonly afterRead?: (path: string) => void;
+    } = {},
+  ): { rig: Rig; listed: string[] } {
+    let folder = '';
+    const listed: string[] = [];
+    const staged = (absPath: string): string => relative(folder, absPath).split(sep).join('/');
+    const storedPath = (absPath: string): string =>
+      join(folder, storedAs.get(staged(absPath)) ?? staged(absPath));
+    const rig = createRig({
+      mode: 'upload-only',
+      ...(assetAdmission === undefined ? {} : { assetAdmission }),
+      fs: {
+        ...defaultAssetLaneFs,
+        async lstat(absPath) {
+          await beforeRead?.(staged(absPath));
+          const probe = await defaultAssetLaneFs.lstat(storedPath(absPath));
+          afterRead?.(staged(absPath));
+          return probe;
+        },
+        readRange: (absPath, ...range) =>
+          defaultAssetLaneFs.readRange(storedPath(absPath), ...range),
+        unlink: (absPath) => defaultAssetLaneFs.unlink(storedPath(absPath)),
+        async entries(absDir) {
+          listed.push(staged(absDir));
+          if (listError !== undefined) throw listError;
+          const prefix = staged(absDir) === '' ? '' : `${staged(absDir)}/`;
+          return [...storedAs.keys()]
+            .filter((path) => path.startsWith(prefix))
+            .map((path) => path.slice(prefix.length).split('/')[0] ?? '');
+        },
+      },
+    });
+    folder = rig.folder;
+    return { rig, listed };
+  }
+
+  test.each([
+    { probe: 'notes/photo.png', connection: 'online' },
+    { probe: 'notes/photo.png', connection: 'offline' },
+    { probe: 'unrelated.png', connection: 'online' },
+  ])(
+    'a drop arriving after an $connection read of missing $probe keeps its place',
+    async ({ probe, connection }) => {
+      useFakeClock();
+      const first = 'notes/photo.png';
+      const second = 'Notes/photo.png';
+      const staged = bytes(101, 110);
+      let submitted = false;
+      const { rig } = relocatedRig(new Map([[first, second]]), {
+        afterRead(path) {
+          if (submitted || path !== probe) return;
+          submitted = true;
+          rig.write(second, staged);
+          rig.cloud.pages.set(`page for ${first}`, [first]);
+          handOver(rig, first, second, staged);
+        },
+      });
+      mkdirSync(join(rig.folder, 'Notes'));
+      rig.lane.touch([rel(probe)]);
+      if (connection === 'offline') await rig.schedule(() => rig.lane.tick(null));
+      else await rig.tick();
+      expect(submitted).toBe(true);
+
+      rig.cloud.pages.set(`page for ${second}`, [second]);
+      handOver(rig, second, second, staged);
+      await rig.settle();
+      expect(createsOf(rig, 'photo.png')).toHaveLength(1);
+      expect(trail(rig)).toContain(`${first} created ${first}`);
+      expect([...rig.cloud.pages.values()]).toEqual([[first], [first]]);
+      expect(rig.custody.links(WS)).toEqual([]);
+    },
+  );
+
+  test.each([
+    { connection: 'online', alias: false, sameBytes: false, queued: false },
+    { connection: 'offline', alias: false, sameBytes: false, queued: false },
+    { connection: 'online', alias: true, sameBytes: false, queued: false },
+    { connection: 'offline', alias: true, sameBytes: false, queued: false },
+    { connection: 'online', alias: false, sameBytes: true, queued: false },
+    { connection: 'offline', alias: true, sameBytes: true, queued: false },
+    { connection: 'online', alias: true, sameBytes: false, queued: true },
+    { connection: 'offline', alias: false, sameBytes: false, queued: true },
+  ])(
+    'a replacement during an $connection absence check leaves the deleted drop alone (two spellings: $alias, same bytes: $sameBytes, queued: $queued)',
+    async ({ connection, alias, sameBytes, queued }) => {
+      useFakeClock();
+      const original = 'Notes/photo.png';
+      const first = alias ? 'notes/photo.png' : original;
+      const target = 'Notes/photo-1.png';
+      const replacement = bytes(103, 130);
+      const previous = sameBytes ? replacement : bytes(102, 100);
+      let resume = () => {};
+      const edited = bytes(104, 170);
+      let replaced = false;
+      const { rig } = relocatedRig(new Map([[first, original]]), {
+        afterRead(path) {
+          if (replaced || path !== original) return;
+          replaced = true;
+          rig.write(original, replacement);
+          submit(first, 'first page', replacement);
+          submit(original, 'second page', replacement);
+          rig.write(original, edited);
+          submit(original, 'after edit', edited);
+        },
+      });
+      function submit(path: string, documentPath: string, data: Uint8Array) {
+        rig.cloud.pages.set(documentPath, [path]);
+        const nudge = {
+          relPath: rel(path),
+          sha256: sha256Bytes(data),
+          hints: rig.hintsOf(original),
+        };
+        rig.custody.recordLink(WS, {
+          relPath: nudge.relPath,
+          documentPath,
+          createdMs: Date.now(),
+          sha256: nudge.sha256,
+          localHints: nudge.hints,
+        });
+        if (queued && documentPath === 'after edit')
+          resume = () => rig.lane.uploadNow(nudge, 'queued');
+        else rig.lane.uploadNow(nudge);
+      }
+      mkdirSync(join(rig.folder, 'Notes'));
+      rig.cloud.nameAs(original, target);
+      rig.cloud.nameAs(first, target);
+      rig.write(original, previous);
+      submit(original, 'old page', previous);
+      rmSync(join(rig.folder, original));
+      if (connection === 'offline') await rig.schedule(() => rig.lane.tick(null));
+      else await rig.tick();
+      expect(replaced).toBe(true);
+      resume();
+      await rig.settle();
+
+      expect(rig.cloud.pages.get('old page')).toEqual([original]);
+      expect(trail(rig)).toContain(`${first} created ${target}`);
+      for (const page of ['first page', 'second page', 'after edit'])
+        expect(rig.cloud.pages.get(page), page).toEqual([target]);
+      expect(createsOf(rig, 'photo.png')).toHaveLength(1);
+      expect(rig.cloud.pathsToSha()).toEqual({ [target]: sha256Bytes(edited) });
+      expect(rig.custody.links(WS)).toEqual([]);
+    },
+  );
+
+  test('a spelling used only by the deleted file cannot take over when another read sees the replacement', async () => {
+    useFakeClock();
+    const owner = 'Notes/photo.png';
+    const alias = 'notes/photo.png';
+    const old = bytes(102, 100);
+    const next = bytes(103, 130);
+    const target = 'Notes/photo-1.png';
+    const ready = Promise.withResolvers<void>();
+    let replaced = false;
+    const { rig } = relocatedRig(new Map([[alias, owner]]), {
+      beforeRead: (path) => (path === alias ? ready.promise : Promise.resolve()),
+      afterRead(path) {
+        if (replaced || path !== owner) return;
+        replaced = true;
+        rig.write(owner, next);
+        rig.cloud.pages.set(`page for ${owner}`, [owner]);
+        handOver(rig, owner, owner, next);
+        ready.resolve();
+      },
+    });
+    mkdirSync(join(rig.folder, 'Notes'));
+    rig.cloud.nameAs(owner, target);
+    rig.cloud.nameAs(alias, target);
+    rig.write(owner, old);
+    handOver(rig, owner, owner, old);
+    rig.cloud.pages.set(`page for ${alias}`, [alias]);
+    handOver(rig, alias, owner, old);
+    rmSync(join(rig.folder, owner));
+    await rig.tick();
+    expect(replaced).toBe(true);
+    await rig.settle();
+    expect(trail(rig)).toContain(`${owner} created ${target}`);
+    expect(rig.cloud.pages.get(`page for ${alias}`)).toEqual([alias]);
+    expect(rig.cloud.pages.get(`page for ${owner}`)).toEqual([target]);
+    expect(createsOf(rig, 'photo.png')).toHaveLength(1);
+    expect(rig.custody.links(WS)).toEqual([]);
+  });
+
+  test('a waiting file that moved to a case variant of its folder is checked for admission before the folder it left is listed', async () => {
+    useFakeClock();
+    const storedAs = new Map([['Notes/photo.png', 'first.bin']]);
+    let leftFolderIsOutside = false;
+    const { rig, listed } = relocatedRig(storedAs, {
+      assetAdmission: (path) =>
+        leftFolderIsOutside && path.startsWith('Notes/') ? PATH_EXCLUDED : PATH_ADMITTED,
+    });
+    await pauseUploads(rig);
+    rig.write('first.bin', bytes(101, 110));
+    rig.lane.touch([rel('Notes/photo.png')]);
+    await passesWhilePaused(rig);
+    expect(trail(rig)).toContain('Notes/photo.png leg-paused rate-limited');
+
+    storedAs.set('notes/photo.png', 'first.bin');
+    storedAs.set('Notes/photo.png', 'outside.bin');
+    leftFolderIsOutside = true;
+    listed.length = 0;
+    rig.lane.touch([rel('notes/photo.png')]);
+    await passesWhilePaused(rig);
+
+    expect(listed).toContain('notes');
+    expect(listed).not.toContain('Notes');
+    expect(trail(rig)).toContain('notes/photo.png leg-paused rate-limited');
+  });
+
+  test('a replacement at the path a waiting file left keeps its place when folders cannot be listed', async () => {
+    useFakeClock();
+    const storedAs = new Map([['Notes/photo.png', 'first.bin']]);
+    const { rig } = relocatedRig(storedAs, { listError: readError('EACCES') });
+    await pauseUploads(rig);
+    rig.write('first.bin', bytes(101, 110));
+    rig.lane.touch([rel('Notes/photo.png')]);
+    await passesWhilePaused(rig);
+    expect(trail(rig)).toContain('Notes/photo.png leg-paused rate-limited');
+
+    rig.write('second.bin', bytes(102, 120));
+    storedAs.set('notes/photo.png', 'first.bin');
+    storedAs.set('Notes/photo.png', 'second.bin');
+    rig.lane.touch([rel('notes/photo.png')]);
+    await passesWhilePaused(rig);
+
+    expect(trail(rig)).toContain('notes/photo.png leg-paused rate-limited');
+    expect(trail(rig)).not.toContain('Notes/photo.png gone');
+  });
+
+  test('handing over one of two separately listed names of one file leaves the other one pending', async () => {
+    useFakeClock();
+    const { rig } = relocatedRig(
+      new Map([
+        ['Taken.png', 'first.bin'],
+        ['taken.png', 'second.bin'],
+      ]),
+    );
+    await pauseUploads(rig);
+    const staged = bytes(101, 110);
+    rig.write('first.bin', staged);
+    linkSync(join(rig.folder, 'first.bin'), join(rig.folder, 'second.bin'));
+    rig.lane.uploadNow({
+      relPath: rel('Taken.png'),
+      sha256: sha256Bytes(staged),
+      hints: rig.hintsOf('first.bin'),
+    });
+    rig.lane.touch([rel('taken.png')]);
+    await passesWhilePaused(rig);
+
+    expect(trail(rig)).toContain('taken.png leg-paused rate-limited');
+    expect(trail(rig)).not.toContain('taken.png gone');
+  });
+
+  test('a failed listing retries two handoffs when the directory becomes readable without another file event', async () => {
+    useFakeClock();
+    let readable = false;
+    const rig = namingRig(
+      'case-insensitive',
+      'upload-only',
+      undefined,
+      (folder) => {
+        if (!readable && folder === '') throw readError('EIO');
+      },
+      { backoffMs: [100] },
+    );
+    const stored = 'Notes/photo.png';
+    mkdirSync(join(rig.folder, 'Notes'));
+    const staged = bytes(101, 110);
+    rig.write(stored, staged);
+    for (const path of ['notes/photo.png', stored]) {
+      rig.cloud.pages.set(`page for ${path}`, [path]);
+      handOver(rig, path, stored, staged);
+    }
+    await rig.tick();
+    await elapse(0);
+    await rig.drain();
+    expect(createsOf(rig, 'photo.png')).toEqual([]);
+    readable = true;
+    await elapse(200);
+    await rig.drain();
+    expect(createsOf(rig, 'photo.png')).toHaveLength(1);
+    await rig.settle();
+    expect([...rig.cloud.pages.values()]).toEqual([['notes/photo.png'], ['notes/photo.png']]);
+  });
+
+  test.each([true, false])(
+    'a failed listing keeps hard links separately removable after an edit (first has a page: %s)',
+    async (firstHasPage) => {
+      useFakeClock();
+      const upper = 'Notes/photo.png';
+      const lower = 'notes/photo.png';
+      const { rig } = relocatedRig(
+        new Map([
+          [upper, 'first.bin'],
+          [lower, 'second.bin'],
+        ]),
+        { listError: readError('EIO') },
+      );
+      await pauseUploads(rig);
+      const staged = bytes(101, 110);
+      rig.write('first.bin', staged);
+      linkSync(join(rig.folder, 'first.bin'), join(rig.folder, 'second.bin'));
+      if (firstHasPage) {
+        rig.cloud.pages.set(`page for ${upper}`, [upper]);
+        handOver(rig, upper, 'first.bin', staged);
+      } else {
+        rig.lane.uploadNow({
+          relPath: rel(upper),
+          sha256: sha256Bytes(staged),
+          hints: rig.hintsOf('first.bin'),
+        });
+      }
+      rig.cloud.pages.set(`page for ${lower}`, [lower]);
+      handOver(rig, lower, 'second.bin', staged);
+      rig.write('first.bin', bytes(103, 130));
+      await passesWhilePaused(rig);
+      expect(rig.lane.removeLinks(rel(upper), sha256Bytes(staged))).toBe(firstHasPage ? 1 : 0);
+      await rig.drain();
+      if (firstHasPage) expect(rig.cloud.pages.get(`page for ${upper}`)).toEqual([]);
+      expect(rig.cloud.pages.get(`page for ${lower}`)).toEqual([lower]);
+    },
+  );
+
+  test.each(['hard links', 'different files'])(
+    'separately listed %s keep the held page independent of the successful upload',
+    async (kind) => {
+      useFakeClock();
+      const upper = 'Notes/photo.png';
+      const lower = 'notes/photo.png';
+      const { rig } = relocatedRig(
+        new Map([
+          [upper, 'first.bin'],
+          [lower, 'second.bin'],
+        ]),
+      );
+      const staged = bytes(101, 110);
+      rig.write('first.bin', staged);
+      if (kind === 'hard links')
+        linkSync(join(rig.folder, 'first.bin'), join(rig.folder, 'second.bin'));
+      else rig.write('second.bin', bytes(102, 120));
+      for (const [path, file] of [
+        [upper, 'first.bin'],
+        [lower, 'second.bin'],
+      ] as const) {
+        rig.cloud.pages.set(`page for ${path}`, [path]);
+        handOver(rig, path, file, rig.read(file));
+      }
+      rig.cloud.refuse('photo.png', { kind: 'name-refused' });
+      await rig.settle();
+
+      const held = rig.custody.holds(WS).map((hold) => hold.relPath);
+      expect(held).toHaveLength(1);
+      expect(rig.cloud.listing()).toHaveLength(1);
+      expect(rig.custody.links(WS).map((link) => link.relPath)).toEqual(held);
+      expect(rig.cloud.pages.get(`page for ${held[0]}`)).toEqual(held);
+    },
+  );
+
+  test('checking a renamed folder lists the same folders however many staged files it holds', async () => {
+    const listingsFor = async (files: number): Promise<string[]> => {
+      useFakeClock();
+      const listed: string[] = [];
+      const rig = namingRig(
+        'case-insensitive',
+        'upload-only',
+        () => {},
+        (folder) => listed.push(folder),
+      );
+      mkdirSync(join(rig.folder, 'Notes'));
+      const names = Array.from({ length: files }, (_, index) => `photo-${index}.png`);
+      for (const [index, name] of names.entries()) rig.write(`Notes/${name}`, bytes(index, 110));
+      rig.lane.touch(names.map((name) => rel(`Notes/${name}`)));
+      await rig.tick();
+      renameSync(join(rig.folder, 'Notes'), join(rig.folder, 'notes'));
+      rig.lane.touch(names.flatMap((name) => [rel(`notes/${name}`), rel(`Notes/${name}`)]));
+      listed.length = 0;
+      await rig.tick();
+      expect(
+        trail(rig).filter((line) => line.startsWith('Notes/') && line.endsWith(' gone')),
+      ).toHaveLength(files);
+      return listed.sort();
+    };
+
+    expect(await listingsFor(12)).toEqual(await listingsFor(1));
+  });
+
+  test('an oversized staged file is held only under the new spelling after its folder is renamed', async () => {
+    useFakeClock();
+    const rig = namingRig('case-insensitive', 'upload-only', undefined, undefined, {
+      limits: { ...CLOUD_UPLOAD_LIMITS, maxSize: 100 },
+    });
+    mkdirSync(join(rig.folder, 'Notes'));
+    rig.write('Notes/photo.png', bytes(101, 110));
+    rig.lane.touch([rel('Notes/photo.png')]);
+    await rig.settle();
+    expect(rig.custody.holds(WS).map((hold) => hold.relPath)).toEqual(['Notes/photo.png']);
+
+    renameSync(join(rig.folder, 'Notes'), join(rig.folder, 'notes'));
+    rig.lane.touch([rel('notes/photo.png'), rel('Notes/photo.png')]);
+    await rig.settle();
+
+    expect(rig.custody.holds(WS).map((hold) => hold.relPath)).toEqual(['notes/photo.png']);
+    expect(trail(rig)).toContain('Notes/photo.png gone');
+  });
+
+  test('a failed read retried while uploads are paused does not upload its old spelling beside the waiting new one', async () => {
+    useFakeClock();
+    let failedReads = 0;
+    const rig = namingRig('case-insensitive', 'upload-only', (name) => {
+      if (name !== 'Notes/photo.png' || failedReads > 0) return;
+      failedReads += 1;
+      throw readError('EIO');
+    });
+    await pauseUploads(rig);
+    mkdirSync(join(rig.folder, 'Notes'));
+    rig.write('Notes/photo.png', bytes(101, 110));
+    rig.lane.observeWalk([rel('Notes/photo.png'), rel('other.png')]);
+    await rig.tick();
+    expect(failedReads).toBe(1);
+    renameSync(join(rig.folder, 'Notes'), join(rig.folder, 'notes'));
+    rig.lane.observeWalk([rel('notes/photo.png'), rel('other.png')]);
+    for (let round = 0; round < 4; round++) {
+      await elapse(STABILITY_MS);
+      await rig.tick();
+      await rig.drain();
+    }
+    expect(trail(rig)).toContain('notes/photo.png leg-paused rate-limited');
+    expect(rig.cloud.calls).not.toContain('create photo.png');
+
+    seedConflict(rig, 'Notes/photo.png');
+    for (let round = 0; round < 4; round++) {
+      await elapse(STABILITY_MS);
+      await rig.tick();
+      await rig.drain();
+    }
+    expect(rig.cloud.calls).not.toContain('create photo.png');
+    await elapse(60_000);
+    await rig.settle();
+
+    expect(createsOf(rig, 'photo.png')).toHaveLength(1);
+    expect(heldNames(rig)).toEqual(['notes/photo.png name-refused']);
+  });
+
+  test('a failed read is retried beside a case variant that is a different file, even while folders cannot be listed', async () => {
+    useFakeClock();
+    const storedAs = new Map([
+      ['Taken.png', 'first.bin'],
+      ['taken.png', 'second.bin'],
+    ]);
+    const storedPath = (absPath: string): string =>
+      join(dirname(absPath), storedAs.get(basename(absPath)) ?? basename(absPath));
+    let reads = 0;
+    const rig = createRig({
+      mode: 'upload-only',
+      fs: {
+        ...defaultAssetLaneFs,
+        async lstat(absPath) {
+          const name = basename(absPath);
+          if (name === 'Taken.png' && ++reads === 1) throw readError('EIO');
+          return defaultAssetLaneFs.lstat(storedPath(absPath));
+        },
+        async readRange(absPath, ...range) {
+          return defaultAssetLaneFs.readRange(storedPath(absPath), ...range);
+        },
+        async entries() {
+          throw readError('EACCES');
+        },
+      },
+    });
+    rig.write('first.bin', bytes(101, 110));
+    rig.write('second.bin', bytes(102, 120));
+    rig.lane.observeWalk([rel('Taken.png')]);
+    await rig.tick();
+    expect(reads).toBe(1);
+    rig.lane.touch([rel('taken.png')]);
+    rig.cloud.seed('Taken.png', bytes(100, 100));
+
+    await rig.tick();
+    await elapse(STABILITY_MS);
+    await rig.tick();
+    await rig.drain();
+
+    expect(rig.cloud.calls.filter((call) => call.startsWith('create ')).sort()).toEqual([
+      'create Taken.png',
+      'create taken.png',
+    ]);
+  });
+
+  test('a failed read of a file reported under another spelling of its folder is still retried', async () => {
+    useFakeClock();
+    let reads = 0;
+    const rig = namingRig('case-insensitive', 'upload-only', (name) => {
+      if (name === 'notes/photo.png' && ++reads === 1) throw readError('EIO');
+    });
+    mkdirSync(join(rig.folder, 'Notes'));
+    rig.write('Notes/photo.png', bytes(101, 110));
+    rig.lane.touch([rel('notes/photo.png')]);
+    await rig.tick();
+    expect(reads).toBe(1);
+    rig.cloud.seed('notes/photo.png', bytes(100, 100));
+
+    await rig.tick();
+
+    expect(trail(rig)).toEqual(['notes/photo.png settling']);
+  });
+
+  test.each([
+    { contents: 'a file of the same name', names: ['Taken.png'] },
+    { contents: 'no such file', names: [] },
+  ])(
+    'a failed read is checked for admission again without listing its folder once that folder is a link to one outside with $contents',
+    async ({ names }) => {
+      useFakeClock();
+      const { fs, reads } = failingReads((name, n) =>
+        name === 'Taken.png' && n === 1 ? readError('EIO') : null,
+      );
+      const listed: string[] = [];
+      const admissions: string[] = [];
+      let scope: ReturnType<typeof createFolderScope>;
+      const rig = createRig({
+        mode: 'upload-only',
+        assetAdmission: (path) => {
+          admissions.push(path);
+          return scope.assetAdmission(path);
+        },
+        fs: {
+          ...fs,
+          async entries(absDir) {
+            listed.push(absDir);
+            return defaultAssetLaneFs.entries(absDir);
+          },
+        },
+      });
+      scope = createFolderScope(rig.folder);
+      const outside = mkdtempSync(join(tmpdir(), 'ok-asset-lane-outside-'));
+      onTestFinished(() => rmSync(outside, { recursive: true, force: true }));
+      for (const name of names) writeFileSync(join(outside, name), bytes(102, 120));
+      const notes = join(rig.folder, 'Notes');
+      rig.cloud.seed('Notes/Taken.png', bytes(100, 100));
+      mkdirSync(notes);
+      rig.write('Notes/Taken.png', bytes(101, 110));
+      await rig.start();
+      expect(reads.filter((name) => name === 'Taken.png')).toHaveLength(1);
+
+      rmSync(notes, { recursive: true });
+      symlinkSync(outside, notes);
+      listed.length = 0;
+      admissions.length = 0;
+      await rig.tick();
+
+      expect(admissions).toContain('Notes/Taken.png');
+      expect(listed).not.toContain(notes);
+      expect(trail(rig)).toEqual([]);
+    },
+  );
+
+  test('a drop waiting for a connection is reported gone when it is deleted after its first online read fails', async () => {
+    useFakeClock();
+    let online = false;
+    let failedOnlineReads = 0;
+    const { fs } = failingReads((name) => {
+      if (!online || name !== 'Taken.png' || failedOnlineReads > 0) return null;
+      failedOnlineReads += 1;
+      return readError('EIO');
+    });
+    const rig = createRig({ mode: 'upload-only', fs });
+    rig.cloud.seed('Taken.png', bytes(100, 100));
+    rig.write('Taken.png', bytes(101, 110));
+    rig.lane.touch([rel('Taken.png')]);
+    await rig.schedule(() => rig.lane.tick(null));
+    expect(trail(rig)).toEqual(['Taken.png waiting-for-connection']);
+    online = true;
+    await rig.tick();
+    expect(failedOnlineReads).toBe(1);
+    rmSync(join(rig.folder, 'Taken.png'));
+
+    await rig.tick();
+
+    expect(trail(rig)).toEqual(['Taken.png waiting-for-connection', 'Taken.png gone']);
+  });
+
+  test('an ignored file whose reads keep failing leaves the retry list until it is eligible again', async () => {
+    useFakeClock();
+    let admission: PathAdmission = PATH_ADMITTED;
+    const { fs, reads } = failingReads((name) => (name === 'Taken.png' ? readError('EIO') : null));
+    const rig = createRig({ mode: 'upload-only', fs, assetAdmission: () => admission });
+    rig.cloud.seed('Taken.png', bytes(100, 100));
+    rig.write('Taken.png', bytes(101, 110));
+    await rig.start();
+    expect(reads).toHaveLength(1);
+
+    admission = PATH_EXCLUDED;
+    await rig.tick();
+    const readsOnceIgnored = reads.length;
+    await rig.tick();
+    await rig.tick();
+    expect(reads).toHaveLength(readsOnceIgnored);
+
+    admission = PATH_ADMITTED;
+    await rig.start();
+    await rig.tick();
+    expect(reads).toHaveLength(readsOnceIgnored + 2);
+  });
+
+  test('an upload-only file that keeps failing to read with no Cloud match is not retried, held or reported', async () => {
+    useFakeClock();
+    const warnings: string[] = [];
+    const { fs, reads } = failingReads((name) => (name === 'Taken.png' ? readError('EIO') : null));
+    const rig = createRig({
+      mode: 'upload-only',
+      fs,
+      logger: { ...SILENT, warn: (_obj, msg) => warnings.push(msg ?? '') },
+    });
+    rig.write('Taken.png', bytes(101, 110));
+    await rig.start();
+    for (let i = 0; i < 3; i++) await rig.tick();
+
+    expect(reads.filter((name) => name === 'Taken.png')).toHaveLength(1);
+    expect(warnings).toEqual(['an asset path could not be observed']);
+    expect(rig.custody.holds(WS)).toEqual([]);
+    expect(trail(rig)).toEqual([]);
+  });
+
+  test('an upload-only file that becomes a symlink after a failed read is never reported as settling', async () => {
+    useFakeClock();
+    const { fs, reads } = failingReads((name, n) =>
+      name === 'Taken.png' && n === 1 ? readError('EIO') : null,
+    );
+    const rig = createRig({ mode: 'upload-only', fs });
+    rig.cloud.seed('Taken.png', bytes(100, 100));
+    rig.write('Taken.png', bytes(101, 110));
+    await rig.start();
+    rmSync(join(rig.folder, 'Taken.png'));
+    symlinkSync(join(rig.folder, 'elsewhere.png'), join(rig.folder, 'Taken.png'));
+
+    await rig.tick();
+    await rig.tick();
+
+    expect(reads.filter((name) => name === 'Taken.png')).toHaveLength(2);
+    expect(trail(rig)).toEqual([]);
+  });
+
+  test('a failed read of a staged case variant never probes the Cloud spelling', async () => {
+    useFakeClock();
+    const reads: string[] = [];
+    const rig = namingRig('case-insensitive', 'upload-only', (name) => {
+      reads.push(name);
+      if (name === 'taken.png' && reads.filter((read) => read === name).length === 1) {
+        throw readError('EIO');
+      }
+    });
+    rig.cloud.seed('Taken.png', bytes(100, 100));
+    rig.write('taken.png', bytes(101, 110));
+    await rig.start();
+    await rig.tick();
+
+    expect(reads.filter((name) => name === 'taken.png')).toHaveLength(1);
+    expect(reads).not.toContain('Taken.png');
+    expect(trail(rig).filter((line) => line.startsWith('Taken.png '))).toEqual([]);
+  });
+
+  test('an upload-only drop reports only the staged spelling on a case-insensitive disk', async () => {
+    useFakeClock();
+    const rig = namingRig('case-insensitive', 'upload-only');
+    rig.cloud.seed('Taken.png', bytes(100, 100));
+    rig.write('taken.png', bytes(101, 110));
+
+    await rig.start();
+
+    expect(trail(rig)).toEqual(['taken.png settling']);
+  });
+
+  test('an upload-only drop reports only its staged spelling when a settled upload moves in Cloud to a case variant of it', async () => {
+    useFakeClock();
+    const rig = namingRig('case-insensitive', 'upload-only');
+    const uploaded = rig.seedSettled('Taken.png', bytes(100, 100));
+    rig.cloud.renameRecord(uploaded.assetId, 'New.png');
+    rig.write('new.png', bytes(101, 110));
+
+    await rig.start();
+
+    expect(trail(rig)).toEqual(['new.png settling']);
+  });
 
   test.each(Object.keys(SAME_NAME) as (keyof typeof SAME_NAME)[])(
     'an undone case-only rename stays cleared across later offline passes (%s)',

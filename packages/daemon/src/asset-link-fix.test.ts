@@ -396,6 +396,61 @@ test.each(['fix', 'remove'] as const)(
   },
 );
 
+test('a new drop recorded again on the same page with identical bytes survives retirement of the old file', () => {
+  const rig = createRig();
+  const drop = (ino: string) =>
+    rig.custody.recordLink(WS, {
+      relPath: PATH,
+      documentPath: 'page',
+      sha256: SHA,
+      createdMs: 1,
+      localHints: { ino, size: 3, mtimeMs: 2 },
+    });
+  const old = drop('7');
+  const current = drop('8');
+  rig.fixer.replaced([old], false);
+  expect(rig.custody.linkAt(WS, FOLD, 'page')).toEqual(current);
+});
+
+test.each(['uploading', 'planned'] as const)(
+  'a deleted file that was %s keeps its own pending repair but cannot follow the replacement',
+  (phase) => {
+    const rig = createRig();
+    const old = rig.custody.recordLink(WS, {
+      relPath: PATH,
+      documentPath: 'earlier',
+      sha256: SHA,
+      createdMs: 1,
+      localHints: { ino: '7', size: 3, mtimeMs: 1 },
+    });
+    const replacement = rig.custody.recordLink(WS, {
+      relPath: PATH,
+      documentPath: 'later',
+      sha256: SHA,
+      createdMs: 2,
+      localHints: { ino: '8', size: 3, mtimeMs: 2 },
+    });
+    const plan =
+      phase === 'planned' ? { to: 'earlier.png' as RelPath, trigger: 'naming' as const } : null;
+    if (plan !== null) rig.custody.planLinkFix(WS, FOLD, 'earlier', plan);
+    rig.fixer.replaced([old], phase === 'uploading');
+    expect(rig.custody.linkAt(WS, FOLD, 'earlier')).toEqual({
+      ...old,
+      localHints: null,
+      fix: plan,
+    });
+    expect(rig.custody.linkAt(WS, FOLD, 'later')).toEqual(replacement);
+    rig.fixer.discarded(FOLD);
+    const target = 'replacement.png' as RelPath;
+    rig.fixer.settled([FOLD], target, {
+      fold: FOLD,
+      sha256: sha256Bytes(new Uint8Array([1, 2, 3, 4])),
+    });
+    expect(rig.custody.linkAt(WS, FOLD, 'earlier')).toBeNull();
+    expect(rig.custody.linkAt(WS, FOLD, 'later')?.fix?.to).toBe(target);
+  },
+);
+
 test.each([false, true])(
   'a different file settling at the old name preserves an already planned link fix and retires only an idle stale link (lineage %s)',
   (lineage) => {

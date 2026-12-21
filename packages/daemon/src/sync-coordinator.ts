@@ -3347,7 +3347,11 @@ export class SyncCoordinator {
   #recordDropLink(handoff: UploadNowHandoff, nudge: UploadNudge): void {
     if (handoff.pagePath === null) return;
     const settled = this.#custody.assets.byFold(this.#workspaceId, pathFold(nudge.relPath));
-    if (sameStatHints(settled?.hints ?? null, nudge.hints)) return;
+    if (
+      sameStatHints(settled?.hints ?? null, nudge.hints) &&
+      (this.#config.mode !== 'upload-only' || settled?.cloudPath === undefined)
+    )
+      return;
     this.#custody.assets.recordLink(this.#workspaceId, {
       relPath: nudge.relPath,
       documentPath: handoff.pagePath,

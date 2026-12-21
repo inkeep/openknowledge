@@ -825,6 +825,13 @@ export class AssetCustody {
     ).run(hints.ino, hints.size, hints.mtimeMs, workspaceId, localFold);
   }
 
+  detachLink(workspaceId: string, fold: PathFold, documentPath: string): void {
+    this.#prep(
+      `UPDATE asset_link SET local_inode = NULL, local_size = NULL, local_file_modified_at = NULL
+       WHERE ${RESOLVED_LINKS} AND rel_path_fold = ? AND doc_name = ?`,
+    ).run(workspaceId, fold, documentPath);
+  }
+
   forgetLinkHints(workspaceId: string, localFold: PathFold, unless?: StatHints): void {
     if (unless === undefined) {
       this.#prep(

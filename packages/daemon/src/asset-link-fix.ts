@@ -257,7 +257,7 @@ export class AssetLinkFixer {
   ): AssetLink[] {
     const owned = this.#linksAssignableToBytes(links, bytes);
     for (const link of owned) {
-      if (cloudEquivalent(link.relPath, to)) {
+      if (this.#opensSameAsset(link.relPath, to)) {
         if (link.fix !== null)
           this.#custody.planLinkFix(this.#ws, link.relPathFold, link.documentPath, null);
         continue;
@@ -279,7 +279,7 @@ export class AssetLinkFixer {
         bytes,
       )) {
         if (link.removing) continue;
-        if (link.fix === null && cloudEquivalent(link.relPath, finalPath)) {
+        if (link.fix === null && this.#opensSameAsset(link.relPath, finalPath)) {
           this.#custody.dropLink(this.#ws, link.relPathFold, link.documentPath);
           this.#retries.delete(linkKey(link));
         } else {
@@ -329,6 +329,25 @@ export class AssetLinkFixer {
         { event: 'asset.link-record.excluded' },
         'A link record whose dropped path is excluded was forgotten',
       );
+    }
+  }
+
+  replaced(previous: readonly AssetLink[], uploading: boolean): void {
+    for (const link of previous) {
+      const current = this.#custody.linkAt(this.#ws, link.relPathFold, link.documentPath);
+      if (
+        current === null ||
+        current.removing ||
+        !sameLinkOwnership(link, current) ||
+        !sameStatHints(link.localHints, current.localHints)
+      )
+        continue;
+      if (uploading || current.fix !== null) {
+        this.#custody.detachLink(this.#ws, current.relPathFold, current.documentPath);
+        continue;
+      }
+      this.#custody.dropLink(this.#ws, current.relPathFold, current.documentPath);
+      this.#retries.delete(linkKey(current));
     }
   }
 
@@ -426,7 +445,11 @@ export class AssetLinkFixer {
     }
     for (const pending of this.#custody.pendingLinkFixes(this.#ws)) {
       const { fix } = pending;
-      if (fix === null || this.#leases.has(leaseKey(pending.localFold, pending.documentPath)))
+      if (
+        fix === null ||
+        this.#leases.has(leaseKey(pending.localFold, pending.documentPath)) ||
+        this.#leases.has(leaseKey(pending.relPathFold, pending.documentPath))
+      )
         continue;
       if (!due(pending)) continue;
       const link: PendingLink = { ...pending, fix };
@@ -461,6 +484,14 @@ export class AssetLinkFixer {
     this.#timer = null;
     this.#abort.abort(new Error('asset link fixer stopped'));
     await Promise.allSettled(this.#running);
+  }
+
+  #opensSameAsset(linked: RelPath, stored: RelPath): boolean {
+    if (!cloudEquivalent(linked, stored)) return false;
+    return (
+      this.#mode === 'two-way' ||
+      pathFold(splitRelPath(linked).folder) === pathFold(splitRelPath(stored).folder)
+    );
   }
 
   #linksAssignableToBytes(links: readonly AssetLink[], bytes: DropBytes): AssetLink[] {

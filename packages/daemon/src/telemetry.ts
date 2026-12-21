@@ -67,7 +67,7 @@ export type AssetEventCounter = (typeof ASSET_EVENT_COUNTERS)[number];
 
 export type RenameDirection = 'local' | 'remote';
 
-export type UploadNudgeOutcome = 'create-sent' | 'already-synced' | 'changed';
+export type UploadNudgeOutcome = 'create-sent' | 'already-synced' | 'changed' | 'coalesced';
 
 export type LinkFixOutcome =
   | 'rewritten'
