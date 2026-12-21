@@ -1264,6 +1264,87 @@ test('a table drag released over a chart does not follow the pointer afterwards'
   expect(await selected.allTextContents()).toEqual(atRelease);
 });
 
+test('a table drag past the right edge of a wide table scrolls it until it selects the last column', async ({
+  page,
+  api,
+  workerServer,
+}) => {
+  const rows = await openTableDoc(
+    { page, api, workerServer },
+    'table-drag-scroll-right',
+    TALL_WIDE_TABLE_MARKDOWN,
+  );
+  const cells = rows.nth(1).locator('td');
+  const lastCell = cells.nth(15);
+  const wrapper = await boxOf(page.locator('.ProseMirror .tableWrapper').first());
+  await expect(lastCell).not.toBeInViewport();
+
+  await dragCellsOutside(
+    page,
+    { first: cells.first(), second: cells.nth(1), last: lastCell },
+    { x: wrapper.x + wrapper.width + 12 },
+  );
+
+  const selected = page.locator('.ProseMirror .selectedCell');
+  await expect(selected).toHaveCount(16);
+  await expect(selected.first()).toHaveText('R1 C1');
+  await expect(selected.last()).toHaveText('R1 C16');
+  await expect(lastCell).toBeInViewport();
+});
+
+test('a table drag past the left edge of a wide table scrolls back until it selects the first column', async ({
+  page,
+  api,
+  workerServer,
+}) => {
+  const rows = await openTableDoc(
+    { page, api, workerServer },
+    'table-drag-scroll-left',
+    TALL_WIDE_TABLE_MARKDOWN,
+  );
+  const cells = rows.nth(1).locator('td');
+  const wrapper = page.locator('.ProseMirror .tableWrapper').first();
+  await wrapper.evaluate((element) => {
+    element.scrollLeft = element.scrollWidth;
+  });
+  await expect(cells.nth(15)).toBeInViewport();
+
+  await dragCellsOutside(
+    page,
+    { first: cells.nth(15), second: cells.nth(14), last: cells.first() },
+    { x: (await boxOf(wrapper)).x - 12 },
+  );
+
+  await expect(page.locator('.ProseMirror .selectedCell')).toHaveCount(16);
+  const firstColumn = await boxOf(cells.first());
+  const secondColumn = await boxOf(cells.nth(1));
+  expect(secondColumn.x).toBeGreaterThanOrEqual(firstColumn.x + firstColumn.width - 2);
+});
+
+test('a table drag beside a wide table selects the frozen header at its height', async ({
+  page,
+  api,
+  workerServer,
+}) => {
+  const rows = await openTableDoc(
+    { page, api, workerServer },
+    'table-drag-beside-header',
+    TALL_WIDE_TABLE_MARKDOWN,
+  );
+  await scrollToFrozen(page, await scrollTopPlacingRow(page, 12, 200));
+  const cells = rows.nth(12).locator('td');
+  const header = rows.first().locator('th');
+  const wrapper = await boxOf(page.locator('.ProseMirror .tableWrapper').first());
+
+  await dragCellsOutside(
+    page,
+    { first: cells.first(), second: cells.nth(1), last: header.nth(15) },
+    { x: wrapper.x + wrapper.width + 12, y: (await centerOf(header.first())).y },
+  );
+
+  await expect(header.and(page.locator('.selectedCell'))).toHaveCount(16);
+});
+
 test('a selected row scrolled beneath the frozen header does not tint it', async ({
   page,
   api,

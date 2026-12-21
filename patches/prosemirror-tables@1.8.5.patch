@@ -1,5 +1,5 @@
 diff --git a/dist/index.cjs b/dist/index.cjs
-index 6c65eb7d57e207a8cd1f2a2ae3bb99507c405cef..12013337a6bbf06f8ef4b5363eb3f089e8980387 100644
+index 6c65eb7d57e207a8cd1f2a2ae3bb99507c405cef..640a2f838cce232d8ab809059694403e9d84ae31 100644
 --- a/dist/index.cjs
 +++ b/dist/index.cjs
 @@ -69,10 +69,13 @@ var TableMap = class {
@@ -100,7 +100,7 @@ index 6c65eb7d57e207a8cd1f2a2ae3bb99507c405cef..12013337a6bbf06f8ef4b5363eb3f089
  			if (!$anchor$1) return stop();
  		}
  		if ($anchor$1) setCellSelection($anchor$1, event);
-@@ -2264,6 +2272,53 @@ function domInCell(view, dom) {
+@@ -2264,6 +2272,58 @@ function domInCell(view, dom) {
  	for (; dom && dom != view.dom; dom = dom.parentNode) if (dom.nodeName == "TD" || dom.nodeName == "TH") return dom;
  	return null;
  }
@@ -128,7 +128,9 @@ index 6c65eb7d57e207a8cd1f2a2ae3bb99507c405cef..12013337a6bbf06f8ef4b5363eb3f089
 +	const { clientX, clientY } = event;
 +	const scroller = verticalScroller(table);
 +	const { top, bottom } = scroller.getBoundingClientRect();
-+	const { left, right } = table.parentElement.getBoundingClientRect();
++	const wrapper = table.parentElement;
++	const { left, right } = wrapper.getBoundingClientRect();
++	wrapper.scrollLeft += clientX - clamp(clientX, left, right);
 +	scrollWithinTable(scroller, table, clientY - clamp(clientY, top, bottom));
 +	const box = table.getBoundingClientRect();
 +	const header = table.rows[0];
@@ -139,7 +141,10 @@ index 6c65eb7d57e207a8cd1f2a2ae3bb99507c405cef..12013337a6bbf06f8ef4b5363eb3f089
 +	const rowIndex = overHeader ? 0 : Array.from(table.rows).findIndex((row) => y <= row.getBoundingClientRect().bottom);
 +	const cells = cellsInRow(view, $anchor, rowIndex);
 +	if (!cells.length) return null;
-+	const x = clamp(clamp(clientX, left + 1, right - 1), box.left + 1, box.right - 1);
++	const first = cells[0].box;
++	const columnPinned = box.left < left - 1 && Math.abs(first.left - left) < 1;
++	const bodyLeft = columnPinned ? first.right : left;
++	const x = clamp(clientX < left ? bodyLeft + 1 : clamp(clientX, left + 1, right - 1), box.left + 1, box.right - 1);
 +	const cell = cells.find((cell) => x >= cell.box.left && x <= cell.box.right) || cells[cells.length - 1];
 +	return view.state.doc.resolve(cell.pos);
 +}
@@ -155,7 +160,7 @@ index 6c65eb7d57e207a8cd1f2a2ae3bb99507c405cef..12013337a6bbf06f8ef4b5363eb3f089
  	const mousePos = view.posAtCoords({
  		left: event.clientX,
 diff --git a/dist/index.js b/dist/index.js
-index 5b4ac25594ba5722409332b1e5c812f108c9bf11..c877c67e4a0bab4580b4138e5122d25102cc0554 100644
+index 5b4ac25594ba5722409332b1e5c812f108c9bf11..8deb92c52f483390807f3ea1a4c1b7e06697c98e 100644
 --- a/dist/index.js
 +++ b/dist/index.js
 @@ -69,10 +69,13 @@ var TableMap = class {
@@ -256,7 +261,7 @@ index 5b4ac25594ba5722409332b1e5c812f108c9bf11..c877c67e4a0bab4580b4138e5122d251
  			if (!$anchor$1) return stop();
  		}
  		if ($anchor$1) setCellSelection($anchor$1, event);
-@@ -2264,6 +2272,53 @@ function domInCell(view, dom) {
+@@ -2264,6 +2272,58 @@ function domInCell(view, dom) {
  	for (; dom && dom != view.dom; dom = dom.parentNode) if (dom.nodeName == "TD" || dom.nodeName == "TH") return dom;
  	return null;
  }
@@ -284,7 +289,9 @@ index 5b4ac25594ba5722409332b1e5c812f108c9bf11..c877c67e4a0bab4580b4138e5122d251
 +	const { clientX, clientY } = event;
 +	const scroller = verticalScroller(table);
 +	const { top, bottom } = scroller.getBoundingClientRect();
-+	const { left, right } = table.parentElement.getBoundingClientRect();
++	const wrapper = table.parentElement;
++	const { left, right } = wrapper.getBoundingClientRect();
++	wrapper.scrollLeft += clientX - clamp(clientX, left, right);
 +	scrollWithinTable(scroller, table, clientY - clamp(clientY, top, bottom));
 +	const box = table.getBoundingClientRect();
 +	const header = table.rows[0];
@@ -295,7 +302,10 @@ index 5b4ac25594ba5722409332b1e5c812f108c9bf11..c877c67e4a0bab4580b4138e5122d251
 +	const rowIndex = overHeader ? 0 : Array.from(table.rows).findIndex((row) => y <= row.getBoundingClientRect().bottom);
 +	const cells = cellsInRow(view, $anchor, rowIndex);
 +	if (!cells.length) return null;
-+	const x = clamp(clamp(clientX, left + 1, right - 1), box.left + 1, box.right - 1);
++	const first = cells[0].box;
++	const columnPinned = box.left < left - 1 && Math.abs(first.left - left) < 1;
++	const bodyLeft = columnPinned ? first.right : left;
++	const x = clamp(clientX < left ? bodyLeft + 1 : clamp(clientX, left + 1, right - 1), box.left + 1, box.right - 1);
 +	const cell = cells.find((cell) => x >= cell.box.left && x <= cell.box.right) || cells[cells.length - 1];
 +	return view.state.doc.resolve(cell.pos);
 +}
