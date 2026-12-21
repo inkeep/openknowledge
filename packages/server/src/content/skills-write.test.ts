@@ -35,6 +35,51 @@ afterEach(() => {
 
 const fm = (name: string, description = 'Use when testing.') => ({ name, description });
 
+test.each([
+  {
+    operation: 'manifest overwrite',
+    target: 'SKILL.md',
+    write: () =>
+      applySkillWrite({ boundary: root, skillsRoot, name: 's', body: 'new', frontmatter: fm('s') }),
+  },
+  {
+    operation: 'directory name rewrite',
+    target: 'SKILL.md',
+    write: () => applySkillDirNameSync({ skillDir: join(skillsRoot, 's'), toName: 'new' }),
+  },
+  {
+    operation: 'bundle file write',
+    target: 'guide.md',
+    write: () =>
+      applySkillBundleFileWrite({
+        boundary: root,
+        skillsRoot,
+        name: 's',
+        relPath: 'guide.md',
+        content: 'new',
+      }),
+  },
+])('$operation removes only the atomic temp for its target', ({ target, write }) => {
+  const dir = join(skillsRoot, 's');
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'SKILL.md'), '---\nname: s\ndescription: Original\n---\nOld');
+  const uuid = '3da777ee-1fa2-4054-937a-089ae5a334df';
+  const temp = `${target}.tmp.${uuid}`;
+  const keep = [
+    `${target}.tmp.backup`,
+    `${target}.tmp.keep`,
+    `${target}.tmp.123`,
+    `${target}.tmp.backup.tmp.${uuid}`,
+  ];
+  for (const name of [temp, ...keep]) writeFileSync(join(dir, name), name);
+
+  expect(write().ok).toBe(true);
+  expect(readFileSync(join(dir, target), 'utf8')).toContain('new');
+  expect(existsSync(join(dir, temp))).toBe(false);
+  expect(readdirSync(dir)).toEqual(expect.arrayContaining(keep));
+  for (const name of keep) expect(readFileSync(join(dir, name), 'utf8')).toBe(name);
+});
+
 describe('applySkillWrite', () => {
   test('creates SKILL.md with composed name+description frontmatter', () => {
     const result = applySkillWrite({

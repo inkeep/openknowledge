@@ -474,6 +474,7 @@ export default defineConfig({
     'ok/microcopy-length': 'error',
     'ok/no-adjacent-primary-buttons': 'error',
     'ok/no-app-core-barrel-import': 'error',
+    'ok/no-atomic-temp-prefix': 'error',
     'ok/no-bare-text-beside-conditional': 'error',
     'ok/no-blocking-error-box': 'error',
     'ok/no-config-dir-literal': 'error',

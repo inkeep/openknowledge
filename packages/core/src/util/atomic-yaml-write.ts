@@ -8,7 +8,7 @@ import {
 } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { ATOMIC_TEMP_PATH_RE, atomicTempPath } from './atomic-temp-path.ts';
+import { atomicTempPath, isAtomicTempOf } from './atomic-temp-path.ts';
 
 const STALE_TMP_AGE_MS = 30_000;
 const WINDOWS_RENAME_ATTEMPTS = 8;
@@ -40,10 +40,6 @@ export interface AtomicWriteOptions {
 export interface AtomicWriteSyncOptions {
   flush?: boolean;
   mode?: number;
-}
-
-function isAtomicTempOf(name: string, target: string): boolean {
-  return name.startsWith(target) && name.search(ATOMIC_TEMP_PATH_RE) === target.length;
 }
 
 // STOP: removes <target>.tmp.<uuid> siblings older than 30 s, safe only for temps that live one write-then-rename; a temp that can outlive 30 s needs its own record, not this sweep.

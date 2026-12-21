@@ -1,5 +1,4 @@
 import type { RuleTester } from 'oxlint/plugins-dev';
-// @ts-expect-error untyped ESM lint-plugin module
 import { docsUrl } from '../docs.mjs';
 // @ts-expect-error untyped ESM lint-plugin module
 import { elementName, isClassNameAttribute } from '../jsx.mjs';

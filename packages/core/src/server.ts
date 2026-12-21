@@ -500,6 +500,7 @@ export {
   ATOMIC_TEMP_PATH_RE,
   atomicTempPath,
   isAssetPublishTemp,
+  isAtomicTempOf,
 } from './util/atomic-temp-path.ts';
 export {
   type AtomicWriteFsAdapter,

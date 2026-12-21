@@ -14,6 +14,10 @@ export const ATOMIC_TEMP_PATH_RE = new RegExp(
   `${escapeRegExp(ATOMIC_TEMP_INFIX)}${UUID_HEX_PATTERN}$`,
 );
 
+export function isAtomicTempOf(name: string, target: string): boolean {
+  return name.startsWith(target) && name.search(ATOMIC_TEMP_PATH_RE) === target.length;
+}
+
 export const ASSET_PUBLISH_TEMP_STEM = '.ok-upload';
 
 const ASSET_PUBLISH_TEMP_RE = new RegExp(

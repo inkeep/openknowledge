@@ -5,6 +5,7 @@ import { microcopyEllipsis } from './rules/microcopy-ellipsis.mjs';
 import { microcopyLength } from './rules/microcopy-length.mjs';
 import { noAdjacentPrimaryButtons } from './rules/no-adjacent-primary-buttons.mjs';
 import { noAppCoreBarrelImport } from './rules/no-app-core-barrel-import.mjs';
+import { noAtomicTempPrefix } from './rules/no-atomic-temp-prefix.ts';
 import { noBareTextBesideConditional } from './rules/no-bare-text-beside-conditional.mjs';
 import { noBlockingErrorBox } from './rules/no-blocking-error-box.mjs';
 import { noConfigDirLiteral } from './rules/no-config-dir-literal.mjs';
@@ -61,6 +62,7 @@ const declared = {
   'microcopy-length': microcopyLength,
   'no-adjacent-primary-buttons': noAdjacentPrimaryButtons,
   'no-app-core-barrel-import': noAppCoreBarrelImport,
+  'no-atomic-temp-prefix': noAtomicTempPrefix,
   'no-bare-text-beside-conditional': noBareTextBesideConditional,
   'no-blocking-error-box': noBlockingErrorBox,
   'no-config-dir-literal': noConfigDirLiteral,

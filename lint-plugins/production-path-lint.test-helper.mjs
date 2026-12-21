@@ -14,7 +14,6 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { copyLintInputs } from './lint-inputs.mjs';
 
-
 const OK_ROOT = fileURLToPath(new URL('..', import.meta.url));
 const MONOREPO_ROOT = join(OK_ROOT, '..', '..');
 const OK_PREFIX = join('public', 'openknowledge');
@@ -80,6 +79,7 @@ export function lintAtProductionPaths(
             line: span?.line,
             column: span?.column,
             code: diagnostic.code,
+            severity: diagnostic.severity,
             message: `${diagnostic.message} ${diagnostic.help ?? ''}`.trim(),
           };
         })

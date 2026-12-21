@@ -7,6 +7,7 @@ export {
   ATOMIC_TEMP_INFIX,
   ATOMIC_TEMP_PATH_RE,
   isAssetPublishTemp,
+  isAtomicTempOf,
 } from './atomic-temp-name.ts';
 
 export function atomicTempPath(absPath: string): string {

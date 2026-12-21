@@ -7,7 +7,7 @@ import {
   type SkillFrontmatter,
   skillFilePathSegments,
 } from '@inkeep/openknowledge-core';
-import { ATOMIC_TEMP_INFIX, atomicTempPath } from '@inkeep/openknowledge-core/server';
+import { atomicTempPath, isAtomicTempOf } from '@inkeep/openknowledge-core/server';
 import { isSkillBundleFolderWithheld, isSkillBundlePathWithheld } from '../content-filter.ts';
 import { isAlreadyExistsError } from '../fs-safety.ts';
 /*
@@ -77,10 +77,10 @@ interface MoveSkillInput {
 
 function sweepStaleTmpSiblings(targetPath: string): void {
   const dir = dirname(targetPath);
-  const prefix = `${basename(targetPath)}${ATOMIC_TEMP_INFIX}`;
+  const target = basename(targetPath);
   try {
     for (const entry of readdirSync(dir)) {
-      if (entry.startsWith(prefix)) tracedUnlinkSync(join(dir, entry));
+      if (isAtomicTempOf(entry, target)) tracedUnlinkSync(join(dir, entry));
     }
   } catch {}
 }
