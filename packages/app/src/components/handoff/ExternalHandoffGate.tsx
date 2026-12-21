@@ -183,7 +183,17 @@ function externalReadiness(
     : { kind: 'setup', connection, cliReachable: cliRouteReachable(agentId, snapshot) };
 }
 
-function settledState(step: ApplyReport['actions'][number] | undefined) {
+function peerCopyRemoved(step: ApplyReport['actions'][number], report: ApplyReport): boolean {
+  return report.actions.some(
+    (peer) =>
+      peer.satisfierId !== step.satisfierId &&
+      peer.piece === step.piece &&
+      peer.desired === 'absent' &&
+      peer.action === 'removed',
+  );
+}
+
+function settledState(step: ApplyReport['actions'][number] | undefined, report: ApplyReport) {
   switch (step?.action) {
     case 'written':
     case 'overwritten':
@@ -191,7 +201,8 @@ function settledState(step: ApplyReport['actions'][number] | undefined) {
     case 'removed':
       return 'absent';
     case 'no_op':
-      return step.desired === 'present' ? 'satisfied' : 'absent';
+      if (step.desired === 'present') return 'satisfied';
+      return peerCopyRemoved(step, report) ? 'absent' : null;
     case 'unchanged':
       return step.desired === 'present' ? 'satisfied' : null;
     default:
@@ -200,7 +211,10 @@ function settledState(step: ApplyReport['actions'][number] | undefined) {
 }
 
 function settledCell(cell: ConnectionCell, report: ApplyReport): ConnectionCell {
-  const state = settledState(report.actions.find((step) => step.satisfierId === cell.satisfierId));
+  const state = settledState(
+    report.actions.find((step) => step.satisfierId === cell.satisfierId),
+    report,
+  );
   if (state === null) return cell;
   const policy = statePolicyFor(state);
   return { ...cell, state, checked: policy.counts, exception: policy.exception };

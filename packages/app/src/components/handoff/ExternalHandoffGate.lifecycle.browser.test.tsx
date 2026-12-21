@@ -935,16 +935,21 @@ describe('ExternalHandoffGate in the Cloud desktop app', () => {
   type SavedStep = ApplyAgentConnectionsResult['report']['actions'][number];
 
   function unprobedSave(
-    steps: readonly (readonly ['mcp' | 'skill', SavedStep['desired'], SavedStep['action']])[],
+    steps: readonly (readonly [
+      'mcp' | 'skill',
+      SavedStep['desired'],
+      SavedStep['action'],
+      ('codex' | 'claude')?,
+    ])[],
   ): ApplyAgentConnectionsResult {
-    const actions = steps.map(([piece, desired, action]): SavedStep => {
-      const satisfier = AGENT_REGISTRY.codex.satisfiers.find(
+    const actions = steps.map(([piece, desired, action, agentId = 'codex']): SavedStep => {
+      const satisfier = AGENT_REGISTRY[agentId].satisfiers.find(
         (candidate) => candidate.piece === piece && candidate.scope === 'user',
       );
-      if (satisfier === undefined) throw new Error(`codex has no user ${piece} satisfier`);
+      if (satisfier === undefined) throw new Error(`${agentId} has no user ${piece} satisfier`);
       return {
         satisfierId: satisfier.id,
-        agentId: 'codex',
+        agentId,
         piece: satisfier.piece,
         scope: satisfier.scope,
         kind: satisfier.kind,
@@ -1011,21 +1016,25 @@ describe('ExternalHandoffGate in the Cloud desktop app', () => {
     expect(rawDispatch).not.toHaveBeenCalled();
   });
 
-  test.each(['removed', 'no_op'] as const)(
+  test.each([
+    ['removed', [['skill', 'absent', 'removed']]],
+    [
+      'no_op beside a removed peer copy',
+      [
+        ['skill', 'absent', 'no_op'],
+        ['skill', 'absent', 'removed', 'claude'],
+      ],
+    ],
+  ] as const)(
     'a post-save read that probes nothing keeps a Skill removal the save reported as %s, so ticking Skill again installs it',
-    async (removal) => {
+    async (_removal, skillSteps) => {
       inCloudDesktop();
       const applyConnections = vi
         .fn<ApplyConnections>()
         .mockResolvedValueOnce(
           result(cloudCliRouteSnapshot('codex', { cliReachable: false, globalSkill: true })),
         )
-        .mockResolvedValue(
-          unprobedSave([
-            ['mcp', 'present', 'written'],
-            ['skill', 'absent', removal],
-          ]),
-        );
+        .mockResolvedValue(unprobedSave([['mcp', 'present', 'written'], ...skillSteps]));
       const rawDispatch = vi.fn(async () => ({ ok: true as const }));
       renderGate(applyConnections, <GateHarness rawDispatch={rawDispatch} target="codex" />);
 
@@ -1045,6 +1054,37 @@ describe('ExternalHandoffGate in the Cloud desktop app', () => {
       expect(rawDispatch).not.toHaveBeenCalled();
     },
   );
+
+  test('a Skill removal the save reported as no_op with nothing else removed stays installed when the read after it probes nothing', async () => {
+    inCloudDesktop();
+    const applyConnections = vi
+      .fn<ApplyConnections>()
+      .mockResolvedValueOnce(
+        result(cloudCliRouteSnapshot('codex', { cliReachable: false, globalSkill: true })),
+      )
+      .mockResolvedValue(
+        unprobedSave([
+          ['mcp', 'present', 'written'],
+          ['skill', 'absent', 'no_op'],
+        ]),
+      );
+    const rawDispatch = vi.fn(async () => ({ ok: true as const }));
+    renderGate(applyConnections, <GateHarness rawDispatch={rawDispatch} target="codex" />);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Open codex' }));
+    await screen.findByRole('dialog');
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Global MCP server' }));
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Skill' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save and open' }));
+    await screen.findByText(/Changes were saved, but OpenKnowledge could not confirm/);
+    await userEvent.click(screen.getByRole('button', { name: 'Remove' }));
+
+    await waitFor(() => expect(applyConnections).toHaveBeenCalledTimes(3));
+    expect(applyConnections.mock.calls[2]?.[0]).toEqual([
+      { satisfierId: codexUserSatisfier('skill'), desired: 'absent' },
+    ]);
+    expect(rawDispatch).not.toHaveBeenCalled();
+  });
 
   test.each(['unchanged', 'no_op'] as const)(
     'a Skill install the save reported as %s counts as installed when the read after it probes nothing, so unticking Skill removes it',
