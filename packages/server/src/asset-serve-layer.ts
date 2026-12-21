@@ -182,10 +182,10 @@ function requestedRelativePath(req: IncomingMessage): string | null {
 export function createStoreServeMiddleware(
   source: AssetByteSource,
   options: StoreServeMiddlewareOptions,
-): SirvLikeMiddleware {
+): SirvLikeMiddleware & Required<Pick<SirvLikeMiddleware, 'lookupPath'>> {
   const log = options.log ?? getLogger('asset-serve');
   const handler = options.handler ?? 'asset-serve';
-  return (req, res, fallback) => {
+  const serve: SirvLikeMiddleware = (req, res, fallback) => {
     const path = requestedRelativePath(req);
     if (path === null || path === '') {
       fallback();
@@ -215,4 +215,5 @@ export function createStoreServeMiddleware(
         fallback();
       });
   };
+  return Object.assign(serve, { lookupPath: requestedRelativePath });
 }

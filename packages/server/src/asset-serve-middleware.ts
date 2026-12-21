@@ -1,7 +1,11 @@
 import { realpathSync, statSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { extname, join, normalize, relative, resolve, sep } from 'node:path';
-import { SANDBOXED_HTML_EXTENSIONS } from '@inkeep/openknowledge-core';
+import {
+  encodeMediaSrcPathSegment,
+  IMAGE_EXTENSIONS,
+  SANDBOXED_HTML_EXTENSIONS,
+} from '@inkeep/openknowledge-core';
 import { isWithinContentDir } from './content-path.ts';
 import { resolvesIntoPrivateState } from './fs-safety.ts';
 import { errorResponse } from './http/error-response.ts';
@@ -26,11 +30,10 @@ export const ASSET_PRESENTATION_HEADERS = [
   'Cache-Control',
 ] as const;
 
-export type SirvLikeMiddleware = (
-  req: IncomingMessage,
-  res: ServerResponse,
-  fallback: () => void,
-) => void;
+export interface SirvLikeMiddleware {
+  (req: IncomingMessage, res: ServerResponse, fallback: () => void): void;
+  readonly lookupPath?: (req: IncomingMessage) => string | null;
+}
 
 interface AssetServeMiddlewareDeps {
   contentDir?: string;
@@ -55,6 +58,11 @@ function sirvLookupPath(url: string): string {
   } catch {
     return pathname;
   }
+}
+
+function editorImagePathname(relativePath: string): string {
+  const src = relativePath.split('/').map(encodeMediaSrcPathSegment).join('/');
+  return new URL(`/${src}`, 'http://localhost').pathname;
 }
 
 function urlLookingUpExactly(relativePath: string, requestUrl: string): string | null {
@@ -121,9 +129,10 @@ export function createAssetServeMiddleware(
 
   return (req, res, next) => {
     const requestUrl = req.url ?? '';
+    const pathname = requestUrl.split('?')[0] ?? '';
     let rel: string;
     try {
-      rel = decodeURIComponent(requestUrl.split('?')[0]?.replace(/^\//, '') ?? '');
+      rel = decodeURIComponent(pathname.replace(/^\//, ''));
     } catch {
       return next();
     }
@@ -173,8 +182,15 @@ export function createAssetServeMiddleware(
       );
       return;
     }
-    const exactServable =
-      sirvLooksUpRel && (contentDir === undefined || isServableContentFile(contentDir, requestUrl));
+    const exactServable = sirvLooksUpRel
+      ? contentDir === undefined || isServableContentFile(contentDir, requestUrl)
+      : contentDir === undefined &&
+        resolveTrackedFile === undefined &&
+        !skillFile &&
+        IMAGE_EXTENSIONS.has(requestedExt) &&
+        inlineExtensions.has(requestedExt) &&
+        contentSirv.lookupPath?.(req) === rel &&
+        pathname === editorImagePathname(rel);
     const tracked =
       !sirvLooksUpRel || exactServable || isDocExt ? null : servableTrackedFile(rel, requestUrl);
     const ext = tracked?.ext ?? requestedExt;

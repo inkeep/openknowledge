@@ -101,6 +101,14 @@ async function boot(content: { readonly attachmentFolderPath?: string } = {}) {
 function localFolderBrain(booted: LocalServer) {
   const base = booted.url;
 
+  const servedAt = async (pathAndQuery: string): Promise<ServedFile> => {
+    const response = await fetch(`${base}${pathAndQuery}`, {
+      headers: { 'openknowledge-connection-type': 'cli' },
+    });
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    return { status: response.status, sha256: response.status === 200 ? sha256(bytes) : null };
+  };
+
   const send: FileActionSend = async (method, path, body) => {
     const response = await fetch(`${base}/v1/brains/local/${path}`, {
       method,
@@ -252,12 +260,9 @@ function localFolderBrain(booted: LocalServer) {
       await settle();
       return deleted;
     },
+    servedAt,
     async served(path: string): Promise<ServedFile> {
-      const response = await fetch(`${base}/${path.split('/').map(encodeURIComponent).join('/')}`, {
-        headers: { 'openknowledge-connection-type': 'cli' },
-      });
-      const bytes = new Uint8Array(await response.arrayBuffer());
-      return { status: response.status, sha256: response.status === 200 ? sha256(bytes) : null };
+      return servedAt(`/${path.split('/').map(encodeURIComponent).join('/')}`);
     },
     async servedHeaders(path: string) {
       const response = await fetch(`${base}/${path.split('/').map(encodeURIComponent).join('/')}`, {
@@ -332,6 +337,29 @@ async function wikiStyleTargets(markdown: string): Promise<(string | null)[]> {
     return named[0] ?? null;
   });
 }
+
+test('serves the exact image when the editor escapes punctuation in its name or attachment folder', async () => {
+  const paths = [
+    'docs/page.assets/R&D plan.png',
+    'docs/page.assets/Take #2.png',
+    'docs/R&D.assets/clean.png',
+  ];
+  if (process.platform !== 'win32') paths.push('docs/page.assets/What?.png');
+  const images = Object.fromEntries(
+    paths.map((path, index) => [path, Buffer.concat([PNG, Buffer.from([index])])]),
+  );
+  const versioned = Buffer.concat([PNG, Buffer.from([paths.length])]);
+  await seedTree({ ...images, 'docs/page.assets/R&D+plan.png': versioned });
+  const brain = await boot();
+
+  for (const [path, bytes] of Object.entries(images)) {
+    expect.soft(await brain.served(path), path).toEqual({ status: 200, sha256: sha256(bytes) });
+  }
+  expect.soft(await brain.servedAt('/docs/page.assets/R%26D+plan.png?v=2')).toEqual({
+    status: 200,
+    sha256: sha256(versioned),
+  });
+});
 
 test('a file uploaded from a page lands beside it on disk, is served at its path and is listed as an asset', async () => {
   const brain = await boot();
