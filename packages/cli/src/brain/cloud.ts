@@ -16,6 +16,7 @@ import {
   parseCloudContentOrigin,
 } from '@inkeep/openknowledge-core/cloud-constants';
 import {
+  type AppSocketRefusal,
   CLOUD_SIGN_IN_FILE_ENV,
   type CloudTokenResult,
   requestCloudTokenResult,
@@ -144,7 +145,10 @@ export function cliSignInUnavailable(home: string, error: unknown): FederatedBra
 }
 
 function appTokenFailure(
-  kind: Exclude<CloudTokenResult['kind'], 'token' | 'blocked' | 'permission-denied'>,
+  kind: Exclude<
+    CloudTokenResult['kind'],
+    'token' | 'blocked' | 'permission-denied' | 'no-chat-sign-in'
+  >,
 ): { readonly message: string; readonly retryable: boolean } {
   const app = `The ${brainCliProduct().productName} app`;
   switch (kind) {
@@ -172,7 +176,7 @@ function appTokenFailure(
   }
 }
 
-export type AppTokenRefusalKind = Exclude<CloudTokenResult['kind'], 'token' | 'no-app'>;
+export type AppTokenRefusalKind = Exclude<AppSocketRefusal, 'no-app'>;
 
 export function appStatusRemedy(kind: AppTokenRefusalKind): string {
   const app = `The ${brainCliProduct().productName} app`;
@@ -211,6 +215,8 @@ export function appTokenRefusal(
         message: UNSAFE_SIGN_IN_SOCKET_MESSAGE,
         retryable: false,
       };
+    case 'no-chat-sign-in':
+      return { code: 'cloud-token-unavailable', message: signInNotInChat(), retryable: true };
     default:
       return { code: `cloud-token-${kind}`, ...appTokenFailure(kind) };
   }

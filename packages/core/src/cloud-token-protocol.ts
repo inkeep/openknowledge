@@ -31,8 +31,11 @@ export type CloudTokenResult =
         | 'no-app'
         | 'permission-denied'
         | 'blocked'
-        | 'invalid-response';
+        | 'invalid-response'
+        | 'no-chat-sign-in';
     };
+
+export type AppSocketRefusal = Exclude<CloudTokenResult['kind'], 'token' | 'no-chat-sign-in'>;
 
 type AppUpdateAction = 'up-to-date' | 'available' | 'ready' | 'installing' | 'failed';
 export interface AppUpdateReport {
@@ -45,7 +48,7 @@ export interface AppUpdateReport {
 }
 export type AppUpdateResult =
   | { readonly kind: 'update'; readonly report: AppUpdateReport }
-  | { readonly kind: Exclude<CloudTokenResult['kind'], 'token'> | 'ending' };
+  | { readonly kind: AppSocketRefusal | 'ending' };
 
 export interface AppAccount {
   readonly email: string | null;
@@ -57,7 +60,7 @@ export type AppAccountAnswer =
 
 export type AppAccountResult =
   | ({ readonly kind: 'account' } & AppAccount)
-  | { readonly kind: Exclude<CloudTokenResult['kind'], 'token'> };
+  | { readonly kind: AppSocketRefusal };
 
 export function projectAppAccount(value: unknown): AppAccount | undefined {
   if (!recordOf(value) || (value.email !== null && typeof value.email !== 'string'))
@@ -73,7 +76,7 @@ export interface AgentUploadFolders {
 export type AgentUploadFoldersResult =
   | ({ readonly kind: 'folders' } & AgentUploadFolders)
   | { readonly kind: 'too-long' }
-  | { readonly kind: Exclude<CloudTokenResult['kind'], 'token'> };
+  | { readonly kind: AppSocketRefusal };
 
 export function agentUploadFoldersReply(folders: AgentUploadFolders) {
   return { agentUploadFolders: { synced: folders.synced, uploads: folders.uploads } };

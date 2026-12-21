@@ -11,6 +11,7 @@ import {
   type AgentUploadFoldersResult,
   type AppAccountResult,
   type AppCloudToken,
+  type AppSocketRefusal,
   type AppUpdateResult,
   CLOUD_TOKEN_CLIENT_TIMEOUT_MS,
   CLOUD_TOKEN_ENDING_ERROR,
@@ -34,6 +35,7 @@ export type {
   AgentUploadFoldersResult,
   AppAccountResult,
   AppCloudToken,
+  AppSocketRefusal,
   AppTokenResult,
   AppUpdateReport,
   AppUpdateResult,
@@ -43,7 +45,7 @@ export { CLOUD_TOKEN_PROVIDER_TIMEOUT_MS } from './cloud-token-protocol.ts';
 
 type Exchange =
   | { readonly kind: 'reply'; readonly reply: unknown }
-  | { readonly kind: Exclude<CloudTokenResult['kind'], 'token'> | 'ending' };
+  | { readonly kind: AppSocketRefusal | 'ending' };
 
 function exchange(home: string, frame: object, timeoutMs: number | undefined): Promise<Exchange> {
   const budgetMs = timeoutBudget(timeoutMs ?? CLOUD_TOKEN_CLIENT_TIMEOUT_MS);
@@ -131,11 +133,7 @@ export function isSandboxBlockedError(error: unknown): boolean {
   });
 }
 
-export function readCloudSignInFile(
-  path: string,
-  resource: string,
-  now: number = Date.now(),
-): AppCloudToken | undefined {
+function readSignInRecord(path: string): Record<string, unknown> | undefined {
   let fd: number | undefined;
   try {
     fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW);
@@ -143,14 +141,30 @@ export function readCloudSignInFile(
     if (!stat.isFile() || (stat.mode & 0o077) !== 0) return undefined;
     if (process.getuid !== undefined && stat.uid !== process.getuid()) return undefined;
     const parsed: unknown = JSON.parse(readFileSync(fd, 'utf8'));
-    if (!recordOf(parsed) || parsed.resource !== resource) return undefined;
-    const token = projectAppToken(parsed);
-    return token && token.expiresAt > now ? token : undefined;
+    return recordOf(parsed) ? parsed : undefined;
   } catch {
     return undefined;
   } finally {
     if (fd !== undefined) closeSync(fd);
   }
+}
+
+function savedToken(
+  saved: Record<string, unknown> | undefined,
+  resource: string,
+  now: number,
+): AppCloudToken | undefined {
+  if (saved?.resource !== resource) return undefined;
+  const token = projectAppToken(saved);
+  return token && token.expiresAt > now ? token : undefined;
+}
+
+export function readCloudSignInFile(
+  path: string,
+  resource: string,
+  now: number = Date.now(),
+): AppCloudToken | undefined {
+  return savedToken(readSignInRecord(path), resource, now);
 }
 
 export async function requestCloudTokenResult(
@@ -159,12 +173,17 @@ export async function requestCloudTokenResult(
   options: { readonly timeoutMs?: number; readonly env?: NodeJS.ProcessEnv } = {},
 ): Promise<CloudTokenResult> {
   const signInFile = (options.env ?? process.env)[CLOUD_SIGN_IN_FILE_ENV];
-  const fromFile = signInFile ? readCloudSignInFile(signInFile, resource) : undefined;
+  const saved = signInFile ? readSignInRecord(signInFile) : undefined;
+  const fromFile = savedToken(saved, resource, Date.now());
   if (fromFile) return { kind: 'token', ...fromFile };
+  const chatAccount = typeof saved?.accountId === 'string' ? saved.accountId : undefined;
+  if (signInFile && !chatAccount) return { kind: 'no-chat-sign-in' };
   const result = await exchange(home, { resource }, options.timeoutMs);
   if (result.kind !== 'reply') return { kind: result.kind === 'ending' ? 'no-app' : result.kind };
   const token = projectAppToken(result.reply);
-  return token ? { kind: 'token', ...token } : { kind: 'invalid-response' };
+  if (!token) return { kind: 'invalid-response' };
+  if (signInFile && token.accountId !== chatAccount) return { kind: 'no-chat-sign-in' };
+  return { kind: 'token', ...token };
 }
 
 export async function requestAppAccount(

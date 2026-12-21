@@ -48,6 +48,14 @@ describe('Desktop account broker', () => {
     await expect(headers()).rejects.not.toThrow(/this command/);
   });
 
+  test('a chat without its own sign-in is told to retry or start a new chat', async () => {
+    const headers = await createDesktopAuthHeaders(brainUrl, {
+      requestToken: async () => ({ kind: 'no-chat-sign-in' }),
+    });
+    await expect(headers()).rejects.toThrow(/start a new chat/);
+    await expect(headers()).rejects.not.toThrow(/no-chat-sign-in/);
+  });
+
   test('an unsafe sign-in socket is reported without retry advice', async () => {
     const headers = await createDesktopAuthHeaders(brainUrl, {
       requestToken: async () => ({ kind: 'permission-denied' }),

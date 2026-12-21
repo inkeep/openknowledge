@@ -310,9 +310,11 @@ test.skipIf(process.platform === 'win32').each([
   ['for another Cloud server', { resource: 'https://other.example.com/mcp' }, 0o600],
   ['expired', { resource: RESOURCE, expiresAt: 1 }, 0o600],
 ] as const)(
-  'a sign-in file %s is ignored and the socket is asked instead',
+  "a sign-in file %s names no account to check, so the chat is refused rather than given the app's token",
   async (_, body, mode) => {
     const dir = await home();
+    const server = await serveCloudTokens(dir, async () => signedIn('from-socket', 'account-b'));
+    cleanups.push(() => new Promise((resolve) => server.close(resolve)));
     const path = await signInFile(
       dir,
       { token: 'from-file', expiresAt: Date.now() + 600_000, ...body },
@@ -321,7 +323,72 @@ test.skipIf(process.platform === 'win32').each([
     expect(readCloudSignInFile(path, RESOURCE)).toBeUndefined();
     expect(
       await requestCloudTokenResult(dir, RESOURCE, { env: { [CLOUD_SIGN_IN_FILE_ENV]: path } }),
-    ).toEqual({ kind: 'no-app' });
+    ).toEqual({ kind: 'no-chat-sign-in' });
+  },
+);
+
+const API_RESOURCE = 'https://app.example.com/v1';
+const signedIn = (token: string, accountId?: string) => ({
+  token,
+  expiresAt: Date.now() + 600_000,
+  ...(accountId === undefined ? {} : { accountId }),
+});
+
+test.skipIf(process.platform === 'win32')(
+  "a chat whose sign-in file is missing never takes the app's current account",
+  async () => {
+    const dir = await home();
+    const server = await serveCloudTokens(dir, async () =>
+      signedIn('account-b-token', 'account-b'),
+    );
+    cleanups.push(() => new Promise((resolve) => server.close(resolve)));
+    const env = { [CLOUD_SIGN_IN_FILE_ENV]: join(dir, 'missing', 'sign-in.json') };
+    expect(await requestCloudTokenResult(dir, RESOURCE, { env })).toEqual({
+      kind: 'no-chat-sign-in',
+    });
+    expect(await requestCloudTokenResult(dir, API_RESOURCE, { env })).toEqual({
+      kind: 'no-chat-sign-in',
+    });
+    expect(await requestCloudTokenResult(dir, RESOURCE, { env: {} })).toMatchObject({
+      kind: 'token',
+      token: 'account-b-token',
+    });
+  },
+);
+
+test.skipIf(process.platform === 'win32').each([
+  ['an expired sign-in file', RESOURCE, 1],
+  ['a current sign-in file asked for the workspace API', API_RESOURCE, Date.now() + 600_000],
+] as const)(
+  "with %s, a chat gets the app's token only while the app is on the account the chat started under",
+  async (_, resource, expiresAt) => {
+    const dir = await home();
+    let answer = signedIn('account-a-token', 'account-a');
+    const server = await serveCloudTokens(dir, async () => answer);
+    cleanups.push(() => new Promise((resolve) => server.close(resolve)));
+    const path = await signInFile(dir, {
+      resource: RESOURCE,
+      token: 'chat-token',
+      expiresAt,
+      accountId: 'account-a',
+    });
+    const env = { [CLOUD_SIGN_IN_FILE_ENV]: path };
+    expect(await requestCloudTokenResult(dir, resource, { env })).toMatchObject({
+      kind: 'token',
+      token: 'account-a-token',
+    });
+    answer = signedIn('account-b-token', 'account-b');
+    expect(await requestCloudTokenResult(dir, resource, { env })).toEqual({
+      kind: 'no-chat-sign-in',
+    });
+    answer = signedIn('unnamed-token');
+    expect(await requestCloudTokenResult(dir, resource, { env })).toEqual({
+      kind: 'no-chat-sign-in',
+    });
+    expect(await requestCloudTokenResult(dir, resource, { env: {} })).toMatchObject({
+      kind: 'token',
+      token: 'unnamed-token',
+    });
   },
 );
 

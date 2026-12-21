@@ -69,6 +69,7 @@ import { savedCloudBrains } from '../../../brain/saved-cloud-brains.ts';
 import {
   cliLoginAdvice,
   notSignedIn as notSignedInAdvice,
+  signInNotInChat,
   terminalSignInAdvice,
 } from '../../../brain/sign-in-advice.ts';
 import { catalogAccount, tokenSubject } from '../../../brain/token-subject.ts';
@@ -181,9 +182,11 @@ type CredentialFailure =
     }
   | { readonly kind: 'incompatible'; readonly code: string; readonly message: string }
   | { readonly kind: 'app-away'; readonly code: string }
+  | { readonly kind: 'not-in-chat'; readonly code: string }
   | { readonly kind: 'unavailable'; readonly code: string };
 
 const APP_AWAY = 'app-not-running';
+const NOT_IN_CHAT = 'cloud-token-no-chat-sign-in';
 
 function brokerError(failure: CredentialFailure, stage?: 'before-sending'): ToolError {
   if (failure.kind === 'cli') {
@@ -196,6 +199,8 @@ function brokerError(failure: CredentialFailure, stage?: 'before-sending'): Tool
     return { code: 'client-outdated', message: failure.message, retryable: false };
   if (failure.kind === 'local')
     return { code: failure.code, message: failure.message, retryable: false };
+  if (failure.kind === 'not-in-chat')
+    return { code: 'cloud-token-unavailable', message: signInNotInChat(), retryable: true };
   if (failure.kind === 'app-away')
     return {
       code: 'cloud-unavailable',
@@ -226,6 +231,7 @@ function credentialFailure(error: unknown): CredentialFailure {
   if (code === 'cloud-incompatible' && error instanceof Error)
     return { kind: 'incompatible', code, message: error.message };
   if (code === APP_AWAY) return { kind: 'app-away', code };
+  if (code === NOT_IN_CHAT) return { kind: 'not-in-chat', code };
   return { kind: 'unavailable', code };
 }
 
@@ -272,6 +278,10 @@ export function createCloudBrains(options: CloudBrainsOptions = {}): CloudBrains
     (async (pointer: FederatedMcpPointer) => {
       const result = await requestCloudTokenResult(home, pointer.resource);
       if (result.kind === 'signed-out') return undefined;
+      if (result.kind === 'no-chat-sign-in')
+        throw Object.assign(new Error('This chat has no sign-in of its own.'), {
+          code: NOT_IN_CHAT,
+        });
       if (result.kind === 'no-app')
         throw Object.assign(new Error('Desktop account broker is not running.'), {
           code: APP_AWAY,

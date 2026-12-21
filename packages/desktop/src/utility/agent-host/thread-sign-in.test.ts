@@ -15,8 +15,10 @@ import {
   CLOUD_SIGN_IN_FILE_ENV,
   type CloudTokenResult,
   readCloudSignInFile,
+  requestCloudTokenResult,
 } from '@inkeep/openknowledge-core/cloud-token-client';
-import { afterEach, expect, test, vi } from 'vitest';
+import { serveCloudTokens } from '@inkeep/openknowledge-core/server';
+import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import {
   createCursorFolderAllowlist,
   createThreadSignIns,
@@ -28,6 +30,7 @@ import {
 } from './thread-sign-in.ts';
 
 const RESOURCE = 'https://app.example.com/v1/mcp';
+const API_RESOURCE = 'https://app.example.com/v1';
 const prefix = threadSignInPrefix('/host');
 const cleanups: string[] = [];
 afterEach(async () => {
@@ -404,5 +407,77 @@ test.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
     expect(await gone(removed.file)).toBe(false);
     await next.release('thread-2');
     expect(await gone(removed.file)).toBe(true);
+  },
+);
+
+async function appSignedInAs(home: string, start: { token: string; accountId: string }) {
+  const app = { current: start };
+  const server = await serveCloudTokens(home, async () => ({
+    ...app.current,
+    expiresAt: Date.now() + 600_000,
+  }));
+  onTestFinished(() => new Promise<void>((resolve) => server.close(() => resolve())));
+  return app;
+}
+
+test.skipIf(process.platform === 'win32')(
+  'a chat started as one account gets no token for the account the app switches to, through its file or the app',
+  async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const home = await root();
+    const app = await appSignedInAs(home, { token: 'account-a-token', accountId: 'account-a' });
+    const issues: ThreadSignInIssue[] = [];
+    const signIns = createThreadSignIns(() => RESOURCE, {
+      prefix,
+      root: await root(),
+      requestToken: (_, resource, options) => requestCloudTokenResult(home, resource, options),
+      onIssue: (issue) => issues.push(issue),
+    });
+    const env = await signIns.threadEnv('thread-1');
+    const lookup = (resource: string) => requestCloudTokenResult(home, resource, { env });
+    expect(await lookup(RESOURCE)).toMatchObject({ kind: 'token', token: 'account-a-token' });
+    expect(await lookup(API_RESOURCE)).toMatchObject({ kind: 'token', token: 'account-a-token' });
+    app.current = { token: 'account-b-token', accountId: 'account-b' };
+    expect(await lookup(API_RESOURCE)).toEqual({ kind: 'no-chat-sign-in' });
+    await vi.advanceTimersByTimeAsync(542_000);
+    await until(() => issues.length === 1);
+    expect(await lookup(RESOURCE)).toEqual({ kind: 'no-chat-sign-in' });
+    expect(await lookup(API_RESOURCE)).toEqual({ kind: 'no-chat-sign-in' });
+    expect(await requestCloudTokenResult(home, RESOURCE, { env: {} })).toMatchObject({
+      kind: 'token',
+      token: 'account-b-token',
+    });
+    await signIns.end('thread-1');
+  },
+);
+
+test.skipIf(process.platform === 'win32')(
+  "a chat that starts before the app's first sign-in reaches it waits for its own file instead of taking the app's current account",
+  async () => {
+    const home = await root();
+    await appSignedInAs(home, { token: 'account-b-token', accountId: 'account-b' });
+    const { promise: held, resolve: firstRefresh } = Promise.withResolvers<void>();
+    const signIns = createThreadSignIns(() => RESOURCE, {
+      prefix,
+      root: await root(),
+      launchWaitMs: 1,
+      requestToken: async () => {
+        await held;
+        return accountToken('account-a-token', 'account-a');
+      },
+    });
+    const env = await signIns.threadEnv('thread-1');
+    expect(await requestCloudTokenResult(home, RESOURCE, { env })).toEqual({
+      kind: 'no-chat-sign-in',
+    });
+    firstRefresh();
+    await until(
+      () => readCloudSignInFile(env[CLOUD_SIGN_IN_FILE_ENV] ?? '', RESOURCE) !== undefined,
+    );
+    expect(await requestCloudTokenResult(home, RESOURCE, { env })).toMatchObject({
+      kind: 'token',
+      token: 'account-a-token',
+    });
+    await signIns.end('thread-1');
   },
 );

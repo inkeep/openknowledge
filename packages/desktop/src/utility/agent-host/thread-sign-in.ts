@@ -286,6 +286,7 @@ export function createThreadSignIns(
           resource: thread.resource,
           token: result.token,
           expiresAt: result.expiresAt,
+          accountId: result.accountId,
         }),
         { mode: 0o600 },
       );

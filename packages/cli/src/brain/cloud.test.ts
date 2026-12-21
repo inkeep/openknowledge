@@ -20,6 +20,7 @@ import {
   serveCloudTokens,
   writeFederatedMcpPointer,
 } from '@inkeep/openknowledge-core/server';
+import { changeLocalAlias } from '@inkeep/openknowledge-local-brain';
 import { cloudApiToolDefinitions } from '@inkeep/openknowledge-server/brain-cloud-api-tools';
 import {
   type dispatchFederatedTool,
@@ -41,8 +42,13 @@ import { createBrainCommand } from './generator/index.ts';
 import { ossInstall } from './oss-install.test-helper.ts';
 
 const tokenOverride = vi.hoisted(
-  (): { kind: string | undefined; deadlineTimers: number | undefined } => ({
+  (): {
+    kind: string | undefined;
+    onlyFor: string | undefined;
+    deadlineTimers: number | undefined;
+  } => ({
     kind: undefined,
+    onlyFor: undefined,
     deadlineTimers: undefined,
   }),
 );
@@ -64,13 +70,15 @@ vi.mock('@inkeep/openknowledge-core/cloud-token-client', async (importOriginal) 
   return {
     ...actual,
     requestCloudTokenResult: (...args: Parameters<typeof actual.requestCloudTokenResult>) =>
-      tokenOverride.kind === undefined
+      tokenOverride.kind === undefined ||
+      (tokenOverride.onlyFor !== undefined && !args[1].endsWith(tokenOverride.onlyFor))
         ? requestWithDeadlineOnStoppedClock(...args)
         : Promise.resolve({ kind: tokenOverride.kind }),
   };
 });
 afterEach(() => {
   tokenOverride.kind = undefined;
+  tokenOverride.onlyFor = undefined;
   tokenOverride.deadlineTimers = undefined;
 });
 
@@ -1855,6 +1863,192 @@ test('a Cloud credential built without an env still tells a chat with a pending 
     detail: { code: 'cloud-token-unavailable', retryable: true },
   });
 });
+
+test.for([
+  ['a brain call', (c: ReturnType<typeof call>) => c],
+  [
+    'an account-level call',
+    (c: ReturnType<typeof call>) => ({
+      ...c,
+      tool: 'skill_registry',
+      arguments: { op: { kind: 'search', query: 'review' } },
+      readOnly: true,
+    }),
+  ],
+] as const)(
+  'a chat the app has no sign-in for on its own account is told it has none, for %s, and nothing reaches Cloud',
+  async ([, shape]) => {
+    const f = await fixture();
+    await f.serveToken();
+    tokenOverride.kind = 'no-chat-sign-in';
+    const dispatch = createBrainDispatcher({
+      ...f.options,
+      env: { CLAUDECODE: '1', OK_CLOUD_SIGN_IN_FILE: join(f.home, 'chat', 'sign-in.json') },
+    });
+    const refused = content(await dispatch(shape(call({ brain: 'acme/notes' })))).error;
+    expect(refused).toMatchObject({ code: 'cloud-token-unavailable', retryable: true });
+    expect(refused?.message).toContain('has not passed its sign-in to this chat');
+    expect(f.requests).toEqual([]);
+    expect(f.apiRequests).toEqual([]);
+  },
+);
+
+test.for([
+  {
+    started: 'an account the app switched away from',
+    tool: 'search',
+    chatAccount: 'account-a',
+    blocked: false,
+    forwarded: false,
+  },
+  {
+    started: 'the account the app is on',
+    tool: 'search',
+    chatAccount: 'account-b',
+    blocked: false,
+    forwarded: true,
+  },
+  {
+    started: 'an account whose sign-in file the app already removed',
+    tool: 'search',
+    chatAccount: null,
+    blocked: false,
+    forwarded: false,
+  },
+  {
+    started: 'an account the app switched away from, pinned by brain ID,',
+    tool: 'search',
+    chatAccount: 'account-a',
+    blocked: false,
+    forwarded: false,
+    pinnedId: true,
+  },
+  {
+    started: 'an account whose sign-in file the app already removed, pinned by brain ID,',
+    tool: 'search',
+    chatAccount: null,
+    blocked: false,
+    forwarded: false,
+    pinnedId: true,
+  },
+  {
+    started: 'an account the app switched away from',
+    tool: 'exec',
+    chatAccount: 'account-a',
+    blocked: false,
+    forwarded: false,
+  },
+  {
+    started: 'an account, in a sandbox that blocks the app connection,',
+    tool: 'search',
+    chatAccount: 'account-a',
+    blocked: true,
+    forwarded: true,
+  },
+  {
+    started:
+      'an account whose sign-in file the app already removed, naming a local brain by short name,',
+    tool: 'search',
+    chatAccount: null,
+    blocked: false,
+    forwarded: true,
+    localBrain: true,
+  },
+  {
+    started:
+      'an account whose sign-in file the app already removed, naming a name a local brain used to carry,',
+    tool: 'search',
+    chatAccount: null,
+    blocked: false,
+    forwarded: false,
+    localBrain: true,
+    renamed: true,
+  },
+] as const)(
+  "a chat's $tool of a brain, started under $started, is sent through the background process: $forwarded",
+  async (row) => {
+    const { tool, chatAccount, blocked, forwarded } = row;
+    const pinnedId = 'pinnedId' in row && row.pinnedId;
+    const localBrain = 'localBrain' in row && row.localBrain;
+    const renamed = 'renamed' in row && row.renamed;
+    const f = await fixture();
+    f.projects([
+      { id: 'cloud-id', qualifiedName: 'acme/notes' },
+      ...(renamed ? [{ id: 'cloud-journal', qualifiedName: 'acme/journal' }] : []),
+    ]);
+    if (localBrain) {
+      const journal = await createLocalFolderBrain('journal', {
+        stateRoot: join(f.home, '.openknowledge'),
+        channel: 'stable',
+      });
+      if (renamed)
+        expect(
+          await changeLocalAlias({
+            projectsRoot: join(f.home, '.openknowledge', 'brains'),
+            projectId: journal.projectId,
+            alias: 'diary',
+          }),
+        ).toEqual({ kind: 'changed', alias: 'diary' });
+    }
+    const socket = await serveCloudTokens(f.home, async () => ({
+      token: 'account-b-token',
+      expiresAt: Date.now() + 600_000,
+      accountId: 'account-b',
+    }));
+    onTestFinished(() => new Promise<void>((resolve) => socket.close(() => resolve())));
+    const signInFile = join(f.home, 'chat-sign-in.json');
+    if (chatAccount !== null)
+      await writeFile(
+        signInFile,
+        JSON.stringify({
+          resource: f.resource,
+          token: `${chatAccount}-token`,
+          expiresAt: Date.now() + 600_000,
+          accountId: chatAccount,
+        }),
+        { mode: 0o600 },
+      );
+    if (blocked) {
+      tokenOverride.kind = 'blocked';
+      tokenOverride.onlyFor = '/v1';
+    }
+    const sent: string[] = [];
+    const dispatch = createBrainDispatcher({
+      ...f.options,
+      env: {
+        CLAUDECODE: '1',
+        OK_CLOUD_SIGN_IN_FILE: signInFile,
+        ...(pinnedId ? { OK_BRAIN_ID: 'cloud-id' } : {}),
+      },
+      gateway: async () => ({
+        live: async () => runningGateway,
+        start: async () => ({ kind: 'live', gateway: runningGateway }),
+        send: async (_gateway, forwardedCall) => {
+          sent.push(forwardedCall.tool);
+          return {
+            kind: 'answered',
+            result: { content: [{ type: 'text', text: '{}' }], structuredContent: {} },
+          };
+        },
+      }),
+    });
+    const result = content(
+      await dispatch({
+        ...call({
+          ...(pinnedId ? {} : { brain: localBrain ? 'journal' : 'acme/notes' }),
+          ...(tool === 'search' ? { query: 'plans' } : {}),
+        }),
+        tool,
+      }),
+    );
+    expect(sent).toEqual(forwarded ? [tool] : []);
+    if (!forwarded) {
+      expect(result.error).toMatchObject({ code: 'cloud-token-unavailable', retryable: true });
+      expect(result.error?.message).toContain('has not passed its sign-in to this chat');
+      if (tool === 'exec') expect(result.error).toMatchObject({ data: { appliedNothing: true } });
+    }
+  },
+);
 
 test('a sign-in connection the sandbox refused says so, and says nothing ran', async () => {
   const f = await fixture();
