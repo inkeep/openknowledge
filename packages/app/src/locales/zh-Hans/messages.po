@@ -297,12 +297,6 @@ msgstr "{addedCount, plural, other {已向 {uploadedTo} 添加 {addedCount} 个�
 msgid "{addedCount, plural, one {Added one file} other {Added {addedCount} files}}"
 msgstr "{addedCount, plural, other {已添加 {addedCount} 个文件}}"
 
-msgid "{addingCount, plural, one {# added} other {# added}}"
-msgstr "{addingCount, plural, other {已添加 #}}"
-
-msgid "{addingCount, plural, one {# added} other {# added}} · {removingCount, plural, one {# removed} other {# removed}}"
-msgstr "{addingCount, plural, other {已添加 #}} · {removingCount, plural, other {已移除 #}}"
-
 msgid "{additions, plural, one {# added} other {# added}}"
 msgstr "{additions, plural, other {已添加 # 个}}"
 
@@ -1459,9 +1453,6 @@ msgstr "在工作区所有者订阅之前，{readOnlySource} 为只读，因此�
 
 msgid "{related, plural, one {# link update in another cloud document} other {# link updates in other cloud documents}}"
 msgstr "{related, plural, other {其他云端文档中的 # 处链接更新}}"
-
-msgid "{removingCount, plural, one {# removed} other {# removed}}"
-msgstr "{removingCount, plural, other {已移除 #}}"
 
 msgid "{renames, plural, one {# renamed} other {# renamed}}"
 msgstr "{renames, plural, other {已重命名 # 个}}"
@@ -3535,8 +3526,8 @@ msgstr "更改已自动保存。"
 msgid "Changes that haven't synced yet stay in the folder and sync when you choose it again."
 msgstr "尚未同步的更改会保留在文件夹中，并在你再次选择它时同步。"
 
-msgid "Changes were saved, but OpenKnowledge could not confirm a connection to {handoffLabel}. Check the MCP server settings for this app, then select Save changes to check again."
-msgstr "更改已保存，但 OpenKnowledge 无法确认与 {handoffLabel} 的连接。请检查此应用的 MCP 服务器设置，然后选择“保存更改”再次检查。"
+msgid "Changes were saved, but OpenKnowledge could not confirm a connection to {handoffLabel}. Check the MCP server settings for this app, then select Save and open to check again."
+msgstr "更改已保存，但 OpenKnowledge 无法确认与 {handoffLabel} 的连接。请检查此应用的 MCP 服务器设置，然后选择“保存并打开”再次检查。"
 
 msgid "Changing role"
 msgstr "正在更改角色"
@@ -9746,6 +9737,9 @@ msgstr "尚未加载任何更改。"
 msgid "No changes match this search."
 msgstr "没有与此搜索匹配的更改。"
 
+msgid "No changes to save"
+msgstr "没有要保存的更改"
+
 msgid "No chats match your search"
 msgstr "没有与搜索匹配的聊天"
 
@@ -12844,6 +12838,9 @@ msgstr "节省 {saved}"
 
 msgid "Save again"
 msgstr "重新保存"
+
+msgid "Save and open"
+msgstr "保存并打开"
 
 msgid "Save as “{name}”"
 msgstr "另存为“{name}”"
@@ -17353,6 +17350,9 @@ msgstr "无法解析图片 {identity}，第 {line} 行。转到引用位置。"
 
 msgid "Unsafe file path in upload."
 msgstr "上传内容中的文件路径不安全。"
+
+msgid "Unsaved changes"
+msgstr "未保存的更改"
 
 msgid "Unsent edits to {documentPath} were saved on this device because it was converted from a document to a file."
 msgstr "由于{documentPath}已从文档转换为文件，对它的未发送编辑已保存在此设备上。"

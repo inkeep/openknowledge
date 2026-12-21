@@ -95,11 +95,17 @@ async function skipSetupFor(label: string, dispatched: () => number): Promise<vo
   await userEvent.click(screen.getByRole('button', { name: `Open ${label}` }));
   const dialog = await screen.findByRole('dialog');
   expect(within(dialog).getByRole('group', { name: 'This Mac' })).toBeTruthy();
+  await untickSetup();
   await userEvent.click(
     screen.getByRole('checkbox', { name: "Don't ask again for Cursor on this Mac" }),
   );
   await userEvent.click(screen.getByRole('button', { name: 'Open Cursor' }));
   await waitFor(() => expect(dispatched()).toBe(before + 1));
+}
+
+async function untickSetup(): Promise<void> {
+  await userEvent.click(screen.getByRole('checkbox', { name: 'Global MCP server' }));
+  await userEvent.click(screen.getByRole('checkbox', { name: 'Skill' }));
 }
 
 beforeEach(() => {
@@ -162,6 +168,7 @@ describe('ExternalHandoffGate', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Open cursor' }));
     await screen.findByRole('dialog');
+    await untickSetup();
     await userEvent.click(screen.getByRole('button', { name: 'Open Cursor' }));
     await waitFor(() => expect(rawDispatch).toHaveBeenCalledTimes(1));
 
@@ -179,6 +186,7 @@ describe('ExternalHandoffGate', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Open cursor' }));
     await screen.findByRole('dialog');
+    await untickSetup();
     await userEvent.click(screen.getByRole('checkbox', { name: /Don't ask again/ }));
     await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());

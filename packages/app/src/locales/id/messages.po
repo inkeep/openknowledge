@@ -297,12 +297,6 @@ msgstr "{addedCount, plural, other {{addedCount} berkas ditambahkan ke {uploaded
 msgid "{addedCount, plural, one {Added one file} other {Added {addedCount} files}}"
 msgstr "{addedCount, plural, other {{addedCount} berkas ditambahkan}}"
 
-msgid "{addingCount, plural, one {# added} other {# added}}"
-msgstr "{addingCount, plural, other {# ditambahkan}}"
-
-msgid "{addingCount, plural, one {# added} other {# added}} · {removingCount, plural, one {# removed} other {# removed}}"
-msgstr "{addingCount, plural, other {# ditambahkan}} · {removingCount, plural, other {# dihapus}}"
-
 msgid "{additions, plural, one {# added} other {# added}}"
 msgstr "{additions, plural, other {# ditambahkan}}"
 
@@ -1459,9 +1453,6 @@ msgstr "{readOnlySource} hanya dapat dibaca sampai pemilik ruang kerja berlangga
 
 msgid "{related, plural, one {# link update in another cloud document} other {# link updates in other cloud documents}}"
 msgstr "{related, plural, other {# pembaruan tautan di dokumen cloud lain}}"
-
-msgid "{removingCount, plural, one {# removed} other {# removed}}"
-msgstr "{removingCount, plural, other {# dihapus}}"
 
 msgid "{renames, plural, one {# renamed} other {# renamed}}"
 msgstr "{renames, plural, other {# diganti nama}}"
@@ -3535,8 +3526,8 @@ msgstr "Perubahan disimpan otomatis."
 msgid "Changes that haven't synced yet stay in the folder and sync when you choose it again."
 msgstr "Perubahan yang belum disinkronkan tetap ada di folder dan disinkronkan saat Anda memilihnya lagi."
 
-msgid "Changes were saved, but OpenKnowledge could not confirm a connection to {handoffLabel}. Check the MCP server settings for this app, then select Save changes to check again."
-msgstr "Perubahan telah disimpan, tetapi OpenKnowledge tidak dapat memastikan koneksi ke {handoffLabel}. Periksa pengaturan server MCP aplikasi ini, lalu pilih Simpan perubahan untuk memeriksa lagi."
+msgid "Changes were saved, but OpenKnowledge could not confirm a connection to {handoffLabel}. Check the MCP server settings for this app, then select Save and open to check again."
+msgstr "Perubahan telah disimpan, tetapi OpenKnowledge tidak dapat memastikan koneksi ke {handoffLabel}. Periksa pengaturan server MCP aplikasi ini, lalu pilih Simpan dan buka untuk memeriksa lagi."
 
 msgid "Changing role"
 msgstr "Mengubah peran"
@@ -9746,6 +9737,9 @@ msgstr "Belum ada perubahan yang dimuat."
 msgid "No changes match this search."
 msgstr "Tidak ada perubahan yang cocok dengan pencarian ini."
 
+msgid "No changes to save"
+msgstr "Tidak ada perubahan untuk disimpan"
+
 msgid "No chats match your search"
 msgstr "Tidak ada chat yang cocok dengan pencarian Anda"
 
@@ -12844,6 +12838,9 @@ msgstr "Hemat {saved}"
 
 msgid "Save again"
 msgstr "Simpan lagi"
+
+msgid "Save and open"
+msgstr "Simpan dan buka"
 
 msgid "Save as “{name}”"
 msgstr "Simpan sebagai “{name}”"
@@ -17353,6 +17350,9 @@ msgstr "Gambar {identity} tidak dapat ditentukan, baris {line}. Buka referensi."
 
 msgid "Unsafe file path in upload."
 msgstr "Jalur file tidak aman dalam unggahan."
+
+msgid "Unsaved changes"
+msgstr "Perubahan belum disimpan"
 
 msgid "Unsent edits to {documentPath} were saved on this device because it was converted from a document to a file."
 msgstr "Suntingan yang belum terkirim untuk {documentPath} disimpan di perangkat ini karena dokumen itu dikonversi menjadi file."

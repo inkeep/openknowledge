@@ -248,7 +248,7 @@ describe('TerminalAgentConnectionBanner', () => {
     );
     renderSetupBanner({ cli: 'claude', applyConnections });
     fireEvent.click(await screen.findByRole('button', { name: 'Connect tools' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(screen.queryByTestId('terminal-readiness-banner')).toBeNull();
@@ -376,7 +376,7 @@ describe('TerminalAgentConnectionBanner', () => {
     );
     renderSetupBanner({ cli: 'codex', applyConnections });
     fireEvent.click(await screen.findByRole('button', { name: 'Connect tools' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(applyConnections).toHaveBeenCalledTimes(2));
     await screen.findByRole('alert');
     expect(screen.getByRole('dialog')).toBeTruthy();
@@ -394,7 +394,7 @@ describe('TerminalAgentConnectionBanner', () => {
     );
     renderSetupBanner({ cli: 'claude', applyConnections });
     fireEvent.click(await screen.findByRole('button', { name: 'Connect tools' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await screen.findByRole('alert');
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(screen.getByTestId('terminal-restart-banner')).toBeTruthy();
@@ -404,7 +404,7 @@ describe('TerminalAgentConnectionBanner', () => {
     const applyConnections = vi.fn(async () => result(terminalAgentSnapshot()));
     renderSetupBanner({ cli: 'claude', applyConnections });
     fireEvent.click(await screen.findByRole('button', { name: 'Connect tools' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(screen.getByRole('button', { name: 'Connect tools' })).toBeTruthy();
     expect(screen.queryByTestId('terminal-restart-banner')).toBeNull();

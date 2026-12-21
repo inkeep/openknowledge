@@ -22,7 +22,7 @@ interface ConnectionParts {
   discoverySkill: boolean;
 }
 
-const CONNECTION_PARTS: readonly ConnectionPart[] = [
+export const CONNECTION_PARTS: readonly ConnectionPart[] = [
   'projectMcp',
   'projectSkill',
   'globalMcp',
@@ -74,7 +74,7 @@ function connectionFromRow(row: RegistryConnectionRow): AgentConnection | null {
 }
 
 export function connectionName(id: VisibleAgentId): string {
-  return id === 'claude' ? 'Claude Code' : EDITOR_LABELS[id];
+  return EDITOR_LABELS[id];
 }
 
 export function ConnectionAgentIcon({

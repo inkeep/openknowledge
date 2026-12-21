@@ -297,12 +297,6 @@ msgstr "{addedCount, plural, one {Added one file to {uploadedTo}} other {Added {
 msgid "{addedCount, plural, one {Added one file} other {Added {addedCount} files}}"
 msgstr "{addedCount, plural, one {Added one file} other {Added {addedCount} files}}"
 
-msgid "{addingCount, plural, one {# added} other {# added}}"
-msgstr "{addingCount, plural, one {# added} other {# added}}"
-
-msgid "{addingCount, plural, one {# added} other {# added}} · {removingCount, plural, one {# removed} other {# removed}}"
-msgstr "{addingCount, plural, one {# added} other {# added}} · {removingCount, plural, one {# removed} other {# removed}}"
-
 msgid "{additions, plural, one {# added} other {# added}}"
 msgstr "{additions, plural, one {# added} other {# added}}"
 
@@ -1459,9 +1453,6 @@ msgstr "{readOnlySource} is read-only until a workspace owner subscribes, so thi
 
 msgid "{related, plural, one {# link update in another cloud document} other {# link updates in other cloud documents}}"
 msgstr "{related, plural, one {# link update in another cloud document} other {# link updates in other cloud documents}}"
-
-msgid "{removingCount, plural, one {# removed} other {# removed}}"
-msgstr "{removingCount, plural, one {# removed} other {# removed}}"
 
 msgid "{renames, plural, one {# renamed} other {# renamed}}"
 msgstr "{renames, plural, one {# renamed} other {# renamed}}"
@@ -3535,8 +3526,8 @@ msgstr "Changes saved automatically."
 msgid "Changes that haven't synced yet stay in the folder and sync when you choose it again."
 msgstr "Changes that haven't synced yet stay in the folder and sync when you choose it again."
 
-msgid "Changes were saved, but OpenKnowledge could not confirm a connection to {handoffLabel}. Check the MCP server settings for this app, then select Save changes to check again."
-msgstr "Changes were saved, but OpenKnowledge could not confirm a connection to {handoffLabel}. Check the MCP server settings for this app, then select Save changes to check again."
+msgid "Changes were saved, but OpenKnowledge could not confirm a connection to {handoffLabel}. Check the MCP server settings for this app, then select Save and open to check again."
+msgstr "Changes were saved, but OpenKnowledge could not confirm a connection to {handoffLabel}. Check the MCP server settings for this app, then select Save and open to check again."
 
 msgid "Changing role"
 msgstr "Changing role"
@@ -9746,6 +9737,9 @@ msgstr "No changes loaded yet."
 msgid "No changes match this search."
 msgstr "No changes match this search."
 
+msgid "No changes to save"
+msgstr "No changes to save"
+
 msgid "No chats match your search"
 msgstr "No chats match your search"
 
@@ -12844,6 +12838,9 @@ msgstr "Save {saved}"
 
 msgid "Save again"
 msgstr "Save again"
+
+msgid "Save and open"
+msgstr "Save and open"
 
 msgid "Save as “{name}”"
 msgstr "Save as “{name}”"
@@ -17353,6 +17350,9 @@ msgstr "Unresolvable image {identity}, line {line}. Go to reference."
 
 msgid "Unsafe file path in upload."
 msgstr "Unsafe file path in upload."
+
+msgid "Unsaved changes"
+msgstr "Unsaved changes"
 
 msgid "Unsent edits to {documentPath} were saved on this device because it was converted from a document to a file."
 msgstr "Unsent edits to {documentPath} were saved on this device because it was converted from a document to a file."

@@ -15,7 +15,6 @@ import { type ReactNode, useId, useReducer, useState } from 'react';
 import {
   type AgentConnection,
   ConnectionAgentIcon,
-  connectionName,
   installedCount,
   partsForConnection,
 } from '@/components/settings/AgentConnectionDialogs';
@@ -118,7 +117,9 @@ export function ConnectToolDialog({
   const { i18n, t } = useLingui();
   const preference = alternateAction?.preference;
   const preferenceId = useId();
+  const nothingToSaveId = useId();
   const [draft, setDraft] = useState(() => initialParts(connection));
+  const [submitted, setSubmitted] = useState<ConnectionParts | null>(null);
   const [apply, sendApply] = useReducer(transitionConnectionApply, EDITING_CONNECTION);
   const saving = apply.kind === 'applying';
   const sharedChoice = sharedChoiceOf(apply);
@@ -151,32 +152,31 @@ export function ConnectToolDialog({
     const cell = connection.cells[part];
     return cell !== undefined && effective[part] && !cell.checked;
   }).length;
-  const tally =
-    addingCount > 0 && removingCount > 0
-      ? t`${plural(addingCount, { one: '# added', other: '# added' })} · ${plural(removingCount, { one: '# removed', other: '# removed' })}`
-      : addingCount > 0
-        ? plural(addingCount, { one: '# added', other: '# added' })
-        : removingCount > 0
-          ? plural(removingCount, { one: '# removed', other: '# removed' })
-          : null;
   const removingOnly = removingCount > 0 && addingCount === 0;
   const disconnecting = removingOnly && CONNECTION_PARTS.every((part) => !effective[part]);
   const widenable = canWiden(sharedChoice);
   const copiesRemovingCount = removingCount + (sharedChoice?.copies ?? 1) - 1;
-  const footerNote =
-    sharedChoice !== null
-      ? widenable
-        ? sharedChoice.tools !== null
-          ? addingCount > 0
-            ? t`Removes it for ${sharedChoice.tools}. ${plural(addingCount, { one: '# added', other: '# added' })} · ${plural(copiesRemovingCount, { one: '# removed', other: '# removed' })}`
-            : t`Removes it for ${sharedChoice.tools}. ${plural(copiesRemovingCount, { one: '# removed', other: '# removed' })}`
-          : addingCount > 0
-            ? t`Removes it for ${connection.label} and ${sharedChoice.peers}. ${plural(addingCount, { one: '# added', other: '# added' })} · ${plural(removingCount, { one: '# removed', other: '# removed' })}`
-            : t`Removes it for ${connection.label} and ${sharedChoice.peers}. ${plural(removingCount, { one: '# removed', other: '# removed' })}`
-        : tally
+  const statusNote =
+    sharedChoice !== null && widenable
+      ? sharedChoice.tools !== null
+        ? addingCount > 0
+          ? t`Removes it for ${sharedChoice.tools}. ${plural(addingCount, { one: '# added', other: '# added' })} · ${plural(copiesRemovingCount, { one: '# removed', other: '# removed' })}`
+          : t`Removes it for ${sharedChoice.tools}. ${plural(copiesRemovingCount, { one: '# removed', other: '# removed' })}`
+        : addingCount > 0
+          ? t`Removes it for ${connection.label} and ${sharedChoice.peers}. ${plural(addingCount, { one: '# added', other: '# added' })} · ${plural(removingCount, { one: '# removed', other: '# removed' })}`
+          : t`Removes it for ${connection.label} and ${sharedChoice.peers}. ${plural(removingCount, { one: '# removed', other: '# removed' })}`
       : disconnecting
         ? t`This disconnects ${connection.label} from OpenKnowledge.`
-        : tally;
+        : null;
+  const savedNotReady = notice?.kind === 'saved-not-ready';
+  const unsaved =
+    changed &&
+    (!savedNotReady ||
+      (submitted !== null && CONNECTION_PARTS.some((part) => effective[part] !== submitted[part])));
+  const opensOnly =
+    alternateAction !== undefined && !saving && !savedNotReady && !changed && sharedChoice === null;
+  const nothingToSave = !saving && !savedNotReady && sharedChoice === null && !changed;
+  const offersOpen = opensOnly || (alternateAction !== undefined && savedNotReady);
 
   function save() {
     const validationMessage = validateSave?.(effective) ?? null;
@@ -187,6 +187,7 @@ export function ConnectToolDialog({
     const next = transitionConnectionApply(apply, { kind: 'submitted' });
     if (next.kind !== 'applying') return;
     sendApply({ kind: 'submitted' });
+    setSubmitted(effective);
     void onSave(effective, next.widening.length === 0 ? undefined : next.widening)
       .then((result): ConnectionApplyOutcome => {
         if ('kind' in result) return { kind: 'saved-not-ready', message: result.message };
@@ -285,6 +286,18 @@ export function ConnectToolDialog({
               })}
             </SettingsActionGroup>
           </Fieldset.Root>
+          {preference === undefined || !offersOpen ? null : (
+            <Field>
+              <div className="flex items-center gap-2">
+                <Checkbox
+                  id={preferenceId}
+                  checked={preference.checked}
+                  onCheckedChange={preference.onCheckedChange}
+                />
+                <FieldLabel htmlFor={preferenceId}>{preference.label}</FieldLabel>
+              </div>
+            </Field>
+          )}
           {notice?.kind === 'shared' ? (
             <SharedRemovalNote choice={notice.choice} />
           ) : notice?.kind === 'invalid' ? (
@@ -302,61 +315,74 @@ export function ConnectToolDialog({
         <DialogFooter>
           <p
             role="status"
-            className="me-auto text-xs text-muted-foreground sm:self-center"
+            className="me-auto flex items-center gap-1.5 text-xs text-muted-foreground sm:self-center"
             aria-atomic="true"
           >
-            {footerNote}
+            {statusNote !== null ? (
+              <span>{statusNote}</span>
+            ) : unsaved ? (
+              <>
+                <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-primary" />
+                <span>{t`Unsaved changes`}</span>
+              </>
+            ) : null}
           </p>
           <DialogCancel render={<Button variant="outline-mono" />} disabled={saving}>
             <Trans>Cancel</Trans>
           </DialogCancel>
-          {alternateAction === undefined ? null : (
-            <div className="flex flex-col items-end gap-2">
-              {preference === undefined ? null : (
-                <Field>
-                  <div className="flex items-center gap-2">
-                    <Checkbox
-                      id={preferenceId}
-                      checked={preference.checked}
-                      disabled={saving}
-                      onCheckedChange={preference.onCheckedChange}
-                    />
-                    <FieldLabel htmlFor={preferenceId}>{preference.label}</FieldLabel>
-                  </div>
-                </Field>
-              )}
-              <Button
-                variant="ghost-mono"
-                disabled={saving}
-                focusableWhenDisabled={saving}
-                onClick={alternateAction.onClick}
+          {savedNotReady && alternateAction !== undefined ? (
+            <Button variant="ghost-mono" onClick={alternateAction.onClick}>
+              {alternateAction.label}
+            </Button>
+          ) : null}
+          {opensOnly ? (
+            <Button onClick={alternateAction.onClick}>{alternateAction.label}</Button>
+          ) : nothingToSave ? (
+            <Tooltip>
+              <TooltipTrigger
+                aria-describedby={nothingToSaveId}
+                render={
+                  <Button
+                    disabled
+                    focusableWhenDisabled
+                    // oxlint-disable-next-line shadcn/no-restyle -- Focusable disabled Save keeps its idle colors while its tooltip receives pointer events.
+                    className="data-disabled:pointer-events-auto data-disabled:cursor-not-allowed data-disabled:hover:bg-primary! data-disabled:active:translate-y-0! data-disabled:active:transform-none!"
+                  />
+                }
               >
-                {alternateAction.label}
-              </Button>
-            </div>
-          )}
-          <Button
-            variant={overwriting || removingCount > 0 ? 'destructive' : 'default'}
-            disabled={saving || (sharedChoice === null ? !changed : !widenable)}
-            focusableWhenDisabled={saving}
-            onClick={save}
-          >
-            {saving ? (
-              t`Saving`
-            ) : widenable && sharedChoice !== null ? (
-              <WidenLabel choice={sharedChoice} />
-            ) : overwriting ? (
-              t`Replace and save`
-            ) : removingOnly ? (
-              disconnecting ? (
-                t`Remove from ${name}`
+                {t`Save`}
+              </TooltipTrigger>
+              <TooltipContent>{t`No changes to save`}</TooltipContent>
+              <span id={nothingToSaveId} className="sr-only">
+                {t`No changes to save`}
+              </span>
+            </Tooltip>
+          ) : (
+            <Button
+              variant={overwriting || removingCount > 0 ? 'destructive' : 'default'}
+              disabled={saving || (sharedChoice !== null && !widenable)}
+              focusableWhenDisabled={saving}
+              onClick={save}
+            >
+              {saving ? (
+                t`Saving`
+              ) : widenable && sharedChoice !== null ? (
+                <WidenLabel choice={sharedChoice} />
+              ) : overwriting ? (
+                t`Replace and save`
+              ) : removingOnly ? (
+                disconnecting ? (
+                  t`Remove from ${name}`
+                ) : (
+                  t`Remove`
+                )
+              ) : alternateAction === undefined ? (
+                t`Save`
               ) : (
-                t`Remove`
-              )
-            ) : (
-              t`Save changes`
-            )}
-          </Button>
+                t`Save and open`
+              )}
+            </Button>
+          )}
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -436,7 +462,6 @@ function ApplyFailureAlert({ result }: { result: ApplyAgentConnectionsResult }) 
 }
 
 function agentLabel(agentId: AgentId): string {
-  if (agentId === 'claude') return connectionName(agentId);
   const labels: Partial<Record<AgentId, string>> = EDITOR_LABELS;
   return labels[agentId] ?? agentId;
 }

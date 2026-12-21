@@ -297,12 +297,6 @@ msgstr "{addedCount, plural, one {{uploadedTo} میں ایک فائل شامل �
 msgid "{addedCount, plural, one {Added one file} other {Added {addedCount} files}}"
 msgstr "{addedCount, plural, one {ایک فائل شامل کی گئی} other {{addedCount} فائلیں شامل کی گئیں}}"
 
-msgid "{addingCount, plural, one {# added} other {# added}}"
-msgstr "{addingCount, plural, one {# شامل کیا گیا} other {# شامل کیے گئے}}"
-
-msgid "{addingCount, plural, one {# added} other {# added}} · {removingCount, plural, one {# removed} other {# removed}}"
-msgstr "{addingCount, plural, one {# شامل کیا گیا} other {# شامل کیے گئے}} · {removingCount, plural, one {# ہٹا دیا گیا} other {# ہٹا دیے گئے}}"
-
 msgid "{additions, plural, one {# added} other {# added}}"
 msgstr "{additions, plural, one {# شامل کی گئی} other {# شامل کی گئیں}}"
 
@@ -1459,9 +1453,6 @@ msgstr "{readOnlySource} اس وقت تک صرف پڑھنے کے لیے ہے ج�
 
 msgid "{related, plural, one {# link update in another cloud document} other {# link updates in other cloud documents}}"
 msgstr "{related, plural, one {کلاؤڈ کی ایک اور دستاویز میں # لنک اپ ڈیٹ} other {کلاؤڈ کی دوسری دستاویزات میں # لنک اپ ڈیٹس}}"
-
-msgid "{removingCount, plural, one {# removed} other {# removed}}"
-msgstr "{removingCount, plural, one {# ہٹا دیا گیا} other {# ہٹا دیے گئے}}"
 
 msgid "{renames, plural, one {# renamed} other {# renamed}}"
 msgstr "{renames, plural, one {# کا نام تبدیل کیا گیا} other {# کے نام تبدیل کیے گئے}}"
@@ -3535,8 +3526,8 @@ msgstr "تبدیلیاں خودکار طور پر محفوظ ہو گئیں۔"
 msgid "Changes that haven't synced yet stay in the folder and sync when you choose it again."
 msgstr "جو تبدیلیاں ابھی مطابقت پذیر نہیں ہوئیں وہ فولڈر میں رہیں گی اور جب آپ اسے دوبارہ منتخب کریں گے تو مطابقت پذیر ہو جائیں گی۔"
 
-msgid "Changes were saved, but OpenKnowledge could not confirm a connection to {handoffLabel}. Check the MCP server settings for this app, then select Save changes to check again."
-msgstr "تبدیلیاں محفوظ ہو گئیں، لیکن OpenKnowledge {handoffLabel} سے کنکشن کی تصدیق نہیں کر سکا۔ اس ایپ کی MCP سرور ترتیبات چیک کریں، پھر دوبارہ جانچنے کے لیے تبدیلیاں محفوظ کریں منتخب کریں۔"
+msgid "Changes were saved, but OpenKnowledge could not confirm a connection to {handoffLabel}. Check the MCP server settings for this app, then select Save and open to check again."
+msgstr "تبدیلیاں محفوظ ہو گئیں، لیکن OpenKnowledge {handoffLabel} سے کنکشن کی تصدیق نہیں کر سکا۔ اس ایپ کی MCP سرور ترتیبات چیک کریں، پھر دوبارہ جانچنے کے لیے محفوظ کریں اور کھولیں منتخب کریں۔"
 
 msgid "Changing role"
 msgstr "کردار تبدیل کیا جا رہا ہے"
@@ -9746,6 +9737,9 @@ msgstr "ابھی تک کوئی تبدیلی لوڈ نہیں ہوئی۔"
 msgid "No changes match this search."
 msgstr "کوئی تبدیلی اس تلاش سے مماثل نہیں۔"
 
+msgid "No changes to save"
+msgstr "محفوظ کرنے کے لیے کوئی تبدیلی نہیں"
+
 msgid "No chats match your search"
 msgstr "آپ کی تلاش سے کوئی چیٹ مماثل نہیں"
 
@@ -12844,6 +12838,9 @@ msgstr "{saved} بچائیں"
 
 msgid "Save again"
 msgstr "دوبارہ محفوظ کریں"
+
+msgid "Save and open"
+msgstr "محفوظ کریں اور کھولیں"
 
 msgid "Save as “{name}”"
 msgstr "“{name}” کے نام سے محفوظ کریں"
@@ -17353,6 +17350,9 @@ msgstr "ناقابلِ حل تصویر {identity}، لائن {line}۔ حوالہ
 
 msgid "Unsafe file path in upload."
 msgstr "اپ لوڈ میں فائل کا راستہ غیر محفوظ ہے۔"
+
+msgid "Unsaved changes"
+msgstr "غیر محفوظ تبدیلیاں"
 
 msgid "Unsent edits to {documentPath} were saved on this device because it was converted from a document to a file."
 msgstr "{documentPath} کی نہ بھیجی گئی ترامیم اس ڈیوائس پر محفوظ کی گئیں کیونکہ اسے دستاویز سے فائل میں تبدیل کر دیا گیا۔"

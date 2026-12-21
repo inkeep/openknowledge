@@ -299,12 +299,6 @@ msgstr "{addedCount, plural, one {В мозг {uploadedTo} добавлен {add
 msgid "{addedCount, plural, one {Added one file} other {Added {addedCount} files}}"
 msgstr "{addedCount, plural, one {Добавлен {addedCount} файл} few {Добавлено {addedCount} файла} many {Добавлено {addedCount} файлов} other {Добавлено {addedCount} файла}}"
 
-msgid "{addingCount, plural, one {# added} other {# added}}"
-msgstr "{addingCount, plural, one {Добавлено: #} few {Добавлено: #} many {Добавлено: #} other {Добавлено: #}}"
-
-msgid "{addingCount, plural, one {# added} other {# added}} · {removingCount, plural, one {# removed} other {# removed}}"
-msgstr "{addingCount, plural, one {Добавлено: #} few {Добавлено: #} many {Добавлено: #} other {Добавлено: #}} · {removingCount, plural, one {удалено: #} few {удалено: #} many {удалено: #} other {удалено: #}}"
-
 msgid "{additions, plural, one {# added} other {# added}}"
 msgstr "{additions, plural, one {Добавлено: #} few {Добавлено: #} many {Добавлено: #} other {Добавлено: #}}"
 
@@ -1461,9 +1455,6 @@ msgstr "Рабочее пространство {readOnlySource} доступн�
 
 msgid "{related, plural, one {# link update in another cloud document} other {# link updates in other cloud documents}}"
 msgstr "{related, plural, one {# обновление ссылки в другом облачном документе} few {# обновления ссылок в других облачных документах} many {# обновлений ссылок в других облачных документах} other {# обновления ссылок в других облачных документах}}"
-
-msgid "{removingCount, plural, one {# removed} other {# removed}}"
-msgstr "{removingCount, plural, one {Удалено: #} few {Удалено: #} many {Удалено: #} other {Удалено: #}}"
 
 msgid "{renames, plural, one {# renamed} other {# renamed}}"
 msgstr "{renames, plural, one {Переименовано: #} few {Переименовано: #} many {Переименовано: #} other {Переименовано: #}}"
@@ -3537,8 +3528,8 @@ msgstr "Изменения сохранены автоматически."
 msgid "Changes that haven't synced yet stay in the folder and sync when you choose it again."
 msgstr "Изменения, которые ещё не синхронизированы, останутся в папке и синхронизируются, когда вы снова выберете её."
 
-msgid "Changes were saved, but OpenKnowledge could not confirm a connection to {handoffLabel}. Check the MCP server settings for this app, then select Save changes to check again."
-msgstr "Изменения сохранены, но OpenKnowledge не удалось подтвердить подключение к {handoffLabel}. Проверьте настройки сервера MCP для этого приложения и нажмите «Сохранить изменения», чтобы проверить ещё раз."
+msgid "Changes were saved, but OpenKnowledge could not confirm a connection to {handoffLabel}. Check the MCP server settings for this app, then select Save and open to check again."
+msgstr "Изменения сохранены, но OpenKnowledge не удалось подтвердить подключение к {handoffLabel}. Проверьте настройки сервера MCP для этого приложения и нажмите «Сохранить и открыть», чтобы проверить ещё раз."
 
 msgid "Changing role"
 msgstr "Изменение роли"
@@ -9748,6 +9739,9 @@ msgstr "Изменения ещё не загружены."
 msgid "No changes match this search."
 msgstr "Нет изменений, соответствующих этому запросу."
 
+msgid "No changes to save"
+msgstr "Нет изменений для сохранения"
+
 msgid "No chats match your search"
 msgstr "По вашему запросу чатов не найдено"
 
@@ -12846,6 +12840,9 @@ msgstr "Экономия {saved}"
 
 msgid "Save again"
 msgstr "Сохранить снова"
+
+msgid "Save and open"
+msgstr "Сохранить и открыть"
 
 msgid "Save as “{name}”"
 msgstr "Сохранить как «{name}»"
@@ -17355,6 +17352,9 @@ msgstr "Не удаётся определить изображение {identit
 
 msgid "Unsafe file path in upload."
 msgstr "Небезопасный путь к файлу в загрузке."
+
+msgid "Unsaved changes"
+msgstr "Несохранённые изменения"
 
 msgid "Unsent edits to {documentPath} were saved on this device because it was converted from a document to a file."
 msgstr "Неотправленные правки {documentPath} сохранены на этом устройстве, так как документ был преобразован в файл."

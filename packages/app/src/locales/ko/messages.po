@@ -297,12 +297,6 @@ msgstr "{addedCount, plural, other {{uploadedTo}에 {addedCount}개 파일을 �
 msgid "{addedCount, plural, one {Added one file} other {Added {addedCount} files}}"
 msgstr "{addedCount, plural, other {{addedCount}개 파일을 추가했습니다}}"
 
-msgid "{addingCount, plural, one {# added} other {# added}}"
-msgstr "{addingCount, plural, other {# 추가됨}}"
-
-msgid "{addingCount, plural, one {# added} other {# added}} · {removingCount, plural, one {# removed} other {# removed}}"
-msgstr "{addingCount, plural, other {# 추가됨}} · {removingCount, plural, other {# 제거됨}}"
-
 msgid "{additions, plural, one {# added} other {# added}}"
 msgstr "{additions, plural, other {추가 #개}}"
 
@@ -1459,9 +1453,6 @@ msgstr "워크스페이스 소유자가 구독할 때까지 {readOnlySource}은(
 
 msgid "{related, plural, one {# link update in another cloud document} other {# link updates in other cloud documents}}"
 msgstr "{related, plural, other {다른 클라우드 문서의 링크 업데이트 #개}}"
-
-msgid "{removingCount, plural, one {# removed} other {# removed}}"
-msgstr "{removingCount, plural, other {# 제거됨}}"
 
 msgid "{renames, plural, one {# renamed} other {# renamed}}"
 msgstr "{renames, plural, other {이름 변경 #개}}"
@@ -3535,8 +3526,8 @@ msgstr "변경사항이 자동으로 저장되었습니다."
 msgid "Changes that haven't synced yet stay in the folder and sync when you choose it again."
 msgstr "아직 동기화되지 않은 변경 사항은 폴더에 남아 있다가 폴더를 다시 선택하면 동기화됩니다."
 
-msgid "Changes were saved, but OpenKnowledge could not confirm a connection to {handoffLabel}. Check the MCP server settings for this app, then select Save changes to check again."
-msgstr "변경 사항을 저장했지만 OpenKnowledge에서 {handoffLabel} 연결을 확인하지 못했습니다. 이 앱의 MCP 서버 설정을 확인한 다음 변경 사항 저장을 선택하여 다시 확인하세요."
+msgid "Changes were saved, but OpenKnowledge could not confirm a connection to {handoffLabel}. Check the MCP server settings for this app, then select Save and open to check again."
+msgstr "변경 사항을 저장했지만 OpenKnowledge에서 {handoffLabel} 연결을 확인하지 못했습니다. 이 앱의 MCP 서버 설정을 확인한 다음 저장하고 열기를 선택하여 다시 확인하세요."
 
 msgid "Changing role"
 msgstr "역할 변경 중"
@@ -9746,6 +9737,9 @@ msgstr "아직 불러온 변경 사항이 없습니다."
 msgid "No changes match this search."
 msgstr "이 검색과 일치하는 변경 사항이 없습니다."
 
+msgid "No changes to save"
+msgstr "저장할 변경 사항 없음"
+
 msgid "No chats match your search"
 msgstr "검색과 일치하는 채팅이 없습니다"
 
@@ -12844,6 +12838,9 @@ msgstr "{saved} 절약"
 
 msgid "Save again"
 msgstr "다시 저장"
+
+msgid "Save and open"
+msgstr "저장하고 열기"
 
 msgid "Save as “{name}”"
 msgstr "“{name}”(으)로 저장"
@@ -17353,6 +17350,9 @@ msgstr "해결할 수 없는 이미지 {identity}, {line}행. 참조로 이동�
 
 msgid "Unsafe file path in upload."
 msgstr "업로드에 안전하지 않은 파일 경로가 있습니다."
+
+msgid "Unsaved changes"
+msgstr "저장되지 않은 변경 사항"
 
 msgid "Unsent edits to {documentPath} were saved on this device because it was converted from a document to a file."
 msgstr "{documentPath}이(가) 문서에서 파일로 변환되어 전송되지 않은 편집 내용이 이 기기에 저장되었습니다."

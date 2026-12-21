@@ -297,12 +297,6 @@ msgstr "{addedCount, plural, one {Um arquivo adicionado a {uploadedTo}} many {{a
 msgid "{addedCount, plural, one {Added one file} other {Added {addedCount} files}}"
 msgstr "{addedCount, plural, one {Um arquivo adicionado} many {{addedCount} arquivos adicionados} other {{addedCount} arquivos adicionados}}"
 
-msgid "{addingCount, plural, one {# added} other {# added}}"
-msgstr "{addingCount, plural, one {# adicionado} many {# adicionados} other {# adicionados}}"
-
-msgid "{addingCount, plural, one {# added} other {# added}} · {removingCount, plural, one {# removed} other {# removed}}"
-msgstr "{addingCount, plural, one {# adicionado} many {# adicionados} other {# adicionados}} · {removingCount, plural, one {# removido} many {# removidos} other {# removidos}}"
-
 msgid "{additions, plural, one {# added} other {# added}}"
 msgstr "{additions, plural, one {# adicionado} many {# adicionados} other {# adicionados}}"
 
@@ -1459,9 +1453,6 @@ msgstr "{readOnlySource} está em somente leitura até que um proprietário do e
 
 msgid "{related, plural, one {# link update in another cloud document} other {# link updates in other cloud documents}}"
 msgstr "{related, plural, one {# atualização de links em outro documento na nuvem} many {# atualizações de links em outros documentos na nuvem} other {# atualizações de links em outros documentos na nuvem}}"
-
-msgid "{removingCount, plural, one {# removed} other {# removed}}"
-msgstr "{removingCount, plural, one {# removido} many {# removidos} other {# removidos}}"
 
 msgid "{renames, plural, one {# renamed} other {# renamed}}"
 msgstr "{renames, plural, one {# renomeado} many {# renomeados} other {# renomeados}}"
@@ -3535,8 +3526,8 @@ msgstr "Alterações salvas automaticamente."
 msgid "Changes that haven't synced yet stay in the folder and sync when you choose it again."
 msgstr "As alterações que ainda não foram sincronizadas ficam na pasta e são sincronizadas quando você a escolher de novo."
 
-msgid "Changes were saved, but OpenKnowledge could not confirm a connection to {handoffLabel}. Check the MCP server settings for this app, then select Save changes to check again."
-msgstr "As alterações foram salvas, mas o OpenKnowledge não conseguiu confirmar a conexão com {handoffLabel}. Verifique as configurações do servidor MCP deste aplicativo e selecione Salvar alterações para conferir novamente."
+msgid "Changes were saved, but OpenKnowledge could not confirm a connection to {handoffLabel}. Check the MCP server settings for this app, then select Save and open to check again."
+msgstr "As alterações foram salvas, mas o OpenKnowledge não conseguiu confirmar a conexão com {handoffLabel}. Verifique as configurações do servidor MCP deste aplicativo e selecione Salvar e abrir para conferir novamente."
 
 msgid "Changing role"
 msgstr "Alterando função"
@@ -9746,6 +9737,9 @@ msgstr "Nenhuma alteração carregada ainda."
 msgid "No changes match this search."
 msgstr "Nenhuma alteração corresponde a esta busca."
 
+msgid "No changes to save"
+msgstr "Nenhuma alteração para salvar"
+
 msgid "No chats match your search"
 msgstr "Nenhum chat corresponde à sua busca"
 
@@ -12844,6 +12838,9 @@ msgstr "Economize {saved}"
 
 msgid "Save again"
 msgstr "Salvar novamente"
+
+msgid "Save and open"
+msgstr "Salvar e abrir"
 
 msgid "Save as “{name}”"
 msgstr "Salvar como “{name}”"
@@ -17353,6 +17350,9 @@ msgstr "Não foi possível resolver a imagem {identity}, linha {line}. Ir para a
 
 msgid "Unsafe file path in upload."
 msgstr "Caminho de arquivo inseguro no envio."
+
+msgid "Unsaved changes"
+msgstr "Alterações não salvas"
 
 msgid "Unsent edits to {documentPath} were saved on this device because it was converted from a document to a file."
 msgstr "As edições não enviadas de {documentPath} foram salvas neste dispositivo porque ele foi convertido de documento em arquivo."

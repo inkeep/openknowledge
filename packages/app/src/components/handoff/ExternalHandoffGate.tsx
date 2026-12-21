@@ -9,6 +9,7 @@ import { createContext, type ReactNode, use, useEffect, useRef, useState } from 
 import {
   type AgentConnection,
   type ApplyConnections,
+  CONNECTION_PARTS,
   connectionsFromSnapshot,
   intentsForParts,
 } from '@/components/settings/AgentConnectionDialogs';
@@ -177,6 +178,21 @@ function externalReadiness(
   return connection === undefined
     ? { kind: 'unknown', cause: 'missing-row' }
     : { kind: 'setup', connection, cliReachable: cliRouteReachable(agentId, snapshot) };
+}
+
+function keepProbedCells(previous: AgentConnection, next: AgentConnection): AgentConnection {
+  const cells = { ...next.cells };
+  for (const part of CONNECTION_PARTS) {
+    const before = previous.cells[part];
+    if (
+      before !== undefined &&
+      before.state !== 'unprobed' &&
+      (cells[part]?.state ?? 'unprobed') === 'unprobed'
+    ) {
+      cells[part] = before;
+    }
+  }
+  return { ...next, cells };
 }
 
 export function ExternalHandoffGateProvider({
@@ -420,13 +436,24 @@ export function ExternalHandoffGateProvider({
               warnReadinessBypass(setupState.pending.target, 'derivation-threw', error);
               return {
                 kind: 'saved-not-ready',
-                message: t`Changes were saved, but OpenKnowledge could not confirm a connection to ${handoffLabel}. Check the MCP server settings for this app, then select Save changes to check again.`,
+                message: t`Changes were saved, but OpenKnowledge could not confirm a connection to ${handoffLabel}. Check the MCP server settings for this app, then select Save and open to check again.`,
               };
+            }
+            if (readiness.kind === 'setup') {
+              const saved = setupState.pending;
+              setState((current) =>
+                current.kind === 'setup' && current.pending.id === saved.id
+                  ? {
+                      ...current,
+                      connection: keepProbedCells(current.connection, readiness.connection),
+                    }
+                  : current,
+              );
             }
             if (readiness.kind !== 'ready') {
               return {
                 kind: 'saved-not-ready',
-                message: t`Changes were saved, but OpenKnowledge could not confirm a connection to ${handoffLabel}. Check the MCP server settings for this app, then select Save changes to check again.`,
+                message: t`Changes were saved, but OpenKnowledge could not confirm a connection to ${handoffLabel}. Check the MCP server settings for this app, then select Save and open to check again.`,
               };
             }
             runReady(setupState.pending);

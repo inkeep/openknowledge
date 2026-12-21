@@ -17,7 +17,7 @@ import type { ElectronApplication, Locator, Page } from '@playwright/test';
 import { _electron as electron } from '@playwright/test';
 import { editorWindowMinSize } from '../../src/main/window-min-size.ts';
 import { focusAppWindow } from './_helpers/app-menu';
-import { smokeDesktopProduct, smokeDesktopProductName } from './_helpers/app-product.ts';
+import { smokeDesktopProduct } from './_helpers/app-product.ts';
 import { stopBackgroundHostsBeforeRemoving } from './_helpers/background-host-cleanup';
 import {
   openBrainOfFolder,
@@ -62,9 +62,8 @@ import {
 
 const TARGET = resolveDesktopTarget();
 const OK_SERVER_NAME = smokeDesktopProduct(TARGET).mcpServerName;
-const CLOUD_PRODUCT = smokeDesktopProductName(TARGET) === 'cloud';
 const CLAUDE_SETUP = {
-  dialogName: CLOUD_PRODUCT ? 'Claude Code' : 'Claude',
+  dialogName: 'Claude',
   introduction:
     'Choose what OpenKnowledge sets up for Claude. Covers the Claude Code terminal and the Claude app Code tab.',
 };
@@ -1262,7 +1261,7 @@ test.describe('Docked terminal — live Electron', () => {
     const s = seed('mcp-rewire', {
       fakeClaudeTui: true,
       claudeJson: { mcpServers: { 'some-other': { command: 'noop' } } },
-      claudeUserDir: CLOUD_PRODUCT,
+      claudeUserDir: true,
     });
     track(s.tmpHome, s.projectDir);
     const app = await launchApp(s, { restrictPath: true, connectionsAvailable: true });
@@ -1294,18 +1293,11 @@ test.describe('Docked terminal — live Electron', () => {
     await expect(banner).toBeVisible();
 
     await page.getByRole('button', { name: 'Connect tools' }).click();
-    if (CLOUD_PRODUCT) {
-      await expect(
-        setup.getByRole('checkbox', { name: 'Global MCP server', exact: true }),
-      ).toBeChecked();
-      await expect(setup.getByRole('checkbox', { name: 'Skill', exact: true })).toBeChecked();
-    } else {
-      await setup.getByRole('checkbox', { name: 'Global MCP server', exact: true }).uncheck();
-      await setup
-        .getByRole('checkbox', { name: 'OpenKnowledge discovery skill', exact: true })
-        .uncheck();
-    }
-    await setup.getByRole('button', { name: 'Save changes', exact: true }).click();
+    await expect(
+      setup.getByRole('checkbox', { name: 'Global MCP server', exact: true }),
+    ).toBeChecked();
+    await expect(setup.getByRole('checkbox', { name: 'Skill', exact: true })).toBeChecked();
+    await setup.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(setup).toHaveCount(0);
     await expect(banner).toHaveCount(0);
     const restartNotice = page.getByTestId('terminal-restart-banner');
@@ -1331,32 +1323,19 @@ test.describe('Docked terminal — live Electron', () => {
     expect(afterRestart).toEqual(expect.arrayContaining(initialSessions ?? []));
     await expect(terminalOutput).toContainText('FAKE_CLAUDE_TUI_READY');
     await expect(banner).toHaveCount(0);
-    if (CLOUD_PRODUCT) {
-      expect(
-        JSON.parse(readFileSync(join(s.tmpHome, '.claude.json'), 'utf8')).mcpServers[
-          OK_SERVER_NAME
-        ],
-      ).toBeDefined();
-      expect(
-        existsSync(
-          join(
-            s.tmpHome,
-            ...CLOUD_SKILL_ROOTS.user.claude.split('/'),
-            BUNDLE_SKILL_NAME.discovery,
-            'SKILL.md',
-          ),
+    expect(
+      JSON.parse(readFileSync(join(s.tmpHome, '.claude.json'), 'utf8')).mcpServers[OK_SERVER_NAME],
+    ).toBeDefined();
+    expect(
+      existsSync(
+        join(
+          s.tmpHome,
+          ...CLOUD_SKILL_ROOTS.user.claude.split('/'),
+          BUNDLE_SKILL_NAME.discovery,
+          'SKILL.md',
         ),
-      ).toBe(true);
-    } else {
-      expect(
-        JSON.parse(readFileSync(join(s.projectDir, '.mcp.json'), 'utf8')).mcpServers[
-          OK_SERVER_NAME
-        ],
-      ).toBeDefined();
-      expect(existsSync(join(s.projectDir, '.claude', 'skills', 'openknowledge', 'SKILL.md'))).toBe(
-        true,
-      );
-    }
+      ),
+    ).toBe(true);
   });
 
   test('a renderer reload preserves the open terminal and its live session', async ({

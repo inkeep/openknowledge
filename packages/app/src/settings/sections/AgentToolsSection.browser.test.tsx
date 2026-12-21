@@ -78,7 +78,7 @@ test('tool statuses sit beside their actions and remain readable at phone width'
 
   const turnOnStep = 'Turn it on in Cursor › Customize › MCPs';
   const cases = [
-    ['Claude Code', 'Manage', 'Connected', 'Connected'],
+    ['Claude', 'Manage', 'Connected', 'Connected'],
     ['Codex', 'Manage', 'Connected', 'Connected'],
     ['Cursor', 'Manage', 'Not connected', `Not connected ${turnOnStep}`],
     ['GitHub Copilot', 'Connect', 'Not connected', 'Not connected'],
@@ -173,7 +173,7 @@ test.each([
     const globalMcp = within(dialog).getByRole('checkbox', { name: 'Global MCP server' });
     expect(skill).toHaveAttribute('aria-checked', String(cliSkill));
     expect(globalMcp).toHaveAttribute('aria-checked', String(mcp));
-    expect(within(dialog).getByRole('button', { name: 'Save changes' })).toBeDisabled();
+    expect(within(dialog).getByRole('button', { name: 'Save' })).toBeDisabled();
   },
 );
 
@@ -427,7 +427,7 @@ test('Connect opens setup, a failed write keeps the tool status, and Cancel rest
     ),
   ).toBeNull();
   expect(within(dialog).queryByText(/Also connected through/)).toBeNull();
-  await h.user.click(within(dialog).getByRole('button', { name: 'Save changes' }));
+  await h.user.click(within(dialog).getByRole('button', { name: 'Save' }));
   expect((await within(dialog).findByRole('alert')).textContent).toContain('IPC channel closed');
   await h.user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
   await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
@@ -481,7 +481,7 @@ test('installed facts come from the app and terminal maps, and a configured tool
   const section = await screen.findByRole('region', { name: 'MCP and Skill' });
   const cursor = await within(section).findByRole('group', { name: 'Cursor' });
   const codex = within(section).getByRole('group', { name: 'Codex' });
-  expect(within(section).queryByRole('group', { name: 'Claude Code' })).toBeNull();
+  expect(within(section).queryByRole('group', { name: 'Claude' })).toBeNull();
   expect(within(section).getAllByRole('group')).toHaveLength(2);
   expect(within(cursor).getByText('Connected')).toBeVisible();
   expect(within(cursor).queryByText('CLI + Skill')).toBeNull();
@@ -541,9 +541,9 @@ test('a foreign entry stays Not connected with Connect and an isolated Skill nee
   const codex = await screen.findByRole('group', { name: 'Codex' });
   expect(within(codex).getByText('Not connected')).toBeVisible();
   expect(within(codex).getByRole('button', { name: 'Connect Codex' })).toBeVisible();
-  const claude = screen.getByRole('group', { name: 'Claude Code' });
+  const claude = screen.getByRole('group', { name: 'Claude' });
   expect(within(claude).getByText('Not connected')).toBeVisible();
-  expect(within(claude).getByRole('button', { name: 'Connect Claude Code' })).toBeVisible();
+  expect(within(claude).getByRole('button', { name: 'Connect Claude' })).toBeVisible();
 });
 
 test('a partial removal keeps what is left, and the retry sends only that', async () => {

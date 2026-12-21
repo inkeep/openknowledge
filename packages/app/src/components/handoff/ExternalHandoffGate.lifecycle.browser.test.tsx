@@ -1,5 +1,7 @@
 import {
   AGENT_REGISTRY,
+  EMPTY_DETECTION_SNAPSHOT,
+  EMPTY_PROBE_SNAPSHOT,
   type HandoffOutcome,
   type HandoffTarget,
   type HostSnapshot,
@@ -467,6 +469,8 @@ describe('ExternalHandoffGate', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Open cursor' }));
     await screen.findByRole('dialog');
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Global MCP server' }));
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Skill' }));
     await userEvent.click(screen.getByRole('button', { name: 'Open Cursor' }));
 
     await waitFor(() => expect(rawDispatch).toHaveBeenCalledTimes(1));
@@ -560,7 +564,7 @@ describe('ExternalHandoffGate', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Open claude-code' }));
     await screen.findByRole('dialog');
 
-    await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save and open' }));
 
     await waitFor(() => expect(rawDispatch).toHaveBeenCalledTimes(1));
     expect(rawDispatch).toHaveBeenCalledWith('claude-code', completeInput);
@@ -575,19 +579,42 @@ describe('ExternalHandoffGate', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Open claude-code' }));
     await screen.findByRole('dialog');
 
-    await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save and open' }));
 
     await waitFor(() => expect(applyConnections).toHaveBeenCalledTimes(2));
     expect(screen.getByRole('dialog')).toBeTruthy();
     const savedNotice = screen.getByText(/Changes were saved, but OpenKnowledge could not confirm/);
     expect(savedNotice.closest('[role="status"]')).toBeTruthy();
     expect(savedNotice.textContent).toContain(
-      'Changes were saved, but OpenKnowledge could not confirm a connection to Claude Code.',
+      'Changes were saved, but OpenKnowledge could not confirm a connection to Claude.',
     );
     expect(savedNotice.textContent).toContain(
-      'Check the MCP server settings for this app, then select Save changes to check again.',
+      'Check the MCP server settings for this app, then select Save and open to check again.',
     );
     expect(screen.queryByText('Something went wrong. Please try again.')).toBeNull();
+    expect(rawDispatch).not.toHaveBeenCalled();
+  });
+
+  test('after a save that is not ready, the dialog compares against what was saved', async () => {
+    const applyConnections = vi
+      .fn<ApplyConnections>()
+      .mockResolvedValueOnce(result(terminalAgentSnapshot()))
+      .mockResolvedValue(
+        result(cloudCliRouteSnapshot('claude', { cliReachable: false, globalSkill: true })),
+      );
+    const rawDispatch = vi.fn(async () => ({ ok: true as const }));
+    renderGate(applyConnections, <GateHarness rawDispatch={rawDispatch} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Open claude-code' }));
+    await screen.findByRole('dialog');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Save and open' }));
+    await screen.findByText(/Changes were saved, but OpenKnowledge could not confirm/);
+    await userEvent.click(screen.getByRole('checkbox', { name: /Global MCP server/ }));
+
+    expect(screen.queryByText('Unsaved changes')).toBeNull();
+    expect(screen.getByRole('checkbox', { name: /Skill/ }).getAttribute('aria-checked')).toBe(
+      'true',
+    );
     expect(rawDispatch).not.toHaveBeenCalled();
   });
 
@@ -606,7 +633,7 @@ describe('ExternalHandoffGate', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Open claude-code' }));
     await screen.findByRole('dialog');
 
-    await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save and open' }));
 
     const savedNotice = await screen.findByText(
       /Changes were saved, but OpenKnowledge could not confirm/,
@@ -803,7 +830,7 @@ describe('ExternalHandoffGate', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Open claude-code' }));
     await screen.findByRole('dialog');
-    await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save and open' }));
     await waitFor(() => expect(applyConnections).toHaveBeenCalledTimes(2));
     fireEvent.click(screen.getByRole('button', { name: 'Open cursor', hidden: true }));
 
@@ -867,7 +894,7 @@ describe('ExternalHandoffGate in the Cloud desktop app', () => {
       screen.getByRole('checkbox', { name: 'Skill' }),
     ]);
     await userEvent.click(screen.getByRole('checkbox', { name: 'Global MCP server' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save and open' }));
 
     await waitFor(() => expect(rawDispatch).toHaveBeenCalledTimes(1));
     expect(screen.queryByRole('alert')).toBeNull();
@@ -890,12 +917,98 @@ describe('ExternalHandoffGate in the Cloud desktop app', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Open codex' }));
     await screen.findByRole('dialog');
     await userEvent.click(screen.getByRole('checkbox', { name: 'Global MCP server' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save and open' }));
 
     expect((await screen.findByRole('alert')).textContent).toContain(
       'To save this setup, turn on Global MCP server.',
     );
     expect(applyConnections).toHaveBeenCalledTimes(1);
+    expect(rawDispatch).not.toHaveBeenCalled();
+  });
+
+  function codexUserSatisfier(piece: 'mcp' | 'skill') {
+    return AGENT_REGISTRY.codex.satisfiers.find(
+      (satisfier) => satisfier.piece === piece && satisfier.scope === 'user',
+    )?.id;
+  }
+
+  test('after an unconfirmed Skill-only save, Save and open checks again when the new read misses the terminal command', async () => {
+    inCloudDesktop();
+    const applyConnections = vi
+      .fn<ApplyConnections>()
+      .mockResolvedValueOnce(
+        result(cloudCliRouteSnapshot('codex', { cliReachable: true, globalSkill: false })),
+      )
+      .mockResolvedValue(
+        result(cloudCliRouteSnapshot('codex', { cliReachable: false, globalSkill: true })),
+      );
+    const rawDispatch = vi.fn(async () => ({ ok: true as const }));
+    renderGate(applyConnections, <GateHarness rawDispatch={rawDispatch} target="codex" />);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Open codex' }));
+    await screen.findByRole('dialog');
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Global MCP server' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save and open' }));
+    await screen.findByText(/Changes were saved, but OpenKnowledge could not confirm/);
+    await userEvent.click(screen.getByRole('button', { name: 'Save and open' }));
+
+    await waitFor(() => expect(applyConnections).toHaveBeenCalledTimes(3));
+    expect(screen.queryByText('To save this setup, turn on Global MCP server.')).toBeNull();
+    expect(rawDispatch).not.toHaveBeenCalled();
+  });
+
+  test('a post-save read that probes nothing keeps the installed Skill, so unticking it removes it', async () => {
+    inCloudDesktop();
+    const applyConnections = vi
+      .fn<ApplyConnections>()
+      .mockResolvedValueOnce(
+        result(cloudCliRouteSnapshot('codex', { cliReachable: false, globalSkill: true })),
+      )
+      .mockResolvedValue(
+        result({ probes: EMPTY_PROBE_SNAPSHOT, detection: EMPTY_DETECTION_SNAPSHOT }),
+      );
+    const rawDispatch = vi.fn(async () => ({ ok: true as const }));
+    renderGate(applyConnections, <GateHarness rawDispatch={rawDispatch} target="codex" />);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Open codex' }));
+    await screen.findByRole('dialog');
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Global MCP server' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save and open' }));
+    await screen.findByText(/Changes were saved, but OpenKnowledge could not confirm/);
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Skill' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save and open' }));
+
+    await waitFor(() => expect(applyConnections).toHaveBeenCalledTimes(3));
+    expect(applyConnections.mock.calls[2]?.[0]).toContainEqual({
+      satisfierId: codexUserSatisfier('skill'),
+      desired: 'absent',
+    });
+    expect(rawDispatch).not.toHaveBeenCalled();
+  });
+
+  test('a row changed while saving shows unsaved changes once the unconfirmed answer lands', async () => {
+    inCloudDesktop();
+    const held = Promise.withResolvers<ApplyAgentConnectionsResult>();
+    const applyConnections = vi
+      .fn<ApplyConnections>()
+      .mockResolvedValueOnce(
+        result(cloudCliRouteSnapshot('codex', { cliReachable: false, globalSkill: false })),
+      )
+      .mockReturnValueOnce(held.promise);
+    const rawDispatch = vi.fn(async () => ({ ok: true as const }));
+    renderGate(applyConnections, <GateHarness rawDispatch={rawDispatch} target="codex" />);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Open codex' }));
+    await screen.findByRole('dialog');
+    await userEvent.click(screen.getByRole('button', { name: 'Save and open' }));
+    await screen.findByRole('button', { name: 'Saving' });
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Skill' }));
+    held.resolve(
+      result(cloudCliRouteSnapshot('codex', { cliReachable: false, globalSkill: true })),
+    );
+    await screen.findByText(/Changes were saved, but OpenKnowledge could not confirm/);
+
+    expect(screen.getByText('Unsaved changes')).toBeVisible();
     expect(rawDispatch).not.toHaveBeenCalled();
   });
 
@@ -914,9 +1027,8 @@ describe('ExternalHandoffGate in the Cloud desktop app', () => {
     await userEvent.click(screen.getByRole('checkbox', { name: 'Global MCP server' }));
     await userEvent.click(screen.getByRole('checkbox', { name: 'Skill' }));
 
-    expect(screen.getByRole('button', { name: 'Save changes' }).hasAttribute('disabled')).toBe(
-      true,
-    );
+    expect(screen.queryByRole('button', { name: 'Save and open' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Open Codex' })).toBeEnabled();
     expect(applyConnections).toHaveBeenCalledTimes(1);
   });
 });

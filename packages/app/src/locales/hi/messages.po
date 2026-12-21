@@ -297,12 +297,6 @@ msgstr "{addedCount, plural, one {{uploadedTo} में एक फ़ाइल 
 msgid "{addedCount, plural, one {Added one file} other {Added {addedCount} files}}"
 msgstr "{addedCount, plural, one {एक फ़ाइल जोड़ी गई} other {{addedCount} फ़ाइलें जोड़ी गईं}}"
 
-msgid "{addingCount, plural, one {# added} other {# added}}"
-msgstr "{addingCount, plural, one {# जोड़ा गया} other {# जोड़े गए}}"
-
-msgid "{addingCount, plural, one {# added} other {# added}} · {removingCount, plural, one {# removed} other {# removed}}"
-msgstr "{addingCount, plural, one {# जोड़ा गया} other {# जोड़े गए}} · {removingCount, plural, one {# हटाया गया} other {# हटाए गए}}"
-
 msgid "{additions, plural, one {# added} other {# added}}"
 msgstr "{additions, plural, one {# जोड़ी गई} other {# जोड़ी गईं}}"
 
@@ -1459,9 +1453,6 @@ msgstr "{readOnlySource} तब तक केवल पढ़ने के ल�
 
 msgid "{related, plural, one {# link update in another cloud document} other {# link updates in other cloud documents}}"
 msgstr "{related, plural, one {किसी दूसरे क्लाउड दस्तावेज़ में # लिंक अपडेट} other {दूसरे क्लाउड दस्तावेज़ों में # लिंक अपडेट}}"
-
-msgid "{removingCount, plural, one {# removed} other {# removed}}"
-msgstr "{removingCount, plural, one {# हटाया गया} other {# हटाए गए}}"
 
 msgid "{renames, plural, one {# renamed} other {# renamed}}"
 msgstr "{renames, plural, one {# का नाम बदला गया} other {# के नाम बदले गए}}"
@@ -3535,8 +3526,8 @@ msgstr "बदलाव अपने आप सहेज दिए गए।"
 msgid "Changes that haven't synced yet stay in the folder and sync when you choose it again."
 msgstr "जो बदलाव अभी सिंक नहीं हुए हैं, वे फ़ोल्डर में रहेंगे और जब आप इसे फिर से चुनेंगे तब सिंक होंगे।"
 
-msgid "Changes were saved, but OpenKnowledge could not confirm a connection to {handoffLabel}. Check the MCP server settings for this app, then select Save changes to check again."
-msgstr "बदलाव सहेज दिए गए हैं, लेकिन OpenKnowledge {handoffLabel} से कनेक्शन की पुष्टि नहीं कर सका। इस ऐप की MCP सर्वर सेटिंग जाँचें, फिर दोबारा जाँचने के लिए बदलाव सहेजें चुनें।"
+msgid "Changes were saved, but OpenKnowledge could not confirm a connection to {handoffLabel}. Check the MCP server settings for this app, then select Save and open to check again."
+msgstr "बदलाव सहेज दिए गए हैं, लेकिन OpenKnowledge {handoffLabel} से कनेक्शन की पुष्टि नहीं कर सका। इस ऐप की MCP सर्वर सेटिंग जाँचें, फिर दोबारा जाँचने के लिए सहेजें और खोलें चुनें।"
 
 msgid "Changing role"
 msgstr "भूमिका बदली जा रही है"
@@ -9746,6 +9737,9 @@ msgstr "अभी तक कोई बदलाव लोड नहीं हु
 msgid "No changes match this search."
 msgstr "इस खोज से कोई बदलाव मेल नहीं खाता।"
 
+msgid "No changes to save"
+msgstr "सहेजने के लिए कोई बदलाव नहीं"
+
 msgid "No chats match your search"
 msgstr "आपकी खोज से कोई चैट मेल नहीं खाती"
 
@@ -12844,6 +12838,9 @@ msgstr "{saved} बचाएं"
 
 msgid "Save again"
 msgstr "फिर से सहेजें"
+
+msgid "Save and open"
+msgstr "सहेजें और खोलें"
 
 msgid "Save as “{name}”"
 msgstr "“{name}” नाम से सहेजें"
@@ -17353,6 +17350,9 @@ msgstr "हल न की जा सकने वाला चित्र {iden
 
 msgid "Unsafe file path in upload."
 msgstr "अपलोड में फ़ाइल पथ असुरक्षित है।"
+
+msgid "Unsaved changes"
+msgstr "बिना सहेजे बदलाव"
 
 msgid "Unsent edits to {documentPath} were saved on this device because it was converted from a document to a file."
 msgstr "{documentPath} के बिना भेजे गए संपादन इस डिवाइस पर सहेजे गए क्योंकि इसे दस्तावेज़ से फ़ाइल में बदल दिया गया।"

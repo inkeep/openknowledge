@@ -2241,7 +2241,7 @@ describe('TerminalPanel', () => {
         },
       });
       fireEvent.click(screen.getByRole('button', { name: 'Connect tools' }));
-      fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
       await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
       expect(terminal.kill).not.toHaveBeenCalled();
 

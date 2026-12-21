@@ -103,11 +103,11 @@ test('unticking either default only saves the part still ticked', async () => {
   const skill = within(dialog).getByRole('checkbox', { name: 'Skill' });
   await h.user.click(mcp);
   expect(skill).toBeChecked();
-  await h.user.click(within(dialog).getByRole('button', { name: 'Save changes' }));
+  await h.user.click(within(dialog).getByRole('button', { name: 'Save' }));
   await h.user.click(mcp);
   await h.user.click(skill);
   expect(mcp).toBeChecked();
-  await h.user.click(within(dialog).getByRole('button', { name: 'Save changes' }));
+  await h.user.click(within(dialog).getByRole('button', { name: 'Save' }));
   expect(intents).toEqual([
     [{ satisfierId: connection.cells.discoverySkill?.satisfierId, desired: 'present' }],
     [{ satisfierId: connection.cells.globalMcp?.satisfierId, desired: 'present' }],
@@ -134,7 +134,7 @@ test('Save sends only the selected changes and preserves a hidden brain connecti
   expect(within(dialog).getByRole('checkbox', { name: 'Global MCP server' })).not.toBeChecked();
   expect(within(dialog).getByRole('checkbox', { name: 'Skill' })).not.toBeChecked();
   await h.user.click(within(dialog).getByRole('checkbox', { name: 'Skill' }));
-  await h.user.click(within(dialog).getByRole('button', { name: 'Save changes' }));
+  await h.user.click(within(dialog).getByRole('button', { name: 'Save' }));
   expect(saved).toEqual([
     [
       {
@@ -164,9 +164,9 @@ test('a failed save stays visible until a later refusal replaces it, and editing
     />
   ));
   const dialog = await screen.findByRole('dialog');
-  await h.user.click(within(dialog).getByRole('button', { name: 'Save changes' }));
+  await h.user.click(within(dialog).getByRole('button', { name: 'Save' }));
   expect((await within(dialog).findByRole('alert')).textContent).toContain('disk full');
-  await h.user.click(within(dialog).getByRole('button', { name: 'Save changes' }));
+  await h.user.click(within(dialog).getByRole('button', { name: 'Save' }));
   expect(within(dialog).getByRole('alert').textContent).toBe('Choose a different setup.');
   await h.user.click(within(dialog).getByRole('checkbox', { name: 'Skill' }));
   expect(within(dialog).queryByRole('alert')).toBeNull();
@@ -258,9 +258,13 @@ test('a Skill shared with an installed tool explains its lock and the terminal r
 function RememberingDialog({
   onOpen,
   onSaved,
+  notReady = false,
+  held,
 }: {
   readonly onOpen: () => void;
   readonly onSaved: () => void;
+  readonly notReady?: boolean;
+  readonly held?: Promise<void>;
 }) {
   const [remember, setRemember] = useState(false);
   const snapshot = connectionSnapshot();
@@ -271,7 +275,10 @@ function RememberingDialog({
       onOpenChange={() => {}}
       onSave={async () => {
         onSaved();
-        return connectionAnswer(snapshot);
+        await held;
+        return notReady
+          ? { kind: 'saved-not-ready', message: 'Saved, but not connected yet.' }
+          : connectionAnswer(snapshot);
       }}
       alternateAction={{
         label: 'Open without setup',
@@ -286,7 +293,7 @@ function RememberingDialog({
   );
 }
 
-test('the alternate Open action keeps its remembered choice separate from Save', async () => {
+test('with nothing ticked, the handoff dialog opens the app and remembers the skip apart from Save', async () => {
   let opened = false;
   let saved = false;
   const h = mountSettingsSection(() => (
@@ -300,13 +307,123 @@ test('the alternate Open action keeps its remembered choice separate from Save',
     />
   ));
   const dialog = await screen.findByRole('dialog');
+  await h.user.click(within(dialog).getByRole('checkbox', { name: 'Global MCP server' }));
+  await h.user.click(within(dialog).getByRole('checkbox', { name: 'Skill' }));
+  expect(within(dialog).queryByRole('button', { name: 'Save and open' })).toBeNull();
   const remember = within(dialog).getByRole('checkbox', { name: 'Remember this choice' });
-  expect(remember).not.toBeChecked();
+  expect(remember.closest('[data-slot=dialog-footer]')).toBeNull();
   await h.user.click(remember);
   expect(remember).toBeChecked();
   await h.user.click(within(dialog).getByRole('button', { name: 'Open without setup' }));
   expect(opened).toBe(true);
   expect(saved).toBe(false);
+});
+
+test('with changes ticked, the handoff footer is Cancel and Save and open with an unsaved mark', async () => {
+  let opened = false;
+  let saved = false;
+  const h = mountSettingsSection(() => (
+    <RememberingDialog
+      onOpen={() => {
+        opened = true;
+      }}
+      onSaved={() => {
+        saved = true;
+      }}
+    />
+  ));
+  const dialog = await screen.findByRole('dialog');
+  const footer = dialog.querySelector<HTMLElement>('[data-slot=dialog-footer]');
+  expect(footer).not.toBeNull();
+  expect(
+    within(footer as HTMLElement)
+      .getAllByRole('button')
+      .map((button) => button.textContent),
+  ).toEqual(['Cancel', 'Save and open']);
+  expect(within(footer as HTMLElement).getByRole('status').textContent).toBe('Unsaved changes');
+  expect(within(dialog).queryByRole('button', { name: 'Open without setup' })).toBeNull();
+  expect(within(dialog).queryByRole('checkbox', { name: 'Remember this choice' })).toBeNull();
+  await h.user.click(within(dialog).getByRole('button', { name: 'Save and open' }));
+  await vi.waitFor(() => expect(saved).toBe(true));
+  expect(opened).toBe(false);
+});
+
+test('a handoff save that is not confirmed still offers Open and no longer claims unsaved changes', async () => {
+  let opened = false;
+  const h = mountSettingsSection(() => (
+    <RememberingDialog
+      notReady
+      onOpen={() => {
+        opened = true;
+      }}
+      onSaved={() => {}}
+    />
+  ));
+  const dialog = await screen.findByRole('dialog');
+  await h.user.click(within(dialog).getByRole('button', { name: 'Save and open' }));
+  expect(await within(dialog).findByText('Saved, but not connected yet.')).toBeVisible();
+  const footer = dialog.querySelector<HTMLElement>('[data-slot=dialog-footer]');
+  expect(footer).not.toBeNull();
+  expect(
+    within(footer as HTMLElement)
+      .getAllByRole('button')
+      .map((button) => button.textContent),
+  ).toEqual(['Cancel', 'Open without setup', 'Save and open']);
+  expect(within(footer as HTMLElement).getByRole('status').textContent).toBe('');
+  expect(within(dialog).getByRole('checkbox', { name: 'Remember this choice' })).toBeVisible();
+  await h.user.click(within(dialog).getByRole('button', { name: 'Open without setup' }));
+  expect(opened).toBe(true);
+});
+
+test('an unconfirmed save answered after its rows were unticked offers one Open and the recheck', async () => {
+  const held = Promise.withResolvers<void>();
+  const h = mountSettingsSection(() => (
+    <RememberingDialog notReady held={held.promise} onOpen={() => {}} onSaved={() => {}} />
+  ));
+  const dialog = await screen.findByRole('dialog');
+  await h.user.click(within(dialog).getByRole('button', { name: 'Save and open' }));
+  await within(dialog).findByRole('button', { name: 'Saving' });
+  await h.user.click(within(dialog).getByRole('checkbox', { name: 'Global MCP server' }));
+  await h.user.click(within(dialog).getByRole('checkbox', { name: 'Skill' }));
+  held.resolve();
+  expect(await within(dialog).findByText('Saved, but not connected yet.')).toBeVisible();
+  const footer = dialog.querySelector<HTMLElement>('[data-slot=dialog-footer]');
+  expect(footer).not.toBeNull();
+  expect(
+    within(footer as HTMLElement)
+      .getAllByRole('button')
+      .map((button) => button.textContent),
+  ).toEqual(['Cancel', 'Open without setup', 'Save and open']);
+});
+
+test('Save in Settings stays reachable but refuses with a reason when nothing changed', async () => {
+  const snapshot = connectionSnapshot(['codex'], {
+    'codex/mcp/user/config-entry': { state: 'satisfied' },
+    'codex/skill/user/skill-bundle-copy': { state: 'satisfied' },
+  });
+  let saves = 0;
+  const h = mountSettingsSection(() => (
+    <ConnectToolDialog
+      connection={connectionFor(snapshot)}
+      open
+      onOpenChange={() => {}}
+      onSave={async () => {
+        saves += 1;
+        return connectionAnswer(snapshot);
+      }}
+    />
+  ));
+  const dialog = await screen.findByRole('dialog');
+  const save = within(dialog).getByRole('button', { name: 'Save' });
+  expect(save).toHaveAttribute('aria-disabled', 'true');
+  expect(save).toHaveAccessibleDescription('No changes to save');
+  expect(within(dialog).getByRole('status').textContent).toBe('');
+  await h.user.hover(save);
+  expect(await screen.findByRole('tooltip')).toHaveTextContent('No changes to save');
+  save.focus();
+  await h.user.keyboard('{Enter}');
+  expect(saves).toBe(0);
+  expect(within(dialog).queryByRole('button', { name: /Open/ })).toBeNull();
 });
 
 test.each(['claude', 'pi', 'antigravity'] as const)(
@@ -375,7 +492,7 @@ test.each([
     ));
     const dialog = await screen.findByRole('dialog');
     await h.user.click(within(dialog).getByRole('checkbox', { name: 'Skill' }));
-    await h.user.click(within(dialog).getByRole('button', { name: 'Save changes' }));
+    await h.user.click(within(dialog).getByRole('button', { name: 'Save' }));
     const alert = await within(dialog).findByRole('alert');
     expect(partReason(alert, 'Global MCP server')).toContain(message);
     expect(within(alert).getByText(MAIN_FAILURE)).toBeVisible();
@@ -450,7 +567,7 @@ test('one failed save lists each failed part with its own reason', async () => {
     />
   ));
   const dialog = await screen.findByRole('dialog');
-  await h.user.click(within(dialog).getByRole('button', { name: 'Save changes' }));
+  await h.user.click(within(dialog).getByRole('button', { name: 'Save' }));
   const alert = await within(dialog).findByRole('alert');
   const mcpReason = partReason(alert, 'Global MCP server');
   expect(mcpReason).toContain('left this file alone because it could not parse it safely');
@@ -516,7 +633,7 @@ test('a rejected save reports its cause and keeps the choices and Cancel', async
     />
   ));
   const dialog = await screen.findByRole('dialog');
-  await h.user.click(within(dialog).getByRole('button', { name: 'Save changes' }));
+  await h.user.click(within(dialog).getByRole('button', { name: 'Save' }));
   expect((await within(dialog).findByRole('alert')).textContent).toContain('desktop bridge closed');
   expect(within(dialog).getByRole('checkbox', { name: 'Skill' })).toBeChecked();
   expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeEnabled();
@@ -561,8 +678,8 @@ test('a mixed draft counts the changed parts without claiming a full disconnect'
   const dialog = await screen.findByRole('dialog');
   await h.user.click(within(dialog).getByRole('checkbox', { name: 'Global MCP server' }));
   await h.user.click(within(dialog).getByRole('checkbox', { name: 'Skill' }));
-  expect(within(dialog).getByRole('status').textContent).toBe('1 added · 1 removed');
-  expect(within(dialog).getByRole('button', { name: 'Save changes' })).toBeEnabled();
+  expect(within(dialog).getByRole('status').textContent).toBe('Unsaved changes');
+  expect(within(dialog).getByRole('button', { name: 'Save' })).toBeEnabled();
 });
 
 function ControlledDialog({
@@ -616,7 +733,7 @@ test('a saved setup that is not ready stays open in a host that holds open', asy
     />
   ));
   const dialog = await screen.findByRole('dialog');
-  await h.user.click(within(dialog).getByRole('button', { name: 'Save changes' }));
+  await h.user.click(within(dialog).getByRole('button', { name: 'Save' }));
   expect(await within(dialog).findByText('Saved. Restart Codex.')).toBeVisible();
   await new Promise(requestAnimationFrame);
   expect(closed).toBe(false);
@@ -638,9 +755,9 @@ test('after a returned failure Save stays usable and Cancel closes', async () =>
     />
   ));
   const dialog = await screen.findByRole('dialog');
-  await h.user.click(within(dialog).getByRole('button', { name: 'Save changes' }));
+  await h.user.click(within(dialog).getByRole('button', { name: 'Save' }));
   await within(dialog).findByRole('alert');
-  const save = within(dialog).getByRole('button', { name: 'Save changes' });
+  const save = within(dialog).getByRole('button', { name: 'Save' });
   expect(save).toBeEnabled();
   await h.user.click(save);
   await vi.waitFor(() => expect(saves).toBe(2));
@@ -665,10 +782,24 @@ test('a pending save keeps its dialog open and closes only when the save answers
   const pending = Promise.withResolvers<Awaited<ReturnType<ConnectToolDialogProps['onSave']>>>();
   const h = mountSettingsSection(() => <HeldSaveDialog save={() => pending.promise} />);
   const dialog = await screen.findByRole('dialog');
-  await h.user.click(within(dialog).getByRole('button', { name: 'Save changes' }));
+  await h.user.click(within(dialog).getByRole('button', { name: 'Save' }));
   await h.user.keyboard('{Escape}');
   expect(dialog).toBeVisible();
   expect(within(dialog).getByRole('button', { name: 'Saving' })).toBeDisabled();
+  pending.resolve(connectionAnswer(connectionSnapshot()));
+  await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+});
+
+test('Saving stays on the button when the rows are changed back while a save runs', async () => {
+  const pending = Promise.withResolvers<Awaited<ReturnType<ConnectToolDialogProps['onSave']>>>();
+  const h = mountSettingsSection(() => <HeldSaveDialog save={() => pending.promise} />);
+  const dialog = await screen.findByRole('dialog');
+  await h.user.click(within(dialog).getByRole('button', { name: 'Save' }));
+  await within(dialog).findByRole('button', { name: 'Saving' });
+  await h.user.click(within(dialog).getByRole('checkbox', { name: 'Global MCP server' }));
+  await h.user.click(within(dialog).getByRole('checkbox', { name: 'Skill' }));
+  expect(within(dialog).getByRole('button', { name: 'Saving' })).toBeDisabled();
+  expect(within(dialog).queryByRole('button', { name: 'Save' })).toBeNull();
   pending.resolve(connectionAnswer(connectionSnapshot()));
   await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 });
@@ -677,7 +808,7 @@ test('the pressed Save keeps focus while a save runs and after it fails', async 
   const pending = Promise.withResolvers<Awaited<ReturnType<ConnectToolDialogProps['onSave']>>>();
   const h = mountSettingsSection(() => <HeldSaveDialog save={() => pending.promise} />);
   const dialog = await screen.findByRole('dialog');
-  const saveButton = within(dialog).getByRole('button', { name: 'Save changes' });
+  const saveButton = within(dialog).getByRole('button', { name: 'Save' });
   await h.user.click(saveButton);
   await within(dialog).findByRole('button', { name: 'Saving' });
   await new Promise(requestAnimationFrame);
@@ -766,7 +897,7 @@ test('a shared setup with several tools widens removal only after Remove for all
   const dialog = await screen.findByRole('dialog');
   await h.user.click(within(dialog).getByRole('checkbox', { name: 'Skill' }));
   await h.user.click(within(dialog).getByRole('checkbox', { name: 'Global MCP server' }));
-  await h.user.click(within(dialog).getByRole('button', { name: 'Save changes' }));
+  await h.user.click(within(dialog).getByRole('button', { name: 'Save' }));
   const widen = await within(dialog).findByRole('button', { name: 'Remove for all' });
   expect(requests).toHaveLength(1);
   expect(requests[0]).toHaveLength(2);

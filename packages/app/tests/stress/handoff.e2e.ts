@@ -218,12 +218,12 @@ test.describe('handoff — 9-cell matrix', () => {
     await page.getByTestId('file-tree-open-in-cursor').click();
     const dialog = page.getByRole('dialog');
     await expect(dialog).toBeVisible();
-    await dialog.getByRole('button', { name: 'Save changes' }).click();
+    await dialog.getByRole('button', { name: 'Save and open' }).click();
 
     await expect(dialog.getByRole('alert')).toContainText(
       'Something went wrong. Please try again.',
     );
-    await expect(dialog.getByRole('button', { name: 'Save changes' })).toBeEnabled();
+    await expect(dialog.getByRole('button', { name: 'Save and open' })).toBeEnabled();
     await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeEnabled();
     expect((await readCapturedHandoff(page)).handoffApiCalls).toEqual([]);
   });

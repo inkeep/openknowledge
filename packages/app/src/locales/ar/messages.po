@@ -297,12 +297,6 @@ msgstr "{addedCount, plural, zero {تمت إضافة {addedCount} ملف إلى 
 msgid "{addedCount, plural, one {Added one file} other {Added {addedCount} files}}"
 msgstr "{addedCount, plural, zero {تمت إضافة {addedCount} ملف} one {تمت إضافة ملف واحد} two {تمت إضافة ملفين} few {تمت إضافة {addedCount} ملفات} many {تمت إضافة {addedCount} ملفًا} other {تمت إضافة {addedCount} ملف}}"
 
-msgid "{addingCount, plural, one {# added} other {# added}}"
-msgstr "{addingCount, plural, zero {أُضيف #} one {أُضيف #} two {أُضيف #} few {أُضيف #} many {أُضيف #} other {أُضيف #}}"
-
-msgid "{addingCount, plural, one {# added} other {# added}} · {removingCount, plural, one {# removed} other {# removed}}"
-msgstr "{addingCount, plural, zero {أُضيف #} one {أُضيف #} two {أُضيف #} few {أُضيف #} many {أُضيف #} other {أُضيف #}} · {removingCount, plural, zero {أُزيل #} one {أُزيل #} two {أُزيل #} few {أُزيل #} many {أُزيل #} other {أُزيل #}}"
-
 msgid "{additions, plural, one {# added} other {# added}}"
 msgstr "{additions, plural, zero {المضافة: #} one {المضافة: #} two {المضافة: #} few {المضافة: #} many {المضافة: #} other {المضافة: #}}"
 
@@ -1459,9 +1453,6 @@ msgstr "{readOnlySource} للقراءة فقط إلى أن يشترك أحد م�
 
 msgid "{related, plural, one {# link update in another cloud document} other {# link updates in other cloud documents}}"
 msgstr "{related, plural, zero {# تحديث للروابط في مستندات أخرى في السحابة} one {# تحديث للروابط في مستند آخر في السحابة} two {# تحديثان للروابط في مستندات أخرى في السحابة} few {# تحديثات للروابط في مستندات أخرى في السحابة} many {# تحديثًا للروابط في مستندات أخرى في السحابة} other {# تحديث للروابط في مستندات أخرى في السحابة}}"
-
-msgid "{removingCount, plural, one {# removed} other {# removed}}"
-msgstr "{removingCount, plural, zero {أُزيل #} one {أُزيل #} two {أُزيل #} few {أُزيل #} many {أُزيل #} other {أُزيل #}}"
 
 msgid "{renames, plural, one {# renamed} other {# renamed}}"
 msgstr "{renames, plural, zero {المعاد تسميتها: #} one {المعاد تسميتها: #} two {المعاد تسميتها: #} few {المعاد تسميتها: #} many {المعاد تسميتها: #} other {المعاد تسميتها: #}}"
@@ -3535,8 +3526,8 @@ msgstr "حُفظت التغييرات تلقائيًا."
 msgid "Changes that haven't synced yet stay in the folder and sync when you choose it again."
 msgstr "تبقى التغييرات التي لم تتم مزامنتها بعد في المجلد، وتتم مزامنتها عند اختياره مرة أخرى."
 
-msgid "Changes were saved, but OpenKnowledge could not confirm a connection to {handoffLabel}. Check the MCP server settings for this app, then select Save changes to check again."
-msgstr "تم حفظ التغييرات، لكن تعذّر على OpenKnowledge تأكيد الاتصال بـ {handoffLabel}. تحقّق من إعدادات خادم MCP لهذا التطبيق، ثم اختر حفظ التغييرات للتحقق مرة أخرى."
+msgid "Changes were saved, but OpenKnowledge could not confirm a connection to {handoffLabel}. Check the MCP server settings for this app, then select Save and open to check again."
+msgstr "تم حفظ التغييرات، لكن تعذّر على OpenKnowledge تأكيد الاتصال بـ {handoffLabel}. تحقّق من إعدادات خادم MCP لهذا التطبيق، ثم اختر حفظ وفتح للتحقق مرة أخرى."
 
 msgid "Changing role"
 msgstr "جارٍ تغيير الدور"
@@ -9746,6 +9737,9 @@ msgstr "لم تُحمَّل أي تغييرات بعد."
 msgid "No changes match this search."
 msgstr "لا توجد تغييرات تطابق هذا البحث."
 
+msgid "No changes to save"
+msgstr "لا توجد تغييرات لحفظها"
+
 msgid "No chats match your search"
 msgstr "لا توجد دردشات تطابق بحثك"
 
@@ -12844,6 +12838,9 @@ msgstr "وفّر {saved}"
 
 msgid "Save again"
 msgstr "إعادة الحفظ"
+
+msgid "Save and open"
+msgstr "حفظ وفتح"
 
 msgid "Save as “{name}”"
 msgstr "حفظ باسم «{name}»"
@@ -17353,6 +17350,9 @@ msgstr "تعذّر حل الصورة {identity}، السطر {line}. انتقل 
 
 msgid "Unsafe file path in upload."
 msgstr "مسار ملف غير آمن في الملفات المرفوعة."
+
+msgid "Unsaved changes"
+msgstr "تغييرات غير محفوظة"
 
 msgid "Unsent edits to {documentPath} were saved on this device because it was converted from a document to a file."
 msgstr "حُفظت التعديلات غير المرسلة على {documentPath} على هذا الجهاز لأنه حُوّل من مستند إلى ملف."

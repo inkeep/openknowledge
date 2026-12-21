@@ -379,7 +379,7 @@ Right-click a page, folder or empty space in **Files** and choose **Open with AI
 
 If your agent is missing, choose **Configure agents** and check **Preferred agents** under **Agent connections**. In an embedded editor inside an AI tool, use that tool directly.
 
-For an external app, you can save a global [MCP connection](../reference/mcp.mdx) or open the app without one. A timeout or failed check can also open the app without confirming its tools.
+For an external app, you can save a global [MCP connection](../reference/mcp.mdx) or open the app without one. **Open** and **Don't ask again** show when the ticked rows match what the app already has set up. On a first setup the rows start ticked, so untick them to open without setup. A timeout or failed check can also open the app without confirming its tools.
 
 **Don't ask again** skips setup for that app across every brain on this computer. To restore the prompt, remove only that app's entry from `agents.skipSetupPrompt` in <PublicOnly otherwise="`settings.yml` in the internal profile">`~/.openknowledge/settings.yml`</PublicOnly>.
 

@@ -297,12 +297,6 @@ msgstr "{addedCount, plural, one {Dodano 1 plik do {uploadedTo}} few {Dodano {ad
 msgid "{addedCount, plural, one {Added one file} other {Added {addedCount} files}}"
 msgstr "{addedCount, plural, one {Dodano 1 plik} few {Dodano {addedCount} pliki} many {Dodano {addedCount} plików} other {Dodano {addedCount} pliku}}"
 
-msgid "{addingCount, plural, one {# added} other {# added}}"
-msgstr "{addingCount, plural, one {dodano #} few {dodano #} many {dodano #} other {dodano #}}"
-
-msgid "{addingCount, plural, one {# added} other {# added}} · {removingCount, plural, one {# removed} other {# removed}}"
-msgstr "{addingCount, plural, one {dodano #} few {dodano #} many {dodano #} other {dodano #}} · {removingCount, plural, one {usunięto #} few {usunięto #} many {usunięto #} other {usunięto #}}"
-
 msgid "{additions, plural, one {# added} other {# added}}"
 msgstr "{additions, plural, one {Dodano: #} few {Dodano: #} many {Dodano: #} other {Dodano: #}}"
 
@@ -1459,9 +1453,6 @@ msgstr "{readOnlySource} jest tylko do odczytu, dopóki właściciel obszaru rob
 
 msgid "{related, plural, one {# link update in another cloud document} other {# link updates in other cloud documents}}"
 msgstr "{related, plural, one {# aktualizacja linków w innym dokumencie w chmurze} few {# aktualizacje linków w innych dokumentach w chmurze} many {# aktualizacji linków w innych dokumentach w chmurze} other {# aktualizacji linków w innych dokumentach w chmurze}}"
-
-msgid "{removingCount, plural, one {# removed} other {# removed}}"
-msgstr "{removingCount, plural, one {usunięto #} few {usunięto #} many {usunięto #} other {usunięto #}}"
 
 msgid "{renames, plural, one {# renamed} other {# renamed}}"
 msgstr "{renames, plural, one {Zmieniono nazwę: #} few {Zmieniono nazwę: #} many {Zmieniono nazwę: #} other {Zmieniono nazwę: #}}"
@@ -3535,8 +3526,8 @@ msgstr "Zmiany zapisane automatycznie."
 msgid "Changes that haven't synced yet stay in the folder and sync when you choose it again."
 msgstr "Zmiany, które nie zostały jeszcze zsynchronizowane, pozostaną w folderze i zsynchronizują się, gdy wybierzesz go ponownie."
 
-msgid "Changes were saved, but OpenKnowledge could not confirm a connection to {handoffLabel}. Check the MCP server settings for this app, then select Save changes to check again."
-msgstr "Zmiany zostały zapisane, ale OpenKnowledge nie potwierdził połączenia z {handoffLabel}. Sprawdź ustawienia serwera MCP dla tej aplikacji, a potem wybierz „Zapisz zmiany”, żeby sprawdzić ponownie."
+msgid "Changes were saved, but OpenKnowledge could not confirm a connection to {handoffLabel}. Check the MCP server settings for this app, then select Save and open to check again."
+msgstr "Zmiany zostały zapisane, ale OpenKnowledge nie potwierdził połączenia z {handoffLabel}. Sprawdź ustawienia serwera MCP dla tej aplikacji, a potem wybierz „Zapisz i otwórz”, żeby sprawdzić ponownie."
 
 msgid "Changing role"
 msgstr "Zmienianie roli"
@@ -9746,6 +9737,9 @@ msgstr "Nie wczytano jeszcze żadnych zmian."
 msgid "No changes match this search."
 msgstr "Żadne zmiany nie pasują do tego wyszukiwania."
 
+msgid "No changes to save"
+msgstr "Brak zmian do zapisania"
+
 msgid "No chats match your search"
 msgstr "Żaden czat nie pasuje do wyszukiwania"
 
@@ -12844,6 +12838,9 @@ msgstr "Oszczędzasz {saved}"
 
 msgid "Save again"
 msgstr "Zapisz ponownie"
+
+msgid "Save and open"
+msgstr "Zapisz i otwórz"
 
 msgid "Save as “{name}”"
 msgstr "Zapisz jako „{name}”"
@@ -17353,6 +17350,9 @@ msgstr "Nie można rozwiązać obrazu {identity}, wiersz {line}. Przejdź do odw
 
 msgid "Unsafe file path in upload."
 msgstr "Niebezpieczna ścieżka pliku w przesyłanych plikach."
+
+msgid "Unsaved changes"
+msgstr "Niezapisane zmiany"
 
 msgid "Unsent edits to {documentPath} were saved on this device because it was converted from a document to a file."
 msgstr "Niewysłane zmiany w {documentPath} zostały zapisane na tym urządzeniu, ponieważ dokument został przekształcony w plik."
