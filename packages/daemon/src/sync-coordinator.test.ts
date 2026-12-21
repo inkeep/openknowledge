@@ -481,6 +481,7 @@ describe('parseServerListing', () => {
     skippedPaths: [],
     outsideLaneDocuments: [],
     inboundFloor: [],
+    quietInboundFloor: [],
     unsupportedNames: [],
     revisions: new Map(),
     executables: new Set(),
@@ -612,6 +613,30 @@ describe('parseServerListing', () => {
       '.claude/skills/node_modules',
       '.agents/skills/.DS_Store',
     ]);
+  });
+
+  test('a cloud file withheld only for its temporary name stays quiet, judged with its stored class', () => {
+    const listing = parseServerListing(
+      {
+        items: [
+          asset('.#slides.key', { assetClass: 'zip' }),
+          asset('.#deploy.key', { assetClass: null }),
+          asset('draft.md~'),
+          asset('node_modules/pkg/draft.md~'),
+          document('notes/#plan.md#'),
+        ],
+      },
+      router,
+    );
+
+    expect(listing.inboundFloor).toEqual([
+      '.#slides.key',
+      '.#deploy.key',
+      'draft.md~',
+      'node_modules/pkg/draft.md~',
+      'notes/#plan.md#',
+    ]);
+    expect(listing.quietInboundFloor).toEqual(['.#slides.key', 'draft.md~', 'notes/#plan.md#']);
   });
 
   test('an upload that has not completed holds its path in its status, an unknown status reads as uploading, and the other rows still parse', () => {

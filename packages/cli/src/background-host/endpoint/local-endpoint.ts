@@ -920,6 +920,7 @@ async function answerDeviceSkills(
   serve: LocalEndpointDeviceSkills,
   request: EndpointRequest,
   response: EndpointResponse,
+  page: EndpointPage,
   event: EndpointLog,
 ): Promise<void> {
   const headers = new Headers();
@@ -930,6 +931,7 @@ async function answerDeviceSkills(
   const bodiless = request.method === 'GET' || request.method === 'HEAD';
   const init: RequestInit & { duplex?: 'half' } = {
     method: request.method ?? 'GET',
+    signal: AbortSignal.any([page.gone, page.closing]),
     headers,
     ...(bodiless ? {} : { body: Readable.toWeb(request) as ReadableStream, duplex: 'half' }),
   };
@@ -1454,7 +1456,7 @@ export async function startLocalEndpoint(options: {
       return;
     }
     if (route.kind === 'device-skills') {
-      void answerDeviceSkills(route.serve, request, response, options.event);
+      void answerDeviceSkills(route.serve, request, response, pageOf(response), options.event);
       return;
     }
     if (route.kind === 'start-at-login') {

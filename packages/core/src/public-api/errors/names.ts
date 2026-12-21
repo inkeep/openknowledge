@@ -123,7 +123,7 @@ export const ERROR_NAMES = {
     'Sending invitations needs an email address at an approved company domain.',
   'concurrent-operation': 'Another operation on the same target is in progress.',
   'concurrent-overwrite-refused':
-    'Another writer changed the document moments before; send the change again shortly.',
+    'The content changed or could not be verified. If the response includes Retry-After, wait for the specified delay. Read the current version before retrying.',
   'config-not-writable': 'The settings file cannot be written.',
   conflict: "The request conflicts with the target's current state.",
   'content-mismatch': 'The bytes sent do not match their declared size or digest.',

@@ -21,7 +21,11 @@ import {
   type UploadListingState,
   type UploadMode,
 } from '@inkeep/openknowledge-core/uploads';
-import { isNeverSyncedInboundPath, isSkillBundlePathWithheld } from '@inkeep/openknowledge-server';
+import {
+  isNeverSyncedInboundFolder,
+  isNeverSyncedInboundPath,
+  isSkillBundlePathWithheld,
+} from '@inkeep/openknowledge-server';
 import type { FileId } from './file-id.ts';
 import { type HostNameRules, refusesHostName } from './windows-names.ts';
 
@@ -222,7 +226,7 @@ function isServedSkillLinkSlot(relPath: string): boolean {
 export function isLinkOnInboundFloor(relPath: string): boolean {
   return (
     isGitOrSecretInboundPath(relPath, null) ||
-    (isNeverSyncedInboundPath(relPath) && !isServedSkillLinkSlot(relPath))
+    (isNeverSyncedInboundFolder(relPath) && !isServedSkillLinkSlot(relPath))
   );
 }
 

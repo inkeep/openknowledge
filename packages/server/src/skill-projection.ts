@@ -11,7 +11,12 @@ import {
   USER_SKILL_EDITOR_IDS,
 } from '@inkeep/openknowledge-core';
 import type { SkillHostId } from '@inkeep/openknowledge-core/skills-catalog';
-import { isSkillBundlePathWithheld } from './content-filter.ts';
+import {
+  isAlwaysSkipFile,
+  isSkillBundleFolderWithheld,
+  isSkillBundlePathWithheld,
+  isSystemSkipFile,
+} from './content-filter.ts';
 import { tracedMkdirSync, tracedRenameSync, tracedRmSync, tracedSymlinkSync } from './fs-traced.ts';
 import { copyManagedSkillDir, removeManagedSkillCopy } from './managed-skill-copy.ts';
 import { isInternalBundleSkillName } from './skill-bundles.ts';
@@ -508,22 +513,31 @@ export function reverseProjectSkill(
 
 const MAX_BUNDLED_FILE_BYTES = 256 * 1024;
 
-export function listSkillBundledFilePaths(skillDir: string): string[] {
+export function listSkillBundledFilePaths(skillDir: string, { forRemoval = false } = {}): string[] {
   try {
-    if (!existsSync(skillDir)) return [];
     return listSkillFiles(skillDir).filter((rel) => rel !== 'SKILL.md');
-  } catch {
+  } catch (error) {
+    if (forRemoval) throw error;
     return [];
   }
 }
 
-function listSkillFiles(dir: string, prefix = ''): string[] {
+export function listSkillFilesLeftOutByName(skillDir: string): string[] {
+  return listSkillFiles(skillDir, (rel) => isAlwaysSkipFile(rel) && !isSystemSkipFile(rel));
+}
+
+function listSkillFiles(
+  dir: string,
+  keep: (rel: string) => boolean = (rel) => !isSkillBundlePathWithheld(rel),
+  prefix = '',
+): string[] {
   const out: string[] = [];
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
-    if (isSkillBundlePathWithheld(rel)) continue;
-    if (entry.isDirectory()) out.push(...listSkillFiles(join(dir, entry.name), rel));
-    else if (entry.isFile()) out.push(rel);
+    if (entry.isDirectory()) {
+      if (!isSkillBundleFolderWithheld(rel))
+        out.push(...listSkillFiles(join(dir, entry.name), keep, rel));
+    } else if (entry.isFile() && keep(rel)) out.push(rel);
   }
   return out.sort();
 }

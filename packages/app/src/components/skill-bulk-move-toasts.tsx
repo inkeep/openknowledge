@@ -1,7 +1,11 @@
 import type { SkillScope } from '@inkeep/openknowledge-core/schemas/api';
 import { t } from '@lingui/core/macro';
 import { EntityName } from '@/components/entity-name';
-import { type MoveSkillScopeResult, skillMoveRetainedBatchToast } from '@/lib/skills-api';
+import {
+  type MoveSkillScopeResult,
+  skillMoveBatchTitle,
+  skillMoveRetainedBatchToast,
+} from '@/lib/skills-api';
 import { toast } from '@/lib/toast';
 
 export interface BulkSkillMoveResult {
@@ -35,6 +39,7 @@ export function showBulkSkillMoveToasts(input: {
   }
   if (warned.length > 0) {
     toast.show({
+      scope: 'brain',
       title: t`Some skills were moved with a warning`,
       tone: 'warning',
       description: (
@@ -50,10 +55,13 @@ export function showBulkSkillMoveToasts(input: {
     });
   } else if (retainedSummary === undefined && moved > 0) {
     toast.show({
+      scope: 'brain',
       title:
-        toScope === 'global'
-          ? t`Moved ${moved} skills to Global`
-          : t`Moved ${moved} skills to Brain`,
+        failures.length > 0
+          ? skillMoveBatchTitle(moved, results.length, toScope)
+          : toScope === 'global'
+            ? t`Moved ${moved} skills to Global`
+            : t`Moved ${moved} skills to Brain`,
       tone: 'success',
     });
   }

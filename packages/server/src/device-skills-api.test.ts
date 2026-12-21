@@ -1,4 +1,5 @@
 import {
+  chmodSync,
   closeSync,
   existsSync,
   lstatSync,
@@ -19,6 +20,7 @@ import { expect, onTestFinished, test, vi } from 'vitest';
 import { createDeviceSkillsApi } from './device-skills-api.ts';
 import * as disk from './fs-traced.ts';
 import { readInstalledSkills, recordSkillInstall } from './installed-skills-marker.ts';
+import * as machineCatalog from './machine-skill-catalog.ts';
 import { skillCopyFixture, skillHash } from './skill-copy-fixture.test-helper.ts';
 import * as placements from './skill-placements.ts';
 import { readSkillPlacementsStore } from './skill-placements-store.ts';
@@ -295,9 +297,14 @@ test.each([
   { method: 'DELETE', removeFolder: false },
   { method: 'DELETE', removeFolder: true },
 ])(
-  'conditional $method refuses a skill removed during copy sync (removeFolder=$removeFolder)',
+  'conditional $method refuses a skill removed before the queued write (removeFolder=$removeFolder)',
   async ({ method, removeFolder }) => {
     const home = skillCopyFixture();
+    const catalog = machineCatalog.createMachineSkillCatalog(home);
+    const makeCatalog = vi
+      .spyOn(machineCatalog, 'createMachineSkillCatalog')
+      .mockReturnValueOnce(catalog);
+    onTestFinished(() => makeCatalog.mockRestore());
     const { handle } = createDeviceSkillsApi({ home });
     const url = `https://local.example${LOCAL_DEVICE_SKILLS_PATH}/writer`;
     const manifest = join(home, '.agents/skills/writer/SKILL.md');
@@ -309,16 +316,26 @@ test.each([
       }),
     );
     expect(created?.status).toBe(201);
-    const sync = vi
-      .spyOn(placements, 'resyncRecordedSkillCopies')
-      .mockImplementationOnce(async () => {
-        unlinkSync(manifest);
-        if (removeFolder) rmdirSync(join(home, '.agents/skills/writer'));
-        return { refreshed: 0, refused: 0 };
-      });
-    onTestFinished(() => {
-      sync.mockRestore();
-    });
+    const remove = () => {
+      unlinkSync(manifest);
+      if (removeFolder) rmdirSync(join(home, '.agents/skills/writer'));
+    };
+    if (method === 'DELETE') {
+      const removing = catalog.removing;
+      catalog.removing = (write) =>
+        removing(() => {
+          remove();
+          return write();
+        });
+    } else {
+      const sync = vi
+        .spyOn(placements, 'resyncRecordedSkillCopies')
+        .mockImplementationOnce(async () => {
+          remove();
+          return { refreshed: 0, refused: 0 };
+        });
+      onTestFinished(() => sync.mockRestore());
+    }
     const response = await handle(
       new Request(url, {
         method,
@@ -402,6 +419,856 @@ test.each([
   },
 );
 
+test('a temporary file that appears in the Global folder a brain skill moves into stays and the move completes', async () => {
+  const home = skillCopyFixture();
+  const target = join(home, '.agents/skills/pdf');
+  const skillMd = '---\nname: pdf\ndescription: PDF.\n---\n# PDF\n';
+  const happened = { backup: false, deleted: false };
+  const brainSkill = async () => {
+    if (happened.deleted)
+      throw new ORPCError('NOT_FOUND', { status: 404, message: 'No skill pdf.' });
+    if (!happened.backup && existsSync(join(target, 'SKILL.md'))) {
+      writeFileSync(join(target, 'notes.md~'), 'unsaved text');
+      happened.backup = true;
+    }
+    return {
+      name: 'pdf',
+      path: 'skills/pdf/SKILL.md',
+      files: [{ path: 'SKILL.md', text: skillMd }],
+    };
+  };
+  const api = {
+    brains: {
+      skills: {
+        get: brainSkill,
+        delete: async () => {
+          happened.deleted = true;
+          return { existed: true, skill: null, trashEntry: null };
+        },
+      },
+      folders: { lookup: async () => ({ id: 'fld_pdf', path: 'skills/pdf' }) },
+    },
+  };
+  const { handle } = createDeviceSkillsApi({
+    home,
+    brain: async (brainId) => ({
+      kind: 'brain',
+      brainId,
+      api: api as unknown as PublicApiClient,
+      bytes: () => Promise.reject(new Error('the skill has no stored files')),
+    }),
+  });
+
+  const response = await handle(
+    new Request(`https://local.example${LOCAL_DEVICE_SKILLS_PATH}/pdf/move-scope`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        brainId: 'brn_0000000000000000000000',
+        fromScope: 'brain',
+        toScope: 'global',
+      }),
+    }),
+  );
+
+  expect(happened.backup).toBe(true);
+  expect(response?.status).toBe(200);
+  expect(happened.deleted).toBe(true);
+  expect(readFileSync(join(target, 'SKILL.md'), 'utf-8')).toContain('# PDF');
+  expect(readFileSync(join(target, 'notes.md~'), 'utf-8')).toBe('unsaved text');
+});
+
+function globalSkillMd(name: string) {
+  return `---\nname: ${name}\ndescription: PDF.\n---\n# PDF\n`;
+}
+
+function fakeBrain(
+  onFirstCopyRead: () => {
+    readonly gone: boolean;
+    readonly listed?: boolean;
+    readonly fail?: Error;
+  } = () => ({
+    gone: false,
+  }),
+  onUndoRead?: () => void,
+) {
+  const beforeImport = vi.fn();
+  const state = {
+    imported: undefined as { path: string; text: string }[] | undefined,
+    deleted: false,
+    unlisted: false,
+    copyReads: 0,
+  };
+  const api = {
+    brains: {
+      skills: {
+        get: async ({ includeContent }: { includeContent?: boolean }) => {
+          if (state.imported === undefined) beforeImport();
+          if (state.imported === undefined || state.deleted || state.unlisted)
+            throw new ORPCError('NOT_FOUND', { status: 404, message: 'No skill pdf.' });
+          if (includeContent === true) {
+            state.copyReads += 1;
+            if (state.copyReads === 2) onUndoRead?.();
+            const read = state.copyReads === 1 ? onFirstCopyRead() : { gone: false };
+            if (read.listed === false) state.unlisted = true;
+            if (read.fail !== undefined) throw read.fail;
+            if (read.gone)
+              throw new ORPCError('NOT_FOUND', { status: 404, message: 'No skill pdf.' });
+          }
+          return { name: 'pdf', path: 'skills/pdf/SKILL.md', files: state.imported };
+        },
+        import: async ({ files }: { files: { path: string; text: string }[] }) => {
+          state.imported = files;
+          return { name: 'pdf', path: 'skills/pdf/SKILL.md' };
+        },
+        delete: async () => {
+          state.deleted = true;
+          return { existed: true, skill: null, trashEntry: null };
+        },
+      },
+      folders: { lookup: async () => ({ id: 'fld_pdf', path: 'skills/pdf' }) },
+    },
+  };
+  const brain = async (brainId: string) => ({
+    kind: 'brain' as const,
+    brainId,
+    api: api as unknown as PublicApiClient,
+    bytes: () => Promise.reject(new Error('the skill has no stored files')),
+  });
+  return { state, brain, beforeImport };
+}
+
+function globalToBrainRequest() {
+  return new Request(`https://local.example${LOCAL_DEVICE_SKILLS_PATH}/pdf/move-scope`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      brainId: 'brn_0000000000000000000000',
+      fromScope: 'global',
+      toScope: 'brain',
+    }),
+  });
+}
+
+test('a Global copy that cannot be put back after a temporary file turns up keeps the brain copy, even when a sibling copy looks whole', async () => {
+  const home = skillCopyFixture();
+  const agents = join(home, '.agents/skills/pdf');
+  const claude = join(home, '.claude/skills/pdf');
+  for (const dir of [agents, claude]) {
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'SKILL.md'), globalSkillMd('pdf'));
+  }
+  const { state, brain } = fakeBrain();
+  const rename = disk.tracedRenameSync;
+  const staged: string[] = [];
+  const spy = vi.spyOn(disk, 'tracedRenameSync').mockImplementation((from, to) => {
+    rename(from, to);
+    if (from === claude && String(to).endsWith('-backup')) {
+      staged.push(String(to));
+      writeFileSync(join(String(to), 'notes.md~'), 'unsaved text');
+      mkdirSync(claude);
+      writeFileSync(join(claude, 'other.md'), 'another writer');
+    }
+  });
+  onTestFinished(() => spy.mockRestore());
+  const { handle } = createDeviceSkillsApi({ home, brain });
+
+  const response = await handle(globalToBrainRequest());
+  const body = await response?.json();
+
+  expect(staged).toHaveLength(1);
+  expect(response?.status).toBe(409);
+  expect(body).toMatchObject({
+    code: 'DEVICE_SKILL_MOVE_REFUSED',
+    message: expect.stringContaining(staged[0] ?? ''),
+    data: { moveRefusal: 'source_not_removed', copyRemoved: false },
+  });
+  expect(state.deleted).toBe(false);
+  expect(readFileSync(join(agents, 'SKILL.md'), 'utf-8')).toBe(globalSkillMd('pdf'));
+  expect(readFileSync(join(staged[0] ?? '', 'notes.md~'), 'utf-8')).toBe('unsaved text');
+  expect(readFileSync(join(claude, 'other.md'), 'utf-8')).toBe('another writer');
+});
+
+function beforeRemoval(home: string, intervene: () => void) {
+  const catalog = machineCatalog.createMachineSkillCatalog(home);
+  const removing = catalog.removing;
+  catalog.removing = (write) =>
+    removing(() => {
+      intervene();
+      return write();
+    });
+  const make = vi.spyOn(machineCatalog, 'createMachineSkillCatalog').mockReturnValueOnce(catalog);
+  onTestFinished(() => make.mockRestore());
+}
+
+test('a disconnect while Global removal waits preserves the source and destination', async () => {
+  const home = skillCopyFixture();
+  const dir = join(home, '.agents/skills/pdf');
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'SKILL.md'), globalSkillMd('pdf'));
+  const cancel = new AbortController();
+  beforeRemoval(home, () => cancel.abort());
+  const { state, brain } = fakeBrain();
+  const { handle } = createDeviceSkillsApi({ home, brain });
+  await handle(new Request(globalToBrainRequest(), { signal: cancel.signal }));
+  expect(cancel.signal.aborted).toBe(true);
+  expect(state.imported).toBeDefined();
+  expect(state.deleted).toBe(false);
+  expect(readFileSync(join(dir, 'SKILL.md'), 'utf8')).toBe(globalSkillMd('pdf'));
+});
+
+test.each(['brain', 'name'] as const)(
+  'a disconnect during %s lookup stops before import and skips recovery reads',
+  async (step) => {
+    const home = skillCopyFixture();
+    const dir = join(home, '.agents/skills/pdf');
+    const cancel = new AbortController();
+    const { state, brain, beforeImport } = fakeBrain();
+    if (step === 'name') {
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, 'SKILL.md'), globalSkillMd('pdf'));
+      beforeImport.mockImplementationOnce(() => cancel.abort());
+    }
+    const { handle } = createDeviceSkillsApi({
+      home,
+      brain: async (id) => {
+        const result = await brain(id);
+        if (step === 'brain') cancel.abort();
+        return result;
+      },
+    });
+    const result = await handle(new Request(globalToBrainRequest(), { signal: cancel.signal }));
+    expect(cancel.signal.aborted).toBe(true);
+    expect(state.imported).toBeUndefined();
+    if (step === 'name')
+      expect(readFileSync(join(dir, 'SKILL.md'), 'utf8')).toBe(globalSkillMd('pdf'));
+    else expect(existsSync(dir)).toBe(false);
+    expect(result?.status).toBe(499);
+    expect(await result?.json()).toMatchObject({ code: 'CLIENT_CLOSED_REQUEST' });
+    expect(beforeImport).toHaveBeenCalledTimes(step === 'name' ? 1 : 0);
+  },
+);
+
+function brainToGlobalRequest(signal: AbortSignal) {
+  return new Request(globalToBrainRequest(), {
+    signal,
+    body: JSON.stringify({
+      brainId: 'brn_0000000000000000000000',
+      fromScope: 'brain',
+      toScope: 'global',
+    }),
+  });
+}
+
+test('a disconnect while reading the brain skill takes precedence over a Global name conflict', async () => {
+  const home = skillCopyFixture();
+  const dir = join(home, '.agents/skills/pdf');
+  mkdirSync(dir, { recursive: true });
+  const original = `${globalSkillMd('pdf')}Local edits.\n`;
+  writeFileSync(join(dir, 'SKILL.md'), original);
+  const cancel = new AbortController();
+  const { state, brain } = fakeBrain(() => {
+    cancel.abort();
+    return { gone: false };
+  });
+  state.imported = [{ path: 'SKILL.md', text: globalSkillMd('pdf') }];
+  const { handle } = createDeviceSkillsApi({ home, brain });
+  const response = await handle(brainToGlobalRequest(cancel.signal));
+  expect(response?.status).toBe(499);
+  expect(await response?.json()).toMatchObject({ code: 'CLIENT_CLOSED_REQUEST' });
+  expect(state.deleted).toBe(false);
+  expect(readFileSync(join(dir, 'SKILL.md'), 'utf8')).toBe(original);
+});
+
+test('a disconnect while the new Global copy waits to be installed leaves only the brain original', async () => {
+  const home = skillCopyFixture();
+  const cancel = new AbortController();
+  const { state, brain } = fakeBrain();
+  state.imported = [{ path: 'SKILL.md', text: globalSkillMd('pdf') }];
+  const catalog = machineCatalog.createMachineSkillCatalog(home);
+  const changing = catalog.changing;
+  catalog.changing = (write) =>
+    changing(() => {
+      cancel.abort();
+      return write();
+    });
+  const make = vi.spyOn(machineCatalog, 'createMachineSkillCatalog').mockReturnValueOnce(catalog);
+  onTestFinished(() => make.mockRestore());
+  const { handle } = createDeviceSkillsApi({ home, brain });
+  const response = await handle(brainToGlobalRequest(cancel.signal));
+  expect(cancel.signal.aborted).toBe(true);
+  expect(state.deleted).toBe(false);
+  expect(existsSync(join(home, '.agents/skills/pdf'))).toBe(false);
+  expect(response?.status).toBe(499);
+  expect(await response?.json()).toMatchObject({ code: 'CLIENT_CLOSED_REQUEST' });
+});
+
+test('a move cancelled during the undo read leaves the destination in place', async () => {
+  const home = skillCopyFixture();
+  const agents = join(home, '.agents/skills/pdf');
+  mkdirSync(agents, { recursive: true });
+  writeFileSync(join(agents, 'SKILL.md'), globalSkillMd('pdf'));
+  const cancel = new AbortController();
+  const { state, brain } = fakeBrain(
+    () => ({ gone: true }),
+    () => cancel.abort(),
+  );
+  const { handle } = createDeviceSkillsApi({ home, brain });
+  await handle(new Request(globalToBrainRequest(), { signal: cancel.signal }));
+  expect(state.copyReads).toBe(2);
+  expect(cancel.signal.aborted).toBe(true);
+  expect(state.deleted).toBe(false);
+  expect(readFileSync(join(agents, 'SKILL.md'), 'utf8')).toBe(globalSkillMd('pdf'));
+});
+
+test('a temporary file that turns up in a Global skill while its brain copy cannot be read back is not reported as kept or gone', async () => {
+  const home = skillCopyFixture();
+  const agents = join(home, '.agents/skills/pdf');
+  mkdirSync(agents, { recursive: true });
+  writeFileSync(join(agents, 'SKILL.md'), globalSkillMd('pdf'));
+  const { state, brain } = fakeBrain(() => {
+    writeFileSync(join(agents, 'notes.md~'), 'unsaved text');
+    return { gone: true };
+  });
+  const { handle } = createDeviceSkillsApi({ home, brain });
+
+  const response = await handle(globalToBrainRequest());
+  const body = await response?.json();
+
+  expect(state.copyReads).toBeGreaterThan(0);
+  expect(state.deleted).toBe(false);
+  expect(response?.status).toBe(409);
+  expect(body).toMatchObject({
+    code: 'DEVICE_SKILL_MOVE_REFUSED',
+    message: expect.stringContaining('~/.agents/skills/pdf/notes.md~'),
+    data: { moveRefusal: 'copy_mismatch', copyRemoved: false },
+  });
+  expect(body.message).not.toContain('new copy was kept');
+  expect(body.message).not.toContain('no longer there');
+  expect(body.message).toContain('could not be confirmed');
+  expect(readFileSync(join(agents, 'notes.md~'), 'utf-8')).toBe('unsaved text');
+  expect(existsSync(join(agents, 'SKILL.md'))).toBe(true);
+});
+
+test('a temporary file that turns up in a Global skill while its brain copy reads as missing keeps the file advice', async () => {
+  const home = skillCopyFixture();
+  const agents = join(home, '.agents/skills/pdf');
+  mkdirSync(agents, { recursive: true });
+  writeFileSync(join(agents, 'SKILL.md'), globalSkillMd('pdf'));
+  const { state, brain } = fakeBrain(() => {
+    writeFileSync(join(agents, 'notes.md~'), 'unsaved text');
+    return { gone: true, listed: false };
+  });
+  const { handle } = createDeviceSkillsApi({ home, brain });
+
+  const response = await handle(globalToBrainRequest());
+  const body = await response?.json();
+
+  expect(state.unlisted).toBe(true);
+  expect(state.deleted).toBe(false);
+  expect(body).toMatchObject({
+    code: 'DEVICE_SKILL_MOVE_REFUSED',
+    message: expect.stringContaining('~/.agents/skills/pdf/notes.md~'),
+    data: { copyRemoved: false },
+  });
+  expect(body.message).toContain('outside your skill folders');
+  expect(body.message).not.toContain('no longer there');
+  expect(readFileSync(join(agents, 'notes.md~'), 'utf-8')).toBe('unsaved text');
+});
+
+test('a Global move with a same-name folder that is not a copy of the skill is refused before anything is written', async () => {
+  const home = skillCopyFixture();
+  const claude = join(home, '.claude/skills/pdf');
+  const unrelated = join(home, '.agents/skills/pdf');
+  mkdirSync(claude, { recursive: true });
+  writeFileSync(join(claude, 'SKILL.md'), globalSkillMd('pdf'));
+  mkdirSync(unrelated, { recursive: true });
+  writeFileSync(join(unrelated, 'notes.txt~'), 'not a skill');
+  const { state, brain } = fakeBrain();
+  const rename = disk.tracedRenameSync;
+  const staged: string[] = [];
+  const spy = vi.spyOn(disk, 'tracedRenameSync').mockImplementation((from, to) => {
+    staged.push(String(from));
+    return rename(from, to);
+  });
+  onTestFinished(() => spy.mockRestore());
+  const { handle } = createDeviceSkillsApi({ home, brain });
+
+  const response = await handle(globalToBrainRequest());
+  const body = await response?.json();
+
+  expect(state.imported).toBeUndefined();
+  expect(staged).not.toContain(unrelated);
+  expect(response?.status).toBe(400);
+  expect(body.message).toContain('could not be verified as a copy of it');
+  expect(body.message).toContain('move it aside if it does not');
+  expect(body.message).toContain('nothing was moved');
+  expect(readFileSync(join(unrelated, 'notes.txt~'), 'utf-8')).toBe('not a skill');
+  expect(readFileSync(join(claude, 'SKILL.md'), 'utf-8')).toBe(globalSkillMd('pdf'));
+});
+
+test('a Global move whose editor copies differ is refused before anything is written', async () => {
+  const home = skillCopyFixture();
+  const agents = join(home, '.agents/skills/pdf');
+  const claude = join(home, '.claude/skills/pdf');
+  for (const [dir, text] of [
+    [agents, globalSkillMd('pdf')],
+    [claude, `${globalSkillMd('pdf')}Edited for Claude.\n`],
+  ] as const) {
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'SKILL.md'), text);
+  }
+  const { state, brain } = fakeBrain();
+  const { handle } = createDeviceSkillsApi({ home, brain });
+
+  const response = await handle(globalToBrainRequest());
+  const body = await response?.json();
+
+  expect(state.imported).toBeUndefined();
+  expect(response?.status).toBe(400);
+  expect(body.message).toContain('differs from the version that would be copied');
+  expect(body.message).toContain('nothing was moved');
+  expect(readFileSync(join(claude, 'SKILL.md'), 'utf-8')).toContain('Edited for Claude.');
+  expect(readFileSync(join(agents, 'SKILL.md'), 'utf-8')).toBe(globalSkillMd('pdf'));
+});
+
+test('a Global move from an editor folder that links outside the known skill folders is refused before anything is written', async () => {
+  const home = skillCopyFixture();
+  const redirected = join(home, 'dotfiles/claude-skills');
+  mkdirSync(join(redirected, 'pdf'), { recursive: true });
+  writeFileSync(join(redirected, 'pdf/SKILL.md'), globalSkillMd('pdf'));
+  mkdirSync(join(home, '.claude'), { recursive: true });
+  symlinkSync(
+    redirected,
+    join(home, '.claude/skills'),
+    process.platform === 'win32' ? 'junction' : 'dir',
+  );
+  const { state, brain } = fakeBrain();
+  const { handle } = createDeviceSkillsApi({ home, brain });
+
+  const response = await handle(globalToBrainRequest());
+  const body = await response?.json();
+
+  expect(state.imported).toBeUndefined();
+  expect(response?.status).toBe(400);
+  expect(body.message).toContain('cannot remove');
+  expect(body.message).toContain('~/.claude/skills/pdf');
+  expect(body.message).toContain('nothing was moved');
+  expect(body.message).not.toMatch(/remove the copy/i);
+  expect(readFileSync(join(redirected, 'pdf/SKILL.md'), 'utf-8')).toBe(globalSkillMd('pdf'));
+});
+
+test.each(['before', 'during'])(
+  'a linked parent hiding a regular file %s import names the link risk',
+  async (timing) => {
+    const home = skillCopyFixture();
+    const agents = join(home, '.agents/skills/pdf');
+    mkdirSync(agents, { recursive: true });
+    writeFileSync(join(agents, 'SKILL.md'), globalSkillMd('pdf'));
+    const archive = join(home, 'archive');
+    mkdirSync(archive);
+    writeFileSync(join(archive, 'pdf'), 'unrelated draft');
+    const redirect = () => {
+      mkdirSync(join(home, '.claude'), { recursive: true });
+      symlinkSync(
+        archive,
+        join(home, '.claude/skills'),
+        process.platform === 'win32' ? 'junction' : 'dir',
+      );
+    };
+    if (timing === 'before') redirect();
+    const { state, brain } = fakeBrain(() => {
+      if (timing === 'during') redirect();
+      return { gone: false };
+    });
+    const { handle } = createDeviceSkillsApi({ home, brain });
+    const response = await handle(globalToBrainRequest());
+    const body = await response?.json();
+
+    expect(response?.status).toBe(timing === 'before' ? 400 : 409);
+    expect(state.imported !== undefined).toBe(timing === 'during');
+    expect(body.message).toContain('~/.claude/skills/pdf');
+    expect(body.message).toMatch(/parent.*link/i);
+    expect(body.message).not.toMatch(/has a folder at|move it aside/i);
+    expect(readFileSync(join(archive, 'pdf'), 'utf8')).toBe('unrelated draft');
+    expect(readFileSync(join(agents, 'SKILL.md'), 'utf8')).toBe(globalSkillMd('pdf'));
+  },
+);
+
+test.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+  'a Global move whose other editor folder cannot be checked is refused before anything is written',
+  async () => {
+    const home = skillCopyFixture();
+    const agents = join(home, '.agents/skills/pdf');
+    mkdirSync(agents, { recursive: true });
+    writeFileSync(join(agents, 'SKILL.md'), globalSkillMd('pdf'));
+    const locked = join(home, '.cursor/skills');
+    mkdirSync(join(locked, 'pdf'), { recursive: true });
+    chmodSync(locked, 0o000);
+    onTestFinished(() => chmodSync(locked, 0o755));
+    const { state, brain } = fakeBrain();
+    const { handle } = createDeviceSkillsApi({ home, brain });
+
+    const response = await handle(globalToBrainRequest());
+    const body = await response?.json();
+
+    expect(state.imported).toBeUndefined();
+    expect(response?.status).toBe(409);
+    expect(body).toMatchObject({
+      code: 'DEVICE_SKILL_MOVE_REFUSED',
+      message: expect.stringContaining(join(locked, 'pdf')),
+      data: { moveRefusal: 'files_unavailable', copyRemoved: true },
+    });
+    expect(readFileSync(join(agents, 'SKILL.md'), 'utf-8')).toBe(globalSkillMd('pdf'));
+  },
+);
+
+test('recovery distinguishes a current backup from a path reused after staging', async () => {
+  const home = skillCopyFixture();
+  const agents = join(home, '.agents/skills/pdf');
+  const claude = join(home, '.claude/skills/pdf');
+  for (const dir of [agents, claude]) {
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'SKILL.md'), globalSkillMd('pdf'));
+  }
+  const { state, brain } = fakeBrain();
+  const rename = disk.tracedRenameSync;
+  const spy = vi.spyOn(disk, 'tracedRenameSync').mockImplementation((from, to) => {
+    rename(from, to);
+    if ((from === agents || from === claude) && String(to).endsWith('-backup'))
+      writeFileSync(join(String(to), 'notes.md~'), 'unsaved text');
+    if (to === claude) {
+      const former = join(claude, 'notes.md~');
+      unlinkSync(former);
+      mkdirSync(former);
+      writeFileSync(join(former, 'draft.txt'), 'new companion');
+    }
+  });
+  onTestFinished(() => spy.mockRestore());
+  const { handle } = createDeviceSkillsApi({ home, brain });
+  const response = await handle(globalToBrainRequest());
+  const body = await response?.json();
+
+  expect(response?.status).toBe(409);
+  expect(state.deleted).toBe(false);
+  expect(body.message).toContain('The move left out ~/.agents/skills/pdf/notes.md~.');
+  expect(body.message).toContain('Check ~/.claude/skills/pdf/notes.md~.');
+  expect(body.message).not.toMatch(/or delete|move that file/i);
+  expect(readFileSync(join(claude, 'notes.md~/draft.txt'), 'utf8')).toBe('new companion');
+  expect(readFileSync(join(agents, 'notes.md~'), 'utf8')).toBe('unsaved text');
+});
+
+test('a temporary file found while the original is being removed asks for both copies to be compared', async () => {
+  const home = skillCopyFixture();
+  const agents = join(home, '.agents/skills/pdf');
+  mkdirSync(agents, { recursive: true });
+  writeFileSync(join(agents, 'SKILL.md'), globalSkillMd('pdf'));
+  const { state, brain } = fakeBrain();
+  const rename = disk.tracedRenameSync;
+  let arrived = false;
+  const spy = vi.spyOn(disk, 'tracedRenameSync').mockImplementation((from, to) => {
+    if (!arrived && from === agents && String(to).endsWith('-backup')) {
+      arrived = true;
+      writeFileSync(join(agents, 'notes.md~'), 'unsaved text');
+    }
+    return rename(from, to);
+  });
+  onTestFinished(() => spy.mockRestore());
+  const { handle } = createDeviceSkillsApi({ home, brain });
+
+  const response = await handle(globalToBrainRequest());
+  const body = await response?.json();
+
+  expect(arrived).toBe(true);
+  expect(state.deleted).toBe(false);
+  expect(body).toMatchObject({
+    code: 'DEVICE_SKILL_MOVE_REFUSED',
+    message: expect.stringContaining('~/.agents/skills/pdf/notes.md~'),
+    data: { moveRefusal: 'source_not_removed', copyRemoved: false },
+  });
+  expect(body.message).toContain('compare both copies before removing either');
+  expect(body.message).not.toContain('remove the copy you do not want');
+  expect(body.message).not.toContain('try again');
+  expect(readFileSync(join(agents, 'notes.md~'), 'utf-8')).toBe('unsaved text');
+  expect(readFileSync(join(agents, 'SKILL.md'), 'utf-8')).toBe(globalSkillMd('pdf'));
+});
+
+test.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+  'a temporary file found during removal keeps its recovery steps when the original cannot be read again',
+  async () => {
+    const home = skillCopyFixture();
+    const agents = join(home, '.agents/skills/pdf');
+    mkdirSync(agents, { recursive: true });
+    writeFileSync(join(agents, 'SKILL.md'), globalSkillMd('pdf'));
+    const { state, brain } = fakeBrain();
+    const rename = disk.tracedRenameSync;
+    let arrived = false;
+    let locked = false;
+    const spy = vi.spyOn(disk, 'tracedRenameSync').mockImplementation((from, to) => {
+      if (!arrived && from === agents && String(to).endsWith('-backup')) {
+        arrived = true;
+        writeFileSync(join(agents, 'notes.md~'), 'unsaved text');
+      }
+      rename(from, to);
+      if (arrived && !locked && to === agents) {
+        locked = true;
+        chmodSync(agents, 0o000);
+      }
+    });
+    onTestFinished(() => {
+      spy.mockRestore();
+      chmodSync(agents, 0o755);
+    });
+    const { handle } = createDeviceSkillsApi({ home, brain });
+
+    const response = await handle(globalToBrainRequest());
+    const body = await response?.json();
+    expect(() => readFileSync(join(agents, 'SKILL.md'))).toThrow(
+      expect.objectContaining({ code: 'EACCES' }),
+    );
+    chmodSync(agents, 0o755);
+
+    expect(locked).toBe(true);
+    expect(state.deleted).toBe(false);
+    expect(body).toMatchObject({
+      code: 'DEVICE_SKILL_MOVE_REFUSED',
+      message: expect.stringContaining('~/.agents/skills/pdf/notes.md~'),
+      data: { moveRefusal: 'source_not_removed', copyRemoved: false },
+    });
+    expect(body.message).toContain('compare both copies before removing either');
+    expect(body.message).not.toMatch(/or delete|move that file/i);
+    expect(body.message).not.toContain('which would be deleted with it, so nothing was removed');
+    expect(readFileSync(join(agents, 'notes.md~'), 'utf-8')).toBe('unsaved text');
+  },
+);
+
+test('a Global move blocked by a same-name folder that is not a skill copy names the folder without calling it a copy', async () => {
+  const home = skillCopyFixture();
+  const agents = join(home, '.agents/skills/pdf');
+  mkdirSync(agents, { recursive: true });
+  writeFileSync(join(agents, 'SKILL.md'), globalSkillMd('pdf'));
+  const archive = join(home, '.agents/skills/archive');
+  mkdirSync(join(archive, 'pdf'), { recursive: true });
+  writeFileSync(join(archive, 'pdf/draft.txt'), 'unrelated draft');
+  mkdirSync(join(home, '.claude'), { recursive: true });
+  symlinkSync(
+    archive,
+    join(home, '.claude/skills'),
+    process.platform === 'win32' ? 'junction' : 'dir',
+  );
+  const { state, brain } = fakeBrain();
+  const { handle } = createDeviceSkillsApi({ home, brain });
+
+  const response = await handle(globalToBrainRequest());
+  const body = await response?.json();
+
+  expect(state.imported).toBeUndefined();
+  expect(response?.status).toBe(400);
+  expect(body.message).toContain('~/.claude/skills/pdf');
+  expect(body.message).toContain('nothing was moved');
+  expect(body.message).toMatch(/parent.*link/i);
+  expect(body.message).not.toContain('move it aside');
+  expect(body.message).not.toContain('has a copy at');
+  expect(body.message).not.toContain('links outside');
+  expect(readFileSync(join(archive, 'pdf/draft.txt'), 'utf-8')).toBe('unrelated draft');
+});
+
+test('a temporary file that turns up while the original is being removed is named, and both copies stay', async () => {
+  const home = skillCopyFixture();
+  const agents = join(home, '.agents/skills/pdf');
+  mkdirSync(agents, { recursive: true });
+  writeFileSync(join(agents, 'SKILL.md'), globalSkillMd('pdf'));
+  const { state, brain } = fakeBrain();
+  const rename = disk.tracedRenameSync;
+  let refused = false;
+  const spy = vi.spyOn(disk, 'tracedRenameSync').mockImplementation((from, to) => {
+    if (!refused && from === agents && String(to).endsWith('-backup')) {
+      refused = true;
+      writeFileSync(join(agents, 'notes.md~'), 'unsaved text');
+      throw Object.assign(new Error('Input/output error'), { code: 'EIO' });
+    }
+    return rename(from, to);
+  });
+  onTestFinished(() => spy.mockRestore());
+  const { handle } = createDeviceSkillsApi({ home, brain });
+
+  const response = await handle(globalToBrainRequest());
+  const body = await response?.json();
+
+  expect(refused).toBe(true);
+  expect(state.deleted).toBe(false);
+  expect(body).toMatchObject({
+    code: 'DEVICE_SKILL_MOVE_REFUSED',
+    message: expect.stringContaining('~/.agents/skills/pdf/notes.md~'),
+    data: { copyRemoved: false },
+  });
+  expect(body.message).toContain('outside your skill folders');
+  expect(readFileSync(join(agents, 'notes.md~'), 'utf-8')).toBe('unsaved text');
+  expect(readFileSync(join(agents, 'SKILL.md'), 'utf-8')).toBe(globalSkillMd('pdf'));
+});
+
+test('a temporary file that turns up while the brain copy cannot be read keeps the reason it could not be read', async () => {
+  const home = skillCopyFixture();
+  const agents = join(home, '.agents/skills/pdf');
+  mkdirSync(agents, { recursive: true });
+  writeFileSync(join(agents, 'SKILL.md'), globalSkillMd('pdf'));
+  const { state, brain } = fakeBrain(() => {
+    writeFileSync(join(agents, 'notes.md~'), 'unsaved text');
+    return {
+      gone: false,
+      fail: new ORPCError('UNAUTHORIZED', { status: 401, message: 'Sign in to reach this brain.' }),
+    };
+  });
+  const { handle } = createDeviceSkillsApi({ home, brain });
+
+  const response = await handle(globalToBrainRequest());
+  const body = await response?.json();
+
+  expect(state.copyReads).toBe(1);
+  expect(state.deleted).toBe(false);
+  expect(body).toMatchObject({
+    code: 'DEVICE_SKILL_MOVE_REFUSED',
+    message: expect.stringContaining('~/.agents/skills/pdf/notes.md~'),
+    data: { copyRemoved: false },
+  });
+  expect(body.message).toContain('Sign in to reach this brain.');
+  expect(readFileSync(join(agents, 'notes.md~'), 'utf-8')).toBe('unsaved text');
+});
+
+test.each([
+  {
+    change: 'replaced by a file',
+    apply: (dest: string) => {
+      rmSync(dest, { recursive: true, force: true });
+      writeFileSync(dest, 'a file now');
+    },
+    kept: (dest: string) => readFileSync(dest, 'utf-8') === 'a file now',
+  },
+  {
+    change: 'edited by someone else',
+    apply: (dest: string) =>
+      writeFileSync(join(dest, 'SKILL.md'), `${globalSkillMd('pdf')}Edited.\n`),
+    kept: (dest: string) => readFileSync(join(dest, 'SKILL.md'), 'utf-8').endsWith('Edited.\n'),
+  },
+])(
+  'a Global destination $change before it is read back is left alone and the brain skill stays',
+  async ({ apply, kept }) => {
+    const home = skillCopyFixture();
+    const dest = join(home, '.agents/skills/pdf');
+    const state = { deleted: false };
+    const skill = {
+      name: 'pdf',
+      path: 'skills/pdf/SKILL.md',
+      files: [{ path: 'SKILL.md', text: globalSkillMd('pdf') }],
+    };
+    const api = {
+      brains: {
+        skills: {
+          get: async () => skill,
+          delete: async () => {
+            state.deleted = true;
+            return { existed: true, skill: null, trashEntry: null };
+          },
+        },
+        folders: { lookup: async () => ({ id: 'fld_pdf', path: 'skills/pdf' }) },
+      },
+    };
+    const remove = disk.tracedRmSync;
+    let changed = false;
+    const spy = vi.spyOn(disk, 'tracedRmSync').mockImplementation((path, options) => {
+      remove(path, options);
+      if (
+        !changed &&
+        String(path).includes('.ok-skill-move-') &&
+        existsSync(join(dest, 'SKILL.md'))
+      ) {
+        changed = true;
+        apply(dest);
+      }
+    });
+    onTestFinished(() => spy.mockRestore());
+    const { handle } = createDeviceSkillsApi({
+      home,
+      brain: async (brainId) => ({
+        kind: 'brain',
+        brainId,
+        api: api as unknown as PublicApiClient,
+        bytes: () => Promise.reject(new Error('the skill has no stored files')),
+      }),
+    });
+
+    const response = await handle(
+      new Request(`https://local.example${LOCAL_DEVICE_SKILLS_PATH}/pdf/move-scope`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          brainId: 'brn_0000000000000000000000',
+          fromScope: 'brain',
+          toScope: 'global',
+        }),
+      }),
+    );
+    const body = await response?.json();
+
+    expect(changed).toBe(true);
+    expect(state.deleted).toBe(false);
+    expect(body).toMatchObject({
+      code: 'DEVICE_SKILL_MOVE_REFUSED',
+      data: { moveRefusal: 'copy_mismatch', copyRemoved: false },
+    });
+    expect(kept(dest)).toBe(true);
+  },
+);
+
+test.skipIf(process.platform === 'win32')(
+  'a Global move put back without its folder permissions names the folder and the temporary file',
+  async () => {
+    const home = skillCopyFixture();
+    const agents = join(home, '.agents/skills/pdf');
+    mkdirSync(agents, { recursive: true });
+    writeFileSync(join(agents, 'SKILL.md'), globalSkillMd('pdf'));
+    chmodSync(agents, 0o555);
+    const { brain } = fakeBrain();
+    const rename = disk.tracedRenameSync;
+    const chmod = disk.tracedChmodSync;
+    let refused = false;
+    const modes: number[] = [];
+    const renames = vi.spyOn(disk, 'tracedRenameSync').mockImplementation((from, to) => {
+      if (!refused && from === agents) {
+        refused = true;
+        throw Object.assign(new Error('Permission denied'), { code: 'EACCES' });
+      }
+      rename(from, to);
+      if (from === agents) writeFileSync(join(String(to), 'notes.md~'), 'unsaved text');
+    });
+    const chmods = vi.spyOn(disk, 'tracedChmodSync').mockImplementation((path, mode) => {
+      if (path === agents) {
+        modes.push(Number(mode));
+        if (mode === 0o555)
+          throw Object.assign(new Error('Operation not permitted'), { code: 'EPERM' });
+      }
+      return chmod(path, mode);
+    });
+    onTestFinished(() => {
+      renames.mockRestore();
+      chmods.mockRestore();
+    });
+    const { handle } = createDeviceSkillsApi({ home, brain });
+
+    const response = await handle(globalToBrainRequest());
+    const body = await response?.json();
+
+    expect(modes).toEqual([0o755, 0o555]);
+    expect(body).toMatchObject({
+      code: 'DEVICE_SKILL_MOVE_REFUSED',
+      data: { moveRefusal: 'source_not_removed', copyRemoved: false },
+    });
+    expect(body.message).toContain(`the permissions of ${agents} could not be restored`);
+    expect(body.message).toContain('outside your skill folders');
+    expect(readFileSync(join(agents, 'notes.md~'), 'utf-8')).toBe('unsaved text');
+  },
+);
+
 function deviceSkillRequest(home: string, websiteFetch?: typeof fetch) {
   const { handle } = createDeviceSkillsApi({ home, websiteFetch });
   return async (method: string, path: string, body?: object, headers?: Record<string, string>) => {
@@ -412,7 +1279,11 @@ function deviceSkillRequest(home: string, websiteFetch?: typeof fetch) {
         ...(body && { body: JSON.stringify(body) }),
       }),
     );
-    return { status: response?.status, body: await response?.json() };
+    return {
+      status: response?.status,
+      body: await response?.json(),
+      retryAfter: response?.headers.get('retry-after'),
+    };
   };
 }
 
@@ -796,6 +1667,110 @@ test('preview and reimport target the chosen fork without marking the preferred 
   expect(await request('GET', 'writer/upstream')).toMatchObject({
     body: { updateAvailable: true, localBody: 'First\n' },
   });
+});
+
+test.each([
+  { change: 'edit', code: 'CONCURRENT_OVERWRITE_REFUSED', remedy: /read it again/i },
+  { change: 'draft', code: 'CONCURRENT_OVERWRITE_REFUSED', remedy: /nothing was removed/i },
+  { change: 'fork', code: 'SKILL_FORKED', remedy: /agents.*claude/i },
+])(
+  'a Global delete with a host reports a queued $change as a conflict',
+  async ({ change, code, remedy }) => {
+    const home = skillCopyFixture();
+    const installed = join(home, '.agents/skills/pdf');
+    const other = join(home, '.claude/skills/pdf');
+    mkdirSync(installed, { recursive: true });
+    const text = globalSkillMd('pdf');
+    writeFileSync(join(installed, 'SKILL.md'), text);
+    const file =
+      change === 'edit'
+        ? join(installed, 'SKILL.md')
+        : join(other, change === 'draft' ? 'draft.txt' : 'SKILL.md');
+    beforeRemoval(home, () => {
+      if (change !== 'edit') mkdirSync(other, { recursive: true });
+      writeFileSync(file, [text, 'Saved while waiting.', ''].join('\n'));
+    });
+    const result = await deviceSkillRequest(home)('DELETE', 'pdf?host=agents');
+    expect(result).toMatchObject({
+      status: 409,
+      body: { code, message: expect.stringMatching(remedy) },
+    });
+    expect(result.retryAfter).toBeNull();
+    expect(result.body.message).not.toContain('Name one with host');
+    expect(readFileSync(file, 'utf8')).toContain('Saved while waiting.');
+    expect(existsSync(join(installed, 'SKILL.md'))).toBe(true);
+  },
+);
+
+test('resolving a fork stops when the losing skill changes before deletion', async () => {
+  const home = skillCopyFixture();
+  const agents = join(home, '.agents/skills/pdf');
+  const claude = join(home, '.claude/skills/pdf');
+  const text = globalSkillMd('pdf');
+  for (const dir of [agents, claude]) mkdirSync(dir, { recursive: true });
+  writeFileSync(join(agents, 'SKILL.md'), text);
+  const file = join(claude, 'SKILL.md');
+  writeFileSync(file, [text, 'Other copy.'].join('\n'));
+  beforeRemoval(home, () => writeFileSync(file, [text, 'Saved while waiting.'].join('\n')));
+  const result = await deviceSkillRequest(home)('POST', 'pdf/resolve-fork', { keep: 'agents' });
+  expect(result).toMatchObject({
+    status: 409,
+    body: { code: 'CONCURRENT_OVERWRITE_REFUSED' },
+    retryAfter: null,
+  });
+  expect(readFileSync(file, 'utf8')).toContain('Saved while waiting.');
+  expect(readFileSync(join(agents, 'SKILL.md'), 'utf8')).toBe(text);
+});
+
+test('resolving three copies keeps an edit saved to the last one while removing the first', async () => {
+  const home = skillCopyFixture();
+  const winner = join(home, '.agents/skills/pdf');
+  const others = ['.codex', '.claude'].map((root) => join(home, root, 'skills/pdf'));
+  const text = globalSkillMd('pdf');
+  for (const dir of [winner, ...others]) {
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'SKILL.md'), [text, dir === winner ? 'Winner' : 'Other'].join('\n'));
+  }
+  const rename = disk.tracedRenameSync;
+  let edited = '';
+  const spy = vi.spyOn(disk, 'tracedRenameSync').mockImplementation((from, to) => {
+    rename(from, to);
+    if (edited === '' && others.includes(String(from)) && String(to).endsWith('-backup')) {
+      const remaining = others.find((dir) => dir !== from);
+      if (!remaining) throw new Error('Expected one more copy');
+      edited = join(remaining, 'SKILL.md');
+      writeFileSync(edited, [text, 'New edit'].join('\n'));
+    }
+  });
+  onTestFinished(() => spy.mockRestore());
+  const result = await deviceSkillRequest(home)('POST', 'pdf/resolve-fork', { keep: 'agents' });
+  expect(edited).not.toBe('');
+  expect(readFileSync(edited, 'utf8')).toContain('New edit');
+  expect(readFileSync(join(winner, 'SKILL.md'), 'utf8')).toContain('Winner');
+  expect(result).toMatchObject({
+    status: 503,
+    body: { code: 'STORAGE_ERROR', data: { committed: true } },
+    retryAfter: null,
+  });
+  expect(result.body.message).toContain('already deleted');
+});
+
+test('deleting the preferred copy describes a retained tracked version without guessing its origin', async () => {
+  const { home, remove, read } = forkedDeviceSkill();
+  const path = '.claude/skills/writer';
+  await placements.recordSkillPlacement(home, 'writer', {
+    path,
+    mode: 'copy',
+    hash: skillHash(join(home, path)),
+  });
+  const result = await remove('?host=agents');
+  expect(result.status).toBe(200);
+  expect(result.body.warnings).toContainEqual({
+    code: 'skill_copy_kept',
+    detail: expect.stringContaining(path),
+  });
+  expect(result.body.warnings[0].detail).not.toMatch(/by hand/i);
+  expect(read('.claude/skills')).toContain('Claude copy');
 });
 
 test('a name-only delete of a Global skill whose copies differ is refused and deletes nothing', async () => {

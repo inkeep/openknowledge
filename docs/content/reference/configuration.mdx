@@ -79,7 +79,8 @@ When a local brain's folder was in the system's temporary folder and is gone, th
 
 - Git rules in `.gitignore` files, `.git/info/exclude` and the global `core.excludesFile` apply. If Git can't run, OpenKnowledge reads `$XDG_CONFIG_HOME/git/ignore` or `~/.config/git/ignore`.
 - Built-in exclusions cover dependency, cache and build folders such as `node_modules`, `vendor`, `.venv`, `dist` and `.next`. In [skill folders](/docs/features/skills/cloud-brains), build outputs can sync. Dependencies such as `node_modules` stay excluded.
-- OpenKnowledge skips system and temporary files such as `.DS_Store`, `Thumbs.db`, `desktop.ini`, `~$*` and `*.tmp`.
+- OpenKnowledge skips system files named `.DS_Store`, `.localized`, `Thumbs.db`, `desktop.ini`, `.directory` or `._*`.
+- It also skips temporary files matching `~$*`, `.~lock.*#`, `.*.swp`, `.*.swo`, `*~`, `#*#`, `.#*`, `*.crdownload` or `*.tmp`. Both lists match filenames at any depth and ignore case. A folder with a matching name can still contain files that sync.
 - Secret files include `.env`, `.env.*`, `*.pem`, `*.key`, `.netrc`, `.npmrc` and files in `.ssh/`. Templates named `.env.example`, `.env.sample` or `.env.template` can still appear.
 
 Git's `!` rules can't override built-in exclusions. Avoid page names starting with `._`. The next sync removes those pages and their OpenKnowledge edits but leaves the files on disk.

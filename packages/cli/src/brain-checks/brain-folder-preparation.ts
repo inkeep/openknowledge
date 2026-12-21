@@ -54,15 +54,18 @@ function errorDetail(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-function holdsFiles(name: string): boolean {
-  return name !== OPENKNOWLEDGE_DIR && !isAlwaysSkipFile(name);
+function holdsFiles(folder: string, name: string): boolean {
+  if (name === OPENKNOWLEDGE_DIR) return false;
+  if (!isAlwaysSkipFile(name)) return true;
+  const entry = lstatSync(join(folder, name), { throwIfNoEntry: false });
+  return entry !== undefined && !entry.isFile();
 }
 
 function folderState(folder: string): FolderState {
   const stat = statSync(folder, { throwIfNoEntry: false });
   if (stat === undefined) return 'missing';
   if (!stat.isDirectory()) return 'not-a-folder';
-  return readdirSync(folder).some(holdsFiles) ? 'has-files' : 'empty';
+  return readdirSync(folder).some((name) => holdsFiles(folder, name)) ? 'has-files' : 'empty';
 }
 
 function setUpToMake(folder: string): string | null {

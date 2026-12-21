@@ -414,7 +414,7 @@ function tooLargeData(problem: BrainProblem): FallbackData {
   };
 }
 
-const LASTING_SLUGS: ReadonlySet<string> = new Set(['shadow-not-configured']);
+const LASTING_SLUGS: ReadonlySet<string> = new Set(['shadow-not-configured', 'disk-divergence']);
 
 function isLasting(code: CauseCode | KindCode, problem: BrainProblem): boolean {
   const extensions = problem.options?.extensions;

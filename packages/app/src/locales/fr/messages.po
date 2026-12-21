@@ -4870,8 +4870,8 @@ msgstr "Impossible de déplacer {name} vers {root}."
 msgid "Couldn't move {name} to the trash. Try again."
 msgstr "Impossible de placer {name} dans la corbeille. Réessayez."
 
-msgid "Couldn't move {skillName}: {detail}"
-msgstr "Impossible de déplacer {skillName} : {detail}"
+msgid "Couldn't move {skillName}"
+msgstr "Impossible de déplacer {skillName}"
 
 msgid "Couldn't move a file to {path} because another file is already there"
 msgstr "Impossible de déplacer un fichier vers {path}, car un autre fichier s'y trouve déjà"

@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, linkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, linkSync, mkdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import {
   chmod,
   cp,
@@ -30,7 +30,7 @@ import { createDeviceSkillsApi } from '@inkeep/openknowledge-server/device-skill
 import { createMachineSkillCatalog } from '@inkeep/openknowledge-server/machine-skill-catalog';
 import { connectFetchMcpClient } from '@inkeep/openknowledge-server/testing';
 import { LocalProjectionJournal } from '@inkeep/openknowledge-sqlite-storage/local-projection/journal';
-import { afterEach, expect, test, vi } from 'vitest';
+import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import { configureTestGitRepository } from '../../../test-support/configure-git-fixture.test-helper.ts';
 import { createHostLocalApi } from './local-api.ts';
 import {
@@ -71,6 +71,55 @@ vi.mock('@inkeep/openknowledge-local-brain', async (importOriginal) => {
         noticeRuntimeCapture.options = args[0];
       }
       return runtime;
+    },
+  };
+});
+
+const restoreFault = vi.hoisted(() => ({ dir: '', action: '' }));
+const stagingFault = vi.hoisted(() => ({ dir: '', backup: '', refill: '' }));
+const modeFault = vi.hoisted(() => ({ dir: '', mode: -1, modes: [] as number[] }));
+
+vi.mock('../../server/src/fs-traced.ts', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../server/src/fs-traced.ts')>();
+  return {
+    ...actual,
+    tracedRenameSync: (...args: Parameters<typeof actual.tracedRenameSync>) => {
+      const [from, to] = args;
+      if (from === restoreFault.dir && restoreFault.action === 'listing-lost') {
+        unlinkSync(join(restoreFault.dir, 'SKILL.md'));
+        throw Object.assign(new Error('Staging failed'), { code: 'EIO' });
+      }
+      if (modeFault.dir !== '' && from === modeFault.dir && modeFault.modes.length === 0)
+        throw Object.assign(new Error('Permission denied'), { code: 'EACCES' });
+      actual.tracedRenameSync(...args);
+      if (restoreFault.dir !== '') {
+        if (from === restoreFault.dir && String(to).endsWith('-backup'))
+          writeFileSync(join(String(to), 'notes.md~'), 'unsaved text');
+        if (to === restoreFault.dir) {
+          if (restoreFault.action === 'cleared') unlinkSync(join(restoreFault.dir, 'notes.md~'));
+          else chmodSync(restoreFault.dir, 0o000);
+        }
+      }
+      if (modeFault.dir !== '' && from === modeFault.dir && String(to).endsWith('-backup'))
+        writeFileSync(join(String(to), 'notes.md~'), 'unsaved text');
+      if (stagingFault.dir !== '' && from === stagingFault.dir && String(to).endsWith('-backup')) {
+        stagingFault.dir = '';
+        stagingFault.backup = String(to);
+        writeFileSync(join(String(to), 'notes.md~'), 'unsaved text');
+        mkdirSync(String(from));
+        if (stagingFault.refill === '')
+          writeFileSync(join(String(from), 'other.md'), 'another writer');
+        else writeFileSync(join(String(from), 'SKILL.md'), stagingFault.refill);
+      }
+    },
+    tracedChmodSync: (...args: Parameters<typeof actual.tracedChmodSync>) => {
+      const [path, mode] = args;
+      if (modeFault.dir !== '' && path === modeFault.dir) {
+        modeFault.modes.push(Number(mode));
+        if (mode === modeFault.mode)
+          throw Object.assign(new Error('Operation not permitted'), { code: 'EPERM' });
+      }
+      actual.tracedChmodSync(...args);
     },
   };
 });
@@ -1001,6 +1050,266 @@ test('a move whose source changes while it runs leaves the changed source in pla
   expect(await brainSkillMd('notes')).toBe(MOVED_SKILL['SKILL.md']);
 }, 120_000);
 
+test('a move keeps the original when a temporary file appears in it while it runs', async () => {
+  const fault: MoveFaults = {};
+  const { url, home, projectSkillMd: brainSkillMd } = await faultyMoveHost(fault);
+  const dir = await seedHomeSkill(home, 'notes', MOVED_SKILL);
+  fault.onImport = () => writeFile(join(dir, 'notes.md~'), 'unsaved text');
+  fault.current = 'edit-source';
+
+  const moved = await moveScope(url, { name: 'notes', fromScope: 'global', toScope: 'brain' });
+  fault.current = undefined;
+
+  expect(moved.status).toBe(503);
+  expect(await moved.json()).toMatchObject({
+    code: 'STORAGE_ERROR',
+    message: expect.stringContaining('~/.claude/skills/notes/notes.md~'),
+    data: { moveState: 'destination_retained', sourceState: 'unknown' },
+  });
+  expect(await readFile(join(dir, 'notes.md~'), 'utf8')).toBe('unsaved text');
+  expect(await readFile(join(dir, 'SKILL.md'), 'utf8')).toBe(MOVED_SKILL['SKILL.md']);
+  expect(await brainSkillMd('notes')).toBe(MOVED_SKILL['SKILL.md']);
+}, 120_000);
+
+test.each(
+  [{ action: 'cleared' }, { action: 'unreadable' }].filter(
+    ({ action }) => action === 'cleared' || !OS_IGNORES_DIRECTORY_MODES,
+  ),
+)(
+  'a move reports a refused removal after the restored backup becomes $action',
+  async ({ action }) => {
+    const { url, home, projectSkillMd: brainSkillMd } = await faultyMoveHost({});
+    const dir = await seedHomeSkill(home, 'notes', MOVED_SKILL);
+    restoreFault.dir = dir;
+    restoreFault.action = action;
+    onTestFinished(() => {
+      restoreFault.dir = '';
+    });
+    if (action === 'unreadable')
+      closers.push(async () => {
+        if (existsSync(dir)) await chmod(dir, 0o755);
+      });
+    const moved = await moveScope(url, { name: 'notes', fromScope: 'global', toScope: 'brain' });
+    const body = await moved.json();
+    if (action === 'unreadable') {
+      await expect(readFile(join(dir, 'SKILL.md'))).rejects.toMatchObject({ code: 'EACCES' });
+      await chmod(dir, 0o755);
+      expect(await readFile(join(dir, 'notes.md~'), 'utf8')).toBe('unsaved text');
+    }
+    expect(moved.status).toBe(503);
+    expect(body).toMatchObject({
+      code: 'STORAGE_ERROR',
+      data: { moveState: 'destination_retained', sourceState: 'unknown' },
+    });
+    expect(body.message).toContain('~/.claude/skills/notes/notes.md~');
+    expect(body.message).toMatch(/compare both/i);
+    expect(body.message).not.toMatch(/duplicate|remove the copy|or delete/i);
+    expect(await readFile(join(dir, 'SKILL.md'), 'utf8')).toBe(MOVED_SKILL['SKILL.md']);
+    expect(await brainSkillMd('notes')).toBe(MOVED_SKILL['SKILL.md']);
+  },
+  120_000,
+);
+
+test('a staging error followed by a missing catalog entry does not confirm removal', async () => {
+  const { url, home, projectSkillMd: brainSkillMd } = await faultyMoveHost({});
+  const dir = await seedHomeSkill(home, 'notes', MOVED_SKILL);
+  restoreFault.dir = dir;
+  restoreFault.action = 'listing-lost';
+  onTestFinished(() => {
+    restoreFault.dir = '';
+  });
+  const moved = await moveScope(url, { name: 'notes', fromScope: 'global', toScope: 'brain' });
+  expect(moved.status).toBe(503);
+  expect(await moved.json()).toMatchObject({
+    code: 'STORAGE_ERROR',
+    data: { moveState: 'destination_retained', sourceState: 'unknown' },
+  });
+  expect(await brainSkillMd('notes')).toBe(MOVED_SKILL['SKILL.md']);
+}, 120_000);
+
+test('a move names a temporary file that appears in the original along with an edit', async () => {
+  const fault: MoveFaults = {};
+  const { url, home, projectSkillMd: brainSkillMd } = await faultyMoveHost(fault);
+  const dir = await seedHomeSkill(home, 'notes', MOVED_SKILL);
+  const edited = MOVED_SKILL['SKILL.md'].replace('# ', '# Edited ');
+  fault.onImport = async () => {
+    await writeFile(join(dir, 'notes.md~'), 'unsaved text');
+    await writeFile(join(dir, 'SKILL.md'), edited);
+  };
+  fault.current = 'edit-source';
+
+  const moved = await moveScope(url, { name: 'notes', fromScope: 'global', toScope: 'brain' });
+  fault.current = undefined;
+
+  expect(moved.status).toBe(503);
+  expect(await moved.json()).toMatchObject({
+    code: 'STORAGE_ERROR',
+    message: expect.stringContaining('~/.claude/skills/notes/notes.md~'),
+    data: { moveState: 'partially_applied' },
+  });
+  expect(await readFile(join(dir, 'notes.md~'), 'utf8')).toBe('unsaved text');
+  expect(await readFile(join(dir, 'SKILL.md'), 'utf8')).toBe(edited);
+  expect(await brainSkillMd('notes')).toBe(MOVED_SKILL['SKILL.md']);
+}, 120_000);
+
+test('a move that cannot put one copy back names it and where its files are, and keeps the new copy', async () => {
+  const { url, home, projectSkillMd: brainSkillMd } = await faultyMoveHost({});
+  const claude = await seedHomeSkill(home, 'notes', MOVED_SKILL);
+  const agents = join(home, '.agents/skills/notes');
+  for (const [path, content] of Object.entries(MOVED_SKILL)) {
+    await mkdir(join(agents, path, '..'), { recursive: true });
+    await writeFile(join(agents, path), content);
+  }
+  stagingFault.dir = claude;
+  onTestFinished(() => {
+    stagingFault.dir = '';
+    stagingFault.backup = '';
+  });
+
+  const moved = await moveScope(url, { name: 'notes', fromScope: 'global', toScope: 'brain' });
+  const body = await moved.json();
+
+  expect(stagingFault.backup).not.toBe('');
+  expect(moved.status).toBe(503);
+  expect(body).toMatchObject({
+    code: 'STORAGE_ERROR',
+    data: { moveState: 'destination_retained', sourceState: 'lossy', droppedLocations: ['claude'] },
+  });
+  expect(body.message).toContain(stagingFault.backup);
+  expect(body.message).toContain(claude);
+  expect(await readFile(join(stagingFault.backup, 'notes.md~'), 'utf8')).toBe('unsaved text');
+  expect(await readFile(join(claude, 'other.md'), 'utf8')).toBe('another writer');
+  expect(await readFile(join(agents, 'SKILL.md'), 'utf8')).toBe(MOVED_SKILL['SKILL.md']);
+  expect(await brainSkillMd('notes')).toBe(MOVED_SKILL['SKILL.md']);
+}, 120_000);
+
+test('a move that cannot put back a copy whose place another skill took reports that copy as dropped', async () => {
+  const { url, home, projectSkillMd: brainSkillMd } = await faultyMoveHost({});
+  const claude = await seedHomeSkill(home, 'notes', MOVED_SKILL);
+  const agents = join(home, '.agents/skills/notes');
+  for (const [path, content] of Object.entries(MOVED_SKILL)) {
+    await mkdir(join(agents, path, '..'), { recursive: true });
+    await writeFile(join(agents, path), content);
+  }
+  const replacement = '---\nname: notes\ndescription: Another notes skill.\n---\n# Other\n';
+  stagingFault.dir = agents;
+  stagingFault.refill = replacement;
+  onTestFinished(() => {
+    stagingFault.dir = '';
+    stagingFault.backup = '';
+    stagingFault.refill = '';
+  });
+
+  const moved = await moveScope(url, { name: 'notes', fromScope: 'global', toScope: 'brain' });
+  const body = await moved.json();
+
+  expect(stagingFault.backup).not.toBe('');
+  expect(await readFile(join(agents, 'SKILL.md'), 'utf8')).toBe(replacement);
+  expect(body).toMatchObject({
+    code: 'STORAGE_ERROR',
+    data: { moveState: 'destination_retained', sourceState: 'lossy', droppedLocations: ['agents'] },
+  });
+  expect(body.message).toContain(stagingFault.backup);
+  expect(await readFile(join(claude, 'SKILL.md'), 'utf8')).toBe(MOVED_SKILL['SKILL.md']);
+  expect(await brainSkillMd('notes')).toBe(MOVED_SKILL['SKILL.md']);
+}, 120_000);
+
+test('a move reports every editor linked to a copy that cannot be put back', async () => {
+  const { url, home, projectSkillMd: brainSkillMd } = await faultyMoveHost({});
+  const agents = join(home, '.agents/skills/notes');
+  for (const [path, content] of Object.entries(MOVED_SKILL)) {
+    await mkdir(join(agents, path, '..'), { recursive: true });
+    await writeFile(join(agents, path), content);
+  }
+  const claude = join(home, '.claude/skills/notes');
+  await mkdir(join(claude, '..'), { recursive: true });
+  await symlink(agents, claude, process.platform === 'win32' ? 'junction' : 'dir');
+  const cursor = join(home, '.cursor/skills/notes');
+  await mkdir(dirname(cursor), { recursive: true });
+  await symlink(claude, cursor, process.platform === 'win32' ? 'junction' : 'dir');
+  stagingFault.dir = agents;
+  onTestFinished(() => {
+    stagingFault.dir = '';
+    stagingFault.backup = '';
+  });
+
+  const moved = await moveScope(url, { name: 'notes', fromScope: 'global', toScope: 'brain' });
+  const body = await moved.json();
+
+  expect(stagingFault.backup).not.toBe('');
+  expect(body).toMatchObject({
+    code: 'STORAGE_ERROR',
+    data: {
+      moveState: 'destination_retained',
+      sourceState: 'lossy',
+      droppedLocations: ['agents', 'claude', 'cursor'],
+    },
+  });
+  expect(body.message).toContain(stagingFault.backup);
+  expect(await readFile(join(stagingFault.backup, 'SKILL.md'), 'utf8')).toBe(
+    MOVED_SKILL['SKILL.md'],
+  );
+  expect(await brainSkillMd('notes')).toBe(MOVED_SKILL['SKILL.md']);
+}, 120_000);
+
+test('a move from an editor folder that links outside the known skill folders is refused before anything is written', async () => {
+  const { url, home, projectSkillMd: brainSkillMd } = await faultyMoveHost({});
+  const redirected = join(home, 'dotfiles/claude-skills');
+  for (const [path, content] of Object.entries(MOVED_SKILL)) {
+    await mkdir(join(redirected, 'notes', path, '..'), { recursive: true });
+    await writeFile(join(redirected, 'notes', path), content);
+  }
+  await mkdir(join(home, '.claude'), { recursive: true });
+  await symlink(
+    redirected,
+    join(home, '.claude/skills'),
+    process.platform === 'win32' ? 'junction' : 'dir',
+  );
+
+  const moved = await moveScope(url, { name: 'notes', fromScope: 'global', toScope: 'brain' });
+  const body = await moved.json();
+
+  expect(moved.status).toBe(400);
+  expect(body).toMatchObject({ data: { moveState: 'nothing_written' } });
+  expect(body.message).toContain('cannot remove');
+  expect(body.message).toContain('~/.claude/skills/notes');
+  expect(body.message).not.toMatch(/remove the copy/i);
+  expect(await brainSkillMd('notes')).toBeUndefined();
+  expect(await readFile(join(redirected, 'notes/SKILL.md'), 'utf8')).toBe(MOVED_SKILL['SKILL.md']);
+}, 120_000);
+
+test.skipIf(OS_IGNORES_DIRECTORY_MODES)(
+  'a move whose original is put back without its folder permissions says so along with the temporary file',
+  async () => {
+    const { url, home } = await faultyMoveHost({});
+    const dir = await seedHomeSkill(home, 'notes', MOVED_SKILL);
+    await chmod(dir, 0o555);
+    closers.push(async () => {
+      if (existsSync(dir)) await chmod(dir, 0o755);
+    });
+    modeFault.dir = dir;
+    modeFault.mode = 0o555;
+    onTestFinished(() => {
+      modeFault.dir = '';
+      modeFault.mode = -1;
+      modeFault.modes = [];
+    });
+
+    const moved = await moveScope(url, { name: 'notes', fromScope: 'global', toScope: 'brain' });
+    const body = await moved.json();
+
+    expect(modeFault.modes).toEqual([0o755, 0o555]);
+    expect(body).toMatchObject({
+      code: 'STORAGE_ERROR',
+      data: { moveState: 'destination_retained', sourceState: 'unknown' },
+    });
+    expect(body.message).toContain('~/.claude/skills/notes/notes.md~');
+    expect(body.message).toContain(`the permissions of ${dir} could not be restored`);
+    expect(await readFile(join(dir, 'notes.md~'), 'utf8')).toBe('unsaved text');
+  },
+  120_000,
+);
+
 test('a move whose follow-up fails after the source is removed succeeds with a warning', async () => {
   const fault: MoveFaults = {};
   const { url, home, projectSkillMd: brainSkillMd } = await faultyMoveHost(fault);
@@ -1194,7 +1503,7 @@ test('a machine skill whose editor copies differ is refused and every copy is ke
   expect(await readSkillBundle(host.url, 'project', 'notes')).toBe(404);
 }, 120_000);
 
-test('a move never removes an unreadable folder of the same name in another editor', async () => {
+test('a move with an unreadable folder of the same name in another editor is refused before anything is written', async () => {
   const { url, home, projectSkillMd: brainSkillMd } = await faultyMoveHost({});
   const dir = await seedHomeSkill(home, 'notes', MOVED_SKILL);
   const stray = join(home, '.cursor/skills/notes');
@@ -1204,22 +1513,15 @@ test('a move never removes an unreadable folder of the same name in another edit
   const moved = await moveScope(url, { name: 'notes', fromScope: 'global', toScope: 'brain' });
   const body = await moved.json();
 
-  expect(moved.status).toBe(503);
-  expect(body).toMatchObject({
-    code: 'STORAGE_ERROR',
-    data: {
-      moveState: 'destination_retained',
-      sourceState: 'intact',
-      droppedLocations: [],
-    },
-  });
-  expect(body.message).toMatch(
-    / The original was not removed because the cursor skill folder is named "notes" but could not be verified as a copy of it\. "notes" is unchanged in global scope, so nothing was lost\. To finish the move, make the cursor skill folder readable if it holds a copy of "notes", or move it aside if it does not; then remove the copy in project scope and move the skill again\.$/,
+  expect(moved.status).toBe(409);
+  expect(body).toMatchObject({ data: { moveState: 'nothing_written', droppedLocations: [] } });
+  expect(body.message).toContain(
+    'the cursor skill folder is named "notes" but could not be verified as a copy of it, so nothing was moved',
   );
-  expect(body.message).not.toContain('Remove the copy before retrying');
+  expect(body.message).toContain('or move it aside if it does not');
   expect(await readFile(join(stray, 'draft.txt'), 'utf8')).toBe('not a skill yet\n');
   expect(await readFile(join(dir, 'SKILL.md'), 'utf8')).toBe(MOVED_SKILL['SKILL.md']);
-  expect(await brainSkillMd('notes')).toBe(MOVED_SKILL['SKILL.md']);
+  expect(await brainSkillMd('notes')).toBeUndefined();
 }, 120_000);
 
 test('a machine skill with identical editor copies moves into the brain as one skill in .agents and reports the editors it left', async () => {

@@ -4870,8 +4870,8 @@ msgstr "{name} को {root} में नहीं ले जाया जा �
 msgid "Couldn't move {name} to the trash. Try again."
 msgstr "{name} को ट्रैश में नहीं ले जाया जा सका। फिर से कोशिश करें।"
 
-msgid "Couldn't move {skillName}: {detail}"
-msgstr "{skillName} स्थानांतरित नहीं किया जा सका: {detail}"
+msgid "Couldn't move {skillName}"
+msgstr "{skillName} स्थानांतरित नहीं किया जा सका"
 
 msgid "Couldn't move a file to {path} because another file is already there"
 msgstr "किसी फ़ाइल को {path} पर नहीं ले जाया जा सका, क्योंकि वहाँ पहले से एक दूसरी फ़ाइल है"

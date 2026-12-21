@@ -3152,6 +3152,46 @@ describe('a cloud-rejected replacement hold', () => {
     ).toEqual(EMPTY_PLAN);
   });
 
+  test('keeps holding while an ignore rule excludes the edited file', () => {
+    expect(
+      planAssetTick(
+        tick({
+          manifest: [record],
+          settlements: [settlement],
+          holds: [rejected],
+          disk: disk({
+            relPath: rel('a.png'),
+            fold: pathFold('a.png'),
+            state: { kind: 'excluded', free: false },
+          }),
+        }),
+      ),
+    ).toEqual(EMPTY_PLAN);
+  });
+
+  test('releases once a built-in temporary-file name excludes the file, and sends nothing', () => {
+    const backup: AssetHold = {
+      ...rejected,
+      relPath: rel('a.png~'),
+      fingerprint: { kind: 'record', sha256: SHA_A, path: rel('a.png~') },
+    };
+    const result = planAssetTick(
+      tick({
+        manifest: [rec(A, 'a.png~', SHA_A)],
+        settlements: [settled(A, 'a.png~', SHA_A, H1)],
+        holds: [backup],
+        disk: disk({
+          relPath: rel('a.png~'),
+          fold: pathFold('a.png~'),
+          state: { kind: 'excluded', free: false },
+        }),
+      }),
+    );
+
+    expect(result.steps.map((step) => step.action.kind)).toContain('release-hold');
+    expect(result.steps.map((step) => step.action.kind)).not.toContain('replace');
+  });
+
   test('releases and fetches the cloud copy once its synced baseline is forgotten', () => {
     expect(
       planAssetTick(

@@ -176,12 +176,15 @@ const deleteLocalDeviceSkill = procedure(
     inputStructure: 'detailed',
     summary: 'Delete a Global skill for good',
     description:
-      'Removes one copy of the skill from the home folder, with the links and identical copies of it in the other AI tool folders. The delete is permanent: the home folder has no trash, so the skill cannot be restored afterwards. A skill whose copies differ (the list shows them as `forks`) answers `409` `SKILL_FORKED` unless `host` names one. A copy or skill that does not exist answers `existed: false` without `If-Match` and `412` with it.',
+      'Permanently removes one Global skill, its links and identical copies. There is no trash. Use `host` to choose among differing copies. If another appears during deletion, even a request with `host` can return `409 SKILL_FORKED`. On `409 CONCURRENT_OVERWRITE_REFUSED`, reread the copies before retrying. A missing skill or copy returns `existed: false` without `If-Match` or `412` with it.',
     tags,
   },
   { permission: localEndpoint(), stability: 'stable', effect: 'delete', idempotent: true },
 )
-  .errors({ ...errors, ...causes('SKILL_FORKED') })
+  .errors({
+    ...errors,
+    ...causes('SKILL_FORKED', 'CONCURRENT_OVERWRITE_REFUSED'),
+  })
   .input(
     z.strictObject({
       params: z.strictObject({ name }),
@@ -275,7 +278,10 @@ const resolveLocalDeviceSkillFork = procedure(
   },
   { permission: localEndpoint(), stability: 'stable', effect: 'action', idempotent: false },
 )
-  .errors({ ...agentsMoveErrors, ...causes('NOT_FORKED', 'STORAGE_ERROR') })
+  .errors({
+    ...agentsMoveErrors,
+    ...causes('NOT_FORKED', 'STORAGE_ERROR', 'CONCURRENT_OVERWRITE_REFUSED'),
+  })
   .input(z.strictObject({ name: writableName, keep: skillForkKeepField }))
   .output(SkillWriteSuccessSchema);
 

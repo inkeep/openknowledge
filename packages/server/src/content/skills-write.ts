@@ -8,7 +8,7 @@ import {
   skillFilePathSegments,
 } from '@inkeep/openknowledge-core';
 import { ATOMIC_TEMP_INFIX, atomicTempPath } from '@inkeep/openknowledge-core/server';
-import { isSkillBundlePathWithheld } from '../content-filter.ts';
+import { isSkillBundleFolderWithheld, isSkillBundlePathWithheld } from '../content-filter.ts';
 import { isAlreadyExistsError } from '../fs-safety.ts';
 /*
  * STOP: every disk write in this module goes through `fs-traced.ts` so it
@@ -325,9 +325,14 @@ function countBundleFiles(skillDir: string): number {
     }
     for (const entry of entries) {
       const rel = prefix === '' ? entry.name : `${prefix}/${entry.name}`;
-      if (isSkillBundlePathWithheld(rel)) continue;
-      if (entry.isDirectory()) walk(join(dir, entry.name), rel);
-      else if (entry.isFile() && !(dir === skillDir && entry.name === SKILL_FILE)) count++;
+      if (entry.isDirectory()) {
+        if (!isSkillBundleFolderWithheld(rel)) walk(join(dir, entry.name), rel);
+      } else if (
+        entry.isFile() &&
+        !isSkillBundlePathWithheld(rel) &&
+        !(dir === skillDir && entry.name === SKILL_FILE)
+      )
+        count++;
     }
   };
   walk(skillDir, '');

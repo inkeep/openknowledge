@@ -346,7 +346,11 @@ Check **Folder sync** in **Brain settings** for the cause. If you see **Retry no
 
 ### Ignore rules for folder sync
 
-**Exclude private files before putting them in a synced folder.** An exclusion can't recall an upload already sent, delete cloud content or erase local recovery data. A cloud file at an ignored path can still download if nothing is there yet.
+**Exclude private files before putting them in a synced folder.** An exclusion can't recall an upload already sent, delete cloud content or erase local recovery data. A cloud file at a path your Git ignore rules exclude can still download if nothing is there yet.
+
+Folder sync automatically skips [system and temporary files](/docs/reference/configuration#excluded-paths), including editor backups, lock files and partial downloads. A name like `notes.md~` alone won't trigger **Needs attention**. Other restrictions, such as those on credentials, still apply. Copies already in the cloud or on other computers stay there, and a cloud file with such a name doesn't download.
+
+These rules apply to files at any depth. Folders and most links with matching names still sync. A link directly under an agent's skills folder, such as `.claude/skills/review~`, can appear under **Needs attention** on the receiving computer.
 
 Folder sync checks saved `.gitignore` rules in the synced folder, its subfolders and up to the brain root. The root is the closest folder with `.openknowledge/config.yml` or the synced folder if none exists.
 

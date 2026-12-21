@@ -4870,8 +4870,8 @@ msgstr "تعذر نقل {name} إلى {root}."
 msgid "Couldn't move {name} to the trash. Try again."
 msgstr "تعذّر نقل {name} إلى المهملات. حاول مرة أخرى."
 
-msgid "Couldn't move {skillName}: {detail}"
-msgstr "تعذر نقل {skillName}: {detail}"
+msgid "Couldn't move {skillName}"
+msgstr "تعذر نقل {skillName}"
 
 msgid "Couldn't move a file to {path} because another file is already there"
 msgstr "تعذّر نقل ملف إلى {path} لأن ملفًا آخر موجود هناك بالفعل"

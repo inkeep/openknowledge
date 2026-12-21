@@ -4870,8 +4870,8 @@ msgstr "Tidak dapat memindahkan {name} ke {root}."
 msgid "Couldn't move {name} to the trash. Try again."
 msgstr "{name} tidak dapat dipindahkan ke Tempat Sampah. Coba lagi."
 
-msgid "Couldn't move {skillName}: {detail}"
-msgstr "Tidak dapat memindahkan {skillName}: {detail}"
+msgid "Couldn't move {skillName}"
+msgstr "Tidak dapat memindahkan {skillName}"
 
 msgid "Couldn't move a file to {path} because another file is already there"
 msgstr "Tidak dapat memindahkan berkas ke {path} karena sudah ada berkas lain di sana"

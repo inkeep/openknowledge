@@ -81,7 +81,7 @@ export const WARNING_CODE_MEANINGS = {
   skill_no_description: '`SKILL.md` has no description',
   skill_scripts_present:
     'The skill includes scripts. OpenKnowledge never runs them, but the AI tool you install the skill in may run them',
-  skill_copy_kept: 'A manually installed copy in another AI tool folder was left unchanged',
+  skill_copy_kept: 'A different copy in another AI tool folder was left unchanged',
   skill_no_targets: 'No AI tool received a copy of the skill',
   skill_name_conflict: 'An AI tool already has a different skill with the same name',
   skill_fork_name_unpatched: 'The `name` field in one copy’s frontmatter could not be updated',

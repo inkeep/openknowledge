@@ -59,6 +59,7 @@ import {
   type FileRoute,
   fileRouteOfName,
   isDocumentName,
+  isGitOrSecretInboundPath,
   isWholeFileUtf8,
   NAME_ONLY_SCOPE,
 } from '@inkeep/openknowledge-core/route-admit';
@@ -66,7 +67,11 @@ import { isTransientName, statMtimeMs } from '@inkeep/openknowledge-core/server'
 import type { UploadLimits } from '@inkeep/openknowledge-core/uploads';
 import { formatFileSize } from '@inkeep/openknowledge-core/utils/file-size';
 import type { Utf8VerdictCache } from '@inkeep/openknowledge-server';
-import { IgnorePolicyUnavailableError } from '@inkeep/openknowledge-server';
+import {
+  IgnorePolicyUnavailableError,
+  isAlwaysSkipFile,
+  isNeverSyncedInboundFolder,
+} from '@inkeep/openknowledge-server';
 import { isRacyStat, sampleWallClockNs } from '@inkeep/openknowledge-server/stat-signature';
 import { setActiveSpanAttributes, withSpan } from '@inkeep/openknowledge-server/telemetry';
 import {
@@ -717,6 +722,7 @@ export interface ServerListing {
   readonly skippedPaths: readonly string[];
   readonly outsideLaneDocuments: readonly ServerDocRow[];
   readonly inboundFloor: readonly string[];
+  readonly quietInboundFloor: readonly string[];
   readonly unsupportedNames: readonly string[];
   readonly revisions: ReadonlyMap<string, string>;
   readonly executables: ReadonlySet<string>;
@@ -768,6 +774,15 @@ export function parseServerListing(
   return parseServerListingWithCompleteness(body, router, hostNames).listing;
 }
 
+function isSilentInboundFloorPath(relPath: string, storedClass: string | null): boolean {
+  return (
+    isReservedBrainStatePath(relPath) ||
+    (isAlwaysSkipFile(relPath) &&
+      !isGitOrSecretInboundPath(relPath, storedClass) &&
+      !isNeverSyncedInboundFolder(relPath))
+  );
+}
+
 function claimedFolds(
   settlements: readonly AssetSettlement[],
   uploadFolds: ReadonlySet<PathFold>,
@@ -791,6 +806,11 @@ function parseServerListingWithCompleteness(
   const skippedPaths: string[] = [];
   const outsideLaneDocuments: ServerDocRow[] = [];
   const inboundFloor: string[] = [];
+  const quietInboundFloor: string[] = [];
+  const onInboundFloor = (relPath: string, storedClass: string | null) => {
+    inboundFloor.push(relPath);
+    if (isSilentInboundFloorPath(relPath, storedClass)) quietInboundFloor.push(relPath);
+  };
   const unsupportedNames: string[] = [];
   const revisions = new Map<string, string>();
   const executables = new Set<string>();
@@ -813,7 +833,7 @@ function parseServerListingWithCompleteness(
       }
       const record = parseAssetListingRow(row);
       if (record === null) refuseListing('malformed-asset-row');
-      if (isOnInboundFloor(record)) inboundFloor.push(record.path);
+      if (isOnInboundFloor(record)) onInboundFloor(record.path, record.assetClass ?? null);
       else if (refusesHostName(record.path, hostNames)) unsupportedNames.push(record.path);
       assets.push(record);
       continue;
@@ -826,7 +846,7 @@ function parseServerListingWithCompleteness(
         row.linkTarget.length === 0
       )
         documentRowsComplete = false;
-      else if (isLinkOnInboundFloor(row.path)) inboundFloor.push(row.path);
+      else if (isLinkOnInboundFloor(row.path)) onInboundFloor(row.path, null);
       else if (refusesHostName(row.path, hostNames)) unsupportedNames.push(row.path);
       else symlinks.push({ path: row.path, target: row.linkTarget });
       continue;
@@ -843,7 +863,7 @@ function parseServerListingWithCompleteness(
     const revision = documentRevision(row);
     if (revision !== undefined) revisions.set(relPath, revision);
     if (isOnInboundFloorPath(relPath, null)) {
-      inboundFloor.push(relPath);
+      onInboundFloor(relPath, null);
       skippedPaths.push(relPath);
       continue;
     }
@@ -871,6 +891,7 @@ function parseServerListingWithCompleteness(
       skippedPaths,
       outsideLaneDocuments,
       inboundFloor,
+      quietInboundFloor,
       unsupportedNames,
       revisions,
       executables,
@@ -2325,9 +2346,9 @@ export class SyncCoordinator {
     }
   }
 
-  #clearBrainStateFloorRows(): void {
+  #clearSilentFloorRows(): void {
     for (const entry of this.#stuck.all()) {
-      if (entry.reason === 'inbound-floor' && isReservedBrainStatePath(entry.relPath))
+      if (entry.reason === 'inbound-floor' && isSilentInboundFloorPath(entry.relPath, null))
         this.#stuck.clear(entry.docId, 'local');
     }
   }
@@ -2416,7 +2437,11 @@ export class SyncCoordinator {
     }
   }
 
-  #projectInboundRefusals(floor: readonly string[], unsupportedNames: readonly string[]): void {
+  #projectInboundRefusals(
+    floor: readonly string[],
+    quietFloor: readonly string[],
+    unsupportedNames: readonly string[],
+  ): void {
     if (this.#inputsClosed()) return;
     const live = new Set<string>();
     const listedElsewhere = new Set(
@@ -2425,9 +2450,10 @@ export class SyncCoordinator {
         .filter((entry) => !isInboundRefusalSubject(entry.docId))
         .map((entry) => pathFold(entry.relPath)),
     );
+    const quiet = new Set(quietFloor);
     const refusals = [
       ...floor
-        .filter((relPath) => !isReservedBrainStatePath(relPath))
+        .filter((relPath) => !quiet.has(relPath))
         .map((relPath) => ({
           relPath,
           docId: inboundFloorSubject(relPath),
@@ -3651,7 +3677,7 @@ export class SyncCoordinator {
       const discoveryError = await discovery;
       if (discoveryError !== null) throw discoveryError;
       coordinator.#stuck.hydrate();
-      coordinator.#clearBrainStateFloorRows();
+      coordinator.#clearSilentFloorRows();
       if (!coordinator.#scopeUnavailable) await coordinator.#clearOffLaneStuck();
       await coordinator.#folderSync.session.start();
       await coordinator.#recoverLocalEffects();
@@ -8155,7 +8181,11 @@ export class SyncCoordinator {
     }
     if (this.#documentRecoveryProvider.kind === 'unknown') await this.#discoverLiveness();
     const { listing, claimed, canRetireMissingDownloads, readEpoch } = listed;
-    this.#projectInboundRefusals(listing.inboundFloor, listing.unsupportedNames);
+    this.#projectInboundRefusals(
+      listing.inboundFloor,
+      listing.quietInboundFloor,
+      listing.unsupportedNames,
+    );
     const cloudPaths = [
       ...listing.assets.map((asset) => asset.path),
       ...listing.uploads.map((upload) => upload.path),

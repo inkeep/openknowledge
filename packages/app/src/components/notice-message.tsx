@@ -29,11 +29,13 @@ export function NoticeMessage({
   children,
   copyable,
   close,
+  copyDetail,
   controlsInert,
 }: {
   readonly children: ReactNode;
   readonly copyable: boolean;
   readonly close?: ReactNode;
+  readonly copyDetail?: string;
   readonly controlsInert?: boolean;
 }) {
   const { t } = useLingui();
@@ -44,6 +46,7 @@ export function NoticeMessage({
     if (!message) throw new Error('Notice message is no longer available');
     return Array.from(message.querySelectorAll<HTMLElement>(':scope > *'))
       .map((part) => part.innerText)
+      .concat(copyDetail ?? '')
       .filter((part) => part.length > 0)
       .join('\n');
   };

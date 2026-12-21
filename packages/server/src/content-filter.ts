@@ -189,12 +189,20 @@ function pathHasAlwaysSkipSegment(relativePath: string, showOk?: boolean): boole
   return false;
 }
 
+export function isSkillBundleFolderWithheld(below: string): boolean {
+  return pathHasAlwaysSkipSegment(below);
+}
+
 export function isSkillBundlePathWithheld(below: string): boolean {
-  return pathHasAlwaysSkipSegment(below) || isAlwaysSkipFile(below);
+  return isSkillBundleFolderWithheld(below) || isAlwaysSkipFile(below);
 }
 
 function skillDescendantIsSkipped(relativePath: string, root: string): boolean {
   return isSkillBundlePathWithheld(relativePath.slice(root.length + 1));
+}
+
+function skillDescendantFolderIsSkipped(relativePath: string, root: string): boolean {
+  return isSkillBundleFolderWithheld(relativePath.slice(root.length + 1));
 }
 
 function isSkillContentFile(relativePath: string): boolean {
@@ -208,7 +216,8 @@ function isSkillContentAncestorDir(relativePath: string): boolean {
   return (
     relativePath === OPENKNOWLEDGE_DIR ||
     relativePath === LEGACY_SKILL_STORE_ROOT ||
-    isSkillContentFile(relativePath)
+    (relativePath.startsWith(`${LEGACY_SKILL_STORE_ROOT}/`) &&
+      !skillDescendantFolderIsSkipped(relativePath, LEGACY_SKILL_STORE_ROOT))
   );
 }
 
@@ -351,7 +360,7 @@ function isInPlaceSkillAncestorDir(relativePath: string, dirs: ReadonlySet<strin
     if (
       d === relativePath ||
       d.startsWith(`${relativePath}/`) ||
-      (relativePath.startsWith(`${d}/`) && !skillDescendantIsSkipped(relativePath, d))
+      (relativePath.startsWith(`${d}/`) && !skillDescendantFolderIsSkipped(relativePath, d))
     ) {
       return true;
     }
@@ -367,16 +376,36 @@ const BUILTIN_SKIP_FILES = new Set<string>([
   '.directory',
 ]);
 
-const BUILTIN_SKIP_FILE_PREFIXES = ['~$'] as const;
-const BUILTIN_SKIP_FILE_SUFFIXES = ['.tmp'] as const;
+const BUILTIN_SKIP_FILE_PREFIXES = ['~$', '.#'] as const;
+const BUILTIN_SKIP_FILE_SUFFIXES = ['.tmp', '~', '.crdownload'] as const;
+const BUILTIN_SKIP_FILE_PAIRS = [
+  ['.', '.swp'],
+  ['.', '.swo'],
+  ['#', '#'],
+  ['.~lock.', '#'],
+] as const;
+
+function fileNameOf(relativePath: string): string {
+  return relativePath.slice(relativePath.lastIndexOf('/') + 1).toLowerCase();
+}
+
+export function isSystemSkipFile(relativePath: string): boolean {
+  const name = fileNameOf(relativePath);
+  return BUILTIN_SKIP_FILES.has(name) || isAppleDoubleSidecarPath(name);
+}
 
 export function isAlwaysSkipFile(relativePath: string): boolean {
-  const name = relativePath.slice(relativePath.lastIndexOf('/') + 1).toLowerCase();
+  const name = fileNameOf(relativePath);
   return (
-    BUILTIN_SKIP_FILES.has(name) ||
-    isAppleDoubleSidecarPath(name) ||
+    isSystemSkipFile(name) ||
     BUILTIN_SKIP_FILE_PREFIXES.some((prefix) => name.startsWith(prefix)) ||
-    BUILTIN_SKIP_FILE_SUFFIXES.some((suffix) => name.endsWith(suffix))
+    BUILTIN_SKIP_FILE_SUFFIXES.some((suffix) => name.endsWith(suffix)) ||
+    BUILTIN_SKIP_FILE_PAIRS.some(
+      ([prefix, suffix]) =>
+        name.length >= prefix.length + suffix.length &&
+        name.startsWith(prefix) &&
+        name.endsWith(suffix),
+    )
   );
 }
 
@@ -421,13 +450,21 @@ export function isPathAlwaysWithheld(relativePath: string, readHead?: ReadFileHe
   return verdict.decided && verdict.withheld;
 }
 
-function isSkillBundleFileByName(relativePath: string): boolean {
+function isInSkillBundleByName(relativePath: string, withheld: (below: string) => boolean) {
   return SERVED_SKILL_ROOTS.some(({ root }) => {
     if (!relativePath.startsWith(`${root}/`)) return false;
     const bundle = relativePath.slice(root.length + 1);
     const nameEnd = bundle.indexOf('/');
-    return nameEnd > 0 && !isSkillBundlePathWithheld(bundle.slice(nameEnd + 1));
+    return nameEnd > 0 && !withheld(bundle.slice(nameEnd + 1));
   });
+}
+
+function isSkillBundleFileByName(relativePath: string): boolean {
+  return isInSkillBundleByName(relativePath, isSkillBundlePathWithheld);
+}
+
+function isSkillBundleFolderByName(relativePath: string): boolean {
+  return isInSkillBundleByName(relativePath, isSkillBundleFolderWithheld);
 }
 
 const ALWAYS_SKIP_SHORT_NAME = shortNamePattern(ALWAYS_SKIP_DIRS);
@@ -438,7 +475,7 @@ function isStructurallyWithheldInbound(relativePath: string): boolean {
 }
 
 function isFolderStructurallyWithheldInbound(relativePath: string): boolean {
-  const verdict = decideFolderStructurallyWithheld(relativePath, isSkillBundleFileByName);
+  const verdict = decideFolderStructurallyWithheld(relativePath, isSkillBundleFolderByName);
   return verdict.decided && verdict.withheld;
 }
 
@@ -464,13 +501,15 @@ export function isNeverSyncedInboundFolder(relativePath: string): boolean {
 
 const LOCAL_VIEW_HIDDEN_DIRS: ReadonlySet<string> = new Set(DEPENDENCY_AND_BUILD_DIRS);
 
-export function isLocalOnlyViewPath(relativePath: string): boolean {
+export function isLocalOnlyViewPath(relativePath: string, kind: 'file' | 'folder'): boolean {
   const segments = relativePath.split('/');
   if (!segments.some((segment) => segment.startsWith('.'))) return false;
   if (segments.some((segment) => LOCAL_VIEW_HIDDEN_DIRS.has(segment))) return false;
-  if (isAlwaysSkipFile(relativePath)) return false;
+  if (kind === 'file' && isAlwaysSkipFile(relativePath)) return false;
   return (
-    isNeverSyncedInboundPath(relativePath) ||
+    (kind === 'folder'
+      ? isNeverSyncedInboundFolder(relativePath)
+      : isNeverSyncedInboundPath(relativePath)) ||
     isReservedBrainStatePath(relativePath) ||
     isSecretPath(relativePath)
   );

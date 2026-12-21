@@ -89,6 +89,23 @@ describe('listing', () => {
     ]);
   });
 
+  test('lists a folder named like a temporary file and leaves out temporary files', async () => {
+    write('.claude/#archive#/notes.md');
+    write('.claude/settings.json~');
+    write('.claude/#settings.json#');
+    const { result } = await files().list(BRAIN, {
+      kind: 'local-only-list',
+      path: '.claude',
+      limit: 50,
+    });
+
+    expect(result.ok && result.entries).toEqual([
+      { name: '#archive#', kind: 'folder' },
+      { name: 'settings.json', kind: 'file' },
+      { name: 'skills', kind: 'folder' },
+    ]);
+  });
+
   test('leaves out a skill file, which syncs', async () => {
     const { result } = await files().list(BRAIN, {
       kind: 'local-only-list',
@@ -223,6 +240,19 @@ describe('opening', () => {
     expect(result).toEqual({ ok: true, outcome: 'revealed' });
     expect(revealed).toEqual([join(folder, '.git')]);
     expect(opened).toEqual([]);
+  });
+
+  test('reveals a disk-only folder named like a temporary file, but not a temporary file', async () => {
+    write('.claude/#archive#/notes.md');
+    write('.claude/notes.md~');
+
+    expect(
+      (await files().open(BRAIN, { kind: 'local-only-open', relPath: '.claude/#archive#' })).result,
+    ).toEqual({ ok: true, outcome: 'revealed' });
+    expect(revealed).toEqual([join(folder, '.claude/#archive#')]);
+    expect(
+      (await files().open(BRAIN, { kind: 'local-only-open', relPath: '.claude/notes.md~' })).result,
+    ).toEqual({ ok: false, reason: 'not-found' });
   });
 
   test('refuses a file that syncs, which opens through the synced path', async () => {

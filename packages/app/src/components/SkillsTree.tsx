@@ -1,3 +1,4 @@
+import { ErrorDetails } from '@/components/ErrorDetails';
 import { EntityName } from '@/components/entity-name';
 // oxlint-disable ok/no-raw-error-toast -- pre-rule backlog: toasts here show raw error text; delete this line once the file maps each failure to written copy. See https://github.com/inkeep/open-knowledge/blob/main/lint-plugins/ok-rules/README.md#no-raw-error-toast
 
@@ -118,7 +119,6 @@ import { skillUnservableBadge } from '@/lib/skill-unservable-reason';
 import { importSkill, skillMoveMayHaveApplied } from '@/lib/skills-api';
 import { EMPTY_SCOPE_SENTINEL } from '@/lib/skills-tree-paths';
 import { toast } from '@/lib/toast';
-import { showUnconfirmedChange } from '@/lib/unconfirmed-change-toast';
 
 const AGENT_EDITORS = SkillUserTargetEditorSchema.options;
 
@@ -679,28 +679,28 @@ export function SkillsTree({
         return;
       }
       const name = s.name;
-      if (skillMoveMayHaveApplied(r)) {
+      const unconfirmed = skillMoveMayHaveApplied(r);
+      if (unconfirmed) {
         void readSkillsAfterNow(requestScope.signal).then(() =>
           endOptimisticSkillMove(s.scope, name),
         );
-        const skillName = <EntityName>{name}</EntityName>;
-        showUnconfirmedChange(
-          <Trans>Could not confirm moving {skillName}. Check Skills before trying again.</Trans>,
-        );
       } else {
         endOptimisticSkillMove(s.scope, name);
-        if (!r.ok) {
-          const skillName = <EntityName>{s.name}</EntityName>;
-          const detail = <>{r.error}</>;
-          toast.show({
-            title: (
-              <Trans>
-                Couldn't move {skillName}: {detail}
-              </Trans>
-            ),
-            tone: 'error',
-          });
-        }
+      }
+      if (!r.ok) {
+        const skillName = <EntityName>{name}</EntityName>;
+        toast.show({
+          scope: 'brain',
+          title: unconfirmed ? (
+            <Trans>Could not confirm moving {skillName}. Check Skills before trying again.</Trans>
+          ) : (
+            <Trans>Couldn't move {skillName}</Trans>
+          ),
+          copyDetail: r.error,
+          actions: { main: { kind: 'owned', control: <ErrorDetails detail={r.error} /> } },
+          tone: 'error',
+          lifetime: { kind: 'until-closed' },
+        });
       }
       results.push({ key: `${s.scope}/${s.path}`, name: s.name, result: r });
     }

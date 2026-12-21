@@ -4872,8 +4872,8 @@ msgstr "Не удалось переместить {name} в {root}."
 msgid "Couldn't move {name} to the trash. Try again."
 msgstr "Не удалось переместить «{name}» в корзину. Повторите попытку."
 
-msgid "Couldn't move {skillName}: {detail}"
-msgstr "Не удалось переместить {skillName}: {detail}"
+msgid "Couldn't move {skillName}"
+msgstr "Не удалось переместить {skillName}"
 
 msgid "Couldn't move a file to {path} because another file is already there"
 msgstr "Не удалось переместить файл в {path}: там уже есть другой файл"

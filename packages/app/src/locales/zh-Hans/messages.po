@@ -4870,8 +4870,8 @@ msgstr "无法把{name}移动到 {root}。"
 msgid "Couldn't move {name} to the trash. Try again."
 msgstr "无法将 {name} 移到废纸篓。请重试。"
 
-msgid "Couldn't move {skillName}: {detail}"
-msgstr "无法移动 {skillName}：{detail}"
+msgid "Couldn't move {skillName}"
+msgstr "无法移动 {skillName}"
 
 msgid "Couldn't move a file to {path} because another file is already there"
 msgstr "无法将某个文件移动到 {path}，因为那里已有另一个文件"

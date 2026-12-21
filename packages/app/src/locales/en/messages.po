@@ -4870,8 +4870,8 @@ msgstr "Couldn't move {name} to {root}."
 msgid "Couldn't move {name} to the trash. Try again."
 msgstr "Couldn't move {name} to the trash. Try again."
 
-msgid "Couldn't move {skillName}: {detail}"
-msgstr "Couldn't move {skillName}: {detail}"
+msgid "Couldn't move {skillName}"
+msgstr "Couldn't move {skillName}"
 
 msgid "Couldn't move a file to {path} because another file is already there"
 msgstr "Couldn't move a file to {path} because another file is already there"

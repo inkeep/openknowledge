@@ -19,6 +19,7 @@ import {
 } from '@inkeep/openknowledge-core';
 import { decodeWholeFileUtf8 } from '@inkeep/openknowledge-core/asset-type';
 import { parseSkillDir, type SkillHostId } from '@inkeep/openknowledge-core/skills-catalog';
+import { escapeNameForDisplay } from '@inkeep/openknowledge-core/unsafe-name-characters';
 import type { z } from 'zod';
 import { patchSkillMd } from './content/skill-content.ts';
 import {
@@ -68,6 +69,7 @@ import {
 } from './skill-placements.ts';
 import {
   listSkillBundledFilePaths,
+  listSkillFilesLeftOutByName,
   projectInPlaceSkill,
   removeInPlaceSkillCopies,
   skillProjectionRoots,
@@ -158,12 +160,26 @@ export function insideRealHome(home: string, path: string): boolean {
   }
 }
 
+function absentPathError(error: unknown): boolean {
+  const code = (error as NodeJS.ErrnoException).code;
+  return code === 'ENOENT' || code === 'ENOTDIR';
+}
+
 function existsPathEntry(path: string): boolean {
   try {
     lstatSync(path);
     return true;
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false;
+    if (absentPathError(error)) return false;
+    throw error;
+  }
+}
+
+function isDirectoryPath(path: string): boolean {
+  try {
+    return statSync(path).isDirectory();
+  } catch (error) {
+    if (absentPathError(error)) return false;
     throw error;
   }
 }
@@ -217,13 +233,14 @@ function isLegacyStoreResident(home: string, skillDir: string, name: string): bo
   }
 }
 
-export interface MachineSkillRefusal {
+interface MachineSkillRefusalFields {
   readonly ok: false;
   readonly status: 400 | 404 | 409 | 422 | 500;
   readonly urn:
     | 'urn:openknowledge:error:invalid-request'
     | 'urn:openknowledge:error:not-found'
     | 'urn:openknowledge:error:document-already-exists'
+    | 'urn:openknowledge:error:skill-forked'
     | 'urn:openknowledge:error:skill-folder-linked'
     | 'urn:openknowledge:error:concurrent-operation'
     | 'urn:openknowledge:error:disk-divergence'
@@ -235,7 +252,17 @@ export interface MachineSkillRefusal {
   readonly link?: { readonly link: string; readonly target: string };
   readonly cause?: unknown;
   readonly removed?: true;
+  readonly blocked?: string;
 }
+
+export type MachineSkillRefusal = MachineSkillRefusalFields &
+  (
+    | {
+        readonly stranded?: readonly { readonly backup: string; readonly path: string }[];
+        readonly leftOut?: never;
+      }
+    | { readonly leftOut?: readonly string[]; readonly stranded?: never }
+  );
 
 export interface SkillCopyDivergence {
   readonly differing: readonly string[];
@@ -243,6 +270,74 @@ export interface SkillCopyDivergence {
 }
 
 export const ANOTHER_SKILL_FOLDER = 'another skill folder';
+
+export function listed(items: readonly string[]): string {
+  const unique = [...new Set(items)].sort();
+  return unique.length < 2
+    ? unique.join('')
+    : `${unique.slice(0, -1).join(', ')} and ${unique.at(-1)}`;
+}
+
+function skillFolders(editors: readonly string[]): string {
+  return listed(
+    editors.map((editor) =>
+      editor === ANOTHER_SKILL_FOLDER ? editor : `the ${editor} skill folder`,
+    ),
+  );
+}
+
+export function divergenceParts(
+  name: string,
+  { differing, unverified }: SkillCopyDivergence,
+  version: string,
+  matchTarget: string,
+): { readonly causes: string; readonly steps: string } {
+  const severalDiffer = new Set(differing).size > 1;
+  const severalUnverified = new Set(unverified).size > 1;
+  const copies = severalDiffer ? 'the copies' : 'the copy';
+  return {
+    causes: [
+      ...(differing.length > 0
+        ? [
+            `${copies} for ${listed(differing)} ${severalDiffer ? 'differ' : 'differs'} from ${version}`,
+          ]
+        : []),
+      ...(unverified.length > 0
+        ? [
+            `${skillFolders(unverified)} ${severalUnverified ? 'are' : 'is'} named "${name}" but could not be verified as a copy of it`,
+          ]
+        : []),
+    ].join(', and '),
+    steps: [
+      ...(differing.length > 0
+        ? [`make ${copies} for ${listed(differing)} match ${matchTarget}`]
+        : []),
+      ...(unverified.length > 0
+        ? [
+            `make ${severalUnverified ? 'each of ' : ''}${skillFolders(unverified)} readable if it holds a copy of "${name}", or move it aside if it does not`,
+          ]
+        : []),
+    ].join(', and '),
+  };
+}
+
+function blockedEntry(path: string): string {
+  return `OpenKnowledge cannot remove the entry at ${path}. Check the entry and its parent folder for links before changing anything there.`;
+}
+
+export function sourceRemovalBlocked(name: string, refusal: MachineSkillRefusal): string {
+  if (refusal.divergence === undefined)
+    return refusal.blocked === undefined
+      ? `"${name}" has a copy that a move cannot remove, so nothing was moved.`
+      : `For "${name}", nothing was moved. ${blockedEntry(refusal.blocked)}`;
+  const { causes, steps } = divergenceParts(
+    name,
+    refusal.divergence,
+    'the version that would be copied',
+    'the one that would be copied',
+  );
+  return `A move removes every copy of "${name}", but ${causes}, so nothing was moved. To move it, ${steps}, then move it again.`;
+}
 
 function divergenceDetail(differing: readonly string[], unverified: readonly string[]): string {
   const list = (items: readonly string[]) => [...new Set(items)].sort().join(', ');
@@ -307,6 +402,30 @@ function folderLinked(
   };
 }
 
+class LeftOutFilesFound extends Error {}
+
+function thoseFiles(files: readonly string[]): string {
+  return files.length === 1 ? 'that file' : 'those files';
+}
+
+export function leftOutRecovery(files: readonly string[], then: string): string {
+  return `Move ${thoseFiles(files)} to a folder outside your skill folders, or delete ${files.length === 1 ? 'it' : 'them'}, then ${then}.`;
+}
+
+export function backupLocationsAtRemoval(
+  staged: readonly string[],
+  current: readonly string[],
+): string {
+  const unconfirmed = staged.filter((path) => !current.includes(path));
+  return [
+    ...(current.length > 0 ? [`The move left out ${current.join(', ')}.`] : []),
+    ...(unconfirmed.length > 0
+      ? [`These paths may have changed since removal stopped. Check ${unconfirmed.join(', ')}.`]
+      : []),
+    'Save any work you need outside your skill folders and compare both copies before removing either.',
+  ].join(' ');
+}
+
 function concurrentOperation(title: string): MachineSkillRefusal {
   return { ok: false, status: 409, urn: 'urn:openknowledge:error:concurrent-operation', title };
 }
@@ -326,7 +445,7 @@ function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-function internalError(title: string, detail?: string): MachineSkillRefusal {
+function internalError(title: string, detail?: string): MachineSkillRefusalFields {
   return {
     ok: false,
     status: 500,
@@ -350,6 +469,8 @@ type MachineSkillBundleRead =
       readonly ok: true;
       readonly skillMd: string;
       readonly files: readonly { readonly path: string; readonly bytes: Buffer<ArrayBuffer> }[];
+      readonly contentHash?: string;
+      readonly leftOut?: readonly string[];
     };
 
 type MachineSkillImport =
@@ -495,6 +616,13 @@ export function machineSkillForHost(
   };
 }
 
+interface MachineSkillRemoval {
+  readonly expectedContentHash?: string;
+  readonly ifMissing?: () => Error;
+  readonly keepLeftOut?: boolean;
+  readonly signal?: AbortSignal;
+}
+
 export interface MachineSkillOperations {
   scan(): InPlaceSkill[];
   select(name: string, host?: string): MachineSkillSelection | undefined;
@@ -504,18 +632,22 @@ export interface MachineSkillOperations {
   skillCreationBlocked(name: string): boolean;
   readSkill(name: string, host?: string): Promise<MachineSkillRead>;
   readFile(name: string, rel: string, host?: string): Promise<MachineSkillFileRead>;
-  readBundle(name: string): Promise<MachineSkillBundleRead>;
+  readBundle(
+    name: string,
+    options?: { readonly forRemoval?: boolean },
+  ): Promise<MachineSkillBundleRead>;
   importInline(
     body: SkillInlineImportRequest,
     files: NonNullable<SkillInlineImportRequest['files']>,
     target?: MachineSkillSelection,
+    signal?: AbortSignal,
   ): Promise<MachineSkillImport>;
   deleteSkill(
     name: string,
     host?: string,
-    expectedContentHash?: string,
-    ifMissing?: () => Error,
+    options?: MachineSkillRemoval,
   ): Promise<MachineSkillDelete>;
+  removalRefusal(name: string, expectedContentHash: string): MachineSkillRefusal | undefined;
   agentsFolderRefusal(): MachineSkillRefusal | undefined;
   moveToAgents(name: string, host?: string): Promise<MachineSkillMove>;
   duplicateSkill(name: string, toName: string, host?: string): Promise<MachineSkillDuplicate>;
@@ -592,22 +724,41 @@ export function createMachineSkillOperations(shared: MachineSkillCatalog): Machi
     return { ok: true, bytes };
   };
 
-  const readBundle = async (name: string): Promise<MachineSkillBundleRead> => {
+  const readBundle = async (
+    name: string,
+    options: { readonly forRemoval?: boolean } = {},
+  ): Promise<MachineSkillBundleRead> => {
+    const forRemoval = options.forRemoval === true;
+    const contentHash = forRemoval ? find(name)?.contentHash : undefined;
     const skill = await readSkill(name);
     if (!skill.ok) return skill;
     const files: { path: string; bytes: Buffer<ArrayBuffer> }[] = [];
-    for (const path of listSkillBundledFilePaths(skill.dir)) {
+    if (!isDirectoryPath(skill.dir)) return missing('Skill not found.');
+    for (const path of listSkillBundledFilePaths(skill.dir, { forRemoval })) {
       const file = await readSkillFile(name, path);
       if (!file.ok) return file;
       files.push({ path, bytes: file.bytes });
     }
-    return { ok: true, skillMd: skill.raw, files };
+    if (!isDirectoryPath(skill.dir)) return missing('Skill not found.');
+    if (!forRemoval) return { ok: true, skillMd: skill.raw, files };
+    if (contentHash === undefined || find(name)?.contentHash !== contentHash)
+      return concurrentOperation(
+        'The skill changed while it was read. Read it again before retrying.',
+      );
+    return {
+      ok: true,
+      skillMd: skill.raw,
+      files,
+      contentHash,
+      leftOut: leftOutOfRemovableCopies(name),
+    };
   };
 
   const importInline = async (
     body: SkillInlineImportRequest,
     files: NonNullable<SkillInlineImportRequest['files']>,
     target?: MachineSkillSelection,
+    signal?: AbortSignal,
   ): Promise<MachineSkillImport> => {
     const name = body.skill ?? '';
     if (!isValidAgentSkillName(name) || isReservedSkillName(name)) {
@@ -647,6 +798,7 @@ export function createMachineSkillOperations(shared: MachineSkillCatalog): Machi
     if (existing && !isAdmittedMachineSkillPath(home, resolve(home, existing.dir), name)) {
       return invalid('Invalid skill file path.');
     }
+    signal?.throwIfAborted();
     tracedMkdirSync(root, { recursive: true });
     const tmp = await mkdtemp(join(dirname(root), '.ok-skill-move-'));
     const dest = join(root, name);
@@ -662,6 +814,7 @@ export function createMachineSkillOperations(shared: MachineSkillCatalog): Machi
         tracedWriteFileSync(abs, contents);
       }
       const refused = await changing(async () => {
+        signal?.throwIfAborted();
         const failure = target && selectionFailure(target);
         if (failure) return failure;
         tracedMkdirSync(root, { recursive: true });
@@ -737,30 +890,27 @@ export function createMachineSkillOperations(shared: MachineSkillCatalog): Machi
     }
   };
 
-  const deleteSkill = async (
-    name: string,
-    host?: string,
-    expectedContentHash?: string,
-    ifMissing?: () => Error,
-  ): Promise<MachineSkillDelete> => {
-    if (!wellFormedSkillName(name) || isProtectedSkillName(name))
-      return invalid('Invalid skill name.');
-    const rows = scan().filter((s) => s.name === name);
-    if (ifMissing && rows.length === 0) throw ifMissing();
+  const realOrSelf = (abs: string) => {
+    try {
+      return realpathSync(abs);
+    } catch {
+      return abs;
+    }
+  };
+
+  const admittedForRemoval = (abs: string, name: string) =>
+    isAdmittedMachineSkillPath(home, abs, name) ||
+    isAdmittedMachineSkillLink(home, abs, name) ||
+    isLegacyStoreResident(home, abs, name);
+
+  const removalScope = (name: string, host?: string) => {
+    const rows = scanGlobalInPlaceSkillsNamed(home, name);
     const selected = host === undefined ? null : findDir(name, host);
-    if (host !== undefined && selected === null) return missing('Skill not found.');
-    const real = (abs: string) => {
-      try {
-        return realpathSync(abs);
-      } catch {
-        return abs;
-      }
-    };
     const otherSkills = new Set(
       selected === null
         ? rows
             .slice(1)
-            .flatMap((r) => [r.dir, ...r.copyDirs].map((dir) => real(resolve(home, dir))))
+            .flatMap((r) => [r.dir, ...r.copyDirs].map((dir) => realOrSelf(resolve(home, dir))))
         : [],
     );
     const candidateDirs =
@@ -773,72 +923,170 @@ export function createMachineSkillOperations(shared: MachineSkillCatalog): Machi
                 ? [join(LEGACY_SKILL_STORE_ROOT, name)]
                 : []),
             ]),
-          ].filter((dir) => !otherSkills.has(real(resolve(home, dir))))
+          ].filter((dir) => !otherSkills.has(realOrSelf(resolve(home, dir))))
         : [selected];
-    if (
-      candidateDirs.some((dir) => {
-        const abs = resolve(home, dir);
-        return (
-          existsPathEntry(abs) &&
-          !isAdmittedMachineSkillPath(home, abs, name) &&
-          !isAdmittedMachineSkillLink(home, abs, name) &&
-          !isLegacyStoreResident(home, abs, name)
-        );
-      })
-    ) {
-      return invalid('Invalid skill file path.');
+    return { rows, selected, otherSkills, candidateDirs };
+  };
+
+  const leftOutShownAt = (actual: string, shownAt: string): string[] =>
+    lstatSync(actual).isDirectory()
+      ? listSkillFilesLeftOutByName(actual).map((rel) =>
+          escapeNameForDisplay(`~/${relative(home, join(shownAt, rel)).split(sep).join('/')}`),
+        )
+      : [];
+
+  const leftOutOfRemovableCopies = (name: string): string[] => {
+    const { rows, candidateDirs } = removalScope(name);
+    const copies = new Set(
+      rows
+        .flatMap((row) => [row.dir, ...row.copyDirs])
+        .map((dir) => realOrSelf(resolve(home, dir))),
+    );
+    const legacy = join(LEGACY_SKILL_STORE_ROOT, name);
+    return [
+      ...new Set(
+        candidateDirs.flatMap((dir) => {
+          const path = resolve(home, dir);
+          return (dir === legacy || copies.has(realOrSelf(path))) &&
+            existsPathEntry(path) &&
+            admittedForRemoval(path, name)
+            ? leftOutShownAt(path, path)
+            : [];
+        }),
+      ),
+    ].sort();
+  };
+
+  const refusalIn = (
+    name: string,
+    { rows, candidateDirs }: ReturnType<typeof removalScope>,
+    expectedContentHash: string | undefined,
+  ): MachineSkillRefusal | undefined => {
+    const blocked = candidateDirs.find((dir) => {
+      const abs = resolve(home, dir);
+      return existsPathEntry(abs) && !admittedForRemoval(abs, name);
+    });
+    if (blocked !== undefined) {
+      const shown = escapeNameForDisplay(`~/${blocked.split(sep).join('/')}`);
+      return {
+        ...invalid('Invalid skill file path.', blockedEntry(shown)),
+        blocked: shown,
+      };
     }
-    if (expectedContentHash !== undefined) {
-      const verified = new Set(
-        rows.flatMap((row) => [row.dir, ...row.copyDirs]).map((dir) => real(resolve(home, dir))),
-      );
-      const differing = rows.flatMap((row) =>
-        row.contentHash === expectedContentHash ? row.conflictHosts : row.hosts,
-      );
-      const editorOf = new Map(
-        knownSkillRootsFor(home, 'global').map(({ editor, root }) => [
-          resolve(home, root, name),
-          editor,
-        ]),
-      );
-      const unverified = candidateDirs.flatMap((dir) => {
-        const abs = resolve(home, dir);
-        return existsPathEntry(abs) &&
-          !verified.has(real(abs)) &&
-          !isLegacyStoreResident(home, abs, name)
-          ? [editorOf.get(abs) ?? ANOTHER_SKILL_FOLDER]
-          : [];
-      });
-      if (differing.length > 0 || unverified.length > 0)
-        return {
-          ok: false,
-          status: 409,
-          urn: 'urn:openknowledge:error:disk-divergence',
-          title: 'A copy of the skill differs from the verified one, so nothing was removed.',
-          detail: divergenceDetail(differing, unverified),
-          divergence: { differing, unverified },
-        };
-    }
+    const verified = new Set(
+      rows
+        .flatMap((row) => [row.dir, ...row.copyDirs])
+        .map((dir) => realOrSelf(resolve(home, dir))),
+    );
+    const differing =
+      expectedContentHash === undefined
+        ? []
+        : rows.flatMap((row) =>
+            row.contentHash === expectedContentHash ? row.conflictHosts : row.hosts,
+          );
+    const editorOf = new Map(
+      knownSkillRootsFor(home, 'global').map(({ editor, root }) => [
+        resolve(home, root, name),
+        editor,
+      ]),
+    );
+    const unverified = candidateDirs.flatMap((dir) => {
+      const abs = resolve(home, dir);
+      return existsPathEntry(abs) &&
+        !verified.has(realOrSelf(abs)) &&
+        !(expectedContentHash === undefined && isAdmittedMachineSkillLink(home, abs, name)) &&
+        !isLegacyStoreResident(home, abs, name)
+        ? [editorOf.get(abs) ?? ANOTHER_SKILL_FOLDER]
+        : [];
+    });
+    if (differing.length === 0 && unverified.length === 0) return undefined;
+    return {
+      ok: false,
+      status: 409,
+      urn: 'urn:openknowledge:error:disk-divergence',
+      title: 'A copy of the skill differs from the verified one, so nothing was removed.',
+      detail: divergenceDetail(differing, unverified),
+      divergence: { differing, unverified },
+    };
+  };
+
+  const removalRefusal = (name: string, expectedContentHash: string) =>
+    refusalIn(name, removalScope(name), expectedContentHash);
+
+  const deleteSkill = async (
+    name: string,
+    host?: string,
+    { expectedContentHash, ifMissing, keepLeftOut, signal }: MachineSkillRemoval = {},
+  ): Promise<MachineSkillDelete> => {
+    if (!wellFormedSkillName(name) || isProtectedSkillName(name))
+      return invalid('Invalid skill name.');
+    let removedFrom: string | undefined;
+    let refused: MachineSkillRefusal | undefined;
     const moved: { path: string; backup: string; tmp: string; mode?: number }[] = [];
-    let markerBefore = readInstalledSkills(home).skills[name];
     let markerChanged = false;
     let completed = false;
     const cleanupFailures: string[] = [];
-    const forgets = candidateDirs.map((dir) => synced.forgetting(resolve(home, dir)));
-    await changing(async () => {
+    let leftOut: readonly string[] = [];
+    const unrestored: { readonly backup: string; readonly path: string }[] = [];
+    const modesUnrestored: string[] = [];
+    const requested = expectedContentHash === undefined ? find(name, host) : undefined;
+    const removal = shared.removing(async () => {
+      signal?.throwIfAborted();
+      const scope = removalScope(name, host);
+      const { rows, selected, otherSkills, candidateDirs } = scope;
+      if (ifMissing && rows.length === 0) throw ifMissing();
+      if (host !== undefined && selected === null) {
+        refused = missing('Skill not found.');
+        return;
+      }
+      const allCopiesHash = host === undefined ? expectedContentHash : undefined;
+      if (allCopiesHash === undefined) {
+        if (host === undefined && rows.length > 1 && !requested?.conflictHosts.length) {
+          refused = {
+            ok: false,
+            status: 409,
+            urn: 'urn:openknowledge:error:skill-forked',
+            title: `${name} now has differing copies in ${rows.flatMap((row) => row.hosts).join(', ')}, so nothing was deleted. Check the copies and retry with the host of the one you want to delete.`,
+          };
+          return;
+        }
+        const current = host === undefined ? rows[0] : rows.find((row) => row.hosts.includes(host));
+        if (current?.contentHash !== (expectedContentHash ?? requested?.contentHash)) {
+          refused = {
+            ok: false,
+            status: 409,
+            urn: 'urn:openknowledge:error:disk-divergence',
+            title: 'The selected skill changed. Read it again before retrying.',
+          };
+          return;
+        }
+      }
+      refused = refusalIn(name, scope, allCopiesHash);
+      if (refused !== undefined) return;
+      removedFrom = selected ?? rows[0]?.dir ?? name;
+      const present = new Set(candidateDirs.filter((dir) => existsPathEntry(resolve(home, dir))));
+      let markerBefore = readInstalledSkills(home).skills[name];
+      const forgets = candidateDirs.map((dir) => synced.forgetting(resolve(home, dir)));
       try {
         for (const dir of candidateDirs) {
           const path = resolve(home, dir);
-          if (!existsPathEntry(path)) continue;
+          if (!present.has(dir) || !existsPathEntry(path)) continue;
           const tmp = await mkdtemp(join(dirname(path), '.ok-skill-delete-'));
           const backup = `${tmp}-backup`;
           try {
+            if (moved.length === 0) signal?.throwIfAborted();
             moved.push({ path, backup, tmp, ...stageForRemoval(path, backup) });
           } catch (error) {
             tracedRmSync(tmp, { recursive: true, force: true });
             if (ifMissing && !existsPathEntry(path)) throw ifMissing();
             throw error;
           }
+        }
+        if (keepLeftOut) {
+          leftOut = [
+            ...new Set(moved.flatMap(({ path, backup }) => leftOutShownAt(backup, path))),
+          ].sort();
+          if (leftOut.length > 0) throw new LeftOutFilesFound();
         }
         if (ifMissing && !moved.some(({ backup }) => existsSync(join(backup, 'SKILL.md'))))
           throw ifMissing();
@@ -876,8 +1124,15 @@ export function createMachineSkillOperations(shared: MachineSkillCatalog): Machi
         for (const { path, backup, mode } of moved.reverse()) {
           try {
             tracedRenameSync(backup, path);
+          } catch (rollbackError) {
+            unrestored.push({ backup, path });
+            rollbackFailures.push(rollbackError);
+            continue;
+          }
+          try {
             if (mode !== undefined) tracedChmodSync(path, mode);
           } catch (rollbackError) {
+            modesUnrestored.push(path);
             rollbackFailures.push(rollbackError);
           }
         }
@@ -906,16 +1161,75 @@ export function createMachineSkillOperations(shared: MachineSkillCatalog): Machi
         }
       }
     });
+    try {
+      await removal;
+    } catch (error) {
+      if (error instanceof LeftOutFilesFound)
+        return {
+          ok: false,
+          status: 409,
+          urn: 'urn:openknowledge:error:concurrent-operation',
+          title: `The skill holds ${leftOut.join(', ')}, which would be deleted with it, so nothing was removed.`,
+          detail: `${leftOut.join(', ')} would not have moved with the skill. ${leftOutRecovery(leftOut, 'try again')}`,
+          leftOut,
+        };
+      const foundLeftOut =
+        error instanceof AggregateError && error.errors[0] instanceof LeftOutFilesFound;
+      if (!foundLeftOut && !(error instanceof AggregateError && unrestored.length > 0)) throw error;
+      log.error({ err: error, name }, 'a skill could not be put back after its removal stopped');
+      const stopped = foundLeftOut
+        ? `The skill held ${leftOut.join(', ')}, so it was not removed`
+        : 'The skill could not be removed';
+      const permissions = modesUnrestored.map(escapeNameForDisplay).join(', ');
+      if (unrestored.length === 0)
+        return {
+          ...internalError(
+            `${stopped}. It was put back, but the permissions of ${permissions} could not be restored.`,
+            backupLocationsAtRemoval(leftOut, []),
+          ),
+          leftOut,
+        };
+      const occupancy = (path: string): 'free' | 'taken' | 'unknown' => {
+        try {
+          return existsPathEntry(path) ? 'taken' : 'free';
+        } catch {
+          return 'unknown';
+        }
+      };
+      const putBack = ({ backup, path }: { readonly backup: string; readonly path: string }) => {
+        const [from, to] = [escapeNameForDisplay(backup), escapeNameForDisplay(path)];
+        switch (occupancy(path)) {
+          case 'taken':
+            return `${to} is in use again, so compare ${from} with it before replacing or removing either.`;
+          case 'unknown':
+            return `${to} could not be checked, so check whether it exists before moving ${from} back to it.`;
+          case 'free':
+            return `Move ${from} back to ${to}.`;
+        }
+      };
+      return {
+        ...internalError(
+          `${stopped}, but it could not be put back: its files are in ${unrestored.map(({ backup }) => escapeNameForDisplay(backup)).join(', ')}.${
+            permissions === ''
+              ? ''
+              : ` Its other copies were put back, but the permissions of ${permissions} could not be restored.`
+          }`,
+          `${unrestored.map(putBack).join(' ')} Before using or moving the skill again, keep any files you need in a folder outside your skill folders.`,
+        ),
+        stranded: unrestored,
+      };
+    }
     if (cleanupFailures.length > 0) {
       return {
         ...internalError(
           'Skill deletion is incomplete.',
-          `Staged backup disposal failed at ${cleanupFailures.join(', ')}. The skill was removed from its installed location; inspect these recovery paths for retained content.`,
+          `Staged backup disposal failed at ${cleanupFailures.map(escapeNameForDisplay).join(', ')}. The skill was removed from its installed location; inspect these recovery paths for retained content.`,
         ),
         removed: true,
       };
     }
-    return { ok: true, existed: moved.length > 0, path: selected ?? rows[0]?.dir ?? name };
+    if (refused !== undefined) return refused;
+    return { ok: true, existed: moved.length > 0, path: removedFrom ?? name };
   };
 
   const moveFailed = (name: string, error: unknown): MachineSkillRefusal =>
@@ -1455,6 +1769,7 @@ export function createMachineSkillOperations(shared: MachineSkillCatalog): Machi
     readBundle,
     importInline,
     deleteSkill,
+    removalRefusal,
     agentsFolderRefusal,
     moveToAgents,
     duplicateSkill,

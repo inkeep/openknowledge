@@ -3,6 +3,7 @@ import {
   type UploadPartRange,
   uploadPartRange,
 } from '@inkeep/openknowledge-core/uploads';
+import { isAlwaysSkipFile } from '@inkeep/openknowledge-server';
 import {
   type AssetDivergence,
   type AssetHold,
@@ -1879,7 +1880,9 @@ function tooLargeOnCurrentStat(hold: AssetHold, input: AssetPlanInput): PathHold
 function carriesLocalChange(assetId: AssetId, input: AssetPlanInput): boolean {
   const settlement = input.settlements.find((candidate) => candidate.assetId === assetId);
   if (settlement === undefined) return false;
-  return classifyLocal(settlement, input.disk.get(settlement.relPathFold)).kind !== 'clean';
+  const observation = input.disk.get(settlement.relPathFold);
+  if (observation?.state.kind === 'excluded' && isAlwaysSkipFile(settlement.relPath)) return false;
+  return classifyLocal(settlement, observation).kind !== 'clean';
 }
 
 function backAtSyncedName(assetId: AssetId, input: AssetPlanInput): boolean {

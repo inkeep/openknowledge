@@ -4,6 +4,7 @@ import {
   existsSync,
   mkdirSync,
   readFileSync,
+  rmSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
@@ -821,7 +822,7 @@ async function thisMacBrain(faults: BrainSkillFaults = {}) {
 test('a skill moves from Global into a brain on this computer and back, in one call each way', async () => {
   const brain = await thisMacBrain();
   const { home, call, seed } = await device(brain.reach);
-  seed('pdf', { 'references/guide.md': 'Guide\n' });
+  seed('pdf', { 'references/guide.md': 'Guide\n', '#archive#/guide.md': 'Archived\n' });
 
   for (const input of [
     { fromScope: 'global', toScope: 'brain' },
@@ -841,7 +842,7 @@ test('a skill moves from Global into a brain on this computer and back, in one c
     body: {
       name: 'pdf',
       path: '.agents/skills/pdf/SKILL.md',
-      filePaths: ['references/guide.md'],
+      filePaths: ['#archive#/guide.md', 'references/guide.md'],
     },
   });
   expect(toBrain.body).not.toHaveProperty('warnings');
@@ -866,6 +867,33 @@ test('a skill moves from Global into a brain on this computer and back, in one c
     'Guide\n',
   );
   expect((await brain.brainCall('GET', '/pdf')).status).toBe(404);
+}, 60_000);
+
+test('a Global skill holding a file its move would leave behind stays where it is', async () => {
+  const brain = await thisMacBrain();
+  const { call, seed } = await device(brain.reach);
+  const dir = seed('pdf', {
+    'references/guide.md': 'Guide\n',
+    'references/.#guide.txt': 'Kept\n',
+    '.DS_Store': 'finder',
+  });
+  const move = () =>
+    call('POST', '/pdf/move-scope', {
+      brainId: brain.brainId,
+      fromScope: 'global',
+      toScope: 'brain',
+      toName: null,
+    });
+
+  const refused = await move();
+  expect(refused).toMatchObject({ status: 400 });
+  expect(JSON.stringify(refused.body)).toContain('references/.#guide.txt');
+  expect(readFileSync(join(dir, 'references/.#guide.txt'), 'utf-8')).toBe('Kept\n');
+  expect((await brain.brainCall('GET', '/pdf')).status).toBe(404);
+
+  rmSync(join(dir, 'references/.#guide.txt'));
+  expect(await move()).toMatchObject({ status: 200 });
+  expect(existsSync(dir)).toBe(false);
 }, 60_000);
 
 test('a move that cannot remove the source removes its copy and leaves the source in place', async () => {
@@ -925,6 +953,43 @@ test('a move that cannot remove the source removes its copy and leaves the sourc
       toScope: 'global',
     }),
   ).toMatchObject({ status: 404 });
+}, 60_000);
+
+test('a move that cannot remove the source keeps a same-name editor folder that is not a copy', async () => {
+  const brain = await thisMacBrain({
+    delete: async () => {
+      throw new Error('the brain refused the delete');
+    },
+  });
+  const { home, call } = await device(brain.reach);
+  const draft = join(home, '.cursor/skills/pdf/draft.txt');
+  mkdirSync(join(draft, '..'), { recursive: true });
+  writeFileSync(draft, 'Unsaved draft\n');
+  expect(
+    (
+      await brain.brainCall('PUT', '/pdf', {
+        frontmatter: { description: 'Reads PDF files' },
+        body: '# PDF\n',
+      })
+    ).status,
+  ).toBe(201);
+
+  const refused = await call('POST', '/pdf/move-scope', {
+    brainId: brain.brainId,
+    fromScope: 'brain',
+    toScope: 'global',
+  });
+
+  expect(refused).toMatchObject({
+    status: 409,
+    body: {
+      code: 'DEVICE_SKILL_MOVE_REFUSED',
+      data: { moveRefusal: 'source_not_removed', copyRemoved: false },
+    },
+  });
+  expect(readFileSync(draft, 'utf-8')).toBe('Unsaved draft\n');
+  expect(readFileSync(join(home, '.agents/skills/pdf/SKILL.md'), 'utf-8')).toContain('# PDF');
+  expect((await brain.brainCall('GET', '/pdf')).status).toBe(200);
 }, 60_000);
 
 const LOGO = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0xff, 0xfe, 0x0a]);
@@ -1317,6 +1382,99 @@ test(
     expect(readFileSync(join(mac.home, '.agents/skills/pdf/SKILL.md'), 'utf-8')).toContain(
       'Edited during the move',
     );
+    expect((await brain.brainCall('GET', '/pdf')).status).toBe(404);
+  },
+  MOVE_LIMIT,
+);
+
+test(
+  'a temporary file that appears in the source during the move keeps both copies and names the file',
+  async () => {
+    const home: { path?: string } = {};
+    const brain = await thisMacBrain({
+      import: async (real) => {
+        const made = await real();
+        writeFileSync(join(home.path ?? '', '.agents/skills/pdf/notes.md~'), 'unsaved text');
+        return made;
+      },
+    });
+    const mac = await device(brain.reach);
+    home.path = mac.home;
+    mac.seed('pdf');
+
+    const refused = await mac.call('POST', '/pdf/move-scope', globalToBrain(brain.brainId));
+
+    expect(refused).toMatchObject({
+      status: 409,
+      body: {
+        code: 'DEVICE_SKILL_MOVE_REFUSED',
+        message: expect.stringContaining('~/.agents/skills/pdf/notes.md~'),
+        data: { moveRefusal: 'copy_mismatch', copyRemoved: false },
+      },
+    });
+    expect(readFileSync(join(mac.home, '.agents/skills/pdf/notes.md~'), 'utf-8')).toBe(
+      'unsaved text',
+    );
+    expect(existsSync(join(mac.home, '.agents/skills/pdf/SKILL.md'))).toBe(true);
+    expect((await brain.brainCall('GET', '/pdf')).status).toBe(200);
+  },
+  MOVE_LIMIT,
+);
+
+test(
+  'a temporary file and an edit that both reach the source during the move keep both copies',
+  async () => {
+    const home: { path?: string } = {};
+    const brain = await thisMacBrain({
+      import: async (real) => {
+        const made = await real();
+        writeFileSync(join(home.path ?? '', '.agents/skills/pdf/notes.md~'), 'unsaved text');
+        writeFileSync(
+          join(home.path ?? '', '.agents/skills/pdf/SKILL.md'),
+          skillMd('pdf', 'Edited during the move'),
+        );
+        return made;
+      },
+    });
+    const mac = await device(brain.reach);
+    home.path = mac.home;
+    mac.seed('pdf');
+
+    const refused = await mac.call('POST', '/pdf/move-scope', globalToBrain(brain.brainId));
+
+    expect(refused).toMatchObject({
+      status: 409,
+      body: {
+        code: 'DEVICE_SKILL_MOVE_REFUSED',
+        message: expect.stringContaining('~/.agents/skills/pdf/notes.md~'),
+        data: { moveRefusal: 'copy_mismatch', copyRemoved: false },
+      },
+    });
+    expect(refused.body.message).toContain('compare');
+    expect(readFileSync(join(mac.home, '.agents/skills/pdf/SKILL.md'), 'utf-8')).toContain(
+      'Edited during the move',
+    );
+    expect((await brain.brainCall('GET', '/pdf')).status).toBe(200);
+  },
+  MOVE_LIMIT,
+);
+
+test(
+  'a Global skill whose old skill store copy holds a temporary file is not copied',
+  async () => {
+    const brain = await thisMacBrain();
+    const mac = await device(brain.reach);
+    mac.seed('pdf');
+    const legacy = mac.seed('pdf', { 'notes.md~': 'unsaved text' }, '.openknowledge');
+
+    const refused = await mac.call('POST', '/pdf/move-scope', globalToBrain(brain.brainId));
+
+    expect(refused).toMatchObject({
+      status: 400,
+      body: { message: expect.stringContaining('~/.openknowledge/skills/pdf/notes.md~') },
+    });
+    expect(refused.body.message).not.toMatch(/rename/i);
+    expect(readFileSync(join(legacy, 'notes.md~'), 'utf-8')).toBe('unsaved text');
     expect((await brain.brainCall('GET', '/pdf')).status).toBe(404);
   },
   MOVE_LIMIT,

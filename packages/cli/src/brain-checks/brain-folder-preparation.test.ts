@@ -68,6 +68,16 @@ test('a folder whose only entries are an unfinished set-up and Finder metadata i
   ).toMatchObject({ kind: 'ready', made: { firstMade: null, setUp: brainStateRoot(folder) } });
 });
 
+test('a directory named like an editor autosave counts as content for a new brain', async () => {
+  const folder = join(root, 'notes');
+  const archive = join(folder, '#archive#');
+  mkdirSync(archive, { recursive: true });
+  writeFileSync(join(archive, 'page.md'), '# Page\n');
+  expect(
+    await asked({ kind: 'prepare-folder', folder, source: 'new', discovery: discovery() }),
+  ).toEqual({ kind: 'not-empty' });
+});
+
 test('a folder with notes is not empty for a new brain', async () => {
   const folder = join(root, 'notes');
   mkdirSync(folder);

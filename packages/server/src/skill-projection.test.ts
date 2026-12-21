@@ -285,6 +285,23 @@ describe('readSkillBundledFiles', () => {
     expect(readSkillBundledFiles(join(root, 'nope'))).toEqual([]);
   });
 
+  test('keeps folders named like temporary files and leaves out temporary files', () => {
+    const dir = makeSkill('archived', '# Body');
+    for (const folder of ['#archive#', 'archive~', 'archive.crdownload', 'archive.tmp']) {
+      mkdirSync(join(dir, folder), { recursive: true });
+      writeFileSync(join(dir, folder, 'guide.md'), '# Guide', 'utf-8');
+    }
+    writeFileSync(join(dir, '#guide.md#'), '# Autosave', 'utf-8');
+    writeFileSync(join(dir, 'guide.md~'), '# Backup', 'utf-8');
+
+    expect(readSkillBundledFiles(dir).map((f) => f.path)).toEqual([
+      '#archive#/guide.md',
+      'archive.crdownload/guide.md',
+      'archive.tmp/guide.md',
+      'archive~/guide.md',
+    ]);
+  });
+
   const isRoot = typeof process.getuid === 'function' && process.getuid() === 0;
   test.skipIf(isRoot)('a genuine IO error THROWS rather than masquerading as binary', () => {
     const dir = makeSkill('locked', '# Body');

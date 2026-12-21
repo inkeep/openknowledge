@@ -41,6 +41,7 @@ export interface Notice {
   readonly scope?: 'brain' | 'window';
   readonly id?: ToastId;
   readonly title: ReactNode;
+  readonly copyDetail?: string;
   readonly description?: ReactNode;
   readonly tone?: NoticeTone;
   readonly leading?:

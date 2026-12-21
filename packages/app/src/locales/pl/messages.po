@@ -4870,8 +4870,8 @@ msgstr "Nie udało się przenieść {name} do {root}."
 msgid "Couldn't move {name} to the trash. Try again."
 msgstr "Nie udało się przenieść {name} do Kosza. Spróbuj ponownie."
 
-msgid "Couldn't move {skillName}: {detail}"
-msgstr "Nie udało się przenieść {skillName}: {detail}"
+msgid "Couldn't move {skillName}"
+msgstr "Nie udało się przenieść {skillName}"
 
 msgid "Couldn't move a file to {path} because another file is already there"
 msgstr "Nie udało się przenieść pliku do {path}, ponieważ jest tam już inny plik"

@@ -7,6 +7,7 @@ import tls from 'node:tls';
 import { CLOUD_RENDERER_REQUEST_HEADERS } from '@inkeep/openknowledge-core/cloud-request-headers';
 import {
   LOCAL_BRAINS_PATH,
+  LOCAL_DEVICE_SKILLS_PATH,
   LOCAL_ENDPOINT_CAPABILITY_HEADER,
   LOCAL_ENDPOINT_EVENT_TYPES,
   LOCAL_ENDPOINT_EVENTS_PATH,
@@ -158,6 +159,40 @@ async function streamThatNeverAnswersTheClose(): Promise<StalledPeer> {
   socket.pause();
   return { destroy: () => socket.terminate() };
 }
+
+test('disconnecting the device client cancels an in-flight skill move', async () => {
+  const started = Promise.withResolvers<AbortSignal>();
+  const finish = Promise.withResolvers<void>();
+  const host = await startLocalEndpoint({
+    event: () => undefined,
+    listBrains: async () => [],
+    deviceSettings: NO_DEVICE_SETTINGS_CALLS,
+    mySettings: NO_SETTINGS_CALLS,
+    deviceSkills: async (request) => {
+      await request.text();
+      started.resolve(request.signal);
+      await finish.promise;
+      return new Response(null, { status: 204 });
+    },
+  });
+  onTestFinished(() => host.close());
+  const session = await openPageSession(host.value);
+  onTestFinished(() => session.close());
+  onTestFinished(() => finish.resolve());
+  const call = session.open({
+    method: 'POST',
+    path: `${LOCAL_DEVICE_SKILLS_PATH}/notes/move-scope`,
+    headers: { 'content-type': 'application/json' },
+    body: '{}',
+  });
+  const signal = await started.promise;
+  expect(signal.aborted).toBe(false);
+  const aborted = Promise.withResolvers<void>();
+  signal.addEventListener('abort', () => aborted.resolve(), { once: true });
+  call.abort();
+  await Promise.all([call.outcome, aborted.promise]);
+  expect(signal.aborted).toBe(true);
+});
 
 describe('deleting a local brain', () => {
   const path = `${LOCAL_BRAINS_PATH}/${NOTES_BRAIN_ID}`;

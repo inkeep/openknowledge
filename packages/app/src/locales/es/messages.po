@@ -4870,8 +4870,8 @@ msgstr "No se pudo mover {name} a {root}."
 msgid "Couldn't move {name} to the trash. Try again."
 msgstr "No se pudo mover {name} a la Papelera. Inténtalo de nuevo."
 
-msgid "Couldn't move {skillName}: {detail}"
-msgstr "No se pudo mover {skillName}: {detail}"
+msgid "Couldn't move {skillName}"
+msgstr "No se pudo mover {skillName}"
 
 msgid "Couldn't move a file to {path} because another file is already there"
 msgstr "No se pudo mover un archivo a {path} porque ya hay otro archivo ahí"

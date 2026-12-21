@@ -50,6 +50,7 @@ import {
   type SkillFileAttempt,
 } from '@/lib/brain-api-fetch';
 import { BrainApiUnavailableError, callBrainApi, connectBrainApi } from '@/lib/brain-api-support';
+import { registerBrainScopeReset } from '@/lib/brain-scope';
 import { cloudActionOfflineCopy, isCloudBrain } from '@/lib/cloud-connection-copy';
 import { cloudLoadErrorMessage, isCloudNetworkError } from '@/lib/cloud-network-error';
 import { deviceDetectedSkills, deviceSkills } from '@/lib/device-skills';
@@ -685,6 +686,8 @@ interface RetainedBatch {
 
 const retainedBatches = new Map<SkillScope, RetainedBatch>();
 
+registerBrainScopeReset(() => retainedBatches.clear());
+
 function clearSkillMoveRetained(scope: SkillScope, name: string): void {
   toast.clear(skillMoveRetainedToastId(scope, name));
   const batch = retainedBatches.get(scope);
@@ -789,6 +792,13 @@ function retainedNamesText(names: readonly string[]) {
   return renderLocalizedMessage(msg({ message: '{shown} and {more} more' }), { shown, more });
 }
 
+export function skillMoveBatchTitle(moved: number, total: number, toScope: SkillScope) {
+  return renderLocalizedMessage(
+    msg({ message: 'Moved {moved} of {total} skills to {scopeLabel}' }),
+    { moved, total, scopeLabel: renderLocalizedMessage(skillScopeLabel[toScope]) },
+  );
+}
+
 export function skillMoveRetainedBatchToast(input: {
   failures: readonly { name: string; outcome: SkillMoveFailureOutcome }[];
   moved: number;
@@ -803,10 +813,7 @@ export function skillMoveRetainedBatchToast(input: {
       destinations.set(name, retention);
   }
   if (destinations.size === 0) return undefined;
-  const title = renderLocalizedMessage(
-    msg({ message: 'Moved {moved} of {total} skills to {scopeLabel}' }),
-    { moved, total, scopeLabel: renderLocalizedMessage(skillScopeLabel[toScope]) },
-  );
+  const title = skillMoveBatchTitle(moved, total, toScope);
   const batch = { title, destinations };
   retainedBatches.set(toScope, batch);
   return retainedBatchNotice(toScope, batch);
@@ -834,6 +841,7 @@ function retainedBatchNotice(toScope: SkillScope, { title, destinations }: Retai
     title,
     description,
     tone: 'warning',
+    scope: 'brain',
     id: skillMoveRetainedBatchToastId(toScope),
     lifetime: { kind: 'until-closed' },
   } as const;

@@ -1,7 +1,7 @@
 import type { SkillsListEntry } from '@inkeep/openknowledge-core';
 import { cleanup } from '@testing-library/react';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
-import { page } from 'vitest/browser';
+import { commands, page } from 'vitest/browser';
 import { BaseToaster } from '@/components/ui/base-toast';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { createEmptyEditorWorkspace } from '@/editor/editor-panes';
@@ -154,8 +154,14 @@ test('a skill whose move is refused comes back once its own answer arrives', asy
 
   await expect.poll(() => isOptimisticallyMoving('project', 'beta')).toBe(false);
   await expect
-    .element(page.getByRole('heading', { name: "Couldn't move beta: Already in Global" }))
+    .element(page.getByRole('heading', { name: "Couldn't move beta", exact: true }))
     .toBeVisible();
+  await expect
+    .element(page.getByRole('dialog', { name: 'Moved 1 of 2 skills to Global' }))
+    .toBeVisible();
+  await expect.element(page.getByText('Already in Global')).not.toBeVisible();
+  await page.getByRole('button', { name: 'Show details' }).click();
+  await expect.element(page.getByText('Already in Global')).toBeVisible();
 });
 
 test('leaving the brain mid-move brings back every skill not yet moved', async () => {
@@ -219,3 +225,56 @@ test('a skill whose move may have happened stays away until a skills read succee
 
   await expect.poll(() => isOptimisticallyMoving('project', 'beta')).toBe(false);
 });
+
+test.each(['partially_applied', 'destination_retained'] as const)(
+  'a %s move shows recovery details and advice only in the original brain',
+  async (moveState) => {
+    const previous = getBrainScope();
+    onTestFinished(() => switchBrainScope(previous));
+    await moveBothToGlobal();
+    await expect.poll(() => answers).toHaveLength(1);
+    answers[0]?.settle(moved());
+    await expect.poll(() => answers).toHaveLength(2);
+    const recovery =
+      'Its files are in /home/pat/.agents/skills/.ok-skill-delete-a1-backup. Move it back to /home/pat/.agents/skills/beta.';
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) =>
+        String(input instanceof Request ? input.url : input).includes('skills')
+          ? Response.json({ items: [], nextCursor: null, etag: null, hostAliases: {} })
+          : new Response(null, { status: 404 }),
+      ),
+    );
+    onTestFinished(() => vi.unstubAllGlobals());
+
+    answers[1]?.settle({
+      ok: false,
+      error: recovery,
+      outcome: { kind: 'coherent', moveState, sourceState: 'unknown' },
+      droppedLocations: [],
+    });
+
+    const title = 'Could not confirm moving beta. Check Skills before trying again.';
+    const notice = page.getByRole('dialog', { name: title });
+    await expect.element(notice).toBeVisible();
+    await expect.element(page.getByText(recovery)).not.toBeVisible();
+
+    await page.getByRole('button', { name: 'Show details' }).click();
+
+    await expect.element(page.getByText(recovery)).toBeVisible();
+    await expect
+      .element(page.getByRole('button', { name: 'Hide details' }))
+      .toHaveAttribute('aria-expanded', 'true');
+
+    const batch = page.getByRole('dialog', { name: 'Moved 1 of 2 skills to Global' });
+    if (moveState === 'destination_retained')
+      await expect.element(batch.getByText(/before comparing it with the original/)).toBeVisible();
+    await notice.getByRole('button', { name: 'Copy message' }).click();
+    await expect.element(notice.getByRole('status')).toHaveTextContent('Copied');
+    expect((await commands.readSystemClipboard()).text).toBe([title, recovery].join('\n'));
+    switchBrainScope({ brainPath: '/ws/another-skills-project' });
+
+    await expect.element(batch).not.toBeInTheDocument();
+    await expect.element(notice).not.toBeInTheDocument();
+  },
+);

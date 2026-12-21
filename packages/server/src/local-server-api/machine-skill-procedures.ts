@@ -1,5 +1,5 @@
-import { existsSync, realpathSync } from 'node:fs';
-import { join, relative, sep } from 'node:path';
+import { existsSync, lstatSync, readlinkSync, realpathSync } from 'node:fs';
+import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import {
   AGENTS_SKILLS_ROOT,
@@ -30,14 +30,19 @@ import { normalizeSummary } from '../agent-write-summary.ts';
 import { BrainOperationError, CommittedChangeError } from '../brain-operation-error.ts';
 import { refusalReasonFor } from '../brain-request-refusal.ts';
 import { describeFmEditError } from '../fm-edit-error.ts';
+import { knownSkillRootsFor } from '../in-place-skills.ts';
 import type { PinoLogger } from '../logger.ts';
 import type { MachineSkillCatalog } from '../machine-skill-catalog.ts';
 import {
-  ANOTHER_SKILL_FOLDER,
+  backupLocationsAtRemoval,
   createMachineSkillOperations,
+  divergenceParts,
+  leftOutRecovery,
+  listed,
   type MachineSkillOperations,
   type MachineSkillRefusal,
   type SkillCopyDivergence,
+  sourceRemovalBlocked,
 } from '../machine-skill-operations.ts';
 import type { LocalPrincipal } from '../principal.ts';
 import { isInternalBundleSkillName } from '../skill-bundles.ts';
@@ -99,6 +104,7 @@ interface SkillSnapshot {
   readonly hosts: readonly string[];
   readonly conflictHosts: readonly string[];
   readonly contentHash?: string;
+  readonly leftOut?: readonly string[];
 }
 
 interface MoveOutcome {
@@ -226,54 +232,19 @@ class MachineSkillStepRefusal extends Error {
   }
 }
 
-function listed(items: readonly string[]): string {
-  const unique = [...new Set(items)].sort();
-  return unique.length < 2
-    ? unique.join('')
-    : `${unique.slice(0, -1).join(', ')} and ${unique.at(-1)}`;
-}
-
-function skillFolders(editors: readonly string[]): string {
-  return listed(
-    editors.map((editor) =>
-      editor === ANOTHER_SKILL_FOLDER ? editor : `the ${editor} skill folder`,
-    ),
-  );
-}
-
 export function divergenceAdvice(
   name: string,
   fromScope: SkillScope,
   toScope: SkillScope,
-  { differing, unverified }: SkillCopyDivergence,
+  divergence: SkillCopyDivergence,
 ): string {
-  const severalDiffer = new Set(differing).size > 1;
-  const severalUnverified = new Set(unverified).size > 1;
-  const causes = [
-    ...(differing.length > 0
-      ? [
-          `${severalDiffer ? 'the copies' : 'the copy'} for ${listed(differing)} ${severalDiffer ? 'differ' : 'differs'} from the version that was copied`,
-        ]
-      : []),
-    ...(unverified.length > 0
-      ? [
-          `${skillFolders(unverified)} ${severalUnverified ? 'are' : 'is'} named "${name}" but could not be verified as a copy of it`,
-        ]
-      : []),
-  ];
-  const steps = [
-    ...(differing.length > 0
-      ? [
-          `make ${severalDiffer ? 'the copies' : 'the copy'} for ${listed(differing)} match the copy in ${toScope} scope`,
-        ]
-      : []),
-    ...(unverified.length > 0
-      ? [
-          `make ${severalUnverified ? 'each of ' : ''}${skillFolders(unverified)} readable if it holds a copy of "${name}", or move it aside if it does not`,
-        ]
-      : []),
-  ];
-  return `The original was not removed because ${causes.join(', and ')}. "${name}" is unchanged in ${fromScope} scope, so nothing was lost. To finish the move, ${steps.join(', and ')}; then remove the copy in ${toScope} scope and move the skill again.`;
+  const { causes, steps } = divergenceParts(
+    name,
+    divergence,
+    'the version that was copied',
+    `the copy in ${toScope} scope`,
+  );
+  return `The original was not removed because ${causes}. "${name}" is unchanged in ${fromScope} scope, so nothing was lost. To finish the move, ${steps}; then remove the copy in ${toScope} scope and move the skill again.`;
 }
 
 function moveStatus(status: number): SkillMoveScopeFailureStatus {
@@ -348,6 +319,7 @@ async function snapshotBrain(store: StudioSkillStore, name: string): Promise<Ski
 async function snapshotMachine(
   operations: MachineSkillOperations,
   name: string,
+  forRemoval: boolean,
 ): Promise<SkillSnapshot> {
   const row = operations.find(name);
   if (row === undefined)
@@ -357,7 +329,7 @@ async function snapshotMachine(
       urn: 'urn:openknowledge:error:not-found',
       title: 'Skill not found.',
     });
-  const bundle = await operations.readBundle(name);
+  const bundle = await operations.readBundle(name, { forRemoval });
   if (!bundle.ok) throw new MachineSkillStepRefusal(bundle);
   const companions: SkillCompanionBytes[] = [];
   for (const file of bundle.files)
@@ -367,8 +339,33 @@ async function snapshotMachine(
     companions,
     hosts: row.hosts,
     conflictHosts: row.conflictHosts,
-    contentHash: row.contentHash,
+    ...(bundle.contentHash === undefined ? {} : { contentHash: bundle.contentHash }),
+    ...(bundle.leftOut === undefined ? {} : { leftOut: bundle.leftOut }),
   };
+}
+
+function placeOf(path: string): string {
+  try {
+    return join(realpathSync(dirname(path)), basename(path));
+  } catch {
+    return path;
+  }
+}
+
+function reachesStrandedFolder(path: string, stranded: ReadonlySet<string>): boolean {
+  const seen = new Set<string>();
+  let place = placeOf(path);
+  while (!seen.has(place)) {
+    if (stranded.has(place)) return true;
+    seen.add(place);
+    try {
+      if (!lstatSync(place).isSymbolicLink()) return false;
+      place = placeOf(resolve(dirname(place), readlinkSync(place)));
+    } catch {
+      return false;
+    }
+  }
+  return false;
 }
 
 function realFolder(path: string): string {
@@ -467,7 +464,7 @@ function createMachineSkillMove(
     const snapshot = (scope: SkillScope, skillName = name) =>
       scope === 'project'
         ? snapshotBrain(store, skillName)
-        : snapshotMachine(operations, skillName);
+        : snapshotMachine(operations, skillName, scope === fromScope);
     const sourceFolder = await folderOf(fromScope);
     if (sourceFolder === undefined)
       throw moveFailure(
@@ -522,6 +519,26 @@ function createMachineSkillMove(
         `Copies of "${name}" differ between editors.`,
         NOTHING_WRITTEN,
         `The copies for ${source.conflictHosts.join(', ')} differ from the one this move would copy, and a move removes every copy. Make them match, or remove the differing ones, then move it again.`,
+      );
+    if (source.leftOut !== undefined && source.leftOut.length > 0)
+      throw moveFailure(
+        400,
+        'invalid_request',
+        `"${name}" holds files that would not move.`,
+        NOTHING_WRITTEN,
+        `${listed(source.leftOut)} would not be copied and would be deleted with the original. ${leftOutRecovery(source.leftOut, 'move it again')}`,
+      );
+    const unremovable =
+      fromScope === 'global' && source.contentHash !== undefined
+        ? operations.removalRefusal(name, source.contentHash)
+        : undefined;
+    if (unremovable !== undefined)
+      throw moveFailure(
+        unremovable.divergence === undefined ? 400 : 409,
+        unremovable.divergence === undefined ? 'invalid_request' : 'conflict',
+        `"${name}" cannot be removed from global scope.`,
+        NOTHING_WRITTEN,
+        sourceRemovalBlocked(name, unremovable),
       );
     const files: { readonly path: string; readonly text: string }[] = [];
     for (const file of source.files) {
@@ -644,7 +661,9 @@ function createMachineSkillMove(
         'storage_error',
         stopped,
         PARTIALLY_APPLIED,
-        `The original in ${fromScope} scope changed during the move, so it was left in place. The copy in ${toScope} scope holds the earlier version; remove it, then move the skill again.`,
+        current.leftOut !== undefined && current.leftOut.length > 0
+          ? `The original in ${fromScope} scope changed during the move and now holds ${listed(current.leftOut)}, which would not move with it, so it was left in place. The copy in ${toScope} scope holds the earlier version. ${leftOutRecovery(current.leftOut, 'compare both copies before removing either')}`
+          : `The original in ${fromScope} scope changed during the move, so it was left in place. The copy in ${toScope} scope holds the earlier version; remove it, then move the skill again.`,
       );
     const warnings: Warning[] = [];
     try {
@@ -654,16 +673,74 @@ function createMachineSkillMove(
         const deleted =
           source.contentHash === undefined
             ? UNVERIFIED_SOURCE
-            : await operations.deleteSkill(name, undefined, source.contentHash);
+            : await operations.deleteSkill(name, undefined, {
+                expectedContentHash: source.contentHash,
+                keepLeftOut: true,
+              });
         if (!deleted.ok) throw new MachineSkillStepRefusal(deleted);
       }
     } catch (error) {
+      if (error instanceof MachineSkillStepRefusal && error.refusal.stranded !== undefined) {
+        const strandedPaths = new Set(error.refusal.stranded.map(({ path }) => placeOf(path)));
+        const displaced = new Set(
+          knownSkillRootsFor(folders.home, 'global')
+            .filter(({ root }) =>
+              reachesStrandedFolder(resolve(folders.home, root, name), strandedPaths),
+            )
+            .map(({ editor }) => editor),
+        );
+        throw moveFailure(
+          500,
+          'storage_error',
+          'Failed to move skill (source removal failed); destination copy retained.',
+          {
+            moveState: 'destination_retained',
+            sourceState: 'lossy',
+            droppedLocations: [...displaced].sort(),
+          },
+          `${error.refusal.title} ${error.refusal.detail ?? ''} The copy in ${toScope} scope is complete; keep it until the original is back.`,
+          error,
+        );
+      }
+      const reportReadFailure = (err: unknown) => {
+        log.warn(
+          { event: 'skill-move-scope.source-reread-failed', requestId, fromScope, toScope, err },
+          'the original could not be checked after removal failed',
+        );
+        return undefined;
+      };
+      if (error instanceof MachineSkillStepRefusal && error.refusal.leftOut !== undefined) {
+        const { leftOut, title, status } = error.refusal;
+        const current = await snapshot(fromScope).catch(reportReadFailure);
+        throw moveFailure(
+          500,
+          'storage_error',
+          'Failed to move skill (source removal failed); destination copy retained.',
+          { moveState: 'destination_retained', sourceState: 'unknown' },
+          [
+            `Removal stopped. The copy in ${toScope} scope was kept.`,
+            status >= 500 ? title : undefined,
+            backupLocationsAtRemoval(leftOut, current?.leftOut ?? []),
+          ]
+            .filter(Boolean)
+            .join(' '),
+          error,
+        );
+      }
       const after = await (async (): Promise<
         | { readonly state: 'removed' | 'unknown' }
-        | { readonly state: SkillSourceStateCode; readonly dropped: readonly string[] }
+        | {
+            readonly state: SkillSourceStateCode;
+            readonly dropped: readonly string[];
+            readonly leftOut: readonly string[];
+          }
       > => {
         try {
-          if (!(await exists(fromScope))) return { state: 'removed' };
+          if (!(await exists(fromScope)))
+            return fromScope === 'project' ||
+              (error instanceof MachineSkillStepRefusal && error.refusal.removed)
+              ? { state: 'removed' }
+              : { state: 'unknown' };
           const remaining = await snapshot(fromScope);
           const present = new Set(remaining.hosts);
           const dropped = [...new Set(source.hosts.filter((host) => !present.has(host)))].sort();
@@ -673,8 +750,10 @@ function createMachineSkillMove(
                 ? 'intact'
                 : 'lossy',
             dropped,
+            leftOut: remaining.leftOut ?? [],
           };
-        } catch {
+        } catch (readError) {
+          reportReadFailure(readError);
           return { state: 'unknown' };
         }
       })();
@@ -692,8 +771,11 @@ function createMachineSkillMove(
       } else {
         const failure = stepFailureOf(error);
         const dropped = 'dropped' in after ? after.dropped : [];
+        const leftOut = 'leftOut' in after ? after.leftOut : [];
         const divergence =
           error instanceof MachineSkillStepRefusal ? error.refusal.divergence : undefined;
+        const sourceState =
+          after.state === 'intact' && leftOut.length > 0 ? 'unknown' : after.state;
         const unrecorded =
           toScope === 'global'
             ? await recordRetainedSkillCopy({
@@ -703,7 +785,7 @@ function createMachineSkillMove(
                 toDir: destinationFolder,
                 toDirRel: skillFolderWithin(folders.home, destinationFolder),
                 from: `${fromScope}:${name}`,
-                sourceState: after.state,
+                sourceState,
                 reason: failure.reason,
                 requestId,
               })
@@ -714,19 +796,25 @@ function createMachineSkillMove(
           'Failed to move skill (source removal failed); destination copy retained.',
           {
             moveState: 'destination_retained',
-            sourceState: after.state,
+            sourceState,
             droppedLocations: dropped,
           },
           `${
-            after.state === 'intact' && divergence !== undefined
-              ? divergenceAdvice(name, fromScope, toScope, divergence)
-              : after.state === 'intact'
-                ? `Removing the original failed (${failure.message}) without changing it. "${name}" is unchanged in ${fromScope} scope, so nothing was lost; the copy in ${toScope} scope is a duplicate. Remove the copy before retrying.`
-                : after.state === 'unknown'
-                  ? `Removing the original failed (${failure.message}), and the original in ${fromScope} scope could not be read to check what remains. The copy in ${toScope} scope is complete; compare both before removing either.`
-                  : dropped.length > 0
-                    ? `Removing the original failed (${failure.message}) after it was removed for ${dropped.join(', ')}. The copy in ${toScope} scope is complete; restore what is missing in ${fromScope} scope from it before removing either.`
-                    : `Removing the original failed (${failure.message}), and the original in ${fromScope} scope no longer matches the version that was copied. The copy in ${toScope} scope holds the earlier version; compare both before removing either.`
+            after.state === 'intact' && leftOut.length > 0
+              ? `"${name}" in ${fromScope} scope now holds ${listed(leftOut)}, which would not move with it, so it was left in place and the copy in ${toScope} scope was kept.${
+                  error instanceof MachineSkillStepRefusal && error.refusal.status >= 500
+                    ? ` ${error.refusal.title}`
+                    : ''
+                } ${leftOutRecovery(leftOut, 'compare both copies before removing either')}`
+              : after.state === 'intact' && divergence !== undefined
+                ? divergenceAdvice(name, fromScope, toScope, divergence)
+                : after.state === 'intact'
+                  ? `Removing the original failed (${failure.message}) without changing it. "${name}" is unchanged in ${fromScope} scope, so nothing was lost; the copy in ${toScope} scope is a duplicate. Remove the copy before retrying.`
+                  : after.state === 'unknown'
+                    ? `Removing the original failed (${failure.message}), and the original in ${fromScope} scope could not be read to check what remains. The copy in ${toScope} scope is complete; compare both before removing either.`
+                    : dropped.length > 0
+                      ? `Removing the original failed (${failure.message}) after it was removed for ${dropped.join(', ')}. The copy in ${toScope} scope is complete; restore what is missing in ${fromScope} scope from it before removing either.`
+                      : `Removing the original failed (${failure.message}), and the original in ${fromScope} scope no longer matches the version that was copied. The copy in ${toScope} scope holds the earlier version; compare both before removing either.`
           }${unrecorded}`,
           error,
         );

@@ -5,6 +5,7 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  rmSync,
   statSync,
   symlinkSync,
   writeFileSync,
@@ -18,26 +19,109 @@ import {
   SKILLS_LOCK_REL,
   SKILLS_LOCK_SCHEMA_VERSION,
 } from '@inkeep/openknowledge-core/skills-catalog';
-import { afterEach, assert, beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, assert, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
+import * as disk from './fs-traced.ts';
+import * as marker from './installed-skills-marker.ts';
 import { readInstalledSkills, recordSkillInstall } from './installed-skills-marker.ts';
 import { createMachineSkillCatalog } from './machine-skill-catalog.ts';
-import { createMachineSkillOperations, machineSkillForHost } from './machine-skill-operations.ts';
+import {
+  createMachineSkillOperations,
+  isAdmittedMachineSkillPath,
+  machineSkillForHost,
+} from './machine-skill-operations.ts';
 import { readonlySkill, skillCopyFixture } from './skill-copy-fixture.test-helper.ts';
 import { readSkillMoveRetention, recordSkillMoveRetention } from './skill-move-retained-store.ts';
+import { recordSkillPlacement } from './skill-placements.ts';
 import { mutateSkillPlacementsStore } from './skill-placements-store.ts';
 
 const parseFaults = vi.hoisted(() => ({ unreadableDir: '' }));
-const readFaults = vi.hoisted(() => ({ unreadablePath: '' }));
+const readFaults = vi.hoisted(() => ({
+  unreadablePath: '',
+  failListingAfterRead: '',
+  unreadableFolder: '',
+  vanishAfterManifest: '',
+  fileAfterManifest: '',
+  editAfterManifest: '',
+  vanished: false,
+}));
+const stageFaults = vi.hoisted(() => ({
+  cancelAfterPrepare: undefined as AbortController | undefined,
+  refillOnBackupCheck: '',
+  refilled: false,
+  uninspectable: '',
+}));
 
 vi.mock('node:fs', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:fs')>();
   return {
     ...actual,
+    readdirSync: (path: unknown, ...rest: unknown[]) => {
+      if (path === readFaults.unreadableFolder) {
+        readFaults.unreadableFolder = '';
+        throw Object.assign(new Error('Listing failed'), { code: 'EIO' });
+      }
+      return (actual.readdirSync as (...args: unknown[]) => unknown)(path, ...rest);
+    },
     readFileSync: (path: unknown, ...rest: unknown[]) => {
       if (path === readFaults.unreadablePath) {
         throw Object.assign(new Error('Permission denied'), { code: 'EACCES' });
       }
       return (actual.readFileSync as (...args: unknown[]) => unknown)(path, ...rest);
+    },
+    lstatSync: (path: unknown, ...rest: unknown[]) => {
+      if (path === stageFaults.uninspectable) {
+        throw Object.assign(new Error('Permission denied'), { code: 'EACCES' });
+      }
+      const refill = stageFaults.refillOnBackupCheck;
+      if (refill !== '' && typeof path === 'string' && path.endsWith('-backup')) {
+        stageFaults.refillOnBackupCheck = '';
+        actual.mkdirSync(refill, { recursive: true });
+        actual.writeFileSync(`${refill}/other.md`, 'another writer');
+        stageFaults.refilled = true;
+      }
+      return (actual.lstatSync as (...args: unknown[]) => unknown)(path, ...rest);
+    },
+  };
+});
+
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:fs/promises')>();
+  return {
+    ...actual,
+    mkdtemp: async (prefix: string) => {
+      const path = await actual.mkdtemp(prefix);
+      if (prefix.endsWith('.ok-skill-delete-')) stageFaults.cancelAfterPrepare?.abort();
+      return path;
+    },
+    readFile: async (path: unknown, ...rest: unknown[]) => {
+      const read = await (actual.readFile as (...args: unknown[]) => Promise<unknown>)(
+        path,
+        ...rest,
+      );
+      const folder = readFaults.failListingAfterRead;
+      if (folder !== '' && path === join(folder, 'SKILL.md')) {
+        readFaults.failListingAfterRead = '';
+        readFaults.unreadableFolder = join(folder, 'references');
+      }
+      const dir = readFaults.vanishAfterManifest;
+      if (dir !== '' && path === join(dir, 'SKILL.md')) {
+        readFaults.vanishAfterManifest = '';
+        await actual.rm(dir, { recursive: true, force: true });
+        readFaults.vanished = true;
+      }
+      const edited = readFaults.editAfterManifest;
+      if (edited !== '' && path === join(edited, 'SKILL.md')) {
+        readFaults.editAfterManifest = '';
+        await actual.appendFile(join(edited, 'references', 'guide.md'), 'Edited while read.\n');
+      }
+      const replaced = readFaults.fileAfterManifest;
+      if (replaced !== '' && path === join(replaced, 'SKILL.md')) {
+        readFaults.fileAfterManifest = '';
+        await actual.rm(replaced, { recursive: true, force: true });
+        await actual.writeFile(replaced, 'a file now');
+        readFaults.vanished = true;
+      }
+      return read;
     },
   };
 });
@@ -60,6 +144,7 @@ const REPLACED = '---\nname: alpha\ndescription: Replaced.\n---\n# Replaced\n';
 const BINARY = Buffer.from([137, 80, 78, 71, 0, 1, 2, 3]);
 
 let home: string;
+const modeFaulted: string[] = [];
 
 beforeEach(async () => {
   home = await realpath(await mkdtemp(join(tmpdir(), 'ok-machine-skill-operations-')));
@@ -68,6 +153,17 @@ beforeEach(async () => {
 afterEach(async () => {
   parseFaults.unreadableDir = '';
   readFaults.unreadablePath = '';
+  readFaults.failListingAfterRead = '';
+  readFaults.unreadableFolder = '';
+  readFaults.vanishAfterManifest = '';
+  readFaults.fileAfterManifest = '';
+  readFaults.editAfterManifest = '';
+  readFaults.vanished = false;
+  stageFaults.refillOnBackupCheck = '';
+  stageFaults.cancelAfterPrepare = undefined;
+  stageFaults.refilled = false;
+  stageFaults.uninspectable = '';
+  for (const dir of modeFaulted.splice(0)) if (existsSync(dir)) chmodSync(dir, 0o755);
   await rm(home, { recursive: true, force: true });
 });
 
@@ -83,16 +179,48 @@ function installAlpha(rootRel: string, skillMd = ALPHA): string {
   return dir;
 }
 
+function failModeRestore(dir: string, mode: number): number[] {
+  chmodSync(dir, mode);
+  const rename = disk.tracedRenameSync;
+  const chmod = disk.tracedChmodSync;
+  const modes: number[] = [];
+  let renameRefused = false;
+  const renames = vi.spyOn(disk, 'tracedRenameSync').mockImplementation((from, to) => {
+    if (!renameRefused && from === dir) {
+      renameRefused = true;
+      throw Object.assign(new Error('Permission denied'), { code: 'EACCES' });
+    }
+    return rename(from, to);
+  });
+  const chmods = vi.spyOn(disk, 'tracedChmodSync').mockImplementation((path, next) => {
+    if (path === dir) {
+      modes.push(Number(next));
+      if (next === mode)
+        throw Object.assign(new Error('Operation not permitted'), { code: 'EPERM' });
+    }
+    return chmod(path, next);
+  });
+  onTestFinished(() => {
+    renames.mockRestore();
+    chmods.mockRestore();
+  });
+  modeFaulted.push(dir);
+  return modes;
+}
+
 function operations() {
   return createMachineSkillOperations(createMachineSkillCatalog(home));
 }
 
 describe('reading a machine skill', () => {
-  test('returns the SKILL.md text and the bytes of every bundled file', async () => {
+  test('returns the SKILL.md text, the bytes of every bundled file, and the files left out by name', async () => {
     const dir = installAlpha('.claude/skills');
     write(join(dir, 'logo.png'), BINARY);
+    write(join(dir, 'references/guide.md~'), 'backup');
+    write(join(dir, '.DS_Store'), 'finder');
 
-    const bundle = await operations().readBundle('alpha');
+    const ops = operations();
+    const bundle = await ops.readBundle('alpha', { forRemoval: true });
 
     expect(bundle).toEqual({
       ok: true,
@@ -101,7 +229,112 @@ describe('reading a machine skill', () => {
         { path: 'logo.png', bytes: BINARY },
         { path: 'references/guide.md', bytes: Buffer.from('# Guide\n') },
       ],
+      contentHash: ops.find('alpha')?.contentHash,
+      leftOut: ['~/.claude/skills/alpha/references/guide.md~'],
     });
+  });
+
+  test('names a file left out by name in the old skill store copy a move would also remove', async () => {
+    installAlpha('.agents/skills');
+    const legacy = installAlpha('.openknowledge/skills');
+    write(join(legacy, 'notes.md~'), 'backup');
+
+    const bundle = await operations().readBundle('alpha', { forRemoval: true });
+
+    expect(bundle).toMatchObject({
+      ok: true,
+      leftOut: ['~/.openknowledge/skills/alpha/notes.md~'],
+    });
+  });
+
+  test('names no file in a same-name folder that is not a copy of the skill', async () => {
+    installAlpha('.claude/skills');
+    write(join(home, '.agents/skills/alpha/notes.txt~'), 'not a skill');
+
+    const bundle = await operations().readBundle('alpha', { forRemoval: true });
+
+    expect(bundle).toMatchObject({ ok: true, leftOut: [] });
+  });
+
+  test('shows invisible and direction characters in a left-out file name as escapes', async () => {
+    const dir = installAlpha('.agents/skills');
+    write(join(dir, 'notes\u202Etxt.md~'), 'backup');
+
+    const bundle = await operations().readBundle('alpha', { forRemoval: true });
+
+    expect(bundle).toMatchObject({
+      ok: true,
+      leftOut: ['~/.agents/skills/alpha/notes\\u202etxt.md~'],
+    });
+  });
+
+  test('a skill folder removed after its SKILL.md was read is not found rather than read as empty', async () => {
+    const dir = installAlpha('.agents/skills');
+    readFaults.vanishAfterManifest = dir;
+
+    const bundle = await operations().readBundle('alpha');
+
+    expect(readFaults.vanished).toBe(true);
+    expect(bundle).toMatchObject({ ok: false, status: 404 });
+  });
+
+  test('a skill folder replaced by a file after its SKILL.md was read is not found rather than read as the manifest alone', async () => {
+    const dir = installAlpha('.agents/skills');
+    readFaults.fileAfterManifest = dir;
+
+    const bundle = await operations().readBundle('alpha', { forRemoval: true });
+
+    expect(readFaults.vanished).toBe(true);
+    expect(readFileSync(dir, 'utf-8')).toBe('a file now');
+    expect(bundle).toMatchObject({ ok: false, status: 404 });
+  });
+
+  test('one failed companion listing cannot authorize removal of a manifest-only copy', async () => {
+    const dir = installAlpha('.agents/skills');
+    readFaults.failListingAfterRead = dir;
+
+    await expect(operations().readBundle('alpha', { forRemoval: true })).rejects.toMatchObject({
+      code: 'EIO',
+    });
+    expect(readFileSync(join(dir, 'references/guide.md'), 'utf8')).toBe('# Guide\n');
+  });
+
+  test('a bundle read whole carries the content hash of the version it read', async () => {
+    installAlpha('.agents/skills');
+    const ops = operations();
+
+    const bundle = await ops.readBundle('alpha', { forRemoval: true });
+
+    expect(bundle).toMatchObject({ ok: true, contentHash: ops.find('alpha')?.contentHash });
+  });
+
+  test('a skill whose files change while its bundle is read is refused rather than paired with the hash of another version', async () => {
+    const dir = installAlpha('.agents/skills');
+    readFaults.editAfterManifest = dir;
+
+    const bundle = await operations().readBundle('alpha', { forRemoval: true });
+
+    expect(readFaults.editAfterManifest).toBe('');
+    expect(bundle).toMatchObject({ ok: false, status: 409 });
+  });
+
+  test('names no file in a copy a move could not remove because its editor folder points outside the known skill folders', async () => {
+    const redirected = join(home, 'dotfiles/claude-skills');
+    installAlpha('dotfiles/claude-skills');
+    write(join(redirected, 'alpha/notes.md~'), 'backup');
+    mkdirSync(join(home, '.claude'), { recursive: true });
+    symlinkSync(
+      redirected,
+      join(home, '.claude/skills'),
+      process.platform === 'win32' ? 'junction' : 'dir',
+    );
+    const listed = join(home, '.claude/skills/alpha');
+
+    const bundle = await operations().readBundle('alpha', { forRemoval: true });
+
+    expect(operations().find('alpha')?.dir).toBe('.claude/skills/alpha');
+    expect(isAdmittedMachineSkillPath(home, listed, 'alpha')).toBe(false);
+    expect(bundle).toMatchObject({ ok: true, leftOut: [] });
   });
 
   test('refuses an invalid name and reports a missing skill or file', async () => {
@@ -134,6 +367,15 @@ describe('importing an inline machine skill', () => {
     skill: 'alpha',
     files: [{ path: 'SKILL.md', text: skillMd }],
     companions: [await encodeSkillCompanion('logo.png', new Uint8Array(BINARY))],
+  });
+
+  test('a cancelled import never creates the Global skill folder', async () => {
+    const request = await bundle(ALPHA);
+    const cancel = new AbortController();
+    const writing = operations().importInline(request, request.files, undefined, cancel.signal);
+    cancel.abort();
+    await expect(writing).rejects.toMatchObject({ name: 'AbortError' });
+    expect(existsSync(join(home, '.agents/skills'))).toBe(false);
   });
 
   test('creates the skill with every file and records the install', async () => {
@@ -225,6 +467,173 @@ describe('deleting a machine skill', () => {
     expect(existsSync(dir)).toBe(false);
   });
 
+  test('refusing removal of a changed skill does not refresh a tracked copy first', async () => {
+    const agents = installAlpha('.agents/skills');
+    const claude = installAlpha('.claude/skills');
+    const ops = operations();
+    const hash = ops.find('alpha')?.contentHash;
+    assert.isDefined(hash);
+    await recordSkillPlacement(home, 'alpha', {
+      path: '.claude/skills/alpha',
+      mode: 'copy',
+      hash,
+    });
+    const history = join(claude, '.git', 'HEAD');
+    write(history, 'ref: refs/heads/main');
+    write(join(agents, 'SKILL.md'), REPLACED);
+
+    expect(
+      await ops.deleteSkill('alpha', undefined, { expectedContentHash: hash, keepLeftOut: true }),
+    ).toMatchObject({
+      ok: false,
+      status: 409,
+    });
+    expect(readFileSync(history, 'utf8')).toBe('ref: refs/heads/main');
+    expect(readFileSync(join(claude, 'SKILL.md'), 'utf8')).toBe(ALPHA);
+  });
+
+  test('a removal already cancelled in the queue never creates a staging directory', async () => {
+    const agents = installAlpha('.agents/skills');
+    const cancel = new AbortController();
+    const prepared = new AbortController();
+    stageFaults.cancelAfterPrepare = prepared;
+    const removing = operations().deleteSkill('alpha', undefined, { signal: cancel.signal });
+    cancel.abort();
+    await expect(removing).rejects.toMatchObject({ name: 'AbortError' });
+    expect(prepared.signal.aborted).toBe(false);
+    expect(readFileSync(join(agents, 'SKILL.md'), 'utf8')).toBe(ALPHA);
+  });
+
+  test('a disconnect while preparing a staging folder leaves the skill and no staging directory', async () => {
+    const agents = installAlpha('.agents/skills');
+    const ops = operations();
+    const cancel = new AbortController();
+    stageFaults.cancelAfterPrepare = cancel;
+    const removing = ops.deleteSkill('alpha', undefined, {
+      expectedContentHash: ops.find('alpha')?.contentHash,
+      keepLeftOut: true,
+      signal: cancel.signal,
+    });
+    await expect(removing).rejects.toMatchObject({ name: 'AbortError' });
+    expect(cancel.signal.aborted).toBe(true);
+    expect(readFileSync(join(agents, 'SKILL.md'), 'utf8')).toBe(ALPHA);
+    expect(readdirSync(join(home, '.agents/skills'))).toEqual(['alpha']);
+  });
+
+  test('a queued delete refuses a fork that appeared after selection', async () => {
+    const agents = installAlpha('.agents/skills');
+    const deletion = operations().deleteSkill('alpha');
+    const claude = installAlpha('.claude/skills', REPLACED);
+
+    expect(await deletion).toMatchObject({
+      ok: false,
+      status: 409,
+      urn: 'urn:openknowledge:error:skill-forked',
+    });
+    expect(readFileSync(join(agents, 'SKILL.md'), 'utf8')).toBe(ALPHA);
+    expect(readFileSync(join(claude, 'SKILL.md'), 'utf8')).toBe(REPLACED);
+  });
+
+  test('a queued delete leaves an unrelated draft without a manifest alone', async () => {
+    installAlpha('.claude/skills');
+    const deletion = operations().deleteSkill('alpha');
+    const draft = join(home, '.cursor/skills/alpha/draft.txt');
+    write(draft, 'my draft');
+
+    expect(await deletion).toMatchObject({ ok: false, status: 409 });
+    expect(readFileSync(draft, 'utf8')).toBe('my draft');
+  });
+
+  test.each(['preferred folder', 'other manifest'])(
+    'a queued delete of the preferred fork preserves the other editor’s files when the %s disappears',
+    async (missing) => {
+      const agents = installAlpha('.agents/skills');
+      const cursor = installAlpha('.cursor/skills', REPLACED);
+      const ops = operations();
+      expect(ops.find('alpha')?.hosts).toContain('agents');
+      const deletion = ops.deleteSkill('alpha');
+      if (missing === 'preferred folder') rmSync(agents, { recursive: true });
+      else rmSync(join(cursor, 'SKILL.md'));
+
+      expect(await deletion).toMatchObject({ ok: false, status: 409 });
+      expect(readFileSync(join(cursor, 'references/guide.md'), 'utf8')).toBe('# Guide\n');
+      if (missing === 'preferred folder')
+        expect(readFileSync(join(cursor, 'SKILL.md'), 'utf8')).toBe(REPLACED);
+    },
+  );
+
+  test('a move to .agents queued ahead of a delete leaves no copy of the skill behind', async () => {
+    installAlpha('.claude/skills');
+    await recordSkillInstall(home, 'alpha', {
+      scope: 'global',
+      hosts: ['claude'],
+      scripts: false,
+      installedAt: '2026-10-28T00:00:00.000Z',
+    });
+    expect(readInstalledSkills(home).skills.alpha).toBeDefined();
+    const ops = operations();
+    const contentHash = ops.find('alpha')?.contentHash;
+
+    const relocation = ops.moveToAgents('alpha');
+    const deletion = ops.deleteSkill('alpha', undefined, { expectedContentHash: contentHash });
+
+    expect(await relocation).toEqual({ ok: true });
+    expect(await deletion).toMatchObject({ ok: true, existed: true });
+    expect(
+      lstatSync(join(home, '.agents/skills/alpha'), { throwIfNoEntry: false }),
+    ).toBeUndefined();
+    expect(
+      lstatSync(join(home, '.claude/skills/alpha'), { throwIfNoEntry: false }),
+    ).toBeUndefined();
+    expect(ops.find('alpha')).toBeUndefined();
+    expect(readInstalledSkills(home).skills.alpha).toBeUndefined();
+  });
+
+  test('a same-name folder that turns up in an empty skill folder during a delete is left alone', async () => {
+    const dirs = ['.agents/skills', '.claude/skills'].map((root) => join(home, root, 'alpha'));
+    const ops = operations();
+    const rename = disk.tracedRenameSync;
+    const arrived: string[] = [];
+    const spy = vi.spyOn(disk, 'tracedRenameSync').mockImplementation((from, to) => {
+      rename(from, to);
+      if (arrived.length === 0 && dirs.includes(String(from)) && String(to).endsWith('-backup')) {
+        for (const dir of dirs.filter((dir) => dir !== from)) {
+          write(join(dir, 'notes.txt'), 'arrived later');
+          arrived.push(dir);
+        }
+      }
+    });
+    onTestFinished(() => spy.mockRestore());
+    installAlpha('.claude/skills');
+
+    expect(await ops.deleteSkill('alpha')).toMatchObject({ ok: true, existed: true });
+    expect(arrived).toEqual([join(home, '.agents/skills/alpha')]);
+    expect(readFileSync(join(home, '.agents/skills/alpha/notes.txt'), 'utf8')).toBe(
+      'arrived later',
+    );
+  });
+
+  test('a delete refused for a same-name folder outside the editor skill folders names that folder', async () => {
+    installAlpha('.agents/skills');
+    const archive = join(home, '.agents/skills/archive');
+    write(join(archive, 'alpha', 'draft.txt'), 'unrelated draft');
+    mkdirSync(join(home, '.claude'), { recursive: true });
+    symlinkSync(
+      archive,
+      join(home, '.claude/skills'),
+      process.platform === 'win32' ? 'junction' : 'dir',
+    );
+
+    expect(await operations().deleteSkill('alpha')).toMatchObject({
+      ok: false,
+      status: 400,
+      blocked: '~/.claude/skills/alpha',
+      detail: expect.stringContaining('~/.claude/skills/alpha'),
+    });
+    expect(readFileSync(join(archive, 'alpha', 'draft.txt'), 'utf8')).toBe('unrelated draft');
+    expect(existsSync(join(home, '.agents/skills/alpha/SKILL.md'))).toBe(true);
+  });
+
   test('reports a skill that was never there without failing', async () => {
     expect(await operations().deleteSkill('alpha')).toEqual({
       ok: true,
@@ -247,11 +656,208 @@ describe('deleting a machine skill', () => {
     const legacy = installAlpha('.openknowledge/skills', REPLACED);
     const ops = operations();
 
-    expect(await ops.deleteSkill('alpha', undefined, ops.find('alpha')?.contentHash)).toMatchObject(
-      { ok: true, existed: true },
-    );
+    expect(
+      await ops.deleteSkill('alpha', undefined, {
+        expectedContentHash: ops.find('alpha')?.contentHash,
+      }),
+    ).toMatchObject({ ok: true, existed: true });
     expect(existsSync(claude)).toBe(false);
     expect(existsSync(legacy)).toBe(false);
+  });
+
+  test('a delete that keeps left-out files refuses, and restores the skill, when it holds such a file', async () => {
+    const agents = installAlpha('.agents/skills');
+    write(join(agents, 'references/notes.md~'), 'unsaved text');
+    const ops = operations();
+
+    const refused = await ops.deleteSkill('alpha', undefined, {
+      expectedContentHash: ops.find('alpha')?.contentHash,
+      keepLeftOut: true,
+    });
+
+    expect(refused).toMatchObject({
+      ok: false,
+      status: 409,
+      detail: expect.stringContaining('references/notes.md~'),
+    });
+    assert(!refused.ok);
+    expect(refused.detail).not.toMatch(/rename/i);
+    expect(readFileSync(join(agents, 'references/notes.md~'), 'utf-8')).toBe('unsaved text');
+    expect(readFileSync(join(agents, 'SKILL.md'), 'utf-8')).toBe(ALPHA);
+  });
+
+  test('a delete that cannot put a skill back after finding a left-out file names where its files are', async () => {
+    const agents = installAlpha('.agents/skills');
+    write(join(agents, 'notes.md~'), 'unsaved text');
+    stageFaults.refillOnBackupCheck = agents;
+    const ops = operations();
+
+    const refused = await ops.deleteSkill('alpha', undefined, {
+      expectedContentHash: ops.find('alpha')?.contentHash,
+      keepLeftOut: true,
+    });
+
+    expect(stageFaults.refilled).toBe(true);
+    assert(!refused.ok);
+    expect(refused).toMatchObject({ status: 500 });
+    expect(refused).not.toHaveProperty('removed');
+    const backup = readdirSync(join(home, '.agents/skills'))
+      .filter((entry) => entry.endsWith('-backup'))
+      .map((entry) => join(home, '.agents/skills', entry));
+    expect(backup).toHaveLength(1);
+    expect(refused.title).toContain(backup[0]);
+    expect(refused.stranded).toEqual([{ backup: backup[0], path: agents }]);
+    expect(refused.detail).toContain(agents);
+    expect(refused.detail).not.toContain(`${backup[0]} back to ${agents}`);
+    expect(readFileSync(join(agents, 'other.md'), 'utf-8')).toBe('another writer');
+    expect(readFileSync(join(backup[0] ?? '', 'notes.md~'), 'utf-8')).toBe('unsaved text');
+    expect(readFileSync(join(backup[0] ?? '', 'SKILL.md'), 'utf-8')).toBe(ALPHA);
+  });
+
+  test.skipIf(process.platform === 'win32')(
+    'a delete that puts a skill back but cannot restore its folder permissions names that folder',
+    async () => {
+      const agents = installAlpha('.agents/skills');
+      write(join(agents, 'notes.md~'), 'unsaved text');
+      const modes = failModeRestore(agents, 0o555);
+      const ops = operations();
+
+      const refused = await ops.deleteSkill('alpha', undefined, {
+        expectedContentHash: ops.find('alpha')?.contentHash,
+        keepLeftOut: true,
+      });
+
+      expect(modes).toEqual([0o755, 0o555]);
+      expect(statSync(agents).mode & 0o777).toBe(0o755);
+      assert(!refused.ok);
+      expect(refused).toMatchObject({ status: 500 });
+      expect(refused.title).toContain(`the permissions of ${agents} could not be restored`);
+      expect(refused.title).toContain('notes.md~');
+      expect(refused).not.toHaveProperty('stranded');
+      expect(refused.detail).toContain('outside your skill folders');
+      expect(readFileSync(join(agents, 'notes.md~'), 'utf-8')).toBe('unsaved text');
+      expect(readFileSync(join(agents, 'SKILL.md'), 'utf-8')).toBe(ALPHA);
+      expect(readdirSync(join(home, '.agents/skills'))).toEqual(['alpha']);
+    },
+  );
+
+  test.skipIf(process.platform === 'win32')(
+    'a delete that cannot put one copy back also names a copy put back without its permissions',
+    async () => {
+      const agents = installAlpha('.agents/skills');
+      const claude = installAlpha('.claude/skills');
+      for (const dir of [agents, claude]) write(join(dir, 'notes.md~'), 'unsaved text');
+      const modes = failModeRestore(agents, 0o555);
+      stageFaults.refillOnBackupCheck = claude;
+
+      const ops = operations();
+      expect(ops.find('alpha')?.hosts).toEqual(expect.arrayContaining(['agents', 'claude']));
+
+      const refused = await ops.deleteSkill('alpha', undefined, { keepLeftOut: true });
+
+      expect(stageFaults.refilled).toBe(true);
+      expect(modes).toEqual([0o755, 0o555]);
+      assert(!refused.ok);
+      expect(refused.stranded).toEqual([{ backup: expect.any(String), path: claude }]);
+      expect(`${refused.title} ${refused.detail}`).toContain(
+        `the permissions of ${agents} could not be restored`,
+      );
+      expect(readFileSync(join(agents, 'SKILL.md'), 'utf-8')).toBe(ALPHA);
+    },
+  );
+
+  test('a delete that cannot put a skill back where its folder cannot be checked does not call the folder in use', async () => {
+    const agents = installAlpha('.agents/skills');
+    write(join(agents, 'notes.md~'), 'unsaved text');
+    const rename = disk.tracedRenameSync;
+    const renames = vi.spyOn(disk, 'tracedRenameSync').mockImplementation((from, to) => {
+      if (to === agents && String(from).endsWith('-backup')) {
+        stageFaults.uninspectable = agents;
+        throw Object.assign(new Error('Permission denied'), { code: 'EACCES' });
+      }
+      return rename(from, to);
+    });
+    onTestFinished(() => renames.mockRestore());
+    const ops = operations();
+
+    const refused = await ops.deleteSkill('alpha', undefined, {
+      expectedContentHash: ops.find('alpha')?.contentHash,
+      keepLeftOut: true,
+    });
+
+    expect(stageFaults.uninspectable).toBe(agents);
+    stageFaults.uninspectable = '';
+    assert(!refused.ok);
+    const backup = refused.stranded?.[0]?.backup ?? '';
+    expect(refused.stranded).toEqual([{ backup, path: agents }]);
+    expect(refused.detail).toContain(backup);
+    expect(refused.detail).toContain(
+      `${agents} could not be checked, so check whether it exists before moving ${backup} back to it.`,
+    );
+    expect(refused.detail).not.toContain(`Move ${backup} back`);
+    expect(refused.detail).not.toContain('in use');
+    expect(readFileSync(join(backup, 'notes.md~'), 'utf-8')).toBe('unsaved text');
+  });
+
+  test('a delete that cannot put a skill back shows direction characters in folder names as escapes', async () => {
+    await rm(home, { recursive: true, force: true });
+    home = await realpath(await mkdtemp(join(tmpdir(), 'ok-\u202emachine-')));
+    const agents = installAlpha('.agents/skills');
+    write(join(agents, 'notes.md~'), 'unsaved text');
+    stageFaults.refillOnBackupCheck = agents;
+    const ops = operations();
+
+    const refused = await ops.deleteSkill('alpha', undefined, {
+      expectedContentHash: ops.find('alpha')?.contentHash,
+      keepLeftOut: true,
+    });
+
+    expect(stageFaults.refilled).toBe(true);
+    assert(!refused.ok);
+    expect(refused.stranded?.[0]?.path).toBe(agents);
+    expect(`${refused.title} ${refused.detail}`).not.toContain('\u202e');
+    expect(refused.title).toContain('\\u202emachine-');
+    expect(refused.detail).toContain('\\u202emachine-');
+  });
+
+  test('a delete completes when an editor skills folder the skill is not in is a file', async () => {
+    const agents = installAlpha('.agents/skills');
+    mkdirSync(join(home, '.cursor'), { recursive: true });
+    writeFileSync(join(home, '.cursor/skills'), 'not a folder');
+    const ops = operations();
+
+    const removed = await ops.deleteSkill('alpha', undefined, {
+      expectedContentHash: ops.find('alpha')?.contentHash,
+      keepLeftOut: true,
+    });
+
+    expect(removed).toMatchObject({ ok: true, existed: true });
+    expect(existsSync(agents)).toBe(false);
+    expect(readFileSync(join(home, '.cursor/skills'), 'utf-8')).toBe('not a folder');
+  });
+
+  test('a delete whose install record cannot be updated and whose copy cannot be put back names where its files are', async () => {
+    const agents = installAlpha('.agents/skills');
+    stageFaults.refillOnBackupCheck = agents;
+    const markerWrite = vi
+      .spyOn(marker, 'removeSkillInstall')
+      .mockRejectedValue(new Error('Injected install record failure'));
+    onTestFinished(() => markerWrite.mockRestore());
+    const ops = operations();
+
+    const refused = await ops.deleteSkill('alpha', undefined, {
+      expectedContentHash: ops.find('alpha')?.contentHash,
+      keepLeftOut: true,
+    });
+
+    expect(stageFaults.refilled).toBe(true);
+    expect(markerWrite).toHaveBeenCalledOnce();
+    assert(!refused.ok);
+    const backup = refused.stranded?.[0]?.backup ?? '';
+    expect(refused.stranded).toEqual([{ backup, path: agents }]);
+    expect(refused.title).toContain(backup);
+    expect(readFileSync(join(backup, 'SKILL.md'), 'utf-8')).toBe(ALPHA);
+    expect(readFileSync(join(agents, 'other.md'), 'utf-8')).toBe('another writer');
   });
 
   test('a delete leaves an old skill store entry it cannot admit and removes the editor copies', async () => {
@@ -310,7 +916,7 @@ describe('deleting a machine skill', () => {
     const ops = operations();
     const hash = ops.find('alpha')?.contentHash;
 
-    expect(await ops.deleteSkill('alpha', undefined, hash)).toMatchObject({
+    expect(await ops.deleteSkill('alpha', undefined, { expectedContentHash: hash })).toMatchObject({
       ok: true,
       existed: true,
     });
@@ -324,7 +930,7 @@ describe('deleting a machine skill', () => {
     const ops = operations();
     const hash = ops.find('alpha', 'claude')?.contentHash;
 
-    expect(await ops.deleteSkill('alpha', undefined, hash)).toMatchObject({
+    expect(await ops.deleteSkill('alpha', undefined, { expectedContentHash: hash })).toMatchObject({
       ok: false,
       status: 409,
       urn: 'urn:openknowledge:error:disk-divergence',
@@ -340,7 +946,9 @@ describe('deleting a machine skill', () => {
     const hash = ops.find('alpha')?.contentHash;
     write(join(dir, 'SKILL.md'), REPLACED);
 
-    expect(await operations().deleteSkill('alpha', undefined, hash)).toMatchObject({
+    expect(
+      await operations().deleteSkill('alpha', undefined, { expectedContentHash: hash }),
+    ).toMatchObject({
       ok: false,
       status: 409,
       detail: 'The copy for claude differs from the verified one.',
@@ -354,13 +962,15 @@ describe('deleting a machine skill', () => {
     write(join(stray, 'notes.txt'), 'not a skill\n');
     const ops = operations();
 
-    expect(await ops.deleteSkill('alpha', undefined, ops.find('alpha')?.contentHash)).toMatchObject(
-      {
-        ok: false,
-        status: 409,
-        detail: 'The skill folder for agents could not be verified.',
-      },
-    );
+    expect(
+      await ops.deleteSkill('alpha', undefined, {
+        expectedContentHash: ops.find('alpha')?.contentHash,
+      }),
+    ).toMatchObject({
+      ok: false,
+      status: 409,
+      detail: 'The skill folder for agents could not be verified.',
+    });
     expect(existsSync(join(claude, 'SKILL.md'))).toBe(true);
     expect(readFileSync(join(stray, 'notes.txt'), 'utf-8')).toBe('not a skill\n');
   });

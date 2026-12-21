@@ -150,7 +150,8 @@ export function createLocalOnlyFiles(deps: LocalOnlyFilesDeps): LocalOnlyFiles {
       for (const dirent of dirents) {
         const kind = entryOf(dirent);
         if (kind === null) continue;
-        if (!isLocalOnlyViewPath(path === '' ? dirent.name : `${path}/${dirent.name}`)) continue;
+        if (!isLocalOnlyViewPath(path === '' ? dirent.name : `${path}/${dirent.name}`, kind))
+          continue;
         entries.push({ name: dirent.name, kind });
       }
       entries.sort(byName);
@@ -173,9 +174,14 @@ export function createLocalOnlyFiles(deps: LocalOnlyFilesDeps): LocalOnlyFiles {
         return { result: { ok: false, reason: 'invalid-request' }, invalid: request.error };
       }
       const { relPath } = request.data;
-      if (!isLocalOnlyViewPath(relPath)) return { result: { ok: false, reason: 'not-found' } };
+      if (!isLocalOnlyViewPath(relPath, 'file') && !isLocalOnlyViewPath(relPath, 'folder')) {
+        return { result: { ok: false, reason: 'not-found' } };
+      }
       const located = await locate(brainUrl, relPath);
       if (located.kind === 'refused') return refusal(located);
+      if (!isLocalOnlyViewPath(relPath, located.stats.isDirectory() ? 'folder' : 'file')) {
+        return { result: { ok: false, reason: 'not-found' } };
+      }
       if (located.stats.isDirectory()) {
         deps.showItemInFolder(join(located.folder, relPath));
         return { result: { ok: true, outcome: 'revealed' } };

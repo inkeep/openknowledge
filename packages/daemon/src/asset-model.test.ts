@@ -10,6 +10,7 @@ import {
   conflictSiblingName,
   executableBitOf,
   isCaseVariant,
+  isLinkOnInboundFloor,
   parkedOriginOf,
   parkingPath,
   parseAssetId,
@@ -283,5 +284,32 @@ describe('the executable bit', () => {
   test('a record that carries no bit leaves the local mode as it is', () => {
     expect(carriedMode(0o755, undefined)).toBe(0o755);
     expect(carriedMode(0o600, undefined)).toBe(0o600);
+  });
+});
+
+describe('isLinkOnInboundFloor', () => {
+  test.each([
+    'notes~',
+    'notes/#archive#',
+    'notes/.#draft.md',
+    'notes/scratch.tmp',
+    'downloads/report.crdownload',
+    '.claude/skills/review/.#guide.md',
+    '.agents/skills/review/references/notes~',
+  ])(
+    'delivers a link named like a temporary file (%j), as the folder walk uploads it',
+    (relPath) => {
+      expect(isLinkOnInboundFloor(relPath)).toBe(false);
+    },
+  );
+
+  test.each([
+    '.git/hooks',
+    'node_modules/pkg',
+    '.env',
+    'notes/.ssh/id_rsa~',
+    '.claude/skills/review~',
+  ])('keeps %j on the floor', (relPath) => {
+    expect(isLinkOnInboundFloor(relPath)).toBe(true);
   });
 });

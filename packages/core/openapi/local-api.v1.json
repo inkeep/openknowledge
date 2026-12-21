@@ -12583,7 +12583,7 @@
       "delete": {
         "operationId": "local_device_skills_delete",
         "summary": "Delete a Global skill for good",
-        "description": "Removes one copy of the skill from the home folder, with the links and identical copies of it in the other AI tool folders. The delete is permanent: the home folder has no trash, so the skill cannot be restored afterwards. A skill whose copies differ (the list shows them as `forks`) answers `409` `SKILL_FORKED` unless `host` names one. A copy or skill that does not exist answers `existed: false` without `If-Match` and `412` with it.\n\n### Required permissions\n\nRequires the desktop background process. The local brain server returns `404`.",
+        "description": "Permanently removes one Global skill, its links and identical copies. There is no trash. Use `host` to choose among differing copies. If another appears during deletion, even a request with `host` can return `409 SKILL_FORKED`. On `409 CONCURRENT_OVERWRITE_REFUSED`, reread the copies before retrying. A missing skill or copy returns `existed: false` without `If-Match` or `412` with it.\n\n### Required permissions\n\nRequires the desktop background process. The local brain server returns `404`.",
         "tags": ["Device"],
         "parameters": [
           {
@@ -12674,6 +12674,9 @@
                 "schema": {
                   "anyOf": [
                     {
+                      "$ref": "#/components/schemas/ConcurrentOverwriteRefused"
+                    },
+                    {
                       "$ref": "#/components/schemas/SkillForked"
                     },
                     {
@@ -12686,7 +12689,7 @@
                             "required": ["code"],
                             "properties": {
                               "code": {
-                                "enum": ["SKILL_FORKED"]
+                                "enum": ["CONCURRENT_OVERWRITE_REFUSED", "SKILL_FORKED"]
                               }
                             }
                           }
@@ -12696,6 +12699,11 @@
                     }
                   ]
                 }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
               }
             }
           },
@@ -13208,6 +13216,9 @@
                       "$ref": "#/components/schemas/ConcurrentOperation"
                     },
                     {
+                      "$ref": "#/components/schemas/ConcurrentOverwriteRefused"
+                    },
+                    {
                       "$ref": "#/components/schemas/DocumentAlreadyExists"
                     },
                     {
@@ -13244,6 +13255,7 @@
                               "code": {
                                 "enum": [
                                   "CONCURRENT_OPERATION",
+                                  "CONCURRENT_OVERWRITE_REFUSED",
                                   "DOCUMENT_ALREADY_EXISTS",
                                   "NOT_FORKED",
                                   "SKILL_FOLDER_LINKED"

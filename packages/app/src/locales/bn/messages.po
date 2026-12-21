@@ -4870,8 +4870,8 @@ msgstr "{name} {root}-এ সরানো যায়নি।"
 msgid "Couldn't move {name} to the trash. Try again."
 msgstr "{name} ট্র্যাশে সরানো যায়নি। আবার চেষ্টা করুন।"
 
-msgid "Couldn't move {skillName}: {detail}"
-msgstr "{skillName} সরানো যায়নি: {detail}"
+msgid "Couldn't move {skillName}"
+msgstr "{skillName} সরানো যায়নি"
 
 msgid "Couldn't move a file to {path} because another file is already there"
 msgstr "একটি ফাইল {path}-এ সরানো যায়নি, কারণ সেখানে আগে থেকেই অন্য একটি ফাইল আছে"

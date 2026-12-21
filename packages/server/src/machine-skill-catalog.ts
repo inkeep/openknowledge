@@ -12,6 +12,7 @@ export interface MachineSkillCatalog {
   readonly home: string;
   readonly catalog: SkillsCatalogCache;
   readonly synced: MachineSkillSyncedTexts;
+  removing<T>(write: () => T | Promise<T>): Promise<T>;
   changing<T>(write: () => T | Promise<T>): Promise<T>;
 }
 
@@ -25,16 +26,21 @@ export function createMachineSkillCatalog(home: string): MachineSkillCatalog {
   });
   const syncCopies = () =>
     resyncRecordedSkillCopies(home, home, scanGlobalInPlaceSkills(home), 'global');
+  const update = async <T>(write: () => T | Promise<T>): Promise<T> => {
+    const result = await write();
+    forgetParsedSkillDirs();
+    catalog.bumpSkillsCatalogGen();
+    return result;
+  };
   return {
     home,
     catalog,
     synced: createMachineSkillSyncedTexts(),
+    removing: (write) => serializeChange(home, () => update(write)),
     changing: (write) =>
       serializeChange(home, async () => {
         await syncCopies();
-        const result = await write();
-        forgetParsedSkillDirs();
-        catalog.bumpSkillsCatalogGen();
+        const result = await update(write);
         await syncCopies();
         return result;
       }),

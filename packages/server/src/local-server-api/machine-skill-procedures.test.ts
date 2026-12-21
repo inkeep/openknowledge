@@ -610,6 +610,49 @@ describe('refusals before a move writes anything', () => {
     expect(opened).toEqual([]);
   });
 
+  test('a global skill holding a file the move would leave behind is refused, and the file stays', async () => {
+    const dir = installAlpha('.agents/skills');
+    writeTree(dir, { 'references/.#notes.md': 'kept', '.DS_Store': 'finder' });
+
+    const failure = await moveFailureOf(() =>
+      storeMover(refusingStore(new Error('a refused move must not write the copy')))(
+        { name: 'alpha', fromScope: 'global', toScope: 'project' },
+        undefined,
+      ),
+    );
+
+    expect([failure.status, failure.data.reason, failure.data.moveState]).toEqual([
+      400,
+      'invalid_request',
+      'nothing_written',
+    ]);
+    expect(failure.data.detail).toContain('references/.#notes.md');
+    expect(failure.data.detail).not.toContain('.DS_Store');
+    expect(readFileSync(join(dir, 'references/.#notes.md'), 'utf-8')).toBe('kept');
+  });
+
+  test('a left-out file in the old skill store copy a move would remove is refused before writing', async () => {
+    installAlpha('.agents/skills');
+    const legacy = installAlpha('.openknowledge/skills');
+    writeTree(legacy, { 'notes.md~': 'kept' });
+
+    const failure = await moveFailureOf(() =>
+      storeMover(refusingStore(new Error('a refused move must not write the copy')))(
+        { name: 'alpha', fromScope: 'global', toScope: 'project' },
+        undefined,
+      ),
+    );
+
+    expect([failure.status, failure.data.reason, failure.data.moveState]).toEqual([
+      400,
+      'invalid_request',
+      'nothing_written',
+    ]);
+    expect(failure.data.detail).toContain('~/.openknowledge/skills/alpha/notes.md~');
+    expect(failure.data.detail).not.toMatch(/rename/i);
+    expect(readFileSync(join(legacy, 'notes.md~'), 'utf-8')).toBe('kept');
+  });
+
   test('a move to a machine with no agent folder lands the skill in ~/.agents/skills', async () => {
     mkdirSync(home);
     const moveScope = storeMover(
@@ -622,6 +665,21 @@ describe('refusals before a move writes anything', () => {
       OLD_SKILL,
     );
     expect(readdirSync(home).filter((entry) => entry !== OPENKNOWLEDGE_DIR)).toEqual(['.agents']);
+  });
+
+  test('a move to the machine completes when another editor skills folder is a file', async () => {
+    mkdirSync(join(home, '.cursor'), { recursive: true });
+    writeFileSync(join(home, '.cursor', 'skills'), 'not a folder');
+    const moveScope = storeMover(
+      removalFailingStore(servedAlpha('.agents/skills/alpha'), OLD_SKILL, () => Promise.resolve()),
+    );
+
+    await moveScope({ name: 'alpha', fromScope: 'project', toScope: 'global' }, undefined);
+
+    expect(readFileSync(join(home, '.agents', 'skills', 'alpha', 'SKILL.md'), 'utf-8')).toBe(
+      OLD_SKILL,
+    );
+    expect(readFileSync(join(home, '.cursor', 'skills'), 'utf-8')).toBe('not a folder');
   });
 
   test('a brain skill linked from .claude moves to the machine into ~/.agents/skills only', async () => {

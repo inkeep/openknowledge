@@ -68,15 +68,18 @@ import { detectedSkill } from './local-server-api/machine-skill-procedures.ts';
 import { getLogger } from './logger.ts';
 import { createMachineSkillCatalog } from './machine-skill-catalog.ts';
 import {
+  backupLocationsAtRemoval,
   createMachineSkillOperations,
   insideRealHome,
   insideRealSkill,
   isAdmittedMachineSkillPath,
+  leftOutRecovery,
   type MachineSkillRefusal,
   type MachineSkillSelection,
   machineSkillForHost,
   readListedSkillFile,
   skillFileEtag,
+  sourceRemovalBlocked,
 } from './machine-skill-operations.ts';
 import { PUBLIC_API_DEFAULT_RETRY_AFTER_SECONDS } from './public-api/boundary.ts';
 import {
@@ -147,10 +150,20 @@ interface SkillBundle {
   readonly companions: SkillCompanionBytes[];
 }
 
+interface SkillRead extends SkillBundle {
+  readonly leftOut: readonly string[];
+  readonly contentHash?: string;
+}
+
+interface SkillHolding {
+  readonly state: 'absent' | 'intact' | 'changed' | 'unknown';
+  readonly leftOut: readonly string[];
+}
+
 interface SkillHome {
-  read(name: string): Promise<SkillBundle | undefined>;
+  read(name: string, forRemoval?: boolean): Promise<SkillRead | undefined>;
   write(name: string, bundle: SkillBundle, source: string): Promise<void>;
-  remove(name: string): Promise<void>;
+  remove(name: string, contentHash?: string): Promise<void>;
   record(name: string): Promise<Outputs['moveScope']>;
   imported(name: string): Promise<boolean>;
 }
@@ -175,6 +188,19 @@ function refusedBeforeWriting(error: unknown): boolean {
 }
 
 class NameTaken extends Error {}
+
+class OriginalNotPutBack extends Error {}
+
+class LeftOutAtRemoval extends Error {
+  readonly leftOut: readonly string[];
+  readonly restoreFailure?: string;
+
+  constructor(removed: MachineSkillRefusal, leftOut: readonly string[]) {
+    super(removed.title, { cause: refusal(removed) });
+    this.leftOut = leftOut;
+    if (removed.status >= 500) this.restoreFailure = removed.title;
+  }
+}
 
 function refusal(refused: MachineSkillRefusal): BrainOperationError {
   return new BrainOperationError(
@@ -394,6 +420,7 @@ export function createDeviceSkillsApi(options: DeviceSkillsApiOptions): DeviceSk
     source: string,
     replace: boolean,
     target?: MachineSkillSelection,
+    signal?: AbortSignal,
   ) => {
     const imported = await operations.importInline(
       {
@@ -406,6 +433,7 @@ export function createDeviceSkillsApi(options: DeviceSkillsApiOptions): DeviceSk
       },
       bundle.files,
       target,
+      signal,
     );
     if (!imported.ok) throw refusal(imported);
     return imported.success;
@@ -475,27 +503,43 @@ export function createDeviceSkillsApi(options: DeviceSkillsApiOptions): DeviceSk
     };
   };
 
-  const globalHome: SkillHome = {
-    read: async (name) => {
-      const bundle = await operations.readBundle(name);
+  const globalHome = (signal: AbortSignal | undefined): SkillHome => ({
+    read: async (name, forRemoval = false) => {
+      const bundle = await operations.readBundle(name, { forRemoval });
       if (!bundle.ok) {
         if (bundle.status === 404) return undefined;
         throw refusal(bundle);
       }
-      return bundleOf(bundle.skillMd, bundle.files);
+      return {
+        ...(await bundleOf(bundle.skillMd, bundle.files)),
+        leftOut: bundle.leftOut ?? [],
+        ...(bundle.contentHash === undefined ? {} : { contentHash: bundle.contentHash }),
+      };
     },
     write: async (name, bundle, source) => {
       if (find(name) !== undefined) throw new NameTaken();
-      await writeBundle(name, bundle, source, false);
+      await writeBundle(name, bundle, source, false, undefined, signal);
     },
-    remove: async (name) => {
-      const removed = await operations.deleteSkill(name);
-      if (!removed.ok) throw refusal(removed);
+    remove: async (name, contentHash) => {
+      const removed = await operations.deleteSkill(name, undefined, {
+        expectedContentHash: contentHash,
+        keepLeftOut: true,
+        signal,
+      });
+      if (removed.ok) return;
+      const explained = `${removed.title} ${removed.detail ?? ''}`.trim();
+      if (removed.leftOut !== undefined) throw new LeftOutAtRemoval(removed, removed.leftOut);
+      if (removed.stranded !== undefined)
+        throw new OriginalNotPutBack(explained, { cause: refusal(removed) });
+      throw refusal({ ...removed, title: explained });
     },
     record: async (name) => summaryOf(await skillNamed(name)),
     imported: async (name) => carriesSource((await skillNamed(name)).origin),
-  };
-  const brainHome = (brain: Extract<DeviceSkillsBrain, { kind: 'brain' }>): SkillHome => {
+  });
+  const brainHome = (
+    brain: Extract<DeviceSkillsBrain, { kind: 'brain' }>,
+    signal: AbortSignal | undefined,
+  ): SkillHome => {
     const { api, brainId } = brain;
     const record = async (name: string, includeContent = false) => {
       try {
@@ -511,7 +555,7 @@ export function createDeviceSkillsApi(options: DeviceSkillsApiOptions): DeviceSk
         const [skillMd, ...files] = skill?.files ?? [];
         if (skill === undefined || skillMd?.text == null) return undefined;
         const folder = skill.path.replace(/\/SKILL\.md$/, '');
-        return bundleOf(
+        const bundle = await bundleOf(
           skillMd.text,
           await Promise.all(
             files.map(async (file) => ({
@@ -523,9 +567,11 @@ export function createDeviceSkillsApi(options: DeviceSkillsApiOptions): DeviceSk
             })),
           ),
         );
+        return { ...bundle, leftOut: [] };
       },
       write: async (name, bundle, source) => {
         if ((await record(name)) !== undefined) throw new NameTaken();
+        signal?.throwIfAborted();
         await api.brains.skills.import({
           brainId,
           source,
@@ -545,6 +591,7 @@ export function createDeviceSkillsApi(options: DeviceSkillsApiOptions): DeviceSk
             throw error;
           });
         if (folder === undefined || folder.path !== path) return;
+        signal?.throwIfAborted();
         await api.brains.skills.delete({
           params: { brainId, name },
           query: { folderId: folder.id },
@@ -570,6 +617,7 @@ export function createDeviceSkillsApi(options: DeviceSkillsApiOptions): DeviceSk
   const moveScope = async (
     input: Inputs['moveScope'],
     errors: MoveScopeErrors,
+    signal: AbortSignal | undefined,
   ): Promise<Outputs['moveScope']> => {
     const refuse = (
       moveRefusal: MoveRefusal,
@@ -582,6 +630,7 @@ export function createDeviceSkillsApi(options: DeviceSkillsApiOptions): DeviceSk
     const taken = (message: string, cause?: unknown) =>
       errors.DOCUMENT_ALREADY_EXISTS({ message, data: {}, cause });
     const brain = (await options.brain?.(input.brainId)) ?? { kind: 'not_found' as const };
+    signal?.throwIfAborted();
     if (brain.kind !== 'brain') {
       if (brain.kind === 'not_found')
         throw errors.NOT_FOUND({
@@ -692,11 +741,24 @@ export function createDeviceSkillsApi(options: DeviceSkillsApiOptions): DeviceSk
         throw brainFailed(error);
       }
     };
+    const globalSkills = globalHome(signal);
+    const brainSkills = brainHome(brain, signal);
     const [from, to] =
-      input.fromScope === 'brain' ? [brainHome(brain), globalHome] : [globalHome, brainHome(brain)];
+      input.fromScope === 'brain' ? [brainSkills, globalSkills] : [globalSkills, brainSkills];
     const toName = input.toName ?? input.name;
-    const source = await attempt(() => from.read(input.name));
+    const source = await attempt(() => from.read(input.name, true));
     if (source === undefined) throw missing(`No skill named ${input.name} is there.`);
+    const { leftOut } = source;
+    if (leftOut.length > 0)
+      throw invalid(
+        `${input.name} holds ${leftOut.join(', ')}, which would not move with it and would be deleted with the original, so nothing was moved. ${leftOutRecovery(leftOut, 'move it again')}`,
+      );
+    const { contentHash } = source;
+    const unremovable =
+      input.fromScope === 'global' && contentHash !== undefined
+        ? await attempt(async () => operations.removalRefusal(input.name, contentHash))
+        : undefined;
+    if (unremovable !== undefined) throw invalid(sourceRemovalBlocked(input.name, unremovable));
     const [manifest] = source.files;
     const renamed =
       toName === input.name || manifest === undefined
@@ -711,21 +773,31 @@ export function createDeviceSkillsApi(options: DeviceSkillsApiOptions): DeviceSk
         ? source
         : { ...source, files: [{ path: 'SKILL.md', text: renamed.text }] };
     const wasImported = await attempt(() => from.imported(input.name));
-    const holds = async (home: SkillHome, name: string, expected: SkillBundle) => {
-      const found = await home.read(name);
-      if (found === undefined) return 'absent';
-      return skillBundleFingerprint(found) === skillBundleFingerprint(expected)
-        ? 'intact'
-        : 'changed';
+    const holds = async (
+      home: SkillHome,
+      name: string,
+      expected: SkillBundle,
+    ): Promise<SkillHolding> => {
+      const found = await home.read(name, home === from);
+      if (found === undefined) return { state: 'absent', leftOut: [] };
+      return {
+        state:
+          skillBundleFingerprint(found) === skillBundleFingerprint(expected) ? 'intact' : 'changed',
+        leftOut: found.leftOut,
+      };
     };
     const held = (home: SkillHome, name: string, expected: SkillBundle) =>
-      holds(home, name, expected).catch((error: unknown) => {
+      holds(home, name, expected).catch((error: unknown): SkillHolding => {
         log.error({ err: error, name }, 'a moved skill could not be read after a step failed');
-        return 'unknown' as const;
+        return { state: 'unknown', leftOut: [] };
       });
     const undo = async (): Promise<boolean> => {
       try {
-        await to.remove(toName);
+        const copy = await to.read(toName, to === globalSkills);
+        if (copy === undefined || skillBundleFingerprint(copy) !== skillBundleFingerprint(bundle))
+          return false;
+        signal?.throwIfAborted();
+        await to.remove(toName, copy.contentHash);
         return true;
       } catch (error) {
         log.error(
@@ -735,19 +807,61 @@ export function createDeviceSkillsApi(options: DeviceSkillsApiOptions): DeviceSk
         return false;
       }
     };
-    const undoWhileSourceIsWhole = async () =>
-      (await held(from, input.name, source)) === 'intact' && (await undo());
+    const undoWhileSourceIsWhole = async (cause: unknown) => {
+      const whole = await held(from, input.name, source);
+      if (cause instanceof LeftOutAtRemoval)
+        throw refuse(
+          'source_not_removed',
+          [
+            'Removal stopped and the new copy was kept.',
+            cause.restoreFailure,
+            backupLocationsAtRemoval(cause.leftOut, whole.leftOut),
+          ]
+            .filter(Boolean)
+            .join(' '),
+          cause,
+          false,
+        );
+      if (whole.leftOut.length > 0)
+        throw leftOutFound(whole, 'intact', cause, 'source_not_removed');
+      return whole.state === 'intact' && (await undo());
+    };
+    signal?.throwIfAborted();
     try {
       await to.write(toName, bundle, `${input.fromScope}:${input.name}`);
     } catch (error) {
+      if (signal?.aborted && error === signal.reason) throw error;
       if (error instanceof NameTaken)
         throw taken(`A skill named ${toName} is already there, so nothing was moved.`);
       if (refusedBeforeWriting(error)) throw brainFailed(error);
-      throw brainFailed(error, (await held(to, toName, bundle)) === 'absent');
+      throw brainFailed(error, (await held(to, toName, bundle)).state === 'absent');
     }
-    let copied: Awaited<ReturnType<typeof holds>>;
-    let kept: Awaited<ReturnType<typeof holds>>;
+    let copied: SkillHolding;
+    let kept: SkillHolding;
     let moved: Outputs['moveScope'];
+    const leftOutFound = (
+      original: SkillHolding,
+      copy: SkillHolding['state'],
+      cause?: unknown,
+      moveRefusal: MoveRefusal = 'copy_mismatch',
+    ) => {
+      return refuse(
+        moveRefusal,
+        `${original.leftOut.join(', ')} appeared in ${input.name} during the move and would not move with it, so the original was left where it was${
+          copy === 'intact'
+            ? ' and the new copy was kept.'
+            : copy === 'changed'
+              ? ', and the new copy is still there but could not be confirmed as the version copied.'
+              : ', and whether the new copy is still there could not be confirmed.'
+        }${original.state === 'changed' ? ' The original also changed during the move.' : ''}${
+          cause === undefined
+            ? ''
+            : ` It stopped on this error: ${messageOf(cause).replace(/\.?$/u, '.')}`
+        } ${leftOutRecovery(original.leftOut, 'compare both copies before removing either')}`,
+        cause,
+        false,
+      );
+    };
     try {
       [copied, kept, moved] = await Promise.all([
         holds(to, toName, bundle),
@@ -755,16 +869,20 @@ export function createDeviceSkillsApi(options: DeviceSkillsApiOptions): DeviceSk
         to.record(toName),
       ]);
     } catch (error) {
-      throw brainFailed(error, await undoWhileSourceIsWhole());
+      const original = await held(from, input.name, source);
+      if (original.leftOut.length > 0) throw leftOutFound(original, 'unknown', error);
+      throw brainFailed(error, original.state === 'intact' && (await undo()));
     }
-    if (kept === 'absent')
+    if (kept.state === 'absent')
       throw refuse(
         'copy_mismatch',
         'The skill was removed from where it was during the move, so the new copy was kept.',
         undefined,
         false,
       );
-    if (copied !== 'intact' || kept !== 'intact')
+    if (kept.leftOut.length > 0)
+      throw leftOutFound(kept, copied.state === 'absent' ? 'unknown' : copied.state);
+    if (copied.state !== 'intact' || kept.state !== 'intact')
       throw refuse(
         'copy_mismatch',
         'The new copy does not match the original, so the skill was left where it was.',
@@ -772,9 +890,11 @@ export function createDeviceSkillsApi(options: DeviceSkillsApiOptions): DeviceSk
         await undo(),
       );
     try {
-      await from.remove(input.name);
+      signal?.throwIfAborted();
+      await from.remove(input.name, source.contentHash);
     } catch (error) {
-      const copyRemoved = await undoWhileSourceIsWhole();
+      const copyRemoved =
+        !(error instanceof OriginalNotPutBack) && (await undoWhileSourceIsWhole(error));
       throw refuse(
         'source_not_removed',
         `${copyRemoved ? 'The skill could not be removed from where it was, so it was left there' : 'The new copy was kept, because removing the skill from where it was did not finish'}: ${messageOf(error)}`,
@@ -977,7 +1097,7 @@ export function createDeviceSkillsApi(options: DeviceSkillsApiOptions): DeviceSk
               if (gone.length === 0 && ifMissing !== undefined) throw ifMissing();
               return { existed: gone.length > 0, skill: gone.length > 0 ? (skill ?? null) : null };
             }
-            const deleted = await operations.deleteSkill(name, undefined, undefined, ifMissing);
+            const deleted = await operations.deleteSkill(name, undefined, { ifMissing });
             if (!deleted.ok) throw refusal(deleted);
             const kept = find(name);
             return {
@@ -987,7 +1107,7 @@ export function createDeviceSkillsApi(options: DeviceSkillsApiOptions): DeviceSk
                 replyWarnings([
                   {
                     code: 'skill_copy_kept',
-                    detail: `A different copy of ${name} in ${kept.dir} was made by hand and was kept.`,
+                    detail: `A different copy of ${name} in ${kept.dir} was kept.`,
                   },
                 ])),
             };
@@ -1083,15 +1203,19 @@ export function createDeviceSkillsApi(options: DeviceSkillsApiOptions): DeviceSk
               );
             const losers = rows
               .filter((row) => row !== winner)
-              .flatMap((row) => row.hosts.toReversed());
+              .flatMap((row) =>
+                row.hosts
+                  .toReversed()
+                  .map((host) => ({ host, expectedContentHash: row.contentHash })),
+              );
             const refused = operations.agentsFolderRefusal();
             if (refused !== undefined) throw refusal(refused);
             const gone: string[] = [];
             let keptBefore: { readonly dir: string | undefined } | undefined;
             let linked: { conflicted: readonly string[] } = { conflicted: [] };
             try {
-              for (const host of losers) {
-                const removed = await operations.deleteSkill(name, host);
+              for (const { host, expectedContentHash } of losers) {
+                const removed = await operations.deleteSkill(name, host, { expectedContentHash });
                 if (removed.ok) {
                   if (removed.existed) gone.push(host);
                   continue;
@@ -1103,9 +1227,11 @@ export function createDeviceSkillsApi(options: DeviceSkillsApiOptions): DeviceSk
               const moved = await operations.moveToAgents(name);
               if (!moved.ok) throw refusal(moved);
               const kept = find(name);
-              const targets = losers.filter(
-                (host): host is SkillHostId => host !== 'agents' && isSkillInstallTarget(host),
-              );
+              const targets = losers
+                .map(({ host }) => host)
+                .filter(
+                  (host): host is SkillHostId => host !== 'agents' && isSkillInstallTarget(host),
+                );
               if (kept !== undefined)
                 linked = await changing(() =>
                   projectInPlaceSkill({
@@ -1424,7 +1550,9 @@ export function createDeviceSkillsApi(options: DeviceSkillsApiOptions): DeviceSk
             }),
           ),
         },
-        moveScope: api.moveScope.handler(({ input, errors }) => moveScope(input, errors)),
+        moveScope: api.moveScope.handler(({ input, errors, signal }) =>
+          moveScope(input, errors, signal),
+        ),
       },
       detectedSkills: {
         list: deviceApi.detectedSkills.list.handler(({ input, errors }) => {

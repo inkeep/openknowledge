@@ -163,6 +163,7 @@ function ToastRow({
         ) : null}
         <NoticeMessage
           copyable={notice.tone === 'error' || notice.tone === 'warning'}
+          copyDetail={notice.copyDetail}
           controlsInert={tucked}
           close={
             !protectedNotice &&

@@ -4870,8 +4870,8 @@ msgstr "{name}을(를) {root}(으)로 이동할 수 없습니다."
 msgid "Couldn't move {name} to the trash. Try again."
 msgstr "{name}을(를) 휴지통으로 이동하지 못했습니다. 다시 시도하세요."
 
-msgid "Couldn't move {skillName}: {detail}"
-msgstr "{skillName}을(를) 이동할 수 없음: {detail}"
+msgid "Couldn't move {skillName}"
+msgstr "{skillName}을(를) 이동할 수 없음"
 
 msgid "Couldn't move a file to {path} because another file is already there"
 msgstr "{path}에 이미 다른 파일이 있어서 파일을 이동하지 못했습니다"

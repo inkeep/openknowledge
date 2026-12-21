@@ -522,14 +522,14 @@ describe('applySkillBundleFileWrite / applySkillBundleFileDelete (fs-direct)', (
     if (!skillMd.ok) expect(skillMd.error.code).toBe('BAD_FILE_PATH');
   });
 
-  test('enforces the per-skill file-count cap', () => {
+  test('enforces the per-skill file-count cap, counting files in a folder named like a backup', () => {
     seedSkill();
     for (let i = 0; i < 50; i++) {
       const r = applySkillBundleFileWrite({
         boundary: root,
         skillsRoot,
         name: 'trip-log',
-        relPath: `references/r${i}.md`,
+        relPath: i === 0 ? 'archive~/guide.md' : `references/r${i}.md`,
         content: `# ${i}`,
       });
       expect(r.ok).toBe(true);

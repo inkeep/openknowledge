@@ -1360,6 +1360,22 @@ describe('ContentFilter', () => {
       expect(filter.isDirExcluded('.claude/skills/foo/.ssh')).toBe(true);
     });
 
+    test('admits folders named like temporary files inside a registered bundle, but not the temporary files', () => {
+      const filter = createContentFilter({
+        projectDir: brainDir,
+        contentDir: brainDir,
+        inPlaceSkillDirs: new Set(['.claude/skills/foo']),
+      });
+
+      for (const folder of ['#archive#', 'archive~', 'archive.tmp']) {
+        const dir = `.claude/skills/foo/${folder}`;
+        expect(`${dir}=${filter.isDirExcluded(dir)}`).toBe(`${dir}=false`);
+        expect(filter.isExcluded(`${dir}/guide.md`)).toBe(false);
+      }
+      expect(filter.isExcluded('.claude/skills/foo/guide.md~')).toBe(true);
+      expect(filter.isExcluded('.claude/skills/foo/#guide.md#')).toBe(true);
+    });
+
     test('empty/omitted allow-list = feature off (editor dirs stay fully skipped)', () => {
       const filter = createContentFilter({ projectDir: brainDir, contentDir: brainDir });
       expect(filter.isExcluded('.claude/skills/foo/SKILL.md')).toBe(true);
@@ -1648,7 +1664,7 @@ describe('ContentFilter', () => {
     });
   });
 
-  describe('built-in Office lock, temp and macOS AppleDouble files', () => {
+  describe('built-in temporary and macOS AppleDouble files', () => {
     const WITHHELD_FILES = [
       '~$Budget.xlsx',
       '~$plan.md',
@@ -1656,6 +1672,14 @@ describe('ContentFilter', () => {
       'scratch.tmp',
       'scratch.TMP',
       'notes/draft.md.tmp',
+      '.note.md.swp',
+      'notes/.note.md.SWO',
+      'note.md~',
+      'notes/#note.md#',
+      'notes/.~lock.report.odt#',
+      'download.CRDOWNLOAD',
+      '.#note.md',
+      'notes/.#report.odt',
       '._iota.md',
       'notes/._iota.md',
       'notes/._iota-copy.md',
@@ -1675,7 +1699,7 @@ describe('ContentFilter', () => {
       ['sync', createContentFilter],
       ['async', createContentFilterAsync],
     ] as const)(
-      '%s filter withholds ~$, .tmp and ._ names in every view',
+      '%s filter withholds temporary files and AppleDouble sidecars in every view',
       async (_name, create) => {
         const filter = await create({ projectDir: brainDir, contentDir: brainDir });
         const showAll = { bypassFilters: true } as const;
@@ -3171,6 +3195,16 @@ describe('the standalone absolute floor', () => {
     '.gitignore',
     '.env.example',
     'docs/a~$b.md',
+    'notes/report.swp',
+    'notes/.swo',
+    'notes/#topic.md',
+    'notes/tag#',
+    'notes/.~lock.report.odt',
+    'notes/draft~copy.md',
+    'notes/download.crdownload.md',
+    'notes/#archive#/page.md',
+    'notes/a.#b.md',
+    'notes/.#lock/page.md',
     '.openknowledge/skills/demo/SKILL.md',
   ] as const;
 
@@ -3409,6 +3443,15 @@ describe('isNeverSyncedInboundFolder', () => {
     },
   );
 
+  test.each([
+    '.claude/skills/review/archive.tmp',
+    '.claude/skills/review/.#guide.md',
+    '.agents/skills/review/references/notes~',
+  ])('admits %j, named like a temporary file inside a skill, as a folder or link', (path) => {
+    expect(isNeverSyncedInboundFolder(path)).toBe(false);
+    expect(isLocalOnlyViewPath(path, 'folder')).toBe(false);
+  });
+
   test.each(['node_modules', 'notes/node_modules', 'NODE_M~1', '.claude/skills/x/node_modules'])(
     'withholds the never-synced folder %j',
     (folder) => {
@@ -3435,7 +3478,25 @@ describe('isLocalOnlyViewPath', () => {
     'apps/web/.env.local',
     'packages/core/.git',
   ])('shows %j, a dot path that never syncs, from the disk', (path) => {
-    expect(isLocalOnlyViewPath(path)).toBe(true);
+    expect(isLocalOnlyViewPath(path, 'file')).toBe(true);
+  });
+
+  test.each(['.claude/#archive#', '.claude/archive~', '.git/refs.tmp'])(
+    'shows the folder %j, named like a temporary file, inside a folder that never syncs',
+    (path) => {
+      expect(isLocalOnlyViewPath(path, 'folder')).toBe(true);
+    },
+  );
+
+  test.each(['.claude/#draft.md#', '.claude/notes.md~', '.git/index.tmp'])(
+    'leaves out the temporary file %j',
+    (path) => {
+      expect(isLocalOnlyViewPath(path, 'file')).toBe(false);
+    },
+  );
+
+  test('leaves out a dot folder named like a temporary file that syncs', () => {
+    expect(isLocalOnlyViewPath('.notes~', 'folder')).toBe(false);
   });
 
   test.each([
@@ -3452,7 +3513,7 @@ describe('isLocalOnlyViewPath', () => {
     ['a dot file sync already stores', '.gitignore'],
     ['a skill sync already stores', '.claude/skills/review/SKILL.md'],
   ])('leaves out %s (%j)', (_label, path) => {
-    expect(isLocalOnlyViewPath(path)).toBe(false);
+    expect(isLocalOnlyViewPath(path, 'file')).toBe(false);
   });
 });
 
