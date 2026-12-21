@@ -14,7 +14,7 @@ import { causes } from './errors/causes/index.ts';
 import { InputValidationIssuesSchema } from './input-validation-issues.ts';
 import { IncludeTotalCountSchema, ListTotalCountSchema } from './list-count.ts';
 import { newestFirst } from './list-order.ts';
-import { brainMembership, brainRelationAction } from './permission.ts';
+import { brainRelationAction, workspaceMemberBrainView } from './permission.ts';
 import { idFormsDescription } from './resource-id-descriptions.ts';
 import { responseEnum } from './response-enum.ts';
 import {
@@ -158,18 +158,18 @@ const SitePageSnapshotSchema = z
   .meta({ id: 'SitePageSnapshot', description: 'A page build and its current status.' });
 
 const readPermission = {
-  requires: brainMembership,
-  text: 'Requires `can_discover` on the workspace and access to the brain. A missing site or brain returns `404`.',
+  requires: workspaceMemberBrainView,
+  text: 'Requires `can_discover` on the workspace and `can_view` on the brain. A missing site or brain returns `404`.',
 } as const;
 
 const pageListPermission = {
-  requires: brainMembership,
-  text: 'Requires `can_discover` on the workspace and access to the brain. A missing brain returns `404`.',
+  requires: workspaceMemberBrainView,
+  text: 'Requires `can_discover` on the workspace and `can_view` on the brain. A missing brain returns `404`.',
 } as const;
 
 const pageReadPermission = {
-  requires: brainMembership,
-  text: 'Requires `can_discover` on the workspace and access to the brain. A missing brain or page returns `404`.',
+  requires: workspaceMemberBrainView,
+  text: 'Requires `can_discover` on the workspace and `can_view` on the brain. A missing brain or page returns `404`.',
 } as const;
 
 const publishPermission = {

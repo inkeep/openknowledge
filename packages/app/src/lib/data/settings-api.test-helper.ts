@@ -1816,6 +1816,7 @@ export function installSettingsApi(options: SettingsApiOptions = {}): SettingsAp
     if (state.brain.status === 'reopening') return brainCapabilities({ kind: 'reopening' });
     return brainCapabilities({
       kind: 'role',
+      standing: 'member',
       role: state.role,
       workspaceReadOnly: workspaceReadOnly(state),
     });
@@ -1827,7 +1828,12 @@ export function installSettingsApi(options: SettingsApiOptions = {}): SettingsAp
     permission: BrainActionPermission,
   ): { readonly message: string; readonly data: unknown } | undefined => {
     const reasons = brainActionReasons(
-      { kind: 'role', role: state.role, workspaceReadOnly: workspaceReadOnly(state) },
+      {
+        kind: 'role',
+        standing: 'member' as const,
+        role: state.role,
+        workspaceReadOnly: workspaceReadOnly(state),
+      },
       actions,
     );
     if (reasons.length === 0) return undefined;
@@ -1843,7 +1849,12 @@ export function installSettingsApi(options: SettingsApiOptions = {}): SettingsAp
     const state = fake.brains.get(brainId);
     if (state === undefined) return undefined;
     const reasons = brainPermissionReasons(
-      { kind: 'role', role: state.role, workspaceReadOnly: workspaceReadOnly(state) },
+      {
+        kind: 'role',
+        standing: 'member' as const,
+        role: state.role,
+        workspaceReadOnly: workspaceReadOnly(state),
+      },
       permission,
     );
     if (reasons.length === 0) return undefined;
@@ -1859,7 +1870,12 @@ export function installSettingsApi(options: SettingsApiOptions = {}): SettingsAp
     const state = fake.brains.get(brainId);
     return state === undefined
       ? { kind: 'local', gitHeld: false }
-      : { kind: 'role', role: state.role, workspaceReadOnly: workspaceReadOnly(state) };
+      : {
+          kind: 'role',
+          standing: 'member' as const,
+          role: state.role,
+          workspaceReadOnly: workspaceReadOnly(state),
+        };
   };
 
   const signedIn = (): Me => {
@@ -2394,7 +2410,12 @@ export function installSettingsApi(options: SettingsApiOptions = {}): SettingsAp
           etag: memberEtagOf(state, userId),
           createdAt: FAKE_CREATED_AT,
           updatedAt: FAKE_CREATED_AT,
-          ...brainMemberCapabilities({ callerRole: state.role, roster, member }),
+          ...brainMemberCapabilities({
+            callerStanding: 'member',
+            callerRole: state.role,
+            roster,
+            member,
+          }),
         },
       ];
     });
@@ -4065,7 +4086,12 @@ export function installSettingsApi(options: SettingsApiOptions = {}): SettingsAp
           `${operation} input`,
         )) as PublicApiInputs['brains']['documents']['access']['remove'];
         const removeReasons = brainActionReasons(
-          { kind: 'role', role: state.role, workspaceReadOnly: workspaceReadOnly(state) },
+          {
+            kind: 'role',
+            standing: 'member' as const,
+            role: state.role,
+            workspaceReadOnly: workspaceReadOnly(state),
+          },
           ['share'],
         );
         if (removeReasons.length > 0)

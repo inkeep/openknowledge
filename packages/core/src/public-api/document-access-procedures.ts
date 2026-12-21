@@ -50,6 +50,7 @@ const errors = {
   ...documentAccessCauses(shareChange),
   ...causes(
     'CONCURRENT_OPERATION',
+    'WORKSPACE_MEMBERSHIP_REQUIRED',
     'SHARING_CONFLICT',
     'TEAM_WORKSPACE_REQUIRED',
     'BRAIN_ACCESS_BLOCKED',
@@ -58,6 +59,7 @@ const errors = {
 const conditionalErrors = { ...errors, PRECONDITION_FAILED: { data: AccessCurrentEtagSchema } };
 const addErrors = { ...errors, ...causes('INVITATION_REQUIRED') };
 const readAccessCauses = causes(
+  'WORKSPACE_MEMBERSHIP_REQUIRED',
   'INSUFFICIENT_ROLE',
   'DOCUMENT_SHARE_ONLY',
   'BRAIN_ACTION_SUPERSEDED',

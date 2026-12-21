@@ -4,7 +4,7 @@ import { BRAIN_AUDIENCES, BrainAudienceSchema } from './brain-permissions.ts';
 import { BrainPathIdSchema } from './contract-shared.ts';
 import { procedure } from './define.ts';
 import { causes } from './errors/causes/index.ts';
-import { brainRelationAction } from './permission.ts';
+import { brainRelationAction, workspaceMemberBrainView } from './permission.ts';
 import { VERSION_IF_MATCH_HEADER } from './request-headers.ts';
 import { responseEnum } from './response-enum.ts';
 import {
@@ -58,7 +58,7 @@ export const getBrainAudience = procedure(
   {
     credentials: 'api-client',
     permission: {
-      requires: brainRelationAction('can_view'),
+      requires: workspaceMemberBrainView,
       text: 'Requires `can_view` on the brain and `can_discover` on the workspace. Workspace Admins without brain access receive `404`.',
     },
     stability: 'beta',

@@ -170,7 +170,12 @@ function mountCloudFilesAndLinks({
       collabUrl: null,
       createdAt: '2026-09-01T09:00:00.000Z',
       updatedAt: '2026-10-02T10:30:00.000Z',
-      ...brainCapabilities({ kind: 'role', role, workspaceReadOnly: accessUnpaid }),
+      ...brainCapabilities({
+        kind: 'role',
+        standing: 'member',
+        role,
+        workspaceReadOnly: accessUnpaid,
+      }),
       lastOpenedAt: null,
       owners: [],
     } satisfies CloudBrain,

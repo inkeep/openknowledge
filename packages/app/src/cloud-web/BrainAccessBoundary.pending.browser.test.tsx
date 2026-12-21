@@ -55,7 +55,12 @@ const ready: BrainAccessClassification = {
     collabUrl: null,
     createdAt: '2026-09-01T09:00:00.000Z',
     updatedAt: '2026-10-02T10:30:00.000Z',
-    ...brainCapabilities({ kind: 'role', role: 'owner', workspaceReadOnly: false }),
+    ...brainCapabilities({
+      kind: 'role',
+      standing: 'member',
+      role: 'owner',
+      workspaceReadOnly: false,
+    }),
   },
 };
 
@@ -184,7 +189,12 @@ test('when the Brain is ready, the permissions its setup answered for count for 
       createdAt: '2026-09-01T09:00:00.000Z',
       updatedAt: '2026-10-02T10:30:00.000Z',
       ...(answeredReady
-        ? brainCapabilities({ kind: 'role', role: 'owner', workspaceReadOnly: false })
+        ? brainCapabilities({
+            kind: 'role',
+            standing: 'member',
+            role: 'owner',
+            workspaceReadOnly: false,
+          })
         : brainCapabilities({ kind: 'setting_up' })),
     });
   });

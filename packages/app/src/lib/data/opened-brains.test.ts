@@ -108,7 +108,12 @@ function listedAtlas(lastOpenedAt: string | null): ListedBrain {
     url: null,
     collabUrl: null,
     owners: [],
-    ...brainCapabilities({ kind: 'role', role: 'editor', workspaceReadOnly: false }),
+    ...brainCapabilities({
+      kind: 'role',
+      standing: 'member',
+      role: 'editor',
+      workspaceReadOnly: false,
+    }),
     lastOpenedAt,
     createdAt: '2026-09-01T09:00:00.000Z',
     updatedAt: '2026-10-02T10:30:00.000Z',

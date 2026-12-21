@@ -84,7 +84,7 @@ const member = {
 function memberAnswer(role: 'editor' | 'viewer') {
   return {
     ...member,
-    ...brainCapabilities({ kind: 'role', role, workspaceReadOnly: false }),
+    ...brainCapabilities({ kind: 'role', standing: 'member', role, workspaceReadOnly: false }),
   };
 }
 let status: number;

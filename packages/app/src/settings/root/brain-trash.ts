@@ -2,7 +2,6 @@ import { brainKey } from '@inkeep/openknowledge-core/names';
 import {
   type BrainActionOperation,
   can,
-  type OperationAction,
   operationAction,
   PAGE_LIMIT_MAX,
   type PublicApiOutputs,
@@ -44,14 +43,8 @@ export interface BrainTrash {
   readonly retentionDays: number;
 }
 
-type EditOperation = {
-  [Operation in BrainActionOperation]: OperationAction<Operation> extends 'edit'
-    ? Operation
-    : never;
-}[BrainActionOperation];
-
 export type BrainTrashChange = Extract<
-  EditOperation,
+  BrainActionOperation,
   'brains.trash.restore' | 'brains.trash.delete' | 'brains.trash.empty'
 >;
 

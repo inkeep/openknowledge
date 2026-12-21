@@ -60,6 +60,7 @@ const HINTS = {
     capabilities: {
       ...brainCapabilities({
         kind: 'role',
+        standing: 'member',
         role: 'viewer',
         workspaceReadOnly: false,
       }).capabilities,

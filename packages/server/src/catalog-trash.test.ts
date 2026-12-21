@@ -45,7 +45,7 @@ function project(signals: unknown[] = []): BrainApplication {
 
 const GRANTED = {
   viewer: ['can_view'],
-  editor: ['can_view', 'can_edit'],
+  editor: ['can_view', 'can_edit', 'can_purge_trash'],
 } as const satisfies Record<string, readonly BrainActionPermission[]>;
 
 const TRASH_ROUTES = publicApiContract.brains.trash;
@@ -344,35 +344,32 @@ describe('Cloud trash operations', () => {
       'empty',
       (trash: TrashOperations, who: TrashCaller) => trash.emptyTrash(who),
     ],
-  ] as const)(
-    'a viewer cannot %s: it is refused as INSUFFICIENT_ROLE for lacking can_edit and the trash is untouched',
-    async (_action, route, run) => {
-      let touched = false;
-      const trash = createCatalogTrashOperations(
-        project(),
-        catalogTrash({
-          restore: async () => {
-            touched = true;
-            return { ok: true, state: 'restored', restoredPath: 'trip', entry, restoredDocs: [] };
-          },
-          deleteForGood: async () => {
-            touched = true;
-            return { ok: true, state: 'deleted', entry };
-          },
-          empty: async () => {
-            touched = true;
-            return { removed: 1 };
-          },
-        }),
-      );
+  ] as const)('a viewer cannot %s and the trash is untouched', async (_action, route, run) => {
+    let touched = false;
+    const trash = createCatalogTrashOperations(
+      project(),
+      catalogTrash({
+        restore: async () => {
+          touched = true;
+          return { ok: true, state: 'restored', restoredPath: 'trip', entry, restoredDocs: [] };
+        },
+        deleteForGood: async () => {
+          touched = true;
+          return { ok: true, state: 'deleted', entry };
+        },
+        empty: async () => {
+          touched = true;
+          return { removed: 1 };
+        },
+      }),
+    );
 
-      expect(await refusalOf(run(trash, caller('viewer', route)))).toMatchObject({
-        code: 'INSUFFICIENT_ROLE',
-        data: { permission: 'can_edit' },
-      });
-      expect(touched).toBe(false);
-    },
-  );
+    expect(await refusalOf(run(trash, caller('viewer', route)))).toMatchObject({
+      code: 'INSUFFICIENT_ROLE',
+      data: { permission: route === 'restore' ? 'can_edit' : 'can_purge_trash' },
+    });
+    expect(touched).toBe(false);
+  });
 
   test.each([
     ['not-found', 404, 'urn:openknowledge:error:not-found'],

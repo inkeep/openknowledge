@@ -30,7 +30,12 @@ async function fixture() {
     display_email: '',
     source: 'synthesized',
     createdAt: '2026-10-05T00:00:00.000Z',
-    ...brainCapabilities({ kind: 'role', role: 'editor', workspaceReadOnly: false }),
+    ...brainCapabilities({
+      kind: 'role',
+      standing: 'member',
+      role: 'editor',
+      workspaceReadOnly: false,
+    }),
   });
   vi.stubGlobal('window', {
     dispatchEvent: () => true,

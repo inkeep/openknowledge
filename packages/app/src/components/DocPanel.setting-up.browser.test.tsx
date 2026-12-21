@@ -139,7 +139,12 @@ function brainRead(): CloudBrain {
     createdAt: '2026-09-01T09:00:00.000Z',
     updatedAt: '2026-10-02T10:30:00.000Z',
     ...(brainReady
-      ? brainCapabilities({ kind: 'role', role: 'owner', workspaceReadOnly: false })
+      ? brainCapabilities({
+          kind: 'role',
+          standing: 'member',
+          role: 'owner',
+          workspaceReadOnly: false,
+        })
       : brainCapabilities({ kind: 'setting_up' })),
     lastOpenedAt: null,
     owners: [],

@@ -1,11 +1,13 @@
 import * as z from 'zod';
 import { TrashEmptyResultSchema } from '../../schemas/api/pages.ts';
 import { AGENT_IDENTITY_HEADERS, AGENT_IDENTITY_HEADERS_DESCRIPTION } from '../agent-headers.ts';
+import { purgeTrash } from '../brain/actions.ts';
 import { procedure } from '../define.ts';
 import { FOLDER_SYNC_ADMISSION_CAUSES } from '../errors/causes/folder-sync-admission.ts';
 import { causes } from '../errors/causes/index.ts';
 import { FOLDER_SYNC_OPERATION_ROUTE_HEADERS } from '../folder-sync-refusals.ts';
 import { IncludeTotalCountSchema } from '../list-count.ts';
+import { brainAction } from '../permission.ts';
 import { CursorSchema, LimitSchema, PAGE_PAGINATION } from '../schemas.ts';
 import {
   PublicTrashEntrySchema,
@@ -83,6 +85,8 @@ export const getTrashEntry = procedure(
   .input(z.strictObject({ ...brainRef, entryId: TrashEntryIdSchema }))
   .output(PublicTrashEntrySchema);
 
+const purgeAction = brainAction(purgeTrash, 'Local requests need no credentials.');
+
 const trashWriteErrors = {
   NOT_FOUND: notFoundError,
   ...FOLDER_SYNC_ADMISSION_CAUSES,
@@ -98,7 +102,7 @@ export const deleteTrashEntry = procedure(
   },
   {
     credentials: 'api-client',
-    permission: brainEditAction,
+    permission: purgeAction,
     stability: 'beta',
     effect: 'delete',
     idempotent: true,
@@ -151,7 +155,7 @@ export const emptyTrash = procedure(
   },
   {
     credentials: 'api-client',
-    permission: brainEditAction,
+    permission: purgeAction,
     stability: 'beta',
     effect: 'delete',
     idempotent: true,

@@ -220,7 +220,12 @@ export const PUBLIC_API_OPERATION_EXAMPLES: readonly PublicApiOperationExample[]
           origin: BRAIN_URL,
           url: null,
           collabUrl: `wss://example.com/brains/${BRAIN_ID}/collab`,
-          ...brainCapabilities({ kind: 'role', role: 'editor', workspaceReadOnly: false }),
+          ...brainCapabilities({
+            kind: 'role',
+            standing: 'member',
+            role: 'editor',
+            workspaceReadOnly: false,
+          }),
           lastOpenedAt: '2026-10-16T10:20:00.000Z',
           createdAt: '2026-09-02T14:05:00.000Z',
           updatedAt: '2026-10-09T08:40:00.000Z',

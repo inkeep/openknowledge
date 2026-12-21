@@ -38,6 +38,7 @@ import { namespaceSortMetadata } from '../../namespace/sort-key.ts';
 import type { RebuildGuard } from '../../persistence/rebuild-guard.ts';
 import { readStoredHeadInTransaction } from '../../persistence/stored-head-read.ts';
 import { type AssetRecordRef, assetStoredLeafOf } from '../asset-records.ts';
+import { assertDeletionAllowed } from '../deletion-policy.ts';
 import type { AssetRowInput, FolderRowInput } from '../namespace-replica.ts';
 import { type CommentMentionChange, commentMentionRetarget } from './comment-mentions.ts';
 import { sqlFolderPathIfRooted, sqlPathUnderIfRooted } from './folder-path.ts';
@@ -358,6 +359,7 @@ export function sqlDeleteSubtree(
         WHERE d.brain_id = $2 AND d.deleted_at IS NULL`,
     [folderId, ctx.brainId],
   );
+  for (const row of removed.rows) assertDeletionAllowed(row.doc_id);
   conn.query(
     `UPDATE docs
           SET deleted_at = $1, restorable_until = $4, updated_at = $1,
@@ -530,6 +532,7 @@ export function sqlDeleteDoc(
     [id, ctx.brainId],
   ).rows[0];
   if (source === undefined) throw new Error(`Document disappeared before deletion: ${id}`);
+  assertDeletionAllowed(id);
   assertContent?.(
     readStoredHeadInTransaction(conn, id, source.current_epoch, undefined, ctx.rebuildGuard)
       .content,

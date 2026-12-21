@@ -12,6 +12,8 @@ type DocumentLease = 'BRAIN_ACTION_SUPERSEDED' | 'BRAIN_ACTION_STALE';
 
 type BrainLease = DocumentLease | 'INSUFFICIENT_ROLE';
 
+type Membership = 'WORKSPACE_MEMBERSHIP_REQUIRED';
+
 type DocumentChange = BrainLease | 'DOCUMENT_SHARE_ONLY' | 'WORKSPACE_READ_ONLY';
 
 expectTypeOf<AccessCodes<Brains['documents']['get']>>().toEqualTypeOf<DocumentLease>();
@@ -28,16 +30,18 @@ expectTypeOf<AccessCodes<Brains['uploads']['get']>>().toEqualTypeOf<BrainLease>(
 expectTypeOf<AccessCodes<Brains['uploads']['list']>>().toEqualTypeOf<BrainLease>();
 expectTypeOf<AccessCodes<Brains['comments']['list']>>().toEqualTypeOf<DocumentChange>();
 
-expectTypeOf<AccessCodes<Brains['documentShares']['list']>>().toEqualTypeOf<'INSUFFICIENT_ROLE'>();
-expectTypeOf<AccessCodes<Brains['members']['list']>>().toEqualTypeOf<never>();
-expectTypeOf<AccessCodes<Brains['leave']>>().toEqualTypeOf<never>();
-expectTypeOf<AccessCodes<Brains['delete']>>().toEqualTypeOf<'INSUFFICIENT_ROLE'>();
+expectTypeOf<AccessCodes<Brains['documentShares']['list']>>().toEqualTypeOf<
+  'INSUFFICIENT_ROLE' | Membership
+>();
+expectTypeOf<AccessCodes<Brains['members']['list']>>().toEqualTypeOf<Membership>();
+expectTypeOf<AccessCodes<Brains['leave']>>().toEqualTypeOf<Membership>();
+expectTypeOf<AccessCodes<Brains['delete']>>().toEqualTypeOf<'INSUFFICIENT_ROLE' | Membership>();
 expectTypeOf<AccessCodes<Brains['members']['add']>>().toEqualTypeOf<
-  'INSUFFICIENT_ROLE' | 'WORKSPACE_READ_ONLY'
+  'INSUFFICIENT_ROLE' | 'WORKSPACE_READ_ONLY' | Membership
 >();
 
 expectTypeOf<AccessCodes<Brains['settings']['update']>>().toEqualTypeOf<
-  BrainLease | 'WORKSPACE_READ_ONLY'
+  BrainLease | 'WORKSPACE_READ_ONLY' | Membership
 >();
 expectTypeOf<AccessCodes<Brains['trash']['restore']>>().toEqualTypeOf<
   BrainLease | 'WORKSPACE_READ_ONLY'
@@ -48,6 +52,6 @@ expectTypeOf<AccessCodes<Brains['documents']['create']>>().toEqualTypeOf<
 expectTypeOf<
   AccessCodes<Brains['documents']['content']['write']>
 >().toEqualTypeOf<DocumentChange>();
-expectTypeOf<
-  AccessCodes<Brains['documents']['access']['update']>
->().toEqualTypeOf<DocumentChange>();
+expectTypeOf<AccessCodes<Brains['documents']['access']['update']>>().toEqualTypeOf<
+  DocumentChange | Membership
+>();

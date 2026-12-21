@@ -32,9 +32,12 @@ export const BRAIN_ROLES = ['owner', 'editor', 'viewer'] as const;
 
 export const BrainRoleSchema = z
   .enum(BRAIN_ROLES)
-  .meta({ description: 'Direct brain role for an active workspace member.' });
+  .meta({ description: 'Direct brain role. Only workspace members can own a brain.' });
 
 export type BrainRole = z.infer<typeof BrainRoleSchema>;
+
+export const BrainStandingSchema = z.enum(['member', 'guest']);
+export type BrainStanding = z.infer<typeof BrainStandingSchema>;
 
 export function knownBrainRole(role: string): BrainRole | undefined {
   return BRAIN_ROLES.find((known) => known === role);
@@ -44,7 +47,6 @@ export const BRAIN_PERMISSION_ALIASES = {
   createDocuments: 'edit',
   upload: 'edit',
   import: 'edit',
-  manageExistingAccess: 'share',
 } as const satisfies {
   readonly [Alias in AuthzPermissionAction<'brain'>]?: AuthzPermissionAction<'brain'>;
 };
@@ -81,6 +83,7 @@ export function checkedBrainPermission(
 
 const BRAIN_PERMISSION_DESCRIPTIONS = {
   view: 'Read brain content.',
+  manageExistingAccess: 'Change or remove existing access to the brain.',
   comment:
     'Read comments and counts, receive notifications and write comments while signed in. Document access and authorship rules still apply.',
   delete: 'Delete the entire brain. Individual files have separate deletion rules.',
@@ -91,12 +94,19 @@ type DescribedByItsAction = Exclude<
   keyof typeof BRAIN_PERMISSION_DESCRIPTIONS
 >;
 
-export function brainPermissionRoles(action: BrainPermissionAction): readonly BrainRole[] {
-  return AUTHZ_PERMISSION_ROLES.brain[AUTHZ_PERMISSIONS.brain[action]];
+export function brainPermissionRoles(
+  action: BrainPermissionAction,
+  standing: BrainStanding,
+): readonly BrainRole[] {
+  return AUTHZ_PERMISSION_ROLES.brain[AUTHZ_PERMISSIONS.brain[action]][standing];
+}
+
+export function requiresWorkspaceMember(permission: BrainActionPermission): boolean {
+  return brainPermissionRoles(brainPermissionAction(permission), 'guest').length === 0;
 }
 
 export function brainPermissionAccess(action: BrainPermissionAction): string {
-  const roles = brainPermissionRoles(action);
+  const roles = brainPermissionRoles(action, 'member');
   return roles.length === 1 && roles[0] === 'owner'
     ? 'Owner access'
     : `${AUTHZ_PERMISSIONS.brain[action].slice('can_'.length).replaceAll('_', ' ')} access`;
@@ -178,8 +188,12 @@ export function brainCapabilitiesFrom(
   );
 }
 
-export function brainRoleGrants(role: BrainRole, action: BrainPermissionAction): boolean {
-  const granted: readonly BrainRole[] = brainPermissionRoles(action);
+export function brainRoleGrants(
+  role: BrainRole,
+  action: BrainPermissionAction,
+  standing: BrainStanding,
+): boolean {
+  const granted: readonly BrainRole[] = brainPermissionRoles(action, standing);
   return granted.includes(role);
 }
 
@@ -202,6 +216,7 @@ const membershipDecision = z.strictObject({
 const roleDecision = z.strictObject({
   allowed: z.literal(true),
   authorizationRevision: BrainRevisionSchema,
+  standing: BrainStandingSchema.meta({ description: 'Workspace standing for this brain.' }),
   role: BrainRoleSchema.meta({
     description:
       'Effective role. In a Team brain, Owners keep their role and all other active workspace members inherit Editor access, including assigned Viewers. Restricted brains use assigned roles.',

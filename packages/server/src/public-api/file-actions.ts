@@ -1,7 +1,7 @@
 import { publicTrashEntry, type RenamePathSuccess } from '@inkeep/openknowledge-core';
 import { BRAIN_FULL_AGENT_MESSAGE } from '@inkeep/openknowledge-core/cloud-constants';
 import { type DocumentPath, storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
-import { causeError } from '@inkeep/openknowledge-core/public-api';
+import { causeError, purgeTrash } from '@inkeep/openknowledge-core/public-api';
 import type {
   KnownFileEntry,
   KnownFileReference,
@@ -45,6 +45,7 @@ import type {
 } from '../storage/providers.ts';
 import { documentEtag } from '../version-hash.ts';
 import { inboundRequestId } from './boundary.ts';
+import { guardBrainAction } from './brain-action-guard.ts';
 import {
   type BrainAbandonedWorkOptions,
   type BrainAuthorizationOptions,
@@ -291,7 +292,7 @@ export function createBrainFileActionsPublicApi(options: BrainFileActionsPublicA
       }),
     );
 
-  const removeTarget = (
+  const removeTarget = async (
     context: OperationContext,
     target: {
       readonly kind: 'file' | 'folder' | 'asset';
@@ -302,6 +303,11 @@ export function createBrainFileActionsPublicApi(options: BrainFileActionsPublicA
     },
     permanent: boolean,
   ) => {
+    if (permanent)
+      await guardBrainAction(
+        { resource: 'brain', storageLimit: 'guard', action: purgeTrash.name },
+        { getAuthorization: context.getAuthorization, actionAccess: context.actor.actionAccess },
+      );
     const input = { ...target, ...(permanent ? { permanent: true as const } : {}) };
     const local = options.localTrash;
     const journal = local?.byteJournal;

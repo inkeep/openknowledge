@@ -579,7 +579,12 @@ describe('account-bound project requests', () => {
       display_email: '',
       source: 'synthesized',
       createdAt: '2026-09-21T00:00:00.000Z',
-      ...brainCapabilities({ kind: 'role', role: 'editor', workspaceReadOnly: false }),
+      ...brainCapabilities({
+        kind: 'role',
+        standing: 'member',
+        role: 'editor',
+        workspaceReadOnly: false,
+      }),
     });
     installClientFetchWrapper();
     await window.fetch('/api/skills');
@@ -598,7 +603,12 @@ describe('account-bound project requests', () => {
         display_email: '',
         source: 'synthesized',
         createdAt: '2026-09-21T00:00:00.000Z',
-        ...brainCapabilities({ kind: 'role', role: 'editor', workspaceReadOnly: false }),
+        ...brainCapabilities({
+          kind: 'role',
+          standing: 'member',
+          role: 'editor',
+          workspaceReadOnly: false,
+        }),
       }),
     ).toBe(false);
   });
@@ -906,7 +916,12 @@ describe('public API requests', () => {
       display_email: '',
       source: 'synthesized',
       createdAt: '2026-09-21T00:00:00.000Z',
-      ...brainCapabilities({ kind: 'role', role: 'editor', workspaceReadOnly: false }),
+      ...brainCapabilities({
+        kind: 'role',
+        standing: 'member',
+        role: 'editor',
+        workspaceReadOnly: false,
+      }),
     });
   }
 

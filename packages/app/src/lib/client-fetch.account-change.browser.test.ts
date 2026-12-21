@@ -46,7 +46,12 @@ async function openBrainPage() {
     display_email: '',
     source: 'synthesized',
     createdAt: '2026-09-21T00:00:00.000Z',
-    ...brainCapabilities({ kind: 'role', role: 'editor', workspaceReadOnly: false }),
+    ...brainCapabilities({
+      kind: 'role',
+      standing: 'member',
+      role: 'editor',
+      workspaceReadOnly: false,
+    }),
   });
   installClientFetchWrapper({
     onBrainAccountChanged: session.reportBrainAccountChanged,

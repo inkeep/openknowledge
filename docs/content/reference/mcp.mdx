@@ -279,7 +279,7 @@ Cloud keeps deleted items for seven days. A local folder brain keeps them for 30
 - Restore a whole folder to recover items deleted with it. Check `restoredPath` for the actual name and location if a parent is gone or the name is taken.
 - `delete` permanently removes one entry. `empty` permanently removes all entries, including other people's deletions. Check `failed` for entries that remain.
 
-**Permanent deletion also removes history and comments.** Empty the trash only at the user's request. Cloud Viewers can list and read entries. Restoring and deleting require edit access.
+**Permanent deletion also removes history and comments.** Empty the trash only at the user's request. Cloud Viewers can list and read entries. Restoring requires edit access. In Cloud, deleting and emptying require the brain's `purgeTrash` capability.
 
 ### Version history refusals
 
@@ -729,12 +729,14 @@ A storage refusal cancels the entire `exec` command. Don't retry until there's r
 
 ### Brain action refusals
 
-Check `error.data.reasons` for every restriction except a reached storage limit. A workspace can be read-only while your role also prevents the action.
+Check `error.data.reasons` for every restriction except a reached storage limit and `published-source-restricted`. A workspace can be read-only while your role also prevents the action.
 
 | Code | Next step |
 | --- | --- |
 | `brain-action-credential` or `connection-unauthorized` | Sign in again or reauthorize the client. |
 | `insufficient-role` | Ask a brain Owner for the required access. |
+| `workspace-membership-required` | Ask a workspace Owner for help. |
+| `published-source-restricted` | Ask a workspace member to delete it. |
 | `document-share-only` | Request access to the brain to edit, comment or share. |
 | `workspace-read-only` | Ask a workspace Owner to check **Billing**. |
 | `brain-action-superseded` | Check current access before retrying. |

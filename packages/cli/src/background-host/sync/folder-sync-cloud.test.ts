@@ -245,7 +245,7 @@ function brainRead(status: string) {
     updatedAt: '2026-12-05T10:00:00.000Z',
     ...brainCapabilities(
       status === 'ready'
-        ? { kind: 'role', role: 'owner', workspaceReadOnly: false }
+        ? { kind: 'role', standing: 'member' as const, role: 'owner', workspaceReadOnly: false }
         : { kind: status === 'failed' ? 'creation_failed' : 'setting_up' },
     ),
   };

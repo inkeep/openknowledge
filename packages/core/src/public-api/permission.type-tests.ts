@@ -35,8 +35,8 @@ type Reader<W, S, F = 'failed'> = {
   readonly kind: 'brain-reader';
   readonly member: {
     readonly kind: 'brain-membership';
-    readonly workspace: { readonly object: 'workspace'; readonly relation: 'can_discover' };
-    readonly brain: { readonly object: 'brain'; readonly relation: 'member' };
+    readonly workspace: { readonly object: 'workspace'; readonly relation: 'participant' };
+    readonly brain: { readonly object: 'brain'; readonly relation: 'can_view' };
   };
   readonly pendingCreator: PendingCreator<'brain.createdBy', S> & {
     readonly workspace: { readonly object: 'workspace'; readonly relation: W };
@@ -72,7 +72,7 @@ fileAction('edit', 'Text.', { authorOnly: 'message' });
 type BrainUpload<Check> = {
   readonly kind: 'action';
   readonly resource: 'brain';
-  readonly workspace: { readonly object: 'workspace'; readonly relation: 'can_discover' };
+  readonly workspace: { readonly object: 'workspace'; readonly relation: 'participant' };
   readonly permission: { readonly object: 'brain'; readonly relation: 'can_edit' };
 } & Check;
 const REPLAY = { replay: { admitted: true, because: 'A repeat adds nothing.' } } as const;

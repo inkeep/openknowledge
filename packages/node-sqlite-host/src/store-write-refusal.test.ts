@@ -112,9 +112,10 @@ function accessDecision(
     decision: {
       allowed: true as const,
       scope: 'project' as const,
+      standing: 'member' as const,
       role,
       authorizationRevision: '1',
-      capabilities: { ...brainRoleCapabilities(role), canView: true as const },
+      capabilities: { ...brainRoleCapabilities(role, 'member'), canView: true as const },
     },
     workspaceReadOnly: false,
     limits,

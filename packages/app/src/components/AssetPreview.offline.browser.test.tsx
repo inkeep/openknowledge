@@ -50,7 +50,12 @@ beforeEach(async () => {
     display_email: '',
     source: 'synthesized',
     createdAt: '2026-11-10T00:00:00.000Z',
-    ...brainCapabilities({ kind: 'role', role: 'editor', workspaceReadOnly: false }),
+    ...brainCapabilities({
+      kind: 'role',
+      standing: 'member',
+      role: 'editor',
+      workspaceReadOnly: false,
+    }),
   });
   expect(getControlPlane().kind).toBe('cloud');
   await commands.servePathBytes({

@@ -3,7 +3,7 @@ import { WORKSPACE_ROLES } from '../public-api-values.ts';
 import {
   BRAIN_ACTION_REGISTRY,
   BRAIN_REFUSAL_ONLY_ACTIONS,
-  editBrain,
+  changeSettings,
   UNREPORTED_BRAIN_PERMISSIONS,
 } from './brain/actions.ts';
 import type { AnyBrainActionEntry, BrainBlockingRule, BrainRule } from './brain/define.ts';
@@ -22,11 +22,13 @@ import {
   type BrainPermissionAction,
   type BrainRole,
   BrainRoleSchema,
+  type BrainStanding,
   brainPermissionAction,
   brainRoleGrants,
   checkedBrainPermission,
   checkedBrainPermissionAction,
   grantsBrainPermission,
+  requiresWorkspaceMember,
 } from './brain-permissions.ts';
 import { type Capabilities, readCapabilities } from './capability-list.ts';
 import { capabilityObjectSchema, capabilityObjectSchemaWith } from './capability-list-schema.ts';
@@ -48,6 +50,7 @@ import type {
   WorkspaceRosterEntry,
 } from './workspace-member-decisions.ts';
 
+const MEMBERSHIP_REQUIRED = 'workspace_membership_required' satisfies ReasonOf<'brain'>;
 const INSUFFICIENT_ROLE = 'insufficient_role' satisfies CapabilityReason;
 const BRAIN_SETTING_UP = 'brain_setting_up' satisfies ReasonOf<'brain'>;
 const BRAIN_REOPENING = 'brain_reopening' satisfies ReasonOf<'brain'>;
@@ -115,9 +118,11 @@ const BRAIN_SCHEMAS = capabilityObjectSchema({
   ) as Record<BrainCapabilityAction, string>,
   reasonsFor: (action) => [
     INSUFFICIENT_ROLE,
+    ...(requiresWorkspaceMember(brainActionPermission(action)) ? [MEMBERSHIP_REQUIRED] : []),
     BRAIN_SETTING_UP,
     BRAIN_REOPENING,
     BRAIN_CREATION_FAILED,
+    ...(action === 'leave' ? (['no_named_role', 'last_owner'] as const) : []),
     ...everyActionRules(BRAIN_ACTION_REGISTRY[action]).map(({ reason }) => reason),
     ...storageRules(BRAIN_ACTION_REGISTRY[action]).map(({ reason }) => reason),
   ],
@@ -133,16 +138,24 @@ export interface BrainCapability {
   reasons: KnownBrainCapabilityReason[];
 }
 
+type BrainAuthority = {
+  readonly standing: BrainStanding;
+  readonly role: BrainRole;
+  readonly capabilities?: Readonly<BrainCapabilities>;
+};
+
+type CheckedAuthority = Required<BrainAuthority>;
+
 export type BrainCapabilityInputs =
   | { readonly kind: 'setting_up' }
   | { readonly kind: 'reopening' }
   | { readonly kind: 'creation_failed' }
-  | {
+  | (BrainAuthority & {
       readonly kind: 'role';
-      readonly role: BrainRole;
       readonly workspaceReadOnly: boolean;
       readonly limits?: BrainLimitStatuses;
-    };
+      readonly leaveBlockedBy?: 'no_named_role' | 'last_owner';
+    });
 
 export type BrainActionInputs =
   | BrainCapabilityInputs
@@ -154,7 +167,10 @@ export interface BrainCapabilityAnswer {
 
 type BlockingReasons = readonly KnownBrainCapabilityReason[];
 
-type RoleBlockingReason = typeof INSUFFICIENT_ROLE | BrainBlockingRule['reason'];
+type RoleBlockingReason =
+  | typeof MEMBERSHIP_REQUIRED
+  | typeof INSUFFICIENT_ROLE
+  | BrainBlockingRule['reason'];
 
 function readOnlyReasons(workspaceReadOnly: boolean, gate: BrainGate): RoleBlockingReason[] {
   return everyActionRules(gate)
@@ -163,14 +179,20 @@ function readOnlyReasons(workspaceReadOnly: boolean, gate: BrainGate): RoleBlock
 }
 
 function roleBlockingReasons(
-  role: BrainRole,
+  { role, standing, capabilities }: BrainAuthority,
   workspaceReadOnly: boolean,
   gate: BrainGate,
 ): RoleBlockingReason[] {
   const readOnly = readOnlyReasons(workspaceReadOnly, gate);
-  return brainRoleGrants(role, checkedBrainPermissionAction(gate.name))
-    ? readOnly
-    : [INSUFFICIENT_ROLE, ...readOnly];
+  if (standing === 'guest' && requiresWorkspaceMember(checkedBrainPermission(gate.permission)))
+    return [MEMBERSHIP_REQUIRED, ...readOnly];
+  const action = checkedBrainPermissionAction(gate.name);
+  const granted =
+    capabilities === undefined
+      ? brainRoleGrants(role, action, standing)
+      : grantsBrainPermission(capabilities, checkedBrainPermission(gate.permission));
+  if (granted || (readOnly.length && brainRoleGrants(role, action, standing))) return readOnly;
+  return [INSUFFICIENT_ROLE, ...readOnly];
 }
 
 function gateReasons(inputs: BrainActionInputs, gate: BrainGate): BlockingReasons {
@@ -178,11 +200,12 @@ function gateReasons(inputs: BrainActionInputs, gate: BrainGate): BlockingReason
   if (inputs.kind === 'reopening') return [BRAIN_REOPENING];
   if (inputs.kind === 'creation_failed') return [BRAIN_CREATION_FAILED];
   if (inputs.kind === 'state_only') return readOnlyReasons(inputs.workspaceReadOnly, gate);
+  if (gate === BRAIN_ACTION_REGISTRY.leave && inputs.leaveBlockedBy) return [inputs.leaveBlockedBy];
   const limited =
     inputs.limits === undefined
       ? []
       : blockingStorageRules(inputs.limits, gate).map(({ reason }) => reason);
-  return [...roleBlockingReasons(inputs.role, inputs.workspaceReadOnly, gate), ...new Set(limited)];
+  return [...roleBlockingReasons(inputs, inputs.workspaceReadOnly, gate), ...new Set(limited)];
 }
 
 export function brainActionReasons(
@@ -229,7 +252,7 @@ export const AccountSettingCapabilitiesSchema = capabilityObjectSchema({
 });
 
 export type BrainSettingAccess =
-  | { readonly kind: 'role'; readonly role: BrainRole; readonly workspaceReadOnly: boolean }
+  | (BrainAuthority & { readonly kind: 'role'; readonly workspaceReadOnly: boolean })
   | { readonly kind: 'local'; readonly gitHeld: boolean }
   | { readonly kind: 'admitted' };
 
@@ -238,7 +261,7 @@ export function brainSettingCapabilities(
 ) {
   const blocked = new Set<ReasonOf<'brainSetting'> | KnownBrainCapabilityReason>();
   if (facts.kind === 'role') {
-    for (const reason of brainActionReasons(facts, [editBrain.name])) blocked.add(reason);
+    for (const reason of brainActionReasons(facts, [changeSettings.name])) blocked.add(reason);
   } else if (facts.kind === 'local' && facts.gitHeld) {
     blocked.add('git_operation_in_progress');
   }
@@ -255,7 +278,7 @@ function isReportedBrainPermission(
 
 function permissionGate(permission: BrainActionPermission): BrainGate | undefined {
   const action = brainPermissionAction(permission);
-  return isReportedBrainPermission(action) ? BRAIN_ACTION_REGISTRY[action] : undefined;
+  return isReportedBrainPermission(action) ? BRAIN_ACTION_GATES[action] : undefined;
 }
 
 export function brainPermissionReasons(
@@ -356,7 +379,7 @@ export type BrainActionStorageCheck =
   | { readonly storageLimit: 'write'; readonly anyOf: BrainActionChoice };
 
 export function brainActionDenial(
-  inputs: BrainRoleInputs,
+  inputs: BrainRoleInputs & CheckedAuthority,
   declared: BrainActionStorageCheck,
 ): BrainActionDenial | undefined {
   switch (declared.storageLimit) {
@@ -411,6 +434,9 @@ const DOCUMENT_SCHEMAS = capabilityObjectSchema({
   reasonsFor: (action) => [
     INSUFFICIENT_ROLE,
     DOCUMENT_SHARE_ONLY,
+    ...(requiresWorkspaceMember(documentActionBrainPermission(action))
+      ? [MEMBERSHIP_REQUIRED]
+      : []),
     ...everyActionRules(BRAIN_ACTION_REGISTRY[DOCUMENT_ACTION_RULES[action].brainAction]).map(
       ({ reason }) => reason,
     ),
@@ -423,7 +449,7 @@ export const DocumentCapabilitiesSchema = DOCUMENT_SCHEMAS;
 export type DocumentCapabilityList = z.output<typeof DocumentCapabilitiesSchema>;
 
 export type DocumentCapabilitySource =
-  | { readonly kind: 'brain_role'; readonly role: BrainRole }
+  | (BrainAuthority & { readonly kind: 'brain_role' })
   | { readonly kind: 'file_share' };
 
 export type DocumentCapabilityInputs = DocumentCapabilitySource & {
@@ -449,7 +475,7 @@ function documentGateReasons(
   gate: BrainGate,
 ): readonly KnownDocumentCapabilityReason[] {
   if (inputs.kind === 'brain_role')
-    return roleBlockingReasons(inputs.role, inputs.workspaceReadOnly, gate);
+    return roleBlockingReasons(inputs, inputs.workspaceReadOnly, gate);
   return [DOCUMENT_SHARE_ONLY, ...readOnlyReasons(inputs.workspaceReadOnly, gate)];
 }
 
@@ -475,7 +501,7 @@ export function documentActionPermission(action: DocumentCapabilityAction): Docu
 }
 
 export function documentActionDenial(
-  inputs: DocumentCapabilityInputs,
+  inputs: DocumentCapabilityInputs & CheckedAuthority,
   action: DocumentCapabilityAction,
 ): BrainActionDenial | undefined {
   return denialOf(
@@ -521,7 +547,7 @@ export function brainRefusalReasons(sentWith: string) {
     .array(z.string().min(1))
     .min(1)
     .meta({
-      description: `Why the action is not allowed, your access first, as \`BrainCapabilities\` and \`DocumentCapabilities\` explain. Sent with ${sentWith}.`,
+      description: `Why the action is not allowed, your access first, as \`BrainCapabilities\` and \`DocumentCapabilities\` explain. Only workspace members can perform actions marked \`workspace_membership_required\`. Sent with ${sentWith}.`,
     });
 }
 
@@ -944,7 +970,11 @@ export type BrainMemberCapabilityFacts = {
   readonly member: BrainAssignment;
 } & (
   | { readonly callerCapabilities: BrainCapabilities; readonly callerRole?: never }
-  | { readonly callerRole: BrainRole; readonly callerCapabilities?: never }
+  | {
+      readonly callerRole: BrainRole;
+      readonly callerStanding: BrainStanding;
+      readonly callerCapabilities?: never;
+    }
 );
 
 export interface BrainMemberCapabilityAnswer {
@@ -971,7 +1001,8 @@ export function brainMemberChangeDenial(
   const { member, roster } = facts;
   const decided = brainMemberChange(change);
   const permission = brainMemberChangePermission(member.role, decided);
-  const capabilities = facts.callerCapabilities ?? brainRoleCapabilities(facts.callerRole);
+  const capabilities =
+    facts.callerCapabilities ?? brainRoleCapabilities(facts.callerRole, facts.callerStanding);
   if (!grantsBrainPermission(capabilities, permission))
     return { reason: INSUFFICIENT_ROLE, permission };
   const others = roster.filter((entry) => entry.userId !== member.userId);

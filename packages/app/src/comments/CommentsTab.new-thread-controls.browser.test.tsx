@@ -57,7 +57,12 @@ vi.mock('@/lib/data/resource', async (importOriginal) => ({
       ? {
           isPending: false,
           error: null,
-          data: brainCapabilities({ kind: 'role', role: 'editor', workspaceReadOnly: false }),
+          data: brainCapabilities({
+            kind: 'role',
+            standing: 'member',
+            role: 'editor',
+            workspaceReadOnly: false,
+          }),
           fetchStatus: 'idle',
         }
       : { isPending: true, error: null, data: undefined, fetchStatus: 'idle' },

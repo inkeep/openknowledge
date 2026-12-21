@@ -26,6 +26,9 @@ const viewer: BrainCapabilities = {
   canComment: true,
   canShare: false,
   canRename: false,
+  canPurgeTrash: false,
+  canChangeSettings: false,
+  canManageExistingAccess: false,
   canManageOwners: false,
   canDelete: false,
 };
@@ -37,6 +40,9 @@ test('project roles and action permissions are separate closed vocabularies', ()
     | 'can_edit'
     | 'can_comment'
     | 'can_share'
+    | 'can_purge_trash'
+    | 'can_update_settings'
+    | 'can_manage_existing_access'
     | 'can_rename'
     | 'can_manage_owners'
     | 'can_delete'
@@ -45,12 +51,15 @@ test('project roles and action permissions are separate closed vocabularies', ()
     'can_comment',
     'can_delete',
     'can_edit',
+    'can_manage_existing_access',
     'can_manage_owners',
+    'can_purge_trash',
     'can_rename',
     'can_share',
+    'can_update_settings',
     'can_view',
   ]);
-  expect(new Set(Object.values(brainCapabilityPermissions)).size).toBe(7);
+  expect(new Set(Object.values(brainCapabilityPermissions)).size).toBe(10);
   for (const role of ['owner', 'editor', 'viewer']) {
     expect(BrainRoleSchema.parse(role)).toBe(role);
     expect(BrainPermissionSchema.safeParse(role).success).toBe(false);
@@ -104,13 +113,14 @@ test('capabilities are booleans without coercion, a missing one is not granted a
 test('an allowed decision requires role, capabilities and the applied numeric revision', () => {
   const decision = {
     allowed: true,
+    standing: 'member',
     scope: 'project',
     authorizationRevision: '7',
     role: 'viewer',
     capabilities: viewer,
   } satisfies BrainAuthorizationDecision;
   expect(BrainAuthorizationDecisionSchema.parse(decision)).toEqual(decision);
-  for (const key of ['scope', 'role', 'capabilities', 'authorizationRevision']) {
+  for (const key of ['scope', 'standing', 'role', 'capabilities', 'authorizationRevision']) {
     expect(
       BrainAuthorizationDecisionSchema.safeParse({ ...decision, [key]: undefined }).success,
     ).toBe(false);
@@ -166,6 +176,7 @@ test('authorization schemas can become JSON Schema without a parallel wire defin
 test('allowed decisions require view authority without prescribing a role bundle', () => {
   const decision = {
     allowed: true,
+    standing: 'member',
     scope: 'project',
     authorizationRevision: '1',
     role: 'owner',
@@ -213,7 +224,13 @@ test('every decision requires explicit project scope', () => {
   for (const decision of [
     { allowed: false },
     { allowed: false, mode: 'membership', authorizationRevision: '7' },
-    { allowed: true, role: 'viewer', authorizationRevision: '7', capabilities: viewer },
+    {
+      allowed: true,
+      standing: 'member',
+      role: 'viewer',
+      authorizationRevision: '7',
+      capabilities: viewer,
+    },
   ]) {
     const scoped = { ...decision, scope: 'project' };
     expect(BrainAuthorizationDecisionSchema.parse(scoped)).toEqual(scoped);
@@ -227,6 +244,7 @@ test('every decision requires explicit project scope', () => {
 test('an allowed decision can say what limits it, and a refusal cannot', () => {
   const decision = {
     allowed: true,
+    standing: 'member',
     scope: 'project',
     authorizationRevision: '7',
     role: 'viewer',

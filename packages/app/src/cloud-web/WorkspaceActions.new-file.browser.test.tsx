@@ -34,7 +34,8 @@ const HOME_WORKSPACE: ShellWorkspace = {
 };
 
 function capabilitiesOf(role: BrainRole, workspaceReadOnly = false) {
-  return brainCapabilities({ kind: 'role', role, workspaceReadOnly }).capabilities;
+  return brainCapabilities({ kind: 'role', standing: 'member', role, workspaceReadOnly })
+    .capabilities;
 }
 
 const HANDBOOK_BRAIN: ShellBrain = {

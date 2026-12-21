@@ -53,7 +53,12 @@ export function readyCloudBrain(id: string, name: string) {
     description: '',
     audience: 'team',
     status: 'ready',
-    ...brainCapabilities({ kind: 'role', role: 'owner', workspaceReadOnly: false }),
+    ...brainCapabilities({
+      kind: 'role',
+      standing: 'member',
+      role: 'owner',
+      workspaceReadOnly: false,
+    }),
     origin: null,
     url: null,
     collabUrl: null,

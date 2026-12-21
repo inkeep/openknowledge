@@ -39,6 +39,7 @@ export {
 } from './public-api/authz-permissions.generated.ts';
 export {
   BRAIN_ACTION_REGISTRY,
+  changeSettings,
   commentOnBrain,
   createDocuments,
   deleteBrain,
@@ -46,6 +47,7 @@ export {
   importIntoBrain,
   manageBrainOwners,
   manageExistingAccess,
+  purgeTrash,
   renameBrain,
   shareBrain,
   uploadFiles,
@@ -99,6 +101,8 @@ export {
   BrainRevisionSchema,
   type BrainRole,
   BrainRoleSchema,
+  type BrainStanding,
+  BrainStandingSchema,
   brainCapabilityPermissions,
   checkedBrainPermission,
   isBrainMembershipDecision,

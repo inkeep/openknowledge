@@ -89,7 +89,12 @@ function showOnDesktop(brainId: string): LocalEndpointStandIn {
     display_email: '',
     source: 'authenticated',
     createdAt: '2026-10-01T00:00:00.000Z',
-    ...brainCapabilities({ kind: 'role', role: 'editor', workspaceReadOnly: false }),
+    ...brainCapabilities({
+      kind: 'role',
+      standing: 'member',
+      role: 'editor',
+      workspaceReadOnly: false,
+    }),
   });
   return endpoint;
 }

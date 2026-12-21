@@ -348,7 +348,12 @@ describe('page creation through brain authorization', () => {
       display_email: '',
       source: 'synthesized',
       createdAt: '2026-09-21T00:00:00.000Z',
-      ...brainCapabilities({ kind: 'role', role: 'editor', workspaceReadOnly: false }),
+      ...brainCapabilities({
+        kind: 'role',
+        standing: 'member',
+        role: 'editor',
+        workspaceReadOnly: false,
+      }),
     });
     const onBrainUnauthorized = vi.fn();
     const onBrainAuthorized = vi.fn();

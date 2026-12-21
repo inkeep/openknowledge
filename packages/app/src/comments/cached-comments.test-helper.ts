@@ -99,7 +99,12 @@ export function openCloudPlace(place: CloudPlace): void {
     display_email: '',
     source: 'authenticated',
     createdAt: '2026-11-17T00:00:00.000Z',
-    ...brainCapabilities({ kind: 'role', role: 'editor', workspaceReadOnly: false }),
+    ...brainCapabilities({
+      kind: 'role',
+      standing: 'member',
+      role: 'editor',
+      workspaceReadOnly: false,
+    }),
   });
   endPageAccountChange();
   resetPageAccountForTests();

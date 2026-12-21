@@ -48,15 +48,24 @@ const BRAIN_STILL_SETTING_UP = 'retry when ready.';
 
 const BRAIN_STILL_REOPENING = 'wait.';
 
-const BRAIN_CREATION_FAILED = 'create it again with a new `idempotencyKey`.';
+const BRAIN_CREATION_FAILED = 'use new `idempotencyKey`.';
 
 const lasting = { details: [], retryable: false } as const satisfies RefusalFacts;
 const retryable = { details: [], retryable: true } as const satisfies RefusalFacts;
 
 export const REASONS = {
+  workspace_membership_required: {
+    carriedBy: {
+      brain: 'members only.',
+      document: 'only workspace members can do this.',
+      brainSetting: 'workspace members only.',
+      brainRefusal: 'only workspace members can do this.',
+    },
+    refusal: lasting,
+  },
   insufficient_role: {
     carriedBy: {
-      brain: BRAIN_ROLE_LACKS_IT,
+      brain: 'ask an Owner.',
       brainSetting: BRAIN_ROLE_LACKS_IT,
       document: BRAIN_ROLE_LACKS_IT,
       brainRefusal: BRAIN_ROLE_LACKS_IT,
@@ -101,7 +110,7 @@ export const REASONS = {
   },
   workspace_read_only: {
     carriedBy: {
-      brain: WORKSPACE_READ_ONLY_UNTIL_SUBSCRIBED,
+      brain: 'subscription required.',
       brainSetting: WORKSPACE_READ_ONLY_UNTIL_SUBSCRIBED,
       document: WORKSPACE_READ_ONLY_UNTIL_SUBSCRIBED,
       brainRefusal: WORKSPACE_READ_ONLY_UNTIL_SUBSCRIBED,
@@ -111,7 +120,7 @@ export const REASONS = {
   },
   storage_limit_reached: {
     carriedBy: {
-      brain: 'delete content or upgrade.',
+      brain: 'free space.',
       storageRefusal: 'over a plan limit; delete content or upgrade.',
     },
   },
@@ -127,7 +136,7 @@ export const REASONS = {
     },
   },
   brain_setting_up: {
-    carriedBy: { brain: BRAIN_STILL_SETTING_UP, brainRefusal: BRAIN_STILL_SETTING_UP },
+    carriedBy: { brain: 'retry later.', brainRefusal: BRAIN_STILL_SETTING_UP },
     refusal: retryable,
   },
   brain_reopening: {
@@ -138,6 +147,7 @@ export const REASONS = {
   },
   last_owner: {
     carriedBy: {
+      brain: 'appoint another Owner.',
       workspaceMember: 'make someone else an Owner first.',
       brainMember: 'make someone else an Owner first.',
     },
@@ -145,6 +155,7 @@ export const REASONS = {
   },
   no_named_role: {
     carriedBy: {
+      brain: 'inherited access.',
       brainMember: 'inherited workspace access, not a brain role to change or remove.',
     },
   },

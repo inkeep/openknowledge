@@ -78,7 +78,12 @@ const BRAIN = {
 };
 const SETTING_UP_RIGHTS = { role: null, ...brainCapabilities({ kind: 'setting_up' }) };
 const OWNER_RIGHTS = {
-  ...brainCapabilities({ kind: 'role', role: 'owner', workspaceReadOnly: false }),
+  ...brainCapabilities({
+    kind: 'role',
+    standing: 'member',
+    role: 'owner',
+    workspaceReadOnly: false,
+  }),
 };
 
 let brain: 'pending' | 'ready' | 'gone';

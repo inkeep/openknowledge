@@ -17,6 +17,12 @@ const capacity = CapacityNoticeSchema.optional().meta({
 const file = AffectedFileSchema.optional();
 
 export const BRAIN_CAUSES = {
+  PUBLISHED_SOURCE_RESTRICTED: defineCause('PUBLISHED_SOURCE_RESTRICTED', {
+    status: 403,
+    retryable: false,
+    summary: 'Only workspace members can delete a document that is published or being published.',
+    legacyReason: null,
+  }),
   BRAIN_ACTION_SUPERSEDED: defineCause('BRAIN_ACTION_SUPERSEDED', {
     status: 403,
     retryable: false,
@@ -31,6 +37,14 @@ export const BRAIN_CAUSES = {
     summary: 'Current brain access could not be confirmed.',
     data: { permission: RequiredBrainPermissionSchema, ...STRANDED_ASSET_FIELDS },
     legacyReason: 'stale',
+  }),
+  WORKSPACE_MEMBERSHIP_REQUIRED: defineCause('WORKSPACE_MEMBERSHIP_REQUIRED', {
+    status: 403,
+    retryable: false,
+    capability: true,
+    summary: 'Only workspace members can do this.',
+    data: { permission: RequiredBrainPermissionSchema, ...STRANDED_ASSET_FIELDS },
+    legacyReason: 'permission',
   }),
   DOCUMENT_SHARE_ONLY: defineCause('DOCUMENT_SHARE_ONLY', {
     status: 403,
@@ -459,6 +473,7 @@ export const BRAIN_CAUSES = {
 
 export const BRAIN_ACCESS_CAUSE_CODES = [
   'INSUFFICIENT_ROLE',
+  'WORKSPACE_MEMBERSHIP_REQUIRED',
   'WORKSPACE_READ_ONLY',
   'DOCUMENT_SHARE_ONLY',
   'BRAIN_SETTING_UP',

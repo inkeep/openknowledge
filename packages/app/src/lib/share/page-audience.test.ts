@@ -179,7 +179,7 @@ describe('General access', () => {
 
 describe('what everyone in the workspace can do on a Team brain', () => {
   const capabilitiesFor = (role: BrainRole, workspaceReadOnly: boolean) =>
-    brainCapabilities({ kind: 'role', role, workspaceReadOnly }).capabilities;
+    brainCapabilities({ kind: 'role', standing: 'member', role, workspaceReadOnly }).capabilities;
   const unknownEditReason = {
     ...capabilitiesFor('owner', false),
     edit: { allowed: false, reasons: ['plan_paused'] },

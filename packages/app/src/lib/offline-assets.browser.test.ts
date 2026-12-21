@@ -53,7 +53,12 @@ function showCloudBrain(accountId: string, brainId = CLOUD_BRAIN, server = SERVE
     display_email: '',
     source: 'authenticated',
     createdAt: '2026-11-16T00:00:00.000Z',
-    ...brainCapabilities({ kind: 'role', role: 'editor', workspaceReadOnly: false }),
+    ...brainCapabilities({
+      kind: 'role',
+      standing: 'member',
+      role: 'editor',
+      workspaceReadOnly: false,
+    }),
   });
 }
 

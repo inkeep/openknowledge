@@ -1,4 +1,5 @@
-import { BRAIN_ROLES } from '../../brain-permissions.ts';
+import type { AUTHZ_PERMISSION_ROLES } from '../../authz-permissions.generated.ts';
+import { BRAIN_ROLES, requiresWorkspaceMember } from '../../brain-permissions.ts';
 import { BRAIN_PUBLIC_API_FAMILY_SEGMENTS } from '../../brain-route-families.ts';
 import {
   type BrainCapabilityAction,
@@ -11,7 +12,11 @@ import {
   type KnownBrainCapabilityReason,
 } from '../../capabilities.ts';
 import type { DocumentPermission } from '../../document-permissions.ts';
-import { declaredBrainAction, type PublicApiPermission } from '../../permission.ts';
+import {
+  declaredBrainAction,
+  declaredBrainPermission,
+  type PublicApiPermission,
+} from '../../permission.ts';
 import { BRAIN_ACCESS_CAUSE_CODES } from './brain.ts';
 import { causes } from './index.ts';
 
@@ -66,14 +71,31 @@ type StorageCauses<Permission> = Permission extends { readonly requires: infer R
     : Partial<AccessCauses<'STORAGE_LIMIT_REACHED'>>
   : Record<never, never>;
 
-export type BrainAccessCauses<Permission> = Permission extends ViewsBrain
-  ? LeaseCauses
-  : LeaseCauses & ReadOnlyCauses<Permission> & StorageCauses<Permission>;
+type Roles = typeof AUTHZ_PERMISSION_ROLES.brain;
+type MemberRelation = {
+  [Key in keyof Roles]: Roles[Key]['guest'] extends readonly [] ? Key : never;
+}[keyof Roles];
 
-export type ControlPlaneBrainCauses<Permission, Effect> = Permission extends ViewsBrain
-  ? Record<never, never>
-  : AccessCauses<'INSUFFICIENT_ROLE'> &
-      (Effect extends 'read' ? Record<never, never> : ReadOnlyCauses<Permission>);
+type MembershipCauses<P> = P extends {
+  readonly requires:
+    | { readonly workspace: { readonly relation: 'can_discover' } }
+    | { readonly brain: { readonly relation: MemberRelation } }
+    | { readonly action: 'share' | 'purgeTrash' | 'changeSettings' }
+    | { readonly kind: 'brain-transfer' | 'member-action' };
+}
+  ? Partial<AccessCauses<'WORKSPACE_MEMBERSHIP_REQUIRED'>>
+  : Record<never, never>;
+
+export type BrainAccessCauses<Permission> = MembershipCauses<Permission> &
+  (Permission extends ViewsBrain
+    ? LeaseCauses
+    : LeaseCauses & ReadOnlyCauses<Permission> & StorageCauses<Permission>);
+
+export type ControlPlaneBrainCauses<Permission, Effect> = MembershipCauses<Permission> &
+  (Permission extends ViewsBrain
+    ? Record<never, never>
+    : AccessCauses<'INSUFFICIENT_ROLE'> &
+        (Effect extends 'read' ? Record<never, never> : ReadOnlyCauses<Permission>));
 
 type BrainServerSegment =
   (typeof BRAIN_PUBLIC_API_FAMILY_SEGMENTS)[keyof typeof BRAIN_PUBLIC_API_FAMILY_SEGMENTS];
@@ -110,7 +132,8 @@ type DocumentAccessCauses<Permission> = Permission extends {
 const UNDER_EVERY_RULE = { kind: 'state_only', workspaceReadOnly: true } as const;
 
 const EVERY_DOCUMENT_ACCESS_SOURCE: readonly DocumentCapabilitySource[] = [
-  ...BRAIN_ROLES.map((role) => ({ kind: 'brain_role', role }) as const),
+  ...BRAIN_ROLES.map((role) => ({ kind: 'brain_role', standing: 'member', role }) as const),
+  { kind: 'brain_role', standing: 'guest', role: 'editor' },
   { kind: 'file_share' },
 ];
 
@@ -124,6 +147,16 @@ function limitedActions(actions: readonly BrainCapabilityAction[]): KnownBrainCa
   return actions.some((action) => brainActionLimits(action).length > 0)
     ? ['storage_limit_reached']
     : [];
+}
+
+function membershipCauses(permission: PublicApiPermission): BrainAccessCauseCode[] {
+  if (
+    permission.requires?.kind === 'brain-relation' &&
+    permission.requires.workspace.relation === 'can_discover'
+  )
+    return ['WORKSPACE_MEMBERSHIP_REQUIRED'];
+  const relation = declaredBrainPermission(permission);
+  return relation && requiresWorkspaceMember(relation) ? ['WORKSPACE_MEMBERSHIP_REQUIRED'] : [];
 }
 
 function ruleReasons(permission: PublicApiPermission): readonly KnownBrainCapabilityReason[] {
@@ -143,6 +176,7 @@ export function brainAccessCauses<const Permission extends PublicApiPermission>(
 ): BrainAccessCauses<Permission> {
   const derived: Partial<typeof BRAIN_ACCESS_CAUSES> = causes(
     ...LEASE_CAUSE_CODES,
+    ...membershipCauses(permission),
     ...ruleReasons(permission).map(causeOf),
   );
   return derived as BrainAccessCauses<Permission>;
@@ -155,6 +189,7 @@ export function controlPlaneBrainCauses<
   const requires = permission.requires;
   const views = requires?.kind === 'brain-relation' && requires.brain.relation === 'can_view';
   const derived: Partial<typeof BRAIN_ACCESS_CAUSES> = causes(
+    ...membershipCauses(permission),
     ...(views ? [] : (['INSUFFICIENT_ROLE'] as const)),
     ...(effect === 'read' ? [] : ruleReasons(permission).map(causeOf)),
   );
@@ -174,10 +209,11 @@ export function documentAccessCauses<const Permission extends PublicApiPermissio
   permission: Permission,
 ): DocumentAccessCauses<Permission> {
   const relation = documentRelation(permission);
-  return causes(
+  const derived: Partial<typeof BRAIN_ACCESS_CAUSES> = causes(
     ...DOCUMENT_LEASE_CAUSE_CODES,
     ...EVERY_DOCUMENT_ACCESS_SOURCE.flatMap((source) =>
       documentPermissionReasons({ ...source, workspaceReadOnly: true }, relation),
     ).map(causeOf),
-  ) as DocumentAccessCauses<Permission>;
+  );
+  return derived as DocumentAccessCauses<Permission>;
 }

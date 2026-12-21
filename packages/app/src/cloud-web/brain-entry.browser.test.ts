@@ -83,11 +83,21 @@ const brainFields = {
 };
 const editorBrain = {
   ...brainFields,
-  ...brainCapabilities({ kind: 'role', role: 'editor', workspaceReadOnly: false }),
+  ...brainCapabilities({
+    kind: 'role',
+    standing: 'member',
+    role: 'editor',
+    workspaceReadOnly: false,
+  }),
 };
 const viewerBrain = {
   ...brainFields,
-  ...brainCapabilities({ kind: 'role', role: 'viewer', workspaceReadOnly: false }),
+  ...brainCapabilities({
+    kind: 'role',
+    standing: 'member',
+    role: 'viewer',
+    workspaceReadOnly: false,
+  }),
 };
 const file = {
   kind: 'document',

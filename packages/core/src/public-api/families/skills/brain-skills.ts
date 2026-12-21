@@ -563,6 +563,7 @@ export const deleteSkill = procedure(
     ...causes(
       'PATH_ESCAPE',
       'CONCURRENT_OPERATION',
+      'PUBLISHED_SOURCE_RESTRICTED',
       'STORAGE_ERROR',
       'OUTSIDE_BRAIN',
       'BRAIN_BUSY',
@@ -757,6 +758,7 @@ export const resolveSkillFork = procedure(
       'PATH_ESCAPE',
       'DOCUMENT_ALREADY_EXISTS',
       'CONCURRENT_OPERATION',
+      'PUBLISHED_SOURCE_RESTRICTED',
       'STORAGE_ERROR',
       'OUTSIDE_BRAIN',
       'BRAIN_BUSY',

@@ -1,6 +1,6 @@
 import type * as z from 'zod';
 import type { LocalEndpointState } from '../local-api/endpoint.ts';
-import type { BrainActionPermission } from './brain-permissions.ts';
+import { type BrainActionPermission, requiresWorkspaceMember } from './brain-permissions.ts';
 import {
   assertOneBrainActionGate,
   BRAIN_MEMBER_REFUSAL_STATUSES,
@@ -32,15 +32,15 @@ import {
 } from './workspace-capabilities.ts';
 import type { EntitlementLimitName } from './workspace-entitlement-state.ts';
 
-type WorkspaceRelationRef<R extends WorkspacePermission = WorkspacePermission> = {
+type WorkspaceRelationRef<R extends WorkspacePermission | 'participant' = WorkspacePermission> = {
   readonly object: 'workspace';
   readonly relation: R;
 };
 
 type BrainMembership = {
   readonly kind: 'brain-membership';
-  readonly workspace: WorkspaceRelationRef<'can_discover'>;
-  readonly brain: { readonly object: 'brain'; readonly relation: 'member' };
+  readonly workspace: WorkspaceRelationRef<'participant'>;
+  readonly brain: { readonly object: 'brain'; readonly relation: 'can_view' };
 };
 
 type FileInvitationMutation = {
@@ -118,7 +118,7 @@ export function selectableRequirements(
 type BrainActionRequirement = {
   readonly kind: 'action';
   readonly resource: 'brain';
-  readonly workspace: WorkspaceRelationRef<'can_discover'>;
+  readonly workspace: WorkspaceRelationRef<'can_discover' | 'participant'>;
   readonly permission: { readonly object: 'brain'; readonly relation: BrainActionPermission };
 } & (
   | (Extract<BrainActionStorageCheck, { storageLimit: 'guard' }> & { readonly replay?: never })
@@ -190,7 +190,7 @@ type WorkspaceBrainList = {
 
 type BrainRelation = {
   readonly kind: 'brain-relation';
-  readonly workspace: WorkspaceRelationRef<'can_discover'>;
+  readonly workspace: WorkspaceRelationRef<'can_discover' | 'participant'>;
   readonly brain: { readonly object: 'brain'; readonly relation: BrainActionPermission };
 };
 
@@ -316,8 +316,8 @@ export type PublicApiPermission =
 
 export const brainMembership = {
   kind: 'brain-membership',
-  workspace: { object: 'workspace', relation: 'can_discover' },
-  brain: { object: 'brain', relation: 'member' },
+  workspace: { object: 'workspace', relation: 'participant' },
+  brain: { object: 'brain', relation: 'can_view' },
 } as const satisfies PublicApiPermissionRequirement;
 
 export const brainGrantOrPendingCreatorPermission = {
@@ -335,7 +335,7 @@ export const brainGrantOrPendingCreatorPermission = {
       whileStatus: 'reopening',
     },
   },
-  text: 'Requires `can_discover` on the workspace and access to the brain. Without brain access, even workspace Owners and Admins receive `404`. Only the creator can read a `pending` brain. During `reopening`, only the returning account has access.',
+  text: 'Requires `participant` on the workspace and `can_view` on the brain. Without brain access, even workspace Owners and Admins receive `404`. Only the creator can read a `pending` brain. During `reopening`, only the returning account has access.',
 } as const satisfies PublicApiPermission;
 
 export const brainGetPermission = {
@@ -364,12 +364,22 @@ export function renderPermissionDescription(
   return `${description}\n\n${PERMISSIONS_HEADING}\n\n${text}${scope === undefined ? '' : `\n\n${scope}`}`;
 }
 
+function brainWorkspaceRelation(permission: BrainActionPermission) {
+  return requiresWorkspaceMember(permission) ? 'can_discover' : 'participant';
+}
+
+export const workspaceMemberBrainView = {
+  kind: 'brain-relation',
+  workspace: { object: 'workspace', relation: 'can_discover' },
+  brain: { object: 'brain', relation: 'can_view' },
+} as const satisfies BrainRelation;
+
 export function brainRelationAction<const Relation extends BrainActionPermission>(
   permission: Relation,
 ) {
   return {
     kind: 'brain-relation',
-    workspace: { object: 'workspace', relation: 'can_discover' },
+    workspace: { object: 'workspace', relation: brainWorkspaceRelation(permission) },
     brain: { object: 'brain', relation: permission },
   } as const;
 }
@@ -737,7 +747,7 @@ function readOnlyRefusalText(kept: boolean): string {
 const STORAGE_REFUSAL_DATA = `\`507\` (\`${STORAGE_LIMIT_REACHED.toUpperCase()}\`)`;
 
 function brainActionHead(actions: BrainActionChoice, relation: BrainActionPermission): string {
-  return `Requires \`${relation}\` on the brain and \`can_discover\` on its workspace (${actions.length === 1 ? 'capability' : 'capabilities'} ${listed(actions)}).`;
+  return `Requires \`${relation}\` on the brain and \`${brainWorkspaceRelation(relation)}\` on its workspace (${actions.length === 1 ? 'capability' : 'capabilities'} ${listed(actions)}).`;
 }
 
 export function brainAction<const Action extends BrainCapabilityAction>(
@@ -755,7 +765,7 @@ export function brainAction<const Action extends BrainCapabilityAction>(
       resource: 'brain',
       storageLimit: 'guard',
       action,
-      workspace: { object: 'workspace', relation: 'can_discover' },
+      workspace: { object: 'workspace', relation: brainWorkspaceRelation(relation) },
       permission: { object: 'brain', relation },
     },
     text: `${brainActionHead([action], relation)}${readOnlyRefusalText(brainActionKeptWhileWorkspaceReadOnly(action))}${storage} ${text}`,
@@ -801,7 +811,7 @@ export function brainActionsLimitedByWrite<
       resource: 'brain',
       storageLimit: 'write',
       anyOf,
-      workspace: { object: 'workspace', relation: 'can_discover' },
+      workspace: { object: 'workspace', relation: brainWorkspaceRelation(relation) },
       permission: { object: 'brain', relation },
       ...(options.replayAdmittedBecause === undefined
         ? {}

@@ -62,7 +62,7 @@ export const DocumentVersionParamSchema = z.string().regex(URL_PATH_SAFE_VERSION
 });
 
 export const memberReadPermission =
-  'Cloud requests require active workspace membership and access to the brain. Local requests need no credentials.';
+  'Cloud requests require `participant` on the workspace and `can_view` on the brain. Local requests need no credentials.';
 
 export const brainReadPermission = {
   requires: brainRelationAction('can_view'),

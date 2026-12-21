@@ -54,6 +54,6 @@ export function directBrainMembers(
     etag: '"role-1"',
     createdAt: null,
     updatedAt: null,
-    ...brainMemberCapabilities({ callerRole, roster, member }),
+    ...brainMemberCapabilities({ callerStanding: 'member', callerRole, roster, member }),
   }));
 }

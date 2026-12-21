@@ -24,6 +24,20 @@ export const shareBrain = brain.action({
   description: 'share the brain with active workspace members',
 });
 
+export const purgeTrash = brain.action({
+  permission: AUTHZ.brain.purgeTrash,
+  blockedWhen: [BRAIN_RULE.isWorkspaceUnpaid],
+  limitedBy: [],
+  description: 'permanently delete items from Trash',
+});
+
+export const changeSettings = brain.action({
+  permission: AUTHZ.brain.changeSettings,
+  blockedWhen: [BRAIN_RULE.isWorkspaceUnpaid],
+  limitedBy: [],
+  description: 'change shared brain settings',
+});
+
 export const manageBrainOwners = brain.action({
   permission: AUTHZ.brain.manageOwners,
   blockedWhen: [],
@@ -82,13 +96,15 @@ export const UNREPORTED_BRAIN_PERMISSIONS = {
   view: 'Opening the brain at all; a reply about it already says so.',
 } as const;
 
-export const BRAIN_ACTION_REGISTRY = defineBrainActions(
+const permissions = defineBrainActions(
   UNREPORTED_BRAIN_PERMISSIONS,
   [manageExistingAccess, importIntoBrain],
   [
     editBrain,
     commentOnBrain,
     shareBrain,
+    purgeTrash,
+    changeSettings,
     manageBrainOwners,
     deleteBrain,
     renameBrain,
@@ -96,3 +112,13 @@ export const BRAIN_ACTION_REGISTRY = defineBrainActions(
     uploadFiles,
   ],
 );
+
+export const BRAIN_ACTION_REGISTRY = {
+  ...permissions,
+  leave: brain.action({
+    permission: AUTHZ.brain.view,
+    blockedWhen: [],
+    limitedBy: [],
+    description: 'leave the brain by removing your direct role',
+  }),
+} as const;

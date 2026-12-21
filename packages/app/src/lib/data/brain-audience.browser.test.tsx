@@ -93,7 +93,12 @@ beforeEach(() => {
     display_email: 'sarah@example.test',
     source: 'authenticated',
     createdAt: '2026-01-01T00:00:00.000Z',
-    ...brainCapabilities({ kind: 'role', role: 'editor', workspaceReadOnly: false }),
+    ...brainCapabilities({
+      kind: 'role',
+      standing: 'member',
+      role: 'editor',
+      workspaceReadOnly: false,
+    }),
   });
   window.history.pushState(null, '', `${BRAIN_PATH}/launch-plan`);
 });

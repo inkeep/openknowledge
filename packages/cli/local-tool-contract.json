@@ -16039,6 +16039,25 @@
                   "capabilities": {
                     "additionalProperties": true,
                     "properties": {
+                      "changeSettings": {
+                        "properties": {
+                          "allowed": {
+                            "type": "boolean"
+                          },
+                          "reasons": {
+                            "items": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "type": "array"
+                          }
+                        },
+                        "required": [
+                          "allowed",
+                          "reasons"
+                        ],
+                        "type": "object"
+                      },
                       "comment": {
                         "properties": {
                           "allowed": {
@@ -16115,7 +16134,45 @@
                         ],
                         "type": "object"
                       },
+                      "leave": {
+                        "properties": {
+                          "allowed": {
+                            "type": "boolean"
+                          },
+                          "reasons": {
+                            "items": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "type": "array"
+                          }
+                        },
+                        "required": [
+                          "allowed",
+                          "reasons"
+                        ],
+                        "type": "object"
+                      },
                       "manageOwners": {
+                        "properties": {
+                          "allowed": {
+                            "type": "boolean"
+                          },
+                          "reasons": {
+                            "items": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "type": "array"
+                          }
+                        },
+                        "required": [
+                          "allowed",
+                          "reasons"
+                        ],
+                        "type": "object"
+                      },
+                      "purgeTrash": {
                         "properties": {
                           "allowed": {
                             "type": "boolean"
@@ -16196,11 +16253,14 @@
                       "edit",
                       "comment",
                       "share",
+                      "purgeTrash",
+                      "changeSettings",
                       "manageOwners",
                       "delete",
                       "rename",
                       "createDocuments",
-                      "upload"
+                      "upload",
+                      "leave"
                     ],
                     "type": "object"
                   },
@@ -16713,6 +16773,25 @@
               "capabilities": {
                 "additionalProperties": true,
                 "properties": {
+                  "changeSettings": {
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean"
+                      },
+                      "reasons": {
+                        "items": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "type": "array"
+                      }
+                    },
+                    "required": [
+                      "allowed",
+                      "reasons"
+                    ],
+                    "type": "object"
+                  },
                   "comment": {
                     "properties": {
                       "allowed": {
@@ -16789,7 +16868,45 @@
                     ],
                     "type": "object"
                   },
+                  "leave": {
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean"
+                      },
+                      "reasons": {
+                        "items": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "type": "array"
+                      }
+                    },
+                    "required": [
+                      "allowed",
+                      "reasons"
+                    ],
+                    "type": "object"
+                  },
                   "manageOwners": {
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean"
+                      },
+                      "reasons": {
+                        "items": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "type": "array"
+                      }
+                    },
+                    "required": [
+                      "allowed",
+                      "reasons"
+                    ],
+                    "type": "object"
+                  },
+                  "purgeTrash": {
                     "properties": {
                       "allowed": {
                         "type": "boolean"
@@ -16870,11 +16987,14 @@
                   "edit",
                   "comment",
                   "share",
+                  "purgeTrash",
+                  "changeSettings",
                   "manageOwners",
                   "delete",
                   "rename",
                   "createDocuments",
-                  "upload"
+                  "upload",
+                  "leave"
                 ],
                 "type": "object"
               },
@@ -17342,6 +17462,25 @@
                   "capabilities": {
                     "additionalProperties": true,
                     "properties": {
+                      "changeSettings": {
+                        "properties": {
+                          "allowed": {
+                            "type": "boolean"
+                          },
+                          "reasons": {
+                            "items": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "type": "array"
+                          }
+                        },
+                        "required": [
+                          "allowed",
+                          "reasons"
+                        ],
+                        "type": "object"
+                      },
                       "comment": {
                         "properties": {
                           "allowed": {
@@ -17418,7 +17557,45 @@
                         ],
                         "type": "object"
                       },
+                      "leave": {
+                        "properties": {
+                          "allowed": {
+                            "type": "boolean"
+                          },
+                          "reasons": {
+                            "items": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "type": "array"
+                          }
+                        },
+                        "required": [
+                          "allowed",
+                          "reasons"
+                        ],
+                        "type": "object"
+                      },
                       "manageOwners": {
+                        "properties": {
+                          "allowed": {
+                            "type": "boolean"
+                          },
+                          "reasons": {
+                            "items": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "type": "array"
+                          }
+                        },
+                        "required": [
+                          "allowed",
+                          "reasons"
+                        ],
+                        "type": "object"
+                      },
+                      "purgeTrash": {
                         "properties": {
                           "allowed": {
                             "type": "boolean"
@@ -17499,11 +17676,14 @@
                       "edit",
                       "comment",
                       "share",
+                      "purgeTrash",
+                      "changeSettings",
                       "manageOwners",
                       "delete",
                       "rename",
                       "createDocuments",
-                      "upload"
+                      "upload",
+                      "leave"
                     ],
                     "type": "object"
                   },
@@ -18016,6 +18196,25 @@
               "capabilities": {
                 "additionalProperties": true,
                 "properties": {
+                  "changeSettings": {
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean"
+                      },
+                      "reasons": {
+                        "items": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "type": "array"
+                      }
+                    },
+                    "required": [
+                      "allowed",
+                      "reasons"
+                    ],
+                    "type": "object"
+                  },
                   "comment": {
                     "properties": {
                       "allowed": {
@@ -18092,7 +18291,45 @@
                     ],
                     "type": "object"
                   },
+                  "leave": {
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean"
+                      },
+                      "reasons": {
+                        "items": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "type": "array"
+                      }
+                    },
+                    "required": [
+                      "allowed",
+                      "reasons"
+                    ],
+                    "type": "object"
+                  },
                   "manageOwners": {
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean"
+                      },
+                      "reasons": {
+                        "items": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "type": "array"
+                      }
+                    },
+                    "required": [
+                      "allowed",
+                      "reasons"
+                    ],
+                    "type": "object"
+                  },
+                  "purgeTrash": {
                     "properties": {
                       "allowed": {
                         "type": "boolean"
@@ -18173,11 +18410,14 @@
                   "edit",
                   "comment",
                   "share",
+                  "purgeTrash",
+                  "changeSettings",
                   "manageOwners",
                   "delete",
                   "rename",
                   "createDocuments",
-                  "upload"
+                  "upload",
+                  "leave"
                 ],
                 "type": "object"
               },
@@ -20255,6 +20495,25 @@
                 "capabilities": {
                   "additionalProperties": true,
                   "properties": {
+                    "changeSettings": {
+                      "properties": {
+                        "allowed": {
+                          "type": "boolean"
+                        },
+                        "reasons": {
+                          "items": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "type": "array"
+                        }
+                      },
+                      "required": [
+                        "allowed",
+                        "reasons"
+                      ],
+                      "type": "object"
+                    },
                     "comment": {
                       "properties": {
                         "allowed": {
@@ -20331,7 +20590,45 @@
                       ],
                       "type": "object"
                     },
+                    "leave": {
+                      "properties": {
+                        "allowed": {
+                          "type": "boolean"
+                        },
+                        "reasons": {
+                          "items": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "type": "array"
+                        }
+                      },
+                      "required": [
+                        "allowed",
+                        "reasons"
+                      ],
+                      "type": "object"
+                    },
                     "manageOwners": {
+                      "properties": {
+                        "allowed": {
+                          "type": "boolean"
+                        },
+                        "reasons": {
+                          "items": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "type": "array"
+                        }
+                      },
+                      "required": [
+                        "allowed",
+                        "reasons"
+                      ],
+                      "type": "object"
+                    },
+                    "purgeTrash": {
                       "properties": {
                         "allowed": {
                           "type": "boolean"
@@ -20412,11 +20709,14 @@
                     "edit",
                     "comment",
                     "share",
+                    "purgeTrash",
+                    "changeSettings",
                     "manageOwners",
                     "delete",
                     "rename",
                     "createDocuments",
-                    "upload"
+                    "upload",
+                    "leave"
                   ],
                   "type": "object"
                 },
@@ -20929,6 +21229,25 @@
             "capabilities": {
               "additionalProperties": true,
               "properties": {
+                "changeSettings": {
+                  "properties": {
+                    "allowed": {
+                      "type": "boolean"
+                    },
+                    "reasons": {
+                      "items": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "allowed",
+                    "reasons"
+                  ],
+                  "type": "object"
+                },
                 "comment": {
                   "properties": {
                     "allowed": {
@@ -21005,7 +21324,45 @@
                   ],
                   "type": "object"
                 },
+                "leave": {
+                  "properties": {
+                    "allowed": {
+                      "type": "boolean"
+                    },
+                    "reasons": {
+                      "items": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "allowed",
+                    "reasons"
+                  ],
+                  "type": "object"
+                },
                 "manageOwners": {
+                  "properties": {
+                    "allowed": {
+                      "type": "boolean"
+                    },
+                    "reasons": {
+                      "items": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "allowed",
+                    "reasons"
+                  ],
+                  "type": "object"
+                },
+                "purgeTrash": {
                   "properties": {
                     "allowed": {
                       "type": "boolean"
@@ -21086,11 +21443,14 @@
                 "edit",
                 "comment",
                 "share",
+                "purgeTrash",
+                "changeSettings",
                 "manageOwners",
                 "delete",
                 "rename",
                 "createDocuments",
-                "upload"
+                "upload",
+                "leave"
               ],
               "type": "object"
             },
@@ -21558,6 +21918,25 @@
                 "capabilities": {
                   "additionalProperties": true,
                   "properties": {
+                    "changeSettings": {
+                      "properties": {
+                        "allowed": {
+                          "type": "boolean"
+                        },
+                        "reasons": {
+                          "items": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "type": "array"
+                        }
+                      },
+                      "required": [
+                        "allowed",
+                        "reasons"
+                      ],
+                      "type": "object"
+                    },
                     "comment": {
                       "properties": {
                         "allowed": {
@@ -21634,7 +22013,45 @@
                       ],
                       "type": "object"
                     },
+                    "leave": {
+                      "properties": {
+                        "allowed": {
+                          "type": "boolean"
+                        },
+                        "reasons": {
+                          "items": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "type": "array"
+                        }
+                      },
+                      "required": [
+                        "allowed",
+                        "reasons"
+                      ],
+                      "type": "object"
+                    },
                     "manageOwners": {
+                      "properties": {
+                        "allowed": {
+                          "type": "boolean"
+                        },
+                        "reasons": {
+                          "items": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "type": "array"
+                        }
+                      },
+                      "required": [
+                        "allowed",
+                        "reasons"
+                      ],
+                      "type": "object"
+                    },
+                    "purgeTrash": {
                       "properties": {
                         "allowed": {
                           "type": "boolean"
@@ -21715,11 +22132,14 @@
                     "edit",
                     "comment",
                     "share",
+                    "purgeTrash",
+                    "changeSettings",
                     "manageOwners",
                     "delete",
                     "rename",
                     "createDocuments",
-                    "upload"
+                    "upload",
+                    "leave"
                   ],
                   "type": "object"
                 },
@@ -22232,6 +22652,25 @@
             "capabilities": {
               "additionalProperties": true,
               "properties": {
+                "changeSettings": {
+                  "properties": {
+                    "allowed": {
+                      "type": "boolean"
+                    },
+                    "reasons": {
+                      "items": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "allowed",
+                    "reasons"
+                  ],
+                  "type": "object"
+                },
                 "comment": {
                   "properties": {
                     "allowed": {
@@ -22308,7 +22747,45 @@
                   ],
                   "type": "object"
                 },
+                "leave": {
+                  "properties": {
+                    "allowed": {
+                      "type": "boolean"
+                    },
+                    "reasons": {
+                      "items": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "allowed",
+                    "reasons"
+                  ],
+                  "type": "object"
+                },
                 "manageOwners": {
+                  "properties": {
+                    "allowed": {
+                      "type": "boolean"
+                    },
+                    "reasons": {
+                      "items": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "allowed",
+                    "reasons"
+                  ],
+                  "type": "object"
+                },
+                "purgeTrash": {
                   "properties": {
                     "allowed": {
                       "type": "boolean"
@@ -22389,11 +22866,14 @@
                 "edit",
                 "comment",
                 "share",
+                "purgeTrash",
+                "changeSettings",
                 "manageOwners",
                 "delete",
                 "rename",
                 "createDocuments",
-                "upload"
+                "upload",
+                "leave"
               ],
               "type": "object"
             },
@@ -56034,6 +56514,25 @@
                   "capabilities": {
                     "additionalProperties": true,
                     "properties": {
+                      "changeSettings": {
+                        "properties": {
+                          "allowed": {
+                            "type": "boolean"
+                          },
+                          "reasons": {
+                            "items": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "type": "array"
+                          }
+                        },
+                        "required": [
+                          "allowed",
+                          "reasons"
+                        ],
+                        "type": "object"
+                      },
                       "comment": {
                         "properties": {
                           "allowed": {
@@ -56110,7 +56609,45 @@
                         ],
                         "type": "object"
                       },
+                      "leave": {
+                        "properties": {
+                          "allowed": {
+                            "type": "boolean"
+                          },
+                          "reasons": {
+                            "items": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "type": "array"
+                          }
+                        },
+                        "required": [
+                          "allowed",
+                          "reasons"
+                        ],
+                        "type": "object"
+                      },
                       "manageOwners": {
+                        "properties": {
+                          "allowed": {
+                            "type": "boolean"
+                          },
+                          "reasons": {
+                            "items": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "type": "array"
+                          }
+                        },
+                        "required": [
+                          "allowed",
+                          "reasons"
+                        ],
+                        "type": "object"
+                      },
+                      "purgeTrash": {
                         "properties": {
                           "allowed": {
                             "type": "boolean"
@@ -56191,11 +56728,14 @@
                       "edit",
                       "comment",
                       "share",
+                      "purgeTrash",
+                      "changeSettings",
                       "manageOwners",
                       "delete",
                       "rename",
                       "createDocuments",
-                      "upload"
+                      "upload",
+                      "leave"
                     ],
                     "type": "object"
                   },
@@ -56710,6 +57250,25 @@
                   "capabilities": {
                     "additionalProperties": true,
                     "properties": {
+                      "changeSettings": {
+                        "properties": {
+                          "allowed": {
+                            "type": "boolean"
+                          },
+                          "reasons": {
+                            "items": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "type": "array"
+                          }
+                        },
+                        "required": [
+                          "allowed",
+                          "reasons"
+                        ],
+                        "type": "object"
+                      },
                       "comment": {
                         "properties": {
                           "allowed": {
@@ -56786,7 +57345,45 @@
                         ],
                         "type": "object"
                       },
+                      "leave": {
+                        "properties": {
+                          "allowed": {
+                            "type": "boolean"
+                          },
+                          "reasons": {
+                            "items": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "type": "array"
+                          }
+                        },
+                        "required": [
+                          "allowed",
+                          "reasons"
+                        ],
+                        "type": "object"
+                      },
                       "manageOwners": {
+                        "properties": {
+                          "allowed": {
+                            "type": "boolean"
+                          },
+                          "reasons": {
+                            "items": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "type": "array"
+                          }
+                        },
+                        "required": [
+                          "allowed",
+                          "reasons"
+                        ],
+                        "type": "object"
+                      },
+                      "purgeTrash": {
                         "properties": {
                           "allowed": {
                             "type": "boolean"
@@ -56867,11 +57464,14 @@
                       "edit",
                       "comment",
                       "share",
+                      "purgeTrash",
+                      "changeSettings",
                       "manageOwners",
                       "delete",
                       "rename",
                       "createDocuments",
-                      "upload"
+                      "upload",
+                      "leave"
                     ],
                     "type": "object"
                   },
@@ -57466,6 +58066,25 @@
                 "capabilities": {
                   "additionalProperties": true,
                   "properties": {
+                    "changeSettings": {
+                      "properties": {
+                        "allowed": {
+                          "type": "boolean"
+                        },
+                        "reasons": {
+                          "items": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "type": "array"
+                        }
+                      },
+                      "required": [
+                        "allowed",
+                        "reasons"
+                      ],
+                      "type": "object"
+                    },
                     "comment": {
                       "properties": {
                         "allowed": {
@@ -57542,7 +58161,45 @@
                       ],
                       "type": "object"
                     },
+                    "leave": {
+                      "properties": {
+                        "allowed": {
+                          "type": "boolean"
+                        },
+                        "reasons": {
+                          "items": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "type": "array"
+                        }
+                      },
+                      "required": [
+                        "allowed",
+                        "reasons"
+                      ],
+                      "type": "object"
+                    },
                     "manageOwners": {
+                      "properties": {
+                        "allowed": {
+                          "type": "boolean"
+                        },
+                        "reasons": {
+                          "items": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "type": "array"
+                        }
+                      },
+                      "required": [
+                        "allowed",
+                        "reasons"
+                      ],
+                      "type": "object"
+                    },
+                    "purgeTrash": {
                       "properties": {
                         "allowed": {
                           "type": "boolean"
@@ -57623,11 +58280,14 @@
                     "edit",
                     "comment",
                     "share",
+                    "purgeTrash",
+                    "changeSettings",
                     "manageOwners",
                     "delete",
                     "rename",
                     "createDocuments",
-                    "upload"
+                    "upload",
+                    "leave"
                   ],
                   "type": "object"
                 },
@@ -58142,6 +58802,25 @@
                 "capabilities": {
                   "additionalProperties": true,
                   "properties": {
+                    "changeSettings": {
+                      "properties": {
+                        "allowed": {
+                          "type": "boolean"
+                        },
+                        "reasons": {
+                          "items": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "type": "array"
+                        }
+                      },
+                      "required": [
+                        "allowed",
+                        "reasons"
+                      ],
+                      "type": "object"
+                    },
                     "comment": {
                       "properties": {
                         "allowed": {
@@ -58218,7 +58897,45 @@
                       ],
                       "type": "object"
                     },
+                    "leave": {
+                      "properties": {
+                        "allowed": {
+                          "type": "boolean"
+                        },
+                        "reasons": {
+                          "items": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "type": "array"
+                        }
+                      },
+                      "required": [
+                        "allowed",
+                        "reasons"
+                      ],
+                      "type": "object"
+                    },
                     "manageOwners": {
+                      "properties": {
+                        "allowed": {
+                          "type": "boolean"
+                        },
+                        "reasons": {
+                          "items": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "type": "array"
+                        }
+                      },
+                      "required": [
+                        "allowed",
+                        "reasons"
+                      ],
+                      "type": "object"
+                    },
+                    "purgeTrash": {
                       "properties": {
                         "allowed": {
                           "type": "boolean"
@@ -58299,11 +59016,14 @@
                     "edit",
                     "comment",
                     "share",
+                    "purgeTrash",
+                    "changeSettings",
                     "manageOwners",
                     "delete",
                     "rename",
                     "createDocuments",
-                    "upload"
+                    "upload",
+                    "leave"
                   ],
                   "type": "object"
                 },
@@ -84741,26 +85461,26 @@
     "cli workspaces list_trial_offers": "3fe61818bbd5e565",
     "cli workspaces update": "9bf2315855490d24",
     "mcp account": "e9dc745d0b8e96bd",
-    "mcp brains": "f76a4e913616b00d",
+    "mcp brains": "aa9b1d3ec5f30607",
     "mcp bug_report": "9d3f17e9d1f1078b",
     "mcp comments": "e5b30029a72a74d7",
     "mcp exec": "01b719ba62e6ae44",
     "mcp invitations": "8ac45159860e3de7",
     "mcp links": "891be3e55fe0fcda",
     "mcp members": "34e0743fac5294d8",
-    "mcp properties": "e08923f1520c226b",
-    "mcp publish": "01f701845f86ab4e",
+    "mcp properties": "bf206e42e1105f1c",
+    "mcp publish": "94da54df55443bfe",
     "mcp read_asset": "0f2f5b8d23eb74ee",
     "mcp search": "8fa8a46eb35f7953",
-    "mcp settings": "58d1a5c101e0cde1",
-    "mcp share": "001c471757343b21",
-    "mcp shared_with_me": "86aba0a29b500391",
-    "mcp single-brain brains": "bf33b7b6942b536a",
+    "mcp settings": "84ccb6b95af8a58d",
+    "mcp share": "fbdb1125e22d1a19",
+    "mcp shared_with_me": "a7572ef99d036321",
+    "mcp single-brain brains": "0fd7ff5ce62bfa50",
     "mcp skill_registry": "eb6364ca303fe401",
     "mcp skills": "0a18aee8b70dc2f1",
     "mcp trash": "e975aa5729404600",
-    "mcp upload": "1d50a1c5f5a61529",
-    "mcp versions": "da1cdf1543cb22ca",
+    "mcp upload": "e64befaa5599ddf3",
+    "mcp versions": "200d0bc08cc784b5",
     "mcp workspaces": "0dc4563b78e93708"
   },
   "cliSchemas": {
@@ -84806,55 +85526,55 @@
     },
     "cli brains": {
       "input": "91974931df8fa48e",
-      "output": "610facd9070da017"
+      "output": "46ff522a8dbb9768"
     },
     "cli brains bind_folder": {
       "input": "d69971f0fc249cb7",
-      "output": "610facd9070da017"
+      "output": "46ff522a8dbb9768"
     },
     "cli brains create": {
       "input": "bee8aaa035318874",
-      "output": "610facd9070da017"
+      "output": "46ff522a8dbb9768"
     },
     "cli brains create_from_folder": {
       "input": "0b8a5ce93226b2fb",
-      "output": "610facd9070da017"
+      "output": "46ff522a8dbb9768"
     },
     "cli brains create_local": {
       "input": "c25879a97fd16c79",
-      "output": "610facd9070da017"
+      "output": "46ff522a8dbb9768"
     },
     "cli brains delete": {
       "input": "88a4ce5801dac277",
-      "output": "610facd9070da017"
+      "output": "46ff522a8dbb9768"
     },
     "cli brains get": {
       "input": "8dadf5561d85e085",
-      "output": "610facd9070da017"
+      "output": "46ff522a8dbb9768"
     },
     "cli brains leave": {
       "input": "0cbb347eb65cea31",
-      "output": "610facd9070da017"
+      "output": "46ff522a8dbb9768"
     },
     "cli brains list": {
       "input": "1aa770824f77f94a",
-      "output": "610facd9070da017"
+      "output": "46ff522a8dbb9768"
     },
     "cli brains preview_transfer": {
       "input": "58aef1445315ad1b",
-      "output": "610facd9070da017"
+      "output": "46ff522a8dbb9768"
     },
     "cli brains sync_folder": {
       "input": "775a951bcc5fff64",
-      "output": "610facd9070da017"
+      "output": "46ff522a8dbb9768"
     },
     "cli brains transfer": {
       "input": "e9e85fb84d00dcd4",
-      "output": "610facd9070da017"
+      "output": "46ff522a8dbb9768"
     },
     "cli brains update": {
       "input": "15456b94f832835c",
-      "output": "610facd9070da017"
+      "output": "46ff522a8dbb9768"
     },
     "cli bug_report": {
       "input": "951b7c808e4e8f6a",

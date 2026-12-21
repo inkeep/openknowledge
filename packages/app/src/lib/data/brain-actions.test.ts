@@ -521,6 +521,7 @@ test('removing the displayed role preserves a later grant already in the member 
         createdAt: null,
         updatedAt: null,
         ...brainMemberCapabilities({
+          callerStanding: 'member',
           callerRole: 'owner',
           roster: [{ userId: 'user_member', role: 'viewer' }],
           member: { userId: 'user_member', role: 'viewer' },
@@ -564,7 +565,12 @@ test('a role visible after a lost leave response may be a new grant, so the outc
             etag: '"new"',
             createdAt: null,
             updatedAt: null,
-            ...brainMemberCapabilities({ callerRole: 'viewer', roster: [member], member }),
+            ...brainMemberCapabilities({
+              callerStanding: 'member',
+              callerRole: 'viewer',
+              roster: [member],
+              member,
+            }),
           },
         ],
         nextCursor: null,
@@ -705,7 +711,12 @@ function brainAnswer(fields: { readonly workspaceId?: string; readonly audience?
       audience: 'restricted',
       createdAt: '2026-09-01T09:00:00.000Z',
       updatedAt: '2026-10-02T10:30:00.000Z',
-      ...brainCapabilities({ kind: 'role', role: 'owner', workspaceReadOnly: false }),
+      ...brainCapabilities({
+        kind: 'role',
+        standing: 'member',
+        role: 'owner',
+        workspaceReadOnly: false,
+      }),
       ...fields,
     });
 }

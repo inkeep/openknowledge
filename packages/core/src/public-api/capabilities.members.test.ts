@@ -251,7 +251,7 @@ function brainAnswer(
 ) {
   const member = roster.find((entry) => entry.userId === userId);
   if (member === undefined) throw new Error(`${userId} is not on the brain`);
-  return brainMemberCapabilities({ callerRole, roster, member });
+  return brainMemberCapabilities({ callerStanding: 'member', callerRole, roster, member });
 }
 
 function brainRow(
@@ -271,6 +271,7 @@ const REFUSED_FOR_ROLE = {
 describe('what a brain member can do to each person in the brain members list', () => {
   test('uses the caller role when capabilities are explicitly undefined', () => {
     const facts = {
+      callerStanding: 'member' as const,
       callerRole: 'owner' as const,
       callerCapabilities: undefined,
       roster: BRAIN,
@@ -502,7 +503,10 @@ describe('the refusals each member route publishes are the ones its rules can gi
             { action: 'remove' } as const,
             ...BRAIN_ROLES.map((role) => ({ action: 'changeRole' as const, role })),
           ]) {
-            const denial = brainMemberChangeDenial({ callerRole, roster: members, member }, change);
+            const denial = brainMemberChangeDenial(
+              { callerStanding: 'member', callerRole, roster: members, member },
+              change,
+            );
             if (denial !== undefined) given[change.action].add(denial.reason);
           }
     expect({ changeRole: [...given.changeRole].sort(), remove: [...given.remove].sort() }).toEqual({

@@ -114,7 +114,7 @@ const params = {
 
 const permanentQuery = booleanQuery.optional().meta({
   description:
-    'When true, deletes for good instead of trashing; nothing deleted this way can be restored, and a Cloud brain may erase its history, versions and comments. Where the brain keeps no trash, every delete is for good.',
+    'When true, deletes for good. Cloud may erase history, versions and comments. Where the brain keeps no trash, every delete is permanent.',
 });
 
 const includeQuery = (description: string) => booleanQuery.optional().meta({ description });
@@ -175,9 +175,17 @@ const duplicateNodeErrors = <S extends z.ZodType>(data: S) => ({
   ...operationTooLarge,
 });
 
+const purgeText =
+  'With `permanent=true`, Cloud also requires `can_purge_trash` (capability `purgeTrash`).';
+
 const deletePermission = brainAction(
   editBrain,
   'You can delete items even at the storage limit. Local requests need no credentials.',
+);
+
+const permanentDeletePermission = brainAction(
+  editBrain,
+  `${purgeText} You can delete items even at the storage limit. Local requests need no credentials.`,
 );
 
 export const moveDocument = procedure(
@@ -418,7 +426,7 @@ export const deleteDocument = procedure(
     credentials: 'api-client',
     permission: brainAction(
       editBrain,
-      'Deletion can free space even at the storage limit. Local requests need no credentials.',
+      `${purgeText} Deletion can free space even at the storage limit. Local requests need no credentials.`,
     ),
     stability: 'beta',
     ifMatch: 'handler',
@@ -430,8 +438,10 @@ export const deleteDocument = procedure(
   .errors(
     fileActionErrors(
       DocumentNotFoundSchema,
+      'WORKSPACE_MEMBERSHIP_REQUIRED',
       'RESERVED_DOCUMENT_NAME',
       'PATH_ESCAPE',
+      'PUBLISHED_SOURCE_RESTRICTED',
       'STORAGE_ERROR',
       'STORAGE_FULL',
       'OUTSIDE_BRAIN',
@@ -459,7 +469,7 @@ export const deleteFolder = procedure(
   },
   {
     credentials: 'api-client',
-    permission: deletePermission,
+    permission: permanentDeletePermission,
     stability: 'beta',
     ifMatch: 'handler',
     effect: 'delete',
@@ -470,11 +480,13 @@ export const deleteFolder = procedure(
   .errors(
     fileActionErrors(
       FolderNotFoundSchema,
+      'WORKSPACE_MEMBERSHIP_REQUIRED',
       'RESERVED_DOCUMENT_NAME',
       'PATH_ESCAPE',
       'DOCUMENT_IN_CONFLICT',
       'CONCURRENT_OPERATION',
       'GIT_OPERATION_IN_PROGRESS',
+      'PUBLISHED_SOURCE_RESTRICTED',
       'STORAGE_ERROR',
       'OUTSIDE_BRAIN',
       'BRAIN_BUSY',
@@ -509,7 +521,7 @@ export const deleteAsset = procedure(
   },
   {
     credentials: 'api-client',
-    permission: deletePermission,
+    permission: permanentDeletePermission,
     stability: 'beta',
     ifMatch: 'handler',
     effect: 'delete',
@@ -520,6 +532,7 @@ export const deleteAsset = procedure(
   .errors(
     fileActionErrors(
       AssetNotFoundSchema,
+      'WORKSPACE_MEMBERSHIP_REQUIRED',
       'RESERVED_DOCUMENT_NAME',
       'PATH_ESCAPE',
       'NAME_COLLISION',

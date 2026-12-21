@@ -42,7 +42,12 @@ const brainFields = {
 };
 const brain = {
   ...brainFields,
-  ...brainCapabilities({ kind: 'role', role: 'editor', workspaceReadOnly: false }),
+  ...brainCapabilities({
+    kind: 'role',
+    standing: 'member',
+    role: 'editor',
+    workspaceReadOnly: false,
+  }),
 };
 const file = {
   kind: 'document',
@@ -175,7 +180,7 @@ describe('brain access classification', () => {
     async (_who, role, workspaceReadOnly, expected) => {
       const answer = {
         ...brainFields,
-        ...brainCapabilities({ kind: 'role', role, workspaceReadOnly }),
+        ...brainCapabilities({ kind: 'role', standing: 'member', role, workspaceReadOnly }),
       };
       const { api } = client(() => Response.json(answer));
       const access = await readBrainAccess(api, input, new AbortController().signal);
@@ -274,6 +279,7 @@ describe('brain access classification', () => {
         'a brain role that edits, granted after the brain read refused, which comments but cannot edit through the shared-file view',
       access: documentCapabilities({
         kind: 'brain_role',
+        standing: 'member',
         role: 'editor',
         workspaceReadOnly: false,
       }),
@@ -281,7 +287,12 @@ describe('brain access classification', () => {
     },
     {
       reply: 'a brain role in a read-only workspace',
-      access: documentCapabilities({ kind: 'brain_role', role: 'editor', workspaceReadOnly: true }),
+      access: documentCapabilities({
+        kind: 'brain_role',
+        standing: 'member',
+        role: 'editor',
+        workspaceReadOnly: true,
+      }),
       expected: VIEW_ONLY_ACCESS,
     },
   ])(

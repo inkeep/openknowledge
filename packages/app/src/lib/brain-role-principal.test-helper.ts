@@ -7,7 +7,7 @@ import type { PrincipalSuccess as Principal } from '@inkeep/openknowledge-core/s
 import { PrincipalSuccessSchema } from '@inkeep/openknowledge-core/schemas/api';
 
 function reportedAccess(role: BrainRole, workspaceReadOnly: boolean) {
-  return brainCapabilities({ kind: 'role', role, workspaceReadOnly });
+  return brainCapabilities({ kind: 'role', standing: 'member', role, workspaceReadOnly });
 }
 
 export function brainPrincipalFor(role: BrainRole, id = `principal-${role}`): Principal {
@@ -32,7 +32,13 @@ export function brainPrincipalOverStorageLimit(
   const limits = { documentStorage: 'within', assetStorage: 'within', [over]: 'over' } as const;
   return PrincipalSuccessSchema.parse({
     ...brainPrincipalFor(role, id),
-    ...brainCapabilities({ kind: 'role', role, workspaceReadOnly: false, limits }),
+    ...brainCapabilities({
+      kind: 'role',
+      standing: 'member',
+      role,
+      workspaceReadOnly: false,
+      limits,
+    }),
   });
 }
 

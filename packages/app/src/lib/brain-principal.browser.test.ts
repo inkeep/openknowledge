@@ -177,19 +177,34 @@ const READS: ReadonlyArray<{
 }> = [
   {
     name: 'a ready Editor',
-    reply: brainCapabilities({ kind: 'role', role: 'editor', workspaceReadOnly: false }),
+    reply: brainCapabilities({
+      kind: 'role',
+      standing: 'member',
+      role: 'editor',
+      workspaceReadOnly: false,
+    }),
     role: 'editor',
     access: EDITABLE,
   },
   {
     name: 'a ready Viewer who can take no action',
-    reply: brainCapabilities({ kind: 'role', role: 'viewer', workspaceReadOnly: false }),
+    reply: brainCapabilities({
+      kind: 'role',
+      standing: 'member',
+      role: 'viewer',
+      workspaceReadOnly: false,
+    }),
     role: 'viewer',
     access: VIEW_ONLY,
   },
   {
     name: 'a ready Editor in a read-only workspace',
-    reply: brainCapabilities({ kind: 'role', role: 'editor', workspaceReadOnly: true }),
+    reply: brainCapabilities({
+      kind: 'role',
+      standing: 'member',
+      role: 'editor',
+      workspaceReadOnly: true,
+    }),
     role: 'editor',
     access: VIEW_ONLY,
   },
@@ -215,7 +230,12 @@ const READS: ReadonlyArray<{
     name: 'a suspended brain',
     reply: {
       status: 'suspended',
-      ...brainCapabilities({ kind: 'role', role: 'viewer', workspaceReadOnly: false }),
+      ...brainCapabilities({
+        kind: 'role',
+        standing: 'member',
+        role: 'viewer',
+        workspaceReadOnly: false,
+      }),
     },
     role: null,
     access: 'kept',

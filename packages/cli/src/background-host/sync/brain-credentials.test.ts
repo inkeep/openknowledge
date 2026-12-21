@@ -413,7 +413,12 @@ test.each(
       name: 'an Owner in a read-only workspace',
       fields: {
         status: 'ready',
-        ...brainCapabilities({ kind: 'role', role: 'owner', workspaceReadOnly: true }),
+        ...brainCapabilities({
+          kind: 'role',
+          standing: 'member',
+          role: 'owner',
+          workspaceReadOnly: true,
+        }),
       },
       role: 'owner',
     },

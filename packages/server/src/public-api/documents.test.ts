@@ -240,17 +240,32 @@ const FILE_GUEST_ACCESS: DocumentRequestAccess = {
 const DOCUMENT_CALLERS = [
   {
     caller: 'a member editor',
-    inputs: { kind: 'brain_role', role: 'editor', workspaceReadOnly: false },
+    inputs: {
+      kind: 'brain_role',
+      standing: 'member' as const,
+      role: 'editor',
+      workspaceReadOnly: false,
+    },
     capabilities: EVERY_DOCUMENT_ACTION_ALLOWED,
   },
   {
     caller: 'a member viewer',
-    inputs: { kind: 'brain_role', role: 'viewer', workspaceReadOnly: false },
+    inputs: {
+      kind: 'brain_role',
+      standing: 'member' as const,
+      role: 'viewer',
+      workspaceReadOnly: false,
+    },
     capabilities: everyDocumentActionRefusedFor('insufficient_role'),
   },
   {
     caller: 'a member editor in a read-only workspace',
-    inputs: { kind: 'brain_role', role: 'editor', workspaceReadOnly: true },
+    inputs: {
+      kind: 'brain_role',
+      standing: 'member' as const,
+      role: 'editor',
+      workspaceReadOnly: true,
+    },
     capabilities: everyDocumentActionRefusedFor('workspace_read_only'),
   },
   {
@@ -1458,6 +1473,7 @@ describe('document edits through the public API', () => {
       authorization: {
         documentCapabilityInputs: async (): Promise<DocumentCapabilityInputs> => ({
           kind: 'brain_role',
+          standing: 'member' as const,
           role: 'editor',
           workspaceReadOnly: false,
         }),
@@ -1537,6 +1553,7 @@ describe('document edits through the public API', () => {
       () => ({
         documentCapabilityInputs: revokedAfterFirstAnswer({
           kind: 'brain_role',
+          standing: 'member' as const,
           role: 'editor',
           workspaceReadOnly: false,
         }),
@@ -2668,6 +2685,7 @@ describe('document edits through the public API', () => {
     const { api } = createFixture({
       documentCapabilityInputs: async () => ({
         kind: 'brain_role',
+        standing: 'member' as const,
         role: 'editor',
         workspaceReadOnly: false,
       }),
@@ -2784,6 +2802,7 @@ describe('document edits through the public API', () => {
     const { api, created, ids } = createFixture({
       documentCapabilityInputs: revokedAfterFirstAnswer({
         kind: 'brain_role',
+        standing: 'member' as const,
         role: 'editor',
         workspaceReadOnly: false,
       }),

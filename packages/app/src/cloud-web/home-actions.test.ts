@@ -11,7 +11,8 @@ const team = {
 
 function listed(role: BrainRole, workspaceReadOnly = false) {
   return {
-    capabilities: brainCapabilities({ kind: 'role', role, workspaceReadOnly }).capabilities,
+    capabilities: brainCapabilities({ kind: 'role', standing: 'member', role, workspaceReadOnly })
+      .capabilities,
   };
 }
 

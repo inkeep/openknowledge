@@ -183,6 +183,7 @@ describe("reading a brain's settings", () => {
       brainSettingCapabilities({
         ...facts,
         kind: 'role',
+        standing: 'member' as const,
         role: 'viewer',
         workspaceReadOnly: false,
       }),
@@ -199,6 +200,7 @@ describe("reading a brain's settings", () => {
       brainSettingCapabilities({
         ...facts,
         kind: 'role',
+        standing: 'member' as const,
         role: 'editor',
         workspaceReadOnly: false,
       }),
@@ -512,6 +514,7 @@ describe("a setting's name written as one key", () => {
           brainSettingCapabilities({
             ...facts,
             kind: 'role',
+            standing: 'member' as const,
             role: 'viewer',
             workspaceReadOnly: false,
           }),

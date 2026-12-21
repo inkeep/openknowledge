@@ -15,7 +15,7 @@ export function everyoneInWorkspaceEdits(
   const unnamedMember = effectiveBrainAccess({
     named: undefined,
     audience,
-    fullMember: true,
+    standing: 'member',
     workspaceReadOnly:
       capabilities !== undefined &&
       whyNot(readBrainCapabilities(capabilities), 'edit').includes('workspace_read_only'),

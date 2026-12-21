@@ -555,7 +555,7 @@ describe('responses', () => {
     const headers: Record<string, OpenAPIV3_1.HeaderObject> = {
       'x-ok-authorization': {
         description: 'Project-role authorization is required.',
-        schema: { type: 'string', enum: ['roles-v1'] },
+        schema: { type: 'string', enum: ['roles-v2'] },
       },
       'Retry-After': {
         schema: { type: 'integer' },

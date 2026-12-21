@@ -8,7 +8,12 @@ const listed = {
   name: 'Specs',
   alias: 'specs',
   description: '',
-  ...brainCapabilities({ kind: 'role', role: 'editor', workspaceReadOnly: false }),
+  ...brainCapabilities({
+    kind: 'role',
+    standing: 'member',
+    role: 'editor',
+    workspaceReadOnly: false,
+  }),
   lastOpenedAt: null,
   owners: [],
   origin: null,

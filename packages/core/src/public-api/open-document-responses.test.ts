@@ -106,6 +106,7 @@ it('a fully validating client keeps a document share role this version does not 
           updatedAt: '2026-11-02T00:00:00.000Z',
           capabilities: documentCapabilities({
             kind: 'brain_role',
+            standing: 'member',
             role: 'editor',
             workspaceReadOnly: false,
           }).capabilities,

@@ -53,7 +53,12 @@ function showCloudBrainSignedInAs(accountId: string): void {
     source: 'authenticated',
     createdAt: '2026-10-01T00:00:00.000Z',
     role: 'editor',
-    ...brainCapabilities({ kind: 'role', role: 'editor', workspaceReadOnly: false }),
+    ...brainCapabilities({
+      kind: 'role',
+      standing: 'member',
+      role: 'editor',
+      workspaceReadOnly: false,
+    }),
   });
 }
 

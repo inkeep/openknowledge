@@ -1351,7 +1351,12 @@ test('a file saved at an older version than the listed one stays dimmed offline 
     display_email: '',
     source: 'authenticated',
     createdAt: '2026-11-16T00:00:00.000Z',
-    ...brainCapabilities({ kind: 'role', role: 'editor', workspaceReadOnly: false }),
+    ...brainCapabilities({
+      kind: 'role',
+      standing: 'member',
+      role: 'editor',
+      workspaceReadOnly: false,
+    }),
   });
   onTestFinished(() => setBrowserBrainId(null));
   await saveRemotePdf('sha-1');

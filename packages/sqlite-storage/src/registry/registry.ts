@@ -207,6 +207,7 @@ import {
   type TrashRowState,
   trashEntryId,
 } from './catalog/trash.ts';
+import { withDeletionCheck } from './deletion-policy.ts';
 import {
   catalogSnapshotOf,
   folderGraphOf,
@@ -2024,7 +2025,7 @@ export class SqliteDocRegistry implements DocRegistry, AssetRecords, UploadRecor
     return this.withMutationSpan(
       'delete',
       request.scope,
-      () => this.runExclusive(() => this.deleteExclusive(request)),
+      () => this.runExclusive(() => withDeletionCheck(() => this.deleteExclusive(request))),
       (result) =>
         result.ok ? { outcome: 'ok', affected: result.deleted.length } : { outcome: result.reason },
     );
@@ -4771,7 +4772,10 @@ export class SqliteDocRegistry implements DocRegistry, AssetRecords, UploadRecor
       });
       let closed = false;
       try {
-        const result = await commit(plan);
+        const result =
+          request.deletedDocs.length || request.deletedFolders.length
+            ? await withDeletionCheck(() => commit(plan))
+            : await commit(plan);
         const repairFailure = await this.closePublication(publication, canonicalWriteStarted);
         closed = true;
         if (repairFailure !== undefined)

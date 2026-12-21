@@ -149,11 +149,11 @@ export const OPERATION_ACTION_TABLE = {
   },
   'brains.trash.delete': {
     resource: 'brain',
-    action: 'edit',
+    action: 'purgeTrash',
   },
   'brains.trash.empty': {
     resource: 'brain',
-    action: 'edit',
+    action: 'purgeTrash',
   },
   'brains.folderSync.bindings.register': {
     resource: 'brain',

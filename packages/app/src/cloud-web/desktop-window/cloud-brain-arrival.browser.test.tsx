@@ -414,7 +414,12 @@ function teamPlansRecord() {
     createdAt: '2026-09-01T09:00:00.000Z',
     updatedAt: '2026-10-02T10:30:00.000Z',
     url: 'https://cloud.example/acme/team-plans/',
-    ...brainCapabilities({ kind: 'role', role: 'editor', workspaceReadOnly: false }),
+    ...brainCapabilities({
+      kind: 'role',
+      standing: 'member',
+      role: 'editor',
+      workspaceReadOnly: false,
+    }),
     lastOpenedAt: null,
     owners: [],
   };
@@ -629,7 +634,12 @@ async function openDuringInitialSelection(
         collabUrl: null,
         createdAt: '2026-09-01T09:00:00.000Z',
         updatedAt: '2026-10-02T10:30:00.000Z',
-        ...brainCapabilities({ kind: 'role', role: 'editor', workspaceReadOnly: false }),
+        ...brainCapabilities({
+          kind: 'role',
+          standing: 'member',
+          role: 'editor',
+          workspaceReadOnly: false,
+        }),
       });
       endpoint.answerCloud('workspaces.brains.get', teamPlansBrain);
       for (const operation of [
@@ -767,7 +777,12 @@ test('Back during the save for a Cloud link keeps the page the reader returned t
       createdAt: '2026-09-01T09:00:00.000Z',
       updatedAt: '2026-10-02T10:30:00.000Z',
       url: 'https://cloud.example/acme/other-brain/',
-      ...brainCapabilities({ kind: 'role', role: 'editor', workspaceReadOnly: false }),
+      ...brainCapabilities({
+        kind: 'role',
+        standing: 'member',
+        role: 'editor',
+        workspaceReadOnly: false,
+      }),
     };
   });
 

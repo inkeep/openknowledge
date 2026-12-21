@@ -222,6 +222,7 @@ import {
   invitationKinds,
   type PublicApiPermission,
   workspaceAction,
+  workspaceMemberBrainView,
   workspaceRequirementByInput,
 } from './permission.ts';
 import { getPlan, getTrialOffer, listPlans, listTrialOffers } from './plan-procedures.ts';
@@ -724,7 +725,7 @@ const markMyBrainOpened = procedure(
     credentials: 'api-client',
     permission: {
       requires: brainMembership,
-      text: 'Requires `can_discover` on the workspace and access to the brain. Only your record changes. Local servers return `404` unless `brainId` is their own brain ID or `local`.',
+      text: 'Requires `participant` on the workspace and `can_view` on the brain. Only your record changes. Local servers return `404` unless `brainId` is their own brain ID or `local`.',
     },
     stability: 'alpha',
     effect: 'action',
@@ -2122,8 +2123,8 @@ export const listBrainMembers = procedure(
     credentials: 'api-client',
     defaultOrder: newestFirst('createdAt', 'user.id'),
     permission: {
-      requires: brainRelationAction('can_view'),
-      text: `\`can_view\` on the brain. Workspace administration does not grant access to the member list.`,
+      requires: workspaceMemberBrainView,
+      text: `\`can_view\` on the brain. Only workspace members can read the member list.`,
     },
     stability: 'beta',
     effect: 'read',
@@ -2161,8 +2162,8 @@ const getBrainMember = procedure(
   {
     credentials: 'api-client',
     permission: {
-      requires: brainRelationAction('can_view'),
-      text: 'Requires `can_view` on the brain. If the person has no access, the API returns `404`.',
+      requires: workspaceMemberBrainView,
+      text: 'Requires workspace membership and `can_view` on the brain. If the person has no access, the API returns `404`.',
     },
     stability: 'beta',
     effect: 'read',
@@ -2770,6 +2771,7 @@ const brainMemberChangeText = `Removing or reducing a role cancels the recipient
 const brainMemberWriteErrors = {
   NOT_FOUND: {},
   ...causes(
+    'WORKSPACE_MEMBERSHIP_REQUIRED',
     'INSUFFICIENT_ROLE',
     'MEMBERS_INELIGIBLE',
     'BRAIN_ACCESS_BLOCKED',
@@ -2886,7 +2888,7 @@ const leaveBrain = procedure(
   {
     credentials: 'api-client',
     permission: {
-      requires: brainRelationAction('can_view'),
+      requires: workspaceMemberBrainView,
       text: `Requires \`can_view\` on the brain and \`can_discover\` on the workspace. The last Owner must assign another Owner before leaving (\`LAST_OWNER\`). Leaving cancels your pending invitations that include this brain.`,
     },
     stability: 'beta',

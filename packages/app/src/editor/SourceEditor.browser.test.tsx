@@ -199,6 +199,7 @@ describe('SourceEditor host contract', () => {
       principalId: 'principal-editor',
       capabilities: documentCapabilities({
         kind: 'brain_role',
+        standing: 'member',
         role: 'editor',
         workspaceReadOnly: false,
       }).capabilities,

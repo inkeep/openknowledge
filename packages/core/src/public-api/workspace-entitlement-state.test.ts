@@ -133,6 +133,9 @@ describe('a person’s permissions under the workspace’s access', () => {
         canEdit: false,
         canComment: false,
         canShare: false,
+        canManageExistingAccess: true,
+        canPurgeTrash: false,
+        canChangeSettings: false,
         canRename: true,
         canManageOwners: true,
         canDelete: true,
@@ -145,6 +148,9 @@ describe('a person’s permissions under the workspace’s access', () => {
         canEdit: false,
         canComment: false,
         canShare: false,
+        canManageExistingAccess: true,
+        canPurgeTrash: false,
+        canChangeSettings: false,
         canRename: true,
         canManageOwners: false,
         canDelete: false,
@@ -157,6 +163,9 @@ describe('a person’s permissions under the workspace’s access', () => {
         canEdit: false,
         canComment: false,
         canShare: false,
+        canManageExistingAccess: false,
+        canPurgeTrash: false,
+        canChangeSettings: false,
         canRename: false,
         canManageOwners: false,
         canDelete: false,
@@ -166,7 +175,9 @@ describe('a person’s permissions under the workspace’s access', () => {
     'read-only keeps only viewing, renaming, managing owners and deleting for an $role',
     ({ role, expected }) => {
       expect(
-        capabilitiesUnderWorkspaceAccess(brainRoleCapabilities(role), { state: 'read_only' }),
+        capabilitiesUnderWorkspaceAccess(brainRoleCapabilities(role, 'member'), {
+          state: 'read_only',
+        }),
       ).toEqual(expected);
     },
   );
@@ -181,9 +192,9 @@ describe('a person’s permissions under the workspace’s access', () => {
   ] as const)(
     '$name access leaves an $role’s permissions as the role gives them',
     ({ access, role }) => {
-      expect(capabilitiesUnderWorkspaceAccess(brainRoleCapabilities(role), access)).toEqual(
-        brainRoleCapabilities(role),
-      );
+      expect(
+        capabilitiesUnderWorkspaceAccess(brainRoleCapabilities(role, 'member'), access),
+      ).toEqual(brainRoleCapabilities(role, 'member'));
     },
   );
 });

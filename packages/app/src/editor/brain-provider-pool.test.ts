@@ -73,7 +73,12 @@ function stubDesktopWindow(brainKind: 'cloud' | 'local') {
     display_email: '',
     source: 'synthesized',
     createdAt: '2026-10-10T00:00:00.000Z',
-    ...brainCapabilities({ kind: 'role', role: 'editor', workspaceReadOnly: false }),
+    ...brainCapabilities({
+      kind: 'role',
+      standing: 'member',
+      role: 'editor',
+      workspaceReadOnly: false,
+    }),
   });
 }
 
@@ -94,7 +99,12 @@ function stubBrowserWindow() {
     display_email: '',
     source: 'synthesized',
     createdAt: '2026-10-10T00:00:00.000Z',
-    ...brainCapabilities({ kind: 'role', role: 'editor', workspaceReadOnly: false }),
+    ...brainCapabilities({
+      kind: 'role',
+      standing: 'member',
+      role: 'editor',
+      workspaceReadOnly: false,
+    }),
   });
 }
 

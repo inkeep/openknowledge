@@ -13,7 +13,7 @@ import type { MessageDescriptor } from '@lingui/core';
 import { msg, plural } from '@lingui/core/macro';
 
 function onlyOwnersHold(permission: BrainActionPermission): boolean {
-  const roles = brainPermissionRoles(brainPermissionAction(permission));
+  const roles = brainPermissionRoles(brainPermissionAction(permission), 'member');
   return roles.length === 1 && roles[0] === 'owner';
 }
 
@@ -26,6 +26,8 @@ export type ReasonCopyTable = {
 };
 
 export const REASON_COPY = {
+  workspace_membership_required: (): MessageDescriptor =>
+    msg`You don't have permission to do this. Ask a brain Owner or Editor for access.`,
   insufficient_role: (permission: BrainActionPermission | undefined): MessageDescriptor => {
     switch (permission) {
       case undefined:

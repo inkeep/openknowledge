@@ -46,7 +46,12 @@ export function cloudBrainPrincipal(
   };
 }
 
-const LOCAL_ACCESS = brainCapabilities({ kind: 'role', role: 'owner', workspaceReadOnly: false });
+const LOCAL_ACCESS = brainCapabilities({
+  kind: 'role',
+  standing: 'member',
+  role: 'owner',
+  workspaceReadOnly: false,
+});
 
 export function localBrainPrincipal(identity: LocalIdentity): Principal {
   return {

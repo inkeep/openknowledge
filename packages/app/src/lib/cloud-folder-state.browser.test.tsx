@@ -59,7 +59,12 @@ function brain(id: string, alias: string, name: string) {
     collabUrl: null,
     createdAt: '2026-09-01T09:00:00.000Z',
     updatedAt: '2026-10-02T10:30:00.000Z',
-    ...brainCapabilities({ kind: 'role', role: 'viewer', workspaceReadOnly: false }),
+    ...brainCapabilities({
+      kind: 'role',
+      standing: 'member',
+      role: 'viewer',
+      workspaceReadOnly: false,
+    }),
     lastOpenedAt: null,
     url: `${DESKTOP_CLOUD_SERVER}/acme/${alias}/`,
   };
@@ -184,7 +189,12 @@ test.each(['immediate', 'held'])(
         endpoint.answerCloud('workspaces.brains.get', (request) =>
           Response.json({
             ...listedBrain(request),
-            ...brainCapabilities({ kind: 'role', role: 'viewer', workspaceReadOnly: false }),
+            ...brainCapabilities({
+              kind: 'role',
+              standing: 'member',
+              role: 'viewer',
+              workspaceReadOnly: false,
+            }),
           }),
         );
         for (const operation of [

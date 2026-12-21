@@ -131,6 +131,11 @@ const PermissionChangePendingSchema = z
   });
 
 export const REFUSAL_CAUSES = {
+  workspace_membership_required: listedRefusalCause('workspace_membership_required', {
+    id: 'WorkspaceMembershipRequired',
+    description: 'Only workspace members can do this.',
+    meaning: 'Ask a workspace Owner for help.',
+  }),
   insufficient_role: listedRefusalCause('insufficient_role', {
     id: 'InsufficientRole',
     description: 'Your role does not allow this action.',

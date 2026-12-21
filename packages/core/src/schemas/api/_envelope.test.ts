@@ -11,7 +11,12 @@ import {
 } from './index.ts';
 
 const validPrincipal = {
-  ...brainCapabilities({ kind: 'role', role: 'owner', workspaceReadOnly: false }),
+  ...brainCapabilities({
+    kind: 'role',
+    standing: 'member',
+    role: 'owner',
+    workspaceReadOnly: false,
+  }),
   id: 'principal-abc123',
   displayName: 'Ada Lovelace-King',
   displayEmail: 'miles@example.com',

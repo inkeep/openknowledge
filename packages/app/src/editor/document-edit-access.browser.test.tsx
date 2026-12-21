@@ -78,6 +78,7 @@ const OVERLAYS: ReadonlyArray<{
       fileView: true,
       fileCapabilities: documentCapabilities({
         kind: 'brain_role',
+        standing: 'member',
         role: 'editor',
         workspaceReadOnly: false,
       }).capabilities,
@@ -96,6 +97,7 @@ const OVERLAYS: ReadonlyArray<{
       readOnlyProvider: true,
       fileCapabilities: documentCapabilities({
         kind: 'brain_role',
+        standing: 'member',
         role: 'editor',
         workspaceReadOnly: false,
       }).capabilities,

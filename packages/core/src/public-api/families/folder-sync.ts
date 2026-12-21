@@ -2078,6 +2078,7 @@ const OperationResultSchema = responseUnion(
 const FOLDER_SYNC_EXECUTE_ERRORS = folderSyncErrors(
   'operation',
   causes(
+    'PUBLISHED_SOURCE_RESTRICTED',
     'UPGRADE_REQUIRED',
     'FOLDER_SYNC_BINDING_NOT_CURRENT',
     'NOT_IMPLEMENTED',

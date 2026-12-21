@@ -558,6 +558,7 @@ describe('whether the open brain is editable', () => {
   );
   const brainEditorFile = documentCapabilities({
     kind: 'brain_role',
+    standing: 'member',
     role: 'editor',
     workspaceReadOnly: false,
   }).capabilities;

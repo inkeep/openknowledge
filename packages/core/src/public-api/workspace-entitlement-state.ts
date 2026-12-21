@@ -1,6 +1,10 @@
 import * as z from 'zod';
 import { WorkspaceIdSchema } from '../resource-ids.ts';
-import { BRAIN_ACTION_REGISTRY, UNREPORTED_BRAIN_PERMISSIONS } from './brain/actions.ts';
+import {
+  BRAIN_ACTION_REGISTRY,
+  BRAIN_REFUSAL_ONLY_ACTIONS,
+  UNREPORTED_BRAIN_PERMISSIONS,
+} from './brain/actions.ts';
 import type { AnyBrainActionEntry } from './brain/define.ts';
 import { BRAIN_RULE } from './brain/rules.ts';
 import {
@@ -115,12 +119,14 @@ export function readBrainEntitlements(value: unknown): BrainEntitlements | undef
   return { access, limits };
 }
 
+const actions = { ...BRAIN_ACTION_REGISTRY, ...BRAIN_REFUSAL_ONLY_ACTIONS };
+
 type WhileWorkspaceReadOnly<Action extends BrainPermissionAction> =
   Action extends keyof typeof UNREPORTED_BRAIN_PERMISSIONS
     ? 'keep'
-    : Action extends keyof typeof BRAIN_ACTION_REGISTRY
+    : Action extends keyof typeof actions
       ? [typeof BRAIN_RULE.isWorkspaceUnpaid] extends [
-          (typeof BRAIN_ACTION_REGISTRY)[Action]['blockedWhen'][number],
+          (typeof actions)[Action]['blockedWhen'][number],
         ]
         ? 'off'
         : 'keep'
@@ -128,8 +134,7 @@ type WhileWorkspaceReadOnly<Action extends BrainPermissionAction> =
 
 function whileWorkspaceReadOnly(action: BrainPermissionAction): 'keep' | 'off' {
   if (Object.hasOwn(UNREPORTED_BRAIN_PERMISSIONS, action)) return 'keep';
-  const entry: AnyBrainActionEntry =
-    BRAIN_ACTION_REGISTRY[action as keyof typeof BRAIN_ACTION_REGISTRY];
+  const entry: AnyBrainActionEntry = actions[action as keyof typeof actions];
   return entry.blockedWhen.includes(BRAIN_RULE.isWorkspaceUnpaid) ? 'off' : 'keep';
 }
 

@@ -65,7 +65,7 @@ const documentMessages = {
 function brainPermissionMessage(permission: BrainActionPermission): string {
   const action = brainPermissionAction(permission);
   const access = brainPermissionAccess(action);
-  const onlyOwners = brainPermissionRoles(action).every((role) => role === 'owner');
+  const onlyOwners = brainPermissionRoles(action, 'member').every((role) => role === 'owner');
   return onlyOwners
     ? 'Only a brain Owner can do this.'
     : `This action needs ${access}. Ask a brain Owner or Editor to grant it.`;
@@ -79,6 +79,7 @@ function permissionMessage(
   scope: 'project' | 'document',
   firstReason: KnownActionRefusalReason | undefined,
 ): string {
+  if (firstReason === 'workspace_membership_required') return 'Only workspace members can do this.';
   if (scope === 'project' || firstReason === 'insufficient_role')
     return brainPermissionMessage(permission);
   const remedy =
@@ -131,6 +132,7 @@ export function actionRefusalDetails(
 export type BrainAccessCauseCode = (typeof BRAIN_ACCESS_CAUSE_CODES)[number];
 
 const LEADING_REASON_CAUSES: Readonly<Record<string, BrainAccessCauseCode>> = {
+  workspace_membership_required: 'WORKSPACE_MEMBERSHIP_REQUIRED',
   insufficient_role: 'INSUFFICIENT_ROLE',
   workspace_read_only: 'WORKSPACE_READ_ONLY',
   document_share_only: 'DOCUMENT_SHARE_ONLY',

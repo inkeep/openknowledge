@@ -31,7 +31,12 @@ const principal: Principal = {
   display_email: 'a@example.com',
   source: 'synthesized',
   createdAt: '2026-09-21T00:00:00.000Z',
-  ...brainCapabilities({ kind: 'role', role: 'owner', workspaceReadOnly: false }),
+  ...brainCapabilities({
+    kind: 'role',
+    standing: 'member',
+    role: 'owner',
+    workspaceReadOnly: false,
+  }),
 };
 
 function showCloudBrain(accountId: string, brainId = BRAIN_ID): void {
@@ -76,7 +81,12 @@ describe('the offline start of a shown Cloud brain', () => {
           source: 'authenticated',
           created_at: '2026-09-20T08:30:00.000Z',
           role: 'owner',
-          ...brainCapabilities({ kind: 'role', role: 'owner', workspaceReadOnly: false }),
+          ...brainCapabilities({
+            kind: 'role',
+            standing: 'member',
+            role: 'owner',
+            workspaceReadOnly: false,
+          }),
         },
         savedAt: 1_790_000_000_000,
       }),
@@ -93,6 +103,7 @@ describe('the offline start of a shown Cloud brain', () => {
     showCloudBrain('usr_1a2b');
     const { capabilities } = brainCapabilities({
       kind: 'role',
+      standing: 'member',
       role: 'editor',
       workspaceReadOnly: false,
       limits: { documentStorage: 'over', assetStorage: 'within' },
@@ -122,7 +133,12 @@ describe('the offline start of a shown Cloud brain', () => {
     ['an app that saved no brain role', {}],
   ])('saved by %s is read back with its capabilities', (_case, role) => {
     showCloudBrain('usr_1a2b');
-    const saved = brainCapabilities({ kind: 'role', role: 'viewer', workspaceReadOnly: true });
+    const saved = brainCapabilities({
+      kind: 'role',
+      standing: 'member',
+      role: 'viewer',
+      workspaceReadOnly: true,
+    });
     localStorage.setItem(
       BOOTSTRAP_OF_BRAIN,
       JSON.stringify({

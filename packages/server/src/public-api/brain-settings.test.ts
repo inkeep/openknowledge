@@ -47,7 +47,10 @@ function serving(store: SettingsStore, role: 'editor' | 'viewer' = 'editor') {
   const service = createSettingsService({ settings: BRAIN_SETTINGS, store });
   const afterStored = vi.fn<() => void>();
   const host: BrainSettingsHost<BrainSettingsFamilyContext> = {
-    read: async () => ({ service, access: { kind: 'role', role, workspaceReadOnly: false } }),
+    read: async () => ({
+      service,
+      access: { kind: 'role', standing: 'member', role, workspaceReadOnly: false },
+    }),
     change: async () => {
       if (role === 'viewer')
         throw new ORPCError('FORBIDDEN', {

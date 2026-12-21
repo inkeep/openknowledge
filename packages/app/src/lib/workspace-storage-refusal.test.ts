@@ -46,6 +46,7 @@ describe('which storage limit refuses an action, read from the brain capabilitie
         ...brainPrincipalFor('editor'),
         ...brainCapabilities({
           kind: 'role',
+          standing: 'member',
           role: 'editor',
           workspaceReadOnly: true,
           limits: { documentStorage: 'over', assetStorage: 'over' },

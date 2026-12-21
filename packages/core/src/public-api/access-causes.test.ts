@@ -15,7 +15,11 @@ import type { PublicApiPermission } from './permission.ts';
 const RelationSchema = z.discriminatedUnion('object', [
   z.object({
     object: z.literal('workspace'),
-    relation: z.union([z.literal('guest'), z.enum(AUTHZ_PERMISSIONS.workspace)]),
+    relation: z.union([
+      z.literal('guest'),
+      z.literal('participant'),
+      z.enum(AUTHZ_PERMISSIONS.workspace),
+    ]),
   }),
   z.object({
     object: z.literal('brain'),
@@ -45,6 +49,9 @@ const CHECKED_BY_HANDLER: Readonly<Record<string, readonly string[]>> = {
   brains_assetLinks_remove: ['STORAGE_LIMIT_REACHED'],
   brains_assetLinks_rewrite: ['STORAGE_LIMIT_REACHED'],
   brains_create: ['WORKSPACE_READ_ONLY'],
+  brains_documents_delete: ['WORKSPACE_MEMBERSHIP_REQUIRED'],
+  brains_folders_delete: ['WORKSPACE_MEMBERSHIP_REQUIRED'],
+  brains_assets_delete: ['WORKSPACE_MEMBERSHIP_REQUIRED'],
   brains_imports_asset_upload: ['STORAGE_LIMIT_REACHED'],
   brains_imports_register: ['STORAGE_LIMIT_REACHED'],
   brains_transfer: ['WORKSPACE_READ_ONLY'],
@@ -82,7 +89,9 @@ function relationCauses(
 ): string[] {
   switch (relation.object) {
     case 'workspace':
-      return relation.relation === 'guest' || relation.relation === 'can_discover'
+      return relation.relation === 'guest' ||
+        relation.relation === 'participant' ||
+        relation.relation === 'can_discover'
         ? []
         : ['INSUFFICIENT_ROLE'];
     case 'brain': {
@@ -141,7 +150,21 @@ const SERVED: readonly Served[] = [
 
 function causesTheRulesAllow(operation: Served): ReadonlySet<string> {
   const { permission } = operation;
+  const requires = permission.requires;
+  const membersOnly =
+    (requires?.kind === 'brain-relation' && requires.workspace.relation === 'can_discover') ||
+    (requires?.kind === 'action' &&
+      requires.resource === 'brain' &&
+      requires.workspace.relation === 'can_discover') ||
+    (requires?.kind === 'member-action' && requires.resource === 'brain') ||
+    requires?.kind === 'brain-transfer' ||
+    requires?.kind === 'document-access-removal' ||
+    (requires?.kind === 'document-relation' && requires.document.relation === 'can_share') ||
+    (requires?.kind === 'action' &&
+      requires.resource === 'document' &&
+      requires.action === 'share');
   return new Set([
+    ...(membersOnly ? ['WORKSPACE_MEMBERSHIP_REQUIRED'] : []),
     ...namedRelations(permission.requires).flatMap((named) => relationCauses(named, operation)),
     ...storageCauses(permission),
   ]);

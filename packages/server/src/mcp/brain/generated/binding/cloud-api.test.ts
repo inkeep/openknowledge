@@ -381,7 +381,12 @@ describe('federated API tools', () => {
       origin: 'https://app.openknowledge.com',
       url: 'https://app.openknowledge.com/acme/wine',
       collabUrl: 'wss://app.openknowledge.com/brains/wine/collab',
-      ...brainCapabilities({ kind: 'role', role: 'editor', workspaceReadOnly: false }),
+      ...brainCapabilities({
+        kind: 'role',
+        standing: 'member' as const,
+        role: 'editor',
+        workspaceReadOnly: false,
+      }),
       lastOpenedAt: null,
       createdAt: '2026-09-01T09:00:00.000Z',
       updatedAt: '2026-10-02T10:30:00.000Z',
@@ -517,6 +522,7 @@ describe('federated API tools', () => {
       createdAt: null,
       updatedAt: null,
       ...brainMemberCapabilities({
+        callerStanding: 'member',
         callerRole: 'owner',
         roster: [{ userId, role: 'editor' }],
         member: { userId, role: 'editor' },

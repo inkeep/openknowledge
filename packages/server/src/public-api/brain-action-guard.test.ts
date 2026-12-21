@@ -1,9 +1,16 @@
 import { STORAGE_LIMIT_REACHED_MESSAGES } from '@inkeep/openknowledge-core/cloud-constants';
-import { BrainActionDeniedError } from '@inkeep/openknowledge-core/public-api';
+import {
+  BrainActionDeniedError,
+  brainSettingCapabilities,
+} from '@inkeep/openknowledge-core/public-api';
 import { ORPCError } from '@orpc/server';
 import { describe, expect, test } from 'vitest';
 import type { BrainActionAccess } from '../brain-action-authority.ts';
-import { guardBrainAction, UncheckedBrainActionError } from './brain-action-guard.ts';
+import {
+  brainSettingAccess,
+  guardBrainAction,
+  UncheckedBrainActionError,
+} from './brain-action-guard.ts';
 import { brainAuthorization } from './brain-authorization.test-helper.ts';
 
 const CHECKED: BrainActionAccess = { require: async () => ({ assertCurrent() {} }) };
@@ -18,6 +25,40 @@ async function refusal(run: Promise<void>) {
 }
 
 describe('the brain action guard', () => {
+  test('an Editor cannot use a permission the authority withheld', async () => {
+    const applied = await brainAuthorization('editor')();
+    const getAuthorization = async () => ({
+      ...applied,
+      decision: {
+        ...applied.decision,
+        capabilities: {
+          ...applied.decision.capabilities,
+          canShare: false,
+          canChangeSettings: false,
+          canPurgeTrash: false,
+        },
+      },
+    });
+    for (const action of ['purgeTrash', 'changeSettings'] as const)
+      expect(
+        await refusal(
+          guardBrainAction(
+            { resource: 'brain', storageLimit: 'guard', action },
+            { getAuthorization },
+          ),
+        ),
+      ).toMatchObject({ code: 'INSUFFICIENT_ROLE' });
+    expect(
+      await refusal(
+        guardBrainAction({ resource: 'document', action: 'share' }, { getAuthorization }),
+      ),
+    ).toMatchObject({ code: 'INSUFFICIENT_ROLE' });
+    const access = await brainSettingAccess(getAuthorization);
+    expect(brainSettingCapabilities({ ...access, settingBlocked: false }).change.allowed).toBe(
+      false,
+    );
+  });
+
   test('refuses a role without the permission with the capability reasons', async () => {
     expect(
       await refusal(

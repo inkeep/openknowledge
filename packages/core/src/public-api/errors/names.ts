@@ -5,6 +5,8 @@ export const PROBLEM_TYPE_PREFIX = 'urn:openknowledge:error:';
 export const ERROR_PAGES_URL = `${DOCS_BASE_URL}/errors` as const;
 
 export const ERROR_NAMES = {
+  'published-source-restricted':
+    'Only workspace members can delete a document that is published or being published.',
   'api-canceled': 'The call was canceled before it finished.',
   'api-timeout': 'The API or the server did not answer in time.',
   'api-unreadable': 'The API or OpenKnowledge Cloud answered, but its response could not be read.',
@@ -430,6 +432,7 @@ export const ERROR_NAMES = {
   'version-not-found': 'The document has no version by that identifier.',
   'version-unreadable': 'The version can no longer be read.',
   'workspace-membership-limit': 'The account belongs to the most workspaces it can.',
+  'workspace-membership-required': 'Only workspace members can do this.',
   'workspace-read-only': 'The workspace is read-only.',
   'workspace-required': 'More than one workspace can hold the brain, so one must be named.',
   'write-dropped': 'The write was dropped.',

@@ -193,6 +193,7 @@ test('an undo answers the document with what the caller can do with it', async (
   const { undo, source } = await undoFixture({
     documentCapabilityInputs: async () => ({
       kind: 'brain_role',
+      standing: 'member' as const,
       role: 'editor',
       workspaceReadOnly: true,
     }),

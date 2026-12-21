@@ -14,8 +14,8 @@ describe('the action each operation declares', () => {
 
   it.each([
     ['brains.trash.restore', 'edit'],
-    ['brains.trash.delete', 'edit'],
-    ['brains.trash.empty', 'edit'],
+    ['brains.trash.delete', 'purgeTrash'],
+    ['brains.trash.empty', 'purgeTrash'],
     ['brains.documents.delete', 'edit'],
   ] as const)('%s declares the brain action %s', (operation, action) => {
     expect(OPERATION_ACTIONS[operation]).toEqual({ resource: 'brain', action });

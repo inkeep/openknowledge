@@ -94,8 +94,8 @@ export const updateBrainSettings = procedure(
   {
     credentials: 'api-client',
     permission: {
-      requires: brainRelationAction('can_edit'),
-      text: 'Cloud requests require `can_edit` on the brain. Local requests need no credentials.',
+      requires: brainRelationAction('can_update_settings'),
+      text: 'Cloud requests require workspace membership and `can_update_settings` on the brain. Local requests need no credentials.',
     },
     stability: 'beta',
     effect: 'update',

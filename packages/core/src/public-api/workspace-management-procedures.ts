@@ -619,7 +619,7 @@ export const previewBrainTransfer = procedure(
 )
   .errors({
     FORBIDDEN: {},
-    ...causes('INSUFFICIENT_ROLE', 'SAME_WORKSPACE'),
+    ...causes('WORKSPACE_MEMBERSHIP_REQUIRED', 'INSUFFICIENT_ROLE', 'SAME_WORKSPACE'),
   })
   .input(
     z.strictObject({
@@ -664,6 +664,7 @@ export const transferBrain = procedure(
     PRECONDITION_FAILED: {},
     SERVICE_UNAVAILABLE: {},
     ...causes(
+      'WORKSPACE_MEMBERSHIP_REQUIRED',
       'INSUFFICIENT_ROLE',
       'PREVIEW_CHANGED',
       'ALIAS_TAKEN',

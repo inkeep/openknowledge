@@ -76,7 +76,12 @@ test('rejections reported to the host credentials keep counting toward the resta
         id: 'brain-a',
         name: 'Notes',
         status: 'ready',
-        ...brainCapabilities({ kind: 'role', role: 'editor', workspaceReadOnly: false }),
+        ...brainCapabilities({
+          kind: 'role',
+          standing: 'member',
+          role: 'editor',
+          workspaceReadOnly: false,
+        }),
       })) as typeof fetch,
   });
   const hosts: FakeHost[] = [];

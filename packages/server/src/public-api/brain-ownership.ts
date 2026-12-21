@@ -36,7 +36,7 @@ export function brainOwnership(options: BrainIdOptions, notFoundData?: unknown) 
 }
 
 export function brainAccess<TContext extends Context>(
-  allows: (projectId: string, context: TContext) => Promise<boolean>,
+  allows: (projectId: string, context: TContext, procedure: AnyProcedure) => Promise<boolean>,
   notFoundData?: (projectId: string, context: TContext) => Promise<unknown>,
 ) {
   const access = os
@@ -46,7 +46,7 @@ export function brainAccess<TContext extends Context>(
       if (!isBrainRoute(procedure)) return next();
       const requested = requestedBrainId(input, procedure);
       if (requested === undefined) throw errors.NOT_FOUND({ message: BRAIN_NOT_FOUND_MESSAGE });
-      if (!(await allows(requested, context)))
+      if (!(await allows(requested, context, procedure)))
         throw errors.NOT_FOUND({
           message: BRAIN_NOT_FOUND_MESSAGE,
           data: await notFoundData?.(requested, context),

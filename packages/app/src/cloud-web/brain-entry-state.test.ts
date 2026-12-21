@@ -41,7 +41,12 @@ const member: BrainAccessClassification = {
     collabUrl: null,
     createdAt: '2026-09-01T09:00:00.000Z',
     updatedAt: '2026-10-02T10:30:00.000Z',
-    ...brainCapabilities({ kind: 'role', role: 'editor', workspaceReadOnly: false }),
+    ...brainCapabilities({
+      kind: 'role',
+      standing: 'member',
+      role: 'editor',
+      workspaceReadOnly: false,
+    }),
   },
 };
 const settingUp: BrainAccessClassification = {
@@ -107,7 +112,12 @@ const saved: BrainAccessClassification = {
       { id: 'reader', name: 'Reader', email: 'reader@example.test', image: null },
       '2026-11-14T00:00:00.000Z',
     ),
-    ...brainCapabilities({ kind: 'role', role: 'viewer', workspaceReadOnly: false }),
+    ...brainCapabilities({
+      kind: 'role',
+      standing: 'member',
+      role: 'viewer',
+      workspaceReadOnly: false,
+    }),
   },
 };
 const none: BrainAccessClassification = { kind: 'none' };
@@ -307,7 +317,7 @@ describe('the notice that your brain access changed', () => {
           ...member,
           brain: {
             ...member.brain,
-            ...brainCapabilities({ kind: 'role', role, workspaceReadOnly }),
+            ...brainCapabilities({ kind: 'role', standing: 'member', role, workspaceReadOnly }),
           },
         }
       : member;

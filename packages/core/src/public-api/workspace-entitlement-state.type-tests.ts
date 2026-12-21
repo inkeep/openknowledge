@@ -18,12 +18,12 @@ expectTypeOf<WorkspaceEntitlementState['access']>().toEqualTypeOf<{
 expectTypeOf<keyof typeof READ_ONLY_CAPABILITIES>().toEqualTypeOf<keyof BrainCapabilities>();
 
 expectTypeOf(
-  capabilitiesUnderWorkspaceAccess(brainRoleCapabilities('editor'), {
+  capabilitiesUnderWorkspaceAccess(brainRoleCapabilities('editor', 'member'), {
     state: 'read_only',
   }).canView,
 ).toEqualTypeOf<true>();
 expectTypeOf(
-  capabilitiesUnderWorkspaceAccess(brainRoleCapabilities('editor'), {
+  capabilitiesUnderWorkspaceAccess(brainRoleCapabilities('editor', 'member'), {
     state: 'read_only',
   }),
 ).toExtend<BrainCapabilities>();

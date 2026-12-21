@@ -61,8 +61,12 @@ const _validHasSrc: UploadAssetSuccess = { src: 'foo.png' };
 void _validHasSrc;
 
 const _validPrincipal: PrincipalSuccess = {
-  capabilities: brainCapabilities({ kind: 'role', role: 'owner', workspaceReadOnly: false })
-    .capabilities,
+  capabilities: brainCapabilities({
+    kind: 'role',
+    standing: 'member',
+    role: 'owner',
+    workspaceReadOnly: false,
+  }).capabilities,
   id: 'principal-abc',
   displayName: 'Miles',
   displayEmail: '',

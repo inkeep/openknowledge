@@ -8,7 +8,12 @@ import {
 } from './principal.ts';
 
 const principal = {
-  ...brainCapabilities({ kind: 'role', role: 'editor', workspaceReadOnly: false }),
+  ...brainCapabilities({
+    kind: 'role',
+    standing: 'member',
+    role: 'editor',
+    workspaceReadOnly: false,
+  }),
   id: 'alice',
   displayName: 'Alice',
   displayEmail: '',
@@ -21,6 +26,7 @@ const principal = {
 
 const readOnlyEditor = brainCapabilities({
   kind: 'role',
+  standing: 'member',
   role: 'editor',
   workspaceReadOnly: true,
 });

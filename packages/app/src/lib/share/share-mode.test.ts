@@ -2,11 +2,22 @@ import { brainCapabilities, documentCapabilities } from '@inkeep/openknowledge-c
 import { expect, test } from 'vitest';
 import { type ShareModeInputs, shareMode } from './share-mode';
 
-const brainSharer = brainCapabilities({ kind: 'role', role: 'editor', workspaceReadOnly: false });
-const brainViewer = brainCapabilities({ kind: 'role', role: 'viewer', workspaceReadOnly: false });
+const brainSharer = brainCapabilities({
+  kind: 'role',
+  standing: 'member',
+  role: 'editor',
+  workspaceReadOnly: false,
+});
+const brainViewer = brainCapabilities({
+  kind: 'role',
+  standing: 'member',
+  role: 'viewer',
+  workspaceReadOnly: false,
+});
 const sharedFile = documentCapabilities({ kind: 'file_share', workspaceReadOnly: false });
 const brainRoleFile = documentCapabilities({
   kind: 'brain_role',
+  standing: 'member',
   role: 'editor',
   workspaceReadOnly: false,
 });

@@ -84,6 +84,7 @@ describe('forward-compatible output schemas', () => {
     const brainId = '0195ca00-0000-7000-8000-0000000000a1';
     const { capabilities } = brainCapabilities({
       kind: 'role',
+      standing: 'member',
       role: 'editor',
       workspaceReadOnly: false,
     });

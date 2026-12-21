@@ -1,11 +1,14 @@
 import { describe, expect, test } from 'vitest';
-import { effectiveBrainAccess } from './effective-brain-access.ts';
+import { brainRoleCapabilities, effectiveBrainAccess } from './effective-brain-access.ts';
 
 const OWNER = {
   canView: true,
   canEdit: true,
   canComment: true,
   canShare: true,
+  canManageExistingAccess: true,
+  canPurgeTrash: true,
+  canChangeSettings: true,
   canRename: true,
   canManageOwners: true,
   canDelete: true,
@@ -16,12 +19,20 @@ const VIEWER = {
   canEdit: false,
   canComment: false,
   canShare: false,
+  canManageExistingAccess: false,
+  canPurgeTrash: false,
+  canChangeSettings: false,
   canRename: false,
   canManageOwners: false,
   canDelete: false,
 };
 
 describe('one person’s effective access to a brain', () => {
+  test('a guest owner cannot receive a view grant from the role helper', () => {
+    expect(() => brainRoleCapabilities('owner', 'guest')).toThrow(
+      'This role cannot open the brain',
+    );
+  });
   test.each([
     { named: 'owner', audience: 'team', role: 'owner', source: 'named', capabilities: OWNER },
     { named: 'editor', audience: 'team', role: 'editor', source: 'team', capabilities: EDITOR },
@@ -52,7 +63,7 @@ describe('one person’s effective access to a brain', () => {
     'a full member named $named on a $audience brain is $role, from $source',
     ({ named, audience, role, source, capabilities }) => {
       expect(
-        effectiveBrainAccess({ named, audience, fullMember: true, workspaceReadOnly: false }),
+        effectiveBrainAccess({ named, audience, standing: 'member', workspaceReadOnly: false }),
       ).toEqual({ kind: 'role', role, source, capabilities });
     },
   );
@@ -62,18 +73,18 @@ describe('one person’s effective access to a brain', () => {
       effectiveBrainAccess({
         named: undefined,
         audience: 'restricted',
-        fullMember: true,
+        standing: 'member',
         workspaceReadOnly: false,
       }),
     ).toEqual({ kind: 'none' });
   });
 
   test.each(['owner', 'editor', 'viewer', undefined] as const)(
-    'someone who is not a full member of the workspace has no access, even named %s',
+    'someone with no standing in the workspace has no access, even named %s',
     (named) => {
       for (const audience of ['team', 'restricted'] as const)
         expect(
-          effectiveBrainAccess({ named, audience, fullMember: false, workspaceReadOnly: false }),
+          effectiveBrainAccess({ named, audience, standing: 'none', workspaceReadOnly: false }),
         ).toEqual({ kind: 'none' });
     },
   );
@@ -84,28 +95,34 @@ describe('one person’s effective access to a brain', () => {
       audience: 'restricted',
       role: 'owner',
       source: 'named',
-      capabilities: { ...VIEWER, canRename: true, canManageOwners: true, canDelete: true },
+      capabilities: {
+        ...VIEWER,
+        canManageExistingAccess: true,
+        canRename: true,
+        canManageOwners: true,
+        canDelete: true,
+      },
     },
     {
       named: 'editor',
       audience: 'team',
       role: 'editor',
       source: 'team',
-      capabilities: { ...VIEWER, canRename: true },
+      capabilities: { ...VIEWER, canManageExistingAccess: true, canRename: true },
     },
     {
       named: undefined,
       audience: 'team',
       role: 'editor',
       source: 'team',
-      capabilities: { ...VIEWER, canRename: true },
+      capabilities: { ...VIEWER, canManageExistingAccess: true, canRename: true },
     },
     {
       named: 'editor',
       audience: 'restricted',
       role: 'editor',
       source: 'named',
-      capabilities: { ...VIEWER, canRename: true },
+      capabilities: { ...VIEWER, canManageExistingAccess: true, canRename: true },
     },
     {
       named: 'viewer',
@@ -118,7 +135,7 @@ describe('one person’s effective access to a brain', () => {
     'a read-only workspace keeps a full member named $named on a $audience brain $role, with only viewing, renaming, managing owners and deleting left',
     ({ named, audience, role, source, capabilities }) => {
       expect(
-        effectiveBrainAccess({ named, audience, fullMember: true, workspaceReadOnly: true }),
+        effectiveBrainAccess({ named, audience, standing: 'member', workspaceReadOnly: true }),
       ).toEqual({
         kind: 'role',
         role,
@@ -133,7 +150,7 @@ describe('one person’s effective access to a brain', () => {
       effectiveBrainAccess({
         named: undefined,
         audience: 'restricted',
-        fullMember: true,
+        standing: 'member',
         workspaceReadOnly: true,
       }),
     ).toEqual({ kind: 'none' });

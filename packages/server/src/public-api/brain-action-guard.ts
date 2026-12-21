@@ -1,10 +1,10 @@
 import {
   BrainActionDeniedError,
   type BrainSettingAccess,
+  changeSettings,
   type DeclaredBrainAction,
   declaredBrainAction,
   declaredBrainActionPermission,
-  editBrain,
   getPublicApiMeta,
 } from '@inkeep/openknowledge-core/public-api';
 import {
@@ -83,18 +83,27 @@ export interface GuardedAuthorization {
   readonly actionAccess?: BrainPermissionAccess | BrainActionAccess;
 }
 
-const BRAIN_EDIT: DeclaredBrainAction = {
+const CHANGE_SETTINGS: DeclaredBrainAction = {
   resource: 'brain',
   storageLimit: 'guard',
-  action: editBrain.name,
+  action: changeSettings.name,
 };
 
 export async function brainSettingAccess(
   getAuthorization: Resolved['getAuthorization'],
 ): Promise<BrainSettingAccess> {
   if (getAuthorization === undefined) throw new UncheckedBrainActionError();
-  const { decision, workspaceReadOnly } = await appliedAuthorization(BRAIN_EDIT, getAuthorization);
-  return { kind: 'role', role: decision.role, workspaceReadOnly };
+  const { decision, workspaceReadOnly } = await appliedAuthorization(
+    CHANGE_SETTINGS,
+    getAuthorization,
+  );
+  return {
+    kind: 'role',
+    role: decision.role,
+    standing: decision.standing,
+    capabilities: decision.capabilities,
+    workspaceReadOnly,
+  };
 }
 
 export async function guardDeclaredBrainAction(
@@ -122,11 +131,24 @@ export async function guardBrainAction(
   const denial =
     declared.resource === 'brain'
       ? brainActionDenial(
-          { kind: 'role', role: decision.role, workspaceReadOnly, limits },
+          {
+            kind: 'role',
+            role: decision.role,
+            standing: decision.standing,
+            capabilities: decision.capabilities,
+            workspaceReadOnly,
+            limits,
+          },
           declared,
         )
       : documentActionDenial(
-          { kind: 'brain_role', role: decision.role, workspaceReadOnly },
+          {
+            kind: 'brain_role',
+            role: decision.role,
+            standing: decision.standing,
+            capabilities: decision.capabilities,
+            workspaceReadOnly,
+          },
           declared.action,
         );
   if (denial !== undefined) throw denialError(declared, denial);

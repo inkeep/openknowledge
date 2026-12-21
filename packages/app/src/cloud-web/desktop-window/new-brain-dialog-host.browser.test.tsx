@@ -378,7 +378,12 @@ function signedInWithTeamPlans(endpoint: LocalEndpointStandIn): void {
       updatedAt: '2026-10-02T10:30:00.000Z',
       url: 'https://cloud.example/acme/team-plans/',
 
-      ...brainCapabilities({ kind: 'role', role: 'editor', workspaceReadOnly: false }),
+      ...brainCapabilities({
+        kind: 'role',
+        standing: 'member',
+        role: 'editor',
+        workspaceReadOnly: false,
+      }),
     }),
   );
 }
@@ -463,7 +468,12 @@ function signedInOnTeamPlansWithAtlas(endpoint: LocalEndpointStandIn): void {
           updatedAt: '2026-10-02T10:30:00.000Z',
           url: 'https://cloud.example/acme/atlas/',
 
-          ...brainCapabilities({ kind: 'role', role: 'editor', workspaceReadOnly: false }),
+          ...brainCapabilities({
+            kind: 'role',
+            standing: 'member',
+            role: 'editor',
+            workspaceReadOnly: false,
+          }),
         })
       : Response.json({
           id: PLANS_ID,
@@ -479,7 +489,12 @@ function signedInOnTeamPlansWithAtlas(endpoint: LocalEndpointStandIn): void {
           updatedAt: '2026-10-02T10:30:00.000Z',
           url: 'https://cloud.example/acme/team-plans/',
 
-          ...brainCapabilities({ kind: 'role', role: 'editor', workspaceReadOnly: false }),
+          ...brainCapabilities({
+            kind: 'role',
+            standing: 'member',
+            role: 'editor',
+            workspaceReadOnly: false,
+          }),
         }),
   );
 }

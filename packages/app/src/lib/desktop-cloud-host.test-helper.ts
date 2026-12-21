@@ -130,6 +130,7 @@ export function answerAsAnEmptyCloudBrain(
       brainSettingCapabilities({
         ...facts,
         kind: 'role',
+        standing: 'member' as const,
         role: 'editor',
         workspaceReadOnly: false,
       }),

@@ -54,6 +54,7 @@ export default {
     'rustup',
     'magick',
     'pwsh',
+    'fga',
   ],
   ignoreIssues: {
     ...unreachedBackgroundHostModules,

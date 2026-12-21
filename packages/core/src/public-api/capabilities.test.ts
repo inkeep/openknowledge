@@ -112,31 +112,31 @@ const TRUTH_TABLE: readonly {
 }[] = [
   {
     name: 'an owner in a writable workspace',
-    inputs: { kind: 'role', role: 'owner', workspaceReadOnly: false },
+    inputs: { kind: 'role', standing: 'member' as const, role: 'owner', workspaceReadOnly: false },
     capabilities: ALL_ON,
     capabilityReasons: {},
   },
   {
     name: 'an editor in a writable workspace',
-    inputs: { kind: 'role', role: 'editor', workspaceReadOnly: false },
+    inputs: { kind: 'role', standing: 'member' as const, role: 'editor', workspaceReadOnly: false },
     capabilities: { ...ALL_ON, canManageOwners: false, canDelete: false },
     capabilityReasons: { canManageOwners: [ROLE], canDelete: [ROLE] },
   },
   {
     name: 'a viewer in a writable workspace',
-    inputs: { kind: 'role', role: 'viewer', workspaceReadOnly: false },
+    inputs: { kind: 'role', standing: 'member' as const, role: 'viewer', workspaceReadOnly: false },
     capabilities: ALL_OFF,
     capabilityReasons: everyCapability([ROLE]),
   },
   {
     name: 'an owner in a read-only workspace',
-    inputs: { kind: 'role', role: 'owner', workspaceReadOnly: true },
+    inputs: { kind: 'role', standing: 'member' as const, role: 'owner', workspaceReadOnly: true },
     capabilities: { ...ALL_OFF, canManageOwners: true, canDelete: true, canRename: true },
     capabilityReasons: { canEdit: [READ_ONLY], canComment: [READ_ONLY], canShare: [READ_ONLY] },
   },
   {
     name: 'an editor in a read-only workspace',
-    inputs: { kind: 'role', role: 'editor', workspaceReadOnly: true },
+    inputs: { kind: 'role', standing: 'member' as const, role: 'editor', workspaceReadOnly: true },
     capabilities: { ...ALL_OFF, canRename: true },
     capabilityReasons: {
       canEdit: [READ_ONLY],
@@ -148,7 +148,7 @@ const TRUTH_TABLE: readonly {
   },
   {
     name: 'a viewer in a read-only workspace',
-    inputs: { kind: 'role', role: 'viewer', workspaceReadOnly: true },
+    inputs: { kind: 'role', standing: 'member' as const, role: 'viewer', workspaceReadOnly: true },
     capabilities: ALL_OFF,
     capabilityReasons: {
       canEdit: [ROLE, READ_ONLY],
@@ -179,18 +179,55 @@ const EVERY_INPUT: readonly { readonly name: string; readonly inputs: BrainCapab
   ...BrainRoleSchema.options.flatMap((role) =>
     [false, true].map((workspaceReadOnly) => ({
       name: `${role} in a ${workspaceReadOnly ? 'read-only' : 'writable'} workspace`,
-      inputs: { kind: 'role' as const, role, workspaceReadOnly },
+      inputs: { kind: 'role' as const, standing: 'member' as const, role, workspaceReadOnly },
     })),
   ),
 ];
 
 describe('what a person can do on a brain, and why not', () => {
+  test('a guest Editor can leave a read-only brain but cannot change settings, share or empty Trash', () => {
+    const guest = {
+      kind: 'role',
+      standing: 'guest',
+      role: 'editor',
+      workspaceReadOnly: true,
+    } as const;
+    const { capabilities } = brainCapabilities(guest);
+    expect(capabilities.leave).toEqual({ allowed: true, reasons: [] });
+    expect(capabilities.edit).toEqual({ allowed: false, reasons: [READ_ONLY] });
+    for (const action of ['share', 'changeSettings', 'purgeTrash'] as const)
+      expect(capabilities[action]).toEqual({
+        allowed: false,
+        reasons: ['workspace_membership_required', READ_ONLY],
+      });
+    expect(documentCapabilities({ ...guest, kind: 'brain_role' }).capabilities.share).toEqual(
+      capabilities.share,
+    );
+  });
+
+  test.each(['last_owner', 'no_named_role'] as const)(
+    'cannot leave when blocked by %s',
+    (leaveBlockedBy) => {
+      const { capabilities } = brainCapabilities({
+        kind: 'role',
+        standing: 'member',
+        role: leaveBlockedBy === 'last_owner' ? 'owner' : 'editor',
+        leaveBlockedBy,
+        workspaceReadOnly: false,
+      });
+      expect(capabilities.leave).toEqual({ allowed: false, reasons: [leaveBlockedBy] });
+    },
+  );
   test.each(TRUTH_TABLE)('$name', ({ inputs, capabilities, capabilityReasons }) => {
     expect(brainCapabilities(inputs)).toEqual({
       capabilities: {
         ...asObject(CAPABILITY_KEYS, capabilities, capabilityReasons),
+        leave:
+          inputs.kind === 'role'
+            ? { allowed: true, reasons: [] }
+            : { allowed: false, reasons: capabilityReasons.canEdit },
         ...Object.fromEntries(
-          LIMITED_ACTIONS.map((action) => [
+          [...LIMITED_ACTIONS, 'purgeTrash', 'changeSettings'].map((action) => [
             action,
             {
               allowed: capabilities.canEdit,
@@ -214,8 +251,17 @@ describe('what a person can do on a brain, and why not', () => {
     ({ inputs }) => {
       const { capabilities } = brainCapabilities(inputs);
       expect(Object.keys(capabilities)).toEqual([
-        ...CAPABILITY_KEYS.map((key) => ACTION_OF[key]),
-        ...LIMITED_ACTIONS,
+        'edit',
+        'comment',
+        'share',
+        'purgeTrash',
+        'changeSettings',
+        'manageOwners',
+        'delete',
+        'rename',
+        'createDocuments',
+        'upload',
+        'leave',
       ]);
       expect(Object.keys(capabilities)).toEqual(BRAIN_ACTIONS);
       for (const entry of Object.values(capabilities))
@@ -225,7 +271,12 @@ describe('what a person can do on a brain, and why not', () => {
 
   test('a viewer in a read-only workspace learns that subscribing alone would not let them edit', () => {
     const read = readBrainCapabilities(
-      brainCapabilities({ kind: 'role', role: 'viewer', workspaceReadOnly: true }).capabilities,
+      brainCapabilities({
+        kind: 'role',
+        standing: 'member',
+        role: 'viewer',
+        workspaceReadOnly: true,
+      }).capabilities,
     );
     expect(can(read, 'edit')).toBe(false);
     expect(whyNot(read, 'edit')).toEqual([ROLE, READ_ONLY]);
@@ -233,7 +284,12 @@ describe('what a person can do on a brain, and why not', () => {
 
   test('an editor in a read-only workspace learns that subscribing alone would not let them delete the brain', () => {
     const read = readBrainCapabilities(
-      brainCapabilities({ kind: 'role', role: 'editor', workspaceReadOnly: true }).capabilities,
+      brainCapabilities({
+        kind: 'role',
+        standing: 'member',
+        role: 'editor',
+        workspaceReadOnly: true,
+      }).capabilities,
     );
     expect(whyNot(read, 'delete')).toEqual([ROLE]);
     expect(whyNot(read, 'manageOwners')).toEqual([ROLE]);
@@ -253,11 +309,11 @@ describe('what a person can do on a brain, and why not', () => {
       const enforced = effectiveBrainAccess({
         named: role,
         audience: 'restricted',
-        fullMember: true,
+        standing: 'member',
         workspaceReadOnly,
       });
       if (enforced.kind !== 'role') throw new Error('A named role always grants brain access');
-      const roleGrants = brainRoleCapabilities(role);
+      const roleGrants = brainRoleCapabilities(role, 'member');
       const combined = capabilitiesUnderWorkspaceAccess(
         roleGrants,
         workspaceReadOnly ? { state: 'read_only' } : null,
@@ -265,7 +321,8 @@ describe('what a person can do on a brain, and why not', () => {
       expect(combined).toEqual(enforced.capabilities);
       const { canEdit, canComment, canShare, canManageOwners, canDelete } = enforced.capabilities;
       const read = readBrainCapabilities(
-        brainCapabilities({ kind: 'role', role, workspaceReadOnly }).capabilities,
+        brainCapabilities({ kind: 'role', standing: 'member', role, workspaceReadOnly })
+          .capabilities,
       );
       expect(
         Object.fromEntries(BRAIN_ACTIONS.map((action) => [action, can(read, action)])),
@@ -276,6 +333,9 @@ describe('what a person can do on a brain, and why not', () => {
         manageOwners: canManageOwners,
         delete: canDelete,
         rename: roleGrants.canShare,
+        purgeTrash: canEdit,
+        changeSettings: canEdit,
+        leave: true,
         createDocuments: canEdit,
         upload: canEdit,
       });
@@ -343,11 +403,18 @@ describe('what a workspace over a storage limit stops on a brain', () => {
       },
     },
   ] as const)('$name', ({ inputs, refused }) => {
-    expect(limited({ kind: 'role', ...inputs })).toEqual(refused);
+    expect(limited({ kind: 'role', standing: 'member' as const, ...inputs })).toEqual(refused);
   });
 
   test('a host with no workspace limits reports creating and uploading by the role alone', () => {
-    expect(limited({ kind: 'role', role: 'editor', workspaceReadOnly: false })).toEqual({
+    expect(
+      limited({
+        kind: 'role',
+        standing: 'member' as const,
+        role: 'editor',
+        workspaceReadOnly: false,
+      }),
+    ).toEqual({
       edit: [],
       createDocuments: [],
       upload: [],
@@ -373,7 +440,13 @@ describe('what a workspace over a storage limit stops on a brain', () => {
     for (const documentStorage of ['within', 'over'] as const)
       for (const assetStorage of ['within', 'over'] as const) {
         const limits = { documentStorage, assetStorage };
-        const refused = limited({ kind: 'role', role: 'owner', workspaceReadOnly: false, limits });
+        const refused = limited({
+          kind: 'role',
+          standing: 'member' as const,
+          role: 'owner',
+          workspaceReadOnly: false,
+          limits,
+        });
         for (const action of LIMITED_ACTIONS)
           expect(
             refused[action],
@@ -387,6 +460,7 @@ describe('what a workspace over a storage limit stops on a brain', () => {
       brainPermissionReasons(
         {
           kind: 'role',
+          standing: 'member' as const,
           role: 'viewer',
           workspaceReadOnly: false,
           limits: { documentStorage: 'over', assetStorage: 'over' },
@@ -409,6 +483,7 @@ describe('the published capability shape', () => {
   ])('an entry allowed with reasons, or refused without any, is not a capability: %j', (edit) => {
     const { capabilities } = brainCapabilities({
       kind: 'role',
+      standing: 'member',
       role: 'owner',
       workspaceReadOnly: false,
     });
@@ -442,6 +517,7 @@ describe('the published capability shape', () => {
   test('a client accepts a reason and an action it does not know yet, and reads only the actions it knows', () => {
     const owner = brainCapabilities({
       kind: 'role',
+      standing: 'member',
       role: 'owner',
       workspaceReadOnly: false,
     }).capabilities;
@@ -461,6 +537,7 @@ describe('the published capability shape', () => {
   test('the schema requires every known action and permits unknown actions', () => {
     const owner = brainCapabilities({
       kind: 'role',
+      standing: 'member',
       role: 'owner',
       workspaceReadOnly: false,
     }).capabilities;
@@ -493,7 +570,12 @@ describe('whether a reason blocks a brain capability', () => {
   test.each(['owner', 'editor', 'viewer'] as const)(
     'a read-only workspace blocks editing a brain with the %s role',
     (role) => {
-      const { capabilities } = brainCapabilities({ kind: 'role', role, workspaceReadOnly: true });
+      const { capabilities } = brainCapabilities({
+        kind: 'role',
+        standing: 'member',
+        role,
+        workspaceReadOnly: true,
+      });
       expect(editBlockedBy(capabilities, READ_ONLY)).toBe(true);
     },
   );
@@ -501,6 +583,7 @@ describe('whether a reason blocks a brain capability', () => {
   test('a brain viewer in a workspace in good standing is blocked by role, not by the workspace', () => {
     const { capabilities } = brainCapabilities({
       kind: 'role',
+      standing: 'member',
       role: 'viewer',
       workspaceReadOnly: false,
     });
@@ -511,6 +594,7 @@ describe('whether a reason blocks a brain capability', () => {
   test('an allowed brain capability is blocked by nothing', () => {
     const { capabilities } = brainCapabilities({
       kind: 'role',
+      standing: 'member',
       role: 'owner',
       workspaceReadOnly: false,
     });
@@ -553,7 +637,10 @@ describe('why a refused brain action was refused', () => {
     'an action that needs two capabilities lists every reason either names once, the role first: $role, read-only $workspaceReadOnly',
     ({ role, workspaceReadOnly, reasons }) => {
       expect(
-        brainActionReasons({ kind: 'role', role, workspaceReadOnly }, ['manageOwners', 'share']),
+        brainActionReasons({ kind: 'role', standing: 'member' as const, role, workspaceReadOnly }, [
+          'manageOwners',
+          'share',
+        ]),
       ).toEqual(reasons);
     },
   );
@@ -567,7 +654,9 @@ describe('why a refused brain action was refused', () => {
     'changing or removing a member, or listing file invitations, follows the role alone: $role, read-only $workspaceReadOnly',
     ({ role, workspaceReadOnly, reasons }) => {
       expect(
-        brainActionReasons({ kind: 'role', role, workspaceReadOnly }, ['manageExistingAccess']),
+        brainActionReasons({ kind: 'role', standing: 'member' as const, role, workspaceReadOnly }, [
+          'manageExistingAccess',
+        ]),
       ).toEqual(reasons);
     },
   );
@@ -592,9 +681,12 @@ describe('why a refused brain action was refused', () => {
   ] as const)(
     'a brain permission names the reasons of the capability it gates: $permission for a $role, read-only $workspaceReadOnly',
     ({ permission, role, workspaceReadOnly, reasons }) => {
-      expect(brainPermissionReasons({ kind: 'role', role, workspaceReadOnly }, permission)).toEqual(
-        reasons,
-      );
+      expect(
+        brainPermissionReasons(
+          { kind: 'role', standing: 'member' as const, role, workspaceReadOnly },
+          permission,
+        ),
+      ).toEqual(reasons);
     },
   );
 
@@ -666,21 +758,36 @@ const DOCUMENT_TRUTH_TABLE: readonly {
 }[] = [
   {
     name: 'a brain owner in a writable workspace',
-    inputs: { kind: 'brain_role', role: 'owner', workspaceReadOnly: false },
+    inputs: {
+      kind: 'brain_role',
+      standing: 'member' as const,
+      role: 'owner',
+      workspaceReadOnly: false,
+    },
     role: 'owner',
     capabilities: DOCUMENT_ALL_ON,
     capabilityReasons: {},
   },
   {
     name: 'a brain editor in a writable workspace',
-    inputs: { kind: 'brain_role', role: 'editor', workspaceReadOnly: false },
+    inputs: {
+      kind: 'brain_role',
+      standing: 'member' as const,
+      role: 'editor',
+      workspaceReadOnly: false,
+    },
     role: 'editor',
     capabilities: DOCUMENT_ALL_ON,
     capabilityReasons: {},
   },
   {
     name: 'a brain viewer in a writable workspace',
-    inputs: { kind: 'brain_role', role: 'viewer', workspaceReadOnly: false },
+    inputs: {
+      kind: 'brain_role',
+      standing: 'member' as const,
+      role: 'viewer',
+      workspaceReadOnly: false,
+    },
     role: 'viewer',
     capabilities: DOCUMENT_ALL_OFF,
     capabilityReasons: everyDocumentCapability([ROLE]),
@@ -694,21 +801,36 @@ const DOCUMENT_TRUTH_TABLE: readonly {
   },
   {
     name: 'a brain owner in a read-only workspace',
-    inputs: { kind: 'brain_role', role: 'owner', workspaceReadOnly: true },
+    inputs: {
+      kind: 'brain_role',
+      standing: 'member' as const,
+      role: 'owner',
+      workspaceReadOnly: true,
+    },
     role: 'owner',
     capabilities: DOCUMENT_ALL_OFF,
     capabilityReasons: everyDocumentCapability([READ_ONLY]),
   },
   {
     name: 'a brain editor in a read-only workspace',
-    inputs: { kind: 'brain_role', role: 'editor', workspaceReadOnly: true },
+    inputs: {
+      kind: 'brain_role',
+      standing: 'member' as const,
+      role: 'editor',
+      workspaceReadOnly: true,
+    },
     role: 'editor',
     capabilities: DOCUMENT_ALL_OFF,
     capabilityReasons: everyDocumentCapability([READ_ONLY]),
   },
   {
     name: 'a brain viewer in a read-only workspace',
-    inputs: { kind: 'brain_role', role: 'viewer', workspaceReadOnly: true },
+    inputs: {
+      kind: 'brain_role',
+      standing: 'member' as const,
+      role: 'viewer',
+      workspaceReadOnly: true,
+    },
     role: 'viewer',
     capabilities: DOCUMENT_ALL_OFF,
     capabilityReasons: everyDocumentCapability([ROLE, READ_ONLY]),
@@ -732,7 +854,11 @@ describe('what a person can do with one file, and why not', () => {
 
   test('the table covers every way a file reply can be built', () => {
     const every = [
-      ...BrainRoleSchema.options.map((role) => ({ kind: 'brain_role' as const, role })),
+      ...BrainRoleSchema.options.map((role) => ({
+        kind: 'brain_role' as const,
+        standing: 'member' as const,
+        role,
+      })),
       { kind: 'file_share' as const },
     ].flatMap((access) =>
       [false, true].map((workspaceReadOnly) => ({ ...access, workspaceReadOnly })),
@@ -755,13 +881,14 @@ describe('what a person can do with one file, and why not', () => {
       const enforced = effectiveBrainAccess({
         named: role,
         audience: 'restricted',
-        fullMember: true,
+        standing: 'member',
         workspaceReadOnly,
       });
       if (enforced.kind !== 'role') throw new Error('A named role always grants brain access');
       const { canEdit, canComment, canShare } = enforced.capabilities;
       const read = readDocumentCapabilities(
-        documentCapabilities({ kind: 'brain_role', role, workspaceReadOnly }).capabilities,
+        documentCapabilities({ kind: 'brain_role', standing: 'member', role, workspaceReadOnly })
+          .capabilities,
       );
       expect(
         Object.fromEntries(DOCUMENT_ACTIONS.map((action) => [action, can(read, action)])),
@@ -795,6 +922,7 @@ describe('what a person can do with one file, and why not', () => {
     (edit) => {
       const { capabilities } = documentCapabilities({
         kind: 'brain_role',
+        standing: 'member',
         role: 'owner',
         workspaceReadOnly: false,
       });
@@ -820,6 +948,7 @@ describe('what a person can do with one file, and why not', () => {
   test('a client reads each file action it knows and ignores one it does not', () => {
     const editor = documentCapabilities({
       kind: 'brain_role',
+      standing: 'member',
       role: 'editor',
       workspaceReadOnly: false,
     }).capabilities;
@@ -880,8 +1009,16 @@ describe('why a refused file action was refused', () => {
       for (const workspaceReadOnly of [false, true])
         for (const action of ['edit', 'comment', 'share', 'manageExistingAccess'] as const)
           expect(
-            documentActionReasons({ kind: 'brain_role', role, workspaceReadOnly }, [action]),
-          ).toEqual(brainActionReasons({ kind: 'role', role, workspaceReadOnly }, [action]));
+            documentActionReasons(
+              { kind: 'brain_role', standing: 'member' as const, role, workspaceReadOnly },
+              [action],
+            ),
+          ).toEqual(
+            brainActionReasons(
+              { kind: 'role', standing: 'member' as const, role, workspaceReadOnly },
+              [action],
+            ),
+          );
     },
   );
 });
@@ -894,7 +1031,13 @@ describe('brain setting changes', () => {
     ['viewer', true, [ROLE, READ_ONLY]],
   ] as const)('a %s in a workspace with read-only %s', (role, workspaceReadOnly, reasons) => {
     expect(
-      brainSettingCapabilities({ kind: 'role', role, workspaceReadOnly, settingBlocked: false }),
+      brainSettingCapabilities({
+        kind: 'role',
+        standing: 'member' as const,
+        role,
+        workspaceReadOnly,
+        settingBlocked: false,
+      }),
     ).toEqual({
       change: { allowed: reasons.length === 0, reasons },
     });
