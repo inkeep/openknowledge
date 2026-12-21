@@ -2769,6 +2769,9 @@ msgstr "किसी दूसरे प्रोग्राम में {lock
 msgid "Another publish of this brain is still running. Try again in a moment."
 msgstr "इस ब्रेन का एक और प्रकाशन अभी चल रहा है। कुछ देर बाद फिर से प्रयास करें।"
 
+msgid "Answered"
+msgstr "उत्तर दिया गया"
+
 msgid "Any brains {name} owns alone will move to you."
 msgstr "जिन ब्रेन के एकमात्र स्वामी {name} हैं, वे आपके पास आ जाएँगे।"
 
@@ -5552,6 +5555,9 @@ msgstr "{name} का आमंत्रण अस्वीकार करे�
 
 msgid "Decline the invitation to {workspace}?"
 msgstr "{workspace} का आमंत्रण अस्वीकार करें?"
+
+msgid "Declined"
+msgstr "अस्वीकार किया गया"
 
 msgid "Default"
 msgstr "डिफ़ॉल्ट"
@@ -9677,6 +9683,9 @@ msgstr "अगला पेज"
 msgid "Next tab"
 msgstr "अगला टैब"
 
+msgid "No"
+msgstr "नहीं"
+
 msgid "No access"
 msgstr "कोई पहुँच नहीं"
 
@@ -9712,6 +9721,9 @@ msgstr "इस डिवाइस पर कोई AI टूल नहीं म
 
 msgid "No answer came in time, so this chat runs without the hooks, MCP servers and settings in {0}."
 msgstr "समय पर कोई जवाब नहीं आया, इसलिए यह चैट {0} के हुक, MCP सर्वर और सेटिंग के बिना चलती है।"
+
+msgid "No answer was sent. This request is no longer active."
+msgstr "कोई उत्तर नहीं भेजा गया। यह अनुरोध अब सक्रिय नहीं है।"
 
 msgid "No assets yet"
 msgstr "अभी कोई एसेट नहीं"
@@ -14377,6 +14389,9 @@ msgstr "उप-एजेंट"
 msgid "Subfolder under current folder"
 msgstr "मौजूदा फ़ोल्डर के अंतर्गत उप-फ़ोल्डर"
 
+msgid "Submit"
+msgstr "सबमिट करें"
+
 msgid "Subscribe"
 msgstr "सदस्यता लें"
 
@@ -18288,6 +18303,9 @@ msgstr "OpenKnowledge एक्सटेंशन लिख दिया गय�
 
 msgid "Yearly"
 msgstr "वार्षिक"
+
+msgid "Yes"
+msgstr "हाँ"
 
 msgid "You"
 msgstr "आप"

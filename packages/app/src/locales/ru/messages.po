@@ -2771,6 +2771,9 @@ msgstr "Файл блокировки сервера по пути {lockPath} о
 msgid "Another publish of this brain is still running. Try again in a moment."
 msgstr "Другая публикация этого мозга ещё выполняется. Повторите попытку чуть позже."
 
+msgid "Answered"
+msgstr "Ответ отправлен"
+
 msgid "Any brains {name} owns alone will move to you."
 msgstr "Мозги, единственным владельцем которых является {name}, перейдут к вам."
 
@@ -5554,6 +5557,9 @@ msgstr "Отклонить приглашение в рабочее простр
 
 msgid "Decline the invitation to {workspace}?"
 msgstr "Отклонить приглашение в {workspace}?"
+
+msgid "Declined"
+msgstr "Отклонено"
 
 msgid "Default"
 msgstr "По умолчанию"
@@ -9679,6 +9685,9 @@ msgstr "Следующая страница"
 msgid "Next tab"
 msgstr "Следующая вкладка"
 
+msgid "No"
+msgstr "Нет"
+
 msgid "No access"
 msgstr "Нет доступа"
 
@@ -9714,6 +9723,9 @@ msgstr "На этом устройстве не найдено инструме�
 
 msgid "No answer came in time, so this chat runs without the hooks, MCP servers and settings in {0}."
 msgstr "Ответ не пришёл вовремя, поэтому этот чат работает без хуков, серверов MCP и настроек из {0}."
+
+msgid "No answer was sent. This request is no longer active."
+msgstr "Ответ не был отправлен. Этот запрос больше не активен."
 
 msgid "No assets yet"
 msgstr "Ресурсов пока нет"
@@ -14379,6 +14391,9 @@ msgstr "субагенты"
 msgid "Subfolder under current folder"
 msgstr "Вложенная папка в текущей папке"
 
+msgid "Submit"
+msgstr "Отправить"
+
 msgid "Subscribe"
 msgstr "Подписаться"
 
@@ -18290,6 +18305,9 @@ msgstr "Расширение OpenKnowledge записано, но папку н�
 
 msgid "Yearly"
 msgstr "Ежегодно"
+
+msgid "Yes"
+msgstr "Да"
 
 msgid "You"
 msgstr "Вы"

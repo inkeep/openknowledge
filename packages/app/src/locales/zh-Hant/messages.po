@@ -2769,6 +2769,9 @@ msgstr "其他程式已開啟伺服器鎖定檔 {lockPath}。請關閉該程式�
 msgid "Another publish of this brain is still running. Try again in a moment."
 msgstr "此大腦的另一次發布仍在進行中。請稍後再試。"
 
+msgid "Answered"
+msgstr "已回答"
+
 msgid "Any brains {name} owns alone will move to you."
 msgstr "{name} 是唯一擁有者的大腦將轉移給你。"
 
@@ -5552,6 +5555,9 @@ msgstr "拒絕 {name} 的邀請"
 
 msgid "Decline the invitation to {workspace}?"
 msgstr "要拒絕加入 {workspace} 的邀請嗎？"
+
+msgid "Declined"
+msgstr "已拒絕"
 
 msgid "Default"
 msgstr "預設"
@@ -9677,6 +9683,9 @@ msgstr "下一頁"
 msgid "Next tab"
 msgstr "下一個分頁"
 
+msgid "No"
+msgstr "否"
+
 msgid "No access"
 msgstr "無存取權"
 
@@ -9712,6 +9721,9 @@ msgstr "在這部裝置上找不到 AI 工具。"
 
 msgid "No answer came in time, so this chat runs without the hooks, MCP servers and settings in {0}."
 msgstr "未能及時收到回答，因此此聊天在不使用 {0} 中的鉤子、MCP 伺服器和設定的情況下執行。"
+
+msgid "No answer was sent. This request is no longer active."
+msgstr "未傳送回答。此請求已不再有效。"
 
 msgid "No assets yet"
 msgstr "尚無資產"
@@ -14377,6 +14389,9 @@ msgstr "子代理"
 msgid "Subfolder under current folder"
 msgstr "目前資料夾底下的子資料夾"
 
+msgid "Submit"
+msgstr "提交"
+
 msgid "Subscribe"
 msgstr "訂閱"
 
@@ -18288,6 +18303,9 @@ msgstr "已寫入 OpenKnowledge 擴充功能，但無法將該資料夾標記為
 
 msgid "Yearly"
 msgstr "按年"
+
+msgid "Yes"
+msgstr "是"
 
 msgid "You"
 msgstr "你"

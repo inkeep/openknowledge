@@ -8,6 +8,8 @@ export function transcriptItemId(item: RenderedItem, index: number): string {
       return `tool:${item.toolCallId}`;
     case 'permission':
       return `perm:${item.requestId}`;
+    case 'elicitation':
+      return `elicitation:${item.requestId}`;
     case 'binary_consent':
       return `binary-consent:${item.requestId}`;
     case 'runtime_consent':

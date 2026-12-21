@@ -99,3 +99,49 @@ describe('a session whose log the window replaced', () => {
     ]);
   });
 });
+
+describe('agent form questions', () => {
+  const question = (resolved: Partial<Extract<ThreadEvent, { kind: 'elicitation_resolved' }>>) =>
+    replay([
+      { kind: 'turn_started', ts: ASKED_AT - 5 },
+      {
+        kind: 'elicitation_request',
+        requestId: 'q1',
+        message: 'Pick one',
+        fields: [{ key: 'ok', label: 'OK', required: true, kind: 'boolean' }],
+        ts: ASKED_AT,
+      },
+      {
+        kind: 'elicitation_resolved',
+        requestId: 'q1',
+        action: 'decline',
+        auto: false,
+        ts: ASKED_AT + 1_000,
+        ...resolved,
+      } as ThreadEvent,
+      { kind: 'turn_ended', stopReason: 'end_turn', ts: ASKED_AT + 2_000 },
+    ]);
+
+  test.each([
+    [
+      'an answered question withdraws the needs-input banner',
+      { action: 'decline' as const },
+      [
+        { kind: 'raise', state: 'needs-input' },
+        { kind: 'withdraw' },
+        { kind: 'raise', state: 'finished' },
+      ],
+    ],
+    [
+      'a question that timed out reports the agent stopped waiting',
+      { action: 'cancel' as const, auto: true, reason: 'timeout' as const },
+      [
+        { kind: 'raise', state: 'needs-input' },
+        { kind: 'raise', state: 'stopped-waiting' },
+        { kind: 'raise', state: 'stopped-unanswered' },
+      ],
+    ],
+  ])('%s', (_name, resolved, banners) => {
+    expect(question(resolved).banners).toEqual(banners);
+  });
+});

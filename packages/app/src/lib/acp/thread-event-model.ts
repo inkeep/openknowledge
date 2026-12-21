@@ -3,6 +3,9 @@ import {
   isCodexLegacyWarningUpdate,
 } from '@inkeep/openknowledge-core/acp/codex-legacy-notice';
 import {
+  type ElicitationAction,
+  type ElicitationContent,
+  type ElicitationField,
   FIRST_MESSAGE_UNSEEN,
   type FirstMessageState,
   firstMessageSettledBy,
@@ -104,6 +107,14 @@ export interface RenderedTerminal {
 
 const TERMINAL_RENDER_CHAR_CAP = 64_000;
 
+export interface RenderedElicitation {
+  kind: 'elicitation';
+  requestId: string;
+  message: string;
+  fields: ElicitationField[];
+  resolved: { action: ElicitationAction; content: ElicitationContent | null; auto: boolean } | null;
+}
+
 interface RenderedBinaryConsent {
   kind: 'binary_consent';
   requestId: string;
@@ -171,6 +182,7 @@ export type RenderedItem =
   | RenderedMessage
   | RenderedToolCall
   | RenderedPermission
+  | RenderedElicitation
   | RenderedNotice
   | RenderedAgentNotice
   | RenderedBinaryConsent
@@ -413,6 +425,15 @@ export class ThreadRenderModelBuilder {
       this.items[index] = { ...item, unsent: true };
   }
 
+  private closeEarlierProcessElicitations(): void {
+    for (let index = 0; index < this.items.length; index += 1) {
+      const item = this.items[index];
+      if (item.kind === 'elicitation' && item.resolved === null) {
+        this.items[index] = { ...item, resolved: { action: 'cancel', content: null, auto: true } };
+      }
+    }
+  }
+
   private closePendingBinaryConsents(): void {
     for (let index = 0; index < this.items.length; index += 1) {
       const item = this.items[index];
@@ -541,6 +562,7 @@ export class ThreadRenderModelBuilder {
         break;
       case 'status': {
         this.closePendingBinaryConsents();
+        if (event.status === 'spawning') this.closeEarlierProcessElicitations();
         if (event.status === 'exited') {
           this.stopUnfinishedToolCalls();
         }
@@ -648,6 +670,31 @@ export class ThreadRenderModelBuilder {
         if (resolved.toolCallId !== null) {
           this.permissionsByToolCall[resolved.toolCallId] = resolved;
         }
+        break;
+      }
+      case 'elicitation_request':
+        this.items.push({
+          kind: 'elicitation',
+          requestId: event.requestId,
+          message: event.message,
+          fields: event.fields,
+          resolved: null,
+        });
+        break;
+      case 'elicitation_resolved': {
+        const index = this.items.findIndex(
+          (item) => item.kind === 'elicitation' && item.requestId === event.requestId,
+        );
+        const item = this.items[index];
+        if (item?.kind === 'elicitation')
+          this.items[index] = {
+            ...item,
+            resolved: {
+              action: event.action,
+              content: event.action === 'accept' ? event.content : null,
+              auto: event.auto,
+            },
+          };
         break;
       }
       case 'binary_consent_request':

@@ -2769,6 +2769,9 @@ msgstr "Outro programa está com o arquivo de bloqueio do servidor em {lockPath}
 msgid "Another publish of this brain is still running. Try again in a moment."
 msgstr "Outra publicação deste cérebro ainda está em andamento. Tente novamente em instantes."
 
+msgid "Answered"
+msgstr "Respondido"
+
 msgid "Any brains {name} owns alone will move to you."
 msgstr "Os cérebros dos quais {name} é o único proprietário passarão para você."
 
@@ -5552,6 +5555,9 @@ msgstr "Recusar o convite para {name}"
 
 msgid "Decline the invitation to {workspace}?"
 msgstr "Recusar o convite para {workspace}?"
+
+msgid "Declined"
+msgstr "Recusado"
 
 msgid "Default"
 msgstr "Padrao"
@@ -9677,6 +9683,9 @@ msgstr "Próxima página"
 msgid "Next tab"
 msgstr "Próxima aba"
 
+msgid "No"
+msgstr "Não"
+
 msgid "No access"
 msgstr "Sem acesso"
 
@@ -9712,6 +9721,9 @@ msgstr "Nenhuma ferramenta de IA foi encontrada neste dispositivo."
 
 msgid "No answer came in time, so this chat runs without the hooks, MCP servers and settings in {0}."
 msgstr "Nenhuma resposta chegou a tempo, então este chat roda sem os hooks, servidores MCP e configurações de {0}."
+
+msgid "No answer was sent. This request is no longer active."
+msgstr "Nenhuma resposta foi enviada. Esta solicitação não está mais ativa."
 
 msgid "No assets yet"
 msgstr "Ainda não há recursos"
@@ -14377,6 +14389,9 @@ msgstr "subagentes"
 msgid "Subfolder under current folder"
 msgstr "Subpasta dentro da pasta atual"
 
+msgid "Submit"
+msgstr "Enviar"
+
 msgid "Subscribe"
 msgstr "Assinar"
 
@@ -18288,6 +18303,9 @@ msgstr "A extensão do OpenKnowledge foi gravada, mas não deu para marcar a pas
 
 msgid "Yearly"
 msgstr "Anual"
+
+msgid "Yes"
+msgstr "Sim"
 
 msgid "You"
 msgstr "Você"

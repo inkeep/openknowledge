@@ -2769,6 +2769,9 @@ msgstr "다른 프로그램에서 {lockPath} 경로의 서버 잠금 파일을 �
 msgid "Another publish of this brain is still running. Try again in a moment."
 msgstr "이 브레인의 다른 게시가 아직 진행 중입니다. 잠시 후 다시 시도하세요."
 
+msgid "Answered"
+msgstr "응답함"
+
 msgid "Any brains {name} owns alone will move to you."
 msgstr "{name}이(가) 유일한 소유자인 브레인은 회원님에게 이전됩니다."
 
@@ -5552,6 +5555,9 @@ msgstr "{name} 초대 거절"
 
 msgid "Decline the invitation to {workspace}?"
 msgstr "{workspace} 초대를 거절할까요?"
+
+msgid "Declined"
+msgstr "거절함"
 
 msgid "Default"
 msgstr "기본값"
@@ -9677,6 +9683,9 @@ msgstr "다음 페이지"
 msgid "Next tab"
 msgstr "다음 탭"
 
+msgid "No"
+msgstr "아니요"
+
 msgid "No access"
 msgstr "접근 권한 없음"
 
@@ -9712,6 +9721,9 @@ msgstr "이 기기에서 AI 도구를 찾을 수 없습니다."
 
 msgid "No answer came in time, so this chat runs without the hooks, MCP servers and settings in {0}."
 msgstr "제때 답변이 없어 이 채팅은 {0}의 hooks, MCP 서버, 설정 없이 실행됩니다."
+
+msgid "No answer was sent. This request is no longer active."
+msgstr "답변이 전송되지 않았습니다. 이 요청은 더 이상 활성 상태가 아닙니다."
 
 msgid "No assets yet"
 msgstr "아직 에셋이 없음"
@@ -14377,6 +14389,9 @@ msgstr "서브에이전트"
 msgid "Subfolder under current folder"
 msgstr "현재 폴더의 하위 폴더"
 
+msgid "Submit"
+msgstr "제출"
+
 msgid "Subscribe"
 msgstr "구독"
 
@@ -18288,6 +18303,9 @@ msgstr "OpenKnowledge 확장을 기록했지만 폴더를 신뢰할 수 있는 �
 
 msgid "Yearly"
 msgstr "연간"
+
+msgid "Yes"
+msgstr "예"
 
 msgid "You"
 msgstr "나"

@@ -2769,6 +2769,9 @@ msgstr "فتح برنامج آخر ملف قفل الخادم في {lockPath}. �
 msgid "Another publish of this brain is still running. Try again in a moment."
 msgstr "لا يزال نشر آخر لهذا الدماغ قيد التنفيذ. حاول مرة أخرى بعد قليل."
 
+msgid "Answered"
+msgstr "تمت الإجابة"
+
 msgid "Any brains {name} owns alone will move to you."
 msgstr "الأدمغة التي يكون {name} مالكها الوحيد ستنتقل إليك."
 
@@ -5552,6 +5555,9 @@ msgstr "رفض الدعوة إلى {name}"
 
 msgid "Decline the invitation to {workspace}?"
 msgstr "هل تريد رفض الدعوة إلى {workspace}؟"
+
+msgid "Declined"
+msgstr "تم الرفض"
 
 msgid "Default"
 msgstr "الافتراضي"
@@ -9677,6 +9683,9 @@ msgstr "الصفحة التالية"
 msgid "Next tab"
 msgstr "التبويب التالي"
 
+msgid "No"
+msgstr "لا"
+
 msgid "No access"
 msgstr "بلا وصول"
 
@@ -9712,6 +9721,9 @@ msgstr "لم يُعثر على أدوات ذكاء اصطناعي على هذا 
 
 msgid "No answer came in time, so this chat runs without the hooks, MCP servers and settings in {0}."
 msgstr "لم تصل إجابة في الوقت المناسب، لذا تعمل هذه الدردشة دون الخطافات وخوادم MCP والإعدادات في {0}."
+
+msgid "No answer was sent. This request is no longer active."
+msgstr "لم يتم إرسال أي إجابة. لم يعد هذا الطلب نشطًا."
 
 msgid "No assets yet"
 msgstr "لا توجد أصول بعد"
@@ -14377,6 +14389,9 @@ msgstr "subagents"
 msgid "Subfolder under current folder"
 msgstr "مجلد فرعي تحت المجلد الحالي"
 
+msgid "Submit"
+msgstr "إرسال"
+
 msgid "Subscribe"
 msgstr "اشتراك"
 
@@ -18288,6 +18303,9 @@ msgstr "تمت كتابة إضافة OpenKnowledge، لكن تعذّر تعلي�
 
 msgid "Yearly"
 msgstr "سنوي"
+
+msgid "Yes"
+msgstr "نعم"
 
 msgid "You"
 msgstr "أنت"

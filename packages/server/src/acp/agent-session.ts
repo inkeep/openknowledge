@@ -5,6 +5,8 @@ import {
   client as acpClient,
   methods as acpMethods,
   type ClientConnection,
+  type CreateElicitationRequest,
+  type CreateElicitationResponse,
   type InitializeRequest,
   type InitializeResponse,
   type McpServer,
@@ -130,6 +132,7 @@ export interface AgentClientHandlers {
     options: PermissionOption[],
     requestMeta: unknown,
   ): Promise<RequestPermissionResponse>;
+  createElicitation(request: CreateElicitationRequest): Promise<CreateElicitationResponse>;
   readonly files: AgentFileHandlers | null;
   sessionUpdate(notification: SessionNotification): void;
   activity(): void;
@@ -318,6 +321,9 @@ export class AgentSession {
       acpMethods.client.session.requestPermission,
       (ctx) =>
         handlers.requestPermission(ctx.params.toolCall, ctx.params.options, ctx.params._meta),
+    );
+    client.onRequest(acpMethods.client.elicitation.create, (ctx) =>
+      handlers.createElicitation(ctx.params),
     );
     const { files } = handlers;
     if (files !== null) {

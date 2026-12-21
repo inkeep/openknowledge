@@ -11,6 +11,7 @@ import type {
 } from '@agentclientprotocol/sdk';
 import type { ComposeSelection } from '../handoff/prompt-composer.ts';
 import { IdempotencyKeySchema } from '../resource-ids.ts';
+import type { ElicitationContent, ElicitationField } from './elicitation.ts';
 import {
   isValidPassageNote,
   isValidPassageNoteMentions,
@@ -80,6 +81,13 @@ import {
   type StaleNewChatSetting,
 } from './new-chat-settings/index.ts';
 
+export type {
+  ElicitationContent,
+  ElicitationField,
+  ElicitationOption,
+  ElicitationValue,
+} from './elicitation.ts';
+export { acceptedElicitationContent, normalizeElicitationSchema } from './elicitation.ts';
 export { ACP_PERMISSION_TIMEOUT_MS, permissionRequestExpired } from './permission-expiry.ts';
 export { THREAD_TAB_STATES, type ThreadTabState, threadTabState } from './thread-tab-state.ts';
 
@@ -105,6 +113,13 @@ export const THREAD_REOPEN_OP_TIMEOUT_MS = 90_000;
 export const UNCLAIMED_AGENT_LIFETIME_MS = 5 * 60 * 1000;
 
 export type PermissionResolutionReason = 'timeout' | 'cancelled' | 'steered' | 'closed' | 'exited';
+
+export type ElicitationAction = 'accept' | 'decline' | 'cancel';
+
+export type ElicitationOutcome =
+  | { action: 'accept'; content: ElicitationContent }
+  | { action: 'decline' }
+  | { action: 'cancel' };
 
 export type ThreadConsentDecision = 'granted' | 'declined' | 'timeout' | 'closed';
 
@@ -392,6 +407,20 @@ export type ThreadEvent =
       reason?: PermissionResolutionReason;
       ts: number;
     }
+  | {
+      kind: 'elicitation_request';
+      requestId: string;
+      message: string;
+      fields: ElicitationField[];
+      ts: number;
+    }
+  | ({
+      kind: 'elicitation_resolved';
+      requestId: string;
+      auto: boolean;
+      reason?: PermissionResolutionReason;
+      ts: number;
+    } & ElicitationOutcome)
   | { kind: 'turn_started'; ts: number }
   | { kind: 'turn_ended'; stopReason: StopReason; ts: number }
   | {
@@ -585,6 +614,12 @@ export type ThreadClientFrame =
       requestId: string;
       outcome: { kind: 'selected'; optionId: string } | { kind: 'cancelled' };
     }
+  | {
+      op: 'elicitation_response';
+      threadId: string;
+      requestId: string;
+      outcome: ElicitationOutcome;
+    }
   | { op: 'cancel'; threadId: string }
   | {
       op: 'binary_consent_response';
@@ -742,6 +777,7 @@ const CLIENT_OPS = {
   queue_remove: true,
   queue_send_now: true,
   permission_response: true,
+  elicitation_response: true,
   runtime_consent_response: true,
   binary_consent_response: true,
   pi_bridge_consent_response: true,
@@ -963,6 +999,18 @@ export function parseThreadClientFrame(raw: string): ThreadClientFrame | null {
       if (outcome.kind === 'selected') {
         if (typeof outcome.optionId !== 'string' || outcome.optionId === '') return null;
       } else if (outcome.kind !== 'cancelled') {
+        return null;
+      }
+      return frame as unknown as ThreadClientFrame;
+    }
+    case 'elicitation_response': {
+      if (!str('threadId') || !str('requestId')) return null;
+      const outcome = frame.outcome as Record<string, unknown> | undefined;
+      if (typeof outcome !== 'object' || outcome === null) return null;
+      if (outcome.action === 'accept') {
+        const content = outcome.content;
+        if (typeof content !== 'object' || content === null || Array.isArray(content)) return null;
+      } else if (outcome.action !== 'decline' && outcome.action !== 'cancel') {
         return null;
       }
       return frame as unknown as ThreadClientFrame;

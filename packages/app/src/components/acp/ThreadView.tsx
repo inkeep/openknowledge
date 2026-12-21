@@ -301,6 +301,7 @@ import {
 } from './config-menu-items';
 import { buildDocPathResolver, setDocPathResolver } from './doc-path-links';
 import { DocPathResolverReadyContext } from './doc-path-links-context';
+import { ElicitationPrompt } from './ElicitationPrompt';
 import {
   decideFollowNavigation,
   type FollowNavState,
@@ -3324,6 +3325,8 @@ function ThreadItem({
       );
     case 'permission':
       return <PermissionPrompt item={item} threadId={threadId} actionable={actionable} />;
+    case 'elicitation':
+      return <ElicitationPrompt item={item} threadId={threadId} actionable={actionable} />;
     case 'binary_consent':
       return <BinaryConsentPrompt item={item} threadId={threadId} actionable={actionable} />;
     case 'runtime_consent':

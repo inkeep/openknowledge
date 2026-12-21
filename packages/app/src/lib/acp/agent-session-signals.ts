@@ -97,13 +97,23 @@ function failed(event: Extract<ThreadEvent, { kind: 'status' }>): boolean {
 
 function stepAgentSession(signals: AgentSessionSignals, event: ThreadEvent): AgentSessionStep {
   switch (event.kind) {
-    case 'permission_request': {
+    case 'permission_request':
+    case 'elicitation_request': {
       const pending = new Map(signals.pending);
       pending.set(event.requestId, event.ts);
       return { signals: { ...signals, pending }, banner: raise('needs-input') };
     }
     case 'permission_resolved':
       return resolvePermission(signals, event);
+    case 'elicitation_resolved':
+      return resolvePermission(signals, {
+        kind: 'permission_resolved',
+        requestId: event.requestId,
+        optionId: event.auto ? null : event.action,
+        auto: event.auto,
+        ...(event.reason !== undefined ? { reason: event.reason } : {}),
+        ts: event.ts,
+      });
     case 'turn_started':
       return {
         signals: { ...signals, expiredThisTurn: false, endedByPerson: false },

@@ -2769,6 +2769,9 @@ msgstr "Another program has the server lock file at {lockPath} open. Close that 
 msgid "Another publish of this brain is still running. Try again in a moment."
 msgstr "Another publish of this brain is still running. Try again in a moment."
 
+msgid "Answered"
+msgstr "Answered"
+
 msgid "Any brains {name} owns alone will move to you."
 msgstr "Any brains {name} owns alone will move to you."
 
@@ -5552,6 +5555,9 @@ msgstr "Decline the invitation to {name}"
 
 msgid "Decline the invitation to {workspace}?"
 msgstr "Decline the invitation to {workspace}?"
+
+msgid "Declined"
+msgstr "Declined"
 
 msgid "Default"
 msgstr "Default"
@@ -9677,6 +9683,9 @@ msgstr "Next page"
 msgid "Next tab"
 msgstr "Next tab"
 
+msgid "No"
+msgstr "No"
+
 msgid "No access"
 msgstr "No access"
 
@@ -9712,6 +9721,9 @@ msgstr "No AI tools found on this device."
 
 msgid "No answer came in time, so this chat runs without the hooks, MCP servers and settings in {0}."
 msgstr "No answer came in time, so this chat runs without the hooks, MCP servers and settings in {0}."
+
+msgid "No answer was sent. This request is no longer active."
+msgstr "No answer was sent. This request is no longer active."
 
 msgid "No assets yet"
 msgstr "No assets yet"
@@ -14377,6 +14389,9 @@ msgstr "subagents"
 msgid "Subfolder under current folder"
 msgstr "Subfolder under current folder"
 
+msgid "Submit"
+msgstr "Submit"
+
 msgid "Subscribe"
 msgstr "Subscribe"
 
@@ -18288,6 +18303,9 @@ msgstr "Wrote the OpenKnowledge extension, but couldn't mark the folder trusted,
 
 msgid "Yearly"
 msgstr "Yearly"
+
+msgid "Yes"
+msgstr "Yes"
 
 msgid "You"
 msgstr "You"

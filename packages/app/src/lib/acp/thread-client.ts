@@ -4,6 +4,7 @@ import {
 } from '@inkeep/openknowledge-core/acp/new-chat-settings';
 import type {
   AttachmentPart,
+  ElicitationOutcome,
   ThreadAttachmentCapabilities,
   ThreadAuthTerminalLaunch,
   ThreadClientFrame,
@@ -1243,6 +1244,10 @@ export class AgentThreadClient {
     outcome: { kind: 'selected'; optionId: string } | { kind: 'cancelled' },
   ): void {
     this.send({ op: 'permission_response', threadId, requestId, outcome });
+  }
+
+  respondElicitation(threadId: string, requestId: string, outcome: ElicitationOutcome): boolean {
+    return this.send({ op: 'elicitation_response', threadId, requestId, outcome });
   }
 
   respondBinaryConsent(

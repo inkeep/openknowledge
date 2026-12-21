@@ -2769,6 +2769,9 @@ msgstr "Un autre programme utilise le fichier de verrouillage du serveur situé 
 msgid "Another publish of this brain is still running. Try again in a moment."
 msgstr "Une autre publication de ce cerveau est encore en cours. Réessayez dans un instant."
 
+msgid "Answered"
+msgstr "Répondu"
+
 msgid "Any brains {name} owns alone will move to you."
 msgstr "Les cerveaux dont {name} est le seul propriétaire vous reviendront."
 
@@ -5552,6 +5555,9 @@ msgstr "Refuser l’invitation à {name}"
 
 msgid "Decline the invitation to {workspace}?"
 msgstr "Refuser l’invitation à {workspace} ?"
+
+msgid "Declined"
+msgstr "Refusé"
 
 msgid "Default"
 msgstr "Par défaut"
@@ -9677,6 +9683,9 @@ msgstr "Page suivante"
 msgid "Next tab"
 msgstr "Onglet suivant"
 
+msgid "No"
+msgstr "Non"
+
 msgid "No access"
 msgstr "Aucun accès"
 
@@ -9712,6 +9721,9 @@ msgstr "Aucun outil d’IA trouvé sur cet appareil."
 
 msgid "No answer came in time, so this chat runs without the hooks, MCP servers and settings in {0}."
 msgstr "Aucune réponse n’est arrivée à temps, donc cette discussion s’exécute sans les hooks, serveurs MCP et paramètres de {0}."
+
+msgid "No answer was sent. This request is no longer active."
+msgstr "Aucune réponse n’a été envoyée. Cette demande n’est plus active."
 
 msgid "No assets yet"
 msgstr "Aucune ressource pour l’instant"
@@ -14377,6 +14389,9 @@ msgstr "sous-agents"
 msgid "Subfolder under current folder"
 msgstr "Sous-dossier du dossier actuel"
 
+msgid "Submit"
+msgstr "Envoyer"
+
 msgid "Subscribe"
 msgstr "S'abonner"
 
@@ -18288,6 +18303,9 @@ msgstr "L'extension OpenKnowledge a été écrite, mais le dossier n'a pas pu ê
 
 msgid "Yearly"
 msgstr "Annuel"
+
+msgid "Yes"
+msgstr "Oui"
 
 msgid "You"
 msgstr "Vous"

@@ -2769,6 +2769,9 @@ msgstr "অন্য একটি প্রোগ্রামে {lockPath} প�
 msgid "Another publish of this brain is still running. Try again in a moment."
 msgstr "এই ব্রেইনের আরেকটি প্রকাশ এখনও চলছে। একটু পরে আবার চেষ্টা করুন।"
 
+msgid "Answered"
+msgstr "উত্তর দেওয়া হয়েছে"
+
 msgid "Any brains {name} owns alone will move to you."
 msgstr "যেসব ব্রেইনের একমাত্র মালিক {name}, সেগুলো আপনার কাছে চলে আসবে।"
 
@@ -5552,6 +5555,9 @@ msgstr "{name}-এর আমন্ত্রণ প্রত্যাখ্যা
 
 msgid "Decline the invitation to {workspace}?"
 msgstr "{workspace}-এর আমন্ত্রণ প্রত্যাখ্যান করবেন?"
+
+msgid "Declined"
+msgstr "প্রত্যাখ্যাত"
 
 msgid "Default"
 msgstr "ডিফল্ট"
@@ -9677,6 +9683,9 @@ msgstr "পরবর্তী পাতা"
 msgid "Next tab"
 msgstr "পরবর্তী ট্যাব"
 
+msgid "No"
+msgstr "না"
+
 msgid "No access"
 msgstr "অ্যাক্সেস নেই"
 
@@ -9712,6 +9721,9 @@ msgstr "এই ডিভাইসে কোনো AI টুল পাওয়�
 
 msgid "No answer came in time, so this chat runs without the hooks, MCP servers and settings in {0}."
 msgstr "সময়মতো কোনো উত্তর আসেনি, তাই এই চ্যাট {0}-এর হুক, MCP সার্ভার ও সেটিং ছাড়াই চলছে।"
+
+msgid "No answer was sent. This request is no longer active."
+msgstr "কোনো উত্তর পাঠানো হয়নি। এই অনুরোধটি আর সক্রিয় নেই।"
 
 msgid "No assets yet"
 msgstr "এখনও কোনো সম্পদ নেই"
@@ -14377,6 +14389,9 @@ msgstr "উপ-এজেন্ট"
 msgid "Subfolder under current folder"
 msgstr "বর্তমান ফোল্ডারের নিচে উপ-ফোল্ডার"
 
+msgid "Submit"
+msgstr "জমা দিন"
+
 msgid "Subscribe"
 msgstr "সদস্য হোন"
 
@@ -18288,6 +18303,9 @@ msgstr "OpenKnowledge এক্সটেনশন লেখা হয়েছ�
 
 msgid "Yearly"
 msgstr "বার্ষিক"
+
+msgid "Yes"
+msgstr "হ্যাঁ"
 
 msgid "You"
 msgstr "আপনি"

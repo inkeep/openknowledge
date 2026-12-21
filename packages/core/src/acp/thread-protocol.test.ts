@@ -318,6 +318,20 @@ describe('parseThreadClientFrame', () => {
     ).toBeNull();
   });
 
+  test.each([
+    [{ action: 'accept', content: { destination: 'local' } }, true],
+    [{ action: 'decline' }, true],
+    [{ action: 'cancel' }, true],
+    [{ action: 'accept' }, false],
+    [{ action: 'accept', content: ['local'] }, false],
+    [{ action: 'approve' }, false],
+  ])('elicitation_response with %j parses: %s', (outcome, parses) => {
+    const frame = parseThreadClientFrame(
+      JSON.stringify({ op: 'elicitation_response', threadId: 't', requestId: 'e', outcome }),
+    );
+    expect(frame === null).toBe(!parses);
+  });
+
   test.each(['runtime_consent_response', 'binary_consent_response'] as const)(
     '%s validates the granted/declined outcome',
     (op) => {

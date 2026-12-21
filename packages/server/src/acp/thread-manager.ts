@@ -13,6 +13,8 @@ import {
   methods as acpMethods,
   type ClientConnection,
   type ContentBlock,
+  type CreateElicitationRequest,
+  type CreateElicitationResponse,
   type InitializeResponse,
   type McpServer,
   type McpServerStdio,
@@ -51,6 +53,8 @@ import {
 import type { ResolvedNewChatSettings } from '@inkeep/openknowledge-core/acp/new-chat-settings';
 import type {
   AttachmentPart,
+  ElicitationField,
+  ElicitationOutcome,
   PermissionResolutionReason,
   PiBridgeThreadState,
   PiBridgeWriteAction,
@@ -70,9 +74,11 @@ import type {
 } from '@inkeep/openknowledge-core/acp/thread-protocol';
 import {
   ACP_PERMISSION_TIMEOUT_MS,
+  acceptedElicitationContent,
   FIRST_MESSAGE_DROPPING_STATUSES,
   isChatAttachmentDraftId,
   launchFirstMessage,
+  normalizeElicitationSchema,
   THREAD_REOPEN_OP_TIMEOUT_MS,
 } from '@inkeep/openknowledge-core/acp/thread-protocol';
 import {
@@ -275,6 +281,10 @@ const REAP_SWEEP_MS = 5 * 60 * 1000;
 const CONSENT_TIMEOUT_MS = 5 * 60 * 1000;
 
 type PermissionTeardownReason = Exclude<PermissionResolutionReason, 'timeout'>;
+
+function awaitingPerson(t: ThreadRecord): boolean {
+  return t.pendingPermissions.size > 0 || t.pendingElicitations.size > 0;
+}
 
 const BLOCKING_CONSENT_TIMEOUT_MS = Math.floor(THREAD_REOPEN_OP_TIMEOUT_MS / 2);
 const RUNTIME_PROGRESS_THROTTLE_MS = 400;
@@ -485,6 +495,14 @@ interface ThreadRecord {
       resolve: (response: RequestPermissionResponse) => void;
       timer: ReturnType<typeof setTimeout>;
       offeredOptionIds: ReadonlySet<string>;
+    }
+  >;
+  pendingElicitations: Map<
+    string,
+    {
+      resolve: (response: CreateElicitationResponse) => void;
+      timer: ReturnType<typeof setTimeout>;
+      fields: readonly ElicitationField[];
     }
   >;
   reportedToolCalls: Map<string, ToolCallEvidence>;
@@ -967,6 +985,7 @@ export class AcpThreadManager {
           terminal: true,
           ...(opts.terminalAuthAvailable === true ? { auth: { terminal: true } } : {}),
           session: { configOptions: { boolean: {} } },
+          elicitation: { form: {} },
         },
       },
       chats: {
@@ -1514,6 +1533,7 @@ export class AcpThreadManager {
         lastSuppressedAt: 0,
         subscribers: new Set(),
         pendingPermissions: new Map(),
+        pendingElicitations: new Map(),
         reportedToolCalls: new Map(),
         toolCallReportWaiters: new Map(),
         pendingRuntimeConsent: new Map(),
@@ -1847,6 +1867,7 @@ export class AcpThreadManager {
     const conn = agent.connect({
       requestPermission: (toolCall, options, requestMeta) =>
         this.handlePermissionRequest(record, agent, toolCall, options, requestMeta),
+      createElicitation: (request) => this.handleElicitationRequest(record, agent, request),
       files:
         brainOptions === null
           ? null
@@ -3904,7 +3925,7 @@ export class AcpThreadManager {
   private checkStall(t: ThreadRecord): void {
     t.stallTimer = null;
     if (t.closed || t.turn.kind !== 'running') return;
-    if (t.pendingPermissions.size > 0) {
+    if (awaitingPerson(t)) {
       this.armStallTimer(t);
       return;
     }
@@ -3954,7 +3975,7 @@ export class AcpThreadManager {
     t.resumedQuietTimer = null;
     if (t.closed || t.resumedTurn === null) return;
     const working = t.turn.kind === 'running' || t.turn.kind === 'stalled';
-    if (working && (t.openToolCalls.size > 0 || t.pendingPermissions.size > 0)) {
+    if (working && (t.openToolCalls.size > 0 || awaitingPerson(t))) {
       this.armResumedQuiet(t);
       return;
     }
@@ -4783,9 +4804,44 @@ export class AcpThreadManager {
     this.restoreRunningAfterPermission(t);
   }
 
+  respondElicitation(threadId: string, requestId: string, outcome: ElicitationOutcome): void {
+    const t = this.mustGet(threadId);
+    const pending = t.pendingElicitations.get(requestId);
+    if (pending === undefined) return;
+    t.pendingElicitations.delete(requestId);
+    clearTimeout(pending.timer);
+    this.touchTurnActivity(t);
+    const content =
+      outcome.action === 'accept'
+        ? acceptedElicitationContent(pending.fields, outcome.content)
+        : null;
+    if (content !== null) {
+      pending.resolve({ action: 'accept', content });
+      this.appendEvent(t, {
+        kind: 'elicitation_resolved',
+        requestId,
+        action: 'accept',
+        content,
+        auto: false,
+        ts: Date.now(),
+      });
+    } else {
+      const action = outcome.action === 'decline' ? 'decline' : 'cancel';
+      pending.resolve({ action });
+      this.appendEvent(t, {
+        kind: 'elicitation_resolved',
+        requestId,
+        action,
+        auto: false,
+        ts: Date.now(),
+      });
+    }
+    this.restoreRunningAfterPermission(t);
+  }
+
   private restoreRunningAfterPermission(t: ThreadRecord): void {
     if (t.resumedTurn !== null) this.armResumedQuiet(t);
-    if (t.pendingPermissions.size === 0 && t.turn.kind !== 'idle') {
+    if (!awaitingPerson(t) && t.turn.kind !== 'idle') {
       this.transition(t, 'permission-settled');
     }
   }
@@ -4981,6 +5037,54 @@ export class AcpThreadManager {
         offeredOptionIds: new Set(options.map((o) => o.optionId)),
         resolve: resolvePromise,
       });
+    });
+  }
+
+  private handleElicitationRequest(
+    record: ThreadRecord,
+    agent: AgentSession,
+    request: CreateElicitationRequest,
+  ): Promise<CreateElicitationResponse> {
+    this.touchTurnActivity(record);
+    if (!ownsLiveChat(record, agent)) return Promise.resolve({ action: 'cancel' });
+    const fields =
+      request.mode === 'form' && 'requestedSchema' in request
+        ? normalizeElicitationSchema(request.requestedSchema)
+        : null;
+    if (fields === null) {
+      this.opts.log.warn(
+        { threadId: record.info.threadId, mode: request.mode },
+        '[acp-threads] agent form question cannot be shown',
+      );
+      return Promise.reject(
+        RequestError.invalidParams(undefined, 'this client cannot show the requested form'),
+      );
+    }
+    const requestId = crypto.randomUUID();
+    this.appendEvent(record, {
+      kind: 'elicitation_request',
+      requestId,
+      message: request.message,
+      fields,
+      ts: Date.now(),
+    });
+    if (record.turn.kind !== 'idle') this.transition(record, 'permission-requested');
+    return new Promise<CreateElicitationResponse>((resolvePromise) => {
+      const timer = setTimeout(() => {
+        record.pendingElicitations.delete(requestId);
+        this.appendEvent(record, {
+          kind: 'elicitation_resolved',
+          requestId,
+          action: 'cancel',
+          auto: true,
+          reason: 'timeout',
+          ts: Date.now(),
+        });
+        this.restoreRunningAfterPermission(record);
+        resolvePromise({ action: 'cancel' });
+      }, this.permissionTimeoutMs);
+      timer.unref?.();
+      record.pendingElicitations.set(requestId, { timer, fields, resolve: resolvePromise });
     });
   }
 
@@ -5600,6 +5704,19 @@ export class AcpThreadManager {
       });
     }
     t.pendingPermissions.clear();
+    for (const [requestId, pending] of t.pendingElicitations) {
+      clearTimeout(pending.timer);
+      pending.resolve({ action: 'cancel' });
+      this.appendEvent(t, {
+        kind: 'elicitation_resolved',
+        requestId,
+        action: 'cancel',
+        auto: true,
+        reason,
+        ts: Date.now(),
+      });
+    }
+    t.pendingElicitations.clear();
   }
 
   private failPendingConsents(t: ThreadRecord): void {
@@ -5814,6 +5931,7 @@ function rehydratedRecord(meta: PersistedThreadMeta, globalDir: string | null): 
     lastSuppressedAt: 0,
     subscribers: new Set(),
     pendingPermissions: new Map(),
+    pendingElicitations: new Map(),
     reportedToolCalls: new Map(),
     toolCallReportWaiters: new Map(),
     pendingRuntimeConsent: new Map(),

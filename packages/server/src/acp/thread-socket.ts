@@ -235,6 +235,10 @@ export function attachAcpThreadSocket(
             manager.respondPermission(frame.threadId, frame.requestId, frame.outcome);
             return;
           }
+          case 'elicitation_response': {
+            manager.respondElicitation(frame.threadId, frame.requestId, frame.outcome);
+            return;
+          }
           case 'binary_consent_response': {
             manager.respondBinaryConsent(frame.threadId, frame.requestId, frame.outcome);
             return;

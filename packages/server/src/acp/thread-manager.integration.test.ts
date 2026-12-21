@@ -5482,10 +5482,14 @@ describe('AcpThreadManager terminals + permission effects', () => {
   const NO_REPORT_WARNING =
     '[acp-threads] no tool call report arrived for a permission request; deciding it without the reported tool';
 
-  async function startMcpApprovalChat(agentId: string, promptBody: string) {
+  async function startMcpApprovalChat(
+    agentId: string,
+    promptBody: string,
+    extra?: Parameters<typeof makeManager>[2],
+  ) {
     const localDir = tmp();
     writeRequestingAgentEntry(localDir, agentId, promptBody);
-    const manager = makeManager(tmp(), localDir);
+    const manager = makeManager(tmp(), localDir, extra);
     const info = await manager.createThread({ agent: { source: 'custom', id: agentId } });
     const events: Collected = [];
     await manager.subscribe(info.threadId, 0, collect(events));
@@ -5499,6 +5503,117 @@ describe('AcpThreadManager terminals + permission effects', () => {
         );
     return { manager, threadId: info.threadId, events, requests };
   }
+
+  const elicitAgent = (requestedSchema: unknown) => `
+  if (!clientCaps.elicitation || !clientCaps.elicitation.form) {
+    notify({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'answer:no-form-capability;' } });
+    return finish();
+  }
+  const answer = await request('elicitation/create', {
+    mode: 'form',
+    message: 'Upgrade plan for team-wiki',
+    requestedSchema: ${JSON.stringify(requestedSchema)},
+  }).catch((err) => ({ error: err.message }));
+  notify({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'answer:' + JSON.stringify(answer) + ';' } });
+  finish();
+`;
+  const ELICIT_AGENT = elicitAgent({
+    type: 'object',
+    properties: {
+      destination: {
+        type: 'string',
+        oneOf: [
+          { const: 'team', title: 'Example Team' },
+          { const: 'local', title: 'Local' },
+        ],
+      },
+      approve: { type: 'boolean', title: 'Approve this plan' },
+    },
+    required: ['destination', 'approve'],
+  });
+
+  test.each([
+    [
+      'accepted answers',
+      { action: 'accept', content: { destination: 'local', approve: true } },
+      { action: 'accept', content: { destination: 'local', approve: true } },
+    ],
+    [
+      'answers that skip a required field',
+      { action: 'accept', content: { destination: 'local' } },
+      { action: 'cancel' },
+    ],
+    ['a decline', { action: 'decline' }, { action: 'decline' }],
+  ] as const)(
+    'a form question passes %s back to the agent',
+    async (_name, outcome, sent) => {
+      const chat = await startMcpApprovalChat('elicit-agent', ELICIT_AGENT);
+      chat.manager.sendPrompt(chat.threadId, 'plan the upgrade');
+      const asked = () =>
+        chat.events
+          .map((e) => e.event)
+          .find(
+            (e): e is Extract<ThreadEvent, { kind: 'elicitation_request' }> =>
+              e.kind === 'elicitation_request',
+          );
+      await waitUntil(() => asked() !== undefined, 20_000, 'the form question');
+      const question = asked();
+      if (question === undefined) throw new Error('unreachable');
+      expect(question.fields.map((f) => [f.key, f.kind])).toEqual([
+        ['destination', 'choice'],
+        ['approve', 'boolean'],
+      ]);
+      expect(chat.manager.getInfo(chat.threadId)?.status).toBe('awaiting_permission');
+      chat.manager.respondElicitation(chat.threadId, question.requestId, outcome);
+      await waitUntil(() => agentText(chat.events).includes('answer:'), 20_000, 'answer');
+      expect(agentText(chat.events)).toContain(`answer:${JSON.stringify(sent)};`);
+      await chat.manager.closeThread(chat.threadId);
+    },
+    60_000,
+  );
+
+  test('a form the chat cannot show reaches the agent as invalid params, not a refusal', async () => {
+    const chat = await startMcpApprovalChat(
+      'elicit-agent',
+      elicitAgent({ type: 'object', properties: { nested: { type: 'object' } } }),
+    );
+    chat.manager.sendPrompt(chat.threadId, 'plan the upgrade');
+    await waitUntil(() => agentText(chat.events).includes('answer:'), 20_000, 'answer');
+    expect(agentText(chat.events)).toMatch(/answer:\{"error":"Invalid params[^;]*"\};/);
+    expect(chat.events.some((e) => e.event.kind === 'elicitation_request')).toBe(false);
+    await chat.manager.closeThread(chat.threadId);
+  }, 60_000);
+
+  test('an unanswered form question times out as a cancel for the agent', async () => {
+    const chat = await startMcpApprovalChat('elicit-agent', ELICIT_AGENT, {
+      permissionTimeoutMs: 200,
+    });
+    chat.manager.sendPrompt(chat.threadId, 'plan the upgrade');
+    await waitUntil(() => agentText(chat.events).includes('answer:'), 20_000, 'answer');
+    expect(agentText(chat.events)).toContain('answer:{"action":"cancel"};');
+    expect(chat.events.map((e) => e.event)).toContainEqual(
+      expect.objectContaining({
+        kind: 'elicitation_resolved',
+        action: 'cancel',
+        reason: 'timeout',
+      }),
+    );
+    await chat.manager.closeThread(chat.threadId);
+  }, 60_000);
+
+  test('a form question still open when the chat closes is cancelled for the agent', async () => {
+    const chat = await startMcpApprovalChat('elicit-agent', ELICIT_AGENT);
+    chat.manager.sendPrompt(chat.threadId, 'plan the upgrade');
+    await waitUntil(
+      () => chat.events.some((e) => e.event.kind === 'elicitation_request'),
+      20_000,
+      'the form question',
+    );
+    await chat.manager.closeThread(chat.threadId);
+    expect(chat.events.map((e) => e.event)).toContainEqual(
+      expect.objectContaining({ kind: 'elicitation_resolved', action: 'cancel', auto: true }),
+    );
+  }, 60_000);
 
   const MCP_APPROVAL_OPTIONS = `[
     { optionId: 'approved', name: 'Allow', kind: 'allow_once' },
@@ -8944,7 +9059,7 @@ describe('AcpThreadManager steering into the running turn', () => {
   if (text.includes('FAIL')) return reply({ outcome: 'failed' });
   if (text.includes('RETURN')) {
     fs.writeFileSync(${JSON.stringify(releasePath)}, 'go');
-    while (!fs.existsSync(${JSON.stringify(releasePath + '.return')})) await new Promise((r) => setTimeout(r, 20));
+    while (!fs.existsSync(${JSON.stringify(`${releasePath}.return`)})) await new Promise((r) => setTimeout(r, 20));
     return handBack();
   }
   if (text.includes('AFTER')) {

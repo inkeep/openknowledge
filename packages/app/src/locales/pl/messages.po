@@ -2769,6 +2769,9 @@ msgstr "Inny program ma otwarty plik blokady serwera w lokalizacji {lockPath}. Z
 msgid "Another publish of this brain is still running. Try again in a moment."
 msgstr "Inna publikacja tego mózgu wciąż trwa. Spróbuj ponownie za chwilę."
 
+msgid "Answered"
+msgstr "Odpowiedziano"
+
 msgid "Any brains {name} owns alone will move to you."
 msgstr "Mózgi, których jedynym właścicielem jest {name}, przejdą na Ciebie."
 
@@ -5552,6 +5555,9 @@ msgstr "Odrzuć zaproszenie do {name}"
 
 msgid "Decline the invitation to {workspace}?"
 msgstr "Odrzucić zaproszenie do {workspace}?"
+
+msgid "Declined"
+msgstr "Odrzucono"
 
 msgid "Default"
 msgstr "Domyślny"
@@ -9677,6 +9683,9 @@ msgstr "Następna strona"
 msgid "Next tab"
 msgstr "Następna karta"
 
+msgid "No"
+msgstr "Nie"
+
 msgid "No access"
 msgstr "Brak dostępu"
 
@@ -9712,6 +9721,9 @@ msgstr "Nie znaleziono narzędzi AI na tym urządzeniu."
 
 msgid "No answer came in time, so this chat runs without the hooks, MCP servers and settings in {0}."
 msgstr "Odpowiedź nie nadeszła na czas, więc ten czat działa bez hooków, serwerów MCP i ustawień z {0}."
+
+msgid "No answer was sent. This request is no longer active."
+msgstr "Nie wysłano odpowiedzi. To żądanie nie jest już aktywne."
 
 msgid "No assets yet"
 msgstr "Brak zasobów"
@@ -14377,6 +14389,9 @@ msgstr "podagenty"
 msgid "Subfolder under current folder"
 msgstr "Podfolder w bieżącym folderze"
 
+msgid "Submit"
+msgstr "Wyślij"
+
 msgid "Subscribe"
 msgstr "Subskrybuj"
 
@@ -18288,6 +18303,9 @@ msgstr "Zapisano rozszerzenie OpenKnowledge, ale nie udało się oznaczyć folde
 
 msgid "Yearly"
 msgstr "Rocznie"
+
+msgid "Yes"
+msgstr "Tak"
 
 msgid "You"
 msgstr "Ty"

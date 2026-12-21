@@ -2507,3 +2507,50 @@ describe('how long thinking and tool calls took', () => {
     expect(model.toolCallSpans.grid).toEqual({ startedAt: 1000, endedAt: null });
   });
 });
+
+describe('agent form questions the server may still hold', () => {
+  const asked = (requestId: string, ts: number): ThreadEvent => ({
+    kind: 'elicitation_request',
+    requestId,
+    message: 'Pick one',
+    fields: [
+      {
+        key: 'pick',
+        label: 'Pick',
+        required: true,
+        kind: 'choice',
+        options: [{ value: 'a', label: 'A' }],
+      },
+    ],
+    ts,
+  });
+  const resolvedOf = (events: ThreadEvent[]) =>
+    buildThreadRenderModel(events, null)
+      .items.filter((item) => item.kind === 'elicitation')
+      .map((item) => [item.requestId, item.resolved]);
+
+  test('a question stays answerable when its turn ends', () => {
+    expect(
+      resolvedOf([
+        ev({ kind: 'turn_started', ts: 1 }),
+        asked('in-turn', 2),
+        ev({ kind: 'turn_ended', stopReason: 'end_turn', ts: 3 }),
+      ]),
+    ).toEqual([['in-turn', null]]);
+  });
+
+  test('a question from an earlier agent process closes when a new one starts', () => {
+    expect(
+      resolvedOf([
+        asked('between-turns', 1),
+        ev({ kind: 'turn_started', ts: 2 }),
+        asked('in-turn', 3),
+        ev({ kind: 'turn_ended', stopReason: 'cancelled', ts: 4 }),
+        ev({ kind: 'status', status: 'spawning', ts: 5 }),
+      ]),
+    ).toEqual([
+      ['between-turns', { action: 'cancel', content: null, auto: true }],
+      ['in-turn', { action: 'cancel', content: null, auto: true }],
+    ]);
+  });
+});

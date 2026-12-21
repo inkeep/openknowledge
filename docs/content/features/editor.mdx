@@ -387,6 +387,10 @@ The IDs are `claude-code` for Claude Desktop, `codex` for ChatGPT Desktop and `c
 
 In a cloud brain without a synced folder, each terminal agent works in a temporary folder that disappears when the terminal ends. Use [folder sync](./folder-sync.mdx) to keep files between sessions. If Claude Code asks you to trust the folder, review the request before sending a prompt.
 
+### Answer agent questions
+
+Some agents ask a question as a form in the chat, with choices, checkboxes or a text box. Fill it in and choose **Submit**. **Skip** dismisses the question without answering, and **Decline** tells the agent you refuse. **Submit** stays unavailable until every required answer is filled in and fits the form's limits. Unanswered questions expire after ten minutes, like permission requests, and close when the agent stops or restarts.
+
 ### Review permissions
 
 The agent decides which actions need approval. OpenKnowledge passes each request to you and cancels unanswered requests after ten minutes. If you choose **Always allow**, the agent decides whether to remember it.

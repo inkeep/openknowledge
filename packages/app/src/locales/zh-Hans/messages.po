@@ -2769,6 +2769,9 @@ msgstr "另一个程序正在使用服务器锁文件 {lockPath}。请关闭该�
 msgid "Another publish of this brain is still running. Try again in a moment."
 msgstr "此大脑的另一次发布仍在进行中。请稍后重试。"
 
+msgid "Answered"
+msgstr "已回答"
+
 msgid "Any brains {name} owns alone will move to you."
 msgstr "{name} 是唯一所有者的大脑将转移给你。"
 
@@ -5552,6 +5555,9 @@ msgstr "拒绝 {name} 的邀请"
 
 msgid "Decline the invitation to {workspace}?"
 msgstr "拒绝加入 {workspace} 的邀请？"
+
+msgid "Declined"
+msgstr "已拒绝"
 
 msgid "Default"
 msgstr "默认"
@@ -9677,6 +9683,9 @@ msgstr "下一页"
 msgid "Next tab"
 msgstr "下一个标签页"
 
+msgid "No"
+msgstr "否"
+
 msgid "No access"
 msgstr "无访问权限"
 
@@ -9712,6 +9721,9 @@ msgstr "在此设备上未找到 AI 工具。"
 
 msgid "No answer came in time, so this chat runs without the hooks, MCP servers and settings in {0}."
 msgstr "未能及时收到回答，因此此聊天在不使用 {0} 中的钩子、MCP 服务器和设置的情况下运行。"
+
+msgid "No answer was sent. This request is no longer active."
+msgstr "未发送回答。此请求已不再有效。"
 
 msgid "No assets yet"
 msgstr "暂无资源"
@@ -14377,6 +14389,9 @@ msgstr "子智能体"
 msgid "Subfolder under current folder"
 msgstr "当前文件夹下的子文件夹"
 
+msgid "Submit"
+msgstr "提交"
+
 msgid "Subscribe"
 msgstr "订阅"
 
@@ -18288,6 +18303,9 @@ msgstr "已写入 OpenKnowledge 扩展，但无法将该文件夹标记为受信
 
 msgid "Yearly"
 msgstr "按年"
+
+msgid "Yes"
+msgstr "是"
 
 msgid "You"
 msgstr "你"

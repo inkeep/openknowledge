@@ -2769,6 +2769,9 @@ msgstr "کسی دوسرے پروگرام میں {lockPath} پر سرور کی ل
 msgid "Another publish of this brain is still running. Try again in a moment."
 msgstr "اس دماغ کی ایک اور اشاعت ابھی جاری ہے۔ تھوڑی دیر بعد دوبارہ کوشش کریں۔"
 
+msgid "Answered"
+msgstr "جواب دیا گیا"
+
 msgid "Any brains {name} owns alone will move to you."
 msgstr "وہ دماغ جن کے واحد مالک {name} ہیں، آپ کو منتقل ہو جائیں گے۔"
 
@@ -5552,6 +5555,9 @@ msgstr "{name} کی دعوت مسترد کریں"
 
 msgid "Decline the invitation to {workspace}?"
 msgstr "{workspace} کی دعوت مسترد کریں؟"
+
+msgid "Declined"
+msgstr "مسترد کر دیا گیا"
 
 msgid "Default"
 msgstr "ڈیفالٹ"
@@ -9677,6 +9683,9 @@ msgstr "اگلا صفحہ"
 msgid "Next tab"
 msgstr "اگلا ٹیب"
 
+msgid "No"
+msgstr "نہیں"
+
 msgid "No access"
 msgstr "کوئی رسائی نہیں"
 
@@ -9712,6 +9721,9 @@ msgstr "اس ڈیوائس پر کوئی AI ٹول نہیں ملا۔"
 
 msgid "No answer came in time, so this chat runs without the hooks, MCP servers and settings in {0}."
 msgstr "وقت پر کوئی جواب نہیں آیا، اس لیے یہ چیٹ {0} کے ہکس، MCP سرورز اور ترتیبات کے بغیر چل رہی ہے۔"
+
+msgid "No answer was sent. This request is no longer active."
+msgstr "کوئی جواب نہیں بھیجا گیا۔ یہ درخواست اب فعال نہیں ہے۔"
 
 msgid "No assets yet"
 msgstr "ابھی کوئی اثاثہ نہیں"
@@ -14377,6 +14389,9 @@ msgstr "subagents"
 msgid "Subfolder under current folder"
 msgstr "موجودہ فولڈر کے تحت ذیلی فولڈر"
 
+msgid "Submit"
+msgstr "جمع کریں"
+
 msgid "Subscribe"
 msgstr "رکن بنیں"
 
@@ -18288,6 +18303,9 @@ msgstr "OpenKnowledge ایکسٹینشن لکھ دی گئی، لیکن فولڈ�
 
 msgid "Yearly"
 msgstr "سالانہ"
+
+msgid "Yes"
+msgstr "ہاں"
 
 msgid "You"
 msgstr "آپ"

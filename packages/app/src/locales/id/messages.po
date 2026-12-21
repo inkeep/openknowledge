@@ -2769,6 +2769,9 @@ msgstr "File kunci server di {lockPath} sedang dibuka oleh program lain. Tutup p
 msgid "Another publish of this brain is still running. Try again in a moment."
 msgstr "Penerbitan lain dari otak ini masih berjalan. Coba lagi sebentar lagi."
 
+msgid "Answered"
+msgstr "Dijawab"
+
 msgid "Any brains {name} owns alone will move to you."
 msgstr "Otak yang Pemilik satu-satunya adalah {name} akan berpindah kepada Anda."
 
@@ -5552,6 +5555,9 @@ msgstr "Tolak undangan ke {name}"
 
 msgid "Decline the invitation to {workspace}?"
 msgstr "Tolak undangan ke {workspace}?"
+
+msgid "Declined"
+msgstr "Ditolak"
 
 msgid "Default"
 msgstr "Bawaan"
@@ -9677,6 +9683,9 @@ msgstr "Halaman berikutnya"
 msgid "Next tab"
 msgstr "Tab berikutnya"
 
+msgid "No"
+msgstr "Tidak"
+
 msgid "No access"
 msgstr "Tanpa akses"
 
@@ -9712,6 +9721,9 @@ msgstr "Tidak ada alat AI yang ditemukan di perangkat ini."
 
 msgid "No answer came in time, so this chat runs without the hooks, MCP servers and settings in {0}."
 msgstr "Tidak ada jawaban tepat waktu, jadi obrolan ini berjalan tanpa hooks, server MCP, dan pengaturan di {0}."
+
+msgid "No answer was sent. This request is no longer active."
+msgstr "Tidak ada jawaban yang dikirim. Permintaan ini sudah tidak aktif."
 
 msgid "No assets yet"
 msgstr "Belum ada aset"
@@ -14377,6 +14389,9 @@ msgstr "subagen"
 msgid "Subfolder under current folder"
 msgstr "Subfolder di bawah folder saat ini"
 
+msgid "Submit"
+msgstr "Kirim"
+
 msgid "Subscribe"
 msgstr "Berlangganan"
 
@@ -18288,6 +18303,9 @@ msgstr "Ekstensi OpenKnowledge sudah ditulis, tetapi folder tidak bisa ditandai 
 
 msgid "Yearly"
 msgstr "Tahunan"
+
+msgid "Yes"
+msgstr "Ya"
 
 msgid "You"
 msgstr "Anda"
