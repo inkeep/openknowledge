@@ -102,6 +102,10 @@ If **Resolve** rejects every choice, check whether the file exceeds 512 KiB and 
 
 If [sync is paused](./folder-sync.mdx#conflicts-while-sync-is-paused), your choices take effect when you click **Apply changes**.
 
+### Where a cloud brain runs
+
+OpenKnowledge uses Cloudflare Durable Objects for each cloud brain, its search index and its command runner. For a new brain, these objects run in the US by default. A brain created without a location restriction stays unrestricted, even after a workspace transfer. Uploaded files, archives and published pages use separate storage with its own location settings.
+
 ## What you can do in the window
 
 Use the [editor](./editor.mdx) to write, search and follow links. Right-click a file or tab for **Copy link** or **Copy relative path**. To open a file on disk, [sync a folder](#files-in-a-synced-folder) first.
