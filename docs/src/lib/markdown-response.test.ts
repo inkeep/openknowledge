@@ -1,17 +1,19 @@
 import { describe, expect, test } from 'vitest';
 import {
   MARKDOWN_CACHE_CONTROL,
+  MARKDOWN_CONTENT_SECURITY_POLICY,
   MARKDOWN_CONTENT_TYPE,
   markdownResponse,
 } from './markdown-response.ts';
 
 describe('markdownResponse', () => {
-  test('serves the body as markdown with an edge-cacheable directive', async () => {
+  test('serves the body as markdown with an edge-cacheable directive and inert CSP', async () => {
     const res = markdownResponse('# Hi');
 
     expect(res.status).toBe(200);
     expect(res.headers.get('content-type')).toBe('text/markdown; charset=utf-8');
     expect(res.headers.get('cache-control')).toMatch(/\bs-maxage=\d+/);
+    expect(res.headers.get('content-security-policy')).toBe("sandbox; default-src 'none'");
     expect(await res.text()).toBe('# Hi');
   });
 
@@ -35,6 +37,7 @@ describe('markdownResponse', () => {
     expect(res.status).toBe(404);
     expect(res.headers.get('content-type')).toBe(MARKDOWN_CONTENT_TYPE);
     expect(res.headers.get('cache-control')).toBe(MARKDOWN_CACHE_CONTROL);
+    expect(res.headers.get('content-security-policy')).toBe(MARKDOWN_CONTENT_SECURITY_POLICY);
     expect(res.headers.get('vary')).toBe('Accept');
   });
 

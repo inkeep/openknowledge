@@ -3,6 +3,8 @@ export const MARKDOWN_CONTENT_TYPE = 'text/markdown; charset=utf-8';
 export const MARKDOWN_CACHE_CONTROL =
   'public, max-age=0, s-maxage=3600, stale-while-revalidate=86400';
 
+export const MARKDOWN_CONTENT_SECURITY_POLICY = "sandbox; default-src 'none'";
+
 const MARKDOWN_VARY = 'Accept';
 
 export interface MarkdownResponseInit {
@@ -14,6 +16,7 @@ function markdownHeaders({ canonicalUrl }: MarkdownResponseInit = {}): Headers {
   const headers = new Headers({
     'Content-Type': MARKDOWN_CONTENT_TYPE,
     'Cache-Control': MARKDOWN_CACHE_CONTROL,
+    'Content-Security-Policy': MARKDOWN_CONTENT_SECURITY_POLICY,
     Vary: MARKDOWN_VARY,
   });
   if (canonicalUrl) headers.set('Link', `<${canonicalUrl}>; rel="canonical"`);
