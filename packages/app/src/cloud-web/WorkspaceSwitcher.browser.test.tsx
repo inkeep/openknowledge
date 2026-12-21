@@ -133,7 +133,9 @@ test('an arrival in this workspace never marks other workspaces unread, even whe
     });
   });
   await waitFor(() =>
-    expect(refreshed(notifications.countAnswers.slice(answeredBefore))).toContain(null),
+    expect(
+      queryClient.getQueryData(notificationKeys(SETTINGS_API_ACCOUNT.id).arrivals),
+    ).toMatchObject({ unreadTotal: 1 }),
   );
   expect(refreshed(notifications.countRequests.slice(askedBefore))).toContain(ACME.workspaceId);
   expect(refreshed(notifications.countAnswers.slice(answeredBefore))).not.toContain(

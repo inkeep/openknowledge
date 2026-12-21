@@ -12,6 +12,7 @@ const NEW_NOTIFICATION_MAX_AGE_MS = 10 * 60_000;
 
 export interface ShellArrivalsRead extends ArrivalsRead<NotificationItem> {
   readonly serverNow: number | null;
+  readonly unreadTotal?: number;
 }
 
 function fresh(read: ShellArrivalsRead): readonly NotificationItem[] {

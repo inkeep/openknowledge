@@ -177,6 +177,7 @@ const SHELL_READS: readonly ShellRead[] = [
       items: [],
       overflowed: false,
       serverNow: expect.any(Number),
+      unreadTotal: 3,
     },
     answerForKim: (shell) => {
       shell.notifications.items.push(

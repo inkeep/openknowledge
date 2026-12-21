@@ -254,6 +254,7 @@ describe('AppHeader in a Cloud brain', () => {
     await waitForEditorWorkspace();
     await waitFor(() => expect(queryClient.isFetching()).toBe(0));
     const before = api.countRequests.length;
+    const listedBefore = api.listRequests.length;
     const otherTab = new BroadcastChannel(NOTIFICATIONS_READ_CHANNEL);
     onTestFinished(() => otherTab.close());
     api.items = [];
@@ -261,7 +262,8 @@ describe('AppHeader in a Cloud brain', () => {
     await screen.findByRole('button', { name: 'Inbox' });
     await waitFor(() => expect(queryClient.isFetching()).toBe(0));
     const refreshed = api.countRequests.slice(before).map((request) => request.workspaceId);
-    expect(refreshed.sort()).toEqual([null, WORKSPACE_ID]);
+    expect(refreshed).toEqual([WORKSPACE_ID]);
+    expect(api.listRequests).toHaveLength(listedBefore + 1);
   });
 
   test('an unlisted brain keeps inbox updates live when the shell has no bell', async () => {
@@ -293,12 +295,13 @@ describe('AppHeader in a Cloud brain', () => {
     act(() => emitDocumentsChanged(['notifications']));
     await screen.findByRole('button', { name: 'Inbox (2 unread)' });
     await waitFor(() => expect(queryClient.isFetching()).toBe(0));
-    expect(counted()).toEqual([null, null, WORKSPACE_ID, WORKSPACE_ID]);
+    expect(counted()).toEqual([null, WORKSPACE_ID, WORKSPACE_ID]);
+    expect(api.listRequests).toHaveLength(2);
 
     act(() => emitOpenThread(threadId));
     await screen.findByRole('button', { name: 'Inbox' });
     await waitFor(() => expect(queryClient.isMutating()).toBe(0));
-    await waitFor(() => expect(api.countAnswers.length).toBeGreaterThan(4));
+    await waitFor(() => expect(api.countAnswers.length).toBeGreaterThan(3));
     await waitFor(() => expect(queryClient.isFetching()).toBe(0));
     const key = notificationKeys(SETTINGS_API_ACCOUNT.id).unreadCounts(WORKSPACE_ID);
     expect(queryClient.getQueryData(key)).toEqual({ total: 1, workspace: 0 });
@@ -363,12 +366,14 @@ describe('AppHeader in a Cloud brain', () => {
       api.items = inboxRow({ subject: { kind: 'comment_thread', id: threadId } });
       const counts = Promise.withResolvers<void>();
       api.holdCount = () => counts.promise;
+      api.holdList = () => counts.promise;
       try {
         act(() => {
           if (refresh === 'live update') emitDocumentsChanged(['notifications']);
           else void queryClient.refetchQueries({ queryKey: key });
         });
-        await waitFor(() => expect(api.countRequests).toHaveLength(4));
+        await waitFor(() => expect(api.countRequests).toHaveLength(3));
+        await waitFor(() => expect(api.listRequests).toHaveLength(2));
         expect(queryClient.getQueryState(key)).toMatchObject({
           data: { total: 0, workspace: 0 },
           fetchStatus: 'fetching',
@@ -386,6 +391,36 @@ describe('AppHeader in a Cloud brain', () => {
       expect(api.items.every((item) => item.readAt !== null)).toBe(true);
     },
   );
+
+  test('marks a thread read when it arrived just after the same check counted the workspace as empty', async () => {
+    const key = notificationKeys(SETTINGS_API_ACCOUNT.id).unreadCounts(WORKSPACE_ID);
+    const api = renderShellHeader('/acme/notes');
+    api.items = [];
+    await screen.findByTestId('presence-bar');
+    await waitForEditorWorkspace();
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    const threadId = threadIdFor('between-reads');
+    api.items = inboxRow({ subject: { kind: 'comment_thread', id: threadId } });
+    const answer = globalThis.fetch;
+    globalThis.fetch = async (input, init) => {
+      const url = new URL(input instanceof Request ? input.url : String(input), location.href);
+      return url.pathname === '/v1/me/notifications' && url.searchParams.has('workspaceId')
+        ? Response.json({ items: [], nextCursor: null, totalCount: 0 })
+        : answer(input, init);
+    };
+    try {
+      await act(() => queryClient.refetchQueries({ queryKey: key }));
+      await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+      expect(queryClient.getQueryData(key)).toEqual({ total: 1, workspace: 0 });
+      act(() => emitOpenThread(threadId));
+      await waitFor(() =>
+        expect(api.markReadBodies).toEqual([{ kind: 'thread', brainId: BRAIN_ID, threadId }]),
+      );
+      await waitFor(() => expect(queryClient.isMutating()).toBe(0));
+    } finally {
+      globalThis.fetch = answer;
+    }
+  });
 
   test('without a shell bell an inactive cached zero does not suppress marking a thread read', async () => {
     const accountId = SETTINGS_API_ACCOUNT.id;

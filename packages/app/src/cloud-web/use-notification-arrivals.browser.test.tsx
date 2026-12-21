@@ -133,7 +133,7 @@ test('a mention in the open workspace arrives as the bell would word it, and a p
     unread: true,
     cursor: null,
     limit: 100,
-    includeTotalCount: false,
+    includeTotalCount: true,
   });
 
   await watched.poll(mention('after-load'));

@@ -1,4 +1,4 @@
-import { type QueryKey, useQuery } from '@tanstack/react-query';
+import { partialMatchKey, type QueryKey, useQuery } from '@tanstack/react-query';
 import { useEffect, useEffectEvent, useRef } from 'react';
 import { queryClient } from '@/lib/data/query-client';
 import { readAgain } from '@/lib/data/read-again';
@@ -142,7 +142,12 @@ export function useNotificationArrivals({
       : Promise.resolve();
     const { entries, count, overflowed } = arrivedEntries(read, workspaceId);
     if (entries.length === 0) return;
-    void queryClient.invalidateQueries({ queryKey: notificationKeys(accountId).all });
+    const keys = notificationKeys(accountId);
+    void queryClient.invalidateQueries({
+      queryKey: keys.all,
+      predicate: (query) => !partialMatchKey(query.queryKey, keys.unreadCountsEverywhere),
+    });
+    void readAgain(queryClient, { queryKey: keys.unreadCountsEverywhere, refetchType: 'none' });
     const current = lifetime.current;
     const queries = shellQueries(accountId);
     void Promise.all([

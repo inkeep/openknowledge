@@ -12,9 +12,11 @@ import {
 import { brainScopeFromPath, getBrainScope, switchBrainScope } from '@/lib/brain-scope';
 import { reportBrainAccountChanged } from '@/lib/brain-session-ended';
 import { queryClient } from '@/lib/data/query-client';
+import { SETTINGS_API_ACCOUNT } from '@/lib/data/settings-api.test-helper';
 import { emitDocumentsChanged } from '@/lib/documents-events';
 import { resetPageActivity } from '@/lib/input-modality';
 import { resetLeaveRequestsForTests } from '@/lib/leave-requests';
+import { notificationKeys } from '@/notifications/notification-queries';
 import { notification, threadIdFor } from '@/notifications/notifications-api.test-helper';
 import { serveLocalBrainBootstrap } from '@/test-utils/brain-server-reads.test-helper';
 import { recordDocumentNavigations } from '@/test-utils/document-navigations.test-helper';
@@ -75,14 +77,14 @@ test('idle counts and arrivals resume on input even after the clock moves backwa
   await userEvent.keyboard('{Shift}');
   const start = Date.now();
   await advanceMinutes(1);
-  await settled(4, 2);
+  await settled(3, 2);
 
   await advanceMinutes(5);
   const idle = requests();
   await advanceMinutes(3);
   expect(requests()).toEqual(idle);
   await advanceMinutes(2);
-  await settled(idle[0] + 2, idle[1] + 1);
+  await settled(idle[0] + 1, idle[1] + 1);
 
   await advanceMinutes(20);
   const paused = requests();
@@ -91,9 +93,135 @@ test('idle counts and arrivals resume on input even after the clock moves backwa
   expect(requests()).toEqual(paused);
   vi.setSystemTime(start);
   await userEvent.keyboard('{Shift}');
-  await settled(paused[0] + 2, paused[1] + 1);
+  await settled(paused[0] + 1, paused[1] + 1);
   await advanceMinutes(1);
-  await settled(paused[0] + 4, paused[1] + 2);
+  await settled(paused[0] + 2, paused[1] + 2);
+});
+
+function acmeCounts() {
+  return notificationKeys(SETTINGS_API_ACCOUNT.id).unreadCounts(ACME.workspaceId);
+}
+
+test('one check brings the toast, the workspace count and the total across workspaces', async () => {
+  const { notifications } = await openShellAt('/acme');
+  await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+  notifications.countRequests.length = 0;
+  notifications.listRequests.length = 0;
+  notifications.items.push(mention('m-1'), mention('m-2', { workspaceId: DOCS.workspaceId }));
+  await act(() => queryClient.refetchQueries({ queryKey: acmeCounts() }));
+  expect(queryClient.getQueryData(acmeCounts())).toEqual({ total: 2, workspace: 1 });
+  await waitFor(() => expect(shownNoticeCards()).toHaveLength(1));
+  await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+  expect(notifications.countRequests.map(({ workspaceId }) => workspaceId)).toEqual([
+    ACME.workspaceId,
+  ]);
+  expect(notifications.listRequests).toHaveLength(1);
+});
+
+test('a signal during a check starts a new read of the total instead of reusing the older one', async () => {
+  const { notifications } = await openShellAt('/acme');
+  await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+  const before = notifications.listRequests.length;
+  const held = Promise.withResolvers<void>();
+  notifications.holdList = () => held.promise;
+  const older = queryClient.refetchQueries({ queryKey: acmeCounts() });
+  await waitFor(() => expect(notifications.listRequests).toHaveLength(before + 1));
+  notifications.holdList = null;
+  notifications.items.push(mention('m-1', { workspaceId: DOCS.workspaceId }));
+  act(() => emitDocumentsChanged(['notifications']));
+  await waitFor(() => expect(notifications.listRequests).toHaveLength(before + 2));
+  await waitFor(() =>
+    expect(queryClient.getQueryData(acmeCounts())).toEqual({ total: 1, workspace: 0 }),
+  );
+  held.resolve();
+  await older;
+});
+
+test('a signal while the first new notifications read is running asks for the total on its own', async () => {
+  const { notifications } = await openShellAt('/acme', [], [], 'mounted');
+  const held = Promise.withResolvers<void>();
+  notifications.holdList = () => held.promise;
+  await waitFor(() => expect(notifications.listRequests).toHaveLength(1));
+  await waitFor(() =>
+    expect(queryClient.getQueryData(acmeCounts())).toEqual({ total: 0, workspace: 0 }),
+  );
+  notifications.items.push(mention('m-1', { workspaceId: DOCS.workspaceId }));
+  act(() => emitDocumentsChanged(['notifications']));
+  await waitFor(() =>
+    expect(queryClient.getQueryData(acmeCounts())).toEqual({ total: 1, workspace: 0 }),
+  );
+  held.resolve();
+  await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+});
+
+test('a check that fails before new notifications ever loaded also reads them only twice', async () => {
+  const { notifications } = await openShellAt('/acme', [], [], 'mounted');
+  notifications.failList = true;
+  await waitFor(() => expect(notifications.listRequests).toHaveLength(2), { timeout: 5_000 });
+  await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+  await act(() => queryClient.refetchQueries({ queryKey: acmeCounts() }));
+  expect(notifications.listRequests).toHaveLength(4);
+});
+
+test('a check that keeps failing reads the new notifications twice, not once per retry of each read', async () => {
+  const { notifications } = await openShellAt('/acme');
+  await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+  const before = notifications.listRequests.length;
+  notifications.failList = true;
+  await act(() => queryClient.refetchQueries({ queryKey: acmeCounts() }));
+  expect(notifications.listRequests).toHaveLength(before + 2);
+  notifications.failList = false;
+  notifications.items.push(mention('m-1'));
+  await act(() => queryClient.refetchQueries({ queryKey: acmeCounts() }));
+  expect(queryClient.getQueryData(acmeCounts())).toEqual({ total: 1, workspace: 1 });
+  await waitFor(() => expect(shownNoticeCards()).toHaveLength(1));
+});
+
+test('when only the counted list fails, the retry reads the plain list and the toast still shows', async () => {
+  const { notifications } = await openShellAt('/acme');
+  await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+  notifications.items.push(mention('m-1'));
+  const answer = globalThis.fetch;
+  let countedLists = 0;
+  globalThis.fetch = async (input, init) => {
+    const url = new URL(input instanceof Request ? input.url : String(input), location.href);
+    const counted = url.searchParams.get('includeTotalCount') === 'true';
+    if (
+      url.pathname !== '/v1/me/notifications' ||
+      url.searchParams.get('limit') === '0' ||
+      !counted
+    )
+      return answer(input, init);
+    countedLists += 1;
+    return Response.json({ code: 'SERVICE_UNAVAILABLE', message: 'Try later.' }, { status: 503 });
+  };
+  try {
+    await act(() => queryClient.refetchQueries({ queryKey: acmeCounts() }));
+  } finally {
+    globalThis.fetch = answer;
+  }
+  expect(countedLists).toBe(1);
+  expect(queryClient.getQueryData(acmeCounts())).toEqual({ total: 1, workspace: 1 });
+  await waitFor(() => expect(shownNoticeCards()).toHaveLength(1));
+});
+
+test('the counts still load when the new notifications cannot be read', async () => {
+  const { notifications } = await openShellAt('/acme');
+  await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+  notifications.items.push(mention('m-1', { workspaceId: DOCS.workspaceId }));
+  const answer = globalThis.fetch;
+  globalThis.fetch = async (input, init) => {
+    const url = new URL(input instanceof Request ? input.url : String(input), location.href);
+    return url.pathname === '/v1/me/notifications' && url.searchParams.get('limit') === '100'
+      ? Response.json({ items: [{ id: 'unknown' }], nextCursor: null, totalCount: 9 })
+      : answer(input, init);
+  };
+  try {
+    await act(() => queryClient.refetchQueries({ queryKey: acmeCounts() }));
+  } finally {
+    globalThis.fetch = answer;
+  }
+  expect(queryClient.getQueryData(acmeCounts())).toEqual({ total: 1, workspace: 0 });
 });
 
 test('the sidebar resumes its account count even outside a workspace', async () => {

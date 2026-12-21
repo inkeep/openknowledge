@@ -16,6 +16,7 @@ import {
   onlineManager,
   type QueryExecuteOptions,
   type QueryKey,
+  type QueryState,
   queryOptions,
   skipToken,
   useQuery,
@@ -44,7 +45,7 @@ import { accountQueryPrefix, queryClient } from '@/lib/data/query-client';
 import { type SessionAnswerAtSignOut, SIGNED_IN_SESSION_KEY } from '@/lib/data/query-roots';
 import { readAgain } from '@/lib/data/read-again';
 import { endAccountSession } from '@/lib/data/resource';
-import { retryTransientOnceWhileOnline } from '@/lib/data/resource-error';
+import { isTransientFailure, retryTransientOnceWhileOnline } from '@/lib/data/resource-error';
 import type { BrainBytesSort } from '@/lib/data/settings-keys';
 import {
   brainReadOptions,
@@ -70,7 +71,6 @@ import { httpDateMs } from '@/lib/time';
 import {
   type NotificationsSource,
   notificationKeys,
-  notificationRefetchInterval,
   unreadCountOptions,
   unreadCountsOptions,
 } from '@/notifications/notification-queries';
@@ -567,15 +567,44 @@ function datedAccountClient(accountId: string) {
 
 async function readShellArrivals(
   accountId: string,
-  previous: ShellArrivalsRead | undefined,
+  state: QueryState<ShellArrivalsRead> | undefined,
   signal: AbortSignal,
 ): Promise<ShellArrivalsRead> {
   const { api, answeredAt } = datedAccountClient(accountId);
-  const read = await readArrivals(
-    (request) => api.me.notifications.list(request, { signal }),
-    previous?.mark,
-  );
-  return { ...read, serverNow: answeredAt() };
+  const lastReadFailed =
+    state !== undefined &&
+    (state.fetchFailureCount > 0 || state.errorUpdatedAt > state.dataUpdatedAt);
+  let unreadTotal: number | undefined;
+  const read = await readArrivals(async (request) => {
+    const withTotal = request.cursor === undefined && !lastReadFailed;
+    const page = await api.me.notifications.list(
+      withTotal ? { ...request, includeTotalCount: true } : request,
+      { signal },
+    );
+    unreadTotal ??= page.totalCount;
+    return page;
+  }, state?.data?.mark);
+  return { ...read, serverNow: answeredAt(), unreadTotal };
+}
+
+async function readTotalWithArrivals(accountId: string): Promise<number | undefined> {
+  const filters = {
+    queryKey: notificationKeys(accountId).arrivals,
+    exact: true,
+    type: 'active',
+  } as const;
+  const query = queryClient.getQueryCache().find<ShellArrivalsRead>(filters);
+  if (query === undefined) return undefined;
+  const firstReadRunning = query.state.data === undefined && query.state.fetchStatus !== 'idle';
+  if (firstReadRunning) return undefined;
+  try {
+    await queryClient.refetchQueries(filters, { throwOnError: true });
+  } catch (error) {
+    const { status = null, source } = classifyPublicApiError(error);
+    if (isTransientFailure({ status, source })) throw error;
+    return undefined;
+  }
+  return query.state.data?.unreadTotal;
 }
 
 async function readSharedFiles(
@@ -632,20 +661,29 @@ export function shellQueries(accountId: string) {
     unreadCount: (workspaceId: string | null) =>
       unreadCountOptions(shellNotificationsSource(accountId), workspaceId),
     unreadCounts: (workspaceId: string | null) =>
-      unreadCountsOptions(shellNotificationsSource(accountId), workspaceId),
+      unreadCountsOptions(shellNotificationsSource(accountId), workspaceId, () =>
+        readTotalWithArrivals(accountId),
+      ),
     newNotifications: () => {
       const queryKey = notificationKeys(accountId).arrivals;
       return queryOptions({
         queryKey,
         networkMode: 'offlineFirst',
-        retry: retryTransientOnceWhileOnline,
-        refetchInterval: notificationRefetchInterval,
+        retry: (failureCount, error) => {
+          const state = queryClient.getQueryState(queryKey);
+          const firstRead = state?.dataUpdateCount === 0 && state.errorUpdateCount === 0;
+          return firstRead && retryTransientOnceWhileOnline(failureCount, error);
+        },
+        meta: { diagnostic: 'new notifications' },
+        refetchOnMount: false,
+        refetchOnReconnect: false,
+        refetchOnWindowFocus: false,
         queryFn: ({ signal }) =>
           watchingAccountSession({
             next: () =>
               readShellArrivals(
                 accountId,
-                queryClient.getQueryData<ShellArrivalsRead>(queryKey),
+                queryClient.getQueryState<ShellArrivalsRead>(queryKey),
                 signal,
               ),
           }),

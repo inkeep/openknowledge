@@ -137,13 +137,17 @@ export interface UnreadCounts {
   readonly workspace: number;
 }
 
-export function unreadCountsOptions(source: NotificationsSource, workspaceId: string | null) {
+export function unreadCountsOptions(
+  source: NotificationsSource,
+  workspaceId: string | null,
+  readTotalWithArrivals: () => Promise<number | undefined> = async () => undefined,
+) {
   return queryOptions({
     queryKey: notificationKeys(source.accountId).unreadCounts(workspaceId),
     queryFn: async ({ signal }): Promise<UnreadCounts> => {
       const api = await source.connect();
       const [total, workspace] = await Promise.all([
-        readUnreadCount(api, null, signal),
+        readTotalWithArrivals().then((total) => total ?? readUnreadCount(api, null, signal)),
         workspaceId === null ? 0 : readUnreadCount(api, workspaceId, signal),
       ]);
       return { total, workspace };
@@ -760,7 +764,7 @@ export function markNotificationsRead(
     );
 }
 
-export const notificationRefetchInterval = pollWhileActive(ACTIVE_POLL_MS);
+const notificationRefetchInterval = pollWhileActive(ACTIVE_POLL_MS);
 
 export function useNotificationsLive(accountId: string | null): void {
   const queryClient = useQueryClient();
