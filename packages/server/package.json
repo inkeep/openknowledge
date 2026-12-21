@@ -11,6 +11,12 @@
     }
   },
   "exports": {
+    "./brain-file-admission": {
+      "@inkeep/source": "./src/brain-file-admission.ts",
+      "development": "./src/brain-file-admission.ts",
+      "types": "./dist/brain-file-admission.d.mts",
+      "default": "./dist/brain-file-admission.mjs"
+    },
     "./brain-reads-rpc": {
       "@inkeep/source": "./src/brain-reads/rpc.ts",
       "development": "./src/brain-reads/rpc.ts",

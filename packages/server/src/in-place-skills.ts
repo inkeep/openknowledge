@@ -1,21 +1,19 @@
 import { existsSync, lstatSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
+import type { SkillScope } from '@inkeep/openknowledge-core';
+import { SKILLS_STORE_DIRNAME } from '@inkeep/openknowledge-core/brain-discovery';
+import { LEGACY_SKILL_STORE_ROOT } from '@inkeep/openknowledge-core/constants/cc1';
 import {
-  AGENTS_SKILLS_ROOT,
   EDITOR_PROJECT_SKILL_ROOT,
   EDITOR_USER_SKILL_ROOT,
   type EditorId,
-  estimateSkillCost,
   HUB_READER_EDITORS,
-  LEGACY_SKILL_STORE_ROOT,
-  OPENKNOWLEDGE_DIR,
-  parseFrontmatterRecord,
-  SKILLS_STORE_DIRNAME,
-  type SkillCostTiers,
-  type SkillScope,
   skillRootActivationPath,
-} from '@inkeep/openknowledge-core';
+} from '@inkeep/openknowledge-core/constants/editors';
+import { OPENKNOWLEDGE_DIR } from '@inkeep/openknowledge-core/constants/openknowledge-dir';
+import { AGENTS_SKILLS_ROOT } from '@inkeep/openknowledge-core/constants/skills';
+import { parseFrontmatterRecord } from '@inkeep/openknowledge-core/frontmatter/record';
 import {
   type AcquiredSkill,
   BUNDLE_WALK_IGNORE,
@@ -28,6 +26,10 @@ import {
   SKILL_CANONICAL_PRECEDENCE,
   type SkillHostId,
 } from '@inkeep/openknowledge-core/skills-catalog';
+import {
+  estimateSkillCost,
+  type SkillCostTiers,
+} from '@inkeep/openknowledge-core/skills-catalog/skill-cost';
 import { getLogger } from './logger.ts';
 import { isInternalBundleSkillName, isUserGlobalOnlyBundleSkillName } from './skill-bundles.ts';
 import {

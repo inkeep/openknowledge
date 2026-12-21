@@ -131,11 +131,21 @@ function settingsMenu(page: Page): Locator {
   return page.getByTestId('create-chat-settings-menu');
 }
 
+async function openSubmenu(row: Locator) {
+  await expect(row).toBeEnabled();
+  await row.hover();
+}
+
+async function chooseOption(page: Page, option: Locator) {
+  await option.hover();
+  await option.click();
+  await expect(settingsMenu(page)).toBeHidden();
+}
+
 async function pickInMenu(page: Page, label: Locator, row: RegExp, choice: string) {
   await label.click();
-  await settingsMenu(page).getByRole('menuitem', { name: row }).click();
-  await page.getByRole('menuitemradio', { name: choice, exact: true }).click();
-  await expect(settingsMenu(page)).toBeHidden();
+  await openSubmenu(settingsMenu(page).getByRole('menuitem', { name: row }));
+  await chooseOption(page, page.getByRole('menuitemradio', { name: choice, exact: true }));
 }
 
 async function chatFromNewTab(page: Page, card: Locator, seeded: Seeded): Promise<void> {
@@ -312,13 +322,20 @@ test.describe('Composer settings label', () => {
     await expect(label).toHaveAccessibleName(settingsLabelName('Opus'), { timeout: 30_000 });
 
     const modeRow = settingsMenu(page).getByTestId('agent-thread-config-legacy-mode');
+    const manual = page.getByRole('menuitemradio', { name: 'Manual', exact: true });
+    const defaultMode = page.getByRole('menuitemradio', { name: 'Default', exact: true });
+    const settingsFile = personalSettingsPath(seeded.home);
+    const modePath = ['agents', 'newChats', SETTINGS_AGENT_ID, 'mode'];
+    const settings = (): unknown =>
+      existsSync(settingsFile) ? parse(readFileSync(settingsFile, 'utf8')) : {};
+
     await label.click();
     await expect(modeRow).toContainText('Plan', { timeout: 30_000 });
-    await modeRow.click();
-    await expect(page.getByRole('menuitemradio', { name: 'Manual', exact: true })).toBeVisible();
-    await expect(page.getByRole('menuitemradio', { name: 'Default', exact: true })).toHaveCount(1);
-    await page.getByRole('menuitemradio', { name: 'Manual', exact: true }).click();
-    await expect(settingsMenu(page)).toBeHidden();
+    await openSubmenu(modeRow);
+    await expect(manual).toBeVisible();
+    await expect(defaultMode).toHaveCount(1);
+    await chooseOption(page, manual);
+    await expect.poll(settings).toHaveProperty(modePath, 'default');
 
     await label.click();
     await expect(modeRow).toContainText('Manual', { timeout: 30_000 });
@@ -327,9 +344,10 @@ test.describe('Composer settings label', () => {
         name: `Reset to ${SETTINGS_AGENT_NAME}'s defaults`,
       }),
     ).toBeVisible();
-    await modeRow.click();
-    await page.getByRole('menuitemradio', { name: 'Default', exact: true }).click();
-    await expect(settingsMenu(page)).toBeHidden();
+    await openSubmenu(modeRow);
+    await expect(manual).toBeChecked();
+    await chooseOption(page, defaultMode);
+    await expect.poll(settings).not.toHaveProperty(modePath);
 
     await label.click();
     await expect(modeRow).toContainText('Default', { timeout: 30_000 });

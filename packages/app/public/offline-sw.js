@@ -290,6 +290,8 @@ async function hashedFile(event) {
   const saved = await savedHashedFile(event.request);
   if (saved === null) return asset(event);
   event.waitUntil(markUsed(saved.cache, event.request, saved.cached));
+  if (event.request.destination === 'script' && saved.cached.body !== null)
+    return new Response(await saved.cached.blob(), saved.cached);
   return saved.cached;
 }
 

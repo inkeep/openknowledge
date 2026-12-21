@@ -72,11 +72,12 @@ function loadWorker(network: (url: string) => Promise<Response>) {
     path: string,
     mode: RequestMode,
     redirect: RequestRedirect,
+    destination: RequestDestination = '',
   ): Promise<Response | 'passed-through'> {
     let responded: Promise<Response> | undefined;
     const pending: Promise<unknown>[] = [];
     listeners.get('fetch')?.({
-      request: { method: 'GET', url: `${ORIGIN}${path}`, mode, redirect },
+      request: { method: 'GET', url: `${ORIGIN}${path}`, mode, redirect, destination },
       respondWith: (response: Promise<Response>) => {
         responded = response;
       },
@@ -89,7 +90,8 @@ function loadWorker(network: (url: string) => Promise<Response>) {
   }
 
   const navigate = (path: string) => dispatchFetch(path, 'navigate', 'manual');
-  const load = (path: string) => dispatchFetch(path, 'cors', 'follow');
+  const load = (path: string, destination?: RequestDestination) =>
+    dispatchFetch(path, 'cors', 'follow', destination);
 
   async function register(shell: string, urls: string[] = []) {
     const pending: Promise<unknown>[] = [];
@@ -607,22 +609,40 @@ describe('the offline service worker', () => {
     expect(worker.requested).toEqual(['/assets/editor-Ab3_d-9Z.js']);
   });
 
-  test('a fresh hashed file is served without cloning the cache match', async (ctx) => {
-    const clock = vi.spyOn(Date, 'now').mockReturnValue(FIRST_DEPLOY + DAY_MS - 1);
-    ctx.onTestFinished(() => clock.mockRestore());
-    const worker = loadWorker(offline);
-    const path = '/assets/editor-Ab3_d-9Z.js';
-    const cached = new Response('chunk', {
-      headers: { 'openknowledge-offline-cached-at': String(FIRST_DEPLOY) },
-    });
-    const stored = cached.clone();
-    vi.spyOn(stored, 'clone').mockReturnValueOnce(cached);
-    worker.seedSavedAsset(path, stored);
-    const clone = vi.spyOn(cached, 'clone');
+  test.for([
+    { destination: 'script', ext: 'js', type: 'text/javascript', delivery: 'buffered' },
+    { destination: 'video', ext: 'mp4', type: 'video/mp4', delivery: 'streamed' },
+  ] as const)(
+    'a fresh cached $destination is $delivery without cloning the cache match',
+    async (asset, ctx) => {
+      const clock = vi.spyOn(Date, 'now').mockReturnValue(FIRST_DEPLOY + DAY_MS - 1);
+      ctx.onTestFinished(() => clock.mockRestore());
+      const worker = loadWorker(offline);
+      const path = `/assets/editor-Ab3_d-9Z.${asset.ext}`;
+      const cached = new Response('chunk', {
+        status: 203,
+        statusText: 'Non-Authoritative Information',
+        headers: {
+          'content-type': asset.type,
+          'openknowledge-offline-cached-at': String(FIRST_DEPLOY),
+        },
+      });
+      const stored = cached.clone();
+      vi.spyOn(stored, 'clone').mockReturnValueOnce(cached);
+      worker.seedSavedAsset(path, stored);
+      const clone = vi.spyOn(cached, 'clone');
 
-    expect(await text(worker.load(path))).toBe('chunk');
-    expect(clone).not.toHaveBeenCalled();
-  });
+      const response = await worker.load(path, asset.destination);
+      if (response === 'passed-through') throw new Error('the worker did not serve the file');
+      expect(cached.bodyUsed).toBe(asset.delivery === 'buffered');
+      expect(response.status).toBe(cached.status);
+      expect(response.statusText).toBe(cached.statusText);
+      expect(response.headers.get('content-type')).toBe(asset.type);
+      expect(response.headers.get('openknowledge-offline-cached-at')).toBe(String(FIRST_DEPLOY));
+      expect(await response.text()).toBe('chunk');
+      expect(clone).not.toHaveBeenCalled();
+    },
+  );
 
   test('a file without a content hash in its name comes from the network while online', async () => {
     let version = 1;

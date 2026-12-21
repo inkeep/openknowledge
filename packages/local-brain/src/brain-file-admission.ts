@@ -6,7 +6,7 @@ import {
   type LiveContentFilter,
   scanInPlaceSkillDirs,
   skillRootPathsFor,
-} from '@inkeep/openknowledge-server';
+} from '@inkeep/openknowledge-server/brain-file-admission';
 
 const IN_PLACE_COPIES = { includeCopies: true } as const;
 const REGULAR_FILE = { regularFile: true } as const;

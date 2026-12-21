@@ -13,6 +13,13 @@ import { delimiter, dirname, join } from 'node:path';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { judgeBrainFile } from './brain-file-admission.ts';
 
+vi.mock('@inkeep/openknowledge-server', () => {
+  throw new Error('The Open File helper loaded the full server entry point');
+});
+vi.mock('@inkeep/openknowledge-core', () => {
+  throw new Error('The Open File helper loaded the full core entry point');
+});
+
 function scratchBrain() {
   const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'ok-brain-file-admission-')));
   onTestFinished(() => rmSync(root, { recursive: true, force: true }));
@@ -50,6 +57,16 @@ function unansweringGitOnPath(root: string): { readonly invocations: () => reado
         : [],
   };
 }
+
+test('Open File can check a worktree file without loading the full server or core', async () => {
+  const brain = scratchBrain();
+  brain.file('.worktrees/.gitignore', '*\n');
+  const file = brain.file('.worktrees/feature/docs/sequence.md');
+  await expect(judgeBrainFile(brain.folder, file)).resolves.toEqual({
+    kind: 'ignored',
+    by: 'built-in',
+  });
+});
 
 describe.skipIf(process.platform === 'win32')(
   'judging a file in a brain folder while git does not answer',

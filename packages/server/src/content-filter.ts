@@ -14,25 +14,24 @@ import { lstat, open, readdir } from 'node:fs/promises';
 import { devNull, homedir } from 'node:os';
 import { basename, dirname, extname, join, relative, resolve } from 'node:path';
 import { promisify } from 'node:util';
-import {
-  attachmentFolderSegmentMatcher,
-  DEFAULT_ATTACHMENT_FOLDER_PATH,
-  isReservedConfigSegment,
-  isTextDocumentName,
-  LEGACY_SKILL_STORE_ROOT,
-  LINKABLE_ASSET_EXTENSIONS,
-  OPENKNOWLEDGE_DIR,
-  RESERVED_CONFIG_SEGMENTS,
-  RETIRED_CONFIG_DIR,
-  RETIRED_SHADOW_STORE_DIR,
-} from '@inkeep/openknowledge-core';
+import { attachmentFolderSegmentMatcher } from '@inkeep/openknowledge-core/asset-naming';
+import { LEGACY_SKILL_STORE_ROOT } from '@inkeep/openknowledge-core/constants/cc1';
 import {
   foldName,
   foldNameAsResolved,
   isGitDirName,
   isReservedBrainStatePath,
+  isReservedConfigSegment,
+  OPENKNOWLEDGE_DIR,
+  RESERVED_CONFIG_SEGMENTS,
+  RETIRED_CONFIG_DIR,
+  RETIRED_SHADOW_STORE_DIR,
   shortNamePattern,
 } from '@inkeep/openknowledge-core/constants/openknowledge-dir';
+import {
+  isTextDocumentName,
+  LINKABLE_ASSET_EXTENSIONS,
+} from '@inkeep/openknowledge-core/constants/upload';
 import { discoverGitRepository } from '@inkeep/openknowledge-core/git-repository';
 import {
   isSecretPath,
@@ -42,6 +41,7 @@ import {
   SECRET_FILE_HEAD_BYTES,
 } from '@inkeep/openknowledge-core/secret-paths';
 import { boundedErrnoCode, isAppleDoubleSidecarPath } from '@inkeep/openknowledge-core/server';
+import { DEFAULT_ATTACHMENT_FOLDER_PATH } from '@inkeep/openknowledge-core/settings';
 import {
   SERVED_SKILL_ROOTS,
   skillCompanionDocumentPaths,

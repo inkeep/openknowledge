@@ -369,9 +369,6 @@ describe('closeAppsThenAwaitServerRelease — closes the apps, waits for the ser
       const app = appDouble('its-own');
       const sequence: string[] = [];
       const probesWhenTheAppExited = observeApp(app, sequence);
-      standIn.once('exit', () => {
-        sequence.push('server exited');
-      });
       const { sent, kill } = groupKillRecorder(app);
       expect(process.kill).toBe(boundary.send);
 
@@ -392,10 +389,12 @@ describe('closeAppsThenAwaitServerRelease — closes the apps, waits for the ser
           () => probedSince(probesWhenTheAppExited(), pid),
           hasReturned,
         );
+        expect(hasReturned()).toBe(false);
       } finally {
         standIn.stdin?.end();
       }
       const outcome = await settled;
+      expect(() => process.kill(pid, 0)).toThrow(expect.objectContaining({ code: 'ESRCH' }));
       if (standIn.exitCode === null && standIn.signalCode === null) await once(standIn, 'exit');
 
       expect({
@@ -408,7 +407,7 @@ describe('closeAppsThenAwaitServerRelease — closes the apps, waits for the ser
       }).toEqual({
         reaperWatchedTheLiveServerAfterTheAppDied: true,
         returned: { unclosed: [], survivors: [], closedAfterServerRelease: [] },
-        sequence: ['app exited', 'app closed', 'server exited', 'call returned'],
+        sequence: ['app exited', 'app closed', 'call returned'],
         groupKills: [{ target: -APP_PID, signal: 'SIGKILL', whileHeld: true }],
         refused: [],
         signalsThatReachedTheStandIn: [],

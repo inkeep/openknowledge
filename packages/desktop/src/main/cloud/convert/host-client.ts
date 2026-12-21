@@ -93,6 +93,9 @@ export function createConvertHostClient(options: {
   }
 
   return {
+    get closed() {
+      return lifecycle.kind === 'closed';
+    },
     request<K extends ConvertHostRequest['kind']>(
       request: Extract<ConvertHostRequest, { kind: K }>,
       onProgress?: (done: number, total: number) => void,

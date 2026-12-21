@@ -32,6 +32,7 @@ export default defineConfig({
     'local-skill-host': 'src/local-skill-host.ts',
     'machine-skill-catalog': 'src/machine-skill-catalog.ts',
     'skill-provenance': 'src/skill-provenance-api.ts',
+    'brain-file-admission': 'src/brain-file-admission.ts',
     'brain-reads': 'src/brain-reads/index.ts',
     'brain-reads-rpc': 'src/brain-reads/rpc.ts',
     'remote-shell': 'src/bash/remote-shell/index.ts',

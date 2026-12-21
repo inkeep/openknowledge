@@ -103,6 +103,14 @@ test('a hidden Chat stays hidden through late thread restoration until its short
     expect(createRequests).toEqual([]);
 
     await button.press('ControlOrMeta+Shift+j');
+    await expect.poll(() => createdThreadIds.size).toBe(1);
+    const [createdThreadId] = createdThreadIds;
+    const chats = page.getByRole('tablist', { name: 'Agent chats' });
+    await expect(chats.getByRole('tab')).toHaveCount(2);
+    await expect(chats.getByRole('tab', { selected: true })).toHaveAttribute(
+      'data-tab-id',
+      createdThreadId,
+    );
     await expect.poll(panelWidth).toBeGreaterThan(250);
 
     await button.click();

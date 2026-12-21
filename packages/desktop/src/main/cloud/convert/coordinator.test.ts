@@ -712,6 +712,7 @@ function createRig(options: RigOptions = {}) {
   const deviceId = window?.brainId ?? localBrain(1).brainId;
   if (initial) markers.set(deviceId, initial);
   const host = (): ConvertHostClient => ({
+    closed: false,
     async request(request) {
       hostRequests.push(request);
       calls.push(`host:${request.kind}${request.kind === 'mark' ? `:${request.state}` : ''}`);
@@ -3154,6 +3155,9 @@ describe('cloud convert coordinator', () => {
         return held ? FOLDER_HELD : undefined;
       },
     });
+    const host = rig.deps.host();
+    const dispose = vi.spyOn(host, 'dispose');
+    const createHost = vi.spyOn(rig.deps, 'host').mockReturnValueOnce(host);
     await rig.coordinator.start(rig.event, INPUT);
     const failed = await rig.settle();
     expect(failed).toMatchObject({
@@ -3166,8 +3170,11 @@ describe('cloud convert coordinator', () => {
     expect(rig.deps.journal.list()).toMatchObject([
       { state: 'sealed', attemptId: failed.attemptId },
     ]);
+    expect(dispose).not.toHaveBeenCalled();
     held = false;
     await rig.coordinator.dismiss(rig.event, failed.attemptId);
+    expect(createHost).toHaveBeenCalledOnce();
+    expect(dispose).toHaveBeenCalledOnce();
     expect(rig.showRecoveredBrain).toHaveBeenCalledExactlyOnceWith({
       projectUrl: BRAIN_URL,
       projectName: INPUT.name,
@@ -3180,6 +3187,51 @@ describe('cloud convert coordinator', () => {
     expect(rig.cloud.deleted).toBe(false);
     expect(rig.coordinator.status(rig.event)).toBeNull();
   });
+
+  test.each(['window', 'coordinator'])(
+    'a sealed move releases its helper when the %s closes while the folder is locked',
+    async (owner) => {
+      const rig = createRig({ convertedMarkFails: FOLDER_HELD });
+      const host = rig.deps.host();
+      const dispose = vi.spyOn(host, 'dispose');
+      vi.spyOn(rig.deps, 'host').mockReturnValueOnce(host);
+      await rig.coordinator.start(rig.event, INPUT);
+      expect(await rig.settle()).toMatchObject({ problem: 'local-mark-pending' });
+      expect(dispose).not.toHaveBeenCalled();
+      if (owner === 'window') rig.coordinator.windowClosed(WINDOW);
+      else rig.coordinator.dispose();
+      expect(dispose).toHaveBeenCalledOnce();
+      rig.coordinator.windowClosed(WINDOW);
+      rig.coordinator.dispose();
+      expect(dispose).toHaveBeenCalledOnce();
+    },
+  );
+
+  test.each(['idle', 'marking'])(
+    'a helper that exits while %s is replaced on the next Close',
+    async (when) => {
+      let failure: Error | undefined = FOLDER_HELD;
+      const rig = createRig({
+        get convertedMarkFails() {
+          return failure;
+        },
+      });
+      const host = { ...rig.deps.host(), closed: false };
+      const createHost = vi.spyOn(rig.deps, 'host').mockReturnValueOnce(host);
+      await rig.coordinator.start(rig.event, INPUT);
+      const failed = await rig.settle();
+      if (when === 'marking') {
+        failure = new Error('The conversion helper stopped');
+        await expect(rig.coordinator.dismiss(rig.event, failed.attemptId)).rejects.toThrow();
+        expect(createHost).toHaveBeenCalledOnce();
+      }
+      host.closed = true;
+      failure = undefined;
+      await rig.coordinator.dismiss(rig.event, failed.attemptId);
+      expect(createHost).toHaveBeenCalledTimes(2);
+      expect(rig.coordinator.status(rig.event)).toBeNull();
+    },
+  );
 
   test('Close reopens a released brain even when the journal later becomes read only', async () => {
     let journalWritable = true;

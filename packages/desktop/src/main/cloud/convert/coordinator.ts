@@ -139,6 +139,7 @@ interface ConvertApiBearer extends ConvertBearer {
 }
 
 export interface ConvertHostClient {
+  readonly closed: boolean;
   request<K extends ConvertHostRequest['kind']>(
     request: Extract<ConvertHostRequest, { kind: K }>,
     onProgress?: (done: number, total: number) => void,
@@ -208,6 +209,7 @@ export interface CloudConvertCoordinatorDeps {
 
 interface Attempt extends ConvertWindowBrain {
   readonly id: string;
+  lockedFolderHost?: ConvertHostClient;
   reopen: boolean;
   dismissing: boolean;
   readonly input: CloudConvertStartInput;
@@ -484,6 +486,29 @@ export function createCloudConvertCoordinator(
   const recoveries = new Map<string, Promise<Recovery>>();
   let noticeTurn: Promise<unknown> = Promise.resolve();
   let disposed = false;
+
+  function takeLockedFolderHost(attempt: Attempt | undefined): ConvertHostClient | undefined {
+    const host = attempt?.lockedFolderHost;
+    if (attempt) delete attempt.lockedFolderHost;
+    return host?.closed ? undefined : host;
+  }
+
+  function forgetAttempt(attempt: Attempt): void {
+    attempts.delete(attempt.id);
+    takeLockedFolderHost(attempt)?.dispose();
+  }
+
+  function keepHostForUnlock(attempt: Attempt, host: ConvertHostClient, err: unknown): void {
+    if (
+      !disposed &&
+      attempts.get(attempt.id) === attempt &&
+      attempt.localWindow === 'open' &&
+      attempt.windowId !== NO_WINDOW &&
+      convertOutcome(attempt.state)?.problem === 'local-mark-pending' &&
+      errorName(err) === 'FolderLockedError'
+    )
+      attempt.lockedFolderHost = host;
+  }
 
   function displayedAttempt(event: IpcMainInvokeEvent): Attempt | undefined {
     const id = event.sender.id;
@@ -1215,7 +1240,7 @@ export function createCloudConvertCoordinator(
     await finishRequestedRelease(attempt);
     if (keptHandoff(attempt.state) !== null && !attempt.release) {
       if (attempt.localWindow === 'open') return;
-      attempts.delete(attempt.id);
+      forgetAttempt(attempt);
     }
     await removeOutDir(attempt);
   }
@@ -1324,6 +1349,9 @@ export function createCloudConvertCoordinator(
 
   function answeringInTime(host: ConvertHostClient): ConvertHostClient {
     return {
+      get closed() {
+        return host.closed;
+      },
       request: (request) =>
         withRecoveryDeadline(
           () => host.request(request),
@@ -1486,7 +1514,8 @@ export function createCloudConvertCoordinator(
   function retryMove(entry: ConversionJournalEntry): Promise<Recovery> {
     const existing = recoveries.get(entry.attemptId);
     if (existing) return existing;
-    const host = deps.host();
+    const owner = attempts.get(entry.attemptId);
+    const host = takeLockedFolderHost(owner) ?? deps.host();
     const result = reconcile(host, entry, true)
       .then((outcome) => {
         const attempt = attempts.get(entry.attemptId);
@@ -1494,6 +1523,7 @@ export function createCloudConvertCoordinator(
         return outcome;
       })
       .catch((err: unknown): Recovery => {
+        if (owner) keepHostForUnlock(owner, host, err);
         deps.logger.warn(
           { attemptId: entry.attemptId, err: errorMessage(err) },
           'cloud.convert.recover-failed',
@@ -1502,7 +1532,7 @@ export function createCloudConvertCoordinator(
       })
       .finally(() => {
         recoveries.delete(entry.attemptId);
-        host.dispose();
+        if (owner?.lockedFolderHost !== host) host.dispose();
       });
     recoveries.set(entry.attemptId, result);
     return result;
@@ -1716,8 +1746,9 @@ export function createCloudConvertCoordinator(
       await deliver(host, attempt, uploading, summary, account, null);
     } catch (err) {
       await fail(host, attempt, err, exported);
+      keepHostForUnlock(attempt, host, err);
     } finally {
-      host.dispose();
+      if (attempt.lockedFolderHost !== host) host.dispose();
       await settleHandoff(attempt);
     }
   }
@@ -2234,7 +2265,7 @@ export function createCloudConvertCoordinator(
             waiting: [],
             maxFileBytes,
           };
-          if (previous) attempts.delete(previous.id);
+          if (previous) forgetAttempt(previous);
           attempts.set(attempt.id, attempt);
           if (previous && keptHandoff(previous.state) !== null) void removeOutDir(previous);
           deps.logger.info(
@@ -2297,7 +2328,7 @@ export function createCloudConvertCoordinator(
             await deps.reopenLocalBrain(attempt, here ? 'origin' : 'landing');
           }
         }
-        attempts.delete(attemptId);
+        forgetAttempt(attempt);
       } finally {
         attempt.dismissing = false;
       }
@@ -2378,7 +2409,7 @@ export function createCloudConvertCoordinator(
         if (attempt.windowId !== webContentsId) continue;
         attempt.localWindow = 'closed';
         if (!isRunning(attempt)) {
-          attempts.delete(attempt.id);
+          forgetAttempt(attempt);
           void settleHandoff(attempt);
         }
       }
@@ -2386,7 +2417,10 @@ export function createCloudConvertCoordinator(
 
     dispose(): void {
       disposed = true;
-      for (const attempt of attempts.values()) attempt.abort.abort();
+      for (const attempt of attempts.values()) {
+        attempt.abort.abort();
+        takeLockedFolderHost(attempt)?.dispose();
+      }
     },
   };
 }

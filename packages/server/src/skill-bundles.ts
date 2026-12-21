@@ -1,7 +1,5 @@
-import {
-  OPENKNOWLEDGE_WRITE_SKILL_NAME,
-  RESERVED_PROJECT_SKILL_NAME,
-} from '@inkeep/openknowledge-core';
+import { RESERVED_PROJECT_SKILL_NAME } from '@inkeep/openknowledge-core/constants/editors';
+import { OPENKNOWLEDGE_WRITE_SKILL_NAME } from '@inkeep/openknowledge-core/constants/skills';
 
 export type BundleId = 'discovery' | 'write-skill';
 

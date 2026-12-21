@@ -88,7 +88,9 @@ describe('convert host client', () => {
       code: 'folder-locked',
     });
     expect(progress).toEqual([[1, 2]]);
+    expect(client.closed).toBe(false);
     client.dispose();
+    expect(client.closed).toBe(true);
     expect(fake.sent.at(-1)).toEqual({ type: 'shutdown' });
   });
 
@@ -108,6 +110,7 @@ describe('convert host client', () => {
     });
     fake.exit(1);
     await expect(pending).rejects.toThrow('exited unexpectedly (code 1)');
+    expect(client.closed).toBe(true);
     await expect(
       client.request({
         kind: 'clear',

@@ -1,11 +1,11 @@
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import {
+  brainStateRoot,
   LOCAL_DIR,
   OPENKNOWLEDGE_DIR,
   SKILL_PLACEMENTS_FILENAME,
-} from '@inkeep/openknowledge-core';
-import { brainStateRoot } from '@inkeep/openknowledge-core/brain-discovery';
+} from '@inkeep/openknowledge-core/brain-discovery';
 import { cloudStateDirectoryMode } from '@inkeep/openknowledge-core/constants/openknowledge-user-home';
 import { atomicWriteFile } from '@inkeep/openknowledge-core/server';
 import { knownFilesystemErrorCode } from './fs-errno.ts';

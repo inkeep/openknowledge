@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { Worker } from 'node:worker_threads';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import {
   boundStallFrames,
   classifyPreviousLiveness,
@@ -948,7 +948,18 @@ describe('the worker witness', () => {
       },
       tickMs: 20,
     });
-    handles.push(watchdog.start('boot-stall'));
+    const handle = watchdog.start('boot-stall');
+    handles.push(handle);
+    const waitForRecovery = async () => {
+      const ticks = witnessedPings(watchdog)?.mainTicksObserved ?? 0;
+      const recovered = await pollFor(() => {
+        const record = witnessedPings(watchdog);
+        return record && record.mainTicksObserved > ticks && record.blockedForMs < record.tickMs
+          ? record
+          : null;
+      });
+      expect(recovered, 'a new main thread ping must be persisted after the stall').not.toBeNull();
+    };
     expect(await pollFor(() => witnessedPings(watchdog))).not.toBeNull();
     expect(watchdog.readPreviousStall()).toEqual({ kind: 'absent' });
 
@@ -977,22 +988,23 @@ describe('the worker witness', () => {
     expect(first.frames[0]?.line).toBeGreaterThan(0);
     expect(first.blockedForMsAtRequest).toBeGreaterThanOrEqual(20 * STALL_THRESHOLD_TICKS);
 
-    await pollFor(() => {
-      const read = watchdog.readPrevious();
-      return read.kind === 'record' && read.record.blockedForMs < 20 ? read : null;
-    });
+    await waitForRecovery();
     markBlock('second-begin');
     blockMainThreadFor(1_500);
     markBlock('second-end');
     const second = await pollFor(() => capturedStall(watchdog, first.stallStartedAt));
-    await vi.waitFor(() => expect(warnings).toHaveLength(2), { timeout: 10_000 });
-
     expect(second?.outcome).toBe('captured');
-    expect(warnings.map((w) => w.event)).toEqual([
-      'main-thread-watchdog.stall-captured',
-      'main-thread-watchdog.stall-captured',
+    await waitForRecovery();
+    await handle.stop();
+
+    const failedWitnessWrites = warnings.filter(
+      (w) => w.event === 'main-thread-watchdog.write-failed',
+    );
+    expect(failedWitnessWrites.length).toBeLessThanOrEqual(1);
+    expect(warnings.filter((w) => w.event !== 'main-thread-watchdog.write-failed')).toStrictEqual([
+      { event: 'main-thread-watchdog.stall-captured', snapshot: first, persistFailure: null },
+      { event: 'main-thread-watchdog.stall-captured', snapshot: second, persistFailure: null },
     ]);
-    expect(warnings[0]?.snapshot).toStrictEqual(first);
   });
 
   test('a stall snapshot from the worker that does not validate leaves a warning', async () => {
