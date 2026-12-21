@@ -78,7 +78,7 @@ export const test = base.extend<{ withScriptedThread: WithScriptedThread }>({
               `xpath=.//*[@data-testid="agent-thread-step-run-toggle"][@aria-expanded="false"][count(preceding::${TURN_END}) = ${earlierTurns + 1}]`,
             );
             for (let left = await collapsed.count(); left > 0; left -= 1) {
-              await collapsed.first().click();
+              await collapsed.first().press('Enter');
               await expect(collapsed).toHaveCount(left - 1);
             }
           };

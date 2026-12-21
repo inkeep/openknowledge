@@ -38,6 +38,7 @@ import {
   type ScrollbackExpectation,
 } from './_helpers/terminal-scrollback';
 import {
+  buildInputReadyProbe,
   buildProcessIdProbe,
   readTerminalProcessId,
   seedTerminalShellProfiles,
@@ -243,7 +244,7 @@ async function openTerminal(app: ElectronApplication, page: Page): Promise<void>
   );
   await waitForShellReady(
     () => readActiveTerminal(page),
-    (command) => typeInActiveTerminal(page, `${command}\r`),
+    (command) => pasteTerminalCommand(page, command),
   );
 }
 
@@ -256,14 +257,29 @@ async function openBareTab(page: Page): Promise<void> {
     );
     await waitForShellReady(
       () => readActiveTerminal(page),
-      (command) => typeInActiveTerminal(page, `${command}\r`),
+      (command) => pasteTerminalCommand(page, command),
     );
   });
 }
 
-async function typeInActiveTerminal(page: Page, text: string): Promise<void> {
+async function pasteTerminalCommand(page: Page, command: string): Promise<void> {
+  const terminal = visibleTerminal(page);
+  await terminal.locator('.xterm').click();
+  await terminal.locator('.xterm-helper-textarea').evaluate((input, text) => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData('text/plain', text);
+    input.dispatchEvent(
+      new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }),
+    );
+  }, command);
+  await page.keyboard.press('Enter');
+}
+
+async function expectTypedInput(page: Page): Promise<void> {
+  const probe = buildInputReadyProbe();
   await visibleTerminal(page).locator('.xterm').click();
-  await page.keyboard.type(text);
+  await page.keyboard.type(`${probe.command}\r`);
+  await expect.poll(() => readTerminalRows(page), { timeout: 15_000 }).toContain(probe.marker);
 }
 
 function readTerminalRows(page: Page): Promise<string> {
@@ -412,7 +428,7 @@ function readBurstOutcome(
 
 async function readShellPid(page: Page, marker: string): Promise<number> {
   const probe = buildProcessIdProbe(marker);
-  await typeInActiveTerminal(page, `${probe.command}\r`);
+  await pasteTerminalCommand(page, probe.command);
   let processId = 0;
   await expect
     .poll(
@@ -424,6 +440,11 @@ async function readShellPid(page: Page, marker: string): Promise<number> {
     )
     .toBeGreaterThan(0);
   return processId;
+}
+
+async function expectSameShell(page: Page, marker: string, processId: number): Promise<void> {
+  await expectTypedInput(page);
+  expect(await readShellPid(page, marker)).toBe(processId);
 }
 
 async function growRightTerminal(
@@ -500,9 +521,9 @@ test.describe('Terminal placement continuity — live Electron', () => {
     };
     const newestScrollLine = numberedScrollLine(scrollback.linePrefix, scrollback.lineCount);
     const processId = await readShellPid(page, processMarker);
-    await typeInActiveTerminal(
+    await pasteTerminalCommand(
       page,
-      `${SHELL_COMMANDS.scroll(sentinel, scrollStart, scrollback.linePrefix, scrollback.lineCount)}\r`,
+      SHELL_COMMANDS.scroll(sentinel, scrollStart, scrollback.linePrefix, scrollback.lineCount),
     );
     await waitForTerminalOutput(() => readActiveTerminal(page), newestScrollLine, {
       stallMs: 15_000,
@@ -517,10 +538,7 @@ test.describe('Terminal placement continuity — live Electron', () => {
     await expectTerminalTabOrder(page, [firstTabId, secondTabId]);
     await expect(terminalTabById(page, secondTabId)).toHaveAttribute('aria-selected', 'true');
     await expectScrollbackRetains(page, scrollback);
-    expect(await readShellPid(page, processMarker)).toBe(processId);
-    const rightOutput = `RIGHT_OUTPUT_${token}`;
-    await typeInActiveTerminal(page, `${SHELL_COMMANDS.output(rightOutput)}\r`);
-    await expect.poll(() => readActiveTerminal(page), { timeout: 15_000 }).toContain(rightOutput);
+    await expectSameShell(page, processMarker, processId);
 
     await expectScrollbackRetains(page, scrollback);
     await moveTerminal(app, page, 'bottom');
@@ -529,10 +547,7 @@ test.describe('Terminal placement continuity — live Electron', () => {
     await expectTerminalTabOrder(page, [firstTabId, secondTabId]);
     await expect(terminalTabById(page, secondTabId)).toHaveAttribute('aria-selected', 'true');
     await expectScrollbackRetains(page, scrollback);
-    expect(await readShellPid(page, processMarker)).toBe(processId);
-    const bottomOutput = `BOTTOM_OUTPUT_${token}`;
-    await typeInActiveTerminal(page, `${SHELL_COMMANDS.output(bottomOutput)}\r`);
-    await expect.poll(() => readActiveTerminal(page), { timeout: 15_000 }).toContain(bottomOutput);
+    await expectSameShell(page, processMarker, processId);
 
     const rapidToggles = 7;
     const rapidDeliveries = await tallyMenuActionDeliveries(page, 'move-terminal');
@@ -556,10 +571,7 @@ test.describe('Terminal placement continuity — live Electron', () => {
     ).toHaveCount(2);
     await expectTerminalTabOrder(page, [firstTabId, secondTabId]);
     await expect(terminalTabById(page, secondTabId)).toHaveAttribute('aria-selected', 'true');
-    expect(await readShellPid(page, processMarker)).toBe(processId);
-    const rapidOutput = `RAPID_OUTPUT_${token}`;
-    await typeInActiveTerminal(page, `${SHELL_COMMANDS.output(rapidOutput)}\r`);
-    await expect.poll(() => readActiveTerminal(page), { timeout: 15_000 }).toContain(rapidOutput);
+    await expectSameShell(page, processMarker, processId);
     await expectScrollbackRetains(page, scrollback);
   });
 
@@ -651,9 +663,7 @@ test.describe('Terminal placement continuity — live Electron', () => {
     const token = randomUUID().replaceAll('-', '');
     const processMarker = `RESTART_PROCESS_${token}`;
     const processId = await readShellPid(page, processMarker);
-    const beforeRestart = `BEFORE_RESTART_${token}`;
-    await typeInActiveTerminal(page, `${SHELL_COMMANDS.output(beforeRestart)}\r`);
-    await expect.poll(() => readActiveTerminal(page), { timeout: 15_000 }).toContain(beforeRestart);
+    await expectTypedInput(page);
 
     await visibleTerminal(page).locator('.xterm').click();
     await page.keyboard.press(`${PRIMARY_MODIFIER}+Shift+ArrowLeft`);
@@ -686,10 +696,7 @@ test.describe('Terminal placement continuity — live Electron', () => {
       (width) => expect(Math.abs(width - restoredWidth)).toBeLessThan(20),
       { reading: 'width', of: TERMINAL_UNIT, budget: restoredTail },
     );
-    expect(await readShellPid(page, processMarker)).toBe(processId);
-    const afterRestart = `AFTER_RESTART_${token}`;
-    await typeInActiveTerminal(page, `${SHELL_COMMANDS.output(afterRestart)}\r`);
-    await expect.poll(() => readActiveTerminal(page), { timeout: 15_000 }).toContain(afterRestart);
+    await expectSameShell(page, processMarker, processId);
 
     await clickViewAgentsItem(app, page);
     await expect(page.locator(AGENTS_UNIT)).toBeVisible({ timeout: 10_000 });
@@ -734,7 +741,7 @@ test.describe('Terminal placement continuity — live Electron', () => {
       target.setSize(1900, 900, false);
     });
     await expect(visibleTerminal(page).locator('.xterm')).toBeVisible({ timeout: 10_000 });
-    expect(await readShellPid(page, processMarker)).toBe(processId);
+    await expectSameShell(page, processMarker, processId);
   });
 
   test('fresh and malformed layout state recover to a usable bottom terminal', async ({
@@ -799,10 +806,7 @@ test.describe('Terminal placement continuity — live Electron', () => {
       agentsWidth: malformed.agentsWidth,
       height: malformed.height,
     });
-    expect(await readShellPid(page, processMarker)).toBe(processId);
-    const output = `AFTER_MALFORMED_RESTART_${token}`;
-    await typeInActiveTerminal(page, `${SHELL_COMMANDS.output(output)}\r`);
-    await expect.poll(() => readActiveTerminal(page), { timeout: 15_000 }).toContain(output);
+    await expectSameShell(page, processMarker, processId);
   });
 
   test('the terminal is its own card: under the whole editor card at the bottom, a full-height card on the right', async ({
