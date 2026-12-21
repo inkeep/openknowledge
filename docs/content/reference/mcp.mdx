@@ -184,6 +184,7 @@ For binary files, use [`read_asset`](#read-an-asset). The shell skips binary con
 | `invalid-name` | `false` | Check the [naming rules](#file-names-and-size-limits). |
 | `binary-unsupported` | `false` | Upload binary files. Check new text for NUL. |
 | `invalid-markdown-content` | `false` | Check for [control characters](#control-characters-and-requested-repairs). |
+| `invalid-frontmatter` | `false` | The command, or a link it rewrote, would leave a page's properties unreadable. Follow the repair in the message, for example quoting a value that contains `: `. Unreadable properties a command carries unchanged are not refused. |
 | `symlink-unsupported` | `false` | Use `ln -s` for a link inside the brain. Avoid loops. |
 | `symlink-loop` | `false` | Remove or change the link that closes the loop. |
 | `symlink-kind-mismatch` | `false` | Use `.md` or `.mdx` only for links to pages. |

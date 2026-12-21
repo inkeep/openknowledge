@@ -521,6 +521,7 @@ export interface BrainCommandInput {
   readonly searchLiterals?: SearchLiterals;
   readonly env?: Readonly<Record<string, string>>;
   readonly refuseUnreadOverwrites?: boolean;
+  readonly refuseUnreadableFrontmatter?: boolean;
   readonly lineMatcherFactory?: LineMatcherFactory;
 }
 
@@ -750,6 +751,7 @@ export async function runBrainCommand(input: BrainCommandInput): Promise<BrainCo
     readBudget,
     expectedHeads,
     searchClock,
+    ...(input.refuseUnreadableFrontmatter ? { guardsFrontmatter: true } : {}),
   });
   const bash = await createBrainBash(new RefusingBaseFileSystem(refusals), project, {
     refusals,
@@ -802,6 +804,8 @@ export async function runBrainCommand(input: BrainCommandInput): Promise<BrainCo
       });
       if (stop.signal.aborted) refusals.refuse('exec-budget-exceeded', 'exec', '');
     }
+    if (input.refuseUnreadableFrontmatter && refusals.entries().length === 0)
+      project.refuseUnreadableFrontmatter();
     const output = {
       ...shown,
       exitCode: run.exitCode,

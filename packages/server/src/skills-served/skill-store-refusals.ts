@@ -39,6 +39,7 @@ export const SKILL_STORE_REFUSAL_CODES = {
   'invalid-name': 'BAD_REQUEST',
   'binary-unsupported': 'BAD_REQUEST',
   'invalid-markdown-content': 'BAD_REQUEST',
+  'invalid-frontmatter': 'BAD_REQUEST',
   'symlink-unsupported': 'BAD_REQUEST',
   'symlink-loop': 'BAD_REQUEST',
   'symlink-kind-mismatch': 'BAD_REQUEST',

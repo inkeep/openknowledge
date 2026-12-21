@@ -215,6 +215,7 @@ const execRefusals = codes(
   'base-unavailable',
   'base-unreadable',
   'invalid-markdown-content',
+  'invalid-frontmatter',
   'output-too-large',
   'exec-budget-exceeded',
   'asset-rename-too-many-references',

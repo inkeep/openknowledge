@@ -183,6 +183,9 @@ export async function runRemoteShellRequest(
     ...(request.refuseUnreadOverwrites === undefined
       ? {}
       : { refuseUnreadOverwrites: request.refuseUnreadOverwrites }),
+    ...(request.refuseUnreadableFrontmatter === undefined
+      ? {}
+      : { refuseUnreadableFrontmatter: request.refuseUnreadableFrontmatter }),
     ...(deps.lineMatcherFactory === undefined
       ? {}
       : { lineMatcherFactory: deps.lineMatcherFactory }),

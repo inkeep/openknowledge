@@ -12,7 +12,11 @@ import {
   TEXT_ASSET_CLASS,
   TEXT_KIND_PROBE_BYTES,
 } from '@inkeep/openknowledge-core/asset-type';
-import { applyFastDiff } from '@inkeep/openknowledge-core/bridge';
+import {
+  applyFastDiff,
+  detectFmRegion,
+  parseFencedFmRegion,
+} from '@inkeep/openknowledge-core/bridge';
 import {
   documentSourceBytes,
   documentSourceLimitDetail,
@@ -122,6 +126,7 @@ export interface CrdtFileSystemDeps {
   readonly rewriteAssetLinks: typeof rewriteAssetLinksForMoves;
   readonly assets?: ExecAssetReader;
   readonly storesFiles?: StoredFileDeps;
+  readonly guardsFrontmatter?: boolean;
   readonly connection?: BrainConnection;
   readonly base?: ReadonlyMap<string, StoredHeadVersion>;
   readonly expectedHeads?: ReadonlyMap<DocumentPath, StoredHeadVersion>;
@@ -205,6 +210,7 @@ interface StagedRename {
   readonly from: DocumentPath;
   readonly to: DocumentPath;
   readonly expectedId?: DocId;
+  readonly expectedVersion?: StoredHeadVersion;
 }
 
 export interface StagedPathRename {
@@ -413,6 +419,18 @@ function normalize(path: string): string {
   return `/${segmentsOf(path).join('/')}`;
 }
 
+function fileBecomesPage(from: string, to: string): boolean {
+  return fileRouteOfName(from) === 'file' && fileRouteOfName(to) === 'page';
+}
+
+function frontmatterRepair(parseError: string): string {
+  const error = parseError.trimEnd();
+  if (error === 'top-level value is not a mapping')
+    return `${error}. Properties are \`key: value\` lines. If the page should open with a horizontal rule instead, start it with a blank line or use \`***\`.`;
+  if (error.startsWith('value at "') || error.startsWith('schema validation failed')) return error;
+  return `${error}\nQuote a value that contains \`: \` or \` #\` or starts with a YAML symbol, such as \`description: "Guide: setup"\`.`;
+}
+
 export function resolveShellPath(base: string, path: string): string {
   return normalize(path.startsWith('/') ? path : `${base}/${path}`);
 }
@@ -550,6 +568,11 @@ export class CrdtFileSystem implements IFileSystem {
   private readonly reads: ReadLogEntry[] = [];
   private readonly replaced = new Map<FileNode, { readonly op: string; readonly path: string }>();
   private readonly seenWhole = new Set<FileNode>();
+  private readonly storedFrontmatter = new Set<string>();
+  private readonly promotedText = new Map<
+    FileNode,
+    { readonly text: string; readonly version: StoredHeadVersion | undefined }
+  >();
   private readonly assetNotes: { readonly note: AssetReadNote; readonly order: number }[] = [];
   private readonly assetReadStarts = new Map<string, number>();
   private readonly storedAssets = new Map<string, StoredAssetRef>();
@@ -1142,7 +1165,10 @@ export class CrdtFileSystem implements IFileSystem {
     }
     if (node.kind === 'asset') throw unreadable(op, path);
     if (node.staged) {
-      if (record && node.staged.keepsBase) this.seenWhole.add(node);
+      if (record && node.staged.keepsBase) {
+        this.seenWhole.add(node);
+        if (node.base) this.noteStoredFrontmatter(node.base.documentPath, node.base.text);
+      }
       return node.staged.text;
     }
     if (!node.origin) throw noEntry(op, path);
@@ -1167,9 +1193,9 @@ export class CrdtFileSystem implements IFileSystem {
           (mirrored.version.epoch === expected.epoch && mirrored.version.seq === expected.seq))
       ) {
         this.spendReadBudget(documentSourceBytes(mirrored.content), op, path);
-        if (record)
-          this.reads.push({ path: logPath, documentPath: documentPath, version: mirrored.version });
-        return mirrored.content;
+        if (!record) return mirrored.content;
+        this.reads.push({ path: logPath, documentPath: documentPath, version: mirrored.version });
+        return this.noteStoredFrontmatter(documentPath, mirrored.content);
       }
     }
     return this.headText(documentPath, op, path, record);
@@ -1185,9 +1211,16 @@ export class CrdtFileSystem implements IFileSystem {
     const head = await this.readStore(op, path, read, documentPath);
     if (!head.ok) throw noEntry(op, path);
     this.spendReadBudget(documentSourceBytes(head.content), op, path);
-    if (record)
-      this.reads.push({ path: segmentsOf(path).join('/'), documentPath, version: head.version });
-    return head.content;
+    if (!record) return head.content;
+    this.reads.push({ path: segmentsOf(path).join('/'), documentPath, version: head.version });
+    return this.noteStoredFrontmatter(documentPath, head.content);
+  }
+
+  private noteStoredFrontmatter(documentPath: DocumentPath, text: string): string {
+    if (!this.deps.guardsFrontmatter || fileRouteOfName(documentPath) !== 'page') return text;
+    const { fenced } = detectFmRegion(text);
+    if (fenced !== '') this.storedFrontmatter.add(textDigest(fenced.trimEnd()));
+    return text;
   }
 
   private async readContent(op: string, path: string): Promise<string> {
@@ -1971,12 +2004,15 @@ export class CrdtFileSystem implements IFileSystem {
       this.detach(from, this.tick());
       return;
     }
-    if (
-      from.node.kind === 'file' &&
-      fileRouteOfName(from.path) === 'file' &&
-      fileRouteOfName(to.path) === 'page'
-    ) {
-      this.checkIncomingText('rename', to.path, await this.textOf(from.node, 'rename', src));
+    let pageText: string | undefined;
+    if (from.node.kind === 'file' && fileBecomesPage(from.path, to.path)) {
+      pageText = await this.textOf(from.node, 'rename', src);
+      this.checkIncomingText('rename', to.path, pageText);
+      const { origin } = from.node;
+      if (this.deps.guardsFrontmatter && origin && !from.node.staged) {
+        const read = this.reads.findLast((entry) => entry.documentPath === origin.path);
+        this.promotedText.set(from.node, { text: pageText, version: read?.version });
+      }
     }
     const at = this.tick();
     if (to.node) {
@@ -1996,7 +2032,7 @@ export class CrdtFileSystem implements IFileSystem {
     if (from.node.kind === 'file') {
       const into = to.node ?? this.revive(parent, to.name, to.path, 'rename', dest);
       if (into?.kind === 'file') {
-        const text = await this.textOf(from.node, 'rename', src);
+        const text = pageText ?? (await this.textOf(from.node, 'rename', src));
         await this.stage(into, to.path, () => text, at, 'rename', 'replace');
         this.detach(from, at);
         return;
@@ -2238,6 +2274,37 @@ export class CrdtFileSystem implements IFileSystem {
     }
   }
 
+  refuseUnreadableFrontmatter(): void {
+    for (const placed of this.placements()) {
+      if (placed.kind !== 'file' || fileRouteOfName(placed.path) !== 'page') continue;
+      if (!placed.node.staged) {
+        const { origin, base } = placed.node;
+        if (!origin || !fileBecomesPage(origin.path, placed.path)) continue;
+        const text = base?.text ?? this.promotedText.get(placed.node)?.text;
+        if (text !== undefined) this.unreadableFrontmatter(placed.path, text);
+        continue;
+      }
+      const block = detectFmRegion(placed.node.staged.text).fenced.trimEnd();
+      if (block === '' || this.storedFrontmatter.has(textDigest(block))) continue;
+      const { base } = placed.node;
+      if (
+        base &&
+        fileRouteOfName(base.documentPath) === 'page' &&
+        detectFmRegion(base.text).fenced.trimEnd() === block
+      )
+        continue;
+      this.unreadableFrontmatter(placed.path, placed.node.staged.text);
+    }
+  }
+
+  private unreadableFrontmatter(path: string, text: string): Error | undefined {
+    const { fenced } = detectFmRegion(text);
+    if (fenced === '') return undefined;
+    const { parseError } = parseFencedFmRegion(fenced);
+    if (parseError === undefined) return undefined;
+    return this.refuse('invalid-frontmatter', 'write', path, frontmatterRepair(parseError));
+  }
+
   refuseUnreadOverwrites(): void {
     for (const [node, { op, path }] of this.replaced) {
       const { origin, base, staged } = node;
@@ -2351,7 +2418,15 @@ export class CrdtFileSystem implements IFileSystem {
       if (origin && origin.path !== path) movedDocs.push({ from: origin.path, to: documentPath });
       if (origin && origin.path !== carried) {
         ranked.push({ key, entry: { path, op: 'rename', from: origin.path } });
-        catalog.renamedDocs.push({ from: origin.path, to: documentPath });
+        const expectedVersion =
+          this.deps.guardsFrontmatter && fileBecomesPage(origin.path, path)
+            ? (base?.version ?? this.promotedText.get(placed.node)?.version)
+            : undefined;
+        catalog.renamedDocs.push({
+          from: origin.path,
+          to: documentPath,
+          ...(expectedVersion ? { expectedVersion } : {}),
+        });
       }
       if (!staged) continue;
       ranked.push({

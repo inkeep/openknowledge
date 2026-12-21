@@ -253,6 +253,7 @@ export const ERROR_NAMES = {
   'invalid-arguments': 'The tool or command arguments are not valid.',
   'invalid-asset-path': 'The asset path is not valid.',
   'invalid-brain': 'The brain selector is not a name, scope/name or brain ID.',
+  'invalid-frontmatter': 'The frontmatter cannot be read as page properties.',
   'invalid-frontmatter-patch': 'The frontmatter patch is not valid.',
   'invalid-identity': 'The agent identity in the environment cannot be sent.',
   'invalid-markdown-content': 'The document contains invalid Markdown.',

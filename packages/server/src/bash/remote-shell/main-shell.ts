@@ -233,6 +233,9 @@ export function createRemoteShell(
       ...(input.refuseUnreadOverwrites === undefined
         ? {}
         : { refuseUnreadOverwrites: input.refuseUnreadOverwrites }),
+      ...(input.refuseUnreadableFrontmatter === undefined
+        ? {}
+        : { refuseUnreadableFrontmatter: input.refuseUnreadableFrontmatter }),
       ...(context.report === undefined ? {} : { report: context.report }),
     };
     const sent = transport.send(request, main, {

@@ -2315,6 +2315,9 @@
                   "invalid-brain": {
                     "const": 64
                   },
+                  "invalid-frontmatter": {
+                    "const": 65
+                  },
                   "invalid-markdown-content": {
                     "const": 65
                   },
@@ -2545,6 +2548,9 @@
                   "import-script-too-large": {
                     "const": 1
                   },
+                  "invalid-frontmatter": {
+                    "const": 65
+                  },
                   "invalid-input": {
                     "const": 1
                   },
@@ -2680,6 +2686,9 @@
                     "const": 75
                   },
                   "ignored-path": {
+                    "const": 65
+                  },
+                  "invalid-frontmatter": {
                     "const": 65
                   },
                   "invalid-markdown-content": {

@@ -6,6 +6,7 @@ export const REFUSAL_ERRNO = {
   'invalid-name': 'EINVAL',
   'binary-unsupported': 'EINVAL',
   'invalid-markdown-content': 'EINVAL',
+  'invalid-frontmatter': 'EINVAL',
   'symlink-unsupported': 'ENOTSUP',
   'symlink-loop': 'ELOOP',
   'symlink-kind-mismatch': 'EINVAL',

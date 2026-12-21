@@ -28,6 +28,7 @@ const EXPECTED_ANSWERS = {
   'invalid-name': ['BAD_REQUEST', 400],
   'binary-unsupported': ['BAD_REQUEST', 400],
   'invalid-markdown-content': ['BAD_REQUEST', 400],
+  'invalid-frontmatter': ['BAD_REQUEST', 400],
   'symlink-unsupported': ['BAD_REQUEST', 400],
   'symlink-loop': ['BAD_REQUEST', 400],
   'symlink-kind-mismatch': ['BAD_REQUEST', 400],

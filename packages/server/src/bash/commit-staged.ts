@@ -67,6 +67,7 @@ import type {
 import {
   QUARANTINED_PAGE_DETAIL,
   StagedTargetChangedError,
+  StaleStagedWriteError,
   unloadResidents,
 } from '../storage/providers.ts';
 import {
@@ -716,6 +717,12 @@ async function commitStoredChanges(
   const createdDocuments = documents.filter((document) => document.documentPath === undefined);
   const created = createdDocuments.map((document) => document.path);
   const renames = planRenames(catalog.renamedDocs);
+  const renameHeads = catalog.renamedDocs.flatMap(({ from, expectedVersion }) =>
+    expectedVersion ? [{ name: from, version: expectedVersion }] : [],
+  );
+  const expectedHeads = renameHeads.length
+    ? [...(request.expectedHeads ?? []), ...renameHeads]
+    : request.expectedHeads;
   const moves = [
     ...changes.movedDocs.map(({ from, to }) => ({ from, to })),
     ...(catalog.renamedSymlinks ?? []).flatMap(({ from, to }) =>
@@ -848,9 +855,7 @@ async function commitStoredChanges(
   }
   const admission = deps.admission;
   const admissionKeys = () =>
-    admission === undefined
-      ? []
-      : stagedAdmissionKeys(admission, changes, renames, request.expectedHeads);
+    admission === undefined ? [] : stagedAdmissionKeys(admission, changes, renames, expectedHeads);
   const firstPath =
     catalog.deletedDocs[0]?.path ?? catalog.renamedDocs[0]?.from ?? documents[0]?.path ?? '';
   const commitAdmitted = (owner: AdmissionOwner | undefined) =>
@@ -959,7 +964,7 @@ async function commitStoredChanges(
                   ),
               }),
           duplicateSince: request.duplicateSince,
-          expectedHeads: request.expectedHeads,
+          expectedHeads,
           catalog: mutating
             ? { sql: (conn) => plan.sql(conn as never), lineage: plan.docIds }
             : undefined,
@@ -976,6 +981,10 @@ async function commitStoredChanges(
               }),
         });
       } catch (error) {
+        if (error instanceof StaleStagedWriteError && renameHeads[0]) {
+          const path = renameHeads.length === 1 ? renameHeads[0].name : '.';
+          return refused(refusalOf('brain-changed', 'commit', path));
+        }
         const changed =
           error instanceof StagedTargetChangedError
             ? preparedWrites.find((write) => storedPath(write.documentName) === error.documentName)

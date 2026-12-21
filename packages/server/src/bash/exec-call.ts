@@ -233,6 +233,7 @@ export interface ExecCallRequest {
     readonly files: readonly string[];
   }[];
   readonly refuseUnreadOverwrites?: boolean;
+  readonly refuseUnreadableFrontmatter?: boolean;
   readonly deletes?: 'trash' | 'none';
   readonly enforceStorageQuota?: true;
   readonly limitWrittenFiles?: true;
@@ -365,6 +366,7 @@ export async function runExecShellAndSave(
         signal: request.signal,
         env: callerEnv(request),
         refuseUnreadOverwrites: request.refuseUnreadOverwrites,
+        refuseUnreadableFrontmatter: request.refuseUnreadableFrontmatter,
       }),
     );
   const unloaded = [...(missed ?? []), ...(listed ?? [])];

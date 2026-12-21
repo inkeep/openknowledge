@@ -134,6 +134,8 @@ const REFUSAL_MESSAGES: Readonly<
       : `Refused: ${path} has invalid incoming Markdown text. ${detail} The offset refers to the incoming file text, not the shell command.`,
   'invalid-markdown-content': (path, detail) =>
     `Refused: ${path} has invalid incoming Markdown text. ${detail ?? ''} The offset refers to the incoming file text, not the shell command.`,
+  'invalid-frontmatter': (path, detail) =>
+    `Refused: ${path} would leave its frontmatter (the page's properties) unreadable, so nothing the command changed was saved. ${detail ?? ''}`,
   'symlink-unsupported': (path, detail) =>
     detail === undefined
       ? `Refused: ${path} would be a hard link. Hard links are not supported; use ln -s for a symlink.`
@@ -666,6 +668,7 @@ async function execute(
       advise: args.advise,
       base,
       refuseUnreadOverwrites: true,
+      refuseUnreadableFrontmatter: true,
     });
     const response = await withFiles(
       deps,

@@ -43,6 +43,7 @@
     "output-too-large": 65,
     "exec-budget-exceeded": 65,
     "invalid-markdown-content": 65,
+    "invalid-frontmatter": 65,
     "invalid-name": 65,
     "symlink-unsupported": 65,
     "symlink-loop": 65,
@@ -73,6 +74,7 @@
   "skills": {
     "binary-unsupported": 65,
     "invalid-markdown-content": 65,
+    "invalid-frontmatter": 65,
     "outside-brain": 65,
     "reserved-path": 65,
     "secret-path": 65,
@@ -123,6 +125,7 @@
     "invalid-name": 65,
     "binary-unsupported": 65,
     "invalid-markdown-content": 65,
+    "invalid-frontmatter": 65,
     "symlink-unsupported": 65,
     "symlink-loop": 65,
     "symlink-kind-mismatch": 65,

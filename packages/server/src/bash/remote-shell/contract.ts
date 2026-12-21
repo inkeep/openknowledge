@@ -89,6 +89,7 @@ export interface RemoteShellRequest {
   readonly pageGrowthLimit?: number;
   readonly deadlineAt?: number;
   readonly refuseUnreadOverwrites?: boolean;
+  readonly refuseUnreadableFrontmatter?: boolean;
   readonly report?: { readonly adviseReads: boolean };
 }
 

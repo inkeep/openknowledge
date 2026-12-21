@@ -39,6 +39,7 @@ export interface ExecCommand {
   readonly advise?: boolean;
   readonly base?: ReadonlyMap<string, StoredHeadVersion>;
   readonly refuseUnreadOverwrites?: boolean;
+  readonly refuseUnreadableFrontmatter?: boolean;
   readonly expectedHeads?: ExecCallRequest['expectedHeads'];
 }
 
@@ -71,6 +72,7 @@ export function runCallerCommand(
     derivedConnection: caller.derivedConnection,
     base: input.base,
     refuseUnreadOverwrites: input.refuseUnreadOverwrites,
+    refuseUnreadableFrontmatter: input.refuseUnreadableFrontmatter,
     expectedHeads: input.expectedHeads,
     enforceStorageQuota: true,
     limitWrittenFiles: true,

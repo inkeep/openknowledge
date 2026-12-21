@@ -1292,6 +1292,24 @@ test('a refused runner command leaves no view behind, as the local shell does', 
   });
 });
 
+test('the runner refuses unreadable frontmatter only for a caller that asks it to', async () => {
+  const command = "sed -i 's/plain words/plain: words/' guide.md";
+  const run = async (refuseUnreadableFrontmatter: boolean) => {
+    const store = memoryStore({ 'guide.md': '---\ndescription: plain words\n---\n' });
+    const { shell } = wired(store);
+    return runExecCall(
+      { ...testExecDeps(store), shell },
+      { attribution, connectionId: 's', refuseUnreadableFrontmatter, command },
+    );
+  };
+
+  expect(await run(true)).toMatchObject({
+    kind: 'refused',
+    run: { refusal: { code: 'invalid-frontmatter', path: 'guide.md' } },
+  });
+  expect(await run(false)).toMatchObject({ kind: 'ran', run: { exitCode: 0 } });
+});
+
 test('a delayed reply cannot restore a version older than one committed and evicted while it ran', async () => {
   const store = memoryStore({ 'plan.md': 'one' });
   const views = new ConnectionViews(() => 1, { memberSessions: 1 });
