@@ -494,3 +494,82 @@ describe('a link the projector cannot read', () => {
     expect(readlinkSync(join(folder, 'notes'))).toBe('docs');
   });
 });
+
+describe('a link row whose path does not name an entry inside the bound folder', () => {
+  let refused: string[];
+
+  beforeEach(() => {
+    refused = [];
+    deps = { ...deps, failed: (relPath) => void refused.push(relPath) };
+  });
+
+  test('a row climbing to a sibling of the bound folder leaves that sibling and its junk untouched', async () => {
+    const sibling = join(root, 'sibling');
+    mkdirSync(join(sibling, 'empty-child'), { recursive: true });
+    writeFileSync(join(sibling, '.DS_Store'), 'finder');
+
+    await projectLinkRows(deps, [{ path: '../sibling', target: 'anything' }], true);
+
+    expect(readFileSync(join(sibling, '.DS_Store'), 'utf8')).toBe('finder');
+    expect(lstatSync(join(sibling, 'empty-child')).isDirectory()).toBe(true);
+    expect(refused).toEqual(['../sibling']);
+    expect(held).toEqual([]);
+    expect(store.symlinks.list('ws')).toEqual([]);
+  });
+
+  test('a row naming the bound folder itself leaves an empty bound folder in place, neither removed nor linked', async () => {
+    rmSync(join(folder, 'docs'), { recursive: true });
+    const before = lstatSync(folder);
+
+    await projectLinkRows(deps, [{ path: '.', target: 'outside-target' }], true);
+
+    const after = lstatSync(folder);
+    expect(after.isDirectory()).toBe(true);
+    expect(after.ino).toBe(before.ino);
+    expect(refused).toEqual(['.']);
+    expect(held).toEqual([]);
+    expect(store.symlinks.list('ws')).toEqual([]);
+  });
+});
+
+describe('a link row whose target leaves the bound folder through a link on disk', () => {
+  test('is refused before anything at its path is cleared, so the folder, its files and its own links stay', async () => {
+    mkdirSync(join(root, 'elsewhere/x'), { recursive: true });
+    symlinkSync('../elsewhere', join(folder, 'out'));
+    put('notes/.DS_Store', 'finder');
+    put('notes/a.md', '# a');
+    cloudHolds.set('notes/a.md', '# a');
+    await projectLinkRows(deps, [{ path: 'notes/own', target: '../docs' }], true);
+    const ownBefore = store.symlinks.read('ws', 'notes/own');
+    const refusals: [string, unknown][] = [];
+    const removals: string[] = [];
+    deps = {
+      ...deps,
+      failed: (relPath, error) => void refusals.push([relPath, error]),
+      removed: (relPath) => void removals.push(relPath),
+    };
+
+    await projectLinkRows(
+      deps,
+      [
+        { path: 'notes', target: 'out/x' },
+        { path: 'notes/own', target: '../docs' },
+      ],
+      true,
+    );
+
+    expect(refusals).toEqual([
+      ['notes', expect.objectContaining({ name: 'WriteEscapeError', refusal: 'symlink-escape' })],
+    ]);
+    expect(onDisk('../trash')).toBe(false);
+    expect(onDisk('notes/a.md')).toBe(true);
+    expect(onDisk('notes/.DS_Store')).toBe(true);
+    expect(readFileSync(join(folder, 'notes/a.md'), 'utf8')).toBe('# a');
+    expect(readFileSync(join(folder, 'notes/.DS_Store'), 'utf8')).toBe('finder');
+    expect(removals).toEqual([]);
+    expect(readlinkSync(join(folder, 'notes/own'))).toBe(join('..', 'docs'));
+    expect(store.symlinks.read('ws', 'notes/own')).toEqual(ownBefore);
+    expect(store.symlinks.read('ws', 'notes')).toBe(null);
+    expect(held).toEqual([]);
+  });
+});

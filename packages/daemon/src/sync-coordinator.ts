@@ -137,6 +137,7 @@ import {
   type LocalCopy,
   PATH_EXCLUDED,
   type PathFold,
+  parseRelPath,
   parseSha256Hex,
   pathFold,
   type RelPath,
@@ -790,7 +791,7 @@ function claimedFolds(
   return new Set([...settlements.map((row) => row.relPathFold), ...uploadFolds]);
 }
 
-function parseServerListingWithCompleteness(
+export function parseServerListingWithCompleteness(
   body: unknown,
   router: LaneRouter,
   hostNames: HostNameRules = HOST_NAME_RULES,
@@ -839,16 +840,12 @@ function parseServerListingWithCompleteness(
       continue;
     }
     if (row.kind === 'symlink') {
-      if (
-        typeof row.path !== 'string' ||
-        row.path.length === 0 ||
-        typeof row.linkTarget !== 'string' ||
-        row.linkTarget.length === 0
-      )
+      const path = parseRelPath(row.path);
+      if (path === null || typeof row.linkTarget !== 'string' || row.linkTarget.length === 0)
         documentRowsComplete = false;
-      else if (isLinkOnInboundFloor(row.path)) onInboundFloor(row.path, null);
-      else if (refusesHostName(row.path, hostNames)) unsupportedNames.push(row.path);
-      else symlinks.push({ path: row.path, target: row.linkTarget });
+      else if (isLinkOnInboundFloor(path)) onInboundFloor(path, null);
+      else if (refusesHostName(path, hostNames)) unsupportedNames.push(path);
+      else symlinks.push({ path, target: row.linkTarget });
       continue;
     }
     if (row.kind !== 'document') {

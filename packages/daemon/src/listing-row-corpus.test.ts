@@ -1,7 +1,7 @@
 import { FileEntrySchema, FilePageSchema } from '@inkeep/openknowledge-core/schemas/api';
 import { describe, expect, test } from 'vitest';
 import { nameRouter } from './lane.ts';
-import { parseServerListing } from './sync-coordinator.ts';
+import { parseServerListing, parseServerListingWithCompleteness } from './sync-coordinator.ts';
 
 const SHA = 'ab'.repeat(32);
 const ASSET_ID = '5f0f7c2e-8c3a-4b0e-9c1d-2a6f9e7b1c3d';
@@ -343,6 +343,50 @@ describe('the listing-row corpus across the shared schema and the daemon parser'
       '.claude/skills',
       '.claude/skills/pdf',
     ]);
+  });
+
+  test.for([
+    { shape: 'the bound folder itself', path: '.' },
+    { shape: 'a leading dot segment', path: './notes' },
+    { shape: 'a parent segment', path: '../notes' },
+    { shape: 'a parent segment inside the path', path: 'docs/../../notes' },
+    { shape: 'an empty segment', path: 'docs//notes' },
+    { shape: 'a leading slash', path: '/notes' },
+    { shape: 'a trailing slash', path: 'notes/' },
+    { shape: 'a NUL byte', path: 'no\0tes' },
+  ])('a link row at $shape is never projected and leaves the listing incomplete', ({ path }) => {
+    const parsed = parseServerListingWithCompleteness(
+      { items: [link(path, 'docs'), link('alias.md', 'notes.md')] },
+      router,
+      'posix',
+    );
+
+    expect(parsed.listing.symlinks).toEqual([{ path: 'alias.md', target: 'notes.md' }]);
+    expect(parseServerListing({ items: [link(path, 'docs')] }, router, 'posix').symlinks).toEqual(
+      [],
+    );
+    expect(parsed.documentRowsComplete).toBe(false);
+  });
+
+  test('plain relative link rows are projected and leave the listing complete', () => {
+    const parsed = parseServerListingWithCompleteness(
+      {
+        items: [
+          link('alias.md', 'notes.md'),
+          link('docs/deep/up', '../../notes'),
+          link('.hidden', 'docs'),
+        ],
+      },
+      router,
+      'posix',
+    );
+
+    expect(parsed.listing.symlinks).toEqual([
+      { path: 'alias.md', target: 'notes.md' },
+      { path: 'docs/deep/up', target: '../../notes' },
+      { path: '.hidden', target: 'docs' },
+    ]);
+    expect(parsed.documentRowsComplete).toBe(true);
   });
 
   test('the daemon still refuses the whole listing on an asset row the shared schema refuses', () => {

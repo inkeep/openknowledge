@@ -52,6 +52,7 @@ import {
   type ListedUpload,
   parseAssetId,
   parseCloudEtag,
+  parseRelPath,
   parseSha256Hex,
   type RelPath,
   type Sha256Hex,
@@ -419,14 +420,6 @@ export function parseRetryAfter(header: string | null, nowMs: number): number {
 
 export function clampRetryAfter(delayMs: number | null | undefined): number {
   return Math.min(THROTTLE_CEILING_MS, Math.max(THROTTLE_FLOOR_MS, delayMs ?? THROTTLE_DEFAULT_MS));
-}
-
-function parseRelPath(raw: unknown): RelPath | null {
-  if (typeof raw !== 'string' || raw.includes('\0')) return null;
-  const segments = raw.split('/');
-  return segments.every((segment) => segment !== '' && segment !== '.' && segment !== '..')
-    ? (raw as RelPath)
-    : null;
 }
 
 export function parseAssetListingRow(row: unknown): AssetRecord | null {

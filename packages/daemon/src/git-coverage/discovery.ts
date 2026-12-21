@@ -1,5 +1,5 @@
 import { type Dirent, lstatSync } from 'node:fs';
-import { lstat, readdir, realpath, stat } from 'node:fs/promises';
+import { lstat, readdir, readFile, realpath, stat } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { directoryIdentity, type FsIdentity, sameFsIdentity } from '../fs-identity.ts';
 import {
@@ -898,6 +898,20 @@ async function gitEntryHolders(run: DiscoveryRun, root: string): Promise<string[
   return holders;
 }
 
+const GIT_STORE_DIRECTORIES: ReadonlySet<string> = new Set([
+  'objects',
+  'refs',
+  'logs',
+  'hooks',
+  'info',
+  'branches',
+  'worktrees',
+  'modules',
+  'rr-cache',
+  'lfs',
+  'reftable',
+]);
+
 async function walkIncluded(
   run: DiscoveryRun,
   root: string,
@@ -932,10 +946,15 @@ async function walkIncluded(
       else if (probe.kind === 'error')
         run.issue('metadata-unreadable', join(abs, '.git'), probe.code);
     }
-    if (rel !== '' && looksLikeGitStore(entries)) return;
+    const storeShaped = rel !== '' && looksLikeGitStore(entries);
+    const worktreeHolders = storeShaped
+      ? await storeChildrenHoldingWorktrees(run, abs)
+      : new Set<string>();
 
     for (const entry of entries) {
       if (!entry.isDirectory() || isGitEntryName(entry.name)) continue;
+      if (storeShaped && GIT_STORE_DIRECTORIES.has(entry.name) && !worktreeHolders.has(entry.name))
+        continue;
       const childRel = rel === '' ? entry.name : `${rel}/${entry.name}`;
       if (run.isDirExcluded(childRel)) {
         excludedDirectories.push(childRel);
@@ -951,6 +970,46 @@ async function walkIncluded(
 
   await visit('', 0);
   return candidates;
+}
+
+async function storeChildrenHoldingWorktrees(
+  run: DiscoveryRun,
+  store: string,
+): Promise<Set<string>> {
+  const holders = new Set<string>();
+  const admin = join(store, 'worktrees');
+  let registered: Dirent[];
+  try {
+    registered = await readdir(admin, { withFileTypes: true });
+  } catch (error) {
+    const code = errorCode(error);
+    if (code !== 'ENOENT' && code !== 'ENOTDIR') run.issue('metadata-unreadable', admin, code);
+    return holders;
+  }
+  registered.sort((a, b) => compareText(a.name, b.name));
+  for (const entry of registered) {
+    if (!entry.isDirectory()) continue;
+    run.checkBudget();
+    const gitdirFile = join(admin, entry.name, 'gitdir');
+    let recorded: string;
+    try {
+      recorded = (await readFile(gitdirFile, 'utf8')).trimEnd();
+    } catch (error) {
+      const code = errorCode(error);
+      if (code !== 'ENOENT' && code !== 'ENOTDIR')
+        run.issue('metadata-unreadable', gitdirFile, code);
+      continue;
+    }
+    if (recorded === '') {
+      run.issue('metadata-malformed', gitdirFile, 'empty gitdir file');
+      continue;
+    }
+    const worktree = dirname(resolve(admin, entry.name, recorded));
+    if (!isStrictlyWithin(worktree, store)) continue;
+    const [first] = posixRelative(store, worktree).split('/');
+    if (first !== undefined) holders.add(first);
+  }
+  return holders;
 }
 
 function isGitEntryName(name: string): boolean {

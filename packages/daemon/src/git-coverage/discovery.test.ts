@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { type DiscoverGitCoverageOptions, discoverGitCoverage } from './discovery.ts';
 import {
@@ -294,6 +294,140 @@ describe('discoverGitCoverage', () => {
     const discovery = await discover(root);
     expect(discovery.complete).toBe(true);
     expect(discovery.associations.map((a) => a.coverageRoot)).toEqual(['repo']);
+  });
+
+  it('finds a linked worktree kept inside a bare repository', async () => {
+    const seed = fixture.initRepo(fixture.path('seed'));
+    const root = fixture.path('bound');
+    const bare = join(root, 'proj.git');
+    mkdirSync(root);
+    fixture.git(root, ['clone', '-q', '--bare', seed, bare]);
+    fixture.git(bare, ['worktree', 'add', '-q', join(bare, 'main-wt'), 'main']);
+
+    const discovery = await discover(root);
+
+    expect(discovery.complete).toBe(true);
+    expect(discovery.issues).toEqual([]);
+    expect(discovery.associations.map((a) => [a.coverageRoot, a.layout, a.commonDir])).toEqual([
+      ['proj.git/main-wt', 'linked-worktree', bare],
+    ]);
+  });
+
+  it('finds linked worktrees a bare repository keeps at or under the names its store uses', async () => {
+    const seed = fixture.initRepo(fixture.path('seed'));
+    const root = fixture.path('bound');
+    const bare = join(root, 'proj.git');
+    mkdirSync(root);
+    fixture.git(root, ['clone', '-q', '--bare', '--template=', seed, bare]);
+    fixture.git(bare, ['worktree', 'add', '-q', '-b', 'at-logs', join(bare, 'logs'), 'main']);
+    fixture.git(bare, [
+      'worktree',
+      'add',
+      '-q',
+      '-b',
+      'in-hooks',
+      join(bare, 'hooks', 'wt'),
+      'main',
+    ]);
+    fixture.git(bare, [
+      'worktree',
+      'add',
+      '-q',
+      '-b',
+      'in-objects',
+      join(bare, 'objects', 'wt'),
+      'main',
+    ]);
+
+    const discovery = await discover(root);
+
+    expect(discovery.complete).toBe(true);
+    expect(discovery.issues).toEqual([]);
+    expect(discovery.associations.map((a) => [a.coverageRoot, a.layout, a.commonDir])).toEqual([
+      ['proj.git/hooks/wt', 'linked-worktree', bare],
+      ['proj.git/logs', 'linked-worktree', bare],
+      ['proj.git/objects/wt', 'linked-worktree', bare],
+    ]);
+  });
+
+  it.each([
+    ['its worktree registry', 'worktrees'],
+    ['a worktree record', 'worktrees/wt/gitdir'],
+  ])(
+    'reports discovery incomplete when a Git store keeps %s it cannot read',
+    async (_what, looped) => {
+      const root = fixture.path('bound');
+      const store = join(root, 'proj.git');
+      fixture.write(join(store, 'HEAD'), 'ref: refs/heads/main\n');
+      fixture.write(join(store, 'objects', 'keep'), '');
+      fixture.write(join(store, 'refs', 'keep'), '');
+      const loop = join(store, ...looped.split('/'));
+      mkdirSync(dirname(loop), { recursive: true });
+      symlinkSync(basename(loop), loop);
+
+      const discovery = await discover(root);
+
+      expect(discovery.complete).toBe(false);
+      expect(discovery.issues).toEqual([
+        { reason: 'metadata-unreadable', absPath: loop, detail: 'ELOOP' },
+      ]);
+    },
+  );
+
+  it('reports discovery incomplete when a Git store keeps an empty worktree record', async () => {
+    const seed = fixture.initRepo(fixture.path('seed'));
+    const root = fixture.path('bound');
+    const bare = join(root, 'proj.git');
+    mkdirSync(root);
+    fixture.git(root, ['clone', '-q', '--bare', '--template=', seed, bare]);
+    fixture.git(bare, [
+      'worktree',
+      'add',
+      '-q',
+      '-b',
+      'in-hooks',
+      join(bare, 'hooks', 'wt'),
+      'main',
+    ]);
+    const record = join(bare, 'worktrees', 'wt', 'gitdir');
+    writeFileSync(record, '');
+
+    const discovery = await discover(root);
+
+    expect(discovery.complete).toBe(false);
+    expect(discovery.issues).toEqual([
+      { reason: 'metadata-malformed', absPath: record, detail: 'empty gitdir file' },
+    ]);
+  });
+
+  it('finds a repository kept beside the names a Git store holds', async () => {
+    const root = fixture.path('bound');
+    const vendor = join(root, 'vendor');
+    fixture.write(join(vendor, 'HEAD'), 'ref: refs/heads/main\n');
+    fixture.write(join(vendor, 'objects', 'keep'), '');
+    fixture.write(join(vendor, 'refs', 'keep'), '');
+    fixture.initRepo(join(vendor, 'lib'));
+
+    const discovery = await discover(root);
+
+    expect(discovery.complete).toBe(true);
+    expect(discovery.associations.map((a) => a.coverageRoot)).toEqual(['vendor/lib']);
+  });
+
+  it('does not walk the object or ref folders of a bare repository', async () => {
+    const seed = fixture.initRepo(fixture.path('seed'));
+    const root = fixture.path('bound');
+    const bare = join(root, 'proj.git');
+    mkdirSync(root);
+    fixture.git(root, ['clone', '-q', '--bare', '--template=', seed, bare]);
+    for (let fanOut = 0; fanOut < 32; fanOut++)
+      mkdirSync(join(bare, 'objects', fanOut.toString(16).padStart(2, '0')), { recursive: true });
+    for (let branch = 0; branch < 8; branch++)
+      mkdirSync(join(bare, 'refs', 'heads', `topic-${branch}`), { recursive: true });
+
+    const discovery = await discover(root, { limits: { maxDirectories: 8 } });
+
+    expect(discovery).toMatchObject({ complete: true, associations: [], issues: [] });
   });
 
   it('skips repositories inside excluded directories and lists the excluded directories', async () => {

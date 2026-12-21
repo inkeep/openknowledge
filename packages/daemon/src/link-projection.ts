@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, posix } from 'node:path';
 import { tracedRmdirSync, tracedUnlinkSync } from '@inkeep/openknowledge-server/fs-traced';
-import { pathFold } from './asset-model.ts';
+import { parseRelPath, pathFold } from './asset-model.ts';
 import { isSafetyRefusal } from './binding-safety/safety-model.ts';
 import {
   classifyDiskEntry,
@@ -157,9 +157,12 @@ export async function projectLinkRows(
     custody.forget(workspaceId, held.relPath);
     countDiskLink('removed', held.diskForm);
   };
-  const write = (row: LinkRow, held: SymlinkCustodyRecord | null, replacing = false): void => {
+  const refuseEscapingTarget = (row: LinkRow): void => {
     if (linkEscapes(root, row.path, row.target, fs))
       throw new WriteEscapeError(row.path, 'symlink-escape');
+  };
+  const write = (row: LinkRow, held: SymlinkCustodyRecord | null, replacing = false): void => {
+    refuseEscapingTarget(row);
     if (replacing) removeDiskLink(root, row.path, fs);
     for (const other of custody.list(workspaceId))
       if (
@@ -207,6 +210,10 @@ export async function projectLinkRows(
   };
 
   for (const row of [...rows].sort((a, b) => (a.path < b.path ? -1 : 1))) {
+    if (parseRelPath(row.path) === null) {
+      deps.failed(row.path, new WriteEscapeError(row.path, 'path-traversal'));
+      continue;
+    }
     const entry = classifyDiskEntry(root, row.path, fs);
     if (entry.kind === 'unreadable') {
       deps.failed(row.path, entry.error);
@@ -234,6 +241,7 @@ export async function projectLinkRows(
         continue;
       }
       await attempt(row.path, async () => {
+        refuseEscapingTarget(row);
         for (const path of clearing.disposable) tracedUnlinkSync(join(root, path));
         for (const path of clearing.ownLinks) {
           removeDiskLink(root, path, fs);

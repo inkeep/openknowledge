@@ -66,6 +66,14 @@ export function parseSha256Hex(raw: string): Sha256Hex | null {
   return SHA256_HEX.test(raw) ? (raw as Sha256Hex) : null;
 }
 
+export function parseRelPath(raw: unknown): RelPath | null {
+  if (typeof raw !== 'string' || raw.includes('\0')) return null;
+  const segments = raw.split('/');
+  return segments.every((segment) => segment !== '' && segment !== '.' && segment !== '..')
+    ? (raw as RelPath)
+    : null;
+}
+
 export function sha256Bytes(bytes: Uint8Array): Sha256Hex {
   return createHash('sha256').update(bytes).digest('hex') as Sha256Hex;
 }
