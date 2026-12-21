@@ -372,7 +372,7 @@ Run `openknowledge uninstall --dry-run` to preview removal. Your Markdown files 
 
 - Stable keeps local brain databases by default. Beta and the separate invitation app remove their own databases.
 - All three keep brain backups by default. **`--purge-content` deletes this edition's local databases and backups and the shared legacy skills folder.**
-- Add `--brain-path <path>` for each folder to clean. Stop any other edition serving it first. Cleanup removes old history in `.git/ok/`. It also removes the folder's `.openknowledge/` directory unless it holds another edition's ID.
+- Add `--brain-path <path>` for each folder to clean. Stop any other edition serving it first. Cleanup removes old history in `.git/ok/` once it confirms that history belongs to the folder. It also removes the folder's `.openknowledge/` directory unless it holds another edition's ID.
 - Save edited skills first. Cleanup can remove them even through links to `.agents/skills/`.
 
 See [Remove OpenKnowledge](./cli.mdx#remove-openknowledge) for details.

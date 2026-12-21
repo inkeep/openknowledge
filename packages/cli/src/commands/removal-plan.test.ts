@@ -1,6 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import {
   chmodSync,
+  cpSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -14,7 +15,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { hostname, tmpdir } from 'node:os';
-import { basename, dirname, join, relative, resolve } from 'node:path';
+import { basename, delimiter, dirname, join, relative, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import {
   currentDesktopProduct,
@@ -80,6 +81,7 @@ import {
   removalOutcomeToJson,
   removalPlanToJson,
 } from './removal-render.ts';
+import { shadowFixture } from './shadow-repo.test-helper.ts';
 import type { BackgroundHostStop } from './stop-background-host-for-removal.ts';
 
 const stampedTimes = vi.hoisted(() => new Map<string, { birthtimeNs: bigint; ctimeNs: bigint }>());
@@ -1275,6 +1277,199 @@ describe('runRemoval — uninstall end to end', () => {
       rmSync(ambientConfig, { recursive: true, force: true });
     }
   });
+});
+
+describe('shadow repository cleanup', () => {
+  function workspace() {
+    const home = realpathSync.native(mkdtempSync(join(tmpdir(), 'ok-shadow-cleanup-')));
+    onTestFinished(() => rmSync(home, { recursive: true, force: true }));
+    return home;
+  }
+
+  test.each(['..', '../other'])('keeps notes and exclusions behind gitdir: %s', async (pointer) => {
+    const home = workspace();
+    const brain = join(home, 'ok');
+    const gitDir = resolve(brain, pointer);
+    const target = join(gitDir, 'ok');
+    const notes = join(target, 'notes.md');
+    const exclude = join(gitDir, 'info', 'exclude');
+    write(join(brain, '.git'), `gitdir: ${pointer}\n`);
+    write(notes, '# Keep me\n');
+    write(exclude, '.openknowledge/\nprivate.env\n');
+
+    const ops = folderCleanupOps(brain, home);
+    const outcome = await runRemoval({ ops }, stubDeps());
+
+    expect.soft(ops.some((op) => op.kind === 'remove-path' && op.path === target)).toBe(false);
+    expect.soft(readFileSync(exclude, 'utf8')).toBe('.openknowledge/\nprivate.env\n');
+    expect(readFileSync(notes, 'utf8')).toBe('# Keep me\n');
+    expect(outcome.failed).toEqual([]);
+  });
+
+  test.each(['local', 'linked', 'nested', 'separate-git-dir', 'submodule'] as const)(
+    'removes the selected %s worktree’s own shadow and exclusions',
+    async (layout) => {
+      const { home, brain, shadow, gitDir, commonDir } = shadowFixture(layout);
+      const exclude = join(commonDir, 'info', 'exclude');
+      const rule = layout === 'nested' ? '/notes/**/.openknowledge/' : '.openknowledge/';
+      write(exclude, `${rule}\nprivate.env\n`);
+      const ops = folderCleanupOps(brain, home);
+      expect
+        .soft(ops)
+        .toContainEqual(expect.objectContaining({ kind: 'remove-path', path: shadow }));
+      expect.soft(formatRemovalPlan({ ops })).toContain(escapeDisplayPath(shadow));
+      const outcome = await runRemoval({ ops }, stubDeps());
+      expect(outcome.failed).toEqual([]);
+      expect.soft(readFileSync(exclude, 'utf8')).toBe('private.env\n');
+      expect(existsSync(shadow)).toBe(false);
+      expect(existsSync(join(gitDir, 'HEAD'))).toBe(true);
+      expect(readFileSync(join(brain, 'notes.md'), 'utf8')).toBe('# Keep me\n');
+    },
+  );
+
+  test('leaves a submodule’s exclusions alone when the folder is a copy its Git directory does not name', async () => {
+    const { home, brain, commonDir, git } = shadowFixture('submodule');
+    const exclude = join(commonDir, 'info', 'exclude');
+    write(exclude, '.openknowledge/\nprivate.env\n');
+    const copy = join(dirname(brain), 'sub-copy');
+    cpSync(brain, copy, { recursive: true });
+    expect
+      .soft(realpathSync(git(copy, ['rev-parse', '--show-toplevel']).trim()))
+      .toBe(realpathSync(brain));
+
+    const ops = folderCleanupOps(copy, home);
+    const outcome = await runRemoval({ ops }, stubDeps());
+
+    expect.soft(readFileSync(exclude, 'utf8')).toBe('.openknowledge/\nprivate.env\n');
+    expect(outcome.results.filter((r) => r.op.kind === 'git-exclude').map((r) => r.status)).toEqual(
+      ['skipped'],
+    );
+  });
+
+  test('removes the exclusions of a folder nested inside a submodule', async () => {
+    const { home, brain, commonDir } = shadowFixture('submodule');
+    const exclude = join(commonDir, 'info', 'exclude');
+    write(exclude, '/notes/**/.openknowledge/\nprivate.env\n');
+    const nested = join(brain, 'notes');
+    write(join(nested, 'notes.md'), '# Keep me\n');
+
+    const outcome = await runRemoval({ ops: folderCleanupOps(nested, home) }, stubDeps());
+
+    expect(outcome.failed).toEqual([]);
+    expect(readFileSync(exclude, 'utf8')).toBe('private.env\n');
+  });
+
+  test.each(['owner', 'symlink', 'Git directory', 'backlink', 'common directory', 'structure'])(
+    'leaves a shadow with a changed %s alone before and after planning',
+    async (change) => {
+      const { home, brain, shadow, gitDir, git } = shadowFixture(
+        change === 'backlink' || change === 'common directory' ? 'linked' : 'local',
+      );
+      const ops = folderCleanupOps(brain, home);
+      const removal = ops.find((op) => op.kind === 'remove-path' && op.path === shadow);
+      expect(removal).toBeDefined();
+      if (change === 'owner') {
+        git(shadow, ['config', 'core.worktree', join(home, 'other', basename(brain))]);
+      } else if (change === 'symlink' || change === 'Git directory') {
+        const target = change === 'symlink' ? shadow : gitDir;
+        const moved = join(home, 'moved');
+        renameSync(target, moved);
+        symlinkSync(moved, target, 'junction');
+      } else if (change === 'backlink') {
+        write(join(gitDir, 'gitdir'), join(home, 'other', '.git'));
+      } else if (change === 'common directory') {
+        git(home, ['init', '--quiet', join(home, 'other')]);
+        write(join(gitDir, 'commondir'), `${join(home, 'other', '.git')}\n`);
+      } else {
+        renameSync(join(shadow, 'objects'), join(shadow, 'old-objects'));
+      }
+      const replanned = folderCleanupOps(brain, home);
+      const kept = replanned.filter((op) => op.kind === 'remove-path' && op.path === shadow);
+      expect.soft(kept).toHaveLength(1);
+      const outcome = await runRemoval({ ops }, stubDeps());
+      expect.soft(outcome.results.find((r) => r.op === removal)?.status).toBe('skipped');
+      const again = await runRemoval({ ops: replanned }, stubDeps());
+      expect
+        .soft(again.results.filter((r) => kept.includes(r.op)).map((r) => r.status))
+        .toEqual(kept.map(() => 'skipped'));
+      expect(existsSync(join(shadow, 'config'))).toBe(true);
+    },
+  );
+
+  test('reports a shadow it cannot match to a moved folder as left in place', async () => {
+    const { home, brain, shadow } = shadowFixture('local');
+    const moved = join(dirname(brain), 'moved');
+    renameSync(brain, moved);
+    const movedShadow = join(moved, relative(brain, shadow));
+
+    const ops = folderCleanupOps(moved, home);
+    const kept = ops.find((op) => op.kind === 'remove-path' && op.path === movedShadow);
+    expect(kept).toBeDefined();
+    expect
+      .soft(formatRemovalPlan({ ops }))
+      .toContain(`${escapeDisplayPath(movedShadow)} (only if it is OpenKnowledge's)`);
+
+    const outcome = await runRemoval({ ops }, stubDeps());
+    const result = outcome.results.find((r) => r.op === kept);
+    expect.soft(outcome.failed).toEqual([]);
+    expect.soft(result?.status).toBe('skipped');
+    expect.soft(result?.detail).toBeTruthy();
+    expect
+      .soft(removalOutcomeToJson(outcome).skipped)
+      .toContainEqual(expect.objectContaining({ label: kept?.label, detail: result?.detail }));
+    expect.soft(formatRemovalOutcome(outcome)).toContain(`Left in place: ${kept?.label}`);
+    expect(existsSync(join(movedShadow, 'config'))).toBe(true);
+  });
+
+  test('reports a planned shadow that is gone before removal as already absent', async () => {
+    const { home, brain, shadow } = shadowFixture('local');
+    const ops = folderCleanupOps(brain, home);
+    const removal = ops.find((op) => op.kind === 'remove-path' && op.path === shadow);
+    expect(removal).toBeDefined();
+    rmSync(shadow, { recursive: true, force: true });
+
+    const outcome = await runRemoval({ ops }, stubDeps());
+
+    expect.soft(outcome.failed).toEqual([]);
+    expect(outcome.results.find((r) => r.op === removal)?.status).toBe('not-present');
+  });
+
+  test('leaves a planned shadow in place when its Git directory moves behind a gitfile before removal', async () => {
+    const { home, brain, shadow, git } = shadowFixture('local');
+    const ops = folderCleanupOps(brain, home);
+    const removal = ops.find((op) => op.kind === 'remove-path' && op.path === shadow);
+    expect(removal).toBeDefined();
+    const moved = join(home, 'moved.git');
+    git(home, ['init', '--quiet', '--separate-git-dir', moved, brain]);
+    expect.soft(lstatSync(join(brain, '.git')).isFile()).toBe(true);
+
+    const outcome = await runRemoval({ ops }, stubDeps());
+
+    expect.soft(outcome.failed).toEqual([]);
+    expect.soft(outcome.results.find((r) => r.op === removal)?.status).toBe('skipped');
+    expect(existsSync(join(moved, 'ok', 'config'))).toBe(true);
+  });
+
+  test.skipIf(process.platform === 'win32')(
+    'verifies the shadow with a later Git when an earlier one on PATH cannot start',
+    async () => {
+      const { home, brain, shadow } = shadowFixture('local');
+      const broken = join(home, 'broken-bin');
+      mkdirSync(broken);
+      writeFileSync(join(broken, 'git'), '#!/nonexistent/ok-test-interpreter\n', { mode: 0o755 });
+      onTestFinished(() => vi.unstubAllEnvs());
+      vi.stubEnv('PATH', `${broken}${delimiter}${process.env.PATH ?? ''}`);
+
+      const ops = folderCleanupOps(brain, home);
+      const removal = ops.find((op) => op.kind === 'remove-path' && op.path === shadow);
+      expect.soft(removal?.label).toContain('Remove the OpenKnowledge shadow repo at');
+
+      const outcome = await runRemoval({ ops }, stubDeps());
+
+      expect.soft(outcome.results.find((r) => r.op === removal)?.status).toBe('removed');
+      expect(existsSync(shadow)).toBe(false);
+    },
+  );
 });
 
 describe('folderCleanupOps', () => {

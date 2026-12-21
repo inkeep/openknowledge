@@ -1,5 +1,14 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  linkSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { OPENKNOWLEDGE_DIR, RETIRED_HYPHENATED_CONFIG_DIR } from '@inkeep/openknowledge-core';
@@ -240,6 +249,16 @@ describe('nested brain exclusions', () => {
     },
   );
 
+  it('lifts an inherited rule that Git reads past its trailing spaces', () => {
+    const brain = join(dir, 'notes');
+    seedArtifacts(brain);
+    writeExclude(dir, '.openknowledge/  \n');
+    expect(isIgnored(dir, 'notes/.openknowledge/config.yml')).toBe(true);
+
+    removeOkPathsFromGitExclude(brain, getOkArtifactPaths(brain));
+    expect(isIgnored(dir, 'notes/.openknowledge/config.yml')).toBe(false);
+  });
+
   it('keeps anchored root exclusions outside a nested brain', () => {
     const brain = join(dir, 'notes');
     seedArtifacts(brain);
@@ -293,6 +312,7 @@ describe('removeOkPathsFromGitExclude', () => {
   it('removes matching lines and preserves every other line byte-identical', () => {
     const original = `# user header
 *.tmp
+ .openknowledge/
 .openknowledge/
 .mcp.json
 build/
@@ -302,10 +322,36 @@ build/
     removeOkPathsFromGitExclude(dir, ['.openknowledge/', '.mcp.json']);
     const expected = `# user header
 *.tmp
+ .openknowledge/
 build/
 .DS_Store
 `;
     expect(readExclude(dir)).toBe(expected);
+  });
+
+  it.each(
+    process.platform === 'win32' ? ['info', 'exclude'] : ['info', 'exclude', 'exclude symlink'],
+  )('keeps foreign rules reached through a linked %s', (entry) => {
+    const original = '.openknowledge/\nprivate.env\n';
+    const exclude = writeExclude(dir, original);
+    const other = join(dir, 'other');
+    if (entry === 'info') {
+      const info = join(dir, '.git', 'info');
+      renameSync(info, other);
+      symlinkSync(other, info, 'junction');
+    } else if (entry === 'exclude') {
+      linkSync(exclude, other);
+    } else {
+      renameSync(exclude, other);
+      symlinkSync(other, exclude, 'file');
+    }
+
+    const result = removeOkPathsFromGitExclude(dir, ['.openknowledge/']);
+
+    expect
+      .soft(readFileSync(entry === 'info' ? join(other, 'exclude') : other, 'utf8'))
+      .toBe(original);
+    expect(result).toEqual({ kind: 'no-exclude', reason: 'unverified' });
   });
 
   it('matches every variant on remove — `.openknowledge`, `.openknowledge/`, `/.openknowledge`, `/.openknowledge/`', () => {
@@ -319,6 +365,13 @@ build/
       removeOkPathsFromGitExclude(dir, ['.openknowledge/']);
       expect(readExclude(dir)).toBe('*.tmp\nbuild/\n');
     }
+  });
+
+  it('removes a rule Git reads past its unescaped trailing spaces and keeps spaces Git does not strip', () => {
+    const kept = '.openknowledge\\ \n.openknowledge/\t\n';
+    writeExclude(dir, `*.tmp\n.openknowledge/  \n/.openknowledge \r\n${kept}`);
+    removeOkPathsFromGitExclude(dir, ['.openknowledge/']);
+    expect(readExclude(dir)).toBe(`*.tmp\n${kept}`);
   });
 
   it('is a no-op when no OpenKnowledge paths are present', () => {

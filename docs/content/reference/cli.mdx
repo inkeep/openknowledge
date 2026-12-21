@@ -209,7 +209,7 @@ Uninstall tries to stop this edition's managed servers and background process. I
 
 ### What happens to selected folders
 
-Markdown files stay on disk. Uninstall removes this edition's brain ID, launch settings, Git exclusions and old shadow Git history. It removes the folder's `.openknowledge/` directory if no other edition retains a brain ID there. [Save older comments and skills](./local-host-upgrade.mdx#carry-over-a-folder-from-an-earlier-version) before cleanup.
+Markdown files stay on disk. Uninstall removes this edition's brain ID and launch settings. It removes the folder's Git exclusions and old shadow Git history once it confirms they belong to that folder, and lists anything it keeps. It removes the folder's `.openknowledge/` directory if no other edition retains a brain ID there. [Save older comments and skills](./local-host-upgrade.mdx#carry-over-a-folder-from-an-earlier-version) before cleanup.
 
 Uninstall also removes the selected folder's managed skills, **even if edited**. This includes real skill folders reached through symlinked editor directories. Check the [skill locations](./what-openknowledge-writes.mdx#opt-outs-in-one-place) first.
 

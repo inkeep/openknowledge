@@ -34,6 +34,7 @@ import {
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { escapeDisplayPath } from '../utils/escape-display-path.ts';
 import { buildManagedServerEntry } from './editors.ts';
+import { shadowFixture } from './shadow-repo.test-helper.ts';
 import { resolveRecentBrains, runUninstall, type UninstallOptions } from './uninstall.ts';
 
 let ownEntry: ReturnType<typeof buildManagedServerEntry>;
@@ -68,8 +69,7 @@ function seedHome(): string {
   return mkdtempSync(join(tmpdir(), 'ok-cleanup-home-'));
 }
 
-function seedBrain(home: string): string {
-  const dir = mkdtempSync(join(home, 'ok-cleanup-'));
+function seedBrain(home: string, dir = mkdtempSync(join(home, 'ok-cleanup-'))): string {
   write(join(dir, '.openknowledge', 'config.yml'), '');
   mkdirSync(join(dir, '.openknowledge', 'local'), { recursive: true });
   write(
@@ -915,44 +915,37 @@ test('keeps brain state after incomplete config cleanup so a repaired config can
 });
 
 test('reports an unreadable Git pointer and completes after it is repaired', async () => {
-  const home = seedHome();
-  const brain = seedBrain(home);
-  const gitDir = join(home, 'actual-git-dir');
-  try {
-    write(join(brain, '.git'), 'broken pointer');
-    write(join(gitDir, 'HEAD'), 'ref: refs/heads/main\n');
-    write(join(gitDir, 'info', 'exclude'), '.openknowledge/\n.mcp.json\nprivate.env\n');
-    write(join(gitDir, 'ok', 'state'), 'derived state');
-    const opts = { cwd: brain, home, yes: true };
-    const first = await cleanFolder(opts);
-    expect(first.status).toBe('failed');
-    expect(first.exitCode).toBe(1);
-    expect(first.message).toContain('repair the .git pointer');
-    expect(first.message).toContain('restore a valid gitdir: <path> line');
-    expect(first.message).toContain('run git worktree repair from the main repository');
-    expect(first.message).toContain(join(brain, '.git'));
-    expect(existsSync(join(brain, '.openknowledge', 'config.yml'))).toBe(true);
-    expect(readFileSync(join(gitDir, 'info', 'exclude'), 'utf8')).toBe(
-      '.openknowledge/\n.mcp.json\nprivate.env\n',
-    );
-    const json = JSON.parse((await cleanFolder({ ...opts, json: true })).message);
-    expect(json.failed).toContainEqual(
-      expect.objectContaining({
-        kind: 'git-exclude',
-        detail: expect.stringContaining('repair the .git pointer'),
-      }),
-    );
-    write(join(brain, '.git'), `gitdir: ${gitDir}\n`);
-    const retry = await cleanFolder(opts);
-    expect(retry.status).toBe('done');
-    expect(retry.exitCode).toBe(0);
-    expect(existsSync(join(brain, '.openknowledge'))).toBe(false);
-    expect(existsSync(join(gitDir, 'ok'))).toBe(false);
-    expect(readFileSync(join(gitDir, 'info', 'exclude'), 'utf8')).toBe('.mcp.json\nprivate.env\n');
-    expect(readFileSync(join(brain, '.git'), 'utf8')).toBe(`gitdir: ${gitDir}\n`);
-  } finally {
-    rmSync(home, { recursive: true, force: true });
-  }
+  const { home, brain, shadow, commonDir } = shadowFixture('linked');
+  seedBrain(home, brain);
+  const pointer = readFileSync(join(brain, '.git'), 'utf8');
+  const exclude = join(commonDir, 'info', 'exclude');
+  write(join(brain, '.git'), 'broken pointer');
+  write(exclude, '.openknowledge/\n.mcp.json\nprivate.env\n');
+  const opts = { cwd: brain, home, yes: true };
+  const first = await cleanFolder(opts);
+  expect(first.status).toBe('failed');
+  expect(first.exitCode).toBe(1);
+  expect(first.message).toContain('repair the .git pointer');
+  expect(first.message).toContain('restore a valid gitdir: <path> line');
+  expect(first.message).toContain('run git worktree repair from the main repository');
+  expect(first.message).toContain(join(brain, '.git'));
+  expect(existsSync(join(brain, '.openknowledge', 'config.yml'))).toBe(true);
+  expect(readFileSync(exclude, 'utf8')).toBe('.openknowledge/\n.mcp.json\nprivate.env\n');
+  const json = JSON.parse((await cleanFolder({ ...opts, json: true })).message);
+  expect(json.failed).toContainEqual(
+    expect.objectContaining({
+      kind: 'git-exclude',
+      detail: expect.stringContaining('repair the .git pointer'),
+    }),
+  );
+  write(join(brain, '.git'), pointer);
+  const retry = await cleanFolder(opts);
+  expect(retry.status).toBe('done');
+  expect(retry.exitCode).toBe(0);
+  expect(existsSync(join(brain, '.openknowledge'))).toBe(false);
+  expect(existsSync(shadow)).toBe(false);
+  expect(readFileSync(exclude, 'utf8')).toBe('.mcp.json\nprivate.env\n');
+  expect(readFileSync(join(brain, '.git'), 'utf8')).toBe(pointer);
 });
 
 test('keeps brain state when a later skill removal fails', async () => {

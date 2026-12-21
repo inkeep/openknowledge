@@ -227,7 +227,7 @@ A skill installed before the upgrade has no install baseline in the brain, so re
 
 Once you no longer need the earlier history, delete `<shadow dir>`. Delete only that folder: the rest of the Git directory is your own Git history.
 
-`openknowledge uninstall` deletes the shadow repository for each folder you select for cleanup. Back it up first if you need the old history. `openknowledge diagnose bundle` run in the brain folder, and a desktop bug report with **Detailed diagnostics**, can include the recent commit subjects and checkpoint refs of a shadow repository at `.git/ok/` there; review the bundle before you share it. The shadow repository's versions can also hold the brain's machine-local files, such as `.ok/local/principal.json` and `.ok/local/server.lock`, so review a copy of it before you share that too.
+`openknowledge uninstall` deletes the shadow repository of each folder you select for cleanup once it confirms the repository belongs to that folder; it keeps and lists any it cannot confirm, which you can check and delete as above. Back it up first if you need the old history. `openknowledge diagnose bundle` run in the brain folder, and a desktop bug report with **Detailed diagnostics**, can include the recent commit subjects and checkpoint refs of a shadow repository at `.git/ok/` there; review the bundle before you share it. The shadow repository's versions can also hold the brain's machine-local files, such as `.ok/local/principal.json` and `.ok/local/server.lock`, so review a copy of it before you share that too.
 
 ## Conflicts saved by an earlier version
 

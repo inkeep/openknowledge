@@ -44,7 +44,6 @@ import {
 } from '@inkeep/openknowledge-core/brain-discovery';
 import { ISOLATED_PROFILE } from '@inkeep/openknowledge-core/constants/product';
 import { atomicWriteFileSync, openKnowledgeUserHomeDir } from '@inkeep/openknowledge-core/server';
-import { resolveShadowDir } from '@inkeep/openknowledge-core/shadow-repo-layout';
 import { boundedErrnoCode } from '@inkeep/openknowledge-core/util/cause-code';
 import {
   brainDirOfLockDir,
@@ -83,6 +82,7 @@ import {
 } from '../integrations/retired-skill-copies.ts';
 import { userGlobalSkillBundleTargets } from '../integrations/skill-teardown.ts';
 import { assertBrainRemovalSafe } from '../integrations/write-brain-skill.ts';
+import { ownedShadowRepo, shadowRepoCandidate } from '../sharing/git-cleanup.ts';
 import {
   getInstalledSkillProjectionPaths,
   getOkArtifactPaths,
@@ -176,6 +176,7 @@ export type RemovalOp = (
       folderState?: { channel: DesktopProductName; layout: 'external' | 'in-folder' };
       requireOurState?: boolean;
       requireOurSkill?: boolean;
+      requireOurShadow?: true;
       containWithin?: string;
       requiresSuccessfulCleanup?: boolean;
     }
@@ -453,14 +454,20 @@ export function folderCleanupOps(
         requireOurSkill: true,
       });
 
-  try {
+  const selectedRealPath = folder.folderRealPath;
+  const shadow = selectedRealPath && shadowRepoCandidate(selectedRealPath);
+  if (shadow) {
     ops.push({
       kind: 'remove-path',
       group,
-      label: 'Remove the OpenKnowledge shadow repo (.git/ok/)',
-      path: resolveShadowDir(folderRealPath),
+      label:
+        ownedShadowRepo(selectedRealPath) === shadow
+          ? `Remove the OpenKnowledge shadow repo at ${escapeDisplayPath(shadow)}`
+          : `Remove the shadow repo at ${escapeDisplayPath(shadow)} (only if it is OpenKnowledge's)`,
+      path: shadow,
+      requireOurShadow: true,
     });
-  } catch {}
+  }
 
   if (stateRoot !== undefined) {
     ops.push({
@@ -1370,6 +1377,12 @@ async function executeOp(op: RemovalOp, deps: ResolvedDeps): Promise<RemovalOpRe
       );
       if (result.kind === 'no-exclude') {
         switch (result.reason) {
+          case 'unverified':
+            return {
+              op,
+              status: 'skipped',
+              detail: 'Could not verify the Git exclude file for this folder',
+            };
           case 'inaccessible':
             return {
               op,
@@ -1632,10 +1645,25 @@ function removeEditionRecords(
   return status;
 }
 
+function entryGone(path: string): boolean {
+  try {
+    lstatSync(path);
+    return false;
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code === 'ENOENT';
+  }
+}
+
 function executeRemovePath(
   op: Extract<RemovalOp, { kind: 'remove-path' }>,
   unlinkOnly: boolean,
 ): RemovalOpResult {
+  if (op.requireOurShadow) {
+    if (entryGone(op.path)) return { op, status: 'not-present' };
+    if (!op.folderRealPath || ownedShadowRepo(op.folderRealPath) !== op.path) {
+      return { op, status: 'skipped', detail: 'Shadow repository ownership could not be verified' };
+    }
+  }
   if (op.requireOurState && !stateDirIsOurs(op.path)) {
     return { op, status: 'skipped', detail: 'not verified as OpenKnowledge — left untouched' };
   }

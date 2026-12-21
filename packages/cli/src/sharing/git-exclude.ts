@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import {
   currentDesktopProduct,
@@ -14,12 +14,13 @@ import {
 } from '@inkeep/openknowledge-core';
 import { discoverGitRepository } from '@inkeep/openknowledge-core/git-repository';
 import { ALL_EDITOR_IDS, EDITOR_TARGETS } from '../commands/editors.ts';
+import { verifiedGitCommonDir } from './git-cleanup.ts';
 
 const CLAUDE_LAUNCH_JSON = '.claude/launch.json';
 
 interface ExcludeUnavailable {
   kind: 'no-exclude';
-  reason: 'no-git' | 'no-info-dir' | 'malformed-pointer' | 'inaccessible';
+  reason: 'no-git' | 'no-info-dir' | 'malformed-pointer' | 'inaccessible' | 'unverified';
 }
 
 export type ExcludeRemovalResult =
@@ -65,8 +66,8 @@ export function removeOkPathsFromGitExclude(
   paths: readonly string[],
 ): ExcludeRemovalResult {
   const resolved = resolveExcludePath(brainRoot);
-  if (resolved.kind !== 'ok') return resolved.result;
-  if (!existsSync(resolved.path)) {
+  if (resolved.kind === 'no-exclude') return resolved;
+  if (!resolved.file) {
     return { kind: 'updated', addedExceptions: [], removed: [] };
   }
 
@@ -95,9 +96,9 @@ export function removeOkPathsFromGitExclude(
   const removedLines = new Set<string>();
   const kept: string[] = [];
   for (const line of lines) {
-    const trimmed = line.trim();
-    if (allVariants.has(trimmed)) {
-      removedLines.add(trimmed);
+    const pattern = toGitPattern(line);
+    if (allVariants.has(pattern)) {
+      removedLines.add(pattern);
       continue;
     }
     kept.push(line);
@@ -133,36 +134,40 @@ export function removeOkPathsFromGitExclude(
 }
 
 type ResolveExcludePathResult =
-  | { kind: 'ok'; path: string; brainSubPath: string }
-  | { kind: 'no-exclude'; result: ExcludeUnavailable };
+  | { kind: 'ok'; path: string; brainSubPath: string; file: boolean }
+  | ExcludeUnavailable;
 
 function resolveExcludePath(brainRoot: string): ResolveExcludePathResult {
   const inspected = discoverGitRepository(brainRoot);
   switch (inspected.kind) {
     case 'repository': {
-      const commonDir = inspected.repository.readCommonDir();
-      if (commonDir.kind === 'unreadable') {
-        return { kind: 'no-exclude', result: { kind: 'no-exclude', reason: 'inaccessible' } };
+      try {
+        const commonDir = verifiedGitCommonDir(inspected.repository);
+        if (!commonDir) return { kind: 'no-exclude', reason: 'unverified' };
+        const info = join(commonDir, 'info');
+        const directory = lstatSync(info, { throwIfNoEntry: false });
+        if (!directory) return { kind: 'no-exclude', reason: 'no-info-dir' };
+        if (!directory.isDirectory()) return { kind: 'no-exclude', reason: 'unverified' };
+        const path = join(info, 'exclude');
+        const file = lstatSync(path, { throwIfNoEntry: false });
+        if (file && (!file.isFile() || file.nlink !== 1)) {
+          return { kind: 'no-exclude', reason: 'unverified' };
+        }
+        return {
+          kind: 'ok',
+          path,
+          brainSubPath: inspected.repository.projectSubPath,
+          file: !!file,
+        };
+      } catch {
+        return { kind: 'no-exclude', reason: 'inaccessible' };
       }
-      const info = join(commonDir.path, 'info');
-      if (!existsSync(info)) {
-        return { kind: 'no-exclude', result: { kind: 'no-exclude', reason: 'no-info-dir' } };
-      }
-      return {
-        kind: 'ok',
-        path: join(info, 'exclude'),
-        brainSubPath: inspected.repository.projectSubPath,
-      };
     }
     case 'absent':
-      return { kind: 'no-exclude', result: { kind: 'no-exclude', reason: 'no-git' } };
+      return { kind: 'no-exclude', reason: 'no-git' };
     case 'malformed-pointer':
-      return {
-        kind: 'no-exclude',
-        result: { kind: 'no-exclude', reason: 'malformed-pointer' },
-      };
     case 'inaccessible':
-      return { kind: 'no-exclude', result: { kind: 'no-exclude', reason: 'inaccessible' } };
+      return { kind: 'no-exclude', reason: inspected.kind };
   }
 }
 
@@ -201,11 +206,29 @@ function isPathExcluded(patterns: readonly string[], path: string, brainSubPath:
 function collectPresentVariants(excludeFileContent: string): string[] {
   const present: string[] = [];
   for (const raw of excludeFileContent.split('\n')) {
-    const trimmed = raw.trim();
+    const trimmed = toGitPattern(raw);
     if (trimmed.length === 0) continue;
     present.push(trimmed);
   }
   return present;
+}
+
+function toGitPattern(line: string): string {
+  const pattern = line.replace(/\r$/, '');
+  let trailingSpaces = -1;
+  for (let i = 0; i < pattern.length; i++) {
+    const char = pattern[i];
+    if (char === ' ') {
+      if (trailingSpaces === -1) trailingSpaces = i;
+      continue;
+    }
+    if (char === '\\') {
+      i++;
+      if (i === pattern.length) return pattern;
+    }
+    trailingSpaces = -1;
+  }
+  return trailingSpaces === -1 ? pattern : pattern.slice(0, trailingSpaces);
 }
 
 function toBrainRelative(absPath: string, brainRoot: string): string {
