@@ -321,6 +321,22 @@ export function rehypeNetworkPathLinksAsText() {
   return (tree: HastNode) => unwrapAnchors(tree, isNetworkPathHref);
 }
 
+function fromBrainRoot(href: string): string {
+  if (href === '' || /^[/#?]/.test(href) || isExternalHref(href)) return href;
+  const resolved = URL.parse(href, 'http://brain.invalid/');
+  return resolved === null ? href : `${resolved.pathname}${resolved.search}${resolved.hash}`;
+}
+
+function resolveRelativeAnchors(node: HastNode): void {
+  const href = anchorHref(node);
+  if (href !== null && node.properties !== undefined) node.properties.href = fromBrainRoot(href);
+  for (const child of node.children ?? []) resolveRelativeAnchors(child);
+}
+
+export function rehypeRelativeLinksFromBrainRoot() {
+  return resolveRelativeAnchors;
+}
+
 export function isPagePathHref(href: string): boolean {
   if (!href.startsWith('/')) return false;
   return isPageFilePath(decodeHrefPath(href.split(/[?#]/, 1)[0] ?? ''));

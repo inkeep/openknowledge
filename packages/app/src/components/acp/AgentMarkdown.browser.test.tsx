@@ -340,6 +340,15 @@ test.for<[string, string]>([
   },
 );
 
+test.for<[string, string]>([
+  ['starts with two backslashes and an unclosed bracket', 'See <a href="\\\\[x">the readme</a>.'],
+  ['is two backslashes alone', 'See <a href="\\\\">the readme</a>.'],
+])('a reply keeps its formatting when it holds an HTML link whose address %s', ([, link]) => {
+  renderReply(`## Summary\n\n${link}`);
+
+  expect(screen.getByRole('heading', { name: 'Summary' })).toBeTruthy();
+});
+
 test('the label of a relative markdown link no page matches stays plain text even when it reads like an issue reference', () => {
   desktopReveals({ ok: true, outcome: 'revealed' });
   const { container } = renderReply('See [inkeep/openknowledge#123](../drafts/missing.md).');
@@ -1072,12 +1081,13 @@ describe('AgentMarkdown doc-path links', () => {
     expect(link?.textContent).toBe('docs/intro.mdx');
   });
 
-  test('a reference-style link stays literal text — the renderer never joins a definition to its reference', () => {
+  test('a reference-style link to a doc opens the doc in the app', () => {
     const { container } = renderWithResolver(
       'see [the report][r]\n\n[r]: books/manual/reports/foo/REPORT.md',
     );
-    expect(container.querySelector('a')).toBeNull();
-    expect(container.textContent).toContain('[the report][r]');
+    const anchor = container.querySelector('[data-testid="agent-thread-doc-link"]');
+    expect(anchor?.getAttribute('href')).toBe('#/reports/foo/REPORT.md');
+    expect(anchor?.textContent).toBe('the report');
   });
 
   test('a heading fragment on a doc link survives onto the in-app route', () => {

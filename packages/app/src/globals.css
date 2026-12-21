@@ -1,6 +1,7 @@
 @import "tailwindcss" source(none);
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
+@import "streamdown/styles.css";
 @import "./cmd-f.css";
 @import "./components/file-status-dot.css";
 /* IDE color-theme palettes (Dracula, Nord, …). Generated from
@@ -245,6 +246,13 @@
 }
 @media (prefers-reduced-motion: reduce) {
   [data-files-inset][data-push-pulse] {
+    animation: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-sd-animate],
+  [data-sd-animate-marker]::marker {
     animation: none;
   }
 }

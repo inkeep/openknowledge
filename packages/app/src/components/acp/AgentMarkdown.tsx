@@ -32,6 +32,7 @@ import { localFilePathOfHref, openChatFileLink } from './chat-file-links';
 import {
   isPagePathHref,
   rehypeNetworkPathLinksAsText,
+  rehypeRelativeLinksFromBrainRoot,
   rehypeUnmatchedRelativePageLinksAsText,
   remarkDocPathLinks,
   withCloudPageFilenames,
@@ -43,6 +44,8 @@ import { remarkReferenceLinks } from './reference-links';
 const EXTERNAL_LINK_CLASS = 'wrap-anywhere font-medium text-primary underline';
 
 const REPAIR_WITHOUT_MATH_CLOSERS: StreamdownProps['remend'] = { katex: false };
+
+const STREAMED_WORD_FADE: StreamdownProps['animated'] = { animation: 'fadeIn', duration: 300 };
 
 const ReplyPageFilenamesContext = createContext<ListedPageFilenames | undefined>(undefined);
 
@@ -98,7 +101,12 @@ function rehypeLinkDestinationClasses() {
 const REPLY_REHYPE_PLUGINS = [
   ...CHAT_REHYPE_PLUGINS.flatMap((plugin) =>
     plugin === defaultRehypePlugins.harden
-      ? [rehypeNetworkPathLinksAsText, rehypeUnmatchedRelativePageLinksAsText, plugin]
+      ? [
+          rehypeNetworkPathLinksAsText,
+          rehypeUnmatchedRelativePageLinksAsText,
+          rehypeRelativeLinksFromBrainRoot,
+          plugin,
+        ]
       : [plugin],
   ),
   rehypeLinkDestinationClasses,
@@ -173,9 +181,11 @@ export function AgentMarkdown({
   untrusted = false,
   mentionLinks = [],
   cloudPageFilenames,
+  streaming = false,
 }: {
   text: string;
   cloudPageFilenames?: ListedPageFilenames;
+  streaming?: boolean;
   className?: string;
   untrusted?: boolean;
   mentionLinks?: readonly MentionLink[];
@@ -197,7 +207,7 @@ export function AgentMarkdown({
     >
       <ReplyPageFilenamesContext value={cloudPageFilenames}>
         <Streamdown
-          key={`${resolverReady ? 'with-resolver' : 'no-resolver'}:${math === null ? 'text' : 'math'}`}
+          key={resolverReady ? 'with-resolver' : 'no-resolver'}
           BlockComponent={ListedFilenameBlock}
           className={cn(
             math !== null && 'overflow-clip [overflow-clip-margin:0.5rem]',
@@ -219,6 +229,8 @@ export function AgentMarkdown({
           plugins={math === null ? { code: codeHighlighter } : { code: codeHighlighter, math }}
           remend={REPAIR_WITHOUT_MATH_CLOSERS}
           linkSafety={{ enabled: false }}
+          animated={STREAMED_WORD_FADE}
+          isAnimating={streaming}
         >
           {math === null ? text : settleMathFences(text)}
         </Streamdown>

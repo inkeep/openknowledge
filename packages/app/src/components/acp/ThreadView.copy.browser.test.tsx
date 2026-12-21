@@ -212,6 +212,15 @@ const agentSays = (text: string, ts: number): ThreadEvent => ({
   ts,
 });
 
+const replyShows = (text: string) =>
+  vi.waitFor(() =>
+    expect(
+      screen
+        .getAllByTestId('agent-thread-agent-message')
+        .some((reply) => reply.textContent?.includes(text)),
+    ).toBe(true),
+  );
+
 const agentThinks = (text: string, ts: number): ThreadEvent => ({
   kind: 'session_update',
   update: { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text } },
@@ -263,7 +272,7 @@ describe('copying an agent reply', () => {
       agentSays(REPLY, 3),
     ];
     const info = mountThread(events, { status: 'running' });
-    await screen.findByText('the plan');
+    await replyShows('the plan');
     expect(screen.queryByRole('button', { name: 'Copy reply' })).toBeNull();
 
     deliver(info, events.length, [{ kind: 'turn_ended', stopReason: 'end_turn', ts: 4 }]);
@@ -345,7 +354,7 @@ describe('copying an agent reply', () => {
       agentSays('Second part.', 5),
     ];
     const info = mountThread(events, { status: 'running' });
-    await screen.findByText('Second part.');
+    await replyShows('Second part.');
     expect(screen.queryByRole('button', { name: 'Copy reply' })).toBeNull();
 
     deliver(info, events.length, [{ kind: 'turn_ended', stopReason: 'end_turn', ts: 6 }]);
@@ -368,7 +377,7 @@ describe('copying an agent reply', () => {
       agentSays('A new plan.', 7),
     ];
     const info = mountThread(events, { status: 'running' });
-    await screen.findByText('A new plan.');
+    await replyShows('A new plan.');
     const earlier = await screen.findAllByRole('button', { name: 'Copy reply' });
     expect(earlier).toHaveLength(1);
 
@@ -444,7 +453,7 @@ describe('the time an agent reply arrived', () => {
       agentSays(REPLY, at(5)),
     ];
     const info = mountThread(events, { status: 'running' });
-    await screen.findByText('the plan');
+    await replyShows('the plan');
     expect(screen.queryByTestId(REPLY_TIME)).toBeNull();
 
     deliver(info, events.length, [{ kind: 'turn_ended', stopReason: 'end_turn', ts: at(9) }]);

@@ -165,11 +165,11 @@ test('a focused Cloud reply link keeps focus while the reply streams more links 
   const info = mountReply(Promise.resolve(listing), [
     { kind: 'user_message', content: 'Link to the guides.', ts: 1 },
     { kind: 'turn_started', ts: 2 },
-    replyChunk('See [Open first](Guide/First.md) and', 3),
+    replyChunk('See [First](Guide/First.md) and', 3),
   ]);
   await screen.findByText('Guide/First, Guide/Second');
   const reply = within(await screen.findByTestId('agent-thread-agent-message'));
-  const focused = await reply.findByRole('link', { name: 'Open first' });
+  const focused = await reply.findByRole('link', { name: 'First' });
   focused.focus();
   expect(focused).toHaveFocus();
 
@@ -177,11 +177,9 @@ test('a focused Cloud reply link keeps focus while the reply streams more links 
     op: 'events',
     threadId: info.threadId,
     fromSeq: 3,
-    events: [
-      replyChunk(' [Open second](Guide/Second.md) and [Docs](https://docs.example/guide).', 4),
-    ],
+    events: [replyChunk(' [Second](Guide/Second.md) and [Docs](https://docs.example/guide).', 4)],
   });
-  expect((await reply.findByRole('link', { name: 'Open second' })).getAttribute('href')).toBe(
+  expect((await reply.findByRole('link', { name: 'Second' })).getAttribute('href')).toBe(
     '/team/reply-listing/~/Guide/Second.md',
   );
   expect(reply.getByRole('link', { name: 'Docs' })).toBeVisible();
@@ -216,11 +214,11 @@ test('a reference link in a streaming Cloud reply links when its definition arri
   const info = mountReply(Promise.resolve(listing), [
     { kind: 'user_message', content: 'Cite the second guide.', ts: 1 },
     { kind: 'turn_started', ts: 2 },
-    replyChunk('A note[^n] beside [Open first](Guide/First.md) cites [Annex][a].', 3),
+    replyChunk('A note[^n] beside [First](Guide/First.md) cites [Annex][a].', 3),
   ]);
   await screen.findByText('Guide/First, Guide/Second');
   const reply = within(await screen.findByTestId('agent-thread-agent-message'));
-  const focused = await reply.findByRole('link', { name: 'Open first' });
+  const focused = await reply.findByRole('link', { name: 'First' });
   focused.focus();
   expect(focused).toHaveFocus();
   expect(reply.getByText(/Annex/)).toBeVisible();

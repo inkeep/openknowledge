@@ -3608,7 +3608,11 @@ function MessageBubble({
         className="group/agent-reply w-full wrap-break-word text-sm text-foreground"
         data-testid="agent-thread-agent-message"
       >
-        <AgentMarkdown text={item.text} cloudPageFilenames={cloudPageFilenames} />
+        <AgentMarkdown
+          text={item.text}
+          cloudPageFilenames={cloudPageFilenames}
+          streaming={streaming === true}
+        />
         {turnCopy === undefined ? null : <AgentReplyActions {...turnCopy} />}
       </div>
     );

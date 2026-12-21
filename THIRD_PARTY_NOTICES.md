@@ -1133,6 +1133,11 @@ Homepage: https://streamdown.ai/docs/termination
 
 Copyright 2023 Vercel, Inc.
 
+### `remend@1.5.2`
+Homepage: https://streamdown.ai/docs/termination
+
+Copyright 2023 Vercel, Inc.
+
 ### `run@2.1.3`
 Homepage: https://github.com/vercel-labs/run/tree/main/packages/run#readme
 
@@ -1235,7 +1240,7 @@ Homepage: https://github.com/GoogleChromeLabs/scheduler-polyfill
 
 _(LICENSE template present but no copyright line filled in; refer to the package source for canonical attribution.)_
 
-### `streamdown@2.5.0`
+### `streamdown@2.8.3`
 Homepage: https://streamdown.ai
 
 Copyright 2023 Vercel, Inc.
@@ -13812,7 +13817,7 @@ Homepage: https://github.com/syntax-tree/hast-util-to-html
 
 Copyright (c) Titus Wormer <tituswormer@gmail.com>
 
-### `hast-util-to-jsx-runtime@2.3.6`
+### `hast-util-to-jsx-runtime@2.3.7`
 Homepage: https://github.com/syntax-tree/hast-util-to-jsx-runtime
 
 Copyright (c) Titus Wormer <tituswormer@gmail.com>
@@ -13939,7 +13944,7 @@ Homepage: https://github.com/vasturiano/index-array-by
 
 Copyright (c) 2018 Vasco Asturiano
 
-### `inline-style-parser@0.2.7`
+### `inline-style-parser@0.2.9`
 Homepage: https://github.com/remarkablemark/inline-style-parser
 
 Copyright (c) 2012 TJ Holowaychuk <tj@vision-media.ca>
@@ -14451,7 +14456,7 @@ Homepage: https://marked.js.org
 Copyright (c) 2018+, MarkedJS (https://github.com/markedjs/) Copyright (c) 2011-2018, Christopher Jeffrey (https://github.com/chjj/)
 Copyright © 2004, John Gruber
 
-### `marked@17.0.6`
+### `marked@18.4.2`
 Homepage: https://marked.js.org
 
 Copyright (c) 2018+, MarkedJS (https://github.com/markedjs/) Copyright (c) 2011-2018, Christopher Jeffrey (https://github.com/chjj/)
@@ -15670,7 +15675,7 @@ Homepage: https://github.com/DmitrySoshnikov/regexp-tree
 
 Copyright (c) 2017 Dmitry Soshnikov
 
-### `rehype-harden@1.1.8`
+### `rehype-harden@1.1.12`
 Homepage: https://github.com/vercel-labs/markdown-sanitizers#readme
 
 Copyright (c) 2025 Vercel Inc.
@@ -16118,12 +16123,7 @@ Homepage: https://code.haverbeke.berlin/marijn/style-mod
 
 Copyright (C) 2018 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
 
-### `style-to-js@1.1.21`
-Homepage: https://github.com/remarkablemark/style-to-js
-
-Copyright (c) 2020 Menglin "Mark" Xu <mark@remarkablemark.org>
-
-### `style-to-object@1.0.14`
+### `style-to-object@2.0.2`
 Homepage: https://github.com/remarkablemark/style-to-object
 
 Copyright (c) 2017 Menglin "Mark" Xu <mark@remarkablemark.org>
@@ -16159,6 +16159,11 @@ Homepage: https://github.com/sindresorhus/tagged-tag
 Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (https://sindresorhus.com)
 
 ### `tailwind-merge@3.6.0`
+Homepage: https://github.com/dcastil/tailwind-merge
+
+Copyright (c) 2021 Dany Castillo
+
+### `tailwind-merge@3.7.1`
 Homepage: https://github.com/dcastil/tailwind-merge
 
 Copyright (c) 2021 Dany Castillo
