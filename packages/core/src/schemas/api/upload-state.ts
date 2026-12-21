@@ -24,7 +24,12 @@ export function publishedUploadState<const State extends StoredUploadState>(
 export const UploadEndReasonSchema = z.enum(['failed', 'expired', 'abandoned', 'discarded']);
 export type UploadEndReason = z.infer<typeof UploadEndReasonSchema>;
 
-export const BRAIN_BUSY_REASONS = ['request_limit', 'overloaded'] as const;
+export const BRAIN_BUSY_REASONS = [
+  'request_limit',
+  'overloaded',
+  'account_concurrency_limit_reached',
+  'worker_concurrency_limit_reached',
+] as const;
 
 export const UPLOAD_DISCARD_CAUSES = [
   'uploader_discard',

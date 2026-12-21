@@ -236,6 +236,13 @@ export const GUARD_REFUSALS = {
     headers: {},
     appliesTo: readsRequestBody,
   },
+  'request-timeout': {
+    code: 'REQUEST_TIMEOUT',
+    hosts: CLOUD,
+    headers: RETRY_AFTER_HEADERS,
+    appliesTo: (operation) =>
+      isGuardedProcedure(operation) && operation.method !== 'GET' && operation.method !== 'HEAD',
+  },
   'unsupported-media-type': {
     code: 'UNSUPPORTED_MEDIA_TYPE',
     hosts: CLOUD,

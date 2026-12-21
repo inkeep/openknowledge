@@ -420,6 +420,8 @@ For `asset-not-ready`, wait if the upload is active. Restart an incomplete uploa
 | Request | Limit |
 | --- | --- |
 | One MCP request | 8 MiB. Larger requests fail with `request-too-large` before any tool runs. |
+| Concurrent Cloud requests | Up to 32 MCP requests per account across brains on the same server. HTTP API requests have a separate limit. |
+| Sending the request body to Cloud | 90 seconds. An incomplete request returns HTTP `408` with `request-timeout` before any tool runs. |
 | `exec` working folder or `base` path | 4,096 characters, excluding a leading `/brain/` |
 | `base` | 10,000 entries, 256 characters per version |
 | Shell output | 512 KiB, with 8 MiB for pipes and redirects |

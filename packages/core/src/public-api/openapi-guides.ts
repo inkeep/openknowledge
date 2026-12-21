@@ -201,6 +201,7 @@ export const GUIDES = {
         '### Request limits',
         [
           'Requests over the size limit return `413 PAYLOAD_TOO_LARGE`.\n\n| Request body | Maximum size |\n| --- | --- |\n| Brain operation | 1 MiB |\n| Upload operation | 16 KiB |\n| Management operation | 16 KiB |\n| Add brain members, remove a workspace member or change a brain’s audience | 256 KiB |\n| Submit a bug report | 2 MiB |\n| Publish a page | 4 MiB |\n',
+          '- **JSON request bodies.** For operations that list `408 REQUEST_TIMEOUT`, Cloud allows 90 seconds to send the body before the operation starts. This includes JSON imports and searches with a browser session. Searches with a bearer token use the read timeout below. The 90-second limit does not apply to publishing a page.',
           '- **Timeouts.** To allow time for a `504`, set your client timeout above 15 seconds for brain reads such as document searches and above 35 seconds for management reads such as page build status. If you use one timeout, choose the longer one.',
           '- **Content type.** Use `application/json` or a `+json` type such as `application/merge-patch+json`. Other types return `415 UNSUPPORTED_MEDIA_TYPE`. File transfers send raw bytes as `application/octet-stream`; see below.',
         ].join('\n'),
@@ -231,6 +232,7 @@ export const GUIDES = {
           '| Action | Limit | Response |',
           '| --- | --- | --- |',
           `| Management and brain operations per account | Separate limits set by the service | ${oneLine('`429` with `Retry-After`')} |`,
+          `| Concurrent Cloud requests per account across brains | Up to 32 HTTP requests and 32 MCP requests on the same server | ${oneLine('`429` with `Retry-After`')} |`,
           `| Concurrent requests per brain and per account within a brain | Set by the service | ${oneLine('`429` with `Retry-After`')} |`,
           `| Skill registry reads across all four operations | ${SKILL_REGISTRY_CREDITS_PER_MINUTE} credits per ${SKILL_REGISTRY_WINDOW_SECONDS} seconds per account. A get with \`includeContent\` costs ${SKILL_REGISTRY_PREVIEW_COST} credits. Other reads cost ${SKILL_REGISTRY_READ_COST} each. | ${oneLine('`429` with `Retry-After`')} |`,
           `| Bug reports (\`me_bugReports_create\`) | ${BUG_REPORTS_PER_WINDOW} every ${BUG_REPORT_WINDOW_SECONDS / 60} minutes per account | ${oneLine('`429` with `Retry-After`')} |`,

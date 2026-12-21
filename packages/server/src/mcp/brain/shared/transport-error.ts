@@ -21,6 +21,11 @@ export interface TransportErrorOptions {
   readonly headers?: Readonly<Record<string, string>>;
   readonly appliedNothing?: boolean;
   readonly id?: JsonRpcId;
+  readonly concurrencyLimit?: {
+    readonly reason: string;
+    readonly transport: string;
+    readonly limit: number;
+  };
 }
 
 function transportErrorMessage(
@@ -39,6 +44,7 @@ function transportErrorMessage(
         retryable: options.retryable ?? false,
         status,
         appliedNothing: options.appliedNothing ?? true,
+        ...options.concurrencyLimit,
       },
     },
     id: options.id ?? null,
