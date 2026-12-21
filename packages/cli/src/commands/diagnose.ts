@@ -6,7 +6,19 @@ import { createInterface } from 'node:readline/promises';
 import { currentCliCommandName, OPENKNOWLEDGE_DIR } from '@inkeep/openknowledge-core';
 import { brainStateRoot } from '@inkeep/openknowledge-core/brain-discovery';
 import { cloudStateDirectoryMode } from '@inkeep/openknowledge-core/constants/openknowledge-user-home';
-import { withHiddenWindowsConsole } from '@inkeep/openknowledge-server';
+import { currentDesktopProduct } from '@inkeep/openknowledge-core/constants/product';
+import {
+  backgroundHostPaths,
+  readRegisteredProcesses,
+  registeredStartMs,
+  trustedRunFile,
+} from '@inkeep/openknowledge-core/server';
+import {
+  isValidLockPid,
+  type ProcessStartReader,
+  readProcessStart,
+  withHiddenWindowsConsole,
+} from '@inkeep/openknowledge-server';
 import { Command } from 'commander';
 import pc from 'picocolors';
 import {
@@ -80,37 +92,55 @@ function sampleProcessStat(pid: number): ProcessStat | null {
 function collectLsof(pid: number): string | null {
   const r = spawnSync(
     'lsof',
-    ['-p', String(pid)],
+    ['-nP', '-p', String(pid)],
     withHiddenWindowsConsole({ encoding: 'utf-8', timeout: 5000 }),
   );
   return r.error || !r.stdout ? null : r.stdout;
 }
 
-function localhostListenPorts(lsofOutput: string): number[] {
-  const ports: number[] = [];
-  for (const line of lsofOutput.split('\n')) {
-    const m = line.match(/127\.0\.0\.1:(\d+)\s*\(LISTEN\)/);
-    if (m) {
-      const p = Number.parseInt(m[1] ?? '', 10);
-      if (!Number.isNaN(p)) ports.push(p);
+function findInspector(
+  pid: number,
+  lsof: string | null,
+  getEndpoints: typeof getInspectorEndpoints,
+) {
+  if (!lsof) return;
+  for (const line of lsof.split('\n')) {
+    const [, owner, , , type, , , protocol, address, state] = line.trim().split(/\s+/);
+    if (owner !== String(pid) || type !== 'IPv4' || protocol !== 'TCP' || state !== '(LISTEN)')
+      continue;
+    const match = /^127\.0\.0\.1:(\d+)$/.exec(address);
+    if (!match) continue;
+    const port = Number(match[1]);
+    if (port < 9229 || port > 9299) continue;
+    const endpoints = getEndpoints(port);
+    if (!endpoints) continue;
+    for (const endpoint of endpoints) {
+      if (
+        endpoint &&
+        typeof endpoint === 'object' &&
+        'webSocketDebuggerUrl' in endpoint &&
+        typeof endpoint.webSocketDebuggerUrl === 'string' &&
+        endpoint.webSocketDebuggerUrl.startsWith(`ws://127.0.0.1:${port}/`)
+      ) {
+        return { endpoints, wsUrl: endpoint.webSocketDebuggerUrl };
+      }
     }
   }
-  return ports;
 }
 
 function getInspectorEndpoints(port: number): unknown[] | null {
   const r = spawnSync(
     'curl',
-    ['-s', '--max-time', '2', `http://127.0.0.1:${port}/json/list`],
+    ['-q', '-s', '--noproxy', '*', '--max-time', '2', `http://127.0.0.1:${port}/json/list`],
     withHiddenWindowsConsole({
       encoding: 'utf-8',
       timeout: 3000,
     }),
   );
-  if (r.error || !r.stdout?.trim()) return null;
+  if (r.error || r.status !== 0 || !r.stdout?.trim()) return null;
   try {
-    const parsed = JSON.parse(r.stdout);
-    return Array.isArray(parsed) ? (parsed as unknown[]) : null;
+    const parsed: unknown = JSON.parse(r.stdout);
+    return Array.isArray(parsed) ? parsed : null;
   } catch {
     return null;
   }
@@ -261,6 +291,8 @@ function summarizeProfile(profileJson: string): string {
 }
 
 interface DiagnoseProcessDeps {
+  home?: string;
+  readProcessStart?: ProcessStartReader;
   discover?: () => Promise<string[]>;
   inspect?: (lockDir: string) => LockState;
   resolveCommand?: (pid: number) => string | null;
@@ -275,7 +307,7 @@ interface DiagnoseProcessDeps {
     onStat: (s: ProcessStat) => void,
   ) => Promise<boolean>;
   isAlive?: (pid: number) => boolean;
-  sendSignal?: (pid: number, signal: string) => void;
+  sendSignal?: (pid: number, signal: 'SIGUSR1') => void;
   sleep?: (ms: number) => Promise<void>;
   log?: (msg: string) => void;
 }
@@ -287,6 +319,45 @@ interface RunDiagnoseOpts {
   noInspector?: boolean;
 }
 
+function verifiedLockHolder(state: LockState, pid: number): boolean {
+  return (
+    state.status === 'alive' &&
+    state.lock.pid === pid &&
+    state.lock.processStart !== undefined &&
+    state.identityCause === undefined
+  );
+}
+
+function signalSkipRecovery(
+  holder: UnconfirmedLockHolder | undefined,
+  lockRecordsNoStart: boolean,
+): string {
+  if (holder !== undefined) {
+    return `Its server lock does not confirm that start (cause: ${holder.cause}, recorded as lockInfo.identityCause in metadata.json).`;
+  }
+  if (lockRecordsNoStart) {
+    return `Its server lock records no process start. A server started by this release records one, so restart that server, then retry with the PID \`${currentCliCommandName()} ps\` reports.`;
+  }
+  return `To capture a CPU profile, run \`${currentCliCommandName()} ps\` and retry with the current server PID.`;
+}
+
+function verifiedBackgroundProcess(pid: number, deps: DiagnoseProcessDeps): boolean {
+  const paths = backgroundHostPaths(currentDesktopProduct(), deps.home);
+  const readStart = deps.readProcessStart ?? readProcessStart;
+  if (
+    trustedRunFile(paths.home, paths.discoveryPath) &&
+    verifiedLockHolder(inspectLock(paths.runDir, 'gateway', { readProcessStart: readStart }), pid)
+  ) {
+    return true;
+  }
+  const entry = readRegisteredProcesses(paths).find((record) => record.pid === pid);
+  return (
+    entry !== undefined &&
+    entry.osStartedAt !== null &&
+    entry.osStartedAt === registeredStartMs(readStart(pid))
+  );
+}
+
 export async function runDiagnose(
   opts: RunDiagnoseOpts,
   deps: DiagnoseProcessDeps = {},
@@ -294,7 +365,9 @@ export async function runDiagnose(
   const { pid, cpuProfileSecs = 15, noInspector = false } = opts;
   const log = deps.log ?? ((m: string) => console.log(m));
   const discover = deps.discover ?? discoverLockDirs;
-  const inspect = deps.inspect ?? ((dir) => inspectLock(dir, 'server'));
+  const inspect =
+    deps.inspect ??
+    ((dir) => inspectLock(dir, 'server', { readProcessStart: deps.readProcessStart }));
   const resolveCmd = deps.resolveCommand ?? processCommand;
   const resolveUsage = deps.resolveUsage ?? processUsage;
   const lsofFn = deps.collectLsofFn ?? collectLsof;
@@ -310,11 +383,7 @@ export async function runDiagnose(
         return (err as NodeJS.ErrnoException).code === 'EPERM';
       }
     });
-  const sendSignal =
-    deps.sendSignal ??
-    ((p: number, sig: string) => {
-      process.kill(p, sig as NodeJS.Signals);
-    });
+  const sendSignal = deps.sendSignal ?? process.kill;
   const sleepFn = deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   const profileMs = cpuProfileSecs * 1000;
 
@@ -327,19 +396,19 @@ export async function runDiagnose(
   let contentDir: string | null = null;
   let lockInfo: unknown = null;
   let holder: UnconfirmedLockHolder | undefined;
+  let lockRecordsNoStart = false;
+  let verifiedLockDir: string | undefined;
   for (const lockDir of lockDirs) {
     const s = inspect(lockDir);
     if (
-      s.status !== 'missing' &&
-      s.status !== 'corrupt' &&
-      s.status !== 'read-error' &&
-      s.status !== 'unverified-owner' &&
-      s.status !== 'foreign-owner' &&
-      s.status !== 'reused-pid' &&
+      (s.status === 'alive' || s.status === 'foreign-host' || s.status === 'dead-pid') &&
       s.lock.pid === pid
     ) {
+      const verified = verifiedLockHolder(s, pid);
+      if (lockInfo !== null && !verified) continue;
       contentDir = s.lock.worktreeRoot;
       holder = unconfirmedLockHolder(s);
+      lockRecordsNoStart = s.status === 'alive' && s.lock.processStart === undefined;
       lockInfo = {
         lockDir,
         state: s.status,
@@ -347,7 +416,11 @@ export async function runDiagnose(
         lock: s.lock,
         ...(holder === undefined ? {} : { identityCause: holder.cause }),
       };
-      break;
+      if (noInspector) break;
+      if (verified) {
+        verifiedLockDir = lockDir;
+        break;
+      }
     }
   }
 
@@ -400,44 +473,56 @@ export async function runDiagnose(
   if (lsofOutput) write('lsof.txt', lsofOutput);
 
   if (!noInspector) {
-    const inspectorPort = lsofOutput
-      ? (localhostListenPorts(lsofOutput).find((p) => p >= 9229 && p <= 9299) ?? 9229)
-      : 9229;
-
-    let endpoints = endpointsFn(inspectorPort);
-
-    if (!endpoints || endpoints.length === 0) {
-      log(`  no inspector on :${inspectorPort}, sending SIGUSR1 to pid ${pid}`);
-      try {
-        sendSignal(pid, 'SIGUSR1');
-        await sleepFn(2000);
-        endpoints = endpointsFn(inspectorPort);
-      } catch (err) {
-        log(pc.yellow(`  SIGUSR1 delivery failed: ${(err as NodeJS.ErrnoException).message}`));
+    let inspector = findInspector(pid, lsofOutput, endpointsFn);
+    if (!inspector) {
+      if (lsofOutput === null) {
+        const note =
+          `Skipped SIGUSR1 because OpenKnowledge could not check listener ownership for PID ${pid}: ` +
+          'lsof returned no listing.';
+        log(pc.yellow(`  ${note}`));
+        write('inspector-skipped.txt', `${note}\n`);
+      } else if (
+        isValidLockPid(pid) &&
+        (verifiedLockDir !== undefined
+          ? verifiedLockHolder(inspect(verifiedLockDir), pid)
+          : verifiedBackgroundProcess(pid, deps))
+      ) {
+        try {
+          sendSignal(pid, 'SIGUSR1');
+          log(`  sent SIGUSR1 to pid ${pid}`);
+          await sleepFn(2000);
+          inspector = findInspector(pid, lsofFn(pid), endpointsFn);
+        } catch (err) {
+          log(pc.yellow(`  SIGUSR1 delivery failed: ${(err as NodeJS.ErrnoException).message}`));
+        }
+      } else {
+        const note =
+          `Skipped SIGUSR1 because OpenKnowledge could not match PID ${pid} and its OS start time to a local process record. ` +
+          signalSkipRecovery(holder, lockRecordsNoStart);
+        log(pc.yellow(`  ${note}`));
+        write('inspector-skipped.txt', `${note}\n`);
       }
     }
 
-    if (endpoints && endpoints.length > 0) {
+    if (inspector) {
+      const { endpoints, wsUrl } = inspector;
       write('inspector-endpoints.json', JSON.stringify(endpoints, null, 2));
-      const wsUrl = (endpoints[0] as { webSocketDebuggerUrl?: string }).webSocketDebuggerUrl;
-      if (wsUrl) {
-        log(`  capturing ${cpuProfileSecs}s CPU profile`);
-        const stats: ProcessStat[] = [];
-        const ok = await profilerFn(wsUrl, profileMs, pid, outDir, (s) => stats.push(s));
-        if (ok) {
-          log('  wrote cpu.cpuprofile');
-        } else {
-          log(pc.yellow('  CPU profile capture failed'));
-        }
-        if (stats.length > 0) {
-          write('process-stats.jsonl', `${stats.map((s) => JSON.stringify(s)).join('\n')}\n`);
-        }
-        try {
-          const profileJson = readFileSync(join(outDir, 'cpu.cpuprofile'), 'utf-8');
-          write('stacks.txt', summarizeProfile(profileJson));
-        } catch (err) {
-          log(pc.yellow(`  stacks.txt skipped: ${(err as NodeJS.ErrnoException).message}`));
-        }
+      log(`  capturing ${cpuProfileSecs}s CPU profile`);
+      const stats: ProcessStat[] = [];
+      const ok = await profilerFn(wsUrl, profileMs, pid, outDir, (s) => stats.push(s));
+      if (ok) {
+        log('  wrote cpu.cpuprofile');
+      } else {
+        log(pc.yellow('  CPU profile capture failed'));
+      }
+      if (stats.length > 0) {
+        write('process-stats.jsonl', `${stats.map((s) => JSON.stringify(s)).join('\n')}\n`);
+      }
+      try {
+        const profileJson = readFileSync(join(outDir, 'cpu.cpuprofile'), 'utf-8');
+        write('stacks.txt', summarizeProfile(profileJson));
+      } catch (err) {
+        log(pc.yellow(`  stacks.txt skipped: ${(err as NodeJS.ErrnoException).message}`));
       }
     } else {
       log(pc.yellow('  Node inspector unavailable — skipping CPU profile'));
