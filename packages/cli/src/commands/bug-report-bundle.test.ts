@@ -6,13 +6,18 @@ import {
   mkdtempSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
+  symlinkSync,
   utimesSync,
   writeFileSync,
 } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
-import { brainLockDir } from '@inkeep/openknowledge-core/brain-discovery';
+import {
+  brainLockDir,
+  EPHEMERAL_BRAIN_DIR_PREFIX,
+} from '@inkeep/openknowledge-core/brain-discovery';
 import { MAX_BUNDLED_LEDGER_REPORTS } from '@inkeep/openknowledge-core/logger-types';
 import { openKnowledgeUserHomeDir } from '@inkeep/openknowledge-core/server';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
@@ -242,6 +247,76 @@ describe('collectStandardBundle — brain bundle', () => {
     vi.stubEnv('USERPROFILE', home);
   });
 
+  test.each([
+    ['logs/server-current.jsonl', 'local-logs/server-current.jsonl'],
+    ['server.lock', 'lockdir/server.lock'],
+  ])('includes a regular %s and omits a link at the same path', async (name, entry) => {
+    const brainDir = makeTmpDir(EPHEMERAL_BRAIN_DIR_PREFIX);
+    const local = join(brainDir, '.openknowledge', 'local');
+    expect(brainLockDir(brainDir)).toBe(local);
+    const marker = `diagnostic-marker-${basename(name)}`;
+    writeAt(local, name, marker);
+    const { zipPath } = await collectStandardBundle({
+      brainDir,
+      redact: true,
+      outputPath: join(makeTmpDir(), 'regular.zip'),
+    });
+    expect(readZipEntry(zipPath, entry)).toBe(marker);
+
+    const source = join(local, name);
+    const outside = join(makeTmpDir(), 'outside.txt');
+    renameSync(source, outside);
+    symlinkSync(outside, source, 'file');
+    const linked = await collectStandardBundle({
+      brainDir,
+      redact: true,
+      outputPath: join(makeTmpDir(), 'linked.zip'),
+    });
+    const entries = listZipEntries(linked.zipPath);
+    expect(entries).toContain('MANIFEST.json');
+    for (const path of entries) expect(readZipEntry(linked.zipPath, path)).not.toContain(marker);
+    expect(entries).not.toContain(entry);
+  });
+
+  test('keeps the regular log in the primary slot when newer locations are links', async () => {
+    const brainDir = makeBrainDir();
+    const current = expectedBrainLogsDir(brainDir);
+    const earlier = join(dirname(dirname(current)), 'projects', basename(current));
+    const outside = join(makeTmpDir(), 'outside.txt');
+    writeFileSync(outside, 'other log');
+    for (const dir of [current, earlier]) {
+      mkdirSync(dir, { recursive: true });
+      symlinkSync(outside, join(dir, 'server-current.jsonl'), 'file');
+    }
+    writeAt(brainDir, '.openknowledge/local/logs/server-current.jsonl', 'regular log');
+    const { zipPath } = await collectStandardBundle({
+      brainDir,
+      redact: true,
+      outputPath: join(makeTmpDir(), 'report.zip'),
+    });
+    expect(listZipEntries(zipPath).filter((name) => name.endsWith('server-current.jsonl'))).toEqual(
+      ['local-logs/server-current.jsonl'],
+    );
+    expect(readZipEntry(zipPath, 'local-logs/server-current.jsonl')).toBe('regular log');
+  });
+
+  test('omits logs inside a linked diagnostic directory', async () => {
+    const brainDir = makeBrainDir();
+    const local = join(brainDir, '.openknowledge', 'local');
+    const outside = makeTmpDir();
+    writeAt(outside, 'server-current.jsonl', 'other log');
+    writeAt(local, 'last-spawn-error.log', 'regular log');
+    symlinkSync(outside, join(local, 'logs'), 'junction');
+    const { zipPath } = await collectStandardBundle({
+      brainDir,
+      redact: true,
+      outputPath: join(makeTmpDir(), 'report.zip'),
+    });
+    const entries = listZipEntries(zipPath);
+    expect(entries).toContain('lockdir/last-spawn-error.log');
+    expect(entries).not.toContain('local-logs/server-current.jsonl');
+  });
+
   test('packages lock/spawn-error, local sink logs, and sysinfo into the zip', async () => {
     const brainDir = makeBrainDir();
     writeAt(brainLockDir(brainDir), 'server.lock', '{"pid":1234}\n');
@@ -379,6 +454,24 @@ const MCP_MIRROR_LINE = '2026-08-05T10:00:00.000Z [mcp] stdio server ready\n';
 const DESKTOP_LOG_WITH_FOREIGN_SLUG_IN_CONSOLE = `${DESKTOP_LOG_LINE}{"level":30,"time":"2026-08-05T10:00:01.000Z","pid":46323,"runtime":"desktop","name":"desktop","subsystem":"renderer","event":"renderer.console","args":[{"project":"someone-else"}]}\n`;
 
 describe('collectStandardBundle — user-level logs', () => {
+  test('a linked CLI log cannot narrow the selection of regular logs', async () => {
+    const userLogsDir = makeTmpDir();
+    const outside = join(makeTmpDir(), 'outside.log');
+    writeFileSync(outside, CLI_LOG_MATCHING_BRAIN);
+    symlinkSync(outside, join(userLogsDir, 'cli.link.log'), 'file');
+    writeAt(userLogsDir, 'cli.regular.log', CLI_LOG_OTHER_BRAIN);
+    const { zipPath, summary } = await collectStandardBundle({
+      userLogsDir,
+      brainKey: TEST_BRAIN_KEY,
+      redact: true,
+      outputPath: join(makeTmpDir(), 'report.zip'),
+    });
+    expect(summary.logSelection).toBe('widened');
+    const entries = listZipEntries(zipPath);
+    expect(entries).toContain('logs/cli.regular.log');
+    expect(entries).not.toContain('logs/cli.link.log');
+  });
+
   test('includes .log and rotated .log.N files, skipping other extensions', async () => {
     const userLogsDir = makeTmpDir();
     writeFileSync(join(userLogsDir, 'desktop.log'), 'line\n');

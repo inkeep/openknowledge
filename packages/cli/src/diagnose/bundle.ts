@@ -67,6 +67,7 @@ import {
   mentionsContentDir,
   redactStagedBundle,
 } from './bundle-redact.ts';
+import { diagnosticDirectory, diagnosticEntry, readDiagnosticFile } from './diagnostic-file.ts';
 import {
   type DiagnosticReportCollection,
   prepareDiagnosticReportText,
@@ -288,8 +289,8 @@ function watcherRecentToJsonl(body: string): string | null {
 }
 
 function defaultReadShadowHead(contentDir: string): string | null {
-  const shadowDir = join(contentDir, '.git', 'ok');
-  if (!existsSync(shadowDir)) return null;
+  const shadowDir = diagnosticDirectory(contentDir, '.git', 'ok');
+  if (shadowDir === undefined) return null;
   const result = spawnSync(
     gitExecutable(),
     ['-C', shadowDir, 'log', '--oneline', `-${SHADOW_GIT_LOG_LIMIT}`],
@@ -303,8 +304,8 @@ export const CHECKPOINT_REF_GIT_FORMAT =
   '%(refname)%09%(creatordate:iso-strict)%09%(contents:subject)';
 
 function defaultReadCheckpointRefs(contentDir: string): string | null {
-  const shadowDir = join(contentDir, '.git', 'ok');
-  if (!existsSync(shadowDir)) return null;
+  const shadowDir = diagnosticDirectory(contentDir, '.git', 'ok');
+  if (shadowDir === undefined) return null;
   const result = spawnSync(
     gitExecutable(),
     [
@@ -376,19 +377,29 @@ function countPathOccurrences(filePath: string): number {
   return count;
 }
 
-function stageFileIfPresent(srcPath: string, destPath: string): boolean {
-  if (!existsSync(srcPath)) return false;
+function stageContent(destPath: string, content: Buffer): boolean {
   try {
     mkdirSync(dirname(destPath), { recursive: true });
-    if (srcPath.endsWith('.ips')) {
-      writeFileSync(destPath, prepareDiagnosticReportText(readFileSync(srcPath, 'utf-8')));
-    } else {
-      cpSync(srcPath, destPath);
-    }
+    writeFileSync(destPath, content);
     return true;
+  } catch {
+    rmSync(destPath, { force: true });
+    return false;
+  }
+}
+
+function stageFileIfPresent(srcPath: string, destPath: string): boolean {
+  let content: Buffer | undefined;
+  try {
+    const bytes = readDiagnosticFile(srcPath);
+    content =
+      bytes !== undefined && srcPath.endsWith('.ips')
+        ? Buffer.from(prepareDiagnosticReportText(bytes.toString('utf8')))
+        : bytes;
   } catch {
     return false;
   }
+  return content !== undefined && stageContent(destPath, content);
 }
 
 interface DiagnosticSources {
@@ -402,8 +413,8 @@ function stageDiagnosticFile(
   stagingDir: string,
   entryPath: string,
 ): void {
-  const hasCurrent = existsSync(current);
-  const hasEarlier = existsSync(earlier);
+  const hasCurrent = diagnosticEntry(current) !== undefined;
+  const hasEarlier = diagnosticEntry(earlier) !== undefined;
   stageFileIfPresent(current, join(stagingDir, entryPath));
   stageFileIfPresent(
     earlier,
@@ -503,11 +514,13 @@ export async function collectBundle(opts: CollectBundleOpts): Promise<CollectedB
     mkdirSync(join(stagingDir, 'logs'), { recursive: true });
     mkdirSync(join(stagingDir, 'state'), { recursive: true });
 
+    const telemetry = diagnosticDirectory(brainDir, ...TELEMETRY_REL);
+    const logs = diagnosticDirectory(brainDir, ...LOGS_REL);
     stageDiagnosticFile(
       {
         current: spansCurrentPath(brainDir),
         earlier: earlierProjectLogsPath(brainDir, SPANS_CURRENT),
-        legacy: join(brainDir, ...TELEMETRY_REL, SPANS_CURRENT),
+        legacy: telemetry && join(telemetry, SPANS_CURRENT),
       },
       stagingDir,
       join('telemetry', SPANS_CURRENT),
@@ -516,7 +529,7 @@ export async function collectBundle(opts: CollectBundleOpts): Promise<CollectedB
       {
         current: spansPreviousPath(brainDir),
         earlier: earlierProjectLogsPath(brainDir, SPANS_PREVIOUS),
-        legacy: join(brainDir, ...TELEMETRY_REL, SPANS_PREVIOUS),
+        legacy: telemetry && join(telemetry, SPANS_PREVIOUS),
       },
       stagingDir,
       join('telemetry', SPANS_PREVIOUS),
@@ -525,7 +538,7 @@ export async function collectBundle(opts: CollectBundleOpts): Promise<CollectedB
       {
         current: logsCurrentPath(brainDir),
         earlier: earlierProjectLogsPath(brainDir, LOGS_CURRENT),
-        legacy: join(brainDir, ...LOGS_REL, LOGS_CURRENT),
+        legacy: logs && join(logs, LOGS_CURRENT),
       },
       stagingDir,
       join('logs', LOGS_CURRENT),
@@ -534,7 +547,7 @@ export async function collectBundle(opts: CollectBundleOpts): Promise<CollectedB
       {
         current: logsPreviousPath(brainDir),
         earlier: earlierProjectLogsPath(brainDir, LOGS_PREVIOUS),
-        legacy: join(brainDir, ...LOGS_REL, LOGS_PREVIOUS),
+        legacy: logs && join(logs, LOGS_PREVIOUS),
       },
       stagingDir,
       join('logs', LOGS_PREVIOUS),
@@ -557,31 +570,36 @@ export async function collectBundle(opts: CollectBundleOpts): Promise<CollectedB
       }
     }
 
-    const lockDir = join(brainStateRoot(brainDir), OPENKNOWLEDGE_DIR, 'local');
-    const lockPath = join(lockDir, 'server.lock');
+    const lockDir = diagnosticDirectory(brainStateRoot(brainDir), OPENKNOWLEDGE_DIR, 'local');
     let serverStatus: BundleServerStatus = 'not-running';
     let serverStatusReason = 'no server.lock';
     let lockPort: number | null = null;
     let brainId: string | undefined;
     const skippedMetrics: string[] = [];
 
-    if (existsSync(lockPath)) {
-      stageFileIfPresent(lockPath, join(stagingDir, 'state', 'server.lock'));
+    if (lockDir !== undefined) {
       try {
-        const lockContent = readFileSync(lockPath, 'utf-8');
-        const lock = JSON.parse(lockContent) as { pid?: unknown; port?: number; brainId?: string };
-        if (
-          isValidLockPid(lock.pid) &&
-          !verdictHoldsLock(
-            assessLockHolder(toProcessLockMetadata({ ...lock, pid: lock.pid })).verdict,
-          )
-        ) {
-          serverStatusReason = 'the server lock holder has exited';
-        } else if (typeof lock.port === 'number') {
-          lockPort = lock.port;
-          brainId = lock.brainId;
-        } else {
-          serverStatusReason = 'lock present but no port';
+        const lockContent = readDiagnosticFile(join(lockDir, 'server.lock'));
+        if (lockContent !== undefined) {
+          stageContent(join(stagingDir, 'state', 'server.lock'), lockContent);
+          const lock = JSON.parse(lockContent.toString('utf8')) as {
+            pid?: unknown;
+            port?: number;
+            brainId?: string;
+          };
+          if (
+            isValidLockPid(lock.pid) &&
+            !verdictHoldsLock(
+              assessLockHolder(toProcessLockMetadata({ ...lock, pid: lock.pid })).verdict,
+            )
+          ) {
+            serverStatusReason = 'the server lock holder has exited';
+          } else if (typeof lock.port === 'number') {
+            lockPort = lock.port;
+            brainId = lock.brainId;
+          } else {
+            serverStatusReason = 'lock present but no port';
+          }
         }
       } catch {
         serverStatusReason = 'lock present but unparseable';
@@ -651,27 +669,23 @@ export async function collectBundle(opts: CollectBundleOpts): Promise<CollectedB
       join('state', LOSS_PREVIOUS),
     );
 
+    const legacyLocal = diagnosticDirectory(brainDir, OPENKNOWLEDGE_DIR, 'local');
     stageDiagnosticFile(
       {
         current: brainSpawnErrorLogPath(brainDir),
         earlier: earlierProjectLogsPath(brainDir, SPAWN_ERROR_LOG),
-        legacy: join(brainDir, OPENKNOWLEDGE_DIR, 'local', SPAWN_ERROR_LOG),
+        legacy: legacyLocal && join(legacyLocal, SPAWN_ERROR_LOG),
       },
       stagingDir,
       'state/last-spawn-error.log',
     );
 
-    stageFileIfPresent(join(lockDir, SERVER_EXIT_LOG), join(stagingDir, 'state', SERVER_EXIT_LOG));
-
-    stageFileIfPresent(
-      join(lockDir, SERVER_CRASH_LOG),
-      join(stagingDir, 'state', SERVER_CRASH_LOG),
-    );
-
-    stageFileIfPresent(
-      join(lockDir, ACP_LAUNCH_FAILURE_LOG),
-      join(stagingDir, 'state', ACP_LAUNCH_FAILURE_LOG),
-    );
+    const exitLogDir = diagnosticDirectory(brainStateRoot(brainDir), OPENKNOWLEDGE_DIR, 'local');
+    if (exitLogDir !== undefined) {
+      for (const name of [SERVER_EXIT_LOG, SERVER_CRASH_LOG, ACP_LAUNCH_FAILURE_LOG]) {
+        stageFileIfPresent(join(exitLogDir, name), join(stagingDir, 'state', name));
+      }
+    }
 
     const runtime = readRuntime();
     const desktop = readDesktopEnv();

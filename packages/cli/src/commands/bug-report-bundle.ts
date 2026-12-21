@@ -1,13 +1,6 @@
 import { execSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import {
-  createWriteStream,
-  existsSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  statSync,
-} from 'node:fs';
+import { createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { freemem, type as osType, platform, release, totalmem, uptime } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import {
@@ -37,6 +30,12 @@ import { errnoCodeOrUnknown } from '@inkeep/openknowledge-core/util/cause-code';
 import { withHiddenWindowsConsole } from '@inkeep/openknowledge-server/cli-support';
 import type { ZipFile } from 'yazl';
 import type { DesktopMetadata } from '../diagnose/bundle.ts';
+import {
+  diagnosticDirectory,
+  diagnosticEntry,
+  isDiagnosticFile,
+  readDiagnosticFile,
+} from '../diagnose/diagnostic-file.ts';
 import {
   type DiagnosticReportCollection,
   prepareDiagnosticReportText,
@@ -221,22 +220,15 @@ export function collectShipItLogFiles(
         return /^\d+$/.test(suffix) ? { entry, suffix: Number(suffix) } : null;
       })
       .filter((match) => match !== null)
-      .map((match) => {
+      .flatMap((match) => {
         const path = join(shipItDir, match.entry);
-        return { path, suffix: match.suffix, mtimeMs: readMtimeMs(path) };
+        const stat = diagnosticEntry(path);
+        return stat?.isFile() ? [{ path, suffix: match.suffix, mtimeMs: stat.mtimeMs }] : [];
       })
       .sort((a, b) => b.mtimeMs - a.mtimeMs || b.suffix - a.suffix)
       .slice(0, SHIPIT_LOG_FILES_PER_STREAM)
       .map((match) => match.path),
   );
-}
-
-function readMtimeMs(path: string): number {
-  try {
-    return statSync(path).mtimeMs;
-  } catch {
-    return 0;
-  }
 }
 
 export function collectBugReportLedgerFiles(
@@ -255,6 +247,7 @@ export function collectBugReportLedgerFiles(
   }
   const byReport = new Map<string, string[]>();
   for (const name of names.filter((name) => name.endsWith('.yaml')).sort()) {
+    if (!isDiagnosticFile(join(bugReportsDir, name))) continue;
     const base = name.endsWith(REPORT_SENT_MARKER_SUFFIX)
       ? name.slice(0, -REPORT_SENT_MARKER_SUFFIX.length)
       : name.slice(0, -'.yaml'.length);
@@ -273,7 +266,8 @@ export function collectUserLogs(brainSlug: string | null, logsDir: string): Coll
 
   const files = readdirSync(logsDir)
     .filter((f) => f.endsWith('.log') || /\.log\.\d+$/.test(f))
-    .map((f) => join(logsDir, f));
+    .map((f) => join(logsDir, f))
+    .filter(isDiagnosticFile);
 
   if (!brainSlug) return { files, matchingFiles: [] };
 
@@ -281,8 +275,7 @@ export function collectUserLogs(brainSlug: string | null, logsDir: string): Coll
   const unreadable: string[] = [];
   const matching = taggable.filter((f) => {
     try {
-      const text = readFileSync(f, 'utf8');
-      return text.includes(`"brain":"${brainSlug}"`);
+      return readDiagnosticFile(f)?.includes(`"brain":"${brainSlug}"`);
     } catch {
       unreadable.push(f);
       return false;
@@ -308,11 +301,11 @@ export function getLogSelection(
 }
 
 function collectLockDir(cwd: string): { files: string[] } {
-  const lockDir = join(brainStateRoot(cwd), OPENKNOWLEDGE_DIR, 'local');
-  if (!existsSync(lockDir)) return { files: [] };
+  const lockDir = diagnosticDirectory(brainStateRoot(cwd), OPENKNOWLEDGE_DIR, 'local');
+  if (lockDir === undefined) return { files: [] };
 
   const candidates = ['server.lock', SERVER_CRASH_LOG, ACP_LAUNCH_FAILURE_LOG];
-  const found = candidates.map((f) => join(lockDir, f)).filter((f) => existsSync(f));
+  const found = candidates.map((f) => join(lockDir, f)).filter(isDiagnosticFile);
 
   return { files: found };
 }
@@ -328,7 +321,7 @@ const NO_BRAIN_DIAGNOSTICS: BrainDiagnostics = { files: [], earlierFiles: [], le
 function collectBrainDiagnostics(
   brainDir: string,
   filenames: readonly string[],
-  legacyDir: string,
+  legacyDir: string | undefined,
 ): BrainDiagnostics {
   const currentDir = okBrainLogsDir(brainDir);
   const earlierDir = okEarlierProjectLogsDir(brainDir);
@@ -338,12 +331,13 @@ function collectBrainDiagnostics(
   for (const filename of filenames) {
     const current = join(currentDir, filename);
     const earlier = join(earlierDir, filename);
-    const legacy = join(legacyDir, filename);
-    const hasCurrent = existsSync(current);
-    const hasEarlier = existsSync(earlier);
+    const hasCurrent = isDiagnosticFile(current);
+    const hasEarlier = isDiagnosticFile(earlier);
     if (hasCurrent) files.push(current);
     if (hasEarlier) (hasCurrent ? earlierFiles : files).push(earlier);
-    if (existsSync(legacy)) (hasCurrent || hasEarlier ? legacyFiles : files).push(legacy);
+    if (legacyDir === undefined) continue;
+    const legacy = join(legacyDir, filename);
+    if (isDiagnosticFile(legacy)) (hasCurrent || hasEarlier ? legacyFiles : files).push(legacy);
   }
   return { files, earlierFiles, legacyFiles };
 }
@@ -418,7 +412,11 @@ function addContentFiles(args: {
 }): void {
   for (const file of args.files) {
     try {
-      const raw = readFileSync(file, 'utf8');
+      const raw = readDiagnosticFile(file)?.toString('utf8');
+      if (raw === undefined) {
+        args.logger?.warn({ file, prefix: args.prefix }, 'bug-report: skipped unreadable file');
+        continue;
+      }
       addTextEntry({
         zipfile: args.zipfile,
         name: `${args.prefix}/${basename(file)}`,
@@ -663,7 +661,7 @@ export async function collectStandardBundle(
     ? collectBrainDiagnostics(
         opts.brainDir,
         [BRAIN_DIAGNOSTIC_FILES.logsCurrent, BRAIN_DIAGNOSTIC_FILES.logsPrevious],
-        join(opts.brainDir, OPENKNOWLEDGE_DIR, 'local', 'logs'),
+        diagnosticDirectory(opts.brainDir, OPENKNOWLEDGE_DIR, 'local', 'logs'),
       )
     : NO_BRAIN_DIAGNOSTICS;
   const {
@@ -674,7 +672,7 @@ export async function collectStandardBundle(
     ? collectBrainDiagnostics(
         opts.brainDir,
         [SPAWN_ERROR_LOG],
-        join(opts.brainDir, OPENKNOWLEDGE_DIR, 'local'),
+        diagnosticDirectory(opts.brainDir, OPENKNOWLEDGE_DIR, 'local'),
       )
     : NO_BRAIN_DIAGNOSTICS;
   const shipItFiles = opts.shipItLogFiles ?? [];
@@ -801,7 +799,14 @@ export async function collectStandardBundle(
 
   for (const extra of opts.extraFiles ?? []) {
     try {
-      const raw = readFileSync(extra.sourcePath);
+      const raw = readDiagnosticFile(extra.sourcePath);
+      if (raw === undefined) {
+        logger?.warn(
+          { sourcePath: extra.sourcePath },
+          'extra file unreadable; omitted from bundle',
+        );
+        continue;
+      }
       const name = `extra/${extra.zipName ?? basename(extra.sourcePath)}`;
       zipfile.addBuffer(raw, name);
       bundleFiles.push(name);

@@ -1,11 +1,14 @@
 import { createHash, randomUUID } from 'node:crypto';
 import {
+  chmodSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
   statSync,
   symlinkSync,
@@ -15,6 +18,7 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve, sep } from 'node:path';
+import { EPHEMERAL_BRAIN_DIR_PREFIX } from '@inkeep/openknowledge-core/brain-discovery';
 import { openKnowledgeUserHomeDir } from '@inkeep/openknowledge-core/server';
 import { DEFAULT_DIAGNOSTICS_RECORD } from '@inkeep/openknowledge-core/settings';
 import {
@@ -120,6 +124,80 @@ const relocatedDiagnostics = [
 ] as const;
 
 describe('collectBundle — relocated brain diagnostics', () => {
+  test('stages regular diagnostics and ignores linked logs and locks for server status', async () => {
+    const contentDir = makeTmpDir(EPHEMERAL_BRAIN_DIR_PREFIX);
+    const local = join(contentDir, '.openknowledge', 'local');
+    expect(resolveLockDir(contentDir)).toBe(local);
+    const log = 'logs/server-current.jsonl';
+    const lock = '{"port":4711}';
+    writeAt(local, log, 'regular log');
+    writeAt(local, 'server.lock', lock);
+    const deps = makeDeterministicDeps();
+    const regular = await collectBundle({ contentDir, deps });
+    onTestFinished(regular.cleanup);
+    expect(readFileSync(join(regular.stagingDir, log), 'utf8')).toBe('regular log');
+    expect(readFileSync(join(regular.stagingDir, 'state/server.lock'), 'utf8')).toBe(lock);
+    expect(readFileSync(join(regular.stagingDir, 'state/server-status.txt'), 'utf8')).toContain(
+      '4711',
+    );
+
+    const outside = makeTmpDir();
+    for (const name of [log, 'server.lock']) {
+      const source = join(local, name);
+      const target = join(outside, basename(name));
+      renameSync(source, target);
+      symlinkSync(target, source, 'file');
+    }
+    const linked = await collectBundle({ contentDir, deps });
+    onTestFinished(linked.cleanup);
+    expect
+      .soft(readFileSync(join(linked.stagingDir, 'state/server-status.txt'), 'utf8'))
+      .toContain('no server.lock');
+    for (const entry of [log, 'state/server.lock']) {
+      expect
+        .soft(lstatSync(join(linked.stagingDir, entry), { throwIfNoEntry: false }), entry)
+        .toBeUndefined();
+    }
+  });
+
+  test('keeps the regular log in the primary slot when newer locations are links', async () => {
+    const home = makeTmpDir();
+    vi.stubEnv('HOME', home);
+    vi.stubEnv('USERPROFILE', home);
+    const contentDir = makeTmpDir();
+    const current = expectedBrainLogsDir(contentDir);
+    const earlier = join(dirname(dirname(current)), 'projects', basename(current));
+    const outside = join(makeTmpDir(), 'outside.txt');
+    writeFileSync(outside, 'other log');
+    for (const dir of [current, earlier]) {
+      mkdirSync(dir, { recursive: true });
+      symlinkSync(outside, join(dir, 'server-current.jsonl'), 'file');
+    }
+    writeAt(contentDir, '.openknowledge/local/logs/server-current.jsonl', 'regular log');
+    const collected = await collectBundle({ contentDir, deps: makeDeterministicDeps() });
+    onTestFinished(collected.cleanup);
+    expect(readFileSync(join(collected.stagingDir, 'logs/server-current.jsonl'), 'utf8')).toBe(
+      'regular log',
+    );
+    expect(collected.manifest.files.map((file) => file.path)).not.toContain(
+      'legacy/logs/server-current.jsonl',
+    );
+  });
+
+  test('omits logs and locks inside a linked diagnostic directory', async () => {
+    const contentDir = makeTmpDir(EPHEMERAL_BRAIN_DIR_PREFIX);
+    const outside = makeTmpDir();
+    writeAt(outside, 'local/logs/server-current.jsonl', 'other log');
+    writeAt(outside, 'local/server.lock', '{"port":4711}');
+    symlinkSync(outside, join(contentDir, '.openknowledge'), 'junction');
+    const collected = await collectBundle({ contentDir, deps: makeDeterministicDeps() });
+    onTestFinished(collected.cleanup);
+    const entries = collected.manifest.files.map((file) => file.path);
+    expect(entries).toContain('state/server-status.txt');
+    expect(entries).not.toContain('logs/server-current.jsonl');
+    expect(entries).not.toContain('state/server.lock');
+  });
+
   test('does not present legacy evidence as current when the current path cannot be copied', async () => {
     const home = makeTmpDir();
     vi.stubEnv('HOME', home);
@@ -754,6 +832,26 @@ describe('collectBundle — server status', () => {
     collected.cleanup();
   });
 
+  test.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+    'a lock that exists but cannot be read is reported as present, not missing',
+    async () => {
+      const contentDir = makeTmpDir();
+      const lockPath = join(resolveLockDir(contentDir), 'server.lock');
+      writeAt(resolveLockDir(contentDir), 'server.lock', JSON.stringify({ port: 4711 }));
+      chmodSync(lockPath, 0o000);
+      try {
+        expect(() => readFileSync(lockPath)).toThrow(expect.objectContaining({ code: 'EACCES' }));
+        const collected = await collectBundle({ contentDir, deps: makeDeterministicDeps() });
+        onTestFinished(collected.cleanup);
+        expect(
+          readFileSync(join(collected.stagingDir, 'state', 'server-status.txt'), 'utf-8'),
+        ).toBe('not-running (lock present but unparseable)\n');
+      } finally {
+        chmodSync(lockPath, 0o600);
+      }
+    },
+  );
+
   test('lock present + agent-effects 2xx → agent-effects.json staged', async () => {
     const contentDir = makeTmpDir();
     writeAt(
@@ -994,6 +1092,26 @@ describe('collectBundle — state files', () => {
       readFileSync(join(collected.stagingDir, 'state', 'last-server-crash.json'), 'utf-8'),
     ).toBe(body);
     collected.cleanup();
+  });
+
+  test('last-server-crash.json written while the bundle is collected is staged', async () => {
+    const contentDir = makeTmpDir();
+    const lockDir = resolveLockDir(contentDir);
+    expect(existsSync(lockDir)).toBe(false);
+    const body = '{"origin":"uncaughtException"}\n';
+    const collected = await collectBundle({
+      contentDir,
+      deps: makeDeterministicDeps({
+        readShadowHead: () => {
+          writeAt(lockDir, 'last-server-crash.json', body);
+          return null;
+        },
+      }),
+    });
+    onTestFinished(collected.cleanup);
+    expect(
+      readFileSync(join(collected.stagingDir, 'state', 'last-server-crash.json'), 'utf-8'),
+    ).toBe(body);
   });
 
   test('last-server-crash.json is omitted when the server never crashed', async () => {
