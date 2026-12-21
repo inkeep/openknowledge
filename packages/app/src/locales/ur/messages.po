@@ -3484,9 +3484,6 @@ msgstr "OpenKnowledge کے اندر کی گفتگو میں اس دماغ کی م
 msgid "Check again"
 msgstr "دوبارہ جانچیں"
 
-msgid "Check again after the page is smaller"
-msgstr "صفحہ چھوٹا ہونے کے بعد دوبارہ جانچیں"
-
 msgid "Check again looks now: if the folder is back, syncing resumes, and if a different folder is there you're asked before it's used. If the folder moved on the same drive, choose Locate folder and pick it, or pick an empty folder to download this brain into."
 msgstr "دوبارہ جانچیں ابھی دیکھتا ہے: اگر فولڈر واپس آ گیا ہے تو مطابقت پذیری دوبارہ شروع ہو جاتی ہے، اور اگر وہاں کوئی دوسرا فولڈر ہے تو اسے استعمال کرنے سے پہلے آپ سے پوچھا جاتا ہے۔ اگر فولڈر اسی ڈرائیو پر منتقل ہو گیا ہے تو فولڈر تلاش کریں منتخب کریں اور اسے چنیں، یا اس دماغ کو ڈاؤن لوڈ کرنے کے لیے کوئی خالی فولڈر چنیں۔"
 
@@ -11157,6 +11154,9 @@ msgstr "صفحہ شائع ہو گیا"
 msgid "Page thumbnails"
 msgstr "صفحات کے تھمب نیلز"
 
+msgid "Page too large to sync"
+msgstr "صفحہ مطابقت پذیر کرنے کے لیے بہت بڑا ہے"
+
 msgid "Page unpublished"
 msgstr "صفحے کی اشاعت منسوخ ہو گئی"
 
@@ -15820,14 +15820,11 @@ msgstr "اس چیٹ کی ہسٹری پوری طرح محفوظ نہیں ہوئی
 msgid "This cloud document is outside this folder. Its links are updated because a file they point to was renamed."
 msgstr "کلاؤڈ کی یہ دستاویز اس فولڈر سے باہر ہے۔ اس کے لنکس اپ ڈیٹ ہوتے ہیں کیونکہ جس فائل کی طرف وہ اشارہ کرتے ہیں اس کا نام بدل گیا۔"
 
-msgid "This cloud document is too large to sync. Ask an agent to move some content to another document without losing it, or preserve the current content before restoring a smaller version."
-msgstr "یہ کلاؤڈ دستاویز مطابقت پذیر کرنے کے لیے بہت بڑی ہے۔ کسی ایجنٹ سے کچھ مواد ضائع کیے بغیر اسے دوسری دستاویز میں منتقل کرنے کو کہیں، یا چھوٹا ورژن بحال کرنے سے پہلے موجودہ مواد محفوظ کر لیں۔"
-
 msgid "This cloud file would go in .git, a credentials path or a folder OpenKnowledge never syncs, so it isn't written to this computer"
 msgstr "یہ کلاؤڈ فائل .git، اسناد کے پاتھ یا ایسے فولڈر میں جائے گی جسے OpenKnowledge کبھی مطابقت پذیر نہیں کرتا، اس لیے اسے اس کمپیوٹر پر نہیں لکھا جاتا"
 
-msgid "This cloud page exceeds the {limit} open limit. Ask an agent to split it into linked pages without losing content, or preserve the current content before restoring a smaller version."
-msgstr "یہ کلاؤڈ صفحہ کھولنے کی {limit} حد سے بڑا ہے۔ کسی ایجنٹ سے مواد ضائع کیے بغیر اسے باہم منسلک صفحات میں تقسیم کرنے کو کہیں، یا چھوٹا ورژن بحال کرنے سے پہلے موجودہ مواد محفوظ کر لیں۔"
+msgid "This cloud page exceeds a size limit for content or edit history. Ask an agent to copy the content to one or more new pages. Add any unsynced edits, then check the content and links."
+msgstr "اس کلاؤڈ صفحے کے مواد یا ترامیم کی سرگزشت کا حجم مقررہ حد سے بڑھ گیا ہے۔ کسی ایجنٹ سے مواد کو ایک یا زیادہ نئے صفحات پر کاپی کرنے کو کہیں۔ جو ترامیم مطابقت پذیر نہیں ہوئیں انہیں شامل کریں، پھر مواد اور لنکس کی جانچ کریں۔"
 
 msgid "This command contains hidden characters that can make it look different from what runs. They are shown here as ⟨U+…⟩."
 msgstr "اس کمانڈ میں پوشیدہ حروف ہیں جن کی وجہ سے یہ اصل میں چلنے والی چیز سے مختلف دکھائی دے سکتی ہے۔ انہیں یہاں ⟨U+…⟩ کی صورت میں دکھایا گیا ہے۔"
@@ -15897,6 +15894,9 @@ msgstr "یہ دستاویز دستاویز کی حد سے بڑی ہے، اس ل�
 
 msgid "This document isn't saved on this device yet. It opens automatically when you reconnect."
 msgstr "یہ دستاویز ابھی اس ڈیوائس پر محفوظ نہیں ہوئی۔ دوبارہ کنکشن ہونے پر یہ خود بخود کھل جائے گی۔"
+
+msgid "This document or its edit history is too large to sync. Copy the content and any unsynced edits to one or more new documents, then check the content and links."
+msgstr "اس دستاویز یا اس کی ترامیم کی سرگزشت کا حجم مطابقت پذیری کے لیے بہت زیادہ ہے۔ مواد اور وہ ترامیم جو مطابقت پذیر نہیں ہوئیں ایک یا زیادہ نئی دستاویزات میں کاپی کریں، پھر مواد اور لنکس کی جانچ کریں۔"
 
 msgid "This document was deleted"
 msgstr "یہ دستاویز حذف کر دی گئی تھی"
@@ -16230,9 +16230,6 @@ msgstr "یہ لنک براؤزر میں نہیں کھلے گا۔"
 
 msgid "This list can be incomplete, because a brain has more entries than one answer holds."
 msgstr "یہ فہرست نامکمل ہو سکتی ہے، کیونکہ کسی برین میں ایک جواب کی گنجائش سے زیادہ اندراجات ہیں۔"
-
-msgid "This local change would exceed the {limit} cloud editing limit. Your local file is kept. Reduce or split its text to sync it."
-msgstr "یہ مقامی تبدیلی {limit} کی کلاؤڈ ترمیم کی حد سے تجاوز کرے گی۔ آپ کی مقامی فائل محفوظ ہے۔ مطابقت پذیر کرنے کے لیے اس کا متن کم یا تقسیم کریں۔"
 
 msgid "This location is inside {0}, the brain this window shows. Choose a location outside it."
 msgstr "یہ مقام {0} کے اندر ہے، وہ دماغ جو یہ ونڈو دکھا رہی ہے۔ اس سے باہر کوئی مقام منتخب کریں۔"

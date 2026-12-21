@@ -3484,9 +3484,6 @@ msgstr "Chats inside OpenKnowledge already have this brain's skills."
 msgid "Check again"
 msgstr "Check again"
 
-msgid "Check again after the page is smaller"
-msgstr "Check again after the page is smaller"
-
 msgid "Check again looks now: if the folder is back, syncing resumes, and if a different folder is there you're asked before it's used. If the folder moved on the same drive, choose Locate folder and pick it, or pick an empty folder to download this brain into."
 msgstr "Check again looks now: if the folder is back, syncing resumes, and if a different folder is there you're asked before it's used. If the folder moved on the same drive, choose Locate folder and pick it, or pick an empty folder to download this brain into."
 
@@ -11157,6 +11154,9 @@ msgstr "Page published"
 msgid "Page thumbnails"
 msgstr "Page thumbnails"
 
+msgid "Page too large to sync"
+msgstr "Page too large to sync"
+
 msgid "Page unpublished"
 msgstr "Page unpublished"
 
@@ -15820,14 +15820,11 @@ msgstr "This chat's history wasn't fully saved, so your message may already have
 msgid "This cloud document is outside this folder. Its links are updated because a file they point to was renamed."
 msgstr "This cloud document is outside this folder. Its links are updated because a file they point to was renamed."
 
-msgid "This cloud document is too large to sync. Ask an agent to move some content to another document without losing it, or preserve the current content before restoring a smaller version."
-msgstr "This cloud document is too large to sync. Ask an agent to move some content to another document without losing it, or preserve the current content before restoring a smaller version."
-
 msgid "This cloud file would go in .git, a credentials path or a folder OpenKnowledge never syncs, so it isn't written to this computer"
 msgstr "This cloud file would go in .git, a credentials path or a folder OpenKnowledge never syncs, so it isn't written to this computer"
 
-msgid "This cloud page exceeds the {limit} open limit. Ask an agent to split it into linked pages without losing content, or preserve the current content before restoring a smaller version."
-msgstr "This cloud page exceeds the {limit} open limit. Ask an agent to split it into linked pages without losing content, or preserve the current content before restoring a smaller version."
+msgid "This cloud page exceeds a size limit for content or edit history. Ask an agent to copy the content to one or more new pages. Add any unsynced edits, then check the content and links."
+msgstr "This cloud page exceeds a size limit for content or edit history. Ask an agent to copy the content to one or more new pages. Add any unsynced edits, then check the content and links."
 
 msgid "This command contains hidden characters that can make it look different from what runs. They are shown here as ⟨U+…⟩."
 msgstr "This command contains hidden characters that can make it look different from what runs. They are shown here as ⟨U+…⟩."
@@ -15897,6 +15894,9 @@ msgstr "This document is larger than the document limit, so your change wasn't u
 
 msgid "This document isn't saved on this device yet. It opens automatically when you reconnect."
 msgstr "This document isn't saved on this device yet. It opens automatically when you reconnect."
+
+msgid "This document or its edit history is too large to sync. Copy the content and any unsynced edits to one or more new documents, then check the content and links."
+msgstr "This document or its edit history is too large to sync. Copy the content and any unsynced edits to one or more new documents, then check the content and links."
 
 msgid "This document was deleted"
 msgstr "This document was deleted"
@@ -16230,9 +16230,6 @@ msgstr "This link won't open in the browser."
 
 msgid "This list can be incomplete, because a brain has more entries than one answer holds."
 msgstr "This list can be incomplete, because a brain has more entries than one answer holds."
-
-msgid "This local change would exceed the {limit} cloud editing limit. Your local file is kept. Reduce or split its text to sync it."
-msgstr "This local change would exceed the {limit} cloud editing limit. Your local file is kept. Reduce or split its text to sync it."
 
 msgid "This location is inside {0}, the brain this window shows. Choose a location outside it."
 msgstr "This location is inside {0}, the brain this window shows. Choose a location outside it."

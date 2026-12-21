@@ -3484,9 +3484,6 @@ msgstr "Obrolan di OpenKnowledge sudah memiliki keterampilan otak ini."
 msgid "Check again"
 msgstr "Periksa lagi"
 
-msgid "Check again after the page is smaller"
-msgstr "Periksa lagi setelah halaman diperkecil"
-
 msgid "Check again looks now: if the folder is back, syncing resumes, and if a different folder is there you're asked before it's used. If the folder moved on the same drive, choose Locate folder and pick it, or pick an empty folder to download this brain into."
 msgstr "Periksa lagi memeriksa sekarang: jika folder sudah kembali, sinkronisasi dilanjutkan, dan jika ada folder lain di sana, Anda ditanya sebelum folder itu digunakan. Jika folder dipindahkan di drive yang sama, pilih Temukan folder lalu pilih folder itu, atau pilih folder kosong untuk mengunduh otak ini ke dalamnya."
 
@@ -11157,6 +11154,9 @@ msgstr "Halaman diterbitkan"
 msgid "Page thumbnails"
 msgstr "Gambar mini halaman"
 
+msgid "Page too large to sync"
+msgstr "Halaman terlalu besar untuk disinkronkan"
+
 msgid "Page unpublished"
 msgstr "Halaman tidak lagi diterbitkan"
 
@@ -15820,14 +15820,11 @@ msgstr "Riwayat obrolan ini tidak tersimpan sepenuhnya, jadi pesanmu mungkin sud
 msgid "This cloud document is outside this folder. Its links are updated because a file they point to was renamed."
 msgstr "Dokumen cloud ini berada di luar folder ini. Tautannya diperbarui karena file yang ditujunya diganti namanya."
 
-msgid "This cloud document is too large to sync. Ask an agent to move some content to another document without losing it, or preserve the current content before restoring a smaller version."
-msgstr "Dokumen cloud ini terlalu besar untuk disinkronkan. Minta agen memindahkan sebagian konten ke dokumen lain tanpa kehilangannya, atau simpan konten saat ini sebelum memulihkan versi yang lebih kecil."
-
 msgid "This cloud file would go in .git, a credentials path or a folder OpenKnowledge never syncs, so it isn't written to this computer"
 msgstr "File cloud ini akan masuk ke .git, jalur kredensial, atau folder yang tidak pernah disinkronkan OpenKnowledge, jadi tidak ditulis ke komputer ini"
 
-msgid "This cloud page exceeds the {limit} open limit. Ask an agent to split it into linked pages without losing content, or preserve the current content before restoring a smaller version."
-msgstr "Halaman cloud ini melebihi batas pembukaan {limit}. Minta agen membaginya menjadi halaman yang saling tertaut tanpa kehilangan konten, atau simpan konten saat ini sebelum memulihkan versi yang lebih kecil."
+msgid "This cloud page exceeds a size limit for content or edit history. Ask an agent to copy the content to one or more new pages. Add any unsynced edits, then check the content and links."
+msgstr "Konten atau riwayat pengeditan halaman di cloud ini melebihi batas ukuran. Minta agen menyalin konten ke satu atau beberapa halaman baru. Tambahkan perubahan yang belum disinkronkan, lalu periksa konten dan tautannya."
 
 msgid "This command contains hidden characters that can make it look different from what runs. They are shown here as ⟨U+…⟩."
 msgstr "Perintah ini berisi karakter tersembunyi yang dapat membuatnya terlihat berbeda dari yang dijalankan. Karakter tersebut ditampilkan di sini sebagai ⟨U+…⟩."
@@ -15897,6 +15894,9 @@ msgstr "Dokumen ini lebih besar dari batas dokumen, jadi perubahan Anda tidak di
 
 msgid "This document isn't saved on this device yet. It opens automatically when you reconnect."
 msgstr "Dokumen ini belum tersimpan di perangkat ini. Dokumen akan terbuka otomatis saat Anda terhubung kembali."
+
+msgid "This document or its edit history is too large to sync. Copy the content and any unsynced edits to one or more new documents, then check the content and links."
+msgstr "Dokumen ini atau riwayat pengeditannya terlalu besar untuk disinkronkan. Salin konten dan perubahan yang belum disinkronkan ke satu atau beberapa dokumen baru, lalu periksa konten dan tautannya."
 
 msgid "This document was deleted"
 msgstr "Dokumen ini telah dihapus"
@@ -16230,9 +16230,6 @@ msgstr "Tautan ini tidak akan terbuka di browser."
 
 msgid "This list can be incomplete, because a brain has more entries than one answer holds."
 msgstr "Daftar ini bisa tidak lengkap, karena sebuah brain memiliki lebih banyak entri daripada yang dimuat satu jawaban."
-
-msgid "This local change would exceed the {limit} cloud editing limit. Your local file is kept. Reduce or split its text to sync it."
-msgstr "Perubahan lokal ini akan melampaui batas pengeditan cloud sebesar {limit}. Berkas lokal Anda tetap disimpan. Kurangi atau bagi teksnya agar dapat disinkronkan."
 
 msgid "This location is inside {0}, the brain this window shows. Choose a location outside it."
 msgstr "Lokasi ini ada di dalam {0}, otak yang ditampilkan jendela ini. Pilih lokasi di luarnya."

@@ -8,8 +8,10 @@ const INSERTED_STRUCT_ALLOWANCE_BYTES = 16;
 const DELETED_ITEM_ALLOWANCE_BYTES = 32;
 const INSERT_ALLOWANCE_BYTES = 1024;
 
-export function appliedUpdateStateGrowthBound(update: Uint8Array): number {
-  const { structs, ds } = Y.decodeUpdate(update);
+export function appliedUpdateStateGrowthBound(
+  update: Uint8Array,
+  { structs, ds }: ReturnType<typeof Y.decodeUpdate> = Y.decodeUpdate(update),
+): number {
   let deleteRanges = 0;
   for (const ranges of ds.clients.values()) deleteRanges += ranges.length;
   return (

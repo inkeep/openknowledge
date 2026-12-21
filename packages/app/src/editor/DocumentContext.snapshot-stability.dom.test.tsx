@@ -399,20 +399,18 @@ test('a late page-size denial reaches the mounted document through the pool snap
       }),
     );
     await waitFor(() =>
-      expect(screen.getByRole('heading', { name: 'File too large to open' })).toBeTruthy(),
+      expect(screen.getByRole('heading', { name: 'Page too large to sync' })).toBeTruthy(),
     );
     expect(screen.getByRole('alert').textContent).toContain(
-      'split it into linked pages without losing content',
+      'Add any unsynced edits, then check the content and links',
     );
-    expect(
-      screen.getByRole('button', { name: 'Check again after the page is smaller' }),
-    ).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Check again' })).toBeTruthy();
     expect(pool.peek('late-page-size')?.provider).toBe(provider);
     expect(provider.document).toBe(doc);
     expect(doc.getText('source').toString()).toBe('Saved copy plus an unsent edit');
     expect(provider.unsyncedChanges).toBe(unsynced);
     await act(async () => provider.emit('synced', { state: false }));
-    expect(screen.getByRole('heading', { name: 'File too large to open' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Page too large to sync' })).toBeTruthy();
     await act(async () => {
       provider.synced = true;
     });
@@ -421,7 +419,7 @@ test('a late page-size denial reaches the mounted document through the pool snap
         'Saved copy plus an unsent edit',
       ),
     );
-    expect(screen.queryByRole('heading', { name: 'File too large to open' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Page too large to sync' })).toBeNull();
     expect(pool.peek('late-page-size')?.provider).toBe(provider);
     expect(provider.document).toBe(doc);
   } finally {

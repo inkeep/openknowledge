@@ -1007,9 +1007,9 @@ export async function createBrainRuntime(options: BrainRuntimeOptions) {
       return size === undefined ? undefined : loadingHeapBytes(size.storedBytes);
     };
     const residentHeapOf = createResidentHeapMeter();
-    const loadedHeapEstimate = (name: string) => {
+    const loadedHeapEstimate = (name: string, meterOptions?: { refresh: boolean }) => {
       const document = hocuspocus.documents.get(name);
-      return document === undefined ? undefined : residentHeapOf(document);
+      return document === undefined ? undefined : residentHeapOf(document, meterOptions);
     };
     function* residentContentDocuments(): IterableIterator<Document> {
       for (const document of hocuspocus.documents.values()) {
@@ -1027,7 +1027,7 @@ export async function createBrainRuntime(options: BrainRuntimeOptions) {
         : {
             bytes: options.maxResidentHeapBytes,
             unloadedBytes: UNLOADED_RESIDENT_HEAP_BYTES,
-            sizeOf: (name) => loadedHeapEstimate(name)?.heapBytes,
+            sizeOf: (name, meterOptions) => loadedHeapEstimate(name, meterOptions)?.heapBytes,
             loadingSizeOf: (name) => loadAttempts.get(name)?.loadingBytes,
             grownSizeOf: (name, sourceBytes) => {
               const current = loadedHeapEstimate(name);

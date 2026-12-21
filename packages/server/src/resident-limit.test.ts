@@ -47,6 +47,42 @@ test('a resident document is counted at its loaded size, not the unloaded estima
   expect(slots({ small: 5 }, 100).wouldExceed('next')).toBe(false);
 });
 
+test('reservations refresh only enough resident pages to fit the byte budget', () => {
+  const refreshed: string[] = [];
+  const budgeted = new ResidentSlots(3, () => ['first', 'second'], {
+    bytes: 100,
+    unloadedBytes: 10,
+    sizeOf(name, options) {
+      if (name === 'incoming') return undefined;
+      if (!options?.refresh) return 40;
+      refreshed.push(name);
+      return 20;
+    },
+    loadingSizeOf: () => undefined,
+    grownSizeOf: () => undefined,
+  });
+  expect(budgeted.wouldExceed('incoming', 20)).toBe(false);
+  expect(refreshed).toEqual([]);
+  const release = budgeted.reserve('incoming', 40);
+  expect(release).toBeDefined();
+  expect(refreshed).toEqual(['first']);
+  expect(budgeted.reserve('another')).toBeUndefined();
+  expect(refreshed).toEqual(['first']);
+  release?.();
+});
+
+test('a budget refresh keeps the projected charge of the page being edited', () => {
+  const budgeted = new ResidentSlots(2, () => ['editing', 'other'], {
+    bytes: 100,
+    unloadedBytes: 10,
+    sizeOf: (_name, options) => (options?.refresh ? 20 : 40),
+    loadingSizeOf: () => undefined,
+    grownSizeOf: () => 50,
+  });
+  expect(budgeted.growthFits('editing', 0, 1, 80)).toBe(true);
+  expect(budgeted.growthFits('editing', 0, 1, 81)).toBe(false);
+});
+
 test('one document always fits when nothing else is resident, whatever its size', () => {
   expect(slots({}, 100).wouldExceed('huge')).toBe(false);
   expect(slots({ huge: 500 }, 100).wouldExceed('huge')).toBe(false);

@@ -2259,7 +2259,10 @@ describe('Folder sync settings: held files', () => {
   });
 });
 
-test('a cloud page over the open limit explains sync recovery separately from upload refusal', async () => {
+const sizeRefusal =
+  'This document or its edit history is too large to sync. Copy the content and any unsynced edits to one or more new documents, then check the content and links.';
+
+test('a cloud size refusal explains sync recovery separately from upload refusal', async () => {
   installDesktop(
     folderState({
       phase: 'needs-attention',
@@ -2268,35 +2271,27 @@ test('a cloud page over the open limit explains sync recovery separately from up
   );
   renderFolderSync();
   const copy = (await screen.findByTestId('cloud-folder-stuck-reason')).textContent;
-  expect(copy).toBe(
-    'This cloud document is too large to sync. Ask an agent to move some content to another document without losing it, or preserve the current content before restoring a smaller version.',
-  );
+  expect(copy).toBe(sizeRefusal);
   expect(copy).not.toContain('upload');
   expect(await screen.findByTestId('cloud-folder-stuck-retry')).toBeTruthy();
 });
 
 test.each([
-  [
-    'cloud-edit-too-large',
-    'This local change would exceed the 512 KiB cloud editing limit. Your local file is kept. Reduce or split its text to sync it.',
-  ],
+  ['cloud-edit-too-large', sizeRefusal],
   [
     'cloud-edit-capacity',
     "This brain's editing capacity is full. Your local file is kept. Wait for capacity, then choose Retry.",
   ],
-] as const)(
-  'a live %s refusal names the local file and its recovery action',
-  async (reason, copy) => {
-    installDesktop(
-      folderState({ phase: 'needs-attention', stuck: [stuckDoc({ reason, shape: null })] }),
-    );
-    renderFolderSync();
-    expect((await screen.findByTestId('cloud-folder-stuck-reason')).textContent).toBe(copy);
-    expect(await screen.findByTestId('cloud-folder-stuck-retry')).toBeTruthy();
-    expect(screen.queryByText(/couldn't reconnect this file/)).toBeNull();
-    expect(screen.queryByText(/resident-limit/)).toBeNull();
-  },
-);
+] as const)('a live %s refusal explains how to recover', async (reason, copy) => {
+  installDesktop(
+    folderState({ phase: 'needs-attention', stuck: [stuckDoc({ reason, shape: null })] }),
+  );
+  renderFolderSync();
+  expect((await screen.findByTestId('cloud-folder-stuck-reason')).textContent).toBe(copy);
+  expect(await screen.findByTestId('cloud-folder-stuck-retry')).toBeTruthy();
+  expect(screen.queryByText(/couldn't reconnect this file/)).toBeNull();
+  expect(screen.queryByText(/resident-limit/)).toBeNull();
+});
 
 test('a page the cloud refused for full storage names the condition and offers Retry', async () => {
   installDesktop(

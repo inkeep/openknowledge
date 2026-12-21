@@ -84,6 +84,17 @@ describe('the failure catalogue stays in step with the code', () => {
 });
 
 describe('classifyFailure', () => {
+  test.each(['cloud-open-too-large', 'cloud-edit-too-large'] as const)(
+    '%s explains recovery even when the text is short',
+    (reason) => {
+      const failure = classifyFailure(FAILURE_FIXTURES[reason](), 'batch-op');
+      expect(failure.detail).not.toContain('Your local file is kept');
+      expect(failure.detail).toContain('edit history');
+      expect(failure.detail).toContain('unsynced edits');
+      expect(failure.detail).toContain('check the content and links');
+    },
+  );
+
   test('a page edit over the page line is a user-owned row that carries the line', () => {
     expect(classifyFailure(new PageTooLargeError(524_289, 524_288), 'batch-op')).toMatchObject({
       reason: 'page-too-large',

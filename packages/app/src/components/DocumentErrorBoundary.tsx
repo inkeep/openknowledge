@@ -56,7 +56,6 @@ import {
 } from '@/editor/sync-promise';
 import { brainCapabilities } from '@/lib/brain-capabilities';
 import { useBugReport } from '@/lib/bug-report-capture';
-import { formatLocalizedFileSize } from '@/lib/byte-size';
 import { chunkLoadCopy } from '@/lib/chunk-load-copy';
 import { isChunkLoadError } from '@/lib/chunk-load-error';
 import { isCloudBrain } from '@/lib/cloud-connection-copy';
@@ -156,10 +155,9 @@ export function errorCopy(error: unknown): ErrorCopy {
     };
   }
   if (error instanceof SyncPageSizeError) {
-    const limit = formatLocalizedFileSize(DOCUMENT_OPEN_BYTE_LIMIT);
     return {
-      title: t`File too large to open`,
-      summary: t`This cloud page exceeds the ${limit} open limit. Ask an agent to split it into linked pages without losing content, or preserve the current content before restoring a smaller version.`,
+      title: t`Page too large to sync`,
+      summary: t`This cloud page exceeds a size limit for content or edit history. Ask an agent to copy the content to one or more new pages. Add any unsynced edits, then check the content and links.`,
     };
   }
   if (error instanceof SyncCapacityError) return capacityCopy();
@@ -363,7 +361,7 @@ function DocumentErrorCard({
         ) : (
           <Button ref={retryRef} variant="default" onClick={resetErrorBoundary}>
             {error instanceof SyncPageSizeError ? (
-              <Trans>Check again after the page is smaller</Trans>
+              <Trans>Check again</Trans>
             ) : (
               <Trans>Try again</Trans>
             )}

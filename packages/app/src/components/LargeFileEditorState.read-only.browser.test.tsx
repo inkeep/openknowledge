@@ -371,10 +371,8 @@ describe('a page the server refused to load for editing', () => {
     });
     await refusedForEditing('notes/big.md');
 
-    expect(screen.getByText(/This cloud page exceeds the 512 KiB open limit/)).toBeTruthy();
-    expect(
-      screen.getByRole('button', { name: 'Check again after the page is smaller' }),
-    ).toBeTruthy();
+    expect(screen.getByText(/a size limit for content or edit history/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Check again' })).toBeTruthy();
     expect(screen.queryByTestId('read-only-edit-limit-note')).toBeNull();
     expect(textReads).toEqual([]);
   });

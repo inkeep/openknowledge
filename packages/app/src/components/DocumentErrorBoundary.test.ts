@@ -92,11 +92,11 @@ describe('errorCopy', () => {
     expect(renderedMessageText(copy.summary)).toMatch(/unexpected/i);
   });
 
-  test('a cloud page size refusal explains permanent size recovery', () => {
+  test('a cloud page size refusal covers both content and edit history', () => {
     expect(errorCopy(new SyncPageSizeError('large-page'))).toEqual({
-      title: 'File too large to open',
+      title: 'Page too large to sync',
       summary:
-        'This cloud page exceeds the 512 KiB open limit. Ask an agent to split it into linked pages without losing content, or preserve the current content before restoring a smaller version.',
+        'This cloud page exceeds a size limit for content or edit history. Ask an agent to copy the content to one or more new pages. Add any unsynced edits, then check the content and links.',
     });
   });
 

@@ -1,6 +1,5 @@
 import { decomposedPathSegment } from '@inkeep/openknowledge-core/asset-naming';
 import { reservedAppFolderOf } from '@inkeep/openknowledge-core/constants/cc1';
-import { DOCUMENT_OPEN_BYTE_LIMIT } from '@inkeep/openknowledge-core/constants/document-open';
 import {
   CLOUD_FOLDER_STUCK_NEXT_STEP,
   type CloudAssetRoot,
@@ -38,6 +37,10 @@ function rejectedFileNextStep(): string {
   return t`Automatic retries stopped. Your file is kept. Edit it to try again, or report the problem.`;
 }
 
+function documentTooLargeToSync(): string {
+  return t`This document or its edit history is too large to sync. Copy the content and any unsynced edits to one or more new documents, then check the content and links.`;
+}
+
 function rejectedFileReason(): string {
   return t`Couldn't sync this file`;
 }
@@ -61,18 +64,14 @@ const STUCK_REASON_COPY: Record<
   permission: () =>
     t`OpenKnowledge can't access this file — check the permissions on it and its folder`,
   'too-large': () => t`This file is too large to upload`,
-  'cloud-open-too-large': () =>
-    t`This cloud document is too large to sync. Ask an agent to move some content to another document without losing it, or preserve the current content before restoring a smaller version.`,
+  'cloud-open-too-large': documentTooLargeToSync,
   'cloud-open-failed': () =>
     t`The server couldn't open this page, so it wasn't synced. Choose Retry to try again.`,
   'page-too-large': () =>
     t`This document is larger than the document limit, so your change wasn't uploaded`,
   'page-not-utf8': () =>
     t`This page's file isn't saved as UTF-8 text, so your change wasn't uploaded`,
-  'cloud-edit-too-large': () => {
-    const limit = formatLocalizedFileSize(DOCUMENT_OPEN_BYTE_LIMIT);
-    return t`This local change would exceed the ${limit} cloud editing limit. Your local file is kept. Reduce or split its text to sync it.`;
-  },
+  'cloud-edit-too-large': documentTooLargeToSync,
   'cloud-edit-capacity': () =>
     t`This brain's editing capacity is full. Your local file is kept. Wait for capacity, then choose Retry.`,
   'project-storage-full': () =>

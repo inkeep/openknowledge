@@ -11,18 +11,23 @@ import { AsyncMutex } from './async-mutex.ts';
 import { isReservedForUserTree, isTextOnlyDoc } from './cc1-broadcast.ts';
 import { acquireDocumentMutation } from './document-mutation.ts';
 import { mdManager, schema } from './md-manager.ts';
+import { estimatedStateBytes, UNLOADED_RESIDENT_HEAP_BYTES } from './resident-heap-estimate.ts';
 import {
   ResidentLimitError,
   ResidentPageSizeLimitError,
   type ResidentSlots,
 } from './resident-limit.ts';
 import { getLogger } from './runtime-logger.ts';
+import {
+  appliedUpdateStateGrowthBound,
+  MAX_DOCUMENT_STATE_BYTES,
+} from './storage/document-size.ts';
 import { withSpan } from './telemetry-api.ts';
 import { isYjsUpdateIntegrated } from './yjs-update-integrated.ts';
 
-interface SourceGrowth {
-  readonly before: number;
+interface PageGrowth {
   readonly after: number;
+  readonly stateBytes: number;
 }
 
 const MAX_ESTIMATED_FRAME_BYTES = 1024;
@@ -38,29 +43,40 @@ function editorBodyMarkdown(fragment: Y.XmlFragment): string {
 }
 
 function previewGrowth(
-  textOnly: boolean,
+  documentName: string,
   document: Y.Doc,
   update: Uint8Array,
   current: string,
   currentBytes: number,
   releasesHeldBack: boolean,
-): number {
-  const preview = new Y.Doc();
+  projectedStateBytes: number | undefined,
+): PageGrowth {
+  const preview = new Y.Doc({ gc: false });
   try {
-    Y.applyUpdate(preview, Y.encodeStateAsUpdate(document));
+    const snapshot = Y.encodeStateAsUpdate(document);
+    Y.applyUpdate(preview, snapshot);
+    preview.gc = document.gc;
     let fragmentChanged = false;
     preview.getXmlFragment('default').observeDeep(() => {
       fragmentChanged = true;
     });
     Y.applyUpdate(preview, update);
+    const stateBytes = projectedStateBytes ?? Y.encodeStateAsUpdate(preview).byteLength;
+    if (growsPastPageLine(snapshot.byteLength, stateBytes, MAX_DOCUMENT_STATE_BYTES))
+      throw new ResidentPageSizeLimitError(
+        documentName,
+        stateBytes,
+        true,
+        MAX_DOCUMENT_STATE_BYTES,
+      );
     let growth = documentSourceBytes(preview.getText('source').toString()) - currentBytes;
-    if ((fragmentChanged || releasesHeldBack) && !textOnly) {
+    if ((fragmentChanged || releasesHeldBack) && !isTextOnlyDoc(documentName)) {
       const before = editorBodyMarkdown(document.getXmlFragment('default'));
       const after = editorBodyMarkdown(preview.getXmlFragment('default'));
       growth += documentSourceBytes(after) - documentSourceBytes(before);
       if (current.includes('\r\n')) growth += newlineCount(after) - newlineCount(before);
     }
-    return growth;
+    return { after: currentBytes + growth, stateBytes };
   } finally {
     preview.destroy();
   }
@@ -94,43 +110,11 @@ function releasesPendingStructs(document: Y.Doc, decoded: DecodedUpdate): boolea
   });
 }
 
-interface AssessedGrowth {
-  readonly growth: SourceGrowth;
-  readonly measure: (() => SourceGrowth) | undefined;
-}
-
-function assertUpdateSize(
-  documentName: string,
-  document: Y.Doc,
-  update: Uint8Array,
-  decoded: DecodedUpdate,
-): AssessedGrowth | undefined {
-  const releasesHeldBack = releasesPendingStructs(document, decoded);
-  if (!releasesHeldBack && !decoded.structs.some((struct) => struct instanceof Y.Item))
-    return undefined;
-  const textOnly = isTextOnlyDoc(documentName);
-  const current = document.getText('source').toString();
-  const before = documentSourceBytes(current);
-  const measure = (): SourceGrowth => {
-    const after =
-      before + previewGrowth(textOnly, document, update, current, before, releasesHeldBack);
-    if (growsPastPageLine(before, after))
-      throw new ResidentPageSizeLimitError(documentName, after, true);
-    return { before, after };
-  };
-  if (
-    update.byteLength > MAX_ESTIMATED_FRAME_BYTES ||
-    isDocumentOverOpenByteLimit(before) ||
-    releasesHeldBack
-  )
-    return { growth: measure(), measure: undefined };
-  const estimated = before + update.byteLength * (textOnly ? 1 : RICH_TEXT_BYTES_PER_FRAME_BYTE);
-  if (growsPastPageLine(before, estimated))
-    throw new EstimatedPageGrowthRefusal(documentName, before, estimated);
-  return {
-    growth: { before, after: estimated },
-    measure: decoded.ds.clients.size > 0 ? measure : undefined,
-  };
+function deletesKnownContent(document: Y.Doc, decoded: DecodedUpdate): boolean {
+  for (const [client, ranges] of decoded.ds.clients) {
+    if (ranges.some(({ clock }) => clock < Y.getState(document.store, client))) return true;
+  }
+  return false;
 }
 
 export type ReclaimResidentDocuments = (
@@ -140,16 +124,60 @@ export type ReclaimResidentDocuments = (
 
 async function admitGrowth(
   documentName: string,
-  assessed: AssessedGrowth | undefined,
+  document: Y.Doc,
+  update: Uint8Array,
+  decoded: DecodedUpdate,
   residentSlots: ResidentSlots | undefined,
   reclaim: ReclaimResidentDocuments | undefined,
 ): Promise<void> {
-  if (residentSlots === undefined || assessed === undefined) return;
-  let growth = assessed.growth;
-  const fits = () => residentSlots.growthFits(documentName, growth.before, growth.after);
-  if (fits()) return;
-  if (assessed.measure !== undefined) {
-    growth = assessed.measure();
+  const bound = appliedUpdateStateGrowthBound(update, decoded);
+  let stateBytes = estimatedStateBytes(document, bound);
+  const overStateLimit = stateBytes > MAX_DOCUMENT_STATE_BYTES;
+  const releasesHeldBack = releasesPendingStructs(document, decoded);
+  const canShrink = deletesKnownContent(document, decoded) || document.store.pendingDs !== null;
+  if (overStateLimit && !canShrink && !releasesHeldBack)
+    throw new ResidentPageSizeLimitError(documentName, stateBytes, true, MAX_DOCUMENT_STATE_BYTES);
+
+  const canGrowSource =
+    releasesHeldBack || decoded.structs.some((struct) => struct instanceof Y.Item);
+  if (!canGrowSource && stateBytes <= UNLOADED_RESIDENT_HEAP_BYTES) return;
+  const current = document.getText('source').toString();
+  const before = documentSourceBytes(current);
+  const needsStatePreview = overStateLimit || releasesHeldBack;
+  const needsPreview =
+    needsStatePreview ||
+    (canGrowSource &&
+      (update.byteLength > MAX_ESTIMATED_FRAME_BYTES || isDocumentOverOpenByteLimit(before)));
+  let after = before;
+  if (canGrowSource && !needsPreview) {
+    after += update.byteLength * (isTextOnlyDoc(documentName) ? 1 : RICH_TEXT_BYTES_PER_FRAME_BYTE);
+    if (growsPastPageLine(before, after))
+      throw new EstimatedPageGrowthRefusal(documentName, before, after);
+  }
+
+  const fits = () =>
+    residentSlots === undefined ||
+    residentSlots.growthFits(documentName, before, after, stateBytes);
+  const fitsEstimate = !needsStatePreview && fits();
+  if (!needsPreview && fitsEstimate) return;
+  const measureState =
+    needsStatePreview || (canShrink && !fitsEstimate && stateBytes > UNLOADED_RESIDENT_HEAP_BYTES);
+  if (needsPreview || canShrink) {
+    ({ after, stateBytes } = previewGrowth(
+      documentName,
+      document,
+      update,
+      current,
+      before,
+      releasesHeldBack,
+      measureState ? undefined : stateBytes,
+    ));
+    if (canGrowSource && growsPastPageLine(before, after))
+      throw new ResidentPageSizeLimitError(documentName, after, true);
+    if (fits()) return;
+  }
+  if (!measureState && stateBytes > UNLOADED_RESIDENT_HEAP_BYTES) {
+    stateBytes = estimatedStateBytes(document, bound, UNLOADED_RESIDENT_HEAP_BYTES);
     if (fits()) return;
   }
   if (reclaim !== undefined && (await reclaim(fits, documentName))) return;
@@ -166,6 +194,9 @@ export function createCollaborationSizeGuard(
   const brainMutation = new AsyncMutex();
   const releases = new WeakMap<beforeSyncPayload['connection'], () => void>();
   return {
+    async afterLoadDocument({ document, documentName }) {
+      if (!isReservedForUserTree(documentName)) estimatedStateBytes(document);
+    },
     async beforeSync(frame) {
       const { documentName, document, connection, type, payload } = frame;
       if (
@@ -205,8 +236,7 @@ export function createCollaborationSizeGuard(
       };
       releases.set(connection, release);
       try {
-        const growth = assertUpdateSize(documentName, document, payload, decoded);
-        await admitGrowth(documentName, growth, residentSlots?.(), reclaim);
+        await admitGrowth(documentName, document, payload, decoded, residentSlots?.(), reclaim);
       } catch (error) {
         releases.delete(connection);
         release();

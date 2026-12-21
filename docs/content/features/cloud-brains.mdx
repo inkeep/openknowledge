@@ -407,6 +407,8 @@ A stored skill companion can take a document name inside a skill folder with `SK
 
 A cloud page or text document holds up to **512 KiB of UTF-8 text**. For a refused edit, [recover the unsaved text](#recover-unsaved-edits) before you change anything else.
 
+Even a short page can reach the separate **24 MiB** limit for the document, its metadata and its edit history. Cloud can refuse an edit while you type or when you reconnect. If shortening the text doesn't help, copy the content and any unsynced edits into one or more new documents. Check the content and links before removing the original.
+
 - Split large Markdown pages into smaller linked pages. If a page won't open, ask a connected agent to read it in chunks with `exec`.
 - For code, configuration and diagrams, preserve the filename and format. Back up the current file before shortening it or restoring an older version.
 - In a synced folder, **Keep as read-only file** replaces the cloud document with a stored file if it fits the upload limit. It stays read-only even after it shrinks.

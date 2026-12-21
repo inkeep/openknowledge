@@ -28,7 +28,7 @@ export class SyncCapacityError extends Error {
 export class SyncPageSizeError extends Error {
   readonly documentPath: string;
   constructor(documentPath: string) {
-    super(`Document "${documentPath}" exceeds the cloud page-open limit`);
+    super(`Document "${documentPath}" exceeds a cloud size limit`);
     this.name = 'SyncPageSizeError';
     this.documentPath = documentPath;
   }

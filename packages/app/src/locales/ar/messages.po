@@ -3484,9 +3484,6 @@ msgstr "المحادثات داخل OpenKnowledge لديها مهارات هذا
 msgid "Check again"
 msgstr "تحقّق مرة أخرى"
 
-msgid "Check again after the page is smaller"
-msgstr "تحقق مجددًا بعد تصغير الصفحة"
-
 msgid "Check again looks now: if the folder is back, syncing resumes, and if a different folder is there you're asked before it's used. If the folder moved on the same drive, choose Locate folder and pick it, or pick an empty folder to download this brain into."
 msgstr "«تحقّق مرة أخرى» يتحقّق الآن: إذا عاد المجلد تُستأنف المزامنة، وإذا كان هناك مجلد آخر تُسأل قبل استخدامه. إذا نُقل المجلد داخل القرص نفسه، اختر «تحديد موقع المجلد» وحدّده، أو حدّد مجلدًا فارغًا لتنزيل هذا الدماغ فيه."
 
@@ -11157,6 +11154,9 @@ msgstr "تم نشر الصفحة"
 msgid "Page thumbnails"
 msgstr "الصور المصغّرة للصفحات"
 
+msgid "Page too large to sync"
+msgstr "الصفحة كبيرة جدًا ولا يمكن مزامنتها"
+
 msgid "Page unpublished"
 msgstr "تم إلغاء نشر الصفحة"
 
@@ -15820,14 +15820,11 @@ msgstr "لم يُحفظ سجل هذه المحادثة بالكامل، لذا �
 msgid "This cloud document is outside this folder. Its links are updated because a file they point to was renamed."
 msgstr "هذا المستند الموجود في السحابة خارج هذا المجلد. تُحدَّث روابطه لأن ملفًا تشير إليه أُعيدت تسميته."
 
-msgid "This cloud document is too large to sync. Ask an agent to move some content to another document without losing it, or preserve the current content before restoring a smaller version."
-msgstr "هذا المستند السحابي كبير جدًا بحيث لا يمكن مزامنته. اطلب من وكيل نقل بعض المحتوى إلى مستند آخر دون فقدانه، أو احتفظ بالمحتوى الحالي قبل استعادة نسخة أصغر."
-
 msgid "This cloud file would go in .git, a credentials path or a folder OpenKnowledge never syncs, so it isn't written to this computer"
 msgstr "سيذهب ملف السحابة هذا إلى .git أو إلى مسار بيانات اعتماد أو إلى مجلد لا يزامنه OpenKnowledge أبدًا، لذا لا يُكتب على هذا الكمبيوتر"
 
-msgid "This cloud page exceeds the {limit} open limit. Ask an agent to split it into linked pages without losing content, or preserve the current content before restoring a smaller version."
-msgstr "تتجاوز هذه الصفحة السحابية حد الفتح البالغ {limit}. اطلب من وكيل تقسيمها إلى صفحات مترابطة دون فقدان المحتوى، أو احتفظ بالمحتوى الحالي قبل استعادة نسخة أصغر."
+msgid "This cloud page exceeds a size limit for content or edit history. Ask an agent to copy the content to one or more new pages. Add any unsynced edits, then check the content and links."
+msgstr "يتجاوز محتوى هذه الصفحة السحابية أو سجل تعديلاتها الحد الأقصى للحجم. اطلب من وكيل نسخ المحتوى إلى صفحة جديدة أو أكثر. أضف أي تعديلات لم تتم مزامنتها، ثم تحقق من المحتوى والروابط."
 
 msgid "This command contains hidden characters that can make it look different from what runs. They are shown here as ⟨U+…⟩."
 msgstr "يحتوي هذا الأمر على أحرف مخفية قد تجعله يبدو مختلفًا عمّا يُنفَّذ فعلًا. تظهر هنا بصيغة ⟨U+…⟩."
@@ -15897,6 +15894,9 @@ msgstr "هذا المستند أكبر من حد المستند، لذا لم ي
 
 msgid "This document isn't saved on this device yet. It opens automatically when you reconnect."
 msgstr "لم يُحفظ هذا المستند على هذا الجهاز بعد. سيُفتح تلقائيًا عند إعادة الاتصال."
+
+msgid "This document or its edit history is too large to sync. Copy the content and any unsynced edits to one or more new documents, then check the content and links."
+msgstr "حجم هذا المستند أو سجل تعديلاته أكبر من أن تتم مزامنته. انسخ المحتوى وأي تعديلات لم تتم مزامنتها إلى مستند جديد أو أكثر، ثم تحقق من المحتوى والروابط."
 
 msgid "This document was deleted"
 msgstr "تم حذف هذا المستند"
@@ -16230,9 +16230,6 @@ msgstr "لن يُفتح هذا الرابط في المتصفح."
 
 msgid "This list can be incomplete, because a brain has more entries than one answer holds."
 msgstr "قد تكون هذه القائمة غير مكتملة، لأن أحد الأدمغة يحتوي على إدخالات أكثر مما تتسع له إجابة واحدة."
-
-msgid "This local change would exceed the {limit} cloud editing limit. Your local file is kept. Reduce or split its text to sync it."
-msgstr "سيتجاوز هذا التغيير المحلي حد التحرير السحابي البالغ {limit}. يُحتفظ بملفك المحلي. قلّل النص أو قسّمه لمزامنته."
 
 msgid "This location is inside {0}, the brain this window shows. Choose a location outside it."
 msgstr "هذا الموقع داخل {0}، الدماغ الذي تعرضه هذه النافذة. اختر موقعًا خارجه."

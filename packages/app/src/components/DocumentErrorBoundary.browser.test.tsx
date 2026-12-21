@@ -1272,7 +1272,7 @@ test('a cloud page-size refusal offers a manual recheck after content changes', 
       <ThrowRecoveryError error={new SyncPageSizeError('large-page')} />
     </DocumentErrorBoundary>,
   );
-  const recheck = screen.getByRole('button', { name: 'Check again after the page is smaller' });
+  const recheck = screen.getByRole('button', { name: 'Check again' });
   expect(document.activeElement).toBe(recheck);
   expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
   expect(recycle).not.toHaveBeenCalled();

@@ -11,7 +11,10 @@ import { createCollaborationSizeGuard } from './collaboration-size-guard.ts';
 import { acquireDocumentMutation } from './document-mutation.ts';
 import { mdManager, schema } from './md-manager.ts';
 import { getMetrics } from './metrics.ts';
+import { createResidentHeapMeter } from './resident-heap-estimate.ts';
+import { ResidentSlots } from './resident-limit.ts';
 import { setupServerObservers } from './server-observers.ts';
+import { MAX_DOCUMENT_STATE_BYTES } from './storage/document-size.ts';
 import * as telemetryApi from './telemetry-api.ts';
 
 function frame(document: Document, payload: Uint8Array): beforeSyncPayload {
@@ -142,6 +145,170 @@ function peerFrame(document: Y.Doc, edit: (peer: Y.Doc) => void): Uint8Array {
 function pasteParagraphsFrame(document: Y.Doc): Uint8Array {
   return peerFrame(document, (peer) => pasteParagraphs(peer, 300));
 }
+
+test('metadata growth counts toward the shared budget even when the source is unchanged', async () => {
+  const document = new Document('page.md');
+  const slots = new ResidentSlots(10, () => [document.name, 'other.md'], {
+    bytes: 1_000_000,
+    unloadedBytes: 0,
+    loadingSizeOf: () => undefined,
+    sizeOf: () => 400_000,
+    grownSizeOf: () => 400_000,
+  });
+  try {
+    const update = peerFrame(document, (peer) => {
+      peer.getMap('metadata').set('new', new Uint8Array(700_000));
+    });
+    const guard = createCollaborationSizeGuard(() => slots);
+    await expect(guard.beforeSync?.(frame(document, update))).rejects.toMatchObject({
+      reason: 'resident-limit',
+    });
+  } finally {
+    document.destroy();
+  }
+});
+
+test('an oversized page admits a deletion that reduces its encoded state', async () => {
+  const document = new Document('page.md');
+  try {
+    document.getMap('metadata').set('saved', new Uint8Array(MAX_DOCUMENT_STATE_BYTES));
+    const update = peerFrame(document, (peer) => peer.getMap('metadata').delete('saved'));
+    const refreshed: string[] = [];
+    const slots = new ResidentSlots(2, () => [document.name, 'other.md'], {
+      bytes: MAX_DOCUMENT_STATE_BYTES,
+      unloadedBytes: 0,
+      loadingSizeOf: () => undefined,
+      sizeOf(name, options) {
+        if (options?.refresh) refreshed.push(name);
+        return name === document.name ? MAX_DOCUMENT_STATE_BYTES : 600_000;
+      },
+      grownSizeOf: () => 530_000,
+    });
+    const guard = createCollaborationSizeGuard(() => slots);
+    const message = frame(document, update);
+    await expect(guard.beforeSync?.(message)).resolves.toBeUndefined();
+    expect(refreshed).toEqual([]);
+    await guard.afterHandleMessage?.({
+      connection: message.connection,
+    } as afterHandleMessagePayload);
+  } finally {
+    document.destroy();
+  }
+});
+
+test('a growing replacement cannot use space retained for agent undo', async () => {
+  const document = new Document('page.md');
+  const source = document.getText('source');
+  source.insert(0, 'x'.repeat(4096));
+  const undo = new Y.UndoManager(source);
+  try {
+    source.delete(0, source.length);
+    document.getMap('metadata').set('saved', new Uint8Array(MAX_DOCUMENT_STATE_BYTES - 2048));
+    document.getMap('metadata').set('label', 'a');
+    const update = peerFrame(document, (peer) =>
+      peer.getMap('metadata').set('label', 'b'.repeat(256)),
+    );
+    const guard = createCollaborationSizeGuard();
+    await expect(guard.beforeSync?.(frame(document, update))).rejects.toMatchObject({
+      reason: 'document-open-too-large',
+      limit: MAX_DOCUMENT_STATE_BYTES,
+    });
+  } finally {
+    undo.destroy();
+    document.destroy();
+  }
+});
+
+test('the shared budget includes item splits when a missing update arrives', async () => {
+  const document = new Document('page.md');
+  const peer = new Y.Doc();
+  try {
+    document.getText('notes').insert(0, 'A paragraph to edit. '.repeat(64));
+    Y.applyUpdate(peer, Y.encodeStateAsUpdate(document));
+    const text = peer.getText('notes');
+    const before = Y.encodeStateVector(peer);
+    text.insert(0, '*');
+    const missing = Y.encodeStateAsUpdate(peer, before);
+    const afterFirst = Y.encodeStateVector(peer);
+    for (let i = 0; i < 64; i++) text.insert(2 + i * 22, ':');
+    Y.applyUpdate(document, Y.encodeStateAsUpdate(peer, afterFirst));
+    expect(document.store.pendingStructs).not.toBeNull();
+    const slots = new ResidentSlots(10, () => [document.name, 'other.md'], {
+      bytes: Y.encodeStateAsUpdate(peer).byteLength - 1,
+      unloadedBytes: 0,
+      loadingSizeOf: () => undefined,
+      sizeOf: () => 0,
+      grownSizeOf: () => 0,
+    });
+    const guard = createCollaborationSizeGuard(() => slots);
+    await expect(guard.beforeSync?.(frame(document, missing))).rejects.toMatchObject({
+      reason: 'resident-limit',
+    });
+  } finally {
+    peer.destroy();
+    document.destroy();
+  }
+});
+
+test('a growing edit can use space freed by the previous edit before reclaiming another page', async () => {
+  const document = new Document('page.md');
+  const meter = createResidentHeapMeter();
+  const metadata = document.getMap('metadata');
+  metadata.set('saved', new Uint8Array(800_000));
+  meter(document);
+  metadata.delete('saved');
+  const slots = new ResidentSlots(10, () => [document.name, 'other.md'], {
+    bytes: 1_200_000,
+    unloadedBytes: 0,
+    loadingSizeOf: () => undefined,
+    sizeOf: () => 600_000,
+    grownSizeOf: () => 530_000,
+  });
+  const guard = createCollaborationSizeGuard(() => slots);
+  const peer = new Y.Doc();
+  try {
+    peer.getText('source').insert(0, 'new');
+    const message = frame(document, Y.encodeStateAsUpdate(peer));
+    await expect(guard.beforeSync?.(message)).resolves.toBeUndefined();
+    await guard.afterHandleMessage?.({
+      connection: message.connection,
+    } as afterHandleMessagePayload);
+  } finally {
+    peer.destroy();
+    document.destroy();
+  }
+});
+
+test('a metadata replacement can free space while the brain is over budget', async () => {
+  const document = new Document('page.md');
+  document.getMap('metadata').set('saved', new Uint8Array(700_000));
+  const bytes = Y.encodeStateAsUpdate(document).byteLength;
+  const slots = new ResidentSlots(10, () => [document.name, 'other.md'], {
+    bytes: 1_000_000,
+    unloadedBytes: 0,
+    loadingSizeOf: () => undefined,
+    sizeOf: () => bytes,
+    grownSizeOf: () => 530_000,
+  });
+  const guard = createCollaborationSizeGuard(() => slots);
+  try {
+    const replace = (size: number) =>
+      frame(
+        document,
+        peerFrame(document, (peer) => peer.getMap('metadata').set('saved', new Uint8Array(size))),
+      );
+    await expect(guard.beforeSync?.(replace(710_000))).rejects.toMatchObject({
+      reason: 'resident-limit',
+    });
+    const smaller = replace(600_000);
+    await expect(guard.beforeSync?.(smaller)).resolves.toBeUndefined();
+    await guard.afterHandleMessage?.({
+      connection: smaller.connection,
+    } as afterHandleMessagePayload);
+  } finally {
+    document.destroy();
+  }
+});
 
 function settledGrowth(source: string, edit: (document: Y.Doc) => Uint8Array): number {
   const document = new Y.Doc();

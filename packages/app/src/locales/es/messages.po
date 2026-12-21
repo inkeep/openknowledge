@@ -3484,9 +3484,6 @@ msgstr "Los chats en OpenKnowledge ya tienen las habilidades de este cerebro."
 msgid "Check again"
 msgstr "Volver a comprobar"
 
-msgid "Check again after the page is smaller"
-msgstr "Volver a comprobar cuando la página sea más pequeña"
-
 msgid "Check again looks now: if the folder is back, syncing resumes, and if a different folder is there you're asked before it's used. If the folder moved on the same drive, choose Locate folder and pick it, or pick an empty folder to download this brain into."
 msgstr "Volver a comprobar mira ahora: si la carpeta ha vuelto, la sincronización se reanuda, y si hay otra carpeta ahí se te pregunta antes de usarla. Si la carpeta se movió dentro de la misma unidad, elige Localizar la carpeta y selecciónala, o selecciona una carpeta vacía para descargar este cerebro en ella."
 
@@ -11157,6 +11154,9 @@ msgstr "Página publicada"
 msgid "Page thumbnails"
 msgstr "Miniaturas de página"
 
+msgid "Page too large to sync"
+msgstr "Página demasiado grande para sincronizarse"
+
 msgid "Page unpublished"
 msgstr "Página despublicada"
 
@@ -15820,14 +15820,11 @@ msgstr "El historial de este chat no se guardó por completo, así que puede que
 msgid "This cloud document is outside this folder. Its links are updated because a file they point to was renamed."
 msgstr "Este documento de la nube está fuera de esta carpeta. Sus enlaces se actualizan porque se renombró un archivo al que apuntan."
 
-msgid "This cloud document is too large to sync. Ask an agent to move some content to another document without losing it, or preserve the current content before restoring a smaller version."
-msgstr "Este documento en la nube es demasiado grande para sincronizarse. Pide a un agente que mueva parte del contenido a otro documento sin perderlo, o conserva el contenido actual antes de restaurar una versión más pequeña."
-
 msgid "This cloud file would go in .git, a credentials path or a folder OpenKnowledge never syncs, so it isn't written to this computer"
 msgstr "Este archivo de la nube iría en .git, en una ruta de credenciales o en una carpeta que OpenKnowledge nunca sincroniza, así que no se escribe en este equipo"
 
-msgid "This cloud page exceeds the {limit} open limit. Ask an agent to split it into linked pages without losing content, or preserve the current content before restoring a smaller version."
-msgstr "Esta página en la nube supera el límite de apertura de {limit}. Pide a un agente que la divida en páginas enlazadas sin perder contenido, o conserva el contenido actual antes de restaurar una versión más pequeña."
+msgid "This cloud page exceeds a size limit for content or edit history. Ask an agent to copy the content to one or more new pages. Add any unsynced edits, then check the content and links."
+msgstr "El contenido o el historial de edición de esta página en la nube supera el límite de tamaño. Pide a un agente que copie el contenido en una o varias páginas nuevas. Añade los cambios sin sincronizar y comprueba el contenido y los enlaces."
 
 msgid "This command contains hidden characters that can make it look different from what runs. They are shown here as ⟨U+…⟩."
 msgstr "Este comando contiene caracteres ocultos que pueden hacer que se vea distinto de lo que se ejecuta. Aquí se muestran como ⟨U+…⟩."
@@ -15897,6 +15894,9 @@ msgstr "Este documento supera el límite de documentos, así que tu cambio no se
 
 msgid "This document isn't saved on this device yet. It opens automatically when you reconnect."
 msgstr "Este documento todavía no está guardado en este dispositivo. Se abrirá automáticamente cuando te vuelvas a conectar."
+
+msgid "This document or its edit history is too large to sync. Copy the content and any unsynced edits to one or more new documents, then check the content and links."
+msgstr "Este documento o su historial de edición es demasiado grande para sincronizarse. Copia el contenido y los cambios sin sincronizar en uno o varios documentos nuevos y comprueba el contenido y los enlaces."
 
 msgid "This document was deleted"
 msgstr "Este documento se eliminó"
@@ -16230,9 +16230,6 @@ msgstr "Este enlace no se abrirá en el navegador."
 
 msgid "This list can be incomplete, because a brain has more entries than one answer holds."
 msgstr "Esta lista puede estar incompleta, porque un cerebro tiene más entradas de las que caben en una respuesta."
-
-msgid "This local change would exceed the {limit} cloud editing limit. Your local file is kept. Reduce or split its text to sync it."
-msgstr "Este cambio local superaría el límite de edición en la nube de {limit}. Se conserva tu archivo local. Reduce o divide el texto para sincronizarlo."
 
 msgid "This location is inside {0}, the brain this window shows. Choose a location outside it."
 msgstr "Esta ubicación está dentro de {0}, el cerebro que muestra esta ventana. Elige una ubicación fuera de él."

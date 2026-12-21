@@ -1,13 +1,17 @@
 import {
   type afterHandleMessagePayload,
+  type afterLoadDocumentPayload,
   type beforeSyncPayload,
   Document,
 } from '@hocuspocus/server';
 import { afterEach, expect, test, vi } from 'vitest';
+import { messageYjsSyncStep2, messageYjsUpdate } from 'y-protocols/sync';
 import * as Y from 'yjs';
 import { deriveFragmentFromYtext } from './bridge-intake.ts';
 import { createCollaborationSizeGuard } from './collaboration-size-guard.ts';
+import { createResidentHeapMeter } from './resident-heap-estimate.ts';
 import { ResidentSlots } from './resident-limit.ts';
+import { MAX_DOCUMENT_STATE_BYTES } from './storage/document-size.ts';
 
 vi.mock('yjs', async (importOriginal) => {
   const actual = await importOriginal<typeof import('yjs')>();
@@ -48,8 +52,17 @@ function firstText(doc: Y.Doc): Y.XmlText {
   return text;
 }
 
+async function loadedGuard(document: Document, slots?: ResidentSlots) {
+  const guard = createCollaborationSizeGuard(slots && (() => slots));
+  await guard.afterLoadDocument?.({
+    documentName: document.name,
+    document,
+  } as afterLoadDocumentPayload);
+  return guard;
+}
+
 async function admitKeystroke(document: Document, type: (peer: Y.Doc) => void): Promise<number> {
-  const guard = createCollaborationSizeGuard();
+  const guard = await loadedGuard(document);
   const peer = new Y.Doc();
   try {
     Y.applyUpdate(peer, Y.encodeStateAsUpdate(document));
@@ -87,6 +100,45 @@ test('a source keystroke on a large page is admitted without copying the page', 
   }
 });
 
+test('backspacing on a page with large metadata keeps the shared charge cached', () => {
+  const document = new Document('page.md');
+  const meter = createResidentHeapMeter();
+  const text = document.getText('source');
+  text.insert(0, 'note');
+  document.getMap('metadata').set('saved', new Uint8Array(1_000_000));
+  meter(document);
+  encodeStateAsUpdate.mockClear();
+  while (text.length > 0) {
+    text.delete(text.length - 1, 1);
+    meter(document);
+  }
+  expect(encodeStateAsUpdate).not.toHaveBeenCalled();
+  document.destroy();
+});
+
+test('live and reconnect refusals share one measurement until the page changes', async () => {
+  const document = new Document('page.md');
+  const peer = new Y.Doc();
+  try {
+    document.getMap('metadata').set('saved', new Uint8Array(MAX_DOCUMENT_STATE_BYTES - 512));
+    const guard = await loadedGuard(document);
+    document.getText('source').insert(0, 'edit');
+    peer.getMap('metadata').set('more', new Uint8Array(1024));
+    const message = frame(document, Y.encodeStateAsUpdate(peer));
+    encodeStateAsUpdate.mockClear();
+    for (const type of [messageYjsUpdate, messageYjsSyncStep2]) {
+      await expect(guard.beforeSync?.({ ...message, type })).rejects.toMatchObject({
+        reason: 'document-open-too-large',
+        limit: MAX_DOCUMENT_STATE_BYTES,
+      });
+    }
+    expect(encodeStateAsUpdate).toHaveBeenCalledTimes(1);
+  } finally {
+    peer.destroy();
+    document.destroy();
+  }
+});
+
 test('a keystroke in a brain over its resident budget is refused without copying the page', async () => {
   const document = largePage();
   const overBudget = new ResidentSlots(10, () => ['other.md'], {
@@ -96,7 +148,7 @@ test('a keystroke in a brain over its resident budget is refused without copying
     sizeOf: (name) => (name === 'other.md' ? 2_000 : undefined),
     grownSizeOf: () => undefined,
   });
-  const guard = createCollaborationSizeGuard(() => overBudget);
+  const guard = await loadedGuard(document, overBudget);
   const peer = new Y.Doc();
   try {
     Y.applyUpdate(peer, Y.encodeStateAsUpdate(document));

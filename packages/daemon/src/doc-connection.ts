@@ -1,9 +1,5 @@
 import { HocuspocusProvider } from '@hocuspocus/provider';
-import {
-  DOCUMENT_OPEN_BYTE_LIMIT,
-  LIFECYCLE_ROOT,
-  LINEAGE_EPOCH_KEY,
-} from '@inkeep/openknowledge-core';
+import { LIFECYCLE_ROOT, LINEAGE_EPOCH_KEY } from '@inkeep/openknowledge-core';
 import { COLLABORATION_REJECTION } from '@inkeep/openknowledge-core/cloud-request-headers';
 import type { CollaborationLiveness } from '@inkeep/openknowledge-core/collaboration-liveness';
 import { applyCollaborationReconnectBackoff } from '@inkeep/openknowledge-core/collaboration-reconnect';
@@ -140,11 +136,12 @@ export class DocumentOpenFailedError extends Error {
   }
 }
 
+const DOCUMENT_TOO_LARGE_TO_SYNC =
+  'This document or its edit history is too large to sync. Copy the content and any unsynced edits to one or more new documents, then check the content and links.';
+
 export class DocumentOpenTooLargeError extends Error {
   constructor(documentPath: string) {
-    super(
-      `Cannot sync "${documentPath}": the cloud page exceeds the 512 KiB open limit. Ask an agent to split it into linked pages without losing content, or preserve the current content before restoring a smaller version.`,
-    );
+    super(`Cannot sync "${documentPath}". ${DOCUMENT_TOO_LARGE_TO_SYNC}`);
     this.name = 'DocumentOpenTooLargeError';
   }
 }
@@ -164,7 +161,7 @@ export class LiveDocumentTooLargeError extends DocumentOpenTooLargeError {
   constructor(documentPath: string) {
     super(documentPath);
     this.name = 'LiveDocumentTooLargeError';
-    this.message = `This local change would exceed the ${DOCUMENT_OPEN_BYTE_LIMIT / 1024} KiB editing limit. Your local file is kept. Split or reduce the file to sync it.`;
+    this.message = DOCUMENT_TOO_LARGE_TO_SYNC;
   }
 }
 

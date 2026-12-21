@@ -3484,9 +3484,6 @@ msgstr "OpenKnowledge 中的对话已经可以使用此大脑的技能。"
 msgid "Check again"
 msgstr "重新检查"
 
-msgid "Check again after the page is smaller"
-msgstr "页面缩小后再次检查"
-
 msgid "Check again looks now: if the folder is back, syncing resumes, and if a different folder is there you're asked before it's used. If the folder moved on the same drive, choose Locate folder and pick it, or pick an empty folder to download this brain into."
 msgstr "“重新检查”会立即查看：如果文件夹已恢复，同步将继续；如果那里是另一个文件夹，使用前会先询问你。如果文件夹在同一磁盘内移动了，请选择“找到文件夹”并选中它，或选择一个空文件夹，将此大脑下载到其中。"
 
@@ -11157,6 +11154,9 @@ msgstr "页面已发布"
 msgid "Page thumbnails"
 msgstr "页面缩略图"
 
+msgid "Page too large to sync"
+msgstr "页面太大，无法同步"
+
 msgid "Page unpublished"
 msgstr "页面已取消发布"
 
@@ -15820,14 +15820,11 @@ msgstr "这个对话的历史记录没有完整保存，因此你的消息可能
 msgid "This cloud document is outside this folder. Its links are updated because a file they point to was renamed."
 msgstr "此云端文档位于此文件夹之外。由于其链接指向的文件被重命名，这些链接会随之更新。"
 
-msgid "This cloud document is too large to sync. Ask an agent to move some content to another document without losing it, or preserve the current content before restoring a smaller version."
-msgstr "此云端文档太大，无法同步。请让智能体将部分内容移至另一个文档且不丢失内容，或先保留当前内容，再恢复较小的版本。"
-
 msgid "This cloud file would go in .git, a credentials path or a folder OpenKnowledge never syncs, so it isn't written to this computer"
 msgstr "此云端文件会落入 .git、凭据路径或 OpenKnowledge 从不同步的文件夹，因此不会写入这台电脑"
 
-msgid "This cloud page exceeds the {limit} open limit. Ask an agent to split it into linked pages without losing content, or preserve the current content before restoring a smaller version."
-msgstr "此云端页面超过了 {limit} 的打开限制。 请让智能体将其拆分为相互链接的页面并保留全部内容，或先保留当前内容，再恢复较小的版本。"
+msgid "This cloud page exceeds a size limit for content or edit history. Ask an agent to copy the content to one or more new pages. Add any unsynced edits, then check the content and links."
+msgstr "此云端页面的内容或编辑历史超出了大小限制。请让智能体将内容复制到一个或多个新页面，再补上尚未同步的更改，最后检查内容和链接。"
 
 msgid "This command contains hidden characters that can make it look different from what runs. They are shown here as ⟨U+…⟩."
 msgstr "此命令包含隐藏字符，可能使其看起来与实际运行的内容不同。这些字符在此显示为 ⟨U+…⟩。"
@@ -15897,6 +15894,9 @@ msgstr "此文档超过了文档上限，因此你的更改未上传"
 
 msgid "This document isn't saved on this device yet. It opens automatically when you reconnect."
 msgstr "此文档尚未保存在此设备上。重新连接后将自动打开。"
+
+msgid "This document or its edit history is too large to sync. Copy the content and any unsynced edits to one or more new documents, then check the content and links."
+msgstr "此文档或其编辑历史太大，无法同步。请将内容和尚未同步的更改复制到一个或多个新文档，再检查内容和链接。"
 
 msgid "This document was deleted"
 msgstr "此文档已被删除"
@@ -16230,9 +16230,6 @@ msgstr "此链接无法在浏览器中打开。"
 
 msgid "This list can be incomplete, because a brain has more entries than one answer holds."
 msgstr "此列表可能不完整，因为某个大脑的条目多于一次回答所能容纳的数量。"
-
-msgid "This local change would exceed the {limit} cloud editing limit. Your local file is kept. Reduce or split its text to sync it."
-msgstr "此本地更改将超出 {limit} 的云端编辑限制。本地文件会保留。请缩减或拆分文本以进行同步。"
 
 msgid "This location is inside {0}, the brain this window shows. Choose a location outside it."
 msgstr "此位置在 {0} 内，也就是此窗口显示的大脑。请选择它之外的位置。"

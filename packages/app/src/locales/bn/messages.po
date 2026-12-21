@@ -3484,9 +3484,6 @@ msgstr "OpenKnowledge-এর ভেতরের আলাপে এই ব্র
 msgid "Check again"
 msgstr "আবার যাচাই করুন"
 
-msgid "Check again after the page is smaller"
-msgstr "পৃষ্ঠাটি ছোট হওয়ার পরে আবার পরীক্ষা করুন"
-
 msgid "Check again looks now: if the folder is back, syncing resumes, and if a different folder is there you're asked before it's used. If the folder moved on the same drive, choose Locate folder and pick it, or pick an empty folder to download this brain into."
 msgstr "আবার যাচাই করুন এখনই দেখে: ফোল্ডারটি ফিরে এলে সিঙ্ক আবার শুরু হয়, আর সেখানে অন্য ফোল্ডার থাকলে সেটি ব্যবহারের আগে আপনাকে জিজ্ঞাসা করা হয়। ফোল্ডারটি একই ড্রাইভের মধ্যে সরানো হয়ে থাকলে ফোল্ডার খুঁজে নিন বেছে নিয়ে সেটি নির্বাচন করুন, অথবা এই ব্রেইনটি ডাউনলোড করতে একটি খালি ফোল্ডার নির্বাচন করুন।"
 
@@ -11157,6 +11154,9 @@ msgstr "পৃষ্ঠা প্রকাশিত হয়েছে"
 msgid "Page thumbnails"
 msgstr "পাতার থাম্বনেইল"
 
+msgid "Page too large to sync"
+msgstr "পৃষ্ঠাটি সিঙ্ক করার জন্য খুব বড়"
+
 msgid "Page unpublished"
 msgstr "পৃষ্ঠার প্রকাশ বাতিল হয়েছে"
 
@@ -15820,14 +15820,11 @@ msgstr "এই চ্যাটের ইতিহাস পুরোপুরি
 msgid "This cloud document is outside this folder. Its links are updated because a file they point to was renamed."
 msgstr "ক্লাউডের এই নথিটি এই ফোল্ডারের বাইরে। এর লিংকগুলো যে ফাইলের দিকে নির্দেশ করে সেটির নাম বদলানো হয়েছে, তাই লিংকগুলো হালনাগাদ হয়।"
 
-msgid "This cloud document is too large to sync. Ask an agent to move some content to another document without losing it, or preserve the current content before restoring a smaller version."
-msgstr "এই ক্লাউড নথিটি সিঙ্ক করার জন্য খুব বড়। কোনো এজেন্টকে কিছু বিষয়বস্তু না হারিয়ে অন্য নথিতে সরাতে বলুন, অথবা ছোট সংস্করণ পুনরুদ্ধারের আগে বর্তমান বিষয়বস্তু সংরক্ষণ করুন।"
-
 msgid "This cloud file would go in .git, a credentials path or a folder OpenKnowledge never syncs, so it isn't written to this computer"
 msgstr "এই ক্লাউড ফাইলটি .git, ক্রেডেনশিয়াল পাথ বা এমন একটি ফোল্ডারে যাবে যা OpenKnowledge কখনো সিঙ্ক করে না, তাই এটি এই কম্পিউটারে লেখা হয় না"
 
-msgid "This cloud page exceeds the {limit} open limit. Ask an agent to split it into linked pages without losing content, or preserve the current content before restoring a smaller version."
-msgstr "এই ক্লাউড পৃষ্ঠাটি খোলার {limit} সীমা অতিক্রম করেছে। কোনো এজেন্টকে বিষয়বস্তু না হারিয়ে এটিকে সংযুক্ত পৃষ্ঠায় ভাগ করতে বলুন, অথবা ছোট সংস্করণ পুনরুদ্ধারের আগে বর্তমান বিষয়বস্তু সংরক্ষণ করুন।"
+msgid "This cloud page exceeds a size limit for content or edit history. Ask an agent to copy the content to one or more new pages. Add any unsynced edits, then check the content and links."
+msgstr "এই ক্লাউড পৃষ্ঠার বিষয়বস্তু বা সম্পাদনার ইতিহাস নির্ধারিত আকারের সীমা ছাড়িয়েছে। কোনো এজেন্টকে বিষয়বস্তু এক বা একাধিক নতুন পৃষ্ঠায় কপি করতে বলুন। সিঙ্ক হয়নি এমন পরিবর্তনগুলো যোগ করুন, তারপর বিষয়বস্তু ও লিঙ্কগুলো যাচাই করুন।"
 
 msgid "This command contains hidden characters that can make it look different from what runs. They are shown here as ⟨U+…⟩."
 msgstr "এই কমান্ডে লুকানো অক্ষর আছে, যার ফলে এটি আসলে যা চলে তার থেকে আলাদা দেখাতে পারে। এগুলো এখানে ⟨U+…⟩ হিসেবে দেখানো হয়েছে।"
@@ -15897,6 +15894,9 @@ msgstr "এই নথিটি নথির সীমার চেয়ে ব�
 
 msgid "This document isn't saved on this device yet. It opens automatically when you reconnect."
 msgstr "এই নথিটি এখনও এই ডিভাইসে সংরক্ষিত হয়নি। আবার সংযুক্ত হলে এটি স্বয়ংক্রিয়ভাবে খুলবে।"
+
+msgid "This document or its edit history is too large to sync. Copy the content and any unsynced edits to one or more new documents, then check the content and links."
+msgstr "এই নথি বা এর সম্পাদনার ইতিহাস সিঙ্ক করার জন্য খুব বড়। বিষয়বস্তু ও সিঙ্ক হয়নি এমন পরিবর্তনগুলো এক বা একাধিক নতুন নথিতে কপি করুন, তারপর বিষয়বস্তু ও লিঙ্কগুলো যাচাই করুন।"
 
 msgid "This document was deleted"
 msgstr "এই নথিটি মুছে ফেলা হয়েছে"
@@ -16230,9 +16230,6 @@ msgstr "এই লিংকটি ব্রাউজারে খুলবে �
 
 msgid "This list can be incomplete, because a brain has more entries than one answer holds."
 msgstr "এই তালিকা অসম্পূর্ণ হতে পারে, কারণ একটি ব্রেইনে এক উত্তরে যতটা ধরে তার চেয়ে বেশি এন্ট্রি আছে।"
-
-msgid "This local change would exceed the {limit} cloud editing limit. Your local file is kept. Reduce or split its text to sync it."
-msgstr "এই স্থানীয় পরিবর্তনটি {limit} ক্লাউড সম্পাদনা সীমা ছাড়িয়ে যাবে। আপনার স্থানীয় ফাইল রাখা হয়েছে। সিঙ্ক করতে এর লেখা কমান বা ভাগ করুন।"
 
 msgid "This location is inside {0}, the brain this window shows. Choose a location outside it."
 msgstr "এই জায়গাটি {0}-এর ভেতরে, যে ব্রেইনটি এই উইন্ডো দেখাচ্ছে। এর বাইরে কোনো জায়গা বাছুন।"

@@ -16,19 +16,26 @@ export class ResidentPageSizeLimitError extends Error {
   readonly reason:
     | typeof COLLABORATION_REJECTION.documentOpenTooLarge
     | typeof RESIDENT_LIMIT_REJECTION_REASON;
-  readonly limit = DOCUMENT_OPEN_BYTE_LIMIT;
+  readonly limit: number;
   readonly documentPath: string;
   readonly size: number;
 
-  constructor(documentPath: string, size: number, understandsPageOpenLimit = false) {
+  constructor(
+    documentPath: string,
+    size: number,
+    understandsPageOpenLimit = false,
+    limit = DOCUMENT_OPEN_BYTE_LIMIT,
+  ) {
     super();
     this.reason = understandsPageOpenLimit
       ? COLLABORATION_REJECTION.documentOpenTooLarge
       : RESIDENT_LIMIT_REJECTION_REASON;
     this.documentPath = documentPath;
     this.size = size;
+    this.limit = limit;
     this.name = 'ResidentPageSizeLimitError';
-    this.message = `Document "${documentPath}" is ${size} bytes; the page-open limit is ${this.limit} bytes.`;
+    const kind = limit === DOCUMENT_OPEN_BYTE_LIMIT ? 'page-open' : 'encoded state';
+    this.message = `Document "${documentPath}" is ${size} bytes; the ${kind} limit is ${limit} bytes.`;
   }
 }
 
@@ -43,7 +50,7 @@ export class QuarantinedPageOpenError extends ResidentPageSizeLimitError {
 export interface ResidentBudget {
   readonly bytes: number;
   readonly unloadedBytes: number;
-  sizeOf(name: string): number | undefined;
+  sizeOf(name: string, options?: { refresh: boolean }): number | undefined;
   loadingSizeOf(name: string): number | undefined;
   grownSizeOf(name: string, sourceBytes: number): number | undefined;
 }
@@ -112,6 +119,16 @@ export class ResidentSlots {
       estimatedBytes += charge;
       bytes += charge;
     }
+    if (bytes > budget.bytes) {
+      for (const name of names) {
+        if (name === replacement?.name) continue;
+        const cached = budget.sizeOf(name);
+        if (cached === undefined) continue;
+        const refreshed = budget.sizeOf(name, { refresh: true });
+        if (refreshed !== undefined) bytes += refreshed - cached;
+        if (bytes <= budget.bytes) break;
+      }
+    }
     return {
       ...state,
       reason: bytes > budget.bytes ? 'heap-bytes' : 'none',
@@ -135,13 +152,19 @@ export class ResidentSlots {
     );
   }
 
-  growthFits(name: string, before: number, after: number): boolean {
-    if (after <= before) return true;
+  growthFits(name: string, before: number, after: number, stateBytes = 0): boolean {
+    if (after <= before) {
+      const current = this.budget?.sizeOf(name);
+      if (current === undefined || stateBytes <= current) return true;
+    }
     const names = this.occupiedNames();
     names.add(name);
     const grown = this.budget?.grownSizeOf(name, after);
     return (
-      this.assess(names, grown === undefined ? undefined : { name, bytes: grown }).reason === 'none'
+      this.assess(
+        names,
+        grown === undefined ? undefined : { name, bytes: Math.max(grown, stateBytes) },
+      ).reason === 'none'
     );
   }
 
