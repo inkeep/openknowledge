@@ -373,10 +373,6 @@ describe('shouldEmitBridgeInvariantViolation — gate semantics', () => {
 });
 
 describe('shouldEmitObserverAPathBFired — per-doc rate-limiter', () => {
-  test('first call for a doc returns true', () => {
-    expect(shouldEmitObserverAPathBFired('doc-1', 1000)).toBe(true);
-  });
-
   test('repeat call inside window returns false', () => {
     shouldEmitObserverAPathBFired('doc-1', 1000);
     expect(shouldEmitObserverAPathBFired('doc-1', 1500)).toBe(false);
@@ -418,10 +414,6 @@ describe('shouldEmitObserverAPathBFired — per-doc rate-limiter', () => {
 });
 
 describe('shouldEmitBridgeSplitBrainRederive — per-(site, doc) rate-limiter', () => {
-  test('first call for a (site, doc) tuple returns true', () => {
-    expect(shouldEmitBridgeSplitBrainRederive('post-merge', 'doc-1', 1000)).toBe(true);
-  });
-
   test('repeat call inside window returns false', () => {
     shouldEmitBridgeSplitBrainRederive('post-merge', 'doc-1', 1000);
     expect(shouldEmitBridgeSplitBrainRederive('post-merge', 'doc-1', 1500)).toBe(false);
@@ -724,10 +716,6 @@ describe('tolerance-telemetry file hook receives the full un-rate-limited list',
 });
 
 describe('shouldEmitBridgeToleranceApplied — gate semantics', () => {
-  test('first call per (site, class) returns true', () => {
-    expect(shouldEmitBridgeToleranceApplied('observer-b', 'crlf', 1000)).toBe(true);
-  });
-
   test('repeat call inside window returns false', () => {
     shouldEmitBridgeToleranceApplied('observer-b', 'crlf', 1000);
     expect(shouldEmitBridgeToleranceApplied('observer-b', 'crlf', 1500)).toBe(false);

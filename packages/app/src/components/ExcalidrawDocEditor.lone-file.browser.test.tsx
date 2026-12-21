@@ -133,7 +133,7 @@ function interactiveCanvas(pane: HTMLElement): HTMLCanvasElement {
 }
 
 describe('an Excalidraw board in a lone-file window, which has no Timeline', () => {
-  test('moves focus to the notice heading where the window has no Timeline', () => {
+  test('focuses the unreadable board notice without offering a Timeline', () => {
     const { provider } = boardHolding(UNREADABLE_BOARD);
 
     openBoardInLoneFileWindow(provider);
@@ -141,14 +141,6 @@ describe('an Excalidraw board in a lone-file window, which has no Timeline', () 
     expect(document.activeElement).toBe(
       screen.getByRole('heading', { name: "This board can't be read" }),
     );
-  });
-
-  test('offers no history link where the window has no Timeline', () => {
-    const { provider } = boardHolding(UNREADABLE_BOARD);
-
-    openBoardInLoneFileWindow(provider);
-
-    expect(screen.getByRole('heading', { name: "This board can't be read" })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Open Timeline' })).toBeNull();
   });
 

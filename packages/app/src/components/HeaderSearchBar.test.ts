@@ -2,18 +2,6 @@ import { getParseHealth, resetParseHealth } from '@inkeep/openknowledge-core';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { onPillRenderError } from './HeaderSearchBar';
 
-describe('HeaderSearchBar module', () => {
-  test('exports the HeaderSearchBar component', async () => {
-    const mod = await import('./HeaderSearchBar');
-    expect(typeof mod.HeaderSearchBar).toBe('function');
-  });
-
-  test('exports onPillRenderError as a named function', async () => {
-    const mod = await import('./HeaderSearchBar');
-    expect(typeof mod.onPillRenderError).toBe('function');
-  });
-});
-
 describe('onPillRenderError — Pattern C runtime observability emission', () => {
   let warnSpy: ReturnType<typeof vi.spyOn>;
 

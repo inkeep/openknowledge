@@ -3,19 +3,16 @@ import { describe, expect, test } from 'vitest';
 import { Accordion } from './Accordion.tsx';
 
 describe('Accordion — chevron refactor', () => {
-  test('renders a chevron <svg> as a child of <summary>', () => {
+  test('renders a closed accordion with the chevron before the title', () => {
     const html = renderToString(<Accordion title="Hello">body</Accordion>);
     expect(html).toContain('accordion-chevron');
     expect(html).toMatch(/<summary[^>]*>[^<]*<svg[^>]*accordion-chevron/);
-  });
-
-  test('chevron renders before the title group', () => {
-    const html = renderToString(<Accordion title="Hello">body</Accordion>);
     const chevronIdx = html.indexOf('accordion-chevron');
     const titleGroupIdx = html.indexOf('accordion-title-group');
     expect(chevronIdx).toBeGreaterThan(-1);
     expect(titleGroupIdx).toBeGreaterThan(-1);
     expect(chevronIdx).toBeLessThan(titleGroupIdx);
+    expect(html).not.toMatch(/<details[^>]+open[\s=>]/);
   });
 
   test('chevron coexists with the icon override (both before title)', () => {
@@ -42,10 +39,5 @@ describe('Accordion — chevron refactor', () => {
       </Accordion>,
     );
     expect(html).toMatch(/<details[^>]+open[\s=>]/);
-  });
-
-  test('defaultOpen omitted does NOT render the open attribute', () => {
-    const html = renderToString(<Accordion title="Hello">body</Accordion>);
-    expect(html).not.toMatch(/<details[^>]+open[\s=>]/);
   });
 });

@@ -1,15 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { FileSidebar, isInteractiveSidebarControl } from './FileSidebar';
-
-describe('FileSidebar module', () => {
-  test('exports the FileSidebar component', () => {
-    expect(typeof FileSidebar).toBe('function');
-  });
-
-  test('exports isInteractiveSidebarControl for the sidebar surface context-menu opt-out', () => {
-    expect(typeof isInteractiveSidebarControl).toBe('function');
-  });
-});
+import { isInteractiveSidebarControl } from './FileSidebar';
 
 describe('isInteractiveSidebarControl — runtime guard clauses', () => {
   test('returns false for null target', () => {

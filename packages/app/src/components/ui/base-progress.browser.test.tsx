@@ -71,25 +71,15 @@ function indicatorStyle(): CSSStyleDeclaration {
 }
 
 describe('the progress bar', () => {
-  test('exposes a progressbar role', () => {
+  test('a named progress bar reports and paints the same percentage', () => {
     renderWithI18n(<Progress value={42} aria-label="Downloading" />);
 
     expect(screen.getByRole('progressbar', { name: 'Downloading' })).toBeTruthy();
-  });
-
-  test('a determinate value reaches the accessibility tree', () => {
-    renderWithI18n(<Progress value={42} aria-label="Downloading" />);
-
     expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('42');
-  });
-
-  test('a determinate value paints the track to that percentage', () => {
-    renderWithI18n(<Progress value={42} aria-label="Downloading" />);
-
     expect(indicatorStyle().width).toBe('42%');
   });
 
-  test('a null value announces nothing rather than an invented number', () => {
+  test('a bar with no value announces no number and has no default fill', () => {
     renderWithI18n(<Progress value={null} aria-label="Sending report" />);
 
     const bar = screen.getByRole('progressbar');
@@ -97,6 +87,7 @@ describe('the progress bar', () => {
     expect(bar.getAttribute('aria-valuenow')).toBeNull();
     expect(bar.getAttribute('aria-valuetext')).toBeNull();
     expect(bar.hasAttribute('data-indeterminate')).toBe(true);
+    expect(indicatorStyle().width).toBe('');
   });
 
   test("a caller's value text still describes a bar with no value", () => {
@@ -119,12 +110,6 @@ describe('the progress bar', () => {
 
     expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('90');
     expect(indicatorStyle().width).toBe('90%');
-  });
-
-  test('an indeterminate bar with no fill requested stays empty', () => {
-    renderWithI18n(<Progress value={null} aria-label="Sending report" />);
-
-    expect(indicatorStyle().width).toBe('');
   });
 });
 

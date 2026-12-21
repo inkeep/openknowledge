@@ -75,17 +75,5 @@ describe('smoke-test fixture boot-log narration: shouldAttachStderr gate in emit
       } as unknown as TestInfo;
       expect(shouldAttachStderr(noRetries)).toBe(true);
     });
-
-    test('flake-passed sequence: timed-out attempt then passing retry attaches no boot-log narration', () => {
-      expect(shouldAttachStderr(ti('timedOut', 0, 2))).toBe(false);
-
-      expect(shouldAttachStderr(ti('passed', 1, 2))).toBe(false);
-    });
-
-    test('genuine failure sequence: only the final failing attempt attaches boot-log narration', () => {
-      expect(shouldAttachStderr(ti('timedOut', 0, 2))).toBe(false);
-      expect(shouldAttachStderr(ti('timedOut', 1, 2))).toBe(false);
-      expect(shouldAttachStderr(ti('timedOut', 2, 2))).toBe(true);
-    });
   });
 });

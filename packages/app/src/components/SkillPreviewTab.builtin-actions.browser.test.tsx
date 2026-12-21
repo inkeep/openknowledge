@@ -55,15 +55,10 @@ describe('BuiltinHeaderActions', () => {
     expect(screen.queryByRole('button', { name: /update/i })).toBeNull();
   });
 
-  test('offers the install control alongside provenance, without New file', () => {
+  test('an up-to-date skill offers Install and a source link without New file or Update', () => {
     mockOrigin();
     render(<BuiltinHeaderActions scope="global" name="open-knowledge-discovery" />);
     expect(screen.getByTestId('install-control').getAttribute('data-show-new-file')).toBe('false');
-  });
-
-  test('shows the source link but NO Update button when up to date', () => {
-    mockOrigin();
-    render(<BuiltinHeaderActions scope="global" name="open-knowledge-discovery" />);
     expect(screen.getByRole('link').getAttribute('href')).toBe(
       'https://github.com/inkeep/open-knowledge-skills',
     );

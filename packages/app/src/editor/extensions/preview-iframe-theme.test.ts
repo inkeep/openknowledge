@@ -18,24 +18,15 @@ describe('buildPreviewIframeHeader — theme token injection', () => {
   for (const theme of THEMES) {
     const header = buildPreviewIframeHeader(theme);
 
-    test(`[${theme}] injects both :root and :root.dark token blocks`, () => {
+    test(`[${theme}] styles the document and native controls with both token sets`, () => {
       expect(header).toContain(':root{');
       expect(header).toContain(':root.dark{');
-    });
-
-    test(`[${theme}] delivers every token in both light and dark`, () => {
       for (const t of PREVIEW_THEME_TOKENS) {
         expect(header).toContain(`${t.name}:${t.light}`);
         expect(header).toContain(`${t.name}:${t.dark}`);
       }
-    });
-
-    test(`[${theme}] sets color-scheme so native controls theme`, () => {
       expect(header).toContain('color-scheme:light');
       expect(header).toContain('color-scheme:dark');
-    });
-
-    test(`[${theme}] injects themed body defaults`, () => {
       expect(header).toContain('background:var(--background)');
       expect(header).toContain('color:var(--foreground)');
     });
@@ -48,16 +39,11 @@ describe('buildPreviewIframeHeader — theme token injection', () => {
     });
   }
 
-  test('dark bakes one extra initial-class statement vs light', () => {
+  test('the dark header adds exactly one initial dark class statement', () => {
     const light = buildPreviewIframeHeader('light');
     const dark = buildPreviewIframeHeader('dark');
     expect(count(light, INITIAL_CLASS_STATEMENT)).toBe(1);
     expect(count(dark, INITIAL_CLASS_STATEMENT)).toBe(2);
-  });
-
-  test('light and dark headers differ ONLY by the baked class', () => {
-    const light = buildPreviewIframeHeader('light');
-    const dark = buildPreviewIframeHeader('dark');
     expect(dark.replace(INITIAL_CLASS_STATEMENT, '')).toBe(light);
   });
 });

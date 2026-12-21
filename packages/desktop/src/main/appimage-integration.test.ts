@@ -25,15 +25,9 @@ describe('quoteExecArg', () => {
 describe('buildAppImageHandlerDesktopEntry', () => {
   const entry = buildAppImageHandlerDesktopEntry('/home/u/OpenKnowledge.AppImage');
 
-  test('declares the x-scheme-handler MimeType with trailing semicolon', () => {
+  test('registers the running AppImage as a hidden handler for OpenKnowledge links', () => {
     expect(entry).toContain('MimeType=x-scheme-handler/openknowledge;');
-  });
-
-  test('Exec points at the running AppImage with %U for the clicked URL', () => {
     expect(entry).toContain('Exec=/home/u/OpenKnowledge.AppImage %U');
-  });
-
-  test('hidden from launchers (NoDisplay) — it exists only as the handler target', () => {
     expect(entry).toContain('NoDisplay=true');
   });
 });

@@ -61,23 +61,6 @@ function latestCspReport(postMessage: ReturnType<typeof vi.fn>) {
 
 const DEBOUNCE_WAIT = 350;
 
-describe('buildPreviewIframeHeader — CSP-violation reporting (wiring)', () => {
-  const header = buildPreviewIframeHeader('light');
-
-  test('registers a securitypolicyviolation listener in the bootstrap', () => {
-    expect(header).toContain('securitypolicyviolation');
-  });
-
-  test('reports blocked requests under the okPreviewCspViolation key', () => {
-    expect(header).toContain('okPreviewCspViolation');
-  });
-
-  test('reads the blocked URI and the violated directive off the event', () => {
-    expect(header).toContain('blockedURI');
-    expect(header).toMatch(/effectiveDirective|violatedDirective/);
-  });
-});
-
 describe('buildPreviewIframeHeader — CSP-violation reporting (behavior)', () => {
   test('a blocked request is posted to the parent with directive + uri', async () => {
     const { dispatch, postMessage } = evalBootstrap();

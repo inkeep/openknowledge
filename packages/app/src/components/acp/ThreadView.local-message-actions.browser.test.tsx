@@ -251,19 +251,12 @@ describe('edit and resend', () => {
     expect(document.activeElement).toBe(screen.getByTestId('agent-thread-user-message-edit'));
   });
 
-  test('sending a revision also returns focus to the turn it came from', async () => {
+  test('sends the revision in the same thread and returns focus to the original turn', async () => {
     mountWith([userMessage()]);
     await startEditing();
     await rewriteTo('explain this to me, briefly');
     await userEvent.click(screen.getByTestId('agent-thread-user-message-edit-send'));
     expect(document.activeElement).toBe(screen.getByTestId('agent-thread-user-message-edit'));
-  });
-
-  test('Send puts the revision into this conversation as a new turn', async () => {
-    mountWith([userMessage()]);
-    await startEditing();
-    await rewriteTo('explain this to me, briefly');
-    await userEvent.click(screen.getByTestId('agent-thread-user-message-edit-send'));
     expect(prompt).toHaveBeenCalledWith('thread-1', 'explain this to me, briefly', undefined);
     expect(launchAgentThread).not.toHaveBeenCalled();
   });

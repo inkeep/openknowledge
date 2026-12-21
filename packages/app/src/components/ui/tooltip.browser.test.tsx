@@ -215,13 +215,6 @@ async function renderOpenTooltip() {
 describe('Tooltip runtime contracts', () => {
   withAppStylesheet();
 
-  test('exports the full Tooltip API surface', async () => {
-    const mod = await import('./tooltip');
-    for (const name of ['Tooltip', 'TooltipContent', 'TooltipProvider', 'TooltipTrigger']) {
-      expect(typeof (mod as Record<string, unknown>)[name]).toBe('function');
-    }
-  });
-
   async function openFirstHoverAtZeroDelay() {
     render(
       <TooltipProvider>

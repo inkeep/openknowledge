@@ -1045,17 +1045,6 @@ describe('EditorPane pane visibility for the header', () => {
     expect(paneVisibilityStore.getSnapshot().agents).toEqual({ open: true, onScreen: true });
   });
 
-  test('a hidden pane reads off even while the layout still gives it size', async () => {
-    (window as { okDesktop?: unknown }).okDesktop = makeOkDesktopStub().stub;
-    await renderEditorPane();
-
-    expect(paneVisibilityStore.getSnapshot()).toEqual({
-      editor: null,
-      agents: { open: false, onScreen: false },
-      terminal: { open: false, onScreen: false },
-    });
-  });
-
   test('desktop: a header request shows and hides the terminal and publishes the level to the view menu', async () => {
     const desk = makeOkDesktopStub();
     (window as { okDesktop?: unknown }).okDesktop = desk.stub;

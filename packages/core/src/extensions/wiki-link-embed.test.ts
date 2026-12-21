@@ -165,10 +165,6 @@ describe('WikiLinkEmbed.parseHTML — clipboard round-trip', () => {
 });
 
 describe('WikiLinkEmbed schema invariants (precedent #schema-is-add-only)', () => {
-  test('wikiLinkEmbed node exists in schema', () => {
-    expect(nodeType).toBeDefined();
-  });
-
   test('required attrs exist with defaults', () => {
     const attrs = nodeType.spec.attrs ?? {};
     expect(attrs.target).toBeDefined();

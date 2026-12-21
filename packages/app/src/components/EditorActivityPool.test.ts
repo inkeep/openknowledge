@@ -7,7 +7,6 @@ import {
   computeEditorMountGate,
   computeEffectiveSourceMode,
   computeIsNewDoc,
-  EditorActivityPool,
   getServerRestartRecoveryView,
   LARGE_DOC_CHAR_THRESHOLD,
   shouldEmitFirstToggle,
@@ -26,16 +25,6 @@ const entry = (documentPath: string, lastAccessedAt: number): FakeEntry => ({
 describe('ACTIVITY_MOUNT_LIMIT', () => {
   test('is 3 — matches SPEC.md §10 DX9', () => {
     expect(ACTIVITY_MOUNT_LIMIT).toBe(3);
-  });
-
-  test('is strictly less than ProviderPool MAX_POOL=10 (decoupling invariant)', () => {
-    expect(ACTIVITY_MOUNT_LIMIT).toBeLessThan(10);
-  });
-});
-
-describe('EditorActivityPool module contract', () => {
-  test('default export is a function (React component)', () => {
-    expect(typeof EditorActivityPool).toBe('function');
   });
 });
 

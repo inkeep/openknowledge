@@ -173,11 +173,14 @@ function renderFoo(onRename = vi.fn<(next: string) => void>()) {
 }
 
 describe('SkillProperties (CRDT)', () => {
-  test('renders the reused document property panel with the doc frontmatter', () => {
+  test('shows the skill name and description together in the property panel', () => {
     renderFoo();
 
     expect(screen.getByTestId('property-panel')).toBeVisible();
     expect(screen.getByDisplayValue('initial desc')).toBeVisible();
+    expect(screen.getByTestId('property-panel')).toContainElement(
+      screen.getByRole('textbox', { name: 'name' }),
+    );
   });
 
   test('committing a changed name fires onRename (a git-mv rename), not a patch', () => {
@@ -195,14 +198,6 @@ describe('SkillProperties (CRDT)', () => {
     fireEvent.blur(screen.getByRole('textbox', { name: 'name' }));
 
     expect(onRename).not.toHaveBeenCalled();
-  });
-
-  test('renders the name identity field inside the Properties panel', () => {
-    renderFoo();
-
-    expect(screen.getByTestId('property-panel')).toContainElement(
-      screen.getByRole('textbox', { name: 'name' }),
-    );
   });
 });
 

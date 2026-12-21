@@ -27,12 +27,15 @@ describe('Tab — strip-label contract', () => {
 });
 
 describe('Tab — ARIA wiring', () => {
-  test('section carries role="tabpanel"', () => {
+  test('gives an unnamed panel a generated ID and an accessible label', () => {
     const html = renderToString(<Tab label="x">body</Tab>);
     expect(html).toMatch(/<section[^>]+role="tabpanel"/);
+    expect(html).toMatch(/id="tab-panel-[^"]+"/);
+    expect(html).toMatch(/aria-labelledby="tab-panel-[^"]+-tab"/);
+    expect(html).toMatch(/data-tab-id="tab-panel-[^"]+"/);
   });
 
-  test('user-provided id sets the panel id (deep-link anchor)', () => {
+  test('links an explicit panel ID to its tab label', () => {
     const html = renderToString(
       <Tab label="x" id="manual-setup">
         body
@@ -40,21 +43,6 @@ describe('Tab — ARIA wiring', () => {
     );
     expect(html).toContain('id="manual-setup"');
     expect(html).toContain('data-tab-id="manual-setup"');
-  });
-
-  test('aria-labelledby points at the panel id + "-tab" suffix (the strip pill)', () => {
-    const html = renderToString(
-      <Tab label="x" id="manual-setup">
-        body
-      </Tab>,
-    );
     expect(html).toContain('aria-labelledby="manual-setup-tab"');
-  });
-
-  test('omitted id still produces a stable panel id (useId-derived fallback)', () => {
-    const html = renderToString(<Tab label="x">body</Tab>);
-    expect(html).toMatch(/id="tab-panel-[^"]+"/);
-    expect(html).toMatch(/aria-labelledby="tab-panel-[^"]+-tab"/);
-    expect(html).toMatch(/data-tab-id="tab-panel-[^"]+"/);
   });
 });

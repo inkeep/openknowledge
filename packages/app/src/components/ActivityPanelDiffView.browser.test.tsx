@@ -48,7 +48,7 @@ describe('ActivityPanelDiffView — No changes branches', () => {
 });
 
 describe('ActivityPanelDiffView — shadow root contract', () => {
-  test('mounts a diffs-container with an open shadow root for changed before/after', async () => {
+  test('mounts the shadow root inside the activity panel wrapper', async () => {
     const { container } = renderWithI18n(
       <ActivityPanelDiffView
         onRenderFailure={() => expect.unreachable('Diff rendering failed')}
@@ -58,16 +58,6 @@ describe('ActivityPanelDiffView — shadow root contract', () => {
     const shadow = await pierreShadow(container);
     expect(shadow).not.toBeNull();
     expect(shadow.host).toBe(container.querySelector('diffs-container'));
-  });
-
-  test('wraps the Pierre renderer in the activity-panel-diff div', async () => {
-    const { container } = renderWithI18n(
-      <ActivityPanelDiffView
-        onRenderFailure={() => expect.unreachable('Diff rendering failed')}
-        diff={sourceDiffFixture(SIMPLE_BEFORE, SIMPLE_AFTER)}
-      />,
-    );
-    await pierreShadow(container);
     expect(container.querySelector('.activity-panel-diff')).not.toBeNull();
   });
 
@@ -83,33 +73,7 @@ describe('ActivityPanelDiffView — shadow root contract', () => {
     expect(shadow.textContent).toContain('@@@');
     expect(shadow.textContent).toContain('different content');
   });
-
-  test('renders with overflow:wrap — data-overflow attribute present in shadow root', async () => {
-    const { container } = renderWithI18n(
-      <ActivityPanelDiffView
-        onRenderFailure={() => expect.unreachable('Diff rendering failed')}
-        diff={sourceDiffFixture(SIMPLE_BEFORE, SIMPLE_AFTER)}
-      />,
-    );
-    const shadow = await pierreShadow(container);
-    expect(shadow.querySelector('pre[data-overflow="wrap"]')).not.toBeNull();
-  });
 });
-
-describe('ActivityPanelDiffView — data-line-type canary', () => {
-  test('a known fixture yields at least one change-addition and change-deletion row', async () => {
-    const { container } = renderWithI18n(
-      <ActivityPanelDiffView
-        onRenderFailure={() => expect.unreachable('Diff rendering failed')}
-        diff={sourceDiffFixture(SIMPLE_BEFORE, SIMPLE_AFTER)}
-      />,
-    );
-    const root = await pierreShadow(container);
-    expect(root.querySelector('[data-line-type="change-addition"]')).not.toBeNull();
-    expect(root.querySelector('[data-line-type="change-deletion"]')).not.toBeNull();
-  });
-});
-
 describe('ActivityPanelDiffView — whole-file context (no hunk separator)', () => {
   test('parseDiffOptions.context renders all lines without a separator for a multi-line document', async () => {
     const head = 'changed line\n';
@@ -138,6 +102,8 @@ describe('ActivityPanelDiffView — whole-line change highlighting', () => {
       />,
     );
     const shadow = await pierreShadow(container);
+    expect(shadow.querySelector('[data-line-type="change-addition"]')).not.toBeNull();
+    expect(shadow.querySelector('[data-line-type="change-deletion"]')).not.toBeNull();
     expect(
       shadow.querySelector('[data-content] [data-line-type="change-deletion"]')?.textContent,
     ).toContain('original line');
@@ -181,7 +147,7 @@ describe('ActivityPanelDiffView — axe accessibility', () => {
 });
 
 describe('ActivityPanelDiffView — Pierre option contract', () => {
-  test('renders with classic indicators and no Pierre file header', async () => {
+  test('wraps lines in one column with classic indicators and no file header', async () => {
     const { container } = renderWithI18n(
       <ActivityPanelDiffView
         onRenderFailure={() => expect.unreachable('Diff rendering failed')}
@@ -191,17 +157,8 @@ describe('ActivityPanelDiffView — Pierre option contract', () => {
     const root = await pierreShadow(container);
     expect(root.querySelector('pre[data-indicators="classic"]')).not.toBeNull();
     expect(root.querySelector('[data-diffs-header]')).toBeNull();
-  });
-
-  test('renders unified (single-column), never split', async () => {
-    const { container } = renderWithI18n(
-      <ActivityPanelDiffView
-        onRenderFailure={() => expect.unreachable('Diff rendering failed')}
-        diff={sourceDiffFixture(SIMPLE_BEFORE, SIMPLE_AFTER)}
-      />,
-    );
-    const shadow = await pierreShadow(container);
-    expect(shadow.querySelector('pre[data-diff-type="single"]')).not.toBeNull();
+    expect(root.querySelector('pre[data-diff-type="single"]')).not.toBeNull();
+    expect(root.querySelector('pre[data-overflow="wrap"]')).not.toBeNull();
   });
 
   test('applies the OK theme — shadow :host maps Pierre tokens onto app tokens', async () => {
@@ -221,7 +178,7 @@ describe('ActivityPanelDiffView — Pierre option contract', () => {
 });
 
 describe('ActivityPanelDiffView — gutter aria-hidden injection', () => {
-  test('gutter rows carry aria-hidden="true" after Pierre settles', async () => {
+  test('hides gutter rows from screen readers and applies the glyph override', async () => {
     const { container } = renderWithI18n(
       <ActivityPanelDiffView
         onRenderFailure={() => expect.unreachable('Diff rendering failed')}
@@ -235,16 +192,6 @@ describe('ActivityPanelDiffView — gutter aria-hidden injection', () => {
     for (const row of gutterRows) {
       expect(row.getAttribute('aria-hidden')).toBe('true');
     }
-  });
-
-  test('glyph-override style element is injected into the shadow root', async () => {
-    const { container } = renderWithI18n(
-      <ActivityPanelDiffView
-        onRenderFailure={() => expect.unreachable('Diff rendering failed')}
-        diff={sourceDiffFixture(SIMPLE_BEFORE, SIMPLE_AFTER)}
-      />,
-    );
-    const shadow = await pierreShadow(container);
     expect(shadow.querySelector('[data-ok-glyph-override]')).not.toBeNull();
   });
 });

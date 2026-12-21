@@ -74,13 +74,6 @@ describe('InteractionLayerStore — register / deregister round-trip', () => {
 });
 
 describe('InteractionLayerStore — setActiveNode transitions', () => {
-  test('setActiveNode to a registered id sets active', () => {
-    const s = new InteractionLayerStore();
-    s.register(makeReg('m1'));
-    s.setActiveNode('m1');
-    expect(s.getActiveNode()).toBe('m1');
-  });
-
   test('setActiveNode to an UNREGISTERED id is a no-op', () => {
     const s = new InteractionLayerStore();
     s.setActiveNode('never-registered');

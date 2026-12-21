@@ -109,11 +109,3 @@ describe('resolveSyncBrain', () => {
     });
   });
 });
-
-describe('useBrain module surface', () => {
-  test('exports resolveSyncBrain', async () => {
-    const mod = await import('./use-brain');
-    expect(typeof mod.resolveSyncBrain).toBe('function');
-    expect(typeof mod.useBrain).toBe('function');
-  });
-});

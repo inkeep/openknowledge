@@ -173,11 +173,6 @@ describe('EditorHeader runtime behavior', () => {
     __resetPaneVisibilityStoreForTests();
   });
 
-  test('exports the EditorHeader component', async () => {
-    const mod = await import('./EditorHeader');
-    expect(typeof mod.EditorHeader).toBe('function');
-  });
-
   test('a single-file editor card owns document identity and its information control', async () => {
     setElectronHost(true);
     singleFile = true;

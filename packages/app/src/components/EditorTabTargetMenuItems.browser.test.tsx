@@ -144,15 +144,11 @@ afterEach(() => {
 });
 
 describe('EditorTabTargetMenuItems — template doc tab', () => {
-  test('the four .openknowledge-gated mutation actions are withheld', () => {
+  test('a template allows copying its relative path but hides file mutations', async () => {
     renderMenu(docTarget('docs/.openknowledge/templates/note.md'));
     for (const label of OK_GATED_ACTIONS) {
       expect(screen.queryByRole('menuitem', { name: label })).toBeNull();
     }
-  });
-
-  test('Copy relative path stays enabled and copies the real on-disk path', async () => {
-    renderMenu(docTarget('docs/.openknowledge/templates/note.md'));
     const relativePath = screen.getByRole('menuitem', { name: 'Relative path' });
     await userEvent.click(relativePath);
     expect(scheduleClipboardWrite).toHaveBeenCalledWith('docs/.openknowledge/templates/note.md');
@@ -168,15 +164,11 @@ describe('EditorTabTargetMenuItems — template doc tab', () => {
 });
 
 describe('EditorTabTargetMenuItems — ordinary doc control', () => {
-  test('the same actions DO appear for a non-.openknowledge doc, proving the gate is the .openknowledge shape', () => {
+  test('a regular document allows file mutations and copying its relative path', async () => {
     renderMenu(docTarget('docs/note.md'));
     for (const label of OK_GATED_ACTIONS) {
       expect(screen.getByRole('menuitem', { name: label })).toBeTruthy();
     }
-  });
-
-  test('Copy relative path on an ordinary doc copies its own on-disk path', async () => {
-    renderMenu(docTarget('docs/note.md'));
     await userEvent.click(screen.getByRole('menuitem', { name: 'Relative path' }));
     expect(scheduleClipboardWrite).toHaveBeenCalledWith('docs/note.md');
   });
@@ -207,21 +199,11 @@ describe('EditorTabTargetMenuItems — reveal in a window with no local filesyst
     });
   });
 
-  test('a cloud window hides Reveal in Finder rather than disabling it', () => {
+  test('a cloud window hides local file actions and copies the relative path', async () => {
     installDesktopBridge('cloud');
     renderMenu(docTarget('notes/meeting.md'));
     expect(screen.queryByRole('menuitem', { name: /Reveal in Finder/ })).toBeNull();
-  });
-
-  test('a cloud window hides the Open with AI submenu', () => {
-    installDesktopBridge('cloud');
-    renderMenu(docTarget('notes/meeting.md'));
     expect(screen.queryByTestId('open-with-ai-submenu')).toBeNull();
-  });
-
-  test('a cloud window hides Full path and keeps Relative path', async () => {
-    installDesktopBridge('cloud');
-    renderMenu(docTarget('notes/meeting.md'));
     expect(screen.queryByRole('menuitem', { name: 'Copy path' })).toBeNull();
     expect(screen.queryByRole('menuitem', { name: 'Full path' })).toBeNull();
     await userEvent.click(screen.getByRole('menuitem', { name: 'Copy relative path' }));
@@ -237,27 +219,17 @@ describe('EditorTabTargetMenuItems — a browser tab with no desktop bridge', ()
     __resetServerCapabilitiesStoreForTests();
   });
 
-  test('a tab served by a server with local files keeps the Open with AI submenu', () => {
+  test('a server with local files offers Open with AI and Full path', () => {
     advertiseLocalFs(true);
     renderMenu(docTarget('notes/meeting.md'));
     expect(screen.queryByTestId('open-with-ai-submenu')).not.toBeNull();
-  });
-
-  test('a tab served by a server without local files hides it', () => {
-    advertiseLocalFs(false);
-    renderMenu(docTarget('notes/meeting.md'));
-    expect(screen.queryByTestId('open-with-ai-submenu')).toBeNull();
-  });
-
-  test('a tab served by a server with local files keeps Full path', () => {
-    advertiseLocalFs(true);
-    renderMenu(docTarget('notes/meeting.md'));
     expect(screen.getByRole('menuitem', { name: 'Full path' })).toBeTruthy();
   });
 
-  test('a tab served by a server without local files hides Full path and keeps Relative path', () => {
+  test('a server without local files offers only the relative path', () => {
     advertiseLocalFs(false);
     renderMenu(docTarget('notes/meeting.md'));
+    expect(screen.queryByTestId('open-with-ai-submenu')).toBeNull();
     expect(screen.getByRole('menuitem', { name: 'Copy relative path' })).toBeTruthy();
     expect(screen.queryByRole('menuitem', { name: 'Full path' })).toBeNull();
   });

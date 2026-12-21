@@ -303,13 +303,9 @@ describe('AppHeader', () => {
 
     const banners = screen.getAllByRole('banner');
     expect(banners).toHaveLength(1);
-    expect(screen.getByRole('banner', { name: 'Application' })).toBe(banners[0]);
-  });
+    const header = screen.getByRole('banner', { name: 'Application' });
+    expect(header).toBe(banners[0]);
 
-  test('lays out a leading, centre and trailing group in reading order', () => {
-    renderHeader();
-
-    const header = screen.getByRole('banner');
     const groups = Array.from(header.children).map((child) =>
       child.getAttributeNames().find((name) => name.startsWith('data-app-header-')),
     );
@@ -324,24 +320,15 @@ describe('AppHeader', () => {
   test('takes its height from the app-header height property the shell publishes', () => {
     renderHeader();
 
-    expectVisualClassTokens(screen.getByRole('banner').className, [
-      `h-[var(--ok-app-header-height,${APP_HEADER_HEIGHT})]`,
-    ]);
-  });
-
-  test('paints the shell chrome surface with no rule under it', () => {
-    renderHeader();
-
     const header = screen.getByRole('banner');
-    expectVisualClassTokens(header.className, ['bg-desk']);
+    expectVisualClassTokens(header.className, [
+      `h-[var(--ok-app-header-height,${APP_HEADER_HEIGHT})]`,
+      'bg-desk',
+    ]);
     expectVisualClassTokensAbsent(header.className, [
       'bg-background',
       'shadow-[inset_0_-1px_0_var(--border)]',
     ]);
-  });
-
-  test('reserves the macOS window buttons plus a 10px gap at its leading edge', () => {
-    renderHeader();
 
     expectVisualClassTokens(leadingGroup().className, [
       'ps-[calc(var(--ok-titlebar-reserve-left,0px)+0.625rem)]',

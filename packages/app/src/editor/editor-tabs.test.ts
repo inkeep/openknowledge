@@ -883,7 +883,7 @@ describe('applyDragPinMutation — drag-mutable pin state', () => {
   });
 });
 
-describe('tabParts — non-`.md` call-site shapes (folder + asset)', () => {
+describe('tabParts', () => {
   test('folder shape: docExt `/` produces baseName-with-trailing-slash label', () => {
     expect(tabParts('docs/guides', '/')).toEqual({
       baseName: 'guides',
@@ -909,6 +909,16 @@ describe('tabParts — non-`.md` call-site shapes (folder + asset)', () => {
       label: 'guide.md',
       prefix: 'docs/',
     });
+  });
+
+  test('splits a nested Markdown path and leaves the prefix empty at the root', () => {
+    expect(tabParts('meetings/2026/q1/notes.md', '.md')).toEqual({
+      prefix: 'meetings/2026/q1/',
+      baseName: 'notes',
+      extension: '.md',
+      label: 'notes.md',
+    });
+    expect(tabParts('notes.md', '.md')).toMatchObject({ prefix: '', baseName: 'notes' });
   });
 
   test('page shape: an .mdx page keeps .mdx in its label', () => {

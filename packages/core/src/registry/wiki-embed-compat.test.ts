@@ -23,11 +23,6 @@ const wikiEmbedFile = builtInComponents.find(
 );
 
 describe('WikiEmbedImage descriptor — registration', () => {
-  test('is registered in builtInComponents as a compat descriptor', () => {
-    expect(wikiEmbedImage).toBeDefined();
-    expect(wikiEmbedImage?.surface).toBe('compat');
-  });
-
   test('rendersAs the canonical `img`', () => {
     expect(wikiEmbedImage?.rendersAs).toBe('img');
   });
@@ -191,11 +186,6 @@ describe('WikiEmbedImage.serialize — source-form mdast emit', () => {
 });
 
 describe('WikiEmbedVideo descriptor — registration', () => {
-  test('is registered in builtInComponents as a compat descriptor', () => {
-    expect(wikiEmbedVideo).toBeDefined();
-    expect(wikiEmbedVideo?.surface).toBe('compat');
-  });
-
   test('rendersAs the canonical `video`', () => {
     expect(wikiEmbedVideo?.rendersAs).toBe('video');
   });
@@ -369,11 +359,6 @@ describe('WikiEmbedVideo.serialize — source-form mdast emit', () => {
 });
 
 describe('WikiEmbedAudio descriptor — registration', () => {
-  test('is registered in builtInComponents as a compat descriptor', () => {
-    expect(wikiEmbedAudio).toBeDefined();
-    expect(wikiEmbedAudio?.surface).toBe('compat');
-  });
-
   test('rendersAs the canonical `audio`', () => {
     expect(wikiEmbedAudio?.rendersAs).toBe('audio');
   });
@@ -547,11 +532,6 @@ describe('WikiEmbedAudio.serialize — source-form mdast emit', () => {
 });
 
 describe('WikiEmbedFile descriptor — registration', () => {
-  test('is registered in builtInComponents as a compat descriptor', () => {
-    expect(wikiEmbedFile).toBeDefined();
-    expect(wikiEmbedFile?.surface).toBe('compat');
-  });
-
   test('rendersAs the canonical `File`', () => {
     expect(wikiEmbedFile?.rendersAs).toBe('File');
   });

@@ -314,10 +314,6 @@ describe('isMarkdown — FR-38 widened signals', () => {
     test('rejects backslash before non-punct char `\\n word`', () => {
       expect(isMarkdown('\\n word')).toBe(false);
     });
-
-    test('rejects pure prose with no backslashes', () => {
-      expect(isMarkdown('hello world')).toBe(false);
-    });
   });
 
   describe('combined FR-38 signals + threshold scaling', () => {

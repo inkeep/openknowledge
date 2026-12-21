@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import { rejectionLoopGuardPlugin } from './rejection-loop-guard-plugin.ts';
 import GUARD_SCRIPT from './rejection-loop-guard-script.js?raw';
 
@@ -38,16 +38,6 @@ describe('rejectionLoopGuardPlugin', () => {
     expect(tags[0].attrs?.type).toBe('text/javascript');
   });
 
-  test('the injected bytes carry the STOP marker that guards the classic-script contract', () => {
-    const transform = plugin.transformIndexHtml as {
-      handler: () => Array<{ children: string }>;
-    };
-    const injected = transform.handler()[0].children;
-    expect(injected).toMatch(/STOP: /);
-    expect(injected).toContain('rejection-loop-guard-plugin.ts');
-    expect(injected).toContain('type="module"');
-  });
-
   test('plugin children match the guard-script file byte-for-byte', () => {
     const transform = plugin.transformIndexHtml as {
       handler: () => Array<{ children: string }>;
@@ -56,37 +46,9 @@ describe('rejectionLoopGuardPlugin', () => {
     expect(tags[0].children).toBe(GUARD_SCRIPT);
   });
 
-  test('injected script installs idempotently via window flag', () => {
-    expect(GUARD_SCRIPT).toContain('window.__okViteRejectionGuardInstalled');
-    expect(GUARD_SCRIPT).toMatch(/if \(window\.__okViteRejectionGuardInstalled\) return;/);
-    expect(GUARD_SCRIPT).toMatch(/window\.__okViteRejectionGuardInstalled = true;/);
-  });
-
-  test('match condition checks both message string and @vite/client stack', () => {
-    expect(GUARD_SCRIPT).toContain("'send was called before connect'");
-    expect(GUARD_SCRIPT).toContain("'@vite/client'");
-  });
-
-  test('listener calls stopImmediatePropagation and preventDefault', () => {
-    expect(GUARD_SCRIPT).toContain('event.stopImmediatePropagation();');
-    expect(GUARD_SCRIPT).toContain('event.preventDefault();');
-  });
-
-  test('warning logs at most once per session plus a 5-second bucket counter', () => {
-    expect(GUARD_SCRIPT).toContain('warned = false');
-    expect(GUARD_SCRIPT).toContain('warned = true');
-    expect(GUARD_SCRIPT).toContain('setInterval');
-    expect(GUARD_SCRIPT).toContain('5000');
-  });
-
-  test('script is parseable JavaScript', () => {
-    expect(() => new Function(GUARD_SCRIPT)).not.toThrow();
-  });
-
-  test('guard behavior — simulated unhandledrejection flow', () => {
+  test('installs once and reports suppressed Vite rejections in five-second intervals', () => {
     const listeners: Array<(event: PromiseRejectionEvent) => void> = [];
     const fakeWindow = {
-      __okViteRejectionGuardInstalled: undefined as boolean | undefined,
       addEventListener(type: string, listener: (event: PromiseRejectionEvent) => void) {
         if (type === 'unhandledrejection') listeners.push(listener);
       },
@@ -97,14 +59,13 @@ describe('rejectionLoopGuardPlugin', () => {
         warnCalls.push(msg);
       },
     };
-    const fakeSetInterval = () => 0;
-    new Function('window', 'console', 'setInterval', GUARD_SCRIPT)(
-      fakeWindow,
-      fakeConsole,
-      fakeSetInterval,
-    );
+    const setInterval = vi.fn<(callback: () => void, delay: number) => void>();
+    const install = new Function('window', 'console', 'setInterval', GUARD_SCRIPT);
+    install(fakeWindow, fakeConsole, setInterval);
+    install(fakeWindow, fakeConsole, setInterval);
 
-    expect(fakeWindow.__okViteRejectionGuardInstalled).toBe(true);
+    expect(setInterval).toHaveBeenCalledExactlyOnceWith(expect.any(Function), 5000);
+    const [report] = setInterval.mock.calls[0];
     expect(listeners).toHaveLength(1);
 
     let stopped = 0;
@@ -139,5 +100,10 @@ describe('rejectionLoopGuardPlugin', () => {
 
     fireWith(null);
     expect(stopped).toBe(2);
+
+    report();
+    expect(warnCalls[1]).toContain('suppressed 2');
+    report();
+    expect(warnCalls).toHaveLength(2);
   });
 });

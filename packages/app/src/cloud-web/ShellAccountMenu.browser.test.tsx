@@ -105,15 +105,10 @@ describe('the account menu', () => {
     );
   });
 
-  test('has no Billing item, since Billing lives in the workspace settings', async () => {
+  test('omits Billing and Credits from the account menu', async () => {
     await openMenu();
 
     expect(screen.queryByRole('menuitem', { name: 'Billing' })).toBeNull();
-  });
-
-  test('has no Credits item, since the third-party notices live in the help menu', async () => {
-    await openMenu();
-
     expect(screen.queryByRole('menuitem', { name: 'Credits' })).toBeNull();
   });
 

@@ -163,21 +163,11 @@ describe('EditorTabTargetMenuItems — reveal in a window showing a brain on thi
     });
   });
 
-  test('a local window still offers Reveal in Finder', () => {
+  test('a local window offers Finder, Open with AI and both path formats', () => {
     installDesktopBridge();
     renderMenu(docTarget('notes/meeting.md'));
     expect(screen.queryByRole('menuitem', { name: /Reveal in Finder/ })).not.toBeNull();
-  });
-
-  test('a local window offers the Open with AI submenu', () => {
-    installDesktopBridge();
-    renderMenu(docTarget('notes/meeting.md'));
     expect(screen.queryByTestId('open-with-ai-submenu')).not.toBeNull();
-  });
-
-  test('a local window offers Full path and copies the absolute path', () => {
-    installDesktopBridge();
-    renderMenu(docTarget('notes/meeting.md'));
     expect(screen.getByRole('menuitem', { name: 'Relative path' })).toBeTruthy();
     fireEvent.click(screen.getByRole('menuitem', { name: 'Full path' }));
     expect(scheduleClipboardWrite).toHaveBeenCalledWith('/workspace/notes/meeting.md');

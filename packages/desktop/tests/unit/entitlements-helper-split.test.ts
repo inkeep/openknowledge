@@ -34,10 +34,6 @@ function extractKeys(plistContent: string): string[] {
 }
 
 describe('macOS helper-process entitlements (Tahoe AMFI compliance)', () => {
-  test('build/entitlements.mac.inherit.plist exists', () => {
-    expect(existsSync(inheritPlist)).toBe(true);
-  });
-
   test('helper plist is well-formed XML and parseable', () => {
     expect(existsSync(inheritPlist)).toBe(true);
     const content = readFileSync(inheritPlist, 'utf8');

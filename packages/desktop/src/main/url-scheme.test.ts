@@ -160,10 +160,6 @@ describe('parseOpenKnowledgeUrl — valid inputs', () => {
     ).toBeNull();
   });
 
-  test('rejects when NEITHER path nor folder is present', () => {
-    expect(parseOpenKnowledgeUrl('openknowledge://open?project=/abs')).toBeNull();
-  });
-
   test('rejects an empty path or folder', () => {
     expect(parseOpenKnowledgeUrl('openknowledge://open?project=/abs&path=')).toBeNull();
     expect(parseOpenKnowledgeUrl('openknowledge://open?project=/abs&folder=')).toBeNull();
@@ -322,10 +318,6 @@ describe('parseOpenKnowledgeUrl — required params', () => {
 
   test('rejects empty brain', () => {
     expect(parseOpenKnowledgeUrl('openknowledge://open?project=&path=foo.md')).toBeNull();
-  });
-
-  test('rejects empty path', () => {
-    expect(parseOpenKnowledgeUrl('openknowledge://open?project=/abs&path=')).toBeNull();
   });
 });
 

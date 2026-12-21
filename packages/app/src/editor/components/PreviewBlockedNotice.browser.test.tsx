@@ -7,7 +7,7 @@ import { PreviewBlockedNotice } from './PreviewBlockedNotice';
 const DISMISS_NAME = 'Dismiss notice';
 
 describe('PreviewBlockedNotice', () => {
-  test('announces itself as a status region', () => {
+  test('announces the blocked URI and directive in a status region', () => {
     render(
       <PreviewBlockedNotice
         blocked={[{ directive: 'img-src', uri: 'http://insecure.example/tile.png' }]}
@@ -16,16 +16,6 @@ describe('PreviewBlockedNotice', () => {
       />,
     );
     expect(screen.getByRole('status')).toBeDefined();
-  });
-
-  test('names the blocked request (uri + directive)', () => {
-    render(
-      <PreviewBlockedNotice
-        blocked={[{ directive: 'img-src', uri: 'http://insecure.example/tile.png' }]}
-        truncated={false}
-        onDismiss={() => {}}
-      />,
-    );
     expect(screen.getByText('http://insecure.example/tile.png')).toBeDefined();
     expect(screen.getByText('img-src')).toBeDefined();
   });

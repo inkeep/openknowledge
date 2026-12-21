@@ -19,12 +19,6 @@ describe('autonomousFragmentEditAllowed', () => {
     expect(autonomousFragmentEditAllowed(fakeEditor())).toBe(true);
   });
 
-  test('blocks autonomous structural edits when the editor is source-mode-hidden', () => {
-    const editor = fakeEditor();
-    setEditorSourceMode(editor, true);
-    expect(autonomousFragmentEditAllowed(editor)).toBe(false);
-  });
-
   test('re-allows when the editor flips back to WYSIWYG', () => {
     const editor = fakeEditor();
     setEditorSourceMode(editor, true);

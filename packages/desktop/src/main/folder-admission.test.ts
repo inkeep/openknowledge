@@ -5,14 +5,12 @@ import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import {
   type DiscoverBrainOptions,
-  type DiscoverBrainResult,
   discoverBrain,
   type FolderPickValidation,
   isFilesystemRoot,
   isSystemDirectory,
   REJECTION_REASON_COPY,
   type RejectionReason,
-  type SensitivePathWarning,
   type ValidateFolderPickOptions,
   validateFolderPick,
 } from '@inkeep/openknowledge-server';
@@ -89,19 +87,6 @@ describe('validateFolderPick — purity + path normalization', () => {
     const a = validateFolderPick(join(HOME, 'Documents'), { homeDir: HOME });
     const b = validateFolderPick(join(HOME, 'Documents'), { homeDir: HOME });
     expect(a).toEqual(b);
-  });
-
-  test('warning kind type is exhaustively narrowed (compile-time + runtime)', () => {
-    const allKinds: readonly SensitivePathWarning['kind'][] = [
-      'home-documents',
-      'home-desktop',
-      'home-downloads',
-      'volumes-mount',
-    ];
-    for (const kind of allKinds) {
-      const w: SensitivePathWarning = { kind };
-      expect(typeof w.kind).toBe('string');
-    }
   });
 });
 
@@ -646,8 +631,8 @@ describe('discoverBrain — symlink resolution + canonical paths', () => {
   });
 });
 
-describe('discoverBrain — type surface', () => {
-  test('RejectionReason union is exhaustively enumerated', () => {
+describe('discoverBrain — rejection messages', () => {
+  test('has a message for every rejection reason', () => {
     const allReasons: readonly RejectionReason[] = [
       'symlink-escape',
       'unreadable',
@@ -659,7 +644,6 @@ describe('discoverBrain — type surface', () => {
       'trash',
       'settings-folder',
     ];
-    for (const r of allReasons) expect(typeof r).toBe('string');
     expect(Object.keys(REJECTION_REASON_COPY).sort()).toEqual([...allReasons].sort());
   });
 
@@ -676,20 +660,6 @@ describe('discoverBrain — type surface', () => {
     } finally {
       vi.unstubAllEnvs();
     }
-  });
-
-  test('DiscoverBrainOptions and DiscoverBrainResult are import-able', () => {
-    const opts: DiscoverBrainOptions = { homeDir: HOME, dirSizeProbe: null };
-    const empty: ValidateFolderPickOptions = {};
-    expect(opts.homeDir).toBe(HOME);
-    expect(empty).toEqual({});
-    const r: DiscoverBrainResult = { kind: 'rejected', reason: 'unreadable' };
-    expect(r.kind).toBe('rejected');
-  });
-
-  test('FolderPickValidation is import-able', () => {
-    const v: FolderPickValidation = { warnings: [], blocked: false };
-    expect(v.blocked).toBe(false);
   });
 });
 

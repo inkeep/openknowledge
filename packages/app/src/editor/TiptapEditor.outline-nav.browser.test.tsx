@@ -157,19 +157,12 @@ describe('outline navigation in the WYSIWYG editor', () => {
       .map((m) => m.properties);
   }
 
-  test('scrolls the heading the clicked row names', async () => {
+  test('scrolls to the clicked heading with scroll restoration suspended', async () => {
     await renderEditor();
 
     await clickOutlineRow(1, 'middle');
 
     expect(scrolled.map((el) => el.textContent)).toEqual(['Middle']);
-  });
-
-  test('the click stands the document scroll-restore down while it lands', async () => {
-    await renderEditor();
-
-    await clickOutlineRow(1, 'middle');
-
     expect(suppressedAtScroll).toEqual([true]);
   });
 

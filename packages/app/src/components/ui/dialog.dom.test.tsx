@@ -44,32 +44,12 @@ async function renderDialogContent() {
 describe('Dialog runtime class contracts', () => {
   afterEach(() => cleanup());
 
-  test('exports the full Dialog API surface', async () => {
-    const mod = await import('./dialog');
-    for (const name of [
-      'Dialog',
-      'DialogBody',
-      'DialogClose',
-      'DialogContent',
-      'DialogDescription',
-      'DialogFooter',
-      'DialogHeader',
-      'DialogOverlay',
-      'DialogPortal',
-      'DialogTitle',
-      'DialogTrigger',
-    ]) {
-      expect(typeof (mod as Record<string, unknown>)[name]).toBe('function');
-    }
-  });
-
-  test('overlay carries drag opt-out, fade motion, and reduced-motion opt-in', async () => {
+  test('content is centered, drag-safe, and uses zoom/fade motion without slides', async () => {
     await renderDialogContent();
 
     const overlay = document.querySelector('[data-slot="dialog-overlay"]');
     expect(overlay).toBeTruthy();
-    const className = overlay?.getAttribute('class') ?? '';
-    expectVisualClassTokens(className, [
+    expectVisualClassTokens(overlay?.getAttribute('class'), [
       'duration-100',
       'data-open:animate-in',
       'data-open:fade-in-0',
@@ -78,14 +58,10 @@ describe('Dialog runtime class contracts', () => {
       '[-webkit-app-region:no-drag]',
       ...A11Y_OPT_IN,
     ]);
-  });
-
-  test('content is centered, drag-safe, and uses zoom/fade motion without slides', async () => {
-    await renderDialogContent();
 
     const content = document.querySelector('[data-slot="dialog-content"]');
     expect(content).toBeTruthy();
-    const className = content?.getAttribute('class') ?? '';
+    const className = content?.getAttribute('class');
     expectVisualClassTokens(className, [
       'top-1/2',
       '-translate-y-1/2',
@@ -103,10 +79,6 @@ describe('Dialog runtime class contracts', () => {
       ...A11Y_OPT_IN,
     ]);
     expectVisualClassTokensAbsent(className, ['slide-in-from']);
-  });
-
-  test('snappy transition tier does not return on runtime surfaces', async () => {
-    await renderDialogContent();
 
     const surfaces = [
       ...document.querySelectorAll('[data-slot="dialog-overlay"], [data-slot="dialog-content"]'),
@@ -173,7 +145,12 @@ describe('Dialog footer typography', () => {
 
   test('the footer carries the treatment for every button it contains', async () => {
     const { Button } = await import('./button');
-    await renderFooter(<Button variant="outline">Cancel</Button>);
+    await renderFooter(
+      <>
+        <Button variant="outline">Cancel</Button>
+        <Button variant="ghost">Back</Button>
+      </>,
+    );
 
     expectVisualClassTokens(
       document.querySelector('[data-slot="dialog-footer"]')?.getAttribute('class'),
@@ -183,16 +160,6 @@ describe('Dialog footer typography', () => {
         '[&_[data-slot=button]]:font-mono',
         '[&_[data-slot=button]]:uppercase',
       ],
-    );
-  });
-
-  test('footer choices do not re-declare the treatment the footer already supplies', async () => {
-    const { Button } = await import('./button');
-    await renderFooter(
-      <>
-        <Button variant="outline">Cancel</Button>
-        <Button variant="ghost">Back</Button>
-      </>,
     );
 
     for (const label of ['Cancel', 'Back']) {

@@ -1,7 +1,6 @@
-import { describe, expect, test, vi } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import type { OkMcpWiringShowPayload } from '@/lib/desktop-bridge-types';
-import { McpConsentDialog } from './McpConsentDialog';
-import { connectableEditors, isPathRowActionable, type ToastImpl } from './McpConsentDialogBody';
+import { connectableEditors, isPathRowActionable } from './McpConsentDialogBody';
 
 type EditorDetection = OkMcpWiringShowPayload['detectedEditors'][number];
 
@@ -67,38 +66,5 @@ describe('isPathRowActionable', () => {
         alreadyInstalled: true,
       }),
     ).toBe(false);
-  });
-});
-
-describe('McpConsentDialog module shape', () => {
-  test('exports the component + the pure write-set helpers + ToastImpl type', () => {
-    expect(typeof McpConsentDialog).toBe('function');
-    expect(typeof connectableEditors).toBe('function');
-    expect(typeof isPathRowActionable).toBe('function');
-    const toastShape: ToastImpl = { error: () => {}, warning: () => {}, message: () => {} };
-    expect(typeof toastShape.error).toBe('function');
-    expect(typeof toastShape.message).toBe('function');
-  });
-
-  test('ToastImpl exposes the error and message methods the dialog injects', () => {
-    const errors: string[] = [];
-    const messages: string[] = [];
-    const toast: ToastImpl = {
-      error: (msg) => errors.push(msg),
-      warning: (msg) => messages.push(msg),
-      message: (msg) => messages.push(msg),
-    };
-    toast.error('boom');
-    toast.message('fyi');
-    expect(errors).toEqual(['boom']);
-    expect(messages).toEqual(['fyi']);
-  });
-
-  test('mock module-level usage check: toast methods are invocable from a Set-like context', () => {
-    const spy = vi.fn((_msg: string) => {});
-    const toast: ToastImpl = { error: spy, warning: vi.fn(), message: vi.fn() };
-    toast.error('hello');
-    expect(spy.mock.calls.length).toBe(1);
-    expect(spy.mock.calls[0]).toEqual(['hello']);
   });
 });

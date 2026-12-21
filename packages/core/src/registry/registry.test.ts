@@ -20,11 +20,6 @@ describe('createRegistry', () => {
     expect(callout?.category).toBe('content');
   });
 
-  test('get returns undefined for unregistered names', () => {
-    const registry = createRegistry();
-    expect(registry.get('DataViz')).toBeUndefined();
-  });
-
   test('getOrWildcard returns wildcard meta for unregistered names', () => {
     const registry = createRegistry();
     const unknown = registry.getOrWildcard('DataViz');

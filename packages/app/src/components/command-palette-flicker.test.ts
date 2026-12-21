@@ -2,10 +2,6 @@ import { describe, expect, test } from 'vitest';
 import { computeVisibleSearchResults } from './CommandPalette';
 import type { BrainSearchEntry, WorkspaceEntry } from './command-palette-search';
 
-type VisibleSearchResultsHelper = typeof computeVisibleSearchResults;
-
-const helper: VisibleSearchResultsHelper = computeVisibleSearchResults;
-
 const apiResultsForPriorQuery: readonly BrainSearchEntry[] = [
   { kind: 'file', path: 'aa.md', name: 'aa', snippet: 'queue manager handles items' },
   { kind: 'file', path: 'bb.md', name: 'bb', snippet: 'quartz crystal vibrates' },
@@ -18,12 +14,8 @@ const apiResultsForCurrentQuery: readonly BrainSearchEntry[] = [
 const fallbackResults: readonly WorkspaceEntry[] = [{ kind: 'file', path: 'cc.md', name: 'cc' }];
 
 describe('computeVisibleSearchResults — stale-while-revalidate contract', () => {
-  test('helper is exported and is a function', () => {
-    expect(typeof helper).toBe('function');
-  });
-
   test('mid-keystroke loading: prior API results stay visible (stale-while-revalidate)', () => {
-    const visible = helper({
+    const visible = computeVisibleSearchResults({
       searchResults: apiResultsForPriorQuery,
       fallbackSearchResults: fallbackResults,
       searchStatus: 'loading',
@@ -33,7 +25,7 @@ describe('computeVisibleSearchResults — stale-while-revalidate contract', () =
   });
 
   test('loading with empty results: fall back to local corpus', () => {
-    const visible = helper({
+    const visible = computeVisibleSearchResults({
       searchResults: [],
       fallbackSearchResults: fallbackResults,
       searchStatus: 'loading',
@@ -43,7 +35,7 @@ describe('computeVisibleSearchResults — stale-while-revalidate contract', () =
   });
 
   test('idle with empty results: fall back to local corpus', () => {
-    const visible = helper({
+    const visible = computeVisibleSearchResults({
       searchResults: [],
       fallbackSearchResults: fallbackResults,
       searchStatus: 'idle',
@@ -53,7 +45,7 @@ describe('computeVisibleSearchResults — stale-while-revalidate contract', () =
   });
 
   test('error with empty results: fall back to local corpus', () => {
-    const visible = helper({
+    const visible = computeVisibleSearchResults({
       searchResults: [],
       fallbackSearchResults: fallbackResults,
       searchStatus: 'error',
@@ -65,7 +57,7 @@ describe('computeVisibleSearchResults — stale-while-revalidate contract', () =
   test.each(['not-ready', 'paused'] as const)(
     '%s with empty results: fall back to local corpus',
     (searchStatus) => {
-      const visible = helper({
+      const visible = computeVisibleSearchResults({
         searchResults: [],
         fallbackSearchResults: fallbackResults,
         searchStatus,
@@ -76,7 +68,7 @@ describe('computeVisibleSearchResults — stale-while-revalidate contract', () =
   );
 
   test('success with empty result: empty list, NOT fallback', () => {
-    const visible = helper({
+    const visible = computeVisibleSearchResults({
       searchResults: [],
       fallbackSearchResults: fallbackResults,
       searchStatus: 'success',
@@ -86,7 +78,7 @@ describe('computeVisibleSearchResults — stale-while-revalidate contract', () =
   });
 
   test('post-fetch swap: new API results replace prior results', () => {
-    const visible = helper({
+    const visible = computeVisibleSearchResults({
       searchResults: apiResultsForCurrentQuery,
       fallbackSearchResults: fallbackResults,
       searchStatus: 'success',

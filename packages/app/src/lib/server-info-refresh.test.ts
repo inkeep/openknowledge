@@ -54,15 +54,6 @@ vi.mock('./server-version-store', () => ({
 }));
 
 describe('createSyncedReconnectGate', () => {
-  test('does NOT fire on the first invocation (cold boot)', () => {
-    let calls = 0;
-    const gate = createSyncedReconnectGate(() => {
-      calls += 1;
-    });
-    gate();
-    expect(calls).toBe(0);
-  });
-
   test('fires on the second and every subsequent invocation', () => {
     let calls = 0;
     const gate = createSyncedReconnectGate(() => {

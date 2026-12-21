@@ -56,16 +56,9 @@ describe('splitVisibleParticipants', () => {
 });
 
 describe('WRITING_PULSE_MIN_MS', () => {
-  test('is at least 500ms — below this, animate-pulse barely starts', () => {
+  test('keeps the writing pulse visible for 500–2000 ms', () => {
     expect(WRITING_PULSE_MIN_MS).toBeGreaterThanOrEqual(500);
-  });
-
-  test('is at most 2000ms — beyond this, pulse lingers into the next write and feels laggy', () => {
     expect(WRITING_PULSE_MIN_MS).toBeLessThanOrEqual(2000);
-  });
-
-  test('is not set to a value that exactly matches AGENT_PRESENCE_STALE_MS', () => {
-    expect(WRITING_PULSE_MIN_MS).not.toBe(5_000);
   });
 });
 

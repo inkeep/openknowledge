@@ -65,9 +65,4 @@ describe('convention-cap-graduation sweep — real-cycle integration', () => {
     },
     SAMPLE_TIMEOUT_MS,
   );
-
-  test('integration gate is opt-in — bare bun run check does not require a dev server', () => {
-    const gateActive = process.env.OK_SWEEP_INTEGRATION === '1';
-    expect(typeof gateActive).toBe('boolean');
-  });
 });

@@ -19,17 +19,14 @@ function brainMcpWrite(principalId: string, connection: string, type = 'desktop_
 }
 
 describe('writes through the brain MCP door name the chat only for the person who runs it', () => {
-  test.each([
-    ['the connection header the chat sends', THREAD],
-    ['the connection id its tools read from the environment', THREAD],
-  ])('when the door is given %s', (_source, connection) => {
-    expect(followedAgentId(brainMcpWrite(CHAT_RUNNER, connection), CHAT_RUNNER)).toBe(
+  test('the connection header identifies the thread for its owner', () => {
+    expect(followedAgentId(brainMcpWrite(CHAT_RUNNER, THREAD), CHAT_RUNNER)).toBe(
       threadAgentSessionId(THREAD),
     );
-    expect(followedAgentId(brainMcpWrite(CHAT_RUNNER, connection), CHAT_RUNNER)).not.toBe(
+    expect(followedAgentId(brainMcpWrite(CHAT_RUNNER, THREAD), CHAT_RUNNER)).not.toBe(
       threadAgentSessionId(OTHER_THREAD),
     );
-    expect(followedAgentId(brainMcpWrite(OTHER_MEMBER, connection), CHAT_RUNNER)).not.toBe(
+    expect(followedAgentId(brainMcpWrite(OTHER_MEMBER, THREAD), CHAT_RUNNER)).not.toBe(
       threadAgentSessionId(THREAD),
     );
   });

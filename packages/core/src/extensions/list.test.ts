@@ -17,29 +17,17 @@ const extensions = [Document, Paragraph, Text, ListNode, ListItemNode];
 const schema = getSchema(extensions);
 
 describe('ListNode schema', () => {
-  test('list node exists in schema with correct name', () => {
+  test('list is a block in the list group and requires at least one list item', () => {
     expect(schema.nodes.list).toBeDefined();
     expect(schema.nodes.list.name).toBe('list');
-  });
-
-  test('listItem node exists in schema with correct name', () => {
-    expect(schema.nodes.listItem).toBeDefined();
-    expect(schema.nodes.listItem.name).toBe('listItem');
-  });
-
-  test('list node is in block group', () => {
     expect(schema.nodes.list.spec.group).toContain('block');
-  });
-
-  test('list node is in list group', () => {
     expect(schema.nodes.list.spec.group).toContain('list');
-  });
-
-  test('list node content is listItem+', () => {
     expect(schema.nodes.list.spec.content).toBe('listItem+');
   });
 
-  test('listItem content is paragraph block*', () => {
+  test('listItem starts with a paragraph followed by optional blocks', () => {
+    expect(schema.nodes.listItem).toBeDefined();
+    expect(schema.nodes.listItem.name).toBe('listItem');
     expect(schema.nodes.listItem.spec.content).toBe('paragraph block*');
   });
 

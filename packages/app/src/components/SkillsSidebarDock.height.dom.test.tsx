@@ -84,17 +84,13 @@ function content(): HTMLElement {
   return el;
 }
 
-test('expanding onto an empty list does not freeze the dock at the empty height', () => {
-  renderDock();
+test('the dock still shows its rows when the list lands after the open', () => {
+  const { rerender } = renderDock();
   expand();
 
   expect(content().style.height).toBe('');
   expect(content().style.maxHeight).toBe('45vh');
-});
-
-test('the dock still shows its rows when the list lands after the open', () => {
-  const { rerender } = renderDock();
-  expand();
+  expect(readSkillsDockHeight()).toBe(null);
 
   sectionRows = Array.from({ length: 134 }, (_, i) => `skill ${i}`);
   boxHeight = 2400;
@@ -107,12 +103,6 @@ test('the dock still shows its rows when the list lands after the open', () => {
   screen.getByText('skill 133');
   expect(content().style.height).toBe('');
   expect(content().style.maxHeight).toBe('45vh');
-});
-
-test('nothing is persisted by merely opening the dock', () => {
-  renderDock();
-  expand();
-  expect(readSkillsDockHeight()).toBe(null);
 });
 
 test('the resize handle reports the panel it is actually attached to', () => {
@@ -149,12 +139,6 @@ test('with Files collapsed the dock fills the sidebar instead of capping at 45vh
   expect(content().style.maxHeight).toBe('');
   expect(content().className).toContain('flex-1');
   expect(content().style.height).toBe('');
-});
-
-test('with Files collapsed there is no resize handle — nothing to size against', () => {
-  renderDock({ filesOpen: false });
-  expand();
-
   expect(screen.queryByTestId('skills-dock-resize')).toBeNull();
 });
 

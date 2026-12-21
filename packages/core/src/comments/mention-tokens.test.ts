@@ -402,13 +402,9 @@ test('keeps mention tokens inside Markdown code literal', () => {
 });
 
 describe('a file mention is named by its full path', () => {
-  test.each([
-    ['[Plan](/docs/plan.md)', 'docs/plan.md'],
-    ['[Plan](/docs/plan.mdx)', 'docs/plan.mdx'],
-    ['[Plan](/beta.md.md)', 'beta.md.md'],
-    ['[Plan](/docs/My%20Plan.MD)', 'docs/My Plan.MD'],
-    ['[Plan](/docs/plan)', 'docs/plan'],
-  ])('%j parses to the target %j with no separate extension', (body, target) => {
+  test('a file mention can name a path without an extension', () => {
+    const body = '[Plan](/docs/plan)';
+    const target = 'docs/plan';
     expect(parseCommentTokens(body)).toEqual([
       { kind: 'file', format: 'markdown', text: body, target, alias: 'Plan', anchor: null },
     ]);

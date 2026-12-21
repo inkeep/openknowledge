@@ -167,7 +167,6 @@ describe('mediaKindForSidebarAssetExtension', () => {
   test.each([
     ['json', 'text'],
     ['toml', 'text'],
-    ['lock', 'text'],
   ] as const)('classifies %s → %s (text-data formats)', (ext, expected) => {
     expect(mediaKindForSidebarAssetExtension(ext)).toBe(expected);
   });

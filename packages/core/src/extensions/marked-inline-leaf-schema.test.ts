@@ -20,10 +20,6 @@ describe('inline leaf nodes are legal mark carriers (schema legality)', () => {
   for (const nodeName of MARKED_INLINE_LEAF_NODES) {
     const nodeType = schema.nodes[nodeName];
 
-    test(`${nodeName} exists in the shared schema`, () => {
-      expect(nodeType, `node ${nodeName} missing from schema`).toBeDefined();
-    });
-
     for (const markName of EMPHASIS_MARKS) {
       test(`${nodeName} allows the ${markName} mark`, () => {
         const markType = schema.marks[markName];

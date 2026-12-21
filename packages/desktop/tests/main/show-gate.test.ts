@@ -360,16 +360,6 @@ describe('createShowGateRegistry — dispose + cleanup', () => {
     expect(b.show).toHaveBeenCalledTimes(1);
   });
 
-  test('shown window is removed from registry — late fireThemeApplied is no-op', () => {
-    const win = makeWindow();
-    env.registry.register(win, { kind: 'main' });
-    win.fireReadyToShow();
-    env.registry.fireThemeApplied(win);
-    expect(win.show).toHaveBeenCalledTimes(1);
-    env.registry.fireThemeApplied(win);
-    expect(win.show).toHaveBeenCalledTimes(1);
-  });
-
   test('dispose() clears the safety timer so the closure is not pinned past dispose', () => {
     const win = makeWindow();
     const dispose = env.registry.register(win, { kind: 'main' });

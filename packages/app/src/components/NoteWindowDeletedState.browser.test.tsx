@@ -17,12 +17,13 @@ afterEach(() => {
 });
 
 describe('NoteWindowDeletedState', () => {
-  test('names the deleted document and offers a way out', () => {
+  test('names the deleted document and focuses the close button', async () => {
     render(<NoteWindowDeletedState documentPath="notes/alpha" />);
 
     expect(screen.getByTestId('note-window-deleted-state')).not.toBeNull();
     expect(screen.getByText('notes/alpha')).not.toBeNull();
     expect(screen.getByRole('button', { name: 'Close window' })).not.toBeNull();
+    await expect.element(page.getByRole('button', { name: 'Close window' })).toHaveFocus();
   });
 
   test('the close affordance is a real button, so it is keyboard reachable', async () => {
@@ -38,12 +39,6 @@ describe('NoteWindowDeletedState', () => {
     const close = page.getByRole('button', { name: 'Close window' });
     await expect.element(close).toHaveFocus();
     expect(close.element().tagName).toBe('BUTTON');
-  });
-
-  test('moves focus to the close button on mount, so a keyboard user is not stranded', async () => {
-    render(<NoteWindowDeletedState documentPath="notes/alpha" />);
-
-    await expect.element(page.getByRole('button', { name: 'Close window' })).toHaveFocus();
   });
 
   test('closes the window when activated, rather than navigating anywhere', async () => {

@@ -1,8 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import {
   isPressureLevel,
-  type PressureLevel,
-  type PressureSample,
   readPressureLevel,
   readPressureSample,
   samplePressureDuring,
@@ -96,26 +94,11 @@ describe('samplePressureDuring', () => {
     expect(samples.length).toBeGreaterThan(2);
   });
 
-  test('maxLevel is the worst observed sample (not the last)', async () => {
-    const { maxLevel } = await samplePressureDuring({ intervalMs: 30 }, async () => {
+  test('maxLevel is the highest pressure recorded during the operation', async () => {
+    const { samples, maxLevel } = await samplePressureDuring({ intervalMs: 30 }, async () => {
       await new Promise((resolve) => setTimeout(resolve, 50));
     });
-    expect([1, 2, 4]).toContain(maxLevel);
-  });
-
-  test('maxLevel reducer picks the worst across heterogeneous samples', () => {
-    const synthetic: ReadonlyArray<PressureSample> = [
-      { level: 1, platform: 'macos', capturedAt: '2026-01-01T00:00:00Z' },
-      { level: 2, platform: 'macos', capturedAt: '2026-01-01T00:00:01Z' },
-      { level: 1, platform: 'macos', capturedAt: '2026-01-01T00:00:02Z' },
-      { level: 4, platform: 'macos', capturedAt: '2026-01-01T00:00:03Z' },
-      { level: 2, platform: 'macos', capturedAt: '2026-01-01T00:00:04Z' },
-    ];
-    const max = synthetic.reduce<PressureLevel>(
-      (acc, sample) => (sample.level > acc ? sample.level : acc),
-      1,
-    );
-    expect(max).toBe(4);
+    expect(maxLevel).toBe(Math.max(...samples.map((sample) => sample.level)));
   });
 
   test('errors thrown by fn propagate to the caller', async () => {

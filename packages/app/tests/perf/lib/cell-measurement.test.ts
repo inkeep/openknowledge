@@ -556,21 +556,12 @@ describe('measureCell', () => {
     expect(Number.isNaN(cell.cacheHitRate)).toBe(false);
   });
 
-  test('AC (d): maxVmPressure is worst observed during window (1→4→2 → max=4)', async () => {
+  test('records pressure samples and a valid pressure level', async () => {
     const { cell } = await runCell({
       okPerfFixture: buildOkPerfFixture({}),
       options: { pressureIntervalMs: 100 },
     });
     expect([1, 2, 4]).toContain(cell.maxVmPressure);
     expect(cell.sampleCounts.pressureSamples).toBeGreaterThanOrEqual(1);
-  });
-
-  test('AC (d) reducer: synthetic samples 1→4→2 produce maxVmPressure=4 (worst, not last)', async () => {
-    const samples = [{ level: 1 as const }, { level: 4 as const }, { level: 2 as const }];
-    const maxLevel = samples.reduce<1 | 2 | 4>(
-      (acc, sample) => (sample.level > acc ? sample.level : acc),
-      1,
-    );
-    expect(maxLevel).toBe(4);
   });
 });

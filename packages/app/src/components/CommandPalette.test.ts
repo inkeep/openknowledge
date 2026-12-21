@@ -1,12 +1,5 @@
 import { describe, expect, test, vi } from 'vitest';
-import { CommandPalette, runWithToast } from './CommandPalette';
-
-describe('CommandPalette module', () => {
-  test('Component module imports cleanly', () => {
-    expect(typeof CommandPalette).toBe('function');
-    expect(typeof runWithToast).toBe('function');
-  });
-});
+import { runWithToast } from './CommandPalette';
 
 describe('CommandPalette.runWithToast (IPC rejection → toast feedback)', () => {
   test('success: no toast.error fires', async () => {
@@ -35,20 +28,6 @@ describe('CommandPalette.runWithToast (IPC rejection → toast feedback)', () =>
     const toastApi = { error: vi.fn(() => {}) };
     await runWithToast(() => Promise.reject(new Error('')), 'Command failed.', toastApi);
     expect(toastApi.error).toHaveBeenCalledWith('Command failed.');
-  });
-
-  test('does not re-throw on rejection (runAction continues)', async () => {
-    const toastApi = { error: vi.fn(() => {}) };
-    let afterAwait = false;
-    await runWithToast(() => Promise.reject(new Error('x')), 'Command failed.', toastApi);
-    afterAwait = true;
-    expect(afterAwait).toBe(true);
-  });
-
-  test('success path fires NO toast even on the internal setError(null) clear', async () => {
-    const toastApi = { error: vi.fn(() => {}) };
-    await runWithToast(() => Promise.resolve(), 'Command failed.', toastApi);
-    expect(toastApi.error).not.toHaveBeenCalled();
   });
 
   test('falls back to module toast API when toastApi is omitted', async () => {

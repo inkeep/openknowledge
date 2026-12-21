@@ -55,7 +55,7 @@ describe('tableWithMovedRow', () => {
     ['C1', 'C2'],
   ]);
 
-  test('move down: from=1 to=3 → A lands between B and C (dest = to − 1)', () => {
+  test('moves A between B and C while preserving table structure and cell types', () => {
     const result = tableWithMovedRow(t, 1, 3);
     expect(tableTexts(result)).toEqual([
       ['H1', 'H2'],
@@ -63,6 +63,14 @@ describe('tableWithMovedRow', () => {
       ['A1', 'A2'],
       ['C1', 'C2'],
     ]);
+    expect(tableCellKinds(result)).toEqual([
+      ['H', 'H'],
+      ['C', 'C'],
+      ['C', 'C'],
+      ['C', 'C'],
+    ]);
+    expect(result.type.name).toBe('table');
+    expect(result.childCount).toBe(4);
   });
 
   test('move down to end: from=1 to=4 → A ends up last', () => {
@@ -84,22 +92,6 @@ describe('tableWithMovedRow', () => {
       ['B1', 'B2'],
     ]);
   });
-
-  test('cell node types travel with their row (movement preserves them)', () => {
-    const result = tableWithMovedRow(t, 1, 3);
-    expect(tableCellKinds(result)).toEqual([
-      ['H', 'H'],
-      ['C', 'C'],
-      ['C', 'C'],
-      ['C', 'C'],
-    ]);
-  });
-
-  test('table attrs and cell content preserved on move', () => {
-    const result = tableWithMovedRow(t, 1, 3);
-    expect(result.type.name).toBe('table');
-    expect(result.childCount).toBe(4);
-  });
 });
 
 describe('tableWithMovedColumn', () => {
@@ -109,13 +101,18 @@ describe('tableWithMovedColumn', () => {
     ['B1', 'B2', 'B3'],
   ]);
 
-  test('move down: from=0 to=2 → col 0 lands between col 1 and col 2', () => {
+  test('moves the first column between the other two and preserves row structure', () => {
     const result = tableWithMovedColumn(t, 0, 2);
     expect(tableTexts(result)).toEqual([
       ['H2', 'H1', 'H3'],
       ['A2', 'A1', 'A3'],
       ['B2', 'B1', 'B3'],
     ]);
+    expect(result.childCount).toBe(3);
+    result.forEach((r) => {
+      expect(r.type.name).toBe('tableRow');
+      expect(r.childCount).toBe(3);
+    });
   });
 
   test('move to end: from=0 to=3 → col 0 ends up last', () => {
@@ -134,15 +131,6 @@ describe('tableWithMovedColumn', () => {
       ['A3', 'A1', 'A2'],
       ['B3', 'B1', 'B2'],
     ]);
-  });
-
-  test('each row rebuilt with row attrs preserved', () => {
-    const result = tableWithMovedColumn(t, 0, 2);
-    expect(result.childCount).toBe(3);
-    result.forEach((r) => {
-      expect(r.type.name).toBe('tableRow');
-      expect(r.childCount).toBe(3);
-    });
   });
 });
 

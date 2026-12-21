@@ -110,10 +110,11 @@ describe('outline dispatch breadcrumb', () => {
     await screen.findByRole('button', { name: 'Gamma' });
   }
 
-  test('a click records the ordinal, the list it indexed, and the mode', async () => {
+  test('a click records the heading level, index, list size and mode without dropping fields', async () => {
     await renderPanel();
     await userEvent.click(screen.getByRole('button', { name: 'Gamma' }));
-    expect(breadcrumbs(OUTLINE_NAV_DISPATCH_BREADCRUMB)).toEqual([
+    const lines = breadcrumbs(OUTLINE_NAV_DISPATCH_BREADCRUMB);
+    expect(lines).toEqual([
       expect.objectContaining({
         documentPath: DOC_PATH,
         index: 2,
@@ -123,6 +124,7 @@ describe('outline dispatch breadcrumb', () => {
         activeIndex: -1,
       }),
     ]);
+    expect('droppedReservedFields' in lines[0]).toBe(false);
   });
 
   test('the dispatch is recorded even when no consumer answers it', async () => {
@@ -138,14 +140,6 @@ describe('outline dispatch breadcrumb', () => {
     expect(breadcrumbs(OUTLINE_NAV_DISPATCH_BREADCRUMB)).toEqual([
       expect.objectContaining({ index: 1, mode: 'source', headingLevel: 3 }),
     ]);
-  });
-
-  test('the heading depth reaches the line rather than being eaten as a reserved key', async () => {
-    await renderPanel();
-    await userEvent.click(screen.getByRole('button', { name: 'Gamma' }));
-    const [line] = breadcrumbs(OUTLINE_NAV_DISPATCH_BREADCRUMB);
-    expect(line.headingLevel).toBe(2);
-    expect('droppedReservedFields' in line).toBe(false);
   });
 
   test('the marker position rides along, so the panel disagreeing with itself is visible', async () => {

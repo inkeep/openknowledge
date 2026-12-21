@@ -412,11 +412,6 @@ afterEach(() => {
 });
 
 describe('BottomComposer (shell behavior)', () => {
-  test('exports the component', async () => {
-    const mod = await import('./BottomComposer');
-    expect(typeof mod.BottomComposer).toBe('function');
-  });
-
   test('renders a persistent Ask AI field with picker + send, no idle pill and no shortcut badge', () => {
     renderComposer();
 

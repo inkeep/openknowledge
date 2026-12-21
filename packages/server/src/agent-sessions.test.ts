@@ -634,25 +634,17 @@ describe('per-session origin — US-007', () => {
 });
 
 describe('per-session UndoManager — US-008', () => {
-  test('session.um exists and is a Y.UndoManager', async () => {
+  test('the session UndoManager tracks edits but excludes undo operations', async () => {
     const session = await manager.getSession('doc.md', 'agent-alice');
     expect(session.um).toBeInstanceOf(Y.UndoManager);
+    expect(session.um.trackedOrigins.has(session.origin)).toBe(true);
+    expect(session.um.trackedOrigins.has(session.undoOrigin)).toBe(false);
   });
 
   test('session.undoOrigin is deep-frozen', async () => {
     const session = await manager.getSession('doc.md', 'agent-alice');
     expect(Object.isFrozen(session.undoOrigin)).toBe(true);
     expect(Object.isFrozen(session.undoOrigin.context)).toBe(true);
-  });
-
-  test('um.trackedOrigins contains session.origin by identity', async () => {
-    const session = await manager.getSession('doc.md', 'agent-alice');
-    expect(session.um.trackedOrigins.has(session.origin)).toBe(true);
-  });
-
-  test('um.trackedOrigins does NOT contain undoOrigin', async () => {
-    const session = await manager.getSession('doc.md', 'agent-alice');
-    expect(session.um.trackedOrigins.has(session.undoOrigin)).toBe(false);
   });
 
   test('different sessions have independent UndoManagers (not ===)', async () => {

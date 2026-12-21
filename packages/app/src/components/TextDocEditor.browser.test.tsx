@@ -55,17 +55,10 @@ describe('TextDocEditor host contract', () => {
     unmount();
   });
 
-  test('renders the host attribute used by the composer-inset selector', () => {
+  test('registers its CodeMirror under the text document host until unmount', () => {
     const { container, unmount } = mountTextDocEditor();
 
     expect(container.querySelector(HOST_SELECTOR)).not.toBeNull();
-
-    unmount();
-  });
-
-  test('registers its CodeMirror under the textDocEditor host while it is mounted', () => {
-    const { container, unmount } = mountTextDocEditor();
-
     const entry = getFullPageCmEntryForDoc(DOC_NAME);
 
     expect(
@@ -80,23 +73,11 @@ describe('TextDocEditor host contract', () => {
         'be the element the textDocEditor scrollport selector matches',
     ).toBe(container.querySelector(`${HOST_SELECTOR} .cm-scroller`));
 
-    unmount();
-  });
-
-  test('leaves the markdown source-editor accessor empty', () => {
-    mountTextDocEditor();
-    expect(getFullPageCmEntryForDoc(DOC_NAME)).not.toBeNull();
-
     expect(
       getMarkdownSourceViewForDoc(DOC_NAME),
       'a text doc CodeMirror holds no markdown, so the markdown outline and landing resolvers must ' +
         'not find it here',
     ).toBeNull();
-  });
-
-  test('unregisters its CodeMirror when it unmounts', () => {
-    const { unmount } = mountTextDocEditor();
-    expect(getFullPageCmEntryForDoc(DOC_NAME)).not.toBeNull();
 
     unmount();
 

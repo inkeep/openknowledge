@@ -47,11 +47,6 @@ describe('shift-tracker', () => {
     expect(mod.isShiftHeld()).toBe(false);
   });
 
-  test('keydown with shiftKey=true latches the tracker', () => {
-    fakeWindow.__dispatch('keydown', { key: 'Shift', shiftKey: true });
-    expect(mod.isShiftHeld()).toBe(true);
-  });
-
   test('keyup on Shift itself clears the latch', () => {
     fakeWindow.__dispatch('keydown', { key: 'Shift', shiftKey: true });
     expect(mod.isShiftHeld()).toBe(true);

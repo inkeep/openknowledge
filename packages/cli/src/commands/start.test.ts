@@ -1479,17 +1479,6 @@ describe('bootStartServer — starting a folder that is not yet a brain', () => 
     await rm(home, { recursive: true, force: true });
   });
 
-  test('fresh dir (no .openknowledge/) → bootStartServer throws OpenKnowledgeDirMissingError', async () => {
-    await expect(
-      bootStartServer({
-        diagnosticsRecord: DEFAULT_DIAGNOSTICS_RECORD,
-        cwd: tmpDir,
-        host: TEST_HOST,
-        skipAutoInit: false,
-      }),
-    ).rejects.toBeInstanceOf(OpenKnowledgeDirMissingError);
-  });
-
   test('fresh dir (no .openknowledge/) → OpenKnowledgeDirMissingError message names brains create_local', async () => {
     await expect(
       bootStartServer({

@@ -71,30 +71,23 @@ afterEach(() => {
   uninstallDesktop();
 });
 
-test('a folderless Cloud reply links the listed Markdown filename to its page', async () => {
+test('a folderless Cloud reply links listed Markdown and MDX files to their pages', async () => {
   const message = await reply();
   expect(message.queryByRole('link', { name: 'Day One' })?.getAttribute('href')).toBe(
     '/team/handbook/~/Guide/Day%20One.md',
   );
-});
-
-test('a folderless Cloud reply links the listed MDX filename to its page', async () => {
-  const message = await reply();
   expect(message.queryByRole('link', { name: 'Examples' })?.getAttribute('href')).toBe(
     '/team/handbook/~/Guide/Examples.mdx',
   );
 });
 
-test.each([
-  ['a different stored extension', 'Wrong extension'],
-  ['a missing filename', 'Missing'],
-  ['an ambiguous basename', 'Agenda'],
-  ['a basename whose only listed match is nested', 'Nested examples'],
-])('a folderless Cloud reply leaves %s inert', async (_, label) => {
+test('a folderless Cloud reply leaves unresolved filenames inert', async () => {
   const message = await reply();
-  const reference = message.getByText(new RegExp(label));
-  expect(reference).toBeVisible();
-  expect(reference.closest('a, [role="link"]')).toBeNull();
+  for (const label of ['Wrong extension', 'Missing', 'Agenda', 'Nested examples']) {
+    const reference = message.getByText(new RegExp(label));
+    expect(reference, label).toBeVisible();
+    expect(reference.closest('a, [role="link"]'), label).toBeNull();
+  }
 });
 
 test('a Cloud reply preserves exact and filename-suffixed full URLs', async () => {

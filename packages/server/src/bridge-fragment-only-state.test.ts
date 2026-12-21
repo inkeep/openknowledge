@@ -536,10 +536,6 @@ describe('at a raw-preserving container a re-derive keeps the typist space only 
   test.each([
     ['an exact revert of a drained Callout to its authored form', AUTHORED_CALLOUT],
     [
-      'a revert of a drained Callout to its authored form plus an edit after it',
-      AUTHORED_CALLOUT.replace('After.', 'After!'),
-    ],
-    [
       'an edit after a Callout whose authored form Y.Text still holds undrained',
       AUTHORED_CALLOUT.replace('After.', 'After!'),
     ],

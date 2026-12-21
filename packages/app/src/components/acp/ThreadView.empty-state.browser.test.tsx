@@ -89,17 +89,12 @@ afterEach(() => {
 });
 
 describe('ACP thread empty state', () => {
-  test('invites the user in once the agent is ready', () => {
+  test('shows the ready prompt without replaying its animation on reopen', () => {
     render(<ThreadView info={info()} />);
 
     expect(textWithoutIcons(screen.getByTestId('agent-thread-ready'))).toBe(
       'What should we work on?',
     );
-  });
-
-  test('skips the settle when an already-ready thread is re-opened', () => {
-    render(<ThreadView info={info()} />);
-
     expect(getComputedStyle(screen.getByTestId('agent-thread-ready')).animationName).not.toContain(
       'agent-ready-settle',
     );

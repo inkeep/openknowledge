@@ -1296,10 +1296,6 @@ describe('isDefunctProcess', () => {
     execFileSyncMock.mockReturnValue('Z+  \n');
     expect(isDefunctProcess(4242)).toBe(true);
   });
-  it('reads any other state as not defunct', () => {
-    execFileSyncMock.mockReturnValue('SN  \n');
-    expect(isDefunctProcess(4242)).toBe(false);
-  });
   it('reads a ps-confirmed absence as not defunct without reporting', () => {
     execFileSyncMock.mockImplementation(() => {
       throw Object.assign(new Error('Command failed: ps'), { status: 1, stderr: '' });

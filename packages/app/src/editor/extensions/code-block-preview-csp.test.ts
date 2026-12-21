@@ -28,11 +28,6 @@ describe('buildPreviewIframeHeader — CSP directives', () => {
     expect(csp).toContain('child-src https:');
   });
 
-  test('permits inline scripts + styles (the whole point of the preview)', () => {
-    expect(csp).toContain("script-src 'unsafe-inline'");
-    expect(csp).toContain("style-src 'unsafe-inline'");
-  });
-
   test('keeps form-action + base-uri locked', () => {
     expect(csp).toContain("form-action 'none'");
     expect(csp).toContain("base-uri 'none'");

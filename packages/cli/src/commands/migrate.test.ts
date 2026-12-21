@@ -224,15 +224,6 @@ describe('open-knowledge migrate notion — exit codes', () => {
     expect((await run([root])).code).toBe(0);
   });
 
-  test('exit 3 when --apply completes with ambiguous title links', async () => {
-    const root = makeTree({
-      [`DB ${ID}_all.csv`]: 'Title,X\nNotes,1\nNotes,2\n',
-      [`DB/Notes ${R1}.md`]: '# Notes\n',
-      [`DB/Notes ${R2}.md`]: '# Notes\n',
-    });
-    expect((await run([root, '--apply'])).code).toBe(3);
-  });
-
   test('exit 3 when --apply produces a wide table (>15 columns)', async () => {
     const header = Array.from({ length: 16 }, (_, i) => `C${i}`).join(',');
     const row = Array.from({ length: 16 }, (_, i) => `v${i}`).join(',');

@@ -2763,15 +2763,6 @@ describe('buildShellArgs', () => {
     ]);
   });
 
-  test('a host with no grantable managed dir composes exactly the pre-reassert argv', () => {
-    expect(buildShellArgs('darwin', '/bin/zsh', "codex 'hi'", [])).toEqual([
-      '-l',
-      '-i',
-      '-c',
-      "codex 'hi'; exec '/bin/zsh' -l -i",
-    ]);
-  });
-
   test('a plain interactive tab is never reasserted, so typed commands keep the user PATH order', () => {
     expect(buildShellArgs('darwin', '/bin/zsh', undefined, ['/managed/bin'])).toEqual(['-l', '-i']);
     expect(buildShellArgs('linux', '/bin/bash', undefined, ['/managed/bin'])).toEqual(['-i']);

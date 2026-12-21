@@ -17,12 +17,6 @@ describe('tab-session restore suppression', () => {
     expect(shouldSuppressTabSessionRestore()).toBe(false);
   });
 
-  test('a second trip on the same error suppresses restore', () => {
-    recordAppShellCrashTrip(new Error('boom'));
-    recordAppShellCrashTrip(new Error('boom'));
-    expect(shouldSuppressTabSessionRestore()).toBe(true);
-  });
-
   test('a different second error does not suppress restore', () => {
     recordAppShellCrashTrip(new Error('boom'));
     recordAppShellCrashTrip(new Error('an unrelated crash'));
@@ -63,13 +57,6 @@ describe('tab-session restore suppression', () => {
     recordAppShellCrashTrip(new Error('boom'));
 
     expect(consumeHashNavigationSuppression()).toBe(false);
-  });
-
-  test('a repeat trip arms hash-navigation suppression alongside restore suppression', () => {
-    recordAppShellCrashTrip(new Error('boom'));
-    recordAppShellCrashTrip(new Error('boom'));
-
-    expect(consumeHashNavigationSuppression()).toBe(true);
   });
 
   test('hash-navigation suppression is a one-shot consume', () => {

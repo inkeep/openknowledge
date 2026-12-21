@@ -57,7 +57,7 @@ async function resolveFixture(
 }
 
 describe('ConflictView', () => {
-  test('the file header shows the real document name', async () => {
+  test('shows the document name and wraps both versions with the base hidden', async () => {
     await renderConflictView();
 
     const root = await pierreShadow(document.body);
@@ -69,13 +69,10 @@ describe('ConflictView', () => {
     expect(root.querySelector('[data-merge-conflict="marker-end"]')?.textContent).toBe(
       '>>>>>>> theirs',
     );
-  });
-
-  test('base section is hidden by default', async () => {
-    await renderConflictView();
-
-    const root = await pierreShadow(document.body);
     expect(root.querySelector('[data-merge-conflict="marker-base"]')).toBeNull();
+
+    const overflowed = root.querySelector('[data-overflow]');
+    expect(overflowed?.getAttribute('data-overflow')).toBe('wrap');
   });
 
   test('Show original reveals the base section', async () => {
@@ -92,27 +89,12 @@ describe('ConflictView', () => {
     expect(toggle.getAttribute('aria-pressed')).toBe('true');
   });
 
-  test('conflict bodies wrap instead of scrolling horizontally', async () => {
-    await renderConflictView();
-
-    const root = await pierreShadow(document.body);
-
-    const overflowed = root.querySelector('[data-overflow]');
-    expect(overflowed?.getAttribute('data-overflow')).toBe('wrap');
-  });
-
-  test('resolution buttons land in the document light DOM, not in a shadow root', async () => {
-    await renderConflictView();
-
-    const btn = screen.getByRole('button', { name: /^Accept current/ });
-    expect(btn.getRootNode()).toBe(document);
-  });
-
   test('clicking Accept current fires onResolve with conflict-marker-free content', async () => {
     const onResolve = vi.fn();
     await renderConflictView(onResolve);
 
     const btn = screen.getByRole('button', { name: /^Accept current/ });
+    expect(btn.getRootNode()).toBe(document);
     await act(async () => btn.click());
 
     await act(async () => screen.getByRole('button', { name: 'Apply changes' }).click());

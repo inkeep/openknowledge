@@ -47,9 +47,4 @@ describe('parseArgs — launch-mode defaults', () => {
     const args = parseArgs(['--scenario=foo', '--headless']);
     expect(args.headed).toBe(false);
   });
-
-  test('explicit --headed with OK_PERF_HEADED unset still works', () => {
-    const args = parseArgs(['--scenario=foo', '--headed']);
-    expect(args.headed).toBe(true);
-  });
 });

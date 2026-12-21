@@ -19,11 +19,6 @@ afterEach(() => {
 });
 
 describe('claimNoteWindowInitialFocus', () => {
-  test('the first editor surface in a note window takes the caret', () => {
-    inDesktopWindow('note');
-    expect(claimNoteWindowInitialFocus()).toBe(true);
-  });
-
   test('a later mount finds the claim spent, so focus is never yanked back', () => {
     inDesktopWindow('note');
     expect(claimNoteWindowInitialFocus()).toBe(true);

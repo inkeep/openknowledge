@@ -57,12 +57,10 @@ describe('findRangeInIndex — a deleted passage with an identical twin', () => 
 });
 
 describe('findRangeInIndex — repeated quote', () => {
-  test('the fixture really does repeat (guards the guard)', () => {
+  test('context selects the second occurrence of a repeated quote', () => {
     expect(FIRST).toBeGreaterThanOrEqual(0);
     expect(SECOND).toBeGreaterThan(FIRST);
-  });
 
-  test('suffix context selects the SECOND occurrence', () => {
     const range = findRangeInIndex(indexOf(DOC), 'Add the garlic', {
       prefix: 'Stir the sauce. ',
       suffix: ' and serve.',

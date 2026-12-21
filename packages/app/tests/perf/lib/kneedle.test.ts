@@ -168,35 +168,6 @@ describe('findKnee', () => {
     });
   });
 
-  describe('direction inference', () => {
-    test('decreasing inferred when y[last] < y[first]', () => {
-      const curve = [
-        { x: 5, y: 100 },
-        { x: 10, y: 60 },
-        { x: 14, y: 35 },
-        { x: 20, y: 32 },
-        { x: 30, y: 30 },
-        { x: 50, y: 28 },
-      ];
-      const k = findKnee(curve);
-      expect([10, 14, 20]).toContain(k.x);
-    });
-
-    test('increasing inferred when y[last] > y[first]', () => {
-      const curve = [
-        { x: 1, y: 0.1 },
-        { x: 5, y: 0.4 },
-        { x: 10, y: 0.7 },
-        { x: 14, y: 0.85 },
-        { x: 20, y: 0.9 },
-        { x: 30, y: 0.92 },
-        { x: 50, y: 0.93 },
-      ];
-      const k = findKnee(curve);
-      expect([10, 14, 20]).toContain(k.x);
-    });
-  });
-
   describe('curve order invariance', () => {
     test('shuffled input produces the same knee', () => {
       const curve = [

@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import {
   EDITOR_MODE_VALUES,
-  type EditorModeValue,
   isEditorModeValue,
   persistMode,
   readInitialMode,
@@ -62,12 +61,6 @@ describe('isEditorModeValue — type guard', () => {
     expect(isEditorModeValue(undefined)).toBe(false);
     expect(isEditorModeValue(0)).toBe(false);
     expect(isEditorModeValue({})).toBe(false);
-  });
-
-  test('every EDITOR_MODE_VALUES entry is accepted by the guard', () => {
-    for (const value of EDITOR_MODE_VALUES) {
-      expect(isEditorModeValue(value)).toBe(true);
-    }
   });
 
   test('EDITOR_MODE_VALUES contains exactly the current mode set', () => {
@@ -251,17 +244,5 @@ describe('persistMode — localStorage write with error swallow + warn logging',
     const firstCall = warnSpy?.mock.calls[0];
     expect(firstCall?.[0]).toBe('[editor-mode] persist failed');
     expect(firstCall?.[1]).toBeInstanceOf(Error);
-  });
-
-  test('write throw is fully swallowed — caller never sees the exception', () => {
-    const storage = storageThatThrowsOnSet();
-    expect(() => persistMode('source', storage)).not.toThrow();
-  });
-});
-
-describe('module exports — type-level shape', () => {
-  test('EDITOR_MODE_VALUES is frozen at the type level via `as const` (runtime readonly)', () => {
-    const values: readonly EditorModeValue[] = EDITOR_MODE_VALUES;
-    expect(values).toHaveLength(2);
   });
 });

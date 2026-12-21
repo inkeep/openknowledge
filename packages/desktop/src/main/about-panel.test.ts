@@ -36,7 +36,7 @@ describe('buildAboutPanelOptions', () => {
     expect(buildAboutPanelOptions('9.9.9', null, 'linux').applicationVersion).toBe('9.9.9');
   });
 
-  test('credits the source of the brain icon to its creator under CC BY 3.0 and points to the third-party notices', () => {
+  test('credits the brain icon and node-liblzma and points to third-party notices', () => {
     const { copyright } = buildAboutPanelOptions('9.9.9');
     expect(copyright).toContain(
       'Brain icon based on "Brain" by Edy Susanto from Noun Project, CC BY 3.0.',
@@ -44,14 +44,7 @@ describe('buildAboutPanelOptions', () => {
     expect(copyright).toContain(
       'Third-party notices: see THIRD_PARTY_NOTICES.md in the app Resources.',
     );
-  });
-
-  test('names THIRD_PARTY_NOTICES.md in its copyright text', () => {
-    expect(buildAboutPanelOptions('9.9.9').copyright).toContain('THIRD_PARTY_NOTICES.md');
-  });
-
-  test('carries the LGPL node-liblzma copyright notice among its own', () => {
-    expect(buildAboutPanelOptions('9.9.9').copyright).toContain(
+    expect(copyright).toContain(
       'node-liblzma, Copyright (C) 2014-2015 Olivier Orabona, under LGPL-3.0',
     );
   });

@@ -98,16 +98,6 @@ describe('installDocumentTeardownObserver', () => {
     expect(observer.isUnloading()).toBe(true);
   });
 
-  it('stops reporting unloading once a restored document announces pageshow', () => {
-    const { win, observer } = makeObserver();
-    win.emit('pagehide', { persisted: false });
-    expect(observer.isUnloading()).toBe(true);
-
-    win.emit('pageshow');
-
-    expect(observer.isUnloading()).toBe(false);
-  });
-
   it('ignores a pagehide delivered after uninstall', () => {
     const { win, observer } = makeObserver();
     win.emit('pagehide', { persisted: false });

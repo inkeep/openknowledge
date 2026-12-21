@@ -161,10 +161,6 @@ const OMITTED_MESSAGE_FIELDS = {
 };
 
 describe('comment thread records', () => {
-  test('a thread carries its root message', () => {
-    expect(CommentThreadSchema.safeParse(thread()).success).toBe(true);
-  });
-
   test('a thread whose document has no current path names it by documentId alone', () => {
     expect(CommentThreadSchema.safeParse(thread({ path: null })).success).toBe(true);
   });

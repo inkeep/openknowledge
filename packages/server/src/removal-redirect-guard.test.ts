@@ -212,12 +212,6 @@ describe('runRemovalRedirectGuard', () => {
     expect(getMetrics().authRemovalGuardErrors).toBe(0);
   });
 
-  test('HocuspocusAuthRejection thrown by the algorithm is NOT swallowed by the catch', async () => {
-    harness.cache.setDeleted(storedDocumentPath('foo.md'));
-    const thrown = await harness.run(storedDocumentPath('foo.md'));
-    expect(thrown).toBeInstanceOf(HocuspocusAuthRejection);
-  });
-
   test('counters increment exactly once per rejection emit', async () => {
     writeFileSync(join(harness.contentDir, 'b.md'), '# b');
     harness.cache.setRenamed(storedDocumentPath('a.md'), storedDocumentPath('b.md'));

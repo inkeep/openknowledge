@@ -54,7 +54,7 @@ function linkShape(link: HTMLElement) {
 }
 
 describe('HelpPopover runtime behavior', () => {
-  test('groups links under Resources, Community, and Product updates navs', async () => {
+  test('the Resources dialog groups links into three named navigation sections', async () => {
     await renderOpenHelpPopover();
 
     for (const heading of ['Resources', 'Community', 'Product updates']) {
@@ -62,26 +62,16 @@ describe('HelpPopover runtime behavior', () => {
     }
     expect(screen.queryByText(/Help\s*&\s*Resources/i)).toBeNull();
     expect(screen.queryByText('Settings')).toBeNull();
-  });
-
-  test('the open popover is a dialog that screen readers announce as Resources, like its trigger', async () => {
-    await renderOpenHelpPopover();
 
     const dialog = screen.getByRole('dialog', { name: 'Resources' });
     expect(within(dialog).getByRole('navigation', { name: 'Community' })).not.toBeNull();
   });
 
-  test('omits Report a bug on a local server in the browser, where no reporter runs', async () => {
+  test('the local browser lists Docs and Download app without a bug reporter', async () => {
     await renderOpenHelpPopover();
 
     const nav = screen.getByRole('navigation', { name: 'Resources' });
     expect(within(nav).queryByRole('button', { name: 'Report a bug' })).toBeNull();
-  });
-
-  test('renders Resources links in the required order', async () => {
-    await renderOpenHelpPopover();
-
-    const nav = screen.getByRole('navigation', { name: 'Resources' });
     const links = within(nav).getAllByRole('link');
     expect(links.map(linkShape)).toEqual([
       {
@@ -101,7 +91,7 @@ describe('HelpPopover runtime behavior', () => {
     ]);
   });
 
-  test('renders Community links in the required order', async () => {
+  test('lists Community links in order with the fetched GitHub star count', async () => {
     await renderOpenHelpPopover();
 
     const nav = screen.getByRole('navigation', { name: 'Community' });
@@ -129,12 +119,7 @@ describe('HelpPopover runtime behavior', () => {
         hasIcon: true,
       },
     ]);
-  });
 
-  test('shows the fetched GitHub star count on the GitHub row', async () => {
-    await renderOpenHelpPopover();
-
-    const nav = screen.getByRole('navigation', { name: 'Community' });
     const githubLink = within(nav).getByRole('link', { name: /GitHub/ });
     await waitFor(() => expect(within(githubLink).getByText('1.2k')).not.toBeNull());
   });

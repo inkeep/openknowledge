@@ -2,7 +2,6 @@ import { setupI18n } from '@lingui/core';
 import { describe, expect, test } from 'vitest';
 import {
   basenamePreview,
-  CreateBrainDialog,
   CreateBrainError,
   createBrainFailureText,
   joinPathPreview,
@@ -86,19 +85,5 @@ describe('the words a failed create shows', () => {
     expect(createBrainFailureText(new Error('the request failed'), translate)).toBe(
       'Could not create brain. Try again or pick a different location.',
     );
-  });
-});
-
-describe('CreateBrainDialog module', () => {
-  test('exports component as a named function', () => {
-    expect(typeof CreateBrainDialog).toBe('function');
-  });
-
-  test('exports named pure helpers', async () => {
-    const mod = await import('./CreateBrainDialog');
-    expect(typeof mod.CreateBrainDialog).toBe('function');
-    expect(typeof mod.joinPathPreview).toBe('function');
-    expect(typeof mod.basenamePreview).toBe('function');
-    expect(typeof mod.createBrainFailureText).toBe('function');
   });
 });

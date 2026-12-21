@@ -8,16 +8,9 @@ import {
 } from './sidebar-partition.ts';
 
 describe('threshold constants', () => {
-  test('left collapses at 1024 (Tailwind lg, the "both-comfortable" floor)', () => {
+  test('collapses the right sidebar at 1280px and the left at 1024px', () => {
     expect(LEFT_COLLAPSE_THRESHOLD).toBe(1024);
-  });
-
-  test('right collapses at 1280 (staggered — right collapses first)', () => {
     expect(RIGHT_COLLAPSE_THRESHOLD).toBe(1280);
-  });
-
-  test('right threshold is higher than left (right collapses first)', () => {
-    expect(RIGHT_COLLAPSE_THRESHOLD).toBeGreaterThan(LEFT_COLLAPSE_THRESHOLD);
   });
 });
 

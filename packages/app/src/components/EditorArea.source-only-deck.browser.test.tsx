@@ -316,26 +316,18 @@ describe('a Slidev deck shown as source in a Desktop brain, with the stored mode
     expect(screen.getByRole('region', { name: 'Selection statistics' }).textContent).toContain('4');
   });
 
-  test('the composer follows the visual surface of a plain document', () => {
+  test('the composer and document panel use the visual editor for a plain document', () => {
     renderEditorArea(NOTE, NOTE_SOURCE);
     expect(screen.getByTestId('bottom-composer').getAttribute('data-doc')).toBe(NOTE);
     expect(screen.getByTestId('bottom-composer').getAttribute('data-surface')).toBe('wysiwyg');
-  });
-
-  test('the composer follows the source surface the deck shows', () => {
-    renderEditorArea(DECK, DECK_SOURCE);
-    expect(screen.getByTestId('bottom-composer').getAttribute('data-doc')).toBe(DECK);
-    expect(screen.getByTestId('bottom-composer').getAttribute('data-surface')).toBe('source');
-  });
-
-  test('the document panel navigates a plain document in its visual editor', () => {
-    renderEditorArea(NOTE, NOTE_SOURCE);
     expect(docPanelSourceModes()).toContainEqual([NOTE, 'false']);
     expect(docPanelSourceModes()).not.toContainEqual([NOTE, 'true']);
   });
 
-  test('the document panel navigates the deck in its source editor', () => {
+  test('the composer and document panel use the source editor for a deck', () => {
     renderEditorArea(DECK, DECK_SOURCE);
+    expect(screen.getByTestId('bottom-composer').getAttribute('data-doc')).toBe(DECK);
+    expect(screen.getByTestId('bottom-composer').getAttribute('data-surface')).toBe('source');
     expect(docPanelSourceModes()).toContainEqual([DECK, 'true']);
     expect(docPanelSourceModes()).not.toContainEqual([DECK, 'false']);
   });

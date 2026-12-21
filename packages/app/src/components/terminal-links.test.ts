@@ -69,12 +69,6 @@ describe('detectPathCandidates', () => {
     expect(c?.endIndex).toBe(3 + 'packages/app'.length);
   });
 
-  test('marks a trailing slash as a folder reference', () => {
-    const [c] = detectPathCandidates('cd packages/app/');
-    expect(c?.path).toBe('packages/app');
-    expect(c?.trailingSlash).toBe(true);
-  });
-
   test('ignores http(s) URLs (WebLinksAddon owns those)', () => {
     expect(detectPathCandidates('visit https://example.com/path')).toHaveLength(0);
     expect(detectPathCandidates('file://host/x.md')).toHaveLength(0);

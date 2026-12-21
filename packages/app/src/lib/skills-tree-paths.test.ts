@@ -501,11 +501,6 @@ describe('plugins', () => {
     expect(r.groupByPrefix.get('PROJECT/eng')?.kind).toBe('plugin');
   });
 
-  it('still drops a NON-plugin detection of a managed skill', () => {
-    const r = build({ skills: [skill({ name: 'dup' })], detected: [detectedSkill('dup')] });
-    expect(r.detectedByPrefix.size).toBe(0);
-  });
-
   it('off Claude there is no plugin provenance, so nothing groups', () => {
     const r = build({
       detected: [detectedSkill('a', 'project'), detectedSkill('b', 'project')],

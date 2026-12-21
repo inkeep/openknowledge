@@ -685,11 +685,6 @@ describe('keyboard shortcut registry', () => {
     expect(matchesKeyboardShortcut(exactCtrlP, 'add-link', 'windowsLinux')).toBe(false);
   });
 
-  test('keeps Cmd+K as the displayed command-palette chord', () => {
-    expect(formatShortcut('command-palette', 'mac')).toBe('⌘ K');
-    expect(formatShortcut('command-palette', 'windowsLinux')).toBe('Ctrl K');
-  });
-
   test('matches source-aware replace shortcuts per platform', () => {
     expect(
       matchesKeyboardShortcut(

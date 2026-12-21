@@ -50,12 +50,13 @@ describe('TagView — filled chip', () => {
     expect(html).toContain('href="#tag/typescript"');
   });
 
-  test('renders `<a class="tag" data-tag="…" href="#tag/…">#value</a>`', () => {
+  test('renders a filled tag as a link without an input', () => {
     const html = renderToString(<TagView {...makeProps('typescript')} />);
     expect(html).toContain('class="tag"');
     expect(html).toContain('data-tag="typescript"');
     expect(html).toContain('href="#tag/typescript"');
     expect(html).toContain('typescript</a>');
+    expect(html).not.toContain('<input');
   });
 
   test('hierarchy value preserves the slash in data-tag and href', () => {
@@ -64,27 +65,14 @@ describe('TagView — filled chip', () => {
     expect(html).toContain('href="#tag/proj/team/2026"');
     expect(html).toContain('proj/team/2026</a>');
   });
-
-  test('filled chip does NOT render an input element', () => {
-    const html = renderToString(<TagView {...makeProps('typescript')} />);
-    expect(html).not.toContain('<input');
-  });
 });
 
 describe('TagView — empty placeholder', () => {
-  test('empty value renders the placeholder pill with `tag-placeholder` class', () => {
+  test('renders an editable placeholder without a clickable tag', () => {
     const html = renderToString(<TagView {...makeProps('')} />);
     expect(html).toContain('tag-placeholder');
-  });
-
-  test('placeholder embeds an `<input>` (inline-edit, no separate popover)', () => {
-    const html = renderToString(<TagView {...makeProps('')} />);
     expect(html).toContain('<input');
     expect(html).toContain('aria-label="Tag value"');
-  });
-
-  test('placeholder does NOT carry `data-tag` (so `tag-click-plugin` skips it)', () => {
-    const html = renderToString(<TagView {...makeProps('')} />);
     expect(html).not.toContain('data-tag=');
   });
 });

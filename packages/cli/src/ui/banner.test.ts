@@ -7,7 +7,7 @@ const ANSI_RE = /\x1b\[[0-9;]*m/;
 const VERSION = '0.0.1';
 
 describe('renderBanner', () => {
-  test('contains product name and version', () => {
+  test('shows the product, local URL and stop shortcut in the default banner', () => {
     const output = renderBanner({
       name: 'open-knowledge',
       version: VERSION,
@@ -15,16 +15,16 @@ describe('renderBanner', () => {
     });
     expect(output).toContain('open-knowledge');
     expect(output).toContain(VERSION);
-  });
-
-  test('contains local URL', () => {
-    const output = renderBanner({
-      name: 'open-knowledge',
-      version: VERSION,
-      localUrl: 'http://localhost:3000',
-    });
     expect(output).toContain('http://localhost:3000');
     expect(output).toContain('Local:');
+    expect(output).not.toContain('Editor:');
+    expect(output).not.toContain('API:');
+    expect(output).toContain('Ctrl+C');
+    expect(output).not.toContain('Open the Editor URL');
+    expect(output).toContain('╭');
+    expect(output).toContain('╰');
+    expect(output).toContain('│');
+    expect(output).toContain('─');
   });
 
   test('labels primary URL as "Editor:" and shows API URL when both are provided', () => {
@@ -40,26 +40,6 @@ describe('renderBanner', () => {
     expect(output).toContain('http://localhost:52345');
   });
 
-  test('keeps "Local:" label when only localUrl is provided', () => {
-    const output = renderBanner({
-      name: 'open-knowledge',
-      version: VERSION,
-      localUrl: 'http://localhost:3000',
-    });
-    expect(output).toContain('Local:');
-    expect(output).not.toContain('Editor:');
-    expect(output).not.toContain('API:');
-  });
-
-  test('contains Ctrl+C hint', () => {
-    const output = renderBanner({
-      name: 'open-knowledge',
-      version: VERSION,
-      localUrl: 'http://localhost:3000',
-    });
-    expect(output).toContain('Ctrl+C');
-  });
-
   test('renders next-steps lines when provided', () => {
     const output = renderBanner({
       name: 'open-knowledge',
@@ -69,15 +49,6 @@ describe('renderBanner', () => {
     });
     expect(output).toContain('Open the Editor URL in your browser to start editing.');
     expect(output).toContain('Ctrl+C');
-  });
-
-  test('omits next-steps section when not provided', () => {
-    const output = renderBanner({
-      name: 'open-knowledge',
-      version: VERSION,
-      localUrl: 'http://localhost:3000',
-    });
-    expect(output).not.toContain('Open the Editor URL');
   });
 
   test('box lines stay consistent width with next-steps lines', () => {
@@ -96,18 +67,6 @@ describe('renderBanner', () => {
     const lines = stripped.split('\n').filter((l) => l.trim().length > 0);
     const uniqueWidths = [...new Set(lines.map((l) => l.length))];
     expect(uniqueWidths).toHaveLength(1);
-  });
-
-  test('uses box-drawing characters', () => {
-    const output = renderBanner({
-      name: 'open-knowledge',
-      version: VERSION,
-      localUrl: 'http://localhost:3000',
-    });
-    expect(output).toContain('╭');
-    expect(output).toContain('╰');
-    expect(output).toContain('│');
-    expect(output).toContain('─');
   });
 
   test('box lines have consistent width', () => {

@@ -12,13 +12,9 @@ describe('initWebVitals', () => {
     __resetWebVitalsForTests();
   });
 
-  test('is idempotent — multiple calls resolve without error', async () => {
+  test('repeated calls resolve without a browser', async () => {
     await expect(initWebVitals()).resolves.toBeUndefined();
     await expect(initWebVitals()).resolves.toBeUndefined();
-    await expect(initWebVitals()).resolves.toBeUndefined();
-  });
-
-  test('is a no-op under a non-browser environment', async () => {
     await expect(initWebVitals()).resolves.toBeUndefined();
   });
 });
