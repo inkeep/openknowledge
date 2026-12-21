@@ -1047,7 +1047,8 @@ describe('EditorWorkspace', () => {
   test('portals dnd accessibility output to document.body', async () => {
     renderWorkspace();
     const instructions = element('body > [id^="DndDescribedBy"]');
-    const live = element('body > [aria-live="assertive"][id^="DndLiveRegion"]');
+    const liveRegionSelector = 'body > [aria-live="assertive"][id^="DndLiveRegion"]';
+    const live = element(liveRegionSelector);
     for (const action of ['Shift+F10', 'Menu key', 'close', 'pin']) {
       expect(instructions.textContent).toContain(action);
     }
@@ -1061,8 +1062,8 @@ describe('EditorWorkspace', () => {
     await expect.poll(() => announcements).toContain('Picked up docs/a from pane 1.');
     await moveTo(element('[data-pane-edge="right"][data-editor-pane-id="pane-b"]'));
     await expect
-      .element(page.elementLocator(live))
-      .toHaveTextContent('docs/a is over a new pane to the right of pane 2.');
+      .poll(() => element(liveRegionSelector).textContent)
+      .toBe('docs/a is over a new pane to the right of pane 2.');
     await releaseTab();
   });
 });

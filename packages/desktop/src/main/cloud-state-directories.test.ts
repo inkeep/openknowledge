@@ -4,7 +4,14 @@ const producers = [
   {
     name: 'desktop logging',
     source: new URL('./desktop-logger.ts', import.meta.url).href,
-    initialize: 'producer.getRootDesktopLogger()',
+    initialize: `
+      const { once } = await import('node:events');
+      const { default: pino } = await import(${JSON.stringify(import.meta.resolve('pino'))});
+      const stream = producer.getRootDesktopLogger()[pino.symbols.streamSym];
+      const closed = once(stream, 'close');
+      stream.end();
+      await closed;
+    `,
     directories: ['', 'logs'],
   },
   {

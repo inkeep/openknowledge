@@ -69,6 +69,7 @@ function makeManager(extra?: Partial<AcpThreadManagerOptions>): {
     localDir,
     testAgentsFile: join(localDir, 'acp-agents.json'),
     globalDir: null,
+    projectSkillSourceDir: null,
     registry: new AcpRegistry({
       localDir,
       log: baseLog,
