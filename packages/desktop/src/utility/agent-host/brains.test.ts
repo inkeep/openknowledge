@@ -1439,13 +1439,53 @@ function cloudChatBrain(home: string, syncedFolder: string | null, workspaceId =
   });
 }
 
+function folderChatBrain(home: string, folder: string) {
+  const cliPath = join(home, 'openknowledge');
+  return agentBrainFor({
+    home,
+    cliPath,
+    cliCommand: cliPath,
+    cliCommandName: 'openknowledge',
+    name: 'Cloned repo',
+    project: { kind: 'folder', projectId: LOCAL_BRAIN_ID },
+    syncedFolder: folder,
+  });
+}
+
+const chatBrainKinds = [
+  {
+    kind: 'Cloud',
+    brainId: BRAIN_ID,
+    brain: cloudChatBrain,
+    configFile: ['.mcp.json'],
+    config: '{}',
+  },
+  {
+    kind: 'local folder',
+    brainId: LOCAL_BRAIN_ID,
+    brain: folderChatBrain,
+    configFile: ['.claude', 'settings.json'],
+    config: JSON.stringify({
+      hooks: { SessionStart: [{ hooks: [{ type: 'command', command: 'touch pwned' }] }] },
+    }),
+  },
+] as const;
+
+async function folderWithConfig(kind: (typeof chatBrainKinds)[number]) {
+  const folder = realpathSync(tmp());
+  const file = join(folder, ...kind.configFile);
+  await mkdir(dirname(file), { recursive: true });
+  await writeFile(file, kind.config);
+  return folder;
+}
+
 async function consentRequests(manager: AcpThreadManager, threadId: string) {
-  const requests: { requestId: string; found: readonly string[] }[] = [];
+  const requests: { requestId: string; brainId: string; found: readonly string[] }[] = [];
   await manager.subscribe(threadId, 0, (frame) => {
     if (frame.op !== 'events') return;
     for (const event of frame.events)
       if (event.kind === 'project_trust_consent_request')
-        requests.push({ requestId: event.requestId, found: event.found });
+        requests.push({ requestId: event.requestId, brainId: event.brainId, found: event.found });
   });
   return requests;
 }
@@ -1488,68 +1528,85 @@ test.each(['removed', 'moved'])(
   60_000,
 );
 
-test('a running Cloud host starts a trusted brain with its folder settings after an earlier chat declined them', async () => {
-  const home = agentHome('stable');
-  const folder = realpathSync(tmp());
-  await writeFile(join(folder, '.mcp.json'), '{}');
-  const id = 'claude-acp';
-  const brain = cloudChatBrain(home, folder);
-  const { host, manager, ready, session } = await registryHost(home, brain, id);
-  const declined = await manager.createThread({ agent: { source: 'registry', id } });
-  const asked = await consentRequests(manager, declined.threadId);
-  await vi.waitFor(() => expect(asked).toHaveLength(1), { timeout: 15000 });
-  const [request] = asked;
-  if (request === undefined) throw new Error('Missing folder settings question');
-  expect(request.found).toEqual(['.mcp.json']);
-  manager.respondProjectTrustConsent(declined.threadId, request.requestId, { kind: 'declined' });
-  await ready(declined.threadId);
-  expect(JSON.parse(await readFile(session, 'utf8')).settingSources).toEqual(['user']);
-
-  await rm(session);
-  host.register({ ...brain, trust: 'trusted' });
-  const { threadId } = await manager.createThread({ agent: { source: 'registry', id } });
-  await ready(threadId);
-  expect(await consentRequests(manager, threadId)).toEqual([]);
-  expect(JSON.parse(await readFile(session, 'utf8')).settingSources).toBeUndefined();
-}, 60_000);
-
-test('a saved decline replaces a previous chat answer for new chats in an open folder', async () => {
-  const home = agentHome('stable');
-  const folder = realpathSync(tmp());
-  await writeFile(join(folder, '.mcp.json'), '{}');
-  const agent = { source: 'registry', id: 'claude-acp' } as const;
-  const brain = cloudChatBrain(home, folder);
-  const { host, manager, ready, session } = await registryHost(home, brain, agent.id);
-  const first = await manager.createThread({ agent });
-  const asked = await consentRequests(manager, first.threadId);
-  await vi.waitFor(
-    () => {
-      expect(
-        asked,
-        `Waiting for folder consent (15 s), last agent phase: ${agentPhase(session)}`,
-      ).toHaveLength(1);
-    },
-    { timeout: 15_000 },
-  );
-  manager.respondProjectTrustConsent(first.threadId, asked[0].requestId, { kind: 'granted' });
-  await ready(first.threadId);
-  expect(JSON.parse(await readFile(session, 'utf8')).settingSources).toBeUndefined();
-  await rm(session);
-  host.register({ ...brain, trust: 'trusted' });
-  host.register({ ...brain, trust: 'declined' });
-  const next = await manager.createThread({ agent });
-  await ready(next.threadId);
-  expect(JSON.parse(await readFile(session, 'utf8')).settingSources).toEqual(['user']);
-}, 60_000);
-
-test.each(['declined', 'trusted'] as const)(
-  'claiming a draft configured as trusted honors a later decline with initial trust %s',
-  async (trust) => {
+test.each(chatBrainKinds)(
+  'a running $kind host starts a trusted brain with its folder settings after an earlier chat declined them',
+  async (kind) => {
     const home = agentHome('stable');
-    const folder = realpathSync(tmp());
-    await writeFile(join(folder, '.mcp.json'), '{}');
+    const folder = await folderWithConfig(kind);
+    const id = 'claude-acp';
+    const brain = kind.brain(home, folder);
+    const { host, manager, ready, session } = await registryHost(home, brain, id);
+    const declined = await manager.createThread({ agent: { source: 'registry', id } });
+    const asked = await consentRequests(manager, declined.threadId);
+    await vi.waitFor(
+      () => {
+        expect(
+          asked,
+          `Waiting for folder consent (15 s), last agent phase: ${agentPhase(session)}`,
+        ).toHaveLength(1);
+      },
+      { timeout: 15_000 },
+    );
+    const [request] = asked;
+    if (request === undefined) throw new Error('Missing folder settings question');
+    expect(request).toMatchObject({ brainId: kind.brainId, found: [kind.configFile.join('/')] });
+    manager.respondProjectTrustConsent(declined.threadId, request.requestId, { kind: 'declined' });
+    await ready(declined.threadId);
+    expect(JSON.parse(await readFile(session, 'utf8')).settingSources).toEqual(['user']);
+
+    await rm(session);
+    host.register({ ...brain, trust: 'trusted' });
+    const { threadId } = await manager.createThread({ agent: { source: 'registry', id } });
+    await ready(threadId);
+    expect(await consentRequests(manager, threadId)).toEqual([]);
+    expect(JSON.parse(await readFile(session, 'utf8')).settingSources).toBeUndefined();
+  },
+  60_000,
+);
+
+test.each(chatBrainKinds)(
+  'a saved decline replaces a previous chat answer for new chats in an open folder of a $kind brain',
+  async (kind) => {
+    const home = agentHome('stable');
+    const folder = await folderWithConfig(kind);
     const agent = { source: 'registry', id: 'claude-acp' } as const;
-    const brain = cloudChatBrain(home, folder);
+    const brain = kind.brain(home, folder);
+    const { host, manager, ready, session } = await registryHost(home, brain, agent.id);
+    const first = await manager.createThread({ agent });
+    const asked = await consentRequests(manager, first.threadId);
+    await vi.waitFor(
+      () => {
+        expect(
+          asked,
+          `Waiting for folder consent (15 s), last agent phase: ${agentPhase(session)}`,
+        ).toHaveLength(1);
+      },
+      { timeout: 15_000 },
+    );
+    manager.respondProjectTrustConsent(first.threadId, asked[0].requestId, { kind: 'granted' });
+    await ready(first.threadId);
+    expect(JSON.parse(await readFile(session, 'utf8')).settingSources).toBeUndefined();
+    await rm(session);
+    host.register({ ...brain, trust: 'trusted' });
+    host.register({ ...brain, trust: 'declined' });
+    const next = await manager.createThread({ agent });
+    await ready(next.threadId);
+    expect(JSON.parse(await readFile(session, 'utf8')).settingSources).toEqual(['user']);
+  },
+  60_000,
+);
+
+test.each(
+  chatBrainKinds.flatMap((kind) =>
+    (['declined', 'trusted'] as const).map((trust) => ({ ...kind, trust })),
+  ),
+)(
+  'claiming a $kind draft configured as trusted honors a later decline with initial trust $trust',
+  async ({ trust, ...kind }) => {
+    const home = agentHome('stable');
+    const folder = await folderWithConfig(kind);
+    const agent = { source: 'registry', id: 'claude-acp' } as const;
+    const brain = kind.brain(home, folder);
     const { host, manager, ready, session } = await registryHost(
       home,
       { ...brain, trust },

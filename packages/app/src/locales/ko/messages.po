@@ -15849,6 +15849,12 @@ msgstr "이 브레인의 데이터베이스가 이 컴퓨터에 없습니다"
 msgid "This brain's editing capacity is full. Your local file is kept. Wait for capacity, then choose Retry."
 msgstr "이 브레인의 편집 용량이 가득 찼습니다. 로컬 파일은 유지됩니다. 용량이 확보되면 다시 시도를 선택하세요."
 
+msgid "This brain's folder has files that can run commands on this computer when {0} starts. They may come from someone else, such as a teammate or a repository you downloaded."
+msgstr "이 브레인의 폴더에는 {0}이(가) 시작될 때 이 컴퓨터에서 명령을 실행할 수 있는 파일이 있습니다. 이 파일은 팀원이나 내려받은 저장소처럼 다른 사람에게서 왔을 수 있습니다."
+
+msgid "This brain's folder is too large or unreadable to check fully for files that can run commands on this computer when {0} starts. Files like that may come from someone else, such as a teammate or a repository you downloaded."
+msgstr "이 브레인의 폴더가 너무 크거나 읽을 수 없어 {0}이(가) 시작될 때 이 컴퓨터에서 명령을 실행할 수 있는 파일이 있는지 모두 확인할 수 없습니다. 이런 파일은 팀원이나 내려받은 저장소처럼 다른 사람에게서 왔을 수 있습니다."
+
 msgid "This brain's running server doesn't support live editing. Restart OpenKnowledge to fix."
 msgstr "이 브레인에서 실행 중인 서버는 실시간 편집을 지원하지 않습니다. OpenKnowledge를 다시 시작하여 수정하세요."
 
@@ -15863,12 +15869,6 @@ msgstr "이 브레인의 서버가 중지됨"
 
 msgid "This brain's settings file can't be read"
 msgstr "이 브레인의 설정 파일을 읽을 수 없습니다"
-
-msgid "This brain's synced folder has files that can run commands on this computer when {0} starts. Anyone who can edit the brain can change them."
-msgstr "이 브레인의 동기화 폴더에는 {0}이(가) 시작될 때 이 컴퓨터에서 명령을 실행할 수 있는 파일이 있습니다. 브레인을 편집할 수 있는 사람은 누구나 이를 바꿀 수 있습니다."
-
-msgid "This brain's synced folder is too large or unreadable to check fully for files that can run commands on this computer when {0} starts. Anyone who can edit the brain can add them."
-msgstr "이 브레인의 동기화 폴더가 너무 크거나 읽을 수 없어 {0}이(가) 시작될 때 이 컴퓨터에서 명령을 실행할 수 있는 파일이 있는지 모두 확인할 수 없습니다. 브레인을 편집할 수 있는 사람은 누구나 이를 추가할 수 있습니다."
 
 msgid "This browser can't prepare videos for a report."
 msgstr "이 브라우저에서는 보고서용 동영상을 준비할 수 없습니다."

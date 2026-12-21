@@ -401,14 +401,14 @@ In the desktop app, agents use the `openknowledge` command to work in a cloud br
 
 In-app Codex chats use the app's network rules in place of your Codex settings. Its proxy allows services on `localhost` and, on macOS and Linux when signed in, the OpenKnowledge server. Claude Code limits local connections to the background process port. Cursor uses its own settings.
 
-### Config in a Team brain's synced folder
+### Config in a brain's folder [#config-in-a-team-brains-synced-folder]
 
-**Anyone who can edit a shared folder can add files that run commands on your computer.** Before starting an in-app Claude Code chat, OpenKnowledge asks about detected configuration, or warns if it can't check the whole folder.
+**Files that run commands on your computer can come from someone else**, such as a teammate who edits a Team brain or a repository you cloned and opened as a local brain. Before starting an in-app Claude Code chat in a Team brain's synced folder or a local brain's folder, OpenKnowledge asks about configuration it finds there, in a `.claude` folder above it up to the repository root, in a `.mcp.json` file in any folder above it, or in the main checkout's `.claude` folder when the brain is in a git worktree, or warns if it can't check the whole folder.
 
 - **Run them** lets Claude Code use the folder's settings.
 - **Don't run them** uses your settings, skips the folder's `CLAUDE.md` and loads copied skills without `hooks` or `allowed-tools`. Leaving the prompt unanswered takes this option.
 
-OpenKnowledge stores your choice in `agents.trustedBrains` for this brain on this computer. It applies to future chats and files added later. Only in-app Claude Code chats make this check. Other agents use the folder as it is.
+OpenKnowledge stores your choice in `agents.trustedBrains` for this brain on this computer. It applies to future chats and files added later. Moving or renaming a local brain's folder can make it a new brain, which asks again. Only in-app Claude Code chats make this check. Other agents use the folder as it is.
 
 ### What new chats start with
 

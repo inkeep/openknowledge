@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DESKTOP_PRODUCTS } from '@inkeep/openknowledge-core';
 import { localEndpointContract } from '@inkeep/openknowledge-core/local-api';
+import type { BrainRef } from '@inkeep/openknowledge-core/names';
 import { createContractClient } from '@inkeep/openknowledge-core/public-api/contract-client';
 import {
   accountSettingsCopyPath,
@@ -22,7 +23,7 @@ import {
   startAnsweringEndpoint,
 } from './endpoint-client/endpoint-client.test-helper.ts';
 import { createMainSettingsClient } from './endpoint-client/main-endpoint-client.ts';
-import { CLOUD_SERVER, cloudBrainRef } from './landing/references.test-helper.ts';
+import { cloudBrainRef, localBrainRef } from './landing/references.test-helper.ts';
 
 test.each(['stable', 'beta', 'cloud', 'dev'] as const)(
   '%s starts with this computer’s theme and language from its own home',
@@ -516,25 +517,31 @@ async function followedLinkSettings(
   };
 }
 
-test('device choices refresh the affected open chat brain without a new window report', async () => {
-  const { settings, service, settingsChanged } = await followedLinkSettings([]);
-  const shown = cloudBrainRef(1);
-  const refreshed: string[] = [];
-  onTestFinished(
-    followOpenBrainTrust(settings, { shownBrains: () => [shown, cloudBrainRef(2)] }, (url) =>
-      refreshed.push(url),
-    ),
-  );
-  for (const choice of ['trusted', 'declined'] as const) {
-    await service.change({ set: { 'agents.trustedBrains': { [shown.brainId]: choice } } });
-    settingsChanged();
-    await expect
-      .poll(() => settings.read('agents.trustedBrains').value[shown.brainId], { timeout: 10_000 })
-      .toBe(choice);
-  }
-  const url = `${CLOUD_SERVER}/brains/${shown.brainId}`;
-  expect(refreshed).toEqual([url, url]);
-});
+test.each([
+  ['Cloud', cloudBrainRef(1)],
+  ['local folder', localBrainRef(1)],
+] as const)(
+  'device choices refresh the affected open %s chat brain without a new window report',
+  async (_kind, shown) => {
+    const { settings, service, settingsChanged } = await followedLinkSettings([]);
+    const refreshed: BrainRef[] = [];
+    onTestFinished(
+      followOpenBrainTrust(
+        settings,
+        { shownBrains: () => [cloudBrainRef(2), shown, localBrainRef(3)] },
+        (brain) => refreshed.push(brain),
+      ),
+    );
+    for (const choice of ['trusted', 'declined'] as const) {
+      await service.change({ set: { 'agents.trustedBrains': { [shown.brainId]: choice } } });
+      settingsChanged();
+      await expect
+        .poll(() => settings.read('agents.trustedBrains').value[shown.brainId], { timeout: 10_000 })
+        .toBe(choice);
+    }
+    expect(refreshed).toEqual([shown, shown]);
+  },
+);
 
 test('Always open saves the computer beside the ones already saved, for this run and the next', async () => {
   const { settings, nextRun } = await followedLinkSettings(['nas']);

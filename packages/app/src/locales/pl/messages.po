@@ -15849,6 +15849,12 @@ msgstr "Bazy danych tego mózgu nie ma na tym komputerze"
 msgid "This brain's editing capacity is full. Your local file is kept. Wait for capacity, then choose Retry."
 msgstr "Pojemność edycji tego mózgu została wyczerpana. Lokalny plik jest zachowany. Poczekaj na wolną pojemność, a następnie wybierz Spróbuj ponownie."
 
+msgid "This brain's folder has files that can run commands on this computer when {0} starts. They may come from someone else, such as a teammate or a repository you downloaded."
+msgstr "Folder tego mózgu zawiera pliki, które mogą uruchamiać polecenia na tym komputerze, gdy startuje {0}. Mogą pochodzić od kogoś innego, na przykład od członka zespołu lub z pobranego repozytorium."
+
+msgid "This brain's folder is too large or unreadable to check fully for files that can run commands on this computer when {0} starts. Files like that may come from someone else, such as a teammate or a repository you downloaded."
+msgstr "Folder tego mózgu jest zbyt duży lub nieczytelny, aby w pełni sprawdzić, czy zawiera pliki, które mogą uruchamiać polecenia na tym komputerze, gdy startuje {0}. Takie pliki mogą pochodzić od kogoś innego, na przykład od członka zespołu lub z pobranego repozytorium."
+
 msgid "This brain's running server doesn't support live editing. Restart OpenKnowledge to fix."
 msgstr "Uruchomiony serwer tego mózgu nie obsługuje edycji na żywo. Uruchom ponownie OpenKnowledge, aby to naprawić."
 
@@ -15863,12 +15869,6 @@ msgstr "Serwer tego mózgu się zatrzymał"
 
 msgid "This brain's settings file can't be read"
 msgstr "Nie można odczytać pliku ustawień tego mózgu"
-
-msgid "This brain's synced folder has files that can run commands on this computer when {0} starts. Anyone who can edit the brain can change them."
-msgstr "Synchronizowany folder tego mózgu zawiera pliki, które mogą uruchamiać polecenia na tym komputerze, gdy startuje {0}. Każdy, kto może edytować mózg, może je zmienić."
-
-msgid "This brain's synced folder is too large or unreadable to check fully for files that can run commands on this computer when {0} starts. Anyone who can edit the brain can add them."
-msgstr "Synchronizowany folder tego mózgu jest zbyt duży lub nieczytelny, aby w pełni sprawdzić, czy zawiera pliki, które mogą uruchamiać polecenia na tym komputerze, gdy startuje {0}. Każdy, kto może edytować mózg, może je dodać."
 
 msgid "This browser can't prepare videos for a report."
 msgstr "Ta przeglądarka nie może przygotować filmów do zgłoszenia."

@@ -15849,6 +15849,12 @@ msgstr "La base de datos de este cerebro no está en este equipo"
 msgid "This brain's editing capacity is full. Your local file is kept. Wait for capacity, then choose Retry."
 msgstr "La capacidad de edición de este cerebro está llena. Se conserva tu archivo local. Espera a que haya capacidad y elige Reintentar."
 
+msgid "This brain's folder has files that can run commands on this computer when {0} starts. They may come from someone else, such as a teammate or a repository you downloaded."
+msgstr "La carpeta de este cerebro tiene archivos que pueden ejecutar comandos en este equipo cuando se inicia {0}. Pueden venir de otra persona, como un compañero de equipo o un repositorio que descargaste."
+
+msgid "This brain's folder is too large or unreadable to check fully for files that can run commands on this computer when {0} starts. Files like that may come from someone else, such as a teammate or a repository you downloaded."
+msgstr "La carpeta de este cerebro es demasiado grande o no se puede leer para revisarla por completo en busca de archivos que puedan ejecutar comandos en este equipo cuando se inicia {0}. Archivos así pueden venir de otra persona, como un compañero de equipo o un repositorio que descargaste."
+
 msgid "This brain's running server doesn't support live editing. Restart OpenKnowledge to fix."
 msgstr "El servidor en marcha de este cerebro no admite edición en vivo. Reinicia OpenKnowledge para arreglarlo."
 
@@ -15863,12 +15869,6 @@ msgstr "El servidor de este cerebro se detuvo"
 
 msgid "This brain's settings file can't be read"
 msgstr "No se puede leer el archivo de configuración de este cerebro"
-
-msgid "This brain's synced folder has files that can run commands on this computer when {0} starts. Anyone who can edit the brain can change them."
-msgstr "La carpeta sincronizada de este cerebro tiene archivos que pueden ejecutar comandos en este equipo cuando se inicia {0}. Cualquiera que pueda editar el cerebro puede cambiarlos."
-
-msgid "This brain's synced folder is too large or unreadable to check fully for files that can run commands on this computer when {0} starts. Anyone who can edit the brain can add them."
-msgstr "La carpeta sincronizada de este cerebro es demasiado grande o no se puede leer para revisarla por completo en busca de archivos que puedan ejecutar comandos en este equipo cuando se inicia {0}. Cualquiera que pueda editar el cerebro puede añadirlos."
 
 msgid "This browser can't prepare videos for a report."
 msgstr "Este navegador no puede preparar videos para un informe."

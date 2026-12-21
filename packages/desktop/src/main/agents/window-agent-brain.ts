@@ -1,5 +1,4 @@
-import { cloudBrainBaseUrl } from '@inkeep/openknowledge-core/cloud-brain-url';
-import { type BrainIdentity, identityOf } from '@inkeep/openknowledge-core/names';
+import { type BrainIdentity, type BrainRef, identityOf } from '@inkeep/openknowledge-core/names';
 import type { WindowView } from '@inkeep/openknowledge-core/shell-bridge';
 import type { SignedInAccount } from '../endpoint-client/account-read.ts';
 import type { createMainPersonalSettings } from '../personal-settings.ts';
@@ -49,12 +48,11 @@ export function shownAgentBrain(main: ShellWindowMain, id: ShellWindowId): Shown
 export function followOpenBrainTrust(
   settings: Pick<ReturnType<typeof createMainPersonalSettings>, 'subscribe'>,
   states: Pick<ShellWindowStates, 'shownBrains'>,
-  refresh: (url: string) => void,
+  refresh: (brain: BrainRef) => void,
 ) {
   return settings.subscribe('agents.trustedBrains', (current, previous) => {
     for (const brain of states.shownBrains()) {
-      if (brain.host === 'cloud' && current.value[brain.brainId] !== previous.value[brain.brainId])
-        refresh(cloudBrainBaseUrl(brain.account.server, brain.brainId));
+      if (current.value[brain.brainId] !== previous.value[brain.brainId]) refresh(brain);
     }
   });
 }

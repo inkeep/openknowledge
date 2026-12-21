@@ -46,6 +46,7 @@ import {
   isHomeAgentBrain,
   type TerminalSessionId,
   terminalSessionFolder,
+  trustedBrainIdOf,
 } from '../../shared/agent-host.ts';
 import { isPathWithinBrain } from '../../shared/path-containment.ts';
 import { gatewayMcpFor } from './gateway-mcp.ts';
@@ -405,6 +406,7 @@ export function createAgentBrains(
       { brain: AgentBrain; scratch: boolean; trust: AgentBrain['trust'] }
     >();
     const stagedDirs = new Map<string, Set<string>>();
+    const latest = () => known.get(brain.key) ?? brain;
     const removeStaged = async (threadId: string, directory: string) => {
       try {
         await rm(directory, { recursive: true, force: true });
@@ -449,7 +451,7 @@ export function createAgentBrains(
         if (stagedDirs.get(threadId) === directories) {
           directories.add(directory);
           if (kind === 'scratch') {
-            workspaces.set(threadId, { brain: project, scratch: true, trust: project.trust });
+            workspaces.set(threadId, { brain: project, scratch: true, trust: latest().trust });
             if (prepared.snapshot) snapshots.set(threadId, prepared.snapshot);
           }
         }
@@ -474,7 +476,6 @@ export function createAgentBrains(
       }
     };
     await signInSweep;
-    const latest = () => known.get(brain.key) ?? brain;
     const current = cloudAgentBrainId(brain) === undefined ? () => brain : latest;
     const signIns = createThreadSignIns(() => agentCliSignInResource(process.platform, latest()), {
       ...signInDeps,
@@ -563,14 +564,14 @@ export function createAgentBrains(
         return (
           workspace?.scratch !== now.scratchWorkbench ||
           workspace.brain.stateDir !== now.stateDir ||
-          workspace.trust !== now.trust ||
+          workspace.trust !== latest().trust ||
           (!workspace.scratch && workspace.brain.workDir !== now.workDir)
         );
       },
       onThreadCreate: async (agent, threadId, resumedFrom) => {
         const now = current();
         if (!now.scratchWorkbench && !startedInScratch(now, resumedFrom)) {
-          workspaces.set(threadId, { brain: now, scratch: false, trust: now.trust });
+          workspaces.set(threadId, { brain: now, scratch: false, trust: latest().trust });
           return now.workDir;
         }
         return (await stageWorkbench(now, threadId, agentIdOf(agent), 'scratch')).scratch;
@@ -587,11 +588,12 @@ export function createAgentBrains(
       },
       checkProjectConfig: async ({ threadId, agent, cwd }) => {
         const synced = current();
-        const brainId = cloudAgentBrainId(synced);
+        const brainId = trustedBrainIdOf(synced);
         if (brainId === undefined || startedInScratch(synced, cwd)) return null;
+        const trust = latest().trust;
         const workspace = workspaces.get(threadId);
-        if (workspace) workspace.trust = synced.trust;
-        if (synced.trust === 'trusted') return null;
+        if (workspace) workspace.trust = trust;
+        if (trust === 'trusted') return null;
         const { found, complete } = await findRunnableProjectConfig(cwd).catch((err: unknown) => {
           log.warn({ err, brainKey: brain.key, threadId }, 'project config scan failed');
           return { found: [], complete: false };
@@ -602,7 +604,7 @@ export function createAgentBrains(
           brainName: synced.displayName ?? brainId,
           found,
           complete,
-          ...(synced.trust === undefined ? {} : { saved: synced.trust }),
+          ...(trust === undefined ? {} : { saved: trust }),
           safeMode: () => stageWorkbench(synced, threadId, agentIdOf(agent), 'plugin'),
         };
       },
@@ -637,7 +639,7 @@ export function createAgentBrains(
     catalog: (acpHarnessAvailability) =>
       acpCatalogBody({ acpRegistry: registry, testAgentsFile, acpHarnessAvailability }),
     register(brain: AgentBrain) {
-      const id = cloudAgentBrainId(brain);
+      const id = trustedBrainIdOf(brain);
       if (id !== undefined && known.get(brain.key)?.trust !== brain.trust)
         started.get(brain.key)?.forgetProjectTrust(id);
       known.set(brain.key, brain);

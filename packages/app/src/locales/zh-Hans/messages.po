@@ -15849,6 +15849,12 @@ msgstr "此电脑上没有这个大脑的数据库"
 msgid "This brain's editing capacity is full. Your local file is kept. Wait for capacity, then choose Retry."
 msgstr "此大脑的编辑容量已满。本地文件会保留。请等待容量释放，然后选择重试。"
 
+msgid "This brain's folder has files that can run commands on this computer when {0} starts. They may come from someone else, such as a teammate or a repository you downloaded."
+msgstr "此大脑的文件夹中有文件可在 {0} 启动时在这台电脑上运行命令。它们可能来自他人，例如队友或你下载的仓库。"
+
+msgid "This brain's folder is too large or unreadable to check fully for files that can run commands on this computer when {0} starts. Files like that may come from someone else, such as a teammate or a repository you downloaded."
+msgstr "此大脑的文件夹过大或无法读取，无法完整检查是否有可在 {0} 启动时在这台电脑上运行命令的文件。这类文件可能来自他人，例如队友或你下载的仓库。"
+
 msgid "This brain's running server doesn't support live editing. Restart OpenKnowledge to fix."
 msgstr "这个大脑正在运行的服务器不支持实时编辑。重启 OpenKnowledge 即可修复。"
 
@@ -15863,12 +15869,6 @@ msgstr "此大脑的服务器已停止"
 
 msgid "This brain's settings file can't be read"
 msgstr "无法读取此大脑的设置文件"
-
-msgid "This brain's synced folder has files that can run commands on this computer when {0} starts. Anyone who can edit the brain can change them."
-msgstr "此大脑的同步文件夹中有文件可在 {0} 启动时在这台电脑上运行命令。任何能编辑此大脑的人都可以更改它们。"
-
-msgid "This brain's synced folder is too large or unreadable to check fully for files that can run commands on this computer when {0} starts. Anyone who can edit the brain can add them."
-msgstr "此大脑的同步文件夹过大或无法读取，无法完整检查是否有可在 {0} 启动时在这台电脑上运行命令的文件。任何能编辑此大脑的人都可以添加它们。"
 
 msgid "This browser can't prepare videos for a report."
 msgstr "此浏览器无法为报告准备视频。"

@@ -15849,6 +15849,12 @@ msgstr "Basis data otak ini tidak ada di komputer ini"
 msgid "This brain's editing capacity is full. Your local file is kept. Wait for capacity, then choose Retry."
 msgstr "Kapasitas pengeditan otak ini penuh. Berkas lokal Anda tetap disimpan. Tunggu hingga kapasitas tersedia, lalu pilih Coba lagi."
 
+msgid "This brain's folder has files that can run commands on this computer when {0} starts. They may come from someone else, such as a teammate or a repository you downloaded."
+msgstr "Folder otak ini berisi file yang dapat menjalankan perintah di komputer ini saat {0} dimulai. File tersebut mungkin berasal dari orang lain, seperti rekan tim atau repositori yang Anda unduh."
+
+msgid "This brain's folder is too large or unreadable to check fully for files that can run commands on this computer when {0} starts. Files like that may come from someone else, such as a teammate or a repository you downloaded."
+msgstr "Folder otak ini terlalu besar atau tidak dapat dibaca untuk diperiksa sepenuhnya dari file yang dapat menjalankan perintah di komputer ini saat {0} dimulai. File seperti itu mungkin berasal dari orang lain, seperti rekan tim atau repositori yang Anda unduh."
+
 msgid "This brain's running server doesn't support live editing. Restart OpenKnowledge to fix."
 msgstr "Server otak ini yang sedang berjalan tidak mendukung penyuntingan langsung. Mulai ulang OpenKnowledge untuk memperbaikinya."
 
@@ -15863,12 +15869,6 @@ msgstr "Server otak ini berhenti"
 
 msgid "This brain's settings file can't be read"
 msgstr "Berkas pengaturan otak ini tidak dapat dibaca"
-
-msgid "This brain's synced folder has files that can run commands on this computer when {0} starts. Anyone who can edit the brain can change them."
-msgstr "Folder sinkron otak ini berisi file yang dapat menjalankan perintah di komputer ini saat {0} dimulai. Siapa pun yang dapat mengedit otak ini dapat mengubahnya."
-
-msgid "This brain's synced folder is too large or unreadable to check fully for files that can run commands on this computer when {0} starts. Anyone who can edit the brain can add them."
-msgstr "Folder sinkron otak ini terlalu besar atau tidak dapat dibaca untuk diperiksa sepenuhnya dari file yang dapat menjalankan perintah di komputer ini saat {0} dimulai. Siapa pun yang dapat mengedit otak ini dapat menambahkannya."
 
 msgid "This browser can't prepare videos for a report."
 msgstr "Browser ini tidak dapat menyiapkan video untuk laporan."

@@ -73,6 +73,7 @@ import { type DocumentPath, DocumentPathSchema } from '@inkeep/openknowledge-cor
 import type { StartAtLoginChoice } from '@inkeep/openknowledge-core/local-api';
 import {
   type BrainIdentity,
+  type BrainRef,
   brainKey,
   identityOf,
   parseCloudServer,
@@ -148,8 +149,8 @@ import {
   type AgentBrain,
   type AgentCliSession,
   agentCliSignInResource,
-  cloudAgentBrainId,
   isHomeAgentBrain,
+  trustedBrainIdOf,
 } from '../shared/agent-host.ts';
 import {
   BOOT_HEARTBEAT_EVENTS,
@@ -2074,15 +2075,13 @@ function installShellWindows(
     client: createMainSettingsClient(() => shellMain.mainEndpoint.current()),
     changes: host,
   });
-  const stopFollowingTrust = followOpenBrainTrust(personalSettings, shellMain.states, (url) => {
-    void agentHost
-      .refreshBrainIfRunning(() => agentBrainForOpenCloudWindow(url))
-      .catch((err: unknown) => {
-        getLogger('agent-host').warn(
-          { err, operation: 'device-settings' },
-          'Could not refresh the chat folder',
-        );
-      });
+  const stopFollowingTrust = followOpenBrainTrust(personalSettings, shellMain.states, (brain) => {
+    void refreshOpenAgentBrain(brain).catch((err: unknown) => {
+      getLogger('agent-host').warn(
+        { err, operation: 'device-settings' },
+        'Could not refresh the chat folder',
+      );
+    });
   });
   stopPersonalSettings = () => {
     stopFollowingTrust();
@@ -5733,6 +5732,21 @@ function agentBrainForOpenCloudWindow(projectUrl: string): AgentBrain | null {
   return resolved && agentHostBrainOf(resolved);
 }
 
+async function refreshOpenAgentBrain(brain: BrainRef): Promise<void> {
+  if (brain.host === 'cloud') {
+    const url = cloudBrainBaseUrl(brain.account.server, brain.brainId);
+    return agentHost.refreshBrainIfRunning(() => agentBrainForOpenCloudWindow(url));
+  }
+  for (const id of installedShellWindowMain().states.showing(brain)) {
+    const appWindow = installedAppWindows().registry.window(id);
+    if (appWindow === undefined || appWindow.window.isDestroyed()) continue;
+    const resolved = await agentWindowBrain(appWindow.window);
+    if (resolved === null) continue;
+    const agentBrain = agentHostBrainOf(resolved);
+    return agentHost.refreshBrainIfRunning(() => agentBrain);
+  }
+}
+
 async function agentHostEndpointFor(
   win: BrowserWindow | null,
 ): Promise<OkAgentHostEndpoint | null> {
@@ -5751,7 +5765,7 @@ function agentHostBrainOf(resolved: AgentWindowBrain): AgentBrain {
   const brain = agentBrainOf(resolved);
   const { cloudOrigin } = resolved;
   if (cloudOrigin !== undefined) agentSignIn?.rememberAgentBrain(brain.key, cloudOrigin);
-  const brainId = cloudAgentBrainId(brain);
+  const brainId = trustedBrainIdOf(brain);
   const trust =
     brainId === undefined
       ? undefined

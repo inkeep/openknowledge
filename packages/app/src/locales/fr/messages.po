@@ -15849,6 +15849,12 @@ msgstr "La base de données de ce cerveau n'est pas sur cet ordinateur"
 msgid "This brain's editing capacity is full. Your local file is kept. Wait for capacity, then choose Retry."
 msgstr "La capacité de modification de ce cerveau est pleine. Votre fichier local est conservé. Attendez que de la capacité se libère, puis choisissez Réessayer."
 
+msgid "This brain's folder has files that can run commands on this computer when {0} starts. They may come from someone else, such as a teammate or a repository you downloaded."
+msgstr "Le dossier de ce cerveau contient des fichiers qui peuvent exécuter des commandes sur cet ordinateur au démarrage de {0}. Ils peuvent venir de quelqu’un d’autre, comme un coéquipier ou un dépôt que vous avez téléchargé."
+
+msgid "This brain's folder is too large or unreadable to check fully for files that can run commands on this computer when {0} starts. Files like that may come from someone else, such as a teammate or a repository you downloaded."
+msgstr "Le dossier de ce cerveau est trop volumineux ou illisible pour être entièrement vérifié à la recherche de fichiers qui peuvent exécuter des commandes sur cet ordinateur au démarrage de {0}. Ce type de fichiers peut venir de quelqu’un d’autre, comme un coéquipier ou un dépôt que vous avez téléchargé."
+
 msgid "This brain's running server doesn't support live editing. Restart OpenKnowledge to fix."
 msgstr "Le serveur en cours d'exécution de ce cerveau ne prend pas en charge l'édition en direct. Redémarrez OpenKnowledge pour corriger cela."
 
@@ -15863,12 +15869,6 @@ msgstr "Le serveur de ce cerveau s’est arrêté"
 
 msgid "This brain's settings file can't be read"
 msgstr "Impossible de lire le fichier de paramètres de ce cerveau"
-
-msgid "This brain's synced folder has files that can run commands on this computer when {0} starts. Anyone who can edit the brain can change them."
-msgstr "Le dossier synchronisé de ce cerveau contient des fichiers qui peuvent exécuter des commandes sur cet ordinateur au démarrage de {0}. Toute personne pouvant modifier le cerveau peut les changer."
-
-msgid "This brain's synced folder is too large or unreadable to check fully for files that can run commands on this computer when {0} starts. Anyone who can edit the brain can add them."
-msgstr "Le dossier synchronisé de ce cerveau est trop volumineux ou illisible pour être entièrement vérifié à la recherche de fichiers qui peuvent exécuter des commandes sur cet ordinateur au démarrage de {0}. Toute personne pouvant modifier le cerveau peut en ajouter."
 
 msgid "This browser can't prepare videos for a report."
 msgstr "Ce navigateur ne peut pas préparer de vidéos pour un signalement."

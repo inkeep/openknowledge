@@ -94,6 +94,9 @@ test('the first chat asks, then saves the answer for this brain on this computer
   const { device, respond, show } = mountThread([request]);
   show();
   expect(await screen.findByText('.claude/skills/deploy/SKILL.md')).toBeVisible();
+  expect(screen.getByTestId('agent-thread-project-trust').textContent).toContain(
+    "This brain's folder has files that can run commands on this computer when Claude Code starts. They may come from someone else, such as a teammate or a repository you downloaded.",
+  );
   await userEvent.click(screen.getByTestId('agent-thread-project-trust-decline'));
   expect(respond).toHaveBeenCalledWith(THREAD_ID, 'trust-1', { kind: 'declined' });
   await waitFor(async () => expect(await savedAnswers(device)).toEqual({ [BRAIN_ID]: 'declined' }));

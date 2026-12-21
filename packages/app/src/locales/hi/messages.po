@@ -15849,6 +15849,12 @@ msgstr "इस ब्रेन का डेटाबेस इस कंप्�
 msgid "This brain's editing capacity is full. Your local file is kept. Wait for capacity, then choose Retry."
 msgstr "इस ब्रेन की संपादन क्षमता भर गई है। आपकी स्थानीय फ़ाइल सुरक्षित है। क्षमता उपलब्ध होने पर फिर से कोशिश करें चुनें।"
 
+msgid "This brain's folder has files that can run commands on this computer when {0} starts. They may come from someone else, such as a teammate or a repository you downloaded."
+msgstr "इस ब्रेन के फ़ोल्डर में ऐसी फ़ाइलें हैं जो {0} शुरू होने पर इस कंप्यूटर पर कमांड चला सकती हैं। ये किसी और से आई हो सकती हैं, जैसे किसी साथी से या आपकी डाउनलोड की गई किसी रिपॉज़िटरी से।"
+
+msgid "This brain's folder is too large or unreadable to check fully for files that can run commands on this computer when {0} starts. Files like that may come from someone else, such as a teammate or a repository you downloaded."
+msgstr "इस ब्रेन का फ़ोल्डर इतना बड़ा या अपठनीय है कि उसमें {0} शुरू होने पर इस कंप्यूटर पर कमांड चला सकने वाली फ़ाइलों की पूरी जाँच नहीं हो सकती। ऐसी फ़ाइलें किसी और से आई हो सकती हैं, जैसे किसी साथी से या आपकी डाउनलोड की गई किसी रिपॉज़िटरी से।"
+
 msgid "This brain's running server doesn't support live editing. Restart OpenKnowledge to fix."
 msgstr "इस ब्रेन का चल रहा सर्वर जीवंत संपादन का समर्थन नहीं करता। ठीक करने के लिए OpenKnowledge पुनः आरंभ करें।"
 
@@ -15863,12 +15869,6 @@ msgstr "इस ब्रेन का सर्वर रुक गया"
 
 msgid "This brain's settings file can't be read"
 msgstr "इस ब्रेन की सेटिंग्स फ़ाइल पढ़ी नहीं जा सकती"
-
-msgid "This brain's synced folder has files that can run commands on this computer when {0} starts. Anyone who can edit the brain can change them."
-msgstr "इस ब्रेन के सिंक फ़ोल्डर में ऐसी फ़ाइलें हैं जो {0} शुरू होने पर इस कंप्यूटर पर कमांड चला सकती हैं। ब्रेन को संपादित कर सकने वाला कोई भी इन्हें बदल सकता है।"
-
-msgid "This brain's synced folder is too large or unreadable to check fully for files that can run commands on this computer when {0} starts. Anyone who can edit the brain can add them."
-msgstr "इस ब्रेन का सिंक फ़ोल्डर इतना बड़ा या अपठनीय है कि उसमें {0} शुरू होने पर इस कंप्यूटर पर कमांड चला सकने वाली फ़ाइलों की पूरी जाँच नहीं हो सकती। ब्रेन को संपादित कर सकने वाला कोई भी इन्हें जोड़ सकता है।"
 
 msgid "This browser can't prepare videos for a report."
 msgstr "यह ब्राउज़र रिपोर्ट के लिए वीडियो तैयार नहीं कर सकता।"

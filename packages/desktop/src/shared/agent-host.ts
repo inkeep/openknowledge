@@ -75,6 +75,13 @@ export function brainOfAgentKey(key: string, homeName?: string): AppChat['brain'
   return homeName === undefined ? { kind: 'home', place } : { kind: 'home', place, name: homeName };
 }
 
+export function trustedBrainIdOf(brain: Pick<AgentBrain, 'key'>): string | undefined {
+  const parsed = brainOfAgentKey(brain.key);
+  if (parsed?.kind === 'cloud') return parsed.brainId;
+  if (parsed?.kind === 'folder') return parsed.projectId;
+  return undefined;
+}
+
 export const BRAIN_SKILL_SNAPSHOT_TIMEOUT_MS = 10_000;
 
 declare const terminalSessionIdBrand: unique symbol;

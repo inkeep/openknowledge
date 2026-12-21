@@ -5446,8 +5446,8 @@ function ProjectTrustPrompt({
       </div>
       <p className="mb-1.5 text-muted-foreground text-xs">
         {item.found.length === 0
-          ? t`This brain's synced folder is too large or unreadable to check fully for files that can run commands on this computer when ${item.agentName} starts. Anyone who can edit the brain can add them.`
-          : t`This brain's synced folder has files that can run commands on this computer when ${item.agentName} starts. Anyone who can edit the brain can change them.`}
+          ? t`This brain's folder is too large or unreadable to check fully for files that can run commands on this computer when ${item.agentName} starts. Files like that may come from someone else, such as a teammate or a repository you downloaded.`
+          : t`This brain's folder has files that can run commands on this computer when ${item.agentName} starts. They may come from someone else, such as a teammate or a repository you downloaded.`}
       </p>
       <ul
         hidden={item.found.length === 0}
