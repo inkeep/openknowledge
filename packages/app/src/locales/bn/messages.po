@@ -4043,6 +4043,9 @@ msgstr "অফিস যাচ্ছি।"
 msgid "Company access"
 msgstr "কোম্পানির অ্যাক্সেস"
 
+msgid "Company access for <0>{requestedDomain}</0> is being turned on."
+msgstr "<0>{requestedDomain}</0>-এর জন্য কোম্পানির অ্যাক্সেস চালু করা হচ্ছে।"
+
 msgid "Compare to current"
 msgstr "বর্তমান পৃষ্ঠার সঙ্গে তুলনা করুন"
 
@@ -10784,6 +10787,9 @@ msgstr "OpenKnowledge এই সেটিংগুলো পড়তে পা�
 
 msgid "OpenKnowledge couldn't check folder sync for this brain, so it can't be deleted right now. Restart OpenKnowledge and try again."
 msgstr "OpenKnowledge এই ব্রেইনের ফোল্ডার সিঙ্ক যাচাই করতে পারেনি, তাই এটি এখন মুছে ফেলা যাবে না। OpenKnowledge আবার শুরু করে আবার চেষ্টা করুন।"
+
+msgid "OpenKnowledge couldn't confirm that people at {domain} can join your workspace on their own. Check Company access in Settings › Members."
+msgstr "{domain}-এর লোকেরা নিজে থেকে আপনার ওয়ার্কস্পেসে যোগ দিতে পারবেন কি না, OpenKnowledge তা নিশ্চিত করতে পারেনি। সেটিং › সদস্যরা-তে কোম্পানির অ্যাক্সেস দেখুন।"
 
 msgid "OpenKnowledge couldn't confirm that the cloud can sync this folder safely. Folder sync checks again on its own."
 msgstr "ক্লাউড এই ফোল্ডারটি নিরাপদে সিঙ্ক করতে পারবে কি না, OpenKnowledge তা নিশ্চিত করতে পারেনি। ফোল্ডার সিঙ্ক নিজে থেকেই আবার যাচাই করে।"
@@ -18154,6 +18160,9 @@ msgstr "মনে হচ্ছে আপনি অফলাইনে আছে�
 msgid "You are already a member of {workspace}."
 msgstr "আপনি ইতিমধ্যে {workspace}-এর সদস্য।"
 
+msgid "You aren't subscribed to product updates yet. Subscribe from Help › Product updates."
+msgstr "আপনি এখনো পণ্যের হালনাগাদে সদস্য হননি। সহায়তা › পণ্যের হালনাগাদ থেকে সদস্য হন।"
+
 msgid "You can also create one from a terminal with <0>{cliCommand} bug-report</0>."
 msgstr "আপনি টার্মিনাল থেকে <0>{cliCommand} bug-report</0> দিয়েও একটি তৈরি করতে পারেন।"
 
@@ -18843,6 +18852,9 @@ msgstr "আপনার ওয়ার্কস্পেসে প্রবে�
 
 msgid "Your workspace could not be created. Try again."
 msgstr "আপনার ওয়ার্কস্পেস তৈরি করা যায়নি। আবার চেষ্টা করুন।"
+
+msgid "Your workspace was created, but not every setup step finished"
+msgstr "আপনার ওয়ার্কস্পেস তৈরি হয়েছে, কিন্তু সেটআপের সব ধাপ শেষ হয়নি"
 
 msgid "Your workspace was created, but OpenKnowledge did not confirm whether people at {domain} can join on their own. Check Company access in Settings › Members."
 msgstr "আপনার ওয়ার্কস্পেস তৈরি করা হয়েছে, কিন্তু {domain}-এর লোকেরা নিজে থেকে যোগ দিতে পারবেন কি না, OpenKnowledge তা নিশ্চিত করেনি। সেটিং › সদস্যরা-তে কোম্পানির অ্যাক্সেস দেখুন।"

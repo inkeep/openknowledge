@@ -46,6 +46,7 @@ import { UnsavedSignInBanner } from './desktop-window/UnsavedSignInBanner';
 import { windowBridge } from './desktop-window/window-bridge';
 import { setLeavingKeyGate } from './leaving-key-gate';
 import { PendingBrainFollowers } from './PendingBrainFollowers';
+import { PendingSetupFollowUps } from './PendingSetupFollowUps';
 import { rememberedLandingBrain } from './remembered-landing';
 import { SettingsSearchShortcut } from './SettingsSearch';
 import { ShellCachedLanguage } from './ShellCachedLanguage';
@@ -182,8 +183,16 @@ export function ShellFrame({ desktopWindow = false }: { desktopWindow?: boolean 
     brainOpen: isBrainPlace(place),
     cardsCanShow: cardsCanShowAt(place),
   });
-  if (place.kind === 'frameless') return <FramelessLayout desktopWindow={desktopWindow} />;
-  return <ShellLayout desktopWindow={desktopWindow} />;
+  return (
+    <>
+      <PendingSetupFollowUps />
+      {place.kind === 'frameless' ? (
+        <FramelessLayout desktopWindow={desktopWindow} />
+      ) : (
+        <ShellLayout desktopWindow={desktopWindow} />
+      )}
+    </>
+  );
 }
 
 function ThisMacHomeSaysBackgroundProcessNeedsYou() {

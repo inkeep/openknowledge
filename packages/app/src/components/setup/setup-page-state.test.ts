@@ -33,7 +33,8 @@ const WORKSPACE: CreatedWorkspace = {
   name: 'Acme',
   alias: 'acme',
   plan: { id: PLAN_IDS.teamsPro, name: 'Teams Pro', trial: null },
-  companyAccess: { kind: 'not-requested' },
+  membershipApplied: true,
+  companyAccessDomain: null,
 };
 
 function run(state: SetupPageState, ...events: readonly SetupPageEvent[]): SetupPageState {
@@ -53,7 +54,12 @@ const outage: SetupPageEvent = {
 };
 const choosing = run(INITIAL_SETUP_PAGE, signedIn);
 const unreachable = run(INITIAL_SETUP_PAGE, outage);
-const inviting = run(choosing, { kind: 'team-created', workspace: WORKSPACE });
+const APPROVAL = Promise.resolve({ kind: 'approved', domain: 'acme.test' } as const);
+const inviting = run(choosing, {
+  kind: 'team-created',
+  workspace: WORKSPACE,
+  companyAccess: APPROVAL,
+});
 
 describe('the setup page', () => {
   test('starts loading its first attempt', () => {
@@ -86,9 +92,18 @@ describe('the setup page', () => {
   });
 
   test('moves to inviting teammates once a team workspace is created', () => {
-    expect(inviting).toEqual({ kind: 'inviting', api, account: ACCOUNT, workspace: WORKSPACE });
+    expect(inviting).toEqual({
+      kind: 'inviting',
+      api,
+      account: ACCOUNT,
+      workspace: WORKSPACE,
+      companyAccess: APPROVAL,
+    });
+    expect(inviting.kind === 'inviting' && inviting.companyAccess).toBe(APPROVAL);
     for (const state of [INITIAL_SETUP_PAGE, unreachable, inviting])
-      expect(run(state, { kind: 'team-created', workspace: WORKSPACE })).toBe(state);
+      expect(
+        run(state, { kind: 'team-created', workspace: WORKSPACE, companyAccess: APPROVAL }),
+      ).toBe(state);
   });
 
   test('takes the workspaces found when the person comes back, and keeps the last answer when the check fails', () => {

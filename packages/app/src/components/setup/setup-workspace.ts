@@ -18,7 +18,6 @@ import { endAccountSession } from '@/lib/data/resource';
 import {
   fileInvitationsForYouReadOptions,
   invitationsForYouReadOptions,
-  type KnownWorkspace,
   readPlanOffers,
 } from '@/lib/data/settings-reads';
 import {
@@ -274,6 +273,14 @@ export async function savePersonName(api: PublicApiClient, name: string): Promis
   }
 }
 
+async function recordMarketingSubscription(api: PublicApiClient): Promise<void> {
+  try {
+    await api.me.settings.update({ set: { 'emails.subscribedToMarketing': true } });
+  } catch (error) {
+    console.warn('[setup] your subscription to marketing emails was not recorded', error);
+  }
+}
+
 const SUBSCRIBE_WAIT_MS = 5_000;
 
 async function settledWithinWait<Value>(work: Promise<Value>): Promise<Value | undefined> {
@@ -283,14 +290,6 @@ async function settledWithinWait<Value>(work: Promise<Value>): Promise<Value | u
     return await Promise.race([work, waited.promise]);
   } finally {
     clearTimeout(limit);
-  }
-}
-
-async function recordMarketingSubscription(api: PublicApiClient): Promise<void> {
-  try {
-    await api.me.settings.update({ set: { 'emails.subscribedToMarketing': true } });
-  } catch (error) {
-    console.warn('[setup] your subscription to marketing emails was not recorded', error);
   }
 }
 
@@ -304,6 +303,22 @@ export async function subscribeBeforeLeavingSetup(
   );
   const result = await settledWithinWait(signUp);
   if (result?.ok) await settledWithinWait(recorded);
+}
+
+export async function signUpForProductUpdates(email: string): Promise<boolean> {
+  return (await submitSubscribe(email, 'onboarding')).ok;
+}
+
+export async function recordProductUpdatesSignUp(
+  api: PublicApiClient,
+): Promise<'recorded' | 'signed-out'> {
+  try {
+    await api.me.settings.update({ set: { 'emails.subscribedToMarketing': true } });
+  } catch (error) {
+    if (isUnauthorized(error)) return 'signed-out';
+    console.warn('[setup] your subscription to marketing emails was not recorded', error);
+  }
+  return 'recorded';
 }
 
 export type TeamNameProblem = 'empty' | 'too-long';
@@ -332,7 +347,13 @@ export interface CreatedWorkspace {
   readonly name: string;
   readonly alias: string;
   readonly plan: WorkspacePlan;
-  readonly companyAccess: CreatedCompanyAccess;
+  readonly membershipApplied: boolean;
+  readonly companyAccessDomain: string | null;
+}
+
+interface WorkspaceMembership {
+  readonly id: string;
+  readonly membershipApplied: boolean;
 }
 
 type RequestFailure =
@@ -384,10 +405,6 @@ function isOffline(): boolean {
 const OWNER_GRANT_POLL_MS = 2_000;
 const OWNER_GRANT_WAIT_MS = 30_000;
 
-type CreatedWorkspaceReceipt = PublicApiOutputs['workspaces']['create'] & {
-  workspace: KnownWorkspace;
-};
-
 type OwnerGrant = 'ready' | 'not-ready' | 'signed-out';
 
 async function readOwnerGrant(
@@ -415,9 +432,9 @@ async function readOwnerGrant(
 
 async function ownerGrant(
   api: PublicApiClient,
-  created: CreatedWorkspaceReceipt,
+  workspace: WorkspaceMembership,
 ): Promise<OwnerGrant> {
-  if (created.membershipState === 'applied') return 'ready';
+  if (workspace.membershipApplied) return 'ready';
   const deadline = new AbortController();
   const expired = new Promise<'not-ready'>((resolve) => {
     deadline.signal.addEventListener('abort', () => resolve('not-ready'), { once: true });
@@ -428,7 +445,7 @@ async function ownerGrant(
   try {
     while (!pastCutoff()) {
       const grant = await Promise.race([
-        readOwnerGrant(api, created.workspace.id, deadline.signal),
+        readOwnerGrant(api, workspace.id, deadline.signal),
         expired,
       ]);
       if (grant === 'signed-out') return grant;
@@ -446,16 +463,15 @@ async function ownerGrant(
   }
 }
 
-async function approveCompanyAccess(
+export async function approveCompanyAccess(
   api: PublicApiClient,
-  created: CreatedWorkspaceReceipt,
-  domain: string | null,
+  workspace: WorkspaceMembership,
+  domain: string,
 ): Promise<CreatedCompanyAccess> {
-  if (domain === null) return { kind: 'not-requested' };
-  const grant = await ownerGrant(api, created);
+  const grant = await ownerGrant(api, workspace);
   if (grant === 'signed-out') return { kind: 'signed-out', domain };
   if (grant === 'not-ready') return { kind: 'failed', domain };
-  const workspaceId = created.workspace.id;
+  const workspaceId = workspace.id;
   try {
     await api.workspaces.companyDomains.approve({ workspaceId, domain });
     return { kind: 'approved', domain };
@@ -483,7 +499,6 @@ export async function createSetupWorkspace(
   idempotencyKey: string,
 ): Promise<CreateWorkspaceResult> {
   const offlineBeforeCall = isOffline();
-  const companyAccessDomain = input.kind === 'team' ? input.companyAccessDomain : null;
   try {
     const created = await api.workspaces.create({
       body:
@@ -496,11 +511,8 @@ export async function createSetupWorkspace(
       ok: true,
       workspace: {
         ...created.workspace,
-        companyAccess: await approveCompanyAccess(
-          api,
-          { ...created, workspace: created.workspace },
-          companyAccessDomain,
-        ),
+        membershipApplied: created.membershipState === 'applied',
+        companyAccessDomain: input.kind === 'team' ? input.companyAccessDomain : null,
       },
     };
   } catch (error) {

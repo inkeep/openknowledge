@@ -4043,6 +4043,9 @@ msgstr "출근 중."
 msgid "Company access"
 msgstr "회사 접근 권한"
 
+msgid "Company access for <0>{requestedDomain}</0> is being turned on."
+msgstr "<0>{requestedDomain}</0>의 회사 접근 권한을 켜는 중입니다."
+
 msgid "Compare to current"
 msgstr "현재 페이지와 비교"
 
@@ -10784,6 +10787,9 @@ msgstr "OpenKnowledge가 이 설정을 읽지 못했습니다. 잠시 후 다시
 
 msgid "OpenKnowledge couldn't check folder sync for this brain, so it can't be deleted right now. Restart OpenKnowledge and try again."
 msgstr "OpenKnowledge가 이 브레인의 폴더 동기화를 확인할 수 없어 지금은 삭제할 수 없습니다. OpenKnowledge를 다시 시작한 후 다시 시도하세요."
+
+msgid "OpenKnowledge couldn't confirm that people at {domain} can join your workspace on their own. Check Company access in Settings › Members."
+msgstr "OpenKnowledge에서 {domain} 사용자가 워크스페이스에 직접 참여할 수 있는지 확인하지 못했습니다. 설정 › 멤버에서 회사 접근 권한을 확인하세요."
 
 msgid "OpenKnowledge couldn't confirm that the cloud can sync this folder safely. Folder sync checks again on its own."
 msgstr "클라우드에서 이 폴더를 안전하게 동기화할 수 있는지 OpenKnowledge가 확인하지 못했습니다. 폴더 동기화가 자동으로 다시 확인합니다."
@@ -18154,6 +18160,9 @@ msgstr "오프라인 상태인 것 같습니다. 연결 상태를 확인하고 �
 msgid "You are already a member of {workspace}."
 msgstr "이미 {workspace}의 멤버입니다."
 
+msgid "You aren't subscribed to product updates yet. Subscribe from Help › Product updates."
+msgstr "아직 제품 업데이트를 구독하지 않았습니다. 도움말 › 제품 업데이트에서 구독하세요."
+
 msgid "You can also create one from a terminal with <0>{cliCommand} bug-report</0>."
 msgstr "<0>{cliCommand} bug-report</0>를 사용해 터미널에서 만들 수도 있습니다."
 
@@ -18843,6 +18852,9 @@ msgstr "워크스페이스 접근 권한이 아직 준비되지 않았습니다"
 
 msgid "Your workspace could not be created. Try again."
 msgstr "워크스페이스를 만들 수 없습니다. 다시 시도하세요."
+
+msgid "Your workspace was created, but not every setup step finished"
+msgstr "워크스페이스를 만들었지만 일부 설정 단계가 완료되지 않았습니다"
 
 msgid "Your workspace was created, but OpenKnowledge did not confirm whether people at {domain} can join on their own. Check Company access in Settings › Members."
 msgstr "워크스페이스를 만들었지만 OpenKnowledge에서 {domain} 사용자가 직접 참여할 수 있는지 확인하지 못했습니다. 설정 › 멤버에서 회사 접근 권한을 확인하세요."

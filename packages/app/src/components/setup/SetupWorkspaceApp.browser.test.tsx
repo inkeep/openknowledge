@@ -37,6 +37,7 @@ import {
   SIGN_UP_TRIALS,
   TEAMS_PRO_PLAN,
 } from '@/lib/plan-offers.test-helper';
+import { readSetupFollowUps } from '@/lib/setup-follow-ups';
 import { LANGUAGE_CACHE_STORAGE_KEY } from '@/lib/use-apply-config-language';
 import { publicApiError } from '@/test-utils/brain-api-fetch.test-helper';
 import {
@@ -629,6 +630,7 @@ beforeEach(() => {
   navigations = recordDocumentNavigations();
   submitSubscribe.mockReset();
   submitSubscribe.mockResolvedValue({ ok: true });
+  sessionStorage.clear();
   visit('');
 });
 
@@ -764,7 +766,7 @@ describe('SetupWorkspaceApp', () => {
       expect(window.location.search).toBe('?step=create');
     });
 
-    test('a checked newsletter box subscribes the account’s email and records it before landing on Home', async () => {
+    test('a checked newsletter box leaves the account’s sign-up for the new workspace page', async () => {
       const calls = signedIn();
       renderSetup();
       await continueToDetails();
@@ -773,10 +775,26 @@ describe('SetupWorkspaceApp', () => {
       await create();
       await landsOnHome();
 
-      expect(submitSubscribe.mock.calls).toEqual([['sarah@inkeep.test', 'onboarding']]);
-      expect(calls.updateSettings.mock.calls).toEqual([
-        [{ set: { 'emails.subscribedToMarketing': true } }],
+      expect(readSetupFollowUps('u')).toEqual([
+        {
+          workspaceId: 'w-personal',
+          membershipApplied: true,
+          companyAccess: null,
+          newsletter: { email: 'sarah@inkeep.test', state: 'pending' },
+        },
       ]);
+      expect(submitSubscribe).not.toHaveBeenCalled();
+      expect(calls.updateSettings).not.toHaveBeenCalled();
+    });
+
+    test('lands on Home without waiting for the newsletter sign-up to answer', async () => {
+      submitSubscribe.mockImplementation(() => new Promise(() => {}));
+      signedIn();
+      renderSetup();
+      await continueToDetails();
+      await userEvent.click(screen.getByText('Email me product updates and tips'));
+      await create();
+      await landsOnHome();
     });
 
     test('an unchecked newsletter box subscribes nobody and records nothing', async () => {
@@ -787,18 +805,7 @@ describe('SetupWorkspaceApp', () => {
 
       expect(submitSubscribe).not.toHaveBeenCalled();
       expect(calls.updateSettings).not.toHaveBeenCalled();
-    });
-
-    test('a newsletter sign-up that fails records nothing and still lands on Home', async () => {
-      submitSubscribe.mockResolvedValue({ ok: false, reason: 'error' });
-      const calls = signedIn();
-      renderSetup();
-      await continueToDetails();
-      await userEvent.click(screen.getByText('Email me product updates and tips'));
-      await create();
-      await landsOnHome();
-
-      expect(calls.updateSettings).not.toHaveBeenCalled();
+      expect(readSetupFollowUps('u')).toEqual([]);
     });
 
     test('a workspace that could not be created subscribes nobody', async () => {
@@ -2550,13 +2557,15 @@ describe('SetupWorkspaceApp', () => {
     expect(calls.create).toHaveBeenCalledWith({
       body: { kind: 'team', name: 'Acme Research', idempotencyKey: CREATION_KEY },
     });
+    await waitFor(() =>
+      expect(screen.getByTestId('setup-invite-form').textContent).toContain(
+        'Invite people to Acme Research. Everyone you invite joins as a member. People at inkeep.test can also join on their own.',
+      ),
+    );
     expect(calls.approveDomain).toHaveBeenCalledWith({
       workspaceId: 'w-team',
       domain: 'inkeep.test',
     });
-    expect(screen.getByTestId('setup-invite-form').textContent).toContain(
-      'Invite people to Acme Research. Everyone you invite joins as a member. People at inkeep.test can also join on their own.',
-    );
     expect(navigations.urls()).toEqual([]);
   });
 
@@ -2655,7 +2664,7 @@ describe('SetupWorkspaceApp', () => {
       expect(await screen.findByRole('heading', { name: 'Invite teammates' })).toBeTruthy();
       expect(calls.create).toHaveBeenCalledTimes(1);
       expect(calls.approveDomain).toHaveBeenCalledTimes(1);
-      const shown = screen.getByTestId('setup-company-access-not-on');
+      const shown = await screen.findByTestId('setup-company-access-not-on');
       expect(shown.textContent).toBe(notice);
       expect(shown.checkVisibility()).toBe(true);
       expect(screen.getByTestId('setup-invite-form').textContent).not.toContain(
@@ -2676,6 +2685,29 @@ describe('SetupWorkspaceApp', () => {
     },
     membershipState: 'pending',
   };
+
+  test('asks for teammates while the owner grant is still being applied, then shows company access once it is on', async () => {
+    const grant = Promise.withResolvers<unknown>();
+    const calls = signedIn({ create: async () => PENDING_TEAM, getWorkspace: () => grant.promise });
+    renderSetup();
+    await chooseTeam();
+    await create();
+
+    expect(await screen.findByRole('heading', { name: 'Invite teammates' })).toBeTruthy();
+    expect(screen.getByTestId('setup-company-access-pending').textContent).toBe(
+      'Company access for inkeep.test is being turned on.',
+    );
+    expect(calls.approveDomain).not.toHaveBeenCalled();
+
+    grant.resolve(ownerRead('w-team', true));
+    await waitFor(() =>
+      expect(screen.getByTestId('setup-invite-form').textContent).toContain(
+        'People at inkeep.test can also join on their own.',
+      ),
+    );
+    expect(screen.queryByTestId('setup-company-access-pending')).toBeNull();
+    expect(calls.approveDomain).toHaveBeenCalledTimes(1);
+  });
 
   async function notFound(): Promise<unknown> {
     return caught(
@@ -2727,11 +2759,12 @@ describe('SetupWorkspaceApp', () => {
       laterReads += 1;
       return ownerRead('w-team', laterReads > 1);
     });
+    const waiting = vi.getTimerCount();
     firstRead.reject(await notFound());
-    await settledWithoutTime(() => vi.getTimerCount() === 2);
+    await settledWithoutTime(() => vi.getTimerCount() === waiting + 1);
     await act(() => vi.advanceTimersByTimeAsync(2_000));
     await settledWithoutTime(
-      () => calls.getWorkspace.mock.calls.length === 2 && vi.getTimerCount() === 2,
+      () => calls.getWorkspace.mock.calls.length === 2 && vi.getTimerCount() === waiting + 1,
     );
     await act(() => vi.advanceTimersByTimeAsync(1_999));
     expect(calls.getWorkspace).toHaveBeenCalledTimes(2);
@@ -2759,17 +2792,20 @@ describe('SetupWorkspaceApp', () => {
   test('stops waiting 30 seconds after it started, with a later read still open, and never approves late', async () => {
     const laterRead = Promise.withResolvers<unknown>();
     const { calls, firstRead } = await pendingTeamUntilFirstRead(() => laterRead.promise);
+    const waiting = vi.getTimerCount();
     firstRead.reject(await notFound());
-    await settledWithoutTime(() => vi.getTimerCount() === 2);
+    await settledWithoutTime(() => vi.getTimerCount() === waiting + 1);
     await act(() => vi.advanceTimersByTimeAsync(2_000));
     expect(calls.getWorkspace).toHaveBeenCalledTimes(2);
     await act(() => vi.advanceTimersByTimeAsync(27_999));
-    expect(screen.queryByRole('heading', { name: 'Invite teammates' })).toBeNull();
+    expect(screen.getByTestId('setup-company-access-pending').textContent).toBe(
+      'Company access for inkeep.test is being turned on.',
+    );
     await act(() => vi.advanceTimersByTimeAsync(1));
     vi.useRealTimers();
 
     await screen.findByRole('heading', { name: 'Invite teammates' });
-    expect(screen.getByTestId('setup-company-access-not-on').textContent).toBe(
+    expect((await screen.findByTestId('setup-company-access-not-on')).textContent).toBe(
       `${NOT_YET} Once your workspace is ready, you can turn that on in Settings › Members.`,
     );
     await act(async () => {
@@ -2788,14 +2824,12 @@ describe('SetupWorkspaceApp', () => {
     const clock = vi.spyOn(performance, 'now').mockReturnValue(started + 30_001);
     onTestFinished(() => clock.mockRestore());
     firstRead.resolve(ownerRead('w-team', true));
-    await settledWithoutTime(
-      () => screen.queryByRole('heading', { name: 'Invite teammates' }) !== null,
-    );
+    await settledWithoutTime(() => screen.queryByTestId('setup-company-access-pending') === null);
     clock.mockRestore();
     vi.useRealTimers();
 
     await screen.findByRole('heading', { name: 'Invite teammates' });
-    expect(screen.getByTestId('setup-company-access-not-on').textContent).toBe(
+    expect((await screen.findByTestId('setup-company-access-not-on')).textContent).toBe(
       `${NOT_YET} Once your workspace is ready, you can turn that on in Settings › Members.`,
     );
     expect(calls.getWorkspace).toHaveBeenCalledTimes(1);
@@ -2816,14 +2850,14 @@ describe('SetupWorkspaceApp', () => {
     );
 
     await screen.findByRole('heading', { name: 'Invite teammates' });
-    expect(screen.getByTestId('setup-company-access-not-on').textContent).toBe(
+    expect((await screen.findByTestId('setup-company-access-not-on')).textContent).toBe(
       `${NOT_YET} Sign in again, then turn that on in Settings › Members.`,
     );
     expect(calls.getWorkspace).toHaveBeenCalledTimes(1);
     expect(calls.approveDomain).not.toHaveBeenCalled();
   });
 
-  test('holds every choice until the create and the approval are answered', async () => {
+  test('holds every choice until the create is answered, then asks for teammates while the approval is answered', async () => {
     const creation = Promise.withResolvers<unknown>();
     const approval = Promise.withResolvers<unknown>();
     const calls = signedIn({
@@ -2869,20 +2903,21 @@ describe('SetupWorkspaceApp', () => {
         membershipState: 'applied',
       });
     });
+    expect(await screen.findByRole('heading', { name: 'Invite teammates' })).toBeTruthy();
     await waitFor(() =>
       expect(calls.approveDomain).toHaveBeenCalledWith({
         workspaceId: 'w-team',
         domain: 'inkeep.test',
       }),
     );
-    choiceIsHeld();
+    expect(screen.getByTestId('setup-company-access-pending')).toBeTruthy();
     approval.resolve({
       domain: 'inkeep.test',
       approvedBy: { id: 'u', name: 'Sarah Lee', image: null, email: 'sarah@inkeep.test' },
       approvedAt: TRIAL_END,
     });
 
-    await screen.findByRole('heading', { name: 'Invite teammates' });
+    await waitFor(() => expect(screen.queryByTestId('setup-company-access-pending')).toBeNull());
   });
 
   test.each([

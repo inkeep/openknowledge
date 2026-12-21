@@ -2,6 +2,7 @@ import { createPublicApiClient } from '@inkeep/openknowledge-core/public-api';
 import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { publicApiError } from '@/test-utils/brain-api-fetch.test-helper';
 import {
+  approveCompanyAccess,
   createSetupWorkspace,
   type InviteOutcome,
   inviteNeedsRetry,
@@ -251,26 +252,13 @@ describe('creating a workspace answered 503 under a code this build does not kno
   });
 
   test('leaves the company access approval unconfirmed', async () => {
-    const api = setupApi((path) =>
-      path.includes('/company-domains')
-        ? laterOutage()
-        : Response.json(
-            {
-              workspace: { id: 'w-1', kind: 'team', name: 'Acme', alias: 'acme' },
-              membershipState: 'applied',
-            },
-            { status: 201 },
-          ),
-    );
-    const created = await createSetupWorkspace(
-      api,
-      { kind: 'team', teamName: 'Acme', companyAccessDomain: 'acme.test' },
-      crypto.randomUUID(),
-    );
-    expect(created).toMatchObject({
-      ok: true,
-      workspace: { companyAccess: { kind: 'unconfirmed', domain: 'acme.test' } },
-    });
+    expect(
+      await approveCompanyAccess(
+        setupApi(laterOutage),
+        { id: 'w-1', membershipApplied: true },
+        'acme.test',
+      ),
+    ).toEqual({ kind: 'unconfirmed', domain: 'acme.test' });
   });
 });
 

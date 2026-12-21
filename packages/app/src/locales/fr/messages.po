@@ -4043,6 +4043,9 @@ msgstr "En route pour le boulot."
 msgid "Company access"
 msgstr "Accès de l’entreprise"
 
+msgid "Company access for <0>{requestedDomain}</0> is being turned on."
+msgstr "L’accès de l’entreprise pour <0>{requestedDomain}</0> est en cours d’activation."
+
 msgid "Compare to current"
 msgstr "Comparer à la page actuelle"
 
@@ -10784,6 +10787,9 @@ msgstr "OpenKnowledge n’a pas pu lire ces paramètres. Réessayez dans un inst
 
 msgid "OpenKnowledge couldn't check folder sync for this brain, so it can't be deleted right now. Restart OpenKnowledge and try again."
 msgstr "OpenKnowledge n’a pas pu vérifier la synchronisation du dossier de ce cerveau, donc il ne peut pas être supprimé pour l’instant. Redémarrez OpenKnowledge et réessayez."
+
+msgid "OpenKnowledge couldn't confirm that people at {domain} can join your workspace on their own. Check Company access in Settings › Members."
+msgstr "OpenKnowledge n’a pas pu confirmer que les personnes de {domain} peuvent rejoindre votre espace de travail par elles-mêmes. Vérifiez Accès de l’entreprise dans Paramètres › Membres."
 
 msgid "OpenKnowledge couldn't confirm that the cloud can sync this folder safely. Folder sync checks again on its own."
 msgstr "OpenKnowledge n’a pas pu confirmer que le cloud peut synchroniser ce dossier en toute sécurité. La synchronisation du dossier vérifie à nouveau d’elle-même."
@@ -18154,6 +18160,9 @@ msgstr "Vous semblez être hors ligne. Vérifiez votre connexion et réessayez."
 msgid "You are already a member of {workspace}."
 msgstr "Vous êtes déjà membre de {workspace}."
 
+msgid "You aren't subscribed to product updates yet. Subscribe from Help › Product updates."
+msgstr "Vous n’êtes pas encore abonné aux nouveautés du produit. Abonnez-vous depuis Aide › Nouveautés du produit."
+
 msgid "You can also create one from a terminal with <0>{cliCommand} bug-report</0>."
 msgstr "Vous pouvez aussi en créer un depuis un terminal avec <0>{cliCommand} bug-report</0>."
 
@@ -18843,6 +18852,9 @@ msgstr "Votre accès à l’espace de travail n’est pas encore prêt"
 
 msgid "Your workspace could not be created. Try again."
 msgstr "Impossible de créer votre espace de travail. Réessayez."
+
+msgid "Your workspace was created, but not every setup step finished"
+msgstr "Votre espace de travail a été créé, mais toutes les étapes de configuration ne sont pas terminées"
 
 msgid "Your workspace was created, but OpenKnowledge did not confirm whether people at {domain} can join on their own. Check Company access in Settings › Members."
 msgstr "Votre espace de travail a été créé, mais OpenKnowledge n’a pas confirmé si les personnes de {domain} peuvent le rejoindre par elles-mêmes. Vérifiez Accès de l’entreprise dans Paramètres › Membres."

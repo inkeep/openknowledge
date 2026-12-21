@@ -4045,6 +4045,9 @@ msgstr "Еду на работу."
 msgid "Company access"
 msgstr "Корпоративный доступ"
 
+msgid "Company access for <0>{requestedDomain}</0> is being turned on."
+msgstr "Корпоративный доступ для <0>{requestedDomain}</0> включается."
+
 msgid "Compare to current"
 msgstr "Сравнить с текущей версией"
 
@@ -10786,6 +10789,9 @@ msgstr "Приложению OpenKnowledge не удалось прочитат�
 
 msgid "OpenKnowledge couldn't check folder sync for this brain, so it can't be deleted right now. Restart OpenKnowledge and try again."
 msgstr "OpenKnowledge не удалось проверить синхронизацию папки для этого мозга, поэтому сейчас его нельзя удалить. Перезапустите OpenKnowledge и повторите попытку."
+
+msgid "OpenKnowledge couldn't confirm that people at {domain} can join your workspace on their own. Check Company access in Settings › Members."
+msgstr "Сервису OpenKnowledge не удалось подтвердить, что пользователи {domain} могут присоединяться к вашему рабочему пространству самостоятельно. Проверьте «Корпоративный доступ» в разделе «Настройки › Участники»."
 
 msgid "OpenKnowledge couldn't confirm that the cloud can sync this folder safely. Folder sync checks again on its own."
 msgstr "OpenKnowledge не удалось подтвердить, что облако может безопасно синхронизировать эту папку. Синхронизация папки автоматически проверит это снова."
@@ -18156,6 +18162,9 @@ msgstr "Похоже, нет подключения к интернету. Пр�
 msgid "You are already a member of {workspace}."
 msgstr "Вы уже вступили в {workspace}."
 
+msgid "You aren't subscribed to product updates yet. Subscribe from Help › Product updates."
+msgstr "Вы ещё не подписаны на новости продукта. Подпишитесь в разделе «Справка › Новости продукта»."
+
 msgid "You can also create one from a terminal with <0>{cliCommand} bug-report</0>."
 msgstr "Отчёт также можно создать в терминале командой <0>{cliCommand} bug-report</0>."
 
@@ -18845,6 +18854,9 @@ msgstr "Доступ к рабочему пространству ещё не г
 
 msgid "Your workspace could not be created. Try again."
 msgstr "Не удалось создать рабочее пространство. Повторите попытку."
+
+msgid "Your workspace was created, but not every setup step finished"
+msgstr "Рабочее пространство создано, но не все шаги настройки завершены"
 
 msgid "Your workspace was created, but OpenKnowledge did not confirm whether people at {domain} can join on their own. Check Company access in Settings › Members."
 msgstr "Ваше рабочее пространство создано, но сервис OpenKnowledge не подтвердил, могут ли пользователи {domain} присоединяться самостоятельно. Проверьте «Корпоративный доступ» в разделе «Настройки › Участники»."

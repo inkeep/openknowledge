@@ -53,6 +53,11 @@ import { useWorkspaceJoinsInFlight } from '@/lib/invitations-for-you-actions';
 import type { KindOffer } from '@/lib/plan-offers';
 import { connectPublicApi } from '@/lib/public-api-client';
 import { subscribeToReturn } from '@/lib/return-refresh';
+import {
+  hideCompanyAccessOnScreen,
+  leaveSetupPage,
+  showCompanyAccessOnScreen,
+} from '@/lib/setup-follow-ups';
 import { useThemeColorTransitions } from '@/lib/theme-color-transitions';
 import { absoluteTime } from '@/lib/time-display';
 import { useApplyCachedLanguage } from '@/lib/use-apply-cached-language';
@@ -272,6 +277,7 @@ export function SetupWorkspaceApp({
             api={page.api}
             account={page.account}
             workspace={workspace}
+            companyAccess={page.companyAccess}
             signIn={signIn}
             onDone={() => navigate(workspaceArrivalPath(workspace.id, 'created'))}
           />
@@ -290,7 +296,9 @@ export function SetupWorkspaceApp({
           takeArrival={takeArrival}
           signIn={signIn}
           desktopWindow={desktopWindow}
-          onTeamCreated={(workspace) => dispatch({ kind: 'team-created', workspace })}
+          onTeamCreated={(workspace, companyAccess) =>
+            dispatch({ kind: 'team-created', workspace, companyAccess })
+          }
         />
       );
   }
@@ -326,7 +334,10 @@ function SetupSteps({
   takeArrival: () => boolean;
   signIn: () => void;
   desktopWindow: boolean;
-  onTeamCreated: (workspace: CreatedWorkspace) => void;
+  onTeamCreated: (
+    workspace: CreatedWorkspace,
+    companyAccess: Promise<CreatedCompanyAccess> | null,
+  ) => void;
 }) {
   const { t } = useLingui();
   const pageHeading = useRef<HTMLHeadingElement>(null);
@@ -426,9 +437,9 @@ function SetupSteps({
     dispatch: dispatchForm,
     saveName,
     signIn,
-    onCreated: (workspace, start) => {
+    onCreated: (workspace, start, companyAccess) => {
       if (start === 'team') {
-        onTeamCreated(workspace);
+        onTeamCreated(workspace, companyAccess);
         return;
       }
       dispatchAction({ kind: 'leaving-page' });
@@ -1022,16 +1033,35 @@ function CompanyAccessNextStep({
   }
 }
 
+function useCreatedCompanyAccess(
+  companyAccess: Promise<CreatedCompanyAccess> | null,
+): CreatedCompanyAccess | 'pending' {
+  const [answered, setAnswered] = useState<CreatedCompanyAccess | null>(null);
+  useEffect(() => {
+    let shown = true;
+    void companyAccess?.then((access) => {
+      if (shown) setAnswered(access);
+    });
+    return () => {
+      shown = false;
+    };
+  }, [companyAccess]);
+  if (companyAccess === null) return { kind: 'not-requested' };
+  return answered ?? 'pending';
+}
+
 function InviteTeammates({
   api,
   account,
   workspace,
+  companyAccess: companyAccessAnswer,
   signIn,
   onDone,
 }: {
   api: PublicApiClient;
   account: SignedInSetupAccount;
   workspace: CreatedWorkspace;
+  companyAccess: Promise<CreatedCompanyAccess> | null;
   signIn: () => void;
   onDone: () => void;
 }) {
@@ -1046,8 +1076,18 @@ function InviteTeammates({
   const { results, sending, done } = invite;
   const continueButton = useRef<HTMLButtonElement>(null);
   const teamName = renderEntityName(workspace.name);
-  const { companyAccess } = workspace;
-  const domain = companyAccess.kind === 'approved' ? companyAccess.domain : null;
+  const companyAccess = useCreatedCompanyAccess(companyAccessAnswer);
+  useEffect(() => {
+    showCompanyAccessOnScreen(workspace.id);
+    return () => hideCompanyAccessOnScreen(workspace.id);
+  }, [workspace.id]);
+  const requestedDomain = workspace.companyAccessDomain;
+  const leave = () => {
+    leaveSetupPage(workspace.id);
+    onDone();
+  };
+  const domain =
+    companyAccess !== 'pending' && companyAccess.kind === 'approved' ? companyAccess.domain : null;
 
   useEffect(() => {
     if (done) continueButton.current?.focus();
@@ -1076,7 +1116,24 @@ function InviteTeammates({
           </>
         )}
       </p>
-      {companyAccess.kind === 'not-requested' || companyAccess.kind === 'approved' ? null : (
+      {companyAccess === 'pending' ? (
+        <p
+          className="flex items-center gap-2 text-muted-foreground text-sm"
+          role="status"
+          data-testid="setup-company-access-pending"
+        >
+          <Spinner className="size-4" />
+          <span>
+            <Trans>
+              Company access for{' '}
+              <span dir="ltr" translate="no" className="wrap-anywhere">
+                {requestedDomain}
+              </span>{' '}
+              is being turned on.
+            </Trans>
+          </span>
+        </p>
+      ) : companyAccess.kind === 'not-requested' || companyAccess.kind === 'approved' ? null : (
         <CompanyAccessNotOn companyAccess={companyAccess} />
       )}
       <InvitePeopleFields invite={invite} fieldRef={field} />
@@ -1085,7 +1142,7 @@ function InviteTeammates({
           <Button
             ref={continueButton}
             type="button"
-            onClick={onDone}
+            onClick={leave}
             data-testid="setup-invite-continue"
           >
             <Trans>Continue</Trans>
@@ -1095,7 +1152,7 @@ function InviteTeammates({
             <Button
               type="button"
               variant="ghost-mono"
-              onClick={onDone}
+              onClick={leave}
               disabled={sending}
               data-testid="setup-invite-skip"
             >

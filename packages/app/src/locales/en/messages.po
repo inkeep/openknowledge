@@ -4043,6 +4043,9 @@ msgstr "Commuting."
 msgid "Company access"
 msgstr "Company access"
 
+msgid "Company access for <0>{requestedDomain}</0> is being turned on."
+msgstr "Company access for <0>{requestedDomain}</0> is being turned on."
+
 msgid "Compare to current"
 msgstr "Compare to current"
 
@@ -10784,6 +10787,9 @@ msgstr "OpenKnowledge could not read these settings. Try again in a moment."
 
 msgid "OpenKnowledge couldn't check folder sync for this brain, so it can't be deleted right now. Restart OpenKnowledge and try again."
 msgstr "OpenKnowledge couldn't check folder sync for this brain, so it can't be deleted right now. Restart OpenKnowledge and try again."
+
+msgid "OpenKnowledge couldn't confirm that people at {domain} can join your workspace on their own. Check Company access in Settings › Members."
+msgstr "OpenKnowledge couldn't confirm that people at {domain} can join your workspace on their own. Check Company access in Settings › Members."
 
 msgid "OpenKnowledge couldn't confirm that the cloud can sync this folder safely. Folder sync checks again on its own."
 msgstr "OpenKnowledge couldn't confirm that the cloud can sync this folder safely. Folder sync checks again on its own."
@@ -18154,6 +18160,9 @@ msgstr "You appear to be offline. Check your connection and try again."
 msgid "You are already a member of {workspace}."
 msgstr "You are already a member of {workspace}."
 
+msgid "You aren't subscribed to product updates yet. Subscribe from Help › Product updates."
+msgstr "You aren't subscribed to product updates yet. Subscribe from Help › Product updates."
+
 msgid "You can also create one from a terminal with <0>{cliCommand} bug-report</0>."
 msgstr "You can also create one from a terminal with <0>{cliCommand} bug-report</0>."
 
@@ -18843,6 +18852,9 @@ msgstr "Your workspace access isn't ready yet"
 
 msgid "Your workspace could not be created. Try again."
 msgstr "Your workspace could not be created. Try again."
+
+msgid "Your workspace was created, but not every setup step finished"
+msgstr "Your workspace was created, but not every setup step finished"
 
 msgid "Your workspace was created, but OpenKnowledge did not confirm whether people at {domain} can join on their own. Check Company access in Settings › Members."
 msgstr "Your workspace was created, but OpenKnowledge did not confirm whether people at {domain} can join on their own. Check Company access in Settings › Members."

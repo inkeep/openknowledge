@@ -4043,6 +4043,9 @@ msgstr "通勤中。"
 msgid "Company access"
 msgstr "公司访问"
 
+msgid "Company access for <0>{requestedDomain}</0> is being turned on."
+msgstr "正在为 <0>{requestedDomain}</0> 开启公司访问。"
+
 msgid "Compare to current"
 msgstr "与当前页面比较"
 
@@ -10784,6 +10787,9 @@ msgstr "OpenKnowledge 无法读取这些设置。请稍后再试。"
 
 msgid "OpenKnowledge couldn't check folder sync for this brain, so it can't be deleted right now. Restart OpenKnowledge and try again."
 msgstr "OpenKnowledge 无法检查这个大脑的文件夹同步，因此现在无法删除它。请重新启动 OpenKnowledge 后再试。"
+
+msgid "OpenKnowledge couldn't confirm that people at {domain} can join your workspace on their own. Check Company access in Settings › Members."
+msgstr "OpenKnowledge 无法确认 {domain} 的成员能否自行加入你的工作区。请在“设置 › 成员”中查看“公司访问”。"
 
 msgid "OpenKnowledge couldn't confirm that the cloud can sync this folder safely. Folder sync checks again on its own."
 msgstr "OpenKnowledge 无法确认云端能否安全地同步此文件夹。文件夹同步会自动重新检查。"
@@ -18154,6 +18160,9 @@ msgstr "你似乎处于离线状态。请检查网络连接后重试。"
 msgid "You are already a member of {workspace}."
 msgstr "你已经是 {workspace} 的成员。"
 
+msgid "You aren't subscribed to product updates yet. Subscribe from Help › Product updates."
+msgstr "你尚未订阅产品动态。请在“帮助 › 产品动态”中订阅。"
+
 msgid "You can also create one from a terminal with <0>{cliCommand} bug-report</0>."
 msgstr "你也可以在终端中用 <0>{cliCommand} bug-report</0> 创建一个。"
 
@@ -18843,6 +18852,9 @@ msgstr "你的工作区访问权限尚未就绪"
 
 msgid "Your workspace could not be created. Try again."
 msgstr "无法创建你的工作区。请重试。"
+
+msgid "Your workspace was created, but not every setup step finished"
+msgstr "工作区已创建，但部分设置步骤未完成"
 
 msgid "Your workspace was created, but OpenKnowledge did not confirm whether people at {domain} can join on their own. Check Company access in Settings › Members."
 msgstr "工作区已创建，但 OpenKnowledge 未确认 {domain} 的成员能否自行加入。请在“设置 › 成员”中查看“公司访问”。"

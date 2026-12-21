@@ -4043,6 +4043,9 @@ msgstr "Lagi berangkat kerja."
 msgid "Company access"
 msgstr "Akses perusahaan"
 
+msgid "Company access for <0>{requestedDomain}</0> is being turned on."
+msgstr "Akses perusahaan untuk <0>{requestedDomain}</0> sedang diaktifkan."
+
 msgid "Compare to current"
 msgstr "Bandingkan dengan halaman saat ini"
 
@@ -10784,6 +10787,9 @@ msgstr "OpenKnowledge tidak dapat membaca pengaturan ini. Coba lagi sebentar lag
 
 msgid "OpenKnowledge couldn't check folder sync for this brain, so it can't be deleted right now. Restart OpenKnowledge and try again."
 msgstr "OpenKnowledge tidak bisa memeriksa sinkronisasi folder untuk otak ini, jadi otak ini belum bisa dihapus sekarang. Mulai ulang OpenKnowledge lalu coba lagi."
+
+msgid "OpenKnowledge couldn't confirm that people at {domain} can join your workspace on their own. Check Company access in Settings › Members."
+msgstr "OpenKnowledge tidak dapat mengonfirmasi bahwa orang di {domain} dapat bergabung sendiri ke ruang kerja Anda. Periksa Akses perusahaan di Pengaturan › Anggota."
 
 msgid "OpenKnowledge couldn't confirm that the cloud can sync this folder safely. Folder sync checks again on its own."
 msgstr "OpenKnowledge tidak dapat memastikan bahwa cloud bisa menyinkronkan folder ini dengan aman. Sinkronisasi folder memeriksa lagi dengan sendirinya."
@@ -18154,6 +18160,9 @@ msgstr "Sepertinya Anda sedang offline. Periksa koneksi Anda lalu coba lagi."
 msgid "You are already a member of {workspace}."
 msgstr "Anda sudah menjadi anggota {workspace}."
 
+msgid "You aren't subscribed to product updates yet. Subscribe from Help › Product updates."
+msgstr "Anda belum berlangganan Kabar terbaru produk. Berlangganan dari Bantuan › Kabar terbaru produk."
+
 msgid "You can also create one from a terminal with <0>{cliCommand} bug-report</0>."
 msgstr "Anda juga bisa membuatnya dari terminal dengan <0>{cliCommand} bug-report</0>."
 
@@ -18843,6 +18852,9 @@ msgstr "Akses ruang kerja Anda belum siap"
 
 msgid "Your workspace could not be created. Try again."
 msgstr "Ruang kerja Anda tidak dapat dibuat. Coba lagi."
+
+msgid "Your workspace was created, but not every setup step finished"
+msgstr "Ruang kerja Anda telah dibuat, tetapi tidak semua langkah penyiapan selesai"
 
 msgid "Your workspace was created, but OpenKnowledge did not confirm whether people at {domain} can join on their own. Check Company access in Settings › Members."
 msgstr "Ruang kerja Anda telah dibuat, tetapi OpenKnowledge tidak mengonfirmasi apakah orang di {domain} dapat bergabung sendiri. Periksa Akses perusahaan di Pengaturan › Anggota."

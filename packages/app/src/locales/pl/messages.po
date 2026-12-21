@@ -4043,6 +4043,9 @@ msgstr "Dojeżdżam do pracy."
 msgid "Company access"
 msgstr "Dostęp firmowy"
 
+msgid "Company access for <0>{requestedDomain}</0> is being turned on."
+msgstr "Trwa włączanie dostępu firmowego dla <0>{requestedDomain}</0>."
+
 msgid "Compare to current"
 msgstr "Porównaj z bieżącą stroną"
 
@@ -10784,6 +10787,9 @@ msgstr "Nie udało się odczytać tych ustawień. Spróbuj ponownie za chwilę."
 
 msgid "OpenKnowledge couldn't check folder sync for this brain, so it can't be deleted right now. Restart OpenKnowledge and try again."
 msgstr "OpenKnowledge nie może sprawdzić synchronizacji folderu tego mózgu, więc nie można go teraz usunąć. Uruchom ponownie OpenKnowledge i spróbuj ponownie."
+
+msgid "OpenKnowledge couldn't confirm that people at {domain} can join your workspace on their own. Check Company access in Settings › Members."
+msgstr "OpenKnowledge nie mógł potwierdzić, że osoby z {domain} mogą samodzielnie dołączać do Twojego obszaru roboczego. Sprawdź Dostęp firmowy w Ustawienia › Członkowie."
 
 msgid "OpenKnowledge couldn't confirm that the cloud can sync this folder safely. Folder sync checks again on its own."
 msgstr "OpenKnowledge nie może potwierdzić, że chmura jest w stanie bezpiecznie synchronizować ten folder. Synchronizacja folderu samoczynnie sprawdzi to ponownie."
@@ -18154,6 +18160,9 @@ msgstr "Wygląda na to, że jesteś offline. Sprawdź połączenie i spróbuj po
 msgid "You are already a member of {workspace}."
 msgstr "Jesteś już członkiem {workspace}."
 
+msgid "You aren't subscribed to product updates yet. Subscribe from Help › Product updates."
+msgstr "Nie subskrybujesz jeszcze aktualizacji produktu. Zasubskrybuj w Pomoc › Aktualizacje produktu."
+
 msgid "You can also create one from a terminal with <0>{cliCommand} bug-report</0>."
 msgstr "Możesz też utworzyć je w terminalu poleceniem <0>{cliCommand} bug-report</0>."
 
@@ -18843,6 +18852,9 @@ msgstr "Dostęp do obszaru roboczego nie jest jeszcze gotowy"
 
 msgid "Your workspace could not be created. Try again."
 msgstr "Nie udało się utworzyć obszaru roboczego. Spróbuj ponownie."
+
+msgid "Your workspace was created, but not every setup step finished"
+msgstr "Twój obszar roboczy został utworzony, ale nie wszystkie kroki konfiguracji zostały ukończone"
 
 msgid "Your workspace was created, but OpenKnowledge did not confirm whether people at {domain} can join on their own. Check Company access in Settings › Members."
 msgstr "Twój obszar roboczy został utworzony, ale OpenKnowledge nie potwierdził, czy osoby z {domain} mogą dołączać samodzielnie. Sprawdź Dostęp firmowy w Ustawienia › Członkowie."

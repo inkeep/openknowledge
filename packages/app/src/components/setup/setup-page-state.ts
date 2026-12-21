@@ -1,5 +1,10 @@
 import type { PublicApiClient } from '@inkeep/openknowledge-core/public-api';
-import type { CreatedWorkspace, ExistingWorkspaces, SetupAccountState } from './setup-workspace';
+import type {
+  CreatedCompanyAccess,
+  CreatedWorkspace,
+  ExistingWorkspaces,
+  SetupAccountState,
+} from './setup-workspace';
 
 export type SignedInSetupAccount = Extract<SetupAccountState, { status: 'signed-in' }>;
 
@@ -17,6 +22,7 @@ export type SetupPageState =
       readonly api: PublicApiClient;
       readonly account: SignedInSetupAccount;
       readonly workspace: CreatedWorkspace;
+      readonly companyAccess: Promise<CreatedCompanyAccess> | null;
     };
 
 export type SetupPageEvent =
@@ -27,7 +33,11 @@ export type SetupPageEvent =
       readonly account: SetupAccountState;
     }
   | { readonly kind: 'retry-chosen' }
-  | { readonly kind: 'team-created'; readonly workspace: CreatedWorkspace }
+  | {
+      readonly kind: 'team-created';
+      readonly workspace: CreatedWorkspace;
+      readonly companyAccess: Promise<CreatedCompanyAccess> | null;
+    }
   | { readonly kind: 'workspaces-rechecked'; readonly workspaces: ExistingWorkspaces };
 
 export const INITIAL_SETUP_PAGE: SetupPageState = { kind: 'loading', attempt: 0 };
@@ -59,7 +69,13 @@ export function transitionSetupPage(state: SetupPageState, event: SetupPageEvent
       return state.kind === 'unreachable' ? { kind: 'loading', attempt: state.attempt + 1 } : state;
     case 'team-created':
       return state.kind === 'choosing'
-        ? { kind: 'inviting', api: state.api, account: state.account, workspace: event.workspace }
+        ? {
+            kind: 'inviting',
+            api: state.api,
+            account: state.account,
+            workspace: event.workspace,
+            companyAccess: event.companyAccess,
+          }
         : state;
     case 'workspaces-rechecked':
       return state.kind === 'choosing' &&

@@ -2,19 +2,25 @@ import type { PublicApiClient } from '@inkeep/openknowledge-core/public-api';
 import type { WorkspaceKind } from '@inkeep/openknowledge-core/public-api-values';
 import { useRef } from 'react';
 import {
+  type SetupFollowUps,
+  showCompanyAccessOnScreen,
+  writeSetupFollowUps,
+} from '@/lib/setup-follow-ups';
+import {
   type CreateFormEvent,
   type CreateFormState,
   hasDetailsStep,
   readCreateSubmission,
 } from './create-form-state';
 import type { SetupActionEvent } from './setup-action-state';
+import { runSetupFollowUps } from './setup-follow-up-runner';
 import type { SignedInSetupAccount } from './setup-page-state';
 import {
+  type CreatedCompanyAccess,
   type CreatedWorkspace,
   createSetupWorkspace,
   type SavedPersonName,
   type SetupStep,
-  subscribeBeforeLeavingSetup,
 } from './setup-workspace';
 
 export function useCreateWorkspace({
@@ -36,7 +42,11 @@ export function useCreateWorkspace({
   dispatch: (event: CreateFormEvent) => void;
   saveName: (name: string) => Promise<SavedPersonName>;
   signIn: () => void;
-  onCreated: (workspace: CreatedWorkspace, start: WorkspaceKind) => void;
+  onCreated: (
+    workspace: CreatedWorkspace,
+    start: WorkspaceKind,
+    companyAccess: Promise<CreatedCompanyAccess> | null,
+  ) => void;
   onFailed: (submittedFrom: Extract<SetupStep, 'create' | 'details'>) => void;
   onAction: (event: SetupActionEvent) => void;
 }) {
@@ -74,9 +84,31 @@ export function useCreateWorkspace({
     const result = await createSetupWorkspace(api, submission.input, creationKey(submission.input));
     if (result.ok) {
       creation.current = null;
-      if (submission.newsletter && offersNewsletter)
-        await subscribeBeforeLeavingSetup(api, account.email);
-      onCreated(result.workspace, submission.input.kind);
+      const { workspace } = result;
+      const followUps: SetupFollowUps = {
+        workspaceId: workspace.id,
+        membershipApplied: workspace.membershipApplied,
+        companyAccess:
+          workspace.companyAccessDomain === null
+            ? null
+            : { domain: workspace.companyAccessDomain, state: 'pending' },
+        newsletter:
+          submission.newsletter && offersNewsletter
+            ? { email: account.email, state: 'pending' }
+            : null,
+      };
+      const stored = writeSetupFollowUps(account.userId, followUps);
+      const team = submission.input.kind === 'team';
+      if (!team && stored) {
+        onCreated(workspace, submission.input.kind, null);
+        return;
+      }
+      if (team) showCompanyAccessOnScreen(workspace.id);
+      const run = runSetupFollowUps(api, account.userId, followUps);
+      void run.settled.catch((error: unknown) => {
+        console.warn('[setup] workspace setup follow-ups stopped', error);
+      });
+      onCreated(workspace, submission.input.kind, team ? run.companyAccess : null);
       return;
     }
     onAction({ kind: 'action-settled' });
