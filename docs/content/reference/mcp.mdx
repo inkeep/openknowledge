@@ -425,6 +425,7 @@ For `asset-not-ready`, wait if the upload is active. Restart an incomplete uploa
 | --- | --- |
 | One MCP request | 8 MiB. Larger requests fail with `request-too-large` before any tool runs. |
 | Concurrent Cloud requests | Up to 32 MCP requests per account across brains on the same server. HTTP API requests have a separate limit. |
+| Buffered request bodies in one cloud brain | Active MCP calls, HTTP requests and JSON imports share 28 MiB per user and 32 MiB across all users. Streamed file data is excluded. |
 | Sending the request body to Cloud | 90 seconds. An incomplete request returns HTTP `408` with `request-timeout` before any tool runs. |
 | `exec` working folder or `base` path | 4,096 characters, excluding a leading `/brain/` |
 | `base` | 10,000 entries, 256 characters per version |
@@ -433,7 +434,9 @@ For `asset-not-ready`, wait if the upload is active. Restart an incomplete uploa
 | Writes per shell command | 100 files and 24 MiB |
 | Shell time | 60 seconds per command, including up to 20 seconds of content searches |
 
-Rate limits can apply across sessions and brains. An HTTP `429` before dispatch means no tool ran. Wait for `Retry-After`. For a tool-level `rate-limited` error, check `error.data.retryAfterSeconds`. Other calls in the same request may have run.
+Even a small call can get `brain-busy` while other requests use the shared limit. If the tool reports `retryable: true` without a delay, wait briefly before retrying.
+
+Rate limits can apply across sessions and brains. An HTTP `429` before dispatch means no tool ran. Wait for the delay in `Retry-After`. For a tool-level `rate-limited` error, check `error.data.retryAfterSeconds`. Other calls in the same request may have run.
 
 ## Control characters and requested repairs
 
