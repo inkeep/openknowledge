@@ -61,6 +61,7 @@ import { TrailingAffordance } from './trailing-affordance';
 import { UserMention } from './user-mention';
 import { WikiLink } from './wiki-link';
 import { WikiLinkEmbed } from './wiki-link-embed';
+import { WrappedProse } from './wrapped-prose';
 
 export const SLASH_ITEM_SOURCES = [
   getSlashCommandItems,
@@ -144,6 +145,7 @@ export const sharedExtensions = [
   TableRowEdges,
   TableRowEnter,
   HardBreakArrowDown,
+  WrappedProse,
   SourceDirtyObserver,
   GfmAutolink,
   InlineLinkInputRule,
