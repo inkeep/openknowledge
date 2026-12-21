@@ -89,7 +89,10 @@ function BackLink({
       className="text-1sm text-muted-foreground"
     >
       <ShellSidebarMenuIcon>
-        <ArrowLeftIcon aria-hidden="true" className="rtl:rotate-180" />
+        <ArrowLeftIcon
+          aria-hidden="true"
+          className="-translate-x-px rtl:translate-x-px rtl:rotate-180 group-data-[collapsible=icon]:translate-x-0"
+        />
       </ShellSidebarMenuIcon>
       <span>{t(label)}</span>
     </ShellSidebarMenuButton>
