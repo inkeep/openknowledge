@@ -20,6 +20,7 @@ import {
 } from '@/components/CloudFolderBadge.test-helper';
 import { Button } from '@/components/ui/base-button';
 import { _resetAppliedWindowView } from '@/lib/applied-window-report';
+import { localItem } from '@/lib/browser-storage/web-storage';
 import { _resetCloudFolderState } from '@/lib/cloud-folder-state';
 import {
   brainSettingsAccess,
@@ -37,6 +38,7 @@ import {
   cloudBrainIdentity,
   mountSettingsSection,
 } from '@/lib/data/settings-section-harness.test-helper';
+import { cloudAccountRef, cloudBrainStorageScope } from '@/lib/storage-scope';
 import { BrainGeneralSection } from './BrainGeneralSection';
 
 const WORKSPACE_ID = 'ws_acme';
@@ -295,6 +297,37 @@ describe('Brain Danger zone in General', () => {
     expect(screen.queryByRole('button', { name: 'Delete brain' })).toBeNull();
     expect(deleted).not.toHaveBeenCalled();
   });
+
+  test.each([200, 404, 504])(
+    'delete status %i clears cached UI only on a direct success',
+    async (status) => {
+      const deleted = vi.fn();
+      const h = mountDangerZone({ deleted });
+      const dialog = await openDialog(h);
+      const scope = cloudBrainStorageScope(cloudAccountRef(SCOPE.accountId), SCOPE.brainId);
+      const tabs = localItem('editor-tabs-v3', scope);
+      const draft = localItem('ask-ai-draft-v2', scope);
+      if (!tabs || !draft) throw new Error('Expected a scoped store');
+      onTestFinished(() => {
+        tabs.remove();
+        draft.remove();
+      });
+      tabs.write('opened');
+      draft.write('unsent');
+      if (status === 404) h.fake.failNext('brains.delete', { status });
+      if (status === 504)
+        h.fake.failNext('brains.delete', {
+          status,
+          code: 'GATEWAY_TIMEOUT',
+          uncheckedData: undefined,
+        });
+      if (status === 504) h.fake.failNext('brains.get', { status: 404 });
+      await submitName(h, dialog);
+      await vi.waitFor(() => expect(deleted).toHaveBeenCalledOnce());
+      expect(tabs.read()).toBe(status === 200 ? null : 'opened');
+      expect(draft.read()).toBe('unsent');
+    },
+  );
 
   test('a delete answered not found leaves the brain, saying it is no longer available rather than refused', async () => {
     const deleted = vi.fn();

@@ -1,8 +1,13 @@
+import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
+import { DeviceBrainIdSchema } from '@inkeep/openknowledge-core/names';
+import { notifyManager } from '@tanstack/react-query';
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
+import type { TiptapEditorHTMLElement } from '@tiptap/core';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
-import { getBrainScope } from '@/lib/brain-scope';
+import { getBrainScope, switchBrainScope } from '@/lib/brain-scope';
 import { registerBrainSessionRecovery } from '@/lib/brain-session-ended';
+import { localItem } from '@/lib/browser-storage/web-storage';
 import type { LocalEndpointStandIn } from '@/lib/data/clients/local-endpoint-stand-in.test-helper';
 import { queryClient } from '@/lib/data/query-client';
 import { startPageSessionAfresh } from '@/lib/page-session.test-helper';
@@ -300,6 +305,18 @@ test.each(['pointer', 'keyboard'])(
 
 const MISSING_FOLDER = '/private/tmp/atlas-gone';
 
+const previewMissing = ({
+  brainId,
+}: import('@inkeep/openknowledge-core/shell-bridge').CheckBrainDeletionRequest) =>
+  ({
+    kind: 'eligible',
+    brainId,
+    cause: 'folder-missing',
+    name: 'Atlas',
+    confirmationValue: 'Atlas',
+    lastKnownFolder: MISSING_FOLDER,
+  }) as const;
+
 test.each(SETTINGS_ENTRIES)(
   "Delete brain on a missing-folder brain's menu in $entry deletes it without leaving the brain listed",
   async ({ openMenu }) => {
@@ -311,9 +328,10 @@ test.each(SETTINGS_ENTRIES)(
           kind: 'failed',
           failure: { kind: 'folder-not-found', folder: MISSING_FOLDER },
         }),
-        deleteBrain: () => {
+        checkBrainDeletion: previewMissing,
+        deleteUnavailableBrain: () => {
           listed = false;
-          return { kind: 'deleted', folder: { path: MISSING_FOLDER, outcome: 'already_gone' } };
+          return { kind: 'deleted' };
         },
       },
       prepare: (endpoint) => {
@@ -342,15 +360,16 @@ test.each(SETTINGS_ENTRIES)(
 
     const dialog = page.getByRole('alertdialog', { name: 'Delete Atlas?' });
     await expect.element(dialog.getByText(/connect the drive first/)).toBeVisible();
-    await window.shownAt(`/this-device/${BRAIN_ID}/`);
+    await window.shownAt('/this-device/');
+    expect(window.bridge.requests.open).toEqual([]);
     await expect.poll(() => window.router.state.location.hash).toBe('');
     await dialog.getByRole('textbox').fill('Atlas');
     await dialog.getByRole('button', { name: 'Delete brain' }).click();
 
     await window.shownAt('/this-device/');
     await expect.element(page.getByText('Atlas deleted')).toBeVisible();
-    expect(window.bridge.requests.deleteBrain).toEqual([
-      { brainId: BRAIN_ID, moveFolderToTrash: false },
+    expect(window.bridge.requests.deleteUnavailableBrain).toEqual([
+      { brainId: BRAIN_ID, expectedCause: 'folder-missing' },
     ]);
     await expect.element(sidebarBrainRowLocator('Atlas')).not.toBeInTheDocument();
   },
@@ -361,6 +380,7 @@ test('Delete brain on the sidebar row of the missing-folder brain the window alr
     windowKind: 'main',
     startAddress: `/this-device/${BRAIN_ID}/`,
     answers: {
+      checkBrainDeletion: previewMissing,
       open: () => ({
         kind: 'failed',
         failure: { kind: 'folder-not-found', folder: MISSING_FOLDER },
@@ -408,10 +428,11 @@ function missingAtlasList(endpoint: LocalEndpointStandIn) {
   }));
 }
 
-test('Cancel on the delete confirmation from the menu leaves focus on the page Delete brain button', async () => {
+test('Cancel restores the invoking sidebar row in its shadow root without opening the missing brain', async () => {
   const window = await openDesktopWindow({
     windowKind: 'main',
     answers: {
+      checkBrainDeletion: previewMissing,
       open: () => ({
         kind: 'failed',
         failure: { kind: 'folder-not-found', folder: MISSING_FOLDER },
@@ -435,17 +456,23 @@ test('Cancel on the delete confirmation from the menu leaves focus on the page D
   await dialog.getByRole('button', { name: 'Cancel' }).click();
 
   await expect.element(dialog).not.toBeInTheDocument();
-  const pageDelete = await screen.findByRole('button', { name: 'Delete brain' });
-  await waitFor(() => expect(document.activeElement).toBe(pageDelete));
-  expect(window.bridge.requests.deleteBrain).toEqual([]);
+  const row = sidebarBrainRowLocator('Atlas').element();
+  await expect
+    .poll(() => row.getRootNode() instanceof ShadowRoot && row.matches(':focus'))
+    .toBe(true);
+  expect(window.bridge.requests.open).toEqual([]);
+  expect(window.bridge.requests.deleteOpenBrain).toEqual([]);
 });
 
-test('Delete brain on a Not-found row whose brain opens after all shows the brain and no confirmation', async () => {
+test('Delete brain on a recovered brain offers Open without leaving Home or asking for confirmation', async () => {
   const brain = { WebSocket: brainDocumentSocket('A note in this brain.') };
   serveBrainToThePage(brain);
   const window = await openDesktopWindow({
     windowKind: 'main',
-    answers: { open: async () => ({ kind: 'ready', origin: BRAIN_SERVER }) },
+    answers: {
+      checkBrainDeletion: () => ({ kind: 'recovered' }),
+      open: async () => ({ kind: 'ready', origin: BRAIN_SERVER }),
+    },
     prepare: (endpoint) => {
       signedOutThisComputer(endpoint, brain);
       missingAtlasList(endpoint);
@@ -457,9 +484,663 @@ test('Delete brain on a Not-found row whose brain opens after all shows the brai
 
   await userEvent.click(within(menu).getByRole('menuitem', { name: 'Delete brain' }));
 
+  await expect.element(page.getByText('This brain is available again')).toBeVisible();
+  expect(window.bridge.requests.open).toEqual([]);
+  await window.shownAt('/this-device/');
+  await page.getByRole('button', { name: 'Open', exact: true }).click();
   await window.shownAt(`/this-device/${BRAIN_ID}/`);
   await expect.poll(() => getBrainScope().brainPath).toBe(`/this-device/${BRAIN_ID}`);
   await expect.poll(() => window.router.state.location.hash).toBe('');
   expect(screen.queryByRole('alertdialog')).toBeNull();
-  expect(window.bridge.requests.deleteBrain).toEqual([]);
+  expect(window.bridge.requests.deleteOpenBrain).toEqual([]);
+});
+
+const OTHER_ID = '1810321c-f60a-4a58-8637-fa2b6e52e105';
+
+test.each(['folder-missing', 'damaged', 'newer-version'] as const)(
+  'deleting an inactive %s row preserves the other editor and focuses a surviving row',
+  async (cause) => {
+    const current = { host: 'device', brainId: DeviceBrainIdSchema.parse(OTHER_ID) } as const;
+    const target = { host: 'device', brainId: DeviceBrainIdSchema.parse(BRAIN_ID) } as const;
+    const brain = { WebSocket: brainDocumentSocket('Working draft') };
+    serveBrainToThePage(brain);
+    let listed = true;
+    const desktop = await openDesktopWindow({
+      windowKind: 'main',
+      startTarget: {
+        kind: 'brain',
+        brain: current,
+        destination: { kind: 'doc', path: storedDocumentPath('note.md') },
+      },
+      answers: {
+        open: () => ({ kind: 'ready', origin: BRAIN_SERVER }),
+        recentBrains: () => [],
+        checkBrainDeletion: (request) => ({ ...previewMissing(request), cause }),
+        deleteUnavailableBrain: () => {
+          listed = false;
+          return { kind: 'deleted' };
+        },
+      },
+      prepare(endpoint) {
+        signedOutThisComputer(endpoint, brain);
+        endpoint.answerLocal('brains.list', () => ({
+          items: [
+            ...(listed
+              ? [
+                  localBrain(BRAIN_ID, 'Atlas', {
+                    folder: MISSING_FOLDER,
+                    availability: { kind: 'unavailable', reason: cause },
+                  }),
+                ]
+              : []),
+            localBrain(OTHER_ID, 'Journal'),
+          ],
+          nextCursor: null,
+        }));
+      },
+    });
+    await desktop.shownAt(`/this-device/${OTHER_ID}/`);
+    const note = page.getByRole('main').getByRole('paragraph').filter({ hasText: 'Working draft' });
+    await expect.element(note).toBeVisible();
+    await note.click();
+    await userEvent.keyboard('{End} in progress');
+    await expect.element(note).toHaveTextContent('Working draft in progress');
+    const editor = note.element();
+    const mounted = editor.closest<TiptapEditorHTMLElement>('.ProseMirror')?.editor;
+    const scroll = editor.closest<HTMLElement>('[data-testid="editor-scroll-container"]');
+    if (!mounted || !scroll) throw new Error('Expected an editable note in a scrolling pane');
+    act(() => {
+      mounted.commands.insertContentAt(
+        mounted.state.doc.content.size,
+        Array.from({ length: 70 }, () => ({
+          type: 'paragraph',
+          content: [{ type: 'text', text: 'More notes' }],
+        })),
+      );
+      mounted.commands.setTextSelection({ from: 4, to: 9 });
+    });
+    await expect.poll(() => scroll.scrollHeight).toBeGreaterThan(scroll.clientHeight);
+    const href = location.href;
+    const save = vi.fn(async () => {
+      throw new Error('Should not switch brains');
+    });
+    onTestFinished(registerBrainSessionRecovery({ save, resume: () => {} }));
+    const cache = localItem('omnibar-recents-v1', { per: 'brain', brain: target });
+    const other = localItem('omnibar-recents-v1', { per: 'brain', brain: current });
+    const draft = localItem('ask-ai-draft-v2', { per: 'brain', brain: target });
+    if (!cache || !other || !draft) throw new Error('Expected scoped items');
+    onTestFinished(() => {
+      cache.remove();
+      other.remove();
+      draft.remove();
+    });
+    for (const item of [cache, other, draft]) item.write('saved');
+    const toggle = page.getByRole('button', { name: 'Workspace sidebar' });
+    if (toggle.element().getAttribute('aria-expanded') !== 'true') await toggle.click();
+    await userEvent.hover(sidebarBrainRowLocator('Atlas'));
+    scroll.scrollTop = 155;
+    const before = scroll.scrollTop;
+    expect(before).toBeGreaterThan(0);
+    const caret = mounted.state.selection.toJSON();
+    expect(caret).toMatchObject({ anchor: 4, head: 9 });
+    await userEvent.click(sidebarBrainRowLocator('Atlas'), { button: 'right' });
+    const menu = await screen.findByRole('menu');
+    expect(scroll.scrollTop).toBe(before);
+    expect(
+      within(menu)
+        .getAllByRole('menuitem')
+        .map((item) => item.textContent),
+    ).toEqual(['Copy path', 'Delete brain']);
+    await userEvent.click(within(menu).getByRole('menuitem', { name: 'Delete brain' }));
+    const dialog = page.getByRole('alertdialog', { name: 'Delete Atlas?' });
+    await expect.element(dialog.getByText('Last known folder')).toBeVisible();
+    await expect.element(dialog.getByText(MISSING_FOLDER)).toBeVisible();
+    await expect.element(dialog).toHaveAccessibleDescription(/Existing backups are kept/);
+    await expect.element(dialog.getByRole('checkbox')).not.toBeInTheDocument();
+    expect(scroll.scrollTop).toBe(before);
+    await dialog.getByRole('textbox').fill('Atlas');
+    await dialog.getByRole('button', { name: 'Delete brain' }).click();
+    await expect.element(dialog).not.toBeInTheDocument();
+    await expect.element(sidebarBrainRowLocator('Atlas')).not.toBeInTheDocument();
+    await expect
+      .poll(() => sidebarBrainRowLocator('Journal').element().matches(':focus'))
+      .toBe(true);
+    expect(location.href).toBe(href);
+    expect(note.element()).toBe(editor);
+    expect(note.element().textContent).toContain('Working draft in progress');
+    expect(scroll.scrollTop).toBe(before);
+    expect(mounted.state.selection.toJSON()).toEqual(caret);
+    expect(save).not.toHaveBeenCalled();
+    expect(desktop.bridge.requests.open.map(({ brainId }) => brainId)).toEqual([OTHER_ID]);
+    expect(desktop.bridge.requests.deleteUnavailableBrain).toEqual([
+      { brainId: BRAIN_ID, expectedCause: cause },
+    ]);
+    expect(cache.read()).toBeNull();
+    expect(other.read()).toBe('saved');
+    expect(draft.read()).toBe('saved');
+  },
+);
+
+test.each(['More', 'context'])(
+  'Home card %s restores its invoker and retains confirmation across a window scope reset and retry',
+  async (surface) => {
+    let listed = true;
+    let attempts = 0;
+    const desktop = await openDesktopWindow({
+      windowKind: 'main',
+      answers: {
+        checkBrainDeletion: (request) => ({ ...previewMissing(request), cause: 'damaged' }),
+        deleteUnavailableBrain: () => {
+          attempts++;
+          if (attempts < 3)
+            return { kind: 'refused', refusal: { reason: attempts === 1 ? 'busy' : 'unanswered' } };
+          listed = false;
+          return { kind: 'deleted' };
+        },
+      },
+      prepare(endpoint) {
+        signedOutThisComputer(endpoint);
+        endpoint.answerLocal('brains.list', () => ({
+          items: [
+            localBrain(OTHER_ID, 'Almanac'),
+            ...(listed
+              ? [
+                  localBrain(BRAIN_ID, 'Atlas', {
+                    availability: { kind: 'unavailable', reason: 'damaged' },
+                  }),
+                ]
+              : []),
+          ],
+          nextCursor: null,
+        }));
+      },
+    });
+    await desktop.shownAt('/this-device/');
+    const card = page.getByRole('link', { name: 'Atlas', exact: true });
+    const more = page.getByRole('button', { name: 'More actions for Atlas' });
+    const choose = async () => {
+      if (surface === 'More') await more.click();
+      else await userEvent.click(card, { button: 'right' });
+      await page.getByRole('menuitem', { name: 'Delete brain' }).click();
+    };
+    const dialog = page.getByRole('alertdialog', { name: 'Delete Atlas?' });
+    await choose();
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await expect.element(surface === 'More' ? more : card).toHaveFocus();
+    await choose();
+    const input = dialog.getByRole('textbox');
+    await input.fill('Atlas');
+    act(() => switchBrainScope(getBrainScope()));
+    const confirm = dialog.getByRole('button', { name: 'Delete brain' });
+    for (const message of [/busy with other work/, /Couldn't check this brain/]) {
+      await confirm.click();
+      await expect.element(dialog.getByText(message)).toBeVisible();
+      await expect.element(input).toHaveValue('Atlas');
+    }
+    await confirm.click();
+    await expect.element(dialog).not.toBeInTheDocument();
+    await expect.element(page.getByRole('link', { name: 'Almanac' })).toHaveFocus();
+    expect(desktop.bridge.requests.open).toEqual([]);
+    expect(desktop.bridge.requests.deleteUnavailableBrain).toHaveLength(3);
+  },
+);
+
+test.each([
+  ['damaged', 'vendor', 'available'],
+  ['newer-version', 'vendor', 'available'],
+  ['newer-version', 'vendor', 'unavailable'],
+  ['newer-version', 'self-managed', 'available'],
+] as const)(
+  'the %s failure page on %s with checks %s identifies the brain and offers only working actions',
+  async (cause, build, updateChecks) => {
+    const desktop = await openDesktopWindow({
+      windowKind: 'main',
+      startAddress: `/this-device/${BRAIN_ID}/`,
+      beforeStart: () => {
+        Object.defineProperty(window.okDesktop?.config, 'updateEligibility', { value: build });
+      },
+      answers: {
+        stateQuery: () => ({
+          schemaIncompatibility: null,
+          about: {
+            productName: 'OpenKnowledge',
+            version: '1.0.0',
+            releasesUrl: 'https://example.test/releases',
+            releaseNotesUrl: 'https://example.test/notes',
+            updateChecks,
+            syncPausedForUpdate: [],
+          },
+        }),
+        checkNow: () => {},
+        open: () => ({
+          kind: 'failed',
+          failure: { kind: 'cannot-open', unopenableCause: cause, message: 'Internal details' },
+        }),
+        checkBrainDeletion: (req) => ({ ...previewMissing(req), cause }),
+        deleteUnavailableBrain: () => ({ kind: 'deleted' }),
+      },
+      prepare(endpoint) {
+        signedOutThisComputer(endpoint);
+        endpoint.answerLocal('brains.list', () => ({
+          items: [
+            localBrain(BRAIN_ID, 'Atlas', {
+              folder: MISSING_FOLDER,
+              availability: { kind: 'unavailable', reason: cause },
+            }),
+          ],
+          nextCursor: null,
+        }));
+      },
+    });
+    await expect.element(page.getByRole('heading', { name: "Couldn't open Atlas" })).toBeVisible();
+    await expect.element(page.getByText(MISSING_FOLDER, { exact: true })).toBeVisible();
+    expect(screen.queryByText('Internal details')).toBeNull();
+    if (build === 'self-managed')
+      expect(screen.getByText(/Rebuild from newer source/)).toBeVisible();
+    const remove = page.getByRole('button', { name: 'Delete brain' });
+    await remove.click();
+    const dialog = page.getByRole('alertdialog', { name: 'Delete Atlas?' });
+    await expect
+      .element(dialog)
+      .toHaveAccessibleDescription(/any changes not yet written.*Existing backups are kept/);
+    expect(desktop.bridge.requests.checkBrainDeletion).toEqual([
+      { brainId: BRAIN_ID, hintCause: cause },
+    ]);
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await expect.element(remove).toHaveFocus();
+    const check = page.getByRole('button', { name: 'Check for updates' });
+    if (cause === 'newer-version' && build === 'vendor' && updateChecks === 'available') {
+      await check.click();
+      await desktop.shownAt('/~/account/about');
+      await expect.poll(() => desktop.bridge.requests.checkNow).toBe(1);
+    } else {
+      expect(check.query()).toBeNull();
+      await remove.click();
+      await dialog.getByRole('textbox').fill('Atlas');
+      await dialog.getByRole('button', { name: 'Delete brain' }).click();
+      await desktop.shownAt('/this-device/');
+      await expect.element(page.getByRole('heading', { level: 1 })).toHaveFocus();
+    }
+  },
+);
+
+test.each(['busy', 'read-error', 'rejected', 'permission', 'timeout', 'binding', 'copy'] as const)(
+  'a %s open failure never offers deletion',
+  async (failure) => {
+    const desktop = await openDesktopWindow({
+      windowKind: 'main',
+      startAddress: `/this-device/${BRAIN_ID}/`,
+      answers: {
+        open: async () => {
+          if (failure === 'rejected') throw new Error('Disconnected');
+          if (failure === 'busy' || failure === 'read-error')
+            return {
+              kind: 'failed',
+              failure: {
+                kind: 'cannot-open',
+                message: 'Busy',
+                lockRefusal: { reason: failure, lockPath: '/held/server.lock' },
+              },
+            };
+          return {
+            kind: 'failed',
+            failure: {
+              kind: 'cannot-open',
+              message: failure,
+              ...(failure === 'copy' ? { retryable: false as const } : {}),
+            },
+          };
+        },
+      },
+      prepare: (endpoint) => signedOutThisComputer(endpoint),
+    });
+    await expect
+      .element(page.getByRole('heading', { name: "Couldn't open this brain" }))
+      .toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Delete brain' })).toBeNull();
+    const retry = page.getByRole('button', { name: 'Try again' });
+    if (failure === 'copy' || failure === 'read-error') expect(retry.query()).toBeNull();
+    else {
+      const before = desktop.bridge.requests.open.length;
+      await retry.click();
+      await expect.poll(() => desktop.bridge.requests.open.length).toBeGreaterThan(before);
+    }
+  },
+);
+
+test.each(['eligible', 'absent'] as const)(
+  'a receipt that arrives before an %s preview leaves the failure page instead of offering deletion again',
+  async (preview) => {
+    const answer =
+      Promise.withResolvers<
+        import('@inkeep/openknowledge-core/shell-bridge').CheckBrainDeletionAnswer
+      >();
+    const desktop = await openDesktopWindow({
+      windowKind: 'main',
+      startAddress: `/this-device/${BRAIN_ID}/`,
+      answers: {
+        open: () => ({
+          kind: 'failed',
+          failure: { kind: 'folder-not-found', folder: MISSING_FOLDER },
+        }),
+        checkBrainDeletion: () => answer.promise,
+      },
+      prepare(endpoint) {
+        signedOutThisComputer(endpoint);
+        missingAtlasList(endpoint);
+      },
+    });
+    await page.getByRole('button', { name: 'Delete brain' }).click();
+    await expect.poll(() => desktop.bridge.requests.checkBrainDeletion.length).toBe(1);
+    desktop.bridge.sendDeleted({ kind: 'brain-deleted', brainId: BRAIN_ID });
+    answer.resolve(
+      preview === 'eligible' ? previewMissing({ brainId: BRAIN_ID }) : { kind: 'absent' },
+    );
+    await desktop.shownAt('/this-device/');
+    await expect.element(page.getByRole('alertdialog')).not.toBeInTheDocument();
+    expect(desktop.bridge.requests.deleteUnavailableBrain).toEqual([]);
+  },
+);
+
+test('a receipt that arrives as the preview is being shown leaves the failure page instead of offering deletion', async () => {
+  const answer =
+    Promise.withResolvers<
+      import('@inkeep/openknowledge-core/shell-bridge').CheckBrainDeletionAnswer
+    >();
+  const desktop = await openDesktopWindow({
+    windowKind: 'main',
+    startAddress: `/this-device/${BRAIN_ID}/`,
+    answers: {
+      open: () => ({
+        kind: 'failed',
+        failure: { kind: 'folder-not-found', folder: MISSING_FOLDER },
+      }),
+      checkBrainDeletion: () => answer.promise,
+    },
+    prepare(endpoint) {
+      signedOutThisComputer(endpoint);
+      missingAtlasList(endpoint);
+    },
+  });
+  await page.getByRole('button', { name: 'Delete brain' }).click();
+  await expect.poll(() => desktop.bridge.requests.checkBrainDeletion.length).toBe(1);
+  answer.resolve(previewMissing({ brainId: BRAIN_ID }));
+  for (let hop = 0; hop < 20; hop += 1) await Promise.resolve();
+  desktop.bridge.sendDeleted({ kind: 'brain-deleted', brainId: BRAIN_ID });
+  await desktop.shownAt('/this-device/');
+  await expect.element(page.getByRole('alertdialog')).not.toBeInTheDocument();
+  expect(desktop.bridge.requests.deleteUnavailableBrain).toEqual([]);
+});
+
+test('a receipt before the preview from a Home card moves focus to a surviving card', async () => {
+  let listed = true;
+  const answer =
+    Promise.withResolvers<
+      import('@inkeep/openknowledge-core/shell-bridge').CheckBrainDeletionAnswer
+    >();
+  const desktop = await openDesktopWindow({
+    windowKind: 'main',
+    answers: { checkBrainDeletion: () => answer.promise },
+    prepare(endpoint) {
+      signedOutThisComputer(endpoint);
+      endpoint.answerLocal('brains.list', () => ({
+        items: [
+          localBrain(OTHER_ID, 'Almanac'),
+          ...(listed
+            ? [
+                localBrain(BRAIN_ID, 'Atlas', {
+                  availability: { kind: 'unavailable', reason: 'damaged' },
+                }),
+              ]
+            : []),
+        ],
+        nextCursor: null,
+      }));
+    },
+  });
+  await desktop.shownAt('/this-device/');
+  await page.getByRole('button', { name: 'More actions for Atlas' }).click();
+  await page.getByRole('menuitem', { name: 'Delete brain' }).click();
+  await expect.poll(() => desktop.bridge.requests.checkBrainDeletion.length).toBe(1);
+  listed = false;
+  desktop.bridge.sendDeleted({ kind: 'brain-deleted', brainId: BRAIN_ID });
+  answer.resolve({ ...previewMissing({ brainId: BRAIN_ID }), cause: 'damaged' });
+
+  await expect
+    .element(page.getByRole('link', { name: 'Atlas', exact: true }))
+    .not.toBeInTheDocument();
+  await expect.element(page.getByRole('link', { name: 'Almanac' })).toHaveFocus();
+  expect(screen.queryByRole('alertdialog')).toBeNull();
+  expect(desktop.bridge.requests.deleteUnavailableBrain).toEqual([]);
+});
+
+function focusDecided(): Promise<void> {
+  return new Promise((resolve) =>
+    notifyManager.schedule(() => requestAnimationFrame(() => resolve())),
+  );
+}
+
+test('a receipt before the preview from a Home card leaves focus where the person moved it', async () => {
+  let listed = true;
+  const answer =
+    Promise.withResolvers<
+      import('@inkeep/openknowledge-core/shell-bridge').CheckBrainDeletionAnswer
+    >();
+  const desktop = await openDesktopWindow({
+    windowKind: 'main',
+    answers: { checkBrainDeletion: () => answer.promise },
+    prepare(endpoint) {
+      signedOutThisComputer(endpoint);
+      endpoint.answerLocal('brains.list', () => ({
+        items: [
+          localBrain(OTHER_ID, 'Almanac'),
+          ...(listed
+            ? [
+                localBrain(BRAIN_ID, 'Atlas', {
+                  availability: { kind: 'unavailable', reason: 'damaged' },
+                }),
+              ]
+            : []),
+        ],
+        nextCursor: null,
+      }));
+    },
+  });
+  await desktop.shownAt('/this-device/');
+  const toggle = page.getByRole('button', { name: 'Workspace sidebar' });
+  const initiallyOpen = toggle.element().getAttribute('aria-expanded') === 'true';
+  onTestFinished(() => setShellSidebarSavedOpen(initiallyOpen));
+  await page.getByRole('button', { name: 'More actions for Atlas' }).click();
+  await page.getByRole('menuitem', { name: 'Delete brain' }).click();
+  await expect.poll(() => desktop.bridge.requests.checkBrainDeletion.length).toBe(1);
+  await userEvent.click(toggle);
+  await expect.element(toggle).toHaveFocus();
+  listed = false;
+  desktop.bridge.sendDeleted({ kind: 'brain-deleted', brainId: BRAIN_ID });
+  answer.resolve({ ...previewMissing({ brainId: BRAIN_ID }), cause: 'damaged' });
+
+  await expect
+    .element(page.getByRole('link', { name: 'Atlas', exact: true }))
+    .not.toBeInTheDocument();
+  await focusDecided();
+  expect(document.activeElement).toBe(toggle.element());
+  expect(screen.queryByRole('alertdialog')).toBeNull();
+  expect(desktop.bridge.requests.deleteUnavailableBrain).toEqual([]);
+});
+
+function atlasAndAlmanac(
+  endpoint: LocalEndpointStandIn,
+  listed: () => boolean,
+  refetch?: Promise<void>,
+) {
+  endpoint.answerLocal('brains.list', async () => {
+    if (!listed()) await refetch;
+    return {
+      items: [
+        localBrain(OTHER_ID, 'Almanac'),
+        ...(listed()
+          ? [
+              localBrain(BRAIN_ID, 'Atlas', {
+                availability: { kind: 'unavailable', reason: 'damaged' },
+              }),
+            ]
+          : []),
+      ],
+      nextCursor: null,
+    };
+  });
+}
+
+test('a dialog-less exit from a Home card leaves focus moved without a key or click on a surviving control', async () => {
+  let listed = true;
+  const answer =
+    Promise.withResolvers<
+      import('@inkeep/openknowledge-core/shell-bridge').CheckBrainDeletionAnswer
+    >();
+  const desktop = await openDesktopWindow({
+    windowKind: 'main',
+    answers: { checkBrainDeletion: () => answer.promise },
+    prepare(endpoint) {
+      signedOutThisComputer(endpoint);
+      atlasAndAlmanac(endpoint, () => listed);
+    },
+  });
+  await desktop.shownAt('/this-device/');
+  await page.getByRole('button', { name: 'More actions for Atlas' }).click();
+  await page.getByRole('menuitem', { name: 'Delete brain' }).click();
+  await expect.poll(() => desktop.bridge.requests.checkBrainDeletion.length).toBe(1);
+  await expect.element(page.getByRole('menu')).not.toBeInTheDocument();
+  const toggle = page.getByRole('button', { name: 'Workspace sidebar' });
+  toggle.element().focus();
+  await expect.element(toggle).toHaveFocus();
+  listed = false;
+  answer.resolve({ kind: 'absent' });
+
+  await expect
+    .element(page.getByRole('link', { name: 'Atlas', exact: true }))
+    .not.toBeInTheDocument();
+  await focusDecided();
+  expect(document.activeElement).toBe(toggle.element());
+});
+
+test('a dialog-less exit from a Home card moves focus to a surviving card after a key that left focus on the removed card', async () => {
+  let listed = true;
+  const refetch = Promise.withResolvers<void>();
+  onTestFinished(() => refetch.resolve());
+  const answer =
+    Promise.withResolvers<
+      import('@inkeep/openknowledge-core/shell-bridge').CheckBrainDeletionAnswer
+    >();
+  const desktop = await openDesktopWindow({
+    windowKind: 'main',
+    answers: { checkBrainDeletion: () => answer.promise },
+    prepare(endpoint) {
+      signedOutThisComputer(endpoint);
+      atlasAndAlmanac(endpoint, () => listed, refetch.promise);
+    },
+  });
+  await desktop.shownAt('/this-device/');
+  const more = page.getByRole('button', { name: 'More actions for Atlas' });
+  await more.click();
+  await page.getByRole('menuitem', { name: 'Delete brain' }).click();
+  await expect.poll(() => desktop.bridge.requests.checkBrainDeletion.length).toBe(1);
+  await expect.element(more).toHaveFocus();
+  await userEvent.keyboard('{Shift}');
+  listed = false;
+  answer.resolve({ kind: 'absent' });
+
+  await expect.element(page.getByRole('link', { name: 'Almanac' })).toHaveFocus();
+  expect(screen.queryByRole('alertdialog')).toBeNull();
+});
+
+test('a delayed confirmation cannot leave a newer presentation of the same failed brain', async () => {
+  const pending = Promise.withResolvers<{ kind: 'deleted' }>();
+  const address = `/this-device/${BRAIN_ID}/`;
+  const desktop = await openDesktopWindow({
+    windowKind: 'main',
+    startAddress: address,
+    answers: {
+      open: () => ({
+        kind: 'failed',
+        failure: { kind: 'folder-not-found', folder: MISSING_FOLDER },
+      }),
+      checkBrainDeletion: previewMissing,
+      deleteUnavailableBrain: () => pending.promise,
+    },
+    prepare(endpoint) {
+      signedOutThisComputer(endpoint);
+      missingAtlasList(endpoint);
+    },
+  });
+  const remove = page.getByRole('button', { name: 'Delete brain' });
+  await expect.element(remove).toBeVisible();
+  const original = remove.element();
+  await remove.click();
+  const dialog = page.getByRole('alertdialog', { name: 'Delete Atlas?' });
+  await dialog.getByRole('textbox').fill('Atlas');
+  await dialog.getByRole('button', { name: 'Delete brain' }).click();
+  await expect.poll(() => desktop.bridge.requests.deleteUnavailableBrain.length).toBe(1);
+  await desktop.router.navigate({ to: '/this-device/' });
+  await expect.poll(() => original.isConnected).toBe(false);
+  await desktop.router.navigate({ to: '/this-device/$brainId/', params: { brainId: BRAIN_ID } });
+  await expect.poll(() => document.querySelector('[data-unavailable-brain-delete]')).not.toBeNull();
+  pending.resolve({ kind: 'deleted' });
+  await expect.element(dialog).not.toBeInTheDocument();
+  await expect.element(page.getByText('Atlas deleted')).toBeVisible();
+  expect(desktop.router.state.location.pathname).toBe(address);
+});
+
+test('absence after a stale-target refusal dismisses the review without claiming deletion or clearing data', async () => {
+  let listed = true;
+  const recheck = Promise.withResolvers<{ kind: 'absent' }>();
+  const desktop = await openDesktopWindow({
+    windowKind: 'main',
+    startAddress: '/this-device/',
+    answers: {
+      checkBrainDeletion: (request) => (listed ? previewMissing(request) : recheck.promise),
+      deleteUnavailableBrain: () => {
+        listed = false;
+        return { kind: 'refused', refusal: { reason: 'stale-target' } };
+      },
+    },
+    prepare(endpoint) {
+      signedOutThisComputer(endpoint);
+      endpoint.answerLocal('brains.list', () => ({
+        items: listed
+          ? [
+              localBrain(BRAIN_ID, 'Atlas', {
+                availability: { kind: 'unavailable', reason: 'folder-missing' },
+              }),
+            ]
+          : [],
+        nextCursor: null,
+      }));
+    },
+  });
+  await desktop.shownAt('/this-device/');
+  const cache = localItem('omnibar-recents-v1', {
+    per: 'brain',
+    brain: { host: 'device', brainId: DeviceBrainIdSchema.parse(BRAIN_ID) },
+  });
+  if (!cache) throw new Error('Expected scoped cache');
+  onTestFinished(() => {
+    cache.remove();
+  });
+  cache.write('saved');
+  await userEvent.click(sidebarBrainRowLocator('Atlas'), { button: 'right' });
+  await page.getByRole('menuitem', { name: 'Delete brain' }).click();
+  const dialog = page.getByRole('alertdialog', { name: 'Delete Atlas?' });
+  await dialog.getByRole('textbox').fill('Atlas');
+  await dialog.getByRole('button', { name: 'Delete brain' }).click();
+  await expect.element(dialog.getByText(/This brain changed/)).toBeVisible();
+  await dialog.getByRole('button', { name: 'Check status' }).click();
+  await expect
+    .element(dialog.getByRole('status').filter({ hasText: 'Checking' }))
+    .toBeInTheDocument();
+  await expect.element(dialog.getByText('Deleting')).not.toBeInTheDocument();
+  recheck.resolve({ kind: 'absent' });
+  await expect.element(dialog).not.toBeInTheDocument();
+  await expect.element(sidebarBrainRowLocator('Atlas')).not.toBeInTheDocument();
+  expect(cache.read()).toBe('saved');
+  expect(screen.queryByText('Atlas deleted')).toBeNull();
 });

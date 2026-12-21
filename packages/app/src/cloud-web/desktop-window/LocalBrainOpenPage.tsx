@@ -1,8 +1,8 @@
 import type { DeviceBrainId } from '@inkeep/openknowledge-core/names';
 import { useLingui } from '@lingui/react/macro';
 import { useQuery } from '@tanstack/react-query';
-import { Outlet, useMatch, useRouter, useRouterState } from '@tanstack/react-router';
-import { useLayoutEffect } from 'react';
+import { Outlet, useMatch, useRouter } from '@tanstack/react-router';
+import { useEffect, useEffectEvent } from 'react';
 import { BrainProviders } from '@/App';
 import { MoveStartAcceptedContext } from '@/components/cloud/move-failure-arrival';
 import { enterBrain } from '@/lib/brain-scope';
@@ -17,14 +17,14 @@ import { LocalBrainFirstImport } from '../LocalBrainFirstImport';
 import { LocalBrainFolderMissing } from '../LocalBrainFolderMissing';
 import { LocalBrainSettingsOpener } from '../LocalBrainSettingsOpener';
 import { FollowLocalBrainServer } from './FollowLocalBrainServer';
-import { LocalBrainDelete } from './LocalBrainDelete';
 import { LocalBrainOpenFailed } from './LocalBrainOpenFailed';
+import { goToThisComputerHome } from './local-brain-navigation';
 import {
-  DELETE_BRAIN_HASH,
-  forgetDeleteLocalBrainRequest,
-  goToThisComputerHome,
-} from './local-brain-navigation';
+  reviewingUnavailableBrain,
+  UnavailableBrainDeleteButton,
+} from './UnavailableBrainDeleteHost';
 import { LocalBrainDeletionHold, useLocalBrainOpen } from './use-local-brain-open';
+import { localBrainsBridge } from './window-bridge';
 
 export function LocalBrainOpenPage({ brainId }: { brainId: DeviceBrainId }) {
   const { t } = useLingui();
@@ -41,17 +41,14 @@ export function LocalBrainOpenPage({ brainId }: { brainId: DeviceBrainId }) {
   });
   const { state } = open;
   useRecordFirstOpen(state.kind === 'ready' ? { host: 'device', brainId } : undefined);
-  const deleteRequested = useRouterState({
-    select: (shown) => `#${shown.location.hash}` === DELETE_BRAIN_HASH,
+  const onRemoval = useEffectEvent((id: DeviceBrainId) => {
+    if (id !== brainId || reviewingUnavailableBrain(brainId) || open.deletionHeld()) return;
+    open.reopening.fail({
+      kind: 'not-on-this-computer',
+      message: t`This brain is no longer available.`,
+    });
   });
-  const deleteRequestSettled =
-    deleteRequested &&
-    (state.kind === 'ready' ||
-      (state.kind === 'failed' &&
-        (state.failure.kind !== 'folder-not-found' || listed !== undefined)));
-  useLayoutEffect(() => {
-    if (deleteRequestSettled) void forgetDeleteLocalBrainRequest(router);
-  }, [deleteRequestSettled, router]);
+  useEffect(() => localBrainsBridge().onBrainDeleted((event) => onRemoval(event.brainId)), []);
 
   switch (state.kind) {
     case 'opening':
@@ -103,21 +100,19 @@ export function LocalBrainOpenPage({ brainId }: { brainId: DeviceBrainId }) {
         <LocalBrainFolderMissing
           brainName={brainName}
           folder={state.failure.folder}
-          deleteAction={
-            listed && (
-              <LocalBrainDelete
-                brainId={brainId}
-                name={listed.name}
-                folder={null}
-                requested={deleteRequested}
-              />
-            )
-          }
+          deleteAction={<UnavailableBrainDeleteButton brainId={brainId} cause="folder-missing" />}
           tryAgain={() => open.tryAgain()}
           goHome={goHome}
         />
       ) : (
-        <LocalBrainOpenFailed failure={state.failure} tryAgain={open.tryAgain} goHome={goHome} />
+        <LocalBrainOpenFailed
+          brainId={brainId}
+          brainName={brainName}
+          lastKnownFolder={listed?.folder ?? null}
+          failure={state.failure}
+          tryAgain={open.tryAgain}
+          goHome={goHome}
+        />
       );
   }
 }

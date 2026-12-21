@@ -50,8 +50,18 @@ const MadeSchema = z.object({
 }) satisfies z.ZodType<FolderMade>;
 
 export const BrainQuestionSchema = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('records'), discovery: DiscoverySchema }),
-  z.object({ kind: z.literal('entry'), discovery: DiscoverySchema, name: z.string() }),
+  z.object({
+    kind: z.literal('records'),
+    discovery: DiscoverySchema,
+    damageReasons: z.literal(true).optional(),
+  }),
+  z.object({
+    kind: z.literal('entry'),
+    discovery: DiscoverySchema,
+    name: z.string(),
+    fresh: z.enum(['quick', 'integrity']).optional(),
+    damageReasons: z.literal(true).optional(),
+  }),
   z.object({ kind: z.literal('lookup'), discovery: DiscoverySchema, brainId: z.string() }),
   z.object({ kind: z.literal('folder'), discovery: DiscoverySchema, brainId: z.string() }),
   z.object({ kind: z.literal('place'), folder: z.string(), discovery: DiscoverySchema }),
@@ -99,6 +109,7 @@ export type FolderCheckAnswer =
       readonly contentRoot: string;
       readonly detail: string;
       readonly obstruction?: string;
+      readonly newerRelease?: true;
       readonly conversion: BrainConversionStatus | null;
     }
   | { readonly kind: 'no-folder' };
@@ -195,6 +206,7 @@ export const BRAIN_ANSWER_SCHEMAS: {
       contentRoot: z.string(),
       detail: z.string(),
       obstruction: z.string().optional(),
+      newerRelease: z.literal(true).optional(),
       conversion: ConversionSchema.nullable(),
     }),
     z.object({ kind: z.literal('no-folder') }),
@@ -245,6 +257,6 @@ export const BRAIN_ANSWER_SCHEMAS: {
 export const AskedSchema = z.object({ id: z.number().int(), question: BrainQuestionSchema });
 
 export const AnsweredSchema = z.union([
-  z.object({ id: z.number().int(), failed: z.literal(true) }),
+  z.object({ id: z.number().int(), failed: z.literal(true), code: z.string().optional() }),
   z.object({ id: z.number().int(), answer: z.unknown() }),
 ]);

@@ -2474,14 +2474,14 @@ describe('preload members of shell windows reach their channels', () => {
       returns: 'not-found',
     },
     {
-      member: 'localBrains.deleteBrain',
-      call: (bridge) => bridge.localBrains.deleteBrain({ brainId, moveFolderToTrash: true }),
+      member: 'localBrains.deleteOpenBrain',
+      call: (bridge) => bridge.localBrains.deleteOpenBrain({ brainId, moveFolderToTrash: true }),
       sent: [
         'ok:local-brains:dispatch',
-        { kind: 'delete', brainId: BRAIN_ID, moveFolderToTrash: true },
+        { kind: 'delete-open', brainId: BRAIN_ID, moveFolderToTrash: true },
       ],
       answer: {
-        kind: 'delete',
+        kind: 'delete-open',
         result: {
           kind: 'refused',
           refusal: {
@@ -2499,6 +2499,34 @@ describe('preload members of shell windows reach their channels', () => {
           message: 'The brain store is held.',
         },
       },
+    },
+    {
+      member: 'localBrains.focusOtherWindow',
+      call: (bridge) => bridge.localBrains.focusOtherWindow({ brainId }),
+      sent: ['ok:local-brains:dispatch', { kind: 'focus-other-window', brainId: BRAIN_ID }],
+      answer: { kind: 'focus-other-window', result: null },
+      returns: undefined,
+    },
+    {
+      member: 'localBrains.checkBrainDeletion',
+      call: (bridge) => bridge.localBrains.checkBrainDeletion({ brainId, hintCause: 'damaged' }),
+      sent: [
+        'ok:local-brains:dispatch',
+        { kind: 'check-deletion', brainId: BRAIN_ID, hintCause: 'damaged' },
+      ],
+      answer: { kind: 'check-deletion', result: { kind: 'absent' } },
+      returns: { kind: 'absent' },
+    },
+    {
+      member: 'localBrains.deleteUnavailableBrain',
+      call: (bridge) =>
+        bridge.localBrains.deleteUnavailableBrain({ brainId, expectedCause: 'damaged' }),
+      sent: [
+        'ok:local-brains:dispatch',
+        { kind: 'delete-unavailable', brainId: BRAIN_ID, expectedCause: 'damaged' },
+      ],
+      answer: { kind: 'delete-unavailable', result: { kind: 'deleted' } },
+      returns: { kind: 'deleted' },
     },
     {
       member: 'shellWindow.report',
@@ -2548,16 +2576,6 @@ describe('preload members of shell windows reach their channels', () => {
       call: (bridge) => bridge.landing.targetNotFollowed(4),
       sent: ['ok:landing:dispatch', { kind: 'target-not-followed', delivery: 4 }],
       answer: { kind: 'target-not-followed', result: null },
-      returns: undefined,
-    },
-    {
-      member: 'landing.brainDeleted',
-      call: (bridge) => bridge.landing.brainDeleted({ brain: { host: 'device', brainId } }),
-      sent: [
-        'ok:landing:dispatch',
-        { kind: 'brain-deleted', brain: { host: 'device', brainId: BRAIN_ID } },
-      ],
-      answer: { kind: 'brain-deleted', result: null },
       returns: undefined,
     },
     {
@@ -2661,6 +2679,13 @@ describe('preload members of shell windows reach their channels', () => {
   });
 
   it.each([
+    {
+      member: 'localBrains.onBrainDeleted',
+      channel: 'ok:local-brains:deleted',
+      subscribe: (bridge: BridgeProbe, listener: (payload: unknown) => void) =>
+        bridge.localBrains.onBrainDeleted(listener),
+      payload: { kind: 'brain-deleted', brainId: BRAIN_ID },
+    },
     {
       member: 'localBrains.onOpenEvent',
       channel: 'ok:local-brains:open-event',

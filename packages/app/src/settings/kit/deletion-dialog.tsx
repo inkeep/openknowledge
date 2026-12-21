@@ -20,10 +20,13 @@ import { renderLocalizedMessage } from '@/lib/render-localized-message';
 
 export function DeletionDialog({
   name,
+  confirmationValue = name,
+  recovery,
   description,
   actionLabel,
   copyLabel,
   pending,
+  pendingLabel,
   failure,
   onConfirm,
   options,
@@ -33,24 +36,28 @@ export function DeletionDialog({
   finalFocus,
 }: {
   readonly name: string;
+  readonly confirmationValue?: string;
+  readonly recovery?: ReactNode;
   readonly description: ReactNode;
   readonly actionLabel: string;
   readonly copyLabel: string;
   readonly pending: boolean;
+  readonly pendingLabel?: string;
   readonly failure: string | null;
   readonly onConfirm: () => void;
   readonly options?: ReactNode;
   readonly available?: boolean;
   readonly unavailableReason?: string | null;
   readonly unavailableDescribedBy?: string;
-  readonly finalFocus?: () => HTMLElement | null;
+  readonly finalFocus?: () => boolean | HTMLElement | null;
 }) {
   const { t } = useLingui();
   const reasonId = useId();
   const [typed, setTyped] = useState('');
   const confirmInput = useRef<HTMLInputElement>(null);
-  const matches = typed === name;
+  const matches = typed === confirmationValue;
   const confirmable = matches && available;
+  const status = pendingLabel ?? t`Deleting`;
   return (
     <AlertDialogContent initialFocus={confirmInput} finalFocus={finalFocus} className="z-70">
       <AlertDialogHeader>
@@ -61,7 +68,7 @@ export function DeletionDialog({
         </AlertDialogTitle>
         <AlertDialogDescription>{description}</AlertDialogDescription>
       </AlertDialogHeader>
-      <ConfirmationStatus pending={pending} label={t`Deleting`} />
+      <ConfirmationStatus pending={pending} label={status} />
       <form
         className="flex flex-col gap-2"
         aria-busy={pending}
@@ -72,7 +79,7 @@ export function DeletionDialog({
       >
         {options}
         <ConfirmationNameCheck
-          name={name}
+          name={confirmationValue}
           copyLabel={copyLabel}
           value={typed}
           onValueChange={setTyped}
@@ -80,6 +87,7 @@ export function DeletionDialog({
           inputRef={confirmInput}
         />
         <ConfirmationFailure failure={failure} />
+        {recovery}
         {unavailableReason === null ? null : (
           <p id={reasonId} className="text-sm text-muted-foreground">
             {unavailableReason}
@@ -93,7 +101,7 @@ export function DeletionDialog({
             available={confirmable}
             describedBy={unavailableReason === null ? unavailableDescribedBy : reasonId}
             label={actionLabel}
-            pendingLabel={t`Deleting`}
+            pendingLabel={status}
             variant="destructive"
           />
         </AlertDialogFooter>

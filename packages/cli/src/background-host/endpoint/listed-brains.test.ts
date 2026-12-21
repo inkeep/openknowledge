@@ -86,3 +86,34 @@ test('answers a brain’s stored description, and an empty one for a brain whose
     { id: '7c9e6679-7425-40de-944b-e07fc1f90ae7', description: '' },
   ]);
 });
+
+test.each([
+  ['corrupt-database', 'damaged'],
+  ['newer-schema', 'newer-version'],
+  ['folder-newer-release', 'newer-version'],
+  ['record-unreadable', null],
+  ['binding-refused', null],
+  ['unreadable-database', null],
+  ['folder-unreadable', null],
+  ['database-busy', null],
+  ['not-answered', null],
+] as const)('lists %s with only verified causes eligible for deletion', (reason, expected) => {
+  const [listed] = listedBrains([
+    {
+      entry: {
+        kind: 'unavailable',
+        reason,
+        projectId: '7c9e6679-7425-40de-944b-e07fc1f90ae7',
+        directory: '/state/brain',
+        name: 'Field notes',
+        ...(expected ? { displayFolder: '/Notes' } : {}),
+        message: 'Unavailable',
+      },
+    },
+  ]);
+  expect(listed).toMatchObject({
+    name: 'Field notes',
+    folder: expected ? '/Notes' : null,
+    availability: expected ? { kind: 'unavailable', reason: expected } : { kind: 'unchecked' },
+  });
+});

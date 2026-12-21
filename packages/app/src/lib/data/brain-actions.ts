@@ -111,13 +111,15 @@ export interface BrainActionDefinition<TInput, TResult = unknown> {
   ) => Promise<void>;
 }
 
-export const brainDeletion: BrainActionDefinition<void> = {
+export const brainDeletion: BrainActionDefinition<void, 'confirmed'> = {
   action: 'brains.delete',
-  send: (host, scope) =>
-    host.accountApi.brains.delete({
+  send: async (host, scope) => {
+    await host.accountApi.brains.delete({
       params: { brainId: scope.brainId },
       query: { expectedWorkspaceId: scope.workspaceId },
-    }),
+    });
+    return 'confirmed';
+  },
   landed: async (reads) => (await reads.brain()) === null,
   staleReads: (scope) => [
     settingsKeys(scope.accountId).brains(scope.workspaceId),

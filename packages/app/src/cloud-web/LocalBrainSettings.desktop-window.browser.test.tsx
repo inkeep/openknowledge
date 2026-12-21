@@ -1,14 +1,16 @@
 import type { OkDesktopBridge } from '@inkeep/openknowledge-core/desktop-bridge';
+import type { BrainDeleteRequest } from '@inkeep/openknowledge-core/local-brain-deletion';
 import { parseDeviceBrainId } from '@inkeep/openknowledge-core/names';
 import type {
-  BrainDeleteAnswer,
-  BrainDeleteRequest,
+  CheckBrainDeletionAnswer,
+  DeleteOpenBrainAnswer,
 } from '@inkeep/openknowledge-core/shell-bridge';
 import { cleanup, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { holdShownLocalBrainServer } from '@/lib/brain-scope';
 import { registerBrainSessionRecovery } from '@/lib/brain-session-ended';
+import { localItem } from '@/lib/browser-storage/web-storage';
 import { queryClient } from '@/lib/data/query-client';
 import { installSettingsApi } from '@/lib/data/settings-api.test-helper';
 import type { FakeCollabSocket } from '@/lib/fake-collab-socket.test-helper';
@@ -223,8 +225,11 @@ test("a local brain's Folder sync page shows the brain's folder and reveals it i
 });
 
 async function openGeneral(
-  deleteBrain?: (request: BrainDeleteRequest) => Promise<BrainDeleteAnswer>,
+  deleteOpenBrain?: (request: BrainDeleteRequest) => Promise<DeleteOpenBrainAnswer>,
   folder = '/brains/Field notes',
+  checkBrainDeletion: () => CheckBrainDeletionAnswer | Promise<CheckBrainDeletionAnswer> = () => ({
+    kind: 'absent',
+  }),
 ) {
   const sockets: FakeCollabSocket[] = [];
   const brain = { WebSocket: brainDocumentSocket('Notes', (socket) => sockets.push(socket)) };
@@ -246,7 +251,11 @@ async function openGeneral(
   const desktop = await openDesktopWindow({
     windowKind: 'main',
     startTarget: { kind: 'brain', brain: LOCAL_BRAIN },
-    answers: { deleteBrain, open: async () => ({ kind: 'ready', origin: BRAIN_SERVER }) },
+    answers: {
+      deleteOpenBrain,
+      checkBrainDeletion,
+      open: async () => ({ kind: 'ready', origin: BRAIN_SERVER }),
+    },
     prepare(endpoint) {
       signedOutThisComputer(endpoint, brain);
       endpoint.answerLocal('brains.list', list);
@@ -313,13 +322,13 @@ test('deleting a local brain requires its name, moves its folder to Trash and re
   await dialog.getByRole('textbox').fill('Other');
   await expect.element(confirm).toBeDisabled();
   await dialog.getByRole('button', { name: 'Cancel' }).click();
-  expect(desktop.bridge.requests.deleteBrain).toEqual([]);
+  expect(desktop.bridge.requests.deleteOpenBrain).toEqual([]);
   await confirmDeletion();
   await dialog.getByRole('textbox').fill('Journal');
   const before = list.mock.calls.length;
   await confirm.click();
   await desktop.shownAt('/this-device/');
-  expect(desktop.bridge.requests.deleteBrain).toEqual([
+  expect(desktop.bridge.requests.deleteOpenBrain).toEqual([
     { brainId: BRAIN_ID, moveFolderToTrash: true },
   ]);
   await expect.poll(() => list.mock.calls.length).toBeGreaterThan(before);
@@ -329,7 +338,7 @@ test('deleting a local brain requires its name, moves its folder to Trash and re
 });
 
 test('when Trash refuses the folder after the server stops, the dialog can retry with the folder kept', async () => {
-  const first = Promise.withResolvers<BrainDeleteAnswer>();
+  const first = Promise.withResolvers<DeleteOpenBrainAnswer>();
   const { desktop, sockets } = await openGeneral(async ({ moveFolderToTrash }) =>
     moveFolderToTrash
       ? first.promise
@@ -343,7 +352,7 @@ test('when Trash refuses the folder after the server stops, the dialog can retry
   const confirm = dialog.getByRole('button', { name: 'Delete brain' });
   await dialog.getByRole('textbox').fill('Journal');
   await confirm.click();
-  await expect.poll(() => desktop.bridge.requests.deleteBrain.length).toBe(1);
+  await expect.poll(() => desktop.bridge.requests.deleteOpenBrain.length).toBe(1);
   expect(sockets.length).toBeGreaterThan(0);
   const opens = desktop.bridge.requests.open.length;
   for (const socket of sockets) socket.closeFromServer(1001, 'Stopped');
@@ -367,7 +376,7 @@ test('when Trash refuses the folder after the server stops, the dialog can retry
     .toBeVisible();
   await confirm.click();
   await desktop.shownAt('/this-device/');
-  expect(desktop.bridge.requests.deleteBrain).toEqual([
+  expect(desktop.bridge.requests.deleteOpenBrain).toEqual([
     { brainId: BRAIN_ID, moveFolderToTrash: true },
     { brainId: BRAIN_ID, moveFolderToTrash: false },
   ]);
@@ -383,7 +392,18 @@ test.each(['deleted', 'error'] as const)(
       startTarget: { kind: 'brain', brain: LOCAL_BRAIN },
       answers: {
         open: () => ({ kind: 'failed', failure: { kind: 'folder-not-found', folder: '/missing' } }),
-        deleteBrain: () => {
+        checkBrainDeletion: () =>
+          listed
+            ? {
+                kind: 'eligible',
+                brainId: LOCAL_BRAIN.brainId,
+                cause: 'folder-missing',
+                name: 'Journal',
+                confirmationValue: 'Journal',
+                lastKnownFolder: '/missing',
+              }
+            : { kind: 'absent' },
+        deleteUnavailableBrain: () => {
           listed = false;
           return kind === 'error'
             ? { kind, message: 'Lost reply' }
@@ -407,13 +427,14 @@ test.each(['deleted', 'error'] as const)(
     await expect.element(dialog.getByRole('checkbox')).not.toBeInTheDocument();
     await dialog.getByRole('textbox').fill('Journal');
     await dialog.getByRole('button', { name: 'Delete brain' }).click();
+    if (kind === 'error') {
+      await expect.element(dialog.getByText(/couldn't confirm whether/)).toBeVisible();
+      await dialog.getByRole('button', { name: 'Check status' }).click();
+    }
     await desktop.shownAt('/this-device/');
-    expect(desktop.bridge.requests.brainDeleted).toEqual(
-      kind === 'error' ? [{ brain: LOCAL_BRAIN }] : [],
-    );
     await expect.element(page.getByText('Journal deleted')).toBeVisible();
-    expect(desktop.bridge.requests.deleteBrain).toEqual([
-      { brainId: BRAIN_ID, moveFolderToTrash: false },
+    expect(desktop.bridge.requests.deleteUnavailableBrain).toEqual([
+      { brainId: BRAIN_ID, expectedCause: 'folder-missing' },
     ]);
   },
 );
@@ -438,7 +459,7 @@ test('an unanswered deletion refreshes the list, blocks a repeat and resumes the
   expect(desktop.bridge.requests.open).toHaveLength(opens);
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   await expect.poll(() => desktop.bridge.requests.open.length).toBe(opens + 1);
-  expect(desktop.bridge.requests.deleteBrain).toHaveLength(1);
+  expect(desktop.bridge.requests.deleteOpenBrain).toHaveLength(1);
 });
 
 async function submitDeletion() {
@@ -469,16 +490,16 @@ test.each(['on navigation', 'after unmount'])(
     else expect(dialog.element()).toBeInTheDocument();
     saving.resolve();
     await expect.poll(() => queryClient.isMutating()).toBe(0);
-    expect(desktop.bridge.requests.deleteBrain).toEqual([]);
+    expect(desktop.bridge.requests.deleteOpenBrain).toEqual([]);
   },
 );
 
 test('Back during deletion waits for the refusal before reopening the stopped brain', async () => {
-  const pending = Promise.withResolvers<BrainDeleteAnswer>();
+  const pending = Promise.withResolvers<DeleteOpenBrainAnswer>();
   const { desktop, sockets } = await openGeneral(() => pending.promise);
   const dialog = await submitDeletion();
   const { requests } = desktop.bridge;
-  await expect.poll(() => requests.deleteBrain.length).toBe(1);
+  await expect.poll(() => requests.deleteOpenBrain.length).toBe(1);
   const opens = requests.open.length;
   for (const socket of sockets) socket.closeFromServer(1001, 'Stopped');
   desktop.router.history.back();
@@ -497,10 +518,10 @@ test('Back during deletion waits for the refusal before reopening the stopped br
 });
 
 test('a partial deletion after Back tells the user the folder moved to Trash', async () => {
-  const pending = Promise.withResolvers<BrainDeleteAnswer>();
+  const pending = Promise.withResolvers<DeleteOpenBrainAnswer>();
   const { desktop } = await openGeneral(() => pending.promise);
   const dialog = await submitDeletion();
-  await expect.poll(() => desktop.bridge.requests.deleteBrain.length).toBe(1);
+  await expect.poll(() => desktop.bridge.requests.deleteOpenBrain.length).toBe(1);
   desktop.router.history.back();
   await expect.element(dialog).not.toBeInTheDocument();
   pending.resolve({
@@ -514,15 +535,81 @@ test('a partial deletion after Back tells the user the folder moved to Trash', a
   await expect.element(page.getByText(/Your folder was moved to the Trash/)).toBeVisible();
 });
 
-test('a lost reply followed by a fresh list without the brain confirms deletion', async () => {
+test('a missing list entry after a lost reply requires an explicit status check', async () => {
   const { desktop, list } = await openGeneral(async () => {
     list.mockReturnValue({ items: [], nextCursor: null });
     return { kind: 'error', message: 'Lost reply' };
   });
-  await submitDeletion();
+  const session = localItem('omnibar-recents-v1', { per: 'brain', brain: LOCAL_BRAIN });
+  if (!session) throw new Error('Expected a scoped storage key');
+  session.write('saved');
+  onTestFinished(() => {
+    session.remove();
+  });
+  const dialog = await submitDeletion();
+  await expect.element(dialog.getByText(/couldn't confirm whether/)).toBeVisible();
+  expect(session.read()).toBe('saved');
+  expect(desktop.bridge.requests.checkBrainDeletion).toEqual([]);
+  await dialog.getByRole('button', { name: 'Check status' }).click();
   await desktop.shownAt('/this-device/');
-  expect(desktop.bridge.requests.brainDeleted).toEqual([{ brain: LOCAL_BRAIN }]);
+  expect(desktop.bridge.requests.checkBrainDeletion).toEqual([{ brainId: BRAIN_ID }]);
+  expect(session.read()).toBeNull();
   await expect.element(page.getByText('Journal deleted')).toBeVisible();
+});
+
+test('a status check after a lost reply says when it could not check, and lets a brain still in use be deleted again without losing the lost delete', async () => {
+  let answer = Promise.withResolvers<CheckBrainDeletionAnswer>();
+  const { desktop } = await openGeneral(
+    async () => ({ kind: 'error', message: 'Lost reply' }),
+    undefined,
+    () => answer.promise,
+  );
+  const dialog = await submitDeletion();
+  await expect.element(dialog.getByText(/couldn't confirm whether/)).toBeVisible();
+  const check = dialog.getByRole('button', { name: 'Check status' });
+  await check.click();
+  await expect
+    .element(dialog.getByRole('status').filter({ hasText: 'Checking' }))
+    .toBeInTheDocument();
+  await expect.element(dialog.getByText('Deleting')).not.toBeInTheDocument();
+  answer.resolve({ kind: 'unavailable', message: 'No reply' });
+  await expect.element(dialog.getByText("Couldn't check this brain. Try again.")).toBeVisible();
+  await expect.element(check).toBeEnabled();
+
+  answer = Promise.withResolvers<CheckBrainDeletionAnswer>();
+  answer.resolve({ kind: 'in-use', otherWindow: true });
+  await check.click();
+  await expect.element(dialog.getByRole('button', { name: 'Delete brain' })).toBeEnabled();
+  await expect.element(dialog.getByText(/couldn't confirm whether/)).not.toBeInTheDocument();
+  await expect
+    .element(dialog.getByText('Close the other window before deleting this brain.'))
+    .toBeVisible();
+  await dialog.getByRole('button', { name: 'Go to window' }).click();
+  expect(desktop.bridge.requests.focusOtherWindow).toEqual([{ brainId: BRAIN_ID }]);
+  expect(desktop.bridge.requests.checkBrainDeletion).toEqual([
+    { brainId: BRAIN_ID },
+    { brainId: BRAIN_ID },
+  ]);
+
+  desktop.bridge.sendDeleted({ kind: 'brain-deleted', brainId: BRAIN_ID });
+  await desktop.shownAt('/this-device/');
+  await expect.element(page.getByText('Journal deleted')).toBeVisible();
+});
+
+test('a status check after a lost reply that finds the brain running in this window offers deleting it again without naming another window', async () => {
+  const { desktop } = await openGeneral(
+    async () => ({ kind: 'error', message: 'Lost reply' }),
+    undefined,
+    async () => ({ kind: 'in-use', otherWindow: false }),
+  );
+  const dialog = await submitDeletion();
+  await expect.element(dialog.getByText(/couldn't confirm whether/)).toBeVisible();
+  await dialog.getByRole('button', { name: 'Check status' }).click();
+  await expect.element(dialog.getByRole('button', { name: 'Delete brain' })).toBeEnabled();
+  await expect.element(dialog.getByText(/couldn't confirm whether/)).not.toBeInTheDocument();
+  expect(desktop.bridge.requests.checkBrainDeletion).toEqual([{ brainId: BRAIN_ID }]);
+  expect(dialog.getByText(/Close the (note|other) window/).query()).toBeNull();
+  expect(dialog.getByRole('button', { name: 'Go to window' }).query()).toBeNull();
 });
 
 test('a retry after the folder was moved only deletes the remaining brain data', async () => {
@@ -543,10 +630,23 @@ test('a retry after the folder was moved only deletes the remaining brain data',
   await expect.element(dialog.getByRole('checkbox')).not.toBeInTheDocument();
   await dialog.getByRole('button', { name: 'Delete brain' }).click();
   await desktop.shownAt('/this-device/');
-  expect(desktop.bridge.requests.deleteBrain).toEqual([
+  expect(desktop.bridge.requests.deleteOpenBrain).toEqual([
     { brainId: BRAIN_ID, moveFolderToTrash: true },
     { brainId: BRAIN_ID, moveFolderToTrash: false },
   ]);
+});
+
+test('an unsupported deletion asks for a restart without offering a retry or an outcome check', async () => {
+  await openGeneral(async () => ({
+    kind: 'refused',
+    refusal: { reason: 'host-update-required' },
+  }));
+  const dialog = await submitDeletion();
+  await expect.element(dialog.getByText(/Restart OpenKnowledge to finish updating/)).toBeVisible();
+  await expect.element(dialog.getByRole('button', { name: 'Delete brain' })).toBeDisabled();
+  await expect
+    .element(dialog.getByRole('button', { name: 'Check status' }))
+    .not.toBeInTheDocument();
 });
 
 test('a blocking Git operation is named', async () => {
@@ -591,4 +691,52 @@ test('a replacement folder is identified and keeping it makes no claim about Tra
       ),
     )
     .toBeVisible();
+});
+
+test('a fresh in-use refusal lets the editor reconnect and offers the other window', async () => {
+  const { desktop, sockets } = await openGeneral(async () => ({
+    kind: 'refused',
+    refusal: { reason: 'in-use', otherWindow: true, message: 'Open' },
+  }));
+  const dialog = await submitDeletion();
+  const go = dialog.getByRole('button', { name: 'Go to window' });
+  await expect.element(go).toBeVisible();
+  const opens = desktop.bridge.requests.open.length;
+  expect(sockets.length).toBeGreaterThan(0);
+  for (const socket of sockets) socket.closeFromServer(1001, 'Stopped');
+  await expect.poll(() => desktop.bridge.requests.open.length).toBe(opens + 1);
+  await go.click();
+  expect(desktop.bridge.requests.focusOtherWindow).toEqual([{ brainId: BRAIN_ID }]);
+});
+
+test('a receipt from another client removes the displayed editor and offers Home', async () => {
+  const { desktop } = await openGeneral();
+  const session = localItem('omnibar-recents-v1', { per: 'brain', brain: LOCAL_BRAIN });
+  if (!session) throw new Error('Expected a scoped storage key');
+  session.write('saved');
+  onTestFinished(() => {
+    session.remove();
+  });
+  desktop.bridge.sendDeleted({ kind: 'brain-deleted', brainId: LOCAL_BRAIN.brainId });
+  await expect
+    .element(page.getByRole('heading', { name: "This brain isn't on this computer" }))
+    .toBeVisible();
+  await page.getByRole('button', { name: 'Go to Home' }).click();
+  await desktop.shownAt('/this-device/');
+  expect(session.read()).toBeNull();
+});
+
+test('a late receipt resolves a lost Settings reply without another delete or a manual status check', async () => {
+  const { desktop } = await openGeneral(async () => ({ kind: 'error', message: 'Reply lost' }));
+  const dialog = await submitDeletion();
+  await expect.element(dialog.getByRole('button', { name: 'Check status' })).toBeVisible();
+  desktop.bridge.sendDeleted({
+    kind: 'brain-deleted',
+    brainId: LOCAL_BRAIN.brainId,
+    requestId: 'finished',
+  });
+  await desktop.shownAt('/this-device/');
+  await expect.element(dialog).not.toBeInTheDocument();
+  expect(desktop.bridge.requests.deleteOpenBrain).toHaveLength(1);
+  expect(desktop.bridge.requests.checkBrainDeletion).toEqual([]);
 });

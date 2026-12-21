@@ -4,6 +4,7 @@ import {
   parseCloudServer,
   parseDeviceBrainId,
   type ScopedStorageScope,
+  storageName,
 } from '@inkeep/openknowledge-core/names';
 import { afterEach, describe, expect, test } from 'vitest';
 import * as Y from 'yjs';
@@ -50,6 +51,8 @@ async function created(base: string, scope: ScopedStorageScope, tail: readonly s
 }
 
 afterEach(async () => {
+  localStorage.clear();
+  sessionStorage.clear();
   for (const { name } of await indexedDB.databases())
     if (name !== undefined) await settled(indexedDB.deleteDatabase(name));
 });
@@ -95,3 +98,85 @@ describe('a database kept through the accessor', () => {
     expect(await storedDatabaseExists(name)).toBe(false);
   });
 });
+
+test.each([LOCAL, SHOWN])(
+  'a confirmed deletion removes only scoped cache entries and keeps recoverable work for $brain.host',
+  async (scope) => {
+    const { clearBrainBrowserStorage } = await import('./clear-brain');
+    if (scope.per !== 'brain' || !scope.brain) throw new Error('Expected a brain');
+    const sibling = scope.brain.host === 'cloud' ? LONGER_ID : SHOWN;
+    const disposable = [
+      'editor-tabs-v3',
+      'omnibar-recents-v1',
+      'dock-arrangement-v1',
+      'capacity-warning-dismissed-v1',
+      'rebuilt-brain-notice-dismissed-v1',
+      'set-aside-brain-notice-dismissed-v1',
+      'earlier-brains-notice-dismissed-v1',
+      'legacy-conflict-notice-dismissed-v1',
+      'device-brain-settings',
+      'acp-agent-commands-v1',
+      'cache-v1',
+    ];
+    const cloud = [
+      'cloud-folder-dismissed-incidents-v1',
+      'cloud-folder-first-sync-v1',
+      'offline-bootstrap-v1',
+      'cancelled-imports-v1',
+    ];
+    const session = ['ok-add-to-cloud-resume-v1', 'narrow-workspace-v1'];
+    const protectedBases = [
+      'doc-lineage-epochs-v1',
+      'recovered-edits-v2',
+      'replay-outbox-v1',
+      'pending-draft-moves-v1',
+      'pending-draft-change-v1',
+      'pending-documents-v1',
+      'saved-pending-markers-v1',
+      'ask-ai-draft-v2',
+      'agent-chat-drafts-v1',
+      'agent-chat-drafts-evicted-v1',
+      'offline-assets-v1',
+      'ok-local-diagnostics-v1',
+      'future-cache',
+    ];
+    const item = (base: string, owner: ScopedStorageScope = scope) =>
+      issued(storageName(`${base}:file`, owner));
+    for (const base of [...disposable, ...cloud, ...session, ...protectedBases]) {
+      localStorage.setItem(item(base), 'saved');
+      sessionStorage.setItem(item(base), 'saved');
+      localStorage.setItem(item(base, sibling), 'saved');
+    }
+    const ydoc = issued(storedDatabaseName('ydoc-v1', scope, ['unsent.md']));
+    const original = new Y.Doc();
+    const writer = storedDocumentCopy(ydoc, original);
+    await writer.whenSynced;
+    original.getText('source').insert(0, 'unsent work');
+    await writer.destroy();
+    original.destroy();
+    const caches = ['offline-listing-v1', 'comment-agent-launches-v1'];
+    const removed = await Promise.all(caches.map((base) => created(base, scope)));
+    const kept = await Promise.all([
+      ...caches.map((base) => created(base, sibling)),
+      ...protectedBases.map((base) => created(base, scope)),
+    ]);
+    await clearBrainBrowserStorage(scope.brain);
+    for (const base of [...disposable, ...cloud, ...session, ...protectedBases]) {
+      const cleared =
+        disposable.includes(base) || (scope.brain.host === 'cloud' && cloud.includes(base));
+      expect(localStorage.getItem(item(base)), base).toBe(cleared ? null : 'saved');
+      expect(sessionStorage.getItem(item(base)), base).toBe(
+        session.includes(base) ? null : 'saved',
+      );
+      expect(localStorage.getItem(item(base, sibling))).toBe('saved');
+    }
+    for (const name of removed) expect(await storedDatabaseExists(name)).toBe(false);
+    for (const name of [...kept, ydoc]) expect(await storedDatabaseExists(name)).toBe(true);
+    const restored = new Y.Doc();
+    const reader = storedDocumentCopy(ydoc, restored);
+    await reader.whenSynced;
+    expect(restored.getText('source').toString()).toBe('unsent work');
+    await reader.destroy();
+    restored.destroy();
+  },
+);

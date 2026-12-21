@@ -1094,6 +1094,7 @@ export {
   resolveLinkLanding,
   resolveLinkPath,
 } from './link-resolution.ts';
+export * from './local-brain-deletion.ts';
 export {
   DEFAULT_LOOPBACK_IDLE_SHUTDOWN,
   IDLE_SHUTDOWN_DURATION_RE,
@@ -1972,6 +1973,7 @@ export {
   isBrainOpenRefusalCode,
   isBrainOpenRefusedError,
   isLocalImportProgressFresh,
+  isStartRecordLine,
   LOCAL_IMPORT_PROGRESS_FILE,
   LOCAL_IMPORT_PROGRESS_STALE_MS,
   type LocalImportProgress,

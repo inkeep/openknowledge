@@ -35,6 +35,7 @@ import {
   importProgressPath,
   localBrainDirectory,
 } from '@inkeep/openknowledge-core/brain-discovery';
+import { LocalBrainRecordIdSchema } from '@inkeep/openknowledge-core/local-brain-deletion';
 import {
   backgroundHostPaths,
   brainSpawnErrorLogPath,
@@ -2216,6 +2217,8 @@ describe('brain child supervisor', () => {
   }, 60_000);
 
   describe('a delete with the folder kept', () => {
+    const recordId = (brain: ImportedLocalBrain) => LocalBrainRecordIdSchema.parse(brain.projectId);
+
     function deletion(
       host: BrainSupervisor,
       during: {
@@ -2232,14 +2235,13 @@ describe('brain child supervisor', () => {
       closers.push(() => pool.close());
       return createLocalBrainDeletion({
         stateRoot: join(home, '.openknowledge'),
-        supervisor: {
-          holdOff: (brainId) => host.holdOff(brainId),
-          stopAndHold: (...args) => {
-            during.beforeStop?.();
-            const holding = host.stopAndHold(...args);
-            during.stopping?.();
-            return holding;
-          },
+        inUse: host.inUse,
+        holdOff: host.holdOff,
+        stopAndHold: (...args) => {
+          during.beforeStop?.();
+          const holding = host.stopAndHold(...args);
+          during.stopping?.();
+          return holding;
         },
         lookup: async (brainId, signal) => {
           const found = await pool.checks.lookup(brainId, signal);
@@ -2247,6 +2249,8 @@ describe('brain child supervisor', () => {
           return found;
         },
         place: pool.checks.place,
+        inspect: pool.checks.inspect,
+        deleted: () => {},
         checkFolder: pool.checks.folder,
         holdChecksDuring: pool.checks.holdChecksDuring,
         forgetSettings: async () => ({ kind: 'unchanged' }),
@@ -2265,7 +2269,7 @@ describe('brain child supervisor', () => {
       if ('heldBy' in move) throw new Error('The move could not reserve the brain.');
       try {
         expect(
-          await deletion(host).delete({ brainId: brain.projectId, moveFolderToTrash: false }, null),
+          await deletion(host).deleteOpenBrain(recordId(brain), { kind: 'keep' }),
         ).toMatchObject({
           kind: 'refused',
           refusal: { reason: 'busy' },
@@ -2293,8 +2297,8 @@ describe('brain child supervisor', () => {
         if (state === 'converted') await markBrainConverted(contentRoot, target);
         const trash = vi.fn(async () => ({ kind: 'moved' as const }));
         const service = deletion(host);
-        for (const moveFolderToTrash of [true, false]) {
-          expect(await service.delete({ brainId, moveFolderToTrash }, trash)).toMatchObject({
+        for (const mode of [{ kind: 'trash', move: trash }, { kind: 'keep' }] as const) {
+          expect(await service.deleteOpenBrain(recordId(brain), mode)).toMatchObject({
             kind: 'refused',
             refusal: {
               reason: state === 'converted' ? 'not-on-this-computer' : 'cloud-move-incomplete',
@@ -2316,9 +2320,7 @@ describe('brain child supervisor', () => {
       mkdirSync(dirname(path), { recursive: true });
       writeFileSync(path, '{');
       const service = deletion(host);
-      expect(
-        await service.delete({ brainId: brain.projectId, moveFolderToTrash: false }, null),
-      ).toMatchObject({
+      expect(await service.deleteOpenBrain(recordId(brain), { kind: 'keep' })).toMatchObject({
         kind: 'refused',
         refusal: {
           reason: 'cloud-move-status-unknown',
@@ -2326,9 +2328,9 @@ describe('brain child supervisor', () => {
         },
       });
       expect(existsSync(join(brain.directory, 'project.sqlite'))).toBe(true);
-      expect(
-        await service.delete({ brainId: other.projectId, moveFolderToTrash: false }, null),
-      ).toMatchObject({ kind: 'deleted' });
+      expect(await service.deleteOpenBrain(recordId(other), { kind: 'keep' })).toMatchObject({
+        kind: 'deleted',
+      });
     }, 60_000);
 
     test('a move awaiting recovery stays protected while its original folder is disconnected', async () => {
@@ -2342,15 +2344,15 @@ describe('brain child supervisor', () => {
         attemptId: 'attempt-1',
       });
       renameSync(brain.contentRoot, `${brain.contentRoot}-offline`);
-      expect(
-        await deletion(host).delete({ brainId: brain.projectId, moveFolderToTrash: false }, null),
-      ).toMatchObject({
-        kind: 'refused',
-        refusal: {
-          reason: 'cloud-move-incomplete',
-          message: expect.stringContaining('original folder'),
+      expect(await deletion(host).deleteOpenBrain(recordId(brain), { kind: 'keep' })).toMatchObject(
+        {
+          kind: 'refused',
+          refusal: {
+            reason: 'cloud-move-incomplete',
+            message: expect.stringContaining('original folder'),
+          },
         },
-      });
+      );
       expect(existsSync(join(brain.directory, 'project.sqlite'))).toBe(true);
     }, 60_000);
 
@@ -2359,9 +2361,7 @@ describe('brain child supervisor', () => {
       const { supervisor: host } = supervisor();
       renameSync(brain.contentRoot, `${brain.contentRoot}-moved`);
       writeFileSync(brain.contentRoot, 'unrelated');
-      expect(
-        await deletion(host).delete({ brainId: brain.projectId, moveFolderToTrash: false }, null),
-      ).toEqual({
+      expect(await deletion(host).deleteOpenBrain(recordId(brain), { kind: 'keep' })).toEqual({
         kind: 'deleted',
         folder: { path: brain.contentRoot, outcome: 'unconfirmed' },
       });
@@ -2421,7 +2421,7 @@ describe('brain child supervisor', () => {
             enteredLookup();
             return lookupMayEnd;
           },
-        }).delete({ brainId: brain.projectId, moveFolderToTrash: false }, null);
+        }).deleteOpenBrain(recordId(brain), { kind: 'keep' });
         await lookedUp;
         retire.resume();
         expect(await stopping).toMatchObject({ kind: 'retired', clean: false });
@@ -2462,9 +2462,9 @@ describe('brain child supervisor', () => {
           await retire.answered;
           await expect(server.closed()).rejects.toThrow('SQLite shutdown failed');
 
-          const deleting = deletion(host, { stopping: enteredStop }).delete(
-            { brainId: brain.projectId, moveFolderToTrash: false },
-            null,
+          const deleting = deletion(host, { stopping: enteredStop }).deleteOpenBrain(
+            recordId(brain),
+            { kind: 'keep' },
           );
           await holding;
           retire.resume();
@@ -2495,10 +2495,7 @@ describe('brain child supervisor', () => {
       renameSync(join(brain.lockDir, 'server.lock'), join(brain.lockDir, 'server.lock.moved'));
       expect(readServerLock(brain.lockDir)).toBeNull();
 
-      const reply = await deletion(host).delete(
-        { brainId: brain.projectId, moveFolderToTrash: false },
-        null,
-      );
+      const reply = await deletion(host).deleteOpenBrain(recordId(brain), { kind: 'keep' });
 
       expect(reply).toEqual({
         kind: 'refused',
@@ -2530,7 +2527,7 @@ describe('brain child supervisor', () => {
         lookup: async () => {
           await stopping;
         },
-      }).delete({ brainId: brain.projectId, moveFolderToTrash: false }, null);
+      }).deleteOpenBrain(recordId(brain), { kind: 'keep' });
 
       expect(await stopping).toMatchObject({ kind: 'not-running', signalled: true });
       expect(reply).toEqual({
@@ -2566,10 +2563,7 @@ describe('brain child supervisor', () => {
           await spawnedNext;
           await expect(server.closed()).rejects.toThrow('SQLite shutdown failed');
 
-          const reply = await deletion(host).delete(
-            { brainId: brain.projectId, moveFolderToTrash: false },
-            null,
-          );
+          const reply = await deletion(host).deleteOpenBrain(recordId(brain), { kind: 'keep' });
           await starting;
 
           expect(reply).toEqual({
@@ -2612,9 +2606,9 @@ describe('brain child supervisor', () => {
         });
         await holderStopAsked;
 
-        const deleting = deletion(host, { stopping: enteredDeleteStop }).delete(
-          { brainId: brain.projectId, moveFolderToTrash: false },
-          null,
+        const deleting = deletion(host, { stopping: enteredDeleteStop }).deleteOpenBrain(
+          recordId(brain),
+          { kind: 'keep' },
         );
         await deleteStopping;
         letHolderStop();
@@ -2650,10 +2644,7 @@ describe('brain child supervisor', () => {
         const starting = host.startFolder(brain).catch((error: unknown) => error);
         await spawned;
 
-        const reply = await deletion(host).delete(
-          { brainId: brain.projectId, moveFolderToTrash: false },
-          null,
-        );
+        const reply = await deletion(host).deleteOpenBrain(recordId(brain), { kind: 'keep' });
         await starting;
 
         expect(reply).toEqual({
@@ -2695,7 +2686,7 @@ describe('brain child supervisor', () => {
             atStop.serving = host.status()[0]?.serving;
             beginStop();
           },
-        }).delete({ brainId: brain.projectId, moveFolderToTrash: false }, null);
+        }).deleteOpenBrain(recordId(brain), { kind: 'keep' });
 
         expect(atStop.serving).toBe('starting');
         expect(atStop.lock).toMatchObject({ pid: child.pid, port: 0 });
@@ -2727,10 +2718,7 @@ describe('brain child supervisor', () => {
         signalled: true,
       });
 
-      const reply = await deletion(host).delete(
-        { brainId: brain.projectId, moveFolderToTrash: false },
-        null,
-      );
+      const reply = await deletion(host).deleteOpenBrain(recordId(brain), { kind: 'keep' });
 
       expect(reply).toEqual({
         kind: 'deleted',
@@ -2744,10 +2732,7 @@ describe('brain child supervisor', () => {
       const store = join(brain.directory, 'project.sqlite');
       const { supervisor: host } = supervisor();
 
-      const reply = await deletion(host).delete(
-        { brainId: brain.projectId, moveFolderToTrash: false },
-        null,
-      );
+      const reply = await deletion(host).deleteOpenBrain(recordId(brain), { kind: 'keep' });
 
       expect(reply).toEqual({
         kind: 'deleted',
@@ -2762,10 +2747,7 @@ describe('brain child supervisor', () => {
       rmSync(brain.contentRoot, { recursive: true, force: true });
       const { supervisor: host } = supervisor();
 
-      const reply = await deletion(host).delete(
-        { brainId: brain.projectId, moveFolderToTrash: false },
-        null,
-      );
+      const reply = await deletion(host).deleteOpenBrain(recordId(brain), { kind: 'keep' });
 
       expect(reply).toEqual({
         kind: 'deleted',

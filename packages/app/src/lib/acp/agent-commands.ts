@@ -14,7 +14,7 @@ import {
 } from '@/lib/browser-storage/web-storage';
 import { brainStorageScope, shownBrainStorageScope, subscribePageBrain } from '@/lib/storage-scope';
 
-const SCOPED_BASE = 'acp-agent-commands-v1';
+export const SCOPED_BASE = 'acp-agent-commands-v1';
 const THIS_COMPUTER_HOME_NAME = 'ok-acp-home-agent-commands-v1';
 const THIS_COMPUTER_HOME_SCOPE: BrowserStorageScope = {
   per: 'app',

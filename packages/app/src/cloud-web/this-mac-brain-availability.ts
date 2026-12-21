@@ -2,6 +2,7 @@ import type {
   LocalBrainAvailability,
   LocalBrainUnavailableReason,
 } from '@inkeep/openknowledge-core/local-api';
+import { UnavailableBrainDeleteCauseSchema } from '@inkeep/openknowledge-core/local-brain-deletion';
 
 const FOLDER_MISSING = 'folder-missing' satisfies LocalBrainUnavailableReason;
 
@@ -41,4 +42,15 @@ export function brainAvailabilityShape(
 
 function assertNeverAvailability(availability: never): never {
   throw new Error(`Unhandled brain availability: ${JSON.stringify(availability)}`);
+}
+
+export function unavailableCause(availability: LocalBrainAvailability) {
+  if (availability.kind !== 'unavailable') return undefined;
+  return UnavailableBrainDeleteCauseSchema.safeParse(availability.reason).data;
+}
+
+export function focusOrder(ids: readonly string[], id: string, removed: boolean) {
+  const index = ids.indexOf(id);
+  const neighbors = index < 0 ? [] : [...ids.slice(index + 1), ...ids.slice(0, index).reverse()];
+  return removed ? neighbors : [id, ...neighbors];
 }

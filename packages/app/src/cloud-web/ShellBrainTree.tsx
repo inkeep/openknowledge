@@ -172,6 +172,8 @@ function rowState(brain: ShellBrain, labels: RowStateLabels): ShellBrainTreeRowS
 
 export interface ShellBrainTreeHandle {
   toggleSearch(open?: boolean): void;
+  focusBrain(brainId: string): boolean;
+  visibleBrainIds(): string[];
 }
 
 export interface ShellBrainTreeRowState {
@@ -180,6 +182,7 @@ export interface ShellBrainTreeRowState {
 }
 
 export interface ShellBrainTreeRow {
+  readonly id?: string;
   readonly name: string;
   readonly title?: string;
   readonly state: ShellBrainTreeRowState | null;
@@ -306,6 +309,31 @@ export function ShellBrainTree<Row>({
   useImperativeHandle(
     ref,
     () => ({
+      visibleBrainIds() {
+        const paths =
+          model.isSearchOpen() && model.getSearchValue().trim()
+            ? model.getSearchMatchingPaths()
+            : live.current.paths;
+        return paths.flatMap((path) => {
+          const row = live.current.rows.get(path);
+          return row === undefined ? [] : (live.current.view(row).id ?? []);
+        });
+      },
+      focusBrain(brainId) {
+        const { rows, view } = live.current;
+        const path = [...rows].find(([, row]) => view(row).id === brainId)?.[0];
+        if (path === undefined) return false;
+        const shadow = host.current?.querySelector(FILE_TREE_TAG_NAME)?.shadowRoot;
+        if (!shadow) return false;
+        model.scrollToPath(path, { focus: true });
+        const item = shadow.querySelector<HTMLElement>(
+          `[role="treeitem"][data-item-path="${CSS.escape(path)}"]`,
+        );
+        if (!item) return false;
+        item.focus({ preventScroll: true });
+        item.scrollIntoView({ block: 'nearest' });
+        return shadow.activeElement === item;
+      },
       toggleSearch(open?: boolean) {
         if (open ?? !model.isSearchOpen()) model.openSearch();
         else model.closeSearch();
@@ -564,6 +592,7 @@ export function ShellCloudBrainTree({
       ref={ref}
       rows={brainTreeRows(brains)}
       view={(brain) => ({
+        id: brain.brainId,
         name: brain.name,
         state: rowState(brain, labels),
         stateKey: `${brain.availability}\t${brain.audience}`,

@@ -22,6 +22,7 @@ import {
   recordImportedBrain,
 } from '@inkeep/openknowledge-local-brain';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { answerBrainQuestion } from './answer.ts';
 import {
   BRAIN_CHECK_NAMING_HELPERS,
   type BrainChecksEvent,
@@ -202,6 +203,52 @@ function recordedCreatedAt(brain: Brain): number {
     throw new Error(`No record says when brain ${brain.brainId} was created.`);
   return createdAt;
 }
+
+test('a helper names a damage reason only to a host that asks for it, so a released host still lists the brain as damaged', async () => {
+  const brain = await folderBrain('wiki');
+  const discovery = { stateRoot, nativeBindingRoot: join(home, 'no-such-binding') };
+  const reasonFor = async (question: BrainQuestion) => {
+    const answer = (await answerBrainQuestion(question)) as {
+      readonly checked: CheckedBrain | null;
+    };
+    return answer.checked?.entry.kind === 'unavailable' ? answer.checked.entry.reason : null;
+  };
+
+  expect(await reasonFor({ kind: 'entry', discovery, name: brain.brainId })).toBe(
+    'unreadable-database',
+  );
+  expect(
+    await reasonFor({ kind: 'entry', discovery, name: brain.brainId, damageReasons: true }),
+  ).toBe('binding-refused');
+});
+
+test('a host check through the helper, inside or outside a check hold, receives the damage reason', async () => {
+  const brain = await folderBrain('wiki');
+  const harness = heldBrainChecks({
+    env: { ...process.env, HOME: home, USERPROFILE: home },
+    cwd: home,
+    helper: BUILT_HELPER,
+    discovery: { stateRoot, nativeBindingRoot: join(home, 'no-such-binding') },
+    bound: neverEnds,
+  });
+  held.push(harness);
+  const { checks } = harness;
+  const reasonOf = (outcome: Awaited<ReturnType<typeof checks.inspect>>) =>
+    outcome.kind === 'answered' && outcome.value.checked?.entry.kind === 'unavailable'
+      ? outcome.value.checked.entry.reason
+      : outcome.kind;
+
+  expect(reasonOf(await checks.inspect(brain.brainId, 'quick', new AbortController().signal))).toBe(
+    'binding-refused',
+  );
+  expect(
+    reasonOf(
+      await checks.holdChecksDuring((underHold) =>
+        underHold.inspect(brain.brainId, 'quick', new AbortController().signal),
+      ),
+    ),
+  ).toBe('binding-refused');
+});
 
 test('repeated checks of a quiescent imported brain leave its WAL index untouched', async () => {
   const brain = await folderBrain('wiki');

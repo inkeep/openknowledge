@@ -3354,6 +3354,9 @@ msgstr "Всё же может попасть"
 msgid "Can view"
 msgstr "Может просматривать"
 
+msgid "Can't delete this brain"
+msgstr "Не удаётся удалить этот мозг"
+
 msgid "Can’t end with a dot or space."
 msgstr "Имя не может заканчиваться точкой или пробелом."
 
@@ -3581,6 +3584,9 @@ msgstr "Переключитесь на ветку, с которой синхр
 
 msgid "Check spelling while typing"
 msgstr "Проверять орфографию при вводе"
+
+msgid "Check status"
+msgstr "Проверить состояние"
 
 msgid "Check that the original folder is accessible at its original location. To open it as a local brain, restart OpenKnowledge, then choose File → Open folder. If you can choose a workspace, select {computer}."
 msgstr "Убедитесь, что исходная папка доступна по прежнему пути. Чтобы открыть её как локальный мозг, перезапустите OpenKnowledge, затем выберите «Файл → Открыть папку». Если можно выбрать рабочее пространство, выберите «{computer}»."
@@ -3917,6 +3923,12 @@ msgstr "Закрыть вкладку"
 
 msgid "Close terminal"
 msgstr "Закрыть терминал"
+
+msgid "Close the note window before deleting this brain."
+msgstr "Перед удалением этого мозга закройте окно заметки."
+
+msgid "Close the other window before deleting this brain."
+msgstr "Перед удалением этого мозга закройте другое окно."
 
 msgid "Close this chat's tab to delete it"
 msgstr "Чтобы удалить этот чат, закройте его вкладку"
@@ -4601,6 +4613,9 @@ msgstr "Сейчас не удалось проверить этот мозг. �
 msgid "Couldn't check this brain; try again in a moment"
 msgstr "Не удалось проверить этот мозг; повторите попытку чуть позже"
 
+msgid "Couldn't check this brain. Try again."
+msgstr "Не удалось проверить состояние этого мозга. Повторите попытку."
+
 msgid "Couldn't check this link."
 msgstr "Не удалось проверить эту ссылку."
 
@@ -4958,6 +4973,9 @@ msgstr "Не удалось переместить в корзину"
 
 msgid "Couldn't open {0}"
 msgstr "Не удалось открыть: {0}"
+
+msgid "Couldn't open {brainName}"
+msgstr "Не удалось открыть {brainName}"
 
 msgid "Couldn't open {file}. Try again."
 msgstr "Не удалось открыть {file}. Повторите попытку."
@@ -5710,6 +5728,9 @@ msgstr "Удаление вложений"
 
 msgid "Deleting documents"
 msgstr "Удаление документов"
+
+msgid "Deleting permanently removes its local history, comments, trash, and any changes not yet written to its files. Existing backups are kept. Any files already in this folder stay on this computer."
+msgstr "При удалении будут безвозвратно удалены локальная история этого мозга, комментарии, содержимое корзины и все изменения, ещё не записанные в файлы. Существующие резервные копии сохранятся. Файлы, которые уже есть в этой папке, останутся на этом компьютере."
 
 msgid "Deleting this brain also moves this folder to the {trash}."
 msgstr "При удалении этого мозга эта папка также будет перемещена в системную папку «{trash}»."
@@ -7410,6 +7431,9 @@ msgstr "Перейти к строке"
 msgid "Go to the passage in {docLabel}"
 msgstr "Перейти к фрагменту в документе «{docLabel}»"
 
+msgid "Go to window"
+msgstr "Перейти к окну"
+
 msgid "Good"
 msgstr "Хорошо"
 
@@ -8487,6 +8511,9 @@ msgstr "Последняя активность: {lastActivity}"
 
 msgid "Last confirmed staged choice: {stagedLabel}."
 msgstr "Последний подтверждённый выбор: {stagedLabel}."
+
+msgid "Last known folder"
+msgstr "Последняя известная папка"
 
 msgid "Last modified"
 msgstr "Дата изменения"
@@ -10712,6 +10739,9 @@ msgstr "Открыть недавний мозг"
 msgid "Open settings"
 msgstr "Открыть настройки"
 
+msgid "Open Settings → General to delete this brain."
+msgstr "Чтобы удалить этот мозг, откройте «Настройки → Общие»."
+
 msgid "Open Settings."
 msgstr "Открыть настройки."
 
@@ -12594,6 +12624,9 @@ msgstr "Перезапустить синхронизацию папки"
 
 msgid "Restart OpenKnowledge to finish updating folder sync. Until then, files that fail to sync won't recover on their own."
 msgstr "Перезапустите OpenKnowledge, чтобы завершить обновление синхронизации папки. До этого файлы, которые не удалось синхронизировать, не восстановятся автоматически."
+
+msgid "Restart OpenKnowledge to finish updating, then try again."
+msgstr "Перезапустите OpenKnowledge, чтобы завершить обновление, и повторите попытку."
 
 msgid "Restart server"
 msgstr "Перезапустить сервер"
@@ -15677,6 +15710,9 @@ msgstr "Этот мозг нельзя перенести, пока мы не у
 msgid "This brain changed or moved. Review it in its current workspace before deleting it."
 msgstr "Этот мозг изменили или переместили. Перед удалением проверьте его в текущем рабочем пространстве."
 
+msgid "This brain changed. Check its status before deleting it."
+msgstr "Этот мозг изменился. Перед удалением проверьте его состояние."
+
 msgid "This brain could not be created. Create it again."
 msgstr "Не удалось создать этот мозг. Создайте его заново."
 
@@ -15685,6 +15721,9 @@ msgstr "Не удалось выполнить поиск в этом мозге
 
 msgid "This brain couldn't be found; it may have been deleted, or this account can't see it"
 msgstr "Этот мозг не найден: возможно, он удалён или недоступен для этого аккаунта"
+
+msgid "This brain couldn't be opened."
+msgstr "Не удалось открыть этот мозг."
 
 msgid "This brain couldn't finish opening, so commenting is off."
 msgstr "Не удалось до конца открыть этот мозг, поэтому комментирование отключено."
@@ -15721,6 +15760,9 @@ msgstr "Этот мозг уже находится в рабочем прост
 
 msgid "This brain is already moving to the cloud."
 msgstr "Этот мозг уже переносится в облако."
+
+msgid "This brain is available again"
+msgstr "Этот мозг снова доступен"
 
 msgid "This brain is busy with another setup. Wait for it to finish, then try again."
 msgstr "Этот мозг занят другой настройкой. Дождитесь её завершения и повторите попытку."
@@ -15821,6 +15863,9 @@ msgstr "Этот мозг синхронизируется с веткой <0/>.
 msgid "This brain was linked to this folder before."
 msgstr "Этот мозг уже был связан с этой папкой."
 
+msgid "This brain was saved by a newer version of OpenKnowledge. Updating OpenKnowledge may open it."
+msgstr "Этот мозг сохранён в более новой версии OpenKnowledge. Возможно, после обновления OpenKnowledge его удастся открыть."
+
 msgid "This brain wasn't deleted because of an access problem on our side. Contact support so we can fix it."
 msgstr "Этот мозг не был удалён из-за проблемы с доступом на нашей стороне. Обратитесь в службу поддержки, чтобы мы могли её устранить."
 
@@ -15856,6 +15901,9 @@ msgstr "В папке этого мозга есть файлы, которые 
 
 msgid "This brain's folder is too large or unreadable to check fully for files that can run commands on this computer when {0} starts. Files like that may come from someone else, such as a teammate or a repository you downloaded."
 msgstr "Папка этого мозга слишком велика или недоступна для чтения, чтобы полностью проверить её на файлы, которые могут выполнять команды на этом компьютере при запуске {0}. Такие файлы могли прийти от кого-то другого, например от коллеги или из скачанного репозитория."
+
+msgid "This brain's local database is damaged."
+msgstr "Локальная база данных этого мозга повреждена."
 
 msgid "This brain's running server doesn't support live editing. Restart OpenKnowledge to fix."
 msgstr "Запущенный сервер этого мозга не поддерживает совместное редактирование в реальном времени. Чтобы исправить это, перезапустите OpenKnowledge."
@@ -17924,6 +17972,9 @@ msgstr "Не удалось загрузить это приглашение"
 
 msgid "We could not send a code right now. Try again in a moment."
 msgstr "Сейчас не удаётся отправить код. Повторите попытку чуть позже."
+
+msgid "We couldn't confirm whether this brain was deleted. Check its status before trying again."
+msgstr "Не удалось подтвердить удаление этого мозга. Проверьте его состояние перед повторной попыткой."
 
 msgid "We couldn't confirm whether this brain was deleted. Refresh the page or reopen the app to check before trying again."
 msgstr "Не удалось подтвердить, удалён ли этот мозг. Обновите страницу или откройте приложение заново, чтобы проверить это, прежде чем повторять попытку."

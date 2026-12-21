@@ -3352,6 +3352,9 @@ msgstr "قد يظهر مع ذلك"
 msgid "Can view"
 msgstr "يمكنه العرض"
 
+msgid "Can't delete this brain"
+msgstr "يتعذّر حذف هذا الدماغ"
+
 msgid "Can’t end with a dot or space."
 msgstr "لا يمكن أن ينتهي الاسم بنقطة أو مسافة."
 
@@ -3579,6 +3582,9 @@ msgstr "اسحب الفرع الذي يُزامَن منه هذا الدماغ �
 
 msgid "Check spelling while typing"
 msgstr "التدقيق الإملائي أثناء الكتابة"
+
+msgid "Check status"
+msgstr "التحقق من الحالة"
 
 msgid "Check that the original folder is accessible at its original location. To open it as a local brain, restart OpenKnowledge, then choose File → Open folder. If you can choose a workspace, select {computer}."
 msgstr "تأكد من إمكانية الوصول إلى المجلد الأصلي في موقعه الأصلي. لفتحه كدماغ محلي، أعد تشغيل OpenKnowledge، ثم اختر «ملف ← فتح مجلد». إذا أمكنك اختيار مساحة عمل، فاختر «{computer}»."
@@ -3915,6 +3921,12 @@ msgstr "إغلاق التبويب"
 
 msgid "Close terminal"
 msgstr "إغلاق الطرفية"
+
+msgid "Close the note window before deleting this brain."
+msgstr "أغلق نافذة الملاحظة قبل حذف هذا الدماغ."
+
+msgid "Close the other window before deleting this brain."
+msgstr "أغلق النافذة الأخرى قبل حذف هذا الدماغ."
 
 msgid "Close this chat's tab to delete it"
 msgstr "أغلق علامة تبويب هذه المحادثة لحذفها"
@@ -4599,6 +4611,9 @@ msgstr "تعذّر التحقق من هذا الدماغ الآن. أعد الم
 msgid "Couldn't check this brain; try again in a moment"
 msgstr "تعذّر التحقق من هذا الدماغ؛ أعد المحاولة بعد لحظات"
 
+msgid "Couldn't check this brain. Try again."
+msgstr "تعذّر التحقق من حالة هذا الدماغ. حاول مرة أخرى."
+
 msgid "Couldn't check this link."
 msgstr "تعذّر التحقق من هذا الرابط."
 
@@ -4956,6 +4971,9 @@ msgstr "تعذّر النقل إلى المهملات"
 
 msgid "Couldn't open {0}"
 msgstr "تعذّر فتح {0}"
+
+msgid "Couldn't open {brainName}"
+msgstr "تعذّر فتح {brainName}"
 
 msgid "Couldn't open {file}. Try again."
 msgstr "تعذّر فتح {file}. حاول مرة أخرى."
@@ -5708,6 +5726,9 @@ msgstr "حذف المرفقات"
 
 msgid "Deleting documents"
 msgstr "حذف المستندات"
+
+msgid "Deleting permanently removes its local history, comments, trash, and any changes not yet written to its files. Existing backups are kept. Any files already in this folder stay on this computer."
+msgstr "سيؤدي الحذف إلى إزالة السجلّ المحلي لهذا الدماغ وتعليقاته ومحتويات سلة مهملاته وأي تغييرات لم تُكتب بعد في ملفاته نهائيًا. ستبقى النسخ الاحتياطية الحالية. وستبقى الملفات الموجودة بالفعل في هذا المجلد على هذا الكمبيوتر."
 
 msgid "Deleting this brain also moves this folder to the {trash}."
 msgstr "يؤدي حذف هذا الدماغ أيضًا إلى نقل هذا المجلد إلى {trash}."
@@ -7408,6 +7429,9 @@ msgstr "الانتقال إلى سطر"
 msgid "Go to the passage in {docLabel}"
 msgstr "الانتقال إلى المقطع في {docLabel}"
 
+msgid "Go to window"
+msgstr "الانتقال إلى النافذة"
+
 msgid "Good"
 msgstr "جيد"
 
@@ -8485,6 +8509,9 @@ msgstr "آخر نشاط: {lastActivity}"
 
 msgid "Last confirmed staged choice: {stagedLabel}."
 msgstr "آخر اختيار مُجهّز تم تأكيده: {stagedLabel}."
+
+msgid "Last known folder"
+msgstr "آخر مجلد معروف"
 
 msgid "Last modified"
 msgstr "آخر تعديل"
@@ -10710,6 +10737,9 @@ msgstr "فتح دماغ حديث"
 msgid "Open settings"
 msgstr "فتح الإعدادات"
 
+msgid "Open Settings → General to delete this brain."
+msgstr "افتح الإعدادات → عام لحذف هذا الدماغ."
+
 msgid "Open Settings."
 msgstr "افتح الإعدادات."
 
@@ -12592,6 +12622,9 @@ msgstr "إعادة تشغيل مزامنة المجلد"
 
 msgid "Restart OpenKnowledge to finish updating folder sync. Until then, files that fail to sync won't recover on their own."
 msgstr "أعد تشغيل OpenKnowledge لإكمال تحديث مزامنة المجلدات. حتى ذلك الحين، لن تتعافى الملفات التي تفشل مزامنتها من تلقاء نفسها."
+
+msgid "Restart OpenKnowledge to finish updating, then try again."
+msgstr "أعد تشغيل OpenKnowledge لإكمال التحديث، ثم حاول مرة أخرى."
 
 msgid "Restart server"
 msgstr "إعادة تشغيل الخادم"
@@ -15675,6 +15708,9 @@ msgstr "لا يمكن نقل هذا الدماغ حتى نصلح مشكلة في
 msgid "This brain changed or moved. Review it in its current workspace before deleting it."
 msgstr "تغيّر هذا الدماغ أو نُقل. راجعه في مساحة العمل الحالية قبل حذفه."
 
+msgid "This brain changed. Check its status before deleting it."
+msgstr "تغيّر هذا الدماغ. تحقّق من حالته قبل حذفه."
+
 msgid "This brain could not be created. Create it again."
 msgstr "تعذّر إنشاء هذا الدماغ. أنشئه مرة أخرى."
 
@@ -15683,6 +15719,9 @@ msgstr "تعذّر البحث في هذا الدماغ. حاول مرة أخرى
 
 msgid "This brain couldn't be found; it may have been deleted, or this account can't see it"
 msgstr "تعذّر العثور على هذا الدماغ؛ ربما حُذف، أو لا يمكن لهذا الحساب رؤيته"
+
+msgid "This brain couldn't be opened."
+msgstr "تعذّر فتح هذا الدماغ."
 
 msgid "This brain couldn't finish opening, so commenting is off."
 msgstr "تعذّر إكمال فتح هذا الدماغ، لذا التعليق متوقف."
@@ -15719,6 +15758,9 @@ msgstr "هذا الدماغ موجود بالفعل في {workspaceName}."
 
 msgid "This brain is already moving to the cloud."
 msgstr "يجري نقل هذا الدماغ إلى السحابة بالفعل."
+
+msgid "This brain is available again"
+msgstr "هذا الدماغ متاح مجددًا"
 
 msgid "This brain is busy with another setup. Wait for it to finish, then try again."
 msgstr "هذا الدماغ مشغول بإعداد آخر. انتظر حتى ينتهي، ثم أعد المحاولة."
@@ -15819,6 +15861,9 @@ msgstr "يُزامَن هذا الدماغ مع الفرع <0/>."
 msgid "This brain was linked to this folder before."
 msgstr "كان هذا الدماغ مرتبطًا بهذا المجلد من قبل."
 
+msgid "This brain was saved by a newer version of OpenKnowledge. Updating OpenKnowledge may open it."
+msgstr "حُفظ هذا الدماغ باستخدام إصدار أحدث من OpenKnowledge. قد تتمكن من فتحه بعد تحديث OpenKnowledge."
+
 msgid "This brain wasn't deleted because of an access problem on our side. Contact support so we can fix it."
 msgstr "لم يُحذف هذا الدماغ بسبب مشكلة في الوصول من جهتنا. تواصل مع الدعم حتى نتمكن من إصلاحها."
 
@@ -15854,6 +15899,9 @@ msgstr "يحتوي مجلد هذا الدماغ على ملفات يمكنها �
 
 msgid "This brain's folder is too large or unreadable to check fully for files that can run commands on this computer when {0} starts. Files like that may come from someone else, such as a teammate or a repository you downloaded."
 msgstr "مجلد هذا الدماغ كبير جدًا أو غير قابل للقراءة بحيث لا يمكن فحصه بالكامل بحثًا عن ملفات يمكنها تشغيل أوامر على هذا الكمبيوتر عند بدء {0}. قد تأتي ملفات كهذه من شخص آخر، مثل زميل في الفريق أو مستودع قمت بتنزيله."
+
+msgid "This brain's local database is damaged."
+msgstr "قاعدة البيانات المحلية لهذا الدماغ تالفة."
 
 msgid "This brain's running server doesn't support live editing. Restart OpenKnowledge to fix."
 msgstr "لا يدعم خادم هذا الدماغ العامل التحرير الحي. أعد تشغيل OpenKnowledge للإصلاح."
@@ -17922,6 +17970,9 @@ msgstr "تعذّر تحميل هذه الدعوة"
 
 msgid "We could not send a code right now. Try again in a moment."
 msgstr "تعذر إرسال رمز الآن. أعد المحاولة بعد قليل."
+
+msgid "We couldn't confirm whether this brain was deleted. Check its status before trying again."
+msgstr "تعذّر علينا التأكد من حذف هذا الدماغ. تحقّق من حالته قبل المحاولة مرة أخرى."
 
 msgid "We couldn't confirm whether this brain was deleted. Refresh the page or reopen the app to check before trying again."
 msgstr "تعذّر علينا التأكد مما إذا كان هذا الدماغ قد حُذف. حدّث الصفحة أو أعد فتح التطبيق للتحقق قبل المحاولة مجددًا."

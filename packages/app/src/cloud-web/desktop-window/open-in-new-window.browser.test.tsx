@@ -77,24 +77,30 @@ test("Cmd+click and a middle click on a This Mac card's title open that brain in
   expect(window.bridge.requests.open).toEqual([]);
 });
 
-const missing = localBrain(MISSING_ID, 'Lost', {
-  availability: { kind: 'unavailable', reason: 'folder-missing' },
-});
+test.each(['folder-missing', 'damaged', 'newer-version'])(
+  'Cmd+click on the sidebar row of a brain unavailable because of %s opens it in this window, as a plain click does',
+  async (reason) => {
+    const window = await thisMacHomeWith([
+      localBrain(MISSING_ID, 'Lost', { availability: { kind: 'unavailable', reason } }),
+    ]);
 
-test('Cmd+click on the sidebar row of a brain whose folder is missing opens it in this window, as a plain click does', async () => {
-  const window = await thisMacHomeWith([missing]);
+    await userEvent.click(sidebarBrainRowLocator('Lost'), { modifiers: ['Meta'] });
 
-  await userEvent.click(sidebarBrainRowLocator('Lost'), { modifiers: ['Meta'] });
+    await window.shownAt(`/this-device/${MISSING_ID}/`);
+    expect(window.bridge.requests.openWindow).toEqual([]);
+  },
+);
 
-  await window.shownAt(`/this-device/${MISSING_ID}/`);
-  expect(window.bridge.requests.openWindow).toEqual([]);
-});
+test.each(['folder-missing', 'damaged', 'newer-version'])(
+  'a middle click on the card title of a brain unavailable because of %s opens it in this window, as a plain click does',
+  async (reason) => {
+    const window = await thisMacHomeWith([
+      localBrain(MISSING_ID, 'Lost', { availability: { kind: 'unavailable', reason } }),
+    ]);
 
-test('a middle click on the card title of a brain whose folder is missing opens it in this window, as a plain click does', async () => {
-  const window = await thisMacHomeWith([missing]);
+    await userEvent.click(await cardTitle('Lost'), { button: 'middle' });
 
-  await userEvent.click(await cardTitle('Lost'), { button: 'middle' });
-
-  await window.shownAt(`/this-device/${MISSING_ID}/`);
-  expect(window.bridge.requests.openWindow).toEqual([]);
-});
+    await window.shownAt(`/this-device/${MISSING_ID}/`);
+    expect(window.bridge.requests.openWindow).toEqual([]);
+  },
+);

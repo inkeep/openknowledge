@@ -72,6 +72,7 @@ import Database from 'better-sqlite3';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import type WebSocket from 'ws';
 import { holdFirstOpenCheck } from '../../../../node-sqlite-host/src/first-open-window.test-helper.ts';
+import { preSquashLedger } from '../../../../sqlite-storage/src/db/pre-squash-ledger.ts';
 import { brainCliSubprocesses } from '../../brain/subprocess.test-helper.ts';
 import { answerBrainQuestion } from '../../brain-checks/answer.ts';
 import {
@@ -139,7 +140,10 @@ const { runBackgroundHost } = await import('./run-host.ts');
 const {
   CANCEL_BRAIN_SERVER_START_REQUEST,
   connectControlSocket,
-  DELETE_LOCAL_BRAIN_REQUEST,
+  DELETE_OPEN_LOCAL_BRAIN_REQUEST,
+  DELETE_UNAVAILABLE_LOCAL_BRAIN_REQUEST,
+  CHECK_LOCAL_BRAIN_DELETION_REQUEST,
+  CONTROL_PROTOCOL_VERSION,
   HOLD_REQUEST,
   LOCAL_ENDPOINT_REQUEST,
   LocalEndpointReplySchema,
@@ -546,18 +550,23 @@ test('a brain deleted through the app tells every open event stream, and a read 
   const app = await connect(await startAppHost());
   const value = await readEndpoint(app);
   const available = { kind: 'available' } as const;
+  const receipts: unknown[] = [];
+  await app.subscribe(['brain-deleted'], (_, event) => receipts.push(event));
   expect(await thisComputersBrains(value)).toHaveLength(2);
   const types = await eventStream(value);
   const before = types.length;
 
   expect(
-    await app.request(DELETE_LOCAL_BRAIN_REQUEST, {
+    await app.request(DELETE_OPEN_LOCAL_BRAIN_REQUEST, {
       brainId: wiki.brainId,
       moveFolderToTrash: false,
       requestId: 'delete-1',
     }),
   ).toEqual({ kind: 'deleted', folder: { path: wiki.folder, outcome: 'kept' } });
 
+  expect(receipts).toEqual([
+    { kind: 'brain-deleted', brainId: wiki.brainId, requestId: 'delete-1' },
+  ]);
   await vi.waitFor(() => expect(types.slice(before)).toContain('brains'), { timeout: 10_000 });
   expect(await thisComputersBrains(value)).toEqual([listedFolder(notes, available)]);
   expect(existsSync(wiki.folder)).toBe(true);
@@ -2095,12 +2104,17 @@ test('an agent deletes a brain on this computer through a host the CLI started, 
   );
   const started = await startAppHost({ kind: 'cli', menuDiscoveryReuseMs: 0 });
   const client = await connectBrainAgent(started);
+  const app = await connect(started);
+  const receipts: unknown[] = [];
+  await app.subscribe(['brain-deleted'], (_, event) => receipts.push(event));
 
   const deleted = await client.callTool({
     name: 'brains',
     arguments: { brain: `this-device/${basename(wiki.folder)}`, op: { kind: 'delete' } },
   });
 
+  await app.request('status', {});
+  expect(receipts).toEqual([{ kind: 'brain-deleted', brainId: wiki.brainId }]);
   expect(deleted.structuredContent).toEqual({
     brainId: wiki.brainId,
     folder: { path: wiki.folder, outcome: 'kept' },
@@ -2691,3 +2705,174 @@ test('adoption leaves a terminal brain recording its startup choice', async () =
     )
     .toBe(true);
 }, 120_000);
+
+test('unavailable deletion on version four rechecks a returned folder and permits retry after a lifecycle hold', async () => {
+  expect(CONTROL_PROTOCOL_VERSION).toBe(4);
+  const { brainId, folder } = await folderBrain('wiki', 'named', 'Field notes');
+  const started = await startAppHost();
+  const app = await connect(started);
+  const tray = await connect(started, 'tray');
+  const receipts: unknown[] = [];
+  await app.subscribe(['brain-deleted'], (_, event) => receipts.push(event));
+  const moved = `${folder}-away`;
+  renameSync(folder, moved);
+  const preview = () => app.request(CHECK_LOCAL_BRAIN_DELETION_REQUEST, { brainId });
+  const request = { brainId, expectedCause: 'folder-missing', requestId: 'review' };
+  const remove = () => app.request(DELETE_UNAVAILABLE_LOCAL_BRAIN_REQUEST, request);
+  await expect(tray.request(CHECK_LOCAL_BRAIN_DELETION_REQUEST, {})).rejects.toMatchObject({
+    code: 'unsupported',
+  });
+  await expect(
+    app.request(CHECK_LOCAL_BRAIN_DELETION_REQUEST, { brainId, moveFolderToTrash: false }),
+  ).rejects.toMatchObject({ code: 'bad-request' });
+  await expect(
+    app.request(DELETE_OPEN_LOCAL_BRAIN_REQUEST, { brainId, moveFolderToTrash: false }),
+  ).rejects.toMatchObject({ code: 'bad-request' });
+  await expect(
+    app.request(DELETE_UNAVAILABLE_LOCAL_BRAIN_REQUEST, {
+      brainId,
+      expectedCause: 'folder-missing',
+    }),
+  ).rejects.toMatchObject({ code: 'bad-request' });
+  await expect(tray.request(DELETE_UNAVAILABLE_LOCAL_BRAIN_REQUEST, request)).rejects.toMatchObject(
+    { code: 'unsupported' },
+  );
+  await expect(
+    app.request(DELETE_UNAVAILABLE_LOCAL_BRAIN_REQUEST, { ...request, moveFolderToTrash: true }),
+  ).rejects.toMatchObject({ code: 'bad-request' });
+  expect(await preview()).toEqual({
+    kind: 'eligible',
+    brainId,
+    cause: 'folder-missing',
+    name: 'Field notes',
+    confirmationValue: 'Field notes',
+    lastKnownFolder: folder,
+  });
+  renameSync(moved, folder);
+  expect(await remove()).toEqual({ kind: 'refused', reason: 'stale-target' });
+  expect(await preview()).toEqual({ kind: 'recovered' });
+  const folderLock = FolderLock.acquire({ folder, stateDir: hostHome.paths.stateRoot });
+  try {
+    renameSync(folder, moved);
+    expect(await remove()).toEqual({ kind: 'refused', reason: 'not-deleted' });
+    expect(await preview()).toMatchObject({ kind: 'eligible', brainId });
+    expect(receipts).toEqual([]);
+  } finally {
+    folderLock.release();
+  }
+  const lock = FolderLock.holdBrainLifecycle({
+    projectId: brainId,
+    stateDir: hostHome.paths.stateRoot,
+  });
+  if (!('release' in lock)) throw new Error('Expected exclusive lifecycle hold');
+  try {
+    expect(await remove()).toEqual({ kind: 'refused', reason: 'busy' });
+  } finally {
+    lock.release();
+  }
+  expect(receipts).toEqual([]);
+  expect(await remove()).toEqual({ kind: 'deleted' });
+  expect(await preview()).toEqual({ kind: 'absent' });
+  expect(await remove()).toEqual({ kind: 'refused', reason: 'not-on-this-computer' });
+  expect(receipts).toEqual([{ kind: 'brain-deleted', brainId, requestId: 'review' }]);
+  expect(readFileSync(join(moved, 'note.md'), 'utf8')).toBe('# wiki\n');
+}, 60_000);
+
+test.each(['header', 'index', 'newer'] as const)(
+  'unavailable deletion rechecks %s damage without taking the folder or its assets',
+  async (problem) => {
+    const { brainId, folder } = await folderBrain('wiki', 'named', 'Field notes');
+    const file = join(localBrainsRoot(hostHome.paths.stateRoot), brainId, 'project.sqlite');
+    const cause = problem === 'newer' ? 'newer-version' : 'damaged';
+    const asset = join(folder, 'asset.bin');
+    writeFileSync(asset, 'photo');
+    if (problem === 'header') writeFileSync(file, 'this is not a SQLite database');
+    else {
+      const db = new Database(file);
+      if (problem === 'index') {
+        db.exec('DELETE FROM __drizzle_migrations');
+        const insert = db.prepare('INSERT INTO __drizzle_migrations(hash,created_at) VALUES (?,?)');
+        for (const [createdAt, hash] of preSquashLedger) insert.run(hash, createdAt);
+        db.exec(
+          "CREATE TABLE test_notes(title TEXT); INSERT INTO test_notes VALUES ('original'); CREATE INDEX by_title ON test_notes(title)",
+        );
+        const image = db.serialize();
+        db.close();
+        image.write('modified', image.lastIndexOf('original'));
+        writeFileSync(file, image);
+      } else {
+        db.exec(
+          "INSERT INTO __drizzle_migrations(hash,created_at) VALUES ('future',9007199254740991)",
+        );
+        db.close();
+      }
+    }
+    const app = await connect(await startAppHost());
+    const asks: string[] = [];
+    app.answer((kind) => {
+      asks.push(kind);
+      return null;
+    });
+    const listed = await thisComputersBrains(await readEndpoint(app));
+    expect(listed).toMatchObject([
+      {
+        id: brainId,
+        folder,
+        name: 'Field notes',
+        availability:
+          problem === 'index' ? { kind: 'available' } : { kind: 'unavailable', reason: cause },
+      },
+    ]);
+    const open = await app.request(START_BRAIN_SERVER_REQUEST, {
+      mode: 'start-or-reuse',
+      waiterId: 'open',
+      target: { kind: 'id', projectId: brainId },
+      serverOptions: SERVER_OPTIONS,
+    });
+    expect(open).toMatchObject({
+      kind: 'failed',
+      failure: { kind: 'project-open-refused', unopenableCause: cause },
+    });
+    expect(
+      await app.request(CHECK_LOCAL_BRAIN_DELETION_REQUEST, { brainId, hintCause: cause }),
+    ).toMatchObject({ kind: 'eligible', name: 'Field notes', lastKnownFolder: folder, cause });
+    expect(
+      await app.request(DELETE_UNAVAILABLE_LOCAL_BRAIN_REQUEST, {
+        brainId,
+        expectedCause: cause,
+        requestId: 'review',
+      }),
+    ).toEqual({ kind: 'deleted' });
+    expect(asks).toEqual([]);
+    expect(existsSync(file)).toBe(false);
+    expect(readFileSync(join(folder, 'note.md'), 'utf8')).toBe('# wiki\n');
+    expect(readFileSync(asset, 'utf8')).toBe('photo');
+  },
+  60_000,
+);
+
+test('unavailable deletion refuses a running brain even after its folder moves', async () => {
+  const { brainId, folder } = await folderBrain('wiki');
+  const app = await connect(await startAppHost());
+  const open = readStartBrainServerReply(
+    await app.request(START_BRAIN_SERVER_REQUEST, {
+      mode: 'start-or-reuse',
+      waiterId: 'open',
+      target: { kind: 'id', projectId: brainId },
+      serverOptions: SERVER_OPTIONS,
+    }),
+  );
+  if (open.kind !== 'ready') throw new Error(JSON.stringify(open));
+  if (process.platform !== 'win32') renameSync(folder, `${folder}-moved`);
+  expect(await app.request(CHECK_LOCAL_BRAIN_DELETION_REQUEST, { brainId })).toEqual({
+    kind: 'in-use',
+  });
+  expect(
+    await app.request(DELETE_UNAVAILABLE_LOCAL_BRAIN_REQUEST, {
+      brainId,
+      expectedCause: 'folder-missing',
+      requestId: 'live',
+    }),
+  ).toEqual({ kind: 'refused', reason: 'in-use' });
+  expect((await fetch(`${open.server.apiOrigin}/v1/brains/local/bootstrap`)).ok).toBe(true);
+}, 60_000);

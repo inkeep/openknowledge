@@ -1084,6 +1084,82 @@ describe('deleting a brain on this computer', () => {
     });
   }
 
+  test('Settings respects another main or note, while unavailable deletion accepts two failure pages and sends one receipt', async () => {
+    const brainId = deviceBrainId();
+    const brain = { host: 'device', brainId } as const;
+    const forgotten = vi.fn();
+    const focused = vi.fn();
+    const installed = installWithStandIns({
+      forgetBrain: forgotten,
+      focusWindow: focused,
+      noteBrain: () => brain,
+    });
+    installed.registry.open(1);
+    installed.registry.open(2);
+    for (const window of [1, 2]) show(installed, window, { kind: 'brain', brain, name: 'Atlas' });
+    const remove = { kind: 'delete-open', brainId, moveFolderToTrash: false };
+    expect(await dispatch(installed, 1, remove)).toMatchObject({
+      result: { kind: 'refused', refusal: { reason: 'in-use', otherWindow: true } },
+    });
+    await dispatch(installed, 1, { kind: 'focus-other-window', brainId });
+    expect(focused).toHaveBeenCalledWith(2);
+    installed.registry.close(2);
+    installed.registry.open(3, 'note');
+    expect(await dispatch(installed, 1, remove)).toMatchObject({
+      result: { kind: 'refused', refusal: { reason: 'in-use', otherWindow: false } },
+    });
+    expect(installed.host.deletes).toEqual([]);
+    const unavailable = { kind: 'delete-unavailable', brainId, expectedCause: 'damaged' };
+    await expect(dispatch(installed, 3, unavailable)).rejects.toThrow();
+    installed.registry.close(3);
+    installed.registry.open(2);
+    show(installed, 2, { kind: 'brain', brain, name: 'Atlas' });
+    installed.host.deleteUnavailableLocalBrain = async (_, requestId) => {
+      installed.host.emitDeleted({ kind: 'brain-deleted', brainId, requestId });
+      return { kind: 'deleted' };
+    };
+    expect(await dispatch(installed, 1, unavailable)).toEqual({
+      kind: 'delete-unavailable',
+      result: { kind: 'deleted' },
+    });
+    expect(forgotten.mock.calls).toEqual([[brain]]);
+    expect(
+      installed.registry.sent
+        .filter((event) => event.channel === 'ok:local-brains:deleted')
+        .map((event) => event.window),
+    ).toEqual([1, 2]);
+  });
+
+  test('a pending start in this window refuses both unavailable requests until opening finishes', async () => {
+    const brainId = deviceBrainId();
+    const installed = installWithStandIns();
+    installed.registry.open(1);
+    const opening = dispatch(installed, 1, { kind: 'open', waiterId: 'one', brainId });
+    const start = await installed.starts.nextStart();
+    const preview = { kind: 'check-deletion', brainId };
+    expect(await dispatch(installed, 1, preview)).toMatchObject({
+      result: { kind: 'in-use', otherWindow: false },
+    });
+    expect(
+      await dispatch(installed, 1, {
+        kind: 'delete-unavailable',
+        brainId,
+        expectedCause: 'damaged',
+      }),
+    ).toMatchObject({
+      result: { kind: 'refused', refusal: { reason: 'in-use', otherWindow: false } },
+    });
+    start.answer({
+      kind: 'failed',
+      failure: { kind: 'project-open-refused', message: 'Damaged', unopenableCause: 'damaged' },
+    });
+    expect(await opening).toMatchObject({
+      result: { failure: { kind: 'cannot-open', unopenableCause: 'damaged' } },
+    });
+    installed.host.checkLocalBrainDeletion = async () => ({ kind: 'absent' });
+    expect(await dispatch(installed, 1, preview)).toMatchObject({ result: { kind: 'absent' } });
+  });
+
   function recordsOf(brainId: DeviceBrainId, other: DeviceBrainId) {
     let state = emptyState();
     for (const brain of [brainId, other])
@@ -1113,9 +1189,9 @@ describe('deleting a brain on this computer', () => {
     }));
 
     expect(
-      await dispatch(installed, 1, { kind: 'delete', brainId, moveFolderToTrash: true }),
+      await dispatch(installed, 1, { kind: 'delete-open', brainId, moveFolderToTrash: true }),
     ).toEqual({
-      kind: 'delete',
+      kind: 'delete-open',
       result: { kind: 'deleted', folder: { path: '/notes', outcome: 'moved_to_trash' } },
     });
     expect(installed.host.deletes).toEqual([{ brainId, moveFolderToTrash: true }]);
@@ -1132,13 +1208,13 @@ describe('deleting a brain on this computer', () => {
       reason: 'not-stopped',
       cause: 'git-operation',
       message: 'A git operation is in progress in its folder.',
-    };
+    } as const;
     installed.host.answerDeletes(async () => ({ kind: 'refused', refusal }));
 
     expect(
-      await dispatch(installed, 1, { kind: 'delete', brainId, moveFolderToTrash: false }),
+      await dispatch(installed, 1, { kind: 'delete-open', brainId, moveFolderToTrash: false }),
     ).toEqual({
-      kind: 'delete',
+      kind: 'delete-open',
       result: { kind: 'refused', refusal },
     });
     expect(records.recent()).toHaveLength(2);
@@ -1151,38 +1227,125 @@ describe('deleting a brain on this computer', () => {
     installed.registry.open(1);
     show(installed, 1, { kind: 'brain', brain: { host: 'device', brainId }, name: 'Notes' });
 
-    installed.host.answerDeletes(async () => {
-      throw new Error('Control socket closed.');
+    const requests: string[] = [];
+    installed.host.answerDeletes(async (_, requestId) => {
+      requests.push(requestId);
+      return { kind: 'error', message: 'Control socket closed.' };
     });
     expect(
-      await dispatch(installed, 1, { kind: 'delete', brainId, moveFolderToTrash: true }),
+      await dispatch(installed, 1, { kind: 'delete-open', brainId, moveFolderToTrash: true }),
     ).toEqual({
-      kind: 'delete',
+      kind: 'delete-open',
       result: { kind: 'error', message: 'Control socket closed.' },
     });
-    installed.host.answerDeletes(async () => ({ kind: 'deleted', folder: 'gone' }));
+    installed.host.answerDeletes(async (_, requestId) => {
+      requests.push(requestId);
+      return { kind: 'error', message: 'The answer to the delete could not be read.' };
+    });
     expect(
-      await dispatch(installed, 1, { kind: 'delete', brainId, moveFolderToTrash: true }),
+      await dispatch(installed, 1, { kind: 'delete-open', brainId, moveFolderToTrash: true }),
     ).toEqual({
-      kind: 'delete',
+      kind: 'delete-open',
       result: { kind: 'error', message: expect.any(String) },
     });
     expect(records.recent()).toHaveLength(2);
+    expect(requests).toEqual([expect.any(String), expect.any(String)]);
+    expect(requests[0]).not.toBe(requests[1]);
+    installed.host.checkLocalBrainDeletion = async () => ({ kind: 'absent' });
+    await dispatch(installed, 1, { kind: 'check-deletion', brainId });
+    expect(
+      installed.registry.sent.filter((event) => event.channel === 'ok:local-brains:deleted'),
+    ).toEqual([
+      {
+        window: 1,
+        channel: 'ok:local-brains:deleted',
+        payload: { kind: 'brain-deleted', brainId, requestId: requests[1] },
+      },
+    ]);
   });
 
   test('refuses as busy, and asks the background process nothing, while the brain is moving to the Cloud', async () => {
     const brainId = deviceBrainId();
     const installed = installWithStandIns({ movingToCloud: (moving) => moving === brainId });
+    const unavailableDeletes: unknown[] = [];
+    installed.host.deleteUnavailableLocalBrain = async (request) => {
+      unavailableDeletes.push(request);
+      return { kind: 'refused', reason: 'unanswered' };
+    };
     installed.registry.open(1);
     show(installed, 1, { kind: 'brain', brain: { host: 'device', brainId }, name: 'Notes' });
 
     expect(
-      await dispatch(installed, 1, { kind: 'delete', brainId, moveFolderToTrash: false }),
+      await dispatch(installed, 1, { kind: 'delete-open', brainId, moveFolderToTrash: false }),
     ).toEqual({
-      kind: 'delete',
+      kind: 'delete-open',
       result: { kind: 'refused', refusal: { reason: 'busy', message: expect.any(String) } },
     });
+    expect(
+      await dispatch(installed, 1, {
+        kind: 'delete-unavailable',
+        brainId,
+        expectedCause: 'folder-missing',
+      }),
+    ).toEqual({
+      kind: 'delete-unavailable',
+      result: { kind: 'refused', refusal: { reason: 'busy' } },
+    });
     expect(installed.host.deletes).toEqual([]);
+    expect(unavailableDeletes).toEqual([]);
+  });
+
+  test('a lost reply keeps recent brains until a direct absence check, and a late receipt cannot forget twice', async () => {
+    const brainId = deviceBrainId();
+    const forgotten = vi.fn();
+    const installed = installWithStandIns({ forgetBrain: forgotten });
+    installed.registry.open(1);
+    let pending = '';
+    installed.host.deleteUnavailableLocalBrain = async (_, requestId) => {
+      pending = requestId;
+      return { kind: 'error', message: 'Disconnected' };
+    };
+    const review = { kind: 'check-deletion', brainId };
+    const result = await dispatch(installed, 1, {
+      kind: 'delete-unavailable',
+      brainId,
+      expectedCause: 'damaged',
+    });
+    expect(result).toMatchObject({ result: { kind: 'error' } });
+    expect(await dispatch(installed, 1, review)).toMatchObject({ result: { kind: 'unavailable' } });
+    expect(forgotten).not.toHaveBeenCalled();
+    installed.host.checkLocalBrainDeletion = async () => ({ kind: 'absent' });
+    expect(await dispatch(installed, 1, review)).toMatchObject({ result: { kind: 'absent' } });
+    expect(forgotten.mock.calls).toEqual([[{ host: 'device', brainId }]]);
+    installed.host.emitDeleted({ kind: 'brain-deleted', brainId, requestId: pending });
+    expect(forgotten).toHaveBeenCalledOnce();
+    installed.main.dispose();
+    installed.host.emitDeleted({ kind: 'brain-deleted', brainId: deviceBrainId() });
+    expect(forgotten).toHaveBeenCalledOnce();
+  });
+
+  test('a status read cannot confirm a later request or turn a resolved refusal into a receipt', async () => {
+    const brainId = deviceBrainId();
+    const forgotten = vi.fn();
+    const installed = installWithStandIns({ forgetBrain: forgotten });
+    installed.registry.open(1);
+    const pending = Promise.withResolvers<{ kind: 'absent' }>();
+    installed.host.checkLocalBrainDeletion = () => pending.promise;
+    const preview = () => dispatch(installed, 1, { kind: 'check-deletion', brainId });
+    const old = preview();
+    installed.host.deleteUnavailableLocalBrain = async () => ({
+      kind: 'error',
+      message: 'Connection lost',
+    });
+    await dispatch(installed, 1, { kind: 'delete-unavailable', brainId, expectedCause: 'damaged' });
+    pending.resolve({ kind: 'absent' });
+    await old;
+    expect(forgotten).not.toHaveBeenCalled();
+    installed.host.checkLocalBrainDeletion = async () => ({ kind: 'recovered' });
+    await preview();
+    installed.host.checkLocalBrainDeletion = async () => ({ kind: 'absent' });
+    await preview();
+    expect(forgotten).not.toHaveBeenCalled();
   });
 
   test('takes a delete only from a window that shows that brain', async () => {
@@ -1203,7 +1366,7 @@ describe('deleting a brain on this computer', () => {
 
     for (const window of [1, 2])
       await expect(
-        dispatch(installed, window, { kind: 'delete', brainId, moveFolderToTrash: false }),
+        dispatch(installed, window, { kind: 'delete-open', brainId, moveFolderToTrash: false }),
       ).rejects.toThrow();
     expect(installed.host.deletes).toEqual([]);
   });

@@ -119,12 +119,12 @@ describe('what a page asks of main about where things land', () => {
     { kind: 'take-target' },
     { kind: 'open-window', brain: CLOUD_BRAIN },
     { kind: 'open-window', brain: LOCAL_BRAIN, destination: { kind: 'doc', path: 'notes.md' } },
-    { kind: 'brain-deleted', brain: LOCAL_BRAIN },
   ])('admits $kind', (request) => {
     expect(LandingRequestSchema.safeParse(request).success).toBe(true);
   });
 
   test.each([
+    ['a deletion reported by the page', { kind: 'brain-deleted', brain: LOCAL_BRAIN }],
     ['a new window for a brain named by its folder', { kind: 'open-window', folder: '/Users/x' }],
     ['a target the page tries to hand itself', { kind: 'take-target', target: { kind: 'brain' } }],
   ])('refuses %s', (_case, request) => {

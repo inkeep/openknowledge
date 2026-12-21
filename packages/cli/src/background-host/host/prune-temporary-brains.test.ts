@@ -151,3 +151,25 @@ test('a brain whose temporary folder is gone is removed and reported once, while
   expect(notices(second)).toEqual([]);
   expect(notices(first)).toEqual([{ type: 'temporary-brains-removed', count: 1 }]);
 }, 60_000);
+
+test('a connected app receives a deletion when a temporary folder disappears after startup', async () => {
+  const value = await startAppHost();
+  const receipts: unknown[] = [];
+  await clients[0].subscribe(['brain-deleted'], (_, event) => receipts.push(event));
+  vi.stubEnv('HOME', hostHome.home);
+  vi.stubEnv('USERPROFILE', hostHome.home);
+  vi.stubEnv(OK_TEST_STATE_ROOT_ENV, stateRoot());
+  const scratch = await createLocalFolderBrain('scratch', {
+    stateRoot: stateRoot(),
+    folder: join(temporaryParent(), 'scratch'),
+  });
+  expect(discoverLocalBrains({ stateRoot: stateRoot() })).toMatchObject([
+    { projectId: scratch.projectId, kind: 'imported' },
+  ]);
+  rmSync(scratch.contentRoot, { recursive: true });
+  await listed(value);
+  await expect
+    .poll(() => receipts, SEEN_WITHIN)
+    .toEqual([{ kind: 'brain-deleted', brainId: scratch.projectId }]);
+  expect(await listed(value)).toEqual([]);
+}, 60_000);

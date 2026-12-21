@@ -27,7 +27,7 @@ interface Journal {
   readonly lock: string;
 }
 
-const CANCELLED_IMPORTS_BASE = 'cancelled-imports-v1';
+export const CANCELLED_IMPORTS_BASE = 'cancelled-imports-v1';
 const CANCELLED_IMPORTS_LOCK_BASE = 'cancelled-imports-lock-v1';
 
 export const CANCELLED_IMPORTS_KEPT = 50;

@@ -421,6 +421,25 @@ describe('inspectLocalStore', () => {
     });
   });
 
+  test('a damaged index outside the listing is checked only on a fresh integrity check', async () => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'ok-inspect-')));
+    dirs.push(dir);
+    const file = join(dir, 'project.sqlite');
+    const db = new Database(file);
+    db.exec(
+      "CREATE TABLE notes(title TEXT); INSERT INTO notes VALUES ('original'); CREATE INDEX by_title ON notes(title)",
+    );
+    const image = db.serialize();
+    db.close();
+    image.write('modified', image.lastIndexOf('original'));
+    writeFileSync(file, image);
+    expect(inspectLocalStore(file).ok).toBe(true);
+    expect(inspectLocalStore(file, { fresh: 'integrity' })).toMatchObject({
+      ok: false,
+      reason: 'corrupt',
+    });
+  });
+
   test('a store removed after an inspection is reported missing', async () => {
     const file = await closedStoreAnHourAfterItsFirstInspection();
     expect(inspectLocalStore(file)).toMatchObject({ ok: true });
@@ -438,12 +457,12 @@ describe('inspectLocalStore', () => {
     expect(() => readFileSync(file)).toThrow();
   });
 
-  test('a file that is not a database is unreadable', () => {
+  test('a file that is not a database is positively identified as corrupt', () => {
     const dir = realpathSync(mkdtempSync(join(tmpdir(), 'ok-inspect-')));
     dirs.push(dir);
     const file = join(dir, 'project.sqlite');
     writeFileSync(file, 'not sqlite at all, just some text padding it out');
-    expect(inspectLocalStore(file)).toMatchObject({ ok: false, reason: 'unreadable' });
+    expect(inspectLocalStore(file)).toMatchObject({ ok: false, reason: 'corrupt' });
   });
 
   test.skipIf(process.platform === 'win32')(

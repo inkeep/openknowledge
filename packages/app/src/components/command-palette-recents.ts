@@ -7,7 +7,7 @@ export interface OmnibarRecentEntry {
   lastOpenedAt: string;
 }
 
-const OMNIBAR_RECENTS_BASE = 'omnibar-recents-v1';
+export const OMNIBAR_RECENTS_BASE = 'omnibar-recents-v1';
 const OMNIBAR_RECENTS_LIMIT = 10;
 
 function isRecentEntry(value: unknown): value is OmnibarRecentEntry {

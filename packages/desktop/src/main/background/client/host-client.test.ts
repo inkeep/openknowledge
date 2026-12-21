@@ -17,9 +17,11 @@ import {
   type BackgroundHostPaths,
   type BrainServerReady,
   backgroundHostPaths,
+  CHECK_LOCAL_BRAIN_DELETION_REQUEST,
   ControlError,
   type ControlHandler,
-  DELETE_LOCAL_BRAIN_REQUEST,
+  DELETE_OPEN_LOCAL_BRAIN_REQUEST,
+  DELETE_UNAVAILABLE_LOCAL_BRAIN_REQUEST,
   ensurePrivateRunDir,
   GATEWAY_DISCOVERY_VERSION,
   HOLD_REQUEST,
@@ -857,22 +859,27 @@ describe('opening a brain through the background process', () => {
   test('only a pending delete that asked for the Trash admits one move of the folder its background process names', async () => {
     const brainId = '3f2504e0-4f89-41d3-9a0c-0305e82c3301';
     const moved: string[] = [];
+    const asks: unknown[] = [];
     const requests: Record<string, unknown>[] = [];
     await serveBackgroundProcess({
       'ask-without-delete': (_params, connection) =>
         connection.ask(TRASH_BRAIN_FOLDER_ASK, { requestId: 'none', folder: '/notes' }),
-      [DELETE_LOCAL_BRAIN_REQUEST]: async (params, connection) => {
+      [DELETE_OPEN_LOCAL_BRAIN_REQUEST]: async (params, connection) => {
         requests.push(params);
         const requestId = String(params.requestId);
         const asked = (overrides: Record<string, unknown> = {}) =>
           connection.ask(TRASH_BRAIN_FOLDER_ASK, { requestId, folder: '/notes', ...overrides });
-        if (params.moveFolderToTrash === false) return { leaveAsked: await asked() };
-        return {
+        if (params.moveFolderToTrash === false) {
+          asks.push({ leaveAsked: await asked() });
+          return { kind: 'deleted', folder: { path: '/notes', outcome: 'kept' } };
+        }
+        asks.push({
           otherRequest: await asked({ requestId: 'another-request' }),
           relative: await asked({ folder: 'notes' }),
           admitted: await asked(),
           again: await asked(),
-        };
+        });
+        return { kind: 'deleted', folder: { path: '/notes', outcome: 'moved_to_trash' } };
       },
     });
     const { host } = openingClient(() => undefined, {
@@ -892,24 +899,23 @@ describe('opening a brain through the background process', () => {
 
     expect(await host.ask('ask-without-delete', {})).toEqual({ answered: true, reply: null });
     expect(
-      await host.deleteLocalBrain({ brainId: brain(brainId), moveFolderToTrash: false }),
-    ).toEqual({
-      leaveAsked: null,
-    });
+      await host.deleteOpenLocalBrain(
+        { brainId: brain(brainId), moveFolderToTrash: false },
+        'keep',
+      ),
+    ).toEqual({ kind: 'deleted', folder: { path: '/notes', outcome: 'kept' } });
     expect(
-      await host.deleteLocalBrain({ brainId: brain(brainId), moveFolderToTrash: true }),
-    ).toEqual({
-      otherRequest: null,
-      relative: null,
-      admitted: { ok: true },
-      again: null,
-    });
+      await host.deleteOpenLocalBrain({ brainId: brain(brainId), moveFolderToTrash: true }, 'move'),
+    ).toEqual({ kind: 'deleted', folder: { path: '/notes', outcome: 'moved_to_trash' } });
+    expect(asks).toEqual([
+      { leaveAsked: null },
+      { otherRequest: null, relative: null, admitted: { ok: true }, again: null },
+    ]);
     expect(moved).toEqual(['/notes/resolved']);
     expect(requests).toEqual([
-      { brainId, moveFolderToTrash: false, requestId: expect.any(String) },
-      { brainId, moveFolderToTrash: true, requestId: expect.any(String) },
+      { brainId, moveFolderToTrash: false, requestId: 'keep' },
+      { brainId, moveFolderToTrash: true, requestId: 'move' },
     ]);
-    expect(requests[0]?.requestId).not.toBe(requests[1]?.requestId);
   });
 
   test('the host questions preserve brain identity for the picker and upload confirmation', async () => {
@@ -2240,4 +2246,93 @@ describe('the service an OSS app opens its first window with', () => {
     const host = startOssCloudHost(buildId, [], 'https://intended.test');
     expect(await host.attached).toEqual({ kind: 'conflict' });
   });
+});
+
+test.each(['device', 'full'])(
+  'the %s host reports deletions and declines unsupported requests without borrowing Trash authority',
+  async (mode) => {
+    const brainId = brain('3f2504e0-4f89-41d3-9a0c-0305e82c3301');
+    const buildId = 'b'.repeat(64);
+    const device = mode === 'device';
+    const version = '0.0.0-unknown';
+    const server = await serveBackgroundProcess(
+      {},
+      version,
+      'app',
+      device ? { slot: 'oss', service: { kind: 'device' }, instance: 'device', buildId } : {},
+    );
+    const { host } = openingClient(
+      () => undefined,
+      {},
+      device ? { version, expectation: { slot: 'oss', buildId } } : { version },
+    );
+    const seen: unknown[] = [];
+    const unsubscribe = host.onBrainDeleted((event) => seen.push(event));
+    expect(await host.attach()).toBe('running');
+    const receipt = { kind: 'brain-deleted', brainId, requestId: 'done' };
+    server.publish('brain-deleted', { kind: 'brain-deleted', brainId: '' });
+    server.publish('brain-deleted', receipt);
+    const refused = { kind: 'refused', reason: 'host-update-required' };
+    expect(await host.checkLocalBrainDeletion({ brainId })).toEqual(refused);
+    expect(await host.deleteOpenLocalBrain({ brainId, moveFolderToTrash: true }, 'open')).toEqual({
+      kind: 'refused',
+      refusal: { reason: 'host-update-required' },
+    });
+    expect(seen).toEqual([receipt]);
+    unsubscribe();
+    server.publish('brain-deleted', receipt);
+    expect(
+      await host.deleteUnavailableLocalBrain({ brainId, expectedCause: 'damaged' }, 'new'),
+    ).toEqual(refused);
+    expect(seen).toEqual([receipt]);
+  },
+);
+
+test('a delete that never reached a host is refused, but losing the connection after delivery leaves it unconfirmed', async () => {
+  const brainId = brain('notes');
+  const { host } = openingClient(() => undefined);
+  const open = { brainId, moveFolderToTrash: false };
+  const unavailable = { brainId, expectedCause: 'damaged' } as const;
+  expect(await host.deleteOpenLocalBrain(open, 'first')).toEqual({
+    kind: 'refused',
+    refusal: { reason: 'unanswered' },
+  });
+  expect(await host.deleteUnavailableLocalBrain(unavailable, 'second')).toEqual({
+    kind: 'refused',
+    reason: 'unanswered',
+  });
+  const received: unknown[] = [];
+  const server = await serveBackgroundProcess({
+    [DELETE_OPEN_LOCAL_BRAIN_REQUEST]: (params) => {
+      received.push(params);
+      return endBackgroundProcess(server);
+    },
+  });
+  expect(await host.attach()).toBe('running');
+  const lost = await host.deleteOpenLocalBrain(open, 'third');
+  expect(received).toEqual([{ ...open, requestId: 'third' }]);
+  expect(lost).toEqual({ kind: 'error', message: expect.stringMatching(/\S/) });
+});
+
+test('malformed deletion replies cannot claim success, a window state or an update refusal', async () => {
+  const brainId = brain('notes');
+  await serveBackgroundProcess({
+    [DELETE_OPEN_LOCAL_BRAIN_REQUEST]: () => ({ kind: 'deleted', folder: 'gone' }),
+    [CHECK_LOCAL_BRAIN_DELETION_REQUEST]: () => ({ kind: 'in-use', otherWindow: true }),
+    [DELETE_UNAVAILABLE_LOCAL_BRAIN_REQUEST]: ({ requestId }) =>
+      requestId === 'move'
+        ? { kind: 'deleted', folder: { path: '/notes', outcome: 'moved_to_trash' } }
+        : { kind: 'refused', reason: 'host-update-required' },
+  });
+  const { host } = openingClient(() => undefined);
+  expect(await host.attach()).toBe('running');
+  const error = { kind: 'error', message: expect.any(String) };
+  expect(await host.deleteOpenLocalBrain({ brainId, moveFolderToTrash: true }, 'open')).toEqual(
+    error,
+  );
+  expect(await host.checkLocalBrainDeletion({ brainId })).toEqual(error);
+  for (const id of ['move', 'update'])
+    expect(
+      await host.deleteUnavailableLocalBrain({ brainId, expectedCause: 'damaged' }, id),
+    ).toEqual(error);
 });

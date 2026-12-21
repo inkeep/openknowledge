@@ -8,7 +8,7 @@ import { BrainOpened } from '@/components/home/BrainOpened';
 import { Badge } from '@/components/ui/base-badge';
 import { isPlainActivation } from './brain-switch';
 import { newWindowMarkerOf } from './new-window-gesture';
-import { type BrainBadge, brainAvailabilityShape } from './this-mac-brain-availability';
+import { type BrainBadge, brainAvailabilityShape, focusOrder } from './this-mac-brain-availability';
 import { shownFolderPath } from './this-mac-folder-path';
 import type { ThisMacBrainCardInputs } from './this-mac-home-inputs';
 import { useThisMacBrainMenu } from './use-this-mac-brain-menu';
@@ -25,7 +25,7 @@ export function ThisMacBrainCard({
   now,
   openBrain,
   openBrainSettings,
-  deleteMissingBrain,
+  deleteUnavailableBrain,
   revealBrainFolder,
   openInNewWindow,
   homeDirectory,
@@ -37,7 +37,7 @@ export function ThisMacBrainCard({
 }) {
   const menuForBrain = useThisMacBrainMenu({
     openBrainSettings,
-    deleteMissingBrain,
+    deleteUnavailableBrain,
     revealBrainFolder,
     openInNewWindow,
     platform,
@@ -46,6 +46,7 @@ export function ThisMacBrainCard({
   const { badge } = brainAvailabilityShape(availability);
   return (
     <BrainCard
+      data-local-card={brainId}
       name={name}
       seed={brainId}
       title={
@@ -64,7 +65,33 @@ export function ThisMacBrainCard({
         </Link>
       }
       badge={badge === null ? null : <BrainAvailabilityBadge badge={badge} />}
-      menu={menuForBrain(brain)}
+      menu={menuForBrain(brain, () => {
+        const card = document.querySelector<HTMLElement>(
+          `[data-local-card="${CSS.escape(brainId)}"]`,
+        );
+        const trigger =
+          card?.querySelector<HTMLElement>('button[data-popup-open]') ?? card?.querySelector('a');
+        const ids = Array.from(
+          card?.parentElement?.querySelectorAll<HTMLElement>('[data-local-card]') ?? [],
+          (item) => item.dataset.localCard ?? '',
+        );
+        return (removed) => {
+          if (!removed && trigger?.isConnected) {
+            trigger.focus();
+            return;
+          }
+          for (const id of focusOrder(ids, brainId, removed)) {
+            const link = document.querySelector<HTMLElement>(
+              `[data-local-card="${CSS.escape(id)}"] a`,
+            );
+            if (link) {
+              link.focus();
+              return;
+            }
+          }
+          document.querySelector<HTMLElement>('[data-slot="arrival-heading"]')?.focus();
+        };
+      })}
     >
       {description === '' ? null : (
         <p dir="auto" className="line-clamp-2 text-muted-foreground text-xs wrap-anywhere">

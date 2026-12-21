@@ -3,9 +3,6 @@ import type {
   BrainCreateCheckAnswer,
   BrainCreateCheckRequest,
   BrainCreateRequest,
-  BrainDeleteAnswer,
-  BrainDeletedRequest,
-  BrainDeleteRequest,
   BrainFolderRevealAnswer,
   BrainFolderRevealRequest,
   BrainOpenAnswer,
@@ -14,6 +11,7 @@ import type {
   BrainTarget,
   CreateFromFolderAnswer,
   CreateFromFolderRequest,
+  DeleteOpenBrainAnswer,
   FolderOpenAnswer,
   FolderOpenRequest,
   ForgetRecentRequest,
@@ -43,8 +41,19 @@ import type {
   WindowTarget,
   WindowTargetDelivery,
 } from '@inkeep/openknowledge-core/desktop-bridge';
+import type {
+  BrainDeletedEvent,
+  BrainDeleteRequest,
+  CheckBrainDeletionRequest,
+  DeleteUnavailableBrainRequest,
+} from '@inkeep/openknowledge-core/local-brain-deletion';
 import { parseCloudServer } from '@inkeep/openknowledge-core/names';
-import type { SignOutPending, SignOutRequest } from '@inkeep/openknowledge-core/shell-bridge';
+import type {
+  CheckBrainDeletionAnswer,
+  DeleteUnavailableBrainAnswer,
+  SignOutPending,
+  SignOutRequest,
+} from '@inkeep/openknowledge-core/shell-bridge';
 import { onTestFinished } from 'vitest';
 import { switchBrainScope } from './brain-scope';
 
@@ -62,7 +71,12 @@ export interface DesktopBridgeStandInAnswers {
   readonly create?: Answer<BrainCreateRequest, BrainCreateAnswer>;
   readonly checkCreate?: Answer<BrainCreateCheckRequest, BrainCreateCheckAnswer>;
   readonly revealFolder?: Answer<BrainFolderRevealRequest, BrainFolderRevealAnswer>;
-  readonly deleteBrain?: Answer<BrainDeleteRequest, BrainDeleteAnswer>;
+  readonly checkBrainDeletion?: Answer<CheckBrainDeletionRequest, CheckBrainDeletionAnswer>;
+  readonly deleteUnavailableBrain?: Answer<
+    DeleteUnavailableBrainRequest,
+    DeleteUnavailableBrainAnswer
+  >;
+  readonly deleteOpenBrain?: Answer<BrainDeleteRequest, DeleteOpenBrainAnswer>;
   readonly signIn?: Answer<SignInRequest, SignInAnswer>;
   readonly signOut?: () => SignOutAnswer | Promise<SignOutAnswer>;
   readonly signOutPending?: () => SignOutPending | Promise<SignOutPending>;
@@ -96,12 +110,14 @@ interface RecordedRequests {
   create: BrainCreateRequest[];
   checkCreate: BrainCreateCheckRequest[];
   revealFolder: BrainFolderRevealRequest[];
-  deleteBrain: BrainDeleteRequest[];
+  deleteOpenBrain: BrainDeleteRequest[];
   reports: Omit<WindowReport, 'page'>[];
   pages: string[];
   startTargetTaken: number;
   openWindow: BrainTarget[];
-  brainDeleted: BrainDeletedRequest[];
+  checkBrainDeletion: CheckBrainDeletionRequest[];
+  deleteUnavailableBrain: DeleteUnavailableBrainRequest[];
+  focusOtherWindow: Pick<BrainDeleteRequest, 'brainId'>[];
   targetsNotFollowed: number;
   refusedDeliveries: number[];
   refusedAfterSettled: number[];
@@ -135,6 +151,7 @@ export interface DesktopBridgeStandIn {
     manualCheck(info: OkUpdateManualCheckInfo): void;
   };
   sendAboutChanged(): void;
+  sendDeleted(event: BrainDeletedEvent): void;
   sendOpenEvent(event: BrainOpenEvent): void;
   sendOnboardingToast(payload: OkOnboardingToastPayload): void;
   sendTarget(target: WindowTarget): number;
@@ -191,6 +208,7 @@ export function installDesktopBridgeStandIn(
   options: DesktopBridgeStandInOptions,
 ): DesktopBridgeStandIn {
   const answers = options.answers ?? {};
+  const deleted = listenersOf<BrainDeletedEvent>();
   const openEvents = listenersOf<BrainOpenEvent>();
   const onboardingToasts = listenersOf<OkOnboardingToastPayload>();
   const targets = listenersOf<WindowTargetDelivery>();
@@ -225,12 +243,14 @@ export function installDesktopBridgeStandIn(
     create: [],
     checkCreate: [],
     revealFolder: [],
-    deleteBrain: [],
+    deleteOpenBrain: [],
     reports: [],
     pages: [],
     startTargetTaken: 0,
     openWindow: [],
-    brainDeleted: [],
+    checkBrainDeletion: [],
+    deleteUnavailableBrain: [],
+    focusOtherWindow: [],
     targetsNotFollowed: 0,
     refusedDeliveries: [],
     refusedAfterSettled: [],
@@ -319,8 +339,26 @@ export function installDesktopBridgeStandIn(
         answers.revealFolder,
         requests.revealFolder,
       ),
-      deleteBrain: answerFrom('localBrains.deleteBrain', answers.deleteBrain, requests.deleteBrain),
+      deleteOpenBrain: answerFrom(
+        'localBrains.deleteOpenBrain',
+        answers.deleteOpenBrain,
+        requests.deleteOpenBrain,
+      ),
       onOpenEvent: openEvents.subscribe,
+      onBrainDeleted: deleted.subscribe,
+      focusOtherWindow: async (request) => {
+        requests.focusOtherWindow.push(request);
+      },
+      checkBrainDeletion: answerFrom(
+        'localBrains.checkBrainDeletion',
+        answers.checkBrainDeletion,
+        requests.checkBrainDeletion,
+      ),
+      deleteUnavailableBrain: answerFrom(
+        'localBrains.deleteUnavailableBrain',
+        answers.deleteUnavailableBrain,
+        requests.deleteUnavailableBrain,
+      ),
     },
     shellWindow: {
       report: async ({ page, ...report }) => {
@@ -346,9 +384,6 @@ export function installDesktopBridgeStandIn(
         if (requests.reports.some(({ settled }) => (settled ?? 0) >= delivery))
           requests.refusedAfterSettled.push(delivery);
         await refusalAnswered;
-      },
-      brainDeleted: async (request) => {
-        requests.brainDeleted.push(request);
       },
       recentBrains: async () => {
         requests.recentBrains += 1;
@@ -406,6 +441,7 @@ export function installDesktopBridgeStandIn(
     },
     sendAboutChanged: () => aboutChanges.send(),
     sendOpenEvent: openEvents.send,
+    sendDeleted: deleted.send,
     sendOnboardingToast: onboardingToasts.send,
     sendTarget: (target) => {
       deliveries += 1;

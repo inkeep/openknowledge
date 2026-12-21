@@ -7,7 +7,7 @@ import {
 } from '@/lib/browser-storage/indexed-db';
 import { brainStorageScope } from '@/lib/storage-scope';
 
-const DATABASE_BASE = 'comment-agent-launches-v1';
+export const DATABASE_BASE = 'comment-agent-launches-v1';
 const VERSION = 2;
 const LAUNCHES = 'launches';
 const KEEP_MS = 30 * 24 * 60 * 60 * 1000;

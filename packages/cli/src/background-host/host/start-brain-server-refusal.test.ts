@@ -130,6 +130,7 @@ test("a folder a newer build opened is refused with the server's own message on 
       failure: {
         kind: 'project-open-refused',
         message: new NewerBrainLocatorError(newerFormat).message,
+        unopenableCause: 'newer-version',
       },
     };
     for (let started = 0; started <= startsBeforePause; started++)

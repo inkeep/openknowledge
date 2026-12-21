@@ -419,9 +419,6 @@ export function installLanding<Id>(deps: LandingInstallDeps<Id>): Landing<Id> {
               : { kind: 'brain', brain: request.brain, destination: request.destination },
           );
         return { kind: 'open-window', result: null };
-      case 'brain-deleted':
-        if (visibleBrain(request.brain)) forgetBrain(request.brain);
-        return { kind: 'brain-deleted', result: null };
       case 'recent-brains':
         return {
           kind: 'recent-brains',

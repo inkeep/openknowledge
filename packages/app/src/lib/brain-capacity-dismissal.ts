@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react';
 import { localItem, type StoredItem } from '@/lib/browser-storage/web-storage';
 import { brainStorageScope, subscribePageBrain } from '@/lib/storage-scope';
 
-const DISMISSED_BASE = 'capacity-warning-dismissed-v1';
+export const DISMISSED_BASE = 'capacity-warning-dismissed-v1';
 const DISMISSED = '1';
 
 const listeners = new Set<() => void>();

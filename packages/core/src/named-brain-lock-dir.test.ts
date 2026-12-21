@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import {
   brainStateRoot,
+  brainStateRootOfLiteralPath,
   folderOfBrainState,
   isFolderStateRoot,
   recordBrainStateFolder,
@@ -68,6 +69,24 @@ test.each(['.openknowledge', '.openknowledge-dev', '.openknowledge-beta', '.open
 test('a single-file session keeps its temporary state beside the session', () => {
   const session = join(tmpdir(), 'ok-ephemeral-test');
   expect(brainStateRoot(session)).toBe(session);
+});
+
+test.each([
+  { form: 'as named', parent: tmpdir() },
+  { form: 'resolved', parent: fs.realpathSync(tmpdir()) },
+])(
+  'a recorded single-file session in the temporary folder $form keeps its temporary state beside the session',
+  ({ parent }) => {
+    const session = join(parent, 'ok-ephemeral-test');
+    expect(brainStateRootOfLiteralPath(session, home)).toBe(session);
+  },
+);
+
+test('the state of a recorded folder path never follows a link in its parent', () => {
+  const link = join(home, 'temporary');
+  fs.symlinkSync(fs.realpathSync(tmpdir()), link, 'junction');
+  const recorded = join(link, 'ok-ephemeral-notes');
+  expect(brainStateRootOfLiteralPath(recorded, home)).not.toBe(recorded);
 });
 
 test('state below a linked product home never gets hashed a second time', () => {

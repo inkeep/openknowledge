@@ -4,9 +4,9 @@ import { registerBrainScopeReset } from '@/lib/brain-scope';
 import { localItem, type StoredItem } from '@/lib/browser-storage/web-storage';
 import { brainStorageScope, subscribePageBrain } from '@/lib/storage-scope';
 
-const REBUILT_DISMISSED_BASE = 'rebuilt-brain-notice-dismissed-v1';
-const SET_ASIDE_DISMISSED_BASE = 'set-aside-brain-notice-dismissed-v1';
-const EARLIER_DISMISSED_BASE = 'earlier-brains-notice-dismissed-v1';
+export const REBUILT_DISMISSED_BASE = 'rebuilt-brain-notice-dismissed-v1';
+export const SET_ASIDE_DISMISSED_BASE = 'set-aside-brain-notice-dismissed-v1';
+export const EARLIER_DISMISSED_BASE = 'earlier-brains-notice-dismissed-v1';
 const PATH_SEPARATOR = '\n';
 
 interface FolderNotice {

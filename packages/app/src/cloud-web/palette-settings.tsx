@@ -17,6 +17,7 @@ import {
   useBackgroundHostStatusRead,
   useStartAtLoginComputer,
 } from '@/lib/background-host-status';
+import { useShownBrain } from '@/lib/brain-scope';
 import {
   brainSettingsAccess,
   type KnownBrainSettingsAccess,
@@ -76,6 +77,7 @@ interface PaletteBackground {
 }
 
 interface PaletteGate {
+  readonly localBrainCanDelete: boolean;
   readonly cloudBrain: boolean;
   readonly brain: KnownBrainSettingsAccess | null;
   readonly workspaceId: string | null;
@@ -103,7 +105,8 @@ const transfers: Offered = (gate) =>
   gate.brain !== null &&
   gate.workspaceId !== null &&
   offersBrainTransferTo(gate.brain, gate.workspaces, gate.workspaceId);
-const deletesBrain: Offered = (gate) => gate.brain !== null && offersBrainDeletion(gate.brain);
+const deletesBrain: Offered = (gate) =>
+  (gate.brain !== null && offersBrainDeletion(gate.brain)) || gate.localBrainCanDelete;
 const invites: Offered = (gate) =>
   teamBrain(gate) && gate.brain !== null && offersBrainInvitations(gate.brain);
 const listsSharedFiles: Offered = (gate) =>
@@ -223,6 +226,7 @@ interface PalettePage {
 
 const NO_GATE: PaletteGate = {
   cloudBrain: false,
+  localBrainCanDelete: false,
   brain: null,
   workspaceId: null,
   workspaces: undefined,
@@ -413,6 +417,7 @@ function CloudBrainPaletteSettings({
       ]}
       gate={{
         cloudBrain: true,
+        localBrainCanDelete: false,
         brain: brainAccess.status === 'known' ? brainAccess : null,
         workspaceId: brain.workspace?.workspaceId ?? null,
         workspaces: workspaces.data?.items,
@@ -432,14 +437,22 @@ function LocalBrainPaletteSettings({
   const pages = usePalettePages();
   const background = usePaletteBackground();
   const accountPages = useAccountPalettePages(null);
+  const shown = useShownBrain();
+  const brainReady = shown?.kind === 'local' && props.brainPages !== false;
   const brainPages = useLocalBrainSearchSections().map((section) =>
     pages.inBrain(section, () => openBrainSettingsSection(router, section.id)),
   );
   return (
     <PaletteSettingsItems
       {...props}
-      pages={[...brainPages, ...accountPages]}
-      gate={{ ...NO_GATE, account, background, platform: window.okDesktop?.platform }}
+      pages={[...(brainReady ? brainPages : []), ...accountPages]}
+      gate={{
+        ...NO_GATE,
+        localBrainCanDelete: brainReady && window.okDesktop?.localBrains !== undefined,
+        account,
+        background,
+        platform: window.okDesktop?.platform,
+      }}
     />
   );
 }

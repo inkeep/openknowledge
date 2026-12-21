@@ -116,7 +116,7 @@ async function sourceWindow(
     answers: {
       open,
       recentBrains: () => [],
-      deleteBrain: async () => ({
+      deleteOpenBrain: async () => ({
         kind: 'refused',
         refusal: { reason: 'busy', message: 'A move of this brain to the Cloud is under way.' },
       }),
@@ -348,7 +348,7 @@ test('the cloud brain opens even when Settings still shows a refused delete', as
   source.finishMove();
   sendCloudTarget(shell);
   await expectCloudArrival(shell);
-  expect(shell.bridge.requests.deleteBrain).toHaveLength(1);
+  expect(shell.bridge.requests.deleteOpenBrain).toHaveLength(1);
 });
 
 test.each(['before', 'after'] as const)(

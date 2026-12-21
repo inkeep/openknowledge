@@ -7,8 +7,7 @@ import {
   CLI_NAME,
   DEFAULT_SERVER_HOST,
   displayNameFromClientName,
-  findStartErrorMarker,
-  START_ERROR_MARKER,
+  isStartRecordLine,
   sliceLastSpawnAttempt,
 } from '@inkeep/openknowledge-core';
 import {
@@ -68,7 +67,7 @@ function readFolderStartDiagnostic(path: string): string {
   if (!existsSync(path)) return '';
   const diagnostic = sliceLastSpawnAttempt(readFileSync(path, 'utf8'))
     .split('\n')
-    .filter((line) => !line.startsWith(START_ERROR_MARKER) || findStartErrorMarker(line) === null)
+    .filter((line) => !isStartRecordLine(line))
     .join('\n')
     .trim();
   return diagnostic.length > SPAWN_STDERR_TAIL_UNITS

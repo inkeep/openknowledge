@@ -2,6 +2,7 @@ import Database from 'better-sqlite3';
 import { afterEach, describe, expect, test } from 'vitest';
 import {
   isClosedHandleError,
+  isCorruptDatabase,
   isForeignKeyViolation,
   isUniqueViolationOn,
   uniqueViolationIndex,
@@ -117,4 +118,17 @@ describe('isForeignKeyViolation against a real driver error', () => {
 
     expect(isForeignKeyViolation(err)).toBe(false);
   });
+});
+
+test.each([
+  ['SQLITE_CORRUPT', true],
+  ['SQLITE_CORRUPT_INDEX', true],
+  ['SQLITE_NOTADB', true],
+  ['SQLITE_BUSY', false],
+  ['SQLITE_IOERR', false],
+  ['SQLITE_CANTOPEN', false],
+  ['EPERM', false],
+] as const)('classifies %s from a wrapped SQLite error by code', (code, damaged) => {
+  const cause = Object.assign(new Error('Database read failed'), { code });
+  expect(isCorruptDatabase(new Error('Open failed', { cause }))).toBe(damaged);
 });

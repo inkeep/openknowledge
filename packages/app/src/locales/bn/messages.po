@@ -3352,6 +3352,9 @@ msgstr "তবুও দেখা যেতে পারে"
 msgid "Can view"
 msgstr "দেখতে পারেন"
 
+msgid "Can't delete this brain"
+msgstr "এই ব্রেইন মুছে ফেলা যাচ্ছে না"
+
 msgid "Can’t end with a dot or space."
 msgstr "নামের শেষে ডট বা স্পেস রাখা যাবে না।"
 
@@ -3579,6 +3582,9 @@ msgstr "এই ব্রেইন যে ব্রাঞ্চ থেকে স�
 
 msgid "Check spelling while typing"
 msgstr "টাইপ করার সময় বানান দেখুন"
+
+msgid "Check status"
+msgstr "অবস্থা দেখুন"
 
 msgid "Check that the original folder is accessible at its original location. To open it as a local brain, restart OpenKnowledge, then choose File → Open folder. If you can choose a workspace, select {computer}."
 msgstr "মূল ফোল্ডারটি আগের অবস্থানে অ্যাক্সেস করা যাচ্ছে কি না দেখুন। এটি লোকাল ব্রেইন হিসেবে খুলতে OpenKnowledge আবার শুরু করুন, তারপর «ফাইল → ফোল্ডার খুলুন» বেছে নিন। ওয়ার্কস্পেস বেছে নেওয়ার সুযোগ থাকলে «{computer}» নির্বাচন করুন।"
@@ -3915,6 +3921,12 @@ msgstr "ট্যাব বন্ধ করুন"
 
 msgid "Close terminal"
 msgstr "টার্মিনাল বন্ধ করুন"
+
+msgid "Close the note window before deleting this brain."
+msgstr "এই ব্রেইন মুছে ফেলার আগে নোটের উইন্ডো বন্ধ করুন।"
+
+msgid "Close the other window before deleting this brain."
+msgstr "এই ব্রেইন মুছে ফেলার আগে অন্য উইন্ডোটি বন্ধ করুন।"
 
 msgid "Close this chat's tab to delete it"
 msgstr "এটি মুছতে এই চ্যাটের ট্যাব বন্ধ করুন"
@@ -4599,6 +4611,9 @@ msgstr "এখন এই ব্রেইনটি যাচাই করা য�
 msgid "Couldn't check this brain; try again in a moment"
 msgstr "এই ব্রেইনটি যাচাই করা যায়নি; একটু পরে আবার চেষ্টা করুন"
 
+msgid "Couldn't check this brain. Try again."
+msgstr "এই ব্রেইনের অবস্থা যাচাই করা যায়নি। আবার চেষ্টা করুন।"
+
 msgid "Couldn't check this link."
 msgstr "এই লিঙ্কটি যাচাই করা যায়নি।"
 
@@ -4956,6 +4971,9 @@ msgstr "ট্র্যাশে পাঠানো যায়নি"
 
 msgid "Couldn't open {0}"
 msgstr "{0} খোলা যায়নি"
+
+msgid "Couldn't open {brainName}"
+msgstr "{brainName} খোলা যায়নি"
 
 msgid "Couldn't open {file}. Try again."
 msgstr "{file} খোলা যায়নি। আবার চেষ্টা করুন।"
@@ -5708,6 +5726,9 @@ msgstr "সংযুক্তি মোছা"
 
 msgid "Deleting documents"
 msgstr "নথি মোছা"
+
+msgid "Deleting permanently removes its local history, comments, trash, and any changes not yet written to its files. Existing backups are kept. Any files already in this folder stay on this computer."
+msgstr "মুছে ফেললে এই ব্রেইনের স্থানীয় ইতিহাস, মন্তব্য, ট্র্যাশের সবকিছু এবং ফাইলে এখনও লেখা হয়নি এমন সব পরিবর্তন স্থায়ীভাবে মুছে যাবে। বিদ্যমান ব্যাকআপগুলো রাখা হবে। এই ফোল্ডারে আগে থেকেই থাকা ফাইলগুলো এই কম্পিউটারেই থাকবে।"
 
 msgid "Deleting this brain also moves this folder to the {trash}."
 msgstr "এই ব্রেইনটি মুছে ফেললে এই ফোল্ডারটিও {trash}-এ সরানো হবে।"
@@ -7408,6 +7429,9 @@ msgstr "লাইনে যান"
 msgid "Go to the passage in {docLabel}"
 msgstr "{docLabel}-এর অংশে যান"
 
+msgid "Go to window"
+msgstr "উইন্ডোতে যান"
+
 msgid "Good"
 msgstr "ভালো"
 
@@ -8485,6 +8509,9 @@ msgstr "শেষ কার্যকলাপ: {lastActivity}"
 
 msgid "Last confirmed staged choice: {stagedLabel}."
 msgstr "সর্বশেষ নিশ্চিত করা প্রস্তুত পছন্দ: {stagedLabel}।"
+
+msgid "Last known folder"
+msgstr "সর্বশেষ জানা ফোল্ডার"
 
 msgid "Last modified"
 msgstr "সর্বশেষ পরিবর্তন"
@@ -10710,6 +10737,9 @@ msgstr "সাম্প্রতিক ব্রেইন খুলুন"
 msgid "Open settings"
 msgstr "সেটিং খুলুন"
 
+msgid "Open Settings → General to delete this brain."
+msgstr "এই ব্রেইন মুছতে সেটিং → সাধারণ খুলুন।"
+
 msgid "Open Settings."
 msgstr "সেটিংস খুলুন।"
 
@@ -12592,6 +12622,9 @@ msgstr "ফোল্ডার সিঙ্ক আবার শুরু কর�
 
 msgid "Restart OpenKnowledge to finish updating folder sync. Until then, files that fail to sync won't recover on their own."
 msgstr "ফোল্ডার সিঙ্কের আপডেট শেষ করতে OpenKnowledge আবার শুরু করুন। ততক্ষণ পর্যন্ত, যে ফাইলগুলি সিঙ্ক হতে ব্যর্থ হয় সেগুলি নিজে থেকে ঠিক হবে না।"
+
+msgid "Restart OpenKnowledge to finish updating, then try again."
+msgstr "আপডেট শেষ করতে OpenKnowledge আবার চালু করুন, তারপর আবার চেষ্টা করুন।"
 
 msgid "Restart server"
 msgstr "সার্ভার পুনরায় চালু করুন"
@@ -15675,6 +15708,9 @@ msgstr "এই ব্রেইনের অ্যাক্সেসের এক
 msgid "This brain changed or moved. Review it in its current workspace before deleting it."
 msgstr "এই ব্রেইনটি পরিবর্তন করা হয়েছে বা অন্যত্র সরানো হয়েছে। মুছে ফেলার আগে এর বর্তমান ওয়ার্কস্পেসে এটি দেখে নিন।"
 
+msgid "This brain changed. Check its status before deleting it."
+msgstr "এই ব্রেইনে পরিবর্তন হয়েছে। মুছে ফেলার আগে এর অবস্থা যাচাই করুন।"
+
 msgid "This brain could not be created. Create it again."
 msgstr "এই ব্রেইন তৈরি করা যায়নি। আবার তৈরি করুন।"
 
@@ -15683,6 +15719,9 @@ msgstr "এই ব্রেইনে খোঁজা যায়নি। প�
 
 msgid "This brain couldn't be found; it may have been deleted, or this account can't see it"
 msgstr "এই ব্রেইনটি খুঁজে পাওয়া যায়নি; এটি মুছে ফেলা হয়ে থাকতে পারে, অথবা এই অ্যাকাউন্ট এটি দেখতে পারে না"
+
+msgid "This brain couldn't be opened."
+msgstr "এই ব্রেইন খোলা যায়নি।"
 
 msgid "This brain couldn't finish opening, so commenting is off."
 msgstr "এই ব্রেইনটি পুরোপুরি খোলা যায়নি, তাই মন্তব্য করা বন্ধ আছে।"
@@ -15719,6 +15758,9 @@ msgstr "এই ব্রেইনটি ইতিমধ্যে {workspaceName}
 
 msgid "This brain is already moving to the cloud."
 msgstr "এই ব্রেইনটি ইতিমধ্যে ক্লাউডে সরানো হচ্ছে।"
+
+msgid "This brain is available again"
+msgstr "এই ব্রেইন আবার ব্যবহার করা যাচ্ছে"
 
 msgid "This brain is busy with another setup. Wait for it to finish, then try again."
 msgstr "এই ব্রেইনটি অন্য একটি সেটআপে ব্যস্ত। সেটি শেষ হওয়া পর্যন্ত অপেক্ষা করে আবার চেষ্টা করুন।"
@@ -15819,6 +15861,9 @@ msgstr "এই ব্রেইন <0/> ব্রাঞ্চের সঙ্গ�
 msgid "This brain was linked to this folder before."
 msgstr "এই ব্রেইনটি আগে এই ফোল্ডারের সঙ্গে লিংক করা ছিল।"
 
+msgid "This brain was saved by a newer version of OpenKnowledge. Updating OpenKnowledge may open it."
+msgstr "এই ব্রেইন OpenKnowledge-এর আরও নতুন সংস্করণে সেভ করা হয়েছিল। OpenKnowledge আপডেট করলে হয়তো এটি খুলতে পারবেন।"
+
 msgid "This brain wasn't deleted because of an access problem on our side. Contact support so we can fix it."
 msgstr "আমাদের দিকের একটি অ্যাক্সেস সমস্যার কারণে এই ব্রেইনটি মুছে ফেলা হয়নি। সাপোর্টের সঙ্গে যোগাযোগ করুন, যাতে আমরা এটি ঠিক করতে পারি।"
 
@@ -15854,6 +15899,9 @@ msgstr "এই ব্রেইনের ফোল্ডারে এমন ফ�
 
 msgid "This brain's folder is too large or unreadable to check fully for files that can run commands on this computer when {0} starts. Files like that may come from someone else, such as a teammate or a repository you downloaded."
 msgstr "এই ব্রেইনের ফোল্ডারটি এত বড় বা অপাঠযোগ্য যে {0} শুরু হলে এই কম্পিউটারে কমান্ড চালাতে পারে এমন ফাইল আছে কিনা তা পুরোপুরি পরীক্ষা করা যায় না। এমন ফাইল অন্য কারও কাছ থেকে আসতে পারে, যেমন কোনো সহকর্মী বা আপনার ডাউনলোড করা কোনো রিপোজিটরি।"
+
+msgid "This brain's local database is damaged."
+msgstr "এই ব্রেইনের স্থানীয় ডেটাবেস ক্ষতিগ্রস্ত হয়েছে।"
 
 msgid "This brain's running server doesn't support live editing. Restart OpenKnowledge to fix."
 msgstr "এই ব্রেইনের চলমান সার্ভার সরাসরি সম্পাদনা সমর্থন করে না। ঠিক করতে OpenKnowledge পুনরায় চালু করুন।"
@@ -17922,6 +17970,9 @@ msgstr "এই আমন্ত্রণ লোড করা যায়নি"
 
 msgid "We could not send a code right now. Try again in a moment."
 msgstr "এই মুহূর্তে কোড পাঠানো যায়নি। একটু পরে আবার চেষ্টা করুন।"
+
+msgid "We couldn't confirm whether this brain was deleted. Check its status before trying again."
+msgstr "এই ব্রেইন মুছে ফেলা হয়েছে কি না তা নিশ্চিত করা যায়নি। আবার চেষ্টা করার আগে এর অবস্থা যাচাই করুন।"
 
 msgid "We couldn't confirm whether this brain was deleted. Refresh the page or reopen the app to check before trying again."
 msgstr "এই ব্রেইনটি মুছে ফেলা হয়েছে কি না, আমরা নিশ্চিত করতে পারিনি। আবার চেষ্টা করার আগে যাচাই করতে পৃষ্ঠাটি রিফ্রেশ করুন বা অ্যাপটি আবার খুলুন।"

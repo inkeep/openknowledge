@@ -11,6 +11,7 @@ import type {
   OkUpdateDownloadedInfo,
   OkUpdateDownloadProgressInfo,
 } from '@inkeep/openknowledge-core/desktop-bridge';
+import type { BrainDeletedEvent } from '@inkeep/openknowledge-core/local-brain-deletion';
 import type {
   BrainOpenEvent,
   LocalEndpointRead,
@@ -68,6 +69,7 @@ export interface EventChannels {
   'ok:screen-lock': { payload: boolean };
   'ok:bug-report:crash-detected': { payload: OkBugReportCrashDetectedEvent };
 
+  'ok:local-brains:deleted': { payload: BrainDeletedEvent };
   'ok:local-brains:open-event': { payload: BrainOpenEvent };
   'ok:shell-window:local-endpoint': { payload: LocalEndpointRead };
   'ok:shell-window:native-fullscreen': { payload: boolean };

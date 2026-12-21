@@ -3,12 +3,22 @@ import type {
   OkWindowsTerminalShellsResult,
 } from '@inkeep/openknowledge-core/desktop-bridge';
 import { parseDeviceBrainId } from '@inkeep/openknowledge-core/names';
+import { QueryClientProvider } from '@tanstack/react-query';
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  RouterProvider,
+} from '@tanstack/react-router';
 import { cleanup, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { page } from 'vitest/browser';
+import { Command, CommandList } from '@/components/ui/command';
 import { queryClient } from '@/lib/data/query-client';
 import { SIGNED_IN_SESSION_KEY } from '@/lib/data/query-roots';
 import { installSettingsApi } from '@/lib/data/settings-api.test-helper';
+import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { brainDocumentSocket } from './desktop-window/brain-document-socket.test-helper';
 import {
   BRAIN_SERVER,
@@ -20,7 +30,7 @@ import {
   openDesktopWindow,
 } from './desktop-window/desktop-window.test-helper';
 import { terminalPaneAnswers } from './desktop-window/terminal-pane-answers.test-helper';
-import { OFFERED_WHATEVER_THE_PAGE_STATE } from './palette-settings';
+import { OFFERED_WHATEVER_THE_PAGE_STATE, PaletteSettings } from './palette-settings';
 import {
   EVERY_VOWEL,
   misplacedHits,
@@ -215,5 +225,91 @@ test.each(HOSTS)(
     });
 
     expect(differences, differences.join('\n')).toEqual([]);
+  },
+);
+
+test('Delete brain in a ready local brain goes to General', async () => {
+  const desktop = await openLocalBrain({ status: 'running' });
+  await page.getByRole('banner').getByRole('button', { name: SEARCH_NAME }).click();
+  const palette = page.getByRole('dialog', { name: 'Workspace Command Palette' });
+  await palette.getByRole('combobox').fill('delete brain');
+  const option = palette.getByRole('option', { name: /Delete brain.*Brain › General/ });
+  await expect.element(option).toBeVisible();
+  await option.click();
+  await expect
+    .poll(() => desktop.router.state.location.search)
+    .toMatchObject({ settings: 'general' });
+  await expect.element(palette).not.toBeInTheDocument();
+});
+
+test.each(['unopened', 'no bridge', 'another search scope', 'ready'])(
+  'local settings offered in the palette with %s',
+  async (state) => {
+    const desktop =
+      state === 'unopened'
+        ? await openDesktopWindow({
+            windowKind: 'main',
+            startTarget: { kind: 'brain', brain: LOCAL_BRAIN },
+            answers: {
+              open: () => ({
+                kind: 'failed',
+                failure: {
+                  kind: 'cannot-open',
+                  message: 'Unavailable',
+                  unopenableCause: 'damaged',
+                },
+              }),
+            },
+            prepare: (endpoint) => signedOutThisComputer(endpoint),
+          })
+        : await openLocalBrain({ status: 'running' });
+    await desktop.shownAt(`/this-device/${BRAIN_ID}/`);
+    if (state === 'unopened')
+      await expect.element(page.getByRole('button', { name: 'Delete brain' })).toBeVisible();
+    else
+      await expect
+        .element(page.getByRole('banner').getByRole('button', { name: SEARCH_NAME }))
+        .toBeEnabled();
+    if (state === 'no bridge') {
+      const bridge = window.okDesktop;
+      if (!bridge) throw new Error('Expected desktop');
+      const previous = bridge.localBrains;
+      onTestFinished(() => {
+        Object.assign(bridge, { localBrains: previous });
+      });
+      Reflect.deleteProperty(bridge, 'localBrains');
+    }
+    const root = createRootRoute();
+    const local = createRoute({
+      getParentRoute: () => root,
+      path: '/this-device/$brainId',
+      component: () => (
+        <Command shouldFilter={false}>
+          <CommandList>
+            <PaletteSettings
+              query="e"
+              brainPages={state !== 'another search scope'}
+              onCount={() => {}}
+              onChosen={() => {}}
+            />
+          </CommandList>
+        </Command>
+      ),
+    });
+    const router = createRouter({
+      routeTree: root.addChildren([local]),
+      history: createMemoryHistory({ initialEntries: [`/this-device/${BRAIN_ID}`] }),
+    });
+    const rendered = renderWithI18n(
+      <QueryClientProvider client={queryClient}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+    );
+    await rendered.findByRole('option', { name: /Check spelling while typing.*Spelling/ });
+    const options = rendered.getAllByRole('option').map((option) => option.textContent);
+    expect(options.some((text) => text?.includes('Brain › General'))).toBe(
+      state === 'ready' || state === 'no bridge',
+    );
+    expect(options.some((text) => text?.includes('Delete brain'))).toBe(state === 'ready');
   },
 );

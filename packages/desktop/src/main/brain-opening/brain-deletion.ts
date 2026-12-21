@@ -1,14 +1,13 @@
+import { randomUUID } from 'node:crypto';
+import type { BrainDeleteRequest } from '@inkeep/openknowledge-core/local-brain-deletion';
 import {
   type BrainRef,
   brainKey,
   type DeviceBrainId,
   identityOf,
 } from '@inkeep/openknowledge-core/names';
-import {
-  type BrainDeleteAnswer,
-  type BrainDeleteRequest,
-  BrainDeletionSchema,
-} from '@inkeep/openknowledge-core/shell-bridge';
+import type { DeleteOpenBrainAnswer } from '@inkeep/openknowledge-core/shell-bridge';
+import type { BackgroundHostClient } from '../background/client/host-client.ts';
 import type { DesktopLogger } from '../desktop-logger.ts';
 import type { ShellWindowId } from '../window-states/window-states.ts';
 import type { DeviceBrainIdentity } from './brain-opener.ts';
@@ -16,15 +15,21 @@ import type { DeviceBrainIdentity } from './brain-opener.ts';
 export interface BrainDeletionDeps {
   readonly shownBrain: (window: ShellWindowId) => BrainRef | null;
   readonly movingToCloud: (brainId: DeviceBrainId) => boolean;
-  readonly send: (request: BrainDeleteRequest) => Promise<unknown>;
-  readonly forgetBrain: (brain: DeviceBrainIdentity) => void;
-  readonly logger: Pick<DesktopLogger, 'info' | 'warn'>;
+  readonly otherWindow: (
+    window: ShellWindowId,
+    brain: DeviceBrainIdentity,
+  ) => ShellWindowId | undefined;
+  readonly hasNote: (brain: DeviceBrainIdentity) => boolean;
+  readonly send: BackgroundHostClient['deleteOpenLocalBrain'];
+  readonly deleted: (brainId: DeviceBrainId, requestId: string) => void;
+  readonly unknown: (brainId: DeviceBrainId, requestId: string) => void;
+  readonly logger: Pick<DesktopLogger, 'info'>;
 }
 
 export type BrainDeletion = (
   window: ShellWindowId,
   request: BrainDeleteRequest,
-) => Promise<BrainDeleteAnswer>;
+) => Promise<DeleteOpenBrainAnswer>;
 
 class NotThisWindowsBrainError extends Error {
   constructor() {
@@ -44,27 +49,23 @@ export function createBrainDeletion(deps: BrainDeletionDeps): BrainDeletion {
         kind: 'refused',
         refusal: { reason: 'busy', message: 'A move of this brain to the Cloud is under way.' },
       };
-    let reply: unknown;
-    try {
-      reply = await deps.send(request);
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      deps.logger.warn(
-        { event: 'brain-deletion.unanswered', brainId: request.brainId, err: error },
-        'a delete of a brain on this computer got no answer',
-      );
-      return { kind: 'error', message };
+    const otherWindow = deps.otherWindow(window, brain) !== undefined;
+    if (otherWindow || deps.hasNote(brain))
+      return {
+        kind: 'refused',
+        refusal: {
+          reason: 'in-use',
+          otherWindow,
+          message: 'Close the other windows showing this brain before deleting it.',
+        },
+      };
+    const requestId = randomUUID();
+    const deletion = await deps.send(request, requestId);
+    if (deletion.kind === 'error') {
+      deps.unknown(brain.brainId, requestId);
+      return deletion;
     }
-    const answered = BrainDeletionSchema.safeParse(reply);
-    if (!answered.success) {
-      deps.logger.warn(
-        { event: 'brain-deletion.unreadable', brainId: request.brainId },
-        'a delete of a brain on this computer got an answer this app cannot read',
-      );
-      return { kind: 'error', message: 'The answer to the delete could not be read.' };
-    }
-    const deletion = answered.data;
-    if (deletion.kind === 'deleted') deps.forgetBrain(brain);
+    if (deletion.kind === 'deleted') deps.deleted(brain.brainId, requestId);
     deps.logger.info(
       {
         event: 'brain-deletion.answered',

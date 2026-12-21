@@ -9,6 +9,7 @@ export interface OpenedServer {
 }
 
 export interface OpenedServers {
+  forget(brain: DeviceBrainId): void;
   ready(brain: DeviceBrainId, ready: BrainServerReady): void;
   of(brain: DeviceBrainId): OpenedServer | undefined;
   onReady(listener: (brain: DeviceBrainId) => void): () => void;
@@ -25,6 +26,9 @@ export function createOpenedServers(): OpenedServers {
         lockDir: ready.lockDir,
       });
       for (const listener of listeners) listener(brain);
+    },
+    forget: (brain) => {
+      servers.delete(brain);
     },
     of: (brain) => servers.get(brain),
     onReady(listener) {

@@ -1,5 +1,9 @@
 import type { ChildProcess } from 'node:child_process';
-import { BRAIN_CHECK_EXIT_WAIT_MS } from '@inkeep/openknowledge-core/server';
+import {
+  BRAIN_CHECK_EXIT_WAIT_MS,
+  SPAWN_STARTUP_DEADLINE_MS,
+  SPAWN_WAIT_EXTENSION_FACTOR,
+} from '@inkeep/openknowledge-core/server';
 import type {
   BackfillLocalBrainsResult,
   LocalBrainLookup,
@@ -26,6 +30,8 @@ import {
 } from './questions.ts';
 
 export const BRAIN_CHECK_BOUND_MS = 2_000;
+export const BRAIN_INTEGRITY_CHECK_BOUND_MS =
+  SPAWN_STARTUP_DEADLINE_MS * SPAWN_WAIT_EXTENSION_FACTOR;
 export const BRAIN_CHECK_LISTING_HELPERS = 4;
 export const BRAIN_CHECK_NAMING_HELPERS = 2;
 
@@ -38,6 +44,9 @@ const NAMEABLE_WHEN_IT_CLEARS = {
   'marker-unreadable': true,
   'newer-schema': false,
   'unreadable-database': false,
+  'corrupt-database': false,
+  'binding-refused': false,
+  'record-unreadable': false,
   'import-incomplete': false,
   'folder-changed': false,
   'folder-newer-release': false,
@@ -55,6 +64,10 @@ export type BrainCheckOutcome<Answer> =
   | { readonly kind: 'answered'; readonly value: Answer }
   | { readonly kind: 'unanswered' }
   | { readonly kind: 'aborted' };
+
+type NoAnswerCause =
+  | { readonly cause: 'failed'; readonly code: string }
+  | { readonly cause: 'invalid-answer' | 'listing-limit' };
 
 export type BrainChecksEvent =
   | { readonly event: 'brain-checks.helper-started' }
@@ -75,11 +88,10 @@ export type BrainChecksEvent =
       readonly question: 'name-brains';
       readonly waitingOn: readonly NamingQuestion[];
     }
-  | {
+  | ({
       readonly event: 'brain-checks.no-answer';
       readonly question: BrainQuestionKind;
-      readonly cause: 'failed' | 'invalid-answer' | 'listing-limit';
-    }
+    } & NoAnswerCause)
   | { readonly event: 'brain-checks.late-answer'; readonly question: BrainQuestionKind }
   | {
       readonly event: 'brain-checks.naming-failed';
@@ -108,6 +120,11 @@ export interface BrainChecksOptions {
 export interface BrainChecks {
   processes(): readonly { readonly pid: number; readonly startedAt: string }[];
   list(): Promise<CheckedBrain[]>;
+  inspect(
+    brainId: string,
+    fresh: 'quick' | 'integrity',
+    signal: AbortSignal,
+  ): Promise<BrainCheckOutcome<BrainAnswer<'entry'>>>;
   lookup(brainId: string, signal: AbortSignal): Promise<BrainCheckOutcome<LocalBrainLookup>>;
   folder(brainId: string, signal: AbortSignal): Promise<BrainCheckOutcome<FolderCheckAnswer>>;
   place(folder: string, signal: AbortSignal): Promise<BrainCheckOutcome<FolderPlace>>;
@@ -123,8 +140,12 @@ export interface BrainChecks {
   realPath(path: string): Promise<string | undefined>;
   nameBrains(): Promise<BrainCheckOutcome<BrainNaming>>;
   startingPlace(cwd: string, signal: AbortSignal): Promise<StartingPlace | undefined>;
-  holdChecksDuring<T>(work: () => Promise<T>): Promise<T>;
+  holdChecksDuring<T>(work: (held: ChecksUnderHold) => Promise<T>): Promise<T>;
   close(): Promise<void>;
+}
+
+export interface ChecksUnderHold extends Pick<BrainChecks, 'inspect'> {
+  realPath(path: string, signal: AbortSignal): Promise<BrainCheckOutcome<BrainAnswer<'real-path'>>>;
 }
 
 export class BrainListUnreadError extends Error {
@@ -277,12 +298,9 @@ export function createBrainChecks(options: BrainChecksOptions): BrainChecks {
     if (idle.length > 0) end(helper);
   };
 
-  const noAnswer = (
-    question: BrainQuestionKind,
-    cause: 'failed' | 'invalid-answer' | 'listing-limit',
-  ) =>
+  const noAnswer = (question: BrainQuestionKind, why: NoAnswerCause) =>
     event(
-      { event: 'brain-checks.no-answer', question, cause },
+      { event: 'brain-checks.no-answer', question, ...why },
       'a brain check ended with no answer',
     );
 
@@ -292,13 +310,13 @@ export function createBrainChecks(options: BrainChecksOptions): BrainChecks {
     if (question === undefined || !parsed.success || parsed.data.id !== question.id) return;
     if ('failed' in parsed.data) {
       freed(helper);
-      noAnswer(question.kind, 'failed');
+      noAnswer(question.kind, { cause: 'failed', code: boundedFailureCode(parsed.data.code) });
       return question.settle(UNANSWERED);
     }
     const answer = BRAIN_ANSWER_SCHEMAS[question.kind].safeParse(parsed.data.answer);
     freed(helper);
     if (!answer.success) {
-      noAnswer(question.kind, 'invalid-answer');
+      noAnswer(question.kind, { cause: 'invalid-answer' });
       return question.settle(UNANSWERED);
     }
     question.settle({ kind: 'answered', value: answer.data });
@@ -368,11 +386,15 @@ export function createBrainChecks(options: BrainChecksOptions): BrainChecks {
 
   const ask = <Kind extends BrainQuestionKind>(
     question: Extract<BrainQuestion, { readonly kind: Kind }>,
-    how: { readonly key?: string; readonly signal?: AbortSignal } = {},
+    how: {
+      readonly key?: string;
+      readonly signal?: AbortSignal;
+      readonly underHold?: boolean;
+    } = {},
   ): Promise<BrainCheckOutcome<BrainAnswer<Kind>>> => {
     const { key, signal } = how;
     if (signal?.aborted) return Promise.resolve(ABORTED);
-    const detachesOver = detachesEnded?.promise;
+    const detachesOver = how.underHold ? undefined : detachesEnded?.promise;
     if (detachesOver !== undefined)
       return new Promise((resolve) => {
         const leave = () => resolve(ABORTED);
@@ -443,8 +465,13 @@ export function createBrainChecks(options: BrainChecksOptions): BrainChecks {
 
   const discovery = options.discovery;
   const entryKey = (brainId: string) => `entry:${brainId}`;
+  const entryQuestion = (brainId: string, fresh: 'quick' | 'integrity') =>
+    ({ kind: 'entry', discovery, name: brainId, fresh, damageReasons: true }) as const;
   const askEntry = (brainId: string) =>
-    ask({ kind: 'entry', discovery, name: brainId }, { key: entryKey(brainId) });
+    ask(
+      { kind: 'entry', discovery, name: brainId, damageReasons: true },
+      { key: entryKey(brainId) },
+    );
 
   const nameBrains = async (
     outstanding: Set<{ readonly kind: NamingQuestion }>,
@@ -532,7 +559,7 @@ export function createBrainChecks(options: BrainChecksOptions): BrainChecks {
     const inFlight = checks.get(brain.brainId);
     if (inFlight !== undefined) return { check: inFlight, earlier: true };
     if (!shared.has(entryKey(brain.brainId)) && checks.size >= listingHelpers) {
-      noAnswer('entry', 'listing-limit');
+      noAnswer('entry', { cause: 'listing-limit' });
       const refused: Check = {
         brain,
         outcome: UNANSWERED,
@@ -604,7 +631,7 @@ export function createBrainChecks(options: BrainChecksOptions): BrainChecks {
       expired = true;
     });
     try {
-      const records = await ask({ kind: 'records', discovery });
+      const records = await ask({ kind: 'records', discovery, damageReasons: true });
       if (records.kind !== 'answered') throw new BrainListUnreadError();
       if (records.value.bindingRefusal !== undefined)
         options.onBindingRefusal?.(records.value.bindingRefusal);
@@ -661,6 +688,7 @@ export function createBrainChecks(options: BrainChecksOptions): BrainChecks {
         child.pid === undefined ? [] : [{ pid: child.pid, startedAt }],
       ),
     list: runListing,
+    inspect: (brainId, fresh, signal) => ask(entryQuestion(brainId, fresh), { signal }),
     lookup: (brainId, signal) =>
       ask({ kind: 'lookup', discovery, brainId }, { key: `lookup:${brainId}`, signal }),
     async folder(brainId, signal) {
@@ -720,7 +748,11 @@ export function createBrainChecks(options: BrainChecksOptions): BrainChecks {
       detaches += 1;
       try {
         await answersSettled();
-        return await work();
+        return await work({
+          inspect: (brainId, fresh, signal) =>
+            ask(entryQuestion(brainId, fresh), { signal, underHold: true }),
+          realPath: (path, signal) => ask({ kind: 'real-path', path }, { signal, underHold: true }),
+        });
       } finally {
         detaches -= 1;
         if (detaches === 0) {

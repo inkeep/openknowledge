@@ -54,7 +54,14 @@ function isClientKind(value: unknown): value is ControlClientKind {
   return CLIENT_KINDS.some((kind) => kind === value);
 }
 
-const CONTROL_TOPICS = ['folders', 'gateway', 'menu', 'notifications', 'settings'] as const;
+const CONTROL_TOPICS = [
+  'folders',
+  'gateway',
+  'menu',
+  'notifications',
+  'settings',
+  'brain-deleted',
+] as const;
 export type ControlTopic = (typeof CONTROL_TOPICS)[number];
 
 function isControlTopic(value: unknown): value is ControlTopic {

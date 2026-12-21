@@ -16,7 +16,7 @@ import {
   PAGE_PAGINATION,
 } from '../public-api/schemas.ts';
 import { timestampSchema } from '../public-api/timestamps.ts';
-import { BRAIN_DELETE_FOLDER_OUTCOMES } from '../shell-bridge/local-brains.ts';
+import { BRAIN_DELETE_FOLDER_OUTCOMES } from '../schemas/local-brain-deletion.ts';
 import { localEndpoint } from './admission.ts';
 
 export const LOCAL_BRAINS_PATH = '/v1/local/brains';

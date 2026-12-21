@@ -333,10 +333,44 @@ const bridge: Omit<OkDesktopBridge, 'windowKind'> = {
       }
       return answer.result;
     },
-    deleteBrain: async (request) => {
-      const answer = await invoke('ok:local-brains:dispatch', { ...request, kind: 'delete' });
-      if (answer.kind !== 'delete')
-        throw unexpectedKind('ok:local-brains:dispatch', 'delete', answer.kind);
+    focusOtherWindow: async (request) => {
+      const answer = await invoke('ok:local-brains:dispatch', {
+        ...request,
+        kind: 'focus-other-window',
+      });
+      if (answer.kind !== 'focus-other-window')
+        throw unexpectedKind('ok:local-brains:dispatch', 'focus-other-window', answer.kind);
+    },
+    checkBrainDeletion: async (request) => {
+      const answer = await invoke('ok:local-brains:dispatch', {
+        ...request,
+        kind: 'check-deletion',
+      });
+      if (answer.kind !== 'check-deletion')
+        throw unexpectedKind('ok:local-brains:dispatch', 'check-deletion', answer.kind);
+      return answer.result;
+    },
+    deleteUnavailableBrain: async (request) => {
+      const answer = await invoke('ok:local-brains:dispatch', {
+        ...request,
+        kind: 'delete-unavailable',
+      });
+      if (answer.kind !== 'delete-unavailable')
+        throw unexpectedKind('ok:local-brains:dispatch', 'delete-unavailable', answer.kind);
+      return answer.result;
+    },
+    onBrainDeleted(listener) {
+      const wrapped = (
+        _event: IpcRendererEvent,
+        event: import('@inkeep/openknowledge-core/local-brain-deletion').BrainDeletedEvent,
+      ) => listener(event);
+      ipcRenderer.on('ok:local-brains:deleted', wrapped);
+      return () => ipcRenderer.removeListener('ok:local-brains:deleted', wrapped);
+    },
+    deleteOpenBrain: async (request) => {
+      const answer = await invoke('ok:local-brains:dispatch', { ...request, kind: 'delete-open' });
+      if (answer.kind !== 'delete-open')
+        throw unexpectedKind('ok:local-brains:dispatch', 'delete-open', answer.kind);
       return answer.result;
     },
     onOpenEvent(listener: (event: BrainOpenEvent) => void) {
@@ -378,12 +412,6 @@ const bridge: Omit<OkDesktopBridge, 'windowKind'> = {
       const answer = await invoke('ok:landing:dispatch', { kind: 'target-not-followed', delivery });
       if (answer.kind !== 'target-not-followed') {
         throw unexpectedKind('ok:landing:dispatch', 'target-not-followed', answer.kind);
-      }
-    },
-    brainDeleted: async (request) => {
-      const answer = await invoke('ok:landing:dispatch', { ...request, kind: 'brain-deleted' });
-      if (answer.kind !== 'brain-deleted') {
-        throw unexpectedKind('ok:landing:dispatch', 'brain-deleted', answer.kind);
       }
     },
     recentBrains: async () => {

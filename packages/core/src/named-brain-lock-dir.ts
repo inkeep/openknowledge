@@ -30,6 +30,14 @@ export function isEphemeralBrainDir(dir: string): boolean {
   );
 }
 
+function isEphemeralLiteralPath(dir: string): boolean {
+  const parent = dirname(dir);
+  return (
+    basename(dir).startsWith(EPHEMERAL_BRAIN_DIR_PREFIX) &&
+    (parent === resolve(tmpdir()) || parent === canonicalPath(tmpdir()))
+  );
+}
+
 export function brainStateFoldersDir(home: string = homedir()): string {
   return join(
     home,
@@ -38,12 +46,9 @@ export function brainStateFoldersDir(home: string = homedir()): string {
   );
 }
 
-function folderStateRoot(
-  folder: string,
-  home: string,
-  real = canonicalPath(folder),
-): string | undefined {
-  if (isEphemeralBrainDir(folder)) return undefined;
+function folderStateRoot(folder: string, home: string, literal = false): string | undefined {
+  if (literal ? isEphemeralLiteralPath(folder) : isEphemeralBrainDir(folder)) return undefined;
+  const real = literal ? folder : canonicalPath(folder);
   const realHome = canonicalPath(home);
   if (real === realHome) return undefined;
   if (real.split(sep).some((name) => internalHomeId(name))) return folder;
@@ -62,7 +67,7 @@ export function brainStateRoot(folder: string, home: string = homedir()): string
 
 export function brainStateRootOfLiteralPath(folder: string, home: string = homedir()): string {
   const literal = resolve(folder);
-  return folderStateRoot(literal, home, literal) ?? literal;
+  return folderStateRoot(literal, home, true) ?? literal;
 }
 
 export function hasExternalBrainState(folder: string, home: string = homedir()): boolean {
@@ -88,20 +93,27 @@ export function isFolderStateRoot(path: string, home: string = homedir()): boole
   return canonicalPath(dirname(path)) === parent || dirname(canonicalPath(path)) === parent;
 }
 
-export function folderOfBrainState(stateRoot: string): string {
-  if (!isFolderStateRoot(stateRoot)) return stateRoot;
+export function recordedBrainStateFolder(stateRoot: string): string | undefined {
+  if (!isFolderStateRoot(stateRoot)) return undefined;
   try {
     const { folder } = JSON.parse(readFileSync(brainStateFolderRecordPath(stateRoot), 'utf8')) as {
       folder?: unknown;
     };
-    return typeof folder === 'string' &&
-      isAbsolute(folder) &&
-      canonicalPath(brainStateRoot(folder)) === canonicalPath(stateRoot)
-      ? folder
-      : stateRoot;
+    return typeof folder === 'string' && isAbsolute(folder) ? folder : undefined;
   } catch {
-    return stateRoot;
+    return undefined;
   }
+}
+
+export function folderOfBrainState(stateRoot: string): string {
+  const folder = recordedBrainStateFolder(stateRoot);
+  return folder !== undefined && canonicalPath(brainStateRoot(folder)) === canonicalPath(stateRoot)
+    ? folder
+    : stateRoot;
+}
+
+export function brainLockDirIn(stateRoot: string): string {
+  return join(stateRoot, OPENKNOWLEDGE_DIR, LOCAL_DIR);
 }
 
 export function brainLockDir(
@@ -109,5 +121,5 @@ export function brainLockDir(
   _kind: 'folder' = 'folder',
   home: string = homedir(),
 ): string {
-  return resolve(brainStateRoot(brainPath, home), OPENKNOWLEDGE_DIR, LOCAL_DIR);
+  return resolve(brainLockDirIn(brainStateRoot(brainPath, home)));
 }

@@ -1,15 +1,15 @@
-import { lstatSync, readdirSync, realpathSync } from 'node:fs';
+import { lstatSync, readdirSync } from 'node:fs';
 import { dirname, isAbsolute, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { OPENKNOWLEDGE_DIR, SERVER_CRASH_LOG, SERVER_EXIT_LOG } from '@inkeep/openknowledge-core';
 import {
-  brainLockDir,
-  brainSettingsCopyPath,
+  brainLockDirIn,
+  brainSettingsCopyPathIn,
   brainStateFolderRecordPath,
-  brainStateRoot,
-  folderOfBrainState,
+  brainStateRootOfLiteralPath,
   localBrainDirectory,
   NAMED_BRAIN_PRINCIPAL_FILE,
+  recordedBrainStateFolder,
 } from '@inkeep/openknowledge-core/brain-discovery';
 import { LOCATOR_VERSION_CEILING } from '@inkeep/openknowledge-core/server';
 import { canonicalFolderLockPath, foldersWithRecordedLocks } from '@inkeep/openknowledge-daemon';
@@ -26,7 +26,7 @@ import {
 import { releaseLocalAliases } from './brain-metadata.ts';
 import { readBrainSummary } from './brain-summary.ts';
 import type { RootIdentity } from './inventory.ts';
-import { brainLocatorPath, isMissingPathError } from './locator.ts';
+import { brainLocatorPathIn } from './locator.ts';
 import { importMappingPath, readImportMappingSync } from './mapping.ts';
 import { otherImportMappings } from './mapping-read.ts';
 import { BRAIN_DATABASE_FILE } from './state-root.ts';
@@ -96,6 +96,11 @@ export type RetainedBrainState = { readonly path?: string } & (
 
 export type LocalBrainRemovalPiece = RetainedBrainState['piece'];
 
+export type FolderRealPath =
+  | { readonly kind: 'resolved'; readonly path: string }
+  | { readonly kind: 'unresolved' }
+  | { readonly kind: 'unanswered' };
+
 export function brainRemovalInventory(stateRoot: string, brainId: string) {
   const directory = localBrainDirectory(stateRoot, brainId);
   return {
@@ -133,27 +138,37 @@ export function recordedRemovalRoot(directory: string, brainId: string) {
   }
 }
 
-function externalRemovalFiles(folder: string, brainId: string, retained: RetainedBrainState[]) {
-  const root = brainStateRoot(folder);
+function externalRemovalFiles(
+  folder: string,
+  real: FolderRealPath,
+  brainId: string,
+  retained: RetainedBrainState[],
+) {
+  const root = brainStateRootOfLiteralPath(folder);
   if (root === folder) return undefined;
-  const local = brainLockDir(folder);
+  const local = brainLockDirIn(root);
   retained.push({
     kind: 'preserved',
     piece: 'local-principal',
     path: join(local, NAMED_BRAIN_PRINCIPAL_FILE),
     reason: 'personal-identity',
   });
-  try {
-    if (realpathSync.native(folder) !== folder) {
-      retained.push({
-        kind: 'unremoved',
-        piece: 'external-state',
-        reason: 'recorded-path-redirected',
-      });
-      return undefined;
-    }
-  } catch (error) {
-    if (!isMissingPathError(error)) throw error;
+  if (real.kind === 'unanswered') {
+    retained.push({
+      kind: 'unremoved',
+      piece: 'external-state',
+      path: root,
+      reason: 'folder-identity-unavailable',
+    });
+    return undefined;
+  }
+  if (real.kind === 'resolved' && real.path !== folder) {
+    retained.push({
+      kind: 'unremoved',
+      piece: 'external-state',
+      reason: 'recorded-path-redirected',
+    });
+    return undefined;
   }
   for (const path of [root, join(root, OPENKNOWLEDGE_DIR), local]) {
     const entry = lstatSync(path, { throwIfNoEntry: false });
@@ -161,7 +176,7 @@ function externalRemovalFiles(folder: string, brainId: string, retained: Retaine
     if (!entry.isDirectory())
       throw new Error('The external brain state is not at its recorded location.');
   }
-  const marker = brainLocatorPath(folder);
+  const marker = brainLocatorPathIn(local);
   const owner = readImportMappingSync(marker, LOCATOR_VERSION_CEILING);
   if (owner?.projectId !== brainId) {
     retained.push({
@@ -210,8 +225,8 @@ function externalRemovalFiles(folder: string, brainId: string, retained: Retaine
     return undefined;
   }
   const working = [
-    ...(folderOfBrainState(root) === folder ? [brainStateFolderRecordPath(root)] : []),
-    brainSettingsCopyPath(folder),
+    ...(recordedBrainStateFolder(root) === folder ? [brainStateFolderRecordPath(root)] : []),
+    brainSettingsCopyPathIn(local),
     join(local, STATE_MANIFEST_FILENAME),
     join(local, SERVER_EXIT_LOG),
     join(local, SERVER_CRASH_LOG),
@@ -255,6 +270,7 @@ export interface FolderRemoval {
 
 export function folderRemovalPlan(
   root: RootIdentity,
+  real: FolderRealPath,
   stateRoot: string,
   brainId: string,
   retained: RetainedBrainState[],
@@ -267,7 +283,7 @@ export function folderRemovalPlan(
       path: mapping,
       reason: 'another-brain',
     });
-    const external = brainStateRoot(root.path);
+    const external = brainStateRootOfLiteralPath(root.path);
     if (external !== root.path)
       retained.push({
         kind: 'unremoved',
@@ -302,7 +318,7 @@ export function folderRemovalPlan(
       owner === brainId ? [{ piece: 'import-mapping', path: mapping }] : [];
     let external: ReturnType<typeof externalRemovalFiles>;
     try {
-      external = externalRemovalFiles(root.path, brainId, retained);
+      external = externalRemovalFiles(root.path, real, brainId, retained);
     } catch (error) {
       retained.push({
         kind: 'unremoved',

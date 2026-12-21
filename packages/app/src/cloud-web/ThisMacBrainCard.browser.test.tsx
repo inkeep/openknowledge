@@ -273,7 +273,7 @@ describe("a brain's menu", () => {
     },
     {
       case: 'only Copy path when the folder cannot be found and the page cannot delete',
-      inputs: { deleteMissingBrain: undefined },
+      inputs: { deleteUnavailableBrain: undefined },
       brain: { availability: { kind: 'unavailable', reason: 'folder-missing' } },
       groups: [['Copy path']],
     },
@@ -281,7 +281,25 @@ describe("a brain's menu", () => {
       case: 'no Reveal and no Copy path for a brain with no folder',
       inputs: {},
       brain: { folder: null, availability: { kind: 'unavailable', reason: 'damaged' } },
-      groups: [['Settings', 'Open in New Window']],
+      groups: [['Delete brain']],
+    },
+    {
+      case: 'a display path and deletion for a newer database',
+      inputs: {},
+      brain: { availability: { kind: 'unavailable', reason: 'newer-version' } },
+      groups: [['Copy path'], ['Delete brain']],
+    },
+    {
+      case: 'only a display path for an unknown reason',
+      inputs: {},
+      brain: { availability: { kind: 'unavailable', reason: 'future' } },
+      groups: [['Copy path']],
+    },
+    {
+      case: 'ordinary actions while a check is pending',
+      inputs: {},
+      brain: { availability: { kind: 'unchecked' } },
+      groups: [['Settings'], ['Reveal in Finder', 'Copy path'], ['Open in New Window']],
     },
     {
       case: 'no item for an action the page was not handed',

@@ -28,6 +28,7 @@ import {
   importProgressPath,
   localBrainDirectory,
 } from '@inkeep/openknowledge-core/brain-discovery';
+import { LocalBrainRecordIdSchema } from '@inkeep/openknowledge-core/local-brain-deletion';
 import {
   type BrainServerTarget,
   LOCATOR_VERSION_CEILING,
@@ -56,6 +57,7 @@ import {
   stopProcessCommand,
 } from '@inkeep/openknowledge-server';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
+import { BRAIN_CHECK_BOUND_MS } from '../../brain-checks/ask.ts';
 import {
   heldBrainChecks,
   heldRead,
@@ -346,7 +348,8 @@ function harness(
   let waits = 0;
   const start = (target: BrainServerTarget, extra: Record<string, unknown> = {}) =>
     operation.start({ ...startRequest(`window-${++waits}`, target), ...extra }, APP);
-  return { supervisor, operation, start, spawned, checks };
+  const helperStarted = () => checks.realPath(home);
+  return { supervisor, operation, start, spawned, checks, helperStarted };
 }
 
 function gatedServerStart(gate: string) {
@@ -458,6 +461,230 @@ describe('the start-brain-server operation', () => {
     60_000,
   );
 
+  test('a starting server cannot be interrupted by unavailable deletion and a folder restored during review survives', async () => {
+    const brain = await folderBrain('notes');
+    const gate = join(home, 'gate');
+    const gated = gatedServerStart(gate);
+    const { supervisor, checks, start, helperStarted } = harness({ spawn: gated.start });
+    await helperStarted();
+    const request = {
+      brainId: LocalBrainRecordIdSchema.parse(brain.projectId),
+      expectedCause: 'folder-missing',
+      requestId: 'review',
+    } as const;
+    const moved = `${brain.contentRoot}-moved`;
+    let restoreAfterRead = false;
+    const receipts: unknown[] = [];
+    const deletion = createLocalBrainDeletion({
+      stateRoot: stateRoot(),
+      holdOff: supervisor.holdOff,
+      inUse: supervisor.inUse,
+      stopAndHold: supervisor.stopAndHold,
+      lookup: checks.lookup,
+      place: checks.place,
+      checkFolder: checks.folder,
+      inspect: async (...args) => {
+        const result = await checks.inspect(...args);
+        if (restoreAfterRead) {
+          restoreAfterRead = false;
+          renameSync(moved, brain.contentRoot);
+        }
+        return result;
+      },
+      deleted: (event) => receipts.push(event),
+      holdChecksDuring: checks.holdChecksDuring,
+      forgetSettings: async () => ({ kind: 'unchanged' }),
+      listChanged: () => {},
+      logger: { info: () => {}, warn: () => {} },
+    });
+    renameSync(brain.contentRoot, moved);
+    restoreAfterRead = true;
+    expect(await deletion.deleteUnavailableBrain(request)).toEqual({
+      kind: 'refused',
+      reason: 'stale-target',
+    });
+    expect(readFileSync(join(brain.contentRoot, 'note.md'), 'utf8')).toBe('# notes\n');
+    const pending = start({ kind: 'id', projectId: brain.projectId });
+    try {
+      await expect
+        .poll(() => supervisor.status()[0]?.serving, { timeout: 10_000 })
+        .toBe('starting');
+      expect(await deletion.deleteUnavailableBrain(request)).toEqual({
+        kind: 'refused',
+        reason: 'in-use',
+      });
+      expect(await deletion.checkBrainDeletion({ brainId: request.brainId })).toEqual({
+        kind: 'in-use',
+      });
+      expect(receipts).toEqual([]);
+    } finally {
+      writeFileSync(gate, '');
+    }
+    expect(await pending).toMatchObject({ kind: 'ready' });
+  }, 60_000);
+
+  test('an unavailable deletion refuses a brain whose folder comes back while earlier checks are still draining', async () => {
+    const brain = await folderBrain('notes');
+    const { supervisor, checks, helperStarted } = harness();
+    await helperStarted();
+    const brainId = LocalBrainRecordIdSchema.parse(brain.projectId);
+    const moved = `${brain.contentRoot}-moved`;
+    const receipts: unknown[] = [];
+    const deletion = createLocalBrainDeletion({
+      stateRoot: stateRoot(),
+      holdOff: supervisor.holdOff,
+      inUse: supervisor.inUse,
+      stopAndHold: supervisor.stopAndHold,
+      lookup: checks.lookup,
+      place: checks.place,
+      checkFolder: checks.folder,
+      inspect: checks.inspect,
+      deleted: (event) => receipts.push(event),
+      holdChecksDuring: (work) =>
+        checks.holdChecksDuring((held) => {
+          renameSync(moved, brain.contentRoot);
+          return work(held);
+        }),
+      forgetSettings: async () => ({ kind: 'unchanged' }),
+      listChanged: () => {},
+      logger: { info: () => {}, warn: () => {} },
+    });
+    renameSync(brain.contentRoot, moved);
+
+    expect(
+      await deletion.deleteUnavailableBrain({ brainId, expectedCause: 'folder-missing' }),
+    ).toEqual({ kind: 'refused', reason: 'stale-target' });
+    expect(receipts).toEqual([]);
+    expect(await deletion.checkBrainDeletion({ brainId })).toEqual({ kind: 'recovered' });
+  }, 60_000);
+
+  test('an unavailable deletion refuses a brain whose folder comes back just after its last check answered', async () => {
+    const brain = await folderBrain('notes');
+    const { supervisor, checks, helperStarted } = harness();
+    await helperStarted();
+    const brainId = LocalBrainRecordIdSchema.parse(brain.projectId);
+    const moved = `${brain.contentRoot}-moved`;
+    const receipts: unknown[] = [];
+    let reads = 0;
+    const deletion = createLocalBrainDeletion({
+      stateRoot: stateRoot(),
+      holdOff: supervisor.holdOff,
+      inUse: supervisor.inUse,
+      stopAndHold: supervisor.stopAndHold,
+      lookup: checks.lookup,
+      place: checks.place,
+      checkFolder: checks.folder,
+      inspect: async (...args) => {
+        const result = await checks.inspect(...args);
+        reads += 1;
+        if (reads === 2) renameSync(moved, brain.contentRoot);
+        return result;
+      },
+      deleted: (event) => receipts.push(event),
+      holdChecksDuring: checks.holdChecksDuring,
+      forgetSettings: async () => ({ kind: 'unchanged' }),
+      listChanged: () => {},
+      logger: { info: () => {}, warn: () => {} },
+    });
+    renameSync(brain.contentRoot, moved);
+
+    expect(
+      await deletion.deleteUnavailableBrain({ brainId, expectedCause: 'folder-missing' }),
+    ).toEqual({ kind: 'refused', reason: 'stale-target' });
+    expect(reads).toBe(2);
+    expect(receipts).toEqual([]);
+    expect(await deletion.checkBrainDeletion({ brainId })).toEqual({ kind: 'recovered' });
+  }, 60_000);
+
+  test('an unavailable deletion refuses and releases every check when its check after the drain does not answer', async () => {
+    const brain = await folderBrain('notes');
+    const { supervisor, checks, helperStarted } = harness();
+    await helperStarted();
+    const brainId = LocalBrainRecordIdSchema.parse(brain.projectId);
+    const receipts: unknown[] = [];
+    let heldChecks = 0;
+    const deletion = createLocalBrainDeletion({
+      stateRoot: stateRoot(),
+      holdOff: supervisor.holdOff,
+      inUse: supervisor.inUse,
+      stopAndHold: supervisor.stopAndHold,
+      lookup: checks.lookup,
+      place: checks.place,
+      checkFolder: checks.folder,
+      inspect: checks.inspect,
+      deleted: (event) => receipts.push(event),
+      holdChecksDuring: (work) =>
+        checks.holdChecksDuring((held) =>
+          work({
+            ...held,
+            inspect: (_brainId, _fresh, signal) => {
+              heldChecks += 1;
+              return new Promise((resolve) =>
+                signal.addEventListener('abort', () => resolve({ kind: 'aborted' }), {
+                  once: true,
+                }),
+              );
+            },
+          }),
+        ),
+      forgetSettings: async () => ({ kind: 'unchanged' }),
+      listChanged: () => {},
+      logger: { info: () => {}, warn: () => {} },
+    });
+    renameSync(brain.contentRoot, `${brain.contentRoot}-moved`);
+
+    expect(
+      await deletion.deleteUnavailableBrain({ brainId, expectedCause: 'folder-missing' }),
+    ).toEqual({ kind: 'refused', reason: 'unanswered' });
+    expect(heldChecks).toBe(1);
+    expect(receipts).toEqual([]);
+    expect(
+      await deletion.checkBrainDeletion({ brainId, hintCause: 'folder-missing' }),
+    ).toMatchObject({ kind: 'eligible', cause: 'folder-missing' });
+  }, 60_000);
+
+  test('a damaged brain can be reviewed for deletion when its integrity scan outlasts a routine check', async () => {
+    const { supervisor, checks } = harness();
+    const brainId = LocalBrainRecordIdSchema.parse(randomUUID());
+    const damaged = {
+      kind: 'answered',
+      value: {
+        checked: {
+          entry: {
+            kind: 'unavailable',
+            directory: join(home, 'store'),
+            reason: 'corrupt-database',
+            projectId: brainId,
+            name: 'notes',
+          },
+        },
+      },
+    } as const;
+    const deletion = createLocalBrainDeletion({
+      stateRoot: stateRoot(),
+      holdOff: supervisor.holdOff,
+      inUse: supervisor.inUse,
+      stopAndHold: supervisor.stopAndHold,
+      lookup: checks.lookup,
+      place: checks.place,
+      checkFolder: checks.folder,
+      inspect: async (_brainId, fresh, signal) => {
+        await sleep(BRAIN_CHECK_BOUND_MS + 100);
+        return signal.aborted || fresh !== 'integrity' ? { kind: 'aborted' } : damaged;
+      },
+      deleted: () => {},
+      holdChecksDuring: checks.holdChecksDuring,
+      forgetSettings: async () => ({ kind: 'unchanged' }),
+      listChanged: () => {},
+      logger: { info: () => {}, warn: () => {} },
+    });
+
+    expect(await deletion.checkBrainDeletion({ brainId, hintCause: 'damaged' })).toMatchObject({
+      kind: 'eligible',
+      cause: 'damaged',
+    });
+  }, 60_000);
+
   test('a start by id answers stopping while a delete is still locating the brain', async () => {
     const brain = await folderBrain('notes');
     renameSync(brain.contentRoot, `${brain.contentRoot}-moved`);
@@ -471,7 +698,9 @@ describe('the start-brain-server operation', () => {
     const resume = Promise.withResolvers<void>();
     const deletion = createLocalBrainDeletion({
       stateRoot: stateRoot(),
-      supervisor,
+      holdOff: supervisor.holdOff,
+      inUse: supervisor.inUse,
+      stopAndHold: supervisor.stopAndHold,
       lookup: async (id) => {
         locating.resolve(id);
         await resume.promise;
@@ -479,12 +708,16 @@ describe('the start-brain-server operation', () => {
       },
       place: checks.place,
       checkFolder: checks.folder,
+      inspect: checks.inspect,
+      deleted: () => {},
       holdChecksDuring: checks.holdChecksDuring,
       forgetSettings: async () => ({ kind: 'unchanged' }),
       listChanged: () => {},
       logger: { info: () => {}, warn: () => {} },
     });
-    const deleting = deletion.delete({ brainId: brain.projectId, moveFolderToTrash: false }, null);
+    const deleting = deletion.deleteOpenBrain(LocalBrainRecordIdSchema.parse(brain.projectId), {
+      kind: 'keep',
+    });
     try {
       expect(await locating.promise).toBe(brain.projectId);
       expect(await start({ kind: 'id', projectId: brain.projectId })).toMatchObject({
@@ -525,10 +758,14 @@ describe('the start-brain-server operation', () => {
     const { supervisor, checks } = harness();
     const deletion = createLocalBrainDeletion({
       stateRoot: stateRoot(),
-      supervisor,
+      holdOff: supervisor.holdOff,
+      inUse: supervisor.inUse,
+      stopAndHold: supervisor.stopAndHold,
       lookup: checks.lookup,
       place: checks.place,
       checkFolder: checks.folder,
+      inspect: checks.inspect,
+      deleted: () => {},
       holdChecksDuring: pool.checks.holdChecksDuring,
       forgetSettings: async () => ({ kind: 'unchanged' }),
       listChanged: () => {},
@@ -540,7 +777,9 @@ describe('the start-brain-server operation', () => {
     const engaged = await read.engaged();
     closers.push(async () => engaged.release());
 
-    const deleting = deletion.delete({ brainId: brain.projectId, moveFolderToTrash: false }, null);
+    const deleting = deletion.deleteOpenBrain(LocalBrainRecordIdSchema.parse(brain.projectId), {
+      kind: 'keep',
+    });
     await Promise.race([answerAwaited.promise, deleting]);
     engaged.release();
 
@@ -1086,7 +1325,11 @@ describe('the start-brain-server operation', () => {
     ).toMatchObject({ kind: 'failed', failure: { kind: 'project-not-found' } });
     expect(await start({ kind: 'id', projectId: unreadableId })).toMatchObject({
       kind: 'failed',
-      failure: { kind: 'project-open-refused', message: expect.stringContaining('not a database') },
+      failure: {
+        kind: 'project-open-refused',
+        unopenableCause: 'damaged',
+        message: expect.stringContaining('not a database'),
+      },
     });
     expect(spawned).toHaveLength(0);
     const reply = await start({ kind: 'id', projectId: brain.projectId });
@@ -1303,6 +1546,7 @@ describe('the start-brain-server operation', () => {
       failure: {
         kind: 'project-open-refused',
         message: expect.stringContaining('newer OpenKnowledge version'),
+        unopenableCause: 'newer-version',
       },
     });
     expect(spawned).toHaveLength(0);

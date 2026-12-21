@@ -1,23 +1,24 @@
+import { randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
 import type {
   BackgroundHostStatus,
   OkServerRestartOutcome,
 } from '@inkeep/openknowledge-core/desktop-bridge';
 import type { KeepaliveHandle } from '@inkeep/openknowledge-core/keepalive';
+import type { BrainDeletedEvent } from '@inkeep/openknowledge-core/local-brain-deletion';
 import type { BrainIdentity, CloudServer, DeviceBrainId } from '@inkeep/openknowledge-core/names';
 import {
   type AppWindowEntry,
   type BrainServerOptions,
   CREATE_BRAIN_FROM_FOLDER_REQUEST,
 } from '@inkeep/openknowledge-core/server';
-import type { BrainDeleteRequest } from '@inkeep/openknowledge-core/shell-bridge';
 import type { FolderBindingManager } from '@inkeep/openknowledge-daemon/bindings';
 import type { FolderOwnerLookup } from '@inkeep/openknowledge-local-brain';
 import { unsafeFolderLocation } from '@inkeep/openknowledge-server';
 import type { IpcMain, IpcMainInvokeEvent } from 'electron';
 import type { RequestChannels } from '../../shared/ipc-channels.ts';
 import type { BrainServerClient } from '../background/client/brain-server.ts';
-import type { HostAnswer } from '../background/client/host-client.ts';
+import type { BackgroundHostClient, HostAnswer } from '../background/client/host-client.ts';
 import { reportShownBrains } from '../background/client/open-brains.ts';
 import {
   createShownBrainFolders,
@@ -49,11 +50,18 @@ import {
 
 const OLDER_SERVER_RETRY_MS = 500;
 
-export interface ShellWindowHost extends EndpointHost {
+export interface ShellWindowHost
+  extends EndpointHost,
+    Pick<
+      BackgroundHostClient,
+      | 'onBrainDeleted'
+      | 'deleteOpenLocalBrain'
+      | 'checkLocalBrainDeletion'
+      | 'deleteUnavailableLocalBrain'
+    > {
   readonly brainServers: Pick<BrainServerClient, 'start' | 'leave' | 'cancel' | 'locate'>;
   reportOpenBrains(brains: readonly AppWindowEntry[]): void;
   ask(kind: string, params: Record<string, unknown>): Promise<HostAnswer>;
-  deleteLocalBrain(request: BrainDeleteRequest): Promise<unknown>;
 }
 
 export interface ShellWindowMainDeps {
@@ -71,6 +79,8 @@ export interface ShellWindowMainDeps {
   readonly home: () => string;
   readonly startKeepalive: (lockDir: string) => KeepaliveHandle;
   readonly presentations: ShownBrains;
+  readonly noteBrain: (window: ShellWindowId) => BrainIdentity | undefined;
+  readonly focusWindow: (window: ShellWindowId) => void;
   readonly forgetBrain: (brain: DeviceBrainIdentity) => void;
   readonly movingToCloud: (brainId: DeviceBrainId) => boolean;
   readonly logger: Pick<DesktopLogger, 'info' | 'warn'>;
@@ -185,23 +195,109 @@ export function installShellWindowMain(deps: ShellWindowMainDeps): ShellWindowMa
       endpoint,
     }),
   );
+  const otherWindow = (window: ShellWindowId, brain: DeviceBrainIdentity) =>
+    states
+      .showing(brain)
+      .find(
+        (id) =>
+          id !== window &&
+          deps.registry.windows().some((other) => other.id === id && other.kind === 'main'),
+      );
+  const confirmed = new Map<DeviceBrainId, string>();
+  const unanswered = new Map<DeviceBrainId, string>();
+  const deleted = (brainId: DeviceBrainId, requestId?: string) => {
+    unanswered.delete(brainId);
+    if (requestId && confirmed.get(brainId) === requestId) return;
+    if (requestId) confirmed.set(brainId, requestId);
+    deps.forgetBrain({ host: 'device', brainId });
+    servers.forget(brainId);
+    const event: BrainDeletedEvent = {
+      kind: 'brain-deleted',
+      brainId,
+      ...(requestId ? { requestId } : {}),
+    };
+    for (const window of deps.registry.windows())
+      if (window.kind === 'main') deps.registry.send(window.id, 'ok:local-brains:deleted', event);
+  };
+  const unknown = (brainId: DeviceBrainId, requestId: string) => {
+    if (confirmed.get(brainId) !== requestId) unanswered.set(brainId, requestId);
+  };
   registerDispatch(
     deps.ipc,
     'ok:local-brains:dispatch',
     localBrainsDispatch({
       registry: deps.registry,
       opener,
-      deleteBrain: createBrainDeletion({
+      deleteOpenBrain: createBrainDeletion({
         shownBrain: (window) => shownBrainOf(states.window(window)),
         movingToCloud: deps.movingToCloud,
-        send: (request) => deps.host.deleteLocalBrain(request),
-        forgetBrain: deps.forgetBrain,
+        send: (request, requestId) => deps.host.deleteOpenLocalBrain(request, requestId),
+        otherWindow,
+        hasNote: (brain) =>
+          deps.registry.windows().some((window) => {
+            if (window.kind !== 'note') return false;
+            const note = deps.noteBrain(window.id);
+            return note?.host === 'device' && note.brainId === brain.brainId;
+          }),
+        deleted,
+        unknown,
         logger: deps.logger,
       }),
+      focusOtherWindow(window, brainId) {
+        const other = otherWindow(window, { host: 'device', brainId });
+        if (other !== undefined) deps.focusWindow(other);
+      },
+      async checkBrainDeletion(window, request) {
+        const { brainId } = request;
+        if (deps.movingToCloud(brainId))
+          return { kind: 'unavailable', message: 'Moving to Cloud.' };
+        const pending = unanswered.get(brainId);
+        const review = waits.starting(brainId)
+          ? ({ kind: 'in-use' } as const)
+          : await deps.host.checkLocalBrainDeletion(request);
+        if (review.kind === 'in-use')
+          return {
+            ...review,
+            otherWindow: otherWindow(window, { host: 'device', brainId }) !== undefined,
+          };
+        if (review.kind === 'eligible' && review.brainId !== brainId)
+          return { kind: 'unavailable', message: 'The answer named a different brain.' };
+        if (pending && unanswered.get(brainId) === pending) {
+          if (review.kind === 'absent') deleted(brainId, pending);
+          else if (review.kind === 'eligible' || review.kind === 'recovered')
+            unanswered.delete(brainId);
+        }
+        return review;
+      },
+      async deleteUnavailableBrain(window, request) {
+        const { brainId } = request;
+        if (deps.movingToCloud(brainId)) return { kind: 'refused', refusal: { reason: 'busy' } };
+        const requestId = randomUUID();
+        const answer = waits.starting(brainId)
+          ? ({ kind: 'refused', reason: 'in-use' } as const)
+          : await deps.host.deleteUnavailableLocalBrain(request, requestId);
+        if (answer.kind === 'refused') {
+          const { reason } = answer;
+          return {
+            kind: 'refused',
+            refusal:
+              reason === 'in-use'
+                ? {
+                    reason,
+                    otherWindow: otherWindow(window, { host: 'device', brainId }) !== undefined,
+                  }
+                : { reason },
+          };
+        }
+        if (answer.kind === 'deleted') deleted(brainId, requestId);
+        if (answer.kind === 'error') unknown(brainId, requestId);
+        return answer;
+      },
     }),
   );
 
   const stops = [
+    deps.host.onBrainDeleted(({ brainId, requestId }) => deleted(brainId, requestId)),
     deps.registry.onFocused((window) => states.focused(window.id)),
     deps.registry.onClosed((window) => {
       opener.windowClosed(window.id);

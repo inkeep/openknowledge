@@ -331,16 +331,13 @@ describe("a window's landing requests", () => {
     });
   });
 
-  test('brain-deleted drops what main kept under that brain and refreshes the menu', async () => {
+  test('forgetting a deleted brain drops what main kept under that brain and refreshes the menu', async () => {
     const r = installRig({
       initial: remembered(remembered(emptyState(), localBrain(1), 'Plans'), localBrain(2), 'Notes'),
     });
     r.landing.openNewWindow();
     await r.load(1);
-    expect(await r.ask(1, LANDING, { kind: 'brain-deleted', brain: localBrain(1) })).toEqual({
-      kind: 'brain-deleted',
-      result: null,
-    });
+    r.landing.forgetBrain(localBrain(1));
     expect(r.landing.recentBrains().map(({ brain }) => brain)).toEqual([localBrain(2)]);
     expect(r.recentsChanged()).toBe(1);
   });

@@ -23,13 +23,30 @@ export function brainSummaryPath(brainDirectory: string): string {
   return join(brainDirectory, 'summary.json');
 }
 
-export function readBrainSummary(brainDirectory: string): BrainSummary | null {
+function readSummaryFile(brainDirectory: string): unknown {
   let stored: unknown;
   try {
     stored = JSON.parse(readFileSync(brainSummaryPath(brainDirectory), 'utf8'));
   } catch {
     return null;
   }
-  const parsed = BrainSummarySchema.safeParse(stored);
+  return stored;
+}
+
+const DisplaySummarySchema = BrainSummarySchema.pick({ version: true, brainId: true }).extend({
+  name: z.string().catch(''),
+  rootPath: z.string().catch(''),
+  lastOpenedAtIso: z.iso.datetime().nullable().catch(null),
+});
+
+export function readBrainSummary(
+  brainDirectory: string,
+  purpose: 'display',
+): z.output<typeof DisplaySummarySchema> | null;
+export function readBrainSummary(brainDirectory: string): BrainSummary | null;
+export function readBrainSummary(brainDirectory: string, purpose?: 'display') {
+  const parsed = (purpose === 'display' ? DisplaySummarySchema : BrainSummarySchema).safeParse(
+    readSummaryFile(brainDirectory),
+  );
   return parsed.success ? parsed.data : null;
 }

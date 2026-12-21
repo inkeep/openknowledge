@@ -75,13 +75,19 @@ const SHOWN: readonly (readonly [string, Failure, 'id' | 'folder', BrainOpenFail
     "a copy of another brain's folder",
     { kind: 'project-folder-copy', message: 'copy' },
     'folder',
-    { kind: 'cannot-open', message: 'copy' },
+    { kind: 'cannot-open', message: 'copy', retryable: false },
   ],
   [
     'a brain open from another folder',
     { kind: 'project-open-elsewhere', message: 'elsewhere' },
     'folder',
     { kind: 'cannot-open', message: 'elsewhere' },
+  ],
+  [
+    'a database that failed the integrity check at start',
+    { kind: 'project-open-refused', message: 'damaged', unopenableCause: 'damaged' },
+    'id',
+    { kind: 'cannot-open', message: 'damaged', unopenableCause: 'damaged' },
   ],
   [
     'a refusal with a message to show',

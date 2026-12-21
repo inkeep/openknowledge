@@ -1,23 +1,46 @@
 import { z } from 'zod';
-import { TRASH_ITEM_REFUSAL_REASONS } from '../../desktop-bridge.ts';
-import { DeviceBrainIdSchema } from '../../names/schemas.ts';
+import {
+  BRAIN_DELETION_CHECK_RESULTS,
+  BrainDeleteRequestSchema,
+  DeleteUnavailableBrainRequestSchema,
+  UnavailableBrainDeletedSchema,
+  UnavailableBrainDeleteRefusalReasonSchema,
+} from '../../schemas/local-brain-deletion.ts';
+import { TRASH_ITEM_REFUSAL_REASONS } from '../../schemas/trash-item-refusal.ts';
 import { AbsolutePathSchema } from './brain-server.ts';
 
-export const DELETE_LOCAL_BRAIN_REQUEST = 'delete-local-brain';
-
+export const DELETE_OPEN_LOCAL_BRAIN_REQUEST = 'delete-open-local-brain';
+export const CHECK_LOCAL_BRAIN_DELETION_REQUEST = 'check-local-brain-deletion';
+export const DELETE_UNAVAILABLE_LOCAL_BRAIN_REQUEST = 'delete-unavailable-local-brain';
 export const TRASH_BRAIN_FOLDER_ASK = 'trash-brain-folder';
 
 const RequestIdSchema = z.string().min(1);
 
-export const DeleteLocalBrainRequestSchema = z.strictObject({
-  brainId: DeviceBrainIdSchema,
-  moveFolderToTrash: z.boolean(),
-  requestId: RequestIdSchema.meta({
-    description:
-      'Chosen by the app for this request. The background process names it when it asks the app to move the folder to the Trash, and the app moves a folder only for a request it sent.',
-  }),
+export const DeleteOpenLocalBrainRequestSchema = BrainDeleteRequestSchema.extend({
+  requestId: RequestIdSchema,
 });
-export type DeleteLocalBrainRequest = z.output<typeof DeleteLocalBrainRequestSchema>;
+export type DeleteOpenLocalBrainRequest = z.output<typeof DeleteOpenLocalBrainRequestSchema>;
+
+export const CheckLocalBrainDeletionReplySchema = z.discriminatedUnion('kind', [
+  ...BRAIN_DELETION_CHECK_RESULTS,
+  z.strictObject({ kind: z.literal('in-use') }),
+]);
+export type CheckLocalBrainDeletionReply = z.output<typeof CheckLocalBrainDeletionReplySchema>;
+
+export const DeleteUnavailableLocalBrainRequestSchema = DeleteUnavailableBrainRequestSchema.extend({
+  requestId: RequestIdSchema,
+});
+export type DeleteUnavailableLocalBrainRequest = z.output<
+  typeof DeleteUnavailableLocalBrainRequestSchema
+>;
+
+export const DeleteUnavailableLocalBrainReplySchema = z.discriminatedUnion('kind', [
+  UnavailableBrainDeletedSchema,
+  z.strictObject({ kind: z.literal('refused'), reason: UnavailableBrainDeleteRefusalReasonSchema }),
+]);
+export type DeleteUnavailableLocalBrainReply = z.output<
+  typeof DeleteUnavailableLocalBrainReplySchema
+>;
 
 export const TrashBrainFolderAskSchema = z.strictObject({
   requestId: RequestIdSchema,

@@ -3352,6 +3352,9 @@ msgstr "फिर भी दिख सकता है"
 msgid "Can view"
 msgstr "देख सकते हैं"
 
+msgid "Can't delete this brain"
+msgstr "यह ब्रेन नहीं हटाया जा सकता"
+
 msgid "Can’t end with a dot or space."
 msgstr "नाम के अंत में बिंदु या स्पेस नहीं हो सकता।"
 
@@ -3579,6 +3582,9 @@ msgstr "वह ब्रांच चेक आउट करें जिसस�
 
 msgid "Check spelling while typing"
 msgstr "टाइप करते समय वर्तनी जाँचें"
+
+msgid "Check status"
+msgstr "स्थिति जाँचें"
 
 msgid "Check that the original folder is accessible at its original location. To open it as a local brain, restart OpenKnowledge, then choose File → Open folder. If you can choose a workspace, select {computer}."
 msgstr "जाँचें कि मूल फ़ोल्डर अपनी मूल जगह पर उपलब्ध है। इसे लोकल ब्रेन के रूप में खोलने के लिए OpenKnowledge फिर से शुरू करें, फिर “फ़ाइल → फ़ोल्डर खोलें” चुनें। अगर आप कार्यक्षेत्र चुन सकते हैं, तो “{computer}” चुनें।"
@@ -3915,6 +3921,12 @@ msgstr "टैब बंद करें"
 
 msgid "Close terminal"
 msgstr "टर्मिनल बंद करें"
+
+msgid "Close the note window before deleting this brain."
+msgstr "यह ब्रेन हटाने से पहले नोट की विंडो बंद करें।"
+
+msgid "Close the other window before deleting this brain."
+msgstr "यह ब्रेन हटाने से पहले दूसरी विंडो बंद करें।"
 
 msgid "Close this chat's tab to delete it"
 msgstr "इसे हटाने के लिए इस चैट का टैब बंद करें"
@@ -4599,6 +4611,9 @@ msgstr "अभी इस ब्रेन की जाँच नहीं हो
 msgid "Couldn't check this brain; try again in a moment"
 msgstr "इस ब्रेन की जाँच नहीं हो सकी; थोड़ी देर बाद फिर कोशिश करें"
 
+msgid "Couldn't check this brain. Try again."
+msgstr "इस ब्रेन की स्थिति नहीं जाँची जा सकी। फिर से कोशिश करें।"
+
 msgid "Couldn't check this link."
 msgstr "इस लिंक को जांचा नहीं जा सका।"
 
@@ -4956,6 +4971,9 @@ msgstr "ट्रैश में नहीं ले जाया जा सक
 
 msgid "Couldn't open {0}"
 msgstr "{0} नहीं खुल सका"
+
+msgid "Couldn't open {brainName}"
+msgstr "{brainName} नहीं खोला जा सका"
 
 msgid "Couldn't open {file}. Try again."
 msgstr "{file} नहीं खुल सका। फिर से कोशिश करें।"
@@ -5708,6 +5726,9 @@ msgstr "अनुलग्नक हटाना"
 
 msgid "Deleting documents"
 msgstr "दस्तावेज़ हटाना"
+
+msgid "Deleting permanently removes its local history, comments, trash, and any changes not yet written to its files. Existing backups are kept. Any files already in this folder stay on this computer."
+msgstr "हटाने पर इस ब्रेन का स्थानीय इतिहास, टिप्पणियाँ, ट्रैश की सामग्री और इसकी फ़ाइलों में अब तक न सहेजे गए सभी बदलाव हमेशा के लिए हट जाएँगे। मौजूदा बैकअप रखे जाएँगे। इस फ़ोल्डर में पहले से मौजूद फ़ाइलें इसी कंप्यूटर पर रहेंगी।"
 
 msgid "Deleting this brain also moves this folder to the {trash}."
 msgstr "इस ब्रेन को हटाने से यह फ़ोल्डर भी {trash} में चला जाएगा।"
@@ -7408,6 +7429,9 @@ msgstr "पंक्ति पर जाएँ"
 msgid "Go to the passage in {docLabel}"
 msgstr "{docLabel} में अंश पर जाएँ"
 
+msgid "Go to window"
+msgstr "विंडो पर जाएँ"
+
 msgid "Good"
 msgstr "अच्छा"
 
@@ -8485,6 +8509,9 @@ msgstr "पिछली गतिविधि: {lastActivity}"
 
 msgid "Last confirmed staged choice: {stagedLabel}."
 msgstr "अंतिम पुष्टि किया गया तैयार विकल्प: {stagedLabel}।"
+
+msgid "Last known folder"
+msgstr "अंतिम ज्ञात फ़ोल्डर"
 
 msgid "Last modified"
 msgstr "अंतिम संशोधन"
@@ -10710,6 +10737,9 @@ msgstr "हाल का ब्रेन खोलें"
 msgid "Open settings"
 msgstr "सेटिंग खोलें"
 
+msgid "Open Settings → General to delete this brain."
+msgstr "यह ब्रेन हटाने के लिए सेटिंग → सामान्य खोलें।"
+
 msgid "Open Settings."
 msgstr "सेटिंग खोलें।"
 
@@ -12592,6 +12622,9 @@ msgstr "फ़ोल्डर सिंक फिर से शुरू कर�
 
 msgid "Restart OpenKnowledge to finish updating folder sync. Until then, files that fail to sync won't recover on their own."
 msgstr "फ़ोल्डर सिंक का अपडेट पूरा करने के लिए OpenKnowledge फिर से शुरू करें। तब तक, सिंक न हो पाने वाली फ़ाइलें अपने-आप ठीक नहीं होंगी।"
+
+msgid "Restart OpenKnowledge to finish updating, then try again."
+msgstr "अपडेट पूरा करने के लिए OpenKnowledge को फिर से शुरू करें और फिर से कोशिश करें।"
 
 msgid "Restart server"
 msgstr "सर्वर पुनः आरंभ करें"
@@ -15675,6 +15708,9 @@ msgstr "इस ब्रेन को तब तक ट्रांसफ़र 
 msgid "This brain changed or moved. Review it in its current workspace before deleting it."
 msgstr "यह ब्रेन बदल गया है या इसे कहीं और ले जाया गया है। इसे हटाने से पहले इसके मौजूदा कार्यक्षेत्र में इसकी जाँच करें।"
 
+msgid "This brain changed. Check its status before deleting it."
+msgstr "यह ब्रेन बदल गया है। इसे हटाने से पहले इसकी स्थिति जाँचें।"
+
 msgid "This brain could not be created. Create it again."
 msgstr "यह ब्रेन नहीं बनाया जा सका। इसे फिर से बनाएँ।"
 
@@ -15683,6 +15719,9 @@ msgstr "इस ब्रेन में खोज नहीं हो सकी
 
 msgid "This brain couldn't be found; it may have been deleted, or this account can't see it"
 msgstr "यह ब्रेन नहीं मिला; हो सकता है इसे हटा दिया गया हो, या यह खाता इसे न देख सके"
+
+msgid "This brain couldn't be opened."
+msgstr "यह ब्रेन नहीं खोला जा सका।"
 
 msgid "This brain couldn't finish opening, so commenting is off."
 msgstr "यह ब्रेन पूरी तरह नहीं खुल सका, इसलिए टिप्पणी करना बंद है।"
@@ -15719,6 +15758,9 @@ msgstr "यह ब्रेन पहले से {workspaceName} में ह
 
 msgid "This brain is already moving to the cloud."
 msgstr "यह ब्रेन पहले से क्लाउड में ले जाया जा रहा है।"
+
+msgid "This brain is available again"
+msgstr "यह ब्रेन फिर से उपलब्ध है"
 
 msgid "This brain is busy with another setup. Wait for it to finish, then try again."
 msgstr "यह ब्रेन किसी दूसरे सेटअप में व्यस्त है। उसके पूरा होने का इंतज़ार करें, फिर कोशिश करें।"
@@ -15819,6 +15861,9 @@ msgstr "यह ब्रेन ब्रांच <0/> के साथ सि�
 msgid "This brain was linked to this folder before."
 msgstr "यह ब्रेन पहले इस फ़ोल्डर से लिंक था।"
 
+msgid "This brain was saved by a newer version of OpenKnowledge. Updating OpenKnowledge may open it."
+msgstr "यह ब्रेन OpenKnowledge के नए वर्शन में सहेजा गया था। OpenKnowledge को अपडेट करने के बाद शायद आप इसे खोल सकें।"
+
 msgid "This brain wasn't deleted because of an access problem on our side. Contact support so we can fix it."
 msgstr "हमारी ओर की एक्सेस समस्या के कारण यह ब्रेन नहीं हटाया गया। सहायता टीम से संपर्क करें ताकि हम इसे ठीक कर सकें।"
 
@@ -15854,6 +15899,9 @@ msgstr "इस ब्रेन के फ़ोल्डर में ऐसी 
 
 msgid "This brain's folder is too large or unreadable to check fully for files that can run commands on this computer when {0} starts. Files like that may come from someone else, such as a teammate or a repository you downloaded."
 msgstr "इस ब्रेन का फ़ोल्डर इतना बड़ा या अपठनीय है कि उसमें {0} शुरू होने पर इस कंप्यूटर पर कमांड चला सकने वाली फ़ाइलों की पूरी जाँच नहीं हो सकती। ऐसी फ़ाइलें किसी और से आई हो सकती हैं, जैसे किसी साथी से या आपकी डाउनलोड की गई किसी रिपॉज़िटरी से।"
+
+msgid "This brain's local database is damaged."
+msgstr "इस ब्रेन का स्थानीय डेटाबेस क्षतिग्रस्त है।"
 
 msgid "This brain's running server doesn't support live editing. Restart OpenKnowledge to fix."
 msgstr "इस ब्रेन का चल रहा सर्वर जीवंत संपादन का समर्थन नहीं करता। ठीक करने के लिए OpenKnowledge पुनः आरंभ करें।"
@@ -17922,6 +17970,9 @@ msgstr "यह आमंत्रण लोड नहीं हो सका"
 
 msgid "We could not send a code right now. Try again in a moment."
 msgstr "अभी कोड नहीं भेजा जा सका। थोड़ी देर में फिर कोशिश करें।"
+
+msgid "We couldn't confirm whether this brain was deleted. Check its status before trying again."
+msgstr "हम पुष्टि नहीं कर सके कि यह ब्रेन हटाया गया है या नहीं। फिर से कोशिश करने से पहले इसकी स्थिति जाँचें।"
 
 msgid "We couldn't confirm whether this brain was deleted. Refresh the page or reopen the app to check before trying again."
 msgstr "हम पुष्टि नहीं कर सके कि यह ब्रेन हटाया गया या नहीं। फिर कोशिश करने से पहले जाँचने के लिए पेज रीफ़्रेश करें या ऐप फिर से खोलें।"

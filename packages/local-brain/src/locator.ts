@@ -48,6 +48,7 @@ export {
   type BrainLocator,
   type BrainLocatorConversion,
   brainLocatorPath,
+  brainLocatorPathIn,
   isBrainGeneration,
   isBrainId,
   isMissingPathError,

@@ -1,4 +1,7 @@
-import type { BrainDeleteRequest, BrainDeletion } from '@inkeep/openknowledge-core/shell-bridge';
+import type {
+  BrainDeleteRequest,
+  BrainDeletion,
+} from '@inkeep/openknowledge-core/local-brain-deletion';
 import { afterEach, expect, test } from 'vitest';
 import { connectFetchMcpClient } from '../../../client.test-helper.ts';
 import { runBrainsDelete } from '../../federated/brain-delete.ts';

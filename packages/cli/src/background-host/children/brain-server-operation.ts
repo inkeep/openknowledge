@@ -316,15 +316,17 @@ export function createBrainServerOperation(
         return failedWith({
           kind: 'project-open-refused',
           message: `The folder ${folder.contentRoot}, where this brain was last opened, could not be read (${folder.detail}).`,
-          ...(folder.obstruction === undefined
-            ? {}
-            : {
-                lockRefusal: {
-                  reason: 'directory-obstruction',
-                  lockPath: lockFilePath(brainLockDir(folder.contentRoot, 'folder'), 'server'),
-                  directory: folder.obstruction,
-                },
-              }),
+          ...(folder.newerRelease
+            ? { unopenableCause: 'newer-version' }
+            : folder.obstruction === undefined
+              ? {}
+              : {
+                  lockRefusal: {
+                    reason: 'directory-obstruction',
+                    lockPath: lockFilePath(brainLockDir(folder.contentRoot, 'folder'), 'server'),
+                    directory: folder.obstruction,
+                  },
+                }),
         });
     }
   };
@@ -369,6 +371,11 @@ export function createBrainServerOperation(
         return failedWith({
           kind: 'project-open-refused',
           message: noPlaceGiven(brainId, found),
+          ...(found.kind === 'unreadable' && found.reason === 'corrupt'
+            ? { unopenableCause: 'damaged' }
+            : found.kind === 'unreadable' && found.reason === 'newer-schema'
+              ? { unopenableCause: 'newer-version' }
+              : {}),
         });
     }
   };

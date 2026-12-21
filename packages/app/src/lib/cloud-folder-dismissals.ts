@@ -3,7 +3,7 @@ import { useSyncExternalStore } from 'react';
 import { localItem, type StoredItem } from '@/lib/browser-storage/web-storage';
 import { pageBrain, shownBrainStorageScope, subscribePageBrain } from '@/lib/storage-scope';
 
-const DISMISSED_INCIDENTS_BASE = 'cloud-folder-dismissed-incidents-v1';
+export const DISMISSED_INCIDENTS_BASE = 'cloud-folder-dismissed-incidents-v1';
 
 export const DISMISSED_INCIDENTS_KEPT = 200;
 

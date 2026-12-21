@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import { realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { CLIENT_RUNTIME_VERSION_FALLBACK } from '@inkeep/openknowledge-core/client-version';
@@ -17,6 +16,15 @@ import type {
   CloudFolderState,
 } from '@inkeep/openknowledge-core/desktop-bridge';
 import {
+  type BrainDeletedEvent,
+  BrainDeletedEventSchema,
+  type BrainDeleteRequest,
+  type BrainDeletion,
+  BrainDeletionSchema,
+  type CheckBrainDeletionRequest,
+  type DeleteUnavailableBrainRequest,
+} from '@inkeep/openknowledge-core/local-brain-deletion';
+import {
   APP_CHATS_REQUEST,
   APP_POLLING_REQUEST,
   APP_WINDOWS_REQUEST,
@@ -25,12 +33,18 @@ import {
   BACKGROUND_COPY,
   type BackgroundHostPaths,
   backgroundProcessName,
+  CHECK_LOCAL_BRAIN_DELETION_REQUEST,
+  type CheckLocalBrainDeletionReply,
+  CheckLocalBrainDeletionReplySchema,
   CloudFolderSyncBindingSchema,
   type ControlClient,
   type ControlDrainClient,
   ControlError,
   createUnansweredHostRecovery,
-  DELETE_LOCAL_BRAIN_REQUEST,
+  DELETE_OPEN_LOCAL_BRAIN_REQUEST,
+  DELETE_UNAVAILABLE_LOCAL_BRAIN_REQUEST,
+  type DeleteUnavailableLocalBrainReply,
+  DeleteUnavailableLocalBrainReplySchema,
   type DrainParams,
   GatewayConflictError,
   type GatewayDiscovery,
@@ -45,6 +59,7 @@ import {
   LOCAL_ENDPOINT_REQUEST,
   LocalEndpointReplySchema,
   type LocalEndpointValue,
+  LostControlCall,
   MENU_COPY,
   pinnedHostExpectation,
   QUIT_WINDOWS_ASK,
@@ -61,7 +76,6 @@ import {
   watchControlLiveness,
   writeHostSafetyDiagnostic,
 } from '@inkeep/openknowledge-core/server';
-import type { BrainDeleteRequest } from '@inkeep/openknowledge-core/shell-bridge';
 import {
   type AssetHandoffRecords,
   type CloudFolderBinding,
@@ -207,6 +221,10 @@ export type BackgroundHostStartService =
   | { readonly kind: 'conflict' }
   | { readonly kind: 'unavailable'; readonly message: string };
 
+type DeletionError = { kind: 'error'; message: string };
+type NotStarted = { kind: 'not-started'; reason: 'unanswered' | 'host-update-required' };
+type UpdateRequired = { kind: 'refused'; reason: 'host-update-required' };
+
 export interface BackgroundHostClient {
   readonly folderBindings: RemoteFolderBindingManager;
   readonly stagingRoots: StagingRoots;
@@ -221,7 +239,20 @@ export interface BackgroundHostClient {
   attach(): Promise<BackgroundHostStatus>;
   serviceAtStart(): Promise<BackgroundHostStartService>;
   connectForOpen(): Promise<BrainServerConnection>;
-  deleteLocalBrain(request: BrainDeleteRequest): Promise<unknown>;
+  deleteOpenLocalBrain(
+    request: BrainDeleteRequest,
+    requestId: string,
+  ): Promise<
+    BrainDeletion | { kind: 'refused'; refusal: { reason: NotStarted['reason'] } } | DeletionError
+  >;
+  onBrainDeleted(listener: (event: BrainDeletedEvent) => void): () => void;
+  checkLocalBrainDeletion(
+    request: CheckBrainDeletionRequest,
+  ): Promise<CheckLocalBrainDeletionReply | UpdateRequired | DeletionError>;
+  deleteUnavailableLocalBrain(
+    request: DeleteUnavailableBrainRequest,
+    requestId: string,
+  ): Promise<DeleteUnavailableLocalBrainReply | UpdateRequired | DeletionError>;
   localEndpoint(): Promise<LocalEndpointRead>;
   start(): Promise<BackgroundHostStatus>;
   addresses(): BackgroundHostAddresses;
@@ -320,6 +351,7 @@ export function createBackgroundHostClient(deps: BackgroundHostClientDeps): Back
   let updateDrain: Promise<void> | null = null;
   const closeSignals = new WeakMap<ControlDrainClient, Promise<void>>();
   const statusListeners = new Set<(status: BackgroundHostStatus) => void>();
+  const deletedListeners = new Set<(event: BrainDeletedEvent) => void>();
   const personalSettingsListeners = new Set<() => void>();
   const folderListeners = new Set<(event: FolderRelayEvent) => void>();
   const startWaiters = new Set<() => void>();
@@ -708,8 +740,15 @@ export function createBackgroundHostClient(deps: BackgroundHostClientDeps): Back
     client.answer((kind, params) => answer(client, kind, params));
     const device = client.hello.service?.kind === 'device';
     await client.subscribe(
-      device ? ['menu', 'settings'] : ['folders', 'gateway', 'menu', 'settings'],
+      device
+        ? ['menu', 'settings', 'brain-deleted']
+        : ['folders', 'gateway', 'menu', 'settings', 'brain-deleted'],
       (topic, event) => {
+        if (topic === 'brain-deleted') {
+          const receipt = BrainDeletedEventSchema.safeParse(event);
+          if (receipt.success) for (const listener of deletedListeners) listener(receipt.data);
+          return;
+        }
         if (topic === 'settings') {
           for (const listener of personalSettingsListeners) listener();
           return;
@@ -1165,6 +1204,35 @@ export function createBackgroundHostClient(deps: BackgroundHostClientDeps): Back
           ? `${SHUTDOWN_UNCONFIRMED_MESSAGE} Log: ${deps.paths.logPath}`
           : BACKGROUND_COPY.notRunningNote;
 
+  async function deletionCall<T>(
+    brainId: BrainDeleteRequest['brainId'],
+    schema: z.ZodType<T>,
+    send: (client: ControlClient) => Promise<unknown>,
+  ): Promise<T | NotStarted | DeletionError> {
+    let client: ControlClient | null = null;
+    try {
+      client = control ?? (await connect(null));
+      if (!client) return { kind: 'not-started', reason: 'unanswered' };
+      const reply = schema.safeParse(await send(client));
+      if (reply.success) return reply.data;
+      deps.logger.warn(
+        { event: 'brain-deletion.unreadable', brainId },
+        'Could not read the deletion reply.',
+      );
+      return { kind: 'error', message: 'The answer to the delete could not be read.' };
+    } catch (error) {
+      if (!client || (error instanceof LostControlCall && error.delivery === 'unsent'))
+        return { kind: 'not-started', reason: 'unanswered' };
+      if (error instanceof ControlError && error.code === 'unsupported')
+        return { kind: 'not-started', reason: 'host-update-required' };
+      deps.logger.warn(
+        { event: 'brain-deletion.unanswered', brainId, err: error },
+        'No deletion reply.',
+      );
+      return { kind: 'error', message: error instanceof Error ? error.message : String(error) };
+    }
+  }
+
   const request = async (kind: string, params: Record<string, unknown>) => {
     const client = control ?? (await connect(null));
     if (!client) throw new ControlError('failed', unavailableNotice());
@@ -1374,16 +1442,42 @@ export function createBackgroundHostClient(deps: BackgroundHostClientDeps): Back
         });
       }
     },
-    async deleteLocalBrain(request) {
-      const client = control ?? (await connect(null));
-      if (!client) throw new ControlError('failed', unavailableNotice());
-      const requestId = randomUUID();
-      if (request.moveFolderToTrash) pendingDeletes.set(requestId, { client });
-      try {
-        return await client.request(DELETE_LOCAL_BRAIN_REQUEST, { ...request, requestId });
-      } finally {
-        pendingDeletes.delete(requestId);
-      }
+    onBrainDeleted(listener) {
+      deletedListeners.add(listener);
+      return () => deletedListeners.delete(listener);
+    },
+    async checkLocalBrainDeletion(request) {
+      const reply = await deletionCall(
+        request.brainId,
+        CheckLocalBrainDeletionReplySchema,
+        (client) => client.request(CHECK_LOCAL_BRAIN_DELETION_REQUEST, request),
+      );
+      if (reply.kind !== 'not-started') return reply;
+      return reply.reason === 'unanswered'
+        ? { kind: 'unavailable', message: unavailableNotice() }
+        : { kind: 'refused', reason: reply.reason };
+    },
+    async deleteUnavailableLocalBrain(request, requestId) {
+      const reply = await deletionCall(
+        request.brainId,
+        DeleteUnavailableLocalBrainReplySchema,
+        (client) =>
+          client.request(DELETE_UNAVAILABLE_LOCAL_BRAIN_REQUEST, { ...request, requestId }),
+      );
+      return reply.kind === 'not-started' ? { kind: 'refused', reason: reply.reason } : reply;
+    },
+    async deleteOpenLocalBrain(request, requestId) {
+      const reply = await deletionCall(request.brainId, BrainDeletionSchema, async (client) => {
+        if (request.moveFolderToTrash) pendingDeletes.set(requestId, { client });
+        try {
+          return await client.request(DELETE_OPEN_LOCAL_BRAIN_REQUEST, { ...request, requestId });
+        } finally {
+          pendingDeletes.delete(requestId);
+        }
+      });
+      return reply.kind === 'not-started'
+        ? { kind: 'refused', refusal: { reason: reply.reason } }
+        : reply;
     },
     async connectForOpen() {
       await connecting;

@@ -12,7 +12,7 @@ import {
 import type { FirstFolderSync, FolderLinkStatus } from '@/lib/folder-link';
 import { pageBrain, shownBrainStorageScope, subscribePageBrain } from '@/lib/storage-scope';
 
-const FIRST_SYNC_BASE = 'cloud-folder-first-sync-v1';
+export const FIRST_SYNC_BASE = 'cloud-folder-first-sync-v1';
 
 const listeners = new Set<() => void>();
 

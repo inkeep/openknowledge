@@ -47,6 +47,7 @@ export {
 } from './local-brains-folder.ts';
 export {
   brainLockDir,
+  brainLockDirIn,
   brainStateFolderRecordPath,
   brainStateFoldersDir,
   brainStateRoot,
@@ -58,6 +59,7 @@ export {
   isFolderStateRoot,
   NAMED_BRAIN_PRINCIPAL_FILE,
   recordBrainStateFolder,
+  recordedBrainStateFolder,
 } from './named-brain-lock-dir.ts';
 export { carryLocalPrincipalId } from './principal-id.ts';
 export { PROTOCOL_VERSION } from './protocol-version.ts';
@@ -74,6 +76,7 @@ export { LOCAL_BRAIN_OPEN_ERROR_CODES } from './schemas/local-import-progress.ts
 export {
   BRAIN_SETTINGS_COPY_FILE,
   brainSettingsCopyPath,
+  brainSettingsCopyPathIn,
   hasBrainSettingsCopy,
   inspectBrainSettingsCopy,
 } from './settings/brain-settings-copy.ts';

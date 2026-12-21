@@ -70,7 +70,7 @@ interface KnownTabTargets {
 }
 
 const NO_PATHS: ReadonlySet<string> = new Set<string>();
-const EDITOR_TAB_SESSION_BASE = 'editor-tabs-v3';
+export const EDITOR_TAB_SESSION_BASE = 'editor-tabs-v3';
 const FOLDER_TAB_PREFIX = '\u0000folder:';
 const ASSET_TAB_PREFIX = '\u0000asset:';
 const SKILL_FILE_TAB_PREFIX = '\u0000skill-file:';

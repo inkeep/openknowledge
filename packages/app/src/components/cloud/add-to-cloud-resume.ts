@@ -1,9 +1,11 @@
 import { sessionItem } from '@/lib/browser-storage/web-storage';
 import { brainStorageScope } from '@/lib/storage-scope';
 
+export const ADD_TO_CLOUD_RESUME_BASE = 'ok-add-to-cloud-resume-v1';
+
 function resumeNote() {
   const scope = brainStorageScope();
-  return scope === undefined ? undefined : sessionItem('ok-add-to-cloud-resume-v1', scope);
+  return scope === undefined ? undefined : sessionItem(ADD_TO_CLOUD_RESUME_BASE, scope);
 }
 
 export function noteAddToCloudResume(): void {

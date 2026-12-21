@@ -1,4 +1,9 @@
-import { type ScopedStorageScope, storageName } from '@inkeep/openknowledge-core/names';
+import {
+  isStorageNameInScope,
+  type ScopedStorageScope,
+  storageName,
+  storageNameBase,
+} from '@inkeep/openknowledge-core/names';
 
 export type BrowserStorageScope =
   | ScopedStorageScope
@@ -97,4 +102,26 @@ export function sessionItem(
 export function sessionItem(base: string, scope: BrowserStorageScope): WebStorageItem | undefined;
 export function sessionItem(base: string, scope: BrowserStorageScope): WebStorageItem | undefined {
   return webStorageItem('sessionStorage', base, scope);
+}
+
+export function removeScopedItems(
+  scope: ScopedStorageScope,
+  local: ReadonlySet<string>,
+  session: ReadonlySet<string>,
+): void {
+  for (const area of ['localStorage', 'sessionStorage'] as const) {
+    try {
+      const storage = globalThis[area];
+      const bases = area === 'localStorage' ? local : session;
+      for (let index = storage.length - 1; index >= 0; index--) {
+        const name = storage.key(index);
+        if (name === null || !isStorageNameInScope(name, scope)) continue;
+        const base = storageNameBase(name);
+        if (base !== undefined && bases.has(base)) storage.removeItem(name);
+      }
+    } catch (error) {
+      rethrowUnlessRefusedByBrowser(error);
+      console.warn('[brain-storage] Could not remove cached items', error);
+    }
+  }
 }

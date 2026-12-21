@@ -7,6 +7,7 @@ import {
 import Database from 'better-sqlite3';
 import { isBusyError, isCorruptDatabase } from './db/errors.ts';
 import { localSearchMigrations } from './db/local-search-migrations.generated.ts';
+import { assertBrainIntact } from './db/migrate.ts';
 import type { BrainMigration } from './db/migration-bundle.ts';
 import { migrations as shippedMigrations } from './db/migrations.generated.ts';
 import { preSquashLedger } from './db/pre-squash-ledger.ts';
@@ -53,11 +54,12 @@ export type LocalStoreInspection =
     }
   | {
       readonly ok: false;
-      readonly reason: 'missing' | 'newer-schema' | 'unreadable' | 'busy';
+      readonly reason: 'missing' | 'newer-schema' | 'unreadable' | 'busy' | 'corrupt';
       readonly detail: string;
     };
 
 export interface InspectLocalStoreOptions {
+  readonly fresh?: 'quick' | 'integrity';
   readonly includeRootIdentity?: boolean;
   readonly nativeBinding?: string;
   readonly migrations?: readonly BrainMigration[];
@@ -273,6 +275,7 @@ function inspectStore(
   options: InspectLocalStoreOptions,
 ): LocalStoreInspection {
   const migrations = options.migrations ?? shippedMigrations;
+  if (options.fresh) return readStore(databasePath, options, migrations);
   const signature = storeSignature(databasePath);
   const held = heldInspections.get(databasePath);
   if (signature !== undefined && held?.signature === signature && held.migrations === migrations)
@@ -304,7 +307,11 @@ function readStore(
   const answerBusy = options.whenBusy !== undefined;
   const failed = (error: unknown, otherwise: 'missing' | 'unreadable'): LocalStoreInspection => ({
     ok: false,
-    reason: answerBusy && isBusyError(error) ? 'busy' : otherwise,
+    reason: isCorruptDatabase(error)
+      ? 'corrupt'
+      : answerBusy && isBusyError(error)
+        ? 'busy'
+        : otherwise,
     detail: error instanceof Error ? error.message : String(error),
   });
   let conn: Database.Database;
@@ -344,6 +351,7 @@ function readStore(
           created_at: number;
         }[])
       : [];
+    if (options.fresh === 'integrity') assertBrainIntact(databasePath, options.nativeBinding);
     return {
       ok: true,
       schema: typeof schema === 'object' ? 'older' : schema,

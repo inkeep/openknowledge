@@ -6,14 +6,11 @@ import { useSignedInAccount } from '../shell-data';
 import { ThisMacHomeScreen } from '../ThisMacHomeScreen';
 import { THIS_COMPUTER_HOME_PATH } from '../this-computer-paths';
 import { openFileInItsWindow, revealLocalBrainFolder } from './local-brain-actions';
-import {
-  goToDeleteLocalBrain,
-  goToLocalBrainSettings,
-  switchToLocalBrain,
-} from './local-brain-navigation';
+import { goToLocalBrainSettings, switchToLocalBrain } from './local-brain-navigation';
 import { openNewBrainDialog } from './NewBrainDialogHost';
 import { openFolderDialog } from './OpenFolderDialogHost';
 import { useAccountSignInAction } from './sign-in-action';
+import { requestUnavailableDelete } from './UnavailableBrainDeleteHost';
 import { windowBridge } from './window-bridge';
 
 export function ThisMacHomeRoute() {
@@ -36,7 +33,7 @@ export function ThisMacHomeRoute() {
       }
       openBrain={(brainId) => void switchToLocalBrain(router, { brainId, focus: 'heading' })}
       openBrainSettings={(brainId) => void goToLocalBrainSettings(router, brainId)}
-      deleteMissingBrain={(brainId) => void goToDeleteLocalBrain(router, brainId)}
+      deleteUnavailableBrain={requestUnavailableDelete}
       revealBrainFolder={revealLocalBrainFolder}
       openInNewWindow={openLocalBrainInNewWindow}
       homeDirectory={bridge.config.homeDirectory ?? null}

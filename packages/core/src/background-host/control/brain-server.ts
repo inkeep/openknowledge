@@ -5,7 +5,7 @@ import { NameSchema } from '../../schemas/api/name.ts';
 import {
   conversionNoticeFields,
   LocalImportProgressSchema,
-  ServerLockRefusalSchema,
+  openRefusalDetails,
 } from '../../schemas/local-import-progress.ts';
 
 export const START_BRAIN_SERVER_REQUEST = 'start-project-server';
@@ -178,11 +178,8 @@ const KNOWN_FAILURE_SCHEMAS = [
   }),
   z.object({ kind: z.literal('project-folder-copy'), message }),
   z.object({ kind: z.literal('project-open-elsewhere'), message }),
-  z.object({
-    kind: z.literal('project-open-refused'),
-    message,
-    lockRefusal: ServerLockRefusalSchema.optional(),
-  }),
+  z.object({ kind: z.literal('project-open-refused'), message, ...openRefusalDetails[0] }),
+  z.object({ kind: z.literal('project-open-refused'), message, ...openRefusalDetails[1] }),
   z.object({ kind: z.literal('project-not-found'), message }),
   z.object({
     kind: z.literal('project-folder-missing'),
@@ -224,7 +221,7 @@ const KNOWN_FAILURE_SCHEMAS = [
   }),
 ] as const;
 
-export const BrainServerStartFailureSchema = z.discriminatedUnion('kind', KNOWN_FAILURE_SCHEMAS);
+export const BrainServerStartFailureSchema = z.union(KNOWN_FAILURE_SCHEMAS);
 export type BrainServerStartFailure = z.infer<typeof BrainServerStartFailureSchema>;
 export type BrainServerStartFailureKind = BrainServerStartFailure['kind'];
 export type HolderStopFailure = (typeof HOLDER_STOP_FAILURES)[number];

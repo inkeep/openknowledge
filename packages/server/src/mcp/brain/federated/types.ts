@@ -1,11 +1,14 @@
 import type { IndexedBrain, IndexedWorkspace } from '@inkeep/openknowledge-core';
 import type {
+  BrainDeleteRequest,
+  BrainDeletion,
+} from '@inkeep/openknowledge-core/local-brain-deletion';
+import type {
   CreateLocalBrainReply,
   CreateLocalBrainRequest,
   FolderSyncReply,
   FolderSyncRequest,
 } from '@inkeep/openknowledge-core/server';
-import type { BrainDeleteRequest, BrainDeletion } from '@inkeep/openknowledge-core/shell-bridge';
 import type { CallToolResult } from '@modelcontextprotocol/server';
 import type { z } from 'zod';
 import type { BrainToolDefinition } from '../definitions.ts';

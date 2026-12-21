@@ -1,3 +1,7 @@
+import type {
+  BrainDeleteRefusal,
+  BrainDeletion,
+} from '@inkeep/openknowledge-core/local-brain-deletion';
 import { DeviceBrainIdSchema } from '@inkeep/openknowledge-core/names';
 import {
   type ErrorName,
@@ -5,7 +9,6 @@ import {
   isPublicApiAnswerObject,
   replyWarnings,
 } from '@inkeep/openknowledge-core/public-api';
-import type { BrainDeleteRefusal, BrainDeletion } from '@inkeep/openknowledge-core/shell-bridge';
 import type { CallToolResult } from '@modelcontextprotocol/server';
 import {
   BRAINS_DELETE,

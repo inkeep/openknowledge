@@ -1,5 +1,5 @@
 import { lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
-import { basename, dirname, join, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import {
   boundedCauseCode,
   cloudMoveMessage,
@@ -43,6 +43,7 @@ import {
   recordImportedBrain,
 } from './brain-metadata.ts';
 import { canonical } from './brain-root.ts';
+import { readBrainSummary } from './brain-summary.ts';
 import { isConversionOf } from './conversion-read.ts';
 import { directoryConversionSync } from './directory-conversion.ts';
 import { earlierBrainRefusal } from './earlier-brain.ts';
@@ -90,6 +91,9 @@ export interface ImportedLocalBrain {
 type UnavailableReason =
   | 'newer-schema'
   | 'unreadable-database'
+  | 'record-unreadable'
+  | 'binding-refused'
+  | 'corrupt-database'
   | 'import-incomplete'
   | 'folder-missing'
   | 'folder-changed'
@@ -108,6 +112,7 @@ interface UnavailableEntryFields {
   readonly alias?: string;
   readonly projectId?: string;
   readonly contentRoot?: string;
+  readonly displayFolder?: string;
   readonly name?: string;
   readonly description?: string;
   readonly lastOpenedAt?: number;
@@ -174,7 +179,11 @@ export type LocalBrainLookup =
     }
   | { readonly kind: 'absent' }
   | { readonly kind: 'unbound' }
-  | { readonly kind: 'unreadable'; readonly detail: string };
+  | {
+      readonly kind: 'unreadable';
+      readonly detail: string;
+      readonly reason?: 'newer-schema' | 'corrupt' | 'busy' | 'binding-refused' | 'unreadable';
+    };
 
 export type LocalBrainFolderCheck =
   | {
@@ -194,6 +203,7 @@ export type LocalBrainFolderCheck =
       readonly contentRoot: string;
       readonly detail: string;
       readonly obstruction?: string;
+      readonly newerRelease?: true;
     }
   | { readonly kind: 'no-folder' };
 
@@ -210,6 +220,7 @@ export interface ListLocalBrainRecordsOptions extends DiscoverLocalBrainsOptions
 
 export interface LocalBrainEntryOptions extends DiscoverLocalBrainsOptions {
   readonly whenDatabaseBusy?: 'answer-after-wait';
+  readonly fresh?: 'quick' | 'integrity';
 }
 
 type DatabaseBusy =
@@ -242,6 +253,7 @@ interface DiscoveryOptions {
   readonly stateRoot?: string;
   readonly binding: DiscoveryBinding;
   readonly whenDatabaseBusy?: DatabaseBusy;
+  readonly fresh?: LocalBrainEntryOptions['fresh'];
 }
 
 type UsableBinding = Exclude<DiscoveryBinding, { readonly kind: 'refused' }>;
@@ -296,6 +308,7 @@ const inspectOptions = (binding: UsableBinding) =>
 
 const listingInspectOptions = (binding: UsableBinding, options: DiscoveryOptions) => ({
   ...inspectOptions(binding),
+  fresh: options.fresh,
   includeRootIdentity: true,
   ...(options.whenDatabaseBusy === undefined ? {} : { whenBusy: options.whenDatabaseBusy }),
 });
@@ -365,6 +378,18 @@ function settledAlias(
   return alias !== undefined && aliasClaimOwner(brainsRoot, alias) === brainId ? alias : undefined;
 }
 
+function displayIdentity(directory: string, brainId: string) {
+  const summary = readBrainSummary(directory, 'display');
+  if (summary?.brainId !== brainId) return {};
+  return {
+    ...(summary.name.trim() ? { name: summary.name } : {}),
+    ...(isAbsolute(summary.rootPath) ? { displayFolder: summary.rootPath } : {}),
+    ...(summary.lastOpenedAtIso === null
+      ? {}
+      : { lastOpenedAt: Date.parse(summary.lastOpenedAtIso) }),
+  };
+}
+
 function importedRecord(
   brainsRoot: string,
   directory: string,
@@ -379,7 +404,7 @@ function importedRecord(
     return decided(
       unavailable(
         directory,
-        'unreadable-database',
+        'binding-refused',
         `Local brain \`${identity.alias ?? brainId}\` cannot be opened because the packaged SQLite binding was refused (${options.binding.cause}); update or reinstall OpenKnowledge to use it.`,
         identity,
       ),
@@ -388,28 +413,39 @@ function importedRecord(
     databasePath,
     listingInspectOptions(options.binding, options),
   );
-  if (!inspection.ok)
+  if (!inspection.ok && (inspection.reason === 'corrupt' || inspection.reason === 'newer-schema')) {
+    const display = { ...identity, ...displayIdentity(directory, brainId) };
     return decided(
       inspection.reason === 'newer-schema'
         ? unavailable(
             directory,
             'newer-schema',
             'A local brain was written by a newer OpenKnowledge version; update OpenKnowledge to use it.',
+            display,
+          )
+        : unavailable(
+            directory,
+            'corrupt-database',
+            `A local brain database is damaged (${inspection.detail}).`,
+            display,
+          ),
+    );
+  }
+  if (!inspection.ok)
+    return decided(
+      inspection.reason === 'busy'
+        ? unavailable(
+            directory,
+            'database-busy',
+            `Local brain \`${identity.alias ?? brainId}\` is busy right now; try again in a moment.`,
             identity,
           )
-        : inspection.reason === 'busy'
-          ? unavailable(
-              directory,
-              'database-busy',
-              `Local brain \`${identity.alias ?? brainId}\` is busy right now; try again in a moment.`,
-              identity,
-            )
-          : unavailable(
-              directory,
-              'unreadable-database',
-              `A local brain database could not be read (${inspection.detail}).`,
-              identity,
-            ),
+        : unavailable(
+            directory,
+            'unreadable-database',
+            `A local brain database could not be read (${inspection.detail}).`,
+            identity,
+          ),
     );
   const stored = inspection.brains.find((brain) => brain.brainId === brainId);
   const storedIdentity = {
@@ -757,7 +793,7 @@ function entryFor(
 type StoredBinding =
   | { readonly kind: 'bound'; readonly binding: InspectedBinding }
   | { readonly kind: 'unbound' }
-  | { readonly kind: 'unreadable'; readonly detail: string };
+  | Extract<LocalBrainLookup, { kind: 'unreadable' }>;
 
 function storedBinding(
   brainsRoot: string,
@@ -768,15 +804,18 @@ function storedBinding(
   if (binding.kind === 'refused')
     return {
       kind: 'unreadable',
+      reason: 'binding-refused',
       detail: `the packaged SQLite binding was refused (${binding.cause}); update or reinstall OpenKnowledge to use it`,
     };
   const inspection = inspectLocalStore(join(brainsRoot, brainId, BRAIN_DATABASE_FILE), {
     ...inspectOptions(binding),
+    whenBusy: 'answer-after-wait',
     includeRootIdentity,
   });
   if (!inspection.ok)
     return {
       kind: 'unreadable',
+      reason: inspection.reason === 'missing' ? 'unreadable' : inspection.reason,
       detail:
         inspection.reason === 'newer-schema'
           ? 'it was written by a newer OpenKnowledge version; update OpenKnowledge to use it'
@@ -969,6 +1008,7 @@ export function checkLocalBrainFolder(
           folder.error instanceof NewerBrainLocatorError
             ? 'it was opened by a newer OpenKnowledge version; update OpenKnowledge to use it'
             : errorDetail(folder.error),
+        ...(folder.error instanceof NewerBrainLocatorError ? { newerRelease: true } : {}),
         ...(folder.error instanceof UnsafeBrainMetadataError
           ? { obstruction: folder.error.path }
           : {}),
@@ -1150,7 +1190,7 @@ export function localBrainCheck(
   name: string,
   requested: LocalBrainEntryOptions = {},
 ): CheckedLocalBrain | undefined {
-  const options = withNativeBinding(requested);
+  const options = { ...withNativeBinding(requested), fresh: requested.fresh };
   const brainsRoot = localBrainsRoot(options.stateRoot);
   const directory = join(brainsRoot, name);
   const record = readRecord(directory, name);
@@ -1158,7 +1198,7 @@ export function localBrainCheck(
     return {
       entry: unavailable(
         directory,
-        'unreadable-database',
+        'record-unreadable',
         `A local brain record could not be read (${errorDetail(record.error)}).`,
         isBrainId(name) ? { projectId: name } : {},
       ),

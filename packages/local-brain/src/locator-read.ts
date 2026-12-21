@@ -3,6 +3,7 @@ import { dirname, join } from 'node:path';
 import type { BrainOpenRefusalCode } from '@inkeep/openknowledge-core';
 import { windowsSegmentHazard } from '@inkeep/openknowledge-core/asset-naming';
 import {
+  brainLockDirIn,
   brainStateRoot,
   LOCAL_BRAIN_OPEN_ERROR_CODES,
 } from '@inkeep/openknowledge-core/brain-discovery';
@@ -165,7 +166,10 @@ export function locatorWithConversion(
 }
 
 export function brainLocatorPath(folder: string): string {
-  const directory = join(brainStateRoot(folder), OPENKNOWLEDGE_DIR, LOCAL_DIR);
+  return brainLocatorPathIn(brainLockDirIn(brainStateRoot(folder)));
+}
+
+export function brainLocatorPathIn(directory: string): string {
   return join(directory, locatorFileNameIn(directory) ?? brainLocatorFileName());
 }
 

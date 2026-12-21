@@ -78,9 +78,6 @@ export interface WindowTargetDelivery {
   readonly delivery: number;
 }
 
-export const BrainDeletedRequestSchema = z.strictObject({ brain: BrainIdentitySchema });
-export type BrainDeletedRequest = z.output<typeof BrainDeletedRequestSchema>;
-
 export const ForgetRecentRequestSchema = z.strictObject({ brain: BrainIdentitySchema });
 export type ForgetRecentRequest = z.output<typeof ForgetRecentRequestSchema>;
 
@@ -95,7 +92,6 @@ export const LandingRequestSchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('take-target') }),
   z.strictObject({ kind: z.literal('target-not-followed'), delivery: z.number().int().positive() }),
   z.strictObject({ kind: z.literal('open-window'), ...brainTargetFields }),
-  z.strictObject({ kind: z.literal('brain-deleted'), ...BrainDeletedRequestSchema.shape }),
   z.strictObject({ kind: z.literal('recent-brains') }),
   z.strictObject({ kind: z.literal('forget-recent'), ...ForgetRecentRequestSchema.shape }),
   z.strictObject({ kind: z.literal('land'), target: WindowTargetSchema }),
@@ -107,7 +103,6 @@ export const LandingResultSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('take-target'), result: WindowTargetSchema.nullable() }),
   z.object({ kind: z.literal('target-not-followed'), result: z.null() }),
   z.object({ kind: z.literal('open-window'), result: z.null() }),
-  z.object({ kind: z.literal('brain-deleted'), result: z.null() }),
   z.object({ kind: z.literal('recent-brains'), result: z.array(RecentBrainEntrySchema) }),
   z.object({ kind: z.literal('forget-recent'), result: z.null() }),
   z.object({ kind: z.literal('land'), result: z.null() }),

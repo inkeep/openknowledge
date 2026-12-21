@@ -32,7 +32,7 @@ import {
 import { afterEach, assert, beforeEach, expect, test, vi } from 'vitest';
 import * as metadata from './brain-metadata.ts';
 import { aliasClaimOwner, recordImportedBrain } from './brain-metadata.ts';
-import { brainRemovalInventory } from './brain-removal-inventory.ts';
+import { brainRemovalInventory, type FolderRealPath } from './brain-removal-inventory.ts';
 import { BrainSettingsCopy } from './brain-settings-copy.ts';
 import { brainSummaryPath } from './brain-summary.ts';
 import {
@@ -74,6 +74,14 @@ afterEach(async () => {
   await rm(sandbox, { recursive: true, force: true });
 });
 
+async function folderAnswer(path: string): Promise<FolderRealPath> {
+  try {
+    return { kind: 'resolved', path: await realpath(path) };
+  } catch {
+    return { kind: 'unresolved' };
+  }
+}
+
 async function importFolder(reimportMissingDatabase = false) {
   initContent(folder);
   const brain = await openLocalBrain({
@@ -108,7 +116,11 @@ test('removes the imported brain while its caller holds the brain lock', async (
   expect(existsSync(mapping)).toBe(true);
   const lock = FolderLock.acquireBrain({ folder, stateDir: stateRoot, projectId: brainId });
   try {
-    const result = await removeLocalBrain({ projectId: brainId, stateRoot });
+    const result = await removeLocalBrain({
+      realFolder: folderAnswer,
+      projectId: brainId,
+      stateRoot,
+    });
     expect(existsSync(directory)).toBe(false);
     expect(result).toMatchObject({
       kind: 'removed',
@@ -128,7 +140,9 @@ test('removes the imported brain while its caller holds the brain lock', async (
     expect(listed()).not.toContain(brainId);
     expect(lookupLocalBrain(brainId, { stateRoot })).toEqual({ kind: 'absent' });
     expect(existsSync(lock.lockPath)).toBe(true);
-    expect(await removeLocalBrain({ projectId: brainId, stateRoot })).toEqual({ kind: 'absent' });
+    expect(
+      await removeLocalBrain({ realFolder: folderAnswer, projectId: brainId, stateRoot }),
+    ).toEqual({ kind: 'absent' });
     expect(existsSync(deletedBrainRecordPath(stateRoot, brainId))).toBe(true);
   } finally {
     lock.release();
@@ -162,7 +176,9 @@ test.each(['stable', 'cloud'] as const)('preserves the kept folder on %s', async
   expect(existsSync(marker)).toBe(true);
   expect(existsSync(manifest)).toBe(true);
   expect(existsSync(brainSettingsCopyPath(folder))).toBe(true);
-  expect((await removeLocalBrain({ projectId: brainId, stateRoot })).kind).toBe('removed');
+  expect(
+    (await removeLocalBrain({ realFolder: folderAnswer, projectId: brainId, stateRoot })).kind,
+  ).toBe('removed');
   expect(await folderBytes(folder)).toEqual(bytes);
   expect(await readFile(principal)).toEqual(identity);
   expect(existsSync(brainStateFolderRecordPath(brainStateRoot(folder)))).toBe(false);
@@ -188,7 +204,9 @@ test.each([
     await rm(brainSummaryPath(directory));
     if (action === 'renamed') await rename(folder, join(sandbox, 'moved'));
     else await rm(folder, { recursive: true });
-    expect((await removeLocalBrain({ projectId: brainId, stateRoot })).kind).toBe('removed');
+    expect(
+      (await removeLocalBrain({ realFolder: folderAnswer, projectId: brainId, stateRoot })).kind,
+    ).toBe('removed');
     expect(existsSync(directory)).toBe(false);
     expect(existsSync(mapping)).toBe(false);
     expect(existsSync(folder)).toBe(false);
@@ -217,7 +235,11 @@ test.each(['stable', 'cloud'] as const)(
     const activeReplacement = await openLocalBrain({ folder, projectDir: folder, stateRoot });
     let result: Awaited<ReturnType<typeof removeLocalBrain>>;
     try {
-      result = await removeLocalBrain({ stateRoot, projectId: earlier.projectId });
+      result = await removeLocalBrain({
+        realFolder: folderAnswer,
+        stateRoot,
+        projectId: earlier.projectId,
+      });
       expect(existsSync(earlier.directory)).toBe(false);
     } finally {
       activeReplacement.close();
@@ -245,13 +267,19 @@ test('reports the failed step and leaves a listed brain that a second delete rem
   const saved = join(sandbox, 'saved-record');
   await rename(record, saved);
   await mkdir(record);
-  const result = await removeLocalBrain({ projectId: brainId, stateRoot });
+  const result = await removeLocalBrain({
+    realFolder: folderAnswer,
+    projectId: brainId,
+    stateRoot,
+  });
   expect(result).toMatchObject({ kind: 'failed', piece: 'failed-import' });
   expect(existsSync(deletedBrainRecordPath(stateRoot, brainId))).toBe(false);
   expect(listLocalBrainRecords({ stateRoot }).map((entry) => entry.projectId)).toContain(brainId);
   await rm(record, { recursive: true });
   await rename(saved, record);
-  expect((await removeLocalBrain({ projectId: brainId, stateRoot })).kind).toBe('removed');
+  expect(
+    (await removeLocalBrain({ realFolder: folderAnswer, projectId: brainId, stateRoot })).kind,
+  ).toBe('removed');
   expect(existsSync(record)).toBe(false);
   expect(lookupLocalBrain(brainId, { stateRoot }).kind).toBe('absent');
 });
@@ -262,7 +290,9 @@ test('removes a damaged store by id and identifies records it could not locate',
   await rm(brainSummaryPath(directory));
   await writeFile(brainDatabasePath(stateRoot, brainId), 'damaged');
   expect(lookupLocalBrain(brainId, { stateRoot }).kind).not.toBe('absent');
-  expect(await removeLocalBrain({ projectId: brainId, stateRoot })).toMatchObject({
+  expect(
+    await removeLocalBrain({ realFolder: folderAnswer, projectId: brainId, stateRoot }),
+  ).toMatchObject({
     kind: 'removed',
     folder: null,
     retained: expect.arrayContaining([
@@ -293,7 +323,9 @@ test('a working record that cannot be removed keeps both folder ties until the r
   const saved = join(sandbox, 'saved-receipt');
   await rename(receipt, saved);
   await mkdir(receipt);
-  expect(await removeLocalBrain({ projectId: brainId, stateRoot })).toMatchObject({
+  expect(
+    await removeLocalBrain({ realFolder: folderAnswer, projectId: brainId, stateRoot }),
+  ).toMatchObject({
     kind: 'failed',
     piece: 'external-state',
   });
@@ -302,11 +334,57 @@ test('a working record that cannot be removed keeps both folder ties until the r
   expect(listLocalBrainRecords({ stateRoot }).map((entry) => entry.projectId)).toContain(brainId);
   await rm(receipt, { recursive: true });
   await rename(saved, receipt);
-  expect((await removeLocalBrain({ projectId: brainId, stateRoot })).kind).toBe('removed');
+  expect(
+    (await removeLocalBrain({ realFolder: folderAnswer, projectId: brainId, stateRoot })).kind,
+  ).toBe('removed');
   expect(existsSync(receipt)).toBe(false);
   expect(existsSync(mapping)).toBe(false);
   expect(existsSync(brainLocatorPath(folder))).toBe(false);
 });
+
+test.each([
+  {
+    answer: 'no answer',
+    folderCheck: (): FolderRealPath => ({ kind: 'unanswered' }),
+    kept: () => ({
+      kind: 'unremoved',
+      piece: 'external-state',
+      path: brainStateRoot(folder),
+      reason: 'folder-identity-unavailable',
+    }),
+  },
+  {
+    answer: 'another real path',
+    folderCheck: (): FolderRealPath => ({ kind: 'resolved', path: join(sandbox, 'elsewhere') }),
+    kept: () => ({
+      kind: 'unremoved',
+      piece: 'external-state',
+      reason: 'recorded-path-redirected',
+    }),
+  },
+])(
+  'keeps the folder marker and still removes the brain when its folder check gives $answer',
+  async ({ folderCheck, kept }) => {
+    vi.stubEnv('OPENKNOWLEDGE_CHANNEL', 'cloud');
+    const { projectId: brainId, directory } = await importFolder();
+    const marker = brainLocatorPath(folder);
+    expect(existsSync(marker)).toBe(true);
+    const asked: string[] = [];
+    const result = await removeLocalBrain({
+      projectId: brainId,
+      stateRoot,
+      realFolder: async (asking) => {
+        asked.push(asking);
+        return folderCheck();
+      },
+    });
+    expect(asked).toEqual([folder]);
+    expect(result).toMatchObject({ kind: 'removed', folder });
+    expect(result.kind === 'removed' && result.retained).toContainEqual(kept());
+    expect(existsSync(directory)).toBe(false);
+    expect(existsSync(marker)).toBe(true);
+  },
+);
 
 test('removes the cloud folder marker when the home path passes through a link', async () => {
   vi.stubEnv('OPENKNOWLEDGE_CHANNEL', 'cloud');
@@ -317,7 +395,11 @@ test('removes the cloud folder marker when the home path passes through a link',
   const { projectId: brainId, mapping } = await importFolder();
   const marker = brainLocatorPath(folder);
   expect(existsSync(marker)).toBe(true);
-  const result = await removeLocalBrain({ projectId: brainId, stateRoot });
+  const result = await removeLocalBrain({
+    realFolder: folderAnswer,
+    projectId: brainId,
+    stateRoot,
+  });
   expect(result).toMatchObject({ kind: 'removed' });
   expect(result.kind === 'removed' && result.retained).not.toContainEqual(
     expect.objectContaining({ kind: 'unremoved', piece: 'external-state' }),
@@ -336,7 +418,11 @@ test('removes the cloud folder marker when the folders directory links outside t
   const { projectId: brainId, mapping } = await importFolder();
   const marker = brainLocatorPath(folder);
   expect(await realpath(marker)).toContain(outside);
-  const result = await removeLocalBrain({ projectId: brainId, stateRoot });
+  const result = await removeLocalBrain({
+    realFolder: folderAnswer,
+    projectId: brainId,
+    stateRoot,
+  });
   expect(result).toMatchObject({ kind: 'removed' });
   expect(result.kind === 'removed' && result.retained).not.toContainEqual(
     expect.objectContaining({ kind: 'unremoved', piece: 'external-state' }),
@@ -356,7 +442,10 @@ test('removes both import records when a moved folder has been opened at its new
   expect(second.mapping).not.toBe(first.mapping);
   expect(existsSync(first.mapping)).toBe(true);
   expect(existsSync(second.mapping)).toBe(true);
-  expect((await removeLocalBrain({ stateRoot, projectId: first.projectId })).kind).toBe('removed');
+  expect(
+    (await removeLocalBrain({ realFolder: folderAnswer, stateRoot, projectId: first.projectId }))
+      .kind,
+  ).toBe('removed');
   expect(existsSync(first.mapping)).toBe(false);
   expect(existsSync(second.mapping)).toBe(false);
 });
@@ -380,7 +469,9 @@ test.each([
   const lock = FolderLock.acquireBrain({ folder, stateDir: stateRoot, projectId: brainId });
   try {
     if (scenario === 'restored') await rename(folder, away);
-    expect((await removeLocalBrain({ projectId: brainId, stateRoot })).kind).toBe('removed');
+    expect(
+      (await removeLocalBrain({ realFolder: folderAnswer, projectId: brainId, stateRoot })).kind,
+    ).toBe('removed');
     if (scenario === 'restored') await rename(away, folder);
     if (scenario === 'copied') {
       await rename(folder, away);
@@ -424,7 +515,9 @@ test.runIf(process.platform === 'darwin')(
     try {
       execFileSync('/usr/bin/chflags', ['uchg', marker]);
       try {
-        expect(await removeLocalBrain({ projectId: brainId, stateRoot })).toMatchObject({
+        expect(
+          await removeLocalBrain({ realFolder: folderAnswer, projectId: brainId, stateRoot }),
+        ).toMatchObject({
           kind: 'removed',
           retained: expect.arrayContaining([
             expect.objectContaining({
@@ -466,7 +559,9 @@ test('a Cloud folder whose marker is put back after deletion opens as a new brai
   const before = await folderBytes(folder);
   const lock = FolderLock.acquireBrain({ folder, stateDir: stateRoot, projectId: brainId });
   try {
-    expect((await removeLocalBrain({ projectId: brainId, stateRoot })).kind).toBe('removed');
+    expect(
+      (await removeLocalBrain({ realFolder: folderAnswer, projectId: brainId, stateRoot })).kind,
+    ).toBe('removed');
   } finally {
     lock.release();
   }
@@ -493,7 +588,9 @@ test('a restored database opens under its own id even with a deletion record', a
   const backup = join(sandbox, 'backup');
   await cp(directory, backup, { recursive: true });
   await useEarlierFolderLocator(folder);
-  expect((await removeLocalBrain({ projectId: brainId, stateRoot })).kind).toBe('removed');
+  expect(
+    (await removeLocalBrain({ realFolder: folderAnswer, projectId: brainId, stateRoot })).kind,
+  ).toBe('removed');
   expect(existsSync(deletedBrainRecordPath(stateRoot, brainId))).toBe(true);
   await rename(backup, directory);
   const next = await openLocalBrain({ folder, projectDir: folder, stateRoot });
@@ -525,7 +622,9 @@ test('a failed removal keeps the original brain when its database is taken aside
   const { projectId: brainId } = original;
   const { detached } = brainRemovalInventory(stateRoot, brainId);
   await writeFile(detached, 'occupied');
-  expect(await removeLocalBrain({ stateRoot, projectId: brainId })).toMatchObject({
+  expect(
+    await removeLocalBrain({ realFolder: folderAnswer, stateRoot, projectId: brainId }),
+  ).toMatchObject({
     kind: 'failed',
     piece: 'store-directory',
   });
@@ -551,7 +650,11 @@ test.each([
       await rename(directory, brainRemovalInventory(stateRoot, brainId).detached);
     const path = deletedBrainRecordPath(stateRoot, brainId);
     await mkdir(path, { recursive: true });
-    const result = await removeLocalBrain({ projectId: brainId, stateRoot });
+    const result = await removeLocalBrain({
+      realFolder: folderAnswer,
+      projectId: brainId,
+      stateRoot,
+    });
     assert(result.kind === outcome);
     expect(existsSync(directory)).toBe(false);
     expect(result.retained?.filter((entry) => entry.piece === 'deletion-record')).toEqual([
@@ -564,7 +667,9 @@ test.each([
       },
     ]);
     await rm(path, { recursive: true });
-    expect((await removeLocalBrain({ projectId: brainId, stateRoot })).kind).toBe('absent');
+    expect(
+      (await removeLocalBrain({ realFolder: folderAnswer, projectId: brainId, stateRoot })).kind,
+    ).toBe('absent');
     expect(existsSync(path)).toBe(false);
     const open = openLocalBrain({ folder, projectDir: folder, stateRoot });
     await expect(open).rejects.toBeInstanceOf(BrainDatabaseMissingError);
@@ -589,7 +694,11 @@ test('recovery records a detached brain before folder cleanup so the kept folder
   };
   const lock = FolderLock.acquire({ folder, stateDir: stateRoot });
   try {
-    const pending = await removeLocalBrain({ stateRoot, projectId: brainId });
+    const pending = await removeLocalBrain({
+      realFolder: folderAnswer,
+      stateRoot,
+      projectId: brainId,
+    });
     assert(pending.kind === 'absent');
     expect(pending.retained).toContainEqual(
       expect.objectContaining({ kind: 'unremoved', piece: 'folder-lock' }),
@@ -601,7 +710,11 @@ test('recovery records a detached brain before folder cleanup so the kept folder
     lock.release();
   }
 
-  const finished = await removeLocalBrain({ stateRoot, projectId: brainId });
+  const finished = await removeLocalBrain({
+    realFolder: folderAnswer,
+    stateRoot,
+    projectId: brainId,
+  });
   assert(finished.kind === 'absent');
   expect(finished.retained?.filter((entry) => entry.piece === 'deletion-record')).toEqual([record]);
   expect(existsSync(detached)).toBe(false);
@@ -610,7 +723,9 @@ test('recovery records a detached brain before folder cleanup so the kept folder
 
 test('a kept folder reopens after only the brains store is kept on this computer', async () => {
   const { projectId: brainId } = await importFolder();
-  expect((await removeLocalBrain({ stateRoot, projectId: brainId })).kind).toBe('removed');
+  expect(
+    (await removeLocalBrain({ realFolder: folderAnswer, stateRoot, projectId: brainId })).kind,
+  ).toBe('removed');
   const store = localBrainsRoot(stateRoot);
   for (const name of await readdir(stateRoot)) {
     const path = join(stateRoot, name);
@@ -630,7 +745,9 @@ test('an earlier store moves with its deletion records and discovers only its li
   live.close();
   const candidates = localBrainNameCandidates({ stateRoot });
   expect(candidates).toEqual([{ projectId: live.projectId, rootPath: liveFolder }]);
-  expect((await removeLocalBrain({ projectId: brainId, stateRoot })).kind).toBe('removed');
+  expect(
+    (await removeLocalBrain({ realFolder: folderAnswer, projectId: brainId, stateRoot })).kind,
+  ).toBe('removed');
   const record = deletedBrainRecordPath(stateRoot, brainId);
   expect(await readFile(record)).toHaveLength(0);
   expect(await moveLocalBrainsFolder(stateRoot)).toMatchObject({
@@ -660,7 +777,13 @@ test('an earlier store moves with its deletion records and discovers only its li
 
 test('a different spelling of the id cannot delete the original store', async () => {
   const { projectId: brainId, directory } = await importFolder();
-  expect(await removeLocalBrain({ stateRoot, projectId: brainId.toUpperCase() })).toEqual({
+  expect(
+    await removeLocalBrain({
+      realFolder: folderAnswer,
+      stateRoot,
+      projectId: brainId.toUpperCase(),
+    }),
+  ).toEqual({
     kind: 'absent',
   });
   expect(existsSync(directory)).toBe(true);
@@ -669,7 +792,9 @@ test('a different spelling of the id cannot delete the original store', async ()
 
 test('an internal folder name never identifies a brain to remove', async () => {
   const { projectId: brainId } = await importFolder();
-  expect(await removeLocalBrain({ stateRoot, projectId: '.aliases' })).toEqual({ kind: 'absent' });
+  expect(
+    await removeLocalBrain({ realFolder: folderAnswer, stateRoot, projectId: '.aliases' }),
+  ).toEqual({ kind: 'absent' });
   expect(aliasClaimOwner(localBrainsRoot(stateRoot), 'notes')).toBe(brainId);
 });
 
@@ -679,13 +804,17 @@ test('a failed detach after the folder moved keeps its alias available for a ret
   const { detached } = brainRemovalInventory(stateRoot, brainId);
   await rename(folder, join(sandbox, 'moved'));
   await writeFile(detached, 'occupied');
-  expect(await removeLocalBrain({ stateRoot, projectId: brainId })).toMatchObject({
+  expect(
+    await removeLocalBrain({ realFolder: folderAnswer, stateRoot, projectId: brainId }),
+  ).toMatchObject({
     kind: 'failed',
     piece: 'store-directory',
   });
   expect(aliasClaimOwner(root, 'notes')).toBe(brainId);
   await rm(detached);
-  expect((await removeLocalBrain({ stateRoot, projectId: brainId })).kind).toBe('removed');
+  expect(
+    (await removeLocalBrain({ realFolder: folderAnswer, stateRoot, projectId: brainId })).kind,
+  ).toBe('removed');
   expect(aliasClaimOwner(root, 'notes')).toBeUndefined();
 });
 
@@ -703,7 +832,9 @@ test('a listing cannot reclaim a released name because the store is already deta
     });
   const lock = FolderLock.acquireBrain({ folder, stateDir: stateRoot, projectId: brainId });
   try {
-    expect((await removeLocalBrain({ stateRoot, projectId: brainId })).kind).toBe('removed');
+    expect(
+      (await removeLocalBrain({ realFolder: folderAnswer, stateRoot, projectId: brainId })).kind,
+    ).toBe('removed');
     expect(duringRelease).toHaveBeenCalledOnce();
     expect(aliasClaimOwner(root, 'notes')).toBeUndefined();
   } finally {
@@ -720,7 +851,9 @@ test('a listing that finishes naming after deletion leaves the name free', async
   using afterRead = vi
     .spyOn(metadata, 'recordImportedBrain')
     .mockImplementationOnce(async (options) => {
-      expect((await removeLocalBrain({ stateRoot, projectId: brainId })).kind).toBe('removed');
+      expect(
+        (await removeLocalBrain({ realFolder: folderAnswer, stateRoot, projectId: brainId })).kind,
+      ).toBe('removed');
       return record(options);
     });
   expect(await backfillLocalBrainMetadata({ stateRoot })).toMatchObject({
@@ -738,17 +871,23 @@ test('reports unreadable name claims after the directory is gone and checks them
   const retained = expect.arrayContaining([
     expect.objectContaining({ kind: 'unremoved', piece: 'name-claims', reason: 'error' }),
   ]);
-  expect(await removeLocalBrain({ stateRoot, projectId: brainId })).toMatchObject({
+  expect(
+    await removeLocalBrain({ realFolder: folderAnswer, stateRoot, projectId: brainId }),
+  ).toMatchObject({
     kind: 'removed',
     retained,
   });
   expect(existsSync(directory)).toBe(false);
-  expect(await removeLocalBrain({ stateRoot, projectId: brainId })).toMatchObject({
+  expect(
+    await removeLocalBrain({ realFolder: folderAnswer, stateRoot, projectId: brainId }),
+  ).toMatchObject({
     kind: 'absent',
     retained,
   });
   await rm(blocked, { recursive: true });
-  expect(await removeLocalBrain({ stateRoot, projectId: brainId })).toEqual({ kind: 'absent' });
+  expect(
+    await removeLocalBrain({ realFolder: folderAnswer, stateRoot, projectId: brainId }),
+  ).toEqual({ kind: 'absent' });
 });
 
 test.each(['detached', 'cleared'] as const)(
@@ -760,7 +899,9 @@ test.each(['detached', 'cleared'] as const)(
     if (stage === 'cleared') await rm(detached, { recursive: true });
     const root = localBrainsRoot(stateRoot);
     expect(aliasClaimOwner(root, 'notes')).toBe(brainId);
-    expect((await removeLocalBrain({ stateRoot, projectId: brainId })).kind).toBe('absent');
+    expect(
+      (await removeLocalBrain({ realFolder: folderAnswer, stateRoot, projectId: brainId })).kind,
+    ).toBe('absent');
     expect(aliasClaimOwner(root, 'notes')).toBeUndefined();
     expect(existsSync(detached)).toBe(false);
   },

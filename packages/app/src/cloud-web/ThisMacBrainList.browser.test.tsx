@@ -102,7 +102,7 @@ function listInputs(overrides: Partial<ThisMacBrainListInputs> = {}) {
     currentBrainId: null,
     openBrain: vi.fn<(brainId: string, arrival?: { readonly focus: 'files' | 'stay' }) => void>(),
     openBrainSettings: vi.fn<(brainId: string) => void>(),
-    deleteMissingBrain: vi.fn<(brainId: string) => void>(),
+    deleteUnavailableBrain: vi.fn<(brainId: string) => void>(),
     openInNewWindow: vi.fn<(brainId: string) => void>(),
     revealBrainFolder: vi.fn<RevealBrainFolder>(async () => 'revealed'),
     platform: 'darwin',
@@ -720,7 +720,11 @@ test('a row whose folder cannot be found offers Copy path and Delete brain', asy
 
   await userEvent.click(within(menu).getByRole('menuitem', { name: 'Delete brain' }));
 
-  expect(inputs.deleteMissingBrain).toHaveBeenCalledExactlyOnceWith('brn_missing');
+  expect(inputs.deleteUnavailableBrain).toHaveBeenCalledExactlyOnceWith(
+    'brn_missing',
+    'folder-missing',
+    expect.any(Function),
+  );
   await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
 });
 

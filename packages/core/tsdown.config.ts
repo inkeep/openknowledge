@@ -23,6 +23,7 @@ const entry = {
   'route-admit': 'src/route-admit.ts',
   uploads: 'src/uploads.ts',
   'cloud-constants': 'src/constants/cloud.ts',
+  'local-brain-deletion': 'src/local-brain-deletion.ts',
   'cloud-account-deletion': 'src/cloud-account-deletion.ts',
   'launcher-shell': 'src/launcher-shell.ts',
   'public-api-alias': 'src/public-api/alias-schema.ts',

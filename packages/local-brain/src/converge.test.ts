@@ -536,7 +536,7 @@ describe('a converged open after an older build opened the folder', () => {
 
     const refusal = await openConverged().catch((error: unknown) => error);
     expect(refusal).toBeInstanceOf(ConvergedBrainUnreadableError);
-    expect(refusal).toMatchObject({ databasePath, reason: 'unreadable' });
+    expect(refusal).toMatchObject({ databasePath, reason: 'corrupt' });
     expect(String(refusal)).toContain(databasePath);
     expect(String(refusal)).toContain('Do not delete the database');
     expect(outsideTempDir(String(refusal))).not.toContain('(unreadable)');

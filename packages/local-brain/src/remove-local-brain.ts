@@ -9,6 +9,7 @@ import {
 } from '@inkeep/openknowledge-server';
 import {
   brainRemovalInventory,
+  type FolderRealPath,
   type FolderRemoval,
   folderRemovalPlan,
   type LocalBrainRemovalFailurePiece,
@@ -26,6 +27,7 @@ import { deletedBrainRecordPath, isRegularFile } from './state-root.ts';
 export interface RemoveLocalBrainOptions {
   readonly projectId: string;
   readonly stateRoot: string;
+  readonly realFolder: (folder: string) => Promise<FolderRealPath>;
 }
 
 export type LocalBrainRemoval =
@@ -84,6 +86,7 @@ async function clearDetached(path: string, retained: RetainedBrainState[]): Prom
 export async function removeLocalBrain({
   projectId: brainId,
   stateRoot,
+  realFolder,
 }: RemoveLocalBrainOptions): Promise<LocalBrainRemoval> {
   if (!isBrainId(brainId) || brainId.startsWith('.')) return { kind: 'absent' };
   stateRoot = resolve(stateRoot);
@@ -155,7 +158,7 @@ export async function removeLocalBrain({
       throw new Error('The import records entry is not a directory.');
     if (root) {
       piece = 'folder-lock';
-      folder = folderRemovalPlan(root, stateRoot, brainId, retained);
+      folder = folderRemovalPlan(root, await realFolder(root.path), stateRoot, brainId, retained);
       piece = 'external-state';
       for (const path of folder.working) await tracedRm(path, { force: true });
     } else {

@@ -9,20 +9,20 @@ import { revealInFileManagerLabel } from '@/lib/platform-labels';
 import { renderLocalizedMessage } from '@/lib/render-localized-message';
 import { toast } from '@/lib/toast';
 import { mayOpenInNewWindow } from './new-window-gesture';
-import { brainAvailabilityShape } from './this-mac-brain-availability';
+import { unavailableCause } from './this-mac-brain-availability';
 import type { ThisMacBrainMenuActions } from './this-mac-home-inputs';
 
 export function useThisMacBrainMenu({
   openBrainSettings,
-  deleteMissingBrain,
+  deleteUnavailableBrain,
   revealBrainFolder,
   openInNewWindow,
   platform,
 }: ThisMacBrainMenuActions) {
   const { t } = useLingui();
-  return (brain: LocalListedBrain): BrainCardMenu => {
+  return (brain: LocalListedBrain, restore: () => (removed: boolean) => void): BrainCardMenu => {
     const { id: brainId, name, folder, availability } = brain;
-    const folderMissing = brainAvailabilityShape(availability).badge === 'not-found';
+    const cause = unavailableCause(availability);
     const copyPath: BrainCardMenuItem[] =
       folder === null
         ? []
@@ -75,17 +75,18 @@ export function useThisMacBrainMenu({
             },
           ];
     const deleteItem: BrainCardMenuItem[] =
-      deleteMissingBrain === undefined
+      deleteUnavailableBrain === undefined || cause === undefined
         ? []
         : [
             {
               label: t`Delete brain`,
               icon: <Trash2 aria-hidden="true" />,
               destructive: true,
-              onSelect: () => deleteMissingBrain(brainId),
+              onSelect: () => deleteUnavailableBrain(brainId, cause, restore()),
             },
           ];
-    if (folderMissing) return [copyPath, deleteItem];
+    if (cause) return [copyPath, deleteItem];
+    if (availability.kind === 'unavailable') return [copyPath];
     if (folder === null) return [[settingsItem, ...openInNewWindowItem]];
     return [[settingsItem], [...revealItem, ...copyPath], openInNewWindowItem];
   };

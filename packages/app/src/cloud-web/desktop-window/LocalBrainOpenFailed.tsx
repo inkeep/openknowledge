@@ -1,22 +1,49 @@
+import type { DeviceBrainId } from '@inkeep/openknowledge-core/names';
 import type { BrainOpenFailure } from '@inkeep/openknowledge-core/shell-bridge';
+import { msg } from '@lingui/core/macro';
 import { Trans } from '@lingui/react/macro';
+import { useRouter } from '@tanstack/react-router';
 import { CircleAlertIcon } from 'lucide-react';
+import { renderEntityName, renderFilePath } from '@/components/entity-name';
 import { Button, buttonVariants } from '@/components/ui/base-button';
+import { useUpdateChecksAvailable } from '@/lib/desktop-about-watch';
+import { renderLocalizedMessage } from '@/lib/render-localized-message';
 import { ShellPageState } from '../ShellPageState';
 import { usePresentedRoute } from '../use-shell-location';
 import { BackgroundProcessNeedsYouActions } from './BackgroundProcessNeedsYouActions';
 import { brainOpenFailureMessage, brainOpenFailureTitle } from './brain-open-failure-copy';
+import { UnavailableBrainDeleteButton } from './UnavailableBrainDeleteHost';
+import { goToWindowTarget } from './window-targets';
 
 export function LocalBrainOpenFailed({
+  brainId,
+  brainName,
+  lastKnownFolder,
   failure,
   tryAgain,
   goHome,
 }: {
+  brainId: DeviceBrainId;
+  brainName: string;
+  lastKnownFolder: string | null;
   failure: Exclude<BrainOpenFailure, { kind: 'folder-not-found' }>;
   tryAgain: (stopHolder: boolean) => void;
   goHome: () => void;
 }) {
   const { brainPath } = usePresentedRoute();
+  const router = useRouter();
+  const cause = failure.kind === 'cannot-open' ? failure.unopenableCause : undefined;
+  const newer = cause === 'newer-version';
+  const bridge = window.okDesktop;
+  const checks = useUpdateChecksAvailable(
+    newer && bridge?.config.updateEligibility === 'vendor' ? bridge : undefined,
+  );
+  const retry =
+    failure.kind === 'could-not-start' ||
+    (failure.kind === 'cannot-open' &&
+      !cause &&
+      failure.retryable !== false &&
+      (!failure.lockRefusal || failure.lockRefusal.reason === 'busy'));
   const message = brainOpenFailureMessage(failure);
   return (
     <ShellPageState
@@ -24,9 +51,42 @@ export function LocalBrainOpenFailed({
       arrivalPath={brainPath}
       announcement="alert"
       unopened
-      title={brainOpenFailureTitle(failure)}
+      title={
+        cause
+          ? renderLocalizedMessage(msg({ message: "Couldn't open {brainName}" }), {
+              brainName: renderEntityName(brainName),
+            })
+          : brainOpenFailureTitle(failure)
+      }
       description={
-        message === null ? undefined : (
+        cause ? (
+          <>
+            {newer ? (
+              <>
+                <span>
+                  <Trans>
+                    This brain was saved by a newer version of OpenKnowledge. Updating OpenKnowledge
+                    may open it.
+                  </Trans>
+                </span>
+                {bridge?.config.updateEligibility === 'self-managed' ? (
+                  <p>
+                    <Trans>Rebuild from newer source and reopen the app</Trans>
+                  </p>
+                ) : null}
+              </>
+            ) : (
+              <span>
+                <Trans>This brain's local database is damaged.</Trans>
+              </span>
+            )}
+            {lastKnownFolder === null ? null : (
+              <p>
+                <Trans>Last known folder</Trans> {renderFilePath(lastKnownFolder)}
+              </p>
+            )}
+          </>
+        ) : message === null ? undefined : (
           <span dir="auto" className="wrap-anywhere">
             {message}
           </span>
@@ -39,7 +99,20 @@ export function LocalBrainOpenFailed({
             <Trans>Stop it and open here</Trans>
           </Button>
         ) : null}
-        {failure.kind === 'could-not-start' ? (
+        {newer && checks ? (
+          <Button
+            onClick={() =>
+              void goToWindowTarget(router, {
+                kind: 'settings',
+                section: 'about',
+                checkForUpdates: true,
+              })
+            }
+          >
+            <Trans>Check for updates</Trans>
+          </Button>
+        ) : null}
+        {retry ? (
           <Button onClick={() => tryAgain(false)}>
             <Trans>Try again</Trans>
           </Button>
@@ -57,9 +130,10 @@ export function LocalBrainOpenFailed({
             <Trans>Open in cloud</Trans>
           </a>
         ) : null}
-        <Button variant="outline-mono" onClick={goHome}>
+        <Button variant={cause && !checks ? 'default' : 'outline-mono'} onClick={goHome}>
           <Trans>Go to Home</Trans>
         </Button>
+        {cause ? <UnavailableBrainDeleteButton brainId={brainId} cause={cause} /> : null}
       </div>
     </ShellPageState>
   );

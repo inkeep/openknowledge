@@ -92,6 +92,7 @@ import * as i18nDirectionSubpath from '@inkeep/openknowledge-core/i18n/direction
 import * as i18nLocalesSubpath from '@inkeep/openknowledge-core/i18n/locales';
 import * as i18nResolveLocaleSubpath from '@inkeep/openknowledge-core/i18n/resolve-locale';
 import * as linkResolutionSubpath from '@inkeep/openknowledge-core/link-resolution';
+import * as localBrainDeletionSubpath from '@inkeep/openknowledge-core/local-brain-deletion';
 import * as loggerTypesSubpath from '@inkeep/openknowledge-core/logger-types';
 import * as loggingRendererLogSubpath from '@inkeep/openknowledge-core/logging/renderer-log';
 import * as loggingSecretScrubSubpath from '@inkeep/openknowledge-core/logging/secret-scrub';
@@ -410,6 +411,7 @@ const MODULE_SUBPATHS: Record<string, object> = {
   './search/brain-search': searchBrainSearchSubpath,
   './link-resolution': linkResolutionSubpath,
   './secret-paths': secretPathsSubpath,
+  './local-brain-deletion': localBrainDeletionSubpath,
   './shell-bridge': shellBridgeSubpath,
   './skill-targets/schema': skillTargetsSchemaSubpath,
   './skills-catalog/schema': skillsCatalogSchemaSubpath,

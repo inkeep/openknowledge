@@ -398,6 +398,15 @@ export type {
   resolveLinkPath,
 } from '@inkeep/openknowledge-core/link-resolution';
 export type {
+  BrainDeletedEvent,
+  BrainDeleteRefusal,
+  BrainDeleteRequest,
+  BrainDeletion,
+  CheckBrainDeletionRequest,
+  DeleteUnavailableBrainRequest,
+  UnavailableBrainDeleteCause,
+} from '@inkeep/openknowledge-core/local-brain-deletion';
+export type {
   BUG_REPORT_ATTACHMENT_CONTENT_TYPES,
   BUG_REPORT_ATTACHMENT_EXTENSIONS,
   BUG_REPORT_SCREENSHOT_ZIP_ENTRY,

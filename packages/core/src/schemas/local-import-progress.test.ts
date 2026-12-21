@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'vitest';
+import { z } from 'zod';
 import {
   cloudMoveRefusalLines,
   findStartErrorMarker,
@@ -40,9 +41,30 @@ describe('start error marker', () => {
       message: 'OpenKnowledge did not open the folder because /b/.ok is a symbolic link.',
     } as const;
     expect(findStartErrorMarker(formatStartErrorMarker(refused))).toEqual(refused);
+    for (const unopenableCause of ['damaged', 'newer-version'] as const) {
+      const lasting = { ...refused, unopenableCause };
+      expect(findStartErrorMarker(formatStartErrorMarker(lasting))).toEqual(lasting);
+    }
     expect(
       findStartErrorMarker('OK_START_ERROR {"kind":"project-open-elsewhere","message":""}\n'),
     ).toBeNull();
+  });
+
+  test('a refusal that says why the brain cannot open keeps the record released hosts parse strictly', () => {
+    const released = z.strictObject({
+      kind: z.literal('project-open-refused'),
+      message: z.string().min(1),
+    });
+    const refused = { kind: 'project-open-refused', message: 'Cannot open this brain' } as const;
+    for (const unopenableCause of ['damaged', 'newer-version'] as const) {
+      const output = formatStartErrorMarker({ ...refused, unopenableCause });
+      const records = output.split('\n').filter((line) => line.startsWith('OK_START_ERROR '));
+      expect(records).toHaveLength(1);
+      expect(released.parse(JSON.parse(records[0].slice('OK_START_ERROR '.length)))).toEqual(
+        refused,
+      );
+      expect(findStartErrorMarker(`noise\n${output}`)).toEqual({ ...refused, unopenableCause });
+    }
   });
 });
 

@@ -83,6 +83,12 @@
       "types": "./dist/route-admit.d.mts",
       "default": "./dist/route-admit.mjs"
     },
+    "./local-brain-deletion": {
+      "@inkeep/source": "./src/local-brain-deletion.ts",
+      "development": "./src/local-brain-deletion.ts",
+      "types": "./dist/local-brain-deletion.d.mts",
+      "default": "./dist/local-brain-deletion.mjs"
+    },
     "./cloud-account-deletion": {
       "@inkeep/source": "./src/cloud-account-deletion.ts",
       "development": "./src/cloud-account-deletion.ts",

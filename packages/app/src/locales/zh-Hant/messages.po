@@ -3352,6 +3352,9 @@ msgstr "仍可能出現"
 msgid "Can view"
 msgstr "可以檢視"
 
+msgid "Can't delete this brain"
+msgstr "無法刪除此大腦"
+
 msgid "Can’t end with a dot or space."
 msgstr "名稱不能以半形句點或空格結尾。"
 
@@ -3579,6 +3582,9 @@ msgstr "簽出此大腦同步的分支後，同步就會自動恢復。"
 
 msgid "Check spelling while typing"
 msgstr "輸入時檢查拼字"
+
+msgid "Check status"
+msgstr "檢查狀態"
 
 msgid "Check that the original folder is accessible at its original location. To open it as a local brain, restart OpenKnowledge, then choose File → Open folder. If you can choose a workspace, select {computer}."
 msgstr "請確認可以在原本的位置存取原始資料夾。若要將它以本機大腦開啟，請重新啟動 OpenKnowledge，然後選擇「檔案 → 開啟資料夾」。如果可以選擇工作區，請選擇「{computer}」。"
@@ -3915,6 +3921,12 @@ msgstr "關閉分頁"
 
 msgid "Close terminal"
 msgstr "關閉終端機"
+
+msgid "Close the note window before deleting this brain."
+msgstr "請先關閉筆記視窗，再刪除此大腦。"
+
+msgid "Close the other window before deleting this brain."
+msgstr "請先關閉另一個視窗，再刪除此大腦。"
 
 msgid "Close this chat's tab to delete it"
 msgstr "關閉此對話的分頁後才能刪除"
@@ -4599,6 +4611,9 @@ msgstr "目前無法檢查這個大腦。請再試一次。"
 msgid "Couldn't check this brain; try again in a moment"
 msgstr "無法檢查此大腦，請稍後再試"
 
+msgid "Couldn't check this brain. Try again."
+msgstr "無法檢查此大腦的狀態。請再試一次。"
+
 msgid "Couldn't check this link."
 msgstr "無法檢查此連結。"
 
@@ -4956,6 +4971,9 @@ msgstr "無法移到垃圾桶"
 
 msgid "Couldn't open {0}"
 msgstr "無法開啟 {0}"
+
+msgid "Couldn't open {brainName}"
+msgstr "無法開啟{brainName}"
 
 msgid "Couldn't open {file}. Try again."
 msgstr "無法開啟 {file}。請再試一次。"
@@ -5708,6 +5726,9 @@ msgstr "刪除附件"
 
 msgid "Deleting documents"
 msgstr "刪除文件"
+
+msgid "Deleting permanently removes its local history, comments, trash, and any changes not yet written to its files. Existing backups are kept. Any files already in this folder stay on this computer."
+msgstr "刪除後，這個大腦的本機歷史記錄、留言、垃圾桶中的內容，以及所有尚未寫入檔案的變更都會永久移除。現有的備份會保留。這個資料夾裡原有的檔案仍會留在這部電腦上。"
 
 msgid "Deleting this brain also moves this folder to the {trash}."
 msgstr "刪除這個大腦也會將這個資料夾移到{trash}。"
@@ -7408,6 +7429,9 @@ msgstr "移至行"
 msgid "Go to the passage in {docLabel}"
 msgstr "移至 {docLabel} 中的段落"
 
+msgid "Go to window"
+msgstr "前往該視窗"
+
 msgid "Good"
 msgstr "良好"
 
@@ -8485,6 +8509,9 @@ msgstr "最近活動：{lastActivity}"
 
 msgid "Last confirmed staged choice: {stagedLabel}."
 msgstr "上次確認的暫存選擇：{stagedLabel}。"
+
+msgid "Last known folder"
+msgstr "上次記錄的資料夾"
 
 msgid "Last modified"
 msgstr "上次修改時間"
@@ -10710,6 +10737,9 @@ msgstr "開啟最近的大腦"
 msgid "Open settings"
 msgstr "開啟設定"
 
+msgid "Open Settings → General to delete this brain."
+msgstr "請開啟「設定 → 一般」來刪除此大腦。"
+
 msgid "Open Settings."
 msgstr "開啟設定。"
 
@@ -12592,6 +12622,9 @@ msgstr "重新啟動資料夾同步"
 
 msgid "Restart OpenKnowledge to finish updating folder sync. Until then, files that fail to sync won't recover on their own."
 msgstr "請重新啟動 OpenKnowledge 以完成資料夾同步的更新。在此之前，同步失敗的檔案不會自行恢復。"
+
+msgid "Restart OpenKnowledge to finish updating, then try again."
+msgstr "請重新啟動 OpenKnowledge 以完成更新，然後再試一次。"
 
 msgid "Restart server"
 msgstr "重新啟動伺服器"
@@ -15675,6 +15708,9 @@ msgstr "這個大腦的存取權有問題，修復之前無法轉移。"
 msgid "This brain changed or moved. Review it in its current workspace before deleting it."
 msgstr "這個大腦已變更或移至其他工作區。請先到目前的工作區確認，再刪除這個大腦。"
 
+msgid "This brain changed. Check its status before deleting it."
+msgstr "這個大腦已變更。刪除前請先檢查狀態。"
+
 msgid "This brain could not be created. Create it again."
 msgstr "無法建立此大腦。請重新建立。"
 
@@ -15683,6 +15719,9 @@ msgstr "無法搜尋此大腦。請稍後再試。"
 
 msgid "This brain couldn't be found; it may have been deleted, or this account can't see it"
 msgstr "找不到此大腦，它可能已被刪除，或此帳號無法檢視"
+
+msgid "This brain couldn't be opened."
+msgstr "無法開啟此大腦。"
 
 msgid "This brain couldn't finish opening, so commenting is off."
 msgstr "此大腦未能完成開啟，因此註解已關閉。"
@@ -15719,6 +15758,9 @@ msgstr "此大腦已在 {workspaceName} 中。"
 
 msgid "This brain is already moving to the cloud."
 msgstr "這個大腦已在移到雲端的過程中。"
+
+msgid "This brain is available again"
+msgstr "這個大腦已可再次使用"
 
 msgid "This brain is busy with another setup. Wait for it to finish, then try again."
 msgstr "這個大腦正忙於另一項設定。請等它完成後再試一次。"
@@ -15819,6 +15861,9 @@ msgstr "此大腦與分支 <0/> 同步。"
 msgid "This brain was linked to this folder before."
 msgstr "這個大腦之前連結過這個資料夾。"
 
+msgid "This brain was saved by a newer version of OpenKnowledge. Updating OpenKnowledge may open it."
+msgstr "這個大腦是以較新版的 OpenKnowledge 儲存的。更新 OpenKnowledge 後或許就能開啟。"
+
 msgid "This brain wasn't deleted because of an access problem on our side. Contact support so we can fix it."
 msgstr "由於我們這邊的存取問題，這個大腦未被刪除。請聯絡支援團隊，讓我們修正這個問題。"
 
@@ -15854,6 +15899,9 @@ msgstr "此大腦的資料夾中有檔案可在 {0} 啟動時於這台電腦上�
 
 msgid "This brain's folder is too large or unreadable to check fully for files that can run commands on this computer when {0} starts. Files like that may come from someone else, such as a teammate or a repository you downloaded."
 msgstr "此大腦的資料夾過大或無法讀取，無法完整檢查是否有可在 {0} 啟動時於這台電腦上執行命令的檔案。這類檔案可能來自他人，例如隊友或你下載的儲存庫。"
+
+msgid "This brain's local database is damaged."
+msgstr "這個大腦的本機資料庫已損毀。"
 
 msgid "This brain's running server doesn't support live editing. Restart OpenKnowledge to fix."
 msgstr "這個大腦正在執行的伺服器不支援即時編輯。重新啟動 OpenKnowledge 即可修正。"
@@ -17922,6 +17970,9 @@ msgstr "無法載入這份邀請"
 
 msgid "We could not send a code right now. Try again in a moment."
 msgstr "目前無法傳送驗證碼。請稍後再試一次。"
+
+msgid "We couldn't confirm whether this brain was deleted. Check its status before trying again."
+msgstr "無法確認這個大腦是否已刪除。請先檢查狀態，再試一次。"
 
 msgid "We couldn't confirm whether this brain was deleted. Refresh the page or reopen the app to check before trying again."
 msgstr "我們無法確認這個大腦是否已被刪除。請重新整理頁面或重新開啟 App 進行確認，然後再試一次。"

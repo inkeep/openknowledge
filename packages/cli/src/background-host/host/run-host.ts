@@ -34,6 +34,10 @@ import {
   LOCAL_ENDPOINT_NOTICE_TYPES,
 } from '@inkeep/openknowledge-core/local-api';
 import {
+  type BrainDeleteRequest,
+  CheckBrainDeletionRequestSchema,
+} from '@inkeep/openknowledge-core/local-brain-deletion';
+import {
   type CloudAccountRef,
   CloudServerSchema,
   parseCloudServer,
@@ -53,6 +57,7 @@ import {
   buildMenuModel,
   CANCEL_BRAIN_SERVER_START_REQUEST,
   type CallAdmission,
+  CHECK_LOCAL_BRAIN_DELETION_REQUEST,
   CONTROL_PROTOCOL_VERSION,
   ControlError,
   type ControlServer,
@@ -61,7 +66,10 @@ import {
   cloudMcpUrlFor,
   createMenuAttentionClock,
   createMenuUpdateAlertClock,
-  DELETE_LOCAL_BRAIN_REQUEST,
+  DELETE_OPEN_LOCAL_BRAIN_REQUEST,
+  DELETE_UNAVAILABLE_LOCAL_BRAIN_REQUEST,
+  DeleteOpenLocalBrainRequestSchema,
+  DeleteUnavailableLocalBrainRequestSchema,
   ensureGatewayToken,
   ensurePrivateRunDir,
   folderBindingsRegistryPath,
@@ -106,11 +114,12 @@ import {
   START_BRAIN_SERVER_REQUEST,
   sandboxedTestStateRoot,
   serveControlSocket,
+  TRASH_BRAIN_FOLDER_ASK,
+  TrashBrainFolderAnswerSchema,
   thisComputersSettingsFile,
   writeClientInfo,
   writeStartFailure,
 } from '@inkeep/openknowledge-core/server';
-import type { BrainDeleteRequest } from '@inkeep/openknowledge-core/shell-bridge';
 import { atomicWriteFileSync } from '@inkeep/openknowledge-core/util/atomic-yaml-write';
 import { FolderShutdownHeldError, writeFolderMessage } from '@inkeep/openknowledge-daemon/bindings';
 import type { ImportedLocalBrain } from '@inkeep/openknowledge-local-brain';
@@ -161,6 +170,7 @@ import { createLocalBrainCreator } from '../children/local-brain-create.ts';
 import {
   type BrainFolderTrash,
   createLocalBrainDeletion,
+  TRASH_UNAVAILABLE,
 } from '../children/local-brain-deletion.ts';
 import {
   canonicalLockDir,
@@ -425,6 +435,21 @@ function localBrainStoreIsEmpty(root: string): boolean {
   } catch (error) {
     return error instanceof Error && 'code' in error && error.code === 'ENOENT';
   }
+}
+
+function appFolderTrash(ask: (folder: string) => Promise<unknown>): BrainFolderTrash {
+  return async (folder) => {
+    const answered = TrashBrainFolderAnswerSchema.safeParse(await ask(folder));
+    if (!answered.success)
+      throw new ControlError(
+        'failed',
+        'The app gave no answer about moving the brain’s folder to the Trash, so nothing was deleted.',
+      );
+    const trash = answered.data;
+    return trash.ok
+      ? { kind: 'moved' }
+      : { kind: 'refused', trash: trash.reason, detail: trash.detail || null };
+  };
 }
 
 export async function runBackgroundHost(
@@ -851,8 +876,12 @@ export async function runBackgroundHost(
   const store = settingsFile && settingsFileStore(settingsFile);
   const deviceSettingsStore = store ?? settingsFileStore(thisComputersSettingsFile(paths));
   const localBrainDeletion = createLocalBrainDeletion({
+    inspect: brainChecks.inspect,
+    deleted: (event) => control?.publish('brain-deleted', event),
     stateRoot: localStateRoot,
-    supervisor,
+    holdOff: supervisor.holdOff,
+    inUse: supervisor.inUse,
+    stopAndHold: supervisor.stopAndHold,
     lookup: (brainId, signal) => brainChecks.lookup(brainId, signal),
     place: (folder, signal) => brainChecks.place(folder, signal),
     checkFolder: (brainId, signal) => brainChecks.folder(brainId, signal),
@@ -866,8 +895,11 @@ export async function runBackgroundHost(
   });
   const thisComputersTrash =
     options.brainFolderTrash === undefined ? systemBrainFolderTrash() : options.brainFolderTrash;
-  const deleteLocalBrain = (request: BrainDeleteRequest) =>
-    localBrainDeletion.delete(request, thisComputersTrash);
+  const deleteLocalBrain = async ({ brainId, moveFolderToTrash }: BrainDeleteRequest) => {
+    if (!moveFolderToTrash) return localBrainDeletion.deleteOpenBrain(brainId, { kind: 'keep' });
+    if (!thisComputersTrash) return { kind: 'refused', refusal: TRASH_UNAVAILABLE } as const;
+    return localBrainDeletion.deleteOpenBrain(brainId, { kind: 'trash', move: thisComputersTrash });
+  };
   let announceSettings: (() => void) | undefined;
   const iconHeld = () => holds.report().some((hold) => hold.kind === 'icon');
   const iconProgram = createIconProgram({
@@ -2205,8 +2237,50 @@ export async function runBackgroundHost(
       [LEAVE_BRAIN_SERVER_START_REQUEST]: (params, connection) =>
         brainServers.leave(params, connection),
       [LOCATE_BRAIN_REQUEST]: (params, connection) => brainServers.locate(params, connection),
-      [DELETE_LOCAL_BRAIN_REQUEST]: (params, connection) =>
-        localBrainDeletion.deleteForApp(params, connection),
+      [CHECK_LOCAL_BRAIN_DELETION_REQUEST]: (params, connection) => {
+        if (connection.client !== 'app')
+          throw new ControlError('unsupported', 'Only the app checks a brain for deletion.');
+        const request = CheckBrainDeletionRequestSchema.safeParse(params);
+        if (!request.success) throw new ControlError('bad-request', 'Invalid brain to check.');
+        return localBrainDeletion.checkBrainDeletion(request.data);
+      },
+      [DELETE_UNAVAILABLE_LOCAL_BRAIN_REQUEST]: (params, connection) => {
+        if (connection.client !== 'app')
+          throw new ControlError('unsupported', 'Only the app deletes an unavailable brain.');
+        const request = DeleteUnavailableLocalBrainRequestSchema.safeParse(params);
+        if (!request.success)
+          throw new ControlError(
+            'bad-request',
+            'Expected a brain, its reviewed cause and a request id.',
+          );
+        return localBrainDeletion.deleteUnavailableBrain(request.data);
+      },
+      [DELETE_OPEN_LOCAL_BRAIN_REQUEST]: (params, connection) => {
+        if (connection.client !== 'app')
+          throw new ControlError(
+            'unsupported',
+            'Only the app sends this request. Agents delete a brain with the brains tool.',
+          );
+        const request = DeleteOpenLocalBrainRequestSchema.safeParse(params);
+        if (!request.success)
+          throw new ControlError(
+            'bad-request',
+            'Expected a brain, a folder choice and a request id.',
+          );
+        const { brainId, moveFolderToTrash, requestId } = request.data;
+        return localBrainDeletion.deleteOpenBrain(
+          brainId,
+          moveFolderToTrash
+            ? {
+                kind: 'trash',
+                move: appFolderTrash((folder) =>
+                  connection.ask(TRASH_BRAIN_FOLDER_ASK, { requestId, folder }),
+                ),
+              }
+            : { kind: 'keep' },
+          requestId,
+        );
+      },
       ...(localEndpoint
         ? {
             [LOCAL_ENDPOINT_REQUEST]: (params, connection) => {

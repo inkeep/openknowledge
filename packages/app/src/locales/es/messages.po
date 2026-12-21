@@ -3352,6 +3352,9 @@ msgstr "Aún puede aparecer"
 msgid "Can view"
 msgstr "Puede ver"
 
+msgid "Can't delete this brain"
+msgstr "No se puede eliminar este cerebro"
+
 msgid "Can’t end with a dot or space."
 msgstr "El nombre no puede terminar en un punto ni en un espacio."
 
@@ -3579,6 +3582,9 @@ msgstr "Extrae la rama desde la que se sincroniza este cerebro y la sincronizaci
 
 msgid "Check spelling while typing"
 msgstr "Comprobar la ortografía al escribir"
+
+msgid "Check status"
+msgstr "Comprobar estado"
 
 msgid "Check that the original folder is accessible at its original location. To open it as a local brain, restart OpenKnowledge, then choose File → Open folder. If you can choose a workspace, select {computer}."
 msgstr "Comprueba que se pueda acceder a la carpeta original en su ubicación inicial. Para abrirla como cerebro local, reinicia OpenKnowledge y luego elige «Archivo → Abrir carpeta». Si puedes elegir un espacio de trabajo, selecciona «{computer}»."
@@ -3915,6 +3921,12 @@ msgstr "Cerrar pestaña"
 
 msgid "Close terminal"
 msgstr "Cerrar terminal"
+
+msgid "Close the note window before deleting this brain."
+msgstr "Cierra la ventana de la nota antes de eliminar este cerebro."
+
+msgid "Close the other window before deleting this brain."
+msgstr "Cierra la otra ventana antes de eliminar este cerebro."
 
 msgid "Close this chat's tab to delete it"
 msgstr "Cierra la pestaña de este chat para eliminarlo"
@@ -4599,6 +4611,9 @@ msgstr "No se pudo comprobar este cerebro ahora. Inténtalo de nuevo."
 msgid "Couldn't check this brain; try again in a moment"
 msgstr "No se pudo comprobar este cerebro; inténtalo de nuevo en un momento"
 
+msgid "Couldn't check this brain. Try again."
+msgstr "No se pudo comprobar el estado de este cerebro. Vuelve a intentarlo."
+
 msgid "Couldn't check this link."
 msgstr "No se pudo comprobar este enlace."
 
@@ -4956,6 +4971,9 @@ msgstr "No se pudo mover a la Papelera"
 
 msgid "Couldn't open {0}"
 msgstr "No se pudo abrir {0}"
+
+msgid "Couldn't open {brainName}"
+msgstr "No se pudo abrir {brainName}"
 
 msgid "Couldn't open {file}. Try again."
 msgstr "No se pudo abrir {file}. Inténtalo de nuevo."
@@ -5708,6 +5726,9 @@ msgstr "Eliminación de adjuntos"
 
 msgid "Deleting documents"
 msgstr "Eliminación de documentos"
+
+msgid "Deleting permanently removes its local history, comments, trash, and any changes not yet written to its files. Existing backups are kept. Any files already in this folder stay on this computer."
+msgstr "Se eliminarán permanentemente el historial local, los comentarios, el contenido de la papelera y los cambios que aún no se hayan guardado en los archivos de este cerebro. Se conservarán las copias de seguridad existentes. Los archivos que ya están en esta carpeta permanecerán en este equipo."
 
 msgid "Deleting this brain also moves this folder to the {trash}."
 msgstr "Al eliminar este cerebro, esta carpeta también se mueve a la {trash}."
@@ -7408,6 +7429,9 @@ msgstr "Ir a la línea"
 msgid "Go to the passage in {docLabel}"
 msgstr "Ir al pasaje en {docLabel}"
 
+msgid "Go to window"
+msgstr "Ir a la ventana"
+
 msgid "Good"
 msgstr "Bien"
 
@@ -8485,6 +8509,9 @@ msgstr "Última actividad: {lastActivity}"
 
 msgid "Last confirmed staged choice: {stagedLabel}."
 msgstr "Última elección preparada confirmada: {stagedLabel}."
+
+msgid "Last known folder"
+msgstr "Última carpeta conocida"
 
 msgid "Last modified"
 msgstr "Última modificación"
@@ -10710,6 +10737,9 @@ msgstr "Abrir un cerebro reciente"
 msgid "Open settings"
 msgstr "Abrir los ajustes"
 
+msgid "Open Settings → General to delete this brain."
+msgstr "Abre Ajustes → General para eliminar este cerebro."
+
 msgid "Open Settings."
 msgstr "Abre la configuración."
 
@@ -12592,6 +12622,9 @@ msgstr "Reiniciar la sincronización de carpeta"
 
 msgid "Restart OpenKnowledge to finish updating folder sync. Until then, files that fail to sync won't recover on their own."
 msgstr "Reinicia OpenKnowledge para terminar de actualizar la sincronización de carpeta. Hasta entonces, los archivos que no se sincronicen no se recuperarán solos."
+
+msgid "Restart OpenKnowledge to finish updating, then try again."
+msgstr "Reinicia OpenKnowledge para terminar de actualizarlo y vuelve a intentarlo."
 
 msgid "Restart server"
 msgstr "Reiniciar el servidor"
@@ -15675,6 +15708,9 @@ msgstr "Este cerebro no se puede transferir hasta que solucionemos un problema c
 msgid "This brain changed or moved. Review it in its current workspace before deleting it."
 msgstr "Este cerebro cambió o se trasladó. Revísalo en su espacio de trabajo actual antes de eliminarlo."
 
+msgid "This brain changed. Check its status before deleting it."
+msgstr "Este cerebro ha cambiado. Comprueba su estado antes de eliminarlo."
+
 msgid "This brain could not be created. Create it again."
 msgstr "No se pudo crear este cerebro. Vuelve a crearlo."
 
@@ -15683,6 +15719,9 @@ msgstr "No se pudo buscar en este cerebro. Vuelve a intentarlo más tarde."
 
 msgid "This brain couldn't be found; it may have been deleted, or this account can't see it"
 msgstr "No se encontró este cerebro; puede que se haya eliminado o que esta cuenta no pueda verlo"
+
+msgid "This brain couldn't be opened."
+msgstr "No se pudo abrir este cerebro."
 
 msgid "This brain couldn't finish opening, so commenting is off."
 msgstr "Este cerebro no pudo terminar de abrirse, así que los comentarios están desactivados."
@@ -15719,6 +15758,9 @@ msgstr "Este cerebro ya está en {workspaceName}."
 
 msgid "This brain is already moving to the cloud."
 msgstr "Este cerebro ya se está trasladando a la nube."
+
+msgid "This brain is available again"
+msgstr "Este cerebro vuelve a estar disponible"
 
 msgid "This brain is busy with another setup. Wait for it to finish, then try again."
 msgstr "Este cerebro está ocupado con otra configuración. Espera a que termine e inténtalo de nuevo."
@@ -15819,6 +15861,9 @@ msgstr "Este cerebro se sincroniza con la rama <0/>."
 msgid "This brain was linked to this folder before."
 msgstr "Este cerebro ya estuvo enlazado con esta carpeta."
 
+msgid "This brain was saved by a newer version of OpenKnowledge. Updating OpenKnowledge may open it."
+msgstr "Este cerebro se guardó con una versión más reciente de OpenKnowledge. Es posible que puedas abrirlo si actualizas OpenKnowledge."
+
 msgid "This brain wasn't deleted because of an access problem on our side. Contact support so we can fix it."
 msgstr "Este cerebro no se eliminó por un problema de acceso de nuestra parte. Contacta con soporte para que podamos solucionarlo."
 
@@ -15854,6 +15899,9 @@ msgstr "La carpeta de este cerebro tiene archivos que pueden ejecutar comandos e
 
 msgid "This brain's folder is too large or unreadable to check fully for files that can run commands on this computer when {0} starts. Files like that may come from someone else, such as a teammate or a repository you downloaded."
 msgstr "La carpeta de este cerebro es demasiado grande o no se puede leer para revisarla por completo en busca de archivos que puedan ejecutar comandos en este equipo cuando se inicia {0}. Archivos así pueden venir de otra persona, como un compañero de equipo o un repositorio que descargaste."
+
+msgid "This brain's local database is damaged."
+msgstr "La base de datos local de este cerebro está dañada."
 
 msgid "This brain's running server doesn't support live editing. Restart OpenKnowledge to fix."
 msgstr "El servidor en marcha de este cerebro no admite edición en vivo. Reinicia OpenKnowledge para arreglarlo."
@@ -17922,6 +17970,9 @@ msgstr "No pudimos cargar esta invitación"
 
 msgid "We could not send a code right now. Try again in a moment."
 msgstr "No pudimos enviar un código en este momento. Inténtalo de nuevo en un momento."
+
+msgid "We couldn't confirm whether this brain was deleted. Check its status before trying again."
+msgstr "No pudimos confirmar si se eliminó este cerebro. Comprueba su estado antes de volver a intentarlo."
 
 msgid "We couldn't confirm whether this brain was deleted. Refresh the page or reopen the app to check before trying again."
 msgstr "No pudimos confirmar si este cerebro se eliminó. Actualiza la página o vuelve a abrir la app para comprobarlo antes de volver a intentarlo."

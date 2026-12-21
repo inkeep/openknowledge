@@ -959,10 +959,23 @@ export async function runStartCommand(opts: StartCommandOptions): Promise<void> 
       process.exit(1);
     }
 
-    if (isBrainOpenRefusedError(err)) {
+    if (isBrainOpenRefusedError(err) || isNewerBrainLocatorError(err)) {
+      const code = 'code' in err ? err.code : undefined;
+      const reason =
+        code === 'converged-brain-unreadable' && 'reason' in err ? err.reason : undefined;
+      const unopenableCause =
+        isNewerBrainLocatorError(err) || reason === 'newer-schema'
+          ? 'newer-version'
+          : reason === 'corrupt' || code === 'brain-database-damaged'
+            ? 'damaged'
+            : undefined;
       if (process.stderr.isTTY !== true) {
         process.stderr.write(
-          formatStartErrorMarker({ kind: 'project-open-refused', message: err.message }),
+          formatStartErrorMarker({
+            kind: 'project-open-refused',
+            message: err.message,
+            unopenableCause,
+          }),
         );
       }
       console.error(error(err.message));
@@ -974,8 +987,7 @@ export async function runStartCommand(opts: StartCommandOptions): Promise<void> 
       err instanceof HomeBrainRootError ||
       err instanceof FilesystemRootBrainError ||
       err instanceof BrainFolderRefusedError ||
-      err instanceof UnsafeBrainFolderError ||
-      isNewerBrainLocatorError(err)
+      err instanceof UnsafeBrainFolderError
     )
       refuseStart(err.message);
 

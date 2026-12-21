@@ -1,5 +1,9 @@
 import { describe, expect, test } from 'vitest';
-import { readStartBrainServerReply, StartBrainServerRequestSchema } from './brain-server.ts';
+import {
+  BrainServerStartFailureSchema,
+  readStartBrainServerReply,
+  StartBrainServerRequestSchema,
+} from './brain-server.ts';
 
 const ready = {
   kind: 'ready',
@@ -112,4 +116,23 @@ describe('the start-project-server contract', () => {
       }).success,
     ).toBe(false);
   });
+});
+
+test('an open refusal distinguishes damage from a lock and rejects conflicting evidence', () => {
+  const refusal = {
+    kind: 'project-open-refused',
+    message: 'Unable to open',
+    unopenableCause: 'damaged',
+  };
+  expect(BrainServerStartFailureSchema.parse(refusal)).toEqual(refusal);
+  expect(
+    BrainServerStartFailureSchema.safeParse({
+      ...refusal,
+      lockRefusal: { reason: 'busy', lockPath: '/lock' },
+    }).success,
+  ).toBe(false);
+  expect(
+    BrainServerStartFailureSchema.safeParse({ ...refusal, unopenableCause: 'folder-unreadable' })
+      .success,
+  ).toBe(false);
 });

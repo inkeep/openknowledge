@@ -52,6 +52,12 @@ import type { PublicApiClient } from './public-api/client.ts';
 import type { FileOpsCapabilities } from './schemas/api/_envelope.ts';
 import type { AcpCatalogSuccess } from './schemas/api/acp-catalog.ts';
 import type { UploadIntake, UploadLimits, UploadPlacement } from './schemas/api/uploads.ts';
+import type {
+  BrainDeletedEvent,
+  BrainDeleteRequest,
+  CheckBrainDeletionRequest,
+  DeleteUnavailableBrainRequest,
+} from './schemas/local-brain-deletion.ts';
 import type { ServerLockRefusal } from './schemas/local-import-progress.ts';
 import type { BrainSettingValue, WindowsTerminalShell } from './settings/list.ts';
 import type {
@@ -59,17 +65,17 @@ import type {
   BrainCreateCheckAnswer,
   BrainCreateCheckRequest,
   BrainCreateRequest,
-  BrainDeleteAnswer,
-  BrainDeletedRequest,
-  BrainDeleteRequest,
   BrainFolderRevealAnswer,
   BrainFolderRevealRequest,
   BrainOpenAnswer,
   BrainOpenEvent,
   BrainOpenRequest,
   BrainTarget,
+  CheckBrainDeletionAnswer,
   CreateFromFolderAnswer,
   CreateFromFolderRequest,
+  DeleteOpenBrainAnswer,
+  DeleteUnavailableBrainAnswer,
   FolderOpenAnswer,
   FolderOpenRequest,
   ForgetRecentRequest,
@@ -97,15 +103,16 @@ import type { TerminalPlacement } from './terminal-layout.ts';
 import type { UploadPathRefusalReason } from './uploads/refusal.ts';
 
 export type { OkFolderState } from './constants/folder-state.ts';
+export type { BrainDeleteRefusal, BrainDeleteRequest } from './schemas/local-brain-deletion.ts';
+export {
+  TRASH_ITEM_REFUSAL_REASONS,
+  type TrashItemRefusalReason,
+} from './schemas/trash-item-refusal.ts';
 export type {
   BrainCreateAnswer,
   BrainCreateCheckAnswer,
   BrainCreateCheckRequest,
   BrainCreateRequest,
-  BrainDeleteAnswer,
-  BrainDeletedRequest,
-  BrainDeleteRefusal,
-  BrainDeleteRequest,
   BrainDestination,
   BrainFolderRevealAnswer,
   BrainFolderRevealRequest,
@@ -116,6 +123,7 @@ export type {
   BrainTarget,
   CreateFromFolderAnswer,
   CreateFromFolderRequest,
+  DeleteOpenBrainAnswer,
   FolderOpenAnswer,
   FolderOpenRequest,
   ForgetRecentRequest,
@@ -2390,15 +2398,6 @@ export function cloudFolderLinked(
   return result.ok || result.reason === 'not-started';
 }
 
-export const TRASH_ITEM_REFUSAL_REASONS = [
-  'not-found',
-  'path-escape',
-  'permission-denied',
-  'system-error',
-] as const;
-
-export type TrashItemRefusalReason = (typeof TRASH_ITEM_REFUSAL_REASONS)[number];
-
 export const CLOUD_FOLDER_UNBIND_REASONS = ['signed-out', 'stop-refused', 'error'] as const;
 
 export type CloudFolderUnbindResult =
@@ -3586,7 +3585,13 @@ export interface OkLocalBrainsBridge {
   create(request: BrainCreateRequest): Promise<BrainCreateAnswer>;
   checkCreate(request: BrainCreateCheckRequest): Promise<BrainCreateCheckAnswer>;
   revealFolder(request: BrainFolderRevealRequest): Promise<BrainFolderRevealAnswer>;
-  deleteBrain(request: BrainDeleteRequest): Promise<BrainDeleteAnswer>;
+  focusOtherWindow(request: Pick<BrainDeleteRequest, 'brainId'>): Promise<void>;
+  checkBrainDeletion(request: CheckBrainDeletionRequest): Promise<CheckBrainDeletionAnswer>;
+  deleteUnavailableBrain(
+    request: DeleteUnavailableBrainRequest,
+  ): Promise<DeleteUnavailableBrainAnswer>;
+  onBrainDeleted(listener: (event: BrainDeletedEvent) => void): () => void;
+  deleteOpenBrain(request: BrainDeleteRequest): Promise<DeleteOpenBrainAnswer>;
   onOpenEvent(listener: (event: BrainOpenEvent) => void): OkUnsubscribe;
 }
 
@@ -3603,7 +3608,6 @@ export interface OkLandingBridge {
   takeStartTarget(): Promise<WindowTarget | null>;
   onTarget(listener: (handed: WindowTargetDelivery) => void): OkUnsubscribe;
   openWindow(target: BrainTarget): Promise<void>;
-  brainDeleted(request: BrainDeletedRequest): Promise<void>;
   targetNotFollowed(delivery: number): Promise<void>;
   recentBrains(): Promise<readonly RecentBrainEntry[]>;
   forgetRecent(request: ForgetRecentRequest): Promise<void>;

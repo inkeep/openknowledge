@@ -25,7 +25,7 @@ import { readTerminalHeight } from './terminal-height-store';
 import { readTerminalPlacement } from './terminal-placement-store';
 import { readTerminalRightWidth } from './terminal-right-width-store';
 
-const DOCK_ARRANGEMENT_BASE = 'dock-arrangement-v1';
+export const DOCK_ARRANGEMENT_BASE = 'dock-arrangement-v1';
 const UNMEASURED_RIGHT_TERMINAL_SHARE = 0.3;
 const LEGACY_MIN_SHARE = 0.1;
 const LEGACY_MAX_SHARE = 0.6;

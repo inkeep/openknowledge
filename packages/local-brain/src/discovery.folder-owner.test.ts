@@ -713,7 +713,7 @@ describe('lookupFolderOwner', () => {
         state: 'its database written by a newer release',
         brain: world.newerDatabase,
         check: { kind: 'no-folder' },
-        lookup: unreadable,
+        lookup: { ...unreadable, reason: 'newer-schema' },
         question: unreadable,
       },
     ];

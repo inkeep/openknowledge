@@ -24,7 +24,7 @@ import { ShellBrainTree, type ShellBrainTreeHandle, ShellBrainTreeMenu } from '.
 import { ShellListStatus } from './ShellListStatus';
 import { ShellLoadError } from './ShellLoadError';
 import { BRAIN_BADGE_LABELS } from './ThisMacBrainCard';
-import { brainAvailabilityShape } from './this-mac-brain-availability';
+import { brainAvailabilityShape, focusOrder } from './this-mac-brain-availability';
 import type { ThisMacBrainMenuActions } from './this-mac-home-inputs';
 import { listedByRecent, useThisComputerBrains } from './use-this-computer-brains';
 import { useThisMacBrainMenu } from './use-this-mac-brain-menu';
@@ -45,7 +45,7 @@ export function ThisMacBrainList({
   openBrain,
   newBrain,
   openBrainSettings,
-  deleteMissingBrain,
+  deleteUnavailableBrain,
   openInNewWindow,
   revealBrainFolder,
   platform,
@@ -53,7 +53,7 @@ export function ThisMacBrainList({
   const { t } = useLingui();
   const menuForBrain = useThisMacBrainMenu({
     openBrainSettings,
-    deleteMissingBrain,
+    deleteUnavailableBrain,
     openInNewWindow,
     revealBrainFolder,
     platform,
@@ -148,8 +148,13 @@ export function ThisMacBrainList({
             view={({ brain, title }) => {
               const state = stateOf(brain);
               return {
+                id: brain.id,
                 name: brain.name,
-                title,
+                title:
+                  title ??
+                  (brain.availability.kind === 'unavailable' && brain.folder
+                    ? `${brain.name} (${brain.folder})`
+                    : undefined),
                 state: state === null ? null : { text: state },
                 stateKey: badgeOf(brain) ?? '',
                 opens: true,
@@ -160,7 +165,21 @@ export function ThisMacBrainList({
             brainOf={({ brain }) => newWindowBrainOf(brain)}
             open={({ brain }, { focus }) => openBrain(brain.id, { focus })}
             menu={({ brain }, close) => {
-              const groups = menuForBrain(brain).filter((group) => group.length > 0);
+              const groups = menuForBrain(brain, () => {
+                const ids = tree.current?.visibleBrainIds() ?? [];
+                return (removed) => {
+                  for (const id of focusOrder(ids, brain.id, removed))
+                    if (tree.current?.focusBrain(id)) return;
+                  const label = brainsLabel.current;
+                  if (label) {
+                    label.tabIndex = -1;
+                    label.focus();
+                  } else
+                    document
+                      .querySelector<HTMLElement>('[data-slot="shell-sidebar-trigger"]')
+                      ?.focus();
+                };
+              }).filter((group) => group.length > 0);
               if (groups.length === 0) return null;
               return (
                 <ShellBrainTreeMenu close={close}>
@@ -172,8 +191,9 @@ export function ThisMacBrainList({
                           key={item.label}
                           variant={item.destructive ? 'destructive' : 'default'}
                           onClick={() => {
+                            if (item.destructive) item.onSelect();
                             close();
-                            item.onSelect();
+                            if (!item.destructive) item.onSelect();
                           }}
                         >
                           {item.icon}

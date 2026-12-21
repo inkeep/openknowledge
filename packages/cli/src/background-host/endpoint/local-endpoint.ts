@@ -36,6 +36,11 @@ import {
   type StartAtLoginChoice,
   type StartAtLoginSchema,
 } from '@inkeep/openknowledge-core/local-api';
+import type {
+  BrainDeleteRefusal,
+  BrainDeleteRequest,
+  BrainDeletion,
+} from '@inkeep/openknowledge-core/local-brain-deletion';
 import {
   type BrainIdentity,
   DeviceBrainIdSchema,
@@ -56,11 +61,6 @@ import {
   settingsUnreadableData,
   type UnreadableSettings,
 } from '@inkeep/openknowledge-core/settings';
-import type {
-  BrainDeleteRefusal,
-  BrainDeleteRequest,
-  BrainDeletion,
-} from '@inkeep/openknowledge-core/shell-bridge';
 import {
   APP_SHELL_ORIGIN,
   localEndpointStateAnswer,

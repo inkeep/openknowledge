@@ -1,13 +1,17 @@
-import { realpathSync } from 'node:fs';
+import { lstatSync, realpathSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { brainLockDir } from '@inkeep/openknowledge-core/brain-discovery';
+import { boundedCauseCode } from '@inkeep/openknowledge-core/util/cause-code';
 import {
   type BrainConversionStatus,
   backfillLocalBrainMetadata,
   checkLocalBrainFolder,
+  type LocalBrainEntry,
+  type LocalBrainRecord,
   listLocalBrainRecords,
   localBrainCheck,
   localBrainNameCandidates,
+  localBrainsRoot,
   lookupFolderOwner,
   lookupLocalBrain,
   NewerBrainLocatorError,
@@ -55,6 +59,20 @@ async function withRefusal<T>(
   return bindingRefusal === undefined ? { value } : { value, bindingRefusal };
 }
 
+function inReleasedReasons(record: LocalBrainEntry): LocalBrainEntry;
+function inReleasedReasons(record: LocalBrainRecord): LocalBrainRecord;
+function inReleasedReasons(record: LocalBrainRecord): LocalBrainRecord {
+  if (record.kind !== 'unavailable') return record;
+  switch (record.reason) {
+    case 'corrupt-database':
+    case 'binding-refused':
+    case 'record-unreadable':
+      return { ...record, reason: 'unreadable-database' };
+    default:
+      return record;
+  }
+}
+
 type Answering = {
   readonly [Kind in BrainQuestionKind]: (
     question: Extract<BrainQuestion, { readonly kind: Kind }>,
@@ -62,18 +80,33 @@ type Answering = {
 };
 
 const ANSWERING: Answering = {
-  records: ({ discovery }) =>
+  records: ({ discovery, damageReasons }) =>
     withRefusal((reported) =>
       listLocalBrainRecords({
         ...discovery,
         whenDatabaseBusy: 'answer-at-once',
         onNativeBindingError: reported,
       }),
-    ).then(({ value: records, ...refusal }) => ({ records, ...refusal })),
-  entry: ({ discovery, name }) => {
-    const found = localBrainCheck(name, { ...discovery, whenDatabaseBusy: 'answer-after-wait' });
+    ).then(({ value: records, ...refusal }) => ({
+      records: damageReasons ? records : records.map(inReleasedReasons),
+      ...refusal,
+    })),
+  entry: ({ discovery, name, fresh, damageReasons }) => {
+    const found = localBrainCheck(name, {
+      ...discovery,
+      fresh,
+      whenDatabaseBusy: 'answer-after-wait',
+    });
+    if (
+      fresh &&
+      found === undefined &&
+      lstatSync(resolve(localBrainsRoot(discovery.stateRoot), name), { throwIfNoEntry: false })
+    ) {
+      throw new Error('The brain record could not be identified.');
+    }
     if (found === undefined) return { checked: null };
-    const { entry, binding } = found;
+    const { binding } = found;
+    const entry = damageReasons ? found.entry : inReleasedReasons(found.entry);
     const importing =
       (entry.kind === 'imported' && entry.opening === true) ||
       (entry.kind === 'unavailable' && entry.reason === 'import-incomplete');
@@ -114,8 +147,10 @@ const ANSWERING: Answering = {
   'real-path': ({ path }) => {
     try {
       return { path: realpathSync.native(resolve(path)) };
-    } catch {
-      return { path: null };
+    } catch (error) {
+      const code = (error as { code?: unknown } | null)?.code;
+      if (typeof code === 'string' && MISSING_FOLDER_CODES.has(code)) return { path: null };
+      throw error;
     }
   },
   'name-candidates': ({ discovery }) =>
@@ -160,7 +195,7 @@ export function serveBrainQuestions(
       .then(() => answer(question))
       .then(
         (value) => parent.send({ id, answer: value }),
-        () => parent.send({ id, failed: true }),
+        (error: unknown) => parent.send({ id, failed: true, code: boundedCauseCode(error) }),
       );
   });
 }

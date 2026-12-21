@@ -8,7 +8,7 @@ import {
 import { clients } from '@/lib/data/clients/installed-clients';
 import { type ClickModifiers, isPlainActivation } from './brain-switch';
 import { landingBridge } from './desktop-window/window-bridge';
-import { brainAvailabilityShape } from './this-mac-brain-availability';
+import { unavailableCause } from './this-mac-brain-availability';
 
 const BRAIN_LINK_ATTRIBUTE = 'data-brain-link';
 const DOCUMENT_CONTENT = '.ProseMirror, .cm-editor';
@@ -29,7 +29,7 @@ export function cloudBrainOf(rawBrainId: string): BrainIdentity | null {
 }
 
 export function mayOpenInNewWindow(brain: LocalListedBrain): boolean {
-  return brainAvailabilityShape(brain.availability).badge !== 'not-found';
+  return unavailableCause(brain.availability) === undefined;
 }
 
 export function newWindowBrainOf(brain: LocalListedBrain): BrainIdentity | null {

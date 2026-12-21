@@ -39,6 +39,7 @@ export interface StartWaitsDeps {
 export type WaitOwner = 'page' | 'main';
 
 export interface StartWaits {
+  starting(brainId: string): boolean;
   begin(window: ShellWindowId | null, waiterId: string, owner?: WaitOwner): StartWait;
   run(
     wait: StartWait,
@@ -58,6 +59,7 @@ interface LiveWait extends StartWait {
 }
 
 export function createStartWaits(deps: StartWaitsDeps): StartWaits {
+  const opening = new Map<StartWait, string>();
   const live = new Map<string, LiveWait>();
   const leftRunning = new Map<StartWait, StartTarget>();
   const canceledLeftRunning = new WeakSet<StartWait>();
@@ -116,6 +118,7 @@ export function createStartWaits(deps: StartWaitsDeps): StartWaits {
   };
 
   return {
+    starting: (brainId) => [...opening.values()].includes(brainId),
     begin(window, waiterId, owner = 'page') {
       const key = keyOf(window, waiterId);
       const earlier = live.get(key);
@@ -133,6 +136,7 @@ export function createStartWaits(deps: StartWaitsDeps): StartWaits {
       return wait;
     },
     async run(wait, request, target, onProgress) {
+      if (request.target.kind === 'id') opening.set(wait, request.target.projectId);
       let sending: StartRequest = request;
       for (;;) {
         if (wait.signal.aborted) return { kind: 'stopped' };
@@ -145,6 +149,7 @@ export function createStartWaits(deps: StartWaitsDeps): StartWaits {
           },
           {
             onImportProgress: (progress) => {
+              opening.set(wait, progress.projectId);
               leftRunning.delete(wait);
               if (!wait.signal.aborted) onProgress?.(progress);
             },
@@ -169,6 +174,7 @@ export function createStartWaits(deps: StartWaitsDeps): StartWaits {
       }
     },
     finish(wait) {
+      opening.delete(wait);
       leftRunning.delete(wait);
       const key = keyOf(wait.window, wait.waiterId);
       if (live.get(key) === wait) live.delete(key);

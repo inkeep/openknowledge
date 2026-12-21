@@ -1,15 +1,19 @@
 import { lstatSync } from 'node:fs';
 import { join } from 'node:path';
-import { LOCAL_DIR, OPENKNOWLEDGE_DIR } from '../constants/openknowledge-dir.ts';
-import { brainStateRoot } from '../named-brain-lock-dir.ts';
+import { OPENKNOWLEDGE_DIR } from '../constants/openknowledge-dir.ts';
+import { brainLockDirIn, brainStateRoot } from '../named-brain-lock-dir.ts';
 import { boundedErrnoCode } from '../util/cause-code.ts';
 import { inspectBrainSettingsPath } from './brain-settings-path.ts';
 import type { UnreadableStoredSettings } from './service.ts';
 
 export const BRAIN_SETTINGS_COPY_FILE = 'brain-settings.yml';
 
+export function brainSettingsCopyPathIn(lockDir: string): string {
+  return join(lockDir, BRAIN_SETTINGS_COPY_FILE);
+}
+
 export function brainSettingsCopyPath(folder: string): string {
-  return join(brainStateRoot(folder), OPENKNOWLEDGE_DIR, LOCAL_DIR, BRAIN_SETTINGS_COPY_FILE);
+  return brainSettingsCopyPathIn(brainLockDirIn(brainStateRoot(folder)));
 }
 
 function unreadableCopy(path: string, code: string | undefined): UnreadableStoredSettings {

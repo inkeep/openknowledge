@@ -1,5 +1,5 @@
+import type { BrainDeletion } from '@inkeep/openknowledge-core/local-brain-deletion';
 import { type DeviceBrainId, parseDeviceBrainId } from '@inkeep/openknowledge-core/names';
-import type { BrainDeletion } from '@inkeep/openknowledge-core/shell-bridge';
 import type { CheckedBrain } from '../../brain-checks/questions.ts';
 import type { LocalBrainDeletionEvent } from './local-brain-deletion.ts';
 

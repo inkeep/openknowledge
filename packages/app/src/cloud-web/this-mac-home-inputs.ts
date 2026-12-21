@@ -1,4 +1,5 @@
 import type { LocalListedBrain } from '@inkeep/openknowledge-core/local-api';
+import type { UnavailableBrainDeleteCause } from '@inkeep/openknowledge-core/local-brain-deletion';
 import type { ThisMacArrival } from '@inkeep/openknowledge-core/shell-bridge';
 
 export type OpenInNewWindow = (brainId: string) => void;
@@ -21,7 +22,11 @@ export interface AccountSignInAction {
 
 export interface ThisMacBrainMenuActions {
   readonly openBrainSettings: (brainId: string) => void;
-  readonly deleteMissingBrain?: (brainId: string) => void;
+  readonly deleteUnavailableBrain?: (
+    brainId: string,
+    cause: UnavailableBrainDeleteCause,
+    restore: (removed: boolean) => void,
+  ) => void;
   readonly revealBrainFolder?: RevealBrainFolder;
   readonly openInNewWindow?: OpenInNewWindow;
   readonly platform: string;

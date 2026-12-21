@@ -20,13 +20,13 @@ import { ThisMacBrainList } from '../ThisMacBrainList';
 import { useAccountSettingsPages } from '../use-account-settings-pages';
 import { revealLocalBrainFolder } from './local-brain-actions';
 import {
-  goToDeleteLocalBrain,
   goToLocalBrainSettings,
   goToThisComputerHome,
   switchToLocalBrain,
 } from './local-brain-navigation';
 import { openNewBrainDialog } from './NewBrainDialogHost';
 import { useAccountSignInAction } from './sign-in-action';
+import { requestUnavailableDelete } from './UnavailableBrainDeleteHost';
 import { windowBridge } from './window-bridge';
 
 function onThisComputer(place: ShellPlace): boolean {
@@ -58,7 +58,7 @@ export function ThisComputerBrainList({ place }: { place: ShellPlace }) {
       }
       newBrain={openNewBrainDialog}
       openBrainSettings={(brainId) => void goToLocalBrainSettings(router, brainId)}
-      deleteMissingBrain={(brainId) => void goToDeleteLocalBrain(router, brainId)}
+      deleteUnavailableBrain={requestUnavailableDelete}
       revealBrainFolder={revealLocalBrainFolder}
       openInNewWindow={openLocalBrainInNewWindow}
       platform={windowBridge().platform}

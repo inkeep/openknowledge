@@ -8,7 +8,7 @@ import {
 import type { CloudBrainRef } from './data/clients/clients';
 import { brainStorageScope } from './storage-scope';
 
-const DATABASE_BASE = 'offline-listing-v1';
+export const DATABASE_BASE = 'offline-listing-v1';
 const STORE_NAME = 'listings';
 
 export function offlineListingDatabaseName(): StoredDatabaseName | undefined {

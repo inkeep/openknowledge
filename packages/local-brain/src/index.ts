@@ -20,6 +20,7 @@ export {
   recordImportedBrain,
 } from './brain-metadata.ts';
 export type {
+  FolderRealPath,
   LocalBrainRemovalFailurePiece,
   LocalBrainRemovalPiece,
   RetainedBrainState,

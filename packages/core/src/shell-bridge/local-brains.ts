@@ -1,7 +1,6 @@
 import * as z from 'zod';
 import { CREATE_NEW_BRAIN_FAILURE_REASONS } from '../constants/create-new-brain-reason.ts';
 import { ALL_EDITOR_IDS } from '../constants/editors.ts';
-import { TRASH_ITEM_REFUSAL_REASONS } from '../desktop-bridge.ts';
 import {
   BrainIdentitySchema,
   CloudBrainIdentitySchema,
@@ -9,9 +8,20 @@ import {
 } from '../names/schemas.ts';
 import { NameSchema } from '../schemas/api/name.ts';
 import {
+  BRAIN_DELETION_CHECK_RESULTS,
+  BrainDeletedSchema,
+  BrainDeleteRefusalSchema,
+  BrainDeleteRequestSchema,
+  CheckBrainDeletionRequestSchema,
+  DeleteUnavailableBrainRequestSchema,
+  LocalBrainRecordIdSchema,
+  UnavailableBrainDeletedSchema,
+  UnavailableBrainDeleteRefusalReasonSchema,
+} from '../schemas/local-brain-deletion.ts';
+import {
   conversionNoticeFields,
   LocalImportProgressSchema,
-  ServerLockRefusalSchema,
+  openRefusalDetails,
 } from '../schemas/local-import-progress.ts';
 
 export const WaiterIdSchema = z.string().min(1);
@@ -24,12 +34,19 @@ export type ImportProgress = z.output<typeof ImportProgressSchema>;
 const message = z.string().min(1);
 const folder = z.string().min(1);
 
-export const BrainOpenFailureSchema = z.discriminatedUnion('kind', [
+export const BrainOpenFailureSchema = z.union([
   z.object({ kind: z.literal('held-by-another-app'), message, canStopHolder: z.boolean() }),
   z.object({
     kind: z.literal('cannot-open'),
     message: message.nullable(),
-    lockRefusal: ServerLockRefusalSchema.optional(),
+    retryable: z.literal(false).optional(),
+    ...openRefusalDetails[0],
+  }),
+  z.object({
+    kind: z.literal('cannot-open'),
+    message: message.nullable(),
+    retryable: z.never().optional(),
+    ...openRefusalDetails[1],
   }),
   z.object({ kind: z.literal('folder-not-found'), folder }),
   z.object({ kind: z.literal('not-on-this-computer'), message }),
@@ -175,149 +192,45 @@ export type BrainFolderRevealRequest = z.output<typeof BrainFolderRevealRequestS
 export const BrainFolderRevealAnswerSchema = z.enum(['revealed', 'not-found']);
 export type BrainFolderRevealAnswer = z.output<typeof BrainFolderRevealAnswerSchema>;
 
-export const BrainDeleteRequestSchema = z.strictObject({
-  brainId: DeviceBrainIdSchema,
-  moveFolderToTrash: z.boolean().meta({
-    description:
-      '`true` requests a move to the system Trash before local deletion. `false` leaves the folder alone.',
-  }),
-});
-export type BrainDeleteRequest = z.output<typeof BrainDeleteRequestSchema>;
+const updateRequired = z.strictObject({ reason: z.literal('host-update-required') });
+const transportError = z.strictObject({ kind: z.literal('error'), message });
 
-export const BRAIN_DELETE_FOLDER_OUTCOMES = [
-  'kept',
-  'moved_to_trash',
-  'already_gone',
-  'unconfirmed',
-] as const;
-export type BrainDeleteFolderOutcome = (typeof BRAIN_DELETE_FOLDER_OUTCOMES)[number];
-
-const deletedBrainFolder = z
-  .object({
-    path: folder,
-    outcome: z.enum(BRAIN_DELETE_FOLDER_OUTCOMES).meta({
-      description:
-        '`kept` leaves the folder alone. `moved_to_trash` confirms a move to the Trash. `already_gone` means the recorded path was missing. `unconfirmed` means the folder’s identity or location could not be verified.',
-    }),
-  })
-  .nullable()
-  .meta({
-    description: 'The brain’s folder and what was done with it, or `null` when none is known.',
-  });
-export type DeletedBrainFolder = z.output<typeof deletedBrainFolder>;
-
-export const BRAIN_DELETE_FOLDER_FINDINGS = [
-  'changed',
-  'cannot-tell',
-  'unreadable',
-  'no-folder',
-  'unanswered',
-] as const;
-
-export const BRAIN_DELETE_STOP_CAUSES = ['git-operation'] as const;
-
-export const BrainDeleteRefusalSchema = z.discriminatedUnion('reason', [
-  z.object({
-    reason: z.literal('not-deleted').meta({
-      description:
-        'The local store could not be removed. Check `folder` for a completed Trash move before retrying with the same brain ID.',
-    }),
-    folder: deletedBrainFolder,
-    message,
-  }),
-  z.object({
-    reason: z.literal('busy').meta({
-      description:
-        'A delete of this brain is already running, or a move of it to the Cloud is under way. Nothing was stopped, moved or deleted.',
-    }),
-    message,
-  }),
-  z.object({
-    reason: z.literal('cloud-move-incomplete').meta({
-      description: 'The brain’s move to Cloud needs recovery before deletion.',
-    }),
-    message,
-  }),
-  z.object({
-    reason: z.literal('cloud-move-status-unknown').meta({
-      description: 'OpenKnowledge could not verify whether this brain moved to Cloud.',
-    }),
-    message,
-  }),
-  z.object({
-    reason: z.literal('folder-not-confirmed').meta({
-      description:
-        'The folder could not be confirmed as this brain’s, so nothing was moved or deleted. The brain’s server was stopped.',
-    }),
-    finding: z.enum(BRAIN_DELETE_FOLDER_FINDINGS).meta({
-      description:
-        '`changed` means something else is at the folder’s path. `cannot-tell` means a folder is there but its full identity could not be confirmed. `unreadable` means the path could not be read. `no-folder` means the record names no folder or cannot be read. `unanswered` means the check gave no answer in time.',
-    }),
-    message,
-  }),
-  z.object({
-    reason: z.literal('not-stopped').meta({
-      description:
-        'The brain’s server did not stop the ordinary way, or something else kept the brain open, so nothing was moved or deleted.',
-    }),
-    cause: z.enum(BRAIN_DELETE_STOP_CAUSES).nullable().meta({
-      description:
-        '`git-operation`: a Git operation in the brain’s folder kept its server from stopping. Null when the stop reported no cause.',
-    }),
-    message,
-  }),
-  z.object({
-    reason: z.literal('trash-refused').meta({
-      description: 'The Trash move failed or could not be confirmed. The local store remains.',
-    }),
-    trash: z.enum(TRASH_ITEM_REFUSAL_REASONS),
-    detail: z.string().min(1).nullable().meta({
-      description: 'Why the move failed or is uncertain, when known.',
-    }),
-    message,
-  }),
-  z.object({
-    reason: z.literal('trash-unavailable').meta({
-      description:
-        'This computer has no Trash that OpenKnowledge can move the folder to from here, so nothing was moved or deleted.',
-    }),
-    message,
-  }),
-  z.object({
-    reason: z.literal('not-on-this-computer').meta({
-      description: 'No brain with this id is on this computer.',
-    }),
-    message,
-  }),
+export const CheckBrainDeletionAnswerSchema = z.discriminatedUnion('kind', [
+  ...BRAIN_DELETION_CHECK_RESULTS,
+  z.strictObject({ kind: z.literal('in-use'), otherWindow: z.boolean() }),
+  z.strictObject({ kind: z.literal('refused'), ...updateRequired.shape }),
+  transportError,
 ]);
-export type BrainDeleteRefusal = z.output<typeof BrainDeleteRefusalSchema>;
+export type CheckBrainDeletionAnswer = z.output<typeof CheckBrainDeletionAnswerSchema>;
 
-const brainDeleted = z.object({
-  kind: z.literal('deleted').meta({
-    description: 'The brain is deleted: no list holds it and no open finds it.',
+export const DeleteUnavailableBrainAnswerSchema = z.discriminatedUnion('kind', [
+  UnavailableBrainDeletedSchema,
+  z.strictObject({
+    kind: z.literal('refused'),
+    refusal: z.discriminatedUnion('reason', [
+      z.strictObject({ reason: UnavailableBrainDeleteRefusalReasonSchema.exclude(['in-use']) }),
+      z.strictObject({ reason: z.literal('in-use'), otherWindow: z.boolean() }),
+      updateRequired,
+    ]),
   }),
-  folder: deletedBrainFolder,
-});
-const brainDeleteRefused = z.object({
-  kind: z.literal('refused'),
-  refusal: BrainDeleteRefusalSchema,
-});
-
-export const BrainDeletionSchema = z.discriminatedUnion('kind', [brainDeleted, brainDeleteRefused]);
-export type BrainDeletion = z.output<typeof BrainDeletionSchema>;
-
-export const BrainDeleteAnswerSchema = z.discriminatedUnion('kind', [
-  brainDeleted,
-  brainDeleteRefused,
-  z.object({
-    kind: z.literal('error').meta({
-      description:
-        'What happened is not known, a failed call or a reply that never came included. Read this computer’s list of brains again: a brain that is no longer listed was deleted.',
-    }),
-    message,
-  }),
+  transportError,
 ]);
-export type BrainDeleteAnswer = z.output<typeof BrainDeleteAnswerSchema>;
+export type DeleteUnavailableBrainAnswer = z.output<typeof DeleteUnavailableBrainAnswerSchema>;
+
+export const DeleteOpenBrainAnswerSchema = z.discriminatedUnion('kind', [
+  BrainDeletedSchema,
+  z.strictObject({
+    kind: z.literal('refused'),
+    refusal: z.discriminatedUnion('reason', [
+      ...BrainDeleteRefusalSchema.options,
+      z.strictObject({ reason: z.literal('in-use'), otherWindow: z.boolean(), message }),
+      z.strictObject({ reason: z.literal('unanswered') }),
+      updateRequired,
+    ]),
+  }),
+  transportError,
+]);
+export type DeleteOpenBrainAnswer = z.output<typeof DeleteOpenBrainAnswerSchema>;
 
 export const BrainOpenEventSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('importing'), waiterId: WaiterIdSchema, folder }),
@@ -344,7 +257,16 @@ export const LocalBrainsRequestSchema = z.union([
   z.strictObject({ kind: z.literal('create'), ...BrainCreateRequestSchema.shape }),
   z.strictObject({ kind: z.literal('check-create'), ...BrainCreateCheckRequestSchema.shape }),
   z.strictObject({ kind: z.literal('reveal-folder'), ...BrainFolderRevealRequestSchema.shape }),
-  z.strictObject({ kind: z.literal('delete'), ...BrainDeleteRequestSchema.shape }),
+  z.strictObject({ kind: z.literal('focus-other-window'), brainId: LocalBrainRecordIdSchema }),
+  z.strictObject({
+    kind: z.literal('check-deletion'),
+    ...CheckBrainDeletionRequestSchema.shape,
+  }),
+  z.strictObject({
+    kind: z.literal('delete-unavailable'),
+    ...DeleteUnavailableBrainRequestSchema.shape,
+  }),
+  z.strictObject({ kind: z.literal('delete-open'), ...BrainDeleteRequestSchema.shape }),
 ]);
 export type LocalBrainsRequest = z.output<typeof LocalBrainsRequestSchema>;
 export type LocalBrainsRequestInput = z.input<typeof LocalBrainsRequestSchema>;
@@ -358,6 +280,12 @@ export const LocalBrainsResultSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('create'), result: BrainCreateAnswerSchema }),
   z.object({ kind: z.literal('check-create'), result: BrainCreateCheckAnswerSchema }),
   z.object({ kind: z.literal('reveal-folder'), result: BrainFolderRevealAnswerSchema }),
-  z.object({ kind: z.literal('delete'), result: BrainDeleteAnswerSchema }),
+  z.object({ kind: z.literal('focus-other-window'), result: z.null() }),
+  z.object({
+    kind: z.literal('check-deletion'),
+    result: CheckBrainDeletionAnswerSchema,
+  }),
+  z.object({ kind: z.literal('delete-unavailable'), result: DeleteUnavailableBrainAnswerSchema }),
+  z.object({ kind: z.literal('delete-open'), result: DeleteOpenBrainAnswerSchema }),
 ]);
 export type LocalBrainsResult = z.output<typeof LocalBrainsResultSchema>;

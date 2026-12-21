@@ -3,6 +3,7 @@ import {
   BrainCreateAnswerSchema,
   BrainOpenAnswerSchema,
   BrainOpenEventSchema,
+  BrainOpenFailureSchema,
   FolderOpenAnswerSchema,
   LocalBrainsRequestSchema,
   LocalBrainsResultSchema,
@@ -30,13 +31,19 @@ describe('what a page asks of main about this computer’s brains', () => {
       editors: ['claude', 'cursor'],
     },
     { kind: 'reveal-folder', brainId: BRAIN_ID },
-    { kind: 'delete', brainId: BRAIN_ID, moveFolderToTrash: false },
-    { kind: 'delete', brainId: BRAIN_ID, moveFolderToTrash: true },
+    { kind: 'check-deletion', brainId: BRAIN_ID, hintCause: 'damaged' },
+    { kind: 'delete-unavailable', brainId: BRAIN_ID, expectedCause: 'folder-missing' },
+    { kind: 'delete-open', brainId: BRAIN_ID, moveFolderToTrash: false },
+    { kind: 'delete-open', brainId: BRAIN_ID, moveFolderToTrash: true },
   ])('admits %j', (request) => {
     expect(LocalBrainsRequestSchema.safeParse(request).success).toBe(true);
   });
 
   test.each([
+    [
+      'a delete of a record outside the brain store',
+      { kind: 'delete-open', brainId: '../notes', moveFolderToTrash: false },
+    ],
     ['an empty waiter id', { kind: 'leave', waiterId: '' }],
     [
       'a stop of the holder that is not asked for',
@@ -77,15 +84,37 @@ describe('what a page asks of main about this computer’s brains', () => {
   });
 
   test('refuses a delete without a folder choice as an invalid request union', () => {
-    const parsed = LocalBrainsRequestSchema.safeParse({ kind: 'delete', brainId: BRAIN_ID });
+    const parsed = LocalBrainsRequestSchema.safeParse({ kind: 'delete-open', brainId: BRAIN_ID });
     expect(parsed.error?.issues).toMatchObject([{ code: 'invalid_union', path: [] }]);
   });
 });
 
 describe('what main answers', () => {
+  test('only a brain in use has another window to focus', () => {
+    for (const kind of ['delete-open', 'delete-unavailable']) {
+      const result = (reason: string, otherWindow?: boolean) =>
+        LocalBrainsResultSchema.safeParse({
+          kind,
+          result: {
+            kind: 'refused',
+            refusal: {
+              reason,
+              ...(kind === 'delete-open' ? { message: 'Still running' } : {}),
+              ...(otherWindow === undefined ? {} : { otherWindow }),
+            },
+          },
+        }).success;
+      expect(result('busy')).toBe(true);
+      expect(result('busy', true)).toBe(false);
+      expect(result('in-use')).toBe(false);
+      expect(result('in-use', false)).toBe(true);
+      expect(result('in-use', true)).toBe(true);
+    }
+  });
+
   test('a deletion can leave the folder’s status unconfirmed', () => {
     const answer = {
-      kind: 'delete',
+      kind: 'delete-open',
       result: { kind: 'deleted', folder: { path: '/fixture/notes', outcome: 'unconfirmed' } },
     };
     expect(LocalBrainsResultSchema.parse(answer)).toEqual(answer);
@@ -199,4 +228,29 @@ describe('what main tells a page while a brain opens', () => {
       }).success,
     ).toBe(false);
   });
+});
+
+test('an open refusal distinguishes damage from a lock and rejects conflicting evidence', () => {
+  const refusal = { kind: 'cannot-open', message: 'Unable to open', unopenableCause: 'damaged' };
+  expect(BrainOpenFailureSchema.parse(refusal)).toEqual(refusal);
+  expect(
+    BrainOpenFailureSchema.safeParse({
+      ...refusal,
+      lockRefusal: { reason: 'busy', lockPath: '/lock' },
+    }).success,
+  ).toBe(false);
+  expect(
+    BrainOpenFailureSchema.safeParse({ ...refusal, unopenableCause: 'folder-unreadable' }).success,
+  ).toBe(false);
+});
+
+test('unavailable deletion requires a lasting cause and never accepts folder disposal', () => {
+  const request = { kind: 'delete-unavailable', brainId: BRAIN_ID };
+  for (const fields of [
+    { brainId: '..', expectedCause: 'damaged' },
+    {},
+    { expectedCause: 'folder-unreadable' },
+    { expectedCause: 'damaged', moveFolderToTrash: true },
+  ])
+    expect(LocalBrainsRequestSchema.safeParse({ ...request, ...fields }).success).toBe(false);
 });

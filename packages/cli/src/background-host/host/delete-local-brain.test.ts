@@ -14,11 +14,12 @@ import { basename, join, relative, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { DESKTOP_PRODUCTS } from '@inkeep/openknowledge-core';
 import { localBrainDirectory } from '@inkeep/openknowledge-core/brain-discovery';
+import { BrainDeletionSchema } from '@inkeep/openknowledge-core/local-brain-deletion';
 import {
   backgroundHostPaths,
   type ControlClient,
   connectControlSocket,
-  DELETE_LOCAL_BRAIN_REQUEST,
+  DELETE_OPEN_LOCAL_BRAIN_REQUEST,
   LOCATE_BRAIN_REQUEST,
   OK_TEST_STATE_ROOT_ENV,
   readLocateBrainReply,
@@ -28,7 +29,6 @@ import {
   TRASH_BRAIN_FOLDER_ASK,
   thisComputersSettingsFile,
 } from '@inkeep/openknowledge-core/server';
-import { BrainDeletionSchema } from '@inkeep/openknowledge-core/shell-bridge';
 import { FolderLock } from '@inkeep/openknowledge-daemon';
 import { initContent, isProcessAlive, readServerLock } from '@inkeep/openknowledge-server';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
@@ -194,7 +194,7 @@ async function openedBrain(app: App, name: string, parent = hostHome.home) {
 
 async function deleteBrain(app: App, brainId: string, folder: 'trash' | 'keep', requestId = 'r1') {
   return BrainDeletionSchema.parse(
-    await app.client.request(DELETE_LOCAL_BRAIN_REQUEST, {
+    await app.client.request(DELETE_OPEN_LOCAL_BRAIN_REQUEST, {
       brainId,
       moveFolderToTrash: folder === 'trash',
       requestId,
@@ -249,7 +249,7 @@ test.each(channels)(
     });
     clients.push(command);
     await expect(
-      command.request(DELETE_LOCAL_BRAIN_REQUEST, {
+      command.request(DELETE_OPEN_LOCAL_BRAIN_REQUEST, {
         brainId,
         moveFolderToTrash: false,
         requestId: 'cli',

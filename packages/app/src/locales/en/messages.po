@@ -3352,6 +3352,9 @@ msgstr "Can still appear"
 msgid "Can view"
 msgstr "Can view"
 
+msgid "Can't delete this brain"
+msgstr "Can't delete this brain"
+
 msgid "Can’t end with a dot or space."
 msgstr "Can’t end with a dot or space."
 
@@ -3579,6 +3582,9 @@ msgstr "Check out the branch this brain syncs from and sync resumes on its own."
 
 msgid "Check spelling while typing"
 msgstr "Check spelling while typing"
+
+msgid "Check status"
+msgstr "Check status"
 
 msgid "Check that the original folder is accessible at its original location. To open it as a local brain, restart OpenKnowledge, then choose File → Open folder. If you can choose a workspace, select {computer}."
 msgstr "Check that the original folder is accessible at its original location. To open it as a local brain, restart OpenKnowledge, then choose File → Open folder. If you can choose a workspace, select {computer}."
@@ -3915,6 +3921,12 @@ msgstr "Close tab"
 
 msgid "Close terminal"
 msgstr "Close terminal"
+
+msgid "Close the note window before deleting this brain."
+msgstr "Close the note window before deleting this brain."
+
+msgid "Close the other window before deleting this brain."
+msgstr "Close the other window before deleting this brain."
 
 msgid "Close this chat's tab to delete it"
 msgstr "Close this chat's tab to delete it"
@@ -4599,6 +4611,9 @@ msgstr "Couldn't check this brain right now. Try again."
 msgid "Couldn't check this brain; try again in a moment"
 msgstr "Couldn't check this brain; try again in a moment"
 
+msgid "Couldn't check this brain. Try again."
+msgstr "Couldn't check this brain. Try again."
+
 msgid "Couldn't check this link."
 msgstr "Couldn't check this link."
 
@@ -4956,6 +4971,9 @@ msgstr "Couldn’t move to the Trash"
 
 msgid "Couldn't open {0}"
 msgstr "Couldn't open {0}"
+
+msgid "Couldn't open {brainName}"
+msgstr "Couldn't open {brainName}"
 
 msgid "Couldn't open {file}. Try again."
 msgstr "Couldn't open {file}. Try again."
@@ -5708,6 +5726,9 @@ msgstr "Deleting attachments"
 
 msgid "Deleting documents"
 msgstr "Deleting documents"
+
+msgid "Deleting permanently removes its local history, comments, trash, and any changes not yet written to its files. Existing backups are kept. Any files already in this folder stay on this computer."
+msgstr "Deleting permanently removes its local history, comments, trash, and any changes not yet written to its files. Existing backups are kept. Any files already in this folder stay on this computer."
 
 msgid "Deleting this brain also moves this folder to the {trash}."
 msgstr "Deleting this brain also moves this folder to the {trash}."
@@ -7408,6 +7429,9 @@ msgstr "Go to line"
 msgid "Go to the passage in {docLabel}"
 msgstr "Go to the passage in {docLabel}"
 
+msgid "Go to window"
+msgstr "Go to window"
+
 msgid "Good"
 msgstr "Good"
 
@@ -8485,6 +8509,9 @@ msgstr "Last activity {lastActivity}"
 
 msgid "Last confirmed staged choice: {stagedLabel}."
 msgstr "Last confirmed staged choice: {stagedLabel}."
+
+msgid "Last known folder"
+msgstr "Last known folder"
 
 msgid "Last modified"
 msgstr "Last modified"
@@ -10710,6 +10737,9 @@ msgstr "Open recent brain"
 msgid "Open settings"
 msgstr "Open settings"
 
+msgid "Open Settings → General to delete this brain."
+msgstr "Open Settings → General to delete this brain."
+
 msgid "Open Settings."
 msgstr "Open Settings."
 
@@ -12592,6 +12622,9 @@ msgstr "Restart folder sync"
 
 msgid "Restart OpenKnowledge to finish updating folder sync. Until then, files that fail to sync won't recover on their own."
 msgstr "Restart OpenKnowledge to finish updating folder sync. Until then, files that fail to sync won't recover on their own."
+
+msgid "Restart OpenKnowledge to finish updating, then try again."
+msgstr "Restart OpenKnowledge to finish updating, then try again."
 
 msgid "Restart server"
 msgstr "Restart server"
@@ -15675,6 +15708,9 @@ msgstr "This brain can't be transferred until we fix a problem with its access."
 msgid "This brain changed or moved. Review it in its current workspace before deleting it."
 msgstr "This brain changed or moved. Review it in its current workspace before deleting it."
 
+msgid "This brain changed. Check its status before deleting it."
+msgstr "This brain changed. Check its status before deleting it."
+
 msgid "This brain could not be created. Create it again."
 msgstr "This brain could not be created. Create it again."
 
@@ -15683,6 +15719,9 @@ msgstr "This brain could not be searched. Try again later."
 
 msgid "This brain couldn't be found; it may have been deleted, or this account can't see it"
 msgstr "This brain couldn't be found; it may have been deleted, or this account can't see it"
+
+msgid "This brain couldn't be opened."
+msgstr "This brain couldn't be opened."
 
 msgid "This brain couldn't finish opening, so commenting is off."
 msgstr "This brain couldn't finish opening, so commenting is off."
@@ -15719,6 +15758,9 @@ msgstr "This brain is already in {workspaceName}."
 
 msgid "This brain is already moving to the cloud."
 msgstr "This brain is already moving to the cloud."
+
+msgid "This brain is available again"
+msgstr "This brain is available again"
 
 msgid "This brain is busy with another setup. Wait for it to finish, then try again."
 msgstr "This brain is busy with another setup. Wait for it to finish, then try again."
@@ -15819,6 +15861,9 @@ msgstr "This brain syncs with branch <0/>."
 msgid "This brain was linked to this folder before."
 msgstr "This brain was linked to this folder before."
 
+msgid "This brain was saved by a newer version of OpenKnowledge. Updating OpenKnowledge may open it."
+msgstr "This brain was saved by a newer version of OpenKnowledge. Updating OpenKnowledge may open it."
+
 msgid "This brain wasn't deleted because of an access problem on our side. Contact support so we can fix it."
 msgstr "This brain wasn't deleted because of an access problem on our side. Contact support so we can fix it."
 
@@ -15854,6 +15899,9 @@ msgstr "This brain's folder has files that can run commands on this computer whe
 
 msgid "This brain's folder is too large or unreadable to check fully for files that can run commands on this computer when {0} starts. Files like that may come from someone else, such as a teammate or a repository you downloaded."
 msgstr "This brain's folder is too large or unreadable to check fully for files that can run commands on this computer when {0} starts. Files like that may come from someone else, such as a teammate or a repository you downloaded."
+
+msgid "This brain's local database is damaged."
+msgstr "This brain's local database is damaged."
 
 msgid "This brain's running server doesn't support live editing. Restart OpenKnowledge to fix."
 msgstr "This brain's running server doesn't support live editing. Restart OpenKnowledge to fix."
@@ -17922,6 +17970,9 @@ msgstr "We could not load this invitation"
 
 msgid "We could not send a code right now. Try again in a moment."
 msgstr "We could not send a code right now. Try again in a moment."
+
+msgid "We couldn't confirm whether this brain was deleted. Check its status before trying again."
+msgstr "We couldn't confirm whether this brain was deleted. Check its status before trying again."
 
 msgid "We couldn't confirm whether this brain was deleted. Refresh the page or reopen the app to check before trying again."
 msgstr "We couldn't confirm whether this brain was deleted. Refresh the page or reopen the app to check before trying again."

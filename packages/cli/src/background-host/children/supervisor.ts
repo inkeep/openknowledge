@@ -393,6 +393,7 @@ export interface BrainSupervisor {
   stop(key: string): Promise<ChildStopOutcome>;
   holdOff(brainId: string): BrainHoldOff | undefined;
   heldOff(brainId: string): boolean;
+  inUse(brainId: string): boolean;
   stopAndHold(
     brainId: string,
     target: BrainServerTargetSpec | undefined,
@@ -2032,6 +2033,15 @@ export function createBrainSupervisor(options: SupervisorOptions): BrainSupervis
       };
     },
     heldOff: (brainId) => deletingBrains.has(brainId),
+    inUse(brainId) {
+      for (const entry of records.values()) {
+        if (entry.brainId !== brainId) continue;
+        if (settled(entry) && adoptedHolderGone(entry)) recordAdoptedHolderGone(entry);
+        const serving = entry.lifecycle.serving.kind;
+        if (entry.starting || serving === 'starting' || serving === 'running') return true;
+      }
+      return false;
+    },
     async stopAndHold(brainId, target, take) {
       const entry =
         find(brainId) ??

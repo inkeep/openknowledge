@@ -10,7 +10,7 @@ import {
 } from '@/lib/pane-visibility-store';
 import { brainStorageScope, subscribePageBrain } from '@/lib/storage-scope';
 
-const NARROW_WORKSPACE_BASE = 'narrow-workspace-v1';
+export const NARROW_WORKSPACE_BASE = 'narrow-workspace-v1';
 
 export interface NarrowWorkspaceSession {
   selected: PaneId;

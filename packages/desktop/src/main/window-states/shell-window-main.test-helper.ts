@@ -2,8 +2,8 @@ import type {
   BackgroundHostStatus,
   OkDesktopWindowKind,
 } from '@inkeep/openknowledge-core/desktop-bridge';
+import type { BrainDeleteRequest } from '@inkeep/openknowledge-core/local-brain-deletion';
 import type { AppWindowEntry, StartBrainServerRequest } from '@inkeep/openknowledge-core/server';
-import type { BrainDeleteRequest } from '@inkeep/openknowledge-core/shell-bridge';
 import type { IpcMain, IpcMainInvokeEvent } from 'electron';
 import type { EventChannels } from '../../shared/ipc-events.ts';
 import type {
@@ -100,11 +100,14 @@ export function createStartClientStandIn(): StartClientStandIn {
 }
 
 export interface HostStandIn extends ShellWindowHost {
+  emitDeleted(
+    event: import('@inkeep/openknowledge-core/local-brain-deletion').BrainDeletedEvent,
+  ): void;
   setStatus(status: BackgroundHostStatus): void;
   answerEndpoint(read: HostEndpointRead): void;
   answerAsks(answer: (kind: string, params: Record<string, unknown>) => Promise<HostAnswer>): void;
   readonly asks: { readonly kind: string; readonly params: Record<string, unknown> }[];
-  answerDeletes(answer: (request: BrainDeleteRequest) => Promise<unknown>): void;
+  answerDeletes(answer: ShellWindowHost['deleteOpenLocalBrain']): void;
   readonly reports: (readonly AppWindowEntry[])[];
   readonly deletes: BrainDeleteRequest[];
   readonly endpointReads: () => number;
@@ -123,8 +126,9 @@ export function createHostStandIn(
   let answerAsk = async (_kind: string, _params: Record<string, unknown>): Promise<HostAnswer> => ({
     answered: false,
   });
+  const deleted = new Set<Parameters<ShellWindowHost['onBrainDeleted']>[0]>();
   const deletes: BrainDeleteRequest[] = [];
-  let answerDelete = async (_request: BrainDeleteRequest): Promise<unknown> => {
+  let answerDelete: ShellWindowHost['deleteOpenLocalBrain'] = async () => {
     throw new Error('this stand-in answers no delete');
   };
   return {
@@ -139,9 +143,18 @@ export function createHostStandIn(
       answerAsk = answer;
     },
     deletes,
-    deleteLocalBrain(request) {
+    onBrainDeleted(listener) {
+      deleted.add(listener);
+      return () => deleted.delete(listener);
+    },
+    emitDeleted(event) {
+      for (const listener of deleted) listener(event);
+    },
+    checkLocalBrainDeletion: async () => ({ kind: 'unavailable', message: 'Not connected' }),
+    deleteUnavailableLocalBrain: async () => ({ kind: 'refused', reason: 'unanswered' }),
+    deleteOpenLocalBrain(request, requestId) {
       deletes.push(request);
-      return answerDelete(request);
+      return answerDelete(request, requestId);
     },
     answerDeletes(answer) {
       answerDelete = answer;
@@ -332,6 +345,8 @@ export function installWithStandIns(
       };
     },
     presentations: { showing: () => [], onBrainShown: () => () => undefined },
+    focusWindow: () => undefined,
+    noteBrain: () => undefined,
     forgetBrain: () => undefined,
     movingToCloud: () => false,
     logger: { info: () => undefined, warn: () => undefined },

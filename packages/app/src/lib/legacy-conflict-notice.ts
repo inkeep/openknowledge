@@ -4,7 +4,7 @@ import { registerBrainScopeReset } from '@/lib/brain-scope';
 import { localItem, type StoredItem } from '@/lib/browser-storage/web-storage';
 import { brainStorageScope, subscribePageBrain } from '@/lib/storage-scope';
 
-const DISMISSED_BASE = 'legacy-conflict-notice-dismissed-v1';
+export const DISMISSED_BASE = 'legacy-conflict-notice-dismissed-v1';
 
 let reported = false;
 // precedent #project-scope-as-one-unit app-wide: holds project-scoped storage keys, so a dismissal never answers for another project.

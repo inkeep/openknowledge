@@ -13,6 +13,7 @@ import { Button } from '@/components/ui/base-button';
 import { Checkbox } from '@/components/ui/base-checkbox';
 import { Field, FieldLabel } from '@/components/ui/base-field';
 import { useShownBrain } from '@/lib/brain-scope';
+import { clearBrainBrowserStorage } from '@/lib/browser-storage/clear-brain';
 import {
   cloudFolderStateIsRead,
   subscribeCloudFolderState,
@@ -43,6 +44,7 @@ import type {
 } from '@/lib/desktop-bridge-types';
 import { thisComputerLabel, trashNounLabel } from '@/lib/platform-labels';
 import { renderLocalizedMessage } from '@/lib/render-localized-message';
+import { cloudAccountRef, cloudBrainStorageScope } from '@/lib/storage-scope';
 import { toast } from '@/lib/toast';
 import { DeletionDialog } from '@/settings/kit/deletion-dialog';
 import {
@@ -458,7 +460,10 @@ function BrainDeletionDialog({
       }
       let gone = false;
       try {
-        await deletion.mutateAsync(undefined);
+        const storage = cloudBrainStorageScope(cloudAccountRef(scope.accountId), scope.brainId);
+        const receipt = await deletion.mutateAsync(undefined);
+        if (receipt === 'confirmed' && storage.per === 'brain' && storage.brain)
+          void clearBrainBrowserStorage(storage.brain);
       } catch (error) {
         if (!(error instanceof BrainActionError) || error.failure.kind !== 'hidden') {
           const folderSync =

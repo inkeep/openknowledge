@@ -15,7 +15,7 @@ import {
   writeFile,
 } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { resolveDesktopProductName } from '@inkeep/openknowledge-core';
 import { brainLockDir } from '@inkeep/openknowledge-core/brain-discovery';
@@ -1043,7 +1043,47 @@ describe('discoverLocalBrains', () => {
     const reasons = discoverLocalBrains({ stateRoot }).map((entry) =>
       entry.kind === 'unavailable' ? entry.reason : entry.kind,
     );
-    expect(reasons.sort()).toEqual(['newer-schema', 'unreadable-database']);
+    expect(reasons.sort()).toEqual(['corrupt-database', 'newer-schema']);
+    for (const [directory, reason] of [
+      [damaged, 'corrupt'],
+      [newer, 'newer-schema'],
+    ] as const) {
+      const brainId = basename(directory);
+      expect(lookupLocalBrain(brainId, { stateRoot })).toMatchObject({
+        kind: 'unreadable',
+        reason,
+      });
+      const summary = {
+        version: 1,
+        brainId,
+        name: 'Field notes',
+        rootPath: join(base, 'Notes'),
+        rootIdentity: { device: '1', inode: '2', volumeUuid: null, birthNs: null },
+        state: 'active',
+        lastOpenedAtIso: '2026-01-02T03:04:05.000Z',
+      };
+      const summaryFile = join(directory, 'summary.json');
+      await writeFile(summaryFile, JSON.stringify(summary));
+      const entry = localBrainEntry(brainId, { stateRoot });
+      expect(entry).toMatchObject({
+        name: summary.name,
+        displayFolder: summary.rootPath,
+        lastOpenedAt: Date.parse(summary.lastOpenedAtIso),
+      });
+      expect(entry?.contentRoot).toBeUndefined();
+      await writeFile(
+        summaryFile,
+        JSON.stringify({ ...summary, rootPath: 'relative', lastOpenedAtIso: 'bad' }),
+      );
+      const partial = localBrainEntry(brainId, { stateRoot });
+      expect(partial?.name).toBe(summary.name);
+      expect(partial).not.toHaveProperty('displayFolder');
+      expect(partial?.lastOpenedAt).toBeUndefined();
+      await writeFile(summaryFile, JSON.stringify({ ...summary, brainId: randomUUID() }));
+      const other = localBrainEntry(brainId, { stateRoot });
+      expect(other?.name).toBeUndefined();
+      expect(other).not.toHaveProperty('displayFolder');
+    }
   });
 });
 
@@ -1165,11 +1205,16 @@ describe('lookupLocalBrain', () => {
 
     expect(lookupLocalBrain(damagedId, { stateRoot })).toEqual({
       kind: 'unreadable',
+      reason: 'corrupt',
       detail: expect.stringContaining('not a database'),
     });
     expect(
       lookupLocalBrain(importedId, { stateRoot, nativeBindingRoot: join(base, 'no-such-root') }),
-    ).toEqual({ kind: 'unreadable', detail: expect.stringContaining('manifest.json') });
+    ).toEqual({
+      kind: 'unreadable',
+      reason: 'binding-refused',
+      detail: expect.stringContaining('manifest.json'),
+    });
   });
 
   test.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
@@ -1185,6 +1230,9 @@ describe('lookupLocalBrain', () => {
         await chmod(folder, 0o000);
         try {
           expect(lookupLocalBrain(brainId, { stateRoot })).toEqual(unreadable);
+          expect(localBrainEntry(brainId, { stateRoot })).toMatchObject({
+            reason: 'record-unreadable',
+          });
           expect(discoverLocalBrains({ stateRoot })).toEqual([]);
         } finally {
           await chmod(folder, 0o700);
@@ -1488,6 +1536,7 @@ describe('checkLocalBrainFolder', () => {
     expect(checkLocalBrainFolder(brainId, { stateRoot })).toEqual({
       kind: 'unreadable',
       contentRoot: converged.contentRoot,
+      newerRelease: true,
       detail: expect.stringContaining('newer OpenKnowledge version'),
     });
     expect(checkLocalBrainFolder(randomUUID(), { stateRoot })).toEqual({ kind: 'no-folder' });
@@ -1613,7 +1662,7 @@ describe('discovery with a packaged SQLite binding root', () => {
     const expected = [
       expect.objectContaining({
         kind: 'unavailable',
-        reason: 'unreadable-database',
+        reason: 'binding-refused',
         projectId: importedId,
         message: expect.stringContaining('manifest.json'),
       }),
@@ -1629,7 +1678,7 @@ describe('discovery with a packaged SQLite binding root', () => {
     expect(discoverLocalBrains({ stateRoot, nativeBindingRoot: root })).toEqual([
       expect.objectContaining({
         kind: 'unavailable',
-        reason: 'unreadable-database',
+        reason: 'binding-refused',
         projectId: importedId,
         message: expect.stringContaining('failed integrity verification'),
       }),
@@ -1646,7 +1695,7 @@ describe('discovery with a packaged SQLite binding root', () => {
       nativeBindingRoot: root,
       onNativeBindingError: (message) => reported.push(message),
     });
-    expect(entry).toMatchObject({ kind: 'unavailable', reason: 'unreadable-database' });
+    expect(entry).toMatchObject({ kind: 'unavailable', reason: 'binding-refused' });
     const message = entry?.kind === 'unavailable' ? entry.message : '';
     expect(message).toContain('`wiki`');
     expect(message).toContain('packaged SQLite binding');

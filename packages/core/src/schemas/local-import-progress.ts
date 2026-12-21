@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { UNOPENABLE_CAUSES } from './local-brain-deletion.ts';
 
 export const LOCAL_IMPORT_PROGRESS_FILE = 'import-progress.json';
 
@@ -115,6 +116,11 @@ export const ServerLockRefusalSchema = z.discriminatedUnion('reason', [
 
 export type ServerLockRefusal = z.infer<typeof ServerLockRefusalSchema>;
 
+export const openRefusalDetails = [
+  { lockRefusal: ServerLockRefusalSchema.optional(), unopenableCause: z.never().optional() },
+  { lockRefusal: z.never().optional(), unopenableCause: z.enum(UNOPENABLE_CAUSES) },
+] as const;
+
 const StartErrorMarkerSchema = z.discriminatedUnion('kind', [
   z.strictObject({
     kind: z.literal('project-database-missing'),
@@ -135,36 +141,51 @@ const StartErrorMarkerSchema = z.discriminatedUnion('kind', [
 ]);
 
 const START_LOCK_REFUSAL_MARKER = 'OK_START_LOCK_REFUSAL ';
+const START_UNOPENABLE_CAUSE_MARKER = 'OK_START_UNOPENABLE_CAUSE ';
 
 const StartLockRefusalSchema = LockFileRefusalSchema.extend({ code: z.string().optional() });
 export type StartLockRefusal = z.infer<typeof StartLockRefusalSchema>;
+const StartUnopenableCauseSchema = z.object({ cause: z.enum(UNOPENABLE_CAUSES) });
+type UnopenableCause = z.infer<typeof StartUnopenableCauseSchema>['cause'];
 
 type WireStartError = z.infer<typeof StartErrorMarkerSchema>;
 type OpenRefusal = Extract<WireStartError, { kind: 'project-open-refused' }>;
 export type StartErrorMarker =
   | Exclude<WireStartError, OpenRefusal>
-  | (OpenRefusal & { lockRefusal?: StartLockRefusal });
+  | (OpenRefusal &
+      (
+        | { lockRefusal?: StartLockRefusal; unopenableCause?: never }
+        | { lockRefusal?: never; unopenableCause?: UnopenableCause }
+      ));
 
 export function formatStartErrorMarker(marker: StartErrorMarker): string {
   if (marker.kind === 'project-open-refused') {
-    const { kind, message, lockRefusal } = marker;
+    const { kind, message, lockRefusal, unopenableCause } = marker;
     const detail = lockRefusal
       ? `${START_LOCK_REFUSAL_MARKER}${JSON.stringify(lockRefusal)}\n`
-      : '';
+      : unopenableCause
+        ? `${START_UNOPENABLE_CAUSE_MARKER}${JSON.stringify({ cause: unopenableCause })}\n`
+        : '';
     return `${detail}${START_ERROR_MARKER}${JSON.stringify({ kind, message })}\n`;
   }
   return `${START_ERROR_MARKER}${JSON.stringify(marker)}\n`;
 }
 
-function readLockRefusal(line: string): StartLockRefusal | undefined {
-  if (!line.startsWith(START_LOCK_REFUSAL_MARKER)) return undefined;
+function readDetail<T>(line: string, marker: string, schema: z.ZodType<T>): T | undefined {
+  if (!line.startsWith(marker)) return undefined;
   try {
-    return StartLockRefusalSchema.safeParse(
-      JSON.parse(line.slice(START_LOCK_REFUSAL_MARKER.length)),
-    ).data;
+    return schema.safeParse(JSON.parse(line.slice(marker.length))).data;
   } catch {
     return undefined;
   }
+}
+
+export function isStartRecordLine(line: string): boolean {
+  if (line.startsWith(START_ERROR_MARKER)) return findStartErrorMarker(line) !== null;
+  return (
+    readDetail(line, START_LOCK_REFUSAL_MARKER, StartLockRefusalSchema) !== undefined ||
+    readDetail(line, START_UNOPENABLE_CAUSE_MARKER, StartUnopenableCauseSchema) !== undefined
+  );
 }
 
 export function findStartErrorMarker(output: string): StartErrorMarker | null {
@@ -182,8 +203,16 @@ export function findStartErrorMarker(output: string): StartErrorMarker | null {
       if (!parsed.success) continue;
       if (parsed.data.kind === 'project-open-refused' && end > 0) {
         const previousStart = output.lastIndexOf('\n', end - 1) + 1;
-        const lockRefusal = readLockRefusal(output.slice(previousStart, end));
-        if (lockRefusal) return { ...parsed.data, lockRefusal };
+        const previous = output.slice(previousStart, end);
+        const { kind, message } = parsed.data;
+        const lockRefusal = readDetail(previous, START_LOCK_REFUSAL_MARKER, StartLockRefusalSchema);
+        if (lockRefusal) return { kind, message, lockRefusal };
+        const unopenable = readDetail(
+          previous,
+          START_UNOPENABLE_CAUSE_MARKER,
+          StartUnopenableCauseSchema,
+        );
+        if (unopenable) return { kind, message, unopenableCause: unopenable.cause };
       }
       return parsed.data;
     } catch {}

@@ -2022,6 +2022,8 @@ function installShellWindows(
       log.warn({ message }, 'the folder question could not load its native binding'),
   });
   const shellMain = installShellWindowMain({
+    focusWindow: bringAppWindowToFront,
+    noteBrain: (window) => noteWindows?.brainOf(window),
     ipc: ipcMain,
     registry,
     host,

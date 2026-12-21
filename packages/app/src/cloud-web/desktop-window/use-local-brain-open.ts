@@ -42,6 +42,7 @@ export interface LocalBrainOpen {
   readonly state: LocalBrainOpenState;
   readonly reopening: LocalBrainReopen;
   readonly holdReopen: HoldReopen;
+  deletionHeld(): boolean;
   recordMoveStart(attemptId: string): void;
   tryAgain(stopHolder?: boolean): void;
   cancel(): void;
@@ -171,6 +172,7 @@ export function useLocalBrainOpen(
   return {
     state: switching === null ? opened : LOCAL_BRAIN_OPENING,
     recordMoveStart,
+    deletionHeld: () => deletionHold.current !== null,
     holdReopen: () => {
       const { promise, resolve } = Promise.withResolvers<ReopenDecision>();
       deletionHold.current = promise;
