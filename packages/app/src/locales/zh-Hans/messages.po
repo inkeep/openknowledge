@@ -3517,8 +3517,8 @@ msgstr "检出此大脑同步的分支后，同步会自动恢复。"
 msgid "Check spelling while typing"
 msgstr "输入时检查拼写"
 
-msgid "Check that the original folder is accessible at its original location. To open it as a local brain, restart OpenKnowledge and then use File > Open folder…"
-msgstr "请确认可以在原位置访问原文件夹。要将它作为本地大脑打开，请重新启动 OpenKnowledge，然后使用“文件 > 打开文件夹”。"
+msgid "Check that the original folder is accessible at its original location. To open it as a local brain, restart OpenKnowledge, then choose File → Open folder. If you can choose a workspace, select {computer}."
+msgstr "请确认可以在原位置访问原文件夹。要将它作为本地大脑打开，请重新启动 OpenKnowledge，然后选择“文件 → 打开文件夹”。如果可以选择工作区，请选择“{computer}”。"
 
 msgid "Check that you opened the complete link from the invitation email. If it still does not open, ask the person who invited you to send a new one."
 msgstr "请确认你打开的是邀请邮件中的完整链接。如果仍无法打开，请让邀请你的人重新发送一份。"
@@ -3711,6 +3711,9 @@ msgstr "选择其他文件夹"
 
 msgid "Choose another video"
 msgstr "选择其他视频"
+
+msgid "Choose another workspace."
+msgstr "请选择其他工作区。"
 
 msgid "Choose color"
 msgstr "选择颜色"
@@ -7323,6 +7326,12 @@ msgstr "返回"
 
 msgid "Go back to check the workspace, brain name and access."
 msgstr "返回并检查工作区、大脑名称和访问权限。"
+
+msgid "Go back to choose another folder."
+msgstr "请返回以选择其他文件夹。"
+
+msgid "Go back to choose another workspace."
+msgstr "请返回以选择其他工作区。"
 
 msgid "Go to account"
 msgstr "前往账户"
@@ -14790,6 +14799,9 @@ msgstr "无法转移大脑。请重试。"
 msgid "The brain icon is based on <0>“Brain”</0> by Edy Susanto from Noun Project, licensed under <1>CC BY 3.0</1>."
 msgstr "大脑图标基于 Noun Project 上 Edy Susanto 的作品 <0>“Brain”</0>，依据 <1>CC BY 3.0</1> 许可使用。"
 
+msgid "The brain made from this folder can no longer be finished. Check your workspace for an existing brain before choosing a different name."
+msgstr "无法继续完成从此文件夹创建大脑的操作。选择其他名称前，请先检查工作区中是否已有该大脑。"
+
 msgid "The brain opened without it so the app could start."
 msgstr "大脑在不加载它的情况下打开，以便应用能够启动。"
 
@@ -16057,6 +16069,9 @@ msgstr "此文件的上传未完成。请重新上传此文件。"
 msgid "This folder"
 msgstr "此文件夹"
 
+msgid "This folder already has a cloud brain. Once it's ready, check People and access. In Brain settings → Folder sync, choose this folder if the brain is empty. Otherwise, choose an empty folder."
+msgstr "此文件夹已有云端大脑。大脑就绪后，请查看“人员和访问权限”。如果大脑为空，请在“大脑设置 → 文件夹同步”中选择此文件夹。否则，请选择一个空文件夹。"
+
 msgid "This folder already syncs with a brain. Use Browse to choose another folder."
 msgstr "此文件夹已与一个大脑同步。请使用“浏览”选择其他文件夹。"
 
@@ -16786,6 +16801,9 @@ msgstr "若要腾出空间，请删除此工作区中的内容，或在工作区
 msgid "To make room, delete content in this workspace, or a workspace owner can upgrade the plan from the workspace Billing settings."
 msgstr "若要腾出空间，请删除此工作区中的内容，或由工作区所有者在工作区的账单设置中升级方案。"
 
+msgid "To open it as a local brain, choose File → Open folder. If you can choose a workspace, select {computer}."
+msgstr "要将它作为本地大脑打开，请选择“文件 → 打开文件夹”。如果可以选择工作区，请选择“{computer}”。"
+
 msgid "To raise these limits, <0>talk to sales</0>"
 msgstr "如需提高这些上限，请<0>联系销售</0>"
 
@@ -17045,8 +17063,8 @@ msgstr "将此电脑上的文件夹变为大脑。"
 msgid "Turn an existing folder on your computer into a brain in <0>{workspaceName}</0>."
 msgstr "将你电脑上已有的文件夹变为 <0>{workspaceName}</0> 中的大脑。"
 
-msgid "Turn an existing folder on your computer into a brain."
-msgstr "将你电脑上已有的文件夹变为大脑。"
+msgid "Turn an existing folder on your computer into a brain on {computer}."
+msgstr "将你电脑上已有的文件夹变为“{computer}”上的大脑。"
 
 msgid "Turn it on in {name} › Customize › MCPs"
 msgstr "在 {name} › Customize › MCPs 中开启它"
@@ -17432,9 +17450,6 @@ msgstr "上传"
 msgid "Upload {keyName}"
 msgstr "上传 {keyName}"
 
-msgid "Upload adds the folder's files to the brain named <0>{name}</0> in <1>{workspaceName}</1>."
-msgstr "“上传”会把文件夹中的文件添加到 <1>{workspaceName}</1> 中名为 <0>{name}</0> 的大脑。"
-
 msgid "Upload again"
 msgstr "重新上传"
 
@@ -17456,9 +17471,6 @@ msgstr "从电脑上传"
 msgid "Upload it again to keep it in the brain."
 msgstr "请重新上传此文件，以便将其保存在大脑中。"
 
-msgid "Upload makes a new brain named <0>{name}</0> in <1>{workspaceName}</1> from the folder."
-msgstr "“上传”会用此文件夹在 <1>{workspaceName}</1> 中新建一个名为 <0>{name}</0> 的大脑。"
-
 msgid "Upload of {fileName} was cancelled because the page was moved or renamed. Add it again."
 msgstr "由于页面已移动或重命名，{fileName} 的上传已取消。请重新添加。"
 
@@ -17470,6 +17482,9 @@ msgstr "上传进度"
 
 msgid "Upload skill"
 msgstr "上传技能"
+
+msgid "Upload turns the folder into a brain named <0>{name}</0> in <1>{workspaceName}</1>."
+msgstr "“上传”会将此文件夹变为 <1>{workspaceName}</1> 中一个名为 <0>{name}</0> 的大脑。"
 
 msgid "Upload with this account"
 msgstr "使用此账号上传"
@@ -17566,6 +17581,9 @@ msgstr "改为使用整个文件的某个版本"
 
 msgid "Use agents with OpenKnowledge"
 msgstr "在 OpenKnowledge 中使用智能体"
+
+msgid "Use Browse to choose another folder."
+msgstr "请使用“浏览”选择其他文件夹。"
 
 msgid "Use default picture"
 msgstr "使用默认头像"

@@ -108,6 +108,7 @@ import {
   stepHandoffWrites,
   unwrittenHandoffs,
 } from './handoff-write-state.ts';
+import { type PendingFolderBrains, pendingFolderBrains } from './pending-folder-brains.ts';
 import {
   SYNC_STOPPED,
   type SyncRunEvent,
@@ -115,7 +116,11 @@ import {
   stepSyncRun,
 } from './sync-run-state.ts';
 
+const FolderLinkSchema = z.object({ folder: z.string(), projectUrl: z.string() });
+type FolderLink = z.infer<typeof FolderLinkSchema>;
+
 interface Registry {
+  readonly pendingLinks?: readonly FolderLink[];
   readonly version: 1;
   readonly imported: boolean;
   readonly carried: boolean;
@@ -148,6 +153,7 @@ export interface HostSyncOptions {
 }
 
 export interface HostSync {
+  pending(): PendingFolderBrains;
   readonly manager: LocalFolderBindingManager;
   readonly handlers: Readonly<Record<string, ControlHandler>>;
   bindings(): readonly CloudFolderBinding[];
@@ -315,6 +321,13 @@ export function readRegistry(
         : `${droppedRetired} entries that are not turned-off folders`,
       log,
     );
+  const queued = read.parsed.pendingLinks;
+  const links: unknown[] = Array.isArray(queued) ? queued : [];
+  const pendingLinks = links.filter(
+    (link): link is FolderLink => FolderLinkSchema.safeParse(link).success,
+  );
+  if (queued !== undefined && (!Array.isArray(queued) || pendingLinks.length !== links.length))
+    keepMalformedAside(path, read.raw, label, 'invalid folder approval cleanup entries', log);
   return {
     version: 1,
     imported: dropped === 0 && read.parsed.imported !== false,
@@ -324,6 +337,7 @@ export function readRegistry(
     earlierFolders: readEarlierFolders(read.parsed.earlierFolders),
     retired,
     deletedBrains: readDeletedBrains(read.parsed.deletedBrains),
+    ...(pendingLinks.length > 0 ? { pendingLinks } : {}),
   };
 }
 
@@ -376,7 +390,8 @@ function writeRegistry(paths: BackgroundHostPaths, registry: Registry): void {
 
 export interface HostRegistry {
   current(): Registry;
-  save(next: Registry): void;
+  save(next: Registry, link?: FolderLink): void;
+  pending(): PendingFolderBrains;
   bind(binding: CloudFolderBinding): void;
   markUndrained(brainUrl: string, folder: string, undrained: boolean): void;
   retire(record: RetiredCloudFolderBinding): void;
@@ -389,22 +404,52 @@ export function createHostRegistry(
   log: (message: string) => void,
 ): HostRegistry {
   let registry = readRegistry(paths, log);
-  const save = (next: Registry) => {
+  const approvals = pendingFolderBrains(paths.dataDir);
+  const commit = (next: Registry) => {
     writeRegistry(paths, next);
     registry = next;
   };
+  const pending = () => {
+    if (registry.pendingLinks?.length) {
+      for (const link of registry.pendingLinks) approvals.linked(link.folder, link.projectUrl);
+      const { pendingLinks: _completed, ...settled } = registry;
+      commit(settled);
+    }
+    return approvals;
+  };
+  const retireApprovals = () => {
+    try {
+      pending();
+    } catch (error) {
+      log(`folder upload approvals will be retired before the next setup: ${errorText(error)}`);
+    }
+  };
+  const save = (next: Registry, link?: FolderLink) => {
+    if (!link) return commit(next);
+    const { folder, projectUrl } = link;
+    const remaining = (next.pendingLinks ?? []).filter(
+      (entry) => entry.folder !== folder || entry.projectUrl !== projectUrl,
+    );
+    commit({ ...next, pendingLinks: [...remaining, { folder, projectUrl }] });
+    retireApprovals();
+  };
+  retireApprovals();
   return {
+    pending,
     current: () => registry,
     save,
     bind(binding) {
-      save({
-        ...registry,
-        imported: true,
-        bindings: [
-          ...registry.bindings.filter((entry) => !sameCloudFolderBindingSlot(entry, binding)),
-          binding,
-        ],
-      });
+      save(
+        {
+          ...registry,
+          imported: true,
+          bindings: [
+            ...registry.bindings.filter((entry) => !sameCloudFolderBindingSlot(entry, binding)),
+            binding,
+          ],
+        },
+        binding,
+      );
     },
     retire(record) {
       save({
@@ -900,21 +945,26 @@ export function startHostSync(options: HostSyncOptions): HostSync {
         .current()
         .bindings.find((entry) => entry.projectUrl === brainUrl && entry.folder === folder);
       const principal = binding?.principalId;
-      registry.save({
-        ...registry.current(),
-        ...(principal === undefined || principal === null
-          ? {}
-          : {
-              earlierFolders: {
-                ...registry.current().earlierFolders,
-                [JSON.stringify([brainUrl, principal])]: folder,
-              },
-            }),
-        imported: true,
-        bindings: registry
-          .current()
-          .bindings.filter((entry) => !(entry.projectUrl === brainUrl && entry.folder === folder)),
-      });
+      registry.save(
+        {
+          ...registry.current(),
+          ...(principal === undefined || principal === null
+            ? {}
+            : {
+                earlierFolders: {
+                  ...registry.current().earlierFolders,
+                  [JSON.stringify([brainUrl, principal])]: folder,
+                },
+              }),
+          imported: true,
+          bindings: registry
+            .current()
+            .bindings.filter(
+              (entry) => !(entry.projectUrl === brainUrl && entry.folder === folder),
+            ),
+        },
+        binding,
+      );
       options.onBindingsChanged?.();
     },
     persistUndrained: (brainUrl, folder, undrained) =>
@@ -1308,6 +1358,7 @@ export function startHostSync(options: HostSyncOptions): HostSync {
   return {
     manager,
     handlers,
+    pending: registry.pending,
     bindings: bindingsForService,
     running: () => runState.kind === 'running',
     start,

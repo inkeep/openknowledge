@@ -3517,8 +3517,8 @@ msgstr "Przełącz się na gałąź, z którą synchronizuje się ten mózg, a s
 msgid "Check spelling while typing"
 msgstr "Sprawdzaj pisownię podczas pisania"
 
-msgid "Check that the original folder is accessible at its original location. To open it as a local brain, restart OpenKnowledge and then use File > Open folder…"
-msgstr "Sprawdź, czy masz dostęp do pierwotnego folderu w jego wcześniejszej lokalizacji. Aby otworzyć go jako mózg lokalny, uruchom ponownie OpenKnowledge, a następnie użyj polecenia Plik > Otwórz folder."
+msgid "Check that the original folder is accessible at its original location. To open it as a local brain, restart OpenKnowledge, then choose File → Open folder. If you can choose a workspace, select {computer}."
+msgstr "Sprawdź, czy masz dostęp do pierwotnego folderu w jego wcześniejszej lokalizacji. Aby otworzyć go jako mózg lokalny, uruchom ponownie OpenKnowledge, a następnie wybierz „Plik → Otwórz folder”. Jeśli możesz wybrać obszar roboczy, wybierz „{computer}”."
 
 msgid "Check that you opened the complete link from the invitation email. If it still does not open, ask the person who invited you to send a new one."
 msgstr "Sprawdź, czy otwierasz pełny link z e-maila z zaproszeniem. Jeśli nadal się nie otwiera, poproś osobę, która Cię zaprosiła, o wysłanie nowego."
@@ -3711,6 +3711,9 @@ msgstr "Wybierz inny folder"
 
 msgid "Choose another video"
 msgstr "Wybierz inny film"
+
+msgid "Choose another workspace."
+msgstr "Wybierz inny obszar roboczy."
 
 msgid "Choose color"
 msgstr "Wybierz kolor"
@@ -7323,6 +7326,12 @@ msgstr "Wróć"
 
 msgid "Go back to check the workspace, brain name and access."
 msgstr "Wróć i sprawdź obszar roboczy, nazwę mózgu i uprawnienia dostępu."
+
+msgid "Go back to choose another folder."
+msgstr "Wróć, aby wybrać inny folder."
+
+msgid "Go back to choose another workspace."
+msgstr "Wróć, aby wybrać inny obszar roboczy."
 
 msgid "Go to account"
 msgstr "Przejdź do konta"
@@ -14790,6 +14799,9 @@ msgstr "Nie udało się przenieść mózgu. Spróbuj ponownie."
 msgid "The brain icon is based on <0>“Brain”</0> by Edy Susanto from Noun Project, licensed under <1>CC BY 3.0</1>."
 msgstr "Ikona mózgu powstała na podstawie <0>„Brain”</0> autorstwa Edy Susanto z Noun Project, na licencji <1>CC BY 3.0</1>."
 
+msgid "The brain made from this folder can no longer be finished. Check your workspace for an existing brain before choosing a different name."
+msgstr "Nie można już dokończyć tworzenia mózgu z tego folderu. Zanim wybierzesz inną nazwę, sprawdź, czy mózg już istnieje w Twoim obszarze roboczym."
+
 msgid "The brain opened without it so the app could start."
 msgstr "Mózg został otwarty bez niego, aby aplikacja mogła się uruchomić."
 
@@ -16057,6 +16069,9 @@ msgstr "Przesyłanie tego pliku nie zakończyło się. Prześlij plik ponownie."
 msgid "This folder"
 msgstr "Ten folder"
 
+msgid "This folder already has a cloud brain. Once it's ready, check People and access. In Brain settings → Folder sync, choose this folder if the brain is empty. Otherwise, choose an empty folder."
+msgstr "Ten folder ma już mózg w chmurze. Gdy będzie gotowy, sprawdź sekcję Osoby i dostęp. W sekcji Ustawienia mózgu → Synchronizacja folderu wybierz ten folder, jeśli mózg jest pusty. W przeciwnym razie wybierz pusty folder."
+
 msgid "This folder already syncs with a brain. Use Browse to choose another folder."
 msgstr "Ten folder jest już synchronizowany z mózgiem. Użyj przycisku Przeglądaj, aby wybrać inny folder."
 
@@ -16786,6 +16801,9 @@ msgstr "Aby zwolnić miejsce, usuń część treści z tego obszaru roboczego lu
 msgid "To make room, delete content in this workspace, or a workspace owner can upgrade the plan from the workspace Billing settings."
 msgstr "Aby zwolnić miejsce, usuń część treści z tego obszaru roboczego albo właściciel obszaru roboczego może zmienić plan na wyższy w ustawieniach Rozliczeń obszaru roboczego."
 
+msgid "To open it as a local brain, choose File → Open folder. If you can choose a workspace, select {computer}."
+msgstr "Aby otworzyć go jako mózg lokalny, wybierz „Plik → Otwórz folder”. Jeśli możesz wybrać obszar roboczy, wybierz „{computer}”."
+
 msgid "To raise these limits, <0>talk to sales</0>"
 msgstr "Aby zwiększyć te limity, <0>porozmawiaj z działem sprzedaży</0>"
 
@@ -17045,8 +17063,8 @@ msgstr "Zamień folder na tym komputerze w mózg."
 msgid "Turn an existing folder on your computer into a brain in <0>{workspaceName}</0>."
 msgstr "Zamień istniejący folder na swoim komputerze w mózg w obszarze roboczym <0>{workspaceName}</0>."
 
-msgid "Turn an existing folder on your computer into a brain."
-msgstr "Zamień istniejący folder na swoim komputerze w mózg."
+msgid "Turn an existing folder on your computer into a brain on {computer}."
+msgstr "Zamień istniejący folder na swoim komputerze w mózg w „{computer}”."
 
 msgid "Turn it on in {name} › Customize › MCPs"
 msgstr "Włącz go w {name} › Dostosuj › MCP"
@@ -17432,9 +17450,6 @@ msgstr "Prześlij"
 msgid "Upload {keyName}"
 msgstr "Prześlij {keyName}"
 
-msgid "Upload adds the folder's files to the brain named <0>{name}</0> in <1>{workspaceName}</1>."
-msgstr "Prześlij dodaje pliki z folderu do mózgu o nazwie <0>{name}</0> w obszarze roboczym <1>{workspaceName}</1>."
-
 msgid "Upload again"
 msgstr "Prześlij ponownie"
 
@@ -17456,9 +17471,6 @@ msgstr "Prześlij z komputera"
 msgid "Upload it again to keep it in the brain."
 msgstr "Prześlij plik ponownie, aby zachować go w mózgu."
 
-msgid "Upload makes a new brain named <0>{name}</0> in <1>{workspaceName}</1> from the folder."
-msgstr "Prześlij tworzy z folderu nowy mózg o nazwie <0>{name}</0> w obszarze roboczym <1>{workspaceName}</1>."
-
 msgid "Upload of {fileName} was cancelled because the page was moved or renamed. Add it again."
 msgstr "Przesyłanie {fileName} zostało anulowane, bo stronę przeniesiono lub zmieniono jej nazwę. Dodaj go ponownie."
 
@@ -17470,6 +17482,9 @@ msgstr "Postęp przesyłania"
 
 msgid "Upload skill"
 msgstr "Prześlij umiejętność"
+
+msgid "Upload turns the folder into a brain named <0>{name}</0> in <1>{workspaceName}</1>."
+msgstr "Prześlij zamienia folder w mózg o nazwie <0>{name}</0> w obszarze roboczym <1>{workspaceName}</1>."
 
 msgid "Upload with this account"
 msgstr "Prześlij przy użyciu tego konta"
@@ -17566,6 +17581,9 @@ msgstr "Zamiast tego użyj wersji całego pliku"
 
 msgid "Use agents with OpenKnowledge"
 msgstr "Używaj agentów z OpenKnowledge"
+
+msgid "Use Browse to choose another folder."
+msgstr "Użyj przycisku Przeglądaj, aby wybrać inny folder."
 
 msgid "Use default picture"
 msgstr "Użyj domyślnego zdjęcia profilowego"

@@ -88,7 +88,7 @@ openknowledge brains create_from_folder --op.folder "<export folder>" --op.works
 
 Before you confirm, check [who can open the brain](/docs/teams/workspaces-and-members#who-can-open-a-brain). They’ll have access to everything you upload, including pages from private teamspaces. To limit access, cancel and choose another workspace or remove sensitive files from the export copy.
 
-If you see `upload-consent-required`, review the upload details first. Repeat the command with `--op.uploadConsent` only if you approve the upload.
+If you see `upload-consent-required`, review the upload details first. Repeat the command with `--op.uploadConsent` only if you approve the upload. If the response includes `error.data.approvalId`, also pass its value with `--op.approvalId ID`. If `error.data.approvalExpired` is true, omit both flags and review the new question.
 
 While the result is `syncing`, run this command to check progress. The first sync is complete when you see `synced`.
 

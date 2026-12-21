@@ -87,7 +87,7 @@ function uploadConsentQuestion(
   tool: string,
   kind: string | undefined,
   result: CallToolResult,
-): string | undefined {
+): { question: string; approvalId?: string } | undefined {
   if (tool !== 'brains' || !ASKS_UPLOAD_CONSENT.has(kind)) return undefined;
   const body = result.structuredContent;
   if (!object(body) || !object(body.error) || body.error.code !== 'upload-consent-required')
@@ -102,7 +102,12 @@ function uploadConsentQuestion(
   const folder = typeof data.folder === 'string' ? ` from ${printable(data.folder)}` : '';
   const uploadTo =
     typeof data.uploadTo === 'string' ? printable(data.uploadTo) : 'OpenKnowledge Cloud';
-  return `Upload ${files}${folder} to ${uploadTo}? [y/N] `;
+  return {
+    question: `Upload ${files}${folder} to ${uploadTo}? [y/N] `,
+    ...(kind === 'create_from_folder' && typeof data.approvalId === 'string'
+      ? { approvalId: data.approvalId }
+      : {}),
+  };
 }
 
 export function addToolCommands(
@@ -298,9 +303,21 @@ export function addToolCommands(
           options.confirm !== undefined &&
           object(args.op) &&
           args.op.uploadConsent !== false
-            ? (await options.confirm(consent))
+            ? (await options.confirm(consent.question))
               ? await options.dispatch(
-                  { ...call, arguments: { ...args, op: { ...args.op, uploadConsent: true } } },
+                  {
+                    ...call,
+                    arguments: {
+                      ...args,
+                      op: {
+                        ...args.op,
+                        uploadConsent: true,
+                        ...(consent.approvalId === undefined
+                          ? {}
+                          : { approvalId: consent.approvalId }),
+                      },
+                    },
+                  },
                   context,
                 )
               : undefined

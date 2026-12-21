@@ -52,7 +52,12 @@ import {
   folderSyncRecordsText,
 } from './folder-sync-records.ts';
 import { commandWord } from './folder-sync-running.ts';
-import type { PendingFolderBrain, PendingFolderBrains } from './pending-folder-brains.ts';
+import type {
+  FolderApproval,
+  FolderUploadDestination,
+  PendingFolderBrain,
+  PendingFolderBrains,
+} from './pending-folder-brains.ts';
 
 export type FolderSyncManager = Pick<
   LocalFolderBindingManager,
@@ -79,8 +84,9 @@ export interface FolderSyncServiceDeps {
   readonly bindings: () => readonly CloudFolderBinding[];
   readonly syncing: <T>(work: () => Promise<T>) => Promise<T>;
   readonly ensureCredential: (brainUrl: string) => Promise<void>;
+  readonly currentPrincipal: (brainUrl: string) => string | null;
   readonly cloud: () => Promise<FolderSyncCloud | FolderSyncRefusal>;
-  readonly pending: PendingFolderBrains;
+  pending(): PendingFolderBrains;
   readonly lockHolder: (
     brainUrl: string,
     folder: string,
@@ -95,6 +101,8 @@ export type FolderSyncService = (
   request: FolderSyncRequest,
   signal: AbortSignal,
 ) => Promise<FolderSyncReply>;
+
+type CreateFolderRequest = Extract<FolderSyncRequest, { kind: 'create_from_folder' }>;
 
 interface SyncedBrain extends FolderSyncBrain {
   readonly projectUrl: string;
@@ -143,6 +151,16 @@ function existingBrain(qualifiedName: string, audience: CloudBrain['audience']):
   if (audience === 'restricted')
     return `the Cloud brain ${qualifiedName}, which only the people added to it can open`;
   return `the Cloud brain ${qualifiedName}`;
+}
+
+function finishableIn(workspace: Pick<CloudWorkspace, 'id' | 'kind'>, brain: CloudBrain): boolean {
+  if (brain.workspaceId !== workspace.id) return false;
+  if (workspace.kind === null || brain.audience === null) return true;
+  return brain.audience === (workspace.kind === 'personal' ? 'restricted' : 'team');
+}
+
+function stillFinishes(record: PendingFolderBrain, brain: CloudBrain): boolean {
+  return finishableIn({ id: record.workspaceId, kind: record.workspaceKind ?? null }, brain);
 }
 
 function onDisk(path: string): string {
@@ -430,9 +448,15 @@ export function createFolderSyncService(deps: FolderSyncServiceDeps): FolderSync
     readonly code: FolderSyncRefusalCode;
     readonly retryable: boolean;
     readonly message: string;
+    readonly needsApproval?: boolean;
   } => {
     if (consentWithheld)
-      return { code: 'upload-consent-required', retryable: false, message: bound.message };
+      return {
+        code: 'upload-consent-required',
+        retryable: false,
+        message: bound.message,
+        needsApproval: true,
+      };
     if (branchesBlockedText !== null)
       return { code: 'git-branches-required', retryable: false, message: branchesBlockedText };
     if (bound.reason === 'cancelled')
@@ -441,27 +465,37 @@ export function createFolderSyncService(deps: FolderSyncServiceDeps): FolderSync
       return { ...ADVICE_CODES[bound.advice], message: bound.message };
     if (bound.reason === 'unavailable')
       return bound.message === ACCOUNT_CHANGED_REFUSAL.message
-        ? { code: 'cloud-unavailable', retryable: true, message: bound.message }
-        : { code: signInCode, retryable: false, message: bound.message };
+        ? {
+            code: 'cloud-unavailable',
+            retryable: true,
+            message: bound.message,
+            needsApproval: true,
+          }
+        : { code: signInCode, retryable: false, message: bound.message, needsApproval: true };
     return { code: PREFLIGHT_CODES[bound.reason], retryable: false, message: bound.message };
   };
 
   const bindAndSettle = (
     brain: SyncedBrain,
     folder: string,
-    uploadConsent: () => boolean,
-    created: boolean,
+    uploadConsent: (purpose: 'upload' | 'retry') => boolean,
+    checkCreation: (() => Promise<FolderSyncReply | null>) | null,
     deadline: number,
     signal: AbortSignal,
     answerOnceLinked = false,
   ): Promise<FolderSyncReply> =>
     deps.syncing(async (): Promise<FolderSyncReply> => {
       await deps.ensureCredential(brain.projectUrl);
+      const created = checkCreation !== null;
+      if (created) {
+        const refusal = await checkCreation();
+        if (refusal !== null) return refusal;
+      }
       let consentWithheld = false;
       let branchesBlockedText: string | null = null;
       const bound = await manager.bind(brain.projectUrl, brain.name, folder, {
         confirmSeedFolder: async () => {
-          const given = uploadConsent();
+          const given = uploadConsent('upload');
           consentWithheld = !given;
           return given;
         },
@@ -472,7 +506,7 @@ export function createFolderSyncService(deps: FolderSyncServiceDeps): FolderSync
         },
       });
       if (!cloudFolderLinked(bound)) {
-        const failure = bindRefusal(bound, consentWithheld, branchesBlockedText);
+        const { retryable, ...failure } = bindRefusal(bound, consentWithheld, branchesBlockedText);
         if (!created) {
           if (failure.code === 'upload-consent-required')
             return consentRefusal(folder, brain.uploadTo);
@@ -485,10 +519,14 @@ export function createFolderSyncService(deps: FolderSyncServiceDeps): FolderSync
                 ? {}
                 : { unsafeLocation: bound.unsafeLocation }),
             },
-            failure.retryable,
+            retryable,
           );
         }
-        const retry = retryOf(brain.qualifiedName, folder, uploadConsent());
+        const retry = retryOf(
+          brain.qualifiedName,
+          folder,
+          !failure.needsApproval && uploadConsent('retry'),
+        );
         const { projectUrl: _brainUrl, uploadTo: _uploadTo, selector: _selector, ...shown } = brain;
         const consent =
           failure.code === 'upload-consent-required'
@@ -501,7 +539,7 @@ export function createFolderSyncService(deps: FolderSyncServiceDeps): FolderSync
             created: true,
             brain: shown,
             folder,
-            failure: { code: failure.code, message: consent ?? failure.message },
+            failure: { ...failure, message: consent ?? failure.message },
             retry,
             next:
               consent === null
@@ -510,8 +548,6 @@ export function createFolderSyncService(deps: FolderSyncServiceDeps): FolderSync
           },
         };
       }
-      if (deps.pending.get(bound.folder) !== null) deps.pending.drop(bound.folder);
-      deps.pending.forgetDestination(bound.folder);
       return {
         kind: 'report',
         report: answerOnceLinked
@@ -601,23 +637,31 @@ export function createFolderSyncService(deps: FolderSyncServiceDeps): FolderSync
   };
 
   const recordedDestination = (origin: string, folder: string) => {
-    const recorded = deps.pending.destination(folder);
+    const recorded = deps.pending().destination(folder);
     return recorded !== null && recorded.origin === origin ? recorded : null;
   };
+
+  const approvalWorkspace = (recorded: FolderUploadDestination | null) =>
+    recorded?.question?.workspaceId ?? recorded?.workspaceId;
 
   const recordDestination = (
     origin: string,
     folder: string,
     workspaceId: string,
-    nameRequired?: boolean,
+    change: Partial<
+      Pick<FolderUploadDestination, 'nameRequired' | 'question' | 'namedBrains'>
+    > = {},
   ): string => {
+    const recorded = recordedDestination(origin, folder);
     const asked = randomUUID();
-    deps.pending.setDestination({
+    deps.pending().setDestination({
       folder,
       origin,
       workspaceId,
-      nameRequired: nameRequired ?? recordedDestination(origin, folder)?.nameRequired ?? false,
+      nameRequired: change.nameRequired ?? recorded?.nameRequired ?? false,
       asked,
+      question: change.question ?? recorded?.question,
+      namedBrains: change.namedBrains ?? recorded?.namedBrains,
     });
     return asked;
   };
@@ -633,21 +677,22 @@ export function createFolderSyncService(deps: FolderSyncServiceDeps): FolderSync
     nameRequired?: boolean,
   ): string | null =>
     lastAsked(origin, folder) === askedBefore
-      ? recordDestination(origin, folder, workspaceId, nameRequired)
+      ? recordDestination(origin, folder, workspaceId, { nameRequired })
       : askedBefore;
 
   const askedAboutAnother = (
     origin: string,
     folder: string,
-    request: Extract<FolderSyncRequest, { kind: 'create_from_folder' }>,
+    request: CreateFolderRequest,
     workspaceId: string,
   ) =>
+    request.uploadConsent &&
     request.workspaceId === undefined &&
-    (recordedDestination(origin, folder)?.workspaceId ?? workspaceId) !== workspaceId;
+    (approvalWorkspace(recordedDestination(origin, folder)) ?? workspaceId) !== workspaceId;
 
   const dropOwned = (record: PendingFolderBrain) => {
-    if (deps.pending.get(record.folder)?.idempotencyKey === record.idempotencyKey)
-      deps.pending.drop(record.folder);
+    if (deps.pending().get(record.folder)?.idempotencyKey === record.idempotencyKey)
+      deps.pending().drop(record.folder);
   };
 
   const ASK_WHICH =
@@ -712,10 +757,15 @@ export function createFolderSyncService(deps: FolderSyncServiceDeps): FolderSync
     requested: string | undefined,
     folder: string,
     consented: boolean,
+    finishing = false,
   ): Promise<CloudWorkspace | FolderSyncRefusal> => {
     const listed = await cloud.workspaces();
     if (listed.kind === 'refused') return cloudRefused(listed);
-    const able = listed.value.filter((workspace) => workspace.canCreateBrains);
+    const able = listed.value.filter(
+      (workspace) =>
+        workspace.canCreateBrains ||
+        (finishing && workspace.id === requested && workspace.atBrainLimit === true),
+    );
     const candidates = able.map((workspace) => ({ id: workspace.id, name: workspace.name }));
     const recorded = recordedDestination(cloud.origin, folder);
     if (requested === undefined && recorded?.nameRequired === true)
@@ -732,7 +782,7 @@ export function createFolderSyncService(deps: FolderSyncServiceDeps): FolderSync
       );
     }
     const only = able.length === 1 ? able[0] : undefined;
-    if (only !== undefined && consented && recorded !== null && recorded.workspaceId !== only.id)
+    if (only !== undefined && consented && (approvalWorkspace(recorded) ?? only.id) !== only.id)
       return refused('workspace-required', DESTINATION_GONE, { workspaces: candidates });
     if (only !== undefined) return only;
     return refused(
@@ -745,8 +795,10 @@ export function createFolderSyncService(deps: FolderSyncServiceDeps): FolderSync
   };
 
   const asksForRecorded = (
-    recorded: PendingFolderBrain,
-    request: Extract<FolderSyncRequest, { kind: 'create_from_folder' }>,
+    recorded: Pick<PendingFolderBrain, 'workspaceId' | 'workspaceAlias' | 'name'> & {
+      readonly alias?: string;
+    },
+    request: CreateFolderRequest,
   ) =>
     (request.workspaceId === undefined ||
       request.workspaceId === recorded.workspaceId ||
@@ -754,23 +806,61 @@ export function createFolderSyncService(deps: FolderSyncServiceDeps): FolderSync
     (request.name === undefined || request.name === recorded.name) &&
     (request.alias === undefined || request.alias === recorded.alias);
 
-  const recordStands = async (
+  const recordedBrain = async (
     cloud: FolderSyncCloud,
     brainId: string,
-  ): Promise<boolean | 'failed' | FolderSyncRefusal> => {
+  ): Promise<CloudBrain | 'gone' | 'failed' | FolderSyncRefusal> => {
     if (
       deps
         .bindings()
         .some((binding) => parseCloudBrainUrl(binding.projectUrl)?.projectId === brainId)
     )
-      return false;
+      return 'gone';
     const brain = await cloud.brain(brainId);
-    if (brain.kind === 'answered') return brain.value.creationFailed ? 'failed' : true;
-    if (brain.code === 'cloud-brain-required') return false;
+    if (brain.kind === 'answered') return brain.value.creationFailed ? 'failed' : brain.value;
+    if (brain.code === 'cloud-brain-required') return 'gone';
     return cloudRefused(brain);
   };
 
-  const namesDestination = (request: Extract<FolderSyncRequest, { kind: 'create_from_folder' }>) =>
+  const linkInstructions = (folder: string, brainId: string) =>
+    `Wait until the brain is ready. Check its workspace and who can open it. If the brain and folder both have files, choose an empty folder instead. If at least one is empty, call \`bind_folder\` with brain ${brainId} and folder ${folder}, or run \`${retryOf(brainId, folder, false).command}\`.`;
+
+  const existingBrainRefusal = (folder: string, brainId: string): FolderSyncRefusal =>
+    refused(
+      'invalid-arguments',
+      `This folder already has a Cloud brain that this call cannot finish. ${linkInstructions(folder, brainId)}`,
+      { folder },
+    );
+
+  const lostBrainRefusal = (
+    origin: string,
+    folder: string,
+    request: CreateFolderRequest,
+    standing: PendingFolderBrain | null,
+  ): FolderSyncRefusal | null => {
+    const lost = recordedDestination(origin, folder)?.namedBrains?.find(
+      (brain) => brain.brainId !== standing?.brainId && asksForRecorded(brain, request),
+    );
+    if (lost === undefined) return null;
+    const gone =
+      'This call could be an answer about uploading the folder to a Cloud brain that an earlier call made and this call cannot finish, so nothing was uploaded.';
+    const another =
+      'To make another brain from this folder, call again without uploadConsent and with a different name or alias, then ask the user about that brain.';
+    if (standing === null) return refused('cloud-brain-required', `${gone} ${another}`, { folder });
+    if (standing.brainId === null)
+      return refused(
+        'cloud-brain-required',
+        `${gone} A later call may also have made an empty brain from this folder, which Cloud has not confirmed. List the user's brains first and, if it is there, sync the folder with it by calling \`bind_folder\` instead of making another. ${another}`,
+        { folder },
+      );
+    return refused(
+      'invalid-arguments',
+      `${gone} A later call made the brain ${standing.workspaceAlias}/${standing.alias} from this folder. ${linkInstructions(folder, standing.brainId)}`,
+      { folder },
+    );
+  };
+
+  const namesDestination = (request: CreateFolderRequest) =>
     request.workspaceId !== undefined || request.name !== undefined || request.alias !== undefined;
 
   const askedElsewhereRefusal = (
@@ -793,15 +883,37 @@ export function createFolderSyncService(deps: FolderSyncServiceDeps): FolderSync
     );
   };
 
+  const askedMeanwhileRefusal = (cloud: FolderSyncCloud): Promise<FolderSyncRefusal> => {
+    const askedMeanwhile =
+      'While this call was preparing the brain, the user was asked about uploading this folder to another workspace, so nothing was uploaded.';
+    return listedChoices(
+      cloud,
+      refused('workspace-required', askedMeanwhile),
+      `${askedMeanwhile} ${ASK_WHICH}`,
+    );
+  };
+
   const replayed = async (
     cloud: FolderSyncCloud,
     recorded: PendingFolderBrain,
-    request: Extract<FolderSyncRequest, { kind: 'create_from_folder' }>,
+    request: CreateFolderRequest,
   ): Promise<
     { readonly record: PendingFolderBrain; readonly fromEarlierCall: true } | FolderSyncRefusal
   > => {
-    if (!askedAboutAnother(recorded.origin, recorded.folder, request, recorded.workspaceId))
+    if (!askedAboutAnother(recorded.origin, recorded.folder, request, recorded.workspaceId)) {
+      if (recorded.workspaceKind === undefined && recorded.brainId !== null) {
+        const workspace = await workspaceFor(
+          cloud,
+          recorded.workspaceId,
+          recorded.folder,
+          false,
+          true,
+        );
+        if (workspace.kind === 'refused') return workspace;
+        return { record: { ...recorded, workspaceKind: workspace.kind }, fromEarlierCall: true };
+      }
       return { record: recorded, fromEarlierCall: true };
+    }
     return askedElsewhereRefusal(
       cloud,
       recorded,
@@ -809,40 +921,74 @@ export function createFolderSyncService(deps: FolderSyncServiceDeps): FolderSync
     );
   };
 
+  const expiredApproval = (folder: string) =>
+    refused(
+      'cloud-brain-required',
+      'This upload approval no longer matches the folder, account or destination. Nothing was uploaded. Call create_from_folder without approvalId or uploadConsent and ask the user again.',
+      { folder, approvalExpired: true },
+    );
+
+  const pendingUnchanged = (folder: string, before: PendingFolderBrain | null) => {
+    const current = deps.pending().get(folder);
+    return (
+      current?.idempotencyKey === before?.idempotencyKey && current?.brainId === before?.brainId
+    );
+  };
+
   const pendingRecord = async (
     cloud: FolderSyncCloud,
     folder: string,
-    request: Extract<FolderSyncRequest, { kind: 'create_from_folder' }>,
+    request: CreateFolderRequest,
     askedBefore: string | null,
+    approval: FolderApproval | undefined,
   ): Promise<
     { readonly record: PendingFolderBrain; readonly fromEarlierCall: boolean } | FolderSyncRefusal
   > => {
-    const recorded = deps.pending.get(folder);
-    if (recorded !== null && recorded.origin === cloud.origin) {
-      const asks = asksForRecorded(recorded, request);
-      if (recorded.brainId === null) {
-        if (asks) return replayed(cloud, recorded, request);
-      } else {
-        const stands = await recordStands(cloud, recorded.brainId);
-        if (stands === 'failed' && !namesDestination(request))
-          return refused(
-            'brain-create-failed',
-            `The Cloud brain ${recorded.workspaceAlias}/${recorded.alias} that an earlier call started making from this folder failed and was not made. To make a new brain from this folder, call again with its workspaceId, name or alias.`,
-            { folder },
-          );
-        if (typeof stands === 'object') return stands;
-        if (stands === true && asks) return replayed(cloud, recorded, request);
-        if (stands === true)
-          return refused(
-            'invalid-arguments',
-            `This folder is already being made into the Cloud brain ${recorded.workspaceAlias}/${recorded.alias}, named ${recorded.name}. Call again without name, alias and workspaceId to finish that brain. For a different brain, ask the user to delete ${recorded.workspaceAlias}/${recorded.alias} in OpenKnowledge Cloud first, then call again.`,
-            { folder },
-          );
-      }
-      dropOwned(recorded);
+    const stored = deps.pending().get(folder);
+    const recorded = stored?.origin === cloud.origin ? stored : null;
+    const brain =
+      recorded === null || recorded.brainId === null
+        ? null
+        : await recordedBrain(cloud, recorded.brainId);
+    if (brain !== null && typeof brain === 'object' && 'kind' in brain) return brain;
+    const unfinished = brain === 'gone' || brain === 'failed' ? null : recorded;
+    if (approval !== undefined) {
+      if (approval.brainId !== null && approval.brainId !== unfinished?.brainId)
+        return expiredApproval(folder);
+      if (recorded?.idempotencyKey === approval.idempotencyKey && !unfinished)
+        return expiredApproval(folder);
+      if (
+        stored &&
+        stored.idempotencyKey !== approval.idempotencyKey &&
+        stored.idempotencyKey !== approval.replacesKey
+      )
+        return expiredApproval(folder);
     }
-    const workspace = await workspaceFor(cloud, request.workspaceId, folder, true);
+    const lost = request.uploadConsent
+      ? lostBrainRefusal(cloud.origin, folder, request, unfinished)
+      : null;
+    if (lost !== null) return lost;
+    if (unfinished !== null && asksForRecorded(unfinished, request)) {
+      if (approval && unfinished.idempotencyKey !== approval.idempotencyKey)
+        return expiredApproval(folder);
+      return replayed(cloud, unfinished, request);
+    }
+    if (recorded !== null && brain === 'failed' && !namesDestination(request))
+      return refused(
+        'brain-create-failed',
+        `The Cloud brain ${recorded.workspaceAlias}/${recorded.alias} that an earlier call started making from this folder failed and was not made. To make a new brain from this folder, call again with its workspaceId, name or alias.`,
+        { folder },
+      );
+    if (unfinished !== null && unfinished.brainId !== null)
+      return refused(
+        'invalid-arguments',
+        `This folder is already being made into the Cloud brain ${unfinished.workspaceAlias}/${unfinished.alias}, named ${unfinished.name}. Call again without name, alias and workspaceId to finish that brain. For a different brain, ask the user to delete ${unfinished.workspaceAlias}/${unfinished.alias} in OpenKnowledge Cloud first, then call again.`,
+        { folder },
+      );
+    if (recorded !== null && !approval) dropOwned(recorded);
+    const workspace = await workspaceFor(cloud, request.workspaceId, folder, request.uploadConsent);
     if (workspace.kind === 'refused') return workspace;
+    if (approval && workspace.kind !== approval.workspaceKind) return expiredApproval(folder);
     const name = request.name ?? basename(folder).trim();
     let alias = request.alias;
     if (alias === undefined) {
@@ -855,48 +1001,145 @@ export function createFolderSyncService(deps: FolderSyncServiceDeps): FolderSync
           workspace.id,
           askedBefore,
         );
-      if (askedAboutAnother(cloud.origin, folder, request, workspace.id)) {
-        const askedMeanwhile =
-          'While this call was preparing the brain, the user was asked about uploading this folder to another workspace, so nothing was uploaded.';
-        return listedChoices(
-          cloud,
-          refused('workspace-required', askedMeanwhile),
-          `${askedMeanwhile} ${ASK_WHICH}`,
-        );
-      }
+      if (askedAboutAnother(cloud.origin, folder, request, workspace.id))
+        return askedMeanwhileRefusal(cloud);
       alias = preview.value;
     }
+    if (
+      approval &&
+      (lastAsked(cloud.origin, folder) !== askedBefore || !pendingUnchanged(folder, stored))
+    )
+      return expiredApproval(folder);
     const record: PendingFolderBrain = {
       folder,
       origin: cloud.origin,
       workspaceId: workspace.id,
       workspaceAlias: workspace.alias,
+      workspaceKind: workspace.kind,
       name,
       alias,
-      idempotencyKey: randomUUID(),
+      idempotencyKey: approval?.idempotencyKey ?? randomUUID(),
       brainId: null,
     };
-    deps.pending.put(record);
+    deps.pending().put(record);
     return { record, fromEarlierCall: false };
   };
 
-  const newBrainDestination = async (
+  interface UploadDestination {
+    readonly workspace: CloudWorkspace;
+    readonly pending: PendingFolderBrain | null;
+    readonly uploadTo: string;
+  }
+
+  const uploadDestination = async (
     cloud: FolderSyncCloud,
     folder: string,
-    request: Extract<FolderSyncRequest, { kind: 'create_from_folder' }>,
-  ): Promise<string | FolderSyncRefusal> => {
-    const recorded = deps.pending.get(folder);
-    const workspace = await workspaceFor(
-      cloud,
+    request: CreateFolderRequest,
+    recorded: PendingFolderBrain | null,
+  ): Promise<UploadDestination | FolderSyncRefusal> => {
+    const unfinished =
       recorded !== null && recorded.origin === cloud.origin && asksForRecorded(recorded, request)
-        ? recorded.workspaceId
-        : request.workspaceId,
-      folder,
-      false,
-    );
+        ? recorded
+        : null;
+    const requested = unfinished?.workspaceId ?? request.workspaceId;
+    if (unfinished !== null && unfinished.brainId !== null) {
+      const workspace = await workspaceFor(cloud, requested, folder, false, true);
+      if (workspace.kind === 'refused') return workspace;
+      const brain = await recordedBrain(cloud, unfinished.brainId);
+      if (typeof brain === 'object') {
+        if ('kind' in brain) return brain;
+        const lost = lostBrainRefusal(cloud.origin, folder, request, unfinished);
+        if (lost !== null) return lost;
+        if (!finishableIn(workspace, brain)) return existingBrainRefusal(folder, brain.id);
+        return {
+          workspace,
+          pending: unfinished,
+          uploadTo: existingBrain(`${workspace.alias}/${brain.alias}`, brain.audience),
+        };
+      }
+    }
+    const unconfirmed =
+      recorded?.origin === cloud.origin && recorded.brainId === null ? recorded : null;
+    const lost = lostBrainRefusal(cloud.origin, folder, request, unconfirmed);
+    if (lost !== null) return lost;
+    const workspace = await workspaceFor(cloud, requested, folder, false);
     if (workspace.kind === 'refused') return workspace;
-    recordDestination(cloud.origin, folder, workspace.id);
-    return newBrainIn(workspace);
+    return {
+      workspace,
+      pending: unconfirmed && asksForRecorded(unconfirmed, request) ? unconfirmed : null,
+      uploadTo: newBrainIn(workspace),
+    };
+  };
+
+  const askToUpload = async (
+    cloud: FolderSyncCloud,
+    folder: string,
+    request: CreateFolderRequest,
+    signal: AbortSignal,
+  ): Promise<FolderSyncRefusal> => {
+    const questionBefore = recordedDestination(cloud.origin, folder)?.question?.id;
+    const before = deps.pending().get(folder);
+    const destination = await uploadDestination(cloud, folder, request, before);
+    if ('kind' in destination) return destination;
+    const { workspace, pending, uploadTo } = destination;
+    const workspaceId = workspace.id;
+    if (!cloud.accountId)
+      return refused(signInCode, 'Sign in again to confirm which account will upload the folder.');
+    const question = await consentRefusal(folder, uploadTo);
+    if (signal.aborted)
+      return refused(
+        'cloud-unavailable',
+        'The call was canceled before the user could be asked, so nothing was uploaded. Call again to ask.',
+        { folder },
+        true,
+      );
+    const recorded = recordedDestination(cloud.origin, folder);
+    const latest = recorded?.question;
+    if (latest !== undefined && latest.id !== questionBefore && latest.workspaceId !== workspaceId)
+      return askedMeanwhileRefusal(cloud);
+    if (!pendingUnchanged(folder, before))
+      return refused(
+        'cloud-unavailable',
+        'Setup changed while checking this folder. Call again to see the current destination.',
+        { folder },
+        true,
+      );
+    const approvalId = randomUUID();
+    recordDestination(cloud.origin, folder, workspaceId, {
+      question: {
+        id: approvalId,
+        workspaceId,
+        approval: {
+          accountId: cloud.accountId,
+          workspaceAlias: workspace.alias,
+          workspaceKind: workspace.kind,
+          name: pending?.name ?? request.name ?? basename(folder).trim(),
+          alias: pending?.alias ?? request.alias,
+          idempotencyKey: pending?.idempotencyKey ?? randomUUID(),
+          replacesKey: pending === null ? before?.idempotencyKey : undefined,
+          brainId: pending?.brainId ?? null,
+        },
+      },
+      ...(pending === null || pending.brainId === null
+        ? {}
+        : {
+            namedBrains: [
+              ...(recorded?.namedBrains ?? []).filter((brain) => brain.brainId !== pending.brainId),
+              {
+                brainId: pending.brainId,
+                workspaceId: pending.workspaceId,
+                workspaceAlias: pending.workspaceAlias,
+                name: pending.name,
+                alias: pending.alias,
+              },
+            ],
+          }),
+    });
+    return {
+      ...question,
+      approvalId,
+      message: `${question.message} Include this approvalId with the confirmation.`,
+    };
   };
 
   const isSignInRefusal = (code: FolderSyncRefusalCode) =>
@@ -958,12 +1201,44 @@ export function createFolderSyncService(deps: FolderSyncServiceDeps): FolderSync
     );
   };
 
+  const resolveApproval = (cloud: FolderSyncCloud, folder: string, input: CreateFolderRequest) => {
+    const { approvalId } = input;
+    if (approvalId === undefined)
+      return { request: input, approval: undefined, approvalCurrent: () => true };
+    const currentQuestion = () => recordedDestination(cloud.origin, folder)?.question;
+    const question = currentQuestion();
+    const approval = question?.approval;
+    if (
+      !input.uploadConsent ||
+      question?.id !== approvalId ||
+      !approval ||
+      cloud.accountId !== approval.accountId
+    )
+      return expiredApproval(folder);
+
+    const stored = deps.pending().get(folder);
+    const alias =
+      stored?.idempotencyKey === approval.idempotencyKey ? stored.alias : approval.alias;
+    const target = { ...approval, workspaceId: question.workspaceId, alias };
+    if (!asksForRecorded(target, input)) return expiredApproval(folder);
+    return {
+      request: { ...input, workspaceId: target.workspaceId, name: target.name, alias },
+      approval,
+      approvalCurrent: () => {
+        const latest = currentQuestion();
+        return (
+          latest?.id === approvalId && latest.approval?.idempotencyKey === approval.idempotencyKey
+        );
+      },
+    };
+  };
+
   const createFromFolder = async (
-    request: Extract<FolderSyncRequest, { kind: 'create_from_folder' }>,
+    input: CreateFolderRequest,
     deadline: number,
     signal: AbortSignal,
   ): Promise<FolderSyncReply> => {
-    const checked = await checkedFolder(request.folder, request.cwd);
+    const checked = await checkedFolder(input.folder, input.cwd);
     if ('kind' in checked) return checked;
     const { folder } = checked;
     const branches = unattendedBranches(await manager.branchProposal(folder));
@@ -973,52 +1248,91 @@ export function createFolderSyncService(deps: FolderSyncServiceDeps): FolderSync
       });
     const cloud = await deps.cloud();
     if ('kind' in cloud) return cloud;
-    if (checked.populated && !request.uploadConsent) {
-      const destination = await newBrainDestination(cloud, folder, request);
-      if (typeof destination !== 'string') return destination;
-      return consentRefusal(folder, destination);
-    }
+    const resolved = resolveApproval(cloud, folder, input);
+    if ('kind' in resolved) return resolved;
+    const { request, approval, approvalCurrent } = resolved;
+    const { approvalId } = request;
+    if (checked.populated && !request.uploadConsent)
+      return askToUpload(cloud, folder, request, signal);
     const askedBefore = lastAsked(cloud.origin, folder);
-    const pendingBrain = await pendingRecord(cloud, folder, request, askedBefore);
+    const pendingBrain = await pendingRecord(cloud, folder, request, askedBefore, approval);
     if ('kind' in pendingBrain) return pendingBrain;
     const { record, fromEarlierCall } = pendingBrain;
-    const asked = recordDestinationIfUnmoved(cloud.origin, folder, askedBefore, record.workspaceId);
+    if (!approvalCurrent()) return expiredApproval(folder);
+    const asked = request.uploadConsent
+      ? recordDestinationIfUnmoved(cloud.origin, folder, askedBefore, record.workspaceId)
+      : askedBefore;
     const accepted = await cloud.createBrain({
       workspaceId: record.workspaceId,
       name: record.name,
       alias: record.alias,
       idempotencyKey: record.idempotencyKey,
     });
-    if (accepted.kind === 'refused')
-      return withWorkspaceChoices(
-        cloud,
-        createRefused(accepted, record, fromEarlierCall, request.uploadConsent),
-        record.folder,
-        record.workspaceId,
-        asked,
-        signal,
+    const lostApproval = () => {
+      if (!request.uploadConsent) return null;
+      const current = deps.pending().get(folder);
+      const replacement =
+        current?.origin === cloud.origin && current.idempotencyKey !== record.idempotencyKey
+          ? current
+          : null;
+      return lostBrainRefusal(cloud.origin, folder, request, replacement);
+    };
+    if (accepted.kind === 'refused') {
+      const brain =
+        accepted.code === 'brain-create-failed' && record.brainId !== null
+          ? await recordedBrain(cloud, record.brainId)
+          : null;
+      if (brain !== null && typeof brain === 'object') {
+        if ('kind' in brain) return { ...brain, folder };
+        return existingBrainRefusal(folder, brain.id);
+      }
+      const refusal = createRefused(
+        brain === 'gone' || brain === 'failed'
+          ? { ...accepted, code: 'cloud-brain-required' }
+          : accepted,
+        record,
+        fromEarlierCall,
+        request.uploadConsent && approvalId === undefined && brain === null,
       );
-    recordDestinationIfUnmoved(cloud.origin, folder, asked, record.workspaceId, false);
+      return (
+        (refusal.code === 'cloud-brain-required' ? lostApproval() : null) ??
+        withWorkspaceChoices(cloud, refusal, record.folder, record.workspaceId, asked, signal)
+      );
+    }
+    if (
+      approval !== undefined &&
+      record.brainId !== null &&
+      accepted.value.brainId !== record.brainId
+    )
+      return expiredApproval(folder);
+    if (request.uploadConsent)
+      recordDestinationIfUnmoved(cloud.origin, folder, asked, record.workspaceId, false);
     const { failed } = accepted.value;
     const made = { ...record, brainId: accepted.value.brainId };
-    if (failed === undefined && deps.pending.get(folder)?.idempotencyKey === record.idempotencyKey)
-      deps.pending.put(made);
+    if (
+      failed === undefined &&
+      deps.pending().get(folder)?.idempotencyKey === record.idempotencyKey
+    )
+      deps.pending().put(made);
     const ready =
       failed === undefined
         ? await waitForBrain(cloud, accepted.value, deadline, signal)
         : ({ kind: 'failed', message: CREATION_FAILED_MESSAGE } as const);
     if (ready.kind === 'failed') {
       dropOwned(record);
-      return refused('brain-create-failed', ready.message, { folder }, true);
+      return lostApproval() ?? refused('brain-create-failed', ready.message, { folder }, true);
     }
     if (ready.kind === 'refused') {
       if (ready.refusal.code === 'cloud-brain-required') {
         dropOwned(record);
-        return refused(
-          'cloud-brain-required',
-          'The Cloud brain this folder was being made into is gone, so nothing was synced. Call again to make a new one.',
-          { folder },
-          true,
+        return (
+          lostApproval() ??
+          refused(
+            'cloud-brain-required',
+            'The Cloud brain this folder was being made into is gone, so nothing was synced. Call again to make a new one.',
+            { folder },
+            true,
+          )
         );
       }
       return cloudRefused(ready.refusal, { folder });
@@ -1031,16 +1345,12 @@ export function createFolderSyncService(deps: FolderSyncServiceDeps): FolderSync
         'While this call was making the brain, the user was asked about uploading this folder to another workspace, so nothing was uploaded.',
         signal,
       );
-    if (ready.kind === 'pending') {
-      const op = {
-        kind: 'create_from_folder' as const,
-        folder,
-        name: record.name,
-        alias: record.alias,
-        workspaceId: record.workspaceId,
-        uploadConsent: request.uploadConsent,
-      };
-      const command = `${cliCommand} brains create_from_folder --op.folder ${commandWord(folder)} --op.workspaceId ${commandWord(record.workspaceId)} --op.name ${commandWord(record.name)} --op.alias ${commandWord(record.alias)}${request.uploadConsent ? ' --op.uploadConsent' : ''}`;
+    const stillPending = () => deps.pending().get(folder)?.idempotencyKey === record.idempotencyKey;
+    const createdNotSynced = (
+      failure: Extract<FolderSyncReport, { result: 'created-not-synced' }>['failure'],
+      retry: FolderSyncRetry,
+      next: string,
+    ): FolderSyncReply => {
       return {
         kind: 'report',
         report: {
@@ -1054,26 +1364,82 @@ export function createFolderSyncService(deps: FolderSyncServiceDeps): FolderSync
             url: cloud.origin,
           },
           folder,
-          failure:
-            ready.lastRefusal === null
-              ? { code: 'brain-not-ready', message: 'Cloud is still preparing the brain.' }
-              : { code: ready.lastRefusal.code, message: ready.lastRefusal.message },
-          retry: { command, op },
-          next: `${
-            ready.lastRefusal === null
-              ? 'Cloud is still preparing the brain.'
-              : `Cloud could not be read while the brain was being made: ${sentence(ready.lastRefusal.message)}`
-          } Shortly, call \`create_from_folder\` again with \`retry.op\`, or run \`${command}\`; either finishes the same brain.`,
+          failure,
+          retry,
+          next,
         },
       };
+    };
+    const askAgain = (accountError?: FolderSyncRefusal) =>
+      createdNotSynced(
+        accountError
+          ? { code: accountError.code, message: accountError.message, needsApproval: true }
+          : {
+              code: 'upload-consent-required',
+              needsApproval: true,
+              message:
+                'Cloud accepted the brain, but the upload approval is no longer current. Nothing was uploaded.',
+            },
+        retryOf(made.brainId, folder, false),
+        `${accountError ? sentence(accountError.message) : 'Check the account.'} Get fresh consent before uploading. ${linkInstructions(folder, made.brainId)}`,
+      );
+    const checkCreation = () => {
+      if (!approvalCurrent()) return askAgain();
+      return stillPending()
+        ? null
+        : (lostApproval() ?? existingBrainRefusal(folder, accepted.value.brainId));
+    };
+    const late = checkCreation();
+    if (late !== null) return late;
+    if (ready.kind === 'pending') {
+      const op = {
+        kind: 'create_from_folder' as const,
+        folder,
+        name: record.name,
+        alias: record.alias,
+        workspaceId: record.workspaceId,
+        uploadConsent: request.uploadConsent,
+        ...(approvalId === undefined ? {} : { approvalId }),
+      };
+      const command = `${cliCommand} brains create_from_folder --op.folder ${commandWord(folder)} --op.workspaceId ${commandWord(record.workspaceId)} --op.name ${commandWord(record.name)} --op.alias ${commandWord(record.alias)}${request.uploadConsent ? ' --op.uploadConsent' : ''}${approvalId === undefined ? '' : ` --op.approvalId ${commandWord(approvalId)}`}`;
+      return createdNotSynced(
+        ready.lastRefusal === null
+          ? { code: 'brain-not-ready', message: 'Cloud is still preparing the brain.' }
+          : { code: ready.lastRefusal.code, message: ready.lastRefusal.message },
+        { command, op },
+        `${
+          ready.lastRefusal === null
+            ? 'Cloud is still preparing the brain.'
+            : `Cloud could not be read while the brain was being made: ${sentence(ready.lastRefusal.message)}`
+        } Shortly, call \`create_from_folder\` again with \`retry.op\`, or run \`${command}\`; either finishes the same brain.`,
+      );
     }
+    if (!stillFinishes(record, ready.brain)) return existingBrainRefusal(folder, ready.brain.id);
     const brain = syncedBrain(ready.brain, record.workspaceAlias);
     if ('kind' in brain) return brain;
     return bindAndSettle(
       brain,
       folder,
-      () => request.uploadConsent && stillAsked(),
-      true,
+      (purpose) =>
+        request.uploadConsent &&
+        stillPending() &&
+        stillAsked() &&
+        approvalCurrent() &&
+        (!approval ||
+          (purpose === 'upload' && deps.currentPrincipal(brain.projectUrl) === approval.accountId)),
+      async () => {
+        if (approval) {
+          const active = await deps.cloud();
+          if ('kind' in active) return askAgain(active);
+          if (
+            active.origin !== cloud.origin ||
+            active.accountId !== approval.accountId ||
+            deps.currentPrincipal(brain.projectUrl) !== approval.accountId
+          )
+            return askAgain();
+        }
+        return checkCreation();
+      },
       deadline,
       signal,
       request.answerOnceLinked,
@@ -1101,7 +1467,7 @@ export function createFolderSyncService(deps: FolderSyncServiceDeps): FolderSync
     if ('kind' in cloud) return cloud;
     const brain = await brainById(cloud, request.brainId);
     if ('kind' in brain) return brain;
-    return bindAndSettle(brain, folder, () => request.uploadConsent, false, deadline, signal);
+    return bindAndSettle(brain, folder, () => request.uploadConsent, null, deadline, signal);
   };
 
   const notBound = () =>

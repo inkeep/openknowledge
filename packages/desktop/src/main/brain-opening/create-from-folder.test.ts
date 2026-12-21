@@ -57,6 +57,25 @@ function madeNotSynced(code: string): FolderSyncReply {
   };
 }
 
+function bindFailure(code: string, needsApproval?: boolean): FolderSyncReply {
+  return {
+    kind: 'report',
+    report: {
+      result: 'created-not-synced',
+      created: true,
+      brain: BRAIN,
+      folder: FOLDER,
+      failure: { code, message: 'm', needsApproval },
+      retry: {
+        brain: BRAIN.id,
+        command: 'open-knowledge-cloud brains bind_folder',
+        op: { kind: 'bind_folder', folder: FOLDER, uploadConsent: false },
+      },
+      next: '',
+    },
+  };
+}
+
 function refusal(code: FolderSyncRefusalCode): FolderSyncReply {
   return { kind: 'refused', code, message: 'm', retryable: false };
 }
@@ -73,6 +92,42 @@ const CONSENT: FolderSyncReply = {
 };
 
 describe('what the dialog hears back from the background process', () => {
+  test('expired consent asks for a fresh attempt without treating the brain as gone', () => {
+    expect(
+      readCreateFromFolderReply({
+        ...refusal('cloud-brain-required'),
+        retryable: false,
+        approvalExpired: true,
+      })?.answer,
+    ).toEqual({ kind: 'refused', reason: 'try-again' });
+    expect(readCreateFromFolderReply(madeNotSynced('upload-consent-required'))?.answer).toEqual({
+      kind: 'made-not-syncing',
+      reason: 'try-again',
+      needsApproval: true,
+    });
+  });
+
+  test.each([
+    ['cloud-sign-in-required', 'sign-in'],
+    ['cloud-unavailable', 'try-again'],
+  ] as const)(
+    'an account check that returns %s keeps its recovery step without reusing consent',
+    (code, reason) => {
+      expect(readCreateFromFolderReply(bindFailure(code, true))?.answer).toEqual({
+        kind: 'made-not-syncing',
+        reason,
+        needsApproval: true,
+      });
+    },
+  );
+
+  test('a bind command without consent does not invalidate the desktop creation approval', () => {
+    expect(readCreateFromFolderReply(bindFailure('cloud-unavailable'))?.answer).toEqual({
+      kind: 'made-not-syncing',
+      reason: 'try-again',
+    });
+  });
+
   test('a folder with files asks for consent with the count and size the background process measured', () => {
     expect(readCreateFromFolderReply(CONSENT)?.answer).toEqual({
       kind: 'consent-needed',
@@ -137,6 +192,8 @@ describe('what the dialog hears back from the background process', () => {
   test.each([
     ['already-bound', 'folder-in-use'],
     ['inside-brain', 'folder-in-use'],
+    ['invalid-arguments', 'brain-already-made'],
+    ['cloud-brain-required', 'brain-gone'],
     ['folder-missing', 'folder-gone'],
     ['unsafe-location', 'folder-not-supported'],
     ['git-branches-required', 'git-branches'],
@@ -148,6 +205,14 @@ describe('what the dialog hears back from the background process', () => {
     expect(readCreateFromFolderReply(refusal(code))).toEqual({
       answer: { kind: 'refused', reason },
       host: { code },
+    });
+  });
+
+  test('losing an empty brain before it is ready still allows the same name when Cloud says to retry', () => {
+    const reply = { ...refusal('cloud-brain-required'), retryable: true };
+    expect(readCreateFromFolderReply(reply)?.answer).toEqual({
+      kind: 'refused',
+      reason: 'try-again',
     });
   });
 

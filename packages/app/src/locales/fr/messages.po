@@ -3517,8 +3517,8 @@ msgstr "Extrayez la branche avec laquelle ce cerveau se synchronise et la synchr
 msgid "Check spelling while typing"
 msgstr "Vérifier l'orthographe pendant la saisie"
 
-msgid "Check that the original folder is accessible at its original location. To open it as a local brain, restart OpenKnowledge and then use File > Open folder…"
-msgstr "Vérifiez que le dossier d’origine est accessible à son emplacement initial. Pour l’ouvrir comme cerveau local, redémarrez OpenKnowledge, puis utilisez Fichier > Ouvrir le dossier."
+msgid "Check that the original folder is accessible at its original location. To open it as a local brain, restart OpenKnowledge, then choose File → Open folder. If you can choose a workspace, select {computer}."
+msgstr "Vérifiez que le dossier d’origine est accessible à son emplacement initial. Pour l’ouvrir comme cerveau local, redémarrez OpenKnowledge, puis choisissez « Fichier → Ouvrir un dossier ». Si vous pouvez choisir un espace de travail, sélectionnez « {computer} »."
 
 msgid "Check that you opened the complete link from the invitation email. If it still does not open, ask the person who invited you to send a new one."
 msgstr "Vérifiez que vous avez ouvert le lien complet de l’e-mail d’invitation. S’il ne s’ouvre toujours pas, demandez à la personne qui vous a invité de vous en envoyer une nouvelle."
@@ -3711,6 +3711,9 @@ msgstr "Choisir un autre dossier"
 
 msgid "Choose another video"
 msgstr "Choisir une autre vidéo"
+
+msgid "Choose another workspace."
+msgstr "Choisissez un autre espace de travail."
 
 msgid "Choose color"
 msgstr "Choisir une couleur"
@@ -7323,6 +7326,12 @@ msgstr "Retour"
 
 msgid "Go back to check the workspace, brain name and access."
 msgstr "Revenez en arrière pour vérifier l'espace de travail, le nom du cerveau et les droits d'accès."
+
+msgid "Go back to choose another folder."
+msgstr "Revenez en arrière pour choisir un autre dossier."
+
+msgid "Go back to choose another workspace."
+msgstr "Revenez en arrière pour choisir un autre espace de travail."
 
 msgid "Go to account"
 msgstr "Accéder au compte"
@@ -14790,6 +14799,9 @@ msgstr "Impossible de transférer le cerveau. Réessayez."
 msgid "The brain icon is based on <0>“Brain”</0> by Edy Susanto from Noun Project, licensed under <1>CC BY 3.0</1>."
 msgstr "L’icône de cerveau est basée sur <0>“Brain”</0> d’Edy Susanto, issue de Noun Project, sous licence <1>CC BY 3.0</1>."
 
+msgid "The brain made from this folder can no longer be finished. Check your workspace for an existing brain before choosing a different name."
+msgstr "Il n’est plus possible de terminer la création du cerveau à partir de ce dossier. Vérifiez si le cerveau existe déjà dans votre espace de travail avant de choisir un autre nom."
+
 msgid "The brain opened without it so the app could start."
 msgstr "Le cerveau s'est ouvert sans lui pour que l'application puisse démarrer."
 
@@ -16057,6 +16069,9 @@ msgstr "L’envoi de ce fichier ne s’est pas terminé. Envoyez de nouveau le f
 msgid "This folder"
 msgstr "Ce dossier"
 
+msgid "This folder already has a cloud brain. Once it's ready, check People and access. In Brain settings → Folder sync, choose this folder if the brain is empty. Otherwise, choose an empty folder."
+msgstr "Ce dossier a déjà un cerveau dans le cloud. Une fois le cerveau prêt, vérifiez Personnes et accès. Dans Paramètres du cerveau → Synchronisation du dossier, choisissez ce dossier si le cerveau est vide. Sinon, choisissez un dossier vide."
+
 msgid "This folder already syncs with a brain. Use Browse to choose another folder."
 msgstr "Ce dossier est déjà synchronisé avec un cerveau. Utilisez Parcourir pour choisir un autre dossier."
 
@@ -16786,6 +16801,9 @@ msgstr "Pour libérer de la place, supprimez du contenu dans cet espace de trava
 msgid "To make room, delete content in this workspace, or a workspace owner can upgrade the plan from the workspace Billing settings."
 msgstr "Pour libérer de la place, supprimez du contenu dans cet espace de travail, ou un propriétaire de l’espace de travail peut passer à une offre supérieure depuis les paramètres de Facturation de l’espace de travail."
 
+msgid "To open it as a local brain, choose File → Open folder. If you can choose a workspace, select {computer}."
+msgstr "Pour l’ouvrir comme cerveau local, choisissez « Fichier → Ouvrir un dossier ». Si vous pouvez choisir un espace de travail, sélectionnez « {computer} »."
+
 msgid "To raise these limits, <0>talk to sales</0>"
 msgstr "Pour relever ces limites, <0>contactez l’équipe commerciale</0>"
 
@@ -17045,8 +17063,8 @@ msgstr "Transformez un dossier de cet ordinateur en cerveau."
 msgid "Turn an existing folder on your computer into a brain in <0>{workspaceName}</0>."
 msgstr "Transformez un dossier existant sur votre ordinateur en cerveau dans <0>{workspaceName}</0>."
 
-msgid "Turn an existing folder on your computer into a brain."
-msgstr "Transformez un dossier existant sur votre ordinateur en cerveau."
+msgid "Turn an existing folder on your computer into a brain on {computer}."
+msgstr "Transformez un dossier existant sur votre ordinateur en cerveau sur « {computer} »."
 
 msgid "Turn it on in {name} › Customize › MCPs"
 msgstr "Activez-le dans {name} › Customize › MCPs"
@@ -17432,9 +17450,6 @@ msgstr "Envoyer"
 msgid "Upload {keyName}"
 msgstr "Envoyer {keyName}"
 
-msgid "Upload adds the folder's files to the brain named <0>{name}</0> in <1>{workspaceName}</1>."
-msgstr "Envoyer ajoute les fichiers du dossier au cerveau nommé <0>{name}</0> dans <1>{workspaceName}</1>."
-
 msgid "Upload again"
 msgstr "Envoyer à nouveau"
 
@@ -17456,9 +17471,6 @@ msgstr "Envoyer depuis l'ordinateur"
 msgid "Upload it again to keep it in the brain."
 msgstr "Renvoyez le fichier pour le conserver dans le cerveau."
 
-msgid "Upload makes a new brain named <0>{name}</0> in <1>{workspaceName}</1> from the folder."
-msgstr "Envoyer crée à partir du dossier un nouveau cerveau nommé <0>{name}</0> dans <1>{workspaceName}</1>."
-
 msgid "Upload of {fileName} was cancelled because the page was moved or renamed. Add it again."
 msgstr "L'envoi de {fileName} a été annulé, car la page a été déplacée ou renommée. Ajoutez-le à nouveau."
 
@@ -17470,6 +17482,9 @@ msgstr "Progression de l'envoi"
 
 msgid "Upload skill"
 msgstr "Envoyer une compétence"
+
+msgid "Upload turns the folder into a brain named <0>{name}</0> in <1>{workspaceName}</1>."
+msgstr "Envoyer transforme le dossier en un cerveau nommé <0>{name}</0> dans <1>{workspaceName}</1>."
 
 msgid "Upload with this account"
 msgstr "Envoyer avec ce compte"
@@ -17566,6 +17581,9 @@ msgstr "Utiliser plutôt une version du fichier entier"
 
 msgid "Use agents with OpenKnowledge"
 msgstr "Utilisez des agents avec OpenKnowledge"
+
+msgid "Use Browse to choose another folder."
+msgstr "Utilisez Parcourir pour choisir un autre dossier."
 
 msgid "Use default picture"
 msgstr "Utiliser la photo de profil par défaut"

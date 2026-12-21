@@ -228,9 +228,13 @@ Use `brains` commands to connect a folder. Use `folder-sync` to inspect and mana
 
 For a folder with files, review the file count, size, workspace and who can open it before confirming the upload. Without an interactive terminal, `upload-consent-required` returns these details in the error, including `error.data.uploadTo`. Only add `--op.uploadConsent` after the user agrees to that destination.
 
+For `create_from_folder`, pass `error.data.approvalId` back as `--op.approvalId ID` alongside `--op.uploadConsent` when the question includes it. The interactive CLI does this for you. If `error.data.approvalExpired` is true, omit both flags and confirm the new question. Never drop just the ID to retry.
+
 - For `workspace-required`, check `error.data.workspaces` and pass the chosen `--op.workspaceId`. Confirm the destination before resubmitting.
 - For `already-bound`, stop any active sync in the other app. If another account kept its sync records, sign in as that account or choose another folder.
 - For `created-not-synced`, the brain exists. Check `failure.code` and follow `retry.command`. Keep the same name, alias and workspace. If the response says to bind the existing brain, use `brains bind_folder`.
+- If the brain you approved is gone or you stopped syncing it, `cloud-brain-required` can prevent a late approval from starting another upload. Check whether the brain still exists. To create a different brain, omit `--op.uploadConsent` and `--op.approvalId`, choose a different name or alias, and confirm the new destination. An empty folder skips upload confirmation. The workspace and alias still have to be available.
+- If `invalid-arguments` says setup is still in progress, retry `brains create_from_folder` without the name, alias or workspace overrides. If the response recommends `brains bind_folder`, wait until the brain is ready. Check its workspace and who can open it. If both sides have files, choose an empty folder. Ask again before uploading.
 - For `app-account-owns-sync`, open the signed-in desktop app. The npm CLI can sync with its own sign-in when the app is signed out.
 
 All three commands take `--op.waitSeconds`, from 0 to 240 seconds. The default is 50. If the result is `syncing`, use `brains sync_folder` to wait longer.

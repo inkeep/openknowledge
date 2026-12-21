@@ -1,6 +1,7 @@
 import { parseCloudBrainUrl } from '@inkeep/openknowledge-core';
 import {
   type BrainAudience,
+  blockedOnlyBy,
   ClientOutdatedRefusalSchema,
   can,
   classifyPublicApiError,
@@ -13,6 +14,7 @@ import {
   publicApiChangeMayHaveApplied,
   readWorkspaceCapabilities,
   scopeNotFoundResource,
+  whyNot,
   workspaceIdentity,
 } from '@inkeep/openknowledge-core/public-api';
 import {
@@ -22,6 +24,7 @@ import {
 import type { FolderSyncRefusalCode } from '@inkeep/openknowledge-core/server';
 import { cloudAppVersionHeaders } from '../../brain/app-version.ts';
 import { brainCliUpdateAdvice } from '../../brain/running-product.ts';
+import { tokenSubject } from '../../brain/token-subject.ts';
 
 export interface CloudWorkspace {
   readonly id: string;
@@ -29,6 +32,7 @@ export interface CloudWorkspace {
   readonly name: string;
   readonly kind: WorkspaceKind | null;
   readonly canCreateBrains: boolean;
+  readonly atBrainLimit?: boolean;
 }
 
 export interface CloudBrain {
@@ -58,6 +62,7 @@ export type BrainCreation = {
 
 export interface FolderSyncCloud {
   readonly origin: string;
+  readonly accountId: string | undefined;
   workspaces(): Promise<CloudCall<readonly CloudWorkspace[]>>;
   workspaceAlias(workspaceId: string): Promise<CloudCall<string | null>>;
   previewAlias(workspaceId: string, name: string): Promise<CloudCall<string>>;
@@ -170,6 +175,7 @@ export function folderSyncCloud(options: {
   };
   return {
     origin: options.origin,
+    accountId: tokenSubject(options.token),
     workspaces: () =>
       call(async () => {
         const workspaces: CloudWorkspace[] = [];
@@ -179,12 +185,14 @@ export function folderSyncCloud(options: {
             if (identity) workspaces.push({ ...identity, kind: null, canCreateBrains: false });
             continue;
           }
+          const capabilities = readWorkspaceCapabilities(item.capabilities);
           workspaces.push({
             id: item.id,
             alias: item.alias,
             name: item.name,
             kind: knownWorkspaceKind(item.kind) ?? null,
-            canCreateBrains: can(readWorkspaceCapabilities(item.capabilities), 'createBrains'),
+            canCreateBrains: can(capabilities, 'createBrains'),
+            atBrainLimit: blockedOnlyBy(whyNot(capabilities, 'createBrains'), 'plan_limit'),
           });
         }
         return workspaces;

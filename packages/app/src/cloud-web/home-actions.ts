@@ -33,12 +33,12 @@ export function homeActionsShown(
 }
 
 export function openFolderInto(
-  workspace: Pick<CatalogWorkspace, 'workspaceId' | 'name' | 'kind'>,
+  workspace: Pick<CatalogWorkspace, 'workspaceId' | 'name' | 'alias' | 'kind'>,
 ): OpenFolderDestination {
   return {
     kind: 'workspace',
     workspaceId: workspace.workspaceId,
-    workspaceName: workspace.name,
+    workspaceName: `${workspace.name} (${workspace.alias})`,
     workspaceKind: workspace.kind,
   };
 }

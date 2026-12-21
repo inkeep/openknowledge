@@ -79,6 +79,7 @@ const CONSENT_REFUSAL = {
         folder: '/notes',
         files: 4,
         bytes: 12,
+        approvalId: 'question-1',
         uploadTo:
           'a new Cloud brain in the workspace Acme, which everyone in that workspace can open',
       },
@@ -125,6 +126,7 @@ function consentCli(
       });
       return exit;
     },
+    lastOp: () => dispatch.mock.calls.at(-1)?.[0].arguments.op,
     sent: () =>
       dispatch.mock.calls.map(
         ([call]) => (call.arguments.op as { uploadConsent?: boolean }).uploadConsent,
@@ -143,6 +145,7 @@ test('in a terminal, a folder upload refused for consent asks the person and res
     'Upload 4 files from /notes to a new Cloud brain in the workspace Acme, which everyone in that workspace can open? [y/N] ',
   ]);
   expect(cli.sent()).toEqual([undefined, true]);
+  expect(cli.lastOp()).toMatchObject({ approvalId: 'question-1' });
 });
 
 test('a count the folder walk could not finish is asked about as a lower bound', async () => {
@@ -168,6 +171,7 @@ test('control characters in the folder or the destination never reach the termin
         error: {
           ...CONSENT_REFUSAL.structuredContent.error,
           data: {
+            ...CONSENT_REFUSAL.structuredContent.error.data,
             folder: '/no\r\ntes\u0007',
             files: 4,
             bytes: 12,

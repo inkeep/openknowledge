@@ -12,7 +12,7 @@ import type {
 export const CREATE_FROM_FOLDER_WAIT_MS = 20_000;
 
 const REFUSALS: Readonly<Record<FolderSyncRefusalCode, CreateFromFolderRefusal>> = {
-  'invalid-arguments': 'try-again',
+  'invalid-arguments': 'brain-already-made',
   'folder-not-absolute': 'folder-gone',
   'folder-missing': 'folder-gone',
   'folder-unreadable': 'folder-not-supported',
@@ -26,7 +26,7 @@ const REFUSALS: Readonly<Record<FolderSyncRefusalCode, CreateFromFolderRefusal>>
   'git-branches-required': 'git-branches',
   'not-bound': 'try-again',
   'workspace-required': 'no-permission',
-  'cloud-brain-required': 'try-again',
+  'cloud-brain-required': 'brain-gone',
   'cloud-cli-sign-in-required': 'sign-in',
   'cloud-sign-in-required': 'sign-in',
   'app-account-owns-sync': 'sign-in',
@@ -50,12 +50,20 @@ function answerFor(reply: CreateBrainFromFolderReply): CreateFromFolderAnswer | 
       bytes !== undefined &&
       countComplete !== undefined
     )
-      return { kind: 'consent-needed', files, bytes, countComplete };
+      return { kind: 'consent-needed', files, bytes, countComplete, approvalId: reply.approvalId };
+    if (reply.code === 'cloud-brain-required' && (reply.retryable || reply.approvalExpired))
+      return { kind: 'refused', reason: 'try-again' };
     return { kind: 'refused', reason: refusalFor(reply.code) };
   }
   const { report } = reply;
   if (report.result === 'created-not-synced')
-    return { kind: 'made-not-syncing', reason: refusalFor(report.failure.code) };
+    return {
+      kind: 'made-not-syncing',
+      reason: refusalFor(report.failure.code),
+      ...(report.failure.code === 'upload-consent-required' || report.failure.needsApproval
+        ? { needsApproval: true }
+        : {}),
+    };
   const server = parseCloudServer(report.brain.url);
   const brainId = parseCloudBrainId(report.brain.id);
   if (server === undefined || brainId === undefined) return undefined;

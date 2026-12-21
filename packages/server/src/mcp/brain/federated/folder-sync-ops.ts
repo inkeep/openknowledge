@@ -69,6 +69,7 @@ async function requestOf(
           folder: op.folder,
           uploadConsent: op.uploadConsent === true,
           waitMs,
+          ...(op.approvalId === undefined ? {} : { approvalId: op.approvalId }),
           ...(op.name === undefined ? {} : { name: op.name }),
           ...(op.alias === undefined ? {} : { alias: op.alias }),
           ...(op.workspaceId === undefined ? {} : { workspaceId: op.workspaceId }),

@@ -9,11 +9,12 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type {
-  CloudFolderBindResult,
-  CloudFolderBranchSelection,
-  CloudFolderState,
-  CloudFolderStateEvent,
+import {
+  type CloudFolderBindResult,
+  type CloudFolderBranchSelection,
+  type CloudFolderState,
+  type CloudFolderStateEvent,
+  cloudFolderLinked,
 } from '@inkeep/openknowledge-core/desktop-bridge';
 import { brainCapabilities } from '@inkeep/openknowledge-core/public-api';
 import { NameSchema } from '@inkeep/openknowledge-core/public-api/schemas';
@@ -93,7 +94,10 @@ interface Rig {
   }[];
   readonly binds: string[];
   readonly uploads: string[];
+  accountId: string;
+  credentialAccount: string;
   cloudReads: number;
+  accountRefusal?: Extract<FolderSyncReply, { kind: 'refused' }>;
   creationReads: number;
   bindAnswers: CloudFolderBindResult[];
   afterPass: CloudFolderState;
@@ -108,11 +112,15 @@ interface Rig {
   createAnswers: Awaited<ReturnType<FolderSyncCloud['createBrain']>>[];
   creationAnswers: CloudCall<{ readonly status: 'pending' | 'succeeded' | 'failed' }>[];
   brainAnswers: CloudCall<CloudBrain>[];
+  brain: CloudBrain;
+  duringBrainRead: (() => Promise<void>) | null;
+  duringWorkspaceRead: (() => Promise<void>) | null;
   duringCreate: (() => void) | null;
   createGate: Promise<void> | null;
   duringPreview: (() => void) | null;
   previewGate: Promise<void> | null;
   previewAnswers: CloudCall<string>[];
+  duringBind?: () => void;
   duringCredential: (() => void) | null;
   credentialGate: Promise<void> | null;
 }
@@ -128,13 +136,15 @@ const BRAIN: CloudBrain = {
   creationFailed: false,
 };
 
-function rig() {
+function rig(now = Date.now) {
   const listeners = new Set<(event: CloudFolderStateEvent) => void>();
   let current: CloudFolderState | null = null;
   const r: Rig = {
     created: [],
     binds: [],
     uploads: [],
+    accountId: 'alice',
+    credentialAccount: 'alice',
     cloudReads: 0,
     creationReads: 0,
     bindAnswers: [],
@@ -150,6 +160,9 @@ function rig() {
     createAnswers: [],
     creationAnswers: [],
     brainAnswers: [],
+    brain: BRAIN,
+    duringBrainRead: null,
+    duringWorkspaceRead: null,
     duringCreate: null,
     createGate: null,
     duringPreview: null,
@@ -162,9 +175,13 @@ function rig() {
     preflightFolder: async () => r.preflight,
     branchProposal: async () => r.branches?.proposal ?? null,
     bind: async (brainUrl, _name, bound, answers) => {
+      r.duringBind?.();
       r.binds.push(`${brainUrl} ${bound}`);
       const scripted = r.bindAnswers.shift();
-      if (scripted !== undefined) return scripted;
+      if (scripted !== undefined) {
+        if (cloudFolderLinked(scripted)) pending.linked(scripted.folder, brainUrl);
+        return scripted;
+      }
       const asked = { projectUrl: brainUrl, folder: bound ?? folder, projectName: 'Notes' };
       if (!r.brainHoldsFiles && !(await answers?.confirmSeedFolder?.(asked)))
         return { ok: false, reason: 'cancelled', message: 'Folder upload was cancelled.' };
@@ -187,6 +204,7 @@ function rig() {
         r.branchesChosen.push(chosen);
       }
       if (!r.brainHoldsFiles) r.uploads.push(bound ?? folder);
+      pending.linked(folder, brainUrl);
       current = state({ phase: 'syncing', pending: 2 });
       return { ok: true, folder };
     },
@@ -203,7 +221,13 @@ function rig() {
   };
   const cloud: FolderSyncCloud = {
     origin: ORIGIN,
-    workspaces: async () => r.workspaceAnswers.shift() ?? answered(r.workspaces),
+    get accountId() {
+      return r.accountId;
+    },
+    workspaces: async () => {
+      await r.duringWorkspaceRead?.();
+      return r.workspaceAnswers.shift() ?? answered(r.workspaces);
+    },
     workspaceAlias: async (workspaceId) =>
       answered(r.workspaces.find((workspace) => workspace.id === workspaceId)?.alias ?? null),
     previewAlias: async () => {
@@ -218,6 +242,7 @@ function rig() {
         name: input.name,
         workspaceId: input.workspaceId,
       });
+      r.brain = { ...r.brain, workspaceId: input.workspaceId };
       r.duringCreate?.();
       if (r.createGate !== null) await r.createGate;
       return r.createAnswers.shift() ?? answered({ brainId: BRAIN_ID });
@@ -226,7 +251,10 @@ function rig() {
       r.creationReads += 1;
       return r.creationAnswers.shift() ?? answered({ status: 'succeeded' });
     },
-    brain: async () => r.brainAnswers.shift() ?? answered(BRAIN),
+    brain: async () => {
+      await r.duringBrainRead?.();
+      return r.brainAnswers.shift() ?? answered(r.brain);
+    },
   };
   const pending = pendingFolderBrains(join(base, 'host'));
   const start = (store = pending) =>
@@ -239,16 +267,18 @@ function rig() {
       manager,
       bindings: () => r.bindings,
       syncing: (work) => work(),
+      currentPrincipal: () => r.credentialAccount,
       ensureCredential: async () => {
         r.duringCredential?.();
         if (r.credentialGate !== null) await r.credentialGate;
       },
       cloud: async () => {
         r.cloudReads += 1;
-        return cloud;
+        return r.accountRefusal ?? cloud;
       },
-      pending: store,
+      pending: () => store,
       lockHolder: async () => ({ pid: 4242, lockPath: '/state/locks/notes.lock' }),
+      now,
       pollMs: 1,
       quietMs: 0,
     });
@@ -294,6 +324,323 @@ test('a folder with files and no upload consent is refused with its size and who
   expect(refusal.message).toContain('who will be able to open the files');
   expect(r.created).toEqual([]);
   expect(pending.get(folder)).toBeNull();
+});
+
+async function askForUpload(service: ReturnType<typeof rig>['service'], name?: string) {
+  const answer = await service({ ...create(false), name }, signal);
+  if (answer.kind !== 'refused' || !answer.approvalId)
+    throw new Error('Expected an upload question with an approval ID');
+  return { ...create(true), name, approvalId: answer.approvalId };
+}
+
+test('only the latest question can approve creation, even in the same workspace after restart', async () => {
+  const { r, service, restart } = rig();
+  const first = await askForUpload(service);
+  const latest = await askForUpload(service);
+  const reopened = restart();
+  expect(await reopened(first, signal)).toMatchObject({ kind: 'refused' });
+  expect(r.created).toEqual([]);
+  expect(reportOf(await reopened(latest, signal))).toMatchObject({ result: 'synced' });
+  expect(await reopened(latest, signal)).toMatchObject({ kind: 'refused' });
+  expect(r.created).toHaveLength(1);
+  expect(r.uploads).toEqual([folder]);
+});
+
+test('an approval cannot move to a different account, workspace, name or alias', async () => {
+  const { service, r } = rig();
+  const answer = await askForUpload(service);
+  r.workspaces = [ACME, BETA];
+  for (const change of [
+    { name: 'Other' },
+    { alias: 'other' },
+    { workspaceId: BETA.id },
+    { approvalId: 'unknown' },
+    { uploadConsent: false },
+  ]) {
+    expect(await service({ ...answer, ...change }, signal)).toMatchObject({
+      kind: 'refused',
+      code: 'cloud-brain-required',
+      retryable: false,
+      approvalExpired: true,
+    });
+  }
+  r.accountId = 'bob';
+  expect(await service(answer, signal)).toMatchObject({ kind: 'refused', approvalExpired: true });
+  expect(r.created).toEqual([]);
+  expect(r.uploads).toEqual([]);
+});
+
+test('a fresh question can replace an unconfirmed creation for a different destination', async () => {
+  const { service, r } = rig();
+  r.createAnswers = [refusedCall('cloud-unavailable', true, 'unknown')];
+  await service(create(true), signal);
+  const answer = await askForUpload(service, 'Letters');
+  expect(reportOf(await service(answer, signal)).result).toBe('synced');
+  expect(r.created[1]?.name).toBe('Letters');
+  expect(r.created[1]?.idempotencyKey).not.toBe(r.created[0]?.idempotencyKey);
+});
+
+test('retiring an older creation leaves the approval for a new destination intact', async () => {
+  const { service, r, pending } = rig();
+  r.createAnswers = [refusedCall('cloud-unavailable', true, 'unknown')];
+  await service({ ...create(true), name: 'Earlier' }, signal);
+  const answer = await askForUpload(service, 'Notes');
+  pending.drop(folder);
+  expect(reportOf(await service(answer, signal)).result).toBe('synced');
+  expect(r.uploads).toEqual([folder]);
+});
+
+test('a pending creation on another Cloud origin cannot block a new approval', async () => {
+  const { service, r, pending } = rig();
+  r.creationAnswers = [answered({ status: 'pending' })];
+  await service(create(true, 0), signal);
+  const first = pending.get(folder);
+  if (!first) throw new Error('Missing pending creation');
+  pending.put({ ...first, origin: 'https://other.example.com' });
+  const answer = await askForUpload(service);
+  expect(reportOf(await service(answer, signal)).result).toBe('synced');
+  expect(r.created[1]?.idempotencyKey).not.toBe(first.idempotencyKey);
+});
+
+test.each(['Notes', 'Letters'])(
+  'a confirmation cannot adopt or erase an intervening creation of %s',
+  async (name) => {
+    const { service, r, pending } = rig();
+    const answer = await askForUpload(service, 'Notes');
+    r.createAnswers = [refusedCall('cloud-unavailable', true, 'unknown')];
+    await service({ ...create(true), name }, signal);
+    const reservation = pending.get(folder);
+    expect(reservation).toMatchObject({ name, brainId: null });
+    expect(await service(answer, signal)).toMatchObject({ approvalExpired: true });
+    expect(pending.get(folder)).toEqual(reservation);
+    expect(r.created).toHaveLength(1);
+    expect(r.uploads).toEqual([]);
+  },
+);
+
+test('a replacement cannot overwrite a brain confirmed during the workspace lookup', async () => {
+  const { service, r, pending } = rig(() => 0);
+  const entered = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  r.duringCreate = () => entered.resolve();
+  r.createGate = release.promise;
+  r.creationAnswers = [answered({ status: 'pending' })];
+  const first = service({ ...create(true, 0), name: 'Notes' }, signal);
+  await entered.promise;
+  const answer = await askForUpload(service, 'Letters');
+  r.duringWorkspaceRead = async () => {
+    release.resolve();
+    await first;
+  };
+  expect(await service(answer, signal)).toMatchObject({ approvalExpired: true });
+  expect(pending.get(folder)).toMatchObject({ name: 'Notes', brainId: BRAIN_ID });
+  expect(r.created).toHaveLength(1);
+  expect(r.uploads).toEqual([]);
+});
+
+test('when a pending creation disappears during a workspace lookup the question must be refreshed', async () => {
+  const { service, r, pending } = rig();
+  r.createAnswers = [refusedCall('cloud-unavailable', true, 'unknown')];
+  await service(create(true), signal);
+  r.duringWorkspaceRead = async () => {
+    pending.drop(folder);
+  };
+  expect(await service(create(false), signal)).toMatchObject({
+    kind: 'refused',
+    code: 'cloud-unavailable',
+    retryable: true,
+  });
+  r.duringWorkspaceRead = null;
+  expect(reportOf(await service(await askForUpload(service), signal)).result).toBe('synced');
+  expect(r.created[1]?.idempotencyKey).not.toBe(r.created[0]?.idempotencyKey);
+});
+
+test('a pending retry stays on the same approval and cannot restart sync after a link', async () => {
+  const { service, r, pending } = rig();
+  const answer = await askForUpload(service);
+  r.creationAnswers = [answered({ status: 'pending' })];
+  const result = reportOf(await service({ ...answer, waitMs: 0 }, signal));
+  if (result.result !== 'created-not-synced') throw new Error('Expected a pending brain');
+  expect(result.retry.command).toContain(`--op.approvalId ${answer.approvalId}`);
+  expect(result.retry.op).toMatchObject({ approvalId: answer.approvalId });
+  pending.linked(folder, BRAIN_URL);
+  expect(await service(answer, signal)).toMatchObject({ kind: 'refused' });
+  expect(r.created).toHaveLength(1);
+  expect(r.uploads).toEqual([]);
+});
+
+test('the retry returned for a pending brain reuses its approval, even after restart', async () => {
+  const { service, r, restart } = rig();
+  const answer = await askForUpload(service);
+  r.creationAnswers = [answered({ status: 'pending' })];
+  const made = reportOf(await service({ ...answer, waitMs: 0 }, signal));
+  if (made.result !== 'created-not-synced' || made.retry.op.kind !== 'create_from_folder')
+    throw new Error('Expected a pending creation');
+  const finished = await restart()({ ...made.retry.op, waitMs: 5000 }, signal);
+  expect(reportOf(finished).result).toBe('synced');
+  expect(r.created[1]).toEqual(r.created[0]);
+  expect(r.uploads).toEqual([folder]);
+});
+
+test('when binding fails, the recovery command never turns an approval ID into blanket consent', async () => {
+  const { service, r } = rig();
+  const answer = await askForUpload(service);
+  r.bindAnswers = [{ ok: false, reason: 'error', message: 'Folder temporarily unavailable.' }];
+  const made = reportOf(await service(answer, signal));
+  if (made.result !== 'created-not-synced') throw new Error('Expected a failed link');
+  expect(made.retry.op).toMatchObject({ kind: 'bind_folder', uploadConsent: false });
+  expect(made.retry.command).not.toContain('--op.uploadConsent');
+  expect(made.failure).not.toHaveProperty('needsApproval');
+  expect(reportOf(await service(answer, signal)).result).toBe('synced');
+  expect(r.created[1]).toEqual(r.created[0]);
+  expect(r.uploads).toEqual([folder]);
+});
+
+test.each([
+  ['cloud-unavailable', ACCOUNT_CHANGED_REFUSAL.message],
+  ['cloud-cli-sign-in-required', 'Sign in to this brain before keeping a local folder.'],
+] as const)(
+  'a %s account refusal at bind keeps boolean-only consent out of the retry',
+  async (code, message) => {
+    const { service, r } = rig();
+    r.bindAnswers = [{ ok: false, reason: 'unavailable', message }];
+    const result = reportOf(await service(create(true), signal));
+    expect(result).toMatchObject({
+      result: 'created-not-synced',
+      brain: { id: BRAIN_ID },
+      failure: { code, needsApproval: true },
+      retry: { op: { kind: 'bind_folder', uploadConsent: false } },
+    });
+    if (result.result !== 'created-not-synced') throw new Error('Expected a failed link');
+    expect(result.retry.command).not.toContain('--op.uploadConsent');
+    expect(r.uploads).toEqual([]);
+  },
+);
+
+test('an account change at bind commit preserves the brain and asks again on the next attempt', async () => {
+  const { service, r } = rig();
+  const answer = await askForUpload(service);
+  r.bindAnswers = [ACCOUNT_CHANGED_REFUSAL];
+  const result = reportOf(await service(answer, signal));
+  expect(result).toMatchObject({
+    result: 'created-not-synced',
+    brain: { id: BRAIN_ID },
+    failure: { code: 'cloud-unavailable', needsApproval: true },
+    retry: { op: { kind: 'bind_folder', uploadConsent: false } },
+  });
+  r.credentialAccount = 'bob';
+  r.accountId = 'bob';
+  const next = await askForUpload(service);
+  expect(next.approvalId).not.toBe(answer.approvalId);
+  expect(r.created).toHaveLength(1);
+  expect(r.uploads).toEqual([]);
+});
+
+test('a new question while the alias is chosen invalidates even an explicit destination', async () => {
+  const { service, r, pending } = rig();
+  const answer = await askForUpload(service);
+  const entered = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  r.duringPreview = () => entered.resolve();
+  r.previewGate = release.promise;
+  const creating = service({ ...answer, workspaceId: ACME.id }, signal);
+  await entered.promise;
+  await askForUpload(service);
+  release.resolve();
+  expect(await creating).toMatchObject({ kind: 'refused' });
+  expect(pending.get(folder)).toBeNull();
+  expect(r.created).toEqual([]);
+});
+
+test('a definitive creation failure retires the approval with the pending record', async () => {
+  const { service, r } = rig();
+  const answer = await askForUpload(service);
+  r.createAnswers = [refusedCall('alias-taken', false)];
+  expect(await service(answer, signal)).toMatchObject({ code: 'alias-taken' });
+  expect(await service(answer, signal)).toMatchObject({ kind: 'refused' });
+  expect(r.created).toHaveLength(1);
+  expect(r.uploads).toEqual([]);
+});
+
+test.each([
+  ['cloud-sign-in-required', 'Sign in again.', false],
+  ['cloud-unavailable', 'Try again shortly.', true],
+] as const)(
+  'a failed account check after creation preserves %s and drops consent',
+  async (code, message, retryable) => {
+    const { service, r } = rig();
+    const answer = await askForUpload(service);
+    r.duringCredential = () => {
+      r.accountRefusal = { kind: 'refused', code, message, retryable };
+    };
+    const result = reportOf(await service(answer, signal));
+    expect(result).toMatchObject({
+      result: 'created-not-synced',
+      brain: { id: BRAIN_ID },
+      failure: { code, message, needsApproval: true },
+      retry: { brain: BRAIN_ID, op: { kind: 'bind_folder', uploadConsent: false } },
+      next: expect.stringContaining(message),
+    });
+    expect(r.binds).toEqual([]);
+    expect(r.uploads).toEqual([]);
+  },
+);
+
+test.each(['credential', 'account', 'bind'] as const)(
+  'a changed %s after creation keeps the brain and requires fresh consent',
+  async (when) => {
+    const { service, r } = rig();
+    const answer = await askForUpload(service);
+    if (when === 'credential') r.credentialAccount = 'bob';
+    if (when === 'account')
+      r.duringCredential = () => {
+        r.accountId = 'bob';
+      };
+    if (when === 'bind')
+      r.duringBind = () => {
+        r.credentialAccount = 'bob';
+      };
+    const result = reportOf(await service(answer, signal));
+    expect(result).toMatchObject({
+      result: 'created-not-synced',
+      brain: { id: BRAIN_ID },
+      failure: { code: 'upload-consent-required' },
+      retry: { op: { uploadConsent: false } },
+    });
+    if (result.result !== 'created-not-synced') throw new Error('Expected recovery');
+    expect(result.retry.command).not.toMatch(/approvalId|uploadConsent/);
+    expect(r.binds).toHaveLength(when === 'bind' ? 1 : 0);
+    expect(r.uploads).toEqual([]);
+  },
+);
+
+test('a new question during a replay stops the older call before it resends the creation', async () => {
+  const { service, r } = rig();
+  r.creationAnswers = [answered({ status: 'pending' })];
+  await service(create(true, 0), signal);
+  const answer = await askForUpload(service);
+  r.duringBrainRead = async () => {
+    r.duringBrainRead = null;
+    await askForUpload(service);
+  };
+  expect(await service(answer, signal)).toMatchObject({ approvalExpired: true });
+  expect(r.created).toHaveLength(1);
+});
+
+test('a superseded confirmation reports the brain that Cloud just made', async () => {
+  const { service, r } = rig();
+  const answer = await askForUpload(service);
+  r.duringBrainRead = async () => {
+    r.duringBrainRead = null;
+    await askForUpload(service);
+  };
+  expect(reportOf(await service(answer, signal))).toMatchObject({
+    result: 'created-not-synced',
+    brain: { id: BRAIN_ID },
+    retry: { op: { uploadConsent: false } },
+  });
+  expect(r.binds).toEqual([]);
+  expect(r.uploads).toEqual([]);
 });
 
 test('in a personal workspace the consent answer says only the user will be able to open the files', async () => {
@@ -1769,6 +2116,711 @@ test('when no workspace can take a new brain, the refusal for a brain Cloud alre
   expect(unnamed.message).toContain('call again with ws1 as workspaceId');
   expect(r.uploads).toEqual([]);
 });
+
+const ACME_AT_LIMIT: CloudWorkspace = { ...ACME, canCreateBrains: false, atBrainLimit: true };
+
+const JANE: CloudWorkspace = {
+  id: 'ws1',
+  alias: 'jane',
+  name: 'Jane',
+  kind: 'personal',
+  canCreateBrains: true,
+};
+
+test.each<{
+  readonly where: string;
+  readonly workspace: CloudWorkspace;
+  readonly now: Partial<CloudBrain>;
+  readonly uploadTo: string;
+}>([
+  {
+    where: 'a team workspace whose last slot it took',
+    workspace: ACME_AT_LIMIT,
+    now: {},
+    uploadTo: 'the Cloud brain acme/notes, which everyone in its workspace can open',
+  },
+  {
+    where: 'a team workspace with room for more',
+    workspace: ACME,
+    now: {},
+    uploadTo: 'the Cloud brain acme/notes, which everyone in its workspace can open',
+  },
+  {
+    where: 'a team workspace, whose address has changed since,',
+    workspace: ACME,
+    now: { name: 'Journal', alias: 'journal' },
+    uploadTo: 'the Cloud brain acme/journal, which everyone in its workspace can open',
+  },
+  {
+    where: 'a personal workspace',
+    workspace: JANE,
+    now: { audience: 'restricted' },
+    uploadTo: 'the Cloud brain jane/notes, which only the people added to it can open',
+  },
+])(
+  'the upload question for a brain already made in $where names that brain, and the upload finishes it',
+  async ({ workspace, now, uploadTo }) => {
+    const { r, service, pending } = rig();
+    const named = { workspaceId: 'ws1', name: 'Trip journal' };
+    r.workspaces = [{ ...workspace, canCreateBrains: true, atBrainLimit: false }];
+    r.creationAnswers = [answered({ status: 'pending' })];
+    expect(reportOf(await service({ ...create(true, 0), ...named }, signal))).toMatchObject({
+      result: 'created-not-synced',
+    });
+    r.workspaces = [workspace, BETA];
+    r.brain = { ...BRAIN, ...now };
+
+    expect(await service({ ...create(false), ...named }, signal)).toMatchObject({
+      code: 'upload-consent-required',
+      files: 2,
+      uploadTo,
+    });
+    expect(r.created).toHaveLength(1);
+    expect(r.uploads).toEqual([]);
+
+    expect(reportOf(await service({ ...create(true), ...named }, signal))).toMatchObject({
+      result: 'synced',
+      brain: { id: BRAIN_ID },
+    });
+    expect(r.created.map((sent) => [sent.name, sent.alias])).toEqual([
+      ['Trip journal', 'notes'],
+      ['Trip journal', 'notes'],
+    ]);
+    expect(r.created[1]?.idempotencyKey).toBe(r.created[0]?.idempotencyKey);
+    expect(pending.get(folder)).toBeNull();
+  },
+);
+
+test.each<{ readonly change: string; readonly brain: CloudBrain }>([
+  { change: 'was made private', brain: { ...BRAIN, audience: 'restricted' } },
+  { change: 'moved to another workspace', brain: { ...BRAIN, workspaceId: 'ws2' } },
+])(
+  'an unfinished brain that $change is not offered for upload, and the refusal says how to sync the folder with it',
+  async ({ brain }) => {
+    const { r, service, pending } = rig();
+    r.creationAnswers = [answered({ status: 'pending' })];
+    await service({ ...create(true, 0), workspaceId: 'ws1' }, signal);
+    r.workspaces = [ACME_AT_LIMIT, BETA];
+    r.brainAnswers = [answered(brain)];
+
+    const refusal = await service({ ...create(false), workspaceId: 'ws1' }, signal);
+
+    expect(refusal).toMatchObject({ kind: 'refused', code: 'invalid-arguments', folder });
+    if (refusal.kind !== 'refused') throw new Error('unreachable');
+    expect(refusal.message).toContain(`bind_folder --brain ${BRAIN_ID} --op.folder`);
+    expect(r.uploads).toEqual([]);
+    expect(pending.get(folder)).toMatchObject({ brainId: BRAIN_ID });
+  },
+);
+
+test.each<{ readonly outcome: string; readonly canceled: boolean }>([
+  { outcome: 'was canceled', canceled: true },
+  { outcome: 'another question overtook', canceled: false },
+])(
+  'an upload question that $outcome does not decide where a later approval that names no workspace goes',
+  async ({ canceled }) => {
+    const { r, service } = rig();
+    r.creationAnswers = [answered({ status: 'pending' })];
+    await service({ ...create(true, 0), workspaceId: 'ws1' }, signal);
+    r.workspaces = [ACME_AT_LIMIT, BETA];
+    const askAboutBeta = async () =>
+      expect(await service({ ...create(false), workspaceId: 'ws2' }, signal)).toMatchObject({
+        code: 'upload-consent-required',
+        uploadTo:
+          'a new Cloud brain in the workspace Beta, which everyone in that workspace can open',
+      });
+    const caller = new AbortController();
+    if (canceled) await askAboutBeta();
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    r.duringBrainRead = () => {
+      entered.resolve();
+      return release.promise;
+    };
+    const aboutAcme = service({ ...create(false), workspaceId: 'ws1' }, caller.signal);
+    await entered.promise;
+    r.duringBrainRead = null;
+    if (canceled) caller.abort();
+    else await askAboutBeta();
+    release.resolve();
+    const unasked = await aboutAcme;
+
+    expect(await service(create(true), signal)).toMatchObject({
+      kind: 'refused',
+      code: 'workspace-required',
+    });
+    expect(unasked).toMatchObject({
+      kind: 'refused',
+      code: canceled ? 'cloud-unavailable' : 'workspace-required',
+    });
+    expect(r.created.map((sent) => sent.workspaceId)).toEqual(['ws1']);
+    expect(r.uploads).toEqual([]);
+  },
+);
+
+test.each<{ readonly loss: string; readonly lose: (r: Rig) => Promise<void> | void }>([
+  {
+    loss: 'Cloud gave up making it',
+    lose: async (r) => {
+      r.brainAnswers = [await cloudAnswering(FAILED_BRAIN_READ).brain(BRAIN_ID)];
+    },
+  },
+  {
+    loss: 'it is gone',
+    lose: async (r) => {
+      r.brainAnswers = [await cloudAnswering(BRAIN_GONE, 404).brain(BRAIN_ID)];
+    },
+  },
+  {
+    loss: 'it syncs with another folder',
+    lose: (r) => {
+      r.bindings = [{ projectUrl: BRAIN_URL, folder: join(base, 'Elsewhere'), principalId: 'p1' }];
+    },
+  },
+])(
+  'an approval to upload to a brain already made from the folder never makes another one after $loss; a brain with another name needs its own approval',
+  async ({ lose }) => {
+    const { r, service } = rig();
+    const named = { workspaceId: 'ws1' };
+    const other = { ...named, alias: 'notes-2' };
+    r.creationAnswers = [answered({ status: 'pending' })];
+    await service({ ...create(true, 0), ...named }, signal);
+    expect(await service({ ...create(false), ...named }, signal)).toMatchObject({
+      uploadTo: 'the Cloud brain acme/notes, which everyone in its workspace can open',
+    });
+    await lose(r);
+
+    const refusal = await service({ ...create(true), ...named }, signal);
+    expect(refusal).toMatchObject({ kind: 'refused', code: 'cloud-brain-required', folder });
+    if (refusal.kind !== 'refused') throw new Error('unreachable');
+    expect(refusal.message).toContain('a different name or alias');
+    r.bindings = [];
+    const gone = await cloudAnswering(BRAIN_GONE, 404).brain(BRAIN_ID);
+    r.brainAnswers = [gone];
+    expect(await service({ ...create(false), ...named }, signal)).toMatchObject({
+      code: 'cloud-brain-required',
+    });
+
+    r.brainAnswers = [gone];
+    expect(await service({ ...create(false), ...other }, signal)).toMatchObject({
+      code: 'upload-consent-required',
+      uploadTo:
+        'a new Cloud brain in the workspace Acme, which everyone in that workspace can open',
+    });
+    r.brainAnswers = [gone];
+    expect(await service({ ...create(true), ...named }, signal)).toMatchObject({
+      code: 'cloud-brain-required',
+    });
+    expect(r.created).toHaveLength(1);
+    expect(r.uploads).toEqual([]);
+
+    r.brainAnswers = [gone];
+    expect(reportOf(await service({ ...create(true), ...other }, signal))).toMatchObject({
+      result: 'synced',
+    });
+    expect(r.created.map((sent) => sent.alias)).toEqual(['notes', 'notes-2']);
+    expect(r.created[1]?.idempotencyKey).not.toBe(r.created[0]?.idempotencyKey);
+  },
+);
+
+test('an approval that names no workspace does not reach another one after the brain it was for is gone', async () => {
+  const { r, service } = rig();
+  r.creationAnswers = [answered({ status: 'pending' })];
+  await service(create(true, 0), signal);
+  await service(create(false), signal);
+  r.workspaces = [ACME, BETA];
+  r.brainAnswers = [await cloudAnswering(BRAIN_GONE, 404).brain(BRAIN_ID)];
+
+  expect(await service(create(true), signal)).toMatchObject({
+    kind: 'refused',
+    code: 'cloud-brain-required',
+  });
+  expect(r.created).toHaveLength(1);
+});
+
+test('a late approval for a brain that is gone uploads nothing while the folder is empty or after an empty brain replaced it', async () => {
+  const { r, service } = rig();
+  const named = { workspaceId: 'ws1' };
+  r.creationAnswers = [answered({ status: 'pending' })];
+  await service({ ...create(true, 0), ...named }, signal);
+  await service({ ...create(false), ...named }, signal);
+  const gone = await cloudAnswering(BRAIN_GONE, 404).brain(BRAIN_ID);
+  r.preflight = { ok: true, folder, populated: false };
+  r.brainAnswers = [gone];
+  expect(await service({ ...create(true), ...named }, signal)).toMatchObject({
+    code: 'cloud-brain-required',
+  });
+  expect(r.created).toHaveLength(1);
+
+  const replacement = 'b1c2d3e4-4b1f-4c3a-9e8d-7f6a5b4c3d2e';
+  r.brain = { ...BRAIN, id: replacement };
+  r.createAnswers = [answered({ brainId: replacement })];
+  r.creationAnswers = [answered({ status: 'pending' })];
+  r.brainAnswers = [gone];
+  expect(reportOf(await service({ ...create(false, 0), ...named }, signal))).toMatchObject({
+    result: 'created-not-synced',
+    brain: { id: replacement },
+  });
+  r.preflight = { ok: true, folder, populated: true };
+
+  const late = await service({ ...create(true), ...named }, signal);
+  expect(late).toMatchObject({ kind: 'refused', code: 'invalid-arguments', folder });
+  if (late.kind !== 'refused') throw new Error('unreachable');
+  expect(late.message).toContain(`bind_folder --brain ${replacement} --op.folder`);
+  expect(late.message).not.toContain('a different name or alias');
+  expect(late.message).not.toContain('--op.uploadConsent');
+  expect(r.uploads).toEqual([]);
+});
+
+test('a late approval for a brain that is gone says to look for the empty brain Cloud may have made since, before making another', async () => {
+  const { r, service, pending } = rig();
+  const named = { workspaceId: 'ws1' };
+  r.creationAnswers = [answered({ status: 'pending' })];
+  await service({ ...create(true, 0), ...named }, signal);
+  await service({ ...create(false), ...named }, signal);
+  r.preflight = { ok: true, folder, populated: false };
+  r.brainAnswers = [await cloudAnswering(BRAIN_GONE, 404).brain(BRAIN_ID)];
+  r.createAnswers = [refusedCall('cloud-unavailable', true, 'unknown')];
+  expect(await service({ ...create(false), ...named }, signal)).toMatchObject({
+    code: 'cloud-unavailable',
+  });
+  const unconfirmed = pending.get(folder);
+  expect(unconfirmed).toMatchObject({ brainId: null });
+  r.preflight = { ok: true, folder, populated: true };
+
+  const late = await service({ ...create(true), ...named }, signal);
+
+  expect(late).toMatchObject({ kind: 'refused', code: 'cloud-brain-required' });
+  if (late.kind !== 'refused') throw new Error('unreachable');
+  expect(late.message).toContain("List the user's brains first");
+  const question = await service({ ...create(false), ...named }, signal);
+  expect(question).toMatchObject({
+    kind: 'refused',
+    code: 'cloud-brain-required',
+    message: expect.stringContaining("List the user's brains first"),
+  });
+  expect(pending.get(folder)).toEqual(unconfirmed);
+  expect(r.uploads).toEqual([]);
+});
+
+test('a link completed and stopped during credential setup retires the approval before binding', async () => {
+  const { r, service, pending } = rig();
+  r.creationAnswers = [answered({ status: 'pending' })];
+  await service(create(true, 0), signal);
+  await service(create(false), signal);
+  r.duringCredential = () => pending.linked(folder, BRAIN_URL);
+
+  const late = await service(create(true), signal);
+
+  expect(late).toMatchObject({ kind: 'refused', code: 'cloud-brain-required' });
+  expect(r.binds).toEqual([]);
+  expect(r.uploads).toEqual([]);
+});
+
+test('a refused empty-folder retry cannot move a pending upload question to a different workspace', async () => {
+  const { r, service, restart } = rig();
+  r.workspaces = [ACME, BETA];
+  expect(await service({ ...create(false), workspaceId: BETA.id }, signal)).toMatchObject({
+    code: 'upload-consent-required',
+    uploadTo: expect.stringContaining('Beta'),
+  });
+
+  r.preflight = { ok: true, folder, populated: false };
+  r.creationAnswers = [answered({ status: 'pending' })];
+  const inAcme = { ...create(false, 0), workspaceId: ACME.id };
+  expect(reportOf(await service(inAcme, signal))).toMatchObject({ result: 'created-not-synced' });
+  r.createAnswers = [refusedCall('workspace-required', false)];
+  expect(await service(inAcme, signal)).toMatchObject({ code: 'workspace-required' });
+
+  r.preflight = { ok: true, folder, populated: true };
+  const reopened = restart();
+  expect(await reopened(create(true), signal)).toMatchObject({ code: 'workspace-required' });
+  expect(r.created).toHaveLength(2);
+  expect(r.uploads).toEqual([]);
+});
+
+test('after an alias conflict elsewhere, a delayed approval with a fresh alias cannot create in the only available workspace', async () => {
+  const { r, service } = rig();
+  r.workspaces = [ACME, BETA];
+  expect(await service({ ...create(false), workspaceId: BETA.id }, signal)).toMatchObject({
+    code: 'upload-consent-required',
+    uploadTo: expect.stringContaining('Beta'),
+  });
+  r.createAnswers = [refusedCall('alias-taken', false)];
+  expect(await service({ ...create(true), workspaceId: ACME.id }, signal)).toMatchObject({
+    code: 'alias-taken',
+  });
+
+  r.workspaces = [ACME];
+  const late = await service({ ...create(true), alias: 'letters' }, signal);
+
+  expect(late).toMatchObject({ code: 'workspace-required' });
+  expect(r.created).toHaveLength(1);
+  expect(r.uploads).toEqual([]);
+});
+
+test('a Settings link cannot redirect an outstanding approval for a new brain to another workspace', async () => {
+  const { r, service, pending, restart } = rig();
+  expect(await service(create(false), signal)).toMatchObject({ code: 'upload-consent-required' });
+  pending.linked(folder, BRAIN_URL);
+  r.workspaces = [BETA];
+
+  const reopened = restart();
+  expect(await reopened(create(true), signal)).toMatchObject({ code: 'workspace-required' });
+  expect(r.created).toEqual([]);
+  expect(r.uploads).toEqual([]);
+  expect(await reopened(create(false), signal)).toMatchObject({
+    code: 'upload-consent-required',
+    uploadTo: expect.stringContaining('Beta'),
+  });
+  expect(reportOf(await reopened(create(true), signal))).toMatchObject({ result: 'synced' });
+});
+
+test('a retired creation cannot advertise an approved retry while Cloud is still preparing the brain', async () => {
+  const { r, service, pending } = rig();
+  r.creationAnswers = [answered({ status: 'pending' }), answered({ status: 'pending' })];
+  await service(create(true, 0), signal);
+  await service(create(false), signal);
+  r.duringCreate = () => pending.linked(folder, BRAIN_URL);
+
+  expect(await service(create(true, 0), signal)).toMatchObject({
+    kind: 'refused',
+    code: 'cloud-brain-required',
+  });
+  expect(r.uploads).toEqual([]);
+});
+
+test('a closed upload question does not choose the workspace for a different empty brain', async () => {
+  const { r, service } = rig();
+  r.creationAnswers = [answered({ status: 'pending' })];
+  await service(create(true, 0), signal);
+  await service(create(false), signal);
+  expect(reportOf(await service(create(true), signal))).toMatchObject({ result: 'synced' });
+
+  r.preflight = { ok: true, folder, populated: false };
+  r.workspaces = [BETA];
+  r.brainHoldsFiles = true;
+  expect(reportOf(await service({ ...create(false), name: 'Letters' }, signal))).toMatchObject({
+    result: 'synced',
+  });
+  expect(r.created.at(-1)?.workspaceId).toBe(BETA.id);
+});
+
+test('a late failure names the replacement that took over during creation, with no approval', async () => {
+  const { r, service, pending } = rig();
+  r.creationAnswers = [answered({ status: 'pending' }), answered({ status: 'failed' })];
+  await service(create(true, 0), signal);
+  await service(create(false), signal);
+  const original = pending.get(folder);
+  if (!original) throw new Error('missing original');
+  const next = {
+    ...original,
+    idempotencyKey: 'replacement',
+    brainId: 'new-brain',
+    alias: 'letters',
+  };
+  r.duringCreate = () => pending.put(next);
+  const reply = await service(create(true), signal);
+  expect(reply).toMatchObject({
+    kind: 'refused',
+    code: 'invalid-arguments',
+    message: expect.stringContaining('bind_folder --brain new-brain'),
+  });
+  expect(pending.get(folder)).toEqual(next);
+  expect(r.uploads).toEqual([]);
+});
+
+test('an account that can read an unfinished brain but cannot replay its creation gets a link without approval', async () => {
+  const { r, service, pending } = rig();
+  r.creationAnswers = [answered({ status: 'pending' })];
+  await service(create(true, 0), signal);
+  await service(create(false), signal);
+  r.createAnswers = [refusedCall('brain-create-failed', false)];
+  const refusal = await service(create(true), signal);
+  expect(refusal).toMatchObject({
+    kind: 'refused',
+    code: 'invalid-arguments',
+    retryable: false,
+    message: expect.stringContaining(`bind_folder --brain ${BRAIN_ID}`),
+  });
+  if (refusal.kind !== 'refused') throw new Error('unexpected approval');
+  expect(refusal.message).not.toContain('uploadConsent');
+  expect(pending.get(folder)?.brainId).toBe(BRAIN_ID);
+  expect(r.uploads).toEqual([]);
+});
+
+test('a fresh question for an older unfinished brain protects its audience through the final Cloud read', async () => {
+  const { r, service, pending, restart } = rig();
+  r.creationAnswers = [answered({ status: 'pending' })];
+  await service(create(true, 0), signal);
+  const record = pending.get(folder);
+  if (!record) throw new Error('missing original');
+  pending.put({ ...record, workspaceKind: undefined });
+  expect(await service(create(false), signal)).toMatchObject({ code: 'upload-consent-required' });
+  r.brainAnswers = [answered(BRAIN), answered({ ...BRAIN, audience: 'restricted' })];
+  expect(await restart()(create(true), signal)).toMatchObject({ code: 'invalid-arguments' });
+  expect(r.uploads).toEqual([]);
+});
+
+test('once a brain the user was asked about syncs the folder, a second approval of that question makes no other brain after syncing stops', async () => {
+  const { r, service } = rig();
+  const named = { workspaceId: 'ws1' };
+  r.creationAnswers = [answered({ status: 'pending' })];
+  await service({ ...create(true, 0), ...named }, signal);
+  await service({ ...create(false), ...named }, signal);
+  await service({ ...create(false), ...named }, signal);
+  expect(reportOf(await service({ ...create(true), ...named }, signal))).toMatchObject({
+    result: 'synced',
+  });
+  expect(r.uploads).toEqual([folder]);
+
+  expect(await service({ ...create(true), ...named }, signal)).toMatchObject({
+    kind: 'refused',
+    code: 'cloud-brain-required',
+  });
+  expect(new Set(r.created.map((sent) => sent.idempotencyKey)).size).toBe(1);
+  expect(r.uploads).toEqual([folder]);
+
+  expect(await service({ ...create(false), ...named, alias: 'notes-2' }, signal)).toMatchObject({
+    code: 'upload-consent-required',
+  });
+});
+
+test('a refusal about a brain an earlier account was asked about does not name that brain or its workspace', async () => {
+  const { r, service, pending } = rig();
+  const named = { workspaceId: 'ws1', name: 'Trip journal', alias: 'trip-journal' };
+  r.creationAnswers = [answered({ status: 'pending' }), answered({ status: 'failed' })];
+  await service({ ...create(true, 0), ...named }, signal);
+  await service({ ...create(false), ...named }, signal);
+  await service({ ...create(true), ...named }, signal);
+  expect(pending.get(folder)).toBeNull();
+  r.workspaces = [BETA];
+
+  const refusal = await service(create(false), signal);
+
+  expect(refusal).toMatchObject({ kind: 'refused', code: 'cloud-brain-required' });
+  if (refusal.kind !== 'refused') throw new Error('unreachable');
+  expect(refusal.message).toContain('a different name or alias');
+  expect(refusal.message).not.toMatch(/acme|trip.journal/i);
+});
+
+test.each<{ readonly when: string; readonly arrange: (r: Rig) => Promise<void> | void }>([
+  {
+    when: 'as Cloud is asked to finish it',
+    arrange: async (r) => {
+      const refusal = await cloudAnswering(BRAIN_GONE, 404).brain(BRAIN_ID);
+      if (refusal.kind !== 'refused') throw new Error('unreachable');
+      r.createAnswers = [refusal];
+    },
+  },
+  {
+    when: 'as Cloud is asked to finish it, which Cloud answers as a conflict',
+    arrange: async (r) => {
+      r.createAnswers = [refusedCall('brain-create-failed', false)];
+      r.brainAnswers = [answered(BRAIN), await cloudAnswering(BRAIN_GONE, 404).brain(BRAIN_ID)];
+    },
+  },
+  {
+    when: 'while Cloud prepares it',
+    arrange: async (r) => {
+      const refusal = await cloudAnswering(BRAIN_GONE, 404).brain(BRAIN_ID);
+      if (refusal.kind !== 'refused') throw new Error('unreachable');
+      r.creationAnswers = [refusal];
+    },
+  },
+])(
+  'an approved brain that goes away $when is refused with how to make another, not with a plain retry',
+  async ({ arrange }) => {
+    const { r, service } = rig();
+    r.creationAnswers = [answered({ status: 'pending' })];
+    await service(create(true, 0), signal);
+    await service(create(false), signal);
+    await arrange(r);
+
+    const refusal = await service(create(true), signal);
+
+    expect(refusal).toMatchObject({ code: 'cloud-brain-required', retryable: false });
+    if (refusal.kind !== 'refused') throw new Error('unreachable');
+    expect(refusal.message).toContain('a different name or alias');
+    expect(r.uploads).toEqual([]);
+  },
+);
+
+test.each<{ readonly when: string; readonly change: string; readonly arrange: (r: Rig) => void }>([
+  {
+    when: 'before Cloud takes the approved upload',
+    change: 'moves',
+    arrange: (r) => {
+      r.createAnswers = [refusedCall('brain-create-failed', false)];
+      r.brainAnswers = [answered(BRAIN), answered({ ...BRAIN, workspaceId: 'ws2' })];
+    },
+  },
+  {
+    when: 'after Cloud takes the approved upload',
+    change: 'moves',
+    arrange: (r) => {
+      r.brainAnswers = [answered(BRAIN), answered({ ...BRAIN, workspaceId: 'ws2' })];
+    },
+  },
+  {
+    when: 'after Cloud takes the approved upload',
+    change: 'changes who can open it',
+    arrange: (r) => {
+      r.brainAnswers = [answered(BRAIN), answered({ ...BRAIN, audience: 'restricted' })];
+    },
+  },
+])(
+  'a brain that $change $when gets no files, and the refusal says how to sync the folder with it',
+  async ({ arrange }) => {
+    const { r, service } = rig();
+    const named = { workspaceId: 'ws1' };
+    r.creationAnswers = [answered({ status: 'pending' })];
+    await service({ ...create(true, 0), ...named }, signal);
+    await service({ ...create(false), ...named }, signal);
+    arrange(r);
+
+    const refusal = await service({ ...create(true), ...named }, signal);
+
+    expect(refusal).toMatchObject({ kind: 'refused', code: 'invalid-arguments', folder });
+    if (refusal.kind !== 'refused') throw new Error('unreachable');
+    expect(refusal.message).toContain(`bind_folder --brain ${BRAIN_ID} --op.folder`);
+    expect(refusal.message).not.toContain('uploadConsent');
+    expect(r.uploads).toEqual([]);
+  },
+);
+
+test('a retry of an upload the user approved for a brain already made does not make another once Cloud could not make that brain', async () => {
+  const { r, service } = rig();
+  const named = { workspaceId: 'ws1' };
+  r.creationAnswers = [
+    answered({ status: 'pending' }),
+    answered({ status: 'pending' }),
+    answered({ status: 'failed' }),
+  ];
+  await service({ ...create(true, 0), ...named }, signal);
+  await service({ ...create(false), ...named }, signal);
+  expect(reportOf(await service({ ...create(true, 0), ...named }, signal))).toMatchObject({
+    result: 'created-not-synced',
+  });
+  expect(await service({ ...create(true, 0), ...named }, signal)).toMatchObject({
+    code: 'cloud-brain-required',
+    retryable: false,
+  });
+
+  expect(await service({ ...create(true), ...named }, signal)).toMatchObject({
+    code: 'cloud-brain-required',
+  });
+  expect(new Set(r.created.map((sent) => sent.idempotencyKey)).size).toBe(1);
+  expect(r.uploads).toEqual([]);
+});
+
+test('an upload question still reaches the user when an approved upload elsewhere fails while the question is prepared', async () => {
+  const { r, service } = rig();
+  r.workspaces = [ACME, BETA];
+  const entered = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  r.duringWorkspaceRead = () => {
+    entered.resolve();
+    return release.promise;
+  };
+  const aboutBeta = service({ ...create(false), workspaceId: 'ws2' }, signal);
+  await entered.promise;
+  r.duringWorkspaceRead = null;
+  r.createAnswers = [refusedCall('alias-taken', false)];
+  expect(await service({ ...create(true), workspaceId: 'ws1' }, signal)).toMatchObject({
+    code: 'alias-taken',
+  });
+  release.resolve();
+
+  expect(await aboutBeta).toMatchObject({
+    code: 'upload-consent-required',
+    uploadTo: 'a new Cloud brain in the workspace Beta, which everyone in that workspace can open',
+  });
+  r.workspaces = [BETA];
+  expect(reportOf(await service(create(true), signal))).toMatchObject({ result: 'synced' });
+  expect(r.created.map((sent) => sent.workspaceId)).toEqual(['ws1', 'ws2']);
+});
+
+test('an upload question canceled while the folder is being counted does not decide where a later approval that names no workspace goes', async () => {
+  const { r, service } = rig();
+  r.workspaces = [ACME, BETA];
+  expect(await service({ ...create(false), workspaceId: 'ws2' }, signal)).toMatchObject({
+    code: 'upload-consent-required',
+  });
+  const caller = new AbortController();
+  r.duringWorkspaceRead = async () => {
+    setImmediate(() => caller.abort());
+  };
+  expect(await service({ ...create(false), workspaceId: 'ws1' }, caller.signal)).toMatchObject({
+    kind: 'refused',
+    code: 'cloud-unavailable',
+  });
+  r.duringWorkspaceRead = null;
+  r.workspaces = [ACME];
+
+  expect(await service(create(true), signal)).toMatchObject({
+    kind: 'refused',
+    code: 'workspace-required',
+  });
+  expect(r.created).toEqual([]);
+});
+
+test.each<{
+  readonly from: string;
+  readonly workspace?: CloudWorkspace;
+  readonly name?: string;
+  readonly arrange: (r: Rig) => Promise<void> | void;
+  readonly made: number;
+}>([
+  { from: 'a folder no brain was made from', arrange: () => {}, made: 0 },
+  {
+    from: 'a folder whose brain goes by another name',
+    name: 'Elsewhere',
+    arrange: (r) => {
+      r.creationAnswers = [answered({ status: 'pending' })];
+    },
+    made: 1,
+  },
+  {
+    from: 'a folder whose creation Cloud never confirmed',
+    arrange: (r) => {
+      r.createAnswers = [refusedCall('cloud-unavailable', true, 'unknown')];
+    },
+    made: 1,
+  },
+  {
+    from: 'a folder whose brain Cloud failed to make',
+    arrange: async (r) => {
+      r.creationAnswers = [answered({ status: 'pending' })];
+      r.brainAnswers = [await cloudAnswering(FAILED_BRAIN_READ).brain(BRAIN_ID)];
+    },
+    made: 1,
+  },
+  {
+    from: 'a folder whose maker lost the right to create brains',
+    workspace: { ...ACME, canCreateBrains: false },
+    arrange: (r) => {
+      r.creationAnswers = [answered({ status: 'pending' })];
+    },
+    made: 1,
+  },
+])(
+  'a workspace that takes no new brain is refused for $from, and no other full workspace is offered',
+  async ({ workspace = ACME_AT_LIMIT, name = 'Notes', arrange, made }) => {
+    const { r, service } = rig();
+    await arrange(r);
+    if (made > 0) await service({ ...create(true, 0), workspaceId: 'ws1' }, signal);
+    r.workspaces = [workspace, BETA, { ...GAMMA, canCreateBrains: false, atBrainLimit: true }];
+
+    expect(await service({ ...create(false), workspaceId: 'ws1', name }, signal)).toMatchObject({
+      kind: 'refused',
+      code: 'workspace-required',
+      workspaces: [{ id: 'ws2', name: 'Beta' }],
+    });
+    expect(r.created).toHaveLength(made);
+    expect(r.uploads).toEqual([]);
+  },
+);
 
 const askedAboutBetaWhileUnnamedCallCreates = async (
   r: Rig,

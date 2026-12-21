@@ -93,6 +93,8 @@ export const CREATE_FROM_FOLDER_REFUSALS = [
   'folder-gone',
   'folder-in-use',
   'folder-not-supported',
+  'brain-already-made',
+  'brain-gone',
   'git-branches',
   'sign-in',
   'no-permission',
@@ -107,19 +109,25 @@ export const CreateFromFolderRequestSchema = z.strictObject({
   name: NameSchema,
   workspaceId: z.string().min(1),
   uploadConsent: z.boolean(),
+  approvalId: z.string().min(1).optional(),
 });
 export type CreateFromFolderRequest = z.output<typeof CreateFromFolderRequestSchema>;
 
 export const CreateFromFolderAnswerSchema = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('consent-needed'),
+    approvalId: z.string().min(1).optional(),
     files: z.number().int().min(0),
     bytes: z.number().int().min(0),
     countComplete: z.boolean(),
   }),
   z.object({ kind: z.literal('created'), brain: CloudBrainIdentitySchema }),
   z.object({ kind: z.literal('refused'), reason: z.enum(CREATE_FROM_FOLDER_REFUSALS) }),
-  z.object({ kind: z.literal('made-not-syncing'), reason: z.enum(CREATE_FROM_FOLDER_REFUSALS) }),
+  z.object({
+    kind: z.literal('made-not-syncing'),
+    reason: z.enum(CREATE_FROM_FOLDER_REFUSALS),
+    needsApproval: z.boolean().optional(),
+  }),
   failed,
   stoppedWaiting,
 ]);

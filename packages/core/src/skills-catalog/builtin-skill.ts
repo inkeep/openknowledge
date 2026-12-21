@@ -29,7 +29,7 @@ Use the live openknowledge-oss MCP tools. If the connection is missing or unreac
 
 Call brains for each new task, after an account change and after an unknown target. Relay notices about incomplete results. Pass the returned qualifiedName on each call. Ask which brain to use if several match. Never substitute a similar brain for an unavailable one.
 
-Use the tools even inside a synced folder. Its files can lag behind and local edits lose attribution. Before uploading an existing folder, give the user the folder, file count, size and who can open it from the consent response. Supply uploadConsent only after they agree. For binding, only one side may already contain files.
+Use the tools even inside a synced folder. Its files can lag behind and local edits lose attribution. Before uploading an existing folder, give the user the folder, file count, size and who can open it from the consent response. Supply uploadConsent only after they agree. For create_from_folder, send back the approvalId from the question when present. If error.data.approvalExpired is true, omit both fields and ask again. For binding, only one side may already contain files.
 
 ## Follow the selected brain’s rules
 

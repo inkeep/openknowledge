@@ -1167,7 +1167,6 @@ export async function runBackgroundHost(
       ? undefined
       : hostFolderSync({
           home: paths.home,
-          dataDir: paths.dataDir,
           kind: options.kind,
           cliCommand: product.cliCommandName,
           productName: product.productName,

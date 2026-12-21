@@ -41,7 +41,7 @@ import type {
   CloudFolderUnbindResult,
   OkDesktopBridge,
 } from '@/lib/desktop-bridge-types';
-import { trashNounLabel } from '@/lib/platform-labels';
+import { thisComputerLabel, trashNounLabel } from '@/lib/platform-labels';
 import { renderLocalizedMessage } from '@/lib/render-localized-message';
 import { toast } from '@/lib/toast';
 import { DeletionDialog } from '@/settings/kit/deletion-dialog';
@@ -236,7 +236,7 @@ function sentences(first: string, second: string | null): string {
   return second === null ? first : `${first} ${second}`;
 }
 
-type MovedFolderRelease = 'none' | 'freed' | 'pending' | 'journal-unreadable';
+type MovedFolderRelease = 'none' | 'freed' | 'pending' | 'journal-unreadable' | 'unknown';
 
 type SyncAfterFailure = 'back-on' | 'not-started' | 'still-off';
 
@@ -363,7 +363,7 @@ function BrainDeletionDialog({
       return answer.reason === 'journal-unreadable' ? answer.reason : 'pending';
     } catch (error) {
       console.warn('[BrainDeletionDialog] convertRelease failed:', error);
-      return 'none';
+      return 'unknown';
     }
   };
 
@@ -395,7 +395,9 @@ function BrainDeletionDialog({
   ): string | null => {
     switch (folder) {
       case null:
-        return release === 'none' ? null : t`Your folder was kept on this computer.`;
+        return release === 'freed' || release === 'pending'
+          ? t`Your folder was kept on this computer.`
+          : null;
       case 'kept-copy':
         return t`Folder sync is now off, and your folder is still on this computer.`;
       case 'trashed':
@@ -432,7 +434,7 @@ function BrainDeletionDialog({
         );
       case 'kept-copy':
       case null:
-        return folder !== null || release !== 'none'
+        return folder !== null || release === 'freed' || release === 'pending'
           ? renderLocalizedMessage(
               msg({ message: '{name} deleted. Your folder was kept on this computer.' }),
               { name: renderEntityName(name) },
@@ -480,12 +482,16 @@ function BrainDeletionDialog({
       if (outcome.kind === 'folder-refused' || outcome.kind === 'failed') return;
       const { folder, release } = outcome;
       const partial = folder === 'not-moved' || folder === 'unknown';
+      const computer = thisComputerLabel(desktop?.bridge.platform, t);
       const guidance =
         release === 'journal-unreadable'
           ? t(PROBLEM_COPY['journal-unreadable'])
           : release === 'pending' && folder !== 'trashed'
-            ? t`Check that the original folder is accessible at its original location. To open it as a local brain, restart OpenKnowledge and then use File > Open folder…`
-            : null;
+            ? t`Check that the original folder is accessible at its original location. To open it as a local brain, restart OpenKnowledge, then choose File → Open folder. If you can choose a workspace, select ${computer}.`
+            : (folder === 'kept-copy' && release !== 'unknown') ||
+                (folder === null && release === 'freed')
+              ? t`To open it as a local brain, choose File → Open folder. If you can choose a workspace, select ${computer}.`
+              : null;
       const message =
         outcome.kind === 'gone'
           ? sentences(t`This brain is no longer available.`, goneFolder(folder, release))

@@ -94,10 +94,14 @@ These `brains` operations need the local background process. For terminal comman
 
 For `upload-consent-required`, tell the user the file count, size, destination and who can open the files. Check `uploadTo`. Set `uploadConsent: true` only after they agree to that destination. For `workspace-required`, ask which workspace to use and pass its `workspaceId`.
 
+For `create_from_folder`, include the latest `error.data.approvalId` as `op.approvalId` alongside `uploadConsent: true` when the question includes it. If `error.data.approvalExpired` is true, omit both fields and ask the user again. Never drop just the ID to retry.
+
 A call waits 50 seconds by default. Set `waitSeconds` between 0 and 240. Check `result` before starting another operation.
 
 - `synced` means the pass finished. `syncing` means the wait ended first.
 - `blocked` includes a `blocked.code` and instructions to resume.
+- If the approved brain is gone or sync stopped, `cloud-brain-required` can block a late approval. Check for an existing brain before retrying. To make a different brain, choose a different name or alias, omit `uploadConsent` and `approvalId`, and ask again before uploading. An empty folder skips upload confirmation but can still be refused.
+- If `invalid-arguments` says setup is still in progress, retry `create_from_folder` without the name, alias or workspace overrides. If the response recommends `bind_folder`, wait until the brain is ready. Check its workspace and who can open it. If both sides have files, choose an empty folder. Ask again before uploading.
 - `created-not-synced` means the brain exists. Follow `retry` for that brain after addressing `failure`. Don't create a second one.
 
 ### Delete a brain

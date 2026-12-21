@@ -431,7 +431,9 @@ describe('Deleting a folder-synced brain from the desktop app', () => {
   const TRASH_UNCONFIRMED =
     "OpenKnowledge couldn't confirm whether your folder moved to the Trash. Check its location and the Trash.";
   const RESTART =
-    'Check that the original folder is accessible at its original location. To open it as a local brain, restart OpenKnowledge and then use File > Open folder…';
+    'Check that the original folder is accessible at its original location. To open it as a local brain, restart OpenKnowledge, then choose File → Open folder. If you can choose a workspace, select This Mac.';
+  const REOPEN =
+    'To open it as a local brain, choose File → Open folder. If you can choose a workspace, select This Mac.';
 
   afterEach(() => {
     vi.unstubAllGlobals();
@@ -440,6 +442,7 @@ describe('Deleting a folder-synced brain from the desktop app', () => {
   });
 
   function mountOnDesktop({
+    platform = 'darwin',
     deleted = () => undefined,
     folder = folderState(),
     readFolder = async () => folder,
@@ -447,6 +450,7 @@ describe('Deleting a folder-synced brain from the desktop app', () => {
     turnedBackOn,
     trashed = { ok: true },
   }: {
+    readonly platform?: string;
     readonly deleted?: () => void;
     readonly folder?: CloudFolderState | null;
     readonly readFolder?: () => Promise<CloudFolderState | null>;
@@ -484,7 +488,7 @@ describe('Deleting a folder-synced brain from the desktop app', () => {
       return released;
     });
     vi.stubGlobal('okDesktop', {
-      platform: 'darwin',
+      platform,
       windowKind: 'main',
       config: { cloudServer: location.origin },
       cloud: {
@@ -568,7 +572,22 @@ describe('Deleting a folder-synced brain from the desktop app', () => {
     expect(deletions(h.fake)).toEqual([{ brainId: BRAIN_ID, expectedWorkspaceId: WORKSPACE_ID }]);
     expect(
       await screen.findByRole('heading', {
-        name: 'Docs deleted. Your folder was kept on this computer.',
+        name: `Docs deleted. Your folder was kept on this computer. ${REOPEN}`,
+      }),
+    ).toBeTruthy();
+  });
+
+  test('a kept copy freed right away says to choose this computer in Open folder', async () => {
+    const deleted = vi.fn();
+    const { h } = mountOnDesktop({ deleted, platform: 'win32' });
+    const dialog = await openDialog(h);
+
+    await submitName(h, dialog);
+
+    await vi.waitFor(() => expect(deleted).toHaveBeenCalledOnce());
+    expect(
+      await screen.findByRole('heading', {
+        name: 'Docs deleted. Your folder was kept on this computer. To open it as a local brain, choose File → Open folder. If you can choose a workspace, select This PC.',
       }),
     ).toBeTruthy();
   });
@@ -750,7 +769,8 @@ describe('Deleting a folder-synced brain from the desktop app', () => {
   ] as const)(
     'when turning folder sync back on after a failed delete is %s, the dialog says it is off and a retry turns it off again before deleting',
     async ([, answer]) => {
-      const deleted = vi.fn();
+      const finished = Promise.withResolvers<void>();
+      const deleted = vi.fn(() => finished.resolve());
       const { h, bridge, steps } = mountOnDesktop({
         deleted,
         turnedBackOn: { ok: false, reason: 'error', message: 'The folder could not be checked.' },
@@ -772,7 +792,8 @@ describe('Deleting a folder-synced brain from the desktop app', () => {
 
       await h.user.click(within(dialog).getByRole('button', { name: 'Delete brain' }));
 
-      await vi.waitFor(() => expect(deleted).toHaveBeenCalledOnce());
+      await finished.promise;
+      expect(deleted).toHaveBeenCalledOnce();
       expect(steps).toEqual([
         'sync off after 0',
         'sync on after 1',
@@ -885,18 +906,23 @@ describe('Deleting a folder-synced brain from the desktop app', () => {
     await vi.waitFor(() => expect(deleted).toHaveBeenCalledOnce());
     expect(
       await screen.findByRole('heading', {
-        name: 'Docs deleted. Your folder was kept on this computer. Check that the original folder is accessible at its original location. To open it as a local brain, restart OpenKnowledge and then use File > Open folder…',
+        name: `Docs deleted. Your folder was kept on this computer. ${RESTART}`,
       }),
     ).toBeTruthy();
   });
 
-  test('when freeing the moved folder fails before it is recorded, the toast promises nothing about a restart', async () => {
+  test('when freeing the moved folder fails with no answer, the kept-copy toast promises nothing about reopening it', async ({
+    signal,
+  }) => {
     const deleted = vi.fn();
     const { h, bridge } = mountOnDesktop({ deleted });
-    bridge.convertRelease.mockRejectedValueOnce(new Error('This window does not show that brain.'));
+    const released = Promise.withResolvers<CloudConvertReleaseResult>();
+    bridge.convertRelease.mockImplementationOnce(() => released.promise);
     const dialog = await openDialog(h);
 
     await submitName(h, dialog);
+    await vi.waitFor(() => expect(bridge.convertRelease).toHaveBeenCalledOnce());
+    if (!signal.aborted) released.reject(new Error('This window does not show that brain.'));
 
     await vi.waitFor(() => expect(deleted).toHaveBeenCalledOnce());
     expect(
@@ -905,7 +931,32 @@ describe('Deleting a folder-synced brain from the desktop app', () => {
       }),
     ).toBeTruthy();
     expect(screen.queryByText(/restart OpenKnowledge/)).toBeNull();
+    expect(screen.queryByText(/File → Open folder/)).toBeNull();
   });
+
+  test.for([
+    ['deleted', null, 'Docs deleted'],
+    ['already gone', 404, 'This brain is no longer available.'],
+  ] as const)(
+    'when freeing a moved folder fails with no answer for a brain %s with no synced folder, the toast does not say a folder was kept',
+    async ([, deleteStatus, message], { signal }) => {
+      const deleted = vi.fn();
+      const { h, bridge } = mountOnDesktop({ deleted, folder: null });
+      const released = Promise.withResolvers<CloudConvertReleaseResult>();
+      bridge.convertRelease.mockImplementationOnce(() => released.promise);
+      const dialog = await openDialog(h);
+      if (deleteStatus !== null) h.fake.failNext('brains.delete', { status: deleteStatus });
+
+      await submitName(h, dialog);
+      await vi.waitFor(() => expect(bridge.convertRelease).toHaveBeenCalledOnce());
+      if (!signal.aborted) released.reject(new Error('This window does not show that brain.'));
+
+      await vi.waitFor(() => expect(deleted).toHaveBeenCalledOnce());
+      expect(await screen.findByRole('heading', { name: message })).toBeTruthy();
+      expect(screen.queryByText(/kept on this computer/)).toBeNull();
+      expect(screen.queryByText(/File → Open folder/)).toBeNull();
+    },
+  );
 
   test('when folder sync cannot be checked, Delete stays unavailable and names the reason in the dialog, not in a toast', async () => {
     const { h, bridge } = mountOnDesktop({
@@ -975,7 +1026,7 @@ describe('Deleting a folder-synced brain from the desktop app', () => {
     [
       'was freed',
       { ok: true, folder: FOLDER },
-      'This brain is no longer available. Your folder was kept on this computer.',
+      `This brain is no longer available. Your folder was kept on this computer. ${REOPEN}`,
     ],
     [
       'waits for a restart',
@@ -1029,7 +1080,7 @@ describe('Deleting a folder-synced brain from the desktop app', () => {
     expect(bridge.convertRelease.mock.calls).toEqual([[{ projectUrl: BRAIN_URL }]]);
     expect(
       await screen.findByRole('heading', {
-        name: 'Docs deleted. Your folder was kept on this computer.',
+        name: `Docs deleted. Your folder was kept on this computer. ${REOPEN}`,
       }),
     ).toBeTruthy();
   });

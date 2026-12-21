@@ -13,6 +13,8 @@ import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { terminalSignInAdvice } from '../../brain/sign-in-advice.ts';
 import { createBrainFromFolderHandler, hostFolderSync } from './host-folder-sync.ts';
 
+import { pendingFolderBrains } from './pending-folder-brains.ts';
+
 const GLOBAL_NPM_ENTRY = '/usr/local/lib/node_modules/@inkeep/openknowledge/dist/cli.mjs';
 
 let home: string;
@@ -37,17 +39,17 @@ const managerNotReached = new Proxy(
 test('a Beta npm host refuses folder sync with the npm CLI login and the edition to select', async () => {
   const service = hostFolderSync({
     home,
-    dataDir: join(home, 'data'),
     kind: 'cli',
     cliCommand: 'openknowledge-beta',
     productName: 'OpenKnowledge Beta',
     signInAdvice: terminalSignInAdvice('beta', 'cli', GLOBAL_NPM_ENTRY),
     sync: {
+      pending: () => pendingFolderBrains(join(home, 'data')),
       manager: managerNotReached,
       bindings: () => [],
       syncing: (work) => work(),
     },
-    credentials: { ensure: async () => {} },
+    credentials: { ensure: async () => {}, currentPrincipal: () => null },
     frontDoor: { apiToken: async () => ({ kind: 'signed-out' }) },
     log: () => {},
   });

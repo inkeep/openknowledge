@@ -3517,8 +3517,8 @@ msgstr "Extrae la rama desde la que se sincroniza este cerebro y la sincronizaci
 msgid "Check spelling while typing"
 msgstr "Comprobar la ortografía al escribir"
 
-msgid "Check that the original folder is accessible at its original location. To open it as a local brain, restart OpenKnowledge and then use File > Open folder…"
-msgstr "Comprueba que se pueda acceder a la carpeta original en su ubicación inicial. Para abrirla como cerebro local, reinicia OpenKnowledge y luego usa Archivo > Abrir carpeta."
+msgid "Check that the original folder is accessible at its original location. To open it as a local brain, restart OpenKnowledge, then choose File → Open folder. If you can choose a workspace, select {computer}."
+msgstr "Comprueba que se pueda acceder a la carpeta original en su ubicación inicial. Para abrirla como cerebro local, reinicia OpenKnowledge y luego elige «Archivo → Abrir carpeta». Si puedes elegir un espacio de trabajo, selecciona «{computer}»."
 
 msgid "Check that you opened the complete link from the invitation email. If it still does not open, ask the person who invited you to send a new one."
 msgstr "Comprueba que abriste el enlace completo del correo de invitación. Si sigue sin abrirse, pide a la persona que te invitó que te envíe una nueva."
@@ -3711,6 +3711,9 @@ msgstr "Elegir otra carpeta"
 
 msgid "Choose another video"
 msgstr "Elegir otro video"
+
+msgid "Choose another workspace."
+msgstr "Elige otro espacio de trabajo."
 
 msgid "Choose color"
 msgstr "Elegir color"
@@ -7323,6 +7326,12 @@ msgstr "Volver"
 
 msgid "Go back to check the workspace, brain name and access."
 msgstr "Vuelve atrás para revisar el espacio de trabajo, el nombre del cerebro y quién tiene acceso."
+
+msgid "Go back to choose another folder."
+msgstr "Vuelve atrás para elegir otra carpeta."
+
+msgid "Go back to choose another workspace."
+msgstr "Vuelve atrás para elegir otro espacio de trabajo."
 
 msgid "Go to account"
 msgstr "Ir a la cuenta"
@@ -14790,6 +14799,9 @@ msgstr "No se pudo transferir el cerebro. Inténtalo de nuevo."
 msgid "The brain icon is based on <0>“Brain”</0> by Edy Susanto from Noun Project, licensed under <1>CC BY 3.0</1>."
 msgstr "El icono de cerebro está basado en <0>“Brain”</0> de Edy Susanto, de Noun Project, con licencia <1>CC BY 3.0</1>."
 
+msgid "The brain made from this folder can no longer be finished. Check your workspace for an existing brain before choosing a different name."
+msgstr "Ya no se puede terminar de crear el cerebro a partir de esta carpeta. Comprueba si ya existe en tu espacio de trabajo antes de elegir otro nombre."
+
 msgid "The brain opened without it so the app could start."
 msgstr "El cerebro se abrió sin él para que la aplicación pudiera iniciarse."
 
@@ -16057,6 +16069,9 @@ msgstr "La subida de este archivo no terminó. Vuelve a subir el archivo."
 msgid "This folder"
 msgstr "Esta carpeta"
 
+msgid "This folder already has a cloud brain. Once it's ready, check People and access. In Brain settings → Folder sync, choose this folder if the brain is empty. Otherwise, choose an empty folder."
+msgstr "Esta carpeta ya tiene un cerebro en la nube. Cuando esté listo, revisa Personas y acceso. En Configuración del cerebro → Sincronización de carpeta, elige esta carpeta si el cerebro está vacío. Si no, elige una carpeta vacía."
+
 msgid "This folder already syncs with a brain. Use Browse to choose another folder."
 msgstr "Esta carpeta ya se sincroniza con un cerebro. Usa Examinar para elegir otra."
 
@@ -16786,6 +16801,9 @@ msgstr "Para liberar espacio, elimina contenido de este espacio de trabajo o mej
 msgid "To make room, delete content in this workspace, or a workspace owner can upgrade the plan from the workspace Billing settings."
 msgstr "Para liberar espacio, elimina contenido de este espacio de trabajo, o un propietario del espacio de trabajo puede mejorar el plan desde la configuración de Facturación del espacio de trabajo."
 
+msgid "To open it as a local brain, choose File → Open folder. If you can choose a workspace, select {computer}."
+msgstr "Para abrirla como cerebro local, elige «Archivo → Abrir carpeta». Si puedes elegir un espacio de trabajo, selecciona «{computer}»."
+
 msgid "To raise these limits, <0>talk to sales</0>"
 msgstr "Para aumentar estos límites, <0>habla con ventas</0>"
 
@@ -17045,8 +17063,8 @@ msgstr "Convierte una carpeta de este equipo en un cerebro."
 msgid "Turn an existing folder on your computer into a brain in <0>{workspaceName}</0>."
 msgstr "Convierte una carpeta existente en tu equipo en un cerebro en <0>{workspaceName}</0>."
 
-msgid "Turn an existing folder on your computer into a brain."
-msgstr "Convierte una carpeta existente en tu equipo en un cerebro."
+msgid "Turn an existing folder on your computer into a brain on {computer}."
+msgstr "Convierte una carpeta existente en tu equipo en un cerebro en «{computer}»."
 
 msgid "Turn it on in {name} › Customize › MCPs"
 msgstr "Actívalo en {name} › Customize › MCPs"
@@ -17432,9 +17450,6 @@ msgstr "Subir"
 msgid "Upload {keyName}"
 msgstr "Subir {keyName}"
 
-msgid "Upload adds the folder's files to the brain named <0>{name}</0> in <1>{workspaceName}</1>."
-msgstr "Subir añade los archivos de la carpeta al cerebro llamado <0>{name}</0> en <1>{workspaceName}</1>."
-
 msgid "Upload again"
 msgstr "Volver a subir"
 
@@ -17456,9 +17471,6 @@ msgstr "Subir desde el equipo"
 msgid "Upload it again to keep it in the brain."
 msgstr "Vuelve a subir el archivo para guardarlo en el cerebro."
 
-msgid "Upload makes a new brain named <0>{name}</0> in <1>{workspaceName}</1> from the folder."
-msgstr "Subir crea a partir de la carpeta un cerebro nuevo llamado <0>{name}</0> en <1>{workspaceName}</1>."
-
 msgid "Upload of {fileName} was cancelled because the page was moved or renamed. Add it again."
 msgstr "Se canceló la subida de {fileName} porque la página se movió o se renombró. Añádelo de nuevo."
 
@@ -17470,6 +17482,9 @@ msgstr "Progreso de la subida"
 
 msgid "Upload skill"
 msgstr "Subir la habilidad"
+
+msgid "Upload turns the folder into a brain named <0>{name}</0> in <1>{workspaceName}</1>."
+msgstr "Subir convierte la carpeta en un cerebro llamado <0>{name}</0> en <1>{workspaceName}</1>."
 
 msgid "Upload with this account"
 msgstr "Subir con esta cuenta"
@@ -17566,6 +17581,9 @@ msgstr "Usar una versión del archivo completo en su lugar"
 
 msgid "Use agents with OpenKnowledge"
 msgstr "Usa agentes con OpenKnowledge"
+
+msgid "Use Browse to choose another folder."
+msgstr "Usa Examinar para elegir otra carpeta."
 
 msgid "Use default picture"
 msgstr "Usar foto de perfil predeterminada"

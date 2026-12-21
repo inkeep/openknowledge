@@ -52,6 +52,7 @@ import {
   FOLDER_SYNC_RELEASE_REQUEST,
   FOLDER_SYNC_RUNNING_REQUEST,
 } from './folder-sync-running.ts';
+import { pendingFolderBrains, pendingFolderBrainsPath } from './pending-folder-brains.ts';
 import {
   createHostHandoffs,
   createHostRegistry,
@@ -1120,6 +1121,36 @@ test('a corrupt host registry is kept aside and logged, and the app bindings are
   );
 });
 
+test('malformed cleanup data is kept aside without losing valid links or preventing host startup', () => {
+  const paths = hostPaths();
+  const folder = join(home, 'Linked');
+  const projectUrl = 'https://cloud.example.com/brains/p1';
+  seed([{ projectUrl, folder }]);
+  const path = join(paths.dataDir, 'folder-bindings.json');
+  const original = JSON.stringify({
+    ...JSON.parse(readFileSync(path, 'utf8')),
+    pendingLinks: [{ folder, projectUrl }, { unsupported: true }],
+  });
+  writeFileSync(path, original);
+  const pending = pendingFolderBrains(paths.dataDir);
+  pending.put({
+    folder,
+    origin: 'https://cloud.example.com',
+    brainId: 'p1',
+    workspaceId: 'ws',
+    workspaceAlias: 'team',
+    name: 'Notes',
+    alias: 'notes',
+    idempotencyKey: 'earlier',
+  });
+
+  const { sync: started } = start();
+  expect(started.bindings()).toMatchObject([{ folder, projectUrl }]);
+  expect(pending.get(folder)).toBeNull();
+  const saved = readdirSync(paths.dataDir).find((name) => name.startsWith('folder-bindings.json.'));
+  expect(readFileSync(join(paths.dataDir, saved ?? ''), 'utf8')).toBe(original);
+});
+
 test('a registry entry that is not a binding is logged and the original file is kept aside', () => {
   const paths = backgroundHostPaths(DESKTOP_PRODUCTS.cloud, home);
   mkdirSync(paths.dataDir, { recursive: true });
@@ -1661,6 +1692,88 @@ test('an app carry whose hand-offs were written but whose done mark failed carri
     [P2]: [{ root: 'folder', folder: wine, heldMs: 1, ...STORED_HANDOFF }],
   });
   expect(readRegistry(paths).carried).toBe(true);
+});
+
+test('the registry keeps a new link when approval cleanup fails and retries before the next setup', () => {
+  const paths = hostPaths();
+  const original = join(home, 'Original');
+  const binding = {
+    projectUrl: 'https://cloud.example.com/brains/11111111-1111-4111-8111-111111111111',
+    folder: join(home, 'Elsewhere'),
+    principalId: null,
+  };
+  const registry = createHostRegistry(paths, () => undefined);
+  const store = registry.pending();
+  const record = {
+    folder: original,
+    origin: 'https://cloud.example.com',
+    brainId: '11111111-1111-4111-8111-111111111111',
+    workspaceId: 'ws',
+    workspaceAlias: 'acme',
+    name: 'Notes',
+    alias: 'notes',
+    idempotencyKey: 'earlier',
+  };
+  store.put(record);
+  const other = { ...record, folder: join(home, 'Other'), origin: 'https://other.example.com' };
+  store.put(other);
+  const file = pendingFolderBrainsPath(paths.dataDir);
+  renameSync(file, `${file}.saved`);
+  mkdirSync(file);
+
+  registry.bind(binding);
+  expect(readRegistry(paths).bindings).toEqual([binding]);
+  expect(registry.pending).toThrow();
+
+  rmSync(file, { recursive: true });
+  renameSync(`${file}.saved`, file);
+  expect(registry.pending().get(original)).toBeNull();
+  expect(registry.pending().get(other.folder)).toEqual(other);
+  expect(readRegistry(paths).bindings).toEqual([binding]);
+});
+
+test('Stop syncing survives an unreadable approval store and retires the old setup after restart', async () => {
+  const paths = hostPaths();
+  const folder = join(home, 'Retired notes');
+  mkdirSync(folder);
+  const binding = { projectUrl: P1, folder, principalId: null };
+  seed([binding]);
+  const record = {
+    folder,
+    origin: 'https://cloud.example.com',
+    brainId: 'p1',
+    workspaceId: 'ws',
+    workspaceAlias: 'acme',
+    name: 'Notes',
+    alias: 'notes',
+    idempotencyKey: 'older',
+  };
+  const pending = pendingFolderBrains(paths.dataDir);
+  pending.put(record);
+  pending.setDestination({
+    ...record,
+    nameRequired: false,
+    asked: 'last',
+    question: { id: 'question', workspaceId: 'ws' },
+    namedBrains: [record],
+  });
+  const file = pendingFolderBrainsPath(paths.dataDir);
+  renameSync(file, `${file}.saved`);
+  mkdirSync(file);
+
+  const { sync: started } = start();
+  await started.manager.unbind(P1);
+  expect(readRegistry(paths).bindings).toEqual([]);
+  await started.close();
+  sync = undefined;
+  rmSync(file, { recursive: true });
+  renameSync(`${file}.saved`, file);
+
+  const { sync: restarted } = start();
+  expect(restarted.bindings()).toEqual([]);
+  expect(pending.get(folder)).toBeNull();
+  expect(pending.destination(folder)?.question).toBeUndefined();
+  expect(pending.destination(folder)?.namedBrains).toHaveLength(1);
 });
 
 test('Turn off remembers the account folder across host restart, without changing workspace locations', async () => {
@@ -2383,6 +2496,24 @@ test('a prepared folder whose sync process cannot be created is reported as not 
   });
   await started.start();
   process.execPath = join(home, 'missing-node');
+  const pending = pendingFolderBrains(paths.dataDir);
+  const named = {
+    folder,
+    origin: 'https://cloud.example.com',
+    brainId: workspaceId,
+    workspaceId,
+    workspaceAlias: 'acme',
+    name: 'Notes',
+    alias: 'notes',
+  };
+  pending.put({ ...named, idempotencyKey: 'setup' });
+  pending.setDestination({
+    ...named,
+    asked: 'upload',
+    nameRequired: false,
+    question: { id: 'question', workspaceId },
+    namedBrains: [named],
+  });
 
   expect(
     await started.manager.bindPrepared(brainUrl, 'Notes', folder, { attemptId: 'attempt-1' }),
@@ -2393,6 +2524,9 @@ test('a prepared folder whose sync process cannot be created is reported as not 
     startRetry: 'waiting',
   });
   expect(readRegistry(paths).bindings).toMatchObject([{ projectUrl: brainUrl, folder }]);
+  expect(pending.get(folder)).toBeNull();
+  expect(pending.destination(folder)?.question).toBeUndefined();
+  expect(pending.destination(folder)?.namedBrains).toEqual([named]);
   await vi.waitFor(() =>
     expect(logged).toContainEqual(expect.stringMatching(/folder sync child failed: .*ENOENT/)),
   );

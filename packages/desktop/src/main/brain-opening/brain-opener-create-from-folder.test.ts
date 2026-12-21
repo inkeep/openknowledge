@@ -173,6 +173,7 @@ describe('making a Cloud brain from the folder a window browsed to', () => {
         message: 'The folder has 3 files.',
         retryable: false,
         files: 3,
+        approvalId: 'question-1',
         bytes: 10,
         countComplete: true,
       },
@@ -184,8 +185,15 @@ describe('making a Cloud brain from the folder a window browsed to', () => {
     }));
     const id = await browse(opener);
 
-    expect((await opener.createFromFolder(WINDOW, request(id))).kind).toBe('consent-needed');
-    expect((await opener.createFromFolder(WINDOW, request(id, true))).kind).toBe('created');
+    const prompt = await opener.createFromFolder(WINDOW, request(id));
+    if (prompt.kind !== 'consent-needed') throw new Error('Expected an upload question');
+    expect(prompt.approvalId).toBe('question-1');
+    const answer = await opener.createFromFolder(WINDOW, {
+      ...request(id, true),
+      approvalId: prompt.approvalId,
+    });
+    expect(answer.kind).toBe('created');
+    expect(asked[1]?.approvalId).toBe('question-1');
     expect(asked.map((sent) => sent.uploadConsent)).toEqual([false, true]);
   });
 

@@ -163,6 +163,7 @@ function workspaceItem(
   workspaceId: string,
   granted: readonly WorkspacePermission[],
   alias: string = workspaceId,
+  limits: { readonly brainCount?: { readonly used: number; readonly maximum: number } } = {},
 ) {
   return {
     id: workspaceId,
@@ -172,6 +173,7 @@ function workspaceItem(
     capabilities: workspaceCapabilities(
       workspaceCapabilityInputs({
         permissions: { membership: 'applied', granted: new Set(granted) },
+        limits,
       }),
     ).capabilities,
   };
@@ -202,7 +204,8 @@ test("a workspace's alias is read from the page that lists it, without waiting o
   expect(pages).toBe(1);
 });
 
-test('a workspace can hold a new brain only when Cloud lets this account create brains in it', async () => {
+test('a workspace can hold a new brain only when Cloud lets this account create brains in it, and one that is only full says so', async () => {
+  const full = { brainCount: { used: 1, maximum: 1 } };
   const cloud = folderSyncCloud({
     origin: 'https://cloud.example',
     token: 'synthetic-token',
@@ -212,14 +215,18 @@ test('a workspace can hold a new brain only when Cloud lets this account create 
         items: [
           workspaceItem('ws-maker', ['can_create_brains']),
           workspaceItem('ws-editor', ['can_update']),
+          workspaceItem('ws-full', ['can_create_brains'], 'ws-full', full),
+          workspaceItem('ws-full-editor', ['can_update'], 'ws-full-editor', full),
         ],
       }),
   });
   expect(await cloud.workspaces()).toMatchObject({
     kind: 'answered',
     value: [
-      { id: 'ws-maker', canCreateBrains: true },
-      { id: 'ws-editor', canCreateBrains: false },
+      { id: 'ws-maker', canCreateBrains: true, atBrainLimit: false },
+      { id: 'ws-editor', canCreateBrains: false, atBrainLimit: false },
+      { id: 'ws-full', canCreateBrains: false, atBrainLimit: true },
+      { id: 'ws-full-editor', canCreateBrains: false, atBrainLimit: false },
     ],
   });
 });

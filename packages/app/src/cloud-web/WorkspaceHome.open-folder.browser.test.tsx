@@ -91,7 +91,7 @@ describe('Open folder on a workspace Home in a desktop main window', () => {
     const dialog = within(await openFolderDialog());
     const description = dialog.getByText(/Turn an existing folder/);
     expect(description.textContent).toBe(
-      'Turn an existing folder on your computer into a brain in Acme. Everyone in Acme can open it.',
+      'Turn an existing folder on your computer into a brain in Acme (acme). Everyone in Acme (acme) can open it.',
     );
     expect(dialog.getByRole('button', { name: 'Browse' })).toHaveAccessibleDescription(
       'Nothing uploads until you confirm. The folder stays where it is and keeps syncing with the brain, so edits in either place change these files.',
@@ -115,7 +115,7 @@ describe('Open folder on a workspace Home in a desktop main window', () => {
 
     const dialog = within(await openFolderDialog());
     expect(dialog.getByText(/Turn an existing folder/).textContent).toBe(
-      'Turn an existing folder on your computer into a brain in Acme. Everyone in Acme can open it.',
+      'Turn an existing folder on your computer into a brain in Acme (acme). Everyone in Acme (acme) can open it.',
     );
     expect(dialog.getByRole('button', { name: 'Continue' })).toBeVisible();
 

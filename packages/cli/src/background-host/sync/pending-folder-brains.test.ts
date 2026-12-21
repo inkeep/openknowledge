@@ -67,7 +67,10 @@ test('the workspace a folder upload was put to the user for is kept beside the p
   });
 
   reopened.put(record);
-  reopened.forgetDestination('/notes/a');
-  expect(reopened.destination('/notes/a')).toBeNull();
-  expect(reopened.get('/notes/a')).toEqual(record);
+  reopened.linked('/notes/a', 'https://cloud.example.com/brains/other');
+  expect(reopened.destination('/notes/a')).toMatchObject({
+    workspaceId: 'workspace-2',
+    nameRequired: false,
+  });
+  expect(reopened.get('/notes/a')).toBeNull();
 });

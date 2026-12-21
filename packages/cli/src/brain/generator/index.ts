@@ -84,7 +84,8 @@ Supported now:
               NAME --op.folder PATH syncs a folder with an existing Cloud brain. A
               folder that holds files is refused with its file count, its size and
               who will be able to open the files: tell the user, and add
-              --op.uploadConsent only after a yes. A folder another OpenKnowledge
+              --op.uploadConsent only after a yes. For create_from_folder, include
+              --op.approvalId ID when the question returns one. A folder another
               app on this computer syncs is refused. brains sync_folder runs one
               pass; with --watch it keeps syncing until Ctrl-C. While the app is
               closed and its icon is off, sync runs for about two minutes after

@@ -3517,8 +3517,8 @@ msgstr "এই ব্রেইন যে ব্রাঞ্চ থেকে স�
 msgid "Check spelling while typing"
 msgstr "টাইপ করার সময় বানান দেখুন"
 
-msgid "Check that the original folder is accessible at its original location. To open it as a local brain, restart OpenKnowledge and then use File > Open folder…"
-msgstr "মূল ফোল্ডারটি আগের অবস্থানে অ্যাক্সেস করা যাচ্ছে কি না দেখুন। এটি লোকাল ব্রেইন হিসেবে খুলতে, OpenKnowledge আবার শুরু করুন এবং তারপর ফাইল > ফোল্ডার খুলুন ব্যবহার করুন।"
+msgid "Check that the original folder is accessible at its original location. To open it as a local brain, restart OpenKnowledge, then choose File → Open folder. If you can choose a workspace, select {computer}."
+msgstr "মূল ফোল্ডারটি আগের অবস্থানে অ্যাক্সেস করা যাচ্ছে কি না দেখুন। এটি লোকাল ব্রেইন হিসেবে খুলতে OpenKnowledge আবার শুরু করুন, তারপর «ফাইল → ফোল্ডার খুলুন» বেছে নিন। ওয়ার্কস্পেস বেছে নেওয়ার সুযোগ থাকলে «{computer}» নির্বাচন করুন।"
 
 msgid "Check that you opened the complete link from the invitation email. If it still does not open, ask the person who invited you to send a new one."
 msgstr "দেখুন আপনি আমন্ত্রণ ইমেলের সম্পূর্ণ লিংকটি খুলেছেন কি না। তবুও না খুললে, যিনি আপনাকে আমন্ত্রণ জানিয়েছেন তাঁকে নতুন একটি পাঠাতে বলুন।"
@@ -3711,6 +3711,9 @@ msgstr "অন্য ফোল্ডার বেছে নিন"
 
 msgid "Choose another video"
 msgstr "অন্য একটি ভিডিও বেছে নিন"
+
+msgid "Choose another workspace."
+msgstr "অন্য একটি ওয়ার্কস্পেস বেছে নিন।"
 
 msgid "Choose color"
 msgstr "রং বেছে নিন"
@@ -7323,6 +7326,12 @@ msgstr "ফিরে যান"
 
 msgid "Go back to check the workspace, brain name and access."
 msgstr "ফিরে গিয়ে ওয়ার্কস্পেস, ব্রেইনের নাম এবং কাদের অ্যাক্সেস আছে তা যাচাই করুন।"
+
+msgid "Go back to choose another folder."
+msgstr "অন্য একটি ফোল্ডার বেছে নিতে ফিরে যান।"
+
+msgid "Go back to choose another workspace."
+msgstr "অন্য একটি ওয়ার্কস্পেস বেছে নিতে ফিরে যান।"
 
 msgid "Go to account"
 msgstr "অ্যাকাউন্টে যান"
@@ -14790,6 +14799,9 @@ msgstr "ব্রেইনটি ট্রান্সফার করা যা
 msgid "The brain icon is based on <0>“Brain”</0> by Edy Susanto from Noun Project, licensed under <1>CC BY 3.0</1>."
 msgstr "ব্রেইন আইকনটি Noun Project থেকে Edy Susanto-র <0>“Brain”</0>-এর ভিত্তিতে তৈরি, <1>CC BY 3.0</1> লাইসেন্সের অধীনে।"
 
+msgid "The brain made from this folder can no longer be finished. Check your workspace for an existing brain before choosing a different name."
+msgstr "এই ফোল্ডার থেকে তৈরি ব্রেইনের কাজ আর শেষ করা যাবে না। অন্য নাম বেছে নেওয়ার আগে আপনার ওয়ার্কস্পেসে ব্রেইনটি আছে কি না দেখুন।"
+
 msgid "The brain opened without it so the app could start."
 msgstr "অ্যাপটি যাতে চালু হতে পারে তাই ব্রেইনটি এটি ছাড়াই খোলা হয়েছে।"
 
@@ -16057,6 +16069,9 @@ msgstr "এই ফাইলের আপলোড শেষ হয়নি। �
 msgid "This folder"
 msgstr "এই ফোল্ডার"
 
+msgid "This folder already has a cloud brain. Once it's ready, check People and access. In Brain settings → Folder sync, choose this folder if the brain is empty. Otherwise, choose an empty folder."
+msgstr "এই ফোল্ডারের জন্য ইতিমধ্যে একটি ক্লাউড ব্রেইন আছে। এটি প্রস্তুত হলে ‘লোক ও অ্যাক্সেস’ দেখুন। ব্রেইন খালি থাকলে ‘ব্রেইন সেটিংস → ফোল্ডার সিঙ্ক’ থেকে এই ফোল্ডারটি বেছে নিন। অন্যথায় একটি খালি ফোল্ডার বেছে নিন।"
+
 msgid "This folder already syncs with a brain. Use Browse to choose another folder."
 msgstr "এই ফোল্ডারটি ইতিমধ্যে একটি ব্রেইনের সঙ্গে সিঙ্ক হয়। অন্য ফোল্ডার বাছতে “ব্রাউজ করুন” ব্যবহার করুন।"
 
@@ -16786,6 +16801,9 @@ msgstr "জায়গা খালি করতে, এই ওয়ার্�
 msgid "To make room, delete content in this workspace, or a workspace owner can upgrade the plan from the workspace Billing settings."
 msgstr "জায়গা খালি করতে, এই ওয়ার্কস্পেসের কিছু বিষয়বস্তু মুছুন, অথবা ওয়ার্কস্পেসের একজন মালিক ওয়ার্কস্পেসের বিলিং সেটিংস থেকে প্ল্যান আপগ্রেড করতে পারেন।"
 
+msgid "To open it as a local brain, choose File → Open folder. If you can choose a workspace, select {computer}."
+msgstr "এটি লোকাল ব্রেইন হিসেবে খুলতে «ফাইল → ফোল্ডার খুলুন» বেছে নিন। ওয়ার্কস্পেস বেছে নেওয়ার সুযোগ থাকলে «{computer}» নির্বাচন করুন।"
+
 msgid "To raise these limits, <0>talk to sales</0>"
 msgstr "এই সীমা বাড়াতে, <0>সেলস টিমের সঙ্গে কথা বলুন</0>"
 
@@ -17045,8 +17063,8 @@ msgstr "এই কম্পিউটারের একটি ফোল্ডা
 msgid "Turn an existing folder on your computer into a brain in <0>{workspaceName}</0>."
 msgstr "আপনার কম্পিউটারে আগে থেকেই থাকা একটি ফোল্ডারকে <0>{workspaceName}</0>-এ ব্রেইনে পরিণত করুন।"
 
-msgid "Turn an existing folder on your computer into a brain."
-msgstr "আপনার কম্পিউটারে আগে থেকেই থাকা একটি ফোল্ডারকে ব্রেইনে পরিণত করুন।"
+msgid "Turn an existing folder on your computer into a brain on {computer}."
+msgstr "আপনার কম্পিউটারে আগে থেকেই থাকা একটি ফোল্ডারকে «{computer}»-এ ব্রেইনে পরিণত করুন।"
 
 msgid "Turn it on in {name} › Customize › MCPs"
 msgstr "এটি {name} › Customize › MCPs-এ চালু করুন"
@@ -17432,9 +17450,6 @@ msgstr "আপলোড করুন"
 msgid "Upload {keyName}"
 msgstr "{keyName} আপলোড করুন"
 
-msgid "Upload adds the folder's files to the brain named <0>{name}</0> in <1>{workspaceName}</1>."
-msgstr "“আপলোড করুন” ফোল্ডারটির ফাইলগুলো <1>{workspaceName}</1>-এ <0>{name}</0> নামের ব্রেইনে যোগ করে।"
-
 msgid "Upload again"
 msgstr "আবার আপলোড করুন"
 
@@ -17456,9 +17471,6 @@ msgstr "কম্পিউটার থেকে আপলোড করুন"
 msgid "Upload it again to keep it in the brain."
 msgstr "ফাইলটি ব্রেইনে রাখতে আবার আপলোড করুন।"
 
-msgid "Upload makes a new brain named <0>{name}</0> in <1>{workspaceName}</1> from the folder."
-msgstr "“আপলোড করুন” ফোল্ডারটি থেকে <1>{workspaceName}</1>-এ <0>{name}</0> নামের একটি নতুন ব্রেইন তৈরি করে।"
-
 msgid "Upload of {fileName} was cancelled because the page was moved or renamed. Add it again."
 msgstr "পৃষ্ঠাটি সরানো বা নাম বদলানোয় {fileName} আপলোড বাতিল করা হয়েছে। এটি আবার যোগ করুন।"
 
@@ -17470,6 +17482,9 @@ msgstr "আপলোডের অগ্রগতি"
 
 msgid "Upload skill"
 msgstr "স্কিল আপলোড করুন"
+
+msgid "Upload turns the folder into a brain named <0>{name}</0> in <1>{workspaceName}</1>."
+msgstr "“আপলোড করুন” ফোল্ডারটিকে <1>{workspaceName}</1>-এ <0>{name}</0> নামের একটি ব্রেইনে পরিণত করে।"
 
 msgid "Upload with this account"
 msgstr "এই অ্যাকাউন্ট দিয়ে আপলোড করুন"
@@ -17566,6 +17581,9 @@ msgstr "এর পরিবর্তে পুরো ফাইলের এক�
 
 msgid "Use agents with OpenKnowledge"
 msgstr "OpenKnowledge-এর সঙ্গে এজেন্ট ব্যবহার করুন"
+
+msgid "Use Browse to choose another folder."
+msgstr "অন্য ফোল্ডার বাছতে “ব্রাউজ করুন” ব্যবহার করুন।"
 
 msgid "Use default picture"
 msgstr "ডিফল্ট প্রোফাইল ছবি ব্যবহার করুন"

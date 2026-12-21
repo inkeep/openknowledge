@@ -8,6 +8,7 @@ import { connectFetchMcpClient } from '../../../client.test-helper.ts';
 import { createFederatedMcpFetch } from '../../federated/http.ts';
 import type { FederatedBrains, FederatedServeOptions } from '../../federated/types.ts';
 import { cloudMcpTool } from '../tools/assemble.ts';
+import { brainsCreateFromFolder } from './brains-folder-sync.ts';
 
 const connections: Array<{ close: () => Promise<void> }> = [];
 afterEach(async () => {
@@ -87,6 +88,65 @@ test('create_from_folder asks the background process with consent only when it i
     { kind: 'create_from_folder', folder: FOLDER, uploadConsent: true, waitMs: 50_000 },
     { kind: 'create_from_folder', folder: FOLDER, uploadConsent: false, waitMs: 50_000 },
   ]);
+});
+
+test('the local MCP passes the approval ID through the upload question and confirmation', async () => {
+  const local = host((request) =>
+    request.kind === 'create_from_folder' && request.uploadConsent
+      ? { kind: 'report', report: SYNCED }
+      : {
+          kind: 'refused',
+          code: 'upload-consent-required',
+          message: 'Ask first.',
+          retryable: false,
+          approvalId: 'question-1',
+        },
+  );
+  const { brains } = await connect(local.projects);
+  const op = { kind: 'create_from_folder', folder: FOLDER };
+  expect(await brains({ op })).toMatchObject({
+    answer: { error: { data: { approvalId: 'question-1' } } },
+  });
+  await brains({ op: { ...op, uploadConsent: true, approvalId: 'question-1' } });
+  expect(local.asked[1]).toMatchObject({ uploadConsent: true, approvalId: 'question-1' });
+});
+
+test('an expired approval tells MCP callers to get a new question instead of retrying', async () => {
+  const local = host(() => ({
+    kind: 'refused',
+    code: 'cloud-brain-required',
+    message: 'Ask again.',
+    retryable: false,
+    approvalExpired: true,
+  }));
+  const { brains } = await connect(local.projects);
+  const op = { kind: 'create_from_folder', folder: FOLDER, uploadConsent: true, approvalId: 'old' };
+  expect(await brains({ op })).toMatchObject({
+    isError: true,
+    answer: { error: { retryable: false, data: { approvalExpired: true } } },
+  });
+});
+
+test('the folder creation output preserves a request for fresh approval after creation', async () => {
+  const report: FolderSyncReport = {
+    result: 'created-not-synced',
+    brain: SYNCED.brain,
+    created: true,
+    folder: FOLDER,
+    failure: { code: 'cloud-unavailable', message: 'Account changed.', needsApproval: true },
+    retry: {
+      brain: SYNCED.brain.qualifiedName,
+      op: { kind: 'bind_folder', folder: FOLDER, uploadConsent: false },
+      command: 'openknowledge-cloud brains bind_folder --brain acme/handbook --op.folder Handbook',
+    },
+    next: 'Ask again.',
+  };
+  const local = host(() => ({ kind: 'report', report }));
+  const { brains } = await connect(local.projects);
+  const { answer } = await brains({
+    op: { kind: 'create_from_folder', folder: FOLDER, uploadConsent: true, approvalId: 'first' },
+  });
+  expect(brainsCreateFromFolder.output.parse(answer)).toEqual(report);
 });
 
 test('a refusal is a tool error that carries the folder size the user is asked about', async () => {

@@ -430,6 +430,7 @@ export function createBrainOpener(deps: BrainOpenerDeps): BrainOpener {
             name: request.name,
             workspaceId: request.workspaceId,
             uploadConsent: request.uploadConsent,
+            ...(request.approvalId === undefined ? {} : { approvalId: request.approvalId }),
             waitMs: CREATE_FROM_FOLDER_WAIT_MS,
           });
         } catch (error) {

@@ -727,6 +727,9 @@
           "--op.alias": {
             "type": "string"
           },
+          "--op.approvalId": {
+            "type": "string"
+          },
           "--op.audience": {
             "type": "string"
           },
@@ -926,6 +929,9 @@
             "type": "string"
           },
           "--op.alias": {
+            "type": "string"
+          },
+          "--op.approvalId": {
             "type": "string"
           },
           "--op.folder": {
@@ -14303,6 +14309,10 @@
                     "maxLength": 63,
                     "type": "string"
                   },
+                  "approvalId": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
                   "folder": {
                     "minLength": 1,
                     "type": "string"
@@ -15266,6 +15276,9 @@
                       },
                       "message": {
                         "type": "string"
+                      },
+                      "needsApproval": {
+                        "type": "boolean"
                       }
                     },
                     "required": [
@@ -15593,6 +15606,9 @@
                       },
                       "message": {
                         "type": "string"
+                      },
+                      "needsApproval": {
+                        "type": "boolean"
                       }
                     },
                     "required": [
@@ -15920,6 +15936,9 @@
                       },
                       "message": {
                         "type": "string"
+                      },
+                      "needsApproval": {
+                        "type": "boolean"
                       }
                     },
                     "required": [
@@ -19473,6 +19492,9 @@
                     },
                     "message": {
                       "type": "string"
+                    },
+                    "needsApproval": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -19800,6 +19822,9 @@
                     },
                     "message": {
                       "type": "string"
+                    },
+                    "needsApproval": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -20127,6 +20152,9 @@
                     },
                     "message": {
                       "type": "string"
+                    },
+                    "needsApproval": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -84546,10 +84574,10 @@
     "cli account replace_my_theme": "9bd07742a493c992",
     "cli account update_my": "eaa55eac2f39199c",
     "cli account update_my_settings": "5cad418a4c71075f",
-    "cli brains": "089bf62d19583b23",
+    "cli brains": "08927a807a322306",
     "cli brains bind_folder": "b429a60de7825411",
     "cli brains create": "d9c5c3530e97be6e",
-    "cli brains create_from_folder": "a8a6edac01fb32f6",
+    "cli brains create_from_folder": "f5821cdeee208a51",
     "cli brains create_local": "0b119f42e259a869",
     "cli brains delete": "be0519c7b083fb03",
     "cli brains get": "56483a93b238fe5e",
@@ -84704,7 +84732,7 @@
     "cli workspaces list_trial_offers": "3fe61818bbd5e565",
     "cli workspaces update": "9bf2315855490d24",
     "mcp account": "e9dc745d0b8e96bd",
-    "mcp brains": "3565168f9891b839",
+    "mcp brains": "f76a4e913616b00d",
     "mcp bug_report": "9d3f17e9d1f1078b",
     "mcp comments": "e5b30029a72a74d7",
     "mcp exec": "01b719ba62e6ae44",
@@ -84768,56 +84796,56 @@
       "output": "bf0d93458995eaf7"
     },
     "cli brains": {
-      "input": "62f7434f19a787b2",
-      "output": "5154fe087d1d1c95"
+      "input": "91974931df8fa48e",
+      "output": "610facd9070da017"
     },
     "cli brains bind_folder": {
       "input": "d69971f0fc249cb7",
-      "output": "5154fe087d1d1c95"
+      "output": "610facd9070da017"
     },
     "cli brains create": {
       "input": "bee8aaa035318874",
-      "output": "5154fe087d1d1c95"
+      "output": "610facd9070da017"
     },
     "cli brains create_from_folder": {
-      "input": "50e91c868e6cad91",
-      "output": "5154fe087d1d1c95"
+      "input": "0b8a5ce93226b2fb",
+      "output": "610facd9070da017"
     },
     "cli brains create_local": {
       "input": "c25879a97fd16c79",
-      "output": "5154fe087d1d1c95"
+      "output": "610facd9070da017"
     },
     "cli brains delete": {
       "input": "88a4ce5801dac277",
-      "output": "5154fe087d1d1c95"
+      "output": "610facd9070da017"
     },
     "cli brains get": {
       "input": "8dadf5561d85e085",
-      "output": "5154fe087d1d1c95"
+      "output": "610facd9070da017"
     },
     "cli brains leave": {
       "input": "0cbb347eb65cea31",
-      "output": "5154fe087d1d1c95"
+      "output": "610facd9070da017"
     },
     "cli brains list": {
       "input": "1aa770824f77f94a",
-      "output": "5154fe087d1d1c95"
+      "output": "610facd9070da017"
     },
     "cli brains preview_transfer": {
       "input": "58aef1445315ad1b",
-      "output": "5154fe087d1d1c95"
+      "output": "610facd9070da017"
     },
     "cli brains sync_folder": {
       "input": "775a951bcc5fff64",
-      "output": "5154fe087d1d1c95"
+      "output": "610facd9070da017"
     },
     "cli brains transfer": {
       "input": "e9e85fb84d00dcd4",
-      "output": "5154fe087d1d1c95"
+      "output": "610facd9070da017"
     },
     "cli brains update": {
       "input": "15456b94f832835c",
-      "output": "5154fe087d1d1c95"
+      "output": "610facd9070da017"
     },
     "cli bug_report": {
       "input": "951b7c808e4e8f6a",

@@ -47,11 +47,15 @@ export const createFromFolderBranch = z
         'Workspace ID or alias for the new brain. Needed when more than one workspace can hold new brains, and after a refusal says the chosen workspace is no longer available; for a folder with files, ask the user again before uploading there.',
     }),
     uploadConsent,
+    approvalId: z.string().min(1).optional().meta({
+      description:
+        'When confirming an upload, pass the approvalId from the latest upload-consent-required error together with uploadConsent true. If the account or destination changes, ask again.',
+    }),
     waitSeconds,
   })
   .meta({
     description:
-      "Make a new OpenKnowledge Cloud brain from a folder of notes on this computer, upload the folder's pages and attachments with their paths, and sync the folder and the brain. Checks the folder first, its Git branches included, and creates nothing when it is refused; a folder another OpenKnowledge app on this computer already syncs is refused. A folder with files needs `uploadConsent`; without it, the answer gives the file count, the size and who will be able to open the files, to put to the user. `next` says how to keep sync running. A retry for the same folder finishes the same brain unless Cloud refuses it with `retryable: false`; that refusal names the brain an earlier call made, with the `bind_folder` call that syncs the folder with it, or says an earlier call may have made one: list brains before binding. A sign-in refusal keeps the brain for the call after signing in, and a `client-outdated` refusal (this app is older than Cloud supports) keeps it for the call after the app is updated.",
+      "Make a new OpenKnowledge Cloud brain from a folder of notes on this computer, upload the folder's pages and attachments with their paths, and sync the folder and the brain. Checks the folder and its Git branches before creation. A folder another OpenKnowledge app on this computer already syncs is refused. If error.data.approvalExpired is true, omit approvalId and uploadConsent and ask again. A folder with files needs `uploadConsent`; without it, the answer gives the file count, the size and who will be able to open the files, to put to the user. `next` says how to keep sync running. For `created-not-synced`, follow `next` and `retry` to finish the existing brain. If a refusal says an earlier call may have made a brain, list brains before binding. A sign-in refusal keeps the brain for the call after signing in, and a `client-outdated` refusal (this app is older than Cloud supports) keeps it for the call after the app is updated.",
   });
 
 export const bindFolderBranch = z
@@ -116,7 +120,16 @@ const output = z
       created: z.literal(true),
       brain,
       folder: z.string(),
-      failure: z.object({ code: z.string(), message: z.string() }),
+      failure: z.object({
+        code: z.string(),
+        message: z.string(),
+        needsApproval: z
+          .boolean()
+          .optional()
+          .describe(
+            'When true, discard the previous upload consent and approval ID. Ask again before uploading.',
+          ),
+      }),
       retry: z.object({
         command: z.string().describe('The command that finishes the job with the same brain.'),
         brain: z.string().optional().describe('Pass it as `brain` beside `op` to retry here.'),

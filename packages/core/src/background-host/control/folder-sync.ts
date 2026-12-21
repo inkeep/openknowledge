@@ -115,6 +115,7 @@ export const CreateBrainFromFolderRequestSchema = z.strictObject({
   name: NameSchema,
   workspaceId: WorkspaceIdSchema,
   uploadConsent: z.boolean(),
+  approvalId: z.string().min(1).optional(),
   waitMs: z
     .number()
     .int()
@@ -131,9 +132,12 @@ export const CreateBrainFromFolderReplySchema = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('refused'),
     code: z.string(),
+    retryable: z.boolean().optional(),
     files: folderCount.optional(),
     bytes: folderCount.optional(),
     countComplete: z.boolean().optional(),
+    approvalId: z.string().min(1).optional(),
+    approvalExpired: z.boolean().optional(),
   }),
   z.object({
     kind: z.literal('report'),
@@ -142,7 +146,7 @@ export const CreateBrainFromFolderReplySchema = z.discriminatedUnion('kind', [
       z.object({
         result: z.literal('created-not-synced'),
         brain: madeBrain,
-        failure: z.object({ code: z.string() }),
+        failure: z.object({ code: z.string(), needsApproval: z.boolean().optional() }),
       }),
     ]),
   }),
@@ -173,6 +177,7 @@ export type FolderSyncRequest = FolderSyncCall &
         readonly name?: string;
         readonly alias?: string;
         readonly workspaceId?: string;
+        readonly approvalId?: string;
         readonly uploadConsent: boolean;
         readonly answerOnceLinked?: boolean;
       }
@@ -220,6 +225,7 @@ export type FolderSyncRetry =
         readonly name: string;
         readonly alias: string;
         readonly workspaceId: string;
+        readonly approvalId?: string;
         readonly uploadConsent: boolean;
       };
     };
@@ -233,7 +239,11 @@ export type FolderSyncReport =
       readonly created: true;
       readonly brain: FolderSyncBrain;
       readonly folder: string;
-      readonly failure: { readonly code: string; readonly message: string };
+      readonly failure: {
+        readonly code: string;
+        readonly message: string;
+        readonly needsApproval?: boolean;
+      };
       readonly retry: FolderSyncRetry;
       readonly next: string;
     };
@@ -276,6 +286,8 @@ export interface FolderSyncRefusal {
   readonly bytes?: number;
   readonly countComplete?: boolean;
   readonly uploadTo?: string;
+  readonly approvalExpired?: boolean;
+  readonly approvalId?: string;
   readonly unsafeLocation?: string;
   readonly workspaces?: readonly { readonly id: string; readonly name: string }[];
 }

@@ -13,18 +13,16 @@ import {
   type FolderSyncCallEvent,
   type FolderSyncService,
 } from './folder-sync-service.ts';
-import { pendingFolderBrains } from './pending-folder-brains.ts';
 import type { HostSync } from './sync.ts';
 
 export interface HostFolderSyncOptions {
   readonly home: string;
-  readonly dataDir: string;
   readonly kind: 'app' | 'cli';
   readonly cliCommand: string;
   readonly productName: string;
   readonly signInAdvice: { readonly command: string; readonly selection: string };
-  readonly sync: Pick<HostSync, 'manager' | 'bindings' | 'syncing'>;
-  readonly credentials: Pick<HostBrainCredentials, 'ensure'>;
+  readonly sync: Pick<HostSync, 'manager' | 'bindings' | 'syncing' | 'pending'>;
+  readonly credentials: Pick<HostBrainCredentials, 'ensure' | 'currentPrincipal'>;
   readonly frontDoor: SyncFrontDoor;
   readonly log: (message: string) => void;
   readonly logger?: {
@@ -99,8 +97,9 @@ export function hostFolderSync(options: HostFolderSyncOptions): FolderSyncServic
     bindings: () => sync.bindings(),
     syncing: (work) => sync.syncing(work),
     ensureCredential: (brainUrl) => options.credentials.ensure(brainUrl, 'manual'),
+    currentPrincipal: (brainUrl) => options.credentials.currentPrincipal(brainUrl),
     cloud,
-    pending: pendingFolderBrains(options.dataDir),
+    pending: sync.pending,
     lockHolder: async (brainUrl, folder) => {
       const daemon = await import('@inkeep/openknowledge-daemon');
       const holder = daemon.readFolderLockHolder(folder, daemon.bindingStateDir(brainUrl, folder));

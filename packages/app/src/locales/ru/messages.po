@@ -3519,8 +3519,8 @@ msgstr "Переключитесь на ветку, с которой синхр
 msgid "Check spelling while typing"
 msgstr "Проверять орфографию при вводе"
 
-msgid "Check that the original folder is accessible at its original location. To open it as a local brain, restart OpenKnowledge and then use File > Open folder…"
-msgstr "Убедитесь, что исходная папка доступна по прежнему пути. Чтобы открыть её как локальный мозг, перезапустите OpenKnowledge и выберите «Файл» > «Открыть папку»."
+msgid "Check that the original folder is accessible at its original location. To open it as a local brain, restart OpenKnowledge, then choose File → Open folder. If you can choose a workspace, select {computer}."
+msgstr "Убедитесь, что исходная папка доступна по прежнему пути. Чтобы открыть её как локальный мозг, перезапустите OpenKnowledge, затем выберите «Файл → Открыть папку». Если можно выбрать рабочее пространство, выберите «{computer}»."
 
 msgid "Check that you opened the complete link from the invitation email. If it still does not open, ask the person who invited you to send a new one."
 msgstr "Убедитесь, что вы открыли полную ссылку из письма с приглашением. Если она по-прежнему не открывается, попросите пригласившего вас человека отправить новое приглашение."
@@ -3713,6 +3713,9 @@ msgstr "Выбрать другую папку"
 
 msgid "Choose another video"
 msgstr "Выбрать другое видео"
+
+msgid "Choose another workspace."
+msgstr "Выберите другое рабочее пространство."
 
 msgid "Choose color"
 msgstr "Выбрать цвет"
@@ -7325,6 +7328,12 @@ msgstr "Назад"
 
 msgid "Go back to check the workspace, brain name and access."
 msgstr "Вернитесь назад и проверьте рабочее пространство, название мозга и права доступа."
+
+msgid "Go back to choose another folder."
+msgstr "Вернитесь назад, чтобы выбрать другую папку."
+
+msgid "Go back to choose another workspace."
+msgstr "Вернитесь назад, чтобы выбрать другое рабочее пространство."
 
 msgid "Go to account"
 msgstr "Перейти в аккаунт"
@@ -14792,6 +14801,9 @@ msgstr "Не удалось перенести мозг. Повторите по
 msgid "The brain icon is based on <0>“Brain”</0> by Edy Susanto from Noun Project, licensed under <1>CC BY 3.0</1>."
 msgstr "Значок мозга создан на основе работы <0>«Brain»</0> автора Edy Susanto с сайта Noun Project по лицензии <1>CC BY 3.0</1>."
 
+msgid "The brain made from this folder can no longer be finished. Check your workspace for an existing brain before choosing a different name."
+msgstr "Завершить создание мозга из этой папки больше нельзя. Прежде чем выбрать другое имя, проверьте, есть ли уже этот мозг в вашем рабочем пространстве."
+
 msgid "The brain opened without it so the app could start."
 msgstr "Мозг открыт без него, чтобы приложение могло запуститься."
 
@@ -16059,6 +16071,9 @@ msgstr "Загрузка этого файла не завершена. Загр
 msgid "This folder"
 msgstr "Эта папка"
 
+msgid "This folder already has a cloud brain. Once it's ready, check People and access. In Brain settings → Folder sync, choose this folder if the brain is empty. Otherwise, choose an empty folder."
+msgstr "У этой папки уже есть мозг в облаке. Когда он будет готов, проверьте раздел «Участники и доступ». Если мозг пуст, выберите эту папку в разделе «Настройки мозга → Синхронизация папок». В противном случае выберите пустую папку."
+
 msgid "This folder already syncs with a brain. Use Browse to choose another folder."
 msgstr "Эта папка уже синхронизируется с мозгом. Нажмите «Обзор», чтобы выбрать другую папку."
 
@@ -16788,6 +16803,9 @@ msgstr "Чтобы освободить место, удалите часть с
 msgid "To make room, delete content in this workspace, or a workspace owner can upgrade the plan from the workspace Billing settings."
 msgstr "Чтобы освободить место, удалите часть содержимого в этом рабочем пространстве, либо владелец рабочего пространства может повысить тариф в разделе настроек «Оплата»."
 
+msgid "To open it as a local brain, choose File → Open folder. If you can choose a workspace, select {computer}."
+msgstr "Чтобы открыть её как локальный мозг, выберите «Файл → Открыть папку». Если можно выбрать рабочее пространство, выберите «{computer}»."
+
 msgid "To raise these limits, <0>talk to sales</0>"
 msgstr "Чтобы повысить эти лимиты, <0>свяжитесь с отделом продаж</0>"
 
@@ -17047,8 +17065,8 @@ msgstr "Превратите папку на этом компьютере в м
 msgid "Turn an existing folder on your computer into a brain in <0>{workspaceName}</0>."
 msgstr "Превратите существующую папку на вашем компьютере в мозг в рабочем пространстве <0>{workspaceName}</0>."
 
-msgid "Turn an existing folder on your computer into a brain."
-msgstr "Превратите существующую папку на вашем компьютере в мозг."
+msgid "Turn an existing folder on your computer into a brain on {computer}."
+msgstr "Превратите существующую папку на вашем компьютере в мозг в «{computer}»."
 
 msgid "Turn it on in {name} › Customize › MCPs"
 msgstr "Включите в {name} › Customize › MCPs"
@@ -17434,9 +17452,6 @@ msgstr "Загрузить"
 msgid "Upload {keyName}"
 msgstr "Загрузить: {keyName}"
 
-msgid "Upload adds the folder's files to the brain named <0>{name}</0> in <1>{workspaceName}</1>."
-msgstr "Кнопка «Загрузить» добавляет файлы из папки в мозг с названием <0>{name}</0> в рабочем пространстве <1>{workspaceName}</1>."
-
 msgid "Upload again"
 msgstr "Загрузить снова"
 
@@ -17458,9 +17473,6 @@ msgstr "Загрузить с компьютера"
 msgid "Upload it again to keep it in the brain."
 msgstr "Загрузите файл ещё раз, чтобы сохранить его в мозге."
 
-msgid "Upload makes a new brain named <0>{name}</0> in <1>{workspaceName}</1> from the folder."
-msgstr "Кнопка «Загрузить» создаёт из папки новый мозг с названием <0>{name}</0> в рабочем пространстве <1>{workspaceName}</1>."
-
 msgid "Upload of {fileName} was cancelled because the page was moved or renamed. Add it again."
 msgstr "Загрузка файла {fileName} отменена, так как страница была перемещена или переименована. Добавьте его снова."
 
@@ -17472,6 +17484,9 @@ msgstr "Ход загрузки"
 
 msgid "Upload skill"
 msgstr "Загрузить навык"
+
+msgid "Upload turns the folder into a brain named <0>{name}</0> in <1>{workspaceName}</1>."
+msgstr "Кнопка «Загрузить» превращает папку в мозг с названием <0>{name}</0> в рабочем пространстве <1>{workspaceName}</1>."
 
 msgid "Upload with this account"
 msgstr "Загрузить с этого аккаунта"
@@ -17568,6 +17583,9 @@ msgstr "Использовать версию целого файла"
 
 msgid "Use agents with OpenKnowledge"
 msgstr "Используйте агентов с OpenKnowledge"
+
+msgid "Use Browse to choose another folder."
+msgstr "Нажмите «Обзор», чтобы выбрать другую папку."
 
 msgid "Use default picture"
 msgstr "Использовать фото профиля по умолчанию"

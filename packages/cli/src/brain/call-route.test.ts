@@ -69,3 +69,46 @@ test('a device-only host refusing a Cloud account brains op keeps its connect-to
   };
   expect(olderProcessAnswer(call, cloudBrainRequired, { kind: 'device' })).toBe(cloudBrainRequired);
 });
+
+const RECOVERY = 'Run `brains bind_folder --brain b1`.';
+
+test.each([
+  {
+    answer: 'a refusal that names the folder keeps its recovery',
+    data: { folder: '/notes' },
+    sent: 'invalid-arguments',
+    expected: { code: 'invalid-arguments', message: RECOVERY },
+  },
+  {
+    answer: 'a refusal for a brain that is gone keeps its recovery',
+    data: { folder: '/notes' },
+    sent: 'cloud-brain-required',
+    expected: { code: 'cloud-brain-required', message: RECOVERY },
+  },
+  {
+    answer: 'a rejection of the op itself advises restarting',
+    data: undefined,
+    sent: 'invalid-arguments',
+    expected: { code: 'server-outdated' },
+  },
+])('folder sync through the background host: $answer', ({ data, sent, expected }) => {
+  const call = {
+    tool: 'brains',
+    arguments: { op: { kind: 'create_from_folder', folder: '/notes', uploadConsent: true } },
+  };
+  const result: CallToolResult = {
+    isError: true,
+    content: [{ type: 'text', text: sent }],
+    structuredContent: {
+      error: {
+        code: sent,
+        message: RECOVERY,
+        retryable: false,
+        ...(data === undefined ? {} : { data }),
+      },
+    },
+  };
+  expect(olderProcessAnswer(call, result).structuredContent).toMatchObject({
+    error: expected,
+  });
+});
