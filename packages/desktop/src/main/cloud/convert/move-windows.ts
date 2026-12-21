@@ -98,7 +98,7 @@ export function createMoveWindows<W extends ClosableWindow>(deps: MoveWindowsDep
       const target: WindowTarget = { kind: 'brain', brain };
       const moving =
         movingWebContentsId === undefined ? undefined : deps.windowByContents(movingWebContentsId);
-      if (moving !== undefined) deps.landIn(moving.id, target);
+      if (moving !== undefined) deps.landIn(moving.id, { ...target, reopenAfterMove: true });
       else deps.land(target);
       return { ok: true, projectUrl: brainUrl };
     },

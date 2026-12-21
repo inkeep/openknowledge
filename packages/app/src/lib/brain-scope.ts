@@ -70,20 +70,29 @@ export type BrainEntry =
 
 let shown: ShownBrain | null = null;
 const shownListeners = new Set<() => void>();
-let shownServerHeld = false;
+let shownServerHold: PromiseWithResolvers<void> | null = null;
+
+function releaseServerHold(): void {
+  shownServerHold?.resolve();
+  shownServerHold = null;
+}
+
+export function heldLocalServerRelease(): Promise<void> | undefined {
+  return shownServerHold?.promise;
+}
 
 function show(next: ShownBrain | null): void {
   shown = next;
-  shownServerHeld = false;
+  releaseServerHold();
   for (const listener of shownListeners) listener();
 }
 
 export function holdShownLocalBrainServer(): () => void {
-  const held = shown;
-  if (held?.kind !== 'local') return () => {};
-  shownServerHeld = true;
+  if (shown?.kind !== 'local') return () => {};
+  shownServerHold ??= Promise.withResolvers<void>();
+  const hold = shownServerHold;
   return () => {
-    if (shown === held) shownServerHeld = false;
+    if (shownServerHold === hold) releaseServerHold();
   };
 }
 
@@ -160,13 +169,15 @@ export function isShownLocalBrain(brain: DeviceBrainRef): boolean {
 }
 
 export function shownLocalBrainServer(brain: DeviceBrainRef): string | null {
-  return shown?.kind === 'local' && shown.brain.brainId === brain.brainId && !shownServerHeld
+  return shown?.kind === 'local' &&
+    shown.brain.brainId === brain.brainId &&
+    shownServerHold === null
     ? shown.server
     : null;
 }
 
 export function shownServerOrigin(): string | null {
-  if (shownServerHeld) return null;
+  if (shownServerHold !== null) return null;
   return shown?.kind === 'local' || shown?.kind === 'lone-file' ? shown.server : null;
 }
 
@@ -199,7 +210,7 @@ export function localPageServer(subject: ShownBrain | null = shown): LocalPageSe
       return undefined;
     return { origin: window.location.origin, brainId: pinnedBrowserLocalBrainId };
   }
-  if (subject === null || (subject === shown && shownServerHeld)) return undefined;
+  if (subject === null || (subject === shown && shownServerHold !== null)) return undefined;
   return {
     origin: subject.server,
     brainId: subject.kind === 'local' ? subject.brain.brainId : undefined,

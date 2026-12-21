@@ -100,7 +100,7 @@ import {
   transitionAddToCloud,
 } from './add-to-cloud-state';
 import { branchSelections, initialBranchChoices } from './CloudFolderBranchPicker';
-import { MoveStartAcceptedContext } from './move-failure-arrival';
+import { MoveStartAcceptedContext, reportMoveToSource } from './move-failure-arrival';
 
 export type AddToCloudBridge = {
   readonly cloud: Pick<
@@ -163,11 +163,16 @@ function audienceOf(value: string): BrainAudience {
   return value === 'restricted' ? 'restricted' : 'team';
 }
 
+async function readAndReportStatus(bridge: AddToCloudBridge): Promise<CloudConvertStatus | null> {
+  const status = await bridge.cloud.convertStatus();
+  reportCloudConvertStatus(status);
+  if (status !== null) reportMoveToSource(status);
+  return status;
+}
+
 async function readStatus(bridge: AddToCloudBridge): Promise<CloudConvertStatus | null> {
   try {
-    const status = await bridge.cloud.convertStatus();
-    reportCloudConvertStatus(status);
-    return status;
+    return await readAndReportStatus(bridge);
   } catch (error) {
     console.warn('[AddToCloudDialog] convertStatus failed:', error);
     return null;
@@ -634,8 +639,7 @@ export function AddToCloudDialog({
       const result = await bridge.cloud.convertResume(status.attemptId);
       if (!result.ok) {
         if (result.reason === 'unavailable') {
-          const current = await bridge.cloud.convertStatus();
-          reportCloudConvertStatus(current);
+          const current = await readAndReportStatus(bridge);
           send({ kind: 'resume-checked', attemptId: status.attemptId, status: current });
           return;
         }

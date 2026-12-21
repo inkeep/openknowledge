@@ -179,7 +179,9 @@ describe('the windows a move to the Cloud uses', () => {
       },
     );
 
-    expect(rig.landedIn).toEqual([{ window: moving.id, target: { kind: 'brain', brain } }]);
+    expect(rig.landedIn).toEqual([
+      { window: moving.id, target: { kind: 'brain', brain, reopenAfterMove: true } },
+    ]);
     expect(rig.landed).toEqual([]);
     expect(moving.window.calls).toEqual([]);
   });

@@ -1,6 +1,15 @@
 import type { DeviceBrainId } from '@inkeep/openknowledge-core/names';
 import type { BrainOpenAnswer, BrainOpenFailure } from '@inkeep/openknowledge-core/shell-bridge';
-import { createContext, useEffect, useEffectEvent, useReducer, useRef, useState } from 'react';
+import {
+  createContext,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useReducer,
+  useRef,
+  useState,
+} from 'react';
+import { registerMoveFailureArrival } from '@/components/cloud/move-failure-arrival';
 import { getBrainScope, getBrainScopeSignal, switchBrainScope } from '@/lib/brain-scope';
 import {
   LOCAL_BRAIN_OPENING,
@@ -33,6 +42,7 @@ export interface LocalBrainOpen {
   readonly state: LocalBrainOpenState;
   readonly reopening: LocalBrainReopen;
   readonly holdReopen: HoldReopen;
+  recordMoveStart(attemptId: string): void;
   tryAgain(stopHolder?: boolean): void;
   cancel(): void;
 }
@@ -42,6 +52,7 @@ export function useLocalBrainOpen(
   enter: (server: string) => void,
 ): LocalBrainOpen {
   const [opened, dispatch] = useReducer(transitionLocalBrainOpen, LOCAL_BRAIN_OPENING);
+  const [acceptedAttemptId, recordMoveStart] = useState<string | null>(null);
   const [attempt, setAttempt] = useState<OpenAttempt>({ resetScope: false, stopHolder: false });
   const [switching, setSwitching] = useState<ServerSwitch | null>(null);
   const waiting = useRef<string | null>(null);
@@ -53,6 +64,30 @@ export function useLocalBrainOpen(
     dispatch({ kind: 'retried' });
     setAttempt({ stopHolder, resetScope });
   }
+
+  useLayoutEffect(() => {
+    if (
+      acceptedAttemptId === null ||
+      switching !== null ||
+      opened.kind !== 'failed' ||
+      opened.failure.kind !== 'moved-to-cloud' ||
+      opened.failure.conversion.state !== 'converting'
+    )
+      return;
+    const { projectUrl } = opened.failure.conversion;
+    return registerMoveFailureArrival({
+      attemptId: acceptedAttemptId,
+      projectUrl,
+      showMoved: () =>
+        dispatch({
+          kind: 'answered',
+          answer: {
+            kind: 'failed',
+            failure: { kind: 'moved-to-cloud', conversion: { state: 'converted', projectUrl } },
+          },
+        }),
+    });
+  }, [acceptedAttemptId, opened, switching]);
 
   const recoverAfterMove = useEffectEvent(() => {
     tryAgain(false, opened.kind === 'ready');
@@ -135,6 +170,7 @@ export function useLocalBrainOpen(
 
   return {
     state: switching === null ? opened : LOCAL_BRAIN_OPENING,
+    recordMoveStart,
     holdReopen: () => {
       const { promise, resolve } = Promise.withResolvers<ReopenDecision>();
       deletionHold.current = promise;

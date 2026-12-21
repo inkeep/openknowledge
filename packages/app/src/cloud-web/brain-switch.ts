@@ -264,6 +264,7 @@ async function withdrawSettlingSwitch(router: CloudWebRouter): Promise<void> {
 }
 
 function readerChangedAddress(from: HistoryLocation, to: HistoryLocation): boolean {
+  if (from === to) return false;
   const moved = to.href !== from.href || to.state.__TSR_index !== from.state.__TSR_index;
   return moved && !wasAutomaticDocumentSelection(from, to);
 }

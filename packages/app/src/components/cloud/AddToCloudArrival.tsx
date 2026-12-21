@@ -8,8 +8,8 @@ import type { CloudConvertStatus } from '@/lib/desktop-bridge-types';
 import type { AddToCloudBridge } from './AddToCloudDialog';
 import { LazyAddToCloudDialog } from './LazyAddToCloudDialog';
 import {
-  getMoveFailureArrival,
   type MoveFailureArrival,
+  reportMoveToSource,
   subscribeMoveFailureArrival,
 } from './move-failure-arrival';
 
@@ -37,16 +37,16 @@ export function AddToCloudArrival({ bridge }: { bridge: AddToCloudBridge }) {
       bridge.cloud
         .convertStatus()
         .then((status) => {
-          if (cancelled || status === null || status.attemptId === closedMove.read()) return;
-          const source = getMoveFailureArrival();
-          const matchesSource =
-            source !== null &&
-            source.attemptId === status.attemptId &&
-            source.projectUrl === status.projectUrl;
-          if (registered !== null && (registered !== source || !matchesSource)) return;
+          if (cancelled || status === null) return;
+          const source = reportMoveToSource(status);
+          if (
+            status.attemptId === closedMove.read() ||
+            (registered !== null && registered !== source)
+          )
+            return;
           const moved = status.projectUrl ? parseCloudBrainUrl(status.projectUrl) : null;
           const landed = shownCloudBrain !== null && moved?.projectId === shownCloudBrain;
-          const failedOnSource = status.stage === 'failed' && matchesSource;
+          const failedOnSource = status.stage === 'failed' && source !== null;
           if (
             isConvertStageTerminal(status.stage) &&
             !failedOnSource &&

@@ -1,10 +1,12 @@
 import { createContext } from 'react';
+import type { CloudConvertStatus } from '@/lib/desktop-bridge-types';
 
 export const MoveStartAcceptedContext = createContext<((attemptId: string) => void) | null>(null);
 
 export type MoveFailureArrival = {
   readonly attemptId: string;
   readonly projectUrl: string;
+  showMoved(): void;
 };
 
 // precedent #project-scope-as-one-unit app-wide: the window's feedback eligibility follows the mounted refusal page.
@@ -23,8 +25,16 @@ export function registerMoveFailureArrival(arrival: MoveFailureArrival): () => v
   };
 }
 
-export function getMoveFailureArrival(): MoveFailureArrival | null {
-  return currentArrival;
+export function reportMoveToSource(status: CloudConvertStatus): MoveFailureArrival | null {
+  const source = currentArrival;
+  if (
+    source === null ||
+    source.attemptId !== status.attemptId ||
+    source.projectUrl !== status.projectUrl
+  )
+    return null;
+  if (status.stage === 'ready') source.showMoved();
+  return source;
 }
 
 export function subscribeMoveFailureArrival(

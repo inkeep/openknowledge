@@ -2,12 +2,9 @@ import type { DeviceBrainId } from '@inkeep/openknowledge-core/names';
 import { useLingui } from '@lingui/react/macro';
 import { useQuery } from '@tanstack/react-query';
 import { Outlet, useMatch, useRouter, useRouterState } from '@tanstack/react-router';
-import { useLayoutEffect, useState } from 'react';
+import { useLayoutEffect } from 'react';
 import { BrainProviders } from '@/App';
-import {
-  MoveStartAcceptedContext,
-  registerMoveFailureArrival,
-} from '@/components/cloud/move-failure-arrival';
+import { MoveStartAcceptedContext } from '@/components/cloud/move-failure-arrival';
 import { enterBrain } from '@/lib/brain-scope';
 import { useRecordFirstOpen } from '@/lib/data/opened-brains';
 import { thisComputerBrainsReadOptions } from '@/lib/data/this-computer-brains';
@@ -34,7 +31,6 @@ export function LocalBrainOpenPage({ brainId }: { brainId: DeviceBrainId }) {
   const router = useRouter();
   const editorShown =
     useMatch({ from: '/this-device/$brainId/', shouldThrow: false }) !== undefined;
-  const [acceptedAttemptId, setAcceptedAttemptId] = useState<string | null>(null);
   const listed = useQuery(thisComputerBrainsReadOptions()).data?.find(
     (brain) => brain.id === brainId,
   );
@@ -45,12 +41,6 @@ export function LocalBrainOpenPage({ brainId }: { brainId: DeviceBrainId }) {
   });
   const { state } = open;
   useRecordFirstOpen(state.kind === 'ready' ? { host: 'device', brainId } : undefined);
-  const refusedBrainUrl =
-    state.kind === 'failed' &&
-    state.failure.kind === 'moved-to-cloud' &&
-    state.failure.conversion.state === 'converting'
-      ? state.failure.conversion.projectUrl
-      : null;
   const deleteRequested = useRouterState({
     select: (shown) => `#${shown.location.hash}` === DELETE_BRAIN_HASH,
   });
@@ -62,13 +52,6 @@ export function LocalBrainOpenPage({ brainId }: { brainId: DeviceBrainId }) {
   useLayoutEffect(() => {
     if (deleteRequestSettled) void forgetDeleteLocalBrainRequest(router);
   }, [deleteRequestSettled, router]);
-  useLayoutEffect(() => {
-    if (acceptedAttemptId === null || refusedBrainUrl === null) return;
-    return registerMoveFailureArrival({
-      attemptId: acceptedAttemptId,
-      projectUrl: refusedBrainUrl,
-    });
-  }, [acceptedAttemptId, refusedBrainUrl]);
 
   switch (state.kind) {
     case 'opening':
@@ -104,7 +87,7 @@ export function LocalBrainOpenPage({ brainId }: { brainId: DeviceBrainId }) {
               reopening={open.reopening}
             />
             <LocalBrainSettingsOpener>
-              <MoveStartAcceptedContext value={setAcceptedAttemptId}>
+              <MoveStartAcceptedContext value={open.recordMoveStart}>
                 <EditorActivityRoute editorShown={editorShown} />
                 <Outlet />
                 <LocalBrainDeletionHold value={open.holdReopen}>

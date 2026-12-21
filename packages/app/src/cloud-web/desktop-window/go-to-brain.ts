@@ -1,6 +1,7 @@
 import type { BrainIdentity } from '@inkeep/openknowledge-core/names';
 import type { BrainDestination } from '@inkeep/openknowledge-core/shell-bridge';
 import { t } from '@lingui/core/macro';
+import { heldLocalServerRelease } from '@/lib/brain-scope';
 import { queryClient } from '@/lib/data/query-client';
 import {
   type NavigationOrder,
@@ -18,6 +19,7 @@ import { switchToLocalBrain } from './local-brain-navigation';
 export interface BrainArrival {
   readonly focus: 'stay' | 'heading' | 'files';
   readonly destination?: BrainDestination;
+  readonly reopenAfterMove?: true;
 }
 
 function goToCloudBrainByIdentity(
@@ -46,7 +48,7 @@ function goToCloudBrainByIdentity(
 export async function goToBrain(
   router: ShellRouter,
   brain: BrainIdentity,
-  { focus, destination }: BrainArrival,
+  { focus, destination, reopenAfterMove }: BrainArrival,
 ): Promise<void> {
   const hash = arrivalHash(brain, destination);
   const at = hash === undefined ? { keepsShownPage: true } : { hash };
@@ -58,6 +60,7 @@ export async function goToBrain(
   }
   const order = takePlaceInNavigationOrder(router);
   const arrival = await classifyCloudBrain(brain);
+  if (reopenAfterMove) await heldLocalServerRelease();
   if (order.superseded()) return;
   if (arrival.kind !== 'shown') {
     await goToCloudBrainByIdentity(router, brain, destination, order);

@@ -163,7 +163,8 @@ function LocalBrainDeletion({
         if (!(await saveBrainWorkBeforeSwitch({ unsent: 'refused' }))) return null;
       }
       if (scope.aborted || !dialogOpen()) return null;
-      const release = heldForRetry.current ?? hold?.();
+      const retryHold = heldForRetry.current;
+      const release = retryHold ?? hold?.();
       heldForRetry.current = null;
       function allowRetry() {
         if (dialogOpen()) heldForRetry.current = release ?? null;
@@ -176,6 +177,8 @@ function LocalBrainDeletion({
         },
       );
       if (answer.kind === 'deleted') release?.('deleted');
+      else if (retryHold === null && answer.kind === 'refused' && answer.refusal.reason === 'busy')
+        release?.('resume');
       else allowRetry();
       return answer;
     },

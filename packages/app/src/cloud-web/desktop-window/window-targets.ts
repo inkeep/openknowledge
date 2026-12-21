@@ -183,7 +183,11 @@ export async function goToWindowTarget(
       return false;
     }
     case 'brain':
-      await goToBrain(router, target.brain, { focus: 'heading', destination: target.destination });
+      await goToBrain(router, target.brain, {
+        focus: 'heading',
+        destination: target.destination,
+        reopenAfterMove: target.reopenAfterMove,
+      });
       return false;
     case 'cloud-page':
       return goToCloudPage(router, target);
