@@ -15,7 +15,7 @@ import { dirname, join, resolve } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { SINGLE_FILE_PARENT_STOP } from '@inkeep/openknowledge-core';
-import { createEphemeralBrainDir, isProcessAlive } from '@inkeep/openknowledge-server';
+import { createEphemeralBrainDir } from '@inkeep/openknowledge-server';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { resolveDetachedSpawnArgs } from '../../src/main/resolve-detached-spawn-args.ts';
 import { configureBrainGitRepositories } from '../support/git-fixture.test-helper.ts';
@@ -153,7 +153,7 @@ describe('ephemeral single-file lifecycle (real CLI)', () => {
     while (Date.now() < releaseDeadline) {
       const current = readLock(lockDir);
       if (current === null || current.pid !== lock.pid) released = true;
-      if (!isProcessAlive(lock.pid)) exited = true;
+      if (child.exitCode !== null || child.signalCode !== null) exited = true;
       if (released && exited) break;
       await wait(POLL_INTERVAL_MS);
     }
