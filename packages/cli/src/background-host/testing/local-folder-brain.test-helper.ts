@@ -1,6 +1,8 @@
 import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { DESKTOP_PRODUCTS } from '@inkeep/openknowledge-core';
+import { brainStateRoot } from '@inkeep/openknowledge-core/brain-discovery';
 import { DEFAULT_DIAGNOSTICS_RECORD } from '@inkeep/openknowledge-core/settings';
 import {
   discoverLocalBrains,
@@ -13,6 +15,7 @@ import {
   type LocalFolderHostOptions,
   startLocalFolderHost,
 } from '@inkeep/openknowledge-node-sqlite-host/local-folder';
+import { onTestFinished } from 'vitest';
 
 export interface CreateFolderBrainOptions {
   readonly stateRoot: string;
@@ -60,6 +63,10 @@ export async function createLocalFolderBrain(
     async () => {
       const folder = options.folder ?? join(stateRoot, 'work', alias);
       mkdirSync(join(folder, '.openknowledge'), { recursive: true });
+      const folderState = brainStateRoot(folder);
+      if (options.folder === undefined && folderState !== folder) {
+        onTestFinished(() => rm(folderState, { recursive: true, force: true }));
+      }
       writeFileSync(join(folder, '.openknowledge', 'config.yml'), '');
       const files = options.files ?? { 'note.md': `# ${alias}\n` };
       for (const [relative, content] of Object.entries(files)) {

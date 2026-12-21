@@ -995,6 +995,7 @@ describe('WelcomeApp social sign-in', () => {
         await expect.element(row).toHaveStyle({ opacity: '0.5' });
       }
       expect(getComputedStyle(google).opacity).toBe('1');
+      await Promise.allSettled(google.getAnimations().map((animation) => animation.finished));
       expect(positions()).toEqual(before);
       await userEvent.keyboard('{Enter}{Enter}');
       expect(posts).toEqual([]);
