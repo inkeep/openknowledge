@@ -172,7 +172,8 @@ const NO_SLOTS: ShellTopBarSlotSetters = {
   paneSlot: () => undefined,
 };
 
-test('in a browser the top bar takes no window region', async () => {
+test('in a browser with a mouse the top bar takes no window region and stays unpinned', async () => {
+  expect(matchMedia('(pointer: fine)').matches).toBe(true);
   const root = createRootRoute({
     component: () => (
       <ShellSidebarProvider>
@@ -195,4 +196,5 @@ test('in a browser the top bar takes no window region', async () => {
   const bar = await screen.findByRole('banner', { name: 'Application' });
   expect(windowRegion(bar)).not.toBe('drag');
   for (const control of controlsIn(bar)) expect(windowRegion(control)).not.toBe('no-drag');
+  expect(getComputedStyle(bar).position).toBe('static');
 });

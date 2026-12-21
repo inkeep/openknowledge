@@ -53,8 +53,9 @@ export function ShellTopBar({
       className={cn(
         'grid h-(--ok-app-header-height) w-full shrink-0 grid-cols-[minmax(max-content,1fr)_minmax(0,auto)_minmax(max-content,1fr)] grid-rows-1 items-center bg-desk',
         'max-md:pointer-coarse:grid-cols-[max-content_minmax(0,auto)_minmax(max-content,1fr)]',
-        isElectronHost &&
-          '[-webkit-app-region:drag] [&_a]:[-webkit-app-region:no-drag] [&_button]:[-webkit-app-region:no-drag]',
+        isElectronHost
+          ? '[-webkit-app-region:drag] [&_a]:[-webkit-app-region:no-drag] [&_button]:[-webkit-app-region:no-drag]'
+          : 'pointer-coarse:sticky pointer-coarse:top-0',
       )}
     >
       <div
