@@ -451,6 +451,15 @@ function admitFocusedTextCaret(view: PMEditorView, event: KeyboardEvent): void {
   view.dispatch(view.state.tr.setSelection(nextSelection));
 }
 
+function keepTableCellUnderPointer(view: PMEditorView, event: MouseEvent): void {
+  if (event.button !== 0 || !(event.target instanceof Element) || !event.target.closest('td, th'))
+    return;
+  const scroller = editorScrollContainerOf(view.dom);
+  if (!scroller) return;
+  scroller.style.scrollPaddingBottom = '0px';
+  requestAnimationFrame(() => scroller.style.removeProperty('scroll-padding-bottom'));
+}
+
 function caretBlockIsVisible(view: PMEditorView): boolean {
   const { selection } = view.state;
   if (!(selection instanceof TextSelection) || !selection.empty || selection.$head.depth !== 1)
@@ -517,6 +526,7 @@ function buildEditorOptions(args: BuildEditorOptionsArgs): Partial<EditorOptions
       handleScrollToSelection: caretBlockIsVisible,
       handleDOMEvents: {
         ...clipboard.editorProps.handleDOMEvents,
+        mousedown: keepTableCellUnderPointer,
         keydown: (view, event: Event) => {
           if (event instanceof KeyboardEvent) admitFocusedTextCaret(view, event);
           return false;

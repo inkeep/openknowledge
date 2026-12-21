@@ -5,6 +5,8 @@ const SHORT_ROWS_MARKDOWN = `# Team tasks
 
 | Task | Owner | Status |
 |------|-------|--------|
+| Prep | Ada |
+| Draft |
 | Plan | Dima | First |
 | Break |
 | Build | Dima | Second |
@@ -41,14 +43,43 @@ test.beforeEach(async ({ page, api, workerServer }, testInfo) => {
   await api.seedDocs([{ name, markdown: SHORT_ROWS_MARKDOWN }]);
   await page.goto(`${workerServer.baseURL}/#/${name}.md`);
   await waitForActiveProviderSynced(page, { timeout: 30_000 });
-  await expect(page.locator(ROWS)).toHaveCount(6);
+  await expect(page.locator(ROWS)).toHaveCount(8);
+});
+
+test('Tab from the last cell of a short final row starts the next row', async ({ page }) => {
+  await cellWith(page, 'Total').click();
+  await page.keyboard.press('Tab');
+  await page.keyboard.type('Next');
+
+  await expect(page.locator(ROWS)).toHaveCount(9);
+  await expect(page.locator(ROWS).last().locator('td')).toHaveText(['Next', '', '']);
+  await expect(page.locator(ROWS).nth(7).locator('td')).toHaveText(['Total', '', '']);
+});
+
+test('deleting the first of two short rows keeps the header and the next row in place', async ({
+  page,
+}) => {
+  await openHandleMenu(page, 'Prep', 'Row options');
+  await page.getByRole('menuitem', { name: 'Delete row' }).click();
+
+  await expect
+    .poll(() => tableText(page))
+    .toEqual([
+      ['Task', 'Owner', 'Status'],
+      ['Draft', '', ''],
+      ['Plan', 'Dima', 'First'],
+      ['Break', '', ''],
+      ['Build', 'Dima', 'Second'],
+      ['Review', 'Dima', 'Third'],
+      ['Total', '', ''],
+    ]);
 });
 
 test('Shift+Down steps over a missing cell, and Cut changes only the selected cells', async ({
   page,
 }) => {
-  const firstRow = page.locator(ROWS).nth(1).locator('td');
-  await firstRow.nth(1).dragTo(firstRow.nth(2));
+  const plan = page.locator(ROWS).filter({ hasText: 'Plan' }).locator('td');
+  await plan.nth(1).dragTo(plan.nth(2));
   await page.keyboard.press('Shift+ArrowDown');
   await expect.poll(() => selectedText(page)).toEqual(['Dima', 'First', 'Dima', 'Second']);
 
@@ -60,6 +91,8 @@ test('Shift+Down steps over a missing cell, and Cut changes only the selected ce
     .poll(() => tableText(page))
     .toEqual([
       ['Task', 'Owner', 'Status'],
+      ['Prep', 'Ada', ''],
+      ['Draft', '', ''],
       ['Plan', '', ''],
       ['Break', '', ''],
       ['Build', '', ''],
@@ -77,6 +110,8 @@ test('the row handle of a short row selects and deletes only that row', async ({
     .poll(() => tableText(page))
     .toEqual([
       ['Task', 'Owner', 'Status'],
+      ['Prep', 'Ada', ''],
+      ['Draft', '', ''],
       ['Plan', 'Dima', 'First'],
       ['Break', '', ''],
       ['Build', 'Dima', 'Second'],
@@ -88,6 +123,78 @@ test('the column handle selects only its column when the last row is short', asy
   await openHandleMenu(page, 'Third', 'Column options');
 
   expect(await selectedText(page)).toEqual(['Status', 'First', 'Second', 'Third']);
+  await page.getByRole('menuitem', { name: 'Delete column' }).click();
+  await expect
+    .poll(() => tableText(page))
+    .toEqual([
+      ['Task', 'Owner'],
+      ['Prep', 'Ada'],
+      ['Draft', ''],
+      ['Plan', 'Dima'],
+      ['Break', ''],
+      ['Build', 'Dima'],
+      ['Review', 'Dima'],
+      ['Total', ''],
+    ]);
+});
+
+test('inserting a column shifts the values below a short row with their heading', async ({
+  page,
+}) => {
+  await openHandleMenu(page, 'Third', 'Column options');
+  await page.getByRole('menuitem', { name: 'Insert column left' }).click();
+  await expect
+    .poll(() => tableText(page))
+    .toEqual([
+      ['Task', 'Owner', '', 'Status'],
+      ['Prep', 'Ada', '', ''],
+      ['Draft', '', '', ''],
+      ['Plan', 'Dima', '', 'First'],
+      ['Break', '', '', ''],
+      ['Build', 'Dima', '', 'Second'],
+      ['Review', 'Dima', '', 'Third'],
+      ['Total', '', '', ''],
+    ]);
+});
+
+test('inserting below a short row adds one full row', async ({ page }) => {
+  await openHandleMenu(page, 'Break', 'Row options');
+  await page.getByRole('menuitem', { name: 'Insert row below' }).click();
+  await expect
+    .poll(() => tableText(page))
+    .toEqual([
+      ['Task', 'Owner', 'Status'],
+      ['Prep', 'Ada', ''],
+      ['Draft', '', ''],
+      ['Plan', 'Dima', 'First'],
+      ['Break', '', ''],
+      ['', '', ''],
+      ['Build', 'Dima', 'Second'],
+      ['Review', 'Dima', 'Third'],
+      ['Total', '', ''],
+    ]);
+});
+
+test('pasting across a short row preserves cells outside the selected columns', async ({
+  page,
+}) => {
+  const build = page.locator(ROWS).filter({ hasText: 'Build' }).locator('td');
+  await build.nth(1).dragTo(cellWith(page, 'Third'));
+  await page.keyboard.press('ControlOrMeta+c');
+  await cellWith(page, 'Plan').dragTo(build.nth(1));
+  await page.keyboard.press('ControlOrMeta+v');
+  await expect
+    .poll(() => tableText(page))
+    .toEqual([
+      ['Task', 'Owner', 'Status'],
+      ['Prep', 'Ada', ''],
+      ['Draft', '', ''],
+      ['Dima', 'Second', 'First'],
+      ['Dima', 'Third', ''],
+      ['Dima', 'Second', 'Second'],
+      ['Review', 'Dima', 'Third'],
+      ['Total', '', ''],
+    ]);
 });
 
 test('Shift+Right toward a missing cell keeps the selection', async ({ page }) => {
@@ -99,6 +206,8 @@ test('Shift+Right toward a missing cell keeps the selection', async ({ page }) =
     .poll(() => tableText(page))
     .toEqual([
       ['Task', 'Owner', 'Status'],
+      ['Prep', 'Ada', ''],
+      ['Draft', '', ''],
       ['', 'Dima', 'First'],
       ['', '', ''],
       ['Build', 'Dima', 'Second'],
@@ -116,8 +225,8 @@ test('a Cut across a short row and a paste give back every value in its place', 
       document.body.dataset.cutHtml = event.clipboardData?.getData('text/html');
     });
   });
-  const firstOwner = page.locator(ROWS).nth(1).locator('td').nth(1);
-  const lastStatus = page.locator(ROWS).nth(4).locator('td').nth(2);
+  const firstOwner = page.locator(ROWS).filter({ hasText: 'Plan' }).locator('td').nth(1);
+  const lastStatus = page.locator(ROWS).filter({ hasText: 'Review' }).locator('td').nth(2);
   await firstOwner.dragTo(lastStatus);
   await page.keyboard.press('ControlOrMeta+x');
 
@@ -133,6 +242,8 @@ test('a Cut across a short row and a paste give back every value in its place', 
     .poll(() => tableText(page))
     .toEqual([
       ['Task', 'Owner', 'Status'],
+      ['Prep', 'Ada', ''],
+      ['Draft', '', ''],
       ['Plan', 'Dima', 'First'],
       ['Break', '', ''],
       ['Build', 'Dima', 'Second'],

@@ -3,7 +3,7 @@ import { getSchema } from '@tiptap/core';
 import type { Node as PmNode } from '@tiptap/pm/model';
 import { EditorState, TextSelection } from '@tiptap/pm/state';
 import { CellSelection, cellAround, TableMap } from '@tiptap/pm/tables';
-import { describe, expect, test } from 'vitest';
+import { assert, describe, expect, test } from 'vitest';
 import { tableEnterDown } from './table-row-enter';
 
 const schema = getSchema(sharedExtensions);
@@ -63,6 +63,20 @@ function raggedTableDoc(): PmNode {
 }
 
 describe('tableEnterDown', () => {
+  test('Tab at the end of a short final row lands in the first column of the new row', () => {
+    const state = stateWithCaretInCell(raggedTableDoc(), 2, 1);
+    const tr = tableEnterDown(state, 'Tab');
+    assert(tr);
+    const next = state.apply(tr);
+    expect(caretCellRect(next)).toMatchObject({ top: 3, left: 0 });
+  });
+
+  test('Tab falls through when there is a next cell or the last row is full', () => {
+    expect(tableEnterDown(stateWithCaretInCell(raggedTableDoc(), 2, 0), 'Tab')).toBeNull();
+    expect(tableEnterDown(stateWithCaretInCell(raggedTableDoc(), 1, 2), 'Tab')).toBeNull();
+    expect(tableEnterDown(stateWithCaretInCell(makeTableDoc(3, 3), 2, 2), 'Tab')).toBeNull();
+  });
+
   test('caret in a cell with no cell below squares the table and moves the caret into the new cell', () => {
     const state = stateWithCaretInCell(raggedTableDoc(), 1, 2);
 

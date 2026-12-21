@@ -1,5 +1,5 @@
 diff --git a/dist/index.cjs b/dist/index.cjs
-index 6c65eb7d57e207a8cd1f2a2ae3bb99507c405cef..640a2f838cce232d8ab809059694403e9d84ae31 100644
+index 6c65eb7d57e207a8cd1f2a2ae3bb99507c405cef..2761d14dfecabbe9ffebd3afa89a5e56ffd35f4e 100644
 --- a/dist/index.cjs
 +++ b/dist/index.cjs
 @@ -69,10 +69,13 @@ var TableMap = class {
@@ -68,7 +68,94 @@ index 6c65eb7d57e207a8cd1f2a2ae3bb99507c405cef..640a2f838cce232d8ab809059694403e
  		}
  		return new CellSelection($anchorCell, $headCell);
  	}
-@@ -2164,7 +2171,7 @@ function shiftArrow(axis, dir) {
+@@ -1313,12 +1320,30 @@ function selectedRect(state) {
+ 		table
+ 	};
+ }
++function fillMissingCells(tr, rect) {
++	const { map, table, tableStart } = rect;
++	if (!map.problems) return rect;
++	const missing = new Map();
++	for (const problem of map.problems) if (problem.type == "missing") missing.set(problem.row, problem.n);
++	if (!missing.size) return rect;
++	table.forEach((row, offset, index) => {
++		const count = missing.get(index);
++		if (!count) return;
++		const type = row.lastChild ? row.lastChild.type : tableNodeTypes(table.type.schema).cell;
++		const end = tableStart + offset + row.nodeSize - 1;
++		tr.insert(tr.mapping.map(end), Array(count).fill(type.createAndFill()));
++	});
++	const filled = tableStart ? tr.doc.nodeAt(tableStart - 1) : tr.doc;
++	return { table: filled, tableStart, map: TableMap.get(filled) };
++}
+ /**
+ * Add a column at the given position in a table.
+ *
+ * @public
+ */
+-function addColumn(tr, { map, tableStart, table }, col) {
++function addColumn(tr, rect, col) {
++	const { map, tableStart, table } = fillMissingCells(tr, rect);
++	const mapStart = tr.mapping.maps.length;
+ 	let refColumn = col > 0 ? -1 : 0;
+ 	if (columnIsHeader(map, table, col + refColumn)) refColumn = col == 0 || col == map.width ? null : 0;
+ 	for (let row = 0; row < map.height; row++) {
+@@ -1326,12 +1351,12 @@ function addColumn(tr, { map, tableStart, table }, col) {
+ 		if (col > 0 && col < map.width && map.map[index - 1] == map.map[index]) {
+ 			const pos = map.map[index];
+ 			const cell = table.nodeAt(pos);
+-			tr.setNodeMarkup(tr.mapping.map(tableStart + pos), null, addColSpan(cell.attrs, col - map.colCount(pos)));
++			tr.setNodeMarkup(tr.mapping.slice(mapStart).map(tableStart + pos), null, addColSpan(cell.attrs, col - map.colCount(pos)));
+ 			row += cell.attrs.rowspan - 1;
+ 		} else {
+ 			const type = refColumn == null ? tableNodeTypes(table.type.schema).cell : table.nodeAt(map.map[index + refColumn]).type;
+ 			const pos = map.positionAt(row, col, table);
+-			tr.insert(tr.mapping.map(tableStart + pos), type.createAndFill());
++			tr.insert(tr.mapping.slice(mapStart).map(tableStart + pos), type.createAndFill());
+ 		}
+ 	}
+ 	return tr;
+@@ -1365,7 +1390,8 @@ function addColumnAfter(state, dispatch) {
+ /**
+ * @public
+ */
+-function removeColumn(tr, { map, table, tableStart }, col) {
++function removeColumn(tr, rect, col) {
++	const { map, table, tableStart } = fillMissingCells(tr, rect);
+ 	const mapStart = tr.mapping.maps.length;
+ 	for (let row = 0; row < map.height;) {
+ 		const index = row * map.width + col;
+@@ -1415,7 +1441,8 @@ function rowIsHeader(map, table, row) {
+ /**
+ * @public
+ */
+-function addRow(tr, { map, tableStart, table }, row) {
++function addRow(tr, rect, row) {
++	const { map, tableStart, table } = fillMissingCells(tr, rect);
+ 	let rowPos = tableStart;
+ 	for (let i = 0; i < row; i++) rowPos += table.child(i).nodeSize;
+ 	const cells = [];
+@@ -1467,7 +1494,8 @@ function addRowAfter(state, dispatch) {
+ /**
+ * @public
+ */
+-function removeRow(tr, { map, table, tableStart }, row) {
++function removeRow(tr, rect, row) {
++	const { map, table, tableStart } = fillMissingCells(tr, rect);
+ 	let rowPos = 0;
+ 	for (let i = 0; i < row; i++) rowPos += table.child(i).nodeSize;
+ 	const nextRow = rowPos + table.child(row).nodeSize;
+@@ -2087,7 +2115,8 @@ function insertCells(state, dispatch, tableStart, rect, cells) {
+ 	const { top, left } = rect;
+ 	const right = left + cells.width, bottom = top + cells.height;
+ 	const tr = state.tr;
+-	let mapFrom = 0;
++	({ table, map } = fillMissingCells(tr, { table, tableStart, map }));
++	let mapFrom = tr.mapping.maps.length;
+ 	function recomp() {
+ 		table = tableStart ? tr.doc.nodeAt(tableStart - 1) : tr.doc;
+ 		if (!table) throw new Error("No table found");
+@@ -2164,7 +2193,7 @@ function shiftArrow(axis, dir) {
  			cellSel = new CellSelection(state.doc.resolve(end));
  		}
  		const $head = nextCell(cellSel.$headCell, axis, dir);
@@ -77,7 +164,7 @@ index 6c65eb7d57e207a8cd1f2a2ae3bb99507c405cef..640a2f838cce232d8ab809059694403e
  		return maybeSetSelection(state, dispatch, new CellSelection(cellSel.$anchorCell, $head));
  	};
  }
-@@ -2214,7 +2221,7 @@ function handleMouseDown$1(view, startEvent) {
+@@ -2214,7 +2243,7 @@ function handleMouseDown$1(view, startEvent) {
  		startEvent.preventDefault();
  	} else if (!startDOMCell) return;
  	function setCellSelection($anchor$1, event) {
@@ -86,7 +173,7 @@ index 6c65eb7d57e207a8cd1f2a2ae3bb99507c405cef..640a2f838cce232d8ab809059694403e
  		const starting = tableEditingKey.getState(view.state) == null;
  		if (!$head || !inSameTable($anchor$1, $head)) if (starting) $head = $anchor$1;
  		else return;
-@@ -2233,11 +2240,12 @@ function handleMouseDown$1(view, startEvent) {
+@@ -2233,11 +2262,12 @@ function handleMouseDown$1(view, startEvent) {
  	}
  	function move(_event) {
  		const event = _event;
@@ -100,7 +187,7 @@ index 6c65eb7d57e207a8cd1f2a2ae3bb99507c405cef..640a2f838cce232d8ab809059694403e
  			if (!$anchor$1) return stop();
  		}
  		if ($anchor$1) setCellSelection($anchor$1, event);
-@@ -2264,6 +2272,58 @@ function domInCell(view, dom) {
+@@ -2264,6 +2294,58 @@ function domInCell(view, dom) {
  	for (; dom && dom != view.dom; dom = dom.parentNode) if (dom.nodeName == "TD" || dom.nodeName == "TH") return dom;
  	return null;
  }
@@ -160,7 +247,7 @@ index 6c65eb7d57e207a8cd1f2a2ae3bb99507c405cef..640a2f838cce232d8ab809059694403e
  	const mousePos = view.posAtCoords({
  		left: event.clientX,
 diff --git a/dist/index.js b/dist/index.js
-index 5b4ac25594ba5722409332b1e5c812f108c9bf11..8deb92c52f483390807f3ea1a4c1b7e06697c98e 100644
+index 5b4ac25594ba5722409332b1e5c812f108c9bf11..c7ecfb62a01e8b443d046b92aca759ff82f21794 100644
 --- a/dist/index.js
 +++ b/dist/index.js
 @@ -69,10 +69,13 @@ var TableMap = class {
@@ -229,7 +316,94 @@ index 5b4ac25594ba5722409332b1e5c812f108c9bf11..8deb92c52f483390807f3ea1a4c1b7e0
  		}
  		return new CellSelection($anchorCell, $headCell);
  	}
-@@ -2164,7 +2171,7 @@ function shiftArrow(axis, dir) {
+@@ -1313,12 +1320,30 @@ function selectedRect(state) {
+ 		table
+ 	};
+ }
++function fillMissingCells(tr, rect) {
++	const { map, table, tableStart } = rect;
++	if (!map.problems) return rect;
++	const missing = new Map();
++	for (const problem of map.problems) if (problem.type == "missing") missing.set(problem.row, problem.n);
++	if (!missing.size) return rect;
++	table.forEach((row, offset, index) => {
++		const count = missing.get(index);
++		if (!count) return;
++		const type = row.lastChild ? row.lastChild.type : tableNodeTypes(table.type.schema).cell;
++		const end = tableStart + offset + row.nodeSize - 1;
++		tr.insert(tr.mapping.map(end), Array(count).fill(type.createAndFill()));
++	});
++	const filled = tableStart ? tr.doc.nodeAt(tableStart - 1) : tr.doc;
++	return { table: filled, tableStart, map: TableMap.get(filled) };
++}
+ /**
+ * Add a column at the given position in a table.
+ *
+ * @public
+ */
+-function addColumn(tr, { map, tableStart, table }, col) {
++function addColumn(tr, rect, col) {
++	const { map, tableStart, table } = fillMissingCells(tr, rect);
++	const mapStart = tr.mapping.maps.length;
+ 	let refColumn = col > 0 ? -1 : 0;
+ 	if (columnIsHeader(map, table, col + refColumn)) refColumn = col == 0 || col == map.width ? null : 0;
+ 	for (let row = 0; row < map.height; row++) {
+@@ -1326,12 +1351,12 @@ function addColumn(tr, { map, tableStart, table }, col) {
+ 		if (col > 0 && col < map.width && map.map[index - 1] == map.map[index]) {
+ 			const pos = map.map[index];
+ 			const cell = table.nodeAt(pos);
+-			tr.setNodeMarkup(tr.mapping.map(tableStart + pos), null, addColSpan(cell.attrs, col - map.colCount(pos)));
++			tr.setNodeMarkup(tr.mapping.slice(mapStart).map(tableStart + pos), null, addColSpan(cell.attrs, col - map.colCount(pos)));
+ 			row += cell.attrs.rowspan - 1;
+ 		} else {
+ 			const type = refColumn == null ? tableNodeTypes(table.type.schema).cell : table.nodeAt(map.map[index + refColumn]).type;
+ 			const pos = map.positionAt(row, col, table);
+-			tr.insert(tr.mapping.map(tableStart + pos), type.createAndFill());
++			tr.insert(tr.mapping.slice(mapStart).map(tableStart + pos), type.createAndFill());
+ 		}
+ 	}
+ 	return tr;
+@@ -1365,7 +1390,8 @@ function addColumnAfter(state, dispatch) {
+ /**
+ * @public
+ */
+-function removeColumn(tr, { map, table, tableStart }, col) {
++function removeColumn(tr, rect, col) {
++	const { map, table, tableStart } = fillMissingCells(tr, rect);
+ 	const mapStart = tr.mapping.maps.length;
+ 	for (let row = 0; row < map.height;) {
+ 		const index = row * map.width + col;
+@@ -1415,7 +1441,8 @@ function rowIsHeader(map, table, row) {
+ /**
+ * @public
+ */
+-function addRow(tr, { map, tableStart, table }, row) {
++function addRow(tr, rect, row) {
++	const { map, tableStart, table } = fillMissingCells(tr, rect);
+ 	let rowPos = tableStart;
+ 	for (let i = 0; i < row; i++) rowPos += table.child(i).nodeSize;
+ 	const cells = [];
+@@ -1467,7 +1494,8 @@ function addRowAfter(state, dispatch) {
+ /**
+ * @public
+ */
+-function removeRow(tr, { map, table, tableStart }, row) {
++function removeRow(tr, rect, row) {
++	const { map, table, tableStart } = fillMissingCells(tr, rect);
+ 	let rowPos = 0;
+ 	for (let i = 0; i < row; i++) rowPos += table.child(i).nodeSize;
+ 	const nextRow = rowPos + table.child(row).nodeSize;
+@@ -2087,7 +2115,8 @@ function insertCells(state, dispatch, tableStart, rect, cells) {
+ 	const { top, left } = rect;
+ 	const right = left + cells.width, bottom = top + cells.height;
+ 	const tr = state.tr;
+-	let mapFrom = 0;
++	({ table, map } = fillMissingCells(tr, { table, tableStart, map }));
++	let mapFrom = tr.mapping.maps.length;
+ 	function recomp() {
+ 		table = tableStart ? tr.doc.nodeAt(tableStart - 1) : tr.doc;
+ 		if (!table) throw new Error("No table found");
+@@ -2164,7 +2193,7 @@ function shiftArrow(axis, dir) {
  			cellSel = new CellSelection(state.doc.resolve(end));
  		}
  		const $head = nextCell(cellSel.$headCell, axis, dir);
@@ -238,7 +412,7 @@ index 5b4ac25594ba5722409332b1e5c812f108c9bf11..8deb92c52f483390807f3ea1a4c1b7e0
  		return maybeSetSelection(state, dispatch, new CellSelection(cellSel.$anchorCell, $head));
  	};
  }
-@@ -2214,7 +2221,7 @@ function handleMouseDown$1(view, startEvent) {
+@@ -2214,7 +2243,7 @@ function handleMouseDown$1(view, startEvent) {
  		startEvent.preventDefault();
  	} else if (!startDOMCell) return;
  	function setCellSelection($anchor$1, event) {
@@ -247,7 +421,7 @@ index 5b4ac25594ba5722409332b1e5c812f108c9bf11..8deb92c52f483390807f3ea1a4c1b7e0
  		const starting = tableEditingKey.getState(view.state) == null;
  		if (!$head || !inSameTable($anchor$1, $head)) if (starting) $head = $anchor$1;
  		else return;
-@@ -2233,11 +2240,12 @@ function handleMouseDown$1(view, startEvent) {
+@@ -2233,11 +2262,12 @@ function handleMouseDown$1(view, startEvent) {
  	}
  	function move(_event) {
  		const event = _event;
@@ -261,7 +435,7 @@ index 5b4ac25594ba5722409332b1e5c812f108c9bf11..8deb92c52f483390807f3ea1a4c1b7e0
  			if (!$anchor$1) return stop();
  		}
  		if ($anchor$1) setCellSelection($anchor$1, event);
-@@ -2264,6 +2272,58 @@ function domInCell(view, dom) {
+@@ -2264,6 +2294,58 @@ function domInCell(view, dom) {
  	for (; dom && dom != view.dom; dom = dom.parentNode) if (dom.nodeName == "TD" || dom.nodeName == "TH") return dom;
  	return null;
  }

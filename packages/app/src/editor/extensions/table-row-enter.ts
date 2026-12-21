@@ -3,7 +3,10 @@ import type { EditorState, Transaction } from '@tiptap/pm/state';
 import { TextSelection } from '@tiptap/pm/state';
 import { addRow, cellAround, fixTables, TableMap } from '@tiptap/pm/tables';
 
-export function tableEnterDown(state: EditorState): Transaction | null {
+export function tableEnterDown(
+  state: EditorState,
+  key: 'Enter' | 'Tab' = 'Enter',
+): Transaction | null {
   const { selection } = state;
   if (!(selection instanceof TextSelection)) return null;
   const $cell = cellAround(selection.$from);
@@ -14,6 +17,11 @@ export function tableEnterDown(state: EditorState): Transaction | null {
   const map = TableMap.get(table);
   const rect = map.findCell($cell.pos - tableStart);
 
+  if (key === 'Tab') {
+    const lastCell = rect.bottom === map.height && $cell.index() === $cell.parent.childCount - 1;
+    if (!lastCell || rect.right === map.width) return null;
+  }
+
   if (rect.bottom === map.height) {
     const tr = addRow(
       state.tr,
@@ -23,7 +31,8 @@ export function tableEnterDown(state: EditorState): Transaction | null {
     const tableAfter = tr.doc.nodeAt(tableStart - 1);
     if (!tableAfter) return null;
     const mapAfter = TableMap.get(tableAfter);
-    const newCellPos = tableStart + mapAfter.positionAt(map.height, rect.left, tableAfter);
+    const column = key === 'Tab' ? 0 : rect.left;
+    const newCellPos = tableStart + mapAfter.positionAt(map.height, column, tableAfter);
     tr.setSelection(TextSelection.near(tr.doc.resolve(newCellPos + 1)));
     return tr.scrollIntoView();
   }
@@ -53,13 +62,15 @@ export const TableRowEnter = Extension.create({
   name: 'tableRowEnter',
 
   addKeyboardShortcuts() {
+    const moveDown = (key: 'Enter' | 'Tab') => {
+      const tr = tableEnterDown(this.editor.state, key);
+      if (!tr) return false;
+      this.editor.view.dispatch(tr);
+      return true;
+    };
     return {
-      Enter: ({ editor }) => {
-        const tr = tableEnterDown(editor.state);
-        if (!tr) return false;
-        editor.view.dispatch(tr);
-        return true;
-      },
+      Enter: () => moveDown('Enter'),
+      Tab: () => moveDown('Tab'),
     };
   },
 });
