@@ -1,4 +1,4 @@
 {
   "title": "Use the app",
-  "pages": ["edit-pages", "comments", "version-history", "folder-sync"]
+  "pages": ["edit-pages", "version-history", "folder-sync"]
 }

@@ -154,7 +154,6 @@ test('Overview links to every Cloud guide in the docs collection and sidebar', a
     'ai-tools/cli',
     'ai-tools/connect-mcp',
     'ai-tools/mcp-tools',
-    'app/comments',
     'app/edit-pages',
     'app/folder-sync',
     'app/version-history',

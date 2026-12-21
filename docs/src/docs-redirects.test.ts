@@ -34,7 +34,6 @@ test.each(permanentRenames)('permanently redirects %s and its Markdown versions'
 });
 
 test.each([
-  ['features/comments', 'app/comments'],
   ['features/share', 'teams/share-a-page'],
   ['features/cloud-projects', 'features/cloud-brains'],
   ['features/skills/cloud-projects', 'features/skills/cloud-brains'],
@@ -48,6 +47,19 @@ test.each([
     });
   }
 });
+
+test.each(['features/comments', 'app/comments'])(
+  'redirects the removed page %s to the Comments section and its Markdown versions',
+  (from) => {
+    for (const suffix of pageSuffixes) {
+      const source = `/docs/${from}${suffix}`;
+      expect(bySource.get(source), source).toMatchObject({
+        destination: `/docs/app/edit-pages${suffix.startsWith('.') ? suffix : '#comments'}`,
+        permanent: false,
+      });
+    }
+  },
+);
 
 test('redirects the removed Git repositories page and its older URLs to Folder sync', () => {
   for (const suffix of pageSuffixes) {
@@ -87,7 +99,6 @@ test.each([
   'ai-tools/cli',
   'ai-tools/connect-mcp',
   'ai-tools/mcp-tools',
-  'app/comments',
   'app/edit-pages',
   'app/folder-sync',
   'app/version-history',
