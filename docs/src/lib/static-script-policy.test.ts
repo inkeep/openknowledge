@@ -13,10 +13,11 @@ describe('the build script policy manifest', () => {
   it.for(['Next', 'Vercel'])(
     'advertises only matching immutable %s outputs',
     (format, { onTestFinished }) => {
-      const cwd = mkdtempSync(join(tmpdir(), 'markdown-twins-'));
-      onTestFinished(() => rmSync(cwd, { recursive: true, force: true }));
+      const root = mkdtempSync(join(tmpdir(), 'markdown-twins-'));
+      const cwd = join(root, 'docs');
+      onTestFinished(() => rmSync(root, { recursive: true, force: true }));
       const put = (path: string, value: unknown) => {
-        const file = join(cwd, '.next', path);
+        const file = join(root, 'docs/.next', path);
         mkdirSync(dirname(file), { recursive: true });
         writeFileSync(file, typeof value === 'string' ? value : JSON.stringify(value));
       };
