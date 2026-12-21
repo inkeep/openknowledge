@@ -59,15 +59,16 @@ export interface ProjectConfigScan {
 class TooLargeToCheck extends Error {}
 
 export async function findRunnableProjectConfig(
-  folder: string,
+  brainFolder: string,
   budgetMs = MAX_MS,
 ): Promise<ProjectConfigScan> {
+  const folder = await realpath(brainFolder);
   const found: string[] = [];
   const visited = new Set<string>();
   const deadline = Date.now() + budgetMs;
   let entries = 0;
   let complete = true;
-  const shown = (path: string, base = folder) => relative(base, path).split(sep).join('/');
+  const shown = (path: string) => relative(folder, path).split(sep).join('/');
   for (const file of RUNNABLE_FILES)
     if ((await kindOf(join(folder, file))) === 'file') found.push(file);
 
@@ -110,9 +111,8 @@ export async function findRunnableProjectConfig(
     const above = await configAbove(folder);
     for (const file of above.files) if ((await kindOf(file)) === 'file') found.push(shown(file));
     for (const { path, mode } of above.markdownFolders) await walk(path, 0, mode);
-    const resolved = await realpath(folder);
-    for (const file of mcpConfigsAbove(resolved))
-      if ((await kindOf(file)) === 'file') found.push(shown(file, resolved));
+    for (const file of mcpConfigsAbove(folder))
+      if ((await kindOf(file)) === 'file') found.push(shown(file));
   } catch (error) {
     if (!(error instanceof TooLargeToCheck)) throw error;
     complete = false;

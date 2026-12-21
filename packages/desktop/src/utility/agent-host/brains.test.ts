@@ -1567,7 +1567,11 @@ async function consentRequests(manager: AcpThreadManager, threadId: string) {
     if (frame.op !== 'events') return;
     for (const event of frame.events)
       if (event.kind === 'project_trust_consent_request')
-        requests.push({ requestId: event.requestId, brainId: event.brainId, found: event.found });
+        requests.push({
+          requestId: event.requestId,
+          brainId: event.brainId,
+          found: event.found.filter((path) => !path.startsWith('../')),
+        });
   });
   return requests;
 }
