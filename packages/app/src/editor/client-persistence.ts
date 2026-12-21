@@ -26,6 +26,7 @@ const DOCUMENT_COPY_BASE = 'ydoc-v1';
 const UPDATES_STORE_NAME = 'updates';
 const CUSTOM_STORE_NAME = 'custom';
 export const SERVER_SNAPSHOT_HASH_KEY = 'server-content-sha256';
+export const SERVER_CONFIRMED_STATE_KEY = 'server-confirmed-state';
 
 export function documentContentHash(doc: Y.Doc): Promise<string> {
   return sha256Hex(
@@ -89,8 +90,13 @@ export interface ClientPersistenceProvider {
   destroy(): Promise<void>;
   clearData(): Promise<void>;
   flushFullState(): Promise<FullStateFlush>;
-  storeUpdate(update: Uint8Array, serverContentHash?: Promise<string>): Promise<void>;
+  storeUpdate(
+    update: Uint8Array,
+    serverContentHash?: Promise<string>,
+    confirmedServerState?: Uint8Array,
+  ): Promise<void>;
   recordServerSnapshot?(snapshot: Uint8Array): Promise<void>;
+  recordConfirmedServerState?(state: Uint8Array): Promise<void>;
 }
 
 interface CreateClientPersistenceArgs extends PeekStoredLineageEpochArgs {
@@ -111,6 +117,9 @@ class ClientPersistenceImpl implements ClientPersistenceProvider {
   private _cleared = false;
   private _closedByAnotherTab = false;
   private _closedByBrowser = false;
+  private _latestConfirmedState: Uint8Array | null = null;
+  private _unwrittenConfirmedState: Uint8Array | null = null;
+  private _confirmedStateWrites: Promise<void> = Promise.resolve();
   readonly whenSynced: Promise<LocalCopyLoad>;
 
   constructor(args: CreateClientPersistenceArgs) {
@@ -174,12 +183,46 @@ class ClientPersistenceImpl implements ClientPersistenceProvider {
     const serverDoc = new Y.Doc();
     try {
       Y.applyUpdate(serverDoc, snapshot);
+      const confirmed = this.recordConfirmedServerState(Y.encodeSnapshot(Y.snapshot(serverDoc)));
       const hash = await documentContentHash(serverDoc);
-      if (this._idb._destroyed || this._closedByAnotherTab) return;
-      await this._idb.set(SERVER_SNAPSHOT_HASH_KEY, hash);
+      if (!this._idb._destroyed && !this._closedByAnotherTab)
+        await this._idb.set(SERVER_SNAPSHOT_HASH_KEY, hash);
+      await confirmed;
     } finally {
       serverDoc.destroy();
     }
+  }
+
+  recordConfirmedServerState(state: Uint8Array): Promise<void> {
+    this._latestConfirmedState = withConfirmedState(this._latestConfirmedState, state);
+    this._unwrittenConfirmedState = this._latestConfirmedState;
+    const write = this._confirmedStateWrites.then(() => this.writeUnwrittenConfirmedState());
+    this._confirmedStateWrites = write.catch(() => undefined);
+    return write;
+  }
+
+  private async writeUnwrittenConfirmedState(): Promise<void> {
+    const state = this._unwrittenConfirmedState;
+    if (state === null) return;
+    this._unwrittenConfirmedState = null;
+    const load = await this._databaseLoad;
+    if (load.kind !== 'loaded') return;
+    const db = this._idb.db;
+    if (
+      db === null ||
+      this._cleared ||
+      this._idb._destroyed ||
+      this._closedByAnotherTab ||
+      this._closedByBrowser
+    )
+      return;
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(CUSTOM_STORE_NAME, 'readwrite');
+      putConfirmedServerState(tx.objectStore(CUSTOM_STORE_NAME), state);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error ?? new Error('confirmed server state write failed'));
+      tx.onabort = () => reject(tx.error ?? new Error('confirmed server state write aborted'));
+    });
   }
 
   async destroy(): Promise<void> {
@@ -204,16 +247,21 @@ class ClientPersistenceImpl implements ClientPersistenceProvider {
     const db = this._idb._destroyed || this._closedByAnotherTab ? null : this._idb.db;
     if (db === null) {
       const fullState = Y.encodeStateAsUpdate(this._idb.doc);
-      await this.writeThroughOwnConnection((updates, stored) => {
-        const folded = updates.add(Y.mergeUpdates([...stored, fullState]));
-        folded.onsuccess = () => updates.delete(IDBKeyRange.upperBound(folded.result, true));
-      });
+      await this.writeThroughOwnConnection(
+        (updates, stored) => {
+          const folded = updates.add(Y.mergeUpdates([...stored, fullState]));
+          folded.onsuccess = () => updates.delete(IDBKeyRange.upperBound(folded.result, true));
+        },
+        undefined,
+        this._latestConfirmedState ?? undefined,
+      );
       return 'stored-only';
     }
     if (this._closedByBrowser) throw new ClientPersistenceClosedByBrowserError(this._dbName);
     const idb = this._idb;
+    const confirmedState = this._latestConfirmedState;
     await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(UPDATES_STORE_NAME, 'readwrite');
+      const tx = db.transaction([UPDATES_STORE_NAME, CUSTOM_STORE_NAME], 'readwrite');
       const store = tx.objectStore(UPDATES_STORE_NAME);
       const getAllReq = store.getAll();
       getAllReq.onerror = () =>
@@ -241,6 +289,8 @@ class ClientPersistenceImpl implements ClientPersistenceProvider {
             idb,
             false,
           );
+          if (confirmedState !== null)
+            putConfirmedServerState(tx.objectStore(CUSTOM_STORE_NAME), confirmedState);
           const addReq = store.add(Y.encodeStateAsUpdate(idb.doc));
           addReq.onerror = () => reject(addReq.error ?? new Error('flushFullState add failed'));
           addReq.onsuccess = () => {
@@ -260,14 +310,23 @@ class ClientPersistenceImpl implements ClientPersistenceProvider {
     return 'loaded-into-document';
   }
 
-  async storeUpdate(update: Uint8Array, serverContentHash?: Promise<string>): Promise<void> {
+  async storeUpdate(
+    update: Uint8Array,
+    serverContentHash?: Promise<string>,
+    confirmedServerState?: Uint8Array,
+  ): Promise<void> {
     if (this._cleared) return;
-    await this.writeThroughOwnConnection((updates) => updates.add(update), serverContentHash);
+    await this.writeThroughOwnConnection(
+      (updates) => updates.add(update),
+      serverContentHash,
+      confirmedServerState,
+    );
   }
 
   private async writeThroughOwnConnection(
     write: (updates: IDBObjectStore, stored: Uint8Array[]) => void,
     serverContentHash?: Promise<string>,
+    confirmedServerState?: Uint8Array,
   ): Promise<void> {
     const db = await openStoreDatabase(this._dbName);
     try {
@@ -291,9 +350,10 @@ class ClientPersistenceImpl implements ClientPersistenceProvider {
             return;
           }
           write(updates, rows);
-          if (hash !== undefined) {
-            tx.objectStore(CUSTOM_STORE_NAME).put(hash, SERVER_SNAPSHOT_HASH_KEY);
-          }
+          const custom = tx.objectStore(CUSTOM_STORE_NAME);
+          putConfirmedServerState(custom, confirmedServerState, (coversStored) => {
+            if (coversStored && hash !== undefined) custom.put(hash, SERVER_SNAPSHOT_HASH_KEY);
+          });
         };
         tx.oncomplete = () => resolve();
         tx.onerror = () => reject(tx.error ?? new Error('storeUpdate transaction failed'));
@@ -394,6 +454,44 @@ export async function listDocumentCopyNames(
     if (serverInstanceId === undefined) return isAccountBoundTail(tail) ? [tail[1]] : [];
     return tail.length === 3 && tail[1] === serverInstanceId ? [tail[2]] : [];
   });
+}
+
+function putConfirmedServerState(
+  custom: IDBObjectStore,
+  state: Uint8Array | undefined,
+  onCoverage?: (coversStored: boolean) => void,
+): void {
+  const read = custom.get(SERVER_CONFIRMED_STATE_KEY);
+  read.onsuccess = () => {
+    const storedBytes: Uint8Array | undefined = read.result;
+    if (state === undefined) {
+      onCoverage?.(storedBytes === undefined);
+      return;
+    }
+    if (storedBytes === undefined) {
+      custom.put(state, SERVER_CONFIRMED_STATE_KEY);
+      onCoverage?.(true);
+      return;
+    }
+    const writer = Y.decodeSnapshot(state);
+    const own = Y.createSnapshot(Y.mergeDeleteSets([writer.ds]), new Map(writer.sv));
+    const merged = mergeConfirmedSnapshots(Y.decodeSnapshot(storedBytes), own);
+    custom.put(Y.encodeSnapshot(merged), SERVER_CONFIRMED_STATE_KEY);
+    onCoverage?.(Y.equalSnapshots(merged, own));
+  };
+}
+
+function mergeConfirmedSnapshots(known: Y.Snapshot, added: Y.Snapshot): Y.Snapshot {
+  const sv = new Map(known.sv);
+  for (const [client, clock] of added.sv) sv.set(client, Math.max(clock, sv.get(client) ?? 0));
+  return Y.createSnapshot(Y.mergeDeleteSets([known.ds, added.ds]), sv);
+}
+
+function withConfirmedState(known: Uint8Array | null, added: Uint8Array): Uint8Array {
+  if (known === null) return added;
+  return Y.encodeSnapshot(
+    mergeConfirmedSnapshots(Y.decodeSnapshot(known), Y.decodeSnapshot(added)),
+  );
 }
 
 function openStoreDatabase(dbName: StoredDatabaseName): Promise<IDBDatabase> {

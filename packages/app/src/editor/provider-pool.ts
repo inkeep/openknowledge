@@ -178,6 +178,7 @@ import {
   preserveDocument,
   preserveReplacedLineage,
   type RecoveryCopySelection,
+  type RenameRecoveryInput,
   type ReplacedLineage,
   selectionFromDelta,
 } from './recovered-edits-preservation';
@@ -464,6 +465,16 @@ function advanceHeldClocks(clocks: Map<number, number>, ranges: readonly ClockRa
   }
 }
 
+function confirmedServerState(entry: ActivePoolEntry): Uint8Array | null {
+  if (entry.serverHeldClocks === undefined) return null;
+  return Y.encodeSnapshot(
+    Y.createSnapshot(
+      entry.deletionReceipts?.confirmedDeletions ?? Y.createDeleteSet(),
+      new Map(entry.serverHeldClocks),
+    ),
+  );
+}
+
 function hasUnacknowledgedDiskEdits(
   entry: ActivePoolEntry,
   doc: Y.Doc = entry.provider.document,
@@ -555,6 +566,14 @@ function getEditorSchema(): ReturnType<typeof getSchema> {
 
 const RECYCLE_DEBOUNCE_MS = 4_000;
 const CLEAR_DATA_TIMEOUT_MS = 10_000;
+
+function holdsNoDocumentState(doc: Y.Doc): boolean {
+  return (
+    doc.store.clients.size === 0 &&
+    doc.store.pendingStructs === null &&
+    doc.store.pendingDs === null
+  );
+}
 
 export function hasMaterializedLocalContent(doc: Y.Doc): boolean {
   try {
@@ -1046,6 +1065,7 @@ export class ProviderPool {
       delete entry.serverSnapshot;
       entry.persistence = persistence;
       entry.persistenceBranch = UNKNOWN_BRANCH_SENTINEL;
+      this.recordConfirmedServerState(entry);
       this.notify();
       this.lifecycle.retry();
       this.scheduleCacheBackfill(entry, persistence);
@@ -1313,6 +1333,19 @@ export class ProviderPool {
 
   private emitStructuredClientRecoveryEvent(parts: Record<string, string | number>): void {
     console.warn(JSON.stringify(parts));
+  }
+
+  private recordConfirmedServerState(entry: ActivePoolEntry): void {
+    const state = confirmedServerState(entry);
+    if (state === null || entry.persistence === null) return;
+    void entry.persistence.recordConfirmedServerState?.(state).catch((error: unknown) => {
+      this.emitStructuredClientRecoveryEvent({
+        event: 'ok-client-server-snapshot-save-failed',
+        ...this.recoveryTelemetryBase(entry.documentPath),
+        via: 'confirmed-state',
+        errorName: error instanceof Error ? error.name : 'non-error-throw',
+      });
+    });
   }
 
   private async returnClaimedReplay(
@@ -1909,6 +1942,7 @@ export class ProviderPool {
       advanceHeldClocks(entry.serverHeldClocks, updateRanges(sync.decoded.structs));
       entry.deletionReceipts ??= new DocumentDeletionReceipts();
       entry.deletionReceipts.confirm(sync.decoded.ds);
+      this.recordConfirmedServerState(entry);
       if (incomingServerDoc === null) return;
       Y.applyUpdate(incomingServerDoc, sync.update);
       if (sync.kind !== 'snapshot') return;
@@ -1964,6 +1998,7 @@ export class ProviderPool {
       if (serverClocks === null) return;
       entry.serverHeldClocks ??= new Map();
       advanceHeldClocks(entry.serverHeldClocks, stateVectorRanges(serverClocks));
+      this.recordConfirmedServerState(entry);
     };
     provider.on('message', onServerStateVector);
     const onDocumentSaveNotice = ({ payload }: onStatelessParameters) =>
@@ -2820,6 +2855,7 @@ export class ProviderPool {
             advanceHeldClocks(entry.serverHeldClocks, ranges);
             entry.deletionReceipts ??= new DocumentDeletionReceipts();
             entry.deletionReceipts.confirm(decoded.ds);
+            this.recordConfirmedServerState(entry);
             this.runHeldWritesIfLocalEditsReachedServer(entry);
             this.emitCommitted(documentPath);
           },
@@ -3894,6 +3930,8 @@ export class ProviderPool {
   ): Promise<void> {
     const entry = this.entries.get(fromDocumentPath);
     const liveDoc = entry?.kind === 'active' ? entry.provider.document : null;
+    const hasWaitingSource = () =>
+      this.pendingDocumentSync?.waitingPaths().includes(fromDocumentPath) === true;
     const branch = entry?.persistenceBranch ?? UNKNOWN_BRANCH_SENTINEL;
     let storedSourceServerHeld: ReadonlySet<string> | undefined;
     if (entry === undefined && !this.bufferedUpdates.has(fromDocumentPath)) {
@@ -3929,7 +3967,54 @@ export class ProviderPool {
         this.renameSources.delete(toDocumentPath);
       }
     }
-    await localCopyLoadFailed(entry?.persistence);
+    const persistence = entry?.persistence;
+    const loadFailed = await localCopyLoadFailed(persistence);
+    const hasPendingEdits: RenameRecoveryInput['hasPendingEdits'] = (stored) => {
+      if (liveDoc === null) return false;
+      if (
+        entry?.kind !== 'active' ||
+        this.entries.get(fromDocumentPath) !== entry ||
+        entry.provider.document !== liveDoc
+      )
+        return true;
+
+      const epoch = liveDoc.getMap(LIFECYCLE_ROOT).get(LINEAGE_EPOCH_KEY);
+      const incomplete = liveDoc.store.pendingStructs !== null || liveDoc.store.pendingDs !== null;
+      if (entry.hasSynced) {
+        if (
+          entry.serverHeldClocks !== undefined &&
+          typeof epoch === 'string' &&
+          epoch.length > 0 &&
+          this.readOnlyDocument === undefined
+        )
+          return incomplete || !this.serverHoldsDocumentContent(entry, liveDoc);
+        return this.hasPendingEdits(entry, liveDoc);
+      }
+
+      if (!entry.localLoadedSnapshot && holdsNoDocumentState(liveDoc) && !hasWaitingSource())
+        return false;
+      if (
+        stored !== null &&
+        this.readOnlyDocument === undefined &&
+        !entry.pendingBrainCopy &&
+        epoch === stored.epoch &&
+        entry.lineageEpochRecordAtOpen === stored.epoch &&
+        !loadFailed &&
+        persistence != null &&
+        entry.persistence === persistence &&
+        persistence.synced &&
+        entry.localLoadedSnapshot
+      ) {
+        return (
+          incomplete ||
+          this.hasLocalEditsBeforeFirstSync(entry, liveDoc) ||
+          hasUnacknowledgedDiskEdits(entry, liveDoc) ||
+          hasWaitingSource() ||
+          !Y.snapshotContainsUpdate(stored.snapshot, Y.encodeStateAsUpdate(liveDoc))
+        );
+      }
+      return this.hasPendingEdits(entry, liveDoc) || hasMaterializedLocalContent(liveDoc);
+    };
     const destination = this.entries.get(toDocumentPath);
     const holdServerHeldSource = () => {
       if (destination === undefined || this.entries.get(toDocumentPath) !== destination) return;
@@ -3944,8 +4029,7 @@ export class ProviderPool {
       for (const markdown of sourceServerHeld) held.add(markdown);
       this.renamedSourceServerHeld.set(destination, held);
     };
-    const publish = (buffered: BufferedReplayUpdate | null) => {
-      if (buffered === null) return;
+    const publish = (buffered: BufferedReplayUpdate) => {
       holdServerHeldSource();
       this.bufferedUpdates.set(toDocumentPath, buffered);
     };
@@ -3958,13 +4042,8 @@ export class ProviderPool {
         toDocumentPath,
         serverInstanceId: this.persistenceInstanceId(),
         liveDoc,
-        hasSynced: entry?.hasSynced ?? false,
-        unsyncedChanges:
-          entry !== undefined &&
-          liveDoc !== null &&
-          (entry.kind !== 'active' || this.hasPendingEdits(entry, liveDoc))
-            ? 1
-            : 0,
+        hasPendingEdits,
+        hasWaitingSource,
         bufferedState:
           this.bufferedUpdates.get(toDocumentPath)?.fullState ??
           this.bufferedUpdates.get(fromDocumentPath)?.fullState ??
@@ -3974,13 +4053,18 @@ export class ProviderPool {
           holdServerHeldSource();
         },
       });
-    publish(await capture());
+    const first = await capture();
+    if (first.buffered !== null) publish(first.buffered);
     await consumeReplayOutboxEntry({
       ...this.recoveryScope(),
       branch,
       documentPath: fromDocumentPath,
     });
-    publish(await capture());
+    while (true) {
+      const final = await capture();
+      if (final.buffered !== null) publish(final.buffered);
+      if (final.isCurrent()) break;
+    }
     this.closingForRename.add(fromDocumentPath);
     const sourceCleared = this.runCloseAndClearPersistence(fromDocumentPath, true);
     this.closingForRename.delete(fromDocumentPath);
@@ -5860,6 +5944,7 @@ export class ProviderPool {
             serverContentHash: serverHeld
               ? documentContentHash(entry.provider.document)
               : entry.serverContentHash,
+            confirmedServerState: confirmedServerState(entry) ?? undefined,
           }
         : null;
     const pendingRecycleTimer = entry.pendingRecycleTimer;
@@ -5986,7 +6071,11 @@ export class ProviderPool {
     if (keepsEdits) noteEditsBeingKept(keep(), whileShown);
     if (serverCopy !== null) {
       void serverCopy.persistence
-        .storeUpdate(serverCopy.update, serverCopy.serverContentHash)
+        .storeUpdate(
+          serverCopy.update,
+          serverCopy.serverContentHash,
+          serverCopy.confirmedServerState,
+        )
         .catch((err: unknown) => {
           if (err instanceof ClientPersistenceLineageMismatchError) {
             this.reportCopyOfOtherLineage(documentPath, 'teardown', err);

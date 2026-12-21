@@ -17,7 +17,7 @@ import {
 } from '../../src/editor/client-removal-reconciliation';
 import { ProviderPool } from '../../src/editor/provider-pool.test-helper';
 import { readRecoveredEdits } from '../../src/editor/recovered-edits';
-import { readReplayOutboxEntry } from '../../src/editor/replay-outbox';
+import { readReplayOutboxEntry, writeReplayOutboxEntry } from '../../src/editor/replay-outbox';
 import { localBrainScope } from '../../src/editor/stored-names.test-helper';
 import { CollaborationLifecycle } from '../../src/lib/collaboration-lifecycle';
 import { CollaborationSession } from '../../src/lib/collaboration-session';
@@ -115,7 +115,7 @@ async function openTab(
       const persistence = createClientPersistence(args);
       const storeUpdate = persistence.storeUpdate.bind(persistence);
       const flushFullState = persistence.flushFullState.bind(persistence);
-      persistence.storeUpdate = (update, hash) => recordWrite(storeUpdate(update, hash));
+      persistence.storeUpdate = (...args) => recordWrite(storeUpdate(...args));
       persistence.flushFullState = () => recordWrite(flushFullState());
       return persistence;
     },
@@ -537,6 +537,9 @@ test('moving a page that another tab has open leaves no recovery copy in either 
     branch: mover.entry.persistenceBranch,
     documentPath: toDocumentPath,
   };
+  const sourceOutbox = { ...destinationOutbox, documentPath: fromDocumentPath };
+  const fullState = Y.encodeStateAsUpdate(mover.entry.provider.document);
+  const replay = { fullState, delta: fullState, requireSameLineage: true };
   const outboxWhenViewerCleared: boolean[] = [];
   const preserve = viewer.pool.preservePendingEdits.bind(viewer.pool);
   vi.spyOn(viewer.pool, 'preservePendingEdits').mockImplementation(
@@ -549,9 +552,20 @@ test('moving a page that another tab has open leaves no recovery copy in either 
 
   await moveOnServer(server, fromDocumentPath, toDocumentPath);
   await waitForServerClose(mover, 'renamed');
+  expect(mover.pool.hasPendingReplay()).toBe(false);
+  expect(await writeReplayOutboxEntry(sourceOutbox, replay)).toBe(true);
+  expect(await readReplayOutboxEntry(sourceOutbox)).toEqual(replay);
+  expect(await readReplayOutboxEntry(destinationOutbox)).toBeNull();
   await mover.reconciler.reconcileLocalRename({
     renamed: [{ fromPath: fromDocumentPath, toPath: toDocumentPath }],
   });
+  const transferred = await readReplayOutboxEntry(destinationOutbox);
+  if (!transferred)
+    throw new Error('Expected a replay before the other tab clears the destination');
+  const copy = new Y.Doc();
+  cleanups.push(() => copy.destroy());
+  Y.applyUpdate(copy, transferred.fullState);
+  expect(copy.getText('source').toString()).toContain(TYPED);
   await pollUntil(
     () => viewer.serverDrivenCount() > 0,
     15_000,

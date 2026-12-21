@@ -10,6 +10,7 @@ import { computeUnsyncedUpdate } from './client-persistence';
 import { markdownOfFragment } from './fragment-markdown';
 import {
   type HeldPageResume,
+  isHeldByServer,
   isServerSnapshot,
   type RecoveredEdit,
   type RecoveredEditReason,
@@ -164,6 +165,10 @@ export class DocumentDeletionReceipts {
     return new Set(this.pending.keys());
   }
 
+  get confirmedDeletions(): ReturnType<typeof Y.createDeleteSet> {
+    return this.confirmed;
+  }
+
   record(transaction: Y.Transaction): void {
     if (transaction.deleteSet.clients.size === 0) return;
     const names = new Map<object, string>(
@@ -252,11 +257,15 @@ export function hasUnsentDocumentContent(
   serverHeldClocks: ReadonlyMap<number, number> | undefined,
   unsentDeletions: ReadonlySet<string>,
 ): boolean {
-  const edited = rootsWithUnsentChanges(doc, {
+  return hasContentChanges(doc, {
     baseline:
       serverHeldClocks === undefined ? null : Y.encodeStateVector(new Map(serverHeldClocks)),
     unsentDeletions,
   });
+}
+
+function hasContentChanges(doc: Y.Doc, selection: RecoveryCopySelection): boolean {
+  const edited = rootsWithUnsentChanges(doc, selection);
   return edited === null || edited.has('source') || edited.has('default');
 }
 
@@ -409,6 +418,8 @@ export async function preserveReplacedLineage(
   }
 }
 
+type ConfirmedStoredSource = { readonly epoch: string; readonly snapshot: Y.Snapshot };
+
 export interface RenameRecoveryInput {
   scope: RecoveryScope;
   branch: string;
@@ -416,8 +427,8 @@ export interface RenameRecoveryInput {
   toDocumentPath: string;
   serverInstanceId: string | null;
   liveDoc: Y.Doc | null;
-  hasSynced: boolean;
-  unsyncedChanges: number;
+  hasPendingEdits: (stored: ConfirmedStoredSource | null) => boolean;
+  hasWaitingSource: () => boolean;
   bufferedState: Uint8Array | null;
   onServerHeldStoredSource: (forms: ReadonlySet<string>) => void;
 }
@@ -481,31 +492,35 @@ export async function captureRenamedEdits(input: RenameRecoveryInput) {
           documentPath: fromDocumentPath,
         });
   const storedDoc = stored?.document ?? null;
+  const storedHeldByServer = stored !== null && isHeldByServer(stored);
   const durable = await readReplayOutboxEntry({ ...scope, branch, documentPath: fromDocumentPath });
   const scratch = new Y.Doc();
-  let pending =
-    input.unsyncedChanges > 0 ||
-    (!input.hasSynced &&
-      liveDoc !== null &&
-      (liveDoc.getText('source').length > 0 || liveDoc.getXmlFragment('default').length > 0));
+  let pending = false;
+  let confirmedSource: ConfirmedStoredSource | null = null;
   try {
     if (liveDoc !== null) Y.applyUpdate(scratch, Y.encodeStateAsUpdate(liveDoc));
     if (storedDoc !== null) {
+      const epoch = storedDoc.getMap(LIFECYCLE_ROOT).get(LINEAGE_EPOCH_KEY);
       const sameEpoch =
-        liveDoc === null ||
-        storedDoc.getMap(LIFECYCLE_ROOT).get(LINEAGE_EPOCH_KEY) ===
-          liveDoc.getMap(LIFECYCLE_ROOT).get(LINEAGE_EPOCH_KEY);
+        liveDoc === null || epoch === liveDoc.getMap(LIFECYCLE_ROOT).get(LINEAGE_EPOCH_KEY);
       if (sameEpoch) {
-        if (await isServerSnapshot(storedDoc, stored))
-          input.onServerHeldStoredSource(markdownForms(storedDoc));
-        pending ||=
-          liveDoc === null ||
-          storedDoc.getText('source').toString() !== liveDoc.getText('source').toString();
+        const confirmed = await isServerSnapshot(storedDoc, stored);
+        if (confirmed) input.onServerHeldStoredSource(markdownForms(storedDoc));
         Y.applyUpdate(scratch, Y.encodeStateAsUpdate(storedDoc));
-        pending ||=
-          liveDoc !== null &&
-          scratch.getXmlFragment('default').toString() !==
-            liveDoc.getXmlFragment('default').toString();
+        pending = storedDoc.store.pendingStructs !== null || storedDoc.store.pendingDs !== null;
+        if (liveDoc === null) {
+          pending ||=
+            typeof epoch !== 'string' ||
+            epoch.length === 0 ||
+            input.hasWaitingSource() ||
+            !storedHeldByServer;
+        } else if (storedHeldByServer) {
+          if (typeof epoch === 'string' && epoch.length > 0)
+            confirmedSource = { epoch, snapshot: Y.snapshot(storedDoc) };
+        } else {
+          const delta = computeUnsyncedUpdate(storedDoc, Y.encodeStateVector(liveDoc));
+          pending ||= hasContentChanges(storedDoc, selectionFromDelta(storedDoc, delta, liveDoc));
+        }
       } else
         await preserveDocument(
           scope,
@@ -545,7 +560,10 @@ export async function captureRenamedEdits(input: RenameRecoveryInput) {
         buffer.destroy();
       }
     }
-    if (!pending) return null;
+    if (!pending) {
+      const isCurrent = () => !input.hasPendingEdits(confirmedSource);
+      if (isCurrent()) return { buffered: null, isCurrent };
+    }
     while (true) {
       const liveState = liveDoc === null ? null : Y.encodeStateAsUpdate(liveDoc);
       if (liveState !== null) Y.applyUpdate(scratch, liveState);
@@ -564,14 +582,15 @@ export async function captureRenamedEdits(input: RenameRecoveryInput) {
         ))
       )
         throw new Error('Cannot durably preserve renamed edits');
-      const current = liveDoc === null ? null : Y.encodeStateAsUpdate(liveDoc);
-      if (
-        liveState === null ||
-        current === null ||
-        (liveState.length === current.length &&
-          liveState.every((byte, index) => byte === current[index]))
-      )
-        return buffered;
+      const isCurrent = () => {
+        if (liveDoc === null || liveState === null) return true;
+        const current = Y.encodeStateAsUpdate(liveDoc);
+        return (
+          liveState.length === current.length &&
+          liveState.every((byte, index) => byte === current[index])
+        );
+      };
+      if (isCurrent()) return { buffered, isCurrent };
     }
   } finally {
     storedDoc?.destroy();

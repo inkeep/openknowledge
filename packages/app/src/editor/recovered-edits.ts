@@ -15,6 +15,7 @@ import {
   clientPersistenceDbName,
   documentContentHash,
   type PeekStoredLineageEpochArgs,
+  SERVER_CONFIRMED_STATE_KEY,
   SERVER_SNAPSHOT_HASH_KEY,
 } from './client-persistence';
 
@@ -304,6 +305,14 @@ export async function removeRecoveredEdit(scope: RecoveryScope, id: string): Pro
 export interface StoredDocument {
   document: Y.Doc;
   serverStateHash: string | null;
+  confirmedServerState: Y.Snapshot | null;
+}
+
+export function isHeldByServer(stored: StoredDocument): boolean {
+  return (
+    stored.confirmedServerState !== null &&
+    Y.snapshotContainsUpdate(stored.confirmedServerState, Y.encodeStateAsUpdate(stored.document))
+  );
 }
 
 export async function isServerSnapshot(
@@ -337,22 +346,26 @@ export async function readStoredDocument(
       request.onerror = () => reject(request.error);
     });
     if (updates.length === 0) return null;
-    const serverStateHash = db.objectStoreNames.contains('custom')
-      ? await new Promise<unknown>((resolve, reject) => {
-          const request = db
-            .transaction('custom')
-            .objectStore('custom')
-            .get(SERVER_SNAPSHOT_HASH_KEY);
-          request.onsuccess = () => resolve(request.result);
-          request.onerror = () => reject(request.error);
+    const [serverStateHash, confirmedServerState] = db.objectStoreNames.contains('custom')
+      ? await new Promise<[unknown, unknown]>((resolve, reject) => {
+          const custom = db.transaction('custom').objectStore('custom');
+          const hash = custom.get(SERVER_SNAPSHOT_HASH_KEY);
+          const confirmed = custom.get(SERVER_CONFIRMED_STATE_KEY);
+          hash.onerror = () => reject(hash.error);
+          confirmed.onerror = () => reject(confirmed.error);
+          confirmed.onsuccess = () => resolve([hash.result, confirmed.result]);
         })
-      : null;
+      : [null, null];
     const doc = new Y.Doc();
     try {
       for (const update of updates) Y.applyUpdate(doc, update);
       return {
         document: doc,
         serverStateHash: typeof serverStateHash === 'string' ? serverStateHash : null,
+        confirmedServerState:
+          confirmedServerState instanceof Uint8Array
+            ? Y.decodeSnapshot(confirmedServerState)
+            : null,
       };
     } catch (error) {
       doc.destroy();

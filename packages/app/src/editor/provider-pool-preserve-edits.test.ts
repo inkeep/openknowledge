@@ -15,7 +15,16 @@ import {
   writeVarUint,
   writeVarUint8Array,
 } from 'lib0/encoding';
-import { afterEach, describe, expect, type MockInstance, onTestFinished, test, vi } from 'vitest';
+import {
+  afterEach,
+  assert,
+  describe,
+  expect,
+  type MockInstance,
+  onTestFinished,
+  test,
+  vi,
+} from 'vitest';
 import { IndexeddbPersistence } from 'y-indexeddb';
 import { messageYjsSyncStep1, messageYjsSyncStep2, messageYjsUpdate } from 'y-protocols/sync';
 import * as Y from 'yjs';
@@ -27,6 +36,7 @@ import {
   clientPersistenceDbName,
   createClientPersistence,
   type FullStateFlush,
+  SERVER_CONFIRMED_STATE_KEY,
   UNKNOWN_BRANCH_SENTINEL,
 } from './client-persistence';
 import {
@@ -36,12 +46,14 @@ import {
 import { ProviderPool } from './provider-pool.test-helper';
 import * as recoveredEdits from './recovered-edits';
 import {
+  isHeldByServer,
   isServerSnapshot,
   RecoveryPreservationError,
   readRecoveredEdits,
   readStoredDocument,
 } from './recovered-edits';
 import { showRecoveredEdit, showRecoveryFailure } from './recovered-edits-notice';
+import * as preservation from './recovered-edits-preservation';
 import { captureRestartEdits } from './recovered-edits-preservation';
 import {
   currentRecoveryFailure,
@@ -64,6 +76,8 @@ vi.mock('./document-save-notices', async (importOriginal) => ({
   showDocumentSaveNotice: vi.fn(),
   dismissDocumentSaveNotice: vi.fn(),
 }));
+
+type ReplayClaimResult = Awaited<ReturnType<typeof replayOutbox.consumeReplayOutboxEntry>>;
 
 const pools: ProviderPool[] = [];
 const cacheLoaders: IndexeddbPersistence[] = [];
@@ -157,7 +171,7 @@ function open(pool: ProviderPool, name: string, text = 'baseline', epoch = 'old-
   entry.provider.document.getMap('lifecycle').set(LINEAGE_EPOCH_KEY, epoch);
   entry.provider.document.getText('source').insert(0, text);
   entry.provider.unsyncedChanges = 0;
-  entry.provider.emit('synced', { state: true });
+  entry.provider.synced = true;
   return entry;
 }
 async function openFromServer(pool: ProviderPool, name: string, text: string, epoch: string) {
@@ -201,7 +215,9 @@ async function hydrateCachedUpdate(doc: Y.Doc, update: Uint8Array): Promise<void
     await persistence.destroy();
     staging.destroy();
   }
-  const loader = new IndexeddbPersistence(clientPersistenceDbName(args), doc);
+  const dbName = clientPersistenceDbName(args);
+  assert.isDefined(dbName);
+  const loader = new IndexeddbPersistence(dbName, doc);
   cacheLoaders.push(loader);
   await loader.whenSynced;
 }
@@ -694,7 +710,8 @@ describe('destructive cache paths preserve pending edits', () => {
           Y.applyUpdate(cached, Y.encodeStateAsUpdate(doc));
           cached.getText('source').insert(0, 'cached ');
           Y.applyUpdate(doc, Y.encodeStateAsUpdate(cached));
-          entry.provider.emit('synced', { state: true });
+          entry.provider.synced = false;
+          entry.provider.synced = true;
         }
         entry.provider.forceSync();
         expect(entry.provider.unsyncedChanges).toBeGreaterThan(0);
@@ -855,7 +872,7 @@ describe('destructive cache paths preserve pending edits', () => {
     const entry = open(pool, name);
     pool.setActive(name);
     if (unsent) entry.provider.document.getText('source').insert(0, 'offline ');
-    entry.provider.emit('authenticationFailed', { reason: 'doc-lineage-mismatch' });
+    entry.provider.permissionDeniedHandler('doc-lineage-mismatch');
     await vi.waitFor(() => expect(pool.peek(name)).not.toBe(entry));
     if (unsent) {
       await expectSaved('offline baseline');
@@ -967,13 +984,17 @@ describe('destructive cache paths preserve pending edits', () => {
       entry.provider.document.getText('source').insert(0, 'offline ');
       const r = reconciler(pool);
       if (kind === 'auth')
-        await r.reconcileAuthRename({ fromDocumentPath: from, toDocumentPath: to });
+        await r.reconcileAuthRename({
+          fromDocumentPath: from,
+          toDocumentPath: to,
+          announce: false,
+        });
       else await r.reconcileLocalRename({ renamed: [{ fromPath: from, toPath: to }] });
       const renamed = pool.open(to);
       if (renamed?.kind !== 'active') throw new Error('Expected renamed entry');
       renamed.observerCleanup = () => {};
       Y.applyUpdate(renamed.provider.document, Y.encodeStateAsUpdate(remote));
-      renamed.provider.emit('synced', { state: true });
+      renamed.provider.synced = true;
       await vi.waitFor(() =>
         expect(renamed.provider.document.getText('source').toString()).toBe(
           'offline baseline remote',
@@ -1071,12 +1092,1376 @@ test('a clean rename neither creates a replay token nor surfaces recovery', asyn
   const entry = open(pool, from);
   await vi.waitFor(() => expect(entry.persistence).not.toBeNull());
   await entry.persistence?.whenSynced;
-  await reconciler(pool).reconcileAuthRename({ fromDocumentPath: from, toDocumentPath: to });
+  await reconciler(pool).reconcileAuthRename({
+    fromDocumentPath: from,
+    toDocumentPath: to,
+    announce: false,
+  });
   expect(
     await readReplayOutboxEntry({ ...scope, branch: UNKNOWN_BRANCH_SENTINEL, documentPath: to }),
   ).toBeNull();
   expect(await edits()).toEqual([]);
   expect(showRecoveredEdit).not.toHaveBeenCalled();
+});
+
+const cachedPageStates = ['closed', 'live', 'reopened'] as const;
+
+async function cacheConfirmedPage(
+  pool: ProviderPool,
+  name: string,
+  snapshot: Uint8Array,
+  signal: AbortSignal,
+) {
+  const entry = pool.prewarm(name, true);
+  if (entry?.kind !== 'active') throw new Error('Expected a background page');
+  await entry.persistenceAttachTask;
+  if (entry.persistence === null) throw new Error('Expected persistence for the download');
+  await entry.persistence.whenSynced;
+  const writes = vi.spyOn(entry.persistence, 'storeUpdate');
+  const closes = vi.spyOn(entry.persistence, 'destroy');
+  const download = pool.cacheDocumentForOffline(name);
+  receiveServerUpdate(entry.provider, name, snapshot);
+  const result = await download;
+  await waitForPageReplay(pool, signal);
+  await entry.serverSnapshotWrite;
+  await Promise.all([...writes.mock.results, ...closes.mock.results].map(({ value }) => value));
+  expect(result).toBe('cached');
+  expect(entry.hasSynced).toBe(true);
+  expect(pool.has(name)).toBe(false);
+}
+
+async function reopenBeforeFirstSync(pool: ProviderPool, name: string) {
+  const entry = pool.open(name);
+  if (entry?.kind !== 'active' || entry.persistence === null)
+    throw new Error('Expected the cached page to reopen');
+  pool.setActive(name);
+  expect(await entry.persistence.whenSynced).toBe('loaded');
+  expect(entry.localLoadedSnapshot).toBeTruthy();
+  entry.provider.forceSync();
+  expect(entry.provider.unsyncedChanges).toBe(1);
+  expect(entry.hasSynced).toBe(false);
+  return { entry, persistence: entry.persistence };
+}
+
+async function moveCachedPage(
+  state: (typeof cachedPageStates)[number],
+  edited: boolean,
+  signal: AbortSignal,
+) {
+  const pool = makePool();
+  const from = `${randomUUID()}.md`;
+  const to = `Archive/${from}`;
+  const key = { ...scope, branch: UNKNOWN_BRANCH_SENTINEL, documentPath: from };
+  const copy = { ...key, serverInstanceId: 'server-one' };
+  const server = new Y.Doc();
+  onTestFinished(() => server.destroy());
+  server.getMap('lifecycle').set(LINEAGE_EPOCH_KEY, 'page-epoch');
+  server.getText('source').insert(0, 'Page\n');
+  const paragraph = new Y.XmlElement('paragraph');
+  server.getXmlFragment('default').insert(0, [paragraph]);
+  paragraph.insert(0, [new Y.XmlText('Page')]);
+  const serverSnapshot = Y.encodeStateAsUpdate(server);
+  if (state === 'reopened') {
+    await cacheConfirmedPage(pool, from, serverSnapshot, signal);
+    const { entry, persistence } = await reopenBeforeFirstSync(pool, from);
+    const doc = entry.provider.document;
+    expect(Y.equalSnapshots(Y.snapshot(doc), Y.snapshot(server))).toBe(true);
+    expect(surfacesOf(doc)).toEqual({ source: 'Page\n', fragment: '<paragraph>Page</paragraph>' });
+    if (edited) typeAtParagraphEnd(doc, ' draft');
+    await persistence.flushFullState();
+    expect(entry.hasSynced).toBe(false);
+  } else if (state === 'closed') {
+    const doc = new Y.Doc();
+    onTestFinished(() => doc.destroy());
+    Y.applyUpdate(doc, serverSnapshot);
+    if (edited) typeAtParagraphEnd(doc, ' draft');
+    const persistence = createClientPersistence({ ...copy, doc, serverSnapshot });
+    try {
+      await persistence.whenSynced;
+      await persistence.flushFullState();
+    } finally {
+      await persistence.destroy();
+    }
+    expect(pool.has(from)).toBe(false);
+  } else {
+    const entry = pool.open(from);
+    if (entry?.kind !== 'active') throw new Error('Expected a live page');
+    receiveServerUpdate(entry.provider, from, serverSnapshot);
+    await waitForPageReplay(pool, signal);
+    await entry.persistenceAttachTask;
+    if (entry.persistence === null) throw new Error('Expected a local copy');
+    await entry.persistence.whenSynced;
+    await entry.serverSnapshotWrite;
+    if (edited) typeAtParagraphEnd(entry.provider.document, ' draft');
+    await entry.persistence.flushFullState();
+    entry.provider.forceSync();
+    expect(entry.hasSynced).toBe(true);
+    expect(entry.provider.unsyncedChanges).toBe(1);
+  }
+  const stored = await readStoredDocument(copy);
+  if (stored === null) throw new Error('Expected a cached page');
+  onTestFinished(() => stored.document.destroy());
+  expect(await isServerSnapshot(server, stored)).toBe(true);
+  expect(await isServerSnapshot(stored.document, stored)).toBe(!edited);
+  expect(await readReplayOutboxEntry(key)).toBeNull();
+
+  await reconciler(pool).reconcileLocalRename({ renamed: [{ fromPath: from, toPath: to }] });
+  expect(await readStoredDocument(copy)).toBeNull();
+  return { pool, to, serverSnapshot, destination: { ...key, documentPath: to } };
+}
+
+test.for(cachedPageStates)(
+  'moving a %s page keeps confirmed content out of unsaved work',
+  async (state, { signal }) => {
+    const { pool, destination } = await moveCachedPage(state, false, signal);
+    expect.soft(pool.documentPathsUncommitted()).toEqual([]);
+    expect.soft(await readReplayOutboxEntry(destination)).toBeNull();
+    expect(await edits()).toEqual([]);
+  },
+);
+
+test.for(cachedPageStates)(
+  'moving a %s page keeps an unsent visual edit pending and replays it once',
+  async (state, { signal }) => {
+    const { pool, to, serverSnapshot, destination } = await moveCachedPage(state, true, signal);
+    expect.soft(pool.documentPathsUncommitted()).toEqual([to]);
+    expect.soft(await readReplayOutboxEntry(destination)).not.toBeNull();
+
+    const reloaded = makePool();
+    const moved = reloaded.open(to);
+    if (moved?.kind !== 'active') throw new Error('Expected the moved page');
+    receiveServerUpdate(moved.provider, to, serverSnapshot);
+    await waitForPageReplay(reloaded, signal);
+    expect(surfacesOf(moved.provider.document)).toEqual({
+      source: 'Page\n',
+      fragment: '<paragraph>Page draft</paragraph>',
+    });
+    expect(await readReplayOutboxEntry(destination)).toBeNull();
+    expect(await edits()).toEqual([]);
+  },
+);
+
+test.for([
+  { state: 'closed', input: 'in the cache' },
+  { state: 'reopened', input: 'in the cache' },
+  { state: 'closed', input: 'in an earlier replay' },
+  { state: 'live', input: 'during final capture' },
+])(
+  'moving a $state page keeps a deletion $input despite matching saved text',
+  async ({ state, input }, { signal }) => {
+    const pool = makePool();
+    const from = `${randomUUID()}.md`;
+    const to = `Archive/${from}`;
+    const key = { ...scope, branch: UNKNOWN_BRANCH_SENTINEL, documentPath: from };
+    const copy = { ...key, serverInstanceId: 'server-one' };
+    const server = new Y.Doc();
+    onTestFinished(() => server.destroy());
+    server.getMap('lifecycle').set(LINEAGE_EPOCH_KEY, 'page-epoch');
+    server.getText('source').insert(0, 'Page');
+    const snapshot = Y.encodeStateAsUpdate(server);
+    const before = Y.encodeStateVector(server);
+    server.getText('source').insert(4, ' extra');
+    const added = Y.encodeStateAsUpdate(server, before);
+
+    let lateDeletion = false;
+    if (input === 'during final capture') {
+      const entry = pool.open(from);
+      if (entry?.kind !== 'active') throw new Error('Expected a live page');
+      receiveServerUpdate(entry.provider, from, snapshot);
+      await waitForPageReplay(pool, signal);
+      await entry.persistenceAttachTask;
+      if (entry.persistence === null) throw new Error('Expected a local copy');
+      await entry.persistence.whenSynced;
+      await entry.serverSnapshotWrite;
+      await entry.persistence.flushFullState();
+      entry.provider.forceSync();
+      const read = replayOutbox.readReplayOutboxEntry;
+      let sourceReads = 0;
+      vi.spyOn(replayOutbox, 'readReplayOutboxEntry').mockImplementation(async (request) => {
+        const row = await read(request);
+        if (request.documentPath === from && ++sourceReads === 2) {
+          receiveServerUpdate(entry.provider, from, added, messageYjsUpdate);
+          const text = entry.provider.document.getText('source');
+          expect(text.toString()).toBe('Page extra');
+          text.delete(4, 6);
+          lateDeletion = true;
+          expect(text.toString()).toBe('Page');
+        }
+        return row;
+      });
+    } else {
+      if (state === 'reopened') await cacheConfirmedPage(pool, from, snapshot, signal);
+      const cached = new Y.Doc();
+      onTestFinished(() => cached.destroy());
+      Y.applyUpdate(cached, snapshot);
+      const persistence = createClientPersistence({
+        ...copy,
+        doc: cached,
+        serverSnapshot: snapshot,
+      });
+      try {
+        await persistence.whenSynced;
+        if (input === 'in the cache') {
+          Y.applyUpdate(cached, added);
+          cached.getText('source').delete(4, 6);
+        }
+        await persistence.flushFullState();
+      } finally {
+        await persistence.destroy();
+      }
+      if (input === 'in an earlier replay') {
+        Y.applyUpdate(cached, added);
+        cached.getText('source').delete(4, 6);
+        const fullState = Y.encodeStateAsUpdate(cached);
+        expect(await writeReplayOutboxEntry(key, { fullState, delta: fullState })).toBe(true);
+      }
+      expect(pool.has(from)).toBe(false);
+      if (state === 'reopened') {
+        const { entry } = await reopenBeforeFirstSync(pool, from);
+        expect(Y.equalSnapshots(Y.snapshot(entry.provider.document), Y.snapshot(cached))).toBe(
+          true,
+        );
+        expect(entry.provider.document.getText('source').toString()).toBe('Page');
+      }
+    }
+    const stored = await readStoredDocument(copy);
+    if (stored === null) throw new Error('Expected a cached page');
+    onTestFinished(() => stored.document.destroy());
+    expect(await isServerSnapshot(stored.document, stored)).toBe(true);
+    expect(stored.document.getText('source').toString()).toBe('Page');
+    expect(server.getText('source').toString()).toBe('Page extra');
+
+    await reconciler(pool).reconcileLocalRename({ renamed: [{ fromPath: from, toPath: to }] });
+    expect(lateDeletion).toBe(input === 'during final capture');
+    const destination = { ...key, documentPath: to };
+    expect.soft(pool.documentPathsUncommitted()).toEqual([to]);
+    expect.soft(await readReplayOutboxEntry(destination)).not.toBeNull();
+    const reloaded = makePool();
+    const moved = reloaded.open(to);
+    if (moved?.kind !== 'active') throw new Error('Expected the moved page');
+    receiveServerUpdate(moved.provider, to, Y.encodeStateAsUpdate(server));
+    await waitForPageReplay(reloaded, signal);
+    expect(moved.provider.document.getText('source').toString()).toBe('Page');
+    expect(await readReplayOutboxEntry(destination)).toBeNull();
+    expect(await edits()).toEqual([]);
+  },
+);
+
+test.for(['before local load', 'at final handoff'])(
+  'moving a reopened page keeps an unsent insertion made %s',
+  async (when, { signal }) => {
+    const pool = makePool();
+    const from = `${randomUUID()}.md`;
+    const to = `Archive/${from}`;
+    const key = { ...scope, branch: UNKNOWN_BRANCH_SENTINEL, documentPath: from };
+    const copy = { ...key, serverInstanceId: 'server-one' };
+    const server = new Y.Doc();
+    onTestFinished(() => server.destroy());
+    server.getMap('lifecycle').set(LINEAGE_EPOCH_KEY, 'page-epoch');
+    server.getText('source').insert(0, 'Page');
+    const snapshot = Y.encodeStateAsUpdate(server);
+    await cacheConfirmedPage(pool, from, snapshot, signal);
+    if (when === 'before local load') {
+      const cached = new Y.Doc();
+      onTestFinished(() => cached.destroy());
+      const persistence = createClientPersistence({ ...copy, doc: cached });
+      try {
+        expect(await persistence.whenSynced).toBe('loaded');
+        cached.getText('source').insert(4, ' draft');
+        await persistence.flushFullState();
+      } finally {
+        await persistence.destroy();
+      }
+    }
+    const { entry } = await reopenBeforeFirstSync(pool, from);
+    const doc = entry.provider.document;
+    const stored = await readStoredDocument(copy);
+    if (!stored) throw new Error('Expected a stored page');
+    onTestFinished(() => stored.document.destroy());
+    expect(await isServerSnapshot(server, stored)).toBe(true);
+    expect(await isServerSnapshot(stored.document, stored)).toBe(when === 'at final handoff');
+    expect(Y.equalSnapshots(Y.snapshot(doc), Y.snapshot(stored.document))).toBe(true);
+    expect(doc.getText('source').toString()).toBe(
+      when === 'before local load' ? 'Page draft' : 'Page',
+    );
+    expect(await readReplayOutboxEntry(key)).toBeNull();
+
+    let typed = false;
+    if (when === 'at final handoff') {
+      const capture = preservation.captureRenamedEdits;
+      let captures = 0;
+      vi.spyOn(preservation, 'captureRenamedEdits').mockImplementation(async (input) => {
+        const result = await capture(input);
+        if (input.fromDocumentPath === from && ++captures === 2) {
+          expect(entry.hasSynced).toBe(false);
+          expect(pool.peek(from)).toBe(entry);
+          doc.getText('source').insert(4, ' draft');
+          typed = true;
+        }
+        return result;
+      });
+    }
+    await reconciler(pool).reconcileLocalRename({ renamed: [{ fromPath: from, toPath: to }] });
+    expect(typed).toBe(when === 'at final handoff');
+    expect(await readStoredDocument(copy)).toBeNull();
+    const destination = { ...key, documentPath: to };
+    expect.soft(pool.documentPathsUncommitted()).toEqual([to]);
+    expect.soft(await readReplayOutboxEntry(destination)).not.toBeNull();
+    const reloaded = makePool();
+    const moved = reloaded.open(to);
+    if (moved?.kind !== 'active') throw new Error('Expected the moved page');
+    receiveServerUpdate(moved.provider, to, snapshot);
+    await waitForPageReplay(reloaded, signal);
+    expect(moved.provider.document.getText('source').toString()).toBe('Page draft');
+    expect(await readReplayOutboxEntry(destination)).toBeNull();
+    expect(await edits()).toEqual([]);
+  },
+);
+
+describe('moving pages in a Cloud window', () => {
+  type Surface = 'source' | 'visual';
+  type ContentRoot = 'source' | 'default';
+
+  function browserStorage(refusal: () => 'reads' | 'writes' | null): Storage {
+    const items = new Map<string, string>();
+    const refuse = (kind: 'reads' | 'writes') => {
+      if (refusal() !== kind) return;
+      if (kind === 'reads') throw new DOMException('The operation is insecure.', 'SecurityError');
+      throw new DOMException('The quota has been exceeded.', 'QuotaExceededError');
+    };
+    return {
+      get length() {
+        return items.size;
+      },
+      clear: () => items.clear(),
+      getItem: (key) => {
+        refuse('reads');
+        return items.get(key) ?? null;
+      },
+      key: (index) => [...items.keys()][index] ?? null,
+      removeItem: (key) => {
+        refuse('writes');
+        items.delete(key);
+      },
+      setItem: (key, value) => {
+        refuse('writes');
+        items.set(key, String(value));
+      },
+    };
+  }
+
+  function shareProfileStorage() {
+    let refused: 'reads' | 'writes' | null = null;
+    vi.stubGlobal(
+      'localStorage',
+      browserStorage(() => refused),
+    );
+    vi.stubGlobal(
+      'sessionStorage',
+      browserStorage(() => null),
+    );
+    vi.stubGlobal('addEventListener', () => {});
+    vi.stubGlobal('removeEventListener', () => {});
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    return {
+      refuse(kind: 'reads' | 'writes' | null) {
+        refused = kind;
+      },
+    };
+  }
+
+  function cloudWindow() {
+    const pool = new ProviderPool(3, 'ws://localhost:1/collab', {
+      storageNamespace: scope.namespace,
+      accountId: scope.accountId,
+      backgroundSync: true,
+    });
+    pools.push(pool);
+    pool.setExpectedServerInstanceId('server-one');
+    return pool;
+  }
+
+  function closeWindow(pool: ProviderPool) {
+    pools.splice(pools.indexOf(pool), 1);
+    pool.dispose();
+  }
+
+  function paragraphText(doc: Y.Doc): Y.XmlText {
+    const paragraph = doc.getXmlFragment('default').get(0);
+    if (!(paragraph instanceof Y.XmlElement)) throw new Error('Expected the paragraph');
+    const text = paragraph.get(0);
+    if (!(text instanceof Y.XmlText)) throw new Error('Expected the paragraph text');
+    return text;
+  }
+
+  function removeExtra(doc: Y.Doc, roots: readonly ContentRoot[]) {
+    if (roots.includes('source')) doc.getText('source').delete(4, 6);
+    if (roots.includes('default')) paragraphText(doc).delete(4, 6);
+  }
+
+  function serverPage(surface: Surface) {
+    const server = new Y.Doc();
+    onTestFinished(() => server.destroy());
+    server.getMap('lifecycle').set(LINEAGE_EPOCH_KEY, 'page-epoch');
+    if (surface === 'visual') {
+      server.getText('source').insert(0, 'Page\n');
+      const paragraph = new Y.XmlElement('paragraph');
+      server.getXmlFragment('default').insert(0, [paragraph]);
+      paragraph.insert(0, [new Y.XmlText('Page')]);
+    } else server.getText('source').insert(0, 'Page');
+    const confirmed = Y.encodeStateAsUpdate(server);
+    const before = Y.encodeStateVector(server);
+    server.getText('source').insert(4, ' extra');
+    if (surface === 'visual') paragraphText(server).insert(4, ' extra');
+    const added = Y.encodeStateAsUpdate(server, before);
+    return { server, confirmed, added };
+  }
+
+  function serverStateAt(update: Uint8Array) {
+    const doc = new Y.Doc();
+    onTestFinished(() => doc.destroy());
+    Y.applyUpdate(doc, update);
+    return doc;
+  }
+
+  function savedDeletion(server: Y.Doc, surface: Surface) {
+    const saved = serverStateAt(Y.encodeStateAsUpdate(server));
+    removeExtra(saved, surface === 'visual' ? ['source', 'default'] : ['source']);
+    return saved;
+  }
+
+  async function openLive(pool: ProviderPool, name: string, snapshot: Uint8Array) {
+    const entry = pool.open(name);
+    if (entry?.kind !== 'active') throw new Error('Expected a live page');
+    pool.setActive(name);
+    receiveServerUpdate(entry.provider, name, snapshot);
+    await entry.persistenceAttachTask;
+    const persistence = entry.persistence;
+    if (persistence === null) throw new Error('Expected a local copy');
+    await persistence.whenSynced;
+    await entry.serverSnapshotWrite;
+    await persistence.flushFullState();
+    expect(entry.hasSynced).toBe(true);
+    return { entry, doc: entry.provider.document, persistence };
+  }
+
+  function holdBackgroundReopen(pool: ProviderPool, name: string) {
+    const prewarm = pool.prewarm.bind(pool);
+    const reopens = vi
+      .spyOn(pool, 'prewarm')
+      .mockImplementation((documentPath, backgroundOnly) =>
+        documentPath === name && backgroundOnly ? null : prewarm(documentPath, backgroundOnly),
+      );
+    return { reopen: () => reopens.mockRestore() };
+  }
+
+  async function closePage(pool: ProviderPool, name: string, leave = () => pool.close(name)) {
+    const entry = pool.peek(name);
+    if (entry?.kind !== 'active' || entry.persistence === null) throw new Error('Expected a page');
+    const writes = vi.spyOn(entry.persistence, 'storeUpdate');
+    const closes = vi.spyOn(entry.persistence, 'destroy');
+    const closed = holdBackgroundReopen(pool, name);
+    leave();
+    await vi.waitFor(() => expect(closes).toHaveBeenCalled());
+    await Promise.all([...writes.mock.results, ...closes.mock.results].map(({ value }) => value));
+    expect(pool.has(name)).toBe(false);
+    return closed;
+  }
+
+  async function storedCopy(name: string) {
+    const stored = await readStoredDocument({
+      ...scope,
+      branch: UNKNOWN_BRANCH_SENTINEL,
+      serverInstanceId: 'server-one',
+      documentPath: name,
+    });
+    if (stored === null) throw new Error('Expected the local copy');
+    onTestFinished(() => stored.document.destroy());
+    return stored;
+  }
+
+  async function moveToArchive(pool: ProviderPool, from: string) {
+    const to = `Archive/${from}`;
+    await reconciler(pool).reconcileLocalRename({ renamed: [{ fromPath: from, toPath: to }] });
+    return {
+      to,
+      destination: { ...scope, branch: UNKNOWN_BRANCH_SENTINEL, documentPath: to },
+      listed: pool.documentPathsUncommitted(),
+    };
+  }
+
+  async function carried(destination: Parameters<typeof readReplayOutboxEntry>[0]) {
+    const row = await readReplayOutboxEntry(destination);
+    if (row === null) return null;
+    const doc = new Y.Doc();
+    try {
+      Y.applyUpdate(doc, row.fullState);
+      return surfacesOf(doc);
+    } finally {
+      doc.destroy();
+    }
+  }
+
+  async function reloadMovedPage(to: string, service: Y.Doc, signal: AbortSignal) {
+    const reloaded = makePool('server-one', scope.accountId, undefined, true);
+    const moved = reloaded.open(to);
+    if (moved?.kind !== 'active') throw new Error('Expected the moved page');
+    reloaded.setActive(to);
+    await openWire(moved.provider);
+    receiveServerUpdate(moved.provider, to, Y.encodeStateAsUpdate(service));
+    await waitForPageReplay(reloaded, signal);
+    const delivered = serverStateAt(Y.encodeStateAsUpdate(service));
+    for (const frame of dispatchedUpdates(moved.provider)) Y.applyUpdate(delivered, frame.update);
+    return { page: surfacesOf(moved.provider.document), service: surfacesOf(delivered) };
+  }
+
+  function dispatchedUpdates(provider: HocuspocusProvider) {
+    const transport = wireSessions.get(provider.configuration.websocketProvider);
+    if (transport === undefined) throw new Error('Missing controlled transport');
+    provider.flushPendingUpdates();
+    return transport.latest().sent.flatMap((message) => {
+      if (!(message instanceof Uint8Array)) return [];
+      const frame = readServerSyncUpdate(message);
+      return frame === null ? [] : [frame];
+    });
+  }
+
+  test.for(['source', 'visual'] as const)(
+    'moving a closed page whose saved %s history has a deletion leaves nothing unsaved',
+    async (surface, { signal }) => {
+      shareProfileStorage();
+      const saved = savedDeletion(serverPage(surface).server, surface);
+      const pool = cloudWindow();
+      const from = `${randomUUID()}.md`;
+      await cacheConfirmedPage(pool, from, Y.encodeStateAsUpdate(saved), signal);
+      const stored = await storedCopy(from);
+      expect(Y.equalSnapshots(Y.snapshot(stored.document), Y.snapshot(saved))).toBe(true);
+      expect(await isServerSnapshot(stored.document, stored)).toBe(true);
+      expect(pool.documentPathsUncommitted()).toEqual([]);
+
+      const { to, destination, listed } = await moveToArchive(pool, from);
+      expect.soft(listed).toEqual([]);
+      expect.soft(await carried(destination)).toBeNull();
+      const reloaded = await reloadMovedPage(to, saved, signal);
+      expect(reloaded.page).toEqual(surfacesOf(saved));
+      expect(reloaded.service).toEqual(surfacesOf(saved));
+      expect(await edits()).toEqual([]);
+    },
+  );
+
+  test('moving a page closed after the server sent a deletion while it was open leaves nothing unsaved', async ({
+    signal,
+  }) => {
+    shareProfileStorage();
+    const { server, confirmed, added } = serverPage('source');
+    const pool = cloudWindow();
+    const from = `${randomUUID()}.md`;
+    const live = await openLive(pool, from, confirmed);
+    receiveServerUpdate(live.entry.provider, from, added, messageYjsUpdate);
+    const beforeDeletion = Y.encodeStateVector(server);
+    removeExtra(server, ['source']);
+    receiveServerUpdate(
+      live.entry.provider,
+      from,
+      Y.encodeStateAsUpdate(server, beforeDeletion),
+      messageYjsUpdate,
+    );
+    expect(live.doc.getText('source').toString()).toBe('Page');
+    await live.persistence.flushFullState();
+    await closePage(pool, from);
+    const stored = await storedCopy(from);
+    expect(Y.equalSnapshots(Y.snapshot(stored.document), Y.snapshot(server))).toBe(true);
+    expect(await isServerSnapshot(stored.document, stored)).toBe(true);
+    expect(pool.documentPathsUncommitted()).toEqual([]);
+
+    const { to, destination, listed } = await moveToArchive(pool, from);
+    expect.soft(listed).toEqual([]);
+    expect.soft(await carried(destination)).toBeNull();
+    const reloaded = await reloadMovedPage(to, server, signal);
+    expect(reloaded.page).toEqual(surfacesOf(server));
+    expect(reloaded.service).toEqual(surfacesOf(server));
+    expect(await edits()).toEqual([]);
+  });
+
+  test('moving a page closed as a server deletion arrives leaves nothing unsaved', async ({
+    signal,
+  }) => {
+    shareProfileStorage();
+    const { server, confirmed, added } = serverPage('source');
+    const pool = cloudWindow();
+    const from = `${randomUUID()}.md`;
+    const live = await openLive(pool, from, confirmed);
+    receiveServerUpdate(live.entry.provider, from, added, messageYjsUpdate);
+    const beforeDeletion = Y.encodeStateVector(server);
+    removeExtra(server, ['source']);
+    receiveServerUpdate(
+      live.entry.provider,
+      from,
+      Y.encodeStateAsUpdate(server, beforeDeletion),
+      messageYjsUpdate,
+    );
+    expect(live.doc.getText('source').toString()).toBe('Page');
+    await closePage(pool, from);
+    const stored = await storedCopy(from);
+    expect(Y.equalSnapshots(Y.snapshot(stored.document), Y.snapshot(server))).toBe(true);
+    expect(pool.documentPathsUncommitted()).toEqual([]);
+
+    const { to, destination, listed } = await moveToArchive(pool, from);
+    expect.soft(listed).toEqual([]);
+    expect.soft(await carried(destination)).toBeNull();
+    const reloaded = await reloadMovedPage(to, server, signal);
+    expect(reloaded.page).toEqual(surfacesOf(server));
+    expect(reloaded.service).toEqual(surfacesOf(server));
+    expect(await edits()).toEqual([]);
+  });
+
+  test('moving a page reopened before first sync whose saved history has a deletion leaves nothing unsaved', async ({
+    signal,
+  }) => {
+    shareProfileStorage();
+    const saved = savedDeletion(serverPage('source').server, 'source');
+    const pool = cloudWindow();
+    const from = `${randomUUID()}.md`;
+    await cacheConfirmedPage(pool, from, Y.encodeStateAsUpdate(saved), signal);
+    const { entry } = await reopenBeforeFirstSync(pool, from);
+    expect(Y.equalSnapshots(Y.snapshot(entry.provider.document), Y.snapshot(saved))).toBe(true);
+
+    const { to, destination, listed } = await moveToArchive(pool, from);
+    expect.soft(listed).toEqual([]);
+    expect.soft(await carried(destination)).toBeNull();
+    const reloaded = await reloadMovedPage(to, saved, signal);
+    expect(reloaded.page).toEqual(surfacesOf(saved));
+    expect(await edits()).toEqual([]);
+  });
+
+  test.for([
+    { stored: 'the server rename status', source: 'Page', hasReceipt: true },
+    { stored: 'the rename status without its receipt', source: 'Page', hasReceipt: false },
+    { stored: 'server text', source: 'Page extra', hasReceipt: true },
+  ])(
+    'moving a live page leaves nothing unsaved when only another window received $stored',
+    async ({ stored, source, hasReceipt }, { signal }) => {
+      shareProfileStorage();
+      const { server, confirmed, added } = serverPage('source');
+      const service = serverStateAt(confirmed);
+      const from = `${randomUUID()}.md`;
+      const mover = cloudWindow();
+      const moving = await openLive(mover, from, confirmed);
+      const other = await openLive(cloudWindow(), from, confirmed);
+      if (stored === 'server text') {
+        receiveServerUpdate(other.entry.provider, from, added, messageYjsUpdate);
+        Y.applyUpdate(service, Y.encodeStateAsUpdate(server));
+      } else {
+        const before = Y.encodeStateVector(service);
+        service.getMap('lifecycle').set('status', 'renamed');
+        if (!hasReceipt)
+          vi.spyOn(other.persistence, 'recordConfirmedServerState').mockRejectedValueOnce(
+            new Error('Failed to store confirmation'),
+          );
+        receiveServerUpdate(
+          other.entry.provider,
+          from,
+          Y.encodeStateAsUpdate(service, before),
+          messageYjsUpdate,
+        );
+      }
+      await other.persistence.flushFullState();
+      const copy = await storedCopy(from);
+      expect(isHeldByServer(copy)).toBe(hasReceipt);
+      expect(
+        Y.snapshotContainsUpdate(Y.snapshot(moving.doc), Y.encodeStateAsUpdate(copy.document)),
+      ).toBe(false);
+      expect(moving.doc.getText('source').toString()).toBe('Page');
+      expect(mover.documentPathsUncommitted()).toEqual([]);
+
+      const { to, destination, listed } = await moveToArchive(mover, from);
+      expect.soft(listed).toEqual([]);
+      expect.soft(await carried(destination)).toBeNull();
+      const reloaded = await reloadMovedPage(to, service, signal);
+      expect(reloaded.page.source).toBe(source);
+      expect(reloaded.service.source).toBe(source);
+      expect(await edits()).toEqual([]);
+    },
+  );
+
+  test('moving a reopened page stays clear when another window has saved a newer copy', async ({
+    signal,
+  }) => {
+    shareProfileStorage();
+    const { server, confirmed, added } = serverPage('source');
+    const from = `${randomUUID()}.md`;
+    const mover = cloudWindow();
+    await cacheConfirmedPage(mover, from, confirmed, signal);
+    const { entry } = await reopenBeforeFirstSync(mover, from);
+    const other = await openLive(cloudWindow(), from, confirmed);
+    receiveServerUpdate(other.entry.provider, from, added, messageYjsUpdate);
+    await other.persistence.flushFullState();
+    const copy = await storedCopy(from);
+    expect(isHeldByServer(copy)).toBe(true);
+    expect(copy.document.getText('source').toString()).toBe('Page extra');
+    expect(entry.provider.document.getText('source').toString()).toBe('Page');
+    expect(entry.hasSynced).toBe(false);
+
+    const { to, destination, listed } = await moveToArchive(mover, from);
+    expect(listed).toEqual([]);
+    expect(await carried(destination)).toBeNull();
+    expect((await reloadMovedPage(to, server, signal)).page.source).toBe('Page extra');
+  });
+
+  test.for([
+    { surface: 'source', deleted: ['source'] },
+    { surface: 'visual', deleted: ['default'] },
+  ] as const)(
+    'moving a closed page keeps an unsent $surface deletion that restores saved text pending and delivers it',
+    async ({ surface, deleted }, { signal }) => {
+      shareProfileStorage();
+      const { server, confirmed, added } = serverPage(surface);
+      const pool = cloudWindow();
+      const from = `${randomUUID()}.md`;
+      const live = await openLive(pool, from, confirmed);
+      receiveServerUpdate(live.entry.provider, from, added, messageYjsUpdate);
+      removeExtra(live.doc, deleted);
+      const unsent = surfacesOf(live.doc);
+      expect(unsent).not.toEqual(surfacesOf(server));
+      await live.persistence.flushFullState();
+      await closePage(pool, from);
+      expect(pool.documentPathsUncommitted()).toEqual([from]);
+
+      const { to, destination, listed } = await moveToArchive(pool, from);
+      expect.soft(listed).toEqual([to]);
+      expect.soft(await carried(destination)).toEqual(unsent);
+      const reloaded = await reloadMovedPage(to, server, signal);
+      expect(reloaded.page).toEqual(unsent);
+      expect(reloaded.service).toEqual(unsent);
+      expect(await readReplayOutboxEntry(destination)).toBeNull();
+      expect(await edits()).toEqual([]);
+    },
+  );
+
+  test('moving a page reopened before first sync keeps an unsent deletion that restores saved text pending and delivers it', async ({
+    signal,
+  }) => {
+    shareProfileStorage();
+    const { server, confirmed, added } = serverPage('source');
+    const pool = cloudWindow();
+    const from = `${randomUUID()}.md`;
+    const live = await openLive(pool, from, confirmed);
+    receiveServerUpdate(live.entry.provider, from, added, messageYjsUpdate);
+    removeExtra(live.doc, ['source']);
+    await live.persistence.flushFullState();
+    await closePage(pool, from);
+    const { entry } = await reopenBeforeFirstSync(pool, from);
+    expect(entry.provider.document.getText('source').toString()).toBe('Page');
+
+    const { to, destination, listed } = await moveToArchive(pool, from);
+    expect.soft(listed).toEqual([to]);
+    expect.soft((await carried(destination))?.source).toBe('Page');
+    const reloaded = await reloadMovedPage(to, server, signal);
+    expect(reloaded.page.source).toBe('Page');
+    expect(reloaded.service.source).toBe('Page');
+    expect(await edits()).toEqual([]);
+  });
+
+  test.for([
+    { work: 'deletion that restores the saved text', owed: 'Page' },
+    { work: 'insertion', owed: 'Page typed' },
+  ])(
+    "moving a live page keeps another window's unsent $work pending and delivers it",
+    async ({ work, owed }, { signal }) => {
+      shareProfileStorage();
+      const { server, confirmed, added } = serverPage('source');
+      const from = `${randomUUID()}.md`;
+      const mover = cloudWindow();
+      const moving = await openLive(mover, from, confirmed);
+      const other = await openLive(cloudWindow(), from, confirmed);
+      const service = serverStateAt(confirmed);
+      if (work === 'insertion') other.doc.getText('source').insert(4, ' typed');
+      else {
+        receiveServerUpdate(other.entry.provider, from, added, messageYjsUpdate);
+        Y.applyUpdate(service, Y.encodeStateAsUpdate(server));
+        other.doc.getText('source').delete(4, 6);
+      }
+      await other.persistence.flushFullState();
+      expect(other.doc.getText('source').toString()).toBe(owed);
+      expect(moving.doc.getText('source').toString()).toBe('Page');
+      expect(service.getText('source').toString()).not.toBe(owed);
+      expect(mover.documentPathsUncommitted()).toEqual([from]);
+
+      const { to, destination, listed } = await moveToArchive(mover, from);
+      expect.soft(listed).toEqual([to]);
+      expect.soft((await carried(destination))?.source).toBe(owed);
+      const reloaded = await reloadMovedPage(to, service, signal);
+      expect(reloaded.page.source).toBe(owed);
+      expect(reloaded.service.source).toBe(owed);
+      expect(await edits()).toEqual([]);
+    },
+  );
+
+  test("moving a live page keeps another window's unsent deletion pending and delivers it when this device refused to record it and that window closes the page", async ({
+    signal,
+  }) => {
+    const storage = shareProfileStorage();
+    const { server, confirmed, added } = serverPage('source');
+    const from = `${randomUUID()}.md`;
+    const mover = cloudWindow();
+    const moving = await openLive(mover, from, confirmed);
+    const otherWindow = cloudWindow();
+    const other = await openLive(otherWindow, from, confirmed);
+    const service = serverStateAt(confirmed);
+    receiveServerUpdate(other.entry.provider, from, added, messageYjsUpdate);
+    Y.applyUpdate(service, Y.encodeStateAsUpdate(server));
+    storage.refuse('writes');
+    other.doc.getText('source').delete(4, 6);
+    await other.persistence.flushFullState();
+    storage.refuse(null);
+    expect(other.doc.getText('source').toString()).toBe('Page');
+    expect((await storedCopy(from)).document.getText('source').toString()).toBe('Page');
+    expect(moving.doc.getText('source').toString()).toBe('Page');
+    expect(service.getText('source').toString()).toBe('Page extra');
+    expect(otherWindow.documentPathsUncommitted()).toEqual([from]);
+    expect(mover.documentPathsUncommitted()).toEqual([]);
+
+    const { to, destination, listed } = await moveToArchive(mover, from);
+    await closePage(otherWindow, from);
+    expect.soft(listed).toEqual([to]);
+    expect.soft((await carried(destination))?.source).toBe('Page');
+    const reloaded = await reloadMovedPage(to, service, signal);
+    expect(reloaded.page.source).toBe('Page');
+    expect(reloaded.service.source).toBe('Page');
+  });
+
+  test.for(['writes', 'reads'] as const)(
+    'moving a closed page keeps an unsent deletion pending when this device refused %s of its waiting record',
+    async (refused, { signal }) => {
+      const storage = shareProfileStorage();
+      const { server, confirmed, added } = serverPage('source');
+      const from = `${randomUUID()}.md`;
+      const earlier = cloudWindow();
+      if (refused === 'writes') storage.refuse('writes');
+      const live = await openLive(earlier, from, confirmed);
+      receiveServerUpdate(live.entry.provider, from, added, messageYjsUpdate);
+      removeExtra(live.doc, ['source']);
+      await live.persistence.flushFullState();
+      await closePage(earlier, from);
+      closeWindow(earlier);
+      storage.refuse(refused === 'reads' ? 'reads' : null);
+
+      const later = cloudWindow();
+      expect(later.documentPathsUncommitted()).toEqual([]);
+      const { to, destination, listed } = await moveToArchive(later, from);
+      storage.refuse(null);
+      expect.soft(listed).toEqual([to]);
+      expect.soft((await carried(destination))?.source).toBe('Page');
+      const reloaded = await reloadMovedPage(to, server, signal);
+      expect(reloaded.page.source).toBe('Page');
+      expect(reloaded.service.source).toBe('Page');
+      expect(await edits()).toEqual([]);
+    },
+  );
+
+  async function refreshOldNameAfterMove(pool: ProviderPool, from: string, to: string) {
+    const renames: Promise<void>[] = [];
+    pool.setOnRenameRedirect(({ fromDocumentPath, toDocumentPath }) => {
+      renames.push(
+        reconciler(pool).reconcileAuthRename({ fromDocumentPath, toDocumentPath, announce: false }),
+      );
+    });
+    let settled = false;
+    const refresh = pool.cacheDocumentForOffline(from).finally(() => {
+      settled = true;
+    });
+    await vi.waitFor(() => expect(settled || pool.peek(from)?.kind === 'active').toBe(true));
+    const reopened = pool.peek(from);
+    if (reopened?.kind === 'active') {
+      await reopened.persistenceAttachTask;
+      if (reopened.persistence !== null) await reopened.persistence.whenSynced;
+      reopened.provider.forceSync();
+      reopened.provider.permissionDeniedHandler(`rename-redirect:${to}`);
+    }
+    const outcome = await refresh;
+    await Promise.all(renames);
+    pool.setOnRenameRedirect(null);
+    return { outcome, redirects: renames.length };
+  }
+
+  test.for([
+    'closed page',
+    'closed page whose saved history has a deletion',
+    'page open at the move',
+  ] as const)(
+    'moving a %s leaves nothing unsaved when a change refresh for its old name runs after the move',
+    async (page, { signal }) => {
+      shareProfileStorage();
+      const service =
+        page === 'closed page whose saved history has a deletion'
+          ? savedDeletion(serverPage('source').server, 'source')
+          : serverStateAt(serverPage('source').confirmed);
+      const pool = cloudWindow();
+      const from = `${randomUUID()}.md`;
+      let reopen = () => {};
+      if (page === 'closed page whose saved history has a deletion')
+        await cacheConfirmedPage(pool, from, Y.encodeStateAsUpdate(service), signal);
+      else {
+        await openLive(pool, from, Y.encodeStateAsUpdate(service));
+        if (page === 'closed page') ({ reopen } = await closePage(pool, from));
+      }
+      expect(pool.documentPathsUncommitted()).toEqual([]);
+
+      const { to, destination, listed } = await moveToArchive(pool, from);
+      expect(listed).toEqual([]);
+      reopen();
+      expect(await refreshOldNameAfterMove(pool, from, to)).toEqual({
+        outcome: 'redirected',
+        redirects: 1,
+      });
+      expect.soft(pool.documentPathsUncommitted()).toEqual([]);
+      expect.soft(await carried(destination)).toBeNull();
+      const reloaded = await reloadMovedPage(to, service, signal);
+      expect(reloaded.page).toEqual(surfacesOf(service));
+      expect(reloaded.service).toEqual(surfacesOf(service));
+      expect(await edits()).toEqual([]);
+    },
+  );
+
+  test('moving a closed page keeps an unsent edit pending and delivers it when a change refresh for its old name is deferred after the move', async ({
+    signal,
+  }) => {
+    shareProfileStorage();
+    const service = serverStateAt(serverPage('source').confirmed);
+    const pool = cloudWindow();
+    const from = `${randomUUID()}.md`;
+    const live = await openLive(pool, from, Y.encodeStateAsUpdate(service));
+    live.doc.getText('source').insert(4, ' draft');
+    await live.persistence.flushFullState();
+    const closed = await closePage(pool, from);
+    expect(pool.documentPathsUncommitted()).toEqual([from]);
+
+    const { to, destination, listed } = await moveToArchive(pool, from);
+    expect(listed).toEqual([to]);
+    closed.reopen();
+    expect(await refreshOldNameAfterMove(pool, from, to)).toEqual({
+      outcome: 'deferred',
+      redirects: 0,
+    });
+    expect.soft(pool.documentPathsUncommitted()).toEqual([to]);
+    expect.soft((await carried(destination))?.source).toBe('Page draft');
+    const reloaded = await reloadMovedPage(to, service, signal);
+    expect(reloaded.page.source).toBe('Page draft');
+    expect(reloaded.service.source).toBe('Page draft');
+    expect(await readReplayOutboxEntry(destination)).toBeNull();
+    expect(await edits()).toEqual([]);
+  });
+
+  function showOtherPages(pool: ProviderPool) {
+    for (const shown of [`${randomUUID()}.md`, `${randomUUID()}.md`]) {
+      pool.open(shown);
+      pool.setActive(shown);
+    }
+  }
+
+  async function windowNotShowingPage(from: string, confirmed: Uint8Array) {
+    const pool = cloudWindow();
+    const page = await openLive(pool, from, confirmed);
+    showOtherPages(pool);
+    const pooled = pool.peek(from);
+    if (pooled?.kind !== 'active') throw new Error('Expected the page to stay in the window');
+    expect(pooled.syncState).toBe('suspended');
+    return { pool, ...page };
+  }
+
+  function serverEdit(service: Y.Doc, edit: (source: Y.Text) => void) {
+    const before = Y.encodeStateVector(service);
+    edit(service.getText('source'));
+    return Y.encodeStateAsUpdate(service, before);
+  }
+
+  type HeldEdit = 'an insertion and deletion' | 'an insertion';
+  type LastWrite = 'closes it' | 'evicts it' | 'saves it while leaving the brain';
+
+  async function receiveHeldEdit(from: string, confirmed: Uint8Array, edit: HeldEdit) {
+    const service = serverStateAt(confirmed);
+    const receiving = cloudWindow();
+    const page = await openLive(receiving, from, confirmed);
+    const updates = [serverEdit(service, (source) => source.insert(4, ' x'))];
+    if (edit === 'an insertion and deletion')
+      updates.push(serverEdit(service, (source) => source.delete(4, 2)));
+    for (const update of updates)
+      receiveServerUpdate(page.entry.provider, from, update, messageYjsUpdate);
+    await page.persistence.flushFullState();
+    expect(page.doc.getText('source').toString()).toBe(service.getText('source').toString());
+    return { service, receiving };
+  }
+
+  async function writeLast(pool: ProviderPool, from: string, last: LastWrite) {
+    if (last === 'closes it') await closePage(pool, from);
+    else if (last === 'evicts it') await closePage(pool, from, () => showOtherPages(pool));
+    else await pool.prepareForNavigation();
+  }
+
+  test.for([
+    { edit: 'an insertion and deletion', last: 'closes it' },
+    { edit: 'an insertion', last: 'closes it' },
+    { edit: 'an insertion and deletion', last: 'evicts it' },
+    { edit: 'an insertion and deletion', last: 'saves it while leaving the brain' },
+  ] as const satisfies readonly { edit: HeldEdit; last: LastWrite }[])(
+    'moving a closed page leaves nothing unsaved when a window that missed $edit the server holds $last after the window that received it',
+    async ({ edit, last }, { signal }) => {
+      shareProfileStorage();
+      const { confirmed } = serverPage('source');
+      const from = `${randomUUID()}.md`;
+      const missed = await windowNotShowingPage(from, confirmed);
+      const { service, receiving } = await receiveHeldEdit(from, confirmed, edit);
+      expect(Y.snapshotContainsUpdate(Y.snapshot(missed.doc), Y.encodeStateAsUpdate(service))).toBe(
+        false,
+      );
+      await closePage(receiving, from);
+      const copy = await storedCopy(from);
+      expect(
+        Y.snapshotContainsUpdate(Y.snapshot(copy.document), Y.encodeStateAsUpdate(service)),
+      ).toBe(true);
+
+      await writeLast(missed.pool, from, last);
+      const mover = cloudWindow();
+      expect(mover.documentPathsUncommitted()).toEqual([]);
+      const { to, destination, listed } = await moveToArchive(mover, from);
+      expect.soft(listed).toEqual([]);
+      expect.soft(await carried(destination)).toBeNull();
+      const reloaded = await reloadMovedPage(to, service, signal);
+      expect(reloaded.page).toEqual(surfacesOf(service));
+      expect(reloaded.service).toEqual(surfacesOf(service));
+      expect(await edits()).toEqual([]);
+    },
+  );
+
+  test('moving a closed page leaves nothing unsaved when a window that missed an insertion and deletion the server holds closes it before the window that received it', async ({
+    signal,
+  }) => {
+    shareProfileStorage();
+    const { confirmed } = serverPage('source');
+    const from = `${randomUUID()}.md`;
+    const missed = await windowNotShowingPage(from, confirmed);
+    const { service, receiving } = await receiveHeldEdit(
+      from,
+      confirmed,
+      'an insertion and deletion',
+    );
+    await closePage(missed.pool, from);
+    await closePage(receiving, from);
+
+    const mover = cloudWindow();
+    const { to, destination, listed } = await moveToArchive(mover, from);
+    expect.soft(listed).toEqual([]);
+    expect.soft(await carried(destination)).toBeNull();
+    const reloaded = await reloadMovedPage(to, service, signal);
+    expect(reloaded.page).toEqual(surfacesOf(service));
+    expect(reloaded.service).toEqual(surfacesOf(service));
+    expect(await edits()).toEqual([]);
+  });
+
+  test("moving a closed page leaves nothing unsaved when a window that missed a deletion the server holds hears the server's state vector and closes it before the rest of the sync arrives", async ({
+    signal,
+  }) => {
+    shareProfileStorage();
+    const { confirmed } = serverPage('source');
+    const from = `${randomUUID()}.md`;
+    const missed = await windowNotShowingPage(from, confirmed);
+    const { service, receiving } = await receiveHeldEdit(
+      from,
+      confirmed,
+      'an insertion and deletion',
+    );
+    await closePage(receiving, from);
+
+    missed.pool.setActive(from);
+    expect(missed.pool.peek(from)).toMatchObject({ kind: 'active', syncState: 'connecting' });
+    const confirmations = vi.spyOn(missed.persistence, 'recordConfirmedServerState');
+    receiveServerUpdate(
+      missed.entry.provider,
+      from,
+      Y.encodeStateVector(service),
+      messageYjsSyncStep1,
+    );
+    expect(confirmations).toHaveBeenCalledOnce();
+    await Promise.all(confirmations.mock.results.map(({ value }) => value));
+    expect(Y.snapshotContainsUpdate(Y.snapshot(missed.doc), Y.encodeStateAsUpdate(service))).toBe(
+      false,
+    );
+    await closePage(missed.pool, from);
+
+    const mover = cloudWindow();
+    const { to, destination, listed } = await moveToArchive(mover, from);
+    expect.soft(listed).toEqual([]);
+    expect.soft(await carried(destination)).toBeNull();
+    const reloaded = await reloadMovedPage(to, service, signal);
+    expect(reloaded.page).toEqual(surfacesOf(service));
+    expect(reloaded.service).toEqual(surfacesOf(service));
+    expect(await edits()).toEqual([]);
+  });
+
+  test("moving a closed page keeps another window's unsent deletion pending and delivers it when a window that missed it closes the page last and this device refused to record it", async ({
+    signal,
+  }) => {
+    const storage = shareProfileStorage();
+    const { server, confirmed, added } = serverPage('source');
+    const service = serverStateAt(confirmed);
+    const from = `${randomUUID()}.md`;
+    const missed = await windowNotShowingPage(from, confirmed);
+    const deletingWindow = cloudWindow();
+    const deleting = await openLive(deletingWindow, from, confirmed);
+    receiveServerUpdate(deleting.entry.provider, from, added, messageYjsUpdate);
+    Y.applyUpdate(service, Y.encodeStateAsUpdate(server));
+    storage.refuse('writes');
+    deleting.doc.getText('source').delete(4, 6);
+    await deleting.persistence.flushFullState();
+    await closePage(deletingWindow, from);
+    await closePage(missed.pool, from);
+    storage.refuse(null);
+    expect(service.getText('source').toString()).toBe('Page extra');
+    expect((await storedCopy(from)).document.getText('source').toString()).toBe('Page');
+
+    const mover = cloudWindow();
+    expect(mover.documentPathsUncommitted()).toEqual([]);
+    const { to, destination, listed } = await moveToArchive(mover, from);
+    expect.soft(listed).toEqual([to]);
+    expect.soft((await carried(destination))?.source).toBe('Page');
+    const reloaded = await reloadMovedPage(to, service, signal);
+    expect(reloaded.page.source).toBe('Page');
+    expect(reloaded.service.source).toBe('Page');
+    expect(await readReplayOutboxEntry(destination)).toBeNull();
+    expect(await edits()).toEqual([]);
+  });
+
+  function connectedCloudWindow() {
+    const transport = fakeCollabSockets();
+    const session = new CollaborationSession(
+      'ws://localhost:1/collab',
+      new CollaborationLifecycle(),
+      {
+        websocket: { WebSocketPolyfill: transport.Socket },
+      },
+    );
+    wireSessions.set(session.websocket, transport);
+    const pool = new ProviderPool(3, 'ws://localhost:1/collab', {
+      storageNamespace: scope.namespace,
+      accountId: scope.accountId,
+      backgroundSync: true,
+      session,
+    });
+    const dispose = pool.dispose.bind(pool);
+    pool.dispose = () => {
+      dispose();
+      session.dispose();
+    };
+    pools.push(pool);
+    pool.setExpectedServerInstanceId('server-one');
+    return pool;
+  }
+
+  async function openConnected(pool: ProviderPool, name: string, service: Y.Doc) {
+    const entry = pool.open(name);
+    if (entry?.kind !== 'active') throw new Error('Expected a live page');
+    pool.setActive(name);
+    await openWire(entry.provider);
+    receiveServerUpdate(entry.provider, name, Y.encodeStateAsUpdate(service));
+    await entry.persistenceAttachTask;
+    const persistence = entry.persistence;
+    if (persistence === null) throw new Error('Expected a local copy');
+    await persistence.whenSynced;
+    await entry.serverSnapshotWrite;
+    receiveServerUpdate(entry.provider, name, Y.encodeStateVector(service), messageYjsSyncStep1);
+    receiveAcknowledgement(entry.provider, name);
+    await persistence.flushFullState();
+    expect(entry.hasSynced).toBe(true);
+    return entry.provider.document;
+  }
+
+  async function untilNothingUnsaved(pool: ProviderPool, signal: AbortSignal) {
+    signal.throwIfAborted();
+    const settled = Promise.withResolvers<void>();
+    const stop = () => settled.reject(signal.reason);
+    const check = () => {
+      if (pool.documentPathsUncommitted().length === 0) settled.resolve();
+    };
+    const unsubscribe = pool.addUnsyncedWorkListener(check);
+    signal.addEventListener('abort', stop, { once: true });
+    try {
+      check();
+      await settled.promise;
+    } finally {
+      unsubscribe();
+      signal.removeEventListener('abort', stop);
+    }
+  }
+
+  async function typeAndSave(
+    pool: ProviderPool,
+    name: string,
+    service: Y.Doc,
+    edit: { at: number; text: string },
+    signal: AbortSignal,
+  ) {
+    const entry = pool.peek(name);
+    if (entry?.kind !== 'active') throw new Error('Expected a live page');
+    const persistence = entry.persistence;
+    if (persistence === null) throw new Error('Expected a local copy');
+    const confirmations = vi.spyOn(persistence, 'recordConfirmedServerState');
+    const doc = entry.provider.document;
+    doc.getText('source').insert(edit.at, edit.text);
+    const sent = dispatchedUpdates(entry.provider).filter((frame) => frame.kind === 'update');
+    expect(sent).toHaveLength(1);
+    for (const { update } of sent) {
+      Y.applyUpdate(service, update);
+      receiveAcknowledgement(entry.provider, name);
+    }
+    await untilNothingUnsaved(pool, signal);
+    expect(confirmations).toHaveBeenCalled();
+    await Promise.all(confirmations.mock.results.map(({ value }) => value));
+    const stored = await storedCopy(name);
+    expect(Y.snapshotContainsUpdate(Y.snapshot(stored.document), Y.encodeStateAsUpdate(doc))).toBe(
+      true,
+    );
+    expect(isHeldByServer(stored)).toBe(true);
+  }
+
+  async function closeAfterTwoWindowsEachSavedOwnEdit(
+    firstCloser: 'the second' | 'the first',
+    signal: AbortSignal,
+  ) {
+    shareProfileStorage();
+    const service = serverStateAt(serverPage('source').confirmed);
+    const from = `${randomUUID()}.md`;
+    const firstSaver = connectedCloudWindow();
+    const secondSaver = connectedCloudWindow();
+    const first = await openConnected(firstSaver, from, service);
+    const second = await openConnected(secondSaver, from, service);
+    await typeAndSave(firstSaver, from, service, { at: 4, text: ' one' }, signal);
+    await typeAndSave(secondSaver, from, service, { at: 0, text: 'Two ' }, signal);
+    expect(first.getText('source').toString()).toBe('Page one');
+    expect(second.getText('source').toString()).toBe('Two Page');
+    expect(service.getText('source').toString()).toBe('Two Page one');
+    const closers =
+      firstCloser === 'the second' ? [secondSaver, firstSaver] : [firstSaver, secondSaver];
+    for (const closer of closers) await closePage(closer, from);
+    expect((await storedCopy(from)).document.getText('source').toString()).toBe('Two Page one');
+    return { service, from };
+  }
+
+  test.for(['the second', 'the first'] as const)(
+    'moving a closed page leaves nothing unsaved when two windows each saved only their own edit and %s to save closes it first',
+    async (firstCloser, { signal }) => {
+      const { service, from } = await closeAfterTwoWindowsEachSavedOwnEdit(firstCloser, signal);
+
+      const mover = cloudWindow();
+      expect(mover.documentPathsUncommitted()).toEqual([]);
+      const { to, destination, listed } = await moveToArchive(mover, from);
+      expect.soft(listed).toEqual([]);
+      expect.soft(await carried(destination)).toBeNull();
+      const reloaded = await reloadMovedPage(to, service, signal);
+      expect(reloaded.page).toEqual(surfacesOf(service));
+      expect(reloaded.service).toEqual(surfacesOf(service));
+      expect(await edits()).toEqual([]);
+    },
+  );
+
+  test.for(['the second', 'the first'] as const)(
+    'moving a page reopened before first sync leaves nothing unsaved when two windows each saved only their own edit and %s to save closed it first',
+    async (firstCloser, { signal }) => {
+      const { service, from } = await closeAfterTwoWindowsEachSavedOwnEdit(firstCloser, signal);
+      const copy = await storedCopy(from);
+      expect(isHeldByServer(copy)).toBe(true);
+      expect(await isServerSnapshot(copy.document, copy)).toBe(false);
+
+      const mover = cloudWindow();
+      const { entry } = await reopenBeforeFirstSync(mover, from);
+      expect(entry.provider.document.getText('source').toString()).toBe('Two Page one');
+      const { to, destination, listed } = await moveToArchive(mover, from);
+      expect.soft(listed).toEqual([]);
+      expect.soft(await carried(destination)).toBeNull();
+      const reloaded = await reloadMovedPage(to, service, signal);
+      expect(reloaded.page).toEqual(surfacesOf(service));
+      expect(await edits()).toEqual([]);
+    },
+  );
+
+  test('moving a page reopened before first sync keeps an edit typed after reopening pending when two windows each saved only their own edit', async ({
+    signal,
+  }) => {
+    const { service, from } = await closeAfterTwoWindowsEachSavedOwnEdit('the second', signal);
+    const mover = cloudWindow();
+    const { entry, persistence } = await reopenBeforeFirstSync(mover, from);
+    entry.provider.document.getText('source').insert(0, 'Draft ');
+    await persistence.flushFullState();
+    const { to, destination, listed } = await moveToArchive(mover, from);
+    expect.soft(listed).toEqual([to]);
+    expect((await carried(destination))?.source).toBe('Draft Two Page one');
+    expect(service.getText('source').toString()).toBe('Two Page one');
+  });
+
+  test.for(['keeps it open', 'leaves the brain'] as const)(
+    'moving a page from another window leaves nothing unsaved when the window that saved an edit to it %s',
+    async (afterSaving, { signal }) => {
+      shareProfileStorage();
+      const service = serverStateAt(serverPage('source').confirmed);
+      const from = `${randomUUID()}.md`;
+      const saver = connectedCloudWindow();
+      await openConnected(saver, from, service);
+      await typeAndSave(saver, from, service, { at: 4, text: ' typed' }, signal);
+      expect(service.getText('source').toString()).toBe('Page typed');
+      if (afterSaving === 'leaves the brain') await saver.prepareForNavigation();
+      expect((await storedCopy(from)).document.getText('source').toString()).toBe('Page typed');
+
+      const mover = cloudWindow();
+      expect(mover.documentPathsUncommitted()).toEqual([]);
+      const { to, destination, listed } = await moveToArchive(mover, from);
+      expect.soft(listed).toEqual([]);
+      expect.soft(await carried(destination)).toBeNull();
+      const reloaded = await reloadMovedPage(to, service, signal);
+      expect(reloaded.page).toEqual(surfacesOf(service));
+      expect(reloaded.service).toEqual(surfacesOf(service));
+      expect(await edits()).toEqual([]);
+    },
+  );
+});
+
+test('moving a page typed into before its first sync in a window that keeps no waiting record keeps the typed text pending and offers it after reload', async ({
+  signal,
+}) => {
+  const service = new Y.Doc();
+  onTestFinished(() => service.destroy());
+  service.getMap('lifecycle').set(LINEAGE_EPOCH_KEY, 'page-epoch');
+  service.getText('source').insert(0, 'Page');
+  const pool = makePool();
+  const from = `${randomUUID()}.md`;
+  const to = `Archive/${from}`;
+  const entry = pool.open(from);
+  if (entry?.kind !== 'active') throw new Error('Expected a live page');
+  pool.setActive(from);
+  await entry.persistenceAttachTask;
+  await entry.persistence?.whenSynced;
+  entry.provider.document.getText('source').insert(0, 'draft');
+  await entry.persistence?.flushFullState();
+  expect(entry.hasSynced).toBe(false);
+  expect(pool.documentPathsUncommitted()).toEqual([from]);
+
+  await reconciler(pool).reconcileLocalRename({ renamed: [{ fromPath: from, toPath: to }] });
+  expect.soft(pool.documentPathsUncommitted()).toEqual([to]);
+  const row = await readReplayOutboxEntry({
+    ...scope,
+    branch: UNKNOWN_BRANCH_SENTINEL,
+    documentPath: to,
+  });
+  const carried = new Y.Doc();
+  onTestFinished(() => carried.destroy());
+  if (row !== null) Y.applyUpdate(carried, row.fullState);
+  expect.soft(carried.getText('source').toString()).toBe('draft');
+  const reloaded = makePool();
+  const moved = reloaded.open(to);
+  if (moved?.kind !== 'active') throw new Error('Expected the moved page');
+  receiveServerUpdate(moved.provider, to, Y.encodeStateAsUpdate(service));
+  await waitForPageReplay(reloaded, signal);
+  expect((await edits()).map((edit) => edit.markdown)).toEqual(['draft']);
 });
 
 test.each([
@@ -1180,6 +2565,7 @@ test.each([
       `${pageText}\n`,
       'page-epoch',
     );
+    const fullState = Y.encodeStateAsUpdate(server);
     const beforePeer = Y.encodeStateVector(server);
     server.getText('source').insert(pageText.length, peer);
     const peerUpdate = Y.encodeStateAsUpdate(server, beforePeer);
@@ -1204,8 +2590,18 @@ test.each([
     if (edit) live.provider.document.getText('source').insert(pageText.length, edit);
     if (closed) {
       await source.persistence?.flushFullState();
+      const destroyed = new Promise<void>((resolve) => source.provider.on('destroy', resolve));
       pool.close(from);
+      await destroyed;
       expect(pool.entries.has(from)).toBe(false);
+    }
+    if (!edit) {
+      await waitForPageReplay(pool);
+      const key = { ...scope, branch: UNKNOWN_BRANCH_SENTINEL, documentPath: from };
+      const replay = { fullState, delta: fullState, requireSameLineage: true };
+      expect(await writeReplayOutboxEntry(key, replay)).toBe(true);
+      expect(await readReplayOutboxEntry(key)).toEqual(replay);
+      expect(await readReplayOutboxEntry({ ...key, documentPath: to })).toBeNull();
     }
     let peerSent = false;
     if (peer) {
@@ -1263,6 +2659,18 @@ test.each([
       await pool.renameAndClearPersistence(from, to);
       expect(peerSent).toBe(peer !== '');
       expect(pool.__test_hasBufferedUpdate(to)).toBe(true);
+      if (peer || (unsynced && !edit)) {
+        const moved = await readReplayOutboxEntry({
+          ...scope,
+          branch: UNKNOWN_BRANCH_SENTINEL,
+          documentPath: to,
+        });
+        if (!moved) throw new Error('Expected a moved replay');
+        const doc = new Y.Doc();
+        onTestFinished(() => doc.destroy());
+        Y.applyUpdate(doc, moved.fullState);
+        expect(doc.getText('source').toString()).toBe(`${pageText}${peer}\n`);
+      }
     }
     const passes = vi.spyOn(pool, 'preservePendingEdits');
     const passesOfFile = () => passes.mock.calls.filter(([name]) => name === to).length;
@@ -1372,14 +2780,18 @@ test('local reconciliation keeps the destination provider already opened by an a
   const to = randomUUID();
   open(pool, from);
   pool.setActive(from);
-  await reconciler(pool).reconcileAuthRename({ fromDocumentPath: from, toDocumentPath: to });
+  await reconciler(pool).reconcileAuthRename({
+    fromDocumentPath: from,
+    toDocumentPath: to,
+    announce: false,
+  });
   const destination = pool.peek(to);
   if (destination?.kind !== 'active') throw new Error('Expected renamed entry');
   destination.observerCleanup = () => {};
   destination.provider.document.getMap('lifecycle').set(LINEAGE_EPOCH_KEY, 'old-epoch');
   destination.provider.document.getText('source').insert(0, 'baseline');
   destination.provider.unsyncedChanges = 0;
-  destination.provider.emit('synced', { state: true });
+  destination.provider.synced = true;
   destination.provider.document.getText('source').insert(0, 'after rename ');
   const destroy = vi.spyOn(destination.provider, 'destroy');
   await reconciler(pool).reconcileLocalRename({
@@ -1404,7 +2816,8 @@ test.each(['auth-first', 'local-first'] as const)(
     Y.applyUpdate(server, Y.encodeStateAsUpdate(source.provider.document));
     source.provider.document.getText('source').insert(0, 'offline ');
     const r = reconciler(pool);
-    const auth = () => r.reconcileAuthRename({ fromDocumentPath: from, toDocumentPath: to });
+    const auth = () =>
+      r.reconcileAuthRename({ fromDocumentPath: from, toDocumentPath: to, announce: false });
     const local = () => r.reconcileLocalRename({ renamed: [{ fromPath: from, toPath: to }] });
     await (order === 'auth-first' ? auth() : local());
     expect(
@@ -1417,7 +2830,7 @@ test.each(['auth-first', 'local-first'] as const)(
     if (destination?.kind !== 'active') throw new Error('Expected renamed entry');
     destination.observerCleanup = () => {};
     Y.applyUpdate(destination.provider.document, Y.encodeStateAsUpdate(server));
-    destination.provider.emit('synced', { state: true });
+    destination.provider.synced = true;
     await vi.waitFor(() =>
       expect(destination.provider.document.getText('source').toString()).toBe('offline baseline'),
     );
@@ -1433,14 +2846,14 @@ test('delayed rename confirmation keeps edits in an inactive destination documen
   open(pool, from);
   pool.setActive(from);
   const r = reconciler(pool);
-  await r.reconcileAuthRename({ fromDocumentPath: from, toDocumentPath: to });
+  await r.reconcileAuthRename({ fromDocumentPath: from, toDocumentPath: to, announce: false });
   const destination = pool.peek(to);
   if (destination?.kind !== 'active') throw new Error('Expected renamed entry');
   destination.observerCleanup = () => {};
   destination.provider.document.getMap('lifecycle').set(LINEAGE_EPOCH_KEY, 'old-epoch');
   destination.provider.document.getText('source').insert(0, 'baseline');
   destination.provider.unsyncedChanges = 0;
-  destination.provider.emit('synced', { state: true });
+  destination.provider.synced = true;
   destination.provider.document.getText('source').insert(0, 'after rename ');
   pool.clearActive();
   await r.reconcileLocalRename({ renamed: [{ fromPath: from, toPath: to }] });
@@ -1459,21 +2872,12 @@ test.each(['stored', 'outbox', 'buffer'] as const)(
       kind === 'stored'
         ? (args) => {
             const persistence = createClientPersistence(args);
-            return {
-              get whenSynced() {
-                return persistence.whenSynced;
-              },
-              get synced() {
-                return persistence.synced;
-              },
-              destroy: () => persistence.destroy(),
-              clearData: () => persistence.clearData(),
-              async flushFullState() {
-                await replayFlush.promise;
-                await persistence.flushFullState();
-              },
-              recordServerSnapshot: (snapshot) => persistence.recordServerSnapshot(snapshot),
-            };
+            const flush = persistence.flushFullState.bind(persistence);
+            vi.spyOn(persistence, 'flushFullState').mockImplementation(async () => {
+              await replayFlush.promise;
+              return flush();
+            });
+            return persistence;
           }
         : undefined,
     );
@@ -1515,7 +2919,7 @@ test.each(['stored', 'outbox', 'buffer'] as const)(
       if (destination?.kind !== 'active') throw new Error('Expected renamed entry');
       destination.observerCleanup = () => {};
       Y.applyUpdate(destination.provider.document, Y.encodeStateAsUpdate(server));
-      destination.provider.emit('synced', { state: true });
+      destination.provider.synced = true;
       await vi.waitFor(() =>
         expect(destination.provider.document.getText('source').toString()).toBe('offline baseline'),
       );
@@ -1567,7 +2971,7 @@ test.each(['chain', 'round-trip'] as const)(
     if (destination?.kind !== 'active') throw new Error('Expected renamed entry');
     destination.observerCleanup = () => {};
     Y.applyUpdate(destination.provider.document, Y.encodeStateAsUpdate(server));
-    destination.provider.emit('synced', { state: true });
+    destination.provider.synced = true;
     await vi.waitFor(() =>
       expect(destination.provider.document.getText('source').toString()).toBe('offline baseline'),
     );
@@ -1586,11 +2990,17 @@ test('overlapping rename cleanups share preservation and dispatch auth reconcili
   source.provider.document.getText('source').insert(0, 'offline ');
   const work: Promise<void>[] = [];
   const redirect = vi.fn(() => {
-    work.push(reconciler(pool).reconcileAuthRename({ fromDocumentPath: from, toDocumentPath: to }));
+    work.push(
+      reconciler(pool).reconcileAuthRename({
+        fromDocumentPath: from,
+        toDocumentPath: to,
+        announce: false,
+      }),
+    );
   });
   pool.setOnRenameRedirect(redirect);
-  source.provider.emit('authenticationFailed', { reason: `rename-redirect:${to}` });
-  source.provider.emit('authenticationFailed', { reason: `rename-redirect:${to}` });
+  source.provider.permissionDeniedHandler(`rename-redirect:${to}`);
+  source.provider.permissionDeniedHandler(`rename-redirect:${to}`);
   expect(redirect).toHaveBeenCalledOnce();
   const local = pool.renameAndClearPersistence(from, to);
   const repeated = pool.renameAndClearPersistence(from, to);
@@ -1679,7 +3089,7 @@ test('an edit typed and closed while a clean rename waits on destination cleanup
   if (destination?.kind !== 'active') throw new Error('Expected renamed entry');
   destination.observerCleanup = () => {};
   Y.applyUpdate(destination.provider.document, Y.encodeStateAsUpdate(server));
-  destination.provider.emit('synced', { state: true });
+  destination.provider.synced = true;
   await vi.waitFor(() => expect(pool.hasPendingReplay()).toBe(false));
   expect(destination.provider.document.getText('source').toString()).toBe('late edit baseline');
   server.destroy();
@@ -1755,7 +3165,7 @@ test('a deletion the server never acknowledged survives a rename whose source cl
     if (destination?.kind !== 'active') throw new Error('Expected renamed entry');
     destination.observerCleanup = () => {};
     Y.applyUpdate(destination.provider.document, Y.encodeStateAsUpdate(server));
-    destination.provider.emit('synced', { state: true });
+    destination.provider.synced = true;
     await vi.waitFor(() => expect(pool.hasPendingReplay()).toBe(false));
     expect([
       destination.provider.document.getText('source').toString(),
@@ -1790,7 +3200,7 @@ test('server restart without an acknowledged baseline preserves text before clea
   await entry.persistence?.whenSynced;
   entry.provider.document.getText('source').insert(0, 'offline first edit');
   pool.setActive(name);
-  entry.provider.emit('authenticationFailed', { reason: 'server-instance-mismatch' });
+  entry.provider.permissionDeniedHandler('server-instance-mismatch');
   await pool.awaitMismatchSettled();
   expect((await readRecoveredEdits(localScope)).map((edit) => edit.markdown)).toContain(
     'offline first edit',
@@ -2179,7 +3589,7 @@ for (const when of [
       expect(location.pathname).toBe(brainPath);
       const failure = notices.mock.lastCall?.[0];
       expect(failure?.tone).toBe('info');
-      const retry = failure?.actions?.main;
+      const retry = failure && 'actions' in failure ? failure.actions?.main : undefined;
       if (retry?.kind !== 'retry') throw new Error('Expected Home to offer Try again');
 
       const get = IDBObjectStore.prototype.get;
@@ -2284,7 +3694,8 @@ for (const when of [
       return;
     }
 
-    const { promise: claimFinished, resolve: noteClaim } = Promise.withResolvers<boolean>();
+    const { promise: claimFinished, resolve: noteClaim } =
+      Promise.withResolvers<ReplayClaimResult>();
     const { promise: applyAllowed, resolve: releaseApply } = Promise.withResolvers<void>();
     homeCleanup.push(() => releaseApply());
     async function syncThroughClaim() {
@@ -2973,7 +4384,7 @@ for (const saved of ['edit', 'deletion'] as const) {
 test('Home shows Waiting to sync when the replay lookup it waits on fails for an edit saved after its read', async ({
   signal,
 }) => {
-  const { toast, toastId } = await import('../lib/toast');
+  const { toast } = await import('../lib/toast');
   const { documentPath, key, brainPath, location, opened, saveRestartEdit, homeAction } =
     await deviceHomeReplayPage('saved page', false);
   const read = replayOutbox.readReplayOutboxEntry;
@@ -3033,11 +4444,8 @@ test('Home shows Waiting to sync when the replay lookup it waits on fails for an
     await home;
     expect(await read(key), 'the saved edit is still waiting to replay').not.toBeNull();
     expect(location.pathname, 'Home stays while the saved edit has not replayed').toBe(brainPath);
-    const notice = notices.mock.calls
-      .map(([shown]) => shown)
-      .findLast((shown) => shown.id === toastId('project-admission-save-failed'));
     expect(
-      { tone: notice?.tone, action: notice?.actions?.main?.kind },
+      await waitingToSyncShown(notices),
       'Home shows Waiting to sync, not the device save failure',
     ).toEqual({ tone: 'info', action: 'retry' });
     await waitForPageReplay(opened.pool, signal);
@@ -3121,7 +4529,7 @@ test('Home stays on the brain when the replay lookup of an edit saved after its 
 test('Home shows Waiting to sync when a replay lookup restarted during its read fails after an earlier lookup failed', async ({
   signal,
 }) => {
-  const { toast, toastId } = await import('../lib/toast');
+  const { toast } = await import('../lib/toast');
   const { documentPath, key, brainPath, location, opened, saveRestartEdit, homeAction } =
     await deviceHomeReplayPage('saved page', false);
   const read = replayOutbox.readReplayOutboxEntry;
@@ -3187,11 +4595,8 @@ test('Home shows Waiting to sync when a replay lookup restarted during its read 
     await home;
     expect(await read(key), 'the saved edit is still waiting to replay').not.toBeNull();
     expect(location.pathname, 'Home stays while the saved edit has not replayed').toBe(brainPath);
-    const notice = notices.mock.calls
-      .map(([shown]) => shown)
-      .findLast((shown) => shown.id === toastId('project-admission-save-failed'));
     expect(
-      { tone: notice?.tone, action: notice?.actions?.main?.kind },
+      await waitingToSyncShown(notices),
       'Home shows Waiting to sync, not the device save failure',
     ).toEqual({ tone: 'info', action: 'retry' });
     await waitForPageReplay(opened.pool, signal);
@@ -3213,7 +4618,7 @@ for (const saved of ['edit', 'deletion'] as const) {
   test(`Home stays for a saved ${saved} whose first-sync claim fails while Home checks another page`, async ({
     signal,
   }) => {
-    const { toast, toastId } = await import('../lib/toast');
+    const { toast } = await import('../lib/toast');
     const original = 'saved page';
     const {
       documentPath,
@@ -3293,11 +4698,8 @@ for (const saved of ['edit', 'deletion'] as const) {
       otherRead.release.resolve();
       await home;
       expect(location.pathname, 'Home stays while the saved edit has not replayed').toBe(brainPath);
-      const notice = notices.mock.calls
-        .map(([shown]) => shown)
-        .findLast((shown) => shown.id === toastId('project-admission-save-failed'));
       expect(
-        { tone: notice?.tone, action: notice?.actions?.main?.kind },
+        await waitingToSyncShown(notices),
         'Home shows Waiting to sync, not the device save failure',
       ).toEqual({ tone: 'info', action: 'retry' });
       await waitForPageReplay(opened.pool, signal);
@@ -3338,7 +4740,10 @@ test('a page leaves a saved edit another window claimed during its first sync, a
   );
   await saveRestartEdit((source) => source.insert(source.length, ' and a saved line'));
   const consume = replayOutbox.consumeReplayOutboxEntry;
-  const claimed = Promise.withResolvers<{ otherWindow: boolean; thisWindow: boolean }>();
+  const claimed = Promise.withResolvers<{
+    otherWindow: ReplayClaimResult;
+    thisWindow: ReplayClaimResult;
+  }>();
   const claims = vi
     .spyOn(replayOutbox, 'consumeReplayOutboxEntry')
     .mockImplementationOnce(async (row) => {
@@ -3430,13 +4835,13 @@ test('Home retries a buffered saved edit whose claim failed, and leaves once it 
 });
 
 interface StalledReplayClaim {
-  readonly claim: Promise<boolean>;
+  readonly claim: Promise<ReplayClaimResult>;
   readonly expire: () => void;
   readonly release: () => void;
 }
 
 interface QueuedReplayClaim {
-  readonly claim: Promise<boolean>;
+  readonly claim: Promise<ReplayClaimResult>;
   readonly expire: () => void;
   readonly settled: () => boolean;
   readonly aborted: () => boolean;
@@ -3444,7 +4849,7 @@ interface QueuedReplayClaim {
 }
 
 interface DeliveredReplayClaim {
-  readonly took: boolean;
+  readonly took: ReplayClaimResult;
   readonly deliver: () => void;
 }
 
@@ -3531,7 +4936,7 @@ function controlReplayClaims(documentPath: string) {
     admitted.push(next);
     return next.promise;
   };
-  const armedTimeout = (start: () => Promise<boolean>) => {
+  const armedTimeout = (start: () => Promise<ReplayClaimResult>) => {
     let expire: (() => void) | undefined;
     let delay: number | undefined;
     const timers = vi.spyOn(globalThis, 'setTimeout').mockImplementationOnce(((
@@ -3675,7 +5080,8 @@ async function waitingToSyncShown(
   const notice = notices.mock.calls
     .map(([shown]) => shown)
     .findLast((shown) => shown.id === toastId('project-admission-save-failed'));
-  return { tone: notice?.tone, action: notice?.actions?.main?.kind };
+  const action = notice && 'actions' in notice ? notice.actions?.main?.kind : undefined;
+  return { tone: notice?.tone, action };
 }
 
 test('Home stays while a retried claim of a saved deletion is committing after it timed out, and leaves once it replays', async ({
@@ -5254,6 +6660,7 @@ for (const changed of [false, true]) {
     }
     const put = IDBObjectStore.prototype.put;
     const snapshot = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (
+      this: IDBObjectStore,
       value,
       ...args
     ) {
@@ -5356,7 +6763,11 @@ for (const newlyOpened of [false, true]) {
     const put = IDBObjectStore.prototype.put;
     const retryStarted = Promise.withResolvers<void>();
     let first = true;
-    vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (value, ...args) {
+    vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (
+      this: IDBObjectStore,
+      value,
+      ...args
+    ) {
       const request = put.call(this, value, ...args);
       if (this.name === 'edits' && value.docName === siblingName) {
         if (first) {
@@ -5543,7 +6954,7 @@ test.each([true, false])('restart preserves oversized edits, persistence=%s', as
   const inserted = 'x'.repeat(1024 * 1024 + 1);
   entry.provider.document.getText('source').insert(0, inserted);
   entry.provider.unsyncedChanges = 0;
-  entry.provider.emit('authenticationFailed', { reason: 'server-instance-mismatch' });
+  entry.provider.permissionDeniedHandler('server-instance-mismatch');
   await pool.awaitMismatchSettled();
   const saved = await readRecoveredEdits(localScope);
   expect(saved.some((edit) => edit.markdown === `${inserted}baseline`)).toBe(true);
@@ -5567,7 +6978,7 @@ test('restart captures edits made while clearing persistence into the existing r
     release = resolve;
     return promise;
   });
-  entry.provider.emit('authenticationFailed', { reason: 'server-instance-mismatch' });
+  entry.provider.permissionDeniedHandler('server-instance-mismatch');
   await vi.waitFor(() => expect(clear).toHaveBeenCalledOnce());
   entry.provider.document.getText('source').insert(0, 'during ');
   const lateName = randomUUID();
@@ -6676,3 +8087,59 @@ test.each([
     }
   },
 );
+
+test('a server receipt that arrives while the local copy loads stays confirmed after the handshake snapshot is recorded', async () => {
+  const copy = {
+    ...scope,
+    branch: UNKNOWN_BRANCH_SENTINEL,
+    serverInstanceId: 'server-one',
+    documentPath: `${randomUUID()}.md`,
+  };
+  const server = new Y.Doc();
+  onTestFinished(() => server.destroy());
+  server.getMap('lifecycle').set(LINEAGE_EPOCH_KEY, 'page-epoch');
+  server.getText('source').insert(0, 'Page');
+  const handshake = Y.encodeStateAsUpdate(server);
+  const doc = new Y.Doc();
+  onTestFinished(() => doc.destroy());
+  Y.applyUpdate(doc, handshake);
+  const persistence = createClientPersistence({ ...copy, doc, serverSnapshot: handshake });
+  try {
+    const record = persistence.recordConfirmedServerState;
+    assert.isDefined(record);
+    const attached = record.call(persistence, Y.encodeSnapshot(Y.snapshot(server)));
+    await Promise.resolve();
+    await Promise.resolve();
+    const before = Y.encodeStateVector(server);
+    server.getText('source').insert(4, ' later');
+    Y.applyUpdate(doc, Y.encodeStateAsUpdate(server, before));
+    const later = record.call(persistence, Y.encodeSnapshot(Y.snapshot(server)));
+    expect(persistence.synced).toBe(false);
+    expect(await persistence.whenSynced).toBe('loaded');
+    await Promise.all([attached, later]);
+    const db = await holdLocalCopyOpenInAnotherTab(copy.documentPath);
+    const queued = await new Promise<unknown>((resolve, reject) => {
+      const tx = db.transaction('custom', 'readwrite');
+      const store = tx.objectStore('custom');
+      const receipt = store.get(SERVER_CONFIRMED_STATE_KEY);
+      store.delete(SERVER_CONFIRMED_STATE_KEY);
+      tx.oncomplete = () => resolve(receipt.result);
+      tx.onabort = () => reject(tx.error);
+    });
+    assert.instanceOf(queued, Uint8Array);
+    expect(Y.snapshotContainsUpdate(Y.decodeSnapshot(queued), Y.encodeStateAsUpdate(doc))).toBe(
+      true,
+    );
+    expect(await persistence.flushFullState()).toBe('loaded-into-document');
+  } finally {
+    await persistence.destroy();
+  }
+  const stored = await readStoredDocument(copy);
+  assert.isNotNull(stored);
+  try {
+    expect(stored.document.getText('source').toString()).toBe('Page later');
+    expect(isHeldByServer(stored)).toBe(true);
+  } finally {
+    stored.document.destroy();
+  }
+});
