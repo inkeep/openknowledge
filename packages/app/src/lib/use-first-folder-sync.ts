@@ -1,0 +1,92 @@
+import type { CloudFolderState } from '@inkeep/openknowledge-core/desktop-bridge';
+import { useEffect, useState, useSyncExternalStore } from 'react';
+import { localItem, type StoredItem } from '@/lib/browser-storage/web-storage';
+import {
+  acknowledgedFirstFolderSync,
+  firstFolderSyncDone,
+  firstFolderSyncSettlesAt,
+  firstFolderSyncShown,
+  nextFirstFolderSync,
+  parseFirstFolderSyncRecord,
+} from '@/lib/first-folder-sync';
+import type { FirstFolderSync, FolderLinkStatus } from '@/lib/folder-link';
+import { pageBrain, shownBrainStorageScope, subscribePageBrain } from '@/lib/storage-scope';
+
+const FIRST_SYNC_BASE = 'cloud-folder-first-sync-v1';
+
+const listeners = new Set<() => void>();
+
+function shownCloudBrainItem(): StoredItem | undefined {
+  const shown = pageBrain();
+  if (shown?.kind !== 'cloud') return undefined;
+  return localItem(FIRST_SYNC_BASE, shownBrainStorageScope(shown));
+}
+
+function storedRecord(): string | null {
+  return shownCloudBrainItem()?.read() ?? null;
+}
+
+function store(serialized: string): void {
+  if (!shownCloudBrainItem()?.write(serialized)) return;
+  for (const listener of listeners) listener();
+}
+
+function watchShownItem(listener: () => void): () => void {
+  return shownCloudBrainItem()?.watch(listener) ?? (() => {});
+}
+
+function subscribe(listener: () => void): () => void {
+  listeners.add(listener);
+  let stopWatching = watchShownItem(listener);
+  const unsubscribeBrain = subscribePageBrain(() => {
+    stopWatching();
+    stopWatching = watchShownItem(listener);
+    listener();
+  });
+  return () => {
+    listeners.delete(listener);
+    unsubscribeBrain();
+    stopWatching();
+  };
+}
+
+export function useFirstFolderSyncRecorder(
+  state: CloudFolderState | null | undefined,
+  status: FolderLinkStatus | null,
+): void {
+  const raw = useSyncExternalStore(subscribe, storedRecord, () => null);
+  const [wokeAt, setWokeAt] = useState(0);
+  useEffect(() => {
+    if (state == null || status === null) return;
+    const now = Math.max(Date.now(), wokeAt);
+    const next = nextFirstFolderSync(parseFirstFolderSyncRecord(raw), state, status, now);
+    const serialized = JSON.stringify(next);
+    if (serialized !== raw) store(serialized);
+    const settlesAt = firstFolderSyncSettlesAt(next);
+    if (settlesAt === null) return;
+    const timer = setTimeout(() => setWokeAt(settlesAt), Math.max(0, settlesAt - now));
+    return () => clearTimeout(timer);
+  }, [raw, state, status, wokeAt]);
+}
+
+export interface FirstFolderSyncView {
+  readonly shown: FirstFolderSync | null;
+  readonly acknowledge: () => void;
+}
+
+const NOTHING_SHOWN: FirstFolderSyncView = { shown: null, acknowledge: () => {} };
+
+export function useFirstFolderSync(
+  state: CloudFolderState | null | undefined,
+  status: FolderLinkStatus | null,
+): FirstFolderSyncView {
+  const raw = useSyncExternalStore(subscribe, storedRecord, () => null);
+  if (state == null || status === null) return NOTHING_SHOWN;
+  const record = parseFirstFolderSyncRecord(raw);
+  const shown = firstFolderSyncShown(record, state, status);
+  if (!firstFolderSyncDone(record, state)) return { shown, acknowledge: () => {} };
+  return {
+    shown,
+    acknowledge: () => store(JSON.stringify(acknowledgedFirstFolderSync(record))),
+  };
+}

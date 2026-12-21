@@ -7741,6 +7741,9 @@ msgstr "Синхронизировано"
 msgid "In sync · {synced}"
 msgstr "Синхронизировано · {synced}"
 
+msgid "In sync · All files synced"
+msgstr "Синхронизировано · Все файлы синхронизированы"
+
 msgid "In the cloud"
 msgstr "В облаке"
 
@@ -14405,9 +14408,6 @@ msgstr "Синхронизация"
 
 msgid "Syncing {pending}"
 msgstr "Синхронизация: {pending}"
-
-msgid "Syncing {pending} · {attention}"
-msgstr "Синхронизация: {pending} · {attention}"
 
 msgid "Syncing was stopped for this folder"
 msgstr "Синхронизация этой папки была остановлена"

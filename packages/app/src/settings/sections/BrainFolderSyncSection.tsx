@@ -17,6 +17,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { accountReturnState, useAccountReturn } from '@/cloud-web/account-return';
 import { isPlainActivation, openShellPage } from '@/cloud-web/brain-switch';
 import { DEVICE_BACKGROUND_PROCESS_SECTION } from '@/cloud-web/settings-sections';
+import { CloudFolderFirstSyncRecorder } from '@/components/CloudFolderFirstSyncRecorder';
 import { CloudFolderBranchRequestHost } from '@/components/cloud/CloudFolderBranchDialog';
 import { CloudFolderOutcomes, outcomesWorthShowing } from '@/components/cloud/CloudFolderOutcomes';
 import { CloudFolderRecordsNotice } from '@/components/cloud/CloudFolderRecordsNotice';
@@ -52,6 +53,7 @@ import { isolatePath } from '@/lib/path-utils';
 import { renderLocalizedMessage } from '@/lib/render-localized-message';
 import { toast } from '@/lib/toast';
 import { useCloudFolderOpener } from '@/lib/use-cloud-folder-opener';
+import { useFirstFolderSync } from '@/lib/use-first-folder-sync';
 import {
   SettingsActionGroup,
   SettingsActionRow,
@@ -351,6 +353,10 @@ function FolderSync({
   const retryOutcome = useRetryOutcome(state);
   const searched = useSettingsSearchScoped();
   useFolderNoticesSeen(brainUrl, searched ? null : (state ?? null));
+  const firstSync = useFirstFolderSync(
+    state,
+    link === undefined || link.folder === null ? null : link.status,
+  );
 
   if (stopping?.open === true && !stopSyncing.saving && stopping.folder !== currentFolder)
     setStopping({ ...stopping, open: false });
@@ -441,7 +447,9 @@ function FolderSync({
     return t`Waiting since ${since}`;
   };
   const rowStatusLabel = (status: FolderLinkStatus): string => {
-    const head = folderStatusLabel(status);
+    if (firstSync.shown?.kind === 'done') return t`In sync · All files synced`;
+    const head =
+      firstSync.shown?.kind === 'running' ? firstSync.shown.label : folderStatusLabel(status);
     const detail = settlingDetail(status);
     if (detail !== null) {
       const why = detail;
@@ -503,6 +511,7 @@ function FolderSync({
 
   return (
     <SettingsSectionStack>
+      <CloudFolderFirstSyncRecorder />
       <SettingsSectionLayout
         entry="folderSync.folder"
         searchUnit="whole"

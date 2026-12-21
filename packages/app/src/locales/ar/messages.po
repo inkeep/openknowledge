@@ -7739,6 +7739,9 @@ msgstr "متزامن"
 msgid "In sync · {synced}"
 msgstr "متزامن · {synced}"
 
+msgid "In sync · All files synced"
+msgstr "متزامن · تمت مزامنة جميع الملفات"
+
 msgid "In the cloud"
 msgstr "في السحابة"
 
@@ -14403,9 +14406,6 @@ msgstr "تجري المزامنة"
 
 msgid "Syncing {pending}"
 msgstr "تجري مزامنة {pending}"
-
-msgid "Syncing {pending} · {attention}"
-msgstr "تجري مزامنة {pending} · {attention}"
 
 msgid "Syncing was stopped for this folder"
 msgstr "أُوقفت مزامنة هذا المجلد"

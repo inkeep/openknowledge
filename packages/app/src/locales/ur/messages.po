@@ -7739,6 +7739,9 @@ msgstr "مطابقت پذیر ہے"
 msgid "In sync · {synced}"
 msgstr "مطابقت پذیر ہے · {synced}"
 
+msgid "In sync · All files synced"
+msgstr "مطابقت پذیر ہے · تمام فائلیں مطابقت پذیر ہو گئیں"
+
 msgid "In the cloud"
 msgstr "کلاؤڈ میں"
 
@@ -14403,9 +14406,6 @@ msgstr "مطابقت پذیری جاری ہے"
 
 msgid "Syncing {pending}"
 msgstr "{pending} مطابق ہو رہے ہیں"
-
-msgid "Syncing {pending} · {attention}"
-msgstr "{pending} مطابق ہو رہے ہیں · {attention}"
 
 msgid "Syncing was stopped for this folder"
 msgstr "اس فولڈر کی مطابقت پذیری روک دی گئی"

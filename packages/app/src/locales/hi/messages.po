@@ -7739,6 +7739,9 @@ msgstr "सिंक है"
 msgid "In sync · {synced}"
 msgstr "सिंक है · {synced}"
 
+msgid "In sync · All files synced"
+msgstr "सिंक है · सभी फ़ाइलें सिंक हो गईं"
+
 msgid "In the cloud"
 msgstr "क्लाउड में"
 
@@ -14403,9 +14406,6 @@ msgstr "सिंक हो रहा है"
 
 msgid "Syncing {pending}"
 msgstr "{pending} सिंक हो रहे हैं"
-
-msgid "Syncing {pending} · {attention}"
-msgstr "{pending} सिंक हो रहे हैं · {attention}"
 
 msgid "Syncing was stopped for this folder"
 msgstr "इस फ़ोल्डर का सिंक बंद कर दिया गया"

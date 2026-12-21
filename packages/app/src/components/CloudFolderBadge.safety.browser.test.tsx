@@ -112,7 +112,14 @@ describe('the folder sync badge with safety holds', () => {
   });
 
   test('settling without holds shows nothing in the header', async () => {
-    installDesktop(folderState({ phase: 'syncing', pending: 2, safety: safety([], 'settling') }));
+    installDesktop(
+      folderState({
+        phase: 'syncing',
+        pending: 2,
+        safety: safety([], 'settling'),
+        lastSyncedAt: Date.now() - 60_000,
+      }),
+    );
     renderBadge();
     await vi.waitFor(() => expect(getCloudFolderState(BRAIN_URL)).not.toBeUndefined());
     await act(async () => {});

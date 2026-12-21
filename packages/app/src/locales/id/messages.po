@@ -7739,6 +7739,9 @@ msgstr "Tersinkron"
 msgid "In sync · {synced}"
 msgstr "Tersinkron · {synced}"
 
+msgid "In sync · All files synced"
+msgstr "Tersinkron · Semua file tersinkron"
+
 msgid "In the cloud"
 msgstr "Di cloud"
 
@@ -14403,9 +14406,6 @@ msgstr "Menyinkronkan"
 
 msgid "Syncing {pending}"
 msgstr "Menyinkronkan {pending}"
-
-msgid "Syncing {pending} · {attention}"
-msgstr "Menyinkronkan {pending} · {attention}"
 
 msgid "Syncing was stopped for this folder"
 msgstr "Sinkronisasi folder ini telah dihentikan"

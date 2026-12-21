@@ -45,6 +45,7 @@ import {
   folderIssueHolds,
   folderLinkOfCloud,
   folderNotFoundExplanation,
+  folderProgressLabel,
   folderStatusLabel,
   liveFolderHeader,
   retryingStuck,
@@ -52,6 +53,7 @@ import {
 import { pauseReasonLabel } from '@/lib/folder-pause';
 import { isNoteWindow } from '@/lib/note-window-mode';
 import { useCloudFolderOpener } from '@/lib/use-cloud-folder-opener';
+import { useFirstFolderSync } from '@/lib/use-first-folder-sync';
 import { cloudFolderSettingsTarget } from '@/lib/use-settings-route';
 import { cn } from '@/lib/utils';
 import { useHeldFolderView } from '@/settings/sections/folder-link-hold';
@@ -62,24 +64,13 @@ const LISTED_ATTENTION_FILES = 3;
 
 function workingLine(state: CloudFolderState, work: FolderLinkWork): string {
   switch (work) {
-    case 'starting': {
-      const progress = state.progress;
-      if (progress === null) return folderStatusLabel({ kind: 'working', work });
-      const done = progress.done;
-      const total = progress.total;
-      return t`Checking ${done} of ${total}`;
-    }
-    case 'downloading': {
-      const progress = state.progress;
-      if (progress === null) return folderStatusLabel({ kind: 'working', work });
-      const done = progress.done;
-      const total = progress.total;
-      return t`Downloading ${done} of ${total}`;
-    }
+    case 'starting':
+    case 'downloading':
+      return folderProgressLabel(state, work) ?? folderStatusLabel({ kind: 'working', work });
     case 'syncing': {
-      const pending = state.pending;
-      const attention = attentionSummary(state);
-      return attention === null ? t`Syncing ${pending}` : t`Syncing ${pending} · ${attention}`;
+      const head = folderProgressLabel(state, work) ?? folderStatusLabel({ kind: 'working', work });
+      const why = attentionSummary(state);
+      return why === null ? head : t`${head} · ${why}`;
     }
     case 'repairing': {
       const repairing = retryingStuck(state).length;
@@ -305,7 +296,19 @@ function CloudFolderIndicator({ projectUrl: brainUrl }: { readonly projectUrl: s
   const link =
     state === undefined ? undefined : folderLinkOfCloud(state, dismissedFiles(reported, dismissed));
   const noticeWaiting = state != null && folderNoticeWaiting(state);
-  const live = link === undefined ? undefined : liveFolderHeader(link, noticeWaiting);
+  const firstSync = useFirstFolderSync(
+    state,
+    link === undefined || link.folder === null ? null : link.status,
+  );
+  const [lingeringFor, setLingeringFor] = useState<string | null>(null);
+  const binding = state == null ? null : (state.safety?.bindingId ?? state.folder);
+  const lingering = binding !== null && lingeringFor === binding;
+  const liveFace =
+    link === undefined ? undefined : liveFolderHeader(link, noticeWaiting, firstSync.shown);
+  const live =
+    lingering && liveFace === null && link !== undefined && link.folder !== null
+      ? { link, face: { kind: 'first-sync-done' } as const }
+      : liveFace;
   const shown = useSettledFolderLink(live);
   const openRequested = useCloudFolderOpenRequest(brainUrl);
   const opener = useCloudFolderOpener(
@@ -361,9 +364,20 @@ function CloudFolderIndicator({ projectUrl: brainUrl }: { readonly projectUrl: s
   const fix = attentionFiles.length > 0 || isCloudFolderSyncStateProblem(state.pauseReason);
   const folder = escapeNameForDisplay(state.folder);
 
-  const onOpenChange = (next: boolean) => {
+  const acknowledgeDone = () => {
+    setLingeringFor(null);
+    firstSync.acknowledge();
+  };
+  const onOpenChange = (next: boolean, focusReturnsToTrigger = false) => {
     setOpen(next);
-    if (!next) opener.clear();
+    if (next) return;
+    opener.clear();
+    if (shown?.face.kind !== 'first-sync-done') return;
+    if (focusReturnsToTrigger) {
+      setLingeringFor(binding);
+      return;
+    }
+    acknowledgeDone();
   };
   const close = () => onOpenChange(false);
   const settingsLink = <FolderSettingsLink close={close} fix={fix} />;
@@ -378,6 +392,9 @@ function CloudFolderIndicator({ projectUrl: brainUrl }: { readonly projectUrl: s
           unseen={noticeWaiting}
           open={open}
           onOpenChange={onOpenChange}
+          onTriggerBlur={() => {
+            if (lingering && !open) acknowledgeDone();
+          }}
           describedBy={
             losses.length > 0
               ? lossAnnouncementId

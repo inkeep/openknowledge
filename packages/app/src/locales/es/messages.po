@@ -7739,6 +7739,9 @@ msgstr "Sincronizada"
 msgid "In sync · {synced}"
 msgstr "Sincronizada · {synced}"
 
+msgid "In sync · All files synced"
+msgstr "Sincronizada · Todos los archivos sincronizados"
+
 msgid "In the cloud"
 msgstr "En la nube"
 
@@ -14403,9 +14406,6 @@ msgstr "Sincronizando"
 
 msgid "Syncing {pending}"
 msgstr "Sincronizando {pending}"
-
-msgid "Syncing {pending} · {attention}"
-msgstr "Sincronizando {pending} · {attention}"
 
 msgid "Syncing was stopped for this folder"
 msgstr "Se dejó de sincronizar esta carpeta"

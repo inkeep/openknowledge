@@ -17,6 +17,7 @@ import { AccountMenu, AccountSignOutHandoff } from '@/components/AccountMenu';
 import { AppHeaderHostContext, type AppHeaderSlots } from '@/components/app-header-host';
 import { shouldShowAppMenubar } from '@/components/app-menubar-gate';
 import { CloudFolderBadge } from '@/components/CloudFolderBadge';
+import { CloudFolderFirstSyncRecorder } from '@/components/CloudFolderFirstSyncRecorder';
 import { takeAddToCloudResume } from '@/components/cloud/add-to-cloud-resume';
 import { CloudFolderBranchRequestHost } from '@/components/cloud/CloudFolderBranchDialog';
 import { LazyAddToCloudDialog } from '@/components/cloud/LazyAddToCloudDialog';
@@ -410,6 +411,7 @@ function AppHeaderBar({
 
   const trailingControls = (
     <>
+      {cloudFolderMirror ? <CloudFolderFirstSyncRecorder /> : null}
       {actionsOverflowed ? <FolderSyncPopover /> : null}
       <SyncStatusDot onShownChange={setSyncDotShown} />
       {actionsOverflowed ? (

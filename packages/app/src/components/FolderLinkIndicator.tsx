@@ -1,6 +1,7 @@
 import { useLingui } from '@lingui/react/macro';
 import {
   Folder,
+  FolderCheck,
   FolderClock,
   FolderDot,
   FolderPen,
@@ -81,8 +82,30 @@ function FolderLinkIcon({ status }: { readonly status: FolderLinkStatus }) {
 }
 
 function triggerVariant(face: FolderIndicatorFace) {
-  if (face.kind === 'icon') return 'ghost';
+  if (face.kind !== 'labelled') return 'ghost';
   return face.tone === 'warning' ? 'warning' : 'destructive';
+}
+
+function FaceIcon({
+  face,
+  status,
+}: {
+  readonly face: FolderIndicatorFace;
+  readonly status: FolderLinkStatus;
+}) {
+  switch (face.kind) {
+    case 'icon':
+      return <Folder aria-hidden="true" />;
+    case 'first-sync-done':
+      return status.kind === 'in-sync' ? (
+        <FolderCheck aria-hidden="true" />
+      ) : (
+        <Folder aria-hidden="true" />
+      );
+    case 'first-sync':
+    case 'labelled':
+      return <FolderLinkIcon status={status} />;
+  }
 }
 
 export interface FolderLinkIndicatorProps {
@@ -90,7 +113,8 @@ export interface FolderLinkIndicatorProps {
   readonly face: FolderIndicatorFace;
   readonly unseen: boolean;
   readonly open: boolean;
-  readonly onOpenChange: (open: boolean) => void;
+  readonly onOpenChange: (open: boolean, focusReturnsToTrigger: boolean) => void;
+  readonly onTriggerBlur?: () => void;
   readonly describedBy?: string;
   readonly attributes?: Readonly<Record<`data-${string}`, string>>;
   readonly children: ReactNode;
@@ -102,17 +126,23 @@ export function FolderLinkIndicator({
   unseen,
   open,
   onOpenChange,
+  onTriggerBlur,
   describedBy,
   attributes,
   children,
 }: FolderLinkIndicatorProps) {
   const { t } = useLingui();
-  const label = folderStatusLabel(link.status);
+  const label = face.kind === 'first-sync' ? face.label : folderStatusLabel(link.status);
   const name = t`Folder sync: ${label}`;
-  const labelled = face.kind === 'labelled';
+  const labelled = face.kind !== 'icon';
   const popup = useRef<HTMLDivElement>(null);
   return (
-    <Popover open={open} onOpenChange={onOpenChange}>
+    <Popover
+      open={open}
+      onOpenChange={(next, details) =>
+        onOpenChange(next, details.reason !== 'outside-press' && details.reason !== 'focus-out')
+      }
+    >
       <Tooltip>
         <TooltipTrigger
           render={
@@ -121,16 +151,21 @@ export function FolderLinkIndicator({
                 <Button
                   variant={triggerVariant(face)}
                   size={labelled ? 'sm' : 'icon-sm'}
-                  className={cn('relative shrink-0', labelled && 'font-sans normal-case')}
+                  className={cn(
+                    'relative shrink-0',
+                    labelled && 'font-sans normal-case',
+                    face.kind === 'first-sync' && 'tabular-nums',
+                  )}
                   aria-label={name}
                   aria-describedby={describedBy}
+                  onBlur={onTriggerBlur}
                   {...attributes}
                 />
               }
             />
           }
         >
-          {labelled ? <FolderLinkIcon status={link.status} /> : <Folder aria-hidden="true" />}
+          <FaceIcon face={face} status={link.status} />
           {labelled ? label : null}
           {unseen ? (
             <span

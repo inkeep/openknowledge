@@ -1,0 +1,108 @@
+import type { CloudFolderState } from '@inkeep/openknowledge-core/desktop-bridge';
+import * as z from 'zod';
+import {
+  type FirstFolderSync,
+  type FolderLinkStatus,
+  folderProgressLabel,
+  folderStatusLabel,
+} from './folder-link';
+
+export const FIRST_SYNC_SETTLE_MS = 5_000;
+
+const firstFolderSyncRecordSchema = z
+  .object({
+    binding: z.string().nullable(),
+    folder: z.string(),
+    stage: z.enum(['running', 'done', 'settled']),
+    caughtUpSince: z.number().int().nonnegative().nullable(),
+  })
+  .readonly();
+
+export type FirstFolderSyncRecord = z.infer<typeof firstFolderSyncRecordSchema>;
+
+function bindingOf(state: CloudFolderState): string | null {
+  return state.safety?.bindingId ?? null;
+}
+
+type BindingMatch = 'same' | 'different' | 'undecided';
+
+function bindingMatch(record: FirstFolderSyncRecord, state: CloudFolderState): BindingMatch {
+  const binding = bindingOf(state);
+  if (record.binding !== null) {
+    if (binding === null) return 'undecided';
+    return record.binding === binding ? 'same' : 'different';
+  }
+  return record.folder === state.folder ? 'same' : 'different';
+}
+
+export function nextFirstFolderSync(
+  record: FirstFolderSyncRecord | null,
+  state: CloudFolderState,
+  status: FolderLinkStatus,
+  now: number,
+): FirstFolderSyncRecord {
+  const binding = bindingOf(state);
+  const folder = state.folder;
+  const match = record === null ? 'different' : bindingMatch(record, state);
+  if (record !== null && match === 'undecided') return record;
+  if (record === null || match === 'different') {
+    const settled = state.lastSyncedAt !== null || status.kind === 'in-sync';
+    return { binding, folder, stage: settled ? 'settled' : 'running', caughtUpSince: null };
+  }
+  const current = { ...record, binding: record.binding ?? binding, folder };
+  if (current.stage !== 'running') return current;
+  if (status.kind !== 'in-sync') return { ...current, caughtUpSince: null };
+  const since = current.caughtUpSince ?? now;
+  return now - since >= FIRST_SYNC_SETTLE_MS
+    ? { ...current, stage: 'done', caughtUpSince: null }
+    : { ...current, caughtUpSince: since };
+}
+
+export function firstFolderSyncSettlesAt(record: FirstFolderSyncRecord): number | null {
+  return record.stage === 'running' && record.caughtUpSince !== null
+    ? record.caughtUpSince + FIRST_SYNC_SETTLE_MS
+    : null;
+}
+
+export function firstFolderSyncShown(
+  record: FirstFolderSyncRecord | null,
+  state: CloudFolderState,
+  status: FolderLinkStatus,
+): FirstFolderSync | null {
+  if (record === null || bindingMatch(record, state) !== 'same') return null;
+  switch (record.stage) {
+    case 'settled':
+      return null;
+    case 'done':
+      return status.kind === 'in-sync' ? { kind: 'done' } : null;
+    case 'running':
+      if (status.kind !== 'working') return null;
+      return {
+        kind: 'running',
+        label: folderProgressLabel(state, status.work) ?? folderStatusLabel(status),
+      };
+  }
+}
+
+export function firstFolderSyncDone(
+  record: FirstFolderSyncRecord | null,
+  state: CloudFolderState,
+): record is FirstFolderSyncRecord {
+  return record !== null && record.stage === 'done' && bindingMatch(record, state) === 'same';
+}
+
+export function acknowledgedFirstFolderSync(record: FirstFolderSyncRecord): FirstFolderSyncRecord {
+  return record.stage === 'done' ? { ...record, stage: 'settled' } : record;
+}
+
+export function parseFirstFolderSyncRecord(raw: string | null): FirstFolderSyncRecord | null {
+  if (raw === null) return null;
+  let value: unknown;
+  try {
+    value = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  const parsed = firstFolderSyncRecordSchema.safeParse(value);
+  return parsed.success ? parsed.data : null;
+}

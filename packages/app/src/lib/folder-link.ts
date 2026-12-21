@@ -48,7 +48,13 @@ export type FolderIndicatorTone = 'quiet' | 'working' | 'warning' | 'danger';
 
 export type FolderIndicatorFace =
   | { readonly kind: 'icon' }
-  | { readonly kind: 'labelled'; readonly tone: 'warning' | 'danger' };
+  | { readonly kind: 'labelled'; readonly tone: 'warning' | 'danger' }
+  | { readonly kind: 'first-sync'; readonly label: string }
+  | { readonly kind: 'first-sync-done' };
+
+export type FirstFolderSync =
+  | { readonly kind: 'running'; readonly label: string }
+  | { readonly kind: 'done' };
 
 export function folderIssueHolds(state: CloudFolderState): CloudFolderSafetyHold[] {
   return orderCloudFolderHolds(state.safety?.holds ?? []).filter(
@@ -191,13 +197,17 @@ export function folderIndicatorTone(link: FolderLink): FolderIndicatorTone | nul
 export function folderIndicatorFace(
   link: FolderLink,
   noticeWaiting: boolean,
+  firstSync: FirstFolderSync | null,
 ): FolderIndicatorFace | null {
   const tone = folderIndicatorTone(link);
   switch (tone) {
     case null:
       return null;
     case 'quiet':
+      if (firstSync?.kind === 'done') return { kind: 'first-sync-done' };
+      return noticeWaiting ? { kind: 'icon' } : null;
     case 'working':
+      if (firstSync?.kind === 'running') return { kind: 'first-sync', label: firstSync.label };
       return noticeWaiting ? { kind: 'icon' } : null;
     case 'warning':
     case 'danger':
@@ -229,7 +239,7 @@ function statusLook(status: FolderLinkStatus): string {
 }
 
 function headerLook(shown: ShownFolderLink): string {
-  return shown.face.kind === 'icon' ? 'icon' : statusLook(shown.link.status);
+  return shown.face.kind === 'labelled' ? statusLook(shown.link.status) : shown.face.kind;
 }
 
 function looksAlike(a: ShownFolderLink | null, b: ShownFolderLink | null): boolean {
@@ -237,9 +247,13 @@ function looksAlike(a: ShownFolderLink | null, b: ShownFolderLink | null): boole
   return headerLook(a) === headerLook(b);
 }
 
-export function liveFolderHeader(link: FolderLink, noticeWaiting: boolean): ShownFolderLink | null {
+export function liveFolderHeader(
+  link: FolderLink,
+  noticeWaiting: boolean,
+  firstSync: FirstFolderSync | null,
+): ShownFolderLink | null {
   if (link.folder === null) return null;
-  const face = folderIndicatorFace(link, noticeWaiting);
+  const face = folderIndicatorFace(link, noticeWaiting, firstSync);
   return face === null ? null : { link, face };
 }
 
@@ -301,6 +315,31 @@ function workLabel(work: FolderLinkWork): string {
       return t`Waiting for the cloud`;
     case 'retrying':
       return t`Retrying sync`;
+  }
+}
+
+export function folderProgressLabel(state: CloudFolderState, work: FolderLinkWork): string | null {
+  switch (work) {
+    case 'starting': {
+      const progress = state.progress;
+      if (progress === null) return null;
+      const done = progress.done;
+      const total = progress.total;
+      return t`Checking ${done} of ${total}`;
+    }
+    case 'downloading': {
+      const progress = state.progress;
+      if (progress === null) return null;
+      const done = progress.done;
+      const total = progress.total;
+      return t`Downloading ${done} of ${total}`;
+    }
+    case 'syncing': {
+      const pending = state.pending;
+      return t`Syncing ${pending}`;
+    }
+    default:
+      return null;
   }
 }
 

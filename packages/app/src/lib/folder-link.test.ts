@@ -346,8 +346,8 @@ describe('a folder link read from a Cloud brain', () => {
 
 describe('what the header shows for a folder link', () => {
   test('no folder shows nothing, even with a notice waiting', () => {
-    expect(folderIndicatorFace(folderLinkOfCloud(null), false)).toBeNull();
-    expect(folderIndicatorFace(folderLinkOfCloud(null), true)).toBeNull();
+    expect(folderIndicatorFace(folderLinkOfCloud(null), false, null)).toBeNull();
+    expect(folderIndicatorFace(folderLinkOfCloud(null), true, null)).toBeNull();
   });
 
   test.each([
@@ -363,8 +363,8 @@ describe('what the header shows for a folder link', () => {
     ['connecting', paused(hold('access-unavailable', { cause: 'folder-sync-unregistered' }))],
   ] as const)('%s shows nothing, and the quiet icon only while a notice waits', (_case, state) => {
     const link = folderLinkOfCloud(state);
-    expect(folderIndicatorFace(link, false)).toBeNull();
-    expect(folderIndicatorFace(link, true)).toEqual({ kind: 'icon' });
+    expect(folderIndicatorFace(link, false, null)).toBeNull();
+    expect(folderIndicatorFace(link, true, null)).toEqual({ kind: 'icon' });
   });
 
   test.each([
@@ -382,15 +382,15 @@ describe('what the header shows for a folder link', () => {
     ['stopped unexpectedly', 'danger', linked({ phase: 'paused', pauseReason: 'crashed' })],
   ] as const)('%s shows its words in the %s tone, notice or not', (_case, tone, state) => {
     const link = folderLinkOfCloud(state);
-    expect(folderIndicatorFace(link, false)).toEqual({ kind: 'labelled', tone });
-    expect(folderIndicatorFace(link, true)).toEqual({ kind: 'labelled', tone });
+    expect(folderIndicatorFace(link, false, null)).toEqual({ kind: 'labelled', tone });
+    expect(folderIndicatorFace(link, true, null)).toEqual({ kind: 'labelled', tone });
   });
 });
 
 type HeaderStep = readonly [at: number, state: CloudFolderState | null, notice?: boolean];
 
 function liveOf(state: CloudFolderState | null, notice: boolean) {
-  return liveFolderHeader(folderLinkOfCloud(state), notice);
+  return liveFolderHeader(folderLinkOfCloud(state), notice, null);
 }
 
 function headerSeen(

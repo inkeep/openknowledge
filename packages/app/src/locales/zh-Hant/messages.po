@@ -7739,6 +7739,9 @@ msgstr "已同步"
 msgid "In sync · {synced}"
 msgstr "已同步 · {synced}"
 
+msgid "In sync · All files synced"
+msgstr "已同步 · 所有檔案均已同步"
+
 msgid "In the cloud"
 msgstr "在雲端"
 
@@ -14403,9 +14406,6 @@ msgstr "正在同步"
 
 msgid "Syncing {pending}"
 msgstr "正在同步 {pending}"
-
-msgid "Syncing {pending} · {attention}"
-msgstr "正在同步 {pending} · {attention}"
 
 msgid "Syncing was stopped for this folder"
 msgstr "這個資料夾已停止同步"

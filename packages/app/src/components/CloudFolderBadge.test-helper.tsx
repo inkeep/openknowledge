@@ -53,6 +53,7 @@ import { SettingsSearchScope } from '@/settings/search/settings-search-scope.tes
 import { BrainFolderSyncSection } from '@/settings/sections/BrainFolderSyncSection';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { CloudFolderBadge } from './CloudFolderBadge';
+import { CloudFolderFirstSyncRecorder } from './CloudFolderFirstSyncRecorder';
 
 export const BRAIN_ID = '22222222-2222-4222-8222-222222222222';
 const CLOUD_SERVER = 'https://ok.example.com';
@@ -102,7 +103,7 @@ export function folderState(overrides: Partial<CloudFolderState> = {}): CloudFol
     unseen: 0,
     activity: [],
     lastError: null,
-    lastSyncedAt: null,
+    lastSyncedAt: Date.now() - 60 * 60_000,
     updatedAt: Date.now(),
     automaticRecovery: 'supported',
     ...overrides,
@@ -341,6 +342,7 @@ export function renderFolderSync({
       <QueryClientProvider client={client}>
         <SettingsHost>
           <TooltipProvider>
+            <CloudFolderFirstSyncRecorder />
             {badge ? <CloudFolderBadge /> : null}
             <Outlet />
           </TooltipProvider>
