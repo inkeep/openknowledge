@@ -1484,6 +1484,9 @@ msgstr "{setting} está escrito como uma única chave, por isso não é lido. Es
 msgid "{setting} saved"
 msgstr "{setting} salvo"
 
+msgid "{setting}: {problem}"
+msgstr "{setting}: {problem}"
+
 msgid "{settingsDescriptorLabel} properties"
 msgstr "Propriedades de {settingsDescriptorLabel}"
 

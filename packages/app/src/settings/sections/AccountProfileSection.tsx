@@ -14,6 +14,7 @@ import type { SettingsLayerScope } from '@/lib/data/settings-keys';
 import { accountProfileWrite, type SettingsWriteHost } from '@/lib/data/settings-write';
 import {
   useCommittedSetting,
+  useCommittedText,
   usePendingSetting,
   useSettingsWrite,
 } from '@/lib/data/use-settings-write';
@@ -181,13 +182,14 @@ function ProfileDetails(props: AccountProfileSectionProps) {
   const { t } = useLingui();
   const { host, scope, account, location, open } = props;
   const maximum = ACCOUNT_NAME_MAX_LENGTH;
+  const name = useCommittedText(accountProfileWrite, scope, 'name', account.name);
   return (
     <SettingsSectionLayout entry="profile.details">
       <SettingsActionGroup>
         <ProfilePictureRow {...props} />
         <SettingsTextEditRow
           entry="profile.name"
-          value={account.name}
+          value={name}
           editLabel={t`Edit name`}
           binding={{ host, write: accountProfileWrite, scope }}
           location={location}

@@ -1484,6 +1484,9 @@ msgstr "{setting}이(가) 하나의 키로 작성되어 읽히지 않습니다. 
 msgid "{setting} saved"
 msgstr "{setting} 저장됨"
 
+msgid "{setting}: {problem}"
+msgstr "{setting}: {problem}"
+
 msgid "{settingsDescriptorLabel} properties"
 msgstr "{settingsDescriptorLabel} 속성"
 

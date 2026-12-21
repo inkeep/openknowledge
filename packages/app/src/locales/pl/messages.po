@@ -1484,6 +1484,9 @@ msgstr "{setting} zapisano jako jeden klucz, więc nie jest odczytywane. Zapisz 
 msgid "{setting} saved"
 msgstr "Zapisano: {setting}"
 
+msgid "{setting}: {problem}"
+msgstr "{setting}: {problem}"
+
 msgid "{settingsDescriptorLabel} properties"
 msgstr "właściwości: {settingsDescriptorLabel}"
 

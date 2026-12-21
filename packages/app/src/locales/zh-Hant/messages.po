@@ -1484,6 +1484,9 @@ msgstr "{setting} 被寫成了一個鍵，因此不會被讀取。請改為巢�
 msgid "{setting} saved"
 msgstr "已儲存{setting}"
 
+msgid "{setting}: {problem}"
+msgstr "{setting}：{problem}"
+
 msgid "{settingsDescriptorLabel} properties"
 msgstr "{settingsDescriptorLabel} 屬性"
 

@@ -1484,6 +1484,9 @@ msgstr "كُتب {setting} كمفتاح واحد، لذا لا تتم قراءت
 msgid "{setting} saved"
 msgstr "تم حفظ {setting}"
 
+msgid "{setting}: {problem}"
+msgstr "{setting}: {problem}"
+
 msgid "{settingsDescriptorLabel} properties"
 msgstr "خصائص {settingsDescriptorLabel}"
 

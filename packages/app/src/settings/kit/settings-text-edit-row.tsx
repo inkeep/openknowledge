@@ -1,4 +1,5 @@
-import { Trans } from '@lingui/react/macro';
+import { Trans, useLingui } from '@lingui/react/macro';
+import { hashKey, type QueryClient, useQueryClient } from '@tanstack/react-query';
 import { PencilIcon } from 'lucide-react';
 import {
   type KeyboardEvent,
@@ -35,8 +36,19 @@ import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/in
 import { Spinner } from '@/components/ui/spinner';
 import { Textarea } from '@/components/ui/textarea';
 import type { SettingsScope } from '@/lib/data/settings-keys';
-import type { SettingsConfirmation, SettingsWriteFailure } from '@/lib/data/settings-write';
-import { type SettingsWriteState, useSettingsWrite } from '@/lib/data/use-settings-write';
+import {
+  latestSettingsMutation,
+  refusedSettingsMutation,
+  type SettingsConfirmation,
+  type SettingsWriteFailure,
+  type SettingsWriteTrack,
+  settingsWriteTrack,
+} from '@/lib/data/settings-write';
+import {
+  type SettingsWriteState,
+  useSettingsPending,
+  useSettingsWrite,
+} from '@/lib/data/use-settings-write';
 import { isImeCompositionKey } from '@/lib/ime-composition';
 import { SettingsSearchRow, useSettingsEntryText } from '@/settings/search/settings-search';
 import type { SettingsSearchEntryId } from '@/settings/search/settings-search-entries';
@@ -54,6 +66,32 @@ import { SettingsRowNote } from './settings-row-note';
 import { failureMessage, type SettingsFailureWords } from './settings-row-write';
 import { SettingsViewOnlySwitch } from './settings-view-only-focus';
 import { turnSpacesIntoHyphens } from './spaces-into-hyphens';
+
+interface RefusedDraft {
+  readonly text: string;
+  readonly mutation: ReturnType<typeof latestSettingsMutation>;
+}
+
+// precedent #project-scope-as-one-unit app-wide: a refused edit is keyed by its write's account and brain and must outlive the section it was typed in, so the notice's Open can bring it back.
+const refusedDrafts = new Map<string, RefusedDraft>();
+
+function refusedDraft<TRead>(
+  client: QueryClient,
+  track: SettingsWriteTrack<TRead>,
+  key: string,
+): string | undefined {
+  const kept = refusedDrafts.get(key);
+  const latest = latestSettingsMutation(client, track);
+  if (
+    kept !== undefined &&
+    latest !== undefined &&
+    kept.mutation === latest &&
+    refusedSettingsMutation(latest)
+  )
+    return kept.text;
+  refusedDrafts.delete(key);
+  return undefined;
+}
 
 const PATH_INPUT = {
   dir: 'ltr',
@@ -102,19 +140,55 @@ export function SettingsTextEditRow<TScope extends SettingsScope, TIntent, TAnsw
   open,
   ...row
 }: SettingsTextEditRowProps<TScope, TIntent, TAnswer, TRead>) {
+  const { t } = useLingui();
+  const client = useQueryClient();
   const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState<string | undefined>(undefined);
+  const closesOnSubmit = row.fieldFailure === undefined;
+  const setting = useSettingsEntryText(row.entry).label;
+  const track = settingsWriteTrack(binding.write, binding.scope);
+  const draftKey = hashKey([...track.mutationKey, row.entry]);
+  const rowPaths = [row.intent(row.value), row.intent('')].flatMap((intent) =>
+    binding.write.settings(intent).map((leaf) => leaf.path),
+  );
+  const savePending = useSettingsPending(binding.write, binding.scope, rowPaths);
   const write = useSettingsWrite(binding.host, binding.write, binding.scope, {
-    setting: useSettingsEntryText(row.entry).label,
+    setting,
     location,
     open,
-    failureInPlace: true,
+    failureInPlace: !closesOnSubmit,
+    savedClearsFailure: closesOnSubmit,
+    describeFailure: (failure) => {
+      const problem = failureMessage(
+        row.failureWords,
+        failure.kind === 'unanswered' ? 'unconfirmed' : 'not-saved',
+        failure,
+      );
+      return problem === null ? undefined : t`${setting}: ${problem}`;
+    },
   });
   return (
     <SettingsTextEditRowBody
       {...row}
       write={write}
       editing={editing}
-      onEditingChange={setEditing}
+      onEditingChange={(next) => {
+        if (next) setDraft(closesOnSubmit ? refusedDraft(client, track, draftKey) : undefined);
+        setEditing(next);
+      }}
+      closesOnSubmit={closesOnSubmit}
+      savePending={closesOnSubmit && savePending}
+      draft={draft}
+      onSubmitted={(submitted, committed) => {
+        if (!committed) {
+          refusedDrafts.delete(draftKey);
+          return;
+        }
+        refusedDrafts.set(draftKey, {
+          text: submitted,
+          mutation: latestSettingsMutation(client, track),
+        });
+      }}
     />
   );
 }
@@ -126,6 +200,10 @@ export interface SettingsTextEditRowBodyProps<TIntent, TRead>
   readonly blockedMessage?: string;
   readonly editing: boolean;
   readonly onEditingChange: (open: boolean) => void;
+  readonly closesOnSubmit?: boolean;
+  readonly savePending?: boolean;
+  readonly draft?: string;
+  readonly onSubmitted?: (submitted: string, committed: boolean) => void;
 }
 
 export function SettingsTextEditRowBody<TIntent, TRead>(
@@ -147,18 +225,26 @@ function TextEditRowBody<TIntent, TRead>({
   blockedMessage,
   editing,
   onEditingChange,
+  closesOnSubmit = false,
+  savePending = false,
+  draft,
+  onSubmitted,
   readOnly = false,
   write,
   ...fieldShape
 }: SettingsTextEditRowBodyProps<TIntent, TRead>) {
+  const { t } = useLingui();
   const text = useSettingsEntryText(entry);
   const field = { ...fieldShape, label: text.label };
   const description = givenDescription ?? text.description;
   const valueId = useId();
   const problemId = useId();
   const noteId = useId();
+  const savingId = useId();
+  const busy = write.saving || savePending;
   const describedBy = [
     valueId,
+    savePending ? savingId : null,
     problem === undefined ? null : problemId,
     note === undefined ? null : noteId,
   ]
@@ -199,12 +285,17 @@ function TextEditRowBody<TIntent, TRead>({
             <div className="flex min-w-0 items-center gap-1">
               <div className="flex min-w-0 flex-col items-stretch gap-1">
                 <SettingsRowValue id={valueId}>{value}</SettingsRowValue>
+                {savePending ? (
+                  <span id={savingId} className="sr-only">
+                    {t`Saving…`}
+                  </span>
+                ) : null}
                 {problem === undefined ? null : problemLine(problemId)}
               </div>
               <Dialog
                 open={editing}
                 onOpenChange={(next) => {
-                  if (!write.saving) onEditingChange(next);
+                  if (!busy) onEditingChange(next);
                 }}
               >
                 <DialogTrigger
@@ -214,11 +305,12 @@ function TextEditRowBody<TIntent, TRead>({
                       size="icon-sm"
                       aria-label={field.editLabel}
                       aria-describedby={describedBy}
+                      aria-disabled={savePending || undefined}
                       className="shrink-0"
                     />
                   }
                 >
-                  <PencilIcon aria-hidden="true" />
+                  {savePending ? <Spinner aria-hidden="true" /> : <PencilIcon aria-hidden="true" />}
                 </DialogTrigger>
                 <DialogContent
                   closeDisabled={write.saving}
@@ -229,6 +321,9 @@ function TextEditRowBody<TIntent, TRead>({
                     blockedMessage={blockedMessage}
                     readOnly={readOnly}
                     write={write}
+                    closesOnSubmit={closesOnSubmit}
+                    draft={draft}
+                    onSubmitted={onSubmitted}
                     onFinished={() => onEditingChange(false)}
                   />
                 </DialogContent>
@@ -264,15 +359,21 @@ function SettingsTextEditForm<TIntent, TRead>({
   write,
   readOnly,
   blockedMessage,
+  closesOnSubmit,
+  draft,
+  onSubmitted,
   onFinished,
 }: SettingsTextEditField<TIntent> & {
   readonly write: SettingsWriteState<TIntent, TRead>;
   readonly readOnly: boolean;
+  readonly closesOnSubmit: boolean;
+  readonly draft: string | undefined;
+  readonly onSubmitted: ((submitted: string, committed: boolean) => void) | undefined;
   readonly onFinished: () => void;
   readonly blockedMessage?: string;
 }) {
-  const edited = useRef(false);
-  const form = useForm<{ value: string }>({ defaultValues: { value } });
+  const edited = useRef(draft !== undefined);
+  const form = useForm<{ value: string }>({ defaultValues: { value: draft ?? value } });
   const { field, fieldState } = useController({
     control: form.control,
     name: 'value',
@@ -349,6 +450,7 @@ function SettingsTextEditForm<TIntent, TRead>({
   const send = ({ value: submitted }: { value: string }) => {
     if (submitted === value || !edited.current) {
       release();
+      onSubmitted?.(submitted, false);
       onFinished();
       return;
     }
@@ -358,6 +460,11 @@ function SettingsTextEditForm<TIntent, TRead>({
       return;
     }
     const next = rule.parse(submitted.trim());
+    if (closesOnSubmit) {
+      onSubmitted?.(submitted, write.commit(intent(next), { confirmation: confirmation(next) }));
+      onFinished();
+      return;
+    }
     const committed = write.commit(intent(next), {
       confirmation: confirmation(next),
       onSaved: () => {

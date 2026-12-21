@@ -11,6 +11,7 @@ import {
   type SettingsWriteFailure,
   type SettingsWriteHost,
 } from '@/lib/data/settings-write';
+import { useCommittedText } from '@/lib/data/use-settings-write';
 import { BRAIN_SLUG_RULE } from '@/settings/kit/brain-name';
 import { SettingsActionGroup, SettingsReadOnlyRow } from '@/settings/kit/settings-action-row';
 import { SettingsSectionLayout } from '@/settings/kit/settings-section-layout';
@@ -118,14 +119,18 @@ function BrainDetails({
   const brainPath = `${workspaceAlias}/${brain.alias}`;
   const binding = { host, write: brainDetailsWrite, scope };
   const name = useBrainNameField();
-  const description = useDescriptionField('brain', brain.description);
+  const shownName = useCommittedText(brainDetailsWrite, scope, 'name', brain.name);
+  const description = useDescriptionField(
+    'brain',
+    useCommittedText(brainDetailsWrite, scope, 'description', brain.description),
+  );
   return (
     <SettingsSectionLayout entry="brainGeneral.details">
       <SettingsActionGroup>
         <SettingsTextEditRow
           {...name}
           entry="brainGeneral.name"
-          value={brain.name}
+          value={shownName}
           readOnly={readOnly}
           binding={binding}
           location={location}

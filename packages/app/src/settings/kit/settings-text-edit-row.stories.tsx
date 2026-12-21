@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { expect, fn, within } from 'storybook/test';
+import { expect, fn, waitFor, within } from 'storybook/test';
 import { z } from 'zod';
 import { AttachmentPathExample } from '@/components/settings/AttachmentPathExample';
 import {
@@ -8,6 +8,7 @@ import {
   editedAttachmentPath,
 } from '@/components/settings/attachment-placement';
 import type { SettingsWriteFailure } from '@/lib/data/settings-write';
+import { useCommittedText } from '@/lib/data/use-settings-write';
 import { BRAIN_NAME_RULE, BRAIN_SLUG_RULE, brainNameIssue } from './brain-name';
 import { SettingsActionGroup, SettingsReadOnlyRow } from './settings-action-row';
 import {
@@ -65,8 +66,26 @@ interface EditRowStoryProps {
   readonly open: () => void;
 }
 
+async function expectFailureNotice(
+  canvasElement: HTMLElement,
+  title: string,
+  description: string,
+  timeout: number,
+) {
+  const preview = within(canvasElement.ownerDocument.body);
+  await waitFor(
+    () => {
+      const tray = preview.getByRole('region', { name: 'Notifications' });
+      const notice = within(tray).getByRole('dialog', { name: title });
+      expect(within(notice).getByText(description)).toBeVisible();
+    },
+    { timeout },
+  );
+}
+
 function BrainDetails({ outcome, readOnly, open }: EditRowStoryProps) {
   const { binding, read } = useStorySettings(SAVED, outcome);
+  const name = useCommittedText(binding.write, binding.scope, 'name', read.name);
   const brainPath = `${WORKSPACE.alias}/${read.alias}`;
   return (
     <div className="max-w-xl">
@@ -74,7 +93,7 @@ function BrainDetails({ outcome, readOnly, open }: EditRowStoryProps) {
         <SettingsActionGroup>
           <SettingsTextEditRow
             entry="brainGeneral.name"
-            value={read.name}
+            value={name}
             editLabel="Edit name"
             readOnly={readOnly}
             binding={binding}
@@ -119,13 +138,14 @@ function BrainDetails({ outcome, readOnly, open }: EditRowStoryProps) {
 
 function AttachmentFolder({ outcome, readOnly, open }: EditRowStoryProps) {
   const { binding, read } = useStorySettings({ folder: STORED_FOLDER }, outcome);
+  const folder = useCommittedText(binding.write, binding.scope, 'folder', read.folder);
   return (
     <div className="max-w-xl">
       <SettingsSectionLayout entry="filesAndLinks.attachments">
         <SettingsActionGroup>
           <SettingsTextEditRow
             entry="filesAndLinks.attachmentFolder"
-            value={read.folder}
+            value={folder}
             editLabel="Edit folder"
             kind="path"
             readOnly={readOnly}
@@ -161,7 +181,7 @@ const meta = {
     docs: {
       description: {
         component:
-          'A text setting shown as its value with an edit button. The button opens a dialog with one field; Save sends it and closes the dialog once the change is saved. A problem stays in the open dialog: a rule error or a taken URL on the field, anything else above the buttons. Pick what the story server does under Controls.',
+          'A text setting shown as its value with an edit button. The button opens a dialog with one field. A rule error stays on the field. Otherwise Save closes the dialog at once and the row shows the value being saved, while its edit button says it is saving and opens nothing until the save settles; if the save fails, the row goes back to the saved value, a notice names the setting, and the dialog opens on the refused text. A row the server can refuse on the field, like the URL, keeps its dialog open until the save settles and shows the refusal there. Pick what the story server does under Controls.',
       },
       story: { inline: false, iframeHeight: 420 },
     },
@@ -201,9 +221,12 @@ export const NotSaved: Story = {
     await userEvent.clear(field);
     await userEvent.type(field, 'Cellar notes');
     await userEvent.click(dialog.getByRole('button', { name: 'Save' }));
-    await expect(
-      await dialog.findByText("Couldn't save the changes. Try again.", {}, { timeout: 4000 }),
-    ).toBeVisible();
+    await expectFailureNotice(
+      canvasElement,
+      'Not saved',
+      "Name: Couldn't save the changes. Try again.",
+      4000,
+    );
   },
 };
 
@@ -217,13 +240,12 @@ export const NoAnswer: Story = {
     await userEvent.clear(field);
     await userEvent.type(field, 'Cellar notes');
     await userEvent.click(dialog.getByRole('button', { name: 'Save' }));
-    await expect(
-      await dialog.findByText(
-        "Couldn't confirm the change. Check the brain's details before trying again.",
-        {},
-        { timeout: 6000 },
-      ),
-    ).toBeVisible();
+    await expectFailureNotice(
+      canvasElement,
+      'There was a problem',
+      "Name: Couldn't confirm the change. Check the brain's details before trying again.",
+      6000,
+    );
   },
 };
 

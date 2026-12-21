@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { describe, expect, onTestFinished, test } from 'vitest';
 import { commands } from 'vitest/browser';
 import { useSignedInAccount } from '@/cloud-web/shell-data';
+import { shownNotices } from '@/components/ui/base-toast.test-helper';
 import { reportPageAccountChanged } from '@/lib/brain-session-ended';
 import { SETTINGS_API_ACCOUNT, type SettingsApiSignIn } from '@/lib/data/settings-api.test-helper';
 import {
@@ -145,6 +146,12 @@ function errorToasts() {
   }));
 }
 
+const TRY_AGAIN = "Couldn't save the changes. Try again.";
+
+function notices(): { readonly title: string; readonly description: string | null }[] {
+  return shownNotices().map(({ title, description }) => ({ title: title ?? '', description }));
+}
+
 function meUpdates(h: SettingsSectionHarness): unknown[] {
   return h.fake.requests
     .filter((request) => request.operation === 'me.update')
@@ -246,61 +253,84 @@ describe('Profile name', () => {
     expect(screen.queryByRole('heading', { name: /^Name set to/ })).toBeNull();
   });
 
-  test('Enter saves, a second Enter sends nothing more, and a save in progress cannot be dismissed', async () => {
+  test('Enter saves and closes the dialog at once, and the row shows the new name while the save is still out', async () => {
     const h = mountProfile(GOOGLE_ACCOUNT);
     const field = await openEditor(h);
     await retype(h, field, 'Sammy');
-    const held = h.fake.hold('me.update', { phase: 'request' });
+    const held = holdUntilReleased(h, 'me.update', 'request');
     await h.user.keyboard('{Enter}');
     await held.reached;
-    await h.user.keyboard('{Enter}');
-    expect(editor()).not.toHaveAttribute('data-closed');
-    await h.user.keyboard('{Escape}');
-    expect(editor()).not.toHaveAttribute('data-closed');
-    expect(within(editor()).getByRole('button', { name: 'Close' })).toBeDisabled();
-    expect(within(editor()).getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    await editorClosed();
+    expect(within(card()).getByText('Sammy')).toBeVisible();
+    expect(stored(h)).toEqual({ name: 'Sam Rivera', customName: null });
 
     held.release();
     await h.settled();
-    await editorClosed();
+    expect(await screen.findByRole('heading', { name: 'Name set to Sammy' })).toBeVisible();
     expect(meUpdates(h)).toEqual([{ name: 'Sammy' }]);
     expect(stored(h)).toEqual({ name: 'Sammy', customName: 'Sammy' });
+    expect(within(card()).getByText('Sammy')).toBeVisible();
   });
 
-  test('a save the server refuses keeps the dialog and the typed name, says so inside it, and can be tried again', async () => {
+  test('a save the server refuses shows the name it had again, says so in one notice, and a new edit saves', async () => {
     const h = mountProfile(GOOGLE_ACCOUNT);
     const field = await openEditor(h);
     await retype(h, field, 'Sammy');
     h.fake.failNext('me.update', { status: 503 });
     await save(h);
-
-    expect(within(editor()).getByRole('alert')).toHaveTextContent(
-      "Couldn't save the changes. Try again.",
-    );
-    expect(field.value).toBe('Sammy');
-    expect(stored(h)).toEqual({ name: 'Sam Rivera', customName: null });
-    await waitFor(() =>
-      expect(errorToasts()).toEqual([
-        { text: "Couldn't save the changes. Try again.", hiddenFromScreenReaders: true },
-      ]),
-    );
-
-    await save(h);
     await editorClosed();
+
+    await waitFor(() =>
+      expect(notices()).toEqual([{ title: 'Not saved', description: `Name: ${TRY_AGAIN}` }]),
+    );
+    expect(errorToasts()).toEqual([{ text: 'Not saved', hiddenFromScreenReaders: false }]);
+    expect(within(card()).getByText('Sam Rivera')).toBeVisible();
+    expect(stored(h)).toEqual({ name: 'Sam Rivera', customName: null });
+
+    await saveName(h, 'Sammy');
     expect(stored(h)).toEqual({ name: 'Sammy', customName: 'Sammy' });
+    expect(within(card()).getByText('Sammy')).toBeVisible();
   });
 
-  test('a failure does not follow the person into the next edit', async () => {
+  test('after a save whose outcome is unknown, the dialog opens on the name shown, with no failure inside it', async () => {
     const h = mountProfile(GOOGLE_ACCOUNT);
     await retype(h, await openEditor(h), 'Sammy');
     h.fake.failNext('me.update', { status: 500 });
     await save(h);
-    await h.user.click(within(editor()).getByRole('button', { name: 'Cancel' }));
     await editorClosed();
+    expect(within(card()).getByText('Sam Rivera')).toBeVisible();
 
     const reopened = await openEditor(h);
     expect(reopened.value).toBe('Sam Rivera');
     expect(within(editor()).queryByRole('alert')).toBeNull();
+  });
+
+  test('a cleared name keeps showing the current name until the answer, and the edit button stays unavailable until then, also after the profile is shown again', async () => {
+    const h = mountProfile(...NAMED_SAMMY);
+    const held = holdUntilReleased(h, 'me.update', 'request');
+    await h.user.clear(await openEditor(h));
+    await h.user.keyboard('{Enter}');
+    await held.reached;
+    await editorClosed();
+    expect(within(card()).getByText('Sammy')).toBeVisible();
+    expect(await editButton()).toHaveAttribute('aria-disabled', 'true');
+
+    await h.user.click(screen.getByRole('button', { name: 'Reopen profile' }));
+    const shownAgain = await editButton();
+    expect(shownAgain).toHaveAttribute('aria-disabled', 'true');
+    shownAgain.focus();
+    await h.user.keyboard('{Enter}');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(meUpdates(h)).toEqual([{ name: '' }]);
+
+    held.release();
+    await h.settled();
+    await waitFor(() => expect(within(card()).getByText('Sam Rivera')).toBeVisible());
+    expect(await editButton()).not.toHaveAttribute('aria-disabled');
+    expect(stored(h)).toEqual({ name: 'Sam Rivera', customName: null });
+    await saveName(h, 'Sam Jones');
+    expect(meUpdates(h)).toEqual([{ name: '' }, { name: 'Sam Jones' }]);
+    expect(stored(h)).toEqual({ name: 'Sam Jones', customName: 'Sam Jones' });
   });
 
   const NAMED_SAMMY: [Account, SettingsApiSignIn] = [
@@ -325,18 +355,22 @@ describe('Profile name', () => {
       if (typed !== '') await h.user.type(field, typed);
       h.fake.failNext('me.update', { answer: 'none', applied });
       await h.user.click(within(editor()).getByRole('button', { name: 'Save' }));
+      await editorClosed();
 
       if (applied) {
         await h.settled();
-        await editorClosed();
-        expect(within(card()).getByText(after.name)).toBeVisible();
       } else {
         await waitFor(() =>
-          expect(within(editor()).getByRole('alert')).toHaveTextContent(
-            "Couldn't save the changes. Try again.",
-          ),
+          expect(notices()).toEqual([
+            {
+              title: 'There was a problem',
+              description:
+                "Name: Couldn't confirm the change. Check your profile before trying again.",
+            },
+          ]),
         );
       }
+      await waitFor(() => expect(within(card()).getByText(after.name)).toBeVisible());
       expect(stored(h)).toEqual(after);
     },
   );

@@ -1484,6 +1484,9 @@ msgstr "{setting} একটিমাত্র কি হিসেবে লে�
 msgid "{setting} saved"
 msgstr "{setting} সংরক্ষিত হয়েছে"
 
+msgid "{setting}: {problem}"
+msgstr "{setting}: {problem}"
+
 msgid "{settingsDescriptorLabel} properties"
 msgstr "{settingsDescriptorLabel} প্রপার্টি"
 

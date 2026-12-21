@@ -16,6 +16,7 @@ import {
 } from '@inkeep/openknowledge-core/public-api';
 import {
   hashKey,
+  type Mutation,
   type MutationFunctionContext,
   type QueryClient,
   type QueryKey,
@@ -504,6 +505,23 @@ export function latestPendingLeaf<TRead>(
     if (leaf !== undefined) return leaf;
   }
   return undefined;
+}
+
+export function latestSettingsMutation<TRead>(
+  client: QueryClient,
+  track: SettingsWriteTrack<TRead>,
+): Mutation<unknown, Error, unknown> | undefined {
+  return client.getMutationCache().findAll({ mutationKey: track.mutationKey, exact: true }).at(-1);
+}
+
+export function refusedSettingsMutation(mutation: Mutation<unknown, Error, unknown>): boolean {
+  const { status, error } = mutation.state;
+  return (
+    status === 'error' &&
+    error instanceof SettingsWriteError &&
+    error.failure.kind !== 'unanswered' &&
+    error.failure.kind !== 'superseded'
+  );
 }
 
 export function latestCommittedValue<TRead>(

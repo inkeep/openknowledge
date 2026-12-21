@@ -4,7 +4,7 @@ import { useSyncExternalStore } from 'react';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { shellQueries } from '@/cloud-web/shell-data';
 import { Button } from '@/components/ui/base-button';
-import { shownNoticeCards } from '@/components/ui/base-toast.test-helper';
+import { shownNoticeCards, shownNotices } from '@/components/ui/base-toast.test-helper';
 import { pageCloudServer } from '@/lib/data/clients/web-clients';
 import { offersWorkspaceDeletion, workspaceSettingsAccess } from '@/lib/data/settings-access';
 import {
@@ -212,9 +212,11 @@ async function rename(h: SettingsSectionHarness, to: string) {
   return field;
 }
 
-function failureInEditor(): string | null {
-  return within(editor()).queryByRole('alert')?.textContent ?? null;
+function notices(): { readonly title: string; readonly description: string | null }[] {
+  return shownNotices().map(({ title, description }) => ({ title: title ?? '', description }));
 }
+
+const TRY_AGAIN = "Couldn't save the changes. Try again.";
 
 describe('Workspace details', () => {
   test("an owner's rename in the dialog sends only the name, shows it in the row, confirms it, and the shell's list catches up", async () => {
@@ -302,88 +304,97 @@ describe('Workspace details', () => {
     expect(renames(h.fake)).toEqual([]);
   });
 
-  test('a refused rename keeps the dialog and the typed name and says the caller may not change the workspace details', async () => {
+  test('a refused rename closes at once, then shows the name the workspace had and says in one notice that the caller may not change the details', async () => {
     const h = mountWorkspaceGeneral();
     h.fake.failNext('workspaces.update', { status: 403 });
-    const field = await rename(h, 'Acme Labs');
+    await rename(h, 'Acme Labs');
+    await editorClosed();
     await vi.waitFor(() =>
-      expect(failureInEditor()).toBe(
-        "You don't have permission to change this workspace's details.",
-      ),
+      expect(notices()).toEqual([
+        {
+          title: 'Not saved',
+          description: "Name: You don't have permission to change this workspace's details.",
+        },
+      ]),
     );
-    expect(field.value).toBe('Acme Labs');
+    expect(within(details()).getByText('Acme')).toBeVisible();
+    expect(renames(h.fake)).toEqual([{ name: 'Acme Labs' }]);
   });
 
-  test('a rename the server is too busy for (503) asks to try again, keeps the name, and Save again saves', async () => {
+  test('a rename the server is too busy for (503) shows the name the workspace had, asks to try again in one notice, and reopening starts from the submitted name, which then saves', async () => {
     const h = mountWorkspaceGeneral();
     h.fake.failNext('workspaces.update', { status: 503 });
-    const field = await rename(h, 'Acme Labs');
-    await vi.waitFor(() => expect(failureInEditor()).toBe("Couldn't save the changes. Try again."));
+    await rename(h, 'Acme Labs');
+    await editorClosed();
+    await vi.waitFor(() =>
+      expect(notices()).toEqual([{ title: 'Not saved', description: `Name: ${TRY_AGAIN}` }]),
+    );
+    expect(within(details()).getByText('Acme')).toBeVisible();
+
+    const field = await openEditor(h);
     expect(field.value).toBe('Acme Labs');
     await save(h);
     await editorClosed();
     expect(renames(h.fake)).toEqual([{ name: 'Acme Labs' }, { name: 'Acme Labs' }]);
+    expect(await screen.findByText('Name set to Acme Labs')).toBeVisible();
+    expect(within(details()).getByText('Acme Labs')).toBeVisible();
   });
 
-  test.for(['Acme', 'Acme Works'])(
-    'a name typed while a rename is saving (%s) stays in the open dialog once that rename saves, and Save then saves it',
-    async (later) => {
-      const h = mountWorkspaceGeneral();
-      const answer = h.fake.hold('workspaces.update');
-      const field = await openEditor(h);
-      await retype(h, field, 'Acme Labs');
-      await h.user.click(within(editor()).getByRole('button', { name: 'Save' }));
-      await answer.reached;
-      await retype(h, field, later);
-      answer.release();
-      await h.settled();
+  test('while a rename saves, the row shows it and its edit button says it is saving and opens nothing until the rename settles', async () => {
+    const h = mountWorkspaceGeneral();
+    const answer = h.fake.hold('workspaces.update');
+    onTestFinished(() => answer.release());
+    await retype(h, await openEditor(h), 'Acme Labs');
+    await h.user.click(within(editor()).getByRole('button', { name: 'Save' }));
+    await answer.reached;
+    await editorClosed();
+    expect(within(details()).getByText('Acme Labs')).toBeVisible();
 
-      expect(await screen.findByText('Name set to Acme Labs')).toBeVisible();
-      expect(screen.getByText('Acme Labs')).toBeVisible();
-      expect(editor()).not.toHaveAttribute('data-closed');
-      expect(within(editor()).getByRole('textbox', { name: 'Name' })).toHaveValue(later);
+    const saving = screen.getByRole('button', { name: 'Edit name' });
+    expect(saving).toHaveAttribute('aria-disabled', 'true');
+    expect(saving).toHaveAccessibleDescription('Acme Labs Saving…');
+    saving.focus();
+    await h.user.keyboard('{Enter}');
+    expect(screen.queryByRole('dialog')).toBeNull();
 
-      await save(h);
-      await editorClosed();
-      expect(renames(h.fake)).toEqual([{ name: 'Acme Labs' }, { name: later }]);
-      expect(within(details()).getByText(later)).toBeVisible();
-    },
-  );
+    answer.release();
+    await h.settled();
+    expect(await screen.findByText('Name set to Acme Labs')).toBeVisible();
+    await vi.waitFor(() => expect(saving).not.toHaveAttribute('aria-disabled'));
+    expect((await openEditor(h)).value).toBe('Acme Labs');
+    expect(renames(h.fake)).toEqual([{ name: 'Acme Labs' }]);
+  });
 
-  test('a name typed while an unanswered rename is being checked stays in the open dialog once a later read shows the rename applied', async () => {
+  test('an unanswered rename closes at once and shows the name the workspace had while a read is out, then the read that shows it applied confirms it in the notice that asked to check', async () => {
     const h = mountWorkspaceGeneral();
     await editButton();
     h.fake.failNext('workspaces.update', { answer: 'none', applied: true });
     const confirming = h.fake.hold('workspaces.list', { phase: 'request' });
     const laterRead = h.fake.hold('workspaces.list', { phase: 'request' });
     h.fake.failNext('workspaces.list', { answer: 'none', applied: false });
-    const field = await openEditor(h);
-    await retype(h, field, 'Acme Labs');
+    await retype(h, await openEditor(h), 'Acme Labs');
     await h.user.click(within(editor()).getByRole('button', { name: 'Save' }));
+    await editorClosed();
     await confirming.reached;
     confirming.release();
     await laterRead.reached;
     await vi.waitFor(() =>
-      expect(failureInEditor()).toBe(
-        "Couldn't confirm the change. Check the name before trying again.",
-      ),
+      expect(notices()).toEqual([
+        {
+          title: 'There was a problem',
+          description: "Name: Couldn't confirm the change. Check the name before trying again.",
+        },
+      ]),
     );
-    await vi.waitFor(() => expect(shownNoticeCards()).toHaveLength(1));
+    expect(within(details()).getByText('Acme')).toBeVisible();
     const original = shownNoticeCards();
-    await retype(h, field, 'Acme Works');
 
     laterRead.release();
-    await vi.waitFor(() => expect(screen.getByText('Acme Labs')).toBeVisible());
+    await vi.waitFor(() => expect(within(details()).getByText('Acme Labs')).toBeVisible());
     await h.settled();
-    expect(editor()).not.toHaveAttribute('data-closed');
-    expect(within(editor()).getByRole('textbox', { name: 'Name' })).toHaveValue('Acme Works');
-    expect(failureInEditor()).toBeNull();
     expect(await screen.findByText('Name set to Acme Labs')).toBeVisible();
     expect(shownNoticeCards()).toEqual(original);
-
-    await save(h);
-    await editorClosed();
-    expect(renames(h.fake)).toEqual([{ name: 'Acme Labs' }, { name: 'Acme Works' }]);
+    expect(renames(h.fake)).toEqual([{ name: 'Acme Labs' }]);
   });
 
   test('the URL row shows the workspace address with the support line, and copies it', async () => {

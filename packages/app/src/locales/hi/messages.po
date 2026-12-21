@@ -1484,6 +1484,9 @@ msgstr "{setting} एक ही कुंजी के रूप में ल�
 msgid "{setting} saved"
 msgstr "{setting} सहेजा गया"
 
+msgid "{setting}: {problem}"
+msgstr "{setting}: {problem}"
+
 msgid "{settingsDescriptorLabel} properties"
 msgstr "{settingsDescriptorLabel} प्रॉपर्टी"
 

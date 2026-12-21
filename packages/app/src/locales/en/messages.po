@@ -1484,6 +1484,9 @@ msgstr "{setting} is written as one key, so it isn't read. Write it nested inste
 msgid "{setting} saved"
 msgstr "{setting} saved"
 
+msgid "{setting}: {problem}"
+msgstr "{setting}: {problem}"
+
 msgid "{settingsDescriptorLabel} properties"
 msgstr "{settingsDescriptorLabel} properties"
 

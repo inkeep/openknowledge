@@ -272,3 +272,24 @@ export function usePendingSetting<TScope extends SettingsScope, TIntent, TAnswer
   const track = settingsWriteTrack(write, scope);
   return useWriteTrackValue(track, (client) => latestPendingLeaf(client, track, path));
 }
+
+export function useSettingsPending<TScope extends SettingsScope, TIntent, TAnswer, TRead>(
+  write: SettingsWrite<TScope, TIntent, TAnswer, TRead>,
+  scope: TScope,
+  paths: readonly string[],
+): boolean {
+  const track = settingsWriteTrack(write, scope);
+  return useWriteTrackValue(track, (client) =>
+    paths.some((path) => latestPendingLeaf(client, track, path) !== undefined),
+  );
+}
+
+export function useCommittedText<TScope extends SettingsScope, TIntent, TAnswer, TRead>(
+  write: SettingsWrite<TScope, TIntent, TAnswer, TRead>,
+  scope: TScope,
+  path: string,
+  saved: string,
+): string {
+  const committed = useCommittedSetting(write, scope, path);
+  return typeof committed === 'string' ? committed : saved;
+}

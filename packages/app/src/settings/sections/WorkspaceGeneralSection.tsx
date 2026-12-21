@@ -12,6 +12,7 @@ import type { SettingsLayerScope } from '@/lib/data/settings-keys';
 import type { KnownWorkspace as WorkspaceEntry } from '@/lib/data/settings-reads';
 import { planOffersReadOptions, workspaceListReadOptions } from '@/lib/data/settings-reads';
 import { type SettingsWriteHost, workspaceDetailsWrite } from '@/lib/data/settings-write';
+import { useCommittedText } from '@/lib/data/use-settings-write';
 import { operationTextRule } from '@/settings/kit/operation-rule';
 import {
   SettingsActionGroup,
@@ -153,13 +154,17 @@ function WorkspaceDetails({ host, scope, location, open, entry }: WorkspaceDetai
     unconfirmed: t`Couldn't confirm the change. Check the name before trying again.`,
     failed: t`Couldn't save the changes. Try again.`,
   };
-  const description = useDescriptionField('workspace', entry.description);
+  const name = useCommittedText(workspaceDetailsWrite, scope, 'name', entry.name);
+  const description = useDescriptionField(
+    'workspace',
+    useCommittedText(workspaceDetailsWrite, scope, 'description', entry.description),
+  );
   return (
     <SettingsSectionLayout entry="workspaceGeneral.details">
       <SettingsActionGroup>
         <SettingsTextEditRow
           entry="workspaceGeneral.name"
-          value={entry.name}
+          value={name}
           editLabel={t`Edit name`}
           binding={binding}
           location={location}

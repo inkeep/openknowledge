@@ -19,6 +19,7 @@ export interface SettingsNoticePlace {
   readonly inlineOutcome?: { readonly shows: () => boolean };
   readonly completionNotice?: 'failure-only';
   readonly failureInPlace?: boolean;
+  readonly savedClearsFailure?: boolean;
   readonly describeFailure?: (failure: SettingsWriteFailure) => string | undefined;
 }
 
@@ -109,7 +110,10 @@ export function createSettingsWriteNotice({
       onClosing(id);
       id = undefined;
     }
-    if (id !== failureToastId && isNoticeActive(failureToastId, 'until-closed')) {
+    if (
+      id !== failureToastId &&
+      isNoticeActive(failureToastId, place.savedClearsFailure === true ? undefined : 'until-closed')
+    ) {
       if (id === undefined) id = failureToastId;
       else toast.clear(failureToastId);
     }

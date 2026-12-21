@@ -219,8 +219,21 @@ function failureInEditor(): string | null {
   return failure?.textContent ?? null;
 }
 
+function pauseNoticeDeadlines() {
+  const hasFocus = vi.spyOn(document, 'hasFocus').mockReturnValue(false);
+  window.dispatchEvent(new Event('blur'));
+  onTestFinished(() => {
+    hasFocus.mockRestore();
+    window.dispatchEvent(new Event('focus'));
+  });
+}
+
 function toastTitles(): string[] {
   return shownNotices().map(({ title }) => title ?? '');
+}
+
+function notices(): { readonly title: string; readonly description: string | null }[] {
+  return shownNotices().map(({ title, description }) => ({ title: title ?? '', description }));
 }
 
 async function toastsAfterSettling(h: SettingsSectionHarness): Promise<string[]> {
@@ -322,7 +335,9 @@ describe('Brain details', () => {
 
     await edit(h, 'name', 'Handbook');
 
-    await vi.waitFor(() => expect(failureInEditor()).toBe(REFUSED));
+    await vi.waitFor(() =>
+      expect(notices()).toEqual([{ title: 'Not saved', description: `Name: ${REFUSED}` }]),
+    );
     expect(shellListNames()).toEqual(['Guides', 'Docs']);
   });
 
@@ -509,27 +524,228 @@ describe('Brain details', () => {
     expect(updates(h.fake)).toEqual([{ alias: 'guides' }, { alias: 'handbook' }]);
   });
 
-  test('reopening after a failed save and saving the unchanged value sends nothing and shows no second failure', async () => {
+  test('reopening after a refused rename starts from the name that was submitted, and saving it again replaces the failure notice with the confirmation', async () => {
+    const h = mountBrainGeneral();
+    pauseNoticeDeadlines();
+    h.fake.failNext('brains.update', { status: 503 });
+    await edit(h, 'name', 'Handbook');
+    await editorClosed();
+    await vi.waitFor(() =>
+      expect(notices()).toEqual([{ title: 'Not saved', description: `Name: ${TRY_AGAIN}` }]),
+    );
+    const [failureCard] = shownNoticeCards();
+    assert(failureCard);
+    expect(within(details()).getByText('Docs')).toBeVisible();
+
+    expect((await openEditor(h, 'name')).value).toBe('Handbook');
+    await save(h);
+    await editorClosed();
+    await vi.waitFor(() =>
+      expect(notices()).toEqual([{ title: 'Name set to Handbook', description: null }]),
+    );
+    expect(shownNoticeCards()).toEqual([failureCard]);
+    expect(updates(h.fake)).toEqual([{ name: 'Handbook' }, { name: 'Handbook' }]);
+    expect(within(details()).getByText('Handbook')).toBeVisible();
+  });
+
+  test('a refused description keeps what was typed for the next edit', async () => {
+    const h = mountBrainGeneral();
+    const long = 'Runbooks, release notes and the on-call rota for the payments team';
+    h.fake.failNext('brains.update', { status: 503 });
+    await edit(h, 'description', long);
+    await editorClosed();
+    await vi.waitFor(() =>
+      expect(notices()).toEqual([{ title: 'Not saved', description: `Description: ${TRY_AGAIN}` }]),
+    );
+    expect(screen.getByRole('button', { name: 'Edit description' })).toHaveAccessibleDescription(
+      'No description',
+    );
+
+    expect((await openEditor(h, 'description')).value).toBe(long);
+  });
+
+  test('refused saves of two rows show one notice each, naming its setting', async () => {
+    const h = mountBrainGeneral();
+    pauseNoticeDeadlines();
+    h.fake.failNext('brains.update', { status: 503 });
+    h.fake.failNext('brains.update', { status: 503 });
+    await edit(h, 'name', 'Handbook');
+    await editorClosed();
+    await vi.waitFor(() => expect(notices()).toHaveLength(1));
+    await edit(h, 'description', 'Product docs');
+    await editorClosed();
+    await vi.waitFor(() =>
+      expect(notices()).toEqual(
+        expect.arrayContaining([
+          { title: 'Not saved', description: `Name: ${TRY_AGAIN}` },
+          { title: 'Not saved', description: `Description: ${TRY_AGAIN}` },
+        ]),
+      ),
+    );
+    expect(notices()).toHaveLength(2);
+  });
+
+  test('while a rename saves, the row shows the new name and its edit button says it is saving and opens nothing, also after the section is shown again', async () => {
+    const h = mountBrainGeneral();
+    const held = h.fake.hold('brains.update', { phase: 'request' });
+    onTestFinished(() => held.release());
+    await retype(h, await openEditor(h, 'name'), 'Handbook');
+    await h.user.keyboard('{Enter}');
+    await held.reached;
+    await editorClosed();
+
+    const saving = screen.getByRole('button', { name: 'Edit name' });
+    expect(saving).toHaveAttribute('aria-disabled', 'true');
+    expect(saving).toHaveAccessibleDescription('Handbook Saving…');
+    expect(screen.getByRole('button', { name: 'Edit description' })).not.toHaveAttribute(
+      'aria-disabled',
+    );
+    saving.focus();
+    await h.user.keyboard('{Enter}');
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    h.switchBrain(GUIDES_PATH);
+    await vi.waitFor(() => expect(within(details()).getByText('Guides')).toBeVisible());
+    h.switchBrain(DOCS_PATH);
+    const shownAgain = await screen.findByRole('button', { name: 'Edit name' });
+    await vi.waitFor(() => expect(shownAgain).toHaveAttribute('aria-disabled', 'true'));
+    shownAgain.focus();
+    await h.user.keyboard('{Enter}');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(updates(h.fake)).toEqual([{ name: 'Handbook' }]);
+
+    held.release();
+    await h.settled();
+    await vi.waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Edit name' })).not.toHaveAttribute(
+        'aria-disabled',
+      ),
+    );
+    expect((await openEditor(h, 'name')).value).toBe('Handbook');
+  });
+
+  test('a rename refused after the section was left comes back as the dialog text on return, and Save retries it', async () => {
+    renderWithI18n(<BaseToaster />);
+    const h = mountBrainGeneral();
+    h.fake.failNext('brains.update', { status: 503 });
+    const answer = h.fake.hold('brains.update');
+    onTestFinished(() => answer.release());
+    await retype(h, await openEditor(h, 'name'), 'Handbook');
+    await h.user.click(within(editor()).getByRole('button', { name: 'Save' }));
+    await answer.reached;
+    h.switchBrain(GUIDES_PATH);
+    await vi.waitFor(() => expect(within(details()).getByText('Guides')).toBeVisible());
+    answer.release();
+    await h.settled();
+    const card = await screen.findByRole('dialog', {
+      name: 'Not saved',
+      description: 'Name in Docs',
+    });
+    await h.user.click(within(card).getByRole('button', { name: 'Open' }));
+    h.switchBrain(DOCS_PATH);
+    await vi.waitFor(() => expect(within(details()).getByText('Docs')).toBeVisible());
+
+    expect((await openEditor(h, 'name')).value).toBe('Handbook');
+    await save(h);
+    await editorClosed();
+    expect(updates(h.fake)).toEqual([{ name: 'Handbook' }, { name: 'Handbook' }]);
+    expect(savedBrain(h.fake).name).toBe('Handbook');
+  });
+
+  test('after a refused rename, saving the name the brain has sends nothing and drops the refused text', async () => {
     const h = mountBrainGeneral();
     h.fake.failNext('brains.update', { status: 503 });
     await edit(h, 'name', 'Handbook');
-    await vi.waitFor(() => expect(failureInEditor()).toBe(TRY_AGAIN));
-    await h.user.click(within(editor()).getByRole('button', { name: 'Cancel' }));
     await editorClosed();
-    expect(await toastsAfterSettling(h)).toEqual([TRY_AGAIN]);
+    await vi.waitFor(() => expect(within(details()).getByText('Docs')).toBeVisible());
 
-    expect((await openEditor(h, 'name')).value).toBe('Docs');
+    const field = await openEditor(h, 'name');
+    expect(field.value).toBe('Handbook');
+    await retype(h, field, 'Docs');
     await save(h);
     await editorClosed();
-    expect(await toastsAfterSettling(h)).toEqual([TRY_AGAIN]);
     expect(updates(h.fake)).toEqual([{ name: 'Handbook' }]);
+    expect((await openEditor(h, 'name')).value).toBe('Docs');
   });
 
-  test('a save in progress cannot be dismissed and a second Enter sends nothing more', async () => {
+  test('clearing the description shows No description while the save is still out', async () => {
     const h = mountBrainGeneral();
+    await edit(h, 'description', 'Product docs');
+    await editorClosed();
+    const held = h.fake.hold('brains.update', { phase: 'request' });
+    onTestFinished(() => held.release());
+    const field = await openEditor(h, 'description');
+    await h.user.clear(field);
+    await h.user.keyboard('{Enter}');
+    await held.reached;
+    await editorClosed();
+    expect(screen.getByRole('button', { name: 'Edit description' })).toHaveAccessibleDescription(
+      'No description Saving…',
+    );
+
+    held.release();
+    await h.settled();
+    expect(updates(h.fake)).toEqual([{ description: 'Product docs' }, { description: '' }]);
+    expect(screen.getByRole('button', { name: 'Edit description' })).toHaveAccessibleDescription(
+      'No description',
+    );
+  });
+
+  test.for(['name', 'description'] as const)(
+    'saving the %s closes its dialog at once and the row shows what was saved while the save is still out',
+    async (edited) => {
+      const h = mountBrainGeneral();
+      const held = h.fake.hold('brains.update', { phase: 'request' });
+      onTestFinished(() => held.release());
+      const field = await openEditor(h, edited);
+      await retype(h, field, 'Handbook');
+      await h.user.keyboard('{Enter}');
+      await held.reached;
+
+      await editorClosed();
+      expect(
+        screen.getByRole('button', { name: EDITORS[edited].button }),
+      ).toHaveAccessibleDescription('Handbook Saving…');
+
+      held.release();
+      await h.settled();
+      expect(
+        await screen.findByText(edited === 'name' ? 'Name set to Handbook' : 'Description saved'),
+      ).toBeVisible();
+      expect(
+        screen.getByRole('button', { name: EDITORS[edited].button }),
+      ).toHaveAccessibleDescription('Handbook');
+      expect(updates(h.fake)).toEqual([{ [edited]: 'Handbook' }]);
+    },
+  );
+
+  test('a rename refused after its dialog closed shows the name the brain had again and says so in one notice', async () => {
+    const h = mountBrainGeneral();
+    h.fake.failNext('brains.update', { status: 503 });
+    const answer = h.fake.hold('brains.update');
+    onTestFinished(() => answer.release());
     const field = await openEditor(h, 'name');
     await retype(h, field, 'Handbook');
+    await h.user.click(within(editor()).getByRole('button', { name: 'Save' }));
+    await answer.reached;
+    await editorClosed();
+    expect(within(details()).getByText('Handbook')).toBeVisible();
+
+    answer.release();
+    await h.settled();
+    await vi.waitFor(() => expect(within(details()).getByText('Docs')).toBeVisible());
+    expect(within(details()).queryByText('Handbook')).toBeNull();
+    await toastsAfterSettling(h);
+    expect(notices()).toEqual([{ title: 'Not saved', description: `Name: ${TRY_AGAIN}` }]);
+    expect(screen.getByRole('button', { name: 'Edit name' })).toBeVisible();
+  });
+
+  test('a URL save in progress cannot be dismissed, shows no new URL yet, and a second Enter sends nothing more', async () => {
+    const h = mountBrainGeneral();
+    const field = await openEditor(h, 'URL');
+    await retype(h, field, 'handbook');
     const held = h.fake.hold('brains.update', { phase: 'request' });
+    onTestFinished(() => held.release());
     await h.user.keyboard('{Enter}');
     await held.reached;
     await h.user.keyboard('{Enter}');
@@ -537,11 +753,17 @@ describe('Brain details', () => {
     expect(editor()).not.toHaveAttribute('data-closed');
     expect(within(editor()).getByRole('button', { name: 'Close' })).toBeDisabled();
     expect(within(editor()).getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    const behindDialog = within(
+      screen.getByRole('region', { name: 'Brain details', hidden: true }),
+    );
+    expect(behindDialog.getByText(exactTextContent(`${HOST}/acme/docs`))).toBeInTheDocument();
+    expect(behindDialog.queryByText(exactTextContent(`${HOST}/acme/handbook`))).toBeNull();
 
     held.release();
     await h.settled();
     await editorClosed();
-    expect(updates(h.fake)).toEqual([{ name: 'Handbook' }]);
+    expect(updates(h.fake)).toEqual([{ alias: 'handbook' }]);
+    expect(within(details()).getByText(exactTextContent(`${HOST}/acme/handbook`))).toBeVisible();
   });
 });
 
@@ -681,28 +903,41 @@ describe('Spaces in the URL', () => {
 });
 
 describe('Brain details failures', () => {
-  test('a refused save keeps the dialog and what was typed and says the caller may not change the details', async () => {
+  test('a refused URL save keeps the dialog and what was typed and says the caller may not change the details', async () => {
     const h = mountBrainGeneral();
     h.fake.failNext('brains.update', { status: 403 });
-    const field = await edit(h, 'name', 'Handbook');
+    const field = await edit(h, 'URL', 'handbook');
     await vi.waitFor(() => expect(failureInEditor()).toBe(REFUSED));
-    expect(field.value).toBe('Handbook');
+    expect(field.value).toBe('handbook');
   });
 
-  test('a save refused because access changed keeps its dialog until it is closed, then the rows have no pencil and focus is on the row', async () => {
+  test('a URL save refused because access changed keeps its dialog until it is closed, then the rows have no pencil and focus is on the row', async () => {
     const h = mountBrainGeneral();
-    await editButton('name');
+    await editButton('URL');
     h.fake.setBrainRole(DOCS.brainId, 'viewer');
-    await edit(h, 'name', 'Handbook');
+    await edit(h, 'URL', 'handbook');
     await vi.waitFor(() => expect(failureInEditor()).toBe(REFUSED));
-    await vi.waitFor(() => expect(screen.queryByRole('button', { name: 'Edit URL' })).toBeNull());
+    await vi.waitFor(() => expect(screen.queryByRole('button', { name: 'Edit name' })).toBeNull());
     expect(editor()).toBeVisible();
 
     await h.user.click(within(editor()).getByRole('button', { name: 'Cancel' }));
     await editorClosed();
-    expect(screen.queryByRole('button', { name: 'Edit name' })).toBeNull();
-    expect(document.activeElement).toBe(screen.getByRole('group', { name: 'Name' }));
+    expect(screen.queryByRole('button', { name: 'Edit URL' })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('group', { name: 'URL' }));
+    expect(within(details()).getByText(exactTextContent(`${HOST}/acme/docs`))).toBeVisible();
+  });
+
+  test('a rename refused because access changed shows the name the brain had and one notice, and the rows lose their pencil', async () => {
+    const h = mountBrainGeneral();
+    await editButton('name');
+    h.fake.setBrainRole(DOCS.brainId, 'viewer');
+    await edit(h, 'name', 'Handbook');
+    await editorClosed();
+    await vi.waitFor(() => expect(screen.queryByRole('button', { name: 'Edit name' })).toBeNull());
+    expect(screen.queryByRole('button', { name: 'Edit URL' })).toBeNull();
     expect(within(details()).getByText('Docs')).toBeVisible();
+    await toastsAfterSettling(h);
+    expect(notices()).toEqual([{ title: 'Not saved', description: `Name: ${REFUSED}` }]);
   });
 
   test('rows lose their pencil when a read shows access was lost, and keep their copy buttons', async () => {
@@ -716,10 +951,10 @@ describe('Brain details failures', () => {
     expect(screen.getByRole('button', { name: 'Copy MCP address' })).toBeVisible();
   });
 
-  test('a save that finds no brain says it is unavailable', async () => {
+  test('a URL save that finds no brain says it is unavailable', async () => {
     const h = mountBrainGeneral();
     h.fake.failNext('brains.update', { status: 404 });
-    await edit(h, 'name', 'Handbook');
+    await edit(h, 'URL', 'handbook');
     await vi.waitFor(() =>
       expect(failureInEditor()).toBe('This brain is unavailable. Reload the page.'),
     );
@@ -769,15 +1004,15 @@ describe('Brain details failures', () => {
     expect(within(details()).getByText(exactTextContent(`${HOST}/acme/handbook`))).toBeVisible();
   });
 
-  test('a later read confirms the saved name in one toast while a newer draft stays open', async () => {
+  test('a later read confirms the saved URL in one toast while a newer draft stays open', async () => {
     const h = mountBrainGeneral();
-    await editButton('name');
+    await editButton('URL');
     h.fake.failNext('brains.update', { answer: 'none', applied: true });
     const confirming = h.fake.hold('brains.get', { phase: 'request' });
     const later = h.fake.hold('brains.get', { phase: 'request' });
     h.fake.failNext('brains.get', { answer: 'none', applied: false });
-    const field = await openEditor(h, 'name');
-    await retype(h, field, 'Handbook');
+    const field = await openEditor(h, 'URL');
+    await retype(h, field, 'handbook');
     await h.user.click(within(editor()).getByRole('button', { name: 'Save' }));
     await confirming.reached;
     confirming.release();
@@ -786,25 +1021,25 @@ describe('Brain details failures', () => {
     await vi.waitFor(() => expect(toastTitles()).toEqual([UNCONFIRMED]));
     const [originalNotice] = shownNoticeCards();
     assert(originalNotice);
-    await retype(h, field, 'Newer draft');
+    await retype(h, field, 'newer-draft');
     later.release();
     await vi.waitFor(() => expect(failureInEditor()).toBeNull());
     expect(editor()).not.toHaveAttribute('data-closed');
-    expect(field).toHaveValue('Newer draft');
-    expect(savedBrain(h.fake).name).toBe('Handbook');
-    await vi.waitFor(() => expect(toastTitles()).toEqual(['Name set to Handbook']));
+    expect(field).toHaveValue('newer-draft');
+    expect(savedBrain(h.fake).alias).toBe('handbook');
+    await vi.waitFor(() => expect(toastTitles()).toEqual([`URL set to ${HOST}/acme/handbook`]));
     expect(await screen.findByRole('button', { name: 'Close toast' })).toBeVisible();
     expect(shownNoticeCards()).toEqual([originalNotice]);
   });
-  test('a later read confirms the saved name after its unconfirmed toast starts closing', async () => {
+  test('a later read confirms the saved URL after its unconfirmed toast starts closing', async () => {
     const h = mountBrainGeneral();
-    await editButton('name');
+    await editButton('URL');
     h.fake.failNext('brains.update', { answer: 'none', applied: true });
     const confirming = h.fake.hold('brains.get', { phase: 'request' });
     const later = h.fake.hold('brains.get', { phase: 'request' });
     h.fake.failNext('brains.get', { answer: 'none', applied: false });
-    const field = await openEditor(h, 'name');
-    await retype(h, field, 'Handbook');
+    const field = await openEditor(h, 'URL');
+    await retype(h, field, 'handbook');
     await h.user.click(within(editor()).getByRole('button', { name: 'Save' }));
     await confirming.reached;
     confirming.release();
@@ -818,8 +1053,8 @@ describe('Brain details failures', () => {
     );
     later.release();
     await editorClosed();
-    expect(savedBrain(h.fake).name).toBe('Handbook');
-    expect(await screen.findByText('Name set to Handbook')).toBeVisible();
+    expect(savedBrain(h.fake).alias).toBe('handbook');
+    expect(await screen.findByText(`URL set to ${HOST}/acme/handbook`)).toBeVisible();
     const [replacement] = shownNoticeCards();
     assert(replacement);
     expect(replacement).not.toBe(originalNotice);
@@ -827,17 +1062,81 @@ describe('Brain details failures', () => {
     expect(originalNotice).toHaveAttribute('data-ending-style');
     exit.finish();
     await vi.waitFor(() => expect(originalNotice).not.toBeInTheDocument());
-    expect(toastTitles()).toEqual(['Name set to Handbook']);
+    expect(toastTitles()).toEqual([`URL set to ${HOST}/acme/handbook`]);
     await landBrainRead(h, DOCS.brainId);
     expect(shownNoticeCards()).toEqual([replacement]);
   });
 
-  test('an unanswered save that did not apply asks to check, then says it was not saved once a read settles it, in one toast that changes', async () => {
+  test('an unanswered rename closes at once, shows the name the brain had while a read is out, and the read that shows it applied confirms it in the notice that asked to check', async () => {
+    const h = mountBrainGeneral();
+    await editButton('name');
+    h.fake.failNext('brains.update', { answer: 'none', applied: true });
+    const confirming = h.fake.hold('brains.get', { phase: 'request' });
+    const later = h.fake.hold('brains.get', { phase: 'request' });
+    h.fake.failNext('brains.get', { answer: 'none', applied: false });
+    const field = await openEditor(h, 'name');
+    await retype(h, field, 'Handbook');
+    await h.user.click(within(editor()).getByRole('button', { name: 'Save' }));
+    await editorClosed();
+    await confirming.reached;
+    confirming.release();
+    await later.reached;
+    await vi.waitFor(() =>
+      expect(notices()).toEqual([
+        { title: 'There was a problem', description: `Name: ${UNCONFIRMED}` },
+      ]),
+    );
+    expect(within(details()).getByText('Docs')).toBeVisible();
+    const [originalNotice] = shownNoticeCards();
+    assert(originalNotice);
+
+    later.release();
+    await vi.waitFor(() => expect(within(details()).getByText('Handbook')).toBeVisible());
+    await vi.waitFor(() => expect(toastTitles()).toEqual(['Name set to Handbook']));
+    expect(shownNoticeCards()).toEqual([originalNotice]);
+    expect(sent(h.fake, 'brains.update')).toHaveLength(1);
+  });
+
+  test('an unanswered rename that did not apply never shows the new name once its dialog closed, and keeps one notice asking to check after a read settles it', async () => {
     const h = mountBrainGeneral();
     await editButton('name');
     const unanswered = unansweredUnlandedHoldingTheNextRead(h);
-    const field = await openEditor(h, 'name');
-    await retype(h, field, 'Handbook');
+    await retype(h, await openEditor(h, 'name'), 'Handbook');
+    await h.user.click(within(editor()).getByRole('button', { name: 'Save' }));
+    await editorClosed();
+    const nextRead = await unanswered.afterSave();
+    await vi.waitFor(() =>
+      expect(notices()).toEqual([
+        { title: 'There was a problem', description: `Name: ${UNCONFIRMED}` },
+      ]),
+    );
+    const [originalNotice] = shownNoticeCards();
+    assert(originalNotice);
+    expect(within(details()).getByText('Docs')).toBeVisible();
+
+    const read = settingsKeys(SETTINGS_API_ACCOUNT.id).brain(DOCS.brainId);
+    const readsBefore = h.queries.getQueryState(read)?.dataUpdateCount ?? 0;
+    nextRead.release();
+    await vi.waitFor(() =>
+      expect(h.queries.getQueryState(read)?.dataUpdateCount).toBeGreaterThan(readsBefore),
+    );
+    await toastsAfterSettling(h);
+    expect(notices()).toEqual([
+      { title: 'There was a problem', description: `Name: ${UNCONFIRMED}` },
+    ]);
+    expect(shownNoticeCards()).toEqual([originalNotice]);
+    expect(within(details()).getByText('Docs')).toBeVisible();
+    expect(within(details()).queryByText('Handbook')).toBeNull();
+    expect(savedBrain(h.fake).name).toBe('Docs');
+    expect((await openEditor(h, 'name')).value).toBe('Docs');
+  });
+
+  test('an unanswered URL save that did not apply asks to check, then says it was not saved once a read settles it, in one toast that changes', async () => {
+    const h = mountBrainGeneral();
+    await editButton('URL');
+    const unanswered = unansweredUnlandedHoldingTheNextRead(h);
+    const field = await openEditor(h, 'URL');
+    await retype(h, field, 'handbook');
     await h.user.click(within(editor()).getByRole('button', { name: 'Save' }));
     const nextRead = await unanswered.afterSave();
     await vi.waitFor(() => expect(failureInEditor()).toBe(UNCONFIRMED));
@@ -845,8 +1144,8 @@ describe('Brain details failures', () => {
     nextRead.release();
     await vi.waitFor(() => expect(failureInEditor()).toBe(TRY_AGAIN));
     expect(await toastsAfterSettling(h)).toEqual([TRY_AGAIN]);
-    expect(field.value).toBe('Handbook');
-    expect(savedBrain(h.fake).name).toBe('Docs');
+    expect(field.value).toBe('handbook');
+    expect(savedBrain(h.fake).alias).toBe('docs');
   });
 
   test("a save that fails after its brain is left shows one app-wide notice naming the first brain's name, with Open", async () => {

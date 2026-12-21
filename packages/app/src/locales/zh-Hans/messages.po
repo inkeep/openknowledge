@@ -1484,6 +1484,9 @@ msgstr "{setting} 被写成了一个键，因此不会被读取。请改为嵌�
 msgid "{setting} saved"
 msgstr "已保存{setting}"
 
+msgid "{setting}: {problem}"
+msgstr "{setting}：{problem}"
+
 msgid "{settingsDescriptorLabel} properties"
 msgstr "{settingsDescriptorLabel} 属性"
 

@@ -1486,6 +1486,9 @@ msgstr "Параметр {setting} записан одним ключом, по�
 msgid "{setting} saved"
 msgstr "Сохранено: {setting}"
 
+msgid "{setting}: {problem}"
+msgstr "{setting}: {problem}"
+
 msgid "{settingsDescriptorLabel} properties"
 msgstr "Свойства: {settingsDescriptorLabel}"
 
