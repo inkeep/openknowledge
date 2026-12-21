@@ -5134,6 +5134,9 @@ msgstr "새 채팅의 초안을 저장하지 못했습니다. 해당 채팅에�
 msgid "Couldn't save the resolution for {path}."
 msgstr "{path}의 해결 결과를 저장하지 못했습니다."
 
+msgid "Couldn't save this change. It applies until you reload or close this window."
+msgstr "변경 사항을 저장할 수 없습니다. 이 창을 새로고침하거나 닫을 때까지만 적용됩니다."
+
 msgid "Couldn't save your edits"
 msgstr "수정 내용을 저장하지 못했습니다"
 
@@ -8223,6 +8226,12 @@ msgstr "1~8번 탭으로 이동"
 
 msgid "Jump to the markdown source for the block at the cursor, centered and highlighted."
 msgstr "커서가 있는 블록의 Markdown 소스로 이동해 가운데에 표시하고 강조합니다."
+
+msgid "Jump to the search field, in this browser only"
+msgstr "이 브라우저에서만 검색 필드로 이동합니다"
+
+msgid "Jump to the search field, on this device"
+msgstr "이 기기에서 검색 필드로 이동합니다"
 
 msgid "just now"
 msgstr "방금"
@@ -12944,6 +12953,9 @@ msgstr "검색 결과"
 msgid "Search settings"
 msgstr "설정 검색"
 
+msgid "Search settings with /"
+msgstr "/ 키로 설정 검색"
+
 msgid "Search skills"
 msgstr "스킬 검색"
 
@@ -13225,9 +13237,6 @@ msgstr "이 컴퓨터 전용 설정"
 
 msgid "Settings in {fileName} changed outside OpenKnowledge and now apply. A copy of the change you were making was saved to {backupPath}."
 msgstr "{fileName}의 설정이 OpenKnowledge 밖에서 변경되어 이제 적용됩니다. 진행 중이던 변경 내용의 사본은 {backupPath}에 저장되었습니다."
-
-msgid "Settings sidebar"
-msgstr "설정 사이드바"
 
 msgid "Settings…"
 msgstr "설정…"
@@ -14696,6 +14705,9 @@ msgstr "{sourceName} 플러그인이 캐시에서 이 스킬들을 제공합니�
 
 msgid "The {trash} is unavailable. Nothing was deleted. Choose to keep the folder and try again."
 msgstr "{trash}을(를) 사용할 수 없습니다. 삭제된 항목이 없습니다. 폴더 유지를 선택하고 다시 시도하세요."
+
+msgid "The / shortcut is off. Turn it on in Appearance and editing."
+msgstr "/ 단축키가 꺼져 있습니다. 모양 및 편집에서 켜세요."
 
 msgid "The <0>{plan}</0> subscription of {workspace} ends today and won't renew. Any refund follows §7 of the <1>Self-Serve Terms</1>."
 msgstr "{workspace}의 <0>{plan}</0> 구독이 오늘 종료되며 갱신되지 않습니다. 환불은 <1>Self-Serve Terms</1> 제7조를 따릅니다."

@@ -53,3 +53,29 @@ test('at phone width choosing a whole section opens its page with that section i
     expect(box.top).toBeLessThan(window.innerHeight);
   });
 });
+
+test('in a narrow window / opens the slide-out menu with the search field focused, and works again from a link in the open menu', async () => {
+  const { shownAt } = renderCloudWebAt('/acme/~/settings/general', {
+    workspaces: [ACME],
+    brains: [handbook('owner')],
+  });
+  await shownAt('/acme/~/settings/general');
+  const heading = await screen.findByRole('heading', { level: 1, name: 'General' });
+  heading.focus();
+  expect(screen.queryByRole('dialog', { name: 'Workspace' })).toBeNull();
+
+  await userEvent.keyboard('/');
+
+  const menu = await screen.findByRole('dialog', { name: 'Workspace' });
+  const field = within(menu).getByRole('searchbox', { name: 'Search settings' });
+  await waitFor(() => expect(menu.getBoundingClientRect().left).toBe(0));
+  await waitFor(() => expect(field).toHaveFocus());
+  expect(field).toHaveValue('');
+
+  const members = within(menu).getByRole('link', { name: 'Members' });
+  members.focus();
+  expect(members).toHaveFocus();
+  await userEvent.keyboard('/');
+  await waitFor(() => expect(field).toHaveFocus());
+  expect(field).toHaveValue('');
+});

@@ -6,7 +6,7 @@ import {
   Outlet,
   RouterProvider,
 } from '@tanstack/react-router';
-import { screen, within } from '@testing-library/react';
+import { act, screen, within } from '@testing-library/react';
 import { beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { ShellSidebar, ShellSidebarProvider } from '@/components/ui/shell-sidebar';
@@ -15,6 +15,7 @@ import { mountSettingsSection } from '@/lib/data/settings-section-harness.test-h
 import { formatShortcut } from '@/lib/keyboard-shortcuts';
 import { endPageAccountSession, resetPageAccountForTests } from '@/lib/page-account';
 import { Route as HotkeysRoute } from '@/routes/~/account_.hotkeys';
+import { saveSettingsSlashShortcut } from '@/settings/search/settings-slash-shortcut';
 import type { ShellRouterContext } from './router-context';
 import { ShellSettingsNav } from './ShellSettingsNav';
 
@@ -104,6 +105,25 @@ test.each(['signed-in desktop', 'signed-out desktop'] as const)(
     ).toBeVisible();
   },
 );
+
+test('Hotkeys shows where to turn the search shortcut back on instead of advertising an inactive key', async () => {
+  mount('signed-in desktop', '/~/account/hotkeys');
+  const row = await screen.findByRole('listitem', { name: 'Search settings' });
+  const binding = () => within(row).queryByText('/', { selector: 'kbd' });
+  expect(binding()).toBeVisible();
+  onTestFinished(() => {
+    saveSettingsSlashShortcut(true);
+  });
+
+  act(() => {
+    saveSettingsSlashShortcut(false);
+  });
+
+  expect(binding()).toBeNull();
+  expect(row).toHaveAccessibleDescription(
+    'The / shortcut is off. Turn it on in Appearance and editing.',
+  );
+});
 
 test('the web app returns the Hotkeys address to personal settings', async () => {
   const router = mount('web', '/~/account/hotkeys');

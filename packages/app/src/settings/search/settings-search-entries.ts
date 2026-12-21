@@ -59,6 +59,10 @@ export const SETTINGS_SEARCH_ENTRIES = {
   'appearance.followAgent': {
     label: msg`Follow the agent's edits`,
   },
+  'appearance.settingsSlash': {
+    label: msg`Search settings with /`,
+    keywords: [msg`keyboard shortcuts`],
+  },
 
   'hotkeys.general': hotkeyCategory('general'),
   'hotkeys.workspace': hotkeyCategory('workspace'),

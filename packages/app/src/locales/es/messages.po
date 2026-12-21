@@ -5134,6 +5134,9 @@ msgstr "No se pudo guardar el borrador de tu chat nuevo. Vuelve a añadirlo en e
 msgid "Couldn't save the resolution for {path}."
 msgstr "No se pudo guardar la resolución de {path}."
 
+msgid "Couldn't save this change. It applies until you reload or close this window."
+msgstr "No se pudo guardar el cambio. Se aplicará hasta que recargues o cierres esta ventana."
+
 msgid "Couldn't save your edits"
 msgstr "No se pudieron guardar tus cambios"
 
@@ -8223,6 +8226,12 @@ msgstr "Ir a las pestañas 1-8"
 
 msgid "Jump to the markdown source for the block at the cursor, centered and highlighted."
 msgstr "Ir al código markdown del bloque donde está el cursor, centrado y resaltado."
+
+msgid "Jump to the search field, in this browser only"
+msgstr "Va al campo de búsqueda, solo en este navegador"
+
+msgid "Jump to the search field, on this device"
+msgstr "Va al campo de búsqueda, en este dispositivo"
 
 msgid "just now"
 msgstr "ahora mismo"
@@ -12944,6 +12953,9 @@ msgstr "Resultados de la búsqueda"
 msgid "Search settings"
 msgstr "Buscar ajustes"
 
+msgid "Search settings with /"
+msgstr "Buscar ajustes con /"
+
 msgid "Search skills"
 msgstr "Buscar habilidades"
 
@@ -13225,9 +13237,6 @@ msgstr "Ajustes solo para este equipo"
 
 msgid "Settings in {fileName} changed outside OpenKnowledge and now apply. A copy of the change you were making was saved to {backupPath}."
 msgstr "Los ajustes de {fileName} cambiaron fuera de OpenKnowledge y ya se aplican. Se guardó una copia del cambio que estabas haciendo en {backupPath}."
-
-msgid "Settings sidebar"
-msgstr "Barra lateral Ajustes"
 
 msgid "Settings…"
 msgstr "Ajustes…"
@@ -14696,6 +14705,9 @@ msgstr "El complemento {sourceName} sirve estas habilidades desde su caché — 
 
 msgid "The {trash} is unavailable. Nothing was deleted. Choose to keep the folder and try again."
 msgstr "La {trash} no está disponible. No se eliminó nada. Elige conservar la carpeta y vuelve a intentarlo."
+
+msgid "The / shortcut is off. Turn it on in Appearance and editing."
+msgstr "El atajo / está desactivado. Actívalo en Apariencia y edición."
 
 msgid "The <0>{plan}</0> subscription of {workspace} ends today and won't renew. Any refund follows §7 of the <1>Self-Serve Terms</1>."
 msgstr "La suscripción <0>{plan}</0> de {workspace} termina hoy y no se renovará. Cualquier reembolso sigue el §7 de los <1>Self-Serve Terms</1>."

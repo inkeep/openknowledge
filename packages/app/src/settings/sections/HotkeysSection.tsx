@@ -14,6 +14,7 @@ import { SettingsList } from '@/settings/kit/settings-list-row';
 import { SettingsSectionLayout } from '@/settings/kit/settings-section-layout';
 import { SettingsSearchText } from '@/settings/search/settings-search';
 import { HOTKEY_CATEGORY_ENTRIES } from '@/settings/search/settings-search-entries';
+import { useSettingsSlashShortcut } from '@/settings/search/settings-slash-shortcut';
 
 function ShortcutBindingChips({ binding }: { binding: ShortcutBinding }) {
   return formatShortcutBinding(binding)
@@ -37,6 +38,7 @@ function ShortcutBindingChips({ binding }: { binding: ShortcutBinding }) {
 
 export function HotkeysSection() {
   const { t } = useLingui();
+  const slashOn = useSettingsSlashShortcut();
   return SHORTCUT_CATEGORY_ORDER.map((category) => {
     const shortcuts = KEYBOARD_SHORTCUTS.filter((shortcut) => shortcut.category === category);
     const label = t(SHORTCUT_CATEGORY_LABELS[category]);
@@ -53,6 +55,7 @@ export function HotkeysSection() {
       >
         <SettingsList label={label}>
           {shortcuts.map((shortcut) => {
+            const disabled = shortcut.id === 'settings-search' && !slashOn;
             const shortcutTitleId = `settings-hotkey-${shortcut.id}-title`;
             const shortcutDescriptionId = `settings-hotkey-${shortcut.id}-description`;
             const bindingChipCount = shortcut.bindings.reduce(
@@ -86,7 +89,9 @@ export function HotkeysSection() {
                     </Badge>
                   </div>
                   <p className="text-muted-foreground text-sm" id={shortcutDescriptionId}>
-                    {t(shortcut.description)}
+                    {disabled
+                      ? t`The / shortcut is off. Turn it on in Appearance and editing.`
+                      : t(shortcut.description)}
                   </p>
                 </div>
                 <div
@@ -95,12 +100,13 @@ export function HotkeysSection() {
                     hasDenseBindings ? 'sm:justify-start' : 'sm:max-w-[38rem] sm:justify-end',
                   )}
                 >
-                  {shortcut.bindings.map((binding) => (
-                    <ShortcutBindingChips
-                      key={`${shortcut.id}-${binding.mac}-${binding.windowsLinux}`}
-                      binding={binding}
-                    />
-                  ))}
+                  {!disabled &&
+                    shortcut.bindings.map((binding) => (
+                      <ShortcutBindingChips
+                        key={`${shortcut.id}-${binding.mac}-${binding.windowsLinux}`}
+                        binding={binding}
+                      />
+                    ))}
                 </div>
               </li>
             );

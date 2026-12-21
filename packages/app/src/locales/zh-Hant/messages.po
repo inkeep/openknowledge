@@ -5134,6 +5134,9 @@ msgstr "無法儲存新對話的草稿。請在該對話中重新加入。"
 msgid "Couldn't save the resolution for {path}."
 msgstr "無法儲存 {path} 的解決結果。"
 
+msgid "Couldn't save this change. It applies until you reload or close this window."
+msgstr "無法儲存這項變更。重新載入或關閉這個視窗後，變更就會失效。"
+
 msgid "Couldn't save your edits"
 msgstr "無法儲存你的編輯"
 
@@ -8223,6 +8226,12 @@ msgstr "跳到第 1-8 個分頁"
 
 msgid "Jump to the markdown source for the block at the cursor, centered and highlighted."
 msgstr "跳到游標所在區塊的 markdown 原始碼，置中並醒目提示。"
+
+msgid "Jump to the search field, in this browser only"
+msgstr "僅在此瀏覽器中跳至搜尋欄位"
+
+msgid "Jump to the search field, on this device"
+msgstr "在這部裝置上跳至搜尋欄位"
 
 msgid "just now"
 msgstr "剛剛"
@@ -12944,6 +12953,9 @@ msgstr "搜尋結果"
 msgid "Search settings"
 msgstr "搜尋設定"
 
+msgid "Search settings with /"
+msgstr "按 / 搜尋設定"
+
 msgid "Search skills"
 msgstr "搜尋技能"
 
@@ -13225,9 +13237,6 @@ msgstr "僅適用於這台電腦的設定"
 
 msgid "Settings in {fileName} changed outside OpenKnowledge and now apply. A copy of the change you were making was saved to {backupPath}."
 msgstr "{fileName} 中的設定已在 OpenKnowledge 之外變更，現已生效。你正在進行的變更已儲存一份副本到 {backupPath}。"
-
-msgid "Settings sidebar"
-msgstr "「設定」側邊欄"
 
 msgid "Settings…"
 msgstr "設定…"
@@ -14696,6 +14705,9 @@ msgstr "{sourceName} 外掛從其快取提供這些技能 — OpenKnowledge 絕�
 
 msgid "The {trash} is unavailable. Nothing was deleted. Choose to keep the folder and try again."
 msgstr "{trash}無法使用。未刪除任何內容。請選擇保留資料夾，然後再試一次。"
+
+msgid "The / shortcut is off. Turn it on in Appearance and editing."
+msgstr "/ 快速鍵已關閉。你可以在「外觀與編輯」中開啟。"
 
 msgid "The <0>{plan}</0> subscription of {workspace} ends today and won't renew. Any refund follows §7 of the <1>Self-Serve Terms</1>."
 msgstr "{workspace} 的 <0>{plan}</0> 訂閱今天結束，不會續訂。任何退款均依照 <1>Self-Serve Terms</1> 第 7 條處理。"

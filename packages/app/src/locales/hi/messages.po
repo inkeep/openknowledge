@@ -5134,6 +5134,9 @@ msgstr "आपकी नई चैट का ड्राफ़्ट सहे�
 msgid "Couldn't save the resolution for {path}."
 msgstr "{path} का समाधान नहीं सहेजा जा सका।"
 
+msgid "Couldn't save this change. It applies until you reload or close this window."
+msgstr "यह बदलाव सहेजा नहीं जा सका। यह विंडो फिर से लोड करने या बंद करने तक लागू रहेगा।"
+
 msgid "Couldn't save your edits"
 msgstr "आपके संपादन सहेजे नहीं जा सके"
 
@@ -8223,6 +8226,12 @@ msgstr "टैब 1-8 पर जाएँ"
 
 msgid "Jump to the markdown source for the block at the cursor, centered and highlighted."
 msgstr "कर्सर वाले ब्लॉक के markdown स्रोत पर जाएँ, बीच में और उभारा हुआ।"
+
+msgid "Jump to the search field, in this browser only"
+msgstr "खोज फ़ील्ड पर ले जाता है, सिर्फ़ इस ब्राउज़र में"
+
+msgid "Jump to the search field, on this device"
+msgstr "खोज फ़ील्ड पर ले जाता है, इस डिवाइस पर"
 
 msgid "just now"
 msgstr "अभी-अभी"
@@ -12944,6 +12953,9 @@ msgstr "खोज परिणाम"
 msgid "Search settings"
 msgstr "सेटिंग खोजें"
 
+msgid "Search settings with /"
+msgstr "/ से सेटिंग खोजें"
+
 msgid "Search skills"
 msgstr "स्किल खोजें"
 
@@ -13225,9 +13237,6 @@ msgstr "केवल इस कंप्यूटर की सेटिंग�
 
 msgid "Settings in {fileName} changed outside OpenKnowledge and now apply. A copy of the change you were making was saved to {backupPath}."
 msgstr "{fileName} की सेटिंग्स OpenKnowledge के बाहर बदली गईं और अब लागू हैं। आप जो बदलाव कर रहे थे, उसकी एक प्रति {backupPath} में सहेजी गई है।"
-
-msgid "Settings sidebar"
-msgstr "सेटिंग साइडबार"
 
 msgid "Settings…"
 msgstr "सेटिंग…"
@@ -14696,6 +14705,9 @@ msgstr "{sourceName} प्लगइन ये स्किलें अपन�
 
 msgid "The {trash} is unavailable. Nothing was deleted. Choose to keep the folder and try again."
 msgstr "{trash} उपलब्ध नहीं है। कुछ हटाया नहीं गया। फ़ोल्डर रखने का विकल्प चुनें और फिर कोशिश करें।"
+
+msgid "The / shortcut is off. Turn it on in Appearance and editing."
+msgstr "/ शॉर्टकट बंद है। इसे रूप और संपादन में चालू करें।"
 
 msgid "The <0>{plan}</0> subscription of {workspace} ends today and won't renew. Any refund follows §7 of the <1>Self-Serve Terms</1>."
 msgstr "{workspace} की <0>{plan}</0> सदस्यता आज खत्म हो जाएगी और नवीनीकृत नहीं होगी। कोई भी रिफ़ंड <1>Self-Serve Terms</1> के §7 के अनुसार होगा।"

@@ -23,6 +23,13 @@ async function dismissToasts() {
   );
 }
 
+function expectOnlyDeviceSwitches() {
+  expect(screen.getAllByRole('switch')).toEqual([
+    screen.getByRole('switch', { name: "Follow the agent's edits" }),
+    screen.getByRole('switch', { name: 'Search settings with /' }),
+  ]);
+}
+
 test.each(PERSONAL_PAGE_HOSTS)(
   '%s shows the four personal settings and changes only the picked setting',
   async (host) => {
@@ -178,7 +185,7 @@ test.each(PERSONAL_PAGE_HOSTS)(
       .toMatchTextContent('On');
     expect(screen.queryByRole('radio')).toBeNull();
     expect(screen.queryByRole('combobox')).toBeNull();
-    expect(screen.getByRole('switch')).toHaveAccessibleName("Follow the agent's edits");
+    expectOnlyDeviceSwitches();
     if (host === 'desktop') h.setRead((answer) => answer);
     await h.refresh();
     await expect.element(await screen.findByRole('radio', { name: 'Dark' })).toBeChecked();
@@ -187,6 +194,7 @@ test.each(PERSONAL_PAGE_HOSTS)(
       screen.getByRole('switch', { name: 'Word wrap' }),
       screen.getByRole('switch', { name: 'Preview tabs' }),
       screen.getByRole('switch', { name: "Follow the agent's edits" }),
+      screen.getByRole('switch', { name: 'Search settings with /' }),
     ]);
     await expect.element(await screen.findByText('Follows your account.')).toBeVisible();
   },
@@ -288,7 +296,7 @@ test('a signed-out desktop window names an unreadable device file and shows view
   expect(screen.getByRole('group', { name: 'Preview tabs' })).toMatchTextContent('On');
   expect(screen.queryByRole('radio')).toBeNull();
   expect(screen.queryByRole('combobox')).toBeNull();
-  expect(screen.getByRole('switch')).toHaveAccessibleName("Follow the agent's edits");
+  expectOnlyDeviceSwitches();
   expect(screen.getByRole('main').innerText.toLowerCase()).not.toContain('account');
   expect(
     screen.queryByText("The saved value can't be used, so the default is in effect."),

@@ -10,7 +10,7 @@ import { Switch } from '@/components/ui/base-switch';
 import { Skeleton } from '@/components/ui/skeleton';
 import { isDesktopPage } from '@/lib/brain-capabilities';
 import { recordLanguagePick } from '@/lib/language-telemetry';
-import { toast } from '@/lib/toast';
+import { toast, toastId } from '@/lib/toast';
 import { useModeCards } from '@/lib/use-mode-cards';
 import {
   SettingSelectRow,
@@ -41,6 +41,10 @@ import {
   SettingsSearchRow,
   useSettingsEntryText,
 } from '@/settings/search/settings-search';
+import {
+  saveSettingsSlashShortcut,
+  useSettingsSlashShortcut,
+} from '@/settings/search/settings-slash-shortcut';
 import type { SettingsSectionProblem } from './BrainGeneralSection';
 import {
   canChangeColorThemes,
@@ -290,6 +294,7 @@ function PersonalEditorSettings({ location, open }: PersonalPagePlace) {
           entry="appearance.previewTabs"
         />
         <FollowAgentEditsRow />
+        <SettingsSlashRow />
       </SettingsActionGroup>
     </SettingsSectionForm>
   );
@@ -321,6 +326,46 @@ function FollowAgentEditsRow() {
             {isDesktopPage()
               ? t`Follow agents to their edits, on this device`
               : t`Follow agents to their edits, in this browser only`}
+          </SettingsRowDescription>
+        </SettingsActionRow>
+      </Field>
+    </SettingsSearchRow>
+  );
+}
+
+function SettingsSlashRow() {
+  const { t } = useLingui();
+  const on = useSettingsSlashShortcut();
+  const label = useSettingsEntryText('appearance.settingsSlash').label;
+  const change = (next: boolean) => {
+    const saved = saveSettingsSlashShortcut(next);
+    toast.show({
+      id: toastId('settings-slash-shortcut'),
+      title: next ? t`${label} turned on` : t`${label} turned off`,
+      tone: saved ? 'success' : 'error',
+      description: saved
+        ? undefined
+        : t`Couldn't save this change. It applies until you reload or close this window.`,
+    });
+  };
+  return (
+    <SettingsSearchRow entry="appearance.settingsSlash">
+      <Field>
+        <SettingsActionRow
+          entry="appearance.settingsSlash"
+          action={
+            <SettingsRowControl status="idle">
+              <Switch checked={on} onCheckedChange={change} />
+            </SettingsRowControl>
+          }
+        >
+          <FieldLabel>
+            <SettingsSearchedText>{label}</SettingsSearchedText>
+          </FieldLabel>
+          <SettingsRowDescription>
+            {isDesktopPage()
+              ? t`Jump to the search field, on this device`
+              : t`Jump to the search field, in this browser only`}
           </SettingsRowDescription>
         </SettingsActionRow>
       </Field>

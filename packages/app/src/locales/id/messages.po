@@ -5134,6 +5134,9 @@ msgstr "Draf untuk obrolan baru Anda tidak dapat disimpan. Tambahkan lagi di obr
 msgid "Couldn't save the resolution for {path}."
 msgstr "Penyelesaian untuk {path} tidak bisa disimpan."
 
+msgid "Couldn't save this change. It applies until you reload or close this window."
+msgstr "Perubahan ini tidak dapat disimpan. Perubahan ini berlaku hingga Anda memuat ulang atau menutup jendela ini."
+
 msgid "Couldn't save your edits"
 msgstr "Perubahan Anda tidak dapat disimpan"
 
@@ -8223,6 +8226,12 @@ msgstr "Lompat ke tab 1-8"
 
 msgid "Jump to the markdown source for the block at the cursor, centered and highlighted."
 msgstr "Lompat ke sumber markdown untuk blok di posisi kursor, terpusat dan tersorot."
+
+msgid "Jump to the search field, in this browser only"
+msgstr "Langsung ke kolom pencarian, hanya di browser ini"
+
+msgid "Jump to the search field, on this device"
+msgstr "Langsung ke kolom pencarian, di perangkat ini"
 
 msgid "just now"
 msgstr "baru saja"
@@ -12944,6 +12953,9 @@ msgstr "Hasil pencarian"
 msgid "Search settings"
 msgstr "Cari pengaturan"
 
+msgid "Search settings with /"
+msgstr "Cari pengaturan dengan /"
+
 msgid "Search skills"
 msgstr "Cari keterampilan"
 
@@ -13225,9 +13237,6 @@ msgstr "Pengaturan khusus komputer ini"
 
 msgid "Settings in {fileName} changed outside OpenKnowledge and now apply. A copy of the change you were making was saved to {backupPath}."
 msgstr "Pengaturan di {fileName} diubah dari luar OpenKnowledge dan kini berlaku. Salinan perubahan yang sedang Anda buat disimpan di {backupPath}."
-
-msgid "Settings sidebar"
-msgstr "Bilah sisi Pengaturan"
 
 msgid "Settings…"
 msgstr "Pengaturan…"
@@ -14696,6 +14705,9 @@ msgstr "Plugin {sourceName} menyajikan keterampilan ini dari cache-nya — OpenK
 
 msgid "The {trash} is unavailable. Nothing was deleted. Choose to keep the folder and try again."
 msgstr "{trash} tidak tersedia. Tidak ada yang dihapus. Pilih untuk mempertahankan folder, lalu coba lagi."
+
+msgid "The / shortcut is off. Turn it on in Appearance and editing."
+msgstr "Pintasan / nonaktif. Aktifkan di Tampilan dan penyuntingan."
 
 msgid "The <0>{plan}</0> subscription of {workspace} ends today and won't renew. Any refund follows §7 of the <1>Self-Serve Terms</1>."
 msgstr "Langganan <0>{plan}</0> {workspace} berakhir hari ini dan tidak akan diperpanjang. Setiap pengembalian dana mengikuti §7 dari <1>Self-Serve Terms</1>."

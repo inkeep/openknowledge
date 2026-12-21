@@ -5134,6 +5134,9 @@ msgstr "আপনার নতুন চ্যাটের খসড়া স�
 msgid "Couldn't save the resolution for {path}."
 msgstr "{path}-এর মীমাংসা সংরক্ষণ করা যায়নি।"
 
+msgid "Couldn't save this change. It applies until you reload or close this window."
+msgstr "এই পরিবর্তন সংরক্ষণ করা যায়নি। এই উইন্ডো আবার লোড করা বা বন্ধ করা পর্যন্ত এটি কার্যকর থাকবে।"
+
 msgid "Couldn't save your edits"
 msgstr "আপনার সম্পাদনা সংরক্ষণ করা যায়নি"
 
@@ -8223,6 +8226,12 @@ msgstr "ট্যাব ১-৮-এ যান"
 
 msgid "Jump to the markdown source for the block at the cursor, centered and highlighted."
 msgstr "কার্সরে থাকা ব্লকের markdown সোর্সে যান, মাঝখানে ও হাইলাইট করা অবস্থায়।"
+
+msgid "Jump to the search field, in this browser only"
+msgstr "খোঁজার ঘরে নিয়ে যায়, শুধু এই ব্রাউজারে"
+
+msgid "Jump to the search field, on this device"
+msgstr "খোঁজার ঘরে নিয়ে যায়, এই ডিভাইসে"
 
 msgid "just now"
 msgstr "এইমাত্র"
@@ -12944,6 +12953,9 @@ msgstr "অনুসন্ধানের ফলাফল"
 msgid "Search settings"
 msgstr "সেটিং খুঁজুন"
 
+msgid "Search settings with /"
+msgstr "/ দিয়ে সেটিং খুঁজুন"
+
 msgid "Search skills"
 msgstr "স্কিল খুঁজুন"
 
@@ -13225,9 +13237,6 @@ msgstr "শুধু এই কম্পিউটারের সেটিংস
 
 msgid "Settings in {fileName} changed outside OpenKnowledge and now apply. A copy of the change you were making was saved to {backupPath}."
 msgstr "{fileName}-এর সেটিংস OpenKnowledge-এর বাইরে বদলানো হয়েছে এবং এখন প্রযোজ্য। আপনি যে পরিবর্তনটি করছিলেন তার একটি কপি {backupPath}-এ সংরক্ষিত হয়েছে।"
-
-msgid "Settings sidebar"
-msgstr "সেটিং সাইডবার"
 
 msgid "Settings…"
 msgstr "সেটিং…"
@@ -14696,6 +14705,9 @@ msgstr "{sourceName} প্লাগইন এই স্কিলগুলো �
 
 msgid "The {trash} is unavailable. Nothing was deleted. Choose to keep the folder and try again."
 msgstr "{trash} উপলভ্য নয়। কিছুই মুছে ফেলা হয়নি। ফোল্ডারটি রাখার বিকল্প বেছে নিয়ে আবার চেষ্টা করুন।"
+
+msgid "The / shortcut is off. Turn it on in Appearance and editing."
+msgstr "/ শর্টকাট বন্ধ আছে। চেহারা ও সম্পাদনা থেকে এটি চালু করুন।"
 
 msgid "The <0>{plan}</0> subscription of {workspace} ends today and won't renew. Any refund follows §7 of the <1>Self-Serve Terms</1>."
 msgstr "{workspace}-এর <0>{plan}</0> সাবস্ক্রিপশন আজ শেষ হবে এবং নবায়ন হবে না। যেকোনো ফেরত <1>Self-Serve Terms</1>-এর §7 অনুযায়ী হবে।"

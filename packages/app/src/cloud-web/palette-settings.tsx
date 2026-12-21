@@ -132,6 +132,7 @@ const OFFERED: Record<SettingsSearchResultEntryId, Offered> = {
   'appearance.wordWrap': always,
   'appearance.previewTabs': always,
   'appearance.followAgent': always,
+  'appearance.settingsSlash': always,
   'hotkeys.general': always,
   'hotkeys.workspace': always,
   'hotkeys.search': always,

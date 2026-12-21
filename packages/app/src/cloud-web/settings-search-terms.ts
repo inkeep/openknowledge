@@ -50,6 +50,7 @@ const SETTINGS_SEARCH_TERMS: Readonly<Record<string, readonly MessageDescriptor[
     msg`Word wrap`,
     msg`Preview tabs`,
     msg`Follow the agent's edits`,
+    msg`Search settings with /`,
   ],
   'account:agent-connections': [msg`Connect an AI tool`, msg`MCP address`],
   'account:workspaces': [msg`Your workspaces`],

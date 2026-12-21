@@ -5134,6 +5134,9 @@ msgstr "Não foi possível salvar o rascunho do seu novo chat. Adicione-o de nov
 msgid "Couldn't save the resolution for {path}."
 msgstr "Não deu para salvar a resolução de {path}."
 
+msgid "Couldn't save this change. It applies until you reload or close this window."
+msgstr "Não foi possível salvar a alteração. Ela vale até você recarregar ou fechar esta janela."
+
 msgid "Couldn't save your edits"
 msgstr "Não foi possível salvar suas alterações"
 
@@ -8223,6 +8226,12 @@ msgstr "Ir para as abas 1-8"
 
 msgid "Jump to the markdown source for the block at the cursor, centered and highlighted."
 msgstr "Ir para o código markdown do bloco onde está o cursor, centralizado e destacado."
+
+msgid "Jump to the search field, in this browser only"
+msgstr "Vai para o campo de pesquisa, só neste navegador"
+
+msgid "Jump to the search field, on this device"
+msgstr "Vai para o campo de pesquisa, neste dispositivo"
 
 msgid "just now"
 msgstr "agora mesmo"
@@ -12944,6 +12953,9 @@ msgstr "Resultados da pesquisa"
 msgid "Search settings"
 msgstr "Pesquisar configurações"
 
+msgid "Search settings with /"
+msgstr "Pesquisar configurações com /"
+
 msgid "Search skills"
 msgstr "Buscar habilidades"
 
@@ -13225,9 +13237,6 @@ msgstr "Configurações só deste computador"
 
 msgid "Settings in {fileName} changed outside OpenKnowledge and now apply. A copy of the change you were making was saved to {backupPath}."
 msgstr "As configurações em {fileName} foram alteradas fora do OpenKnowledge e agora estão em vigor. Uma cópia da alteração que você estava fazendo foi salva em {backupPath}."
-
-msgid "Settings sidebar"
-msgstr "Barra lateral Configurações"
 
 msgid "Settings…"
 msgstr "Configurações…"
@@ -14696,6 +14705,9 @@ msgstr "O plugin {sourceName} serve estas habilidades do seu cache — o OpenKno
 
 msgid "The {trash} is unavailable. Nothing was deleted. Choose to keep the folder and try again."
 msgstr "{trash} está indisponível. Nada foi excluído. Escolha manter a pasta e tente de novo."
+
+msgid "The / shortcut is off. Turn it on in Appearance and editing."
+msgstr "O atalho / está desativado. Ative-o em Aparência e edição."
 
 msgid "The <0>{plan}</0> subscription of {workspace} ends today and won't renew. Any refund follows §7 of the <1>Self-Serve Terms</1>."
 msgstr "A assinatura <0>{plan}</0> de {workspace} termina hoje e não será renovada. Qualquer reembolso segue o §7 dos <1>Self-Serve Terms</1>."

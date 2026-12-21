@@ -6,6 +6,7 @@ import { page } from 'vitest/browser';
 import { loadFollowFilePref, saveFollowFilePref } from '@/components/acp/follow-file';
 import { shownNotices } from '@/components/ui/base-toast.test-helper';
 import type { SettingsApiFake } from '@/lib/data/settings-api.test-helper';
+import { saveSettingsSlashShortcut } from '@/settings/search/settings-slash-shortcut';
 import {
   colorContrastOf,
   parkPointerInCorner,
@@ -197,6 +198,91 @@ describe("Follow the agent's edits on Appearance and editing", () => {
     await h.settled();
 
     expect(follow.getAttribute('aria-checked')).toBe('false');
+  });
+});
+
+describe('Search settings with / on Appearance and editing', () => {
+  const STORED_NAME = 'ok-settings-slash-shortcut-v1';
+
+  async function slashSwitch(): Promise<HTMLElement> {
+    onTestFinished(() => localStorage.removeItem(STORED_NAME));
+    const editor = await screen.findByRole('region', { name: 'Editor' });
+    return within(editor).getByRole('switch', {
+      name: 'Search settings with /',
+      description: /^Jump to the search field, in this browser only/,
+    });
+  }
+
+  test('turning it off names the change in one toast, sends nothing to the account and is still off when the page opens again', async () => {
+    const h = await mountAccountPreferences();
+    const slash = await slashSwitch();
+    expect(slash).toBeChecked();
+
+    await h.user.click(slash);
+    await h.settled();
+
+    expect(slash).not.toBeChecked();
+    expect(updates(h.fake)).toEqual([]);
+    await vi.waitFor(() => expect(successToasts()).toEqual(['Search settings with / turned off']));
+
+    cleanup();
+    await mountAccountPreferences();
+    expect(await slashSwitch()).not.toBeChecked();
+  });
+
+  test('keeps the shortcut off in this window and explains when storage refuses the change', async () => {
+    const h = await mountAccountPreferences();
+    const slash = await slashSwitch();
+    const setItem = Storage.prototype.setItem;
+    const storage = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (
+      this: Storage,
+      key,
+      value,
+    ) {
+      if (key === STORED_NAME) throw new DOMException('Storage is full', 'QuotaExceededError');
+      setItem.call(this, key, value);
+    });
+    onTestFinished(() => {
+      storage.mockRestore();
+      saveSettingsSlashShortcut(true);
+    });
+
+    await h.user.click(slash);
+    await h.settled();
+
+    expect(slash).not.toBeChecked();
+    expect(localStorage.getItem(STORED_NAME)).toBeNull();
+    await vi.waitFor(() =>
+      expect(shownNotices()).toEqual([
+        {
+          type: 'error',
+          title: 'Search settings with / turned off',
+          description:
+            "Couldn't save this change. It applies until you reload or close this window.",
+        },
+      ]),
+    );
+    cleanup();
+    await mountAccountPreferences();
+    expect(await slashSwitch()).not.toBeChecked();
+  });
+
+  test('follows a change that another window makes', async () => {
+    await mountAccountPreferences();
+    const slash = await slashSwitch();
+
+    localStorage.setItem(STORED_NAME, 'off');
+    act(() => {
+      window.dispatchEvent(
+        new StorageEvent('storage', {
+          key: STORED_NAME,
+          newValue: 'off',
+          storageArea: localStorage,
+        }),
+      );
+    });
+
+    await vi.waitFor(() => expect(slash).not.toBeChecked());
   });
 });
 

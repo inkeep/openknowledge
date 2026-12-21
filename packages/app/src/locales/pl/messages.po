@@ -5134,6 +5134,9 @@ msgstr "Nie udało się zapisać szkicu nowego czatu. Dodaj go ponownie w tym cz
 msgid "Couldn't save the resolution for {path}."
 msgstr "Nie udało się zapisać rozwiązania dla {path}."
 
+msgid "Couldn't save this change. It applies until you reload or close this window."
+msgstr "Nie udało się zapisać zmiany. Będzie obowiązywać do ponownego wczytania lub zamknięcia tego okna."
+
 msgid "Couldn't save your edits"
 msgstr "Nie udało się zapisać Twoich zmian"
 
@@ -8223,6 +8226,12 @@ msgstr "Przejdź do karty 1-8"
 
 msgid "Jump to the markdown source for the block at the cursor, centered and highlighted."
 msgstr "Przejdź do źródła Markdown bloku pod kursorem, wyróżniając go i przewijając na środek."
+
+msgid "Jump to the search field, in this browser only"
+msgstr "Przechodzi do pola wyszukiwania, tylko w tej przeglądarce"
+
+msgid "Jump to the search field, on this device"
+msgstr "Przechodzi do pola wyszukiwania, na tym urządzeniu"
 
 msgid "just now"
 msgstr "przed chwilą"
@@ -12944,6 +12953,9 @@ msgstr "Wyniki wyszukiwania"
 msgid "Search settings"
 msgstr "Szukaj w ustawieniach"
 
+msgid "Search settings with /"
+msgstr "Szukaj w ustawieniach klawiszem /"
+
 msgid "Search skills"
 msgstr "Szukaj umiejętności"
 
@@ -13225,9 +13237,6 @@ msgstr "Ustawienia tylko dla tego komputera"
 
 msgid "Settings in {fileName} changed outside OpenKnowledge and now apply. A copy of the change you were making was saved to {backupPath}."
 msgstr "Ustawienia w {fileName} zmieniono poza OpenKnowledge i teraz obowiązują. Kopię wprowadzanej przez Ciebie zmiany zapisano w {backupPath}."
-
-msgid "Settings sidebar"
-msgstr "Panel boczny ustawień"
 
 msgid "Settings…"
 msgstr "Ustawienia…"
@@ -14696,6 +14705,9 @@ msgstr "Wtyczka {sourceName} udostępnia te umiejętności ze swojej pamięci po
 
 msgid "The {trash} is unavailable. Nothing was deleted. Choose to keep the folder and try again."
 msgstr "Lokalizacja „{trash}” jest niedostępna. Niczego nie usunięto. Wybierz zachowanie folderu i spróbuj ponownie."
+
+msgid "The / shortcut is off. Turn it on in Appearance and editing."
+msgstr "Skrót / jest wyłączony. Włącz go w sekcji „Wygląd i edycja”."
 
 msgid "The <0>{plan}</0> subscription of {workspace} ends today and won't renew. Any refund follows §7 of the <1>Self-Serve Terms</1>."
 msgstr "Subskrypcja <0>{plan}</0> obszaru {workspace} kończy się dziś i nie zostanie odnowiona. Ewentualny zwrot podlega §7 <1>Self-Serve Terms</1>."

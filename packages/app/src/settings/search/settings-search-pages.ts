@@ -82,7 +82,12 @@ export const SETTINGS_SEARCH_SECTION_ROWS = {
   'profile.dangerZone': ['profile.deleteAccount'],
   'appearance.themes': ['appearance.theme', 'appearance.colorThemes'],
   'appearance.languageSection': ['appearance.language'],
-  'appearance.editor': ['appearance.wordWrap', 'appearance.previewTabs', 'appearance.followAgent'],
+  'appearance.editor': [
+    'appearance.wordWrap',
+    'appearance.previewTabs',
+    'appearance.followAgent',
+    'appearance.settingsSlash',
+  ],
   'accountAgents.connect': ['accountAgents.mcpAddress'],
   'accountDiagnostics.section': ['accountDiagnostics.record', 'accountDiagnostics.clear'],
   'deviceAgents.terminalShellSection': ['deviceAgents.terminalShell'],

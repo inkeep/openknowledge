@@ -487,7 +487,7 @@ const KEYBOARD_SHORTCUT_DEFINITIONS = [
     category: 'search',
     title: msg`Search settings`,
     description: msg`Open the search field in Settings.`,
-    scope: msg`Settings sidebar`,
+    scope: msg`Settings`,
     bindings: [{ mac: '/', windowsLinux: '/', match: { key: '/', allowShiftKey: true } }],
   },
   {

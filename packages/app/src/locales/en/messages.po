@@ -5134,6 +5134,9 @@ msgstr "Couldn't save the draft for your new chat. Add it again in that chat."
 msgid "Couldn't save the resolution for {path}."
 msgstr "Couldn't save the resolution for {path}."
 
+msgid "Couldn't save this change. It applies until you reload or close this window."
+msgstr "Couldn't save this change. It applies until you reload or close this window."
+
 msgid "Couldn't save your edits"
 msgstr "Couldn't save your edits"
 
@@ -8223,6 +8226,12 @@ msgstr "Jump to tab 1-8"
 
 msgid "Jump to the markdown source for the block at the cursor, centered and highlighted."
 msgstr "Jump to the markdown source for the block at the cursor, centered and highlighted."
+
+msgid "Jump to the search field, in this browser only"
+msgstr "Jump to the search field, in this browser only"
+
+msgid "Jump to the search field, on this device"
+msgstr "Jump to the search field, on this device"
 
 msgid "just now"
 msgstr "just now"
@@ -12944,6 +12953,9 @@ msgstr "Search results"
 msgid "Search settings"
 msgstr "Search settings"
 
+msgid "Search settings with /"
+msgstr "Search settings with /"
+
 msgid "Search skills"
 msgstr "Search skills"
 
@@ -13225,9 +13237,6 @@ msgstr "Settings for this computer only"
 
 msgid "Settings in {fileName} changed outside OpenKnowledge and now apply. A copy of the change you were making was saved to {backupPath}."
 msgstr "Settings in {fileName} changed outside OpenKnowledge and now apply. A copy of the change you were making was saved to {backupPath}."
-
-msgid "Settings sidebar"
-msgstr "Settings sidebar"
 
 msgid "Settings…"
 msgstr "Settings…"
@@ -14696,6 +14705,9 @@ msgstr "The {sourceName} plugin serves these skills from its cache — OpenKnowl
 
 msgid "The {trash} is unavailable. Nothing was deleted. Choose to keep the folder and try again."
 msgstr "The {trash} is unavailable. Nothing was deleted. Choose to keep the folder and try again."
+
+msgid "The / shortcut is off. Turn it on in Appearance and editing."
+msgstr "The / shortcut is off. Turn it on in Appearance and editing."
 
 msgid "The <0>{plan}</0> subscription of {workspace} ends today and won't renew. Any refund follows §7 of the <1>Self-Serve Terms</1>."
 msgstr "The <0>{plan}</0> subscription of {workspace} ends today and won't renew. Any refund follows §7 of the <1>Self-Serve Terms</1>."

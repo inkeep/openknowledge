@@ -25,6 +25,7 @@ import { Kbd } from '@/components/ui/kbd';
 import { ShellSidebarMenuButton, useShellSidebar } from '@/components/ui/shell-sidebar';
 import { isImeCompositionKey } from '@/lib/ime-composition';
 import { formatShortcut, matchesKeyboardShortcut } from '@/lib/keyboard-shortcuts';
+import { isOverlayLayerOpen } from '@/lib/overlay-layers';
 import { SettingsEmpty } from '@/settings/kit/settings-empty';
 import { SettingsSectionStack } from '@/settings/kit/settings-section-layout';
 import {
@@ -35,6 +36,7 @@ import {
   useSettingsSearchQuery,
   useSettingsSearchValue,
 } from '@/settings/search/settings-search';
+import { useSettingsSlashShortcut } from '@/settings/search/settings-slash-shortcut';
 import { ShellPage, ShellPageColumn } from './ShellPage';
 
 const NOTHING_LISTED: ReturnType<SettingsSearch['listed']> = [];
@@ -42,30 +44,29 @@ const NOTHING_LISTED: ReturnType<SettingsSearch['listed']> = [];
 const EDITABLE_TARGET =
   'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="combobox"]';
 
-function inSidebarOutsideText(target: EventTarget | null): boolean {
-  return (
-    target instanceof Element &&
-    target.closest('[data-slot="shell-sidebar"]') !== null &&
-    target.closest(EDITABLE_TARGET) === null
-  );
+function opensSearchFrom(target: EventTarget | null): boolean {
+  if (!(target instanceof Element) || target.closest(EDITABLE_TARGET) !== null) return false;
+  const inSidebar = target.closest('[data-slot="shell-sidebar"]') !== null;
+  return inSidebar || !isOverlayLayerOpen();
 }
 
 export function SettingsSearchShortcut() {
   const store = useSettingsSearch();
   const { open, setOpen } = useShellSidebar();
+  const slashOn = useSettingsSlashShortcut();
   useEffect(() => {
-    if (store === null) return;
+    if (store === null || !slashOn) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing) return;
       if (!matchesKeyboardShortcut(event, 'settings-search')) return;
-      if (!inSidebarOutsideText(event.target)) return;
+      if (!opensSearchFrom(event.target)) return;
       event.preventDefault();
       store.openField();
       if (!open) setOpen(true);
     };
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
-  }, [store, open, setOpen]);
+  }, [store, open, setOpen, slashOn]);
   return null;
 }
 
@@ -77,9 +78,13 @@ export function SettingsSidebarSearch({ back }: { readonly back: ReactNode }) {
   const field = useRef<HTMLInputElement>(null);
   const { state, open, setOpen } = useShellSidebar();
   const collapsed = state === 'collapsed';
+  const slashOn = useSettingsSlashShortcut();
   useEffect(() => {
-    if (collapsed) return;
-    if (focusRequests > 0 && store?.takeFocusRequest() === true) field.current?.focus();
+    if (collapsed || focusRequests === 0 || store?.takeFocusRequest() !== true) return;
+    const focusField = () => field.current?.focus();
+    focusField();
+    const drawerShown = requestAnimationFrame(focusField);
+    return () => cancelAnimationFrame(drawerShown);
   }, [focusRequests, store, collapsed]);
   if (store === null) return back;
   const label = t`Search settings`;
@@ -113,7 +118,7 @@ export function SettingsSidebarSearch({ back }: { readonly back: ReactNode }) {
         </InputGroupAddon>
         <InputGroupAddon align="inline-end">
           {query === '' || collapsed ? (
-            <Kbd aria-hidden="true">{formatShortcut('settings-search')}</Kbd>
+            slashOn && <Kbd aria-hidden="true">{formatShortcut('settings-search')}</Kbd>
           ) : (
             <InputGroupButton
               size="icon-xs"

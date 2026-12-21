@@ -5134,6 +5134,9 @@ msgstr "تعذّر حفظ مسودة محادثتك الجديدة. أضفها �
 msgid "Couldn't save the resolution for {path}."
 msgstr "تعذّر حفظ الحل لـ {path}."
 
+msgid "Couldn't save this change. It applies until you reload or close this window."
+msgstr "تعذر حفظ هذا التغيير. يظل ساريًا حتى تعيد تحميل هذه النافذة أو تغلقها."
+
 msgid "Couldn't save your edits"
 msgstr "تعذّر حفظ تعديلاتك"
 
@@ -8223,6 +8226,12 @@ msgstr "الانتقال إلى التبويب 1-8"
 
 msgid "Jump to the markdown source for the block at the cursor, centered and highlighted."
 msgstr "انتقل إلى مصدر Markdown للكتلة عند المؤشر، موسّطًا ومظللًا."
+
+msgid "Jump to the search field, in this browser only"
+msgstr "ينتقل إلى حقل البحث، في هذا المتصفح فقط"
+
+msgid "Jump to the search field, on this device"
+msgstr "ينتقل إلى حقل البحث، على هذا الجهاز"
 
 msgid "just now"
 msgstr "الآن"
@@ -12944,6 +12953,9 @@ msgstr "نتائج البحث"
 msgid "Search settings"
 msgstr "البحث في الإعدادات"
 
+msgid "Search settings with /"
+msgstr "البحث في الإعدادات باستخدام /"
+
 msgid "Search skills"
 msgstr "البحث في المهارات"
 
@@ -13225,9 +13237,6 @@ msgstr "إعدادات خاصة بهذا الكمبيوتر فقط"
 
 msgid "Settings in {fileName} changed outside OpenKnowledge and now apply. A copy of the change you were making was saved to {backupPath}."
 msgstr "تغيّرت الإعدادات في {fileName} خارج OpenKnowledge وأصبحت سارية الآن. حُفظت نسخة من التغيير الذي كنت تجريه في {backupPath}."
-
-msgid "Settings sidebar"
-msgstr "الشريط الجانبي للإعدادات"
 
 msgid "Settings…"
 msgstr "الإعدادات…"
@@ -14696,6 +14705,9 @@ msgstr "تقدم إضافة {sourceName} هذه المهارات من ذاكرت
 
 msgid "The {trash} is unavailable. Nothing was deleted. Choose to keep the folder and try again."
 msgstr "{trash} غير متاحة. لم يُحذف أي شيء. اختر الاحتفاظ بالمجلد ثم أعد المحاولة."
+
+msgid "The / shortcut is off. Turn it on in Appearance and editing."
+msgstr "الاختصار / متوقف. يمكنك تشغيله في «المظهر والتحرير»."
 
 msgid "The <0>{plan}</0> subscription of {workspace} ends today and won't renew. Any refund follows §7 of the <1>Self-Serve Terms</1>."
 msgstr "ينتهي اشتراك <0>{plan}</0> لمساحة {workspace} اليوم ولن يتجدد. يخضع أي استرداد للبند 7 من <1>Self-Serve Terms</1>."

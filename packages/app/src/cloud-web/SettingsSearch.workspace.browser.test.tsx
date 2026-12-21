@@ -196,17 +196,100 @@ test('a collapsed sidebar keeps the search field as an icon box inside the rail,
   await waitFor(() => expect(heading.getBoundingClientRect().left).toBe(docked));
 });
 
-test('/ moves the focus to the search field while focus is in the Settings sidebar, and does nothing on the page', async () => {
-  await openWorkspaceSettings();
+test('/ moves the focus to the search field right after Settings opens', async () => {
+  const shell = renderCloudWebAt('/acme', { workspaces: [ACME], brains: [handbook('owner')] });
+  await shell.shownAt('/acme');
+  await userEvent.click(
+    await screen.findByRole('button', { name: 'Workspace: Acme. Switch workspace' }),
+  );
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Workspace settings' }));
+  await screen.findByRole('heading', { level: 1, name: 'General' });
   const field = await searchField();
-  screen.getByRole('heading', { level: 1, name: 'General' }).focus();
-  await userEvent.keyboard('/');
   expect(field).not.toHaveFocus();
 
-  sidebarLink('Members').focus();
   await userEvent.keyboard('/');
 
   await waitFor(() => expect(field).toHaveFocus());
+  expect(field).toHaveValue('');
+});
+
+test.each([
+  { place: 'a link in the sidebar', target: () => sidebarLink('Members') },
+  {
+    place: 'a button on the page',
+    target: () => screen.getByRole('button', { name: 'Edit name' }),
+  },
+])('/ moves the focus from $place to the search field', async ({ target }) => {
+  await openWorkspaceSettings();
+  const field = await searchField();
+  await screen.findByRole('button', { name: 'Edit name' });
+  target().focus();
+  expect(target()).toHaveFocus();
+
+  await userEvent.keyboard('/');
+
+  await waitFor(() => expect(field).toHaveFocus());
+  expect(field).toHaveValue('');
+});
+
+test('/ from the page unfolds a collapsed sidebar and moves the focus to the search field', async () => {
+  await openWorkspaceSettings();
+  const field = await searchField();
+  const heading = screen.getByRole('heading', { level: 1, name: 'General' });
+  const docked = heading.getBoundingClientRect().left;
+  await userEvent.click(screen.getByRole('button', { name: 'Workspace sidebar' }));
+  await waitFor(() => expect(sidebar()).toHaveAttribute('data-state', 'collapsed'));
+  await waitFor(() => expect(heading.getBoundingClientRect().left).toBeLessThan(docked));
+  heading.focus();
+
+  await userEvent.keyboard('/');
+
+  await waitFor(() => expect(heading.getBoundingClientRect().left).toBe(docked));
+  expect(sidebar()).toHaveAttribute('data-state', 'expanded');
+  expect(field).toHaveFocus();
+  expect(field).toHaveValue('');
+});
+
+test('turning off Search settings with / removes the hint and leaves the focus where it was, and turning it on brings both back', async () => {
+  onTestFinished(() => localStorage.removeItem('ok-settings-slash-shortcut-v1'));
+  await openWorkspaceSettings();
+  await searchField();
+  const hint = () => within(sidebar()).queryByText('/');
+  expect(hint()).toBeVisible();
+  await userEvent.click(sidebarLink('Appearance and editing'));
+  const toggle = await screen.findByRole('switch', { name: 'Search settings with /' });
+  expect(toggle).toBeChecked();
+
+  await userEvent.click(toggle);
+  await waitFor(() => expect(hint()).toBeNull());
+  expect(toggle).not.toBeChecked();
+  toggle.focus();
+  await userEvent.keyboard('/');
+  expect(toggle).toHaveFocus();
+
+  await userEvent.click(toggle);
+  await waitFor(() => expect(hint()).toBeVisible());
+  await userEvent.keyboard('/');
+  await waitFor(async () => expect(await searchField()).toHaveFocus());
+});
+
+test('/ in an open dialog stays in the dialog: a text field gets the character and a button keeps the focus', async () => {
+  await openWorkspaceSettings();
+  const field = await searchField();
+  await userEvent.click(await screen.findByRole('button', { name: 'Edit name' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Edit name' });
+  const name = within(dialog).getByRole('textbox');
+  await waitFor(() => expect(name).toHaveFocus());
+  await userEvent.clear(name);
+
+  await userEvent.keyboard('a/b');
+  expect(name).toHaveValue('a/b');
+  expect(name).toHaveFocus();
+
+  const cancel = within(dialog).getByRole('button', { name: 'Cancel' });
+  cancel.focus();
+  await userEvent.keyboard('/');
+  expect(cancel).toHaveFocus();
   expect(field).toHaveValue('');
 });
 

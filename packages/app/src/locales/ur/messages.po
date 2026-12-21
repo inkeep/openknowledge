@@ -5134,6 +5134,9 @@ msgstr "آپ کی نئی چیٹ کا مسودہ محفوظ نہیں ہو سکا�
 msgid "Couldn't save the resolution for {path}."
 msgstr "{path} کا حل محفوظ نہیں ہو سکا۔"
 
+msgid "Couldn't save this change. It applies until you reload or close this window."
+msgstr "یہ تبدیلی محفوظ نہیں ہو سکی۔ یہ اس ونڈو کو دوبارہ لوڈ یا بند کرنے تک لاگو رہے گی۔"
+
 msgid "Couldn't save your edits"
 msgstr "آپ کی ترامیم محفوظ نہیں ہو سکیں"
 
@@ -8223,6 +8226,12 @@ msgstr "ٹیب 1-8 پر جائیں"
 
 msgid "Jump to the markdown source for the block at the cursor, centered and highlighted."
 msgstr "کرسر والے بلاک کے Markdown سورس پر جائیں، بیچ میں اور نمایاں۔"
+
+msgid "Jump to the search field, in this browser only"
+msgstr "تلاش کے خانے پر لے جاتا ہے، صرف اس براؤزر میں"
+
+msgid "Jump to the search field, on this device"
+msgstr "تلاش کے خانے پر لے جاتا ہے، اس ڈیوائس پر"
 
 msgid "just now"
 msgstr "ابھی ابھی"
@@ -12944,6 +12953,9 @@ msgstr "تلاش کے نتائج"
 msgid "Search settings"
 msgstr "ترتیبات تلاش کریں"
 
+msgid "Search settings with /"
+msgstr "/ سے ترتیبات تلاش کریں"
+
 msgid "Search skills"
 msgstr "مہارتیں تلاش کریں"
 
@@ -13225,9 +13237,6 @@ msgstr "صرف اس کمپیوٹر کی ترتیبات"
 
 msgid "Settings in {fileName} changed outside OpenKnowledge and now apply. A copy of the change you were making was saved to {backupPath}."
 msgstr "{fileName} کی ترتیبات OpenKnowledge کے باہر بدلی گئیں اور اب لاگو ہیں۔ آپ جو تبدیلی کر رہے تھے اس کی ایک نقل {backupPath} میں محفوظ کی گئی ہے۔"
-
-msgid "Settings sidebar"
-msgstr "ترتیبات کا سائیڈ بار"
 
 msgid "Settings…"
 msgstr "ترتیبات…"
@@ -14696,6 +14705,9 @@ msgstr "{sourceName} پلگ اِن یہ مہارتیں اپنے کیش سے فر
 
 msgid "The {trash} is unavailable. Nothing was deleted. Choose to keep the folder and try again."
 msgstr "{trash} دستیاب نہیں ہے۔ کچھ بھی حذف نہیں ہوا۔ فولڈر رکھنے کا انتخاب کریں اور دوبارہ کوشش کریں۔"
+
+msgid "The / shortcut is off. Turn it on in Appearance and editing."
+msgstr "شارٹ کٹ / بند ہے۔ اسے «ظاہری شکل اور ترمیم» میں آن کریں۔"
 
 msgid "The <0>{plan}</0> subscription of {workspace} ends today and won't renew. Any refund follows §7 of the <1>Self-Serve Terms</1>."
 msgstr "{workspace} کی <0>{plan}</0> سبسکرپشن آج ختم ہو جائے گی اور تجدید نہیں ہوگی۔ رقم کی کوئی بھی واپسی <1>Self-Serve Terms</1> کی §7 کے مطابق ہوگی۔"
