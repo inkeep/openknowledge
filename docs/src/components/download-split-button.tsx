@@ -88,13 +88,9 @@ export function DownloadSplitButton({
       </a>
 
       {variant === 'compact' && !detected && (
-        <span
-          aria-hidden="true"
-          className={cn(
-            COMPACT.base,
-            'pointer-events-none w-(--caret-width) shrink-0 rounded-r-lg',
-          )}
-        />
+        <span aria-hidden="true" className={cn(COMPACT.base, COMPACT.caret, 'pointer-events-none')}>
+          <ChevronDown className="size-4 shrink-0" aria-hidden="true" />
+        </span>
       )}
       {detected && (
         <DropdownMenu>
