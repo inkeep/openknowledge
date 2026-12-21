@@ -11,14 +11,16 @@ function isShown(layer: Element): boolean {
   return typeof layer.checkVisibility !== 'function' || layer.checkVisibility();
 }
 
-function ownsKeyboard(layer: Element): boolean {
-  return layer.closest('[data-ok-declines-keyboard]') === null && isShown(layer);
+function ownsKeyboard(layer: Element, key?: 'Escape'): boolean {
+  const passive = layer.closest('[data-ok-declines-keyboard]');
+  if (passive === null) return isShown(layer);
+  return key === 'Escape' && passive.hasAttribute('data-ok-owns-escape') && isShown(layer);
 }
 
-export function isOverlayLayerOpen(): boolean {
+export function isOverlayLayerOpen(key?: 'Escape'): boolean {
   if (typeof document === 'undefined') return false;
   for (const layer of document.querySelectorAll(OPEN_OVERLAY_LAYER_SELECTOR)) {
-    if (ownsKeyboard(layer)) return true;
+    if (ownsKeyboard(layer, key)) return true;
   }
   return false;
 }

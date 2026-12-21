@@ -309,6 +309,7 @@ import { type ImagePreview, ImagePreviewContext, PendingImageStrip } from './Pen
 import { PlanChecklist } from './PlanChecklist';
 import { appendPresenceWrite, latestThreadWrite, type PresenceWrite } from './presence-follow';
 import { RegisteredAgentIcon } from './RegisteredAgentIcon';
+import { ReplySelectionAction } from './ReplySelectionAction';
 import { useSteerCopy } from './steer-copy';
 import { ThreadSavedLogNotice } from './ThreadSavedLogNotice';
 import { TurnElapsed } from './TurnElapsed';
@@ -1710,6 +1711,11 @@ export function ThreadView({
 
   const runningAuthAction = runningRecoveryAction(recovery);
   const composerDisabled = archived ? runningAuthAction !== null : status === 'exited';
+  const canQuoteReply =
+    active &&
+    !composerDisabled &&
+    !heldUntilReady &&
+    !stagedSends.some((send) => send.kind === 'draft');
   const answerPlan = (answer: PlanAnswer, text: string): void => {
     if (sendTurnRequest({ kind: 'plan-answered', answer, turn: currentTurn }) === null) return;
     void sendText(text).then((accepted) => {
@@ -2197,6 +2203,13 @@ export function ThreadView({
                   </MessageScrollerViewport>
                   <MessageScrollerButton direction="end" />
                 </MessageScroller>
+                {canQuoteReply ? (
+                  <ReplySelectionAction
+                    key={info.threadId}
+                    rootRef={rootRef}
+                    composerRef={composerRef}
+                  />
+                ) : null}
               </MessageScrollerProvider>
             )}
             <div className={cn(CHAT_COLUMN_CLASS, 'flex min-h-0 flex-col')}>
@@ -3608,11 +3621,14 @@ function MessageBubble({
         className="group/agent-reply w-full wrap-break-word text-sm text-foreground"
         data-testid="agent-thread-agent-message"
       >
-        <AgentMarkdown
-          text={item.text}
-          cloudPageFilenames={cloudPageFilenames}
-          streaming={streaming === true}
-        />
+        <div data-agent-reply-body="">
+          <AgentMarkdown
+            className="[&_[data-streamdown=code-block-header]]:select-none [&_[data-streamdown=code-block-actions]]:select-none"
+            text={item.text}
+            cloudPageFilenames={cloudPageFilenames}
+            streaming={streaming === true}
+          />
+        </div>
         {turnCopy === undefined ? null : <AgentReplyActions {...turnCopy} />}
       </div>
     );

@@ -114,6 +114,32 @@ test("a chat's own page changes keep the follow that its message started", async
   expect(isFollowingAgent(agent)).toBe(true);
 });
 
+test.each(['mouse', 'keyboard'])(
+  'quoting a reply by %s keeps following the agent',
+  async (input) => {
+    const info = echoThread({ lastSeq: 0 });
+    mountThread(info, [
+      {
+        kind: 'session_update',
+        update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Ready' } },
+        ts: 1,
+      },
+    ]);
+    renderWithI18n(<AgentFollowHost />);
+    const agent = threadAgentSessionId(info.threadId);
+    act(() => requestAgentFollow({ agentId: agent, name: 'Echo' }));
+    expect(isFollowingAgent(agent)).toBe(true);
+    window.getSelection()?.selectAllChildren(await screen.findByText('Ready'));
+    const add = await screen.findByRole('button', { name: 'Add to chat' });
+    if (input === 'mouse') await userEvent.click(add);
+    else await userEvent.keyboard('{Tab}{Enter}');
+    await vi.waitFor(() =>
+      expect(screen.getByRole('textbox', { name: 'Message Echo' })).toHaveTextContent('> Ready'),
+    );
+    expect(isFollowingAgent(agent)).toBe(true);
+  },
+);
+
 test('a message sent to an archived chat follows its agent once the chat resumes', async () => {
   const requests: AgentFollowRequest[] = [];
   onTestFinished(subscribeToAgentFollowRequests((request) => requests.push(request)));

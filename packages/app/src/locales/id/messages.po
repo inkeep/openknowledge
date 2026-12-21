@@ -2374,6 +2374,9 @@ msgstr "Tambahkan ke otak"
 msgid "Add to brains"
 msgstr "Tambahkan ke otak"
 
+msgid "Add to chat"
+msgstr "Tambahkan ke obrolan"
+
 msgid "Add to Claude"
 msgstr "Tambahkan ke Claude"
 

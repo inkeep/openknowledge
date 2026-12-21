@@ -192,8 +192,8 @@ export function FileSidebarProvider({
   }, [expanded]);
 
   const collapseOnEscape = React.useEffectEvent((event: KeyboardEvent) => {
-    if (event.key !== 'Escape') return;
-    if (isOverlayLayerOpen()) return;
+    if (event.key !== 'Escape' || event.defaultPrevented) return;
+    if (isOverlayLayerOpen(event.key)) return;
     const target = event.composedPath()[0];
     if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) return;
     setOpen(false);

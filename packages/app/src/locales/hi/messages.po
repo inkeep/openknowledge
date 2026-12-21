@@ -2374,6 +2374,9 @@ msgstr "ब्रेन में जोड़ें"
 msgid "Add to brains"
 msgstr "ब्रेन में जोड़ें"
 
+msgid "Add to chat"
+msgstr "चैट में जोड़ें"
+
 msgid "Add to Claude"
 msgstr "Claude में जोड़ें"
 

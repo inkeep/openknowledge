@@ -2374,6 +2374,9 @@ msgstr "브레인에 추가"
 msgid "Add to brains"
 msgstr "브레인에 추가"
 
+msgid "Add to chat"
+msgstr "채팅에 추가"
+
 msgid "Add to Claude"
 msgstr "Claude에 추가"
 

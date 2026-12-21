@@ -2374,6 +2374,9 @@ msgstr "新增到大腦"
 msgid "Add to brains"
 msgstr "新增到大腦"
 
+msgid "Add to chat"
+msgstr "新增至對話"
+
 msgid "Add to Claude"
 msgstr "新增到 Claude"
 

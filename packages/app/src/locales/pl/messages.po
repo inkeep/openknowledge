@@ -2374,6 +2374,9 @@ msgstr "Dodaj do mózgu"
 msgid "Add to brains"
 msgstr "Dodaj do mózgów"
 
+msgid "Add to chat"
+msgstr "Dodaj do czatu"
+
 msgid "Add to Claude"
 msgstr "Dodaj do Claude"
 

@@ -254,9 +254,9 @@ export function TimelineDiffPane({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
-      if (e.key !== 'Escape') return;
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
       if (dialogOpen) return;
-      if (isOverlayLayerOpen()) return;
+      if (isOverlayLayerOpen(e.key)) return;
       closeTimelineDiff();
     };
     window.addEventListener('keydown', onKey, true);
