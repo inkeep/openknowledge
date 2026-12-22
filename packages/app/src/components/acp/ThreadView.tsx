@@ -307,8 +307,12 @@ import {
   isShowableConfigOption,
   selectOptionHeaderText,
 } from './config-menu-items';
-import { type BuildDocPathResolverInput, buildDocPathResolver } from './doc-path-links';
-import { DocPathResolverContext } from './doc-path-links-context';
+import { buildDocPathResolver } from './doc-path-links';
+import {
+  DocPathResolverContext,
+  HeldPlacePagesContext,
+  type PlacePages,
+} from './doc-path-links-context';
 import { ElicitationPrompt } from './ElicitationPrompt';
 import {
   decideFollowNavigation,
@@ -1213,29 +1217,23 @@ export function ThreadView({
   const placeIsLive = usePlaceIsLive();
   const shownBrain = useShownBrain();
   const listedPageFilenames = use(ListedPageFilenamesContext);
-  const cloudPageFilenames =
-    workspace === null &&
-    shownBrain?.kind === 'cloud' &&
-    pageList &&
-    isAuthoritativeListing(pageList)
-      ? listedPageFilenames
-      : undefined;
-  const [ownPages, setOwnPages] = useState<BuildDocPathResolverInput | null>(null);
-  if (
-    placeIsLive &&
-    pageList !== null &&
-    !pageList.loading &&
-    (ownPages?.documentIndex !== pageList.documentIndex ||
-      ownPages.workspace?.contentDir !== workspace?.contentDir ||
-      ownPages.workspace?.pathSeparator !== workspace?.pathSeparator)
-  )
-    setOwnPages({ workspace, documentIndex: pageList.documentIndex });
-  const pagesInUse = !placeIsLive
-    ? ownPages
-    : pageList === null || pageList.loading
+  const heldPlacePages = use(HeldPlacePagesContext);
+  const livePages: PlacePages | null =
+    pageList === null || pageList.loading
       ? null
-      : { workspace, documentIndex: pageList.documentIndex };
-  const docPathResolver = pagesInUse === null ? null : buildDocPathResolver(pagesInUse);
+      : {
+          documentIndex: pageList.documentIndex,
+          listedPageFilenames: isAuthoritativeListing(pageList) ? listedPageFilenames : undefined,
+        };
+  const pagesInUse = placeIsLive ? livePages : heldPlacePages;
+  const cloudPageFilenames =
+    workspace === null && shownBrain?.kind === 'cloud'
+      ? pagesInUse?.listedPageFilenames
+      : undefined;
+  const docPathResolver =
+    pagesInUse === null
+      ? null
+      : buildDocPathResolver({ workspace, documentIndex: pagesInUse.documentIndex });
   if (placeIsLive) {
     setChatFileLinkScope({
       workspace,
@@ -4197,7 +4195,10 @@ function UserMessageAttachments({
 }): ReactNode {
   const { t } = useLingui();
   const openPreview = use(ImagePreviewContext);
-  const documentIndex = useOptionalPageList()?.documentIndex ?? null;
+  const placeIsLive = usePlaceIsLive();
+  const livePages = useOptionalPageList();
+  const heldPages = use(HeldPlacePagesContext);
+  const documentIndex = (placeIsLive ? livePages : heldPages)?.documentIndex ?? null;
   return (
     <div
       className="mt-1.5 flex flex-wrap justify-end gap-1.5"
@@ -4264,7 +4265,7 @@ function UserMessageAttachments({
           return (
             <a
               key={key}
-              href={routeHref(hashFromDocPath(path))}
+              href={placeIsLive ? routeHref(hashFromDocPath(path)) : hashFromDocPath(path)}
               className="composer-mention-chip text-primary! underline decoration-primary/40 underline-offset-2 hover:decoration-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               title={t`Open ${documentPath}`}
               data-attachment-kind={attachment.kind}

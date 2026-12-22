@@ -24,7 +24,7 @@ export interface BrainReadScope {
 
 const NO_BRAIN_ROOT: BrainReadRoot = [DEVICE_ROOT, 'no-brain'];
 
-function readRootOf(brain: PageBrain | undefined): BrainReadRoot {
+export function readRootOf(brain: PageBrain | undefined): BrainReadRoot {
   switch (brain?.kind) {
     case undefined:
       return NO_BRAIN_ROOT;

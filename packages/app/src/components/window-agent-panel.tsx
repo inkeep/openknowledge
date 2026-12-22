@@ -17,6 +17,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { goToBrain } from '@/cloud-web/desktop-window/go-to-brain';
+import { useHeldPlacePages } from '@/cloud-web/desktop-window/held-place-pages';
 import { goToWindowTarget } from '@/cloud-web/desktop-window/window-targets';
 import { useShellLocation } from '@/cloud-web/use-shell-location';
 import type { AgentChatHost } from '@/comments/open-agent-chat';
@@ -59,6 +60,7 @@ import { useBrain } from '@/lib/use-brain';
 import { cn } from '@/lib/utils';
 import { LazySessionsHost } from './AgentsPanel';
 import { openChatFileLink } from './acp/chat-file-links';
+import { HeldPlacePagesContext } from './acp/doc-path-links-context';
 import { ThreadTabIcon, ThreadTabPeek, ThreadTabScreenReaderStatus } from './acp/ThreadTabStatus';
 import { brainIdentityOf, chatTargetOf, heldChatLinkOf } from './held-chat-links';
 import type { SessionsHost } from './SessionsHost';
@@ -1274,6 +1276,13 @@ function PanelGroupHost({
     if (shownAgain) setReturning(false);
   }, [shownAgain]);
   const presented = displayed || overlay !== null;
+  const heldPages = useHeldPlacePages({
+    shown: group.pin.shown,
+    live,
+    presented: presented && liveSessions?.visible === true,
+    pageList: group.bridged.pageList,
+    listedPageFilenames: group.bridged.listedPageFilenames,
+  });
   const routed =
     live || liveSessions === null
       ? {}
@@ -1315,18 +1324,20 @@ function PanelGroupHost({
               value={bridged.pageList}
               listedFilenames={bridged.listedPageFilenames}
             >
-              <Suspense fallback={null}>
-                <LazySessionsHost
-                  surface="agents-panel"
-                  {...group.sessions}
-                  {...routed}
-                  {...(held ? { chatLaunches: null, selectedShortcut: undefined } : {})}
-                  container={container}
-                  revealFocusHold={group.sessions.revealFocusHold === true || returning}
-                  held={held}
-                  windowTabs={windowTabs}
-                />
-              </Suspense>
+              <HeldPlacePagesContext value={heldPages}>
+                <Suspense fallback={null}>
+                  <LazySessionsHost
+                    surface="agents-panel"
+                    {...group.sessions}
+                    {...routed}
+                    {...(held ? { chatLaunches: null, selectedShortcut: undefined } : {})}
+                    container={container}
+                    revealFocusHold={group.sessions.revealFocusHold === true || returning}
+                    held={held}
+                    windowTabs={windowTabs}
+                  />
+                </Suspense>
+              </HeldPlacePagesContext>
             </PageListContextBridge>
           </DocumentContextBridge>
         </PinnedPlaceContext>

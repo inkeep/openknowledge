@@ -94,7 +94,7 @@ export const ListedEntriesContext = createContext<readonly DocumentListEntry[] |
 );
 export const ListedPageFilenamesContext = createContext<ListedPageFilenames | undefined>(undefined);
 
-function indexPageFilenames(
+export function indexPageFilenames(
   entries: readonly DocumentListEntry[],
   revision: number,
   previous: ListedPageFilenames | undefined,

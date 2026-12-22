@@ -27,6 +27,7 @@ import { remarkUntrustedContent } from '@/lib/acp/remark-untrusted-content';
 import { routeHref } from '@/lib/app-route';
 import { useShownBrain } from '@/lib/brain-scope';
 import { assetPathFromHash, docPathFromHash } from '@/lib/doc-hash';
+import { usePlaceIsLive } from '@/lib/pinned-place';
 import { cn } from '@/lib/utils';
 import { localFilePathOfHref, openChatFileLink } from './chat-file-links';
 import {
@@ -115,6 +116,7 @@ const REPLY_REHYPE_PLUGINS = [
 function AgentAnchor(props: { href?: string; children?: ReactNode }): ReactNode {
   const { t } = useLingui();
   const shownBrain = useShownBrain();
+  const placeIsLive = usePlaceIsLive();
   const pageList = useOptionalPageList();
   const resolverReady = use(DocPathResolverContext) !== null;
   const cloudPageFilenames = use(ReplyPageFilenamesContext);
@@ -123,7 +125,7 @@ function AgentAnchor(props: { href?: string; children?: ReactNode }): ReactNode 
     const documentPath = docPathFromHash(href) ?? assetPathFromHash(href) ?? href;
     return (
       <a
-        href={routeHref(href)}
+        href={placeIsLive ? routeHref(href) : href}
         data-testid="agent-thread-doc-link"
         title={t`Open ${documentPath}`}
         className="text-primary underline underline-offset-2 decoration-primary/40 hover:decoration-primary"

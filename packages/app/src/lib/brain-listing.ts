@@ -8,7 +8,12 @@ import {
 } from '@inkeep/openknowledge-core/public-api';
 import type { DocumentListEntry, FileEntry } from '@inkeep/openknowledge-core/schemas/api';
 import type { BrainRequestScope } from '@/lib/public-api-client';
-import { BrainApiUnavailableError, callBrainApi, connectBrainApi } from './brain-api-support';
+import {
+  type BrainApiConnection,
+  BrainApiUnavailableError,
+  callBrainApi,
+  connectBrainApi,
+} from './brain-api-support';
 import { brainDirectoryScope } from './brain-directory-scope';
 import { ResourceError } from './data/resource-error';
 import { listedEntriesOf } from './listed-entry';
@@ -85,21 +90,40 @@ function listingScope(scope: BrainRequestScope | undefined) {
   return [brainDirectoryScope(), brain?.kind === 'lone-file' ? brain.path : brain?.brain.brainId];
 }
 
-export async function listBrainEntries(
+export interface BrainListingSource {
+  readonly identity: readonly (string | null | undefined)[];
+  readonly connect: () => Promise<BrainApiConnection>;
+}
+
+export function listBrainEntries(
   query: BrainListingQuery,
   signal?: AbortSignal,
   scope?: BrainRequestScope,
   readSaved?: () => Promise<BrainListing | null>,
 ): Promise<BrainListing> {
+  return listEntriesFrom(
+    {
+      identity: listingScope(scope),
+      connect: () => connectBrainApi('except-outputs', scope === undefined ? {} : { scope }),
+    },
+    query,
+    signal,
+    readSaved,
+  );
+}
+
+export async function listEntriesFrom(
+  source: BrainListingSource,
+  query: BrainListingQuery,
+  signal?: AbortSignal,
+  readSaved?: () => Promise<BrainListing | null>,
+): Promise<BrainListing> {
   const path = query.path ?? '';
   const recursive = query.recursive ?? true;
-  const key = JSON.stringify([listingScope(scope), path, recursive]);
+  const key = JSON.stringify([source.identity, path, recursive]);
   const known = remembered.get(key) ?? (await savedListing(readSaved));
   try {
-    const connection = await connectBrainApi(
-      'except-outputs',
-      scope === undefined ? {} : { scope },
-    );
+    const connection = await source.connect();
     return await callBrainApi(listFiles, connection, async (list, brainId) => {
       for (let attempt = 1; attempt <= DRIFT_ATTEMPTS; attempt += 1) {
         const items: FileEntry[] = [];

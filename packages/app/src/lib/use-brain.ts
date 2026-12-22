@@ -12,7 +12,8 @@ function currentWindow(): Window | undefined {
 
 export function useBrain(): Brain | null {
   const pinned = usePinnedPlace();
-  const listed = syncBrain(currentWindow(), useShownLocalBrainFolder());
+  const listedFolder = useShownLocalBrainFolder();
+  const listed = syncBrain(currentWindow(), listedFolder);
   const listedKnown = listed !== null;
   const localFiles = useLocalFilesConfirmed();
   const [fetched, setFetched] = useState<Brain | null>(null);
@@ -34,7 +35,8 @@ export function useBrain(): Brain | null {
     };
   }, [listedKnown, localFiles]);
 
-  return pinned === null ? (listed ?? fetched) : pinned.brain;
+  if (pinned !== null) return pinned.brain ?? brainAt(currentWindow(), listedFolder);
+  return listed ?? fetched;
 }
 
 export function resolveSyncBrain(windowLike: Window | undefined = currentWindow()): Brain | null {
@@ -48,7 +50,13 @@ function syncBrain(windowLike: Window | undefined, folder: string | null): Brain
   const shown = getShownBrain();
   if (shown?.kind === 'lone-file')
     return { contentDir: folderHolding(shown.path, pathSeparator), pathSeparator };
-  return folder === null ? null : { contentDir: folder, pathSeparator };
+  return brainAt(windowLike, folder);
+}
+
+function brainAt(windowLike: Window | undefined, folder: string | null): Brain | null {
+  const okDesktop = windowLike?.okDesktop;
+  if (!okDesktop || folder === null) return null;
+  return { contentDir: folder, pathSeparator: okDesktop.platform === 'win32' ? '\\' : '/' };
 }
 
 function folderHolding(path: string, separator: '/' | '\\'): string {

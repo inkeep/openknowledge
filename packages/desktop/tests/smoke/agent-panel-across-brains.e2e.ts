@@ -34,6 +34,7 @@ const P_FOLDER = 'panel-brain-p';
 const Q_FOLDER = 'panel-brain-q';
 const QUESTION = 'Remember this chat in P';
 const ANSWER = 'p-chat-answered';
+const ANSWER_PAGE = 'the start page';
 const UNSENT = 'an unsent reply to P';
 const Q_QUESTION = 'Start a chat in Q';
 const TAG = 'prd15522Tag';
@@ -51,7 +52,11 @@ function seed() {
   const agentDefinitionsDir = CLOUD_VARIANT_BUILD
     ? join(smokeUserHomeDir(home), 'agents')
     : join(root, 'agents');
-  seedAttachmentAgent(agentDefinitionsDir, join(root, 'outside'), ANSWER);
+  seedAttachmentAgent(
+    agentDefinitionsDir,
+    join(root, 'outside'),
+    `${ANSWER} [${ANSWER_PAGE}](start.md)`,
+  );
   seedMcpConsentComplete(home);
   return {
     root,
@@ -242,7 +247,7 @@ test.describe('The agent panel across brains and Home', () => {
     for (const seeded of seeds) rmSync(seeded.root, { recursive: true, force: true });
   });
 
-  test("the open agent panel keeps P's chat as a labelled tab through brain Q and Home, sends from it on Q into P's chat, keeps a side moved on P, and keeps both brains' tabs through a reload on Home", async ({
+  test("the open agent panel keeps P's chat as a labelled tab through brain Q and Home, sends from it on Q into P's chat, keeps a side moved on P, keeps both brains' tabs through a reload on Home, and opens a page P's restored chat links in P", async ({
     captureStderrFor,
   }) => {
     test.setTimeout(sumOfDeclaredBoundsMs(test.info()));
@@ -412,5 +417,17 @@ test.describe('The agent panel across brains and Home', () => {
       reloaded.sidebarWidth,
       "Home's sidebar keeps its width across a reload with the panel on the left",
     ).toBe(onHome.sidebarWidth);
+
+    await page.getByRole('tab', { name: new RegExp(`^${QUESTION}\\b`) }).click();
+    const pageLink = pChat.getByRole('link', { name: ANSWER_PAGE }).first();
+    await expect(
+      pageLink,
+      "P's restored chat links P's page before the reloaded window has shown P",
+    ).toBeVisible({ timeout: 30_000 });
+    await pageLink.click();
+    await expect
+      .poll(() => localBrainShownAt(page.url()), { timeout: 30_000 })
+      .toBe(brainP.brainId);
+    await expect.poll(() => new URL(page.url()).hash, { timeout: 30_000 }).toBe('#/start.md');
   });
 });

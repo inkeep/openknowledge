@@ -4,7 +4,14 @@ import type {
   ChatAttachmentResult,
   OkAgentsPlacement,
 } from '@inkeep/openknowledge-core/desktop-bridge';
-import { type DeviceBrainId, parseDeviceBrainId, placeKey } from '@inkeep/openknowledge-core/names';
+import {
+  brainKey,
+  type DeviceBrainId,
+  parseCloudBrainId,
+  parseDeviceBrainId,
+  placeKey,
+} from '@inkeep/openknowledge-core/names';
+import { brainCapabilities } from '@inkeep/openknowledge-core/public-api';
 import type { AcpCatalogSuccess } from '@inkeep/openknowledge-core/schemas/api';
 import { act } from '@testing-library/react';
 import { afterEach, onTestFinished } from 'vitest';
@@ -14,6 +21,7 @@ import { windowReportTaken } from '@/lib/acp/agent-host';
 import { type AgentThreadClient, getAgentThreadClient } from '@/lib/acp/thread-client';
 import { appliedWindowView, subscribeAppliedWindowView } from '@/lib/applied-window-report';
 import { getShownBrain, subscribeShownBrain } from '@/lib/brain-scope';
+import type { LocalEndpointStandIn } from '@/lib/data/clients/local-endpoint-stand-in.test-helper';
 import { queryClient } from '@/lib/data/query-client';
 import type {
   OkAgentPanelTabs,
@@ -22,7 +30,8 @@ import type {
   OkHeldChat,
   OkTerminalDockState,
 } from '@/lib/desktop-bridge-types';
-import { documentItem, filesListedAt } from '@/test-utils/file-items.test-helper';
+import { answerAsAnEmptyCloudBrain } from '@/lib/desktop-cloud-host.test-helper';
+import { documentItem, filesAnswer, filesListedAt } from '@/test-utils/file-items.test-helper';
 import { localBrainHref } from '../this-computer-paths';
 import { brainDocumentSocket } from './brain-document-socket.test-helper';
 import {
@@ -31,7 +40,12 @@ import {
   signedOutThisComputer,
 } from './brain-server-stand-in.test-helper';
 import { type BrainThreadServer, brainThreadServer } from './brain-thread-server.test-helper';
-import { type OpenedDesktopWindow, openDesktopWindow } from './desktop-window.test-helper';
+import {
+  answerDesktopAccount,
+  DESKTOP_CLOUD_SERVER,
+  type OpenedDesktopWindow,
+  openDesktopWindow,
+} from './desktop-window.test-helper';
 
 export type ChatPlace = 'p' | 'q' | 'home';
 
@@ -67,6 +81,7 @@ export interface TwoBrainsAndHome {
   readonly answerHeldChatAddress: () => void;
   readonly holdHomeReport: () => () => void;
   readonly revealedFiles: () => readonly string[];
+  readonly openedBrains: () => readonly ('p' | 'q')[];
   readonly reportedTabs: () => readonly OkAgentPanelTabs[];
   readonly chatAddressRequests: () => readonly string[];
   readonly bannersShown: () => readonly OkDesktopNotificationShowRequest[];
@@ -87,6 +102,8 @@ export interface TwoBrainsAndHomeOptions {
   readonly agentsPlacement?: OkAgentsPlacement;
   readonly holdChatAddress?: ChatPlace;
   readonly refuseHeldChatAddress?: ChatPlace;
+  readonly pInCloud?: boolean;
+  readonly refusePListingOnce?: boolean;
 }
 
 const closeWindows = new Set<() => Promise<void>>();
@@ -96,13 +113,98 @@ afterEach(async () => {
   await Promise.allSettled(Array.from(closeWindows, (close) => close()));
 });
 
-const P = parseDeviceBrainId('3f2504e0-4f89-41d3-9a0c-0305e82c3301');
+export const P_ID = '3f2504e0-4f89-41d3-9a0c-0305e82c3301';
+export const CLOUD_P_ID = '0195ca00-0000-7000-8000-000000000001';
+const P = parseDeviceBrainId(P_ID);
 const Q = parseDeviceBrainId('9b2e1c44-7d3a-4f0e-8a51-2c6d0f9e1b77');
+
+const CLOUD_P = parseCloudBrainId(CLOUD_P_ID);
+const CLOUD_P_PATH = '/acme/p/';
 
 const P_DOCUMENTS = ['P doc.md'];
 
-export const P_HOST = 'local/3f2504e0-4f89-41d3-9a0c-0305e82c3301';
+function listedPDocuments() {
+  return P_DOCUMENTS.map((path) =>
+    documentItem(path, {
+      title: path.slice(0, -'.md'.length),
+      size: 1,
+      updatedAt: '2026-11-01T00:00:00.000Z',
+    }),
+  );
+}
+
+export const P_HOST = `local/${P_ID}`;
 export const Q_HOST = 'local/9b2e1c44-7d3a-4f0e-8a51-2c6d0f9e1b77';
+
+function cloudPHost(): string {
+  if (CLOUD_P === undefined) throw new Error('The fixture Cloud brain id is invalid');
+  return brainKey({ host: 'cloud', server: DESKTOP_CLOUD_SERVER, brainId: CLOUD_P });
+}
+
+function answerForCloudP(endpoint: LocalEndpointStandIn): void {
+  answerDesktopAccount(endpoint, () => true);
+  answerAsAnEmptyCloudBrain(endpoint);
+  const record = {
+    kind: 'cloud' as const,
+    id: CLOUD_P as string,
+    workspaceId: 'wsp_acme',
+    name: 'P',
+    alias: 'p',
+    description: '',
+    audience: 'team' as const,
+    status: 'ready' as const,
+    origin: null,
+    url: `${DESKTOP_CLOUD_SERVER}${CLOUD_P_PATH}`,
+    collabUrl: null,
+    createdAt: '2026-09-01T09:00:00.000Z',
+    updatedAt: '2026-10-02T10:30:00.000Z',
+    ...brainCapabilities({
+      kind: 'role',
+      standing: 'member',
+      role: 'editor',
+      workspaceReadOnly: false,
+    }),
+    lastOpenedAt: null,
+    owners: [],
+  };
+  endpoint.answerCloud('brains.get', () => record);
+  endpoint.answerCloud('workspaces.brains.get', () => record);
+  endpoint.answerCloud('brains.files.list', filesAnswer(listedPDocuments()));
+  for (const operation of [
+    'workspaces.get',
+    'brains.site.pages.list',
+    'brains.documents.lookup',
+    'brains.members.list',
+  ] as const)
+    endpoint.answerCloud(operation, () => endpoint.stateAnswer('cloud_unreachable'));
+  endpoint.answerCloud('me.brains.markOpened', () => ({
+    brainId: CLOUD_P as string,
+    lastOpenedAt: '2026-11-17T12:00:00Z',
+  }));
+  endpoint.answerCloud('brains.list', () => ({ items: [], nextCursor: null }));
+  endpoint.answerCloud('brains.server.get', () => ({
+    serverInstanceId: 'cloud-p',
+    runtimeVersion: '0.0.0-unknown',
+    protocolVersion: 1,
+    serves: {
+      history: false,
+      comments: false,
+      search: false,
+      uploads: false,
+      trash: false,
+      deleteUndo: false,
+      linkGraph: false,
+      agentThreads: false,
+      skillMoves: false,
+    },
+    uploadLimits: null,
+    trashRetentionDays: null,
+    collaborationKeepAlive: null,
+    editorOpenByteLimit: null,
+  }));
+  endpoint.answerLocal('cloudRelease.get', () => ({ kind: 'current' }));
+  endpoint.answerRelay((relay) => relay.join());
+}
 
 export const CHAT_AGENT = { source: 'registry', id: 'claude-acp', name: 'Claude Agent' } as const;
 
@@ -137,6 +239,7 @@ function shownPlace(): ChatPlace | null {
     if (shown.brain.brainId === P) return 'p';
     if (shown.brain.brainId === Q) return 'q';
   }
+  if (shown?.kind === 'cloud' && shown.brain.brainId === CLOUD_P) return 'p';
   if (shown === null && appliedWindowView()?.kind === 'home') return 'home';
   return null;
 }
@@ -193,11 +296,14 @@ export async function openTwoBrainsAndHome(
   options: TwoBrainsAndHomeOptions = {},
 ): Promise<TwoBrainsAndHome> {
   const start: ChatPlace = options.start === 'doorway' ? 'home' : (options.start ?? 'p');
-  if (P === undefined || Q === undefined) throw new Error('The fixture brain ids are invalid');
+  if (P === undefined || Q === undefined || CLOUD_P === undefined)
+    throw new Error('The fixture brain ids are invalid');
   const { innerWidth, innerHeight } = window;
   onTestFinished(() => page.viewport(innerWidth, innerHeight));
   await page.viewport(1600, 900);
   let created = 0;
+  let pListingRefusals = options.refusePListingOnce ? 1 : 0;
+  const openedBrains: ('p' | 'q')[] = [];
   const serverFor = (place: ChatPlace) =>
     brainThreadServer({
       threads: chats[place].threads,
@@ -246,20 +352,15 @@ export async function openTwoBrainsAndHome(
         });
       if (url.pathname.endsWith('/skills'))
         return Response.json({ items: [], nextCursor: null, etag: null, hostAliases: {} });
+      if (url.pathname === `/v1/brains/${P}/files` && pListingRefusals > 0) {
+        pListingRefusals -= 1;
+        return new Response('busy', { status: 503 });
+      }
+      if (url.pathname === `/v1/brains/${Q}/files`)
+        return Response.json(filesListedAt([documentItem('Q roadmap.md')], url));
       if (url.pathname === `/v1/brains/${P}/files`)
-        return Response.json(
-          filesListedAt(
-            P_DOCUMENTS.map((path) =>
-              documentItem(path, {
-                title: path.slice(0, -'.md'.length),
-                size: 1,
-                updatedAt: '2026-11-01T00:00:00.000Z',
-              }),
-            ),
-            url,
-          ),
-        );
-      if (url.pathname.endsWith('/files') && !url.pathname.startsWith(`/v1/brains/${Q}/`))
+        return Response.json(filesListedAt(listedPDocuments(), url));
+      if (url.pathname.endsWith('/files'))
         return Response.json({ items: [], nextCursor: null, folderRevision: '0' });
       if (url.pathname.endsWith('/folders/revisions')) return Response.json({ items: [] });
       return undefined;
@@ -277,7 +378,7 @@ export async function openTwoBrainsAndHome(
   const heldChatListeners = new Set<(chat: OkHeldChat) => void>();
   const reportedTabs: OkAgentPanelTabs[] = [];
   const placeOfHost = (host: string): ChatPlace => {
-    if (host === P_HOST) return 'p';
+    if (host === (options.pInCloud ? cloudPHost() : P_HOST)) return 'p';
     if (host === Q_HOST) return 'q';
     throw new Error(`The chat address of ${host} was asked for outside P and Q`);
   };
@@ -296,7 +397,7 @@ export async function openTwoBrainsAndHome(
       threadUrl.searchParams.set('place', place);
       threadUrl.searchParams.set('token', token);
       return {
-        brainId: place === 'home' ? null : place === 'p' ? P : Q,
+        brainId: place === 'home' ? null : place === 'q' ? Q : options.pInCloud ? CLOUD_P : P,
         ...(place === 'home' && view?.kind === 'home' ? { homePlace: placeKey(view.place) } : {}),
         endpoint: { threadUrl: threadUrl.href, apiBase: BRAIN_SERVER, token },
       };
@@ -431,7 +532,10 @@ export async function openTwoBrainsAndHome(
       : {
           startTarget: {
             kind: 'brain' as const,
-            brain: { host: 'device' as const, brainId: start === 'p' ? P : Q },
+            brain:
+              start === 'p' && options.pInCloud
+                ? { host: 'cloud' as const, server: DESKTOP_CLOUD_SERVER, brainId: CLOUD_P }
+                : { host: 'device' as const, brainId: start === 'p' ? P : Q },
           },
         }),
     answers: {
@@ -440,18 +544,26 @@ export async function openTwoBrainsAndHome(
         if (report.view.kind === 'home') await heldHomeReport;
       },
       open: async (request) => {
+        openedBrains.push(request.brainId === P ? 'p' : 'q');
         await heldOpens.get(request.brainId);
         return { kind: 'ready', origin: BRAIN_SERVER };
       },
     },
+    ...(options.pInCloud
+      ? { cloudFolder: { getFolderState: async () => null, onFolderState: () => () => {} } }
+      : {}),
     prepare: (endpoint) => {
       signedOutThisComputer(endpoint, brain);
+      if (options.pInCloud) answerForCloudP(endpoint);
       endpoint.answerLocal('brains.list', () => ({
-        items: [brainRecord(P, 'P'), brainRecord(Q, 'Q')],
+        items: [...(options.pInCloud ? [] : [brainRecord(P, 'P')]), brainRecord(Q, 'Q')],
         nextCursor: null,
       }));
     },
     members: {
+      ...(options.pInCloud
+        ? { menu: { dispatch: async () => {} } as unknown as OkDesktopBridge['menu'] }
+        : {}),
       agents,
       chatAttachments,
       notifications: {
@@ -494,7 +606,11 @@ export async function openTwoBrainsAndHome(
       queryClient.clear();
     }
   });
-  const paths = { p: localBrainHref(P), q: localBrainHref(Q), home: '/this-device/' };
+  const paths = {
+    p: options.pInCloud ? CLOUD_P_PATH : localBrainHref(P),
+    q: localBrainHref(Q),
+    home: '/this-device/',
+  };
   await desktop.shownAt(paths[start]);
   const clients = new Set<ReturnType<typeof getAgentThreadClient>>();
   onTestFinished(() => {
@@ -532,6 +648,7 @@ export async function openTwoBrainsAndHome(
       refusedLookups.add(place);
     },
     revealedFiles: () => [...revealed],
+    openedBrains: () => [...openedBrains],
     answeredDockReads: (place) => answeredReads[place],
     holdHomeReport: () => {
       const held = Promise.withResolvers<void>();
