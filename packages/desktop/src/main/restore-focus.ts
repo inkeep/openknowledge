@@ -60,27 +60,3 @@ export function whenWindowRevealed(win: RevealableWindow, deps: RestoreFocusDeps
     win.once('restore', finish);
   });
 }
-
-export async function raiseMostRecentlyFocusedAfterRestore(input: {
-  windowKeys: readonly string[];
-  getWindow: (key: string) => RevealableWindow | undefined;
-  raise: (key: string, opts: { activate: boolean }) => void;
-  shouldActivate?: () => boolean;
-  deps: RestoreFocusDeps;
-}): Promise<void> {
-  const { windowKeys, getWindow, raise, shouldActivate, deps } = input;
-  const target = windowKeys[windowKeys.length - 1];
-  if (target === undefined) return;
-
-  await Promise.all(
-    windowKeys.map((key) => {
-      const win = getWindow(key);
-      if (!win || win.isDestroyed?.() === true) return Promise.resolve();
-      return whenWindowRevealed(win, deps);
-    }),
-  );
-
-  const targetWin = getWindow(target);
-  if (!targetWin || targetWin.isDestroyed?.() === true) return;
-  raise(target, { activate: shouldActivate === undefined || shouldActivate() });
-}

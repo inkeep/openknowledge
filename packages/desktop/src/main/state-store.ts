@@ -128,23 +128,43 @@ export type SavedWindowTarget =
     }
   | { readonly kind: 'home'; readonly place: PlaceRef };
 
-export type SavedWindow =
-  | {
-      readonly kind: 'main';
-      readonly target: SavedWindowTarget | null;
-      readonly bounds: PersistedWindowBounds | null;
-    }
-  | {
-      readonly kind: 'lone-file';
-      readonly path: string;
-      readonly bounds: PersistedWindowBounds | null;
-    }
-  | {
-      readonly kind: 'note';
-      readonly brain: BrainIdentity;
-      readonly path: DocumentPath;
-      readonly bounds: PersistedWindowBounds | null;
-    };
+const OpaqueIdSchema = z.string().min(1).max(64).regex(/^\S+$/);
+
+const MacosSpatialSchema = z.object({
+  spaceUuid: OpaqueIdSchema,
+  displayUuid: OpaqueIdSchema.optional(),
+});
+
+export type PersistedMacosWindowSpatial = Readonly<z.infer<typeof MacosSpatialSchema>>;
+
+export interface PersistedWindowSpatial {
+  readonly macos?: PersistedMacosWindowSpatial;
+}
+
+export interface WindowIdentity {
+  readonly id?: string;
+  readonly spatial?: PersistedWindowSpatial;
+}
+
+export type SavedWindow = WindowIdentity &
+  (
+    | {
+        readonly kind: 'main';
+        readonly target: SavedWindowTarget | null;
+        readonly bounds: PersistedWindowBounds | null;
+      }
+    | {
+        readonly kind: 'lone-file';
+        readonly path: string;
+        readonly bounds: PersistedWindowBounds | null;
+      }
+    | {
+        readonly kind: 'note';
+        readonly brain: BrainIdentity;
+        readonly path: DocumentPath;
+        readonly bounds: PersistedWindowBounds | null;
+      }
+  );
 
 export type DockOwner =
   | { readonly kind: 'brain'; readonly brain: BrainIdentity }
@@ -488,18 +508,27 @@ const SavedWindowSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('note'), brain: BrainIdentitySchema, path: DocumentPathSchema }),
 ]);
 
+const WindowMetadataSchema = z.object({
+  id: OpaqueIdSchema.optional().catch(undefined),
+  spatial: z.object({ macos: MacosSpatialSchema }).optional().catch(undefined),
+  bounds: z.unknown().optional(),
+});
+
 function parseSavedWindows(raw: unknown): SavedWindow[] | null {
   if (!Array.isArray(raw)) return null;
   const out: SavedWindow[] = [];
+  const seen = new Set<string>();
   for (const candidate of raw) {
     const parsed = SavedWindowSchema.safeParse(candidate);
     if (!parsed.success) continue;
-    const bounds = parsePersistedWindowBounds(
-      typeof candidate === 'object' && candidate !== null && 'bounds' in candidate
-        ? candidate.bounds
-        : null,
-    );
-    out.push({ ...parsed.data, bounds });
+    const { id, spatial, bounds } = WindowMetadataSchema.parse(candidate);
+    out.push({
+      ...parsed.data,
+      bounds: parsePersistedWindowBounds(bounds),
+      ...(id !== undefined && !seen.has(id) && { id }),
+      ...(spatial && { spatial }),
+    });
+    if (id !== undefined) seen.add(id);
   }
   return out;
 }

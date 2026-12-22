@@ -13,7 +13,7 @@ import type { NoteWindowEntryPoint } from './note-window-registry.ts';
 import { createNoteWindowTable } from './note-window-registry.ts';
 import { recordNoteWindowOpened } from './note-window-telemetry.ts';
 import type { VibrancyMaterial } from './reduced-transparency-handler.ts';
-import type { PersistedWindowBounds } from './state-store.ts';
+import type { PersistedWindowBounds, WindowIdentity } from './state-store.ts';
 
 export interface NoteWindowNativeChromeOptions {
   readonly vibrancy?: VibrancyMaterial;
@@ -166,7 +166,10 @@ export type NoteWindowPlacement =
   | { readonly kind: 'brain-default' }
   | { readonly kind: 'beside-sibling' };
 
+type NoteRestore = WindowIdentity & { readonly deferred: boolean };
+
 export interface NoteWindowOpenRequest {
+  readonly restore?: NoteRestore;
   readonly brain: BrainIdentity;
   readonly path: DocumentPath;
   readonly placement: NoteWindowPlacement;
@@ -176,14 +179,15 @@ export interface NoteWindowsDeps<W extends NoteWindowHandle> {
   readonly presence: BrainPresence;
   openWindow(request: NoteWindowOpenRequest): { readonly id: AppWindowId; readonly window: W };
   focusWindow(window: W): void;
+  identityOf(window: W): WindowIdentity;
   boundsOf(window: W): PersistedWindowBounds;
   deliverMainAction(target: AppWindowId, action: OkNoteWindowMainAction): void;
 }
 
-export interface NoteWindowRestoreEntry {
+export interface NoteWindowRestoreEntry extends WindowIdentity {
   readonly brain: BrainIdentity;
   readonly path: DocumentPath;
-  readonly bounds?: PersistedWindowBounds;
+  readonly bounds?: PersistedWindowBounds | null;
 }
 
 export interface NoteWindowOpened {
@@ -201,11 +205,15 @@ export interface NoteWindows {
   showDoc(window: AppWindowId, path: DocumentPath): boolean;
   focused(window: AppWindowId): void;
   restore(entries: readonly NoteWindowRestoreEntry[]): void;
-  restorable(): readonly Required<NoteWindowRestoreEntry>[];
+  forgetBrain(brain: BrainIdentity): void;
+  restorable(): readonly (NoteWindowRestoreEntry & {
+    readonly bounds: PersistedWindowBounds | null;
+  })[];
   forwardMainAction(from: AppWindowId, action: unknown): OkNoteWindowMainActionResult;
 }
 
 interface PutAwayWindow {
+  readonly restore?: NoteRestore;
   readonly path: DocumentPath;
   readonly bounds: PersistedWindowBounds | null;
 }
@@ -230,8 +238,9 @@ export function installNoteWindows<W extends NoteWindowHandle>(
     brain: BrainIdentity,
     path: DocumentPath,
     bounds: PersistedWindowBounds | null,
+    restore?: NoteRestore,
   ): AppWindowId => {
-    const made = deps.openWindow({ brain, path, placement: placementFor(brain, bounds) });
+    const made = deps.openWindow({ brain, path, placement: placementFor(brain, bounds), restore });
     table.add({ id: made.id, window: made.window, brain, path });
     made.window.on('closed', () => table.remove(made.id));
     return made.id;
@@ -260,7 +269,8 @@ export function installNoteWindows<W extends NoteWindowHandle>(
     const held = putAway.get(key);
     if (held === undefined) return;
     putAway.delete(key);
-    for (const window of held.windows) create(held.brain, window.path, window.bounds);
+    for (const window of held.windows)
+      create(held.brain, window.path, window.bounds, window.restore);
   };
 
   deps.presence.onBrainShown(({ brain, shown }) => {
@@ -289,19 +299,33 @@ export function installNoteWindows<W extends NoteWindowHandle>(
     restore(entries) {
       for (const entry of entries) {
         const bounds = entry.bounds ?? null;
-        if (deps.presence.showing(entry.brain).length > 0) create(entry.brain, entry.path, bounds);
-        else holdForLater(entry.brain, [{ path: entry.path, bounds }]);
+        const deferred = deps.presence.showing(entry.brain).length === 0;
+        const restore = { id: entry.id, spatial: entry.spatial, deferred };
+        if (deferred) holdForLater(entry.brain, [{ path: entry.path, bounds, restore }]);
+        else create(entry.brain, entry.path, bounds, restore);
       }
     },
-    restorable: () =>
-      table
+    forgetBrain(brain) {
+      putAway.delete(brainKey(brain));
+    },
+    restorable: () => [
+      ...table
         .all()
         .filter((entry) => !entry.window.isDestroyed())
         .map((entry) => ({
+          ...deps.identityOf(entry.window),
           brain: entry.brain,
           path: entry.path,
           bounds: deps.boundsOf(entry.window),
         })),
+      ...[...putAway.values()].flatMap(({ brain, windows }) =>
+        windows.flatMap(({ path, bounds, restore }) =>
+          restore === undefined
+            ? []
+            : [{ id: restore.id, spatial: restore.spatial, brain, path, bounds }],
+        ),
+      ),
+    ],
     forwardMainAction(from, action) {
       const entry = table.get(from);
       if (entry === undefined) return { ok: false, reason: 'not-note-window' };

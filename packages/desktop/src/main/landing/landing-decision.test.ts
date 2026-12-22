@@ -16,6 +16,8 @@ import { placementOfTarget, placementOfView } from './targets.ts';
 function window(id: number, view: WindowView): LandingCandidate<number> {
   return {
     window: id,
+    onActiveSpace: null,
+    restoringHidden: false,
     placement: placementOfView(view),
     confirmed: true,
     startingWithNoTarget: false,
@@ -28,6 +30,8 @@ function window(id: number, view: WindowView): LandingCandidate<number> {
 function startingWithNoTarget(id: number): LandingCandidate<number> {
   return {
     window: id,
+    onActiveSpace: null,
+    restoringHidden: false,
     placement: placementOfTarget(null),
     confirmed: false,
     startingWithNoTarget: true,
@@ -43,6 +47,58 @@ const brainTarget = (brain: BrainIdentity): WindowTarget => ({
 });
 
 describe('where a click from outside lands (W14)', () => {
+  const home = { kind: 'home', place: { host: 'device' } } as const;
+  const distant = { ...window(1, home), onActiveSpace: false };
+  const hidden = { ...startingWithNoTarget(2), restoringHidden: true };
+  const unknown = window(3, home);
+  const active = { ...window(4, home), onActiveSpace: true };
+
+  test.each([
+    brainTarget(localBrain(1)),
+    {
+      kind: 'notice',
+      account: ACCOUNT,
+      workspaceId: 'ws_one',
+      brainId: cloudBrainRef(1).brainId,
+      subject: { kind: 'comment_thread', id: 'thread_1' },
+    },
+    { kind: 'cloud-page', server: ACCOUNT.server, path: '/acme/roadmap/~/plans.md' },
+    { kind: 'this-mac-home', arrival: { kind: 'folder-unreadable', folder: '/work' } },
+  ] satisfies WindowTarget[])(
+    'an external $kind arrival skips remote and restoring Homes',
+    (target) => {
+      expect(decideLanding(target, [distant, hidden], {})).toEqual({ kind: 'open' });
+      expect(decideLanding(target, [distant, hidden, unknown], {})).toEqual({
+        kind: 'reuse',
+        window: 3,
+      });
+      expect(decideLanding(target, [unknown, active], {})).toEqual({ kind: 'reuse', window: 4 });
+      expect(decideLanding(target, [distant])).toEqual({ kind: 'reuse', window: 1 });
+    },
+  );
+
+  test('a folder arrival keeps the device Home match when Space probing is unavailable', () => {
+    const arrival = {
+      kind: 'this-mac-home',
+      arrival: { kind: 'folder-not-a-brain', folder: '/work' },
+    } as const;
+    const recent = window(9, { kind: 'home', place: workspace('ws_two') });
+    expect(decideLanding(arrival, [recent, unknown], {})).toEqual({ kind: 'reuse', window: 3 });
+  });
+
+  test('external Home links prefer a local match and exact brain matches still cross Spaces', () => {
+    expect(decideLanding(home, [distant, active], {})).toEqual({ kind: 'reuse', window: 4 });
+    expect(decideLanding(home, [distant], {})).toEqual({ kind: 'reuse', window: 1 });
+    const match = {
+      ...window(5, { kind: 'brain', brain: localBrainRef(1), name: 'Notes' }),
+      onActiveSpace: false,
+    };
+    expect(decideLanding(brainTarget(localBrain(1)), [active, match], {})).toEqual({
+      kind: 'reuse',
+      window: 5,
+    });
+  });
+
   test.each([
     ['brain', brainTarget(localBrain(1))],
     ['Home', { kind: 'home', place: workspace('ws_one') } satisfies WindowTarget],
@@ -112,6 +168,8 @@ describe('where a click from outside lands (W14)', () => {
     expect(decideLanding(target, [neighbor])).toEqual({ kind: 'open' });
     const headedThere: LandingCandidate<number> = {
       window: 4,
+      onActiveSpace: null,
+      restoringHidden: false,
       placement: placementOfTarget(target),
       confirmed: false,
       startingWithNoTarget: false,

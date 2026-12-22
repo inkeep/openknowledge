@@ -106,7 +106,7 @@ function makeWindow(): FakeWindow {
 interface EphemeralEnv {
   deps: WindowManagerDeps & HeldChildDeps;
   windows: FakeWindow[];
-  createWindowOpts: Array<{ title: string }>;
+  createWindowOpts: Array<Parameters<WindowManagerDeps['createLoneFileWindow']>[0]>;
   spawnCalls: Array<{
     contentDir: string;
     reactShellDistDir: string;
@@ -123,7 +123,7 @@ interface EphemeralEnv {
 
 function buildEphemeralEnv(): EphemeralEnv {
   const windows: FakeWindow[] = [];
-  const createWindowOpts: Array<{ title: string }> = [];
+  const createWindowOpts: Array<Parameters<WindowManagerDeps['createLoneFileWindow']>[0]> = [];
   const spawnCalls: EphemeralEnv['spawnCalls'] = [];
   const createTempCalls: string[] = [];
   const removedDirs: string[] = [];
@@ -151,7 +151,7 @@ function buildEphemeralEnv(): EphemeralEnv {
     },
     deps: {
       createLoneFileWindow: (opts) => {
-        createWindowOpts.push({ title: opts.title });
+        createWindowOpts.push(opts);
         const w = makeWindow();
         windows.push(w);
         return { window: w, loaded: w.loadURL('ok-app://localhost/') };
@@ -289,6 +289,30 @@ describe('createEphemeralWindow', () => {
   let env: EphemeralEnv;
   beforeEach(() => {
     env = buildEphemeralEnv();
+  });
+
+  test('the lone file creator receives the restored frame and window identity after server startup', async () => {
+    const wm = new WindowManager(env.deps);
+    const bounds = {
+      x: 67,
+      y: 93,
+      width: 920,
+      height: 700,
+      isMaximized: false,
+      isFullScreen: false,
+    };
+    const restore = {
+      id: '1cbe2e38-7a09-4a00-8af2-3583efd7b73b',
+      spatial: { macos: { spaceUuid: 'east' } },
+    };
+    await wm.createEphemeralWindow({
+      canonicalFilePath: FILE,
+      contentDir: PARENT,
+      documentPath: 'todo.md',
+      bounds,
+      restore,
+    });
+    expect(env.createWindowOpts[0]).toMatchObject({ bounds, restore });
   });
 
   test('spawns the ephemeral shape (--single-file + --brain-dir) and opens the doc', async () => {
@@ -961,7 +985,7 @@ describe('createEphemeralWindow', () => {
 
   test('a renderer-load failure reaps the spawned server + temp dir and destroys the window', async () => {
     env.deps.createLoneFileWindow = (opts) => {
-      env.createWindowOpts.push({ title: opts.title });
+      env.createWindowOpts.push(opts);
       const w = makeWindow();
       w.loadURL = vi.fn(() => Promise.reject(new Error('renderer load boom')));
       env.windows.push(w);
@@ -989,7 +1013,7 @@ describe('createEphemeralWindow', () => {
   test('an ephemeral window resolves to its content dir while its renderer loads', async () => {
     let releaseLoad: (() => void) | undefined;
     env.deps.createLoneFileWindow = (opts) => {
-      env.createWindowOpts.push({ title: opts.title });
+      env.createWindowOpts.push(opts);
       const w = makeWindow();
       w.loadURL = vi.fn(() => {
         const { promise, resolve } = Promise.withResolvers<void>();
@@ -1394,7 +1418,7 @@ describe('ephemeral keepalive lifecycle', () => {
     env.deps.createKeepalive = ka.create;
     const keepalivesAtLoad: number[] = [];
     env.deps.createLoneFileWindow = (opts) => {
-      env.createWindowOpts.push({ title: opts.title });
+      env.createWindowOpts.push(opts);
       const w = makeWindow();
       w.loadURL = vi.fn(() => {
         keepalivesAtLoad.push(ka.calls.length);
@@ -1419,7 +1443,7 @@ describe('ephemeral keepalive lifecycle', () => {
     const ka = makeKeepaliveMock();
     env.deps.createKeepalive = ka.create;
     env.deps.createLoneFileWindow = (opts) => {
-      env.createWindowOpts.push({ title: opts.title });
+      env.createWindowOpts.push(opts);
       const w = makeWindow();
       w.loadURL = vi.fn(() => Promise.reject(new Error('renderer load boom')));
       env.windows.push(w);

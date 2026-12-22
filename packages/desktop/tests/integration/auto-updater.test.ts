@@ -49,6 +49,7 @@ import {
   type MainEndpoint,
 } from '../../src/main/endpoint-client/main-endpoint-client.ts';
 import { createNativeUpdateRisk } from '../../src/main/native-update-risk.ts';
+import { createShutdownLatches } from '../../src/main/shutdown-latches.ts';
 import {
   type AppState,
   emptyState,
@@ -3722,6 +3723,47 @@ describe('async relaunch failure — error event + no-quit watchdog', () => {
       });
     }
     expect(rig.dispatches.filter((d) => d === 'relaunch-watchdog-fired')).toHaveLength(1);
+  });
+
+  test('a timed-out update lets the next quit capture the current desktop', async () => {
+    let desktop = 'B';
+    let snapshot: string | null = null;
+    const latches = createShutdownLatches({
+      captureRestoreSnapshot: () => {
+        snapshot = desktop;
+      },
+      discardRestoreSnapshot: () => {
+        snapshot = null;
+      },
+      focusTrackingResumed() {},
+      logger: { info() {} },
+    });
+    const gate = createUpdatePreparation({
+      selected: () => true,
+      postponeQuit: () => false,
+      unexpectedFailure() {},
+      prepare: async () => undefined,
+      restore() {},
+      releaseInstallSnapshot: () => latches.release('update-install-cancelled'),
+      blocked() {},
+      defer() {},
+      quit() {},
+    });
+    const { rig } = makeRig({
+      versionPendingInstall: '0.3.2',
+      stagedInSession: '0.3.2',
+      prepareForInstall: gate.prepare,
+      captureInstallPreparation: gate.capture,
+      prepareForRelaunch: () => latches.latch('prepare-for-relaunch'),
+      cancelInstallPreparation: gate.cancel,
+    });
+    await rig.ipc.invoke('ok:update:dispatch', { kind: 'relaunch-now' });
+    expect(snapshot).toBe('B');
+    fireTimerFor(rig.clock, MACOS_RELAUNCH_WATCHDOG_MS);
+    expect.soft(snapshot).toBeNull();
+    desktop = 'A';
+    latches.latch('before-quit');
+    expect(snapshot).toBe('A');
   });
 
   test('a darwin watchdog fire withdraws the quit Squirrel would run on a late download', async () => {

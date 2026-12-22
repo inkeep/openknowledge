@@ -86,6 +86,26 @@ afterEach(() => {
   for (const fixture of fixtures.splice(0)) removeTempDirBestEffort(fixture);
 });
 
+test.each(['mac', 'win', 'linux'])(
+  '%s selects the unpacked Spaces addon only for macOS',
+  (platform) => {
+    const root = makeFixture();
+    const [main, addon] = writeFiles(root, ['out/main/index.js', 'out/native/macos-spaces.node']);
+    const selected = (key, file) => {
+      const [matcher] = getFileMatchers(config, key, join(root, 'output'), {
+        macroExpander: (value) => value,
+        customBuildOptions: config[platform],
+        globalOutDir: join(root, 'dist-desktop'),
+        defaultSrc: root,
+      });
+      return matcher.createFilter()(file, statSync(file));
+    };
+    expect(selected('files', main)).toBe(true);
+    expect(selected('files', addon)).toBe(platform === 'mac');
+    if (platform === 'mac') expect(selected('asarUnpack', addon)).toBe(true);
+  },
+);
+
 describe('native-config runtime payload', () => {
   test('the napi target list names one binary per supported platform and arch', () => {
     expect(binaries).toContain('native-config.darwin-arm64.node');

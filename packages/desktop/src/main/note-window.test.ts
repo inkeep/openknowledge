@@ -325,6 +325,7 @@ function noteWindowsRig() {
     focusWindow(window) {
       focusedWindows.push(window.id);
     },
+    identityOf: () => ({}),
     boundsOf: (window) => window.bounds,
     deliverMainAction(target, action) {
       delivered.push({ target, action });
@@ -531,6 +532,37 @@ describe('installNoteWindows — by presence of their brain', () => {
 });
 
 describe('installNoteWindows — relaunch', () => {
+  test('a deferred note consumes its saved desktop once, even after being put away and reopened', () => {
+    const h = noteWindowsRig();
+    const restore = {
+      id: '1ed6eaac-2c6d-4c51-b4cf-0bd5481cf145',
+      spatial: { macos: { spaceUuid: 'east' } },
+    };
+    h.notes.restore([{ brain: BRAIN_A, path: storedDocumentPath('notes/alpha.md'), ...restore }]);
+    expect(h.made).toHaveLength(0);
+    h.showBy(BRAIN_A, [1]);
+    expect(h.made[0]?.request.restore).toEqual({ ...restore, deferred: true });
+    h.showBy(BRAIN_A, []);
+    h.showBy(BRAIN_A, [2]);
+    expect(h.made).toHaveLength(2);
+    expect(h.made[1]?.request.restore).toBeUndefined();
+  });
+
+  test('a note still waiting for its brain at quit is saved as it was restored, and once open only once', () => {
+    const h = noteWindowsRig();
+    const entry = {
+      id: '6b1f3c0e-9a53-4b8e-8f0e-0d1f6a2b7c44',
+      spatial: { macos: { spaceUuid: 'east' } },
+      brain: BRAIN_A,
+      path: storedDocumentPath('notes/alpha.md'),
+      bounds: boundsAt(300),
+    };
+    h.notes.restore([entry]);
+    expect(h.notes.restorable()).toStrictEqual([entry]);
+    h.showBy(BRAIN_A, [1]);
+    expect(h.notes.restorable()).toHaveLength(1);
+  });
+
   test('restored entries of a brain already shown open at once where they were', () => {
     const h = noteWindowsRig();
     h.showBy(BRAIN_A, [1]);
@@ -544,6 +576,7 @@ describe('installNoteWindows — relaunch', () => {
         brain: BRAIN_A,
         path: storedDocumentPath('notes/alpha.md'),
         placement: { kind: 'where-it-was', bounds: boundsAt(300) },
+        restore: { deferred: false },
       },
     ]);
   });

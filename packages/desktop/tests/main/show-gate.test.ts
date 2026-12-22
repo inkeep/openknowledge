@@ -111,6 +111,22 @@ describe('createShowGateRegistry — dual-signal show contract', () => {
     expect(win.show).toHaveBeenCalledTimes(1);
   });
 
+  test('a restored window reveals passively unless explicitly claimed while hidden', () => {
+    const claimed = makeWindow();
+    const restored = makeWindow();
+    env.registry.register(restored, { kind: 'main', focusAllowed: false });
+    restored.fireReadyToShow();
+    env.registry.fireThemeApplied(restored);
+    expect(restored.showInactive).toHaveBeenCalledOnce();
+    expect(restored.show).not.toHaveBeenCalled();
+
+    env.registry.register(claimed, { kind: 'lone-file', focusAllowed: false });
+    env.registry.claimForeground(claimed);
+    claimed.fireReadyToShow();
+    env.registry.fireThemeApplied(claimed);
+    expect(claimed.show).toHaveBeenCalledOnce();
+  });
+
   test('note window reveals on the same dual signal as every other kind', () => {
     const win = makeWindow();
     env.registry.register(win, { kind: 'note' });

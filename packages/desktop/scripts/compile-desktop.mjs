@@ -1,5 +1,7 @@
 import { checkedBuild, desktopBuildInputs, verifyDesktopBuild } from './desktop-build-config.ts';
 
+import { prepareMacosSpaces } from './prepare-macos-spaces.mjs';
+
 const [, , intent, command, entry] = process.argv;
 if (
   entry !== undefined &&
@@ -12,6 +14,7 @@ if (command === 'verify') {
 } else {
   if (command !== 'serve' && command !== 'build') throw new Error('Choose serve or build.');
   checkedBuild(intent, desktopBuildInputs(command, intent, process.env), '0'.repeat(64), entry);
+  prepareMacosSpaces([]);
   const { build, createServer } = await import('electron-vite');
   const options = intent === 'self' ? { mode: 'oss' } : {};
   if (command === 'serve')

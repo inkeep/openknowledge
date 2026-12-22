@@ -16,22 +16,35 @@ import {
 } from './desktop-notifications.ts';
 import { brainId, CLOUD_SERVER, cloudBrain, localBrain } from './landing/references.test-helper.ts';
 import { createMenuTranslator } from './main-i18n.ts';
+import type { ExternalOpen } from './url-scheme.ts';
 
 const english = createMenuTranslator(MENU_CATALOG_DIR, 'en');
 
-function rig(platform: NodeJS.Platform, options: { supported?: boolean; locale?: string } = {}) {
+function rig(
+  platform: NodeJS.Platform,
+  options: {
+    supported?: boolean;
+    locale?: string;
+    cursorDisplayId?: () => number | undefined;
+  } = {},
+) {
   const recorder = recordingNotificationApi(options);
   const opened: DesktopNotificationTarget[] = [];
+  const opens: { target: DesktopNotificationTarget; externalOpen: ExternalOpen }[] = [];
   const log = { info: vi.fn(), warn: vi.fn() };
   const translate = createMenuTranslator(MENU_CATALOG_DIR, options.locale ?? 'en');
   const notifications = createDesktopNotifications({
     platform,
     api: recorder.api,
     translate: () => translate,
-    open: (target) => opened.push(target),
+    cursorDisplayId: options.cursorDisplayId,
+    open: (target, externalOpen) => {
+      opened.push(target);
+      opens.push({ target, externalOpen });
+    },
     log,
   });
-  return { ...recorder, notifications, opened, log };
+  return { ...recorder, notifications, opened, opens, log };
 }
 
 const ROADMAP_KEY = 'https://ok.example.com/projects/11111111-2222-3333-4444-555555555555';
@@ -267,6 +280,32 @@ describe('clicking a banner', () => {
     click(0);
     expect(opened).toEqual([{ kind: 'browser', url: 'https://ok.example.com/?view=inbox' }]);
   });
+
+  test('macOS samples the pointer display when the banner is clicked, not when shown', () => {
+    let displayId = 10;
+    const cursorDisplayId = vi.fn(() => displayId);
+    const { notifications, opens, click } = rig('darwin', { cursorDisplayId });
+    const spec = agentSpec('finished');
+    notifications.show(spec);
+    expect(cursorDisplayId).not.toHaveBeenCalled();
+    displayId = 27;
+    click(0);
+    expect(cursorDisplayId).toHaveBeenCalledTimes(1);
+    expect(opens).toEqual([{ target: spec.target, externalOpen: { preferredDisplayId: 27 } }]);
+  });
+
+  test.each(['win32', 'linux'] as const)(
+    '%s opens a clicked banner without sampling the pointer display',
+    (platform) => {
+      const cursorDisplayId = vi.fn(() => 27);
+      const { notifications, opens, click } = rig(platform, { cursorDisplayId });
+      const spec = agentSpec('finished');
+      notifications.show(spec);
+      click(0);
+      expect(cursorDisplayId).not.toHaveBeenCalled();
+      expect(opens).toEqual([{ target: spec.target, externalOpen: {} }]);
+    },
+  );
 });
 
 describe('banner text', () => {

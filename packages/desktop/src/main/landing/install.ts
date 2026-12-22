@@ -24,8 +24,8 @@ import type { FolderOwnerLookup } from '@inkeep/openknowledge-local-brain';
 import type { AppWindowSender, HandedTarget } from '../app-windows/registry.ts';
 import type { SignOutUploads } from '../cloud/sign-out-uploads.ts';
 import type { SyncedItemResolution } from '../cloud/synced-item-resolver.ts';
-import type { PersistedWindowBounds, RecentBrain } from '../state-store.ts';
-import type { AppLink, SettingsTarget } from '../url-scheme.ts';
+import type { PersistedWindowBounds, RecentBrain, WindowIdentity } from '../state-store.ts';
+import type { AppLink, ExternalOpen, SettingsTarget } from '../url-scheme.ts';
 import {
   type AccountSignOutOutcome,
   type AccountStatus,
@@ -42,6 +42,7 @@ import {
 import {
   createLandingCore,
   type LandingState,
+  type LandingWindows,
   type SavedLoneFile,
   type SavedNoteWindow,
   type WindowPlacementRequest,
@@ -64,7 +65,10 @@ export interface LandingRegistry<Id> {
 }
 
 export interface LandingMainWindows<Id> {
+  foreground: LandingWindows<Id>['foreground'];
+  spaceOf: LandingWindows<Id>['spaceOf'];
   open(target: WindowTarget | null, placement: WindowPlacementRequest): Id;
+  identityOf(id: Id): WindowIdentity;
   boundsOf(id: Id): PersistedWindowBounds | null;
   bringToFront(id: Id): void;
   focused(): LandingAppWindow<Id> | undefined;
@@ -89,6 +93,7 @@ export interface LandingInstallDeps<Id> {
   readonly noteWindows: {
     saved(): readonly SavedNoteWindow[];
     restore(notes: readonly SavedNoteWindow[]): void;
+    forget(brain: BrainIdentity): void;
   };
   readonly views: {
     window(id: Id): { readonly view: WindowView } | undefined;
@@ -145,13 +150,13 @@ export interface LandingStart {
 
 export interface Landing<Id> {
   start(input: LandingStart): Promise<void>;
-  routeLink(link: AppLink): void;
+  routeLink(link: AppLink, externalOpen?: ExternalOpen): void;
   awaitLinkAnswer(answer: Promise<boolean>): void;
   hasPendingLinkAnswer(): boolean;
   followCloudPageLink(clicked: ClickedLink): boolean;
   followWindowRuleLink(handed: HandedLink): boolean;
   openMarkdownFile(path: string): Promise<MarkdownFileOpening>;
-  land(target: WindowTarget): void;
+  land(target: WindowTarget, externalOpen?: ExternalOpen): void;
   landIn(window: Id, target: WindowTarget): void;
   openNewWindow(): void;
   openSettings(sender?: { readonly id: number }, section?: OkSettingsSection): void;
@@ -187,9 +192,12 @@ export function installLanding<Id>(deps: LandingInstallDeps<Id>): Landing<Id> {
   const core = createLandingCore<Id>({
     windows: {
       mainWindows: mainWindowIds,
+      foreground: deps.mainWindows.foreground,
+      spaceOf: deps.mainWindows.spaceOf,
       openMain: (target, placement) => deps.mainWindows.open(target, placement),
       handTarget: (id, target, delivery) => deps.registry.handTarget(id, target, delivery),
       bringToFront: (id) => deps.mainWindows.bringToFront(id),
+      identityOf: (id) => deps.mainWindows.identityOf(id),
       boundsOf: (id) => deps.mainWindows.boundsOf(id),
     },
     others: {
@@ -227,6 +235,7 @@ export function installLanding<Id>(deps: LandingInstallDeps<Id>): Landing<Id> {
 
   const forgetBrain = (brain: BrainIdentity): void => {
     core.forgetBrain(brain);
+    deps.noteWindows.forget(brain);
     deps.onRecentsChanged();
   };
 
@@ -241,7 +250,11 @@ export function installLanding<Id>(deps: LandingInstallDeps<Id>): Landing<Id> {
     const queued = deps.registry.queuedStartTarget(window);
     return queued !== null && queued.kind !== 'settings';
   };
-  const openSettingsTarget = (target: SettingsTarget, sender?: { readonly id: number }) => {
+  const openSettingsTarget = (
+    target: SettingsTarget,
+    sender?: { readonly id: number },
+    externalOpen?: ExternalOpen,
+  ) => {
     const asker = sender === undefined ? null : mainId(deps.registry.byWebContents(sender.id));
     const window =
       asker ??
@@ -253,7 +266,7 @@ export function installLanding<Id>(deps: LandingInstallDeps<Id>): Landing<Id> {
       holdsQueuedDestination(window) ||
       core.handOver(window, target) === 'gone'
     ) {
-      deps.mainWindows.bringToFront(core.openWindowAt(target));
+      deps.mainWindows.bringToFront(core.openWindowAt(target, externalOpen));
       return;
     }
     deps.mainWindows.bringToFront(window);
@@ -283,11 +296,15 @@ export function installLanding<Id>(deps: LandingInstallDeps<Id>): Landing<Id> {
         return null;
     }
   };
-  const allowTarget = (target: WindowTarget) => {
+  const allowTarget = (target: WindowTarget, externalOpen?: ExternalOpen) => {
     const server = targetServer(target);
     const configured = cloudServer();
     if (server === null || server === configured) return true;
-    if (configured === null) core.land({ kind: 'home', place: { host: 'device' } });
+    if (configured === null)
+      core.land(
+        { kind: 'home', place: { host: 'device' } },
+        externalOpen === undefined ? undefined : { externalOpen },
+      );
     deps.links.refuseCloudLink(server, configured);
     return false;
   };
@@ -317,7 +334,10 @@ export function installLanding<Id>(deps: LandingInstallDeps<Id>): Landing<Id> {
     return true;
   };
 
-  const windowThatCan = (accepts: (kind: OkDesktopWindowKind) => boolean): Id => {
+  const windowThatCan = (
+    accepts: (kind: OkDesktopWindowKind) => boolean,
+    externalOpen?: ExternalOpen,
+  ): Id => {
     const focused = deps.mainWindows.focused();
     const recent = deps.views.windows().map(({ window }) => window);
     const rank = (id: Id) => {
@@ -331,44 +351,49 @@ export function installLanding<Id>(deps: LandingInstallDeps<Id>): Landing<Id> {
             .windows()
             .filter((window) => accepts(window.kind))
             .sort((a, b) => rank(a.id) - rank(b.id))[0];
-    if (found === undefined) return core.openNewWindow();
+    if (found === undefined) return core.openNewWindow(externalOpen);
     deps.mainWindows.bringToFront(found.id);
     return found.id;
   };
 
   let restored: Promise<void> = Promise.resolve();
-  const router = createAppLinkRouter<Id>({
-    land: (target, landing) => core.land(target, landing),
-    openNewWindow: () => {
-      core.openNewWindow();
-    },
-    revealApp: deps.links.revealApp,
-    cloudServer,
-    refuseCloudLink: deps.links.refuseCloudLink,
-    lookupFolderOwner: deps.lookupFolderOwner,
-    startBrainByFolder: deps.startBrainByFolder,
-    signedIn: (server) => relay.signedIn(server),
-    locateSyncedDocument: deps.locateSyncedDocument,
-    classifyFile: classifyHandedFile,
-    judgeBrainFile: deps.links.judgeBrainFile,
-    refuseFile: deps.links.refuseFile,
-    openLoneFile: (file) => deps.loneFiles.open(file, { bounds: null }),
-    openSettings: (target) => openSettingsTarget(target),
-    signInAgents: deps.links.signInAgents,
-    reportBug: async () => {
-      await restored;
-      deps.links.reportBug(windowThatCan((kind) => kind !== 'terminal'));
-    },
-    signIn: async () => {
-      await restored;
-      deps.links.signIn(windowThatCan((kind) => kind === 'main'));
-    },
-    logger: deps.logger,
-  });
+  const routerFor = (externalOpen?: ExternalOpen) =>
+    createAppLinkRouter<Id>({
+      land: (target, landing) => core.land(target, { ...landing, externalOpen }),
+      openNewWindow: () => {
+        core.openNewWindow(externalOpen);
+      },
+      revealApp: deps.links.revealApp,
+      cloudServer,
+      refuseCloudLink: deps.links.refuseCloudLink,
+      lookupFolderOwner: deps.lookupFolderOwner,
+      startBrainByFolder: deps.startBrainByFolder,
+      signedIn: (server) => relay.signedIn(server),
+      locateSyncedDocument: deps.locateSyncedDocument,
+      classifyFile: classifyHandedFile,
+      judgeBrainFile: deps.links.judgeBrainFile,
+      refuseFile: deps.links.refuseFile,
+      openLoneFile: async (file) => {
+        const opening = await deps.loneFiles.open(file, { bounds: null, externalOpen });
+        if (opening.kind === 'opened') deps.mainWindows.foreground();
+        return opening;
+      },
+      openSettings: (target) => openSettingsTarget(target, undefined, externalOpen),
+      signInAgents: deps.links.signInAgents,
+      reportBug: async () => {
+        await restored;
+        deps.links.reportBug(windowThatCan((kind) => kind !== 'terminal', externalOpen));
+      },
+      signIn: async () => {
+        await restored;
+        deps.links.signIn(windowThatCan((kind) => kind === 'main', externalOpen));
+      },
+      logger: deps.logger,
+    });
 
   const routing = new Set<Promise<void>>();
-  const routeLink = (link: AppLink): void => {
-    const run: Promise<void> = router
+  const routeLink = (link: AppLink, externalOpen?: ExternalOpen): void => {
+    const run: Promise<void> = routerFor(externalOpen)
       .route(link)
       .catch((error: unknown) => {
         deps.logger.warn({ link: link.kind, err: error }, 'an app link could not be routed');
@@ -487,9 +512,10 @@ export function installLanding<Id>(deps: LandingInstallDeps<Id>): Landing<Id> {
     hasPendingLinkAnswer: () => answers.size > 0,
     followCloudPageLink,
     followWindowRuleLink,
-    openMarkdownFile: (path) => router.openMarkdownFile(path),
-    land: (target) => {
-      if (allowTarget(target)) core.land(target);
+    openMarkdownFile: (path) => routerFor().openMarkdownFile(path),
+    land: (target, externalOpen) => {
+      if (allowTarget(target, externalOpen))
+        core.land(target, externalOpen === undefined ? undefined : { externalOpen });
     },
     landIn: (window, target) => {
       if (allowTarget(target)) core.landIn(window, target);

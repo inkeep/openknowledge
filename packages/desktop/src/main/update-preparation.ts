@@ -8,6 +8,7 @@ export interface UpdatePreparationDeps {
   prepare(): Promise<OkUpdateRelaunchBlockedReason | undefined>;
   handOffBeforeQuit?(): Promise<unknown>;
   restore(): void;
+  releaseInstallSnapshot?(): void;
   blocked(reason: OkUpdateRelaunchBlockedReason): void;
   defer(callback: () => void): void;
   quit(): void;
@@ -52,6 +53,7 @@ export function createUpdatePreparation(deps: UpdatePreparationDeps) {
       epoch += 1;
       ready = false;
       quitPending = false;
+      deps.releaseInstallSnapshot?.();
       deps.restore();
     },
     beforeQuit(event: QuitEventLike): boolean {

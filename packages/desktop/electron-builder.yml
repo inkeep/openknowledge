@@ -441,6 +441,7 @@ win:
     - *app-out
     - *no-renderer
     - *no-maps
+    - "!out/native/macos-spaces.node"
     - "!**/node_modules/node-pty/prebuilds/**/*.pdb"
     - "!**/node_modules/node-pty/prebuilds/darwin-*/**"
     - "!**/node_modules/node-pty/prebuilds/linux-*/**"
@@ -588,6 +589,7 @@ linux:
     - *app-out
     - *no-renderer
     - *no-maps
+    - "!out/native/macos-spaces.node"
     - "!**/node_modules/node-pty/prebuilds/**/*.pdb"
     - "!**/node_modules/node-pty/prebuilds/darwin-*/**"
     - "!**/node_modules/node-pty/prebuilds/win32-*/**"

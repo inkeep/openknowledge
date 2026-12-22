@@ -24,7 +24,7 @@ import { backgroundCopy } from '@inkeep/openknowledge-core/server';
 import type { BrainDestination, WindowTarget } from '@inkeep/openknowledge-core/shell-bridge';
 import { escapeNameForDisplay } from '@inkeep/openknowledge-core/unsafe-name-characters';
 import type { MenuTranslator } from './menu-translator.ts';
-import { cloudBrainOfUrl } from './url-scheme.ts';
+import { cloudBrainOfUrl, type ExternalOpen } from './url-scheme.ts';
 
 interface DesktopNotificationActor {
   readonly name: string | null;
@@ -134,7 +134,8 @@ export interface DesktopNotificationsDeps {
   readonly platform: NodeJS.Platform;
   readonly api: NotificationApi;
   readonly translate: () => MenuTranslator;
-  readonly open: (target: DesktopNotificationTarget) => void;
+  readonly cursorDisplayId?: () => number | undefined;
+  readonly open: (target: DesktopNotificationTarget, externalOpen: ExternalOpen) => void;
   readonly log: DesktopNotificationsLog;
 }
 
@@ -310,7 +311,10 @@ export function createDesktopNotifications(deps: DesktopNotificationsDeps): Desk
       const target = spec.target;
       notification.on('click', () => {
         forget(spec.subject, entry);
-        deps.open(target);
+        deps.open(
+          target,
+          deps.platform === 'darwin' ? { preferredDisplayId: deps.cursorDisplayId?.() } : {},
+        );
       });
       notification.on('close', () => forget(spec.subject, entry));
       notification.on('failed', (_event, error) => {

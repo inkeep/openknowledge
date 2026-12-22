@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { type CloudBrainAddress, cloudBrainAddressOf } from '@inkeep/openknowledge-core';
 import type { DocumentPath } from '@inkeep/openknowledge-core/document-path';
 import type { BrainIdentity } from '@inkeep/openknowledge-core/names';
@@ -10,7 +11,9 @@ import {
   type SavedWindow,
   type SavedWindowTarget,
   setSavedWindows,
+  type WindowIdentity,
 } from '../state-store.ts';
+import type { ExternalOpen } from '../url-scheme.ts';
 import { decideLanding, type LandingCandidate } from './landing-decision.ts';
 import {
   isAtAddress,
@@ -95,23 +98,28 @@ function unchanged(since: WindowPlacement | undefined, now: WindowPlacement | un
 }
 
 export interface WindowPlacementRequest {
+  readonly externalOpen?: ExternalOpen;
+  readonly restore?: WindowIdentity & { readonly focusOrder?: number };
   readonly bounds: PersistedWindowBounds | null;
 }
 
 export interface LandingWindows<Id> {
+  foreground(id?: Id): void;
+  spaceOf(id: Id): Pick<LandingCandidate<Id>, 'onActiveSpace' | 'restoringHidden'>;
   mainWindows(): readonly Id[];
   openMain(target: WindowTarget | null, placement: WindowPlacementRequest): Id;
   handTarget(id: Id, target: WindowTarget, delivery: number): HandedTarget;
   bringToFront(id: Id): void;
+  identityOf(id: Id): WindowIdentity;
   boundsOf(id: Id): PersistedWindowBounds | null;
 }
 
-export interface SavedLoneFile {
+export interface SavedLoneFile extends WindowIdentity {
   readonly path: string;
   readonly bounds: PersistedWindowBounds | null;
 }
 
-export interface SavedNoteWindow {
+export interface SavedNoteWindow extends WindowIdentity {
   readonly brain: BrainIdentity;
   readonly path: DocumentPath;
   readonly bounds: PersistedWindowBounds | null;
@@ -145,6 +153,7 @@ export interface LandingCoreDeps<Id> {
 }
 
 export interface LandingOptions<Id> {
+  readonly externalOpen?: ExternalOpen;
   readonly beforeHanding?: (window: Id) => void;
   readonly opensNoWindow?: boolean;
 }
@@ -162,8 +171,8 @@ export interface Restoring {
 export interface LandingCore<Id> {
   land(target: WindowTarget, options?: LandingOptions<Id>): void;
   landIn(id: Id, target: WindowTarget, options?: Pick<LandingOptions<Id>, 'opensNoWindow'>): void;
-  openWindowAt(target: WindowTarget): Id;
-  openNewWindow(): Id;
+  openWindowAt(target: WindowTarget, externalOpen?: ExternalOpen): Id;
+  openNewWindow(externalOpen?: ExternalOpen): Id;
   handOver(id: Id, target: WindowTarget): HandedTarget;
   restoreSavedWindows(options: RestoreOptions): Restoring;
   saveWindows(): void;
@@ -373,11 +382,11 @@ export function createLandingCore<Id>(deps: LandingCoreDeps<Id>): LandingCore<Id
 
   const open = (
     target: WindowTarget | null,
-    bounds: PersistedWindowBounds | null,
+    request: WindowPlacementRequest = { bounds: null },
     placement?: WindowPlacement,
     saved?: WindowPlacement,
   ): Id => {
-    const id = deps.windows.openMain(target, { bounds });
+    const id = deps.windows.openMain(target, request);
     headTo(id, target, saved === undefined ? { placement } : { placement, saved });
     return id;
   };
@@ -396,7 +405,11 @@ export function createLandingCore<Id>(deps: LandingCoreDeps<Id>): LandingCore<Id
       displacedRestores.delete(id);
       const showsAnother =
         atLink && (reported.kind !== 'brain' || !sameBrain(reported.brain, saved.brain));
-      if (showsAnother) open({ kind: 'brain', brain: saved.brain }, null);
+      if (showsAnother)
+        open(
+          { kind: 'brain', brain: saved.brain },
+          { bounds: null, restore: { id: randomUUID() } },
+        );
     }
   };
 
@@ -434,9 +447,10 @@ export function createLandingCore<Id>(deps: LandingCoreDeps<Id>): LandingCore<Id
   const startingWithNoTarget = (id: Id): boolean =>
     headedFor.get(id)?.withNoTarget === true && reportedPlacement(id) === undefined;
 
-  const candidates = (): LandingCandidate<Id>[] =>
+  const candidates = (origin?: ExternalOpen): LandingCandidate<Id>[] =>
     mainWindowsMostRecentFirst().map((window) => ({
       window,
+      ...(origin ? deps.windows.spaceOf(window) : { onActiveSpace: null, restoringHidden: false }),
       placement: placementOf(window),
       confirmed: headingOf(window) === undefined,
       startingWithNoTarget: startingWithNoTarget(window),
@@ -455,6 +469,7 @@ export function createLandingCore<Id>(deps: LandingCoreDeps<Id>): LandingCore<Id
     const restoring = headedFor.get(id)?.saved;
     deliveries += 1;
     const delivery = deliveries;
+    deps.windows.foreground(id);
     const handed = deps.windows.handTarget(id, target, delivery);
     if (handed === 'gone') return handed;
     const linkAddress = target.kind === 'cloud-page' ? cloudBrainAddressOf(target) : undefined;
@@ -491,7 +506,7 @@ export function createLandingCore<Id>(deps: LandingCoreDeps<Id>): LandingCore<Id
 
   const openFor = (target: WindowTarget, options: LandingOptions<Id>): void => {
     if (options.opensNoWindow === true) return;
-    const opened = open(target, null);
+    const opened = open(target, { bounds: null, externalOpen: options.externalOpen });
     options.beforeHanding?.(opened);
   };
 
@@ -504,7 +519,8 @@ export function createLandingCore<Id>(deps: LandingCoreDeps<Id>): LandingCore<Id
             ...(requested.destination && { destination: requested.destination }),
           }
         : requested;
-    const decision = decideLanding(target, candidates());
+    deps.windows.foreground();
+    const decision = decideLanding(target, candidates(options.externalOpen), options.externalOpen);
     switch (decision.kind) {
       case 'reuse': {
         if (!alreadyAt(decision.window, target)) options.beforeHanding?.(decision.window);
@@ -535,12 +551,14 @@ export function createLandingCore<Id>(deps: LandingCoreDeps<Id>): LandingCore<Id
       deps.windows.bringToFront(id);
     },
 
-    openWindowAt(target) {
-      return open(target, null);
+    openWindowAt(target, externalOpen) {
+      deps.windows.foreground();
+      return open(target, { bounds: null, externalOpen });
     },
 
-    openNewWindow() {
-      return open(null, null);
+    openNewWindow(externalOpen) {
+      deps.windows.foreground();
+      return open(null, { bounds: null, externalOpen });
     },
 
     handOver,
@@ -562,27 +580,27 @@ export function createLandingCore<Id>(deps: LandingCoreDeps<Id>): LandingCore<Id
         deps.state.write(setSavedWindows(state, dormant.length > 0 ? dormant : null));
       const notes: SavedNoteWindow[] = [];
       const loneFilesOpening: Promise<void>[] = [];
-      let mostRecentMain: Id | undefined;
-      for (const window of [...savedWindows].reverse()) {
+      for (const [focusOrder, window] of [...savedWindows.entries()].reverse()) {
+        const { id, spatial, bounds } = window;
+        const request = { bounds, restore: { id, spatial, focusOrder } };
         switch (window.kind) {
           case 'main':
-            mostRecentMain = open(
+            open(
               targetOfSaved(window.target),
-              window.bounds,
+              request,
               matchedPlacementOfSaved(window.target),
               placementOfSaved(window.target),
             );
             break;
           case 'lone-file':
-            loneFilesOpening.push(deps.others.openLoneFile(window.path, { bounds: window.bounds }));
+            loneFilesOpening.push(deps.others.openLoneFile(window.path, request));
             break;
           case 'note':
-            notes.unshift({ brain: window.brain, path: window.path, bounds: window.bounds });
+            notes.unshift({ brain: window.brain, path: window.path, bounds, id, spatial });
             break;
         }
       }
       if (notes.length > 0) deps.others.restoreNoteWindows(notes);
-      if (mostRecentMain !== undefined) deps.windows.bringToFront(mostRecentMain);
       return {
         restored: savedWindows.length,
         settled: Promise.allSettled(loneFilesOpening).then(() => undefined),
@@ -612,24 +630,14 @@ export function createLandingCore<Id>(deps: LandingCoreDeps<Id>): LandingCore<Id
           return savedTargetsOf(id).map(
             (target, extra): SavedWindow => ({
               kind: 'main',
+              ...(extra === 0 ? deps.windows.identityOf(id) : { id: randomUUID() }),
               target,
               bounds: bounds === null || extra === 0 ? bounds : besideSource(bounds, extra),
             }),
           );
         }),
-        ...deps.others
-          .loneFiles()
-          .map(
-            (file): SavedWindow => ({ kind: 'lone-file', path: file.path, bounds: file.bounds }),
-          ),
-        ...deps.others.noteWindows().map(
-          (note): SavedWindow => ({
-            kind: 'note',
-            brain: note.brain,
-            path: note.path,
-            bounds: note.bounds,
-          }),
-        ),
+        ...deps.others.loneFiles().map((file): SavedWindow => ({ kind: 'lone-file', ...file })),
+        ...deps.others.noteWindows().map((note): SavedWindow => ({ kind: 'note', ...note })),
       ];
       deps.state.write(setSavedWindows(deps.state.read(), [...windows, ...dormant]));
     },

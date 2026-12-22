@@ -7,7 +7,8 @@ export type QuitCancelSource =
   | 'question-withdrawn'
   | 'page-refused-unload'
   | 'uninstall-window'
-  | 'update-quit-postponed';
+  | 'update-quit-postponed'
+  | 'update-install-cancelled';
 
 export interface ShutdownLatchesDeps {
   captureRestoreSnapshot(reason: ShutdownLatchReason): void;
@@ -21,13 +22,17 @@ export function createShutdownLatches(deps: ShutdownLatchesDeps) {
 
   return {
     latch(reason: ShutdownLatchReason): void {
-      if (latchedFor !== null) return;
+      if (latchedFor !== null) {
+        if (latchedFor === 'prepare-for-relaunch') latchedFor = reason;
+        return;
+      }
       latchedFor = reason;
       deps.logger.info({ reason }, 'project focus tracking frozen for shutdown');
       deps.captureRestoreSnapshot(reason);
     },
     release(source: QuitCancelSource): void {
       if (latchedFor === null) return;
+      if (source === 'update-install-cancelled' && latchedFor !== 'prepare-for-relaunch') return;
       const reason = latchedFor;
       latchedFor = null;
       deps.discardRestoreSnapshot();

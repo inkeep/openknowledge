@@ -216,6 +216,32 @@ describe('findMissingBundlePaths', () => {
 });
 
 describe('assertPackagedBundle', () => {
+  const addon = 'out/native/macos-spaces.node';
+  const unpacked = `app.asar.unpacked/${addon}`;
+
+  test.each(['darwin', 'linux', 'win32'])(
+    'enforces the Spaces addon layout for %s',
+    (electronPlatformName) => {
+      const context = { electronPlatformName, arch: 3 };
+      const target = {
+        darwin: 'darwin-arm64',
+        linux: 'linux-arm64-gnu',
+        win32: 'win32-arm64-msvc',
+      }[electronPlatformName];
+      const disk = soundDisk(target).filter((file) => file !== unpacked);
+      const check = (asarFiles, diskFiles) =>
+        assertPackagedBundle(packResources({ asarFiles, diskFiles }), context);
+      if (electronPlatformName === 'darwin') {
+        expect(() => check([...SOUND_ASAR, addon], [...disk, unpacked])).not.toThrow();
+        expect(() => check([...SOUND_ASAR, addon], disk)).toThrow(unpacked);
+      } else {
+        expect(() => check(SOUND_ASAR, disk)).not.toThrow();
+        expect.soft(() => check([...SOUND_ASAR, addon], disk)).toThrow(addon);
+        expect(() => check(SOUND_ASAR, [...disk, unpacked])).toThrow(addon);
+      }
+    },
+  );
+
   test.each([
     ['darwin', 1, 'darwin-x64'],
     ['darwin', 3, 'darwin-arm64'],

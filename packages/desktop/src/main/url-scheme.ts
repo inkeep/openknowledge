@@ -391,8 +391,13 @@ function hasAppHost(input: string, host: string, protocolScheme: string): boolea
   }
 }
 
+export interface ExternalOpen {
+  readonly preferredDisplayId?: number;
+}
+
 interface ProtocolHandlerDeps {
-  routeLink(link: AppLink): void;
+  routeLink(link: AppLink, externalOpen: ExternalOpen): void;
+  cursorDisplayId?(): number | undefined;
   confirmLinkDestination(link: FileOrFolderLink, location: LinkLocation): Promise<boolean>;
   app: {
     on(event: 'open-url', cb: (event: { preventDefault: () => void }, url: string) => void): void;
@@ -409,6 +414,7 @@ interface ProtocolHandlerDeps {
     on(event: 'second-instance', cb: (event: unknown, argv: readonly string[]) => void): void;
     on(event: 'will-quit', cb: () => void): void;
     whenReady(): Promise<void>;
+    isReady?(): boolean;
     isPackaged: boolean;
     setAsDefaultProtocolClient(scheme: string): boolean;
     removeAsDefaultProtocolClient(scheme: string): boolean;
@@ -502,11 +508,15 @@ export function registerProtocolHandler(deps: ProtocolHandlerDeps): ProtocolHand
     deps.log?.info?.({ outcome }, '[receive] action=link-consent');
   };
 
-  const askThenRoute = (link: FileOrFolderLink, location: LinkLocation): void => {
+  const askThenRoute = (
+    link: FileOrFolderLink,
+    location: LinkLocation,
+    origin: ExternalOpen,
+  ): void => {
     void deps.confirmLinkDestination(link, location).then(
       (approved) => {
         logConsent(approved ? 'approved' : 'declined');
-        if (approved) deps.routeLink(link);
+        if (approved) deps.routeLink(link, origin);
       },
       (err: unknown) => {
         deps.log?.error({ err }, '[url-scheme] link destination prompt failed');
@@ -515,13 +525,13 @@ export function registerProtocolHandler(deps: ProtocolHandlerDeps): ProtocolHand
     );
   };
 
-  const askOrRoute = (link: FileOrFolderLink): void => {
+  const askOrRoute = (link: FileOrFolderLink, origin: ExternalOpen): void => {
     const location = locationToAskAbout(link, platform);
-    if (location === null) deps.routeLink(link);
-    else askThenRoute(link, location);
+    if (location === null) deps.routeLink(link, origin);
+    else askThenRoute(link, location, origin);
   };
 
-  const routeUrl = (url: string): void => {
+  const routeUrl = (url: string, origin: ExternalOpen): void => {
     const link = parseAppLink(url, protocolScheme, { cloudProjects: deps.cloudProjects });
     if (link === null) {
       deps.log?.warn({}, '[url-scheme] dropped malformed URL');
@@ -530,7 +540,7 @@ export function registerProtocolHandler(deps: ProtocolHandlerDeps): ProtocolHand
     switch (link.kind) {
       case 'file':
       case 'folder':
-        askOrRoute(link);
+        askOrRoute(link, origin);
         return;
       case 'home':
       case 'cloud-brain':
@@ -541,7 +551,7 @@ export function registerProtocolHandler(deps: ProtocolHandlerDeps): ProtocolHand
       case 'agent-sign-in':
       case 'reveal':
       case 'new-window':
-        deps.routeLink(link);
+        deps.routeLink(link, origin);
         return;
       default:
         link satisfies never;
@@ -553,29 +563,39 @@ export function registerProtocolHandler(deps: ProtocolHandlerDeps): ProtocolHand
     while (urlQueue.length > 0) urlQueue.shift()?.();
   };
 
-  const enqueueOrRun = (route: () => void): void => {
-    if (flushed) route();
-    else urlQueue.push(route);
+  let preReady: ExternalOpen = {};
+  const sample = (): ExternalOpen => ({ preferredDisplayId: deps.cursorDisplayId?.() });
+  const enqueueOrRun = (route: (origin: ExternalOpen) => void): void => {
+    if (platform === 'darwin' && !flushed && !deps.app.isReady?.()) {
+      urlQueue.push(() => route(preReady));
+      return;
+    }
+    const origin = platform === 'darwin' ? sample() : {};
+    if (flushed) route(origin);
+    else urlQueue.push(() => route(origin));
   };
 
   const enqueueOrRouteLink = (link: AppLink): void => {
-    enqueueOrRun(() => deps.routeLink(link));
+    enqueueOrRun((origin) => deps.routeLink(link, origin));
   };
 
   const enqueueOrRoute = (url: string): void => {
     settleNow();
-    enqueueOrRun(() => routeUrl(url));
+    enqueueOrRun((origin) => routeUrl(url, origin));
   };
 
-  const routeSystemOpen = (link: AppLink): void => {
-    deps.routeLink(link);
+  const routeSystemOpen = (link: AppLink, origin: ExternalOpen): void => {
+    deps.routeLink(link, origin);
   };
 
-  const enqueueOrRouteFile = (filePath: string, route: (link: FileOrFolderLink) => void): void => {
+  const enqueueOrRouteFile = (
+    filePath: string,
+    route: (link: FileOrFolderLink, origin: ExternalOpen) => void,
+  ): void => {
     settleNow();
     const path = absoluteFilePath(filePath);
     if (path === null) deps.log?.warn({}, '[url-scheme] dropped malformed URL');
-    else enqueueOrRun(() => route({ kind: 'file', path }));
+    else enqueueOrRun((origin) => route({ kind: 'file', path }, origin));
   };
 
   deps.app.on('open-url', (event, url) => {
@@ -650,6 +670,7 @@ export function registerProtocolHandler(deps: ProtocolHandlerDeps): ProtocolHand
 
   void deps.app.whenReady().then(() => {
     if (platform === 'darwin') {
+      if (urlQueue.length > 0) preReady = sample();
       schedule(() => settleNow(), URL_LAUNCH_SETTLE_GRACE_MS);
     }
   });

@@ -45,6 +45,9 @@ const commonFiles = [
 export function soundDisk(...targets: string[]): readonly string[] {
   return [
     ...commonFiles,
+    ...(targets.some((target) => target.startsWith('darwin-'))
+      ? ['app.asar.unpacked/out/native/macos-spaces.node']
+      : []),
     ...NATIVE_DIRS.flatMap((dir) => targets.map((target) => `${dir}/native-config.${target}.node`)),
   ];
 }

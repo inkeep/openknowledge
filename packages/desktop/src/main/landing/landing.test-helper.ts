@@ -8,7 +8,12 @@ import {
   type AppWindowId,
   createAppWindowRegistry,
 } from '../app-windows/registry.ts';
-import { type AppState, emptyState, type PersistedWindowBounds } from '../state-store.ts';
+import {
+  type AppState,
+  emptyState,
+  type PersistedWindowBounds,
+  type WindowIdentity,
+} from '../state-store.ts';
 import {
   createLandingCore,
   type SavedLoneFile,
@@ -73,6 +78,7 @@ export function landingRig(initial: AppState = emptyState()) {
   const settled = new Map<number, number>();
   const loads = new Map<number, number>();
   const reportedFrom = new Map<number, string>();
+  const identities = new Map<number, WindowIdentity>();
   const frames = new Map<number, PersistedWindowBounds>([[1, FRAME]]);
   const viewListeners = new Set<() => void>();
   const viewsChanged = () => {
@@ -91,6 +97,8 @@ export function landingRig(initial: AppState = emptyState()) {
 
   const core = createLandingCore<number>({
     windows: {
+      foreground() {},
+      spaceOf: () => ({ onActiveSpace: null, restoringHidden: false }),
       mainWindows: () => registry.windows().map((window) => window.id),
       openMain: (target, placement) => {
         const page = pageWindow(nextId, events);
@@ -110,6 +118,7 @@ export function landingRig(initial: AppState = emptyState()) {
         raised.push(window);
         events.push({ kind: 'raise', id: window });
       },
+      identityOf: (window) => identities.get(window) ?? {},
       boundsOf: (window) => frames.get(window) ?? null,
     },
     others: {
@@ -207,6 +216,7 @@ export function landingRig(initial: AppState = emptyState()) {
     sent,
     lastDelivery,
     frames,
+    identities,
     raised,
     loneFilesOpened,
     notesRestored,

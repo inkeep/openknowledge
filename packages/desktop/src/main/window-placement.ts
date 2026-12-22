@@ -1,3 +1,9 @@
+import type { BrowserWindow, Display, Screen } from 'electron';
+import { cascadePosition } from './cascade-position.ts';
+import type { WindowPlacementRequest } from './landing/landing.ts';
+import type { MacosSpacesBridge } from './macos-spaces.ts';
+import { newMainWindowBounds } from './main-window-size.ts';
+import type { createRestoreSpaceCoordinator } from './restore-space-coordinator.ts';
 import {
   type PersistedWindowBounds,
   type RestoredWindow,
@@ -52,4 +58,124 @@ export function sortWindowsByFocusSequence(
   return [...windows].sort(
     (a, b) => (focusSeq.get(windowRestoreKey(a)) ?? 0) - (focusSeq.get(windowRestoreKey(b)) ?? 0),
   );
+}
+
+export function createWindowPlacement(deps: {
+  screen: Pick<Screen, 'getAllDisplays' | 'getPrimaryDisplay' | 'getDisplayMatching'>;
+  focused(): BrowserWindow | null;
+  cursorDisplay(): Display;
+  spaces: MacosSpacesBridge;
+  restoreSpaces: Pick<
+    ReturnType<typeof createRestoreSpaceCoordinator>,
+    'register' | 'isRestoringUnsettled' | 'isFullScreenPending'
+  >;
+}) {
+  const { screen, restoreSpaces } = deps;
+  const cascadeOrder: BrowserWindow[] = [];
+
+  function pickCascadeAnchor(display?: Display): BrowserWindow | undefined {
+    const eligible = (win: BrowserWindow) =>
+      !win.isDestroyed() &&
+      !win.isMinimized() &&
+      !win.isFullScreen() &&
+      (!display ||
+        (screen.getDisplayMatching(win.getBounds()).id === display.id &&
+          !restoreSpaces.isRestoringUnsettled(win) &&
+          deps.spaces.isOnActiveSpace(win) !== false));
+    const focused = deps.focused();
+    if (focused && cascadeOrder.includes(focused) && eligible(focused)) return focused;
+    return cascadeOrder.findLast(eligible);
+  }
+
+  function registerCascadeAnchor(win: BrowserWindow): void {
+    cascadeOrder.push(win);
+    win.on('closed', () => {
+      const idx = cascadeOrder.indexOf(win);
+      if (idx !== -1) cascadeOrder.splice(idx, 1);
+    });
+  }
+
+  function applyCascadePosition(win: BrowserWindow): void {
+    const anchor = pickCascadeAnchor();
+    if (anchor) {
+      const anchorBounds = anchor.getBounds();
+      const { width, height } = win.getBounds();
+      const pos = cascadePosition({
+        anchor: { x: anchorBounds.x, y: anchorBounds.y },
+        size: { width, height },
+        workArea: screen.getDisplayMatching(anchorBounds).workArea,
+      });
+      if (pos) win.setPosition(pos.x, pos.y);
+    }
+    registerCascadeAnchor(win);
+  }
+
+  function placeNewMainWindow(win: BrowserWindow, preferredDisplayId?: number): void {
+    const preferred =
+      preferredDisplayId === undefined
+        ? undefined
+        : (screen.getAllDisplays().find((display) => display.id === preferredDisplayId) ??
+          deps.cursorDisplay());
+    const anchorBounds = pickCascadeAnchor(preferred)?.getBounds() ?? null;
+    const display =
+      preferred ??
+      (anchorBounds === null
+        ? screen.getPrimaryDisplay()
+        : screen.getDisplayMatching(anchorBounds));
+    win.setBounds(newMainWindowBounds({ anchor: anchorBounds, workArea: display.workArea }));
+    registerCascadeAnchor(win);
+  }
+
+  function placeAppWindow(
+    win: BrowserWindow,
+    bounds: PersistedWindowBounds | null,
+    minSize: { readonly width: number; readonly height: number },
+    options: {
+      kind: 'main' | 'note' | 'lone-file';
+      restore?: WindowPlacementRequest['restore'];
+      externalOpen?: WindowPlacementRequest['externalOpen'];
+      deferred?: boolean;
+    },
+  ): void {
+    const placement =
+      bounds === null
+        ? null
+        : resolveRestoredPlacement({
+            saved: bounds,
+            workAreas: screen.getAllDisplays().map((display) => display.workArea),
+            minSize,
+          });
+    if (options.restore) {
+      restoreSpaces.register(win, {
+        restore: options.restore,
+        deferred: options.deferred,
+        fullscreen: placement?.fullscreen === true,
+      });
+    }
+    if (placement === null) {
+      const displayId = options.externalOpen?.preferredDisplayId;
+      if (options.kind === 'main' || displayId !== undefined) placeNewMainWindow(win, displayId);
+      else applyCascadePosition(win);
+      return;
+    }
+    win.setBounds(placement.bounds);
+    if (placement.fullscreen ? !options.restore : placement.maximize) {
+      win.once('show', () => {
+        if (win.isDestroyed()) return;
+        if (placement.fullscreen) win.setFullScreen(true);
+        else win.maximize();
+      });
+    }
+    registerCascadeAnchor(win);
+  }
+
+  function boundsOf(win: BrowserWindow): PersistedWindowBounds {
+    return {
+      ...win.getNormalBounds(),
+      isMaximized: win.isMaximized(),
+      isFullScreen: win.isFullScreen() || restoreSpaces.isFullScreenPending(win),
+    };
+  }
+
+  return { placeAppWindow, applyCascadePosition, boundsOf };
 }

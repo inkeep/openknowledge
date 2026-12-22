@@ -20,8 +20,8 @@ import {
 import type { OkServerRestartOutcome } from '../shared/bridge-contract.ts';
 import { isCloudBrainKey } from './cloud/types.ts';
 import type { WindowInstanceLabels } from './instance-identity.ts';
+import type { WindowPlacementRequest } from './landing/landing.ts';
 import type { SpawnedServerStop, SpawnedServerStopMode } from './spawned-server-stop.ts';
-import type { PersistedWindowBounds } from './state-store.ts';
 
 export const RESTART_SIGTERM_GRACE_MS = 3_000;
 
@@ -158,6 +158,8 @@ export interface EphemeralOpenIdentity {
   documentPath: string;
 }
 
+type EphemeralOpen = EphemeralOpenIdentity & Partial<WindowPlacementRequest>;
+
 export interface SpawnedServer {
   readonly pid: number;
   readExit(): { code: number | null; signal: string | null } | null;
@@ -222,11 +224,12 @@ type SpawnCliServer = (opts: {
 }) => Promise<SpawnedServer>;
 
 export interface WindowManagerDeps {
-  createLoneFileWindow(opts: {
-    title: string;
-    focusKey: string;
-    bounds: PersistedWindowBounds | null;
-  }): {
+  createLoneFileWindow(
+    opts: WindowPlacementRequest & {
+      title: string;
+      focusKey: string;
+    },
+  ): {
     window: BrowserWindowLike;
     loaded: Promise<void>;
   };
@@ -591,12 +594,7 @@ export class WindowManager {
     });
   }
 
-  async createEphemeralWindow(opts: {
-    canonicalFilePath: string;
-    contentDir: string;
-    documentPath: string;
-    bounds?: PersistedWindowBounds | null;
-  }): Promise<BrainContext> {
+  async createEphemeralWindow(opts: EphemeralOpen): Promise<BrainContext> {
     const canonicalKey = this.canonicalizeKey(opts.canonicalFilePath);
     const existing = this.windowsByPath.get(canonicalKey);
     if (existing) {
@@ -649,12 +647,7 @@ export class WindowManager {
   }
 
   private async spawnEphemeralWindow(
-    opts: {
-      canonicalFilePath: string;
-      contentDir: string;
-      documentPath: string;
-      bounds?: PersistedWindowBounds | null;
-    },
+    opts: EphemeralOpen,
     canonicalKey: string,
   ): Promise<BrainContext> {
     const {
@@ -736,6 +729,8 @@ export class WindowManager {
       title: formatEditorTitle(brainName),
       focusKey: canonicalKey,
       bounds: opts.bounds ?? null,
+      restore: opts.restore,
+      externalOpen: opts.externalOpen,
     });
 
     const context: BrainContext = {

@@ -294,17 +294,23 @@ function linkHandler(
   const events = new EventEmitter();
   const ready = Promise.withResolvers<void>();
   const routed: AppLink[] = [];
+  const displays: (number | undefined)[] = [];
+  let cursor = 1;
+  let isReady = false;
   const timers: (() => void)[] = [];
   const onRelaunchWithoutTarget = vi.fn();
   const control = registerProtocolHandler({
     app: {
       on: events.on.bind(events),
       whenReady: () => ready.promise,
+      isReady: () => isReady,
       isPackaged: true,
       setAsDefaultProtocolClient: () => true,
       removeAsDefaultProtocolClient: () => true,
     },
-    routeLink: (link) => {
+    cursorDisplayId: () => cursor,
+    routeLink: (link, origin) => {
+      displays.push(origin?.preferredDisplayId);
       routed.push(link);
     },
     cloudProjects: true,
@@ -323,6 +329,10 @@ function linkHandler(
   });
   return {
     control,
+    displays,
+    move: (id: number) => {
+      cursor = id;
+    },
     routed,
     onRelaunchWithoutTarget,
     launchSettled: async () => {
@@ -333,6 +343,7 @@ function linkHandler(
       for (const timer of timers.splice(0)) timer();
     },
     ready: async () => {
+      isReady = true;
       ready.resolve();
       await ready.promise;
     },
@@ -417,6 +428,33 @@ describe('a web address macOS hands to the app because the app is associated wit
     server: 'https://app.example' as CloudServer,
     path: '/acme/team-wiki/~/plans/q3.md',
   };
+
+  test.for(['darwin', 'win32', 'linux'] as const)(
+    'each %s external request keeps its own display through the launch queue',
+    async (platform) => {
+      const h = linkHandler([], platform);
+      h.emit('open-url', 'openknowledge://screen?name=settings');
+      h.move(2);
+      await h.ready();
+      h.move(3);
+      h.emit('open-file', resolve(tmpdir(), 'todo.md'));
+      h.move(4);
+      h.emit('continue-activity', WEB_PAGE, {}, { webpageURL: page });
+      h.move(5);
+      h.emit('second-instance', ['app', 'openknowledge://screen?name=settings']);
+      h.move(6);
+      h.control.drainQueuedUrls();
+      expect(h.routed.map((link) => link.kind)).toEqual([
+        'settings',
+        'file',
+        'cloud-page',
+        'settings',
+      ]);
+      expect(h.displays).toEqual(
+        platform === 'darwin' ? [2, 3, 4, 5] : [undefined, undefined, undefined, undefined],
+      );
+    },
+  );
 
   test('that starts the app ends the launch wait and routes once the landing drains it', async () => {
     const h = linkHandler(['/Applications/OpenKnowledge'], 'darwin');

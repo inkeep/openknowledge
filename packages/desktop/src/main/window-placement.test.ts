@@ -1,6 +1,10 @@
-import { describe, expect, test } from 'vitest';
-import type { PersistedWindowBounds, RestoredWindow } from './state-store.ts';
+import { EventEmitter } from 'node:events';
+import { describe, expect, onTestFinished, test, vi } from 'vitest';
+import type { MacosSpacesBridge } from './macos-spaces.ts';
+import { createRestoreSpaceCoordinator } from './restore-space-coordinator.ts';
+import type { PersistedWindowBounds, RestoredWindow, WindowIdentity } from './state-store.ts';
 import {
+  createWindowPlacement,
   MIN_VISIBLE_WIDTH_PX,
   resolveRestoredPlacement,
   sortWindowsByFocusSequence,
@@ -165,4 +169,188 @@ describe('sortWindowsByFocusSequence', () => {
   test('empty input → empty output', () => {
     expect(sortWindowsByFocusSequence([], new Map())).toEqual([]);
   });
+});
+
+const CURSOR = { x: 4480, y: 0, width: 1600, height: 1000 };
+
+function placementRig() {
+  const primary = { id: 1, workArea: PRIMARY };
+  const secondary = { id: 2, workArea: SECONDARY_RIGHT };
+  const cursor = { id: 3, workArea: CURSOR };
+  const shown = new Set<object>();
+  const elsewhere = new Set<object>();
+  const moves: string[] = [];
+  const spaces: MacosSpacesBridge = {
+    available: true,
+    canMoveSpaces: true,
+    captureSpace: () => null,
+    isOnActiveSpace: (win) => (shown.has(win) ? !elsewhere.has(win) : null),
+    isAssignedToSpace: () => ({ assigned: true, spaceCount: 1 }),
+    moveToSpaceUuid: (_win, target) => {
+      moves.push(target.spaceUuid);
+      return { outcome: 'moved' };
+    },
+  };
+  const restoreSpaces = createRestoreSpaceCoordinator({
+    bridge: spaces,
+    mayRaise: () => false,
+    report: () => {},
+  });
+  onTestFinished(() => restoreSpaces.dispose());
+  const placement = createWindowPlacement({
+    screen: {
+      getAllDisplays: () => [primary, secondary, cursor],
+      getPrimaryDisplay: () => primary,
+      getDisplayMatching: ({ x }) =>
+        x >= CURSOR.x ? cursor : x >= SECONDARY_RIGHT.x ? secondary : primary,
+    },
+    cursorDisplay: () => cursor,
+    spaces,
+    focused: () => null,
+    restoreSpaces,
+  });
+  function open(
+    kind: 'main' | 'lone-file',
+    saved: PersistedWindowBounds | null,
+    {
+      display,
+      restore,
+      hidden = false,
+    }: { display?: number; restore?: WindowIdentity; hidden?: boolean } = {},
+  ) {
+    const win = Object.assign(new EventEmitter(), {
+      frame: { x: 0, y: 25, width: 1280, height: 800 },
+      fullscreen: false,
+      webContents: new EventEmitter(),
+      getBounds: () => win.frame,
+      getNormalBounds: () => win.frame,
+      setBounds: (rect: typeof win.frame) => {
+        win.frame = rect;
+      },
+      setPosition: (x: number, y: number) => {
+        win.frame = { ...win.frame, x, y };
+      },
+      setFullScreen: (value: boolean) => {
+        win.fullscreen = value;
+      },
+      isVisible: () => shown.has(win),
+      isFullScreen: () => win.fullscreen,
+      isMaximized: () => false,
+      isMinimized: () => false,
+      isDestroyed: () => false,
+      show() {
+        shown.add(win);
+        win.emit('show');
+      },
+    });
+    placement.placeAppWindow(win, saved, MIN_SIZE, {
+      kind,
+      restore,
+      externalOpen: display === undefined ? undefined : { preferredDisplayId: display },
+    });
+    if (!hidden) win.show();
+    return win;
+  }
+  return { open, elsewhere, moves, boundsOf: placement.boundsOf };
+}
+
+test.each(['main', 'lone-file'] as const)(
+  'an external %s window centers on its display unless a peer on this Space can anchor it',
+  (kind) => {
+    const r = placementRig();
+    r.open('main', bounds());
+    const peer = r.open('lone-file', bounds({ x: 2010, y: 90 }));
+    expect(peer.frame).toEqual({ x: 2010, y: 90, width: 1280, height: 800 });
+    const centered = { x: 2320, y: 157, width: 1760, height: 1100 };
+    r.elsewhere.add(peer);
+    const local = r.open(kind, null, { display: 2 });
+    expect(local.frame).toEqual(centered);
+    r.elsewhere.add(local);
+    r.elsewhere.delete(peer);
+    expect(r.open(kind, null, { display: 2, hidden: true }).frame).toMatchObject({
+      x: 2038,
+      y: 118,
+    });
+    expect(r.open(kind, null, { display: 42 }).frame).toEqual({
+      x: 4624,
+      y: 90,
+      width: 1312,
+      height: 820,
+    });
+  },
+);
+
+test.each([
+  ['minimized', { isMinimized: () => true }],
+  ['fullscreen', { isFullScreen: () => true }],
+] as const)('a %s peer does not anchor an external window', (_state, state) => {
+  const r = placementRig();
+  Object.assign(r.open('main', bounds({ x: 2010, y: 90 })), state);
+  expect(r.open('main', null, { display: 2 }).frame).toMatchObject({ x: 2320, y: 157 });
+});
+
+test('a window still returning to another Space does not anchor an external window', () => {
+  const r = placementRig();
+  r.open('main', bounds({ x: 2010, y: 90 }), {
+    restore: { spatial: { macos: { spaceUuid: 'west' } } },
+    hidden: true,
+  });
+  expect(r.open('main', null, { display: 2 }).frame).toMatchObject({ x: 2320, y: 157 });
+});
+
+test.each([
+  ['main', undefined],
+  ['lone-file', undefined],
+  ['main', 2],
+  ['lone-file', 2],
+] as const)(
+  '%s windows opened together for display %s step apart before any of them shows',
+  (kind, display) => {
+    const r = placementRig();
+    const [first, second, third] = [1, 2, 3].map(
+      () => r.open(kind, null, { display, hidden: true }).frame,
+    );
+    expect(second).toMatchObject({ x: first.x + 28, y: first.y + 28 });
+    expect(third).toMatchObject({ x: first.x + 56, y: first.y + 56 });
+  },
+);
+
+test('placing a restored window returns it to its saved Space, or to fullscreen', ({
+  onTestFinished,
+}) => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  const r = placementRig();
+  r.open('main', bounds(), { restore: { spatial: { macos: { spaceUuid: 'west' } } } });
+  const fullscreen = r.open('main', bounds({ isFullScreen: true }), { restore: {} });
+  vi.runAllTimers();
+  expect(r.moves).toEqual(['west']);
+  expect(fullscreen.fullscreen).toBe(true);
+});
+
+test('quitting before a restored window goes fullscreen saves it as fullscreen, and an ordinary one as ordinary', () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  const r = placementRig();
+  const restore = { spatial: { macos: { spaceUuid: 'west' } } };
+  const ordinary = r.open('main', bounds(), { restore, hidden: true });
+  const saved = bounds({ isFullScreen: true });
+  const fullscreen = r.open('main', saved, { restore, hidden: true });
+  const expectSaved = () => {
+    expect(r.boundsOf(fullscreen)).toEqual(saved);
+    expect(r.boundsOf(ordinary)).toEqual(bounds());
+  };
+  expectSaved();
+  fullscreen.show();
+  vi.advanceTimersByTime(1000);
+  expect(fullscreen.fullscreen).toBe(false);
+  expectSaved();
+  ordinary.show();
+  vi.runAllTimers();
+  expect(fullscreen.fullscreen).toBe(true);
+  expectSaved();
 });

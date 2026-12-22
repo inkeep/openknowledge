@@ -76,6 +76,14 @@ const CHECKS: BuildArtifactCheck[] = [
   },
 ];
 
+if (process.platform === 'darwin') {
+  CHECKS.push({
+    name: 'macOS Spaces',
+    out: resolve(DESKTOP_PKG, 'out/native/macos-spaces.node'),
+    srcs: [resolve(DESKTOP_PKG, 'native/macos-spaces/macos_spaces.mm')],
+  });
+}
+
 export interface GuardDeps {
   checks?: readonly BuildArtifactCheck[];
   exists?: (path: string) => boolean;

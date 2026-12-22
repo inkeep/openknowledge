@@ -199,6 +199,7 @@ describe('the real CHECKS list, not an injected one', () => {
       'utility server entry',
       '@inkeep/openknowledge CLI',
       '@inkeep/openknowledge CLI executable',
+      ...(process.platform === 'darwin' ? ['macOS Spaces'] : []),
     ]);
   });
 });
@@ -215,6 +216,9 @@ it.each([
   ['src/main/desktop-uninstall-handoff.ts', ['app main']],
   ['cli/src/bin.ts', ['@inkeep/openknowledge CLI executable']],
   ['cli/src/cli.ts', ['@inkeep/openknowledge CLI executable']],
+  ...(process.platform === 'darwin'
+    ? ([['native/macos-spaces/macos_spaces.mm', ['macOS Spaces']]] as const)
+    : []),
 ] as const)('guards the entry emitted for %s', (source, artifacts) => {
   const verdict = evaluateBuild({
     exists: () => true,

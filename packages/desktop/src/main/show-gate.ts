@@ -10,12 +10,16 @@ interface ShowGateRegistryDeps {
   setTimeout: (cb: () => void, ms: number) => unknown;
   clearTimeout?: (handle: unknown) => void;
   timeoutMs?: number;
+  onClaimForeground?: (window: BrowserWindowLike) => void;
   onShown?: (kind: OkDesktopWindowKind) => void;
   shouldRevealInactive?: () => boolean;
 }
 
 export interface ShowGateRegistry {
-  register(window: BrowserWindowLike, opts: { kind: OkDesktopWindowKind }): () => void;
+  register(
+    window: BrowserWindowLike,
+    opts: { kind: OkDesktopWindowKind; focusAllowed?: boolean },
+  ): () => void;
   fireThemeApplied(window: BrowserWindowLike): void;
 }
 
@@ -142,6 +146,7 @@ export function createShowGateRegistry(deps: ShowGateRegistryDeps): ShowGateCont
 
   return {
     claimForeground(window) {
+      deps.onClaimForeground?.(window);
       for (const [pending, state] of states) {
         state.focusAllowed = pending === window;
       }
@@ -152,7 +157,7 @@ export function createShowGateRegistry(deps: ShowGateRegistryDeps): ShowGateCont
         readyToShow: false,
         themeApplied: false,
         shown: false,
-        focusAllowed: true,
+        focusAllowed: opts.focusAllowed ?? true,
         kind,
         timerHandle: undefined,
       };

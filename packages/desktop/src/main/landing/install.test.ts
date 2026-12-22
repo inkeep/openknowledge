@@ -22,13 +22,24 @@ import {
   createAppWindowRegistry,
 } from '../app-windows/registry.ts';
 import { dispatchMenuCommand, type MenuCommandLanding } from '../menu-dispatch-command.ts';
-import { type AppState, emptyState, recordRecentBrain, setSavedWindows } from '../state-store.ts';
+import { installNoteWindows } from '../note-window.ts';
+import { createRestoreSpaceCoordinator } from '../restore-space-coordinator.ts';
+import { createShowGateRegistry } from '../show-gate.ts';
+import {
+  type AppState,
+  emptyState,
+  recordRecentBrain,
+  type SavedWindow,
+  setSavedWindows,
+} from '../state-store.ts';
 import { registerProtocolHandler } from '../url-scheme.ts';
 import { createShellWindowStates } from '../window-states/window-states.ts';
 import type { AccountSignOutOutcome, BackgroundProcessState } from './account-relay.ts';
+import { planLoneFile } from './app-links.ts';
 import { installLanding, NotAnAppWindowError } from './install.ts';
 import {
   APP_ADDRESS,
+  FRAME,
   type PageWindow,
   pageWindow,
   type WindowEvent,
@@ -53,6 +64,12 @@ const UPDATE_CHECK_LINK = { kind: 'settings', section: 'about', checkForUpdates:
 type Handler = (event: AppWindowSender, raw: unknown) => Promise<unknown>;
 
 interface InstallRigOptions {
+  readonly prepare?: (placement: import('./landing.ts').WindowPlacementRequest) => void;
+  readonly spaceOf?: (id: AppWindowId) => {
+    onActiveSpace: boolean | null;
+    restoringHidden: boolean;
+  };
+  readonly foreground?: (id?: AppWindowId) => void;
   readonly initial?: AppState;
   readonly origin?: string | null;
   readonly backgroundProcess?: BackgroundProcessState;
@@ -75,6 +92,7 @@ function installRig(options: InstallRigOptions = {}) {
   const pages = new Map<number, PageWindow>();
   const opened: { id: AppWindowId; target: WindowTarget | null }[] = [];
   const loneFilesOpened: string[] = [];
+  const displays: (number | undefined)[] = [];
   const refusedFiles: string[] = [];
   const verdicts: Promise<BrainFileAdmission>[] = [];
   let focusedWindow: AppWindowId | undefined;
@@ -93,6 +111,18 @@ function installRig(options: InstallRigOptions = {}) {
     return add(page, kind, target);
   };
 
+  const notes = installNoteWindows({
+    presence: states,
+    openWindow: () => ({
+      id: openPage('note', null).id,
+      window: { isDestroyed: () => false, close() {}, on() {} },
+    }),
+    focusWindow: () => undefined,
+    identityOf: () => ({}),
+    boundsOf: () => FRAME,
+    deliverMainAction: () => undefined,
+  });
+
   const landing = installLanding<AppWindowId>({
     ipc: {
       handle: (channel, listener) => {
@@ -104,17 +134,25 @@ function installRig(options: InstallRigOptions = {}) {
     },
     registry,
     mainWindows: {
-      open: (target) => {
+      foreground: options.foreground ?? (() => undefined),
+      spaceOf: options.spaceOf ?? (() => ({ onActiveSpace: null, restoringHidden: false })),
+      open: (target, placement) => {
+        options.prepare?.(placement);
+        displays.push(placement.externalOpen?.preferredDisplayId);
         const { id } = openPage('main', target);
         opened.push({ id, target });
         return id;
       },
+      identityOf: () => ({}),
       boundsOf: () => null,
       bringToFront: () => undefined,
       focused: () => (focusedWindow === undefined ? undefined : registry.window(focusedWindow)),
     },
     loneFiles: {
-      open: async (path) => {
+      open: async (path, placement) => {
+        const planned = planLoneFile(path);
+        if (planned.kind === 'inside-brain-folder') return planned;
+        displays.push(placement.externalOpen?.preferredDisplayId);
         await options.loneFileOpening;
         openPage('lone-file', null);
         loneFilesOpened.push(path);
@@ -122,7 +160,11 @@ function installRig(options: InstallRigOptions = {}) {
       },
       saved: () => [],
     },
-    noteWindows: { saved: () => [], restore: () => undefined },
+    noteWindows: {
+      saved: () => notes.restorable(),
+      restore: (saved) => notes.restore(saved),
+      forget: (brain) => notes.forgetBrain(brain),
+    },
     views: states,
     startBrainByFolder: () => undefined,
     locateBrainFolder: async (brain) => options.folders?.[brainKey(brain)] ?? null,
@@ -242,6 +284,7 @@ function installRig(options: InstallRigOptions = {}) {
       events.flatMap((event) =>
         event.kind === 'send' && event.id === window ? [event.target] : [],
       ),
+    displays,
     opened: () => opened.map(({ target }) => target),
     loneFilesOpened,
     refusedFiles,
@@ -341,6 +384,22 @@ describe("a window's landing requests", () => {
     expect(r.landing.recentBrains().map(({ brain }) => brain)).toEqual([localBrain(2)]);
     expect(r.recentsChanged()).toBe(1);
   });
+
+  test('forgetting a brain drops its note still waiting to come back, and keeps the notes of other brains', async () => {
+    const [forgotten, kept] = [localBrain(1), localBrain(2)].map(
+      (brain): SavedWindow => ({
+        kind: 'note',
+        brain,
+        path: storedDocumentPath('today.md'),
+        bounds: FRAME,
+      }),
+    );
+    const r = installRig({ initial: setSavedWindows(emptyState(), [forgotten, kept]) });
+    await r.landing.start({ waitForLaunchLinks: async () => {}, drainQueuedLinks: () => {} });
+    r.landing.forgetBrain(localBrain(1));
+    r.landing.saveWindows();
+    expect(r.state().savedWindows?.filter(({ kind }) => kind === 'note')).toEqual([kept]);
+  });
 });
 
 describe('the start', () => {
@@ -348,6 +407,143 @@ describe('the start', () => {
   afterEach(() => {
     if (root !== '') rmSync(root, { recursive: true, force: true });
     root = '';
+  });
+
+  test.each(['settings', 'report-bug', 'sign-in', 'new-window'] as const)(
+    'a new %s window retains the external display',
+    async (kind) => {
+      const r = installRig();
+      await r.landing.start({
+        waitForLaunchLinks: async () => {},
+        drainQueuedLinks: () => r.landing.routeLink({ kind }, { preferredDisplayId: 19 }),
+      });
+      expect(r.displays).toEqual([19]);
+    },
+  );
+
+  test.for([
+    ['cloud-brain', 'keeps the hidden window returning to that brain where it is', [], []],
+    ['file', 'keeps a restored window from taking focus over the file', ['west'], []],
+    ['refused file', 'leaves the final focus to the restored window', ['west'], [1]],
+    ['reveal', 'leaves the restored window its Space and the final focus', ['west'], [1]],
+  ] as const)('a %s link at launch %s', async ([kind, , moved, raised], { onTestFinished }) => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    root = realpathSync.native(mkdtempSync(join(tmpdir(), 'ok-landing-install-')));
+    const file = join(root, 'notes.md');
+    writeFileSync(file, '# Notes\n');
+    const refused = kind === 'refused file';
+    if (refused) mkdirSync(join(root, '.openknowledge'));
+    if (refused) writeFileSync(join(root, '.openknowledge', 'config.yml'), '');
+    const links = {
+      'cloud-brain': { kind: 'cloud-brain', brain: cloudBrain(1) },
+      file: { kind: 'file', path: file },
+      'refused file': { kind: 'file', path: file },
+      reveal: { kind: 'reveal' },
+    } as const;
+    const moves: string[] = [];
+    const focused: number[] = [];
+    const restore = createRestoreSpaceCoordinator({
+      mayRaise: () => true,
+      report: () => {},
+      bridge: {
+        available: true,
+        canMoveSpaces: true,
+        isOnActiveSpace: () => true,
+        captureSpace: () => null,
+        isAssignedToSpace: () => ({ assigned: true, spaceCount: 1 }),
+        moveToSpaceUuid: (_window, target) => {
+          moves.push(target.spaceUuid);
+          return { outcome: 'moved' };
+        },
+      },
+    });
+    let visible = false;
+    const win = Object.assign(new EventEmitter(), {
+      webContents: new EventEmitter(),
+      isVisible: () => visible,
+      isDestroyed: () => false,
+      isMinimized: () => false,
+      getNativeWindowHandle: () => Buffer.alloc(8),
+      focus() {
+        focused.push(1);
+      },
+      showInactive() {
+        visible = true;
+        win.emit('show');
+      },
+      show() {
+        win.showInactive();
+        win.focus();
+      },
+    });
+    const gate = createShowGateRegistry({
+      setTimeout: (cb, ms) => setTimeout(cb, ms),
+      clearTimeout: (handle) => clearTimeout(handle as NodeJS.Timeout),
+    });
+    const target = brainTarget(cloudBrain(1));
+    const spatial = { macos: { spaceUuid: 'west' } };
+    const r = installRig({
+      owners: {
+        [root]: Promise.resolve(
+          refused
+            ? {
+                kind: 'cloud-folder',
+                projectUrl: `${CLOUD_SERVER}/brains/${brainId(3)}`,
+                folder: root,
+                asked: root,
+              }
+            : { kind: 'untied', asked: root },
+        ),
+      },
+      initial: setSavedWindows(emptyState(), [{ kind: 'main', target, bounds: null, spatial }]),
+      spaceOf: () => ({ onActiveSpace: null, restoringHidden: restore.isRestoringUnsettled(win) }),
+      foreground(id) {
+        if (id === undefined) restore.cancelTrailingRaise();
+        else restore.claimForeground(win);
+      },
+      prepare(placement) {
+        if (!placement.restore) return;
+        restore.register(win, { restore: placement.restore, fullscreen: false });
+        gate.register(win, { kind: 'main', focusAllowed: !restore.isRestoringUnsettled(win) });
+      },
+    });
+    await r.landing.start({
+      waitForLaunchLinks: async () => {},
+      drainQueuedLinks() {
+        expect(restore.isRestoringUnsettled(win)).toBe(true);
+        r.landing.routeLink(links[kind], { preferredDisplayId: 3 });
+      },
+    });
+    expect(r.opened()).toEqual([target]);
+    expect(r.refusedFiles).toEqual(refused ? [file] : []);
+    restore.finishBatch();
+    win.emit('ready-to-show');
+    gate.fireThemeApplied(win);
+    vi.runAllTimers();
+    expect(moves).toEqual(moved);
+    expect(focused).toEqual(raised);
+  });
+
+  test('a queued external link leaves a restoring Home alone and opens on its receipt display', async () => {
+    const home = { kind: 'home', place: { host: 'device' } } as const;
+    const r = installRig({
+      initial: setSavedWindows(emptyState(), [{ kind: 'main', target: home, bounds: null }]),
+      spaceOf: () => ({ onActiveSpace: null, restoringHidden: true }),
+    });
+    await r.landing.start({
+      waitForLaunchLinks: async () => {},
+      drainQueuedLinks: () =>
+        r.landing.routeLink(
+          { kind: 'cloud-brain', brain: cloudBrain(1) },
+          { preferredDisplayId: 7 },
+        ),
+    });
+    expect(r.opened()).toEqual([home, brainTarget(cloudBrain(1))]);
+    expect(r.displays).toEqual([undefined, 7]);
+    expect(await r.load(1)).toEqual({ kind: 'take-target', result: home });
   });
 
   test('restores the saved windows, then waits for links handed over at launch, and lands them by the window rule', async () => {
@@ -736,6 +932,56 @@ describe('the recent brains a page reads and lands', () => {
     expect(r.sentTo(2)).toEqual([]);
     expect(r.opened()).toEqual([null, null]);
   });
+
+  test('an external land skips a remote Home and opens on its display, while exact brain and local Home matches still reuse', async () => {
+    const remoteHome = installRig({
+      spaceOf: () => ({ onActiveSpace: false, restoringHidden: false }),
+    });
+    remoteHome.landing.openNewWindow();
+    await remoteHome.load(1);
+    remoteHome.report(1, THIS_COMPUTER_HOME);
+    const target = brainTarget(cloudBrain(1));
+    remoteHome.landing.land(target, { preferredDisplayId: 23 });
+    expect(remoteHome.sentTo(1)).toEqual([]);
+    expect(remoteHome.opened()).toEqual([null, target]);
+    expect(remoteHome.displays).toEqual([undefined, 23]);
+
+    const exactBrain = installRig({
+      spaceOf: () => ({ onActiveSpace: false, restoringHidden: false }),
+    });
+    exactBrain.landing.openNewWindow();
+    await exactBrain.load(1);
+    exactBrain.report(1, { kind: 'brain', brain: cloudBrainRef(1), name: 'Wiki' });
+    exactBrain.landing.land(target, { preferredDisplayId: 23 });
+    expect(exactBrain.sentTo(1)).toEqual([target]);
+    expect(exactBrain.opened()).toEqual([null]);
+
+    const activeHome = installRig({
+      spaceOf: (id) => ({ onActiveSpace: id === 2, restoringHidden: false }),
+    });
+    activeHome.landing.openNewWindow();
+    activeHome.landing.openNewWindow();
+    await activeHome.load(1);
+    await activeHome.load(2);
+    activeHome.report(1, THIS_COMPUTER_HOME);
+    activeHome.report(2, THIS_COMPUTER_HOME);
+    activeHome.focus(2);
+    activeHome.focus(1);
+    activeHome.landing.land(target, { preferredDisplayId: 23 });
+    expect(activeHome.sentTo(1)).toEqual([]);
+    expect(activeHome.sentTo(2)).toEqual([target]);
+    expect(activeHome.opened()).toEqual([null, null]);
+
+    const inApp = installRig({
+      spaceOf: () => ({ onActiveSpace: false, restoringHidden: false }),
+    });
+    inApp.landing.openNewWindow();
+    await inApp.load(1);
+    inApp.report(1, THIS_COMPUTER_HOME);
+    inApp.landing.land(target);
+    expect(inApp.sentTo(1)).toEqual([target]);
+    expect(inApp.opened()).toEqual([null]);
+  });
 });
 
 describe('a web address clicked in a window', () => {
@@ -818,6 +1064,17 @@ describe('a web address the window rule hands on', () => {
     expect(r.opened()).toEqual([null]);
   });
 
+  test('a handoff from a note still navigates an existing Home on another Space', async () => {
+    const r = installRig({ spaceOf: () => ({ onActiveSpace: false, restoringHidden: false }) });
+    r.landing.openNewWindow();
+    await r.load(1);
+    r.report(1, THIS_COMPUTER_HOME);
+    const note = r.openPage('note', null);
+    expect(r.landing.followWindowRuleLink(handedFrom(note.id, '/acme/roadmap/~/plan'))).toBe(true);
+    expect(r.sentTo(1)).toEqual([page('/acme/roadmap/~/plan')]);
+    expect(r.opened()).toEqual([null]);
+  });
+
   test('opens no window for a burst of pages from a note pop-out that no window shows', async () => {
     const r = await showingWiki();
     const note = r.openPage('note', null);
@@ -852,6 +1109,25 @@ describe('a Markdown file opened for a link from a single-file window', () => {
   afterEach(() => {
     if (root !== '') rmSync(root, { recursive: true, force: true });
     root = '';
+  });
+
+  test('an external lone file keeps its own display while another link arrives', async () => {
+    root = realpathSync.native(mkdtempSync(join(tmpdir(), 'landing-file-')));
+    const file = join(root, 'notes.md');
+    writeFileSync(file, '# Notes');
+    const owner = Promise.withResolvers<FolderOwnerLookup>();
+    const r = installRig({ owners: { [root]: owner.promise } });
+    await r.landing.start({
+      waitForLaunchLinks: async () => {},
+      drainQueuedLinks() {
+        r.landing.routeLink({ kind: 'file', path: file }, { preferredDisplayId: 1 });
+        r.landing.routeLink({ kind: 'new-window' }, { preferredDisplayId: 2 });
+        expect(r.displays).toEqual([2]);
+        owner.resolve({ kind: 'untied', asked: root });
+      },
+    });
+    expect(r.loneFilesOpened).toEqual([file]);
+    expect(r.displays).toEqual([2, 1]);
   });
 
   test('opens alone in its own window and answers opened', async () => {

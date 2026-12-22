@@ -557,7 +557,9 @@ describe("a brain page's web address", () => {
   });
 
   test('that started the app at the saved name of a brain which another brain took restores the saved brain in a new window once the link shows the other brain', () => {
-    const r = rig(setSavedWindows(emptyState(), [savedWiki]));
+    const id = '9df81f91-55fa-4c34-9980-c32973cc5ae1';
+    const spatial = { macos: { spaceUuid: 'west' } };
+    const r = rig(setSavedWindows(emptyState(), [{ ...savedWiki, id, spatial }]));
     r.core.restoreSavedWindows({ fileExists: () => true });
     r.core.land(page('wiki', 'plans.md'));
     expect(r.load(1)).toEqual(page('wiki', 'plans.md'));
@@ -568,6 +570,10 @@ describe("a brain page's web address", () => {
       { kind: 'brain', brain: cloudBrain(1) },
       { kind: 'brain', brain: cloudBrain(1) },
     ]);
+    expect(r.opened[0]?.placement.restore).toEqual({ id, spatial, focusOrder: 0 });
+    const replacement = r.opened[1]?.placement.restore;
+    expect(replacement).toEqual({ id: expect.any(String) });
+    expect(replacement?.id).not.toBe(id);
   });
 
   test('that started the app at the saved name of its brain opens no second window once the link shows that brain', () => {
@@ -755,16 +761,27 @@ describe("a brain page's web address", () => {
       first,
     );
 
+    const identity = {
+      id: 'db481159-a508-4b1c-876b-c53f9b3c0a3f',
+      spatial: { macos: { spaceUuid: 'east' } },
+    };
+    r.identities.set(1, identity);
     r.core.saveWindows();
 
     expect(r.state().savedWindows).toEqual([
       {
+        ...identity,
         kind: 'main',
         target: { kind: 'brain', brain: cloudBrain(2), path: '/acme/wiki' },
         bounds: FRAME,
       },
-      { ...savedWiki, bounds: { ...FRAME, x: FRAME.x + 28, y: FRAME.y + 28 } },
+      {
+        ...savedWiki,
+        id: expect.any(String),
+        bounds: { ...FRAME, x: FRAME.x + 28, y: FRAME.y + 28 },
+      },
     ]);
+    expect(r.state().savedWindows?.[1]?.id).not.toBe(identity.id);
   });
 
   test('that shows another brain in a maximized window saves the owed brain in a frame that is not maximized', () => {
@@ -1233,19 +1250,54 @@ describe('restoring the saved windows', () => {
     { kind: 'main', target: null, bounds: null },
   ];
 
-  test('each saved window reopens with its target and its own frame, the most recently used raised, and the list is used once', () => {
+  test('passes each physical window its own saved placement and keeps dormant metadata', () => {
+    const spatial = { macos: { spaceUuid: 'west' } };
+    const id = '94d7fded-630d-4991-b7c6-5db2ad7c3b36';
+    const lone = { kind: 'lone-file', path: '/file.md', bounds: FRAME, id, spatial } as const;
+    const main = { kind: 'main', target: null, bounds: FRAME, spatial } as const;
+    const dormant = {
+      kind: 'note',
+      brain: cloudBrain(1),
+      path: storedDocumentPath('readme.md'),
+      bounds: FRAME,
+      spatial,
+    } as const;
+    const r = rig(setSavedWindows(emptyState(), [lone, main, dormant]));
+    r.core.restoreSavedWindows({ ...RESTORE, cloudServer: null });
+    expect(r.loneFilesOpened).toEqual([
+      { path: '/file.md', placement: { bounds: FRAME, restore: { id, spatial, focusOrder: 0 } } },
+    ]);
+    expect(r.opened[0]?.placement).toEqual({
+      bounds: FRAME,
+      restore: { spatial, focusOrder: 1 },
+    });
+    r.core.saveWindows();
+    expect(r.state().savedWindows?.at(-1)).toEqual(dormant);
+  });
+
+  test('each saved window reopens passively with its target, its own frame and its place in the list, which is used once', () => {
     const r = rig(setSavedWindows(emptyState(), savedWindows));
     expect(r.core.restoreSavedWindows(RESTORE).restored).toBe(5);
     expect(r.opened).toEqual([
-      { id: 1, target: null, placement: { bounds: null } },
-      { id: 2, target: { kind: 'home', place: workspace('ws_one') }, placement: { bounds: null } },
-      { id: 3, target: { kind: 'brain', brain: cloudBrain(1) }, placement: { bounds: FRAME } },
+      { id: 1, target: null, placement: { restore: { focusOrder: 4 }, bounds: null } },
+      {
+        id: 2,
+        target: { kind: 'home', place: workspace('ws_one') },
+        placement: { restore: { focusOrder: 2 }, bounds: null },
+      },
+      {
+        id: 3,
+        target: { kind: 'brain', brain: cloudBrain(1) },
+        placement: { restore: { focusOrder: 0 }, bounds: FRAME },
+      },
     ]);
-    expect(r.loneFilesOpened).toEqual([{ path: '/notes/todo.md', placement: { bounds: null } }]);
+    expect(r.loneFilesOpened).toEqual([
+      { path: '/notes/todo.md', placement: { restore: { focusOrder: 1 }, bounds: null } },
+    ]);
     expect(r.notesRestored).toEqual([
       [{ brain: cloudBrain(1), path: storedDocumentPath('plans/q3.md'), bounds: FRAME }],
     ]);
-    expect(r.raised).toEqual([3]);
+    expect(r.raised).toEqual([]);
     expect(r.state().savedWindows).toBeNull();
   });
 

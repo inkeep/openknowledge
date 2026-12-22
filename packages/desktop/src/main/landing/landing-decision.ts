@@ -1,5 +1,6 @@
 import { cloudBrainAddressOf } from '@inkeep/openknowledge-core';
 import type { WindowTarget } from '@inkeep/openknowledge-core/shell-bridge';
+import type { ExternalOpen } from '../url-scheme.ts';
 import {
   isAtAddress,
   placementOfTarget,
@@ -11,6 +12,8 @@ import {
 
 export interface LandingCandidate<Id> {
   readonly window: Id;
+  readonly onActiveSpace: boolean | null;
+  readonly restoringHidden: boolean;
   readonly placement: WindowPlacement;
   readonly confirmed: boolean;
   readonly startingWithNoTarget: boolean;
@@ -32,10 +35,17 @@ function reuse<Id>(candidate: LandingCandidate<Id> | undefined): LandingDecision
 export function decideLanding<Id>(
   target: WindowTarget,
   candidates: readonly LandingCandidate<Id>[],
+  externalOpen?: ExternalOpen,
 ): LandingDecision<Id> {
-  const onHome = candidates.find(
+  const homes = candidates.filter(
     ({ placement, startingWithNoTarget }) => placement.kind === 'home' || startingWithNoTarget,
   );
+  const eligible = externalOpen
+    ? homes.filter((home) => !home.restoringHidden && home.onActiveSpace !== false)
+    : homes;
+  const onHome = externalOpen
+    ? (eligible.find((home) => home.onActiveSpace) ?? eligible[0])
+    : homes[0];
   if (target.kind === 'cloud-page') {
     const address = cloudBrainAddressOf(target);
     const atAddress = candidates.filter(({ placement }) => isAtAddress(placement, address));
@@ -67,10 +77,13 @@ export function decideLanding<Id>(
       return reuse(atBrain ?? onHome);
     }
     case 'home': {
-      const atHome = candidates.find(
-        ({ placement }) => placement.kind === 'home' && samePlace(placement.place, wanted.place),
-      );
-      return reuse(atHome ?? onHome);
+      const matches = ({ placement }: LandingCandidate<Id>) =>
+        placement.kind === 'home' && samePlace(placement.place, wanted.place);
+      if (!externalOpen) return reuse(homes.find(matches) ?? onHome);
+      const activeMatch = eligible.find((home) => home.onActiveSpace && matches(home));
+      if (target.kind === 'home') return reuse(activeMatch ?? homes.find(matches) ?? onHome);
+      if (onHome?.onActiveSpace) return reuse(activeMatch ?? onHome);
+      return reuse(eligible.find(matches) ?? onHome);
     }
     case 'elsewhere': {
       const inPlace = candidates.find(({ placement }) => samePlace(placement.place, wanted.place));

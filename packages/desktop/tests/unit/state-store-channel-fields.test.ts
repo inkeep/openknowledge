@@ -58,6 +58,31 @@ describe('parseAppState — legacy updateChannel tolerance', () => {
     expect(reSerialized.updateChannel).toBeUndefined();
   });
 
+  test('legacy windows survive duplicate IDs and malformed or unknown placement fields independently', () => {
+    const row = { kind: 'main', target: null, bounds: null };
+    const id = '1542cecb-983d-439a-b9e1-968287865281';
+    const spatial = { macos: { spaceUuid: 'desktop-b' } };
+    const state = parseAppState({
+      schemaVersion: 1,
+      savedWindows: [
+        { kind: 'main', target: null },
+        { ...row, id, spatial: { macos: { spaceUuid: '' } } },
+        { ...row, id, spatial },
+        { ...row, id: 'not an id', spatial },
+        { ...row, id: 9, spatial: { macos: { spaceUuid: 'a', displayUuid: 1 } } },
+        { ...row, spatial: { unknown: {} } },
+      ],
+    });
+    expect(state?.savedWindows).toStrictEqual([
+      row,
+      { ...row, id },
+      { ...row, spatial },
+      { ...row, spatial },
+      row,
+      row,
+    ]);
+  });
+
   test('preserves a future schemaVersion verbatim — boot-side check decides what to do', () => {
     const parsed = parseAppState({
       recentBrains: [],

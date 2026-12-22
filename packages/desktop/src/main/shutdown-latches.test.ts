@@ -67,3 +67,16 @@ test('a close guard report with no shutdown latched leaves the session untouched
   expect(r.focusTrackingResumed).not.toHaveBeenCalled();
   expect(r.info).not.toHaveBeenCalled();
 });
+
+test.each(['before-quit', 'before-quit-for-update'] as const)(
+  'a late installation failure cannot discard the snapshot after %s',
+  (teardown) => {
+    const r = rig();
+    r.latches.latch('prepare-for-relaunch');
+    r.latches.latch(teardown);
+    r.latches.release('update-install-cancelled');
+    expect(r.latches.latched()).toBe(true);
+    expect(r.captureRestoreSnapshot.mock.calls).toEqual([['prepare-for-relaunch']]);
+    expect(r.discardRestoreSnapshot).not.toHaveBeenCalled();
+  },
+);

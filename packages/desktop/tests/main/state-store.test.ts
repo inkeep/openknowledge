@@ -485,6 +485,44 @@ describe('the state file keys windows and recent brains on identity', () => {
     expect(reloaded?.savedWindows).toEqual(windows);
   });
 
+  test('a signed-out quit keeps window identities and Spaces until the brain is forgotten', () => {
+    const spatial = { macos: { spaceUuid: 'space-east', displayUuid: 'Main' } };
+    const brain = cloudBrain(2);
+    const windows: SavedWindow[] = [
+      {
+        kind: 'main',
+        target: { kind: 'brain', brain },
+        bounds: FRAME,
+        spatial,
+        id: '0ed21d95-421e-47bd-9a81-443ea5661234',
+      },
+      {
+        kind: 'note',
+        brain,
+        path: storedDocumentPath('plan.md'),
+        bounds: null,
+        spatial,
+        id: '40a6ee29-c756-4458-866f-9e4c29ea9f01',
+      },
+      {
+        kind: 'lone-file',
+        path: '/notes/todo.md',
+        bounds: FRAME,
+        spatial: { macos: { spaceUuid: 'space-west' } },
+        id: '734c8c5d-8bc5-4f80-9bd6-e1a2f810cb3d',
+      },
+    ];
+    const signedOut = forgetRecentCloudBrains(
+      setSavedWindows(emptyState(), windows),
+      ACCOUNT.server,
+    );
+    const loaded = parseAppState(saveAndRead(signedOut));
+    assert(loaded);
+    expect(loaded.schemaVersion).toBe(1);
+    expect(loaded.savedWindows).toEqual(windows);
+    expect(forgetBrainRecords(loaded, brain).savedWindows).toEqual([windows[2]]);
+  });
+
   test('an entry that does not parse is dropped while the others load', () => {
     const parsed = parseAppState({
       recentBrains: [

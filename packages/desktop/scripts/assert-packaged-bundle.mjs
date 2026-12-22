@@ -178,8 +178,20 @@ function findRelativePageAddresses(resourcesDir) {
   });
 }
 
-export function findForbiddenBundlePaths(paths) {
-  return FORBIDDEN_BUNDLE_PATHS.flatMap(({ pattern, reason, remedy }) => {
+const spacesAddon = 'out/native/macos-spaces.node';
+
+export function findForbiddenBundlePaths(paths, context) {
+  const forbidden =
+    context && context.electronPlatformName !== 'darwin'
+      ? [
+          ...FORBIDDEN_BUNDLE_PATHS,
+          {
+            pattern: /^app\.asar(?:\.unpacked)?\/out\/native\/macos-spaces\.node$/,
+            reason: 'macOS Spaces addon outside macOS',
+          },
+        ]
+      : FORBIDDEN_BUNDLE_PATHS;
+  return forbidden.flatMap(({ pattern, reason, remedy }) => {
     const hits = paths.filter((p) => pattern.test(p));
     return hits.length === 0 ? [] : [{ reason, remedy, count: hits.length, example: hits[0] }];
   });
@@ -220,6 +232,9 @@ function missingRequiredPaths(paths, context) {
   const missing = REQUIRED_BUNDLE_PATHS.filter(
     ({ pattern }) => !paths.some((p) => pattern.test(p)),
   );
+  const unpacked = `app.asar.unpacked/${spacesAddon}`;
+  if (context.electronPlatformName === 'darwin' && !paths.includes(unpacked))
+    missing.push({ reason: unpacked });
   for (const binary of nativeConfigBinaries(context)) {
     for (const [dir, reason] of NATIVE_CONFIG_LOCATIONS) {
       const path = `${dir}/${binary}`;
@@ -303,7 +318,7 @@ export function assertPackagedBundle(
   expectedBytes = process.env.OK_EXPECTED_DESKTOP_BUILD,
 ) {
   const { paths, header } = listBundlePaths(resourcesDir);
-  const forbidden = findForbiddenBundlePaths(paths);
+  const forbidden = findForbiddenBundlePaths(paths, context);
   const missing = missingRequiredPaths(paths, context);
   const relativeBase = findRelativePageAddresses(resourcesDir);
   const problems = [

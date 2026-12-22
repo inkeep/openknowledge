@@ -324,7 +324,6 @@ import {
   startBundleReplaceWatcher,
 } from './bundle-replace-detector.ts';
 import { pinBundledSkillsDir } from './bundled-skills-dir.ts';
-import { cascadePosition } from './cascade-position.ts';
 import { registerChatAttachmentIpc } from './chat-attachment-ipc.ts';
 import {
   type AttachmentSourceProcess,
@@ -545,7 +544,7 @@ import {
   installLanding,
   type Landing,
 } from './landing/install.ts';
-import type { SavedLoneFile } from './landing/landing.ts';
+import type { SavedLoneFile, WindowPlacementRequest } from './landing/landing.ts';
 import { decideRelaunch, followWindowlessApp } from './last-window-policy.ts';
 import { createLinkDestinationPrompt } from './link-destination-dialog.ts';
 import { getBootAmbientCapsFacts, logAmbientCapsPosture } from './linux-ambient-caps.ts';
@@ -557,9 +556,9 @@ import {
 import { applyDevShmPosture } from './linux-shm-posture.ts';
 import { checkoutCliEntry, localDesktopIsolation } from './local-dev.ts';
 import { loneFileLinkOpener } from './lone-file-links/open-link.ts';
+import { createMacosSpaces } from './macos-spaces.ts';
 import { createMenuTranslator, resolveMenuCatalogDir } from './main-i18n.ts';
 import { createMainThreadWatchdog } from './main-thread-watchdog.ts';
-import { newMainWindowBounds } from './main-window-size.ts';
 import { withMcpServerNameArg } from './mcp-server-name-arg.ts';
 import {
   type McpWiringCliSurface,
@@ -623,6 +622,7 @@ import {
   shouldRevealInactiveNow,
   takeUpdateRelaunch,
 } from './restore-focus.ts';
+import { createRestoreSpaceCoordinator } from './restore-space-coordinator.ts';
 import { handleRevealExternal } from './reveal-external.ts';
 import { createCloudFileLinks, createFileSaver } from './save-file.ts';
 import { EditorServerCapabilitiesRegistry } from './server-capabilities-registry.ts';
@@ -742,7 +742,7 @@ import {
   type UpdateStateHandlerDeps,
 } from './update-state-handlers.ts';
 import { reclaimPendingUpdateCache } from './updater-cache.ts';
-import { type AppLink, registerProtocolHandler } from './url-scheme.ts';
+import { type AppLink, type ExternalOpen, registerProtocolHandler } from './url-scheme.ts';
 import { migrateLegacyUserDataDir } from './userdata-migration.ts';
 import { buildUtilityForkEnv } from './utility-fork-env.ts';
 import { buildViewMenuStateDeps, EditorViewMenuStateRegistry } from './view-menu-state.ts';
@@ -766,7 +766,7 @@ import {
   type WindowManagerDeps,
 } from './window-manager.ts';
 import { editorWindowMinSize, WINDOW_MIN_SIZE } from './window-min-size.ts';
-import { resolveRestoredPlacement } from './window-placement.ts';
+import { createWindowPlacement } from './window-placement.ts';
 import { installShellWindowMain, type ShellWindowMain } from './window-states/install.ts';
 import { type WindowZoom, zoomWebContents } from './window-zoom.ts';
 import { listWindowsTerminalShellsOnThisComputer } from './windows-terminal-shells.ts';
@@ -866,48 +866,6 @@ function defaultWindowOptions(): BrowserWindowConstructorOptions {
     show: false,
     webPreferences: DEFAULT_WEB_PREFERENCES,
   };
-}
-
-const cascadeOrder: BrowserWindow[] = [];
-
-function pickCascadeAnchor(): BrowserWindow | null {
-  const focused = BrowserWindow.getFocusedWindow();
-  if (
-    focused &&
-    cascadeOrder.includes(focused) &&
-    !focused.isDestroyed() &&
-    !focused.isFullScreen()
-  ) {
-    return focused;
-  }
-  for (let i = cascadeOrder.length - 1; i >= 0; i--) {
-    const win = cascadeOrder[i];
-    if (win && !win.isDestroyed() && !win.isFullScreen()) return win;
-  }
-  return null;
-}
-
-function registerCascadeAnchor(win: BrowserWindow): void {
-  cascadeOrder.push(win);
-  win.on('closed', () => {
-    const idx = cascadeOrder.indexOf(win);
-    if (idx !== -1) cascadeOrder.splice(idx, 1);
-  });
-}
-
-function applyCascadePosition(win: BrowserWindow): void {
-  const anchor = pickCascadeAnchor();
-  if (anchor) {
-    const anchorBounds = anchor.getBounds();
-    const { width, height } = win.getBounds();
-    const pos = cascadePosition({
-      anchor: { x: anchorBounds.x, y: anchorBounds.y },
-      size: { width, height },
-      workArea: screen.getDisplayMatching(anchorBounds).workArea,
-    });
-    if (pos) win.setPosition(pos.x, pos.y);
-  }
-  registerCascadeAnchor(win);
 }
 
 let brainFocusSeqCounter = 0;
@@ -1386,7 +1344,33 @@ let updateRelaunchQuiet = false;
 
 function endRestoreQuietReveal(): void {
   restoreRevealInactive = false;
+  restoreSpaces.finishBatch();
 }
+
+function quietReveal() {
+  return shouldRevealInactiveNow({
+    restoreInProgress: restoreRevealInactive,
+    appHasEverBeenActive,
+    appIsActive,
+    updateRelaunchQuiet,
+  });
+}
+
+function cursorDisplay() {
+  try {
+    return screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+  } catch {
+    getLogger('landing').warn(
+      { event: 'desktop.cursor-display.unavailable' },
+      'using the primary display',
+    );
+    return screen.getPrimaryDisplay();
+  }
+}
+
+let windowPlacement: ReturnType<typeof createWindowPlacement>;
+let macosSpaces: ReturnType<typeof createMacosSpaces>;
+let restoreSpaces: ReturnType<typeof createRestoreSpaceCoordinator>;
 
 const showGate = createShowGateRegistry({
   log: {
@@ -1395,13 +1379,8 @@ const showGate = createShowGateRegistry({
   setTimeout: (cb, ms) => setTimeout(cb, ms),
   clearTimeout: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
   onShown: () => onFirstWindowShown(),
-  shouldRevealInactive: () =>
-    shouldRevealInactiveNow({
-      restoreInProgress: restoreRevealInactive,
-      appHasEverBeenActive,
-      appIsActive,
-      updateRelaunchQuiet,
-    }),
+  shouldRevealInactive: quietReveal,
+  onClaimForeground: (win) => restoreSpaces.claimForeground(win),
 });
 
 const reducedTransparencyDeps: ReducedTransparencyDeps = {
@@ -1462,6 +1441,9 @@ const updatePreparation = createUpdatePreparation({
     }
   },
   restore: () => cloudBackgroundHost?.resumeAfterUpdate(),
+  releaseInstallSnapshot: () => {
+    if (!sessionEnding) shutdownLatches.release('update-install-cancelled');
+  },
   blocked: (reason) => {
     getLogger('updater').warn(
       { reason },
@@ -1727,6 +1709,32 @@ async function openClickedAddress(clicked: ClickedLink): Promise<void> {
 }
 
 function installAppSessionAtReady(): void {
+  macosSpaces = createMacosSpaces({
+    platform: process.platform,
+    app,
+    resourcesPath: process.resourcesPath,
+    warn: (record) =>
+      getLogger('landing').warn(record, 'macOS window placement support is limited'),
+  });
+  restoreSpaces = createRestoreSpaceCoordinator({
+    bridge: macosSpaces,
+    mayRaise: () =>
+      !shutdownLatches.latched() &&
+      !quietReveal() &&
+      (process.platform !== 'darwin' || appIsActive),
+    report: (outcome) =>
+      getLogger('landing').info(
+        { event: 'desktop.window-restore.space-move', outcome },
+        'window Space restore',
+      ),
+  });
+  windowPlacement = createWindowPlacement({
+    screen,
+    focused: () => BrowserWindow.getFocusedWindow(),
+    cursorDisplay,
+    spaces: macosSpaces,
+    restoreSpaces,
+  });
   const appAddress = appAddressHandler();
   session.defaultSession.protocol.handle(APP_SHELL_SCHEME, appAddress);
   appWindows = installAppWindows({
@@ -1760,7 +1768,11 @@ function installAppSessionAtReady(): void {
     baseWebPreferences: DEFAULT_WEB_PREFERENCES,
     runtimeArguments: appWindowRuntimeArgs,
     showGate: {
-      register: (window, opts) => showGate.register(window, opts),
+      register: (window, opts) =>
+        showGate.register(window, {
+          ...opts,
+          focusAllowed: !restoreSpaces.isRestoringUnsettled(window),
+        }),
     },
     logLoadFailure: (kind, err) =>
       getLogger('app-windows').warn({ kind, err }, 'an app window did not finish loading'),
@@ -1775,7 +1787,6 @@ function prepareEditorWindow(
   win.on('page-title-updated', (e) => {
     e.preventDefault();
   });
-  applyCascadePosition(win);
   trackEphemeralWindowFocus(win, opts.focusKey);
   attachSpellcheckMenuToWindow(win);
   if (terminalReaper)
@@ -1786,52 +1797,12 @@ function prepareEditorWindow(
     });
 }
 
-function placeNewMainWindow(win: BrowserWindow): void {
-  const anchorBounds = pickCascadeAnchor()?.getBounds() ?? null;
-  const display =
-    anchorBounds === null ? screen.getPrimaryDisplay() : screen.getDisplayMatching(anchorBounds);
-  win.setBounds(newMainWindowBounds({ anchor: anchorBounds, workArea: display.workArea }));
-  registerCascadeAnchor(win);
-}
-
-function placeAppWindow(
-  win: BrowserWindow,
-  bounds: PersistedWindowBounds | null,
-  minSize: { readonly width: number; readonly height: number },
-  placeNew: (win: BrowserWindow) => void = applyCascadePosition,
-): void {
-  const placement =
-    bounds === null
-      ? null
-      : resolveRestoredPlacement({
-          saved: bounds,
-          workAreas: screen.getAllDisplays().map((display) => display.workArea),
-          minSize,
-        });
-  if (placement === null) {
-    placeNew(win);
-    return;
-  }
-  win.setBounds(placement.bounds);
-  if (placement.maximize || placement.fullscreen) {
-    win.once('show', () => {
-      if (win.isDestroyed()) return;
-      if (placement.fullscreen) win.setFullScreen(true);
-      else win.maximize();
-    });
-  }
-  registerCascadeAnchor(win);
-}
-
 function mainWindowTitle(pageTitle: string): string {
   const title = pageTitle.trim() === '' ? app.getName() : pageTitle;
   return windowInstanceLabels.title === null ? title : `${title} (${windowInstanceLabels.title})`;
 }
 
-function openMainWindow(
-  target: WindowTarget | null,
-  opts: { readonly bounds: PersistedWindowBounds | null },
-): AppWindowId {
+function openMainWindow(target: WindowTarget | null, opts: WindowPlacementRequest): AppWindowId {
   return installedAppWindows().createWindow({
     kind: 'main',
     ...(target === null ? {} : { target }),
@@ -1861,7 +1832,11 @@ function openMainWindow(
         event.preventDefault();
         win.setTitle(mainWindowTitle(title));
       });
-      placeAppWindow(win, opts.bounds, editorWindowMinSize(process.platform), placeNewMainWindow);
+      windowPlacement.placeAppWindow(win, opts.bounds, editorWindowMinSize(process.platform), {
+        kind: 'main',
+        restore: opts.restore,
+        externalOpen: opts.externalOpen,
+      });
       win.on('focus', () => {
         if (shutdownLatches.latched()) return;
         editorViewMenuStates.select(win.id);
@@ -1879,12 +1854,7 @@ function openMainWindow(
 
 function appWindowBounds(id: AppWindowId): PersistedWindowBounds | null {
   const win = installedAppWindows().registry.window(id)?.window;
-  if (win === undefined || win.isDestroyed()) return null;
-  return {
-    ...win.getNormalBounds(),
-    isMaximized: win.isMaximized(),
-    isFullScreen: win.isFullScreen(),
-  };
+  return win === undefined || win.isDestroyed() ? null : windowPlacement.boundsOf(win);
 }
 
 function bringAppWindowToFront(id: AppWindowId): void {
@@ -1959,7 +1929,7 @@ const brainFileJudge = createProcessBrainFileJudge({
 
 async function openLoneFile(
   path: string,
-  placement: { readonly bounds: PersistedWindowBounds | null },
+  placement: WindowPlacementRequest,
 ): Promise<LoneFileOpening> {
   ensureWindowManager();
   const planned = planLoneFile(path);
@@ -1975,7 +1945,7 @@ async function openLoneFile(
     canonicalFilePath: plan.canonicalFilePath,
     contentDir: plan.contentDir,
     documentPath: plan.path,
-    bounds: placement.bounds,
+    ...placement,
   });
   appState = addRecentFile(appState, plan.canonicalFilePath, basename(plan.canonicalFilePath));
   saveAppState(appState);
@@ -1984,42 +1954,42 @@ async function openLoneFile(
 }
 
 function savedLoneFiles(): SavedLoneFile[] {
-  return (wm?.getBrainContexts() ?? []).flatMap((context) => {
+  const files = (wm?.getBrainContexts() ?? []).flatMap((context): SavedLoneFile[] => {
     const webContentsId = context.window.webContents.id;
     if (context.ephemeral === undefined || webContentsId === undefined) return [];
     const appWindow = installedAppWindows().registry.byWebContents(webContentsId);
     return appWindow === undefined
       ? []
-      : [{ path: context.canonicalKey, bounds: appWindowBounds(appWindow.id) }];
+      : [
+          {
+            path: context.canonicalKey,
+            bounds: appWindowBounds(appWindow.id),
+            ...restoreSpaces.capture(appWindow.window),
+          },
+        ];
   });
+  const lastUse = ({ path }: SavedLoneFile) => brainFocusSeq.get(path) ?? 0;
+  return files.sort((a, b) => lastUse(b) - lastUse(a));
 }
 
 function placeNoteWindow(win: BrowserWindow, request: NoteWindowOpenRequest): void {
-  switch (request.placement.kind) {
-    case 'where-it-was':
-      placeAppWindow(win, request.placement.bounds, WINDOW_MIN_SIZE.EDITOR);
-      return;
-    case 'brain-default':
-      placeAppWindow(
-        win,
-        appState.noteWindowBounds[brainKey(request.brain)] ?? null,
-        WINDOW_MIN_SIZE.EDITOR,
-      );
-      return;
-    case 'beside-sibling':
-      placeAppWindow(win, null, WINDOW_MIN_SIZE.EDITOR);
-      return;
-  }
+  const bounds =
+    request.placement.kind === 'where-it-was'
+      ? request.placement.bounds
+      : request.placement.kind === 'brain-default'
+        ? (appState.noteWindowBounds[brainKey(request.brain)] ?? null)
+        : null;
+  windowPlacement.placeAppWindow(win, bounds, WINDOW_MIN_SIZE.EDITOR, {
+    kind: 'note',
+    restore: request.restore,
+    deferred: request.restore?.deferred,
+  });
 }
 
 function trackNoteWindowPlace(win: BrowserWindow, brain: BrainIdentity): void {
   const persist = () => {
     if (win.isDestroyed()) return;
-    appState = setNoteWindowBounds(appState, brainKey(brain), {
-      ...win.getNormalBounds(),
-      isMaximized: win.isMaximized(),
-      isFullScreen: win.isFullScreen(),
-    });
+    appState = setNoteWindowBounds(appState, brainKey(brain), windowPlacement.boundsOf(win));
     saveAppState(appState);
   };
   win.on('moved', persist);
@@ -2182,11 +2152,8 @@ function installShellWindows(
       if (win.isMinimized()) win.restore();
       win.focus();
     },
-    boundsOf: (win) => ({
-      ...win.getNormalBounds(),
-      isMaximized: win.isMaximized(),
-      isFullScreen: win.isFullScreen(),
-    }),
+    identityOf: restoreSpaces.capture,
+    boundsOf: windowPlacement.boundsOf,
     deliverMainAction: (target, action) => {
       bringAppWindowToFront(target);
       registry.send(target, 'ok:note-window:main-action', action);
@@ -2203,18 +2170,31 @@ function installShellWindows(
     mainWindows: {
       open: (target, placement) => openMainWindow(target, placement),
       boundsOf: appWindowBounds,
+      foreground: (id) => {
+        const win = id === undefined ? undefined : registry.window(id)?.window;
+        if (win) restoreSpaces.claimForeground(win);
+        else restoreSpaces.cancelTrailingRaise();
+      },
+      spaceOf: (id) => {
+        const win = registry.window(id)?.window;
+        return {
+          onActiveSpace: win ? macosSpaces.isOnActiveSpace(win) : null,
+          restoringHidden:
+            process.platform === 'darwin' && !!win && restoreSpaces.isRestoringUnsettled(win),
+        };
+      },
+      identityOf: (id) => {
+        const entry = registry.window(id);
+        return entry ? restoreSpaces.capture(entry.window) : {};
+      },
       bringToFront: bringAppWindowToFront,
       focused: focusedAppWindow,
     },
     loneFiles: { open: openLoneFile, saved: savedLoneFiles },
     noteWindows: {
       saved: () => notes.restorable(),
-      restore: (saved) =>
-        notes.restore(
-          saved.map(({ brain, path, bounds }) =>
-            bounds === null ? { brain, path } : { brain, path, bounds },
-          ),
-        ),
+      restore: (saved) => notes.restore(saved),
+      forget: (brain) => notes.forgetBrain(brain),
     },
     views: shellMain.states,
     startBrainByFolder: (window, brain, folder) =>
@@ -2459,7 +2439,7 @@ function ensureWindowManager() {
   };
 
   wm = new WindowManager({
-    createLoneFileWindow: ({ title, focusKey }) => {
+    createLoneFileWindow: ({ title, focusKey, bounds, restore, externalOpen }) => {
       const made = installedAppWindows().createWindow({
         kind: 'lone-file',
         options: {
@@ -2474,6 +2454,11 @@ function ensureWindowManager() {
           title,
         },
         prepare: (win) => {
+          windowPlacement.placeAppWindow(win, bounds, editorWindowMinSize(process.platform), {
+            kind: 'lone-file',
+            restore,
+            externalOpen,
+          });
           prepareEditorWindow(win, { chrome: SINGLE_FILE_WINDOW_CHROME_KIND, focusKey });
         },
       });
@@ -2630,6 +2615,7 @@ function ensureDesktopNotifications(): DesktopNotifications {
       removeGroup: (groupId) => Notification.removeGroup(groupId),
     },
     translate: currentMenuTranslator,
+    cursorDisplayId: () => cursorDisplay().id,
     open: openDesktopNotificationTarget,
     log: getLogger('desktop-notifications'),
   });
@@ -2678,7 +2664,10 @@ function startDesktopPolling(frontDoor: FrontDoorAuth | undefined): void {
   void poll.start();
 }
 
-function openDesktopNotificationTarget(target: DesktopNotificationTarget): void {
+function openDesktopNotificationTarget(
+  target: DesktopNotificationTarget,
+  externalOpen: ExternalOpen,
+): void {
   if (target.kind === 'browser') {
     void shell.openExternal(target.url).catch((err: unknown) => {
       getLogger('desktop-notifications').warn({ err }, 'notification link did not open');
@@ -2688,7 +2677,7 @@ function openDesktopNotificationTarget(target: DesktopNotificationTarget): void 
   if (target.kind === 'held-chat' && openHeldChat(heldChatRouting, target.windowId, target.chat))
     return;
   const landed = landingTargetOf(target);
-  if (landed !== null) landing?.land(landed);
+  if (landed !== null) landing?.land(landed, externalOpen);
 }
 
 function reportedBrainName(brain: BrainIdentity): string | null {
@@ -3697,7 +3686,7 @@ function openTerminalWindow(source: BrowserWindow | null): void {
       win.on('page-title-updated', (e) => {
         e.preventDefault();
       });
-      applyCascadePosition(win);
+      windowPlacement.applyCascadePosition(win);
       attachSpellcheckMenuToWindow(win);
       trackTerminalWindow(win, { terminalReaper: reaper, project: brain });
     },
@@ -6519,6 +6508,7 @@ function bootPrimaryInstance(): void {
   });
   app.on('browser-window-focus', (_event, win) => {
     lastFocusedWindow = win;
+    restoreSpaces.claimForeground(win);
     if (!shutdownLatches.latched()) refreshApplicationMenu();
   });
   app.on('browser-window-blur', refreshMenuWhenNoWindowIsFocused);
@@ -6614,6 +6604,7 @@ function bootPrimaryInstance(): void {
   });
 
   app.on('did-become-active', () => {
+    if (appHasEverBeenActive) restoreSpaces?.cancelTrailingRaise();
     appIsActive = true;
     appHasEverBeenActive = true;
   });
@@ -6648,12 +6639,14 @@ function bootPrimaryInstance(): void {
         else app.on(event as Parameters<typeof app.on>[0], cb as Parameters<typeof app.on>[1]);
       },
       whenReady: () => app.whenReady(),
+      isReady: () => app.isReady(),
       isPackaged: app.isPackaged,
       setAsDefaultProtocolClient: (scheme) => app.setAsDefaultProtocolClient(scheme),
       removeAsDefaultProtocolClient: (scheme) => app.removeAsDefaultProtocolClient(scheme),
     },
     registerDevProtocol: process.env.OK_DEV_PROTOCOL === '1',
-    routeLink: (link) => routeAppLink(link, (routed) => landing?.routeLink(routed)),
+    cursorDisplayId: () => cursorDisplay().id,
+    routeLink: (link, origin) => routeAppLink(link, (routed) => landing?.routeLink(routed, origin)),
     confirmLinkDestination: (link, location) => {
       const answer = askAboutLinkDestination(link, location);
       landing?.awaitLinkAnswer(answer);
@@ -7080,6 +7073,7 @@ function bootPrimaryInstance(): void {
     dockMemories.clear();
     agentPanelWindows.clear();
     openFolderRequests.dispose();
+    restoreSpaces?.dispose();
     landing?.dispose();
     accountRead?.dispose();
     void stopPersonalSettings?.();

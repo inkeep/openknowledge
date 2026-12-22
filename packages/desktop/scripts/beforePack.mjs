@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { assertSlidevInlined } from './lib/slidev-inline-contract.mjs';
+import { prepareMacosSpaces } from './prepare-macos-spaces.mjs';
 import { BUILDER_ARCH_NAMES } from './sqlite-build-targets.mjs';
 
 const PLATFORM_FLAGS = { darwin: '--mac', win32: '--win', linux: '--linux' };
@@ -19,6 +20,7 @@ export default async function beforePack(context) {
     verifyWindowsKeyring();
   }
   const args = [flag, arch === 'universal' ? '--universal' : `--${arch}`];
+  prepareMacosSpaces(args);
   console.log(
     `[beforePack] staging Electron SQLite bindings: prepare-sqlite.mjs ${args.join(' ')}`,
   );
