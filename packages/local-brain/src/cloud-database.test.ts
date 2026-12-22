@@ -115,7 +115,9 @@ test.each([
       tooLargePages: preflight.tooLargePages,
       pagesWithOversizedHistory: preflight.pagesWithOversizedHistory,
     }).toEqual(lands);
-    expect(preflight.stats.historyEntries).toBe(lands.documents === 1 && !metadata ? 1 : 0);
+    const kept = lands.documents === 1 && !metadata;
+    expect(preflight.stats.historyEntries).toBe(kept ? 1 : 0);
+    expect(preflight.stats.historyBytes).toBe(kept ? Y.encodeStateAsUpdate(doc).byteLength : 0);
   } finally {
     doc.destroy();
     db.close();

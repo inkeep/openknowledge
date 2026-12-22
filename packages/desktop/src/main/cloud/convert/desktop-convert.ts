@@ -11,7 +11,7 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, statfs } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { brainLockDir } from '@inkeep/openknowledge-core/brain-discovery';
@@ -24,6 +24,7 @@ import type {
 } from '@inkeep/openknowledge-core/desktop-bridge';
 import { localStateRootFor } from '@inkeep/openknowledge-core/server';
 import { retireLocalServer } from '@inkeep/openknowledge-server';
+import { readExportText } from '../../../shared/convert-files.ts';
 import type { DesktopLogger } from '../../desktop-logger.ts';
 import type { FrontDoorAuth } from '../front-door-auth.ts';
 import { getConvertApiToken } from './api-token.ts';
@@ -42,6 +43,7 @@ export interface DesktopConvertInput {
   readonly logger: DesktopLogger;
   readonly frontDoor: FrontDoorAuth;
   readonly cloudOrigin: () => string | undefined;
+  readonly atHome: CloudConvertCoordinatorDeps['atHome'];
   readonly localWindow: (webContentsId: number) => LocalWindowInfo | null;
   readonly readServerLock: (
     lockDir: string,
@@ -141,10 +143,15 @@ export function createDesktopConvertCoordinator(
   }
 
   const journalPath = join(input.userDataDir, 'cloud-conversions.json');
+  const scratch = join(input.userDataDir, 'cloud-conversion-scratch');
+  const cleanup = rm(scratch, { recursive: true, force: true }).catch((err: unknown) =>
+    input.logger.warn({ err }, 'cloud.convert.temp-cleanup-failed'),
+  );
 
   return createCloudConvertCoordinator({
     logger: input.logger,
     windowProject: windowBrain,
+    atHome: input.atHome,
     holdLocalBrain: async ({ brainId, projectPath }) => {
       const { FolderLock } = await import('@inkeep/openknowledge-daemon');
       return FolderLock.holdBrainLifecycle({
@@ -204,8 +211,17 @@ export function createDesktopConvertCoordinator(
     forgetLocalRecent: input.forgetLocalRecent,
     journal: createFileConversionJournal(journalPath),
     readBytes: async (path) => new Uint8Array(await readFile(path)),
-    readText: (path) => readFile(path, 'utf8'),
-    makeTempDir: () => mkdtemp(join(tmpdir(), 'ok-cloud-convert-')),
+    readText: readExportText,
+    availableScratchBytes: async (volume) => {
+      await cleanup;
+      const { availableBytesOf } = await import('@inkeep/openknowledge-daemon');
+      return availableBytesOf(await statfs(volume === 'app' ? input.userDataDir : tmpdir()));
+    },
+    makeTempDir: async () => {
+      await cleanup;
+      await mkdir(scratch, { recursive: true, mode: 0o700 });
+      return mkdtemp(join(scratch, 'move-'));
+    },
     removeDir: (path) => rm(path, { recursive: true, force: true }),
     pathExists: (path) => existsSync(path),
     sleep: (ms) => new Promise((done) => setTimeout(done, ms)),

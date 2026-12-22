@@ -1,5 +1,5 @@
-import { identityKey } from '@inkeep/openknowledge-core';
 import { describe, expect, test } from 'vitest';
+import { identityKey } from '../index.ts';
 import {
   ASSET_COLLISION_SUFFIX_LIMIT,
   assetCollisionCandidates,

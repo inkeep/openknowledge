@@ -4860,8 +4860,8 @@ msgstr "找不到 {name} 的文件夹。"
 msgid "Couldn't finish installing {0} — see below."
 msgstr "无法完成 {0} 的安装——详见下方。"
 
-msgid "Couldn't finish recovery. Check your connection and access to the original folder, then try closing again."
-msgstr "未能完成恢复。请检查网络连接并确认可以访问原文件夹，然后再次尝试关闭。"
+msgid "Couldn't finish recovery. Check your connection and access to the original folder, then try again."
+msgstr "未能完成恢复。请检查网络连接并确认可以访问原文件夹，然后重试。"
 
 msgid "Couldn't finish uploading {name}"
 msgstr "未能完成 {name} 的上传"
@@ -11766,6 +11766,9 @@ msgstr "PowerShell"
 msgid "Preparing"
 msgstr "正在准备"
 
+msgid "Preparing files"
+msgstr "正在准备文件"
+
 msgid "Preparing graph"
 msgstr "正在准备关系图"
 
@@ -17752,6 +17755,9 @@ msgstr "由于页面已移动或重命名，{fileName} 的上传已取消。请�
 
 msgid "Upload of {fileName} was cancelled because you left the page."
 msgstr "由于你离开了页面，{fileName} 的上传已取消。"
+
+msgid "Upload paused. Free up disk space and restart the app to continue. If you cancel or 24 hours pass without progress, you’ll need to upload again from the start."
+msgstr "上传已暂停。请释放磁盘空间并重启应用以继续。若取消上传或 24 小时内没有进展，你将需要从头开始上传。"
 
 msgid "Upload progress"
 msgstr "上传进度"

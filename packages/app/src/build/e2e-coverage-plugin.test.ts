@@ -25,6 +25,7 @@ function fakeRoot(): { okRoot: string; bundle: string; text: string } {
   const pkg = join(okRoot, 'packages', 'server');
   mkdirSync(join(pkg, 'dist'), { recursive: true });
   writeFileSync(join(pkg, 'package.json'), '{"name":"fake-server","type":"module"}');
+  writeFileSync(join(pkg, 'dist', 'package.json'), '{"type":"module"}');
   const text = [
     '//#region src/a.ts',
     'export function a() { return 1; }',

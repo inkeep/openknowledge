@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -9,7 +10,10 @@ import {
   CLOUD_UPLOAD_SLOT_HOLD_SECONDS,
 } from '@inkeep/openknowledge-core/asset-constants';
 import { CloudAuthError, createRemoteAccountAuth } from '@inkeep/openknowledge-core/cloud-auth';
-import { CLOUD_RELEASE_PATH } from '@inkeep/openknowledge-core/cloud-constants';
+import {
+  CLOUD_RELEASE_PATH,
+  CLOUD_REQUEST_MAX_BYTES,
+} from '@inkeep/openknowledge-core/cloud-constants';
 import type {
   CloudConvertStartInput,
   CloudConvertStatus,
@@ -116,6 +120,8 @@ function inventory(overrides: Partial<ConvertInventory> = {}): ConvertInventory 
     localBrainId: localBrain(1).brainId,
     projectName: 'notes',
     projectDescription: '',
+    estimatedScratchBytes: 2048,
+    historyBytes: 4096,
     counts: { documents: 2, historyEntries: 5, comments: 1, attachments: 1 },
     privateCommentsFromOthers: 0,
     readOnlyPages: { count: 0, examples: [] },
@@ -649,6 +655,7 @@ interface RigOptions extends FakeCloudOptions {
   readonly signedIn?: boolean | Error;
   readonly window?: ConvertWindowBrain | null;
   readonly exported?: ConvertExportSummary;
+  readonly receiptFailure?: Error;
   readonly seedHeld?: readonly string[];
   readonly seedHoldsNotCarried?: readonly string[];
   readonly seedNotConnected?: CloudConvertWaiting;
@@ -758,6 +765,7 @@ function createRig(options: RigOptions = {}) {
           return (options.exported ?? EXPORTED) as never;
         case 'expected-receipt':
           expect(request.ownerSubject).toBe(OWNER);
+          if (options.receiptFailure) throw options.receiptFailure;
           return RECEIPT as never;
         case 'seed':
           expect(request.workspaceId).toBe(BRAIN_ID);
@@ -795,6 +803,7 @@ function createRig(options: RigOptions = {}) {
       warn: (payload, message) => logs.push({ level: 'warn', message, payload }),
     },
     holdLocalBrain: async () => ({ release: () => {} }),
+    atHome: () => window === null,
     windowProject: (id) => (window !== null && id === window.windowId ? window : null),
     shownBrainPath: (id) => (window !== null && id === window.windowId ? window.projectPath : null),
     cloudOrigin: () => options.launcherOrigin ?? ORIGIN,
@@ -866,6 +875,7 @@ function createRig(options: RigOptions = {}) {
       (path.endsWith('manifest.json')
         ? JSON.stringify({ formatVersion: IMPORT_FORMAT_VERSION })
         : JSON.stringify({ kind: 'document', records: [] })),
+    availableScratchBytes: async () => Number.MAX_SAFE_INTEGER,
     makeTempDir: async () => '/tmp/out',
     removeDir: async (path) => {
       removedDirs.push(path);
@@ -885,7 +895,9 @@ function createRig(options: RigOptions = {}) {
       const status = coordinator.status(event);
       if (
         status &&
-        !['preparing', 'creating', 'uploading', 'checking', 'connecting'].includes(status.stage)
+        !['preparing', 'creating', 'exporting', 'uploading', 'checking', 'connecting'].includes(
+          status.stage,
+        )
       )
         return status;
       await new Promise((resolve) => setTimeout(resolve, 1));
@@ -980,6 +992,10 @@ describe('local recovery on move dismissal', () => {
     async ({ ending, problem }) => {
       const folder = await mkdtemp(join(tmpdir(), 'ok-move-recovery-'));
       onTestFinished(() => rm(folder, { recursive: true, force: true }));
+      const scratch = join(folder, 'cloud-conversion-scratch');
+      const abandoned = join(scratch, 'move-fUo0AA');
+      await mkdir(abandoned, { recursive: true });
+      await writeFile(join(abandoned, 'seed-000001'), 'left after exit');
       const manifestFile = join(folder, 'manifest.json');
       const batchFile = join(folder, 'batch.json');
       await writeFile(manifestFile, JSON.stringify({ formatVersion: IMPORT_FORMAT_VERSION }));
@@ -1027,8 +1043,11 @@ describe('local recovery on move dismissal', () => {
         forkHost: vi.fn(),
       });
 
+      await expect.poll(() => existsSync(abandoned), { timeout: 10_000 }).toBe(false);
       expect(await desktop.start(event, INPUT)).toMatchObject({ ok: true });
-      await expect.poll(() => desktop.status(event)).toMatchObject({ stage: ending, problem });
+      await expect
+        .poll(() => desktop.status(event), { timeout: 10_000 })
+        .toMatchObject({ stage: ending, problem });
       expect(rig.calls).toContain('retire');
       expect(
         rig.cloud.log.filter((entry) => entry.startsWith(`DELETE ${IMPORTS_PATH}`)),
@@ -1036,6 +1055,7 @@ describe('local recovery on move dismissal', () => {
       expect(origin.window.isDestroyed()).toBe(false);
 
       await desktop.dismiss(event, desktop.status(event)?.attemptId ?? '');
+      await expect.poll(() => readdir(scratch), { timeout: 10_000 }).toEqual([]);
 
       expect(await rig.deps.host().request({ kind: 'read-conversion', project: BRAIN })).toBeNull();
       expect({
@@ -2828,6 +2848,7 @@ describe('cloud convert coordinator', () => {
         relaunch(
           options: {
             exported?: ConvertExportSummary;
+            receiptFailure?: Error;
             userId?: string;
             opens?: readonly CloudOpenResult[];
             readText?: (path: string) => string | undefined;
@@ -2840,6 +2861,9 @@ describe('cloud convert coordinator', () => {
             journalText: first.journalText,
             exported: options.exported ?? exported,
             window: null,
+            ...(options.receiptFailure === undefined
+              ? {}
+              : { receiptFailure: options.receiptFailure }),
             ...(options.opens === undefined ? {} : { opens: options.opens }),
             ...(options.readText === undefined ? {} : { readText: options.readText }),
           });
@@ -2894,7 +2918,7 @@ describe('cloud convert coordinator', () => {
       );
     });
 
-    test('a window that asks at launch sees the resumed move while it is still being prepared', async () => {
+    test('a window at launch sees the resumed move exporting pages', async () => {
       const move = await quitWhileSending('images/diagram.png');
       const relaunched = move.relaunch();
       const exporting = Promise.withResolvers<string>();
@@ -2908,13 +2932,228 @@ describe('cloud convert coordinator', () => {
       await reached.promise;
       expect(relaunched.coordinator.status(relaunched.event)).toMatchObject({
         attemptId: move.attemptId,
-        stage: 'preparing',
+        stage: 'exporting',
         canStop: true,
       });
       exporting.resolve('/tmp/out');
       await recovered;
 
       expect(relaunched.coordinator.status(relaunched.event)).toMatchObject({ stage: 'ready' });
+    });
+
+    test.each(['busy', 'paused', 'unreadable', 'missing'] as const)(
+      'recovery when the first source is %s leaves the second upload free to resume',
+      async (first) => {
+        const move = await quitWhileSending('images/diagram.png');
+        const next = move.relaunch();
+        const entry = next.deps.journal.get(move.attemptId);
+        if (!entry?.resume || !entry.move || !('request' in entry.move.owner))
+          throw new Error('missing upload');
+        const other = '/work/other';
+        const otherId = '33333333-3333-4333-8333-333333333332';
+        next.deps.journal.upsert({
+          ...entry,
+          attemptId: otherId,
+          projectPath: other,
+          project: { ...BRAIN, projectDir: other, contentDir: other },
+          move: {
+            ...entry.move,
+            owner: {
+              ...entry.move.owner,
+              request: {
+                ...entry.move.owner.request,
+                localBrainId: localBrain(2).brainId,
+                projectPath: other,
+              },
+            },
+          },
+          resume: { ...entry.resume, lockDir: other },
+          projectUrl: `${ORIGIN}/brains/${OTHER_BRAIN_ID}`,
+          cloudProjectId: OTHER_BRAIN_ID,
+        });
+        next.deps.journal.upsert(entry);
+        const release = vi.fn();
+        const lock = vi.spyOn(next.deps, 'holdLocalBrain').mockImplementation(async (source) => {
+          if (source.projectPath !== other) return { release };
+          if (first === 'paused')
+            throw Object.assign(new Error('No room for the lock'), { code: 'ENOSPC' });
+          return { heldBy: 1234 };
+        });
+        if (first === 'unreadable')
+          vi.spyOn(next.deps.journal, 'get').mockImplementationOnce(() => {
+            throw new Error('Cannot read journal');
+          });
+        if (first === 'missing')
+          vi.spyOn(next.deps, 'pathExists').mockImplementation((path) => path !== other);
+        const recovering = next.coordinator.recover();
+        if (first === 'missing') {
+          expect(next.coordinator.status(next.event)).toBeNull();
+          expect(await next.coordinator.start(next.event, INPUT)).toEqual({
+            ok: false,
+            reason: 'busy',
+          });
+        }
+        await recovering;
+        expect(lock).toHaveBeenCalledWith(
+          expect.objectContaining({ projectPath: entry.projectPath }),
+        );
+        if (first === 'paused') {
+          expect(next.coordinator.status(next.event)).toMatchObject({
+            attemptId: otherId,
+            problem: 'upload-paused',
+          });
+          vi.spyOn(next.deps, 'atHome').mockReturnValue(false);
+        }
+        expect(next.coordinator.status(next.event)).toMatchObject({
+          attemptId: move.attemptId,
+          stage: 'ready',
+        });
+        expect(move.cloud.log).not.toContain(`DELETE ${IMPORTS_PATH}${move.attemptId}`);
+        expect(move.cloud.batches).toEqual([1, 2, 3]);
+        expect(move.sent).toEqual(['images/diagram.png']);
+        expect(release).toHaveBeenCalledOnce();
+      },
+    );
+
+    test('a busy source finishes the attempt Home saw while waiting for the lock', async () => {
+      const move = await quitWhileSending('images/diagram.png');
+      const next = move.relaunch();
+      vi.spyOn(next.deps, 'holdLocalBrain').mockResolvedValue({ heldBy: 1234 });
+      const recovery = next.coordinator.recover();
+      expect(next.coordinator.status(next.event)?.attemptId).toBe(move.attemptId);
+      await recovery;
+      expect(next.coordinator.status(next.event)?.stage).toBe('stopped');
+      expect(move.cloud.log).toContainEqual(IMPORT_CANCELLED);
+      expect(next.calls).not.toContain('host:export');
+    });
+
+    test('Home sees recovery while the lock is being acquired and a full lock volume pauses it', async () => {
+      const move = await quitWhileSending('images/diagram.png');
+      const next = move.relaunch();
+      vi.spyOn(next.deps, 'holdLocalBrain').mockRejectedValue(
+        Object.assign(new Error('No space for the lock'), { code: 'ENOSPC' }),
+      );
+      const recovery = next.coordinator.recover();
+      expect(next.coordinator.status(next.event)?.attemptId).toBe(move.attemptId);
+      await recovery;
+      expect(next.coordinator.status(next.event)?.problem).toBe('upload-paused');
+      expect(move.cloud.log).not.toContainEqual(IMPORT_CANCELLED);
+      expect(next.deps.journal.get(move.attemptId)?.resume).toBeDefined();
+    });
+
+    test('a cancelled upload no longer offers to resume when its folder went offline', async () => {
+      const move = await quitWhileSending('images/diagram.png');
+      const next = move.relaunch();
+      vi.spyOn(next.deps, 'availableScratchBytes').mockResolvedValue(0);
+      await next.coordinator.recover();
+      vi.spyOn(next.deps, 'pathExists').mockReturnValue(false);
+      await expect(next.coordinator.dismiss(next.event, move.attemptId)).rejects.toThrow(
+        'still needs attention',
+      );
+      expect(move.cloud.log).toContainEqual(IMPORT_CANCELLED);
+      expect(next.deps.journal.get(move.attemptId)?.state).toBe('clearing');
+      expect(next.coordinator.status(next.event)?.problem).toBe('move-unconfirmed');
+    });
+
+    test('a full disk during receipt verification after re-registration restores the local brain', async () => {
+      const move = await quitWhileSending('images/diagram.png');
+      const next = move.relaunch({
+        receiptFailure: Object.assign(new Error('No space left'), { code: 'SQLITE_FULL' }),
+      });
+      await next.coordinator.recover();
+      expect(next.coordinator.status(next.event)).toMatchObject({
+        stage: 'failed',
+        problem: 'disk-full',
+      });
+      expect(move.cloud.log).toContainEqual(IMPORT_CANCELLED);
+      expect(move.sent).toEqual([]);
+      expect(next.calls).toContain('host:clear');
+      expect(next.deps.journal.get(move.attemptId)).toBeUndefined();
+    });
+
+    test.each(['app', 'temp'] as const)(
+      'a low %s volume still pauses recovery when the other volume cannot be read',
+      async (low) => {
+        const move = await quitWhileSending('images/diagram.png');
+        const next = move.relaunch();
+        vi.spyOn(next.deps, 'availableScratchBytes').mockImplementation(async (volume) => {
+          if (volume === low) return 0;
+          throw Object.assign(new Error('No such directory'), { code: 'ENOENT' });
+        });
+        await next.coordinator.recover();
+        expect(next.coordinator.status(next.event)?.problem).toBe('upload-paused');
+        expect(next.calls).not.toContain('host:export');
+        expect(move.cloud.log).not.toContainEqual(IMPORT_CANCELLED);
+      },
+    );
+
+    test('running out of disk on relaunch keeps the upload resumable until dismissed', async () => {
+      const move = await quitWhileSending('images/diagram.png');
+      const relaunched = move.relaunch();
+      const release = vi.fn();
+      vi.spyOn(relaunched.deps, 'holdLocalBrain').mockResolvedValue({ release });
+      vi.spyOn(relaunched.deps, 'makeTempDir').mockRejectedValue(
+        Object.assign(new Error('No space left'), { code: 'ENOSPC' }),
+      );
+      await relaunched.coordinator.recover();
+      expect(release).toHaveBeenCalledOnce();
+      expect(relaunched.coordinator.status(relaunched.event)).toMatchObject({
+        stage: 'needs-attention',
+        problem: 'upload-paused',
+      });
+      expect(move.cloud.log).not.toContainEqual(IMPORT_CANCELLED);
+      expect(relaunched.deps.journal.get(move.attemptId)?.resume).toBeDefined();
+      await relaunched.coordinator.dismiss(relaunched.event, move.attemptId);
+      expect(move.cloud.log).toContainEqual(IMPORT_CANCELLED);
+      expect(relaunched.calls).toContain('host:clear');
+    });
+
+    test('rechecks the saved space estimate before resuming and skips uploaded pages on the next launch', async () => {
+      const move = await quitWhileSending('images/diagram.png');
+      const low = move.relaunch();
+      vi.spyOn(low.deps, 'availableScratchBytes').mockResolvedValue(CLOUD_REQUEST_MAX_BYTES + 2048);
+      await low.coordinator.recover();
+      expect(low.coordinator.status(low.event)).toMatchObject({
+        stage: 'needs-attention',
+        problem: 'upload-paused',
+      });
+      expect(low.calls).not.toContain('host:export');
+      const next = createRig({ cloud: move.cloud, journalText: low.journalText, window: null });
+      await next.coordinator.recover();
+      expect(next.coordinator.status(next.event)).toMatchObject({ stage: 'ready' });
+      expect(move.cloud.log).not.toContainEqual(IMPORT_CANCELLED);
+      expect(move.cloud.batches).toEqual([1, 2, 3]);
+    });
+
+    test('a failed space reading on restart does not discard a partial upload', async () => {
+      const move = await quitWhileSending('images/diagram.png');
+      const next = move.relaunch();
+      vi.spyOn(next.deps, 'availableScratchBytes').mockRejectedValue(
+        Object.assign(new Error('no temp directory'), { code: 'ENOENT' }),
+      );
+      await next.coordinator.recover();
+      expect(next.coordinator.status(next.event)).toMatchObject({ stage: 'ready' });
+      expect(move.cloud.log).not.toContainEqual(IMPORT_CANCELLED);
+      expect(move.cloud.batches).toEqual([1, 2, 3]);
+    });
+
+    test('an older journal without a size estimate resumes with one request of space', async () => {
+      const move = await quitWhileSending('images/diagram.png');
+      const next = move.relaunch();
+      const entry = next.deps.journal.get(move.attemptId);
+      if (!entry?.resume) throw new Error('missing upload');
+      const { estimatedScratchBytes, ...earlier } = entry.resume;
+      expect(estimatedScratchBytes).toBe(6144);
+      next.deps.journal.upsert({ ...entry, resume: earlier });
+      const low = createRig({ cloud: move.cloud, journalText: next.journalText, window: null });
+      vi.spyOn(low.deps, 'availableScratchBytes').mockResolvedValue(CLOUD_REQUEST_MAX_BYTES - 1);
+      await low.coordinator.recover();
+      expect(low.coordinator.status(low.event)?.problem).toBe('upload-paused');
+      expect(low.calls).not.toContain('host:export');
+      vi.spyOn(next.deps, 'availableScratchBytes').mockResolvedValue(CLOUD_REQUEST_MAX_BYTES);
+      await next.coordinator.recover();
+      expect(next.coordinator.status(next.event)).toMatchObject({ stage: 'ready' });
+      expect(move.cloud.log).not.toContainEqual(IMPORT_CANCELLED);
     });
 
     test('a Stop whose journal write fails is refused and the move keeps going', async () => {
@@ -3896,6 +4135,96 @@ describe('cloud convert coordinator', () => {
       });
     },
   );
+
+  test('insufficient scratch space leaves local editing running and creates no cloud brain', async () => {
+    const rig = createRig();
+    vi.spyOn(rig.deps, 'availableScratchBytes').mockResolvedValue(CLOUD_REQUEST_MAX_BYTES + 2047);
+    await rig.coordinator.start(rig.event, {
+      ...INPUT,
+      include: { ...INPUT.include, history: false },
+    });
+    expect(await rig.settle()).toMatchObject({ stage: 'failed', problem: 'disk-full' });
+    expect(rig.calls).not.toContain('retire');
+    expect(rig.cloud.log.some((line) => line.startsWith('POST '))).toBe(false);
+  });
+
+  test.each([true, false])(
+    'reserves retained updates only when history is selected (%s)',
+    async (history) => {
+      const rig = createRig();
+      vi.spyOn(rig.deps, 'availableScratchBytes').mockResolvedValue(CLOUD_REQUEST_MAX_BYTES + 2048);
+      await rig.coordinator.start(rig.event, { ...INPUT, include: { ...INPUT.include, history } });
+      expect(await rig.settle()).toMatchObject(
+        history ? { stage: 'failed', problem: 'disk-full' } : { stage: 'ready' },
+      );
+    },
+  );
+
+  test('an export still preparing files reports no upload and recovers from a full disk', async () => {
+    const rig = createRig();
+    const staging = Promise.withResolvers<string>();
+    const reached = Promise.withResolvers<void>();
+    vi.spyOn(rig.deps, 'makeTempDir').mockImplementation(() => {
+      reached.resolve();
+      return staging.promise;
+    });
+    await rig.coordinator.start(rig.event, INPUT);
+    await reached.promise;
+    expect(rig.coordinator.status(rig.event)).toMatchObject({ stage: 'exporting', progress: null });
+    staging.reject(Object.assign(new Error('No space left'), { code: 'ENOSPC' }));
+    expect(await rig.settle()).toMatchObject({ stage: 'failed', problem: 'disk-full' });
+    expect(rig.calls).toContain('host:clear');
+    expect(rig.cloud.batches).toEqual([]);
+    await rig.coordinator.dismiss(rig.event, rig.attemptId);
+    expect(rig.calls).toContain(`reopen:/work/notes:${WINDOW}:folder`);
+  });
+
+  test('frees staged files before writing the journal to restore editing on a full disk', async () => {
+    const full = Object.assign(new Error('No space left'), { code: 'ENOSPC' });
+    const rig = createRig({
+      readText: () => {
+        throw full;
+      },
+      writeJournal: () => {
+        if (rig.calls.includes('host:export') && !rig.removedDirs.includes('/tmp/out')) throw full;
+      },
+    });
+    const remove = rig.deps.removeDir;
+    vi.spyOn(rig.deps, 'removeDir').mockImplementation(async (path) => {
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      await remove(path);
+    });
+    await rig.coordinator.start(rig.event, INPUT);
+    expect(await rig.settle()).toMatchObject({ stage: 'failed', problem: 'disk-full' });
+    expect(rig.removedDirs).toEqual(['/tmp/out']);
+    expect(rig.calls).toContain('host:clear');
+    expect(rig.cloud.batches).toEqual([]);
+    await rig.coordinator.dismiss(rig.event, rig.attemptId);
+    expect(rig.calls).toContain(`reopen:/work/notes:${WINDOW}:folder`);
+  });
+
+  test('an immediate receipt failure stops uploads before sending a batch', async () => {
+    const rig = createRig({
+      receiptFailure: Object.assign(new Error('No space left'), { code: 'SQLITE_FULL' }),
+    });
+    await rig.coordinator.start(rig.event, INPUT);
+    expect(await rig.settle()).toMatchObject({ stage: 'failed', problem: 'disk-full' });
+    expect(rig.cloud.batches).toEqual([]);
+    expect(rig.calls).toContain('host:clear');
+  });
+
+  test('a receipt failure while reading an attachment prevents that upload', async () => {
+    const assetGate = vi.fn(async () => undefined);
+    const rig = createRig({
+      assetGate,
+      receiptFailure: Object.assign(new Error('No space left'), { code: 'SQLITE_FULL' }),
+      exported: { ...EXPORTED, batchFiles: [] },
+    });
+    await rig.coordinator.start(rig.event, INPUT);
+    expect(await rig.settle()).toMatchObject({ stage: 'failed', problem: 'disk-full' });
+    expect(assetGate).not.toHaveBeenCalled();
+    expect(rig.calls).toContain('host:clear');
+  });
 
   test('an unclean local shutdown fails safely without uploading', async () => {
     const rig = createRig({
@@ -5660,7 +5989,7 @@ describe('cloud convert coordinator', () => {
     expect(rig.calls.filter((call) => /^(?:reopen|close-window):/.test(call))).toEqual([
       `reopen:/work/notes:${WINDOW}:folder`,
     ]);
-    expect(rig.coordinator.status(otherEvent)?.stage).toBe('uploading');
+    expect(rig.coordinator.status(otherEvent)?.stage).toBe('exporting');
   });
 
   test('a failed move that lost its journal entry never treats the missing record as release evidence', async () => {

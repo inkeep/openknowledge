@@ -47,6 +47,7 @@ import {
 } from '@inkeep/openknowledge-sqlite-storage/db/writer-attribution';
 import { binaryManifest } from '@inkeep/openknowledge-sqlite-storage/persistence/payloads';
 import { replayDocStateInTransaction } from '@inkeep/openknowledge-sqlite-storage/persistence/replay';
+import { documentStorageCounts } from '@inkeep/openknowledge-sqlite-storage/space-reader';
 import * as Y from 'yjs';
 import type { WaitingRow } from './cloud-waiting.ts';
 import { lexicalDocClass } from './document-class.ts';
@@ -84,6 +85,7 @@ const LIVE_DOCS = 'SELECT doc_id FROM docs WHERE deleted_at IS NULL';
 interface BrainDatabaseStats {
   readonly documents: number;
   readonly historyEntries: number;
+  readonly historyBytes: number;
   readonly commentThreads: number;
   readonly privateThreadsFromOthers: number;
 }
@@ -92,16 +94,6 @@ function isOwnerPrincipal(id: string, ownerLocalIds: ReadonlySet<string>): boole
   if (ownerLocalIds.has(id)) return true;
   const carried = carryLocalPrincipalId(id);
   return carried !== null && ownerLocalIds.has(carried);
-}
-
-async function perDocumentCounts(db: BrainDb, table: string): Promise<Map<string, number>> {
-  return new Map(
-    (
-      await db.query<{ doc_id: string; count: number }>(
-        `SELECT doc_id, COUNT(*) AS count FROM ${table} WHERE doc_id IN (${LIVE_DOCS}) GROUP BY doc_id`,
-      )
-    ).rows.map((row) => [row.doc_id, Number(row.count)]),
-  );
 }
 
 async function hasColumn(db: BrainDb, table: string, column: string): Promise<boolean> {
@@ -153,12 +145,6 @@ export async function commentThreadsOverImportLimits(db: BrainDb): Promise<Map<s
   return refused;
 }
 
-function sumFor(counts: ReadonlyMap<string, number>, docIds: ReadonlySet<string>): number {
-  let total = 0;
-  for (const [docId, value] of counts) if (docIds.has(docId)) total += value;
-  return total;
-}
-
 async function readBrainDatabaseStats(
   db: BrainDb,
   ownerLocalIds: ReadonlySet<string>,
@@ -171,6 +157,17 @@ async function readBrainDatabaseStats(
     if (disposition !== 'attachment') pages.add(document.docId);
     if (keepHistory) withHistory.add(document.docId);
   }
+  const updates = await db.query<{ doc_id: string; entries: number; bytes: number }>(
+    `SELECT doc_id, COUNT(*) AS entries, SUM(total_bytes) AS bytes
+     FROM doc_updates WHERE doc_id IN (${LIVE_DOCS}) GROUP BY doc_id`,
+  );
+  let historyEntries = 0;
+  let historyBytes = 0;
+  for (const row of updates.rows) {
+    if (!withHistory.has(row.doc_id)) continue;
+    historyEntries += Number(row.entries);
+    historyBytes += Number(row.bytes);
+  }
   const threads = (
     await db.query<{ thread_id: string; doc_id: string; visibility: string; created_by: string }>(
       `SELECT thread_id, doc_id, visibility, created_by FROM comment_threads WHERE doc_id IN (${LIVE_DOCS})${await liveThreadFilter(db)}`,
@@ -178,7 +175,8 @@ async function readBrainDatabaseStats(
   ).rows.filter((row) => pages.has(row.doc_id) && !refusedThreads.has(row.thread_id));
   return {
     documents: pages.size,
-    historyEntries: sumFor(await perDocumentCounts(db, 'doc_updates'), withHistory),
+    historyEntries,
+    historyBytes,
     commentThreads: threads.length,
     privateThreadsFromOthers: threads.filter(
       (row) => row.visibility === 'private' && !isOwnerPrincipal(row.created_by, ownerLocalIds),
@@ -399,6 +397,8 @@ async function measureDocument(db: BrainDb, document: LiveDocument) {
 }
 
 export interface DocumentPreflight {
+  readonly estimatedScratchBytes: number;
+  readonly readOnlyBytes: number;
   readonly stats: BrainDatabaseStats;
   readonly pages: readonly MeasuredDocument[];
   readonly readOnlyPages: readonly string[];
@@ -415,6 +415,8 @@ export async function preflightDocuments(
   onPage?: (page: PageText) => Promise<void>,
 ): Promise<DocumentPreflight> {
   const measured: MeasuredDocument[] = [];
+  let estimatedScratchBytes = 0;
+  let readOnlyBytes = 0;
   const readOnlyPages: string[] = [];
   const tooLargePages: string[] = [];
   const pagesWithOversizedHistory: string[] = [];
@@ -423,9 +425,16 @@ export async function preflightDocuments(
     if (page.disposition !== 'attachment') await onPage?.({ document, source });
     measured.push(page);
     const { disposition, sourceBytes, keepHistory } = page;
-    if (disposition === 'attachment')
-      (sourceBytes > maxFileBytes ? tooLargePages : readOnlyPages).push(document.path);
-    else if (!keepHistory) pagesWithOversizedHistory.push(document.path);
+    if (disposition === 'attachment') {
+      if (sourceBytes > maxFileBytes) tooLargePages.push(document.path);
+      else {
+        readOnlyPages.push(document.path);
+        readOnlyBytes += sourceBytes;
+      }
+      continue;
+    }
+    estimatedScratchBytes += keepHistory ? page.stateBytes : sourceBytes;
+    if (!keepHistory) pagesWithOversizedHistory.push(document.path);
   }
   const refusedThreads = await commentThreadsOverImportLimits(db);
   const refusedThreadDocs = new Set(refusedThreads.values());
@@ -436,6 +445,8 @@ export async function preflightDocuments(
     )
     .map(({ document }) => document.path);
   return {
+    estimatedScratchBytes,
+    readOnlyBytes,
     stats: await readBrainDatabaseStats(
       db,
       ownerLocalIds,
@@ -687,6 +698,7 @@ function rowFilter(exclusions: CloudExclusions) {
 }
 
 export interface CloudImportPlan<Batch> {
+  readonly documentStorage: number;
   readonly manifest: BrainImportManifest;
   readonly batches: readonly Batch[];
   readonly pages: readonly MeasuredDocument[];
@@ -697,6 +709,7 @@ export async function planCloudImport<Batch>(
   db: BrainDb,
   options: {
     readonly documents: readonly LiveDocument[];
+    readonly onProgress?: ((done: number, total: number) => void) | undefined;
     readonly exclusions: CloudExclusions;
     readonly ownerLocalIds: readonly string[];
     readonly include: Pick<CloudConvertInclude, 'history' | 'comments'>;
@@ -733,6 +746,7 @@ export async function planCloudImport<Batch>(
       update: measured.disposition === 'fresh-page' ? freshPageUpdate(document, source) : update,
     };
     await options.onDocument(page);
+    options.onProgress?.(pages.length + readOnlyPages.length + 1, options.documents.length);
     if (measured.disposition === 'attachment') {
       readOnlyPages.push(measured);
       continue;
@@ -785,6 +799,10 @@ export async function planCloudImport<Batch>(
       counts,
       batches: ordered.length,
     },
+    documentStorage: pages.reduce(
+      (total, page) => total + (documentStorageCounts(page.document.path) ? page.sourceBytes : 0),
+      0,
+    ),
     batches: ordered.map(({ batch }) => batch),
     pages,
     readOnlyPages,

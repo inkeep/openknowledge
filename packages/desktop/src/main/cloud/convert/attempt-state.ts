@@ -8,6 +8,7 @@ import type { ConvertExportSummary } from '../../../shared/convert-host-protocol
 export const CONVERT_RUNNING_STAGES = [
   'preparing',
   'creating',
+  'exporting',
   'uploading',
   'checking',
   'connecting',
@@ -91,7 +92,11 @@ export type ConvertAttemptEvent =
     }
   | {
       readonly kind: 'recovery-pending';
-      readonly problem: 'local-mark-pending' | 'move-unconfirmed' | 'sign-in-required';
+      readonly problem:
+        | 'upload-paused'
+        | 'local-mark-pending'
+        | 'move-unconfirmed'
+        | 'sign-in-required';
       readonly message: string;
     }
   | { readonly kind: 'cleaned-up' }
@@ -112,6 +117,8 @@ export function isConvertAttemptActive(state: ConvertAttemptState): boolean {
 }
 
 export function convertStage(state: ConvertAttemptState): CloudConvertStage {
+  if (state.kind === 'failed' && state.outcome.problem === 'upload-paused')
+    return 'needs-attention';
   return state.kind === 'running' || state.kind === 'cleaning-up' ? state.stage : state.kind;
 }
 
@@ -243,7 +250,11 @@ export function transitionConvertAttempt(
       };
     }
     case 'recovery-pending': {
-      if (state.kind !== 'cleaning-up') return state;
+      if (
+        state.kind !== 'cleaning-up' &&
+        !(state.kind === 'failed' && state.outcome.problem === 'upload-paused')
+      )
+        return state;
       const outcome: ConvertOutcome = {
         problem: event.problem,
         message: event.message,

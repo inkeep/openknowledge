@@ -5,6 +5,7 @@ import { CLOUD_CONVERT_WAITING_CAUSES } from '@inkeep/openknowledge-core/desktop
 import type { ImportedDocumentSeed } from '@inkeep/openknowledge-daemon';
 import type { CloudConversionExport } from '@inkeep/openknowledge-local-brain';
 import { z } from 'zod';
+import { readCompressed, writeCompressed } from '../shared/convert-files.ts';
 
 const Hold = z.enum(CLOUD_CONVERT_WAITING_CAUSES);
 const SeedIndex = z.object({
@@ -12,7 +13,11 @@ const SeedIndex = z.object({
   stranded: z.array(z.object({ relPath: z.string(), hold: Hold })),
   links: z.array(z.object({ relPath: z.string(), target: z.string() })),
 });
-const Chunk = z.object({ index: z.int().positive(), sha256: z.string() });
+const Chunk = z.object({
+  index: z.int().positive(),
+  size: z.int().nonnegative(),
+  sha256: z.string(),
+});
 const Document = z.object({
   relPath: z.string(),
   documentPath: z.string(),
@@ -36,8 +41,8 @@ function digest(bytes: Uint8Array) {
 export function seedWriter(directory: string) {
   let index = 0;
   return async (bytes: Uint8Array): Promise<SeedChunk> => {
-    const chunk = { index: ++index, sha256: digest(bytes) };
-    await writeFile(chunkPath(directory, chunk.index), bytes, { mode: 0o600 });
+    const chunk = { index: ++index, size: bytes.byteLength, sha256: digest(bytes) };
+    await writeCompressed(chunkPath(directory, chunk.index), bytes);
     return chunk;
   };
 }
@@ -58,12 +63,12 @@ export async function writeSeed(directory: string, folder: StagedFolder) {
   return index;
 }
 
-export async function readSeed(index: string) {
+export async function readSeed(index: string, onProgress?: (done: number, total: number) => void) {
   const directory = dirname(index);
   const { count, stranded, links } = SeedIndex.parse(JSON.parse(await readFile(index, 'utf8')));
   const held: string[] = [];
   async function read(chunk: SeedChunk) {
-    const bytes = await readFile(chunkPath(directory, chunk.index));
+    const bytes = await readCompressed(chunkPath(directory, chunk.index), Math.max(1, chunk.size));
     if (digest(bytes) !== chunk.sha256)
       throw new Error('The folder snapshot changed during the move');
     return bytes;
@@ -84,6 +89,7 @@ export async function readSeed(index: string) {
         ...(hold === undefined ? {} : { hold }),
         ...(deletedOnDisk === true ? { deletedOnDisk: true } : {}),
       };
+      onProgress?.(seen, count);
     }
     if (seen !== count) throw new Error('The folder snapshot is incomplete');
   }

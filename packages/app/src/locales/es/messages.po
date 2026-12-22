@@ -4860,8 +4860,8 @@ msgstr "No se pudo encontrar la carpeta de {name}."
 msgid "Couldn't finish installing {0} — see below."
 msgstr "No se pudo terminar de instalar {0}; mira abajo."
 
-msgid "Couldn't finish recovery. Check your connection and access to the original folder, then try closing again."
-msgstr "No se pudo completar la recuperación. Comprueba la conexión y el acceso a la carpeta original e intenta cerrar de nuevo."
+msgid "Couldn't finish recovery. Check your connection and access to the original folder, then try again."
+msgstr "No se pudo completar la recuperación. Comprueba la conexión y el acceso a la carpeta original y vuelve a intentarlo."
 
 msgid "Couldn't finish uploading {name}"
 msgstr "No se pudo terminar de subir {name}"
@@ -11766,6 +11766,9 @@ msgstr "PowerShell"
 msgid "Preparing"
 msgstr "Preparando"
 
+msgid "Preparing files"
+msgstr "Preparando archivos"
+
 msgid "Preparing graph"
 msgstr "Preparando el grafo"
 
@@ -17752,6 +17755,9 @@ msgstr "Se canceló la subida de {fileName} porque la página se movió o se ren
 
 msgid "Upload of {fileName} was cancelled because you left the page."
 msgstr "Se canceló la subida de {fileName} porque saliste de la página."
+
+msgid "Upload paused. Free up disk space and restart the app to continue. If you cancel or 24 hours pass without progress, you’ll need to upload again from the start."
+msgstr "Subida en pausa. Libera espacio en disco y reinicia la aplicación para continuar. Perderás el progreso si cancelas la subida o si pasan 24 horas sin avances."
 
 msgid "Upload progress"
 msgstr "Progreso de la subida"

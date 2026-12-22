@@ -113,6 +113,7 @@ export function otherAppBlockerCopy(otherApp: CloudConvertOtherApp): {
 export const STAGE_LABELS: Record<CloudConvertStage, MessageDescriptor> = {
   preparing: msg`Preparing`,
   creating: msg`Creating cloud brain`,
+  exporting: msg`Preparing files`,
   uploading: msg`Uploading`,
   checking: msg`Checking`,
   connecting: msg`Connecting folder`,
@@ -140,6 +141,8 @@ export const PROBLEM_COPY: Record<CloudConvertProblem, MessageDescriptor> = {
   'journal-unreadable': msg`OpenKnowledge couldn't read the history of moves to the cloud on this computer. Contact support before trying again.`,
   'receipt-mismatch': msg`The cloud copy didn't match this brain. Nothing changed on this computer. Try again.`,
   'schema-mismatch': msg`This move can't continue. Check for app updates or start the move again later.`,
+  'upload-paused': msg`Upload paused. Free up disk space and restart the app to continue. If you cancel or 24 hours pass without progress, you’ll need to upload again from the start.`,
+  'disk-full': msg`Free up disk space to continue`,
   'local-busy': msg`Another app or tool is using this brain on this computer. Close it, then try again.`,
   'cloud-unavailable': msg`The cloud service isn't available right now. Try again in a few minutes.`,
   'cloud-open-failed': msg`The cloud brain is ready, but its window couldn't open. Open it to finish setup.`,

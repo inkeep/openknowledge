@@ -258,6 +258,7 @@ export default defineConfig([
     unbundle: false,
     format: 'esm',
     dts: false,
+    copy: ['src/package.json'],
     clean: true,
   },
   {

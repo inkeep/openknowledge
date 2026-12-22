@@ -4862,8 +4862,8 @@ msgstr "Не удалось найти папку мозга {name}."
 msgid "Couldn't finish installing {0} — see below."
 msgstr "Не удалось завершить установку: {0}. Подробности ниже."
 
-msgid "Couldn't finish recovery. Check your connection and access to the original folder, then try closing again."
-msgstr "Не удалось завершить восстановление. Проверьте подключение и доступ к исходной папке, затем попробуйте закрыть окно ещё раз."
+msgid "Couldn't finish recovery. Check your connection and access to the original folder, then try again."
+msgstr "Не удалось завершить восстановление. Проверьте подключение и доступ к исходной папке, затем попробуйте ещё раз."
 
 msgid "Couldn't finish uploading {name}"
 msgstr "Не удалось завершить загрузку {name}"
@@ -11768,6 +11768,9 @@ msgstr "PowerShell"
 msgid "Preparing"
 msgstr "Подготовка"
 
+msgid "Preparing files"
+msgstr "Подготовка файлов"
+
 msgid "Preparing graph"
 msgstr "Подготовка графа"
 
@@ -17754,6 +17757,9 @@ msgstr "Загрузка файла {fileName} отменена, так как �
 
 msgid "Upload of {fileName} was cancelled because you left the page."
 msgstr "Загрузка файла {fileName} отменена, так как вы покинули страницу."
+
+msgid "Upload paused. Free up disk space and restart the app to continue. If you cancel or 24 hours pass without progress, you’ll need to upload again from the start."
+msgstr "Загрузка приостановлена. Чтобы продолжить, освободите место на диске и перезапустите приложение. Если отменить загрузку или если за 24 часа не будет прогресса, придётся начать заново."
 
 msgid "Upload progress"
 msgstr "Ход загрузки"

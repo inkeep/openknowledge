@@ -30,8 +30,9 @@ import { resolveInstalledNativeBinding } from '@inkeep/openknowledge-sqlite-stor
 import * as binding from '@inkeep/openknowledge-sqlite-storage/db/native-binding';
 import { afterEach, expect, test } from 'vitest';
 import * as Y from 'yjs';
-import type { ConvertExportSummary } from '../shared/convert-host-protocol.ts';
-import { handleConvertHostRequest } from './convert-host.ts';
+import { readExportText } from '../shared/convert-files.ts';
+import type { ConvertExportSummary, ConvertHostOutgoing } from '../shared/convert-host-protocol.ts';
+import { handleConvertHostRequest, setupConvertHost } from './convert-host.ts';
 
 async function writeAll<T, U>(values: readonly T[], write: (value: T) => Promise<U>) {
   const results: U[] = [];
@@ -81,12 +82,69 @@ afterEach(async () => {
   for (const directory of made.splice(0)) await rm(directory, { recursive: true, force: true });
 });
 
+test('the utility posts page progress and reports SQLite disk exhaustion on the same request', async () => {
+  const messages: ConvertHostOutgoing[] = [];
+  const finished = Promise.withResolvers<void>();
+  setupConvertHost({
+    parentPort: {
+      on(_event, handle) {
+        handle({
+          data: {
+            type: 'request',
+            id: 'move',
+            nativeBindingRoot: null,
+            request: {
+              kind: 'export',
+              ...move,
+              localBrainId: 'notes',
+              project: { kind: 'app-only', projectDir: '/notes', contentDir: null, name: 'notes' },
+              ownerLocalIds: [],
+              include: { history: true, comments: true, attachments: false, settings: true },
+              outDir: '/unused',
+              maxFileBytes: CLOUD_UPLOAD_LIMITS.maxSize,
+            },
+          },
+        });
+      },
+      postMessage(message) {
+        messages.push(message);
+        if (message.type === 'response') finished.resolve();
+      },
+    },
+    nativeBindingRoot: undefined,
+    exit: () => {},
+    loadModules: async () => ({
+      local,
+      daemon,
+      receipt,
+      records,
+      binding,
+      named: {
+        ...named,
+        async exportNamedBrainForCloud(_, writer) {
+          writer.onProgress?.(1, 2);
+          throw Object.assign(new Error('database or disk is full'), {
+            code: 'ERR_SQLITE_ERROR',
+            errcode: 13,
+          });
+        },
+      },
+    }),
+  });
+  await finished.promise;
+  expect(messages).toMatchObject([
+    { type: 'progress', id: 'move', done: 1, total: 2 },
+    { type: 'response', id: 'move', ok: false, error: { code: 'SQLITE_FULL' } },
+  ]);
+});
+
 test('an app-only export writes each page that moves as a read-only file into the export folder and lists it for upload', async () => {
   const outDir = await mkdtemp(join(tmpdir(), 'ok-convert-host-'));
   made.push(outDir);
   const bytes = new TextEncoder().encode('# Big\n');
   const exported: named.NamedCloudExport<BrainImportBatch, named.NamedCloudAttachment> = {
     localBrainId: 'local-project',
+    documentStorage: 0,
     manifest: {
       formatVersion: 1,
       migrationTag: currentMigrationTag().tag,
@@ -201,6 +259,7 @@ test('an export writes its batches as import records to files numbered from 1, i
   };
   const exported: named.NamedCloudExport<BrainImportBatch, named.NamedCloudAttachment> = {
     localBrainId: 'local-project',
+    documentStorage: 0,
     manifest,
     batches,
     attachments: [],
@@ -236,8 +295,8 @@ test('an export writes its batches as import records to files numbered from 1, i
 
   if (!('batchFiles' in summary)) throw new Error('expected an export summary');
   expect(summary.batchFiles).toEqual([
-    join(outDir, 'batch-000001.json'),
-    join(outDir, 'batch-000002.json'),
+    join(outDir, 'batch-000001.json.zst'),
+    join(outDir, 'batch-000002.json.zst'),
   ]);
   expect(JSON.parse(await readFile(summary.manifestFile, 'utf8'))).toEqual({
     formatVersion: 4,
@@ -249,7 +308,7 @@ test('an export writes its batches as import records to files numbered from 1, i
   });
   expect(
     await Promise.all(
-      summary.batchFiles.map(async (file) => JSON.parse(await readFile(file, 'utf8'))),
+      summary.batchFiles.map(async (file) => JSON.parse(await readExportText(file))),
     ),
   ).toEqual([
     { kind: 'principal', records: [{ id: LOCAL_OWNER, displayName: 'Me' }] },
@@ -318,8 +377,10 @@ test('a folder export reports the bytes its pages take and the bytes of its atta
     ...destination,
   });
 
+  const progress: number[][] = [];
   const summary = await handleConvertHostRequest(
     {
+      onProgress: (done, total) => progress.push([done, total]),
       modules: { local, daemon, receipt, records, binding, named },
       nativeBindingRoot: undefined,
       stateRoot,
@@ -337,6 +398,10 @@ test('a folder export reports the bytes its pages take and the bytes of its atta
   );
 
   if (!('manifestFile' in summary)) throw new Error('expected an export summary');
+  expect(progress).toEqual([
+    [1, 2],
+    [2, 2],
+  ]);
   expect(summary.attachments.map(({ relPath, size }) => ({ relPath, size }))).toEqual([
     { relPath: 'media/copy.png', size: 70 },
     { relPath: 'media/first.png', size: 70 },
@@ -432,6 +497,7 @@ test('a folder export carries its links into the seed, which records each one st
   await symlink('../.agents/skills', join(folder, '.claude/skills'));
   const exported: local.CloudConversionExport = {
     localProjectId: (await movedFolder(root, folder)).localBrainId,
+    documentStorage: 0,
     manifest: {
       formatVersion: 1,
       migrationTag: currentMigrationTag().tag,
@@ -648,6 +714,7 @@ test('a folder export lists what waits and writes each hold and each stranded fi
   ] as const;
   const exported: local.CloudConversionExport = {
     localProjectId: (await movedFolder(root, folder)).localBrainId,
+    documentStorage: 0,
     manifest: {
       formatVersion: 1,
       migrationTag: currentMigrationTag().tag,

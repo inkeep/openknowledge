@@ -4860,8 +4860,8 @@ msgstr "{name} का फ़ोल्डर नहीं मिल सका।"
 msgid "Couldn't finish installing {0} — see below."
 msgstr "{0} का इंस्टॉल पूरा नहीं हो सका — नीचे देखें।"
 
-msgid "Couldn't finish recovery. Check your connection and access to the original folder, then try closing again."
-msgstr "रिकवरी पूरी नहीं हुई। अपना कनेक्शन और मूल फ़ोल्डर की ऐक्सेस जाँचें, फिर दोबारा बंद करने की कोशिश करें।"
+msgid "Couldn't finish recovery. Check your connection and access to the original folder, then try again."
+msgstr "रिकवरी पूरी नहीं हुई। अपना कनेक्शन और मूल फ़ोल्डर की ऐक्सेस जाँचें, फिर दोबारा कोशिश करें।"
 
 msgid "Couldn't finish uploading {name}"
 msgstr "{name} का अपलोड पूरा नहीं हो सका"
@@ -11766,6 +11766,9 @@ msgstr "PowerShell"
 msgid "Preparing"
 msgstr "तैयारी हो रही है"
 
+msgid "Preparing files"
+msgstr "फ़ाइलें तैयार की जा रही हैं"
+
 msgid "Preparing graph"
 msgstr "ग्राफ़ तैयार किया जा रहा है"
 
@@ -17752,6 +17755,9 @@ msgstr "{fileName} का अपलोड रद्द कर दिया ग�
 
 msgid "Upload of {fileName} was cancelled because you left the page."
 msgstr "{fileName} का अपलोड रद्द कर दिया गया, क्योंकि आपने पेज छोड़ दिया।"
+
+msgid "Upload paused. Free up disk space and restart the app to continue. If you cancel or 24 hours pass without progress, you’ll need to upload again from the start."
+msgstr "अपलोड रुका हुआ है। जारी रखने के लिए डिस्क पर जगह खाली करें और ऐप को फिर से शुरू करें। रद्द करने पर या 24 घंटे तक कोई प्रगति न होने पर अपलोड शुरुआत से करना होगा।"
 
 msgid "Upload progress"
 msgstr "अपलोड की प्रगति"

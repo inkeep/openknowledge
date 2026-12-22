@@ -4860,8 +4860,8 @@ msgstr "Não foi possível encontrar a pasta de {name}."
 msgid "Couldn't finish installing {0} — see below."
 msgstr "Não deu para terminar de instalar {0} — veja abaixo."
 
-msgid "Couldn't finish recovery. Check your connection and access to the original folder, then try closing again."
-msgstr "Não foi possível concluir a recuperação. Confira sua conexão e o acesso à pasta original e tente fechar de novo."
+msgid "Couldn't finish recovery. Check your connection and access to the original folder, then try again."
+msgstr "Não foi possível concluir a recuperação. Confira sua conexão e o acesso à pasta original e tente de novo."
 
 msgid "Couldn't finish uploading {name}"
 msgstr "Não foi possível concluir o envio de {name}"
@@ -11766,6 +11766,9 @@ msgstr "PowerShell"
 msgid "Preparing"
 msgstr "Preparando"
 
+msgid "Preparing files"
+msgstr "Preparando arquivos"
+
 msgid "Preparing graph"
 msgstr "Preparando o grafo"
 
@@ -17752,6 +17755,9 @@ msgstr "O envio de {fileName} foi cancelado porque a página foi movida ou renom
 
 msgid "Upload of {fileName} was cancelled because you left the page."
 msgstr "O envio de {fileName} foi cancelado porque você saiu da página."
+
+msgid "Upload paused. Free up disk space and restart the app to continue. If you cancel or 24 hours pass without progress, you’ll need to upload again from the start."
+msgstr "Envio pausado. Libere espaço em disco e reinicie o aplicativo para continuar. Você perderá o progresso se cancelar o envio ou se passarem 24 horas sem progresso."
 
 msgid "Upload progress"
 msgstr "Progresso do envio"

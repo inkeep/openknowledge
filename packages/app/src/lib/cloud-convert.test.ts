@@ -16,7 +16,7 @@ describe('category and stage helpers', () => {
       (['ready', 'needs-attention', 'stopped', 'failed'] as const).every(isConvertStageTerminal),
     ).toBe(true);
     expect(
-      (['preparing', 'creating', 'uploading', 'checking', 'connecting'] as const).some(
+      (['preparing', 'creating', 'exporting', 'uploading', 'checking', 'connecting'] as const).some(
         isConvertStageTerminal,
       ),
     ).toBe(false);

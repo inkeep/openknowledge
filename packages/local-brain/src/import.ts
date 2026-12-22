@@ -683,7 +683,7 @@ export class LocalBrainImport {
           embeds,
           parse:
             file.docClass === 'markdown'
-              ? precomputeParse(content, embeds, 0).catch(() => undefined)
+              ? precomputeParse(content, embeds).catch(() => undefined)
               : Promise.resolve(undefined),
         });
         windowBytes += file.bytes.byteLength;

@@ -7,6 +7,7 @@ import {
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeAll, expect, onTestFinished, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
+import { BannerToaster, closeBannerToasts } from '@/components/header-banner-toast.test-helper';
 import { Textarea } from '@/components/ui/textarea';
 import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
 import { CONVERT_STATUS_POLL_MS } from '@/lib/cloud-convert';
@@ -25,8 +26,8 @@ beforeAll(async () => {
   await LazyAddToCloudDialog.preload();
 });
 
-afterEach(() => {
-  cleanup();
+afterEach(async () => {
+  await closeBannerToasts();
   switchBrainScope({ brainPath: null });
 });
 
@@ -186,6 +187,209 @@ test('a window whose local brain page goes away mid-move keeps showing the move,
     expect(dialog.textContent).toContain('This brain is now in the cloud');
   });
   expect(dialog.isConnected).toBe(true);
+});
+
+test('Home shows a paused upload even when the disk check finished before launch', async () => {
+  const { bridge, status } = moveInto(MOVED_BRAIN, 'needs-attention');
+  status.current = { ...status.current, problem: 'upload-paused', canResume: false };
+  renderWithI18n(
+    <>
+      <BannerToaster />
+      <AddToCloudArrival bridge={bridge} />
+    </>,
+  );
+  const show = await screen.findByRole('button', { name: 'Show details' });
+  expect(screen.queryByRole('dialog', { name: 'Moving this brain to the cloud' })).toBeNull();
+  await userEvent.click(show);
+  const dialog = await screen.findByRole('dialog', { name: 'Moving this brain to the cloud' });
+  await waitFor(() => expect(screen.queryByTestId('move-recovery')).toBeNull());
+  expect(within(dialog).getByTestId('add-to-cloud-problem').textContent).toContain('restart');
+  expect(within(dialog).queryByTestId('add-to-cloud-retry')).toBeNull();
+  expect(dialog.textContent).toContain('24 hours');
+  await userEvent.keyboard('{Escape}');
+  await waitFor(() =>
+    expect(screen.queryByRole('dialog', { name: 'Moving this brain to the cloud' })).toBeNull(),
+  );
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Show details' })).toHaveFocus());
+  expect(bridge.cloud.convertDismiss).not.toHaveBeenCalled();
+});
+
+test('a pause reaches Home after hiding the running upload and can itself be hidden', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  const { bridge, status } = moveInto(MOVED_BRAIN, 'exporting');
+  renderWithI18n(
+    <>
+      <BannerToaster />
+      <AddToCloudArrival bridge={bridge} />
+    </>,
+  );
+  await userEvent.click(await screen.findByTestId('add-to-cloud-hide'));
+  await waitFor(expectNoMoveShown);
+  status.current = { ...status.current, stage: 'needs-attention', problem: 'upload-paused' };
+  await act(() => vi.advanceTimersByTimeAsync(CONVERT_STATUS_POLL_MS));
+  const show = await screen.findByRole('button', { name: 'Show details' });
+  expect(screen.queryByRole('dialog', { name: 'Moving this brain to the cloud' })).toBeNull();
+  await userEvent.click(show);
+  const paused = await screen.findByRole('dialog', { name: 'Moving this brain to the cloud' });
+  expect(paused.textContent).toContain('Upload paused');
+  await userEvent.click(within(paused).getByRole('button', { name: 'Hide' }));
+  await waitFor(() =>
+    expect(screen.queryByRole('dialog', { name: 'Moving this brain to the cloud' })).toBeNull(),
+  );
+  await screen.findByRole('button', { name: 'Show details' });
+  await closeBannerToasts();
+  renderWithI18n(
+    <>
+      <BannerToaster />
+      <AddToCloudArrival bridge={bridge} />
+    </>,
+  );
+  await userEvent.click(await screen.findByRole('button', { name: 'Show details' }));
+  expect(
+    (await screen.findByRole('dialog', { name: 'Moving this brain to the cloud' })).textContent,
+  ).toContain('Upload paused');
+  expect(bridge.cloud.convertDismiss).not.toHaveBeenCalled();
+});
+
+test('only Cancel upload discards the pause, and the notice stays off other brains', async () => {
+  const { bridge, status } = moveInto(MOVED_BRAIN, 'needs-attention');
+  status.current = { ...status.current, problem: 'upload-paused' };
+  arriveAt(OTHER_BRAIN);
+  renderWithI18n(
+    <>
+      <BannerToaster />
+      <AddToCloudArrival bridge={bridge} />
+    </>,
+  );
+  await statusAnswered(bridge);
+  expectNoMoveShown();
+  expect(screen.queryByTestId('move-recovery')).toBeNull();
+  leaveBrain();
+  await userEvent.click(await screen.findByRole('button', { name: 'Show details' }));
+  bridge.cloud.convertDismiss.mockImplementation(async () => {
+    bridge.cloud.convertStatus.mockResolvedValue(null);
+  });
+  await userEvent.click(await screen.findByRole('button', { name: 'Cancel upload' }));
+  expect(bridge.cloud.convertDismiss).toHaveBeenCalledWith(status.current.attemptId);
+  await waitFor(expectNoMoveShown);
+});
+
+test('a notice cancelled elsewhere returns keyboard focus to Home without opening details', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  const { bridge, status } = moveInto(MOVED_BRAIN, 'needs-attention');
+  status.current = { ...status.current, problem: 'upload-paused' };
+  renderWithI18n(
+    <>
+      <main data-slot="shell-content" tabIndex={-1}>
+        Home
+      </main>
+      <BannerToaster />
+      <AddToCloudArrival bridge={bridge} />
+    </>,
+  );
+  const show = await screen.findByRole('button', { name: 'Show details' });
+  show.focus();
+  expect(show).toHaveFocus();
+  bridge.cloud.convertStatus.mockResolvedValue(null);
+  await act(() => vi.advanceTimersByTimeAsync(CONVERT_STATUS_POLL_MS));
+  await waitFor(() => expect(screen.queryByTestId('move-recovery')).toBeNull());
+  expect(screen.getByRole('main')).toHaveFocus();
+  expect(bridge.cloud.convertDismiss).not.toHaveBeenCalled();
+});
+
+test('after cancelling an upload, Home offers the other paused upload', async () => {
+  const { bridge, status } = moveInto(MOVED_BRAIN, 'needs-attention');
+  status.current = { ...status.current, problem: 'upload-paused' };
+  const older = crypto.randomUUID();
+  bridge.cloud.convertDismiss
+    .mockImplementationOnce(async () => {
+      status.current = { ...status.current, attemptId: older };
+    })
+    .mockImplementationOnce(async () => {
+      bridge.cloud.convertStatus.mockResolvedValue(null);
+    });
+  renderWithI18n(
+    <>
+      <BannerToaster />
+      <AddToCloudArrival bridge={bridge} />
+    </>,
+  );
+  for (const id of [status.current.attemptId, older]) {
+    await userEvent.click(await screen.findByRole('button', { name: 'Show details' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Cancel upload' }));
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Moving this brain to the cloud' })).toBeNull(),
+    );
+    expect(bridge.cloud.convertDismiss).toHaveBeenLastCalledWith(id);
+  }
+});
+
+test('a paused upload cancelled in another window disappears from Home', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  const { bridge, status } = moveInto(MOVED_BRAIN, 'needs-attention');
+  status.current = { ...status.current, problem: 'upload-paused' };
+  renderWithI18n(
+    <>
+      <BannerToaster />
+      <AddToCloudArrival bridge={bridge} />
+    </>,
+  );
+  await userEvent.click(await screen.findByRole('button', { name: 'Show details' }));
+  await screen.findByRole('dialog', { name: 'Moving this brain to the cloud' });
+  bridge.cloud.convertStatus.mockResolvedValue(null);
+  await act(() => vi.advanceTimersByTimeAsync(CONVERT_STATUS_POLL_MS));
+  await waitFor(() =>
+    expect(screen.queryByRole('dialog', { name: 'Moving this brain to the cloud' })).toBeNull(),
+  );
+  expect(bridge.cloud.convertDismiss).not.toHaveBeenCalled();
+});
+
+test('when cancellation leaves a folder offline, Try again retries recovery without starting setup', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  const { bridge, status } = moveInto(MOVED_BRAIN, 'needs-attention');
+  status.current = { ...status.current, problem: 'upload-paused' };
+  const cancelled = Promise.withResolvers<void>();
+  bridge.cloud.convertDismiss
+    .mockImplementationOnce(() => cancelled.promise)
+    .mockImplementation(async () => {
+      bridge.cloud.convertStatus.mockResolvedValue(null);
+    });
+  renderWithI18n(
+    <>
+      <BannerToaster />
+      <AddToCloudArrival bridge={bridge} />
+    </>,
+  );
+  await userEvent.click(await screen.findByRole('button', { name: 'Show details' }));
+  await userEvent.click(await screen.findByRole('button', { name: 'Cancel upload' }));
+  await userEvent.keyboard('{Escape}');
+  expect(
+    screen.getByRole('dialog', { name: 'Moving this brain to the cloud' }),
+  ).toBeInTheDocument();
+  status.current = { ...status.current, stage: 'failed', problem: 'move-unconfirmed' };
+  act(() => cancelled.reject(new Error('Folder offline')));
+  await screen.findByTestId('add-to-cloud-close-error');
+  await act(() => vi.advanceTimersByTimeAsync(CONVERT_STATUS_POLL_MS));
+  const dialog = screen.getByRole('dialog', { name: 'Moving this brain to the cloud' });
+  expect(dialog.textContent).not.toContain('Upload paused');
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Try again' }));
+  await waitFor(() =>
+    expect(screen.queryByRole('dialog', { name: 'Moving this brain to the cloud' })).toBeNull(),
+  );
+  expect(bridge.cloud.convertDismiss).toHaveBeenCalledTimes(2);
+  expect(bridge.cloud.convertPreview).not.toHaveBeenCalled();
 });
 
 test('a window showing no brain offers to open the cloud brain of a move that finished while no window held it', async () => {

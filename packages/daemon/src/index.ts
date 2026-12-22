@@ -126,6 +126,7 @@ export {
   createDesktopTransport,
   type DesktopAuthDeps,
 } from './desktop-auth.ts';
+export { availableBytesOf } from './disk-full-hold.ts';
 export {
   classifyDiskEntry,
   type DiskEntry,

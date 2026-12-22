@@ -194,6 +194,7 @@ async function openFolder() {
         close: vi.fn(),
       },
       cloudOrigin: () => 'https://cloud.example',
+      atHome: () => false,
       localWindow: () => ({ projectPath: folder, brainId }),
       readServerLock: () => null,
       boundFolders: () => [],

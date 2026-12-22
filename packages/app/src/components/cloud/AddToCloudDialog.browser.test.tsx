@@ -1644,6 +1644,13 @@ test('reopening during a move follows its stages, and stops it only after a conf
   expect(screen.queryByTestId('add-to-cloud-stop')).toBeNull();
   expect(screen.getByTestId('add-to-cloud-announcer').textContent).toBe('Preparing');
 
+  status = movingStatus({ stage: 'exporting', progress: { done: 1, total: 2 }, canStop: true });
+  await act(() => vi.advanceTimersByTimeAsync(CONVERT_STATUS_POLL_MS));
+  await waitFor(() => expect(stageState('exporting')).toBe('current'));
+  expect(stageState('uploading')).toBe('pending');
+  expect(screen.getByTestId('add-to-cloud-announcer').textContent).toBe('Preparing files');
+  expect(screen.getByTestId('add-to-cloud-progress-counts').textContent).toContain('1 of 2');
+
   status = movingStatus({ stage: 'uploading', progress: { done: 3, total: 10 }, canStop: true });
   await act(() => vi.advanceTimersByTimeAsync(CONVERT_STATUS_POLL_MS));
   await waitFor(() => expect(stageState('uploading')).toBe('current'));
@@ -1676,7 +1683,7 @@ test('reopening during a move follows its stages, and stops it only after a conf
 });
 
 const REOPEN_REFUSED =
-  "Couldn't finish recovery. Check your connection and access to the original folder, then try closing again.";
+  "Couldn't finish recovery. Check your connection and access to the original folder, then try again.";
 
 function sealedWithTheFolderHeld() {
   const bridge = terminalBridge(async () =>

@@ -26,7 +26,17 @@ export interface CoverageSession {
 function packageDirOf(file: string): string | undefined {
   let dir = dirname(file);
   while (dir !== dirname(dir)) {
-    if (existsSync(join(dir, 'package.json'))) return dir;
+    const manifest = join(dir, 'package.json');
+    if (existsSync(manifest)) {
+      const metadata: unknown = JSON.parse(readFileSync(manifest, 'utf8'));
+      if (
+        metadata &&
+        typeof metadata === 'object' &&
+        'name' in metadata &&
+        typeof metadata.name === 'string'
+      )
+        return dir;
+    }
     dir = dirname(dir);
   }
   return undefined;

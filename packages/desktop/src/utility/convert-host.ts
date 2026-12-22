@@ -10,6 +10,7 @@ import type {
   BrainImportBatch,
   BrainImportManifest,
 } from '@inkeep/openknowledge-sqlite-storage/brain-import/format';
+import { readExportText, writeCompressed } from '../shared/convert-files.ts';
 import type {
   ConvertBrainRef,
   ConvertExportSummary,
@@ -38,6 +39,7 @@ export interface ConvertHostModules {
 }
 
 export interface ConvertHostContext {
+  readonly onProgress?: ((done: number, total: number) => void) | undefined;
   readonly modules: ConvertHostModules;
   readonly nativeBindingRoot: string | undefined;
   readonly stateRoot?: string;
@@ -118,6 +120,8 @@ type InventorySummary = Omit<ConvertInventory, 'settings' | 'waiting' | 'localBr
 
 function inventorySummary(result: InventorySummary): InventorySummary {
   return {
+    estimatedScratchBytes: result.estimatedScratchBytes,
+    historyBytes: result.historyBytes,
     projectName: result.projectName,
     projectDescription: result.projectDescription,
     counts: result.counts,
@@ -129,6 +133,7 @@ function inventorySummary(result: InventorySummary): InventorySummary {
 }
 
 interface ExportedBrain {
+  readonly documentStorage: number;
   readonly manifest: BrainImportManifest;
   readonly batches: readonly string[];
   readonly settings: ConvertExportSummary['settings'];
@@ -139,7 +144,7 @@ interface ExportedBrain {
 
 async function* readBatches(context: ConvertHostContext, files: readonly string[]) {
   for (const file of files)
-    yield context.modules.records.ImportBatchCodec.parse(JSON.parse(await readFile(file, 'utf8')));
+    yield context.modules.records.ImportBatchCodec.parse(JSON.parse(await readExportText(file)));
 }
 
 async function exportFromSource(
@@ -158,10 +163,11 @@ async function exportFromSource(
   }
   async function writeBatch(batch: BrainImportBatch) {
     await prepare();
-    const file = join(outDir, `batch-${String(++batchNumber).padStart(6, '0')}.json`);
-    await writeFile(file, JSON.stringify(context.modules.records.ImportBatchCodec.encode(batch)), {
-      mode: 0o600,
-    });
+    const file = join(outDir, `batch-${String(++batchNumber).padStart(6, '0')}.json.zst`);
+    await writeCompressed(
+      file,
+      JSON.stringify(context.modules.records.ImportBatchCodec.encode(batch)),
+    );
     return file;
   }
   const stage = seedWriter(outDir);
@@ -177,6 +183,7 @@ async function exportFromSource(
         ...binding(context),
       },
       {
+        onProgress: context.onProgress,
         writeBatch,
         writeBytes: async (bytes) => {
           await prepare();
@@ -187,6 +194,7 @@ async function exportFromSource(
     if (exported.localProjectId !== request.localBrainId)
       throw new Error('The local brain changed during export');
     return {
+      documentStorage: exported.documentStorage,
       manifest: exported.manifest,
       batches: exported.batches,
       settings: exported.settings,
@@ -205,6 +213,7 @@ async function exportFromSource(
       ...nativeOnly(context),
     },
     {
+      onProgress: context.onProgress,
       writeBatch,
       writeAttachment: async ({ relPath, bytes, sha256, contentType }) => {
         const directory = join(outDir, 'attachments');
@@ -218,6 +227,7 @@ async function exportFromSource(
   if (exported.localBrainId !== request.localBrainId)
     throw new Error('The local brain changed during export');
   return {
+    documentStorage: exported.documentStorage,
     manifest: exported.manifest,
     batches: exported.batches,
     settings: exported.settings,
@@ -243,13 +253,9 @@ async function exportBrain(
   request: Extract<ConvertHostRequest, { kind: 'export' }>,
 ): Promise<ConvertExportSummary> {
   const exported = await exportFromSource(context, request);
-  const { records, receipt } = context.modules;
+  const { records } = context.modules;
   const storageBytes = {
-    documentStorage: await receipt.measureImportedDocumentBytes(
-      exported.manifest,
-      readBatches(context, exported.batches),
-      resolvedNativeBinding(context),
-    ),
+    documentStorage: exported.documentStorage,
     assetStorage: assetBytes(exported.attachments, exported.folder?.folderSyncFiles ?? []),
   };
   await mkdir(request.outDir, { recursive: true });
@@ -295,7 +301,7 @@ async function seed(
   context: ConvertHostContext,
   request: Extract<ConvertHostRequest, { kind: 'seed' }>,
 ): Promise<ConvertHostResults['seed']> {
-  const parsed = await readSeed(request.seedFile);
+  const parsed = await readSeed(request.seedFile, context.onProgress);
   const result = await context.modules.local.withConvertedFolder(
     request.folder,
     {
@@ -424,7 +430,14 @@ export async function handleConvertHostRequest(
 
 function describeError(err: unknown): ConvertHostError {
   if (err instanceof Error) {
-    const code = (err as { code?: unknown }).code;
+    const code = 'code' in err ? err.code : null;
+    if (
+      code === 'ERR_SQLITE_ERROR' &&
+      'errcode' in err &&
+      typeof err.errcode === 'number' &&
+      (err.errcode & 0xff) === 13
+    )
+      return { name: err.name, message: err.message, code: 'SQLITE_FULL' };
     return { name: err.name, message: err.message, code: typeof code === 'string' ? code : null };
   }
   return { name: 'Error', message: String(err), code: null };
@@ -451,12 +464,19 @@ export function setupConvertHost(deps: {
     }
     if (message?.type !== 'request') return;
     running++;
+    let lastPercent = -1;
     modules ??= deps.loadModules();
     void modules
       .then((loaded) =>
         handleConvertHostRequest(
           {
             modules: loaded,
+            onProgress(done, total) {
+              const percent = Math.floor((done * 100) / total);
+              if (percent === lastPercent) return;
+              lastPercent = percent;
+              deps.parentPort.postMessage({ type: 'progress', id: message.id, done, total });
+            },
             nativeBindingRoot: message.nativeBindingRoot ?? deps.nativeBindingRoot,
           },
           message.request,

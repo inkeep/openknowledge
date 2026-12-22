@@ -67,6 +67,8 @@ export interface NamedCloudBrainOptions extends NamedBrainOptions, NativeBinding
 }
 
 export interface NamedCloudInventory {
+  readonly estimatedScratchBytes: number;
+  readonly historyBytes: number;
   readonly projectName: string;
   readonly projectDescription: string;
   readonly kind: 'app-only';
@@ -93,6 +95,7 @@ export interface NamedCloudAttachment {
 
 export interface NamedCloudExport<Batch, Attachment> {
   readonly localBrainId: string;
+  readonly documentStorage: number;
   readonly manifest: BrainImportManifest;
   readonly batches: readonly Batch[];
   readonly attachments: readonly Attachment[];
@@ -177,6 +180,8 @@ export async function inventoryNamedBrainForCloud(
       CLOUD_INTAKE_MAX_ASSET_BYTES,
     );
     return {
+      estimatedScratchBytes: pages.estimatedScratchBytes + pages.readOnlyBytes,
+      historyBytes: pages.stats.historyBytes,
       projectName: brain.name,
       projectDescription: '',
       kind: 'app-only',
@@ -225,6 +230,7 @@ interface NamedCloudExportOptions extends NamedCloudBrainOptions {
 }
 
 interface NamedExportWriter<Batch, Attachment> {
+  readonly onProgress?: ((done: number, total: number) => void) | undefined;
   readonly writeBatch: (batch: BrainImportBatch) => Promise<Batch>;
   readonly writeAttachment: (attachment: NamedCloudAttachment) => Promise<Attachment>;
 }
@@ -261,6 +267,7 @@ async function exportNamedBrain<Batch, Attachment>(
     await applyLocalBrainMigrations(db);
     const attachments: Attachment[] = [];
     const plan = await planCloudImport(db, {
+      onProgress: writer.onProgress,
       writeBatch: writer.writeBatch,
       onDocument: async (page) => {
         if (page.disposition === 'attachment' && page.sourceBytes <= CLOUD_INTAKE_MAX_ASSET_BYTES)
@@ -273,6 +280,7 @@ async function exportNamedBrain<Batch, Attachment>(
     });
     return {
       localBrainId: brain.brainId,
+      documentStorage: plan.documentStorage,
       manifest: plan.manifest,
       batches: plan.batches,
       attachments,

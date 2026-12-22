@@ -4860,8 +4860,8 @@ msgstr "تعذر العثور على مجلد {name}."
 msgid "Couldn't finish installing {0} — see below."
 msgstr "تعذّر إتمام تثبيت {0} — انظر أدناه."
 
-msgid "Couldn't finish recovery. Check your connection and access to the original folder, then try closing again."
-msgstr "تعذّر إكمال الاستعادة. تحقّق من اتصالك وإمكانية الوصول إلى المجلد الأصلي، ثم حاول الإغلاق مرة أخرى."
+msgid "Couldn't finish recovery. Check your connection and access to the original folder, then try again."
+msgstr "تعذّر إكمال الاستعادة. تحقّق من اتصالك وإمكانية الوصول إلى المجلد الأصلي، ثم حاول مرة أخرى."
 
 msgid "Couldn't finish uploading {name}"
 msgstr "تعذّر إكمال رفع {name}"
@@ -11766,6 +11766,9 @@ msgstr "PowerShell"
 msgid "Preparing"
 msgstr "جارٍ التحضير"
 
+msgid "Preparing files"
+msgstr "جارٍ تحضير الملفات"
+
 msgid "Preparing graph"
 msgstr "يجري تحضير الرسم البياني"
 
@@ -17752,6 +17755,9 @@ msgstr "أُلغي رفع {fileName} لأن الصفحة نُقلت أو أُع�
 
 msgid "Upload of {fileName} was cancelled because you left the page."
 msgstr "أُلغي رفع {fileName} لأنك غادرت الصفحة."
+
+msgid "Upload paused. Free up disk space and restart the app to continue. If you cancel or 24 hours pass without progress, you’ll need to upload again from the start."
+msgstr "توقف الرفع مؤقتًا. حرّر مساحة على القرص وأعد تشغيل التطبيق للمتابعة. ستفقد ما تم رفعه إذا ألغيت الرفع أو مرّت 24 ساعة من دون تقدم."
 
 msgid "Upload progress"
 msgstr "تقدم الرفع"

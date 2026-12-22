@@ -27,7 +27,11 @@ Once the import finishes, [folder sync](../app/folder-sync.mdx) keeps the cloud 
 
 Your local files stay in place, but a stopped upload can leave a cloud brain in your workspace. Check your workspace before starting over so you don't create a duplicate that counts toward your plan.
 
-- **You stopped the upload:** Any content that already reached the cloud is deleted.
+- If the app says **Free up disk space to continue** when moving a local brain, make room on the drive that holds [the app's data](../reference/what-openknowledge-writes.mdx#installing-and-launching-the-app) and the drive that holds your system's temporary files. These are often the same drive. The app checks space before pausing edits, but it may need more room during the move.
+- If you see **Upload paused**, free up space and restart with the same account within 24 hours of the last upload progress. Keep the local brain unchanged. If it uses a folder, reconnect its drive and make sure the original folder is available before restarting.
+- To cancel a paused upload, choose **Show details** on Home, then **Cancel upload**. This loses the upload progress. Choose **Hide** to return to the notice without cancelling.
+- If the app couldn't confirm the move, check your connection and make sure the original folder is available. Choose **Show details** on Home, then **Try again** to finish recovery.
+- **You stopped the upload:** The app requests deletion of the partial upload. If Cloud is offline, the app retries at the next launch. Cloud also discards incomplete uploads after 24 hours without progress.
 - **The app quit or went offline:** Reconnect, sign in with the same account and reopen the app without moving or renaming the folder. The upload resumes automatically if it made progress in the last 24 hours and the local brain hasn't changed.
 - **Folder sync couldn't start after the upload:** Close other apps using the folder and choose **Try again**, or turn on sync later in **Brain settings > Folder sync**.
 

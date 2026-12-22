@@ -38,6 +38,7 @@ export interface MoveWindowsDeps<W extends ClosableWindow> {
 
 export type MoveWindows = Pick<
   DesktopConvertInput,
+  | 'atHome'
   | 'localWindow'
   | 'showRecoveredBrain'
   | 'openCloudBrain'
@@ -63,6 +64,10 @@ function closeWithin<W extends ClosableWindow>(window: W): Promise<void> {
 
 export function createMoveWindows<W extends ClosableWindow>(deps: MoveWindowsDeps<W>): MoveWindows {
   return {
+    atHome: (webContentsId) => {
+      const entry = deps.windowByContents(webContentsId);
+      return entry?.kind === 'main' && deps.shownBrainFolder(entry.id) === null;
+    },
     localWindow: (webContentsId) => {
       const entry = deps.windowByContents(webContentsId);
       if (entry?.kind !== 'main') return null;

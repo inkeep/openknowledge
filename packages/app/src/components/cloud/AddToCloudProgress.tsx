@@ -12,7 +12,14 @@ import type { CloudConvertStage, CloudConvertStatus } from '@/lib/desktop-bridge
 import { cn } from '@/lib/utils';
 import { cloudMoveProblem, STAGE_LABELS } from './add-to-cloud-copy';
 
-const ACTIVE_STAGES = ['preparing', 'creating', 'uploading', 'checking', 'connecting'] as const;
+const ACTIVE_STAGES = [
+  'preparing',
+  'creating',
+  'exporting',
+  'uploading',
+  'checking',
+  'connecting',
+] as const;
 
 type ActiveStage = (typeof ACTIVE_STAGES)[number];
 

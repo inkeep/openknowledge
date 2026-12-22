@@ -4860,8 +4860,8 @@ msgstr "Couldn't find the folder for {name}."
 msgid "Couldn't finish installing {0} — see below."
 msgstr "Couldn't finish installing {0} — see below."
 
-msgid "Couldn't finish recovery. Check your connection and access to the original folder, then try closing again."
-msgstr "Couldn't finish recovery. Check your connection and access to the original folder, then try closing again."
+msgid "Couldn't finish recovery. Check your connection and access to the original folder, then try again."
+msgstr "Couldn't finish recovery. Check your connection and access to the original folder, then try again."
 
 msgid "Couldn't finish uploading {name}"
 msgstr "Couldn't finish uploading {name}"
@@ -11766,6 +11766,9 @@ msgstr "PowerShell"
 msgid "Preparing"
 msgstr "Preparing"
 
+msgid "Preparing files"
+msgstr "Preparing files"
+
 msgid "Preparing graph"
 msgstr "Preparing graph"
 
@@ -17752,6 +17755,9 @@ msgstr "Upload of {fileName} was cancelled because the page was moved or renamed
 
 msgid "Upload of {fileName} was cancelled because you left the page."
 msgstr "Upload of {fileName} was cancelled because you left the page."
+
+msgid "Upload paused. Free up disk space and restart the app to continue. If you cancel or 24 hours pass without progress, you’ll need to upload again from the start."
+msgstr "Upload paused. Free up disk space and restart the app to continue. If you cancel or 24 hours pass without progress, you’ll need to upload again from the start."
 
 msgid "Upload progress"
 msgstr "Upload progress"

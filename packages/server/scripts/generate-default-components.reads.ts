@@ -15,6 +15,7 @@ export const ROUND_READS = {
     'tsconfig.json',
     'biome.jsonc',
     'packages/{app,core}/package.json',
+    'packages/core/src/package.json',
     'pnpm-lock.yaml',
   ],
   roots: ['packages/core/src/constants/upload.ts', 'packages/core/src/custom-components.ts'],

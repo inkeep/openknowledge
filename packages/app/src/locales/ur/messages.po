@@ -4860,8 +4860,8 @@ msgstr "{name} کا فولڈر نہیں مل سکا۔"
 msgid "Couldn't finish installing {0} — see below."
 msgstr "{0} کی تنصیب مکمل نہیں ہو سکی — نیچے دیکھیں۔"
 
-msgid "Couldn't finish recovery. Check your connection and access to the original folder, then try closing again."
-msgstr "بحالی مکمل نہیں ہو سکی۔ اپنا کنکشن اور اصل فولڈر تک رسائی چیک کریں، پھر دوبارہ بند کرنے کی کوشش کریں۔"
+msgid "Couldn't finish recovery. Check your connection and access to the original folder, then try again."
+msgstr "بحالی مکمل نہیں ہو سکی۔ اپنا کنکشن اور اصل فولڈر تک رسائی چیک کریں، پھر دوبارہ کوشش کریں۔"
 
 msgid "Couldn't finish uploading {name}"
 msgstr "{name} کا اپ لوڈ مکمل نہیں ہو سکا"
@@ -11766,6 +11766,9 @@ msgstr "PowerShell"
 msgid "Preparing"
 msgstr "تیاری ہو رہی ہے"
 
+msgid "Preparing files"
+msgstr "فائلیں تیار کی جا رہی ہیں"
+
 msgid "Preparing graph"
 msgstr "گراف تیار کیا جا رہا ہے"
 
@@ -17752,6 +17755,9 @@ msgstr "{fileName} کا اپ لوڈ منسوخ کر دیا گیا کیونکہ �
 
 msgid "Upload of {fileName} was cancelled because you left the page."
 msgstr "{fileName} کا اپ لوڈ منسوخ کر دیا گیا کیونکہ آپ نے صفحہ چھوڑ دیا۔"
+
+msgid "Upload paused. Free up disk space and restart the app to continue. If you cancel or 24 hours pass without progress, you’ll need to upload again from the start."
+msgstr "اپ لوڈ رکا ہوا ہے۔ جاری رکھنے کے لیے ڈسک پر جگہ خالی کریں اور ایپ دوبارہ شروع کریں۔ منسوخ کرنے یا 24 گھنٹے تک پیش رفت نہ ہونے پر آپ کو دوبارہ شروع سے اپ لوڈ کرنا ہوگا۔"
 
 msgid "Upload progress"
 msgstr "اپ لوڈ کی پیش رفت"

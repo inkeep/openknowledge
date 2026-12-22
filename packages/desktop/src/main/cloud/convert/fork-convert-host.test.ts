@@ -1,3 +1,4 @@
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, test, vi } from 'vitest';
 import { DESKTOP_VARIANTS } from '../../../shared/desktop-variant.ts';
@@ -17,6 +18,9 @@ test.each([
   expect(fork).toHaveBeenCalledWith(
     join('/app/out/main', 'utility/convert-host.js'),
     [],
-    expect.objectContaining({ serviceName }),
+    expect.objectContaining({
+      serviceName,
+      env: expect.objectContaining({ SQLITE_TMPDIR: tmpdir(), TMP: tmpdir() }),
+    }),
   );
 });

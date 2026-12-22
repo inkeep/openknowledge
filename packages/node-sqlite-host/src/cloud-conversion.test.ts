@@ -214,15 +214,31 @@ afterEach(async () => {
 });
 
 test('inventory of an app-only brain counts what moves and flags private comments by others', async () => {
+  await writeDocument(storedDocumentPath('large.md'), [
+    (doc) => doc.getText('source').insert(0, 'x'.repeat(DOCUMENT_OPEN_BYTE_LIMIT)),
+  ]);
   const before = await readFile(brain.databasePath);
   const inventory = await inventoryNamedBrainForCloud({ name: 'notes', brainsRoot });
   expect(await readFile(brain.databasePath)).toEqual(before);
+  const db = openNodeSqliteDb(brain.databasePath, { fileMustExist: true });
+  let storedBytes = 0;
+  try {
+    const updates = await db.query<{ bytes: number }>(
+      'SELECT length(bytes0) AS bytes FROM doc_updates UNION ALL SELECT length(bytes) AS bytes FROM doc_update_chunks',
+    );
+    expect(updates.rows.length).toBeGreaterThan(4);
+    storedBytes = updates.rows.reduce((sum, row) => sum + Number(row.bytes), 0);
+  } finally {
+    db.close();
+  }
   expect(inventory).toEqual({
+    estimatedScratchBytes: expect.any(Number),
+    historyBytes: storedBytes,
     projectName: 'notes',
     projectDescription: '',
     kind: 'app-only',
     localBrainId: brain.brainId,
-    counts: { documents: 2, historyEntries: 3, comments: 2, attachments: 0 },
+    counts: { documents: 3, historyEntries: 4, comments: 2, attachments: 0 },
     privateCommentsFromOthers: 1,
     readOnlyPages: { count: 0, examples: [] },
     staysLocal: [],
@@ -523,6 +539,7 @@ test.each([
     const exported = await exportAll();
 
     const bytes = new TextEncoder().encode(source);
+    expect(inventory.estimatedScratchBytes).toBeGreaterThanOrEqual(bytes.length);
     expect(exported.attachments).toEqual(
       readOnly
         ? [

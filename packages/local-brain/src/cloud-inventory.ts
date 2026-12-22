@@ -66,6 +66,8 @@ export interface CloudConversionCounts {
 }
 
 export interface CloudConversionInventory {
+  readonly estimatedScratchBytes: number;
+  readonly historyBytes: number;
   readonly projectName: string;
   readonly projectDescription: string;
   readonly kind: 'folder' | 'app-only';
@@ -246,6 +248,10 @@ export async function inventoryLocalBrainForCloud(
     scan.nameCollisions,
   );
   return {
+    estimatedScratchBytes:
+      database.pages.estimatedScratchBytes +
+      database.pages.pages.reduce((sum, page) => sum + page.sourceBytes, 0),
+    historyBytes: database.pages.stats.historyBytes,
     projectName: database.name,
     projectDescription: database.description,
     kind: 'folder',

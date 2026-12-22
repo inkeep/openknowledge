@@ -199,6 +199,7 @@ const NAME_PROBLEM_COPY: Record<CloudBrainNameProblem, MessageDescriptor> = {
 interface AddToCloudDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  onHide?: (status: CloudConvertStatus) => void;
   bridge: AddToCloudBridge;
   runFound?: CloudConvertStatus | null;
   signInOnOpen?: boolean;
@@ -207,6 +208,7 @@ interface AddToCloudDialogProps {
 export function AddToCloudDialog({
   open,
   onOpenChange,
+  onHide,
   bridge,
   runFound = null,
   signInOnOpen = true,
@@ -321,19 +323,41 @@ export function AddToCloudDialog({
   }, [open, previewRequest, bridge]);
 
   const runActive = isRunActive(state);
+  const uploadPaused = run?.status?.problem === 'upload-paused';
+  const retryRecovery = onHide !== undefined && run?.status?.problem === 'move-unconfirmed';
+  const recovery = uploadPaused || retryRecovery;
+  const hide = () => {
+    if (onHide && run?.status) onHide(run.status);
+    else onOpenChange(false);
+  };
+  const readProgress = useEffectEvent((next: CloudConvertStatus | null) => {
+    if (recovery) {
+      if (closing === 'pending') return;
+      if (next?.attemptId !== run?.status?.attemptId) {
+        hide();
+        return;
+      }
+      if (next?.problem === run?.status?.problem) return;
+    }
+    if (next !== null) send({ kind: 'status-read', status: next });
+  });
 
+  const trackProgress = open ? runActive || recovery : runActive && !onHide;
   useEffect(() => {
-    if (!runActive) return;
+    if (!trackProgress) return;
     let cancelled = false;
     let inFlight = false;
     const tick = () => {
       if (inFlight) return;
       inFlight = true;
-      void readStatus(bridge).then((next) => {
-        inFlight = false;
-        if (cancelled || next === null) return;
-        send({ kind: 'status-read', status: next });
-      });
+      void readAndReportStatus(bridge)
+        .then((next) => {
+          if (!cancelled) readProgress(next);
+        })
+        .catch((error: unknown) => console.warn('[AddToCloudDialog] convertStatus failed:', error))
+        .finally(() => {
+          inFlight = false;
+        });
     };
     tick();
     const timer = setInterval(tick, CONVERT_STATUS_POLL_MS);
@@ -341,7 +365,7 @@ export function AddToCloudDialog({
       cancelled = true;
       clearInterval(timer);
     };
-  }, [runActive, bridge]);
+  }, [trackProgress, bridge]);
 
   const step: AddToCloudStep = run !== null ? 'progress' : (setup?.step ?? 'destination');
   const previewState = setup?.preview ?? NO_PREVIEW_YET;
@@ -528,8 +552,9 @@ export function AddToCloudDialog({
       onOpenChange(true);
       return;
     }
-    if (starting || runActive) return;
-    if (closePending) leave();
+    if (starting || runActive || (recovery && closePending)) return;
+    if (recovery) hide();
+    else if (closePending) leave();
     else void closeDialog(closeFailed);
   };
 
@@ -772,7 +797,7 @@ export function AddToCloudDialog({
   useFailureToast(stopFailed ? t`Couldn't stop setup. Try again.` : null);
   useFailureToast(resumeFailure !== null ? t(resumeFailedCopy) : null);
   const closeFailure = closeFailed
-    ? t`Couldn't finish recovery. Check your connection and access to the original folder, then try closing again.`
+    ? t`Couldn't finish recovery. Check your connection and access to the original folder, then try again.`
     : null;
   useFailureToast(closeFailure);
   const startErrorBox =
@@ -1034,7 +1059,7 @@ export function AddToCloudDialog({
     <Dialog open={open} onOpenChange={onDialogOpenChange}>
       <DialogContent
         className="sm:max-w-lg"
-        showCloseButton={!runActive && !starting}
+        showCloseButton={!runActive && !starting && !(recovery && closePending)}
         data-add-to-cloud-state={addToCloudStateLabel(state)}
         ref={popupRef}
         initialFocus={() => {
@@ -1255,19 +1280,27 @@ export function AddToCloudDialog({
                   <Trans>Stop setup</Trans>
                 </Button>
               ) : null}
-              {runActive ? (
+              {runActive || recovery ? (
                 <Button
                   type="button"
                   variant="outline"
-                  onClick={() => onOpenChange(false)}
+                  onClick={hide}
+                  disabled={closePending}
                   data-testid="add-to-cloud-hide"
                 >
                   <Trans>Hide</Trans>
                 </Button>
-              ) : (
+              ) : null}
+              {!runActive ? (
                 <Button
                   type="button"
-                  variant={terminalStage === 'ready' ? 'default' : 'outline'}
+                  variant={
+                    uploadPaused
+                      ? 'destructive'
+                      : terminalStage === 'ready' || retryRecovery
+                        ? 'default'
+                        : 'outline'
+                  }
                   onClick={() => void closeDialog()}
                   disabled={closePending}
                   focusableWhenDisabled
@@ -1277,10 +1310,16 @@ export function AddToCloudDialog({
                 >
                   {closePending ? <Spinner aria-hidden="true" role="presentation" /> : null}
                   <span>
-                    <Trans>Close</Trans>
+                    {uploadPaused ? (
+                      <Trans>Cancel upload</Trans>
+                    ) : retryRecovery ? (
+                      <Trans>Try again</Trans>
+                    ) : (
+                      <Trans>Close</Trans>
+                    )}
                   </span>
                 </Button>
-              )}
+              ) : null}
               {handoffPending ? (
                 <Button
                   onClick={() => void onResume()}
@@ -1296,6 +1335,7 @@ export function AddToCloudDialog({
                   </span>
                 </Button>
               ) : (terminalStage === 'needs-attention' || terminalStage === 'failed') &&
+                !recovery &&
                 status?.problem !== 'folder-release-pending' &&
                 status?.problem !== 'journal-unreadable' ? (
                 <Button

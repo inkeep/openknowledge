@@ -1,4 +1,4 @@
-import { readFile, stat, writeFile } from 'node:fs/promises';
+import { readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { CustodyStore, readImportStamp } from '@inkeep/openknowledge-daemon';
 import { expect, onTestFinished, test } from 'vitest';
@@ -20,6 +20,12 @@ test('a move interrupted between pages retries the same snapshot without losing 
   for (const name of pages) await brain.sandbox.write(name, text(name));
   const cloud = { projectUrl: 'https://cloud.example/brains/moved', cloudProjectId: 'moved' };
   const { host, inventory, attemptId, exported } = await exportMove(brain, out.path, cloud);
+  const staged = await Promise.all(
+    (await readdir(out.path)).map(async (file) => (await stat(join(out.path, file))).size),
+  );
+  expect(staged.reduce((sum, size) => sum + size, 0)).toBeLessThan(
+    pages.reduce((sum, name) => sum + Buffer.byteLength(text(name)), 0),
+  );
   const owner = { attemptId, localBrainId: inventory.localBrainId, ...cloud };
   await host({ kind: 'mark', project: brain.brain, state: 'converted', ...owner });
   const stateDir = join(out.path, 'state');

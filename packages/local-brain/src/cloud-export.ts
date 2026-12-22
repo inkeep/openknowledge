@@ -85,12 +85,14 @@ export interface CloudExportStranded {
 }
 
 export interface CloudExportWriter<Batch, Bytes> {
+  readonly onProgress?: ((done: number, total: number) => void) | undefined;
   readonly writeBatch: (batch: BrainImportBatch) => Promise<Batch>;
   readonly writeBytes: (bytes: Uint8Array) => Promise<Bytes>;
 }
 
 export interface CloudConversionExport<Batch = BrainImportBatch, Bytes = Uint8Array> {
   readonly localProjectId: string;
+  readonly documentStorage: number;
   readonly manifest: BrainImportManifest;
   readonly batches: readonly Batch[];
   readonly attachments: readonly CloudExportAttachment[];
@@ -289,6 +291,7 @@ export async function exportLocalBrainForCloud<Batch, Bytes>(
         const readPage = pageFileReader(folder, mapped);
         const links: BrainImportBatch[] = [];
         const plan = await planCloudImport(db, {
+          onProgress: writer.onProgress,
           writeBatch: async (batch) => {
             if (batch.table === 'symlinks') links.push(batch);
             return writer.writeBatch(batch);
@@ -362,6 +365,7 @@ export async function exportLocalBrainForCloud<Batch, Bytes>(
           : {};
         return {
           localProjectId: runtime.project.projectId,
+          documentStorage: plan.documentStorage,
           manifest: plan.manifest,
           batches: plan.batches,
           attachments: described.imported,

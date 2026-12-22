@@ -17,6 +17,8 @@ export interface ConvertBrainRef {
 export type ConvertBrainSettings = Partial<SettingValues<BrainSettingsList>>;
 
 export interface ConvertInventory {
+  readonly estimatedScratchBytes: number;
+  readonly historyBytes: number;
   readonly localBrainId: string;
   readonly projectName: string;
   readonly projectDescription: string;

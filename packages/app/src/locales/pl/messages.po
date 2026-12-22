@@ -4860,8 +4860,8 @@ msgstr "Nie udało się znaleźć folderu dla {name}."
 msgid "Couldn't finish installing {0} — see below."
 msgstr "Nie udało się dokończyć instalowania {0} — zobacz poniżej."
 
-msgid "Couldn't finish recovery. Check your connection and access to the original folder, then try closing again."
-msgstr "Nie udało się dokończyć odzyskiwania. Sprawdź połączenie i dostęp do pierwotnego folderu, a następnie spróbuj ponownie zamknąć okno."
+msgid "Couldn't finish recovery. Check your connection and access to the original folder, then try again."
+msgstr "Nie udało się dokończyć odzyskiwania. Sprawdź połączenie i dostęp do pierwotnego folderu, a następnie spróbuj ponownie."
 
 msgid "Couldn't finish uploading {name}"
 msgstr "Nie udało się ukończyć przesyłania pliku {name}"
@@ -11766,6 +11766,9 @@ msgstr "PowerShell"
 msgid "Preparing"
 msgstr "Przygotowywanie"
 
+msgid "Preparing files"
+msgstr "Przygotowywanie plików"
+
 msgid "Preparing graph"
 msgstr "Przygotowywanie grafu"
 
@@ -17752,6 +17755,9 @@ msgstr "Przesyłanie {fileName} zostało anulowane, bo stronę przeniesiono lub 
 
 msgid "Upload of {fileName} was cancelled because you left the page."
 msgstr "Przesyłanie {fileName} zostało anulowane, bo opuszczono stronę."
+
+msgid "Upload paused. Free up disk space and restart the app to continue. If you cancel or 24 hours pass without progress, you’ll need to upload again from the start."
+msgstr "Przesyłanie wstrzymane. Zwolnij miejsce na dysku i ponownie uruchom aplikację, aby kontynuować. Po anulowaniu lub po 24 godzinach bez postępu trzeba będzie zacząć od nowa."
 
 msgid "Upload progress"
 msgstr "Postęp przesyłania"

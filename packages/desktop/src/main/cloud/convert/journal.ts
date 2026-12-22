@@ -41,6 +41,7 @@ const MoveSchema = z.strictObject({
 });
 
 const ResumeSchema = z.strictObject({
+  estimatedScratchBytes: z.number().int().nonnegative().optional(),
   exportDigest: z.string().regex(/^[0-9a-f]{64}$/),
   include: z.strictObject({
     history: z.boolean(),

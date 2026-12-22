@@ -10,6 +10,7 @@ import { describeCloudError } from '@inkeep/openknowledge-core/cloud-auth';
 import { cloudBrainBaseUrl } from '@inkeep/openknowledge-core/cloud-brain-url';
 import {
   CLOUD_RELEASE_PATH,
+  CLOUD_REQUEST_MAX_BYTES,
   type CloudReleaseUnreadReason,
   parseCloudImportFormatVersions,
   parseCloudMigrationFingerprint,
@@ -155,6 +156,7 @@ interface ConvertLogger {
 export interface CloudConvertCoordinatorDeps {
   readonly logger: ConvertLogger;
   readonly holdLocalBrain: (window: ConvertWindowBrain) => Promise<BrainLockHold>;
+  readonly atHome: (webContentsId: number) => boolean;
   readonly windowProject: (webContentsId: number) => ConvertWindowBrain | null;
   readonly shownBrainPath: (webContentsId: number) => string | null;
   readonly cloudOrigin: () => string | undefined;
@@ -199,6 +201,7 @@ export interface CloudConvertCoordinatorDeps {
   readonly journal: ConversionJournal;
   readonly readBytes: (path: string) => Promise<Uint8Array>;
   readonly readText: (path: string) => Promise<string>;
+  readonly availableScratchBytes: (volume: 'app' | 'temp') => Promise<number>;
   readonly makeTempDir: () => Promise<string>;
   readonly removeDir: (path: string) => Promise<void>;
   readonly pathExists: (path: string) => boolean;
@@ -376,6 +379,8 @@ export function classifyConvertError(err: unknown): {
   }
   const name = errorName(err);
   const code = errorCode(err);
+  if (code === 'ENOSPC' || code === 'SQLITE_FULL' || code === 'EDQUOT')
+    return { problem: 'disk-full', message: errorMessage(err) };
   if (code === 'sign-in-required')
     return { problem: 'sign-in-required', message: errorMessage(err) };
   if (code === 'source-schema-newer' || code === 'source-schema-older')
@@ -486,6 +491,11 @@ export function createCloudConvertCoordinator(
   const recoveries = new Map<string, Promise<Recovery>>();
   let noticeTurn: Promise<unknown> = Promise.resolve();
   let disposed = false;
+  let recoveringUploads = false;
+
+  function moveBusy() {
+    return recoveringUploads || [...attempts.values()].some(isRunning);
+  }
 
   function takeLockedFolderHost(attempt: Attempt | undefined): ConvertHostClient | undefined {
     const host = attempt?.lockedFolderHost;
@@ -514,7 +524,22 @@ export function createCloudConvertCoordinator(
     const id = event.sender.id;
     const shown = deps.shownBrainPath(id);
     const window = shown === null ? null : deps.windowProject(id);
-    return [...attempts.values()].findLast((candidate) =>
+    const candidates = [...attempts.values()];
+    if (shown === null && deps.atHome(id)) {
+      const attention = candidates.findLast((candidate) => {
+        const problem = convertOutcome(candidate.state)?.problem;
+        return (
+          candidate.windowId === NO_WINDOW &&
+          (problem === 'upload-paused' || problem === 'move-unconfirmed')
+        );
+      });
+      if (
+        attention &&
+        !candidates.some((candidate) => candidate.windowId === id && isRunning(candidate))
+      )
+        return attention;
+    }
+    return candidates.findLast((candidate) =>
       shown === null
         ? candidate.windowId === id || candidate.windowId === NO_WINDOW
         : candidate.brainId === window?.brainId && candidate.projectPath === shown,
@@ -885,6 +910,12 @@ export function createCloudConvertCoordinator(
     return exported.attachments.reduce((sum, attachment) => sum + attachment.size, 0);
   }
 
+  function reportPages(attempt: Attempt) {
+    return (done: number, total: number) => {
+      attempt.progress = done < total ? { done, total } : null;
+    };
+  }
+
   async function digestExport(exported: ConvertExportSummary): Promise<string> {
     const hash = createHash('sha256');
     for (const file of [exported.manifestFile, ...exported.batchFiles])
@@ -909,6 +940,7 @@ export function createCloudConvertCoordinator(
     account: ConvertAccountApi,
     resumed: CloudImportRegistered | null,
   ): Promise<ConvertReceipt> {
+    send(attempt, { kind: 'stage-reached', stage: 'uploading' });
     const total = exported.batchFiles.length + exported.attachments.length;
     attempt.progress = { done: 0, total };
     send(attempt, { kind: 'import-begun' });
@@ -927,9 +959,12 @@ export function createCloudConvertCoordinator(
       batchFiles: exported.batchFiles,
       ownerSubject: registered.ownerPrincipalId,
     });
-    expected.catch(() => {});
+    const receipt = new AbortController();
+    void expected.catch((err: unknown) => receipt.abort(err));
     const batchCount = exported.batchFiles.length;
     let batchNumber = registered.nextBatchNumber;
+    const stored = exported.attachments.length - attachments.length;
+    attempt.progress = { done: Math.min(batchNumber - 1, batchCount) + stored, total };
     while (batchNumber <= batchCount) {
       checkStop(attempt);
       const sending = batchNumber;
@@ -937,8 +972,12 @@ export function createCloudConvertCoordinator(
       if (file === undefined) break;
       const batchJson = await deps.readText(file);
       try {
-        batchNumber = (await withRetry(attempt, () => client.batch(attempt.id, sending, batchJson)))
-          .nextBatchNumber;
+        batchNumber = (
+          await withRetry(attempt, () => {
+            receipt.signal.throwIfAborted();
+            return client.batch(attempt.id, sending, batchJson);
+          })
+        ).nextBatchNumber;
       } catch (err) {
         const expectedBatchNumber =
           err instanceof CloudImportHttpError ? err.data.expectedBatchNumber : undefined;
@@ -953,7 +992,7 @@ export function createCloudConvertCoordinator(
         }
         throw err;
       }
-      attempt.progress = { done: Math.min(batchNumber - 1, batchCount), total };
+      attempt.progress = { done: Math.min(batchNumber - 1, batchCount) + stored, total };
     }
     logStep(attempt, 'pages-sent', { batches: exported.batchFiles.length });
     let done = total - attachments.length;
@@ -967,14 +1006,16 @@ export function createCloudConvertCoordinator(
       const outcome = await withRateLimitWait(
         attempt,
         attachment.sha256,
-        () =>
-          client.asset(attempt.id, {
+        () => {
+          receipt.signal.throwIfAborted();
+          return client.asset(attempt.id, {
             relPath: attachment.relPath,
             bytes,
             sha256: attachment.sha256,
             contentType: attachment.contentType,
             ...(attachment.skillFile ? { skillFile: true as const } : {}),
-          }),
+          });
+        },
         abandoned,
       );
       if (outcome === 'sent') {
@@ -1022,6 +1063,7 @@ export function createCloudConvertCoordinator(
       alreadyStored: exported.attachments.length - attachments.length,
       attachmentBytes: attachmentBytes(exported),
     });
+    send(attempt, { kind: 'stage-reached', stage: 'checking' });
     return await expected;
   }
 
@@ -1100,19 +1142,22 @@ export function createCloudConvertCoordinator(
         sha256: attachment.sha256,
         byteLength: attachment.size,
       }));
-      const seeded = await host.request({
-        kind: 'seed',
-        localBrainId: attempt.brainId,
-        cloudProjectId: brainId,
-        stateDir: target.stateDir,
-        workspaceId: target.workspaceId,
-        folder: target.folder,
-        attemptId: attempt.id,
-        seedFile: exported.seedFile,
-        localOnly: exported.localOnlyAttachments,
-        keptAttachments: exported.keptAttachments,
-        assets,
-      });
+      const seeded = await host.request(
+        {
+          kind: 'seed',
+          localBrainId: attempt.brainId,
+          cloudProjectId: brainId,
+          stateDir: target.stateDir,
+          workspaceId: target.workspaceId,
+          folder: target.folder,
+          attemptId: attempt.id,
+          seedFile: exported.seedFile,
+          localOnly: exported.localOnlyAttachments,
+          keptAttachments: exported.keptAttachments,
+          assets,
+        },
+        reportPages(attempt),
+      );
       const notCarried = new Set(seeded.holdsNotCarried);
       attempt.waiting = mergeCloudConvertWaiting(
         mergeCloudConvertWaiting(
@@ -1620,6 +1665,7 @@ export function createCloudConvertCoordinator(
       'cloud.convert.failed',
     );
     if (state.kind !== 'cleaning-up') return;
+    if (problem === 'disk-full') await removeOutDir(attempt);
     const resolution = await cleanupBeforeSeal(host, attempt);
     const unresolved = UNRESOLVED_PROBLEMS[resolution];
     if (unresolved !== null) {
@@ -1629,7 +1675,35 @@ export function createCloudConvertCoordinator(
     send(attempt, { kind: 'cleaned-up' });
   }
 
-  async function run(attempt: Attempt, host = deps.host()): Promise<void> {
+  async function checkScratchSpace(
+    estimatedScratchBytes: number,
+    resuming?: string,
+  ): Promise<void> {
+    for (const volume of ['app', 'temp'] as const) {
+      let available: number;
+      try {
+        available = await deps.availableScratchBytes(volume);
+      } catch (err) {
+        if (resuming === undefined || classifyConvertError(err).problem === 'disk-full') throw err;
+        deps.logger.warn(
+          { attemptId: resuming, volume, err: errorMessage(err) },
+          'cloud.convert.space-check-unavailable',
+        );
+        continue;
+      }
+      if (available < estimatedScratchBytes + CLOUD_REQUEST_MAX_BYTES)
+        throw new ConvertProblemError(
+          'disk-full',
+          'Not enough space for the move on this computer.',
+        );
+    }
+  }
+
+  async function run(
+    attempt: Attempt,
+    estimatedScratchBytes: number,
+    host = deps.host(),
+  ): Promise<void> {
     let exported: ConvertExportSummary | null = null;
     try {
       deps.logger.info({ attemptId: attempt.id, stage: 'preparing' }, 'cloud.convert.stage');
@@ -1638,6 +1712,8 @@ export function createCloudConvertCoordinator(
           'move-unconfirmed',
           'The previous move still needs attention.',
         );
+      checkStop(attempt);
+      await checkScratchSpace(estimatedScratchBytes);
       checkStop(attempt);
       const { accessToken } = await freshApiToken(attempt.origin);
       const starter = createConvertAccountApi({
@@ -1694,7 +1770,7 @@ export function createCloudConvertCoordinator(
       attempt.projectUrl = created.projectUrl;
       checkStop(attempt);
 
-      send(attempt, { kind: 'stage-reached', stage: 'uploading' });
+      send(attempt, { kind: 'stage-reached', stage: 'exporting' });
       const retired = await deps.retire(attempt.lockDir);
       if (retired.kind === 'refused') throw new ConvertProblemError('local-busy', retired.message);
       if (retired.kind === 'timeout')
@@ -1712,17 +1788,20 @@ export function createCloudConvertCoordinator(
       await mark(host, held, 'converting');
       checkStop(attempt);
       attempt.outDir = await deps.makeTempDir();
-      const summary = await host.request({
-        kind: 'export',
-        attemptId: held.attemptId,
-        cloudProjectId: held.cloudProjectId,
-        localBrainId: attempt.brainId,
-        project: attempt.project,
-        ownerLocalIds: owner.ids,
-        include: attempt.input.include,
-        outDir: attempt.outDir,
-        maxFileBytes: attempt.maxFileBytes,
-      });
+      const summary = await host.request(
+        {
+          kind: 'export',
+          attemptId: held.attemptId,
+          cloudProjectId: held.cloudProjectId,
+          localBrainId: attempt.brainId,
+          project: attempt.project,
+          ownerLocalIds: owner.ids,
+          include: attempt.input.include,
+          outDir: attempt.outDir,
+          maxFileBytes: attempt.maxFileBytes,
+        },
+        reportPages(attempt),
+      );
       attempt.waiting = summary.waiting;
       exported = summary;
       logStep(attempt, 'exported', {
@@ -1735,6 +1814,7 @@ export function createCloudConvertCoordinator(
       await refuseWithoutStorageRoom(attempt, account, summary.storageBytes);
       const resume: MoveResume = {
         exportDigest: await digestExport(summary),
+        estimatedScratchBytes,
         include: attempt.input.include,
         ...(attempt.input.branches === undefined ? {} : { branches: [...attempt.input.branches] }),
         maxFileBytes: attempt.maxFileBytes,
@@ -1763,7 +1843,6 @@ export function createCloudConvertCoordinator(
     const expected = await upload(host, attempt, summary, client, account, resumed);
     checkStop(attempt);
 
-    send(attempt, { kind: 'stage-reached', stage: 'checking' });
     const sealing = saveMove(uploading, { upload: { expectedDigest: expected.digest } });
     await seal(attempt, client, expected);
     logStep(attempt, 'sealed', { attachments: attempt.assetIds.size });
@@ -1828,18 +1907,7 @@ export function createCloudConvertCoordinator(
     if (deps.cloudOrigin() !== request.origin) return decline('different-cloud');
     if (!deps.pathExists(record.project.contentDir ?? record.project.projectDir))
       return decline('source-missing');
-    const lifecycle = await deps.holdLocalBrain({
-      brainId: brainId.data,
-      windowId: NO_WINDOW,
-      projectPath: record.projectPath,
-      lockDir: resume.lockDir,
-      project: record.project,
-    });
-    if ('heldBy' in lifecycle) return decline('source-busy');
-    if ([...attempts.values()].some(isRunning)) {
-      lifecycle.release();
-      return decline('another-move-running');
-    }
+    if ([...attempts.values()].some(isRunning)) return decline('another-move-running');
     const attempt: Attempt = {
       id: record.attemptId,
       brainId: brainId.data,
@@ -1883,11 +1951,23 @@ export function createCloudConvertCoordinator(
     attempts.set(attempt.id, attempt);
     const uploading: OwnedMove = { ...record, move };
     const host = deps.host();
+    let release: (() => void) | undefined;
     let summary: ConvertExportSummary | null = null;
     try {
       let registered: CloudImportRegistered;
       let account: ConvertAccountApi;
       try {
+        const lifecycle = await deps.holdLocalBrain({
+          brainId: attempt.brainId,
+          windowId: NO_WINDOW,
+          projectPath: record.projectPath,
+          lockDir: resume.lockDir,
+          project: record.project,
+        });
+        if ('heldBy' in lifecycle)
+          throw new ResumeDeclinedError('source-busy', 'Another process is using this brain.');
+        release = lifecycle.release;
+        checkStop(attempt);
         const { accessToken } = await freshApiToken(request.origin);
         const starter = createConvertAccountApi({
           apiOrigin: request.origin,
@@ -1900,18 +1980,24 @@ export function createCloudConvertCoordinator(
         if (me.id !== request.userId) throw differentAccount();
         account = moveAccountApi(request.origin, request.userId, accessToken);
         const owner = await host.request({ kind: 'owner-ids', project: record.project });
+        await checkScratchSpace(resume.estimatedScratchBytes ?? 0, attempt.id);
+        checkStop(attempt);
+        send(attempt, { kind: 'stage-reached', stage: 'exporting' });
         attempt.outDir = await deps.makeTempDir();
-        const exported = await host.request({
-          kind: 'export',
-          attemptId: record.attemptId,
-          cloudProjectId: record.cloudProjectId,
-          localBrainId: attempt.brainId,
-          project: record.project,
-          ownerLocalIds: owner.ids,
-          include: resume.include,
-          outDir: attempt.outDir,
-          maxFileBytes: resume.maxFileBytes,
-        });
+        const exported = await host.request(
+          {
+            kind: 'export',
+            attemptId: record.attemptId,
+            cloudProjectId: record.cloudProjectId,
+            localBrainId: attempt.brainId,
+            project: record.project,
+            ownerLocalIds: owner.ids,
+            include: resume.include,
+            outDir: attempt.outDir,
+            maxFileBytes: resume.maxFileBytes,
+          },
+          reportPages(attempt),
+        );
         if ((await digestExport(exported)) !== resume.exportDigest)
           throw new ResumeDeclinedError(
             'source-changed',
@@ -1925,17 +2011,25 @@ export function createCloudConvertCoordinator(
         );
         summary = exported;
       } catch (err) {
-        logResumeDeclined(
-          attempt.id,
-          convertStopRequested(attempt.state) ? 'stopped' : resumeDeclineReason(err),
-          err,
-        );
+        const { problem, message } = classifyConvertError(err);
+        const stopped = convertStopRequested(attempt.state);
+        const keepUpload = problem === 'disk-full' && !stopped;
         send(attempt, {
           kind: 'went-wrong',
-          outcome: { problem: 'unexpected', message: errorMessage(err), planLimit: null },
-          stopped: true,
+          outcome: { problem, message, planLimit: null },
+          stopped: !keepUpload,
           handoff: null,
         });
+        if (problem === 'disk-full') await removeOutDir(attempt);
+        if (keepUpload) {
+          deps.logger.warn(
+            { attemptId: attempt.id, stage: convertStage(attempt.state), problem, err: message },
+            'cloud.convert.upload-paused',
+          );
+          send(attempt, { kind: 'recovery-pending', problem: 'upload-paused', message });
+          return true;
+        }
+        logResumeDeclined(attempt.id, stopped ? 'stopped' : resumeDeclineReason(err), err);
         const outcome = await retryMove(deps.journal.get(attempt.id) ?? record);
         const unresolved = UNRESOLVED_PROBLEMS[outcome];
         send(
@@ -1954,7 +2048,6 @@ export function createCloudConvertCoordinator(
         },
         'cloud.convert.resumed',
       );
-      send(attempt, { kind: 'stage-reached', stage: 'uploading' });
       attempt.waiting = summary.waiting;
       await deliver(host, attempt, uploading, summary, account, registered);
     } catch (err) {
@@ -1962,7 +2055,7 @@ export function createCloudConvertCoordinator(
     } finally {
       host.dispose();
       await settleHandoff(attempt);
-      lifecycle.release();
+      release?.();
     }
     return true;
   }
@@ -2060,7 +2153,7 @@ export function createCloudConvertCoordinator(
     async preview(event: IpcMainInvokeEvent, interactive: boolean): Promise<CloudConvertPreview> {
       const window = deps.windowProject(event.sender.id);
       if (window === null) return { ok: false, reason: 'not-local-project' };
-      if ([...attempts.values()].some(isRunning)) return { ok: false, reason: 'converting' };
+      if (moveBusy()) return { ok: false, reason: 'converting' };
       const origin = deps.cloudOrigin();
       if (origin === undefined)
         return { ok: false, reason: 'unavailable', message: 'No cloud service is configured.' };
@@ -2183,7 +2276,7 @@ export function createCloudConvertCoordinator(
       event: IpcMainInvokeEvent,
       input: CloudConvertStartInput,
     ): Promise<CloudConvertStartResult> {
-      if ([...attempts.values()].some(isRunning)) return { ok: false, reason: 'busy' };
+      if (moveBusy()) return { ok: false, reason: 'busy' };
       const window = deps.windowProject(event.sender.id);
       if (window === null) return { ok: false, reason: 'not-local-project' };
       const name = input.name.trim();
@@ -2209,10 +2302,10 @@ export function createCloudConvertCoordinator(
       try {
         const host = deps.host();
         let attempt: Attempt;
+        let inventory: ConvertInventory;
         let attemptHost: ConvertHostClient | undefined;
         try {
           let blockers: CloudConvertBlocker[];
-          let inventory: ConvertInventory;
           let maxFileBytes: number;
           try {
             ({ blockers, inventory, maxFileBytes } = await inventoryWithBlockers(
@@ -2230,7 +2323,7 @@ export function createCloudConvertCoordinator(
             return { ok: false, reason: 'blocked' };
           if (gitOperationInProgress(await previewBranches(window.project)))
             return { ok: false, reason: 'blocked' };
-          if ([...attempts.values()].some(isRunning)) return { ok: false, reason: 'busy' };
+          if (moveBusy()) return { ok: false, reason: 'busy' };
           const previous = [...attempts.values()].find(
             (candidate) => candidate.brainId === window.brainId,
           );
@@ -2276,7 +2369,10 @@ export function createCloudConvertCoordinator(
         } finally {
           if (!attemptHost) host.dispose();
         }
-        void run(attempt, attemptHost).finally(lifecycle.release);
+        const estimatedScratchBytes =
+          inventory.estimatedScratchBytes +
+          (attempt.input.include.history ? inventory.historyBytes : 0);
+        void run(attempt, estimatedScratchBytes, attemptHost).finally(lifecycle.release);
         started = true;
         return { ok: true, attemptId: attempt.id };
       } finally {
@@ -2317,8 +2413,20 @@ export function createCloudConvertCoordinator(
                   (attempt.state.holds.local === 'moving' || attempt.state.holds.local === 'moved')
                 ? 'pending'
                 : 'released';
-          if (UNRESOLVED_PROBLEMS[outcome] !== null)
-            throw new ConvertProblemError('move-unconfirmed', 'The move still needs attention.');
+          const unresolved = UNRESOLVED_PROBLEMS[outcome];
+          if (unresolved !== null) {
+            const message = 'The move still needs attention.';
+            if (convertOutcome(attempt.state)?.problem === 'upload-paused') {
+              const current = deps.journal.get(attempt.id);
+              if (
+                current?.state !== 'converting' ||
+                current.move?.local !== 'held' ||
+                !current.resume
+              )
+                send(attempt, { kind: 'recovery-pending', problem: unresolved, message });
+            }
+            throw new ConvertProblemError('move-unconfirmed', message);
+          }
           if (outcome === 'released' && attempt.reopen && displayedAttempt(event) === attempt) {
             const here =
               event.sender.id === attempt.windowId &&
@@ -2338,7 +2446,7 @@ export function createCloudConvertCoordinator(
         return { ok: false, reason: 'unavailable' };
       const exported = attempt.release ? null : keptHandoff(attempt.state);
       if (exported === null) return { ok: false, reason: 'unavailable' };
-      if ([...attempts.values()].some(isRunning)) return { ok: false, reason: 'busy' };
+      if (moveBusy()) return { ok: false, reason: 'busy' };
       send(attempt, { kind: 'resumed' });
       void resumeHandoff(attempt, exported);
       return { ok: true };
@@ -2382,18 +2490,47 @@ export function createCloudConvertCoordinator(
           (entry) =>
             entry.state !== 'converted' && !isRunning(attempts.get(entry.attemptId) ?? null),
         );
-      await Promise.all(
-        unfinished.map(async (entry) => {
-          const resumed = await resumeMove(entry).catch((err: unknown) => {
-            deps.logger.warn(
-              { attemptId: entry.attemptId, reason: 'unexpected', err: errorMessage(err) },
-              'cloud.convert.resume-declined',
-            );
-            return false;
-          });
-          if (!resumed) await retryMove(entry);
-        }),
-      );
+      const pending: Promise<Recovery>[] = [];
+      const recoverEntry = async (entry: ConversionJournalEntry) => {
+        const resumed = await resumeMove(entry).catch((err: unknown) => {
+          logResumeDeclined(entry.attemptId, 'unexpected', err);
+          return false;
+        });
+        if (!resumed) pending.push(retryMove(entry));
+      };
+      const uploads: string[] = [];
+      const other: ConversionJournalEntry[] = [];
+      for (const entry of unfinished) {
+        if (
+          entry.state === 'converting' &&
+          entry.resume &&
+          entry.move?.upload === 'uploading' &&
+          entry.move.local === 'held'
+        )
+          uploads.push(entry.attemptId);
+        else other.push(entry);
+      }
+      const resumeUploads = async () => {
+        if (uploads.length === 0 || moveBusy()) return;
+        recoveringUploads = true;
+        try {
+          for (const attemptId of uploads) {
+            let entry: ConversionJournalEntry | undefined;
+            try {
+              entry = deps.journal.get(attemptId);
+            } catch (err) {
+              logResumeDeclined(attemptId, 'journal-unreadable', err);
+              continue;
+            }
+            if (!entry || entry.state === 'converted') continue;
+            await recoverEntry(entry);
+          }
+        } finally {
+          recoveringUploads = false;
+        }
+      };
+      await Promise.all([resumeUploads(), ...other.map(recoverEntry)]);
+      await Promise.all(pending);
     },
 
     movingLocalBrain(brainId: DeviceBrainId): boolean {

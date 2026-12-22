@@ -52,6 +52,8 @@ Beta uses `OpenKnowledge Beta` for its app data. The app saves recent activity a
 - On Linux, the package links `/usr/bin/openknowledge` or `/usr/bin/openknowledge-beta` to the installed command. It also installs an AppArmor profile on Ubuntu 24.04 and later.
 - On macOS, the app asks before adding the command to your shell.
 
+During a move to the cloud, the app keeps temporary copies of brain content in `cloud-conversion-scratch/` under its app data folder. It removes them when the move finishes or you cancel it. If the app quits unexpectedly, it clears those copies the next time it starts. A separate `cloud-conversions.json` records progress so the app can resume an interrupted upload.
+
 The app keeps crash dumps in `Crashpad/` and crash and shutdown records in `bug-report-*.json` under its app data folder. The operating system keeps separate reports. [Check what a bug report includes](#desktop-bug-reports) before sharing one.
 
 </PublicOnly>

@@ -4860,8 +4860,8 @@ msgstr "Tidak dapat menemukan folder untuk {name}."
 msgid "Couldn't finish installing {0} — see below."
 msgstr "Pemasangan {0} tidak bisa diselesaikan — lihat di bawah."
 
-msgid "Couldn't finish recovery. Check your connection and access to the original folder, then try closing again."
-msgstr "Pemulihan belum selesai. Periksa koneksi dan akses ke folder asal, lalu coba tutup lagi."
+msgid "Couldn't finish recovery. Check your connection and access to the original folder, then try again."
+msgstr "Pemulihan belum selesai. Periksa koneksi dan akses ke folder asal, lalu coba lagi."
 
 msgid "Couldn't finish uploading {name}"
 msgstr "Tidak dapat menyelesaikan unggahan {name}"
@@ -11766,6 +11766,9 @@ msgstr "PowerShell"
 msgid "Preparing"
 msgstr "Menyiapkan"
 
+msgid "Preparing files"
+msgstr "Menyiapkan file"
+
 msgid "Preparing graph"
 msgstr "Menyiapkan graf"
 
@@ -17752,6 +17755,9 @@ msgstr "Unggahan {fileName} dibatalkan karena halaman dipindahkan atau diganti n
 
 msgid "Upload of {fileName} was cancelled because you left the page."
 msgstr "Unggahan {fileName} dibatalkan karena Anda meninggalkan halaman."
+
+msgid "Upload paused. Free up disk space and restart the app to continue. If you cancel or 24 hours pass without progress, you’ll need to upload again from the start."
+msgstr "Unggahan dijeda. Kosongkan ruang disk dan mulai ulang aplikasi untuk melanjutkan. Progres akan hilang jika Anda membatalkan unggahan atau jika tidak ada kemajuan selama 24 jam."
 
 msgid "Upload progress"
 msgstr "Kemajuan unggahan"

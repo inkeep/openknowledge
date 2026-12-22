@@ -158,6 +158,11 @@ describe('the windows a move to the Cloud uses', () => {
       [databaseBrain, cloud, note, home].map((entry) => rig.moves.localWindow(entry.webContentsId)),
     ).toEqual([null, null, null, null]);
     expect(rig.moves.localWindow(999)).toBeNull();
+    expect(
+      [local, databaseBrain, cloud, note, home].map((entry) =>
+        rig.moves.atHome(entry.webContentsId),
+      ),
+    ).toEqual([false, false, false, false, true]);
   });
 
   it('shows the moved Cloud brain in the main window that ran the move, and opens nothing for an address that names no Cloud brain', async () => {

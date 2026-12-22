@@ -4860,8 +4860,8 @@ msgstr "Impossible de trouver le dossier de {name}."
 msgid "Couldn't finish installing {0} — see below."
 msgstr "Impossible de terminer l'installation de {0} — voir ci-dessous."
 
-msgid "Couldn't finish recovery. Check your connection and access to the original folder, then try closing again."
-msgstr "La récupération n’a pas pu aboutir. Vérifiez votre connexion et l’accès au dossier d’origine, puis réessayez de fermer la fenêtre."
+msgid "Couldn't finish recovery. Check your connection and access to the original folder, then try again."
+msgstr "La récupération n’a pas pu aboutir. Vérifiez votre connexion et l’accès au dossier d’origine, puis réessayez."
 
 msgid "Couldn't finish uploading {name}"
 msgstr "L’envoi de {name} n’a pas pu se terminer"
@@ -11766,6 +11766,9 @@ msgstr "PowerShell"
 msgid "Preparing"
 msgstr "Préparation"
 
+msgid "Preparing files"
+msgstr "Préparation des fichiers"
+
 msgid "Preparing graph"
 msgstr "Préparation du graphe"
 
@@ -17752,6 +17755,9 @@ msgstr "L'envoi de {fileName} a été annulé, car la page a été déplacée ou
 
 msgid "Upload of {fileName} was cancelled because you left the page."
 msgstr "L'envoi de {fileName} a été annulé, car vous avez quitté la page."
+
+msgid "Upload paused. Free up disk space and restart the app to continue. If you cancel or 24 hours pass without progress, you’ll need to upload again from the start."
+msgstr "Envoi en pause. Libérez de l’espace disque et redémarrez l’application pour continuer. Vous perdrez votre progression en cas d’annulation ou après 24 heures sans avancée."
 
 msgid "Upload progress"
 msgstr "Progression de l'envoi"

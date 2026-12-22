@@ -2248,6 +2248,7 @@ export type CloudConvertPreview =
 export type CloudConvertStage =
   | 'preparing'
   | 'creating'
+  | 'exporting'
   | 'uploading'
   | 'checking'
   | 'connecting'
@@ -2257,6 +2258,8 @@ export type CloudConvertStage =
   | 'failed';
 
 export type CloudConvertProblem =
+  | 'upload-paused'
+  | 'disk-full'
   | 'move-unconfirmed'
   | 'local-mark-pending'
   | 'folder-release-pending'
