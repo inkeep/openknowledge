@@ -1,5 +1,6 @@
 import type { ComponentType, SVGProps } from 'react';
 import { AntigravityIcon } from './antigravity';
+import { ChatGPTIcon } from './chatgpt';
 import { ClaudeIcon } from './claude';
 import { CodexIcon } from './codex';
 import { CursorIcon } from './cursor';
@@ -14,6 +15,7 @@ import { OpenCodeIcon } from './opencode';
 import { PiIcon } from './pi';
 
 export const brandIcons = {
+  ChatGPT: ChatGPTIcon,
   Claude: ClaudeIcon,
   Cursor: CursorIcon,
   Codex: CodexIcon,
