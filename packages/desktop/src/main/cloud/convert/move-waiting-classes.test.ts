@@ -50,10 +50,10 @@ async function moveAndSeed(cause: WaitingCause): Promise<MovedAndSeeded> {
 
 const pagePaths = (moved: ExportedMove) => moved.brain.pages.map((page) => page.relPath);
 
-function replicaText(base64: string): string {
+function replicaText(update: Uint8Array): string {
   const doc = new Y.Doc();
   try {
-    Y.applyUpdate(doc, Buffer.from(base64, 'base64'));
+    Y.applyUpdate(doc, update);
     return doc.getText('source').toString();
   } finally {
     doc.destroy();
@@ -66,7 +66,7 @@ async function seededPages(moved: ExportedMove) {
     .filter((seed) => paths.has(seed.relPath))
     .map((seed) => ({
       relPath: seed.relPath,
-      base: new TextDecoder().decode(Buffer.from(seed.baseBytes, 'base64')),
+      base: new TextDecoder().decode(seed.baseBytes),
       moved: replicaText(seed.replicaUpdate),
       ...(seed.hold === undefined ? {} : { hold: seed.hold }),
     }));

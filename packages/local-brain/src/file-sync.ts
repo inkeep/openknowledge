@@ -1,6 +1,7 @@
 import { type BigIntStats, lstatSync } from 'node:fs';
 import { lstat, stat } from 'node:fs/promises';
 import { join, posix, relative, sep } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { setImmediate, setTimeout as sleep } from 'node:timers/promises';
 import {
   agentFacingPause,
@@ -217,6 +218,7 @@ export interface LocalFileSyncOptions {
   readonly holdIntake?: (relPath: string) => boolean;
   readonly holdDocument?: (docId: string) => boolean;
   readonly holdUnreadableDocuments?: boolean;
+  readonly stageFileContents?: boolean;
   readonly syncTrashDir?: string;
   readonly managedCopies?: ManagedCopyPaths;
   readonly rewriteReferences?: RewriteMovedReferences;
@@ -1365,6 +1367,7 @@ export class LocalFileSync {
 
   async #onlyHostWrites(
     files: readonly ImportedFile[],
+    contentsOf: (file: ImportedFile) => ImportedFile,
     byPath: ReadonlyMap<
       string,
       {
@@ -1389,7 +1392,8 @@ export class LocalFileSync {
     if (synced.length === 0) return true;
     return this.#options.storage.transactCanonical((tx) => {
       const custody = CustodyStore.fromTransaction(tx);
-      return synced.every(({ file, docId }) => {
+      return synced.every(({ file: entry, docId }) => {
+        const file = contentsOf(entry);
         const key = { workspaceId, docId };
         const published = custody.readAcknowledgedFile(key);
         const base = custody.readBase(key);
@@ -2780,6 +2784,9 @@ export class LocalFileSync {
     const namespaceChanges: string[] = [];
     const conflicts: string[] = [];
     let accepted = 0;
+    using snapshot = this.#options.stageFileContents ? new InventorySnapshot() : undefined;
+    const contentsOf = (file: ImportedFile) =>
+      snapshot && !reused.has(file) ? snapshot.read(file) : file;
     const files: ImportedFile[] = [];
     const directories = new Set<string>();
     const directoryIdentities = new Map<string, FolderIdentity>();
@@ -2925,7 +2932,8 @@ export class LocalFileSync {
             for (const file of batch) {
               const turn = step();
               if (turn !== undefined) await turn;
-              if (ownedOrDocument(file) && !insidePublicationPath(file.relPath)) files.push(file);
+              if (ownedOrDocument(file) && !insidePublicationPath(file.relPath))
+                files.push(snapshot && !reused.has(file) ? snapshot.save(file) : file);
             }
           }
           unreadableHold = unreadableHoldOf(unreadableEntries);
@@ -2980,6 +2988,7 @@ export class LocalFileSync {
     }
     this.#racyRead = !(await this.#onlyHostWrites(
       files.filter((file) => !reused.has(file) && readInsideSettleWindow(file)),
+      contentsOf,
       byPath,
       workspaceId,
     ));
@@ -3038,8 +3047,9 @@ export class LocalFileSync {
     const undecodable = new Set<string>();
     const undecodableDocs = new Set<string>();
     const toleratedUndecodable = new Set<string>();
-    for (const file of files) {
-      if (reused.has(file)) continue;
+    for (const entry of files) {
+      if (reused.has(entry)) continue;
+      const file = contentsOf(entry);
       let valid = true;
       try {
         new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(file.bytes);
@@ -3090,10 +3100,11 @@ export class LocalFileSync {
       guard();
       await this.#options.retireAssetForFolder?.(path);
     }
-    for (const file of files) {
+    for (const entry of files) {
       const turn = step();
       if (turn !== undefined) await turn;
-      if (undecodable.has(file.relPath) || toleratedUndecodable.has(file.relPath)) continue;
+      if (undecodable.has(entry.relPath) || toleratedUndecodable.has(entry.relPath)) continue;
+      const file = contentsOf(entry);
       const mapping = byPath.get(file.relPath);
       if (!reused.has(file)) guard();
       if (!mapping) {
@@ -3672,6 +3683,33 @@ function carriedPath(moves: readonly FolderMove[], relPath: string): string {
   for (const move of moves)
     if (pathCovers(move.from, carried)) carried = movedFolderPath(move, carried);
   return carried;
+}
+
+class InventorySnapshot {
+  readonly #db = new DatabaseSync('');
+  readonly #save;
+  readonly #load;
+
+  constructor() {
+    this.#db.exec('CREATE TABLE files(path TEXT PRIMARY KEY, bytes BLOB NOT NULL)');
+    this.#save = this.#db.prepare('INSERT OR REPLACE INTO files VALUES (?, ?)');
+    this.#load = this.#db.prepare('SELECT bytes FROM files WHERE path = ?');
+  }
+
+  save(file: ImportedFile): ImportedFile {
+    this.#save.run(file.relPath, file.bytes);
+    return { ...file, bytes: NO_BYTES };
+  }
+
+  read(file: ImportedFile): ImportedFile {
+    const bytes = this.#load.get(file.relPath)?.bytes;
+    if (!(bytes instanceof Uint8Array)) throw new Error('Missing file in the move snapshot');
+    return { ...file, bytes };
+  }
+
+  [Symbol.dispose]() {
+    this.#db.close();
+  }
 }
 
 class PassStopped extends Error {

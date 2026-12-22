@@ -340,6 +340,7 @@ export async function openLocalBrainRuntime(
         ? {}
         : { attributeChange: options.attributeChange }),
       ...(options.holdDocument === undefined ? {} : { holdDocument: options.holdDocument }),
+      stageFileContents: options.allowConverting === true,
       ...(options.holdUnreadableDocuments === undefined
         ? {}
         : { holdUnreadableDocuments: options.holdUnreadableDocuments }),

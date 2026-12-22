@@ -37,9 +37,7 @@ export type PageFileOnDisk =
   | { readonly kind: 'missing' }
   | {
       readonly kind: 'file';
-      readonly bytes: Uint8Array;
-      readonly text: string | null;
-      readonly holdsSyncedBytes: boolean;
+      readonly content: 'same' | 'different' | 'not-utf8';
     }
   | { readonly kind: 'misspelled' }
   | { readonly kind: 'unreadable' }
@@ -51,7 +49,6 @@ export interface PageFileObservation {
   readonly docId: string;
   readonly path: string;
   readonly mapped: boolean;
-  readonly brainText: string;
   readonly onDisk: PageFileOnDisk;
 }
 
@@ -194,8 +191,8 @@ function causeOfPageFile(file: PageFileObservation): CloudConvertWaitingCause | 
     case 'unavailable':
       return 'file-unavailable';
     case 'file':
-      if (onDisk.text === null) return 'not-utf8';
-      return file.mapped || onDisk.text === file.brainText ? null : 'outside-file';
+      if (onDisk.content === 'not-utf8') return 'not-utf8';
+      return file.mapped || onDisk.content === 'same' ? null : 'outside-file';
   }
 }
 
@@ -284,7 +281,7 @@ function carriedHold(
 ): CloudConvertWaitingCause | null {
   switch (onDisk.kind) {
     case 'file':
-      return onDisk.text === null ? null : cause;
+      return onDisk.content === 'not-utf8' ? null : cause;
     case 'misspelled':
     case 'unreadable':
     case 'unavailable':

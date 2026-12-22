@@ -889,17 +889,15 @@ export function createCloudConvertCoordinator(
     const hash = createHash('sha256');
     for (const file of [exported.manifestFile, ...exported.batchFiles])
       hash.update(`${await deps.readText(file)}\n`);
-    hash.update(
-      JSON.stringify(
-        exported.attachments.map(({ relPath, sha256, size, contentType, skillFile }) => [
-          relPath,
-          sha256,
-          size,
-          contentType,
-          skillFile === true,
-        ]),
-      ),
-    );
+    hash.update('[');
+    for (const [
+      index,
+      { relPath, sha256, size, contentType, skillFile },
+    ] of exported.attachments.entries()) {
+      if (index > 0) hash.update(',');
+      hash.update(JSON.stringify([relPath, sha256, size, contentType, skillFile === true]));
+    }
+    hash.update(']');
     return hash.digest('hex');
   }
 

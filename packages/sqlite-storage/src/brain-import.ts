@@ -20,6 +20,9 @@ export {
   DEFAULT_IMPORT_BATCH_BYTES,
   documentIdsByName,
   exportBrainImportBatches,
+  ImportBatchWriter,
+  importSourceVersion,
+  orderedImportRows,
   readSourceMigrationTag,
 } from './brain-import/export.ts';
 export {

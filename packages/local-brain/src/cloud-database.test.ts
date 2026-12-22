@@ -411,6 +411,8 @@ test('Move to Cloud leaves out a comment thread over the import limits and still
     ]);
 
     const plan = await planCloudImport(db, {
+      writeBatch: async (batch) => batch,
+      onDocument: async () => {},
       documents: [document],
       exclusions: {
         docIds: new Set(),

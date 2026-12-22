@@ -3,7 +3,6 @@ import { createRequire } from 'node:module';
 import { basename, dirname, join, resolve } from 'node:path';
 import {
   type CloudConvertWaiting,
-  type CloudConvertWaitingCause,
   mergeCloudConvertWaiting,
 } from '@inkeep/openknowledge-core/desktop-bridge';
 import { excludeWorkingDirectoryFromProgramLookup } from '@inkeep/openknowledge-core/util/windows-program-lookup';
@@ -22,6 +21,7 @@ import type {
   ConvertInventory,
   ConvertReceipt,
 } from '../shared/convert-host-protocol.ts';
+import { readSeed, type StagedFolder, seedWriter, writeSeed } from './convert-seed.ts';
 
 interface ConvertHostParentPort {
   on(event: 'message', handler: (event: { data: unknown }) => void): void;
@@ -83,34 +83,6 @@ function resolvedNativeBinding(context: ConvertHostContext): { nativeBinding?: s
       };
 }
 
-function toBase64(bytes: Uint8Array): string {
-  return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('base64');
-}
-
-function fromBase64(value: string): Uint8Array {
-  return new Uint8Array(Buffer.from(value, 'base64'));
-}
-
-interface SeedFileDocument {
-  readonly relPath: string;
-  readonly documentPath: string;
-  readonly replicaUpdate: string;
-  readonly baseBytes: string;
-  readonly hold?: CloudConvertWaitingCause;
-  readonly deletedOnDisk?: boolean;
-}
-
-interface SeedFileStranded {
-  readonly relPath: string;
-  readonly hold: CloudConvertWaitingCause;
-}
-
-interface SeedFile {
-  readonly documents: readonly SeedFileDocument[];
-  readonly stranded: readonly SeedFileStranded[];
-  readonly links: readonly { readonly relPath: string; readonly target: string }[];
-}
-
 async function inventory(
   context: ConvertHostContext,
   request: Extract<ConvertHostRequest, { kind: 'inventory' }>,
@@ -158,51 +130,16 @@ function inventorySummary(result: InventorySummary): InventorySummary {
 
 interface ExportedBrain {
   readonly manifest: BrainImportManifest;
-  readonly batches: readonly BrainImportBatch[];
+  readonly batches: readonly string[];
   readonly settings: ConvertExportSummary['settings'];
   readonly attachments: ConvertExportSummary['attachments'];
   readonly waiting: CloudConvertWaiting;
-  readonly folder: {
-    readonly seeds: readonly {
-      readonly relPath: string;
-      readonly documentPath: string;
-      readonly replicaUpdate: Uint8Array;
-      readonly baseBytes: Uint8Array;
-      readonly hold?: CloudConvertWaitingCause;
-      readonly deletedOnDisk?: boolean;
-    }[];
-    readonly stranded: readonly SeedFileStranded[];
-    readonly links: readonly { readonly relPath: string; readonly target: string }[];
-    readonly folderSyncFiles: ConvertExportSummary['folderSyncFiles'];
-    readonly localOnlyAttachments: readonly string[];
-    readonly keptAttachments: readonly string[];
-  } | null;
+  readonly folder: StagedFolder | null;
 }
 
-async function writeAttachmentFiles(
-  outDir: string,
-  attachments: readonly {
-    readonly relPath: string;
-    readonly bytes: Uint8Array;
-    readonly sha256: string;
-    readonly contentType: string;
-  }[],
-): Promise<ConvertExportSummary['attachments']> {
-  const directory = join(outDir, 'attachments');
-  await mkdir(directory, { recursive: true });
-  const written: ConvertExportSummary['attachments'][number][] = [];
-  for (const [index, attachment] of attachments.entries()) {
-    const absPath = join(directory, String(index).padStart(6, '0'));
-    await writeFile(absPath, attachment.bytes, { mode: 0o600 });
-    written.push({
-      relPath: attachment.relPath,
-      absPath,
-      size: attachment.bytes.byteLength,
-      sha256: attachment.sha256,
-      contentType: attachment.contentType,
-    });
-  }
-  return written;
+async function* readBatches(context: ConvertHostContext, files: readonly string[]) {
+  for (const file of files)
+    yield context.modules.records.ImportBatchCodec.parse(JSON.parse(await readFile(file, 'utf8')));
 }
 
 async function exportFromSource(
@@ -211,48 +148,80 @@ async function exportFromSource(
 ): Promise<ExportedBrain> {
   const { project: brain, localBrainId, attemptId, cloudProjectId } = request;
   const conversionOwner = { localBrainId, attemptId, cloudProjectId };
-  if (brain.kind === 'folder') {
-    const exported = await context.modules.local.exportLocalBrainForCloud({
-      contentDir: folderOf(brain),
-      projectDir: brain.projectDir,
-      conversionOwner,
-      ownerLocalIds: request.ownerLocalIds,
-      include: request.include,
-      maxFileBytes: request.maxFileBytes,
-      ...binding(context),
+  const { outDir } = request;
+  let batchNumber = 0;
+  let prepared = false;
+  async function prepare() {
+    if (prepared) return;
+    await mkdir(outDir, { recursive: true });
+    prepared = true;
+  }
+  async function writeBatch(batch: BrainImportBatch) {
+    await prepare();
+    const file = join(outDir, `batch-${String(++batchNumber).padStart(6, '0')}.json`);
+    await writeFile(file, JSON.stringify(context.modules.records.ImportBatchCodec.encode(batch)), {
+      mode: 0o600,
     });
+    return file;
+  }
+  const stage = seedWriter(outDir);
+  if (brain.kind === 'folder') {
+    const exported = await context.modules.local.exportLocalBrainForCloud(
+      {
+        contentDir: folderOf(brain),
+        projectDir: brain.projectDir,
+        conversionOwner,
+        ownerLocalIds: request.ownerLocalIds,
+        include: request.include,
+        maxFileBytes: request.maxFileBytes,
+        ...binding(context),
+      },
+      {
+        writeBatch,
+        writeBytes: async (bytes) => {
+          await prepare();
+          return stage(bytes);
+        },
+      },
+    );
     if (exported.localProjectId !== request.localBrainId)
       throw new Error('The local brain changed during export');
     return {
       manifest: exported.manifest,
       batches: exported.batches,
       settings: exported.settings,
-      attachments: exported.attachments.map((attachment) => ({ ...attachment })),
+      attachments: exported.attachments,
       waiting: exported.waiting,
-      folder: {
-        seeds: exported.seeds,
-        stranded: exported.stranded,
-        links: exported.links,
-        folderSyncFiles: exported.folderSyncFiles,
-        localOnlyAttachments: exported.localOnlyAttachments,
-        keptAttachments: exported.keptAttachments,
-      },
+      folder: exported,
     };
   }
-  const exported = await context.modules.named.exportNamedBrainForCloud({
-    ...namedLocation(brain),
-    conversionOwner,
-    ownerLocalIds: request.ownerLocalIds,
-    include: request.include,
-    ...nativeOnly(context),
-  });
+  let attachmentIndex = 0;
+  const exported = await context.modules.named.exportNamedBrainForCloud(
+    {
+      ...namedLocation(brain),
+      conversionOwner,
+      ownerLocalIds: request.ownerLocalIds,
+      include: request.include,
+      ...nativeOnly(context),
+    },
+    {
+      writeBatch,
+      writeAttachment: async ({ relPath, bytes, sha256, contentType }) => {
+        const directory = join(outDir, 'attachments');
+        await mkdir(directory, { recursive: true });
+        const absPath = join(directory, String(attachmentIndex++).padStart(6, '0'));
+        await writeFile(absPath, bytes, { mode: 0o600 });
+        return { relPath, absPath, size: bytes.byteLength, sha256, contentType };
+      },
+    },
+  );
   if (exported.localBrainId !== request.localBrainId)
     throw new Error('The local brain changed during export');
   return {
     manifest: exported.manifest,
     batches: exported.batches,
     settings: exported.settings,
-    attachments: await writeAttachmentFiles(request.outDir, exported.attachments),
+    attachments: exported.attachments,
     waiting: [],
     folder: null,
   };
@@ -278,7 +247,7 @@ async function exportBrain(
   const storageBytes = {
     documentStorage: await receipt.measureImportedDocumentBytes(
       exported.manifest,
-      exported.batches,
+      readBatches(context, exported.batches),
       resolvedNativeBinding(context),
     ),
     assetStorage: assetBytes(exported.attachments, exported.folder?.folderSyncFiles ?? []),
@@ -290,28 +259,9 @@ async function exportBrain(
     JSON.stringify(records.ImportManifestCodec.encode(exported.manifest)),
     { mode: 0o600 },
   );
-  const batchFiles: string[] = [];
-  for (const [index, batch] of exported.batches.entries()) {
-    const batchNumber = index + 1;
-    const file = join(request.outDir, `batch-${String(batchNumber).padStart(6, '0')}.json`);
-    await writeFile(file, JSON.stringify(records.ImportBatchCodec.encode(batch)), { mode: 0o600 });
-    batchFiles.push(file);
-  }
+  const batchFiles = exported.batches;
   const folder = exported.folder;
-  let seedFile: string | null = null;
-  if (folder !== null) {
-    const documents: SeedFileDocument[] = folder.seeds.map((seed) => ({
-      relPath: seed.relPath,
-      documentPath: seed.documentPath,
-      replicaUpdate: toBase64(seed.replicaUpdate),
-      baseBytes: toBase64(seed.baseBytes),
-      ...(seed.hold === undefined ? {} : { hold: seed.hold }),
-      ...(seed.deletedOnDisk === true ? { deletedOnDisk: true } : {}),
-    }));
-    seedFile = join(request.outDir, 'seed.json');
-    const contents: SeedFile = { documents, stranded: folder.stranded, links: folder.links };
-    await writeFile(seedFile, JSON.stringify(contents), { mode: 0o600 });
-  }
+  const seedFile = folder === null ? null : await writeSeed(request.outDir, folder);
   return {
     manifestFile,
     batchFiles,
@@ -335,11 +285,7 @@ async function expectedReceipt(
   const manifest = records.ImportManifestCodec.parse(
     JSON.parse(await readFile(request.manifestFile, 'utf8')),
   );
-  async function* batches() {
-    for (const file of request.batchFiles)
-      yield records.ImportBatchCodec.parse(JSON.parse(await readFile(file, 'utf8')));
-  }
-  return receipt.computeExpectedImportReceipt(manifest, batches(), {
+  return receipt.computeExpectedImportReceipt(manifest, readBatches(context, request.batchFiles), {
     ownerSubject: request.ownerSubject,
     ...resolvedNativeBinding(context),
   });
@@ -349,7 +295,7 @@ async function seed(
   context: ConvertHostContext,
   request: Extract<ConvertHostRequest, { kind: 'seed' }>,
 ): Promise<ConvertHostResults['seed']> {
-  const parsed = JSON.parse(await readFile(request.seedFile, 'utf8')) as SeedFile;
+  const parsed = await readSeed(request.seedFile);
   const result = await context.modules.local.withConvertedFolder(
     request.folder,
     {
@@ -364,14 +310,7 @@ async function seed(
         workspaceId: request.workspaceId,
         folder: request.folder,
         attemptId: request.attemptId,
-        documents: parsed.documents.map((document) => ({
-          relPath: document.relPath,
-          documentPath: document.documentPath,
-          replicaUpdate: fromBase64(document.replicaUpdate),
-          baseBytes: fromBase64(document.baseBytes),
-          ...(document.hold === undefined ? {} : { hold: document.hold }),
-          ...(document.deletedOnDisk === true ? { deletedOnDisk: true } : {}),
-        })),
+        documents: parsed.documents,
         assets: request.assets.map((asset) => ({
           relPath: asset.relPath,
           sha256: asset.sha256,
@@ -391,9 +330,7 @@ async function seed(
     seededAssets: result.assets.seeded.length,
     changedDocuments: result.documents.changedSinceSnapshot.length,
     held: result.documents.held,
-    holdsNotCarried: parsed.documents
-      .filter((document) => document.hold !== undefined && !held.has(document.relPath))
-      .map((document) => document.relPath),
+    holdsNotCarried: parsed.held.filter((path) => !held.has(path)),
     notConnected: context.modules.local.notConnectedBySeed(result.documents),
     stranded: mergeCloudConvertWaiting(
       [],

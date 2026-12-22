@@ -39,6 +39,7 @@ import type {
   ConvertHostResults,
 } from '../../../shared/convert-host-protocol.ts';
 import { handleConvertHostRequest } from '../../../utility/convert-host.ts';
+import { readSeed } from '../../../utility/convert-seed.ts';
 
 const OFFLINE_CHANGES = [
   'not-utf8',
@@ -788,18 +789,11 @@ export async function exportMove(
   };
 }
 
-export interface SeedFileDocument {
-  readonly relPath: string;
-  readonly documentPath: string;
-  readonly replicaUpdate: string;
-  readonly baseBytes: string;
-  readonly hold?: string;
-}
-
-export async function seedFileDocuments(seedFile: string | null): Promise<SeedFileDocument[]> {
+export async function seedFileDocuments(seedFile: string | null) {
   if (seedFile === null) return [];
-  return (JSON.parse(await readFile(seedFile, 'utf8')) as { documents: SeedFileDocument[] })
-    .documents;
+  const documents: daemon.ImportedDocumentSeed[] = [];
+  for await (const document of (await readSeed(seedFile)).documents) documents.push(document);
+  return documents;
 }
 
 export interface CarriedHold {

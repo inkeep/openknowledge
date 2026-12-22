@@ -31,7 +31,7 @@ async function readSealedImport<T>(
 ): Promise<T> {
   assertBrainImportManifest(manifest);
   const db = openNodeSqliteDb(
-    ':memory:',
+    '',
     options.nativeBinding === undefined ? {} : { nativeBinding: options.nativeBinding },
   );
   try {

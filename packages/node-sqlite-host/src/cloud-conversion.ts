@@ -91,11 +91,11 @@ export interface NamedCloudAttachment {
   readonly contentType: string;
 }
 
-export interface NamedCloudExport {
+export interface NamedCloudExport<Batch, Attachment> {
   readonly localBrainId: string;
   readonly manifest: BrainImportManifest;
-  readonly batches: readonly BrainImportBatch[];
-  readonly attachments: readonly NamedCloudAttachment[];
+  readonly batches: readonly Batch[];
+  readonly attachments: readonly Attachment[];
   readonly settings: CloudConversionSettings;
 }
 
@@ -224,23 +224,34 @@ interface NamedCloudExportOptions extends NamedCloudBrainOptions {
   readonly conversionOwner?: BrainConversionOwner;
 }
 
-export async function exportNamedBrainForCloud(
+interface NamedExportWriter<Batch, Attachment> {
+  readonly writeBatch: (batch: BrainImportBatch) => Promise<Batch>;
+  readonly writeAttachment: (attachment: NamedCloudAttachment) => Promise<Attachment>;
+}
+
+export async function exportNamedBrainForCloud<Batch, Attachment>(
   options: NamedCloudExportOptions,
-): Promise<NamedCloudExport> {
+  writer: NamedExportWriter<Batch, Attachment>,
+): Promise<NamedCloudExport<Batch, Attachment>> {
   const { name, conversionOwner } = options;
   if (!conversionOwner)
     return exportNamedBrain(
       await openNamedBrain(name, { ...options, allowConverting: true }),
       options,
+      writer,
     );
   return withNamedHold(name, { ...options, ...conversionOwner }, async ({ brain, current }) => {
     if (current?.state !== 'converting')
       throw new Error('The Cloud move no longer holds this brain');
-    return exportNamedBrain(brain, options);
+    return exportNamedBrain(brain, options, writer);
   });
 }
 
-async function exportNamedBrain(brain: NamedBrain, options: NamedCloudExportOptions) {
+async function exportNamedBrain<Batch, Attachment>(
+  brain: NamedBrain,
+  options: NamedCloudExportOptions,
+  writer: NamedExportWriter<Batch, Attachment>,
+) {
   assertNotServed(brain);
   const db: NodeBrainDb = openNodeSqliteDb(brain.databasePath, {
     fileMustExist: true,
@@ -248,7 +259,13 @@ async function exportNamedBrain(brain: NamedBrain, options: NamedCloudExportOpti
   });
   try {
     await applyLocalBrainMigrations(db);
+    const attachments: Attachment[] = [];
     const plan = await planCloudImport(db, {
+      writeBatch: writer.writeBatch,
+      onDocument: async (page) => {
+        if (page.disposition === 'attachment' && page.sourceBytes <= CLOUD_INTAKE_MAX_ASSET_BYTES)
+          attachments.push(await writer.writeAttachment(readOnlyPageFile(page)));
+      },
       documents: await liveCloudDocuments(db),
       exclusions: NO_CLOUD_EXCLUSIONS,
       ownerLocalIds: options.ownerLocalIds,
@@ -258,9 +275,7 @@ async function exportNamedBrain(brain: NamedBrain, options: NamedCloudExportOpti
       localBrainId: brain.brainId,
       manifest: plan.manifest,
       batches: plan.batches,
-      attachments: plan.readOnlyPages
-        .map(readOnlyPageFile)
-        .filter((file) => file.bytes.byteLength <= CLOUD_INTAKE_MAX_ASSET_BYTES),
+      attachments,
       settings: options.include.settings ? await readSettings(db, brain.brainId) : {},
     };
   } finally {

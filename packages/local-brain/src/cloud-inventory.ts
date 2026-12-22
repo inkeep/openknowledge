@@ -29,7 +29,7 @@ import {
   unresolvedCustodyRows,
 } from './cloud-database.ts';
 import { readOwnerLocalIdsForCloud } from './cloud-owner.ts';
-import { observePageFiles } from './cloud-page-files.ts';
+import { pageFileReader } from './cloud-page-files.ts';
 import {
   blocker,
   brainSettingsStayingLocal,
@@ -186,11 +186,16 @@ export async function inventoryLocalBrainForCloud(
       },
       await liveAssetParents(db),
     );
+    const observed: PageFileObservation[] = [];
+    const readFile = pageFileReader(root.path, mapped);
     const pages = await preflightDocuments(
       db,
       keptDocuments(documents, exclusions),
       ownerLocalIds,
       options.maxFileBytes,
+      async (page) => {
+        observed.push((await readFile(page)).observation);
+      },
     );
     database = {
       name: rows[0].name,
@@ -198,7 +203,7 @@ export async function inventoryLocalBrainForCloud(
       schema,
       pages,
       rows: waitingRows,
-      pageFiles: await observePageFiles(db, root.path, workspaceId, mapped, pages.pages),
+      pageFiles: observed,
       offTheFileLane,
       heldFiles,
       leftOut: exclusions.documentPaths,

@@ -153,7 +153,6 @@ describe('waiting pages found by the export gate', () => {
             docId: 'doc:plan.md',
             path: 'plan.md',
             mapped: true,
-            brainText: '# Plan\n',
             onDisk: { kind: 'unreadable' },
           },
         ],
@@ -185,7 +184,7 @@ describe('the cause each kind of evidence is listed under', () => {
     rows: [],
     scan: NO_SCAN,
     leftOut: [],
-    pageFiles: [{ docId: `doc:${path}`, path, mapped: true, brainText: '# Page\n', onDisk }],
+    pageFiles: [{ docId: `doc:${path}`, path, mapped: true, onDisk }],
   });
 
   test.for([
@@ -311,12 +310,9 @@ describe('a differing page file with no recorded conflict', () => {
     docId: `doc:${path}`,
     path,
     mapped,
-    brainText: '# Page\n\nThe brain text.\n',
     onDisk: {
       kind: 'file',
-      bytes: new TextEncoder().encode('# Page\n\nThe disk text.\n'),
-      text: '# Page\n\nThe disk text.\n',
-      holdsSyncedBytes: false,
+      content: 'different',
     },
   });
 
@@ -357,14 +353,11 @@ describe('which waiting pages the move carries as a hold', () => {
     docId: `doc:${path}`,
     path,
     mapped: true,
-    brainText: '# Page\n',
     onDisk,
   });
   const text = (value: string): PageFileOnDisk => ({
     kind: 'file',
-    bytes: new TextEncoder().encode(value),
-    text: value,
-    holdsSyncedBytes: false,
+    content: value === '# Page\n' ? 'same' : 'different',
   });
 
   test('a page held by its own record or by the pass carries its cause when a regular file is at its path, even one that cannot be read or looked at, and an empty path carries one only for a file deleted on disk, not for an old folder still on disk', () => {
@@ -383,9 +376,7 @@ describe('which waiting pages the move carries as a hold', () => {
       page('shut/away.md', { kind: 'unavailable' }),
       page('bytes.md', {
         kind: 'file',
-        bytes: new Uint8Array([0xff]),
-        text: null,
-        holdsSyncedBytes: false,
+        content: 'not-utf8',
       }),
       page('linked.md', { kind: 'symlink' }),
       page('kept.md', text('# Page\n')),

@@ -33,6 +33,36 @@ import * as Y from 'yjs';
 import type { ConvertExportSummary } from '../shared/convert-host-protocol.ts';
 import { handleConvertHostRequest } from './convert-host.ts';
 
+async function writeAll<T, U>(values: readonly T[], write: (value: T) => Promise<U>) {
+  const results: U[] = [];
+  for (const value of values) results.push(await write(value));
+  return results;
+}
+
+function namedSource(
+  exported: named.NamedCloudExport<BrainImportBatch, named.NamedCloudAttachment>,
+): typeof named.exportNamedBrainForCloud {
+  return async (_, writer) => ({
+    ...exported,
+    batches: await writeAll(exported.batches, writer.writeBatch),
+    attachments: await writeAll(exported.attachments, writer.writeAttachment),
+  });
+}
+
+function folderSource(
+  exported: local.CloudConversionExport,
+): typeof local.exportLocalBrainForCloud {
+  return async (_, writer) => ({
+    ...exported,
+    batches: await writeAll(exported.batches, writer.writeBatch),
+    seeds: await writeAll(exported.seeds, async (seed) => ({
+      ...seed,
+      replicaUpdate: await writer.writeBytes(seed.replicaUpdate),
+      baseBytes: await writer.writeBytes(seed.baseBytes),
+    })),
+  });
+}
+
 const made: string[] = [];
 const move = { attemptId: 'attempt-1', cloudProjectId: 'cloud-1' };
 const destination = { ...move, projectUrl: 'https://openknowledge.ai/brains/cloud-1' };
@@ -55,7 +85,7 @@ test('an app-only export writes each page that moves as a read-only file into th
   const outDir = await mkdtemp(join(tmpdir(), 'ok-convert-host-'));
   made.push(outDir);
   const bytes = new TextEncoder().encode('# Big\n');
-  const exported: Awaited<ReturnType<typeof named.exportNamedBrainForCloud>> = {
+  const exported: named.NamedCloudExport<BrainImportBatch, named.NamedCloudAttachment> = {
     localBrainId: 'local-project',
     manifest: {
       formatVersion: 1,
@@ -80,7 +110,7 @@ test('an app-only export writes each page that moves as a read-only file into th
         receipt,
         records,
         binding,
-        named: { ...named, exportNamedBrainForCloud: async () => exported },
+        named: { ...named, exportNamedBrainForCloud: namedSource(exported) },
       },
       nativeBindingRoot: undefined,
     },
@@ -169,7 +199,7 @@ test('an export writes its batches as import records to files numbered from 1, i
     counts: { principals: 1, folders: 1 },
     batches: batches.length,
   };
-  const exported: Awaited<ReturnType<typeof named.exportNamedBrainForCloud>> = {
+  const exported: named.NamedCloudExport<BrainImportBatch, named.NamedCloudAttachment> = {
     localBrainId: 'local-project',
     manifest,
     batches,
@@ -183,7 +213,7 @@ test('an export writes its batches as import records to files numbered from 1, i
       receipt,
       records,
       binding,
-      named: { ...named, exportNamedBrainForCloud: async () => exported },
+      named: { ...named, exportNamedBrainForCloud: namedSource(exported) },
     },
     nativeBindingRoot: undefined,
   };
@@ -400,7 +430,7 @@ test('a folder export carries its links into the seed, which records each one st
   await mkdir(join(folder, '.agents/skills'), { recursive: true });
   await mkdir(join(folder, '.claude'));
   await symlink('../.agents/skills', join(folder, '.claude/skills'));
-  const exported: Awaited<ReturnType<typeof local.exportLocalBrainForCloud>> = {
+  const exported: local.CloudConversionExport = {
     localProjectId: (await movedFolder(root, folder)).localBrainId,
     manifest: {
       formatVersion: 1,
@@ -426,7 +456,7 @@ test('a folder export carries its links into the seed, which records each one st
   };
   const context = {
     modules: {
-      local: { ...local, exportLocalBrainForCloud: async () => exported },
+      local: { ...local, exportLocalBrainForCloud: folderSource(exported) },
       daemon,
       receipt,
       records,
@@ -648,7 +678,7 @@ test('a folder export lists what waits and writes each hold and each stranded fi
   };
   const context = {
     modules: {
-      local: { ...local, exportLocalBrainForCloud: async () => exported },
+      local: { ...local, exportLocalBrainForCloud: folderSource(exported) },
       daemon,
       receipt,
       records,

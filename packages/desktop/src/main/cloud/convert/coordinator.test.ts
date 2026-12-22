@@ -1764,8 +1764,13 @@ describe('cloud convert coordinator', () => {
     expect(rig.removedDirs).toEqual([]);
     expect(convertedMove(rig)?.project.contentDir).toBe('/work/notes');
 
+    const uploads = () => rig.cloud.log.filter((entry) => entry.includes(IMPORTS_PATH));
+    const sent = uploads();
+    expect(sent.length).toBeGreaterThan(0);
     await rig.coordinator.resume(rig.event, rig.attemptId);
     expect(await rig.settle()).toMatchObject({ stage: 'ready', problem: null, canResume: false });
+    expect(rig.cloud.createKeys).toHaveLength(1);
+    expect(uploads()).toEqual(sent);
     expect(rig.calls.filter((call) => call.startsWith('open:'))).toEqual([
       `open:${BRAIN_URL}:${WINDOW}`,
     ]);

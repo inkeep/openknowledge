@@ -34,11 +34,11 @@ import * as Y from 'yjs';
 import { insertUpdateFixture } from '../../sqlite-storage/src/doclog/append.test-helper.ts';
 import {
   clearNamedBrainConversion,
-  exportNamedBrainForCloud,
   inventoryNamedBrainForCloud,
   markNamedBrainConverted,
   markNamedBrainConverting,
   readNamedBrainOwnerLocalIdsForCloud,
+  exportNamedBrainForCloud as streamNamedBrain,
 } from './cloud-conversion.ts';
 import {
   createNamedBrain,
@@ -47,6 +47,13 @@ import {
   openNamedBrain,
   readNamedBrainConversion,
 } from './named-brain.ts';
+
+function exportNamedBrainForCloud(options: Parameters<typeof streamNamedBrain>[0]) {
+  return streamNamedBrain(options, {
+    writeBatch: async (batch) => batch,
+    writeAttachment: async (attachment) => attachment,
+  });
+}
 
 const OTHER = 'local-22222222-2222-4222-8222-222222222222';
 const OWNER_SUBJECT = 'CloudOwner000000000000000000AbCd';

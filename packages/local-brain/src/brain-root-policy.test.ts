@@ -5,7 +5,7 @@ import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { CLOUD_UPLOAD_LIMITS } from '@inkeep/openknowledge-core/uploads';
 import { IgnorePolicyUnavailableError } from '@inkeep/openknowledge-server';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { exportLocalBrainForCloud } from './cloud-export.ts';
+import { collectCloudExport as exportLocalBrainForCloud } from './cloud-export.test-helper.ts';
 import { inventoryLocalBrainForCloud } from './cloud-inventory.ts';
 import { type LocalBrainRuntime, openLocalBrainRuntime } from './runtime.ts';
 

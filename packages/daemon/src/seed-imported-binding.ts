@@ -95,12 +95,14 @@ export interface StrandedFileSeed {
   readonly hold: CloudConvertWaitingCause;
 }
 
+type DocumentSeeds = readonly ImportedDocumentSeed[] | AsyncIterable<ImportedDocumentSeed>;
+
 export interface SeedImportedBindingInput {
   readonly stateDir: string;
   readonly workspaceId: string;
   readonly folder: string;
   readonly attemptId: string;
-  readonly documents: readonly ImportedDocumentSeed[];
+  readonly documents: DocumentSeeds;
   readonly assets: readonly ImportedAssetSeed[];
   readonly links?: readonly ImportedLinkSeed[];
   readonly stranded?: readonly StrandedFileSeed[];
@@ -139,7 +141,7 @@ export type CloudAssetBits = 'cleared-by-import' | 'current';
 export interface CustodySeeds {
   readonly workspaceId: string;
   readonly folder: string;
-  readonly documents: readonly ImportedDocumentSeed[];
+  readonly documents: DocumentSeeds;
   readonly assets: readonly ImportedAssetSeed[];
   readonly cloudAssetBits: CloudAssetBits;
   readonly links?: readonly ImportedLinkSeed[];
@@ -305,13 +307,13 @@ async function seedDocuments(
   workspaceId: string,
   folder: string,
   canonicalFolder: string,
-  documents: readonly ImportedDocumentSeed[],
+  documents: DocumentSeeds,
   now: () => number,
 ): Promise<LaneTally> {
   const tally = emptyTally();
   const claimedDocIds = new Set<string>();
   const claimedFolds = new Set<string>();
-  for (const doc of documents) {
+  for await (const doc of documents) {
     const { relPath } = doc;
     if (!(doc.replicaUpdate instanceof Uint8Array) || !(doc.baseBytes instanceof Uint8Array)) {
       throw new TypeError(
@@ -631,6 +633,10 @@ function folderSyncRanOn(custodyPath: string, workspaceId: string): boolean {
   }
 }
 
+function documentPaths(report: SeedLaneReport) {
+  return [...report.seeded, ...report.skipped.map(({ relPath }) => relPath)];
+}
+
 export async function seedCustody(
   custodyPath: string,
   seeds: CustodySeeds,
@@ -654,7 +660,7 @@ export async function seedCustody(
       workspaceId,
       folder,
       seeds.stranded ?? [],
-      new Set(seeds.documents.map((doc) => pathFold(doc.relPath))),
+      new Set(documentPaths(documents).map(pathFold)),
       now,
     );
     const documentFolds = new Set(
@@ -717,7 +723,7 @@ export async function seedImportedBinding(
     writeLocalOnlyFiles(
       stateDir,
       [...(input.localOnly ?? []), ...(input.keptAttachments ?? [])],
-      [...input.documents, ...input.assets],
+      [...documentPaths(report.documents).map((relPath) => ({ relPath })), ...input.assets],
     );
     const stamp: ImportStamp = {
       version: IMPORT_STAMP_VERSION,

@@ -14,6 +14,7 @@ import {
   encodeImportValue,
   importValueBytes,
 } from './format.ts';
+import { importPage } from './page.ts';
 
 export const DEFAULT_IMPORT_BATCH_BYTES = 3 * 1024 * 1024;
 const MAX_ROWS_PER_BATCH = 2000;
@@ -26,33 +27,33 @@ export interface BrainImportExportOptions {
 export interface BrainImportTableQuery {
   readonly table: BrainImportTable;
   readonly sql: string;
+  readonly keys: readonly string[];
 }
 
 export const DOCUMENT_UPDATE_COLUMNS = Object.values(getTableColumns(docUpdates))
   .map((column) => column.name)
   .join(', ');
 
-const LIVE_DOCS = 'SELECT doc_id FROM docs WHERE deleted_at IS NULL';
-const LIVE_SYMLINKS = 'SELECT symlink_id FROM symlinks WHERE deleted_at IS NULL';
-
 export const BRAIN_IMPORT_HEAD_QUERIES: readonly BrainImportTableQuery[] = [
-  { table: 'principals', sql: 'SELECT * FROM principals ORDER BY principal_id' },
+  { table: 'principals', keys: ['principal_id'], sql: 'SELECT * FROM principals' },
   {
     table: 'directory_revisions',
-    sql: 'SELECT * FROM directory_revisions ORDER BY parent_folder_key',
+    keys: ['parent_folder_key'],
+    sql: 'SELECT * FROM directory_revisions',
   },
-  { table: 'docs', sql: 'SELECT * FROM docs WHERE deleted_at IS NULL ORDER BY doc_id' },
+  { table: 'docs', keys: ['doc_id'], sql: 'SELECT * FROM docs WHERE deleted_at IS NULL' },
   {
     table: 'symlinks',
-    sql: 'SELECT * FROM symlinks WHERE deleted_at IS NULL ORDER BY symlink_id',
+    keys: ['symlink_id'],
+    sql: 'SELECT * FROM symlinks WHERE deleted_at IS NULL',
   },
   {
     table: 'catalog_events',
+    keys: ['event_id'],
     sql: `SELECT * FROM catalog_events WHERE asset_id IS NULL
-            AND (symlink_id IS NULL OR symlink_id IN (${LIVE_SYMLINKS}))
-            AND (doc_id IS NULL OR doc_id IN (${LIVE_DOCS}))
-            AND (folder_id IS NULL OR folder_id IN (SELECT folder_id FROM folders WHERE deleted_at IS NULL))
-          ORDER BY event_id`,
+            AND (symlink_id IS NULL OR EXISTS (SELECT 1 FROM symlinks s WHERE s.symlink_id = catalog_events.symlink_id AND s.deleted_at IS NULL))
+            AND (doc_id IS NULL OR EXISTS (SELECT 1 FROM docs d WHERE d.doc_id = catalog_events.doc_id AND d.deleted_at IS NULL))
+            AND (folder_id IS NULL OR EXISTS (SELECT 1 FROM folders f WHERE f.folder_id = catalog_events.folder_id AND f.deleted_at IS NULL))`,
   },
 ];
 
@@ -68,7 +69,7 @@ function rowBytes(row: BrainImportRow): number {
   return bytes;
 }
 
-class BatchWriter {
+export class ImportBatchWriter {
   readonly #budget: number;
   #table: BrainImportTable | undefined;
   #rows: BrainImportRow[] = [];
@@ -181,41 +182,63 @@ export interface BrainImportEntry {
   readonly row: BrainImportRow;
 }
 
+const QUERY_PAGE_ROWS = 32;
+
+export async function* orderedImportRows<Row extends object = Record<string, unknown>>(
+  db: BrainQueryable,
+  sql: string,
+  keys: readonly (keyof NoInfer<Row> & string)[],
+  params: readonly unknown[] = [],
+) {
+  let after: Row | undefined;
+  for (;;) {
+    const { rows } = await db.query<Row>(...importPage(sql, keys, params, QUERY_PAGE_ROWS, after));
+    yield* rows;
+    if (rows.length < QUERY_PAGE_ROWS) return;
+    after = rows.at(-1);
+  }
+}
+
 export async function* brainImportCatalogEntries(
   db: BrainQueryable,
-): AsyncGenerator<BrainImportEntry, readonly Record<string, unknown>[]> {
-  const [principals, directories, liveDocs, links, events] = await Promise.all(
-    BRAIN_IMPORT_HEAD_QUERIES.map(
-      async (query) => (await db.query<Record<string, unknown>>(query.sql)).rows,
-    ),
-  );
-  for (const row of principals) yield { table: 'principals', row: encodeImportRow(row) };
-  for (const row of await liveFoldersParentFirst(db))
-    yield { table: 'folders', row: encodeImportRow(row) };
-  for (const row of directories) yield { table: 'directory_revisions', row: encodeImportRow(row) };
-  for (const row of liveDocs) yield { table: 'docs', row: encodeImportRow(row) };
-  for (const row of links) yield { table: 'symlinks', row: encodeImportRow(row) };
-  for (const row of events) yield { table: 'catalog_events', row: encodeImportRow(row) };
+): AsyncGenerator<BrainImportEntry, readonly string[]> {
+  const liveDocs: string[] = [];
+  for (const { table, sql, keys } of BRAIN_IMPORT_HEAD_QUERIES) {
+    for await (const row of orderedImportRows(db, sql, keys)) {
+      if (table === 'docs') liveDocs.push(String(row.doc_id));
+      yield { table, row: encodeImportRow(row) };
+    }
+    if (table === 'principals')
+      for (const row of await liveFoldersParentFirst(db))
+        yield { table: 'folders', row: encodeImportRow(row) };
+  }
   return liveDocs;
 }
 
 export const BRAIN_IMPORT_TRAILING_QUERIES: readonly BrainImportTableQuery[] = [
   {
     table: 'comment_threads',
-    sql: `SELECT * FROM comment_threads WHERE doc_id IN (${LIVE_DOCS}) AND deleted_at IS NULL ORDER BY thread_id`,
+    keys: ['thread_id'],
+    sql: `SELECT * FROM comment_threads WHERE deleted_at IS NULL
+          AND EXISTS (SELECT 1 FROM docs d WHERE d.doc_id = comment_threads.doc_id AND d.deleted_at IS NULL)`,
   },
   {
     table: 'comment_messages',
-    sql: `SELECT * FROM comment_messages WHERE deleted_at IS NULL AND thread_id IN (SELECT thread_id FROM comment_threads WHERE doc_id IN (${LIVE_DOCS}) AND deleted_at IS NULL) ORDER BY thread_id, created_at, rowid`,
+    keys: ['thread_id', 'created_at', 'rowid'],
+    sql: `SELECT *, rowid FROM comment_messages WHERE deleted_at IS NULL
+          AND EXISTS (SELECT 1 FROM comment_threads t JOIN docs d ON d.doc_id = t.doc_id
+            WHERE t.thread_id = comment_messages.thread_id AND t.deleted_at IS NULL AND d.deleted_at IS NULL)`,
   },
-  { table: 'skill_imports', sql: 'SELECT * FROM skill_imports ORDER BY skill_name' },
+  { table: 'skill_imports', keys: ['skill_name'], sql: 'SELECT * FROM skill_imports' },
   {
     table: 'skill_baselines',
-    sql: 'SELECT * FROM skill_baselines ORDER BY capture_id',
+    keys: ['capture_id'],
+    sql: 'SELECT * FROM skill_baselines',
   },
   {
     table: 'skill_baseline_chunks',
-    sql: 'SELECT * FROM skill_baseline_chunks ORDER BY capture_id, chunk_index',
+    keys: ['capture_id', 'chunk_index'],
+    sql: 'SELECT * FROM skill_baseline_chunks',
   },
 ];
 
@@ -223,39 +246,40 @@ export async function* brainImportTrailingEntries(
   db: BrainQueryable,
 ): AsyncGenerator<BrainImportEntry> {
   for (const query of BRAIN_IMPORT_TRAILING_QUERIES)
-    for (const row of (await db.query<Record<string, unknown>>(query.sql)).rows)
-      yield { table: query.table, row: encodeImportRow(row) };
+    for await (const row of orderedImportRows(db, query.sql, query.keys)) {
+      const encoded = encodeImportRow(row);
+      if (query.table === 'comment_messages') delete encoded.rowid;
+      yield { table: query.table, row: encoded };
+    }
 }
 
 export async function* exportBrainImportBatches(
   db: BrainQueryable,
   options: BrainImportExportOptions,
 ): AsyncGenerator<BrainImportBatch, BrainImportCounts> {
-  const writer = new BatchWriter(options.batchBytes ?? DEFAULT_IMPORT_BATCH_BYTES);
+  const writer = new ImportBatchWriter(options.batchBytes ?? DEFAULT_IMPORT_BATCH_BYTES);
   const catalog = brainImportCatalogEntries(db);
   let entry = await catalog.next();
   while (!entry.done) {
     yield* writer.push(entry.value.table, entry.value.row);
     entry = await catalog.next();
   }
-  for (const doc of entry.value) {
-    const docId = doc.doc_id as string;
-    const updates = (
-      await db.query<Record<string, unknown>>(
-        `SELECT ${DOCUMENT_UPDATE_COLUMNS} FROM doc_updates WHERE doc_id = ? ORDER BY epoch, seq`,
-        [docId],
-      )
-    ).rows;
-    for (const update of updates) {
+  for (const docId of entry.value) {
+    for await (const update of orderedImportRows(
+      db,
+      `SELECT ${DOCUMENT_UPDATE_COLUMNS} FROM doc_updates WHERE doc_id = ?`,
+      ['epoch', 'seq'],
+      [docId],
+    )) {
       yield* writer.push('doc_updates', encodeImportRow(update));
       if (Number(update.chunk_count) > 1) {
-        const chunks = (
-          await db.query<Record<string, unknown>>(
-            'SELECT * FROM doc_update_chunks WHERE doc_id = ? AND epoch = ? AND seq = ? ORDER BY chunk_index',
-            [docId, update.epoch, update.seq],
-          )
-        ).rows;
-        for (const chunk of chunks) yield* writer.push('doc_update_chunks', encodeImportRow(chunk));
+        for await (const chunk of orderedImportRows(
+          db,
+          'SELECT * FROM doc_update_chunks WHERE doc_id = ? AND epoch = ? AND seq = ?',
+          ['chunk_index'],
+          [docId, update.epoch, update.seq],
+        ))
+          yield* writer.push('doc_update_chunks', encodeImportRow(chunk));
       }
     }
   }
@@ -270,10 +294,7 @@ export interface BrainImportPayload {
   readonly batches: BrainImportBatch[];
 }
 
-export async function buildBrainImportManifest(
-  db: BrainQueryable,
-  options: BrainImportExportOptions,
-): Promise<BrainImportPayload> {
+export async function importSourceVersion(db: BrainQueryable) {
   const source = await readSourceMigrationTag(db);
   const current = currentMigrationTag();
   if (source.tag !== current.tag)
@@ -281,6 +302,14 @@ export async function buildBrainImportManifest(
       source.count > current.count ? 'source-schema-newer' : 'source-schema-older',
       'The local brain database is on a different schema than this app',
     );
+  return current;
+}
+
+export async function buildBrainImportManifest(
+  db: BrainQueryable,
+  options: BrainImportExportOptions,
+): Promise<BrainImportPayload> {
+  const current = await importSourceVersion(db);
   const batches: BrainImportBatch[] = [];
   const iterator = exportBrainImportBatches(db, options);
   let result = await iterator.next();

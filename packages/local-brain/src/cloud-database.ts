@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import {
   carryLocalPrincipalId,
   documentSourceBytes,
@@ -18,20 +19,22 @@ import {
   BRAIN_IMPORT_FORMAT_VERSION,
   type BrainImportBatch,
   type BrainImportCounts,
-  type BrainImportPayload,
+  type BrainImportManifest,
   type BrainImportRow,
   type BrainImportTable,
-  buildBrainImportManifest,
   currentMigrationTag,
   DEFAULT_IMPORT_BATCH_BYTES,
   documentIdsByName,
   encodeImportValue,
+  exportBrainImportBatches,
+  ImportBatchWriter,
   type ImportedDocumentDisposition,
   type ImportedDocumentSize,
   importedDocumentDisposition,
+  importSourceVersion,
+  orderedImportRows,
   readSourceMigrationTag,
 } from '@inkeep/openknowledge-sqlite-storage/brain-import';
-import { importValueBytes } from '@inkeep/openknowledge-sqlite-storage/brain-import/format';
 import type { BrainDb } from '@inkeep/openknowledge-sqlite-storage/db/contract';
 import { resolveCurrentNativeBinding } from '@inkeep/openknowledge-sqlite-storage/db/native-binding';
 import { type NodeBrainDb, openNodeSqliteDb } from '@inkeep/openknowledge-sqlite-storage/db/open';
@@ -121,22 +124,26 @@ export async function commentThreadsOverImportLimits(db: BrainDb): Promise<Map<s
   const liveMessages = (await hasColumn(db, 'comment_messages', 'deleted_at'))
     ? 'm.deleted_at IS NULL'
     : '1';
-  const { rows } = await db.query<{
+  const rows = orderedImportRows<{
     thread_id: string;
     doc_id: string;
     target: string | null;
     body: string | null;
+    kind: number;
+    item_id: string;
   }>(
-    `SELECT t.thread_id, t.doc_id, t.target, NULL AS body FROM comment_threads t
+    db,
+    `SELECT t.thread_id, t.doc_id, t.target, NULL AS body, 0 AS kind, t.thread_id AS item_id FROM comment_threads t
        WHERE ${liveThreads} AND length(CAST(t.target AS BLOB)) > ?
      UNION ALL
-     SELECT t.thread_id, t.doc_id, NULL AS target, m.body FROM comment_messages m
+     SELECT t.thread_id, t.doc_id, NULL AS target, m.body, 1 AS kind, m.message_id AS item_id FROM comment_messages m
        JOIN comment_threads t ON t.thread_id = m.thread_id
        WHERE ${liveThreads} AND ${liveMessages} AND length(CAST(m.body AS BLOB)) > ?`,
+    ['kind', 'item_id'],
     [IMPORT_COMMENT_TARGET_MAX_BYTES, IMPORTED_BODY_MAX_LENGTH],
   );
   const refused = new Map<string, string>();
-  for (const { thread_id, doc_id, target, body } of rows) {
+  for await (const { thread_id, doc_id, target, body } of rows) {
     const fits =
       target !== null
         ? importedTarget.safeParse(target).success
@@ -353,7 +360,8 @@ export interface PageText {
   readonly source: string;
 }
 
-interface MeasuredDocument extends ImportedDocumentSize, PageText {
+interface MeasuredDocument extends ImportedDocumentSize {
+  readonly document: LiveDocument;
   readonly disposition: ImportedDocumentDisposition;
   readonly keepHistory: boolean;
 }
@@ -384,7 +392,7 @@ async function measureDocument(db: BrainDb, document: LiveDocument) {
     const size = { sourceBytes: documentSourceBytes(source), stateBytes: update.byteLength };
     const disposition = importedDocumentDisposition(size);
     const keepHistory = disposition === 'page' && !oversizedMetadata;
-    return { measured: { document, source, ...size, disposition, keepHistory }, update };
+    return { measured: { document, ...size, disposition, keepHistory }, source, update };
   } finally {
     ydoc.destroy();
   }
@@ -392,7 +400,7 @@ async function measureDocument(db: BrainDb, document: LiveDocument) {
 
 export interface DocumentPreflight {
   readonly stats: BrainDatabaseStats;
-  readonly pages: readonly PageText[];
+  readonly pages: readonly MeasuredDocument[];
   readonly readOnlyPages: readonly string[];
   readonly tooLargePages: readonly string[];
   readonly pagesWithOversizedHistory: readonly string[];
@@ -404,13 +412,15 @@ export async function preflightDocuments(
   documents: readonly LiveDocument[],
   ownerLocalIds: ReadonlySet<string>,
   maxFileBytes: number,
+  onPage?: (page: PageText) => Promise<void>,
 ): Promise<DocumentPreflight> {
   const measured: MeasuredDocument[] = [];
   const readOnlyPages: string[] = [];
   const tooLargePages: string[] = [];
   const pagesWithOversizedHistory: string[] = [];
   for (const document of documents) {
-    const { measured: page } = await measureDocument(db, document);
+    const { measured: page, source } = await measureDocument(db, document);
+    if (page.disposition !== 'attachment') await onPage?.({ document, source });
     measured.push(page);
     const { disposition, sourceBytes, keepHistory } = page;
     if (disposition === 'attachment')
@@ -501,12 +511,6 @@ export async function docMappings(
   );
 }
 
-interface LatestStateRows {
-  readonly docIds: ReadonlySet<string>;
-  readonly updates: BrainImportRow[];
-  readonly chunks: BrainImportRow[];
-}
-
 interface LastUpdate extends WriterAttributionRow {
   readonly session: string;
   readonly actor_timestamp: number;
@@ -515,125 +519,83 @@ interface LastUpdate extends WriterAttributionRow {
 const LAST_UPDATE_COLUMNS = `session, actor_timestamp, ${WRITER_ATTRIBUTION_SQL_COLUMNS}`;
 
 export interface ReplayedDocument extends MeasuredDocument {
+  readonly source: string;
   readonly update: Uint8Array;
 }
+
+const CLOUD_IMPORT_CLIENT_ID_BASE = 2 ** 32;
 
 function freshPageUpdate(doc: LiveDocument, source: string): Uint8Array {
   const fresh = new Y.Doc();
   try {
-    if (lexicalDocClass(doc.path) === 'markdown') {
-      seedEmptyFragment(fresh, { docId: doc.docId, epoch: doc.epoch });
-      stageFileContentInto(fresh, source);
-    } else stageTextOnlyContentInto(fresh, source);
+    const markdown = lexicalDocClass(doc.path) === 'markdown';
+    if (markdown) seedEmptyFragment(fresh, { docId: doc.docId, epoch: doc.epoch });
+    fresh.clientID =
+      CLOUD_IMPORT_CLIENT_ID_BASE +
+      createHash('sha256')
+        .update(JSON.stringify(['cloud-import', doc.docId, doc.epoch]))
+        .update(source)
+        .digest()
+        .readUInt32BE(0);
+    if (markdown) stageFileContentInto(fresh, source);
+    else stageTextOnlyContentInto(fresh, source);
     return Y.encodeStateAsUpdate(fresh);
   } finally {
     fresh.destroy();
   }
 }
 
-async function replayDocuments(
-  db: BrainDb,
-  documents: readonly LiveDocument[],
-): Promise<ReplayedDocument[]> {
-  const replayed: ReplayedDocument[] = [];
-  for (const doc of documents) {
-    const { measured, update } = await measureDocument(db, doc);
-    replayed.push({
-      ...measured,
-      update:
-        measured.disposition === 'fresh-page' ? freshPageUpdate(doc, measured.source) : update,
-    });
-  }
-  return replayed;
-}
-
-async function latestStateRows(
-  db: BrainDb,
-  replayed: readonly ReplayedDocument[],
-): Promise<LatestStateRows> {
-  const updates: BrainImportRow[] = [];
-  const chunks: BrainImportRow[] = [];
-  for (const { document: doc, update: bytes } of replayed) {
-    const last =
-      (
-        await db.query<LastUpdate>(
-          `SELECT ${LAST_UPDATE_COLUMNS} FROM doc_updates
+async function latestStateRows(db: BrainDb, { document: doc, update: bytes }: ReplayedDocument) {
+  const last =
+    (
+      await db.query<LastUpdate>(
+        `SELECT ${LAST_UPDATE_COLUMNS} FROM doc_updates
             WHERE doc_id = ? AND epoch = ? ORDER BY seq DESC LIMIT 1`,
-          [doc.docId, doc.epoch],
-        )
-      ).rows[0] ??
-      (
-        await db.query<LastUpdate>(
-          `SELECT ${LAST_UPDATE_COLUMNS} FROM doc_updates
+        [doc.docId, doc.epoch],
+      )
+    ).rows[0] ??
+    (
+      await db.query<LastUpdate>(
+        `SELECT ${LAST_UPDATE_COLUMNS} FROM doc_updates
             WHERE doc_id = ? ORDER BY actor_timestamp DESC, seq DESC LIMIT 1`,
-          [doc.docId],
-        )
-      ).rows[0];
-    const manifest = binaryManifest(bytes);
-    updates.push({
+        [doc.docId],
+      )
+    ).rows[0];
+  const manifest = binaryManifest(bytes);
+  const update: BrainImportRow = {
+    doc_id: doc.docId,
+    epoch: doc.epoch,
+    seq: 1,
+    bytes0: encodeImportValue(manifest.bytes0),
+    total_bytes: manifest.totalBytes,
+    chunk_count: manifest.chunkCount,
+    session:
+      last && documentSourceBytes(last.session) <= ARCHIVE_MAX_TEXT_BYTES
+        ? last.session
+        : 'local-import',
+    brain_id: doc.projectId,
+    actor_timestamp: last ? Number(last.actor_timestamp) : doc.updatedAt,
+    summary: null,
+    principal_id: last?.principal_id ?? null,
+    actor_client_id: last?.actor_client_id ?? null,
+    actor_connection_type: last?.actor_connection_type ?? null,
+    actor_session_id: last?.actor_session_id ?? null,
+    actor_session_name: last?.actor_session_name ?? null,
+  };
+  const chunks: BrainImportRow[] = [];
+  for (
+    let offset = PAYLOAD_CHUNK_BYTES, index = 1;
+    offset < bytes.byteLength;
+    offset += PAYLOAD_CHUNK_BYTES, index++
+  )
+    chunks.push({
       doc_id: doc.docId,
       epoch: doc.epoch,
       seq: 1,
-      bytes0: encodeImportValue(manifest.bytes0),
-      total_bytes: manifest.totalBytes,
-      chunk_count: manifest.chunkCount,
-      session:
-        last && documentSourceBytes(last.session) <= ARCHIVE_MAX_TEXT_BYTES
-          ? last.session
-          : 'local-import',
-      brain_id: doc.projectId,
-      actor_timestamp: last ? Number(last.actor_timestamp) : doc.updatedAt,
-      summary: null,
-      principal_id: last?.principal_id ?? null,
-      actor_client_id: last?.actor_client_id ?? null,
-      actor_connection_type: last?.actor_connection_type ?? null,
-      actor_session_id: last?.actor_session_id ?? null,
-      actor_session_name: last?.actor_session_name ?? null,
+      chunk_index: index,
+      bytes: encodeImportValue(bytes.subarray(offset, offset + PAYLOAD_CHUNK_BYTES)),
     });
-    for (
-      let offset = PAYLOAD_CHUNK_BYTES, index = 1;
-      offset < bytes.byteLength;
-      offset += PAYLOAD_CHUNK_BYTES, index++
-    )
-      chunks.push({
-        doc_id: doc.docId,
-        epoch: doc.epoch,
-        seq: 1,
-        chunk_index: index,
-        bytes: encodeImportValue(bytes.subarray(offset, offset + PAYLOAD_CHUNK_BYTES)),
-      });
-  }
-  return { docIds: new Set(replayed.map(({ document }) => document.docId)), updates, chunks };
-}
-
-const MAX_ROWS_PER_BATCH = 2000;
-
-function rowBytes(row: BrainImportRow): number {
-  let bytes = 0;
-  for (const value of Object.values(row)) bytes += importValueBytes(value);
-  return bytes;
-}
-
-function batchRows(table: BrainImportTable, rows: readonly BrainImportRow[]): BrainImportBatch[] {
-  const batches: BrainImportBatch[] = [];
-  let current: BrainImportRow[] = [];
-  let bytes = 0;
-  for (const row of rows) {
-    const size = rowBytes(row);
-    if (
-      current.length > 0 &&
-      (bytes + size > DEFAULT_IMPORT_BATCH_BYTES || current.length >= MAX_ROWS_PER_BATCH)
-    ) {
-      batches.push({ formatVersion: BRAIN_IMPORT_FORMAT_VERSION, table, rows: current });
-      current = [];
-      bytes = 0;
-    }
-    current.push(row);
-    bytes += size;
-  }
-  if (current.length > 0)
-    batches.push({ formatVersion: BRAIN_IMPORT_FORMAT_VERSION, table, rows: current });
-  return batches;
+  return { update, chunks };
 }
 
 const HISTORY_TABLES: ReadonlySet<BrainImportTable> = new Set(['doc_updates', 'doc_update_chunks']);
@@ -674,10 +636,7 @@ function eventSummaryWithinArchiveLimit(row: BrainImportRow): BrainImportRow {
     : row;
 }
 
-function excludeRows(
-  batches: readonly BrainImportBatch[],
-  exclusions: CloudExclusions,
-): BrainImportBatch[] {
+function rowFilter(exclusions: CloudExclusions) {
   const excludedThreads = new Set<string>();
   const excludedLinks = new Set<string>();
   const docExcluded = (row: BrainImportRow): boolean =>
@@ -724,110 +683,110 @@ function excludeRows(
         return row;
     }
   };
-  return batches.flatMap((batch) => {
-    const rows = batch.rows.flatMap((row) => {
-      const kept = keep(batch.table, row);
-      return kept ? [kept] : [];
-    });
-    return rows.length > 0 ? [{ ...batch, rows }] : [];
-  });
+  return keep;
 }
 
-function withoutRowsOf(
-  batches: readonly BrainImportBatch[],
-  docIds: ReadonlySet<string>,
-): BrainImportBatch[] {
-  return batches.flatMap((batch) => {
-    const rows = batch.rows.filter((row) => !docIds.has(text(row, 'doc_id') ?? ''));
-    return rows.length > 0 ? [{ ...batch, rows }] : [];
-  });
+export interface CloudImportPlan<Batch> {
+  readonly manifest: BrainImportManifest;
+  readonly batches: readonly Batch[];
+  readonly pages: readonly MeasuredDocument[];
+  readonly readOnlyPages: readonly MeasuredDocument[];
 }
 
-function withoutThreads(
-  batches: readonly BrainImportBatch[],
-  threadIds: ReadonlySet<string>,
-): BrainImportBatch[] {
-  if (threadIds.size === 0) return [...batches];
-  return batches.flatMap((batch) => {
-    const rows = batch.rows.filter((row) => !threadIds.has(text(row, 'thread_id') ?? ''));
-    return rows.length > 0 ? [{ ...batch, rows }] : [];
-  });
-}
-
-function shapeBrainImport(
-  original: BrainImportPayload,
-  options: {
-    readonly latestOnly: LatestStateRows;
-    readonly comments: boolean;
-    readonly exclusions: CloudExclusions;
-    readonly refusedThreads: ReadonlySet<string>;
-  },
-): BrainImportPayload {
-  const kept = excludeRows(original.batches, options.exclusions);
-  const { latestOnly } = options;
-  const head = kept.filter(
-    (batch) => !HISTORY_TABLES.has(batch.table) && !COMMENT_TABLES.has(batch.table),
-  );
-  const history = [
-    ...withoutRowsOf(
-      kept.filter((batch) => HISTORY_TABLES.has(batch.table)),
-      latestOnly.docIds,
-    ),
-    ...batchRows('doc_updates', latestOnly.updates),
-    ...batchRows('doc_update_chunks', latestOnly.chunks),
-  ];
-  const tail = options.comments
-    ? withoutThreads(
-        kept.filter((batch) => COMMENT_TABLES.has(batch.table)),
-        options.refusedThreads,
-      )
-    : [];
-  const batches: BrainImportBatch[] = [...head, ...history, ...tail].map((batch) => ({
-    formatVersion: BRAIN_IMPORT_FORMAT_VERSION,
-    table: batch.table,
-    rows: batch.rows,
-  }));
-  const counts: BrainImportCounts = {};
-  for (const batch of batches) counts[batch.table] = (counts[batch.table] ?? 0) + batch.rows.length;
-  return {
-    manifest: { ...original.manifest, counts, batches: batches.length },
-    batches,
-  };
-}
-
-export interface CloudImportPlan extends BrainImportPayload {
-  readonly pages: readonly ReplayedDocument[];
-  readonly readOnlyPages: readonly ReplayedDocument[];
-}
-
-export async function planCloudImport(
+export async function planCloudImport<Batch>(
   db: BrainDb,
   options: {
     readonly documents: readonly LiveDocument[];
     readonly exclusions: CloudExclusions;
     readonly ownerLocalIds: readonly string[];
     readonly include: Pick<CloudConvertInclude, 'history' | 'comments'>;
+    readonly writeBatch: (batch: BrainImportBatch) => Promise<Batch>;
+    readonly onDocument: (page: ReplayedDocument) => Promise<void>;
   },
-): Promise<CloudImportPlan> {
-  const replayed = await replayDocuments(db, options.documents);
-  const pages = replayed.filter(({ disposition }) => disposition !== 'attachment');
-  const readOnlyPages = replayed.filter(({ disposition }) => disposition === 'attachment');
-  const shaped = shapeBrainImport(
-    await buildBrainImportManifest(db, { ownerLocalIds: options.ownerLocalIds }),
-    {
-      comments: options.include.comments,
-      refusedThreads: new Set(
-        options.include.comments ? (await commentThreadsOverImportLimits(db)).keys() : [],
-      ),
-      exclusions: excludeDocuments(
-        options.exclusions,
-        readOnlyPages.map(({ document }) => document),
-      ),
-      latestOnly: await latestStateRows(
-        db,
-        options.include.history ? pages.filter(({ keepHistory }) => !keepHistory) : pages,
-      ),
-    },
+): Promise<CloudImportPlan<Batch>> {
+  const current = await importSourceVersion(db);
+  const pages: MeasuredDocument[] = [];
+  const readOnlyPages: MeasuredDocument[] = [];
+  const latestOnly = new Set<string>();
+  const updates = new ImportBatchWriter(DEFAULT_IMPORT_BATCH_BYTES);
+  const chunks = new ImportBatchWriter(DEFAULT_IMPORT_BATCH_BYTES);
+  type Part = { table: BrainImportTable; count: number; batch: Batch };
+  const head: Part[] = [];
+  const history: Part[] = [];
+  const latestUpdates: Part[] = [];
+  const latestChunks: Part[] = [];
+  const comments: Part[] = [];
+  const write = async (part: Part[], batches: Iterable<BrainImportBatch>) => {
+    for (const batch of batches)
+      part.push({
+        table: batch.table,
+        count: batch.rows.length,
+        batch: await options.writeBatch(batch),
+      });
+  };
+
+  for (const document of options.documents) {
+    const { measured, source, update } = await measureDocument(db, document);
+    const page = {
+      ...measured,
+      source,
+      update: measured.disposition === 'fresh-page' ? freshPageUpdate(document, source) : update,
+    };
+    await options.onDocument(page);
+    if (measured.disposition === 'attachment') {
+      readOnlyPages.push(measured);
+      continue;
+    }
+    pages.push(measured);
+    if (options.include.history && measured.keepHistory) continue;
+    latestOnly.add(document.docId);
+    const rows = await latestStateRows(db, page);
+    await write(latestUpdates, updates.push('doc_updates', rows.update));
+    for (const chunk of rows.chunks)
+      await write(latestChunks, chunks.push('doc_update_chunks', chunk));
+  }
+  await write(latestUpdates, updates.flush());
+  await write(latestChunks, chunks.flush());
+
+  const keep = rowFilter(
+    excludeDocuments(
+      options.exclusions,
+      readOnlyPages.map(({ document }) => document),
+    ),
   );
-  return { ...shaped, pages, readOnlyPages };
+  const refusedThreads = options.include.comments
+    ? await commentThreadsOverImportLimits(db)
+    : new Map<string, string>();
+  for await (const batch of exportBrainImportBatches(db, options)) {
+    const { table } = batch;
+    const isComment = COMMENT_TABLES.has(table);
+    if (isComment && !options.include.comments) continue;
+    const isHistory = HISTORY_TABLES.has(table);
+    const rows: BrainImportRow[] = [];
+    for (const row of batch.rows) {
+      if (isHistory && latestOnly.has(text(row, 'doc_id') ?? '')) continue;
+      if (isComment && refusedThreads.has(text(row, 'thread_id') ?? '')) continue;
+      const kept = keep(table, row);
+      if (kept) rows.push(kept);
+    }
+    if (rows.length)
+      await write(isComment ? comments : isHistory ? history : head, [{ ...batch, rows }]);
+  }
+
+  const ordered = [...head, ...history, ...latestUpdates, ...latestChunks, ...comments];
+  const counts: BrainImportCounts = {};
+  for (const { table, count } of ordered) counts[table] = (counts[table] ?? 0) + count;
+  return {
+    manifest: {
+      formatVersion: BRAIN_IMPORT_FORMAT_VERSION,
+      migrationTag: current.tag,
+      migrationCount: current.count,
+      ownerLocalIds: [...options.ownerLocalIds],
+      counts,
+      batches: ordered.length,
+    },
+    batches: ordered.map(({ batch }) => batch),
+    pages,
+    readOnlyPages,
+  };
 }

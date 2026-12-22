@@ -19,7 +19,11 @@ import { brainLockDir, brainStateRoot } from '@inkeep/openknowledge-core/brain-d
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { CustodyStore, seedImportedBinding } from '@inkeep/openknowledge-daemon';
 import { acquireServerLock, releaseServerLock } from '@inkeep/openknowledge-server';
-import { MAX_DOCUMENT_STATE_BYTES, parseDocId } from '@inkeep/openknowledge-server/storage-runtime';
+import {
+  encodeEpochCarrier,
+  MAX_DOCUMENT_STATE_BYTES,
+  parseDocId,
+} from '@inkeep/openknowledge-server/storage-runtime';
 import {
   applyBrainImportBatch,
   assertBrainImportManifest,
@@ -42,7 +46,7 @@ import { afterEach, beforeEach, expect, onTestFinished, test } from 'vitest';
 import * as Y from 'yjs';
 import { TEXT_BYTES_FIXTURES } from '../../core/src/text-bytes-oracle.test-helper.ts';
 import { insertUpdateFixture } from '../../sqlite-storage/src/doclog/append.test-helper.ts';
-import { exportLocalBrainForCloud } from './cloud-export.ts';
+import { collectCloudExport as exportLocalBrainForCloud } from './cloud-export.test-helper.ts';
 import { inventoryLocalBrainForCloud } from './cloud-inventory.ts';
 import { readOwnerLocalIdsForCloud } from './cloud-owner.ts';
 import { findCloudNameCollisions, scanFolderForCloud } from './cloud-scan.ts';
@@ -1126,15 +1130,20 @@ test('a page whose encoded history is over the state limit moves as its current 
     examples: ['note.md'],
     folders: [{ folder: '', count: 1 }],
   });
-  const exported = await exportLocalBrainForCloud({
-    maxFileBytes: MOVE_LIMIT_BYTES,
-    contentDir: folder,
-    projectDir: folder,
-    stateRoot,
-    ownerLocalIds: [OWNER],
-    include: { history: true, comments: true, attachments: true, settings: true },
-  });
+  const snapshot = () =>
+    exportLocalBrainForCloud({
+      maxFileBytes: MOVE_LIMIT_BYTES,
+      contentDir: folder,
+      projectDir: folder,
+      stateRoot,
+      ownerLocalIds: [OWNER],
+      include: { history: true, comments: true, attachments: true, settings: true },
+    });
 
+  const exported = await snapshot();
+  const resumed = await snapshot();
+  expect(resumed.batches).toEqual(exported.batches);
+  expect(resumed.seeds).toEqual(exported.seeds);
   const noteRows = (table: string) =>
     exported.batches.flatMap((batch) =>
       batch.table === table ? batch.rows.filter((row) => row.doc_id === noteId) : [],
@@ -1147,8 +1156,15 @@ test('a page whose encoded history is over the state limit moves as its current 
   if (typeof head !== 'object' || head === null) throw new Error('missing update bytes');
   expect(Buffer.from(head.b64, 'base64').equals(Buffer.from(seed.replicaUpdate))).toBe(true);
   const replica = new Y.Doc();
+  const epoch = updates[0]?.epoch;
+  if (typeof epoch !== 'string') throw new Error('missing update epoch');
+  Y.applyUpdate(replica, encodeEpochCarrier(noteId, epoch));
   Y.applyUpdate(replica, seed.replicaUpdate);
-  expect(replica.getText('source').toString()).toBe('# Note\n');
+  const source = replica.getText('source');
+  expect(source.toString()).toBe('# Note\n');
+  const author = Y.createRelativePositionFromTypeIndex(source, 0).item?.client;
+  expect(author).toBeGreaterThan(0xffff_ffff);
+  expect(author).toBeLessThan(2 ** 48);
   expect(replica.getMap('metadata').size).toBe(0);
   expect(seed.replicaUpdate.byteLength).toBeLessThan(64 * 1024);
   replica.destroy();

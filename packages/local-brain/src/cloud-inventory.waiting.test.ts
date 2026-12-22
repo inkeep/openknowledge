@@ -28,7 +28,8 @@ import {
   openBrainDatabaseForReading,
   preflightDocuments,
 } from './cloud-database.ts';
-import { type CloudConversionExport, exportLocalBrainForCloud } from './cloud-export.ts';
+import { collectCloudExport as exportLocalBrainForCloud } from './cloud-export.test-helper.ts';
+import type { CloudConversionExport } from './cloud-export.ts';
 import { inventoryLocalBrainForCloud } from './cloud-inventory.ts';
 import type { LocalFileSyncPass } from './file-sync.ts';
 import { type LocalBrainRuntime, openLocalBrainRuntime } from './runtime.ts';
@@ -289,20 +290,20 @@ async function move(): Promise<CloudConversionExport> {
 async function savedPages(): Promise<Record<string, { text: string; updates: number }>> {
   const db = await openBrainDatabaseForReading(brainDatabasePath(stateRoot, brainId), {});
   try {
-    const { pages } = await preflightDocuments(
+    const saved: Record<string, { text: string; updates: number }> = {};
+    await preflightDocuments(
       db,
       await liveDocuments(db),
       new Set(),
       CLOUD_UPLOAD_LIMITS.maxSize,
+      async ({ document, source }) => {
+        const { rows } = await db.query<{ n: number }>(
+          'SELECT count(*) AS n FROM doc_updates WHERE doc_id = ?',
+          [document.docId],
+        );
+        saved[document.path] = { text: source, updates: Number(rows[0]?.n ?? 0) };
+      },
     );
-    const saved: Record<string, { text: string; updates: number }> = {};
-    for (const { document, source } of pages) {
-      const { rows } = await db.query<{ n: number }>(
-        'SELECT count(*) AS n FROM doc_updates WHERE doc_id = ?',
-        [document.docId],
-      );
-      saved[document.path] = { text: source, updates: Number(rows[0]?.n ?? 0) };
-    }
     return saved;
   } finally {
     db.close();

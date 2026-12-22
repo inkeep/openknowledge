@@ -12,6 +12,7 @@ import { readBinaryPayload } from '../persistence/payloads.ts';
 import { replayDocStateInTransaction } from '../persistence/replay.ts';
 import { refuseImportedPageOverLimits } from './document-plan.ts';
 import { BRAIN_IMPORT_FORMAT_VERSION } from './format.ts';
+import { importPage } from './page.ts';
 
 export interface BrainImportReceipt {
   readonly formatVersion: typeof BRAIN_IMPORT_FORMAT_VERSION;
@@ -86,6 +87,22 @@ function folderPaths(tx: BrainTransaction) {
   return { folderRows, folderPath };
 }
 
+function* receiptRows<R extends object>(
+  tx: BrainTransaction,
+  sql: string,
+  keys: readonly (keyof R & string)[],
+  params: readonly unknown[] = [],
+) {
+  const pageSize = 128;
+  let after: R | undefined;
+  for (;;) {
+    const { rows } = tx.query<R>(...importPage(sql, keys, params, pageSize, after));
+    yield* rows;
+    if (rows.length < pageSize) return;
+    after = rows.at(-1);
+  }
+}
+
 function documentReceipt(
   tx: BrainTransaction,
   doc: ReceiptDocumentRow,
@@ -93,7 +110,7 @@ function documentReceipt(
 ): DocumentReceipt {
   const perDoc = createHash('sha256');
   perDoc.update(`${line('D', [doc.doc_id, doc.parent_folder_id, doc.name, doc.current_epoch])}\n`);
-  const updateRows = tx.query<
+  const updateRows = receiptRows<
     WriterAttributionRow & {
       epoch: string;
       seq: number;
@@ -102,11 +119,15 @@ function documentReceipt(
       summary: string | null;
     }
   >(
+    tx,
     `SELECT epoch, seq, session, actor_timestamp, summary, ${WRITER_ATTRIBUTION_SQL_COLUMNS}
-       FROM doc_updates WHERE doc_id = ? ORDER BY epoch, seq`,
+       FROM doc_updates WHERE doc_id = ?`,
+    ['epoch', 'seq'],
     [doc.doc_id],
-  ).rows;
+  );
+  let updates = 0;
   for (const update of updateRows) {
+    updates++;
     const bytes = readBinaryPayload(tx, 'update', {
       docId: doc.doc_id,
       epoch: update.epoch,
@@ -125,7 +146,7 @@ function documentReceipt(
     return {
       documentId: doc.doc_id,
       digest: perDoc.digest('hex'),
-      updates: updateRows.length,
+      updates,
       sourceBytes: documentSourceBytes(source),
     };
   } finally {
@@ -165,26 +186,35 @@ export function computeBrainImportReceipt(
       `${line('L', [link.symlink_id, link.parent_folder_id, link.name, link.target, link.target_kind])}\n`,
     );
 
-  const eventRows = tx.query<Record<string, unknown>>(
+  const eventRows = receiptRows<Record<string, unknown>>(
+    tx,
     `SELECT event_id, doc_id, folder_id, symlink_id, op, from_name, to_name, session, actor_timestamp, summary,
             ${WRITER_ATTRIBUTION_SQL_COLUMNS}
-       FROM catalog_events WHERE asset_id IS NULL ORDER BY event_id`,
-  ).rows;
-  for (const event of eventRows)
+       FROM catalog_events WHERE asset_id IS NULL`,
+    ['event_id'],
+  );
+  let events = 0;
+  for (const event of eventRows) {
+    events++;
     overall.update(
       `${line('E', [event.event_id, event.doc_id, event.folder_id, event.symlink_id, event.op, event.from_name, event.to_name, event.session, event.actor_timestamp, event.summary, ...attributionCells(event)])}\n`,
     );
-
-  const threadRows = tx.query<Record<string, unknown>>(
+  }
+  let threads = 0;
+  const threadRows = receiptRows<Record<string, unknown>>(
+    tx,
     `SELECT thread_id, doc_id, target, visibility, created_by, status, created_at, updated_at, ${WRITER_ATTRIBUTION_SQL_COLUMNS}
-       FROM comment_threads WHERE deleted_at IS NULL ORDER BY thread_id`,
-  ).rows;
-  for (const thread of threadRows)
+       FROM comment_threads WHERE deleted_at IS NULL`,
+    ['thread_id'],
+  );
+  for (const thread of threadRows) {
+    threads++;
     overall.update(
       `${line('T', [thread.thread_id, thread.doc_id, thread.target, thread.visibility, thread.created_by, thread.status, thread.created_at, thread.updated_at, ...attributionCells(thread)])}\n`,
     );
-
-  const messageRows = tx.query<
+  }
+  let messages = 0;
+  const messageRows = receiptRows<
     WriterAttributionRow & {
       message_id: string;
       thread_id: string;
@@ -194,15 +224,18 @@ export function computeBrainImportReceipt(
       updated_at: number | null;
     }
   >(
+    tx,
     `SELECT message_id, thread_id, created_by, body, created_at, updated_at, ${WRITER_ATTRIBUTION_SQL_COLUMNS}
        FROM comment_messages WHERE deleted_at IS NULL
-        AND thread_id IN (SELECT thread_id FROM comment_threads WHERE deleted_at IS NULL) ORDER BY message_id`,
-  ).rows;
-  for (const message of messageRows)
+        AND EXISTS (SELECT 1 FROM comment_threads t WHERE t.thread_id = comment_messages.thread_id AND t.deleted_at IS NULL)`,
+    ['message_id'],
+  );
+  for (const message of messageRows) {
+    messages++;
     overall.update(
       `${line('M', [message.message_id, message.thread_id, message.created_by, sha256(message.body), message.created_at, message.updated_at, ...attributionCells(message)])}\n`,
     );
-
+  }
   return {
     formatVersion: BRAIN_IMPORT_FORMAT_VERSION,
     digest: overall.digest('hex'),
@@ -211,9 +244,9 @@ export function computeBrainImportReceipt(
       docs: docRows.length,
       symlinks: symlinkRows.length,
       updates,
-      events: eventRows.length,
-      threads: threadRows.length,
-      messages: messageRows.length,
+      events,
+      threads,
+      messages,
     },
     documents,
   };

@@ -202,6 +202,53 @@ async function importInto(
   });
 }
 
+test('a single long document history keeps every revision in the export and receipt', async () => {
+  const path = storedDocumentPath('history.md');
+  const page = await sourceStorage.docRegistry.create(path);
+  const epoch = sourceStorage.docRegistry.currentEpochForPath(path);
+  if (!page.ok || !epoch) throw new Error('fixture create failed');
+  const doc = new Y.Doc();
+  const revisions = Array.from({ length: 140 }, (_, index) => index + 1);
+  for (const seq of revisions) {
+    const { bytes } = updateFor(`Line ${seq}\n`, doc);
+    await appendUpdate(page.id, epoch, seq, bytes, 'file-system');
+  }
+  doc.destroy();
+  const { batches } = await buildBrainImportManifest(source, { ownerLocalIds: [OWNER_LOCAL] });
+  const cloud = await freshDb();
+  await importInto(cloud, randomUUID(), batches);
+  const { rows } = await cloud.query<{ seq: number }>(
+    'SELECT seq FROM doc_updates WHERE doc_id = ? ORDER BY seq',
+    [page.id],
+  );
+  expect(rows.map((row) => row.seq)).toEqual(revisions);
+  const receipt = await cloud.transaction((tx) => computeBrainImportReceipt(tx));
+  expect(receipt.counts.updates).toBe(revisions.length);
+});
+
+test('messages written at the same time keep insertion order across export and receipt pages', async () => {
+  await seedSource();
+  const replies = Array.from({ length: 140 }, (_, index) => `reply-${140 - index}`);
+  for (const id of replies) {
+    await source.query(
+      "INSERT INTO comment_messages (message_id, thread_id, created_by, body, created_at) VALUES (?, 't-shared', ?, ?, 13)",
+      [id, OWNER_LOCAL, id],
+    );
+  }
+  const { batches } = await buildBrainImportManifest(source, { ownerLocalIds: [OWNER_LOCAL] });
+  const cloud = await freshDb();
+  await importInto(cloud, randomUUID(), batches);
+  const { rows } = await cloud.query<{ message_id: string }>(
+    "SELECT message_id FROM comment_messages WHERE thread_id = 't-shared' ORDER BY created_at, rowid",
+  );
+  expect(rows.map((row) => row.message_id)).toEqual(['m1', 'm2', 'm0', ...replies]);
+  const receipt = await cloud.transaction((tx) => computeBrainImportReceipt(tx));
+  expect(receipt.counts.messages).toBe(replies.length + 4);
+  await cloud.query("UPDATE comment_messages SET body = 'changed' WHERE message_id = 'reply-99'");
+  const changed = await cloud.transaction((tx) => computeBrainImportReceipt(tx));
+  expect(changed.digest).not.toBe(receipt.digest);
+});
+
 test('a local brain round-trips into an empty brain with matching receipts and mapped authors', async () => {
   const { notesId, nestedId, texts } = await seedSource();
 

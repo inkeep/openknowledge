@@ -22,9 +22,12 @@ async function namesIn(
 
 async function onDiskAt(
   path: string,
-  syncedBytes: Uint8Array | undefined,
+  source: string,
   listings: Map<string, Promise<ReadonlySet<string>>>,
-): Promise<PageFileOnDisk> {
+): Promise<
+  | Exclude<PageFileOnDisk, { kind: 'file' }>
+  | { kind: 'file'; content: 'same' | 'different' | 'not-utf8'; bytes: Uint8Array }
+> {
   let stat: Awaited<ReturnType<typeof lstat>>;
   try {
     stat = await lstat(path);
@@ -50,49 +53,49 @@ async function onDiskAt(
   }
   return {
     kind: 'file',
+    content: text === null ? 'not-utf8' : text === source ? 'same' : 'different',
     bytes,
-    text,
-    holdsSyncedBytes: syncedBytes !== undefined && Buffer.from(syncedBytes).equals(bytes),
   };
 }
 
-export async function observePageFiles(
-  db: BrainDb,
-  folder: string,
-  workspaceId: string | null,
-  mapped: ReadonlyMap<string, string>,
-  pages: readonly PageText[],
-): Promise<PageFileObservation[]> {
-  const synced = new Map(
-    workspaceId === null
-      ? []
-      : (
-          await db.query<{ doc_id: string; base_bytes: Uint8Array }>(
-            'SELECT doc_id, base_bytes FROM base_content WHERE workspace_id = ?',
-            [workspaceId],
-          )
-        ).rows.map((row) => [row.doc_id, row.base_bytes]),
-  );
+export function pageFileReader(folder: string, mapped: ReadonlyMap<string, string>) {
   const listings = new Map<string, Promise<ReadonlySet<string>>>();
-  const observed: PageFileObservation[] = [];
-  for (const { document: doc, source } of pages) {
+  return async ({ document: doc, source }: PageText) => {
     const mappedPath = mapped.get(doc.docId);
     const atMapping =
       mappedPath !== undefined && mappedPath.normalize('NFC') === doc.path.normalize('NFC');
     const path = atMapping ? mappedPath : doc.path;
-    observed.push({
+    const file = await onDiskAt(join(folder, path), source, listings);
+    const observation: PageFileObservation = {
       docId: doc.docId,
       path,
       mapped: atMapping,
-      brainText: source,
-      onDisk: await onDiskAt(
-        join(folder, path),
-        atMapping ? synced.get(doc.docId) : undefined,
-        listings,
-      ),
-    });
-  }
-  return observed;
+      onDisk: file.kind === 'file' ? { kind: 'file', content: file.content } : file,
+    };
+    return { observation, bytes: file.kind === 'file' ? file.bytes : undefined };
+  };
+}
+
+export async function syncedBase(
+  db: BrainDb,
+  workspaceId: string | null,
+  file: PageFileObservation,
+  bytes: Uint8Array | undefined,
+) {
+  if (
+    !file.mapped ||
+    workspaceId === null ||
+    file.onDisk.kind !== 'file' ||
+    file.onDisk.content === 'same' ||
+    !bytes
+  )
+    return;
+  const { rows } = await db.query<{ base_bytes: Uint8Array }>(
+    'SELECT base_bytes FROM base_content WHERE workspace_id = ? AND doc_id = ?',
+    [workspaceId, file.docId],
+  );
+  const base = rows[0]?.base_bytes;
+  return base !== undefined && Buffer.from(base).equals(bytes) ? bytes : undefined;
 }
 
 export async function fileMayBeAt(folder: string, relPath: string): Promise<boolean> {

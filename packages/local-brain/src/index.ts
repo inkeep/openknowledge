@@ -37,6 +37,7 @@ export {
 export {
   type CloudConversionExport,
   type CloudExportSeed,
+  type CloudExportWriter,
   type ExportLocalBrainOptions,
   exportLocalBrainForCloud,
 } from './cloud-export.ts';

@@ -22,10 +22,9 @@ import {
   type NativeBindingChoice,
   openBrainDatabaseForReading,
   planCloudImport,
-  type ReplayedDocument,
   unresolvedCustodyRows,
 } from './cloud-database.ts';
-import { fileMayBeAt, observePageFiles } from './cloud-page-files.ts';
+import { fileMayBeAt, pageFileReader, syncedBase } from './cloud-page-files.ts';
 import {
   type CloudConversionSettings,
   type CloudExportAttachment,
@@ -65,12 +64,12 @@ export interface ExportLocalBrainOptions extends NativeBindingChoice {
   readonly maxFileBytes: number;
 }
 
-export interface CloudExportSeed {
+export interface CloudExportSeed<Bytes = Uint8Array> {
   readonly relPath: string;
   readonly documentPath: string;
   readonly docId: string;
-  readonly replicaUpdate: Uint8Array;
-  readonly baseBytes: Uint8Array;
+  readonly replicaUpdate: Bytes;
+  readonly baseBytes: Bytes;
   readonly hold?: CloudConvertWaitingCause;
   readonly deletedOnDisk?: boolean;
 }
@@ -85,15 +84,20 @@ export interface CloudExportStranded {
   readonly hold: CloudConvertWaitingCause;
 }
 
-export interface CloudConversionExport {
+export interface CloudExportWriter<Batch, Bytes> {
+  readonly writeBatch: (batch: BrainImportBatch) => Promise<Batch>;
+  readonly writeBytes: (bytes: Uint8Array) => Promise<Bytes>;
+}
+
+export interface CloudConversionExport<Batch = BrainImportBatch, Bytes = Uint8Array> {
   readonly localProjectId: string;
   readonly manifest: BrainImportManifest;
-  readonly batches: readonly BrainImportBatch[];
+  readonly batches: readonly Batch[];
   readonly attachments: readonly CloudExportAttachment[];
   readonly folderSyncFiles: readonly CloudFolderSyncFile[];
   readonly localOnlyAttachments: readonly string[];
   readonly keptAttachments: readonly string[];
-  readonly seeds: readonly CloudExportSeed[];
+  readonly seeds: readonly CloudExportSeed<Bytes>[];
   readonly stranded: readonly CloudExportStranded[];
   readonly links: readonly CloudExportLink[];
   readonly settings: CloudConversionSettings;
@@ -119,35 +123,30 @@ function exportedLinks(
     .sort((a, b) => (a.relPath < b.relPath ? -1 : a.relPath > b.relPath ? 1 : 0));
 }
 
-function seedsFor(
-  pages: readonly ReplayedDocument[],
-  pageFiles: readonly PageFileObservation[],
+interface StagedPage<Bytes> {
+  readonly file: PageFileObservation;
+  readonly documentPath: string;
+  readonly replicaUpdate: Bytes;
+  readonly source: Bytes;
+  readonly synced: Bytes | undefined;
+}
+
+function seedsFor<Bytes>(
+  staged: readonly StagedPage<Bytes>[],
   holds: ReadonlyMap<string, CloudConvertWaitingCause>,
-): CloudExportSeed[] {
-  const encoder = new TextEncoder();
-  const files = new Map(pageFiles.map((file) => [file.docId, file]));
-  const seeds: CloudExportSeed[] = [];
-  for (const { document: doc, update, source } of pages) {
-    const file = files.get(doc.docId);
-    if (file === undefined) continue;
-    const seed = {
-      relPath: file.path,
-      documentPath: doc.path,
-      docId: doc.docId,
-      replicaUpdate: update,
-    };
-    const hold = holds.get(doc.docId);
+): CloudExportSeed<Bytes>[] {
+  const seeds: CloudExportSeed<Bytes>[] = [];
+  for (const { file, documentPath, replicaUpdate, source, synced } of staged) {
+    const seed = { relPath: file.path, documentPath, docId: file.docId, replicaUpdate };
+    const hold = holds.get(file.docId);
     if (hold !== undefined)
       seeds.push({
         ...seed,
-        baseBytes: encoder.encode(source),
+        baseBytes: source,
         hold,
         ...(file.onDisk.kind === 'missing' ? { deletedOnDisk: true } : {}),
       });
-    else if (file.onDisk.kind === 'file') {
-      const pageIsNewer = file.onDisk.text !== source && file.onDisk.holdsSyncedBytes;
-      seeds.push({ ...seed, baseBytes: pageIsNewer ? file.onDisk.bytes : encoder.encode(source) });
-    }
+    else if (file.onDisk.kind === 'file') seeds.push({ ...seed, baseBytes: synced ?? source });
   }
   return seeds.sort((a, b) => (a.relPath < b.relPath ? -1 : a.relPath > b.relPath ? 1 : 0));
 }
@@ -203,9 +202,10 @@ async function strandedFiles(
   return stranded.sort((a, b) => (a.relPath < b.relPath ? -1 : a.relPath > b.relPath ? 1 : 0));
 }
 
-export async function exportLocalBrainForCloud(
+export async function exportLocalBrainForCloud<Batch, Bytes>(
   options: ExportLocalBrainOptions,
-): Promise<CloudConversionExport> {
+  writer: CloudExportWriter<Batch, Bytes>,
+): Promise<CloudConversionExport<Batch, Bytes>> {
   const brainDir = resolve(options.projectDir);
   const failures: unknown[] = [];
   const held = await documentsHeldBeforeTheMove(options);
@@ -242,7 +242,7 @@ export async function exportLocalBrainForCloud(
       );
     };
     return await runtime.files.withSettlePass(
-      async (pass): Promise<CloudConversionExport> => {
+      async (pass): Promise<CloudConversionExport<Batch, Bytes>> => {
         if (failures.length > 0) throw failures[0];
         const db = runtime.project.db;
         const folder = runtime.project.folder;
@@ -284,7 +284,29 @@ export async function exportLocalBrainForCloud(
           },
           await liveAssetParents(db),
         );
+        const pageFiles: PageFileObservation[] = [];
+        const staged: StagedPage<Bytes>[] = [];
+        const readPage = pageFileReader(folder, mapped);
+        const links: BrainImportBatch[] = [];
         const plan = await planCloudImport(db, {
+          writeBatch: async (batch) => {
+            if (batch.table === 'symlinks') links.push(batch);
+            return writer.writeBatch(batch);
+          },
+          onDocument: async (page) => {
+            if (page.disposition === 'attachment') return;
+            const { observation: file, bytes } = await readPage(page);
+            pageFiles.push(file);
+            if (file.onDisk.kind === 'symlink' || file.onDisk.kind === 'other') return;
+            const synced = await syncedBase(db, workspaceId, file, bytes);
+            staged.push({
+              file,
+              documentPath: page.document.path,
+              replicaUpdate: await writer.writeBytes(page.update),
+              source: await writer.writeBytes(new TextEncoder().encode(page.source)),
+              synced: synced === undefined ? undefined : await writer.writeBytes(synced),
+            });
+          },
           documents: keptDocuments(allDocuments, exclusions),
           exclusions,
           ownerLocalIds: options.ownerLocalIds,
@@ -300,7 +322,6 @@ export async function exportLocalBrainForCloud(
           )
           .map(({ document }) => document.path);
         const pagePaths = new Map(allDocuments.map((doc) => [doc.docId, doc.path]));
-        const pageFiles = await observePageFiles(db, folder, workspaceId, mapped, plan.pages);
         const rows = await unresolvedCustodyRows(db, runtime.project.bindingId, allDocuments);
         const clashes = moveNameClashes(
           {
@@ -328,7 +349,7 @@ export async function exportLocalBrainForCloud(
           pageFiles,
         });
         const holds = pageHolds(waiting, pageFiles, rows);
-        const seeds = seedsFor(plan.pages, pageFiles, holds);
+        const seeds = seedsFor(staged, holds);
         const described = await describeAttachments(
           folder,
           [...movingFiles, ...sentReadOnlyPages.map((relPath) => ({ relPath }))].sort((a, b) =>
@@ -357,7 +378,7 @@ export async function exportLocalBrainForCloud(
             rows,
             pagePaths,
           ),
-          links: exportedLinks(plan.batches, folders),
+          links: exportedLinks(links, folders),
           settings,
           waiting: stillWaitingAfterMove(
             waiting,
