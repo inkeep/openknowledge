@@ -221,7 +221,7 @@ test.describe('Nested list-item boundary merges (Backspace/Delete)', () => {
 
     await page.keyboard.press('Backspace');
 
-    await expect.poll(() => getYText(page)).toContain('childnext');
+    await expect.poll(() => getYText(page)).toMatch(/^ {2}- \[ \] childnext$/m);
     const ytext = await getYText(page);
     expect(ytext).not.toMatch(/\n\nnext/);
     expect(ytext).toContain('- [ ] top');
