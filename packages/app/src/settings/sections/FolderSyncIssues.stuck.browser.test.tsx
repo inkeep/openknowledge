@@ -1878,11 +1878,12 @@ describe('Folder sync settings: held files', () => {
       }),
     );
     renderFolderSync();
-    expect((await screen.findByTestId('folder-sync-status')).textContent).toBe('In sync');
+    await screen.findByTestId('folder-sync-path');
+    expect(screen.queryByTestId('folder-sync-status')).toBeNull();
     await userEvent.click(await screen.findByTestId('cloud-folder-stuck-dismiss'));
 
     expect(screen.getByRole('button', { name: 'Dismissed 1 file' })).toBeVisible();
-    expect(screen.getByTestId('folder-sync-status').textContent).toBe('In sync');
+    expect(screen.queryByTestId('folder-sync-status')).toBeNull();
   });
 
   test('a new file the cloud rejected says retries stopped and the file is kept, and offers Report problem', async () => {

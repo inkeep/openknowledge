@@ -14,7 +14,7 @@ You need edit access and the desktop app. Before syncing, [exclude private files
 2. Go to **Brain settings > Folder sync** and click **Choose folder**.
 3. Check the path, then click **Use this folder** or **Choose another folder**.
 
-If the brain already has files, pick an empty folder or one it synced with before. The default path is `<home>/OpenKnowledge/<workspace>/<brain>`, and new terminal tabs open there. If you go offline or quit during the first sync, files already downloaded stay on disk and remaining downloads resume when you reconnect. To create a cloud brain from an existing folder, see [Move to cloud](../cloud/move-to-cloud.mdx#start-with-a-folder-on-your-computer).
+If the brain already has files, pick an empty folder or one it synced with before. The default path is `<home>/OpenKnowledge/<workspace>/<brain>`, and new terminal tabs open there. If you go offline or quit during the first sync, files already downloaded stay on disk and remaining downloads resume when you reconnect. During the first sync, click the folder icon in the top bar, or open **Brain settings > Folder sync**, to see how many documents and assets have uploaded or downloaded. After that, Folder sync settings show no status while files sync normally, only when something else is happening, such as a wait, a pause, a repair or a file that didn't sync. To create a cloud brain from an existing folder, see [Move to cloud](../cloud/move-to-cloud.mdx#start-with-a-folder-on-your-computer).
 
 - **Keep syncing with the window closed:** Under **Background sync**, click **Manage** and turn on the menu bar or system tray icon (or **Keep running in the background** on Linux without a tray).
 - **Supported folders:** Use a regular folder, such as inside Documents, on an APFS, ext4 or NTFS drive (avoid exFAT and FAT32 on macOS). Home directories, drive roots, system folders, app bundles, `AppData`, most of `~/Library` (except iCloud Drive and `~/Library/CloudStorage`) and credential folders are excluded.
@@ -62,7 +62,7 @@ OpenKnowledge merges compatible edits automatically. When manual resolution is n
 In **Brain settings > Folder sync**, click **Stop syncing** and confirm. Both copies stay in place, and you can reconnect the same folder later.
 
 - **Remove the local folder:** Use **Danger zone > Remove from this device** to move the folder (including unsynced edits) to the Trash or Recycle Bin while keeping the cloud brain.
-- **Delete the cloud brain:** Check that sync has finished, then under **Brain settings > General > Danger zone** leave **Keep a copy on this computer** checked to keep your files. If someone deletes the brain elsewhere, sync stops and your local files stay in place (if the folder stays linked, run `openknowledge folder-sync off` there).
+- **Delete the cloud brain:** Check that sync has finished: `openknowledge folder-sync status` should say `Sync: up-to-date` and list no files that aren't syncing. Then under **Brain settings > General > Danger zone** leave **Keep a copy on this computer** checked to keep your files. If someone deletes the brain elsewhere, sync stops and your local files stay in place (if the folder stays linked, run `openknowledge folder-sync off` there).
 - **Command line:** Run `openknowledge folder-sync status` to check sync from a terminal. See the [CLI reference](../reference/cli.mdx#folder-sync) for review, branch and `brains sync_folder --watch` commands.
 
 ## Troubleshooting

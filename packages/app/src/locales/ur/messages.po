@@ -728,11 +728,17 @@ msgstr "{domain} منظور ہو گیا"
 msgid "{domain} removed"
 msgstr "{domain} ہٹا دیا گیا"
 
-msgid "{done} of {total, plural, one {# file} other {# files}} available"
-msgstr "{total, plural, one {# فائل} other {# فائلوں}} میں سے {done} دستیاب"
-
 msgid "{done} of {total}"
 msgstr "{total} میں سے {done}"
+
+msgid "{done} of {total} downloaded"
+msgstr "{total} میں سے {done} ڈاؤن لوڈ ہو گئے"
+
+msgid "{done} of {total} synced"
+msgstr "{total} میں سے {done} مطابقت پذیر ہو گئے"
+
+msgid "{done} of {total} uploaded"
+msgstr "{total} میں سے {done} اپ لوڈ ہو گئے"
 
 msgid "{edits, plural, one {# edited} other {# edited}}"
 msgstr "{edits, plural, one {# ترمیم شدہ} other {# ترمیم شدہ}}"
@@ -1676,8 +1682,17 @@ msgstr "{tokens, plural, one {ٹوکن} other {ٹوکنز}}"
 msgid "{tooLargeTotalCount, plural, one {Skipped # file — attachments can't total more than {budgetKb} KB per message.} other {Skipped # files — attachments can't total more than {budgetKb} KB per message.}}"
 msgstr "{tooLargeTotalCount, plural, one {# فائل چھوڑی گئی — فی پیغام منسلکات کا مجموعہ {budgetKb} KB سے زیادہ نہیں ہو سکتا۔} other {# فائلیں چھوڑی گئیں — فی پیغام منسلکات کا مجموعہ {budgetKb} KB سے زیادہ نہیں ہو سکتا۔}}"
 
+msgid "{total, plural, one {# downloaded} other {All # downloaded}}"
+msgstr "{total, plural, one {# ڈاؤن لوڈ ہو گیا} other {تمام # ڈاؤن لوڈ ہو گئے}}"
+
 msgid "{total, plural, one {# setting found} other {# settings found}}"
 msgstr "{total, plural, one {# ترتیب ملی} other {# ترتیبات ملیں}}"
+
+msgid "{total, plural, one {# synced} other {All # synced}}"
+msgstr "{total, plural, one {# مطابقت پذیر ہو گیا} other {تمام # مطابقت پذیر ہو گئے}}"
+
+msgid "{total, plural, one {# uploaded} other {All # uploaded}}"
+msgstr "{total, plural, one {# اپ لوڈ ہو گیا} other {تمام # اپ لوڈ ہو گئے}}"
 
 msgid "{total, plural, one {Moved # item} other {Moved # items}}"
 msgstr "{total, plural, one {# آئٹم منتقل کیا گیا} other {# آئٹمز منتقل کیے گئے}}"
@@ -3760,6 +3775,9 @@ msgstr "{total} میں سے {done} کی جانچ ہو رہی ہے"
 msgid "Checking connection to {checkingLabel}…"
 msgstr "{checkingLabel} سے کنکشن جانچا جا رہا ہے…"
 
+msgid "Checking files"
+msgstr "فائلوں کی جانچ ہو رہی ہے"
+
 msgid "Checking for agents"
 msgstr "ایجنٹس تلاش کیے جا رہے ہیں"
 
@@ -5504,6 +5522,9 @@ msgstr "اس دماغ کے فولڈر کی تصدیق نہیں ہو سکی۔ ک�
 
 msgid "Couldn't write the OpenKnowledge extension. This thread has no OpenKnowledge tools."
 msgstr "OpenKnowledge ایکسٹینشن نہیں لکھی جا سکی۔ اس تھریڈ میں OpenKnowledge ٹولز نہیں ہیں۔"
+
+msgid "Counting what needs to sync"
+msgstr "گنتی ہو رہی ہے کہ کیا مطابقت پذیر کرنا ہے"
 
 msgid "Cover focal position"
 msgstr "سرورق کی فوکل پوزیشن"
@@ -8024,9 +8045,6 @@ msgstr "مطابقت پذیر ہے"
 msgid "In sync · {synced}"
 msgstr "مطابقت پذیر ہے · {synced}"
 
-msgid "In sync · All files synced"
-msgstr "مطابقت پذیر ہے · تمام فائلیں مطابقت پذیر ہو گئیں"
-
 msgid "In the cloud"
 msgstr "کلاؤڈ میں"
 
@@ -9123,6 +9141,9 @@ msgstr "مالک بنایا جا رہا ہے"
 
 msgid "Making Owners"
 msgstr "مالک بنایا جا رہا ہے"
+
+msgid "Making sure this folder and the cloud match"
+msgstr "جانچ ہو رہی ہے کہ یہ فولڈر اور کلاؤڈ ایک جیسے ہیں"
 
 msgid "Manage"
 msgstr "انتظام کریں"
@@ -10634,6 +10655,9 @@ msgstr "آف لائن"
 
 msgid "Offline. Changes sync when you're back online."
 msgstr "آف لائن۔ آن لائن واپس آنے پر تبدیلیاں مطابقت پذیر ہو جائیں گی۔"
+
+msgid "Offline. Resumes when you reconnect."
+msgstr "آف لائن۔ دوبارہ منسلک ہونے پر جاری رہے گا۔"
 
 msgid "Oh, {name}. I remember nothing."
 msgstr "اوہ، {name}۔ مجھے کچھ یاد نہیں۔"

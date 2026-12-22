@@ -728,11 +728,17 @@ msgstr "{domain} स्वीकृत किया गया"
 msgid "{domain} removed"
 msgstr "{domain} हटाया गया"
 
-msgid "{done} of {total, plural, one {# file} other {# files}} available"
-msgstr "{total, plural, one {# फ़ाइल} other {# फ़ाइलों}} में से {done} उपलब्ध"
-
 msgid "{done} of {total}"
 msgstr "{total} में से {done}"
+
+msgid "{done} of {total} downloaded"
+msgstr "{total} में से {done} डाउनलोड हुए"
+
+msgid "{done} of {total} synced"
+msgstr "{total} में से {done} सिंक हुए"
+
+msgid "{done} of {total} uploaded"
+msgstr "{total} में से {done} अपलोड हुए"
 
 msgid "{edits, plural, one {# edited} other {# edited}}"
 msgstr "{edits, plural, one {# संपादित} other {# संपादित}}"
@@ -1676,8 +1682,17 @@ msgstr "{tokens, plural, one {टोकन} other {टोकन}}"
 msgid "{tooLargeTotalCount, plural, one {Skipped # file — attachments can't total more than {budgetKb} KB per message.} other {Skipped # files — attachments can't total more than {budgetKb} KB per message.}}"
 msgstr "{tooLargeTotalCount, plural, one {# फ़ाइल छोड़ी गई — प्रति संदेश अनुलग्नक कुल {budgetKb} KB से अधिक नहीं हो सकते।} other {# फ़ाइलें छोड़ी गईं — प्रति संदेश अनुलग्नक कुल {budgetKb} KB से अधिक नहीं हो सकते।}}"
 
+msgid "{total, plural, one {# downloaded} other {All # downloaded}}"
+msgstr "{total, plural, one {# डाउनलोड हुआ} other {सभी # डाउनलोड हुए}}"
+
 msgid "{total, plural, one {# setting found} other {# settings found}}"
 msgstr "{total, plural, one {# सेटिंग मिली} other {# सेटिंग मिलीं}}"
+
+msgid "{total, plural, one {# synced} other {All # synced}}"
+msgstr "{total, plural, one {# सिंक हुआ} other {सभी # सिंक हुए}}"
+
+msgid "{total, plural, one {# uploaded} other {All # uploaded}}"
+msgstr "{total, plural, one {# अपलोड हुआ} other {सभी # अपलोड हुए}}"
 
 msgid "{total, plural, one {Moved # item} other {Moved # items}}"
 msgstr "{total, plural, one {# आइटम ले जाया गया} other {# आइटम ले जाए गए}}"
@@ -3760,6 +3775,9 @@ msgstr "{total} में से {done} की जाँच हो रही ह
 msgid "Checking connection to {checkingLabel}…"
 msgstr "{checkingLabel} से कनेक्शन जाँचा जा रहा है…"
 
+msgid "Checking files"
+msgstr "फ़ाइलों की जाँच हो रही है"
+
 msgid "Checking for agents"
 msgstr "एजेंट खोजे जा रहे हैं"
 
@@ -5504,6 +5522,9 @@ msgstr "इस ब्रेन के फ़ोल्डर की पुष्�
 
 msgid "Couldn't write the OpenKnowledge extension. This thread has no OpenKnowledge tools."
 msgstr "OpenKnowledge एक्सटेंशन नहीं लिखा जा सका। इस थ्रेड में OpenKnowledge टूल नहीं हैं।"
+
+msgid "Counting what needs to sync"
+msgstr "सिंक की जाने वाली चीज़ें गिनी जा रही हैं"
 
 msgid "Cover focal position"
 msgstr "कवर की फ़ोकल स्थिति"
@@ -8024,9 +8045,6 @@ msgstr "सिंक है"
 msgid "In sync · {synced}"
 msgstr "सिंक है · {synced}"
 
-msgid "In sync · All files synced"
-msgstr "सिंक है · सभी फ़ाइलें सिंक हो गईं"
-
 msgid "In the cloud"
 msgstr "क्लाउड में"
 
@@ -9123,6 +9141,9 @@ msgstr "स्वामी बनाया जा रहा है"
 
 msgid "Making Owners"
 msgstr "स्वामी बनाया जा रहा है"
+
+msgid "Making sure this folder and the cloud match"
+msgstr "जाँच हो रही है कि यह फ़ोल्डर और क्लाउड मेल खाते हैं"
 
 msgid "Manage"
 msgstr "प्रबंधित करें"
@@ -10634,6 +10655,9 @@ msgstr "ऑफ़लाइन"
 
 msgid "Offline. Changes sync when you're back online."
 msgstr "ऑफ़लाइन। ऑनलाइन वापस आने पर बदलाव सिंक हो जाएँगे।"
+
+msgid "Offline. Resumes when you reconnect."
+msgstr "ऑफ़लाइन। दोबारा कनेक्ट होने पर फिर शुरू होगा।"
 
 msgid "Oh, {name}. I remember nothing."
 msgstr "अरे, {name}। मुझे कुछ याद नहीं।"

@@ -728,11 +728,17 @@ msgstr "{domain} অনুমোদিত হয়েছে"
 msgid "{domain} removed"
 msgstr "{domain} সরানো হয়েছে"
 
-msgid "{done} of {total, plural, one {# file} other {# files}} available"
-msgstr "{total, plural, one {#টি ফাইলের} other {#টি ফাইলের}} মধ্যে {done}টি উপলভ্য"
-
 msgid "{done} of {total}"
 msgstr "{total}টির মধ্যে {done}টি"
+
+msgid "{done} of {total} downloaded"
+msgstr "{total}-এর মধ্যে {done}টি ডাউনলোড হয়েছে"
+
+msgid "{done} of {total} synced"
+msgstr "{total}-এর মধ্যে {done}টি সিঙ্ক হয়েছে"
+
+msgid "{done} of {total} uploaded"
+msgstr "{total}-এর মধ্যে {done}টি আপলোড হয়েছে"
 
 msgid "{edits, plural, one {# edited} other {# edited}}"
 msgstr "{edits, plural, one {#টি সম্পাদিত} other {#টি সম্পাদিত}}"
@@ -1676,8 +1682,17 @@ msgstr "{tokens, plural, one {টোকেন} other {টোকেন}}"
 msgid "{tooLargeTotalCount, plural, one {Skipped # file — attachments can't total more than {budgetKb} KB per message.} other {Skipped # files — attachments can't total more than {budgetKb} KB per message.}}"
 msgstr "{tooLargeTotalCount, plural, one {# ফাইল বাদ দেওয়া হয়েছে — প্রতি বার্তায় সংযুক্তির মোট আকার {budgetKb} KB-এর বেশি হতে পারে না।} other {# ফাইল বাদ দেওয়া হয়েছে — প্রতি বার্তায় সংযুক্তির মোট আকার {budgetKb} KB-এর বেশি হতে পারে না।}}"
 
+msgid "{total, plural, one {# downloaded} other {All # downloaded}}"
+msgstr "{total, plural, one {#টি ডাউনলোড হয়েছে} other {সব #টি ডাউনলোড হয়েছে}}"
+
 msgid "{total, plural, one {# setting found} other {# settings found}}"
 msgstr "{total, plural, one {# টি সেটিং পাওয়া গেছে} other {# টি সেটিং পাওয়া গেছে}}"
+
+msgid "{total, plural, one {# synced} other {All # synced}}"
+msgstr "{total, plural, one {#টি সিঙ্ক হয়েছে} other {সব #টি সিঙ্ক হয়েছে}}"
+
+msgid "{total, plural, one {# uploaded} other {All # uploaded}}"
+msgstr "{total, plural, one {#টি আপলোড হয়েছে} other {সব #টি আপলোড হয়েছে}}"
 
 msgid "{total, plural, one {Moved # item} other {Moved # items}}"
 msgstr "{total, plural, one {#টি আইটেম সরানো হয়েছে} other {#টি আইটেম সরানো হয়েছে}}"
@@ -3760,6 +3775,9 @@ msgstr "{total}-এর মধ্যে {done}টি যাচাই করা �
 msgid "Checking connection to {checkingLabel}…"
 msgstr "{checkingLabel}-এর সঙ্গে সংযোগ পরীক্ষা করা হচ্ছে…"
 
+msgid "Checking files"
+msgstr "ফাইল যাচাই করা হচ্ছে"
+
 msgid "Checking for agents"
 msgstr "এজেন্ট খোঁজা হচ্ছে"
 
@@ -5504,6 +5522,9 @@ msgstr "এই ব্রেইনের ফোল্ডারটি যাচা
 
 msgid "Couldn't write the OpenKnowledge extension. This thread has no OpenKnowledge tools."
 msgstr "OpenKnowledge এক্সটেনশন লেখা যায়নি। এই থ্রেডে OpenKnowledge টুল নেই।"
+
+msgid "Counting what needs to sync"
+msgstr "কী কী সিঙ্ক করতে হবে তা গোনা হচ্ছে"
 
 msgid "Cover focal position"
 msgstr "কভারের ফোকাল অবস্থান"
@@ -8024,9 +8045,6 @@ msgstr "সিঙ্ক করা আছে"
 msgid "In sync · {synced}"
 msgstr "সিঙ্ক করা আছে · {synced}"
 
-msgid "In sync · All files synced"
-msgstr "সিঙ্ক করা আছে · সব ফাইল সিঙ্ক হয়েছে"
-
 msgid "In the cloud"
 msgstr "ক্লাউডে"
 
@@ -9123,6 +9141,9 @@ msgstr "মালিক করা হচ্ছে"
 
 msgid "Making Owners"
 msgstr "মালিক করা হচ্ছে"
+
+msgid "Making sure this folder and the cloud match"
+msgstr "এই ফোল্ডার আর ক্লাউড মিলছে কি না যাচাই করা হচ্ছে"
 
 msgid "Manage"
 msgstr "পরিচালনা করুন"
@@ -10634,6 +10655,9 @@ msgstr "অফলাইন"
 
 msgid "Offline. Changes sync when you're back online."
 msgstr "অফলাইন। আবার অনলাইনে এলে পরিবর্তনগুলো সিঙ্ক হবে।"
+
+msgid "Offline. Resumes when you reconnect."
+msgstr "অফলাইন। আবার সংযুক্ত হলে চালু হবে।"
 
 msgid "Oh, {name}. I remember nothing."
 msgstr "ও, {name}। আমার কিছুই মনে নেই।"

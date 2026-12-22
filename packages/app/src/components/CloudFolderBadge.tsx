@@ -1,6 +1,7 @@
 import {
   type CloudFolderState,
   type CloudFolderStuckDoc,
+  type CloudFolderTransfer,
   cloudFolderStuckNeedsAttention,
   isCloudFolderSyncStateProblem,
 } from '@inkeep/openknowledge-core/desktop-bridge';
@@ -16,6 +17,7 @@ import { openBrainSettingsSection } from '@/cloud-web/brain-settings-navigation'
 import { SETTINGS_FOLDER_SYNC_SECTION } from '@/cloud-web/settings-sections';
 import { CloudFolderFilePath } from '@/components/CloudFolderFilePath';
 import { FolderLinkIndicator, useSettledFolderLink } from '@/components/FolderLinkIndicator';
+import { FolderSyncProgress, FolderTransferRows } from '@/components/FolderSyncProgress';
 import { Button } from '@/components/ui/base-button';
 import { buttonVariants } from '@/components/ui/button-variants';
 import { getCloudBrain } from '@/lib/brain-capabilities';
@@ -65,8 +67,8 @@ const LISTED_ATTENTION_FILES = 3;
 function workingLine(state: CloudFolderState, work: FolderLinkWork): string {
   switch (work) {
     case 'starting':
-    case 'downloading':
       return folderProgressLabel(state, work) ?? folderStatusLabel({ kind: 'working', work });
+    case 'downloading':
     case 'syncing': {
       const head = folderProgressLabel(state, work) ?? folderStatusLabel({ kind: 'working', work });
       const why = attentionSummary(state);
@@ -141,15 +143,23 @@ function statusLine(state: CloudFolderState, status: FolderLinkStatus, now: numb
 
 function statusLineCarriesSummary(status: FolderLinkStatus): boolean {
   return (
-    status.kind === 'needs-attention' || (status.kind === 'working' && status.work === 'syncing')
+    status.kind === 'needs-attention' ||
+    (status.kind === 'working' && (status.work === 'syncing' || status.work === 'downloading'))
   );
 }
 
-function needsYouLine(state: CloudFolderState, status: FolderLinkStatus): string | null {
-  const summary = statusLineCarriesSummary(status) ? null : attentionSummary(state);
-  if (summary !== null) return summary;
+function finishedCounts(state: CloudFolderState): CloudFolderTransfer | null {
+  const transfer = state.transfer ?? null;
+  return transfer === null || transfer.documents.total + transfer.assets.total === 0
+    ? null
+    : transfer;
+}
+
+function needsYouLine(state: CloudFolderState, summarized: boolean): string | null {
   const loss = lossNotices(state)[0];
   if (loss !== undefined) return infoRowCopy(loss);
+  const summary = summarized ? null : attentionSummary(state);
+  if (summary !== null) return summary;
   const notices = unseenNoticeCount(state);
   return notices === 0 ? null : newNoticesLine(notices);
 }
@@ -300,13 +310,11 @@ function CloudFolderIndicator({ projectUrl: brainUrl }: { readonly projectUrl: s
     state,
     link === undefined || link.folder === null ? null : link.status,
   );
-  const [lingeringFor, setLingeringFor] = useState<string | null>(null);
-  const binding = state == null ? null : (state.safety?.bindingId ?? state.folder);
-  const lingering = binding !== null && lingeringFor === binding;
+  const [watched, setWatched] = useState(false);
   const liveFace =
-    link === undefined ? undefined : liveFolderHeader(link, noticeWaiting, firstSync.shown);
+    link === undefined ? undefined : liveFolderHeader(link, noticeWaiting, firstSync);
   const live =
-    lingering && liveFace === null && link !== undefined && link.folder !== null
+    liveFace === null && link !== undefined && link.folder !== null && watched
       ? { link, face: { kind: 'first-sync-done' } as const }
       : liveFace;
   const shown = useSettledFolderLink(live);
@@ -325,6 +333,8 @@ function CloudFolderIndicator({ projectUrl: brainUrl }: { readonly projectUrl: s
     setOpen(false);
     opener.clear();
   }
+  if (open && firstSync !== null && !watched) setWatched(true);
+  if (watched && link !== undefined && link.folder === null) setWatched(false);
 
   useEffect(() => {
     if (!open) return;
@@ -359,25 +369,20 @@ function CloudFolderIndicator({ projectUrl: brainUrl }: { readonly projectUrl: s
   );
   const status = link.status;
   const notFound = status.kind === 'not-found' ? status.cause : null;
-  const needsYou = notFound === null ? needsYouLine(state, status) : null;
+  const needsYou =
+    notFound === null
+      ? needsYouLine(state, firstSync === null && statusLineCarriesSummary(status))
+      : null;
   const attentionFiles = state.stuck.filter(cloudFolderStuckNeedsAttention);
   const fix = attentionFiles.length > 0 || isCloudFolderSyncStateProblem(state.pauseReason);
   const folder = escapeNameForDisplay(state.folder);
+  const finishedTransfer = watched && status.kind === 'in-sync' ? finishedCounts(state) : null;
 
-  const acknowledgeDone = () => {
-    setLingeringFor(null);
-    firstSync.acknowledge();
-  };
   const onOpenChange = (next: boolean, focusReturnsToTrigger = false) => {
     setOpen(next);
     if (next) return;
     opener.clear();
-    if (shown?.face.kind !== 'first-sync-done') return;
-    if (focusReturnsToTrigger) {
-      setLingeringFor(binding);
-      return;
-    }
-    acknowledgeDone();
+    if (!focusReturnsToTrigger) setWatched(false);
   };
   const close = () => onOpenChange(false);
   const settingsLink = <FolderSettingsLink close={close} fix={fix} />;
@@ -393,7 +398,7 @@ function CloudFolderIndicator({ projectUrl: brainUrl }: { readonly projectUrl: s
           open={open}
           onOpenChange={onOpenChange}
           onTriggerBlur={() => {
-            if (lingering && !open) acknowledgeDone();
+            if (!open) setWatched(false);
           }}
           describedBy={
             losses.length > 0
@@ -420,9 +425,21 @@ function CloudFolderIndicator({ projectUrl: brainUrl }: { readonly projectUrl: s
           </div>
           {notFound === null ? (
             <div className="flex min-w-0 flex-col gap-1">
-              <p className="text-sm" data-testid="cloud-folder-phase">
-                {statusLine(state, status, now)}
-              </p>
+              {firstSync !== null ? (
+                <FolderSyncProgress
+                  sync={firstSync}
+                  status={status}
+                  statusText={statusLine(state, status, now)}
+                />
+              ) : finishedTransfer !== null ? (
+                <div className="flex flex-col gap-3" data-testid="folder-sync-finished">
+                  <FolderTransferRows transfer={finishedTransfer} />
+                </div>
+              ) : (
+                <p className="text-sm" data-testid="cloud-folder-phase">
+                  {statusLine(state, status, now)}
+                </p>
+              )}
               {needsYou === null ? null : (
                 <p className="text-muted-foreground text-sm" data-testid="cloud-folder-needs-you">
                   {needsYou}

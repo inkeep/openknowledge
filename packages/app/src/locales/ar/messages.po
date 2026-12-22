@@ -728,11 +728,17 @@ msgstr "تمت الموافقة على {domain}"
 msgid "{domain} removed"
 msgstr "تمت إزالة {domain}"
 
-msgid "{done} of {total, plural, one {# file} other {# files}} available"
-msgstr "يتوفر {done} من أصل {total, plural, zero {# ملف} one {ملف واحد} two {ملفين} few {# ملفات} many {# ملفًا} other {# ملف}}"
-
 msgid "{done} of {total}"
 msgstr "{done} من {total}"
+
+msgid "{done} of {total} downloaded"
+msgstr "تم تنزيل {done} من {total}"
+
+msgid "{done} of {total} synced"
+msgstr "تمت مزامنة {done} من {total}"
+
+msgid "{done} of {total} uploaded"
+msgstr "تم رفع {done} من {total}"
 
 msgid "{edits, plural, one {# edited} other {# edited}}"
 msgstr "{edits, plural, zero {المعدّلة: #} one {المعدّلة: #} two {المعدّلة: #} few {المعدّلة: #} many {المعدّلة: #} other {المعدّلة: #}}"
@@ -1676,8 +1682,17 @@ msgstr "{tokens, plural, zero {رموز} one {رمز} two {رمزان} few {رم
 msgid "{tooLargeTotalCount, plural, one {Skipped # file — attachments can't total more than {budgetKb} KB per message.} other {Skipped # files — attachments can't total more than {budgetKb} KB per message.}}"
 msgstr "{tooLargeTotalCount, plural, zero {تم تخطي # ملف — لا يمكن أن يتجاوز إجمالي المرفقات {budgetKb} KB لكل رسالة.} one {تم تخطي ملف — لا يمكن أن يتجاوز إجمالي المرفقات {budgetKb} KB لكل رسالة.} two {تم تخطي ملفين — لا يمكن أن يتجاوز إجمالي المرفقات {budgetKb} KB لكل رسالة.} few {تم تخطي # ملفات — لا يمكن أن يتجاوز إجمالي المرفقات {budgetKb} KB لكل رسالة.} many {تم تخطي # ملفًا — لا يمكن أن يتجاوز إجمالي المرفقات {budgetKb} KB لكل رسالة.} other {تم تخطي # ملف — لا يمكن أن يتجاوز إجمالي المرفقات {budgetKb} KB لكل رسالة.}}"
 
+msgid "{total, plural, one {# downloaded} other {All # downloaded}}"
+msgstr "{total, plural, zero {تم تنزيل الكل: #} one {تم تنزيل #} two {تم تنزيل الكل: #} few {تم تنزيل الكل: #} many {تم تنزيل الكل: #} other {تم تنزيل الكل: #}}"
+
 msgid "{total, plural, one {# setting found} other {# settings found}}"
 msgstr "{total, plural, zero {لم يُعثر على أي إعداد} one {تم العثور على إعداد واحد} two {تم العثور على إعدادين} few {تم العثور على # إعدادات} many {تم العثور على # إعدادًا} other {تم العثور على # إعداد}}"
+
+msgid "{total, plural, one {# synced} other {All # synced}}"
+msgstr "{total, plural, zero {تمت مزامنة الكل: #} one {تمت مزامنة #} two {تمت مزامنة الكل: #} few {تمت مزامنة الكل: #} many {تمت مزامنة الكل: #} other {تمت مزامنة الكل: #}}"
+
+msgid "{total, plural, one {# uploaded} other {All # uploaded}}"
+msgstr "{total, plural, zero {تم رفع الكل: #} one {تم رفع #} two {تم رفع الكل: #} few {تم رفع الكل: #} many {تم رفع الكل: #} other {تم رفع الكل: #}}"
 
 msgid "{total, plural, one {Moved # item} other {Moved # items}}"
 msgstr "{total, plural, zero {لم يُنقل أي عنصر} one {تم نقل عنصر واحد} two {تم نقل عنصرين} few {تم نقل # عناصر} many {تم نقل # عنصرًا} other {تم نقل # عنصر}}"
@@ -3760,6 +3775,9 @@ msgstr "جارٍ التحقق من {done} من {total}"
 msgid "Checking connection to {checkingLabel}…"
 msgstr "جارٍ التحقق من الاتصال بـ {checkingLabel}…"
 
+msgid "Checking files"
+msgstr "جارٍ التحقق من الملفات"
+
 msgid "Checking for agents"
 msgstr "يجري البحث عن الوكلاء"
 
@@ -5504,6 +5522,9 @@ msgstr "تعذّر التحقق من مجلد هذا الدماغ. لم يُنق
 
 msgid "Couldn't write the OpenKnowledge extension. This thread has no OpenKnowledge tools."
 msgstr "تعذّر كتابة إضافة OpenKnowledge. لا تتوفر أدوات OpenKnowledge في هذه السلسلة."
+
+msgid "Counting what needs to sync"
+msgstr "جارٍ حساب ما يحتاج إلى مزامنة"
 
 msgid "Cover focal position"
 msgstr "موضع تركيز الغلاف"
@@ -8024,9 +8045,6 @@ msgstr "متزامن"
 msgid "In sync · {synced}"
 msgstr "متزامن · {synced}"
 
-msgid "In sync · All files synced"
-msgstr "متزامن · تمت مزامنة جميع الملفات"
-
 msgid "In the cloud"
 msgstr "في السحابة"
 
@@ -9123,6 +9141,9 @@ msgstr "جارٍ جعله مالكًا"
 
 msgid "Making Owners"
 msgstr "جارٍ جعلهم مالكين"
+
+msgid "Making sure this folder and the cloud match"
+msgstr "جارٍ التأكد من تطابق هذا المجلد مع السحابة"
 
 msgid "Manage"
 msgstr "إدارة"
@@ -10634,6 +10655,9 @@ msgstr "غير متصل"
 
 msgid "Offline. Changes sync when you're back online."
 msgstr "غير متصل. تتم مزامنة التغييرات عند عودتك إلى الاتصال."
+
+msgid "Offline. Resumes when you reconnect."
+msgstr "غير متصل. تُستأنف المزامنة عند إعادة الاتصال."
 
 msgid "Oh, {name}. I remember nothing."
 msgstr "آه، {name}. لا أتذكر شيئًا."

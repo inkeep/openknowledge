@@ -75,7 +75,7 @@ describe('Folder sync settings notices', () => {
     uninstallDesktop();
     installDesktop(folderState({ unseen: 1, activity: [activityRow({ kind, unseen: true })] }));
     renderFolderSync();
-    await screen.findByTestId('folder-sync-status');
+    await screen.findByTestId('folder-sync-path');
     expect(screen.queryByRole('list', { name: 'Folder sync notices' })).toBeNull();
   });
 

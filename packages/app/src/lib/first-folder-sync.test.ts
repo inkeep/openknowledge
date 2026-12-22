@@ -1,10 +1,11 @@
-import type { CloudFolderState } from '@inkeep/openknowledge-core/desktop-bridge';
+import type {
+  CloudFolderState,
+  CloudFolderTransfer,
+} from '@inkeep/openknowledge-core/desktop-bridge';
 import { beforeAll, describe, expect, test } from 'vitest';
 import {
-  acknowledgedFirstFolderSync,
   FIRST_SYNC_SETTLE_MS,
   type FirstFolderSyncRecord,
-  firstFolderSyncDone,
   firstFolderSyncShown,
   nextFirstFolderSync,
   parseFirstFolderSyncRecord,
@@ -43,6 +44,10 @@ function firstSync(overrides: Partial<CloudFolderState>): CloudFolderState {
   return folder({ lastSyncedAt: null, ...overrides });
 }
 
+function transfer(direction: CloudFolderTransfer['direction'], done: number): CloudFolderTransfer {
+  return { direction, documents: { done, total: 10 }, assets: { done: 0, total: 0 } };
+}
+
 function boundAs(bindingId: string, overrides: Partial<CloudFolderState>): CloudFolderState {
   const base = folder(overrides);
   const safety = base.safety;
@@ -69,7 +74,7 @@ function faceOf(record: FirstFolderSyncRecord, state: CloudFolderState): string 
     case 'first-sync':
       return `progress: ${face.label}`;
     case 'first-sync-done':
-      return 'done';
+      return 'finished';
     case 'labelled':
       return face.tone;
   }
@@ -95,7 +100,7 @@ function finished(): FirstFolderSyncRecord {
     [100, folder()],
     [100 + FIRST_SYNC_SETTLE_MS, folder()],
   ]);
-  expect(record.stage).toBe('done');
+  expect(record.stage).toBe('settled');
   return record;
 }
 
@@ -107,34 +112,44 @@ describe('the first sync of a folder in the header', () => {
       'Checking 3 of 10',
     ],
     [
-      'downloading',
-      firstSync({ phase: 'downloading', progress: { done: 3, total: 10 } }),
-      '3 of 10 files available',
+      'uploading',
+      firstSync({ phase: 'downloading', transfer: transfer('upload', 3) }),
+      'Uploading',
     ],
-    ['uploading', firstSync({ phase: 'syncing', pending: 7 }), 'Syncing 7'],
+    [
+      'downloading',
+      firstSync({ phase: 'downloading', transfer: transfer('download', 3) }),
+      'Downloading',
+    ],
+    [
+      'syncing both ways',
+      firstSync({ phase: 'syncing', transfer: transfer('both', 3) }),
+      'Syncing',
+    ],
+    [
+      'checking what it transferred',
+      firstSync({ phase: 'downloading', transfer: transfer('upload', 10) }),
+      'Checking files',
+    ],
+    [
+      'offline partway',
+      firstSync({ phase: 'offline', reachable: false, transfer: transfer('upload', 3) }),
+      'Offline',
+    ],
     ['starting without counts', firstSync({ phase: 'starting' }), 'Finding files'],
   ])('shows its progress while %s', (_case, state, label) => {
     expect(play([[0, state]]).header).toEqual([`progress: ${label}`]);
   });
 
-  test('uploads show how many files are still waiting, never a total', () => {
-    const { header } = play([
-      [0, firstSync({ phase: 'syncing', pending: 10 })],
-      [1, firstSync({ phase: 'syncing', pending: 7 })],
-      [2, firstSync({ phase: 'syncing', pending: 12 })],
-    ]);
-    expect(header).toEqual(['progress: Syncing 10', 'progress: Syncing 7', 'progress: Syncing 12']);
-  });
-
-  test('shows done only once the folder has stayed in sync for the settle time', () => {
+  test('leaves the header as soon as the folder is in sync, and settles once it has stayed in sync', () => {
     const { record, header } = play([
       [0, firstSync({ phase: 'syncing', pending: 2 })],
       [1_000, folder()],
       [1_000 + FIRST_SYNC_SETTLE_MS - 1, folder()],
       [1_000 + FIRST_SYNC_SETTLE_MS, folder()],
     ]);
-    expect(header).toEqual(['progress: Syncing 2', 'nothing', 'nothing', 'done']);
-    expect(record.stage).toBe('done');
+    expect(header).toEqual(['progress: Syncing 2', 'nothing', 'nothing', 'nothing']);
+    expect(record.stage).toBe('settled');
   });
 
   test('a brief in-sync moment partway through restarts the settle time', () => {
@@ -153,10 +168,10 @@ describe('the first sync of a folder in the header', () => {
       'nothing',
     ]);
     expect(record.stage).toBe('running');
-    expect(play([[3_000 + FIRST_SYNC_SETTLE_MS, folder()]], record).record.stage).toBe('done');
+    expect(play([[3_000 + FIRST_SYNC_SETTLE_MS, folder()]], record).record.stage).toBe('settled');
   });
 
-  test('once done, a routine sync never shows first-sync progress, acknowledged or not', () => {
+  test('once settled, a routine sync never shows first-sync progress', () => {
     const { header } = play(
       [
         [10_000, folder({ phase: 'syncing', pending: 1 })],
@@ -164,11 +179,11 @@ describe('the first sync of a folder in the header', () => {
       ],
       finished(),
     );
-    expect(header).toEqual(['nothing', 'done']);
+    expect(header).toEqual(['nothing', 'nothing']);
   });
 
   test('once settled, a host restart that clears lastSyncedAt stays quiet', () => {
-    const settled = acknowledgedFirstFolderSync(finished());
+    const settled = finished();
     const { record, header } = play(
       [
         [20_000, firstSync({ phase: 'starting', progress: { done: 3, total: 10 } })],
@@ -189,7 +204,7 @@ describe('the first sync of a folder in the header', () => {
     expect(record.stage).toBe('settled');
   });
 
-  test('a folder seen in sync for the first time settles without a done badge', () => {
+  test('a folder seen in sync for the first time settles without showing anything', () => {
     const { record, header } = play([[0, firstSync({})]]);
     expect(header).toEqual(['nothing']);
     expect(record.stage).toBe('settled');
@@ -228,17 +243,11 @@ describe('what finishes a first sync', () => {
     expect(next.stage).toBe('running');
     expect(firstFolderSyncShown(next, state, link.status)).toBeNull();
   });
-
-  test('acknowledging settles a recorded done and nothing else', () => {
-    const running = play([[0, firstSync({ phase: 'syncing', pending: 2 })]]).record;
-    expect(acknowledgedFirstFolderSync(running)).toEqual(running);
-    expect(acknowledgedFirstFolderSync(finished()).stage).toBe('settled');
-  });
 });
 
 describe('which binding a first sync belongs to', () => {
   test('a binding re-enabled after Stop syncing keeps its id and stays quiet', () => {
-    const settled = acknowledgedFirstFolderSync(finished());
+    const settled = finished();
     const { record, header } = play(
       [
         [
@@ -253,7 +262,7 @@ describe('which binding a first sync belongs to', () => {
   });
 
   test('a new binding of the same folder starts its own first sync', () => {
-    const settled = acknowledgedFirstFolderSync(finished());
+    const settled = finished();
     const { header } = play(
       [[40_000, boundAs('binding-2', { lastSyncedAt: null, phase: 'starting' })]],
       settled,
@@ -262,7 +271,7 @@ describe('which binding a first sync belongs to', () => {
   });
 
   test('Locate on an established binding stays quiet while its id is unknown and after it arrives', () => {
-    const settled = acknowledgedFirstFolderSync(finished());
+    const settled = finished();
     const moved = '/Users/sam/Moved/Field notes';
     const { record, header } = play(
       [
@@ -276,7 +285,7 @@ describe('which binding a first sync belongs to', () => {
   });
 
   test('a new binding elsewhere is announced once its id arrives', () => {
-    const settled = acknowledgedFirstFolderSync(finished());
+    const settled = finished();
     const other = '/Users/sam/Other';
     const { header } = play(
       [
@@ -297,7 +306,6 @@ describe('which binding a first sync belongs to', () => {
     const { record, header } = play([[1, firstSync({ phase: 'syncing', pending: 3 })]], early);
     expect(header).toEqual(['nothing']);
     expect(record).toMatchObject({ binding: BINDING, stage: 'settled' });
-    expect(firstFolderSyncDone(record, folder())).toBe(false);
   });
 });
 
@@ -305,6 +313,14 @@ describe('a stored first sync record', () => {
   test('reads back what was stored', () => {
     const record = play([[0, firstSync({ phase: 'syncing', pending: 5 })]]).record;
     expect(parseFirstFolderSyncRecord(JSON.stringify(record))).toEqual(record);
+  });
+
+  test("reads the 'done' stage earlier versions stored as settled, so a restart stays quiet", () => {
+    const done = { binding: BINDING, folder: FOLDER, stage: 'done', caughtUpSince: null };
+    const stored = parseFirstFolderSyncRecord(JSON.stringify(done));
+    const { record, header } = play([[0, firstSync({ phase: 'starting' })]], stored);
+    expect(header).toEqual(['nothing']);
+    expect(record.stage).toBe('settled');
   });
 
   test.each([

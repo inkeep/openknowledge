@@ -40,6 +40,7 @@ import {
   cloudFolderRecoveryCause,
   cloudFolderStuckStanding,
   cloudFolderStuckStopped,
+  cloudFolderTransferred,
   isFolderSyncUnregisteredHold,
   REJECTED_ATTACHMENT_CHANGE_DETAIL,
   REJECTED_NEW_ATTACHMENT_DETAIL,
@@ -328,6 +329,7 @@ import {
 } from './failure-classes.ts';
 import { fenceUnackedReplicas } from './fence-unacked-replicas.ts';
 import { type FileId, fileIdOf, fileIdOfIdentity, parseFileId } from './file-id.ts';
+import { FirstTransfer, type TransferFiles } from './first-transfer.ts';
 import {
   createFolderFailureReporter,
   type FolderCleanupStep,
@@ -1821,6 +1823,8 @@ export class SyncCoordinator {
     total: number;
     assets: Map<AssetId, AssetRecord>;
   } | null = null;
+  #firstFolderFiles: TransferFiles | null = null;
+  #firstTransfer: FirstTransfer | null = null;
   #assetJobs: (() => Promise<void>)[] | null = null;
   #wakeAssetWait: (() => void) | null = null;
 
@@ -2181,8 +2185,10 @@ export class SyncCoordinator {
       },
       downloaded: (id) => {
         const asset = this.#delivery?.assets.get(id);
-        if (asset !== undefined && this.#assetCurrent(asset))
+        if (asset !== undefined && this.#assetCurrent(asset)) {
+          if (this.#firstTransfer?.arrived(asset.path)) this.#reportFirstTransfer();
           this.#finishDeliveryItem(asset.path, 'available');
+        }
       },
       emit: (event) => {
         if (event.kind === 'upload-status') {
@@ -2622,6 +2628,7 @@ export class SyncCoordinator {
       this.#assets.pageSettled(event.relPath);
     if (event.kind === 'doc-unstuck') this.#followStuckChange();
     this.#deliver(event);
+    if (this.#firstTransfer?.observe(event)) this.#reportFirstTransfer();
     if (event.kind === 'doc-stuck') {
       this.#followStuckChange();
       if (this.#delivery !== null && cloudFolderStuckStanding(event) !== 'retrying') {
@@ -6487,7 +6494,10 @@ export class SyncCoordinator {
 
   #publishSettled(observation: SettledObservation): Promise<boolean> {
     const rescan = observation.dirty.kind === 'rescan';
-    if (rescan) this.#rememberRescannedAssets(observation);
+    if (rescan) {
+      this.#rememberRescannedAssets(observation);
+      this.#rememberFirstFolderFiles(observation.local);
+    }
     this.#prepareReplacementRestore(observation);
     const gone: FeedEntry[] = [];
     const read: FeedEntry[] = [];
@@ -9136,6 +9146,7 @@ export class SyncCoordinator {
     }
     const { listing, documentRowsComplete } = parsed;
     this.#lastListing = listing;
+    this.#followFirstTransfer(listing, documentRowsComplete);
     this.#discoverDelivery(listing, documentRowsComplete);
     this.#assets.setListing(
       listing.assets,
@@ -9278,14 +9289,7 @@ export class SyncCoordinator {
     return true;
   }
 
-  #discoverDelivery(listing: ServerListing, completeListing: boolean): void {
-    if (
-      (!this.#initialMaterialization && this.#delivery === null) ||
-      this.#config.mode === 'upload-only'
-    )
-      return;
-    const pending = new Set<string>();
-    let total = 0;
+  #deliverable(listing: ServerListing): Pick<ServerListing, 'documents' | 'assets'> {
     const discovery = this.#scope.createDiscoverySnapshot();
     const names = new Set(listing.documents.map(({ relPath }) => relPath));
     const moving = new Set<string>();
@@ -9297,25 +9301,81 @@ export class SyncCoordinator {
       });
       if (identity !== null) moving.add(identity);
     }
-    for (const { relPath, docId } of listing.documents) {
-      if (docId !== null && moving.has(docId)) continue;
-      if (!this.#docFilter(relPath)) continue;
-      if (
-        discovery.refusal(relPath, 'page') !== undefined &&
-        !absenceConfirmed(() => lstatSync(join(this.#boundFolder, relPath)))
+    const refused = (relPath: string, kind: 'page' | 'file') =>
+      discovery.refusal(relPath, kind) !== undefined &&
+      !absenceConfirmed(() => lstatSync(join(this.#boundFolder, relPath)));
+    return {
+      documents: listing.documents.filter(
+        ({ relPath, docId }) =>
+          (docId === null || !moving.has(docId)) &&
+          this.#docFilter(relPath) &&
+          !refused(relPath, 'page'),
+      ),
+      assets: listing.assets.filter(
+        (asset) =>
+          !isOnInboundFloor(asset) &&
+          !refusesHostName(asset.path, this.#hostNames) &&
+          !refused(asset.path, 'file'),
+      ),
+    };
+  }
+
+  #rememberFirstFolderFiles(local: SettledObservation['local']): void {
+    if (this.#firstFolderFiles !== null || this.#config.mode === 'upload-only') return;
+    const present = (lane: 'document' | 'asset') =>
+      local.flatMap((entry) =>
+        entry.lane === lane && entry.kind === 'present' ? [entry.relPath] : [],
+      );
+    this.#firstFolderFiles = { documents: present('document'), assets: present('asset') };
+    if (this.#lastListing !== null) this.#followFirstTransfer(this.#lastListing, true);
+  }
+
+  #followFirstTransfer(listing: ServerListing, complete: boolean): void {
+    const folder = this.#firstFolderFiles;
+    if (folder === null) return;
+    const current = this.#firstTransfer;
+    if (current !== null && cloudFolderTransferred(current.counts)) return;
+    const { documents, assets } = this.#deliverable(listing);
+    const cloud: TransferFiles = {
+      documents: documents.map(({ relPath }) => relPath),
+      assets: assets.map(({ path }) => path),
+    };
+    if (current === null) {
+      this.#firstTransfer = new FirstTransfer(folder, cloud);
+      for (const issue of this.stuckDocs())
+        if (cloudFolderStuckStanding(issue) !== 'retrying')
+          this.#firstTransfer.heldBack(issue.relPath);
+    } else if (
+      !current.listed(
+        cloud,
+        complete,
+        (relPath) => !absenceConfirmed(() => lstatSync(join(this.#boundFolder, relPath))),
       )
-        continue;
+    )
+      return;
+    this.#reportFirstTransfer();
+  }
+
+  #reportFirstTransfer(): void {
+    if (this.#firstTransfer !== null)
+      this.#deliver({ kind: 'transfer', transfer: this.#firstTransfer.counts });
+  }
+
+  #discoverDelivery(listing: ServerListing, completeListing: boolean): void {
+    if (
+      (!this.#initialMaterialization && this.#delivery === null) ||
+      this.#config.mode === 'upload-only'
+    )
+      return;
+    const pending = new Set<string>();
+    let total = 0;
+    const deliverable = this.#deliverable(listing);
+    for (const { relPath } of deliverable.documents) {
       total++;
       if (!this.#documentCurrent(relPath, listing.revisions.get(relPath))) pending.add(relPath);
     }
     const assets = new Map<AssetId, AssetRecord>();
-    for (const asset of listing.assets) {
-      if (isOnInboundFloor(asset) || refusesHostName(asset.path, this.#hostNames)) continue;
-      if (
-        discovery.refusal(asset.path, 'file') !== undefined &&
-        !absenceConfirmed(() => lstatSync(join(this.#boundFolder, asset.path)))
-      )
-        continue;
+    for (const asset of deliverable.assets) {
       total++;
       if (this.#assetCurrent(asset)) continue;
       assets.set(asset.assetId, asset);

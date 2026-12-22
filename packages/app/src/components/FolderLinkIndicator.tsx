@@ -6,7 +6,6 @@ import {
   FolderDot,
   FolderPen,
   FolderSearch,
-  FolderSync,
   FolderX,
 } from 'lucide-react';
 import {
@@ -17,6 +16,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { FolderSyncIcon } from '@/components/icons/FolderSyncIcon';
 import { Button } from '@/components/ui/base-button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/base-popover';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/base-tooltip';
@@ -65,7 +65,7 @@ function FolderLinkIcon({ status }: { readonly status: FolderLinkStatus }) {
     case 'offline':
       return <Folder aria-hidden="true" />;
     case 'working':
-      return <FolderSync aria-hidden="true" />;
+      return <FolderSyncIcon aria-hidden="true" />;
     case 'paused':
       return status.cause === 'review' ? (
         <FolderPen aria-hidden="true" />
@@ -134,7 +134,7 @@ export function FolderLinkIndicator({
   const { t } = useLingui();
   const label = face.kind === 'first-sync' ? face.label : folderStatusLabel(link.status);
   const name = t`Folder sync: ${label}`;
-  const labelled = face.kind !== 'icon';
+  const labelled = face.kind === 'labelled';
   const popup = useRef<HTMLDivElement>(null);
   return (
     <Popover
@@ -151,11 +151,7 @@ export function FolderLinkIndicator({
                 <Button
                   variant={triggerVariant(face)}
                   size={labelled ? 'sm' : 'icon-sm'}
-                  className={cn(
-                    'relative shrink-0',
-                    labelled && 'font-sans normal-case',
-                    face.kind === 'first-sync' && 'tabular-nums',
-                  )}
+                  className={cn('relative shrink-0', labelled && 'font-sans normal-case')}
                   aria-label={name}
                   aria-describedby={describedBy}
                   onBlur={onTriggerBlur}

@@ -5,7 +5,6 @@ import {
   Building2Icon,
   CreditCardIcon,
   FileSymlinkIcon,
-  FolderSyncIcon,
   GlobeIcon,
   HardDriveIcon,
   InfoIcon,
@@ -20,6 +19,7 @@ import {
   UserRoundIcon,
   UsersIcon,
 } from 'lucide-react';
+import { FolderSyncIcon } from '@/components/icons/FolderSyncIcon';
 import { PANE_ICON } from '@/components/pane-icons';
 import { AGENT_CONNECTIONS_SECTION_LABEL } from '@/components/settings/settings-section-labels';
 import type { brainCapabilities } from '@/lib/brain-capabilities';

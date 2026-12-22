@@ -728,11 +728,17 @@ msgstr "已批准 {domain}"
 msgid "{domain} removed"
 msgstr "已移除 {domain}"
 
-msgid "{done} of {total, plural, one {# file} other {# files}} available"
-msgstr "共 {total, plural, other {# 个文件}}，{done} 个可用"
-
 msgid "{done} of {total}"
 msgstr "{done} / {total}"
+
+msgid "{done} of {total} downloaded"
+msgstr "已下载 {done}/{total}"
+
+msgid "{done} of {total} synced"
+msgstr "已同步 {done}/{total}"
+
+msgid "{done} of {total} uploaded"
+msgstr "已上传 {done}/{total}"
 
 msgid "{edits, plural, one {# edited} other {# edited}}"
 msgstr "{edits, plural, other {已编辑 # 个}}"
@@ -1676,8 +1682,17 @@ msgstr "{tokens, plural, other {token}}"
 msgid "{tooLargeTotalCount, plural, one {Skipped # file — attachments can't total more than {budgetKb} KB per message.} other {Skipped # files — attachments can't total more than {budgetKb} KB per message.}}"
 msgstr "{tooLargeTotalCount, plural, other {已跳过 # 个文件 — 每条消息的附件总计不能超过 {budgetKb} KB。}}"
 
+msgid "{total, plural, one {# downloaded} other {All # downloaded}}"
+msgstr "{total, plural, other {# 个已全部下载}}"
+
 msgid "{total, plural, one {# setting found} other {# settings found}}"
 msgstr "{total, plural, other {找到 # 项设置}}"
+
+msgid "{total, plural, one {# synced} other {All # synced}}"
+msgstr "{total, plural, other {# 个已全部同步}}"
+
+msgid "{total, plural, one {# uploaded} other {All # uploaded}}"
+msgstr "{total, plural, other {# 个已全部上传}}"
 
 msgid "{total, plural, one {Moved # item} other {Moved # items}}"
 msgstr "{total, plural, other {已移动 # 项}}"
@@ -3760,6 +3775,9 @@ msgstr "正在检查 {done}/{total}"
 msgid "Checking connection to {checkingLabel}…"
 msgstr "正在检查与 {checkingLabel} 的连接…"
 
+msgid "Checking files"
+msgstr "正在检查文件"
+
 msgid "Checking for agents"
 msgstr "正在查找智能体"
 
@@ -5504,6 +5522,9 @@ msgstr "无法验证此大脑的文件夹。未移动或删除任何内容。"
 
 msgid "Couldn't write the OpenKnowledge extension. This thread has no OpenKnowledge tools."
 msgstr "无法写入 OpenKnowledge 扩展。此线程没有 OpenKnowledge 工具。"
+
+msgid "Counting what needs to sync"
+msgstr "正在统计需要同步的内容"
 
 msgid "Cover focal position"
 msgstr "封面焦点位置"
@@ -8024,9 +8045,6 @@ msgstr "已同步"
 msgid "In sync · {synced}"
 msgstr "已同步 · {synced}"
 
-msgid "In sync · All files synced"
-msgstr "已同步 · 所有文件均已同步"
-
 msgid "In the cloud"
 msgstr "在云端"
 
@@ -9123,6 +9141,9 @@ msgstr "正在设为所有者"
 
 msgid "Making Owners"
 msgstr "正在设为所有者"
+
+msgid "Making sure this folder and the cloud match"
+msgstr "正在确认此文件夹与云端一致"
 
 msgid "Manage"
 msgstr "管理"
@@ -10634,6 +10655,9 @@ msgstr "离线"
 
 msgid "Offline. Changes sync when you're back online."
 msgstr "离线。恢复联网后，更改会同步。"
+
+msgid "Offline. Resumes when you reconnect."
+msgstr "离线。重新连接后将继续。"
 
 msgid "Oh, {name}. I remember nothing."
 msgstr "哦，{name}。我啥也不记得了。"

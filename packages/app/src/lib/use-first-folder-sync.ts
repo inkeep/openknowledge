@@ -2,8 +2,6 @@ import type { CloudFolderState } from '@inkeep/openknowledge-core/desktop-bridge
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { localItem, type StoredItem } from '@/lib/browser-storage/web-storage';
 import {
-  acknowledgedFirstFolderSync,
-  firstFolderSyncDone,
   firstFolderSyncSettlesAt,
   firstFolderSyncShown,
   nextFirstFolderSync,
@@ -69,24 +67,11 @@ export function useFirstFolderSyncRecorder(
   }, [raw, state, status, wokeAt]);
 }
 
-export interface FirstFolderSyncView {
-  readonly shown: FirstFolderSync | null;
-  readonly acknowledge: () => void;
-}
-
-const NOTHING_SHOWN: FirstFolderSyncView = { shown: null, acknowledge: () => {} };
-
 export function useFirstFolderSync(
   state: CloudFolderState | null | undefined,
   status: FolderLinkStatus | null,
-): FirstFolderSyncView {
+): FirstFolderSync | null {
   const raw = useSyncExternalStore(subscribe, storedRecord, () => null);
-  if (state == null || status === null) return NOTHING_SHOWN;
-  const record = parseFirstFolderSyncRecord(raw);
-  const shown = firstFolderSyncShown(record, state, status);
-  if (!firstFolderSyncDone(record, state)) return { shown, acknowledge: () => {} };
-  return {
-    shown,
-    acknowledge: () => store(JSON.stringify(acknowledgedFirstFolderSync(record))),
-  };
+  if (state == null || status === null) return null;
+  return firstFolderSyncShown(parseFirstFolderSyncRecord(raw), state, status);
 }

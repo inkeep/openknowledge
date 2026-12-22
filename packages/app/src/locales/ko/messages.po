@@ -728,11 +728,17 @@ msgstr "{domain} 승인됨"
 msgid "{domain} removed"
 msgstr "{domain} 제거됨"
 
-msgid "{done} of {total, plural, one {# file} other {# files}} available"
-msgstr "{total, plural, other {파일 #개}} 중 {done}개 사용 가능"
-
 msgid "{done} of {total}"
 msgstr "{total}개 중 {done}개"
+
+msgid "{done} of {total} downloaded"
+msgstr "{total}개 중 {done}개 다운로드됨"
+
+msgid "{done} of {total} synced"
+msgstr "{total}개 중 {done}개 동기화됨"
+
+msgid "{done} of {total} uploaded"
+msgstr "{total}개 중 {done}개 업로드됨"
 
 msgid "{edits, plural, one {# edited} other {# edited}}"
 msgstr "{edits, plural, other {편집 #개}}"
@@ -1676,8 +1682,17 @@ msgstr "{tokens, plural, other {토큰}}"
 msgid "{tooLargeTotalCount, plural, one {Skipped # file — attachments can't total more than {budgetKb} KB per message.} other {Skipped # files — attachments can't total more than {budgetKb} KB per message.}}"
 msgstr "{tooLargeTotalCount, plural, other {파일 #개를 건너뛰었습니다. 메시지당 첨부 총합은 {budgetKb} KB를 넘을 수 없습니다.}}"
 
+msgid "{total, plural, one {# downloaded} other {All # downloaded}}"
+msgstr "{total, plural, other {#개 모두 다운로드됨}}"
+
 msgid "{total, plural, one {# setting found} other {# settings found}}"
 msgstr "{total, plural, other {설정 #개 찾음}}"
+
+msgid "{total, plural, one {# synced} other {All # synced}}"
+msgstr "{total, plural, other {#개 모두 동기화됨}}"
+
+msgid "{total, plural, one {# uploaded} other {All # uploaded}}"
+msgstr "{total, plural, other {#개 모두 업로드됨}}"
 
 msgid "{total, plural, one {Moved # item} other {Moved # items}}"
 msgstr "{total, plural, other {#개 항목을 이동함}}"
@@ -3760,6 +3775,9 @@ msgstr "{total}개 중 {done}개 확인 중"
 msgid "Checking connection to {checkingLabel}…"
 msgstr "{checkingLabel} 연결 확인 중…"
 
+msgid "Checking files"
+msgstr "파일 확인 중"
+
 msgid "Checking for agents"
 msgstr "에이전트 확인 중"
 
@@ -5504,6 +5522,9 @@ msgstr "이 브레인의 폴더를 확인할 수 없습니다. 이동하거나 �
 
 msgid "Couldn't write the OpenKnowledge extension. This thread has no OpenKnowledge tools."
 msgstr "OpenKnowledge 확장을 기록하지 못했습니다. 이 스레드에는 OpenKnowledge 도구가 없습니다."
+
+msgid "Counting what needs to sync"
+msgstr "동기화할 항목을 세는 중"
 
 msgid "Cover focal position"
 msgstr "표지 초점 위치"
@@ -8024,9 +8045,6 @@ msgstr "동기화됨"
 msgid "In sync · {synced}"
 msgstr "동기화됨 · {synced}"
 
-msgid "In sync · All files synced"
-msgstr "동기화됨 · 모든 파일 동기화됨"
-
 msgid "In the cloud"
 msgstr "클라우드에 있음"
 
@@ -9123,6 +9141,9 @@ msgstr "소유자로 지정하는 중"
 
 msgid "Making Owners"
 msgstr "소유자로 지정하는 중"
+
+msgid "Making sure this folder and the cloud match"
+msgstr "이 폴더와 클라우드가 일치하는지 확인하는 중"
 
 msgid "Manage"
 msgstr "관리"
@@ -10634,6 +10655,9 @@ msgstr "오프라인"
 
 msgid "Offline. Changes sync when you're back online."
 msgstr "오프라인입니다. 다시 온라인 상태가 되면 변경 사항이 동기화됩니다."
+
+msgid "Offline. Resumes when you reconnect."
+msgstr "오프라인입니다. 다시 연결되면 계속됩니다."
 
 msgid "Oh, {name}. I remember nothing."
 msgstr "아, {name}. 기억나는 게 없어."

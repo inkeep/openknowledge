@@ -728,11 +728,17 @@ msgstr "{domain} approved"
 msgid "{domain} removed"
 msgstr "{domain} removed"
 
-msgid "{done} of {total, plural, one {# file} other {# files}} available"
-msgstr "{done} of {total, plural, one {# file} other {# files}} available"
-
 msgid "{done} of {total}"
 msgstr "{done} of {total}"
+
+msgid "{done} of {total} downloaded"
+msgstr "{done} of {total} downloaded"
+
+msgid "{done} of {total} synced"
+msgstr "{done} of {total} synced"
+
+msgid "{done} of {total} uploaded"
+msgstr "{done} of {total} uploaded"
 
 msgid "{edits, plural, one {# edited} other {# edited}}"
 msgstr "{edits, plural, one {# edited} other {# edited}}"
@@ -1676,8 +1682,17 @@ msgstr "{tokens, plural, one {token} other {tokens}}"
 msgid "{tooLargeTotalCount, plural, one {Skipped # file — attachments can't total more than {budgetKb} KB per message.} other {Skipped # files — attachments can't total more than {budgetKb} KB per message.}}"
 msgstr "{tooLargeTotalCount, plural, one {Skipped # file — attachments can't total more than {budgetKb} KB per message.} other {Skipped # files — attachments can't total more than {budgetKb} KB per message.}}"
 
+msgid "{total, plural, one {# downloaded} other {All # downloaded}}"
+msgstr "{total, plural, one {# downloaded} other {All # downloaded}}"
+
 msgid "{total, plural, one {# setting found} other {# settings found}}"
 msgstr "{total, plural, one {# setting found} other {# settings found}}"
+
+msgid "{total, plural, one {# synced} other {All # synced}}"
+msgstr "{total, plural, one {# synced} other {All # synced}}"
+
+msgid "{total, plural, one {# uploaded} other {All # uploaded}}"
+msgstr "{total, plural, one {# uploaded} other {All # uploaded}}"
 
 msgid "{total, plural, one {Moved # item} other {Moved # items}}"
 msgstr "{total, plural, one {Moved # item} other {Moved # items}}"
@@ -3760,6 +3775,9 @@ msgstr "Checking {done} of {total}"
 msgid "Checking connection to {checkingLabel}…"
 msgstr "Checking connection to {checkingLabel}…"
 
+msgid "Checking files"
+msgstr "Checking files"
+
 msgid "Checking for agents"
 msgstr "Checking for agents"
 
@@ -5504,6 +5522,9 @@ msgstr "Couldn't verify this brain's folder. Nothing was moved or deleted."
 
 msgid "Couldn't write the OpenKnowledge extension. This thread has no OpenKnowledge tools."
 msgstr "Couldn't write the OpenKnowledge extension. This thread has no OpenKnowledge tools."
+
+msgid "Counting what needs to sync"
+msgstr "Counting what needs to sync"
 
 msgid "Cover focal position"
 msgstr "Cover focal position"
@@ -8024,9 +8045,6 @@ msgstr "In sync"
 msgid "In sync · {synced}"
 msgstr "In sync · {synced}"
 
-msgid "In sync · All files synced"
-msgstr "In sync · All files synced"
-
 msgid "In the cloud"
 msgstr "In the cloud"
 
@@ -9123,6 +9141,9 @@ msgstr "Making Owner"
 
 msgid "Making Owners"
 msgstr "Making Owners"
+
+msgid "Making sure this folder and the cloud match"
+msgstr "Making sure this folder and the cloud match"
 
 msgid "Manage"
 msgstr "Manage"
@@ -10634,6 +10655,9 @@ msgstr "Offline"
 
 msgid "Offline. Changes sync when you're back online."
 msgstr "Offline. Changes sync when you're back online."
+
+msgid "Offline. Resumes when you reconnect."
+msgstr "Offline. Resumes when you reconnect."
 
 msgid "Oh, {name}. I remember nothing."
 msgstr "Oh, {name}. I remember nothing."

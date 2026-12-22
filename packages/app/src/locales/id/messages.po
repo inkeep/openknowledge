@@ -728,11 +728,17 @@ msgstr "{domain} disetujui"
 msgid "{domain} removed"
 msgstr "{domain} dihapus"
 
-msgid "{done} of {total, plural, one {# file} other {# files}} available"
-msgstr "{done} dari {total, plural, other {# file}} tersedia"
-
 msgid "{done} of {total}"
 msgstr "{done} dari {total}"
+
+msgid "{done} of {total} downloaded"
+msgstr "{done} dari {total} diunduh"
+
+msgid "{done} of {total} synced"
+msgstr "{done} dari {total} disinkronkan"
+
+msgid "{done} of {total} uploaded"
+msgstr "{done} dari {total} diunggah"
 
 msgid "{edits, plural, one {# edited} other {# edited}}"
 msgstr "{edits, plural, other {# disunting}}"
@@ -1676,8 +1682,17 @@ msgstr "{tokens, plural, other {token}}"
 msgid "{tooLargeTotalCount, plural, one {Skipped # file — attachments can't total more than {budgetKb} KB per message.} other {Skipped # files — attachments can't total more than {budgetKb} KB per message.}}"
 msgstr "{tooLargeTotalCount, plural, other {# berkas dilewati — total lampiran tidak boleh lebih dari {budgetKb} KB per pesan.}}"
 
+msgid "{total, plural, one {# downloaded} other {All # downloaded}}"
+msgstr "{total, plural, other {Semua # diunduh}}"
+
 msgid "{total, plural, one {# setting found} other {# settings found}}"
 msgstr "{total, plural, other {# pengaturan ditemukan}}"
+
+msgid "{total, plural, one {# synced} other {All # synced}}"
+msgstr "{total, plural, other {Semua # disinkronkan}}"
+
+msgid "{total, plural, one {# uploaded} other {All # uploaded}}"
+msgstr "{total, plural, other {Semua # diunggah}}"
 
 msgid "{total, plural, one {Moved # item} other {Moved # items}}"
 msgstr "{total, plural, other {# item dipindahkan}}"
@@ -3760,6 +3775,9 @@ msgstr "Memeriksa {done} dari {total}"
 msgid "Checking connection to {checkingLabel}…"
 msgstr "Memeriksa koneksi ke {checkingLabel}…"
 
+msgid "Checking files"
+msgstr "Memeriksa file"
+
 msgid "Checking for agents"
 msgstr "Mencari agen"
 
@@ -5504,6 +5522,9 @@ msgstr "Folder otak ini tidak dapat diverifikasi. Tidak ada yang dipindahkan ata
 
 msgid "Couldn't write the OpenKnowledge extension. This thread has no OpenKnowledge tools."
 msgstr "Ekstensi OpenKnowledge tidak bisa ditulis. Utas ini tidak memiliki alat OpenKnowledge."
+
+msgid "Counting what needs to sync"
+msgstr "Menghitung yang perlu disinkronkan"
 
 msgid "Cover focal position"
 msgstr "Posisi fokus sampul"
@@ -8024,9 +8045,6 @@ msgstr "Tersinkron"
 msgid "In sync · {synced}"
 msgstr "Tersinkron · {synced}"
 
-msgid "In sync · All files synced"
-msgstr "Tersinkron · Semua file tersinkron"
-
 msgid "In the cloud"
 msgstr "Di cloud"
 
@@ -9123,6 +9141,9 @@ msgstr "Menjadikan Pemilik"
 
 msgid "Making Owners"
 msgstr "Menjadikan Pemilik"
+
+msgid "Making sure this folder and the cloud match"
+msgstr "Memastikan folder ini dan cloud cocok"
 
 msgid "Manage"
 msgstr "Kelola"
@@ -10634,6 +10655,9 @@ msgstr "Luring"
 
 msgid "Offline. Changes sync when you're back online."
 msgstr "Offline. Perubahan disinkronkan saat Anda kembali online."
+
+msgid "Offline. Resumes when you reconnect."
+msgstr "Luring. Dilanjutkan saat Anda terhubung kembali."
 
 msgid "Oh, {name}. I remember nothing."
 msgstr "Oh, {name}. Aku tidak ingat apa-apa."

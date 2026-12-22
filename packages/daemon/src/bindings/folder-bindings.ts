@@ -43,6 +43,7 @@ import type {
   CloudFolderStateEvent,
   CloudFolderStuckDoc,
   CloudFolderSuggestion,
+  CloudFolderTransfer,
   CloudFolderUnbindResult,
   CloudFolderUnsafeLocation,
   CloudFolderUnstageChoiceRequest,
@@ -1140,6 +1141,7 @@ interface BindingRuntime {
   lastError: string | null;
   progress: CloudFolderProgress | null;
   checking: CloudFolderProgress | null;
+  transfer: CloudFolderTransfer | null;
   pending: Set<string>;
   uploads: Set<string>;
   incoming: number;
@@ -1652,6 +1654,7 @@ export function createFolderBindingManager(
       lastError: null,
       progress: null,
       checking: null,
+      transfer: null,
       pending: new Set<string>(),
       uploads: new Set<string>(),
       incoming: 0,
@@ -1795,6 +1798,7 @@ export function createFolderBindingManager(
       pauseReason,
       safety,
       progress: phase === 'starting' ? runtime.checking : runtime.progress,
+      transfer: runtime.transfer,
       pending,
       stuck,
       reachable: runtime.reachable,
@@ -2050,6 +2054,9 @@ export function createFolderBindingManager(
       case 'recovering':
         runtime.checking =
           event.done < event.total ? { done: event.done, total: event.total } : null;
+        break;
+      case 'transfer':
+        runtime.transfer = event.transfer;
         break;
       case 'server-index':
         runtime.scanSettled = true;
@@ -2566,6 +2573,7 @@ export function createFolderBindingManager(
     runtime.scanSettled = false;
     runtime.progress = null;
     runtime.checking = null;
+    runtime.transfer = null;
     failPendingCommands(
       runtime,
       'not-bound',
@@ -2902,6 +2910,7 @@ export function createFolderBindingManager(
     runtime.scanSettled = false;
     runtime.progress = null;
     runtime.checking = null;
+    runtime.transfer = null;
     if (!retrying) {
       runtime.pauseReason = null;
       runtime.lastError = null;
@@ -3072,6 +3081,7 @@ export function createFolderBindingManager(
     runtime.scanSettled = false;
     runtime.progress = null;
     runtime.checking = null;
+    runtime.transfer = null;
     failPendingCommands(
       runtime,
       'not-bound',

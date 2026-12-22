@@ -309,7 +309,7 @@ describe('Folder sync settings: repairing and restarting folder sync', () => {
   test('a folder whose recovery is automatic offers no Repair folder sync', async () => {
     installDesktop(folderState());
     renderFolderSync({ badge: false });
-    await screen.findByTestId('folder-sync-status');
+    await screen.findByTestId('folder-sync-path');
     expect(screen.queryByTestId('cloud-folder-repair')).toBeNull();
   });
 

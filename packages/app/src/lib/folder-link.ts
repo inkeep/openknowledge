@@ -2,6 +2,7 @@ import {
   type CloudFolderSafetyHold,
   type CloudFolderState,
   type CloudFolderStuckDoc,
+  type CloudFolderTransfer,
   cloudFolderStuckNeedsAttention,
   cloudFolderStuckRetryingSlowly,
   cloudFolderStuckStanding,
@@ -9,6 +10,7 @@ import {
   isFolderSyncConnectingHold,
   orderCloudFolderHolds,
 } from '@inkeep/openknowledge-core/desktop-bridge';
+import { i18n } from '@lingui/core';
 import { plural, t } from '@lingui/core/macro';
 
 export type FolderLinkWork =
@@ -23,6 +25,17 @@ export type FolderLinkWork =
   | 'waiting-for-open-documents'
   | 'waiting-for-cloud'
   | 'retrying';
+
+const ROUTINE_WORK: ReadonlySet<FolderLinkWork> = new Set([
+  'starting',
+  'downloading',
+  'syncing',
+  'checking',
+]);
+
+export function isRoutineFolderWork(work: FolderLinkWork): boolean {
+  return ROUTINE_WORK.has(work);
+}
 
 export type FolderNotFoundCause = 'missing' | 'unreadable' | 'replaced';
 
@@ -53,8 +66,13 @@ export type FolderIndicatorFace =
   | { readonly kind: 'first-sync-done' };
 
 export type FirstFolderSync =
-  | { readonly kind: 'running'; readonly label: string }
-  | { readonly kind: 'done' };
+  | { readonly kind: 'preparing'; readonly label: string }
+  | {
+      readonly kind: 'transferring';
+      readonly label: string;
+      readonly transfer: CloudFolderTransfer;
+    }
+  | { readonly kind: 'checking'; readonly label: string };
 
 export function folderIssueHolds(state: CloudFolderState): CloudFolderSafetyHold[] {
   return orderCloudFolderHolds(state.safety?.holds ?? []).filter(
@@ -204,10 +222,8 @@ export function folderIndicatorFace(
     case null:
       return null;
     case 'quiet':
-      if (firstSync?.kind === 'done') return { kind: 'first-sync-done' };
-      return noticeWaiting ? { kind: 'icon' } : null;
     case 'working':
-      if (firstSync?.kind === 'running') return { kind: 'first-sync', label: firstSync.label };
+      if (firstSync !== null) return { kind: 'first-sync', label: firstSync.label };
       return noticeWaiting ? { kind: 'icon' } : null;
     case 'warning':
     case 'danger':
@@ -298,7 +314,6 @@ function workLabel(work: FolderLinkWork): string {
     case 'starting':
       return t`Starting`;
     case 'downloading':
-      return t`Downloading`;
     case 'syncing':
       return t`Syncing`;
     case 'settling':
@@ -323,19 +338,15 @@ export function folderProgressLabel(state: CloudFolderState, work: FolderLinkWor
     case 'starting': {
       const progress = state.progress;
       if (progress === null) return state.lastSyncedAt === null ? t`Finding files` : null;
-      const done = progress.done;
-      const total = progress.total;
+      const format = new Intl.NumberFormat(i18n.locale);
+      const done = format.format(progress.done);
+      const total = format.format(progress.total);
       return t`Checking ${done} of ${total}`;
     }
-    case 'downloading': {
-      const progress = state.progress;
-      if (progress === null) return null;
-      const done = progress.done;
-      const total = progress.total;
-      return t`${done} of ${plural(total, { one: '# file', other: '# files' })} available`;
-    }
+    case 'downloading':
     case 'syncing': {
-      const pending = state.pending;
+      if (state.pending === 0) return null;
+      const pending = new Intl.NumberFormat(i18n.locale).format(state.pending);
       return t`Syncing ${pending}`;
     }
     default:

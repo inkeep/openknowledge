@@ -28,6 +28,7 @@ import {
 import { CloudFolderSafetyPanel } from '@/components/cloud/CloudFolderSafetyPanel';
 import { ConfirmationDialog } from '@/components/confirmation/confirmation';
 import { renderEntityName } from '@/components/entity-name';
+import { FolderSyncProgress } from '@/components/FolderSyncProgress';
 import { Button } from '@/components/ui/base-button';
 import { Spinner } from '@/components/ui/spinner';
 import { appliedWindowView, subscribeAppliedWindowView } from '@/lib/applied-window-report';
@@ -47,6 +48,7 @@ import {
   type FolderNotFoundCause,
   folderLinkOfCloud,
   folderStatusLabel,
+  isRoutineFolderWork,
 } from '@/lib/folder-link';
 import { pauseReasonLabel } from '@/lib/folder-pause';
 import { isolatePath } from '@/lib/path-utils';
@@ -447,9 +449,7 @@ function FolderSync({
     return t`Waiting since ${since}`;
   };
   const rowStatusLabel = (status: FolderLinkStatus): string => {
-    if (firstSync.shown?.kind === 'done') return t`In sync · All files synced`;
-    const head =
-      firstSync.shown?.kind === 'running' ? firstSync.shown.label : folderStatusLabel(status);
+    const head = folderStatusLabel(status);
     const detail = settlingDetail(status);
     if (detail !== null) {
       const why = detail;
@@ -464,6 +464,8 @@ function FolderSync({
     const why = pauseReasonLabel(reason);
     return status.kind === 'error' && reason === 'crashed' ? why : t`${head} · ${why}`;
   };
+  const routineStatus = (status: FolderLinkStatus): boolean =>
+    status.kind === 'in-sync' || (status.kind === 'working' && isRoutineFolderWork(status.work));
   const restartFolder = () => {
     if (restarting || (restart !== 'restart' && restart !== 'retry-now')) return;
     commands.clear();
@@ -583,37 +585,50 @@ function FolderSync({
                 </SettingsActionRow>
               ) : (
                 <>
-                  <FolderPathRow
-                    folder={link.folder}
-                    open={notFound === null ? { label: t`Open folder`, run: opener.open } : null}
-                    openError={opener.error}
-                  >
-                    {notFound === null ? (
-                      <FolderStatusLine label={rowStatusLabel(link.status)} />
-                    ) : null}
-                    {retryText === null ? null : (
-                      <span
-                        className={SETTINGS_ROW_DESCRIPTION_CLASS}
-                        aria-hidden="true"
-                        data-testid="cloud-folder-retrying-hint"
-                      >
-                        {retryText}
-                      </span>
+                  <div>
+                    <FolderPathRow
+                      folder={link.folder}
+                      open={notFound === null ? { label: t`Open folder`, run: opener.open } : null}
+                      openError={opener.error}
+                    >
+                      {notFound !== null ||
+                      firstSync !== null ||
+                      routineStatus(link.status) ? null : (
+                        <FolderStatusLine label={rowStatusLabel(link.status)} />
+                      )}
+                      {retryText === null ? null : (
+                        <span
+                          className={SETTINGS_ROW_DESCRIPTION_CLASS}
+                          aria-hidden="true"
+                          data-testid="cloud-folder-retrying-hint"
+                        >
+                          {retryText}
+                        </span>
+                      )}
+                      {state.lastError === null ? null : (
+                        <span className="text-1sm leading-snug text-destructive">
+                          {escapeNameForDisplay(state.lastError)}
+                        </span>
+                      )}
+                      {outdatedHost ? (
+                        <span
+                          className={SETTINGS_ROW_DESCRIPTION_CLASS}
+                          data-testid="cloud-folder-outdated-host"
+                        >
+                          {t`Restart OpenKnowledge to finish updating folder sync. Until then, files that fail to sync won't recover on their own.`}
+                        </span>
+                      ) : null}
+                    </FolderPathRow>
+                    {firstSync === null ? null : (
+                      <div className="px-4 pb-3">
+                        <FolderSyncProgress
+                          sync={firstSync}
+                          status={link.status}
+                          statusText={rowStatusLabel(link.status)}
+                        />
+                      </div>
                     )}
-                    {state.lastError === null ? null : (
-                      <span className="text-1sm leading-snug text-destructive">
-                        {escapeNameForDisplay(state.lastError)}
-                      </span>
-                    )}
-                    {outdatedHost ? (
-                      <span
-                        className={SETTINGS_ROW_DESCRIPTION_CLASS}
-                        data-testid="cloud-folder-outdated-host"
-                      >
-                        {t`Restart OpenKnowledge to finish updating folder sync. Until then, files that fail to sync won't recover on their own.`}
-                      </span>
-                    ) : null}
-                  </FolderPathRow>
+                  </div>
                   {recordsProblem !== null ? null : notFound === null ? (
                     <SettingsActionRow
                       entry={null}

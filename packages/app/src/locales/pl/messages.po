@@ -728,11 +728,17 @@ msgstr "Zatwierdzono {domain}"
 msgid "{domain} removed"
 msgstr "Usunięto {domain}"
 
-msgid "{done} of {total, plural, one {# file} other {# files}} available"
-msgstr "Dostępne {done} z {total, plural, one {# pliku} few {# plików} many {# plików} other {# pliku}}"
-
 msgid "{done} of {total}"
 msgstr "{done} z {total}"
+
+msgid "{done} of {total} downloaded"
+msgstr "Pobrano {done} z {total}"
+
+msgid "{done} of {total} synced"
+msgstr "Zsynchronizowano {done} z {total}"
+
+msgid "{done} of {total} uploaded"
+msgstr "Przesłano {done} z {total}"
 
 msgid "{edits, plural, one {# edited} other {# edited}}"
 msgstr "{edits, plural, one {Edytowano: #} few {Edytowano: #} many {Edytowano: #} other {Edytowano: #}}"
@@ -1676,8 +1682,17 @@ msgstr "{tokens, plural, one {token} few {tokeny} many {tokenów} other {tokenu}
 msgid "{tooLargeTotalCount, plural, one {Skipped # file — attachments can't total more than {budgetKb} KB per message.} other {Skipped # files — attachments can't total more than {budgetKb} KB per message.}}"
 msgstr "{tooLargeTotalCount, plural, one {Pominięto # plik — łączny rozmiar załączników w jednej wiadomości nie może przekraczać {budgetKb} KB.} few {Pominięto # pliki — łączny rozmiar załączników w jednej wiadomości nie może przekraczać {budgetKb} KB.} many {Pominięto # plików — łączny rozmiar załączników w jednej wiadomości nie może przekraczać {budgetKb} KB.} other {Pominięto # pliku — łączny rozmiar załączników w jednej wiadomości nie może przekraczać {budgetKb} KB.}}"
 
+msgid "{total, plural, one {# downloaded} other {All # downloaded}}"
+msgstr "{total, plural, one {Pobrano #} few {Pobrano wszystkie: #} many {Pobrano wszystkie: #} other {Pobrano wszystkie: #}}"
+
 msgid "{total, plural, one {# setting found} other {# settings found}}"
 msgstr "{total, plural, one {Znaleziono # ustawienie} few {Znaleziono # ustawienia} many {Znaleziono # ustawień} other {Znaleziono # ustawienia}}"
+
+msgid "{total, plural, one {# synced} other {All # synced}}"
+msgstr "{total, plural, one {Zsynchronizowano #} few {Zsynchronizowano wszystkie: #} many {Zsynchronizowano wszystkie: #} other {Zsynchronizowano wszystkie: #}}"
+
+msgid "{total, plural, one {# uploaded} other {All # uploaded}}"
+msgstr "{total, plural, one {Przesłano #} few {Przesłano wszystkie: #} many {Przesłano wszystkie: #} other {Przesłano wszystkie: #}}"
 
 msgid "{total, plural, one {Moved # item} other {Moved # items}}"
 msgstr "{total, plural, one {Przeniesiono # element} few {Przeniesiono # elementy} many {Przeniesiono # elementów} other {Przeniesiono # elementu}}"
@@ -3760,6 +3775,9 @@ msgstr "Sprawdzanie {done} z {total}"
 msgid "Checking connection to {checkingLabel}…"
 msgstr "Sprawdzanie połączenia z {checkingLabel}…"
 
+msgid "Checking files"
+msgstr "Sprawdzanie plików"
+
 msgid "Checking for agents"
 msgstr "Szukanie agentów"
 
@@ -5504,6 +5522,9 @@ msgstr "Nie udało się zweryfikować folderu tego mózgu. Niczego nie przeniesi
 
 msgid "Couldn't write the OpenKnowledge extension. This thread has no OpenKnowledge tools."
 msgstr "Nie udało się zapisać rozszerzenia OpenKnowledge. Ten wątek nie ma narzędzi OpenKnowledge."
+
+msgid "Counting what needs to sync"
+msgstr "Liczenie elementów do synchronizacji"
 
 msgid "Cover focal position"
 msgstr "Pozycja punktu ogniskowania okładki"
@@ -8024,9 +8045,6 @@ msgstr "Zsynchronizowano"
 msgid "In sync · {synced}"
 msgstr "Zsynchronizowano · {synced}"
 
-msgid "In sync · All files synced"
-msgstr "Zsynchronizowano · Wszystkie pliki zsynchronizowane"
-
 msgid "In the cloud"
 msgstr "W chmurze"
 
@@ -9123,6 +9141,9 @@ msgstr "Nadawanie roli Właściciela"
 
 msgid "Making Owners"
 msgstr "Nadawanie roli Właścicieli"
+
+msgid "Making sure this folder and the cloud match"
+msgstr "Sprawdzanie, czy ten folder i chmura są zgodne"
 
 msgid "Manage"
 msgstr "Zarządzaj"
@@ -10634,6 +10655,9 @@ msgstr "Offline"
 
 msgid "Offline. Changes sync when you're back online."
 msgstr "Offline. Zmiany zsynchronizują się, gdy znów będziesz online."
+
+msgid "Offline. Resumes when you reconnect."
+msgstr "Offline. Wznowi się po ponownym połączeniu."
 
 msgid "Oh, {name}. I remember nothing."
 msgstr "Och, {name}. Nic nie pamiętam."

@@ -7,6 +7,7 @@ import type {
   CloudFolderStuckDoc,
   CloudFolderStuckOwner,
   CloudFolderStuckReason,
+  CloudFolderTransfer,
   CloudFolderUnstuckHow,
   CloudFolderUploadRecheckResult,
 } from '@inkeep/openknowledge-core/desktop-bridge';
@@ -51,6 +52,7 @@ export const OUTSTANDING_UPLOAD_STATUS: Readonly<Record<UploadFileStatus['kind']
 export type DaemonEvent =
   | { readonly kind: 'scan'; readonly done: number; readonly total: number }
   | { readonly kind: 'recovering'; readonly done: number; readonly total: number }
+  | { readonly kind: 'transfer'; readonly transfer: CloudFolderTransfer }
   | { readonly kind: 'server-index'; readonly total: number }
   | { readonly kind: 'incoming'; readonly remaining: number }
   | {

@@ -79,6 +79,10 @@ function shownPath(): string | null {
   return screen.queryByTestId('folder-sync-path')?.getAttribute('title') ?? null;
 }
 
+function statusLine(): string | null {
+  return screen.queryByTestId('folder-sync-status')?.textContent ?? null;
+}
+
 const NOT_LINKED = "No folder linked. This brain isn't kept as files on this device.";
 
 async function setup() {
@@ -156,7 +160,7 @@ test('choosing a folder shows the exact earlier folder, sends one bind for it, a
   expect(bridge.bindFolder.mock.calls).toEqual([[{ projectUrl: BRAIN_URL, folder: FOLDER }]]);
   await expect.element(screen.getByRole('button', { name: 'Change folder' })).toBeVisible();
   expect(shownPath()).toBe(FOLDER);
-  expect(screen.getByText('In sync')).toBeVisible();
+  expect(statusLine()).toBeNull();
   await expect.poll(() => screen.queryByRole('dialog', { name: 'Choose folder' })).toBeNull();
 });
 
@@ -503,13 +507,13 @@ test('a brain with no folder shows one Folder row with Choose folder and one sen
   expect(screen.queryByText(/Folder sync off|Turn back on/)).toBeNull();
 });
 
-test('a linked folder shows its file path with an open folder button, one status line, Change folder, and Stop syncing in a row of its own', async () => {
+test('a linked folder in sync shows its file path with an open folder button and no status line, then Change folder and Stop syncing in a row of its own', async () => {
   mount(folderState({ safety: safety() }));
   const path = await screen.findByTestId('folder-sync-path');
   expect(path.getAttribute('title')).toBe(FOLDER);
   expect(path.textContent).toBe(FOLDER);
   expect(screen.getByText('File path')).toBeVisible();
-  expect(screen.getByText('In sync')).toBeVisible();
+  expect(statusLine()).toBeNull();
   expect(screen.getByRole('button', { name: 'Open folder' })).toBeVisible();
   expect(screen.getByRole('button', { name: 'Change folder' })).toBeVisible();
   const stop = screen.getByRole('button', { name: 'Stop syncing' });
@@ -525,7 +529,7 @@ test('a linked folder shows its file path with an open folder button, one status
   expect(screen.queryByText(/Change folder moves syncing/)).toBeNull();
 });
 
-test('work in progress changes only the status line, never the layout, and raises no alert', async () => {
+test('routine work leaves the row quiet and the layout still, while a wait or hold shows its line, and none raises an alert', async () => {
   const bridge = mount(folderState({ safety: safety() }));
   const label = await screen.findByText('Folder', { exact: true });
   const change = screen.getByRole('button', { name: 'Change folder' });
@@ -536,8 +540,9 @@ test('work in progress changes only the status line, never the layout, and raise
     remove.getBoundingClientRect().top,
   ];
   const settled = place();
-  expect(screen.getByText('In sync')).toBeVisible();
-  const steps: readonly [CloudFolderState, string][] = [
+  expect(shownPath()).toBe(FOLDER);
+  expect(statusLine()).toBeNull();
+  const steps: readonly [CloudFolderState, string | null][] = [
     [
       folderState({
         phase: 'syncing',
@@ -559,7 +564,7 @@ test('work in progress changes only the status line, never the layout, and raise
       }),
       'Waiting for changes to finish · Still changing: notes/busy.md',
     ],
-    [folderState({ safety: { ...safety(), phase: 'checking' } }), 'Checking the folder'],
+    [folderState({ safety: { ...safety(), phase: 'checking' } }), null],
     [
       folderState({
         phase: 'paused',
@@ -573,13 +578,15 @@ test('work in progress changes only the status line, never the layout, and raise
       }),
       'Connecting',
     ],
-    [folderState({ safety: safety() }), 'In sync'],
+    [folderState({ safety: safety() }), null],
   ];
   for (const [state, line] of steps) {
     act(() => bridge.emit({ projectUrl: BRAIN_URL, state }));
-    expect(await screen.findByText(line)).toBeVisible();
+    if (line === null) {
+      await expect.poll(statusLine).toBeNull();
+      expect(place()).toEqual(settled);
+    } else expect(await screen.findByText(line)).toBeVisible();
     expect(screen.queryByRole('alert')).toBeNull();
-    expect(place()).toEqual(settled);
   }
   expect(screen.queryByText(/Waiting for local changes|All uploads for this folder/)).toBeNull();
 });
@@ -826,7 +833,8 @@ test('Check again reconnects the folder with the shown binding', async () => {
     return { ok: true, status: safety() };
   });
   await userEvent.click(await screen.findByRole('button', { name: 'Check again' }));
-  expect(await screen.findByText('In sync')).toBeVisible();
+  expect(await screen.findByRole('button', { name: 'Change folder' })).toBeVisible();
+  expect(statusLine()).toBeNull();
   expect(screen.queryByRole('alert')).toBeNull();
   await expect.element(screen.getByRole('button', { name: 'Change folder' })).toHaveFocus();
   expect(reconnectFolder.mock.calls).toEqual([
@@ -924,7 +932,8 @@ test('a replaced folder offers Use this folder, which replaces it with the shown
       { name: 'Use this folder' },
     ),
   );
-  expect(await screen.findByText('In sync')).toBeVisible();
+  expect(await screen.findByRole('button', { name: 'Change folder' })).toBeVisible();
+  expect(statusLine()).toBeNull();
   expect(confirmFolderReplacement.mock.calls).toEqual([
     [{ projectUrl: BRAIN_URL, bindingId: 'binding-1', generation: 4 }],
   ]);
@@ -1613,11 +1622,12 @@ test('Stop syncing shows nothing in between: the rows and dialog stay as they we
   );
   await userEvent.click(confirm);
   act(() => bridge.emit({ projectUrl: BRAIN_URL, state: stoppingFrom(FOLDER) }));
-  expect(screen.getByText('In sync')).toBeInTheDocument();
+  expect(shownPath()).toBe(FOLDER);
+  expect(statusLine()).toBeNull();
   act(() => bridge.emit({ projectUrl: BRAIN_URL, state: null }));
   await act(async () => {});
-  expect(screen.getByText('In sync')).toBeInTheDocument();
   expect(shownPath()).toBe(FOLDER);
+  expect(statusLine()).toBeNull();
   expect(within(dialog).getByRole('button', { name: 'Stopping' })).toHaveAttribute(
     'aria-busy',
     'true',
@@ -1640,7 +1650,8 @@ test('an open-folder error clears once the folder is found again', async () => {
   act(() => bridge.emit({ projectUrl: BRAIN_URL, state: missing() }));
   act(() => bridge.emit({ projectUrl: BRAIN_URL, state: folderState({ safety: safety() }) }));
 
-  expect(await screen.findByText('In sync')).toBeVisible();
+  expect(await screen.findByRole('button', { name: 'Change folder' })).toBeVisible();
+  expect(statusLine()).toBeNull();
   expect(screen.queryByTestId('folder-sync-open-error')).toBeNull();
 });
 
@@ -1717,7 +1728,8 @@ test('a Stop syncing whose new state never arrives stops waiting, so the dialog 
   });
   vi.useRealTimers();
   await expect.poll(() => screen.queryByRole('button', { name: 'Stopping' })).toBeNull();
-  expect(screen.getByText('In sync')).toBeInTheDocument();
+  expect(shownPath()).toBe(FOLDER);
+  expect(statusLine()).toBeNull();
 });
 
 test('Change folder shows nothing in between, and waits for the new folder even when the answer comes first', async () => {
@@ -1737,7 +1749,7 @@ test('Change folder shows nothing in between, and waits for the new folder even 
   act(() => bridge.emit({ projectUrl: BRAIN_URL, state: null }));
   await act(async () => answer.resolve({ ok: true, folder: ELSEWHERE }));
   expect(shownPath()).toBe(FOLDER);
-  expect(screen.getByText('In sync')).toBeVisible();
+  expect(statusLine()).toBeNull();
   expect(change).toHaveAttribute('aria-busy', 'true');
   act(() =>
     bridge.emit({
@@ -1746,7 +1758,7 @@ test('Change folder shows nothing in between, and waits for the new folder even 
     }),
   );
   await expect.poll(shownPath).toBe(ELSEWHERE);
-  expect(screen.getByText('Starting')).toBeVisible();
+  expect(statusLine()).toBeNull();
   expect(screen.getByRole('button', { name: 'Change folder' })).toHaveAttribute(
     'aria-busy',
     'false',

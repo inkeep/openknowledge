@@ -508,9 +508,10 @@ describe('CloudFolderBadge popover', () => {
   test.each([
     [folderState({ phase: 'starting' }), 'Starting'],
     [folderState({ phase: 'starting', progress: { done: 3, total: 12 } }), 'Checking 3 of 12'],
+    [folderState({ phase: 'downloading', progress: { done: 3, total: 12 } }), 'Syncing'],
     [
-      folderState({ phase: 'downloading', progress: { done: 3, total: 12 } }),
-      '3 of 12 files available',
+      folderState({ phase: 'downloading', progress: { done: 3, total: 1200 }, pending: 1200 }),
+      'Syncing 1,200',
     ],
     [folderState({ phase: 'up-to-date', lastSyncedAt: null }), 'In sync'],
     [folderState({ phase: 'syncing', pending: 2 }), 'Syncing 2'],
@@ -545,35 +546,38 @@ describe('CloudFolderBadge popover', () => {
     expect((await screen.findByTestId('cloud-folder-phase')).textContent).toBe(line);
   });
 
-  test('a folder still uploading keeps its count while a held file shows alongside', async () => {
-    installDesktop(
-      withNotice(
-        folderState({
-          phase: 'syncing',
-          pending: 180,
-          stuck: [
-            stuckDoc({
-              documentPath: 'over-cap.bin',
-              relPath: 'over-cap.bin',
-              reason: 'too-large',
-              shape: null,
-              detail: null,
-            }),
-          ],
-        }),
-      ),
-    );
-    renderBadge();
-    const trigger = await openBadge();
+  test.each(['syncing', 'downloading'] as const)(
+    'a folder still %s keeps its count while a held file shows alongside',
+    async (phase) => {
+      installDesktop(
+        withNotice(
+          folderState({
+            phase,
+            pending: 180,
+            stuck: [
+              stuckDoc({
+                documentPath: 'over-cap.bin',
+                relPath: 'over-cap.bin',
+                reason: 'too-large',
+                shape: null,
+                detail: null,
+              }),
+            ],
+          }),
+        ),
+      );
+      renderBadge();
+      const trigger = await openBadge();
 
-    expect(trigger.getAttribute('data-phase')).toBe('syncing');
-    expect((await screen.findByTestId('cloud-folder-phase')).textContent).toBe(
-      'Syncing 180 · 1 file needs you',
-    );
-    expect(screen.getByTestId('cloud-folder-needs-you').textContent).toBe(
-      '1 new notice about your files',
-    );
-  });
+      expect(trigger.getAttribute('data-phase')).toBe(phase);
+      expect((await screen.findByTestId('cloud-folder-phase')).textContent).toBe(
+        'Syncing 180 · 1 file needs you',
+      );
+      expect(screen.getByTestId('cloud-folder-needs-you').textContent).toBe(
+        '1 new notice about your files',
+      );
+    },
+  );
 
   test.each([
     ['signed-out', 'Sign in to continue'],

@@ -728,11 +728,17 @@ msgstr "{domain} approuvé"
 msgid "{domain} removed"
 msgstr "{domain} retiré"
 
-msgid "{done} of {total, plural, one {# file} other {# files}} available"
-msgstr "{done} sur {total, plural, one {# fichier disponible} many {# fichiers disponibles} other {# fichiers disponibles}}"
-
 msgid "{done} of {total}"
 msgstr "{done} sur {total}"
+
+msgid "{done} of {total} downloaded"
+msgstr "Téléchargement : {done} sur {total}"
+
+msgid "{done} of {total} synced"
+msgstr "Synchronisation : {done} sur {total}"
+
+msgid "{done} of {total} uploaded"
+msgstr "Envoi : {done} sur {total}"
 
 msgid "{edits, plural, one {# edited} other {# edited}}"
 msgstr "{edits, plural, one {# modifié} many {# modifiés} other {# modifiés}}"
@@ -1676,8 +1682,17 @@ msgstr "{tokens, plural, one {token} many {tokens} other {tokens}}"
 msgid "{tooLargeTotalCount, plural, one {Skipped # file — attachments can't total more than {budgetKb} KB per message.} other {Skipped # files — attachments can't total more than {budgetKb} KB per message.}}"
 msgstr "{tooLargeTotalCount, plural, one {# fichier ignoré — les pièces jointes ne peuvent pas dépasser {budgetKb} KB au total par message.} many {# fichiers ignorés — les pièces jointes ne peuvent pas dépasser {budgetKb} KB au total par message.} other {# fichiers ignorés — les pièces jointes ne peuvent pas dépasser {budgetKb} KB au total par message.}}"
 
+msgid "{total, plural, one {# downloaded} other {All # downloaded}}"
+msgstr "{total, plural, one {Téléchargement terminé : #} many {Téléchargement terminé : #} other {Téléchargement terminé : #}}"
+
 msgid "{total, plural, one {# setting found} other {# settings found}}"
 msgstr "{total, plural, one {# paramètre trouvé} many {# paramètres trouvés} other {# paramètres trouvés}}"
+
+msgid "{total, plural, one {# synced} other {All # synced}}"
+msgstr "{total, plural, one {Synchronisation terminée : #} many {Synchronisation terminée : #} other {Synchronisation terminée : #}}"
+
+msgid "{total, plural, one {# uploaded} other {All # uploaded}}"
+msgstr "{total, plural, one {Envoi terminé : #} many {Envoi terminé : #} other {Envoi terminé : #}}"
 
 msgid "{total, plural, one {Moved # item} other {Moved # items}}"
 msgstr "{total, plural, one {# élément déplacé} many {# éléments déplacés} other {# éléments déplacés}}"
@@ -3760,6 +3775,9 @@ msgstr "Vérification de {done} sur {total}"
 msgid "Checking connection to {checkingLabel}…"
 msgstr "Vérification de la connexion à {checkingLabel}…"
 
+msgid "Checking files"
+msgstr "Vérification des fichiers"
+
 msgid "Checking for agents"
 msgstr "Recherche d'agents"
 
@@ -5504,6 +5522,9 @@ msgstr "Impossible de vérifier le dossier de ce cerveau. Rien n’a été dépl
 
 msgid "Couldn't write the OpenKnowledge extension. This thread has no OpenKnowledge tools."
 msgstr "Impossible d'écrire l'extension OpenKnowledge. Ce fil n'a pas les outils OpenKnowledge."
+
+msgid "Counting what needs to sync"
+msgstr "Calcul des éléments à synchroniser"
 
 msgid "Cover focal position"
 msgstr "Point focal de la couverture"
@@ -8024,9 +8045,6 @@ msgstr "Synchronisé"
 msgid "In sync · {synced}"
 msgstr "Synchronisé · {synced}"
 
-msgid "In sync · All files synced"
-msgstr "Synchronisé · Tous les fichiers sont synchronisés"
-
 msgid "In the cloud"
 msgstr "Dans le cloud"
 
@@ -9123,6 +9141,9 @@ msgstr "Ajout du Propriétaire"
 
 msgid "Making Owners"
 msgstr "Ajout des Propriétaires"
+
+msgid "Making sure this folder and the cloud match"
+msgstr "Vérification que ce dossier et le cloud correspondent"
 
 msgid "Manage"
 msgstr "Gérer"
@@ -10634,6 +10655,9 @@ msgstr "Hors ligne"
 
 msgid "Offline. Changes sync when you're back online."
 msgstr "Hors ligne. Les modifications se synchronisent quand vous êtes de nouveau en ligne."
+
+msgid "Offline. Resumes when you reconnect."
+msgstr "Hors ligne. Reprend dès que vous vous reconnectez."
 
 msgid "Oh, {name}. I remember nothing."
 msgstr "Ah, {name}. Je ne me souviens de rien."

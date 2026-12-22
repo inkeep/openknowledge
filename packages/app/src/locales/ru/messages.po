@@ -730,11 +730,17 @@ msgstr "Домен {domain} одобрен"
 msgid "{domain} removed"
 msgstr "Домен {domain} удалён"
 
-msgid "{done} of {total, plural, one {# file} other {# files}} available"
-msgstr "Доступно {done} из {total, plural, one {# файла} few {# файлов} many {# файлов} other {# файла}}"
-
 msgid "{done} of {total}"
 msgstr "{done} из {total}"
+
+msgid "{done} of {total} downloaded"
+msgstr "Скачано: {done} из {total}"
+
+msgid "{done} of {total} synced"
+msgstr "Синхронизировано: {done} из {total}"
+
+msgid "{done} of {total} uploaded"
+msgstr "Загружено: {done} из {total}"
 
 msgid "{edits, plural, one {# edited} other {# edited}}"
 msgstr "{edits, plural, one {Изменено: #} few {Изменено: #} many {Изменено: #} other {Изменено: #}}"
@@ -1678,8 +1684,17 @@ msgstr "{tokens, plural, one {токен} few {токена} many {токено�
 msgid "{tooLargeTotalCount, plural, one {Skipped # file — attachments can't total more than {budgetKb} KB per message.} other {Skipped # files — attachments can't total more than {budgetKb} KB per message.}}"
 msgstr "{tooLargeTotalCount, plural, one {Пропущен # файл — общий размер вложений в одном сообщении не может превышать {budgetKb} КБ.} few {Пропущено # файла — общий размер вложений в одном сообщении не может превышать {budgetKb} КБ.} many {Пропущено # файлов — общий размер вложений в одном сообщении не может превышать {budgetKb} КБ.} other {Пропущено # файла — общий размер вложений в одном сообщении не может превышать {budgetKb} КБ.}}"
 
+msgid "{total, plural, one {# downloaded} other {All # downloaded}}"
+msgstr "{total, plural, one {Скачано: #} few {Скачано всё: #} many {Скачано всё: #} other {Скачано всё: #}}"
+
 msgid "{total, plural, one {# setting found} other {# settings found}}"
 msgstr "{total, plural, one {Найдена # настройка} few {Найдено # настройки} many {Найдено # настроек} other {Найдено # настройки}}"
+
+msgid "{total, plural, one {# synced} other {All # synced}}"
+msgstr "{total, plural, one {Синхронизировано: #} few {Синхронизировано всё: #} many {Синхронизировано всё: #} other {Синхронизировано всё: #}}"
+
+msgid "{total, plural, one {# uploaded} other {All # uploaded}}"
+msgstr "{total, plural, one {Загружено: #} few {Загружено всё: #} many {Загружено всё: #} other {Загружено всё: #}}"
 
 msgid "{total, plural, one {Moved # item} other {Moved # items}}"
 msgstr "{total, plural, one {Перемещён # элемент} few {Перемещено # элемента} many {Перемещено # элементов} other {Перемещено # элемента}}"
@@ -3762,6 +3777,9 @@ msgstr "Проверка: {done} из {total}"
 msgid "Checking connection to {checkingLabel}…"
 msgstr "Проверка подключения к {checkingLabel}…"
 
+msgid "Checking files"
+msgstr "Проверка файлов"
+
 msgid "Checking for agents"
 msgstr "Проверка наличия агентов"
 
@@ -5506,6 +5524,9 @@ msgstr "Не удалось проверить папку этого мозга.
 
 msgid "Couldn't write the OpenKnowledge extension. This thread has no OpenKnowledge tools."
 msgstr "Не удалось записать расширение OpenKnowledge. В этом диалоге нет инструментов OpenKnowledge."
+
+msgid "Counting what needs to sync"
+msgstr "Подсчёт того, что нужно синхронизировать"
 
 msgid "Cover focal position"
 msgstr "Положение фокуса обложки"
@@ -8026,9 +8047,6 @@ msgstr "Синхронизировано"
 msgid "In sync · {synced}"
 msgstr "Синхронизировано · {synced}"
 
-msgid "In sync · All files synced"
-msgstr "Синхронизировано · Все файлы синхронизированы"
-
 msgid "In the cloud"
 msgstr "В облаке"
 
@@ -9125,6 +9143,9 @@ msgstr "Назначение владельца"
 
 msgid "Making Owners"
 msgstr "Назначение владельцев"
+
+msgid "Making sure this folder and the cloud match"
+msgstr "Проверка, что эта папка и облако совпадают"
 
 msgid "Manage"
 msgstr "Управлять"
@@ -10636,6 +10657,9 @@ msgstr "Нет подключения"
 
 msgid "Offline. Changes sync when you're back online."
 msgstr "Нет подключения. Изменения синхронизируются, когда подключение восстановится."
+
+msgid "Offline. Resumes when you reconnect."
+msgstr "Нет подключения. Продолжится, когда вы снова подключитесь."
 
 msgid "Oh, {name}. I remember nothing."
 msgstr "О, {name}. Ничего не помню."

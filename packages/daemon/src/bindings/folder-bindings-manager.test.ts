@@ -1395,6 +1395,23 @@ describe('state folding', () => {
     expect(h.manager.getState(URL_A)).toMatchObject({ phase: 'up-to-date', progress: null });
   });
 
+  test('the first transfer counts stay readable after they finish, until the host stops', async () => {
+    const h = makeHarness();
+    const host = await bindAndSettle(h);
+    expect(h.manager.getState(URL_A)?.transfer).toBeNull();
+
+    const transfer = {
+      direction: 'upload',
+      documents: { done: 3, total: 3 },
+      assets: { done: 2, total: 2 },
+    } as const;
+    host.send({ type: 'event', event: { kind: 'transfer', transfer } });
+    expect(h.manager.getState(URL_A)).toMatchObject({ phase: 'up-to-date', transfer });
+
+    await h.manager.stopAll();
+    expect(h.manager.getState(URL_A)?.transfer).toBeNull();
+  });
+
   test('documents checked before the host is ready report starting with a count', async () => {
     const h = makeHarness();
     await h.manager.bind(URL_A, 'My Project');

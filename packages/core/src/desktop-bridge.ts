@@ -872,6 +872,18 @@ export interface CloudFolderProgress {
   readonly total: number;
 }
 
+export type CloudFolderTransferDirection = 'upload' | 'download' | 'both';
+
+export interface CloudFolderTransfer {
+  readonly direction: CloudFolderTransferDirection;
+  readonly documents: CloudFolderProgress;
+  readonly assets: CloudFolderProgress;
+}
+
+export function cloudFolderTransferred({ documents, assets }: CloudFolderTransfer): boolean {
+  return documents.done === documents.total && assets.done === assets.total;
+}
+
 export type CloudFolderSafetyPhase =
   | 'checking'
   | 'settling'
@@ -972,6 +984,7 @@ export interface CloudFolderState {
   readonly pauseReason: CloudFolderPauseReason | null;
   readonly safety?: CloudFolderSafety | null;
   readonly progress: CloudFolderProgress | null;
+  readonly transfer?: CloudFolderTransfer | null;
   readonly pending: number;
   readonly stuck: readonly CloudFolderStuckDoc[];
   readonly reachable: boolean;

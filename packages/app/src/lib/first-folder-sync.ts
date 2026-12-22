@@ -1,4 +1,9 @@
-import type { CloudFolderState } from '@inkeep/openknowledge-core/desktop-bridge';
+import {
+  type CloudFolderState,
+  type CloudFolderTransferDirection,
+  cloudFolderTransferred,
+} from '@inkeep/openknowledge-core/desktop-bridge';
+import { t } from '@lingui/core/macro';
 import * as z from 'zod';
 import {
   type FirstFolderSync,
@@ -13,7 +18,9 @@ const firstFolderSyncRecordSchema = z
   .object({
     binding: z.string().nullable(),
     folder: z.string(),
-    stage: z.enum(['running', 'done', 'settled']),
+    stage: z
+      .enum(['running', 'done', 'settled'])
+      .transform((stage) => (stage === 'done' ? 'settled' : stage)),
     caughtUpSince: z.number().int().nonnegative().nullable(),
   })
   .readonly();
@@ -54,7 +61,7 @@ export function nextFirstFolderSync(
   if (status.kind !== 'in-sync') return { ...current, caughtUpSince: null };
   const since = current.caughtUpSince ?? now;
   return now - since >= FIRST_SYNC_SETTLE_MS
-    ? { ...current, stage: 'done', caughtUpSince: null }
+    ? { ...current, stage: 'settled', caughtUpSince: null }
     : { ...current, caughtUpSince: since };
 }
 
@@ -64,35 +71,42 @@ export function firstFolderSyncSettlesAt(record: FirstFolderSyncRecord): number 
     : null;
 }
 
+function firstSyncStep(state: CloudFolderState, status: FolderLinkStatus): FirstFolderSync {
+  const transfer = state.transfer ?? null;
+  if (transfer === null) {
+    const counted = status.kind === 'working' ? folderProgressLabel(state, status.work) : null;
+    return { kind: 'preparing', label: counted ?? folderStatusLabel(status) };
+  }
+  if (cloudFolderTransferred(transfer))
+    return {
+      kind: 'checking',
+      label: status.kind === 'offline' ? folderStatusLabel(status) : t`Checking files`,
+    };
+  return { kind: 'transferring', label: transferLabel(status, transfer.direction), transfer };
+}
+
+function transferLabel(status: FolderLinkStatus, direction: CloudFolderTransferDirection): string {
+  if (status.kind === 'offline') return folderStatusLabel(status);
+  switch (direction) {
+    case 'upload':
+      return t`Uploading`;
+    case 'download':
+      return t`Downloading`;
+    case 'both':
+      return t`Syncing`;
+  }
+}
+
 export function firstFolderSyncShown(
   record: FirstFolderSyncRecord | null,
   state: CloudFolderState,
   status: FolderLinkStatus,
 ): FirstFolderSync | null {
   if (record === null || bindingMatch(record, state) !== 'same') return null;
-  switch (record.stage) {
-    case 'settled':
-      return null;
-    case 'done':
-      return status.kind === 'in-sync' ? { kind: 'done' } : null;
-    case 'running':
-      if (status.kind !== 'working') return null;
-      return {
-        kind: 'running',
-        label: folderProgressLabel(state, status.work) ?? folderStatusLabel(status),
-      };
-  }
-}
-
-export function firstFolderSyncDone(
-  record: FirstFolderSyncRecord | null,
-  state: CloudFolderState,
-): record is FirstFolderSyncRecord {
-  return record !== null && record.stage === 'done' && bindingMatch(record, state) === 'same';
-}
-
-export function acknowledgedFirstFolderSync(record: FirstFolderSyncRecord): FirstFolderSyncRecord {
-  return record.stage === 'done' ? { ...record, stage: 'settled' } : record;
+  if (record.stage === 'settled') return null;
+  return status.kind === 'working' || status.kind === 'offline'
+    ? firstSyncStep(state, status)
+    : null;
 }
 
 export function parseFirstFolderSyncRecord(raw: string | null): FirstFolderSyncRecord | null {
