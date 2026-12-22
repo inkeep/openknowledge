@@ -1766,6 +1766,7 @@ export class SyncCoordinator {
   readonly #pathsAwaitingAccount = new Map<PathFold, AccountWait>();
   #inventoryCursor: string | null = null;
   #healCursor: string | null = null;
+  readonly #healVisited = new Set<string>();
   readonly #signalledDocs = new Set<string>();
   #lifecycle: CoordinatorLifecycleState = COORDINATOR_STARTING;
   #stuckAnnounced = false;
@@ -11606,7 +11607,14 @@ export class SyncCoordinator {
       this.#reconcileOwed = true;
       return;
     }
-    const { order, signalledCount } = healVisitOrder(bound, this.#healCursor, this.#signalledDocs);
+    const awaiting = (entry: BoundCloudDocument) => this.#awaitsHealVisit(entry, serverNames);
+    const { order, signalledCount } = healVisitOrder(
+      this.#healVisited.size === 0
+        ? bound
+        : bound.filter((entry) => this.#signalledDocs.has(entry.cloudPath) || awaiting(entry)),
+      this.#healCursor,
+      this.#signalledDocs,
+    );
     this.#signalledDocs.clear();
     const candidates: (BoundCloudDocument & { relPath: AdmittedDocumentPath })[] = [];
     let step = 0;
@@ -11618,6 +11626,7 @@ export class SyncCoordinator {
       if (this.#inputsClosed()) return;
       const entry = order[step];
       if (step >= signalledCount) this.#healCursor = entry.cloudPath;
+      if (!this.#bindings.has(entry.docId)) this.#healVisited.add(entry.docId);
       if (this.#capacityRetryDue(entry.docId, this.#clock.now())) continue;
       try {
         const admission = await this.#admitDocument(entry.relPath, routing);
@@ -11676,7 +11685,6 @@ export class SyncCoordinator {
     if (step < signalledCount) {
       for (const entry of order.slice(step, signalledCount))
         this.#signalledDocs.add(entry.cloudPath);
-      this.#requestReconcile();
     }
 
     const admissions = await mapWithConcurrency(
@@ -11709,9 +11717,13 @@ export class SyncCoordinator {
         }
       },
     );
-    for (const { entry, text, error } of snapshots) {
+    const cloudFailing =
+      admissions.some(({ error }) => error === null) &&
+      snapshots.every(({ error }) => error !== null);
+    for (const [index, { entry, text, error }] of snapshots.entries()) {
       if (this.#inputsClosed()) return;
       if (error !== null) {
+        if (error instanceof OriginalAdmissionGated) this.#healVisited.delete(entry.docId);
         await this.#recordOriginalFailure(boundTarget(entry), error, 'reconcile-doc');
         if (!(error instanceof OriginalAdmissionRefused && error.deferred))
           this.#log.warn(
@@ -11762,6 +11774,8 @@ export class SyncCoordinator {
         await this.#recordOriginalFailure(boundTarget(entry), err, 'reconcile-doc');
         if (registered) this.#dropBinding(entry.docId);
         if (isSafetyRefusal(err)) {
+          for (const { entry: unhandled } of snapshots.slice(index))
+            this.#healVisited.delete(unhandled.docId);
           const { reason, effect, phase, holds } = err.refusal;
           if (
             reason === 'phase' &&
@@ -11792,6 +11806,19 @@ export class SyncCoordinator {
         );
       }
     }
+    if (step >= signalledCount && !bound.some(awaiting)) this.#healVisited.clear();
+    else if (!cloudFailing) this.#requestReconcile();
+  }
+
+  #awaitsHealVisit(entry: BoundCloudDocument, serverNames: ReadonlySet<string>): boolean {
+    const revision = this.#serverDocRevision.get(entry.cloudPath);
+    return (
+      revision !== undefined &&
+      entry.remoteRevision !== revision &&
+      !this.#healVisited.has(entry.docId) &&
+      !this.#bindings.has(entry.docId) &&
+      serverNames.has(entry.cloudPath)
+    );
   }
 
   async #cloudTextsTogether(
@@ -14310,7 +14337,23 @@ export class SyncCoordinator {
     return downloadDue;
   }
 
+  #confirmRevisionAfterRetry(docId: string): void {
+    const mapping = this.#custody.readMapping({ workspaceId: this.#workspaceId, docId });
+    if (this.#stuck.get(docId) !== null || mapping === null) return;
+    const cloudPath = this.#mappedRoom(docId, mapping.relPath);
+    const revision = this.#serverDocRevision.get(cloudPath);
+    if (revision === undefined || mapping.remoteRevision === revision) return;
+    this.#signalledDocs.add(cloudPath);
+    this.#requestReconcile();
+  }
+
   async #retryEntry(entry: AdmittedStuckEntry): Promise<'download' | undefined> {
+    const outcome = await this.#attemptRetry(entry);
+    if (outcome === undefined) this.#confirmRevisionAfterRetry(entry.docId);
+    return outcome;
+  }
+
+  async #attemptRetry(entry: AdmittedStuckEntry): Promise<'download' | undefined> {
     return withSpan(
       'daemon.retry',
       { attributes: { 'doc.name': entry.documentPath, 'retry.attempts': entry.attempts } },
