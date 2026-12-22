@@ -3916,6 +3916,9 @@ msgstr "Wyczyść {keyName}"
 msgid "Clear color"
 msgstr "Wyczyść kolor"
 
+msgid "Clear formatting"
+msgstr "Wyczyść formatowanie"
+
 msgid "Clear history search"
 msgstr "Wyczyść wyszukiwanie w historii"
 
@@ -11532,6 +11535,9 @@ msgstr "Części tego folderu nie można odczytać."
 msgid "Paste"
 msgstr "Wklej"
 
+msgid "Paste copied text without its formatting. In Safari, press ⌥⇧⌘V."
+msgstr "Wklej skopiowany tekst bez formatowania. W Safari naciśnij ⌥⇧⌘V."
+
 msgid "Paste duplicate"
 msgstr "Wklej duplikat"
 
@@ -11555,6 +11561,9 @@ msgstr "Wklej ten adres MCP w ustawieniach MCP lub konektorów swojego narzędzi
 
 msgid "Paste was incomplete — {chunksCompleted} of {totalChunks} chunks landed.{restoreSuffix}"
 msgstr "Wklejenie było niekompletne — dotarło {chunksCompleted} z {totalChunks} fragmentów.{restoreSuffix}"
+
+msgid "Paste without formatting"
+msgstr "Wklej bez formatowania"
 
 msgid "Paste YAML or JSON in either base16 layout to overwrite this theme. Use Copy as YAML to export it."
 msgstr "Wklej YAML lub JSON w dowolnym układzie base16, aby nadpisać ten motyw. Użyj opcji „Kopiuj jako YAML”, aby go wyeksportować."
@@ -12463,6 +12472,9 @@ msgstr "Usuń zaznaczenie"
 
 msgid "Remove surrounding spaces or the final dot from “{name}”."
 msgstr "Usuń spacje na początku i końcu lub kropkę na końcu „{name}”."
+
+msgid "Remove text formatting from the selection. Links and comments stay."
+msgstr "Usuń formatowanie tekstu z zaznaczenia. Linki i komentarze zostają."
 
 msgid "Remove the passage from {docLabel}"
 msgstr "Usuń fragment z {docLabel}"

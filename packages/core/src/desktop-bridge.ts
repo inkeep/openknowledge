@@ -2828,7 +2828,8 @@ export type OkMenuAction =
   | 'send-feedback'
   | 'sign-in'
   | 'undo'
-  | 'redo';
+  | 'redo'
+  | 'paste-without-formatting';
 
 export interface OkMenuActionOrigin {
   readonly launcherBorne: boolean;
@@ -2850,6 +2851,7 @@ export const MENU_ACTION_BUFFER_POLICY: Readonly<Record<OkMenuAction, OkMenuActi
   'kill-terminal': 'never-buffer',
   undo: 'never-buffer',
   redo: 'never-buffer',
+  'paste-without-formatting': 'never-buffer',
 
   'toggle-sidebar': 'parity',
   'toggle-source': 'parity',
@@ -3256,6 +3258,7 @@ export type OkMenuDispatchRole =
   | 'cut'
   | 'copy'
   | 'paste'
+  | 'pasteAndMatchStyle'
   | 'selectAll'
   | 'reload'
   | 'forceReload'

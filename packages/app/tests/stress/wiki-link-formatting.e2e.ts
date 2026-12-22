@@ -10,12 +10,14 @@ test('Bold formats the clicked unresolved wiki link', async ({ page, api }) => {
   const link = page.getByRole('button', { name: 'Wiki link: Roadmap 2024', exact: true });
   await link.click();
   await expect(page.getByRole('button', { name: 'Create page', exact: true })).toBeVisible();
-  await page
+  const bold = page
     .getByTestId('bubble-menu-bar')
-    .getByRole('button', { name: 'bold', exact: true })
-    .click();
+    .getByRole('button', { name: 'bold', exact: true });
+  await expect(bold).toHaveAttribute('aria-pressed', 'false');
+  await bold.click();
 
   await expect(page.getByRole('strong').filter({ has: link })).toBeVisible();
+  await expect(bold).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('Comment remains usable after hovering its command for the clicked wiki link', async ({

@@ -3916,6 +3916,9 @@ msgstr "Bersihkan {keyName}"
 msgid "Clear color"
 msgstr "Hapus warna"
 
+msgid "Clear formatting"
+msgstr "Hapus format"
+
 msgid "Clear history search"
 msgstr "Hapus pencarian riwayat"
 
@@ -11532,6 +11535,9 @@ msgstr "Sebagian folder ini tidak dapat dibaca."
 msgid "Paste"
 msgstr "Tempel"
 
+msgid "Paste copied text without its formatting. In Safari, press ⌥⇧⌘V."
+msgstr "Menempelkan teks yang disalin tanpa formatnya. Di Safari, tekan ⌥⇧⌘V."
+
 msgid "Paste duplicate"
 msgstr "Tempel gandaan"
 
@@ -11555,6 +11561,9 @@ msgstr "Tempelkan alamat MCP ini ke pengaturan MCP atau konektor di alat AI Anda
 
 msgid "Paste was incomplete — {chunksCompleted} of {totalChunks} chunks landed.{restoreSuffix}"
 msgstr "Penempelan belum lengkap — {chunksCompleted} dari {totalChunks} potongan sudah masuk.{restoreSuffix}"
+
+msgid "Paste without formatting"
+msgstr "Tempel tanpa format"
 
 msgid "Paste YAML or JSON in either base16 layout to overwrite this theme. Use Copy as YAML to export it."
 msgstr "Tempel YAML atau JSON dalam salah satu tata letak base16 untuk menimpa tema ini. Gunakan “Salin sebagai YAML” untuk mengekspornya."
@@ -12463,6 +12472,9 @@ msgstr "Hapus pilihan"
 
 msgid "Remove surrounding spaces or the final dot from “{name}”."
 msgstr "Hapus spasi di awal dan akhir atau titik di akhir “{name}”."
+
+msgid "Remove text formatting from the selection. Links and comments stay."
+msgstr "Menghapus format teks dari pilihan. Tautan dan komentar tetap ada."
 
 msgid "Remove the passage from {docLabel}"
 msgstr "Hapus bagian teks dari {docLabel}"

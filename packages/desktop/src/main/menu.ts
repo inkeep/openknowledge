@@ -23,6 +23,7 @@ import type { BrainIdentity } from '@inkeep/openknowledge-core/names';
 import type { BrowserWindow, Dialog, MenuItemConstructorOptions, Task } from 'electron';
 import type { EditorActiveTargetSnapshot } from '../shared/ipc-channels.ts';
 import { promptForExistingMarkdownFile } from './dialog-helpers.ts';
+import type { RoutedEditCommand } from './menu-action-target.ts';
 import { type MenuTranslator, translateEnglish } from './menu-translator.ts';
 import { NEW_WINDOW_ARGUMENT } from './url-scheme.ts';
 import type { WindowReload } from './window-reload.ts';
@@ -75,6 +76,7 @@ export interface MenuDeps {
   onMoveToTrash?(): void;
   onUndo?(): void;
   onRedo?(): void;
+  onPasteWithoutFormatting?(): void;
   onZoom(zoom: WindowZoom): void;
   onCloseActiveTabOrWindow?(): void;
   onRevealInFinder?(): void;
@@ -143,6 +145,8 @@ function roleLabelSource(role: string, isMac: boolean): string | undefined {
       return NATIVE_MENU_LABELS.roleCopy;
     case 'paste':
       return NATIVE_MENU_LABELS.rolePaste;
+    case 'pasteAndMatchStyle':
+      return NATIVE_MENU_LABELS.rolePasteAndMatchStyle;
     case 'selectAll':
       return NATIVE_MENU_LABELS.roleSelectAll;
     case 'toggleDevTools':
@@ -490,12 +494,12 @@ export function buildMenuTemplate(deps: MenuDeps): MenuItemConstructorOptions[] 
     return { role, label: translate(source, { appName: deps.appName }) };
   };
 
-  const historyItem = (
-    role: 'undo' | 'redo',
+  const routedRoleItem = (
+    role: RoutedEditCommand,
     accelerator: string,
     perform: (() => void) | undefined,
   ): MenuItemConstructorOptions => {
-    if (perform === undefined) return roleItem(role);
+    if (perform === undefined) return { ...roleItem(role), accelerator };
     const { label } = roleItem(role);
     return { label, accelerator, click: () => perform() };
   };
@@ -615,8 +619,8 @@ export function buildMenuTemplate(deps: MenuDeps): MenuItemConstructorOptions[] 
     {
       label: translate(NATIVE_MENU_LABELS.menuEdit),
       submenu: [
-        historyItem('undo', 'CmdOrCtrl+Z', deps.onUndo),
-        historyItem(
+        routedRoleItem('undo', 'CmdOrCtrl+Z', deps.onUndo),
+        routedRoleItem(
           'redo',
           process.platform === 'win32' ? 'Control+Y' : 'Shift+CmdOrCtrl+Z',
           deps.onRedo,
@@ -625,6 +629,15 @@ export function buildMenuTemplate(deps: MenuDeps): MenuItemConstructorOptions[] 
         roleItem('cut'),
         roleItem('copy'),
         roleItem('paste'),
+        ...(isMac
+          ? [
+              routedRoleItem(
+                'pasteAndMatchStyle',
+                'Shift+CmdOrCtrl+V',
+                deps.onPasteWithoutFormatting,
+              ),
+            ]
+          : []),
         roleItem('selectAll'),
         { type: 'separator' },
         ...leafOf('edit-spell'),

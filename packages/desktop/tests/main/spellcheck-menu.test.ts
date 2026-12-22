@@ -15,10 +15,12 @@ function makeActions() {
     lookUp: vi.fn(() => {}),
     search: vi.fn((_: string) => {}),
     viewInSource: vi.fn(() => {}),
+    pasteWithoutFormatting: vi.fn(() => {}),
   };
 }
 
 const VIEW_ROW = 'View in Source Markdown';
+const PASTE_PLAIN_ROW = 'Paste without formatting';
 
 const allEditFlags = {
   canCut: true,
@@ -67,6 +69,56 @@ describe('buildSpellcheckMenuTemplate — section composition', () => {
       '[separator]',
       VIEW_ROW,
     ]);
+  });
+
+  test.each([
+    {
+      platform: 'darwin',
+      canPaste: true,
+      shape: ['cut', 'copy', 'paste', PASTE_PLAIN_ROW, 'selectAll', '[separator]', VIEW_ROW],
+    },
+    {
+      platform: 'darwin',
+      canPaste: false,
+      shape: ['cut', 'copy', 'selectAll', '[separator]', VIEW_ROW],
+    },
+    {
+      platform: 'win32',
+      canPaste: true,
+      shape: ['cut', 'copy', 'paste', 'selectAll', '[separator]', VIEW_ROW],
+    },
+    {
+      platform: 'linux',
+      canPaste: true,
+      shape: ['cut', 'copy', 'paste', 'selectAll', '[separator]', VIEW_ROW],
+    },
+  ] as const)(
+    'on $platform with canPaste $canPaste, Paste without formatting follows Paste only on macOS',
+    ({ platform, canPaste, shape }) => {
+      const template = buildSpellcheckMenuTemplate({
+        params: makeParams({ editFlags: { ...allEditFlags, canPaste } }),
+        spellCheckEnabled: true,
+        canChangeSpellCheck: true,
+        canViewInSource: true,
+        actions: makeActions(),
+        platform,
+      });
+      expect(shapeOf(template)).toEqual(shape);
+    },
+  );
+
+  test('the macOS Paste without formatting row is labelled and shows Shift+Command+V', () => {
+    const template = buildSpellcheckMenuTemplate({
+      params: makeParams(),
+      spellCheckEnabled: true,
+      canChangeSpellCheck: true,
+      canViewInSource: true,
+      actions: makeActions(),
+      platform: 'darwin',
+    });
+    const row = template.find((entry) => entry.label === PASTE_PLAIN_ROW);
+    expect(row).toMatchObject({ accelerator: 'Shift+CmdOrCtrl+V' });
+    expect(row?.role).toBeUndefined();
   });
 
   test('edit roles respect editFlags', () => {
@@ -277,6 +329,20 @@ describe('buildSpellcheckMenuTemplate — callback dispatch', () => {
     clickRow(template, 'tech');
     expect(actions.replaceMisspelling).toHaveBeenCalledTimes(1);
     expect(actions.replaceMisspelling).toHaveBeenCalledWith('tech');
+  });
+
+  test('Paste without formatting asks the window for a plain paste', () => {
+    const actions = makeActions();
+    const template = buildSpellcheckMenuTemplate({
+      params: makeParams(),
+      spellCheckEnabled: true,
+      canChangeSpellCheck: true,
+      canViewInSource: true,
+      actions,
+      platform: 'darwin',
+    });
+    clickRow(template, PASTE_PLAIN_ROW);
+    expect(actions.pasteWithoutFormatting).toHaveBeenCalledTimes(1);
   });
 
   test('Add to Dictionary adds the flagged word', () => {

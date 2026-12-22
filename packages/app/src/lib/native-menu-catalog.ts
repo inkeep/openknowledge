@@ -18,6 +18,7 @@ export const NATIVE_MENU_MESSAGES = {
   roleCut: msg`Cut`,
   roleCopy: msg`Copy`,
   rolePaste: msg`Paste`,
+  rolePasteAndMatchStyle: msg`Paste without formatting`,
   roleSelectAll: msg`Select All`,
   roleReload: msg`Reload`,
   roleForceReload: msg`Force Reload`,

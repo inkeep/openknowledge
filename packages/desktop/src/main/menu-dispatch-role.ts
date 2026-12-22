@@ -44,6 +44,9 @@ export function applyMenuDispatchRole(
     case 'paste':
       wc.paste();
       return;
+    case 'pasteAndMatchStyle':
+      wc.pasteAndMatchStyle();
+      return;
     case 'selectAll':
       wc.selectAll();
       return;

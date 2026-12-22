@@ -21,6 +21,7 @@ import {
 } from './comment-scrub.ts';
 import { copiedFormulaMdast } from './inline-math-clipboard.ts';
 import { classifyError, logSerializeFail } from './instrument.ts';
+import { offerCopiedMarkdown } from './own-clipboard-text.ts';
 import {
   labelUserMentionSpans,
   replaceUserMentionsWithText,
@@ -63,7 +64,7 @@ export function createClipboardTextSerializer(deps: WysiwygSerializerDeps) {
       try {
         const stripped = stripEnclosingMarkerWrappers(slice, view.state);
         if (stripped !== slice) {
-          return sliceToMarkdown(stripped, view.state.schema, deps.mdManager);
+          return offerCopiedMarkdown(sliceToMarkdown(stripped, view.state.schema, deps.mdManager));
         }
       } catch (err) {
         logSerializeFail({
@@ -74,7 +75,7 @@ export function createClipboardTextSerializer(deps: WysiwygSerializerDeps) {
       }
     }
     try {
-      return sliceToMarkdown(slice, view.state.schema, deps.mdManager);
+      return offerCopiedMarkdown(sliceToMarkdown(slice, view.state.schema, deps.mdManager));
     } catch (err) {
       logSerializeFail({
         view: 'wysiwyg',

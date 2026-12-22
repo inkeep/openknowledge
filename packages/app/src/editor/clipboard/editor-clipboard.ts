@@ -5,11 +5,13 @@ import type { EditorProps, EditorView } from '@tiptap/pm/view';
 import { createCopyCutHandler } from './handle-copy.ts';
 import { createHandleDrop, createHandlePaste } from './handle-paste.ts';
 import { detectLoneTrustedUrl } from './lone-url.ts';
+import { watchClipboardCopies } from './own-clipboard-text.ts';
 import {
   createClipboardHtmlSerializer,
   createClipboardTextSerializer,
   projectComponentCopySlice,
 } from './serialize.ts';
+import { installShiftTracker } from './shift-tracker.ts';
 import type { UserMentionNameResolver } from './user-mention-clipboard.ts';
 
 type EditorClipboardProps = Pick<
@@ -44,6 +46,8 @@ export function createEditorClipboard(deps: {
   readonly resolveUserMentionName?: UserMentionNameResolver;
   readonly takePastedImageFiles?: (view: EditorView, files: readonly File[]) => boolean;
 }): EditorClipboard {
+  installShiftTracker();
+  watchClipboardCopies();
   const mdManager = new MarkdownManager({
     extensions: coreExtensions,
     unknownComponents: 'source',

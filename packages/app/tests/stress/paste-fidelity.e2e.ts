@@ -12,6 +12,7 @@ import {
   simulateCopyAndRead,
   simulateCutAndRead,
   test,
+  toggleMode,
   waitForActiveEditor,
   waitForPmSelectionInNode,
   waitForActiveProviderSynced as waitForProvider,
@@ -341,15 +342,78 @@ test.describe('Paste from vendor HTML → structured content through Branch D', 
   });
 });
 
+type CopyNewsWindow = Window & { okCopyNews?: number };
+
+async function placeCaretAtEnd(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const editor = window.__activeEditor;
+    if (!editor) throw new Error('window.__activeEditor not set');
+    editor.commands.focus('end');
+  });
+}
+
+async function whileWindowIsBusy<T>(page: Page, work: () => Promise<T>): Promise<T> {
+  const blocked = Promise.withResolvers<void>();
+  const released = Promise.withResolvers<void>();
+  await page.route('**/keep-this-window-busy', async (route) => {
+    blocked.resolve();
+    await released.promise;
+    await route.fulfill({ status: 204 });
+  });
+  const busy = page.evaluate(() => {
+    const request = new XMLHttpRequest();
+    request.open('GET', '/keep-this-window-busy', false);
+    request.send();
+  });
+  await blocked.promise;
+  try {
+    return await work();
+  } finally {
+    released.resolve();
+    await busy;
+  }
+}
+
+function listenOnTheAppCopyChannel(): void {
+  const NativeChannel = window.BroadcastChannel;
+  let heard = 0;
+  window.BroadcastChannel = class extends NativeChannel {
+    constructor(name: string) {
+      super(name);
+      if (name !== 'ok-visual-editor-copy') return;
+      this.addEventListener('message', ({ data }: MessageEvent<{ kind?: string }>) => {
+        if (data.kind !== 'copied') return;
+        heard += 1;
+        (window as CopyNewsWindow).okCopyNews = heard;
+      });
+    }
+  };
+}
+
+async function openEditor(page: Page, documentPath: string): Promise<void> {
+  await page.goto(`/#/${documentPath}.md`);
+  await waitForProvider(page);
+  await page.waitForSelector('.ProseMirror:not(.composer-prosemirror)');
+}
+
+async function openOtherWindow(page: Page, documentPath: string): Promise<Page> {
+  const other = await page.context().newPage();
+  await other.addInitScript(listenOnTheAppCopyChannel);
+  await openEditor(other, documentPath);
+  return other;
+}
+
+async function expectCopyNews(page: Page, count: number): Promise<void> {
+  await expect.poll(() => page.evaluate(() => (window as CopyNewsWindow).okCopyNews)).toBe(count);
+}
+
 test.describe('WYSIWYG FR-specific paste behavior', () => {
   let documentPath: string;
 
   test.beforeEach(async ({ page, api }) => {
     documentPath = `test-paste-fr-${randomUUID().slice(0, 8)}`;
     await api.createPage(`${documentPath}.md`);
-    await page.goto(`/#/${documentPath}.md`);
-    await waitForProvider(page);
-    await page.waitForSelector('.ProseMirror:not(.composer-prosemirror)');
+    await openEditor(page, documentPath);
     await page.click('.ProseMirror:not(.composer-prosemirror)', { position: { x: 4, y: 4 } });
   });
 
@@ -376,6 +440,249 @@ test.describe('WYSIWYG FR-specific paste behavior', () => {
       expect(content).toContain('markdown heading');
       expect(content).toContain('bullet');
     }).toPass({ timeout: 5_000 });
+  });
+
+  test('FR-17: the first paste while Shift is held keeps text/plain verbatim, though the event carries no shiftKey', async ({
+    page,
+  }) => {
+    const editor = page.locator('.ProseMirror:not(.composer-prosemirror)');
+    await page.keyboard.down('Shift');
+    await pasteWithMimes(page, { 'text/plain': 'Review the **launch checklist** with Sarah' });
+    await page.keyboard.up('Shift');
+    await expect(editor).toContainText('Review the **launch checklist** with Sarah');
+    await expect(editor.locator('strong')).toHaveCount(0);
+  });
+
+  test('FR-17: Cmd+Shift+V of text copied from this editor pastes what the reader saw, without Markdown syntax', async ({
+    page,
+    api,
+  }) => {
+    await api.replaceDoc(
+      documentPath,
+      'Plain **bold** _italic_ <u>under</u> ~~struck~~ `code` ==marked== [[Page|Alias]] and a [link](https://example.com).\n',
+    );
+    await expect.poll(() => getYText(page)).toContain('[[Page|Alias]]');
+    const copied = await simulateCopyAndRead(page, 'wysiwyg');
+    expect(copied.plain).toContain('**bold**');
+
+    await pasteWithMimes(page, { 'text/plain': copied.plain }, { shiftKey: true });
+
+    const seen = 'Plain bold italic under struck code marked Alias and a link.';
+    await expect.poll(() => getYText(page)).toContain(seen);
+    const editor = page.locator('.ProseMirror:not(.composer-prosemirror)');
+    await expect(editor).toHaveText(seen);
+    const formatted = editor.locator('strong, em, u, s, code, mark, a, [data-wiki-link]');
+    await expect(formatted).toHaveCount(0);
+  });
+
+  test('an ordinary paste of text copied from this editor keeps its formatting when the HTML is missing', async ({
+    page,
+    api,
+  }) => {
+    await api.replaceDoc(documentPath, 'Review the **launch checklist** with Sarah.\n');
+    await expect.poll(() => getYText(page)).toContain('launch checklist');
+    const copied = await simulateCopyAndRead(page, 'wysiwyg');
+    await placeCaretAtEnd(page);
+
+    await pasteWithMimes(page, { 'text/plain': copied.plain });
+
+    const editor = page.locator('.ProseMirror:not(.composer-prosemirror)');
+    await expect(editor.locator('strong')).toHaveText(['launch checklist', 'launch checklist']);
+  });
+
+  test('FR-17: Cmd+Shift+V of copied equations pastes their formulas', async ({ page, api }) => {
+    await api.replaceDoc(
+      documentPath,
+      'Energy $E=mc^2$ and $$a$b$$ here.\n\n$$\na^2+b^2=c^2\n$$\n',
+    );
+    await expect.poll(() => getYText(page)).toContain('a^2+b^2=c^2');
+    const copied = await simulateCopyAndRead(page, 'wysiwyg');
+
+    await pasteWithMimes(page, { 'text/plain': copied.plain }, { shiftKey: true });
+
+    const editor = page.locator('.ProseMirror:not(.composer-prosemirror)');
+    await expect
+      .poll(() => editor.textContent())
+      .toContain('Energy $E=mc^2$ and $$a$b$$ here.\n\n$$\na^2+b^2=c^2\n$$');
+    await expect(
+      editor.locator('[data-component-type="math-inline"], [data-jsx-component]'),
+    ).toHaveCount(0);
+  });
+
+  test('FR-17: Cmd+Shift+V of copied HTML blocks and link definitions pastes the text they show', async ({
+    page,
+    api,
+  }) => {
+    await api.replaceDoc(
+      documentPath,
+      'Before.\n\n<div>\nhi there\n</div>\n\n[x]: https://example.com\n\nAfter.\n',
+    );
+    await expect.poll(() => getYText(page)).toContain('[x]: https://example.com');
+    const copied = await simulateCopyAndRead(page, 'wysiwyg');
+
+    await pasteWithMimes(page, { 'text/plain': copied.plain }, { shiftKey: true });
+
+    const editor = page.locator('.ProseMirror:not(.composer-prosemirror)');
+    await expect
+      .poll(() => editor.textContent())
+      .toContain('<div>\nhi there\n</div>\n\n[x]: https://example.com\n\nAfter.');
+    await expect(editor.locator('[data-html-block], [data-link-ref-def]')).toHaveCount(0);
+  });
+
+  test('FR-17: Copy with nothing selected leaves the last copy recognized', async ({
+    page,
+    api,
+  }) => {
+    await api.replaceDoc(documentPath, 'Plain **bold** and _italic_ words.\n');
+    await expect.poll(() => getYText(page)).toContain('**bold**');
+    const copied = await simulateCopyAndRead(page, 'wysiwyg');
+    await placeCaretAtEnd(page);
+    await page.keyboard.press('ControlOrMeta+C');
+
+    await pasteWithMimes(page, { 'text/plain': copied.plain }, { shiftKey: true });
+
+    await expect.poll(() => getYText(page)).toContain('words.Plain bold and italic words.');
+  });
+
+  test('FR-17: Copy at a caret in the Markdown editor leaves the last copy recognized', async ({
+    page,
+    api,
+  }) => {
+    await api.replaceDoc(documentPath, 'Plain **bold** and _italic_ words.\n');
+    await expect.poll(() => getYText(page)).toContain('**bold**');
+    const copied = await simulateCopyAndRead(page, 'wysiwyg');
+    await toggleMode(page, 'source');
+    await expect(page.locator('.cm-content')).toContainText('**bold**');
+    await page.locator('.cm-content').click();
+    await page.keyboard.press('ControlOrMeta+C');
+    await toggleMode(page, 'wysiwyg');
+    await placeCaretAtEnd(page);
+
+    await pasteWithMimes(page, { 'text/plain': copied.plain }, { shiftKey: true });
+
+    await expect.poll(() => getYText(page)).toContain('words.Plain bold and italic words.');
+  });
+
+  test('FR-17: a drag after a copy leaves the copy recognized', async ({ page, api }) => {
+    await api.replaceDoc(documentPath, 'Copied **bold** words.\n\nDragged _italic_ words.\n');
+    await expect.poll(() => getYText(page)).toContain('Dragged');
+    const copied = await simulateCopyAndRead(page, 'wysiwyg');
+    await selectText(page, 'Dragged');
+    await page.evaluate(() => {
+      const editor = document.querySelector('.ProseMirror:not(.composer-prosemirror)');
+      if (!editor) throw new Error('ProseMirror editor not found');
+      editor.dispatchEvent(
+        new DragEvent('dragstart', { dataTransfer: new DataTransfer(), bubbles: true }),
+      );
+    });
+
+    await pasteWithMimes(page, { 'text/plain': copied.plain }, { shiftKey: true });
+
+    await expect.poll(() => getYText(page)).toContain('Copied bold words.');
+  });
+
+  test('FR-17: text copied somewhere other than the visual editor stays verbatim', async ({
+    page,
+    api,
+  }) => {
+    await api.replaceDoc(documentPath, 'Review the **launch checklist** with Sarah.\n');
+    await expect.poll(() => getYText(page)).toContain('launch checklist');
+    const copied = await simulateCopyAndRead(page, 'wysiwyg');
+    await page.evaluate((text) => {
+      const dt = new DataTransfer();
+      dt.setData('text/plain', text);
+      document.body.dispatchEvent(
+        new ClipboardEvent('copy', { clipboardData: dt, bubbles: true, cancelable: true }),
+      );
+    }, copied.plain);
+
+    await pasteWithMimes(page, { 'text/plain': copied.plain }, { shiftKey: true });
+
+    const editor = page.locator('.ProseMirror:not(.composer-prosemirror)');
+    await expect(editor).toContainText('Review the **launch checklist** with Sarah.');
+    await expect(editor.locator('strong')).toHaveCount(0);
+  });
+
+  test('FR-17: Cmd+Shift+V in another window recognizes a copy from this one', async ({
+    page,
+    api,
+  }) => {
+    await api.replaceDoc(documentPath, 'Plain **bold** and _italic_ words.\n');
+    await expect.poll(() => getYText(page)).toContain('**bold**');
+    const other = await openOtherWindow(page, documentPath);
+    const copied = await simulateCopyAndRead(page, 'wysiwyg');
+    await expectCopyNews(other, 1);
+
+    await pasteWithMimes(other, { 'text/plain': copied.plain }, { shiftKey: true });
+
+    await expect.poll(() => getYText(other)).toContain('Plain bold and italic words.');
+    await other.close();
+  });
+
+  test('FR-17: Cmd+Shift+V in a window opened after the copy recognizes it', async ({
+    page,
+    api,
+  }) => {
+    await api.replaceDoc(documentPath, 'Plain **bold** and _italic_ words.\n');
+    await expect.poll(() => getYText(page)).toContain('**bold**');
+    const copied = await simulateCopyAndRead(page, 'wysiwyg');
+    const other = await openOtherWindow(page, documentPath);
+    await expectCopyNews(other, 1);
+
+    await pasteWithMimes(other, { 'text/plain': copied.plain }, { shiftKey: true });
+
+    await expect.poll(() => getYText(other)).toContain('Plain bold and italic words.');
+    await other.close();
+  });
+
+  test('FR-17: a newer copy replaces the one that another window remembers, though the clock moved back', async ({
+    page,
+    api,
+  }) => {
+    await api.replaceDoc(documentPath, 'Older **bold** words.\n');
+    await expect.poll(() => getYText(page)).toContain('**bold**');
+    await simulateCopyAndRead(page, 'wysiwyg');
+    const other = await openOtherWindow(page, documentPath);
+    await expectCopyNews(other, 1);
+    await page.evaluate(() => {
+      const now = Date.now;
+      Date.now = () => now() - 3_600_000;
+    });
+    await api.replaceDoc(documentPath, 'Newer _italic_ words.\n');
+    await expect.poll(() => getYText(page)).toContain('_italic_');
+    await expect.poll(() => getYText(other)).toContain('_italic_');
+    const newer = await simulateCopyAndRead(page, 'wysiwyg');
+    await expectCopyNews(other, 2);
+    await placeCaretAtEnd(other);
+
+    await pasteWithMimes(other, { 'text/plain': newer.plain }, { shiftKey: true });
+
+    await expect.poll(() => getYText(other)).toContain('words.Newer italic words.');
+    await other.close();
+  });
+
+  test('FR-17: an older copy from a busy window that answers late does not replace a newer one', async ({
+    page,
+    api,
+  }) => {
+    await api.replaceDoc(documentPath, 'Older **bold** words.\n');
+    await expect.poll(() => getYText(page)).toContain('**bold**');
+    await simulateCopyAndRead(page, 'wysiwyg');
+    const newerPath = `${documentPath}-newer`;
+    await api.createPage(`${newerPath}.md`);
+    await api.replaceDoc(newerPath, 'Newer _italic_ words.\n');
+    const { other, newer } = await whileWindowIsBusy(page, async () => {
+      const opened = await openOtherWindow(page, newerPath);
+      await expect.poll(() => getYText(opened)).toContain('_italic_');
+      return { other: opened, newer: await simulateCopyAndRead(opened, 'wysiwyg') };
+    });
+    await expectCopyNews(other, 1);
+    await placeCaretAtEnd(other);
+
+    await pasteWithMimes(other, { 'text/plain': newer.plain }, { shiftKey: true });
+
+    await expect.poll(() => getYText(other)).toContain('words.Newer italic words.');
+    await other.close();
   });
 
   test('FR-17: Cmd+Shift+V inserts text/plain verbatim regardless of HTML', async ({ page }) => {

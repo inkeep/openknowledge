@@ -3,13 +3,14 @@
 import type { MarkdownManager } from '@inkeep/openknowledge-core/markdown';
 import { htmlToMdast, mdastToMarkdown } from '@inkeep/openknowledge-core/markdown/html-to-mdast';
 import type { JSONContent } from '@tiptap/core';
-import { Fragment, type Node as ProseMirrorNode } from '@tiptap/pm/model';
+import { DOMSerializer, Fragment, type Node as ProseMirrorNode } from '@tiptap/pm/model';
 import { type EditorState, TextSelection, type Transaction } from '@tiptap/pm/state';
 import type { EditorView } from '@tiptap/pm/view';
 import { PREVENT_AUTOLINK_META } from '../gfm-autolink-plugin.ts';
 import { placeCaretAfterPastedImage } from '../selection/place-caret.ts';
 import { OK_INTERNAL_CLIPBOARD_MIME } from './comment-scrub.ts';
 import { type ClipboardSource, detectSource } from './detect-source.ts';
+import { delimiterOf } from './inline-math-clipboard.ts';
 import {
   type ClipboardBranch,
   classifyError,
@@ -20,7 +21,10 @@ import {
 import { isMarkdown } from './is-markdown.ts';
 import { refuseLocalRenderUrls, transferCarriesLocalRenderUrl } from './local-render-transfer.ts';
 import { detectCopiedLinkHref, detectLoneGfmUrl, detectLoneTrustedUrl } from './lone-url.ts';
+import { sourceFallbackFormFor } from './non-portable-render-source-fallback.ts';
+import { isLastCopiedMarkdown } from './own-clipboard-text.ts';
 import { notifyPasteDegraded } from './paste-failure-toast.ts';
+import { isRequestedPlainPaste } from './plain-paste-request.ts';
 import { pasteShiftHeld } from './shift-tracker.ts';
 
 interface PasteDispatcherDeps {
@@ -67,8 +71,13 @@ function handleDropOrPaste(
   const plain = dt.getData('text/plain');
   const html = dt.getData('text/html');
 
-  if (isShiftHeldForSurface(event, surface)) {
-    if (plain) insertPlainText(view, plain);
+  if (isPlainPasteForSurface(event, surface)) {
+    if (plain) {
+      insertPlainText(
+        view,
+        isLastCopiedMarkdown(plain) ? visibleTextOf(view, plain, deps, source) : plain,
+      );
+    }
     logSourceDetected({ view: 'wysiwyg', branch: 'shift', source });
     logIfSlow(start, { op: surface, view: 'wysiwyg', branch: 'shift', source });
     return true;
@@ -229,11 +238,13 @@ function imageCountOfImageOnlyTree(mdast: ClipboardMdast): number | null {
   return images;
 }
 
-function isShiftHeldForSurface(
+function isPlainPasteForSurface(
   event: ClipboardEvent | DragEvent,
   surface: DispatchSurface,
 ): boolean {
-  if (surface === 'paste') return pasteShiftHeld(event as ClipboardEvent);
+  if (surface === 'paste') {
+    return pasteShiftHeld(event as ClipboardEvent) || isRequestedPlainPaste(event);
+  }
   return (event as DragEvent).shiftKey === true;
 }
 
@@ -273,6 +284,73 @@ function linkifySelection(view: EditorView, href: string, source: ClipboardSourc
     notifyPasteDegraded('wysiwyg', 'Pasted without linking — the link could not be applied.');
     return false;
   }
+}
+
+function visibleTextOf(
+  view: EditorView,
+  markdown: string,
+  deps: PasteDispatcherDeps,
+  source: ClipboardSource,
+): string {
+  let json: JSONContent;
+  try {
+    json = deps.mdManager.parse(markdown);
+  } catch (err) {
+    logVisibleTextFail('mdManagerParse', err, source);
+    return markdown;
+  }
+  try {
+    const { schema } = view.state;
+    return renderedText(schema.nodeFromJSON(json), DOMSerializer.fromSchema(schema));
+  } catch (err) {
+    logVisibleTextFail('applyJsonSlice', err, source);
+    return markdown;
+  }
+}
+
+function renderedText(doc: ProseMirrorNode, dom: DOMSerializer): string {
+  const blocks: string[] = [];
+  doc.descendants((node) => {
+    const sourceForm = sourceFallbackFormFor(node);
+    if (sourceForm) {
+      blocks.push(sourceForm.source);
+      return false;
+    }
+    if (node.isTextblock) {
+      blocks.push(node.textBetween(0, node.content.size, '', (leaf) => leafText(leaf, dom)));
+      return false;
+    }
+    if (node.isBlock && node.isLeaf) {
+      const text = leafText(node, dom);
+      if (text) blocks.push(text);
+    }
+    return true;
+  });
+  return blocks.join('\n\n');
+}
+
+function leafText(leaf: ProseMirrorNode, dom: DOMSerializer): string {
+  if (leaf.type.name === 'hardBreak') return '\n';
+  if (leaf.type.name === 'mathInline') {
+    const delimiter = delimiterOf(leaf.attrs.sourceDelimiter);
+    return `${delimiter}${String(leaf.attrs.formula ?? '')}${delimiter}`;
+  }
+  return dom.serializeNode(leaf).textContent ?? '';
+}
+
+function logVisibleTextFail(
+  stage: 'mdManagerParse' | 'applyJsonSlice',
+  err: unknown,
+  source: ClipboardSource,
+): void {
+  logConversionFail({
+    view: 'wysiwyg',
+    stage,
+    source,
+    branch: 'shift',
+    reason: (err as Error)?.message ?? 'unknown',
+    errorClass: classifyError(err),
+  });
 }
 
 function insertPlainText(view: EditorView, text: string): void {

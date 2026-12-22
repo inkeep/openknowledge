@@ -16,6 +16,7 @@ export interface SpellcheckMenuActions {
   readonly lookUp: () => void;
   readonly search: (query: string) => void;
   readonly viewInSource: () => void;
+  readonly pasteWithoutFormatting: () => void;
 }
 
 export interface BuildSpellcheckMenuTemplateParams {
@@ -25,6 +26,7 @@ export interface BuildSpellcheckMenuTemplateParams {
   readonly canViewInSource: boolean;
   readonly actions: SpellcheckMenuActions;
   readonly translate?: MenuTranslator;
+  readonly platform?: NodeJS.Platform;
 }
 
 const LOOKUP_LABEL_MAX = 50;
@@ -45,7 +47,18 @@ export function buildSpellcheckMenuTemplate(
   const editSection: MenuItemConstructorOptions[] = [];
   if (editFlags.canCut) editSection.push(roleRow('cut', NATIVE_MENU_LABELS.roleCut));
   if (editFlags.canCopy) editSection.push(roleRow('copy', NATIVE_MENU_LABELS.roleCopy));
-  if (editFlags.canPaste) editSection.push(roleRow('paste', NATIVE_MENU_LABELS.rolePaste));
+  if (editFlags.canPaste) {
+    editSection.push(roleRow('paste', NATIVE_MENU_LABELS.rolePaste));
+    if (input.platform === 'darwin') {
+      editSection.push({
+        label: translate(NATIVE_MENU_LABELS.rolePasteAndMatchStyle),
+        accelerator: 'Shift+CmdOrCtrl+V',
+        click: () => {
+          actions.pasteWithoutFormatting();
+        },
+      });
+    }
+  }
   if (editFlags.canSelectAll)
     editSection.push(roleRow('selectAll', NATIVE_MENU_LABELS.roleSelectAll));
 

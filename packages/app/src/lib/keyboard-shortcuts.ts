@@ -604,6 +604,22 @@ const KEYBOARD_SHORTCUT_DEFINITIONS = [
     bindings: [{ mac: '⇧⌘ H', windowsLinux: 'Ctrl Shift H' }],
   },
   {
+    id: 'format-clear',
+    category: 'wysiwyg',
+    title: msg`Clear formatting`,
+    description: msg`Remove text formatting from the selection. Links and comments stay.`,
+    scope: msg`Visual editor`,
+    bindings: [{ mac: '⌥⌘ \\', windowsLinux: 'Ctrl Alt \\' }],
+  },
+  {
+    id: 'paste-plain-text',
+    category: 'general',
+    title: msg`Paste without formatting`,
+    description: msg`Paste copied text without its formatting. In Safari, press ⌥⇧⌘V.`,
+    scope: msg`Editor`,
+    bindings: [{ mac: '⇧⌘ V', windowsLinux: 'Ctrl Shift V' }],
+  },
+  {
     id: 'add-link',
     category: 'wysiwyg',
     title: msg`Add link`,
@@ -1005,6 +1021,7 @@ const SPOKEN_SHORTCUT_REPLACEMENTS: Array<[RegExp, string]> = [
   [/\]/g, ' Right Bracket '],
   [/,/g, ' Comma '],
   [/\./g, ' Period '],
+  [/\\/g, ' Backslash '],
   [/\bCtrl\b/g, ' Control '],
 ];
 

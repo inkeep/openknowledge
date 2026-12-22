@@ -17,23 +17,23 @@ export function resolveMenuActionTarget<TSender, TWindow>(
   return deps.getFocusedWindow() ?? deps.getAllWindows()[0] ?? null;
 }
 
-type EditHistoryDirection = 'undo' | 'redo';
+export type RoutedEditCommand = 'undo' | 'redo' | 'pasteAndMatchStyle';
 
-interface EditHistoryRouteDeps<TContents> {
+interface EditCommandRouteDeps<TContents> {
   runsAppRenderer: (contents: TContents) => boolean;
-  sendToAppRenderer: (direction: EditHistoryDirection, contents: TContents | null) => void;
+  sendToAppRenderer: (command: RoutedEditCommand, contents: TContents | null) => void;
 }
 
-export function routeEditHistory<TContents extends Record<EditHistoryDirection, () => void>>(
-  direction: EditHistoryDirection,
+export function routeEditCommand<TContents extends Record<RoutedEditCommand, () => void>>(
+  command: RoutedEditCommand,
   focused: TContents | null,
-  deps: EditHistoryRouteDeps<TContents>,
+  deps: EditCommandRouteDeps<TContents>,
 ): void {
   if (focused !== null && !deps.runsAppRenderer(focused)) {
-    focused[direction]();
+    focused[command]();
     return;
   }
-  deps.sendToAppRenderer(direction, focused);
+  deps.sendToAppRenderer(command, focused);
 }
 
 export const LAUNCHER_FREE_ORIGIN: OkMenuActionOrigin = Object.freeze({ launcherBorne: false });

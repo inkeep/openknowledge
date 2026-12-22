@@ -8,6 +8,7 @@ import {
 function makeWindow() {
   const webContents = {
     undo: vi.fn(),
+    pasteAndMatchStyle: vi.fn(),
     toggleDevTools: vi.fn(),
   };
   const win = {
@@ -60,10 +61,12 @@ describe('applyMenuDispatchRole', () => {
     const deps = makeDeps({ resolveWindow: vi.fn(() => win as unknown as BrowserWindow) });
 
     applyMenuDispatchRole('undo', sender, deps);
+    applyMenuDispatchRole('pasteAndMatchStyle', sender, deps);
     applyMenuDispatchRole('toggleFullScreen', sender, deps);
 
     expect(deps.resolveWindow).toHaveBeenCalledWith(sender);
     expect(webContents.undo).toHaveBeenCalledTimes(1);
+    expect(webContents.pasteAndMatchStyle).toHaveBeenCalledTimes(1);
     expect(win.setFullScreen).toHaveBeenCalledWith(true);
   });
 

@@ -35,6 +35,7 @@ export const OK_MENU_ACTIONS = [
   'sign-in',
   'undo',
   'redo',
+  'paste-without-formatting',
 ] as const satisfies readonly OkMenuAction[];
 
 type _MenuActionDrift = Exclude<OkMenuAction, (typeof OK_MENU_ACTIONS)[number]>;

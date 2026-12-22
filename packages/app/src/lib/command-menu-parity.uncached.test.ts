@@ -95,6 +95,10 @@ const PALETTE_COMMAND_LABELS = new Set<string>([
 const APP_RESERVED_LABELS = new Map<string, string>([
   ['Undo', 'Edit menu history; a text field or the file tree takes it, not a palette row'],
   ['Redo', 'Edit menu history; a text field or the file tree takes it, not a palette row'],
+  [
+    'Paste without formatting',
+    'Edit menu paste; the focused editor or text field takes it, not a palette row',
+  ],
   ['Uninstall OpenKnowledge', 'rare + destructive; deliberately not a quick-launch row'],
   ['New Terminal Window', 'opens directly in main with no renderer handler; window management'],
   ['New window', 'opens a window from main with no renderer handler; window management (W12)'],
@@ -141,6 +145,7 @@ function makeFullDeps(): MenuDeps {
     onMoveToTrash: noop,
     onUndo: noop,
     onRedo: noop,
+    onPasteWithoutFormatting: noop,
     onCloseActiveTabOrWindow: noop,
     onRevealInFinder: noop,
     onSendToAi: noop,
@@ -341,6 +346,7 @@ describe('command-menu parity ratchet', () => {
     { menuLabel: 'Hide Terminal', shortcutId: 'toggle-terminal-panel' },
     { menuLabel: 'Hide Agents', shortcutId: 'toggle-agent-panel' },
     { menuLabel: 'Show hidden files', shortcutId: 'toggle-show-hidden-files' },
+    { menuLabel: 'Paste without formatting', shortcutId: 'paste-plain-text' },
   ];
 
   function chordTokens(s: string): string {

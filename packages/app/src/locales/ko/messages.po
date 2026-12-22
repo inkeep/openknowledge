@@ -3916,6 +3916,9 @@ msgstr "{keyName} 지우기"
 msgid "Clear color"
 msgstr "색상 지우기"
 
+msgid "Clear formatting"
+msgstr "서식 지우기"
+
 msgid "Clear history search"
 msgstr "기록 검색 지우기"
 
@@ -11532,6 +11535,9 @@ msgstr "이 폴더의 일부를 읽을 수 없습니다."
 msgid "Paste"
 msgstr "붙여넣기"
 
+msgid "Paste copied text without its formatting. In Safari, press ⌥⇧⌘V."
+msgstr "복사한 텍스트를 서식 없이 붙여넣습니다. Safari에서는 ⌥⇧⌘V를 누르세요."
+
 msgid "Paste duplicate"
 msgstr "복제하여 붙여넣기"
 
@@ -11555,6 +11561,9 @@ msgstr "이 MCP 주소를 AI 도구의 MCP 또는 커넥터 설정에 붙여넣�
 
 msgid "Paste was incomplete — {chunksCompleted} of {totalChunks} chunks landed.{restoreSuffix}"
 msgstr "붙여넣기가 완료되지 않았습니다. {chunksCompleted}/{totalChunks}개 청크가 적용되었습니다.{restoreSuffix}"
+
+msgid "Paste without formatting"
+msgstr "서식 없이 붙여넣기"
 
 msgid "Paste YAML or JSON in either base16 layout to overwrite this theme. Use Copy as YAML to export it."
 msgstr "이 테마를 덮어쓰려면 base16 레이아웃 중 하나로 된 YAML 또는 JSON을 붙여넣으세요. 내보내려면 “YAML로 복사”를 사용하세요."
@@ -12463,6 +12472,9 @@ msgstr "선택 영역 제거"
 
 msgid "Remove surrounding spaces or the final dot from “{name}”."
 msgstr "“{name}” 앞뒤의 공백이나 끝에 있는 마침표를 삭제하세요."
+
+msgid "Remove text formatting from the selection. Links and comments stay."
+msgstr "선택한 텍스트의 서식을 지웁니다. 링크와 댓글은 유지됩니다."
 
 msgid "Remove the passage from {docLabel}"
 msgstr "{docLabel}의 구절 제거"

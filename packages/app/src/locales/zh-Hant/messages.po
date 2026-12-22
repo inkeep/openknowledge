@@ -3916,6 +3916,9 @@ msgstr "清除 {keyName}"
 msgid "Clear color"
 msgstr "清除顏色"
 
+msgid "Clear formatting"
+msgstr "清除格式"
+
 msgid "Clear history search"
 msgstr "清除聊天記錄搜尋"
 
@@ -11532,6 +11535,9 @@ msgstr "這個資料夾的部分內容無法讀取。"
 msgid "Paste"
 msgstr "貼上"
 
+msgid "Paste copied text without its formatting. In Safari, press ⌥⇧⌘V."
+msgstr "貼上複製的文字，不含格式。在 Safari 中，請按 ⌥⇧⌘V。"
+
 msgid "Paste duplicate"
 msgstr "貼上副本"
 
@@ -11555,6 +11561,9 @@ msgstr "將此 MCP 位址貼到你的 AI 工具的 MCP 或連接器設定中，�
 
 msgid "Paste was incomplete — {chunksCompleted} of {totalChunks} chunks landed.{restoreSuffix}"
 msgstr "貼上不完整——{totalChunks} 個區塊中只完成了 {chunksCompleted} 個。{restoreSuffix}"
+
+msgid "Paste without formatting"
+msgstr "無格式貼上"
 
 msgid "Paste YAML or JSON in either base16 layout to overwrite this theme. Use Copy as YAML to export it."
 msgstr "貼上 YAML 或 JSON（兩種 base16 排版都可以）以覆寫此主題。如需匯出，請使用「複製為 YAML」。"
@@ -12463,6 +12472,9 @@ msgstr "移除選取範圍"
 
 msgid "Remove surrounding spaces or the final dot from “{name}”."
 msgstr "請移除「{name}」前後的空格或結尾的句點。"
+
+msgid "Remove text formatting from the selection. Links and comments stay."
+msgstr "清除所選文字的格式。連結和註解會保留。"
 
 msgid "Remove the passage from {docLabel}"
 msgstr "移除來自 {docLabel} 的段落"

@@ -17,6 +17,10 @@ export const APP_RESERVED_IDS = new Map<string, string>([
   ['sign-in', 'sent by the menu bar or tray Sign In… row; the window starts its own Cloud sign-in'],
   ['undo', 'Edit menu history; a text field or the file tree takes it, not a palette row'],
   ['redo', 'Edit menu history; a text field or the file tree takes it, not a palette row'],
+  [
+    'paste-without-formatting',
+    'Edit menu and editor right-click paste; the focused editor or text field takes it, not a palette row',
+  ],
 ]);
 
 export const MAIN_ROUTED_PALETTE_IDS = new Map<string, string>([

@@ -13,6 +13,7 @@ export const NATIVE_MENU_LABELS = {
   roleCut: 'Cut',
   roleCopy: 'Copy',
   rolePaste: 'Paste',
+  rolePasteAndMatchStyle: 'Paste without formatting',
   roleSelectAll: 'Select All',
   roleReload: 'Reload',
   roleForceReload: 'Force Reload',

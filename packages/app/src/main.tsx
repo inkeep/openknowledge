@@ -29,6 +29,7 @@ import { lazyWithPreload } from '@/lib/lazy-with-preload';
 import { toast } from '@/lib/toast';
 import '@/lib/desktop-bridge-types';
 import { installCloudBugReportSendToasts } from '@/components/CloudBugReportSendToast';
+import { installPasteWithoutFormattingMenuRoute } from '@/editor/clipboard/plain-paste-request';
 import { CancelledImportNotices } from '@/editor/image-upload/cancelled-import-notices';
 import { installCloudUploadUnloadHandlers } from '@/editor/image-upload/cloud-upload-queue';
 import { holdBrainAdmission } from '@/lib/brain-admission';
@@ -199,6 +200,7 @@ if (typeof window !== 'undefined') {
 
 if (typeof window !== 'undefined' && window.okDesktop?.menu != null) {
   installEditHistoryMenuRoute(window.okDesktop.menu);
+  installPasteWithoutFormattingMenuRoute(window.okDesktop.menu);
 }
 
 if (typeof window !== 'undefined') {

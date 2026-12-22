@@ -3916,6 +3916,9 @@ msgstr "Limpar {keyName}"
 msgid "Clear color"
 msgstr "Limpar cor"
 
+msgid "Clear formatting"
+msgstr "Limpar formatação"
+
 msgid "Clear history search"
 msgstr "Limpar busca do histórico"
 
@@ -11532,6 +11535,9 @@ msgstr "Parte desta pasta não pode ser lida."
 msgid "Paste"
 msgstr "Colar"
 
+msgid "Paste copied text without its formatting. In Safari, press ⌥⇧⌘V."
+msgstr "Cola o texto copiado sem a formatação. No Safari, pressione ⌥⇧⌘V."
+
 msgid "Paste duplicate"
 msgstr "Colar duplicado"
 
@@ -11555,6 +11561,9 @@ msgstr "Cole este endereço MCP nas configurações de MCP ou de conectores da s
 
 msgid "Paste was incomplete — {chunksCompleted} of {totalChunks} chunks landed.{restoreSuffix}"
 msgstr "A colagem ficou incompleta — chegaram {chunksCompleted} de {totalChunks} pedaços.{restoreSuffix}"
+
+msgid "Paste without formatting"
+msgstr "Colar sem formatação"
 
 msgid "Paste YAML or JSON in either base16 layout to overwrite this theme. Use Copy as YAML to export it."
 msgstr "Cole YAML ou JSON, em qualquer um dos dois formatos base16, para sobrescrever este tema. Use “Copiar como YAML” para exportá-lo."
@@ -12463,6 +12472,9 @@ msgstr "Remover a seleção"
 
 msgid "Remove surrounding spaces or the final dot from “{name}”."
 msgstr "Remova os espaços no início e no fim ou o ponto final de “{name}”."
+
+msgid "Remove text formatting from the selection. Links and comments stay."
+msgstr "Remove a formatação do texto selecionado. Links e comentários continuam."
 
 msgid "Remove the passage from {docLabel}"
 msgstr "Remover o trecho de {docLabel}"

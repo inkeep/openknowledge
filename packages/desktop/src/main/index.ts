@@ -573,8 +573,9 @@ import { buildDockMenuTemplate, buildWindowsTaskbarTasks, installApplicationMenu
 import {
   LAUNCHER_FREE_ORIGIN,
   originForMenuDispatch,
+  type RoutedEditCommand,
   resolveMenuActionTarget,
-  routeEditHistory,
+  routeEditCommand,
 } from './menu-action-target.ts';
 import { dispatchMenuCommand, offeredRecentFiles } from './menu-dispatch-command.ts';
 import { menuDispatchHelpLinkUrl } from './menu-dispatch-help-link.ts';
@@ -994,6 +995,10 @@ function attachSpellcheckMenuToWindow(win: BrowserWindow): void {
   const openExternalSafely = handleShellOpenExternal({
     openExternal: (url) => shell.openExternal(url),
   });
+  const sendToThisWindow = (action: OkMenuAction) => {
+    if (win.isDestroyed()) return;
+    sendToRenderer(win.webContents, 'ok:menu-action', { action, origin: LAUNCHER_FREE_ORIGIN });
+  };
   attachSpellcheckContextMenu(win.webContents, {
     isSpellCheckEnabled: spellingEnabled,
     canChangeSpellCheck: personalSettings.canChangeSpelling,
@@ -1007,15 +1012,13 @@ function attachSpellcheckMenuToWindow(win: BrowserWindow): void {
         getLogger('spellcheck-menu').warn({ err, url }, 'context-menu search openExternal failed');
       });
     },
-    viewInSource: () => {
-      if (win.isDestroyed()) return;
-      sendToRenderer(win.webContents, 'ok:menu-action', {
-        action: 'toggle-source',
-        origin: { launcherBorne: false },
-      });
-    },
+    viewInSource: () => sendToThisWindow('toggle-source'),
+    pasteWithoutFormatting: () => sendToThisWindow('paste-without-formatting'),
     popMenu: (input) => {
-      popSpellcheckMenu({ Menu, window: win }, { ...input, translate: currentMenuTranslator() });
+      popSpellcheckMenu(
+        { Menu, window: win },
+        { ...input, translate: currentMenuTranslator(), platform: process.platform },
+      );
     },
   });
 }
@@ -2972,8 +2975,9 @@ async function runApplicationMenuRefresh(): Promise<void> {
     onRename: () => sendMenuAction('rename'),
     onDuplicate: () => sendMenuAction('duplicate'),
     onMoveToTrash: () => sendMenuAction('move-to-trash'),
-    onUndo: () => runEditHistory('undo'),
-    onRedo: () => runEditHistory('redo'),
+    onUndo: () => runEditCommand('undo'),
+    onRedo: () => runEditCommand('redo'),
+    onPasteWithoutFormatting: () => runEditCommand('pasteAndMatchStyle'),
     onZoom: (zoom) => {
       const win = BrowserWindow.getFocusedWindow();
       if (win !== null) zoomWindow(win, zoom);
@@ -3597,10 +3601,17 @@ async function runDesktopUninstallUiPreview(mode: DesktopUninstallFlowPreviewMod
   log.warn({ mode }, 'desktop uninstall UI preview finished — OpenKnowledge is still installed');
 }
 
-function runEditHistory(direction: 'undo' | 'redo'): void {
-  routeEditHistory(direction, webContents.getFocusedWebContents(), {
+const MENU_ACTION_FOR_EDIT_COMMAND = {
+  undo: 'undo',
+  redo: 'redo',
+  pasteAndMatchStyle: 'paste-without-formatting',
+} as const satisfies Record<RoutedEditCommand, OkMenuAction>;
+
+function runEditCommand(command: RoutedEditCommand): void {
+  routeEditCommand(command, webContents.getFocusedWebContents(), {
     runsAppRenderer: (contents) => appWindows?.registry.byWebContents(contents.id) !== undefined,
-    sendToAppRenderer: (action, contents) => sendMenuAction(action, contents),
+    sendToAppRenderer: (routed, contents) =>
+      sendMenuAction(MENU_ACTION_FOR_EDIT_COMMAND[routed], contents),
   });
 }
 

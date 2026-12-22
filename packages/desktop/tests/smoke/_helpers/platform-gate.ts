@@ -54,6 +54,7 @@ export const SPEC_PLATFORM_GATES = {
   'note-window.e2e.ts': ['!PLATFORM_SUPPORTED'],
   'open-file-left-out-by-brain.e2e.ts': ['!PLATFORM_SUPPORTED', 'WINDOWS'],
   'open-folder-refusals.e2e.ts': ['!PLATFORM_SUPPORTED'],
+  'paste-and-match-style.e2e.ts': ['!DARWIN'],
   'qa-create-new-extended.e2e.ts': ['!PLATFORM_SUPPORTED'],
   'registered-protocol-handler.e2e.ts': ['!DARWIN'],
   'rename-divergence-probe.e2e.ts': ['!PLATFORM_SUPPORTED'],

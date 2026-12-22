@@ -58,6 +58,7 @@ function makeDeps(
     addToDictionary: vi.fn((_: string) => {}),
     openExternal: vi.fn((_: string) => {}),
     viewInSource: vi.fn(() => {}),
+    pasteWithoutFormatting: vi.fn(() => {}),
     popMenu: vi.fn((_: BuildSpellcheckMenuTemplateParams) => {}),
   };
 }
@@ -189,6 +190,14 @@ describe('attachSpellcheckContextMenu — action wiring', () => {
     const actions = fireAndGetActions(wc, deps, makeParams());
     actions.viewInSource();
     expect(deps.viewInSource).toHaveBeenCalledTimes(1);
+  });
+
+  test('pasteWithoutFormatting routes to the injected capability', () => {
+    const wc = makeWebContents();
+    const deps = makeDeps();
+    const actions = fireAndGetActions(wc, deps, makeParams());
+    actions.pasteWithoutFormatting();
+    expect(deps.pasteWithoutFormatting).toHaveBeenCalledTimes(1);
   });
 });
 

@@ -3916,6 +3916,9 @@ msgstr "مسح {keyName}"
 msgid "Clear color"
 msgstr "إزالة اللون"
 
+msgid "Clear formatting"
+msgstr "مسح التنسيق"
+
 msgid "Clear history search"
 msgstr "مسح البحث في السجل"
 
@@ -11532,6 +11535,9 @@ msgstr "تتعذّر قراءة جزء من هذا المجلد."
 msgid "Paste"
 msgstr "لصق"
 
+msgid "Paste copied text without its formatting. In Safari, press ⌥⇧⌘V."
+msgstr "يلصق النص المنسوخ دون تنسيقه. في Safari، اضغط ⌥⇧⌘V."
+
 msgid "Paste duplicate"
 msgstr "لصق نسخة"
 
@@ -11555,6 +11561,9 @@ msgstr "الصق عنوان MCP هذا في إعدادات MCP أو الموصل
 
 msgid "Paste was incomplete — {chunksCompleted} of {totalChunks} chunks landed.{restoreSuffix}"
 msgstr "كان اللصق ناقصًا — وصل {chunksCompleted} من {totalChunks} مقطع.{restoreSuffix}"
+
+msgid "Paste without formatting"
+msgstr "لصق بدون تنسيق"
 
 msgid "Paste YAML or JSON in either base16 layout to overwrite this theme. Use Copy as YAML to export it."
 msgstr "الصق YAML أو JSON بأي من تخطيطي base16 للكتابة فوق هذه السمة. استخدم «نسخ بصيغة YAML» لتصديرها."
@@ -12463,6 +12472,9 @@ msgstr "إزالة التحديد"
 
 msgid "Remove surrounding spaces or the final dot from “{name}”."
 msgstr "أزل المسافات في بداية «{name}» ونهايته أو النقطة في نهايته."
+
+msgid "Remove text formatting from the selection. Links and comments stay."
+msgstr "يزيل تنسيق النص من التحديد. تبقى الروابط والتعليقات."
 
 msgid "Remove the passage from {docLabel}"
 msgstr "إزالة المقطع من {docLabel}"

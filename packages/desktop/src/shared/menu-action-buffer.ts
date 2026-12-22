@@ -13,6 +13,7 @@ export const MENU_ACTION_BUFFER_POLICY: Readonly<Record<OkMenuAction, OkMenuActi
   'kill-terminal': 'never-buffer',
   undo: 'never-buffer',
   redo: 'never-buffer',
+  'paste-without-formatting': 'never-buffer',
 
   'toggle-sidebar': 'parity',
   'toggle-source': 'parity',

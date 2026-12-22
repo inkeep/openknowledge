@@ -3916,6 +3916,9 @@ msgstr "{keyName} साफ़ करें"
 msgid "Clear color"
 msgstr "रंग हटाएँ"
 
+msgid "Clear formatting"
+msgstr "फ़ॉर्मैटिंग साफ़ करें"
+
 msgid "Clear history search"
 msgstr "इतिहास खोज मिटाएँ"
 
@@ -11532,6 +11535,9 @@ msgstr "इस फ़ोल्डर का कुछ हिस्सा पढ�
 msgid "Paste"
 msgstr "चिपकाएँ"
 
+msgid "Paste copied text without its formatting. In Safari, press ⌥⇧⌘V."
+msgstr "कॉपी किया गया टेक्स्ट बिना फ़ॉर्मैटिंग के चिपकाएँ। Safari में ⌥⇧⌘V दबाएँ।"
+
 msgid "Paste duplicate"
 msgstr "नकल चिपकाएँ"
 
@@ -11555,6 +11561,9 @@ msgstr "यह MCP पता अपने AI टूल की MCP या कन�
 
 msgid "Paste was incomplete — {chunksCompleted} of {totalChunks} chunks landed.{restoreSuffix}"
 msgstr "चिपकाना अधूरा रहा — {totalChunks} में से {chunksCompleted} खंड ही पहुँचे।{restoreSuffix}"
+
+msgid "Paste without formatting"
+msgstr "फ़ॉर्मैटिंग के बिना चिपकाएँ"
 
 msgid "Paste YAML or JSON in either base16 layout to overwrite this theme. Use Copy as YAML to export it."
 msgstr "इस थीम को ओवरराइट करने के लिए किसी भी base16 विन्यास में YAML या JSON पेस्ट करें। इसे निर्यात करने के लिए “YAML के रूप में कॉपी करें” का उपयोग करें।"
@@ -12463,6 +12472,9 @@ msgstr "चयन हटाएँ"
 
 msgid "Remove surrounding spaces or the final dot from “{name}”."
 msgstr "“{name}” के शुरू और अंत की खाली जगहें या अंत का बिंदु हटाएँ।"
+
+msgid "Remove text formatting from the selection. Links and comments stay."
+msgstr "चुने गए टेक्स्ट से फ़ॉर्मैटिंग हटाएँ। लिंक और टिप्पणियाँ बनी रहती हैं।"
 
 msgid "Remove the passage from {docLabel}"
 msgstr "{docLabel} का अंश हटाएँ"

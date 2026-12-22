@@ -25,6 +25,7 @@ export interface SpellcheckContextMenuDeps {
   readonly addToDictionary: (word: string) => void;
   readonly openExternal: (url: string) => void;
   readonly viewInSource: () => void;
+  readonly pasteWithoutFormatting: () => void;
   readonly popMenu: (input: BuildSpellcheckMenuTemplateParams) => void;
 }
 
@@ -56,6 +57,9 @@ export function attachSpellcheckContextMenu(
       },
       viewInSource: () => {
         deps.viewInSource();
+      },
+      pasteWithoutFormatting: () => {
+        deps.pasteWithoutFormatting();
       },
     };
     deps.popMenu({

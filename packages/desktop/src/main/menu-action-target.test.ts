@@ -6,7 +6,7 @@ import {
   MENU_DISPATCH_KINDS,
   originForMenuDispatch,
   resolveMenuActionTarget,
-  routeEditHistory,
+  routeEditCommand,
 } from './menu-action-target';
 
 describe('resolveMenuActionTarget', () => {
@@ -69,18 +69,18 @@ describe('originForMenuDispatch', () => {
   });
 });
 
-describe('routeEditHistory', () => {
+describe('routeEditCommand', () => {
   function contents(id: number) {
-    return { id, undo: vi.fn(), redo: vi.fn() };
+    return { id, undo: vi.fn(), redo: vi.fn(), pasteAndMatchStyle: vi.fn() };
   }
 
-  test.each(['undo', 'redo'] as const)(
+  test.each(['undo', 'redo', 'pasteAndMatchStyle'] as const)(
     'an app renderer with focus gets the %s menu action, not the built-in edit command',
     (direction) => {
       const app = contents(7);
       const sent: [string, unknown][] = [];
 
-      routeEditHistory(direction, app, {
+      routeEditCommand(direction, app, {
         runsAppRenderer: (focused) => focused.id === 7,
         sendToAppRenderer: (action, focused) => sent.push([action, focused]),
       });
@@ -88,16 +88,17 @@ describe('routeEditHistory', () => {
       expect(sent).toEqual([[direction, app]]);
       expect(app.undo).not.toHaveBeenCalled();
       expect(app.redo).not.toHaveBeenCalled();
+      expect(app.pasteAndMatchStyle).not.toHaveBeenCalled();
     },
   );
 
-  test.each(['undo', 'redo'] as const)(
+  test.each(['undo', 'redo', 'pasteAndMatchStyle'] as const)(
     'other focused web contents, such as DevTools or a slides window, run their own %s',
     (direction) => {
       const other = contents(9);
       const sent: [string, unknown][] = [];
 
-      routeEditHistory(direction, other, {
+      routeEditCommand(direction, other, {
         runsAppRenderer: (focused) => focused.id === 7,
         sendToAppRenderer: (action, focused) => sent.push([action, focused]),
       });
@@ -110,7 +111,7 @@ describe('routeEditHistory', () => {
   test('with nothing focused the action goes to the app renderer window fallback', () => {
     const sent: [string, unknown][] = [];
 
-    routeEditHistory('undo', null, {
+    routeEditCommand('undo', null, {
       runsAppRenderer: () => true,
       sendToAppRenderer: (action, focused) => sent.push([action, focused]),
     });

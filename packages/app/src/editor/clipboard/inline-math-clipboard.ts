@@ -29,7 +29,7 @@ export function markClipboardFormula(
   if (language) span.setAttribute('data-language', language);
 }
 
-function delimiterOf(value: unknown): string {
+export function delimiterOf(value: unknown): string {
   return typeof value === 'string' && /^\$+$/.test(value) ? value : '$$';
 }
 

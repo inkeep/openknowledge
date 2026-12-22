@@ -1,6 +1,15 @@
+import { useLingui } from '@lingui/react/macro';
 import type { Editor } from '@tiptap/react';
 import { useEditorState } from '@tiptap/react';
-import { Bold, Code, Highlighter, Italic, Strikethrough, Underline } from 'lucide-react';
+import {
+  Bold,
+  Code,
+  Highlighter,
+  Italic,
+  RemoveFormatting,
+  Strikethrough,
+  Underline,
+} from 'lucide-react';
 import { Button } from '@/components/ui/base-button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/base-tooltip';
 import { Kbd } from '@/components/ui/kbd';
@@ -9,63 +18,93 @@ import {
   formatShortcutLabel,
   type KeyboardShortcutId,
 } from '@/lib/keyboard-shortcuts';
+import { type ClearableFormatMark, clearFormatting } from '../extensions/formatting-shortcuts';
 
 const formatActions = [
   {
     name: 'bold',
     icon: Bold,
     command: (editor: Editor) => editor.chain().focus().toggleBold().run(),
-    isActive: (editor: Editor) => editor.isActive('strong'),
+    mark: 'strong',
     shortcutId: 'format-bold',
   },
   {
     name: 'italic',
     icon: Italic,
     command: (editor: Editor) => editor.chain().focus().toggleItalic().run(),
-    isActive: (editor: Editor) => editor.isActive('emphasis'),
+    mark: 'emphasis',
     shortcutId: 'format-italic',
   },
   {
     name: 'underline',
     icon: Underline,
     command: (editor: Editor) => editor.chain().focus().toggleUnderline().run(),
-    isActive: (editor: Editor) => editor.isActive('underline'),
+    mark: 'underline',
     shortcutId: 'format-underline',
   },
   {
     name: 'strikethrough',
     icon: Strikethrough,
     command: (editor: Editor) => editor.chain().focus().toggleStrike().run(),
-    isActive: (editor: Editor) => editor.isActive('strike'),
+    mark: 'strike',
     shortcutId: 'format-strike',
   },
   {
     name: 'code',
     icon: Code,
     command: (editor: Editor) => editor.chain().focus().toggleCode().run(),
-    isActive: (editor: Editor) => editor.isActive('code'),
+    mark: 'code',
     shortcutId: 'format-inline-code',
   },
   {
     name: 'highlight',
     icon: Highlighter,
     command: (editor: Editor) => editor.chain().focus().toggleHighlight().run(),
-    isActive: (editor: Editor) => editor.isActive('highlight'),
+    mark: 'highlight',
     shortcutId: 'format-highlight',
   },
 ] as const satisfies readonly {
   name: string;
   icon: typeof Bold;
   command: (editor: Editor) => boolean;
-  isActive: (editor: Editor) => boolean;
+  mark: ClearableFormatMark;
   shortcutId: KeyboardShortcutId;
 }[];
+
+function ClearFormattingButton({ editor }: { editor: Editor }) {
+  const { t } = useLingui();
+  const label = t`Clear formatting`;
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            className="text-accent-foreground max-sm:pointer-coarse:hidden"
+            aria-label={label}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => clearFormatting(editor)}
+          />
+        }
+      >
+        <RemoveFormatting className="size-3.5" aria-hidden="true" />
+      </TooltipTrigger>
+      <TooltipContent side="bottom" sideOffset={8}>
+        <span>{label}</span>
+        <Kbd aria-label={formatShortcutLabel('format-clear')}>{formatShortcut('format-clear')}</Kbd>
+      </TooltipContent>
+    </Tooltip>
+  );
+}
 
 export function InlineFormatButtons({ editor }: { editor: Editor }) {
   const activeStates = useEditorState({
     editor,
     selector: (ctx) =>
-      Object.fromEntries(formatActions.map((action) => [action.name, action.isActive(ctx.editor)])),
+      Object.fromEntries(
+        formatActions.map((action) => [action.name, ctx.editor.isActive(action.mark)]),
+      ),
   });
 
   return (
@@ -81,11 +120,10 @@ export function InlineFormatButtons({ editor }: { editor: Editor }) {
                   variant="ghost"
                   size="icon-xs"
                   aria-label={action.name}
+                  aria-pressed={active}
                   className={active ? 'bg-accent text-primary' : 'text-accent-foreground'}
-                  onMouseDown={(e) => {
-                    e.preventDefault();
-                    action.command(editor);
-                  }}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => action.command(editor)}
                 />
               }
             >
@@ -100,6 +138,7 @@ export function InlineFormatButtons({ editor }: { editor: Editor }) {
           </Tooltip>
         );
       })}
+      <ClearFormattingButton editor={editor} />
     </div>
   );
 }
