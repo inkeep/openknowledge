@@ -177,6 +177,9 @@ msgstr "تمت إضافة {0}، وإزالة {1}"
 msgid "{0} are deleted for everyone when your account is deleted, with their brains. Their published pages go offline."
 msgstr "تُحذف {0} للجميع عند حذف حسابك، مع أدمغتها. تصبح صفحاتها المنشورة غير متاحة."
 
+msgid "{0} can't skip {1}'s agent config, so this chat runs in a separate scratch folder. It can still read and edit the brain with OpenKnowledge tools."
+msgstr "لا يستطيع {0} تخطي إعداد الوكيل في {1}، لذا تعمل هذه المحادثة في مجلد مؤقت منفصل. ويظل بإمكانه قراءة الدماغ وتعديله باستخدام أدوات OpenKnowledge."
+
 msgid "{0} CLI, needs a synced folder"
 msgstr "{0} CLI، يحتاج إلى مجلد متزامن"
 
@@ -206,6 +209,9 @@ msgstr "تُحذف {0} للجميع عند حذف حسابك، مع أدمغته
 
 msgid "{0} is over {destination}."
 msgstr "{0} فوق {destination}."
+
+msgid "{0} is running without {1}'s agent config, as you chose."
+msgstr "يعمل {0} بدون إعداد الوكيل في {1}، كما اخترت."
 
 msgid "{0} isn't a brain on this device."
 msgstr "{0} ليس دماغًا على هذا الجهاز."
@@ -263,6 +269,9 @@ msgstr "لم يتم نقل {0}."
 
 msgid "{0}, No workspace"
 msgstr "{0}، لا توجد مساحة عمل"
+
+msgid "{0}'s agent config changed since your last chat here: {list}. Review it in Brain settings › Folder sync › Agent config files."
+msgstr "تغيّر إعداد الوكيل في {0} منذ آخر محادثة لك هنا: {list}. راجِعه في إعدادات الدماغ › مزامنة المجلد › ملفات إعداد الوكيل."
 
 msgid "{0}'s Team"
 msgstr "فريق {0}"
@@ -583,6 +592,9 @@ msgstr "{count, plural, zero {نقل # ملف} one {نقل ملفًا واحدً
 
 msgid "{count, plural, one {moving # file} other {moving # files}}"
 msgstr "{count, plural, zero {ينقل # ملف} one {ينقل ملفًا واحدًا} two {ينقل ملفين} few {ينقل # ملفات} many {ينقل # ملفًا} other {ينقل # ملف}}"
+
+msgid "{count, plural, one {One file. Your answer applies to every agent.} other {# files. Your answer applies to every agent.}}"
+msgstr "{count, plural, zero {لا ملفات. تنطبق إجابتك على كل وكيل.} one {ملف واحد. تنطبق إجابتك على كل وكيل.} two {ملفان. تنطبق إجابتك على كل وكيل.} few {# ملفات. تنطبق إجابتك على كل وكيل.} many {# ملفًا. تنطبق إجابتك على كل وكيل.} other {# ملف. تنطبق إجابتك على كل وكيل.}}"
 
 msgid "{count, plural, one {ran # command} other {ran # commands}}"
 msgstr "{count, plural, zero {شغّل # أمر} one {شغّل أمرًا واحدًا} two {شغّل أمرين} few {شغّل # أوامر} many {شغّل # أمرًا} other {شغّل # أمر}}"
@@ -1081,6 +1093,9 @@ msgstr "{missingName} (غير موجود)"
 
 msgid "{model} · default"
 msgstr "{model} · افتراضي"
+
+msgid "{more, plural, one {{shown} and # more file} other {{shown} and # more files}}"
+msgstr "{more, plural, zero {{shown} و# ملف آخر} one {{shown} وملف واحد آخر} two {{shown} وملفان آخران} few {{shown} و# ملفات أخرى} many {{shown} و# ملفًا آخر} other {{shown} و# ملف آخر}}"
 
 msgid "{more, plural, one {And # more file} other {And # more files}}"
 msgstr "{more, plural, zero {و# ملف آخر} one {وملف واحد آخر} two {وملفان آخران} few {و# ملفات أخرى} many {و# ملفًا آخر} other {و# ملف آخر}}"
@@ -2535,6 +2550,9 @@ msgstr "وكيل"
 msgid "Agent chats"
 msgstr "محادثات الوكيل"
 
+msgid "Agent config files"
+msgstr "ملفات إعداد الوكيل"
+
 msgid "Agent configuration file"
 msgstr "ملف إعداد الوكيل"
 
@@ -2558,6 +2576,9 @@ msgstr "يحتاج الوكيل إلى إدخال منك في {project}"
 
 msgid "Agent panel"
 msgstr "لوحة الوكيل"
+
+msgid "Agent settings"
+msgstr "إعدادات الوكيل"
 
 msgid "Agent settings — {headerSummary}"
 msgstr "إعدادات الوكيل — {headerSummary}"
@@ -2601,6 +2622,9 @@ msgstr "لوحة الوكلاء والطرفية"
 msgid "Agents that read {folders} lose it too."
 msgstr "ستفقدها أيضًا الوكلاء التي تقرأ {folders}."
 
+msgid "AI tools read these files when they start, and can use them to run commands on your computer."
+msgstr "تقرأ أدوات الذكاء الاصطناعي هذه الملفات عند بدء تشغيلها، ويمكنها استخدامها لتنفيذ أوامر على جهاز الكمبيوتر لديك."
+
 msgid "Align center"
 msgstr "محاذاة إلى الوسط"
 
@@ -2630,6 +2654,15 @@ msgstr "كل الوسوم"
 
 msgid "All third-party notices"
 msgstr "جميع إشعارات الجهات الخارجية"
+
+msgid "Allow"
+msgstr "السماح"
+
+msgid "Allow this brain's agent config?"
+msgstr "هل تريد السماح بإعداد الوكيل لهذا الدماغ؟"
+
+msgid "Allowed"
+msgstr "مسموح"
 
 msgid "allowed-tools must be nonblank text"
 msgstr "يجب أن يكون allowed-tools نصًا غير فارغ"
@@ -2972,6 +3005,9 @@ msgstr "اسأل عن أي شيء، أو صف ما تريد إنشاءه"
 
 msgid "Ask changes…"
 msgstr "طلب تغييرات…"
+
+msgid "Ask first"
+msgstr "اسأل أولًا"
 
 msgid "Ask for a new link and open it again."
 msgstr "اطلب رابطًا جديدًا وافتحه مرة أخرى."
@@ -3492,6 +3528,9 @@ msgstr "تغيير نوع الملف. {words}"
 
 msgid "Change folder"
 msgstr "تغيير المجلد"
+
+msgid "Change it in Brain settings › Folder sync › Agent config files."
+msgstr "يمكنك تغييره من إعدادات الدماغ › مزامنة المجلد › ملفات إعداد الوكيل."
 
 msgid "Change plan"
 msgstr "تغيير الخطة"
@@ -5972,6 +6011,9 @@ msgstr "لا يُزامَن من أي فرع بعد"
 msgid "domain"
 msgstr "النطاق"
 
+msgid "Don't allow"
+msgstr "عدم السماح"
+
 msgid "Don't ask again for {handoffLabel} on this computer"
 msgstr "لا تسأل مجددًا عن {handoffLabel} على هذا الكمبيوتر"
 
@@ -5989,9 +6031,6 @@ msgstr "لا تفرض إنهاء OpenKnowledge، فقد يؤدي ذلك إلى �
 
 msgid "Don't have it? <0>Download the app</0>"
 msgstr "لا تملكه؟ <0>تنزيل التطبيق</0>"
-
-msgid "Don't run them"
-msgstr "لا تشغّلها"
 
 msgid "Don't send {name}"
 msgstr "عدم إرسال {name}"
@@ -7682,6 +7721,9 @@ msgstr "الرئيسية"
 msgid "hooks"
 msgstr "hooks"
 
+msgid "Hooks"
+msgstr "Hooks"
+
 msgid "Hotkeys"
 msgstr "اختصارات المفاتيح"
 
@@ -7774,9 +7816,6 @@ msgstr "إذا استمر ذلك، فراسل {cancelEmail} من عنوان ال
 
 msgid "If you close this, you can start folder sync later in the cloud brain's Folder sync settings."
 msgstr "إذا أغلقت هذا، فيمكنك بدء مزامنة المجلد لاحقًا من إعدادات مزامنة المجلد للدماغ السحابي."
-
-msgid "If you don't run them, the brain's skills still work without their hooks, and the brain's CLAUDE.md is not loaded. Your answer is saved for this brain on this computer and also covers files added later."
-msgstr "إذا لم تشغّلها، فستظل مهارات الدماغ تعمل دون خطافاتها، ولن يُحمَّل ملف CLAUDE.md الخاص بالدماغ. تُحفظ إجابتك لهذا الدماغ على هذا الكمبيوتر وتشمل أيضًا الملفات المضافة لاحقًا."
 
 msgid "If you keep them, they stay on this device and upload the next time you sign in with this account."
 msgstr "إذا احتفظت بها، فستبقى على هذا الجهاز وتُرفع في المرة القادمة التي تسجّل فيها الدخول بهذا الحساب."
@@ -8661,6 +8700,12 @@ msgstr "مجلدات المهارات القديمة"
 
 msgid "Less than a minute left"
 msgstr "يتبقى أقل من دقيقة"
+
+msgid "Let AI tools use files in this folder, like .mcp.json, .claude/ and .codex/, that can run commands on this computer. Applies to every agent."
+msgstr "السماح لأدوات الذكاء الاصطناعي باستخدام ملفات في هذا المجلد، مثل .mcp.json و .claude/ و .codex/، يمكنها تنفيذ أوامر على هذا الكمبيوتر. ينطبق على كل وكيل."
+
+msgid "Let AI tools use files in this folder, like .mcp.json, .claude/ and .codex/, that can run commands on this computer. Teammates who can edit this brain can add or change them. Applies to every agent."
+msgstr "السماح لأدوات الذكاء الاصطناعي باستخدام ملفات في هذا المجلد، مثل .mcp.json و .claude/ و .codex/، يمكنها تنفيذ أوامر على هذا الكمبيوتر. يمكن لأعضاء الفريق الذين يستطيعون تعديل هذا الدماغ إضافتها أو تغييرها. ينطبق على كل وكيل."
 
 msgid "Let anyone at <0>{domain}</0> join"
 msgstr "السماح لأي شخص على <0>{domain}</0> بالانضمام"
@@ -9752,8 +9797,11 @@ msgstr "لم يتم اكتشاف أي أداة ذكاء اصطناعي بعد. �
 msgid "No AI tools found on this device."
 msgstr "لم يُعثر على أدوات ذكاء اصطناعي على هذا الجهاز."
 
-msgid "No answer came in time, so this chat runs without the hooks, MCP servers and settings in {0}."
-msgstr "لم تصل إجابة في الوقت المناسب، لذا تعمل هذه الدردشة دون الخطافات وخوادم MCP والإعدادات في {0}."
+msgid "No answer came in time, so this chat runs in a separate scratch folder without {0}'s agent config."
+msgstr "لم تصل إجابة في الوقت المناسب، لذا تعمل هذه المحادثة في مجلد مؤقت منفصل بدون إعداد الوكيل في {0}."
+
+msgid "No answer came in time, so this chat runs without {0}'s agent config."
+msgstr "لم تصل إجابة في الوقت المناسب، لذا تعمل هذه المحادثة بدون إعداد الوكيل في {0}."
 
 msgid "No answer was sent. This request is no longer active."
 msgstr "لم يتم إرسال أي إجابة. لم يعد هذا الطلب نشطًا."
@@ -10142,6 +10190,12 @@ msgstr "ليس عنوان بريد إلكتروني صالحًا"
 
 msgid "Not added"
 msgstr "غير مضاف"
+
+msgid "Not allowed"
+msgstr "غير مسموح"
+
+msgid "Not allowed: agents skip these files and chats still work. Change it in Brain settings › Folder sync › Agent config files."
+msgstr "غير مسموح: يتخطى الوكلاء هذه الملفات وتظل المحادثات تعمل. يمكنك تغييره من إعدادات الدماغ › مزامنة المجلد › ملفات إعداد الوكيل."
 
 msgid "Not answered"
 msgstr "بلا إجابة"
@@ -12893,12 +12947,6 @@ msgstr "تشغيل مرة أخرى"
 msgid "Run preview"
 msgstr "تشغيل المعاينة"
 
-msgid "Run the hooks, MCP servers and settings in {0}?"
-msgstr "هل تريد تشغيل الخطافات وخوادم MCP والإعدادات في {0}؟"
-
-msgid "Run them"
-msgstr "شغّلها"
-
 msgid "running"
 msgstr "قيد التشغيل"
 
@@ -13438,6 +13486,9 @@ msgstr "خطوات الإعداد"
 
 msgid "Setup stopped"
 msgstr "توقف الإعداد"
+
+msgid "Several tools"
+msgstr "عدة أدوات"
 
 msgid "Shake reporting is off."
 msgstr "الإبلاغ بالهزّ غير مفعّل."
@@ -14680,6 +14731,9 @@ msgstr "اسم الفريق"
 msgid "Team Wiki"
 msgstr "ويكي الفريق"
 
+msgid "Teammates who can edit this brain can add or change them."
+msgstr "يمكن لأعضاء الفريق الذين يستطيعون تعديل هذا الدماغ إضافتها أو تغييرها."
+
 msgid "Tell us how it's going"
 msgstr "أخبرنا كيف تسير الأمور"
 
@@ -15399,8 +15453,8 @@ msgstr "تغيّرت الخصائص، لكن تعذّرت المقارنة — �
 msgid "The publish did not finish. Try again."
 msgstr "لم يكتمل النشر. حاول مرة أخرى."
 
-msgid "The question about the hooks, MCP servers and settings in {0} ended when the agent stopped."
-msgstr "انتهى السؤال عن الخطافات وخوادم MCP والإعدادات في {0} عندما توقف الوكيل."
+msgid "The question about {0}'s agent config ended when the agent stopped."
+msgstr "انتهى السؤال عن إعداد الوكيل في {0} عندما توقف الوكيل."
 
 msgid "The recording could not be read, so it may not be added."
 msgstr "تعذّرت قراءة التسجيل، لذا قد لا تتم إضافته."
@@ -15656,6 +15710,9 @@ msgstr "يحتفظ بحق الوصول كمحرّر بصفته عضوًا في {
 
 msgid "They lose access to it."
 msgstr "سيفقد حق الوصول."
+
+msgid "They may come from someone else, such as a repository you downloaded."
+msgstr "قد تأتي من شخص آخر، مثل مستودع نزّلته."
 
 msgid "They move as read-only files."
 msgstr "تُنقل كملفات للقراءة فقط."
@@ -15957,11 +16014,8 @@ msgstr "قاعدة بيانات هذا الدماغ ليست على هذا ال�
 msgid "This brain's editing capacity is full. Your local file is kept. Wait for capacity, then choose Retry."
 msgstr "سعة التحرير لهذا الدماغ ممتلئة. يُحتفظ بملفك المحلي. انتظر حتى تتوفر سعة، ثم اختر إعادة المحاولة."
 
-msgid "This brain's folder has files that can run commands on this computer when {0} starts. They may come from someone else, such as a teammate or a repository you downloaded."
-msgstr "يحتوي مجلد هذا الدماغ على ملفات يمكنها تشغيل أوامر على هذا الكمبيوتر عند بدء {0}. قد تأتي من شخص آخر، مثل زميل في الفريق أو مستودع قمت بتنزيله."
-
-msgid "This brain's folder is too large or unreadable to check fully for files that can run commands on this computer when {0} starts. Files like that may come from someone else, such as a teammate or a repository you downloaded."
-msgstr "مجلد هذا الدماغ كبير جدًا أو غير قابل للقراءة بحيث لا يمكن فحصه بالكامل بحثًا عن ملفات يمكنها تشغيل أوامر على هذا الكمبيوتر عند بدء {0}. قد تأتي ملفات كهذه من شخص آخر، مثل زميل في الفريق أو مستودع قمت بتنزيله."
+msgid "This brain's folder is too large or unreadable to check fully for files AI tools can use to run commands on your computer."
+msgstr "مجلد هذا الدماغ كبير جدًا أو لا يمكن قراءته، لذا لا يمكن فحصه بالكامل بحثًا عن ملفات يمكن لأدوات الذكاء الاصطناعي استخدامها لتنفيذ أوامر على جهاز الكمبيوتر لديك."
 
 msgid "This brain's local database is damaged."
 msgstr "قاعدة البيانات المحلية لهذا الدماغ تالفة."
@@ -16006,6 +16060,9 @@ msgstr "لم يعد هذا التغيير موجودًا في المراجعة."
 msgid "This changes the file on this device, not in the cloud."
 msgstr "يؤدي هذا إلى تغيير الملف على هذا الجهاز، وليس في السحابة."
 
+msgid "this chat"
+msgstr "هذه المحادثة"
+
 msgid "This chat is already open."
 msgstr "هذه المحادثة مفتوحة بالفعل."
 
@@ -16021,11 +16078,8 @@ msgstr "لا يزال استئناف هذه المحادثة جاريًا. أع�
 msgid "This chat isn't being saved"
 msgstr "لا يتم حفظ هذه المحادثة"
 
-msgid "This chat runs the hooks, MCP servers and settings in {0}."
-msgstr "تشغّل هذه الدردشة الخطافات وخوادم MCP والإعدادات في {0}."
-
-msgid "This chat runs without the hooks, MCP servers and settings in {0}."
-msgstr "تعمل هذه الدردشة دون الخطافات وخوادم MCP والإعدادات في {0}."
+msgid "This chat uses {0}'s agent config."
+msgstr "تستخدم هذه المحادثة إعداد الوكيل في {0}."
 
 msgid "This chat was deleted in another window. Your draft was kept."
 msgstr "تم حذف هذه المحادثة في نافذة أخرى. تم الاحتفاظ بمسودتك."
@@ -17177,6 +17231,9 @@ msgstr "خيارات عرض الشجرة"
 msgid "Trial"
 msgstr "فترة تجريبية"
 
+msgid "Trust"
+msgstr "الثقة"
+
 msgid "Trust source and continue"
 msgstr "الوثوق بالمصدر والمتابعة"
 
@@ -18164,6 +18221,9 @@ msgstr "عندما تحدد تشخيصات مفصّلة في الإبلاغ عن
 msgid "Where are we going?"
 msgstr "إلى أين نذهب؟"
 
+msgid "Which files"
+msgstr "أي الملفات"
+
 msgid "Which skill"
 msgstr "أي مهارة"
 
@@ -18523,9 +18583,6 @@ msgstr "ألغيت الاستعادة بعد إرسالها."
 msgid "You changed this file, but it was deleted in the cloud"
 msgstr "عدّلت هذا الملف، لكنه حُذف في السحابة"
 
-msgid "You chose not to run the hooks, MCP servers and settings in {0} on this computer, so this chat runs without them."
-msgstr "اخترت عدم تشغيل الخطافات وخوادم MCP والإعدادات في {0} على هذا الكمبيوتر، لذا تعمل هذه الدردشة دونها."
-
 msgid "You chose to keep this paused on {keptAt}."
 msgstr "اخترت إبقاء هذا متوقفًا مؤقتًا في {keptAt}."
 
@@ -18811,6 +18868,9 @@ msgstr "تم حذف حسابك."
 msgid "Your agent"
 msgstr "وكيلك"
 
+msgid "Your answer applies to every agent."
+msgstr "تنطبق إجابتك على كل وكيل."
+
 msgid "Your answer was not saved. Try again in a moment."
 msgstr "لم تُحفظ إجابتك. حاول مرة أخرى بعد قليل."
 
@@ -18864,6 +18924,9 @@ msgstr "وصفك طويل جدًا بحيث لا يمكن إرساله. اختص
 
 msgid "Your earlier edit of this message is still saving. You can save once it finishes."
 msgstr "لا يزال حفظ تعديلك السابق على هذه الرسالة جاريًا. يمكنك الحفظ بعد اكتماله."
+
+msgid "Your earlier Run them now also covers: {list}."
+msgstr "إجابتك السابقة «تشغيلها» تشمل الآن أيضًا: {list}."
 
 msgid "Your edit was saved, but this view could not be refreshed. Your text is kept here."
 msgstr "تم حفظ تعديلك، لكن تعذّر تحديث هذا العرض. نصك محفوظ هنا."

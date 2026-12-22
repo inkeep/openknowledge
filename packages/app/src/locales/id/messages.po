@@ -177,6 +177,9 @@ msgstr "{0} ditambahkan, {1} dihapus"
 msgid "{0} are deleted for everyone when your account is deleted, with their brains. Their published pages go offline."
 msgstr "{0} dihapus untuk semua orang saat akun Anda dihapus, beserta otaknya. Halaman yang dipublikasikan darinya menjadi offline."
 
+msgid "{0} can't skip {1}'s agent config, so this chat runs in a separate scratch folder. It can still read and edit the brain with OpenKnowledge tools."
+msgstr "{0} tidak dapat melewati konfigurasi agen {1}, sehingga obrolan ini berjalan di folder sementara yang terpisah. Agen tetap dapat membaca dan mengedit otak dengan alat OpenKnowledge."
+
 msgid "{0} CLI, needs a synced folder"
 msgstr "{0} CLI, perlu folder yang disinkronkan"
 
@@ -206,6 +209,9 @@ msgstr "{0} dihapus untuk semua orang saat akun Anda dihapus, beserta otaknya. H
 
 msgid "{0} is over {destination}."
 msgstr "{0} berada di atas {destination}."
+
+msgid "{0} is running without {1}'s agent config, as you chose."
+msgstr "{0} berjalan tanpa konfigurasi agen {1}, sesuai pilihan Anda."
 
 msgid "{0} isn't a brain on this device."
 msgstr "{0} bukan otak di perangkat ini."
@@ -263,6 +269,9 @@ msgstr "{0} tidak dipindahkan."
 
 msgid "{0}, No workspace"
 msgstr "{0}, tidak ada ruang kerja"
+
+msgid "{0}'s agent config changed since your last chat here: {list}. Review it in Brain settings › Folder sync › Agent config files."
+msgstr "Konfigurasi agen {0} berubah sejak obrolan terakhir Anda di sini: {list}. Tinjau di Pengaturan otak › Sinkronisasi folder › File konfigurasi agen."
 
 msgid "{0}'s Team"
 msgstr "Tim {0}"
@@ -583,6 +592,9 @@ msgstr "{count, plural, other {telah memindahkan # file}}"
 
 msgid "{count, plural, one {moving # file} other {moving # files}}"
 msgstr "{count, plural, other {sedang memindahkan # file}}"
+
+msgid "{count, plural, one {One file. Your answer applies to every agent.} other {# files. Your answer applies to every agent.}}"
+msgstr "{count, plural, other {# file. Jawaban Anda berlaku untuk semua agen.}}"
 
 msgid "{count, plural, one {ran # command} other {ran # commands}}"
 msgstr "{count, plural, other {telah menjalankan # perintah}}"
@@ -1081,6 +1093,9 @@ msgstr "{missingName} (tidak ditemukan)"
 
 msgid "{model} · default"
 msgstr "{model} · bawaan"
+
+msgid "{more, plural, one {{shown} and # more file} other {{shown} and # more files}}"
+msgstr "{more, plural, other {{shown} dan # file lainnya}}"
 
 msgid "{more, plural, one {And # more file} other {And # more files}}"
 msgstr "{more, plural, other {Dan # file lainnya}}"
@@ -2535,6 +2550,9 @@ msgstr "Agen"
 msgid "Agent chats"
 msgstr "Obrolan agen"
 
+msgid "Agent config files"
+msgstr "File konfigurasi agen"
+
 msgid "Agent configuration file"
 msgstr "Berkas konfigurasi agen"
 
@@ -2558,6 +2576,9 @@ msgstr "Agen memerlukan tanggapan Anda di {project}"
 
 msgid "Agent panel"
 msgstr "Panel agen"
+
+msgid "Agent settings"
+msgstr "Pengaturan agen"
 
 msgid "Agent settings — {headerSummary}"
 msgstr "Pengaturan agen — {headerSummary}"
@@ -2601,6 +2622,9 @@ msgstr "Panel agen dan terminal"
 msgid "Agents that read {folders} lose it too."
 msgstr "Agen yang membaca {folders} juga kehilangannya."
 
+msgid "AI tools read these files when they start, and can use them to run commands on your computer."
+msgstr "Alat AI membaca file ini saat dimulai, dan dapat menggunakannya untuk menjalankan perintah di komputer Anda."
+
 msgid "Align center"
 msgstr "Rata tengah"
 
@@ -2630,6 +2654,15 @@ msgstr "Semua tag"
 
 msgid "All third-party notices"
 msgstr "Semua pemberitahuan pihak ketiga"
+
+msgid "Allow"
+msgstr "Izinkan"
+
+msgid "Allow this brain's agent config?"
+msgstr "Izinkan konfigurasi agen otak ini?"
+
+msgid "Allowed"
+msgstr "Diizinkan"
 
 msgid "allowed-tools must be nonblank text"
 msgstr "allowed-tools harus berupa teks yang tidak kosong"
@@ -2972,6 +3005,9 @@ msgstr "Tanyakan apa saja, atau jelaskan apa yang ingin Anda buat"
 
 msgid "Ask changes…"
 msgstr "Minta perubahan…"
+
+msgid "Ask first"
+msgstr "Tanya dulu"
 
 msgid "Ask for a new link and open it again."
 msgstr "Minta tautan baru lalu buka lagi."
@@ -3492,6 +3528,9 @@ msgstr "Ubah jenis file. {words}"
 
 msgid "Change folder"
 msgstr "Ganti folder"
+
+msgid "Change it in Brain settings › Folder sync › Agent config files."
+msgstr "Ubah di Pengaturan otak › Sinkronisasi folder › File konfigurasi agen."
 
 msgid "Change plan"
 msgstr "Ubah paket"
@@ -5972,6 +6011,9 @@ msgstr "Belum disinkronkan dari cabang mana pun"
 msgid "domain"
 msgstr "domain"
 
+msgid "Don't allow"
+msgstr "Jangan izinkan"
+
 msgid "Don't ask again for {handoffLabel} on this computer"
 msgstr "Jangan tanya lagi untuk {handoffLabel} di komputer ini"
 
@@ -5989,9 +6031,6 @@ msgstr "Jangan paksa OpenKnowledge berhenti, karena perubahan yang belum disimpa
 
 msgid "Don't have it? <0>Download the app</0>"
 msgstr "Belum punya? <0>Unduh aplikasinya</0>"
-
-msgid "Don't run them"
-msgstr "Jangan jalankan"
 
 msgid "Don't send {name}"
 msgstr "Jangan kirim {name}"
@@ -7682,6 +7721,9 @@ msgstr "Beranda"
 msgid "hooks"
 msgstr "hook"
 
+msgid "Hooks"
+msgstr "Hook"
+
 msgid "Hotkeys"
 msgstr "Tombol pintas"
 
@@ -7774,9 +7816,6 @@ msgstr "Jika terus terjadi, kirim email ke {cancelEmail} dari alamat email yang 
 
 msgid "If you close this, you can start folder sync later in the cloud brain's Folder sync settings."
 msgstr "Jika Anda menutup ini, Anda dapat memulai sinkronisasi folder nanti di pengaturan Sinkronisasi folder otak cloud tersebut."
-
-msgid "If you don't run them, the brain's skills still work without their hooks, and the brain's CLAUDE.md is not loaded. Your answer is saved for this brain on this computer and also covers files added later."
-msgstr "Jika Anda tidak menjalankannya, keterampilan otak ini tetap berfungsi tanpa hooks-nya, dan CLAUDE.md otak ini tidak dimuat. Jawaban Anda disimpan untuk otak ini di komputer ini dan juga berlaku untuk file yang ditambahkan nanti."
 
 msgid "If you keep them, they stay on this device and upload the next time you sign in with this account."
 msgstr "Jika disimpan, berkas tetap ada di perangkat ini dan diunggah saat Anda masuk lagi dengan akun ini."
@@ -8661,6 +8700,12 @@ msgstr "Folder keterampilan lama"
 
 msgid "Less than a minute left"
 msgstr "Kurang dari satu menit lagi"
+
+msgid "Let AI tools use files in this folder, like .mcp.json, .claude/ and .codex/, that can run commands on this computer. Applies to every agent."
+msgstr "Izinkan alat AI menggunakan file di folder ini, seperti .mcp.json, .claude/, dan .codex/, yang dapat menjalankan perintah di komputer ini. Berlaku untuk semua agen."
+
+msgid "Let AI tools use files in this folder, like .mcp.json, .claude/ and .codex/, that can run commands on this computer. Teammates who can edit this brain can add or change them. Applies to every agent."
+msgstr "Izinkan alat AI menggunakan file di folder ini, seperti .mcp.json, .claude/, dan .codex/, yang dapat menjalankan perintah di komputer ini. Anggota tim yang dapat mengedit otak ini bisa menambah atau mengubahnya. Berlaku untuk semua agen."
 
 msgid "Let anyone at <0>{domain}</0> join"
 msgstr "Izinkan siapa pun di <0>{domain}</0> bergabung"
@@ -9752,8 +9797,11 @@ msgstr "Belum ada alat AI yang terdeteksi. Setelah Anda memasang satu, hubungkan
 msgid "No AI tools found on this device."
 msgstr "Tidak ada alat AI yang ditemukan di perangkat ini."
 
-msgid "No answer came in time, so this chat runs without the hooks, MCP servers and settings in {0}."
-msgstr "Tidak ada jawaban tepat waktu, jadi obrolan ini berjalan tanpa hooks, server MCP, dan pengaturan di {0}."
+msgid "No answer came in time, so this chat runs in a separate scratch folder without {0}'s agent config."
+msgstr "Tidak ada jawaban tepat waktu, jadi obrolan ini berjalan di folder sementara yang terpisah tanpa konfigurasi agen {0}."
+
+msgid "No answer came in time, so this chat runs without {0}'s agent config."
+msgstr "Tidak ada jawaban tepat waktu, jadi obrolan ini berjalan tanpa konfigurasi agen {0}."
 
 msgid "No answer was sent. This request is no longer active."
 msgstr "Tidak ada jawaban yang dikirim. Permintaan ini sudah tidak aktif."
@@ -10142,6 +10190,12 @@ msgstr "Bukan alamat email yang valid"
 
 msgid "Not added"
 msgstr "Belum ditambahkan"
+
+msgid "Not allowed"
+msgstr "Tidak diizinkan"
+
+msgid "Not allowed: agents skip these files and chats still work. Change it in Brain settings › Folder sync › Agent config files."
+msgstr "Tidak diizinkan: agen melewati file ini dan obrolan tetap berfungsi. Ubah di Pengaturan otak › Sinkronisasi folder › File konfigurasi agen."
 
 msgid "Not answered"
 msgstr "Belum dijawab"
@@ -12893,12 +12947,6 @@ msgstr "Jalankan lagi"
 msgid "Run preview"
 msgstr "Jalankan pratinjau"
 
-msgid "Run the hooks, MCP servers and settings in {0}?"
-msgstr "Jalankan hooks, server MCP, dan pengaturan di {0}?"
-
-msgid "Run them"
-msgstr "Jalankan"
-
 msgid "running"
 msgstr "berjalan"
 
@@ -13438,6 +13486,9 @@ msgstr "Langkah penyiapan"
 
 msgid "Setup stopped"
 msgstr "Penyiapan dihentikan"
+
+msgid "Several tools"
+msgstr "Beberapa alat"
 
 msgid "Shake reporting is off."
 msgstr "Pelaporan dengan guncangan nonaktif."
@@ -14680,6 +14731,9 @@ msgstr "Nama tim"
 msgid "Team Wiki"
 msgstr "Wiki Tim"
 
+msgid "Teammates who can edit this brain can add or change them."
+msgstr "Anggota tim yang dapat mengedit otak ini bisa menambah atau mengubahnya."
+
 msgid "Tell us how it's going"
 msgstr "Ceritakan bagaimana perkembangannya"
 
@@ -15399,8 +15453,8 @@ msgstr "Properti berubah, tetapi tidak bisa dibandingkan — YAML gagal diurai. 
 msgid "The publish did not finish. Try again."
 msgstr "Penerbitan tidak selesai. Coba lagi."
 
-msgid "The question about the hooks, MCP servers and settings in {0} ended when the agent stopped."
-msgstr "Pertanyaan tentang hooks, server MCP, dan pengaturan di {0} berakhir saat agen berhenti."
+msgid "The question about {0}'s agent config ended when the agent stopped."
+msgstr "Pertanyaan tentang konfigurasi agen {0} berakhir saat agen berhenti."
 
 msgid "The recording could not be read, so it may not be added."
 msgstr "Rekaman tidak dapat dibaca, jadi mungkin tidak akan ditambahkan."
@@ -15656,6 +15710,9 @@ msgstr "Mereka tetap punya akses Penyunting sebagai anggota {workspaceName}."
 
 msgid "They lose access to it."
 msgstr "Mereka kehilangan akses."
+
+msgid "They may come from someone else, such as a repository you downloaded."
+msgstr "File ini bisa berasal dari orang lain, misalnya repositori yang Anda unduh."
 
 msgid "They move as read-only files."
 msgstr "Halaman ini dipindahkan sebagai berkas hanya-baca."
@@ -15957,11 +16014,8 @@ msgstr "Basis data otak ini tidak ada di komputer ini"
 msgid "This brain's editing capacity is full. Your local file is kept. Wait for capacity, then choose Retry."
 msgstr "Kapasitas pengeditan otak ini penuh. Berkas lokal Anda tetap disimpan. Tunggu hingga kapasitas tersedia, lalu pilih Coba lagi."
 
-msgid "This brain's folder has files that can run commands on this computer when {0} starts. They may come from someone else, such as a teammate or a repository you downloaded."
-msgstr "Folder otak ini berisi file yang dapat menjalankan perintah di komputer ini saat {0} dimulai. File tersebut mungkin berasal dari orang lain, seperti rekan tim atau repositori yang Anda unduh."
-
-msgid "This brain's folder is too large or unreadable to check fully for files that can run commands on this computer when {0} starts. Files like that may come from someone else, such as a teammate or a repository you downloaded."
-msgstr "Folder otak ini terlalu besar atau tidak dapat dibaca untuk diperiksa sepenuhnya dari file yang dapat menjalankan perintah di komputer ini saat {0} dimulai. File seperti itu mungkin berasal dari orang lain, seperti rekan tim atau repositori yang Anda unduh."
+msgid "This brain's folder is too large or unreadable to check fully for files AI tools can use to run commands on your computer."
+msgstr "Folder otak ini terlalu besar atau tidak dapat dibaca untuk diperiksa sepenuhnya guna mencari file yang dapat digunakan alat AI untuk menjalankan perintah di komputer Anda."
 
 msgid "This brain's local database is damaged."
 msgstr "Basis data lokal otak ini rusak."
@@ -16006,6 +16060,9 @@ msgstr "Perubahan ini tidak lagi ada dalam tinjauan."
 msgid "This changes the file on this device, not in the cloud."
 msgstr "Ini mengubah file di perangkat ini, bukan di cloud."
 
+msgid "this chat"
+msgstr "obrolan ini"
+
 msgid "This chat is already open."
 msgstr "Obrolan ini sudah terbuka."
 
@@ -16021,11 +16078,8 @@ msgstr "Obrolan ini masih dilanjutkan. Coba lagi sebentar lagi."
 msgid "This chat isn't being saved"
 msgstr "Obrolan ini tidak disimpan"
 
-msgid "This chat runs the hooks, MCP servers and settings in {0}."
-msgstr "Obrolan ini menjalankan hooks, server MCP, dan pengaturan di {0}."
-
-msgid "This chat runs without the hooks, MCP servers and settings in {0}."
-msgstr "Obrolan ini berjalan tanpa hooks, server MCP, dan pengaturan di {0}."
+msgid "This chat uses {0}'s agent config."
+msgstr "Obrolan ini menggunakan konfigurasi agen {0}."
 
 msgid "This chat was deleted in another window. Your draft was kept."
 msgstr "Obrolan ini dihapus di jendela lain. Draf Anda disimpan."
@@ -17177,6 +17231,9 @@ msgstr "Opsi tampilan pohon"
 msgid "Trial"
 msgstr "Uji coba"
 
+msgid "Trust"
+msgstr "Kepercayaan"
+
 msgid "Trust source and continue"
 msgstr "Percayai sumber dan lanjutkan"
 
@@ -18164,6 +18221,9 @@ msgstr "Saat Anda mencentang Diagnostik terperinci di Laporkan bug. Jika tab mog
 msgid "Where are we going?"
 msgstr "Kita mau ke mana?"
 
+msgid "Which files"
+msgstr "File mana"
+
 msgid "Which skill"
 msgstr "Keterampilan yang mana"
 
@@ -18523,9 +18583,6 @@ msgstr "Anda membatalkan pemulihan setelah dikirim."
 msgid "You changed this file, but it was deleted in the cloud"
 msgstr "Anda mengubah berkas ini, tetapi berkas itu dihapus di cloud"
 
-msgid "You chose not to run the hooks, MCP servers and settings in {0} on this computer, so this chat runs without them."
-msgstr "Anda memilih untuk tidak menjalankan hooks, server MCP, dan pengaturan di {0} di komputer ini, jadi obrolan ini berjalan tanpanya."
-
 msgid "You chose to keep this paused on {keptAt}."
 msgstr "Anda memilih untuk tetap menjeda ini pada {keptAt}."
 
@@ -18811,6 +18868,9 @@ msgstr "Akun Anda telah dihapus."
 msgid "Your agent"
 msgstr "Agen Anda"
 
+msgid "Your answer applies to every agent."
+msgstr "Jawaban Anda berlaku untuk semua agen."
+
 msgid "Your answer was not saved. Try again in a moment."
 msgstr "Jawaban Anda tidak tersimpan. Coba lagi sebentar lagi."
 
@@ -18864,6 +18924,9 @@ msgstr "Deskripsi Anda terlalu panjang untuk dikirim. Persingkat, lalu coba lagi
 
 msgid "Your earlier edit of this message is still saving. You can save once it finishes."
 msgstr "Suntingan Anda sebelumnya untuk pesan ini masih dalam proses penyimpanan. Anda dapat menyimpan setelah selesai."
+
+msgid "Your earlier Run them now also covers: {list}."
+msgstr "Jawaban Anda sebelumnya \"Jalankan\" kini juga mencakup: {list}."
 
 msgid "Your edit was saved, but this view could not be refreshed. Your text is kept here."
 msgstr "Suntingan Anda telah disimpan, tetapi tampilan ini tidak dapat diperbarui. Teks Anda tetap disimpan di sini."

@@ -8,6 +8,18 @@ export {
   type CustomNameDecision,
   decideCustomName,
 } from './account-name.ts';
+export {
+  AGENT_CONFIG_FILES,
+  AGENT_CONFIG_FOLDERS,
+  AGENT_CONFIG_READERS,
+  AGENT_SKILL_HOMES,
+  type AgentConfigGroup,
+  type AgentConfigReader,
+  agentConfigReaders,
+  groupAgentConfig,
+  RUNNABLE_FRONTMATTER_KEYS,
+  readsAgentConfig,
+} from './acp/agent-config.ts';
 export * from './agent-registry/index.ts';
 export {
   APP_SHELL_HOST,

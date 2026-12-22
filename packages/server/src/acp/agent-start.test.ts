@@ -163,6 +163,8 @@ function startHost({
       },
       transition() {},
       emitInfo() {},
+      settlesProjectConfigBeforeSpawn: () => false,
+      settleProjectConfig: async () => {},
       requestBinaryConsent: async () => 'declined',
       provideRuntime: async () => null,
       discardFailedLaunch: async () => {

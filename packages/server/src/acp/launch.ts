@@ -455,6 +455,8 @@ export async function resolveRegistryLaunch(
       return null;
     }
     const acquired = await acquireNpmPackage(launch, name, version, log, reporting);
+    if (acquired !== exact)
+      acquisition?.onLaunchingInstalledVersion?.(acquired.slice(name.length + 1));
     if (acquisition?.install === true) {
       const installWaitStartedAt = performance.now();
       await ensureNpmPackageInstalled(launch, acquired, log, reporting);

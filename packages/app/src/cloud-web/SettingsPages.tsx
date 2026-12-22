@@ -40,6 +40,7 @@ import {
   SettingsSearchWaiting,
   useSettingsSearching,
 } from '@/settings/search/settings-search';
+import { AgentConfigFilesSection } from '@/settings/sections/AgentConfigFilesSection';
 import { BrainFolderSyncSection } from '@/settings/sections/BrainFolderSyncSection';
 import {
   BrainGeneralSection,
@@ -242,7 +243,10 @@ const BRAIN_SCREEN_SECTIONS = {
   ),
   trash: (screen) => <BrainTrashSection unavailable={screen.unavailable} />,
   [SETTINGS_FOLDER_SYNC_SECTION]: (screen) => (
-    <BrainFolderSyncSection brainName={screen.location} />
+    <>
+      <BrainFolderSyncSection brainName={screen.location} />
+      <AgentConfigFilesSection location={screen.location} open={screen.open} />
+    </>
   ),
 } as const satisfies Readonly<Record<BrainScreenSectionId, (screen: BrainScreenHost) => ReactNode>>;
 

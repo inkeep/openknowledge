@@ -22,6 +22,7 @@ import {
 import { getLogger } from '../logger.ts';
 import { waitWithinTestBudget } from '../wait-within-test-budget.test-helper.ts';
 import {
+  ACP_FIXTURE_PACKAGE,
   ARGV_PROBE_PACKAGE,
   ARGV_PROBE_VERSION,
   acquisitionFailureContract,
@@ -384,6 +385,24 @@ describe('an agent installed by a server that npm started', () => {
       resetAcquisitionCache();
 
       await expectStartWithoutNpmProbe(resolveFor, spec);
+    });
+  }, 90_000);
+});
+
+describe('the release a chat starts on', () => {
+  test('a catalog release the release-date policy holds back reports the older release the chat starts on', async () => {
+    await withLocalAcquisitionRegistry(async (home) => {
+      writeFileSync(join(home, '.npmrc'), 'before=2018-02-15\n');
+      const startedOn: string[] = [];
+      await resolveRegistryLaunch(
+        registryPackage(`${ACP_FIXTURE_PACKAGE}@1.1.0`),
+        null,
+        log,
+        join(home, 'agent-launch-cache'),
+        async (prepared) => prepared,
+        { install: true, onLaunchingInstalledVersion: (version) => startedOn.push(version) },
+      );
+      expect(startedOn).toEqual(['1.0.0']);
     });
   }, 90_000);
 });

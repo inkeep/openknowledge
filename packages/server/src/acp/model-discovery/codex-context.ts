@@ -113,6 +113,15 @@ export function withCodexNetworkAccess(
   return { ...env, [CODEX_CONFIG_ENV]: JSON.stringify(next) };
 }
 
+export function withCodexUntrustedProject(
+  env: Record<string, string>,
+  cwd: string,
+): Record<string, string> {
+  const config = parseCodexConfigEnv(env[CODEX_CONFIG_ENV]);
+  const projects = { ...asRecord(config.projects), [cwd]: { trust_level: 'untrusted' } };
+  return { ...env, [CODEX_CONFIG_ENV]: JSON.stringify({ ...config, projects }) };
+}
+
 const TOML_ESCAPES: Readonly<Record<string, string>> = {
   '"': '\\"',
   '\\': '\\\\',

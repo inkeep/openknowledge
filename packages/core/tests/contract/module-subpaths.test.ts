@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import * as root from '@inkeep/openknowledge-core';
 import * as accountNameSubpath from '@inkeep/openknowledge-core/account-name';
+import * as acpAgentConfigSubpath from '@inkeep/openknowledge-core/acp/agent-config';
 import * as agentRegistrySubpath from '@inkeep/openknowledge-core/agent-registry';
 import * as assetNamingSubpath from '@inkeep/openknowledge-core/asset-naming';
 import * as backgroundHostControlFolderSyncSubpath from '@inkeep/openknowledge-core/background-host/control/folder-sync';
@@ -334,6 +335,7 @@ const MODULE_SUBPATHS: Record<string, object> = {
   './comments/leaf-text': commentsLeafTextSubpath,
   './comments/passage-match': commentsPassageMatchSubpath,
   './comments/thread-mark-bridge': commentsThreadMarkBridgeSubpath,
+  './acp/agent-config': acpAgentConfigSubpath,
   './constants/activity': constantsActivitySubpath,
   './constants/cc1': constantsCc1Subpath,
   './constants/chrome': constantsChromeSubpath,

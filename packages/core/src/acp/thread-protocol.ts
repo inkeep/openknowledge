@@ -487,10 +487,21 @@ export type ThreadEvent =
       kind: 'project_trust_consent_request';
       requestId: string;
       agentName: string;
+      agentId?: string;
       brainId: string;
+      sharedBrain?: boolean;
+      withoutConfig?: 'skips' | 'scratch';
       brainName: string;
       found: readonly string[];
       complete: boolean;
+      ts: number;
+    }
+  | {
+      kind: 'project_config_changed';
+      brainName: string;
+      added: readonly string[];
+      changed: readonly string[];
+      earlier?: true;
       ts: number;
     }
   | {

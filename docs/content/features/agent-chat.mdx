@@ -52,6 +52,17 @@ Click an agent's avatar in the header (or under **More actions** when the header
 
 By default, sending a message follows that agent until it finishes replying. To turn off automatic following, disable **Follow the agent's edits** at the top of a chat or under **Settings > Appearance and editing**.
 
+## Config files in a brain's folder [#config-in-a-team-brains-synced-folder]
+
+Agent config files can run commands on your computer, and a teammate who edits a Team brain or a repository you opened as a local brain can add them. They are MCP server lists, hooks, agent settings and plugins, such as `.mcp.json`, `.claude/`, `.codex/`, `opencode.json` and `.gemini/settings.json`, and skills that declare `hooks` or `allowed-tools`. Instruction files such as `AGENTS.md` and plain skills don't count.
+
+Before the first chat in a brain's folder, the desktop app asks once whether every agent may use them, including `.claude` folders and `.mcp.json` files above it, and lists them under **Which files**. It doesn't ask in a Cloud brain when the only files sit in folders Cloud never syncs, such as `.claude/settings.json`. Chats hosted by `openknowledge start` don't make this check.
+
+- **Allow** lets every agent use the folder's config.
+- **Don't allow** starts chats without it. Claude Code and Codex (codex-acp adapter 2.14.0 or later) skip the files. Other agents, including OpenCode, start in a separate scratch folder and still read and edit the brain with OpenKnowledge tools. Leaving the prompt unanswered takes this option.
+
+Change the answer under **Brain settings > Folder sync > Agent config files**. It's stored in `agents.trustedBrains` for this brain on this computer and covers files added later. When a file in an allowed brain is added or changed, the next chat starts with a line naming it. An **Allowed** answer saved before OpenKnowledge asked about every agent gets one line listing all the files it now covers.
+
 ## Permissions and defaults
 
 Click the model picker below the chat input to choose your **Agent**, **Model**, **Reasoning effort**, **Speed**, **Mode**, or **Larger context window** (for new chats). Choices carry over to future chats with that agent while signed in (including modes that bypass approvals); use **Reset to `<agent>`'s defaults** to clear them.

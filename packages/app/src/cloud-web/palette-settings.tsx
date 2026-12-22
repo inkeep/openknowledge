@@ -91,6 +91,7 @@ type Offered = (gate: PaletteGate) => boolean;
 
 const always: Offered = () => true;
 const cloudBrainOnly: Offered = (gate) => gate.cloudBrain;
+const onDesktop: Offered = (gate) => gate.platform !== undefined;
 const inWorkspace =
   (offered: (workspace: WorkspaceEntry) => boolean): Offered =>
   (gate) => {
@@ -202,6 +203,8 @@ const OFFERED: Record<SettingsSearchResultEntryId, Offered> = {
   'folderSync.backgroundSync': cloudBrainOnly,
   'folderSync.stuckFiles': cloudBrainOnly,
   'folderSync.notices': cloudBrainOnly,
+  'folderSync.agentConfigSection': onDesktop,
+  'folderSync.agentConfig': onDesktop,
   'folderSync.dangerZone': cloudBrainOnly,
 };
 

@@ -177,6 +177,9 @@ msgstr "{0} যোগ হয়েছে, {1} সরানো হয়েছে
 msgid "{0} are deleted for everyone when your account is deleted, with their brains. Their published pages go offline."
 msgstr "আপনার অ্যাকাউন্ট মুছে ফেলা হলে {0} তাদের ব্রেইনসহ সবার জন্য মুছে ফেলা হয়। এদের প্রকাশিত পেজগুলো অফলাইনে চলে যায়।"
 
+msgid "{0} can't skip {1}'s agent config, so this chat runs in a separate scratch folder. It can still read and edit the brain with OpenKnowledge tools."
+msgstr "{0}, {1}-এর এজেন্ট কনফিগারেশন এড়িয়ে যেতে পারে না, তাই এই চ্যাট একটি আলাদা অস্থায়ী ফোল্ডারে চলে। তবুও এটি OpenKnowledge টুল দিয়ে ব্রেইন পড়তে ও সম্পাদনা করতে পারে।"
+
 msgid "{0} CLI, needs a synced folder"
 msgstr "{0} CLI, সিঙ্ক করা ফোল্ডার প্রয়োজন"
 
@@ -206,6 +209,9 @@ msgstr "আপনার অ্যাকাউন্ট মুছে ফেলা
 
 msgid "{0} is over {destination}."
 msgstr "{0} {destination}-এর উপরে রয়েছে।"
+
+msgid "{0} is running without {1}'s agent config, as you chose."
+msgstr "আপনার পছন্দ অনুযায়ী {0}, {1}-এর এজেন্ট কনফিগারেশন ছাড়াই চলছে।"
 
 msgid "{0} isn't a brain on this device."
 msgstr "{0} এই ডিভাইসে কোনো ব্রেইন নয়।"
@@ -263,6 +269,9 @@ msgstr "{0} সরানো হয়নি।"
 
 msgid "{0}, No workspace"
 msgstr "{0}, কোনো ওয়ার্কস্পেস নেই"
+
+msgid "{0}'s agent config changed since your last chat here: {list}. Review it in Brain settings › Folder sync › Agent config files."
+msgstr "এখানে আপনার শেষ চ্যাটের পর থেকে {0}-এর এজেন্ট কনফিগারেশন বদলেছে: {list}। ব্রেইন সেটিংস › ফোল্ডার সিঙ্ক › এজেন্ট কনফিগারেশন ফাইলে এটি দেখে নিন।"
 
 msgid "{0}'s Team"
 msgstr "{0}-এর টিম"
@@ -583,6 +592,9 @@ msgstr "{count, plural, one {#টি ফাইল সরিয়েছে} othe
 
 msgid "{count, plural, one {moving # file} other {moving # files}}"
 msgstr "{count, plural, one {#টি ফাইল সরাচ্ছে} other {#টি ফাইল সরাচ্ছে}}"
+
+msgid "{count, plural, one {One file. Your answer applies to every agent.} other {# files. Your answer applies to every agent.}}"
+msgstr "{count, plural, one {একটি ফাইল। আপনার উত্তর সব এজেন্টের জন্য প্রযোজ্য।} other {#টি ফাইল। আপনার উত্তর সব এজেন্টের জন্য প্রযোজ্য।}}"
 
 msgid "{count, plural, one {ran # command} other {ran # commands}}"
 msgstr "{count, plural, one {#টি কমান্ড চালিয়েছে} other {#টি কমান্ড চালিয়েছে}}"
@@ -1081,6 +1093,9 @@ msgstr "{missingName} (পাওয়া যায়নি)"
 
 msgid "{model} · default"
 msgstr "{model} · ডিফল্ট"
+
+msgid "{more, plural, one {{shown} and # more file} other {{shown} and # more files}}"
+msgstr "{more, plural, one {{shown} এবং আরও #টি ফাইল} other {{shown} এবং আরও #টি ফাইল}}"
 
 msgid "{more, plural, one {And # more file} other {And # more files}}"
 msgstr "{more, plural, one {আরও #টি ফাইল} other {আরও #টি ফাইল}}"
@@ -2535,6 +2550,9 @@ msgstr "এজেন্ট"
 msgid "Agent chats"
 msgstr "এজেন্ট চ্যাট"
 
+msgid "Agent config files"
+msgstr "এজেন্ট কনফিগারেশন ফাইল"
+
 msgid "Agent configuration file"
 msgstr "এজেন্ট কনফিগারেশন ফাইল"
 
@@ -2558,6 +2576,9 @@ msgstr "{project}-এ এজেন্টের আপনার ইনপুট �
 
 msgid "Agent panel"
 msgstr "এজেন্ট প্যানেল"
+
+msgid "Agent settings"
+msgstr "এজেন্ট সেটিং"
 
 msgid "Agent settings — {headerSummary}"
 msgstr "এজেন্ট সেটিং — {headerSummary}"
@@ -2601,6 +2622,9 @@ msgstr "এজেন্ট প্যানেল ও টার্মিনাল
 msgid "Agents that read {folders} lose it too."
 msgstr "যেসব এজেন্ট {folders} পড়ে সেগুলোও এটি হারাবে।"
 
+msgid "AI tools read these files when they start, and can use them to run commands on your computer."
+msgstr "AI টুল চালু হওয়ার সময় এই ফাইলগুলো পড়ে এবং এগুলো দিয়ে আপনার কম্পিউটারে কমান্ড চালাতে পারে।"
+
 msgid "Align center"
 msgstr "মাঝে সারিবদ্ধ করুন"
 
@@ -2630,6 +2654,15 @@ msgstr "সব ট্যাগ"
 
 msgid "All third-party notices"
 msgstr "তৃতীয় পক্ষের সব নোটিশ"
+
+msgid "Allow"
+msgstr "অনুমতি দিন"
+
+msgid "Allow this brain's agent config?"
+msgstr "এই ব্রেইনের এজেন্ট কনফিগারেশনের অনুমতি দেবেন?"
+
+msgid "Allowed"
+msgstr "অনুমোদিত"
 
 msgid "allowed-tools must be nonblank text"
 msgstr "allowed-tools অবশ্যই ফাঁকা নয় এমন পাঠ্য হতে হবে"
@@ -2972,6 +3005,9 @@ msgstr "যেকোনো কিছু জিজ্ঞাসা করুন, �
 
 msgid "Ask changes…"
 msgstr "পরিবর্তন চাওয়া…"
+
+msgid "Ask first"
+msgstr "আগে জিজ্ঞেস করুন"
 
 msgid "Ask for a new link and open it again."
 msgstr "একটি নতুন লিঙ্ক চেয়ে নিন এবং আবার খুলুন।"
@@ -3492,6 +3528,9 @@ msgstr "ফাইলের ধরন বদলান। {words}"
 
 msgid "Change folder"
 msgstr "ফোল্ডার পরিবর্তন করুন"
+
+msgid "Change it in Brain settings › Folder sync › Agent config files."
+msgstr "ব্রেইন সেটিংস › ফোল্ডার সিঙ্ক › এজেন্ট কনফিগারেশন ফাইলে এটি বদলান।"
 
 msgid "Change plan"
 msgstr "প্ল্যান পরিবর্তন করুন"
@@ -5972,6 +6011,9 @@ msgstr "এখনো কোনো ব্রাঞ্চ থেকে সিঙ�
 msgid "domain"
 msgstr "ডোমেন"
 
+msgid "Don't allow"
+msgstr "অনুমতি দেবেন না"
+
 msgid "Don't ask again for {handoffLabel} on this computer"
 msgstr "এই কম্পিউটারে {handoffLabel}-এর জন্য আর জিজ্ঞাসা করবেন না"
 
@@ -5989,9 +6031,6 @@ msgstr "OpenKnowledge জোর করে বন্ধ করবেন না, �
 
 msgid "Don't have it? <0>Download the app</0>"
 msgstr "এটি নেই? <0>অ্যাপ ডাউনলোড করুন</0>"
-
-msgid "Don't run them"
-msgstr "এগুলো চালাবেন না"
 
 msgid "Don't send {name}"
 msgstr "{name} পাঠাবেন না"
@@ -7682,6 +7721,9 @@ msgstr "হোম"
 msgid "hooks"
 msgstr "হুক"
 
+msgid "Hooks"
+msgstr "হুক"
+
 msgid "Hotkeys"
 msgstr "হটকি"
 
@@ -7774,9 +7816,6 @@ msgstr "এটি চলতে থাকলে, যে ইমেল ঠিকা
 
 msgid "If you close this, you can start folder sync later in the cloud brain's Folder sync settings."
 msgstr "এটি বন্ধ করলে পরে ক্লাউড ব্রেইনের ফোল্ডার সিঙ্ক সেটিংসে ফোল্ডার সিঙ্ক শুরু করতে পারবেন।"
-
-msgid "If you don't run them, the brain's skills still work without their hooks, and the brain's CLAUDE.md is not loaded. Your answer is saved for this brain on this computer and also covers files added later."
-msgstr "আপনি এগুলো না চালালে ব্রেইনের স্কিলগুলো তাদের হুক ছাড়াই কাজ করে, আর ব্রেইনের CLAUDE.md লোড হয় না। আপনার উত্তর এই কম্পিউটারে এই ব্রেইনের জন্য সংরক্ষিত থাকে এবং পরে যোগ করা ফাইলেও প্রযোজ্য হয়।"
 
 msgid "If you keep them, they stay on this device and upload the next time you sign in with this account."
 msgstr "রেখে দিলে সেগুলি এই ডিভাইসে থাকবে এবং পরের বার এই অ্যাকাউন্ট দিয়ে সাইন ইন করলে আপলোড হবে।"
@@ -8661,6 +8700,12 @@ msgstr "পুরোনো স্কিল ফোল্ডার"
 
 msgid "Less than a minute left"
 msgstr "এক মিনিটেরও কম বাকি"
+
+msgid "Let AI tools use files in this folder, like .mcp.json, .claude/ and .codex/, that can run commands on this computer. Applies to every agent."
+msgstr "AI টুলকে এই ফোল্ডারের .mcp.json, .claude/ ও .codex/-এর মতো ফাইল ব্যবহার করতে দিন, যা এই কম্পিউটারে কমান্ড চালাতে পারে। সব এজেন্টের জন্য প্রযোজ্য।"
+
+msgid "Let AI tools use files in this folder, like .mcp.json, .claude/ and .codex/, that can run commands on this computer. Teammates who can edit this brain can add or change them. Applies to every agent."
+msgstr "AI টুলকে এই ফোল্ডারের .mcp.json, .claude/ ও .codex/-এর মতো ফাইল ব্যবহার করতে দিন, যা এই কম্পিউটারে কমান্ড চালাতে পারে। টিমের যেসব সদস্য এই ব্রেইন সম্পাদনা করতে পারেন, তাঁরা এগুলো যোগ বা বদলাতে পারেন। সব এজেন্টের জন্য প্রযোজ্য।"
 
 msgid "Let anyone at <0>{domain}</0> join"
 msgstr "<0>{domain}</0>-এর যে কাউকে যোগ দিতে দিন"
@@ -9752,8 +9797,11 @@ msgstr "এখনও কোনো AI টুল পাওয়া যায়�
 msgid "No AI tools found on this device."
 msgstr "এই ডিভাইসে কোনো AI টুল পাওয়া যায়নি।"
 
-msgid "No answer came in time, so this chat runs without the hooks, MCP servers and settings in {0}."
-msgstr "সময়মতো কোনো উত্তর আসেনি, তাই এই চ্যাট {0}-এর হুক, MCP সার্ভার ও সেটিং ছাড়াই চলছে।"
+msgid "No answer came in time, so this chat runs in a separate scratch folder without {0}'s agent config."
+msgstr "সময়মতো কোনো উত্তর আসেনি, তাই এই চ্যাট {0}-এর এজেন্ট কনফিগারেশন ছাড়া একটি আলাদা অস্থায়ী ফোল্ডারে চলে।"
+
+msgid "No answer came in time, so this chat runs without {0}'s agent config."
+msgstr "সময়মতো কোনো উত্তর আসেনি, তাই এই চ্যাট {0}-এর এজেন্ট কনফিগারেশন ছাড়া চলে।"
 
 msgid "No answer was sent. This request is no longer active."
 msgstr "কোনো উত্তর পাঠানো হয়নি। এই অনুরোধটি আর সক্রিয় নেই।"
@@ -10142,6 +10190,12 @@ msgstr "বৈধ ইমেল ঠিকানা নয়"
 
 msgid "Not added"
 msgstr "যোগ করা হয়নি"
+
+msgid "Not allowed"
+msgstr "অনুমোদিত নয়"
+
+msgid "Not allowed: agents skip these files and chats still work. Change it in Brain settings › Folder sync › Agent config files."
+msgstr "অনুমোদিত নয়: এজেন্ট এই ফাইলগুলো এড়িয়ে যায় এবং চ্যাট আগের মতোই কাজ করে। ব্রেইন সেটিংস › ফোল্ডার সিঙ্ক › এজেন্ট কনফিগারেশন ফাইলে এটি বদলান।"
 
 msgid "Not answered"
 msgstr "উত্তর দেওয়া হয়নি"
@@ -12893,12 +12947,6 @@ msgstr "আবার চালান"
 msgid "Run preview"
 msgstr "প্রাকদর্শন চালান"
 
-msgid "Run the hooks, MCP servers and settings in {0}?"
-msgstr "{0}-এর হুক, MCP সার্ভার ও সেটিং চালাবেন?"
-
-msgid "Run them"
-msgstr "এগুলো চালান"
-
 msgid "running"
 msgstr "চলছে"
 
@@ -13438,6 +13486,9 @@ msgstr "সেটআপের ধাপ"
 
 msgid "Setup stopped"
 msgstr "সেটআপ থামানো হয়েছে"
+
+msgid "Several tools"
+msgstr "একাধিক টুল"
 
 msgid "Shake reporting is off."
 msgstr "ঝাঁকিয়ে রিপোর্ট করা বন্ধ আছে।"
@@ -14680,6 +14731,9 @@ msgstr "টিমের নাম"
 msgid "Team Wiki"
 msgstr "দলগত উইকি"
 
+msgid "Teammates who can edit this brain can add or change them."
+msgstr "টিমের যেসব সদস্য এই ব্রেইন সম্পাদনা করতে পারেন, তাঁরা এগুলো যোগ বা বদলাতে পারেন।"
+
 msgid "Tell us how it's going"
 msgstr "কেমন চলছে আমাদের জানান"
 
@@ -15399,8 +15453,8 @@ msgstr "প্রপার্টি বদলেছে, কিন্তু ত�
 msgid "The publish did not finish. Try again."
 msgstr "প্রকাশ শেষ হয়নি। আবার চেষ্টা করুন।"
 
-msgid "The question about the hooks, MCP servers and settings in {0} ended when the agent stopped."
-msgstr "{0}-এর হুক, MCP সার্ভার ও সেটিং নিয়ে প্রশ্নটি এজেন্ট থেমে যাওয়ায় শেষ হয়েছে।"
+msgid "The question about {0}'s agent config ended when the agent stopped."
+msgstr "{0}-এর এজেন্ট কনফিগারেশন নিয়ে প্রশ্নটি এজেন্ট থেমে যাওয়ার সঙ্গে সঙ্গে শেষ হয়ে গেছে।"
 
 msgid "The recording could not be read, so it may not be added."
 msgstr "রেকর্ডটি পড়া যায়নি, তাই এটি হয়তো যোগ করা হবে না।"
@@ -15656,6 +15710,9 @@ msgstr "{workspaceName}-এর সদস্য হিসেবে তাদে�
 
 msgid "They lose access to it."
 msgstr "তারা অ্যাক্সেস হারাবেন।"
+
+msgid "They may come from someone else, such as a repository you downloaded."
+msgstr "এগুলো অন্য কারও কাছ থেকে আসতে পারে, যেমন আপনার ডাউনলোড করা কোনো রিপোজিটরি থেকে।"
 
 msgid "They move as read-only files."
 msgstr "এগুলো শুধু পড়ার জন্য ফাইল হিসেবে সরানো হয়।"
@@ -15957,11 +16014,8 @@ msgstr "এই ব্রেইনের ডেটাবেস এই কম্�
 msgid "This brain's editing capacity is full. Your local file is kept. Wait for capacity, then choose Retry."
 msgstr "এই ব্রেইনের সম্পাদনা ক্ষমতা পূর্ণ। আপনার স্থানীয় ফাইল রাখা হয়েছে। ক্ষমতা খালি হলে আবার চেষ্টা করুন বেছে নিন।"
 
-msgid "This brain's folder has files that can run commands on this computer when {0} starts. They may come from someone else, such as a teammate or a repository you downloaded."
-msgstr "এই ব্রেইনের ফোল্ডারে এমন ফাইল আছে যা {0} শুরু হলে এই কম্পিউটারে কমান্ড চালাতে পারে। এগুলো অন্য কারও কাছ থেকে আসতে পারে, যেমন কোনো সহকর্মী বা আপনার ডাউনলোড করা কোনো রিপোজিটরি।"
-
-msgid "This brain's folder is too large or unreadable to check fully for files that can run commands on this computer when {0} starts. Files like that may come from someone else, such as a teammate or a repository you downloaded."
-msgstr "এই ব্রেইনের ফোল্ডারটি এত বড় বা অপাঠযোগ্য যে {0} শুরু হলে এই কম্পিউটারে কমান্ড চালাতে পারে এমন ফাইল আছে কিনা তা পুরোপুরি পরীক্ষা করা যায় না। এমন ফাইল অন্য কারও কাছ থেকে আসতে পারে, যেমন কোনো সহকর্মী বা আপনার ডাউনলোড করা কোনো রিপোজিটরি।"
+msgid "This brain's folder is too large or unreadable to check fully for files AI tools can use to run commands on your computer."
+msgstr "এই ব্রেইনের ফোল্ডারটি এত বড় বা পড়ার অযোগ্য যে AI টুল আপনার কম্পিউটারে কমান্ড চালাতে যেসব ফাইল ব্যবহার করতে পারে, সেগুলো পুরোপুরি যাচাই করা যায়নি।"
 
 msgid "This brain's local database is damaged."
 msgstr "এই ব্রেইনের স্থানীয় ডেটাবেস ক্ষতিগ্রস্ত হয়েছে।"
@@ -16006,6 +16060,9 @@ msgstr "এই পরিবর্তনটি আর পর্যালোচন
 msgid "This changes the file on this device, not in the cloud."
 msgstr "এটি ফাইলটি এই ডিভাইসে বদলায়, ক্লাউডে নয়।"
 
+msgid "this chat"
+msgstr "এই চ্যাট"
+
 msgid "This chat is already open."
 msgstr "এই চ্যাটটি ইতিমধ্যেই খোলা আছে।"
 
@@ -16021,11 +16078,8 @@ msgstr "এই চ্যাটটি এখনও পুনরায় শু�
 msgid "This chat isn't being saved"
 msgstr "এই আলাপটি সংরক্ষণ হচ্ছে না"
 
-msgid "This chat runs the hooks, MCP servers and settings in {0}."
-msgstr "এই চ্যাট {0}-এর হুক, MCP সার্ভার ও সেটিং চালায়।"
-
-msgid "This chat runs without the hooks, MCP servers and settings in {0}."
-msgstr "এই চ্যাট {0}-এর হুক, MCP সার্ভার ও সেটিং ছাড়াই চলছে।"
+msgid "This chat uses {0}'s agent config."
+msgstr "এই চ্যাট {0}-এর এজেন্ট কনফিগারেশন ব্যবহার করছে।"
 
 msgid "This chat was deleted in another window. Your draft was kept."
 msgstr "এই চ্যাটটি অন্য একটি উইন্ডোতে মুছে ফেলা হয়েছে। আপনার খসড়া রাখা হয়েছে।"
@@ -17177,6 +17231,9 @@ msgstr "ট্রি দৃশ্যের বিকল্প"
 msgid "Trial"
 msgstr "ট্রায়াল"
 
+msgid "Trust"
+msgstr "বিশ্বাস"
+
 msgid "Trust source and continue"
 msgstr "উৎসটি বিশ্বাস করে এগিয়ে যান"
 
@@ -18164,6 +18221,9 @@ msgstr "যখন আপনি একটি বাগ জানান-এ বি
 msgid "Where are we going?"
 msgstr "কোথায় যাচ্ছি?"
 
+msgid "Which files"
+msgstr "কোন ফাইল"
+
 msgid "Which skill"
 msgstr "কোন স্কিল"
 
@@ -18523,9 +18583,6 @@ msgstr "পাঠানোর পরে আপনি ফিরিয়ে আ�
 msgid "You changed this file, but it was deleted in the cloud"
 msgstr "আপনি এই ফাইলটি বদলেছেন, কিন্তু এটি ক্লাউডে মুছে ফেলা হয়েছে"
 
-msgid "You chose not to run the hooks, MCP servers and settings in {0} on this computer, so this chat runs without them."
-msgstr "আপনি এই কম্পিউটারে {0}-এর হুক, MCP সার্ভার ও সেটিং না চালানো বেছে নিয়েছেন, তাই এই চ্যাট সেগুলো ছাড়াই চলছে।"
-
 msgid "You chose to keep this paused on {keptAt}."
 msgstr "আপনি {keptAt}-এ এটি থামিয়ে রাখা বেছে নিয়েছিলেন।"
 
@@ -18811,6 +18868,9 @@ msgstr "আপনার অ্যাকাউন্ট মুছে ফেলা
 msgid "Your agent"
 msgstr "আপনার এজেন্ট"
 
+msgid "Your answer applies to every agent."
+msgstr "আপনার উত্তর সব এজেন্টের জন্য প্রযোজ্য।"
+
 msgid "Your answer was not saved. Try again in a moment."
 msgstr "আপনার উত্তর সংরক্ষিত হয়নি। একটু পরে আবার চেষ্টা করুন।"
 
@@ -18864,6 +18924,9 @@ msgstr "আপনার বিবরণ পাঠানোর জন্য খ�
 
 msgid "Your earlier edit of this message is still saving. You can save once it finishes."
 msgstr "এই বার্তায় আপনার আগের সম্পাদনাটি এখনও সংরক্ষণ করা হচ্ছে। সেটি শেষ হলে আপনি সংরক্ষণ করতে পারবেন।"
+
+msgid "Your earlier Run them now also covers: {list}."
+msgstr "আপনার আগের \"এগুলো চালান\" উত্তর এখন এগুলোও কভার করে: {list}।"
 
 msgid "Your edit was saved, but this view could not be refreshed. Your text is kept here."
 msgstr "আপনার সম্পাদনা সংরক্ষিত হয়েছে, কিন্তু এই ভিউ রিফ্রেশ করা যায়নি। আপনার লেখা এখানে সংরক্ষিত আছে।"

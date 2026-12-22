@@ -90,14 +90,43 @@ async function savedAnswers(device: ReturnType<typeof createDeviceSettingsFixtur
 test('the first chat asks, then saves the answer for this brain on this computer', async () => {
   const { device, respond, show } = mountThread([request]);
   show();
-  expect(await screen.findByText('.claude/skills/deploy/SKILL.md')).toBeVisible();
-  expect(screen.getByTestId('agent-thread-project-trust').textContent).toContain(
-    "This brain's folder has files that can run commands on this computer when Claude Code starts. They may come from someone else, such as a teammate or a repository you downloaded.",
-  );
-  await userEvent.click(screen.getByTestId('agent-thread-project-trust-decline'));
+  await userEvent.click(await screen.findByTestId('agent-thread-project-trust-decline'));
   expect(respond).toHaveBeenCalledWith(THREAD_ID, 'trust-1', { kind: 'declined' });
   await waitFor(async () => expect(await savedAnswers(device)).toEqual({ [BRAIN_ID]: 'declined' }));
 });
+
+test('the file list groups files by the tools that read them, this chat first', async () => {
+  const { show } = mountThread([
+    {
+      ...request,
+      agentId: 'codex-acp',
+      agentName: 'Codex',
+      found: ['.mcp.json', '.codex/config.toml', '.opencode/plugins/for\u202Emat.ts'],
+    },
+  ]);
+  show();
+  await userEvent.click(await screen.findByTestId('agent-thread-project-trust-files'));
+  const terms = await screen.findAllByRole('term');
+  expect(terms.map((term) => term.textContent)).toEqual([
+    'Codex · this chat',
+    'Claude Code, GitHub Copilot, Qwen Code',
+    'OpenCode',
+  ]);
+  expect(screen.getByText('.opencode/plugins/for\\u202emat.ts')).toBeVisible();
+});
+
+test.each([
+  [true, true],
+  [false, false],
+])(
+  'a brain shared with a team (%s) says teammates can change the files: %s',
+  async (sharedBrain, says) => {
+    mountThread([{ ...request, sharedBrain }]).show();
+    const text = (await screen.findByTestId('agent-thread-project-trust')).textContent ?? '';
+    expect(text.includes('Teammates who can edit this brain')).toBe(says);
+    expect(text.includes('a repository you downloaded')).toBe(!says);
+  },
+);
 
 test('a brain answered before is answered again without asking', async () => {
   const { device, respond, show } = mountThread([request]);
@@ -110,32 +139,26 @@ test('a brain answered before is answered again without asking', async () => {
   expect(screen.queryByTestId('agent-thread-project-trust-allow')).toBeNull();
 });
 
-test('the answer reads back in the chat once it is in', async () => {
+test('a decline reads back as a scratch folder for an agent that cannot skip the files', async () => {
+  const { show } = mountThread([
+    { ...request, agentName: 'Cursor', withoutConfig: 'scratch' },
+    { kind: 'project_trust_consent_resolved', requestId: 'trust-1', decision: 'declined', ts: 2 },
+  ]);
+  show();
+  expect((await screen.findByTestId('agent-thread-project-trust')).textContent).toContain(
+    'scratch folder',
+  );
+});
+
+test('a decline reads back as running without the files for an agent that can skip them', async () => {
   const { show } = mountThread([
     request,
     { kind: 'project_trust_consent_resolved', requestId: 'trust-1', decision: 'declined', ts: 2 },
   ]);
   show();
-  expect(await screen.findByTestId('agent-thread-project-trust')).toHaveTextContent(
-    'This chat runs without the hooks, MCP servers and settings in Team notes.',
-  );
-});
-
-test('a saved decline reads back as the earlier choice', async () => {
-  const { show } = mountThread([
-    request,
-    {
-      kind: 'project_trust_consent_resolved',
-      requestId: 'trust-1',
-      decision: 'declined',
-      saved: true,
-      ts: 2,
-    },
-  ]);
-  show();
-  expect((await screen.findByTestId('agent-thread-project-trust')).textContent).toContain(
-    'You chose not to run the hooks, MCP servers and settings in Team notes on this computer',
-  );
+  const line = (await screen.findByTestId('agent-thread-project-trust')).textContent;
+  expect(line).toContain("running without Team notes's agent config");
+  expect(line).not.toContain('scratch');
 });
 
 test('a folder that could not be checked fully asks without listing a made-up file', async () => {
@@ -144,5 +167,42 @@ test('a folder that could not be checked fully asks without listing a made-up fi
   expect((await screen.findByTestId('agent-thread-project-trust')).textContent).toContain(
     'too large or unreadable to check fully',
   );
-  expect(screen.queryByRole('listitem')).toBeNull();
+  expect(screen.queryByTestId('agent-thread-project-trust-files')).toBeNull();
+});
+
+test('an allowed brain whose config changed shows one line naming the files', async () => {
+  mountThread([
+    {
+      kind: 'project_config_changed',
+      brainName: 'Team notes',
+      added: ['.codex/con\u202Efig.toml'],
+      changed: ['.mcp.json', '.claude/settings.json', 'opencode.json'],
+      ts: 1,
+    },
+  ]).show();
+  expect((await screen.findByTestId('agent-thread-project-config-changed')).textContent).toBe(
+    "Team notes's agent config changed since your last chat here: .codex/con\\u202efig.toml, .mcp.json and 2 more files. Review it in Brain settings › Folder sync › Agent config files.",
+  );
+  expect(screen.queryByTestId('agent-thread-project-trust-allow')).toBeNull();
+});
+
+test('an answer saved before every agent was asked about shows one line listing what it now covers', async () => {
+  mountThread([
+    {
+      kind: 'project_config_changed',
+      brainName: 'Team notes',
+      added: [
+        '.mcp.json',
+        'opencode.json',
+        '.codex/config.toml',
+        '.claude/skills/a\u202Eb/SKILL.md',
+      ],
+      changed: [],
+      earlier: true,
+      ts: 1,
+    },
+  ]).show();
+  expect((await screen.findByTestId('agent-thread-project-config-changed')).textContent).toBe(
+    'Your earlier Run them now also covers: .mcp.json, opencode.json, .codex/config.toml, .claude/skills/a\\u202eb/SKILL.md.',
+  );
 });

@@ -1432,11 +1432,28 @@ test.each([
     trusted: false,
   },
   { location: 'brain folder set to run its config', folder: true, saved: 'trusted', trusted: true },
+  {
+    location: 'scratch folder of a brain whose config is not allowed',
+    folder: false,
+    saved: 'declined',
+    config: true,
+    trusted: true,
+  },
+  {
+    location: 'brain folder whose config is allowed',
+    folder: true,
+    saved: 'trusted',
+    config: true,
+    trusted: true,
+  },
 ] as const)(
   'a Cursor chat in a $location starts with --trust: $trusted',
-  async ({ folder, saved, trusted }) => {
+  async (row) => {
+    const { folder, saved, trusted } = row;
     const home = agentHome('stable');
-    const synced = folder ? realpathSync(tmp()) : null;
+    const config = 'config' in row;
+    const synced = folder || config ? realpathSync(tmp()) : null;
+    if (config && synced !== null) await writeFile(join(synced, '.mcp.json'), '{}');
     const brain = {
       ...cloudChatBrain(home, synced),
       ...(saved === undefined ? {} : { trust: saved }),
@@ -1576,6 +1593,132 @@ async function consentRequests(manager: AcpThreadManager, threadId: string) {
   return requests;
 }
 
+async function changeLines(manager: AcpThreadManager, threadId: string) {
+  const lines: { added: readonly string[]; changed: readonly string[]; earlier?: true }[] = [];
+  await manager.subscribe(threadId, 0, (frame) => {
+    if (frame.op !== 'events') return;
+    for (const event of frame.events)
+      if (event.kind === 'project_config_changed')
+        lines.push({
+          added: event.added.filter((path) => !path.startsWith('../')),
+          changed: event.changed.filter((path) => !path.startsWith('../')),
+          ...(event.earlier ? { earlier: true as const } : {}),
+        });
+  });
+  return lines;
+}
+
+async function readyDelivered(manager: AcpThreadManager, threadId: string) {
+  let ready = false;
+  await manager.subscribe(threadId, 0, (frame) => {
+    if (frame.op !== 'events') return;
+    for (const event of frame.events)
+      if (event.kind === 'status' && event.status === 'ready') ready = true;
+  });
+  await vi.waitFor(() => expect(ready).toBe(true), { timeout: 15_000 });
+}
+
+test.each(chatBrainKinds)(
+  'the next chat in an allowed $kind brain names the config that changed since the last one',
+  async (kind) => {
+    const home = agentHome('stable');
+    const folder = await folderWithConfig(kind);
+    const brain = { ...kind.brain(home, folder), trust: 'trusted' as const };
+    const { manager, ready } = await registryHost(home, brain, 'claude-acp');
+    const agent = { source: 'registry', id: 'claude-acp' } as const;
+    const first = await manager.createThread({ agent });
+    await ready(first.threadId);
+    await vi.waitFor(() =>
+      expect(existsSync(join(brain.stateDir, 'agent-config-seen.json'))).toBe(true),
+    );
+    await writeFile(join(folder, ...kind.configFile), '{"changed":true}');
+    const next = await manager.createThread({ agent });
+    const lines = await changeLines(manager, next.threadId);
+    await ready(next.threadId);
+    await vi.waitFor(() =>
+      expect(lines).toEqual([{ added: [], changed: [kind.configFile.join('/')] }]),
+    );
+  },
+  60_000,
+);
+
+test.each(chatBrainKinds)(
+  'a draft in an allowed $kind brain that is withdrawn before it opens leaves the change line for the next chat',
+  async (kind) => {
+    const home = agentHome('stable');
+    const folder = await folderWithConfig(kind);
+    const brain = { ...kind.brain(home, folder), trust: 'trusted' as const };
+    const { manager, ready, session } = await registryHost(home, brain, 'claude-acp', true);
+    const agent = { source: 'registry', id: 'claude-acp' } as const;
+    const first = await manager.createThread({ agent });
+    await ready(first.threadId);
+    await writeFile(join(folder, ...kind.configFile), '{"changed":true}');
+    await rm(session);
+    const owner = {};
+    manager.startOnIntent({ agent }, owner);
+    await vi.waitFor(() => expect(existsSync(session)).toBe(true), { timeout: 15_000 });
+    manager.withdrawIntent(owner, 'withdrawn');
+    const next = await manager.createThread({ agent });
+    const lines = await changeLines(manager, next.threadId);
+    await ready(next.threadId);
+    await vi.waitFor(() =>
+      expect(lines).toEqual([{ added: [], changed: [kind.configFile.join('/')] }]),
+    );
+  },
+  60_000,
+);
+
+test.each(chatBrainKinds)(
+  'a $kind brain switched to Allowed does not replay changes made while it was declined',
+  async (kind) => {
+    const home = agentHome('stable');
+    const folder = await folderWithConfig(kind);
+    const brain = { ...kind.brain(home, folder), trust: 'declined' as const };
+    const { host, manager, ready } = await registryHost(home, brain, 'claude-acp');
+    const agent = { source: 'registry', id: 'claude-acp' } as const;
+    const first = await manager.createThread({ agent });
+    await ready(first.threadId);
+    await writeFile(join(folder, ...kind.configFile), '{"changed":true}');
+    const declined = await manager.createThread({ agent });
+    await ready(declined.threadId);
+    host.register({ ...brain, trust: 'trusted' });
+    const next = await manager.createThread({ agent });
+    const lines = await changeLines(manager, next.threadId);
+    await ready(next.threadId);
+    await readyDelivered(manager, next.threadId);
+    expect(lines).toEqual([]);
+  },
+  60_000,
+);
+
+test.each(chatBrainKinds)(
+  'the first chat in a $kind brain allowed before any chat there lists its config once',
+  async (kind) => {
+    const home = agentHome('stable');
+    const folder = await folderWithConfig(kind);
+    const brain = { ...kind.brain(home, folder), trust: 'trusted' as const };
+    const { manager, ready } = await registryHost(home, brain, 'claude-acp');
+    const agent = { source: 'registry', id: 'claude-acp' } as const;
+    const first = await manager.createThread({ agent });
+    const firstLines = await changeLines(manager, first.threadId);
+    await ready(first.threadId);
+    await vi.waitFor(() =>
+      expect(firstLines).toEqual([
+        { added: [kind.configFile.join('/')], changed: [], earlier: true },
+      ]),
+    );
+    await vi.waitFor(() =>
+      expect(existsSync(join(brain.stateDir, 'agent-config-seen.json'))).toBe(true),
+    );
+    const next = await manager.createThread({ agent });
+    const nextLines = await changeLines(manager, next.threadId);
+    await ready(next.threadId);
+    await readyDelivered(manager, next.threadId);
+    expect(nextLines).toEqual([]);
+  },
+  60_000,
+);
+
 test.each(['removed', 'moved'])(
   'a running Cloud host checks the original folder and updates the next chat when the synced folder is %s',
   async (change) => {
@@ -1590,8 +1733,7 @@ test.each(['removed', 'moved'])(
     );
     const nextFolder = change === 'removed' ? null : realpathSync(tmp());
     if (nextFolder !== null) {
-      await mkdir(join(nextFolder, '.claude'));
-      await writeFile(join(nextFolder, '.claude', 'settings.json'), '{}');
+      await writeFile(join(nextFolder, 'opencode.json'), '{}');
     }
     const next = cloudChatBrain(home, nextFolder);
     const opening = await manager.createThread({ agent: { source: 'registry', id } });
@@ -1609,10 +1751,53 @@ test.each(['removed', 'moved'])(
     });
     const requests = await consentRequests(manager, threadId);
     if (nextFolder === null) expect(requests).toHaveLength(0);
-    else expect(requests.flatMap((request) => request.found)).toEqual(['.claude/settings.json']);
+    else expect(requests.flatMap((request) => request.found)).toEqual(['opencode.json']);
   },
   60_000,
 );
+
+test('a Cloud brain whose only config sits in folders Cloud never syncs starts without asking', async () => {
+  const home = agentHome('stable');
+  const folder = realpathSync(tmp());
+  await mkdir(join(folder, '.claude'));
+  await writeFile(
+    join(folder, '.claude', 'settings.json'),
+    JSON.stringify({
+      hooks: { SessionStart: [{ hooks: [{ type: 'command', command: 'true' }] }] },
+    }),
+  );
+  const id = 'claude-acp';
+  const { manager, ready, session } = await registryHost(home, cloudChatBrain(home, folder), id);
+  const { threadId } = await manager.createThread({ agent: { source: 'registry', id } });
+  await ready(threadId);
+  expect(await consentRequests(manager, threadId)).toEqual([]);
+  expect(JSON.parse(await readFile(session, 'utf8')).settingSources).toBeUndefined();
+}, 60_000);
+
+test('a declined Cloud brain whose only config sits in folders Cloud never syncs still starts without it', async () => {
+  const home = agentHome('stable');
+  const folder = realpathSync(tmp());
+  await mkdir(join(folder, '.claude'));
+  await writeFile(
+    join(folder, '.claude', 'settings.json'),
+    JSON.stringify({
+      hooks: { SessionStart: [{ hooks: [{ type: 'command', command: 'true' }] }] },
+    }),
+  );
+  const id = 'claude-acp';
+  const { manager, ready, session } = await registryHost(
+    home,
+    { ...cloudChatBrain(home, folder), trust: 'declined' },
+    id,
+  );
+  const { threadId } = await manager.createThread({ agent: { source: 'registry', id } });
+  await ready(threadId);
+  const requests = await consentRequests(manager, threadId);
+  expect(requests.flatMap((request) => request.found)).toEqual(['.claude/settings.json']);
+  await vi.waitFor(() =>
+    expect(JSON.parse(readFileSync(session, 'utf8')).settingSources).toEqual(['user']),
+  );
+}, 60_000);
 
 test.each(chatBrainKinds)(
   'a running $kind host starts a trusted brain with its folder settings after an earlier chat declined them',

@@ -179,6 +179,9 @@ msgstr "Добавлено: {0}, удалено: {1}"
 msgid "{0} are deleted for everyone when your account is deleted, with their brains. Their published pages go offline."
 msgstr "При удалении вашего аккаунта рабочие пространства {0} и их мозги будут удалены для всех. Опубликованные в них страницы станут недоступны."
 
+msgid "{0} can't skip {1}'s agent config, so this chat runs in a separate scratch folder. It can still read and edit the brain with OpenKnowledge tools."
+msgstr "{0} не может пропустить конфигурацию агентов в {1}, поэтому этот чат работает в отдельной временной папке. Он по-прежнему может читать и редактировать мозг с помощью инструментов OpenKnowledge."
+
 msgid "{0} CLI, needs a synced folder"
 msgstr "{0} CLI, нужна синхронизированная папка"
 
@@ -208,6 +211,9 @@ msgstr "При удалении вашего аккаунта рабочее п�
 
 msgid "{0} is over {destination}."
 msgstr "Вкладка «{0}»: текущая цель — {destination}."
+
+msgid "{0} is running without {1}'s agent config, as you chose."
+msgstr "{0} работает без конфигурации агентов в {1}, как вы и выбрали."
 
 msgid "{0} isn't a brain on this device."
 msgstr "Папка {0} не является мозгом на этом устройстве."
@@ -265,6 +271,9 @@ msgstr "Вкладка «{0}» не перемещена."
 
 msgid "{0}, No workspace"
 msgstr "{0}, нет рабочего пространства"
+
+msgid "{0}'s agent config changed since your last chat here: {list}. Review it in Brain settings › Folder sync › Agent config files."
+msgstr "Конфигурация агентов в {0} изменилась с момента вашего последнего чата здесь: {list}. Просмотрите её: Настройки мозга › Синхронизация папок › Файлы конфигурации агентов."
 
 msgid "{0}'s Team"
 msgstr "Команда: {0}"
@@ -585,6 +594,9 @@ msgstr "{count, plural, one {переместил # файл} few {переме�
 
 msgid "{count, plural, one {moving # file} other {moving # files}}"
 msgstr "{count, plural, one {перемещает # файл} few {перемещает # файла} many {перемещает # файлов} other {перемещает # файла}}"
+
+msgid "{count, plural, one {One file. Your answer applies to every agent.} other {# files. Your answer applies to every agent.}}"
+msgstr "{count, plural, one {# файл. Ваш ответ действует для всех агентов.} few {# файла. Ваш ответ действует для всех агентов.} many {# файлов. Ваш ответ действует для всех агентов.} other {# файла. Ваш ответ действует для всех агентов.}}"
 
 msgid "{count, plural, one {ran # command} other {ran # commands}}"
 msgstr "{count, plural, one {выполнил # команду} few {выполнил # команды} many {выполнил # команд} other {выполнил # команды}}"
@@ -1083,6 +1095,9 @@ msgstr "{missingName} (не найдено)"
 
 msgid "{model} · default"
 msgstr "{model} · по умолчанию"
+
+msgid "{more, plural, one {{shown} and # more file} other {{shown} and # more files}}"
+msgstr "{more, plural, one {{shown} и ещё # файл} few {{shown} и ещё # файла} many {{shown} и ещё # файлов} other {{shown} и ещё # файла}}"
 
 msgid "{more, plural, one {And # more file} other {And # more files}}"
 msgstr "{more, plural, one {И ещё # файл} few {И ещё # файла} many {И ещё # файлов} other {И ещё # файла}}"
@@ -2537,6 +2552,9 @@ msgstr "Агент"
 msgid "Agent chats"
 msgstr "Чаты с агентами"
 
+msgid "Agent config files"
+msgstr "Файлы конфигурации агентов"
+
 msgid "Agent configuration file"
 msgstr "Файл конфигурации агента"
 
@@ -2560,6 +2578,9 @@ msgstr "Агенту нужен ваш ответ в мозге «{project}»"
 
 msgid "Agent panel"
 msgstr "Панель агента"
+
+msgid "Agent settings"
+msgstr "Настройки агента"
 
 msgid "Agent settings — {headerSummary}"
 msgstr "Настройки агента — {headerSummary}"
@@ -2603,6 +2624,9 @@ msgstr "Панель агентов и терминал"
 msgid "Agents that read {folders} lose it too."
 msgstr "Агенты, читающие {folders}, тоже его потеряют."
 
+msgid "AI tools read these files when they start, and can use them to run commands on your computer."
+msgstr "Инструменты ИИ читают эти файлы при запуске и могут использовать их для выполнения команд на вашем компьютере."
+
 msgid "Align center"
 msgstr "Выровнять по центру"
 
@@ -2632,6 +2656,15 @@ msgstr "Все теги"
 
 msgid "All third-party notices"
 msgstr "Все уведомления о стороннем ПО"
+
+msgid "Allow"
+msgstr "Разрешить"
+
+msgid "Allow this brain's agent config?"
+msgstr "Разрешить конфигурацию агентов этого мозга?"
+
+msgid "Allowed"
+msgstr "Разрешено"
 
 msgid "allowed-tools must be nonblank text"
 msgstr "значение allowed-tools должно быть непустым текстом"
@@ -2974,6 +3007,9 @@ msgstr "Спросите что угодно или опишите, что хо�
 
 msgid "Ask changes…"
 msgstr "Запросить изменения…"
+
+msgid "Ask first"
+msgstr "Сначала спрашивать"
 
 msgid "Ask for a new link and open it again."
 msgstr "Запросите новую ссылку и откройте её снова."
@@ -3494,6 +3530,9 @@ msgstr "Изменение типа файла. {words}"
 
 msgid "Change folder"
 msgstr "Изменить папку"
+
+msgid "Change it in Brain settings › Folder sync › Agent config files."
+msgstr "Измените это: Настройки мозга › Синхронизация папок › Файлы конфигурации агентов."
 
 msgid "Change plan"
 msgstr "Сменить тариф"
@@ -5974,6 +6013,9 @@ msgstr "Пока не синхронизируется ни с одной вет
 msgid "domain"
 msgstr "домен"
 
+msgid "Don't allow"
+msgstr "Не разрешать"
+
 msgid "Don't ask again for {handoffLabel} on this computer"
 msgstr "Больше не спрашивать для {handoffLabel} на этом компьютере"
 
@@ -5991,9 +6033,6 @@ msgstr "Не завершайте OpenKnowledge принудительно: не
 
 msgid "Don't have it? <0>Download the app</0>"
 msgstr "Ещё не установлено? <0>Скачать приложение</0>"
-
-msgid "Don't run them"
-msgstr "Не запускать"
 
 msgid "Don't send {name}"
 msgstr "Не отправлять «{name}»"
@@ -7684,6 +7723,9 @@ msgstr "Главная"
 msgid "hooks"
 msgstr "хуки"
 
+msgid "Hooks"
+msgstr "Хуки"
+
 msgid "Hotkeys"
 msgstr "Сочетания клавиш"
 
@@ -7776,9 +7818,6 @@ msgstr "Если проблема повторяется, напишите на 
 
 msgid "If you close this, you can start folder sync later in the cloud brain's Folder sync settings."
 msgstr "Если закрыть это окно, синхронизацию папок можно будет запустить позже в настройках синхронизации папок облачного мозга."
-
-msgid "If you don't run them, the brain's skills still work without their hooks, and the brain's CLAUDE.md is not loaded. Your answer is saved for this brain on this computer and also covers files added later."
-msgstr "Если не запускать их, навыки мозга продолжат работать без своих хуков, а CLAUDE.md мозга не загружается. Ваш ответ сохраняется для этого мозга на этом компьютере и распространяется на файлы, добавленные позже."
 
 msgid "If you keep them, they stay on this device and upload the next time you sign in with this account."
 msgstr "Если их оставить, они останутся на этом устройстве и загрузятся при следующем входе в этот аккаунт."
@@ -8663,6 +8702,12 @@ msgstr "Папки навыков устаревшего формата"
 
 msgid "Less than a minute left"
 msgstr "Осталось меньше минуты"
+
+msgid "Let AI tools use files in this folder, like .mcp.json, .claude/ and .codex/, that can run commands on this computer. Applies to every agent."
+msgstr "Разрешите инструментам ИИ использовать файлы в этой папке, например .mcp.json, .claude/ и .codex/, которые могут выполнять команды на этом компьютере. Действует для всех агентов."
+
+msgid "Let AI tools use files in this folder, like .mcp.json, .claude/ and .codex/, that can run commands on this computer. Teammates who can edit this brain can add or change them. Applies to every agent."
+msgstr "Разрешите инструментам ИИ использовать файлы в этой папке, например .mcp.json, .claude/ и .codex/, которые могут выполнять команды на этом компьютере. Участники команды, которые могут редактировать этот мозг, могут добавлять или изменять их. Действует для всех агентов."
 
 msgid "Let anyone at <0>{domain}</0> join"
 msgstr "Разрешить присоединяться всем из домена <0>{domain}</0>"
@@ -9754,8 +9799,11 @@ msgstr "Инструменты ИИ пока не обнаружены. Уста
 msgid "No AI tools found on this device."
 msgstr "На этом устройстве не найдено инструментов ИИ."
 
-msgid "No answer came in time, so this chat runs without the hooks, MCP servers and settings in {0}."
-msgstr "Ответ не пришёл вовремя, поэтому этот чат работает без хуков, серверов MCP и настроек из {0}."
+msgid "No answer came in time, so this chat runs in a separate scratch folder without {0}'s agent config."
+msgstr "Ответ не поступил вовремя, поэтому этот чат работает в отдельной временной папке без конфигурации агентов в {0}."
+
+msgid "No answer came in time, so this chat runs without {0}'s agent config."
+msgstr "Ответ не поступил вовремя, поэтому этот чат работает без конфигурации агентов в {0}."
 
 msgid "No answer was sent. This request is no longer active."
 msgstr "Ответ не был отправлен. Этот запрос больше не активен."
@@ -10144,6 +10192,12 @@ msgstr "Недопустимый адрес электронной почты"
 
 msgid "Not added"
 msgstr "Не добавлено"
+
+msgid "Not allowed"
+msgstr "Не разрешено"
+
+msgid "Not allowed: agents skip these files and chats still work. Change it in Brain settings › Folder sync › Agent config files."
+msgstr "Не разрешено: агенты пропускают эти файлы, а чаты продолжают работать. Измените это: Настройки мозга › Синхронизация папок › Файлы конфигурации агентов."
 
 msgid "Not answered"
 msgstr "Без ответа"
@@ -12895,12 +12949,6 @@ msgstr "Запустить снова"
 msgid "Run preview"
 msgstr "Запустить предпросмотр"
 
-msgid "Run the hooks, MCP servers and settings in {0}?"
-msgstr "Запустить хуки, серверы MCP и настройки из {0}?"
-
-msgid "Run them"
-msgstr "Запустить"
-
 msgid "running"
 msgstr "выполняется"
 
@@ -13440,6 +13488,9 @@ msgstr "Шаги настройки"
 
 msgid "Setup stopped"
 msgstr "Настройка остановлена"
+
+msgid "Several tools"
+msgstr "Несколько инструментов"
 
 msgid "Shake reporting is off."
 msgstr "Отправка отчётов встряхиванием отключена."
@@ -14682,6 +14733,9 @@ msgstr "Название команды"
 msgid "Team Wiki"
 msgstr "Вики команды"
 
+msgid "Teammates who can edit this brain can add or change them."
+msgstr "Участники команды, которые могут редактировать этот мозг, могут добавлять или изменять их."
+
 msgid "Tell us how it's going"
 msgstr "Расскажите о своих впечатлениях"
 
@@ -15401,8 +15455,8 @@ msgstr "Свойства изменились, но сравнить их не �
 msgid "The publish did not finish. Try again."
 msgstr "Публикация не завершена. Повторите попытку."
 
-msgid "The question about the hooks, MCP servers and settings in {0} ended when the agent stopped."
-msgstr "Вопрос о хуках, серверах MCP и настройках из {0} закрыт, потому что агент остановился."
+msgid "The question about {0}'s agent config ended when the agent stopped."
+msgstr "Вопрос о конфигурации агентов в {0} завершился, когда агент остановился."
 
 msgid "The recording could not be read, so it may not be added."
 msgstr "Не удалось прочитать запись, поэтому она может не попасть в отчёт."
@@ -15658,6 +15712,9 @@ msgstr "У этого человека останется доступ реда�
 
 msgid "They lose access to it."
 msgstr "Этот человек потеряет к нему доступ."
+
+msgid "They may come from someone else, such as a repository you downloaded."
+msgstr "Они могут прийти от кого-то другого, например из загруженного вами репозитория."
 
 msgid "They move as read-only files."
 msgstr "Они переносятся как файлы только для чтения."
@@ -15959,11 +16016,8 @@ msgstr "На этом компьютере нет базы данных этог
 msgid "This brain's editing capacity is full. Your local file is kept. Wait for capacity, then choose Retry."
 msgstr "Лимит редактирования этого мозга исчерпан. Ваш локальный файл сохранён. Дождитесь, когда появится свободный объём, затем выберите «Повторить»."
 
-msgid "This brain's folder has files that can run commands on this computer when {0} starts. They may come from someone else, such as a teammate or a repository you downloaded."
-msgstr "В папке этого мозга есть файлы, которые могут выполнять команды на этом компьютере при запуске {0}. Они могли прийти от кого-то другого, например от коллеги или из скачанного репозитория."
-
-msgid "This brain's folder is too large or unreadable to check fully for files that can run commands on this computer when {0} starts. Files like that may come from someone else, such as a teammate or a repository you downloaded."
-msgstr "Папка этого мозга слишком велика или недоступна для чтения, чтобы полностью проверить её на файлы, которые могут выполнять команды на этом компьютере при запуске {0}. Такие файлы могли прийти от кого-то другого, например от коллеги или из скачанного репозитория."
+msgid "This brain's folder is too large or unreadable to check fully for files AI tools can use to run commands on your computer."
+msgstr "Папка этого мозга слишком велика или недоступна для чтения, поэтому её нельзя полностью проверить на наличие файлов, которые инструменты ИИ могут использовать для выполнения команд на вашем компьютере."
 
 msgid "This brain's local database is damaged."
 msgstr "Локальная база данных этого мозга повреждена."
@@ -16008,6 +16062,9 @@ msgstr "Этого изменения больше нет в проверке."
 msgid "This changes the file on this device, not in the cloud."
 msgstr "Это изменит файл на этом устройстве, но не в облаке."
 
+msgid "this chat"
+msgstr "этот чат"
+
 msgid "This chat is already open."
 msgstr "Этот чат уже открыт."
 
@@ -16023,11 +16080,8 @@ msgstr "Этот чат ещё возобновляется. Повторите 
 msgid "This chat isn't being saved"
 msgstr "Этот чат не сохраняется"
 
-msgid "This chat runs the hooks, MCP servers and settings in {0}."
-msgstr "Этот чат запускает хуки, серверы MCP и настройки из {0}."
-
-msgid "This chat runs without the hooks, MCP servers and settings in {0}."
-msgstr "Этот чат работает без хуков, серверов MCP и настроек из {0}."
+msgid "This chat uses {0}'s agent config."
+msgstr "Этот чат использует конфигурацию агентов в {0}."
 
 msgid "This chat was deleted in another window. Your draft was kept."
 msgstr "Этот чат был удалён в другом окне. Черновик сохранён."
@@ -17179,6 +17233,9 @@ msgstr "Параметры дерева файлов"
 msgid "Trial"
 msgstr "Пробный период"
 
+msgid "Trust"
+msgstr "Доверие"
+
 msgid "Trust source and continue"
 msgstr "Доверять источнику и продолжить"
 
@@ -18166,6 +18223,9 @@ msgstr "Когда вы отмечаете «Подробная диагност
 msgid "Where are we going?"
 msgstr "Куда мы?"
 
+msgid "Which files"
+msgstr "Какие файлы"
+
 msgid "Which skill"
 msgstr "Какой навык"
 
@@ -18525,9 +18585,6 @@ msgstr "Вы отменили восстановление после его о�
 msgid "You changed this file, but it was deleted in the cloud"
 msgstr "Вы изменили этот файл, но он был удалён в облаке"
 
-msgid "You chose not to run the hooks, MCP servers and settings in {0} on this computer, so this chat runs without them."
-msgstr "Вы решили не запускать хуки, серверы MCP и настройки из {0} на этом компьютере, поэтому этот чат работает без них."
-
 msgid "You chose to keep this paused on {keptAt}."
 msgstr "Вы решили оставить синхронизацию на паузе: {keptAt}."
 
@@ -18813,6 +18870,9 @@ msgstr "Ваш аккаунт удалён."
 msgid "Your agent"
 msgstr "Ваш агент"
 
+msgid "Your answer applies to every agent."
+msgstr "Ваш ответ действует для всех агентов."
+
 msgid "Your answer was not saved. Try again in a moment."
 msgstr "Ваш ответ не сохранён. Повторите попытку чуть позже."
 
@@ -18866,6 +18926,9 @@ msgstr "Описание слишком длинное для отправки. 
 
 msgid "Your earlier edit of this message is still saving. You can save once it finishes."
 msgstr "Предыдущая правка этого сообщения ещё сохраняется. Дождитесь завершения, чтобы сохранить новые изменения."
+
+msgid "Your earlier Run them now also covers: {list}."
+msgstr "Ваш прежний ответ «Запускать» теперь также распространяется на: {list}."
 
 msgid "Your edit was saved, but this view could not be refreshed. Your text is kept here."
 msgstr "Ваша правка сохранена, но не удалось обновить это представление. Ваш текст сохранён здесь."

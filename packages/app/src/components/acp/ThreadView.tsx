@@ -1,5 +1,6 @@
 // oxlint-disable ok/no-physical-direction-utility -- pre-rule backlog — physical margin/padding/inset utilities predate the rule; drain by swapping ml/mr → ms/me, pl/pr → ps/pe, left/right → start/end, then deleting this line. See https://github.com/inkeep/open-knowledge/blob/main/lint-plugins/ok-rules/README.md#no-physical-direction-utility
 
+import { groupAgentConfig } from '@inkeep/openknowledge-core/acp/agent-config';
 import { deriveAgentPosture } from '@inkeep/openknowledge-core/acp/agent-posture';
 import {
   type AttachmentPart,
@@ -17,6 +18,7 @@ import {
 import { DocumentPathSchema } from '@inkeep/openknowledge-core/document-path';
 import type { BrainTrustAnswer } from '@inkeep/openknowledge-core/settings';
 import { isSameAgent, threadAgentSessionId } from '@inkeep/openknowledge-core/types/awareness';
+import { escapeNameForDisplay } from '@inkeep/openknowledge-core/unsafe-name-characters';
 import { plural } from '@lingui/core/macro';
 import { Plural, Trans, useLingui } from '@lingui/react/macro';
 import type { JSONContent } from '@tiptap/core';
@@ -91,6 +93,12 @@ import { ReportBugDialog } from '@/components/ReportBugDialog';
 import { RotatingComposerPlaceholder } from '@/components/RotatingComposerPlaceholder';
 import { Badge } from '@/components/ui/base-badge';
 import { Button } from '@/components/ui/base-button';
+import {
+  COLLAPSIBLE_CONTENT_MOTION,
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from '@/components/ui/base-collapsible';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/base-dialog';
 import {
   DropdownMenu,
@@ -3409,6 +3417,8 @@ function ThreadItem({
           threadId={threadId}
         />
       );
+    case 'project_config_changed':
+      return <ProjectConfigChangeLine item={item} />;
     case 'pi_bridge':
       return (
         <PiBridgeConsentPrompt
@@ -5500,13 +5510,18 @@ function ProjectTrustPrompt({
   });
 
   if (item.decision !== null) {
+    const declined =
+      item.withoutConfig === 'scratch'
+        ? t`${item.agentName} can't skip ${item.brainName}'s agent config, so this chat runs in a separate scratch folder. It can still read and edit the brain with OpenKnowledge tools.`
+        : t`${item.agentName} is running without ${item.brainName}'s agent config, as you chose.`;
     const outcome: Record<ThreadConsentDecision, string> = {
-      granted: t`This chat runs the hooks, MCP servers and settings in ${item.brainName}.`,
-      declined: item.saved
-        ? t`You chose not to run the hooks, MCP servers and settings in ${item.brainName} on this computer, so this chat runs without them.`
-        : t`This chat runs without the hooks, MCP servers and settings in ${item.brainName}.`,
-      timeout: t`No answer came in time, so this chat runs without the hooks, MCP servers and settings in ${item.brainName}.`,
-      closed: t`The question about the hooks, MCP servers and settings in ${item.brainName} ended when the agent stopped.`,
+      granted: t`This chat uses ${item.brainName}'s agent config.`,
+      declined,
+      timeout:
+        item.withoutConfig === 'scratch'
+          ? t`No answer came in time, so this chat runs in a separate scratch folder without ${item.brainName}'s agent config.`
+          : t`No answer came in time, so this chat runs without ${item.brainName}'s agent config.`,
+      closed: t`The question about ${item.brainName}'s agent config ended when the agent stopped.`,
     };
     return (
       <div
@@ -5514,6 +5529,9 @@ function ProjectTrustPrompt({
         data-testid="agent-thread-project-trust"
       >
         {outcome[item.decision]}
+        {item.decision === 'granted' || item.decision === 'closed' ? null : (
+          <span>{` ${t`Change it in Brain settings › Folder sync › Agent config files.`}`}</span>
+        )}
       </div>
     );
   }
@@ -5523,6 +5541,8 @@ function ProjectTrustPrompt({
     trust.set({ ...trust.value, [item.brainId]: choice });
     respond(choice);
   };
+  const groups = groupAgentConfig(item.found, item.agentId);
+  const count = item.found.length;
   return (
     <div
       className="rounded-md border border-info/40 px-2.5 py-2 text-sm"
@@ -5530,30 +5550,60 @@ function ProjectTrustPrompt({
     >
       <div className="mb-1 flex items-center gap-1.5 font-medium">
         <ShieldAlert className="size-4 shrink-0" aria-hidden="true" />
-        <span>{t`Run the hooks, MCP servers and settings in ${item.brainName}?`}</span>
+        <span>{t`Allow this brain's agent config?`}</span>
       </div>
       <p className="mb-1.5 text-muted-foreground text-xs">
-        {item.found.length === 0
-          ? t`This brain's folder is too large or unreadable to check fully for files that can run commands on this computer when ${item.agentName} starts. Files like that may come from someone else, such as a teammate or a repository you downloaded.`
-          : t`This brain's folder has files that can run commands on this computer when ${item.agentName} starts. They may come from someone else, such as a teammate or a repository you downloaded.`}
+        {count === 0
+          ? t`This brain's folder is too large or unreadable to check fully for files AI tools can use to run commands on your computer.`
+          : t`AI tools read these files when they start, and can use them to run commands on your computer.`}{' '}
+        {item.sharedBrain
+          ? t`Teammates who can edit this brain can add or change them.`
+          : t`They may come from someone else, such as a repository you downloaded.`}{' '}
+        {count === 0
+          ? t`Your answer applies to every agent.`
+          : plural(count, {
+              one: 'One file. Your answer applies to every agent.',
+              other: '# files. Your answer applies to every agent.',
+            })}
       </p>
-      <ul
-        hidden={item.found.length === 0}
-        className="mb-1.5 list-disc pl-4 font-mono text-[11px] text-muted-foreground"
-      >
-        {item.found.map((path) => (
-          <li key={path} className="break-all">
-            {path}
-          </li>
-        ))}
-      </ul>
-      {item.complete || item.found.length === 0 ? null : (
+      {count === 0 ? null : (
+        <Collapsible className="mb-1.5">
+          <CollapsibleTrigger
+            className="group flex items-center gap-1 rounded-sm text-muted-foreground text-xs hover:text-foreground focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+            data-testid="agent-thread-project-trust-files"
+          >
+            <ChevronRight
+              className="size-3.5 shrink-0 transition-transform group-data-panel-open:rotate-90 motion-reduce:transition-none"
+              aria-hidden="true"
+            />
+            {t`Which files`}
+          </CollapsibleTrigger>
+          <CollapsibleContent className={COLLAPSIBLE_CONTENT_MOTION}>
+            <dl className="mt-1.5 flex flex-col gap-1.5 pl-4 text-xs">
+              {groups.map((group) => (
+                <div key={group.readers.join('\n')}>
+                  <dt className="text-muted-foreground">
+                    {group.readers.length === 0 ? t`Several tools` : group.readers.join(', ')}
+                    {group.readByAgent ? <span>{` · ${t`this chat`}`}</span> : null}
+                  </dt>
+                  {group.paths.map((path) => (
+                    <dd key={path} dir="ltr" className="break-all font-mono text-[11px]">
+                      {escapeNameForDisplay(path)}
+                    </dd>
+                  ))}
+                </div>
+              ))}
+            </dl>
+          </CollapsibleContent>
+        </Collapsible>
+      )}
+      {item.complete || count === 0 ? null : (
         <p className="mb-1.5 text-muted-foreground text-xs">
           {t`Some files in this folder could not be checked, so there may be more.`}
         </p>
       )}
       <p className="mb-2 text-muted-foreground text-xs">
-        {t`If you don't run them, the brain's skills still work without their hooks, and the brain's CLAUDE.md is not loaded. Your answer is saved for this brain on this computer and also covers files added later.`}
+        {t`Not allowed: agents skip these files and chats still work. Change it in Brain settings › Folder sync › Agent config files.`}
       </p>
       <div className="flex flex-wrap gap-1.5">
         <Button
@@ -5563,7 +5613,7 @@ function ProjectTrustPrompt({
           onClick={() => answer('trusted')}
           data-testid="agent-thread-project-trust-allow"
         >
-          {t`Run them`}
+          {t`Allow`}
         </Button>
         <Button
           type="button"
@@ -5573,9 +5623,35 @@ function ProjectTrustPrompt({
           onClick={() => answer('declined')}
           data-testid="agent-thread-project-trust-decline"
         >
-          {t`Don't run them`}
+          {t`Don't allow`}
         </Button>
       </div>
+    </div>
+  );
+}
+
+function ProjectConfigChangeLine({
+  item,
+}: {
+  item: Extract<RenderedItem, { kind: 'project_config_changed' }>;
+}) {
+  const { t } = useLingui();
+  const files = [...item.added, ...item.changed].map(escapeNameForDisplay);
+  const shown = files.slice(0, files.length === 3 ? 3 : 2).join(', ');
+  const more = files.length - (files.length === 3 ? 3 : 2);
+  const list = item.earlier
+    ? files.join(', ')
+    : more > 0
+      ? plural(more, { one: `${shown} and # more file`, other: `${shown} and # more files` })
+      : shown;
+  return (
+    <div
+      className="rounded-md border border-border/60 bg-muted/20 px-2.5 py-2 text-muted-foreground text-xs"
+      data-testid="agent-thread-project-config-changed"
+    >
+      {item.earlier
+        ? t`Your earlier Run them now also covers: ${list}.`
+        : t`${item.brainName}'s agent config changed since your last chat here: ${list}. Review it in Brain settings › Folder sync › Agent config files.`}
     </div>
   );
 }

@@ -177,6 +177,9 @@ msgstr "{0} added, {1} removed"
 msgid "{0} are deleted for everyone when your account is deleted, with their brains. Their published pages go offline."
 msgstr "{0} are deleted for everyone when your account is deleted, with their brains. Their published pages go offline."
 
+msgid "{0} can't skip {1}'s agent config, so this chat runs in a separate scratch folder. It can still read and edit the brain with OpenKnowledge tools."
+msgstr "{0} can't skip {1}'s agent config, so this chat runs in a separate scratch folder. It can still read and edit the brain with OpenKnowledge tools."
+
 msgid "{0} CLI, needs a synced folder"
 msgstr "{0} CLI, needs a synced folder"
 
@@ -206,6 +209,9 @@ msgstr "{0} is deleted for everyone when your account is deleted, with its brain
 
 msgid "{0} is over {destination}."
 msgstr "{0} is over {destination}."
+
+msgid "{0} is running without {1}'s agent config, as you chose."
+msgstr "{0} is running without {1}'s agent config, as you chose."
 
 msgid "{0} isn't a brain on this device."
 msgstr "{0} isn't a brain on this device."
@@ -263,6 +269,9 @@ msgstr "{0} was not moved."
 
 msgid "{0}, No workspace"
 msgstr "{0}, No workspace"
+
+msgid "{0}'s agent config changed since your last chat here: {list}. Review it in Brain settings › Folder sync › Agent config files."
+msgstr "{0}'s agent config changed since your last chat here: {list}. Review it in Brain settings › Folder sync › Agent config files."
 
 msgid "{0}'s Team"
 msgstr "{0}'s Team"
@@ -583,6 +592,9 @@ msgstr "{count, plural, one {moved # file} other {moved # files}}"
 
 msgid "{count, plural, one {moving # file} other {moving # files}}"
 msgstr "{count, plural, one {moving # file} other {moving # files}}"
+
+msgid "{count, plural, one {One file. Your answer applies to every agent.} other {# files. Your answer applies to every agent.}}"
+msgstr "{count, plural, one {One file. Your answer applies to every agent.} other {# files. Your answer applies to every agent.}}"
 
 msgid "{count, plural, one {ran # command} other {ran # commands}}"
 msgstr "{count, plural, one {ran # command} other {ran # commands}}"
@@ -1081,6 +1093,9 @@ msgstr "{missingName} (not found)"
 
 msgid "{model} · default"
 msgstr "{model} · default"
+
+msgid "{more, plural, one {{shown} and # more file} other {{shown} and # more files}}"
+msgstr "{more, plural, one {{shown} and # more file} other {{shown} and # more files}}"
 
 msgid "{more, plural, one {And # more file} other {And # more files}}"
 msgstr "{more, plural, one {And # more file} other {And # more files}}"
@@ -2535,6 +2550,9 @@ msgstr "Agent"
 msgid "Agent chats"
 msgstr "Agent chats"
 
+msgid "Agent config files"
+msgstr "Agent config files"
+
 msgid "Agent configuration file"
 msgstr "Agent configuration file"
 
@@ -2558,6 +2576,9 @@ msgstr "Agent needs input in {project}"
 
 msgid "Agent panel"
 msgstr "Agent panel"
+
+msgid "Agent settings"
+msgstr "Agent settings"
 
 msgid "Agent settings — {headerSummary}"
 msgstr "Agent settings — {headerSummary}"
@@ -2601,6 +2622,9 @@ msgstr "Agents panel and terminal"
 msgid "Agents that read {folders} lose it too."
 msgstr "Agents that read {folders} lose it too."
 
+msgid "AI tools read these files when they start, and can use them to run commands on your computer."
+msgstr "AI tools read these files when they start, and can use them to run commands on your computer."
+
 msgid "Align center"
 msgstr "Align center"
 
@@ -2630,6 +2654,15 @@ msgstr "All tags"
 
 msgid "All third-party notices"
 msgstr "All third-party notices"
+
+msgid "Allow"
+msgstr "Allow"
+
+msgid "Allow this brain's agent config?"
+msgstr "Allow this brain's agent config?"
+
+msgid "Allowed"
+msgstr "Allowed"
 
 msgid "allowed-tools must be nonblank text"
 msgstr "allowed-tools must be nonblank text"
@@ -2972,6 +3005,9 @@ msgstr "Ask anything, or describe what you want to make"
 
 msgid "Ask changes…"
 msgstr "Ask changes…"
+
+msgid "Ask first"
+msgstr "Ask first"
 
 msgid "Ask for a new link and open it again."
 msgstr "Ask for a new link and open it again."
@@ -3492,6 +3528,9 @@ msgstr "Change file type. {words}"
 
 msgid "Change folder"
 msgstr "Change folder"
+
+msgid "Change it in Brain settings › Folder sync › Agent config files."
+msgstr "Change it in Brain settings › Folder sync › Agent config files."
 
 msgid "Change plan"
 msgstr "Change plan"
@@ -5972,6 +6011,9 @@ msgstr "Doesn't sync from a branch yet"
 msgid "domain"
 msgstr "domain"
 
+msgid "Don't allow"
+msgstr "Don't allow"
+
 msgid "Don't ask again for {handoffLabel} on this computer"
 msgstr "Don't ask again for {handoffLabel} on this computer"
 
@@ -5989,9 +6031,6 @@ msgstr "Don't force OpenKnowledge to quit, which can lose unsaved edits. Check t
 
 msgid "Don't have it? <0>Download the app</0>"
 msgstr "Don't have it? <0>Download the app</0>"
-
-msgid "Don't run them"
-msgstr "Don't run them"
 
 msgid "Don't send {name}"
 msgstr "Don't send {name}"
@@ -7682,6 +7721,9 @@ msgstr "Home"
 msgid "hooks"
 msgstr "hooks"
 
+msgid "Hooks"
+msgstr "Hooks"
+
 msgid "Hotkeys"
 msgstr "Hotkeys"
 
@@ -7774,9 +7816,6 @@ msgstr "If this keeps happening, email {cancelEmail} from the email address you 
 
 msgid "If you close this, you can start folder sync later in the cloud brain's Folder sync settings."
 msgstr "If you close this, you can start folder sync later in the cloud brain's Folder sync settings."
-
-msgid "If you don't run them, the brain's skills still work without their hooks, and the brain's CLAUDE.md is not loaded. Your answer is saved for this brain on this computer and also covers files added later."
-msgstr "If you don't run them, the brain's skills still work without their hooks, and the brain's CLAUDE.md is not loaded. Your answer is saved for this brain on this computer and also covers files added later."
 
 msgid "If you keep them, they stay on this device and upload the next time you sign in with this account."
 msgstr "If you keep them, they stay on this device and upload the next time you sign in with this account."
@@ -8661,6 +8700,12 @@ msgstr "Legacy skill folders"
 
 msgid "Less than a minute left"
 msgstr "Less than a minute left"
+
+msgid "Let AI tools use files in this folder, like .mcp.json, .claude/ and .codex/, that can run commands on this computer. Applies to every agent."
+msgstr "Let AI tools use files in this folder, like .mcp.json, .claude/ and .codex/, that can run commands on this computer. Applies to every agent."
+
+msgid "Let AI tools use files in this folder, like .mcp.json, .claude/ and .codex/, that can run commands on this computer. Teammates who can edit this brain can add or change them. Applies to every agent."
+msgstr "Let AI tools use files in this folder, like .mcp.json, .claude/ and .codex/, that can run commands on this computer. Teammates who can edit this brain can add or change them. Applies to every agent."
 
 msgid "Let anyone at <0>{domain}</0> join"
 msgstr "Let anyone at <0>{domain}</0> join"
@@ -9752,8 +9797,11 @@ msgstr "No AI tools detected yet. Once you install one, connect it from Settings
 msgid "No AI tools found on this device."
 msgstr "No AI tools found on this device."
 
-msgid "No answer came in time, so this chat runs without the hooks, MCP servers and settings in {0}."
-msgstr "No answer came in time, so this chat runs without the hooks, MCP servers and settings in {0}."
+msgid "No answer came in time, so this chat runs in a separate scratch folder without {0}'s agent config."
+msgstr "No answer came in time, so this chat runs in a separate scratch folder without {0}'s agent config."
+
+msgid "No answer came in time, so this chat runs without {0}'s agent config."
+msgstr "No answer came in time, so this chat runs without {0}'s agent config."
 
 msgid "No answer was sent. This request is no longer active."
 msgstr "No answer was sent. This request is no longer active."
@@ -10142,6 +10190,12 @@ msgstr "Not a valid email address"
 
 msgid "Not added"
 msgstr "Not added"
+
+msgid "Not allowed"
+msgstr "Not allowed"
+
+msgid "Not allowed: agents skip these files and chats still work. Change it in Brain settings › Folder sync › Agent config files."
+msgstr "Not allowed: agents skip these files and chats still work. Change it in Brain settings › Folder sync › Agent config files."
 
 msgid "Not answered"
 msgstr "Not answered"
@@ -12893,12 +12947,6 @@ msgstr "Run again"
 msgid "Run preview"
 msgstr "Run preview"
 
-msgid "Run the hooks, MCP servers and settings in {0}?"
-msgstr "Run the hooks, MCP servers and settings in {0}?"
-
-msgid "Run them"
-msgstr "Run them"
-
 msgid "running"
 msgstr "running"
 
@@ -13438,6 +13486,9 @@ msgstr "Setup steps"
 
 msgid "Setup stopped"
 msgstr "Setup stopped"
+
+msgid "Several tools"
+msgstr "Several tools"
 
 msgid "Shake reporting is off."
 msgstr "Shake reporting is off."
@@ -14680,6 +14731,9 @@ msgstr "Team name"
 msgid "Team Wiki"
 msgstr "Team Wiki"
 
+msgid "Teammates who can edit this brain can add or change them."
+msgstr "Teammates who can edit this brain can add or change them."
+
 msgid "Tell us how it's going"
 msgstr "Tell us how it's going"
 
@@ -15399,8 +15453,8 @@ msgstr "The properties changed, but could not be compared — the YAML did not p
 msgid "The publish did not finish. Try again."
 msgstr "The publish did not finish. Try again."
 
-msgid "The question about the hooks, MCP servers and settings in {0} ended when the agent stopped."
-msgstr "The question about the hooks, MCP servers and settings in {0} ended when the agent stopped."
+msgid "The question about {0}'s agent config ended when the agent stopped."
+msgstr "The question about {0}'s agent config ended when the agent stopped."
 
 msgid "The recording could not be read, so it may not be added."
 msgstr "The recording could not be read, so it may not be added."
@@ -15656,6 +15710,9 @@ msgstr "They keep Editor access as a member of {workspaceName}."
 
 msgid "They lose access to it."
 msgstr "They lose access to it."
+
+msgid "They may come from someone else, such as a repository you downloaded."
+msgstr "They may come from someone else, such as a repository you downloaded."
 
 msgid "They move as read-only files."
 msgstr "They move as read-only files."
@@ -15957,11 +16014,8 @@ msgstr "This brain’s database isn’t on this computer"
 msgid "This brain's editing capacity is full. Your local file is kept. Wait for capacity, then choose Retry."
 msgstr "This brain's editing capacity is full. Your local file is kept. Wait for capacity, then choose Retry."
 
-msgid "This brain's folder has files that can run commands on this computer when {0} starts. They may come from someone else, such as a teammate or a repository you downloaded."
-msgstr "This brain's folder has files that can run commands on this computer when {0} starts. They may come from someone else, such as a teammate or a repository you downloaded."
-
-msgid "This brain's folder is too large or unreadable to check fully for files that can run commands on this computer when {0} starts. Files like that may come from someone else, such as a teammate or a repository you downloaded."
-msgstr "This brain's folder is too large or unreadable to check fully for files that can run commands on this computer when {0} starts. Files like that may come from someone else, such as a teammate or a repository you downloaded."
+msgid "This brain's folder is too large or unreadable to check fully for files AI tools can use to run commands on your computer."
+msgstr "This brain's folder is too large or unreadable to check fully for files AI tools can use to run commands on your computer."
 
 msgid "This brain's local database is damaged."
 msgstr "This brain's local database is damaged."
@@ -16006,6 +16060,9 @@ msgstr "This change isn't in the review anymore."
 msgid "This changes the file on this device, not in the cloud."
 msgstr "This changes the file on this device, not in the cloud."
 
+msgid "this chat"
+msgstr "this chat"
+
 msgid "This chat is already open."
 msgstr "This chat is already open."
 
@@ -16021,11 +16078,8 @@ msgstr "This chat is still resuming. Try again in a moment."
 msgid "This chat isn't being saved"
 msgstr "This chat isn't being saved"
 
-msgid "This chat runs the hooks, MCP servers and settings in {0}."
-msgstr "This chat runs the hooks, MCP servers and settings in {0}."
-
-msgid "This chat runs without the hooks, MCP servers and settings in {0}."
-msgstr "This chat runs without the hooks, MCP servers and settings in {0}."
+msgid "This chat uses {0}'s agent config."
+msgstr "This chat uses {0}'s agent config."
 
 msgid "This chat was deleted in another window. Your draft was kept."
 msgstr "This chat was deleted in another window. Your draft was kept."
@@ -17177,6 +17231,9 @@ msgstr "Tree view options"
 msgid "Trial"
 msgstr "Trial"
 
+msgid "Trust"
+msgstr "Trust"
+
 msgid "Trust source and continue"
 msgstr "Trust source and continue"
 
@@ -18164,6 +18221,9 @@ msgstr "When you tick Detailed diagnostics in Report a bug. If a tab crashes, a 
 msgid "Where are we going?"
 msgstr "Where are we going?"
 
+msgid "Which files"
+msgstr "Which files"
+
 msgid "Which skill"
 msgstr "Which skill"
 
@@ -18523,9 +18583,6 @@ msgstr "You cancelled the restore after it was sent."
 msgid "You changed this file, but it was deleted in the cloud"
 msgstr "You changed this file, but it was deleted in the cloud"
 
-msgid "You chose not to run the hooks, MCP servers and settings in {0} on this computer, so this chat runs without them."
-msgstr "You chose not to run the hooks, MCP servers and settings in {0} on this computer, so this chat runs without them."
-
 msgid "You chose to keep this paused on {keptAt}."
 msgstr "You chose to keep this paused on {keptAt}."
 
@@ -18811,6 +18868,9 @@ msgstr "Your account was deleted."
 msgid "Your agent"
 msgstr "Your agent"
 
+msgid "Your answer applies to every agent."
+msgstr "Your answer applies to every agent."
+
 msgid "Your answer was not saved. Try again in a moment."
 msgstr "Your answer was not saved. Try again in a moment."
 
@@ -18864,6 +18924,9 @@ msgstr "Your description is too long to send. Shorten it and try again."
 
 msgid "Your earlier edit of this message is still saving. You can save once it finishes."
 msgstr "Your earlier edit of this message is still saving. You can save once it finishes."
+
+msgid "Your earlier Run them now also covers: {list}."
+msgstr "Your earlier Run them now also covers: {list}."
 
 msgid "Your edit was saved, but this view could not be refreshed. Your text is kept here."
 msgstr "Your edit was saved, but this view could not be refreshed. Your text is kept here."

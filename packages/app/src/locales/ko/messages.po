@@ -177,6 +177,9 @@ msgstr "{0}개 추가, {1}개 제거"
 msgid "{0} are deleted for everyone when your account is deleted, with their brains. Their published pages go offline."
 msgstr "계정이 삭제되면 {0}이(가) 브레인과 함께 모든 사람에게서 삭제됩니다. 게시된 페이지는 오프라인이 됩니다."
 
+msgid "{0} can't skip {1}'s agent config, so this chat runs in a separate scratch folder. It can still read and edit the brain with OpenKnowledge tools."
+msgstr "{0}은(는) {1}의 에이전트 설정을 건너뛸 수 없어 이 채팅은 별도의 임시 폴더에서 실행됩니다. 그래도 OpenKnowledge 도구로 브레인을 읽고 편집할 수 있습니다."
+
 msgid "{0} CLI, needs a synced folder"
 msgstr "{0} CLI, 동기화된 폴더가 필요합니다"
 
@@ -206,6 +209,9 @@ msgstr "계정이 삭제되면 {0}이(가) 브레인과 함께 모든 사람에�
 
 msgid "{0} is over {destination}."
 msgstr "{0}이 {destination} 위에 있습니다."
+
+msgid "{0} is running without {1}'s agent config, as you chose."
+msgstr "선택하신 대로 {0}은(는) {1}의 에이전트 설정 없이 실행되고 있습니다."
 
 msgid "{0} isn't a brain on this device."
 msgstr "{0}은(는) 이 기기의 브레인이 아닙니다."
@@ -263,6 +269,9 @@ msgstr "{0}을 이동하지 못했습니다."
 
 msgid "{0}, No workspace"
 msgstr "{0}, 워크스페이스 없음"
+
+msgid "{0}'s agent config changed since your last chat here: {list}. Review it in Brain settings › Folder sync › Agent config files."
+msgstr "마지막으로 여기서 채팅한 이후 {0}의 에이전트 설정이 변경되었습니다: {list}. 브레인 설정 › 폴더 동기화 › 에이전트 설정 파일에서 검토하세요."
 
 msgid "{0}'s Team"
 msgstr "{0}의 팀"
@@ -583,6 +592,9 @@ msgstr "{count, plural, other {파일 #개 이동함}}"
 
 msgid "{count, plural, one {moving # file} other {moving # files}}"
 msgstr "{count, plural, other {파일 #개 이동 중}}"
+
+msgid "{count, plural, one {One file. Your answer applies to every agent.} other {# files. Your answer applies to every agent.}}"
+msgstr "{count, plural, other {파일 #개. 답변은 모든 에이전트에 적용됩니다.}}"
 
 msgid "{count, plural, one {ran # command} other {ran # commands}}"
 msgstr "{count, plural, other {명령 #개 실행함}}"
@@ -1081,6 +1093,9 @@ msgstr "{missingName} (찾을 수 없음)"
 
 msgid "{model} · default"
 msgstr "{model} · 기본값"
+
+msgid "{more, plural, one {{shown} and # more file} other {{shown} and # more files}}"
+msgstr "{more, plural, other {{shown} 외 #개 파일}}"
 
 msgid "{more, plural, one {And # more file} other {And # more files}}"
 msgstr "{more, plural, other {외 #개 파일}}"
@@ -2535,6 +2550,9 @@ msgstr "에이전트"
 msgid "Agent chats"
 msgstr "에이전트 채팅"
 
+msgid "Agent config files"
+msgstr "에이전트 설정 파일"
+
 msgid "Agent configuration file"
 msgstr "에이전트 설정 파일"
 
@@ -2558,6 +2576,9 @@ msgstr "{project}에서 에이전트가 응답을 기다리고 있습니다"
 
 msgid "Agent panel"
 msgstr "에이전트 패널"
+
+msgid "Agent settings"
+msgstr "에이전트 설정"
 
 msgid "Agent settings — {headerSummary}"
 msgstr "에이전트 설정 — {headerSummary}"
@@ -2601,6 +2622,9 @@ msgstr "에이전트 패널 및 터미널"
 msgid "Agents that read {folders} lose it too."
 msgstr "{folders}을(를) 읽는 에이전트도 이 스킬을 잃게 됩니다."
 
+msgid "AI tools read these files when they start, and can use them to run commands on your computer."
+msgstr "AI 도구는 시작할 때 이 파일들을 읽으며, 이 파일들로 컴퓨터에서 명령을 실행할 수 있습니다."
+
 msgid "Align center"
 msgstr "가운데 정렬"
 
@@ -2630,6 +2654,15 @@ msgstr "모든 태그"
 
 msgid "All third-party notices"
 msgstr "모든 타사 고지"
+
+msgid "Allow"
+msgstr "허용"
+
+msgid "Allow this brain's agent config?"
+msgstr "이 브레인의 에이전트 설정을 허용할까요?"
+
+msgid "Allowed"
+msgstr "허용됨"
 
 msgid "allowed-tools must be nonblank text"
 msgstr "allowed-tools는 비어 있지 않은 텍스트여야 합니다"
@@ -2972,6 +3005,9 @@ msgstr "무엇이든 물어보거나 만들고 싶은 것을 설명하세요"
 
 msgid "Ask changes…"
 msgstr "변경 요청…"
+
+msgid "Ask first"
+msgstr "먼저 묻기"
 
 msgid "Ask for a new link and open it again."
 msgstr "새 링크를 요청한 뒤 다시 여세요."
@@ -3492,6 +3528,9 @@ msgstr "파일 형식 변경. {words}"
 
 msgid "Change folder"
 msgstr "폴더 변경"
+
+msgid "Change it in Brain settings › Folder sync › Agent config files."
+msgstr "브레인 설정 › 폴더 동기화 › 에이전트 설정 파일에서 변경할 수 있습니다."
 
 msgid "Change plan"
 msgstr "요금제 변경"
@@ -5972,6 +6011,9 @@ msgstr "아직 어떤 브랜치에서도 동기화하지 않음"
 msgid "domain"
 msgstr "도메인"
 
+msgid "Don't allow"
+msgstr "허용 안 함"
+
 msgid "Don't ask again for {handoffLabel} on this computer"
 msgstr "이 컴퓨터에서 {handoffLabel}에 대해 다시 묻지 않기"
 
@@ -5989,9 +6031,6 @@ msgstr "OpenKnowledge를 강제로 종료하지 마세요. 저장하지 않은 �
 
 msgid "Don't have it? <0>Download the app</0>"
 msgstr "앱이 없으신가요? <0>앱 다운로드</0>"
-
-msgid "Don't run them"
-msgstr "실행하지 않기"
 
 msgid "Don't send {name}"
 msgstr "{name} 보내지 않기"
@@ -7682,6 +7721,9 @@ msgstr "홈"
 msgid "hooks"
 msgstr "hooks"
 
+msgid "Hooks"
+msgstr "Hooks"
+
 msgid "Hotkeys"
 msgstr "단축키"
 
@@ -7774,9 +7816,6 @@ msgstr "계속 이런 일이 생기면 로그인할 때 쓰는 이메일 주소�
 
 msgid "If you close this, you can start folder sync later in the cloud brain's Folder sync settings."
 msgstr "이 창을 닫아도 나중에 클라우드 브레인의 폴더 동기화 설정에서 폴더 동기화를 시작할 수 있습니다."
-
-msgid "If you don't run them, the brain's skills still work without their hooks, and the brain's CLAUDE.md is not loaded. Your answer is saved for this brain on this computer and also covers files added later."
-msgstr "실행하지 않아도 브레인의 스킬은 hooks 없이 계속 작동하며, 브레인의 CLAUDE.md는 로드되지 않습니다. 답변은 이 컴퓨터에서 이 브레인에 대해 저장되며 나중에 추가되는 파일에도 적용됩니다."
 
 msgid "If you keep them, they stay on this device and upload the next time you sign in with this account."
 msgstr "보관하면 이 기기에 남아 있다가 다음에 이 계정으로 로그인할 때 업로드됩니다."
@@ -8661,6 +8700,12 @@ msgstr "레거시 스킬 폴더"
 
 msgid "Less than a minute left"
 msgstr "1분 미만 남음"
+
+msgid "Let AI tools use files in this folder, like .mcp.json, .claude/ and .codex/, that can run commands on this computer. Applies to every agent."
+msgstr "AI 도구가 이 폴더의 .mcp.json, .claude/, .codex/ 같은 파일을 사용하도록 허용합니다. 이 파일들은 이 컴퓨터에서 명령을 실행할 수 있습니다. 모든 에이전트에 적용됩니다."
+
+msgid "Let AI tools use files in this folder, like .mcp.json, .claude/ and .codex/, that can run commands on this computer. Teammates who can edit this brain can add or change them. Applies to every agent."
+msgstr "AI 도구가 이 폴더의 .mcp.json, .claude/, .codex/ 같은 파일을 사용하도록 허용합니다. 이 파일들은 이 컴퓨터에서 명령을 실행할 수 있습니다. 이 브레인을 편집할 수 있는 팀 멤버가 파일을 추가하거나 변경할 수 있습니다. 모든 에이전트에 적용됩니다."
 
 msgid "Let anyone at <0>{domain}</0> join"
 msgstr "<0>{domain}</0>의 누구나 참여 허용"
@@ -9752,8 +9797,11 @@ msgstr "아직 감지된 AI 도구가 없습니다. 설치한 후 설정 > {agen
 msgid "No AI tools found on this device."
 msgstr "이 기기에서 AI 도구를 찾을 수 없습니다."
 
-msgid "No answer came in time, so this chat runs without the hooks, MCP servers and settings in {0}."
-msgstr "제때 답변이 없어 이 채팅은 {0}의 hooks, MCP 서버, 설정 없이 실행됩니다."
+msgid "No answer came in time, so this chat runs in a separate scratch folder without {0}'s agent config."
+msgstr "시간 내에 응답이 없어 이 채팅은 {0}의 에이전트 설정 없이 별도의 임시 폴더에서 실행됩니다."
+
+msgid "No answer came in time, so this chat runs without {0}'s agent config."
+msgstr "시간 내에 응답이 없어 이 채팅은 {0}의 에이전트 설정 없이 실행됩니다."
 
 msgid "No answer was sent. This request is no longer active."
 msgstr "답변이 전송되지 않았습니다. 이 요청은 더 이상 활성 상태가 아닙니다."
@@ -10142,6 +10190,12 @@ msgstr "올바른 이메일 주소가 아닙니다"
 
 msgid "Not added"
 msgstr "추가 안 됨"
+
+msgid "Not allowed"
+msgstr "허용 안 됨"
+
+msgid "Not allowed: agents skip these files and chats still work. Change it in Brain settings › Folder sync › Agent config files."
+msgstr "허용 안 됨: 에이전트가 이 파일들을 건너뛰며 채팅은 계속 작동합니다. 브레인 설정 › 폴더 동기화 › 에이전트 설정 파일에서 변경할 수 있습니다."
 
 msgid "Not answered"
 msgstr "응답하지 않음"
@@ -12893,12 +12947,6 @@ msgstr "다시 실행"
 msgid "Run preview"
 msgstr "미리보기 실행"
 
-msgid "Run the hooks, MCP servers and settings in {0}?"
-msgstr "{0}의 hooks, MCP 서버, 설정을 실행할까요?"
-
-msgid "Run them"
-msgstr "실행하기"
-
 msgid "running"
 msgstr "실행 중"
 
@@ -13438,6 +13486,9 @@ msgstr "설정 단계"
 
 msgid "Setup stopped"
 msgstr "설정이 중지됨"
+
+msgid "Several tools"
+msgstr "여러 도구"
 
 msgid "Shake reporting is off."
 msgstr "흔들어서 신고하기가 꺼져 있습니다."
@@ -14680,6 +14731,9 @@ msgstr "팀 이름"
 msgid "Team Wiki"
 msgstr "팀 위키"
 
+msgid "Teammates who can edit this brain can add or change them."
+msgstr "이 브레인을 편집할 수 있는 팀 멤버가 파일을 추가하거나 변경할 수 있습니다."
+
 msgid "Tell us how it's going"
 msgstr "진행 상황을 알려 주세요"
 
@@ -15399,8 +15453,8 @@ msgstr "속성이 변경되었지만 비교하지 못했습니다. YAML을 해�
 msgid "The publish did not finish. Try again."
 msgstr "게시가 완료되지 않았습니다. 다시 시도하세요."
 
-msgid "The question about the hooks, MCP servers and settings in {0} ended when the agent stopped."
-msgstr "{0}의 hooks, MCP 서버, 설정에 대한 질문은 에이전트가 멈추면서 종료되었습니다."
+msgid "The question about {0}'s agent config ended when the agent stopped."
+msgstr "{0}의 에이전트 설정에 대한 질문은 에이전트가 중지되면서 종료되었습니다."
 
 msgid "The recording could not be read, so it may not be added."
 msgstr "기록을 읽을 수 없어 추가되지 않을 수 있습니다."
@@ -15656,6 +15710,9 @@ msgstr "{workspaceName}의 멤버로서 편집자 접근 권한은 유지됩니�
 
 msgid "They lose access to it."
 msgstr "접근 권한을 잃게 됩니다."
+
+msgid "They may come from someone else, such as a repository you downloaded."
+msgstr "다른 사람이 만든 파일일 수 있습니다. 예를 들어 다운로드한 저장소에서 온 것일 수 있습니다."
 
 msgid "They move as read-only files."
 msgstr "읽기 전용 파일로 옮겨집니다."
@@ -15957,11 +16014,8 @@ msgstr "이 브레인의 데이터베이스가 이 컴퓨터에 없습니다"
 msgid "This brain's editing capacity is full. Your local file is kept. Wait for capacity, then choose Retry."
 msgstr "이 브레인의 편집 용량이 가득 찼습니다. 로컬 파일은 유지됩니다. 용량이 확보되면 다시 시도를 선택하세요."
 
-msgid "This brain's folder has files that can run commands on this computer when {0} starts. They may come from someone else, such as a teammate or a repository you downloaded."
-msgstr "이 브레인의 폴더에는 {0}이(가) 시작될 때 이 컴퓨터에서 명령을 실행할 수 있는 파일이 있습니다. 이 파일은 팀원이나 내려받은 저장소처럼 다른 사람에게서 왔을 수 있습니다."
-
-msgid "This brain's folder is too large or unreadable to check fully for files that can run commands on this computer when {0} starts. Files like that may come from someone else, such as a teammate or a repository you downloaded."
-msgstr "이 브레인의 폴더가 너무 크거나 읽을 수 없어 {0}이(가) 시작될 때 이 컴퓨터에서 명령을 실행할 수 있는 파일이 있는지 모두 확인할 수 없습니다. 이런 파일은 팀원이나 내려받은 저장소처럼 다른 사람에게서 왔을 수 있습니다."
+msgid "This brain's folder is too large or unreadable to check fully for files AI tools can use to run commands on your computer."
+msgstr "이 브레인의 폴더가 너무 크거나 읽을 수 없어, AI 도구가 컴퓨터에서 명령을 실행하는 데 사용할 수 있는 파일이 있는지 전부 확인할 수 없습니다."
 
 msgid "This brain's local database is damaged."
 msgstr "이 브레인의 로컬 데이터베이스가 손상되었습니다."
@@ -16006,6 +16060,9 @@ msgstr "이 변경 사항은 더 이상 검토에 포함되어 있지 않습니�
 msgid "This changes the file on this device, not in the cloud."
 msgstr "이 변경은 클라우드가 아니라 이 기기의 파일을 바꿉니다."
 
+msgid "this chat"
+msgstr "이 채팅"
+
 msgid "This chat is already open."
 msgstr "이 채팅은 이미 열려 있습니다."
 
@@ -16021,11 +16078,8 @@ msgstr "이 채팅을 아직 재개하는 중입니다. 잠시 후 다시 시도
 msgid "This chat isn't being saved"
 msgstr "이 채팅은 저장되지 않고 있습니다"
 
-msgid "This chat runs the hooks, MCP servers and settings in {0}."
-msgstr "이 채팅은 {0}의 hooks, MCP 서버, 설정을 실행합니다."
-
-msgid "This chat runs without the hooks, MCP servers and settings in {0}."
-msgstr "이 채팅은 {0}의 hooks, MCP 서버, 설정 없이 실행됩니다."
+msgid "This chat uses {0}'s agent config."
+msgstr "이 채팅은 {0}의 에이전트 설정을 사용합니다."
 
 msgid "This chat was deleted in another window. Your draft was kept."
 msgstr "이 채팅은 다른 창에서 삭제되었습니다. 초안은 유지되었습니다."
@@ -17177,6 +17231,9 @@ msgstr "트리 보기 옵션"
 msgid "Trial"
 msgstr "체험판"
 
+msgid "Trust"
+msgstr "신뢰"
+
 msgid "Trust source and continue"
 msgstr "출처를 신뢰하고 계속"
 
@@ -18164,6 +18221,9 @@ msgstr "버그 신고에서 상세 진단을 선택하면 전송됩니다. 탭�
 msgid "Where are we going?"
 msgstr "어디 가는 거야?"
 
+msgid "Which files"
+msgstr "어떤 파일"
+
 msgid "Which skill"
 msgstr "어떤 스킬"
 
@@ -18523,9 +18583,6 @@ msgstr "복원 요청을 보낸 후 취소했습니다."
 msgid "You changed this file, but it was deleted in the cloud"
 msgstr "이 파일을 변경했지만 클라우드에서는 삭제되었습니다"
 
-msgid "You chose not to run the hooks, MCP servers and settings in {0} on this computer, so this chat runs without them."
-msgstr "이 컴퓨터에서 {0}의 hooks, MCP 서버, 설정을 실행하지 않기로 선택했으므로 이 채팅은 이것들 없이 실행됩니다."
-
 msgid "You chose to keep this paused on {keptAt}."
 msgstr "{keptAt}에 일시 중지 상태를 유지하도록 선택했습니다."
 
@@ -18811,6 +18868,9 @@ msgstr "계정이 삭제되었습니다."
 msgid "Your agent"
 msgstr "내 에이전트"
 
+msgid "Your answer applies to every agent."
+msgstr "답변은 모든 에이전트에 적용됩니다."
+
 msgid "Your answer was not saved. Try again in a moment."
 msgstr "답변이 저장되지 않았습니다. 잠시 후 다시 시도하세요."
 
@@ -18864,6 +18924,9 @@ msgstr "설명이 너무 길어 보낼 수 없습니다. 줄인 후 다시 시�
 
 msgid "Your earlier edit of this message is still saving. You can save once it finishes."
 msgstr "이 메시지의 이전 편집 내용을 아직 저장하는 중입니다. 저장이 끝나면 저장할 수 있습니다."
+
+msgid "Your earlier Run them now also covers: {list}."
+msgstr "이전에 선택한 \"실행\"이 이제 다음 파일에도 적용됩니다: {list}."
 
 msgid "Your edit was saved, but this view could not be refreshed. Your text is kept here."
 msgstr "편집 내용이 저장되었지만 이 보기를 새로고침할 수 없습니다. 작성한 텍스트는 여기에 보관됩니다."

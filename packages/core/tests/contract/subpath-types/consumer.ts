@@ -14,6 +14,18 @@ import {
 } from '@inkeep/openknowledge-core/slides-preview';
 
 export type {
+  AGENT_CONFIG_FILES,
+  AGENT_CONFIG_FOLDERS,
+  AGENT_CONFIG_READERS,
+  AGENT_SKILL_HOMES,
+  AgentConfigGroup,
+  AgentConfigReader,
+  agentConfigReaders,
+  groupAgentConfig,
+  RUNNABLE_FRONTMATTER_KEYS,
+  readsAgentConfig,
+} from '@inkeep/openknowledge-core/acp/agent-config';
+export type {
   ACP_AGENT_HARNESS_CLI_MAP,
   AGENT_REGISTRY,
   AgentId,

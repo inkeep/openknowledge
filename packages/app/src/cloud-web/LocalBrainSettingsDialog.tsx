@@ -13,6 +13,7 @@ import { useShownBrainName } from '@/lib/shown-brain-listing';
 import { folderBrainSettingsPlace } from '@/settings/root/folder-brain-settings-place';
 import { SettingsRoot } from '@/settings/root/settings-root';
 import { SettingsSearchPage } from '@/settings/search/settings-search';
+import { AgentConfigFilesSection } from '@/settings/sections/AgentConfigFilesSection';
 import type { SettingsSectionProblem } from '@/settings/sections/BrainGeneralSection';
 import { BrainPreferencesSection } from '@/settings/sections/BrainPreferencesSection';
 import { BrainTrashSection } from '@/settings/sections/BrainTrashSection';
@@ -67,7 +68,12 @@ const DEVICE_BRAIN_SECTIONS = {
     />
   ),
   trash: (screen) => <BrainTrashSection unavailable={screen.unavailable} />,
-  [SETTINGS_FOLDER_SYNC_SECTION]: () => <LocalBrainFolderSection />,
+  [SETTINGS_FOLDER_SYNC_SECTION]: (screen) => (
+    <>
+      <LocalBrainFolderSection />
+      <AgentConfigFilesSection location={screen.location} open={screen.open} />
+    </>
+  ),
 } as const satisfies Readonly<
   Record<DeviceBrainSectionId, (screen: DeviceBrainScreen) => ReactNode>
 >;

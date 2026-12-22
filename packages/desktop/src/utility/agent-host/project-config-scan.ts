@@ -1,16 +1,18 @@
+import { createHash } from 'node:crypto';
 import type { Dirent } from 'node:fs';
-import { readdir, readFile, realpath, stat } from 'node:fs/promises';
+import { mkdir, readdir, readFile, realpath, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { parseFrontmatterRecord } from '@inkeep/openknowledge-core';
+import {
+  AGENT_CONFIG_FILES,
+  AGENT_CONFIG_FOLDERS,
+  AGENT_SKILL_HOMES,
+  RUNNABLE_FRONTMATTER_KEYS,
+} from '@inkeep/openknowledge-core/acp/agent-config';
+import { pathHasBuiltinSkipSegment, skillRootPathsFor } from '@inkeep/openknowledge-server';
 import { withYamlMerges } from './skill-mirror.ts';
 
-const RUNNABLE_FILES = ['.mcp.json', '.claude/settings.json', '.claude/settings.local.json'];
-const RUNNABLE_KEYS: ReadonlySet<string> = new Set([
-  'hooks',
-  'allowed-tools',
-  'mcpServers',
-  'permissionMode',
-]);
+const RUNNABLE_FILES = Object.keys(AGENT_CONFIG_FILES);
 const MARKDOWN_FOLDERS = ['skills', 'agents', 'commands'] as const;
 const SKIPPED_FOLDERS: ReadonlySet<string> = new Set(['.git', 'node_modules']);
 const MAX_DEPTH = 16;
@@ -41,7 +43,7 @@ function declaresRunnable(text: string): boolean {
   if (!/^---(?!-)/.test(text.trimStart())) return false;
   const declared = parseFrontmatterRecord(text);
   if (declared === null) return true;
-  return Object.keys(withYamlMerges(declared)).some((key) => RUNNABLE_KEYS.has(key));
+  return Object.keys(withYamlMerges(declared)).some((key) => RUNNABLE_FRONTMATTER_KEYS.has(key));
 }
 
 type MarkdownMode = (typeof MARKDOWN_FOLDERS)[number];
@@ -63,22 +65,28 @@ export async function findRunnableProjectConfig(
   budgetMs = MAX_MS,
 ): Promise<ProjectConfigScan> {
   const folder = await realpath(brainFolder);
-  const found: string[] = [];
+  const found = new Set<string>();
   const visited = new Set<string>();
   const deadline = Date.now() + budgetMs;
   let entries = 0;
   let complete = true;
   const shown = (path: string) => relative(folder, path).split(sep).join('/');
+  const full = () => {
+    if (found.size < MAX_FOUND) return false;
+    complete = false;
+    return true;
+  };
   for (const file of RUNNABLE_FILES)
-    if ((await kindOf(join(folder, file))) === 'file') found.push(file);
+    if ((await kindOf(join(folder, file))) === 'file') found.add(file);
 
   async function walk(absolute: string, depth: number, mode: Mode): Promise<void> {
-    if (found.length >= MAX_FOUND) return;
+    if (full()) return;
     if (depth > MAX_DEPTH) throw new TooLargeToCheck();
-    const insideClaude = absolute !== folder && basename(absolute).toLowerCase() === '.claude';
+    const insideHome =
+      absolute !== folder && Object.hasOwn(AGENT_SKILL_HOMES, basename(absolute).toLowerCase());
     let children: Dirent[];
     try {
-      const key = `${mode}:${insideClaude}:${await realpath(absolute)}`;
+      const key = `${mode}:${insideHome}:${await realpath(absolute)}`;
       if (visited.has(key)) return;
       visited.add(key);
       children = await readdir(absolute, { withFileTypes: true });
@@ -87,7 +95,7 @@ export async function findRunnableProjectConfig(
       return;
     }
     for (const child of children) {
-      if (found.length >= MAX_FOUND) return;
+      if (full()) return;
       entries += 1;
       if (entries > MAX_ENTRIES || Date.now() > deadline) throw new TooLargeToCheck();
       const name = child.name.toLowerCase();
@@ -97,11 +105,13 @@ export async function findRunnableProjectConfig(
         if (SKIPPED_FOLDERS.has(name)) continue;
         const manifest = join(path, 'plugin.json');
         if (name === '.claude-plugin' && (await kindOf(manifest)) === 'file')
-          found.push(shown(manifest));
-        const inner = (insideClaude && markdownFolder(name)) || mode;
+          found.add(shown(manifest));
+        const inner = (insideHome && markdownFolder(name)) || mode;
         await walk(path, depth + 1, inner);
+      } else if (kind === 'file' && runsFromFolder(shown(path))) {
+        found.add(shown(path));
       } else if (kind === 'file' && loads(mode, name)) {
-        if (declaresRunnable(await readFile(path, 'utf8'))) found.push(shown(path));
+        if (declaresRunnable(await readFile(path, 'utf8'))) found.add(shown(path));
       }
     }
   }
@@ -109,15 +119,16 @@ export async function findRunnableProjectConfig(
   try {
     await walk(folder, 0, 'notes');
     const above = await configAbove(folder);
-    for (const file of above.files) if ((await kindOf(file)) === 'file') found.push(shown(file));
+    for (const file of above.files) if ((await kindOf(file)) === 'file') found.add(shown(file));
     for (const { path, mode } of above.markdownFolders) await walk(path, 0, mode);
     for (const file of mcpConfigsAbove(folder))
-      if ((await kindOf(file)) === 'file') found.push(shown(file));
+      if ((await kindOf(file)) === 'file') found.add(shown(file));
   } catch (error) {
     if (!(error instanceof TooLargeToCheck)) throw error;
     complete = false;
   }
-  return { found: [...new Set(found)].slice(0, MAX_FOUND), complete };
+  const listed = [...found];
+  return { found: listed.slice(0, MAX_FOUND), complete: complete && listed.length <= MAX_FOUND };
 }
 
 interface ConfigAbove {
@@ -178,7 +189,83 @@ async function mainCheckoutOf(root: string): Promise<string | null> {
   return basename(common) === '.git' ? dirname(common) : null;
 }
 
+function runsFromFolder(path: string): boolean {
+  const lower = path.toLowerCase();
+  return (
+    Object.hasOwn(AGENT_CONFIG_FILES, lower) ||
+    Object.hasOwn(AGENT_CONFIG_FOLDERS, lower.split('/').slice(0, 2).join('/'))
+  );
+}
+
 function loads(mode: Mode, name: string): boolean {
   if (mode === 'notes') return false;
   return mode === 'skills' ? name === 'skill.md' : name.endsWith('.md');
+}
+
+export function teammateSyncable(folder: string): (path: string) => boolean {
+  const roots = [...skillRootPathsFor(folder)];
+  return (path) =>
+    !pathHasBuiltinSkipSegment(path) || roots.some((root) => path.startsWith(`${root}/`));
+}
+
+export interface ProjectConfigChanges {
+  readonly added: readonly string[];
+  readonly changed: readonly string[];
+  readonly first: boolean;
+  readonly remember: () => Promise<void>;
+}
+
+async function fingerprintOf(
+  folder: string,
+  found: readonly string[],
+): Promise<Record<string, string>> {
+  const prints: Record<string, string> = {};
+  for (const path of found) {
+    const bytes = await readFile(join(folder, path)).catch(() => null);
+    if (bytes !== null) prints[path] = createHash('sha256').update(bytes).digest('hex');
+  }
+  return prints;
+}
+
+async function savedFingerprint(file: string): Promise<Record<string, string> | null> {
+  const text = await readFile(file, 'utf8').catch((error: unknown) => {
+    if (missing(error)) return null;
+    throw error;
+  });
+  if (text === null) return null;
+  const parsed: unknown = JSON.parse(text);
+  return typeof parsed === 'object' && parsed !== null ? (parsed as Record<string, string>) : null;
+}
+
+export async function projectConfigChangesSinceLastChat(
+  folder: string,
+  found: readonly string[],
+  seenFile: string,
+  complete = true,
+): Promise<ProjectConfigChanges> {
+  const now = await fingerprintOf(folder, found);
+  const before = await savedFingerprint(seenFile).catch(() => null);
+  const remember = async () => {
+    if (!complete && Object.keys(now).length === 0) return;
+    const latest = (await savedFingerprint(seenFile).catch(() => null)) ?? {};
+    const next: Record<string, string> = complete
+      ? Object.fromEntries(
+          Object.entries(latest).filter(([path, print]) => print !== before?.[path]),
+        )
+      : { ...latest };
+    for (const [path, print] of Object.entries(now)) {
+      const newer = latest[path] !== undefined && latest[path] !== before?.[path];
+      next[path] = newer ? latest[path] : print;
+    }
+    await mkdir(dirname(seenFile), { recursive: true });
+    await writeFile(seenFile, JSON.stringify(next));
+  };
+  if (before === null) return { added: [], changed: [], first: true, remember };
+  const paths = Object.keys(now);
+  return {
+    added: paths.filter((path) => before[path] === undefined),
+    changed: paths.filter((path) => before[path] !== undefined && before[path] !== now[path]),
+    first: false,
+    remember,
+  };
 }

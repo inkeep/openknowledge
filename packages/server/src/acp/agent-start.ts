@@ -133,6 +133,8 @@ export interface AgentStartChats<Chat, Ticket> {
   ): AgentSession;
   transition(chat: Chat, trigger: 'acquire' | 'launch'): void;
   emitInfo(chat: Chat): void;
+  settlesProjectConfigBeforeSpawn(chat: Chat): boolean;
+  settleProjectConfig(chat: Chat, ticket: Ticket, budgetMs: number): Promise<void>;
   requestBinaryConsent(
     chat: Chat,
     version: string,
@@ -364,6 +366,14 @@ export class AgentStart<Chat extends StartingChat<Ticket>, Ticket extends StartT
     );
     if (brainAccess === null) return null;
     this.ensureOpen(chat, ticket);
+    if (chats.settlesProjectConfigBeforeSpawn(chat)) {
+      await ticket.openTimeline.time('projectConfig', () =>
+        this.withinPreLaunchWindow(chat, ticket, () =>
+          chats.settleProjectConfig(chat, ticket, preLaunchBudgetMs(ticket, consentBudgetMs)),
+        ),
+      );
+      this.ensureOpen(chat, ticket);
+    }
 
     if (repairedLaunch === undefined) {
       chat.terminalAuthBase = terminalAuthBaseFor(launch);

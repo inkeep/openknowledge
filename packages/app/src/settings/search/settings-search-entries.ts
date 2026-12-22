@@ -308,6 +308,11 @@ export const SETTINGS_SEARCH_ENTRIES = {
     keywords: [msg`Dismissed`, msg`Show again`],
   },
   'folderSync.notices': { label: msg`Folder sync notices` },
+  'folderSync.agentConfigSection': { label: msg`Agent config files` },
+  'folderSync.agentConfig': {
+    label: msg`Agent config files`,
+    keywords: [msg`Hooks`, msg`MCP servers`, msg`Trust`, msg`Agent settings`],
+  },
   'folderSync.dangerZone': {
     label: DANGER_ZONE,
     keywords: [msg`Remove from this device`],

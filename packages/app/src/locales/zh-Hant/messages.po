@@ -177,6 +177,9 @@ msgstr "新增 {0} 項，移除 {1} 項"
 msgid "{0} are deleted for everyone when your account is deleted, with their brains. Their published pages go offline."
 msgstr "刪除你的帳戶時，{0} 將連同其大腦一起為所有人刪除。其已發布的頁面將下線。"
 
+msgid "{0} can't skip {1}'s agent config, so this chat runs in a separate scratch folder. It can still read and edit the brain with OpenKnowledge tools."
+msgstr "{0} 無法略過 {1} 的智慧代理設定，因此此對話會在獨立的暫存資料夾中執行。它仍可透過 OpenKnowledge 工具讀取及編輯大腦。"
+
 msgid "{0} CLI, needs a synced folder"
 msgstr "{0} CLI，需要同步的資料夾"
 
@@ -206,6 +209,9 @@ msgstr "刪除你的帳戶時，{0} 將連同其大腦一起為所有人刪除�
 
 msgid "{0} is over {destination}."
 msgstr "{0} 位於 {destination} 上方。"
+
+msgid "{0} is running without {1}'s agent config, as you chose."
+msgstr "依你的選擇，{0} 未使用 {1} 的智慧代理設定執行。"
 
 msgid "{0} isn't a brain on this device."
 msgstr "{0} 不是這部裝置上的大腦。"
@@ -263,6 +269,9 @@ msgstr "未移動 {0}。"
 
 msgid "{0}, No workspace"
 msgstr "{0}，無工作區"
+
+msgid "{0}'s agent config changed since your last chat here: {list}. Review it in Brain settings › Folder sync › Agent config files."
+msgstr "自你上次在此對話後，{0} 的智慧代理設定已變更：{list}。請在「大腦設定 › 資料夾同步 › 智慧代理設定檔」中檢視。"
 
 msgid "{0}'s Team"
 msgstr "{0} 的團隊"
@@ -583,6 +592,9 @@ msgstr "{count, plural, other {移動了 # 個檔案}}"
 
 msgid "{count, plural, one {moving # file} other {moving # files}}"
 msgstr "{count, plural, other {正在移動 # 個檔案}}"
+
+msgid "{count, plural, one {One file. Your answer applies to every agent.} other {# files. Your answer applies to every agent.}}"
+msgstr "{count, plural, other {# 個檔案。你的回答適用於所有智慧代理。}}"
 
 msgid "{count, plural, one {ran # command} other {ran # commands}}"
 msgstr "{count, plural, other {執行了 # 個指令}}"
@@ -1081,6 +1093,9 @@ msgstr "{missingName}（找不到）"
 
 msgid "{model} · default"
 msgstr "{model} · 預設"
+
+msgid "{more, plural, one {{shown} and # more file} other {{shown} and # more files}}"
+msgstr "{more, plural, other {{shown}，另有 # 個檔案}}"
 
 msgid "{more, plural, one {And # more file} other {And # more files}}"
 msgstr "{more, plural, other {另有 # 個檔案}}"
@@ -2535,6 +2550,9 @@ msgstr "代理"
 msgid "Agent chats"
 msgstr "智慧代理對話"
 
+msgid "Agent config files"
+msgstr "智慧代理設定檔"
+
 msgid "Agent configuration file"
 msgstr "代理設定檔"
 
@@ -2558,6 +2576,9 @@ msgstr "{project} 中的智慧代理需要你的輸入"
 
 msgid "Agent panel"
 msgstr "智慧代理面板"
+
+msgid "Agent settings"
+msgstr "智慧代理設定"
 
 msgid "Agent settings — {headerSummary}"
 msgstr "代理設定 — {headerSummary}"
@@ -2601,6 +2622,9 @@ msgstr "智慧代理面板和終端機"
 msgid "Agents that read {folders} lose it too."
 msgstr "讀取 {folders} 的代理也會失去它。"
 
+msgid "AI tools read these files when they start, and can use them to run commands on your computer."
+msgstr "AI 工具啟動時會讀取這些檔案，並可能用它們在你的電腦上執行指令。"
+
 msgid "Align center"
 msgstr "置中對齊"
 
@@ -2630,6 +2654,15 @@ msgstr "所有標籤"
 
 msgid "All third-party notices"
 msgstr "所有第三方聲明"
+
+msgid "Allow"
+msgstr "允許"
+
+msgid "Allow this brain's agent config?"
+msgstr "要允許此大腦的智慧代理設定嗎？"
+
+msgid "Allowed"
+msgstr "已允許"
 
 msgid "allowed-tools must be nonblank text"
 msgstr "allowed-tools 必須是非空文字"
@@ -2972,6 +3005,9 @@ msgstr "隨便問，或描述你想建立的內容"
 
 msgid "Ask changes…"
 msgstr "要求變更…"
+
+msgid "Ask first"
+msgstr "先詢問"
 
 msgid "Ask for a new link and open it again."
 msgstr "請重新取得連結後再開啟。"
@@ -3492,6 +3528,9 @@ msgstr "變更檔案類型。{words}"
 
 msgid "Change folder"
 msgstr "更換資料夾"
+
+msgid "Change it in Brain settings › Folder sync › Agent config files."
+msgstr "請在「大腦設定 › 資料夾同步 › 智慧代理設定檔」中變更。"
 
 msgid "Change plan"
 msgstr "變更方案"
@@ -5972,6 +6011,9 @@ msgstr "尚未從任何分支同步"
 msgid "domain"
 msgstr "網域"
 
+msgid "Don't allow"
+msgstr "不允許"
+
 msgid "Don't ask again for {handoffLabel} on this computer"
 msgstr "在這部電腦上不再為 {handoffLabel} 詢問"
 
@@ -5989,9 +6031,6 @@ msgstr "請勿強制結束 OpenKnowledge，否則可能會遺失尚未儲存的�
 
 msgid "Don't have it? <0>Download the app</0>"
 msgstr "還沒有安裝？<0>下載應用程式</0>"
-
-msgid "Don't run them"
-msgstr "不執行"
 
 msgid "Don't send {name}"
 msgstr "不傳送 {name}"
@@ -7682,6 +7721,9 @@ msgstr "首頁"
 msgid "hooks"
 msgstr "掛鉤"
 
+msgid "Hooks"
+msgstr "掛鉤"
+
 msgid "Hotkeys"
 msgstr "快速鍵"
 
@@ -7774,9 +7816,6 @@ msgstr "如果持續發生，請使用你登入所用的電子郵件地址寄送
 
 msgid "If you close this, you can start folder sync later in the cloud brain's Folder sync settings."
 msgstr "關閉後，你可以稍後在該雲端大腦的「資料夾同步」設定中啟動資料夾同步。"
-
-msgid "If you don't run them, the brain's skills still work without their hooks, and the brain's CLAUDE.md is not loaded. Your answer is saved for this brain on this computer and also covers files added later."
-msgstr "如果不執行它們，此大腦的技能仍可在沒有鉤子的情況下使用，且不會載入此大腦的 CLAUDE.md。你的回答會為這台電腦上的此大腦儲存，並同樣適用於之後新增的檔案。"
 
 msgid "If you keep them, they stay on this device and upload the next time you sign in with this account."
 msgstr "如果保留，這些檔案會留在此裝置上，並在你下次使用此帳號登入時上傳。"
@@ -8661,6 +8700,12 @@ msgstr "舊版技能資料夾"
 
 msgid "Less than a minute left"
 msgstr "剩餘不到一分鐘"
+
+msgid "Let AI tools use files in this folder, like .mcp.json, .claude/ and .codex/, that can run commands on this computer. Applies to every agent."
+msgstr "允許 AI 工具使用此資料夾中的 .mcp.json、.claude/ 和 .codex/ 等檔案，這些檔案可在這部電腦上執行指令。適用於所有智慧代理。"
+
+msgid "Let AI tools use files in this folder, like .mcp.json, .claude/ and .codex/, that can run commands on this computer. Teammates who can edit this brain can add or change them. Applies to every agent."
+msgstr "允許 AI 工具使用此資料夾中的 .mcp.json、.claude/ 和 .codex/ 等檔案，這些檔案可在這部電腦上執行指令。可編輯此大腦的團隊成員可以新增或變更這些檔案。適用於所有智慧代理。"
 
 msgid "Let anyone at <0>{domain}</0> join"
 msgstr "允許 <0>{domain}</0> 的任何人加入"
@@ -9752,8 +9797,11 @@ msgstr "尚未偵測到 AI 工具。安裝之後，可在「設定 > {agentConne
 msgid "No AI tools found on this device."
 msgstr "在這部裝置上找不到 AI 工具。"
 
-msgid "No answer came in time, so this chat runs without the hooks, MCP servers and settings in {0}."
-msgstr "未能及時收到回答，因此此聊天在不使用 {0} 中的鉤子、MCP 伺服器和設定的情況下執行。"
+msgid "No answer came in time, so this chat runs in a separate scratch folder without {0}'s agent config."
+msgstr "未在時限內收到回答，因此此對話會在獨立的暫存資料夾中執行，且不使用 {0} 的智慧代理設定。"
+
+msgid "No answer came in time, so this chat runs without {0}'s agent config."
+msgstr "未在時限內收到回答，因此此對話不使用 {0} 的智慧代理設定執行。"
 
 msgid "No answer was sent. This request is no longer active."
 msgstr "未傳送回答。此請求已不再有效。"
@@ -10142,6 +10190,12 @@ msgstr "不是有效的電子郵件地址"
 
 msgid "Not added"
 msgstr "未新增"
+
+msgid "Not allowed"
+msgstr "不允許"
+
+msgid "Not allowed: agents skip these files and chats still work. Change it in Brain settings › Folder sync › Agent config files."
+msgstr "不允許：智慧代理會略過這些檔案，對話仍可正常使用。請在「大腦設定 › 資料夾同步 › 智慧代理設定檔」中變更。"
 
 msgid "Not answered"
 msgstr "未回答"
@@ -12893,12 +12947,6 @@ msgstr "重新執行"
 msgid "Run preview"
 msgstr "執行預覽"
 
-msgid "Run the hooks, MCP servers and settings in {0}?"
-msgstr "執行 {0} 中的鉤子、MCP 伺服器和設定？"
-
-msgid "Run them"
-msgstr "執行"
-
 msgid "running"
 msgstr "執行中"
 
@@ -13438,6 +13486,9 @@ msgstr "設定步驟"
 
 msgid "Setup stopped"
 msgstr "設定已停止"
+
+msgid "Several tools"
+msgstr "多個工具"
 
 msgid "Shake reporting is off."
 msgstr "搖一搖回報已關閉。"
@@ -14680,6 +14731,9 @@ msgstr "團隊名稱"
 msgid "Team Wiki"
 msgstr "團隊維基"
 
+msgid "Teammates who can edit this brain can add or change them."
+msgstr "可編輯此大腦的團隊成員可以新增或變更這些檔案。"
+
 msgid "Tell us how it's going"
 msgstr "告訴我們進行得怎麼樣"
 
@@ -15399,8 +15453,8 @@ msgstr "屬性有變更，但無法比較——YAML 解析失敗。兩個版本�
 msgid "The publish did not finish. Try again."
 msgstr "發布未完成。請再試一次。"
 
-msgid "The question about the hooks, MCP servers and settings in {0} ended when the agent stopped."
-msgstr "關於 {0} 中鉤子、MCP 伺服器和設定的詢問已在智慧代理停止時結束。"
+msgid "The question about {0}'s agent config ended when the agent stopped."
+msgstr "關於 {0} 的智慧代理設定的提問，因智慧代理停止而結束。"
 
 msgid "The recording could not be read, so it may not be added."
 msgstr "無法讀取記錄，因此可能不會加入。"
@@ -15656,6 +15710,9 @@ msgstr "對方是 {workspaceName} 的成員，仍保留編輯者存取權。"
 
 msgid "They lose access to it."
 msgstr "對方將無法再存取。"
+
+msgid "They may come from someone else, such as a repository you downloaded."
+msgstr "這些檔案可能來自他人，例如你下載的儲存庫。"
 
 msgid "They move as read-only files."
 msgstr "它們會以唯讀檔案的形式移到雲端。"
@@ -15957,11 +16014,8 @@ msgstr "這部電腦上沒有這個大腦的資料庫"
 msgid "This brain's editing capacity is full. Your local file is kept. Wait for capacity, then choose Retry."
 msgstr "此大腦的編輯容量已滿。本機檔案會保留。請等待容量釋出，然後選擇重試。"
 
-msgid "This brain's folder has files that can run commands on this computer when {0} starts. They may come from someone else, such as a teammate or a repository you downloaded."
-msgstr "此大腦的資料夾中有檔案可在 {0} 啟動時於這台電腦上執行命令。它們可能來自他人，例如隊友或你下載的儲存庫。"
-
-msgid "This brain's folder is too large or unreadable to check fully for files that can run commands on this computer when {0} starts. Files like that may come from someone else, such as a teammate or a repository you downloaded."
-msgstr "此大腦的資料夾過大或無法讀取，無法完整檢查是否有可在 {0} 啟動時於這台電腦上執行命令的檔案。這類檔案可能來自他人，例如隊友或你下載的儲存庫。"
+msgid "This brain's folder is too large or unreadable to check fully for files AI tools can use to run commands on your computer."
+msgstr "此大腦的資料夾過大或無法讀取，無法完整檢查其中是否有 AI 工具可用來在你的電腦上執行指令的檔案。"
 
 msgid "This brain's local database is damaged."
 msgstr "這個大腦的本機資料庫已損毀。"
@@ -16006,6 +16060,9 @@ msgstr "這項變更已不在審閱中。"
 msgid "This changes the file on this device, not in the cloud."
 msgstr "這會變更這部裝置上的檔案，而不是雲端的檔案。"
 
+msgid "this chat"
+msgstr "此對話"
+
 msgid "This chat is already open."
 msgstr "此對話已開啟。"
 
@@ -16021,11 +16078,8 @@ msgstr "此對話仍在恢復中。請稍後再試。"
 msgid "This chat isn't being saved"
 msgstr "此對話沒有儲存"
 
-msgid "This chat runs the hooks, MCP servers and settings in {0}."
-msgstr "此聊天會執行 {0} 中的鉤子、MCP 伺服器和設定。"
-
-msgid "This chat runs without the hooks, MCP servers and settings in {0}."
-msgstr "此聊天在不使用 {0} 中的鉤子、MCP 伺服器和設定的情況下執行。"
+msgid "This chat uses {0}'s agent config."
+msgstr "此對話使用 {0} 的智慧代理設定。"
 
 msgid "This chat was deleted in another window. Your draft was kept."
 msgstr "此對話已在另一個視窗中刪除。草稿已保留。"
@@ -17177,6 +17231,9 @@ msgstr "樹狀檢視選項"
 msgid "Trial"
 msgstr "試用"
 
+msgid "Trust"
+msgstr "信任"
+
 msgid "Trust source and continue"
 msgstr "信任來源並繼續"
 
@@ -18164,6 +18221,9 @@ msgstr "當你在回報問題中勾選詳細診斷資訊時傳送。如果分頁
 msgid "Where are we going?"
 msgstr "我們要去哪？"
 
+msgid "Which files"
+msgstr "哪些檔案"
+
 msgid "Which skill"
 msgstr "哪一個技能"
 
@@ -18523,9 +18583,6 @@ msgstr "你在還原要求送出後取消了它。"
 msgid "You changed this file, but it was deleted in the cloud"
 msgstr "你修改了該檔案，但它已在雲端被刪除"
 
-msgid "You chose not to run the hooks, MCP servers and settings in {0} on this computer, so this chat runs without them."
-msgstr "你已選擇不在這台電腦上執行 {0} 中的鉤子、MCP 伺服器和設定，因此此聊天在不使用它們的情況下執行。"
-
 msgid "You chose to keep this paused on {keptAt}."
 msgstr "你已於 {keptAt} 選擇保持暫停。"
 
@@ -18811,6 +18868,9 @@ msgstr "你的帳戶已刪除。"
 msgid "Your agent"
 msgstr "你的智慧代理"
 
+msgid "Your answer applies to every agent."
+msgstr "你的回答適用於所有智慧代理。"
+
 msgid "Your answer was not saved. Try again in a moment."
 msgstr "你的回覆未儲存。請稍後再試。"
 
@@ -18864,6 +18924,9 @@ msgstr "你的描述太長，無法傳送。請縮短後再試一次。"
 
 msgid "Your earlier edit of this message is still saving. You can save once it finishes."
 msgstr "你對這則訊息的上一次編輯仍在儲存中。完成後即可儲存。"
+
+msgid "Your earlier Run them now also covers: {list}."
+msgstr "你先前選擇的「執行」現在也適用於：{list}。"
 
 msgid "Your edit was saved, but this view could not be refreshed. Your text is kept here."
 msgstr "你的編輯已儲存，但無法重新整理此畫面。你的文字仍保留在這裡。"

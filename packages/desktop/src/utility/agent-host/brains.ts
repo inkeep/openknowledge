@@ -44,6 +44,7 @@ import {
   BRAIN_SKILL_SNAPSHOT_TIMEOUT_MS,
   brainOfAgentKey,
   cloudAgentBrainId,
+  isCloudAgentBrain,
   isHomeAgentBrain,
   type TerminalSessionId,
   terminalSessionFolder,
@@ -57,7 +58,11 @@ import {
   withOpenKnowledgeSkill,
   withoutOpenKnowledgeSkill,
 } from './openknowledge-skill.ts';
-import { findRunnableProjectConfig } from './project-config-scan.ts';
+import {
+  findRunnableProjectConfig,
+  projectConfigChangesSinceLastChat,
+  teammateSyncable,
+} from './project-config-scan.ts';
 import {
   type MirroredSkill,
   materializeBrainSkillSession,
@@ -420,7 +425,7 @@ export function createAgentBrains(
     const snapshots = new Map<string, ThreadSkillSnapshot>();
     const workspaces = new Map<
       string,
-      { brain: AgentBrain; scratch: boolean; trust: AgentBrain['trust'] }
+      { brain: AgentBrain; scratch: boolean; trust: AgentBrain['trust']; configDeclined?: true }
     >();
     const stagedDirs = new Map<string, Set<string>>();
     const latest = () => known.get(brain.key) ?? brain;
@@ -580,7 +585,7 @@ export function createAgentBrains(
         const workspace = workspaces.get(threadId);
         const now = current();
         return (
-          workspace?.scratch !== now.scratchWorkbench ||
+          workspace?.scratch !== (now.scratchWorkbench || workspace?.configDeclined === true) ||
           workspace.brain.stateDir !== now.stateDir ||
           workspace.trust !== latest().trust ||
           (!workspace.scratch && workspace.brain.workDir !== now.workDir)
@@ -617,20 +622,59 @@ export function createAgentBrains(
         const trust = latest().trust;
         const workspace = workspaces.get(threadId);
         if (workspace) workspace.trust = trust;
-        if (trust === 'trusted') return null;
         const { found, complete } = await findRunnableProjectConfig(cwd).catch((err: unknown) => {
           log.warn({ err, brainKey: brain.key, threadId }, 'project config scan failed');
           return { found: [], complete: false };
         });
-        if (found.length === 0 && complete) return null;
-        return {
+        const fromTeammates = isCloudAgentBrain(synced)
+          ? found.filter(teammateSyncable(cwd))
+          : found;
+        const check = {
           brainId,
           brainName: synced.displayName ?? brainId,
+          shared: isCloudAgentBrain(synced),
           found,
           complete,
-          ...(trust === undefined ? {} : { saved: trust }),
-          safeMode: () => stageWorkbench(synced, threadId, agentIdOf(agent), 'plugin'),
+          safeMode: async (needs: 'plugin' | 'scratch') => {
+            const staged = await stageWorkbench(synced, threadId, agentIdOf(agent), needs);
+            if (needs === 'plugin') return staged;
+            const workspace = workspaces.get(threadId);
+            if (workspace) workspace.configDeclined = true;
+            return { scratch: staged.scratch };
+          },
         };
+        const changes = await projectConfigChangesSinceLastChat(
+          cwd,
+          fromTeammates,
+          join(synced.stateDir, 'agent-config-seen.json'),
+          complete,
+        ).catch((err: unknown) => {
+          log.warn({ err, brainKey: brain.key, threadId }, 'agent config change check failed');
+          return { added: [], changed: [], first: false, remember: async () => {} };
+        });
+        const remember = () =>
+          changes.remember().catch((err: unknown) => {
+            log.warn(
+              { err, brainKey: brain.key, threadId },
+              'agent config fingerprint save failed',
+            );
+          });
+        const earlier = trust === 'trusted' && changes.first && fromTeammates.length > 0;
+        const unchanged = !earlier && changes.added.length === 0 && changes.changed.length === 0;
+        if (unchanged || trust !== 'trusted') await remember();
+        if (trust === 'trusted')
+          return unchanged
+            ? null
+            : {
+                ...check,
+                saved: trust,
+                changed: earlier
+                  ? { added: fromTeammates, changed: [], earlier: true }
+                  : { added: changes.added, changed: changes.changed },
+                changeSeen: remember,
+              };
+        if ((trust === 'declined' ? found : fromTeammates).length === 0 && complete) return null;
+        return { ...check, ...(trust === undefined ? {} : { saved: trust }) };
       },
       projectSkillSourceDir: null,
       isExcludedPath: () => false,

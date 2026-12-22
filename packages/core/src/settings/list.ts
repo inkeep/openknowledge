@@ -327,7 +327,7 @@ const agentsTrustedBrains = defineSetting({
   answer: (meta) => z.record(z.string(), responseEnum(BRAIN_TRUST_ANSWERS)).meta(meta),
   default: {},
   description:
-    'Keyed by Cloud or local brain ID: whether Claude Code and Cursor chats in that brain’s folder on this device run its hooks, MCP servers and settings. Unanswered, Claude Code asks; Cursor chats get folder trust only on Run them.',
+    'Keyed by Cloud or local brain ID: whether AI agents started in that brain’s folder on this device may use the agent config files it holds. A brain without an answer asks the first time it holds any.',
 });
 
 const agentsSkipSetupPrompt = defineSetting({

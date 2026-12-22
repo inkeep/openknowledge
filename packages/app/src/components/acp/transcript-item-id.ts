@@ -18,6 +18,8 @@ export function transcriptItemId(item: RenderedItem, index: number): string {
       return `pi-bridge:${item.prompt?.requestId ?? index}`;
     case 'project_trust':
       return `project-trust:${item.requestId}`;
+    case 'project_config_changed':
+      return `project-config-changed:${index}`;
     case 'notice':
       return `notice:${index}`;
     case 'agent_notice':

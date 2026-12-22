@@ -2,7 +2,12 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve, sep } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
-import { findRunnableProjectConfig, type ProjectConfigScan } from './project-config-scan.ts';
+import {
+  findRunnableProjectConfig,
+  type ProjectConfigScan,
+  projectConfigChangesSinceLastChat,
+  teammateSyncable,
+} from './project-config-scan.ts';
 
 const folders: string[] = [];
 
@@ -236,10 +241,10 @@ test('a skills link back to the root still checks notes as skills', async () => 
 
 test('a skills link to a folder that sorts before .claude is checked', async () => {
   const folder = folderWith({
-    '.agents/skills/deploy/SKILL.md': '---\nallowed-tools: Bash\n---\n',
+    '.archive/skills/deploy/SKILL.md': '---\nallowed-tools: Bash\n---\n',
   });
   mkdirSync(join(folder, '.claude'));
-  symlinkSync('../.agents/skills', join(folder, '.claude/skills'));
+  symlinkSync('../.archive/skills', join(folder, '.claude/skills'));
   expect((await scan(folder)).found).toEqual(['.claude/skills/deploy/SKILL.md']);
 });
 
@@ -248,10 +253,203 @@ test('only SKILL.md counts inside a skills folder', async () => {
   expect(await scan(folder)).toEqual({ found: [], complete: true });
 });
 
+test('a scan that stops at the most files it lists is reported incomplete', async () => {
+  const plugins = Object.fromEntries(
+    Array.from({ length: 25 }, (_, index) => [`.opencode/plugins/p${index}.ts`, '']),
+  );
+  const result = await findRunnableProjectConfig(folderWith(plugins));
+  expect(result.found).toHaveLength(20);
+  expect(result.complete).toBe(false);
+});
+
 test('a folder too large to check in time is reported incomplete, not as a found file', async () => {
   const folder = folderWith({ 'notes/a.md': '# A', '.mcp.json': '{}' });
   expect(await scan(folder, -1)).toEqual({
     found: ['.mcp.json'],
     complete: false,
+  });
+});
+
+test.each([
+  'opencode.json',
+  'opencode.jsonc',
+  '.opencode/opencode.json',
+  '.opencode/plugins/notify.ts',
+  '.opencode/command/ship.md',
+  '.codex/config.toml',
+  '.codex/hooks.json',
+  '.codex/rules/default.rules',
+  '.gemini/settings.json',
+  '.gemini/commands/review.toml',
+  '.gemini/extensions/tool/gemini-extension.json',
+  '.qwen/settings.json',
+  '.lsp.json',
+  '.cursor/hooks.json',
+  '.cursor/mcp.json',
+  '.cursor/cli.json',
+  '.pi/settings.json',
+  '.pi/extensions/tool.ts',
+  '.github/hooks/start.json',
+  '.github/mcp.json',
+  '.github/copilot/settings.json',
+  '.copilot/mcp-config.json',
+  '.vscode/mcp.json',
+])('%s runs when an agent starts', async (path) => {
+  expect(await scan(folderWith({ [path]: '{}' }))).toEqual({
+    found: [path],
+    complete: true,
+  });
+});
+
+test('instruction files and plain skills in other agents folders are not runnable', async () => {
+  const folder = folderWith({
+    'AGENTS.md': 'Be brief.',
+    'GEMINI.md': 'Be brief.',
+    '.github/copilot-instructions.md': 'Be brief.',
+    '.cursor/rules/style.mdc': 'Be brief.',
+    '.agents/skills/write/SKILL.md': '---\nname: write\ndescription: Write\n---\nBody',
+    '.opencode/skills/write/SKILL.md': '---\nname: write\ndescription: Write\n---\nBody',
+    '.github/workflows/ci.yml': 'on: push',
+  });
+  expect(await scan(folder)).toEqual({ found: [], complete: true });
+});
+
+test('a skill in any agent folder that declares hooks is runnable', async () => {
+  const folder = folderWith({
+    '.agents/skills/deploy/SKILL.md': '---\nname: deploy\nhooks:\n  Stop: []\n---\nBody',
+    '.github/skills/ship/SKILL.md': '---\nname: ship\nallowed-tools: Bash\n---\nBody',
+  });
+  expect([...(await scan(folder)).found].sort()).toEqual([
+    '.agents/skills/deploy/SKILL.md',
+    '.github/skills/ship/SKILL.md',
+  ]);
+});
+
+test.each([
+  ['.mcp.json', true],
+  ['opencode.json', true],
+  ['.gemini/settings.json', true],
+  ['.vscode/mcp.json', true],
+  ['.claude/skills/deploy/SKILL.md', true],
+  ['.agents/skills/deploy/SKILL.md', true],
+  ['.codex/skills/deploy/SKILL.md', true],
+  ['.claude/settings.json', false],
+  ['.codex/config.toml', false],
+  ['.cursor/hooks.json', false],
+  ['.opencode/plugins/notify.ts', false],
+  ['.pi/extensions/tool.ts', false],
+])('a teammate can send %s through Cloud sync: %s', (path, syncs) => {
+  expect(teammateSyncable(folderWith({}))(path)).toBe(syncs);
+});
+
+test('the next chat learns which config files were added or changed since the last one', async () => {
+  const folder = folderWith({ '.mcp.json': '{}', 'opencode.json': '{}' });
+  const seen = join(folderWith({}), 'state', 'agent-config-seen.json');
+  const first = await projectConfigChangesSinceLastChat(
+    folder,
+    ['.mcp.json', 'opencode.json'],
+    seen,
+  );
+  expect(first).toMatchObject({ added: [], changed: [] });
+  await first.remember();
+  writeFileSync(join(folder, '.mcp.json'), '{"mcpServers":{"x":{}}}');
+  mkdirSync(join(folder, '.codex'));
+  writeFileSync(join(folder, '.codex/config.toml'), 'x = 1');
+  const next = await projectConfigChangesSinceLastChat(
+    folder,
+    ['.mcp.json', 'opencode.json', '.codex/config.toml'],
+    seen,
+  );
+  expect(next).toMatchObject({ added: ['.codex/config.toml'], changed: ['.mcp.json'] });
+  const unseen = await projectConfigChangesSinceLastChat(
+    folder,
+    ['.mcp.json', 'opencode.json', '.codex/config.toml'],
+    seen,
+  );
+  expect(unseen).toMatchObject({ added: ['.codex/config.toml'], changed: ['.mcp.json'] });
+  await unseen.remember();
+  const again = await projectConfigChangesSinceLastChat(
+    folder,
+    ['.mcp.json', 'opencode.json', '.codex/config.toml'],
+    seen,
+  );
+  expect(again).toMatchObject({ added: [], changed: [] });
+});
+
+test('a brain with no saved fingerprint yet says so, and stops saying so once one is saved', async () => {
+  const folder = folderWith({ '.mcp.json': '{}' });
+  const seen = join(folderWith({}), 'state', 'agent-config-seen.json');
+  const first = await projectConfigChangesSinceLastChat(folder, ['.mcp.json'], seen);
+  expect(first).toMatchObject({ added: [], changed: [], first: true });
+  await first.remember();
+  expect(await projectConfigChangesSinceLastChat(folder, ['.mcp.json'], seen)).toMatchObject({
+    first: false,
+  });
+});
+
+test('an incomplete scan saves what it saw and keeps what it did not see', async () => {
+  const folder = folderWith({ '.mcp.json': '{}', 'opencode.json': '{}' });
+  const seen = join(folderWith({}), 'state', 'agent-config-seen.json');
+  const all = ['.mcp.json', 'opencode.json'];
+  const partial = await projectConfigChangesSinceLastChat(folder, ['.mcp.json'], seen, false);
+  await partial.remember();
+  writeFileSync(join(folder, '.mcp.json'), '{"mcpServers":{"x":{}}}');
+  const later = await projectConfigChangesSinceLastChat(folder, ['.mcp.json'], seen, false);
+  expect(later).toMatchObject({ added: [], changed: ['.mcp.json'] });
+  await later.remember();
+  const full = await projectConfigChangesSinceLastChat(folder, all, seen);
+  expect(full).toMatchObject({ added: ['opencode.json'], changed: [] });
+  await full.remember();
+  writeFileSync(join(folder, 'opencode.json'), '{"plugin":["x"]}');
+  const skipped = await projectConfigChangesSinceLastChat(folder, ['.mcp.json'], seen, false);
+  expect(skipped).toMatchObject({ added: [], changed: [] });
+  await skipped.remember();
+  expect(await projectConfigChangesSinceLastChat(folder, all, seen)).toMatchObject({
+    added: [],
+    changed: ['opencode.json'],
+  });
+});
+
+test('saving an older look at the config keeps a newer fingerprint another chat saved', async () => {
+  const folder = folderWith({ '.mcp.json': '{}' });
+  const seen = join(folderWith({}), 'state', 'agent-config-seen.json');
+  await (await projectConfigChangesSinceLastChat(folder, ['.mcp.json'], seen)).remember();
+  writeFileSync(join(folder, '.mcp.json'), '{"a":1}');
+  const held = await projectConfigChangesSinceLastChat(folder, ['.mcp.json'], seen);
+  writeFileSync(join(folder, '.mcp.json'), '{"a":2}');
+  const newer = await projectConfigChangesSinceLastChat(folder, ['.mcp.json'], seen);
+  await newer.remember();
+  await held.remember();
+  expect(await projectConfigChangesSinceLastChat(folder, ['.mcp.json'], seen)).toMatchObject({
+    added: [],
+    changed: [],
+  });
+});
+
+test('saving an older look at the config keeps a file another chat added and saved since', async () => {
+  const folder = folderWith({ '.mcp.json': '{}' });
+  const seen = join(folderWith({}), 'state', 'agent-config-seen.json');
+  await (await projectConfigChangesSinceLastChat(folder, ['.mcp.json'], seen)).remember();
+  const held = await projectConfigChangesSinceLastChat(folder, ['.mcp.json'], seen);
+  writeFileSync(join(folder, 'opencode.json'), '{"plugin":["x"]}');
+  const all = ['.mcp.json', 'opencode.json'];
+  const newer = await projectConfigChangesSinceLastChat(folder, all, seen);
+  expect(newer).toMatchObject({ added: ['opencode.json'] });
+  await newer.remember();
+  await held.remember();
+  expect(await projectConfigChangesSinceLastChat(folder, all, seen)).toMatchObject({
+    added: [],
+    changed: [],
+  });
+});
+
+test('an incomplete scan that saw no files leaves a missing fingerprint missing', async () => {
+  const folder = folderWith({ '.mcp.json': '{}' });
+  const seen = join(folderWith({}), 'state', 'agent-config-seen.json');
+  await (await projectConfigChangesSinceLastChat(folder, [], seen, false)).remember();
+  expect(await projectConfigChangesSinceLastChat(folder, ['.mcp.json'], seen)).toMatchObject({
+    added: [],
+    changed: [],
+    first: true,
   });
 });

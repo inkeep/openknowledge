@@ -191,6 +191,12 @@
       "types": "./dist/acp-codex-legacy-notice.d.mts",
       "default": "./dist/acp-codex-legacy-notice.mjs"
     },
+    "./acp/agent-config": {
+      "@inkeep/source": "./src/acp/agent-config.ts",
+      "development": "./src/acp/agent-config.ts",
+      "types": "./dist/acp-agent-config.d.mts",
+      "default": "./dist/acp-agent-config.mjs"
+    },
     "./acp/tool-call-input": {
       "@inkeep/source": "./src/acp/tool-call-input.ts",
       "development": "./src/acp/tool-call-input.ts",

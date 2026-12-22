@@ -3116,6 +3116,105 @@ describe('AcpThreadManager persistence + resume', () => {
     expect(savedCwd()).toBe(after);
   }, 45_000);
 
+  test('a declined resume that fails after moving to a scratch folder keeps the cwd the chat was saved with', async () => {
+    const contentDir = tmp();
+    const localDir = tmp();
+    const brainDir = join(contentDir, 'brain');
+    const scratch = join(contentDir, 'scratch');
+    mkdirSync(brainDir, { recursive: true });
+    mkdirSync(scratch, { recursive: true });
+    writeResumableAgentEntry(localDir, 'fake-moved', { FAKE_CAPS: 'load' });
+    let declined = false;
+    const manager = makeManager(contentDir, localDir, {
+      onThreadCreate: () => brainDir,
+      checkProjectConfig: async () =>
+        declined
+          ? {
+              brainId: 'brain-1',
+              brainName: 'Notes',
+              shared: false,
+              found: ['.mcp.json'],
+              complete: true,
+              saved: 'declined',
+              safeMode: async () => ({ scratch }),
+            }
+          : null,
+    });
+    await manager.init();
+    const threadId = await runOneTurn(manager, 'fake-moved', 'first message');
+    await manager.closeThread(threadId);
+    const savedCwd = () =>
+      (
+        JSON.parse(readFileSync(join(localDir, 'threads', `${threadId}.meta.json`), 'utf8')) as {
+          cwd: string;
+        }
+      ).cwd;
+    expect(savedCwd()).toBe(brainDir);
+
+    declined = true;
+    writeResumableAgentEntry(localDir, 'fake-moved', { FAKE_CAPS: 'load', FAIL_LOAD: '1' });
+    await expect(manager.resumeThread(threadId)).rejects.toMatchObject({
+      code: 'resume-unsupported',
+    });
+    expect(savedCwd()).toBe(brainDir);
+    expect(internals(manager).cwd(threadId)).toBe(brainDir);
+  }, 45_000);
+
+  test('a declined resume that runs out of time restoring settings in a scratch folder keeps the cwd the chat was saved with', async () => {
+    const contentDir = tmp();
+    const localDir = tmp();
+    const brainDir = join(contentDir, 'brain');
+    const scratch = join(contentDir, 'scratch');
+    const hangFile = join(localDir, 'hang');
+    mkdirSync(brainDir, { recursive: true });
+    mkdirSync(scratch, { recursive: true });
+    const agentEnv = {
+      FAKE_CAPS: 'resume',
+      FAKE_CONFIG: '1',
+      FAKE_HANG_METHOD: 'session/set_config_option',
+      FAKE_HANG_FILE: hangFile,
+    };
+    writeResumableAgentEntry(localDir, 'fake-moved', agentEnv);
+    let declined = false;
+    const manager = makeManager(contentDir, localDir, {
+      handshakeTimeoutMs: 30_000,
+      retryReplyWithinMs: 2_000,
+      onThreadCreate: () => brainDir,
+      checkProjectConfig: async () =>
+        declined
+          ? {
+              brainId: 'brain-1',
+              brainName: 'Notes',
+              shared: false,
+              found: ['.mcp.json'],
+              complete: true,
+              saved: 'declined',
+              safeMode: async () => ({ scratch }),
+            }
+          : null,
+    });
+    await manager.init();
+    const threadId = await runOneTurn(manager, 'fake-moved', 'first message');
+    await manager.closeThread(threadId);
+    await manager.setConfigOption(threadId, 'model', 'opus');
+    const savedCwd = () =>
+      (
+        JSON.parse(readFileSync(join(localDir, 'threads', `${threadId}.meta.json`), 'utf8')) as {
+          cwd: string;
+        }
+      ).cwd;
+    expect(savedCwd()).toBe(brainDir);
+
+    declined = true;
+    writeFileSync(hangFile, 'hang');
+    await expect(manager.resumeThread(threadId)).rejects.toMatchObject({ code: 'spawn-failed' });
+    expect(readFileSync(`${hangFile}.received`, 'utf8').trim().split('\n')).toContain(
+      'session/set_config_option',
+    );
+    expect(savedCwd()).toBe(brainDir);
+    expect(internals(manager).cwd(threadId)).toBe(brainDir);
+  }, 45_000);
+
   test('closing a never-prompted thread discards it instead of archiving', async () => {
     const contentDir = tmp();
     const localDir = tmp();

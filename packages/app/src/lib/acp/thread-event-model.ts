@@ -175,12 +175,23 @@ export interface RenderedProjectTrust {
   kind: 'project_trust';
   requestId: string;
   agentName: string;
+  agentId: string | undefined;
   brainId: string;
+  sharedBrain: boolean;
+  withoutConfig: 'skips' | 'scratch';
   brainName: string;
   found: readonly string[];
   complete: boolean;
   decision: ThreadConsentDecision | null;
   saved: boolean;
+}
+
+export interface RenderedProjectConfigChange {
+  kind: 'project_config_changed';
+  brainName: string;
+  added: readonly string[];
+  changed: readonly string[];
+  earlier: boolean;
 }
 
 export type RenderedItem =
@@ -194,7 +205,8 @@ export type RenderedItem =
   | RenderedBinaryConsent
   | RenderedRuntimeConsent
   | RenderedPiBridge
-  | RenderedProjectTrust;
+  | RenderedProjectTrust
+  | RenderedProjectConfigChange;
 
 export interface PlanEntry {
   content: string;
@@ -777,12 +789,24 @@ export class ThreadRenderModelBuilder {
           kind: 'project_trust',
           requestId: event.requestId,
           agentName: event.agentName,
+          agentId: event.agentId,
           brainId: event.brainId,
+          sharedBrain: event.sharedBrain === true,
+          withoutConfig: event.withoutConfig ?? 'skips',
           brainName: event.brainName,
           found: event.found,
           complete: event.complete,
           decision: null,
           saved: false,
+        });
+        break;
+      case 'project_config_changed':
+        this.items.push({
+          kind: 'project_config_changed',
+          brainName: event.brainName,
+          added: event.added,
+          changed: event.changed,
+          earlier: event.earlier === true,
         });
         break;
       case 'project_trust_consent_resolved': {
