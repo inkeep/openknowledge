@@ -178,14 +178,17 @@ test('an update still lands when Windows briefly refuses to replace the open dec
     Object.defineProperty(process, 'platform', platform);
   });
   Object.defineProperty(process, 'platform', { ...platform, value: 'win32' });
-  renameFile.mockRejectedValueOnce(
-    Object.assign(new Error('EPERM: operation not permitted, rename'), { code: 'EPERM' }),
-  );
+  let refusedTarget: unknown;
+  renameFile.mockImplementationOnce(async (_from, to) => {
+    refusedTarget = to;
+    throw Object.assign(new Error('EPERM: operation not permitted, rename'), { code: 'EPERM' });
+  });
   await runtime.update({
     ...initial,
     seq: 1,
     content: initial.content.replace('Local', 'Updated'),
   });
+  expect(refusedTarget).toBe(entry);
   expect(await readFile(entry, 'utf8')).toContain('# Updated preview');
 });
 

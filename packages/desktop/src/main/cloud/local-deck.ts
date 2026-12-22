@@ -455,7 +455,13 @@ export class LocalSlidesRuntime implements PreviewRuntime {
       }
     }
     for (const path of previous.keys())
-      if (!current.has(path)) await rm(contained(root, path), { force: true });
+      if (!current.has(path))
+        await rm(contained(root, path), {
+          recursive: true,
+          force: true,
+          maxRetries: 4,
+          retryDelay: 250,
+        });
     previous.clear();
     for (const [path, value] of current) previous.set(path, value);
   }
