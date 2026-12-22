@@ -34,9 +34,11 @@ Add private files to `.gitignore` before putting them in the folder. Adding a ru
 | Rule | Where it applies |
 | --- | --- |
 | `.gitignore` | The folder and its subfolders on every computer that receives it |
-| `.git/info/exclude` or your global Git ignore file | This computer only |
+| `.git/info/exclude` or your global Git ignore file | This computer only, when the folder is in a Git repository |
 
-Excluded files aren't uploaded and local copies aren't overwritten, though a new cloud file can still download to an empty path. Saving `.gitignore` or `.git/info/exclude` applies immediately. If you switch global ignore files or replace `.git`, restart the background process (choose **Quit OpenKnowledge** from the menu bar or tray and reopen it; on Linux without a tray, turn off **Keep running in the background**, quit, wait until `openknowledge ps` shows it has stopped, reopen, and turn it back on if you want background sync).
+Excluded files aren't uploaded and local copies aren't overwritten, though a new cloud file can still download to an empty path. Saving `.gitignore` or `.git/info/exclude`, creating or replacing the Git repository, and choosing another global ignore file in the `.gitconfig` in your user folder apply immediately. If you choose it in any other Git config file, such as a system-wide, included or per-worktree one, restart the background process (choose **Quit OpenKnowledge** from the menu bar or tray and reopen it; on Linux without a tray, turn off **Keep running in the background**, quit, wait until `openknowledge ps` shows it has stopped, reopen, and turn it back on if you want background sync).
+
+If the folder is inside a larger Git repository, add rules that contain a folder path, such as `/notes/private.md`, to a `.gitignore` in the synced folder and write the path from there. Such rules in the repository's `.git/info/exclude` or your global ignore file don't match the way they do in Git.
 
 Files over the upload limit wait until you make them smaller (moving a file out of the folder deletes any cloud copy too). Files kept local as too large during **Move to cloud** stay local at their original paths. OpenKnowledge also skips [system and temporary files](../reference/configuration.mdx#excluded-paths).
 

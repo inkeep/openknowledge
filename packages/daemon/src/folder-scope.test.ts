@@ -1,5 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import fs, {
+  appendFileSync,
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -13,7 +15,7 @@ import fs, {
 } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { configureTestGitRepository } from '../../../test-support/configure-git-fixture.test-helper.ts';
 import type { Lane, RelPath } from './asset-model.ts';
@@ -326,6 +328,144 @@ describe('folder scope', () => {
       expect(scope.documentAdmission('private.md').kind).toBe('admitted');
       expect(scope.assetAdmission('private.png' as RelPath).kind).toBe('admitted');
     }
+  });
+
+  describe('a repository set up after the scope opened', () => {
+    let gitHome: string;
+
+    beforeEach(() => {
+      gitHome = mkdtempSync(join(tmpdir(), 'ok-folder-scope-git-'));
+      for (const name of Object.keys(process.env))
+        if (name.startsWith('GIT_')) vi.stubEnv(name, undefined);
+      vi.stubEnv('HOME', gitHome);
+      vi.stubEnv('USERPROFILE', gitHome);
+      vi.stubEnv('XDG_CONFIG_HOME', join(gitHome, 'xdg'));
+      vi.stubEnv('GIT_CONFIG_NOSYSTEM', '1');
+    });
+
+    afterEach(() => {
+      vi.unstubAllEnvs();
+      rmSync(gitHome, { recursive: true, force: true });
+    });
+
+    const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd });
+    const initRepository = (at: string) => {
+      git(at, 'init', '-q');
+      configureTestGitRepository(at);
+    };
+    const kinds = (scope: ReturnType<typeof createFolderScope>, name: string) => [
+      scope.documentAdmission(`${name}.md`).kind,
+      scope.assetAdmission(`${name}.png` as RelPath).kind,
+    ];
+    const ADMITTED = ['admitted', 'admitted'];
+    const EXCLUDED = ['excluded', 'excluded'];
+
+    test('applies the exclude file of a repository created later', () => {
+      const scope = createFolderScope(folder);
+      expect(kinds(scope, 'private')).toEqual(ADMITTED);
+      initRepository(folder);
+      expect(kinds(scope, 'private')).toEqual(ADMITTED);
+      writeFileSync(join(folder, '.git/info/exclude'), 'private.*\n');
+      expect(kinds(scope, 'private')).toEqual(EXCLUDED);
+      expect(kinds(scope, 'control')).toEqual(ADMITTED);
+    });
+
+    test('applies the exclude file of a repository created later in a parent folder', () => {
+      const brain = join(folder, 'notes');
+      mkdirSync(brain);
+      const scope = createFolderScope(brain);
+      expect(kinds(scope, 'private')).toEqual(ADMITTED);
+      initRepository(folder);
+      writeFileSync(join(folder, '.git/info/exclude'), 'private.*\n');
+      expect(kinds(scope, 'private')).toEqual(EXCLUDED);
+      expect(kinds(scope, 'control')).toEqual(ADMITTED);
+    });
+
+    test('applies the exclude file once a repository copied in piece by piece is complete', () => {
+      const source = join(gitHome, 'source');
+      mkdirSync(source);
+      initRepository(source);
+      writeFileSync(join(source, '.git/info/exclude'), 'private.*\n');
+      const scope = createFolderScope(folder);
+      mkdirSync(join(folder, '.git'));
+      for (const entry of ['config', 'info', 'objects', 'refs']) {
+        cpSync(join(source, '.git', entry), join(folder, '.git', entry), { recursive: true });
+        expect(kinds(scope, 'control')).toEqual(ADMITTED);
+      }
+      writeFileSync(join(folder, '.git/HEAD'), '');
+      expect(kinds(scope, 'control')).toEqual(ADMITTED);
+      writeFileSync(join(folder, '.git/HEAD'), readFileSync(join(source, '.git/HEAD')));
+      expect(kinds(scope, 'private')).toEqual(EXCLUDED);
+      expect(kinds(scope, 'control')).toEqual(ADMITTED);
+    });
+
+    test('follows .git to a linked worktree and keeps the global rules while .git is missing', () => {
+      const main = join(gitHome, 'main');
+      mkdirSync(main);
+      initRepository(main);
+      git(main, 'config', 'user.name', 'Scope Fixture');
+      git(main, 'config', 'user.email', 'scope@fixture.invalid');
+      git(main, 'commit', '-q', '--allow-empty', '-m', 'start');
+      git(main, 'worktree', 'add', '-q', join(gitHome, 'linked'));
+      writeFileSync(join(main, '.git/info/exclude'), 'linked.*\n');
+      mkdirSync(join(gitHome, 'xdg/git'), { recursive: true });
+      writeFileSync(join(gitHome, 'xdg/git/ignore'), 'global.*\n');
+      initRepository(folder);
+      const scope = createFolderScope(folder);
+      expect(kinds(scope, 'global')).toEqual(EXCLUDED);
+      expect(kinds(scope, 'linked')).toEqual(ADMITTED);
+      rmSync(join(folder, '.git'), { recursive: true });
+      expect(kinds(scope, 'global')).toEqual(EXCLUDED);
+      writeFileSync(join(folder, '.git'), readFileSync(join(gitHome, 'linked/.git')));
+      expect(kinds(scope, 'global')).toEqual(EXCLUDED);
+      expect(kinds(scope, 'linked')).toEqual(EXCLUDED);
+      expect(kinds(scope, 'control')).toEqual(ADMITTED);
+    });
+
+    test.skipIf(process.platform === 'win32')(
+      'keeps the chosen global ignore file when the Git config changes while Git cannot run',
+      () => {
+        initRepository(folder);
+        const chosen = join(gitHome, 'chosen-ignore');
+        writeFileSync(chosen, 'private.*\n');
+        git(folder, 'config', 'core.excludesFile', chosen);
+        const scope = createFolderScope(folder);
+        expect(kinds(scope, 'private')).toEqual(EXCLUDED);
+        const bin = join(gitHome, 'bin');
+        mkdirSync(bin);
+        writeFileSync(join(bin, 'git'), '#!/bin/sh\nkill -KILL $$\n', { mode: 0o755 });
+        vi.stubEnv('PATH', bin);
+        expect(() => git(folder, '--version')).toThrow(
+          expect.objectContaining({ signal: 'SIGKILL' }),
+        );
+        appendFileSync(join(folder, '.git/config'), '[branch "next"]\n\tremote = origin\n');
+        writeFileSync(join(folder, '.git/info/exclude'), 'late.*\n');
+        expect(kinds(scope, 'private')).toEqual(EXCLUDED);
+        expect(kinds(scope, 'late')).toEqual(EXCLUDED);
+        expect(kinds(scope, 'control')).toEqual(ADMITTED);
+      },
+    );
+
+    test.each([
+      { file: 'the user .gitconfig', level: '--global', xdgConfig: false },
+      { file: 'the XDG Git config', level: '--global', xdgConfig: true },
+      { file: 'the repository config', level: '--local', xdgConfig: false },
+    ])('applies another ignore file chosen in $file', ({ level, xdgConfig }) => {
+      initRepository(folder);
+      const xdgFile = join(gitHome, 'xdg/git/config');
+      if (xdgConfig) {
+        mkdirSync(dirname(xdgFile), { recursive: true });
+        writeFileSync(xdgFile, '');
+      }
+      const chosen = join(gitHome, 'chosen-ignore');
+      writeFileSync(chosen, 'private.*\n');
+      const scope = createFolderScope(folder);
+      expect(kinds(scope, 'private')).toEqual(ADMITTED);
+      git(folder, 'config', level, 'core.excludesFile', chosen);
+      if (xdgConfig) expect(readFileSync(xdgFile, 'utf8')).toContain('chosen-ignore');
+      expect(kinds(scope, 'private')).toEqual(EXCLUDED);
+      expect(kinds(scope, 'control')).toEqual(ADMITTED);
+    });
   });
 
   test('the page lane admits Markdown, text files and discovered in-place skill documents only', () => {

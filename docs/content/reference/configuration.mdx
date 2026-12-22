@@ -77,7 +77,7 @@ When a local brain's folder was in the system's temporary folder and is gone, th
 
 ### What a local brain skips
 
-- Git rules in `.gitignore` files, `.git/info/exclude` and the global `core.excludesFile` apply. If Git can't run, OpenKnowledge reads `$XDG_CONFIG_HOME/git/ignore` or `~/.config/git/ignore`.
+- Git rules in `.gitignore` files apply. When the folder is in a Git repository, so do `.git/info/exclude` and the global `core.excludesFile`. If Git can't run, OpenKnowledge reads `$XDG_CONFIG_HOME/git/ignore` or `~/.config/git/ignore`.
 - Built-in exclusions cover dependency, cache and build folders such as `node_modules`, `vendor`, `.venv`, `dist` and `.next`. In [skill folders](/docs/features/skills/cloud-brains), build outputs can sync. Dependencies such as `node_modules` stay excluded.
 - OpenKnowledge skips system files named `.DS_Store`, `.localized`, `Thumbs.db`, `desktop.ini`, `.directory` or `._*`.
 - It also skips temporary files matching `~$*`, `.~lock.*#`, `.*.swp`, `.*.swo`, `*~`, `#*#`, `.#*`, `*.crdownload` or `*.tmp`. Both lists match filenames at any depth and ignore case. A folder with a matching name can still contain files that sync.
