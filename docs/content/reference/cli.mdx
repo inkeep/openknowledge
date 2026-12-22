@@ -282,7 +282,7 @@ Changes to a link, branch or review need `--generation` from `status`, so you do
 
 ### Read sync status in scripts
 
-In `status --json`, `sync: "off"` means no link. `running: false` means sync is stopped, and `syncState` is then `null`. When `syncState.readable` is true, `syncState.stuck` lists files that won't sync, with `reason`, `detail` and `retry`, and `syncState.unreadableStuck` holds entries it couldn't read. Look for `reason: "lost-access"`. `problem` means damaged sync records: follow `steps`, and check `backup` before replacing anything.
+In `status --json`, `sync: "off"` means no link. `running: false` means sync is stopped, and `syncState` is then `null`. When `syncState.readable` is true, `syncState.stuck` lists files that won't sync, with `reason`, `detail` and `retry`, and `syncState.unreadableStuck` counts the files this CLI version couldn't read. Update the CLI to see them. Look for `reason: "lost-access"`. `problem` means damaged sync records: follow `steps`, and check `backup` before replacing anything.
 
 ### Recheck an upload
 
@@ -348,7 +348,7 @@ After a crash, the next server normally recovers on its own. If the ownership re
 
 1. <PublicOnly otherwise="Stop every edition's managed servers, including this internal profile.">Run `openknowledge stop all` for Stable and `openknowledge-beta stop all` for Beta, and stop other editions' servers too.</PublicOnly>
 2. Close preview windows, press `Ctrl+C` in terminals running `openknowledge start`, and close apps and AI tools that could restart a server.
-3. Confirm that every server has stopped, including any an AI tool started. If `stop all` returned `brains-stop-incomplete`, stop the servers in `left` first.
+3. Confirm that every server has stopped, including any an AI tool started. If `stop all` returned `brains-stop-incomplete`, stop any servers listed in `left` and follow its message: `left` can be empty or missing when the list couldn't be read.
 4. Back up `~/.openknowledge/local/server-authority.sqlite` and its `-journal` file together, remove the files named in the error, and reopen your brains.
 
 ## Update
@@ -467,7 +467,7 @@ Uninstall stops this edition's servers and background process, and removes its s
 
 Every edition keeps the shared `~/.openknowledge/skills` store. **`--purge-content` deletes this edition's local databases and backups and the shared `~/.openknowledge/skills` store.** For OpenKnowledge-OSS, it removes all of `~/.openknowledge-oss`. Beta never removes Stable's databases or backups.
 
-In each selected folder, Markdown files stay. Uninstall removes this edition's brain ID, launch settings, Git exclusions and `.openknowledge/` directory, unless another edition still uses it, and lists anything it keeps. It also removes the folder's managed skills, **even if you edited them**. Check the [skill locations](./what-openknowledge-writes.mdx#opt-outs-in-one-place) first.
+In each selected folder, Markdown files stay. Uninstall removes this edition's brain ID, launch settings, Git exclusions, OpenKnowledge's shadow Git history for the folder and its `.openknowledge/` directory, unless another edition still uses it, and lists anything it keeps. It also removes the folder's managed skills, **even if you edited them**. Check the [skill locations](./what-openknowledge-writes.mdx#opt-outs-in-one-place) first.
 
 ### Finish cleanup
 
