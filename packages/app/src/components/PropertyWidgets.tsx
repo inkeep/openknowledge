@@ -508,6 +508,7 @@ export function ListWidget({
   const { t } = useLingui();
   const [draft, setDraft] = useState('');
   const [draftRejected, setDraftRejected] = useState(false);
+  const revertingRef = useRef(false);
   const isTagsField = keyName === 'tags';
   function addChip(raw: string) {
     const trimmed = raw.trim();
@@ -615,6 +616,7 @@ export function ListWidget({
             if (draftRejected) setDraftRejected(false);
           }}
           onKeyDown={(e) => {
+            if (isImeCompositionKey(e)) return;
             if (e.key === 'Enter') {
               e.preventDefault();
               addChip(draft);
@@ -625,11 +627,13 @@ export function ListWidget({
               e.preventDefault();
               setDraft('');
               setDraftRejected(false);
-              (e.currentTarget as HTMLInputElement).blur();
+              revertingRef.current = true;
+              e.currentTarget.blur();
+              revertingRef.current = false;
             }
           }}
           onBlur={() => {
-            if (draft) addChip(draft);
+            if (!revertingRef.current && draft) addChip(draft);
           }}
           className={cn(
             'min-w-16 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground/60',

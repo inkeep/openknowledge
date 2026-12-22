@@ -3,8 +3,9 @@ import type { ReactNode } from 'react';
 import { afterEach, describe, expect, test } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { Button } from '@/components/ui/base-button';
+import { TooltipProvider } from '@/components/ui/base-tooltip';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
-import { DateWidget, NumberWidget, TextWidget } from './PropertyWidgets';
+import { DateWidget, ListWidget, NumberWidget, TextWidget } from './PropertyWidgets';
 
 function WithOtherButton({ children }: { children: ReactNode }) {
   return (
@@ -19,6 +20,280 @@ const leaveField = () => userEvent.click(page.getByRole('button', { name: 'Elsew
 
 afterEach(() => {
   cleanup();
+});
+
+function renderList(keyName: string, value: string[] = []) {
+  const commits: string[][] = [];
+  renderWithI18n(
+    <WithOtherButton>
+      <TooltipProvider>
+        <ListWidget keyName={keyName} value={value} onCommit={(next) => commits.push(next)} />
+      </TooltipProvider>
+    </WithOtherButton>,
+  );
+  return { input: page.getByRole('textbox', { name: `${keyName} value` }), commits };
+}
+
+describe('ListWidget chips', () => {
+  test('only malformed tags are marked invalid', () => {
+    renderList('tags', ['showcase', '2026', 'has spaces', 'proj/team', 'hello!']);
+    const chips = page.getByTestId('list-chip').elements();
+    expect(chips).toHaveLength(5);
+    expect(
+      chips.filter((chip) => chip.dataset.tagInvalid === 'true').map((chip) => chip.textContent),
+    ).toEqual(['has spaces', 'hello!']);
+  });
+
+  test('aliases are never marked as invalid tags', () => {
+    renderList('aliases', ['has spaces', '2026', 'hello!']);
+    const chips = page.getByTestId('list-chip').elements();
+    expect(chips).toHaveLength(3);
+    for (const chip of chips) expect(chip).not.toHaveAttribute('data-tag-invalid');
+  });
+
+  test('hovering an invalid tag explains the tag grammar', async () => {
+    const { input } = renderList('tags', ['bad!']);
+    const tooltip = page.getByRole('tooltip');
+    await input.hover();
+    await expect.element(tooltip).not.toBeInTheDocument();
+    await page.getByText('bad!', { exact: true }).hover();
+    await expect.element(tooltip).toMatchTextContent('Tags must start with a letter or digit');
+  });
+
+  test('hovering a valid tag shows no grammar warning', async () => {
+    const { input } = renderList('tags', ['showcase', 'bad!']);
+    const tooltip = page.getByRole('tooltip');
+    await input.hover();
+    await expect.element(tooltip).not.toBeInTheDocument();
+    await page.getByRole('button', { name: 'Open documents tagged #showcase' }).hover();
+    expect(tooltip.query()).toBeNull();
+    await page.getByText('bad!', { exact: true }).hover();
+    await expect.element(tooltip).toMatchTextContent('Tags must start with a letter or digit');
+  });
+
+  test('a valid tag shows its hash-prefixed value on the button to open matching documents', () => {
+    renderList('tags', ['showcase']);
+    const tag = page.getByRole('button', { name: 'Open documents tagged #showcase' });
+    expect(tag.element()).toHaveTextContent('#showcase');
+  });
+});
+
+describe('ListWidget drafts', () => {
+  test('Enter keeps an invalid tag for correction and explains the error', async () => {
+    const { input, commits } = renderList('tags');
+    await userEvent.type(input, 'bad!{Enter}');
+    await expect
+      .element(page.getByRole('alert'))
+      .toMatchTextContent('Tags must start with a letter or digit');
+    expect(input.element()).toHaveAccessibleDescription(/Tags must start with a letter or digit/);
+    expect(input.element()).toHaveAttribute('aria-invalid', 'true');
+    expect(input.element()).toHaveAttribute('data-tag-invalid', 'true');
+    expect(input.element()).toHaveValue('bad!');
+    expect(commits).toEqual([]);
+  });
+
+  test.each([
+    ['tags', 'showcase', 'showcase'],
+    ['tags', '2026', '2026'],
+    ['tags', '#showcase', 'showcase'],
+    ['aliases', '#literal', '#literal'],
+    ['aliases', '2026', '2026'],
+    ['aliases', 'has spaces!', 'has spaces!'],
+  ])('Enter in %s saves "%s" as "%s" and clears the draft', async (keyName, draft, saved) => {
+    const { input, commits } = renderList(keyName);
+    await userEvent.type(input, draft);
+    await expect.element(input).toHaveValue(draft);
+    await userEvent.keyboard('{Enter}');
+    await expect.element(input).toHaveValue('');
+    expect(commits).toEqual([[saved]]);
+    expect(input.element()).not.toHaveAttribute('aria-invalid');
+    expect(page.getByRole('alert').query()).toBeNull();
+  });
+
+  test('typing after a rejection clears the error immediately', async () => {
+    const { input } = renderList('tags');
+    await userEvent.type(input, 'bad!{Enter}');
+    await expect.element(input).toHaveAttribute('aria-invalid', 'true');
+    const alert = page.getByRole('alert');
+    expect(alert.element()).toBeVisible();
+    await userEvent.keyboard('x');
+    expect(input.element()).toHaveValue('bad!x');
+    expect(input.element()).not.toHaveAttribute('aria-invalid');
+    expect(alert.query()).toBeNull();
+  });
+
+  test('Escape clears a rejected tag and its grammar error without committing', async () => {
+    const { input, commits } = renderList('tags');
+    const alert = page.getByRole('alert');
+    await userEvent.type(input, 'bad!{Enter}');
+    await expect.element(alert).toMatchTextContent('Tags must start with a letter or digit');
+    await expect.element(input).toHaveAttribute('aria-invalid', 'true');
+    await expect.element(input).toHaveValue('bad!');
+    await expect.element(input).toHaveFocus();
+
+    await userEvent.keyboard('{Escape}');
+
+    await expect.element(input).toHaveValue('');
+    expect(input.element()).not.toHaveFocus();
+    expect.soft(input.element()).not.toHaveAttribute('aria-invalid');
+    expect(alert.query()).toBeNull();
+    expect(input.element()).not.toHaveAttribute('aria-describedby');
+    expect(commits).toEqual([]);
+  });
+
+  test.each(['tags', 'aliases'])(
+    'Escape cancels the draft in %s and the next blur saves only the new chip',
+    async (keyName) => {
+      const { input, commits } = renderList(keyName);
+      await userEvent.type(input, 'foo');
+      await expect.element(input).toHaveValue('foo');
+      await expect.element(input).toHaveFocus();
+
+      await userEvent.keyboard('{Escape}');
+
+      await expect.element(input).toHaveValue('');
+      expect(input.element()).not.toHaveFocus();
+      expect(commits).toEqual([]);
+
+      await userEvent.type(input, 'bar');
+      await expect.element(input).toHaveFocus();
+      expect(commits).toEqual([]);
+      await leaveField();
+      await expect.element(input).toHaveValue('');
+      expect(commits).toEqual([['bar']]);
+    },
+  );
+
+  test('Escape preserves the validation error from the new property row', async () => {
+    const commits: string[][] = [];
+    renderWithI18n(
+      <>
+        <ListWidget
+          keyName="__add__"
+          value={[]}
+          onCommit={(next) => commits.push(next)}
+          invalid
+          describedBy="value-error"
+        />
+        <span id="value-error">Value is required</span>
+      </>,
+    );
+    const input = page.getByRole('textbox', { name: '__add__ value' });
+    await userEvent.type(input, 'foo');
+    await expect.element(input).toHaveFocus();
+    await expect.element(input).toHaveValue('foo');
+    await expect.element(input).toHaveAttribute('aria-invalid', 'true');
+    await userEvent.keyboard('{Escape}');
+    await expect.element(input).toHaveValue('');
+    expect(input.element()).not.toHaveFocus();
+    expect(input.element()).toHaveAttribute('aria-invalid', 'true');
+    expect(input.element()).toHaveAccessibleDescription('Value is required');
+    expect(commits).toEqual([]);
+  });
+
+  test.each([
+    { key: 'Enter', reportedBy: 'isComposing', event: { isComposing: true } },
+    { key: 'Enter', reportedBy: 'keyCode 229', event: { keyCode: 229 } },
+    { key: 'Escape', reportedBy: 'isComposing', event: { isComposing: true } },
+  ])(
+    '$key that belongs to an input method ($reportedBy) keeps the draft for the next Enter to save',
+    async ({ key, event }) => {
+      const { input, commits } = renderList('aliases');
+      await userEvent.fill(input, 'メモ');
+      fireEvent.keyDown(input.element(), { key, ...event });
+
+      expect(commits).toEqual([]);
+      await expect.element(input).toHaveFocus();
+      await expect.element(input).toHaveValue('メモ');
+      await userEvent.keyboard('{Enter}');
+      await expect.element(input).toHaveValue('');
+      expect(commits).toEqual([['メモ']]);
+    },
+  );
+
+  test('leaving a valid draft appends the chip once', async () => {
+    const { input, commits } = renderList('tags', ['first']);
+    await userEvent.type(input, 'second');
+    await expect.element(input).toHaveFocus();
+    expect(commits).toEqual([]);
+    await leaveField();
+    await expect.element(input).toHaveValue('');
+    expect(commits).toEqual([['first', 'second']]);
+  });
+});
+
+describe('TextWidget links', () => {
+  function renderText(value: string) {
+    const commits: string[] = [];
+    renderWithI18n(
+      <WithOtherButton>
+        <TextWidget keyName="site" value={value} onCommit={(next) => commits.push(next)} />
+      </WithOtherButton>,
+    );
+    return {
+      commits,
+      link: page.getByRole('link', { name: 'Open site in browser' }),
+      edit: page.getByRole('button', { name: 'Edit site' }),
+      input: page.getByRole('textbox', { name: 'site value' }),
+    };
+  }
+
+  test.each(['https://example.com/issues/123', 'HTTPS://example.com', 'http://example.com'])(
+    'shows %s as a named link that opens in a new tab',
+    (url) => {
+      const { link, input } = renderText(url);
+      expect(link.element()).toHaveAttribute('href', url);
+      expect(link.element()).toHaveAttribute('target', '_blank');
+      expect(link.element()).toHaveAttribute('rel', 'noopener noreferrer');
+      expect(input.query()).toBeNull();
+    },
+  );
+
+  test.each([
+    ['empty string', ''],
+    ['whitespace', '   '],
+    ['relative path', '/abs/path'],
+    ['relative sibling', './sib'],
+    ['anchor', '#section'],
+    ['query', '?q=1'],
+    ['mailto scheme', 'mailto:user@example.com'],
+    ['tel scheme', 'tel:+15551234567'],
+    ['ftp scheme', 'ftp://files.example.com'],
+    ['plain text', 'just some notes'],
+  ])('keeps the value as editable text without a link (%s)', (_label, value) => {
+    const { input } = renderText(value);
+    expect(input.element()).toHaveValue(value);
+    expect(page.getByRole('link').query()).toBeNull();
+  });
+
+  test('Edit replaces the link with a focused text field', async () => {
+    const { link, edit, input } = renderText('https://example.com');
+    expect(link.element()).toBeVisible();
+    await edit.click();
+    await expect.element(input).toHaveFocus();
+    expect(input.element()).toHaveValue('https://example.com');
+    expect(link.query()).toBeNull();
+  });
+
+  test('leaving an unchanged URL restores the link without saving', async () => {
+    const { link, edit, input, commits } = renderText('https://example.com');
+    await edit.click();
+    await expect.element(input).toHaveFocus();
+    await leaveField();
+    await expect.element(link).toBeVisible();
+    expect(input.query()).toBeNull();
+    expect(commits).toEqual([]);
+  });
+
+  test('leaving an edited URL saves the new value and returns to link view', async () => {
+    const { link, edit, input, commits } = renderText('https://example.com');
+    await edit.click();
+    await expect.element(input).toHaveFocus();
+    await input.fill('https://updated.com');
+    await leaveField();
+    await expect.element(link).toBeVisible();
+    expect(commits).toEqual(['https://updated.com']);
+  });
 });
 
 describe('a property field that you leave without a change', () => {

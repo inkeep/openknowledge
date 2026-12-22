@@ -23,6 +23,7 @@ import { useCommentThreads } from '@/comments/v1-store';
 import { getEditorForDoc, subscribeEditorRegistry } from '@/editor/active-editor';
 import { getEditorPageId, subscribeEditorPageId } from '@/editor/extensions/doc-context';
 import { getFullPageCmEntryForDoc } from '@/editor/full-page-cm-views';
+import { isNativeImeCompositionKey } from '@/lib/ime-composition';
 import { matchesKeyboardShortcut } from '@/lib/keyboard-shortcuts';
 import { DIAGNOSTIC_PAGE, noteFindForDiagnostics } from '@/lib/local-diagnostics/page-lifecycle';
 import { isOverlayLayerOpen } from '@/lib/overlay-layers';
@@ -407,7 +408,7 @@ export function FindReplaceController({
         }
       }
 
-      if (event.key === 'Escape' && findState.open) {
+      if (event.key === 'Escape' && findState.open && !isNativeImeCompositionKey(event)) {
         if (isOverlayLayerOpen()) return;
         event.preventDefault();
         closeFindFromKeyboard();
