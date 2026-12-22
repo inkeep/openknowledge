@@ -1,6 +1,6 @@
 import type { BrainRequestPacer } from '../transport.ts';
 
-const REQUEST_INTERVAL_MS = 125;
+export const REQUEST_INTERVAL_MS = 125;
 const MAX_TIMER_DELAY_MS = 2_147_483_647;
 
 export type BrainRequestMessage =

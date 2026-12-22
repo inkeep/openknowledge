@@ -133,6 +133,7 @@ import {
   safeFolderName,
   suggestWorkspaceFolder,
 } from './folder-destination.ts';
+import { FolderFeeds } from './folder-feeds.ts';
 import {
   branchesRefusal,
   type FolderBranchDiscovery,
@@ -1490,6 +1491,7 @@ export function createFolderBindingManager(
   deps: FolderBindingManagerDeps,
 ): LocalFolderBindingManager {
   const requests = new BrainRequestQueues();
+  const feeds = new FolderFeeds();
   const runtimes = new Map<string, BindingRuntime>();
   const roots = assetRootViews({ ...deps, boundFolder: persistedFolder });
   const stagingRuntimes = new Map<string, BindingRuntime>();
@@ -2862,7 +2864,20 @@ export function createFolderBindingManager(
     host.on('message', (raw) => {
       if (runtime.generation !== generation) return;
       const message = raw as FolderHostOutgoingMessage;
-      if (message?.type === 'brain-request') {
+      if (message?.type === 'folder-feed-subscribe') {
+        const authorization = ownedHeaders(runtime)?.Authorization;
+        if (runtime.kind === 'folder' && runtime.principalId)
+          feeds.attach(
+            host,
+            runtime.projectUrl,
+            runtime.principalId,
+            authorization,
+            message.region,
+            message.subscription,
+          );
+      } else if (message?.type === 'folder-feed-unsubscribe') {
+        feeds.detach(host);
+      } else if (message?.type === 'brain-request') {
         requests.receive(host, runtime.projectUrl, runtime.principalId, message);
       } else if (message?.type === 'ready') {
         const recovered = folderHostRetrying(runtime.hostState);
@@ -2915,6 +2930,7 @@ export function createFolderBindingManager(
       }
     });
     host.on('exit', () => {
+      feeds.detach(host);
       requests.disconnect(host);
       exit.resolve();
       if (runtime.hostExit === exit.promise) runtime.hostExit = null;
@@ -2929,6 +2945,7 @@ export function createFolderBindingManager(
       workspaceId: deps.brainIdFor(runtime.projectUrl),
       stateDir,
       mode: SYNC_MODE_BY_ROOT[runtime.kind],
+      ...(runtime.kind === 'folder' && initHeaders.Authorization && { feedDevice: feeds.device }),
       headers: initHeaders,
       principalId: runtime.principalId,
     });
@@ -3092,6 +3109,7 @@ export function createFolderBindingManager(
         headers,
         principalId: headers === null ? null : runtime.principalId,
       });
+      feeds.refresh(runtime.host, headers?.Authorization);
     } catch (err) {
       deps.logger.warn(
         {
@@ -5730,6 +5748,7 @@ export function createFolderBindingManager(
     },
     stopAll,
     dispose(): void {
+      feeds.dispose();
       requests.dispose();
       startRequests.clear();
       for (const runtime of [...runtimes.values(), ...stagingRuntimes.values()]) {

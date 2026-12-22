@@ -22,6 +22,7 @@ import { REQUEST_ID_HEADER } from '@inkeep/openknowledge-server/public-api-bound
 import WebSocket from 'ws';
 import { HTTP_TIMEOUT_MS } from './http-timeout.ts';
 import { getDaemonLogger } from './logger.ts';
+import type { ServerChangeFeed, ServerChangeFeedConfig } from './server-change-feed.ts';
 
 export interface FolderSyncRefusalNotice {
   readonly kind: FolderSyncAdmissionRefusalClass;
@@ -65,6 +66,7 @@ export interface BrainRequestPacer {
 }
 
 export interface DaemonTransport {
+  readonly openFolderFeed?: (config: ServerChangeFeedConfig) => ServerChangeFeed | undefined;
   readonly apiTimeoutMs?: number;
   readonly fetch: DaemonFetch;
   readonly WebSocketPolyfill?: new (url: string) => WebSocket;

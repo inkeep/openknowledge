@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, expect, test, vi } from 'vitest';
 import {
   createTestServer,
@@ -5,6 +6,7 @@ import {
   pollUntil,
   type TestServer,
 } from '../../app/tests/integration/test-harness.ts';
+import { folderFeedTransport } from './bindings/folder-feed-transport.ts';
 import { createDaemonLiveness } from './collaboration-liveness.ts';
 import { recordingCloudTransport } from './recording-cloud-transport.test-helper.ts';
 import { openServerChangeFeed } from './server-change-feed.ts';
@@ -91,3 +93,44 @@ test('the cloud change feed reports it is no longer live when the socket drops a
   expect(feed.live).toBe(false);
   expect(liveChanges).toEqual([true, false, true]);
 }, 30_000);
+
+test('a listing can move a running worker to the shared feed and back at capacity', async () => {
+  const { transport, opened } = recordingCloudTransport(server.baseUrl);
+  const subscriptions: (string | undefined)[] = [];
+  let region: string | undefined;
+  const shared = folderFeedTransport(
+    {
+      ...transport,
+      fetch: async () =>
+        new Response(null, {
+          status: 304,
+          headers: region ? { 'openknowledge-folder-feed': region } : {},
+        }),
+    },
+    randomUUID(),
+    (next) => subscriptions.push(next),
+  );
+  const feed = openServerChangeFeed({
+    serverUrl: server.baseUrl,
+    transport: shared.transport,
+    liveness: createDaemonLiveness(),
+    onChange: () => {},
+  });
+  try {
+    await pollUntil(() => feed.live, 10000, 20);
+    expect(opened).toHaveLength(1);
+    region = 'us';
+    await shared.transport.fetch(new URL('/files', server.baseUrl).href);
+    expect(subscriptions).toEqual(['us']);
+    await pollUntil(() => opened[0]?.socket.readyState === 3, 10000, 20);
+    shared.signalFeed({ type: 'folder-feed', subscription: 1, signal: 'connected' });
+    expect(feed.live).toBe(true);
+    region = undefined;
+    await shared.transport.fetch(new URL('/files', server.baseUrl).href);
+    expect(subscriptions).toEqual(['us', undefined]);
+    await pollUntil(() => feed.live, 10000, 20);
+    expect(opened).toHaveLength(2);
+  } finally {
+    feed.stop();
+  }
+}, 30000);

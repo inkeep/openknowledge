@@ -26,7 +26,7 @@
     },
     {
       "name": "Request headers",
-      "description": "Each operation lists the headers it uses and marks the ones it requires. See [Authentication](#tag/authentication) for when you need `Authorization`. Send `Content-Type` with any request body.\n\n| Header | Purpose |\n| --- | --- |\n| `Authorization` | Your access token. Local brain servers don’t need one. |\n| `Content-Type` | The format of the request body. |\n| `openknowledge-connection-type` | How the client connected. An unlisted value returns `400`. |\n| `openknowledge-session-id` | Groups an agent’s edits into one session. |\n| `openknowledge-session-name` | The agent’s display name. |\n| `openknowledge-expected-principal-id` | Refuses the request if the credential belongs to another account. |\n| `openknowledge-brain-id` | Local servers only. Refuses the request if the server holds another brain. |\n| `x-request-id` | Your ID for the request. |\n| `traceparent` | Links the request to your trace. |\n| `tracestate` | Local servers only. Adds trace details to `traceparent`. Cloud requests accept it but don’t use it. |\n| `baggage` | Accepted but not used. |\n| `If-Match` | Requires an existing target (`*`) or a matching strong tag. A failed condition returns `412`. |\n| `If-None-Match` | Skips a download or read that has not changed. |\n| `Range`, `If-Range` | Downloads part of a file. |\n| `openknowledge-asset-delivery` | Downloads the file directly instead of following a redirect. |\n| `Content-Length` | The size of the bytes you send. Required for file uploads. |\n| `openknowledge-sha256` | The SHA-256 of the bytes you send. Required for file uploads. |\n| `openknowledge-folder-sync-protocol`, `openknowledge-folder-sync-binding` | Identify the OpenKnowledge folder sync client and its folder. OpenKnowledge Desktop stages and publishes files by syncing the connected folder. With enforcement enabled, a missing or malformed binding returns `409` `UPGRADE_REQUIRED`; an outdated or unknown binding returns `409` `FOLDER_SYNC_BINDING_NOT_CURRENT`. Check `folderSyncRefusal` for details. |\n| `openknowledge-cloud-app-version` | The OpenKnowledge app’s version. Outdated apps can’t make changes. |\n| `openknowledge-client-runtime` | The OpenKnowledge client’s version, used when the app version is absent. |\n| `openknowledge-client-protocol` | Sent by OpenKnowledge clients. The API accepts it but doesn’t use it. |\n| `Accept` | MCP endpoints require `application/json, text/event-stream`. |\n| `MCP-Protocol-Version`, `Mcp-Method` | MCP endpoints only. The MCP version and the method in the request body. Required from version `2026-07-28`. |\n| `Mcp-Name` | MCP endpoints only. The tool, prompt or resource in the request body. Required from version `2026-07-28` when the method names one. |\n| `mcp-session-id` | MCP endpoints only, in MCP versions before `2026-07-28`. Return the value the server gave you when you connected. |\n\nUse the tag listed by the operation. A download tag identifies file contents. A tag from another resource cannot protect an edit. If an operation has no tag, only `*` can match. Keep sending any required `ifMatch` field in the body or query. Both conditions must pass.\n\nThe API ignores the `Idempotency-Key` header. Where supported, send `idempotencyKey` in the body."
+      "description": "Each operation lists the headers it uses and marks the ones it requires. See [Authentication](#tag/authentication) for when you need `Authorization`. Send `Content-Type` with any request body.\n\n| Header | Purpose |\n| --- | --- |\n| `Authorization` | Your access token. Local brain servers don’t need one. |\n| `Content-Type` | The format of the request body. |\n| `openknowledge-connection-type` | How the client connected. An unlisted value returns `400`. |\n| `openknowledge-session-id` | Groups an agent’s edits into one session. |\n| `openknowledge-session-name` | The agent’s display name. |\n| `openknowledge-expected-principal-id` | Refuses the request if the credential belongs to another account. |\n| `openknowledge-brain-id` | Local servers only. Refuses the request if the server holds another brain. |\n| `x-request-id` | Your ID for the request. |\n| `traceparent` | Links the request to your trace. |\n| `tracestate` | Local servers only. Adds trace details to `traceparent`. Cloud requests accept it but don’t use it. |\n| `baggage` | Accepted but not used. |\n| `If-Match` | Requires an existing target (`*`) or a matching strong tag. A failed condition returns `412`. |\n| `If-None-Match` | Skips a download or read that has not changed. |\n| `Range`, `If-Range` | Downloads part of a file. |\n| `openknowledge-asset-delivery` | Downloads the file directly instead of following a redirect. |\n| `Content-Length` | The size of the bytes you send. Required for file uploads. |\n| `openknowledge-sha256` | The SHA-256 of the bytes you send. Required for file uploads. |\n| `openknowledge-folder-feed` | First-party desktop apps send the host UUID and `openknowledge-connection-type: folder_sync` on a folder listing. Only a successful registration returns this header with the region for the shared connection. |\n| `openknowledge-folder-sync-protocol`, `openknowledge-folder-sync-binding` | Identify the OpenKnowledge folder sync client and its folder. OpenKnowledge Desktop stages and publishes files by syncing the connected folder. With enforcement enabled, a missing or malformed binding returns `409` `UPGRADE_REQUIRED`; an outdated or unknown binding returns `409` `FOLDER_SYNC_BINDING_NOT_CURRENT`. Check `folderSyncRefusal` for details. |\n| `openknowledge-cloud-app-version` | The OpenKnowledge app’s version. Outdated apps can’t make changes. |\n| `openknowledge-client-runtime` | The OpenKnowledge client’s version, used when the app version is absent. |\n| `openknowledge-client-protocol` | Sent by OpenKnowledge clients. The API accepts it but doesn’t use it. |\n| `Accept` | MCP endpoints require `application/json, text/event-stream`. |\n| `MCP-Protocol-Version`, `Mcp-Method` | MCP endpoints only. The MCP version and the method in the request body. Required from version `2026-07-28`. |\n| `Mcp-Name` | MCP endpoints only. The tool, prompt or resource in the request body. Required from version `2026-07-28` when the method names one. |\n| `mcp-session-id` | MCP endpoints only, in MCP versions before `2026-07-28`. Return the value the server gave you when you connected. |\n\nUse the tag listed by the operation. A download tag identifies file contents. A tag from another resource cannot protect an edit. If an operation has no tag, only `*` can match. Keep sending any required `ifMatch` field in the body or query. Both conditions must pass.\n\nThe API ignores the `Idempotency-Key` header. Where supported, send `idempotencyKey` in the body."
     },
     {
       "name": "Errors and limits",
@@ -50339,6 +50339,15 @@
           },
           {
             "in": "header",
+            "name": "openknowledge-folder-feed",
+            "description": "First-party Cloud folder sync only. Send the background host UUID with `openknowledge-connection-type: folder_sync` to register for changes. Only a successful registration returns this header with the region for the shared connection.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
             "name": "If-None-Match",
             "description": "Send the first page’s `ETag` without a `cursor`. If the listing is unchanged, the server returns `304` with no body. Upload progress alone leaves the listing unchanged.",
             "required": false,
@@ -50379,6 +50388,12 @@
                   "minLength": 1,
                   "description": "ETag for the entire listing. On subsequent first-page requests, pass it in `If-None-Match` to revalidate it. A `304` lets you reuse all pages, including the listed upload times. Omitted locally and with `includeDownloadLink=true`."
                 }
+              },
+              "openknowledge-folder-feed": {
+                "schema": {
+                  "type": "string",
+                  "enum": ["global", "us", "eu", "fedramp"]
+                }
               }
             }
           },
@@ -50391,6 +50406,12 @@
                   "type": "string",
                   "minLength": 1,
                   "description": "ETag for the entire listing. On subsequent first-page requests, pass it in `If-None-Match` to revalidate it. A `304` lets you reuse all pages, including the listed upload times. Omitted locally and with `includeDownloadLink=true`."
+                }
+              },
+              "openknowledge-folder-feed": {
+                "schema": {
+                  "type": "string",
+                  "enum": ["global", "us", "eu", "fedramp"]
                 }
               }
             }

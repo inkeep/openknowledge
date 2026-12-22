@@ -1,5 +1,5 @@
 import { CLIENT_VERSION_HEADER, CONNECTION_TYPE_HEADER } from '../client-version.ts';
-import { CLOUD_REQUEST_HEADER } from '../cloud-request-headers.ts';
+import { CLOUD_REQUEST_HEADER, FOLDER_FEED_HEADER } from '../cloud-request-headers.ts';
 import { ASSET_DELIVERY_HEADER } from '../constants/asset-links.ts';
 import { NO_CREDIT_SESSION_HEADERS } from './agent-headers.ts';
 import { headerParameter, type PublicApiHeader } from './define.ts';
@@ -96,6 +96,7 @@ export const REQUEST_HEADERS_GUIDE = [
     `| \`${ASSET_DELIVERY_HEADER}\` | Downloads the file directly instead of following a redirect. |`,
     '| `Content-Length` | The size of the bytes you send. Required for file uploads. |',
     `| \`${CLOUD_REQUEST_HEADER.assetSha256}\` | The SHA-256 of the bytes you send. Required for file uploads. |`,
+    `| \`${FOLDER_FEED_HEADER}\` | First-party desktop apps send the host UUID and \`openknowledge-connection-type: folder_sync\` on a folder listing. Only a successful registration returns this header with the region for the shared connection. |`,
     `| \`${FOLDER_SYNC_IDENTITY_HEADER.protocol}\`, \`${FOLDER_SYNC_IDENTITY_HEADER.binding}\` | Identify the OpenKnowledge folder sync client and its folder. OpenKnowledge Desktop stages and publishes files by syncing the connected folder. With enforcement enabled, a missing or malformed binding returns \`409\` \`UPGRADE_REQUIRED\`; an outdated or unknown binding returns \`409\` \`FOLDER_SYNC_BINDING_NOT_CURRENT\`. Check \`folderSyncRefusal\` for details. |`,
     `| \`${CLOUD_REQUEST_HEADER.appVersion}\` | The OpenKnowledge app’s version. Outdated apps can’t make changes. |`,
     `| \`${CLIENT_VERSION_HEADER.runtime}\` | The OpenKnowledge client’s version, used when the app version is absent. |`,

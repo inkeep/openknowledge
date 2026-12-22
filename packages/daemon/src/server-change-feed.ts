@@ -57,6 +57,8 @@ function parseSignal(payload: string): ParsedSignal | null {
 }
 
 export function openServerChangeFeed(config: ServerChangeFeedConfig): ServerChangeFeed {
+  const shared = config.transport?.openFolderFeed?.(config);
+  if (shared) return shared;
   const doc = new Y.Doc();
   let serverInstanceId: string | null = null;
   let stopped = false;

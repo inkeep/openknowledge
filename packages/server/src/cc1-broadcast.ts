@@ -171,6 +171,12 @@ export class CC1Broadcaster {
     this.hocuspocus = hocuspocus;
   }
 
+  private folderChange: ((docs?: readonly string[]) => void) | undefined;
+
+  onFolderChange(listener: (docs?: readonly string[]) => void): void {
+    this.folderChange = listener;
+  }
+
   signal(channel: BrainDerivedViewChannel, audience?: CC1Audience, scope?: CC1SignalScope): void {
     this.schedule(channel, audience, scope);
   }
@@ -217,6 +223,7 @@ export class CC1Broadcaster {
         this.timers.delete(timerKey);
         const pending = this.scopes.get(timerKey);
         this.scopes.delete(timerKey);
+        if (channel === 'files' && audience === undefined) this.folderChange?.();
         this.broadcast(
           channel,
           audience,
@@ -425,7 +432,9 @@ export class CC1Broadcaster {
       const docs = this.contentDocs;
       this.contentDocs = new Set();
       this.contentEmittedAt = Date.now();
-      this.emitContent(docs === null ? undefined : [...docs].sort());
+      const changed = docs === null ? undefined : [...docs].sort();
+      this.folderChange?.(changed);
+      this.emitContent(changed);
     }, delay);
   }
 

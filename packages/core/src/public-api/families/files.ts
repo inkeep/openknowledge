@@ -1,4 +1,5 @@
 import * as z from 'zod';
+import { FOLDER_FEED_HEADER, FOLDER_FEED_REGIONS } from '../../cloud-request-headers.ts';
 import { FILE_KINDS, FolderIdSchema, SymlinkIdSchema } from '../../schemas/api/file-item-fields.ts';
 import {
   FilePageSchema,
@@ -106,6 +107,11 @@ export const listFiles = procedure(
     pagination: PAGE_PAGINATION,
     headers: [
       {
+        name: FOLDER_FEED_HEADER,
+        description:
+          'First-party Cloud folder sync only. Send the background host UUID with `openknowledge-connection-type: folder_sync` to register for changes. Only a successful registration returns this header with the region for the shared connection.',
+      },
+      {
         name: 'If-None-Match',
         description:
           'Send the first page’s `ETag` without a `cursor`. If the listing is unchanged, the server returns `304` with no body. Upload progress alone leaves the listing unchanged.',
@@ -165,7 +171,10 @@ export const listFiles = procedure(
     z.discriminatedUnion('status', [
       z.object({
         status: z.literal(200),
-        headers: z.object({ etag: ETagHeaderSchema.optional() }),
+        headers: z.object({
+          etag: ETagHeaderSchema.optional(),
+          [FOLDER_FEED_HEADER]: z.enum(FOLDER_FEED_REGIONS).optional(),
+        }),
         body: FilePageSchema,
       }),
       z.object({
@@ -173,7 +182,10 @@ export const listFiles = procedure(
           description:
             'The listing matches the `ETag` sent as `If-None-Match`. No body. An upload can have received more parts since the listed `updatedAt`.',
         }),
-        headers: z.object({ etag: ETagHeaderSchema }),
+        headers: z.object({
+          etag: ETagHeaderSchema,
+          [FOLDER_FEED_HEADER]: z.enum(FOLDER_FEED_REGIONS).optional(),
+        }),
       }),
     ]),
   );

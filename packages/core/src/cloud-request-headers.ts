@@ -105,3 +105,13 @@ export const CLOUD_RENDERER_REQUEST_HEADERS: readonly string[] = Object.freeze([
   'tracestate',
   'baggage',
 ]);
+
+export const FOLDER_FEED_HEADER = 'openknowledge-folder-feed';
+export const FOLDER_FEED_JURISDICTION_HEADER = 'openknowledge-folder-feed-jurisdiction';
+export const CLOUD_BRAIN_JURISDICTIONS = ['us', 'eu', 'fedramp'] as const;
+export const FOLDER_FEED_REGIONS = ['global', ...CLOUD_BRAIN_JURISDICTIONS] as const;
+export type FolderFeedRegion = (typeof FOLDER_FEED_REGIONS)[number];
+
+export function folderFeedRegion(value: string | null): FolderFeedRegion | undefined {
+  return FOLDER_FEED_REGIONS.find((region) => region === value);
+}

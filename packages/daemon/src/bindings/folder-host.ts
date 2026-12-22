@@ -1,3 +1,4 @@
+import type { FolderFeedRegion } from '@inkeep/openknowledge-core/cloud-request-headers';
 import type {
   CloudFolderConflictStrategy,
   CloudFolderResolution,
@@ -22,6 +23,8 @@ import {
   type BrainRequestMessage,
   FolderRequestPacer,
 } from './brain-request-pacing.ts';
+import { folderFeedTransport } from './folder-feed-transport.ts';
+import type { FolderFeedMessage } from './folder-feeds.ts';
 import { readFolderMessage, writeFolderMessage } from './folder-messages.ts';
 import { MAX_BINDING_ID_LENGTH } from './folder-safety.ts';
 
@@ -335,6 +338,7 @@ function hasValidPayload(command: FolderCommand): boolean {
 }
 
 interface FolderHostInitMessage {
+  feedDevice?: string;
   type: 'init';
   folder: string;
   projectDir?: string;
@@ -364,6 +368,7 @@ interface FolderHostCommandMessage {
 }
 
 export type FolderHostIncomingMessage =
+  | FolderFeedMessage
   | BrainRequestGrant
   | FolderHostInitMessage
   | FolderHostCredentialMessage
@@ -417,6 +422,8 @@ export type FolderHostCommandResultMessage =
   | { type: 'command-result'; id: string; ok: false; error: string };
 
 export type FolderHostOutgoingMessage =
+  | { type: 'folder-feed-subscribe'; region: FolderFeedRegion; subscription: number }
+  | { type: 'folder-feed-unsubscribe' }
   | BrainRequestMessage
   | FolderHostReadyMessage
   | FolderHostEventMessage
@@ -502,6 +509,7 @@ export function setupFolderHost(deps: SetupFolderHostDeps): FolderHostHandle {
   }
 
   const pacer = new FolderRequestPacer(post);
+  let sharedFeed: ReturnType<typeof folderFeedTransport> | undefined;
 
   function startParentPoll(): void {
     const pollMs = deps.parentPollMs ?? 5000;
@@ -616,7 +624,7 @@ export function setupFolderHost(deps: SetupFolderHostDeps): FolderHostHandle {
       daemon.initDaemonTelemetry();
       flushTelemetry = daemon.shutdownDaemonTelemetry;
       const identity = new daemon.FolderSyncIdentitySlot();
-      const transport = daemon.createAuthenticatedTransport(
+      const authenticated = daemon.createAuthenticatedTransport(
         msg.serverUrl,
         async () => {
           if (headers === null) throw new daemon.DaemonAuthenticationError();
@@ -628,6 +636,13 @@ export function setupFolderHost(deps: SetupFolderHostDeps): FolderHostHandle {
         identity,
         pacer,
       );
+      if (msg.feedDevice) {
+        sharedFeed = folderFeedTransport(authenticated, msg.feedDevice, (region, subscription) => {
+          if (region) post({ type: 'folder-feed-subscribe', region, subscription });
+          else post({ type: 'folder-feed-unsubscribe' });
+        });
+      }
+      const transport = sharedFeed?.transport ?? authenticated;
       unsubscribeAuthFailure =
         transport.onAuthFailure?.((err) => {
           post({ type: 'credential-rejected', message: err.message });
@@ -845,9 +860,12 @@ export function setupFolderHost(deps: SetupFolderHostDeps): FolderHostHandle {
     const msg = event.data as FolderHostIncomingMessage;
     if (msg?.type === 'init') {
       void handleInit(msg);
+    } else if (msg?.type === 'folder-feed') {
+      sharedFeed?.signalFeed(msg);
     } else if (msg?.type === 'brain-request-granted') {
       pacer.grant(msg.id);
     } else if (msg?.type === 'credential') {
+      if (headers?.Authorization !== msg.headers?.Authorization) sharedFeed?.invalidate();
       headers = msg.headers;
       principalId = msg.principalId;
     } else if (msg?.type === 'command') {
