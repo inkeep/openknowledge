@@ -2,7 +2,6 @@ import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { bindBrowserBrainPrincipal, setBrowserBrainId } from '@/lib/brain-capabilities';
 import { listingOf } from '@/lib/brain-listing.test-helper';
 import { brainPrincipalFor } from '@/lib/brain-role-principal.test-helper';
@@ -117,11 +116,9 @@ function renderTreeAs(role: 'viewer' | 'editor') {
   setBrowserBrainId('11111111-2222-4333-8444-555555555555');
   bindBrowserBrainPrincipal(brainPrincipalFor(role));
   renderWithPersonalSettings(
-    <TooltipProvider>
-      <div className="flex h-96 w-72 flex-col">
-        <FileTree />
-      </div>
-    </TooltipProvider>,
+    <div className="flex h-96 w-72 flex-col">
+      <FileTree />
+    </div>,
   );
 }
 

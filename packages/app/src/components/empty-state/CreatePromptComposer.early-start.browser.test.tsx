@@ -26,7 +26,6 @@ vi.doMock('@/lib/use-brain', async (importOriginal) => {
 });
 
 const { CreatePromptComposer } = await import('./CreatePromptComposer');
-const { TooltipProvider } = await import('@/components/ui/tooltip');
 const { ExternalHandoffGateProvider } = await import('@/components/handoff/ExternalHandoffGate');
 
 const AGENT = { source: 'registry', id: 'claude-acp', name: 'Claude Agent' } as const;
@@ -49,11 +48,9 @@ afterEach(() => {
 
 async function renderComposer(handOff?: () => ComposerHandOffOutcome): Promise<HTMLElement> {
   renderWithI18n(
-    <TooltipProvider>
-      <ExternalHandoffGateProvider>
-        <CreatePromptComposer scenario="existing-repo" {...(handOff ? { handOff } : {})} />
-      </ExternalHandoffGateProvider>
-    </TooltipProvider>,
+    <ExternalHandoffGateProvider>
+      <CreatePromptComposer scenario="existing-repo" {...(handOff ? { handOff } : {})} />
+    </ExternalHandoffGateProvider>,
   );
   await waitFor(() => expect(screen.getByTestId('create-with-agent')).toBeTruthy());
   return screen.getByRole('textbox', { name: 'Ask an agent' });

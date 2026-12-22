@@ -1,6 +1,5 @@
 import { act, cleanup, screen } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 
 vi.mock('@/components/SkillsSidebarSection', () => ({
@@ -25,11 +24,7 @@ afterEach(() => {
 });
 
 function renderDock() {
-  return renderWithI18n(
-    <TooltipProvider>
-      <SkillsSidebarDock />
-    </TooltipProvider>,
-  );
+  return renderWithI18n(<SkillsSidebarDock />);
 }
 
 test('an outside reveal request expands the mounted dock', () => {

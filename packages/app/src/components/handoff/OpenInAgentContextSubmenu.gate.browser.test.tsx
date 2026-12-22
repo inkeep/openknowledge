@@ -9,7 +9,6 @@ import {
   DropdownMenuContent,
   DropdownMenuTrigger,
 } from '@/components/ui/base-dropdown-menu';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import type { ApplyAgentConnectionsResult } from '@/lib/agent-connections';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { terminalAgentSnapshot } from '../terminal-agent-connections.test-helper';
@@ -107,11 +106,9 @@ function renderFileTreeMenu(
   applyConnections: () => Promise<ApplyAgentConnectionsResult>,
 ) {
   return renderWithI18n(
-    <TooltipProvider>
-      <ExternalHandoffGateProvider applyConnections={applyConnections}>
-        <FileTreeMenu codexInstalled={codexInstalled} />
-      </ExternalHandoffGateProvider>
-    </TooltipProvider>,
+    <ExternalHandoffGateProvider applyConnections={applyConnections}>
+      <FileTreeMenu codexInstalled={codexInstalled} />
+    </ExternalHandoffGateProvider>,
   );
 }
 

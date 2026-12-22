@@ -2,7 +2,7 @@ import { cleanup, fireEvent } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, test } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
-import { Button } from '@/components/ui/button';
+import { Button } from '@/components/ui/base-button';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { DateWidget, NumberWidget, TextWidget } from './PropertyWidgets';
 

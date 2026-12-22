@@ -5,7 +5,6 @@ import type { ReactNode } from 'react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { expectPageListDoublesToConform } from '@/components/page-list-contract.test-helper';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import type { InternalDocPreview } from '../link-preview/internal-doc-preview.ts';
 
 const RESOLVED_DOC = 'guides/install';
@@ -70,15 +69,13 @@ function makeEditor(target: string): Editor {
 async function renderPanel(target: string) {
   const { WikiLinkPropPanel } = await import('./WikiLinkPropPanel');
   return render(
-    <TooltipProvider>
-      <WikiLinkPropPanel
-        editor={makeEditor(target)}
-        nodeId="wiki-link-under-test"
-        getPos={() => 1}
-        onClose={() => {}}
-        onNavigate={() => true}
-      />
-    </TooltipProvider>,
+    <WikiLinkPropPanel
+      editor={makeEditor(target)}
+      nodeId="wiki-link-under-test"
+      getPos={() => 1}
+      onClose={() => {}}
+      onNavigate={() => true}
+    />,
   );
 }
 

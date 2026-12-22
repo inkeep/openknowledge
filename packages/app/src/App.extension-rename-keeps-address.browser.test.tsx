@@ -8,7 +8,6 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import * as Y from 'yjs';
 import type { PageMeta } from '@/components/PageListContext';
 import { type PageList, pageListDouble } from '@/components/page-list-double.test-helper';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { __resetPageListCacheForTests, setPageListCache } from '@/editor/page-list-cache';
 import { queryClient } from '@/lib/data/query-client';
 import type { SettingsApiFake } from '@/lib/data/settings-api.test-helper';
@@ -258,9 +257,7 @@ async function renderAppAt(hash: string, listing: PageList) {
   publishListing(listing);
   renderWithI18n(
     <QueryClientProvider client={queryClient}>
-      <TooltipProvider>
-        <App />
-      </TooltipProvider>
+      <App />
     </QueryClientProvider>,
   );
   await waitFor(() => expect(screen.getByTestId('active-tab').textContent).toBe(docTabId(PLAN)));

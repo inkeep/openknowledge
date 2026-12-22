@@ -67,15 +67,10 @@ vi.doMock('@panzoom/panzoom', async (importOriginal) => {
 });
 
 const { MermaidLightbox, MermaidView } = await import('./Mermaid');
-const { TooltipProvider } = await import('@/components/ui/tooltip');
 const { ParkingActivity } = await import('@/lib/activity-park');
 
 function renderMermaidView(chart: string) {
-  return render(
-    <TooltipProvider>
-      <MermaidView chart={chart} />
-    </TooltipProvider>,
-  );
+  return render(<MermaidView chart={chart} />);
 }
 
 async function waitForPanzoomInstance(index = 0) {
@@ -280,11 +275,7 @@ describe('MermaidView controls', () => {
     expect(readViewport().svg).toBe(original.svg);
 
     renderMermaid.mockRejectedValueOnce(new Error('invalid mermaid'));
-    rerender(
-      <TooltipProvider>
-        <MermaidView chart={pendingChart} />
-      </TooltipProvider>,
-    );
+    rerender(<MermaidView chart={pendingChart} />);
     expect(setCode).toHaveBeenCalledWith(pendingChart, 'external');
     expect(setCode.mock.contexts[0]).toHaveProperty('code', pendingChart);
     expect(renderMermaid).toHaveBeenCalledTimes(2);
@@ -450,11 +441,9 @@ describe('MermaidView controls', () => {
       .mockImplementationOnce(async (id) => renderGraph(id, narrowWidth));
     onTestFinished(() => renderMermaid.mockReset());
     const { container } = render(
-      <TooltipProvider>
-        <div style={{ width: hostWidth, height: 320 }}>
-          <MermaidView chart={chart} />
-        </div>
-      </TooltipProvider>,
+      <div style={{ width: hostWidth, height: 320 }}>
+        <MermaidView chart={chart} />
+      </div>,
     );
     const readViewport = () => {
       const svg = within(container).getByText('Graph').closest('svg');
@@ -618,9 +607,7 @@ describe('MermaidView controls', () => {
   test('standalone .mmd binding wires two-finger wheel to pan and ctrl/meta+wheel to zoom', async () => {
     const editBinding = { canEdit: true, commitChart: vi.fn() };
     const { container } = render(
-      <TooltipProvider>
-        <MermaidView chart="graph TD; A-->B;" editBinding={editBinding} />
-      </TooltipProvider>,
+      <MermaidView chart="graph TD; A-->B;" editBinding={editBinding} />,
     );
 
     const scroller = container.querySelector('.ok-mermaid-svg') as HTMLElement;
@@ -675,17 +662,11 @@ describe('MermaidView controls', () => {
   test('standalone wheel listener does not accumulate across re-renders', async () => {
     const editBinding = { canEdit: true, commitChart: vi.fn() };
     const { container, rerender } = render(
-      <TooltipProvider>
-        <MermaidView chart="graph TD; A-->B;" editBinding={editBinding} />
-      </TooltipProvider>,
+      <MermaidView chart="graph TD; A-->B;" editBinding={editBinding} />,
     );
     const first = await waitForPanzoomInstance();
 
-    rerender(
-      <TooltipProvider>
-        <MermaidView chart="graph TD; B-->C;" editBinding={editBinding} />
-      </TooltipProvider>,
-    );
+    rerender(<MermaidView chart="graph TD; B-->C;" editBinding={editBinding} />);
     await waitFor(() => {
       expect(panzoomInstances.length).toBe(2);
       expect(first.destroy.mock.calls.length).toBe(1);
@@ -705,20 +686,12 @@ describe('MermaidView controls', () => {
   });
 
   test('re-rendering with a different chart destroys the old Panzoom instance', async () => {
-    const { rerender } = render(
-      <TooltipProvider>
-        <MermaidView chart="graph TD; A-->B;" />
-      </TooltipProvider>,
-    );
+    const { rerender } = render(<MermaidView chart="graph TD; A-->B;" />);
     const firstPanzoom = await waitForPanzoomInstance();
     firstPanzoom.getPan.mockReturnValue({ x: -24, y: 16 });
     firstPanzoom.getScale.mockReturnValue(1.5);
 
-    rerender(
-      <TooltipProvider>
-        <MermaidView chart="graph TD; B-->C;" />
-      </TooltipProvider>,
-    );
+    rerender(<MermaidView chart="graph TD; B-->C;" />);
 
     await waitFor(() => {
       expect(firstPanzoom.destroy.mock.calls.length).toBe(1);
@@ -773,11 +746,7 @@ describe('MermaidView controls', () => {
 describe('MermaidView expand control', () => {
   test('renders only when a host passes onExpand, and forwards the click', async () => {
     const onExpand = vi.fn(() => {});
-    render(
-      <TooltipProvider>
-        <MermaidView chart="graph TD; A-->B;" onExpand={onExpand} />
-      </TooltipProvider>,
-    );
+    render(<MermaidView chart="graph TD; A-->B;" onExpand={onExpand} />);
     await waitForPanzoomInstance();
 
     fireEvent.click(screen.getByRole('button', { name: 'Expand diagram' }));
@@ -805,11 +774,7 @@ describe('MermaidLightbox', () => {
   });
 
   test('hosts a complete toolbar, a view-only cue, and no expand control', async () => {
-    render(
-      <TooltipProvider>
-        <MermaidLightbox chart="graph TD; A-->B;" open onOpenChange={() => {}} />
-      </TooltipProvider>,
-    );
+    render(<MermaidLightbox chart="graph TD; A-->B;" open onOpenChange={() => {}} />);
 
     const dialog = await screen.findByRole('dialog', { name: 'Mermaid diagram' });
     await waitForPanzoomInstance();
@@ -822,17 +787,11 @@ describe('MermaidLightbox', () => {
 
   test('a chart edit while open reaches the canvas', async () => {
     const { rerender } = render(
-      <TooltipProvider>
-        <MermaidLightbox chart="graph TD; A-->B;" open onOpenChange={() => {}} />
-      </TooltipProvider>,
+      <MermaidLightbox chart="graph TD; A-->B;" open onOpenChange={() => {}} />,
     );
     await waitForPanzoomInstance();
 
-    rerender(
-      <TooltipProvider>
-        <MermaidLightbox chart="graph TD; C-->D;" open onOpenChange={() => {}} />
-      </TooltipProvider>,
-    );
+    rerender(<MermaidLightbox chart="graph TD; C-->D;" open onOpenChange={() => {}} />);
 
     await waitFor(() => {
       const charts = renderMermaid.mock.calls.map((call) => call[1]);
@@ -843,9 +802,7 @@ describe('MermaidLightbox', () => {
   test('the close control reports through onOpenChange and closing tears the canvas down', async () => {
     const onOpenChange = vi.fn((_open: boolean) => {});
     const { rerender } = render(
-      <TooltipProvider>
-        <MermaidLightbox chart="graph TD; A-->B;" open onOpenChange={onOpenChange} />
-      </TooltipProvider>,
+      <MermaidLightbox chart="graph TD; A-->B;" open onOpenChange={onOpenChange} />,
     );
     await screen.findByRole('dialog', { name: 'Mermaid diagram' });
     const panzoom = await waitForPanzoomInstance();
@@ -853,11 +810,7 @@ describe('MermaidLightbox', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     expect(onOpenChange).toHaveBeenCalledWith(false);
 
-    rerender(
-      <TooltipProvider>
-        <MermaidLightbox chart="graph TD; A-->B;" open={false} onOpenChange={onOpenChange} />
-      </TooltipProvider>,
-    );
+    rerender(<MermaidLightbox chart="graph TD; A-->B;" open={false} onOpenChange={onOpenChange} />);
     await waitFor(() => {
       expect(screen.queryByRole('dialog')).toBeNull();
     });
@@ -869,17 +822,15 @@ describe('MermaidView editBinding (standalone .mmd path)', () => {
   test('renders an editable diagram with no JSX host when an editBinding is supplied', async () => {
     let committed: string | null = null;
     render(
-      <TooltipProvider>
-        <MermaidView
-          chart="graph TD; A-->B;"
-          editBinding={{
-            canEdit: true,
-            commitChart: (next) => {
-              committed = next;
-            },
-          }}
-        />
-      </TooltipProvider>,
+      <MermaidView
+        chart="graph TD; A-->B;"
+        editBinding={{
+          canEdit: true,
+          commitChart: (next) => {
+            committed = next;
+          },
+        }}
+      />,
     );
     expect(await screen.findByRole('toolbar')).toBeDefined();
     expect(committed).toBeNull();
@@ -897,11 +848,9 @@ function TabHost({
 }) {
   return (
     <StrictMode>
-      <TooltipProvider>
-        <ParkingActivity visible={visible}>
-          {diagram && <MermaidView chart={chart} />}
-        </ParkingActivity>
-      </TooltipProvider>
+      <ParkingActivity visible={visible}>
+        {diagram && <MermaidView chart={chart} />}
+      </ParkingActivity>
     </StrictMode>
   );
 }
@@ -911,13 +860,11 @@ type Tab = 'diagram' | 'notes';
 function TabStrip({ order, visible }: { order: Tab[]; visible: Tab }) {
   return (
     <StrictMode>
-      <TooltipProvider>
-        {order.map((tab) => (
-          <ParkingActivity key={tab} visible={tab === visible}>
-            {tab === 'diagram' ? <MermaidView chart="graph TD; A-->B;" /> : <p>Notes</p>}
-          </ParkingActivity>
-        ))}
-      </TooltipProvider>
+      {order.map((tab) => (
+        <ParkingActivity key={tab} visible={tab === visible}>
+          {tab === 'diagram' ? <MermaidView chart="graph TD; A-->B;" /> : <p>Notes</p>}
+        </ParkingActivity>
+      ))}
     </StrictMode>
   );
 }

@@ -5,7 +5,6 @@ import { page, userEvent } from 'vitest/browser';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
 import { Button } from '@/components/ui/base-button';
 import { CommandGroup, CommandItem } from '@/components/ui/command';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { currentRoute } from '@/lib/app-route';
 import { resetBrainApiReportsForTests } from '@/lib/brain-api-support';
 import { setBrowserBrainId } from '@/lib/brain-capabilities';
@@ -126,11 +125,7 @@ function stubBrainSearch(
 }
 
 async function typeInPalette(query: string) {
-  renderWithI18n(
-    <TooltipProvider>
-      <CommandPalette open onOpenChange={() => {}} />
-    </TooltipProvider>,
-  );
+  renderWithI18n(<CommandPalette open onOpenChange={() => {}} />);
   const dialog = page.getByRole('dialog', { name: 'Workspace Command Palette' });
   vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
   await userEvent.fill(dialog.getByRole('combobox'), query);
@@ -161,13 +156,11 @@ async function searchPalette(
   });
 
   renderWithI18n(
-    <TooltipProvider>
-      <PaletteBrainSwitchContext value={brainSwitch}>
-        <PaletteSettingsContext value={settings}>
-          <CommandPalette open onOpenChange={() => {}} />
-        </PaletteSettingsContext>
-      </PaletteBrainSwitchContext>
-    </TooltipProvider>,
+    <PaletteBrainSwitchContext value={brainSwitch}>
+      <PaletteSettingsContext value={settings}>
+        <CommandPalette open onOpenChange={() => {}} />
+      </PaletteSettingsContext>
+    </PaletteBrainSwitchContext>,
   );
 
   const dialog = page.getByRole('dialog', { name: 'Workspace Command Palette' });
@@ -354,11 +347,9 @@ test('turning the tag filter on and off reads no settings, and a typed query the
     return null;
   }
   renderWithI18n(
-    <TooltipProvider>
-      <PaletteSettingsContext value={RecordedSettings}>
-        <CommandPalette open onOpenChange={() => {}} />
-      </PaletteSettingsContext>
-    </TooltipProvider>,
+    <PaletteSettingsContext value={RecordedSettings}>
+      <CommandPalette open onOpenChange={() => {}} />
+    </PaletteSettingsContext>,
   );
   const dialog = page.getByRole('dialog', { name: 'Workspace Command Palette' });
   const tagFilter = dialog.getByTestId('command-palette-filter-tag');
@@ -394,14 +385,14 @@ test('running Show hidden files dispatches its command and returns focus to the 
   function Editor() {
     const [open, setOpen] = useState(false);
     return (
-      <TooltipProvider>
+      <>
         <div role="tree" aria-label="Files">
           <Button type="button" role="treeitem" aria-selected="true" onClick={() => setOpen(true)}>
             notes.md
           </Button>
         </div>
         <CommandPalette open={open} onOpenChange={setOpen} />
-      </TooltipProvider>
+      </>
     );
   }
   try {

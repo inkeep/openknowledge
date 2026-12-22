@@ -5,7 +5,6 @@ import {
 import { type CloudServer, parseCloudServer } from '@inkeep/openknowledge-core/names';
 import { cleanup, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { contactEmailStore } from '@/lib/contact-email-store';
 import { installClients } from '@/lib/data/clients/installed-clients';
 import { createWebClients } from '@/lib/data/clients/web-clients';
@@ -23,11 +22,7 @@ const SERVER: CloudServer = issued(parseCloudServer('https://app.openknowledge.c
 function renderDialog(
   props: Pick<React.ComponentProps<typeof FeedbackFormDialog>, 'onSuccess'> = {},
 ) {
-  renderWithI18n(
-    <TooltipProvider>
-      <FeedbackFormDialog open onOpenChange={() => {}} source="test" {...props} />
-    </TooltipProvider>,
-  );
+  renderWithI18n(<FeedbackFormDialog open onOpenChange={() => {}} source="test" {...props} />);
 }
 
 const findFormBody = () => screen.findByRole('radio', { name: 'Good' }, { timeout: 5000 });

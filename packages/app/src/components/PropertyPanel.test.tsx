@@ -1,18 +1,15 @@
 import { HocuspocusProvider } from '@hocuspocus/provider';
 import { renderToString } from 'react-dom/server';
 import { afterEach, describe, expect, test } from 'vitest';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { markReadOnlyDocumentProvider } from '@/editor/read-only-document';
 import { PropertyProvider } from './PropertyContext';
 import { PropertyPanel } from './PropertyPanel';
 
 function renderPanel(provider: HocuspocusProvider): string {
   return renderToString(
-    <TooltipProvider>
-      <PropertyProvider>
-        <PropertyPanel provider={provider} />
-      </PropertyProvider>
-    </TooltipProvider>,
+    <PropertyProvider>
+      <PropertyPanel provider={provider} />
+    </PropertyProvider>,
   );
 }
 

@@ -6,8 +6,7 @@ import type { ReactNode } from 'react';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { page } from 'vitest/browser';
-import { Button } from '@/components/ui/button';
-import { TooltipProvider } from '@/components/ui/tooltip';
+import { Button } from '@/components/ui/base-button';
 import { switchBrainScope } from '@/lib/brain-scope';
 import type { OkDesktopBridge } from '@/lib/desktop-bridge-types';
 import { emitLocalMenuAction } from '@/lib/local-menu-action-bus';
@@ -299,11 +298,7 @@ function installDesktopBridge(
 }
 
 async function renderPane(expectedStoreSubscribers: number): Promise<void> {
-  renderWithI18n(
-    <TooltipProvider>
-      <EditorPane />
-    </TooltipProvider>,
-  );
+  renderWithI18n(<EditorPane />);
   await act(async () => {});
   await vi.dynamicImportSettled();
   await act(async () => {});
@@ -492,11 +487,7 @@ describe('EditorPane agents-panel reload visibility', () => {
 
     try {
       await Promise.all([import('./SessionsHost'), import('./acp/AgentThreadClientBinder')]);
-      renderWithI18n(
-        <TooltipProvider>
-          <EditorPane />
-        </TooltipProvider>,
-      );
+      renderWithI18n(<EditorPane />);
       await act(async () => {});
       expect(storeListeners.size).toBeGreaterThanOrEqual(6);
 
@@ -568,11 +559,7 @@ describe('EditorPane agents-panel reload visibility', () => {
 
     try {
       await Promise.all([import('./SessionsHost'), import('./acp/AgentThreadClientBinder')]);
-      renderWithI18n(
-        <TooltipProvider>
-          <EditorPane />
-        </TooltipProvider>,
-      );
+      renderWithI18n(<EditorPane />);
       await act(async () => {});
 
       await act(async () => {
@@ -620,11 +607,7 @@ describe('EditorPane agents-panel reload visibility', () => {
 
     try {
       await Promise.all([import('./SessionsHost'), import('./acp/AgentThreadClientBinder')]);
-      renderWithI18n(
-        <TooltipProvider>
-          <EditorPane />
-        </TooltipProvider>,
-      );
+      renderWithI18n(<EditorPane />);
       await act(async () => {});
 
       await act(async () => {
@@ -670,11 +653,7 @@ describe('EditorPane agents-panel reload visibility', () => {
 
     try {
       await Promise.all([import('./SessionsHost'), import('./acp/AgentThreadClientBinder')]);
-      renderWithI18n(
-        <TooltipProvider>
-          <EditorPane />
-        </TooltipProvider>,
-      );
+      renderWithI18n(<EditorPane />);
       await act(async () => {});
 
       await act(async () => {
@@ -717,11 +696,7 @@ describe('EditorPane agents-panel reload visibility', () => {
 
     try {
       await Promise.all([import('./SessionsHost'), import('./acp/AgentThreadClientBinder')]);
-      renderWithI18n(
-        <TooltipProvider>
-          <EditorPane />
-        </TooltipProvider>,
-      );
+      renderWithI18n(<EditorPane />);
       await act(async () => {});
 
       await act(async () => {
@@ -775,11 +750,7 @@ describe('EditorPane agents-panel reload visibility', () => {
 
     try {
       await Promise.all([import('./SessionsHost'), import('./acp/AgentThreadClientBinder')]);
-      renderWithI18n(
-        <TooltipProvider>
-          <EditorPane />
-        </TooltipProvider>,
-      );
+      renderWithI18n(<EditorPane />);
       await act(async () => {});
 
       await act(async () => {
@@ -821,11 +792,7 @@ describe('EditorPane agents-panel reload visibility', () => {
 
     try {
       await Promise.all([import('./SessionsHost'), import('./acp/AgentThreadClientBinder')]);
-      renderWithI18n(
-        <TooltipProvider>
-          <EditorPane />
-        </TooltipProvider>,
-      );
+      renderWithI18n(<EditorPane />);
       await act(async () => {});
 
       await act(async () => {
@@ -863,11 +830,7 @@ describe('EditorPane agents-panel reload visibility', () => {
 
     try {
       await Promise.all([import('./SessionsHost'), import('./acp/AgentThreadClientBinder')]);
-      renderWithI18n(
-        <TooltipProvider>
-          <EditorPane />
-        </TooltipProvider>,
-      );
+      renderWithI18n(<EditorPane />);
       await act(async () => {});
       expect(storeListeners.size).toBeGreaterThanOrEqual(6);
 

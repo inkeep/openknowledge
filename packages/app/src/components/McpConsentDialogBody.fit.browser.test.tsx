@@ -11,7 +11,6 @@ import { toast } from '@/lib/toast';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { McpConsentDialogBody } from './McpConsentDialogBody';
 import { BaseToaster } from './ui/base-toast';
-import { TooltipProvider } from './ui/tooltip';
 
 function firstRun(tools: number, holdingEntry: number): OkMcpWiringShowPayload {
   return {
@@ -121,11 +120,7 @@ test.each([
     onTestFinished(() => page.viewport(width, height));
     await page.viewport(DESKTOP_WINDOW_DEFAULT_SIZE.width, DESKTOP_WINDOW_DEFAULT_SIZE.height);
     const store = installDesktop(firstRun(tools, holdingEntry));
-    renderWithI18n(
-      <TooltipProvider>
-        <McpConsentDialogBody store={store} />
-      </TooltipProvider>,
-    );
+    renderWithI18n(<McpConsentDialogBody store={store} />);
 
     await expect.element(page.getByRole('alertdialog', { name: /Let's get set up/ })).toBeVisible();
     expect(screen.getByTestId('alert-dialog-drag-strip')).toBeInTheDocument();
@@ -153,10 +148,10 @@ test.each([
   const unsubscribe = installOnboardingToastListener({ bridge: window.okDesktop });
   if (unsubscribe) onTestFinished(unsubscribe);
   renderWithI18n(
-    <TooltipProvider>
+    <>
       <BaseToaster />
       <McpConsentDialogBody store={store} />
-    </TooltipProvider>,
+    </>,
   );
 
   const warning = await screen.findByText(/OpenKnowledge no longer reads/);

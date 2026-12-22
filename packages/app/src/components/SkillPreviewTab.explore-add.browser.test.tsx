@@ -55,7 +55,6 @@ vi.mock('@/editor/DocumentContext', () => ({
 }));
 
 const { SkillPreviewTab } = await import('./SkillPreviewTab');
-const { TooltipProvider } = await import('@/components/ui/tooltip');
 
 const SOURCE = 'acme/skills';
 const NAME = 'grill-me';
@@ -109,11 +108,7 @@ afterEach(() => {
 });
 
 function renderPreview(source = SOURCE, name = NAME) {
-  render(
-    <TooltipProvider>
-      <SkillPreviewTab flavor="explore" source={source} name={name} subtitle={source} />
-    </TooltipProvider>,
-  );
+  render(<SkillPreviewTab flavor="explore" source={source} name={name} subtitle={source} />);
 }
 
 function writes(): SeenRequest[] {

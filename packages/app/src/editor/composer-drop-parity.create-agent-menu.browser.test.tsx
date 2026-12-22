@@ -85,7 +85,6 @@ vi.doMock('@/components/doc-panel-events', async (importOriginal) => {
   };
 });
 
-const { TooltipProvider } = await import('@/components/ui/tooltip');
 const { CreatePromptComposer } = await import('@/components/empty-state/CreatePromptComposer');
 
 let consoleErrorSpy: ReturnType<typeof vi.spyOn>;
@@ -126,11 +125,7 @@ async function chooseCursor(): Promise<void> {
 
 describe('the empty-state CreatePromptComposer with an in-app agent thread target', () => {
   function renderCreateComposer() {
-    return renderWithI18n(
-      <TooltipProvider>
-        <CreatePromptComposer scenario="new-project" />
-      </TooltipProvider>,
-    );
+    return renderWithI18n(<CreatePromptComposer scenario="new-project" />);
   }
 
   test('attach then switch to a link-opened target refuses the send and keeps the image pending, never silently stripped', async () => {

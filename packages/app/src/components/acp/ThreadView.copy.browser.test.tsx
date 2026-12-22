@@ -4,7 +4,6 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { getAgentThreadClient } from '@/lib/acp/thread-client';
 import { i18n } from '@/lib/i18n';
 import {
@@ -66,11 +65,9 @@ function mountThread(events: ThreadEvent[], overrides: Partial<ThreadInfo> = {})
   render(
     <I18nProvider i18n={i18n}>
       <QueryClientProvider client={query}>
-        <TooltipProvider>
-          <div className="h-[40rem] w-[40rem]">
-            <ThreadView info={info} />
-          </div>
-        </TooltipProvider>
+        <div className="h-[40rem] w-[40rem]">
+          <ThreadView info={info} />
+        </div>
       </QueryClientProvider>
       <div data-testid="elsewhere" className="fixed right-0 bottom-0 size-8" />
     </I18nProvider>,

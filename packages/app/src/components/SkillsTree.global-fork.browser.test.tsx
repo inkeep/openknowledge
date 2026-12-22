@@ -4,7 +4,6 @@ import { afterEach, expect, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { BaseToaster } from '@/components/ui/base-toast';
 import { shownNotices } from '@/components/ui/base-toast.test-helper';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { createEmptyEditorWorkspace } from '@/editor/editor-panes';
 import { skillPreviewTabId } from '@/editor/editor-tabs';
 import { bindBrowserBrainPrincipal, setBrowserBrainId } from '@/lib/brain-capabilities';
@@ -63,7 +62,7 @@ afterEach(() => {
 function Sidebar({ onOpen }: { onOpen: (skill: SkillsListEntry) => void }) {
   const actions = useSkillActions();
   return (
-    <TooltipProvider>
+    <>
       <BaseToaster />
       <SkillsTree
         paths={['GLOBAL/', 'GLOBAL/shared (.agents)', 'GLOBAL/shared (codex)']}
@@ -91,7 +90,7 @@ function Sidebar({ onOpen }: { onOpen: (skill: SkillsListEntry) => void }) {
         onAddSkill={() => {}}
       />
       {actions.dialogs}
-    </TooltipProvider>
+    </>
   );
 }
 

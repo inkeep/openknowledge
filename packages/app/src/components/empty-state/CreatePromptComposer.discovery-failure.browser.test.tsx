@@ -30,7 +30,6 @@ vi.doMock('@/components/handoff/useHandoffDispatch', async (importOriginal) => {
 
 const { CreatePromptComposer } = await import('./CreatePromptComposer');
 const { TerminalLaunchProvider } = await import('@/components/handoff/TerminalLaunchContext');
-const { TooltipProvider } = await import('@/components/ui/tooltip');
 
 afterEach(() => {
   cleanup();
@@ -53,11 +52,9 @@ describe('CreatePromptComposer when agent discovery fails', () => {
     setBrainRuntime(true);
 
     renderWithI18n(
-      <TooltipProvider>
-        <TerminalLaunchProvider value={null}>
-          <CreatePromptComposer scenario="new-project" />
-        </TerminalLaunchProvider>
-      </TooltipProvider>,
+      <TerminalLaunchProvider value={null}>
+        <CreatePromptComposer scenario="new-project" />
+      </TerminalLaunchProvider>,
     );
 
     const retry = await screen.findByRole('button', { name: 'Try again' }, { timeout: 10_000 });

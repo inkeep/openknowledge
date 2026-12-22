@@ -7,7 +7,6 @@ import {
   DropdownMenuContent,
   DropdownMenuTrigger,
 } from '@/components/ui/base-dropdown-menu';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { BRAIN_OPEN, type BrainOpenState, setBrainOpenState } from '@/lib/brain-open-store';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { AddPropertiesButton } from './AddPropertiesButton';
@@ -38,11 +37,7 @@ describe.each([
     test('the toolbar button is held with the reason, then adds at the open', async () => {
       act(() => setBrainOpenState(state));
       const onAddProperty = vi.fn();
-      renderWithI18n(
-        <TooltipProvider>
-          <AddPropertiesButton onAddProperty={onAddProperty} />
-        </TooltipProvider>,
-      );
+      renderWithI18n(<AddPropertiesButton onAddProperty={onAddProperty} />);
       const button = screen.getByRole('button', { name: 'Add properties' });
       expect(button.getAttribute('aria-disabled')).toBe('true');
       expect(button).toHaveAccessibleDescription(reason);

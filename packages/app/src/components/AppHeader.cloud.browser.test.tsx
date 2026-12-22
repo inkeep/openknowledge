@@ -26,7 +26,6 @@ import { installShellClients, shellNotificationsSource } from '@/cloud-web/shell
 import { emitOpenThread } from '@/comments/thread-bus';
 import { AppHeader } from '@/components/AppHeader';
 import { AppHeaderHostContext } from '@/components/app-header-host';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { setBrowserBrainId } from '@/lib/brain-capabilities';
 import { switchBrainScope } from '@/lib/brain-scope';
 import { queryClient } from '@/lib/data/query-client';
@@ -145,9 +144,7 @@ function HeaderProviders({ children }: { children: ReactNode }) {
     <I18nProvider i18n={i18n}>
       <QueryClientProvider client={queryClient}>
         <FileAccessContext value={cloud.fileAccess}>
-          <SingleFileModeProvider>
-            <TooltipProvider>{children}</TooltipProvider>
-          </SingleFileModeProvider>
+          <SingleFileModeProvider>{children}</SingleFileModeProvider>
         </FileAccessContext>
       </QueryClientProvider>
     </I18nProvider>

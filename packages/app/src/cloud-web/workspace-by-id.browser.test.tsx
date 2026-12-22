@@ -10,7 +10,6 @@ import {
 } from '@/comments/comment-draft-repository';
 import { acceptInvitation } from '@/components/invitation/invitation-data';
 import { LauncherSetupWorkspaceApp } from '@/components/setup/SetupWorkspaceApp';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { switchBrainScope } from '@/lib/brain-scope';
 import { clients } from '@/lib/data/clients/installed-clients';
 import { queryClient } from '@/lib/data/query-client';
@@ -95,9 +94,7 @@ function openAddress(address: string) {
   });
   renderWithI18n(
     <QueryClientProvider client={queryClient}>
-      <TooltipProvider>
-        <RouterProvider router={router} />
-      </TooltipProvider>
+      <RouterProvider router={router} />
     </QueryClientProvider>,
   );
   return router;
@@ -120,9 +117,7 @@ async function arriveFromSetup(choose: () => Promise<void>): Promise<string> {
   const navigations = recordDocumentNavigations();
   renderWithI18n(
     <QueryClientProvider client={queryClient}>
-      <TooltipProvider>
-        <LauncherSetupWorkspaceApp />
-      </TooltipProvider>
+      <LauncherSetupWorkspaceApp />
     </QueryClientProvider>,
   );
   await choose();

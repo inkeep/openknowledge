@@ -8,7 +8,6 @@ import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { BaseToaster } from '@/components/ui/base-toast';
 import { shownNotices } from '@/components/ui/base-toast.test-helper';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { makeImageFile } from '@/editor/composer-drop.test-helper';
 import { launchAgentThread } from '@/lib/acp/launch-agent-thread';
 import { type PassageAttachment, passageAttachment } from '@/lib/acp/passage-attachment';
@@ -4422,20 +4421,18 @@ test('deleting the chat removes its saved draft', async () => {
   const archived: ThreadInfo = { ...info, archived: true, status: 'exited' };
   connectThreads([archived]);
   renderWithI18n(
-    <TooltipProvider>
-      <ThreadHistorySearchProvider scope="draft-delete-fixture">
-        <ThreadHistoryPanel
-          threads={[archived]}
-          listStatus="loaded"
-          openThreadIds={new Set()}
-          activeThreadId={null}
-          onSelectThread={() => {}}
-          mode="docked"
-          panelId="draft-delete-history"
-          onDismiss={() => {}}
-        />
-      </ThreadHistorySearchProvider>
-    </TooltipProvider>,
+    <ThreadHistorySearchProvider scope="draft-delete-fixture">
+      <ThreadHistoryPanel
+        threads={[archived]}
+        listStatus="loaded"
+        openThreadIds={new Set()}
+        activeThreadId={null}
+        onSelectThread={() => {}}
+        mode="docked"
+        panelId="draft-delete-history"
+        onDismiss={() => {}}
+      />
+    </ThreadHistorySearchProvider>,
   );
   screen.getByTestId(`agent-thread-history-delete-${info.threadId}`).focus();
   await userEvent.keyboard('{Enter}');

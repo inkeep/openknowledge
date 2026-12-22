@@ -1,6 +1,5 @@
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import { commands, page } from 'vitest/browser';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { ThreadView } from './ThreadView';
 
@@ -28,29 +27,27 @@ test('shows both full model names in the open menu before selection', async () =
     description: 'General purpose',
   }));
   renderWithI18n(
-    <TooltipProvider>
-      <ThreadView
-        info={{
-          threadId: 'model-menu',
-          agent: { id: 'atlas', name: 'Atlas', source: 'custom' },
-          title: 'Model choices',
-          status: 'ready',
-          createdAt: 1,
-          lastActivityAt: 1,
-          lastSeq: 0,
-          configOptions: [
-            {
-              id: 'model',
-              name: 'Model',
-              category: 'model',
-              type: 'select',
-              currentValue: 'compact',
-              options: [{ value: 'compact', name: 'Compact' }, ...alternatives],
-            },
-          ],
-        }}
-      />
-    </TooltipProvider>,
+    <ThreadView
+      info={{
+        threadId: 'model-menu',
+        agent: { id: 'atlas', name: 'Atlas', source: 'custom' },
+        title: 'Model choices',
+        status: 'ready',
+        createdAt: 1,
+        lastActivityAt: 1,
+        lastSeq: 0,
+        configOptions: [
+          {
+            id: 'model',
+            name: 'Model',
+            category: 'model',
+            type: 'select',
+            currentValue: 'compact',
+            options: [{ value: 'compact', name: 'Compact' }, ...alternatives],
+          },
+        ],
+      }}
+    />,
   );
 
   await page.getByRole('button', { name: /^Agent settings/ }).click();

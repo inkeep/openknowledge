@@ -8,7 +8,6 @@ import { expectPageListDoublesToConform } from '@/components/page-list-contract.
 import { pageListDouble } from '@/components/page-list-double.test-helper';
 import { BaseToaster } from '@/components/ui/base-toast';
 import { shownNotices, waitForToastRemovals } from '@/components/ui/base-toast.test-helper';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { switchBrainScope } from '@/lib/brain-scope';
 import { routePublicApiRequests } from '@/lib/public-api-client';
 import { toast } from '@/lib/toast';
@@ -230,15 +229,13 @@ describe('InternalLinkPropPanel', () => {
     setPendingLinkEdit('m1');
 
     render(
-      <TooltipProvider>
-        <InternalLinkPropPanel
-          editor={makeEditor({ onDeleteRange: deleteRange, onUpdateAttributes: updateAttributes })}
-          nodeId="m1"
-          sourceDocumentPath="notes/source"
-          onClose={onClose}
-          onNavigate={() => false}
-        />
-      </TooltipProvider>,
+      <InternalLinkPropPanel
+        editor={makeEditor({ onDeleteRange: deleteRange, onUpdateAttributes: updateAttributes })}
+        nodeId="m1"
+        sourceDocumentPath="notes/source"
+        onClose={onClose}
+        onNavigate={() => false}
+      />,
     );
 
     await waitFor(() => {
@@ -299,15 +296,13 @@ describe('InternalLinkPropPanel', () => {
     ]);
 
     const { container } = render(
-      <TooltipProvider>
-        <InternalLinkPropPanel
-          editor={makeEditor()}
-          nodeId="m1"
-          sourceDocumentPath="all-link-types"
-          onClose={() => {}}
-          onNavigate={() => true}
-        />
-      </TooltipProvider>,
+      <InternalLinkPropPanel
+        editor={makeEditor()}
+        nodeId="m1"
+        sourceDocumentPath="all-link-types"
+        onClose={() => {}}
+        onNavigate={() => true}
+      />,
     );
 
     await screen.findByText('Preview content.');
@@ -332,15 +327,13 @@ describe('InternalLinkPropPanel', () => {
     window.location.hash = '#/somewhere-else';
 
     const { container } = render(
-      <TooltipProvider>
-        <InternalLinkPropPanel
-          editor={makeEditor()}
-          nodeId="m1"
-          sourceDocumentPath="all-link-types"
-          onClose={() => {}}
-          onNavigate={() => true}
-        />
-      </TooltipProvider>,
+      <InternalLinkPropPanel
+        editor={makeEditor()}
+        nodeId="m1"
+        sourceDocumentPath="all-link-types"
+        onClose={() => {}}
+        onNavigate={() => true}
+      />,
     );
 
     const create = container.querySelector('[data-slot="internal-link-prop-panel-create"]');
@@ -364,7 +357,7 @@ describe('InternalLinkPropPanel', () => {
     pageListHarness.pages = new Set();
 
     const { container } = render(
-      <TooltipProvider>
+      <>
         <InternalLinkPropPanel
           editor={makeEditor()}
           nodeId="m1"
@@ -373,7 +366,7 @@ describe('InternalLinkPropPanel', () => {
           onNavigate={() => true}
         />
         <BaseToaster />
-      </TooltipProvider>,
+      </>,
     );
 
     const create = container.querySelector('[data-slot="internal-link-prop-panel-create"]');
@@ -400,15 +393,13 @@ describe('InternalLinkPropPanel', () => {
     const onClose = vi.fn(() => {});
 
     const { container } = render(
-      <TooltipProvider>
-        <InternalLinkPropPanel
-          editor={makeEditor()}
-          nodeId="m1"
-          sourceDocumentPath="notes/source"
-          onClose={onClose}
-          onNavigate={onNavigate}
-        />
-      </TooltipProvider>,
+      <InternalLinkPropPanel
+        editor={makeEditor()}
+        nodeId="m1"
+        sourceDocumentPath="notes/source"
+        onClose={onClose}
+        onNavigate={onNavigate}
+      />,
     );
 
     await screen.findByText('Preview content.');

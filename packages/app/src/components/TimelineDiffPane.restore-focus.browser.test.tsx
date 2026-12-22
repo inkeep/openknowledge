@@ -11,7 +11,6 @@ import {
   restoreRefusal,
 } from '@/components/timeline-fixtures.test-helper';
 import { Button } from '@/components/ui/base-button';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { bindBrowserBrainPrincipal, setBrowserBrainId } from '@/lib/brain-capabilities';
 import { brainPrincipalFor } from '@/lib/brain-role-principal.test-helper';
 import { resetHistoryRestoresForTests } from '@/lib/history-restore';
@@ -62,11 +61,9 @@ function Timeline() {
 
 function renderTimeline() {
   renderWithI18n(
-    <TooltipProvider>
-      <div className="h-[32rem]">
-        <Timeline />
-      </div>
-    </TooltipProvider>,
+    <div className="h-[32rem]">
+      <Timeline />
+    </div>,
   );
 }
 

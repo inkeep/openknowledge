@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, expect, test, vi } from 'vitest';
 import { prepareSourceDiff } from '@/lib/diff-presentation/prepare-source-diff';
 import { DiffPresentationBody } from './DiffPresentationBody';
-import { Button } from './ui/button';
+import { Button } from './ui/base-button';
 
 vi.mock('./RenderedDiffView', () => ({ RenderedDiffView: () => null }));
 const sourceLoad = vi.hoisted(() => Promise.withResolvers());

@@ -3,7 +3,6 @@ import { cleanup, screen } from '@testing-library/react';
 import type { ComponentProps, ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { FileSidebarProvider } from '@/components/FileSidebarProvider';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { DEFAULT_DOCK_TREE } from '@/lib/dock-tree';
 import type { DocumentListing } from '@/lib/documents-fetch';
 import {
@@ -166,21 +165,19 @@ function oneDocumentListing(): DocumentListing {
 
 function renderEmptyEditorArea(panes: Pick<ComponentProps<typeof EditorArea>, 'agentsVisible'>) {
   renderWithI18n(
-    <TooltipProvider>
-      <PageListProvider>
-        <FileSidebarProvider>
-          <EditorArea
-            editorMode="wysiwyg"
-            onModeChange={() => {}}
-            activeTab="timeline"
-            onActiveTabChange={() => {}}
-            dockTree={DEFAULT_DOCK_TREE}
-            onDockTreeChange={() => {}}
-            {...panes}
-          />
-        </FileSidebarProvider>
-      </PageListProvider>
-    </TooltipProvider>,
+    <PageListProvider>
+      <FileSidebarProvider>
+        <EditorArea
+          editorMode="wysiwyg"
+          onModeChange={() => {}}
+          activeTab="timeline"
+          onActiveTabChange={() => {}}
+          dockTree={DEFAULT_DOCK_TREE}
+          onDockTreeChange={() => {}}
+          {...panes}
+        />
+      </FileSidebarProvider>
+    </PageListProvider>,
   );
 }
 

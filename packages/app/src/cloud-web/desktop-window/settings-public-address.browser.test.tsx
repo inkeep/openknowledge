@@ -13,7 +13,6 @@ import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
 import { userEvent } from 'vitest/browser';
 import { WebCreateBrainDialog } from '@/components/launcher/WebCreateBrainDialog';
 import { BaseToaster } from '@/components/ui/base-toast';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { createDesktopClients } from '@/lib/data/clients/desktop-clients';
 import { installClients } from '@/lib/data/clients/installed-clients';
 import { createLocalEndpointStandIn } from '@/lib/data/clients/local-endpoint-stand-in.test-helper';
@@ -98,10 +97,8 @@ function mount(surface: ReactElement) {
   });
   renderWithI18n(
     <QueryClientProvider client={queryClient}>
-      <TooltipProvider>
-        {surface}
-        <BaseToaster />
-      </TooltipProvider>
+      {surface}
+      <BaseToaster />
     </QueryClientProvider>,
   );
   return clipboard;

@@ -12,7 +12,6 @@ import {
 } from '@/components/navigation-targets';
 import { expectPageListDoublesToConform } from '@/components/page-list-contract.test-helper';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import {
   createEmptyEditorWorkspace,
   type EditorWorkspaceState,
@@ -45,7 +44,7 @@ function pageHash(path: string, anchor?: string | null): string {
 function AppProviders({ children }: { children: ReactNode }) {
   return (
     <PersonalSettingsTestProvider settings={{ 'editor.previewTabs': previewTabsEnabled }}>
-      <TooltipProvider>{children}</TooltipProvider>
+      {children}
     </PersonalSettingsTestProvider>
   );
 }

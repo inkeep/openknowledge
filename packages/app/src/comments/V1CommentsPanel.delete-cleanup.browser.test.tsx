@@ -76,7 +76,6 @@ vi.mock('./thread-bus', () => ({
   useOpenThread: () => 'attached',
 }));
 
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { V1CommentsPanel } from './V1CommentsPanel';
 
 const attached: CommentThread = {
@@ -111,14 +110,12 @@ const attached: CommentThread = {
 
 function renderPanel(isEditable: boolean) {
   return renderWithI18n(
-    <TooltipProvider>
-      <V1CommentsPanel
-        docId="doc_01m7p56r9wf3jtg6dpvx1et023"
-        documentPath="config.json"
-        editor={{ on: () => {}, off: () => {}, isEditable } as unknown as Editor}
-        principalId="principal-me"
-      />
-    </TooltipProvider>,
+    <V1CommentsPanel
+      docId="doc_01m7p56r9wf3jtg6dpvx1et023"
+      documentPath="config.json"
+      editor={{ on: () => {}, off: () => {}, isEditable } as unknown as Editor}
+      principalId="principal-me"
+    />,
   );
 }
 

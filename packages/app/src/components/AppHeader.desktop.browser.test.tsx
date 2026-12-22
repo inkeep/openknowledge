@@ -7,7 +7,6 @@ import type { ComponentProps, ReactNode } from 'react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { AppHeader } from '@/components/AppHeader';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { switchBrainScope } from '@/lib/brain-scope';
 import { queryClient } from '@/lib/data/query-client';
 import { setFolderSync } from '@/lib/folder-sync-store';
@@ -114,9 +113,7 @@ function showDesktopLocalBrain({ platform, instanceLabel, menu }: DesktopHostOpt
 function HeaderProviders({ children }: { children: ReactNode }) {
   return (
     <I18nProvider i18n={i18n}>
-      <QueryClientProvider client={queryClient}>
-        <TooltipProvider>{children}</TooltipProvider>
-      </QueryClientProvider>
+      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
     </I18nProvider>
   );
 }

@@ -2,7 +2,6 @@ import { cleanup, screen, waitFor } from '@testing-library/react';
 import { createRef } from 'react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import {
   ComposerMentionInput,
   type ComposerMentionInputHandle,
@@ -29,12 +28,10 @@ describe('ComposerAddMenu', () => {
     const onMention = vi.fn(() => {});
 
     renderWithI18n(
-      <TooltipProvider>
-        <ComposerAddMenu composerRef={createRef()} testId="composer-add">
-          <ComposerFilesMenuItem onFiles={() => {}} />
-          <ComposerMentionMenuItem onSelect={onMention} />
-        </ComposerAddMenu>
-      </TooltipProvider>,
+      <ComposerAddMenu composerRef={createRef()} testId="composer-add">
+        <ComposerFilesMenuItem onFiles={() => {}} />
+        <ComposerMentionMenuItem onSelect={onMention} />
+      </ComposerAddMenu>,
     );
 
     await userEvent.click(screen.getByRole('button', { name: 'Add to prompt' }));
@@ -49,11 +46,9 @@ describe('ComposerAddMenu', () => {
 
   test('pressing Escape returns keyboard focus to the add menu trigger', async () => {
     renderWithI18n(
-      <TooltipProvider>
-        <ComposerAddMenu composerRef={createRef()} testId="composer-add">
-          <ComposerMentionMenuItem onSelect={() => {}} />
-        </ComposerAddMenu>
-      </TooltipProvider>,
+      <ComposerAddMenu composerRef={createRef()} testId="composer-add">
+        <ComposerMentionMenuItem onSelect={() => {}} />
+      </ComposerAddMenu>,
     );
 
     const trigger = screen.getByRole('button', { name: 'Add to prompt' });
@@ -79,7 +74,7 @@ describe('ComposerAddMenu', () => {
     const composerRef = createRef<ComposerMentionInputHandle>();
 
     renderWithI18n(
-      <TooltipProvider>
+      <>
         <ComposerMentionInput
           ref={composerRef}
           ariaLabel="Prompt"
@@ -94,7 +89,7 @@ describe('ComposerAddMenu', () => {
             onSelect={() => composerRef.current?.openSlashCommandPicker()}
           />
         </ComposerAddMenu>
-      </TooltipProvider>,
+      </>,
     );
 
     await userEvent.click(screen.getByRole('button', { name: 'Add to prompt' }));
@@ -127,11 +122,9 @@ describe('ComposerAddMenu', () => {
     });
 
     renderWithI18n(
-      <TooltipProvider>
-        <ComposerAddMenu composerRef={createRef()} testId="composer-add">
-          <ComposerFilesMenuItem onFiles={onFiles} />
-        </ComposerAddMenu>
-      </TooltipProvider>,
+      <ComposerAddMenu composerRef={createRef()} testId="composer-add">
+        <ComposerFilesMenuItem onFiles={onFiles} />
+      </ComposerAddMenu>,
     );
 
     await userEvent.click(screen.getByRole('button', { name: 'Add to prompt' }));
@@ -148,7 +141,7 @@ describe('ComposerAddMenu', () => {
       const clickSpy = vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(() => {});
 
       renderWithI18n(
-        <TooltipProvider>
+        <>
           <ComposerMentionInput
             ref={composerRef}
             ariaLabel="Prompt"
@@ -159,7 +152,7 @@ describe('ComposerAddMenu', () => {
           <ComposerAddMenu composerRef={composerRef} testId="composer-add">
             <ComposerFilesMenuItem onFiles={() => {}} />
           </ComposerAddMenu>
-        </TooltipProvider>,
+        </>,
       );
 
       await userEvent.click(screen.getByRole('button', { name: 'Add to prompt' }));
@@ -177,7 +170,7 @@ describe('ComposerAddMenu', () => {
     const composerRef = createRef<ComposerMentionInputHandle>();
 
     renderWithI18n(
-      <TooltipProvider>
+      <>
         <ComposerMentionInput
           ref={composerRef}
           ariaLabel="Prompt"
@@ -188,7 +181,7 @@ describe('ComposerAddMenu', () => {
         <ComposerAddMenu composerRef={createRef()} testId="composer-add">
           <ComposerMentionMenuItem onSelect={() => composerRef.current?.openMentionPicker()} />
         </ComposerAddMenu>
-      </TooltipProvider>,
+      </>,
     );
 
     await userEvent.click(screen.getByRole('button', { name: 'Add to prompt' }));

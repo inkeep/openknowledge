@@ -1,10 +1,4 @@
 import type { Popover as BasePopover } from '@base-ui/react/popover';
-import type { Dialog as DialogPrimitive } from 'radix-ui';
-import type * as React from 'react';
-
-type InteractOutsideHandler = NonNullable<
-  React.ComponentProps<typeof DialogPrimitive.Content>['onInteractOutside']
->;
 
 function isToastTarget(target: EventTarget | null) {
   return (
@@ -13,18 +7,6 @@ function isToastTarget(target: EventTarget | null) {
       '[data-slot="toast-viewport"] :is([data-slot="notice-card"], [data-slot="toast-disclosure"])',
     ) !== null
   );
-}
-
-export function ignoreToastInteractOutside(
-  onInteractOutside?: InteractOutsideHandler,
-): InteractOutsideHandler {
-  return (event) => {
-    if (isToastTarget(event.target)) {
-      event.preventDefault();
-      return;
-    }
-    onInteractOutside?.(event);
-  };
 }
 
 type PopoverOpenChange = NonNullable<BasePopover.Root.Props['onOpenChange']>;

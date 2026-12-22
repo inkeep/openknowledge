@@ -26,7 +26,6 @@ import { onTestFinished, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { BrainScopeBoundary } from '@/cloud-web/BrainScopeBoundary';
 import { BaseToaster } from '@/components/ui/base-toast';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { getBrainScope, switchBrainScope } from '@/lib/brain-scope';
 import { installClientFetchWrapper } from '@/lib/client-fetch';
 import { APP_CONNECTION_TYPE } from '@/lib/client-version';
@@ -220,17 +219,10 @@ export function mountSettingsSection(
           enableSystem
           storageKey="ok-theme-v1"
         >
-          <TooltipProvider>
-            <SettingsRoot place={place}>
-              <BrainBoundary
-                section={section}
-                host={host}
-                queries={queries}
-                requested={requested}
-              />
-            </SettingsRoot>
-            <BaseToaster />
-          </TooltipProvider>
+          <SettingsRoot place={place}>
+            <BrainBoundary section={section} host={host} queries={queries} requested={requested} />
+          </SettingsRoot>
+          <BaseToaster />
         </ThemeProvider>
       </QueryClientProvider>
     </I18nProvider>,

@@ -7,7 +7,6 @@ import { toast } from '@/lib/toast';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { McpConsentDialogBody } from './McpConsentDialogBody';
 import { BaseToaster } from './ui/base-toast';
-import { TooltipProvider } from './ui/tooltip';
 
 const PAYLOAD: OkMcpWiringShowPayload = {
   origin: 'first-run',
@@ -74,13 +73,11 @@ function renderCloudSetup(payload: OkMcpWiringShowPayload = PAYLOAD, refusals: s
     subscribe: () => () => {},
   };
   renderWithI18n(
-    <TooltipProvider>
-      <McpConsentDialogBody
-        payload={payload}
-        store={store}
-        toast={{ error: () => {}, warning: () => {}, message: () => {} }}
-      />
-    </TooltipProvider>,
+    <McpConsentDialogBody
+      payload={payload}
+      store={store}
+      toast={{ error: () => {}, warning: () => {}, message: () => {} }}
+    />,
   );
   return confirms;
 }
@@ -176,10 +173,10 @@ test('an unticked Finish that leaves edited copies in place names each folder as
     subscribe: () => () => {},
   };
   renderWithI18n(
-    <TooltipProvider>
+    <>
       <McpConsentDialogBody payload={payload} store={store} />
       <BaseToaster />
-    </TooltipProvider>,
+    </>,
   );
 
   await userEvent.click(screen.getByTestId(SKILL));

@@ -2,7 +2,6 @@ import type { CommentThread } from '@inkeep/openknowledge-core/comments-api';
 import { cleanup, fireEvent, screen, within } from '@testing-library/react';
 import type { Editor } from '@tiptap/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { FIXTURE_BRAIN_ID } from '@/test-utils/file-items.test-helper';
 import { render } from '@/test-utils/render-with-queries.test-helper';
 import type { CommentsSnapshot } from './v1-store';
@@ -121,9 +120,7 @@ function thread(threadId: string, docId: string, documentPath: string): CommentT
 
 function renderTab(onDestinationComplete: (target: HTMLElement) => void) {
   render(
-    <TooltipProvider>
-      <CommentsTab documentPath="notes/current" onDestinationComplete={onDestinationComplete} />
-    </TooltipProvider>,
+    <CommentsTab documentPath="notes/current" onDestinationComplete={onDestinationComplete} />,
   );
 }
 

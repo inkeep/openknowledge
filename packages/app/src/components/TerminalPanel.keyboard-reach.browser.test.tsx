@@ -7,7 +7,6 @@ import { trackedTerminalPaneAnswers } from '@/cloud-web/desktop-window/terminal-
 import { installDesktop, uninstallDesktop } from '@/components/CloudFolderBadge.test-helper';
 import { BaseToaster } from '@/components/ui/base-toast';
 import { PaneCard } from '@/components/ui/pane-card';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { toast } from '@/lib/toast';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 
@@ -35,7 +34,7 @@ function TerminalPane({
 }) {
   const [container, setContainer] = useState<HTMLDivElement | null>(null);
   return (
-    <TooltipProvider>
+    <>
       <PaneCard pane="terminal" style={{ width: 1000, height: 600 }}>
         <div ref={setContainer} className="flex min-h-0 flex-1 flex-col overflow-hidden" />
       </PaneCard>
@@ -52,7 +51,7 @@ function TerminalPane({
         onRequestEditorFocus={() => {}}
       />
       <BaseToaster />
-    </TooltipProvider>
+    </>
   );
 }
 

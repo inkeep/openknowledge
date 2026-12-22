@@ -5,7 +5,6 @@ import type { ReactNode } from 'react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { BRAIN_OPEN, type BrainOpenState, setBrainOpenState } from '@/lib/brain-open-store';
 import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
 import { setBrowserSingleFileSession } from '@/lib/local-single-file-host';
@@ -83,15 +82,13 @@ function mountPanel(onClose: () => void = () => {}) {
     extensionManager: { extensions: [] },
   } as unknown as Editor;
   renderWithI18n(
-    <TooltipProvider>
-      <InternalLinkPropPanel
-        editor={editor}
-        nodeId="m1"
-        sourceDocumentPath="notes/source"
-        onClose={onClose}
-        onNavigate={() => false}
-      />
-    </TooltipProvider>,
+    <InternalLinkPropPanel
+      editor={editor}
+      nodeId="m1"
+      sourceDocumentPath="notes/source"
+      onClose={onClose}
+      onNavigate={() => false}
+    />,
   );
   return calls;
 }
@@ -142,24 +139,22 @@ describe("InternalLinkPropPanel's file: link row", () => {
     try {
       const navigations: boolean[] = [];
       renderWithI18n(
-        <TooltipProvider>
-          <InternalLinkPropPanel
-            editor={
-              {
-                state: { doc: { textBetween: () => 'report' } },
-                view: { dom: document.createElement('div') },
-                extensionManager: { extensions: [] },
-              } as unknown as Editor
-            }
-            nodeId="m1"
-            sourceDocumentPath="notes/source"
-            onClose={() => {}}
-            onNavigate={(newTab) => {
-              navigations.push(newTab);
-              return true;
-            }}
-          />
-        </TooltipProvider>,
+        <InternalLinkPropPanel
+          editor={
+            {
+              state: { doc: { textBetween: () => 'report' } },
+              view: { dom: document.createElement('div') },
+              extensionManager: { extensions: [] },
+            } as unknown as Editor
+          }
+          nodeId="m1"
+          sourceDocumentPath="notes/source"
+          onClose={() => {}}
+          onNavigate={(newTab) => {
+            navigations.push(newTab);
+            return true;
+          }}
+        />,
       );
 
       await userEvent.click(screen.getByRole('link'));
@@ -177,23 +172,21 @@ describe("InternalLinkPropPanel's file: link row", () => {
     showLocalBrain();
     try {
       renderWithI18n(
-        <TooltipProvider>
-          <InternalLinkPropPanel
-            editor={
-              {
-                state: { doc: { textBetween: () => 'report' } },
-                view: { dom: document.createElement('div') },
-                extensionManager: {
-                  extensions: [{ name: 'link', options: { opensFileUrlLinks: false } }],
-                },
-              } as unknown as Editor
-            }
-            nodeId="m1"
-            sourceDocumentPath="notes/source"
-            onClose={() => {}}
-            onNavigate={() => true}
-          />
-        </TooltipProvider>,
+        <InternalLinkPropPanel
+          editor={
+            {
+              state: { doc: { textBetween: () => 'report' } },
+              view: { dom: document.createElement('div') },
+              extensionManager: {
+                extensions: [{ name: 'link', options: { opensFileUrlLinks: false } }],
+              },
+            } as unknown as Editor
+          }
+          nodeId="m1"
+          sourceDocumentPath="notes/source"
+          onClose={() => {}}
+          onNavigate={() => true}
+        />,
       );
 
       expect(screen.getByText(REPORT)).toBeVisible();
@@ -211,24 +204,22 @@ describe("InternalLinkPropPanel's file: link row", () => {
     try {
       const navigations: boolean[] = [];
       renderWithI18n(
-        <TooltipProvider>
-          <InternalLinkPropPanel
-            editor={
-              {
-                state: { doc: { textBetween: () => 'report' } },
-                view: { dom: document.createElement('div') },
-                extensionManager: { extensions: [] },
-              } as unknown as Editor
-            }
-            nodeId="m1"
-            sourceDocumentPath="notes/source"
-            onClose={() => {}}
-            onNavigate={(newTab) => {
-              navigations.push(newTab);
-              return true;
-            }}
-          />
-        </TooltipProvider>,
+        <InternalLinkPropPanel
+          editor={
+            {
+              state: { doc: { textBetween: () => 'report' } },
+              view: { dom: document.createElement('div') },
+              extensionManager: { extensions: [] },
+            } as unknown as Editor
+          }
+          nodeId="m1"
+          sourceDocumentPath="notes/source"
+          onClose={() => {}}
+          onNavigate={(newTab) => {
+            navigations.push(newTab);
+            return true;
+          }}
+        />,
       );
 
       const row = screen.getByRole('link');

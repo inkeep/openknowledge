@@ -2,7 +2,6 @@ import { parseDeviceBrainId } from '@inkeep/openknowledge-core/names';
 import { act, cleanup, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test } from 'vitest';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { switchBrainScope } from '@/lib/brain-scope';
 import {
   __resetLocalMenuActionBusForTests,
@@ -30,11 +29,7 @@ function installDesktopBridge(): void {
 }
 
 async function reportFromTheMenu(): Promise<HTMLElement> {
-  renderWithI18n(
-    <TooltipProvider>
-      <ReportBugMenuTrigger />
-    </TooltipProvider>,
-  );
+  renderWithI18n(<ReportBugMenuTrigger />);
   act(() => emitLocalMenuAction('report-bug'));
   const dialog = await screen.findByRole('dialog', { name: 'Report a bug' }, { timeout: 15_000 });
   await userEvent.click(within(dialog).getByRole('button', { name: "What's sent" }));

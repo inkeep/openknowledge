@@ -225,8 +225,6 @@ describe('globals.css Electron drag-region neutralization', () => {
 
   test('an open tooltip turns the drag region off so the pointer leaving its trigger reaches the page', () => {
     const selector = noDrag[0]?.prelude ?? '';
-    expect(selector).toContain('[data-slot="tooltip-content"][data-state="delayed-open"]');
-    expect(selector).toContain('[data-slot="tooltip-content"][data-state="instant-open"]');
     expect(selector).toContain('[data-slot="tooltip-content"][data-open]');
   });
 

@@ -41,6 +41,7 @@ import { assertNeverAssetView, assetVersionViewOf, viewerExtensionOf } from '@/l
 import { CLOUD_UNAVAILABLE_OFFLINE_MESSAGE } from '@/lib/cloud-connection-copy';
 import { isCloudNetworkError } from '@/lib/cloud-network-error';
 import { historyRefusalMessage } from '@/lib/history-refusal';
+import { isTooltipOpen } from '@/lib/overlay-layers';
 import { useCloudOfflineRetry } from '@/lib/use-cloud-offline-retry';
 import { cn } from '@/lib/utils';
 
@@ -278,6 +279,7 @@ export function FileVersionPreview({
   const ready = shownState.kind === 'ready' ? shownState : null;
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (event.key !== 'Escape' || event.nativeEvent.isComposing || event.defaultPrevented) return;
+    if (isTooltipOpen()) return;
     event.preventDefault();
     onClose();
   };

@@ -7,7 +7,6 @@ import { userEvent } from 'vitest/browser';
 import { Awareness } from 'y-protocols/awareness';
 import * as Y from 'yjs';
 import { markPageAsCloudWeb } from '@/cloud-web/cloud-web-shell.test-helper';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { dynamicActivate } from '@/lib/activate-locale';
 import { bindBrowserBrainPrincipal, setBrowserBrainId } from '@/lib/brain-capabilities';
 import { brainPrincipalFor } from '@/lib/brain-role-principal.test-helper';
@@ -107,11 +106,11 @@ function signedInAs(principalId: string): void {
 function showFollowing(participants: readonly AgentParticipant[]) {
   publishPresence(participants);
   return renderWithI18n(
-    <TooltipProvider>
+    <>
       <AgentFollowHost />
       <PresenceBar current={[...participants]} crossDoc={[]} />
       <FollowFrame />
-    </TooltipProvider>,
+    </>,
   );
 }
 
@@ -124,11 +123,7 @@ function pillLabel(): string | null | undefined {
 }
 
 function showPresence(participants: readonly AgentParticipant[]) {
-  return renderWithI18n(
-    <TooltipProvider>
-      <PresenceBar current={[...participants]} crossDoc={[]} />
-    </TooltipProvider>,
-  );
+  return renderWithI18n(<PresenceBar current={[...participants]} crossDoc={[]} />);
 }
 
 test("names each agent's owner in history's wording", () => {

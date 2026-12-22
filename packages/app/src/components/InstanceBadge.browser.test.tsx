@@ -1,7 +1,6 @@
 import { cleanup, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { withAppStylesheet } from '../../tests/foundation/theme-cases.test-helper';
 import { InstanceBadge } from './InstanceBadge';
@@ -21,11 +20,7 @@ function expectAnnouncedInPlaceOfLabel(badge: HTMLElement, label: string, announ
 }
 
 function renderInstanceBadge(className?: string) {
-  return renderWithI18n(
-    <TooltipProvider>
-      <InstanceBadge className={className} />
-    </TooltipProvider>,
-  );
+  return renderWithI18n(<InstanceBadge className={className} />);
 }
 
 describe('InstanceBadge runtime behavior', () => {

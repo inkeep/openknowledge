@@ -2299,7 +2299,7 @@ describe('CommandPalette ⌘K — overlay gate', () => {
 
   test('does not open on ⌘K while another dialog owns the keyboard', async () => {
     const { Dialog, DialogContent, DialogDescription, DialogTitle } = await import(
-      '@/components/ui/dialog'
+      '@/components/ui/base-dialog'
     );
     const { CommandPalette } = await import('./CommandPalette');
     const onOpenChange = vi.fn(() => {});
@@ -2355,7 +2355,7 @@ describe('CommandPalette ⌘K — overlay gate', () => {
 
   test('suppresses the browser default on the palette chord even when another dialog owns the keyboard', async () => {
     const { Dialog, DialogContent, DialogDescription, DialogTitle } = await import(
-      '@/components/ui/dialog'
+      '@/components/ui/base-dialog'
     );
     const { CommandPalette } = await import('./CommandPalette');
     const onOpenChange = vi.fn(() => {});

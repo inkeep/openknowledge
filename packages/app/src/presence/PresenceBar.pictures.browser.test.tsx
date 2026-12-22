@@ -1,7 +1,6 @@
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, assert, describe, expect, test, vi } from 'vitest';
 import { page } from 'vitest/browser';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { withAppStylesheet } from '../../tests/foundation/theme-cases.test-helper';
 import { PresenceBar } from './PresenceBar';
 import type { HumanParticipant } from './participant-model';
@@ -47,11 +46,7 @@ function person(principalId: string, name: string, image?: string): HumanPartici
 }
 
 function showPresence(participants: readonly HumanParticipant[]) {
-  return render(
-    <TooltipProvider>
-      <PresenceBar current={[...participants]} crossDoc={[]} />
-    </TooltipProvider>,
-  );
+  return render(<PresenceBar current={[...participants]} crossDoc={[]} />);
 }
 
 function badge(name: string): HTMLElement {

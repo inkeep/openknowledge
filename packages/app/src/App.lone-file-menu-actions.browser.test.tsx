@@ -8,7 +8,6 @@ import { subscribeToTerminalLaunchRequests } from '@/components/handoff/terminal
 import { pageListDouble } from '@/components/page-list-double.test-helper';
 import { BaseToaster } from '@/components/ui/base-toast';
 import { shownNotices as shownToasts } from '@/components/ui/base-toast.test-helper';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { registerAgent, reloadRegisteredAgentsFromStorage } from '@/lib/acp/registered-agents';
 import { enterLoneFile, switchBrainScope } from '@/lib/brain-scope';
 import { queryClient } from '@/lib/data/query-client';
@@ -221,10 +220,8 @@ function installDesktopBridge({ ptyAvailable }: { ptyAvailable: boolean }): void
 async function renderLoneFileApp(): Promise<void> {
   renderWithI18n(
     <QueryClientProvider client={queryClient}>
-      <TooltipProvider>
-        <App />
-        <BaseToaster />
-      </TooltipProvider>
+      <App />
+      <BaseToaster />
     </QueryClientProvider>,
   );
   await waitFor(() => expect(openTargetTransitionMock).toHaveBeenCalled());

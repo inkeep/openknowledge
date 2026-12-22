@@ -3,7 +3,6 @@ import { afterAll, afterEach, beforeAll, expect, onTestFinished, test, vi } from
 import { cdp, commands, page } from 'vitest/browser';
 import { CommentedDocProvider } from '@/comments/CommentedDocContext';
 import { PropertyCommentButton } from '@/comments/PropertyCommentButton';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { FrontmatterRow } from './FrontmatterRow';
 
@@ -37,32 +36,30 @@ async function emulateTouch(): Promise<void> {
 
 function renderRow(readOnly: boolean): void {
   renderWithI18n(
-    <TooltipProvider>
-      <CommentedDocProvider documentPath="notes" docId="doc-1">
-        <FrontmatterRow
-          keyName="reviewed"
-          value={true}
-          declared="boolean"
-          sortableId={readOnly ? undefined : 'reviewed 0'}
-          readOnly={readOnly}
-          onCommit={() => {}}
-          onChangeType={() => {}}
-          onRemove={readOnly ? undefined : () => {}}
-          rename={
-            readOnly
-              ? undefined
-              : {
-                  state: null,
-                  onBegin: () => {},
-                  onChangeDraft: () => {},
-                  onCommit: () => {},
-                  onCancel: () => {},
-                }
-          }
-          actionSlot={<PropertyCommentButton propertyKey="reviewed" />}
-        />
-      </CommentedDocProvider>
-    </TooltipProvider>,
+    <CommentedDocProvider documentPath="notes" docId="doc-1">
+      <FrontmatterRow
+        keyName="reviewed"
+        value={true}
+        declared="boolean"
+        sortableId={readOnly ? undefined : 'reviewed 0'}
+        readOnly={readOnly}
+        onCommit={() => {}}
+        onChangeType={() => {}}
+        onRemove={readOnly ? undefined : () => {}}
+        rename={
+          readOnly
+            ? undefined
+            : {
+                state: null,
+                onBegin: () => {},
+                onChangeDraft: () => {},
+                onCommit: () => {},
+                onCancel: () => {},
+              }
+        }
+        actionSlot={<PropertyCommentButton propertyKey="reviewed" />}
+      />
+    </CommentedDocProvider>,
   );
 }
 

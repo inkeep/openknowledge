@@ -21,7 +21,6 @@ vi.mock('@/editor/DocumentContext', () => ({
 }));
 
 const { SkillPreviewTab } = await import('./SkillPreviewTab');
-const { TooltipProvider } = await import('@/components/ui/tooltip');
 
 const ETAG = `"sha256-${'0'.repeat(64)}"`;
 const PLUGIN_SKILL = '/home/.claude/plugins/cache/team/eng/1.0.0/skills/review';
@@ -60,11 +59,7 @@ function preview(props: {
   level: 'global' | 'project';
   path?: string;
 }) {
-  render(
-    <TooltipProvider>
-      <SkillPreviewTab flavor="detected" subtitle="claude" {...props} />
-    </TooltipProvider>,
-  );
+  render(<SkillPreviewTab flavor="detected" subtitle="claude" {...props} />);
 }
 
 const viewerText = () => screen.queryByTestId('skill-md-viewer')?.textContent ?? '';

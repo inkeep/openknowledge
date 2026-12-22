@@ -2,7 +2,6 @@ import { act, cleanup, waitFor } from '@testing-library/react';
 import { type ReactNode, useSyncExternalStore } from 'react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { setBrowserBrainEntryAccess } from '@/lib/brain-capabilities';
 import type { createPageRequest as CreatePageRequest } from '@/lib/create-page-request';
 import {
@@ -144,11 +143,7 @@ vi.doMock('@/components/FileSidebarProvider', async (importOriginal) => {
 const { App } = await import('./App');
 
 function renderApp() {
-  return renderWithI18n(
-    <TooltipProvider>
-      <App />
-    </TooltipProvider>,
-  );
+  return renderWithI18n(<App />);
 }
 
 describe('arriving from Home to create a named file', () => {

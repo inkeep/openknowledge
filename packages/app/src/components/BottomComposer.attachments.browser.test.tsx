@@ -200,24 +200,15 @@ function sendButton() {
 
 async function renderComposer() {
   const { BottomComposer } = await import('./BottomComposer');
-  const { TooltipProvider } = await import('@/components/ui/tooltip');
   const { TerminalLaunchProvider } = await import('@/components/handoff/TerminalLaunchContext');
   if (activeSurface === 'create') {
     const { CreatePromptComposer } = await import('./empty-state/CreatePromptComposer');
-    return renderWithI18n(
-      <TooltipProvider>
-        <CreatePromptComposer scenario="new-project" />
-      </TooltipProvider>,
-    );
+    return renderWithI18n(<CreatePromptComposer scenario="new-project" />);
   }
   return renderWithI18n(
-    <TooltipProvider>
-      <TerminalLaunchProvider
-        value={{ launchInTerminal: () => {}, installedClis: { claude: true } }}
-      >
-        <BottomComposer documentPath="notes.md" surface="wysiwyg" />
-      </TerminalLaunchProvider>
-    </TooltipProvider>,
+    <TerminalLaunchProvider value={{ launchInTerminal: () => {}, installedClis: { claude: true } }}>
+      <BottomComposer documentPath="notes.md" surface="wysiwyg" />
+    </TerminalLaunchProvider>,
   );
 }
 

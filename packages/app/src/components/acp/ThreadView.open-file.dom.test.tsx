@@ -10,7 +10,6 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { ResolvedNavigationTarget } from '@/components/navigation-targets';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { __resetPageListCacheForTests, setPageListCache } from '@/editor/page-list-cache';
 import {
   ECHO_AGENT,
@@ -113,9 +112,7 @@ function view(info: ThreadInfo) {
   return (
     <I18nProvider i18n={i18n}>
       <QueryClientProvider client={query}>
-        <TooltipProvider>
-          <ThreadView info={info} />
-        </TooltipProvider>
+        <ThreadView info={info} />
       </QueryClientProvider>
     </I18nProvider>
   );

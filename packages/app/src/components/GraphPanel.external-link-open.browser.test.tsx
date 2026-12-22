@@ -2,7 +2,6 @@ import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { PageListProvider } from '@/components/PageListContext';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { showCloudBrainInDesktopWindow } from '@/lib/cloud-media-window.test-helper';
 import { brainApiRoute } from '@/test-utils/brain-api-fetch.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
@@ -33,9 +32,7 @@ afterEach(() => {
 async function expandAndSelectExternal() {
   renderWithI18n(
     <PageListProvider enabled={false}>
-      <TooltipProvider>
-        <GraphPanel activePath="docs/Active" />
-      </TooltipProvider>
+      <GraphPanel activePath="docs/Active" />
     </PageListProvider>,
   );
 

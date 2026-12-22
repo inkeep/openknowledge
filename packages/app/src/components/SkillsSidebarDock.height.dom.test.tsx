@@ -2,7 +2,6 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { createQueryClient } from '@/lib/data/query-client';
 
 let sectionRows: string[] = [];
@@ -61,12 +60,7 @@ afterEach(() => {
 });
 
 function renderDock(props: { filesOpen?: boolean } = {}) {
-  return render(
-    <TooltipProvider>
-      <SkillsSidebarDock {...props} />
-    </TooltipProvider>,
-    { wrapper: withQueries },
-  );
+  return render(<SkillsSidebarDock {...props} />, { wrapper: withQueries });
 }
 
 function expand() {
@@ -94,11 +88,7 @@ test('the dock still shows its rows when the list lands after the open', () => {
 
   sectionRows = Array.from({ length: 134 }, (_, i) => `skill ${i}`);
   boxHeight = 2400;
-  rerender(
-    <TooltipProvider>
-      <SkillsSidebarDock />
-    </TooltipProvider>,
-  );
+  rerender(<SkillsSidebarDock />);
 
   screen.getByText('skill 133');
   expect(content().style.height).toBe('');

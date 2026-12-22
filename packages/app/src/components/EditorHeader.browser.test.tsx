@@ -5,7 +5,6 @@ import { type ComponentProps, type ReactNode, useState } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { Button } from '@/components/ui/base-button';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { DEFAULT_DOCK_TREE, type DockNode } from '@/lib/dock-tree';
 import {
   __resetPaneVisibilityStoreForTests,
@@ -140,11 +139,7 @@ function publishPanes({ terminal = true }: { terminal?: boolean } = {}) {
 
 async function renderHeader(tabs?: ReactNode) {
   const { EditorHeader } = await import('./EditorHeader');
-  const tree = (nextTabs?: ReactNode) => (
-    <TooltipProvider delayDuration={0}>
-      <EditorHeader>{nextTabs}</EditorHeader>
-    </TooltipProvider>
-  );
+  const tree = (nextTabs?: ReactNode) => <EditorHeader>{nextTabs}</EditorHeader>;
   render(tree(tabs));
   return document.querySelector('header') as HTMLElement;
 }
@@ -177,11 +172,7 @@ describe('EditorHeader runtime behavior', () => {
     setElectronHost(true);
     singleFile = true;
     const { EditorHeader } = await import('./EditorHeader');
-    render(
-      <TooltipProvider delayDuration={0}>
-        <EditorHeader trailing={<button type="button">Show document information</button>} />
-      </TooltipProvider>,
-    );
+    render(<EditorHeader trailing={<button type="button">Show document information</button>} />);
 
     const header = document.querySelector('[data-editor-header]') as HTMLElement;
     const tabs = header.querySelector('[data-editor-header-tabs]') as HTMLElement;
@@ -281,11 +272,9 @@ describe('EditorHeader runtime behavior', () => {
   test('tabs paint on the first render, with no header chrome to measure first', async () => {
     const { EditorHeader } = await import('./EditorHeader');
     const markup = renderToStaticMarkup(
-      <TooltipProvider delayDuration={0}>
-        <EditorHeader>
-          <div>restored tabs</div>
-        </EditorHeader>
-      </TooltipProvider>,
+      <EditorHeader>
+        <div>restored tabs</div>
+      </EditorHeader>,
     );
     const container = document.createElement('div');
     container.innerHTML = markup;
@@ -343,11 +332,7 @@ describe('EditorHeader runtime behavior', () => {
     const restoreMetrics = mockHeaderMetrics({ header: 107, leading: 57, trailing: 218 });
     try {
       const { EditorHeader } = await import('./EditorHeader');
-      render(
-        <TooltipProvider delayDuration={0}>
-          <EditorHeader noteModeToggle={<button type="button">mode switch</button>} />
-        </TooltipProvider>,
-      );
+      render(<EditorHeader noteModeToggle={<button type="button">mode switch</button>} />);
 
       const leadingZone = document.querySelector(
         '[data-editor-header-leading-actions]',
@@ -389,11 +374,7 @@ describe('EditorHeader runtime behavior', () => {
     setNoteHost();
     publishPanes();
     const { EditorHeader } = await import('./EditorHeader');
-    render(
-      <TooltipProvider delayDuration={0}>
-        <EditorHeader />
-      </TooltipProvider>,
-    );
+    render(<EditorHeader />);
 
     expect(document.querySelector('[data-editor-header-actions]')).not.toBeNull();
     expect(screen.queryByRole('group', { name: 'Panels' })).toBeNull();
@@ -435,26 +416,24 @@ describe('EditorHeader runtime behavior', () => {
     function Workspace() {
       const [tree, setTree] = useState<DockNode>(DEFAULT_DOCK_TREE);
       return (
-        <TooltipProvider delayDuration={0}>
-          <DockWorkspace
-            tree={tree}
-            visible={{ editor: true, agents: true, terminal: true }}
-            units={{
-              editor: (
-                <EditorHeader>
-                  <div data-testid="editor-tabs">tabs</div>
-                </EditorHeader>
-              ),
-              agents: <div>Agents</div>,
-              terminal: <div>Terminal</div>,
-            }}
-            gap={8}
-            minExtent={() => ({ width: 100, height: 100 })}
-            paneLabel={(pane) => pane}
-            onTreeChange={setTree}
-            redockable
-          />
-        </TooltipProvider>
+        <DockWorkspace
+          tree={tree}
+          visible={{ editor: true, agents: true, terminal: true }}
+          units={{
+            editor: (
+              <EditorHeader>
+                <div data-testid="editor-tabs">tabs</div>
+              </EditorHeader>
+            ),
+            agents: <div>Agents</div>,
+            terminal: <div>Terminal</div>,
+          }}
+          gap={8}
+          minExtent={() => ({ width: 100, height: 100 })}
+          paneLabel={(pane) => pane}
+          onTreeChange={setTree}
+          redockable
+        />
       );
     }
     render(<Workspace />);
@@ -499,11 +478,9 @@ describe('EditorHeader runtime behavior', () => {
     setElectronHost(true);
     const { EditorHeader } = await import('./EditorHeader');
     render(
-      <TooltipProvider delayDuration={0}>
-        <EditorHeader trailing={<button type="button">toggle</button>}>
-          <div data-testid="editor-tabs">tabs</div>
-        </EditorHeader>
-      </TooltipProvider>,
+      <EditorHeader trailing={<button type="button">toggle</button>}>
+        <div data-testid="editor-tabs">tabs</div>
+      </EditorHeader>,
     );
     const header = document.querySelector('header') as HTMLElement;
     const tabHost = header.querySelector('[data-editor-header-tabs]') as HTMLElement;
@@ -530,11 +507,9 @@ describe('EditorHeader runtime behavior', () => {
   test('a brain window tab row shows its trailing slot only while the row is at least 240px wide', async () => {
     const { EditorHeader } = await import('./EditorHeader');
     render(
-      <TooltipProvider delayDuration={0}>
-        <EditorHeader trailing={<button type="button">toggle</button>}>
-          <div data-testid="editor-tabs">tabs</div>
-        </EditorHeader>
-      </TooltipProvider>,
+      <EditorHeader trailing={<button type="button">toggle</button>}>
+        <div data-testid="editor-tabs">tabs</div>
+      </EditorHeader>,
     );
     const header = document.querySelector('header') as HTMLElement;
     const trailing = header.querySelector('[data-editor-header-trailing]') as HTMLElement;
@@ -549,16 +524,14 @@ describe('EditorHeader runtime behavior', () => {
     const { EditorHeader } = await import('./EditorHeader');
     const content = (trailing = true) => (
       <div data-testid="header-container" style={{ width: 320 }}>
-        <TooltipProvider delayDuration={0}>
-          <EditorHeader trailing={trailing ? <Button size="icon-sm">toggle</Button> : undefined}>
-            <div
-              data-testid="tab-reservation"
-              style={{ flex: 1, paddingInlineEnd: 'var(--editor-header-trailing-width, 0px)' }}
-            >
-              tabs
-            </div>
-          </EditorHeader>
-        </TooltipProvider>
+        <EditorHeader trailing={trailing ? <Button size="icon-sm">toggle</Button> : undefined}>
+          <div
+            data-testid="tab-reservation"
+            style={{ flex: 1, paddingInlineEnd: 'var(--editor-header-trailing-width, 0px)' }}
+          >
+            tabs
+          </div>
+        </EditorHeader>
       </div>
     );
     const view = render(content());

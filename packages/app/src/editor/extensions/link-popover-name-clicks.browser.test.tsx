@@ -11,7 +11,6 @@ import { commands, page, userEvent } from 'vitest/browser';
 import { FileAccessContext } from '@/cloud-web/file-access';
 import { type PageList, pageListDouble } from '@/components/page-list-double.test-helper';
 import { BaseToaster } from '@/components/ui/base-toast';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { documentIndexOf } from '@/editor/document-index';
 import { dynamicActivate } from '@/lib/activate-locale';
 import { brainScopeFromPath, initializeBrainScope } from '@/lib/brain-scope';
@@ -120,10 +119,8 @@ function mountNote(markdown: string, editable: boolean): { host: HTMLElement; ed
   renderWithI18n(
     <FileAccessContext value={null}>
       <SingleFileModeProvider>
-        <TooltipProvider>
-          <BaseToaster />
-          <InteractionLayerView store={layer.store} />
-        </TooltipProvider>
+        <BaseToaster />
+        <InteractionLayerView store={layer.store} />
       </SingleFileModeProvider>
     </FileAccessContext>,
   );

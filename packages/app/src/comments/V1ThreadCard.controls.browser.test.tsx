@@ -27,7 +27,6 @@ vi.mock('@/lib/current-branch-store', () => ({
   getBranchSnapshot: () => 'main',
 }));
 
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { pageBrainKey } from '@/lib/storage-scope';
 import { CommentOutboxProvider } from './CommentOutboxStatus';
 import { listCommentOutbox, openCommentDraftSession } from './comment-draft-repository';
@@ -90,21 +89,19 @@ function renderCard({
 } = {}) {
   renderWithI18n(
     <CommentOutboxProvider>
-      <TooltipProvider>
-        <V1ThreadCard
-          thread={thread(messages, visibility)}
-          anchorState="attached"
-          anchorText="Selected passage"
-          principalId={principalId}
-          principalReadiness={principalReadiness}
-          active
-          focused={false}
-          cardRef={() => {}}
-          onDeleteMessage={onDeleteMessage}
-          onStatus={async () => ({ kind: 'applied' as const })}
-          onDeleteThread={async () => ({ kind: 'applied' as const })}
-        />
-      </TooltipProvider>
+      <V1ThreadCard
+        thread={thread(messages, visibility)}
+        anchorState="attached"
+        anchorText="Selected passage"
+        principalId={principalId}
+        principalReadiness={principalReadiness}
+        active
+        focused={false}
+        cardRef={() => {}}
+        onDeleteMessage={onDeleteMessage}
+        onStatus={async () => ({ kind: 'applied' as const })}
+        onDeleteThread={async () => ({ kind: 'applied' as const })}
+      />
     </CommentOutboxProvider>,
   );
 }

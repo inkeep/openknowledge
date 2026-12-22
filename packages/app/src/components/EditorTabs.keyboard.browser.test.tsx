@@ -5,7 +5,6 @@ import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } fro
 import { userEvent } from 'vitest/browser';
 import { markPageAsCloudWeb } from '@/cloud-web/cloud-web-shell.test-helper';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { bindBrowserBrainPrincipal, setBrowserBrainId } from '@/lib/brain-capabilities';
 import { brainPrincipalFor } from '@/lib/brain-role-principal.test-helper';
 import { publishStudioPaths } from '@/lib/studio-doc-views';
@@ -166,9 +165,7 @@ function KeyboardDndTabs() {
       }}
       sensors={sensors}
     >
-      <TooltipProvider>
-        <EditorTabs paneId="pane-a" />
-      </TooltipProvider>
+      <EditorTabs paneId="pane-a" />
     </DndContext>
   );
 }

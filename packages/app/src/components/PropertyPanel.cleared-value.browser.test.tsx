@@ -3,7 +3,6 @@ import { readFmMap } from '@inkeep/openknowledge-core';
 import { cleanup, screen } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { PropertyProvider } from './PropertyContext';
 import { PropertyPanel } from './PropertyPanel';
@@ -27,11 +26,9 @@ function renderPanelWith(source: string) {
   const ytext = provider.document.getText('source');
   provider.document.transact(() => ytext.insert(0, source));
   renderWithI18n(
-    <TooltipProvider>
-      <PropertyProvider>
-        <PropertyPanel provider={provider} />
-      </PropertyProvider>
-    </TooltipProvider>,
+    <PropertyProvider>
+      <PropertyPanel provider={provider} />
+    </PropertyProvider>,
   );
   return () => readFmMap(ytext.toString());
 }

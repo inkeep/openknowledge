@@ -66,7 +66,6 @@ vi.mock('./v1-client', async (importOriginal) => ({
   deleteCommentMessage: fixture.deleteMessage,
 }));
 
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { bindSystemChannel } from '@/lib/system-channel-liveness';
 import { CommentMarginRail } from './CommentMarginRail';
 import { setCommentsAvailable } from './provider';
@@ -217,7 +216,7 @@ async function mountDocument(
 
 function renderDocument(editor: Editor, view: 'doc' | 'project' = 'doc'): RenderResult {
   return renderWithI18n(
-    <TooltipProvider>
+    <>
       <V1CommentAnchorLayer editor={editor} docId={DOC_ID} />
       <CommentMarginRail editor={editor} docId={DOC_ID} documentPath="notes.md" />
       <V1CommentsPanel
@@ -227,7 +226,7 @@ function renderDocument(editor: Editor, view: 'doc' | 'project' = 'doc'): Render
         principalId="principal-me"
         view={view}
       />
-    </TooltipProvider>,
+    </>,
   );
 }
 

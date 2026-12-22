@@ -4,7 +4,6 @@ import { useState } from 'react';
 import { afterEach, expect, test } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { Button } from '@/components/ui/base-button';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { ViewInSourceBubbleButton } from '@/editor/bubble-menu/ViewInSourceBubbleButton';
 import { useHeldEditorMode } from '@/editor/use-editor-mode';
 import { EMPTY_STATS } from '@/lib/document-stats';
@@ -17,7 +16,7 @@ const brainId = '11111111-2222-4333-8444-555555555555';
 const unmounts: (() => void)[] = [];
 
 function show(ui: React.ReactElement) {
-  const view = renderWithI18n(<TooltipProvider>{ui}</TooltipProvider>);
+  const view = renderWithI18n(ui);
   unmounts.push(() => view.unmount());
   return view;
 }
@@ -108,11 +107,7 @@ test('the word count is withheld while the Brain is set up, keeping the status b
     'words',
   );
 
-  view.rerender(
-    <TooltipProvider>
-      <EditorFooter stats={stats} />
-    </TooltipProvider>,
-  );
+  view.rerender(<EditorFooter stats={stats} />);
   expect(screen.getByRole('region', { name: 'Document statistics' }).textContent).toContain(
     'words',
   );

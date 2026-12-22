@@ -1,7 +1,6 @@
 import { QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { queryClient } from '@/lib/data/query-client';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 
@@ -67,11 +66,9 @@ function folded(): boolean {
 function renderAt(width: number) {
   return renderWithI18n(
     <QueryClientProvider client={queryClient}>
-      <TooltipProvider>
-        <div style={{ width: `${width}px` }}>
-          <AppHeader onOpenSearch={() => {}} onSearchIntent={() => {}} />
-        </div>
-      </TooltipProvider>
+      <div style={{ width: `${width}px` }}>
+        <AppHeader onOpenSearch={() => {}} onSearchIntent={() => {}} />
+      </div>
     </QueryClientProvider>,
   );
 }

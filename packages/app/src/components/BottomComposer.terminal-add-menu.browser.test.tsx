@@ -5,7 +5,6 @@ import { BottomComposer } from '@/components/BottomComposer';
 import { setComposerDraftDoc } from '@/components/composer-draft-store';
 import { TerminalLaunchProvider } from '@/components/handoff/TerminalLaunchContext';
 import { SettingsPageOpenerContext } from '@/components/settings/settings-page-opener';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { reloadRegisteredAgentsFromStorage } from '@/lib/acp/registered-agents';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 
@@ -32,11 +31,9 @@ vi.mock('@/components/handoff/useHandoffDispatch', async () => ({
 function renderComposerWithTerminal() {
   renderWithI18n(
     <SettingsPageOpenerContext value={async () => {}}>
-      <TooltipProvider>
-        <TerminalLaunchProvider value={{ launchInTerminal: () => {}, installedClis: {} }}>
-          <BottomComposer documentPath="notes" surface="wysiwyg" />
-        </TerminalLaunchProvider>
-      </TooltipProvider>
+      <TerminalLaunchProvider value={{ launchInTerminal: () => {}, installedClis: {} }}>
+        <BottomComposer documentPath="notes" surface="wysiwyg" />
+      </TerminalLaunchProvider>
     </SettingsPageOpenerContext>,
   );
 }

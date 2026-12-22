@@ -34,7 +34,6 @@ vi.mock('./v1-client', async (importOriginal) => ({
   listCommentThreads: fixture.listThreads,
 }));
 
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { emitOpenThread } from './thread-bus';
 import { V1CommentsPanel } from './V1CommentsPanel';
 import { V1CommentAnchorLayer } from './v1-anchor-decorations';
@@ -102,7 +101,7 @@ async function mountDocument(): Promise<Editor> {
     host.remove();
   });
   renderWithI18n(
-    <TooltipProvider>
+    <>
       <V1CommentAnchorLayer editor={editor} docId={DOC_ID} />
       <V1CommentsPanel
         docId={DOC_ID}
@@ -110,7 +109,7 @@ async function mountDocument(): Promise<Editor> {
         editor={editor}
         principalId="principal-me"
       />
-    </TooltipProvider>,
+    </>,
   );
   await screen.findByTestId('comment-thread-alpha');
   await screen.findByTestId('comment-thread-beta');

@@ -6,7 +6,6 @@ import type { GraphNodeSelection } from '@/components/graph-view-utils';
 import { expectPageListDoublesToConform } from '@/components/page-list-contract.test-helper';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
 import { BaseToaster } from '@/components/ui/base-toast';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { renderWithI18n as render } from '../../tests/foundation/render-with-i18n.test-helper';
 
 const graph: { select?: (node: GraphNodeSelection) => void } = {};
@@ -53,10 +52,10 @@ async function chooseInExpandedGraph(selection: GraphNodeSelection): Promise<voi
   const { GraphPanel } = await import('@/components/GraphPanel');
   window.location.hash = '#/docs/Active';
   render(
-    <TooltipProvider>
+    <>
       <BaseToaster />
       <GraphPanel activePath="docs/Active" />
-    </TooltipProvider>,
+    </>,
   );
   await userEvent.click(screen.getByRole('button', { name: 'Expand graph' }));
   act(() => graph.select?.(selection));

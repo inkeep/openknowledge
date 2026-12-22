@@ -8,7 +8,6 @@ import { createMemoryHistory, createRouter, RouterProvider } from '@tanstack/rea
 import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { queryClient } from '@/lib/data/query-client';
 import { installSettingsApi } from '@/lib/data/settings-api.test-helper';
 import { routeTree } from '@/routeTree.gen';
@@ -822,9 +821,7 @@ describe('an invitation that has ended', () => {
     });
     renderWithI18n(
       <QueryClientProvider client={queryClient}>
-        <TooltipProvider>
-          <RouterProvider router={router} />
-        </TooltipProvider>
+        <RouterProvider router={router} />
       </QueryClientProvider>,
     );
     await screen.findByRole('heading', { name: 'Your workspace access is being applied' });

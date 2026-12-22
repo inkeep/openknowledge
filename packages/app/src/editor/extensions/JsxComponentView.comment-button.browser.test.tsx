@@ -23,7 +23,6 @@ import {
   commentTextTarget,
   registerPendingCommentAnchor,
 } from '@/comments/v1-lifecycle';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
 import { setBrainRuntime } from '@/lib/runtime-profile';
 import { enterListedBrain } from '@/lib/shown-brain-listing.test-helper';
@@ -145,14 +144,12 @@ function Host({
       {createPortal(<EditorContent editor={editor} />, target)}
       {editor && <V1CommentAnchorLayer editor={editor} docId={docId} />}
       {editor && (
-        <TooltipProvider>
-          <V1CommentSelectionAffordance
-            editor={editor}
-            documentPath={docId}
-            docId={docId}
-            shortcutEnabled={false}
-          />
-        </TooltipProvider>
+        <V1CommentSelectionAffordance
+          editor={editor}
+          documentPath={docId}
+          docId={docId}
+          shortcutEnabled={false}
+        />
       )}
     </>
   );

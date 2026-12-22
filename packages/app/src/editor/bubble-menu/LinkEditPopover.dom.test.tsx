@@ -5,7 +5,6 @@ import { act } from 'react';
 import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { expectPageListDoublesToConform } from '@/components/page-list-contract.test-helper';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import {
   _resetPendingLinkEditForTest,
   consumePendingLinkEdit,
@@ -81,11 +80,7 @@ function makeEditor({
 }
 
 function renderPopover(editor: Editor, opts: { shortcutEnabled?: boolean } = {}) {
-  return render(
-    <TooltipProvider>
-      <LinkEditPopover editor={editor} shortcutEnabled={opts.shortcutEnabled} />
-    </TooltipProvider>,
-  );
+  return render(<LinkEditPopover editor={editor} shortcutEnabled={opts.shortcutEnabled} />);
 }
 
 function cmdKEvent(init: KeyboardEventInit = {}): KeyboardEvent {

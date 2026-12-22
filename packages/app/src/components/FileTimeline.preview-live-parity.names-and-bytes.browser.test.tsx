@@ -29,7 +29,6 @@ const { AssetPreview } = await import('./AssetPreview');
 const { FileTimeline } = await import('./FileTimeline');
 const { FileVersionPreviewHost } = await import('./FileVersionPreviewHost');
 const { PageListProvider } = await import('./PageListContext');
-const { TooltipProvider } = await import('./ui/tooltip');
 const { getPageListCache } = await import('@/editor/page-list-cache');
 const { __resetDocumentListInflightForTests } = await import('@/lib/documents-fetch');
 const { setBrowserBrainId } = await import('@/lib/brain-capabilities');
@@ -329,11 +328,9 @@ async function readingIn(scope: () => HTMLElement, name: string): Promise<Readin
 async function liveView(file: NamedFile): Promise<HTMLElement> {
   const view = render(
     <I18nProvider i18n={i18n}>
-      <TooltipProvider>
-        <PageListProvider>
-          <AssetPreview assetPath={pathOf(file)} mediaKind={file.routeMediaKind} />
-        </PageListProvider>
-      </TooltipProvider>
+      <PageListProvider>
+        <AssetPreview assetPath={pathOf(file)} mediaKind={file.routeMediaKind} />
+      </PageListProvider>
     </I18nProvider>,
   );
   await waitFor(() => expect(getPageListCache()?.assetPaths?.has(pathOf(file))).toBe(true));
@@ -348,14 +345,12 @@ async function liveViewShows(file: NamedFile): Promise<Shown> {
 async function versionPreview(file: NamedFile, version: string): Promise<HTMLElement> {
   const view = render(
     <I18nProvider i18n={i18n}>
-      <TooltipProvider>
-        <div data-testid="viewer" className="relative">
-          <FileVersionPreviewHost path={pathOf(file)}>
-            <div />
-          </FileVersionPreviewHost>
-        </div>
-        <FileTimeline path={pathOf(file)} onScreen />
-      </TooltipProvider>
+      <div data-testid="viewer" className="relative">
+        <FileVersionPreviewHost path={pathOf(file)}>
+          <div />
+        </FileVersionPreviewHost>
+      </div>
+      <FileTimeline path={pathOf(file)} onScreen />
     </I18nProvider>,
   );
   const row = await waitFor(() => {

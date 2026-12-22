@@ -8,7 +8,6 @@ import { afterEach, describe, expect, type Mock, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { type FileAccess, FileAccessContext } from '@/cloud-web/file-access';
 import { PageListProvider } from '@/components/PageListContext';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { dynamicActivate } from '@/lib/activate-locale';
 import { bindBrowserBrainPrincipal, setBrowserBrainId } from '@/lib/brain-capabilities';
 import { brainPrincipalFor } from '@/lib/brain-role-principal.test-helper';
@@ -81,9 +80,7 @@ function Frame({ host, children }: { host: Host; children: ReactNode }) {
   return (
     <FileAccessContext value={host === 'cloud-share' ? SHARED_FILE : null}>
       <SingleFileModeProvider>
-        <PageListProvider enabled={false}>
-          <TooltipProvider>{children}</TooltipProvider>
-        </PageListProvider>
+        <PageListProvider enabled={false}>{children}</PageListProvider>
       </SingleFileModeProvider>
     </FileAccessContext>
   );

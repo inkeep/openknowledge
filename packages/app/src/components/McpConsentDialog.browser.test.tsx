@@ -10,7 +10,6 @@ import {
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { McpConsentDialog } from './McpConsentDialog';
 import { McpConsentDialogBody, type ToastImpl } from './McpConsentDialogBody';
-import { TooltipProvider } from './ui/tooltip';
 
 const DISCOVERY_SKILL = {
   id: 'discovery',
@@ -158,13 +157,7 @@ function agentNames() {
 
 async function renderDialog(harness = makeHarness()) {
   renderWithI18n(
-    <TooltipProvider>
-      <McpConsentDialogBody
-        payload={harness.snapshot}
-        store={harness.store}
-        toast={harness.toast}
-      />
-    </TooltipProvider>,
+    <McpConsentDialogBody payload={harness.snapshot} store={harness.store} toast={harness.toast} />,
   );
   return harness;
 }
@@ -1018,16 +1011,14 @@ describe('McpConsentDialog payload replacement', () => {
     store.install({ bridge: harnessBridge.bridge as never });
     const toastMessages: string[] = [];
     renderWithI18n(
-      <TooltipProvider>
-        <McpConsentDialogBody
-          store={store}
-          toast={{
-            error: (m) => toastMessages.push(m),
-            warning: (m) => toastMessages.push(m),
-            message: (m) => toastMessages.push(m),
-          }}
-        />
-      </TooltipProvider>,
+      <McpConsentDialogBody
+        store={store}
+        toast={{
+          error: (m) => toastMessages.push(m),
+          warning: (m) => toastMessages.push(m),
+          message: (m) => toastMessages.push(m),
+        }}
+      />,
     );
     return { store, toastMessages };
   }

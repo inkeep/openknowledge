@@ -70,7 +70,6 @@ vi.mock('./v1-lifecycle', async (importOriginal) => ({
   setCommentThreadStatus: fixture.setStatus,
 }));
 
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { emitOpenThread } from './thread-bus';
 import { V1CommentsPanel } from './V1CommentsPanel';
 
@@ -108,14 +107,12 @@ function thread(): CommentThread {
 
 function panel() {
   return (
-    <TooltipProvider>
-      <V1CommentsPanel
-        docId="doc_01m7p56r9wf3jtg6dpvx1et023"
-        documentPath="notes.md"
-        editor={{ on: () => {}, off: () => {}, isEditable: true } as unknown as Editor}
-        principalId="principal-me"
-      />
-    </TooltipProvider>
+    <V1CommentsPanel
+      docId="doc_01m7p56r9wf3jtg6dpvx1et023"
+      documentPath="notes.md"
+      editor={{ on: () => {}, off: () => {}, isEditable: true } as unknown as Editor}
+      principalId="principal-me"
+    />
   );
 }
 

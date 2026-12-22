@@ -15,7 +15,6 @@ import {
 } from '../../tests/meta/links-panel-local-host-fixture.test-helper';
 import { LinksPanel } from './LinksPanel';
 import { PageListProvider } from './PageListContext';
-import { TooltipProvider } from './ui/tooltip';
 
 const LISTING_PATH = '/v1/brains/local/files';
 const BACKLINKS_PATH = '/v1/brains/local/links/backlinks';
@@ -58,11 +57,9 @@ function sectionState(title: string) {
 
 function renderLinksTab(documentPath: string) {
   renderWithI18n(
-    <TooltipProvider>
-      <PageListProvider>
-        <LinksPanel documentPath={documentPath} />
-      </PageListProvider>
-    </TooltipProvider>,
+    <PageListProvider>
+      <LinksPanel documentPath={documentPath} />
+    </PageListProvider>,
   );
 }
 

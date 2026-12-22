@@ -78,19 +78,6 @@ import {
   useComboboxAnchor,
 } from './combobox';
 import { Command, CommandGroup, CommandItem, CommandList, CommandSeparator } from './command';
-import {
-  DropdownMenu,
-  DropdownMenuCheckboxItem,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuSeparator,
-  DropdownMenuSub,
-  DropdownMenuSubContent,
-  DropdownMenuSubTrigger,
-  DropdownMenuTrigger,
-} from './dropdown-menu';
 import { LIST_ITEM_HIGHLIGHT_CLASSES } from './list-item-states';
 
 const PERCEPTIBLE_FILL_STEP = 1.05;
@@ -120,21 +107,21 @@ const ROW_KINDS = [
     name: 'dropdown menu row',
     render: () =>
       renderWithI18n(
-        <DropdownMenu open modal={false}>
-          <DropdownMenuTrigger>Open</DropdownMenuTrigger>
-          <DropdownMenuContent>
-            <DropdownMenuItem>
+        <BaseMenu open>
+          <BaseMenuTrigger>Open</BaseMenuTrigger>
+          <BaseMenuContent>
+            <BaseMenuItem>
               <span className="rounded-sm border bg-muted px-1">O</span>
               <span>Other</span>
               <span className="text-muted-foreground">other note</span>
-            </DropdownMenuItem>
-            <DropdownMenuItem isCurrent>
+            </BaseMenuItem>
+            <BaseMenuItem isCurrent>
               <span className="rounded-sm border bg-muted px-1">C</span>
               <span>Current</span>
               <span className="text-muted-foreground">current note</span>
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>,
+            </BaseMenuItem>
+          </BaseMenuContent>
+        </BaseMenu>,
       ),
   },
 ];
@@ -235,16 +222,16 @@ describe('under forced colors, where fills are replaced', () => {
     test(`a destructive menu row shows the same system highlight, with its text and icon readable on it, ${scheme}`, async () => {
       await emulateForcedColors(scheme);
       renderWithI18n(
-        <DropdownMenu open modal={false}>
-          <DropdownMenuTrigger>Open</DropdownMenuTrigger>
-          <DropdownMenuContent>
-            <DropdownMenuItem>Rename</DropdownMenuItem>
-            <DropdownMenuItem variant="destructive">
+        <BaseMenu open>
+          <BaseMenuTrigger>Open</BaseMenuTrigger>
+          <BaseMenuContent>
+            <BaseMenuItem>Rename</BaseMenuItem>
+            <BaseMenuItem variant="destructive">
               <Trash2Icon aria-hidden="true" data-testid="delete-icon" />
               Delete
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>,
+            </BaseMenuItem>
+          </BaseMenuContent>
+        </BaseMenu>,
       );
       const label = `destructive menu row forced colors ${scheme}`;
 
@@ -261,7 +248,7 @@ describe('under forced colors, where fills are replaced', () => {
   }
 
   for (const scheme of ['light', 'dark'] as const) {
-    test(`a menu row highlighted by focus alone, as the published page's menu script does it, shows the system highlight, ${scheme}`, async () => {
+    test(`a menu row that has focus and no highlight mark shows the system highlight, ${scheme}`, async () => {
       await emulateForcedColors(scheme);
       renderWithI18n(
         <div role="menu">
@@ -327,14 +314,6 @@ function opens(ui: ReactElement, open?: () => Promise<void>) {
   };
 }
 
-const radixDropdown = (rows: ReactElement) =>
-  opens(
-    <DropdownMenu open modal={false}>
-      <DropdownMenuTrigger>Menu</DropdownMenuTrigger>
-      <DropdownMenuContent>{rows}</DropdownMenuContent>
-    </DropdownMenu>,
-  );
-
 const contextMenu = (rows: ReactElement) =>
   opens(
     <ContextMenu>
@@ -383,41 +362,6 @@ function TwoRowCombobox() {
 }
 
 const MENU_ROW_KINDS = [
-  {
-    name: 'dropdown menu checkbox row',
-    icons: true,
-    open: radixDropdown(
-      <>
-        <DropdownMenuCheckboxItem>{PLAIN}</DropdownMenuCheckboxItem>
-        <DropdownMenuCheckboxItem checked>{TARGET}</DropdownMenuCheckboxItem>
-      </>,
-    ),
-  },
-  {
-    name: 'dropdown menu radio row',
-    icons: true,
-    open: radixDropdown(
-      <DropdownMenuRadioGroup value="target">
-        <DropdownMenuRadioItem value="plain">{PLAIN}</DropdownMenuRadioItem>
-        <DropdownMenuRadioItem value="target">{TARGET}</DropdownMenuRadioItem>
-      </DropdownMenuRadioGroup>,
-    ),
-  },
-  {
-    name: 'dropdown submenu row',
-    icons: true,
-    open: radixDropdown(
-      <>
-        <DropdownMenuItem>{PLAIN}</DropdownMenuItem>
-        <DropdownMenuSub>
-          <DropdownMenuSubTrigger>{TARGET}</DropdownMenuSubTrigger>
-          <DropdownMenuSubContent>
-            <DropdownMenuItem>Nested</DropdownMenuItem>
-          </DropdownMenuSubContent>
-        </DropdownMenuSub>
-      </>,
-    ),
-  },
   {
     name: 'context menu row',
     icons: false,
@@ -727,16 +671,6 @@ describe('a dimmed menu row that has keyboard focus', () => {
 });
 
 const SEPARATOR_KINDS = [
-  {
-    name: 'dropdown menu',
-    open: radixDropdown(
-      <>
-        <DropdownMenuItem>{PLAIN}</DropdownMenuItem>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem>{TARGET}</DropdownMenuItem>
-      </>,
-    ),
-  },
   {
     name: 'context menu',
     open: contextMenu(

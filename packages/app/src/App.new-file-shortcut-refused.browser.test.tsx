@@ -8,7 +8,6 @@ import { userEvent } from 'vitest/browser';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
 import { BaseToaster } from '@/components/ui/base-toast';
 import { shownNotices } from '@/components/ui/base-toast.test-helper';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { BRAIN_OPEN, type BrainOpenState, setBrainOpenState } from '@/lib/brain-open-store';
 import { queryClient } from '@/lib/data/query-client';
 import { presentPendingBrain } from '@/lib/pending-brain-presentation';
@@ -182,10 +181,8 @@ function answer(input: RequestInfo | URL, init?: RequestInit): Response {
 async function renderApp(): Promise<void> {
   renderWithI18n(
     <QueryClientProvider client={queryClient}>
-      <TooltipProvider>
-        <App />
-        <BaseToaster />
-      </TooltipProvider>
+      <App />
+      <BaseToaster />
     </QueryClientProvider>,
   );
   await waitFor(() => expect(openTargetTransitionMock).toHaveBeenCalled());

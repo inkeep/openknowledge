@@ -45,7 +45,6 @@ vi.mock('@/editor/DocumentContext', async (importOriginal) => {
   };
 });
 
-const { TooltipProvider } = await import('@/components/ui/tooltip');
 const { ExternalHandoffGateProvider } = await import('@/components/handoff/ExternalHandoffGate');
 const { bindBrowserBrainPrincipal, brainCapabilities, setBrowserBrainId } = await import(
   '@/lib/brain-capabilities'
@@ -103,11 +102,9 @@ async function openDockAs(role: 'viewer' | 'editor') {
   bindBrowserBrainPrincipal(brainPrincipalFor(role));
   renderWithI18n(
     <PersonalSettingsTestProvider settings={{ 'editor.previewTabs': true }}>
-      <TooltipProvider>
-        <ExternalHandoffGateProvider>
-          <SkillsSidebarDock />
-        </ExternalHandoffGateProvider>
-      </TooltipProvider>
+      <ExternalHandoffGateProvider>
+        <SkillsSidebarDock />
+      </ExternalHandoffGateProvider>
     </PersonalSettingsTestProvider>,
   );
   await userEvent.click(screen.getByRole('button', { name: /Skills Studio/ }));

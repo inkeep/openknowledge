@@ -3,7 +3,6 @@ import { I18nProvider } from '@lingui/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { getAgentThreadClient } from '@/lib/acp/thread-client';
 import { i18n } from '@/lib/i18n';
 import { ThreadView } from './ThreadView';
@@ -61,11 +60,9 @@ function mountThread(events: ThreadEvent[], state: 'live' | 'retried' | 'archive
   render(
     <I18nProvider i18n={i18n}>
       <QueryClientProvider client={query}>
-        <TooltipProvider>
-          <div className="h-[40rem] w-[40rem]">
-            <ThreadView info={info} />
-          </div>
-        </TooltipProvider>
+        <div className="h-[40rem] w-[40rem]">
+          <ThreadView info={info} />
+        </div>
       </QueryClientProvider>
     </I18nProvider>,
   );

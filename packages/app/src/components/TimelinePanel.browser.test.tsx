@@ -19,7 +19,6 @@ vi.mock('next-themes', () => ({
 
 import type { TimelineEntry } from '@inkeep/openknowledge-core/types/timeline';
 import { contributor, editEntry, OUTSIDE_CHANGE } from '@/components/timeline-fixtures.test-helper';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { bindBrowserBrainPrincipal, setBrowserBrainId } from '@/lib/brain-capabilities';
 import { brainPrincipalFor } from '@/lib/brain-role-principal.test-helper';
 import { queryClient } from '@/lib/data/query-client';
@@ -75,11 +74,7 @@ function mockHistory(entries: TimelineEntry[]) {
 }
 
 function renderTimeline() {
-  return renderWithI18n(
-    <TooltipProvider>
-      <TimelineContent documentPath="notes.md" onScreen />
-    </TooltipProvider>,
-  );
+  return renderWithI18n(<TimelineContent documentPath="notes.md" onScreen />);
 }
 
 describe('TimelineContent for each brain role', () => {
@@ -272,11 +267,7 @@ describe('TimelineContent — rows and states', () => {
     );
     globalThis.fetch = fetchSpy as never;
 
-    renderWithI18n(
-      <TooltipProvider>
-        <TimelineContent documentPath="__skill__/global/daily-standup" onScreen />
-      </TooltipProvider>,
-    );
+    renderWithI18n(<TimelineContent documentPath="__skill__/global/daily-standup" onScreen />);
 
     await waitFor(() => expect(screen.getByText('No history yet')).toBeTruthy());
     expect(screen.queryByText('History unavailable')).toBeNull();
@@ -289,11 +280,7 @@ describe('TimelineContent — rows and states', () => {
     const { rerender } = renderTimeline();
     await waitFor(() => expect(screen.getByText('History unavailable')).toBeTruthy());
 
-    rerender(
-      <TooltipProvider>
-        <TimelineContent documentPath="__skill__/global/daily-standup" onScreen />
-      </TooltipProvider>,
-    );
+    rerender(<TimelineContent documentPath="__skill__/global/daily-standup" onScreen />);
 
     await waitFor(() => expect(screen.getByText('No history yet')).toBeTruthy());
     expect(screen.queryByText('History unavailable')).toBeNull();
@@ -313,11 +300,7 @@ describe('TimelineContent — rows and states', () => {
     const loading = await screen.findByText('Loading timeline history');
     expect(loading.closest('[role="status"]')).toBeTruthy();
 
-    rerender(
-      <TooltipProvider>
-        <TimelineContent documentPath="__template__/daily" onScreen />
-      </TooltipProvider>,
-    );
+    rerender(<TimelineContent documentPath="__template__/daily" onScreen />);
 
     await waitFor(() => expect(screen.getByText('No history yet')).toBeTruthy());
     expect(screen.queryByText('Loading timeline history')).toBeNull();
@@ -436,9 +419,7 @@ describe('TimelineContent — the history poll never stacks', () => {
     try {
       mockHistory([editEntry('a'.repeat(40), 'Alice')]);
       const panel = (onScreen: boolean) => (
-        <TooltipProvider>
-          <TimelineContent documentPath="notes.md" onScreen={onScreen} />
-        </TooltipProvider>
+        <TimelineContent documentPath="notes.md" onScreen={onScreen} />
       );
 
       const { rerender } = renderWithI18n(panel(false));

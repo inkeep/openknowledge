@@ -2,7 +2,6 @@ import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { useEffect, useRef, useState } from 'react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import type { OkDesktopBridge } from '@/lib/desktop-bridge-types';
 import { renderWithI18n as render } from '../../tests/foundation/render-with-i18n.test-helper';
 import { requestActiveTerminalInput } from './handoff/terminal-input-events';
@@ -38,7 +37,7 @@ function ReloadHarness({
 }) {
   const [bottomContainer, setBottomContainer] = useState<HTMLDivElement | null>(null);
   return (
-    <TooltipProvider>
+    <>
       <div data-testid="editor-child" />
       <div ref={setBottomContainer} data-testid="terminal-bottom-mount" />
       <SessionsHost
@@ -53,7 +52,7 @@ function ReloadHarness({
         isShowing={visible && bottomContainer != null}
         onRequestEditorFocus={() => {}}
       />
-    </TooltipProvider>
+    </>
   );
 }
 

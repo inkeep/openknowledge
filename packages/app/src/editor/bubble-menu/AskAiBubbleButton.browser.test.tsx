@@ -2,7 +2,6 @@ import { cleanup, screen } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import { subscribeToAskAiBoxRequests } from '@/components/handoff/ask-ai-selection-events';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { setBrainRuntime } from '@/lib/runtime-profile';
 import {
   __resetServerCapabilitiesStoreForTests,
@@ -12,11 +11,7 @@ import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-
 import { AskAiBubbleButton } from './AskAiBubbleButton';
 
 function renderButton() {
-  return renderWithI18n(
-    <TooltipProvider>
-      <AskAiBubbleButton />
-    </TooltipProvider>,
-  );
+  return renderWithI18n(<AskAiBubbleButton />);
 }
 
 function hostAgentsInTheCloudDesktopApp(): void {

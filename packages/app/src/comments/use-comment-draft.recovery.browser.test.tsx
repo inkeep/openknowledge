@@ -39,7 +39,6 @@ vi.mock('./v1-client', async (importOriginal) => ({
   readCommentThread: fixtures.readThread,
 }));
 
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { switchBrainScope } from '@/lib/brain-scope';
 import { enterListedBrain } from '@/lib/shown-brain-listing.test-helper';
 import { CommentOutboxProvider } from './CommentOutboxStatus';
@@ -240,20 +239,18 @@ test('restored edit compares the original with a fresh read and requires review 
   fixtures.readThread.mockResolvedValue({ ok: true, value: thread });
   renderWithI18n(
     <CommentOutboxProvider>
-      <TooltipProvider>
-        <V1ThreadCard
-          thread={thread}
-          anchorState="attached"
-          anchorText="text"
-          principalId="me"
-          active
-          focused={false}
-          cardRef={() => {}}
-          onDeleteMessage={async () => ({ kind: 'applied' as const })}
-          onStatus={async () => ({ kind: 'applied' as const })}
-          onDeleteThread={async () => ({ kind: 'applied' as const })}
-        />
-      </TooltipProvider>
+      <V1ThreadCard
+        thread={thread}
+        anchorState="attached"
+        anchorText="text"
+        principalId="me"
+        active
+        focused={false}
+        cardRef={() => {}}
+        onDeleteMessage={async () => ({ kind: 'applied' as const })}
+        onStatus={async () => ({ kind: 'applied' as const })}
+        onDeleteThread={async () => ({ kind: 'applied' as const })}
+      />
     </CommentOutboxProvider>,
   );
   await waitFor(() => expect(fixtures.load).toHaveBeenCalledTimes(2));

@@ -8,8 +8,12 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/base-dropdown-menu';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/base-popover';
-import * as BaseUiTooltip from '@/components/ui/base-tooltip';
-import * as RadixTooltip from '@/components/ui/tooltip';
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from '@/components/ui/base-tooltip';
 import { ParkingActivity } from '@/lib/activity-park';
 
 afterEach(cleanup);
@@ -78,30 +82,24 @@ test('a menu open in the shown document stops the title bar dragging, and one le
   expect(titleBarRegion()).toBe('drag');
 });
 
-test.each([
-  { name: 'Radix', ui: RadixTooltip },
-  { name: 'Base UI', ui: BaseUiTooltip },
-])(
-  'a $name tooltip open in the shown document stops the title bar dragging, and one left in a hidden document does not',
-  async ({ ui }) => {
-    const propertyHint = (
-      <ui.TooltipProvider>
-        <ui.Tooltip open>
-          <ui.TooltipTrigger>Status</ui.TooltipTrigger>
-          <ui.TooltipContent>Property status</ui.TooltipContent>
-        </ui.Tooltip>
-      </ui.TooltipProvider>
-    );
-    const view = render(<Documents shown="first">{propertyHint}</Documents>);
-    await expect
-      .poll(() => document.querySelector('[data-slot="tooltip-content"]')?.textContent)
-      .toContain('Property status');
-    expect(titleBarRegion()).toBe('no-drag');
+test('a tooltip open in the shown document stops the title bar dragging, and one left in a hidden document does not', async () => {
+  const propertyHint = (
+    <TooltipProvider>
+      <Tooltip open>
+        <TooltipTrigger>Status</TooltipTrigger>
+        <TooltipContent>Property status</TooltipContent>
+      </Tooltip>
+    </TooltipProvider>
+  );
+  const view = render(<Documents shown="first">{propertyHint}</Documents>);
+  await expect
+    .poll(() => document.querySelector('[data-slot="tooltip-content"]')?.textContent)
+    .toContain('Property status');
+  expect(titleBarRegion()).toBe('no-drag');
 
-    view.rerender(<Documents shown="notes">{propertyHint}</Documents>);
-    expect(titleBarRegion()).toBe('drag');
+  view.rerender(<Documents shown="notes">{propertyHint}</Documents>);
+  expect(titleBarRegion()).toBe('drag');
 
-    view.rerender(<Documents shown="first">{propertyHint}</Documents>);
-    expect(titleBarRegion()).toBe('no-drag');
-  },
-);
+  view.rerender(<Documents shown="first">{propertyHint}</Documents>);
+  expect(titleBarRegion()).toBe('no-drag');
+});

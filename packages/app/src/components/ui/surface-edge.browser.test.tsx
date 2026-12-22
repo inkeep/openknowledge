@@ -67,17 +67,6 @@ import {
   ComboboxList,
   useComboboxAnchor,
 } from './combobox';
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from './dialog';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSub,
-  DropdownMenuSubContent,
-  DropdownMenuSubTrigger,
-  DropdownMenuTrigger,
-} from './dropdown-menu';
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from './tooltip';
 
 function TwoRowCombobox() {
   const anchor = useComboboxAnchor();
@@ -108,18 +97,6 @@ interface SurfaceKind {
 
 const SURFACES: SurfaceKind[] = [
   {
-    name: 'dialog',
-    slot: 'dialog-content',
-    ui: (
-      <Dialog open>
-        <DialogContent>
-          <DialogTitle>Rename page</DialogTitle>
-          <DialogDescription>Choose a new name.</DialogDescription>
-        </DialogContent>
-      </Dialog>
-    ),
-  },
-  {
     name: 'Base UI dialog',
     slot: 'dialog-content',
     ui: (
@@ -141,35 +118,6 @@ const SURFACES: SurfaceKind[] = [
           <BaseAlertDialogDescription>This cannot be undone.</BaseAlertDialogDescription>
         </BaseAlertDialogContent>
       </BaseAlertDialog>
-    ),
-  },
-  {
-    name: 'dropdown menu',
-    slot: 'dropdown-menu-content',
-    ui: (
-      <DropdownMenu open modal={false}>
-        <DropdownMenuTrigger>Menu</DropdownMenuTrigger>
-        <DropdownMenuContent>
-          <DropdownMenuItem>Rename</DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
-    ),
-  },
-  {
-    name: 'dropdown submenu',
-    slot: 'dropdown-menu-sub-content',
-    ui: (
-      <DropdownMenu open modal={false}>
-        <DropdownMenuTrigger>Menu</DropdownMenuTrigger>
-        <DropdownMenuContent>
-          <DropdownMenuSub open>
-            <DropdownMenuSubTrigger>Move to</DropdownMenuSubTrigger>
-            <DropdownMenuSubContent>
-              <DropdownMenuItem>Archive</DropdownMenuItem>
-            </DropdownMenuSubContent>
-          </DropdownMenuSub>
-        </DropdownMenuContent>
-      </DropdownMenu>
     ),
   },
   {
@@ -279,18 +227,6 @@ const SURFACES: SurfaceKind[] = [
     name: 'combobox',
     slot: 'combobox-content',
     ui: <TwoRowCombobox />,
-  },
-  {
-    name: 'tooltip',
-    slot: 'tooltip-content',
-    ui: (
-      <TooltipProvider>
-        <Tooltip open>
-          <TooltipTrigger>Share</TooltipTrigger>
-          <TooltipContent>Copy a link to this page</TooltipContent>
-        </Tooltip>
-      </TooltipProvider>
-    ),
   },
   {
     name: 'Base UI tooltip',

@@ -233,20 +233,11 @@ vi.doMock('@/components/settings/settings-page-opener', async (importOriginal) =
 
 const { BottomComposer } = await import('./BottomComposer');
 const { TerminalLaunchProvider } = await import('./handoff/TerminalLaunchContext');
-const { TooltipProvider } = await import('@/components/ui/tooltip');
 const { Dialog, DialogContent, DialogDescription, DialogTitle } = await import(
-  '@/components/ui/dialog'
+  '@/components/ui/base-dialog'
 );
 
 type ComposerProps = ComponentProps<typeof BottomComposer>;
-
-function Composer(props: ComposerProps) {
-  return (
-    <TooltipProvider>
-      <BottomComposer {...props} />
-    </TooltipProvider>
-  );
-}
 
 const DEFAULT_AGENT_NAME = VISIBLE_TARGETS[0]?.displayName;
 const EXPECTED_COMPOSER_POPUP_LABELS = ['composer-mention', 'composer-slash'] as const;
@@ -268,12 +259,16 @@ function renderComposer(
   options: { strict?: boolean; surface?: EditorSurface } = {},
 ) {
   const view = renderWithI18n(
-    <Composer documentPath={documentPath} surface={options.surface ?? 'wysiwyg'} {...props} />,
+    <BottomComposer
+      documentPath={documentPath}
+      surface={options.surface ?? 'wysiwyg'}
+      {...props}
+    />,
     { reactStrictMode: options.strict },
   );
   return {
     ...view,
-    rerender: (next: ComposerProps) => view.rerender(<Composer {...next} />),
+    rerender: (next: ComposerProps) => view.rerender(<BottomComposer {...next} />),
   };
 }
 
@@ -282,36 +277,32 @@ function renderComposerWithTerminal(
   installedClis: Record<string, boolean> = {},
 ) {
   return renderWithI18n(
-    <TooltipProvider>
-      <TerminalLaunchProvider
-        value={{
-          launchInTerminal: (input, cli, onSettled) => {
-            terminalLaunchCalls.push({ input, cli });
-            onSettled?.(true);
-          },
-          installedClis,
-        }}
-      >
-        <BottomComposer documentPath={documentPath} surface="wysiwyg" />
-      </TerminalLaunchProvider>
-    </TooltipProvider>,
+    <TerminalLaunchProvider
+      value={{
+        launchInTerminal: (input, cli, onSettled) => {
+          terminalLaunchCalls.push({ input, cli });
+          onSettled?.(true);
+        },
+        installedClis,
+      }}
+    >
+      <BottomComposer documentPath={documentPath} surface="wysiwyg" />
+    </TerminalLaunchProvider>,
   );
 }
 
 function renderComposerWithThrowingTerminal(documentPath = 'notes.md') {
   return renderWithI18n(
-    <TooltipProvider>
-      <TerminalLaunchProvider
-        value={{
-          launchInTerminal: () => {
-            throw new Error('no terminal session');
-          },
-          installedClis: {},
-        }}
-      >
-        <BottomComposer documentPath={documentPath} surface="wysiwyg" />
-      </TerminalLaunchProvider>
-    </TooltipProvider>,
+    <TerminalLaunchProvider
+      value={{
+        launchInTerminal: () => {
+          throw new Error('no terminal session');
+        },
+        installedClis: {},
+      }}
+    >
+      <BottomComposer documentPath={documentPath} surface="wysiwyg" />
+    </TerminalLaunchProvider>,
   );
 }
 
@@ -328,7 +319,7 @@ function renderComposerWithInstalledClis(installed: Record<string, boolean>) {
 }
 
 function renderFolderComposer(folderPath = 'specs/foo') {
-  return renderWithI18n(<Composer folderPath={folderPath} />);
+  return renderWithI18n(<BottomComposer folderPath={folderPath} />);
 }
 
 function getInput(): HTMLTextAreaElement {
@@ -1321,7 +1312,7 @@ describe('BottomComposer ⇧⌘L — overlay gate', () => {
 
   test('declines ⇧⌘L while an overlay owns the keyboard', async () => {
     renderWithI18n(
-      <TooltipProvider>
+      <>
         <BottomComposer documentPath="notes" surface="wysiwyg" />
         <Dialog open>
           <DialogContent>
@@ -1329,7 +1320,7 @@ describe('BottomComposer ⇧⌘L — overlay gate', () => {
             <DialogDescription>Search files and commands</DialogDescription>
           </DialogContent>
         </Dialog>
-      </TooltipProvider>,
+      </>,
     );
     await waitFor(() => expect(screen.getByRole('dialog')).not.toBeNull());
     const composerInput = document.querySelector('textarea');
@@ -2084,7 +2075,7 @@ describe('what the Ask AI @ picker is told to list first', () => {
   });
 
   test('a folder view has no doc to pin', () => {
-    renderWithI18n(<Composer folderPath="specs" />);
+    renderWithI18n(<BottomComposer folderPath="specs" />);
 
     const handed = screen
       .getByRole('textbox', { name: 'Ask AI' })

@@ -122,7 +122,6 @@ vi.mock('@/lib/brain-session-ended', async (importOriginal) => ({
 }));
 
 import { parseCloudBrainId, parseCloudServer } from '@inkeep/openknowledge-core/names';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
 import { pageBrainKey } from '@/lib/storage-scope';
 import { CommentOutboxCoordinator } from './CommentOutboxCoordinator';
@@ -330,10 +329,10 @@ const NO_COMMENTS_YET = 'No comments yet. Select text in the document to add one
 
 async function postNewThreadWithListReadsSlow(): Promise<string> {
   renderWithI18n(
-    <TooltipProvider>
+    <>
       <CommentOutboxCoordinator />
       <CommentsTab documentPath="notes" />
-    </TooltipProvider>,
+    </>,
   );
   expect(screen.getByRole('region', { name: 'Comments' }).getAttribute('data-comments-state')).toBe(
     'waiting:identity',
@@ -420,10 +419,10 @@ test('the panel does not say there are no comments while a first comment is post
 
 test('the panel does not say there are no comments beside a comment waiting for its page', async () => {
   renderWithI18n(
-    <TooltipProvider>
+    <>
       <CommentOutboxCoordinator />
       <CommentsTab documentPath="notes" />
-    </TooltipProvider>,
+    </>,
   );
   settlePrincipal(known);
   await waitFor(() => expect(fixture.listReads).toHaveLength(1));

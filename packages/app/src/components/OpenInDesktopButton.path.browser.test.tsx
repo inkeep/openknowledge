@@ -5,7 +5,6 @@ import {
 } from '@inkeep/openknowledge-core/launcher-shell';
 import { cleanup, screen } from '@testing-library/react';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { showSoleDocument } from '@/editor/page-list-cache';
 import { setBrowserBrainId } from '@/lib/brain-capabilities';
 import { hashFromDocPath } from '@/lib/doc-hash';
@@ -44,11 +43,7 @@ function renderFor(documentPath: string): void {
     window.history.replaceState(null, '', `${window.location.pathname}${hashBefore}`);
   });
   setBrowserBrainId(BRAIN_ID);
-  renderWithI18n(
-    <TooltipProvider>
-      <OpenInDesktopButton doc={documentPath} />
-    </TooltipProvider>,
-  );
+  renderWithI18n(<OpenInDesktopButton doc={documentPath} />);
 }
 
 test('links a same-stem owner by its listed file path, not its name plus an extension', () => {

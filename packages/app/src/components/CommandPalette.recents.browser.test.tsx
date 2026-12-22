@@ -4,7 +4,6 @@ import { act, cleanup, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { documentIndexOf } from '@/editor/document-index';
 import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
@@ -61,11 +60,7 @@ function showLocalBrain(): void {
 }
 
 async function openPalette(): Promise<void> {
-  renderWithI18n(
-    <TooltipProvider>
-      <CommandPalette bridge={null} open onOpenChange={() => {}} />
-    </TooltipProvider>,
-  );
+  renderWithI18n(<CommandPalette bridge={null} open onOpenChange={() => {}} />);
   await vi.waitFor(() => expect(screen.getByRole('dialog')).not.toBeNull());
 }
 

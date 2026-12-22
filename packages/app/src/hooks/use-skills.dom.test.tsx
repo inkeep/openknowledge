@@ -1,6 +1,6 @@
 import { act, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { Button } from '@/components/ui/button';
+import { Button } from '@/components/ui/base-button';
 
 vi.mock('@/lib/brain-api-fetch', () => ({
   brainApiFetch: (url: string, init?: RequestInit) => fetch(url, init),

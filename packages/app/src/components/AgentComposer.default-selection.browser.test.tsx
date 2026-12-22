@@ -20,7 +20,6 @@ import {
 import type { HandoffDispatchInput } from '@/components/handoff/useHandoffDispatch';
 import { HomeComposer, type HomeComposerBrain } from '@/components/home/composer/HomeComposer';
 import { PageListProvider } from '@/components/PageListContext';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { registerAgent, reloadRegisteredAgentsFromStorage } from '@/lib/acp/registered-agents';
 import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
 import { queryClient } from '@/lib/data/query-client';
@@ -111,13 +110,11 @@ function enterLocalFixture() {
 
 function mountComposer(composer: ReactElement, terminal: TerminalLaunchContextValue | null) {
   return renderWithI18n(
-    <TooltipProvider>
-      <PageListProvider enabled={false}>
-        <ExternalHandoffGateProvider>
-          <TerminalLaunchProvider value={terminal}>{composer}</TerminalLaunchProvider>
-        </ExternalHandoffGateProvider>
-      </PageListProvider>
-    </TooltipProvider>,
+    <PageListProvider enabled={false}>
+      <ExternalHandoffGateProvider>
+        <TerminalLaunchProvider value={terminal}>{composer}</TerminalLaunchProvider>
+      </ExternalHandoffGateProvider>
+    </PageListProvider>,
   );
 }
 

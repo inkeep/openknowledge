@@ -2,7 +2,6 @@ import { cleanup, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { expectPageListDoublesToConform } from '@/components/page-list-contract.test-helper';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { brainApiRoute } from '@/test-utils/brain-api-fetch.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 
@@ -43,11 +42,7 @@ let backlinksAnswers: (() => Response)[];
 let backlinksRequests = 0;
 
 function mount(): void {
-  renderWithI18n(
-    <TooltipProvider>
-      <LinksPanel documentPath="notes" />
-    </TooltipProvider>,
-  );
+  renderWithI18n(<LinksPanel documentPath="notes" />);
 }
 
 beforeEach(() => {

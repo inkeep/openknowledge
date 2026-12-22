@@ -14,7 +14,6 @@ import { userEvent } from 'vitest/browser';
 import { type FileAccess, FileAccessContext } from '@/cloud-web/file-access';
 import type { FileLink } from '@/cloud-web/use-file-link-access';
 import { PageListProvider } from '@/components/PageListContext';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { bindBrowserBrainPrincipal, setBrowserBrainId } from '@/lib/brain-capabilities';
 import { brainPrincipalFor } from '@/lib/brain-role-principal.test-helper';
 import { installClients } from '@/lib/data/clients/installed-clients';
@@ -238,9 +237,7 @@ afterEach(() => {
 function Frame({ access, children }: { access: FileAccess | null; children: ReactNode }) {
   return (
     <FileAccessContext value={access}>
-      <PageListProvider enabled={false}>
-        <TooltipProvider>{children}</TooltipProvider>
-      </PageListProvider>
+      <PageListProvider enabled={false}>{children}</PageListProvider>
     </FileAccessContext>
   );
 }

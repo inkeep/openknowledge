@@ -2,8 +2,9 @@ import { cleanup, render, screen } from '@testing-library/react';
 import { SettingsIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
-import { page, userEvent } from 'vitest/browser';
+import { cdp, page, userEvent } from 'vitest/browser';
 import { parkPointerInCorner } from '../../../tests/foundation/color-contrast.test-helper';
+import { withAppStylesheet } from '../../../tests/foundation/theme-cases.test-helper';
 import { Button } from './base-button';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from './base-tooltip';
 
@@ -290,5 +291,47 @@ describe('Base UI tooltip kit', () => {
         return box !== undefined && box.left >= 0 && box.right <= innerWidth;
       })
       .toBe(true);
+  });
+});
+
+describe('tooltip motion', () => {
+  withAppStylesheet();
+
+  test('a tooltip opens and closes with an animation, and with none for a person who prefers reduced motion', async () => {
+    const started: string[] = [];
+    const recordAnimation = (event: AnimationEvent) => {
+      if (event.target instanceof HTMLElement && event.target.dataset.slot === 'tooltip-content')
+        started.push(event.animationName);
+    };
+    document.addEventListener('animationstart', recordAnimation, true);
+    onTestFinished(() => document.removeEventListener('animationstart', recordAnimation, true));
+    onTestFinished(() => cdp().send('Emulation.setEmulatedMedia', { features: [] }));
+    const prefer = (value: 'no-preference' | 'reduce') =>
+      cdp().send('Emulation.setEmulatedMedia', {
+        features: [{ name: 'prefers-reduced-motion', value }],
+      });
+    const hint = (open: boolean) => (
+      <Tooltip open={open}>
+        <TooltipTrigger>Source</TooltipTrigger>
+        <TooltipContent>Show source</TooltipContent>
+      </Tooltip>
+    );
+    const animationsOfOneVisit = async () => {
+      started.length = 0;
+      const view = render(hint(true));
+      const tooltip = await screen.findByRole('tooltip');
+      await vi.waitFor(() => expect(tooltip.getAnimations()).toHaveLength(0));
+      view.rerender(hint(false));
+      await vi.waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
+      view.unmount();
+      return [...started];
+    };
+
+    await prefer('no-preference');
+    expect(await animationsOfOneVisit()).toEqual(['enter', 'exit']);
+
+    await prefer('reduce');
+    expect(matchMedia('(prefers-reduced-motion: reduce)').matches).toBe(true);
+    expect(await animationsOfOneVisit()).toEqual([]);
   });
 });

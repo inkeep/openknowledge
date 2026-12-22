@@ -3,7 +3,6 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { expectPageListDoublesToConform } from '@/components/page-list-contract.test-helper';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { brainApiRoute } from '@/test-utils/brain-api-fetch.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 
@@ -95,11 +94,7 @@ let graphAnswers: (() => Response)[];
 let graphRequests = 0;
 
 async function mountOrphans(): Promise<void> {
-  renderWithI18n(
-    <TooltipProvider>
-      <GraphPanel activePath="docs/Active" />
-    </TooltipProvider>,
-  );
+  renderWithI18n(<GraphPanel activePath="docs/Active" />);
   await userEvent.click(screen.getByRole('button', { name: 'Expand graph' }));
   await userEvent.click(screen.getByRole('button', { name: 'Orphans' }));
 }

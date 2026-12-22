@@ -7,7 +7,6 @@ import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { expectPageListDoublesToConform } from '@/components/page-list-contract.test-helper';
 import { type PageList, pageListDouble } from '@/components/page-list-double.test-helper';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { __resetPageListCacheForTests } from '@/editor/page-list-cache';
 import type { RenderedItem, ThreadRenderModel } from '@/lib/acp/thread-event-model';
 import type { Brain } from '@/lib/brain-paths';
@@ -20,9 +19,7 @@ const render = (ui: Parameters<typeof rtlRender>[0]) => {
   return rtlRender(ui, {
     wrapper: ({ children }: { children: ReactNode }) => (
       <QueryClientProvider client={client}>
-        <I18nProvider i18n={i18n}>
-          <TooltipProvider>{children}</TooltipProvider>
-        </I18nProvider>
+        <I18nProvider i18n={i18n}>{children}</I18nProvider>
       </QueryClientProvider>
     ),
   });

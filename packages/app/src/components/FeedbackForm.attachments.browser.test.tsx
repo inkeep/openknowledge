@@ -1,16 +1,15 @@
 import { fireEvent, screen } from '@testing-library/react';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { page } from 'vitest/browser';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { FeedbackForm } from './FeedbackForm';
 
 function renderForm() {
   renderWithI18n(
-    <TooltipProvider>
+    <>
       <textarea aria-label="Editor" />
       <FeedbackForm source="test" />
-    </TooltipProvider>,
+    </>,
   );
   return screen.getByPlaceholderText('Tell us more (optional)');
 }

@@ -15,7 +15,6 @@ import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import { BaseToaster } from '@/components/ui/base-toast';
 import { shownNoticeCards } from '@/components/ui/base-toast.test-helper';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import {
   agentHostUnavailable,
   desktopHostsAgents,
@@ -589,20 +588,18 @@ describe('a Cloud folder window whose desktop agent host has no endpoint for it'
     try {
       expect(loadStoredThreadDraft(threadDraftPlace(threadId, getShownBrain()))?.doc).toEqual(doc);
       renderWithI18n(
-        <TooltipProvider>
-          <ThreadHistorySearchProvider scope="retained">
-            <ThreadHistoryPanel
-              threads={client.getThreads()}
-              listStatus="loaded"
-              openThreadIds={new Set()}
-              activeThreadId={null}
-              onSelectThread={() => {}}
-              mode="docked"
-              panelId="retained-history"
-              onDismiss={() => {}}
-            />
-          </ThreadHistorySearchProvider>
-        </TooltipProvider>,
+        <ThreadHistorySearchProvider scope="retained">
+          <ThreadHistoryPanel
+            threads={client.getThreads()}
+            listStatus="loaded"
+            openThreadIds={new Set()}
+            activeThreadId={null}
+            onSelectThread={() => {}}
+            mode="docked"
+            panelId="retained-history"
+            onDismiss={() => {}}
+          />
+        </ThreadHistorySearchProvider>,
       );
       await page.getByTestId(`agent-thread-history-open-${threadId}`).hover();
       await page.getByTestId(`agent-thread-history-delete-${threadId}`).click();
@@ -915,7 +912,7 @@ describe('a Cloud folder window whose desktop agent host has no endpoint for it'
     await act(async () => retryAgentHost());
     expect(agentHostUnavailable()).toBe(true);
     renderWithI18n(
-      <TooltipProvider>
+      <>
         <BaseToaster />
         <ThreadHistorySearchProvider scope="unavailable-history">
           <ThreadHistoryPanel
@@ -929,7 +926,7 @@ describe('a Cloud folder window whose desktop agent host has no endpoint for it'
             onDismiss={() => {}}
           />
         </ThreadHistorySearchProvider>
-      </TooltipProvider>,
+      </>,
     );
     await page.getByTestId(`agent-thread-history-open-${saved.threadId}`).hover();
     await page.getByTestId(`agent-thread-history-delete-${saved.threadId}`).click();

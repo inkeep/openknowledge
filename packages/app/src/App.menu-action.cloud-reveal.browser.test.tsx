@@ -8,7 +8,6 @@ import { expectPageListDoublesToConform } from '@/components/page-list-contract.
 import { pageListDouble } from '@/components/page-list-double.test-helper';
 import { BaseToaster } from '@/components/ui/base-toast';
 import { shownNotices } from '@/components/ui/base-toast.test-helper';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { queryClient } from '@/lib/data/query-client';
 import type { DesktopCloudHost } from '@/lib/desktop-cloud-host.test-helper';
 import { i18n } from '@/lib/i18n';
@@ -19,9 +18,7 @@ import { renderWithI18n } from '../tests/foundation/render-with-i18n.test-helper
 function AppProviders({ children }: { children: ReactNode }) {
   return (
     <I18nProvider i18n={i18n}>
-      <QueryClientProvider client={queryClient}>
-        <TooltipProvider>{children}</TooltipProvider>
-      </QueryClientProvider>
+      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
     </I18nProvider>
   );
 }

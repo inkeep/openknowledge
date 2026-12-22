@@ -18,7 +18,7 @@ import {
   test,
   vi,
 } from 'vitest';
-import { Button } from '@/components/ui/button';
+import { Button } from '@/components/ui/base-button';
 import { hideDeviceSkills, serveDeviceSkills } from '@/lib/device-skills.test-helper';
 import { serveDeviceSkillsFrom } from '@/lib/device-skills-home.test-helper';
 import type { Notice } from '@/lib/toast';

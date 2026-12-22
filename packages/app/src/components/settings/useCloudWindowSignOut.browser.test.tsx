@@ -2,7 +2,7 @@ import { parseCloudServer } from '@inkeep/openknowledge-core/names';
 import { screen, waitFor } from '@testing-library/react';
 import { expect, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
-import { Button } from '@/components/ui/button';
+import { Button } from '@/components/ui/base-button';
 import { setControlPlaneLinks } from '@/lib/brain-capabilities';
 import { switchBrainScope } from '@/lib/brain-scope';
 import { cancelBrainSessionSignOut, registerBrainSessionRecovery } from '@/lib/brain-session-ended';

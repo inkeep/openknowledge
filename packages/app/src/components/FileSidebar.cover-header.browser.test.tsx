@@ -4,7 +4,6 @@ import { cleanup, screen } from '@testing-library/react';
 import { type ReactNode, useEffect } from 'react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import { commands, page, userEvent } from 'vitest/browser';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { i18n } from '@/lib/i18n';
 import { FILE_SIDEBAR_SIDE_KEY, swapEditorSidebars } from '@/lib/sidebar-side-store';
 import { render } from '@/test-utils/render-with-queries.test-helper';
@@ -144,11 +143,9 @@ afterEach(() => {
 async function mountSidebar() {
   render(
     <I18nProvider i18n={i18n}>
-      <TooltipProvider>
-        <div className="w-[390px]">
-          <FileSidebar />
-        </div>
-      </TooltipProvider>
+      <div className="w-[390px]">
+        <FileSidebar />
+      </div>
     </I18nProvider>,
   );
   await screen.findByText('Shopping list');

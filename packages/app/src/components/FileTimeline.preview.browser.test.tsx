@@ -3,8 +3,7 @@ import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-libra
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { commands } from 'vitest/browser';
 import { FileViewerRegion } from '@/components/file-viewer-region';
-import { Button } from '@/components/ui/button';
-import { TooltipProvider } from '@/components/ui/tooltip';
+import { Button } from '@/components/ui/base-button';
 import { setBrowserBrainEntryAccess, setBrowserBrainId } from '@/lib/brain-capabilities';
 import {
   assetIdOf,
@@ -141,20 +140,20 @@ function installFetch() {
 
 function renderTimelineBesideViewer() {
   return render(
-    <TooltipProvider>
+    <>
       <div data-testid="viewer" className="relative">
         <FileVersionPreviewHost path={PATH}>
           <Button>Open file</Button>
         </FileVersionPreviewHost>
       </div>
       <FileTimeline path={PATH} onScreen />
-    </TooltipProvider>,
+    </>,
   );
 }
 
 function timelineBesideViewer(collapsed: boolean) {
   return (
-    <TooltipProvider>
+    <>
       <div data-testid="viewer" className="relative">
         <FileVersionPreviewHost path={PATH}>
           <FileViewerRegion name={FILE_NAME}>
@@ -165,7 +164,7 @@ function timelineBesideViewer(collapsed: boolean) {
       <div inert={collapsed}>
         <FileTimeline path={PATH} onScreen={!collapsed} />
       </div>
-    </TooltipProvider>
+    </>
   );
 }
 
@@ -1026,14 +1025,14 @@ describe('the preview over the live viewer', () => {
   test('showing a version preview hands its close button to the panel, so a panel cover can step aside for it', async () => {
     const shown: (HTMLElement | undefined)[] = [];
     render(
-      <TooltipProvider>
+      <>
         <div data-testid="viewer" className="relative">
           <FileVersionPreviewHost path={PATH}>
             <Button>Open file</Button>
           </FileVersionPreviewHost>
         </div>
         <FileTimeline path={PATH} onScreen onPreviewShown={(target) => shown.push(target)} />
-      </TooltipProvider>,
+      </>,
     );
 
     fireEvent.click(await rowOf(versionIdOf('v2')));

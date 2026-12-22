@@ -50,7 +50,6 @@ vi.mock('@/lib/current-branch-store', () => ({
 }));
 
 import { markPageAsCloudWeb } from '@/cloud-web/cloud-web-shell.test-helper';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { registerAgent, reloadRegisteredAgentsFromStorage } from '@/lib/acp/registered-agents';
 import { bindBrowserBrainPrincipal, setBrowserBrainId } from '@/lib/brain-capabilities';
 import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
@@ -148,11 +147,7 @@ function renderCard(overrides: Partial<Parameters<typeof V1ThreadCard>[0]> = {})
   };
   return {
     props,
-    view: render(
-      <TooltipProvider>
-        <V1ThreadCard {...props} />
-      </TooltipProvider>,
-    ),
+    view: render(<V1ThreadCard {...props} />),
   };
 }
 
@@ -914,19 +909,11 @@ describe('agent status lines', () => {
     await waitFor(() => expect(statusLines().length).toBeGreaterThan(0));
     const open = statusLines();
 
-    view.rerender(
-      <TooltipProvider>
-        <V1ThreadCard {...props} thread={requestThread({ status: 'resolved' })} />
-      </TooltipProvider>,
-    );
+    view.rerender(<V1ThreadCard {...props} thread={requestThread({ status: 'resolved' })} />);
     expect(statusLines()).toEqual([]);
     expect(retries()).toBe(0);
 
-    view.rerender(
-      <TooltipProvider>
-        <V1ThreadCard {...props} thread={requestThread()} />
-      </TooltipProvider>,
-    );
+    view.rerender(<V1ThreadCard {...props} thread={requestThread()} />);
     expect(statusLines()).toEqual(open);
   });
 
@@ -944,11 +931,7 @@ describe('agent status lines', () => {
       fireEvent.click(await screen.findByRole('button', { name: 'Open chat with Codex' }));
       expect(opened).toEqual(['chat-7']);
 
-      view.rerender(
-        <TooltipProvider>
-          <V1ThreadCard {...props} thread={requestThread({ status: 'resolved' })} />
-        </TooltipProvider>,
-      );
+      view.rerender(<V1ThreadCard {...props} thread={requestThread({ status: 'resolved' })} />);
       expect(screen.queryByRole('button', { name: /^Open chat/ })).toBeNull();
     } finally {
       stop();

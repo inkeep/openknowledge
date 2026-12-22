@@ -94,7 +94,7 @@ The rules OpenKnowledge code cites as `precedent #<name>`, or as `precedent #<na
 ## Project locality for LLM-functional resources
 
 - `project-local-llm-resources`: Project locality for LLM-functional + reproducibility-sensitive resources. Sub-rules: `functional-dependency`, `clone-test`.
-- `reduced-motion-on-overlays`: Every overlay primitive carries the reduced-motion opt-in on its own popup, the kit's only divergence from shadcn's upstream motion, and new or touched controls use the Base UI kit.
+- `reduced-motion-on-overlays`: Every overlay primitive carries the reduced-motion opt-in on its own popup, the kit's only divergence from shadcn's upstream motion, and controls use the Base UI kit.
 
 ## Category-aware overlay placement — generic dialogs center, command/search palettes top-anchor
 

@@ -7,6 +7,8 @@ const OPEN_OVERLAY_LAYER_SELECTOR =
   '[data-open]:is([role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [role="grid"]), ' +
   '[data-open][role="presentation"]:has(> [role="listbox"], > [role="grid"])';
 
+const OPEN_TOOLTIP_SELECTOR = '[data-slot="tooltip-content"][data-open]:not([data-ok-parked] *)';
+
 function isShown(layer: Element): boolean {
   return typeof layer.checkVisibility !== 'function' || layer.checkVisibility();
 }
@@ -23,4 +25,8 @@ export function isOverlayLayerOpen(key?: 'Escape'): boolean {
     if (ownsKeyboard(layer, key)) return true;
   }
   return false;
+}
+
+export function isTooltipOpen(): boolean {
+  return document.querySelector(OPEN_TOOLTIP_SELECTOR) !== null;
 }

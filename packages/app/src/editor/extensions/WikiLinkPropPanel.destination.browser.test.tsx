@@ -2,7 +2,6 @@ import { cleanup, screen, within } from '@testing-library/react';
 import type { Editor } from '@tiptap/core';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { PageListProvider, usePageList } from '@/components/PageListContext';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { __resetDocumentListInflightForTests } from '@/lib/documents-fetch';
 import { listedEntriesOf } from '@/lib/listed-entry';
 import { brainApiRoute } from '@/test-utils/brain-api-fetch.test-helper';
@@ -72,9 +71,7 @@ function ListedDestination({ editor }: { editor: Editor }) {
 async function destinationHref(target: string, label = target, hasPreview = false) {
   renderWithI18n(
     <PageListProvider>
-      <TooltipProvider>
-        <ListedDestination editor={makeEditor(target)} />
-      </TooltipProvider>
+      <ListedDestination editor={makeEditor(target)} />
     </PageListProvider>,
   );
 

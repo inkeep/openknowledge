@@ -87,7 +87,6 @@ vi.doMock('@/components/doc-panel-events', async (importOriginal) => {
   return { ...actual, requestDocPanelTab: () => {} };
 });
 
-const { TooltipProvider } = await import('@/components/ui/tooltip');
 const { UserMessageEditor } = await import('@/components/acp/UserMessageActions');
 const { CreatePromptComposer } = await import('@/components/empty-state/CreatePromptComposer');
 
@@ -171,11 +170,7 @@ function createTextbox(): Promise<HTMLElement> {
 }
 
 function renderCreateComposer() {
-  return renderWithI18n(
-    <TooltipProvider>
-      <CreatePromptComposer scenario="new-project" />
-    </TooltipProvider>,
-  );
+  return renderWithI18n(<CreatePromptComposer scenario="new-project" />);
 }
 
 let consoleErrorSpy: ReturnType<typeof vi.spyOn>;
@@ -204,23 +199,21 @@ describe('every ComposerMentionInput surface either refuses the drop with a reas
   test('UserMessageEditor resend composer defers the drop to its host panel', async () => {
     const hostDrops: string[] = [];
     renderWithI18n(
-      <TooltipProvider>
-        <div // oxlint-disable-line jsx-a11y/no-static-element-interactions -- test-harness drop-target probe standing in for the host panel — drop is a pointer-only affordance, mirroring ThreadView's real drop host.
-          onDrop={(event) => {
-            hostDrops.push(...Array.from(event.dataTransfer.files).map((file) => file.name));
-          }}
-        >
-          <MentionRecencyContext value={EMPTY_MENTION_RECENCY}>
-            <UserMessageEditor
-              initialText="try again with the screenshot"
-              currentAgent={{ source: 'registry', id: 'claude-acp', name: 'Claude Agent' }}
-              canSendHere
-              onCancel={() => {}}
-              onSend={() => Promise.resolve()}
-            />
-          </MentionRecencyContext>
-        </div>
-      </TooltipProvider>,
+      <div // oxlint-disable-line jsx-a11y/no-static-element-interactions -- test-harness drop-target probe standing in for the host panel — drop is a pointer-only affordance, mirroring ThreadView's real drop host.
+        onDrop={(event) => {
+          hostDrops.push(...Array.from(event.dataTransfer.files).map((file) => file.name));
+        }}
+      >
+        <MentionRecencyContext value={EMPTY_MENTION_RECENCY}>
+          <UserMessageEditor
+            initialText="try again with the screenshot"
+            currentAgent={{ source: 'registry', id: 'claude-acp', name: 'Claude Agent' }}
+            canSendHere
+            onCancel={() => {}}
+            onSend={() => Promise.resolve()}
+          />
+        </MentionRecencyContext>
+      </div>,
     );
     const textbox = await screen.findByRole('textbox', { name: /edit and send again/i });
 

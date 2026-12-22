@@ -3,7 +3,6 @@ import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { useAssetUploadViewForPath } from '@/editor/components/asset-upload-view';
 import {
   assetBytes,
@@ -184,12 +183,12 @@ test('a sidebar upload whose create the cloud refused keeps its retry state in t
   bindBrowserBrainPrincipal(brainPrincipalFor('editor'));
   const path = 'docs/shot.png';
   renderWithPersonalSettings(
-    <TooltipProvider>
+    <>
       <div className="flex h-96 w-72 flex-col">
         <FileTree />
       </div>
       <OpenFileUploadView path={path} />
-    </TooltipProvider>,
+    </>,
   );
   await waitFor(() => expect(sidebarRow('docs/')).not.toBeNull());
   await userEvent.click(folderCaret('docs/'));

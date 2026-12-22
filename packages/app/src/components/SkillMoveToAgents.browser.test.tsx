@@ -45,7 +45,6 @@ vi.mock('@/editor/DocumentContext', async (importOriginal) => {
   };
 });
 
-const { TooltipProvider } = await import('@/components/ui/tooltip');
 const { ContextMenu, ContextMenuContent, ContextMenuTrigger } = await import(
   './ui/base-context-menu'
 );
@@ -129,11 +128,7 @@ function renderToolbarAs(
 ) {
   setBrowserBrainId('11111111-2222-4333-8444-555555555555');
   bindBrowserBrainPrincipal(brainPrincipalFor(role));
-  renderWithI18n(
-    <TooltipProvider>
-      <SkillEditorActions scope={skill.scope} name={skill.name} />
-    </TooltipProvider>,
-  );
+  renderWithI18n(<SkillEditorActions scope={skill.scope} name={skill.name} />);
 }
 
 const globalSkill: SkillsListEntry = { ...claudeSkill, scope: 'global' };
@@ -605,14 +600,14 @@ describe('the skill toolbar beside Move to .agents', () => {
     setBrowserBrainId('11111111-2222-4333-8444-555555555555');
     bindBrowserBrainPrincipal(brainPrincipalFor('editor'));
     renderWithI18n(
-      <TooltipProvider>
+      <>
         <section aria-label="Global toolbar">
           <SkillEditorActions scope="global" name={claudeSkill.name} />
         </section>
         <section aria-label="Brain toolbar">
           <SkillEditorActions scope="project" name={claudeSkill.name} />
         </section>
-      </TooltipProvider>,
+      </>,
     );
 
     const global = screen.getByRole('region', { name: 'Global toolbar' });

@@ -1,6 +1,6 @@
 import { Collapsible as BaseCollapsible } from '@base-ui/react/collapsible';
 import { act, cleanup, screen, waitFor } from '@testing-library/react';
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, onTestFinished, test } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import {
   AlertDialog as BaseAlertDialog,
@@ -11,6 +11,7 @@ import { Collapsible, CollapsibleContent } from '@/components/ui/base-collapsibl
 import {
   Dialog as BaseDialog,
   DialogContent as BaseDialogContent,
+  DialogDescription as BaseDialogDescription,
   DialogTitle as BaseDialogTitle,
 } from '@/components/ui/base-dialog';
 import {
@@ -46,49 +47,15 @@ import {
   ComboboxList,
   useComboboxAnchor,
 } from '@/components/ui/combobox';
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { ParkingActivity } from '@/lib/activity-park';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
-import { isOverlayLayerOpen } from './overlay-layers';
+import { isOverlayLayerOpen, isTooltipOpen } from './overlay-layers';
 
 afterEach(cleanup);
 
 describe('isOverlayLayerOpen', () => {
   test('false with nothing open', () => {
     renderWithI18n(<div>plain content</div>);
-
-    expect(isOverlayLayerOpen()).toBe(false);
-  });
-
-  test('true while a modal dialog is open', async () => {
-    renderWithI18n(
-      <Dialog open>
-        <DialogContent>
-          <DialogTitle>Overlay</DialogTitle>
-          <DialogDescription>Overlay body</DialogDescription>
-        </DialogContent>
-      </Dialog>,
-    );
-    await screen.findByRole('dialog');
-
-    expect(isOverlayLayerOpen()).toBe(true);
-  });
-
-  test('false once the dialog closes', async () => {
-    const dialog = (open: boolean) => (
-      <Dialog open={open}>
-        <DialogContent>
-          <DialogTitle>Overlay</DialogTitle>
-          <DialogDescription>Overlay body</DialogDescription>
-        </DialogContent>
-      </Dialog>
-    );
-    const view = renderWithI18n(dialog(true));
-    await screen.findByRole('dialog');
-
-    view.rerender(dialog(false));
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 
     expect(isOverlayLayerOpen()).toBe(false);
   });
@@ -106,28 +73,14 @@ describe('isOverlayLayerOpen', () => {
     expect(isOverlayLayerOpen()).toBe(true);
   });
 
-  test('false while a tooltip is showing — a tooltip takes no focus', async () => {
-    renderWithI18n(
-      <TooltipProvider>
-        <Tooltip open>
-          <TooltipTrigger>Trigger</TooltipTrigger>
-          <TooltipContent>Tooltip body</TooltipContent>
-        </Tooltip>
-      </TooltipProvider>,
-    );
-    await waitFor(() => expect(screen.getAllByText('Tooltip body').length).toBeGreaterThan(0));
-
-    expect(isOverlayLayerOpen()).toBe(false);
-  });
-
   test('true while a dialog is open even with focus fallen back to the body', async () => {
     renderWithI18n(
-      <Dialog open>
-        <DialogContent>
-          <DialogTitle>Overlay</DialogTitle>
-          <DialogDescription>Overlay body</DialogDescription>
-        </DialogContent>
-      </Dialog>,
+      <BaseDialog open>
+        <BaseDialogContent>
+          <BaseDialogTitle>Overlay</BaseDialogTitle>
+          <BaseDialogDescription>Overlay body</BaseDialogDescription>
+        </BaseDialogContent>
+      </BaseDialog>,
     );
     await screen.findByRole('dialog');
 
@@ -137,41 +90,48 @@ describe('isOverlayLayerOpen', () => {
     expect(isOverlayLayerOpen()).toBe(true);
   });
 
-  test('an Escape handler can read the layer capture-phase, or bail on defaultPrevented', async () => {
-    renderWithI18n(
-      <Dialog open>
-        <DialogContent>
-          <DialogTitle>Overlay</DialogTitle>
-          <DialogDescription>Overlay body</DialogDescription>
-        </DialogContent>
-      </Dialog>,
+  test('while a dialog is open, an Escape handler reads the layer in the capture phase, and a bubble handler gets no unhandled Escape', async () => {
+    const dialog = (open: boolean) => (
+      <BaseDialog open={open}>
+        <BaseDialogContent>
+          <BaseDialogTitle>Overlay</BaseDialogTitle>
+          <BaseDialogDescription>Overlay body</BaseDialogDescription>
+        </BaseDialogContent>
+      </BaseDialog>
     );
-    await screen.findByRole('dialog');
-
-    let sawLayerInCapture: boolean | null = null;
-    let cancelledByBubble: boolean | null = null;
+    const layerOpenInCapture: boolean[] = [];
+    let unhandledInBubble = 0;
     const onCapture = () => {
-      sawLayerInCapture = isOverlayLayerOpen();
+      layerOpenInCapture.push(isOverlayLayerOpen());
     };
     const onBubble = (event: Event) => {
-      cancelledByBubble = event.defaultPrevented;
+      if (!event.defaultPrevented) unhandledInBubble++;
     };
-    window.addEventListener('keydown', onCapture, { capture: true });
-    window.addEventListener('keydown', onBubble);
-
-    try {
+    const pressEscape = () =>
       act(() => {
         document.body.dispatchEvent(
           new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
         );
       });
+    const view = renderWithI18n(dialog(false));
+    window.addEventListener('keydown', onCapture, { capture: true });
+    window.addEventListener('keydown', onBubble);
+
+    try {
+      pressEscape();
+      expect(layerOpenInCapture).toEqual([false]);
+      expect(unhandledInBubble).toBe(1);
+
+      view.rerender(dialog(true));
+      await screen.findByRole('dialog');
+      pressEscape();
     } finally {
       window.removeEventListener('keydown', onCapture, { capture: true });
       window.removeEventListener('keydown', onBubble);
     }
 
-    expect(sawLayerInCapture).toBe(true);
-    expect(cancelledByBubble).toBe(true);
+    expect(layerOpenInCapture).toEqual([false, true]);
+    expect(unhandledInBubble).toBe(1);
   });
 
   test('false while a collapsible is expanded — inline disclosure, not a layer', async () => {
@@ -362,4 +322,29 @@ describe('isOverlayLayerOpen across documents', () => {
     view.rerender(<Documents shown="formulas" />);
     await waitFor(() => expect(isOverlayLayerOpen()).toBe(true));
   });
+});
+
+test('a tooltip counts as open only while its document is shown, also in a browser with no checkVisibility', async () => {
+  const { checkVisibility } = Element.prototype;
+  Reflect.set(Element.prototype, 'checkVisibility', undefined);
+  onTestFinished(() => {
+    Reflect.set(Element.prototype, 'checkVisibility', checkVisibility);
+  });
+  const documents = (shown: boolean) => (
+    <ParkingActivity visible={shown}>
+      <div>
+        <BaseTooltip open>
+          <BaseTooltipTrigger>Status</BaseTooltipTrigger>
+          <BaseTooltipContent>Property status</BaseTooltipContent>
+        </BaseTooltip>
+      </div>
+    </ParkingActivity>
+  );
+  const view = renderWithI18n(documents(true));
+  await screen.findByText('Property status');
+  expect(isTooltipOpen()).toBe(true);
+
+  view.rerender(documents(false));
+  expect(document.querySelector('[data-slot="tooltip-content"][data-open]')).not.toBeNull();
+  expect(isTooltipOpen()).toBe(false);
 });

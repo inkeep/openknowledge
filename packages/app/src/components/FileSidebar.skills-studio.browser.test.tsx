@@ -6,7 +6,6 @@ import { type ReactNode, useEffect } from 'react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { markPageAsCloudWeb } from '@/cloud-web/cloud-web-shell.test-helper';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { brainCapabilities } from '@/lib/brain-capabilities';
 import { installClients } from '@/lib/data/clients/installed-clients';
 import { createWebClients, pageCloudServer } from '@/lib/data/clients/web-clients';
@@ -124,11 +123,7 @@ afterEach(() => {
 });
 
 async function mountSidebar(sidebar = <FileSidebar />) {
-  render(
-    <I18nProvider i18n={i18n}>
-      <TooltipProvider>{sidebar}</TooltipProvider>
-    </I18nProvider>,
-  );
+  render(<I18nProvider i18n={i18n}>{sidebar}</I18nProvider>);
   await screen.findByText('Files');
 }
 

@@ -4,7 +4,6 @@ import { userEvent } from 'vitest/browser';
 import * as Y from 'yjs';
 import { BaseToaster } from '@/components/ui/base-toast';
 import { shownNotices } from '@/components/ui/base-toast.test-helper';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import type { EditorModeValue } from '@/editor/use-editor-mode';
 import {
   __resetLocalMenuActionBusForTests,
@@ -91,10 +90,10 @@ async function expectHeldAfter(route: () => Promise<void> | void) {
 test('with source saved and the Brain being set up, the pane opens the visual editor, holds every route into source with the reason, and stays visual when setup finishes', async () => {
   act(() => presentPendingBrain('brain-being-set-up'));
   renderWithI18n(
-    <TooltipProvider>
+    <>
       <EditorPane />
       <BaseToaster />
-    </TooltipProvider>,
+    </>,
   );
   const toggle = await screen.findByRole('button', { name: 'Markdown editor' });
   expect(toggle).toHaveAttribute('aria-pressed', 'false');

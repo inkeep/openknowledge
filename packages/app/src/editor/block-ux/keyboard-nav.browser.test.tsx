@@ -4,7 +4,6 @@ import { useState } from 'react';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { PageListProvider } from '@/components/PageListContext';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { CollaborationSessionContext } from '@/lib/collaboration-session-context';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { BubbleMenuBar } from '../bubble-menu/BubbleMenuBar';
@@ -61,12 +60,10 @@ function DocumentWithToolbar({
   return (
     <CollaborationSessionContext value={null}>
       <PageListProvider enabled={false}>
-        <TooltipProvider>
-          <div className="p-12">
-            <EditorContent editor={editor} />
-          </div>
-          {mountedEditor && <BubbleMenuBar editor={mountedEditor} />}
-        </TooltipProvider>
+        <div className="p-12">
+          <EditorContent editor={editor} />
+        </div>
+        {mountedEditor && <BubbleMenuBar editor={mountedEditor} />}
       </PageListProvider>
     </CollaborationSessionContext>
   );

@@ -14,7 +14,6 @@ import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { BannerToaster, closeBannerToasts } from '@/components/header-banner-toast.test-helper';
 import { shownNoticeCards } from '@/components/ui/base-toast.test-helper';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { setBrowserBrainId } from '@/lib/brain-capabilities';
 import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
 import { installClients } from '@/lib/data/clients/installed-clients';
@@ -153,10 +152,8 @@ function openBrain(Brain: FunctionComponent = ConnectingBrain) {
   });
   renderWithI18n(
     <QueryClientProvider client={queryClient}>
-      <TooltipProvider>
-        <BannerToaster />
-        <RouterProvider router={router} />
-      </TooltipProvider>
+      <BannerToaster />
+      <RouterProvider router={router} />
     </QueryClientProvider>,
   );
 }

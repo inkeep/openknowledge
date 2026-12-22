@@ -4,7 +4,6 @@ import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createContext, type ReactNode, use, useEffect } from 'react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import type { DesktopCloudHost } from '@/lib/desktop-cloud-host.test-helper';
 import { i18n } from '@/lib/i18n';
 import {
@@ -37,28 +36,6 @@ function ElementPassThrough({
   [key: string]: unknown;
 }) {
   return <div {...props}>{children}</div>;
-}
-
-function Button({
-  children,
-  asChild: _asChild,
-  onCheckedChange: _onCheckedChange,
-  size: _size,
-  variant: _variant,
-  ...props
-}: {
-  children?: ReactNode;
-  asChild?: boolean;
-  onCheckedChange?: unknown;
-  size?: unknown;
-  variant?: unknown;
-  [key: string]: unknown;
-}) {
-  return (
-    <button type="button" {...props}>
-      {children}
-    </button>
-  );
 }
 
 const ACTIVE_TARGET = {
@@ -111,10 +88,6 @@ vi.doMock('@/components/FileTree', () => ({
 
 vi.doMock('@/components/ConflictsSection', () => ({
   ConflictsSection: () => null,
-}));
-
-vi.doMock('@/components/ui/button', () => ({
-  Button,
 }));
 
 vi.doMock('@/components/ui/base-sidebar', () => ({
@@ -251,11 +224,7 @@ const { registerAgent, reloadRegisteredAgentsFromStorage } = await import(
 const { saveStickyAgent } = await import('@/lib/unified-agent-store');
 
 function SidebarLocale({ children }: { children: ReactNode }) {
-  return (
-    <I18nProvider i18n={i18n}>
-      <TooltipProvider>{children}</TooltipProvider>
-    </I18nProvider>
-  );
+  return <I18nProvider i18n={i18n}>{children}</I18nProvider>;
 }
 
 function sidebarForActiveTarget() {

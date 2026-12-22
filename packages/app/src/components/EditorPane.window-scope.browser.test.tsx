@@ -3,7 +3,6 @@ import { act, cleanup, screen } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { page } from 'vitest/browser';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import type { ReadOnlyDocument } from '@/editor/read-only-document';
 import { getAgentThreadClient } from '@/lib/acp/thread-client';
 import { brainPrincipalFor } from '@/lib/brain-role-principal.test-helper';
@@ -150,11 +149,7 @@ function desktopBridge(windowKind: 'main' | 'lone-file' | 'note', mcpLauncher = 
 
 async function renderPane(singleFile = false): Promise<void> {
   const pane = <EditorPane />;
-  renderWithI18n(
-    <TooltipProvider>
-      {singleFile ? <SingleFileModeProvider>{pane}</SingleFileModeProvider> : pane}
-    </TooltipProvider>,
-  );
+  renderWithI18n(singleFile ? <SingleFileModeProvider>{pane}</SingleFileModeProvider> : pane);
   await act(async () => {});
 }
 

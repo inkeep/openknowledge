@@ -5,7 +5,6 @@ import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, test } from 'vitest';
 import { page } from 'vitest/browser';
 import { BackgroundHostBadge } from '@/components/BackgroundHostBadge';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { i18n } from '@/lib/i18n';
 import arabic from '@/locales/ar/messages.json';
 import urdu from '@/locales/ur/messages.json';
@@ -49,14 +48,14 @@ test.each([
     };
     await page.viewport(400, 900);
     renderWithI18n(
-      <TooltipProvider>
+      <>
         <section aria-label="Background host badge">
           <BackgroundHostBadge />
         </section>
         <QueryClientProvider client={new QueryClient()}>
           <BackgroundProcessSection open={() => {}} />
         </QueryClientProvider>
-      </TooltipProvider>,
+      </>,
     );
     const section = screen.getByRole('group');
     const note = await within(section).findByRole('paragraph');

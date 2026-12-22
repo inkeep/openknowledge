@@ -4,7 +4,6 @@ import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vite
 import { commands, page, userEvent } from 'vitest/browser';
 import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate } from 'y-protocols/awareness';
 import * as Y from 'yjs';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import type { CollaborationSession } from '@/lib/collaboration-session';
 import { createBoardPresencePublisher } from '@/lib/excalidraw-presence.ts';
 import { serializeScene } from '@/lib/excalidraw-scene.ts';
@@ -201,11 +200,9 @@ function expectTipAt(cursor: Element, [left, top]: [number, number]): void {
 describe('a board embedded in a page', () => {
   test('shows where the one person on the board is pointing, and stops when they point off the picture', async () => {
     renderWithI18n(
-      <TooltipProvider>
-        <div style={{ width: 600 }}>
-          <ExcalidrawEmbed src="/tests/board.excalidraw" title="Flow board" />
-        </div>
-      </TooltipProvider>,
+      <div style={{ width: 600 }}>
+        <ExcalidrawEmbed src="/tests/board.excalidraw" title="Flow board" />
+      </div>,
     );
     const pointAt = await adaAloneOnTheBoard();
     const image = await page.getByRole('img', { name: 'Flow board' }).findElement();
@@ -224,11 +221,7 @@ describe('a board embedded in a page', () => {
   });
 
   test('keeps the cursor on the same spot of the board, at the same size, through an animated zoom in the full-screen view', async () => {
-    renderWithI18n(
-      <TooltipProvider>
-        <ExcalidrawEmbed src="/tests/board.excalidraw" title="Flow board" expandOpen />
-      </TooltipProvider>,
-    );
+    renderWithI18n(<ExcalidrawEmbed src="/tests/board.excalidraw" title="Flow board" expandOpen />);
     const pointAt = await adaAloneOnTheBoard();
     const dialog = page.getByRole('dialog', { name: 'Flow board' });
     const image = await dialog.getByRole('img', { name: 'Flow board' }).findElement();
@@ -279,11 +272,9 @@ describe('a board embedded in a page', () => {
 
   test('shows where the person points on a board whose topmost shape is a frame', async () => {
     renderWithI18n(
-      <TooltipProvider>
-        <div style={{ width: 600 }}>
-          <ExcalidrawEmbed src="/tests/board.excalidraw" title="Flow board" />
-        </div>
-      </TooltipProvider>,
+      <div style={{ width: 600 }}>
+        <ExcalidrawEmbed src="/tests/board.excalidraw" title="Flow board" />
+      </div>,
     );
     const pointAt = await adaAloneOnTheBoard(framedBoardScene);
     const image = await page.getByRole('img', { name: 'Flow board' }).findElement();
@@ -294,11 +285,7 @@ describe('a board embedded in a page', () => {
   });
 
   test('moves the cursor with the board in the same frame as a wheel zoom in the full-screen view', async () => {
-    renderWithI18n(
-      <TooltipProvider>
-        <ExcalidrawEmbed src="/tests/board.excalidraw" title="Flow board" expandOpen />
-      </TooltipProvider>,
-    );
+    renderWithI18n(<ExcalidrawEmbed src="/tests/board.excalidraw" title="Flow board" expandOpen />);
     const pointAt = await adaAloneOnTheBoard();
     const dialog = page.getByRole('dialog', { name: 'Flow board' });
     const image = await dialog.getByRole('img', { name: 'Flow board' }).findElement();
@@ -348,11 +335,7 @@ describe('a board embedded in a page', () => {
   });
 
   test('does not tell the board it is being watched while the board has nothing drawn on it', async () => {
-    renderWithI18n(
-      <TooltipProvider>
-        <ExcalidrawEmbed src="/tests/board.excalidraw" title="Flow board" />
-      </TooltipProvider>,
-    );
+    renderWithI18n(<ExcalidrawEmbed src="/tests/board.excalidraw" title="Flow board" />);
     const connection = await boardConnection();
     connection.document.getText('source').insert(0, emptyBoardScene);
     connection.emitSynced();

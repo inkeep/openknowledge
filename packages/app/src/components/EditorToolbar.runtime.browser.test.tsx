@@ -10,7 +10,6 @@ import { userEvent as browserUser } from 'vitest/browser';
 import * as Y from 'yjs';
 import { Button } from '@/components/ui/base-button';
 import { DropdownMenuItem } from '@/components/ui/base-dropdown-menu';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { __resetPageListCacheForTests, setPageListCache } from '@/editor/page-list-cache';
 import { bindBrowserBrainPrincipal, setBrowserBrainId } from '@/lib/brain-capabilities';
 import { brainDirectoryScope } from '@/lib/brain-directory-scope';
@@ -41,16 +40,14 @@ describe('EditorToolbar runtime layout', () => {
 
     renderWithI18n(
       <Wrapper>
-        <TooltipProvider>
-          <DocumentPageActions
-            activePath={activePath}
-            isSourceMode={false}
-            sourceDisabled={false}
-            onModeChange={() => {}}
-            showAddPropertyButton={true}
-            onAddProperty={() => {}}
-          />
-        </TooltipProvider>
+        <DocumentPageActions
+          activePath={activePath}
+          isSourceMode={false}
+          sourceDisabled={false}
+          onModeChange={() => {}}
+          showAddPropertyButton={true}
+          onAddProperty={() => {}}
+        />
       </Wrapper>,
     );
   }
@@ -184,23 +181,21 @@ describe('EditorToolbar Slidev switch on a Cloud deck', () => {
     await import('./SlidesToolbarControls');
     renderWithI18n(
       <Wrapper>
-        <TooltipProvider>
-          <div style={{ position: 'relative', width }}>
-            <DocumentPageActions
-              deckSourceOnly
-              activePath="talks/Deck.md"
-              activeProvider={provider}
-              isSourceMode={false}
-              sourceDisabled={false}
-              onModeChange={() => {}}
-              showAddPropertyButton={true}
-              onAddProperty={() => {}}
-              renderExport={(menu) =>
-                menu ? <DropdownMenuItem>Copy page</DropdownMenuItem> : <Button>Copy page</Button>
-              }
-            />
-          </div>
-        </TooltipProvider>
+        <div style={{ position: 'relative', width }}>
+          <DocumentPageActions
+            deckSourceOnly
+            activePath="talks/Deck.md"
+            activeProvider={provider}
+            isSourceMode={false}
+            sourceDisabled={false}
+            onModeChange={() => {}}
+            showAddPropertyButton={true}
+            onAddProperty={() => {}}
+            renderExport={(menu) =>
+              menu ? <DropdownMenuItem>Copy page</DropdownMenuItem> : <Button>Copy page</Button>
+            }
+          />
+        </div>
       </Wrapper>,
     );
     await screen.findByTestId('editor-toolbar');

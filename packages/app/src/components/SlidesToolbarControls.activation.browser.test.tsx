@@ -14,7 +14,6 @@ import { userEvent } from 'vitest/browser';
 import * as Y from 'yjs';
 import { BaseToaster } from '@/components/ui/base-toast';
 import { shownNotices } from '@/components/ui/base-toast.test-helper';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
 import type { OkSlidesOpenResult } from '@/lib/desktop-bridge-types';
 import { setBrainRuntime } from '@/lib/runtime-profile';
@@ -64,9 +63,7 @@ function showLocalBrain(open: (documentId: string) => Promise<OkSlidesOpenResult
 function controls(provider: HocuspocusProvider) {
   return (
     <>
-      <TooltipProvider>
-        <SlidesToolbarControls provider={provider} />
-      </TooltipProvider>
+      <SlidesToolbarControls provider={provider} />
       <BaseToaster />
     </>
   );

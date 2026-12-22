@@ -12,7 +12,6 @@ import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } fro
 import { page, userEvent } from 'vitest/browser';
 import { BaseToaster } from '@/components/ui/base-toast';
 import { waitForToastRemovals } from '@/components/ui/base-toast.test-helper';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { queryClient } from '@/lib/data/query-client';
 import {
   installSettingsApi,
@@ -103,9 +102,7 @@ function openAccountPage(
   });
   renderWithI18n(
     <QueryClientProvider client={queryClient}>
-      <TooltipProvider>
-        <RouterProvider router={router} />
-      </TooltipProvider>
+      <RouterProvider router={router} />
       <BaseToaster />
     </QueryClientProvider>,
   );

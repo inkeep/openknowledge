@@ -3,7 +3,6 @@ import { act, cleanup } from '@testing-library/react';
 import { Editor } from '@tiptap/react';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import { page } from 'vitest/browser';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { sharedExtensions } from '@/editor/extensions/shared';
 import { renderWithI18n as render } from '../../tests/foundation/render-with-i18n.test-helper';
 import type { CommentsSnapshot } from './v1-store';
@@ -87,11 +86,7 @@ test('removing the last queued comment in the comments panel moves focus to Undo
   });
   onTestFinished(() => editor.destroy());
 
-  render(
-    <TooltipProvider>
-      <V1CommentsPanel docId="doc-1" editor={editor} principalId="me" />
-    </TooltipProvider>,
-  );
+  render(<V1CommentsPanel docId="doc-1" editor={editor} principalId="me" />);
 
   const card = page.getByTestId(`comment-outbox-${operationId}`);
   await expect.element(card).toBeVisible();

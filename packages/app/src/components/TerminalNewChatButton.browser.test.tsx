@@ -2,7 +2,6 @@ import type { TerminalCli } from '@inkeep/openknowledge-core';
 import { screen } from '@testing-library/react';
 import { describe, expect, test, vi } from 'vitest';
 import { page } from 'vitest/browser';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import type { NewSessionChoice } from '@/lib/new-session-choice';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { TerminalNewChatButton } from './TerminalNewChatButton';
@@ -13,17 +12,15 @@ function renderButton(overrides: Partial<React.ComponentProps<typeof TerminalNew
   const onPickTerminal = vi.fn(() => {});
   const selected: NewSessionChoice = overrides.selected ?? { kind: 'cli', cli: 'claude' };
   renderWithI18n(
-    <TooltipProvider>
-      <TerminalNewChatButton
-        selected={selected}
-        onLaunchSelected={onLaunchSelected}
-        showClis={overrides.showClis ?? true}
-        onPickCli={onPickCli}
-        onPickTerminal={onPickTerminal}
-        visibleClis={overrides.visibleClis}
-        presentation={overrides.presentation}
-      />
-    </TooltipProvider>,
+    <TerminalNewChatButton
+      selected={selected}
+      onLaunchSelected={onLaunchSelected}
+      showClis={overrides.showClis ?? true}
+      onPickCli={onPickCli}
+      onPickTerminal={onPickTerminal}
+      visibleClis={overrides.visibleClis}
+      presentation={overrides.presentation}
+    />,
   );
   return { onLaunchSelected, onPickCli, onPickTerminal };
 }

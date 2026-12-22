@@ -21,7 +21,6 @@ import {
   type AgentThreadLaunchDetail,
   subscribeToAgentThreadLaunchRequests,
 } from '@/components/handoff/thread-launch-events';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { COPIED_FILE_CASES, stagedPathOf, stagingBridge } from '@/editor/composer-drop.test-helper';
 import { registerAgent, reloadRegisteredAgentsFromStorage } from '@/lib/acp/registered-agents';
 import { getAgentThreadClient } from '@/lib/acp/thread-client';
@@ -151,19 +150,17 @@ function renderSurface(surface: (typeof surfaces)[number]): ThreadInfo {
   render(
     <I18nProvider i18n={i18n}>
       <QueryClientProvider client={query}>
-        <TooltipProvider>
-          <TerminalLaunchProvider value={{ launchInTerminal: () => {}, installedClis: {} }}>
-            <main className="relative flex min-h-[700px] w-[1000px] flex-col bg-background p-6 text-foreground">
-              {surface.name === 'in-thread' ? (
-                <ThreadView info={info} />
-              ) : surface.name === 'Ask AI' ? (
-                <BottomComposer documentPath="notes" surface="wysiwyg" />
-              ) : (
-                <CreatePromptComposer scenario="new-project" />
-              )}
-            </main>
-          </TerminalLaunchProvider>
-        </TooltipProvider>
+        <TerminalLaunchProvider value={{ launchInTerminal: () => {}, installedClis: {} }}>
+          <main className="relative flex min-h-[700px] w-[1000px] flex-col bg-background p-6 text-foreground">
+            {surface.name === 'in-thread' ? (
+              <ThreadView info={info} />
+            ) : surface.name === 'Ask AI' ? (
+              <BottomComposer documentPath="notes" surface="wysiwyg" />
+            ) : (
+              <CreatePromptComposer scenario="new-project" />
+            )}
+          </main>
+        </TerminalLaunchProvider>
       </QueryClientProvider>
     </I18nProvider>,
   );

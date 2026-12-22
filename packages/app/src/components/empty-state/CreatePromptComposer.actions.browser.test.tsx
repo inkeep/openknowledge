@@ -10,7 +10,6 @@ import type { CreateScenario } from '@/components/empty-state/use-create-suggest
 import { TerminalLaunchProvider } from '@/components/handoff/TerminalLaunchContext';
 import { HOME_BLOB_SIZE } from '@/components/home/blob/home-blob-size';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { reloadRegisteredAgentsFromStorage } from '@/lib/acp/registered-agents';
 import { subscribeToCreateTopLevelFile } from '@/lib/create-file-events';
 
@@ -52,9 +51,7 @@ function renderInApp(ui: ReactNode) {
   return render(
     <I18nProvider i18n={i18n}>
       <QueryClientProvider client={query}>
-        <TerminalLaunchProvider value={null}>
-          <TooltipProvider>{ui}</TooltipProvider>
-        </TerminalLaunchProvider>
+        <TerminalLaunchProvider value={null}>{ui}</TerminalLaunchProvider>
       </QueryClientProvider>
     </I18nProvider>,
   );

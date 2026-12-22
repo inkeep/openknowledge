@@ -54,7 +54,6 @@ import {
 import { subscribeToPreferredSessionRequests } from './handoff/preferred-session-events';
 import type { SelectedTerminalShortcutHandoff } from './handoff/selected-terminal-shortcut';
 import { subscribeToActiveTerminalInput } from './handoff/terminal-input-events';
-import { TooltipProvider } from './ui/tooltip';
 
 const TEST_DOC = 'docs/notes';
 
@@ -1399,11 +1398,7 @@ describe('EditorPane on a Slidev deck shown as source, with the stored mode Visu
       configuration: { name: DECK, websocketProvider: { status: 'connected' } },
     } as { document: Y.Doc };
     const { EditorPane } = await import('./EditorPane');
-    renderWithI18n(
-      <TooltipProvider>
-        <EditorPane />
-      </TooltipProvider>,
-    );
+    renderWithI18n(<EditorPane />);
     await act(async () => {});
     persistEditorMode.mockClear();
 
@@ -1509,11 +1504,7 @@ describe('EditorPane on a Slidev deck shown as source, with the stored mode Visu
       configuration: { name: DECK, websocketProvider: { status: 'connected' } },
     } as { document: Y.Doc };
     const { EditorPane } = await import('./EditorPane');
-    renderWithI18n(
-      <TooltipProvider>
-        <EditorPane />
-      </TooltipProvider>,
-    );
+    renderWithI18n(<EditorPane />);
     await act(async () => {});
     persistEditorMode.mockClear();
     const header = within(screen.getByTestId('editor-header'));
@@ -1546,11 +1537,7 @@ describe('EditorPane on a Slidev deck shown as source, with the stored mode Visu
       configuration: { name: DECK, websocketProvider: { status: 'connected' } },
     } as { document: Y.Doc };
     const { EditorPane } = await import('./EditorPane');
-    renderWithI18n(
-      <TooltipProvider>
-        <EditorPane />
-      </TooltipProvider>,
-    );
+    renderWithI18n(<EditorPane />);
     await act(async () => {});
     const header = within(screen.getByTestId('editor-header'));
     typeDeckMarkerOff(deck.document);

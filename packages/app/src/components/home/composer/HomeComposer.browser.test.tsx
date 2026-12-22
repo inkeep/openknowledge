@@ -36,7 +36,6 @@ import {
 import { HomeComposer, type HomeComposerBrain } from '@/components/home/composer/HomeComposer';
 import { SettingsPageOpenerContext } from '@/components/settings/settings-page-opener';
 import { BaseToaster } from '@/components/ui/base-toast';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { DROP_TEST_FILE_NAME, makeImageFile } from '@/editor/composer-drop.test-helper';
 import { MAX_EMBEDDED_FILE_BYTES } from '@/lib/acp/image-attachment';
 import { reloadRegisteredAgentsFromStorage } from '@/lib/acp/registered-agents';
@@ -150,10 +149,8 @@ function renderComposer(
     <I18nProvider i18n={i18n}>
       <QueryClientProvider client={query}>
         <SettingsPageOpenerContext value={async () => {}}>
-          <TooltipProvider>
-            <HomeComposer brains={brains} onOpen={onOpen} seedText={seed} />
-            <BaseToaster />
-          </TooltipProvider>
+          <HomeComposer brains={brains} onOpen={onOpen} seedText={seed} />
+          <BaseToaster />
         </SettingsPageOpenerContext>
       </QueryClientProvider>
     </I18nProvider>
@@ -630,9 +627,7 @@ describe('Home composer', () => {
     render(
       <I18nProvider i18n={i18n}>
         <QueryClientProvider client={query}>
-          <TooltipProvider>
-            <HelpPopover />
-          </TooltipProvider>
+          <HelpPopover />
         </QueryClientProvider>
       </I18nProvider>,
     );

@@ -12,7 +12,6 @@ vi.mock('next-themes', () => ({
 
 import type { TimelineEntry } from '@inkeep/openknowledge-core';
 import { editEntry } from '@/components/timeline-fixtures.test-helper';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { resetHistoryRestoresForTests } from '@/lib/history-restore';
 import {
   documentMetadataAnswer,
@@ -76,11 +75,7 @@ function mockTimelineFetch(
 }
 
 function renderTimeline() {
-  return render(
-    <TooltipProvider>
-      <TimelineContent documentPath="notes.md" onScreen />
-    </TooltipProvider>,
-  );
+  return render(<TimelineContent documentPath="notes.md" onScreen />);
 }
 
 function twoRowHistory(): TimelineEntry[] {

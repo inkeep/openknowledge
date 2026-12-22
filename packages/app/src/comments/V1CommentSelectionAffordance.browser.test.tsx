@@ -9,7 +9,6 @@ import StarterKit from '@tiptap/starter-kit';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { markPageAsCloudWeb } from '@/cloud-web/cloud-web-shell.test-helper';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { DOCUMENT_SCROLL_HOST_CLASS } from '@/editor/document-scrollports';
 import { switchBrainScope } from '@/lib/brain-scope';
 import { currentLeaveRequests, resetLeaveRequestsForTests } from '@/lib/leave-requests';
@@ -115,14 +114,12 @@ function selectedDocument({ paneWidthPx }: { paneWidthPx?: number } = {}) {
     pane.remove();
   });
   renderWithI18n(
-    <TooltipProvider>
-      <V1CommentSelectionAffordance
-        editor={editor}
-        documentPath="selection-comment"
-        docId="doc_01m7p56r9wf3jtg6dpvx1et013"
-        shortcutEnabled
-      />
-    </TooltipProvider>,
+    <V1CommentSelectionAffordance
+      editor={editor}
+      documentPath="selection-comment"
+      docId="doc_01m7p56r9wf3jtg6dpvx1et013"
+      shortcutEnabled
+    />,
   );
   editor.commands.setTextSelection({ from: 1, to: passage.length + 1 });
   editor.view.focus();

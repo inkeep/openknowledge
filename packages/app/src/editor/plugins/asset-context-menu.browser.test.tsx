@@ -11,7 +11,6 @@ import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { cdp, type Locator, page, userEvent } from 'vitest/browser';
 import { type FileAccess, FileAccessContext } from '@/cloud-web/file-access';
 import { PageListProvider } from '@/components/PageListContext';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { readSharedApiConfig } from '@/lib/api-config';
 import { getBrainScope, switchBrainScope } from '@/lib/brain-scope';
 import { isCloudBrain } from '@/lib/cloud-connection-copy';
@@ -142,10 +141,8 @@ function SyncedCloudEditor({
   }, [editor, onEditor]);
   return (
     <PageListProvider>
-      <TooltipProvider>
-        {createPortal(<EditorContent editor={editor} />, portalTarget)}
-        {editor ? <InteractionLayerView store={getInteractionLayer(editor).store} /> : null}
-      </TooltipProvider>
+      {createPortal(<EditorContent editor={editor} />, portalTarget)}
+      {editor ? <InteractionLayerView store={getInteractionLayer(editor).store} /> : null}
     </PageListProvider>
   );
 }

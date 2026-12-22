@@ -46,7 +46,6 @@ vi.doMock('@panzoom/panzoom', () => ({ default: vi.fn(() => panzoomInstance) }))
 
 const { ExcalidrawEmbed } = await import('./ExcalidrawEmbed');
 const { __resetSnapshotUrlPoolForTests } = await import('./snapshot-url-pool.ts');
-const { TooltipProvider } = await import('@/components/ui/tooltip');
 
 const BOARD_JSON = JSON.stringify({ elements: [{ id: 'a' }] });
 
@@ -55,11 +54,7 @@ const createObjectURL = vi.fn(() => `blob:mock-${++blobUrlCounter}`);
 const revokeObjectURL = vi.fn();
 
 function renderEmbed(props: Parameters<typeof ExcalidrawEmbed>[0]) {
-  return render(
-    <TooltipProvider>
-      <ExcalidrawEmbed {...props} />
-    </TooltipProvider>,
-  );
+  return render(<ExcalidrawEmbed {...props} />);
 }
 
 function snapshotImg(): HTMLImageElement | null {
@@ -126,11 +121,7 @@ describe('ExcalidrawEmbed', () => {
     const exportsBefore = exportToSvg.mock.calls.length;
 
     liveStatus = { kind: 'ready', text: JSON.stringify({ elements: [{ id: 'a' }, { id: 'b' }] }) };
-    rerender(
-      <TooltipProvider>
-        <ExcalidrawEmbed src="/tests/board.excalidraw" />
-      </TooltipProvider>,
-    );
+    rerender(<ExcalidrawEmbed src="/tests/board.excalidraw" />);
 
     await waitFor(() => expect(exportToSvg.mock.calls.length).toBeGreaterThan(exportsBefore));
     const elements = restoreElements.mock.calls.at(-1)?.[0] as unknown[] | undefined;
@@ -172,11 +163,9 @@ describe('ExcalidrawEmbed', () => {
   test('an Activity show cycle re-runs effects without re-parsing or re-exporting', async () => {
     const { Activity } = await import('react');
     const view = (hidden: boolean) => (
-      <TooltipProvider>
-        <Activity mode={hidden ? 'hidden' : 'visible'}>
-          <ExcalidrawEmbed src="/tests/board.excalidraw" />
-        </Activity>
-      </TooltipProvider>
+      <Activity mode={hidden ? 'hidden' : 'visible'}>
+        <ExcalidrawEmbed src="/tests/board.excalidraw" />
+      </Activity>
     );
     const { rerender } = render(view(false));
     await waitFor(() => expect(snapshotImg()).not.toBeNull());
@@ -209,11 +198,7 @@ describe('ExcalidrawEmbed', () => {
     await screen.findByRole('alert');
 
     liveStatus = { kind: 'loading' };
-    rerender(
-      <TooltipProvider>
-        <ExcalidrawEmbed src="/tests/b.excalidraw" />
-      </TooltipProvider>,
-    );
+    rerender(<ExcalidrawEmbed src="/tests/b.excalidraw" />);
 
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
     expect(snapshotImg()).toBeNull();
@@ -229,11 +214,7 @@ describe('ExcalidrawEmbed', () => {
       retry.click();
     });
     liveStatus = { kind: 'ready', text: BOARD_JSON };
-    rerender(
-      <TooltipProvider>
-        <ExcalidrawEmbed src="/tests/board.excalidraw" />
-      </TooltipProvider>,
-    );
+    rerender(<ExcalidrawEmbed src="/tests/board.excalidraw" />);
 
     await waitFor(() => expect(snapshotImg()).not.toBeNull());
     const card = document.querySelector('.excalidraw-embed');
@@ -256,11 +237,7 @@ describe('ExcalidrawEmbed', () => {
         JSON.stringify({ elements: [{ id: 'a' }, { id: 'b' }, { id: 'c' }] }),
       ]) {
         liveStatus = { kind: 'ready', text };
-        rerender(
-          <TooltipProvider>
-            <ExcalidrawEmbed src="/tests/board.excalidraw" />
-          </TooltipProvider>,
-        );
+        rerender(<ExcalidrawEmbed src="/tests/board.excalidraw" />);
         await waitFor(() => expect(restoreElements.mock.calls.length).toBe(parses + 1));
         parses += 1;
       }
@@ -311,11 +288,7 @@ describe('ExcalidrawEmbed', () => {
     await waitFor(() => expect(snapshotImg()).not.toBeNull());
 
     liveStatus = { kind: 'loading' };
-    rerender(
-      <TooltipProvider>
-        <ExcalidrawEmbed src="/tests/b.excalidraw" />
-      </TooltipProvider>,
-    );
+    rerender(<ExcalidrawEmbed src="/tests/b.excalidraw" />);
 
     await waitFor(() => expect(snapshotImg()).toBeNull());
     expect(screen.queryByRole('alert')).toBeNull();
@@ -336,14 +309,12 @@ describe('ExcalidrawEmbed', () => {
 
     liveStatus = { kind: 'ready', text: BOARD_JSON };
     rerender(
-      <TooltipProvider>
-        <ExcalidrawEmbed
-          src="/tests/board.excalidraw"
-          title="Flow board"
-          expandOpen
-          onExpandOpenChange={onExpandOpenChange}
-        />
-      </TooltipProvider>,
+      <ExcalidrawEmbed
+        src="/tests/board.excalidraw"
+        title="Flow board"
+        expandOpen
+        onExpandOpenChange={onExpandOpenChange}
+      />,
     );
 
     const dialog = await screen.findByRole('dialog', { name: 'Flow board' });

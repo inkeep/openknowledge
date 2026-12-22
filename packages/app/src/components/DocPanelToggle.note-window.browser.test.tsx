@@ -1,7 +1,6 @@
 import type { OkDesktopWindowKind } from '@inkeep/openknowledge-core/desktop-bridge';
 import { cleanup } from '@testing-library/react';
 import { afterEach, describe, expect, test } from 'vitest';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { renderWithI18n as render } from '../../tests/foundation/render-with-i18n.test-helper';
 import { DocPanelToggle } from './DocPanelToggle';
 
@@ -10,11 +9,7 @@ function renderToggleIn(windowKind: OkDesktopWindowKind): void {
     configurable: true,
     value: { windowKind, config: {} },
   });
-  render(
-    <TooltipProvider>
-      <DocPanelToggle isPanelCollapsed={false} onTogglePanel={() => {}} />
-    </TooltipProvider>,
-  );
+  render(<DocPanelToggle isPanelCollapsed={false} onTogglePanel={() => {}} />);
 }
 
 afterEach(() => {

@@ -2,7 +2,6 @@ import { cleanup, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { expectPageListDoublesToConform } from '@/components/page-list-contract.test-helper';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { brainApiQuery, brainApiRoute } from '@/test-utils/brain-api-fetch.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 
@@ -46,11 +45,7 @@ afterEach(() => {
 });
 
 test('an .mdx page is read by its .mdx path', async () => {
-  renderWithI18n(
-    <TooltipProvider>
-      <LinksPanel documentPath="draft.mdx" />
-    </TooltipProvider>,
-  );
+  renderWithI18n(<LinksPanel documentPath="draft.mdx" />);
 
   await waitFor(() =>
     expect(new Set(requestedPaths.map(({ route }) => route))).toEqual(

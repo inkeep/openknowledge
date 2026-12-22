@@ -2,7 +2,6 @@ import { I18nProvider } from '@lingui/react';
 import { cleanup, screen } from '@testing-library/react';
 import { type ReactNode, useEffect } from 'react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { bindBrowserBrainPrincipal, setBrowserBrainId } from '@/lib/brain-capabilities';
 import { brainPrincipalFor } from '@/lib/brain-role-principal.test-helper';
 import { i18n } from '@/lib/i18n';
@@ -96,9 +95,7 @@ function mountAs(role: 'viewer' | 'editor') {
   bindBrowserBrainPrincipal(brainPrincipalFor(role));
   render(
     <I18nProvider i18n={i18n}>
-      <TooltipProvider>
-        <FileSidebar />
-      </TooltipProvider>
+      <FileSidebar />
     </I18nProvider>,
   );
 }

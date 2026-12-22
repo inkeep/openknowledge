@@ -5,7 +5,6 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { TimelineDiffPane } from '@/components/TimelineDiffPane';
 import { TimelineContent } from '@/components/TimelinePanel';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { dynamicActivate } from '@/lib/activate-locale';
 import { queryClient } from '@/lib/data/query-client';
 import { closeTimelineDiff, useTimelineDiffView } from '@/lib/timeline-diff-store';
@@ -37,10 +36,10 @@ let currentEntry: TimelineEntry;
 function Timeline() {
   const view = useTimelineDiffView();
   return (
-    <TooltipProvider>
+    <>
       <TimelineContent documentPath="notes.md" onScreen />
       {view === null ? null : <TimelineDiffPane view={view} />}
-    </TooltipProvider>
+    </>
   );
 }
 

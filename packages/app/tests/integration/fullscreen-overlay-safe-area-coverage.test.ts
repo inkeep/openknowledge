@@ -67,11 +67,6 @@ const ALLOWLIST: readonly AllowlistEntry[] = [
     rationale: 'Base UI Dialog.Backdrop: no interactive content; the dialog is the centred popup',
   },
   {
-    file: 'components/ui/dialog.tsx',
-    pattern: 'P1-fixed-inset-0',
-    rationale: 'Radix Dialog.Overlay backdrop — no interactive content',
-  },
-  {
     file: 'components/ui/shell-sidebar.tsx',
     pattern: 'P1-fixed-inset-0',
     rationale:

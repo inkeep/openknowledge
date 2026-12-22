@@ -16,7 +16,6 @@ import {
   noteAddToCloudResume,
   takeAddToCloudResume,
 } from '@/components/cloud/add-to-cloud-resume';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { enterBrain, enterLoneFile, switchBrainScope } from '@/lib/brain-scope';
 import { queryClient } from '@/lib/data/query-client';
 import type { CloudConvertStatus } from '@/lib/desktop-bridge-types';
@@ -108,9 +107,7 @@ function mockHeaderMetrics(current: () => typeof ROOMY) {
 function HeaderProviders({ children }: { children: ReactNode }) {
   return (
     <I18nProvider i18n={i18n}>
-      <QueryClientProvider client={queryClient}>
-        <TooltipProvider>{children}</TooltipProvider>
-      </QueryClientProvider>
+      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
     </I18nProvider>
   );
 }

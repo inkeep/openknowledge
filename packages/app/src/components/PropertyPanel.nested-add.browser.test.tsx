@@ -3,7 +3,6 @@ import { readFmMap } from '@inkeep/openknowledge-core';
 import { cleanup, screen } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { PropertyProvider } from './PropertyContext';
 import { PropertyPanel } from './PropertyPanel';
@@ -34,11 +33,9 @@ function readPanelMap(provider: HocuspocusProvider): Record<string, unknown> {
 
 function renderPanel(provider: HocuspocusProvider) {
   return renderWithI18n(
-    <TooltipProvider>
-      <PropertyProvider>
-        <PropertyPanel provider={provider} />
-      </PropertyProvider>
-    </TooltipProvider>,
+    <PropertyProvider>
+      <PropertyPanel provider={provider} />
+    </PropertyProvider>,
   );
 }
 

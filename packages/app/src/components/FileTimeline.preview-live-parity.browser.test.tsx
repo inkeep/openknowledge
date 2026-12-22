@@ -20,7 +20,6 @@ import { AssetPreview } from './AssetPreview';
 import { FileTimeline } from './FileTimeline';
 import { FileVersionPreviewHost } from './FileVersionPreviewHost';
 import { PageListProvider } from './PageListContext';
-import { TooltipProvider } from './ui/tooltip';
 
 const BRAIN = '0195ca00-0000-7000-8000-000000000001';
 const BRAIN_PATH = `/projects/${BRAIN}`;
@@ -183,16 +182,14 @@ async function mountFileWithHistory({ name, assetClass, liveBody, olderBody }: D
   await serveBytes(path, assetClass, liveBody, olderBody);
 
   renderWithPersonalSettings(
-    <TooltipProvider>
-      <PageListProvider>
-        <div className="h-96">
-          <FileVersionPreviewHost path={path}>
-            <AssetPreview assetPath={path} mediaKind={mediaKind} />
-          </FileVersionPreviewHost>
-        </div>
-        <FileTimeline path={path} onScreen />
-      </PageListProvider>
-    </TooltipProvider>,
+    <PageListProvider>
+      <div className="h-96">
+        <FileVersionPreviewHost path={path}>
+          <AssetPreview assetPath={path} mediaKind={mediaKind} />
+        </FileVersionPreviewHost>
+      </div>
+      <FileTimeline path={path} onScreen />
+    </PageListProvider>,
   );
 }
 

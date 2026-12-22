@@ -8,7 +8,6 @@ import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react
 import { WebglAddon } from '@xterm/addon-webgl';
 import { ThemeProvider, useTheme } from 'next-themes';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import type { ApplyAgentConnectionsResult } from '@/lib/agent-connections';
 import type {
   ClaudeReadiness,
@@ -2180,11 +2179,7 @@ describe('TerminalPanel', () => {
     async (cli) => {
       connectionSnapshot = terminalAgentSnapshot();
       const { bridge } = makeBridge({ ok: true, ptyId: 'pty-1' });
-      render(
-        <TooltipProvider>
-          <TerminalPanel bridge={bridge} launch={{ prompt: null, cli, nonce: 1 }} />
-        </TooltipProvider>,
-      );
+      render(<TerminalPanel bridge={bridge} launch={{ prompt: null, cli, nonce: 1 }} />);
 
       expect(await screen.findByText(/aren't connected to it yet/)).toBeTruthy();
       fireEvent.click(screen.getByRole('button', { name: 'Connect tools' }));
@@ -2207,11 +2202,7 @@ describe('TerminalPanel', () => {
         ptyId: `pty-${++created}`,
         folder: null,
       }));
-      render(
-        <TooltipProvider>
-          <TerminalPanel bridge={bridge} launch={{ prompt: null, cli, nonce: 1 }} />
-        </TooltipProvider>,
-      );
+      render(<TerminalPanel bridge={bridge} launch={{ prompt: null, cli, nonce: 1 }} />);
       await screen.findByRole('button', { name: 'Connect tools' });
       const originalTerm = lastTerm;
       render(<TerminalPanel bridge={bridge} />);

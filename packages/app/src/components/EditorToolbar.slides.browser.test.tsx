@@ -15,7 +15,6 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import * as Y from 'yjs';
 import { markPageAsCloudWeb } from '@/cloud-web/cloud-web-shell.test-helper';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { brainCapabilities } from '@/lib/brain-capabilities';
 import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
 import type { OkSlidesOpenResult } from '@/lib/desktop-bridge-types';
@@ -106,18 +105,16 @@ async function renderToolbar(
   const { Wrapper } = fixture;
   return renderWithI18n(
     <Wrapper>
-      <TooltipProvider>
-        <DocumentPageActions
-          deckSourceOnly={slideDecks !== 'dual-mode'}
-          activePath={DOC}
-          activeProvider={provider}
-          isSourceMode={false}
-          sourceDisabled={false}
-          onModeChange={() => {}}
-          showAddPropertyButton={false}
-          onAddProperty={() => {}}
-        />
-      </TooltipProvider>
+      <DocumentPageActions
+        deckSourceOnly={slideDecks !== 'dual-mode'}
+        activePath={DOC}
+        activeProvider={provider}
+        isSourceMode={false}
+        sourceDisabled={false}
+        onModeChange={() => {}}
+        showAddPropertyButton={false}
+        onAddProperty={() => {}}
+      />
     </Wrapper>,
   );
 }
@@ -233,18 +230,16 @@ describe('EditorToolbar — no device place serves the Slidev setting', () => {
 
     renderWithI18n(
       <QueryClientProvider client={createQueryClient()}>
-        <TooltipProvider>
-          <DocumentPageActions
-            deckSourceOnly
-            activePath={DOC}
-            activeProvider={provider}
-            isSourceMode={false}
-            sourceDisabled={false}
-            onModeChange={() => {}}
-            showAddPropertyButton={false}
-            onAddProperty={() => {}}
-          />
-        </TooltipProvider>
+        <DocumentPageActions
+          deckSourceOnly
+          activePath={DOC}
+          activeProvider={provider}
+          isSourceMode={false}
+          sourceDisabled={false}
+          onModeChange={() => {}}
+          showAddPropertyButton={false}
+          onAddProperty={() => {}}
+        />
       </QueryClientProvider>,
     );
     await Promise.resolve();

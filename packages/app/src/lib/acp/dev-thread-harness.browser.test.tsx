@@ -7,7 +7,6 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { MockComposerMentionInput } from '@/components/acp/composer-mention-input.test-helper';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { renderWithI18n as render } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { type AcpThreadHarness, installAcpThreadHarness } from './dev-thread-harness';
 import { AgentThreadClient } from './thread-client';
@@ -270,9 +269,7 @@ describe('injected frames reach the mounted transcript', () => {
 
     render(
       <QueryClientProvider client={new QueryClient()}>
-        <TooltipProvider>
-          <ThreadView info={info} active />
-        </TooltipProvider>
+        <ThreadView info={info} active />
       </QueryClientProvider>,
     );
 
@@ -288,9 +285,7 @@ describe('injected frames reach the mounted transcript', () => {
 
     render(
       <QueryClientProvider client={new QueryClient()}>
-        <TooltipProvider>
-          <ThreadView info={info} active />
-        </TooltipProvider>
+        <ThreadView info={info} active />
       </QueryClientProvider>,
     );
 

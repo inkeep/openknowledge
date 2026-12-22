@@ -424,18 +424,6 @@ vi.doMock('./sidebar-hover-prewarm', async (importOriginal) => {
   };
 });
 
-vi.doMock('@/components/ui/button', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/components/ui/button')>();
-  return {
-    ...actual,
-    Button: ({ children, ...props }: { children?: ReactNode; [key: string]: unknown }) => (
-      <button type="button" {...props}>
-        {children}
-      </button>
-    ),
-  };
-});
-
 vi.doMock('@/components/ui/base-dropdown-menu', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/components/ui/base-dropdown-menu')>();
   return {

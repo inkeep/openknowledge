@@ -6,7 +6,6 @@ import { act, cleanup, render, screen } from '@testing-library/react';
 import { Editor } from '@tiptap/core';
 import { StrictMode, useEffect, useInsertionEffect, useRef } from 'react';
 import { describe, expect, test, vi } from 'vitest';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import * as staging from '@/lib/acp/thread-draft-staging';
 import { ThreadView } from './ThreadView';
 
@@ -112,11 +111,9 @@ describe('ThreadView registered staged draft delivery', () => {
         <StrictMode>
           <I18nProvider i18n={i18n}>
             <QueryClientProvider client={query}>
-              <TooltipProvider>
-                <BeforeLayout run={beforeLayout} />
-                <ThreadView info={info} />
-                <AfterSubscription stage={stage} />
-              </TooltipProvider>
+              <BeforeLayout run={beforeLayout} />
+              <ThreadView info={info} />
+              <AfterSubscription stage={stage} />
             </QueryClientProvider>
           </I18nProvider>
         </StrictMode>,

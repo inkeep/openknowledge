@@ -6,7 +6,6 @@ import { cleanup, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import * as Y from 'yjs';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { bindBrowserBrainPrincipal, setBrowserBrainId } from '@/lib/brain-capabilities';
 import { brainPrincipalFor } from '@/lib/brain-role-principal.test-helper';
 import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
@@ -54,11 +53,7 @@ async function presentedCopy(role: 'viewer' | 'editor'): Promise<SlidePreviewCop
   documents.push(document);
   document.getText('source').insert(0, '---\nslides: true\n---\n# Deck\n');
   const provider = { document, on: () => {}, off: () => {} } as unknown as HocuspocusProvider;
-  renderWithI18n(
-    <TooltipProvider>
-      <SlidesToolbarControls provider={provider} />
-    </TooltipProvider>,
-  );
+  renderWithI18n(<SlidesToolbarControls provider={provider} />);
   await userEvent.click(await screen.findByTestId('slides-toolbar-action'));
   await waitFor(() => expect(openCloud).toHaveBeenCalledTimes(1));
   return openCloud.mock.calls[0][1];

@@ -7,7 +7,6 @@ import {
   type RollbackHarness,
   restoreRefusal,
 } from '@/components/timeline-fixtures.test-helper';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { queryClient } from '@/lib/data/query-client';
 import { resetHistoryRestoresForTests } from '@/lib/history-restore';
 import { closeTimelineDiff } from '@/lib/timeline-diff-store';
@@ -23,11 +22,9 @@ let rollback: RollbackHarness;
 
 function renderTimeline() {
   renderWithI18n(
-    <TooltipProvider>
-      <div className="h-[32rem]">
-        <TimelineContent documentPath="notes.md" onScreen />
-      </div>
-    </TooltipProvider>,
+    <div className="h-[32rem]">
+      <TimelineContent documentPath="notes.md" onScreen />
+    </div>,
   );
 }
 

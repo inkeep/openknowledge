@@ -178,18 +178,13 @@ async function pressEnterIn(input: HTMLElement): Promise<void> {
 
 async function renderComposer(documentPath = 'notes', { withTerminal = true } = {}) {
   const { BottomComposer } = await import('./BottomComposer');
-  const { TooltipProvider } = await import('@/components/ui/tooltip');
   const { TerminalLaunchProvider } = await import('@/components/handoff/TerminalLaunchContext');
   return renderWithI18n(
-    <TooltipProvider>
-      <TerminalLaunchProvider
-        value={
-          withTerminal ? { launchInTerminal: () => {}, installedClis: { claude: true } } : null
-        }
-      >
-        <BottomComposer documentPath={documentPath} surface="wysiwyg" />
-      </TerminalLaunchProvider>
-    </TooltipProvider>,
+    <TerminalLaunchProvider
+      value={withTerminal ? { launchInTerminal: () => {}, installedClis: { claude: true } } : null}
+    >
+      <BottomComposer documentPath={documentPath} surface="wysiwyg" />
+    </TerminalLaunchProvider>,
   );
 }
 

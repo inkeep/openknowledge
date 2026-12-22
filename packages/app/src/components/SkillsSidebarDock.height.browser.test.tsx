@@ -1,7 +1,6 @@
 import { cleanup, screen } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 
 vi.mock('@/components/SkillsSidebarSection', () => ({
@@ -22,11 +21,7 @@ afterEach(() => {
 });
 
 test('releasing the handle without moving saves a whole-pixel height', async () => {
-  renderWithI18n(
-    <TooltipProvider>
-      <SkillsSidebarDock />
-    </TooltipProvider>,
-  );
+  renderWithI18n(<SkillsSidebarDock />);
   await userEvent.click(screen.getByRole('button', { name: /Skills Studio/ }));
   const rows = await screen.findByTestId('fractional-rows');
   const panel = rows.parentElement;

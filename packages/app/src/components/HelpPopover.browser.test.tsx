@@ -4,7 +4,6 @@ import type { Messages } from '@lingui/core';
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { getControlPlane } from '@/lib/brain-capabilities';
 import { captureBugReport } from '@/lib/bug-report-capture';
 import type { OkDesktopBridge } from '@/lib/desktop-bridge-types';
@@ -39,11 +38,7 @@ function installDesktopBridge(
 }
 
 async function openHelpPopover(triggerName = 'Resources'): Promise<HTMLElement> {
-  renderWithI18n(
-    <TooltipProvider>
-      <HelpPopover />
-    </TooltipProvider>,
-  );
+  renderWithI18n(<HelpPopover />);
   await userEvent.click(screen.getByRole('button', { name: triggerName }));
   return screen.findByTestId('help-popover-version');
 }
@@ -222,11 +217,7 @@ describe('HelpPopover in a launcher-borne bug-report shot', () => {
 });
 
 async function openWebHelpPopover(): Promise<void> {
-  renderWithI18n(
-    <TooltipProvider>
-      <HelpPopover />
-    </TooltipProvider>,
-  );
+  renderWithI18n(<HelpPopover />);
   await userEvent.click(screen.getByRole('button', { name: 'Resources' }));
 }
 
@@ -291,11 +282,7 @@ describe('HelpPopover on a Cloud web page', () => {
 
 describe('HelpPopover with only its Resources', () => {
   async function openResourcesOnly(): Promise<HTMLElement> {
-    renderWithI18n(
-      <TooltipProvider>
-        <HelpPopover resourcesOnly />
-      </TooltipProvider>,
-    );
+    renderWithI18n(<HelpPopover resourcesOnly />);
     await userEvent.click(screen.getByRole('button', { name: 'Resources' }));
     return screen.findByRole('navigation', { name: 'Resources' });
   }

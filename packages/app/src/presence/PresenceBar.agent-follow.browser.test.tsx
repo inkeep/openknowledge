@@ -7,7 +7,6 @@ import { userEvent } from 'vitest/browser';
 import { Awareness } from 'y-protocols/awareness';
 import * as Y from 'yjs';
 import { Textarea } from '@/components/ui/textarea';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { currentRoute, replaceRoute } from '@/lib/app-route';
 import { bindBrowserBrainPrincipal, setBrowserBrainId } from '@/lib/brain-capabilities';
 import { brainPrincipalFor } from '@/lib/brain-role-principal.test-helper';
@@ -135,7 +134,7 @@ function presenceView(
   avatarsShown = true,
 ) {
   return (
-    <TooltipProvider>
+    <>
       <AgentFollowHost />
       {avatarsShown ? <PresenceBar current={participants} crossDoc={[]} /> : null}
       <div data-agent-thread-root="">
@@ -145,7 +144,7 @@ function presenceView(
       <div className="relative h-40">
         <FollowFrame />
       </div>
-    </TooltipProvider>
+    </>
   );
 }
 

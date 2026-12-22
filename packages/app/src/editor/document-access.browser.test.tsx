@@ -60,7 +60,6 @@ vi.mock('@/components/DocumentBoundary', () => ({
 const { EditorActivityPool } = await import('@/components/EditorActivityPool');
 const { ConflictsProvider } = await import('@/hooks/use-conflicts');
 const { PropertyProvider } = await import('@/components/PropertyContext');
-const { TooltipProvider } = await import('@/components/ui/tooltip');
 const { markReadOnlyDocumentProvider } = await import('./read-only-document');
 const { __resetCacheForTests } = await import('./editor-cache');
 const { setCommentsAvailable, __resetCommentsAvailabilityForTests } = await import(
@@ -171,18 +170,16 @@ async function mount(state: ClientState, documentPath: string, isSourceMode = fa
   await act(async () => {
     renderWithPersonalSettings(
       <FileAccessContext value={state === 'file view' ? FILE_ACCESS : null}>
-        <TooltipProvider>
-          <PropertyProvider>
-            <ConflictsProvider>
-              <EditorActivityPool
-                activePath={documentPath}
-                focusedPath={documentPath}
-                isSourceMode={isSourceMode}
-                onRecycle={() => {}}
-              />
-            </ConflictsProvider>
-          </PropertyProvider>
-        </TooltipProvider>
+        <PropertyProvider>
+          <ConflictsProvider>
+            <EditorActivityPool
+              activePath={documentPath}
+              focusedPath={documentPath}
+              isSourceMode={isSourceMode}
+              onRecycle={() => {}}
+            />
+          </ConflictsProvider>
+        </PropertyProvider>
       </FileAccessContext>,
     );
   });

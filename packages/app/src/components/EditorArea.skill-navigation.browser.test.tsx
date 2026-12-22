@@ -5,7 +5,6 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { FileSidebarProvider } from '@/components/FileSidebarProvider';
 import { Button } from '@/components/ui/base-button';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { getBrainScope, switchBrainScope } from '@/lib/brain-scope';
 import { deviceSkill, serveDeviceSkills } from '@/lib/device-skills.test-helper';
 import { DEFAULT_DOCK_TREE } from '@/lib/dock-tree';
@@ -96,15 +95,13 @@ function SkillNavigation() {
 
 function renderWorkspace() {
   renderWithI18n(
-    <TooltipProvider>
-      <FileSidebarProvider>
-        <DocumentProvider>
-          <PageListProvider>
-            <SkillNavigation />
-          </PageListProvider>
-        </DocumentProvider>
-      </FileSidebarProvider>
-    </TooltipProvider>,
+    <FileSidebarProvider>
+      <DocumentProvider>
+        <PageListProvider>
+          <SkillNavigation />
+        </PageListProvider>
+      </DocumentProvider>
+    </FileSidebarProvider>,
   );
 }
 

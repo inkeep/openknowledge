@@ -4,7 +4,6 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import { ShellAccountSettings } from '@/cloud-web/ShellAccountSettings';
 import { endShellAccountSession, knownSignedInAccount } from '@/cloud-web/shell-data';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { useProactiveCardsCoordinator } from '@/hooks/use-proactive-cards';
 import type { StoredItem } from '@/lib/browser-storage/web-storage';
 import { queryClient } from '@/lib/data/query-client';
@@ -90,11 +89,9 @@ function openApp(fake: SettingsApiFake) {
   const device = newsletterDueOnThisDevice();
   renderWithI18n(
     <QueryClientProvider client={queryClient}>
-      <TooltipProvider>
-        <ShellAccountSettings>
-          <Shell {...device} />
-        </ShellAccountSettings>
-      </TooltipProvider>
+      <ShellAccountSettings>
+        <Shell {...device} />
+      </ShellAccountSettings>
     </QueryClientProvider>,
   );
   return device;

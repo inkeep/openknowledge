@@ -17,7 +17,6 @@ import { Awareness } from 'y-protocols/awareness';
 import * as Y from 'yjs';
 import { FileSidebarProvider } from '@/components/FileSidebarProvider';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { publishSelectionStats } from '@/editor/selection-stats';
 import {
   type EditorModeValue,
@@ -356,20 +355,18 @@ function enterWindow(capability: Capability): void {
 function Window() {
   const [editorMode, setEditorMode] = useEditorMode();
   return (
-    <TooltipProvider>
-      <FileSidebarProvider>
-        <div className="flex h-[720px] w-[1200px] flex-col" data-testid="window">
-          <EditorArea
-            editorMode={editorMode}
-            onModeChange={setEditorMode}
-            activeTab="outline"
-            onActiveTabChange={() => {}}
-            dockTree={DEFAULT_DOCK_TREE}
-            onDockTreeChange={() => {}}
-          />
-        </div>
-      </FileSidebarProvider>
-    </TooltipProvider>
+    <FileSidebarProvider>
+      <div className="flex h-[720px] w-[1200px] flex-col" data-testid="window">
+        <EditorArea
+          editorMode={editorMode}
+          onModeChange={setEditorMode}
+          activeTab="outline"
+          onActiveTabChange={() => {}}
+          dockTree={DEFAULT_DOCK_TREE}
+          onDockTreeChange={() => {}}
+        />
+      </div>
+    </FileSidebarProvider>
   );
 }
 

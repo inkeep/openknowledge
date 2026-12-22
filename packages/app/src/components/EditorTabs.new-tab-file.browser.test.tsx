@@ -5,7 +5,6 @@ import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } fro
 import { userEvent } from 'vitest/browser';
 import { markPageAsCloudWeb } from '@/cloud-web/cloud-web-shell.test-helper';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { reportAppUpdateRequired, resetAppUpdateRequiredForTests } from '@/lib/app-update-required';
 import { bindBrowserBrainPrincipal, setBrowserBrainId } from '@/lib/brain-capabilities';
 import { brainPrincipalFor } from '@/lib/brain-role-principal.test-helper';
@@ -103,11 +102,7 @@ function serveCloudBrainWithoutLocalFilesOrAgentChats(role: 'editor' | 'viewer')
 }
 
 function renderTabs() {
-  renderWithI18n(
-    <TooltipProvider>
-      <EditorTabs paneId="pane-a" />
-    </TooltipProvider>,
-  );
+  renderWithI18n(<EditorTabs paneId="pane-a" />);
 }
 
 const newTabShortcut = isMacOS() ? '{Meta>}t{/Meta}' : '{Control>}t{/Control}';

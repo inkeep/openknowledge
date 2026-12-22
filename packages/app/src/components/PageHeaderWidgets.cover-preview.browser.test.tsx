@@ -4,7 +4,6 @@ import { cleanup, screen } from '@testing-library/react';
 import { Activity } from 'react';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { commands } from 'vitest/browser';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { UploadFailedError } from '@/editor/image-upload/upload-failure';
 import type { uploadFile } from '@/editor/image-upload/upload-file';
 import { getBrainScope, initializeBrainScope, switchBrainScope } from '@/lib/brain-scope';
@@ -94,19 +93,17 @@ function Page({
 }) {
   if (!open) return null;
   return (
-    <TooltipProvider>
-      <PropertyProvider>
-        <Activity mode={visible ? 'visible' : 'hidden'}>
-          {bannerFarBelow ? null : <PageHeader provider={provider} />}
-          <PropertyPanel provider={provider} />
-          {bannerFarBelow ? (
-            <div style={{ paddingTop: 20000 }}>
-              <PageHeader provider={provider} />
-            </div>
-          ) : null}
-        </Activity>
-      </PropertyProvider>
-    </TooltipProvider>
+    <PropertyProvider>
+      <Activity mode={visible ? 'visible' : 'hidden'}>
+        {bannerFarBelow ? null : <PageHeader provider={provider} />}
+        <PropertyPanel provider={provider} />
+        {bannerFarBelow ? (
+          <div style={{ paddingTop: 20000 }}>
+            <PageHeader provider={provider} />
+          </div>
+        ) : null}
+      </Activity>
+    </PropertyProvider>
   );
 }
 

@@ -13,7 +13,6 @@ vi.mock('@/editor/DocumentContext', () => ({
   useDocumentContext: () => ({ activeProvider: null, activePath: 'notes.md' }),
 }));
 
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { resetHistoryRestoresForTests } from '@/lib/history-restore';
 import {
   closeTimelineDiff,
@@ -124,10 +123,10 @@ function renderPane(laterEdits: number) {
   const view = viewFor(laterEdits);
   openTimelineDiff(view);
   return render(
-    <TooltipProvider>
+    <>
       <DiffStoreProbe />
       <TimelineDiffPane view={view} />
-    </TooltipProvider>,
+    </>,
   );
 }
 

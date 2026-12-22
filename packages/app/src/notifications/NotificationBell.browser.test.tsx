@@ -16,7 +16,6 @@ import {
   requestThreadCardFocus,
 } from '@/comments/thread-bus';
 import { V1CommentsPanel } from '@/comments/V1CommentsPanel';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { setBrowserBrainId, setControlPlaneLinks } from '@/lib/brain-capabilities';
 import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
 import { createDesktopClients } from '@/lib/data/clients/desktop-clients';
@@ -253,9 +252,7 @@ function HostedBell() {
 function renderBell() {
   return renderWithI18n(
     <QueryClientProvider client={queryClient}>
-      <TooltipProvider>
-        <HostedBell />
-      </TooltipProvider>
+      <HostedBell />
     </QueryClientProvider>,
   );
 }
@@ -263,11 +260,9 @@ function renderBell() {
 function renderInHeaderCorner() {
   return renderWithI18n(
     <QueryClientProvider client={queryClient}>
-      <TooltipProvider>
-        <div className="fixed inset-x-0 top-0 flex h-12 items-center justify-end px-3">
-          <HostedBell />
-        </div>
-      </TooltipProvider>
+      <div className="fixed inset-x-0 top-0 flex h-12 items-center justify-end px-3">
+        <HostedBell />
+      </div>
     </QueryClientProvider>,
   );
 }
@@ -1111,21 +1106,19 @@ describe('marking notifications read', () => {
     onTestFinished(() => releaseList(Response.json({ items: [], nextCursor: null })));
     const comments = (hidden: boolean) => (
       <QueryClientProvider client={queryClient}>
-        <TooltipProvider>
-          <HostedBell />
-          <div
-            inert={hidden}
-            data-testid="comments-viewport"
-            style={clipped ? { height: 120, overflow: 'auto' } : undefined}
-          >
-            {clipped && <div aria-hidden="true" style={{ height: 240 }} />}
-            <V1CommentsPanel
-              docId="doc_01m7p56r9wf3jtg6dpvx1et083"
-              editor={null}
-              principalId="account-sam"
-            />
-          </div>
-        </TooltipProvider>
+        <HostedBell />
+        <div
+          inert={hidden}
+          data-testid="comments-viewport"
+          style={clipped ? { height: 120, overflow: 'auto' } : undefined}
+        >
+          {clipped && <div aria-hidden="true" style={{ height: 240 }} />}
+          <V1CommentsPanel
+            docId="doc_01m7p56r9wf3jtg6dpvx1et083"
+            editor={null}
+            principalId="account-sam"
+          />
+        </div>
       </QueryClientProvider>
     );
     const { rerender } = renderWithI18n(comments(false));

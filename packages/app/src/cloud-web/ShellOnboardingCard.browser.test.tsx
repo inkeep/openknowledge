@@ -4,7 +4,6 @@ import { afterEach, beforeEach, expect, onTestFinished, test } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { SidebarFooter } from '@/components/ui/base-sidebar';
 import { ShellSidebar, ShellSidebarProvider } from '@/components/ui/shell-sidebar';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { queryClient } from '@/lib/data/query-client';
 import { createOnboardingCardStore, type OnboardingCardStore } from '@/lib/onboarding-card-store';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
@@ -26,15 +25,13 @@ function openChecklist() {
 function renderRailedSidebar(store: OnboardingCardStore) {
   renderWithI18n(
     <QueryClientProvider client={queryClient}>
-      <TooltipProvider>
-        <ShellSidebarProvider defaultOpen={false}>
-          <ShellSidebar aria-label="Workspace">
-            <SidebarFooter>
-              <ShellOnboardingChecklist store={store} agentsStore={store} />
-            </SidebarFooter>
-          </ShellSidebar>
-        </ShellSidebarProvider>
-      </TooltipProvider>
+      <ShellSidebarProvider defaultOpen={false}>
+        <ShellSidebar aria-label="Workspace">
+          <SidebarFooter>
+            <ShellOnboardingChecklist store={store} agentsStore={store} />
+          </SidebarFooter>
+        </ShellSidebar>
+      </ShellSidebarProvider>
     </QueryClientProvider>,
   );
 }
@@ -112,18 +109,16 @@ test('the checklist fits inside the drawer of a very narrow window', async () =>
   await page.viewport(240, 800);
   renderWithI18n(
     <QueryClientProvider client={queryClient}>
-      <TooltipProvider>
-        <ShellSidebarProvider openLocked>
-          <ShellSidebar aria-label="Workspace">
-            <SidebarFooter>
-              <ShellOnboardingChecklist
-                store={openChecklist()}
-                agentsStore={createOnboardingCardStore(undefined)}
-              />
-            </SidebarFooter>
-          </ShellSidebar>
-        </ShellSidebarProvider>
-      </TooltipProvider>
+      <ShellSidebarProvider openLocked>
+        <ShellSidebar aria-label="Workspace">
+          <SidebarFooter>
+            <ShellOnboardingChecklist
+              store={openChecklist()}
+              agentsStore={createOnboardingCardStore(undefined)}
+            />
+          </SidebarFooter>
+        </ShellSidebar>
+      </ShellSidebarProvider>
     </QueryClientProvider>,
   );
 

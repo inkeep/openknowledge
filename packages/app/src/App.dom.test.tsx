@@ -5,7 +5,6 @@ import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { expectPageListDoublesToConform } from '@/components/page-list-contract.test-helper';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { type DocumentIndex, documentIndexOf } from '@/editor/document-index';
 import { tabIdForNavigationTarget } from '@/editor/editor-tabs';
 import { setBrowserBrainEntryAccess } from '@/lib/brain-capabilities';
@@ -42,11 +41,7 @@ import {
 } from '@/test-utils/visual-contract';
 
 function AppProviders({ children }: { children: ReactNode }) {
-  return (
-    <QueryClientProvider client={queryClient}>
-      <TooltipProvider>{children}</TooltipProvider>
-    </QueryClientProvider>
-  );
+  return <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;
 }
 
 type NavigationTarget =

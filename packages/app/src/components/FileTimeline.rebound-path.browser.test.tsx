@@ -4,7 +4,6 @@ import { act, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { FILE_HISTORY_POLL_BASE_MS, FileTimeline } from '@/components/FileTimeline';
 import { FileVersionPreviewHost } from '@/components/FileVersionPreviewHost';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { setBrowserBrainEntryAccess, setBrowserBrainId } from '@/lib/brain-capabilities';
 import { getBrainScope, switchBrainScope } from '@/lib/brain-scope';
 import {
@@ -186,10 +185,10 @@ async function settle(ms = 0): Promise<void> {
 
 async function openTimeline(): Promise<(path: string) => void> {
   const { rerender } = renderWithI18n(
-    <TooltipProvider>
+    <>
       <FileVersionPreviewHost path={PATH}>{null}</FileVersionPreviewHost>
       <FileTimeline path={PATH} onScreen />
-    </TooltipProvider>,
+    </>,
   );
   await vi.waitFor(async () => {
     await settle();
@@ -198,10 +197,10 @@ async function openTimeline(): Promise<(path: string) => void> {
   expect(listedVersions()[0]).toBe('a0');
   return (path) =>
     rerender(
-      <TooltipProvider>
+      <>
         <FileVersionPreviewHost path={path}>{null}</FileVersionPreviewHost>
         <FileTimeline path={path} onScreen />
-      </TooltipProvider>,
+      </>,
     );
 }
 

@@ -5,7 +5,6 @@ import { type Editor, EditorContent, useEditor } from '@tiptap/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import { type FileAccess, FileAccessContext } from '@/cloud-web/file-access';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { queryClient } from '@/lib/data/query-client';
 import { SingleFileModeProvider } from '@/lib/single-file-mode';
 import { linkedAssetItem } from '@/test-utils/file-items.test-helper';
@@ -61,11 +60,9 @@ function ImageEditor({ access }: { access: FileAccess | null }) {
   });
   return (
     <FileAccessContext value={access}>
-      <TooltipProvider>
-        <SingleFileModeProvider>
-          <EditorContent editor={editor} />
-        </SingleFileModeProvider>
-      </TooltipProvider>
+      <SingleFileModeProvider>
+        <EditorContent editor={editor} />
+      </SingleFileModeProvider>
     </FileAccessContext>
   );
 }

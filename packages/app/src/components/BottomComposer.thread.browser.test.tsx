@@ -9,7 +9,6 @@ import {
   subscribeToAgentThreadLaunchRequests,
 } from '@/components/handoff/thread-launch-events';
 import { PageListProvider } from '@/components/PageListContext';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { TEST_LOCAL_BRAIN_ID } from '@/editor/stored-names.test-helper';
 import { agentCommandsScope, rememberAnnouncedCommands } from '@/lib/acp/agent-commands';
 import { registerAgent, reloadRegisteredAgentsFromStorage } from '@/lib/acp/registered-agents';
@@ -74,11 +73,9 @@ for (const { scope, composer, text, context } of [
       }),
     );
     renderWithI18n(
-      <TooltipProvider>
-        <PageListProvider enabled={false}>
-          <ExternalHandoffGateProvider>{composer}</ExternalHandoffGateProvider>
-        </PageListProvider>
-      </TooltipProvider>,
+      <PageListProvider enabled={false}>
+        <ExternalHandoffGateProvider>{composer}</ExternalHandoffGateProvider>
+      </PageListProvider>,
     );
 
     const draft = page.getByRole('textbox', { name: 'Ask AI' });

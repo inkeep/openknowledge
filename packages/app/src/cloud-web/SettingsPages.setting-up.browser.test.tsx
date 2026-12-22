@@ -8,7 +8,6 @@ import {
 import { act, cleanup, screen } from '@testing-library/react';
 import { type ReactNode, useLayoutEffect } from 'react';
 import { expect, onTestFinished, test } from 'vitest';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { getBrainScope, switchBrainScope } from '@/lib/brain-scope';
 import { queryClient } from '@/lib/data/query-client';
 import { installSettingsApi } from '@/lib/data/settings-api.test-helper';
@@ -57,9 +56,7 @@ function openSettingsWhileSettingUp(section: string) {
   });
   renderWithI18n(
     <QueryClientProvider client={queryClient}>
-      <TooltipProvider>
-        <RouterProvider router={router} />
-      </TooltipProvider>
+      <RouterProvider router={router} />
     </QueryClientProvider>,
   );
   return fake;

@@ -2,7 +2,6 @@ import { waitFor } from '@testing-library/react';
 import { expect, test, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import { Button } from '@/components/ui/base-button';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { ParkingActivity } from '@/lib/activity-park';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { ExcalidrawEmbed } from './ExcalidrawEmbed';
@@ -29,7 +28,7 @@ vi.mock(import('./live-doc-pool.ts'), async (importOriginal) => ({
 
 function Documents({ shown, expandOpen }: { shown: 'board' | 'equations'; expandOpen: boolean }) {
   return (
-    <TooltipProvider>
+    <>
       <ParkingActivity visible={shown === 'board'}>
         <ExcalidrawEmbed src="/tests/board.excalidraw" title="Flow board" expandOpen={expandOpen} />
       </ParkingActivity>
@@ -38,7 +37,7 @@ function Documents({ shown, expandOpen }: { shown: 'board' | 'equations'; expand
           <Button>Equation properties</Button>
         </div>
       </ParkingActivity>
-    </TooltipProvider>
+    </>
   );
 }
 

@@ -7,7 +7,6 @@ import { userEvent } from 'vitest/browser';
 import { holdDesktopWindowRouter } from '@/cloud-web/desktop-window/window-router';
 import { createShellRouter } from '@/cloud-web/router';
 import { BaseToaster } from '@/components/ui/base-toast';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { switchBrainScope } from '@/lib/brain-scope';
 import { clients } from '@/lib/data/clients/installed-clients';
 import { installDesktopCloudHost } from '@/lib/desktop-cloud-host.test-helper';
@@ -102,9 +101,7 @@ afterEach(() => {
 function mountSidebar() {
   render(
     <I18nProvider i18n={i18n}>
-      <TooltipProvider>
-        <FileSidebar />
-      </TooltipProvider>
+      <FileSidebar />
       <BaseToaster />
     </I18nProvider>,
   );

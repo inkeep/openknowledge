@@ -4,8 +4,7 @@ import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react
 import { afterEach, beforeAll, expect, test, vi } from 'vitest';
 import { cdp } from 'vitest/browser';
 import type * as Y from 'yjs';
-import { TooltipProvider as BaseTooltipProvider } from '@/components/ui/base-tooltip';
-import { TooltipProvider } from '@/components/ui/tooltip';
+import { TooltipProvider } from '@/components/ui/base-tooltip';
 import { fetchApiConfig } from '@/lib/api-config';
 import { setBrowserBrainId } from '@/lib/brain-capabilities';
 import {
@@ -119,17 +118,15 @@ type Surfaces = { paletteOpen: boolean; palette: boolean; tabs: boolean };
 function BrainPage({ paletteOpen, palette, tabs }: Surfaces) {
   return (
     <TooltipProvider>
-      <BaseTooltipProvider>
-        <BrainProviders>
-          <ContextReader />
-          {tabs ? <TabStrip /> : null}
-          {palette ? (
-            <LazyOverlay open={paletteOpen} onDismiss={() => {}}>
-              <CommandPalette bridge={null} open={paletteOpen} onOpenChange={() => {}} />
-            </LazyOverlay>
-          ) : null}
-        </BrainProviders>
-      </BaseTooltipProvider>
+      <BrainProviders>
+        <ContextReader />
+        {tabs ? <TabStrip /> : null}
+        {palette ? (
+          <LazyOverlay open={paletteOpen} onDismiss={() => {}}>
+            <CommandPalette bridge={null} open={paletteOpen} onOpenChange={() => {}} />
+          </LazyOverlay>
+        ) : null}
+      </BrainProviders>
     </TooltipProvider>
   );
 }

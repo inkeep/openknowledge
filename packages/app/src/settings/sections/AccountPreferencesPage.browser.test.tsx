@@ -54,7 +54,7 @@ test.each(PERSONAL_PAGE_HOSTS)(
     await h.settled();
     await dismissToasts();
     await h.user.click(screen.getByRole('combobox', { name: 'Idioma' }));
-    await h.user.click(screen.getByRole('option', { name: 'English' }));
+    await h.user.click(await screen.findByRole('option', { name: 'English' }));
     await expect
       .element(await screen.findByRole('combobox', { name: 'Language' }))
       .toMatchTextContent('English');

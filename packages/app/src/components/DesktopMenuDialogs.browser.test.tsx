@@ -2,7 +2,6 @@ import { parseDeviceBrainId } from '@inkeep/openknowledge-core/names';
 import { act, cleanup, screen, within } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { page } from 'vitest/browser';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { switchBrainScope } from '@/lib/brain-scope';
 import type { OkDesktopBridge, OkMenuAction } from '@/lib/desktop-bridge-types';
 import { __resetLocalMenuActionBusForTests } from '@/lib/local-menu-action-bus';
@@ -42,11 +41,7 @@ function renderDesktopDialogs() {
     },
   } satisfies Pick<OkDesktopBridge, 'onMenuAction' | 'platform' | 'windowKind'>;
   vi.stubGlobal('okDesktop', bridge);
-  renderWithI18n(
-    <TooltipProvider>
-      <DesktopMenuDialogs />
-    </TooltipProvider>,
-  );
+  renderWithI18n(<DesktopMenuDialogs />);
   return async (action: OkMenuAction) => {
     if (listener === undefined) throw new Error('Desktop menu listener was not installed');
     const dispatch = listener;

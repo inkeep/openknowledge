@@ -20,7 +20,6 @@ import * as Y from 'yjs';
 import { installShellClients } from '@/cloud-web/shell-data';
 import { FileSidebarProvider } from '@/components/FileSidebarProvider';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { ASK_COMPOSER_HEIGHT_VAR, publishedAskComposerHeightPx } from '@/editor/ask-composer-inset';
 import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
 import { DEFAULT_DOCK_TREE } from '@/lib/dock-tree';
@@ -284,21 +283,19 @@ function focusElsewhere(): HTMLElement {
 
 function editorArea({ parked = false, ...panes }: Panes) {
   return (
-    <TooltipProvider>
-      <FileSidebarProvider>
-        <Activity mode={parked ? 'hidden' : 'visible'}>
-          <EditorArea
-            editorMode="wysiwyg"
-            onModeChange={() => {}}
-            activeTab="timeline"
-            onActiveTabChange={() => {}}
-            dockTree={DEFAULT_DOCK_TREE}
-            onDockTreeChange={() => {}}
-            {...panes}
-          />
-        </Activity>
-      </FileSidebarProvider>
-    </TooltipProvider>
+    <FileSidebarProvider>
+      <Activity mode={parked ? 'hidden' : 'visible'}>
+        <EditorArea
+          editorMode="wysiwyg"
+          onModeChange={() => {}}
+          activeTab="timeline"
+          onActiveTabChange={() => {}}
+          dockTree={DEFAULT_DOCK_TREE}
+          onDockTreeChange={() => {}}
+          {...panes}
+        />
+      </Activity>
+    </FileSidebarProvider>
   );
 }
 

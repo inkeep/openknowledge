@@ -2,7 +2,6 @@ import { I18nProvider } from '@lingui/react';
 import { act, cleanup, screen } from '@testing-library/react';
 import { useEffect, useRef } from 'react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { emitCreateTopLevelFile } from '@/lib/create-file-events';
 import { i18n } from '@/lib/i18n';
 import { emitLocalMenuAction } from '@/lib/local-menu-action-bus';
@@ -78,11 +77,9 @@ test.each([
 ])('$name opens a closed Files sidebar so the item can be named', async ({ start }) => {
   render(
     <I18nProvider i18n={i18n}>
-      <TooltipProvider>
-        <FileSidebarProvider>
-          <FileSidebar />
-        </FileSidebarProvider>
-      </TooltipProvider>
+      <FileSidebarProvider>
+        <FileSidebar />
+      </FileSidebarProvider>
     </I18nProvider>,
   );
   const sidebar = document.getElementById('app-file-sidebar');

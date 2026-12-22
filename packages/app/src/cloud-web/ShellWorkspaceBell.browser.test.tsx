@@ -14,7 +14,6 @@ import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { AppHeaderHostContext } from '@/components/app-header-host';
 import { ShellSidebarProvider } from '@/components/ui/shell-sidebar';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { switchBrainScope } from '@/lib/brain-scope';
 import { queryClient } from '@/lib/data/query-client';
 import {
@@ -88,9 +87,7 @@ function renderBellAt(path: string, items: NotificationItem[], options: Settings
   });
   renderWithI18n(
     <QueryClientProvider client={queryClient}>
-      <TooltipProvider>
-        <RouterProvider router={router} />
-      </TooltipProvider>
+      <RouterProvider router={router} />
     </QueryClientProvider>,
   );
   return router;
@@ -140,9 +137,7 @@ function renderTopBarWithSharedFileAt(path: string) {
   });
   renderWithI18n(
     <QueryClientProvider client={queryClient}>
-      <TooltipProvider>
-        <RouterProvider router={router} />
-      </TooltipProvider>
+      <RouterProvider router={router} />
     </QueryClientProvider>,
   );
 }
@@ -642,9 +637,7 @@ test('the shell keeps its notifications live while the page header holds its bel
   });
   renderWithI18n(
     <QueryClientProvider client={queryClient}>
-      <TooltipProvider>
-        <RouterProvider router={router} />
-      </TooltipProvider>
+      <RouterProvider router={router} />
     </QueryClientProvider>,
   );
   const count = await screen.findByLabelText('Unread in Acme');
@@ -692,9 +685,7 @@ test('the inbox stays open and in place while the page takes over the top bar ac
   });
   renderWithI18n(
     <QueryClientProvider client={queryClient}>
-      <TooltipProvider>
-        <RouterProvider router={router} />
-      </TooltipProvider>
+      <RouterProvider router={router} />
     </QueryClientProvider>,
   );
   const bell = await screen.findByTestId('notification-bell');

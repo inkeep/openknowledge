@@ -24,7 +24,6 @@ import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { notifySignInTerminalExited } from '@/components/handoff/sign-in-terminal-events';
 import { BaseToaster } from '@/components/ui/base-toast';
 import { shownNotices } from '@/components/ui/base-toast.test-helper';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { stagedPathOf, stagingBridge } from '@/editor/composer-drop.test-helper';
 import { __resetPageListCacheForTests } from '@/editor/page-list-cache';
 import { MAX_TOTAL_ATTACHMENT_BYTES } from '@/lib/acp/image-attachment';
@@ -55,9 +54,7 @@ const render = (ui: Parameters<typeof rtlRender>[0]) => {
   return rtlRender(ui, {
     wrapper: ({ children }: { children: ReactNode }) => (
       <I18nProvider i18n={i18n}>
-        <QueryClientProvider client={client}>
-          <TooltipProvider>{children}</TooltipProvider>
-        </QueryClientProvider>
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
       </I18nProvider>
     ),
   });

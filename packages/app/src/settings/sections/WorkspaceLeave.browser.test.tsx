@@ -5,7 +5,6 @@ import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { createShellRouter } from '@/cloud-web/router';
 import { readShellQuery, shellQueries } from '@/cloud-web/shell-data';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { clients } from '@/lib/data/clients/installed-clients';
 import { queryClient } from '@/lib/data/query-client';
 import {
@@ -160,9 +159,7 @@ function openAddress(address: string) {
   });
   renderWithI18n(
     <QueryClientProvider client={queryClient}>
-      <TooltipProvider>
-        <RouterProvider router={router} />
-      </TooltipProvider>
+      <RouterProvider router={router} />
     </QueryClientProvider>,
   );
   return router;

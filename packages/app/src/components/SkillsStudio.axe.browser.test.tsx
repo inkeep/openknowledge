@@ -42,7 +42,6 @@ vi.mock('@/editor/DocumentContext', async (importOriginal) => {
   };
 });
 
-const { TooltipProvider } = await import('@/components/ui/tooltip');
 const { installClients } = await import('@/lib/data/clients/installed-clients');
 const { bindBrowserBrainPrincipal, brainCapabilities, setBrowserBrainId } = await import(
   '@/lib/brain-capabilities'
@@ -114,9 +113,7 @@ async function seriousViolations(element: Element) {
 async function openDock() {
   renderWithI18n(
     <PersonalSettingsTestProvider settings={{ 'editor.previewTabs': true }}>
-      <TooltipProvider>
-        <SkillsSidebarDock />
-      </TooltipProvider>
+      <SkillsSidebarDock />
     </PersonalSettingsTestProvider>,
   );
   await userEvent.click(screen.getByRole('button', { name: /Skills Studio/ }));
@@ -133,13 +130,11 @@ async function openDock() {
 
 function renderToolbar() {
   renderWithI18n(
-    <TooltipProvider>
-      <SkillEditorActions
-        scope={claudeSkill.scope}
-        name={claudeSkill.name}
-        path={claudeSkill.path}
-      />
-    </TooltipProvider>,
+    <SkillEditorActions
+      scope={claudeSkill.scope}
+      name={claudeSkill.name}
+      path={claudeSkill.path}
+    />,
   );
   return document.body;
 }

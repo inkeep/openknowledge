@@ -6,7 +6,6 @@ import { act, cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/base-dialog';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { __resetPageListCacheForTests } from '@/editor/page-list-cache';
 import { getAgentThreadClient } from '@/lib/acp/thread-client';
 import { bindBrowserBrainPrincipal, setBrowserBrainId } from '@/lib/brain-capabilities';
@@ -125,13 +124,11 @@ function mountChats(infos: ThreadInfo[], eventsByThread: Record<string, ThreadEv
   render(
     <I18nProvider i18n={i18n}>
       <QueryClientProvider client={query}>
-        <TooltipProvider>
-          {infos.map((info) => (
-            <section key={info.threadId} aria-label={info.title} className="h-[20rem] w-[40rem]">
-              <ThreadView info={info} />
-            </section>
-          ))}
-        </TooltipProvider>
+        {infos.map((info) => (
+          <section key={info.threadId} aria-label={info.title} className="h-[20rem] w-[40rem]">
+            <ThreadView info={info} />
+          </section>
+        ))}
       </QueryClientProvider>
     </I18nProvider>,
   );

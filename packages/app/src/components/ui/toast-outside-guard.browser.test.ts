@@ -1,6 +1,6 @@
 import type { Popover as BasePopover } from '@base-ui/react/popover';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { ignoreToastInteractOutside, keepOpenOnToastPress } from './toast-outside-guard';
+import { keepOpenOnToastPress } from './toast-outside-guard';
 
 type Details = BasePopover.Root.ChangeEventDetails;
 
@@ -81,30 +81,4 @@ describe('keepOpenOnToastPress', () => {
     expect(() => keepOpenOnToastPress()(false, details)).not.toThrow();
     expect(cancel).toHaveBeenCalledOnce();
   });
-});
-
-describe('ignoreToastInteractOutside', () => {
-  test.each([
-    ['with a consumer', vi.fn()],
-    ['without a consumer', undefined],
-  ] as const)(
-    'a toast interaction prevents dismissal and an outside interaction passes through %s',
-    (_name, consumer) => {
-      const guard = ignoreToastInteractOutside(consumer);
-      function interact(target: HTMLElement) {
-        const event = new CustomEvent('dismissableLayer.pointerDownOutside', {
-          cancelable: true,
-          detail: { originalEvent: new PointerEvent('pointerdown') },
-        });
-        target.dispatchEvent(event);
-        guard(event);
-        return event;
-      }
-      expect(interact(toastButton()).defaultPrevented).toBe(true);
-      if (consumer) expect(consumer).not.toHaveBeenCalled();
-      const outside = interact(pageButton());
-      expect(outside.defaultPrevented).toBe(false);
-      if (consumer) expect(consumer).toHaveBeenCalledExactlyOnceWith(outside);
-    },
-  );
 });

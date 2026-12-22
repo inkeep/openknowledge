@@ -4,7 +4,6 @@ import userEvent from '@testing-library/user-event';
 import { StrictMode, useEffect, useState, useSyncExternalStore } from 'react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { requestOpenAgentChat } from '@/comments/open-agent-chat';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { collectImageParts } from '@/editor/composer-drop.test-helper';
 import { inAppEnabledKey } from '@/lib/acp/enabled-agents';
 import { passageAttachment } from '@/lib/acp/passage-attachment';
@@ -403,7 +402,7 @@ function Harness({
       };
   }, [control, chatLaunches]);
   return (
-    <TooltipProvider>
+    <>
       <div ref={setContainer} data-testid="dock-container" inert={!showing}>
         {placementProbe ? <span data-testid="consumer-owned-placement-content" /> : null}
       </div>
@@ -426,14 +425,14 @@ function Harness({
         isShowing={showing && container != null}
         onRequestEditorFocus={onRequestEditorFocus ?? (() => {})}
       />
-    </TooltipProvider>
+    </>
   );
 }
 
 function DualDesktopPreferredHosts({ bridge }: { bridge: OkDesktopBridge }) {
   const [terminalContainer, setTerminalContainer] = useState<HTMLDivElement | null>(null);
   return (
-    <TooltipProvider>
+    <>
       <Harness bridge={bridge} initialVisible={false} installedClis={{ claude: true }} />
       <div ref={setTerminalContainer} data-testid="terminal-host-container" />
       <SessionsHost
@@ -447,7 +446,7 @@ function DualDesktopPreferredHosts({ bridge }: { bridge: OkDesktopBridge }) {
         isShowing={false}
         onRequestEditorFocus={() => {}}
       />
-    </TooltipProvider>
+    </>
   );
 }
 

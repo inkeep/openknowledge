@@ -71,7 +71,7 @@ const restrictedSyntax = [
   },
   {
     selector:
-      "CallExpression[callee.object.name='vi'][callee.property.name='doMock'] Literal[value='@/components/ui/tooltip'], CallExpression[callee.object.name='vi'][callee.property.name='mock'] Literal[value='@/components/ui/tooltip']",
+      "CallExpression[callee.object.name='vi'][callee.property.name='doMock'] Literal[value='@/components/ui/base-tooltip'], CallExpression[callee.object.name='vi'][callee.property.name='mock'] Literal[value='@/components/ui/base-tooltip']",
     message:
       'Do not mock tooltip primitives. Import TooltipProvider and wrap the rendered component instead.',
   },

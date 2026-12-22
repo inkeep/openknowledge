@@ -22,8 +22,7 @@ import { installCreationTimingUnloadHandler } from '@/components/launcher/creati
 import { installCreationUnloadHandler } from '@/components/launcher/creation-watch';
 import { LazyEditorApp } from '@/components/lazy-editor-app';
 import { BaseToaster } from '@/components/ui/base-toast';
-import { TooltipProvider as BaseTooltipProvider } from '@/components/ui/base-tooltip';
-import { TooltipProvider } from '@/components/ui/tooltip';
+import { TooltipProvider } from '@/components/ui/base-tooltip';
 import { startDisplayLockCrashKeyReporter } from '@/editor/display-lock-crash-key';
 import { lazyWithPreload } from '@/lib/lazy-with-preload';
 import { toast } from '@/lib/toast';
@@ -252,12 +251,10 @@ createRoot(root, sentryRootOptions).render(
           storageKey="ok-theme-v1"
         >
           <TooltipProvider>
-            <BaseTooltipProvider>
-              {pageRoot()}
-              <BaseToaster />
-              <LeaveRequestDialog />
-              <CancelledImportNotices />
-            </BaseTooltipProvider>
+            {pageRoot()}
+            <BaseToaster />
+            <LeaveRequestDialog />
+            <CancelledImportNotices />
           </TooltipProvider>
         </ThemeProvider>
       </QueryClientProvider>

@@ -51,7 +51,6 @@ vi.mock('./thread-bus', () => ({
   useOpenThread: () => null,
 }));
 
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { emitDocPersisted, emitDocumentsChanged } from '@/lib/documents-events';
 import { V1CommentsPanel } from './V1CommentsPanel';
 
@@ -110,15 +109,13 @@ function setThreads(threads: readonly CommentThread[]) {
 
 function panel(overrides: Partial<Parameters<typeof V1CommentsPanel>[0]> = {}) {
   return (
-    <TooltipProvider>
-      <V1CommentsPanel
-        docId="doc-1"
-        documentPath="notes.md"
-        editor={null}
-        principalId="principal-me"
-        {...overrides}
-      />
-    </TooltipProvider>
+    <V1CommentsPanel
+      docId="doc-1"
+      documentPath="notes.md"
+      editor={null}
+      principalId="principal-me"
+      {...overrides}
+    />
   );
 }
 

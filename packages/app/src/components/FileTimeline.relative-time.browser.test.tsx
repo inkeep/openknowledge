@@ -2,7 +2,6 @@ import type { AssetVersion } from '@inkeep/openknowledge-core/uploads';
 import { cleanup } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { FileTimeline } from '@/components/FileTimeline';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { setBrowserBrainId } from '@/lib/brain-capabilities';
 import {
   assetIdOf,
@@ -94,11 +93,7 @@ afterEach(() => {
 
 describe('file Timeline relative times', () => {
   test('rows that stay on screen while time passes show how long ago each version was made', async () => {
-    renderWithI18n(
-      <TooltipProvider>
-        <FileTimeline path={PATH} onScreen />
-      </TooltipProvider>,
-    );
+    renderWithI18n(<FileTimeline path={PATH} onScreen />);
     await expect
       .poll(shownTimes)
       .toEqual({ current: 'now', earlier: 'now', oldest: '3 hours ago' });

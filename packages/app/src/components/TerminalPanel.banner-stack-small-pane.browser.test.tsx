@@ -5,7 +5,6 @@ import { page, userEvent } from 'vitest/browser';
 import { trackedTerminalPaneAnswers } from '@/cloud-web/desktop-window/terminal-pane-answers.test-helper';
 import { installDesktop, uninstallDesktop } from '@/components/CloudFolderBadge.test-helper';
 import { PaneCard } from '@/components/ui/pane-card';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { dockPaneMinExtent } from '@/lib/dock-layout';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import type { TerminalLaunchIntent } from './handoff/terminal-launch-events';
@@ -40,7 +39,7 @@ function TerminalPane({
 }) {
   const [container, setContainer] = useState<HTMLDivElement | null>(null);
   return (
-    <TooltipProvider>
+    <>
       <PaneCard pane="terminal" style={size}>
         <div ref={setContainer} className="flex min-h-0 flex-1 flex-col overflow-hidden" />
       </PaneCard>
@@ -56,7 +55,7 @@ function TerminalPane({
         isShowing={container != null}
         onRequestEditorFocus={() => {}}
       />
-    </TooltipProvider>
+    </>
   );
 }
 

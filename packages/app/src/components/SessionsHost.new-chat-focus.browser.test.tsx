@@ -3,7 +3,6 @@ import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import { use, useEffect, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { getAgentThreadClient } from '@/lib/acp/thread-client';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { requestPreferredSession } from './handoff/preferred-session-events';
@@ -138,7 +137,7 @@ function AgentsPanel({
 }) {
   const [container, setContainer] = useState<HTMLDivElement | null>(null);
   return (
-    <TooltipProvider>
+    <>
       <input aria-label="Page title" />
       <p>Plain page text</p>
       <div ref={setContainer} hidden={!showing} />
@@ -155,7 +154,7 @@ function AgentsPanel({
           onRequestEditorFocus={() => {}}
         />
       )}
-    </TooltipProvider>
+    </>
   );
 }
 

@@ -2,7 +2,6 @@ import { cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { expectPageListDoublesToConform } from '@/components/page-list-contract.test-helper';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { documentIndexOf } from '@/editor/document-index';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 
@@ -40,11 +39,7 @@ afterEach(() => {
 });
 
 test('a known page with no listed path shows the failed listing and a retry instead of staying busy', async () => {
-  const { container } = renderWithI18n(
-    <TooltipProvider>
-      <LinksPanel documentPath="draft" />
-    </TooltipProvider>,
-  );
+  const { container } = renderWithI18n(<LinksPanel documentPath="draft" />);
 
   expect((await screen.findAllByText(LISTING_ERROR)).length).toBeGreaterThan(0);
   const sections = Array.from(container.querySelectorAll('[aria-busy]'));
@@ -61,11 +56,7 @@ test('a known page with no listed path shows the failed listing and a retry inst
 
 test('a page opened without the listing shows the failed listing and a retry in every section', async () => {
   listedPages = new Set();
-  const { container } = renderWithI18n(
-    <TooltipProvider>
-      <LinksPanel documentPath="notes/plan" />
-    </TooltipProvider>,
-  );
+  const { container } = renderWithI18n(<LinksPanel documentPath="notes/plan" />);
 
   expect(await screen.findAllByText(LISTING_ERROR)).toHaveLength(3);
   const sections = Array.from(container.querySelectorAll('[aria-busy]'));

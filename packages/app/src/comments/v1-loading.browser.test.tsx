@@ -3,7 +3,6 @@ import { act, cleanup } from '@testing-library/react';
 import { Editor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import { afterEach, expect, test, vi } from 'vitest';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import type { CommentsResult } from './v1-client';
 
@@ -59,11 +58,11 @@ test('revisiting a document during a refresh shows the composed readers busy unt
   const before = listCommentThreads.mock.calls.length;
 
   const mounted = renderWithI18n(
-    <TooltipProvider>
+    <>
       <V1CommentAnchorLayer editor={editor} docId={docId} />
       <CommentMarginRail editor={editor} docId={docId} documentPath={docId} />
       <V1CommentsPanel docId={docId} editor={editor} principalId="principal-1" />
-    </TooltipProvider>,
+    </>,
   );
   await act(async () => {});
 

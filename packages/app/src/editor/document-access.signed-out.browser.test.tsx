@@ -32,7 +32,6 @@ vi.mock('@/components/DocumentBoundary', () => ({
 const { EditorActivityPool } = await import('@/components/EditorActivityPool');
 const { ConflictsProvider } = await import('@/hooks/use-conflicts');
 const { PropertyProvider } = await import('@/components/PropertyContext');
-const { TooltipProvider } = await import('@/components/ui/tooltip');
 const { __resetCacheForTests } = await import('./editor-cache');
 
 const PAGE = 'handbook/notes';
@@ -52,18 +51,16 @@ function pageDocument(): Y.Doc {
 
 function pool(isSourceMode: boolean) {
   return (
-    <TooltipProvider>
-      <PropertyProvider>
-        <ConflictsProvider>
-          <EditorActivityPool
-            activePath={PAGE}
-            focusedPath={PAGE}
-            isSourceMode={isSourceMode}
-            onRecycle={() => {}}
-          />
-        </ConflictsProvider>
-      </PropertyProvider>
-    </TooltipProvider>
+    <PropertyProvider>
+      <ConflictsProvider>
+        <EditorActivityPool
+          activePath={PAGE}
+          focusedPath={PAGE}
+          isSourceMode={isSourceMode}
+          onRecycle={() => {}}
+        />
+      </ConflictsProvider>
+    </PropertyProvider>
   );
 }
 

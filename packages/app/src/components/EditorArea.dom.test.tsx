@@ -525,7 +525,6 @@ vi.doMock('@/components/DocPanelToggle', () => ({
 
 const { EditorArea: DockedEditorArea } = await import('./EditorArea');
 const { FileSidebarProvider } = await import('@/components/FileSidebarProvider');
-const { TooltipProvider } = await import('@/components/ui/tooltip');
 const { PageListProvider } = await import('@/components/PageListContext');
 const { SingleFileModeProvider } = await import('@/lib/single-file-mode');
 const { emitLocalMenuAction } = await import('@/lib/local-menu-action-bus');
@@ -546,11 +545,7 @@ function EditorArea({
 }
 
 function TestProviders({ children }: { children: ReactNode }) {
-  return (
-    <FileSidebarProvider>
-      <TooltipProvider>{children}</TooltipProvider>
-    </FileSidebarProvider>
-  );
+  return <FileSidebarProvider>{children}</FileSidebarProvider>;
 }
 
 function render(ui: ReactNode) {
@@ -1435,11 +1430,7 @@ describe('EditorArea document panel slot', () => {
       window.history.replaceState(null, '', `/projects/${CLOUD_BRAIN_ID}/`);
       setBrowserBrainId(CLOUD_BRAIN_ID);
       docCtx = ASSET_DOC_CTX;
-      render(
-        <TooltipProvider>
-          <EditorArea {...baseProps} agentsVisible />
-        </TooltipProvider>,
-      );
+      render(<EditorArea {...baseProps} agentsVisible />);
 
       const panel = document.getElementById('doc-panel');
       expect(panel?.dataset.maxSize).toBe('600px');
@@ -1488,11 +1479,7 @@ describe('EditorArea document panel slot', () => {
       window.history.replaceState(null, '', `/projects/${CLOUD_BRAIN_ID}/`);
       setBrowserBrainId(CLOUD_BRAIN_ID);
       docCtx = ASSET_DOC_CTX;
-      render(
-        <TooltipProvider>
-          <EditorArea {...baseProps} agentsVisible />
-        </TooltipProvider>,
-      );
+      render(<EditorArea {...baseProps} agentsVisible />);
       const panel = document.getElementById('doc-panel') as HTMLElement;
       const rows = await within(panel).findAllByTestId('file-version-row');
 
@@ -1518,11 +1505,7 @@ describe('EditorArea document panel slot', () => {
     test('on a local project keeps the slot empty, since local projects keep no file versions', () => {
       setViewportWidth(1400);
       docCtx = ASSET_DOC_CTX;
-      render(
-        <TooltipProvider>
-          <EditorArea {...baseProps} agentsVisible />
-        </TooltipProvider>,
-      );
+      render(<EditorArea {...baseProps} agentsVisible />);
 
       expect(document.getElementById('doc-panel')?.dataset.maxSize).toBe('0px');
       expect(document.getElementById('doc-panel')?.textContent).toBe('');
@@ -1535,11 +1518,7 @@ describe('EditorArea document panel slot', () => {
       setViewportWidth(1400);
       window.history.replaceState(null, '', `/projects/${CLOUD_BRAIN_ID}/`);
       setBrowserBrainId(CLOUD_BRAIN_ID);
-      render(
-        <TooltipProvider>
-          <EditorArea {...baseProps} agentsVisible />
-        </TooltipProvider>,
-      );
+      render(<EditorArea {...baseProps} agentsVisible />);
       const panel = document.getElementById('doc-panel');
       if (panel === null) throw new Error('the right-hand panel slot must mount');
       return panel;
@@ -1565,11 +1544,7 @@ describe('EditorArea document panel slot', () => {
         activeTarget: { kind: 'doc', target: '__file__/notes', documentPath: '__file__/notes' },
       };
       setViewportWidth(1400);
-      render(
-        <TooltipProvider>
-          <EditorArea {...baseProps} agentsVisible />
-        </TooltipProvider>,
-      );
+      render(<EditorArea {...baseProps} agentsVisible />);
       const panel = document.getElementById('doc-panel');
       if (panel === null) throw new Error('the right-hand panel slot must mount');
 
@@ -1674,9 +1649,7 @@ describe('EditorArea dock units', () => {
 
   test('a right terminal and chat are their own cards in their own units, outside the editor card', () => {
     render(
-      <TooltipProvider>
-        <EditorArea {...unitProps} dockTree={RIGHT_TERMINAL_TREE} terminalVisible agentsVisible />
-      </TooltipProvider>,
+      <EditorArea {...unitProps} dockTree={RIGHT_TERMINAL_TREE} terminalVisible agentsVisible />,
     );
 
     const editorCard = paneCard('editor');
@@ -1694,11 +1667,7 @@ describe('EditorArea dock units', () => {
   });
 
   test('without a terminal, as on the web, the terminal unit stays hidden and draws no card', () => {
-    render(
-      <TooltipProvider>
-        <EditorArea {...unitProps} terminalBridge={undefined} agentsVisible terminalVisible />
-      </TooltipProvider>,
-    );
+    render(<EditorArea {...unitProps} terminalBridge={undefined} agentsVisible terminalVisible />);
 
     expect(paneCard('terminal')).toBeNull();
     expect(terminalMount()).toBeNull();
@@ -1756,9 +1725,7 @@ describe('EditorArea dock units', () => {
 
   test('moving or hiding the terminal, and showing or hiding chat, never remounts the open editor', () => {
     const { rerender } = render(
-      <TooltipProvider>
-        <EditorArea {...unitProps} terminalVisible agentsVisible={false} />
-      </TooltipProvider>,
+      <EditorArea {...unitProps} terminalVisible agentsVisible={false} />,
     );
     const tabs = screen.getByTestId('workspace-tabs');
     const editorRegion = document.querySelector('[data-editor-region]');
@@ -1779,11 +1746,7 @@ describe('EditorArea dock units', () => {
       { terminalVisible: true, dockTree: DEFAULT_DOCK_TREE, agentsVisible: false },
     ];
     for (const step of steps) {
-      rerender(
-        <TooltipProvider>
-          <EditorArea {...unitProps} {...step} />
-        </TooltipProvider>,
-      );
+      rerender(<EditorArea {...unitProps} {...step} />);
     }
     act(() => emitLocalMenuAction('toggle-doc-panel'));
     act(() => emitLocalMenuAction('toggle-doc-panel'));
@@ -2153,17 +2116,15 @@ describe('EditorArea doc-panel tab requests', () => {
     const [tab, setTab] = useState<PanelTab>(initialTab);
     return (
       <PageListProvider>
-        <TooltipProvider>
-          <EditorArea
-            editorMode="wysiwyg"
-            onModeChange={() => {}}
-            activeTab={tab}
-            onActiveTabChange={(nextTab) => {
-              onActiveTabChange?.(nextTab);
-              setTab(nextTab);
-            }}
-          />
-        </TooltipProvider>
+        <EditorArea
+          editorMode="wysiwyg"
+          onModeChange={() => {}}
+          activeTab={tab}
+          onActiveTabChange={(nextTab) => {
+            onActiveTabChange?.(nextTab);
+            setTab(nextTab);
+          }}
+        />
       </PageListProvider>
     );
   }
@@ -2545,11 +2506,9 @@ describe('EditorArea terminal and chat cards', () => {
 
   test('main wraps the document column; the file list, chat and the side panel sit outside it as their own landmarks', () => {
     render(
-      <TooltipProvider>
-        <FileListHostProvider enabled fileList={<nav data-testid="landmark-file-list" />}>
-          <EditorArea {...cardProps} agentsVisible />
-        </FileListHostProvider>
-      </TooltipProvider>,
+      <FileListHostProvider enabled fileList={<nav data-testid="landmark-file-list" />}>
+        <EditorArea {...cardProps} agentsVisible />
+      </FileListHostProvider>,
     );
 
     const main = screen.getByRole('main');
@@ -2568,11 +2527,7 @@ describe('EditorArea terminal and chat cards', () => {
   });
 
   test('the side panel toggle is one button at the end of the tab bar, only for an open document', () => {
-    const { rerender } = render(
-      <TooltipProvider>
-        <EditorArea {...cardProps} />
-      </TooltipProvider>,
-    );
+    const { rerender } = render(<EditorArea {...cardProps} />);
 
     const toggles = document.querySelectorAll('[data-doc-panel-toggle]');
     expect(toggles).toHaveLength(1);
@@ -2596,28 +2551,16 @@ describe('EditorArea terminal and chat cards', () => {
     act(() => {
       docCtx = FOLDER_DOC_CTX;
     });
-    rerender(
-      <TooltipProvider>
-        <EditorArea {...cardProps} />
-      </TooltipProvider>,
-    );
+    rerender(<EditorArea {...cardProps} />);
     expect(document.querySelector('[data-doc-panel-toggle]')).toBeNull();
   });
 
   test('the side panel toggle leaves the tab bar while the open document has a sync conflict', () => {
-    const { rerender } = render(
-      <TooltipProvider>
-        <EditorArea {...cardProps} />
-      </TooltipProvider>,
-    );
+    const { rerender } = render(<EditorArea {...cardProps} />);
     expect(document.querySelectorAll('[data-doc-panel-toggle]')).toHaveLength(1);
 
     conflictedPath = 'docs/notes';
-    rerender(
-      <TooltipProvider>
-        <EditorArea {...cardProps} />
-      </TooltipProvider>,
-    );
+    rerender(<EditorArea {...cardProps} />);
 
     const header = document.querySelector('[data-editor-area-header]');
     expect(header?.contains(screen.getByTestId('workspace-tabs'))).toBe(true);
@@ -2662,11 +2605,7 @@ describe('EditorArea terminal and chat cards', () => {
       value: `${originalUserAgent} Cursor/1.0`,
     });
     try {
-      render(
-        <TooltipProvider>
-          <EditorArea {...cardProps} agentsVisible={false} />
-        </TooltipProvider>,
-      );
+      render(<EditorArea {...cardProps} agentsVisible={false} />);
       expect(cardOf('editor')?.getAttribute('data-variant')).toBe('card');
       expect(cardOf('agents')?.getAttribute('data-variant')).toBe('card');
       expect(screen.queryByTestId('bottom-composer')).toBeNull();
@@ -2681,11 +2620,7 @@ describe('EditorArea terminal and chat cards', () => {
       });
     }
     cleanup();
-    render(
-      <TooltipProvider>
-        <EditorArea {...cardProps} agentsVisible={false} />
-      </TooltipProvider>,
-    );
+    render(<EditorArea {...cardProps} agentsVisible={false} />);
     expect(screen.getByTestId('bottom-composer')).toBeTruthy();
   });
 });

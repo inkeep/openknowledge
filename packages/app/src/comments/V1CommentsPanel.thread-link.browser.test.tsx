@@ -2,7 +2,6 @@ import type { CommentThread } from '@inkeep/openknowledge-core/comments-api';
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { page } from 'vitest/browser';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { getBrainScope, switchBrainScope } from '@/lib/brain-scope';
 import { FIXTURE_BRAIN_ID } from '@/test-utils/file-items.test-helper';
 import { renderWithI18n as render } from '../../tests/foundation/render-with-i18n.test-helper';
@@ -55,11 +54,7 @@ function thread(threadId: string, status: 'open' | 'resolved' = 'open'): Comment
 }
 
 function panel() {
-  return (
-    <TooltipProvider>
-      <V1CommentsPanel docId="doc-1" editor={null} principalId="principal-me" />
-    </TooltipProvider>
-  );
+  return <V1CommentsPanel docId="doc-1" editor={null} principalId="principal-me" />;
 }
 
 function focusOutside(): HTMLElement {

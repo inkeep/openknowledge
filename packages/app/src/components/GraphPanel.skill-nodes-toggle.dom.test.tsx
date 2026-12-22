@@ -6,7 +6,6 @@ import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { expectPageListDoublesToConform } from '@/components/page-list-contract.test-helper';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { createQueryClient } from '@/lib/data/query-client';
 import { renderLinguiTemplate } from '@/test-utils/lingui-mock';
 
@@ -92,9 +91,7 @@ async function renderPanel() {
   const { GraphPanel } = await import('./GraphPanel');
   render(
     <QueryClientProvider client={createQueryClient()}>
-      <TooltipProvider>
-        <GraphPanel activePath="docs/Active" />
-      </TooltipProvider>
+      <GraphPanel activePath="docs/Active" />
     </QueryClientProvider>,
   );
 }

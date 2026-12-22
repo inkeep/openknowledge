@@ -5,7 +5,6 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { BaseToaster } from '@/components/ui/base-toast';
 import { shownNotices } from '@/components/ui/base-toast.test-helper';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { i18n } from '@/lib/i18n';
 import { toast } from '@/lib/toast';
 import { filesSettingsFixture } from '@/settings/root/files-settings-fixture.test-helper';
@@ -130,7 +129,7 @@ afterEach(() => {
 async function mount(surface: ReactNode) {
   render(
     <I18nProvider i18n={i18n}>
-      <TooltipProvider>{surface}</TooltipProvider>
+      {surface}
       <BaseToaster />
     </I18nProvider>,
   );

@@ -9,7 +9,6 @@ import { Button } from '@/components/ui/base-button';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/base-dialog';
 import { TooltipProvider } from '@/components/ui/base-tooltip';
 import { Input } from '@/components/ui/input';
-import { TooltipProvider as LegacyTooltipProvider } from '@/components/ui/tooltip';
 import { switchBrainScope } from '@/lib/brain-scope';
 import { createQueryClient } from '@/lib/data/query-client';
 import type { installSkill } from '@/lib/skills-api';
@@ -157,21 +156,19 @@ const shareAction = (
 function skillToolbar(width: number, primaryActions: ReactNode = shareAction) {
   return (
     <QueryClientProvider client={createQueryClient()}>
-      <LegacyTooltipProvider>
-        <TooltipProvider>
-          <div style={{ position: 'relative', width }}>
-            <DocumentPageActions
-              activePath="__skill__/global/header-preview"
-              isSourceMode={false}
-              sourceDisabled={false}
-              onModeChange={calls.mode}
-              showAddPropertyButton
-              onAddProperty={calls.addProperty}
-              sharing={{ inline: primaryActions }}
-            />
-          </div>
-        </TooltipProvider>
-      </LegacyTooltipProvider>
+      <TooltipProvider>
+        <div style={{ position: 'relative', width }}>
+          <DocumentPageActions
+            activePath="__skill__/global/header-preview"
+            isSourceMode={false}
+            sourceDisabled={false}
+            onModeChange={calls.mode}
+            showAddPropertyButton
+            onAddProperty={calls.addProperty}
+            sharing={{ inline: primaryActions }}
+          />
+        </div>
+      </TooltipProvider>
     </QueryClientProvider>
   );
 }
@@ -310,29 +307,27 @@ test('a plain document shares one overflow for real export and Add properties', 
   try {
     renderWithI18n(
       <QueryClientProvider client={createQueryClient()}>
-        <LegacyTooltipProvider>
-          <TooltipProvider>
-            <div style={{ position: 'relative', width: 136 }}>
-              <DocumentPageActions
-                activePath="plain-export"
-                isSourceMode={false}
-                sourceDisabled={false}
-                onModeChange={() => {}}
-                showAddPropertyButton
-                onAddProperty={calls.addProperty}
-                sharing={{ inline: <Button size="sm">Share</Button> }}
-                renderExport={(menu) => (
-                  <DocumentExport
-                    documentPath="plain-export"
-                    provider={provider}
-                    printable={false}
-                    menu={menu}
-                  />
-                )}
-              />
-            </div>
-          </TooltipProvider>
-        </LegacyTooltipProvider>
+        <TooltipProvider>
+          <div style={{ position: 'relative', width: 136 }}>
+            <DocumentPageActions
+              activePath="plain-export"
+              isSourceMode={false}
+              sourceDisabled={false}
+              onModeChange={() => {}}
+              showAddPropertyButton
+              onAddProperty={calls.addProperty}
+              sharing={{ inline: <Button size="sm">Share</Button> }}
+              renderExport={(menu) => (
+                <DocumentExport
+                  documentPath="plain-export"
+                  provider={provider}
+                  printable={false}
+                  menu={menu}
+                />
+              )}
+            />
+          </div>
+        </TooltipProvider>
       </QueryClientProvider>,
     );
     expect(await screen.findByRole('button', { name: 'More actions' })).toBeVisible();
@@ -367,29 +362,27 @@ test('PDF export returns focus to the surviving trigger across resizes from eith
   try {
     const { container } = renderWithI18n(
       <QueryClientProvider client={createQueryClient()}>
-        <LegacyTooltipProvider>
-          <TooltipProvider>
-            <div style={{ position: 'relative', width: compactWidth }}>
-              <DocumentPageActions
-                activePath="print-export"
-                isSourceMode={false}
-                sourceDisabled={false}
-                onModeChange={() => {}}
-                showAddPropertyButton
-                onAddProperty={() => {}}
-                sharing={{ inline: <Button size="sm">Share</Button> }}
-                renderExport={(menu) => (
-                  <DocumentExport
-                    documentPath="print-export"
-                    provider={provider}
-                    printable
-                    menu={menu}
-                  />
-                )}
-              />
-            </div>
-          </TooltipProvider>
-        </LegacyTooltipProvider>
+        <TooltipProvider>
+          <div style={{ position: 'relative', width: compactWidth }}>
+            <DocumentPageActions
+              activePath="print-export"
+              isSourceMode={false}
+              sourceDisabled={false}
+              onModeChange={() => {}}
+              showAddPropertyButton
+              onAddProperty={() => {}}
+              sharing={{ inline: <Button size="sm">Share</Button> }}
+              renderExport={(menu) => (
+                <DocumentExport
+                  documentPath="print-export"
+                  provider={provider}
+                  printable
+                  menu={menu}
+                />
+              )}
+            />
+          </div>
+        </TooltipProvider>
       </QueryClientProvider>,
     );
     const frames: Window[] = [];

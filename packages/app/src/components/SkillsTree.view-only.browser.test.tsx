@@ -2,7 +2,6 @@ import type { SkillsListEntry } from '@inkeep/openknowledge-core';
 import { cleanup, screen, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { createEmptyEditorWorkspace } from '@/editor/editor-panes';
 import { bindBrowserBrainPrincipal, setBrowserBrainId } from '@/lib/brain-capabilities';
 import { brainPrincipalFor } from '@/lib/brain-role-principal.test-helper';
@@ -85,28 +84,26 @@ function menuItemsOrNullAs(
   setBrowserBrainId('11111111-2222-4333-8444-555555555555');
   bindBrowserBrainPrincipal(brainPrincipalFor(role));
   renderWithI18n(
-    <TooltipProvider>
-      <SkillsTree
-        paths={['PROJECT/release-notes', 'PROJECT/release-notes/references/style.md']}
-        activePath={undefined}
-        initialExpandedPaths={[]}
-        onExpandedChange={() => {}}
-        sort={() => 0}
-        skillByPrefix={new Map([['PROJECT/release-notes', brainSkill]])}
-        detectedByPrefix={new Map()}
-        groupByPrefix={groupByPrefix}
-        labelToScope={new Map([['PROJECT', 'project']])}
-        scopeDescription={{ global: 'Global', project: 'Project' }}
-        existingNames={{ global: new Set(), project: new Set(['release-notes']) }}
-        actions={{} as SkillActions}
-        onOpenSkillMd={() => {}}
-        onOpenFile={() => {}}
-        onOpenDetected={() => {}}
-        onOpenManaged={() => {}}
-        onNewSkill={() => {}}
-        onAddSkill={() => {}}
-      />
-    </TooltipProvider>,
+    <SkillsTree
+      paths={['PROJECT/release-notes', 'PROJECT/release-notes/references/style.md']}
+      activePath={undefined}
+      initialExpandedPaths={[]}
+      onExpandedChange={() => {}}
+      sort={() => 0}
+      skillByPrefix={new Map([['PROJECT/release-notes', brainSkill]])}
+      detectedByPrefix={new Map()}
+      groupByPrefix={groupByPrefix}
+      labelToScope={new Map([['PROJECT', 'project']])}
+      scopeDescription={{ global: 'Global', project: 'Project' }}
+      existingNames={{ global: new Set(), project: new Set(['release-notes']) }}
+      actions={{} as SkillActions}
+      onOpenSkillMd={() => {}}
+      onOpenFile={() => {}}
+      onOpenDetected={() => {}}
+      onOpenManaged={() => {}}
+      onNewSkill={() => {}}
+      onAddSkill={() => {}}
+    />,
   );
   expect(screen.getByTestId('skills-tree-host')).toBeTruthy();
   const menu = screen.queryByRole('menu');

@@ -2,7 +2,6 @@ import type { SkillPreview } from '@inkeep/openknowledge-core';
 import { cleanup, screen } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { SkillBundlePreview } from './SkillBundlePreview';
 
@@ -30,17 +29,15 @@ function renderPreview(
     result.ok ? Response.json(result) : Response.json({ title: result.error }, { status: 503 }),
   );
   return renderWithI18n(
-    <TooltipProvider>
-      <SkillBundlePreview
-        source={`acme/test-source-${sourceCounter++}`}
-        name="sk"
-        subtitle="acme/sk"
-        tintKey="sk"
-        headerActions={null}
-        headerLine="preview"
-        {...props}
-      />
-    </TooltipProvider>,
+    <SkillBundlePreview
+      source={`acme/test-source-${sourceCounter++}`}
+      name="sk"
+      subtitle="acme/sk"
+      tintKey="sk"
+      headerActions={null}
+      headerLine="preview"
+      {...props}
+    />,
   );
 }
 

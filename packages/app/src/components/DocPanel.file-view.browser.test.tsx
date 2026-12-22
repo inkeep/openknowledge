@@ -4,7 +4,6 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { type FileAccess, FileAccessContext } from '@/cloud-web/file-access';
 import { DocPanel } from '@/components/DocPanel';
 import { PageListProvider } from '@/components/PageListContext';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { getBrainScope, switchBrainScope } from '@/lib/brain-scope';
 import { SingleFileModeProvider } from '@/lib/single-file-mode';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
@@ -37,16 +36,14 @@ function renderPanel(fileAccess: FileAccess | null) {
     <FileAccessContext value={fileAccess}>
       <PageListProvider enabled={fileAccess === null}>
         <SingleFileModeProvider>
-          <TooltipProvider>
-            <div className="h-[32rem]">
-              <DocPanel
-                documentPath="guides/onboarding"
-                isSourceMode={false}
-                activeTab="outline"
-                onActiveTabChange={() => {}}
-              />
-            </div>
-          </TooltipProvider>
+          <div className="h-[32rem]">
+            <DocPanel
+              documentPath="guides/onboarding"
+              isSourceMode={false}
+              activeTab="outline"
+              onActiveTabChange={() => {}}
+            />
+          </div>
         </SingleFileModeProvider>
       </PageListProvider>
     </FileAccessContext>,

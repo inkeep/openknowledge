@@ -6,7 +6,6 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import * as Y from 'yjs';
 import { FileSidebarProvider } from '@/components/FileSidebarProvider';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { getSelectionStats, publishSelectionStats } from '@/editor/selection-stats';
 import { DEFAULT_DOCK_TREE } from '@/lib/dock-tree';
 import { enterListedBrain } from '@/lib/shown-brain-listing.test-helper';
@@ -158,20 +157,18 @@ function renderEditorArea(
 ) {
   docCtx = docCtxFor(documentPath, source);
   renderWithI18n(
-    <TooltipProvider>
-      <FileSidebarProvider>
-        <div className="flex h-[720px] w-[1200px] flex-col">
-          <EditorArea
-            editorMode={editorMode}
-            onModeChange={() => {}}
-            activeTab="outline"
-            onActiveTabChange={() => {}}
-            dockTree={DEFAULT_DOCK_TREE}
-            onDockTreeChange={() => {}}
-          />
-        </div>
-      </FileSidebarProvider>
-    </TooltipProvider>,
+    <FileSidebarProvider>
+      <div className="flex h-[720px] w-[1200px] flex-col">
+        <EditorArea
+          editorMode={editorMode}
+          onModeChange={() => {}}
+          activeTab="outline"
+          onActiveTabChange={() => {}}
+          dockTree={DEFAULT_DOCK_TREE}
+          onDockTreeChange={() => {}}
+        />
+      </div>
+    </FileSidebarProvider>,
   );
 }
 

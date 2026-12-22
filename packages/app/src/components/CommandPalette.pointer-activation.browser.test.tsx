@@ -2,7 +2,6 @@ import { act, cleanup, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { cdp, page, userEvent } from 'vitest/browser';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { resetBrainApiReportsForTests } from '@/lib/brain-api-support';
 import { setBrowserBrainId } from '@/lib/brain-capabilities';
 import { notifyConnectionRecovered } from '@/lib/connectivity-retry';
@@ -82,11 +81,7 @@ test.each([
     const onToggle = vi.fn();
     onTestFinished(subscribeLocalMenuAction(['toggle-show-hidden-files'], onToggle));
     onTestFinished(() => firstSearch.resolve(preparingResponse));
-    renderWithI18n(
-      <TooltipProvider>
-        <CommandPalette bridge={null} open onOpenChange={() => {}} />
-      </TooltipProvider>,
-    );
+    renderWithI18n(<CommandPalette bridge={null} open onOpenChange={() => {}} />);
 
     vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
     await userEvent.fill(screen.getByRole('combobox'), query);
@@ -174,11 +169,7 @@ test.each(['appears', 'replaces Preparing search', 'disappears'] as const)(
     const onToggle = vi.fn();
     onTestFinished(subscribeLocalMenuAction(['toggle-show-hidden-files'], onToggle));
     onTestFinished(() => networkFailure.resolve(Response.json({ items: [] })));
-    renderWithI18n(
-      <TooltipProvider>
-        <CommandPalette bridge={null} open onOpenChange={() => {}} />
-      </TooltipProvider>,
-    );
+    renderWithI18n(<CommandPalette bridge={null} open onOpenChange={() => {}} />);
 
     vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
     await userEvent.fill(screen.getByRole('combobox'), 'hidden files');

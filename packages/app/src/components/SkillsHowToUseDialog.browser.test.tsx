@@ -3,7 +3,6 @@ import { cleanup, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { markPageAsCloudWeb } from '@/cloud-web/cloud-web-shell.test-helper';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { bindBrowserBrainPrincipal, setBrowserBrainId } from '@/lib/brain-capabilities';
 import { brainPrincipalFor } from '@/lib/brain-role-principal.test-helper';
 import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
@@ -89,9 +88,7 @@ async function openHowToUseAs(role: 'viewer' | 'editor') {
   bindBrowserBrainPrincipal(brainPrincipalFor(role));
   renderWithI18n(
     <SettingsPageOpenerContext value={openPage}>
-      <TooltipProvider>
-        <SkillsSidebarDock />
-      </TooltipProvider>
+      <SkillsSidebarDock />
     </SettingsPageOpenerContext>,
   );
   await userEvent.click(screen.getByRole('button', { name: /^How to use skills/ }));

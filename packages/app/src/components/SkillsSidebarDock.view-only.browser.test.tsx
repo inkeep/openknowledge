@@ -1,7 +1,6 @@
 import { act, cleanup, screen } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { bindBrowserBrainPrincipal, setBrowserBrainId } from '@/lib/brain-capabilities';
 import { brainPrincipalFor } from '@/lib/brain-role-principal.test-helper';
 import { presentPendingBrain } from '@/lib/pending-brain-presentation';
@@ -27,11 +26,7 @@ afterEach(() => {
 function renderDockAs(role: 'viewer' | 'editor') {
   setBrowserBrainId('11111111-2222-4333-8444-555555555555');
   bindBrowserBrainPrincipal(brainPrincipalFor(role));
-  renderWithI18n(
-    <TooltipProvider>
-      <SkillsSidebarDock />
-    </TooltipProvider>,
-  );
+  renderWithI18n(<SkillsSidebarDock />);
 }
 
 describe('the Skills Studio dock for each brain role', () => {

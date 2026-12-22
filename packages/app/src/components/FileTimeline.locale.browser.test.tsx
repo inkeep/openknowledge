@@ -7,7 +7,6 @@ import { FILE_HISTORY_POLL_BASE_MS, FileTimeline } from '@/components/FileTimeli
 import { FileVersionPreviewHost } from '@/components/FileVersionPreviewHost';
 import { clickFileVersionRow } from '@/components/file-version-row-click.test-helper';
 import { FileViewerRegion } from '@/components/file-viewer-region';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { dynamicActivate } from '@/lib/activate-locale';
 import { setBrowserBrainEntryAccess, setBrowserBrainId } from '@/lib/brain-capabilities';
 import { i18n } from '@/lib/i18n';
@@ -282,11 +281,9 @@ function datesIn(locale: Locale): ReturnType<typeof datesOnScreen> {
 
 function Timeline() {
   return (
-    <TooltipProvider>
-      <div className="h-[32rem]">
-        <FileTimeline path={PATH} onScreen />
-      </div>
-    </TooltipProvider>
+    <div className="h-[32rem]">
+      <FileTimeline path={PATH} onScreen />
+    </div>
   );
 }
 
@@ -294,7 +291,7 @@ type Panel = 'on screen' | 'collapsed';
 
 function TimelineBesideViewer({ panel }: { readonly panel: Panel }) {
   return (
-    <TooltipProvider>
+    <>
       <div data-testid="viewer" className="relative h-96">
         <FileVersionPreviewHost path={PATH}>
           <FileViewerRegion name={FILE_NAME}>{null}</FileViewerRegion>
@@ -303,7 +300,7 @@ function TimelineBesideViewer({ panel }: { readonly panel: Panel }) {
       <div className="h-[32rem]" inert={panel === 'collapsed'}>
         <FileTimeline path={PATH} onScreen={panel === 'on screen'} />
       </div>
-    </TooltipProvider>
+    </>
   );
 }
 

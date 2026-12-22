@@ -3,7 +3,6 @@ import { cleanup, render, screen, within } from '@testing-library/react';
 import { type ReactNode, useEffect } from 'react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { TEST_LOCAL_BRAIN_ID } from '@/editor/stored-names.test-helper';
 import { setBrowserBrainId } from '@/lib/brain-capabilities';
 import { i18n } from '@/lib/i18n';
@@ -114,9 +113,7 @@ async function mountSidebar(fixture = filesSettingsFixture()) {
   render(
     <I18nProvider i18n={i18n}>
       <Wrapper>
-        <TooltipProvider>
-          <FileSidebar />
-        </TooltipProvider>
+        <FileSidebar />
       </Wrapper>
     </I18nProvider>,
   );

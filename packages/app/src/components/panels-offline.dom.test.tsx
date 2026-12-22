@@ -5,7 +5,6 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { fallbackGraphPalette } from '@/components/graph-theme';
 import { expectPageListDoublesToConform } from '@/components/page-list-contract.test-helper';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { setBrowserBrainId } from '@/lib/brain-capabilities';
 import { notifyConnectionRecovered } from '@/lib/connectivity-retry';
 import { queryClient } from '@/lib/data/query-client';
@@ -47,11 +46,7 @@ const clients: QueryClient[] = [];
 function renderPanel(ui: ReactElement) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   clients.push(client);
-  return render(
-    <QueryClientProvider client={client}>
-      <TooltipProvider>{ui}</TooltipProvider>
-    </QueryClientProvider>,
-  );
+  return render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>);
 }
 
 beforeEach(() => {

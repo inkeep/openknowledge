@@ -11,7 +11,6 @@ import { createShellRouter } from '@/cloud-web/router';
 import { resetWatchedCreationsForTests } from '@/components/launcher/creation-watch';
 import { stopPendingBrainFollowersForTests } from '@/components/launcher/pending-brain-follower';
 import { stopCreationFollowersForTests } from '@/components/launcher/web-launcher-data';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { switchBrainScope } from '@/lib/brain-scope';
 import { clients } from '@/lib/data/clients/installed-clients';
 import { queryClient } from '@/lib/data/query-client';
@@ -77,9 +76,7 @@ export function renderCloudWebAt(
   });
   const page = (
     <QueryClientProvider client={queryClient}>
-      <TooltipProvider>
-        <RouterProvider router={router} />
-      </TooltipProvider>
+      <RouterProvider router={router} />
     </QueryClientProvider>
   );
   renderWithI18n(

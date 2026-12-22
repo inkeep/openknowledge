@@ -3,7 +3,6 @@ import { cleanup, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { queryClient } from '@/lib/data/query-client';
 import {
   clearHashWithoutNavigation,
@@ -180,9 +179,7 @@ async function renderOnPageA(): Promise<void> {
   setHash('#/page-a.md');
   renderWithI18n(
     <QueryClientProvider client={queryClient}>
-      <TooltipProvider>
-        <App />
-      </TooltipProvider>
+      <App />
     </QueryClientProvider>,
   );
   await waitFor(() => {

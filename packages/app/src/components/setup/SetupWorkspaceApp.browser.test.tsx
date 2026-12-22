@@ -21,7 +21,6 @@ import {
 import { page, userEvent } from 'vitest/browser';
 import { DESKTOP_CLOUD_SERVER } from '@/cloud-web/desktop-window/desktop-window.test-helper';
 import { installShellClients } from '@/cloud-web/shell-data';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { createDesktopClients } from '@/lib/data/clients/desktop-clients';
 import { installClients } from '@/lib/data/clients/installed-clients';
 import { createLocalEndpointStandIn } from '@/lib/data/clients/local-endpoint-stand-in.test-helper';
@@ -548,9 +547,7 @@ function goOffline() {
 function renderSetup() {
   return renderWithI18n(
     <QueryClientProvider client={queryClient}>
-      <TooltipProvider>
-        <LauncherSetupWorkspaceApp />
-      </TooltipProvider>
+      <LauncherSetupWorkspaceApp />
     </QueryClientProvider>,
   );
 }
@@ -558,17 +555,15 @@ function renderSetup() {
 function renderDesktopWindowSetup() {
   return renderWithI18n(
     <QueryClientProvider client={queryClient}>
-      <TooltipProvider>
-        <SetupWorkspaceApp
-          desktopWindow
-          stepNavigation={{
-            step: parseSetupStep(null),
-            go: () => {},
-            replace: () => {},
-            back: () => {},
-          }}
-        />
-      </TooltipProvider>
+      <SetupWorkspaceApp
+        desktopWindow
+        stepNavigation={{
+          step: parseSetupStep(null),
+          go: () => {},
+          replace: () => {},
+          back: () => {},
+        }}
+      />
     </QueryClientProvider>,
   );
 }

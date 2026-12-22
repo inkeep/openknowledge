@@ -4,7 +4,6 @@ import userEvent from '@testing-library/user-event';
 import type { ComponentProps, ReactNode } from 'react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { APP_HEADER_HEIGHT, AppHeader } from '@/components/AppHeader';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { queryClient } from '@/lib/data/query-client';
 import {
   __resetPaneVisibilityStoreForTests,
@@ -89,11 +88,7 @@ function setElectronHost(
 const onOpenSearch = vi.fn(() => {});
 
 function HeaderProviders({ children }: { children: ReactNode }) {
-  return (
-    <QueryClientProvider client={queryClient}>
-      <TooltipProvider>{children}</TooltipProvider>
-    </QueryClientProvider>
-  );
+  return <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;
 }
 
 function renderHeader() {

@@ -3,7 +3,6 @@ import { act, cleanup, waitFor } from '@testing-library/react';
 import { Editor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import { afterEach, expect, test, vi } from 'vitest';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { emitDocumentsChanged } from '@/lib/documents-events';
 import { FIXTURE_BRAIN_ID } from '@/test-utils/file-items.test-helper';
 import { render } from '@/test-utils/render-with-queries.test-helper';
@@ -80,11 +79,11 @@ test.each(['ready', 'error'] as const)(
     const before = listCommentThreads.mock.calls.length;
     const resolveFresh = pendingRead();
     const mounted = render(
-      <TooltipProvider>
+      <>
         <V1CommentAnchorLayer editor={editor} docId={scope.docId} />
         <CommentMarginRail editor={editor} docId={scope.docId} documentPath={scope.docId} />
         <V1CommentsPanel docId={scope.docId} editor={editor} principalId="principal-1" />
-      </TooltipProvider>,
+      </>,
     );
     await act(async () => {});
     expect(listCommentThreads).toHaveBeenCalledTimes(before + 1);

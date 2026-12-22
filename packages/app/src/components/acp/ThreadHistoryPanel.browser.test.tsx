@@ -5,7 +5,6 @@ import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } fro
 import { commands, page, userEvent } from 'vitest/browser';
 import { BaseToaster } from '@/components/ui/base-toast';
 import { shownNoticeCards } from '@/components/ui/base-toast.test-helper';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { noteAgentHostAnswer, subscribeWindowReportTaken } from '@/lib/acp/agent-host';
 import { getAgentThreadClient, type ThreadListStatus } from '@/lib/acp/thread-client';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
@@ -34,7 +33,7 @@ function mount(children: ReactElement) {
   root.removeAttribute('data-color-theme');
   root.style.colorScheme = 'light';
   renderWithI18n(
-    <TooltipProvider>
+    <>
       <div tabIndex={-1} data-testid="history-focus-start" />
       <div
         className="h-80 w-64 bg-sidebar p-4 text-sidebar-foreground"
@@ -42,7 +41,7 @@ function mount(children: ReactElement) {
       >
         {children}
       </div>
-    </TooltipProvider>,
+    </>,
   );
   screen.getByTestId('history-focus-start').focus();
 }
@@ -384,7 +383,7 @@ function thread(overrides?: Partial<ThreadInfo>): ThreadInfo {
 }
 
 function render(ui: Parameters<typeof renderWithI18n>[0]) {
-  return renderWithI18n(<TooltipProvider>{ui}</TooltipProvider>);
+  return renderWithI18n(ui);
 }
 
 function HistoryHarness({
@@ -619,20 +618,18 @@ describe('ThreadHistoryPanel rename', () => {
 
 function panelTree(mode: 'cover' | 'docked', threads: readonly ThreadInfo[]) {
   return (
-    <TooltipProvider>
-      <ThreadHistorySearchProvider scope="project-a">
-        <ThreadHistoryPanel
-          threads={threads}
-          listStatus="loaded"
-          openThreadIds={new Set()}
-          activeThreadId={null}
-          onSelectThread={() => {}}
-          mode={mode}
-          panelId="history-panel-test"
-          onDismiss={() => {}}
-        />
-      </ThreadHistorySearchProvider>
-    </TooltipProvider>
+    <ThreadHistorySearchProvider scope="project-a">
+      <ThreadHistoryPanel
+        threads={threads}
+        listStatus="loaded"
+        openThreadIds={new Set()}
+        activeThreadId={null}
+        onSelectThread={() => {}}
+        mode={mode}
+        panelId="history-panel-test"
+        onDismiss={() => {}}
+      />
+    </ThreadHistorySearchProvider>
   );
 }
 
@@ -806,11 +803,7 @@ describe('ThreadHistoryPanel search', () => {
     expect(onSelectThread).not.toHaveBeenCalled();
     expect(document.activeElement).toBe(search);
 
-    rerender(
-      <TooltipProvider>
-        <HistoryHarness threads={[]} activeThreadId="t1" onSelectThread={onSelectThread} />
-      </TooltipProvider>,
-    );
+    rerender(<HistoryHarness threads={[]} activeThreadId="t1" onSelectThread={onSelectThread} />);
     expect(screen.getByRole('status').textContent).toBe('No chats yet.');
   });
 
@@ -825,19 +818,17 @@ describe('ThreadHistoryPanel search', () => {
     expect(screen.queryByTestId('agent-thread-history-open-draft')).toBeNull();
 
     view.rerender(
-      <TooltipProvider>
-        <HistoryHarness
-          threads={[
-            thread({
-              threadId: 'draft',
-              title: 'Release plan',
-              status: 'running',
-              lastActivityAt: 3,
-            }),
-            original[1],
-          ]}
-        />
-      </TooltipProvider>,
+      <HistoryHarness
+        threads={[
+          thread({
+            threadId: 'draft',
+            title: 'Release plan',
+            status: 'running',
+            lastActivityAt: 3,
+          }),
+          original[1],
+        ]}
+      />,
     );
 
     const rows = screen.getAllByTestId(/^agent-thread-history-open-/);

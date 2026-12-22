@@ -4,7 +4,6 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, render, screen } from '@testing-library/react';
 import { expect, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { getAgentThreadClient } from '@/lib/acp/thread-client';
 import { i18n } from '@/lib/i18n';
 import { ChatWidthMenu } from './ChatWidthMenu';
@@ -62,16 +61,14 @@ export function mountChatPane(paneWidth: number, events: ThreadEvent[] = ONE_MES
   const tree = () => (
     <I18nProvider i18n={i18n}>
       <QueryClientProvider client={query ?? new QueryClient()}>
-        <TooltipProvider>
-          <ChatWidthMenu />
-          <section
-            aria-label="Pane"
-            className="flex flex-col"
-            style={{ width: `${paneWidth}px`, height: '30rem' }}
-          >
-            <ThreadView info={info} />
-          </section>
-        </TooltipProvider>
+        <ChatWidthMenu />
+        <section
+          aria-label="Pane"
+          className="flex flex-col"
+          style={{ width: `${paneWidth}px`, height: '30rem' }}
+        >
+          <ThreadView info={info} />
+        </section>
       </QueryClientProvider>
     </I18nProvider>
   );

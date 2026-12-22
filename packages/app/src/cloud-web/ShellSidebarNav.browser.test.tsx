@@ -13,7 +13,6 @@ import { afterEach, beforeEach, describe, expect, onTestFinished, test } from 'v
 import { page, userEvent } from 'vitest/browser';
 import { BaseToaster } from '@/components/ui/base-toast';
 import { ShellSidebarProvider } from '@/components/ui/shell-sidebar';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { brainSettingsSearch } from '@/lib/brain-settings-address';
 import { localStorageNames } from '@/lib/browser-storage/web-storage';
 import { queryClient } from '@/lib/data/query-client';
@@ -130,10 +129,8 @@ function renderSidebarAt(
   });
   renderWithI18n(
     <QueryClientProvider client={queryClient}>
-      <TooltipProvider>
-        <RouterProvider router={router} />
-        <BaseToaster />
-      </TooltipProvider>
+      <RouterProvider router={router} />
+      <BaseToaster />
     </QueryClientProvider>,
   );
   return router;

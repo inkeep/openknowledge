@@ -1,6 +1,5 @@
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import type { BrainListing, BrainListingQuery } from '@/lib/brain-listing';
 import { listingOf } from '@/lib/brain-listing.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
@@ -78,11 +77,9 @@ function serveOverEditLimitFile(
 
 async function openPreview(path: string): Promise<HTMLElement> {
   const view = renderWithI18n(
-    <TooltipProvider>
-      <PageListProvider>
-        <AssetPreview assetPath={path} mediaKind={null} />
-      </PageListProvider>
-    </TooltipProvider>,
+    <PageListProvider>
+      <AssetPreview assetPath={path} mediaKind={null} />
+    </PageListProvider>,
   );
   await vi.waitFor(() => expect(getPageListCache()?.assetPaths.has(path)).toBe(true));
   return view.container;

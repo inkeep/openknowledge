@@ -18,7 +18,6 @@ import {
   DropdownMenuContent,
   DropdownMenuTrigger,
 } from '@/components/ui/base-dropdown-menu';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import {
   getDefaultRegisteredAgent,
   getRegisteredAgentOptions,
@@ -164,31 +163,29 @@ function renderMenusBesideTheirReaders(device = createDeviceSettingsFixture()) {
     <I18nProvider i18n={i18n}>
       <SettingsPageOpenerContext value={async () => {}}>
         <device.Wrapper>
-          <TooltipProvider>
-            <TerminalLaunchProvider value={{ launchInTerminal: () => {}, installedClis }}>
-              <AgentMenusSection
-                installed={{ apps: {}, clis: installedClis }}
-                location="Agent connections"
-                open={() => {}}
-              />
-              <BottomComposer documentPath="field-guide" surface="wysiwyg" />
-              <DropdownMenu modal={false}>
-                <DropdownMenuTrigger>File actions</DropdownMenuTrigger>
-                <DropdownMenuContent>
-                  <OpenInAgentContextSubmenu
-                    dispatch={async () => ({ ok: true })}
-                    input={{
-                      docContext: { relativePath: 'notes/today.md' },
-                      docPath: '/project/notes/today.md',
-                      projectDir: '/project',
-                    }}
-                    installStates={notInstalled()}
-                    isElectronHost
-                  />
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </TerminalLaunchProvider>
-          </TooltipProvider>
+          <TerminalLaunchProvider value={{ launchInTerminal: () => {}, installedClis }}>
+            <AgentMenusSection
+              installed={{ apps: {}, clis: installedClis }}
+              location="Agent connections"
+              open={() => {}}
+            />
+            <BottomComposer documentPath="field-guide" surface="wysiwyg" />
+            <DropdownMenu modal={false}>
+              <DropdownMenuTrigger>File actions</DropdownMenuTrigger>
+              <DropdownMenuContent>
+                <OpenInAgentContextSubmenu
+                  dispatch={async () => ({ ok: true })}
+                  input={{
+                    docContext: { relativePath: 'notes/today.md' },
+                    docPath: '/project/notes/today.md',
+                    projectDir: '/project',
+                  }}
+                  installStates={notInstalled()}
+                  isElectronHost
+                />
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </TerminalLaunchProvider>
         </device.Wrapper>
       </SettingsPageOpenerContext>
     </I18nProvider>,

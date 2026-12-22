@@ -5,7 +5,6 @@ import type { ReactNode } from 'react';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { page } from 'vitest/browser';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import type { OkDesktopBridge, OkDesktopConfig } from '@/lib/desktop-bridge-types';
 import {
   readWebDockSessionOrder,
@@ -284,11 +283,7 @@ function installDesktopBridge(
 }
 
 async function renderPane(expectedStoreSubscribers: number): Promise<void> {
-  render(
-    <TooltipProvider>
-      <EditorPane />
-    </TooltipProvider>,
-  );
+  render(<EditorPane />);
   await act(async () => {});
   await vi.dynamicImportSettled();
   await act(async () => {});
@@ -478,11 +473,7 @@ describe('EditorPane agents-panel reload visibility', () => {
 
     try {
       await Promise.all([import('./SessionsHost'), import('./acp/AgentThreadClientBinder')]);
-      render(
-        <TooltipProvider>
-          <EditorPane />
-        </TooltipProvider>,
-      );
+      render(<EditorPane />);
       await act(async () => {});
 
       await act(async () => {

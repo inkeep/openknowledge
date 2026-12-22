@@ -1,7 +1,6 @@
 import { cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import { cdp } from 'vitest/browser';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { withAppStylesheet } from '../../tests/foundation/theme-cases.test-helper';
 import { PresenceBar } from './PresenceBar';
 import type { HumanParticipant } from './participant-model';
@@ -48,12 +47,10 @@ const kim = person('kim', 'Kim Ito', '#0891b2');
 
 function Header({ participants }: { participants: HumanParticipant[] }) {
   return (
-    <TooltipProvider>
-      <div className="flex w-96 items-center justify-end gap-1">
-        <PresenceBar current={participants} crossDoc={[]} />
-        <span data-testid="neighbour" className="h-7 w-0 shrink-0" />
-      </div>
-    </TooltipProvider>
+    <div className="flex w-96 items-center justify-end gap-1">
+      <PresenceBar current={participants} crossDoc={[]} />
+      <span data-testid="neighbour" className="h-7 w-0 shrink-0" />
+    </div>
   );
 }
 

@@ -70,7 +70,6 @@ vi.mock('./v1-lifecycle', async (importOriginal) => ({
   releasePendingCommentAnchor: () => {},
 }));
 
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { setBrowserBrainId } from '@/lib/brain-capabilities';
 import { pageBrainKey } from '@/lib/storage-scope';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
@@ -176,10 +175,8 @@ function ListedThread({ withPanel }: { withPanel: boolean }) {
 function renderThread({ coordinator = true, withPanel = false } = {}) {
   return renderWithI18n(
     <CommentOutboxProvider>
-      <TooltipProvider>
-        {coordinator && <CommentOutboxCoordinator />}
-        <ListedThread withPanel={withPanel} />
-      </TooltipProvider>
+      {coordinator && <CommentOutboxCoordinator />}
+      <ListedThread withPanel={withPanel} />
     </CommentOutboxProvider>,
   );
 }

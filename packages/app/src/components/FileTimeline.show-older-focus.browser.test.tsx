@@ -3,7 +3,6 @@ import { screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { FileTimeline } from '@/components/FileTimeline';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { setBrowserBrainId } from '@/lib/brain-capabilities';
 import {
   assetIdOf,
@@ -154,11 +153,9 @@ const ON_A_VISIBLY_FOCUSED_TIMELINE_CONTROL = {
 
 function renderTimeline() {
   renderWithI18n(
-    <TooltipProvider>
-      <div data-testid="timeline" className="h-[32rem]">
-        <FileTimeline path={PATH} onScreen />
-      </div>
-    </TooltipProvider>,
+    <div data-testid="timeline" className="h-[32rem]">
+      <FileTimeline path={PATH} onScreen />
+    </div>,
   );
 }
 

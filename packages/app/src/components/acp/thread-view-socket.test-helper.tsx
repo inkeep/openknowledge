@@ -10,7 +10,6 @@ import { act, cleanup, render, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { expect, onTestFinished, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { getAgentThreadClient, useAgentThread } from '@/lib/acp/thread-client';
 import { stageThreadDraftContent } from '@/lib/acp/thread-draft-staging';
 import { i18n } from '@/lib/i18n';
@@ -122,20 +121,18 @@ function threadTree(
   return host(
     <I18nProvider i18n={i18n}>
       <QueryClientProvider client={client}>
-        <TooltipProvider>
-          <div
-            className={
-              frame === undefined
-                ? 'flex h-[40rem] w-[40rem] flex-col overflow-hidden'
-                : 'flex flex-col overflow-hidden'
-            }
-            style={frame === undefined ? undefined : { height: frame.height, width: frame.width }}
-            hidden={!active}
-            data-testid="agent-thread-frame"
-          >
-            <LiveThread threadId={threadId} active={active} />
-          </div>
-        </TooltipProvider>
+        <div
+          className={
+            frame === undefined
+              ? 'flex h-[40rem] w-[40rem] flex-col overflow-hidden'
+              : 'flex flex-col overflow-hidden'
+          }
+          style={frame === undefined ? undefined : { height: frame.height, width: frame.width }}
+          hidden={!active}
+          data-testid="agent-thread-frame"
+        >
+          <LiveThread threadId={threadId} active={active} />
+        </div>
       </QueryClientProvider>
     </I18nProvider>,
   );

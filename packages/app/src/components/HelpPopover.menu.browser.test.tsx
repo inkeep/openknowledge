@@ -2,7 +2,6 @@ import type { OkBugReportScreenshot } from '@inkeep/openknowledge-core/logger-ty
 import { act, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import type { BugReportCapture } from '@/lib/bug-report-capture';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { HelpPopover } from './HelpPopover';
@@ -31,11 +30,7 @@ const SCREENSHOT: OkBugReportScreenshot = {
 };
 
 async function renderOpenHelpPopover() {
-  renderWithI18n(
-    <TooltipProvider>
-      <HelpPopover />
-    </TooltipProvider>,
-  );
+  renderWithI18n(<HelpPopover />);
   await userEvent.click(screen.getByRole('button', { name: 'Resources' }));
 }
 

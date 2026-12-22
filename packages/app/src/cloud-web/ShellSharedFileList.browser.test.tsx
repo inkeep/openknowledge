@@ -9,7 +9,6 @@ import {
 import { cleanup, screen } from '@testing-library/react';
 import { afterEach, expect, test } from 'vitest';
 import { ShellSidebarProvider } from '@/components/ui/shell-sidebar';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { ShellSharedFileList } from './ShellSharedFileList';
 import type { SharedFile } from './shared-files';
@@ -53,11 +52,7 @@ function renderSharedFilesAt(path: string) {
     trailingSlash: 'preserve',
     scrollRestoration: false,
   });
-  renderWithI18n(
-    <TooltipProvider>
-      <RouterProvider router={router} />
-    </TooltipProvider>,
-  );
+  renderWithI18n(<RouterProvider router={router} />);
 }
 
 test('a shared file links to its page address and is the current page there under Shared with you', async () => {

@@ -1,6 +1,5 @@
 import { fireEvent, screen } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { PresenceBar } from './PresenceBar';
 import type { HumanParticipant } from './participant-model';
@@ -30,11 +29,7 @@ afterEach(() => {
 });
 
 function showPresence() {
-  renderWithI18n(
-    <TooltipProvider>
-      <PresenceBar current={[person]} crossDoc={[]} />
-    </TooltipProvider>,
-  );
+  renderWithI18n(<PresenceBar current={[person]} crossDoc={[]} />);
 }
 
 test('Guest avatar is an enabled caret-label action without Follow toggle semantics', ({

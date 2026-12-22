@@ -14,7 +14,6 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, render as rtlRender, screen } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import fixture from '../../../../../test-support/fixtures/codex-legacy-warning-envelopes.json' with {
   type: 'json',
 };
@@ -260,9 +259,7 @@ const render = (ui: ReactNode) => {
   const queryClient = new QueryClient();
   return rtlRender(ui, {
     wrapper: ({ children }) => (
-      <QueryClientProvider client={queryClient}>
-        <TooltipProvider>{children}</TooltipProvider>
-      </QueryClientProvider>
+      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
     ),
   });
 };

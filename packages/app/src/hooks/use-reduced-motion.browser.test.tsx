@@ -6,7 +6,6 @@ import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { cdp } from 'vitest/browser';
 import { scrollPropertyRowIntoView } from '@/comments/property-row-rect';
 import { ThreadTabIcon } from '@/components/acp/ThreadTabStatus';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { FootnoteAnchorScroll } from '@/editor/extensions/footnote-anchor-scroll';
 import { LineNavigation } from '@/editor/extensions/line-navigation';
 import { startHeadingLanding } from '@/editor/heading-landing';
@@ -129,7 +128,7 @@ describe('reduced motion scroll helpers and pulse indicators', () => {
     });
 
     const { container } = renderWithI18n(
-      <TooltipProvider>
+      <>
         <div data-testid="working-tab">
           <ThreadTabIcon info={threadInfo('working-thread', 'running')} threadId="working-thread" />
         </div>
@@ -145,7 +144,7 @@ describe('reduced motion scroll helpers and pulse indicators', () => {
             threadId="stopped-waiting-unread"
           />
         </div>
-      </TooltipProvider>,
+      </>,
     );
 
     const workingDot = container.querySelector<HTMLElement>(

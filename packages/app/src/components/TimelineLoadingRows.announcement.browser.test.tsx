@@ -4,7 +4,6 @@ import { cdp } from 'vitest/browser';
 import { FileTimeline } from '@/components/FileTimeline';
 import { TimelineContent } from '@/components/TimelinePanel';
 import { editEntry } from '@/components/timeline-fixtures.test-helper';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { setBrowserBrainId } from '@/lib/brain-capabilities';
 import {
   assetLookupAnswer,
@@ -270,11 +269,9 @@ async function untilCopyOrDeadline(copy: string = LOADING_COPY): Promise<void> {
 
 function FileTimelineHost({ onScreen }: { readonly onScreen: boolean }) {
   return (
-    <TooltipProvider>
-      <div data-testid="timeline-host" className="h-[32rem]" inert={!onScreen}>
-        <FileTimeline path={FILE_PATH} onScreen={onScreen} />
-      </div>
-    </TooltipProvider>
+    <div data-testid="timeline-host" className="h-[32rem]" inert={!onScreen}>
+      <FileTimeline path={FILE_PATH} onScreen={onScreen} />
+    </div>
   );
 }
 
@@ -286,11 +283,9 @@ function PageTimelineHost({
   readonly onScreen?: boolean;
 }) {
   return (
-    <TooltipProvider>
-      <div data-testid="timeline-host" className="h-[32rem]" inert={!onScreen}>
-        <TimelineContent documentPath={documentPath} onScreen={onScreen} />
-      </div>
-    </TooltipProvider>
+    <div data-testid="timeline-host" className="h-[32rem]" inert={!onScreen}>
+      <TimelineContent documentPath={documentPath} onScreen={onScreen} />
+    </div>
   );
 }
 
@@ -434,11 +429,9 @@ function FilePanelHost({
   readonly Panel: Awaited<ReturnType<typeof importFreshFilePanel>>;
 }) {
   return (
-    <TooltipProvider>
-      <div data-testid="timeline-host" className="h-[32rem]">
-        <Panel path={FILE_PATH} isCollapsed={false} />
-      </div>
-    </TooltipProvider>
+    <div data-testid="timeline-host" className="h-[32rem]">
+      <Panel path={FILE_PATH} isCollapsed={false} />
+    </div>
   );
 }
 

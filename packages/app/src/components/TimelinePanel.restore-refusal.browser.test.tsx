@@ -19,7 +19,6 @@ import {
   editEntry,
   restoreRefusal,
 } from '@/components/timeline-fixtures.test-helper';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { resetHistoryRestoresForTests } from '@/lib/history-restore';
 import { toast } from '@/lib/toast';
 import {
@@ -65,11 +64,7 @@ async function confirmRestoreOfOlderRow(): Promise<void> {
 }
 
 function renderTimeline() {
-  return render(
-    <TooltipProvider>
-      <TimelineContent documentPath="notes.md" onScreen />
-    </TooltipProvider>,
-  );
+  return render(<TimelineContent documentPath="notes.md" onScreen />);
 }
 
 const toastError = vi.mocked(toast.show);

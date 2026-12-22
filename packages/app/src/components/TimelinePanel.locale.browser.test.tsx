@@ -2,7 +2,6 @@ import type { TimelineEntry } from '@inkeep/openknowledge-core/types/timeline';
 import { act, cleanup } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { TimelineContent } from '@/components/TimelinePanel';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { dynamicActivate } from '@/lib/activate-locale';
 import { queryClient } from '@/lib/data/query-client';
 import { i18n } from '@/lib/i18n';
@@ -99,11 +98,9 @@ describe('page Timeline dates follow the member’s language', () => {
     expect(i18n.locale).toBe('pl');
 
     renderWithI18n(
-      <TooltipProvider>
-        <div className="h-[32rem]">
-          <TimelineContent documentPath={DOCUMENT} onScreen />
-        </div>
-      </TooltipProvider>,
+      <div className="h-[32rem]">
+        <TimelineContent documentPath={DOCUMENT} onScreen />
+      </div>,
     );
     await expect
       .poll(() => document.querySelectorAll('[data-testid="timeline-entry"]').length)

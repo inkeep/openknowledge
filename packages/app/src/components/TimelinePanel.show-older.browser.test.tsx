@@ -10,7 +10,6 @@ vi.mock('next-themes', () => ({
 vi.mock(import('@/lib/document-versions-client'), { spy: true });
 
 import { editEntry } from '@/components/timeline-fixtures.test-helper';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { setBrowserBrainId } from '@/lib/brain-capabilities';
 import { queryClient } from '@/lib/data/query-client';
 import { listOlderDocumentVersions } from '@/lib/document-versions-client';
@@ -106,11 +105,7 @@ afterEach(() => {
 });
 
 function timeline(documentPath: string) {
-  return (
-    <TooltipProvider>
-      <TimelineContent documentPath={documentPath} onScreen />
-    </TooltipProvider>
-  );
+  return <TimelineContent documentPath={documentPath} onScreen />;
 }
 
 function rowOf(version: string | undefined): HTMLElement | undefined {

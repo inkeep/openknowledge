@@ -3,7 +3,6 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { expectPageListDoublesToConform } from '@/components/page-list-contract.test-helper';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { setBrowserBrainId } from '@/lib/brain-capabilities';
 import { notifyConnectionRecovered } from '@/lib/connectivity-retry';
 import { brainApiRoute } from '@/test-utils/brain-api-fetch.test-helper';
@@ -123,11 +122,7 @@ const modes = [
 
 describe.each(modes)('$mode offline loading', ({ mode, empty }) => {
   async function mount() {
-    renderWithI18n(
-      <TooltipProvider>
-        <GraphPanel activePath="notes" />
-      </TooltipProvider>,
-    );
+    renderWithI18n(<GraphPanel activePath="notes" />);
     await userEvent.click(screen.getByRole('button', { name: 'Expand graph' }));
     await userEvent.click(screen.getByRole('button', { name: mode }));
   }

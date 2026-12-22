@@ -1,7 +1,6 @@
 import { cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { installDesktopBridgeStandIn } from '@/lib/desktop-bridge-stand-in.test-helper';
 import type { OkDesktopBridge } from '@/lib/desktop-bridge-types';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
@@ -81,11 +80,7 @@ test("the palette's Open Folder asks main, which picks the window as it does for
       } as OkDesktopBridge['menu'],
     },
   });
-  renderWithI18n(
-    <TooltipProvider>
-      <CommandPalette bridge={window.okDesktop ?? null} open onOpenChange={() => {}} />
-    </TooltipProvider>,
-  );
+  renderWithI18n(<CommandPalette bridge={window.okDesktop ?? null} open onOpenChange={() => {}} />);
 
   fireEvent.change(screen.getByRole('combobox'), { target: { value: 'open folder' } });
   fireEvent.click(await screen.findByTestId('command-palette-open-folder'));

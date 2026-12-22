@@ -7,7 +7,6 @@ import { loadMermaid } from '@/lib/mermaid-renderer';
 import { AssetPreview } from './AssetPreview';
 import { REPLACE_MODES, stubListedAssetReplace } from './listed-asset-replace.test-helper';
 import { PageListProvider, usePageList } from './PageListContext';
-import { TooltipProvider } from './ui/tooltip';
 
 vi.mock(
   '@/lib/brain-listing',
@@ -33,12 +32,10 @@ describe.each(REPLACE_MODES)(
       const { result } = renderHook(usePageList, {
         wrapper: ({ children }) => (
           <I18nProvider i18n={i18n}>
-            <TooltipProvider>
-              <PageListProvider>
-                {children}
-                <AssetPreview assetPath={path} mediaKind="mermaid" />
-              </PageListProvider>
-            </TooltipProvider>
+            <PageListProvider>
+              {children}
+              <AssetPreview assetPath={path} mediaKind="mermaid" />
+            </PageListProvider>
           </I18nProvider>
         ),
       });

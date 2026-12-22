@@ -5,7 +5,6 @@ import { createPortal } from 'react-dom';
 import { describe, expect, test, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import { ImageAttachmentTextarea, useImageAttachmentIntake } from '@/components/ImageAttachments';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { i18n } from '@/lib/i18n';
 import { MAX_IMAGE_ATTACHMENTS_TOTAL_BYTES } from '@/lib/image-attachments';
 
@@ -25,19 +24,17 @@ function Harness({
   const intake = useImageAttachmentIntake({ files, onChange: change, disabled });
   return (
     <I18nProvider i18n={i18n}>
-      <TooltipProvider>
-        <div onPaste={intake.onPaste}>
-          <ImageAttachmentTextarea
-            aria-label="What happened?"
-            value={note}
-            onChange={(event) => setNote(event.target.value)}
-            intake={intake}
-          />
-          <button type="button">Other control</button>
-          <p data-testid="attached">{files.map((f) => f.name).join(', ')}</p>
-          {createPortal(<button type="button">Close preview</button>, document.body)}
-        </div>
-      </TooltipProvider>
+      <div onPaste={intake.onPaste}>
+        <ImageAttachmentTextarea
+          aria-label="What happened?"
+          value={note}
+          onChange={(event) => setNote(event.target.value)}
+          intake={intake}
+        />
+        <button type="button">Other control</button>
+        <p data-testid="attached">{files.map((f) => f.name).join(', ')}</p>
+        {createPortal(<button type="button">Close preview</button>, document.body)}
+      </div>
     </I18nProvider>
   );
 }

@@ -58,7 +58,6 @@ vi.mock('./v1-lifecycle', async (importOriginal) => ({
   setCommentThreadStatus: fixture.setStatus,
 }));
 
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { emitOpenThread } from './thread-bus';
 import { V1CommentsPanel } from './V1CommentsPanel';
 
@@ -115,14 +114,12 @@ test('an unconfirmed change whose list read failed stops listening for changes o
     source: 'response',
   });
   const view = renderWithI18n(
-    <TooltipProvider>
-      <V1CommentsPanel
-        docId="doc-listed-wait"
-        documentPath="notes.md"
-        editor={{ on: () => {}, off: () => {}, isEditable: true } as unknown as Editor}
-        principalId="principal-me"
-      />
-    </TooltipProvider>,
+    <V1CommentsPanel
+      docId="doc-listed-wait"
+      documentPath="notes.md"
+      editor={{ on: () => {}, off: () => {}, isEditable: true } as unknown as Editor}
+      principalId="principal-me"
+    />,
   );
   const card = await screen.findByTestId('comment-thread-thread-listed-wait');
   act(() => emitOpenThread('thread-listed-wait'));

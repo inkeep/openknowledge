@@ -1,7 +1,6 @@
 import { cleanup, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { DocPanel } from '@/components/DocPanel';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 
 vi.mock('@/editor/DocumentContext', async (importOriginal) => ({
@@ -18,17 +17,15 @@ function heldUntilAborted(input: RequestInfo | URL, init?: RequestInit): Promise
 
 function panel(isCollapsed: boolean) {
   return (
-    <TooltipProvider>
-      <div className="h-[32rem]">
-        <DocPanel
-          documentPath="notes"
-          isSourceMode={false}
-          activeTab="timeline"
-          onActiveTabChange={() => {}}
-          isCollapsed={isCollapsed}
-        />
-      </div>
-    </TooltipProvider>
+    <div className="h-[32rem]">
+      <DocPanel
+        documentPath="notes"
+        isSourceMode={false}
+        activeTab="timeline"
+        onActiveTabChange={() => {}}
+        isCollapsed={isCollapsed}
+      />
+    </div>
   );
 }
 

@@ -17,7 +17,6 @@ vi.mock('@/editor/DocumentContext', () => ({
 }));
 
 import { editEntry, problemResponse } from '@/components/timeline-fixtures.test-helper';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { setBrowserBrainEntryAccess, setBrowserBrainId } from '@/lib/brain-capabilities';
 import { queryClient } from '@/lib/data/query-client';
 import { resetHistoryRestoresForTests } from '@/lib/history-restore';
@@ -146,11 +145,7 @@ function diffView(row: Row, parent: Row | null): TimelineDiffView {
 }
 
 function paneOf(row: Row) {
-  return (
-    <TooltipProvider>
-      <TimelineDiffPane view={diffView(row, null)} />
-    </TooltipProvider>
-  );
+  return <TimelineDiffPane view={diffView(row, null)} />;
 }
 
 function paneStatus(): HTMLElement {
@@ -191,10 +186,10 @@ function renderTimeline(documentPath: string, preview?: { row: Row; parent: Row 
   const view: TimelineDiffView | null = preview ? diffView(preview.row, preview.parent) : null;
   if (view) openTimelineDiff(view);
   return render(
-    <TooltipProvider>
+    <>
       <TimelineContent documentPath={documentPath} onScreen />
       {view && <TimelineDiffPane view={view} />}
-    </TooltipProvider>,
+    </>,
   );
 }
 

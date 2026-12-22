@@ -1,7 +1,6 @@
 import { cleanup, screen, within } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import { commands, page } from 'vitest/browser';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { SkillBundlePreview } from './SkillBundlePreview';
 
@@ -61,18 +60,16 @@ describe('previewing a skill before it is imported', () => {
   test("shows the SKILL.md's frontmatter, including allowed-tools and hooks", async () => {
     await page.viewport(960, 720);
     const { container } = renderWithI18n(
-      <TooltipProvider>
-        <div className="h-[640px] w-[880px] bg-background text-foreground">
-          <SkillBundlePreview
-            source="acme/agent-skills"
-            name="deploy-helper"
-            subtitle="acme/agent-skills"
-            tintKey="deploy-helper"
-            headerActions={null}
-            headerLine="This is a preview of deploy-helper. Install it into your agents."
-          />
-        </div>
-      </TooltipProvider>,
+      <div className="h-[640px] w-[880px] bg-background text-foreground">
+        <SkillBundlePreview
+          source="acme/agent-skills"
+          name="deploy-helper"
+          subtitle="acme/agent-skills"
+          tintKey="deploy-helper"
+          headerActions={null}
+          headerLine="This is a preview of deploy-helper. Install it into your agents."
+        />
+      </div>,
     );
     const viewer = await screen.findByRole('article', { name: 'deploy-helper SKILL.md' });
     await within(viewer).findByText('Run the deploy script, then report the staging URL.');

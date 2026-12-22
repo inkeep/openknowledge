@@ -5,7 +5,6 @@ import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import { createElement, type ReactNode, type RefObject, useEffect } from 'react';
 import { afterEach, expect, test, vi } from 'vitest';
 import type { SkillActions } from '@/components/skill-actions';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { createEmptyEditorWorkspace } from '@/editor/editor-panes';
 import { setBrainRuntime } from '@/lib/runtime-profile';
 import type { Notice } from '@/lib/toast';
@@ -98,33 +97,31 @@ const ordinarySkill: SkillsListEntry = {
 
 function renderTree() {
   render(
-    <TooltipProvider>
-      <SkillsTree
-        paths={[behaviorPath, ordinaryPath]}
-        activePath={undefined}
-        initialExpandedPaths={[]}
-        onExpandedChange={() => {}}
-        sort={() => 0}
-        skillByPrefix={
-          new Map([
-            ['PROJECT/open-knowledge', behaviorSkill],
-            ['PROJECT/tasting', ordinarySkill],
-          ])
-        }
-        detectedByPrefix={new Map()}
-        groupByPrefix={new Map()}
-        labelToScope={new Map<string, SkillScope>([['PROJECT', 'project']])}
-        scopeDescription={{ global: 'Global', project: 'Project' }}
-        existingNames={{ global: new Set(), project: new Set(['openknowledge', 'tasting']) }}
-        actions={{} as SkillActions}
-        onOpenSkillMd={() => {}}
-        onOpenFile={() => {}}
-        onOpenDetected={() => {}}
-        onOpenManaged={() => {}}
-        onNewSkill={() => {}}
-        onAddSkill={() => {}}
-      />
-    </TooltipProvider>,
+    <SkillsTree
+      paths={[behaviorPath, ordinaryPath]}
+      activePath={undefined}
+      initialExpandedPaths={[]}
+      onExpandedChange={() => {}}
+      sort={() => 0}
+      skillByPrefix={
+        new Map([
+          ['PROJECT/open-knowledge', behaviorSkill],
+          ['PROJECT/tasting', ordinarySkill],
+        ])
+      }
+      detectedByPrefix={new Map()}
+      groupByPrefix={new Map()}
+      labelToScope={new Map<string, SkillScope>([['PROJECT', 'project']])}
+      scopeDescription={{ global: 'Global', project: 'Project' }}
+      existingNames={{ global: new Set(), project: new Set(['openknowledge', 'tasting']) }}
+      actions={{} as SkillActions}
+      onOpenSkillMd={() => {}}
+      onOpenFile={() => {}}
+      onOpenDetected={() => {}}
+      onOpenManaged={() => {}}
+      onNewSkill={() => {}}
+      onAddSkill={() => {}}
+    />,
   );
 }
 

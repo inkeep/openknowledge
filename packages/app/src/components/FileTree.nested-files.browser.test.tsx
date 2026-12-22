@@ -3,7 +3,6 @@ import { act, cleanup, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { bindBrowserBrainPrincipal, setBrowserBrainId } from '@/lib/brain-capabilities';
 import { brainPrincipalFor } from '@/lib/brain-role-principal.test-helper';
 import { isPagePath } from '@/lib/listed-entry';
@@ -203,11 +202,9 @@ const handle: { current: FileTreeHandle | null } = { current: null };
 
 function tree() {
   return (
-    <TooltipProvider>
-      <div className="flex h-96 w-72 flex-col">
-        <FileTree ref={handle} />
-      </div>
-    </TooltipProvider>
+    <div className="flex h-96 w-72 flex-col">
+      <FileTree ref={handle} />
+    </div>
   );
 }
 

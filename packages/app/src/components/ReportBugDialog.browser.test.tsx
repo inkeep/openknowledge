@@ -19,7 +19,6 @@ import { userEvent as browserUserEvent, page } from 'vitest/browser';
 import { installShellClients, showSignedInAccount } from '@/cloud-web/shell-data';
 import { BaseToaster } from '@/components/ui/base-toast';
 import { shownNotices } from '@/components/ui/base-toast.test-helper';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { enterBrain, getBrainScope, switchBrainScope } from '@/lib/brain-scope';
 import { BUG_REPORT_NO_CAPTURE, type BugReportCapture } from '@/lib/bug-report-capture';
 import { bugReportSendManager } from '@/lib/bug-report-send-manager';
@@ -168,16 +167,14 @@ async function renderDialog(
       setHostOpen = setOpen;
     }, []);
     return (
-      <TooltipProvider>
-        <ReportBugDialog
-          capture={open ? capture : null}
-          onClose={() => {
-            closeCalls.count += 1;
-            setOpen(false);
-          }}
-          {...dialogProps}
-        />
-      </TooltipProvider>
+      <ReportBugDialog
+        capture={open ? capture : null}
+        onClose={() => {
+          closeCalls.count += 1;
+          setOpen(false);
+        }}
+        {...dialogProps}
+      />
     );
   }
   renderWithI18n(<Host />);

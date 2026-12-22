@@ -10,7 +10,6 @@ import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, expect, onTestFinished, test } from 'vitest';
 import { commands, page, userEvent } from 'vitest/browser';
 import { ShellSidebarProvider } from '@/components/ui/shell-sidebar';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import type { LocalEndpointStandIn } from '@/lib/data/clients/local-endpoint-stand-in.test-helper';
 import { queryClient } from '@/lib/data/query-client';
 import { parkPointerInCorner } from '../../tests/foundation/color-contrast.test-helper';
@@ -187,9 +186,7 @@ test('in a browser with a mouse the top bar takes no window region and stays unp
   });
   renderWithI18n(
     <QueryClientProvider client={queryClient}>
-      <TooltipProvider>
-        <RouterProvider router={router} />
-      </TooltipProvider>
+      <RouterProvider router={router} />
     </QueryClientProvider>,
   );
 

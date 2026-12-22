@@ -7,7 +7,6 @@ import { type Locator, page, userEvent } from 'vitest/browser';
 import { setCommentsAvailable } from '@/comments/provider';
 import { PageListProvider } from '@/components/PageListContext';
 import { TextWidget } from '@/components/PropertyWidgets';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { ComposerMentionInput } from '@/editor/ComposerMentionInput';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import {
@@ -46,22 +45,20 @@ function DocumentWithToolbar({
 
   return (
     <PageListProvider enabled={false}>
-      <TooltipProvider>
-        <div className="grid grid-cols-2 gap-8 p-12">
-          <EditorContent editor={editor} />
-          {destination === 'properties' ? (
-            <TextWidget keyName="description" value="Synthetic property" onCommit={() => {}} />
-          ) : (
-            <ComposerMentionInput
-              ariaLabel={composerLabel}
-              onEmptyChange={() => {}}
-              onSubmit={() => {}}
-              attachmentDrop={{ kind: 'host' }}
-            />
-          )}
-        </div>
-        {showToolbar && mountedEditor && <BubbleMenuBar editor={mountedEditor} />}
-      </TooltipProvider>
+      <div className="grid grid-cols-2 gap-8 p-12">
+        <EditorContent editor={editor} />
+        {destination === 'properties' ? (
+          <TextWidget keyName="description" value="Synthetic property" onCommit={() => {}} />
+        ) : (
+          <ComposerMentionInput
+            ariaLabel={composerLabel}
+            onEmptyChange={() => {}}
+            onSubmit={() => {}}
+            attachmentDrop={{ kind: 'host' }}
+          />
+        )}
+      </div>
+      {showToolbar && mountedEditor && <BubbleMenuBar editor={mountedEditor} />}
     </PageListProvider>
   );
 }
@@ -155,12 +152,12 @@ function HeldDocumentWithFind({ onEditor }: { onEditor: (editor: Editor) => void
   });
 
   return (
-    <TooltipProvider>
+    <>
       <div className="p-12">
         <EditorContent editor={editor} />
       </div>
       {mountedEditor && <BubbleMenuBar editor={mountedEditor} commentOnly />}
-    </TooltipProvider>
+    </>
   );
 }
 

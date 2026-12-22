@@ -3,7 +3,6 @@ import { PUBLIC_API_ROUTE_NOT_FOUND_MESSAGE } from '@inkeep/openknowledge-core/p
 import { publicApiErrorEnvelope } from '@inkeep/openknowledge-server/public-api-handler';
 import { cleanup, screen } from '@testing-library/react';
 import { afterEach, expect, test } from 'vitest';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
 import { createDesktopClients } from '@/lib/data/clients/desktop-clients';
 import { installClients } from '@/lib/data/clients/installed-clients';
@@ -70,11 +69,7 @@ test('a Desktop cloud window whose server does not serve the version list shows 
     name: 'Cloud brain',
   });
 
-  renderWithI18n(
-    <TooltipProvider>
-      <FileTimeline path={PATH} onScreen />
-    </TooltipProvider>,
-  );
+  renderWithI18n(<FileTimeline path={PATH} onScreen />);
 
   expect(
     await screen.findByText('Update OpenKnowledge Desktop to keep working with this brain'),

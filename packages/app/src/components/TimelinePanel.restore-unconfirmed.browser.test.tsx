@@ -6,7 +6,6 @@ import { TimelineContent } from '@/components/TimelinePanel';
 import { editEntry, problemResponse } from '@/components/timeline-fixtures.test-helper';
 import { BaseToaster } from '@/components/ui/base-toast';
 import { shownNotices } from '@/components/ui/base-toast.test-helper';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { queryClient } from '@/lib/data/query-client';
 import {
   CHECK_READ_DEADLINE_MS,
@@ -112,12 +111,12 @@ function Timeline() {
 
 function renderTimeline() {
   return renderWithI18n(
-    <TooltipProvider>
+    <>
       <div className="h-[32rem]">
         <Timeline />
       </div>
       <BaseToaster />
-    </TooltipProvider>,
+    </>,
   );
 }
 

@@ -4,7 +4,7 @@ import { Code, Workflow } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { LazyTextViewer } from '@/components/LazyTextViewer';
 import { SegmentedRadioGroup, SegmentedRadioItem } from '@/components/ui/base-radio-group';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/base-tooltip';
 import { MermaidView } from '@/editor/components/Mermaid';
 import { FileViewerRegion } from './file-viewer-region';
 import { useViewerText, type ViewerTextSource } from './use-viewer-text';
@@ -79,28 +79,32 @@ export function MermaidFileViewer({
           className="shrink-0 rounded-[10px] dark:bg-muted"
         >
           <Tooltip>
-            <TooltipTrigger asChild>
-              <SegmentedRadioItem
-                value="diagram"
-                aria-label={t`Show diagram`}
-                className="size-7 px-0 pointer-coarse:size-10 dark:data-checked:bg-foreground/15"
-              >
-                <Workflow className="size-4" />
-              </SegmentedRadioItem>
+            <TooltipTrigger
+              render={
+                <SegmentedRadioItem
+                  value="diagram"
+                  aria-label={t`Show diagram`}
+                  className="size-7 px-0 pointer-coarse:size-10 dark:data-checked:bg-foreground/15"
+                />
+              }
+            >
+              <Workflow className="size-4" />
             </TooltipTrigger>
             <TooltipContent side="bottom">
               <Trans>Diagram</Trans>
             </TooltipContent>
           </Tooltip>
           <Tooltip>
-            <TooltipTrigger asChild>
-              <SegmentedRadioItem
-                value="source"
-                aria-label={t`Show source`}
-                className="size-7 px-0 pointer-coarse:size-10 dark:data-checked:bg-foreground/15"
-              >
-                <Code className="size-4" />
-              </SegmentedRadioItem>
+            <TooltipTrigger
+              render={
+                <SegmentedRadioItem
+                  value="source"
+                  aria-label={t`Show source`}
+                  className="size-7 px-0 pointer-coarse:size-10 dark:data-checked:bg-foreground/15"
+                />
+              }
+            >
+              <Code className="size-4" />
             </TooltipTrigger>
             <TooltipContent side="bottom">
               <Trans>Source</Trans>

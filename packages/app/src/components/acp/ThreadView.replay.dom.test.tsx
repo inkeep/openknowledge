@@ -9,7 +9,6 @@ import { I18nProvider } from '@lingui/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { QUICK_AGENT, startRealAgentHost } from '@/lib/acp/real-agent-host.test-helper';
 import { getAgentThreadClient, useAgentThread } from '@/lib/acp/thread-client';
 import { ThreadView } from './ThreadView';
@@ -97,9 +96,7 @@ test('persisted attachment chips, inline bytes and refusal rows survive a host r
     render(
       <I18nProvider i18n={i18n}>
         <QueryClientProvider client={query}>
-          <TooltipProvider>
-            <ThreadHost threadId={info.threadId} />
-          </TooltipProvider>
+          <ThreadHost threadId={info.threadId} />
         </QueryClientProvider>
       </I18nProvider>,
     );
@@ -179,9 +176,7 @@ for (const pathOnly of [true, false]) {
       render(
         <I18nProvider i18n={i18n}>
           <QueryClientProvider client={query}>
-            <TooltipProvider>
-              <ThreadHost threadId={info.threadId} />
-            </TooltipProvider>
+            <ThreadHost threadId={info.threadId} />
           </QueryClientProvider>
         </I18nProvider>,
       );

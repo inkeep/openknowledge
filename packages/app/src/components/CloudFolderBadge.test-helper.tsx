@@ -38,7 +38,6 @@ import {
   findSettingsSection,
   SETTINGS_FOLDER_SYNC_SECTION,
 } from '@/cloud-web/settings-sections';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { _resetAppliedWindowView, noteAppliedReport } from '@/lib/applied-window-report';
 import { _resetAssetUploadStatus } from '@/lib/asset-upload-status';
 import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
@@ -341,11 +340,9 @@ export function renderFolderSync({
     component: () => (
       <QueryClientProvider client={client}>
         <SettingsHost>
-          <TooltipProvider>
-            <CloudFolderFirstSyncRecorder />
-            {badge ? <CloudFolderBadge /> : null}
-            <Outlet />
-          </TooltipProvider>
+          <CloudFolderFirstSyncRecorder />
+          {badge ? <CloudFolderBadge /> : null}
+          <Outlet />
         </SettingsHost>
       </QueryClientProvider>
     ),

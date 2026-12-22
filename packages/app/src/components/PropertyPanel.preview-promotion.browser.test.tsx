@@ -2,7 +2,6 @@ import { HocuspocusProvider, HocuspocusProviderWebsocket } from '@hocuspocus/pro
 import { readFmMap } from '@inkeep/openknowledge-core';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { subscribePreviewTabPromotion } from '@/editor/preview-tab-promotion';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { PropertyProvider } from './PropertyContext';
@@ -23,11 +22,9 @@ function renderPanel(documentPath: string) {
   source.insert(0, '---\ntitle: Draft\n---\n');
 
   renderWithI18n(
-    <TooltipProvider>
-      <PropertyProvider>
-        <PropertyPanel provider={provider} />
-      </PropertyProvider>
-    </TooltipProvider>,
+    <PropertyProvider>
+      <PropertyPanel provider={provider} />
+    </PropertyProvider>,
   );
   return {
     onUserEdit,

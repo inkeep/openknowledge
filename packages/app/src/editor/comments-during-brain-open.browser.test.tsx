@@ -74,7 +74,6 @@ vi.mock('@/comments/v1-store', async (importOriginal) => {
 const { EditorActivityPool } = await import('@/components/EditorActivityPool');
 const { ConflictsProvider } = await import('@/hooks/use-conflicts');
 const { PropertyProvider } = await import('@/components/PropertyContext');
-const { TooltipProvider } = await import('@/components/ui/tooltip');
 const { __resetCacheForTests } = await import('./editor-cache');
 const { setCommentsAvailable, __resetCommentsAvailabilityForTests } = await import(
   '@/comments/provider'
@@ -191,20 +190,18 @@ async function openPage(role: 'editor' | 'viewer' | 'pending-creator', sibling?:
   });
   await act(async () => {
     renderWithI18n(
-      <TooltipProvider>
-        <PropertyProvider>
-          <ConflictsProvider>
-            <CommentsAwaitingDocumentSender />
-            <EditorActivityPool
-              activePath={PAGE}
-              focusedPath={PAGE}
-              isSourceMode={false}
-              onRecycle={() => {}}
-            />
-            {sibling}
-          </ConflictsProvider>
-        </PropertyProvider>
-      </TooltipProvider>,
+      <PropertyProvider>
+        <ConflictsProvider>
+          <CommentsAwaitingDocumentSender />
+          <EditorActivityPool
+            activePath={PAGE}
+            focusedPath={PAGE}
+            isSourceMode={false}
+            onRecycle={() => {}}
+          />
+          {sibling}
+        </ConflictsProvider>
+      </PropertyProvider>,
     );
   });
   return waitFor(() => {

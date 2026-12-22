@@ -6,7 +6,6 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import { useHasEarlierVersionContent } from '@/components/home/upgrade/use-earlier-version';
 import { ShellSidebarProvider } from '@/components/ui/shell-sidebar';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { __resetPageListCacheForTests, setPageListCache } from '@/editor/page-list-cache';
 import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
 import { queryClient } from '@/lib/data/query-client';
@@ -86,12 +85,10 @@ function renderCard() {
   const store = createOnboardingCardStore(undefined);
   renderWithI18n(
     <QueryClientProvider client={queryClient}>
-      <TooltipProvider>
-        <ShellSidebarProvider>
-          <ThisDeviceOnboardingCard store={store} />
-          <EarlierVersionFound />
-        </ShellSidebarProvider>
-      </TooltipProvider>
+      <ShellSidebarProvider>
+        <ThisDeviceOnboardingCard store={store} />
+        <EarlierVersionFound />
+      </ShellSidebarProvider>
     </QueryClientProvider>,
   );
   return store;

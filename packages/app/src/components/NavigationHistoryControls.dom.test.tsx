@@ -2,7 +2,6 @@ import * as actualLinguiMacro from '@lingui/react/macro';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { formatShortcut, formatShortcutLabel } from '@/lib/keyboard-shortcuts';
 import {
   __resetLocalMenuActionBusForTests,
@@ -37,11 +36,7 @@ vi.doMock('@lingui/react/macro', () => ({
 
 async function renderControls() {
   const { NavigationHistoryControls } = await import('./NavigationHistoryControls');
-  return render(
-    <TooltipProvider delayDuration={0}>
-      <NavigationHistoryControls />
-    </TooltipProvider>,
-  );
+  return render(<NavigationHistoryControls />);
 }
 
 describe('NavigationHistoryControls', () => {

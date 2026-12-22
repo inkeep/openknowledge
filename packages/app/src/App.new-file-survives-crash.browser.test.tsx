@@ -6,7 +6,6 @@ import * as Y from 'yjs';
 import { type PageList, pageListDouble } from '@/components/page-list-double.test-helper';
 import { BaseToaster } from '@/components/ui/base-toast';
 import { shownNotices } from '@/components/ui/base-toast.test-helper';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { __resetPageListCacheForTests, setPageListCache } from '@/editor/page-list-cache';
 import {
   type RecoveredEdit,
@@ -258,10 +257,8 @@ async function renderApp() {
   renderWithI18n(<BaseToaster />);
   const app = renderWithI18n(
     <QueryClientProvider client={queryClient}>
-      <TooltipProvider>
-        <App />
-        <PendingRows />
-      </TooltipProvider>
+      <App />
+      <PendingRows />
     </QueryClientProvider>,
   );
   await waitFor(() => expect(window.document.querySelector('.ProseMirror')).not.toBeNull(), {

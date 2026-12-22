@@ -5,7 +5,6 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { GraphNodeSelection } from '@/components/graph-view-utils';
 import { expectPageListDoublesToConform } from '@/components/page-list-contract.test-helper';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { renderWithI18n as render } from '../../tests/foundation/render-with-i18n.test-helper';
 
 const create = vi.fn();
@@ -96,9 +95,7 @@ afterEach(() => {
 async function selectMissing(onDestinationRequested = vi.fn()) {
   const { GraphPanel } = await import('@/components/GraphPanel');
   render(
-    <TooltipProvider>
-      <GraphPanel activePath="docs/Active.md" onDestinationRequested={onDestinationRequested} />
-    </TooltipProvider>,
+    <GraphPanel activePath="docs/Active.md" onDestinationRequested={onDestinationRequested} />,
   );
   await userEvent.click(screen.getByRole('button', { name: 'Expand graph' }));
   act(() =>
@@ -119,11 +116,7 @@ test.each([null, 'linked-heading'])(
   async (anchor) => {
     const { GraphPanel } = await import('@/components/GraphPanel');
     window.location.hash = '#/docs/Active.md#reading-position';
-    render(
-      <TooltipProvider>
-        <GraphPanel activePath="docs/Active.md" />
-      </TooltipProvider>,
-    );
+    render(<GraphPanel activePath="docs/Active.md" />);
     await userEvent.click(screen.getByRole('button', { name: 'Expand graph' }));
     act(() =>
       graph.select?.({
@@ -152,11 +145,7 @@ test('returning stays on the current document through repeated activation while 
     ready = onReady;
   });
   window.location.hash = '#/docs/Active.md#reading-position';
-  render(
-    <TooltipProvider>
-      <GraphPanel activePath="docs/Active.md" onDestinationRequested={destination} />
-    </TooltipProvider>,
-  );
+  render(<GraphPanel activePath="docs/Active.md" onDestinationRequested={destination} />);
   await userEvent.click(screen.getByRole('button', { name: 'Expand graph' }));
   act(() =>
     graph.select?.({
@@ -195,9 +184,7 @@ test('opening another document keeps its selection until the host completes navi
     ready = onReady;
   });
   const panel = (activePath: string) => (
-    <TooltipProvider>
-      <GraphPanel activePath={activePath} onDestinationRequested={destination} />
-    </TooltipProvider>
+    <GraphPanel activePath={activePath} onDestinationRequested={destination} />
   );
   const { rerender } = render(panel('docs/Active.md'));
   await userEvent.click(screen.getByRole('button', { name: 'Expand graph' }));
@@ -445,11 +432,7 @@ test('a failed re-read after an unknown outcome keeps the broken link and its Cr
 test('an existing page is not offered as a broken link after the listing resets and its reload fails', async () => {
   listing.pages = new Set(['docs/Existing.md']);
   const { GraphPanel } = await import('@/components/GraphPanel');
-  const tree = () => (
-    <TooltipProvider>
-      <GraphPanel activePath="docs/Active.md" onDestinationRequested={vi.fn()} />
-    </TooltipProvider>
-  );
+  const tree = () => <GraphPanel activePath="docs/Active.md" onDestinationRequested={vi.fn()} />;
   const { rerender } = render(tree());
   await userEvent.click(screen.getByRole('button', { name: 'Expand graph' }));
   act(() =>

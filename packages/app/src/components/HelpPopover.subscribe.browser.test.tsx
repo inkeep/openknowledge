@@ -3,7 +3,6 @@ import type { StoredValues } from '@inkeep/openknowledge-core/settings';
 import { screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, expect, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import type { PersonalSettingsClient } from '@/lib/data/clients/personal-settings-client';
 import { personalSettingsStandIn } from '@/lib/data/clients/personal-settings-stand-in.test-helper';
 import { type PersonalSettingsPlace, SettingsRoot } from '@/settings/root/settings-root';
@@ -47,24 +46,22 @@ async function openHelp(
     return standIn.read();
   });
   renderWithI18n(
-    <TooltipProvider>
-      <SettingsRoot
-        place={{
-          person,
-          client: {
-            host: 'web',
-            read,
-            change,
-            listThemes: unused,
-            createTheme: unused,
-            updateTheme: unused,
-            deleteTheme: unused,
-          },
-        }}
-      >
-        <HelpPopover />
-      </SettingsRoot>
-    </TooltipProvider>,
+    <SettingsRoot
+      place={{
+        person,
+        client: {
+          host: 'web',
+          read,
+          change,
+          listThemes: unused,
+          createTheme: unused,
+          updateTheme: unused,
+          deleteTheme: unused,
+        },
+      }}
+    >
+      <HelpPopover />
+    </SettingsRoot>,
   );
   await waitFor(() => expect(read).toHaveBeenCalled());
   if (readAfter === undefined) await read.mock.results[0]?.value;

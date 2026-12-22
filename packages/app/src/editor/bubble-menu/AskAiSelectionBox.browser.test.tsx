@@ -41,7 +41,6 @@ import {
   subscribeToAskAiAboutSelection,
 } from '@/components/handoff/ask-ai-selection-events';
 import { ReportBugMenuTrigger } from '@/components/ReportBugMenuTrigger';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { sharedExtensions } from '@/editor/extensions/shared';
 import { __resetMentionDirectoryForTests } from '@/editor/mentions/mention-discovery';
 import { getSharedMarkdownManager } from '@/editor/utils/md-singleton';
@@ -90,10 +89,10 @@ function editorWithSelection(): Editor {
 
 function renderAskAi(editor: Editor, active = true) {
   return renderWithI18n(
-    <TooltipProvider>
+    <>
       <AskAiBubbleButton />
       <AskAiSelectionBox editor={editor} documentPath={DOC} active={active} />
-    </TooltipProvider>,
+    </>,
   );
 }
 
@@ -373,11 +372,11 @@ describe('@ mentions in the Ask AI box', () => {
   test('Report a bug opened from the desktop menu paints above the box, which is on top again once it closes', async () => {
     const editor = editorWithSelection();
     renderWithI18n(
-      <TooltipProvider>
+      <>
         <AskAiBubbleButton />
         <AskAiSelectionBox editor={editor} documentPath={DOC} active />
         <ReportBugMenuTrigger />
-      </TooltipProvider>,
+      </>,
     );
     const field = await openBox();
     await typeInBox(field, 'Why does the build need this step?');

@@ -2,7 +2,6 @@ import { MarkdownManager } from '@inkeep/openknowledge-core/markdown';
 import { act, within } from '@testing-library/react';
 import { Editor } from '@tiptap/core';
 import { onTestFinished, vi } from 'vitest';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { renderWithPersonalSettings } from '@/test-utils/personal-settings.test-helper';
 import { EditorContent } from './EditorContent';
 import { sharedExtensions } from './extensions/shared';
@@ -61,12 +60,10 @@ export async function renderDiagramPage(markdown: string, layout?: string) {
   });
   onTestFinished(() => editor.destroy());
   const view = renderWithPersonalSettings(
-    <TooltipProvider>
-      <section aria-label="Survey page" style={{ height: 320, overflow: 'auto' }}>
-        {layout && <style>{layout}</style>}
-        <EditorContent editor={editor} />
-      </section>
-    </TooltipProvider>,
+    <section aria-label="Survey page" style={{ height: 320, overflow: 'auto' }}>
+      {layout && <style>{layout}</style>}
+      <EditorContent editor={editor} />
+    </section>,
   );
   onTestFinished(() => view.unmount());
   await act(() => Promise.resolve());

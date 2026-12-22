@@ -14,7 +14,6 @@ import { userEvent } from 'vitest/browser';
 import { PageListProvider, usePageList } from '@/components/PageListContext';
 import { BaseToaster } from '@/components/ui/base-toast';
 import { shownNotices } from '@/components/ui/base-toast.test-helper';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import type { BrainListing, BrainListingQuery } from '@/lib/brain-listing';
 import { listingOf } from '@/lib/brain-listing.test-helper';
 import { enterLoneFile, switchBrainScope } from '@/lib/brain-scope';
@@ -434,10 +433,10 @@ describe('a file embed in a single-file window', () => {
       onEditor(editor);
     }, [editor, target, onEditor]);
     return (
-      <TooltipProvider>
+      <>
         <EditorContent editor={editor} />
         {mounted ? <BubbleMenuBar editor={mounted} /> : null}
-      </TooltipProvider>
+      </>
     );
   }
 

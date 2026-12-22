@@ -3,7 +3,6 @@ import { Editor, type JSONContent } from '@tiptap/core';
 import StarterKit from '@tiptap/starter-kit';
 import { describe, expect, onTestFinished, test } from 'vitest';
 import { page } from 'vitest/browser';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { FootnoteBubbleButton } from './FootnoteBubbleButton';
 
@@ -25,11 +24,7 @@ function renderButton({ withFootnotes = true, from = 1, to = 6, withReference = 
   onTestFinished(() => editor.destroy());
   expect(editor.commands.setTextSelection({ from, to })).toBe(true);
 
-  renderWithI18n(
-    <TooltipProvider>
-      <FootnoteBubbleButton editor={editor} />
-    </TooltipProvider>,
-  );
+  renderWithI18n(<FootnoteBubbleButton editor={editor} />);
   return page.getByRole('button', { name: 'Convert selection to footnote' });
 }
 

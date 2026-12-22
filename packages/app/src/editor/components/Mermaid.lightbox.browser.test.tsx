@@ -2,7 +2,6 @@ import { waitFor } from '@testing-library/react';
 import { expect, test, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import { Button } from '@/components/ui/base-button';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { ParkingActivity } from '@/lib/activity-park';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { MermaidLightbox } from './Mermaid';
@@ -21,7 +20,7 @@ const onOpenChange = vi.fn();
 
 function Documents({ shown, open }: { shown: 'diagram' | 'equations'; open: boolean }) {
   return (
-    <TooltipProvider>
+    <>
       <ParkingActivity visible={shown === 'diagram'}>
         <div>
           <MermaidLightbox chart={'graph TD\n  A --> B'} open={open} onOpenChange={onOpenChange} />
@@ -32,7 +31,7 @@ function Documents({ shown, open }: { shown: 'diagram' | 'equations'; open: bool
           <Button>Equation properties</Button>
         </div>
       </ParkingActivity>
-    </TooltipProvider>
+    </>
   );
 }
 

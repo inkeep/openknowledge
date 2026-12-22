@@ -70,7 +70,6 @@ const { setBrainRuntime } = await import('@/lib/runtime-profile');
 const { hideDeviceSkills, serveDeviceSkills } = await import('@/lib/device-skills.test-helper');
 const { SkillContextMenuItems } = await import('./skill-actions');
 const { DropdownMenu, DropdownMenuContent } = await import('@/components/ui/base-dropdown-menu');
-const { TooltipProvider } = await import('@/components/ui/tooltip');
 
 const originalFetch = globalThis.fetch;
 
@@ -109,11 +108,9 @@ const actions = {
 
 async function inOpenMenu(children: ReactNode) {
   renderWithI18n(
-    <TooltipProvider>
-      <DropdownMenu open>
-        <DropdownMenuContent>{children}</DropdownMenuContent>
-      </DropdownMenu>
-    </TooltipProvider>,
+    <DropdownMenu open>
+      <DropdownMenuContent>{children}</DropdownMenuContent>
+    </DropdownMenu>,
   );
   await screen.findByRole('menu');
 }

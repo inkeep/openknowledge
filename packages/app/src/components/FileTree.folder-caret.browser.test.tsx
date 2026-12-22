@@ -2,7 +2,6 @@ import { cleanup, waitFor } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import { commands, userEvent } from 'vitest/browser';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { bindBrowserBrainPrincipal, setBrowserBrainId } from '@/lib/brain-capabilities';
 import { brainPrincipalFor } from '@/lib/brain-role-principal.test-helper';
 import { renderWithPersonalSettings } from '@/test-utils/personal-settings.test-helper';
@@ -139,11 +138,9 @@ async function mountTree(): Promise<void> {
   setBrowserBrainId('11111111-2222-4333-8444-555555555555');
   bindBrowserBrainPrincipal(brainPrincipalFor('editor'));
   renderWithPersonalSettings(
-    <TooltipProvider>
-      <div className="flex h-96 w-72 flex-col">
-        <FileTree />
-      </div>
-    </TooltipProvider>,
+    <div className="flex h-96 w-72 flex-col">
+      <FileTree />
+    </div>,
   );
   await waitFor(() => expect(queryRow('New Folder/')).not.toBeNull());
   await waitFor(() => expect(queryRow('untitled.md')).not.toBeNull());

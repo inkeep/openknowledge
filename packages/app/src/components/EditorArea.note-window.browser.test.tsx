@@ -51,7 +51,6 @@ vi.mock('@/components/EmptyEditorState', () => ({ EmptyEditorState: () => null }
 
 const { EditorArea } = await import('./EditorArea');
 const { FileSidebarProvider } = await import('@/components/FileSidebarProvider');
-const { TooltipProvider } = await import('@/components/ui/tooltip');
 
 afterEach(() => {
   cleanup();
@@ -70,17 +69,15 @@ describe('EditorArea editor card rows', () => {
     });
     renderWithI18n(
       <FileSidebarProvider>
-        <TooltipProvider>
-          <EditorArea
-            editorMode="wysiwyg"
-            onModeChange={() => {}}
-            activeTab="timeline"
-            onActiveTabChange={() => {}}
-            terminalBridge={{} as never}
-            dockTree={DEFAULT_DOCK_TREE}
-            onDockTreeChange={() => {}}
-          />
-        </TooltipProvider>
+        <EditorArea
+          editorMode="wysiwyg"
+          onModeChange={() => {}}
+          activeTab="timeline"
+          onActiveTabChange={() => {}}
+          terminalBridge={{} as never}
+          dockTree={DEFAULT_DOCK_TREE}
+          onDockTreeChange={() => {}}
+        />
       </FileSidebarProvider>,
     );
     const panels = document.querySelector('[data-editor-area-panels]');

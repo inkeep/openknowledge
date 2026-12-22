@@ -2,7 +2,7 @@ import type { OkDesktopBridge } from '@inkeep/openknowledge-core/desktop-bridge'
 import { cleanup, render } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { page } from 'vitest/browser';
-import { Button } from '@/components/ui/button';
+import { Button } from '@/components/ui/base-button';
 import { useSettingsPageOpener } from './settings-page-opener';
 
 const previousBridge = window.okDesktop;

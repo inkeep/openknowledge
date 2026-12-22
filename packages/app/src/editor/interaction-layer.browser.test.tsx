@@ -16,7 +16,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/base-select';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { SingleFileModeProvider } from '@/lib/single-file-mode';
 import { serveLocalBrainBootstrap } from '@/test-utils/brain-server-reads.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
@@ -64,10 +63,8 @@ function mountLinkInEditor(
   renderWithI18n(
     <FileAccessContext value={null}>
       <SingleFileModeProvider>
-        <TooltipProvider>
-          <InteractionLayerView store={getInteractionLayer(opened).store} />
-          {beside}
-        </TooltipProvider>
+        <InteractionLayerView store={getInteractionLayer(opened).store} />
+        {beside}
       </SingleFileModeProvider>
     </FileAccessContext>,
   );

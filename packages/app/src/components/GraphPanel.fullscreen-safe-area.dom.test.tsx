@@ -6,7 +6,6 @@ import type { ReactNode } from 'react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { expectPageListDoublesToConform } from '@/components/page-list-contract.test-helper';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { createQueryClient } from '@/lib/data/query-client';
 import { renderLinguiTemplate } from '@/test-utils/lingui-mock';
 import {
@@ -61,9 +60,7 @@ describe('GraphPanel fullscreen safe-area behavior', () => {
     const { GraphPanel } = await import('./GraphPanel');
     render(
       <QueryClientProvider client={createQueryClient()}>
-        <TooltipProvider>
-          <GraphPanel activePath="docs/Active" />
-        </TooltipProvider>
+        <GraphPanel activePath="docs/Active" />
       </QueryClientProvider>,
     );
 
@@ -122,9 +119,7 @@ describe('GraphPanel fullscreen safe-area behavior', () => {
     const { GraphPanel } = await import('./GraphPanel');
     render(
       <QueryClientProvider client={createQueryClient()}>
-        <TooltipProvider>
-          <GraphPanel activePath="docs/Active" />
-        </TooltipProvider>
+        <GraphPanel activePath="docs/Active" />
       </QueryClientProvider>,
     );
 

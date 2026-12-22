@@ -6,7 +6,6 @@ import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } fro
 import { cdp, page, userEvent } from 'vitest/browser';
 import { BottomComposer } from '@/components/BottomComposer';
 import { setComposerDraftDoc } from '@/components/composer-draft-store';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { SUGGESTION_FADE_MS, SUGGESTION_HOLD_MS } from '@/hooks/use-rotating-suggestion';
 import { reloadRegisteredAgentsFromStorage } from '@/lib/acp/registered-agents';
 import { transitionsSettled } from '../../tests/foundation/controlled-time.test-helper';
@@ -59,11 +58,9 @@ function renderComposer(
   return render(
     <I18nProvider i18n={i18n}>
       <QueryClientProvider client={query}>
-        <TooltipProvider>
-          <div className="relative h-64 w-[40rem]">
-            <BottomComposer {...props} />
-          </div>
-        </TooltipProvider>
+        <div className="relative h-64 w-[40rem]">
+          <BottomComposer {...props} />
+        </div>
       </QueryClientProvider>
     </I18nProvider>,
   );

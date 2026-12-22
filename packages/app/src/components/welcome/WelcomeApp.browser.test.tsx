@@ -1,7 +1,6 @@
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import {
   installSettingsApi,
   SETTINGS_API_ACCOUNT,
@@ -54,11 +53,7 @@ function server(
 const allMethods = { socialProviders: ['google', 'microsoft', 'github'], emailCode: false };
 
 function renderWelcome() {
-  return renderWithI18n(
-    <TooltipProvider>
-      <WelcomeApp />
-    </TooltipProvider>,
-  );
+  return renderWithI18n(<WelcomeApp />);
 }
 
 let accountApi: SettingsApiFake;

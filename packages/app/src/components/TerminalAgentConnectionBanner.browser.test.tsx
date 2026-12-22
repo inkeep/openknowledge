@@ -10,7 +10,6 @@ import {
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import {
   type ApplyAgentConnectionsResult,
   applyAgentConnectionIntents,
@@ -68,11 +67,7 @@ const wireMcpInstall = { ...installStep, method };
 function renderSetupBanner(
   props: Omit<Parameters<typeof TerminalAgentConnectionBanner>[0], 'onRestart'>,
 ) {
-  return renderWithI18n(
-    <TooltipProvider>
-      <TerminalAgentConnectionBanner {...props} onRestart={vi.fn()} />
-    </TooltipProvider>,
-  );
+  return renderWithI18n(<TerminalAgentConnectionBanner {...props} onRestart={vi.fn()} />);
 }
 
 function renderBanner(
@@ -80,19 +75,17 @@ function renderBanner(
   onFocusTerminal: () => void = () => {},
 ) {
   return renderWithI18n(
-    <TooltipProvider>
-      <TerminalBannerStack onFocusLost={onFocusTerminal}>
-        <TerminalAgentConnectionBanner
-          cli="claude"
-          onRestart={() => {}}
-          applyConnections={() => {
-            const { promise, resolve } = Promise.withResolvers<ApplyAgentConnectionsResult>();
-            reads.push(resolve);
-            return promise;
-          }}
-        />
-      </TerminalBannerStack>
-    </TooltipProvider>,
+    <TerminalBannerStack onFocusLost={onFocusTerminal}>
+      <TerminalAgentConnectionBanner
+        cli="claude"
+        onRestart={() => {}}
+        applyConnections={() => {
+          const { promise, resolve } = Promise.withResolvers<ApplyAgentConnectionsResult>();
+          reads.push(resolve);
+          return promise;
+        }}
+      />
+    </TerminalBannerStack>,
   );
 }
 
@@ -417,13 +410,11 @@ describe('TerminalAgentConnectionBanner', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
     expect(screen.queryByTestId('terminal-readiness-banner')).toBeNull();
     first.rerender(
-      <TooltipProvider>
-        <TerminalAgentConnectionBanner
-          cli="pi"
-          applyConnections={applyConnections}
-          onRestart={vi.fn()}
-        />
-      </TooltipProvider>,
+      <TerminalAgentConnectionBanner
+        cli="pi"
+        applyConnections={applyConnections}
+        onRestart={vi.fn()}
+      />,
     );
     expect(screen.queryByTestId('terminal-readiness-banner')).toBeNull();
     first.unmount();

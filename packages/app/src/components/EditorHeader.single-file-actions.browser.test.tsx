@@ -10,8 +10,7 @@ import {
 } from '@/cloud-web/desktop-window/brain-server-stand-in.test-helper';
 import { openDesktopWindow } from '@/cloud-web/desktop-window/desktop-window.test-helper';
 import { HANDBOOK_ID, handbook } from '@/cloud-web/settings-search.test-helper';
-import { TooltipProvider as BaseTooltipProvider } from '@/components/ui/base-tooltip';
-import { TooltipProvider } from '@/components/ui/tooltip';
+import { TooltipProvider } from '@/components/ui/base-tooltip';
 import { getBrainScope, switchBrainScope } from '@/lib/brain-scope';
 import { invalidateChannelResources } from '@/lib/data/resource';
 import { hashFromDocPath } from '@/lib/doc-hash';
@@ -130,9 +129,7 @@ test('a local browser file gives its name priority over folders and keeps action
   });
   renderWithI18n(
     <TooltipProvider>
-      <BaseTooltipProvider>
-        <App />
-      </BaseTooltipProvider>
+      <App />
     </TooltipProvider>,
   );
 

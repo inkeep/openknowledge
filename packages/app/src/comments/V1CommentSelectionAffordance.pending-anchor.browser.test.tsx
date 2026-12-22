@@ -6,7 +6,6 @@ import Collaboration from '@tiptap/extension-collaboration';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import * as Y from 'yjs';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { setBrowserBrainId } from '@/lib/brain-capabilities';
 import { FIXTURE_BRAIN_ID } from '@/test-utils/file-items.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
@@ -94,7 +93,7 @@ function mountEditor(extensions: Editor['options']['extensions'], content?: unkn
 
 function renderComments(editor: Editor): void {
   renderWithI18n(
-    <TooltipProvider>
+    <>
       <V1CommentAnchorLayer editor={editor} docId={DOC_ID} />
       <V1CommentSelectionAffordance
         editor={editor}
@@ -102,7 +101,7 @@ function renderComments(editor: Editor): void {
         docId={DOC_ID}
         shortcutEnabled
       />
-    </TooltipProvider>,
+    </>,
   );
 }
 

@@ -4,7 +4,6 @@ import type { ReactNode } from 'react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { BRAIN_OPEN, type BrainOpenState, setBrainOpenState } from '@/lib/brain-open-store';
 import { hashFromAssetPath } from '@/lib/doc-hash';
 import { setBrowserSingleFileSession } from '@/lib/local-single-file-host';
@@ -61,15 +60,13 @@ function mountPanel(onClose: () => void = () => {}) {
     },
   } as unknown as Editor;
   renderWithI18n(
-    <TooltipProvider>
-      <WikiLinkPropPanel
-        editor={editor}
-        nodeId="wiki-link-under-test"
-        getPos={() => 1}
-        onClose={onClose}
-        onNavigate={() => true}
-      />
-    </TooltipProvider>,
+    <WikiLinkPropPanel
+      editor={editor}
+      nodeId="wiki-link-under-test"
+      getPos={() => 1}
+      onClose={onClose}
+      onNavigate={() => true}
+    />,
   );
   return dispatched;
 }
@@ -153,15 +150,13 @@ describe('WikiLinkPropPanel link name for a wiki link to an attachment', () => {
       view: { dom: document.createElement('div'), dispatch: () => {} },
     } as unknown as Editor;
     renderWithI18n(
-      <TooltipProvider>
-        <WikiLinkPropPanel
-          editor={editor}
-          nodeId="wiki-link-under-test"
-          getPos={() => 1}
-          onClose={() => {}}
-          onNavigate={onNavigate}
-        />
-      </TooltipProvider>,
+      <WikiLinkPropPanel
+        editor={editor}
+        nodeId="wiki-link-under-test"
+        getPos={() => 1}
+        onClose={() => {}}
+        onNavigate={onNavigate}
+      />,
     );
     return document.querySelector<HTMLElement>('[data-slot="wiki-link-prop-panel-text"]');
   }

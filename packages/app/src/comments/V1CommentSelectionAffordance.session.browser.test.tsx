@@ -4,7 +4,6 @@ import { Editor, isMacOS } from '@tiptap/core';
 import StarterKit from '@tiptap/starter-kit';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { switchBrainScope } from '@/lib/brain-scope';
 import { paneVisibilityStore } from '@/lib/pane-visibility-store';
 import { enterListedBrain } from '@/lib/shown-brain-listing.test-helper';
@@ -87,14 +86,12 @@ function selectedEditor(): Editor {
 
 function affordance(editor: Editor, docId: string | null) {
   return (
-    <TooltipProvider>
-      <V1CommentSelectionAffordance
-        editor={editor}
-        documentPath="selection-comment"
-        docId={docId}
-        shortcutEnabled
-      />
-    </TooltipProvider>
+    <V1CommentSelectionAffordance
+      editor={editor}
+      documentPath="selection-comment"
+      docId={docId}
+      shortcutEnabled
+    />
   );
 }
 

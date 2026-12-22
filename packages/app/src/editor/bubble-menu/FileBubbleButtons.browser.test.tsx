@@ -7,8 +7,7 @@ import { expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { PageListProvider } from '@/components/PageListContext';
 import { BaseToaster } from '@/components/ui/base-toast';
-import { TooltipProvider as BaseTooltipProvider } from '@/components/ui/base-tooltip';
-import { TooltipProvider } from '@/components/ui/tooltip';
+import { TooltipProvider } from '@/components/ui/base-tooltip';
 import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
 import {
   type DesktopCloudHostOptions,
@@ -86,12 +85,10 @@ function selectFileCard(markdown = FILE, withListing = false) {
   setEditorPath(editor, DOC_NAME);
   const content = (
     <TooltipProvider>
-      <BaseTooltipProvider>
-        <EditorContent editor={editor} />
-        <section aria-label="File actions">
-          <FileBubbleButtons editor={editor} />
-        </section>
-      </BaseTooltipProvider>
+      <EditorContent editor={editor} />
+      <section aria-label="File actions">
+        <FileBubbleButtons editor={editor} />
+      </section>
     </TooltipProvider>
   );
   renderWithI18n(withListing ? <PageListProvider>{content}</PageListProvider> : content);

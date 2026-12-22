@@ -8,7 +8,6 @@ import { I18nProvider } from '@lingui/react';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { type ReactNode, useEffect } from 'react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
 import { i18n } from '@/lib/i18n';
 import {
@@ -135,9 +134,7 @@ describe('FileSidebar menu-action runtime routing', () => {
       <I18nProvider i18n={i18n}>
         <Wrapper>
           <HiddenFilesMenuState hasTree />
-          <TooltipProvider>
-            <FileSidebar />
-          </TooltipProvider>
+          <FileSidebar />
         </Wrapper>
       </I18nProvider>,
     );
@@ -169,9 +166,7 @@ test('a File menu command reaches the file tree, except while a surface over the
     <I18nProvider i18n={i18n}>
       <Wrapper>
         <WithheldEditorMenu withheld={withheld} />
-        <TooltipProvider>
-          <FileSidebar />
-        </TooltipProvider>
+        <FileSidebar />
       </Wrapper>
     </I18nProvider>
   );
@@ -282,9 +277,7 @@ test('a settings file that cannot be read at any known place asks to fix or dele
   render(
     <I18nProvider i18n={i18n}>
       <Wrapper>
-        <TooltipProvider>
-          <FileSidebar />
-        </TooltipProvider>
+        <FileSidebar />
       </Wrapper>
     </I18nProvider>,
   );

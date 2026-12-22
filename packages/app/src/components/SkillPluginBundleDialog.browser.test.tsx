@@ -4,7 +4,6 @@ import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } fro
 import { userEvent } from 'vitest/browser';
 import { BaseToaster } from '@/components/ui/base-toast';
 import { shownNotices } from '@/components/ui/base-toast.test-helper';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { setBrowserBrainId } from '@/lib/brain-capabilities';
 import { getBrainScope, switchBrainScope } from '@/lib/brain-scope';
 import { deviceSkill, serveDeviceSkills } from '@/lib/device-skills.test-helper';
@@ -109,14 +108,14 @@ afterEach(() => {
 function renderBundle(names: readonly string[] = ['alpha']): (open: boolean) => void {
   const onOpenChange = vi.fn();
   renderWithI18n(
-    <TooltipProvider>
+    <>
       <SkillPluginBundleDialog
         bundle={{ plugin: 'Example', names }}
         source="example/plugin"
         onOpenChange={onOpenChange}
       />
       <BaseToaster />
-    </TooltipProvider>,
+    </>,
   );
   return onOpenChange;
 }

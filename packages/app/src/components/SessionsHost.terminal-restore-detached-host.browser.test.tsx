@@ -4,7 +4,6 @@ import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import { FileSidebarProvider } from '@/components/FileSidebarProvider';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import type { OkDesktopBridge } from '@/lib/desktop-bridge-types';
 import { DEFAULT_DOCK_TREE, moveDockPane } from '@/lib/dock-tree';
 import { renderWithI18n as render } from '../../tests/foundation/render-with-i18n.test-helper';
@@ -276,7 +275,7 @@ function ProducerHarness({ attachContainerAfterMs }: { attachContainerAfterMs: n
     return () => window.clearTimeout(id);
   }, [attached, attachContainerAfterMs]);
   return (
-    <TooltipProvider>
+    <>
       {attached ? (
         <div ref={setContainer} data-published-container data-testid="terminal-mount" />
       ) : null}
@@ -292,7 +291,7 @@ function ProducerHarness({ attachContainerAfterMs }: { attachContainerAfterMs: n
         isShowing={container != null}
         onRequestEditorFocus={() => {}}
       />
-    </TooltipProvider>
+    </>
   );
 }
 
@@ -306,7 +305,7 @@ function AgentsHarness({ attachContainerAfterMs }: { attachContainerAfterMs: num
     return () => window.clearTimeout(id);
   }, [attached, attachContainerAfterMs]);
   return (
-    <TooltipProvider>
+    <>
       {attached ? (
         <div ref={setContainer} data-published-container data-testid="agents-mount" />
       ) : null}
@@ -322,7 +321,7 @@ function AgentsHarness({ attachContainerAfterMs }: { attachContainerAfterMs: num
         isShowing={container != null}
         onRequestEditorFocus={() => {}}
       />
-    </TooltipProvider>
+    </>
   );
 }
 
@@ -332,7 +331,7 @@ function ChurnHarness({ slot }: { slot: ContainerSlot }) {
   const [bridge] = useState(makeRestartBridge);
   const [container, setContainer] = useState<HTMLDivElement | null>(null);
   return (
-    <TooltipProvider>
+    <>
       {slot === 'first' ? (
         <div ref={setContainer} data-published-container data-testid="terminal-mount" />
       ) : null}
@@ -351,7 +350,7 @@ function ChurnHarness({ slot }: { slot: ContainerSlot }) {
         isShowing={container != null}
         onRequestEditorFocus={() => {}}
       />
-    </TooltipProvider>
+    </>
   );
 }
 
@@ -367,33 +366,31 @@ function CompositionHarness({ bridge }: { bridge: OkDesktopBridge }) {
     publishedTerminalContainers.push(placements.terminal.container);
   }, [placements]);
   return (
-    <TooltipProvider>
-      <FileSidebarProvider>
-        <EditorArea
-          editorMode="wysiwyg"
-          onModeChange={() => {}}
-          activeTab="timeline"
-          onActiveTabChange={() => {}}
-          terminalBridge={bridge}
-          terminalVisible
-          dockTree={moveDockPane(DEFAULT_DOCK_TREE, 'terminal', 'editor', 'end', 0.3)}
-          onDockTreeChange={() => {}}
-          onSessionPlacements={setPlacements}
-        />
-        <SessionsHost
-          surface="terminal-dock"
-          terminalPlacement="right"
-          bridge={bridge}
-          terminalCapable
-          visible
-          onVisibleChange={() => {}}
-          installedClis={{}}
-          container={placements.terminal.container}
-          isShowing={placements.terminal.isShowing}
-          onRequestEditorFocus={() => {}}
-        />
-      </FileSidebarProvider>
-    </TooltipProvider>
+    <FileSidebarProvider>
+      <EditorArea
+        editorMode="wysiwyg"
+        onModeChange={() => {}}
+        activeTab="timeline"
+        onActiveTabChange={() => {}}
+        terminalBridge={bridge}
+        terminalVisible
+        dockTree={moveDockPane(DEFAULT_DOCK_TREE, 'terminal', 'editor', 'end', 0.3)}
+        onDockTreeChange={() => {}}
+        onSessionPlacements={setPlacements}
+      />
+      <SessionsHost
+        surface="terminal-dock"
+        terminalPlacement="right"
+        bridge={bridge}
+        terminalCapable
+        visible
+        onVisibleChange={() => {}}
+        installedClis={{}}
+        container={placements.terminal.container}
+        isShowing={placements.terminal.isShowing}
+        onRequestEditorFocus={() => {}}
+      />
+    </FileSidebarProvider>
   );
 }
 

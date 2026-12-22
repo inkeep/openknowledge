@@ -5,7 +5,6 @@ import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import * as Y from 'yjs';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import {
   bindPendingBrainPrincipal,
   setBrowserBrainEntryAccess,
@@ -175,16 +174,14 @@ function answer(input: RequestInfo | URL, init?: RequestInit): Promise<Response>
 
 function renderPanel(activeTab: 'outline' | 'links' | 'graph' | 'timeline' | 'comments') {
   return renderWithI18n(
-    <TooltipProvider>
-      <div className="h-[32rem]">
-        <DocPanel
-          documentPath="notes.md"
-          isSourceMode={false}
-          activeTab={activeTab}
-          onActiveTabChange={() => {}}
-        />
-      </div>
-    </TooltipProvider>,
+    <div className="h-[32rem]">
+      <DocPanel
+        documentPath="notes.md"
+        isSourceMode={false}
+        activeTab={activeTab}
+        onActiveTabChange={() => {}}
+      />
+    </div>,
   );
 }
 

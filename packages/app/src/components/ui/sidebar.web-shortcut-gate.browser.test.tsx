@@ -5,8 +5,8 @@ import { localItem } from '@/lib/browser-storage/web-storage';
 import { SIDEBAR_PINS_KEY } from '@/lib/sidebar-pin-store';
 import { renderWithI18n as render } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { FileSidebarProvider } from '../FileSidebarProvider';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from './base-dialog';
 import { useSidebar } from './base-sidebar';
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from './dialog';
 
 function StateProbe() {
   const { state } = useSidebar();

@@ -7,7 +7,6 @@ import { FileVersionPreviewHost } from '@/components/FileVersionPreviewHost';
 import { clickFileVersionRow } from '@/components/file-version-row-click.test-helper';
 import { FileViewerRegion } from '@/components/file-viewer-region';
 import { BaseToaster } from '@/components/ui/base-toast';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { setBrowserBrainEntryAccess, setBrowserBrainId } from '@/lib/brain-capabilities';
 import { toast } from '@/lib/toast';
 import {
@@ -545,7 +544,7 @@ function currentVersion(): string | null {
 
 function TimelineBesideViewer({ panel }: { readonly panel: Panel }) {
   return (
-    <TooltipProvider>
+    <>
       <div data-testid="viewer" className="relative h-96">
         <FileVersionPreviewHost path={PATH}>
           <FileViewerRegion name={FILE_NAME}>{null}</FileViewerRegion>
@@ -555,7 +554,7 @@ function TimelineBesideViewer({ panel }: { readonly panel: Panel }) {
         <FileTimeline path={PATH} onScreen={panel === 'on screen'} />
       </div>
       <BaseToaster />
-    </TooltipProvider>
+    </>
   );
 }
 

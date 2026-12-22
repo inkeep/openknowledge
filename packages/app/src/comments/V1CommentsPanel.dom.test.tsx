@@ -2,7 +2,6 @@ import type { CommentThread } from '@inkeep/openknowledge-core/comments-api';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { Editor } from '@tiptap/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { notifyConnectionRecovered } from '@/lib/connectivity-retry';
 import { FIXTURE_BRAIN_ID } from '@/test-utils/file-items.test-helper';
 import { render } from '@/test-utils/render-with-queries.test-helper';
@@ -143,15 +142,13 @@ function thread(threadId: string, status: 'open' | 'resolved'): CommentThread {
 
 function renderPanel(overrides: Partial<Parameters<typeof V1CommentsPanel>[0]> = {}) {
   return render(
-    <TooltipProvider>
-      <V1CommentsPanel
-        docId="doc-1"
-        documentPath="config.json"
-        editor={{ on: () => {}, off: () => {}, isEditable: true } as unknown as Editor}
-        principalId="principal-me"
-        {...overrides}
-      />
-    </TooltipProvider>,
+    <V1CommentsPanel
+      docId="doc-1"
+      documentPath="config.json"
+      editor={{ on: () => {}, off: () => {}, isEditable: true } as unknown as Editor}
+      principalId="principal-me"
+      {...overrides}
+    />,
   );
 }
 
@@ -622,13 +619,11 @@ describe('SQLite comments panel', () => {
     expect(screen.getByRole('button', { name: 'Delete thread' })).toBeTruthy();
 
     view.rerender(
-      <TooltipProvider>
-        <V1CommentsPanel
-          docId="doc-1"
-          editor={{ on: () => {}, off: () => {}, isEditable: true } as unknown as Editor}
-          principalId="principal-other"
-        />
-      </TooltipProvider>,
+      <V1CommentsPanel
+        docId="doc-1"
+        editor={{ on: () => {}, off: () => {}, isEditable: true } as unknown as Editor}
+        principalId="principal-other"
+      />,
     );
     expect(screen.queryByRole('button', { name: 'Delete thread' })).toBeNull();
 
@@ -657,13 +652,11 @@ describe('SQLite comments panel', () => {
       ],
     };
     view.rerender(
-      <TooltipProvider>
-        <V1CommentsPanel
-          docId="doc-1"
-          editor={{ on: () => {}, off: () => {}, isEditable: true } as unknown as Editor}
-          principalId="principal-me"
-        />
-      </TooltipProvider>,
+      <V1CommentsPanel
+        docId="doc-1"
+        editor={{ on: () => {}, off: () => {}, isEditable: true } as unknown as Editor}
+        principalId="principal-me"
+      />,
     );
     expect(screen.getByRole('button', { name: 'Delete thread' })).toBeTruthy();
   });
@@ -754,9 +747,7 @@ describe.each(['doc', 'project'] as const)('comments %s offline loading', (view)
     await act(async () => notifyConnectionRecovered());
     expect(refreshCommentThreads).toHaveBeenCalledOnce();
     mounted.rerender(
-      <TooltipProvider>
-        <V1CommentsPanel docId="doc-1" editor={null} principalId="principal-me" view={view} />
-      </TooltipProvider>,
+      <V1CommentsPanel docId="doc-1" editor={null} principalId="principal-me" view={view} />,
     );
     expect(
       screen.queryByText('Not available offline. This will load when you reconnect.'),

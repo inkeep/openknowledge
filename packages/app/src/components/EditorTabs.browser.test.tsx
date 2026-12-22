@@ -987,7 +987,7 @@ describe('EditorTabs global chords — overlay gate', () => {
   async function renderTabsUnderOverlay() {
     const { EditorTabs } = await import('./EditorTabs');
     const { Dialog, DialogContent, DialogDescription, DialogTitle } = await import(
-      '@/components/ui/dialog'
+      '@/components/ui/base-dialog'
     );
     const view = renderWithI18n(
       <TooltipProvider>
@@ -1066,18 +1066,13 @@ describe('EditorTabs global chords — overlay gate', () => {
 
     const reachedDocument: string[] = [];
     const prevented: string[] = [];
-    const recordReach = (event: KeyboardEvent) => {
-      if (!MODIFIER_CODES.has(event.code)) reachedDocument.push(event.code);
+    const recordChord = (event: KeyboardEvent) => {
+      if (MODIFIER_CODES.has(event.code)) return;
+      reachedDocument.push(event.code);
+      if (event.defaultPrevented) prevented.push(event.code);
     };
-    const recordPrevented = (event: KeyboardEvent) => {
-      if (!MODIFIER_CODES.has(event.code) && event.defaultPrevented) prevented.push(event.code);
-    };
-    document.addEventListener('keydown', recordReach);
-    window.addEventListener('keydown', recordPrevented);
-    onTestFinished(() => {
-      document.removeEventListener('keydown', recordReach);
-      window.removeEventListener('keydown', recordPrevented);
-    });
+    document.addEventListener('keydown', recordChord, { capture: true });
+    onTestFinished(() => document.removeEventListener('keydown', recordChord, { capture: true }));
 
     for (const key of ['c', 'v', 'x', 'a', 'z']) {
       await userEvent.keyboard(withPrimary(key));

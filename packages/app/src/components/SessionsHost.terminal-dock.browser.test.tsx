@@ -3,7 +3,6 @@ import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useEffect, useRef, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { hasInflightThreadLaunch, launchAgentThread } from '@/lib/acp/launch-agent-thread';
 import { getAgentThreadClient } from '@/lib/acp/thread-client';
 import type { OkDesktopBridge, OkMenuAction } from '@/lib/desktop-bridge-types';
@@ -135,7 +134,7 @@ function DockHarness({
   const [rightContainer, setRightContainer] = useState<HTMLDivElement | null>(null);
   const [editorRegionEl, setEditorRegionEl] = useState<HTMLDivElement | null>(null);
   return (
-    <TooltipProvider>
+    <>
       <div ref={setEditorRegionEl} tabIndex={-1} data-testid="editor-region">
         {children ?? <div data-testid="editor-child" />}
       </div>
@@ -156,7 +155,7 @@ function DockHarness({
         isShowing={v && (p === 'right' ? rightContainer != null : bottomContainer != null)}
         onRequestEditorFocus={() => editorRegionEl?.focus()}
       />
-    </TooltipProvider>
+    </>
   );
 }
 

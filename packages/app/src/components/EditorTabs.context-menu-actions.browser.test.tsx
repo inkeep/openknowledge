@@ -3,7 +3,6 @@ import type { ComponentProps, ReactElement, ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { assetTabId, folderTabId, skillFileTabId } from '@/editor/editor-tabs';
 import {
   expectVisualClassTokens,
@@ -523,9 +522,7 @@ async function renderEditorTabs({
 } = {}) {
   const { EditorTabs } = await import('./EditorTabs');
   const tabs = () => (
-    <TooltipProvider>
-      <EditorTabs dropIndicatorIndex={dropIndicatorIndex} paneId="pane-a" leading={leading} />
-    </TooltipProvider>
+    <EditorTabs dropIndicatorIndex={dropIndicatorIndex} paneId="pane-a" leading={leading} />
   );
   const result = renderWithI18n(tabs());
   return { ...result, rerenderTabs: () => result.rerender(tabs()) };

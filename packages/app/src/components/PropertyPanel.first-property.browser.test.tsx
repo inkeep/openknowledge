@@ -9,9 +9,8 @@ import { Activity } from 'react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import * as Y from 'yjs';
+import { Button } from '@/components/ui/base-button';
 import { BaseToaster } from '@/components/ui/base-toast';
-import { Button } from '@/components/ui/button';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import type { HeldWriteHandlers } from '@/editor/provider-pool';
 import { reportAppUpdateRequired, resetAppUpdateRequiredForTests } from '@/lib/app-update-required';
 import { BRAIN_OPEN, setBrainOpenState } from '@/lib/brain-open-store';
@@ -118,7 +117,7 @@ function Panel({
   mounted?: boolean;
 }) {
   return (
-    <TooltipProvider>
+    <>
       <BaseToaster />
       <PropertyProvider>
         <AddPropertyTrigger />
@@ -126,7 +125,7 @@ function Panel({
           {mounted ? <PropertyPanel provider={provider} /> : null}
         </Activity>
       </PropertyProvider>
-    </TooltipProvider>
+    </>
   );
 }
 

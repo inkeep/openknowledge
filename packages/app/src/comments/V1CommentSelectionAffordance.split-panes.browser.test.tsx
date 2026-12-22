@@ -3,7 +3,6 @@ import { Editor, isMacOS } from '@tiptap/core';
 import StarterKit from '@tiptap/starter-kit';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { setBrowserBrainId } from '@/lib/brain-capabilities';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { emitStartComment } from './thread-bus';
@@ -76,7 +75,7 @@ test('starting a comment in one of two split panes opens a composer in that pane
   const left = pane('Left pane passage.');
   const right = pane('Right pane passage.');
   renderWithI18n(
-    <TooltipProvider>
+    <>
       <V1CommentSelectionAffordance
         editor={left}
         documentPath="left.md"
@@ -89,7 +88,7 @@ test('starting a comment in one of two split panes opens a composer in that pane
         docId="right-doc"
         shortcutEnabled
       />
-    </TooltipProvider>,
+    </>,
   );
 
   act(() => emitStartComment(right));
@@ -104,7 +103,7 @@ test('the add-comment shortcut opens a composer only in the pane that has focus,
   const left = pane('Same page passage.');
   const right = pane('Same page passage.');
   renderWithI18n(
-    <TooltipProvider>
+    <>
       <V1CommentSelectionAffordance
         editor={left}
         documentPath="page.md"
@@ -117,7 +116,7 @@ test('the add-comment shortcut opens a composer only in the pane that has focus,
         docId="page-doc"
         shortcutEnabled
       />
-    </TooltipProvider>,
+    </>,
   );
   right.view.focus();
   expect(document.activeElement).toBe(right.view.dom);

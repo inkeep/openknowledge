@@ -6,7 +6,6 @@ import { CLOUD_REPORT_OPEN_EVENT } from '@inkeep/openknowledge-core/cloud-reques
 import { act, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { setReportBugPrefill } from '@/lib/report-bug-prefill';
 import { enterCloudWebPage } from '@/test-utils/cloud-reporter.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
@@ -30,10 +29,10 @@ function syntheticPage(): Promise<Blob | null> {
 
 function renderCloudApp() {
   return renderWithI18n(
-    <TooltipProvider>
+    <>
       <HelpPopover />
       <CloudReportBugHost />
-    </TooltipProvider>,
+    </>,
   );
 }
 

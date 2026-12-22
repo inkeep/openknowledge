@@ -5,7 +5,7 @@ import { commands, userEvent } from 'vitest/browser';
 import { FileTimeline } from '@/components/FileTimeline';
 import { FileVersionPreviewHost } from '@/components/FileVersionPreviewHost';
 import { clickFileVersionRow } from '@/components/file-version-row-click.test-helper';
-import { TooltipProvider } from '@/components/ui/tooltip';
+import { TooltipProvider } from '@/components/ui/base-tooltip';
 import { setBrowserBrainId } from '@/lib/brain-capabilities';
 import {
   assetIdOf,
@@ -57,6 +57,13 @@ const EMPTY_IMAGE: HeldVersion = {
   contentType: 'image/png',
   assetClass: 'png',
   text: '',
+};
+
+const DIAGRAM: HeldVersion = {
+  name: 'letter.mmd',
+  contentType: 'text/plain',
+  assetClass: 'text',
+  text: 'flowchart TD\n  A --> B\n',
 };
 
 const originalLocation = `${location.pathname}${location.search}${location.hash}`;
@@ -263,4 +270,19 @@ describe('keyboard focus when a control inside a version preview is replaced', (
     expect(focusAfterTheSwap(preview)).toEqual({ insidePreview: true, onPageBody: false });
     await expectEscapeToClose();
   });
+});
+
+test('Escape with a tooltip open in the previewed diagram closes only the tooltip, and the next Escape closes the preview', async () => {
+  held = DIAGRAM;
+  const preview = await openPreview();
+  const showSource = await within(preview).findByRole('radio', { name: 'Show source' });
+  within(preview).getByRole('button', { name: 'Close preview' }).focus();
+  await userEvent.hover(showSource);
+  await screen.findByRole('tooltip');
+
+  await userEvent.keyboard('{Escape}');
+
+  await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
+  expect(previewElement()).toBe(preview);
+  await expectEscapeToClose();
 });

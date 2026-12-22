@@ -4,7 +4,6 @@ import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
 import { BaseToaster } from '@/components/ui/base-toast';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { emitCreateUntitledFile } from '@/lib/create-file-events';
 import { queryClient } from '@/lib/data/query-client';
 import { setBrainRuntime } from '@/lib/runtime-profile';
@@ -198,10 +197,8 @@ function openedPaths(): string[] {
 async function renderApp(): Promise<void> {
   renderWithI18n(
     <QueryClientProvider client={queryClient}>
-      <TooltipProvider>
-        <App />
-        <BaseToaster />
-      </TooltipProvider>
+      <App />
+      <BaseToaster />
     </QueryClientProvider>,
   );
   await waitFor(() => expect(openTargetTransitionMock).toHaveBeenCalled());

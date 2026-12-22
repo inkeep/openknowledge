@@ -3,7 +3,6 @@ import { useState } from 'react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { commands, userEvent } from 'vitest/browser';
 import { SidebarProvider } from '@/components/ui/base-sidebar';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { formatShortcut, formatShortcutLabel } from '@/lib/keyboard-shortcuts';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { withAppStylesheet } from '../../tests/foundation/theme-cases.test-helper';
@@ -15,9 +14,7 @@ function ToggleHarness({ initiallyOpen }: { initiallyOpen: boolean }) {
   const [open, setOpen] = useState(initiallyOpen);
   return (
     <SidebarProvider open={open} onOpenChange={setOpen}>
-      <TooltipProvider>
-        <FileListToggle />
-      </TooltipProvider>
+      <FileListToggle />
     </SidebarProvider>
   );
 }

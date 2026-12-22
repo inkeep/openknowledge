@@ -7,15 +7,10 @@ import type {
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { getAgentThreadClient } from '@/lib/acp/thread-client';
 import fixture from '../../../../../test-support/fixtures/codex-legacy-warning-envelopes.json';
-import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
+import { renderWithI18n as render } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { ThreadView } from './ThreadView';
-
-const render = (ui: Parameters<typeof renderWithI18n>[0]) => {
-  return renderWithI18n(<TooltipProvider>{ui}</TooltipProvider>);
-};
 
 const SOCKET_URL = 'ws://localhost:5173/collab/thread';
 

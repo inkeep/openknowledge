@@ -2,7 +2,6 @@ import { PUBLIC_API_CLIENT_TIMEOUT_MS } from '@inkeep/openknowledge-core/public-
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { resetBrainApiReportsForTests } from '@/lib/brain-api-support';
 import { setBrowserBrainId } from '@/lib/brain-capabilities';
 import {
@@ -113,11 +112,7 @@ function observeOfflineInterval(dialog: HTMLElement) {
 }
 
 async function openWithQuery(query: string) {
-  renderWithI18n(
-    <TooltipProvider>
-      <CommandPalette open onOpenChange={() => {}} />
-    </TooltipProvider>,
-  );
+  renderWithI18n(<CommandPalette open onOpenChange={() => {}} />);
   const dialog = screen.getByRole('dialog');
   const observed = observeOfflineInterval(dialog);
   const input = screen.getByRole('combobox');
@@ -618,11 +613,7 @@ describe('Cloud palette while the Brain is being set up', () => {
       );
       const askedFor = () => asked.filter((path) => path.includes(route));
       act(() => presentPendingBrain(BRAIN_ID));
-      renderWithI18n(
-        <TooltipProvider>
-          <CommandPalette open onOpenChange={() => {}} />
-        </TooltipProvider>,
-      );
+      renderWithI18n(<CommandPalette open onOpenChange={() => {}} />);
       fireEvent.change(screen.getByRole('combobox'), { target: { value: query } });
       await act(async () => {
         await vi.advanceTimersByTimeAsync(0);

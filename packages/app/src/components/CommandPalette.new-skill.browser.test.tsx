@@ -8,7 +8,6 @@ import { pageListDouble } from '@/components/page-list-double.test-helper';
 import { Button } from '@/components/ui/base-button';
 import { BaseToaster } from '@/components/ui/base-toast';
 import { shownNotices } from '@/components/ui/base-toast.test-helper';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import {
   __resetServerCapabilitiesStoreForTests,
   setAdvertisedServerCapabilities,
@@ -122,13 +121,13 @@ afterEach(() => {
 function Workspace() {
   const [open, setOpen] = useState(false);
   return (
-    <TooltipProvider>
+    <>
       <Button type="button" onClick={() => setOpen(true)}>
         Search
       </Button>
       <BaseToaster />
       <CommandPalette open={open} onOpenChange={setOpen} />
-    </TooltipProvider>
+    </>
   );
 }
 

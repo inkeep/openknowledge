@@ -45,7 +45,6 @@ vi.mock('./use-comment-draft', async (importOriginal) => ({
   useCommentDraftScope: () => fixture.draftScope,
 }));
 
-import { TooltipProvider } from '@/components/ui/tooltip';
 import {
   type CloudPlace,
   documentThread,
@@ -70,14 +69,12 @@ const NO_COMMENTS = 'No comments yet. Select text in the document to add one.';
 
 function renderPanel(place: CloudPlace) {
   return renderWithI18n(
-    <TooltipProvider>
-      <V1CommentsPanel
-        docId={place.docId}
-        documentPath="notes.md"
-        editor={null}
-        principalId={place.accountId}
-      />
-    </TooltipProvider>,
+    <V1CommentsPanel
+      docId={place.docId}
+      documentPath="notes.md"
+      editor={null}
+      principalId={place.accountId}
+    />,
   );
 }
 

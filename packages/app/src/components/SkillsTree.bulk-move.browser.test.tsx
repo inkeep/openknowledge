@@ -3,7 +3,6 @@ import { cleanup } from '@testing-library/react';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import { commands, page } from 'vitest/browser';
 import { BaseToaster } from '@/components/ui/base-toast';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { createEmptyEditorWorkspace } from '@/editor/editor-panes';
 import { readSkillsAfterNow } from '@/hooks/use-skills';
 import { bindBrowserBrainPrincipal, setBrowserBrainId } from '@/lib/brain-capabilities';
@@ -67,7 +66,7 @@ async function moveBothToGlobal(): Promise<void> {
   setBrowserBrainId('11111111-2222-4333-8444-555555555555');
   bindBrowserBrainPrincipal(brainPrincipalFor('editor'));
   renderWithI18n(
-    <TooltipProvider>
+    <>
       <BaseToaster />
       <SkillsTree
         paths={['PROJECT/', 'PROJECT/alpha', 'PROJECT/beta']}
@@ -94,7 +93,7 @@ async function moveBothToGlobal(): Promise<void> {
         onNewSkill={() => {}}
         onAddSkill={() => {}}
       />
-    </TooltipProvider>,
+    </>,
   );
   const alpha = page.getByRole('treeitem', { name: /^alpha/ });
   const beta = page.getByRole('treeitem', { name: /^beta/ });

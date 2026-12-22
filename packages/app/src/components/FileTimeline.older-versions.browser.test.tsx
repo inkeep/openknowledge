@@ -2,7 +2,6 @@ import type { AssetVersion } from '@inkeep/openknowledge-core/uploads';
 import { act, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { FILE_HISTORY_POLL_BASE_MS, FileTimeline } from '@/components/FileTimeline';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { setBrowserBrainId } from '@/lib/brain-capabilities';
 import {
   assetIdOf,
@@ -113,11 +112,7 @@ async function settle(ms = 0): Promise<void> {
 }
 
 async function openTimeline(): Promise<void> {
-  renderWithI18n(
-    <TooltipProvider>
-      <FileTimeline path={PATH} onScreen />
-    </TooltipProvider>,
-  );
+  renderWithI18n(<FileTimeline path={PATH} onScreen />);
   await vi.waitFor(async () => {
     await settle();
     expect(versionRows()).toHaveLength(FIRST_PAGE);

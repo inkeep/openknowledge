@@ -3,7 +3,6 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { Button } from '@/components/ui/base-button';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { bindBrowserBrainPrincipal, setBrowserBrainId } from '@/lib/brain-capabilities';
 import { brainPrincipalFor } from '@/lib/brain-role-principal.test-helper';
 import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
@@ -82,16 +81,14 @@ async function renderSkillToolbarAs(role: 'viewer' | 'editor') {
   await act(async () => {
     renderWithI18n(
       <QueryClientProvider client={createQueryClient()}>
-        <TooltipProvider>
-          <DocumentPageActions
-            activePath={SKILL_PAGE}
-            isSourceMode={false}
-            sourceDisabled={false}
-            onModeChange={() => {}}
-            showAddPropertyButton
-            onAddProperty={() => {}}
-          />
-        </TooltipProvider>
+        <DocumentPageActions
+          activePath={SKILL_PAGE}
+          isSourceMode={false}
+          sourceDisabled={false}
+          onModeChange={() => {}}
+          showAddPropertyButton
+          onAddProperty={() => {}}
+        />
       </QueryClientProvider>,
     );
   });
@@ -126,17 +123,15 @@ describe('EditorToolbar on a slide deck for each brain role', () => {
       await act(async () => {
         renderWithI18n(
           <Wrapper>
-            <TooltipProvider>
-              <DocumentPageActions
-                activePath="talks/launch.md"
-                activeProvider={{} as never}
-                isSourceMode={false}
-                sourceDisabled={false}
-                onModeChange={() => {}}
-                showAddPropertyButton={false}
-                onAddProperty={() => {}}
-              />
-            </TooltipProvider>
+            <DocumentPageActions
+              activePath="talks/launch.md"
+              activeProvider={{} as never}
+              isSourceMode={false}
+              sourceDisabled={false}
+              onModeChange={() => {}}
+              showAddPropertyButton={false}
+              onAddProperty={() => {}}
+            />
           </Wrapper>,
         );
       });

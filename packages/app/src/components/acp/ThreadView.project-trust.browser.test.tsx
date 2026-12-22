@@ -3,7 +3,6 @@ import { I18nProvider } from '@lingui/react';
 import { render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { getAgentThreadClient } from '@/lib/acp/thread-client';
 import { i18n } from '@/lib/i18n';
 import { createDeviceSettingsFixture } from '@/settings/root/device-settings-fixture.test-helper';
@@ -75,11 +74,9 @@ function mountThread(events: ThreadEvent[]) {
       render(
         <I18nProvider i18n={i18n}>
           <device.Wrapper>
-            <TooltipProvider>
-              <div className="h-[40rem] w-[40rem]">
-                <ThreadView info={info} />
-              </div>
-            </TooltipProvider>
+            <div className="h-[40rem] w-[40rem]">
+              <ThreadView info={info} />
+            </div>
           </device.Wrapper>
         </I18nProvider>,
       ),

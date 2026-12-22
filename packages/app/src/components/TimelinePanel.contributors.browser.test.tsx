@@ -3,7 +3,6 @@ import type { TimelineEntry } from '@inkeep/openknowledge-core/types/timeline';
 import { cleanup, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { TimelineContent } from '@/components/TimelinePanel';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { queryClient } from '@/lib/data/query-client';
 import {
   documentMetadataAnswer,
@@ -79,11 +78,9 @@ function box(element: Element | null | undefined): DOMRect {
 
 function renderPanel() {
   renderWithI18n(
-    <TooltipProvider>
-      <div className="h-[32rem] w-80">
-        <TimelineContent documentPath={DOCUMENT} onScreen />
-      </div>
-    </TooltipProvider>,
+    <div className="h-[32rem] w-80">
+      <TimelineContent documentPath={DOCUMENT} onScreen />
+    </div>,
   );
 }
 

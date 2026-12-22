@@ -12,7 +12,6 @@ import { toast } from '@/lib/toast';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { McpConsentDialogBody } from './McpConsentDialogBody';
 import { BaseToaster } from './ui/base-toast';
-import { TooltipProvider } from './ui/tooltip';
 
 const LABEL = 'Add menu bar icon and start at login';
 
@@ -76,11 +75,7 @@ function install({
 }
 
 function renderBody(store: McpConsentStore, payload?: OkMcpWiringShowPayload) {
-  renderWithI18n(
-    <TooltipProvider>
-      <McpConsentDialogBody store={store} payload={payload} />
-    </TooltipProvider>,
-  );
+  renderWithI18n(<McpConsentDialogBody store={store} payload={payload} />);
 }
 
 afterEach(() => {
@@ -205,10 +200,10 @@ test.each([
     const noticesPublished = vi.spyOn(toast, 'show');
     onTestFinished(() => noticesPublished.mockRestore());
     renderWithI18n(
-      <TooltipProvider>
+      <>
         <McpConsentDialogBody store={store} />
         <BaseToaster />
-      </TooltipProvider>,
+      </>,
     );
     expect(await screen.findByRole('checkbox', { name: label })).toBeChecked();
     const finish = screen.getByRole('button', { name: 'Finish setup' });

@@ -2,7 +2,6 @@ import type { AssetVersion } from '@inkeep/openknowledge-core/uploads';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { listAssetVersions } from '@/lib/asset-versions-client';
 import {
   assetIdOf,
@@ -92,11 +91,7 @@ function routeNotFound(): Response {
 }
 
 function renderTimeline() {
-  return renderWithI18n(
-    <TooltipProvider>
-      <FileTimeline path={PATH} onScreen />
-    </TooltipProvider>,
-  );
+  return renderWithI18n(<FileTimeline path={PATH} onScreen />);
 }
 
 function versionRows() {
@@ -543,11 +538,7 @@ describe('FileTimeline while versions keep arriving', () => {
   test('the versions are not read while the panel is off screen, and are read once it is shown', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     serveVersions(() => ({ items: [version('v1', 5, { current: true })], nextCursor: null }));
-    const shown = (onScreen: boolean) => (
-      <TooltipProvider>
-        <FileTimeline path={PATH} onScreen={onScreen} />
-      </TooltipProvider>
-    );
+    const shown = (onScreen: boolean) => <FileTimeline path={PATH} onScreen={onScreen} />;
 
     const view = renderWithI18n(shown(false));
     await act(() => vi.advanceTimersByTimeAsync(60_000));
@@ -634,11 +625,9 @@ describe('FileTimeline rows', () => {
     }));
 
     renderWithI18n(
-      <TooltipProvider>
-        <div style={{ height: 220 }}>
-          <FileTimeline path={PATH} onScreen />
-        </div>
-      </TooltipProvider>,
+      <div style={{ height: 220 }}>
+        <FileTimeline path={PATH} onScreen />
+      </div>,
     );
 
     const jump = await screen.findByTestId('file-version-restored-from');

@@ -26,7 +26,6 @@ import { useEffect, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, type MockInstance, test, vi } from 'vitest';
 import { BaseToaster } from '@/components/ui/base-toast';
 import { shownNotices } from '@/components/ui/base-toast.test-helper';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { BUG_REPORT_NO_CAPTURE, type BugReportCapture } from '@/lib/bug-report-capture';
 import { bugReportSendManager } from '@/lib/bug-report-send-manager';
 import type { VideoFileOptions, VideoFileOutcome } from '@/lib/bug-report-video-file';
@@ -192,11 +191,7 @@ async function renderDialog() {
     useEffect(() => {
       setHostCapture = setCapture;
     }, []);
-    return (
-      <TooltipProvider>
-        <ReportBugDialog capture={capture} onClose={() => setCapture(null)} />
-      </TooltipProvider>
-    );
+    return <ReportBugDialog capture={capture} onClose={() => setCapture(null)} />;
   }
   const view = renderWithI18n(<Host />);
   await screen.findByRole('dialog', {}, { timeout: 15_000 });

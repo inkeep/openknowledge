@@ -1,7 +1,7 @@
 import { cleanup, screen } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { page } from 'vitest/browser';
-import { Button } from '@/components/ui/button';
+import { Button } from '@/components/ui/base-button';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 
 import { withAppStylesheet } from '../../tests/foundation/theme-cases.test-helper';

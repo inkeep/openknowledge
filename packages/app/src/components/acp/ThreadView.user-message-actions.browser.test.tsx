@@ -6,7 +6,6 @@ import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import type { PageList } from '@/components/page-list-double.test-helper';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import type { RenderedItem, ThreadRenderModel } from '@/lib/acp/thread-event-model';
 import type { Brain } from '@/lib/brain-paths';
 import { i18n } from '@/lib/i18n';
@@ -17,9 +16,7 @@ const render = (ui: Parameters<typeof rtlRender>[0]) => {
   return rtlRender(ui, {
     wrapper: ({ children }: { children: ReactNode }) => (
       <QueryClientProvider client={client}>
-        <I18nProvider i18n={i18n}>
-          <TooltipProvider>{children}</TooltipProvider>
-        </I18nProvider>
+        <I18nProvider i18n={i18n}>{children}</I18nProvider>
       </QueryClientProvider>
     ),
   });

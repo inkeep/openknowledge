@@ -1,6 +1,5 @@
 import { cleanup, screen } from '@testing-library/react';
 import { afterEach, expect, test } from 'vitest';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { type CommentAgentStatus, CommentAgentStatusLine } from './CommentAgentStatus';
 
@@ -24,11 +23,9 @@ function line(label: string, status: CommentAgentStatus) {
 
 function renderRows(rows: readonly [string, CommentAgentStatus][]): number {
   renderWithI18n(
-    <TooltipProvider>
-      <div data-testid="rows" className="flex flex-col gap-4">
-        {rows.map(([label, status]) => line(label, status))}
-      </div>
-    </TooltipProvider>,
+    <div data-testid="rows" className="flex flex-col gap-4">
+      {rows.map(([label, status]) => line(label, status))}
+    </div>,
   );
   return screen.getByTestId('rows').getBoundingClientRect().height;
 }

@@ -231,18 +231,6 @@ vi.doMock('./sidebar-hover-prewarm', async (importOriginal) => {
   return { ...actual, cancelHoverPrewarm: () => {}, scheduleHoverPrewarm: () => {} };
 });
 
-vi.doMock('@/components/ui/button', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/components/ui/button')>();
-  return {
-    ...actual,
-    Button: ({ children, ...props }: { children?: ReactNode; [key: string]: unknown }) => (
-      <button type="button" {...props}>
-        {children}
-      </button>
-    ),
-  };
-});
-
 vi.doMock('@/components/ui/skeleton', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/components/ui/skeleton')>();
   return {

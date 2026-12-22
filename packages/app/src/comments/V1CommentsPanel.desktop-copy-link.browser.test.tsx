@@ -22,7 +22,6 @@ vi.mock('./v1-client', async (importOriginal) => ({
   listCommentThreads: async () => ({ ok: true, value: fixture.threads }),
 }));
 
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { documentThread } from './cached-comments.test-helper';
 import { V1CommentsPanel } from './V1CommentsPanel';
 
@@ -74,9 +73,7 @@ test('Copy link on a reply in the desktop app copies its web address, also after
     },
   ];
   renderWithI18n(
-    <TooltipProvider>
-      <V1CommentsPanel docId={DOC_ID} documentPath="plan.md" editor={null} principalId="usr_ada" />
-    </TooltipProvider>,
+    <V1CommentsPanel docId={DOC_ID} documentPath="plan.md" editor={null} principalId="usr_ada" />,
   );
   const copyLink = page
     .getByRole('listitem')

@@ -5,7 +5,6 @@ import { cleanup, render as rtlRender, screen, waitFor } from '@testing-library/
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import type { ThreadRenderModel } from '@/lib/acp/thread-event-model';
 import { i18n } from '@/lib/i18n';
 import { MockComposerMentionInput } from './composer-mention-input.test-helper';
@@ -15,9 +14,7 @@ const render = (ui: Parameters<typeof rtlRender>[0]) => {
   return rtlRender(ui, {
     wrapper: ({ children }: { children: ReactNode }) => (
       <QueryClientProvider client={client}>
-        <I18nProvider i18n={i18n}>
-          <TooltipProvider>{children}</TooltipProvider>
-        </I18nProvider>
+        <I18nProvider i18n={i18n}>{children}</I18nProvider>
       </QueryClientProvider>
     ),
   });

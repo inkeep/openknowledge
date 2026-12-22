@@ -41,13 +41,18 @@ import { ColorThemePicker } from '@/components/settings/ColorThemePicker';
 import { TerminalPanel } from '@/components/TerminalPanel';
 import { TextDocEditor } from '@/components/TextDocEditor';
 import { TextViewer } from '@/components/TextViewer';
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from '@/components/ui/base-tooltip';
 import { Kbd } from '@/components/ui/kbd';
 import {
   ShellSidebar,
   ShellSidebarGroupLabel,
   ShellSidebarProvider,
 } from '@/components/ui/shell-sidebar';
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { CodeMirrorPropInput } from '@/editor/components/CodeMirrorPropInput';
 import { CodePreviewEditModal } from '@/editor/components/CodePreviewEditModal';
 import { evictCmEditor } from '@/editor/editor-cache';

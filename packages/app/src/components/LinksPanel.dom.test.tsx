@@ -5,12 +5,11 @@ import type {
   ForwardLinksSuccess,
   UnresolvedAssetReason,
 } from '@inkeep/openknowledge-core/schemas/api';
-import { cleanup, fireEvent, render as rtlRender, screen } from '@testing-library/react';
-import type { ReactElement, ReactNode } from 'react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { expectPageListDoublesToConform } from '@/components/page-list-contract.test-helper';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import type { LintNavDetail } from '@/editor/lint-nav';
 import { renderLinguiTemplate } from '@/test-utils/lingui-mock';
 
@@ -88,10 +87,6 @@ function forwardLinksBody(over: Partial<ForwardLinksSuccess> = {}): ForwardLinks
 }
 
 const EMPTY_BACKLINKS = { items: [], unindexedDocuments: [], unindexedDocumentCount: 0 };
-
-function render(ui: ReactElement) {
-  return rtlRender(<TooltipProvider>{ui}</TooltipProvider>);
-}
 
 beforeEach(() => {
   rememberedIntents.length = 0;

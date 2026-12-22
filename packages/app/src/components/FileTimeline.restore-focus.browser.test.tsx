@@ -5,7 +5,6 @@ import { cdp, userEvent } from 'vitest/browser';
 import { FileTimeline } from '@/components/FileTimeline';
 import { FileVersionPreviewHost } from '@/components/FileVersionPreviewHost';
 import { clickFileVersionRow } from '@/components/file-version-row-click.test-helper';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import {
   bindBrowserBrainPrincipal,
   setBrowserBrainEntryAccess,
@@ -312,14 +311,14 @@ function focusedElement() {
 
 function renderTimeline() {
   renderWithI18n(
-    <TooltipProvider>
+    <>
       <div data-testid="viewer" className="relative h-96">
         <FileVersionPreviewHost path={PATH}>{null}</FileVersionPreviewHost>
       </div>
       <div className="h-[32rem]">
         <FileTimeline path={PATH} onScreen />
       </div>
-    </TooltipProvider>,
+    </>,
   );
 }
 

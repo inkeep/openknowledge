@@ -15,7 +15,6 @@ import {
 import { userEvent } from 'vitest/browser';
 import { type PageList, pageListDouble } from '@/components/page-list-double.test-helper';
 import { BaseToaster } from '@/components/ui/base-toast';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { __resetPageListCacheForTests, setPageListCache } from '@/editor/page-list-cache';
 import { readRecoveredEdits, removeRecoveredEdit } from '@/editor/recovered-edits';
 import { localBrainScope, TEST_LOCAL_BRAIN_ID } from '@/editor/stored-names.test-helper';
@@ -291,11 +290,9 @@ function heldCreate(index: number): Promise<HeldCreate> {
 function renderAppShell(): void {
   renderWithI18n(
     <QueryClientProvider client={queryClient}>
-      <TooltipProvider>
-        <App />
-        <BaseToaster />
-        <PendingRows />
-      </TooltipProvider>
+      <App />
+      <BaseToaster />
+      <PendingRows />
     </QueryClientProvider>,
   );
 }

@@ -6,7 +6,6 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import type { ReactNode } from 'react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import type { RemoteModelCandidate } from '@/lib/acp/model-candidates';
 import { getAgentThreadClient } from '@/lib/acp/thread-client';
 import { createDesktopClients } from '@/lib/data/clients/desktop-clients';
@@ -93,11 +92,9 @@ function Shell({ info, account }: { info: ThreadInfo; account: PersonalSettingsP
     <I18nProvider i18n={i18n}>
       <QueryClientProvider client={queryClient}>
         <SettingsRoot place={account}>
-          <TooltipProvider>
-            <div className="h-[40rem] w-[40rem]">
-              <ThreadView info={info} />
-            </div>
-          </TooltipProvider>
+          <div className="h-[40rem] w-[40rem]">
+            <ThreadView info={info} />
+          </div>
         </SettingsRoot>
       </QueryClientProvider>
     </I18nProvider>

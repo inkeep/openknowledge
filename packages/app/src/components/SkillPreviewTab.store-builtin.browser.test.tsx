@@ -75,7 +75,6 @@ vi.mock(import('@/lib/toast'), async (load) => {
 
 const { SkillPreviewTab } = await import('./SkillPreviewTab');
 const { SkillDeleteDialog } = await import('./SkillDeleteDialog');
-const { TooltipProvider } = await import('@/components/ui/tooltip');
 
 const BEHAVIOR_SKILL_MD = [
   '---',
@@ -176,16 +175,14 @@ function storeRoutes() {
 
 function renderPreview(path?: string, source = '.claude/skills/openknowledge'): void {
   render(
-    <TooltipProvider>
-      <SkillPreviewTab
-        flavor="builtin"
-        source={source}
-        name="openknowledge"
-        subtitle=""
-        level="project"
-        {...(path !== undefined ? { path } : {})}
-      />
-    </TooltipProvider>,
+    <SkillPreviewTab
+      flavor="builtin"
+      source={source}
+      name="openknowledge"
+      subtitle=""
+      level="project"
+      {...(path !== undefined ? { path } : {})}
+    />,
   );
 }
 
@@ -219,11 +216,9 @@ test('a foreign skill preview displays its literal source path in RTL prose and 
   onTestFinished(() => dynamicActivate('en'));
   await dynamicActivate('ar');
   render(
-    <TooltipProvider>
-      <div dir="rtl">
-        <SkillPreviewTab flavor="foreign" source={source} name="calendar" subtitle="" />
-      </div>
-    </TooltipProvider>,
+    <div dir="rtl">
+      <SkillPreviewTab flavor="foreign" source={source} name="calendar" subtitle="" />
+    </div>,
   );
   const path = screen
     .getByText(/calendar/, { selector: 'bdi' })

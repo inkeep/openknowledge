@@ -9,7 +9,6 @@ import { I18nProvider } from '@lingui/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { getAgentThreadClient } from '@/lib/acp/thread-client';
 import { stageThreadDraftContent } from '@/lib/acp/thread-draft-staging';
 import { stagingBridge } from '../../editor/composer-drop.test-helper';
@@ -68,9 +67,7 @@ test('a local frame refusal leaves the rich composer and attachment visible in C
   render(
     <I18nProvider i18n={i18n}>
       <QueryClientProvider client={query}>
-        <TooltipProvider>
-          <ThreadView info={info} />
-        </TooltipProvider>
+        <ThreadView info={info} />
       </QueryClientProvider>
     </I18nProvider>,
   );
@@ -205,9 +202,7 @@ test('replayed path chips and inline thumbnails remain visible and open their pr
     render(
       <I18nProvider i18n={i18n}>
         <QueryClientProvider client={query}>
-          <TooltipProvider>
-            <ThreadView info={info} />
-          </TooltipProvider>
+          <ThreadView info={info} />
         </QueryClientProvider>
       </I18nProvider>,
     );
@@ -303,9 +298,7 @@ test('a dropped file shows its pending chip without reading its size or date whi
   const view = render(
     <I18nProvider i18n={i18n}>
       <QueryClientProvider client={query}>
-        <TooltipProvider>
-          <ThreadView info={info} />
-        </TooltipProvider>
+        <ThreadView info={info} />
       </QueryClientProvider>
     </I18nProvider>,
   );
@@ -382,9 +375,7 @@ test('a file dropped into a reopened thread is staged in the draft folder that t
   const view = render(
     <I18nProvider i18n={i18n}>
       <QueryClientProvider client={query}>
-        <TooltipProvider>
-          <ThreadView info={info} />
-        </TooltipProvider>
+        <ThreadView info={info} />
       </QueryClientProvider>
     </I18nProvider>,
   );
@@ -448,9 +439,7 @@ test('a file whose share stops answering is refused with a reason to try again, 
   const view = render(
     <I18nProvider i18n={i18n}>
       <QueryClientProvider client={query}>
-        <TooltipProvider>
-          <ThreadView info={info} />
-        </TooltipProvider>
+        <ThreadView info={info} />
       </QueryClientProvider>
     </I18nProvider>,
   );

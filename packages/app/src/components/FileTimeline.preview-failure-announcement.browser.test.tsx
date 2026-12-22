@@ -6,7 +6,6 @@ import { FileTimeline } from '@/components/FileTimeline';
 import { FileVersionPreviewHost } from '@/components/FileVersionPreviewHost';
 import { clickFileVersionRow } from '@/components/file-version-row-click.test-helper';
 import { FileViewerRegion } from '@/components/file-viewer-region';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { setBrowserBrainId } from '@/lib/brain-capabilities';
 import {
   assetIdOf,
@@ -335,7 +334,7 @@ function afterNextFrame(): Promise<void> {
 
 function TimelineBesideViewer() {
   return (
-    <TooltipProvider>
+    <>
       <div data-testid="viewer" className="relative h-96">
         <FileVersionPreviewHost path={PATH}>
           <FileViewerRegion name={FILE_NAME}>{null}</FileViewerRegion>
@@ -344,7 +343,7 @@ function TimelineBesideViewer() {
       <div className="h-[32rem]">
         <FileTimeline path={PATH} onScreen />
       </div>
-    </TooltipProvider>
+    </>
   );
 }
 

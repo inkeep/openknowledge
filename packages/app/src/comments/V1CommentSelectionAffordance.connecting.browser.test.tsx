@@ -9,7 +9,6 @@ import { Editor, isMacOS } from '@tiptap/core';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import * as Y from 'yjs';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { registerEditor, unregisterEditor } from '@/editor/active-editor';
 import { evictTiptapEditor, mountTiptapEditor } from '@/editor/editor-cache';
 import { setEditorDocument } from '@/editor/extensions/doc-context';
@@ -224,7 +223,7 @@ function AwaitingCards() {
 
 function app(editor: Editor | null, docId: string | null) {
   return (
-    <TooltipProvider>
+    <>
       <CommentOutboxCoordinator />
       <CommentsAwaitingDocumentSender />
       <AwaitingCards />
@@ -236,7 +235,7 @@ function app(editor: Editor | null, docId: string | null) {
           shortcutEnabled
         />
       )}
-    </TooltipProvider>
+    </>
   );
 }
 

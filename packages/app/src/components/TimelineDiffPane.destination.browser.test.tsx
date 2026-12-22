@@ -7,7 +7,6 @@ vi.mock('@/editor/DocumentContext', async (importOriginal) => ({
   useDocumentContext: () => ({ activeProvider: null, activePath: 'notes.md' }),
 }));
 
-import { TooltipProvider } from '@/components/ui/tooltip';
 import type { TimelineDiffView } from '@/lib/timeline-diff-store';
 import {
   documentMetadataAnswer,
@@ -55,13 +54,11 @@ describe('TimelineDiffPane destination settlement', () => {
     const onDestinationComplete = vi.fn();
     const onDestinationFailed = vi.fn();
     const pane = (sha: string) => (
-      <TooltipProvider>
-        <TimelineDiffPane
-          view={viewFor(sha)}
-          onDestinationComplete={onDestinationComplete}
-          onDestinationFailed={onDestinationFailed}
-        />
-      </TooltipProvider>
+      <TimelineDiffPane
+        view={viewFor(sha)}
+        onDestinationComplete={onDestinationComplete}
+        onDestinationFailed={onDestinationFailed}
+      />
     );
 
     const { rerender } = renderWithI18n(pane(MISSING_SHA));

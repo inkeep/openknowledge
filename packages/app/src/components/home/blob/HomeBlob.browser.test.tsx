@@ -13,7 +13,6 @@ import { RecentFiles } from '@/components/empty-state/RecentFiles';
 import { ExternalHandoffGateProvider } from '@/components/handoff/ExternalHandoffGate';
 import { HomeComposer } from '@/components/home/composer/HomeComposer';
 import { SettingsPageOpenerContext } from '@/components/settings/settings-page-opener';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { registerAgent, reloadRegisteredAgentsFromStorage } from '@/lib/acp/registered-agents';
 import { MASCOT_VIEW_TRANSITION_NAME } from '@/lib/view-transition';
 import { DOUBLE_TAP_MS } from './gestures/use-double-tap';
@@ -85,13 +84,11 @@ function renderHome(
     <I18nProvider i18n={i18n}>
       <QueryClientProvider client={query}>
         <SettingsPageOpenerContext value={async () => {}}>
-          <TooltipProvider>
-            {content === undefined ? (
-              <Home cards={cards} pane={pane} />
-            ) : (
-              <ExternalHandoffGateProvider>{content}</ExternalHandoffGateProvider>
-            )}
-          </TooltipProvider>
+          {content === undefined ? (
+            <Home cards={cards} pane={pane} />
+          ) : (
+            <ExternalHandoffGateProvider>{content}</ExternalHandoffGateProvider>
+          )}
         </SettingsPageOpenerContext>
       </QueryClientProvider>
     </I18nProvider>,

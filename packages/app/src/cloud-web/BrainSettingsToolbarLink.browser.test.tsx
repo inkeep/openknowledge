@@ -10,7 +10,6 @@ import {
 import { cleanup, screen } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { brainSettingsSearch } from '@/lib/brain-settings-address';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { BrainSettingsToolbarLink } from './BrainSettingsToolbarLink';
@@ -67,11 +66,7 @@ function renderAt(path: string, fileAccess: FileAccess | null = null) {
     trailingSlash: 'preserve',
     scrollRestoration: false,
   });
-  renderWithI18n(
-    <TooltipProvider>
-      <RouterProvider router={router} />
-    </TooltipProvider>,
-  );
+  renderWithI18n(<RouterProvider router={router} />);
   return router;
 }
 

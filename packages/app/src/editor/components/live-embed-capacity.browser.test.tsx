@@ -5,7 +5,6 @@ import type { ReactNode } from 'react';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import type * as Y from 'yjs';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import type { CollaborationSession } from '@/lib/collaboration-session';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 
@@ -119,12 +118,7 @@ afterEach(() => {
 test('a board refused while too many boards and mirrors are showing loads once one closes and the reader tries again', async () => {
   const others = fillTheLiveReferencePool();
   renderWithI18n(
-    inDocument(
-      true,
-      <TooltipProvider>
-        <ExcalidrawEmbed src="/plans/flow.excalidraw" title="Flow board" />
-      </TooltipProvider>,
-    ),
+    inDocument(true, <ExcalidrawEmbed src="/plans/flow.excalidraw" title="Flow board" />),
   );
   const tryAgain = page.getByRole('button', { name: 'Try again' });
   await expect.element(tryAgain).toBeVisible();
@@ -177,10 +171,10 @@ test('a reader who cannot edit the document is told to close other documents, no
   renderWithI18n(
     inDocument(
       false,
-      <TooltipProvider>
+      <>
         <ExcalidrawEmbed src="/plans/flow.excalidraw" title="Flow board" />
         <Mirror src="plans/status" name="status" />
-      </TooltipProvider>,
+      </>,
     ),
   );
 
@@ -196,12 +190,12 @@ test('a reader who cannot edit the document is told to close other documents, no
 test('an inline mirror in a document that takes edits gets the removal advice, and a board outside any editor does not', async () => {
   fillTheLiveReferencePool();
   renderWithI18n(
-    <TooltipProvider>
+    <>
       <DocumentEditsContext value={true}>
         <Mirror src="plans/status" name="status" />
       </DocumentEditsContext>
       <ExcalidrawEmbed src="/plans/flow.excalidraw" title="Flow board" />
-    </TooltipProvider>,
+    </>,
   );
 
   await expect.element(page.getByRole('button', { name: 'Try again' }).nth(1)).toBeVisible();

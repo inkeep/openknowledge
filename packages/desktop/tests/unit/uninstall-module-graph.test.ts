@@ -31,7 +31,7 @@ describe('uninstall entry connects to nothing', () => {
     test('does not flag the allowed shared surface (core, shadcn, markdown-render libs)', () => {
       const hits = findForbiddenModules([
         '/repo/packages/app/src/uninstall/UninstallSurveyScreen.tsx',
-        '/repo/packages/app/src/components/ui/button.tsx',
+        '/repo/packages/app/src/components/ui/base-button.tsx',
         '/repo/packages/app/src/lib/i18n.ts',
         '/repo/packages/core/dist/index.mjs',
         '/repo/node_modules/.pnpm/@tiptap+core@3.6.5/node_modules/@tiptap/core/dist/index.js',

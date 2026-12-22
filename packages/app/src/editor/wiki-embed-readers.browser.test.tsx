@@ -7,7 +7,6 @@ import { useEffect } from 'react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { PageListProvider } from '@/components/PageListContext';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import type { BrainListing, BrainListingQuery } from '@/lib/brain-listing';
 import { listingOf } from '@/lib/brain-listing.test-helper';
 import { isCloudBrain } from '@/lib/cloud-connection-copy';
@@ -124,10 +123,8 @@ function CloudPageEditor({
   }, [editor, markdown, onEditor]);
   return (
     <PageListProvider>
-      <TooltipProvider>
-        <EditorContent editor={editor} />
-        {editor ? <FileBubbleButtons editor={editor} /> : null}
-      </TooltipProvider>
+      <EditorContent editor={editor} />
+      {editor ? <FileBubbleButtons editor={editor} /> : null}
     </PageListProvider>
   );
 }

@@ -23,7 +23,6 @@ import { page, server } from 'vitest/browser';
 import { installCloudBugReportSendToasts } from '@/components/CloudBugReportSendToast';
 import { BaseToaster } from '@/components/ui/base-toast';
 import { dismissWithPausedExit, shownNotices } from '@/components/ui/base-toast.test-helper';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { dynamicActivate } from '@/lib/activate-locale';
 import type { BugReportCapture } from '@/lib/bug-report-capture';
 import { BUG_REPORT_NO_CAPTURE } from '@/lib/bug-report-capture';
@@ -188,11 +187,7 @@ async function openReopenableDialog(capture: BugReportCapture = BUG_REPORT_NO_CA
     useEffect(() => {
       setOpen = setHostOpen;
     }, []);
-    return (
-      <TooltipProvider>
-        <ReportBugDialog capture={open ? capture : null} onClose={() => setHostOpen(false)} />
-      </TooltipProvider>
-    );
+    return <ReportBugDialog capture={open ? capture : null} onClose={() => setHostOpen(false)} />;
   }
   renderWithI18n(<Host />);
   await screen.findByRole('dialog', { name: 'Report a bug' }, { timeout: 15_000 });
@@ -216,11 +211,7 @@ async function openDialog(
   } = {},
 ) {
   const { capture = BUG_REPORT_NO_CAPTURE, ...rest } = props;
-  renderWithI18n(
-    <TooltipProvider>
-      <ReportBugDialog capture={capture} onClose={() => {}} {...rest} />
-    </TooltipProvider>,
-  );
+  renderWithI18n(<ReportBugDialog capture={capture} onClose={() => {}} {...rest} />);
   return screen.findByRole('dialog', {}, { timeout: 15_000 });
 }
 

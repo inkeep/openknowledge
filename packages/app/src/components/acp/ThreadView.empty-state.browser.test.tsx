@@ -3,7 +3,6 @@ import { I18nProvider } from '@lingui/react';
 import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import { useLayoutEffect } from 'react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { getAgentThreadClient } from '@/lib/acp/thread-client';
 import type { ThreadRenderModel } from '@/lib/acp/thread-event-model';
 import { i18n } from '@/lib/i18n';
@@ -14,11 +13,7 @@ import { ThreadView } from './ThreadView';
 
 function render(ui: Parameters<typeof renderWithQueries>[0]) {
   return renderWithQueries(ui, {
-    wrapper: ({ children }) => (
-      <I18nProvider i18n={i18n}>
-        <TooltipProvider>{children}</TooltipProvider>
-      </I18nProvider>
-    ),
+    wrapper: ({ children }) => <I18nProvider i18n={i18n}>{children}</I18nProvider>,
   });
 }
 

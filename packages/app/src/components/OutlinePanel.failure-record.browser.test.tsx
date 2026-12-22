@@ -3,7 +3,6 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { setBrowserBrainId } from '@/lib/brain-capabilities';
 import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
 import { notifyConnectionRecovered } from '@/lib/connectivity-retry';
@@ -94,9 +93,7 @@ test('outline on Cloud Desktop records a heading failure with its document and c
 
   renderWithI18n(
     <QueryClientProvider client={client}>
-      <TooltipProvider>
-        <OutlinePanel documentPath="notes.md" isSourceMode={false} />
-      </TooltipProvider>
+      <OutlinePanel documentPath="notes.md" isSourceMode={false} />
     </QueryClientProvider>,
   );
   await screen.findByText(OFFLINE, {}, { timeout: 4_000 });

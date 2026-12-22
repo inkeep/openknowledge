@@ -6,7 +6,6 @@ import type { ReactNode } from 'react';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { getBrainScope, switchBrainScope } from '@/lib/brain-scope';
 import { queryClient } from '@/lib/data/query-client';
 import { setBrainRuntime } from '@/lib/runtime-profile';
@@ -181,9 +180,7 @@ function recordPaletteSearchOpens(): string[] {
 async function renderApp(): Promise<void> {
   renderWithI18n(
     <QueryClientProvider client={queryClient}>
-      <TooltipProvider>
-        <App />
-      </TooltipProvider>
+      <App />
     </QueryClientProvider>,
   );
   await waitFor(() => expect(openTargetTransitionMock).toHaveBeenCalled());

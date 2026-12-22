@@ -4,7 +4,6 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { userEvent as pointer } from 'vitest/browser';
 import { AlertDialog } from '@/components/ui/base-alert-dialog';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { i18n } from '@/lib/i18n';
 import { DeletionDialog } from './deletion-dialog';
 
@@ -15,19 +14,17 @@ function mountDeletion(name: string) {
   const onConfirm = vi.fn();
   render(
     <I18nProvider i18n={i18n}>
-      <TooltipProvider>
-        <AlertDialog defaultOpen>
-          <DeletionDialog
-            name={name}
-            description="This can't be undone."
-            actionLabel="Delete project"
-            copyLabel="Copy project name"
-            pending={false}
-            failure={null}
-            onConfirm={onConfirm}
-          />
-        </AlertDialog>
-      </TooltipProvider>
+      <AlertDialog defaultOpen>
+        <DeletionDialog
+          name={name}
+          description="This can't be undone."
+          actionLabel="Delete project"
+          copyLabel="Copy project name"
+          pending={false}
+          failure={null}
+          onConfirm={onConfirm}
+        />
+      </AlertDialog>
     </I18nProvider>,
   );
   return { user, onConfirm };

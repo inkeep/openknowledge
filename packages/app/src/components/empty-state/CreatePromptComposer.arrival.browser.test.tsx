@@ -28,7 +28,6 @@ import {
   subscribeToAgentThreadLaunchRequests,
 } from '@/components/handoff/thread-launch-events';
 import { SettingsPageOpenerContext } from '@/components/settings/settings-page-opener';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { reloadRegisteredAgentsFromStorage } from '@/lib/acp/registered-agents';
 import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
 import { sessionItem } from '@/lib/browser-storage/web-storage';
@@ -176,9 +175,7 @@ function renderComposer(
     <I18nProvider i18n={i18n}>
       <QueryClientProvider client={query}>
         <TerminalLaunchProvider value={terminal}>
-          <TooltipProvider>
-            <CreatePromptComposer scenario={scenario} />
-          </TooltipProvider>
+          <CreatePromptComposer scenario={scenario} />
         </TerminalLaunchProvider>
       </QueryClientProvider>
     </I18nProvider>,
@@ -657,12 +654,10 @@ describe('a prompt sent from Home', () => {
         <QueryClientProvider client={query}>
           <SettingsPageOpenerContext value={openSettingsPage}>
             <TerminalLaunchProvider value={{ launchInTerminal: vi.fn(), installedClis: noClis }}>
-              <TooltipProvider>
-                <CreatePromptComposer
-                  scenario="existing-repo"
-                  peek={<div data-testid="peek" className="absolute -top-7 size-9" />}
-                />
-              </TooltipProvider>
+              <CreatePromptComposer
+                scenario="existing-repo"
+                peek={<div data-testid="peek" className="absolute -top-7 size-9" />}
+              />
             </TerminalLaunchProvider>
           </SettingsPageOpenerContext>
         </QueryClientProvider>
@@ -967,11 +962,9 @@ describe('a prompt sent from Home', () => {
       <I18nProvider i18n={i18n}>
         <QueryClientProvider client={query}>
           <TerminalLaunchProvider value={null}>
-            <TooltipProvider>
-              <PageListProvider>
-                <EmptyEditorState {...panels} />
-              </PageListProvider>
-            </TooltipProvider>
+            <PageListProvider>
+              <EmptyEditorState {...panels} />
+            </PageListProvider>
           </TerminalLaunchProvider>
         </QueryClientProvider>
       </I18nProvider>,

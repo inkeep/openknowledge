@@ -5,7 +5,6 @@ import type { OkMcpWiringConfirmRequest, OkMcpWiringShowPayload } from '@/lib/de
 import type { McpConsentStore } from '@/lib/mcp-consent-store';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { McpConsentDialogBody } from './McpConsentDialogBody';
-import { TooltipProvider } from './ui/tooltip';
 
 const CLOUD_PAYLOAD: OkMcpWiringShowPayload = {
   origin: 'first-run',
@@ -81,13 +80,11 @@ function harness(snapshot: OkMcpWiringShowPayload = CLOUD_PAYLOAD) {
 
 async function renderCloudDialog(h = harness()) {
   renderWithI18n(
-    <TooltipProvider>
-      <McpConsentDialogBody
-        payload={h.snapshot}
-        store={h.store}
-        toast={{ error: () => {}, warning: () => {}, message: () => {} }}
-      />
-    </TooltipProvider>,
+    <McpConsentDialogBody
+      payload={h.snapshot}
+      store={h.store}
+      toast={{ error: () => {}, warning: () => {}, message: () => {} }}
+    />,
   );
   return h;
 }

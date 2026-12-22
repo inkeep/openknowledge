@@ -2,7 +2,6 @@ import type { SkillsListEntry } from '@inkeep/openknowledge-core';
 import { act, cleanup } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, expect, onTestFinished, test, vi } from 'vitest';
 import { cdp, commands } from 'vitest/browser';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { createEmptyEditorWorkspace } from '@/editor/editor-panes';
 import { bindBrowserBrainPrincipal, setBrowserBrainId } from '@/lib/brain-capabilities';
 import { brainPrincipalFor } from '@/lib/brain-role-principal.test-helper';
@@ -92,34 +91,32 @@ test('on a touch screen a group a viewer can do nothing with shows no menu cue, 
   setBrowserBrainId('11111111-2222-4333-8444-555555555555');
   bindBrowserBrainPrincipal(brainPrincipalFor('viewer'));
   renderWithI18n(
-    <TooltipProvider>
-      <div className="h-96 w-80">
-        <SkillsTree
-          paths={[
-            'PROJECT/acme/release-notes/SKILL.md',
-            'PROJECT/acme/release-notes/references/style.md',
-            'PROJECT/acme/onboarding/SKILL.md',
-          ]}
-          activePath={undefined}
-          initialExpandedPaths={['PROJECT/', 'PROJECT/acme/']}
-          onExpandedChange={() => {}}
-          sort={() => 0}
-          skillByPrefix={new Map([['PROJECT/acme/release-notes', groupedSkill]])}
-          detectedByPrefix={new Map()}
-          groupByPrefix={new Map([['PROJECT/acme', GROUP]])}
-          labelToScope={new Map([['PROJECT', 'project']])}
-          scopeDescription={{ global: 'Global', project: 'Project' }}
-          existingNames={{ global: new Set(), project: new Set(['release-notes']) }}
-          actions={{} as SkillActions}
-          onOpenSkillMd={() => {}}
-          onOpenFile={() => {}}
-          onOpenDetected={() => {}}
-          onOpenManaged={() => {}}
-          onNewSkill={() => {}}
-          onAddSkill={() => {}}
-        />
-      </div>
-    </TooltipProvider>,
+    <div className="h-96 w-80">
+      <SkillsTree
+        paths={[
+          'PROJECT/acme/release-notes/SKILL.md',
+          'PROJECT/acme/release-notes/references/style.md',
+          'PROJECT/acme/onboarding/SKILL.md',
+        ]}
+        activePath={undefined}
+        initialExpandedPaths={['PROJECT/', 'PROJECT/acme/']}
+        onExpandedChange={() => {}}
+        sort={() => 0}
+        skillByPrefix={new Map([['PROJECT/acme/release-notes', groupedSkill]])}
+        detectedByPrefix={new Map()}
+        groupByPrefix={new Map([['PROJECT/acme', GROUP]])}
+        labelToScope={new Map([['PROJECT', 'project']])}
+        scopeDescription={{ global: 'Global', project: 'Project' }}
+        existingNames={{ global: new Set(), project: new Set(['release-notes']) }}
+        actions={{} as SkillActions}
+        onOpenSkillMd={() => {}}
+        onOpenFile={() => {}}
+        onOpenDetected={() => {}}
+        onOpenManaged={() => {}}
+        onNewSkill={() => {}}
+        onAddSkill={() => {}}
+      />
+    </div>,
   );
   await expect.poll(() => rowAt('PROJECT/acme/').getAttribute('aria-expanded')).toBe('true');
   await expect.poll(() => shownDots(rowAt('PROJECT/acme/release-notes/'))).not.toBeNull();

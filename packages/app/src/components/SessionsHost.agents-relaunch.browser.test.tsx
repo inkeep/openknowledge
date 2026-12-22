@@ -5,7 +5,6 @@ import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } fro
 import { page, userEvent } from 'vitest/browser';
 import { BaseToaster } from '@/components/ui/base-toast';
 import { shownNotices } from '@/components/ui/base-toast.test-helper';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { noteAgentHostAnswer } from '@/lib/acp/agent-host';
 import type { ChatLaunches } from '@/lib/acp/chat-launch';
 import { passageAttachment } from '@/lib/acp/passage-attachment';
@@ -197,7 +196,7 @@ function AgentsPanel({
   const [container, setContainer] = useState<HTMLDivElement | null>(null);
   const [visible, setVisible] = useState(initialVisible);
   return (
-    <TooltipProvider>
+    <>
       <div ref={setContainer} style={{ width: 420, height: 900, display: 'flex' }} />
       <SessionsHost
         surface="agents-panel"
@@ -211,7 +210,7 @@ function AgentsPanel({
         isShowing={container != null}
         onRequestEditorFocus={() => {}}
       />
-    </TooltipProvider>
+    </>
   );
 }
 

@@ -3,7 +3,6 @@ import { cleanup } from '@testing-library/react';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import { FileSidebarProvider } from '@/components/FileSidebarProvider';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { __resetPaneVisibilityStoreForTests } from '@/lib/pane-visibility-store';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { HeaderPaneButtons } from './HeaderPaneButtons';
@@ -79,18 +78,16 @@ test('widening while a linked page is still loading moves focus from the Editor 
     Reflect.deleteProperty(window, 'okDesktop');
   });
   renderWithI18n(
-    <TooltipProvider>
-      <FileSidebarProvider>
-        <DocumentProvider>
-          <PageListProvider>
-            <HeaderPaneButtons />
-            <div className="flex h-[720px] w-full">
-              <EditorPane />
-            </div>
-          </PageListProvider>
-        </DocumentProvider>
-      </FileSidebarProvider>
-    </TooltipProvider>,
+    <FileSidebarProvider>
+      <DocumentProvider>
+        <PageListProvider>
+          <HeaderPaneButtons />
+          <div className="flex h-[720px] w-full">
+            <EditorPane />
+          </div>
+        </PageListProvider>
+      </DocumentProvider>
+    </FileSidebarProvider>,
   );
   await expect.element(page.getByRole('status', { name: 'Loading document' })).toBeVisible();
   paneButton('Editor').element().focus();

@@ -8,7 +8,6 @@ import {
   subscribeToAgentThreadLaunchRequests,
 } from '@/components/handoff/thread-launch-events';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { reloadRegisteredAgentsFromStorage } from '@/lib/acp/registered-agents';
 import { brainAddressOfRoute } from '@/lib/app-route';
 import { setBrowserBrainEntryAccess } from '@/lib/brain-capabilities';
@@ -219,9 +218,7 @@ test('a prompt sent from Home starts a chat in the brain the switch opens, and H
 
   renderWithI18n(
     <QueryClientProvider client={queryClient}>
-      <TooltipProvider>
-        <App />
-      </TooltipProvider>
+      <App />
     </QueryClientProvider>,
   );
 

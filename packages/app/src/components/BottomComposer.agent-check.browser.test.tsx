@@ -19,7 +19,6 @@ import { BottomComposer } from '@/components/BottomComposer';
 import { setComposerDraftDoc } from '@/components/composer-draft-store';
 import { DesktopTerminalLaunchProvider } from '@/components/handoff/DesktopTerminalLaunchProvider';
 import { SettingsPageOpenerContext } from '@/components/settings/settings-page-opener';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { reloadRegisteredAgentsFromStorage } from '@/lib/acp/registered-agents';
 import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
 import { catalogBrainPath } from '@/lib/cloud-brain-catalog';
@@ -96,9 +95,7 @@ function renderComposer() {
     <I18nProvider i18n={i18n}>
       <QueryClientProvider client={query}>
         <SettingsPageOpenerContext value={async () => {}}>
-          <TooltipProvider>
-            <BottomComposer documentPath="field-guide" surface="wysiwyg" />
-          </TooltipProvider>
+          <BottomComposer documentPath="field-guide" surface="wysiwyg" />
         </SettingsPageOpenerContext>
       </QueryClientProvider>
     </I18nProvider>,
@@ -110,11 +107,9 @@ function renderDesktopComposer() {
     <I18nProvider i18n={i18n}>
       <QueryClientProvider client={query}>
         <SettingsPageOpenerContext value={async () => {}}>
-          <TooltipProvider>
-            <DesktopTerminalLaunchProvider bridge={window.okDesktop ?? null}>
-              <BottomComposer documentPath="field-guide" surface="wysiwyg" />
-            </DesktopTerminalLaunchProvider>
-          </TooltipProvider>
+          <DesktopTerminalLaunchProvider bridge={window.okDesktop ?? null}>
+            <BottomComposer documentPath="field-guide" surface="wysiwyg" />
+          </DesktopTerminalLaunchProvider>
         </SettingsPageOpenerContext>
       </QueryClientProvider>
     </I18nProvider>,

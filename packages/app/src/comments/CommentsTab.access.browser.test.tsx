@@ -12,7 +12,6 @@ import userEvent from '@testing-library/user-event';
 import { Editor } from '@tiptap/core';
 import StarterKit from '@tiptap/starter-kit';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { bindBrowserBrainPrincipal, setBrowserBrainId } from '@/lib/brain-capabilities';
 import { BRAIN_OPEN, type BrainOpenState, setBrainOpenState } from '@/lib/brain-open-store';
 import { enterBrain, initializeBrainScope, switchBrainScope } from '@/lib/brain-scope';
@@ -143,9 +142,7 @@ function renderTab(as: BrainRole) {
   role = as;
   return renderWithI18n(
     <QueryClientProvider client={queryClient}>
-      <TooltipProvider>
-        <CommentsTab documentPath="notes" />
-      </TooltipProvider>
+      <CommentsTab documentPath="notes" />
     </QueryClientProvider>,
   );
 }
@@ -473,9 +470,7 @@ test.each(HELD)(
       host.remove();
     });
     renderWithI18n(
-      <TooltipProvider>
-        <V1CommentsPanel docId="doc_01m7p56r9wf3jtg6dpvx1et023" editor={editor} principalId="me" />
-      </TooltipProvider>,
+      <V1CommentsPanel docId="doc_01m7p56r9wf3jtg6dpvx1et023" editor={editor} principalId="me" />,
     );
 
     await screen.findByText('Loaded comment');

@@ -3,7 +3,6 @@ import { act, cleanup, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { AppHeader } from '@/components/AppHeader';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { queryClient } from '@/lib/data/query-client';
 import {
   __resetPaneVisibilityStoreForTests,
@@ -71,9 +70,7 @@ function renderHeader(onOpenSearch: () => void = () => {}) {
   document.body.append(frame);
   const view = renderWithI18n(
     <QueryClientProvider client={queryClient}>
-      <TooltipProvider>
-        <AppHeader onOpenSearch={onOpenSearch} onSearchIntent={() => {}} />
-      </TooltipProvider>
+      <AppHeader onOpenSearch={onOpenSearch} onSearchIntent={() => {}} />
     </QueryClientProvider>,
     { container: frame },
   );

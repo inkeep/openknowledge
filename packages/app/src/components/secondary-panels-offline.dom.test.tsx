@@ -3,7 +3,6 @@ import type { ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { expectPageListDoublesToConform } from '@/components/page-list-contract.test-helper';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { setBrowserBrainId } from '@/lib/brain-capabilities';
 import { notifyConnectionRecovered } from '@/lib/connectivity-retry';
 import { __resetServerCapabilitiesStoreForTests } from '@/lib/server-capabilities-store';
@@ -107,7 +106,7 @@ const surfaces: { name: string; ui: () => ReactElement; existing: string | null 
 describe.each(surfaces)('$name offline loading', ({ ui, existing }) => {
   test('cloud network failure shows plain copy and reloads on reconnect', async () => {
     window.history.replaceState(null, '', '/projects/0195ca00-0000-7000-8000-000000000001/');
-    render(<TooltipProvider>{ui()}</TooltipProvider>);
+    render(ui());
     expect(await screen.findByText(OFFLINE)).toBeTruthy();
     expect(screen.queryByText('Failed to fetch')).toBeNull();
     const attempts = requestCount;
@@ -123,7 +122,7 @@ describe.each(surfaces)('$name offline loading', ({ ui, existing }) => {
         window.history.replaceState(null, '', '/projects/0195ca00-0000-7000-8000-000000000001/');
         failure = new Error('Permission denied');
       }
-      const mounted = render(<TooltipProvider>{ui()}</TooltipProvider>);
+      const mounted = render(ui());
       if (existing)
         expect(
           await screen.findByText(

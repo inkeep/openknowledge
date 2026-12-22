@@ -2,7 +2,6 @@ import { I18nProvider } from '@lingui/react';
 import { act, cleanup, screen } from '@testing-library/react';
 import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { markPageAsCloudWeb } from '@/cloud-web/cloud-web-shell.test-helper';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { brainCapabilities, setBrowserBrainEntryAccess } from '@/lib/brain-capabilities';
 import { i18n } from '@/lib/i18n';
 import { publishStudioPaths } from '@/lib/studio-doc-views';
@@ -36,16 +35,14 @@ function showInStudio(...documentPaths: string[]) {
 function renderToolbar() {
   return renderWithQueryClient(
     <I18nProvider i18n={i18n}>
-      <TooltipProvider>
-        <DocumentPageActions
-          activePath={SKILL_DOC}
-          isSourceMode={false}
-          sourceDisabled={false}
-          onModeChange={() => {}}
-          showAddPropertyButton={true}
-          onAddProperty={() => {}}
-        />
-      </TooltipProvider>
+      <DocumentPageActions
+        activePath={SKILL_DOC}
+        isSourceMode={false}
+        sourceDisabled={false}
+        onModeChange={() => {}}
+        showAddPropertyButton={true}
+        onAddProperty={() => {}}
+      />
     </I18nProvider>,
   );
 }

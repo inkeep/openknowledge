@@ -188,7 +188,6 @@ export const BROWSER_RENDERER_INCLUDES = [
   'parse5',
   'pdfjs-dist',
   'posthog-js/dist/module.no-external',
-  'radix-ui',
   'react',
   'react-day-picker',
   'react-dom',

@@ -8,7 +8,6 @@ import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
 import { ShellListStatus } from '@/cloud-web/ShellListStatus';
 import { followCloudConnectionInQueries } from '@/cloud-web/shell-data';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { OfflineStatusProvider } from '@/hooks/use-offline-status';
 import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
 import {
@@ -147,15 +146,13 @@ function Surfaces() {
   return (
     <QueryClientProvider client={queryClient}>
       <OfflineStatusProvider>
-        <TooltipProvider>
-          <ConnectionState />
-          <section aria-label="shell">
-            <ShellListStatus refreshing={false} />
-          </section>
-          <div className="flex h-96 w-80 flex-col">
-            <FileTree />
-          </div>
-        </TooltipProvider>
+        <ConnectionState />
+        <section aria-label="shell">
+          <ShellListStatus refreshing={false} />
+        </section>
+        <div className="flex h-96 w-80 flex-col">
+          <FileTree />
+        </div>
       </OfflineStatusProvider>
     </QueryClientProvider>
   );

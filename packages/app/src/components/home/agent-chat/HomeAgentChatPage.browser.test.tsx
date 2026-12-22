@@ -18,7 +18,6 @@ import {
   requestTerminalLaunch,
 } from '@/components/handoff/terminal-launch-events';
 import { requestAgentThreadLaunch } from '@/components/handoff/thread-launch-events';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import type { ChatAgentRef } from '@/lib/acp/new-chat-draft';
 import { getAgentThreadClient } from '@/lib/acp/thread-client';
 import { _resetAppliedWindowView } from '@/lib/applied-window-report';
@@ -202,13 +201,11 @@ function receive(frame: Record<string, unknown>): void {
 
 function homePage(mount: number, home: keyof typeof HOME_PLACES = 'home') {
   return (
-    <TooltipProvider>
-      <div key={mount} style={{ height: 800, width: 1200, display: 'flex' }}>
-        <HomeAgentChatPage home={HOME_PLACES[home]}>
-          <h1>Home</h1>
-        </HomeAgentChatPage>
-      </div>
-    </TooltipProvider>
+    <div key={mount} style={{ height: 800, width: 1200, display: 'flex' }}>
+      <HomeAgentChatPage home={HOME_PLACES[home]}>
+        <h1>Home</h1>
+      </HomeAgentChatPage>
+    </div>
   );
 }
 
@@ -1130,13 +1127,11 @@ describe('Home agents dock', () => {
       return <p>{name}</p>;
     }
     const page = (home: keyof typeof HOME_PLACES) => (
-      <TooltipProvider>
-        <div style={{ height: 800, width: 1200, display: 'flex' }}>
-          <HomeAgentChatPage home={HOME_PLACES[home]}>
-            <Sender name="sender" />
-          </HomeAgentChatPage>
-        </div>
-      </TooltipProvider>
+      <div style={{ height: 800, width: 1200, display: 'flex' }}>
+        <HomeAgentChatPage home={HOME_PLACES[home]}>
+          <Sender name="sender" />
+        </HomeAgentChatPage>
+      </div>
     );
     const view = renderWithI18n(page('workspaceHome'));
     await waitFor(() => expect(lifetimes).toEqual(['sender mounted']));

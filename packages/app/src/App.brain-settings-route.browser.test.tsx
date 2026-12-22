@@ -4,7 +4,6 @@ import { type ReactNode, useEffect, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import type { FetchApiConfigResult } from '@/lib/api-config';
 import { getBrainScope, switchBrainScope } from '@/lib/brain-scope';
 import { queryClient } from '@/lib/data/query-client';
@@ -182,9 +181,7 @@ async function openWindow({ singleFile }: { readonly singleFile: boolean }): Pro
   await page.viewport(1280, 900);
   renderWithI18n(
     <QueryClientProvider client={queryClient}>
-      <TooltipProvider>
-        <App />
-      </TooltipProvider>
+      <App />
     </QueryClientProvider>,
   );
   expect(await screen.findByTestId('editor-pane')).toBeTruthy();

@@ -7,7 +7,6 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { BottomComposer } from '@/components/BottomComposer';
 import { setComposerDraftDoc } from '@/components/composer-draft-store';
 import { TerminalLaunchProvider } from '@/components/handoff/TerminalLaunchContext';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { registerAgent, reloadRegisteredAgentsFromStorage } from '@/lib/acp/registered-agents';
 import { localDiagnosticRecording } from '@/lib/local-diagnostics/recorder';
 import {
@@ -59,13 +58,11 @@ function renderComposer() {
   render(
     <I18nProvider i18n={i18n}>
       <QueryClientProvider client={query}>
-        <TooltipProvider>
-          <TerminalLaunchProvider
-            value={{ launchInTerminal: () => {}, installedClis: { claude: true } }}
-          >
-            <BottomComposer documentPath="notes" surface="wysiwyg" />
-          </TerminalLaunchProvider>
-        </TooltipProvider>
+        <TerminalLaunchProvider
+          value={{ launchInTerminal: () => {}, installedClis: { claude: true } }}
+        >
+          <BottomComposer documentPath="notes" surface="wysiwyg" />
+        </TerminalLaunchProvider>
       </QueryClientProvider>
     </I18nProvider>,
   );

@@ -5,7 +5,6 @@ import { expect, vi } from 'vitest';
 import { createShellRouter } from '@/cloud-web/router';
 import { LeaveRequestDialog } from '@/components/LeaveRequestDialog';
 import { BaseToaster } from '@/components/ui/base-toast';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { clients } from '@/lib/data/clients/installed-clients';
 import { queryClient } from '@/lib/data/query-client';
 import {
@@ -99,11 +98,9 @@ export async function openShellAt(
   });
   renderWithI18n(
     <QueryClientProvider client={queryClient}>
-      <TooltipProvider>
-        <RouterProvider router={router} />
-        <BaseToaster />
-        <LeaveRequestDialog />
-      </TooltipProvider>
+      <RouterProvider router={router} />
+      <BaseToaster />
+      <LeaveRequestDialog />
     </QueryClientProvider>,
   );
   if (readyWhen === 'notifications-loaded') {

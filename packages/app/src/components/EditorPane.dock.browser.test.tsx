@@ -7,7 +7,6 @@ import { act, cleanup, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import * as Y from 'yjs';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { setBrowserBrainId } from '@/lib/brain-capabilities';
 import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
 import {
@@ -144,11 +143,7 @@ function showCloudBrain(id: string): void {
 }
 
 async function renderEditorPane() {
-  const view = renderWithI18n(
-    <TooltipProvider>
-      <EditorPane />
-    </TooltipProvider>,
-  );
+  const view = renderWithI18n(<EditorPane />);
   await act(async () => {});
   return view;
 }

@@ -1,7 +1,6 @@
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { useEffect, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import type { OkDesktopBridge } from '@/lib/desktop-bridge-types';
 import { emitLocalMenuAction } from '@/lib/local-menu-action-bus';
 import { saveStickyAgent, terminalCliId, UNIFIED_AGENT_KEY } from '@/lib/unified-agent-store';
@@ -139,7 +138,7 @@ function Harness({
     return () => window.clearTimeout(id);
   }, [container, startVisible, bumpRestoreAfterMount]);
   return (
-    <TooltipProvider>
+    <>
       <div ref={setContainer} data-testid="dock-container" />
       <SessionsHost
         surface="terminal-dock"
@@ -155,7 +154,7 @@ function Harness({
         isShowing={visible && container != null}
         onRequestEditorFocus={() => {}}
       />
-    </TooltipProvider>
+    </>
   );
 }
 

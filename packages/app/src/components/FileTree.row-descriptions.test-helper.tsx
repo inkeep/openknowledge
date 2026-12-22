@@ -9,7 +9,6 @@ import { cleanup } from '@testing-library/react';
 import { expect, vi } from 'vitest';
 import { commands } from 'vitest/browser';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { OfflineStatusProvider, useOfflineStatus } from '@/hooks/use-offline-status';
 import { _resetAssetUploadStatus } from '@/lib/asset-upload-status';
 import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
@@ -198,12 +197,10 @@ export function fixture(queryClient: QueryClient, showTree = true) {
     <QueryClientProvider client={queryClient}>
       <DeviceBrainSettingsHost brain={brain}>
         <OfflineStatusProvider>
-          <TooltipProvider>
-            <div className="flex h-96 w-80 flex-col">
-              <Connection />
-              {showTree && <FileTree />}
-            </div>
-          </TooltipProvider>
+          <div className="flex h-96 w-80 flex-col">
+            <Connection />
+            {showTree && <FileTree />}
+          </div>
         </OfflineStatusProvider>
       </DeviceBrainSettingsHost>
     </QueryClientProvider>

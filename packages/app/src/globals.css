@@ -6616,8 +6616,8 @@ html:not([data-color-theme]) .cm-editor .cm-selectionBackground {
    row — a gap that predates the dialog work and is fixed here because the
    audit that found the `Select` case surfaced it.
 
-   Tooltips are here because a hoverable tooltip (Radix and Base UI alike)
-   closes on the first document `pointermove` outside its grace area, not on
+   Tooltips are here because a hoverable tooltip closes on the first
+   document `pointermove` outside its grace area, not on
    `pointerleave`. A pointer that leaves a header trigger into the drag strip
    sends no `pointermove`, so the tooltip stayed open until the pointer left
    the header. Drag comes back as soon as the tooltip closes. HoverCard is
@@ -6636,8 +6636,6 @@ html:not([data-color-theme]) .cm-editor .cm-selectionBackground {
       [data-slot="select-content"][data-open]:not([data-ok-parked] *),
       [data-slot="menubar-content"][data-open]:not([data-ok-parked] *),
       [data-slot="menubar-sub-content"][data-open]:not([data-ok-parked] *),
-      [data-slot="tooltip-content"][data-state="delayed-open"]:not([data-ok-parked] *),
-      [data-slot="tooltip-content"][data-state="instant-open"]:not([data-ok-parked] *),
       [data-slot="tooltip-content"][data-open]:not([data-ok-parked] *)
     )
     [data-electron-drag] {

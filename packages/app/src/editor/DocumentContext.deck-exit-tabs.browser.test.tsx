@@ -17,7 +17,7 @@ import {
 } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { markPageAsCloudWeb } from '@/cloud-web/cloud-web-shell.test-helper';
-import { Button } from '@/components/ui/button';
+import { Button } from '@/components/ui/base-button';
 import { brainCapabilities } from '@/lib/brain-capabilities';
 import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
 import { installClients } from '@/lib/data/clients/installed-clients';

@@ -2,7 +2,6 @@ import { cleanup, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { __resetCommentsAvailabilityForTests, setCommentsAvailable } from '@/comments/provider';
 import { PageListProvider } from '@/components/PageListContext';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import {
   __resetServerCapabilitiesStoreForTests,
   setAdvertisedServerCapabilities,
@@ -21,16 +20,14 @@ withAppStylesheet();
 function renderPanel(activeTab: PanelTab) {
   return renderWithI18n(
     <PageListProvider enabled={false}>
-      <TooltipProvider>
-        <div className="flex h-8 flex-col">
-          <DocPanel
-            documentPath="notes.md"
-            isSourceMode={false}
-            activeTab={activeTab}
-            onActiveTabChange={() => {}}
-          />
-        </div>
-      </TooltipProvider>
+      <div className="flex h-8 flex-col">
+        <DocPanel
+          documentPath="notes.md"
+          isSourceMode={false}
+          activeTab={activeTab}
+          onActiveTabChange={() => {}}
+        />
+      </div>
     </PageListProvider>,
   );
 }

@@ -9,7 +9,6 @@ vi.mock('@/editor/DocumentContext', () => ({
   useDocumentContext: () => ({ activeProvider: null, activePath: 'notes.md' }),
 }));
 
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { openTimelineDiff, type TimelineDiffView } from '@/lib/timeline-diff-store';
 import {
   documentMetadataAnswer,
@@ -54,11 +53,7 @@ function mockVersions(parent: string, version: string): void {
 
 function renderPane() {
   openTimelineDiff(view);
-  return render(
-    <TooltipProvider>
-      <TimelineDiffPane view={view} />
-    </TooltipProvider>,
-  );
+  return render(<TimelineDiffPane view={view} />);
 }
 
 async function waitForDiffBody() {

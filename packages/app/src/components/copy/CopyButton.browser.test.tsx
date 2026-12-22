@@ -4,13 +4,13 @@ import type { ReactNode } from 'react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { Button } from '@/components/ui/base-button';
-import { Input } from '@/components/ui/input';
 import {
   Tooltip as NeighborTooltip,
   TooltipContent as NeighborTooltipContent,
   TooltipTrigger as NeighborTooltipTrigger,
   TooltipProvider,
-} from '@/components/ui/tooltip';
+} from '@/components/ui/base-tooltip';
+import { Input } from '@/components/ui/input';
 import { i18n } from '@/lib/i18n';
 import {
   advanceTime,
@@ -141,9 +141,9 @@ describe('CopyButton', () => {
       <TooltipProvider>
         <CopyButton text={LINK} label="Copy message" />
         <NeighborTooltip>
-          <NeighborTooltipTrigger asChild>
-            <Button size="icon-xs" variant="ghost" aria-label="Edit" />
-          </NeighborTooltipTrigger>
+          <NeighborTooltipTrigger
+            render={<Button size="icon-xs" variant="ghost" aria-label="Edit" />}
+          />
           <NeighborTooltipContent>Edit</NeighborTooltipContent>
         </NeighborTooltip>
       </TooltipProvider>,

@@ -61,7 +61,6 @@ import {
   HUMAN_COLORS,
 } from '@inkeep/openknowledge-core/utils/identity';
 import { Rabbit } from 'lucide-react';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { setBrowserBrainId } from '@/lib/brain-capabilities';
 import { BRAIN_OPEN, type BrainOpenState, setBrainOpenState } from '@/lib/brain-open-store';
 import { i18n } from '@/lib/i18n';
@@ -116,21 +115,19 @@ function renderThreadCard(
   const onDeleteThread = vi.fn(async () => ({ kind: 'applied' as const }));
   const { container } = renderWithI18n(
     <CommentOutboxProvider>
-      <TooltipProvider>
-        <V1ThreadCard
-          thread={thread}
-          anchorState={anchorState}
-          anchorText="Selected passage"
-          principalId="principal-me"
-          active={active}
-          focused={false}
-          cardRef={() => {}}
-          onDeleteMessage={onDeleteMessage}
-          onStatus={async () => ({ kind: 'applied' as const })}
-          onDeleteThread={onDeleteThread}
-          canDeleteThread={canDeleteThread}
-        />
-      </TooltipProvider>
+      <V1ThreadCard
+        thread={thread}
+        anchorState={anchorState}
+        anchorText="Selected passage"
+        principalId="principal-me"
+        active={active}
+        focused={false}
+        cardRef={() => {}}
+        onDeleteMessage={onDeleteMessage}
+        onStatus={async () => ({ kind: 'applied' as const })}
+        onDeleteThread={onDeleteThread}
+        canDeleteThread={canDeleteThread}
+      />
     </CommentOutboxProvider>,
   );
   return { container, onDeleteMessage, onDeleteThread };
@@ -585,24 +582,22 @@ function renderLostCard(
 ) {
   renderWithI18n(
     <CommentOutboxProvider>
-      <TooltipProvider>
-        <V1ThreadCard
-          thread={{
-            ...soleMessageThread(),
-            target: { kind: 'text', quote: quote ?? null, prefix: null, suffix: null },
-          }}
-          anchorState={anchorState}
-          anchorText={null}
-          principalId="principal-me"
-          active={false}
-          focused={false}
-          cardRef={() => {}}
-          onDeleteMessage={async () => ({ kind: 'applied' as const })}
-          onStatus={async () => ({ kind: 'applied' as const })}
-          onDeleteThread={async () => ({ kind: 'applied' as const })}
-          onReattach={async () => ({ kind: 'applied' as const })}
-        />
-      </TooltipProvider>
+      <V1ThreadCard
+        thread={{
+          ...soleMessageThread(),
+          target: { kind: 'text', quote: quote ?? null, prefix: null, suffix: null },
+        }}
+        anchorState={anchorState}
+        anchorText={null}
+        principalId="principal-me"
+        active={false}
+        focused={false}
+        cardRef={() => {}}
+        onDeleteMessage={async () => ({ kind: 'applied' as const })}
+        onStatus={async () => ({ kind: 'applied' as const })}
+        onDeleteThread={async () => ({ kind: 'applied' as const })}
+        onReattach={async () => ({ kind: 'applied' as const })}
+      />
     </CommentOutboxProvider>,
   );
 }
@@ -653,20 +648,18 @@ function renderWritableCard() {
   };
   renderWithI18n(
     <CommentOutboxProvider>
-      <TooltipProvider>
-        <V1ThreadCard
-          thread={soleMessageThread()}
-          anchorState="attached"
-          anchorText="Selected passage"
-          principalId="principal-me"
-          active
-          focused={false}
-          cardRef={() => {}}
-          onDeleteMessage={async () => ({ kind: 'applied' as const })}
-          canDeleteThread
-          {...writes}
-        />
-      </TooltipProvider>
+      <V1ThreadCard
+        thread={soleMessageThread()}
+        anchorState="attached"
+        anchorText="Selected passage"
+        principalId="principal-me"
+        active
+        focused={false}
+        cardRef={() => {}}
+        onDeleteMessage={async () => ({ kind: 'applied' as const })}
+        canDeleteThread
+        {...writes}
+      />
     </CommentOutboxProvider>,
   );
   return writes;
@@ -748,32 +741,30 @@ describe('people mentioned in a comment', () => {
     const thread = soleMessageThread();
     renderWithI18n(
       <CommentOutboxProvider>
-        <TooltipProvider>
-          <V1ThreadCard
-            thread={{
-              ...thread,
-              messages: [
-                {
-                  ...thread.messages[0],
-                  body: `Ask <@${departed}> and <@${neverSeen}>`,
-                  resolvedMentions: [
-                    { id: departed, name: 'Jane Doe', image: null, email: '' },
-                    { id: neverSeen, name: '', image: null, email: '' },
-                  ],
-                },
-              ],
-            }}
-            anchorState="attached"
-            anchorText="Selected passage"
-            principalId="principal-me"
-            active
-            focused={false}
-            cardRef={() => {}}
-            onDeleteMessage={async () => ({ kind: 'applied' as const })}
-            onStatus={async () => ({ kind: 'applied' as const })}
-            onDeleteThread={async () => ({ kind: 'applied' as const })}
-          />
-        </TooltipProvider>
+        <V1ThreadCard
+          thread={{
+            ...thread,
+            messages: [
+              {
+                ...thread.messages[0],
+                body: `Ask <@${departed}> and <@${neverSeen}>`,
+                resolvedMentions: [
+                  { id: departed, name: 'Jane Doe', image: null, email: '' },
+                  { id: neverSeen, name: '', image: null, email: '' },
+                ],
+              },
+            ],
+          }}
+          anchorState="attached"
+          anchorText="Selected passage"
+          principalId="principal-me"
+          active
+          focused={false}
+          cardRef={() => {}}
+          onDeleteMessage={async () => ({ kind: 'applied' as const })}
+          onStatus={async () => ({ kind: 'applied' as const })}
+          onDeleteThread={async () => ({ kind: 'applied' as const })}
+        />
       </CommentOutboxProvider>,
     );
 
@@ -844,32 +835,30 @@ describe('people mentioned in a comment', () => {
     const thread = soleMessageThread();
     renderWithI18n(
       <CommentOutboxProvider>
-        <TooltipProvider>
-          <V1ThreadCard
-            thread={{
-              ...thread,
-              messages: [
-                {
-                  ...thread.messages[0],
-                  body: `Ask <@${departed}> and <@${neverSeen}>`,
-                  resolvedMentions: [
-                    { id: departed, name: 'Jane Doe', image: null, email: '' },
-                    { id: neverSeen, name: '', image: null, email: '' },
-                  ],
-                },
-              ],
-            }}
-            anchorState="attached"
-            anchorText="Selected passage"
-            principalId="principal-me"
-            active
-            focused={false}
-            cardRef={() => {}}
-            onDeleteMessage={async () => ({ kind: 'applied' as const })}
-            onStatus={async () => ({ kind: 'applied' as const })}
-            onDeleteThread={async () => ({ kind: 'applied' as const })}
-          />
-        </TooltipProvider>
+        <V1ThreadCard
+          thread={{
+            ...thread,
+            messages: [
+              {
+                ...thread.messages[0],
+                body: `Ask <@${departed}> and <@${neverSeen}>`,
+                resolvedMentions: [
+                  { id: departed, name: 'Jane Doe', image: null, email: '' },
+                  { id: neverSeen, name: '', image: null, email: '' },
+                ],
+              },
+            ],
+          }}
+          anchorState="attached"
+          anchorText="Selected passage"
+          principalId="principal-me"
+          active
+          focused={false}
+          cardRef={() => {}}
+          onDeleteMessage={async () => ({ kind: 'applied' as const })}
+          onStatus={async () => ({ kind: 'applied' as const })}
+          onDeleteThread={async () => ({ kind: 'applied' as const })}
+        />
       </CommentOutboxProvider>,
     );
 
@@ -1129,29 +1118,27 @@ function ResolvableDocumentCard() {
   const [status, setStatus] = useState<CommentThread['status']>('open');
   return (
     <CommentOutboxProvider>
-      <TooltipProvider>
-        <V1ThreadCard
-          thread={{
-            ...soleMessageThread(),
-            visibility: 'shared',
-            target: { kind: 'document' },
-            status,
-          }}
-          anchorState="attached"
-          anchorText={null}
-          principalId="principal-me"
-          active
-          focused={false}
-          cardRef={() => {}}
-          onDeleteMessage={async () => ({ kind: 'applied' as const })}
-          onStatus={async (next) => {
-            setStatus(next);
-            return { kind: 'applied' as const };
-          }}
-          onDeleteThread={async () => ({ kind: 'applied' as const })}
-          canDeleteThread
-        />
-      </TooltipProvider>
+      <V1ThreadCard
+        thread={{
+          ...soleMessageThread(),
+          visibility: 'shared',
+          target: { kind: 'document' },
+          status,
+        }}
+        anchorState="attached"
+        anchorText={null}
+        principalId="principal-me"
+        active
+        focused={false}
+        cardRef={() => {}}
+        onDeleteMessage={async () => ({ kind: 'applied' as const })}
+        onStatus={async (next) => {
+          setStatus(next);
+          return { kind: 'applied' as const };
+        }}
+        onDeleteThread={async () => ({ kind: 'applied' as const })}
+        canDeleteThread
+      />
     </CommentOutboxProvider>
   );
 }

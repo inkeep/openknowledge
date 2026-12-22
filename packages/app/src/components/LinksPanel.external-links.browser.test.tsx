@@ -3,7 +3,6 @@ import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { resolveLinkTargetIntent } from '@/components/link-target-intent';
 import { type PageList, pageListDouble } from '@/components/page-list-double.test-helper';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { LINT_NAV_EVENT } from '@/editor/lint-nav';
 import { createDesktopClients } from '@/lib/data/clients/desktop-clients';
 import { installClients } from '@/lib/data/clients/installed-clients';
@@ -74,11 +73,7 @@ afterEach(() => {
 });
 
 test('a click and a middle click on a mail link in the Links panel hand its address to the desktop bridge', async () => {
-  renderWithI18n(
-    <TooltipProvider>
-      <LinksPanel documentPath="notes.md" />
-    </TooltipProvider>,
-  );
+  renderWithI18n(<LinksPanel documentPath="notes.md" />);
   const link = await screen.findByRole('link', {
     name: `${MAIL} (opens in a new tab or window)`,
   });
@@ -93,11 +88,7 @@ test('a click and a middle click on a mail link in the Links panel hand its addr
 
 test('a link to another app in the Links panel shows its address without offering to open it', async () => {
   linked = 'cursor://example/notes';
-  renderWithI18n(
-    <TooltipProvider>
-      <LinksPanel documentPath="notes.md" />
-    </TooltipProvider>,
-  );
+  renderWithI18n(<LinksPanel documentPath="notes.md" />);
 
   const row = await screen.findByRole('button', { name: 'cursor://example/notes' });
   expect(row).toBeDisabled();
@@ -106,11 +97,7 @@ test('a link to another app in the Links panel shows its address without offerin
 
 test('a labelled link to another app in the Links panel shows its address under the label without offering to open it', async () => {
   forwardItems = [{ kind: 'external', url: 'cursor://example/notes', title: 'Release notes' }];
-  renderWithI18n(
-    <TooltipProvider>
-      <LinksPanel documentPath="notes.md" />
-    </TooltipProvider>,
-  );
+  renderWithI18n(<LinksPanel documentPath="notes.md" />);
 
   const row = await screen.findByRole('button', { name: 'Release notes' });
   expect(row).toBeDisabled();
@@ -120,11 +107,7 @@ test('a labelled link to another app in the Links panel shows its address under 
 
 test('a JetBrains navigation link in the Links panel stays a link that opens in a new tab or window', async () => {
   linked = 'jetbrains://idea/navigate/reference?project=example&path=src/Main.java';
-  renderWithI18n(
-    <TooltipProvider>
-      <LinksPanel documentPath="notes.md" />
-    </TooltipProvider>,
-  );
+  renderWithI18n(<LinksPanel documentPath="notes.md" />);
 
   const link = await screen.findByRole('link', {
     name: `${linked} (opens in a new tab or window)`,
@@ -136,11 +119,7 @@ test('a JetBrains navigation link in the Links panel stays a link that opens in 
 
 test('a click on the web address of a brain page in the Links panel asks the desktop app for a new window', async () => {
   linked = PAGE;
-  renderWithI18n(
-    <TooltipProvider>
-      <LinksPanel documentPath="notes.md" />
-    </TooltipProvider>,
-  );
+  renderWithI18n(<LinksPanel documentPath="notes.md" />);
   const link = await screen.findByRole('link', {
     name: `${PAGE} (opens in a new tab or window)`,
   });
@@ -162,11 +141,7 @@ test('a click on a file of the local brain in the Links panel leaves the file to
     server,
   });
   linked = `${server}/acme/wiki/~/plan.pdf`;
-  renderWithI18n(
-    <TooltipProvider>
-      <LinksPanel documentPath="notes.md" />
-    </TooltipProvider>,
-  );
+  renderWithI18n(<LinksPanel documentPath="notes.md" />);
   const link = await screen.findByRole('link', {
     name: `${linked} (opens in its default app or shows it in its folder)`,
   });
@@ -203,11 +178,7 @@ test.each([
       enterBrain({ brain: { host: 'device', brainId }, server: window.location.origin });
     }
     forwardItems = [{ kind: 'tag', name: 'roadmap' }];
-    renderWithI18n(
-      <TooltipProvider>
-        <LinksPanel documentPath="notes.md" />
-      </TooltipProvider>,
-    );
+    renderWithI18n(<LinksPanel documentPath="notes.md" />);
 
     expect(await screen.findByText(message)).toBeVisible();
     expect(screen.getByRole('button', { name: 'Outgoing' })).toBeVisible();
@@ -220,11 +191,7 @@ test('Outgoing counts only links this version can show in a mixed list', async (
     { kind: 'tag', name: 'roadmap' },
     { kind: 'external', url: MAIL, title: MAIL },
   ];
-  renderWithI18n(
-    <TooltipProvider>
-      <LinksPanel documentPath="notes.md" />
-    </TooltipProvider>,
-  );
+  renderWithI18n(<LinksPanel documentPath="notes.md" />);
 
   const link = await screen.findByRole('link', { name: `${MAIL} (opens in a new tab or window)` });
   expect(screen.getAllByRole('link')).toEqual([link]);
@@ -256,11 +223,7 @@ describe('Outgoing rows follow the status the server gives each link', () => {
         anchor: null,
       },
     ];
-    renderWithI18n(
-      <TooltipProvider>
-        <LinksPanel documentPath="notes.md" />
-      </TooltipProvider>,
-    );
+    renderWithI18n(<LinksPanel documentPath="notes.md" />);
 
     const resolved = await screen.findByRole('link', { name: /Setup Guide/ });
     expect(resolved.getAttribute('href')).toContain('guides/setup-guide');
@@ -295,11 +258,7 @@ test.each([
     forwardItems = [{ kind: 'missing_document', target: 'setup-guide', anchor: null }];
     createdPath = serverPath;
     window.location.hash = '#/notes.md';
-    renderWithI18n(
-      <TooltipProvider>
-        <LinksPanel documentPath="notes.md" />
-      </TooltipProvider>,
-    );
+    renderWithI18n(<LinksPanel documentPath="notes.md" />);
     fireEvent.click(
       await screen.findByRole('button', { name: 'Missing page: setup-guide. Click to create.' }),
     );
@@ -312,11 +271,7 @@ test.each([
 test('unfamiliar assets do not make the assets section look empty', async () => {
   forwardItems = [];
   forwardAssets = [{ kind: 'generated' }];
-  renderWithI18n(
-    <TooltipProvider>
-      <LinksPanel documentPath="notes.md" />
-    </TooltipProvider>,
-  );
+  renderWithI18n(<LinksPanel documentPath="notes.md" />);
   expect(await screen.findByText(/can't show these links/)).toBeVisible();
   expect(screen.getByRole('button', { name: 'Assets' })).toBeVisible();
   expect(screen.queryByText('This page references no assets.')).toBeNull();
@@ -342,11 +297,7 @@ test('a file the server reports as untracked shows as a file that exists and goe
   const onNav = (event: Event) => navigations.push((event as CustomEvent).detail);
   window.addEventListener(LINT_NAV_EVENT, onNav);
   try {
-    renderWithI18n(
-      <TooltipProvider>
-        <LinksPanel documentPath="notes.md" />
-      </TooltipProvider>,
-    );
+    renderWithI18n(<LinksPanel documentPath="notes.md" />);
     const row = await screen.findByRole('button', {
       name: 'File dist/bundle.js, line 5. Go to reference.',
     });
@@ -368,11 +319,7 @@ test('a file the server reports as untracked shows as a file that exists and goe
 
 test('a missing board embed reads as a missing board and offers no page to create', async () => {
   forwardItems = [{ kind: 'missing_document', target: 'board.excalidraw', anchor: null }];
-  renderWithI18n(
-    <TooltipProvider>
-      <LinksPanel documentPath="notes.md" />
-    </TooltipProvider>,
-  );
+  renderWithI18n(<LinksPanel documentPath="notes.md" />);
 
   const row = await screen.findByRole('button', { name: 'Missing board: board.excalidraw.' });
   expect(row).toBeDisabled();
@@ -396,11 +343,7 @@ describe('LinksPanel Assets section', () => {
     const onNav = (event: Event) => navigations.push((event as CustomEvent).detail);
     window.addEventListener(LINT_NAV_EVENT, onNav);
     try {
-      renderWithI18n(
-        <TooltipProvider>
-          <LinksPanel documentPath="notes.md" />
-        </TooltipProvider>,
-      );
+      renderWithI18n(<LinksPanel documentPath="notes.md" />);
       const rows = [
         await screen.findByRole('button', {
           name: 'Missing file assets/shared.csv, line 3. Go to reference.',
@@ -424,11 +367,7 @@ describe('LinksPanel Assets section', () => {
   test('a partial response (no assets) is called out without hiding document relationships', async () => {
     forwardItems = [{ kind: 'external', url: 'https://example.com', title: 'https://example.com' }];
     forwardAssets = undefined;
-    renderWithI18n(
-      <TooltipProvider>
-        <LinksPanel documentPath="notes.md" />
-      </TooltipProvider>,
-    );
+    renderWithI18n(<LinksPanel documentPath="notes.md" />);
 
     expect(await screen.findByText("Asset details aren't available yet.")).toBeTruthy();
     expect(screen.getByRole('link', { name: /example\.com/ })).toBeTruthy();

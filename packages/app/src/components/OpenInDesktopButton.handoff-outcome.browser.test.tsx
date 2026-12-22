@@ -6,7 +6,6 @@ import { act, cleanup, screen } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { setBrowserBrainId } from '@/lib/brain-capabilities';
 import { presentPendingBrain } from '@/lib/pending-brain-presentation';
 import { advanceTime, useControlledTime } from '../../tests/foundation/controlled-time.test-helper';
@@ -36,10 +35,10 @@ function renderOpenInDesktop(followedBy?: ReactNode): HTMLElement {
   onTestFinished(() => meta.remove());
   setBrowserBrainId(BRAIN_ID);
   renderWithI18n(
-    <TooltipProvider>
+    <>
       <OpenInDesktopButton doc="notes" />
       {followedBy}
-    </TooltipProvider>,
+    </>,
   );
   const link = screen.getByRole('link', { name: 'Open in Desktop' });
   expect(link.getAttribute('href')).toBe(UNCLAIMED_SCHEME_HANDOFF_URL);

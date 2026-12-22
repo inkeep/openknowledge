@@ -187,7 +187,6 @@ vi.doMock('@/editor/ComposerMentionInput', async (importOriginal) => {
 const { BottomComposer } = await import('./BottomComposer');
 const { CreatePromptComposer } = await import('./empty-state/CreatePromptComposer');
 const { registerAgent } = await import('@/lib/acp/registered-agents');
-const { TooltipProvider } = await import('@/components/ui/tooltip');
 
 beforeEach(() => {
   window.localStorage.clear();
@@ -215,19 +214,11 @@ function heroInput() {
 }
 
 function renderBottom(documentPath = 'notes') {
-  return renderWithI18n(
-    <TooltipProvider>
-      <BottomComposer documentPath={documentPath} surface="wysiwyg" />
-    </TooltipProvider>,
-  );
+  return renderWithI18n(<BottomComposer documentPath={documentPath} surface="wysiwyg" />);
 }
 
 function renderHero() {
-  return renderWithI18n(
-    <TooltipProvider>
-      <CreatePromptComposer scenario="new-project" />
-    </TooltipProvider>,
-  );
+  return renderWithI18n(<CreatePromptComposer scenario="new-project" />);
 }
 
 describe('shared draft across composer placements', () => {

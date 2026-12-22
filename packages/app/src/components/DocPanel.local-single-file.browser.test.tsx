@@ -2,7 +2,6 @@ import { act, cleanup, screen } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { DocPanel } from '@/components/DocPanel';
 import { PageListProvider } from '@/components/PageListContext';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { readSharedApiConfig } from '@/lib/api-config';
 import { getBrainScope, switchBrainScope } from '@/lib/brain-scope';
 import { readLocalSingleFileHost } from '@/lib/local-single-file-host';
@@ -34,16 +33,14 @@ async function renderPanelOnceConfigAnswers(): Promise<void> {
   renderWithI18n(
     <PageListProvider enabled={false}>
       <SingleFileModeProvider>
-        <TooltipProvider>
-          <div className="h-[32rem]">
-            <DocPanel
-              documentPath="trip-notes"
-              isSourceMode={false}
-              activeTab="outline"
-              onActiveTabChange={() => {}}
-            />
-          </div>
-        </TooltipProvider>
+        <div className="h-[32rem]">
+          <DocPanel
+            documentPath="trip-notes"
+            isSourceMode={false}
+            activeTab="outline"
+            onActiveTabChange={() => {}}
+          />
+        </div>
       </SingleFileModeProvider>
     </PageListProvider>,
   );

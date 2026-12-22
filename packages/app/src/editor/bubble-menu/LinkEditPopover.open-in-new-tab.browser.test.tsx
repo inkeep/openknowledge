@@ -3,7 +3,6 @@ import type { Editor } from '@tiptap/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 
 vi.mock('@/components/PageListContext', () => ({
@@ -69,11 +68,7 @@ test.each([
       },
     });
     const openWindow = vi.spyOn(window, 'open').mockImplementation(() => null);
-    renderWithI18n(
-      <TooltipProvider>
-        <LinkEditPopover editor={editorOnLink('mailto:team@example.com')} />
-      </TooltipProvider>,
-    );
+    renderWithI18n(<LinkEditPopover editor={editorOnLink('mailto:team@example.com')} />);
 
     await activate();
 

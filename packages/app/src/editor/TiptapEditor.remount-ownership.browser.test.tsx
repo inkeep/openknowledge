@@ -7,7 +7,6 @@ import { page } from 'vitest/browser';
 import { Awareness } from 'y-protocols/awareness';
 import * as Y from 'yjs';
 import { PageListProvider } from '@/components/PageListContext';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { __resetCacheForTests, mountTiptapEditor, type TiptapCacheEntry } from './editor-cache';
 import { sharedExtensions } from './extensions/shared';
@@ -83,18 +82,16 @@ describe('TiptapEditor remount over one cached editor', () => {
   function tree(mountKey: string, mode: 'visible' | 'hidden' = 'visible') {
     return (
       <PageListProvider enabled={false}>
-        <TooltipProvider>
-          <Activity mode={mode}>
-            <Suspense fallback={null}>
-              <TiptapEditor
-                key={mountKey}
-                provider={entry.provider}
-                isSourceMode={false}
-                portalTarget={portalTarget}
-              />
-            </Suspense>
-          </Activity>
-        </TooltipProvider>
+        <Activity mode={mode}>
+          <Suspense fallback={null}>
+            <TiptapEditor
+              key={mountKey}
+              provider={entry.provider}
+              isSourceMode={false}
+              portalTarget={portalTarget}
+            />
+          </Suspense>
+        </Activity>
       </PageListProvider>
     );
   }

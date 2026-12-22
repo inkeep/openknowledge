@@ -13,7 +13,6 @@ import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import * as Y from 'yjs';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { InlineTextEdit } from '@/editor/components/InlineTextEdit';
 import { publishSelectionContext } from '@/editor/selection-context';
 import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
@@ -137,11 +136,11 @@ function openInDesktopApp(): void {
 async function renderBrain(beside?: ReactNode): Promise<void> {
   showCloudBrain();
   renderWithI18n(
-    <TooltipProvider>
+    <>
       <HeaderPaneButtons />
       <EditorPane />
       {beside}
-    </TooltipProvider>,
+    </>,
   );
   await act(async () => {});
 }

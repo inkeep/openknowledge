@@ -19,7 +19,6 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { WebSocket as NodeWebSocket } from 'ws';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { createChatLaunches } from '@/lib/acp/chat-launch';
 import { QUICK_AGENT, startRealAgentHost } from '@/lib/acp/real-agent-host.test-helper';
 import { getAgentThreadClient, useAgentThread } from '@/lib/acp/thread-client';
@@ -75,9 +74,7 @@ test('a rejected frame keeps the exact rich draft across the actual client and s
     render(
       <I18nProvider i18n={i18n}>
         <QueryClientProvider client={query}>
-          <TooltipProvider>
-            <ThreadView info={readyInfo} />
-          </TooltipProvider>
+          <ThreadView info={readyInfo} />
         </QueryClientProvider>
       </I18nProvider>,
     );
@@ -171,19 +168,17 @@ test('a launch request reports an oversized create through the real session host
     render(
       <I18nProvider i18n={i18n}>
         <QueryClientProvider client={query}>
-          <TooltipProvider>
-            <SessionsHost
-              bridge={null}
-              surface="agents-panel"
-              agentsVisibilityRestoreSettled
-              visible
-              onVisibleChange={() => {}}
-              container={document.body}
-              isShowing
-              onRequestEditorFocus={() => {}}
-              chatLaunches={launches}
-            />
-          </TooltipProvider>
+          <SessionsHost
+            bridge={null}
+            surface="agents-panel"
+            agentsVisibilityRestoreSettled
+            visible
+            onVisibleChange={() => {}}
+            container={document.body}
+            isShowing
+            onRequestEditorFocus={() => {}}
+            chatLaunches={launches}
+          />
         </QueryClientProvider>
       </I18nProvider>,
     );
@@ -286,9 +281,7 @@ async function mountPendingThread() {
     const view = (threadId: string) => (
       <I18nProvider i18n={i18n}>
         <QueryClientProvider client={query}>
-          <TooltipProvider>
-            <LiveThread threadId={threadId} />
-          </TooltipProvider>
+          <LiveThread threadId={threadId} />
         </QueryClientProvider>
       </I18nProvider>
     );

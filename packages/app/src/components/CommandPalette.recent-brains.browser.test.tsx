@@ -8,7 +8,6 @@ import { cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { switchBrainScope } from '@/lib/brain-scope';
 import { installDesktopBridgeStandIn } from '@/lib/desktop-bridge-stand-in.test-helper';
 import type { OkDesktopBridge } from '@/lib/desktop-bridge-types';
@@ -110,11 +109,7 @@ function openPalette() {
     name: 'This one',
     folder: '/Users/ada/this-one',
   });
-  renderWithI18n(
-    <TooltipProvider>
-      <CommandPalette bridge={window.okDesktop ?? null} open onOpenChange={() => {}} />
-    </TooltipProvider>,
-  );
+  renderWithI18n(<CommandPalette bridge={window.okDesktop ?? null} open onOpenChange={() => {}} />);
   return bridge;
 }
 

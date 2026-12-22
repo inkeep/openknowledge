@@ -39,7 +39,6 @@ vi.mock('@/lib/current-branch-store', () => ({
   getBranchSnapshot: () => 'main',
 }));
 
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { BRAIN_OPEN, setBrainOpenState } from '@/lib/brain-open-store';
 import { CommentOutboxProvider } from './CommentOutboxStatus';
 import { emitOpenThread } from './thread-bus';
@@ -90,22 +89,20 @@ afterEach(() => {
 test('a reply typed before the account is known waits for it and is not posted as a failure', async () => {
   renderWithI18n(
     <CommentOutboxProvider>
-      <TooltipProvider>
-        <V1ThreadCard
-          thread={thread()}
-          anchorState="attached"
-          anchorText="Selected passage"
-          principalId={null}
-          principalReadiness="resolving"
-          active
-          focused={false}
-          cardRef={() => {}}
-          onDeleteMessage={async () => ({ kind: 'applied' as const })}
-          onStatus={async () => ({ kind: 'applied' as const })}
-          onDeleteThread={async () => ({ kind: 'applied' as const })}
-          canDeleteThread
-        />
-      </TooltipProvider>
+      <V1ThreadCard
+        thread={thread()}
+        anchorState="attached"
+        anchorText="Selected passage"
+        principalId={null}
+        principalReadiness="resolving"
+        active
+        focused={false}
+        cardRef={() => {}}
+        onDeleteMessage={async () => ({ kind: 'applied' as const })}
+        onStatus={async () => ({ kind: 'applied' as const })}
+        onDeleteThread={async () => ({ kind: 'applied' as const })}
+        canDeleteThread
+      />
     </CommentOutboxProvider>,
   );
   const reply = screen.getByRole('textbox', { name: 'Reply' });

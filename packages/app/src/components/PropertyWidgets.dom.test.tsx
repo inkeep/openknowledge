@@ -1,6 +1,5 @@
 import { cleanup, fireEvent, render } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { ListWidget, TextWidget } from './PropertyWidgets';
 
 function renderWidget(opts: {
@@ -10,9 +9,7 @@ function renderWidget(opts: {
 }) {
   const onCommit = opts.onCommit ?? vi.fn(() => {});
   const result = render(
-    <TooltipProvider>
-      <ListWidget keyName={opts.keyName} value={opts.value} onCommit={onCommit} />
-    </TooltipProvider>,
+    <ListWidget keyName={opts.keyName} value={opts.value} onCommit={onCommit} />,
   );
   return { ...result, onCommit };
 }
@@ -177,9 +174,7 @@ function renderTextWidget(opts: {
 }) {
   const onCommit = opts.onCommit ?? vi.fn(() => {});
   const result = render(
-    <TooltipProvider>
-      <TextWidget keyName={opts.keyName} value={opts.value} onCommit={onCommit} />
-    </TooltipProvider>,
+    <TextWidget keyName={opts.keyName} value={opts.value} onCommit={onCommit} />,
   );
   return { ...result, onCommit };
 }

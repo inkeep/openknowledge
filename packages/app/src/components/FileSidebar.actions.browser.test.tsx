@@ -30,7 +30,6 @@ import { FileSidebarProvider } from './FileSidebarProvider';
 import { namespaceListingResponse, parseNamespaceRequest } from './file-tree-namespace.test-helper';
 import { type ResolvedNavigationTarget, resolveNavigationTarget } from './navigation-targets';
 import { PageListProvider } from './PageListContext';
-import { TooltipProvider } from './ui/tooltip';
 
 const scenario = vi.hoisted((): { activeTarget: ResolvedNavigationTarget | null } => ({
   activeTarget: null,
@@ -141,15 +140,13 @@ function mountSidebar() {
   applyToggleAtEveryWidth('left', 'open');
   onTestFinished(() => localStorage.removeItem(SIDEBAR_PINS_KEY));
   return renderWithPersonalSettings(
-    <TooltipProvider delayDuration={0}>
-      <ExternalHandoffGateProvider>
-        <FileSidebarProvider>
-          <PageListProvider>
-            <FileSidebar />
-          </PageListProvider>
-        </FileSidebarProvider>
-      </ExternalHandoffGateProvider>
-    </TooltipProvider>,
+    <ExternalHandoffGateProvider>
+      <FileSidebarProvider>
+        <PageListProvider>
+          <FileSidebar />
+        </PageListProvider>
+      </FileSidebarProvider>
+    </ExternalHandoffGateProvider>,
   );
 }
 

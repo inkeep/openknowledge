@@ -7,7 +7,6 @@ import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } fro
 import { setCommentsAvailable } from '@/comments/provider';
 import { FILE_HISTORY_POLL_BASE_MS, FileTimeline } from '@/components/FileTimeline';
 import { FileVersionPreviewHost } from '@/components/FileVersionPreviewHost';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { setBrowserBrainId } from '@/lib/brain-capabilities';
 import { brainMemberPage } from '@/lib/data/brain-member-page.test-helper';
 import { removeResource } from '@/lib/data/resource';
@@ -119,11 +118,7 @@ async function afterAnimationFrames(count: number): Promise<void> {
 }
 
 async function openTimeline(): Promise<void> {
-  renderWithI18n(
-    <TooltipProvider>
-      <FileTimeline path={PATH} onScreen />
-    </TooltipProvider>,
-  );
+  renderWithI18n(<FileTimeline path={PATH} onScreen />);
   await settle();
 }
 
@@ -133,12 +128,12 @@ async function openWithOlderVersionPreviewed(): Promise<void> {
       ? listed([version('v2', 1, { current: true }), version('v1', 2)])
       : publicApiError(404, 'NOT_FOUND', 'Asset not found');
   renderWithI18n(
-    <TooltipProvider>
+    <>
       <div data-testid="viewer">
         <FileVersionPreviewHost path={PATH}>{null}</FileVersionPreviewHost>
       </div>
       <FileTimeline path={PATH} onScreen />
-    </TooltipProvider>,
+    </>,
   );
   await settle();
   await vi.waitFor(() => expect(versionRows()).toHaveLength(2));
@@ -322,12 +317,12 @@ describe('a version previewed from one file', () => {
         ? listed([version('v2', 1, { current: true }), version('v1', 2)])
         : listed([version('w1', 0, { current: true })]);
     renderWithI18n(
-      <TooltipProvider>
+      <>
         <div data-testid="viewer">
           <FileVersionPreviewHost path={PATH}>{null}</FileVersionPreviewHost>
         </div>
         <FileTimeline path={PATH} onScreen />
-      </TooltipProvider>,
+      </>,
     );
     await settle();
     await vi.waitFor(() => expect(versionRows()).toHaveLength(2));

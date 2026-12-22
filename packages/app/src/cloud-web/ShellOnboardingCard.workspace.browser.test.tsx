@@ -4,7 +4,6 @@ import { cleanup } from '@testing-library/react';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { page } from 'vitest/browser';
 import { ShellSidebarProvider } from '@/components/ui/shell-sidebar';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { __resetPageListCacheForTests, setPageListCache } from '@/editor/page-list-cache';
 import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
 import { queryClient } from '@/lib/data/query-client';
@@ -53,15 +52,13 @@ function renderCard() {
   const agents = createOnboardingCardStore(undefined);
   renderWithI18n(
     <QueryClientProvider client={queryClient}>
-      <TooltipProvider>
-        <ShellSidebarProvider>
-          <WorkspaceOnboardingCard
-            accountId={SETTINGS_API_ACCOUNT.id}
-            workspaceId={ACME.workspaceId}
-            agentsStore={agents}
-          />
-        </ShellSidebarProvider>
-      </TooltipProvider>
+      <ShellSidebarProvider>
+        <WorkspaceOnboardingCard
+          accountId={SETTINGS_API_ACCOUNT.id}
+          workspaceId={ACME.workspaceId}
+          agentsStore={agents}
+        />
+      </ShellSidebarProvider>
     </QueryClientProvider>,
   );
   return agents;

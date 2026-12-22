@@ -13,7 +13,6 @@ import type { CSSProperties } from 'react';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import { cdp } from 'vitest/browser';
 import { ShellSidebarProvider } from '@/components/ui/shell-sidebar';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { queryClient } from '@/lib/data/query-client';
 import { installSettingsApi, type SettingsApiFake } from '@/lib/data/settings-api.test-helper';
 import {
@@ -76,9 +75,7 @@ function renderTopBarWithUnread(count: number) {
   });
   renderWithI18n(
     <QueryClientProvider client={queryClient}>
-      <TooltipProvider>
-        <RouterProvider router={router} />
-      </TooltipProvider>
+      <RouterProvider router={router} />
     </QueryClientProvider>,
   );
 }

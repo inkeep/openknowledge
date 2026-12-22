@@ -1,7 +1,6 @@
 import type { AgentPresenceEntry } from '@inkeep/openknowledge-core';
 import { renderToString } from 'react-dom/server';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import * as actualDocumentContext from '@/editor/DocumentContext';
 import * as actualUseMentionName from '@/hooks/use-mention-name';
 import type { AgentParticipant } from './use-presence';
@@ -57,11 +56,7 @@ afterEach(() => {
 describe('PresenceBar avatar click wiring', () => {
   test('each current-doc agent avatar is a button that follows the agent', () => {
     currentAgents = [agent('abc', 'claude', 'notes.md')];
-    const html = renderToString(
-      <TooltipProvider>
-        <PresenceBar current={currentAgents} crossDoc={crossDocAgents} />
-      </TooltipProvider>,
-    );
+    const html = renderToString(<PresenceBar current={currentAgents} crossDoc={crossDocAgents} />);
     expect(html).toContain('data-presence-badge="agent"');
     expect(html).toContain('<button');
     expect(html).toContain('aria-label="Follow Agent-abc"');
@@ -70,11 +65,7 @@ describe('PresenceBar avatar click wiring', () => {
 
   test('each cross-doc agent avatar is also a button (regression guard for D-P9 LOCKED)', () => {
     crossDocAgents = [agent('zzz', 'cursor', 'other.md')];
-    const html = renderToString(
-      <TooltipProvider>
-        <PresenceBar current={currentAgents} crossDoc={crossDocAgents} />
-      </TooltipProvider>,
-    );
+    const html = renderToString(<PresenceBar current={currentAgents} crossDoc={crossDocAgents} />);
     expect(html).toContain('data-presence-badge="agent"');
     expect(html).toContain('data-presence-crossdoc="true"');
     expect(html).toContain('aria-label="Follow Agent-zzz"');
@@ -82,22 +73,14 @@ describe('PresenceBar avatar click wiring', () => {
 
   test('a connected agent that has not written yet can still be followed', () => {
     crossDocAgents = [agent('idle', 'claude', '(connected)')];
-    const html = renderToString(
-      <TooltipProvider>
-        <PresenceBar current={currentAgents} crossDoc={crossDocAgents} />
-      </TooltipProvider>,
-    );
+    const html = renderToString(<PresenceBar current={currentAgents} crossDoc={crossDocAgents} />);
     expect(html).toContain('aria-label="Follow Agent-idle"');
   });
 
   test('a connected agent can be followed with a document selected', () => {
     mockActivePath = 'current.md';
     crossDocAgents = [agent('idle', 'claude', '(connected)')];
-    const html = renderToString(
-      <TooltipProvider>
-        <PresenceBar current={currentAgents} crossDoc={crossDocAgents} />
-      </TooltipProvider>,
-    );
+    const html = renderToString(<PresenceBar current={currentAgents} crossDoc={crossDocAgents} />);
     expect(html).toContain('<button');
   });
 
@@ -110,11 +93,7 @@ describe('PresenceBar avatar click wiring', () => {
       agent('e', 'cline', 'x.md'),
       agent('f', 'github', 'x.md'),
     ];
-    const html = renderToString(
-      <TooltipProvider>
-        <PresenceBar current={currentAgents} crossDoc={crossDocAgents} />
-      </TooltipProvider>,
-    );
+    const html = renderToString(<PresenceBar current={currentAgents} crossDoc={crossDocAgents} />);
     expect(html).toContain('data-slot="presence-overflow"');
   });
 
@@ -131,11 +110,7 @@ describe('PresenceBar avatar click wiring', () => {
       agent('f', 'openai', 'z.md'),
       agent('g', 'cline', 'z.md'),
     ];
-    const html = renderToString(
-      <TooltipProvider>
-        <PresenceBar current={currentAgents} crossDoc={crossDocAgents} />
-      </TooltipProvider>,
-    );
+    const html = renderToString(<PresenceBar current={currentAgents} crossDoc={crossDocAgents} />);
     const visibleOrder = [...html.matchAll(/Follow Agent-(\w)/g)].map((m) => m[1]);
     expect(visibleOrder).toEqual(['a', 'b', 'c', 'd']);
     expect(html.match(/data-slot="presence-overflow"/g)).toHaveLength(1);

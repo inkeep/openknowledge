@@ -1,14 +1,9 @@
 import type { ThreadInfo } from '@inkeep/openknowledge-core/acp/thread-protocol';
 import { act, cleanup, screen } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { SUGGESTION_FADE_MS, SUGGESTION_HOLD_MS } from '@/hooks/use-rotating-suggestion';
-import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
+import { renderWithI18n as render } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { ThreadView } from './ThreadView';
-
-const render = (ui: Parameters<typeof renderWithI18n>[0]) => {
-  return renderWithI18n(<TooltipProvider>{ui}</TooltipProvider>);
-};
 
 function info(overrides?: Partial<ThreadInfo>): ThreadInfo {
   return {

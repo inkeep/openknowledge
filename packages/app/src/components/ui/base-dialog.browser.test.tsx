@@ -4,6 +4,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { toast } from '@/lib/toast';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
+import { withAppStylesheet } from '../../../tests/foundation/theme-cases.test-helper';
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -17,8 +18,14 @@ import {
   ContextMenuItem,
   ContextMenuTrigger,
 } from './base-context-menu';
-import * as BaseDialog from './base-dialog';
-import { Dialog, DialogContent, DialogTitle, DialogTrigger } from './base-dialog';
+import {
+  Dialog,
+  DialogBody,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+  DialogTrigger,
+} from './base-dialog';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -27,9 +34,8 @@ import {
 } from './base-dropdown-menu';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './base-select';
 import { BaseToaster } from './base-toast';
-import * as RadixDialog from './dialog';
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from './base-tooltip';
 import { Input } from './input';
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from './tooltip';
 
 afterEach(() => {
   cleanup();
@@ -68,52 +74,46 @@ test('closing a toast leaves a modal dialog open with its input intact', async (
   expect(within(openDialog).getByRole('textbox', { name: 'Theme name' })).toHaveValue('Evening');
 });
 
-test.each([
-  ['Base', BaseDialog],
-  ['Radix', RadixDialog],
-] as const)(
-  'closing a Base notice preserves the draft and typing focus in a %s dialog',
-  async (_name, kit) => {
-    renderWithI18n(
-      <>
-        <kit.Dialog>
-          <kit.DialogTrigger>Open editor</kit.DialogTrigger>
-          <kit.DialogContent>
-            <kit.DialogTitle>Edit theme</kit.DialogTitle>
-            <kit.DialogDescription>Name this theme.</kit.DialogDescription>
-            <Input aria-label="Theme name" />
-          </kit.DialogContent>
-        </kit.Dialog>
-        <BaseToaster />
-      </>,
-    );
-    act(() => {
-      toast.show({ title: 'Theme saved', lifetime: { kind: 'until-closed' } });
-    });
-    const notice = page
-      .getByRole('region', { name: 'Notifications' })
-      .getByRole('dialog', { name: 'Theme saved' });
-    const close = notice.getByRole('button', { name: 'Close toast' });
-    await expect.element(close).toBeVisible();
-    await page.getByRole('button', { name: 'Open editor' }).click();
-    const field = page
-      .getByRole('dialog', { name: 'Edit theme' })
-      .getByRole('textbox', { name: 'Theme name' });
-    await field.fill('Evening');
-    await expect.element(field).toHaveFocus();
-    const shown = notice.element();
-    const button = close.element();
-    const box = button.getBoundingClientRect();
-    expect(
-      button.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)),
-    ).toBe(true);
-    await close.click();
-    await vi.waitFor(() => expect(shown).not.toBeInTheDocument());
-    expect(field.element()).toHaveFocus();
-    await userEvent.keyboard(' sky');
-    expect(field.element()).toHaveValue('Evening sky');
-  },
-);
+test('closing a Base notice preserves the draft and typing focus in a Base dialog', async () => {
+  renderWithI18n(
+    <>
+      <Dialog>
+        <DialogTrigger>Open editor</DialogTrigger>
+        <DialogContent>
+          <DialogTitle>Edit theme</DialogTitle>
+          <DialogDescription>Name this theme.</DialogDescription>
+          <Input aria-label="Theme name" />
+        </DialogContent>
+      </Dialog>
+      <BaseToaster />
+    </>,
+  );
+  act(() => {
+    toast.show({ title: 'Theme saved', lifetime: { kind: 'until-closed' } });
+  });
+  const notice = page
+    .getByRole('region', { name: 'Notifications' })
+    .getByRole('dialog', { name: 'Theme saved' });
+  const close = notice.getByRole('button', { name: 'Close toast' });
+  await expect.element(close).toBeVisible();
+  await page.getByRole('button', { name: 'Open editor' }).click();
+  const field = page
+    .getByRole('dialog', { name: 'Edit theme' })
+    .getByRole('textbox', { name: 'Theme name' });
+  await field.fill('Evening');
+  await expect.element(field).toHaveFocus();
+  const shown = notice.element();
+  const button = close.element();
+  const box = button.getBoundingClientRect();
+  expect(
+    button.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)),
+  ).toBe(true);
+  await close.click();
+  await vi.waitFor(() => expect(shown).not.toBeInTheDocument());
+  expect(field.element()).toHaveFocus();
+  await userEvent.keyboard(' sky');
+  expect(field.element()).toHaveValue('Evening sky');
+});
 
 describe('Escape with a layer open inside the dialog', () => {
   function LetterDialog({ onOpenChange }: { onOpenChange: (open: boolean) => void }) {
@@ -236,14 +236,12 @@ describe('Escape with a layer open inside the dialog', () => {
   test('Escape with a tooltip showing closes only the tooltip, and the next Escape closes the dialog', async () => {
     const onOpenChange = vi.fn();
     renderWithI18n(
-      <TooltipProvider delayDuration={0}>
+      <TooltipProvider>
         <Dialog open onOpenChange={onOpenChange}>
           <DialogContent>
             <DialogTitle>Screenshot preview</DialogTitle>
             <Tooltip>
-              <TooltipTrigger asChild>
-                <Button>Remove</Button>
-              </TooltipTrigger>
+              <TooltipTrigger render={<Button>Remove</Button>} />
               <TooltipContent>Remove the screenshot</TooltipContent>
             </Tooltip>
           </DialogContent>
@@ -285,4 +283,73 @@ test('on the desktop host a dialog hosting an alert dialog keeps a drag strip fo
 
   expect(screen.getByTestId('dialog-drag-strip')).toBeInTheDocument();
   expect(screen.getByTestId('alert-dialog-drag-strip')).toBeInTheDocument();
+});
+
+describe('the window drag band above an open dialog', () => {
+  withAppStylesheet();
+
+  async function openTallDialog() {
+    renderWithI18n(
+      <Dialog open>
+        <DialogContent showCloseButton={false}>
+          <DialogTitle>Settings</DialogTitle>
+          <DialogBody>
+            <div className="h-[200dvh]" />
+          </DialogBody>
+        </DialogContent>
+      </Dialog>,
+    );
+    const dialog = await screen.findByRole('dialog', { name: 'Settings' });
+    await vi.waitFor(() => expect(dialog.getAnimations()).toHaveLength(0));
+    return dialog;
+  }
+
+  function appRegion(element: Element) {
+    return getComputedStyle(element).getPropertyValue('-webkit-app-region');
+  }
+
+  test('on the desktop host the band is a drag region over the backdrop, is never the hit target itself, and stays clear of the tallest dialog', async () => {
+    vi.stubGlobal('okDesktop', {});
+    const dialog = await openTallDialog();
+    const strip = screen.getByTestId('dialog-drag-strip');
+    const backdrop = document.querySelector('[data-slot="dialog-overlay"]');
+    if (backdrop === null) throw new Error('The dialog shows no backdrop');
+    const band = strip.getBoundingClientRect();
+
+    expect([backdrop, strip, dialog].map(appRegion)).toEqual(['no-drag', 'drag', 'no-drag']);
+    expect(backdrop.compareDocumentPosition(strip)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(strip.compareDocumentPosition(dialog)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(band).toMatchObject({ top: 0, left: 0, width: window.innerWidth });
+    expect(band.height).toBeGreaterThan(0);
+    expect(document.elementFromPoint(band.width / 2, band.height / 2)).toBe(backdrop);
+    expect(dialog.getBoundingClientRect().top).toBeGreaterThanOrEqual(band.bottom);
+  });
+
+  test('a menu opened inside the dialog takes the band out of the drag region', async () => {
+    vi.stubGlobal('okDesktop', {});
+    renderWithI18n(
+      <Dialog open>
+        <DialogContent>
+          <DialogTitle>Settings</DialogTitle>
+          <DropdownMenu>
+            <DropdownMenuTrigger>Actions</DropdownMenuTrigger>
+            <DropdownMenuContent>
+              <DropdownMenuItem>Rename</DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </DialogContent>
+      </Dialog>,
+    );
+    await userEvent.click(await screen.findByRole('button', { name: 'Actions' }));
+    await screen.findByRole('menu');
+
+    expect(appRegion(screen.getByTestId('dialog-drag-strip'))).toBe('no-drag');
+  });
+
+  test('off the desktop host there is no band, and the tallest dialog uses that room', async () => {
+    const dialog = await openTallDialog();
+
+    expect(screen.queryByTestId('dialog-drag-strip')).toBeNull();
+    expect(dialog.getBoundingClientRect().top).toBeLessThan(48);
+  });
 });

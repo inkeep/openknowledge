@@ -7,7 +7,6 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { Button } from '@/components/ui/base-button';
 import { BaseToaster } from '@/components/ui/base-toast';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import type { ApplyAgentConnectionsResult } from '@/lib/agent-connections';
 import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
 import { i18n } from '@/lib/i18n';
@@ -74,12 +73,10 @@ function renderGate(
   render(
     <I18nProvider i18n={i18n}>
       <device.Wrapper>
-        <TooltipProvider>
-          <ExternalHandoffGateProvider applyConnections={applyConnections}>
-            {children}
-          </ExternalHandoffGateProvider>
-          <BaseToaster />
-        </TooltipProvider>
+        <ExternalHandoffGateProvider applyConnections={applyConnections}>
+          {children}
+        </ExternalHandoffGateProvider>
+        <BaseToaster />
       </device.Wrapper>
     </I18nProvider>,
   );

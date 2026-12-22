@@ -3,7 +3,6 @@ import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } fro
 import { userEvent } from 'vitest/browser';
 import { markPageAsCloudWeb } from '@/cloud-web/cloud-web-shell.test-helper';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { bindBrowserBrainPrincipal, setBrowserBrainId } from '@/lib/brain-capabilities';
 import { brainPrincipalFor } from '@/lib/brain-role-principal.test-helper';
 import { publishStudioPaths } from '@/lib/studio-doc-views';
@@ -114,11 +113,7 @@ async function openTabMenu(tabs: string[], tabName: string) {
   rig.tabs = tabs;
   setBrowserBrainId('11111111-2222-4333-8444-555555555555');
   bindBrowserBrainPrincipal(brainPrincipalFor('editor'));
-  renderWithI18n(
-    <TooltipProvider>
-      <EditorTabs paneId="pane-a" />
-    </TooltipProvider>,
-  );
+  renderWithI18n(<EditorTabs paneId="pane-a" />);
   const tab = screen
     .getAllByRole('button', { name: tabName })
     .find((element) => element.tagName === 'BUTTON' && !element.hasAttribute('data-sortable-id'));
