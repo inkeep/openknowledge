@@ -233,7 +233,7 @@ function insertRow(
   if (table === 'folders' || table === 'symlinks') tx.wrote('folder');
 }
 
-function importedFolderPath(
+export function importedFolderPath(
   tx: BrainTransaction,
   parentFolderId: string | null,
 ): string | undefined {

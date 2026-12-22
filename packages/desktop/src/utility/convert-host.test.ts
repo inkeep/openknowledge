@@ -3,6 +3,7 @@ import {
   chmod,
   mkdir,
   mkdtemp,
+  readdir,
   readFile,
   realpath,
   rename,
@@ -416,6 +417,104 @@ test('a folder export reports the bytes its pages take and the bytes of its atta
     'batches',
   ]);
 });
+
+const variedBytes = (label: string, bytes: number) =>
+  createHash('shake256', { outputLength: bytes }).update(label).digest();
+
+async function diskBytes(directory: string): Promise<number> {
+  let bytes = 0;
+  for (const entry of await readdir(directory, { recursive: true, withFileTypes: true }))
+    if (entry.isFile())
+      bytes += Math.ceil((await stat(join(entry.parentPath, entry.name))).size / 4096) * 4096;
+  return bytes;
+}
+
+test.each([true, false])(
+  'the space a folder move asks for covers its upload and the folder it connects without doubling the larger one, with history %s',
+  async (history) => {
+    const root = await realpath(await mkdtemp(join(tmpdir(), 'ok-convert-host-space-')));
+    made.push(root);
+    const folder = join(root, 'handbook');
+    const stateRoot = join(root, 'state');
+    const outDir = join(root, 'out');
+    const syncDir = join(root, 'sync');
+    await mkdir(join(folder, '.openknowledge'), { recursive: true });
+    await mkdir(stateRoot);
+    const pages = [
+      variedBytes('base64', 150 * 1024).toString('base64'),
+      variedBytes('hex', 60 * 1024).toString('hex'),
+      ...Array.from({ length: 12 }, (_, index) =>
+        `# Plan ${index}\n\n${'The same sentence again. '.repeat(40)}\n\n`.repeat(100),
+      ),
+      ...Array.from({ length: 40 }, (_, index) => `# Page ${index}\n`),
+    ];
+    for (const [index, page] of pages.entries())
+      await writeFile(join(folder, `page-${index}.md`), page);
+    const runtime = await local.openLocalBrainRuntime({
+      folder,
+      projectDir: folder,
+      stateRoot,
+      resident: async () => undefined,
+      invalidateResident: async () => undefined,
+      onError: (error) => {
+        throw error;
+      },
+    });
+    await runtime.close();
+    const context = {
+      modules: { local, daemon, receipt, records, binding, named },
+      nativeBindingRoot: undefined,
+      stateRoot,
+    };
+    const project = {
+      kind: 'folder',
+      projectDir: folder,
+      contentDir: folder,
+      name: 'handbook',
+    } as const;
+    const maxFileBytes = CLOUD_UPLOAD_LIMITS.maxSize;
+    const inventory = await handleConvertHostRequest(context, {
+      kind: 'inventory',
+      project,
+      maxFileBytes,
+    });
+    if (!('latestSpaceBytes' in inventory)) throw new Error('expected an inventory');
+    const owner = { stateRoot, localBrainId: runtime.project.projectId, ...destination };
+    await local.markBrainConverting(folder, owner);
+    const exported = await handleConvertHostRequest(context, {
+      kind: 'export',
+      ...move,
+      localBrainId: runtime.project.projectId,
+      project,
+      ownerLocalIds: [],
+      include: { history, comments: true, attachments: true, settings: true },
+      outDir,
+      maxFileBytes,
+    });
+    if (!('seedFile' in exported)) throw new Error('expected an export summary');
+    const uploading = await diskBytes(outDir);
+    for (const file of exported.batchFiles) await rm(file);
+    await local.markBrainConverted(folder, owner);
+    const seeded = await handleConvertHostRequest(context, {
+      kind: 'seed',
+      folder,
+      ...owner,
+      stateDir: syncDir,
+      workspaceId: 'workspace',
+      seedFile: exported.seedFile ?? '',
+      localOnly: [],
+      keptAttachments: [],
+      assets: [],
+    });
+
+    expect(seeded).toMatchObject({ seededDocuments: pages.length });
+    const connecting = (await diskBytes(outDir)) + (await diskBytes(syncDir));
+    const written = Math.max(uploading, connecting);
+    const asked = history ? inventory.historySpaceBytes : inventory.latestSpaceBytes;
+    expect(asked).toBeGreaterThan(written);
+    expect(asked).toBeLessThan(written * 2);
+  },
+);
 
 test.each([
   {

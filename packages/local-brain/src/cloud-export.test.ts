@@ -326,30 +326,6 @@ test('inventory reads a folder without changing the brain database', async () =>
   expect(await readFile(databasePath)).toEqual(before);
 });
 
-test('the folder estimate includes both replica updates and source text for clean pages', async () => {
-  await startRuntime();
-  await stopRuntime();
-  const options = {
-    maxFileBytes: MOVE_LIMIT_BYTES,
-    contentDir: folder,
-    projectDir: folder,
-    stateRoot,
-    ownerLocalIds: [OWNER],
-  };
-
-  const inventory = await inventoryLocalBrainForCloud(options);
-  const exported = await exportLocalBrainForCloud({
-    ...options,
-    include: { history: true, comments: true, attachments: true, settings: true },
-  });
-  expect(inventory.estimatedScratchBytes).toBe(
-    exported.seeds.reduce(
-      (total, seed) => total + seed.replicaUpdate.byteLength + seed.baseBytes.byteLength,
-      0,
-    ),
-  );
-});
-
 test('inventory of a folder no store-backed host imported is refused as not a local brain, whether no server holds it or one that keeps no store does', async () => {
   const notLocal = { name: 'NotLocalBrainError', code: 'not-local-brain' };
   const inventory = () =>

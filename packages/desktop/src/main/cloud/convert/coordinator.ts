@@ -204,6 +204,7 @@ export interface CloudConvertCoordinatorDeps {
   readonly availableScratchBytes: (volume: 'app' | 'temp') => Promise<number>;
   readonly makeTempDir: () => Promise<string>;
   readonly removeDir: (path: string) => Promise<void>;
+  readonly removeFile: (path: string) => Promise<void>;
   readonly pathExists: (path: string) => boolean;
   readonly sleep: (ms: number) => Promise<void>;
   readonly now: () => number;
@@ -1251,6 +1252,20 @@ export function createCloudConvertCoordinator(
     deps.logger.info({ attemptId: attempt.id, brainId: attempt.projectId }, 'cloud.convert.ready');
   }
 
+  async function removeUploadedBatches(
+    attempt: Attempt,
+    exported: ConvertExportSummary,
+  ): Promise<void> {
+    try {
+      for (const file of exported.batchFiles) await deps.removeFile(file);
+    } catch (err) {
+      deps.logger.warn(
+        { attemptId: attempt.id, err: errorMessage(err) },
+        'cloud.convert.batch-cleanup-failed',
+      );
+    }
+  }
+
   async function removeOutDir(attempt: Attempt): Promise<void> {
     const outDir = attempt.outDir;
     if (outDir === null) return;
@@ -1847,6 +1862,7 @@ export function createCloudConvertCoordinator(
     await seal(attempt, client, expected);
     logStep(attempt, 'sealed', { attachments: attempt.assetIds.size });
     const sealed = saveMove(sealing, {}, 'sealed');
+    await removeUploadedBatches(attempt, summary);
 
     send(attempt, { kind: 'stage-reached', stage: 'connecting' });
     await mark(host, sealed, 'converted');
@@ -2369,9 +2385,9 @@ export function createCloudConvertCoordinator(
         } finally {
           if (!attemptHost) host.dispose();
         }
-        const estimatedScratchBytes =
-          inventory.estimatedScratchBytes +
-          (attempt.input.include.history ? inventory.historyBytes : 0);
+        const estimatedScratchBytes = attempt.input.include.history
+          ? inventory.historySpaceBytes
+          : inventory.latestSpaceBytes;
         void run(attempt, estimatedScratchBytes, attemptHost).finally(lifecycle.release);
         started = true;
         return { ok: true, attemptId: attempt.id };

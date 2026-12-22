@@ -1,4 +1,5 @@
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { fstatSync } from 'node:fs';
 import { DOCUMENT_OPEN_BYTE_LIMIT } from '@inkeep/openknowledge-core/constants/document-open';
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import {
@@ -32,6 +33,7 @@ import {
   BrainImportBatchSchema,
   BrainImportManifestSchema,
   BrainImportRefusedError,
+  encodeImportValue,
 } from './format.ts';
 import { importedContributorId, normalizeOwnerLocalIds } from './principals.ts';
 import { computeBrainImportReceipt, diffBrainImportReceipts } from './receipt.ts';
@@ -650,6 +652,179 @@ test('an import is refused into a brain that already has documents', async () =>
     BrainImportRefusedError,
   );
 });
+
+const oneRowPerBatch = (batches: readonly BrainImportBatch[]) =>
+  batches.flatMap((batch) => batch.rows.map((row) => ({ ...batch, rows: [row] })));
+
+const updatesBeforeChunks = (batches: readonly BrainImportBatch[]) => {
+  const first = batches.findIndex((batch) => batch.table === 'doc_updates');
+  const content = batches.filter(
+    ({ table }) => table === 'doc_updates' || table === 'doc_update_chunks',
+  );
+  return [
+    ...batches.slice(0, first),
+    ...content.filter(({ table }) => table === 'doc_updates'),
+    ...content.filter(({ table }) => table === 'doc_update_chunks'),
+    ...batches.slice(first).filter((batch) => !content.includes(batch)),
+  ];
+};
+
+test.each([
+  ['with a page’s edits split across batches', oneRowPerBatch],
+  ['with the rest of each large page after every page', updatesBeforeChunks],
+])(
+  'the expected receipt matches a full import %s, a page without edits included',
+  async (_, arrange) => {
+    await seedSource();
+    const second = await sourceStorage.docRegistry.create(storedDocumentPath('guides/large.md'));
+    const epoch = sourceStorage.docRegistry.currentEpochForPath(
+      storedDocumentPath('guides/large.md'),
+    );
+    const empty = await sourceStorage.docRegistry.create(storedDocumentPath('empty.md'));
+    if (!second.ok || !empty.ok || !epoch) throw new Error('fixture create failed');
+    const large = new Y.Doc();
+    large.getText('source').insert(0, 'z'.repeat(400 * 1024));
+    large.getMap('metadata').set('payload', 'w'.repeat(900 * 1024));
+    await appendUpdate(second.id, epoch, 1, Y.encodeStateAsUpdate(large), OTHER_LOCAL);
+    large.destroy();
+    const built = await buildBrainImportManifest(source, { ownerLocalIds: [OWNER_LOCAL] });
+    const batches = arrange(built.batches);
+    const manifest = { ...built.manifest, batches: batches.length };
+    const cloud = await freshDb();
+    await importInto(cloud, randomUUID(), batches);
+
+    const expected = await computeExpectedImportReceipt(manifest, batches, {
+      ownerSubject: OWNER_SUBJECT,
+    });
+
+    expect(expected).toEqual(await cloud.transaction((tx) => computeBrainImportReceipt(tx)));
+    expect(expected.counts).toMatchObject({ docs: 4, updates: 5 });
+  },
+);
+
+const otherText = () => {
+  const { bytes, doc } = updateFor('Changed on the way.\n');
+  doc.destroy();
+  return { bytes0: encodeImportValue(bytes), total_bytes: bytes.byteLength, chunk_count: 1 };
+};
+
+test.each([
+  ['page text', 'doc_updates', { seq: 3 }, otherText],
+  ['the author of an edit', 'doc_updates', { seq: 2 }, () => ({ principal_id: OTHER_LOCAL })],
+  ['a comment’s text', 'comment_messages', { message_id: 'm1' }, () => ({ body: 'Changed' })],
+  [
+    'a folder name',
+    'folders',
+    { name: 'guides' },
+    () => ({ name: 'renamed', name_fold: 'renamed' }),
+  ],
+] as const)(
+  'a Cloud copy with a change to %s differs from the expected receipt',
+  async (_, table, target, change) => {
+    await seedSource();
+    const { manifest, batches } = await buildBrainImportManifest(source, {
+      ownerLocalIds: [OWNER_LOCAL],
+    });
+    let changed = 0;
+    const altered = batches.map((batch) => ({
+      ...batch,
+      rows: batch.rows.map((row) => {
+        const isTarget =
+          batch.table === table &&
+          Object.entries(target).every(([column, value]) => row[column] === value);
+        if (!isTarget) return row;
+        changed++;
+        return { ...row, ...change() };
+      }),
+    }));
+    expect(changed).toBe(1);
+    const cloud = await freshDb();
+    await importInto(cloud, randomUUID(), altered);
+
+    const expected = await computeExpectedImportReceipt(manifest, batches, {
+      ownerSubject: OWNER_SUBJECT,
+    });
+
+    const stored = await cloud.transaction((tx) => computeBrainImportReceipt(tx));
+    expect(stored.counts).toEqual(expected.counts);
+    expect(stored.digest).not.toBe(expected.digest);
+  },
+);
+
+test('an edit that arrives after its page was checked stops the expected receipt', async () => {
+  const { notesId } = await seedSource();
+  const { manifest, batches } = await buildBrainImportManifest(source, {
+    ownerLocalIds: [OWNER_LOCAL],
+  });
+  const rows = oneRowPerBatch(batches);
+  const last = rows.findLastIndex(
+    (batch) => batch.table === 'doc_updates' && batch.rows[0]?.doc_id === notesId,
+  );
+  const late = rows[last];
+  if (!late) throw new Error('fixture has no edit to move');
+  const other = rows.filter(
+    (batch) => batch.table === 'doc_updates' && batch.rows[0]?.doc_id !== notesId,
+  );
+  const otherChunks = rows.filter((batch) => batch.table === 'doc_update_chunks');
+  const head = rows.filter(
+    (batch, index) => index !== last && !other.includes(batch) && !otherChunks.includes(batch),
+  );
+  const reordered = [...head, ...other, ...otherChunks, late];
+
+  await expect(
+    computeExpectedImportReceipt({ ...manifest, batches: reordered.length }, reordered, {
+      ownerSubject: OWNER_SUBJECT,
+    }),
+  ).rejects.toThrow(`Content for document ${notesId} arrived after the document was verified`);
+});
+
+function unlinkedFileBytes(): number {
+  let bytes = 0;
+  for (let fd = 0; fd < 1024; fd++) {
+    try {
+      const file = fstatSync(fd);
+      if (file.isFile() && file.nlink === 0) bytes += file.size;
+    } catch {}
+  }
+  return bytes;
+}
+
+test.skipIf(process.platform === 'win32')(
+  'the expected receipt keeps no more than a few pages on disk at a time',
+  async () => {
+    const pages = 48;
+    const pageBytes = 480 * 1024;
+    for (let index = 0; index < pages; index++) {
+      const path = storedDocumentPath(`page-${index}.md`);
+      const created = await sourceStorage.docRegistry.create(path);
+      const epoch = sourceStorage.docRegistry.currentEpochForPath(path);
+      if (!created.ok || !epoch) throw new Error('fixture create failed');
+      const { bytes, doc } = updateFor(randomBytes(pageBytes / 2).toString('hex'));
+      doc.destroy();
+      await appendUpdate(created.id, epoch, 1, bytes, OWNER_LOCAL);
+    }
+    const { manifest, batches } = await buildBrainImportManifest(source, {
+      ownerLocalIds: [OWNER_LOCAL],
+      batchBytes: 1024 * 1024,
+    });
+    const before = unlinkedFileBytes();
+    let peak = 0;
+    async function* sampled() {
+      for (const batch of batches) {
+        yield batch;
+        peak = Math.max(peak, unlinkedFileBytes() - before);
+      }
+    }
+
+    const receipt = await computeExpectedImportReceipt(manifest, sampled(), {
+      ownerSubject: OWNER_SUBJECT,
+    });
+
+    expect(receipt.counts.docs).toBe(pages);
+    expect(peak).toBeGreaterThan(0);
+    expect(peak).toBeLessThan((pages * pageBytes) / 4);
+  },
+);
 
 test('a tampered update fails receipt comparison', async () => {
   await seedSource();

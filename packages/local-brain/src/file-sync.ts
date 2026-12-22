@@ -166,6 +166,7 @@ import {
   type FolderWait,
   type PublicationFailure,
 } from './publication-failure.ts';
+import { packScratchBytes, unpackScratchBytes } from './scratch-bytes.ts';
 
 export type LocalNamespaceChange =
   | { readonly kind: 'created'; readonly path: DocumentPath }
@@ -3697,14 +3698,14 @@ class InventorySnapshot {
   }
 
   save(file: ImportedFile): ImportedFile {
-    this.#save.run(file.relPath, file.bytes);
+    this.#save.run(file.relPath, packScratchBytes(file.bytes));
     return { ...file, bytes: NO_BYTES };
   }
 
   read(file: ImportedFile): ImportedFile {
-    const bytes = this.#load.get(file.relPath)?.bytes;
-    if (!(bytes instanceof Uint8Array)) throw new Error('Missing file in the move snapshot');
-    return { ...file, bytes };
+    const packed = this.#load.get(file.relPath)?.bytes;
+    if (!(packed instanceof Uint8Array)) throw new Error('Missing file in the move snapshot');
+    return { ...file, bytes: unpackScratchBytes(packed) };
   }
 
   [Symbol.dispose]() {

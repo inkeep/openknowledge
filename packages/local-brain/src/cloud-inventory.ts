@@ -66,8 +66,8 @@ export interface CloudConversionCounts {
 }
 
 export interface CloudConversionInventory {
-  readonly estimatedScratchBytes: number;
-  readonly historyBytes: number;
+  readonly latestSpaceBytes: number;
+  readonly historySpaceBytes: number;
   readonly projectName: string;
   readonly projectDescription: string;
   readonly kind: 'folder' | 'app-only';
@@ -108,6 +108,10 @@ export class LocalBrainHeldByOpenError extends Error {
 function storeBackedHostServes(brainDir: string): boolean {
   const lock = readServerLock(getLocalDir(brainDir));
   return lock !== null && lock.draining !== true && lockServesV1BrainFamilies(lock);
+}
+
+function folderSpaceBytes(pages: DocumentPreflight, uploadBytes: number): number {
+  return pages.folderSnapshotBytes + Math.max(uploadBytes, pages.folderSyncBytes);
 }
 
 export async function inventoryLocalBrainForCloud(
@@ -248,10 +252,8 @@ export async function inventoryLocalBrainForCloud(
     scan.nameCollisions,
   );
   return {
-    estimatedScratchBytes:
-      database.pages.estimatedScratchBytes +
-      database.pages.pages.reduce((sum, page) => sum + page.sourceBytes, 0),
-    historyBytes: database.pages.stats.historyBytes,
+    latestSpaceBytes: folderSpaceBytes(database.pages, database.pages.latestSpaceBytes),
+    historySpaceBytes: folderSpaceBytes(database.pages, database.pages.historySpaceBytes),
     projectName: database.name,
     projectDescription: database.description,
     kind: 'folder',

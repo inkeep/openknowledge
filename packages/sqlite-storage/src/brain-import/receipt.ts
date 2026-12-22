@@ -49,7 +49,7 @@ function line(tag: string, values: readonly unknown[]): string {
   return [tag, ...values.map(field)].join('|');
 }
 
-interface DocumentReceipt {
+export interface DocumentReceipt {
   readonly documentId: string;
   readonly digest: string;
   readonly updates: number;
@@ -57,17 +57,18 @@ interface DocumentReceipt {
 }
 
 export interface BrainImportReceiptOptions {
+  readonly verifiedDocuments?: ReadonlyMap<string, DocumentReceipt>;
   readonly onPageBytes?: (bytes: number, path: string) => void;
 }
 
-interface ReceiptDocumentRow {
+export interface ReceiptDocumentRow {
   readonly doc_id: string;
   readonly parent_folder_id: string | null;
   readonly name: string;
   readonly current_epoch: string;
 }
 
-const DOCUMENT_COLUMNS = 'doc_id, parent_folder_id, name, current_epoch';
+export const RECEIPT_DOCUMENT_COLUMNS = 'doc_id, parent_folder_id, name, current_epoch';
 
 function folderPaths(tx: BrainTransaction) {
   const folderRows = tx.query<{ folder_id: string; parent_folder_id: string | null; name: string }>(
@@ -103,7 +104,7 @@ function* receiptRows<R extends object>(
   }
 }
 
-function documentReceipt(
+export function computeDocumentReceipt(
   tx: BrainTransaction,
   doc: ReceiptDocumentRow,
   refuseOversizedAt: (doc: ReceiptDocumentRow) => string,
@@ -164,14 +165,16 @@ export function computeBrainImportReceipt(
     overall.update(`${line('F', [row.folder_id, row.parent_folder_id, row.name])}\n`);
 
   const docRows = tx.query<ReceiptDocumentRow>(
-    `SELECT ${DOCUMENT_COLUMNS} FROM docs WHERE deleted_at IS NULL ORDER BY doc_id`,
+    `SELECT ${RECEIPT_DOCUMENT_COLUMNS} FROM docs WHERE deleted_at IS NULL ORDER BY doc_id`,
   ).rows;
   const documents: { documentId: string; digest: string }[] = [];
   let updates = 0;
   const refuseOversizedAt = (doc: ReceiptDocumentRow) =>
     `${folderPath(doc.parent_folder_id)}${doc.name}`;
   for (const doc of docRows) {
-    const receipt = documentReceipt(tx, doc, refuseOversizedAt);
+    const receipt =
+      options.verifiedDocuments?.get(doc.doc_id) ??
+      computeDocumentReceipt(tx, doc, refuseOversizedAt);
     options.onPageBytes?.(receipt.sourceBytes, refuseOversizedAt(doc));
     updates += receipt.updates;
     documents.push({ documentId: doc.doc_id, digest: receipt.digest });

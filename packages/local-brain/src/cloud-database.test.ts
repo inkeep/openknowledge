@@ -117,7 +117,9 @@ test.each([
     }).toEqual(lands);
     const kept = lands.documents === 1 && !metadata;
     expect(preflight.stats.historyEntries).toBe(kept ? 1 : 0);
-    expect(preflight.stats.historyBytes).toBe(kept ? Y.encodeStateAsUpdate(doc).byteLength : 0);
+    expect(preflight.stats.history.get(docId)).toEqual(
+      kept ? { entries: 1, bytes: Y.encodeStateAsUpdate(doc).byteLength } : undefined,
+    );
   } finally {
     doc.destroy();
     db.close();

@@ -120,8 +120,8 @@ function inventory(overrides: Partial<ConvertInventory> = {}): ConvertInventory 
     localBrainId: localBrain(1).brainId,
     projectName: 'notes',
     projectDescription: '',
-    estimatedScratchBytes: 2048,
-    historyBytes: 4096,
+    latestSpaceBytes: 2048,
+    historySpaceBytes: 6144,
     counts: { documents: 2, historyEntries: 5, comments: 1, attachments: 1 },
     privateCommentsFromOthers: 0,
     readOnlyPages: { count: 0, examples: [] },
@@ -881,6 +881,9 @@ function createRig(options: RigOptions = {}) {
       removedDirs.push(path);
       exportRemoved.resolve();
     },
+    removeFile: async (path) => {
+      calls.push(`remove:${path}`);
+    },
     pathExists: (path) => !(options.missing ?? []).includes(path),
     sleep: async (ms) => {
       time += ms;
@@ -1483,6 +1486,7 @@ describe('cloud convert coordinator', () => {
       'host:mark:converting',
       'host:export',
       'host:expected-receipt',
+      ...EXPORTED.batchFiles.map((file) => `remove:${file}`),
       'host:mark:converted',
       `forget:${localBrain(1).brainId}`,
       `open:${BRAIN_URL}:${WINDOW}`,
@@ -4202,6 +4206,22 @@ describe('cloud convert coordinator', () => {
     await rig.coordinator.dismiss(rig.event, rig.attemptId);
     expect(rig.calls).toContain(`reopen:/work/notes:${WINDOW}:folder`);
   });
+
+  test.each(['frees', 'cannot free'])(
+    'a sealed move that %s its uploaded batches still connects the folder',
+    async (outcome) => {
+      const rig = createRig();
+      if (outcome === 'cannot free')
+        vi.spyOn(rig.deps, 'removeFile').mockRejectedValue(new Error('EPERM'));
+      await rig.coordinator.start(rig.event, INPUT);
+      expect(await rig.settle()).toMatchObject({ stage: 'ready' });
+
+      const removed = EXPORTED.batchFiles.map((file) => `remove:${file}`);
+      const steps = rig.calls.filter((call) => removed.includes(call) || call === 'host:seed');
+      expect(steps).toEqual(outcome === 'frees' ? [...removed, 'host:seed'] : ['host:seed']);
+      expect(rig.cloud.batches).toHaveLength(EXPORTED.batchFiles.length);
+    },
+  );
 
   test('an immediate receipt failure stops uploads before sending a batch', async () => {
     const rig = createRig({

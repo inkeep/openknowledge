@@ -3,6 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { mkdtemp, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { constants, zstdCompressSync } from 'node:zlib';
 import { CLOUD_INTAKE_MAX_ASSET_BYTES, DOCUMENT_OPEN_BYTE_LIMIT } from '@inkeep/openknowledge-core';
 import type { DocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
@@ -18,6 +19,7 @@ import {
   normalizeOwnerLocalIds,
   sealBrainImport,
 } from '@inkeep/openknowledge-sqlite-storage/brain-import';
+import { ImportBatchCodec } from '@inkeep/openknowledge-sqlite-storage/brain-import/records';
 import { applyLocalBrainMigrations } from '@inkeep/openknowledge-sqlite-storage/db/migrate';
 import { UNATTRIBUTED } from '@inkeep/openknowledge-sqlite-storage/db/writer-attribution';
 import {
@@ -221,19 +223,22 @@ test('inventory of an app-only brain counts what moves and flags private comment
   const inventory = await inventoryNamedBrainForCloud({ name: 'notes', brainsRoot });
   expect(await readFile(brain.databasePath)).toEqual(before);
   const db = openNodeSqliteDb(brain.databasePath, { fileMustExist: true });
-  let storedBytes = 0;
+  let longestHistoryBytes = 0;
   try {
-    const updates = await db.query<{ bytes: number }>(
-      'SELECT length(bytes0) AS bytes FROM doc_updates UNION ALL SELECT length(bytes) AS bytes FROM doc_update_chunks',
+    const histories = await db.query<{ bytes: number }>(
+      `SELECT SUM(bytes) AS bytes FROM (
+         SELECT doc_id, length(bytes0) AS bytes FROM doc_updates
+         UNION ALL SELECT doc_id, length(bytes) AS bytes FROM doc_update_chunks
+       ) GROUP BY doc_id`,
     );
-    expect(updates.rows.length).toBeGreaterThan(4);
-    storedBytes = updates.rows.reduce((sum, row) => sum + Number(row.bytes), 0);
+    longestHistoryBytes = Math.max(...histories.rows.map((row) => Number(row.bytes)));
+    expect(longestHistoryBytes).toBeGreaterThan(DOCUMENT_OPEN_BYTE_LIMIT);
   } finally {
     db.close();
   }
   expect(inventory).toEqual({
-    estimatedScratchBytes: expect.any(Number),
-    historyBytes: storedBytes,
+    latestSpaceBytes: expect.any(Number),
+    historySpaceBytes: expect.any(Number),
     projectName: 'notes',
     projectDescription: '',
     kind: 'app-only',
@@ -245,10 +250,63 @@ test('inventory of an app-only brain counts what moves and flags private comment
     blockers: [],
     settings: { 'validation.links': 'off' },
   });
+  expect(inventory.historySpaceBytes).toBeGreaterThanOrEqual(longestHistoryBytes);
   expect(await readNamedBrainOwnerLocalIdsForCloud({ name: 'notes', brainsRoot })).toEqual({
     ids: [brain.principal.id],
   });
 });
+
+const variedText = (bytes: number) =>
+  createHash('shake256', { outputLength: bytes }).update('varied').digest('base64');
+
+const PAGES_TO_SIZE: Record<string, () => ((doc: Y.Doc) => void)[]> = {
+  'typed one character at a time': () =>
+    Array.from(variedText(1000), (character, index) => (doc) => {
+      doc.getText('source').insert(index % 2 ? 0 : index, character);
+    }),
+  'whose varied text was replaced': () => [
+    (doc) => doc.getText('source').insert(0, variedText(150 * 1024)),
+    (doc) => doc.getText('source').delete(0, doc.getText('source').length),
+    (doc) => doc.getText('source').insert(0, 'a'.repeat(1000)),
+  ],
+  'with 3 MiB of repeated data': () => [
+    (doc) => doc.getMap('metadata').set('payload', 'y'.repeat(3 * 1024 * 1024)),
+  ],
+};
+
+test.each(
+  Object.keys(PAGES_TO_SIZE).flatMap((page) => [
+    { page, history: true },
+    { page, history: false },
+  ]),
+)(
+  'the space estimate covers the compressed batches and the largest page of a brain with a page $page, with history $history',
+  async ({ page, history }) => {
+    await writeDocument(storedDocumentPath('sized.md'), PAGES_TO_SIZE[page]?.() ?? []);
+
+    const inventory = await inventoryNamedBrainForCloud({ name: 'notes', brainsRoot });
+    const { batches } = await exportNamedBrainForCloud({
+      name: 'notes',
+      brainsRoot,
+      ownerLocalIds: [brain.principal.id],
+      include: { history, comments: true, attachments: true, settings: true },
+    });
+
+    let staged = 0;
+    const held = new Map<unknown, number>();
+    for (const batch of batches) {
+      if (batch.table !== 'doc_updates' && batch.table !== 'doc_update_chunks') continue;
+      staged += zstdCompressSync(JSON.stringify(ImportBatchCodec.encode(batch)), {
+        params: { [constants.ZSTD_c_compressionLevel]: 1 },
+      }).byteLength;
+      if (batch.table === 'doc_updates')
+        for (const row of batch.rows)
+          held.set(row.doc_id, (held.get(row.doc_id) ?? 0) + Number(row.total_bytes));
+    }
+    const asked = history ? inventory.historySpaceBytes : inventory.latestSpaceBytes;
+    expect(asked).toBeGreaterThan(staged + Math.max(...held.values()));
+  },
+);
 
 function git(cwd: string, ...args: string[]): void {
   execFileSync('git', args, {
@@ -539,7 +597,7 @@ test.each([
     const exported = await exportAll();
 
     const bytes = new TextEncoder().encode(source);
-    expect(inventory.estimatedScratchBytes).toBeGreaterThanOrEqual(bytes.length);
+    expect(inventory.latestSpaceBytes).toBeGreaterThanOrEqual(bytes.length);
     expect(exported.attachments).toEqual(
       readOnly
         ? [

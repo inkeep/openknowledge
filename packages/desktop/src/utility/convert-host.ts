@@ -120,8 +120,8 @@ type InventorySummary = Omit<ConvertInventory, 'settings' | 'waiting' | 'localBr
 
 function inventorySummary(result: InventorySummary): InventorySummary {
   return {
-    estimatedScratchBytes: result.estimatedScratchBytes,
-    historyBytes: result.historyBytes,
+    latestSpaceBytes: result.latestSpaceBytes,
+    historySpaceBytes: result.historySpaceBytes,
     projectName: result.projectName,
     projectDescription: result.projectDescription,
     counts: result.counts,

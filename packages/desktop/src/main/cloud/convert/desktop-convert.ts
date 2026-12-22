@@ -223,6 +223,7 @@ export function createDesktopConvertCoordinator(
       return mkdtemp(join(scratch, 'move-'));
     },
     removeDir: (path) => rm(path, { recursive: true, force: true }),
+    removeFile: (path) => rm(path, { force: true }),
     pathExists: (path) => existsSync(path),
     sleep: (ms) => new Promise((done) => setTimeout(done, ms)),
     now: Date.now,

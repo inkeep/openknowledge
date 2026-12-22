@@ -51,6 +51,7 @@ import { documentStorageCounts } from '@inkeep/openknowledge-sqlite-storage/spac
 import * as Y from 'yjs';
 import type { WaitingRow } from './cloud-waiting.ts';
 import { lexicalDocClass } from './document-class.ts';
+import { packScratchBytes } from './scratch-bytes.ts';
 
 export interface NativeBindingChoice {
   readonly nativeBinding?: string;
@@ -82,10 +83,15 @@ export async function openBrainDatabaseForReading(
 
 const LIVE_DOCS = 'SELECT doc_id FROM docs WHERE deleted_at IS NULL';
 
+interface StoredHistory {
+  readonly entries: number;
+  readonly bytes: number;
+}
+
 interface BrainDatabaseStats {
   readonly documents: number;
   readonly historyEntries: number;
-  readonly historyBytes: number;
+  readonly history: ReadonlyMap<string, StoredHistory>;
   readonly commentThreads: number;
   readonly privateThreadsFromOthers: number;
 }
@@ -162,11 +168,11 @@ async function readBrainDatabaseStats(
      FROM doc_updates WHERE doc_id IN (${LIVE_DOCS}) GROUP BY doc_id`,
   );
   let historyEntries = 0;
-  let historyBytes = 0;
+  const history = new Map<string, StoredHistory>();
   for (const row of updates.rows) {
     if (!withHistory.has(row.doc_id)) continue;
     historyEntries += Number(row.entries);
-    historyBytes += Number(row.bytes);
+    history.set(row.doc_id, { entries: Number(row.entries), bytes: Number(row.bytes) });
   }
   const threads = (
     await db.query<{ thread_id: string; doc_id: string; visibility: string; created_by: string }>(
@@ -176,7 +182,7 @@ async function readBrainDatabaseStats(
   return {
     documents: pages.size,
     historyEntries,
-    historyBytes,
+    history,
     commentThreads: threads.length,
     privateThreadsFromOthers: threads.filter(
       (row) => row.visibility === 'private' && !isOwnerPrincipal(row.created_by, ownerLocalIds),
@@ -396,8 +402,28 @@ async function measureDocument(db: BrainDb, document: LiveDocument) {
   }
 }
 
+const DISK_BLOCK_BYTES = 4096;
+const SNAPSHOT_FILES_PER_PAGE = 2;
+const SNAPSHOT_INDEX_ENTRY_BYTES = 1024;
+const SYNC_BLOBS_PER_PAGE = 2;
+const PACKED_RECORD_BYTES = 512;
+const PACKED_HISTORY_RECORD_BYTES = 64;
+
+function packedBatchBytes(update: Uint8Array): number {
+  let bytes = 0;
+  for (let offset = 0; offset < update.byteLength; offset += PAYLOAD_CHUNK_BYTES) {
+    const chunk = update.subarray(offset, offset + PAYLOAD_CHUNK_BYTES);
+    bytes +=
+      PACKED_RECORD_BYTES + packScratchBytes(Buffer.from(chunk).toString('base64')).byteLength;
+  }
+  return bytes;
+}
+
 export interface DocumentPreflight {
-  readonly estimatedScratchBytes: number;
+  readonly latestSpaceBytes: number;
+  readonly historySpaceBytes: number;
+  readonly folderSnapshotBytes: number;
+  readonly folderSyncBytes: number;
   readonly readOnlyBytes: number;
   readonly stats: BrainDatabaseStats;
   readonly pages: readonly MeasuredDocument[];
@@ -415,13 +441,15 @@ export async function preflightDocuments(
   onPage?: (page: PageText) => Promise<void>,
 ): Promise<DocumentPreflight> {
   const measured: MeasuredDocument[] = [];
-  let estimatedScratchBytes = 0;
+  const staged = new Map<string, { readonly batch: number; readonly update: number }>();
+  let folderSnapshotBytes = 0;
+  let folderSyncBytes = 0;
   let readOnlyBytes = 0;
   const readOnlyPages: string[] = [];
   const tooLargePages: string[] = [];
   const pagesWithOversizedHistory: string[] = [];
   for (const document of documents) {
-    const { measured: page, source } = await measureDocument(db, document);
+    const { measured: page, source, update } = await measureDocument(db, document);
     if (page.disposition !== 'attachment') await onPage?.({ document, source });
     measured.push(page);
     const { disposition, sourceBytes, keepHistory } = page;
@@ -433,7 +461,15 @@ export async function preflightDocuments(
       }
       continue;
     }
-    estimatedScratchBytes += keepHistory ? page.stateBytes : sourceBytes;
+    const exported = exportedPageUpdate(page, source, update);
+    const batch = packedBatchBytes(exported);
+    staged.set(document.docId, { batch, update: exported.byteLength });
+    folderSnapshotBytes +=
+      batch +
+      packScratchBytes(source).byteLength +
+      SNAPSHOT_FILES_PER_PAGE * DISK_BLOCK_BYTES +
+      SNAPSHOT_INDEX_ENTRY_BYTES;
+    folderSyncBytes += exported.byteLength + sourceBytes + SYNC_BLOBS_PER_PAGE * DISK_BLOCK_BYTES;
     if (!keepHistory) pagesWithOversizedHistory.push(document.path);
   }
   const refusedThreads = await commentThreadsOverImportLimits(db);
@@ -444,15 +480,36 @@ export async function preflightDocuments(
         disposition !== 'attachment' && refusedThreadDocs.has(document.docId),
     )
     .map(({ document }) => document.path);
+  const stats = await readBrainDatabaseStats(
+    db,
+    ownerLocalIds,
+    measured,
+    new Set(refusedThreads.keys()),
+  );
+  let latestSpaceBytes = 0;
+  let historySpaceBytes = 0;
+  let largestUpdateBytes = 0;
+  let largestHistoryBytes = 0;
+  for (const [docId, { batch, update }] of staged) {
+    const latest = batch + (update > PAYLOAD_CHUNK_BYTES ? PAYLOAD_CHUNK_BYTES : 0);
+    latestSpaceBytes += latest;
+    largestUpdateBytes = Math.max(largestUpdateBytes, update);
+    const history = stats.history.get(docId);
+    historySpaceBytes +=
+      history === undefined
+        ? latest
+        : history.entries === 1
+          ? batch
+          : history.bytes + history.entries * PACKED_HISTORY_RECORD_BYTES;
+    largestHistoryBytes = Math.max(largestHistoryBytes, history?.bytes ?? update);
+  }
   return {
-    estimatedScratchBytes,
+    latestSpaceBytes: latestSpaceBytes + largestUpdateBytes,
+    historySpaceBytes: historySpaceBytes + largestHistoryBytes,
+    folderSnapshotBytes,
+    folderSyncBytes,
     readOnlyBytes,
-    stats: await readBrainDatabaseStats(
-      db,
-      ownerLocalIds,
-      measured,
-      new Set(refusedThreads.keys()),
-    ),
+    stats,
     pages: measured.filter(({ disposition }) => disposition !== 'attachment'),
     readOnlyPages,
     tooLargePages,
@@ -554,6 +611,14 @@ function freshPageUpdate(doc: LiveDocument, source: string): Uint8Array {
   } finally {
     fresh.destroy();
   }
+}
+
+function exportedPageUpdate(
+  { document, disposition }: MeasuredDocument,
+  source: string,
+  update: Uint8Array,
+): Uint8Array {
+  return disposition === 'fresh-page' ? freshPageUpdate(document, source) : update;
 }
 
 async function latestStateRows(db: BrainDb, { document: doc, update: bytes }: ReplayedDocument) {
@@ -743,7 +808,7 @@ export async function planCloudImport<Batch>(
     const page = {
       ...measured,
       source,
-      update: measured.disposition === 'fresh-page' ? freshPageUpdate(document, source) : update,
+      update: exportedPageUpdate(measured, source, update),
     };
     await options.onDocument(page);
     options.onProgress?.(pages.length + readOnlyPages.length + 1, options.documents.length);

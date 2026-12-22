@@ -67,8 +67,8 @@ export interface NamedCloudBrainOptions extends NamedBrainOptions, NativeBinding
 }
 
 export interface NamedCloudInventory {
-  readonly estimatedScratchBytes: number;
-  readonly historyBytes: number;
+  readonly latestSpaceBytes: number;
+  readonly historySpaceBytes: number;
   readonly projectName: string;
   readonly projectDescription: string;
   readonly kind: 'app-only';
@@ -180,8 +180,8 @@ export async function inventoryNamedBrainForCloud(
       CLOUD_INTAKE_MAX_ASSET_BYTES,
     );
     return {
-      estimatedScratchBytes: pages.estimatedScratchBytes + pages.readOnlyBytes,
-      historyBytes: pages.stats.historyBytes,
+      latestSpaceBytes: pages.latestSpaceBytes + pages.readOnlyBytes,
+      historySpaceBytes: pages.historySpaceBytes + pages.readOnlyBytes,
       projectName: brain.name,
       projectDescription: '',
       kind: 'app-only',
