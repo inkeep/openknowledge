@@ -73,6 +73,7 @@ import {
   type AssetId,
   type AssetNoticeReason,
   type AssetRecord,
+  assetNameHold,
   conflictSiblingName,
   type HoldReason,
   PATH_ADMITTED,
@@ -3323,7 +3324,7 @@ describe('AssetLane', () => {
         expect(refused).toBe(true);
         expect(rig.custody.byAssetId(WS, record.assetId)).toBeNull();
         expect(rig.custody.holds(WS).map((hold) => [hold.subject, hold.reason])).toEqual([
-          [{ kind: 'asset', assetId: record.assetId }, 'name-refused'],
+          [{ kind: 'asset', assetId: record.assetId }, 'name-unsupported-here'],
         ]);
       } else {
         expect(rig.tap.failNext.get('link')).toBe(0);
@@ -3347,7 +3348,7 @@ describe('AssetLane', () => {
   );
 
   test.each(['another tick', 'a transient fetch', 'Retry', 'a removed Cloud record'] as const)(
-    'a name-refused attachment restore keeps the right explanation through %s',
+    'a locally refused attachment restore keeps the right explanation through %s',
     async (interruption) => {
       useFakeClock();
       const rig = createRig();
@@ -3370,7 +3371,7 @@ describe('AssetLane', () => {
       rig.tap.onHit = null;
       expect(refused).toBe(true);
       expect(rig.custody.byAssetId(WS, record.assetId)).toBeNull();
-      expect(rig.custody.holds(WS).map((hold) => hold.reason)).toEqual(['name-refused']);
+      expect(rig.custody.holds(WS).map((hold) => hold.reason)).toEqual(['name-unsupported-here']);
       expect(rig.files()).toEqual([]);
       expect(rig.notices).toEqual([]);
 
@@ -9374,11 +9375,49 @@ describe('AssetLane per-file upload events', () => {
     await rig.settle({ until: () => rig.custody.holds(WS).length === 1 });
 
     expect(rig.custody.holds(WS).map((hold) => [hold.subject, hold.reason])).toEqual([
-      [{ kind: 'asset', assetId: record.assetId }, 'name-refused'],
+      [{ kind: 'asset', assetId: record.assetId }, 'path-refused'],
     ]);
     expect(rig.cloud.deletes).toEqual([]);
     expect(rig.files()).toEqual(['out']);
     expect(trail(rig)).toEqual(['photo.png pending-delete', 'photo.png gone']);
+  });
+
+  test('a cloud rename into a new folder whose file name this computer finds too long points to this computer', async () => {
+    useFakeClock();
+    const long = `${'d'.repeat(120)}.png`;
+    const refuseLong = (path: string): void => {
+      if (basename(path) === long)
+        throw Object.assign(new Error('name too long'), { code: 'ENAMETOOLONG' });
+    };
+    const rig = createRig({
+      fs: {
+        ...defaultAssetLaneFs,
+        async reserve(path) {
+          refuseLong(path);
+          return defaultAssetLaneFs.reserve(path);
+        },
+        async link(from, to) {
+          refuseLong(to);
+          return defaultAssetLaneFs.link(from, to);
+        },
+        async rename(from, to) {
+          refuseLong(to);
+          return defaultAssetLaneFs.rename(from, to);
+        },
+      },
+    });
+    const data = bytes(108, 100);
+    const record = rig.seedSettled('photo.png', data);
+    await rig.start();
+    await rig.settle();
+
+    rig.cloud.renameRecord(record.assetId, `new/${long}`);
+    await rig.settle({ until: () => rig.custody.holds(WS).length === 1 });
+
+    expect(rig.custody.holds(WS).map((hold) => [hold.relPath, hold.reason])).toEqual([
+      [`new/${long}`, 'name-unsupported-here'],
+    ]);
+    expect(rig.read('photo.png')).toEqual(data);
   });
 
   test('a settled file reports nothing offline, and an offline pass leaves a held file alone', async () => {
@@ -14164,6 +14203,320 @@ describe('AssetLane downloads through a staging file', () => {
     });
     expect(rig.cloud.uploads).toHaveLength(1);
     expect(rig.cloud.fetches).toHaveLength(1);
+  });
+
+  test.each([
+    ['ASCII', `${'b'.repeat(251)}.bin`],
+    ['multibyte', `${'報告書'.repeat(27)}20261218.pdf`],
+  ])('a 255-byte %s name downloads intact on a byte-limited filesystem', async (_, name) => {
+    const rig = createRig({
+      fs: {
+        ...defaultAssetLaneFs,
+        async writeChunks(path, ...args) {
+          if (Buffer.byteLength(basename(path)) > 255)
+            throw Object.assign(new Error('name too long'), { code: 'ENAMETOOLONG' });
+          return defaultAssetLaneFs.writeChunks(path, ...args);
+        },
+      },
+    });
+    const data = bytes(148, 600);
+    rig.cloud.seed(name, data);
+
+    await rig.start();
+    await rig.drainTransfers();
+
+    expect(rig.files()).toEqual([name]);
+    expect(rig.read(name)).toEqual(data);
+    expect(recorded(rig)).toEqual([]);
+    expect(rig.custody.holds(WS)).toEqual([]);
+  });
+
+  test('a name that fits a 143-byte filesystem downloads beside its destination when the full staging name does not fit', async () => {
+    const stagedAt: string[] = [];
+    const rig = createRig({
+      fs: {
+        ...defaultAssetLaneFs,
+        async writeChunks(path, ...args) {
+          if (Buffer.byteLength(basename(path)) > 143)
+            throw Object.assign(new Error('name too long'), { code: 'ENAMETOOLONG' });
+          stagedAt.push(path);
+          return defaultAssetLaneFs.writeChunks(path, ...args);
+        },
+      },
+    });
+    const name = `docs/${'c'.repeat(116)}.png`;
+    const data = bytes(151, 500);
+    rig.cloud.seed(name, data);
+
+    await rig.start();
+    await rig.drainTransfers();
+
+    expect(rig.read(name)).toEqual(data);
+    expect(stagedAt.map((path) => dirname(path))).toEqual([join(rig.folder, 'docs')]);
+    expect(recorded(rig)).toEqual([]);
+    expect(rig.custody.holds(WS)).toEqual([]);
+  });
+
+  test('a download held by an earlier daemon for its long name retries without a rename', async () => {
+    useFakeClock();
+    const rig = createRig();
+    const name = `${'b'.repeat(230)}.bin`;
+    const data = bytes(147, 300);
+    const record = rig.cloud.seed(name, data);
+    rig.custody.openHold(WS, {
+      subject: { kind: 'asset', assetId: record.assetId },
+      relPath: record.path,
+      reason: 'name-refused',
+      fingerprint: { kind: 'name', path: record.path },
+      firstSeenMs: Date.now(),
+    });
+
+    await rig.start();
+    await rig.settle();
+
+    expect(rig.files()).toEqual([name]);
+    expect(rig.read(name)).toEqual(data);
+    expect(rig.custody.holds(WS)).toEqual([]);
+  });
+
+  test('a local name limit at the first disk check points to this computer until a cloud rename', async () => {
+    useFakeClock();
+    const rig = createRig({
+      fs: {
+        ...defaultAssetLaneFs,
+        async lstat(path) {
+          if (basename(path) === 'report.pdf')
+            throw Object.assign(new Error('name too long'), { code: 'ENAMETOOLONG' });
+          return defaultAssetLaneFs.lstat(path);
+        },
+      },
+    });
+    const data = bytes(150, 400);
+    const record = rig.cloud.seed('report.pdf', data);
+
+    await rig.start();
+    await rig.settle();
+
+    expect(rig.surface.projected).toEqual([
+      [
+        assetStuckSubject({ kind: 'asset', assetId: record.assetId }),
+        'name-unsupported-here',
+        'report.pdf',
+      ],
+    ]);
+    expect(rig.files()).toEqual([]);
+    rig.cloud.renameRecord(record.assetId, 'new.pdf');
+    await rig.settle();
+
+    expect(rig.read('new.pdf')).toEqual(data);
+    expect(rig.surface.projected).toEqual([]);
+  });
+
+  function refusingNameChecks(name: string): { readonly fs: AssetLaneFs; allow(): void } {
+    let refused = true;
+    return {
+      fs: {
+        ...defaultAssetLaneFs,
+        async lstat(path) {
+          if (refused && basename(path) === name)
+            throw Object.assign(new Error('name too long'), { code: 'ENAMETOOLONG' });
+          return defaultAssetLaneFs.lstat(path);
+        },
+      },
+      allow: () => {
+        refused = false;
+      },
+    };
+  }
+
+  test('a download held because this computer could not check its name downloads under the same cloud name once it can', async () => {
+    useFakeClock();
+    const names = refusingNameChecks('report.pdf');
+    const rig = createRig({ fs: names.fs });
+    const data = bytes(155, 400);
+    const record = rig.cloud.seed('report.pdf', data);
+    await rig.start();
+    await rig.settle();
+    expect(rig.surface.projected).toEqual([
+      [
+        assetStuckSubject({ kind: 'asset', assetId: record.assetId }),
+        'name-unsupported-here',
+        'report.pdf',
+      ],
+    ]);
+    expect(rig.files()).toEqual([]);
+
+    names.allow();
+    await rig.settle({ until: () => rig.files().length === 1 });
+
+    expect(rig.read('report.pdf')).toEqual(data);
+    expect(rig.cloud.renames).toEqual([]);
+    expect(rig.custody.holds(WS)).toEqual([]);
+    expect(rig.surface.projected).toEqual([]);
+  });
+
+  test('a synced file this computer can no longer check by name is listed without a cloud delete and clears in place once it can', async () => {
+    useFakeClock();
+    const names = refusingNameChecks('report.pdf');
+    const rig = createRig({ fs: names.fs });
+    const data = bytes(156, 400);
+    const record = rig.seedSettled('report.pdf', data);
+    await rig.start();
+    await rig.settle();
+    await elapse(PAIR_WINDOW_MS);
+    await rig.settle();
+
+    expect(rig.surface.projected).toEqual([
+      [
+        assetStuckSubject({ kind: 'asset', assetId: record.assetId }),
+        'name-unsupported-here',
+        'report.pdf',
+      ],
+    ]);
+    expect(rig.cloud.deletes).toEqual([]);
+
+    names.allow();
+    await rig.settle({ until: () => rig.custody.holds(WS).length === 0 });
+
+    expect(rig.read('report.pdf')).toEqual(data);
+    expect(rig.surface.projected).toEqual([]);
+    expect(rig.cloud.deletes).toEqual([]);
+    expect(rig.cloud.renames).toEqual([]);
+    expect(rig.custody.settlements(WS).map((settled) => settled.relPath)).toEqual(['report.pdf']);
+  });
+
+  test('a download whose placement this computer refuses as too long is not fetched again while its name can still be checked', async () => {
+    useFakeClock();
+    const refuse = (path: string): void => {
+      if (basename(path) === 'report.pdf')
+        throw Object.assign(new Error('name too long'), { code: 'ENAMETOOLONG' });
+    };
+    const rig = createRig({
+      fs: {
+        ...defaultAssetLaneFs,
+        async reserve(path) {
+          refuse(path);
+          return defaultAssetLaneFs.reserve(path);
+        },
+        async link(from, to) {
+          refuse(to);
+          return defaultAssetLaneFs.link(from, to);
+        },
+        async rename(from, to) {
+          refuse(to);
+          return defaultAssetLaneFs.rename(from, to);
+        },
+      },
+    });
+    const record = rig.cloud.seed('report.pdf', bytes(157, 400));
+    await rig.start();
+    await rig.settle({ until: () => rig.custody.holds(WS).length === 1 });
+    const fetched = rig.cloud.fetches.length;
+
+    for (let round = 0; round < 3; round++) {
+      await elapse(PAIR_WINDOW_MS);
+      rig.lane.touch([rel('report.pdf')]);
+      await rig.settle();
+    }
+
+    expect(fetched).toBeGreaterThan(0);
+    expect(rig.cloud.fetches).toHaveLength(fetched);
+    expect(rig.surface.projected).toEqual([
+      [
+        assetStuckSubject({ kind: 'asset', assetId: record.assetId }),
+        'name-unsupported-here',
+        'report.pdf',
+      ],
+    ]);
+  });
+
+  test.each([
+    ['an earlier path refusal', 'path-refused'],
+    ['a refused placement', 'write'],
+  ] as const)(
+    "a redownload that lands under the held name clears %s for that file and keeps another file's damaged-copy hold",
+    async (_label, cause) => {
+      useFakeClock();
+      const rig = createRig();
+      const record = rig.seedSettled('photo.png', bytes(158, 300));
+      const other = rig.seedSettled('other.png', bytes(159, 300));
+      rig.custody.openHold(
+        WS,
+        assetNameHold(record.assetId, rel('photo.png'), rel('photo.png'), cause, 0),
+      );
+      rig.custody.openHold(WS, {
+        subject: { kind: 'asset', assetId: other.assetId },
+        relPath: rel('other.png'),
+        reason: 'cloud-copy-damaged',
+        fingerprint: {
+          kind: 'name',
+          path: rel('other.png'),
+          failedCheck: 'upload-digest-mismatch',
+        },
+        firstSeenMs: 0,
+      });
+      const fresh = bytes(160, 320);
+      rig.cloud.overwrite(record.assetId, fresh);
+
+      await rig.start();
+      await rig.settle({ until: () => rig.custody.holds(WS).length === 1 });
+
+      expect(rig.read('photo.png')).toEqual(fresh);
+      expect(rig.custody.holds(WS).map((hold) => [hold.subject, hold.relPath])).toEqual([
+        [{ kind: 'asset', assetId: other.assetId }, 'other.png'],
+      ]);
+      expect(rig.surface.projected?.map(([subject]) => subject)).toEqual([
+        assetStuckSubject({ kind: 'asset', assetId: other.assetId }),
+      ]);
+    },
+  );
+
+  test('a conflict copy name this computer refuses as too long does not list the cloud file as a name this computer cannot hold', async () => {
+    useFakeClock();
+    const refuseConflictCopy = (path: string): void => {
+      if (basename(path).includes('.sync-conflict-'))
+        throw Object.assign(new Error('name too long'), { code: 'ENAMETOOLONG' });
+    };
+    const rig = createRig({
+      fs: {
+        ...defaultAssetLaneFs,
+        async reserve(path) {
+          refuseConflictCopy(path);
+          return defaultAssetLaneFs.reserve(path);
+        },
+        async link(from, to) {
+          refuseConflictCopy(to);
+          return defaultAssetLaneFs.link(from, to);
+        },
+        async rename(from, to) {
+          refuseConflictCopy(to);
+          return defaultAssetLaneFs.rename(from, to);
+        },
+      },
+    });
+    const mine = bytes(161, 70);
+    rig.write('photo.png', mine);
+    const record = rig.cloud.seed('photo.png', bytes(162, 80));
+
+    await rig.start();
+    await rig.settle({ until: () => rig.custody.holds(WS).length > 0 });
+
+    expect(
+      rig.custody.holds(WS).map(({ subject, relPath, reason, fingerprint }) => ({
+        subject,
+        relPath,
+        reason,
+        fingerprint,
+      })),
+    ).toEqual([
+      {
+        subject: { kind: 'asset', assetId: record.assetId },
+        relPath: 'photo.png',
+        reason: 'path-refused',
+        fingerprint: { kind: 'name', path: 'photo.png' },
+      },
+    ]);
+    expect(rig.read('photo.png')).toEqual(mine);
   });
 
   test('a download records its staging copy before creating it, identifies it before placing it by link, and clears the record once placed', async () => {

@@ -10,7 +10,8 @@ import {
   rename as nodeRename,
   unlink as nodeUnlink,
 } from 'node:fs/promises';
-import { dirname, join, relative, sep } from 'node:path';
+import { basename, dirname, join, relative, sep } from 'node:path';
+import { STORED_ASSET_NAME_MAX_BYTES } from '@inkeep/openknowledge-core/asset-naming';
 import {
   ASSET_CLASS_PROBE_BYTES,
   cloudAssetClassFor,
@@ -69,6 +70,7 @@ import {
   type AssetRecord,
   type AssetSettlement,
   type AssetUploadRow,
+  assetNameHold,
   type CloudEtag,
   carriedMode,
   cloudEquivalent,
@@ -87,6 +89,7 @@ import {
   isLeafFullCaseVariant,
   type ListedUpload,
   type LocalCopy,
+  type LocalNameLimit,
   movedInCloud,
   type PathAdmission,
   type PathFold,
@@ -851,6 +854,12 @@ function asError(err: unknown): Error {
   return err instanceof Error ? err : new Error(String(err));
 }
 
+function downloadStagingPaths(abs: string): readonly [string, ...string[]] {
+  const full = atomicTempPath(abs);
+  const short = join(dirname(abs), full.slice(abs.length));
+  return Buffer.byteLength(basename(full)) <= STORED_ASSET_NAME_MAX_BYTES ? [full, short] : [short];
+}
+
 function isNameRefusal(err: unknown): boolean {
   return err instanceof WriteEscapeError || isErrno(err, 'ENAMETOOLONG');
 }
@@ -1013,6 +1022,16 @@ function writeRefusalOf(error: Error): { readonly clearsWithoutTheUser: boolean 
     if (isErrno(error, code)) return refusal;
   }
   return null;
+}
+
+function nameRefusalCause(error: unknown, limit: LocalNameLimit): 'path-refused' | LocalNameLimit {
+  return error instanceof WriteEscapeError && error.refusal !== 'host-name'
+    ? 'path-refused'
+    : limit;
+}
+
+function placesUnderCloudName(action: AssetAction): boolean {
+  return action.kind === 'redownload' || action.kind === 'move-local';
 }
 
 function isolatedHoldReason(error: Error): HoldReason | null {
@@ -2994,6 +3013,9 @@ export class AssetLane {
     try {
       probe = await this.#fs.lstat(join(this.#boundFolder, relPath));
     } catch (err) {
+      if (admitted.kind === 'admitted' && isErrno(err, 'ENAMETOOLONG')) {
+        return { kind: 'name-unsupported-here' };
+      }
       this.#log.warn({ err: asError(err) }, 'an asset path could not be observed');
       if (admitted.kind === 'excluded') return { kind: 'excluded', free: false };
       if (this.#mode === 'upload-only') this.#unreadStaged.set(fold, relPath);
@@ -3930,10 +3952,10 @@ export class AssetLane {
       this.#health.reportFolderWide(error, heldDownloadOf(action, this.#boundFolder));
       return;
     }
-    const reason = isolatedHoldReason(error);
-    if (reason === null) return;
     const failed = failedSubject(action);
     if (failed === null) return;
+    const reason = isolatedHoldReason(error);
+    if (reason === null) return;
     const fold = pathFold(failed.relPath);
     const key = assetStuckSubject(failed.subject);
     const refusals = (this.#writeRefusals.get(key) ?? 0) + 1;
@@ -3941,6 +3963,18 @@ export class AssetLane {
     if (failed.assetId !== null) this.#backoffAsset(failed.assetId);
     else this.#backoffPath(fold);
     if (clearsWithoutTheUser(error) && refusals <= this.#ladder.length) return;
+    if (failed.assetId !== null && placesUnderCloudName(action) && isNameRefusal(error)) {
+      this.#openHold(
+        assetNameHold(
+          failed.assetId,
+          failed.relPath,
+          failed.relPath,
+          nameRefusalCause(error, 'write'),
+          this.#now(),
+        ),
+      );
+      return;
+    }
     this.#openHold({
       subject: failed.subject,
       relPath: failed.relPath,
@@ -4050,7 +4084,7 @@ export class AssetLane {
               landing,
               action,
             ),
-          () => this.#holdRecordName(action.record),
+          (error) => this.#holdRecordName(action.record, nameRefusalCause(error, 'write')),
         );
       case 'redownload': {
         if (this.#health.diskFull()) return 'skipped';
@@ -4423,13 +4457,24 @@ export class AssetLane {
     let staging: string | null = null;
     try {
       const abs = this.#writeTarget(target);
-      const into = atomicTempPath(abs);
+      const candidates = downloadStagingPaths(abs);
+      let into = candidates[0];
       staging = into;
       const fetched = await this.#http.fetchRecord(
         record,
         async (body) => {
           await sweepStaleAtomicTemps(abs);
-          await this.#writeStaging(into, body, mode, landing);
+          for (const [index, candidate] of candidates.entries()) {
+            into = candidate;
+            staging = candidate;
+            try {
+              await this.#writeStaging(candidate, body, mode, landing);
+              return;
+            } catch (error) {
+              if (index === candidates.length - 1 || !isErrno(error, 'ENAMETOOLONG')) throw error;
+              this.#staging.end(candidate);
+            }
+          }
         },
         signal,
       );
@@ -4764,14 +4809,15 @@ export class AssetLane {
     }
     countAssetEvent('fetched');
     let abs: string;
+    let probe: DiskProbe;
     try {
       abs = this.#writeTarget(record.path);
+      probe = await this.#fs.lstat(abs);
     } catch (err) {
       if (!isNameRefusal(err)) throw err;
-      this.#holdRecordName(record);
+      this.#holdRecordName(record, nameRefusalCause(err, 'probe'));
       return;
     }
-    const probe = await this.#fs.lstat(abs);
     if (occupant === null) {
       if (probe.kind !== 'absent') return;
     } else {
@@ -4857,7 +4903,7 @@ export class AssetLane {
     } catch (err) {
       if (!isNameRefusal(err)) throw err;
       this.#custody.forget(this.#ws, record.assetId);
-      this.#holdRecordName(record);
+      this.#holdRecordName(record, nameRefusalCause(err, 'write'));
       return;
     }
     if (hints === null) {
@@ -4884,14 +4930,8 @@ export class AssetLane {
     );
   }
 
-  #holdRecordName(record: AssetRecord): void {
-    this.#openHold({
-      subject: { kind: 'asset', assetId: record.assetId },
-      relPath: record.path,
-      reason: 'name-refused',
-      fingerprint: { kind: 'name', path: record.path },
-      firstSeenMs: this.#now(),
-    });
+  #holdRecordName(record: AssetRecord, cause: 'path-refused' | LocalNameLimit): void {
+    this.#openHold(assetNameHold(record.assetId, record.path, record.path, cause, this.#now()));
   }
 
   async #commitRedownload(

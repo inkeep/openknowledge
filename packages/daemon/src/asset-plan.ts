@@ -12,12 +12,14 @@ import {
   type AssetRecord,
   type AssetSettlement,
   type AssetUploadRow,
+  assetNameHold,
   type CloudEtag,
   cloudEquivalent,
   cloudNameFold,
   cloudSpelledAs,
   conflictSiblingName,
   type DivergenceCause,
+  type Fingerprint,
   type HoldReason,
   type HoldSubject,
   hasContent,
@@ -52,6 +54,7 @@ export type DiskState =
   | { readonly kind: 'absent'; readonly absentForMs: number }
   | { readonly kind: 'settling' }
   | { readonly kind: 'symlink' }
+  | { readonly kind: 'name-unsupported-here' }
   | { readonly kind: 'present'; readonly hints: StatHints; readonly digest: Digest };
 
 export interface AssetObservation {
@@ -623,6 +626,7 @@ function classifyRows(tick: Omit<Tick, 'mayLeave'>): {
     }
     const owner = owners.get(settlement.relPathFold);
     const displaced = owner !== undefined && owner.assetId !== settlement.assetId;
+    if (!displaced) holdUnobservableName(tick, settlement, records.get(settlement.assetId));
     rows.push({
       settlement,
       local: displaced
@@ -632,6 +636,19 @@ function classifyRows(tick: Omit<Tick, 'mayLeave'>): {
     });
   }
   return { rows, excludedSettlements };
+}
+
+function holdUnobservableName(
+  { input, ledger, heldAssets }: Omit<Tick, 'mayLeave'>,
+  settlement: AssetSettlement,
+  record: AssetRecord | undefined,
+): void {
+  if (record === undefined || heldAssets.has(settlement.assetId)) return;
+  if (input.disk.get(settlement.relPathFold)?.state.kind !== 'name-unsupported-here') return;
+  ledger.add('bookkeeping', {
+    kind: 'open-hold',
+    hold: assetNameHold(settlement.assetId, settlement.relPath, record.path, 'probe', input.now),
+  });
 }
 
 function foldsThatMayLeave(rows: readonly Row[]): ReadonlySet<PathFold> {
@@ -1083,7 +1100,7 @@ function respelledInPlace(
 }
 
 function occupancyAt(
-  { input, ledger, owners, contested, mayLeave }: Tick,
+  { input, ledger, owners, contested, mayLeave, heldAssets }: Tick,
   fold: PathFold,
   record: AssetRecord,
   mode: OccupancyMode,
@@ -1094,6 +1111,15 @@ function occupancyAt(
   if (observation === undefined) return { kind: 'unobserved' };
   if (observation.state.kind === 'excluded') {
     return mode === 'materialize' && observation.state.free ? { kind: 'free' } : { kind: 'busy' };
+  }
+  if (observation.state.kind === 'name-unsupported-here') {
+    if (!heldAssets.has(record.assetId)) {
+      ledger.add('bookkeeping', {
+        kind: 'open-hold',
+        hold: assetNameHold(record.assetId, observation.relPath, record.path, 'probe', input.now),
+      });
+    }
+    return { kind: 'busy' };
   }
   if (observation.state.kind === 'absent') return { kind: 'free' };
   const present = asPresent(observation);
@@ -1505,6 +1531,7 @@ function uploadLocal(view: UploadView, observation: AssetObservation | undefined
   switch (state.kind) {
     case 'excluded':
       return 'excluded';
+    case 'name-unsupported-here':
     case 'settling':
       return 'wait';
     case 'absent':
@@ -1753,6 +1780,7 @@ function classifyLocal(
   const { state } = observation;
   switch (state.kind) {
     case 'excluded':
+    case 'name-unsupported-here':
       return { kind: 'unobserved' };
     case 'settling':
     case 'symlink':
@@ -1894,6 +1922,29 @@ function backAtSyncedName(assetId: AssetId, input: AssetPlanInput): boolean {
   );
 }
 
+function localNameCleared(
+  { subject, relPath, reason }: AssetHold,
+  { localLimit }: Extract<Fingerprint, { kind: 'name' }>,
+  input: AssetPlanInput,
+  record: AssetRecord,
+): boolean {
+  if (subject.kind !== 'asset') return false;
+  if (reason !== 'name-unsupported-here' && reason !== 'path-refused') return false;
+  const fold = pathFold(relPath);
+  const state = input.disk.get(fold)?.state.kind;
+  if (localLimit === 'probe' && state !== undefined && state !== 'name-unsupported-here') {
+    return true;
+  }
+  const settlement = input.settlements.find((candidate) => candidate.assetId === subject.assetId);
+  return (
+    state === 'present' &&
+    settlement !== undefined &&
+    settlement.relPathFold === fold &&
+    settlement.hints !== null &&
+    cloudBytesSame(settlement, record)
+  );
+}
+
 function fingerprintHolds(
   hold: AssetHold,
   input: AssetPlanInput,
@@ -1923,7 +1974,11 @@ function fingerprintHolds(
           !backAtSyncedName(subject.assetId, input)
         );
       case 'name':
-        return pathFold(record.path) === pathFold(fingerprint.path);
+        return (
+          hold.reason !== 'name-refused' &&
+          pathFold(record.path) === pathFold(fingerprint.path) &&
+          !localNameCleared(hold, fingerprint, input, record)
+        );
       case 'clash':
         return (
           pathFold(record.path) === pathFold(fingerprint.path) &&
@@ -1951,7 +2006,7 @@ function fingerprintHolds(
   if (observation === undefined) return true;
   const { state } = observation;
   if (state.kind === 'absent') return false;
-  if (state.kind === 'settling') return true;
+  if (state.kind === 'settling' || state.kind === 'name-unsupported-here') return true;
   switch (fingerprint.kind) {
     case 'name':
     case 'churn':

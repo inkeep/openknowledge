@@ -20,6 +20,7 @@ import {
   LINK_FIX_TRIGGERS,
   type LinkFix,
   type LinkFixTrigger,
+  type LocalNameLimit,
   type PathFold,
   parseCloudEtag,
   parseSha256Hex,
@@ -70,7 +71,9 @@ export interface DivergenceOpening {
 
 type Row = Record<string, SQLOutputValue>;
 
-const HOLD_REASONS: Record<HoldReason, true> = {
+type StoredHoldReason = Exclude<HoldReason, 'name-unsupported-here'>;
+
+const HOLD_REASONS: Record<StoredHoldReason, true> = {
   'too-large': true,
   'unsupported-file': true,
   'name-refused': true,
@@ -95,6 +98,8 @@ const CLOUD_COPY_CHECKS: Record<CloudCopyCheck, true> = {
   'download-not-found': true,
   'upload-digest-mismatch': true,
 };
+
+const LOCAL_NAME_LIMITS: Record<LocalNameLimit, true> = { probe: true, write: true };
 
 const DIVERGENCE_CAUSES: Record<DivergenceCause, true> = {
   download: true,
@@ -310,7 +315,7 @@ export class AssetCustody {
       workspaceId,
       subjectKey(hold.subject),
       hold.relPath,
-      hold.reason,
+      storedHoldReason(hold),
       JSON.stringify(hold.fingerprint),
       hold.firstSeenMs,
     );
@@ -1191,16 +1196,32 @@ function parseEndMode(raw: string): UploadEndMode {
   return raw as UploadEndMode;
 }
 
+function holdsLocalNameLimit(fingerprint: Fingerprint): boolean {
+  return fingerprint.kind === 'name' && fingerprint.localLimit !== undefined;
+}
+
+function storedHoldReason(hold: AssetHold): StoredHoldReason {
+  if ((hold.reason === 'name-unsupported-here') !== holdsLocalNameLimit(hold.fingerprint)) {
+    throw new TypeError('asset custody: a local name hold needs a local name limit');
+  }
+  return hold.reason === 'name-unsupported-here' ? 'path-refused' : hold.reason;
+}
+
 function toHold(row: Row): AssetHold {
-  const reason = reqString(row.reason);
-  if (!Object.hasOwn(HOLD_REASONS, reason)) {
+  const stored = reqString(row.reason);
+  if (!Object.hasOwn(HOLD_REASONS, stored)) {
     throw new TypeError('asset custody: unknown hold reason');
   }
+  const fingerprint = parseFingerprint(reqString(row.fingerprint));
+  const reason: HoldReason =
+    stored === 'path-refused' && holdsLocalNameLimit(fingerprint)
+      ? 'name-unsupported-here'
+      : (stored as StoredHoldReason);
   return {
     subject: parseSubject(reqString(row.subject)),
     relPath: reqString(row.rel_path) as RelPath,
-    reason: reason as HoldReason,
-    fingerprint: parseFingerprint(reqString(row.fingerprint)),
+    reason,
+    fingerprint,
     firstSeenMs: reqNumber(row.first_seen_at),
   };
 }
@@ -1243,6 +1264,7 @@ function parseFingerprint(json: string): Fingerprint {
           kind: 'name',
           path: stringField(value.path) as RelPath,
           ...failedCheckField(value.failedCheck),
+          ...localLimitField(value.localLimit),
         };
       case 'clash':
         return {
@@ -1310,6 +1332,15 @@ function failedCheckField(value: unknown): { failedCheck?: CloudCopyCheck } {
     throw new TypeError('asset custody: unreadable hold fingerprint');
   }
   return { failedCheck: check as CloudCopyCheck };
+}
+
+function localLimitField(value: unknown): { localLimit?: LocalNameLimit } {
+  if (value === undefined) return {};
+  const limit = stringField(value);
+  if (!Object.hasOwn(LOCAL_NAME_LIMITS, limit)) {
+    throw new TypeError('asset custody: unreadable hold fingerprint');
+  }
+  return { localLimit: limit as LocalNameLimit };
 }
 
 function hintsField(value: unknown): StatHints {

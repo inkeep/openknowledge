@@ -413,6 +413,7 @@ export type HoldReason =
   | 'permission'
   | 'path-refused'
   | 'name-clash'
+  | 'name-unsupported-here'
   | 'cloud-rejected';
 
 export type HoldSubject =
@@ -425,7 +426,12 @@ export type Fingerprint =
   | { readonly kind: 'spelling' }
   | { readonly kind: 'bytes'; readonly sha256: Sha256Hex }
   | { readonly kind: 'stat'; readonly hints: StatHints }
-  | { readonly kind: 'name'; readonly path: RelPath; readonly failedCheck?: CloudCopyCheck }
+  | {
+      readonly kind: 'name';
+      readonly path: RelPath;
+      readonly failedCheck?: CloudCopyCheck;
+      readonly localLimit?: LocalNameLimit;
+    }
   | { readonly kind: 'clash'; readonly path: RelPath; readonly clashesWith: RelPath }
   | {
       readonly kind: 'record';
@@ -449,6 +455,33 @@ export interface AssetHold {
   readonly reason: HoldReason;
   readonly fingerprint: Fingerprint;
   readonly firstSeenMs: number;
+}
+
+export type LocalNameLimit = 'probe' | 'write';
+
+export function assetNameHold(
+  assetId: AssetId,
+  at: RelPath,
+  cloudPath: RelPath,
+  cause: 'path-refused' | LocalNameLimit,
+  firstSeenMs: number,
+): AssetHold {
+  const subject: HoldSubject = { kind: 'asset', assetId };
+  return cause === 'path-refused'
+    ? {
+        subject,
+        relPath: at,
+        reason: 'path-refused',
+        fingerprint: { kind: 'name', path: cloudPath },
+        firstSeenMs,
+      }
+    : {
+        subject,
+        relPath: at,
+        reason: 'name-unsupported-here',
+        fingerprint: { kind: 'name', path: cloudPath, localLimit: cause },
+        firstSeenMs,
+      };
 }
 
 export interface HeldStuckFacts {

@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import {
   type AssetId,
   type AssetSettlement,
+  assetNameHold,
   type CloudEtag,
   DEFAULT_CHURN_ATTEMPTS,
   movedInCloud,
@@ -280,6 +281,66 @@ describe('AssetCustody', () => {
     assets.releaseHold(WS, { kind: 'asset', assetId: PHOTO });
     expect(assets.holdFor(WS, { kind: 'asset', assetId: PHOTO })).toBeNull();
     expect(assets.holds(WS).map((h) => h.relPath)).toEqual(['a:b.png', 'movies/big.mov']);
+  });
+
+  test('a hold for a name this computer cannot hold is stored as a path refusal that an earlier release reads, and reads back as its own reason', () => {
+    const probed = assetNameHold(
+      PHOTO,
+      'photo.png' as RelPath,
+      'photo.png' as RelPath,
+      'probe',
+      100,
+    );
+    const written = assetNameHold(
+      LOGO,
+      'old/logo.png' as RelPath,
+      'logo.png' as RelPath,
+      'write',
+      200,
+    );
+    const refused = assetNameHold(
+      'asset-icon' as AssetId,
+      'out/icon.png' as RelPath,
+      'out/icon.png' as RelPath,
+      'path-refused',
+      300,
+    );
+    for (const hold of [probed, written, refused]) store.assets.openHold(WS, hold);
+    store.close();
+
+    const db = new DatabaseSync(dbPath(), { readOnly: true });
+    let rows: Record<string, unknown>[];
+    try {
+      rows = db
+        .prepare('SELECT subject, reason, fingerprint FROM asset_hold ORDER BY first_seen_at')
+        .all()
+        .map((row) => ({ ...row, fingerprint: JSON.parse(String(row.fingerprint)) }));
+    } finally {
+      db.close();
+      store = CustodyStore.open(dbPath(), { logger: SILENT });
+    }
+    expect(rows).toEqual([
+      {
+        subject: `asset:${PHOTO}`,
+        reason: 'path-refused',
+        fingerprint: { kind: 'name', path: 'photo.png', localLimit: 'probe' },
+      },
+      {
+        subject: `asset:${LOGO}`,
+        reason: 'path-refused',
+        fingerprint: { kind: 'name', path: 'logo.png', localLimit: 'write' },
+      },
+      {
+        subject: 'asset:asset-icon',
+        reason: 'path-refused',
+        fingerprint: { kind: 'name', path: 'out/icon.png' },
+      },
+    ]);
+    expect(store.assets.holds(WS)).toEqual(expect.arrayContaining([probed, written, refused]));
+    expect(store.assets.holds(WS)).toHaveLength(3);
+    expect(probed.reason).toBe('name-unsupported-here');
+    expect(written.reason).toBe('name-unsupported-here');
+    expect(refused.reason).toBe('path-refused');
   });
 
   test('a stored-spelling hold preserves its recovery fingerprint across a reopen', () => {

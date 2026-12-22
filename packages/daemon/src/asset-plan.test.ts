@@ -5,6 +5,7 @@ import {
   type AssetRecord,
   type AssetSettlement,
   type AssetUploadRow,
+  assetNameHold,
   type CloudEtag,
   type PathFold,
   parkingPath,
@@ -743,6 +744,35 @@ describe('R9 and R17 disappearance (rows 15 to 19)', () => {
       plan([{ phase: 'delete', action: { kind: 'tombstone-remote', settlement, record } }]),
     );
   });
+
+  test.each([
+    ['with', settlement],
+    ['without', settled(A, 'a.png', SHA_A, null)],
+  ])(
+    'row 18: a synced file %s stat hints at a path this computer cannot check keeps its cloud copy and is held for its name',
+    (_label, synced) => {
+      const record = rec(A, 'a.png', SHA_A);
+      const unnamed: AssetObservation = {
+        relPath: rel('a.png'),
+        fold: pathFold('a.png'),
+        state: { kind: 'name-unsupported-here' },
+      };
+
+      expect(
+        planAssetTick(tick({ manifest: [record], settlements: [synced], disk: disk(unnamed) })),
+      ).toEqual(
+        plan([
+          {
+            phase: 'bookkeeping',
+            action: {
+              kind: 'open-hold',
+              hold: assetNameHold(A, rel('a.png'), rel('a.png'), 'probe', T),
+            },
+          },
+        ]),
+      );
+    },
+  );
 
   test('row 18: inside the pair window an unpaired delete waits', () => {
     const record = rec(A, 'a.png', SHA_A);
