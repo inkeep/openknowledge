@@ -4,349 +4,98 @@ icon: LuFolderSync
 description: Connect a cloud brain to a folder on your computer and edit the files in any app.
 ---
 
-Folder sync keeps a copy of a cloud brain on your computer. Edits and deletions sync both ways. You can [work offline in OpenKnowledge](../cloud/offline-editing-and-recovery.mdx) without setting up folder sync.
+Folder sync keeps a copy of a cloud brain on your computer. Edits and deletions sync both ways while the [desktop app](../get-started/desktop-app.mdx) or its background process runs. You can [work offline in OpenKnowledge](../cloud/offline-editing-and-recovery.mdx) without setting up folder sync.
 
 ## Turn it on
 
-You need edit access and the [desktop app](../get-started/desktop-app.mdx). Before you upload anything, [exclude private files](#ignore-rules-and-limits) and [check who can open the brain](../teams/workspaces-and-members.mdx#who-can-open-a-brain).
+You need edit access and the desktop app. Before syncing, [exclude private files](#ignore-rules-and-limits) and [check who can open the brain](../teams/workspaces-and-members.mdx#who-can-open-a-brain).
 
 1. Open the cloud brain.
 2. Go to **Brain settings > Folder sync** and click **Choose folder**.
-3. Check the path. Click **Use this folder** or **Choose another folder**.
+3. Check the path, then click **Use this folder** or **Choose another folder**.
 
-If the brain already has files, choose an empty folder or one it synced with before.
+If the brain already has files, pick an empty folder or one it synced with before. The default path is `<home>/OpenKnowledge/<workspace>/<brain>`, and new terminal tabs open there. If you go offline or quit during the first sync, files already downloaded stay on disk and remaining downloads resume when you reconnect. To create a cloud brain from an existing folder, see [Move to cloud](../cloud/move-to-cloud.mdx#start-with-a-folder-on-your-computer).
 
-During the first sync, **Finding files** means OpenKnowledge is listing the files in the cloud. **Files available** counts pages and attachments you can open now. Files that need attention appear separately. The last file can be ready while OpenKnowledge checks the cloud again.
-
-If you go offline or quit, files already on disk stay available. When you reconnect or reopen the app, OpenKnowledge checks your folder and resumes the remaining downloads.
-
-To create a brain from an existing folder, use [Open folder](../cloud/move-to-cloud.mdx#start-with-a-folder-on-your-computer).
-
-<Accordions>
-  <Accordion id="folder-location" title="Where are my files?">
-    The default path is `<home>/OpenKnowledge/<workspace>/<brain>`. Choosing a new or empty folder saves its parent as the default for this workspace on this computer.
-
-    New terminal tabs open in the synced folder. Existing tabs stay where they are.
-  </Accordion>
-
-  <Accordion id="choose-a-supported-folder" title="Why can't I select a folder?">
-    Try a folder inside Documents. OpenKnowledge excludes your home directory, drive roots, system folders, the Trash, app bundles and folders that hold settings or credentials.
-
-    On Windows, avoid `AppData`. On macOS, use iCloud Drive or `~/Library/CloudStorage` if you need a folder inside `~/Library`.
-
-    If the drive can't save pages safely, use APFS, ext4 or NTFS. On macOS, avoid exFAT and FAT32.
-  </Accordion>
-
-  <Accordion id="keep-syncing-with-the-window-closed" title="Can I close the window?">
-    Yes. Sync continues while the background process runs.
-
-    In folder settings, choose **Background sync > Manage**. Turn on the menu bar or system tray icon. On Linux without a tray, enable **Keep running in the background**.
-  </Accordion>
-</Accordions>
+- **Keep syncing with the window closed:** Under **Background sync**, click **Manage** and turn on the menu bar or system tray icon (or **Keep running in the background** on Linux without a tray).
+- **Supported folders:** Use a regular folder, such as inside Documents, on an APFS, ext4 or NTFS drive (avoid exFAT and FAT32 on macOS). Home directories, drive roots, system folders, app bundles, `AppData`, most of `~/Library` (except iCloud Drive and `~/Library/CloudStorage`) and credential folders are excluded.
 
 ## What syncs
 
-OpenKnowledge syncs pages and files, including [skills](../features/skills/cloud-brains.mdx). It credits edits from other apps to the person syncing the folder.
+Pages, files and [skills](../features/skills/cloud-brains.mdx) sync both ways. Local uploads start after one second without edits while incoming cloud edits to untouched files keep downloading. Credentials, `.git`, `node_modules` and most build outputs stay local (build outputs inside skill folders can sync). Right-click a file or tab to reveal or open the local copy.
 
-Credentials, `.git`, dependencies and most build outputs stay local. Build outputs inside skill folders can sync.
-
-<a id="files-in-a-synced-folder" className="scroll-m-28" />Right-click a file or tab to reveal the local copy. **Open in default app** uses that copy.
-
-Scripts can arrive with permission to run. On macOS and Windows, synced files lack the usual download warning. Check the source before running a file.
-
-<Accordions>
-  <Accordion id="ordinary-changes" title="When do changes upload?">
-    Uploads start after one second without changes to included files. If **Waiting for changes to finish** persists, stop or exclude the file that keeps changing.
-
-    Cloud edits to a file you're editing wait. Other files keep downloading.
-  </Accordion>
-
-  <Accordion title="How do executable files sync?">
-    Only a synced folder can set or clear the executable bit. For stored files, that permission travels with the next content change. Files created in the cloud start without it.
-  </Accordion>
-</Accordions>
+Scripts can arrive with permission to run without the usual OS download warning. Check the source before running synced files.
 
 ## Ignore rules and limits
 
-Add private files to `.gitignore` before you sync. An exclusion can't recall an upload, remove a cloud copy or erase recovery data.
+Add private files to `.gitignore` before putting them in the folder. Adding a rule won't recall an upload or remove an existing cloud copy.
 
 | Rule | Where it applies |
 | --- | --- |
-| `.gitignore` | The folder and its subfolders on every computer that receives the file |
+| `.gitignore` | The folder and its subfolders on every computer that receives it |
 | `.git/info/exclude` or your global Git ignore file | This computer only |
 
-<a id="what-happens-to-excluded-files" className="scroll-m-28" />Git exclusions block uploads and protect existing local files from incoming edits. A new cloud file can still download to an empty path.
+Excluded files aren't uploaded and local copies aren't overwritten, though a new cloud file can still download to an empty path. Saving `.gitignore` or `.git/info/exclude` applies immediately. If you switch global ignore files or replace `.git`, restart the background process (choose **Quit OpenKnowledge** from the menu bar or tray and reopen it; on Linux without a tray, turn off **Keep running in the background**, quit, wait until `openknowledge ps` shows it has stopped, reopen, and turn it back on if you want background sync).
 
-<Accordions>
-  <Accordion id="when-rules-take-effect" title="When do rule changes take effect?">
-    Save `.gitignore` or `.git/info/exclude` to apply changes. Removing a rule allows the next change to upload.
+Files over the upload limit wait until you make them smaller (moving a file out of the folder deletes any cloud copy too). Files kept local as too large during **Move to cloud** stay local at their original paths. OpenKnowledge also skips [system and temporary files](../reference/configuration.mdx#excluded-paths).
 
-    If you change the global ignore file location or replace `.git`, choose **Quit OpenKnowledge** from the menu bar or system tray, then reopen it.
-
-    On Linux without a tray, turn off **Keep running in the background** and quit. Wait for `openknowledge ps` to show that the process has stopped. This can take ten minutes.
-  </Accordion>
-
-  <Accordion title="Why is an excluded file still on my computer?">
-    If someone moves a synced file to an excluded path in the cloud, the local copy stays at its old path.
-
-    OpenKnowledge also skips [system and temporary files](../reference/configuration.mdx#excluded-paths). These files don't download. Folders and links with similar names can still sync.
-  </Accordion>
-
-  <Accordion title="OpenKnowledge can't read the ignore rules">
-    Inside a local brain, OpenKnowledge checks rules up to the nearest folder with `.openknowledge/config.yml`. It holds affected files until it can read the rules.
-
-    - Restore unreadable ignore files as regular files.
-    - Rename folders that differ only by Unicode form.
-    - If the root is inaccessible, restore access to parent folders and restart sync.
-    - If you reach the 30-folder limit, choose an empty folder closer to the drive root.
-  </Accordion>
-
-  <Accordion id="large-files" title="A file exceeds the upload limit">
-    Check the limit beside the file in folder settings. Make the file smaller and sync retries automatically. Moving it outside the folder also deletes any cloud copy.
-
-    Files listed as too large during **Move to cloud** stay local at their original paths for that folder connection, even if the limit changes.
-  </Accordion>
-
-  <Accordion id="limits-that-pause-sync" title="A scan or Git check exceeds its limit">
-    Exclude large folders or sync a smaller folder. Exceeding either limit pauses uploads and downloads.
-
-    | Check | Limit |
-    | --- | --- |
-    | Folder scan | 25,000 folders, 256 repositories, 128 levels or two minutes |
-    | Git monitoring | 512 watched directories and 512 polled paths |
-
-    Saving `.gitignore` starts a new check. Confirm the selection if prompted.
-  </Accordion>
-</Accordions>
+Sync pauses if a folder scan exceeds **25,000 folders, 256 repositories, 128 directory levels or two minutes**, or if Git monitoring exceeds **512 watched directories or 512 polled paths**. Exclude large folders or repositories in `.gitignore` and save to re-check.
 
 ## Conflicts
 
-OpenKnowledge merges compatible edits. If it needs your help, choose **Resolve** beside the file in **Brain settings > Folder sync**.
+OpenKnowledge merges compatible edits automatically. When manual resolution is needed, click **Resolve** beside the file in **Brain settings > Folder sync** and choose **Keep this computer's version**, **Use the cloud version** or **Keep both as separate files** (or the matching deletion choice if one side deleted the file).
 
-| Choice | Result |
-| --- | --- |
-| Keep this computer's version | Your local text replaces the cloud text. |
-| Use the cloud version | The cloud text replaces your local file. |
-| Keep both as separate files | The cloud version keeps the original name. Other brain members can read both copies. |
-| Accept their deletion | The local file moves to the sync trash. |
-| Keep file deleted | The cloud page moves to Trash. |
-| Restore with remote changes | The cloud page replaces the deleted local file. |
+<a id="conflicts-while-sync-is-paused" className="scroll-m-28" />If sync is paused, click **Apply changes** to finish; keeping both creates an editable `<name> (local).md` or `.mdx` copy. Outside a pause, keeping both creates a read-only `.sync-conflict-` file.
 
-<a id="conflicts-while-sync-is-paused" className="scroll-m-28" />If sync is paused, click **Apply changes** to finish. Keeping both creates an editable page named `<name> (local).md` or `.mdx`. Rejecting the review leaves your choice pending.
+## Large changes and Git branches [#git-branches]
 
-During normal sync, the extra copy is a read-only `.sync-conflict-` file. OpenKnowledge also keeps a conflict copy when two people replace the same stored file.
+- **Large changes:** Editing or deleting 50 or more existing files at once pauses sync. Open **Review changes > Show details**, undo anything unwanted locally, then choose **Apply changes**, **Reject changes** (restores cloud copies, removes files you added and moves removed or replaced files to the sync trash) or **Keep paused**.
+- **Git branches:** Switching branches in any repository pauses the folder. Switch back to resume, or choose **Sync `<branch>` instead** after backing up local edits (pages absent from the new branch are removed from the brain unless edited there during the pause). To work on two branches at once, use `git worktree add` and open the second folder as a separate brain. Finish any in-progress Git operation (merge, rebase, cherry-pick, revert or bisect) and check out a branch if HEAD is detached before resuming; Git submodules aren't supported.
 
-## Review large changes [#reviewing-large-changes]
+## Stop syncing
 
-<a id="big-changes-wait-for-you" className="scroll-m-28" />Editing or deleting 50 or more existing files at once pauses sync. New files, renames, automatic link updates and the first sync don't count.
+In **Brain settings > Folder sync**, click **Stop syncing** and confirm. Both copies stay in place, and you can reconnect the same folder later.
 
-1. Open **Review changes > Show details**.
-2. Check deletions and links. If someone moved a page in the cloud, deleting it removes it at its new location.
-3. Undo unwanted changes locally. The review updates as files change.
-4. Choose **Apply changes** to send the whole batch or **Keep paused** to decide later.
+- **Remove the local folder:** Use **Danger zone > Remove from this device** to move the folder (including unsynced edits) to the Trash or Recycle Bin while keeping the cloud brain.
+- **Delete the cloud brain:** Check that sync has finished, then under **Brain settings > General > Danger zone** leave **Keep a copy on this computer** checked to keep your files. If someone deletes the brain elsewhere, sync stops and your local files stay in place (if the folder stays linked, run `openknowledge folder-sync off` there).
+- **Command line:** Run `openknowledge folder-sync status` to check sync from a terminal. See the [CLI reference](../reference/cloud-cli.mdx#folder-sync) for review, branch and `brains sync_folder --watch` commands.
 
-**Reject changes** restores cloud versions on your computer and removes local additions. Replaced and removed files go to the sync trash.
+## Troubleshooting
+
+Click the folder button in the window header and open **Folder settings** to see active warnings.
 
 <Accordions>
-  <Accordion id="if-you-cant-apply-a-review" title="I can't apply a review">
-    Choose **Check again** to refresh. Move unreadable files outside the folder or exclude them. Save documents as UTF-8.
+  <Accordion id="when-a-file-doesnt-sync" title="A file won't sync or folder sync won't start">
+    Other files keep syncing when one file fails. Check the file row in **Brain settings > Folder sync** for the reason and action (**Check again**, **Retry**, **Download again** or **Upload again**). Dismissed warnings live under **Dismissed** (**Show again** restores them).
 
-    Reduce batches over 20,000 changes or 16 MiB of change descriptions. If a missing or excluded page blocks a deletion, back up local edits before rejecting the review.
+    If a rename failed, check the original path before retrying so you don't delete the original cloud file.
 
-    When no changes remain, choose **Resume sync**.
-  </Accordion>
-
-  <Accordion id="when-applying-stops-partway" title="Only some changes went through">
-    OpenKnowledge stops at the first refusal. Applied changes stay in the cloud. Review **Not applied** and **Not attempted** items again.
-
-    Wait during **Checking outcome**. OpenKnowledge checks the result before trying again. If it's waiting to register changes, nothing has uploaded yet.
-  </Accordion>
-</Accordions>
-
-## Git branches
-
-Switching branches in one repository pauses the whole folder. Switch back to resume sync.
-
-Before syncing a different branch, **back up local edits and check for missing files**. Pages absent from the new branch disappear from the brain unless someone edited them there during the pause.
-
-Choose **Sync `<branch>` instead** in the pause message. Cloud brains also offer this under **Git branches** in folder settings. Large changes still need review.
-
-To work on two branches independently, use `git worktree add` and open the second folder as a separate brain.
-
-<Accordions>
-  <Accordion id="other-git-pauses" title="Git is busy or a branch disappeared">
-    Finish any merge, rebase, cherry-pick, revert or bisect. If HEAD is detached, check out a branch.
-
-    Restore a deleted branch or select the current one. If you replaced a repository, choose its checked-out branch. If you removed it, restore it before resuming or you may delete missing pages from the cloud.
-
-    If a local brain can't read its branch record, choose **Sync from `<branch>`** or **Sync from the checked-out branches** in the window header.
-  </Accordion>
-
-  <Accordion id="fix-a-git-error" title="Git reports an error">
-    Install or repair Git and check repository permissions. Only mark a repository safe if you trust it. If the watcher fails, check your system's file watcher limit and restart the app.
-
-    OpenKnowledge doesn't sync folders inside Git submodules or folders that contain submodules.
-  </Accordion>
-</Accordions>
-
-## Stop syncing [#turn-it-off]
-
-<a id="stopping-syncing" className="scroll-m-28" />Choose **Brain settings > Folder sync > Stop syncing** and confirm. This works offline. Both copies stay in place. Changes already sent can still reach the cloud.
-
-To reconnect, click **Choose folder** and pick the same folder. Local edits will sync.
-
-<Accordions>
-  <Accordion id="removing-the-synced-folder-from-this-device" title="Remove the folder from this computer">
-    **Danger zone > Remove from this device** moves the folder to the Trash or Recycle Bin, including unsynced edits. Check the path first. The cloud brain stays available.
-
-    To reconnect, restore the folder to its original path and select it again.
-  </Accordion>
-
-  <Accordion id="deleting-a-cloud-brain-that-syncs-to-this-computer" title="Delete the cloud brain and keep my files">
-    Check that sync finished. If you used **Move to cloud**, delete the brain on the original computer in the same edition of the app to release the folder.
-
-    Under **General > Danger zone**, leave **Keep a copy on this computer** selected. Clearing it moves the folder to the Trash. If that move fails, the cloud brain stays deleted.
-
-    If the app asks you to restart, first reconnect the original folder at its original path. Don't overwrite another folder. Then use **File > Open folder…** to open the copy locally.
-
-    If the app can't stop sync, deletion fails. If it can't confirm deletion, your folder stays in place. Check whether sync restarted.
-  </Accordion>
-
-  <Accordion id="when-a-brain-is-deleted-somewhere-else" title="Someone deleted the brain elsewhere">
-    Once OpenKnowledge confirms deletion, sync stops. Local files and unsynced edits stay on this computer.
-
-    If you lost access before deletion, the folder may stay linked. Run `openknowledge folder-sync off` there before connecting it to another empty brain.
-  </Accordion>
-</Accordions>
-
-## Fix a sync problem [#folder-sync-settings]
-
-<a id="the-folder-in-the-window-header" className="scroll-m-28" />Click the folder button in the window header. Open **Folder settings** to see the full list of problems. Fix each pause separately.
-
-<a id="when-a-file-doesnt-sync" className="scroll-m-28" />If one file fails, the others keep syncing. Compare the local and cloud copies before replacing either one. A failed confirmation can mean the upload succeeded.
-
-<Accordions>
-  <Accordion id="a-file-wont-sync" title="A file won't upload or download">
-    | Message | What to do |
-    | --- | --- |
-    | Retrying | Wait. Network retries can be an hour apart. |
-    | Couldn't confirm this file reached the cloud | Choose **Check again**. OpenKnowledge checks the cloud before uploading. |
-    | Couldn't sync this file | Fix the issue shown, then choose **Retry**. For a new file, editing it also triggers a retry. |
-    | This item isn't on this computer yet | Check downloads, ignore rules and conflicts. |
-    | No space or no edit access | Free space or request access, then retry. Pending assets upload once there's room. |
-
-    For a damaged or missing file, choose **Download again** or **Upload again**. Check the account before confirming an upload. Use **Copy details** or **Report problem** if retries fail.
-  </Accordion>
-
-  <Accordion id="dismissed-files" title="I dismissed a file warning">
-    Open **Dismissed** in folder settings and choose **Show again**. Dismissing hides the warning but leaves the file unsynced.
-  </Accordion>
-
-  <Accordion id="an-edit-or-rename-failed" title="A rename failed">
-    Check the original path before retrying. An edit after a rename can create another copy or delete the original cloud file for everyone.
-
-    For a page, fix the name so the rename and edits can sync together. For other files, move the file back or rename it again.
-  </Accordion>
-
-  <Accordion id="moving-a-page-over-another-page" title="I replaced a page with another page">
-    The destination keeps its history and takes the new text. The old path disappears and links to it stay unchanged. If there's a conflict, both pages stay.
-  </Accordion>
-
-  <Accordion id="when-folder-sync-cant-start" title="Folder sync won't start">
-    Choose **Try again** or **Show log**. You can also restart from the menu bar or system tray.
-
-    Close other apps using the folder. If too many documents are open, close some and retry. After repeated sign-in failures, allow up to ten minutes for the app to check again.
-
-    If automatic retries stop, fix the error and choose **Restart folder sync**.
+    If sync won't start, close other apps using the folder, check your sign-in and edit access, and choose **Try again** or **Restart folder sync**. If sync reports a missing or moved folder, use **Check again** or **Locate folder** (or **Use this folder** after inspecting a replacement folder). If the app requires an update, open **Settings > About & updates** and choose **Relaunch** or **Download**.
   </Accordion>
 
   <Accordion id="this-folder-couldnt-be-scanned" title="This folder couldn't be scanned">
-    After three failed scans, sync pauses without deleting files. Resolve other pauses first. OpenKnowledge retries automatically.
+    After three failed scans, sync pauses without deleting files and retries automatically. Resolve other pauses (such as a branch switch) first, then check the error stage:
 
     | Stage | What to check |
     | --- | --- |
     | `cloud-refresh` | Check your connection. |
     | `folder-observation` | Check access to the folder and its sync records. |
-    | `settled-plan` | Read the comparison error. |
-    | `held-links` | Check for pending uploads or moves where a link would replace a folder. |
-  </Accordion>
-
-  <Accordion id="when-the-folder-is-missing-or-replaced" title="The folder moved or disappeared">
-    Reconnect the drive or restore permissions, then choose **Check again**.
-
-    If you moved the original folder on the same drive, choose **Locate folder** and select it. To download a new copy, select an empty folder.
-
-    If another folder replaced the original, check its contents before choosing **Use this folder**. Missing files download from the cloud.
-  </Accordion>
-
-  <Accordion id="access-updates-and-saved-sync-state" title="I lost access to the brain">
-    Sign in with the account that synced the folder. Ask an Owner or Editor for edit access. The app checks again within ten minutes.
-
-    If the app can't confirm that sync is safe, leave it paused. It checks again automatically.
-  </Accordion>
-
-  <Accordion id="update-the-app-to-keep-syncing" title="OpenKnowledge needs an update">
-    Open **Settings > About & updates**. Choose **Relaunch** when ready or **Download** for a manual install. If you built the app yourself, rebuild it with newer source.
-
-    Local changes stay in the folder and sync after the update.
-  </Accordion>
-
-  <Accordion id="sync-state-needs-repair" title="The sync records need repair">
-    Keep your files and sync records. Check disk space and permissions, then restart. If the brain address changed, open the original brain.
-
-    If your edit access to the brain changed, sync stays paused. Once you can edit the brain again, choose **Quit OpenKnowledge** from the menu bar or system tray and reopen it (or wait two minutes after your last CLI folder command, or stop `--watch` with `Ctrl+C`), then review the changes before they sync.
-
-    If the app asks for a fresh copy, follow the steps below. Otherwise, leave sync paused and contact support.
+    | `settled-plan` | Read the accompanying comparison error. |
+    | `held-links` | Clear pending uploads or moves where a link would replace a folder. |
   </Accordion>
 
   <Accordion id="quit-postponed" title="OpenKnowledge postponed quitting">
-    Don't force quit with unsaved edits. Check disk space, folder permissions and recent changes.
+    Don't force quit while unsaved edits are pending. Check disk space and folder permissions, review the log under **Settings > Startup and background**, then choose **Try quitting again**.
+  </Accordion>
 
-    Open **Settings > Startup and background** and check the log. If a newer version is running, quit from its own menu, reopen it and update. After fixing the issue, choose **Try quitting again**.
+  <Accordion id="get-a-fresh-copy-from-the-cloud" title="Get a fresh copy from the cloud">
+    Use these steps only if OpenKnowledge asks for a fresh copy and offers **Choose new folder**. If it reports **Sync state needs repair** instead, keep your local files and saved state intact and follow the action in the warning (for example, restart after fixing access, disk space or permissions, or contact support if state is missing, damaged or refused). Keep the original folder until you've recovered your edits.
+
+    1. In **Brain settings > Folder sync**, click **Choose new folder** and pick an empty folder at a different path.
+    2. Wait for the cloud copy to download, then compare both folders. Check differing files before replacing them, copy missing files or edits without copying private files, and repeat local renames or deletions in the new folder.
+    3. Leave the new folder in place. This brain can't sync to the original path again.
+  </Accordion>
+
+  <Accordion id="what-to-keep" title="Where are saved sync-record backups?">
+    Don't edit or restore saved sync records yourself. Support can inspect backups in `~/.openknowledge/backups/<brain ID>/<time>/` (Beta: `~/.openknowledge-beta/backups/`).
   </Accordion>
 </Accordions>
-
-## Get a fresh copy from the cloud
-
-Use these steps only if OpenKnowledge asks for a fresh copy or reports damaged sync records. Keep the original folder until you've recovered your edits.
-
-1. In **Brain settings > Folder sync**, click **Choose new folder**.
-2. Choose an empty folder elsewhere and wait for the download.
-3. Compare both folders. Copy missing files and edits into the new one. Leave private files out.
-
-Keep the new folder in place. This brain can't sync to the original path again.
-
-### Compare the two folders
-
-Check any file that differs before replacing it. If you renamed or deleted a file locally, repeat that change in the new folder.
-
-<Accordions>
-  <Accordion title="Compare files in a terminal">
-    On macOS or Linux, run this in a terminal with your own paths, the original folder first:
-
-    ```bash
-    diff -rq "/Users/you/Notes" "/Users/you/Notes fresh"
-    ```
-
-    On Windows, run this in PowerShell:
-
-    ```powershell
-    $old = "C:\Users\you\Notes"
-    $new = "C:\Users\you\Notes fresh"
-    $list = { param($folder) Get-ChildItem -LiteralPath $folder -Recurse -File | ForEach-Object { [pscustomobject]@{ File = $_.FullName.Substring($folder.Length); Hash = (Get-FileHash -LiteralPath $_.FullName).Hash } } }
-    Compare-Object (& $list $old) (& $list $new) -Property File, Hash | Sort-Object File | Format-Table File, SideIndicator
-    ```
-
-    In PowerShell, `<=` means a file appears only in the original folder. `=>` means it appears only in the new one. Both symbols for one path mean the contents differ.
-  </Accordion>
-
-  <Accordion id="what-to-keep" title="Where is the backup?">
-    Support can use the saved sync records in `~/.openknowledge/backups/<brain ID>/<time>/`. Beta uses `~/.openknowledge-beta/backups/`. For an invitation build, look in `backups/` under [the app's home folder](../ai-tools/cli.mdx#install). Don't restore the records yourself.
-  </Accordion>
-</Accordions>
-
-## From the command line
-
-Run `openknowledge folder-sync status` to see what needs attention. See the [CLI reference](../reference/cloud-cli.mdx#folder-sync) to review changes or manage sync.
-
-Use one app to sync a folder. Without the app running, sync continues for about two minutes after a folder command. Use `openknowledge brains sync_folder --watch` to keep syncing until you press `Ctrl+C`.
