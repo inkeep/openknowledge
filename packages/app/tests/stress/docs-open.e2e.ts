@@ -462,8 +462,10 @@ async function openPendingFile(page: Page, api: ApiHelpers) {
   await expect(page).toHaveURL(/#\/doc-b\.md$/);
   await expect(row).toBeFocused();
   await expect.poll(() => connections.pendingCount).toBeGreaterThan(0);
-  await expect(page.locator('[role="status"][aria-label="Loading document"]')).toBeVisible();
-  return { connections, row };
+  const host = page.locator('[data-ok-activity-host="doc-b.md"]');
+  const loading = host.locator('[role="status"][aria-label="Loading document"]');
+  await expect(loading).toBeVisible();
+  return { connections, row, host, loading };
 }
 
 async function measureShellSnapMs(page: Page, filename: string): Promise<number> {
@@ -1122,17 +1124,20 @@ test.describe('docs-open — hybrid navigation UX', () => {
     page,
     api,
   }) => {
-    const { connections, row } = await openPendingFile(page, api);
-    const editorHost = await page.locator('[data-ok-activity-host="doc-b.md"]').elementHandle();
+    const { connections, row, host, loading } = await openPendingFile(page, api);
+    const editorHost = await host.elementHandle();
     await page.keyboard.press('Control+Tab');
     await expect(page).toHaveURL(/#\/doc-a\.md$/);
     await expect(sidebarItem(page, 'doc-a.md')).toBeFocused();
+    await expect(host).toBeHidden();
     expect(await editorHost.evaluate((host) => host.isConnected)).toBe(true);
 
     await row.click();
     await expect(page).toHaveURL(/#\/doc-b\.md$/);
     await expect(row).toBeFocused();
     await expect.poll(() => connections.pendingCount).toBeGreaterThan(0);
+    await expect(loading).toBeVisible();
+    expect(await host.evaluate((current, original) => current === original, editorHost)).toBe(true);
     connections.refuse();
 
     const fallback = page.locator('[data-slot="document-error-boundary"]');
