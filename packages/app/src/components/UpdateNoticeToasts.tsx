@@ -16,7 +16,7 @@ import {
   useDownloadProgress,
 } from '@/lib/update-notices-store';
 import { waitingChatHost } from '@/lib/waiting-chat-open';
-import { UpdateBlob } from './UpdateBlob';
+import { UpdateBlob, updateBlobDrawsAboveBody } from './UpdateBlob';
 import { UpdateDownloadPercent, UpdateDownloadTrack } from './UpdateDownloadTrack';
 import {
   pickActiveNotice,
@@ -210,7 +210,10 @@ function showUpdateToast(notice: UpdateNotice, id?: ToastId): ToastId {
     description: noticeDescription(notice),
     leading: notice.showsDownloadProgress
       ? 'none'
-      : { mascot: <UpdateBlob mood={noticeMood(notice)} /> },
+      : {
+          mascot: <UpdateBlob mood={noticeMood(notice)} size={28} bounds="body-and-sides" />,
+          headroom: updateBlobDrawsAboveBody(noticeMood(notice)),
+        },
     tone: notice.variant,
     lifetime:
       notice.dismissible === false

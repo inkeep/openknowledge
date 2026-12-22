@@ -61,15 +61,31 @@ function Eyes({ mood }: { mood: UpdateBlobMood }) {
   );
 }
 
-export function UpdateBlob({ mood, size = 24 }: { mood: UpdateBlobMood; size?: number }) {
+export function updateBlobDrawsAboveBody(mood: UpdateBlobMood): boolean {
+  return mood === 'hop' || mood === 'done' || mood === 'sleep';
+}
+
+const BODY_VIEWBOX = { x: 0, y: 0, width: 30, height: 30 } as const;
+const BODY_AND_SIDES_VIEWBOX = { x: -6, y: 0, width: 42, height: 30 } as const;
+
+export function UpdateBlob({
+  mood,
+  size = 24,
+  bounds = 'body',
+}: {
+  mood: UpdateBlobMood;
+  size?: number;
+  bounds?: 'body' | 'body-and-sides';
+}) {
+  const box = bounds === 'body-and-sides' ? BODY_AND_SIDES_VIEWBOX : BODY_VIEWBOX;
   return (
     <svg
       key={mood}
       data-slot="update-blob"
       data-mood={mood}
-      viewBox="0 0 30 30"
+      viewBox={`${box.x} ${box.y} ${box.width} ${box.height}`}
       width={size}
-      height={size}
+      height={(size * box.height) / box.width}
       overflow="visible"
       aria-hidden="true"
     >

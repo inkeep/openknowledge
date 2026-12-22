@@ -2,7 +2,15 @@ import { Toast } from '@base-ui/react/toast';
 import type { TextDirection } from '@inkeep/openknowledge-core/i18n/direction';
 import { useLingui } from '@lingui/react/macro';
 import { ChevronDown, ChevronUp, XIcon } from 'lucide-react';
-import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from 'react';
+import {
+  type ReactNode,
+  useEffect,
+  useEffectEvent,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import {
   NoticeActions,
   NoticeCard,
@@ -94,6 +102,15 @@ function startsTextSelection({ target, pointerType, button, clientX, clientY }: 
   return false;
 }
 
+function NoticeText({ stacked, children }: { stacked: boolean; children: ReactNode }) {
+  if (!stacked) return children;
+  return (
+    <div data-slot="notice-text" className="col-start-2 row-start-1 flex min-w-0 flex-col">
+      {children}
+    </div>
+  );
+}
+
 function ToastRow({
   item,
   notice,
@@ -112,8 +129,9 @@ function ToastRow({
     notice.lifetime?.kind === 'loading' || notice.lifetime?.kind === 'until-cleared';
   const icon =
     notice.leading === 'spinner' || notice.lifetime?.kind === 'loading' ? 'progress' : notice.tone;
-  const indented = typeof notice.leading === 'object' && 'mascot' in notice.leading;
-  const descriptionClass = indented ? 'col-span-1 col-start-2 -mt-3' : undefined;
+  const stacked = typeof notice.leading === 'object' && 'mascot' in notice.leading;
+  const headroom =
+    typeof notice.leading === 'object' && 'mascot' in notice.leading && notice.leading.headroom;
   return (
     <Toast.Root
       toast={item}
@@ -146,7 +164,10 @@ function ToastRow({
       )}
       <Toast.Content
         data-slot="toast-content"
-        className="col-span-full grid grid-cols-subgrid items-start gap-y-3"
+        className={cn(
+          'col-span-full grid grid-cols-subgrid items-start gap-y-3',
+          headroom && 'pt-1',
+        )}
       >
         {typeof notice.leading === 'object' ? (
           'mascot' in notice.leading ? (
@@ -165,6 +186,7 @@ function ToastRow({
           copyable={notice.tone === 'error' || notice.tone === 'warning'}
           copyDetail={notice.copyDetail}
           controlsInert={tucked}
+          controlsOverhangOnTouch
           close={
             !protectedNotice &&
             !notice.quiet && (
@@ -180,22 +202,22 @@ function ToastRow({
             )
           }
         >
-          {notice.quiet ? (
-            <NoticeTitle aria-hidden="true">{notice.title}</NoticeTitle>
-          ) : (
-            <Toast.Title render={<NoticeTitle />} />
-          )}
-          {notice.quiet ? (
-            notice.description && (
-              <NoticeDescription aria-hidden="true" className={descriptionClass}>
-                {notice.description}
-              </NoticeDescription>
-            )
-          ) : (
-            <Toast.Description render={<NoticeDescription className={descriptionClass} />}>
-              {notice.lines && <GroupedNoticeLines lines={notice.lines} />}
-            </Toast.Description>
-          )}
+          <NoticeText stacked={stacked}>
+            {notice.quiet ? (
+              <NoticeTitle aria-hidden="true">{notice.title}</NoticeTitle>
+            ) : (
+              <Toast.Title render={<NoticeTitle />} />
+            )}
+            {notice.quiet ? (
+              notice.description && (
+                <NoticeDescription aria-hidden="true">{notice.description}</NoticeDescription>
+              )
+            ) : (
+              <Toast.Description render={<NoticeDescription />}>
+                {notice.lines && <GroupedNoticeLines lines={notice.lines} />}
+              </Toast.Description>
+            )}
+          </NoticeText>
         </NoticeMessage>
         {notice.actions && (
           <div className="contents" inert={tucked}>

@@ -10,6 +10,7 @@ import {
 import { CopyButton } from '@/components/copy/CopyButton';
 import { CopyFailureLine } from '@/components/copy/CopyFailureLine';
 import { useCopyAction } from '@/components/copy/use-copy';
+import { cn } from '@/lib/utils';
 
 export function DialogFailureMessage({
   children,
@@ -31,12 +32,14 @@ export function NoticeMessage({
   close,
   copyDetail,
   controlsInert,
+  controlsOverhangOnTouch,
 }: {
   readonly children: ReactNode;
   readonly copyable: boolean;
   readonly close?: ReactNode;
   readonly copyDetail?: string;
   readonly controlsInert?: boolean;
+  readonly controlsOverhangOnTouch?: boolean;
 }) {
   const { t } = useLingui();
   const valueId = useId();
@@ -82,7 +85,10 @@ export function NoticeMessage({
       {(copyable || close) && (
         <div
           inert={controlsInert}
-          className="col-end-[-1] row-start-1 -mb-1 ms-2 flex items-start gap-1"
+          className={cn(
+            'col-end-[-1] row-start-1 -mb-1 ms-2 flex items-start gap-1',
+            controlsOverhangOnTouch && 'pointer-coarse:-my-2',
+          )}
         >
           {copyable && <CopyButton label={t`Copy message`} action={copy} />}
           {close}
