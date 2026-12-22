@@ -24,7 +24,7 @@ openknowledge-cloud --brain <scope/name> exec '<shell command>'
 ```
 
 - If a route is missing, outdated or unreachable and nothing ran, use another available compatible route to the same brain, or give the user the update or sign-in step it names. Never run sign-in yourself.
-- If the `openknowledge-cloud` command is not found, tell the user they can add it in the OpenKnowledge Cloud app under Settings > Agent connections > Terminal command (Add, or Update if it reads Outdated); a new terminal session may be needed before it is found.
+- If the `openknowledge-cloud` command is not found, tell the user they can add it in the OpenKnowledge Cloud app under Settings > Agent connections > Connect outside apps (Add on the command row, or Update if it reads Outdated); a new terminal session may be needed before it is found.
 - If the user or the host declines or blocks an action, or access is denied, stop that action. Do not retry it through another route.
 
 ## Brains

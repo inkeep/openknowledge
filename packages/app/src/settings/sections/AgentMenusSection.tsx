@@ -2,11 +2,13 @@ import type { HandoffTarget, InstallState, TerminalCli } from '@inkeep/openknowl
 import { TERMINAL_CLI_IDS, TERMINAL_CLIS } from '@inkeep/openknowledge-core/handoff';
 import { useLingui } from '@lingui/react/macro';
 import { queryOptions, useQuery } from '@tanstack/react-query';
+import { ArrowUpRight, SquareTerminal } from 'lucide-react';
 import { type ReactNode, useEffect, useState } from 'react';
 import { ShellLoadError } from '@/cloud-web/ShellLoadError';
 import { RegisteredAgentIcon } from '@/components/acp/RegisteredAgentIcon';
 import { TargetIcon } from '@/components/handoff/OpenInAgentMenuItem';
 import { cliIconTargetId } from '@/components/handoff/terminal-cli-display';
+import { Badge } from '@/components/ui/base-badge';
 import { Button } from '@/components/ui/base-button';
 import { type CatalogAgent, withKnownSourceAgents } from '@/lib/acp/agent-source';
 import {
@@ -59,6 +61,9 @@ interface MenuRow {
   readonly shown: boolean;
   readonly description?: string;
   readonly folded?: boolean;
+  readonly opens?: 'terminal' | 'app';
+  readonly keywords?: readonly string[];
+  readonly fullName?: string;
 }
 
 type MenuValues = { readonly menus: Readonly<Record<string, boolean>> };
@@ -119,9 +124,12 @@ export function AgentMenusSection({ installed, location, open }: AgentMenusSecti
       const key = terminalEnabledKey(cli);
       return {
         key,
-        label: t`${displayName} CLI`,
+        label: displayName,
         icon: <TargetIcon id={cliIconTargetId(cli)} aria-hidden="true" className="size-4" />,
         shown: isTerminalCliEnabled(overrides, cli, installed.clis),
+        opens: 'terminal',
+        keywords: [t`Terminal`, t`CLI`],
+        fullName: t`${displayName} CLI`,
       };
     },
   );
@@ -132,9 +140,12 @@ export function AgentMenusSection({ installed, location, open }: AgentMenusSecti
     const key = desktopEnabledKey(target.id);
     return {
       key,
-      label: t`${displayName} Desktop`,
+      label: displayName,
       icon: <TargetIcon id={target.id} aria-hidden="true" className="size-4" />,
       shown: isDesktopTargetEnabled(overrides, target.id, installed.apps[target.id]?.installed),
+      opens: 'app',
+      keywords: [t`External app`, t`Desktop`],
+      fullName: t`${displayName} Desktop`,
     };
   });
   const rows = [...inApp, ...terminal, ...external];
@@ -169,7 +180,7 @@ export function AgentMenusSection({ installed, location, open }: AgentMenusSecti
     <SettingsSectionForm<MenuValues>
       entry="deviceAgents.menus"
       searchUnit="whole"
-      description={t`The agents you want to work with within the OpenKnowledge app.`}
+      description={t`The agents you can pick in the composer.`}
       location={location}
       open={open}
       values={{ menus: Object.fromEntries(rows.map((row) => [fieldOf(row.key), row.shown])) }}
@@ -231,7 +242,16 @@ function MenuGroups({
   const matches = useSettingsListFinderMatch();
   const searching = useSettingsListFinderQuery().trim() !== '';
   const [unfoldedAbove, setUnfoldedAbove] = useState<ReadonlySet<string> | null>(null);
-  const found = (rows: readonly MenuRow[]) => rows.filter((row) => matches(row.label));
+  const found = (rows: readonly MenuRow[]) =>
+    rows.filter((row) => {
+      const keywords = row.keywords ?? [];
+      return matches(
+        row.label,
+        ...(row.fullName === undefined ? [] : [row.fullName]),
+        ...keywords,
+        ...keywords.map((keyword) => `${row.label} ${keyword}`),
+      );
+    });
   const inAppFound = found(inApp);
   const terminalFound = found(terminal);
   const externalFound = found(external);
@@ -258,7 +278,7 @@ function MenuGroups({
       }
       emptyLabel={t`No agents match your search.`}
     >
-      <MenuGroup label={t`In app`} rows={inAppShown} note={inAppNote}>
+      <MenuGroup label={t`In OpenKnowledge`} hideLabel rows={inAppShown} note={inAppNote}>
         {foldable ? (
           <Button
             variant="ghost-mono"
@@ -273,19 +293,26 @@ function MenuGroups({
           </Button>
         ) : null}
       </MenuGroup>
-      <MenuGroup label={t`Terminal`} rows={terminalFound} />
-      <MenuGroup label={t`External apps`} rows={externalFound} />
+      <MenuGroup
+        label={t`Also found on this computer`}
+        description={t`Show these in the composer too.`}
+        rows={[...terminalFound, ...externalFound]}
+      />
     </SettingsListFinderResults>
   );
 }
 
 function MenuGroup({
   label,
+  hideLabel = false,
+  description,
   rows,
   note = null,
   children = null,
 }: {
   readonly label: string;
+  readonly hideLabel?: boolean;
+  readonly description?: string;
   readonly rows: readonly MenuRow[];
   readonly note?: ReactNode;
   readonly children?: ReactNode;
@@ -293,7 +320,10 @@ function MenuGroup({
   if (rows.length === 0 && note === null && children === null) return null;
   return (
     <fieldset className="flex min-w-0 flex-col gap-2">
-      <legend className="mb-2 text-xs font-medium text-muted-foreground">{label}</legend>
+      <legend className={hideLabel ? 'sr-only' : 'mb-1 text-sm font-medium'}>{label}</legend>
+      {description === undefined ? null : (
+        <p className="-mt-1 mb-1 text-1sm text-muted-foreground">{description}</p>
+      )}
       {note}
       {rows.length > 0 ? (
         <SettingsActionGroup>
@@ -310,7 +340,7 @@ function MenuGroup({
 function MenuSwitch({ row }: { readonly row: MenuRow }) {
   const section = useSettingsSection();
   const setting = useSetting('agents.inMenus', {
-    setting: row.label,
+    setting: row.fullName ?? row.label,
     identity: row.key,
     location: section.location,
     open: section.open,
@@ -326,11 +356,22 @@ function MenuSwitch({ row }: { readonly row: MenuRow }) {
       entry={null}
       label={row.label}
       icon={row.icon}
+      {...(row.opens === undefined ? {} : { badge: <OpensBadge opens={row.opens} /> })}
       {...(row.description === undefined ? {} : { description: row.description })}
       write={write}
       viewOnly={!setting.canChange}
       readOnly={setting.writing}
       intent={(shown) => shown}
     />
+  );
+}
+
+function OpensBadge({ opens }: { readonly opens: 'terminal' | 'app' }) {
+  const { t } = useLingui();
+  return (
+    <Badge variant="gray">
+      {opens === 'terminal' ? <SquareTerminal aria-hidden /> : <ArrowUpRight aria-hidden />}
+      <span>{opens === 'terminal' ? t`Terminal` : t`External app`}</span>
+    </Badge>
   );
 }

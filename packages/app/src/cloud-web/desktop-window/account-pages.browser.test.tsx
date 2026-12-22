@@ -95,7 +95,7 @@ test('Agent connections is a This Mac page and Open returns to it after a refuse
     'page',
   );
 
-  const toggle = page.getByRole('switch', { name: 'Codex CLI' });
+  const toggle = page.getByRole('switch', { name: 'Codex Terminal' });
   try {
     await toggle.click();
     await started.promise;

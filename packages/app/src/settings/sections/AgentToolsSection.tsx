@@ -2,7 +2,9 @@ import {
   AGENT_REGISTRY,
   type AgentId,
   agentIdForTerminalCli,
+  type BlockedReason,
   CONNECTION_ROW_AGENT_IDS,
+  getAgentRecord,
 } from '@inkeep/openknowledge-core/agent-registry';
 import {
   type HandoffTarget,
@@ -10,9 +12,10 @@ import {
   TERMINAL_CLI_IDS,
   type TerminalCli,
 } from '@inkeep/openknowledge-core/handoff';
-import { useLingui } from '@lingui/react/macro';
+import { Trans, useLingui } from '@lingui/react/macro';
 import { Check, SearchX, TriangleAlert } from 'lucide-react';
-import { useEffect, useReducer, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useReducer, useRef, useState } from 'react';
+import { EntityName } from '@/components/entity-name';
 import { useInstalledAgents } from '@/components/handoff/useInstalledAgents';
 import {
   type ApplyConnections,
@@ -42,6 +45,7 @@ import {
   transitionConnectionsRead,
 } from '@/components/settings/agent-connections-read-state';
 import { Alert } from '@/components/ui/alert';
+import { Badge } from '@/components/ui/base-badge';
 import { Button } from '@/components/ui/base-button';
 import { useInstalledClis } from '@/hooks/use-installed-clis';
 import { applyAgentConnectionIntents } from '@/lib/agent-connections';
@@ -54,6 +58,7 @@ import {
 } from '@/settings/kit/settings-action-row';
 import { SettingsEmpty } from '@/settings/kit/settings-empty';
 import { SettingsSectionLayout } from '@/settings/kit/settings-section-layout';
+import { useSettingsSearchScoped } from '@/settings/search/settings-search';
 import { ConnectToolDialog } from './ConnectToolDialog';
 
 export interface InstalledTools {
@@ -65,6 +70,7 @@ export interface AgentToolsSectionProps {
   readonly applyConnections?: ApplyConnections;
   readonly installed?: InstalledTools;
   readonly refreshKey?: number;
+  readonly lastRow?: ReactNode;
 }
 
 export function AgentToolsSection({ installed, ...props }: AgentToolsSectionProps = {}) {
@@ -85,6 +91,7 @@ function ToolsContent({
   applyConnections = applyAgentConnectionIntents,
   installed,
   refreshKey = 0,
+  lastRow,
 }: Omit<AgentToolsSectionProps, 'installed'> & { readonly installed: InstalledTools }) {
   const { t } = useLingui();
   const shown = useShownBrain();
@@ -92,6 +99,8 @@ function ToolsContent({
   const states = installed.apps;
   const installedClis = installed.clis;
   const title = useRef<HTMLHeadingElement>(null);
+  const searchScoped = useSettingsSearchScoped();
+  const groupedRow = searchScoped ? undefined : lastRow;
   const [read, sendRead] = useReducer(transitionConnectionsRead, FIRST_CONNECTIONS_READ);
   const lastRefresh = useRef(refreshKey);
   useEffect(() => {
@@ -139,8 +148,6 @@ function ToolsContent({
       abandoned.abort();
     };
   }, [applyConnections, attempt]);
-  const connections = snapshot === null ? [] : connectionsFromSnapshot(snapshot);
-  const configured = connections.find((connection) => connection.id === dialogShown?.agentId);
   function detectedOnDevice(agentId: AgentId): true | null {
     const cli = TERMINAL_CLI_IDS.find((id) => agentIdForTerminalCli(id) === agentId);
     const target = AGENT_REGISTRY[agentId].external?.targetId;
@@ -149,6 +156,8 @@ function ToolsContent({
       ? true
       : null;
   }
+  const connections = snapshot === null ? [] : connectionsFromSnapshot(snapshot);
+  const configured = connections.find((connection) => connection.id === dialogShown?.agentId);
   const [restoreRetryFocus] = useState(() => (button: HTMLButtonElement | null) => {
     if (button === null) return;
     return () => {
@@ -188,7 +197,27 @@ function ToolsContent({
               ? 'connect'
               : null;
     const connected = status === 'connected' && !outdated && !turnOn;
-    return [{ agentId, outdated, turnOn, connected, action }];
+    const cells = connection?.cells;
+    const projectMcpOn =
+      cells?.projectMcp?.checked === true &&
+      cells.projectMcp.followup?.id !== 'followup.enable-manually';
+    const mcp = connected && (projectMcpOn || cells?.globalMcp?.checked === true);
+    const skill =
+      connected &&
+      (cells?.projectSkill?.checked === true || cells?.discoverySkill?.checked === true);
+    const skillOffered =
+      getAgentRecord(agentId)?.modes.external?.requirements.some(
+        (requirement) => requirement.piece === 'skill' && requirement.satisfiedByAny.length > 0,
+      ) ?? true;
+    const blocked =
+      read.access === 'manage' && action === null && !connected && connection !== undefined
+        ? (Object.values(connection.cells)
+            .map((cell) => cell.disabledReason)
+            .filter((reason) => reason !== null)
+            .sort((a, b) => Number(a === 'structural-na') - Number(b === 'structural-na'))[0] ??
+          null)
+        : null;
+    return [{ agentId, outdated, turnOn, connected, action, mcp, skill, skillOffered, blocked }];
   });
   return (
     <div
@@ -199,7 +228,7 @@ function ToolsContent({
         entry="deviceAgents.tools"
         searchUnit="whole"
         titleRef={title}
-        description={t`Add the OpenKnowledge MCP and skill to any agent on your computer.`}
+        description={t`Let Claude, Cursor and other apps work with OpenKnowledge.`}
       >
         {read.access === 'manage' ? null : (
           <Alert role="status" className="text-start">
@@ -248,9 +277,20 @@ function ToolsContent({
             title={t`No AI tools found on this device.`}
             description={null}
           />
-        ) : (
-          <SettingsActionGroup>
-            {rows.map(({ agentId, outdated, turnOn, connected, action }) => {
+        ) : null}
+        <SettingsActionGroup>
+          {rows.map(
+            ({
+              agentId,
+              outdated,
+              turnOn,
+              connected,
+              action,
+              mcp,
+              skill,
+              skillOffered,
+              blocked,
+            }) => {
               const name = connectionName(agentId);
               const turnOnStep = turnOn && !outdated;
               const statusId = `agent-tool-${agentId}-status`;
@@ -278,28 +318,18 @@ function ToolsContent({
                     entry={null}
                     action={
                       <div className="ms-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-x-2 gap-y-1">
-                        <div
-                          id={statusId}
-                          aria-live="polite"
-                          className="flex min-w-0 max-w-full items-center gap-1 text-xs text-muted-foreground"
-                        >
-                          {connected ? (
-                            <Check aria-hidden className="size-3.5 shrink-0" />
-                          ) : (
-                            <TriangleAlert aria-hidden className="size-3.5 shrink-0 text-warning" />
-                          )}
-                          <span className="min-w-0 wrap-anywhere">
-                            {outdated ? t`Outdated` : connected ? t`Connected` : t`Not connected`}
-                          </span>
-                          {turnOnStep ? (
-                            <>
-                              {' '}
-                              <span className="sr-only">
-                                {t`Turn it on in ${name} › Customize › MCPs`}
-                              </span>
-                            </>
-                          ) : null}
-                        </div>
+                        {blocked === null ? null : (
+                          <Button
+                            size="sm"
+                            className="shrink-0"
+                            variant="outline-mono"
+                            aria-label={t`Check ${name} again`}
+                            aria-describedby={statusId}
+                            disabled={attempt !== null}
+                            focusableWhenDisabled
+                            onClick={() => sendRead({ kind: 'invalidated' })}
+                          >{t`Check again`}</Button>
+                        )}
                         {action === null ? null : (
                           <Button
                             size="sm"
@@ -310,7 +340,7 @@ function ToolsContent({
                                 ? t`Update ${name}`
                                 : action === 'manage'
                                   ? t`Manage ${name}`
-                                  : t`Connect ${name}`
+                                  : t`Set up ${name}`
                             }
                             aria-describedby={statusId}
                             onClick={() => chooseConfigure(agentId)}
@@ -319,15 +349,66 @@ function ToolsContent({
                               ? t`Update`
                               : action === 'manage'
                                 ? t`Manage`
-                                : t`Connect`}
+                                : t`Set up`}
                           </Button>
                         )}
                       </div>
                     }
                   >
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <ConnectionAgentIcon agentId={agentId} className="size-4" />
                       <SettingsRowLabel label={name} />
+                      <div
+                        id={statusId}
+                        aria-live="polite"
+                        aria-atomic="true"
+                        className="flex min-w-0 max-w-full items-center gap-1 text-xs text-muted-foreground"
+                      >
+                        {outdated ? (
+                          <>
+                            <TriangleAlert aria-hidden className="size-3.5 shrink-0 text-warning" />
+                            <span className="min-w-0 wrap-anywhere">{t`Outdated`}</span>
+                          </>
+                        ) : (
+                          <>
+                            <span className="sr-only">
+                              {connected ? t`Connected` : t`Not connected`}
+                            </span>
+                            {blocked !== null ? (
+                              <span className="min-w-0 wrap-anywhere">
+                                {
+                                  (
+                                    {
+                                      'structural-na': (
+                                        <Trans>
+                                          Open <EntityName>{name}</EntityName> once, then check
+                                          again.
+                                        </Trans>
+                                      ),
+                                      'not-installable': t`This agent gives OpenKnowledge no way to set this up for you. Its setup guide has the manual steps.`,
+                                      foreign: t`OpenKnowledge does not recognize this entry, and cannot safely replace it in this file's format.`,
+                                      'agent-undetected': t`OpenKnowledge could not find this agent on this device.`,
+                                    } satisfies Record<BlockedReason, ReactNode>
+                                  )[blocked]
+                                }
+                              </span>
+                            ) : (
+                              <>
+                                <PartBadge on={mcp} part="mcp" />
+                                {skillOffered ? <PartBadge on={skill} part="skill" /> : null}
+                              </>
+                            )}
+                          </>
+                        )}
+                        {turnOnStep ? (
+                          <>
+                            {' '}
+                            <span className="sr-only">
+                              {t`Turn it on in ${name} › Customize › MCPs`}
+                            </span>
+                          </>
+                        ) : null}
+                      </div>
                     </div>
                     {coverage === null ? null : (
                       <p className="text-1sm text-muted-foreground">{coverage}</p>
@@ -344,10 +425,12 @@ function ToolsContent({
                   </SettingsActionRow>
                 </fieldset>
               );
-            })}
-          </SettingsActionGroup>
-        )}
+            },
+          )}
+          {groupedRow}
+        </SettingsActionGroup>
       </SettingsSectionLayout>
+      {searchScoped ? lastRow : null}
       {configured === undefined ? null : (
         <ConnectToolDialog
           key={`${promptScope}:${configured.id}:${dialogShown?.attempt ?? 0}`}
@@ -373,5 +456,24 @@ function ToolsContent({
         />
       )}
     </div>
+  );
+}
+
+function PartBadge({ on, part }: { readonly on: boolean; readonly part: 'mcp' | 'skill' }) {
+  const { t } = useLingui();
+  const spoken =
+    part === 'mcp'
+      ? on
+        ? t`MCP set up`
+        : t`MCP not set up`
+      : on
+        ? t`Skill set up`
+        : t`Skill not set up`;
+  return (
+    <Badge variant={on ? 'outline' : 'dashed'}>
+      {on ? <Check aria-hidden className="text-success" /> : null}
+      <span aria-hidden>{part === 'mcp' ? t`MCP` : t`Skill`}</span>
+      <span className="sr-only">{spoken}</span>
+    </Badge>
   );
 }

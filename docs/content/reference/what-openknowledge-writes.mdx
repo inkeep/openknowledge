@@ -80,7 +80,7 @@ Beta uses its own command, home folder and `openknowledge-beta.fish`. Windows us
 
 </PublicOnly>
 
-<PublicOnly otherwise="Use Settings → Agent connections → Terminal command to add this build to the shell.">
+<PublicOnly otherwise="Use Settings → Agent connections → Connect outside apps, and choose Add on the command row, to add this build to the shell.">
 
 For example, the Stable block for zsh and Bash looks like this.
 
@@ -342,7 +342,7 @@ You can also remove a token yourself.
 
 ## Pi folder trust
 
-Approving the [Pi bridge](../integrations/pi.mdx#bridge-extension-in-one-brain) in the local browser editor grants Pi trust in the **whole brain folder**. The desktop **Connect** option sets up user-level MCP separately.
+Approving the [Pi bridge](../integrations/pi.mdx#bridge-extension-in-one-brain) in the local browser editor grants Pi trust in the **whole brain folder**. The desktop **Set up** option sets up user-level MCP separately.
 
 Pi stores trust decisions in `~/.pi/agent/trust.json` or `$PI_CODING_AGENT_DIR/trust.json`. OpenKnowledge records changes in `~/.openknowledge/pi-trust/`.
 
@@ -393,7 +393,7 @@ See [Remove OpenKnowledge](./cli.mdx#remove-openknowledge) for details.
 
 ### Disconnect one tool
 
-Go to **Agent connections** in Settings and choose **Manage** under **MCP and Skill**. Removal keeps entries OpenKnowledge doesn't recognize.
+Go to **Agent connections** in Settings and choose **Manage** under **Connect outside apps**. Removal keeps entries OpenKnowledge doesn't recognize.
 
 If you connect a tool with an existing JSON entry named `openknowledge`, the app can offer to replace it. Check the file first. Approving replaces that entire entry. Codex, Hermes and Pi leave unrecognized entries alone.
 

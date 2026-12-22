@@ -1883,6 +1883,9 @@ msgstr "<0>{accountEmail}</0>, so we can follow up."
 msgid "<0>{alias}</0> · Anyone at <1>{domain}</1>"
 msgstr "<0>{alias}</0> · Anyone at <1>{domain}</1>"
 
+msgid "<0>{commandName}</0> command"
+msgstr "<0>{commandName}</0> command"
+
 msgid "<0>{folder}</0> stops syncing and keeps its files. {0} stays in the cloud, and you can choose this folder again later."
 msgstr "<0>{folder}</0> stops syncing and keeps its files. {0} stays in the cloud, and you can choose this folder again later."
 
@@ -2283,6 +2286,9 @@ msgstr "Account menu for {displayName}"
 msgid "Actions"
 msgstr "Actions"
 
+msgid "Actions for {commandName}"
+msgstr "Actions for {commandName}"
+
 msgid "Actions for {label}"
 msgstr "Actions for {label}"
 
@@ -2441,9 +2447,6 @@ msgstr "Add the <0>{commandName}</0> CLI command to your terminal"
 
 msgid "Add the next matching source selection."
 msgstr "Add the next matching source selection."
-
-msgid "Add the OpenKnowledge MCP and skill to any agent on your computer."
-msgstr "Add the OpenKnowledge MCP and skill to any agent on your computer."
 
 #. Cloud first-launch checkbox that adds the OpenKnowledge MCP server to every detected AI tool's user config; the detected tools' icons appear under it
 msgid "Add the OpenKnowledge MCP server"
@@ -2721,6 +2724,9 @@ msgstr "Also connected through the <0>{commandName}</0> command and the Skill. T
 msgid "Also connected through the <0>{commandName}</0> command and the Skill. Turning off Skill disconnects this route."
 msgstr "Also connected through the <0>{commandName}</0> command and the Skill. Turning off Skill disconnects this route."
 
+msgid "Also found on this computer"
+msgstr "Also found on this computer"
+
 msgid "Always open files and folders from {host}"
 msgstr "Always open files and folders from {host}"
 
@@ -2783,6 +2789,9 @@ msgstr "Another account started uploading this file, so it continues only when t
 
 msgid "Another app or tool is using this brain on this computer. Close it, then try again."
 msgstr "Another app or tool is using this brain on this computer. Close it, then try again."
+
+msgid "Another app? Paste an MCP address into its connector settings."
+msgstr "Another app? Paste an MCP address into its connector settings."
 
 msgid "Another brain in {workspaceName} uses this URL."
 msgstr "Another brain in {workspaceName} uses this URL."
@@ -3595,6 +3604,9 @@ msgstr "Chat history"
 msgid "Chat history could not be loaded. Try opening the chat again from Chat history."
 msgstr "Chat history could not be loaded. Try opening the chat again from Chat history."
 
+msgid "Chat in OpenKnowledge"
+msgstr "Chat in OpenKnowledge"
+
 msgid "Chat name"
 msgstr "Chat name"
 
@@ -3606,6 +3618,9 @@ msgstr "Chat with Claude Code or Codex next to your files."
 
 msgid "Chats inside OpenKnowledge already have this brain's skills."
 msgstr "Chats inside OpenKnowledge already have this brain's skills."
+
+msgid "Check {name} again"
+msgstr "Check {name} again"
 
 msgid "Check again"
 msgstr "Check again"
@@ -3909,6 +3924,9 @@ msgstr "Clear selection"
 
 msgid "Clearing local collaboration data for {name} before reconnecting."
 msgstr "Clearing local collaboration data for {name} before reconnecting."
+
+msgid "CLI"
+msgstr "CLI"
 
 msgid "CLI + Skill"
 msgstr "CLI + Skill"
@@ -4247,14 +4265,11 @@ msgstr "Conflicts"
 msgid "Conflicts remaining: {liveRemaining}."
 msgstr "Conflicts remaining: {liveRemaining}."
 
-msgid "Connect"
-msgstr "Connect"
-
-msgid "Connect {name}"
-msgstr "Connect {name}"
-
 msgid "Connect an AI tool"
 msgstr "Connect an AI tool"
+
+msgid "Connect outside apps"
+msgstr "Connect outside apps"
 
 msgid "Connect tools"
 msgstr "Connect tools"
@@ -5840,6 +5855,9 @@ msgstr "description tokens"
 msgid "Design"
 msgstr "Design"
 
+msgid "Desktop"
+msgstr "Desktop"
+
 msgid "Desktop app logs only. This brain runs in the cloud, so its server logs are not included."
 msgstr "Desktop app logs only. This brain runs in the cloud, so its server logs are not included."
 
@@ -6701,6 +6719,9 @@ msgstr "Explore skills"
 
 msgid "Export as PDF"
 msgstr "Export as PDF"
+
+msgid "External app"
+msgstr "External app"
 
 msgid "External apps"
 msgstr "External apps"
@@ -7916,6 +7937,9 @@ msgstr "In app"
 msgid "In comments"
 msgstr "In comments"
 
+msgid "In OpenKnowledge"
+msgstr "In OpenKnowledge"
+
 msgid "In progress"
 msgstr "In progress"
 
@@ -8710,6 +8734,9 @@ msgstr "Let AI tools use files in this folder, like .mcp.json, .claude/ and .cod
 msgid "Let anyone at <0>{domain}</0> join"
 msgstr "Let anyone at <0>{domain}</0> join"
 
+msgid "Let Claude, Cursor and other apps work with OpenKnowledge."
+msgstr "Let Claude, Cursor and other apps work with OpenKnowledge."
+
 msgid "Let Tab leave the source editor instead of indenting."
 msgstr "Let Tab leave the source editor instead of indenting."
 
@@ -9076,11 +9103,14 @@ msgstr "MCP address"
 msgid "MCP address unavailable on this device"
 msgstr "MCP address unavailable on this device"
 
-msgid "MCP and Skill"
-msgstr "MCP and Skill"
+msgid "MCP not set up"
+msgstr "MCP not set up"
 
 msgid "MCP servers"
 msgstr "MCP servers"
+
+msgid "MCP set up"
+msgstr "MCP set up"
 
 msgid "Medium section heading."
 msgstr "Medium section heading."
@@ -10692,6 +10722,9 @@ msgstr "Open {workspace}"
 msgid "Open <0>{name}</0>"
 msgstr "Open <0>{name}</0>"
 
+msgid "Open <0>{name}</0> once, then check again."
+msgstr "Open <0>{name}</0> once, then check again."
+
 msgid "Open a file and choose Share."
 msgstr "Open a file and choose Share."
 
@@ -11487,9 +11520,6 @@ msgstr "Part of this folder can't be read."
 msgid "Paste"
 msgstr "Paste"
 
-msgid "Paste an MCP address into your AI tool's connector settings."
-msgstr "Paste an MCP address into your AI tool's connector settings."
-
 msgid "Paste duplicate"
 msgstr "Paste duplicate"
 
@@ -11735,9 +11765,6 @@ msgstr "Posting paused; access or connection needs attention."
 
 msgid "PowerShell"
 msgstr "PowerShell"
-
-msgid "Preferred agents"
-msgstr "Preferred agents"
 
 msgid "Preparing"
 msgstr "Preparing"
@@ -12944,6 +12971,9 @@ msgstr "Run <0>{startCommand}</0> again to reopen this brain."
 msgid "Run again"
 msgstr "Run again"
 
+msgid "Run OpenKnowledge from any terminal"
+msgstr "Run OpenKnowledge from any terminal"
+
 msgid "Run preview"
 msgstr "Run preview"
 
@@ -13403,6 +13433,12 @@ msgstr "Set draft aside"
 msgid "Set OK_CLOUD_ORIGIN, then quit OpenKnowledge-OSS completely, including the menu bar or tray icon, and reopen to connect Cloud"
 msgstr "Set OK_CLOUD_ORIGIN, then quit OpenKnowledge-OSS completely, including the menu bar or tray icon, and reopen to connect Cloud"
 
+msgid "Set up"
+msgstr "Set up"
+
+msgid "Set up {name}"
+msgstr "Set up {name}"
+
 msgid "Set up a workspace"
 msgstr "Set up a workspace"
 
@@ -13694,6 +13730,9 @@ msgstr "Show Terminal"
 msgid "Show the newest entries"
 msgstr "Show the newest entries"
 
+msgid "Show these in the composer too."
+msgstr "Show these in the composer too."
+
 msgid "Show thumbnails"
 msgstr "Show thumbnails"
 
@@ -13885,6 +13924,12 @@ msgstr "Skill {skillName} deleted"
 
 msgid "Skill discovery powered by <0>skills.sh</0>"
 msgstr "Skill discovery powered by <0>skills.sh</0>"
+
+msgid "Skill not set up"
+msgstr "Skill not set up"
+
+msgid "Skill set up"
+msgstr "Skill set up"
 
 msgid "SKILL.md has no description"
 msgstr "SKILL.md has no description"
@@ -14982,8 +15027,8 @@ msgstr "The agent's installation is missing files (a module could not be found).
 msgid "The agent's OpenKnowledge tools couldn't reach the server. Ask the agent to try again, and if it keeps failing, start a new chat."
 msgstr "The agent's OpenKnowledge tools couldn't reach the server. Ask the agent to try again, and if it keeps failing, start a new chat."
 
-msgid "The agents you want to work with within the OpenKnowledge app."
-msgstr "The agents you want to work with within the OpenKnowledge app."
+msgid "The agents you can pick in the composer."
+msgstr "The agents you can pick in the composer."
 
 msgid "The app couldn't confirm the move. Local editing may be paused. Check your connection and try again."
 msgstr "The app couldn't confirm the move. Local editing may be paused. Check your connection and try again."

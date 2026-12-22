@@ -1883,6 +1883,9 @@ msgstr "<0>{accountEmail}</0>，以便我们跟进。"
 msgid "<0>{alias}</0> · Anyone at <1>{domain}</1>"
 msgstr "<0>{alias}</0> · <1>{domain}</1> 的任何人"
 
+msgid "<0>{commandName}</0> command"
+msgstr "<0>{commandName}</0> 命令"
+
 msgid "<0>{folder}</0> stops syncing and keeps its files. {0} stays in the cloud, and you can choose this folder again later."
 msgstr "<0>{folder}</0> 将停止同步，并保留其中的文件。{0} 仍保留在云端，你之后可以再次选择此文件夹。"
 
@@ -2283,6 +2286,9 @@ msgstr "{displayName} 的账户菜单"
 msgid "Actions"
 msgstr "操作"
 
+msgid "Actions for {commandName}"
+msgstr "{commandName} 的操作"
+
 msgid "Actions for {label}"
 msgstr "{label} 的操作"
 
@@ -2441,9 +2447,6 @@ msgstr "把 <0>{commandName}</0> CLI 命令添加到你的终端"
 
 msgid "Add the next matching source selection."
 msgstr "添加下一处与所选来源匹配的内容。"
-
-msgid "Add the OpenKnowledge MCP and skill to any agent on your computer."
-msgstr "将 OpenKnowledge 的 MCP 和技能添加到你电脑上的任意智能体。"
 
 #. Cloud first-launch checkbox that adds the OpenKnowledge MCP server to every detected AI tool's user config; the detected tools' icons appear under it
 msgid "Add the OpenKnowledge MCP server"
@@ -2721,6 +2724,9 @@ msgstr "还通过 <0>{commandName}</0> 命令和技能连接。只要此设备�
 msgid "Also connected through the <0>{commandName}</0> command and the Skill. Turning off Skill disconnects this route."
 msgstr "也通过 <0>{commandName}</0> 命令和技能连接。关闭“技能”会断开这条路径。"
 
+msgid "Also found on this computer"
+msgstr "也在这台电脑上找到"
+
 msgid "Always open files and folders from {host}"
 msgstr "始终打开 {host} 上的文件和文件夹"
 
@@ -2783,6 +2789,9 @@ msgstr "另一个账户开始上传此文件，因此只有该账户在此设备
 
 msgid "Another app or tool is using this brain on this computer. Close it, then try again."
 msgstr "此电脑上有其他应用或工具正在使用这个大脑。请将其关闭后重试。"
+
+msgid "Another app? Paste an MCP address into its connector settings."
+msgstr "其他应用？将 MCP 地址粘贴到它的连接器设置中。"
 
 msgid "Another brain in {workspaceName} uses this URL."
 msgstr "{workspaceName} 中的另一个大脑正在使用此 URL。"
@@ -3595,6 +3604,9 @@ msgstr "聊天记录"
 msgid "Chat history could not be loaded. Try opening the chat again from Chat history."
 msgstr "无法加载聊天记录。请尝试从“聊天记录”重新打开此聊天。"
 
+msgid "Chat in OpenKnowledge"
+msgstr "在 OpenKnowledge 中聊天"
+
 msgid "Chat name"
 msgstr "对话名称"
 
@@ -3606,6 +3618,9 @@ msgstr "在文件旁边与 Claude Code 或 Codex 聊天。"
 
 msgid "Chats inside OpenKnowledge already have this brain's skills."
 msgstr "OpenKnowledge 中的对话已经可以使用此大脑的技能。"
+
+msgid "Check {name} again"
+msgstr "再次检查 {name}"
 
 msgid "Check again"
 msgstr "重新检查"
@@ -3909,6 +3924,9 @@ msgstr "清除选择"
 
 msgid "Clearing local collaboration data for {name} before reconnecting."
 msgstr "正在重新连接前清除{name}的本地协作数据。"
+
+msgid "CLI"
+msgstr "CLI"
 
 msgid "CLI + Skill"
 msgstr "CLI + 技能"
@@ -4247,14 +4265,11 @@ msgstr "冲突"
 msgid "Conflicts remaining: {liveRemaining}."
 msgstr "剩余冲突：{liveRemaining} 个。"
 
-msgid "Connect"
-msgstr "连接"
-
-msgid "Connect {name}"
-msgstr "连接 {name}"
-
 msgid "Connect an AI tool"
 msgstr "连接 AI 工具"
+
+msgid "Connect outside apps"
+msgstr "连接外部应用"
 
 msgid "Connect tools"
 msgstr "连接工具"
@@ -5840,6 +5855,9 @@ msgstr "描述 token"
 msgid "Design"
 msgstr "设计"
 
+msgid "Desktop"
+msgstr "桌面版"
+
 msgid "Desktop app logs only. This brain runs in the cloud, so its server logs are not included."
 msgstr "仅包含桌面应用日志。这个大脑在云端运行，因此不包含它的服务器日志。"
 
@@ -6701,6 +6719,9 @@ msgstr "探索技能"
 
 msgid "Export as PDF"
 msgstr "导出为 PDF"
+
+msgid "External app"
+msgstr "外部应用"
 
 msgid "External apps"
 msgstr "外部应用"
@@ -7916,6 +7937,9 @@ msgstr "在应用内"
 msgid "In comments"
 msgstr "在评论中"
 
+msgid "In OpenKnowledge"
+msgstr "在 OpenKnowledge 中"
+
 msgid "In progress"
 msgstr "进行中"
 
@@ -8710,6 +8734,9 @@ msgstr "允许 AI 工具使用此文件夹中的 .mcp.json、.claude/ 和 .codex
 msgid "Let anyone at <0>{domain}</0> join"
 msgstr "允许 <0>{domain}</0> 的任何人加入"
 
+msgid "Let Claude, Cursor and other apps work with OpenKnowledge."
+msgstr "让 Claude、Cursor 和其他应用使用 OpenKnowledge。"
+
 msgid "Let Tab leave the source editor instead of indenting."
 msgstr "让 Tab 键离开源码编辑器，而不是缩进。"
 
@@ -9076,11 +9103,14 @@ msgstr "MCP 地址"
 msgid "MCP address unavailable on this device"
 msgstr "此设备上的 MCP 地址不可用"
 
-msgid "MCP and Skill"
-msgstr "MCP 和技能"
+msgid "MCP not set up"
+msgstr "MCP 未设置"
 
 msgid "MCP servers"
 msgstr "MCP 服务器"
+
+msgid "MCP set up"
+msgstr "MCP 已设置"
 
 msgid "Medium section heading."
 msgstr "中号章节标题。"
@@ -10692,6 +10722,9 @@ msgstr "打开 {workspace}"
 msgid "Open <0>{name}</0>"
 msgstr "打开 <0>{name}</0>"
 
+msgid "Open <0>{name}</0> once, then check again."
+msgstr "请先打开一次 <0>{name}</0>，然后再检查。"
+
 msgid "Open a file and choose Share."
 msgstr "打开文件并选择“共享”。"
 
@@ -11487,9 +11520,6 @@ msgstr "此文件夹的部分内容无法读取。"
 msgid "Paste"
 msgstr "粘贴"
 
-msgid "Paste an MCP address into your AI tool's connector settings."
-msgstr "将 MCP 地址粘贴到 AI 工具的连接器设置中。"
-
 msgid "Paste duplicate"
 msgstr "粘贴副本"
 
@@ -11735,9 +11765,6 @@ msgstr "发布已暂停；请检查访问权限或网络连接。"
 
 msgid "PowerShell"
 msgstr "PowerShell"
-
-msgid "Preferred agents"
-msgstr "首选智能体"
 
 msgid "Preparing"
 msgstr "正在准备"
@@ -12944,6 +12971,9 @@ msgstr "再次运行 <0>{startCommand}</0> 以重新打开此大脑。"
 msgid "Run again"
 msgstr "重新运行"
 
+msgid "Run OpenKnowledge from any terminal"
+msgstr "在任意终端中运行 OpenKnowledge"
+
 msgid "Run preview"
 msgstr "运行预览"
 
@@ -13403,6 +13433,12 @@ msgstr "搁置草稿"
 msgid "Set OK_CLOUD_ORIGIN, then quit OpenKnowledge-OSS completely, including the menu bar or tray icon, and reopen to connect Cloud"
 msgstr "设置 OK_CLOUD_ORIGIN，然后完全退出 OpenKnowledge-OSS，包括菜单栏或系统托盘中的图标，再重新打开应用即可连接到 Cloud"
 
+msgid "Set up"
+msgstr "设置"
+
+msgid "Set up {name}"
+msgstr "设置 {name}"
+
 msgid "Set up a workspace"
 msgstr "设置工作区"
 
@@ -13694,6 +13730,9 @@ msgstr "显示 Terminal"
 msgid "Show the newest entries"
 msgstr "显示最新条目"
 
+msgid "Show these in the composer too."
+msgstr "也在输入框中显示它们。"
+
 msgid "Show thumbnails"
 msgstr "显示缩略图"
 
@@ -13885,6 +13924,12 @@ msgstr "已删除技能{skillName}"
 
 msgid "Skill discovery powered by <0>skills.sh</0>"
 msgstr "技能发现由 <0>skills.sh</0> 提供支持"
+
+msgid "Skill not set up"
+msgstr "技能未设置"
+
+msgid "Skill set up"
+msgstr "技能已设置"
 
 msgid "SKILL.md has no description"
 msgstr "SKILL.md 缺少描述"
@@ -14982,8 +15027,8 @@ msgstr "智能体的安装缺少文件（找不到某个模块）。重新安装
 msgid "The agent's OpenKnowledge tools couldn't reach the server. Ask the agent to try again, and if it keeps failing, start a new chat."
 msgstr "智能体的 OpenKnowledge 工具无法连接到服务器。请让智能体重试；如果一直失败，请开始新对话。"
 
-msgid "The agents you want to work with within the OpenKnowledge app."
-msgstr "你希望在 OpenKnowledge 应用中协作的智能体。"
+msgid "The agents you can pick in the composer."
+msgstr "你可以在输入框中选择的智能体。"
 
 msgid "The app couldn't confirm the move. Local editing may be paused. Check your connection and try again."
 msgstr "应用无法确认移动是否完成。本地编辑可能已暂停。请检查网络连接后重试。"

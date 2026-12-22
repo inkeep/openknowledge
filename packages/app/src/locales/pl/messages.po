@@ -1883,6 +1883,9 @@ msgstr "<0>{accountEmail}</0>, abyśmy mogli się odezwać."
 msgid "<0>{alias}</0> · Anyone at <1>{domain}</1>"
 msgstr "<0>{alias}</0> · Każda osoba z <1>{domain}</1>"
 
+msgid "<0>{commandName}</0> command"
+msgstr "Polecenie <0>{commandName}</0>"
+
 msgid "<0>{folder}</0> stops syncing and keeps its files. {0} stays in the cloud, and you can choose this folder again later."
 msgstr "Folder <0>{folder}</0> przestanie się synchronizować i zachowa swoje pliki. {0} pozostanie w chmurze, a ten folder możesz później wybrać ponownie."
 
@@ -2283,6 +2286,9 @@ msgstr "Menu konta użytkownika {displayName}"
 msgid "Actions"
 msgstr "Działania"
 
+msgid "Actions for {commandName}"
+msgstr "Działania dla {commandName}"
+
 msgid "Actions for {label}"
 msgstr "Akcje dla {label}"
 
@@ -2441,9 +2447,6 @@ msgstr "Dodaj polecenie CLI <0>{commandName}</0> do terminala"
 
 msgid "Add the next matching source selection."
 msgstr "Dodaj następne pasujące zaznaczenie źródłowe."
-
-msgid "Add the OpenKnowledge MCP and skill to any agent on your computer."
-msgstr "Dodaj MCP i umiejętność OpenKnowledge do dowolnego agenta na swoim komputerze."
 
 #. Cloud first-launch checkbox that adds the OpenKnowledge MCP server to every detected AI tool's user config; the detected tools' icons appear under it
 msgid "Add the OpenKnowledge MCP server"
@@ -2721,6 +2724,9 @@ msgstr "Połączenie działa też przez polecenie <0>{commandName}</0> i umieję
 msgid "Also connected through the <0>{commandName}</0> command and the Skill. Turning off Skill disconnects this route."
 msgstr "Połączono także przez polecenie <0>{commandName}</0> i umiejętność. Wyłączenie Umiejętności rozłącza tę drogę."
 
+msgid "Also found on this computer"
+msgstr "Znalezione też na tym komputerze"
+
 msgid "Always open files and folders from {host}"
 msgstr "Zawsze otwieraj pliki i foldery z komputera {host}"
 
@@ -2783,6 +2789,9 @@ msgstr "Inne konto zaczęło wgrywać ten plik, więc wgrywanie będzie kontynuo
 
 msgid "Another app or tool is using this brain on this computer. Close it, then try again."
 msgstr "Inna aplikacja lub narzędzie używa tego mózgu na tym komputerze. Zamknij je, a potem spróbuj ponownie."
+
+msgid "Another app? Paste an MCP address into its connector settings."
+msgstr "Inna aplikacja? Wklej adres MCP w jej ustawieniach łączników."
 
 msgid "Another brain in {workspaceName} uses this URL."
 msgstr "Inny mózg w {workspaceName} używa tego adresu URL."
@@ -3595,6 +3604,9 @@ msgstr "Historia czatu"
 msgid "Chat history could not be loaded. Try opening the chat again from Chat history."
 msgstr "Nie udało się wczytać historii czatu. Spróbuj ponownie otworzyć czat z sekcji Historia czatu."
 
+msgid "Chat in OpenKnowledge"
+msgstr "Czat w OpenKnowledge"
+
 msgid "Chat name"
 msgstr "Nazwa czatu"
 
@@ -3606,6 +3618,9 @@ msgstr "Rozmawiaj z Claude Code lub Codex obok swoich plików."
 
 msgid "Chats inside OpenKnowledge already have this brain's skills."
 msgstr "Czaty w OpenKnowledge mają już umiejętności tego mózgu."
+
+msgid "Check {name} again"
+msgstr "Sprawdź ponownie {name}"
 
 msgid "Check again"
 msgstr "Sprawdź ponownie"
@@ -3909,6 +3924,9 @@ msgstr "Wyczyść zaznaczenie"
 
 msgid "Clearing local collaboration data for {name} before reconnecting."
 msgstr "Czyszczenie lokalnych danych współpracy dla {name} przed ponownym połączeniem."
+
+msgid "CLI"
+msgstr "CLI"
 
 msgid "CLI + Skill"
 msgstr "CLI + Umiejętność"
@@ -4247,14 +4265,11 @@ msgstr "Konflikty"
 msgid "Conflicts remaining: {liveRemaining}."
 msgstr "Pozostałe konflikty: {liveRemaining}."
 
-msgid "Connect"
-msgstr "Połącz"
-
-msgid "Connect {name}"
-msgstr "Połącz {name}"
-
 msgid "Connect an AI tool"
 msgstr "Połącz narzędzie AI"
+
+msgid "Connect outside apps"
+msgstr "Połącz aplikacje zewnętrzne"
 
 msgid "Connect tools"
 msgstr "Połącz narzędzia"
@@ -5840,6 +5855,9 @@ msgstr "tokeny opisu"
 msgid "Design"
 msgstr "Design"
 
+msgid "Desktop"
+msgstr "Desktop"
+
 msgid "Desktop app logs only. This brain runs in the cloud, so its server logs are not included."
 msgstr "Tylko logi aplikacji desktopowej. Ten mózg działa w chmurze, więc logi jego serwera nie są dołączane."
 
@@ -6701,6 +6719,9 @@ msgstr "Przeglądaj umiejętności"
 
 msgid "Export as PDF"
 msgstr "Eksportuj jako PDF"
+
+msgid "External app"
+msgstr "Aplikacja zewnętrzna"
 
 msgid "External apps"
 msgstr "Aplikacje zewnętrzne"
@@ -7916,6 +7937,9 @@ msgstr "W aplikacji"
 msgid "In comments"
 msgstr "W komentarzach"
 
+msgid "In OpenKnowledge"
+msgstr "W OpenKnowledge"
+
 msgid "In progress"
 msgstr "W toku"
 
@@ -8710,6 +8734,9 @@ msgstr "Pozwól narzędziom AI używać plików w tym folderze, takich jak .mcp.
 msgid "Let anyone at <0>{domain}</0> join"
 msgstr "Pozwól dołączać każdemu z domeny <0>{domain}</0>"
 
+msgid "Let Claude, Cursor and other apps work with OpenKnowledge."
+msgstr "Pozwól Claude, Cursorowi i innym aplikacjom pracować z OpenKnowledge."
+
 msgid "Let Tab leave the source editor instead of indenting."
 msgstr "Pozwól klawiszowi Tab opuścić edytor kodu zamiast wcięcia."
 
@@ -9076,11 +9103,14 @@ msgstr "Adres MCP"
 msgid "MCP address unavailable on this device"
 msgstr "Adres MCP niedostępny na tym urządzeniu"
 
-msgid "MCP and Skill"
-msgstr "MCP i umiejętność"
+msgid "MCP not set up"
+msgstr "MCP nieskonfigurowany"
 
 msgid "MCP servers"
 msgstr "Serwery MCP"
+
+msgid "MCP set up"
+msgstr "MCP skonfigurowany"
 
 msgid "Medium section heading."
 msgstr "Średni nagłówek sekcji."
@@ -10237,7 +10267,7 @@ msgid "Not confirmed: check Members in your workspace settings before you invite
 msgstr "Nie potwierdzono: sprawdź sekcję „Członkowie” w ustawieniach obszaru roboczego, zanim ponownie zaprosisz ten adres."
 
 msgid "Not connected"
-msgstr "Niepołączone"
+msgstr "Nie połączono"
 
 msgid "Not found"
 msgstr "Nie znaleziono"
@@ -10691,6 +10721,9 @@ msgstr "Otwórz {workspace}"
 
 msgid "Open <0>{name}</0>"
 msgstr "Otwórz <0>{name}</0>"
+
+msgid "Open <0>{name}</0> once, then check again."
+msgstr "Otwórz <0>{name}</0> raz, a następnie sprawdź ponownie."
 
 msgid "Open a file and choose Share."
 msgstr "Otwórz plik i wybierz Udostępnij."
@@ -11487,9 +11520,6 @@ msgstr "Części tego folderu nie można odczytać."
 msgid "Paste"
 msgstr "Wklej"
 
-msgid "Paste an MCP address into your AI tool's connector settings."
-msgstr "Wklej adres MCP w ustawieniach łączników swojego narzędzia AI."
-
 msgid "Paste duplicate"
 msgstr "Wklej duplikat"
 
@@ -11735,9 +11765,6 @@ msgstr "Publikowanie wstrzymane; dostęp lub połączenie wymaga uwagi."
 
 msgid "PowerShell"
 msgstr "PowerShell"
-
-msgid "Preferred agents"
-msgstr "Preferowani agenci"
 
 msgid "Preparing"
 msgstr "Przygotowywanie"
@@ -12944,6 +12971,9 @@ msgstr "Uruchom ponownie <0>{startCommand}</0>, aby znowu otworzyć ten mózg."
 msgid "Run again"
 msgstr "Uruchom jeszcze raz"
 
+msgid "Run OpenKnowledge from any terminal"
+msgstr "Uruchamiaj OpenKnowledge z dowolnego terminala"
+
 msgid "Run preview"
 msgstr "Uruchom podgląd"
 
@@ -13403,6 +13433,12 @@ msgstr "Odłóż wersję roboczą"
 msgid "Set OK_CLOUD_ORIGIN, then quit OpenKnowledge-OSS completely, including the menu bar or tray icon, and reopen to connect Cloud"
 msgstr "Ustaw OK_CLOUD_ORIGIN, zamknij całkowicie OpenKnowledge-OSS, w tym ikonę na pasku menu lub w zasobniku systemowym, a następnie otwórz aplikację ponownie, aby połączyć się z Cloud"
 
+msgid "Set up"
+msgstr "Skonfiguruj"
+
+msgid "Set up {name}"
+msgstr "Skonfiguruj {name}"
+
 msgid "Set up a workspace"
 msgstr "Skonfiguruj obszar roboczy"
 
@@ -13694,6 +13730,9 @@ msgstr "Pokaż terminal"
 msgid "Show the newest entries"
 msgstr "Pokaż najnowsze wpisy"
 
+msgid "Show these in the composer too."
+msgstr "Pokazuj je też w polu wiadomości."
+
 msgid "Show thumbnails"
 msgstr "Pokazuj miniatury"
 
@@ -13885,6 +13924,12 @@ msgstr "Umiejętność {skillName} usunięta"
 
 msgid "Skill discovery powered by <0>skills.sh</0>"
 msgstr "Odkrywanie umiejętności umożliwia <0>skills.sh</0>"
+
+msgid "Skill not set up"
+msgstr "Umiejętność nieskonfigurowana"
+
+msgid "Skill set up"
+msgstr "Umiejętność skonfigurowana"
 
 msgid "SKILL.md has no description"
 msgstr "SKILL.md nie ma opisu"
@@ -14982,8 +15027,8 @@ msgstr "W instalacji agenta brakuje plików (nie można znaleźć modułu). Pono
 msgid "The agent's OpenKnowledge tools couldn't reach the server. Ask the agent to try again, and if it keeps failing, start a new chat."
 msgstr "Narzędzia OpenKnowledge agenta nie mogły połączyć się z serwerem. Poproś agenta o ponowienie próby, a jeśli błąd się powtarza, rozpocznij nowy czat."
 
-msgid "The agents you want to work with within the OpenKnowledge app."
-msgstr "Agenci, z którymi chcesz pracować w aplikacji OpenKnowledge."
+msgid "The agents you can pick in the composer."
+msgstr "Agenty, które możesz wybrać w polu wiadomości."
 
 msgid "The app couldn't confirm the move. Local editing may be paused. Check your connection and try again."
 msgstr "Aplikacja nie mogła potwierdzić przeniesienia. Edycja lokalna może być wstrzymana. Sprawdź połączenie i spróbuj ponownie."

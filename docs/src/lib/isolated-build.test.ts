@@ -92,7 +92,7 @@ test('projects the complete corpus, including generated API pages and navigation
   );
   expect(pages.get('get-started/quickstart')).toContain(cli + ' brains create_local');
   expect(pages.get('get-started/quickstart')).toContain('approve `' + cli + '`');
-  expect(pages.get('ai-tools/cli')).toContain('Terminal command');
+  expect(pages.get('ai-tools/cli')).toContain('Connect outside apps');
   expect(pages.get('reference/cli')).toContain('#where-openknowledge-mcp-runs-a-tool-call');
   expect(pages.get('reference/cli')).toContain('~/.openknowledge/local/server-authority.sqlite');
   expect(pages.get('reference/cli')).toContain(cli + ' uninstall --dry-run --brain-path');

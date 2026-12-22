@@ -1883,6 +1883,9 @@ msgstr "<0>{accountEmail}</0>, ताकि हम फ़ॉलो-अप कर
 msgid "<0>{alias}</0> · Anyone at <1>{domain}</1>"
 msgstr "<0>{alias}</0> · <1>{domain}</1> का कोई भी व्यक्ति"
 
+msgid "<0>{commandName}</0> command"
+msgstr "<0>{commandName}</0> कमांड"
+
 msgid "<0>{folder}</0> stops syncing and keeps its files. {0} stays in the cloud, and you can choose this folder again later."
 msgstr "<0>{folder}</0> सिंक होना बंद कर देगा और अपनी फ़ाइलें रखेगा। {0} क्लाउड में बना रहेगा, और आप बाद में इस फ़ोल्डर को फिर से चुन सकते हैं।"
 
@@ -2283,6 +2286,9 @@ msgstr "{displayName} के लिए खाता मेन्यू"
 msgid "Actions"
 msgstr "कार्रवाइयाँ"
 
+msgid "Actions for {commandName}"
+msgstr "{commandName} के लिए कार्रवाइयाँ"
+
 msgid "Actions for {label}"
 msgstr "{label} के लिए क्रियाएँ"
 
@@ -2441,9 +2447,6 @@ msgstr "अपने टर्मिनल में <0>{commandName}</0> CLI �
 
 msgid "Add the next matching source selection."
 msgstr "अगला मेल खाता स्रोत चयन जोड़ें।"
-
-msgid "Add the OpenKnowledge MCP and skill to any agent on your computer."
-msgstr "अपने कंप्यूटर पर किसी भी एजेंट में OpenKnowledge का MCP और स्किल जोड़ें।"
 
 #. Cloud first-launch checkbox that adds the OpenKnowledge MCP server to every detected AI tool's user config; the detected tools' icons appear under it
 msgid "Add the OpenKnowledge MCP server"
@@ -2721,6 +2724,9 @@ msgstr "<0>{commandName}</0> कमांड और स्किल के ज�
 msgid "Also connected through the <0>{commandName}</0> command and the Skill. Turning off Skill disconnects this route."
 msgstr "<0>{commandName}</0> कमांड और स्किल के ज़रिए भी कनेक्टेड है। स्किल बंद करने पर यह रास्ता डिस्कनेक्ट हो जाएगा।"
 
+msgid "Also found on this computer"
+msgstr "इस कंप्यूटर पर भी मिले"
+
 msgid "Always open files and folders from {host}"
 msgstr "{host} की फ़ाइलें और फ़ोल्डर हमेशा खोलें"
 
@@ -2783,6 +2789,9 @@ msgstr "किसी दूसरे खाते ने इस फ़ाइल 
 
 msgid "Another app or tool is using this brain on this computer. Close it, then try again."
 msgstr "इस कंप्यूटर पर कोई दूसरा ऐप या टूल इस ब्रेन का इस्तेमाल कर रहा है। उसे बंद करें, फिर कोशिश करें।"
+
+msgid "Another app? Paste an MCP address into its connector settings."
+msgstr "कोई और ऐप? उसकी कनेक्टर सेटिंग में MCP पता चिपकाएँ।"
 
 msgid "Another brain in {workspaceName} uses this URL."
 msgstr "{workspaceName} का कोई दूसरा ब्रेन यह URL इस्तेमाल करता है।"
@@ -3595,6 +3604,9 @@ msgstr "चैट का इतिहास"
 msgid "Chat history could not be loaded. Try opening the chat again from Chat history."
 msgstr "चैट का इतिहास लोड नहीं हो सका। “चैट का इतिहास” से चैट फिर से खोलने की कोशिश करें।"
 
+msgid "Chat in OpenKnowledge"
+msgstr "OpenKnowledge में चैट करें"
+
 msgid "Chat name"
 msgstr "चैट का नाम"
 
@@ -3606,6 +3618,9 @@ msgstr "अपनी फ़ाइलों के साथ ही Claude Code �
 
 msgid "Chats inside OpenKnowledge already have this brain's skills."
 msgstr "OpenKnowledge के अंदर की चैट में इस ब्रेन की स्किल पहले से मौजूद हैं।"
+
+msgid "Check {name} again"
+msgstr "{name} को दोबारा जाँचें"
 
 msgid "Check again"
 msgstr "फिर से जाँचें"
@@ -3909,6 +3924,9 @@ msgstr "चयन साफ़ करें"
 
 msgid "Clearing local collaboration data for {name} before reconnecting."
 msgstr "फिर से जुड़ने से पहले {name} का स्थानीय सहयोग डेटा साफ़ किया जा रहा है।"
+
+msgid "CLI"
+msgstr "CLI"
 
 msgid "CLI + Skill"
 msgstr "CLI + स्किल"
@@ -4247,14 +4265,11 @@ msgstr "विरोध"
 msgid "Conflicts remaining: {liveRemaining}."
 msgstr "शेष कॉन्फ़्लिक्ट: {liveRemaining}।"
 
-msgid "Connect"
-msgstr "जोड़ें"
-
-msgid "Connect {name}"
-msgstr "{name} जोड़ें"
-
 msgid "Connect an AI tool"
 msgstr "AI टूल जोड़ें"
+
+msgid "Connect outside apps"
+msgstr "बाहरी ऐप कनेक्ट करें"
 
 msgid "Connect tools"
 msgstr "टूल जोड़ें"
@@ -4276,7 +4291,7 @@ msgid "Connect your AI tools"
 msgstr "अपने AI टूल जोड़ें"
 
 msgid "Connected"
-msgstr "जुड़ा हुआ"
+msgstr "कनेक्ट है"
 
 msgid "Connecting"
 msgstr "जोड़ा जा रहा है"
@@ -5840,6 +5855,9 @@ msgstr "विवरण टोकन"
 msgid "Design"
 msgstr "डिज़ाइन"
 
+msgid "Desktop"
+msgstr "डेस्कटॉप"
+
 msgid "Desktop app logs only. This brain runs in the cloud, so its server logs are not included."
 msgstr "केवल डेस्कटॉप ऐप के लॉग। यह ब्रेन क्लाउड में चलता है, इसलिए इसके सर्वर लॉग शामिल नहीं हैं।"
 
@@ -6701,6 +6719,9 @@ msgstr "स्किल खोजें"
 
 msgid "Export as PDF"
 msgstr "PDF के रूप में निर्यात करें"
+
+msgid "External app"
+msgstr "बाहरी ऐप"
 
 msgid "External apps"
 msgstr "बाहरी ऐप्स"
@@ -7916,6 +7937,9 @@ msgstr "ऐप में"
 msgid "In comments"
 msgstr "टिप्पणियों में"
 
+msgid "In OpenKnowledge"
+msgstr "OpenKnowledge में"
+
 msgid "In progress"
 msgstr "जारी है"
 
@@ -8710,6 +8734,9 @@ msgstr "AI टूल को इस फ़ोल्डर की ऐसी फ़
 msgid "Let anyone at <0>{domain}</0> join"
 msgstr "<0>{domain}</0> पर किसी को भी जुड़ने दें"
 
+msgid "Let Claude, Cursor and other apps work with OpenKnowledge."
+msgstr "Claude, Cursor और अन्य ऐप को OpenKnowledge के साथ काम करने दें।"
+
 msgid "Let Tab leave the source editor instead of indenting."
 msgstr "Tab को अंदर करने के बजाय स्रोत संपादक से बाहर जाने दें।"
 
@@ -9076,11 +9103,14 @@ msgstr "MCP पता"
 msgid "MCP address unavailable on this device"
 msgstr "इस डिवाइस पर MCP पता उपलब्ध नहीं है"
 
-msgid "MCP and Skill"
-msgstr "MCP और स्किल"
+msgid "MCP not set up"
+msgstr "MCP सेट अप नहीं है"
 
 msgid "MCP servers"
 msgstr "MCP सर्वर"
+
+msgid "MCP set up"
+msgstr "MCP सेट अप है"
 
 msgid "Medium section heading."
 msgstr "मध्यम अनुभाग शीर्षक।"
@@ -10237,7 +10267,7 @@ msgid "Not confirmed: check Members in your workspace settings before you invite
 msgstr "पुष्टि नहीं हुई: इस पते को दोबारा आमंत्रित करने से पहले अपनी कार्यक्षेत्र सेटिंग्स में “सदस्य” जाँचें।"
 
 msgid "Not connected"
-msgstr "जुड़ा नहीं"
+msgstr "कनेक्ट नहीं है"
 
 msgid "Not found"
 msgstr "नहीं मिला"
@@ -10691,6 +10721,9 @@ msgstr "{workspace} खोलें"
 
 msgid "Open <0>{name}</0>"
 msgstr "<0>{name}</0> खोलें"
+
+msgid "Open <0>{name}</0> once, then check again."
+msgstr "<0>{name}</0> को एक बार खोलें, फिर दोबारा जाँचें।"
 
 msgid "Open a file and choose Share."
 msgstr "कोई फ़ाइल खोलें और “साझा करें” चुनें।"
@@ -11487,9 +11520,6 @@ msgstr "इस फ़ोल्डर का कुछ हिस्सा पढ�
 msgid "Paste"
 msgstr "चिपकाएँ"
 
-msgid "Paste an MCP address into your AI tool's connector settings."
-msgstr "अपने AI टूल की कनेक्टर सेटिंग में MCP पता पेस्ट करें।"
-
 msgid "Paste duplicate"
 msgstr "नकल चिपकाएँ"
 
@@ -11735,9 +11765,6 @@ msgstr "पोस्ट करना रुका हुआ है; पहुँ
 
 msgid "PowerShell"
 msgstr "PowerShell"
-
-msgid "Preferred agents"
-msgstr "पसंदीदा एजेंट"
 
 msgid "Preparing"
 msgstr "तैयारी हो रही है"
@@ -12944,6 +12971,9 @@ msgstr "इस ब्रेन को फिर से खोलने के �
 msgid "Run again"
 msgstr "फिर से चलाएँ"
 
+msgid "Run OpenKnowledge from any terminal"
+msgstr "किसी भी टर्मिनल से OpenKnowledge चलाएँ"
+
 msgid "Run preview"
 msgstr "पूर्वावलोकन चलाएँ"
 
@@ -13403,6 +13433,12 @@ msgstr "ड्राफ़्ट अलग रखें"
 msgid "Set OK_CLOUD_ORIGIN, then quit OpenKnowledge-OSS completely, including the menu bar or tray icon, and reopen to connect Cloud"
 msgstr "Cloud से जुड़ने के लिए OK_CLOUD_ORIGIN सेट करें, फिर मेन्यू बार या सिस्टम ट्रे के आइकन समेत OpenKnowledge-OSS को पूरी तरह बंद करके ऐप दोबारा खोलें"
 
+msgid "Set up"
+msgstr "सेट अप करें"
+
+msgid "Set up {name}"
+msgstr "{name} सेट अप करें"
+
 msgid "Set up a workspace"
 msgstr "कार्यक्षेत्र सेट अप करें"
 
@@ -13694,6 +13730,9 @@ msgstr "Terminal दिखाएँ"
 msgid "Show the newest entries"
 msgstr "सबसे नई प्रविष्टियाँ दिखाएँ"
 
+msgid "Show these in the composer too."
+msgstr "इन्हें कंपोज़र में भी दिखाएँ।"
+
 msgid "Show thumbnails"
 msgstr "थंबनेल दिखाएँ"
 
@@ -13885,6 +13924,12 @@ msgstr "स्किल {skillName} हटा दी गई"
 
 msgid "Skill discovery powered by <0>skills.sh</0>"
 msgstr "स्किल खोज <0>skills.sh</0> द्वारा संचालित"
+
+msgid "Skill not set up"
+msgstr "स्किल सेट अप नहीं है"
+
+msgid "Skill set up"
+msgstr "स्किल सेट अप है"
 
 msgid "SKILL.md has no description"
 msgstr "SKILL.md में कोई विवरण नहीं है"
@@ -14982,8 +15027,8 @@ msgstr "एजेंट के इंस्टॉलेशन में फ़�
 msgid "The agent's OpenKnowledge tools couldn't reach the server. Ask the agent to try again, and if it keeps failing, start a new chat."
 msgstr "एजेंट के OpenKnowledge टूल सर्वर तक नहीं पहुँच सके। एजेंट से फिर से कोशिश करने को कहें, और अगर यह बार-बार विफल हो, तो नई चैट शुरू करें।"
 
-msgid "The agents you want to work with within the OpenKnowledge app."
-msgstr "वे एजेंट जिनके साथ आप OpenKnowledge ऐप में काम करना चाहते हैं।"
+msgid "The agents you can pick in the composer."
+msgstr "वे एजेंट जिन्हें आप कंपोज़र में चुन सकते हैं।"
 
 msgid "The app couldn't confirm the move. Local editing may be paused. Check your connection and try again."
 msgstr "ऐप पुष्टि नहीं कर सका कि ब्रेन ट्रांसफ़र हुआ या नहीं। स्थानीय संपादन रुका हो सकता है। कनेक्शन जाँचें और फिर से कोशिश करें।"

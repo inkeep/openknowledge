@@ -223,15 +223,29 @@ async function composerItems(): Promise<string[]> {
 
 test('the preferred agents section explains where agents are used', async () => {
   renderMenusBesideTheirReaders();
-  await expect.element(page.getByRole('heading', { name: 'Preferred agents' })).toBeVisible();
-  await expect
-    .element(page.getByText('The agents you want to work with within the OpenKnowledge app.'))
-    .toBeVisible();
+  await expect.element(page.getByRole('heading', { name: 'Chat in OpenKnowledge' })).toBeVisible();
+  await expect.element(page.getByText('The agents you can pick in the composer.')).toBeVisible();
+});
+
+test('agents found outside OpenKnowledge sit under their own heading, each badged with where picking it opens', async () => {
+  switchBrainScope({ brainPath: null });
+  renderMenusBesideTheirReaders();
+  const found = page.getByRole('group', { name: 'Also found on this computer' });
+  await expect.element(found.getByText('Show these in the composer too.')).toBeVisible();
+  const codex = found.getByRole('switch', { name: 'Codex Terminal' });
+  await expect.element(codex).toBeVisible();
+  const label = codex
+    .element()
+    .closest('[data-slot="field"]')
+    ?.querySelector('[data-slot="field-label"]');
+  expect(label?.querySelector('[data-slot="badge"]')?.textContent).toBe('Terminal');
+  await page.getByRole('searchbox', { name: 'Search agents' }).fill('terminal');
+  await expect.element(found.getByRole('switch', { name: 'Codex Terminal' })).toBeVisible();
 });
 
 test('turning a terminal CLI off on the page removes it from the composer agent menu and from Open with AI', async () => {
   const device = renderMenusBesideTheirReaders();
-  const codex = page.getByRole('switch', { name: 'Codex CLI' });
+  const codex = page.getByRole('switch', { name: 'Codex Terminal' });
   await expect.element(codex).toBeChecked();
   expect(await openWithAiItems()).toContain('Codex CLI');
   expect(await composerItems()).toContain('Codex CLI');
@@ -251,21 +265,21 @@ test('turning a terminal CLI off on the page removes it from the composer agent 
 test('only agents found on this device get a switch until Show more, in-app ones read from main with no brain shown', async () => {
   switchBrainScope({ brainPath: null });
   renderMenusBesideTheirReaders();
-  const terminal = page.getByRole('group', { name: 'Terminal' });
-  await expect.element(terminal.getByRole('switch', { name: 'Codex CLI' })).toBeVisible();
-  expect(page.getByRole('switch', { name: 'Claude CLI' }).query()).toBeNull();
-  const inApp = page.getByRole('group', { name: 'In app' });
+  const terminal = page.getByRole('group', { name: 'Also found on this computer' });
+  await expect.element(terminal.getByRole('switch', { name: 'Codex Terminal' })).toBeVisible();
+  expect(page.getByRole('switch', { name: 'Claude Terminal' }).query()).toBeNull();
+  const inApp = page.getByRole('group', { name: 'In OpenKnowledge' });
   await expect.element(inApp.getByRole('switch', { name: 'Claude' })).toBeChecked();
   expect(inApp.getByText(/Couldn't reach the agent registry/).query()).toBeNull();
   expect(page.getByRole('switch', { name: 'Goose' }).query()).toBeNull();
-  expect(page.getByRole('group', { name: 'External apps' }).query()).toBeNull();
+  expect(terminal.getByText('External app').query()).toBeNull();
   expect(page.getByRole('switch').elements()).toHaveLength(2);
 });
 
 test('registry agents not found on this device wait under Show more, each with a switch that turns it on', async () => {
   switchBrainScope({ brainPath: null });
   renderMenusBesideTheirReaders();
-  const inApp = page.getByRole('group', { name: 'In app' });
+  const inApp = page.getByRole('group', { name: 'In OpenKnowledge' });
   await expect.element(inApp.getByRole('switch', { name: 'Claude' })).toBeChecked();
   expect(inApp.getByRole('switch', { name: 'Cline' }).query()).toBeNull();
 
@@ -284,18 +298,22 @@ test('searching the registry finds an agent not on this device, and turning it o
 
   await page.getByRole('searchbox', { name: 'Search agents' }).fill('cli');
 
-  const inApp = page.getByRole('group', { name: 'In app' });
+  const inApp = page.getByRole('group', { name: 'In OpenKnowledge' });
   const cline = inApp.getByRole('switch', { name: 'Cline' });
   await expect.element(cline).not.toBeChecked();
   expect(inApp.getByRole('switch', { name: 'Claude' }).query()).toBeNull();
   await expect
     .element(
-      page.getByRole('group', { name: 'Terminal' }).getByRole('switch', { name: 'Codex CLI' }),
+      page
+        .getByRole('group', { name: 'Also found on this computer' })
+        .getByRole('switch', { name: 'Codex Terminal' }),
     )
     .toBeVisible();
 
   await page.getByRole('searchbox', { name: 'Search agents' }).fill('cline');
-  await expect.element(page.getByRole('group', { name: 'Terminal' })).not.toBeInTheDocument();
+  await expect
+    .element(page.getByRole('group', { name: 'Also found on this computer' }))
+    .not.toBeInTheDocument();
 
   await cline.click();
 
@@ -330,7 +348,7 @@ test('a catalog read from the saved copy says the registry could not be reached'
   await expect
     .element(
       page
-        .getByRole('group', { name: 'In app' })
+        .getByRole('group', { name: 'In OpenKnowledge' })
         .getByText("Couldn't reach the agent registry. Showing the agents saved on this computer."),
     )
     .toBeVisible();
@@ -354,7 +372,7 @@ test('a registry that could not be reached at all says only your own agents are 
   await expect
     .element(
       page
-        .getByRole('group', { name: 'In app' })
+        .getByRole('group', { name: 'In OpenKnowledge' })
         .getByText("Couldn't reach the agent registry. Only your own agents are listed."),
     )
     .toBeVisible();
@@ -364,7 +382,7 @@ test('each agent row shows the agent logo beside its name', async () => {
   switchBrainScope({ brainPath: null });
   renderMenusBesideTheirReaders();
   for (const [name, logo] of [
-    ['Codex CLI', 'Codex icon'],
+    ['Codex Terminal', 'Codex icon'],
     ['Claude', 'Claude icon'],
   ] as const) {
     const toggle = page.getByRole('switch', { name });
@@ -391,7 +409,7 @@ function registerClaudeAsDefaultBesideGoose() {
 test('turning the default in-app agent off passes the launch default to the next shown agent once saved', async () => {
   registerClaudeAsDefaultBesideGoose();
   const device = renderMenusBesideTheirReaders();
-  const claude = page.getByRole('group', { name: 'In app' }).getByRole('switch', {
+  const claude = page.getByRole('group', { name: 'In OpenKnowledge' }).getByRole('switch', {
     name: 'Claude',
   });
   await expect.element(claude).toBeChecked();
@@ -412,7 +430,7 @@ test('a refused save leaves the switch, the registered agents and the launch def
   device.endpoint.answerLocal('device.settings.update', () =>
     unreadableDeviceSettingsResponse('The agents group is not a mapping.'),
   );
-  const claude = page.getByRole('group', { name: 'In app' }).getByRole('switch', {
+  const claude = page.getByRole('group', { name: 'In OpenKnowledge' }).getByRole('switch', {
     name: 'Claude',
   });
   await expect.element(claude).toBeChecked();
@@ -424,7 +442,7 @@ test('a refused save leaves the switch, the registered agents and the launch def
   );
   await expect.element(claude).toBeChecked();
   await expect
-    .element(page.getByRole('group', { name: 'In app' }).getByText('Not saved'))
+    .element(page.getByRole('group', { name: 'In OpenKnowledge' }).getByText('Not saved'))
     .toBeVisible();
   expect(deviceSettingsRequestMethods(device.endpoint).slice(-2)).toEqual(['PATCH', 'GET']);
   expect(getDefaultRegisteredAgent()?.id).toBe('claude-acp');
@@ -441,7 +459,7 @@ test('a failed in-app agent read says so instead of an empty group, and Try agai
     return loaded;
   };
   renderMenusBesideTheirReaders();
-  const inApp = page.getByRole('group', { name: 'In app' });
+  const inApp = page.getByRole('group', { name: 'In OpenKnowledge' });
 
   await expect.element(inApp.getByText("Couldn't load your agents.")).toBeVisible();
   expect(inApp.getByRole('switch').query()).toBeNull();
@@ -467,7 +485,7 @@ test('the In app group shows a busy placeholder while the agents are first read'
       answer = () => resolve(loaded);
     });
   renderMenusBesideTheirReaders();
-  const inApp = page.getByRole('group', { name: 'In app' });
+  const inApp = page.getByRole('group', { name: 'In OpenKnowledge' });
 
   await expect.element(inApp.getByText('Loading')).toBeInTheDocument();
   expect(inApp.element().querySelector('[aria-busy="true"]')).not.toBeNull();
@@ -490,7 +508,7 @@ test('Try again keeps keyboard focus while the agents are read again', async () 
     });
   };
   const device = renderMenusBesideTheirReaders();
-  const inApp = page.getByRole('group', { name: 'In app' });
+  const inApp = page.getByRole('group', { name: 'In OpenKnowledge' });
   const retry = inApp.getByRole('button', { name: 'Try again' });
   await expect.element(retry).toBeVisible();
   retry.element().focus();
@@ -517,7 +535,7 @@ test('a failed re-read with agents already listed keeps the rows and raises no a
     return loaded;
   };
   const device = renderMenusBesideTheirReaders();
-  const inApp = page.getByRole('group', { name: 'In app' });
+  const inApp = page.getByRole('group', { name: 'In OpenKnowledge' });
   const claude = inApp.getByRole('switch', { name: 'Claude' });
   await expect.element(claude).toBeChecked();
 
@@ -562,10 +580,10 @@ test('a switch flipped while another is still saving never carries that refused 
   registerClaudeAsDefaultBesideGoose();
   const device = renderMenusBesideTheirReaders();
   const writes = holdDeviceSettingsWrites(device);
-  const claude = page.getByRole('group', { name: 'In app' }).getByRole('switch', {
+  const claude = page.getByRole('group', { name: 'In OpenKnowledge' }).getByRole('switch', {
     name: 'Claude',
   });
-  const codex = page.getByRole('switch', { name: 'Codex CLI' });
+  const codex = page.getByRole('switch', { name: 'Codex Terminal' });
   await expect.element(claude).toBeChecked();
   const beforeWrite = deviceSettingsRequestMethods(device.endpoint).length;
 
@@ -596,7 +614,7 @@ test('the launch default moves off a turned-off agent even when the page closed 
   registerClaudeAsDefaultBesideGoose();
   const device = renderMenusBesideTheirReaders();
   const writes = holdDeviceSettingsWrites(device);
-  const claude = page.getByRole('group', { name: 'In app' }).getByRole('switch', {
+  const claude = page.getByRole('group', { name: 'In OpenKnowledge' }).getByRole('switch', {
     name: 'Claude',
   });
   await expect.element(claude).toBeChecked();
@@ -612,7 +630,9 @@ test('the launch default moves off a turned-off agent even when the page closed 
   renderMenusBesideTheirReaders(device);
 
   await expect
-    .element(page.getByRole('group', { name: 'In app' }).getByRole('switch', { name: 'Claude' }))
+    .element(
+      page.getByRole('group', { name: 'In OpenKnowledge' }).getByRole('switch', { name: 'Claude' }),
+    )
     .not.toBeChecked();
   await vi.waitFor(() => expect(getDefaultRegisteredAgent()?.id).toBe('goose'));
 });
@@ -620,7 +640,7 @@ test('the launch default moves off a turned-off agent even when the page closed 
 test('turning an in-app agent back on registers it only once the device saves the change', async () => {
   const device = renderMenusBesideTheirReaders();
   const writes = holdDeviceSettingsWrites(device);
-  const claude = page.getByRole('group', { name: 'In app' }).getByRole('switch', {
+  const claude = page.getByRole('group', { name: 'In OpenKnowledge' }).getByRole('switch', {
     name: 'Claude',
   });
   const registeredIds = () => getRegisteredAgentOptions().map((agent) => agent.id);
@@ -645,4 +665,35 @@ test('turning an in-app agent back on registers it only once the device saves th
   await vi.waitFor(() => expect(writes.held()).toBe(1));
   writes.answerNext('save');
   await vi.waitFor(() => expect(registeredIds()).toContain('claude-acp'));
+});
+
+test('an external app found on this computer is badged External app and found by its full name', async () => {
+  switchBrainScope({ brainPath: null });
+  const device = createDeviceSettingsFixture();
+  render(
+    <I18nProvider i18n={i18n}>
+      <SettingsPageOpenerContext value={async () => {}}>
+        <device.Wrapper>
+          <AgentMenusSection
+            installed={{
+              apps: { ...notInstalled(), cursor: { installed: true, lastChecked: 1 } },
+              clis: installedClis,
+            }}
+            location="Agent connections"
+            open={() => {}}
+          />
+        </device.Wrapper>
+      </SettingsPageOpenerContext>
+    </I18nProvider>,
+  );
+  const found = page.getByRole('group', { name: 'Also found on this computer' });
+  const cursor = found.getByRole('switch', { name: 'Cursor External app' });
+  await expect.element(cursor).toBeVisible();
+  const search = page.getByRole('searchbox', { name: 'Search agents' });
+  await search.fill('Cursor Desktop');
+  await expect.element(found.getByRole('switch', { name: 'Cursor External app' })).toBeVisible();
+  await search.fill('Codex CLI');
+  await expect.element(found.getByRole('switch', { name: 'Codex Terminal' })).toBeVisible();
+  await search.fill('Codex Terminal');
+  await expect.element(found.getByRole('switch', { name: 'Codex Terminal' })).toBeVisible();
 });

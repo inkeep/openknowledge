@@ -48,7 +48,7 @@ test('the Cloud address shows when the host supplies its origin', async () => {
   expect(within(section).getByText('Cloud connection')).toBeVisible();
   expect(within(section).queryByText('On this computer')).toBeNull();
   expect(
-    within(section).getByText("Paste an MCP address into your AI tool's connector settings."),
+    within(section).getByText('Another app? Paste an MCP address into its connector settings.'),
   ).toBeVisible();
   expect(shownAddress(section, 'app.example.com/mcp')).toBeVisible();
   expect(within(section).getByRole('button', { name: 'Copy Cloud MCP address' })).toBeVisible();

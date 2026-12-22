@@ -1883,6 +1883,9 @@ msgstr "<0>{accountEmail}</0>, agar kami bisa menindaklanjuti."
 msgid "<0>{alias}</0> · Anyone at <1>{domain}</1>"
 msgstr "<0>{alias}</0> · Siapa pun di <1>{domain}</1>"
 
+msgid "<0>{commandName}</0> command"
+msgstr "Perintah <0>{commandName}</0>"
+
 msgid "<0>{folder}</0> stops syncing and keeps its files. {0} stays in the cloud, and you can choose this folder again later."
 msgstr "<0>{folder}</0> berhenti disinkronkan dan tetap menyimpan filenya. {0} tetap ada di cloud, dan Anda dapat memilih folder ini lagi nanti."
 
@@ -2283,6 +2286,9 @@ msgstr "Menu akun {displayName}"
 msgid "Actions"
 msgstr "Tindakan"
 
+msgid "Actions for {commandName}"
+msgstr "Tindakan untuk {commandName}"
+
 msgid "Actions for {label}"
 msgstr "Tindakan untuk {label}"
 
@@ -2441,9 +2447,6 @@ msgstr "Tambahkan perintah CLI <0>{commandName}</0> ke terminal Anda"
 
 msgid "Add the next matching source selection."
 msgstr "Menambahkan pilihan sumber berikutnya yang cocok."
-
-msgid "Add the OpenKnowledge MCP and skill to any agent on your computer."
-msgstr "Tambahkan MCP dan keterampilan OpenKnowledge ke agen mana pun di komputer Anda."
 
 #. Cloud first-launch checkbox that adds the OpenKnowledge MCP server to every detected AI tool's user config; the detected tools' icons appear under it
 msgid "Add the OpenKnowledge MCP server"
@@ -2721,6 +2724,9 @@ msgstr "Juga terhubung melalui perintah <0>{commandName}</0> dan Keterampilan. K
 msgid "Also connected through the <0>{commandName}</0> command and the Skill. Turning off Skill disconnects this route."
 msgstr "Juga terhubung melalui perintah <0>{commandName}</0> dan keterampilan. Mematikan Keterampilan memutus jalur ini."
 
+msgid "Also found on this computer"
+msgstr "Juga ditemukan di komputer ini"
+
 msgid "Always open files and folders from {host}"
 msgstr "Selalu buka berkas dan folder dari {host}"
 
@@ -2783,6 +2789,9 @@ msgstr "Akun lain mulai mengunggah berkas ini, jadi unggahan hanya berlanjut saa
 
 msgid "Another app or tool is using this brain on this computer. Close it, then try again."
 msgstr "Aplikasi atau alat lain sedang memakai otak ini di komputer ini. Tutup, lalu coba lagi."
+
+msgid "Another app? Paste an MCP address into its connector settings."
+msgstr "Aplikasi lain? Tempel alamat MCP ke pengaturan konektornya."
 
 msgid "Another brain in {workspaceName} uses this URL."
 msgstr "Otak lain di {workspaceName} menggunakan URL ini."
@@ -3595,6 +3604,9 @@ msgstr "Riwayat chat"
 msgid "Chat history could not be loaded. Try opening the chat again from Chat history."
 msgstr "Riwayat chat tidak dapat dimuat. Coba buka kembali chat dari Riwayat chat."
 
+msgid "Chat in OpenKnowledge"
+msgstr "Chat di OpenKnowledge"
+
 msgid "Chat name"
 msgstr "Nama obrolan"
 
@@ -3606,6 +3618,9 @@ msgstr "Mengobrol dengan Claude Code atau Codex di samping file Anda."
 
 msgid "Chats inside OpenKnowledge already have this brain's skills."
 msgstr "Obrolan di OpenKnowledge sudah memiliki keterampilan otak ini."
+
+msgid "Check {name} again"
+msgstr "Periksa {name} lagi"
 
 msgid "Check again"
 msgstr "Periksa lagi"
@@ -3909,6 +3924,9 @@ msgstr "Bersihkan pilihan"
 
 msgid "Clearing local collaboration data for {name} before reconnecting."
 msgstr "Membersihkan data kolaborasi lokal untuk {name} sebelum menyambung ulang."
+
+msgid "CLI"
+msgstr "CLI"
 
 msgid "CLI + Skill"
 msgstr "CLI + Keterampilan"
@@ -4247,14 +4265,11 @@ msgstr "Konflik"
 msgid "Conflicts remaining: {liveRemaining}."
 msgstr "Konflik tersisa: {liveRemaining}."
 
-msgid "Connect"
-msgstr "Hubungkan"
-
-msgid "Connect {name}"
-msgstr "Hubungkan {name}"
-
 msgid "Connect an AI tool"
 msgstr "Hubungkan alat AI"
+
+msgid "Connect outside apps"
+msgstr "Hubungkan aplikasi luar"
 
 msgid "Connect tools"
 msgstr "Hubungkan alat"
@@ -5840,6 +5855,9 @@ msgstr "token deskripsi"
 msgid "Design"
 msgstr "Desain"
 
+msgid "Desktop"
+msgstr "Desktop"
+
 msgid "Desktop app logs only. This brain runs in the cloud, so its server logs are not included."
 msgstr "Hanya log aplikasi desktop. Otak ini berjalan di cloud, jadi log servernya tidak disertakan."
 
@@ -6701,6 +6719,9 @@ msgstr "Jelajahi keterampilan"
 
 msgid "Export as PDF"
 msgstr "Ekspor sebagai PDF"
+
+msgid "External app"
+msgstr "Aplikasi eksternal"
 
 msgid "External apps"
 msgstr "Aplikasi eksternal"
@@ -7916,6 +7937,9 @@ msgstr "Di aplikasi"
 msgid "In comments"
 msgstr "Dalam komentar"
 
+msgid "In OpenKnowledge"
+msgstr "Di OpenKnowledge"
+
 msgid "In progress"
 msgstr "Sedang berjalan"
 
@@ -8710,6 +8734,9 @@ msgstr "Izinkan alat AI menggunakan file di folder ini, seperti .mcp.json, .clau
 msgid "Let anyone at <0>{domain}</0> join"
 msgstr "Izinkan siapa pun di <0>{domain}</0> bergabung"
 
+msgid "Let Claude, Cursor and other apps work with OpenKnowledge."
+msgstr "Izinkan Claude, Cursor, dan aplikasi lain bekerja dengan OpenKnowledge."
+
 msgid "Let Tab leave the source editor instead of indenting."
 msgstr "Biarkan Tab keluar dari penyunting sumber alih-alih menambah indentasi."
 
@@ -9076,11 +9103,14 @@ msgstr "Alamat MCP"
 msgid "MCP address unavailable on this device"
 msgstr "Alamat MCP tidak tersedia di perangkat ini"
 
-msgid "MCP and Skill"
-msgstr "MCP dan keterampilan"
+msgid "MCP not set up"
+msgstr "MCP belum disiapkan"
 
 msgid "MCP servers"
 msgstr "Server MCP"
+
+msgid "MCP set up"
+msgstr "MCP sudah disiapkan"
 
 msgid "Medium section heading."
 msgstr "Judul bagian sedang."
@@ -10692,6 +10722,9 @@ msgstr "Buka {workspace}"
 msgid "Open <0>{name}</0>"
 msgstr "Buka <0>{name}</0>"
 
+msgid "Open <0>{name}</0> once, then check again."
+msgstr "Buka <0>{name}</0> sekali, lalu periksa lagi."
+
 msgid "Open a file and choose Share."
 msgstr "Buka berkas lalu pilih Bagikan."
 
@@ -11487,9 +11520,6 @@ msgstr "Sebagian folder ini tidak dapat dibaca."
 msgid "Paste"
 msgstr "Tempel"
 
-msgid "Paste an MCP address into your AI tool's connector settings."
-msgstr "Tempel alamat MCP ke pengaturan konektor alat AI Anda."
-
 msgid "Paste duplicate"
 msgstr "Tempel gandaan"
 
@@ -11735,9 +11765,6 @@ msgstr "Posting dijeda; periksa akses atau koneksi."
 
 msgid "PowerShell"
 msgstr "PowerShell"
-
-msgid "Preferred agents"
-msgstr "Agen pilihan"
 
 msgid "Preparing"
 msgstr "Menyiapkan"
@@ -12944,6 +12971,9 @@ msgstr "Jalankan <0>{startCommand}</0> lagi untuk membuka kembali otak ini."
 msgid "Run again"
 msgstr "Jalankan lagi"
 
+msgid "Run OpenKnowledge from any terminal"
+msgstr "Jalankan OpenKnowledge dari terminal mana pun"
+
 msgid "Run preview"
 msgstr "Jalankan pratinjau"
 
@@ -13403,6 +13433,12 @@ msgstr "Sisihkan draf"
 msgid "Set OK_CLOUD_ORIGIN, then quit OpenKnowledge-OSS completely, including the menu bar or tray icon, and reopen to connect Cloud"
 msgstr "Atur OK_CLOUD_ORIGIN, tutup OpenKnowledge-OSS sepenuhnya, termasuk ikon di bilah menu atau baki sistem, lalu buka kembali aplikasi untuk terhubung ke Cloud"
 
+msgid "Set up"
+msgstr "Siapkan"
+
+msgid "Set up {name}"
+msgstr "Siapkan {name}"
+
 msgid "Set up a workspace"
 msgstr "Siapkan ruang kerja"
 
@@ -13694,6 +13730,9 @@ msgstr "Tampilkan Terminal"
 msgid "Show the newest entries"
 msgstr "Tampilkan entri terbaru"
 
+msgid "Show these in the composer too."
+msgstr "Tampilkan juga di composer."
+
 msgid "Show thumbnails"
 msgstr "Tampilkan gambar mini"
 
@@ -13885,6 +13924,12 @@ msgstr "Keterampilan {skillName} dihapus"
 
 msgid "Skill discovery powered by <0>skills.sh</0>"
 msgstr "Penemuan keterampilan ditenagai <0>skills.sh</0>"
+
+msgid "Skill not set up"
+msgstr "Keterampilan belum disiapkan"
+
+msgid "Skill set up"
+msgstr "Keterampilan sudah disiapkan"
 
 msgid "SKILL.md has no description"
 msgstr "SKILL.md tidak memiliki deskripsi"
@@ -14982,8 +15027,8 @@ msgstr "Instalasi agen kehilangan beberapa berkas (sebuah modul tidak ditemukan)
 msgid "The agent's OpenKnowledge tools couldn't reach the server. Ask the agent to try again, and if it keeps failing, start a new chat."
 msgstr "Alat OpenKnowledge milik agen tidak bisa menjangkau server. Minta agen untuk mencoba lagi, dan jika terus gagal, mulai obrolan baru."
 
-msgid "The agents you want to work with within the OpenKnowledge app."
-msgstr "Agen yang ingin Anda gunakan di aplikasi OpenKnowledge."
+msgid "The agents you can pick in the composer."
+msgstr "Agen yang dapat Anda pilih di composer."
 
 msgid "The app couldn't confirm the move. Local editing may be paused. Check your connection and try again."
 msgstr "Aplikasi tidak dapat memastikan pemindahan. Pengeditan lokal mungkin dijeda. Periksa koneksi Anda dan coba lagi."

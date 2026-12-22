@@ -1883,6 +1883,9 @@ msgstr "<0>{accountEmail}</0>, 후속 연락에 사용합니다."
 msgid "<0>{alias}</0> · Anyone at <1>{domain}</1>"
 msgstr "<0>{alias}</0> · <1>{domain}</1>의 누구나"
 
+msgid "<0>{commandName}</0> command"
+msgstr "<0>{commandName}</0> 명령"
+
 msgid "<0>{folder}</0> stops syncing and keeps its files. {0} stays in the cloud, and you can choose this folder again later."
 msgstr "<0>{folder}</0>의 동기화가 중지되고 파일은 그대로 유지됩니다. {0}은(는) 클라우드에 그대로 남으며, 나중에 이 폴더를 다시 선택할 수 있습니다."
 
@@ -2283,6 +2286,9 @@ msgstr "{displayName}의 계정 메뉴"
 msgid "Actions"
 msgstr "작업"
 
+msgid "Actions for {commandName}"
+msgstr "{commandName} 작업"
+
 msgid "Actions for {label}"
 msgstr "{label} 작업"
 
@@ -2441,9 +2447,6 @@ msgstr "터미널에 <0>{commandName}</0> CLI 명령 추가"
 
 msgid "Add the next matching source selection."
 msgstr "다음으로 일치하는 소스 선택 영역 추가"
-
-msgid "Add the OpenKnowledge MCP and skill to any agent on your computer."
-msgstr "컴퓨터의 모든 에이전트에 OpenKnowledge MCP와 스킬을 추가할 수 있습니다."
 
 #. Cloud first-launch checkbox that adds the OpenKnowledge MCP server to every detected AI tool's user config; the detected tools' icons appear under it
 msgid "Add the OpenKnowledge MCP server"
@@ -2721,6 +2724,9 @@ msgstr "<0>{commandName}</0> 명령과 스킬을 통해서도 연결되어 있�
 msgid "Also connected through the <0>{commandName}</0> command and the Skill. Turning off Skill disconnects this route."
 msgstr "<0>{commandName}</0> 명령과 스킬로도 연결되어 있습니다. 스킬을 끄면 이 경로의 연결이 끊깁니다."
 
+msgid "Also found on this computer"
+msgstr "이 컴퓨터에서도 찾음"
+
 msgid "Always open files and folders from {host}"
 msgstr "{host}의 파일과 폴더를 항상 열기"
 
@@ -2783,6 +2789,9 @@ msgstr "다른 계정이 이 파일의 업로드를 시작했으므로 해당 �
 
 msgid "Another app or tool is using this brain on this computer. Close it, then try again."
 msgstr "이 컴퓨터의 다른 앱이나 도구가 이 브레인을 사용 중입니다. 해당 앱을 닫은 뒤 다시 시도하세요."
+
+msgid "Another app? Paste an MCP address into its connector settings."
+msgstr "다른 앱인가요? 해당 앱의 커넥터 설정에 MCP 주소를 붙여 넣으세요."
 
 msgid "Another brain in {workspaceName} uses this URL."
 msgstr "{workspaceName}의 다른 브레인이 이 URL을 사용하고 있습니다."
@@ -3595,6 +3604,9 @@ msgstr "채팅 기록"
 msgid "Chat history could not be loaded. Try opening the chat again from Chat history."
 msgstr "채팅 기록을 불러올 수 없습니다. 채팅 기록에서 채팅을 다시 열어 보세요."
 
+msgid "Chat in OpenKnowledge"
+msgstr "OpenKnowledge에서 채팅"
+
 msgid "Chat name"
 msgstr "채팅 이름"
 
@@ -3606,6 +3618,9 @@ msgstr "파일 바로 옆에서 Claude Code 또는 Codex와 채팅하세요."
 
 msgid "Chats inside OpenKnowledge already have this brain's skills."
 msgstr "OpenKnowledge 안의 채팅에는 이미 이 브레인의 스킬이 있습니다."
+
+msgid "Check {name} again"
+msgstr "{name} 다시 확인"
 
 msgid "Check again"
 msgstr "다시 확인"
@@ -3909,6 +3924,9 @@ msgstr "선택 해제"
 
 msgid "Clearing local collaboration data for {name} before reconnecting."
 msgstr "다시 연결하기 전에 {name}의 로컬 협업 데이터를 지우는 중입니다."
+
+msgid "CLI"
+msgstr "CLI"
 
 msgid "CLI + Skill"
 msgstr "CLI + 스킬"
@@ -4247,14 +4265,11 @@ msgstr "충돌"
 msgid "Conflicts remaining: {liveRemaining}."
 msgstr "남은 충돌: {liveRemaining}개."
 
-msgid "Connect"
-msgstr "연결"
-
-msgid "Connect {name}"
-msgstr "{name} 연결"
-
 msgid "Connect an AI tool"
 msgstr "AI 도구 연결"
+
+msgid "Connect outside apps"
+msgstr "외부 앱 연결"
 
 msgid "Connect tools"
 msgstr "도구 연결"
@@ -5840,6 +5855,9 @@ msgstr "설명 토큰"
 msgid "Design"
 msgstr "디자인"
 
+msgid "Desktop"
+msgstr "데스크톱"
+
 msgid "Desktop app logs only. This brain runs in the cloud, so its server logs are not included."
 msgstr "데스크톱 앱 로그만 포함됩니다. 이 브레인은 클라우드에서 실행되므로 서버 로그는 포함되지 않습니다."
 
@@ -6701,6 +6719,9 @@ msgstr "스킬 탐색"
 
 msgid "Export as PDF"
 msgstr "PDF로 내보내기"
+
+msgid "External app"
+msgstr "외부 앱"
 
 msgid "External apps"
 msgstr "외부 앱"
@@ -7916,6 +7937,9 @@ msgstr "앱 내"
 msgid "In comments"
 msgstr "댓글에서"
 
+msgid "In OpenKnowledge"
+msgstr "OpenKnowledge에서"
+
 msgid "In progress"
 msgstr "진행 중"
 
@@ -8710,6 +8734,9 @@ msgstr "AI 도구가 이 폴더의 .mcp.json, .claude/, .codex/ 같은 파일을
 msgid "Let anyone at <0>{domain}</0> join"
 msgstr "<0>{domain}</0>의 누구나 참여 허용"
 
+msgid "Let Claude, Cursor and other apps work with OpenKnowledge."
+msgstr "Claude, Cursor 및 기타 앱이 OpenKnowledge와 함께 작동하도록 허용하세요."
+
 msgid "Let Tab leave the source editor instead of indenting."
 msgstr "들여쓰기 대신 Tab 키로 소스 편집기를 빠져나갑니다."
 
@@ -9076,11 +9103,14 @@ msgstr "MCP 주소"
 msgid "MCP address unavailable on this device"
 msgstr "이 기기에서 MCP 주소를 사용할 수 없음"
 
-msgid "MCP and Skill"
-msgstr "MCP 및 스킬"
+msgid "MCP not set up"
+msgstr "MCP 설정 안 됨"
 
 msgid "MCP servers"
 msgstr "MCP 서버"
+
+msgid "MCP set up"
+msgstr "MCP 설정됨"
 
 msgid "Medium section heading."
 msgstr "중간 크기 섹션 제목입니다."
@@ -10237,7 +10267,7 @@ msgid "Not confirmed: check Members in your workspace settings before you invite
 msgstr "확인되지 않음: 이 주소를 다시 초대하기 전에 워크스페이스 설정의 ‘멤버’를 확인하세요."
 
 msgid "Not connected"
-msgstr "연결되지 않음"
+msgstr "연결 안 됨"
 
 msgid "Not found"
 msgstr "찾을 수 없음"
@@ -10691,6 +10721,9 @@ msgstr "{workspace} 열기"
 
 msgid "Open <0>{name}</0>"
 msgstr "<0>{name}</0> 열기"
+
+msgid "Open <0>{name}</0> once, then check again."
+msgstr "<0>{name}</0>을(를) 한 번 연 다음 다시 확인하세요."
 
 msgid "Open a file and choose Share."
 msgstr "파일을 열고 공유를 선택하세요."
@@ -11487,9 +11520,6 @@ msgstr "이 폴더의 일부를 읽을 수 없습니다."
 msgid "Paste"
 msgstr "붙여넣기"
 
-msgid "Paste an MCP address into your AI tool's connector settings."
-msgstr "AI 도구의 커넥터 설정에 MCP 주소를 붙여넣으세요."
-
 msgid "Paste duplicate"
 msgstr "복제하여 붙여넣기"
 
@@ -11735,9 +11765,6 @@ msgstr "게시가 일시 중지되었습니다. 접근 권한이나 연결을 �
 
 msgid "PowerShell"
 msgstr "PowerShell"
-
-msgid "Preferred agents"
-msgstr "선호하는 에이전트"
 
 msgid "Preparing"
 msgstr "준비 중"
@@ -12944,6 +12971,9 @@ msgstr "이 브레인을 다시 열려면 <0>{startCommand}</0>를 다시 실행
 msgid "Run again"
 msgstr "다시 실행"
 
+msgid "Run OpenKnowledge from any terminal"
+msgstr "어느 터미널에서나 OpenKnowledge 실행"
+
 msgid "Run preview"
 msgstr "미리보기 실행"
 
@@ -13403,6 +13433,12 @@ msgstr "초안 따로 보관"
 msgid "Set OK_CLOUD_ORIGIN, then quit OpenKnowledge-OSS completely, including the menu bar or tray icon, and reopen to connect Cloud"
 msgstr "Cloud에 연결하려면 OK_CLOUD_ORIGIN을 설정하고, 메뉴 막대나 시스템 트레이의 아이콘까지 포함해 OpenKnowledge-OSS를 완전히 종료한 다음 앱을 다시 여세요"
 
+msgid "Set up"
+msgstr "설정"
+
+msgid "Set up {name}"
+msgstr "{name} 설정"
+
 msgid "Set up a workspace"
 msgstr "워크스페이스 설정"
 
@@ -13694,6 +13730,9 @@ msgstr "터미널 표시"
 msgid "Show the newest entries"
 msgstr "최신 항목 보기"
 
+msgid "Show these in the composer too."
+msgstr "작성기에도 표시합니다."
+
 msgid "Show thumbnails"
 msgstr "썸네일 표시"
 
@@ -13885,6 +13924,12 @@ msgstr "스킬 {skillName} 삭제됨"
 
 msgid "Skill discovery powered by <0>skills.sh</0>"
 msgstr "스킬 탐색: <0>skills.sh</0> 제공"
+
+msgid "Skill not set up"
+msgstr "스킬 설정 안 됨"
+
+msgid "Skill set up"
+msgstr "스킬 설정됨"
 
 msgid "SKILL.md has no description"
 msgstr "SKILL.md에 설명이 없습니다"
@@ -14982,8 +15027,8 @@ msgstr "에이전트 설치에 파일이 누락되었습니다(모듈을 찾을 
 msgid "The agent's OpenKnowledge tools couldn't reach the server. Ask the agent to try again, and if it keeps failing, start a new chat."
 msgstr "에이전트의 OpenKnowledge 도구가 서버에 연결하지 못했습니다. 에이전트에게 다시 시도해 달라고 요청하고, 계속 실패하면 새 채팅을 시작하세요."
 
-msgid "The agents you want to work with within the OpenKnowledge app."
-msgstr "OpenKnowledge 앱에서 함께 작업할 에이전트입니다."
+msgid "The agents you can pick in the composer."
+msgstr "작성기에서 고를 수 있는 에이전트입니다."
 
 msgid "The app couldn't confirm the move. Local editing may be paused. Check your connection and try again."
 msgstr "앱에서 이동이 완료되었는지 확인하지 못했습니다. 로컬 편집이 일시 중지되었을 수 있습니다. 연결을 확인한 후 다시 시도하세요."

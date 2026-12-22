@@ -33,8 +33,17 @@ export function DeviceAgentConnections() {
   );
   return (
     <>
-      <AgentToolsSection installed={installed} refreshKey={refreshKey} />
-      <TerminalCommandSection onChanged={() => setRefreshKey((key) => key + 1)} />
+      <AgentMenusSection installed={installed} location={location} open={open} />
+      <div className="flex flex-col gap-6">
+        <AgentToolsSection
+          installed={installed}
+          refreshKey={refreshKey}
+          lastRow={
+            <TerminalCommandSection inGroup onChanged={() => setRefreshKey((key) => key + 1)} />
+          }
+        />
+        <AgentConnectionAddressesSection origin={clients().cloudServer} />
+      </div>
       {bridge && offersWindowsTerminalShell(bridge.platform) ? (
         <WindowsTerminalShellSection
           windowsShells={() => bridge.terminal.windowsShells()}
@@ -42,8 +51,6 @@ export function DeviceAgentConnections() {
           open={open}
         />
       ) : null}
-      <AgentConnectionAddressesSection origin={clients().cloudServer} />
-      <AgentMenusSection installed={installed} location={location} open={open} />
     </>
   );
 }

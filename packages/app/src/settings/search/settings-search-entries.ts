@@ -96,8 +96,9 @@ export const SETTINGS_SEARCH_ENTRIES = {
   },
 
   'deviceAgents.tools': {
-    label: msg`MCP and Skill`,
-    description: msg`Add the OpenKnowledge MCP and skill to any agent on your computer.`,
+    label: msg`Connect outside apps`,
+    description: msg`Let Claude, Cursor and other apps work with OpenKnowledge.`,
+    keywords: [msg`MCP`, msg`Skill`],
   },
   'deviceAgents.terminal': {
     label: msg`Terminal command`,
@@ -125,8 +126,8 @@ export const SETTINGS_SEARCH_ENTRIES = {
     description: msg`Local and Cloud brains`,
   },
   'deviceAgents.menus': {
-    label: msg`Preferred agents`,
-    description: msg`The agents you want to work with within the OpenKnowledge app.`,
+    label: msg`Chat in OpenKnowledge`,
+    description: msg`The agents you can pick in the composer.`,
   },
 
   'background.section': {

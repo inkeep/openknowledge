@@ -2,8 +2,10 @@ import type { OkIntegrationsStatus } from '@inkeep/openknowledge-core/desktop-br
 import { screen, within } from '@testing-library/react';
 import { useState } from 'react';
 import { beforeEach, expect, test, vi } from 'vitest';
+import { DEVICE_AGENT_CONNECTIONS_SECTION } from '@/cloud-web/settings-sections';
 import { mountSettingsSection } from '@/lib/data/settings-section-harness.test-helper';
 import { SettingsSectionStack } from '@/settings/kit/settings-section-layout';
+import { inSettingsSearch } from '@/settings/search/settings-search-scope.test-helper';
 import { AgentToolsSection, type AgentToolsSectionProps } from './AgentToolsSection';
 import { connectionAnswer, connectionSnapshot } from './agent-connections.test-helper';
 import { TerminalCommandSection, type TerminalCommandSectionProps } from './TerminalCommandSection';
@@ -47,6 +49,15 @@ test('a rejected desktop status read logs the cause and leaves the terminal comm
   expect(screen.queryByRole('region', { name: 'Terminal command' })).toBeNull();
 });
 
+async function chooseRemoveFromMenu(h: ReturnType<typeof mountSettingsSection>) {
+  await h.user.click(
+    await screen.findByRole('button', { name: 'Actions for openknowledge-cloud' }),
+  );
+  await h.user.click(
+    await screen.findByRole('menuitem', { name: 'Remove openknowledge-cloud from PATH' }),
+  );
+}
+
 test.each([
   ['not-installed', 'Not added', 'Add openknowledge-cloud to PATH', true, 'Added'],
   ['installed', 'Added', 'Remove openknowledge-cloud from PATH', false, 'Not added'],
@@ -73,22 +84,26 @@ test.each([
       expect(within(section).getByText(/Adds a managed block to/)).toBeVisible();
       expect(within(section).getByText('~/.zshrc')).toBeVisible();
     }
-    await h.user.click(screen.getByRole('button', { name: action }));
+    if (state === 'installed') await chooseRemoveFromMenu(h);
+    else await h.user.click(screen.getByRole('button', { name: action }));
     expect(writes).toEqual([enabled]);
     expect(await screen.findByText(after)).toBeVisible();
   },
 );
 
 test('an added command stays removable when no shell is detected', async () => {
-  mountSettingsSection(() => (
+  const h = mountSettingsSection(() => (
     <TerminalCommandSection
       readStatus={async () => status({ ...BASE_PATH, shellDetected: false, state: 'installed' })}
       setEnabled={async () => ({ ok: true, status: status() })}
     />
   ));
   const section = await screen.findByRole('region', { name: 'Terminal command' });
+  await h.user.click(
+    within(section).getByRole('button', { name: 'Actions for openknowledge-cloud' }),
+  );
   expect(
-    within(section).getByRole('button', { name: 'Remove openknowledge-cloud from PATH' }),
+    await screen.findByRole('menuitem', { name: 'Remove openknowledge-cloud from PATH' }),
   ).toBeVisible();
 });
 
@@ -164,7 +179,7 @@ test.each(OUTDATED)('$name can be removed and focuses Add afterward', async ({ p
 
 test.each([
   ['Add', { ...BASE_PATH, state: 'not-installed' }, 'Add openknowledge-cloud to PATH'],
-  ['Remove', { ...BASE_PATH, state: 'installed' }, 'Remove openknowledge-cloud from PATH'],
+  ['Remove', { ...BASE_PATH, state: 'installed' }, 'Actions for openknowledge-cloud'],
   [
     'Update',
     { ...BASE_PATH, state: 'pending', pendingRcFiles: ['~/.zshrc'] },
@@ -183,7 +198,8 @@ test.each([
         })}
       />
     ));
-    await h.user.click(await screen.findByRole('button', { name: label }));
+    if (path.state === 'installed') await chooseRemoveFromMenu(h);
+    else await h.user.click(await screen.findByRole('button', { name: label }));
     const section = screen.getByRole('region', { name: 'Terminal command' });
     await expectFailureFeedback(h, section, 'Cannot write ~/.zshrc');
     expect(within(section).getByRole('button', { name: label })).toBeEnabled();
@@ -240,10 +256,10 @@ test('the pressed command button keeps focus while the change waits and sends no
     />
   ));
   const remove = await screen.findByRole('button', {
-    name: 'Remove openknowledge-cloud from PATH',
+    name: 'Actions for openknowledge-cloud',
   });
-  await h.user.click(remove);
-  expect(document.activeElement).toBe(remove);
+  await chooseRemoveFromMenu(h);
+  await vi.waitFor(() => expect(document.activeElement).toBe(remove));
   expect(remove).toBeDisabled();
   await h.user.keyboard('{Enter}{Enter}');
   expect(writes).toBe(1);
@@ -315,4 +331,110 @@ test('adding the command rechecks the tools and enables their existing Skill rou
   await h.user.click(within(codex).getByRole('button', { name: 'Manage Codex' }));
   const dialog = await screen.findByRole('dialog', { name: 'Codex' });
   expect(within(dialog).getByText('CLI + Skill')).toBeVisible();
+});
+
+test('searching settings for the terminal command finds it while it sits in the Connect outside apps list', async () => {
+  mountSettingsSection(() =>
+    inSettingsSearch(
+      'terminal command',
+      DEVICE_AGENT_CONNECTIONS_SECTION,
+      <AgentToolsSection
+        installed={{ apps: {}, clis: {} }}
+        applyConnections={async () => connectionAnswer(connectionSnapshot(['codex']))}
+        lastRow={
+          <TerminalCommandSection
+            inGroup
+            readStatus={async () => status({ ...BASE_PATH, state: 'installed' })}
+            setEnabled={async () => ({ ok: true, status: status() })}
+          />
+        }
+      />,
+    ),
+  );
+  expect(
+    await screen.findByRole('button', { name: 'Actions for openknowledge-cloud' }),
+  ).toBeVisible();
+  expect(screen.getByText('openknowledge-cloud')).toBeVisible();
+});
+
+test('after Add succeeds, focus moves to the actions menu that replaced the Add button', async () => {
+  const h = mountSettingsSection(() => (
+    <TerminalCommandSection
+      readStatus={async () => status()}
+      setEnabled={async () => ({ ok: true, status: status({ ...BASE_PATH, state: 'installed' }) })}
+    />
+  ));
+  await h.user.click(
+    await screen.findByRole('button', { name: 'Add openknowledge-cloud to PATH' }),
+  );
+  const actions = await screen.findByRole('button', { name: 'Actions for openknowledge-cloud' });
+  await vi.waitFor(() => expect(document.activeElement).toBe(actions));
+});
+
+test('a finished Remove leaves focus where the user moved it', async () => {
+  const pending =
+    Promise.withResolvers<
+      Awaited<ReturnType<NonNullable<TerminalCommandSectionProps['setEnabled']>>>
+    >();
+  const h = mountSettingsSection(() => (
+    <>
+      <TerminalCommandSection
+        readStatus={async () => status({ ...BASE_PATH, state: 'installed' })}
+        setEnabled={() => pending.promise}
+      />
+      <button type="button">Elsewhere</button>
+    </>
+  ));
+  await chooseRemoveFromMenu(h);
+  const elsewhere = screen.getByRole('button', { name: 'Elsewhere' });
+  elsewhere.focus();
+  pending.resolve({ ok: true, status: status() });
+  await screen.findByRole('button', { name: 'Add openknowledge-cloud to PATH' });
+  expect(document.activeElement).toBe(elsewhere);
+});
+
+test('the command row in the Connect outside apps list keeps its state when the app list arrives', async () => {
+  const tools = Promise.withResolvers<ReturnType<typeof connectionAnswer>>();
+  let statusReads = 0;
+  mountSettingsSection(() => (
+    <AgentToolsSection
+      installed={{ apps: {}, clis: {} }}
+      applyConnections={() => tools.promise}
+      lastRow={
+        <TerminalCommandSection
+          inGroup
+          readStatus={async () => {
+            statusReads++;
+            return status({ ...BASE_PATH, state: 'installed' });
+          }}
+          setEnabled={async () => ({ ok: true, status: status() })}
+        />
+      }
+    />
+  ));
+  const actions = await screen.findByRole('button', { name: 'Actions for openknowledge-cloud' });
+  tools.resolve(connectionAnswer(connectionSnapshot(['codex'])));
+  await screen.findByRole('group', { name: 'Codex' });
+  expect(actions.isConnected).toBe(true);
+  expect(statusReads).toBe(1);
+});
+
+test('the command row sits inside the Connect outside apps section', async () => {
+  mountSettingsSection(() => (
+    <AgentToolsSection
+      installed={{ apps: {}, clis: {} }}
+      applyConnections={async () => connectionAnswer(connectionSnapshot(['codex']))}
+      lastRow={
+        <TerminalCommandSection
+          inGroup
+          readStatus={async () => status({ ...BASE_PATH, state: 'installed' })}
+          setEnabled={async () => ({ ok: true, status: status() })}
+        />
+      }
+    />
+  ));
+  const section = await screen.findByRole('region', { name: 'Connect outside apps' });
+  expect(
+    await within(section).findByRole('button', { name: 'Actions for openknowledge-cloud' }),
+  ).toBeVisible();
 });

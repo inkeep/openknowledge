@@ -71,6 +71,7 @@ export function AgentConnectionAddressesSection({
   return (
     <SettingsSectionLayout
       entry="deviceAgents.connect"
+      hideTitle
       description={
         device ? (
           <Trans>
@@ -78,7 +79,7 @@ export function AgentConnectionAddressesSection({
             tray icon, and reopen to connect Cloud
           </Trans>
         ) : origin === undefined ? undefined : (
-          <Trans>Paste an MCP address into your AI tool's connector settings.</Trans>
+          <Trans>Another app? Paste an MCP address into its connector settings.</Trans>
         )
       }
     >

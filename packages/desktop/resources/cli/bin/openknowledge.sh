@@ -23,7 +23,7 @@ if [ -z "$source_dir" ] || [ "$contents" = "$app_path" ] || [ ! -x "$runtime" ] 
     *.app) product=$app_name ;;
     *) product=OpenKnowledge ;;
   esac
-  echo "$product CLI cannot find its app bundle. Reinstall $product, then choose Add under Settings > Agent connections > Terminal command." >&2
+  echo "$product CLI cannot find its app bundle. Reinstall $product, then choose Add on the command row under Settings > Agent connections > Connect outside apps." >&2
   exit 69
 fi
 helper="$contents/Frameworks/$app_name Server.app/Contents/MacOS/$app_name Helper"

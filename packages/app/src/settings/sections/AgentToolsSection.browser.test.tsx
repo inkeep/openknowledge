@@ -1,6 +1,7 @@
 import {
   type ApplyIntent,
   buildConnectionsView,
+  CONNECTION_ROW_AGENT_IDS,
   executePlan,
   planIntents,
 } from '@inkeep/openknowledge-core/agent-registry';
@@ -65,10 +66,10 @@ test('tool statuses sit beside their actions and remain readable at phone width'
       />
     </div>
   ));
-  const section = await screen.findByRole('region', { name: 'MCP and Skill' });
-  expect(within(section).getByRole('heading', { name: 'MCP and Skill' })).toBeVisible();
+  const section = await screen.findByRole('region', { name: 'Connect outside apps' });
+  expect(within(section).getByRole('heading', { name: 'Connect outside apps' })).toBeVisible();
   expect(
-    within(section).getByText('Add the OpenKnowledge MCP and skill to any agent on your computer.'),
+    within(section).getByText('Let Claude, Cursor and other apps work with OpenKnowledge.'),
   ).toBeVisible();
   expect(
     within(section).queryByText(
@@ -78,27 +79,35 @@ test('tool statuses sit beside their actions and remain readable at phone width'
 
   const turnOnStep = 'Turn it on in Cursor › Customize › MCPs';
   const cases = [
-    ['Claude', 'Manage', 'Connected', 'Connected'],
-    ['Codex', 'Manage', 'Connected', 'Connected'],
-    ['Cursor', 'Manage', 'Not connected', `Not connected ${turnOnStep}`],
-    ['GitHub Copilot', 'Connect', 'Not connected', 'Not connected'],
+    ['Claude', 'Manage', 'Connected', 'Connected MCP set up Skill set up'],
+    ['Codex', 'Manage', 'Connected', 'Connected MCP not set up Skill set up'],
+    [
+      'Cursor',
+      'Manage',
+      'Not connected',
+      `Not connected MCP not set up Skill not set up ${turnOnStep}`,
+    ],
+    ['GitHub Copilot', 'Set up', 'Not connected', 'Not connected MCP not set up Skill not set up'],
     ['OpenCode', 'Update', 'Outdated', 'Outdated'],
   ] as const;
   const rows = [];
   for (const [name, action, label, description] of cases) {
     const row = await within(section).findByRole('group', { name });
     const button = within(row).getByRole('button', { name: `${action} ${name}` });
-    const status = within(row).getByText(label);
+    const status = within(row).getByText(label).closest<HTMLElement>('[aria-live="polite"]');
+    if (status === null) throw new Error(`${name} has no live status`);
     expect(status).toBeVisible();
     expect(button).toHaveAccessibleDescription(description);
     expect(row).toHaveAccessibleDescription(description);
-    expect(status.closest('[aria-live="polite"]')).toHaveTextContent(description);
+    if (label !== 'Outdated') {
+      expect(within(row).getByText('MCP')).toBeVisible();
+      expect(within(row).getByText('Skill')).toBeVisible();
+    }
     const statusBox = status.getBoundingClientRect();
     const buttonBox = button.getBoundingClientRect();
     expect(statusBox.right, name).toBeLessThan(buttonBox.left);
     expect(statusBox.top, name).toBeLessThan(buttonBox.bottom);
     expect(statusBox.bottom, name).toBeGreaterThan(buttonBox.top);
-    expect(within(row).queryByText('MCP')).toBeNull();
     expect(within(row).queryByText('CLI + Skill')).toBeNull();
     rows.push({ row, button, status, name });
   }
@@ -178,13 +187,18 @@ test.each([
 );
 
 test.each([
-  ['global MCP', { 'cursor/mcp/user/config-entry': { state: 'satisfied' } }],
+  [
+    'global MCP',
+    { 'cursor/mcp/user/config-entry': { state: 'satisfied' } },
+    'Connected MCP set up Skill not set up',
+  ],
   [
     'both MCP entries',
     {
       'cursor/mcp/user/config-entry': { state: 'satisfied' },
       'cursor/mcp/project/config-entry': { state: 'satisfied' },
     },
+    'Connected MCP set up Skill not set up',
   ],
   [
     'command and Skill',
@@ -193,21 +207,25 @@ test.each([
       'cursor/skill/user/skill-bundle-copy': { state: 'satisfied' },
       'cursor/cli/user/cli-route': { state: 'satisfied', strictness: ['command_functional'] },
     },
+    'Connected MCP not set up Skill set up',
   ],
-] as const)('Cursor connected through %s needs no enable hint', async (_route, probes) => {
-  mountSettingsSection(() => (
-    <AgentToolsSection
-      installed={noInstalledTools}
-      applyConnections={async () => connectionAnswer(connectionSnapshot(['cursor'], probes))}
-    />
-  ));
-  const row = await screen.findByRole('group', { name: 'Cursor' });
-  expect(within(row).getByText('Connected')).toBeVisible();
-  expect(within(row).getByRole('button', { name: 'Manage Cursor' })).toHaveAccessibleDescription(
-    'Connected',
-  );
-  expect(within(row).queryByText('Turn it on in Cursor › Customize › MCPs')).toBeNull();
-});
+] as const)(
+  'Cursor connected through %s needs no enable hint',
+  async (_route, probes, described) => {
+    mountSettingsSection(() => (
+      <AgentToolsSection
+        installed={noInstalledTools}
+        applyConnections={async () => connectionAnswer(connectionSnapshot(['cursor'], probes))}
+      />
+    ));
+    const row = await screen.findByRole('group', { name: 'Cursor' });
+    expect(within(row).getByText('Connected')).toBeVisible();
+    expect(within(row).getByRole('button', { name: 'Manage Cursor' })).toHaveAccessibleDescription(
+      described,
+    );
+    expect(within(row).queryByText('Turn it on in Cursor › Customize › MCPs')).toBeNull();
+  },
+);
 
 test('Manage shows no route badge while Cursor still needs turning on', async () => {
   const h = mountSettingsSection(() => (
@@ -286,7 +304,7 @@ test('a failed read offers Try again, keeps focus during the attempt, and return
       }}
     />
   ));
-  const section = await screen.findByRole('region', { name: 'MCP and Skill' });
+  const section = await screen.findByRole('region', { name: 'Connect outside apps' });
   expect(
     await within(section).findByText("Couldn't check which tools are connected."),
   ).toBeVisible();
@@ -303,7 +321,7 @@ test('a failed read offers Try again, keeps focus during the attempt, and return
   await within(section).findByRole('group', { name: 'Codex' });
   await vi.waitFor(() =>
     expect(document.activeElement).toBe(
-      within(section).getByRole('heading', { name: 'MCP and Skill' }),
+      within(section).getByRole('heading', { name: 'Connect outside apps' }),
     ),
   );
 });
@@ -351,7 +369,7 @@ test.each([false, true])(
         })}
       />
     ));
-    const section = await screen.findByRole('region', { name: 'MCP and Skill' });
+    const section = await screen.findByRole('region', { name: 'Connect outside apps' });
     const row = await within(section).findByRole('group', { name: 'Codex' });
     expect(within(row).getByText('Not connected')).toBeVisible();
     expect(within(row).queryByRole('button')).toBeNull();
@@ -400,7 +418,7 @@ test('Update opens the shared dialog, saves exactly the ticked change, and retur
   const connected = within(row).getByText('Connected');
   expect(connected).toBeVisible();
   expect(connected.closest('[aria-live]')).toBe(liveStatus);
-  expect(row).toHaveAccessibleDescription('Connected');
+  expect(row).toHaveAccessibleDescription('Connected MCP set up Skill set up');
   await vi.waitFor(() => expect(document.activeElement).toBe(row));
 });
 
@@ -417,7 +435,7 @@ test('Connect opens setup, a failed write keeps the tool status, and Cancel rest
     />
   ));
   const row = await screen.findByRole('group', { name: 'Codex' });
-  await h.user.click(within(row).getByRole('button', { name: 'Connect Codex' }));
+  await h.user.click(within(row).getByRole('button', { name: 'Set up Codex' }));
   const dialog = await screen.findByRole('dialog', {
     name: 'Codex',
   });
@@ -451,7 +469,7 @@ test('a brain switch reads the tools again and an open dialog drops its draft', 
   onTestFinished(() => switchBrainScope(getBrainScope()));
   await vi.waitFor(() => expect(reads).toBe(2));
   const row = await screen.findByRole('group', { name: 'Codex' });
-  await h.user.click(within(row).getByRole('button', { name: 'Connect Codex' }));
+  await h.user.click(within(row).getByRole('button', { name: 'Set up Codex' }));
   const dialog = await screen.findByRole('dialog');
   await h.user.click(within(dialog).getByRole('checkbox', { name: 'Skill' }));
   expect(within(dialog).getByRole('checkbox', { name: 'Skill' })).not.toBeChecked();
@@ -478,7 +496,7 @@ test('installed facts come from the app and terminal maps, and a configured tool
       applyConnections={async () => connectionAnswer(snapshot)}
     />
   ));
-  const section = await screen.findByRole('region', { name: 'MCP and Skill' });
+  const section = await screen.findByRole('region', { name: 'Connect outside apps' });
   const cursor = await within(section).findByRole('group', { name: 'Cursor' });
   const codex = within(section).getByRole('group', { name: 'Codex' });
   expect(within(section).queryByRole('group', { name: 'Claude' })).toBeNull();
@@ -488,7 +506,7 @@ test('installed facts come from the app and terminal maps, and a configured tool
   expect(within(cursor).queryByText('Not connected')).toBeNull();
   expect(within(codex).getByText('Not connected')).toBeVisible();
   expect(within(codex).queryByText('Connected')).toBeNull();
-  expect(within(codex).getByRole('button', { name: 'Connect Codex' })).toBeVisible();
+  expect(within(codex).getByRole('button', { name: 'Set up Codex' })).toBeVisible();
   expect(within(codex).queryByRole('button', { name: 'Update Codex' })).toBeNull();
 });
 
@@ -507,7 +525,7 @@ test.each(['empty', 'unreachable'] as const)(
         }}
       />
     ));
-    const section = await screen.findByRole('region', { name: 'MCP and Skill' });
+    const section = await screen.findByRole('region', { name: 'Connect outside apps' });
     expect(
       await within(section).findByText("Couldn't check which tools are connected."),
     ).toBeVisible();
@@ -540,10 +558,10 @@ test('a foreign entry stays Not connected with Connect and an isolated Skill nee
   ));
   const codex = await screen.findByRole('group', { name: 'Codex' });
   expect(within(codex).getByText('Not connected')).toBeVisible();
-  expect(within(codex).getByRole('button', { name: 'Connect Codex' })).toBeVisible();
+  expect(within(codex).getByRole('button', { name: 'Set up Codex' })).toBeVisible();
   const claude = screen.getByRole('group', { name: 'Claude' });
   expect(within(claude).getByText('Not connected')).toBeVisible();
-  expect(within(claude).getByRole('button', { name: 'Connect Claude' })).toBeVisible();
+  expect(within(claude).getByRole('button', { name: 'Set up Claude' })).toBeVisible();
 });
 
 test('a partial removal keeps what is left, and the retry sends only that', async () => {
@@ -629,4 +647,152 @@ test('Manage filters the shared Skill to installed tools and locks it', async ()
       /This route stays connected while other tools on this device share the Skill/,
     ),
   ).toBeVisible();
+});
+
+test('an app with no Skill to set up shows only its MCP badge', async () => {
+  mountSettingsSection(() => (
+    <AgentToolsSection
+      installed={noInstalledTools}
+      applyConnections={async () =>
+        connectionAnswer(
+          connectionSnapshot(['hermes'], {
+            'hermes/mcp/user/config-entry': { state: 'satisfied' },
+          }),
+        )
+      }
+    />
+  ));
+  const row = await screen.findByRole('group', { name: 'Hermes' });
+  expect(within(row).getByText('MCP')).toBeVisible();
+  expect(within(row).queryByText('Skill')).toBeNull();
+});
+
+test.each(['light', 'dark'] as const)(
+  'a set-up part reads in the foreground with a green check and a missing part stays muted (%s)',
+  async (theme) => {
+    localStorage.setItem('ok-theme-v1', theme);
+    onTestFinished(() => localStorage.removeItem('ok-theme-v1'));
+    mountSettingsSection(() => (
+      <div>
+        <span data-testid="foreground-tone" className="text-foreground" />
+        <span data-testid="success-tone" className="text-success" />
+        <span data-testid="muted-tone" className="text-muted-foreground" />
+        <AgentToolsSection
+          installed={noInstalledTools}
+          applyConnections={async () =>
+            connectionAnswer(
+              connectionSnapshot(['codex'], {
+                'codex/skill/user/skill-bundle-copy': { state: 'satisfied' },
+                'codex/cli/user/cli-route': {
+                  state: 'satisfied',
+                  strictness: ['command_functional'],
+                },
+              }),
+            )
+          }
+        />
+      </div>
+    ));
+    await vi.waitFor(() => expect(document.documentElement.classList.contains(theme)).toBe(true));
+    const row = await screen.findByRole('group', { name: 'Codex' });
+    const color = (element: Element | null) => {
+      if (element === null) throw new Error('missing element');
+      return getComputedStyle(element).color;
+    };
+    const skill = within(row).getByText('Skill').parentElement;
+    const mcp = within(row).getByText('MCP').parentElement;
+    expect(color(skill)).toBe(color(screen.getByTestId('foreground-tone')));
+    expect(color(skill?.querySelector('svg') ?? null)).toBe(
+      color(screen.getByTestId('success-tone')),
+    );
+    expect(color(mcp)).toBe(color(screen.getByTestId('muted-tone')));
+    expect(color(mcp)).not.toBe(color(skill));
+  },
+);
+
+test('an app with nothing OpenKnowledge can set up yet says why and can check again', async () => {
+  let reads = 0;
+  mountSettingsSection(() => (
+    <AgentToolsSection
+      installed={noInstalledTools}
+      applyConnections={async () => {
+        reads += 1;
+        return connectionAnswer(
+          connectionSnapshot(
+            ['antigravity'],
+            reads === 1
+              ? {
+                  'antigravity/mcp/user/config-entry': { state: 'structural-na' },
+                  'antigravity/skill/user/skill-bundle-copy': { state: 'structural-na' },
+                }
+              : {},
+          ),
+        );
+      }}
+    />
+  ));
+  const row = await screen.findByRole('group', { name: 'Antigravity' });
+  expect(row.textContent).toContain('Open Antigravity once, then check again.');
+  expect(within(row).queryByText('MCP')).toBeNull();
+  expect(within(row).queryByRole('button', { name: 'Set up Antigravity' })).toBeNull();
+  expect(row).toHaveAccessibleDescription('Not connected Open Antigravity once, then check again.');
+  await within(row).getByRole('button', { name: 'Check Antigravity again' }).click();
+  const opened = await screen.findByRole('group', { name: 'Antigravity' });
+  await within(opened).findByRole('button', { name: 'Set up Antigravity' });
+  expect(opened.textContent).not.toContain('once, then check again');
+});
+
+test('every app mark stays visible against its row in the dark theme', async () => {
+  localStorage.setItem('ok-theme-v1', 'dark');
+  onTestFinished(() => localStorage.removeItem('ok-theme-v1'));
+  mountSettingsSection(() => (
+    <AgentToolsSection
+      installed={noInstalledTools}
+      applyConnections={async () =>
+        connectionAnswer(connectionSnapshot([...CONNECTION_ROW_AGENT_IDS]))
+      }
+    />
+  ));
+  await vi.waitFor(() => expect(document.documentElement.classList.contains('dark')).toBe(true));
+  const section = await screen.findByRole('region', { name: 'Connect outside apps' });
+  await within(section).findByRole('group', { name: 'Cursor' });
+  const canvas = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+  if (canvas === null) throw new Error('no canvas');
+  const luminance = (css: string) => {
+    canvas.clearRect(0, 0, 1, 1);
+    canvas.fillStyle = css;
+    canvas.fillRect(0, 0, 1, 1);
+    const [r = 0, g = 0, b = 0] = canvas.getImageData(0, 0, 1, 1).data;
+    const channel = (value: number) => {
+      const c = value / 255;
+      return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    };
+    return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
+  };
+  const backgroundOf = (element: Element) => {
+    for (let node: Element | null = element; node !== null; node = node.parentElement) {
+      const color = getComputedStyle(node).backgroundColor;
+      if (color !== 'rgba(0, 0, 0, 0)' && color !== 'transparent') return color;
+    }
+    return 'black';
+  };
+  const weakest = within(section)
+    .getAllByRole('group')
+    .flatMap((row) => {
+      const mark = row.querySelector('svg');
+      if (mark === null) return [];
+      const back = luminance(backgroundOf(row));
+      const fills = [mark, ...mark.querySelectorAll('*')]
+        .map((node) => getComputedStyle(node).fill)
+        .filter((fill) => fill !== 'none' && !fill.startsWith('url('));
+      if (fills.length === 0) return [];
+      const best = Math.max(
+        ...fills.map((fill) => {
+          const front = luminance(fill);
+          return (Math.max(front, back) + 0.05) / (Math.min(front, back) + 0.05);
+        }),
+      );
+      return best < 3 ? [[row.getAttribute('aria-label'), Number(best.toFixed(2))]] : [];
+    });
+  expect(weakest).toEqual([]);
 });

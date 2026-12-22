@@ -18,7 +18,7 @@ The [desktop app](/docs/get-started/desktop-app#download) includes a terminal co
 | OpenKnowledge Beta | `openknowledge-beta` | `~/.openknowledge-beta/bin` |
 | OpenKnowledge-OSS | `openknowledge-oss` | `~/.openknowledge-oss/bin` |
 
-If you installed a different edition from an invitation, use its name in lowercase with spaces replaced by hyphens. Check **Terminal command** in the app. Each edition has its own sign-in and local data in `~/.<command>/`.
+If you installed a different edition from an invitation, use its name in lowercase with spaces replaced by hyphens. Check the command row under **Connect outside apps** in the app. Each edition has its own sign-in and local data in `~/.<command>/`.
 
 On Windows, the installer adds the command to your `PATH`. Linux packages install it in `/usr/bin`. Open a new terminal and try `openknowledge --help`.
 
@@ -29,12 +29,12 @@ On Windows, the installer adds the command to your `PATH`. Linux packages instal
 On macOS, or if Linux can't find the command, add it from the desktop app.
 
 1. Open **Settings**, then **Agent connections**.
-2. Under **Terminal command**, click **Add**.
+2. Under **Connect outside apps**, click **Add** on the `openknowledge` command row.
 3. Open a new terminal and run `openknowledge --help`.
 
 <PublicOnly>
 
-**Add** updates your shell's startup files. Choose **Update** if the command shows **Outdated** or **Remove** to undo the setup.
+**Add** updates your shell's startup files. Choose **Update** if the command shows **Outdated**. To undo the setup, choose **Remove**: it sits beside **Update** when the command is outdated, and in the **⋯** menu, as **Remove `openknowledge` from PATH**, once it is added.
 
 </PublicOnly>
 
