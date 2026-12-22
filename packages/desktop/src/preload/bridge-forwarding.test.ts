@@ -734,6 +734,22 @@ describe('preload terminal dock-state marshalling', () => {
     });
   });
 
+  it('forwards where the window agent panel sits beside the terminal', async () => {
+    const bridge = await loadBridge();
+    const placement = {
+      edge: 'bottom' as const,
+      lengthPx: 178,
+      terminal: { edge: 'end' as const, lengthPx: 480 },
+    };
+
+    await bridge.terminal.setDockState({ surface: 'agents-placement', placement });
+
+    expect(dispatchedPayload('ok:terminal:set-dock-state')).toEqual({
+      surface: 'agents-placement',
+      placement,
+    });
+  });
+
   it('propagates an unrecognized invoke failure instead of reporting false success', async () => {
     invokeMock.mockRejectedValueOnce(new Error('serialization bug'));
     const bridge = await loadBridge();

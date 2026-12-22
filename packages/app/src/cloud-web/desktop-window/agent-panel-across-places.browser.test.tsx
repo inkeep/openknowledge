@@ -397,14 +397,17 @@ test("brain P's held panel lets go of P's chat and socket once P's last chat is 
   await expect.element(chatComposer('home')).toBeVisible();
 });
 
-function agentsPaneBox() {
+function agentsPaneRects() {
   const unit = document
     .querySelector('[data-window-agent-panel]')
     ?.closest<HTMLElement>('[data-dock-unit="agents"]');
   const workspace = unit?.closest<HTMLElement>('[data-dock-workspace]');
   if (unit == null || workspace == null) throw new Error('No agent pane on screen');
-  const pane = unit.getBoundingClientRect();
-  const dock = workspace.getBoundingClientRect();
+  return { pane: unit.getBoundingClientRect(), dock: workspace.getBoundingClientRect() };
+}
+
+function agentsPaneBox() {
+  const { pane, dock } = agentsPaneRects();
   return {
     left: Math.round(pane.left),
     width: Math.round(pane.width),
@@ -438,6 +441,16 @@ function animationsMovingAgentsPane() {
       target.contains(unit) || (workspace.contains(target) && !unit.contains(target));
     return movesPane ? [animationLabel(animation, target)] : [];
   });
+}
+
+async function settledAgentsPaneRow() {
+  await expect.poll(animationsMovingAgentsPane).toEqual([]);
+  const { pane, dock } = agentsPaneRects();
+  return {
+    fillsDockWidth: Math.abs(pane.width - dock.width) <= 1,
+    atDockBottom: Math.abs(pane.bottom - dock.bottom) <= 1,
+    height: Math.round(pane.height),
+  };
 }
 
 async function settledAgentsPaneBox() {
@@ -475,6 +488,41 @@ test('the agent panel moved to the left on brain P keeps that side and pixel wid
   expect(Math.abs(onHome.width - onP.width)).toBeLessThanOrEqual(1);
   expect(backOnP.atDockStart).toBe(true);
   expect(Math.abs(backOnP.width - onP.width)).toBeLessThanOrEqual(1);
+});
+
+test("the agent panel docked beside brain P's closed terminal keeps its row on Q, on Home and back on P", async () => {
+  registerAgent(CHAT_AGENT);
+  const window = await openTwoBrainsAndHome(
+    { p: placeChats('p'), q: placeChats('q'), home: placeChats('home') },
+    {
+      agentsPlacement: {
+        edge: 'bottom',
+        lengthPx: 260,
+        terminal: { edge: 'end', lengthPx: 480 },
+      },
+    },
+  );
+  await paneButton('Agents').click();
+  await expect.element(chatTab('p')).toBeVisible();
+  const onP = await settledAgentsPaneRow();
+
+  await window.goTo('q');
+  await expect.element(chatTab('q')).toBeVisible();
+  const onQ = await settledAgentsPaneRow();
+  await window.goTo('home');
+  await expect.element(chatTab('home')).toBeVisible();
+  const onHome = await settledAgentsPaneRow();
+  await window.goTo('p');
+  await expect.element(chatTab('p')).toBeVisible();
+  const backOnP = await settledAgentsPaneRow();
+
+  const bottomRow = { fillsDockWidth: true, atDockBottom: true, height: 260 };
+  expect({ onP, onQ, onHome, backOnP }).toEqual({
+    onP: bottomRow,
+    onQ: bottomRow,
+    onHome: bottomRow,
+    backOnP: bottomRow,
+  });
 });
 
 test("Ask AI's Send into brain P's open chat sends it once after the window went to Q and back", async () => {

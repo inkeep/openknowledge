@@ -5,11 +5,13 @@ import {
   type DockNode,
   type DockPath,
   dockEdgeDirection,
-  dockPaneEdgePlacement,
+  dockPaneArrangement,
   isVisibleDockLeaf,
+  sharesDockStripWithTerminal,
   type VisibleDockGroup,
   type VisibleDockNode,
-  withDockPaneEdgePlacement,
+  withDockPaneArrangement,
+  withDockPaneShare,
 } from './dock-tree';
 import type { PaneId } from './pane-visibility-store';
 
@@ -236,47 +238,96 @@ export function dockSeamPercent(seam: DockSeam): { now: number; min: number; max
 export interface DockPaneLength {
   readonly edge: DockEdge;
   readonly lengthPx: number;
+  readonly terminal?: { readonly edge: DockEdge; readonly lengthPx?: number };
 }
 
+type DockLayoutOf = (tree: DockNode, opened?: readonly PaneId[]) => DockLayout;
+
 export function dockPaneLength(
-  layout: DockLayout,
+  layoutOf: DockLayoutOf,
   tree: DockNode,
   pane: PaneId,
 ): DockPaneLength | null {
-  const placement = dockPaneEdgePlacement(tree, pane);
-  const rect = layout.panes.get(pane);
-  if (placement === null || rect === undefined) return null;
-  const lengthPx = dockEdgeDirection(placement.edge) === 'row' ? rect.width : rect.height;
-  return { edge: placement.edge, lengthPx };
+  const arrangement = dockPaneArrangement(tree, pane);
+  if (arrangement === null) return null;
+  const { edge, terminalEdge } = arrangement;
+  const lengthAlong = (along: DockEdge, opened: readonly PaneId[]) => {
+    const rect = layoutOf(tree, opened).panes.get(pane);
+    return rect === undefined ? null : axisLength(rect, dockEdgeDirection(along));
+  };
+  if (terminalEdge === null || !sharesDockStripWithTerminal(arrangement)) {
+    const lengthPx = lengthAlong(edge, []);
+    if (lengthPx === null) return null;
+    return terminalEdge === null
+      ? { edge, lengthPx }
+      : { edge, lengthPx, terminal: { edge: terminalEdge } };
+  }
+  const lengthPx = lengthAlong(edge, ['editor']);
+  const besidePx = lengthAlong(terminalEdge, ['editor', 'terminal']);
+  if (lengthPx === null || besidePx === null) return null;
+  return { edge, lengthPx, terminal: { edge: terminalEdge, lengthPx: besidePx } };
+}
+
+export function withHeldTerminalPlace(
+  shown: DockPaneLength,
+  held: DockPaneLength | null,
+): DockPaneLength {
+  return shown.terminal === undefined && held?.terminal !== undefined && held.edge === shown.edge
+    ? { ...shown, terminal: held.terminal }
+    : shown;
 }
 
 export function sameDockPaneLength(a: DockPaneLength | null, b: DockPaneLength | null): boolean {
-  return a !== null && b !== null && a.edge === b.edge && a.lengthPx === b.lengthPx;
+  return (
+    a !== null &&
+    b !== null &&
+    a.edge === b.edge &&
+    a.lengthPx === b.lengthPx &&
+    a.terminal?.edge === b.terminal?.edge &&
+    a.terminal?.lengthPx === b.terminal?.lengthPx
+  );
 }
 
 const DOCK_LENGTH_SEARCH_STEPS = 32;
+
+function treeAtLength(
+  lengthPx: number,
+  treeAt: (share: number) => DockNode,
+  lengthOf: (tree: DockNode) => number,
+): DockNode {
+  const missedBy = (share: number) => Math.abs(lengthOf(treeAt(share)) - lengthPx);
+  let low = 0;
+  let high = 1;
+  for (let step = 0; step < DOCK_LENGTH_SEARCH_STEPS; step += 1) {
+    const middle = (low + high) / 2;
+    if (lengthOf(treeAt(middle)) < lengthPx) low = middle;
+    else high = middle;
+  }
+  return treeAt(missedBy(low) < missedBy(high) ? low : high);
+}
 
 export function withDockPaneLength(
   tree: DockNode,
   pane: PaneId,
   held: DockPaneLength,
-  layoutOf: (tree: DockNode) => DockLayout,
+  layoutOf: DockLayoutOf,
 ): DockNode {
   if (!layoutOf(tree).panes.has(pane)) return tree;
-  const placedAt = (share: number) =>
-    withDockPaneEdgePlacement(tree, pane, { edge: held.edge, share });
-  const lengthAt = (share: number) => {
-    const placed = placedAt(share);
-    return dockPaneLength(layoutOf(placed), placed, pane)?.lengthPx ?? 0;
-  };
-  let low = 0;
-  let high = 1;
-  for (let step = 0; step < DOCK_LENGTH_SEARCH_STEPS; step += 1) {
-    const middle = (low + high) / 2;
-    if (lengthAt(middle) < held.lengthPx) low = middle;
-    else high = middle;
-  }
-  const share =
-    Math.abs(lengthAt(low) - held.lengthPx) < Math.abs(lengthAt(high) - held.lengthPx) ? low : high;
-  return placedAt(share);
+  const read = (shown: DockNode) => dockPaneLength(layoutOf, shown, pane);
+  const placed = withDockPaneArrangement(tree, pane, {
+    edge: held.edge,
+    terminalEdge: held.terminal?.edge ?? null,
+  });
+  const sized = treeAtLength(
+    held.lengthPx,
+    (share) => withDockPaneShare(placed, pane, 'editor', share),
+    (shown) => read(shown)?.lengthPx ?? 0,
+  );
+  const besidePx = held.terminal?.lengthPx;
+  if (besidePx === undefined || read(sized)?.terminal?.lengthPx === undefined) return sized;
+  return treeAtLength(
+    besidePx,
+    (share) => withDockPaneShare(sized, pane, 'terminal', share),
+    (shown) => read(shown)?.terminal?.lengthPx ?? 0,
+  );
 }

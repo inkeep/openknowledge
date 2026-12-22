@@ -364,39 +364,77 @@ export function dockPaneDirection(tree: DockNode, pane: PaneId): DockDirection |
   return null;
 }
 
-export interface DockPanePlacement {
-  readonly edge: DockEdge;
-  readonly share: number;
-}
-
-export function dockPaneEdgePlacement(tree: DockNode, pane: PaneId): DockPanePlacement | null {
+function dockPaneSideOf(tree: DockNode, pane: PaneId, target: PaneId): DockEdge | null {
   if (isDockLeaf(tree)) return null;
-  const first = tree.items[0];
-  const last = tree.items.at(-1);
-  if (first !== undefined && isDockLeaf(first.node) && first.node.pane === pane)
-    return { edge: tree.direction === 'row' ? 'start' : 'top', share: first.size };
-  if (last !== undefined && isDockLeaf(last.node) && last.node.pane === pane)
-    return { edge: tree.direction === 'row' ? 'end' : 'bottom', share: last.size };
-  return null;
+  const slotOf = (sought: PaneId) =>
+    tree.items.findIndex((item) => dockTreePanes(item.node).includes(sought));
+  const slot = slotOf(pane);
+  const targetSlot = slotOf(target);
+  const shared = tree.items[slot];
+  if (shared === undefined || targetSlot < 0) return null;
+  if (slot === targetSlot) return dockPaneSideOf(shared.node, pane, target);
+  const leads = slot < targetSlot;
+  return tree.direction === 'row' ? (leads ? 'start' : 'end') : leads ? 'top' : 'bottom';
 }
 
-export function withDockPaneEdgePlacement(
+export interface DockPaneArrangement {
+  readonly edge: DockEdge;
+  readonly terminalEdge: DockEdge | null;
+}
+
+export function dockPaneArrangement(tree: DockNode, pane: PaneId): DockPaneArrangement | null {
+  const edge = dockPaneSideOf(tree, pane, 'editor');
+  if (edge === null) return null;
+  return {
+    edge,
+    terminalEdge:
+      dockPaneSideOf(tree, 'terminal', 'editor') === edge
+        ? dockPaneSideOf(tree, pane, 'terminal')
+        : null,
+  };
+}
+
+export function sharesDockStripWithTerminal({ edge, terminalEdge }: DockPaneArrangement): boolean {
+  return terminalEdge !== null && dockEdgeDirection(terminalEdge) !== dockEdgeDirection(edge);
+}
+
+export function withDockPaneArrangement(
   tree: DockNode,
   pane: PaneId,
-  placement: DockPanePlacement,
+  { edge, terminalEdge }: DockPaneArrangement,
 ): DockNode {
-  const current = dockPaneEdgePlacement(tree, pane);
-  if (isDockLeaf(tree) || current === null || current.edge !== placement.edge)
-    return moveDockPaneToEdge(tree, pane, placement.edge, placement.share);
-  const share = clampDockShare(placement.share);
-  if (share === current.share) return tree;
-  const placed = edgeLeads(placement.edge) ? 0 : tree.items.length - 1;
-  const scale = (1 - share) / (1 - current.share);
+  const besideTerminal = dockPaneSideOf(tree, 'terminal', 'editor') === edge ? terminalEdge : null;
+  const current = dockPaneArrangement(tree, pane);
+  if (current?.edge === edge && current.terminalEdge === besideTerminal) return tree;
+  return besideTerminal === null
+    ? moveDockPaneToEdge(tree, pane, edge, 0.5)
+    : moveDockPane(tree, pane, 'terminal', besideTerminal);
+}
+
+export function withDockPaneShare(
+  tree: DockNode,
+  pane: PaneId,
+  against: PaneId,
+  share: number,
+): DockNode {
+  if (isDockLeaf(tree)) return tree;
+  const slot = tree.items.findIndex((item) => dockTreePanes(item.node).includes(pane));
+  const holder = tree.items[slot];
+  if (holder === undefined) return tree;
+  if (dockTreePanes(holder.node).includes(against)) {
+    const node = withDockPaneShare(holder.node, pane, against, share);
+    return {
+      direction: tree.direction,
+      items: tree.items.map((item) => (item === holder ? { ...item, node } : item)),
+    };
+  }
+  const size = clampDockShare(share);
+  const scale = (1 - size) / (1 - holder.size);
   return {
     direction: tree.direction,
-    items: tree.items.map((item, index) => ({
+    items: tree.items.map((item) => ({
       ...item,
-      size: index === placed ? share : item.size * scale,
+      size: item === holder ? size : item.size * scale,
     })),
   };
 }

@@ -67,7 +67,7 @@ export function createAgentPanelWindowMemory(): AgentPanelWindowMemory {
       write(windowId, { level });
     },
     rememberPlacement(windowId, placement) {
-      write(windowId, { placement: { edge: placement.edge, lengthPx: placement.lengthPx } });
+      write(windowId, { placement });
     },
     rememberTabs(windowId, tabs) {
       write(windowId, { tabs });

@@ -28,6 +28,21 @@ describe("a desktop window's agent panel record", () => {
     });
   });
 
+  test('a reload reads back where the panel sits beside the terminal', () => {
+    const windows = createAgentPanelWindowMemory();
+    const placement = {
+      edge: 'bottom' as const,
+      lengthPx: 178,
+      terminal: { edge: 'end' as const, lengthPx: 480 },
+    };
+    windows.rememberPlacement(1, placement);
+
+    expect(agentPanelDockState({ record: windows.of(1), persisted: null })).toEqual({
+      agentPanelVisible: false,
+      agentsPlacement: placement,
+    });
+  });
+
   test('a later write keeps what it does not change', () => {
     const windows = createAgentPanelWindowMemory();
     windows.rememberPlacement(1, { edge: 'bottom', lengthPx: 300 });

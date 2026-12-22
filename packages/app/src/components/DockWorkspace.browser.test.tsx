@@ -779,16 +779,27 @@ function layoutBoxes() {
 describe('DockWorkspace holding the agents pane at a width', () => {
   function HeldHarness({
     held,
+    visible,
+    initialTree = DEFAULT_DOCK_TREE,
+    redockable,
+    units,
     onLengthChange,
   }: {
     held: DockPaneLength;
+    visible?: Record<PaneId, boolean>;
+    initialTree?: DockNode;
+    redockable?: boolean;
+    units?: Record<PaneId, ReactNode>;
     onLengthChange: (length: DockPaneLength) => void;
   }) {
-    const [tree, setTree] = useState<DockNode>(DEFAULT_DOCK_TREE);
+    const [tree, setTree] = useState<DockNode>(initialTree);
     const [length, setLength] = useState(held);
     return (
       <Workspace
         tree={tree}
+        visible={visible}
+        redockable={redockable}
+        units={units}
         onTreeChange={setTree}
         heldPane={{
           pane: 'agents',
@@ -836,6 +847,106 @@ describe('DockWorkspace holding the agents pane at a width', () => {
     await waitFor(() => expect(px(unit('agents'), 'width')).toBe(900));
 
     expect(onLengthChange).not.toHaveBeenCalled();
+  });
+
+  test('a pane held beside the terminal fills their row while the terminal is closed, and a row resized then keeps its width beside the terminal', async () => {
+    const CLOSED: Record<PaneId, boolean> = { editor: true, agents: true, terminal: false };
+    const OPEN: Record<PaneId, boolean> = { editor: true, agents: true, terminal: true };
+    const held: DockPaneLength = {
+      edge: 'bottom',
+      lengthPx: 200,
+      terminal: { edge: 'end', lengthPx: 420 },
+    };
+    const onLengthChange = vi.fn();
+    const { rerender } = render(
+      <HeldHarness held={held} visible={CLOSED} onLengthChange={onLengthChange} />,
+    );
+    expect(box('agents')).toMatchObject({ start: 0, width: WIDTH, height: 200 });
+    expect(onLengthChange).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(screen.getByRole('separator', { name: 'Resize Agents' }), {
+      key: 'ArrowUp',
+    });
+    expect(box('agents')).toMatchObject({ width: WIDTH, height: 216 });
+    expect(onLengthChange).toHaveBeenLastCalledWith({ ...held, lengthPx: 216 });
+
+    rerender(<HeldHarness held={held} visible={OPEN} onLengthChange={onLengthChange} />);
+    await waitFor(() => expect(box('terminal').height).toBe(216));
+    expect(box('agents')).toMatchObject({ width: 420, height: 216, top: box('terminal').top });
+    expect(onLengthChange).toHaveBeenCalledTimes(1);
+  });
+
+  const BESIDE_TERMINAL: DockPaneLength = {
+    edge: 'bottom',
+    lengthPx: 200,
+    terminal: { edge: 'end', lengthPx: 420 },
+  };
+
+  test('a seam moved between the pane and the terminal hands the owner the new width beside it', () => {
+    const onLengthChange = vi.fn();
+    render(<HeldHarness held={BESIDE_TERMINAL} onLengthChange={onLengthChange} />);
+    expect(box('agents')).toMatchObject({ width: 420, height: 200 });
+
+    fireEvent.keyDown(screen.getByRole('separator', { name: 'Resize Agents' }), {
+      key: 'ArrowRight',
+    });
+
+    expect(box('agents')).toMatchObject({ width: 404, height: 200 });
+    expect(onLengthChange).toHaveBeenLastCalledWith({
+      ...BESIDE_TERMINAL,
+      terminal: { edge: 'end', lengthPx: 404 },
+    });
+  });
+
+  test('resizing a terminal on another side of the editor keeps the held place beside the terminal', () => {
+    const onLengthChange = vi.fn();
+    render(
+      <HeldHarness
+        held={BESIDE_TERMINAL}
+        initialTree={moveDockPane(DEFAULT_DOCK_TREE, 'terminal', 'editor', 'end', 0.4)}
+        onLengthChange={onLengthChange}
+      />,
+    );
+    expect(box('agents')).toMatchObject({ width: WIDTH, height: 200 });
+    const terminalWidth = box('terminal').width;
+
+    fireEvent.keyDown(screen.getByRole('separator', { name: 'Resize Terminal' }), {
+      key: 'ArrowLeft',
+    });
+    expect(box('terminal').width).toBe(terminalWidth + 16);
+    fireEvent.keyDown(screen.getByRole('separator', { name: 'Resize Agents' }), {
+      key: 'ArrowUp',
+    });
+
+    expect(onLengthChange.mock.calls).toEqual([[{ ...BESIDE_TERMINAL, lengthPx: 216 }]]);
+  });
+
+  test('a pane dropped under the editor beside a closed terminal is recorded when no visible pane moves', () => {
+    const onLengthChange = vi.fn();
+    const half = (HEIGHT - GAP) / 2;
+    render(
+      <HeldHarness
+        held={{ edge: 'bottom', lengthPx: half, terminal: { edge: 'end', lengthPx: 420 } }}
+        visible={{ editor: true, agents: true, terminal: false }}
+        redockable
+        units={HEADED_UNITS}
+        onLengthChange={onLengthChange}
+      />,
+    );
+    const before = layoutBoxes();
+    const editor = box('editor');
+
+    dragHeader('agents', {
+      clientX: editor.start + editor.width / 2,
+      clientY: editor.top + editor.height - 10,
+    });
+
+    expect(layoutBoxes()).toEqual(before);
+    expect(onLengthChange).toHaveBeenLastCalledWith({
+      edge: 'bottom',
+      lengthPx: half,
+      terminal: { edge: 'top' },
+    });
   });
 
   test('agents shown alone in a narrow workspace with no held width get the default share once the workspace widens', async () => {

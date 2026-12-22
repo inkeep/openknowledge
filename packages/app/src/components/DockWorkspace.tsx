@@ -25,6 +25,7 @@ import {
   layoutDock,
   sameDockPaneLength,
   withDockPaneLength,
+  withHeldTerminalPlace,
 } from '@/lib/dock-layout';
 import {
   DOCK_PANES,
@@ -223,10 +224,10 @@ export function DockWorkspace({
     return () => observer.disconnect();
   }, []);
 
-  function layoutOf(shown: DockNode): DockLayout {
+  function layoutOf(shown: DockNode, opened: readonly PaneId[] = []): DockLayout {
     if (bounds === null) return EMPTY_DOCK_LAYOUT;
     return layoutDock(
-      visibleDockTree(shown, (pane) => visible[pane]),
+      visibleDockTree(shown, (pane) => visible[pane] || opened.includes(pane)),
       bounds,
       gap,
       minExtent,
@@ -275,14 +276,16 @@ export function DockWorkspace({
       heldMatchRef.current?.arrangement === arrangement ? heldMatchRef.current : null;
     const edited = previous !== null && previous.tree !== tree && previous.fitted !== tree;
     heldMatchRef.current = { arrangement, tree, fitted: previous?.fitted ?? null };
-    const shown = dockPaneLength(layout, tree, pane);
-    if (shown === null || sameDockPaneLength(shown, length)) return;
+    const measured = dockPaneLength(layoutOf, tree, pane);
+    if (measured === null) return;
+    const shown = withHeldTerminalPlace(measured, length);
+    if (sameDockPaneLength(shown, length)) return;
     if (length === null || edited) {
       onLengthChange?.(shown);
       return;
     }
     const fitted = withDockPaneLength(tree, pane, length, layoutOf);
-    if (sameDockPaneLength(dockPaneLength(layoutOf(fitted), fitted, pane), shown)) return;
+    if (sameDockPaneLength(dockPaneLength(layoutOf, fitted, pane), measured)) return;
     heldMatchRef.current = { arrangement, tree, fitted };
     onTreeChangeRef.current((current) => (current === tree ? fitted : current));
   });
@@ -294,7 +297,15 @@ export function DockWorkspace({
   // biome-ignore lint/correctness/useExhaustiveDependencies: each input that changes the held pane's fit or its shown length owns a pass
   useLayoutEffect(() => {
     holdPane();
-  }, [signature, holdsPane, heldArrangement, heldLength, reportsHeldLength, heldPaneDragging]);
+  }, [
+    signature,
+    tree,
+    holdsPane,
+    heldArrangement,
+    heldLength,
+    reportsHeldLength,
+    heldPaneDragging,
+  ]);
 
   function stopDragging() {
     releaseDragRef.current?.();

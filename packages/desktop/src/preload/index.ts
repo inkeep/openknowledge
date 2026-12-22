@@ -1692,7 +1692,7 @@ const bridge: Omit<OkDesktopBridge, 'windowKind'> = {
         state.surface === 'agents-placement'
           ? {
               surface: state.surface,
-              placement: { edge: state.placement.edge, lengthPx: state.placement.lengthPx },
+              placement: structuredClone(state.placement),
             }
           : state.surface === 'agents-tabs'
             ? {

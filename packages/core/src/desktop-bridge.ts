@@ -201,19 +201,40 @@ export function parseAgentsSplit(raw: unknown): OkAgentsSplit | undefined {
 
 export const AGENTS_PLACEMENT_EDGES = ['start', 'end', 'top', 'bottom'] as const;
 
+type AgentsPlacementEdge = (typeof AGENTS_PLACEMENT_EDGES)[number];
+
 export interface OkAgentsPlacement {
-  edge: (typeof AGENTS_PLACEMENT_EDGES)[number];
+  edge: AgentsPlacementEdge;
   lengthPx: number;
+  terminal?: { edge: AgentsPlacementEdge; lengthPx?: number };
+}
+
+function parsePlacementEdge(raw: unknown): AgentsPlacementEdge | undefined {
+  return AGENTS_PLACEMENT_EDGES.find((candidate) => candidate === raw);
+}
+
+function isPlacementLength(raw: unknown): raw is number {
+  return typeof raw === 'number' && Number.isFinite(raw) && raw > 0;
+}
+
+function parseTerminalPlacement(raw: unknown): OkAgentsPlacement['terminal'] {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return undefined;
+  const edge = parsePlacementEdge(Reflect.get(raw, 'edge'));
+  const lengthPx: unknown = Reflect.get(raw, 'lengthPx');
+  if (edge === undefined) return undefined;
+  if (lengthPx === undefined) return { edge };
+  return isPlacementLength(lengthPx) ? { edge, lengthPx } : undefined;
 }
 
 export function parseAgentsPlacement(raw: unknown): OkAgentsPlacement | undefined {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return undefined;
-  const edge: unknown = Reflect.get(raw, 'edge');
+  const edge = parsePlacementEdge(Reflect.get(raw, 'edge'));
   const lengthPx: unknown = Reflect.get(raw, 'lengthPx');
-  const knownEdge = AGENTS_PLACEMENT_EDGES.find((candidate) => candidate === edge);
-  if (knownEdge === undefined) return undefined;
-  if (typeof lengthPx !== 'number' || !Number.isFinite(lengthPx) || lengthPx <= 0) return undefined;
-  return { edge: knownEdge, lengthPx };
+  if (edge === undefined || !isPlacementLength(lengthPx)) return undefined;
+  const rawTerminal: unknown = Reflect.get(raw, 'terminal');
+  if (rawTerminal === undefined) return { edge, lengthPx };
+  const terminal = parseTerminalPlacement(rawTerminal);
+  return terminal === undefined ? undefined : { edge, lengthPx, terminal };
 }
 
 export interface OkTerminalDockState extends OkTerminalLayout {

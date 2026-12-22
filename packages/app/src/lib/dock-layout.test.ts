@@ -16,8 +16,10 @@ import {
 import {
   DEFAULT_DOCK_TREE,
   type DockNode,
+  moveDockPane,
   moveDockPaneToEdge,
   resizeDockGroup,
+  swapDockPanes,
   visibleDockTree,
 } from './dock-tree.ts';
 import type { PaneId } from './pane-visibility-store.ts';
@@ -178,33 +180,38 @@ describe('dock seams', () => {
 
 describe('a pane held at a length in pixels', () => {
   function layoutIn(bounds: DockRect, isVisible: (pane: PaneId) => boolean = everyPane) {
-    return (tree: DockNode): DockLayout =>
-      layoutDock(visibleDockTree(tree, isVisible), bounds, GAP, minOf);
+    return (tree: DockNode, opened: readonly PaneId[] = []): DockLayout =>
+      layoutDock(
+        visibleDockTree(tree, (pane) => isVisible(pane) || opened.includes(pane)),
+        bounds,
+        GAP,
+        minOf,
+      );
   }
   const wide = layoutIn(BOUNDS);
   const narrow = layoutIn({ ...BOUNDS, width: 1000 });
   const onLeft = moveDockPaneToEdge(DEFAULT_DOCK_TREE, 'agents', 'start', 0.3);
 
   test('reads the side and width the pane takes on screen', () => {
-    expect(dockPaneLength(wide(onLeft), onLeft, 'agents')).toEqual({
+    expect(dockPaneLength(wide, onLeft, 'agents')).toEqual({
       edge: 'start',
       lengthPx: wide(onLeft).panes.get('agents')?.width,
     });
-    expect(dockPaneLength(EMPTY_DOCK_LAYOUT, onLeft, 'agents')).toBeNull();
+    expect(dockPaneLength(() => EMPTY_DOCK_LAYOUT, onLeft, 'agents')).toBeNull();
   });
 
   test('a dock of another width shows the pane at the same width', () => {
     const held = { edge: 'start' as const, lengthPx: 439 };
     const fitted = withDockPaneLength(onLeft, 'agents', held, narrow);
-    expect(dockPaneLength(narrow(fitted), fitted, 'agents')).toEqual(held);
+    expect(dockPaneLength(narrow, fitted, 'agents')).toEqual(held);
     const back = withDockPaneLength(fitted, 'agents', held, wide);
-    expect(dockPaneLength(wide(back), back, 'agents')).toEqual(held);
+    expect(dockPaneLength(wide, back, 'agents')).toEqual(held);
   });
 
   test('moves the pane to the side it is held on', () => {
     const held = { edge: 'start' as const, lengthPx: 400 };
     const fitted = withDockPaneLength(DEFAULT_DOCK_TREE, 'agents', held, wide);
-    expect(dockPaneLength(wide(fitted), fitted, 'agents')).toEqual(held);
+    expect(dockPaneLength(wide, fitted, 'agents')).toEqual(held);
   });
 
   test('a pane held on the bottom edge keeps its height in docks of two sizes', () => {
@@ -216,18 +223,18 @@ describe('a pane held at a length in pixels', () => {
 
     const inTall = withDockPaneLength(atBottom, 'agents', held, tall);
     expect(tall(inTall).panes.get('agents')).toMatchObject({ width: 1200, height: 300 });
-    expect(dockPaneLength(tall(inTall), inTall, 'agents')).toEqual(held);
+    expect(dockPaneLength(tall, inTall, 'agents')).toMatchObject(held);
 
     const inShort = withDockPaneLength(inTall, 'agents', held, short);
     expect(short(inShort).panes.get('agents')).toMatchObject({ width: 1000, height: 300 });
-    expect(dockPaneLength(short(inShort), inShort, 'agents')).toEqual(held);
+    expect(dockPaneLength(short, inShort, 'agents')).toMatchObject(held);
   });
 
   test('counts only the panes on screen', () => {
     const agentsAndEditor = layoutIn(BOUNDS, (pane) => pane !== 'terminal');
     const held = { edge: 'end' as const, lengthPx: 500 };
     const fitted = withDockPaneLength(DEFAULT_DOCK_TREE, 'agents', held, agentsAndEditor);
-    expect(dockPaneLength(agentsAndEditor(fitted), fitted, 'agents')).toEqual(held);
+    expect(dockPaneLength(agentsAndEditor, fitted, 'agents')).toEqual(held);
   });
 
   test('a dock too small for the width leaves the other panes their minimum', () => {
@@ -238,7 +245,7 @@ describe('a pane held at a length in pixels', () => {
       { edge: 'end', lengthPx: 700 },
       editorAndAgents,
     );
-    expect(dockPaneLength(editorAndAgents(fitted), fitted, 'agents')).toEqual({
+    expect(dockPaneLength(editorAndAgents, fitted, 'agents')).toEqual({
       edge: 'end',
       lengthPx: 800 - GAP - MINS.editor.width,
     });
@@ -249,5 +256,89 @@ describe('a pane held at a length in pixels', () => {
     expect(
       withDockPaneLength(onLeft, 'agents', { edge: 'start', lengthPx: 400 }, agentsHidden),
     ).toBe(onLeft);
+  });
+
+  describe('held on its side of the editor', () => {
+    const closed = layoutIn(BOUNDS, (pane) => pane !== 'terminal');
+    const agentsIn = (layout: DockLayout) => layout.panes.get('agents');
+    const terminalOnRight = moveDockPane(DEFAULT_DOCK_TREE, 'terminal', 'editor', 'end', 0.4);
+
+    test.each<[string, DockNode]>([
+      ['left of the editor', moveDockPane(DEFAULT_DOCK_TREE, 'agents', 'editor', 'start', 0.4)],
+      ['right of the editor', moveDockPane(DEFAULT_DOCK_TREE, 'agents', 'editor', 'end', 0.4)],
+      ['above the editor', moveDockPane(DEFAULT_DOCK_TREE, 'agents', 'editor', 'top', 0.4)],
+      ['below the editor', moveDockPane(DEFAULT_DOCK_TREE, 'agents', 'editor', 'bottom', 0.4)],
+      ['swapped with the editor', swapDockPanes(DEFAULT_DOCK_TREE, 'agents', 'editor')],
+    ])(
+      'dropped %s while the terminal is closed, it takes the same place in a dock with its terminal below or on the right',
+      (_place, dropped) => {
+        const held = dockPaneLength(closed, dropped, 'agents');
+        if (held === null) throw new Error('The dropped pane has no place');
+        for (const next of [DEFAULT_DOCK_TREE, terminalOnRight]) {
+          const landed = withDockPaneLength(next, 'agents', held, closed);
+          expect(agentsIn(closed(landed))).toEqual(agentsIn(closed(dropped)));
+        }
+      },
+    );
+
+    const besideTerminal = {
+      edge: 'bottom' as const,
+      lengthPx: 260,
+      terminal: { edge: 'end' as const, lengthPx: 420 },
+    };
+
+    test('reads the height of the row it shares with the terminal and its width in that row', () => {
+      const tree = moveDockPane(DEFAULT_DOCK_TREE, 'agents', 'terminal', 'end', 0.5);
+      const agents = agentsIn(wide(tree));
+      expect(dockPaneLength(wide, tree, 'agents')).toEqual({
+        edge: 'bottom',
+        lengthPx: agents?.height,
+        terminal: { edge: 'end', lengthPx: agents?.width },
+      });
+    });
+
+    test('stays above a terminal below the editor once that terminal opens', () => {
+      const dropped = moveDockPane(DEFAULT_DOCK_TREE, 'agents', 'editor', 'bottom', 0.4);
+      const held = dockPaneLength(closed, dropped, 'agents');
+      if (held === null) throw new Error('The dropped pane has no place');
+      const { panes } = wide(withDockPaneLength(DEFAULT_DOCK_TREE, 'agents', held, closed));
+      expect(panes.get('agents')?.y).toBeGreaterThan(panes.get('editor')?.y ?? Number.NaN);
+      expect(panes.get('terminal')?.y).toBeGreaterThan(panes.get('agents')?.y ?? Number.NaN);
+    });
+
+    test('keeps a width narrower than the terminal minimum while it is stacked with a closed terminal', () => {
+      const stacked = moveDockPane(terminalOnRight, 'agents', 'terminal', 'top', 0.5);
+      const held = {
+        edge: 'end' as const,
+        lengthPx: 300,
+        terminal: { edge: 'top' as const, lengthPx: 400 },
+      };
+      const landed = withDockPaneLength(stacked, 'agents', held, closed);
+      expect(agentsIn(closed(landed))).toMatchObject({ width: 300 });
+      expect(dockPaneLength(closed, landed, 'agents')).toMatchObject({
+        edge: 'end',
+        lengthPx: 300,
+      });
+    });
+
+    test('joins the row of a terminal below the editor, and fills it while that terminal is closed', () => {
+      const landed = withDockPaneLength(DEFAULT_DOCK_TREE, 'agents', besideTerminal, wide);
+      expect(agentsIn(wide(landed))).toEqual({ x: 780, y: 540, width: 420, height: 260 });
+      expect(wide(landed).panes.get('terminal')).toMatchObject({ x: 0, y: 540, height: 260 });
+      expect(agentsIn(closed(landed))).toEqual({ x: 0, y: 540, width: 1200, height: 260 });
+    });
+
+    test('stays below the editor and leaves alone a terminal on the right', () => {
+      const landed = withDockPaneLength(terminalOnRight, 'agents', besideTerminal, wide);
+      expect(agentsIn(wide(landed))).toEqual({ x: 0, y: 540, width: 1200, height: 260 });
+      expect(wide(landed).panes.get('terminal')).toMatchObject({ y: 0, height: 532 });
+    });
+
+    test('leaves a terminal across the whole bottom where it is', () => {
+      const tree = moveDockPaneToEdge(DEFAULT_DOCK_TREE, 'terminal', 'bottom', 0.3);
+      const landed = withDockPaneLength(tree, 'agents', { edge: 'end', lengthPx: 400 }, wide);
+      expect(wide(landed).panes.get('terminal')).toEqual(wide(tree).panes.get('terminal'));
+      expect(agentsIn(wide(landed))).toMatchObject({ x: 800, y: 0, width: 400 });
+    });
   });
 });

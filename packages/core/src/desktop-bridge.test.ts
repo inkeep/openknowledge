@@ -344,10 +344,24 @@ describe('the agent panel side and width a window sends', () => {
     });
   });
 
+  it('keeps the side of the terminal the panel sits on, with or without a width beside it', () => {
+    const inTerminalRow = {
+      edge: 'bottom',
+      lengthPx: 178,
+      terminal: { edge: 'end', lengthPx: 480 },
+    };
+    const aboveTerminal = { edge: 'bottom', lengthPx: 240, terminal: { edge: 'top' } };
+    expect(parseAgentsPlacement(inTerminalRow)).toEqual(inTerminalRow);
+    expect(parseAgentsPlacement(aboveTerminal)).toEqual(aboveTerminal);
+  });
+
   it.each([
     null,
     'start',
     [],
+    { edge: 'end', lengthPx: 400, terminal: null },
+    { edge: 'end', lengthPx: 400, terminal: { edge: 'left' } },
+    { edge: 'end', lengthPx: 400, terminal: { edge: 'end', lengthPx: 0 } },
     { edge: 'left', lengthPx: 400 },
     { edge: 'end' },
     { edge: 'end', share: 0.3 },

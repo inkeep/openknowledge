@@ -4,8 +4,9 @@ import {
   DEFAULT_DOCK_TREE,
   type DockGroup,
   type DockNode,
+  dockPaneArrangement,
   dockPaneDirection,
-  dockPaneEdgePlacement,
+  dockPaneExtent,
   dockTreePanes,
   isDockLeaf,
   isVisibleDockLeaf,
@@ -17,7 +18,8 @@ import {
   swapDockPanes,
   type VisibleDockGroup,
   visibleDockTree,
-  withDockPaneEdgePlacement,
+  withDockPaneArrangement,
+  withDockPaneShare,
 } from './dock-tree.ts';
 import type { PaneId } from './pane-visibility-store.ts';
 
@@ -431,41 +433,48 @@ describe('swapDockPanes', () => {
   });
 });
 
-describe('the chat pane placement a window carries between docks', () => {
-  test('reads chat on the end edge of the default dock at its share', () => {
-    expect(dockPaneEdgePlacement(DEFAULT_DOCK_TREE, 'agents')).toEqual({
+describe('where the chat pane sits from the editor', () => {
+  const inTerminalRow = moveDockPane(DEFAULT_DOCK_TREE, 'agents', 'terminal', 'start', 0.5);
+
+  test('names the side of the editor, and the side of a terminal on that same side', () => {
+    expect(dockPaneArrangement(DEFAULT_DOCK_TREE, 'agents')).toEqual({
       edge: 'end',
-      share: DEFAULT_DOCK_TREE.items[1]?.size,
+      terminalEdge: null,
+    });
+    expect(dockPaneArrangement(inTerminalRow, 'agents')).toEqual({
+      edge: 'bottom',
+      terminalEdge: 'start',
+    });
+    const underEditor = moveDockPane(DEFAULT_DOCK_TREE, 'agents', 'editor', 'bottom', 0.5);
+    expect(dockPaneArrangement(underEditor, 'agents')).toEqual({
+      edge: 'bottom',
+      terminalEdge: 'top',
     });
   });
 
-  test('reads no placement for chat nested beside another pane', () => {
-    const nested = moveDockPane(DEFAULT_DOCK_TREE, 'agents', 'terminal', 'start', 0.5);
-    expect(dockPaneEdgePlacement(nested, 'agents')).toBeNull();
-  });
-
-  test('resizes chat on its edge and scales the rest to fill the window', () => {
-    const placed = withDockPaneEdgePlacement(DEFAULT_DOCK_TREE, 'agents', {
-      edge: 'end',
-      share: 0.4,
-    });
-    expect(dockPaneEdgePlacement(placed, 'agents')).toEqual({ edge: 'end', share: 0.4 });
-    if (isDockLeaf(placed)) throw new Error('expected a group');
-    expect(placed.items.reduce((sum, item) => sum + item.size, 0)).toBeCloseTo(1);
-  });
-
-  test('moves chat to the window side from another edge or from beside a pane, keeping every pane', () => {
-    const nested = moveDockPane(DEFAULT_DOCK_TREE, 'agents', 'terminal', 'start', 0.5);
-    for (const tree of [DEFAULT_DOCK_TREE, nested]) {
-      const placed = withDockPaneEdgePlacement(tree, 'agents', { edge: 'start', share: 0.3 });
-      expect(dockPaneEdgePlacement(placed, 'agents')).toEqual({ edge: 'start', share: 0.3 });
+  test('moves chat to the wanted side from another edge or from beside the terminal, keeping every pane', () => {
+    for (const tree of [DEFAULT_DOCK_TREE, inTerminalRow]) {
+      const wanted = { edge: 'start', terminalEdge: null } as const;
+      const placed = withDockPaneArrangement(tree, 'agents', wanted);
+      expect(dockPaneArrangement(placed, 'agents')).toEqual(wanted);
       expect(dockTreePanes(placed).sort()).toEqual(['agents', 'editor', 'terminal']);
     }
   });
 
-  test('leaves a dock alone when chat already sits at the window side and width', () => {
-    const current = dockPaneEdgePlacement(DEFAULT_DOCK_TREE, 'agents');
-    if (current === null) throw new Error('expected chat on an edge');
-    expect(withDockPaneEdgePlacement(DEFAULT_DOCK_TREE, 'agents', current)).toBe(DEFAULT_DOCK_TREE);
+  test('leaves a dock alone when chat already sits there', () => {
+    for (const tree of [DEFAULT_DOCK_TREE, inTerminalRow]) {
+      const current = dockPaneArrangement(tree, 'agents');
+      if (current === null) throw new Error('expected chat beside the editor');
+      expect(withDockPaneArrangement(tree, 'agents', current)).toBe(tree);
+    }
+  });
+
+  test('resizes chat against the editor and scales the rest to fill the window', () => {
+    const resized = withDockPaneShare(DEFAULT_DOCK_TREE, 'agents', 'editor', 0.4);
+    expect(dockPaneExtent(resized, 'agents', 'row')).toBeCloseTo(0.4);
+    expect(dockPaneExtent(resized, 'editor', 'row')).toBeCloseTo(0.6);
+    expect(dockPaneExtent(resized, 'terminal', 'column')).toBeCloseTo(
+      dockPaneExtent(DEFAULT_DOCK_TREE, 'terminal', 'column') ?? Number.NaN,
+    );
   });
 });
