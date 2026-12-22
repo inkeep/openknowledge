@@ -414,11 +414,46 @@ Cloud requests create server logs and traces. OpenKnowledge uses Cloudflare and 
 
 Local diagnostic files stay on this computer unless you share them. If you enable OpenTelemetry export on a standalone server with `OTEL_SDK_DISABLED=false`, it can send logs, metrics and traces to your configured collector.
 
+### Detailed diagnostics in the browser
+
+OpenKnowledge records up to 30 minutes of activity in this browser by default. Open **Settings > You > Diagnostics** to manage the recording.
+
+- Turn off **Record detailed diagnostics** to stop recording and delete existing entries for all accounts and brains in this browser.
+- Choose **Clear** to delete existing entries and keep recording.
+
+To share the recording in a [bug report](../help/troubleshooting.mdx#report-a-bug), select **Detailed diagnostics**. It's unchecked by default. Review the recording with **Show the newest entries** first. Console messages can contain private text.
+
+The browser keeps up to 10 MiB per account and brain. Shortcuts, clicks and scroll gestures expire after 10 minutes. If you close the browser, OpenKnowledge clears expired entries the next time you open it.
+
+| Activity | What the recording includes |
+| --- | --- |
+| App and sync | Shortened console messages and errors, connection and sync events, screens, request categories and timings |
+| Edits | When and where you and others edit, the type and size of each edit, cursor position, block types and fingerprints of block content |
+| Navigation | Shortcuts, navigation keys, copy, cut, paste, types of controls clicked, focus changes, scrolling and jumps |
+| Search and chat | Search length, options, match count, page size, timing, message delivery and chat status |
+| Page health | Tab and build IDs, memory use, element and editor counts, page loads, visibility, freezes, last activity and unexpected exits |
+
+Input and editing events leave out typed characters, clipboard contents, search terms and chat text.
+
+OpenKnowledge filters known secrets from console messages. It replaces exact matches for known page names of at least three characters with labels. Other spellings can remain. Someone who guesses a page name or block's contents can check the guess against a label or fingerprint.
+
+A report can include up to 2 MiB of the newest entries, less if you attach images or video. Even with recording off, a shorter list of errors, requests and pages is available for reports.
+
 ### Browser crashes
 
-Chromium 139 and later can send a crash notice even with diagnostics off. The browser can include the full page address and query, browser details, visibility, crash reason and stack locations. OpenKnowledge logs the page type and whether it was on its own site, without storing the address.
+Chromium 139 and later can send a crash notice even with detailed diagnostics off. It can include the full page address and query, browser details, time since the crash, cause, tab visibility, whether the page was top-level and code locations for a freeze.
 
-With detailed recording on, Chromium 145 and later can include the latest tab health record. This can include memory usage and search timing, query length and match counts. It excludes the search text.
+OpenKnowledge keeps the cause, timing, visibility, browser family and major version, operating system, build and code locations. It keeps the page type and whether the address belonged to OpenKnowledge. It discards the address.
+
+With recording on, Chromium 145 and later can also send the latest page health entry, including memory usage, search timing, query length and match counts. It excludes the search text. Otherwise, the detailed recording stays in your browser unless you attach it to a report.
+
+### Detailed diagnostics in the desktop app
+
+The desktop app keeps a separate recording for each local or cloud brain. Windows showing the same brain share a recording. It covers similar activity to the browser, including scroll positions, unexpected jumps and the size and position of other people's edits.
+
+Each recording holds up to 10 MiB for 30 minutes. Shortcuts, clicks and scroll gestures expire after 10 minutes. If you select **Detailed diagnostics** in a bug report, it includes the recording as `extra/local-diagnostics.json`.
+
+In **Settings**, choose **Diagnostics** under this computer. Turn off **Record diagnostics on this computer** to delete the recording and stop [local diagnostic logs](#opt-outs-in-one-place). Signing out also clears the recording.
 
 ### Desktop bug reports
 
@@ -442,9 +477,15 @@ Running `openknowledge diagnose bundle` also creates a local archive. Inspect it
 
 ### Web reports and feedback
 
-A [browser bug report](../help/troubleshooting.mdx#bug-reports-from-the-browser) includes recent errors and warnings, app and browser details, available trace IDs and selected attachments.
+A [bug report](../help/troubleshooting.mdx#report-a-bug) from the browser includes recent errors and warnings, the app version, browser name and major version, operating system family, available trace IDs and selected attachments.
 
-Detailed recording keeps up to 30 minutes of events and 10 minutes of interactions, up to 10 MB per brain. This includes shortcuts, clicks, scrolling and clipboard actions. Select **Detailed diagnostics** to include the recording in a report.
+**Record screen** adds a timed log of shortcuts, navigation keys, copy and paste actions, click locations and control types. The log skips password fields and counts typed characters without saving them. The video can still show visible text. Turning off detailed diagnostics doesn't disable this log.
+
+In the signed-in web app, recordings also include frame timings. Chrome and Edge can include slow scripts and a JavaScript profile with script paths, function names and timings.
+
+**Attach a video**, when available, adds the video without the input log.
+
+If sending fails, the report you download includes your description, recent errors, request details and any attached logs. It leaves out screenshots, images and video.
 
 **Help > Send feedback** sends your response, app version, platform and up to three unredacted images to OpenKnowledge. Check the email field before sending. The form uses your signed-in address when available.
 

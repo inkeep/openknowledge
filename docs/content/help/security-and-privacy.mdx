@@ -1,8 +1,23 @@
 ---
 title: Security and privacy
 icon: LuShieldCheck
-description: The policies that cover OpenKnowledge, and who to contact about security.
+description: Who to contact about security and how OpenKnowledge handles your data.
 ---
+
+## Disconnect a session
+
+Go to **Settings > Profile > Sessions**. Click **Sign out** next to the app or browser you want to disconnect.
+
+## Remove someone from a brain
+
+Go to **Brain settings > People and access**. Open the menu next to the person's name.
+
+- Click **Remove from brain** to end their access. This can take a moment.
+- If you see **Remove role**, they can still open the brain because [everyone in the workspace has access](../teams/workspaces-and-members.mdx#who-can-open-a-brain).
+
+## Report a security issue
+
+Email [support@openknowledge.com](mailto:support@openknowledge.com?subject=Security) with **Security** in the subject line. Please don't open a public issue.
 
 ## Policies
 
@@ -12,61 +27,4 @@ description: The policies that cover OpenKnowledge, and who to contact about sec
 - [Data Processing Agreement](https://openknowledge.com/legal/data-processing-agreement)
 - [Acceptable Use Policy](https://openknowledge.com/legal/acceptable-use-policy)
 
-Inkeep's security program, certifications and subprocessors are listed at [trust.inkeep.com](https://trust.inkeep.com).
-
-## Diagnostics and analytics
-
-You can [report a bug](./troubleshooting.mdx#report-a-bug) without including detailed diagnostics. Review your attachments before sending.
-
-### Automatic monitoring in the browser
-
-The signed-in web app can send performance traces, errors and account-linked usage events without a bug report. Turning off detailed diagnostics doesn't stop this monitoring. Cloud services also log requests. See [what leaves your machine](../reference/what-openknowledge-writes.mdx#what-leaves-your-machine).
-
-Chromium browsers starting with version 139 can send crash notices even with diagnostics off. A notice can include the full URL and query, browser identification, time since the crash, reason, tab visibility, whether the page was top-level and code locations for a hang.
-
-OpenKnowledge keeps the reason, timing, visibility, browser family and major version, operating system, build and code locations. It keeps whether the address belonged to OpenKnowledge and the kind of page, without retaining the URL.
-
-### Detailed diagnostics in the browser
-
-Open **Settings**, then **You** and **Diagnostics**. **Record detailed diagnostics** is on by default for this browser. Turn it off to stop recording and delete existing entries for all accounts and brains here. **Clear** deletes current entries and keeps recording.
-
-The browser keeps up to 10 MiB per account and brain for 30 minutes. It drops shortcuts, clicks and scroll gestures after ten minutes. Older data left after closing the browser clears when OpenKnowledge next opens. A shorter list of errors, requests and pages remains available for reports.
-
-| Recorded activity | Details |
-| --- | --- |
-| App and sync | Shortened console messages and errors, connection and sync events, app screens, request categories and timings |
-| Edits | Time, type, size and position of edits by you and others. Block rendering events include a source fingerprint, cursor position and block types. |
-| Navigation | Shortcuts, navigation keys, copy, cut, paste, clicked control types, focus changes, scrolling and jumps |
-| Search and chat | Search length, options, match count, page size and timing. Agent message delivery and chat status. |
-| Page health | Tab and build identifiers, memory use where available, element and editor counts, load and visibility events, freezes, last activity and unexpected exits |
-
-The input and editing events omit typed characters, clipboard contents, search terms and chat text.
-
-**Console messages can still contain private text.** OpenKnowledge removes recognized secrets and replaces exact known page names of at least three characters with labels. Other spellings can remain. Someone who guesses a name or block's contents can check it against a label or fingerprint.
-
-With recording on, Chromium 145 and later can send the latest page health entry and recent search statistics in an automatic crash notice. Otherwise the detailed recording stays in the browser unless you attach it to a report.
-
-In **Report a bug**, check **Detailed diagnostics** to include the recording. It's unchecked each time. Use **Show the newest entries** to review them. Reports include up to 2 MiB of the newest entries, less if you attach images or video.
-
-### Detailed diagnostics in the desktop app
-
-The desktop app keeps a similar recording per local or cloud brain. Windows showing the same brain share a recording. It includes scroll positions, unexpected jumps and the size and position of changes from other people.
-
-Each recording holds up to 10 MiB for 30 minutes. Shortcuts, clicks and scroll gestures expire after ten minutes. Choose **Detailed diagnostics** in **Report a bug** to include `extra/local-diagnostics.json` in the report.
-
-To stop recording and clear existing entries, open **Diagnostics** under this computer in **Settings**. Turn off **Record diagnostics on this computer**. This also disables [local diagnostic logs](../reference/what-openknowledge-writes.mdx#opt-outs-in-one-place). Signing out also clears the detailed recording.
-
-## Where a cloud brain runs
-
-OpenKnowledge uses Cloudflare Durable Objects for each cloud brain, its search index and its command runner. For a new brain, these objects run in the US by default. A brain created without a location restriction stays unrestricted, even after a workspace transfer. Uploaded files, archives and published pages use separate storage with its own location settings.
-
-## What an AI tool can reach
-
-The hosted connector reaches cloud brains you can open, with your permissions. A local connection can also reach local brains. See [What the connector can do](/docs/ai-tools/mcp-tools).
-
-To disconnect an app, find it in **Settings > Profile > Sessions** and choose **Sign out**. When removing someone from a brain, check whether they still have access through the workspace. Changes can take a moment to apply.
-
-## Contact
-
-- Report a security issue to [support@openknowledge.com](mailto:support@openknowledge.com) with "Security" in the subject. Please don't post it in a public issue.
-- Privacy and data requests: [privacy@inkeep.com](mailto:privacy@inkeep.com).
+For privacy questions or data requests, email [privacy@inkeep.com](mailto:privacy@inkeep.com).

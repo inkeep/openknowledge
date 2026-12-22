@@ -87,7 +87,7 @@ export function AccountDiagnosticsSection() {
     <SettingsSectionLayout
       entry="accountDiagnostics.section"
       description={
-        // WARN: Keep "30-minute" in sync with LOCAL_DIAGNOSTIC_BOUNDS.maxAgeMs in lib/local-diagnostics/recorder.ts, docs/content/help/security-and-privacy.mdx, docs/content/reference/what-openknowledge-writes.mdx, core/src/bug-report-consent.ts and components/ReportBugDialogBody.tsx.
+        // WARN: Keep "30-minute" in sync with LOCAL_DIAGNOSTIC_BOUNDS.maxAgeMs in lib/local-diagnostics/recorder.ts, docs/content/reference/what-openknowledge-writes.mdx, core/src/bug-report-consent.ts and components/ReportBugDialogBody.tsx.
         <>
           <Trans>
             To help trace bugs, OpenKnowledge keeps a 30-minute recording of how it runs in this

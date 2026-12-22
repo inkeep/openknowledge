@@ -1156,7 +1156,7 @@ describe('bug report consent on the Cloud transport', () => {
           .getByRole('link', { name: /What's recorded/ })
           .getAttribute('href'),
       ).toBe(
-        'https://openknowledge.com/docs/help/security-and-privacy#detailed-diagnostics-in-the-browser',
+        'https://openknowledge.com/docs/reference/what-openknowledge-writes#detailed-diagnostics-in-the-browser',
       );
       expect(await within(row as HTMLElement).findByText(/2 entries, 2 KB/)).not.toBeNull();
       expect(describedText(toggle('detailedDiagnostics'))).toContain(

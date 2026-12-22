@@ -12,8 +12,8 @@ have not had is a reader — someone who reads the language telling us the words
 **Being unread does not hold a language back from the picker.** It used to, and the effect was
 backwards: the people who could tell us a translation was wrong were the same people who could
 never encounter it, because it was not offered to them. So the twelve ship, they ship labelled as
-machine-translated where that is what they are, and corrections come back through
-[translation reports](https://openknowledge.com/docs/help/troubleshooting#report-a-translation-correction).
+machine-translated where that is what they are, and readers can
+[report a mistake](https://openknowledge.com/docs/help/troubleshooting#report-a-bug).
 
 What that does not do is let us claim they are reviewed. The table below is the whole of that
 claim, and most rows say `unreviewed` for as long as that is true.

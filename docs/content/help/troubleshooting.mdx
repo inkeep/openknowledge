@@ -1,100 +1,57 @@
 ---
 title: Troubleshooting
 icon: LuLifeBuoy
-description: Fix sign-in issues, missing-brain errors, permission refusals and write conflicts.
+description: Fix problems with saving, signing in and opening pages.
 ---
 
-## Staying signed in
+## Changes won't save [#staying-signed-in]
 
-The desktop app stores your sign-in in Keychain on macOS, Credential Manager on Windows or the system keyring on Linux. Unlock the credential store if OpenKnowledge can't save your sign-in.
+Keep the window open. Click [**Download recovery copy**](../cloud/offline-editing-and-recovery.mdx#recover-unsaved-edits) if you see it. Otherwise, copy your text into another file.
 
 | Message | What to do |
 | --- | --- |
-| **You're signed out** or **Sign in to continue** | Sign in again with the same account to resume editing and sync. If a local save failed, keep the window open and choose **Try again** first. |
-| **Signed in as someone else** | Save pending work locally, then choose **Reload** and check the account. |
-| **This brain isn't available** or **This page isn't available** | Check your account and ask the Owner about access. The item may also have moved or been deleted. |
-| **This version can't save to the cloud anymore** | Choose **Update**, **Relaunch** or **Download** as offered. Local brains still work. |
-| **Reload to keep saving** | Reload the browser tab once your work is safe. |
+| **You're signed out** or **Sign in to continue** | If your last save failed, click **Try again** first. Sign back in with the same account. |
+| **Signed in as someone else** | Click **Reload**. Check which account you're using. |
+| **Reload to keep saving** | Reload the tab. Check that your latest edits are there. |
+| **This version can't save to the cloud anymore** | Update the app. Then retry any uploads or settings changes that failed. |
 
-<PublicOnly>The desktop app downloads Stable updates without asking you to sign in.</PublicOnly> After updating, pending edits and comments can sync again. Reapply refused settings changes and add any rejected uploads again.
+## The desktop app keeps asking me to sign in
 
-## Signed out or sign-in expired
+If you see **Your sign-in is not saved yet**, keep OpenKnowledge open. It will try again automatically.
 
-If your AI tool goes 30 days without refreshing its sign-in, or you sign out, the MCP server can return `401 Authentication required`.
+- On macOS, unlock Keychain.
+- On Windows, open **Services** from the Start menu. If **Credential Manager** isn't running, right-click it and choose **Start**.
+- On Linux, unlock your system keyring.
 
-Reconnect the connector in your AI tool and sign in again. In Claude Code, run `/mcp` and choose the OpenKnowledge server to authenticate.
+## A shared page won't open [#permission-refused]
 
-A tool call that fails with [`connection-unauthorized`](/docs/errors#connection-unauthorized), or [`brain-action-credential`](/docs/errors#brain-action-credential) ("Sign in again or re-authorize your client to access this brain."), needs the same fix.
+Sign in with the email address that received the invitation. Try the link again. If it still won't open, ask the person who sent it to check your access.
 
-A client that asks for scopes other than `openid`, `profile`, `email` and `offline_access` gets `invalid_scope`. Remove the extra scopes from the client's configuration and connect again.
+## A page is read-only
 
-## "Unknown brain"
+Ask a brain Owner or Editor for [edit access](../teams/workspaces-and-members.mdx#who-can-open-a-brain).
 
-```text
-No reachable brain is named `example-brain`. Call `brains` for the names you can use.
-```
+If nobody on your team can edit, ask a workspace Owner to check **Billing**. The [trial or subscription](../teams/plans-and-billing.mdx#when-a-team-workspace-is-read-only) may have ended.
 
-For [`unknown-brain`](/docs/errors#unknown-brain), ask your AI tool to call `brains`. Use a `name` or `qualifiedName` from the result. If the brain is missing, check your account and access.
+## An AI tool can't find a brain [#unknown-brain]
 
-For [`ambiguous-brain`](/docs/errors#ambiguous-brain), two or more names match. Use `qualifiedName`, such as `acme/handbook`.
+Ask the tool to list the brains it can open.
 
-## Permission refused
+- If two brains have the same name, include the workspace name. For example, use `acme/handbook`.
+- If a cloud brain is missing, reconnect OpenKnowledge in the tool. Sign in with the account you use to open that brain.
 
-```text
-This action needs edit access. Ask a brain Owner or Editor to grant it.
-```
+In Claude Code, run `/mcp` and select `openknowledge` to reconnect.
 
-For [`brain-action-permission`](/docs/errors#brain-action-permission), check the access named in the error. Ask a brain Owner or Editor for that access.
+## An AI tool timed out while editing a page [#version-conflict-when-writing]
 
-- If the action requires an Owner, ask the Owner to make the change.
-- If a trial or subscription ended, a workspace Owner can subscribe in **Billing**.
-
-## Version conflict when writing
-
-For [`overwrite-unread`](/docs/errors#overwrite-unread), pass the earlier read's `version` in `base`, keyed by path. For example, use `{ "notes/plan.md": "<id>.<n>" }`.
-
-A read inside the same `exec` command takes precedence over `base` and can replace newer edits. After appending, reread the file before replacing it.
-
-| Result | Next step |
-| --- | --- |
-| [`brain-changed`](/docs/errors#brain-changed) | Another edit arrived during the command. Run it again. |
-| [`base-unreadable`](/docs/errors#base-unreadable) | Read the file again and use its current `version`. |
-| `duplicateOf` | The command already ran. Use `rerun: true` only if you want to apply it twice. |
-
-## Busy or unavailable
-
-Check whether the change went through before retrying. If [`brain-busy`](/docs/errors#brain-busy) says nothing ran, retry shortly.
-
-For [`api-unavailable`](/docs/errors#api-unavailable) or [`rate-limited`](/docs/errors#rate-limited), follow the suggested retry delay.
-
-## After updating from an older app
-
-If an upload appeared to fail, check whether the brain already exists in the workspace. If it does, [finish connecting the folder](/docs/migrate/v0-to-v1#confirm-the-upload) instead of creating another brain.
+Open the page and check for the change. If it's missing, ask the tool to read the page again and retry the edit.
 
 ## Report a bug
 
-- **On an error screen that offers it:** choose **Report a bug** below the recovery buttons. If the form can't open, the screen shows the support address.
-- **In the desktop app:** choose **Help > Report a bug…** (`Cmd+Shift+D` or `Ctrl+Shift+D`), or run **Report a bug** from the command palette. The report goes to the OpenKnowledge team.
-- **By email:** write to [support@openknowledge.com](mailto:support@openknowledge.com).
+Use the form in the sidebar or the desktop **Help** menu. You can also email [support@openknowledge.com](mailto:support@openknowledge.com).
 
-Include the AI tool, what you asked it to do and the [error code](/docs/errors) and message. If you called MCP directly, include the response's `x-request-id` so the team can find the call.
+Tell us what went wrong and what you did just before it happened. Include the error message if you have one.
 
-### Bug reports from the browser
+Check screenshots, recordings and logs for private information before sending them.
 
-Browser reports include the browser name, major version and operating system family. Check what you attach before sending.
-
-- **Record screen** includes the video and a timed log of shortcuts, navigation keys, copy and paste actions, and click locations and control types. The log counts typed characters without saving them and skips password fields. The video can still show visible text.
-- In the signed-in web app, a recording also includes frame timings. Chrome and Edge can include slow scripts and a JavaScript profile with script paths, function names and timings.
-- **Attach a video**, when available, doesn't add the input log. Turning off detailed diagnostics doesn't disable the log for **Record screen**.
-
-If sending fails, download the report before closing the message or reloading. It includes your description, recent errors, request details and any attached logs, but omits screenshots, images and video. If delivery was uncertain, mention a possible duplicate when emailing [support](mailto:support@openknowledge.com).
-
-For what OpenKnowledge records automatically and what you can attach, see [Diagnostics and analytics](./security-and-privacy.mdx#diagnostics-and-analytics).
-
-## Report a translation correction
-
-Choose **Feature request** in the [issue chooser](https://github.com/inkeep/openknowledge/issues/new/choose). Include the language, the screen or menu, the current text and your suggested wording. To request a new language, name it and explain who would benefit.
-
-## Earlier error names
-
-See the migration guide for [earlier CLI commands and flags](/docs/migrate/v0-to-v1#earlier-names) and [API and error name changes](/docs/migrate/v0-to-v1#http-api-and-custom-client-changes).
+If the browser can't send your report, download it before you close the message or reload the page. Email the file to support. Attach images and videos separately.

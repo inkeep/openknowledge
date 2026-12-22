@@ -104,10 +104,7 @@ const nextConfig: NextConfig = {
       ...pageRedirects('/docs/features/cloud-brains', CLOUD_GUIDES),
       ...pageRedirects('/docs/features/cloud-projects', CLOUD_GUIDES),
       ...RENAMED_PAGES.flatMap(([source, destination]) => pageRedirects(source, destination)),
-      ...pageRedirects(
-        '/docs/contribute/translations',
-        '/docs/help/troubleshooting#report-a-translation-correction',
-      ),
+      ...pageRedirects('/docs/contribute/translations', '/docs/help/troubleshooting#report-a-bug'),
       ...['/docs/plugins/okf', '/docs/workflows/supporting-open-knowledge-format'].flatMap(
         (source) =>
           pageRedirects(source, '/docs/reference/local-host-upgrade#editor-and-brain-settings'),

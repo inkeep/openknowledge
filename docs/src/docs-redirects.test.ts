@@ -112,11 +112,7 @@ test.each([
     '/docs/reference/local-host-upgrade',
     '#editor-and-brain-settings',
   ],
-  [
-    '/docs/contribute/translations',
-    '/docs/help/troubleshooting',
-    '#report-a-translation-correction',
-  ],
+  ['/docs/contribute/translations', '/docs/help/troubleshooting', '#report-a-bug'],
   ['/docs/features/broken-links', '/docs/features/links', '#broken-links'],
   ['/docs/features/agent-activity', '/docs/features/agent-chat', '#follow-an-agent'],
 ])('redirects %s to its replacement section and Markdown versions', (from, target, section) => {
