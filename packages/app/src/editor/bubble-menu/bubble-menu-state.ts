@@ -26,10 +26,11 @@ export function selectionShowsBubbleMenu({
   if (editor.isActive('codeBlock')) return false;
   if (isImageNodeSelected(editor)) return true;
   if (isFileNodeSelected(editor)) return true;
-  const { from, to } = editor.state.selection;
-  const text = commentQuoteText(editor.state.doc, from, to, ' ', { inlineOnly: true });
-  if (!text.trim()) return false;
-  return true;
+  const { doc, selection } = editor.state;
+  return selection.ranges.some(
+    ({ $from, $to }) =>
+      commentQuoteText(doc, $from.pos, $to.pos, ' ', { inlineOnly: true }).trim() !== '',
+  );
 }
 
 export function editorOrMenuHasFocus(view: EditorView, element: HTMLElement | undefined): boolean {

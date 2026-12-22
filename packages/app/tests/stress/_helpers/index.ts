@@ -69,6 +69,7 @@ export {
   test,
   type WorkerServer,
 } from './fixtures.ts';
+export { centerOf } from './geometry.ts';
 export { waitForGraphSimulationSettled } from './graph.ts';
 export { waitForImageDecoded } from './image.ts';
 export {

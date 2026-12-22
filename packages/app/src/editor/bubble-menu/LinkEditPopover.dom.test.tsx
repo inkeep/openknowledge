@@ -61,7 +61,12 @@ function makeEditor({
 
   return {
     state: {
-      selection: { empty: selectionEmpty, from: selectionFrom, to: selectionTo },
+      selection: {
+        empty: selectionEmpty,
+        from: selectionFrom,
+        to: selectionTo,
+        ranges: [{ $from: { pos: selectionFrom }, $to: { pos: selectionTo } }],
+      },
       doc: {
         nodesBetween: (from: number, _to: number, fn: (node: unknown, pos: number) => void) => {
           if (selectionEmpty) return;

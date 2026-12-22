@@ -17,3 +17,14 @@ export function selectedSpan(selection: Selection): SelectedSpan {
   }
   return { from, to };
 }
+
+export function selectedRanges(selection: Selection): SelectedSpan[] {
+  return selection.ranges.map(({ $from, $to }) => ({ from: $from.pos, to: $to.pos }));
+}
+
+export function sameSpans(a: readonly SelectedSpan[], b: readonly SelectedSpan[]): boolean {
+  return (
+    a.length === b.length &&
+    a.every((span, index) => span.from === b[index].from && span.to === b[index].to)
+  );
+}

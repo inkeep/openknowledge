@@ -7,7 +7,7 @@ import {
 } from '../../../../test-support/rendered-contrast.test-helper.ts';
 import { withCleanup } from '../with-cleanup.test-helper';
 import { expect, test } from './_helpers/fixtures.ts';
-import { isBrainMutationResponse, selectText } from './_helpers/index.ts';
+import { centerOf, isBrainMutationResponse, selectText } from './_helpers/index.ts';
 import { waitForActiveProviderSynced } from './_helpers/provider.ts';
 import { browserTabSessionStorageKey } from './_helpers/tab-session-storage-key.ts';
 
@@ -48,12 +48,6 @@ async function expectShown(target: Locator): Promise<void> {
     return product;
   });
   expect(opacity).toBeGreaterThan(0.3);
-}
-
-async function centerOf(target: Locator): Promise<{ x: number; y: number }> {
-  const box = await target.boundingBox();
-  if (box === null) throw new Error('The target has no box');
-  return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
 }
 
 async function expectOneLine(controls: readonly Locator[]): Promise<void> {

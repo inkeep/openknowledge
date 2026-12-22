@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import type { ElementHandle, Locator, Page, TestInfo } from '@playwright/test';
 import {
   type ApiHelpers,
+  centerOf,
   createMp3Buffer,
   createMp4Buffer,
   createPngBuffer,
@@ -209,12 +210,6 @@ async function pointBetweenBravoAndCharlie(page: Page, seed: Seed, mode: Mode): 
   const charlie = await block.filter({ hasText: `Charlie ${seed.id}` }).boundingBox();
   if (!bravo || !charlie) throw new Error('the Bravo and Charlie blocks must be laid out');
   return { x: bravo.x + 8, y: (bravo.y + bravo.height + charlie.y) / 2 };
-}
-
-async function centerOf(target: Locator | ElementHandle): Promise<Point> {
-  const box = await target.boundingBox();
-  if (!box) throw new Error('drop target must be laid out');
-  return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
 }
 
 function tabStrip(page: Page, paneId?: string): Locator {

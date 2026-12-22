@@ -4,6 +4,7 @@ import {
   nextFootnoteIdentifier,
 } from '@inkeep/openknowledge-core/extensions/footnote-reference';
 import { useLingui } from '@lingui/react/macro';
+import { TextSelection } from '@tiptap/pm/state';
 import type { Editor } from '@tiptap/react';
 import { useEditorState } from '@tiptap/react';
 import { Superscript } from 'lucide-react';
@@ -29,9 +30,27 @@ function selectionContainsFootnoteRef(editor: Editor): boolean {
   return found;
 }
 
-function selectionCrossesBlocks(editor: Editor): boolean {
-  const { $from, $to } = editor.state.selection;
-  return !$from.sameParent($to);
+function selectionIsTextInOneBlock(editor: Editor): boolean {
+  const { selection } = editor.state;
+  return (
+    selection instanceof TextSelection &&
+    selection.$from.sameParent(selection.$to) &&
+    selection.$from.parent.isTextblock
+  );
+}
+
+function selectedText(editor: Editor): string {
+  const { from, to } = editor.state.selection;
+  return editor.state.doc.textBetween(from, to, ' ');
+}
+
+function cannotMakeFootnote(editor: Editor): boolean {
+  return (
+    !hasFootnoteSchema(editor) ||
+    !selectionIsTextInOneBlock(editor) ||
+    selectionContainsFootnoteRef(editor) ||
+    !selectedText(editor).trim()
+  );
 }
 
 export function FootnoteBubbleButton({ editor }: { editor: Editor }): ReactNode {
@@ -39,28 +58,14 @@ export function FootnoteBubbleButton({ editor }: { editor: Editor }): ReactNode 
 
   const disabled = useEditorState({
     editor,
-    selector: (ctx) => {
-      const ed = ctx.editor;
-      if (!hasFootnoteSchema(ed)) return true;
-      if (ed.state.selection.empty) return true;
-      if (selectionCrossesBlocks(ed)) return true;
-      if (selectionContainsFootnoteRef(ed)) return true;
-      return false;
-    },
+    selector: (ctx) => cannotMakeFootnote(ctx.editor),
   });
 
   const wrapSelection = (): void => {
-    if (disabled) return;
-
-    if (!hasFootnoteSchema(editor)) return;
-    if (editor.state.selection.empty) return;
-    if (selectionCrossesBlocks(editor)) return;
-    if (selectionContainsFootnoteRef(editor)) return;
+    if (disabled || cannotMakeFootnote(editor)) return;
 
     const { from, to } = editor.state.selection;
-    const selectedText = editor.state.doc.textBetween(from, to, ' ');
-    if (!selectedText.trim()) return;
-
+    const text = selectedText(editor);
     const id = nextFootnoteIdentifier(collectFootnoteIdentifiers(editor.state.doc));
 
     const preChainInsertPos = findFootnoteDefinitionInsertPos(editor.state.doc);
@@ -74,7 +79,7 @@ export function FootnoteBubbleButton({ editor }: { editor: Editor }): ReactNode 
       .insertContentAt(insertAt, {
         type: 'footnoteDefinition',
         attrs: { identifier: id, label: id },
-        content: [{ type: 'paragraph', content: [{ type: 'text', text: selectedText }] }],
+        content: [{ type: 'paragraph', content: [{ type: 'text', text }] }],
       })
       .run();
   };

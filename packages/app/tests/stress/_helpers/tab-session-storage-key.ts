@@ -8,18 +8,22 @@ const bootstrapSchema = z.object({
   projectId: ResourceIdSchemas.brain.optional(),
 });
 
-function editorTabsName(rawBrainId: string | undefined): string {
+function deviceBrainName(base: string, rawBrainId: string | undefined): string {
   const brainId = rawBrainId === undefined ? undefined : parseDeviceBrainId(rawBrainId);
   const name =
     brainId === undefined
       ? undefined
-      : storageName('editor-tabs-v3', { per: 'brain', brain: { host: 'device', brainId } });
+      : storageName(base, { per: 'brain', brain: { host: 'device', brainId } });
   if (name === undefined)
-    throw new Error('the page advertises no brain, so it keeps no record of its tabs');
+    throw new Error(`the page advertises no brain, so it keeps no ${base} record`);
   return name;
 }
 
-export async function browserTabSessionStorageKey(baseURL: string): Promise<string> {
+export function browserTabSessionStorageKey(baseURL: string): Promise<string> {
+  return browserBrainStorageName(baseURL, 'editor-tabs-v3');
+}
+
+export async function browserBrainStorageName(baseURL: string, base: string): Promise<string> {
   const url = new URL('/v1/brains/local/bootstrap', baseURL);
   try {
     const response = await fetch(url, {
@@ -27,7 +31,7 @@ export async function browserTabSessionStorageKey(baseURL: string): Promise<stri
       signal: AbortSignal.timeout(BOOTSTRAP_REQUEST_TIMEOUT_MS),
     });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    return editorTabsName(bootstrapSchema.parse(await response.json()).projectId);
+    return deviceBrainName(base, bootstrapSchema.parse(await response.json()).projectId);
   } catch (cause) {
     throw new Error(`GET ${url.href} failed: ${String(cause)}`, { cause });
   }

@@ -1,6 +1,6 @@
 import type { Editor } from '@tiptap/react';
 import { Suspense, useEffect, useState } from 'react';
-import { selectedSpan } from '@/comments/selected-span';
+import { sameSpans, selectedRanges, selectedSpan } from '@/comments/selected-span';
 import { subscribeToAskAiBoxRequests } from '@/components/handoff/ask-ai-selection-events';
 import { useAskAiPassageCards } from '@/lib/acp/use-ask-ai-passage-cards';
 import { lazyWithPreload } from '@/lib/lazy-with-preload';
@@ -27,7 +27,13 @@ export function AskAiSelectionBox({
     const stop = subscribeToAskAiBoxRequests(() => {
       const snapshot = selectionSnapshotFromWysiwyg(editor, documentPath);
       if (snapshot === null) return false;
-      setPassage({ span: selectedSpan(editor.state.selection), snapshot });
+      const { selection } = editor.state;
+      const ranges = selectedRanges(selection);
+      setPassage((open) => ({
+        span: selectedSpan(selection),
+        ranges: open !== null && sameSpans(open.ranges, ranges) ? open.ranges : ranges,
+        snapshot,
+      }));
       return true;
     });
     return () => {

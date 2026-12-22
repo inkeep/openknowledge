@@ -1,6 +1,7 @@
 import type { Locator, Page } from '@playwright/test';
 import {
   type ApiHelpers,
+  centerOf,
   expect,
   test,
   type WorkerServer,
@@ -526,11 +527,6 @@ async function boxOf(locator: Locator): Promise<Point & { width: number; height:
   const box = await locator.boundingBox();
   if (!box) throw new Error(`${locator} has no box`);
   return box;
-}
-
-async function centerOf(locator: Locator): Promise<Point> {
-  const { x, y, width, height } = await boxOf(locator);
-  return { x: x + width / 2, y: y + height / 2 };
 }
 
 async function dragAlong(page: Page, [start, ...path]: [Point, ...Point[]]): Promise<void> {

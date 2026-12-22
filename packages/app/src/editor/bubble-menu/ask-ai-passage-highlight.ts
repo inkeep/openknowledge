@@ -11,16 +11,17 @@ const PASSAGE_ATTRIBUTES = {
 
 export function highlightAskAiPassage(
   editor: Editor,
-  span: { readonly from: number; readonly to: number },
+  ranges: readonly { readonly from: number; readonly to: number }[],
 ): () => void {
   editor.registerPlugin(
     new Plugin<DecorationSet>({
       key: askAiPassageKey,
       state: {
         init: (_config, state) =>
-          DecorationSet.create(state.doc, [
-            Decoration.inline(span.from, span.to, PASSAGE_ATTRIBUTES),
-          ]),
+          DecorationSet.create(
+            state.doc,
+            ranges.map((range) => Decoration.inline(range.from, range.to, PASSAGE_ATTRIBUTES)),
+          ),
         apply: (tr, decorations) => decorations.map(tr.mapping, tr.doc),
       },
       props: {

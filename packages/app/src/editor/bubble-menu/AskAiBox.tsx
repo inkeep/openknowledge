@@ -30,6 +30,7 @@ import { highlightAskAiPassage } from './ask-ai-passage-highlight';
 
 export interface AskAiPassage {
   readonly span: SelectedSpan;
+  readonly ranges: readonly SelectedSpan[];
   readonly snapshot: SelectionSnapshot;
 }
 
@@ -47,11 +48,11 @@ export function AskAiBox({
   const formRef = useRef<HTMLFormElement>(null);
   const inputRef = useRef<CommentMentionInputHandle>(null);
   const menuOwner = useId();
-  const { from, to } = passage.span;
+  const { ranges } = passage;
 
   useSelectionComposerPosition(formRef, editor, passage.span);
 
-  useEffect(() => highlightAskAiPassage(editor, { from, to }), [editor, from, to]);
+  useEffect(() => highlightAskAiPassage(editor, ranges), [editor, ranges]);
 
   useEffect(() => {
     const onPointerDown = (event: PointerEvent): void => {
