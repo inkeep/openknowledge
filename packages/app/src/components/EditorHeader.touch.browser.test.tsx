@@ -213,10 +213,15 @@ test('a Cloud brain member can reach Share, both sidebars and the folded actions
 
   await tapPhoneControl(panelToggle);
   const panel = page.getByRole('region', { name: 'Document panel', exact: true });
-  await expect.element(panel.getByRole('tab', { name: 'Outline', exact: true })).toBeVisible();
-  const backToEditor = panel.getByRole('button', { name: 'Back to editor' });
-  await tapPhoneControl(backToEditor);
-  await expect.element(backToEditor).not.toBeInTheDocument();
+  const outlineTab = panel.getByRole('tab', { name: 'Outline', exact: true });
+  await expect.element(outlineTab).toBeVisible();
+  await expect.element(source).toBeVisible();
+  await expect.element(panelToggle).toHaveAttribute('aria-expanded', 'true');
+  expect(panel.getByRole('button', { name: 'Back to editor' }).query()).toBeNull();
+  await tapPhoneControl(panelToggle);
+  await expect.element(panelToggle).toHaveAttribute('aria-expanded', 'false');
+  expect(document.querySelector('[data-doc-panel-stacked]')).toBeNull();
+  expect(outlineTab.element().closest('[inert]')).not.toBeNull();
   await expect.element(source).toBeVisible();
 });
 

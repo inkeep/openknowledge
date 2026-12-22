@@ -7,7 +7,7 @@ import {
 } from '../../../../test-support/rendered-contrast.test-helper.ts';
 import { withCleanup } from '../with-cleanup.test-helper';
 import { expect, test } from './_helpers/fixtures.ts';
-import { centerOf, isBrainMutationResponse, selectText } from './_helpers/index.ts';
+import { centerOf, isBrainMutationResponse, ownsItsCentre, selectText } from './_helpers/index.ts';
 import { waitForActiveProviderSynced } from './_helpers/provider.ts';
 import { browserTabSessionStorageKey } from './_helpers/tab-session-storage-key.ts';
 
@@ -428,12 +428,7 @@ test('the selection toolbar fits one row and its block menu shows every choice',
   for (const name of ['Text', 'Code Block']) {
     const item = page.getByRole('menuitem', { name, exact: true });
     await item.scrollIntoViewIfNeeded();
-    expect(
-      await item.evaluate((element) => {
-        const { x, y, width, height } = element.getBoundingClientRect();
-        return element.contains(document.elementFromPoint(x + width / 2, y + height / 2));
-      }),
-    ).toBe(true);
+    expect(await ownsItsCentre(item)).toBe(true);
   }
 });
 
@@ -830,7 +825,7 @@ async function textGutters(page: Page): Promise<{ left: number; right: number }>
   });
 }
 
-test('text fills the phone until a page has comments, and opening a comment keeps the page in place', async ({
+test('text fills the phone until a page has comments, and opening a comment shows its passage above the comments', async ({
   page,
   api,
 }) => {
@@ -859,10 +854,14 @@ test('text fills the phone until a page has comments, and opening a comment keep
     element.addEventListener('scroll', () => seen.push([element.scrollLeft, element.scrollTop]));
     return seen;
   });
+  const highlight = editorOf(page).getByText(passage, { exact: true });
   await card.getByText('Toast or roast?').tap();
-  await expect(card).not.toBeInViewport();
-  await expect(editorOf(page)).toBeFocused();
+  await expect(card).toBeInViewport();
+  await expect(card.getByRole('textbox', { name: 'Reply', exact: true })).toBeVisible();
+  await expect(page.locator('[data-doc-panel-stacked]')).toBeVisible();
+  await expect.poll(() => ownsItsCentre(highlight)).toBe(true);
   await expect(inset).toBeInViewport();
+  await expect(inset).not.toHaveAttribute('inert');
   expect(await inset.evaluate((element) => [element.scrollLeft, element.scrollTop])).toEqual([
     0, 0,
   ]);

@@ -644,6 +644,8 @@ function EditorAreaInner({
     return () => mql.removeEventListener('change', onChange);
   }, [embeddedHost]);
   const [docPanelCover, setDocPanelCover] = useState(false);
+  const docPanelStacked = docPanelCover && phone;
+  const docPanelCoversEditor = docPanelCover && !phone;
   const [pendingDocPanelDestination, setPendingDocPanelDestination] = useState<{
     documentPath: string;
     onReady?: () => void;
@@ -657,11 +659,25 @@ function EditorAreaInner({
   }, [pendingDocPanelDestination]);
   const { complete: completeDocPanelDestination, coverOpenRef: docPanelCoverOpenRef } =
     useDocPanelDestinationCompletion(
-      docPanelCover,
+      docPanelCoversEditor,
       setPendingDocPanelDestination,
       setDocPanelCover,
       setDestinationFocusPath,
     );
+  function completeTimelineDiffDestination(target?: HTMLElement) {
+    if (docPanelCoversEditor) {
+      completeDocPanelDestination(target);
+      return;
+    }
+    const focused = document.activeElement;
+    if (focused === null || focused === document.body) target?.focus({ preventScroll: true });
+  }
+  const closeStackedPanelForDiff = useEffectEvent(() => {
+    if (docPanelStacked) setDocPanelCover(false);
+  });
+  useLayoutEffect(() => {
+    if (timelineDiff !== null) closeStackedPanelForDiff();
+  }, [timelineDiff]);
   function reportCoveredDiffFailure() {
     if (docPanelCoverOpenRef.current) toast.show({ title: t`Diff unavailable`, tone: 'error' });
   }
@@ -1123,7 +1139,7 @@ function EditorAreaInner({
     onReady?: () => void,
     completion: 'synced' | 'navigated' = 'synced',
   ) {
-    if (docPanelCover) setPendingDocPanelDestination({ documentPath, onReady, completion });
+    if (docPanelCoversEditor) setPendingDocPanelDestination({ documentPath, onReady, completion });
     else onReady?.();
   }
 
@@ -1588,7 +1604,7 @@ function EditorAreaInner({
             activePath={activePath}
             isSourceMode={activeDocumentShowsSource}
             cover={
-              docPanelCover && docPanelCoverFindHost !== null
+              docPanelCoversEditor && docPanelCoverFindHost !== null
                 ? {
                     host: docPanelCoverFindHost,
                     onPageMatch: closeDocPanelCover,
@@ -1610,7 +1626,7 @@ function EditorAreaInner({
                 <Suspense fallback={null}>
                   <LazyTimelineDiffPane
                     view={timelineDiff}
-                    onDestinationComplete={completeDocPanelDestination}
+                    onDestinationComplete={completeTimelineDiffDestination}
                     onDestinationFailed={reportCoveredDiffFailure}
                   />
                 </Suspense>
@@ -1659,7 +1675,7 @@ function EditorAreaInner({
         activeTab={activeTab}
         onActiveTabChange={onActiveTabChange}
         isCollapsed={isCollapsed && !docPanelCover}
-        inCover={docPanelCover}
+        inCover={docPanelCoversEditor}
         onDestinationComplete={completeDocPanelDestination}
         onDestinationRequested={requestDocPanelDestination}
       />
@@ -1780,10 +1796,15 @@ function EditorAreaInner({
   ]);
 
   useLayoutEffect(() => {
-    if (!docPanelCover) return;
+    if (!docPanelCoversEditor) return;
     if (docPanelCoverOpenerRef.current?.closest('[data-find-overlay]')) return;
+    const panelControl = docPanelDockFocusRef.current;
+    if (panelControl?.isConnected && docPanelHost.contains(panelControl)) {
+      panelControl.focus({ preventScroll: true });
+      return;
+    }
     docPanelBackRef.current?.focus();
-  }, [docPanelCover]);
+  }, [docPanelCoversEditor, docPanelHost]);
 
   const closeDocPanelCoverEvent = useEffectEvent(closeDocPanelCover);
   useEffect(() => {
@@ -1795,7 +1816,7 @@ function EditorAreaInner({
       if (!activeProvider?.isSynced) return;
       pendingDocPanelDestination.onReady?.();
       setPendingDocPanelDestination(null);
-      if (pendingDocPanelDestination.completion === 'navigated') return;
+      if (pendingDocPanelDestination.completion === 'navigated' || !docPanelCoversEditor) return;
       setDocPanelCover(false);
       setDestinationFocusPath(activePath);
     };
@@ -1804,7 +1825,7 @@ function EditorAreaInner({
     return () => {
       activeProvider?.off('synced', completeWhenSynced);
     };
-  }, [docPanelCover, pendingDocPanelDestination, activePath, activeProvider]);
+  }, [docPanelCover, docPanelCoversEditor, pendingDocPanelDestination, activePath, activeProvider]);
   useEffect(() => {
     if (filesCover || docPanelCover) setDestinationFocusPath(null);
   }, [filesCover, docPanelCover]);
@@ -2038,7 +2059,7 @@ function EditorAreaInner({
       {skeletonReplacesWorkspace ? (
         viewContent
       ) : (
-        <EditorContentOnScreenContext value={!docPanelCover && !filesCover}>
+        <EditorContentOnScreenContext value={!docPanelCoversEditor && !filesCover}>
           <BeginPageActionContext value={actionLayout.begin}>
             <EditorWorkspace
               stackedPanel={
@@ -2129,7 +2150,7 @@ function EditorAreaInner({
     <div
       ref={setWorkspaceHeaderContainer}
       data-editor-area-header=""
-      className={cn('relative z-30 shrink-0', (filesCover || docPanelCover) && 'invisible')}
+      className={cn('relative z-30 shrink-0', (filesCover || docPanelCoversEditor) && 'invisible')}
     />
   );
 
@@ -2138,7 +2159,7 @@ function EditorAreaInner({
       <div
         data-editor-file-list-slot=""
         data-side={fileSidebarSide}
-        inert={docPanelCover}
+        inert={docPanelCoversEditor}
         className="relative flex shrink-0"
         ref={fileListSlotRef}
       />
@@ -2157,7 +2178,7 @@ function EditorAreaInner({
       {fileSidebarSide === 'start' ? fileListSlot : null}
       <div
         data-files-inset=""
-        inert={docPanelCover || filesCover}
+        inert={docPanelCoversEditor || filesCover}
         data-push-pulse={showPushPulse ? '' : undefined}
         onAnimationEnd={(event) => {
           if (event.animationName === 'sidebar-push-pulse') setShowPushPulse(false);
@@ -2197,6 +2218,20 @@ function EditorAreaInner({
             {docPanelSide === 'end' ? docSlot : null}
           </ResizablePanelGroup>
         </div>
+        {docPanelStacked && docSlotPresent ? (
+          <section
+            id="doc-panel-cover"
+            aria-label={t`Document panel`}
+            data-doc-panel-cover=""
+            data-doc-panel-stacked=""
+            className={cn(
+              'flex h-1/2 min-h-0 shrink-0 flex-col border-t',
+              SECONDARY_PANEL_SURFACE_CLASS,
+            )}
+          >
+            <div ref={docPanelCoverRef} className="min-h-0 flex-1" />
+          </section>
+        ) : null}
       </div>
       {fileSidebarSide === 'end' ? fileListSlot : null}
       {filesCover && fileListHost != null ? (
@@ -2211,7 +2246,7 @@ function EditorAreaInner({
           <div ref={filesCoverRef} className="relative min-h-0 flex-1" />
         </section>
       ) : null}
-      {docPanelCover && docSlotPresent ? (
+      {docPanelCoversEditor && docSlotPresent ? (
         <section
           id="doc-panel-cover"
           aria-label={t`Document panel`}
@@ -2241,15 +2276,13 @@ function EditorAreaInner({
             <h2 className="min-w-0 flex-1 truncate font-mono text-xs font-normal uppercase tracking-wide text-muted-foreground">
               {activePath ?? t`Activity`}
             </h2>
-            {phone ? null : (
-              <DocPanelToggle
-                data-doc-panel-hide=""
-                isPanelCollapsed={false}
-                onTogglePanel={togglePanel}
-                panelId="doc-panel-cover"
-                side={docPanelSide}
-              />
-            )}
+            <DocPanelToggle
+              data-doc-panel-hide=""
+              isPanelCollapsed={false}
+              onTogglePanel={togglePanel}
+              panelId="doc-panel-cover"
+              side={docPanelSide}
+            />
           </div>
           <div ref={docPanelCoverFindRef} data-doc-panel-cover-find="" />
           <div ref={docPanelCoverRef} className="min-h-0 flex-1" />

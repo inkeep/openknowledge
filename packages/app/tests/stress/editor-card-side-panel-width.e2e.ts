@@ -11,6 +11,7 @@ import {
   documentContentUrl,
   dragDockSeam,
   expect,
+  ownsItsCentre,
   routeBrainMutation,
   runsOnConvergedHost,
   selectText,
@@ -321,14 +322,6 @@ async function expectInformationWidthRemembered(
     .poll(async () => Math.abs((await widthOf(information)) - Number(preference)))
     .toBeLessThanOrEqual(WIDTH_TOLERANCE_PX);
   expect(await storedDocPanelWidth(page)).toBe(preference);
-}
-
-function ownsItsCentre(target: Locator): Promise<boolean> {
-  return target.evaluate((element) => {
-    const rect = element.getBoundingClientRect();
-    const hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
-    return hit != null && element.contains(hit);
-  });
 }
 
 async function settleFrames(page: Page): Promise<void> {
@@ -1894,13 +1887,10 @@ test('resize docking preserves focus in the Files and information panels', async
   await expect(page.locator('#doc-panel').getByRole('tab', { name: 'Outline' })).toBeFocused();
 });
 
-test.describe('information cover on a short touch viewport', () => {
-  test.use({ hasTouch: true, viewport: { width: 320, height: 480 } });
+test.describe('information cover on a short viewport', () => {
+  test.use({ viewport: { width: 320, height: 480 } });
 
-  test('Back remains reachable with long labels and keeps information closed after widening', async ({
-    page,
-    api,
-  }) => {
+  test('Back remains reachable with long labels', async ({ page, api }) => {
     const documentPath = `editor-card-info-touch-${test.info().workerIndex}`;
     await api.seedDocs([{ name: documentPath, markdown: DOC_MARKDOWN }]);
     await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -1909,7 +1899,7 @@ test.describe('information cover on a short touch viewport', () => {
 
     const toggle = page.locator('[data-doc-panel-toggle]');
     await expect(toggle).toBeVisible();
-    await toggle.tap();
+    await toggle.click();
     const cover = page.locator('[data-doc-panel-cover]');
     const back = cover.locator('[data-doc-panel-back]');
     await expect(cover).toBeVisible();
@@ -1935,12 +1925,9 @@ test.describe('information cover on a short touch viewport', () => {
       320,
     );
 
-    await back.tap();
+    await back.click();
     await expect(cover).not.toBeVisible();
     await expect(toggle).toBeFocused();
-    await page.setViewportSize({ width: 1000, height: 480 });
-    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
-    await expect(page.locator('#doc-panel')).not.toBeVisible();
   });
 
   test('Back remains reachable and returns focus in a right-to-left interface', async ({
@@ -1960,7 +1947,7 @@ test.describe('information cover on a short touch viewport', () => {
     await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
 
     const toggle = page.locator('[data-doc-panel-toggle]');
-    await toggle.tap();
+    await toggle.click();
     const cover = page.locator('[data-doc-panel-cover]');
     const back = cover.locator('[data-doc-panel-back]');
     await expect(cover).toBeVisible();
@@ -1969,7 +1956,7 @@ test.describe('information cover on a short touch viewport', () => {
     expect(bounds).not.toBeNull();
     expect(bounds?.x).toBeGreaterThanOrEqual(0);
     expect((bounds?.x ?? 0) + (bounds?.width ?? 0)).toBeLessThanOrEqual(320);
-    await back.tap();
+    await back.click();
     await expect(cover).not.toBeVisible();
     await expect(toggle).toBeFocused();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
@@ -2961,61 +2948,186 @@ test.describe('Comments cover with a pointer', () => {
   });
 });
 
-test.describe('Comments cover on a touch pointer', () => {
+test.describe('Comments on a phone', () => {
   test.use({ hasTouch: true, viewport: { width: 390, height: 700 } });
 
-  test('editing an unopened comment by touch stays in the information cover', async ({
+  test('a comment opened by touch keeps its passage above, edits in place, and the panel stays closed after widening', async ({
     page,
     api,
     baseURL,
   }) => {
     const documentPath = `editor-card-comment-touch-${test.info().workerIndex}`;
+    const passage = 'A passage to annotate.';
+    const filler = Array.from(
+      { length: 12 },
+      (_, index) => `Filler paragraph ${index + 1} keeps the passage below the fold.`,
+    ).join('\n\n');
     await api.seedDocs([
-      { name: documentPath, markdown: '# Touch comment\n\nA passage to annotate.' },
+      { name: documentPath, markdown: `# Touch comment\n\n${filler}\n\n${passage}` },
     ]);
     await seedCommentThread(
       page,
       baseURL,
       documentPath,
-      { kind: 'text', quote: 'A passage to annotate.' },
-      'Keep this draft in the cover.',
+      { kind: 'text', quote: passage },
+      'Keep this draft under the page.',
     );
     await page.goto(`/#/${documentPath}.md`);
     await waitForActiveProviderSynced(page);
     await page.locator('[data-doc-panel-toggle]').tap();
-    const cover = page.locator('[data-doc-panel-cover]');
-    await cover.getByRole('tab', { name: 'Comments' }).tap();
-    const card = commentCard(cover, 'Keep this draft in the cover.');
-    await expect(card).toContainText('Keep this draft in the cover.');
+    const sheet = page.locator('[data-doc-panel-stacked]');
+    await sheet.getByRole('tab', { name: 'Comments' }).tap();
+    const card = commentCard(sheet, 'Keep this draft under the page.');
+    await expect(card).toContainText('Keep this draft under the page.');
     await expect(card.getByText('You', { exact: true })).toBeVisible();
     expect(await page.evaluate(() => window.matchMedia('(hover: none)').matches)).toBe(true);
+    const highlight = page
+      .locator('.ProseMirror:not(.composer-prosemirror)')
+      .first()
+      .getByText(passage, { exact: true });
+
+    await expect(highlight).not.toBeInViewport();
+    await card.getByText('Keep this draft under the page.').tap();
+    await expect.poll(() => ownsItsCentre(highlight)).toBe(true);
     const edit = card.getByRole('button', { name: 'Edit message' });
     await expect(edit).toBeVisible({ timeout: 5000 });
-    const reachable = async () =>
-      edit.evaluate((button) => {
-        const rect = button.getBoundingClientRect();
-        const hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
-        return hit !== null && button.contains(hit);
-      });
-    expect(await reachable()).toBe(true);
+    expect(await ownsItsCentre(edit)).toBe(true);
     await edit.tap({ timeout: 5000 });
-    const field = cover.getByRole('textbox', { name: 'Edit message' });
+    const field = sheet.getByRole('textbox', { name: 'Edit message' });
     await expect(field).toBeVisible();
     await expect(field).toBeFocused();
-    await expect(cover).toBeVisible();
-    await cover.getByRole('button', { name: 'Cancel' }).tap();
-    await expect(card).toContainText('Keep this draft in the cover.');
-    expect(await reachable()).toBe(true);
+    await sheet.getByRole('button', { name: 'Cancel' }).tap();
+    await expect(card).toContainText('Keep this draft under the page.');
+    expect(await ownsItsCentre(edit)).toBe(true);
     await edit.tap();
     await field.fill('Saved by touch.');
-    await cover.getByRole('button', { name: 'Save' }).tap();
+    await sheet.getByRole('button', { name: 'Save' }).tap();
     await expect(field).toHaveCount(0);
-    const savedMessage = cover.locator(
+    const savedMessage = sheet.locator(
       '[data-comment-thread-card] > ol > li:not([data-outbox-card])',
     );
     await expect(savedMessage.getByText('Saved by touch.', { exact: true })).toBeVisible();
-    await expect(cover).toBeVisible();
+    await expect(sheet).toBeVisible();
+    expect(await ownsItsCentre(highlight)).toBe(true);
     await expect(page).toHaveURL(new RegExp(`#/${documentPath}\\.md$`));
+
+    const toggle = page.locator('[data-doc-panel-toggle]');
+    await toggle.tap();
+    await expect(sheet).toHaveCount(0);
+    await expect
+      .poll(() =>
+        page.evaluate(() => JSON.parse(localStorage.getItem('ok-sidebar-pins-v2') ?? '{}').right),
+      )
+      .toEqual({ above: 'collapsed', below: 'collapsed', embedded: 'collapsed' });
+    await page.setViewportSize({ width: 1440, height: 700 });
+    await settleFrames(page);
+    await settleFrames(page);
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await expect(page.locator('#doc-panel')).not.toBeVisible();
+  });
+
+  test('a comment being edited keeps focus and its text when the phone turns to a wide window', async ({
+    page,
+    api,
+    baseURL,
+  }) => {
+    const documentPath = `editor-card-comment-rotate-${test.info().workerIndex}`;
+    await api.seedDocs([{ name: documentPath, markdown: '# Rotate\n\nA passage to edit.' }]);
+    await seedCommentThread(
+      page,
+      baseURL,
+      documentPath,
+      { kind: 'text', quote: 'A passage to edit.' },
+      'Edit me while turning.',
+    );
+    await page.goto(`/#/${documentPath}.md`);
+    await waitForActiveProviderSynced(page);
+    await page.locator('[data-doc-panel-toggle]').tap();
+    const sheet = page.locator('[data-doc-panel-stacked]');
+    await sheet.getByRole('tab', { name: 'Comments' }).tap();
+    const card = commentCard(sheet, 'Edit me while turning.');
+    await card.getByText('Edit me while turning.').tap();
+    await card.getByRole('button', { name: 'Edit message' }).tap();
+    const field = page.getByRole('textbox', { name: 'Edit message' });
+    await expect(field).toBeFocused();
+    await field.fill('Draft typed before turning.');
+
+    await page.setViewportSize({ width: 1440, height: 700 });
+    await expect(sheet).toHaveCount(0);
+    await expect(
+      page.locator('#doc-panel').getByRole('textbox', { name: 'Edit message' }),
+    ).toBeVisible();
+    await expect(field).toBeFocused();
+    await expect(field).toHaveText('Draft typed before turning.');
+  });
+
+  test('a History version on a phone closes the sheet, Escape closes only the diff, and the toolbar reopens History', async ({
+    page,
+    api,
+  }) => {
+    const documentPath = `editor-card-timeline-phone-${test.info().workerIndex}`;
+    await api.seedDocs([{ name: documentPath, markdown: '# Timeline before\n\nInitial body.' }]);
+    await page.goto(`/#/${documentPath}.md`);
+    await waitForActiveProviderSynced(page);
+    await api.writeAsAgent(documentPath, '# Timeline after\n\nChanged body.', {
+      agentId: `timeline-phone-${crypto.randomUUID().slice(0, 8)}`,
+      agentName: 'Timeline Phone',
+    });
+    const toggle = page.locator('[data-doc-panel-toggle]');
+    await toggle.tap();
+    const sheet = page.locator('[data-doc-panel-stacked]');
+    await sheet.getByRole('tab', { name: 'Timeline' }).tap();
+    await sheet.getByTestId('timeline-entry-open').first().tap();
+    const diff = page.getByTestId('timeline-diff-pane');
+    await expect(diff).toContainText('Changed body.');
+    await expect(sheet).toHaveCount(0);
+    await expect(page.getByTestId('timeline-diff-close')).toBeFocused();
+
+    await page.keyboard.press('Escape');
+    await expect(diff).toHaveCount(0);
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await toggle.tap();
+    await expect(sheet.getByRole('tab', { name: 'Timeline' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+  });
+
+  test('a History version whose diff fails to load on a phone still closes the sheet and keeps the diff closable', async ({
+    page,
+    api,
+  }) => {
+    const documentPath = `editor-card-timeline-phone-failure-${test.info().workerIndex}`;
+    await api.seedDocs([{ name: documentPath, markdown: '# Timeline before\n\nInitial body.' }]);
+    await page.goto(`/#/${documentPath}.md`);
+    await waitForActiveProviderSynced(page);
+    await api.writeAsAgent(documentPath, '# Timeline after\n\nChanged body.', {
+      agentId: `timeline-phone-failure-${crypto.randomUUID().slice(0, 8)}`,
+      agentName: 'Timeline Phone Failure',
+    });
+    const toggle = page.locator('[data-doc-panel-toggle]');
+    await toggle.tap();
+    const sheet = page.locator('[data-doc-panel-stacked]');
+    await sheet.getByRole('tab', { name: 'Timeline' }).tap();
+    const entry = sheet.getByTestId('timeline-entry-open').first();
+    await expect(entry).toBeVisible();
+    const versionRoute = /\/v1\/brains\/[^/]+\/documents\/[^/]+\/versions\/[^/?]+(?:\?|$)/;
+    let failedFetchObserved = false;
+    await page.route(versionRoute, (route) => {
+      failedFetchObserved = true;
+      return route.fulfill({ status: 503 });
+    });
+
+    await entry.tap();
+    await expect.poll(() => failedFetchObserved).toBe(true);
+    await expect(sheet).toHaveCount(0);
+    const close = page.getByTestId('timeline-diff-close');
+    await expect(close).toBeVisible();
+    await expect.poll(() => ownsItsCentre(close)).toBe(true);
+    await page.unroute(versionRoute);
+    await close.tap();
+    await expect(page.getByTestId('timeline-diff-pane')).toHaveCount(0);
+    await expect(toggle).toBeVisible();
   });
 });
 
