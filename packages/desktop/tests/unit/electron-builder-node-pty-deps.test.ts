@@ -13,7 +13,7 @@ const afterPack = resolve(desktopRoot, 'scripts', 'afterPack.mjs');
 function readBuilderConfig(): {
   asarUnpack?: string[];
   linux?: { files?: string[] };
-  win?: { files?: string[]; signExts?: string[] };
+  win?: { files?: Array<string | { filter: string | string[] }>; signExts?: string[] };
   mac?: { target?: Array<{ target?: string; arch?: string[] }> };
 } {
   return parse(readFileSync(builderYml, 'utf8'));
@@ -95,7 +95,9 @@ describe('node-pty desktop packaging config', () => {
   });
 
   test('win packages node-pty but excludes foreign prebuilds, debug symbols, and source trees', () => {
-    const patterns = readBuilderConfig().win?.files ?? [];
+    const patterns = (readBuilderConfig().win?.files ?? []).flatMap((entry) =>
+      typeof entry === 'string' ? entry : entry.filter,
+    );
     expect(
       patterns,
       'The blanket node-pty exclusion is gone for good: the Windows terminal runs on the ' +

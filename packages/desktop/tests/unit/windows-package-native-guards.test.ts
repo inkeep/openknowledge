@@ -14,7 +14,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterEach, assert, describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test } from 'vitest';
 import {
   listAsarHeaderPaths,
   MAX_ASAR_HEADER_BYTES,
@@ -59,13 +59,30 @@ function peMachineType(binary: Buffer): number {
 
 const OPTIONAL_HEADER_MAGIC = { pe32: 0x10b, pe32Plus: 0x20b } as const;
 const SECURITY_DIRECTORY_INDEX = 4;
+const IMPORT_DIRECTORY_INDEX = 1;
+const DELAY_IMPORT_DIRECTORY_INDEX = 13;
+
+function isVisualCppRuntime(name: string): boolean {
+  return /^(vcruntime|msvcp|msvcr|concrt|vcomp|vccorlib|vcamp)\d.*\.dll$/i.test(name);
+}
+
+function directoryCountOffset(binary: Buffer): number {
+  peMachineType(binary);
+  const optionalHeader = binary.readUInt32LE(0x3c) + 24;
+  const magic = binary.readUInt16LE(optionalHeader);
+  if (magic === OPTIONAL_HEADER_MAGIC.pe32Plus) return optionalHeader + 108;
+  if (magic === OPTIONAL_HEADER_MAGIC.pe32) return optionalHeader + 92;
+  throw new Error(`not a PE image: unknown optional header magic 0x${magic.toString(16)}`);
+}
 
 function importedDlls(image: Buffer): Set<string> {
+  const countOffset = directoryCountOffset(image);
   const pe = image.readUInt32LE(0x3c);
   const sectionCount = image.readUInt16LE(pe + 6);
   const optionalHeader = pe + 24;
-  expect(image.readUInt16LE(optionalHeader)).toBe(OPTIONAL_HEADER_MAGIC.pe32Plus);
   const sections = optionalHeader + image.readUInt16LE(pe + 20);
+  const count = image.readUInt32LE(countOffset);
+  if (countOffset + 4 + count * 8 > sections) throw new Error('Truncated PE data directories');
   function fileOffset(rva: number): number {
     for (let i = 0; i < sectionCount; i++) {
       const section = sections + i * 40;
@@ -77,34 +94,39 @@ function importedDlls(image: Buffer): Set<string> {
     throw new Error(`Unmapped PE address ${hexWord(rva)}`);
   }
 
-  const importDirectory = optionalHeader + 112 + 8;
-  const start = fileOffset(image.readUInt32LE(importDirectory));
-  const end = start + image.readUInt32LE(importDirectory + 4);
   const names = new Set<string>();
-  for (let descriptor = start; descriptor + 20 <= end; descriptor += 20) {
-    const nameRva = image.readUInt32LE(descriptor + 12);
-    if (nameRva === 0) return names;
-    const name = fileOffset(nameRva);
-    let terminator = name;
-    while (image.readUInt8(terminator) !== 0) terminator++;
-    names.add(image.toString('ascii', name, terminator).toLowerCase());
+  function readImports(index: number, stride: number, nameOffset: number) {
+    if (index >= count) return;
+    const directory = countOffset + 4 + index * 8;
+    const rva = image.readUInt32LE(directory);
+    const size = image.readUInt32LE(directory + 4);
+    if (rva === 0 && size === 0) return;
+    const start = fileOffset(rva);
+    const end = start + size;
+    if (end > image.length) throw new Error('Truncated PE import directory');
+    for (let descriptor = start; descriptor + stride <= end; descriptor += stride) {
+      if (image.subarray(descriptor, descriptor + stride).every((byte) => byte === 0)) return;
+      let nameRva = image.readUInt32LE(descriptor + nameOffset);
+      if (index === DELAY_IMPORT_DIRECTORY_INDEX && (image.readUInt32LE(descriptor) & 1) === 0) {
+        if (image.readUInt16LE(optionalHeader) !== OPTIONAL_HEADER_MAGIC.pe32) {
+          throw new Error('Only PE32 supports absolute delay-import addresses');
+        }
+        nameRva -= image.readUInt32LE(optionalHeader + 28);
+      }
+      const name = fileOffset(nameRva);
+      const terminator = image.indexOf(0, name);
+      if (terminator <= name) throw new Error('Invalid PE import name');
+      names.add(image.toString('ascii', name, terminator).toLowerCase());
+    }
+    throw new Error('Unterminated PE import directory');
   }
-  throw new Error('Unterminated PE import directory');
+  readImports(IMPORT_DIRECTORY_INDEX, 20, 12);
+  readImports(DELAY_IMPORT_DIRECTORY_INDEX, 32, 4);
+  return names;
 }
 
 function hasEmbeddedSignature(binary: Buffer): boolean {
-  peMachineType(binary);
-  const optionalHeader = binary.readUInt32LE(0x3c) + 24;
-  const magic = binary.readUInt16LE(optionalHeader);
-  const rvaCountOffset =
-    magic === OPTIONAL_HEADER_MAGIC.pe32Plus
-      ? optionalHeader + 108
-      : magic === OPTIONAL_HEADER_MAGIC.pe32
-        ? optionalHeader + 92
-        : null;
-  if (rvaCountOffset === null) {
-    throw new Error(`not a PE image: unknown optional header magic 0x${magic.toString(16)}`);
-  }
+  const rvaCountOffset = directoryCountOffset(binary);
   if (binary.readUInt32LE(rvaCountOffset) <= SECURITY_DIRECTORY_INDEX) return false;
   const securityDirectory = rvaCountOffset + 4 + SECURITY_DIRECTORY_INDEX * 8;
   return binary.readUInt32LE(securityDirectory + 4) > 0;
@@ -236,6 +258,50 @@ describe('Windows package native guard helpers', () => {
 
   test('rejects an image whose optional header is neither PE32 nor PE32+', () => {
     expect(() => hasEmbeddedSignature(syntheticImage(0x107, 0x2a8))).toThrow(/optional header/);
+  });
+
+  test('names the redistributable Visual C++ runtime and not the copies Windows ships', () => {
+    const redistributable = [
+      'vcruntime140.dll',
+      'vcruntime140_1.dll',
+      'msvcp140.dll',
+      'msvcr120.dll',
+      'concrt140.dll',
+      'vcomp140.dll',
+      'vccorlib140.dll',
+      'vcamp140.dll',
+    ];
+    const inbox = ['msvcrt.dll', 'msvcp_win.dll', 'ucrtbase.dll', 'kernel32.dll'];
+    expect([...redistributable, ...inbox].filter(isVisualCppRuntime)).toEqual(redistributable);
+  });
+
+  test('detects both direct and delay-loaded runtime families in PE32 and PE32+', () => {
+    for (const magic of Object.values(OPTIONAL_HEADER_MAGIC)) {
+      const header = syntheticImage(magic, 0);
+      const image = Buffer.concat([header, Buffer.alloc(512)]);
+      const directories = header.length - 16 * 8;
+      image.writeUInt16LE(1, 0x86);
+      image.writeUInt16LE(header.length - 0x98, 0x94);
+      image.writeUInt32LE(0x1000, header.length + 12);
+      image.writeUInt32LE(256, header.length + 16);
+      image.writeUInt32LE(0x200, header.length + 20);
+      image.writeUInt32LE(0x1000, directories + 8);
+      image.writeUInt32LE(60, directories + 12);
+      image.writeUInt32LE(0x1080, 0x200 + 12);
+      image.writeUInt32LE(0x1090, 0x200 + 20 + 12);
+      image.write('KERNEL32.dll', 0x280);
+      const legacy = magic === OPTIONAL_HEADER_MAGIC.pe32;
+      image.write(legacy ? 'CONCRT140.dll' : 'MSVCP140.dll', 0x290);
+      image.writeUInt32LE(0x1040, directories + 13 * 8);
+      image.writeUInt32LE(64, directories + 13 * 8 + 4);
+      if (legacy) image.writeUInt32LE(0x400000, 0x98 + 28);
+      image.writeUInt32LE(legacy ? 0 : 1, 0x240);
+      image.writeUInt32LE(legacy ? 0x4010a0 : 0x10a0, 0x244);
+      image.write(legacy ? 'VCOMP140.DLL' : 'VcRuntime140_1.DLL', 0x2a0);
+      expect([...importedDlls(image)].filter(isVisualCppRuntime)).toEqual(
+        legacy ? ['concrt140.dll', 'vcomp140.dll'] : ['msvcp140.dll', 'vcruntime140_1.dll'],
+      );
+    }
   });
 
   test('walks nested package trees and reports files only, as relative paths', () => {
@@ -424,8 +490,15 @@ describe('Windows package native guard lane visibility', () => {
 
 describe.skipIf(packageDir === null)('packaged Windows signing coverage', () => {
   const root = packageDir ?? '';
-  const loadable =
-    packageDir === null ? [] : walkFiles(root).filter((file) => /\.(exe|node)$/i.test(file));
+  const files = packageDir === null ? [] : walkFiles(root);
+  const loadable = files.filter((file) => /\.(exe|node)$/i.test(file));
+  const packagedImports = (file: string): Set<string> => {
+    try {
+      return importedDlls(readFileSync(join(root, file)));
+    } catch (cause) {
+      throw new Error(`Cannot read the imports of ${file}: ${String(cause)}`, { cause });
+    }
+  };
   const isSigned = (file: string): boolean => hasEmbeddedSignature(readFileSync(join(root, file)));
   const appExecutables = loadable.filter((file) => !file.includes('/') && file.endsWith('.exe'));
   const appSigned = appExecutables.length > 0 && appExecutables.every(isSigned);
@@ -445,6 +518,43 @@ describe.skipIf(packageDir === null)('packaged Windows signing coverage', () => 
     expect(foreign, 'non-Windows binaries in the Windows package').toEqual([]);
   });
 
+  test('ships no Visual C++ runtime imports in executables, libraries or native addons', () => {
+    const binaries = files.filter((file) => /\.(exe|dll|node)$/i.test(file));
+    expect(appExecutables).not.toEqual([]);
+    expect(
+      binaries.some((file) => /\.dll$/i.test(file)),
+      'no DLLs in package',
+    ).toBe(true);
+    const asar = readAsarHeader(join(root, 'resources/app.asar'));
+    for (const entry of listAsarHeaderPaths(asar)) {
+      if (/\.(exe|dll|node)$/i.test(entry)) {
+        expect(binaries, `missing unpacked ${entry}`).toContain(
+          `resources/app.asar.unpacked/${entry}`,
+        );
+      }
+    }
+    for (const tree of ['app.asar.unpacked', 'cli']) {
+      const scope = `resources/${tree}/node_modules/@napi-rs`;
+      expect(files, `missing keyring wrapper under ${scope}`).toContain(
+        `${scope}/keyring/index.js`,
+      );
+      for (const arch of WIN32_ARCHES) {
+        const binding = `${scope}/keyring-${arch}-msvc/keyring.${arch}-msvc.node`;
+        expect(binaries, `missing ${binding}`).toContain(binding);
+        const manifest = `${scope}/keyring-${arch}-msvc/package.json`;
+        expect(files, `missing ${manifest}`).toContain(manifest);
+        expect(peMachineType(readFileSync(join(root, binding))), binding).toBe(PE_MACHINE[arch]);
+      }
+    }
+    const offenders = binaries.flatMap((file) => {
+      return [...packagedImports(file)]
+        .filter(isVisualCppRuntime)
+        .map((dll) => `${file} imports ${dll}`);
+    });
+    console.log(`[windows-package-native-guards] checked imports of ${binaries.length} PE files`);
+    expect(offenders).toEqual([]);
+  });
+
   test.skipIf(!appSigned)(
     'a package whose app executable is signed embeds a signature in every executable and native addon',
     () => {
@@ -454,7 +564,7 @@ describe.skipIf(packageDir === null)('packaged Windows signing coverage', () => 
 });
 
 describe.skipIf(packageDir === null)('packaged Windows native-config', () => {
-  test('resolves its Visual C++ runtime without a machine-wide installation', () => {
+  test('needs no separate Visual C++ runtime', () => {
     const root = packageDir ?? '';
     const arch = packageArchitecture(root);
     const binding = readFileSync(
@@ -465,15 +575,12 @@ describe.skipIf(packageDir === null)('packaged Windows native-config', () => {
       ),
     );
     expect(peMachineType(binding)).toBe(PE_MACHINE[arch]);
+    expect(binding.readUInt16LE(binding.readUInt32LE(0x3c) + 24)).toBe(
+      OPTIONAL_HEADER_MAGIC.pe32Plus,
+    );
     const dependencies = importedDlls(binding);
     expect(dependencies).toContain('kernel32.dll');
-    const files = readdirSync(root);
-    for (const dll of dependencies) {
-      if (!/^vcruntime\d+(_\d+)?\.dll$/.test(dll)) continue;
-      const provider = files.find((file) => file.toLowerCase() === dll);
-      assert.isDefined(provider, `${arch} native-config requires ${dll} beside the app`);
-      expect(peMachineType(readFileSync(join(root, provider))), dll).toBe(PE_MACHINE[arch]);
-    }
+    expect([...dependencies].filter(isVisualCppRuntime)).toEqual([]);
   });
 });
 

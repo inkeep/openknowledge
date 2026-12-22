@@ -196,6 +196,41 @@ test('distinguishes linked native-config crates from the keyring snapshot and bu
   expect(crates.find((c) => c.name === 'napi-build')).toBeUndefined();
 });
 
+test('records the source a Windows installer rebuilds its keyring bindings from', (ctx) => {
+  const keyrings = (name) =>
+    JSON.parse(generateSbom(fixture(ctx, name))).components.filter((c) =>
+      /^@napi-rs\/keyring-win32-(x64|arm64)-msvc$/.test(c.name),
+    );
+  const rebuilt = keyrings('OpenKnowledge-Beta-Setup-x64.exe');
+  expect(rebuilt).toHaveLength(2);
+  for (const component of rebuilt) {
+    expect(component.pedigree).toEqual({
+      ancestors: [
+        {
+          type: 'library',
+          name: component.name,
+          version: component.version,
+          pedigree: {
+            commits: [
+              {
+                uid: '52184fbebffeef8a061234f60f313c479b954f9f',
+                url: 'https://github.com/Brooooooklyn/keyring-node/commit/52184fbebffeef8a061234f60f313c479b954f9f',
+              },
+            ],
+          },
+        },
+      ],
+    });
+    expect(component.properties).toContainEqual({
+      name: 'Cargo.lock.sha256',
+      value: '01ef2a11b7195426b630514e4d4c54c2b8196f2f690d0cf1847fbc3cb776543d',
+    });
+  }
+  const stock = keyrings('OpenKnowledge-Beta-arm64.dmg');
+  expect(stock).toHaveLength(2);
+  expect(stock.filter((component) => component.pedigree)).toEqual([]);
+});
+
 test('selects the release bill test when only the embedded inventory changes', () => {
   expect(declares(ROUND_READS, embeddedPath)).toBe(true);
 });

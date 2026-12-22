@@ -515,10 +515,18 @@ export async function preparePlatformPackages({
 
 if (import.meta.main) {
   try {
+    const checkOnly = process.argv.includes('--check');
     await prepareNatives({
       repoRoot: resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', '..'),
-      checkOnly: process.argv.includes('--check'),
+      checkOnly,
     });
+    if (process.platform === 'win32') {
+      const { buildWindowsKeyring, verifyWindowsKeyring } = await import(
+        './prepare-windows-keyring.mjs'
+      );
+      if (!checkOnly) await buildWindowsKeyring({ fetchVerified, removeIfPresent });
+      verifyWindowsKeyring();
+    }
   } catch (error) {
     console.error(`${LOG_PREFIX}   ${error instanceof NativesError ? error.message : error.stack}`);
     process.exitCode = 1;

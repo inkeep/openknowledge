@@ -160,7 +160,8 @@ const pedigree = z.strictObject({
   ]),
   patches: z
     .array(z.strictObject({ type: z.literal('unofficial'), diff: z.strictObject({ url: text }) }))
-    .nonempty(),
+    .nonempty()
+    .optional(),
 });
 const bill = z.strictObject({
   bomFormat: z.literal('CycloneDX'),

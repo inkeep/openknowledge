@@ -448,6 +448,12 @@ win:
     - "!**/node_modules/node-pty/third_party/**"
     - "!**/node_modules/@inkeep/openknowledge-native-config/native-config.!(win32-*).node"
     - "!**/node_modules/@inkeep/openknowledge/dist/native/native-config.!(win32-*).node"
+    - "!**/node_modules/@napi-rs/keyring-win32-*-msvc/*.node"
+    - from: "node_modules/.cache/windows-keyring"
+      to: "node_modules/@napi-rs"
+      filter: &windows-keyring-bindings
+        - "keyring-win32-x64-msvc/keyring.win32-x64-msvc.node"
+        - "keyring-win32-arm64-msvc/keyring.win32-arm64-msvc.node"
   # conpty.dll + OpenConsole.exe (under prebuilds/win32-*/conpty/) ship with
   # Microsoft's Authenticode signatures and must keep them — re-signing would
   # replace Microsoft's signature with ours and split the pair's provenance.
@@ -471,10 +477,13 @@ win:
     # electron-builder runs (pnpm installs only the host-matching one).
     - from: "../../node_modules/@napi-rs/keyring-win32-x64-msvc"
       to: "cli/node_modules/@napi-rs/keyring-win32-x64-msvc"
-      filter: ["**/*"]
+      filter: ["**/*", "!*.node"]
     - from: "../../node_modules/@napi-rs/keyring-win32-arm64-msvc"
       to: "cli/node_modules/@napi-rs/keyring-win32-arm64-msvc"
-      filter: ["**/*"]
+      filter: ["**/*", "!*.node"]
+    - from: "node_modules/.cache/windows-keyring"
+      to: "cli/node_modules/@napi-rs"
+      filter: *windows-keyring-bindings
     - from: "../native-config"
       to: "cli/node_modules/@inkeep/openknowledge-native-config"
       filter: ["native-config.win32-*.node"]

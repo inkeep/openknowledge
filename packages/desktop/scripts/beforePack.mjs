@@ -14,6 +14,10 @@ export default async function beforePack(context) {
     );
   }
   assertSlidevInlined(fileURLToPath(new URL('..', import.meta.url)));
+  if (context.electronPlatformName === 'win32') {
+    const { verifyWindowsKeyring } = await import('./prepare-windows-keyring.mjs');
+    verifyWindowsKeyring();
+  }
   const args = [flag, arch === 'universal' ? '--universal' : `--${arch}`];
   console.log(
     `[beforePack] staging Electron SQLite bindings: prepare-sqlite.mjs ${args.join(' ')}`,

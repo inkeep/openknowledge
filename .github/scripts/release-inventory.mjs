@@ -155,6 +155,29 @@ function rustInventory(root, components, platform) {
   add(snapshot.crates, 'keyring-snapshot', platform === 'any' ? undefined : 'optional');
 }
 
+function rebuiltWindowsKeyring(root, components) {
+  const source = JSON.parse(
+    readFileSync(join(root, 'packages/desktop/scripts/windows-keyring-source.json'), 'utf8'),
+  );
+  for (const cpu of ['x64', 'arm64']) {
+    const purl = npm(`@napi-rs/keyring-win32-${cpu}-msvc`, source.version);
+    const component = components.get(purl);
+    assert(component, `Missing rebuilt Windows keyring: ${purl}`);
+    const { type, name, version } = component;
+    const commit = {
+      uid: source.revision,
+      url: `${source.repository}/commit/${source.revision}`,
+    };
+    component.pedigree = {
+      ancestors: [{ type, name, version, pedigree: { commits: [commit] } }],
+    };
+    component.properties.push(
+      property('evidence', 'source-rebuild'),
+      property('Cargo.lock.sha256', source.cargoLockSha256),
+    );
+  }
+}
+
 export function releaseProfile(root, identity, subject) {
   const head = execFileSync('git', ['rev-parse', 'HEAD'], {
     cwd: root,
@@ -190,6 +213,7 @@ export function releaseInventory(root, identity, { lockBytes, modified, cli }, o
   const components = shippingClosure(root, lock, identity);
   rustInventory(root, components, identity.platform);
   if (cli) packedCli(components, cli, observed, lock);
+  else if (identity.platform === 'windows') rebuiltWindowsKeyring(root, components);
   const shell = components.get(npm('just-bash', modified.version));
   shell['bom-ref'] = `${shell.purl}#sha256-${modified.hash}`;
   shell.hashes = [{ alg: 'SHA-256', content: modified.hash }];
