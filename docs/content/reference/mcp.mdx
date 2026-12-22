@@ -4,7 +4,7 @@ icon: custom/MCP
 description: Choose a brain, call OpenKnowledge tools, and check what changed before retrying a write.
 ---
 
-Use the Model Context Protocol (MCP) to give an AI tool access to OpenKnowledge. To set up a client, see [Connect an AI tool](/docs/ai-tools/connect-mcp). The [hosted tool reference](https://app.openknowledge.com/v1/mcp-tools) covers cloud operations only.
+Use the Model Context Protocol (MCP) to give an AI tool access to OpenKnowledge. To set up a client, see its page under Integrations, such as [Claude.ai](/docs/integrations/claude-ai). The [hosted tool reference](https://app.openknowledge.com/v1/mcp-tools) covers cloud operations only.
 
 ## Choose a brain
 
@@ -17,9 +17,10 @@ Call `brains` with no arguments. Copy the ID or qualified name from the result i
 - `acme/handbook` selects a cloud brain in the `acme` workspace.
 - `this-device/handbook` selects a local brain on this computer.
 - A short name works if it's unique. An exact cloud ID takes priority over a short name.
+- Over `openknowledge mcp`, a call without `brain` uses the default brain: the one `--brain` or `--brain-id` names, or else the brain of the folder the command starts in. With no default, it returns `brain-required`.
 - A short or qualified name can move to another brain. When a task reads a brain and then changes it, such as a `search` followed by an `exec` edit, send the brain's ID on every call.
 
-Use the listing even if the tool description names a brain. The description can be incomplete. For `brain-required`, `unknown-brain` or `ambiguous-brain`, list again and specify the target. Nothing ran.
+Use the listing even if the tool description names a brain. The description can be incomplete. For `brain-required`, `unknown-brain` or `ambiguous-brain`, nothing ran. List again and specify the target.
 
 ### Find a tool
 
@@ -396,7 +397,7 @@ Use `update` to set or reset one or more values together. For example, these arg
 
 Omitted settings keep their values. Don't repeat a name in `set` or `reset`. For `settings-unreadable`, check `problem` or `unreadable` for the file, line and column to fix.
 
-The desktop app's local MCP and bundled `openknowledge settings` command also offer `get_device` and `update_device`. Omit `brain` (both ignore it). Device settings affect everyone using the app on this computer and use the same `capabilities.change`, `problem`, `source: "unreadable"`, and `unreadable` fields as brain settings. On `update_device`, an empty change or repeated name returns `invalid-request` (`error.status` 400, CLI exit 64), and an unreadable file or blocked group returns `settings-unreadable` (`error.status` 409, CLI exit 65) with `error.data.location` and `error.data.reasons: ["settings_unreadable"]`. For personal preferences and themes, use the hosted `account` tool.
+The desktop app's local MCP and bundled `openknowledge settings` command also offer `get_device` and `update_device`. Omit `brain` (both ignore it). Device settings affect everyone using the app on this computer and use the same `capabilities.change`, `problem`, `source: "unreadable"` and `unreadable` fields as brain settings. On `update_device`, an empty change or repeated name returns `invalid-request` (`error.status` 400, CLI exit 64), and an unreadable file or blocked group returns `settings-unreadable` (`error.status` 409, CLI exit 65) with `error.data.location` and `error.data.reasons: ["settings_unreadable"]`. For personal preferences and themes, use the hosted `account` tool.
 
 The last change to each setting wins. If the reply gets lost, call `get` (or `get_device` after `update_device`) before trying again to avoid overwriting a newer choice.
 
@@ -654,7 +655,7 @@ The table covers connection failures. Read operations include listing and gettin
 | `connection-unauthorized` | `false` | `false` | Reconnect. Nothing ran. |
 | `internal` with `error.status` | `true` | `false` | The API returned `500` or `501`. Include `error.reference` when reporting the failure. |
 
-On a change, a `false` in this table can mean the change was already applied, except `api-not-sent` and `connection-unauthorized`. So after `api-unreachable`, `api-timeout`, `api-canceled`, `api-unreadable`, `api-blocked`, `api-overloaded`, `internal`, or the last row, the message says to read the current state first.
+On a change, a `false` in this table can mean the change was already applied, except `api-not-sent` and `connection-unauthorized`. So after `api-unreachable`, `api-timeout`, `api-canceled`, `api-unreadable`, `api-blocked`, `api-overloaded`, `internal` or the last row, the message says to read the current state first.
 
 If a forwarded tool call returns an HTML 403 page, OpenKnowledge reports `api-blocked` without quoting the page. Tell the user rather than retrying. Include the Cloudflare Ray ID (`error.data.cfRay`) when reporting the block to support if present.
 
@@ -798,4 +799,4 @@ Update the app or standalone CLI that provides the connection. On macOS, the CLI
 
 Reconnect the client to refresh tool descriptions. Start a new thread to refresh an in-app agent's skill. The desktop app updates the [discovery skill](../features/skills/built-in-skills.mdx#the-discovery-skill) in connected AI tools. It doesn't update [copies inside a brain](../features/skills/cloud-brains.mdx#openknowledges-own-skill).
 
-<PublicOnly>The [Claude Code marketplace plugin](/docs/integrations/claude-code#install) installs the discovery skill. Register MCP separately with `claude mcp add`.</PublicOnly>
+<PublicOnly>The [Claude Code marketplace plugin](../features/skills/reference.mdx#plugin-marketplace) installs the discovery skill. Register MCP separately with `claude mcp add`.</PublicOnly>

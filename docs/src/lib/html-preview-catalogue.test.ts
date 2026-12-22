@@ -7,7 +7,6 @@ import { buildReviewedHtmlPreviews, reviewedHtmlPreviewProps } from './html-prev
 
 const retiredSource = 'workflows/codebase-wiki.mdx';
 const requiredSources = [
-  'features/skills/index.mdx',
   'reference/agentic-search.mdx',
   'reference/core-concepts.md',
   'workflows/entity-vault.mdx',
@@ -61,7 +60,9 @@ test('does not excuse missing required files or a present retired file that cann
   expect(() => buildReviewedHtmlPreviews(root, approvals)).toThrow(/ENOENT.*codebase-wiki/);
   rmSync(link);
   rmSync(join(root, requiredSources[0]));
-  expect(() => buildReviewedHtmlPreviews(root, approvals)).toThrow(/ENOENT.*features\/skills/);
+  expect(() => buildReviewedHtmlPreviews(root, approvals)).toThrow(
+    /ENOENT.*reference\/agentic-search/,
+  );
 });
 
 test('does not excuse a policy error in a reviewed source that is present', () => {
@@ -76,7 +77,7 @@ test('does not let a reviewed filename authorize changed preview markup', () => 
   const { root, write, approvals } = fixture();
   write(requiredSources[0], '<p>A different preview at an approved path</p>');
   expect(() => buildReviewedHtmlPreviews(root, approvals)).toThrow(
-    /features\/skills.*approved digests/,
+    /reference\/agentic-search.*approved digests/,
   );
 });
 
@@ -100,7 +101,7 @@ test('accepts CRLF line endings in checked-out previews against LF-approved dige
     ['```html preview', crlfMarkup.replace('Multi-line', 'Tampered'), '```', ''].join('\r\n'),
   );
   expect(() => buildReviewedHtmlPreviews(root, approvals)).toThrow(
-    /features\/skills.*approved digests/,
+    /reference\/agentic-search.*approved digests/,
   );
 
   const realPage = readFileSync(join(process.cwd(), 'content', targetPath), 'utf8');

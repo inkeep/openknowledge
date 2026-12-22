@@ -22,13 +22,6 @@ interface ReviewedPreview {
 }
 
 const reviewedSources: Readonly<Record<string, readonly ReviewedPreview[]>> = {
-  'features/skills/index.mdx': [
-    {
-      digest: 'bc03662dcbedbac1ec063cf03b13a46a3c7e34f9c1bafc5a5ae3984897a0ded6',
-      reserve:
-        'h-[636px] @min-[297px]:h-[596px] @min-[317px]:h-[556px] @min-[541px]:h-[433px] @min-[570px]:h-[418px]',
-    },
-  ],
   'reference/agentic-search.mdx': [
     {
       digest: 'e46e7761d535f2c4280b43b9cd7375dc622d7520fa5e03dceeb4720e24c593cb',

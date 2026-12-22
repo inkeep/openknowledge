@@ -1,16 +1,14 @@
 ---
 title: Cursor
-description: Use OpenKnowledge with Cursor.
+description: Use OpenKnowledge from Cursor.
 icon: custom/Cursor
 ---
 
-OpenKnowledge works with Cursor through MCP plus an installed skill.
+Connect Cursor and its agent can read and write brains while it works.
 
-## Install
+## If you use the desktop app or the CLI [#brains-on-this-computer]
 
-<McpInstall editor="Cursor" />
-
-From a terminal, without the desktop app, register the MCP server for every project by adding an `openknowledge` entry to `~/.cursor/mcp.json` (create the file if it does not exist), then restart Cursor:
+Connect it under **Settings › Agent connections**, or, with the [CLI](/docs/ai-tools/cli) installed, add this entry to `~/.cursor/mcp.json`:
 
 ```json
 {
@@ -23,26 +21,26 @@ From a terminal, without the desktop app, register the MCP server for every proj
 }
 ```
 
-## Enable the project server
+It reaches brains on this computer, and cloud brains once the desktop app is signed in or you run `openknowledge login`. It doesn't include the [workspace tools](../reference/mcp.mdx#cloud-api-tools-beta) for sharing and publishing.
 
-If you connected Cursor through the desktop app, the user entry in `~/.cursor/mcp.json` starts automatically. You can ignore a disabled project entry.
+## If you only use cloud brains [#cloud-brains]
 
-If you only have a project entry, open **Customize > MCPs**, select `openknowledge` and enable the `.cursor/mcp.json` source. Cursor won't prompt you.
+Add this to `~/.cursor/mcp.json`, then choose `openknowledge` in Cursor and sign in:
 
-OpenKnowledge Beta registers as `openknowledge-beta` instead; see [Beta uses its own entry](/docs/reference/what-openknowledge-writes#beta-uses-its-own-entry).
+```json
+{
+  "mcpServers": {
+    "openknowledge": {
+      "url": "https://app.openknowledge.com/mcp"
+    }
+  }
+}
+```
 
-## Open with AI
+There's no API key, and Cursor gets the same access you have. This server can't read brains on this computer.
 
-Right-click a file or folder in the sidebar and choose **Open with AI ▸ Cursor Desktop**. For the current page, choose Cursor Desktop in **Ask AI**.
-
-Cursor opens your local folder and receives a prompt naming the selection. In a cloud brain, the desktop app sends a prompt naming the brain without opening a folder.
-
-## Verify
-
-Ask the agent:
+## Check it works
 
 <VerifyExec />
 
 If the tools are missing, restart Cursor.
-
-If OpenKnowledge couldn't edit `~/.cursor/mcp.json`, fix the file and reconnect Cursor under **Agent connections** in Settings.

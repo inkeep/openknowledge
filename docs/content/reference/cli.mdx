@@ -24,7 +24,7 @@ npm install -g @inkeep/openknowledge
 
 </PublicInstall>
 
-Updates preserve stored brain data. During early v1, flags and `--json` output can change between releases, including on Stable. Check the release notes before updating scripts.
+Updates preserve stored brain data. Before scripting, read the [CLI reference](./cloud-cli.mdx): flags and output can change during early v1.
 
 ## Set up a brain
 
@@ -104,9 +104,7 @@ openknowledge exec --help
 
 Use `openknowledge login` to include cloud brains. See the [cloud CLI reference](./cloud-cli.mdx) for account selection, folder sync and retries.
 
-Generated commands print YAML by default. Use `--json` for JSON or `--output-schema` to inspect the result format. By default, `exec` prints shell output, `skills installed` prints a list and `upload` prints a path.
-
-In a local folder without a selected or pinned brain, `skills import` prints text even with `--json` unless you pass `--scope global`.
+Generated commands print YAML by default. Add `--json` for JSON. See [Output and retries](./cloud-cli.mdx#output-and-retries) for each command's output.
 
 ## Manage local servers
 
@@ -195,7 +193,7 @@ openknowledge uninstall --dry-run --brain-path ./notes --brain-path "/path/to/Te
 
 ### What uninstall removes
 
-Copy any files you need from `~/.openknowledge/edit-backups/` and the cloud sync trash first. Normal Stable cleanup removes both.
+Copy any files you need from `~/.openknowledge/edit-backups/` and the [folder sync trash](./what-openknowledge-writes.mdx#deleted-files-kept-for-30-days) first. Normal Stable cleanup removes both.
 
 Uninstall tries to stop this edition's managed servers and background process. It removes its startup registration, credentials, terminal links, app data, managed MCP entries and bundled skills.
 
@@ -205,7 +203,7 @@ Uninstall tries to stop this edition's managed servers and background process. I
 | Beta and the separate invitation app | Each deletes its own local databases and keeps its backups. |
 | OpenKnowledge-OSS | Keeps databases, backups, user skills, legacy data, `custody.db` and pending cloud and folder work. |
 
-**`--purge-content` deletes this edition's local databases and backups and the shared `~/.openknowledge/skills` store.** For OpenKnowledge-OSS, it removes the entire `~/.openknowledge-oss` folder. Beta never removes Stable's databases or backups.
+Every edition's default uninstall keeps the shared `~/.openknowledge/skills` store. **`--purge-content` deletes this edition's local databases and backups and the shared `~/.openknowledge/skills` store.** For OpenKnowledge-OSS, it removes the entire `~/.openknowledge-oss` folder. Beta never removes Stable's databases or backups.
 
 ### What happens to selected folders
 

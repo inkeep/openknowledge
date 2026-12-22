@@ -1,73 +1,35 @@
 ---
-title: Claude
-description: Use OpenKnowledge with Claude Code, in the CLI or the Claude Desktop app.
+title: Claude Code
+description: Use OpenKnowledge from Claude Code, in a terminal or the Code tab of Claude Desktop.
 icon: custom/Claude
 ---
 
-Use Claude Code in a terminal or in the **Code** tab of Claude Desktop. For regular chats, see [Claude Desktop chat](#claude-desktop-chat).
+Connect Claude Code and it can read and write brains while it works, in a terminal or in the **Code** tab of Claude Desktop.
 
-## Install
+## If you use the desktop app or the CLI [#brains-on-this-computer]
 
-<McpInstall editor="Claude Code" />
-
-<PublicOnly>
-
-From a terminal, without the desktop app, add the skill through Claude Code's plugin marketplace, then register the MCP server for all your projects:
-
-```bash
-/plugin marketplace add inkeep/openknowledge-plugins
-/plugin install openknowledge@openknowledge-plugins
-```
-
-</PublicOnly>
+Connect it under **Settings › Agent connections**, or, with the [CLI](/docs/ai-tools/cli) installed, run:
 
 ```bash
 claude mcp add --scope user openknowledge -- openknowledge mcp
 ```
 
-<PublicOnly>Run the two `/plugin` lines inside a Claude Code session and `claude mcp add` in your shell. </PublicOnly> `/mcp` in a session then lists `openknowledge`.
+It reaches brains on this computer, and cloud brains once the desktop app is signed in or you run `openknowledge login`. It doesn't include the [workspace tools](../reference/mcp.mdx#cloud-api-tools-beta) for sharing and publishing. `/mcp` in a session then lists `openknowledge`.
 
-## Open with AI
+## If you only use cloud brains [#cloud-brains]
 
-Right-click a file or folder in the sidebar and choose **Open with AI ▸ Claude**. For the current page, choose Claude in **Ask AI**.
+```bash
+claude mcp add --transport http openknowledge https://app.openknowledge.com/mcp
+```
 
-Claude Code receives a prompt naming your selection and uses [MCP](/docs/features/agent-chat#open-with-ai) to read it.
+Start Claude Code, run `/mcp`, choose `openknowledge` and sign in. There's no API key, and Claude Code gets the same access you have. This server can't read brains on this computer.
 
-## Verify
-
-Open the brain in Claude Code and ask:
+## Check it works
 
 <VerifyExec subject="Claude Code" />
 
-If the tools are missing, restart Claude Code.
+If the tools are missing, restart Claude Code. If OpenKnowledge couldn't edit `~/.claude.json`, fix the file and reconnect **Claude** under **Agent connections** in Settings.
 
-If OpenKnowledge couldn't edit `~/.claude.json`, fix the file and reconnect **Claude** under **Agent connections** in Settings.
+## Claude Desktop chat [#claude-desktop-chat]
 
-OpenKnowledge Beta registers as `openknowledge-beta` instead; see [Beta uses its own entry](/docs/reference/what-openknowledge-writes#beta-uses-its-own-entry).
-
-## Live editing
-
-Ask Claude Code to open the page in OpenKnowledge to watch its edits.
-
-## Scheduled runs
-
-For a brain on this computer, use [desktop scheduled tasks](https://code.claude.com/docs/en/desktop-scheduled-tasks). A [cloud routine](https://code.claude.com/docs/en/routines) needs its own connection to the brain. It can’t use an MCP server registered only on your computer.
-
-See [Ingest meetings](../workflows/meeting-ingestion.mdx#automatically-on-a-schedule) for a worked example.
-
-## Claude Desktop chat
-
-Connect Claude Desktop during OpenKnowledge setup, then quit and reopen Claude Desktop.
-
-For manual setup, open the configuration file for your platform.
-
-- macOS uses `~/Library/Application Support/Claude/claude_desktop_config.json`.
-- Windows uses `%APPDATA%\Claude\claude_desktop_config.json`.
-
-Under `mcpServers`, add an `openknowledge` entry with `"command": "openknowledge"` and `"args": ["mcp"]`. If Claude Desktop can't find the command, use the full path from `which openknowledge` or `where openknowledge` on Windows.
-
-After relaunching, ask in any chat:
-
-<CopyPrompt>List the first 5 documents you come across in this brain.</CopyPrompt>
-
-Claude Desktop should call the OpenKnowledge `exec` tool and respond with some of your documents.
+Regular chats in Claude Desktop use the [Claude.ai](./claude-ai.mdx) connector, which reaches cloud brains only.

@@ -118,9 +118,22 @@ const nextConfig: NextConfig = {
       { source: '/docs/index/', destination: '/docs/get-started/overview', permanent: false },
       ...pageRedirects(
         '/docs/features/skills/manage-and-share',
-        '/docs/features/skills/symlink-skills',
+        '/docs/features/skills/find-and-install',
         true,
       ),
+      ...pageRedirects(
+        '/docs/features/skills/symlink-skills',
+        '/docs/features/skills/reference#link-skills-for-claude-code',
+      ),
+      ...pageRedirects(
+        '/docs/features/skills/install-team-skills',
+        '/docs/features/skills/for-teams#install-the-teams-skills',
+      ),
+      ...pageRedirects(
+        '/docs/features/skills/team-plugins',
+        '/docs/features/skills/for-teams#distribute-as-a-plugin',
+      ),
+      ...pageRedirects('/docs/ai-tools/connect-mcp', '/docs/integrations/claude-ai'),
       ...pageRedirects('/docs/get-started/install', '/docs/get-started/quickstart', true),
       {
         source: '/docs/features/ignore-patterns',

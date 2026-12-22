@@ -1,60 +1,27 @@
 ---
-title: Find and add skills
-description: Review a skill and add it to a brain or to this computer.
+title: Use a skill someone else wrote
+icon: LuDownload
+sidebarTitle: Install skills
+description: Find a skill on skills.sh or GitHub, check it, install it and keep it current.
 ---
 
-## Find one
+You want your agent to review drafts the way a good editor would, and someone has probably written that skill already. Here's how to find it, check it and keep it current.
 
-<Steps>
+## Find it
 
-<Step>
-
-### Open the catalog
-
-Hover over the **Skills Studio** header and click **Explore skills**. Search [skills.sh](https://skills.sh) by task, such as writing or research.
+In Skills Studio, hover the header and click **Explore skills**, then search [skills.sh](https://skills.sh) for the task, such as "writing feedback". If the skill lives in a GitHub repository, a Git URL, a folder or a `.zip` or `.skill` file, use **Upload** in the desktop app instead. Website sources go through your [network proxy settings](/docs/reference/configuration#website-skill-hosts).
 
 <Image src="/images/skills-studio/explore-skills.png" alt="The Add skill dialog with Explore selected and results for a writing search." width={1600} height={1630} />
 
-</Step>
-
-<Step>
-
-### Read it before you add it
-
-Open a result to review the instructions, bundled files, frontmatter and context cost.
+## Read it before you trust it
 
 <Callout type="warn">
-Skills can include scripts and permissions. Check `allowed-tools` and `hooks` as well as the scripts. OpenKnowledge keeps those settings when importing or updating a skill. It doesn't run the scripts during import.
-
-Agents working in a local or synced folder can read those permissions. In a cloud brain without a synced folder, desktop chats and terminal agents ignore both settings and use the permission mode you chose.
+A skill can carry scripts and permissions. Open it and check its scripts, `allowed-tools` and `hooks` before you add it. OpenKnowledge keeps them as written and doesn't run anything during import.
 </Callout>
 
-</Step>
+When it looks right, choose **Add to brain** so everyone using the brain gets it, or, in the desktop app, **Add to Global** to keep it on your computer. **Upload** always adds to Global. See [brain or global](./index.mdx#brain-or-global). Your tools pick it up the same way as a skill you [wrote yourself](./write-a-skill.mdx#try-it).
 
-<Step>
-
-### Add it
-
-- Choose **Add to brain** for [agents connected over MCP](./cloud-brains.mdx#skills-that-come-with-tool-results).
-- In the desktop app, choose **Add to Global** to install the skill in `~/.agents/skills` on this computer.
-
-When the preview shows **Added**, click **Open** to review the installed skill. If a different skill already uses the name, the preview tells you and leaves the existing skill in place.
-
-</Step>
-
-</Steps>
-
-Codex and Cursor read global skills directly. For Claude Code, [link the skill](./symlink-skills.mdx) into `~/.claude/skills`.
-
-## Bring one you already have
-
-In the desktop app, open **Upload**. Choose a GitHub repository, Git URL, folder, `.zip` or `.skill` file.
-
-Skills already in your AI tools' folders appear in the dock. Open one to edit it in place. For a read-only plugin skill, choose **Edit a copy**.
-
-### Website imports
-
-Use a public HTTPS address. OpenKnowledge rejects private addresses and imports through an [environment proxy](/docs/reference/configuration#environment-proxies). If your network permits direct access, add the host to `NO_PROXY`. See [Website skill hosts](/docs/reference/configuration#website-skill-hosts).
+Skills already sitting in your AI tools' folders show up in Skills Studio without importing.
 
 ## Keep it up to date
 

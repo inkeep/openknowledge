@@ -1,12 +1,5 @@
 {
   "title": "Features",
   "icon": "LuSparkles",
-  "pages": [
-    "editor",
-    "agent-chat",
-    "links",
-    "assets-and-embeds",
-    "../app/version-history",
-    "skills"
-  ]
+  "pages": ["editor", "agent-chat", "links", "assets-and-embeds", "../app/version-history"]
 }

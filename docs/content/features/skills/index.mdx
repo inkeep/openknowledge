@@ -6,144 +6,18 @@ sidebarTitle: Overview
 footer: false
 ---
 
-A **skill** tells an AI tool when and how to do a task. Write one beside your notes, and [supported tools can discover it](./cloud-brains.mdx#skills-that-come-with-tool-results).
+A **skill** is a short set of instructions that tells your AI tools how you like a task done. You write it once in a brain, and Claude Code, Cursor, Codex and other tools [pick it up](./cloud-brains.mdx#skills-that-come-with-tool-results) the next time that task comes up.
 
-```html preview
-<section class="skill-flow" aria-label="How one skill works across your AI tools">
-  <div class="flow-heading"><span>ONE SKILL, SHARED INSTRUCTIONS</span><span class="example-label">Try an example</span></div>
-  <div class="examples" role="group" aria-label="Example skill">
-    <button type="button" aria-pressed="true" data-example="meeting">Meeting notes</button>
-    <button type="button" aria-pressed="false" data-example="writing">Writing feedback</button>
-  </div>
-  <div class="flow">
-    <article class="recipe" aria-live="polite">
-      <div class="recipe-label">YOUR SKILL</div>
-      <h3 id="skill-name">meeting-notes</h3>
-      <p id="skill-when">When I share a meeting transcript…</p>
-      <ol id="skill-steps"><li>Capture decisions.</li><li>Assign action items.</li><li>Link the people involved.</li></ol>
-    </article>
-    <div class="connector" aria-hidden="true"><span></span><b>→</b></div>
-    <div class="tools">
-      <div class="recipe-label">YOUR AI TOOLS</div>
-      <div class="tool"><span>Claude Code</span><span class="status">Reads <b>meeting-notes</b></span></div>
-      <div class="tool"><span>Cursor</span><span class="status">Reads <b>meeting-notes</b></span></div>
-      <div class="tool"><span>Codex</span><span class="status">Reads <b>meeting-notes</b></span></div>
-      <p class="more">Other tools can read the same skill.</p>
-    </div>
-  </div>
-  <p class="caption">One set of instructions for multiple tools.</p>
-</section>
-<style>
-.skill-flow{padding:24px;background:linear-gradient(135deg,var(--accent-soft),transparent 65%)}
-.flow-heading{display:flex;justify-content:space-between;gap:12px;color:var(--muted-foreground);font-size:10px;letter-spacing:.1em;font-weight:650}
-.example-label{letter-spacing:0;font-weight:400;font-size:12px}
-.examples{display:flex;gap:6px;margin:12px 0 20px;flex-wrap:wrap}
-.examples button{font:inherit;font-size:13px;cursor:pointer;padding:6px 12px;color:var(--muted-foreground);background:var(--card);border:1px solid var(--border);border-radius:999px}
-.examples button[aria-pressed=true]{color:var(--accent-ink);border-color:var(--primary);background:var(--accent-soft)}
-.examples button:hover{border-color:var(--primary)}
-.examples button:focus-visible{outline:2px solid var(--primary);outline-offset:3px}
-.flow{display:grid;grid-template-columns:1.15fr 38px 1fr;align-items:center;gap:12px}
-.recipe{background:var(--card);padding:18px 20px;border:1px solid var(--border);border-radius:14px;box-shadow:0 5px 20px rgba(0,0,0,.03)}
-.recipe-label{font-size:10px;color:var(--muted-foreground);letter-spacing:.08em;font-weight:650}
-.recipe h3{font-family:ui-monospace,monospace;font-size:17px;margin:8px 0 5px;letter-spacing:-.03em}
-.recipe p{font-size:13px;color:var(--muted-foreground);margin:0 0 12px;min-height:39px}
-.recipe ol{font-size:14px;margin:0;padding-left:18px;line-height:1.8}
-.connector{display:flex;align-items:center;color:var(--primary)}
-.connector span{height:1px;background:var(--primary);flex:1;opacity:.45}
-.connector b{font-size:24px;font-weight:400}
-.tools{min-width:0}
-.tools>.recipe-label{margin-bottom:8px}
-.tool{border:1px solid var(--border);background:var(--card);border-radius:10px;padding:10px 12px;margin:7px 0;display:flex;flex-direction:column;gap:2px;font-weight:600;font-size:14px;transition:border-color .25s,transform .25s}
-.status{font-size:11px;font-weight:400;color:var(--muted-foreground)}
-.status b{color:var(--primary);margin-left:4px;font-family:ui-monospace,monospace}
-.more,.caption{color:var(--muted-foreground);font-size:12px}
-.more{margin:8px 0 0}
-.caption{margin:18px 0 0}
-.updating .tool{border-color:var(--primary);transform:translateX(3px)}
-@media(max-width:540px){.skill-flow{padding:18px}.flow{grid-template-columns:1fr;gap:12px}.connector{display:none}.recipe p{min-height:0}.tool{flex-direction:row;justify-content:space-between;align-items:center}.example-label{display:none}}
-@media(prefers-reduced-motion:reduce){.tool{transition:none}.updating .tool{transform:none}}
-</style>
-<script>
-var examples={meeting:{name:"meeting-notes",when:"When I share a meeting transcript…",steps:["Capture decisions.","Assign action items.","Link the people involved."]},writing:{name:"review-my-writing",when:"When I ask for feedback on a draft…",steps:["Lead with the main point.","Replace vague wording.","Keep the writer’s voice."]}};
-var buttons=document.querySelectorAll("[data-example]"),root=document.querySelector(".skill-flow"),steps=document.getElementById("skill-steps"),timer;
-buttons.forEach(function(button){button.addEventListener("click",function(){
-  var item=examples[button.dataset.example];
-  buttons.forEach(function(other){other.setAttribute("aria-pressed",String(other===button));});
-  document.getElementById("skill-name").textContent=item.name;
-  document.getElementById("skill-when").textContent=item.when;
-  steps.replaceChildren(...item.steps.map(function(text){var li=document.createElement("li");li.textContent=text;return li;}));
-  document.querySelectorAll(".tool .status b").forEach(function(el){el.textContent=item.name;});
-  clearTimeout(timer);
-  if(!matchMedia("(prefers-reduced-motion:reduce)").matches){root.classList.add("updating");timer=setTimeout(function(){root.classList.remove("updating");},650);}
-});});
-</script>
-```
+Start with whichever of these sounds like you:
 
-## Two ways people use Skills Studio
+- [Teach your agent how you like meeting notes](./write-a-skill.mdx). Write a skill or have an agent draft one, then watch your tools use it.
+- [Use a skill someone else wrote](./find-and-install.mdx). Find one on skills.sh or GitHub, read it, install it and keep it current.
+- [Give your whole team the same checklist](./for-teams.mdx). Keep skills in a shared repository that each teammate installs from.
 
-### For your own work [#you-are-teaching-your-own-ai-tools]
+## Brain or global? [#brain-or-global]
 
-Save instructions you repeat, such as how to format meeting notes or where to file research. Edit them like any other page. Changes need no separate publishing step.
+Put a skill in a **brain** when it's about that brain's work, like how its meeting notes are filed. It lives in the brain's `.agents/skills` folder, has version history, and reaches anyone using the brain, including agents connected over MCP.
 
-<Cards>
-  <Card title="Write a skill" href="/docs/features/skills/write-a-skill">
-    Write instructions yourself or ask an agent to draft them.
-  </Card>
-  <Card title="Find and add skills" href="/docs/features/skills/find-and-install">
-    Preview a skill in the catalog and install it.
-  </Card>
-  <Card title="Link skills into a tool's folder" href="/docs/features/skills/symlink-skills">
-    Let Claude Code read the same skill as other tools.
-  </Card>
-  <Card title="Skills OpenKnowledge ships" href="/docs/features/skills/built-in-skills">
-    Add or remove a built-in skill.
-  </Card>
-</Cards>
+Make it **global** when it's about you, like how you want feedback on your writing. It lives in `~/.agents/skills` on your computer and works in every folder, but it has no history and stays on this machine.
 
-### For your team [#you-are-setting-your-teams-skills-up]
-
-Keep shared skills in a Git repository. Each teammate chooses which skills to install and when to update them.
-
-<Cards>
-  <Card title="Share skills with your team" href="/docs/features/skills/for-teams">
-    Set up a repository and review changes together.
-  </Card>
-  <Card title="Install your team's skills" href="/docs/features/skills/install-team-skills">
-    Add the repository and choose your skills.
-  </Card>
-  <Card title="Keep team skills current" href="/docs/features/skills/team-updates">
-    Review updates without losing local changes.
-  </Card>
-  <Card title="Distribute as a plugin" href="/docs/features/skills/team-plugins">
-    Publish versioned releases for Claude Code.
-  </Card>
-</Cards>
-
-## Brain or global?
-
-| Choose | When to use it | Where new skills go |
-| --- | --- | --- |
-| **Brain** | Instructions for this brain, such as how to write its meeting notes | `.agents/skills` |
-| **Global** | Personal preferences you use across this computer | `~/.agents/skills` |
-
-Only brain skills have version history. Moving a skill between locations doesn't transfer its history.
-
-## Where to find Skills Studio
-
-Open **Skills Studio** at the bottom of the file sidebar. The web app lists skills in the current brain. The desktop app also lists global skills and lets you move skills between locations.
-
-- Tool icons show which folders contain the skill. Select **?** to see how agents find it.
-- Open a skill to see its source and any **Modified** status. Look under **More actions** for **Update** and **Revert** if available.
-- Turn on **Hidden files** in the file tree to open `SKILL.md` as a regular page.
-
-## Where skills live
-
-OpenKnowledge edits existing skills in their current folders. **Move to .agents** moves a skill to `.agents/skills` and leaves a link at the old path. If both copies are identical, it replaces the other copy with a link.
-
-Before choosing **Delete**, check the dialog for other tools that will lose access. See [Link skills into a tool's folder](./symlink-skills.mdx) and [Agents connected over MCP](./cloud-brains.mdx#agents-connected-over-mcp).
-
-## See also
-
-- [Developer reference](/docs/features/skills/reference)
-- [Agentic search](/docs/reference/agentic-search)
-- [LLM wiki](/docs/workflows/karpathy-llm-wiki)
+You can move a skill between the two later, but its history doesn't move with it. Skills Studio is at the bottom of the file sidebar. For exact folders and file layout, see the [developer reference](./reference.mdx).

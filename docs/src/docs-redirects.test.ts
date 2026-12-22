@@ -3,7 +3,7 @@ import nextConfig from '../next.config.ts';
 
 const pageSuffixes = ['', '/', '.md', '.mdx', '.html.md'];
 const permanentRenames = [
-  ['/docs/features/skills/manage-and-share', '/docs/features/skills/symlink-skills'],
+  ['/docs/features/skills/manage-and-share', '/docs/features/skills/find-and-install'],
   ['/docs/get-started/install', '/docs/get-started/quickstart'],
   ['/docs/get-started/obsidian', '/docs/migrate/obsidian'],
 ];
@@ -79,6 +79,31 @@ test('redirects the removed Git repositories page and its older URLs to Folder s
 });
 
 test.each([
+  ['symlink-skills', 'reference#link-skills-for-claude-code'],
+  ['install-team-skills', 'for-teams#install-the-teams-skills'],
+  ['team-plugins', 'for-teams#distribute-as-a-plugin'],
+])('redirects the merged Skills Studio page %s to the section that replaced it', (from, to) => {
+  const [page] = to.split('#');
+  for (const suffix of pageSuffixes) {
+    const source = `/docs/features/skills/${from}${suffix}`;
+    expect(bySource.get(source), source).toMatchObject({
+      destination: `/docs/features/skills/${suffix.startsWith('.') ? page + suffix : to}`,
+      permanent: false,
+    });
+  }
+});
+
+test('redirects the retired Connect AI tools page to the Claude.ai integration', () => {
+  for (const suffix of pageSuffixes) {
+    const source = `/docs/ai-tools/connect-mcp${suffix}`;
+    expect(bySource.get(source), source).toMatchObject({
+      destination: `/docs/integrations/claude-ai${suffix.startsWith('.') ? suffix : ''}`,
+      permanent: false,
+    });
+  }
+});
+
+test.each([
   ['/docs/features/cloud-brains', '/docs/get-started/overview', '#cloud'],
   ['/docs/features/cloud-projects', '/docs/get-started/overview', '#cloud'],
   ['/docs/plugins/okf', '/docs/reference/local-host-upgrade', '#editor-and-brain-settings'],
@@ -108,7 +133,6 @@ test.each([
   'ai-tools/agent-guide',
   'ai-tools/agent-memory',
   'ai-tools/cli',
-  'ai-tools/connect-mcp',
   'ai-tools/mcp-tools',
   'app/folder-sync',
   'app/version-history',

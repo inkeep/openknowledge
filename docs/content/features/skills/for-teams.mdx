@@ -1,17 +1,15 @@
 ---
-title: Share skills with your team
-description: Set up the repository your team installs skills from.
+title: Give your whole team the same checklist
+icon: LuUsers
+sidebarTitle: Share with your team
+description: Keep team skills in a Git repository that each teammate installs from.
 ---
 
-Keep shared instructions in a Git repository. Teammates choose what to install and when to update. The repository controls who can read and review the skills.
+Your team has a release checklist that lives in someone's head, and every agent does releases a little differently. Put it in a skill, keep the skill in a Git repository, and every teammate's agent follows the same steps.
 
-<Steps>
+## Put the skills in a repository
 
-<Step>
-
-### Put the skills in one repository
-
-Give each skill a folder with its own `SKILL.md` file.
+Give each skill its own folder with a `SKILL.md`. The repository can be private.
 
 ```text
 team-skills/
@@ -19,28 +17,28 @@ team-skills/
 │   └── SKILL.md
 ├── incident-response/
 │   └── SKILL.md
-└── release-notes/
+└── release-checklist/
     └── SKILL.md
 ```
 
-Include team conventions, such as what belongs in an incident timeline. Keep personal preferences in global skills. You can use a private repository.
+Open the repository as a brain, edit each `SKILL.md` like any page, and push for review.
 
-</Step>
+## Teammates install it [#install-the-teams-skills]
 
-<Step>
+Send teammates the repository name, such as `your-org/team-skills`. In the desktop app they open **Explore skills**, then **Upload**, paste the name and pick the skills they want.
 
-### Write them in OpenKnowledge
+Skills land under **Global** on their computer. Claude Code users also need [a link](./reference.mdx#link-skills-for-claude-code).
 
-Open the repository as an OpenKnowledge brain. Edit each `SKILL.md` as a page. The frontmatter appears in **Properties**. Commit and push the changes for teammates to review.
+## Roll out a change
 
-<Image src="/images/skills-studio/skill-in-repo.png" alt="A SKILL.md from a skills repository open as an ordinary page, its name and description shown as properties above the instructions." width={1600} height={916} />
+Edit the skill in the repository and push. Teammates pick **Update all from this source** in the source group's menu, which replaces their local edits without asking. See [Keep team skills current](./team-updates.mdx).
 
-See [Write a skill](./write-a-skill.mdx) for an example.
+## Or ship it as a plugin [#distribute-as-a-plugin]
 
-</Step>
+For numbered releases, publish the skills as a Claude Code plugin. Teammates add your marketplace, listing the plugin's folders after `--sparse`:
 
-</Steps>
+```bash
+claude plugin marketplace add https://github.com/your-org/team-skills.git --sparse .claude-plugin plugins
+```
 
-## Share the repository [#what-this-is-not]
-
-Send teammates the repository name and [installation instructions](./install-team-skills.mdx). Each person installs the skills they need.
+Plugin skills are read-only, so changes go through a new release.

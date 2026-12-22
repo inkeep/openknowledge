@@ -420,7 +420,7 @@ describe('the docs corpus through the real registry', () => {
 
   test('every page embedding the shared install block serves its steps', () => {
     const embedding = pages.filter((page) => page.source.includes('<McpInstall'));
-    expect(embedding.length).toBeGreaterThan(5);
+    expect(embedding.length).toBeGreaterThan(4);
     for (const page of embedding) {
       expect(output.get(page.slug), page.slug).toContain('depending on how you run OpenKnowledge');
     }
@@ -445,7 +445,7 @@ describe('the docs corpus through the real registry', () => {
 
   test('every authored preview fence survives as a fence, not as a base64 attribute', () => {
     const authored = pages.filter((page) => page.source.includes('```html preview'));
-    expect(authored.length).toBeGreaterThan(5);
+    expect(authored.length).toBeGreaterThan(4);
     for (const page of authored) {
       expect(output.get(page.slug), page.slug).toContain('```html preview');
     }

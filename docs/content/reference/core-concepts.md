@@ -212,7 +212,7 @@ if(!matchMedia("(prefers-reduced-motion:reduce)").matches)setInterval(function()
 
 ### Cite sources [#closed-loop-grounding]
 
-For example, save meeting notes in the brain and link to them from the decision page. See the [LLM wiki](../workflows/karpathy-llm-wiki.mdx) and [entity vault](../workflows/entity-vault.mdx) workflows.
+For example, save meeting notes in the brain and link to them from the decision page.
 
 ## Attribution and collaboration
 

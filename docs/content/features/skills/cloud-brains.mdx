@@ -1,5 +1,6 @@
 ---
 title: Skills in cloud brains
+icon: LuCloud
 description: Manage shared skills in Skills Studio and check which ones an agent can use.
 ---
 
@@ -22,7 +23,7 @@ A link lets multiple tools read the same skill. A copy is independent. If you ed
 
 **Move to .agents** replaces an identical copy with a link. If copies differ, Skills Studio lists each separately and tells you which copy to rename or delete first. Compare them before removing either one.
 
-[Link one skill or a whole skills folder](./symlink-skills.mdx) to share it across tools. A folder link also covers skills you add later.
+[Link one skill or a whole skills folder](./reference.mdx#link-skills-for-claude-code) to share it across tools. A folder link also covers skills you add later.
 
 <Callout type="warn">
 Deleting a link removes only the link. Deleting a skill through a linked folder removes the real skill. For example, if `.claude/skills` links to `.agents/skills`, deleting `.claude/skills/pdf` deletes `.agents/skills/pdf`.
@@ -45,7 +46,7 @@ Two actions permanently remove files.
 
 ## Agents connected over MCP
 
-[Connect your AI tool](../../ai-tools/connect-mcp.mdx) through hosted MCP or the desktop app. The same hosted address works for every cloud brain you can access. Select **?** in the Skills Studio header for connection help.
+Connect your AI tool, such as [Claude.ai](../../integrations/claude-ai.mdx), through hosted MCP or the desktop app. The same hosted address works for every cloud brain you can access. Select **?** in the Skills Studio header for connection help.
 
 When you ask an agent to use a skill, it can find the instructions in two steps.
 
@@ -108,4 +109,4 @@ Temporary copies omit `hooks` and `allowed-tools`. Chats in a synced folder read
 
 ## Folder brains
 
-In a local folder brain, agents can also read skill files on disk. See [Where skills live](./index.mdx#where-skills-live).
+In a local folder brain, agents can also read skill files on disk. See [Existing skills](./reference.mdx#existing-skills) for the folders OpenKnowledge reads.

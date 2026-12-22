@@ -153,7 +153,6 @@ test('Overview links to every Cloud guide in the docs collection and sidebar', a
     'ai-tools/agent-guide',
     'ai-tools/agent-memory',
     'ai-tools/cli',
-    'ai-tools/connect-mcp',
     'ai-tools/mcp-tools',
     'features/editor',
     'app/folder-sync',

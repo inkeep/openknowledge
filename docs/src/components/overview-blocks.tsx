@@ -88,9 +88,9 @@ export const PATHS: Path[] = [
     desc: 'Use with Claude, Cursor, Codex, OpenCode, OpenClaw, Pi, or Antigravity.',
   },
   {
-    href: '/docs/workflows/karpathy-llm-wiki',
-    title: 'Set up an LLM Wiki',
-    desc: 'Build a Karpathy-style LLM Wiki',
+    href: '/docs/features/skills/write-a-skill',
+    title: 'Write a skill',
+    desc: 'Teach your AI tools a task you repeat.',
   },
 ];
 

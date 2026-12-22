@@ -39,8 +39,8 @@ Use a scheduler that can reach both MCP servers. Ask the `brains` tool for the t
 Pull meetings from the recorder MCP from the past 7 days into the meetings/ folder of the <brain> brain. Write each one addressed as meetings/<source>-<source_meeting_id>.md so re-runs update in place and never duplicate meetings already present. To backfill older dates, widen the window once.
 ```
 
-- **Claude Code.** See [Scheduled runs](../integrations/claude-code.mdx#scheduled-runs) for local and remote access requirements.
-- **Codex.** The ChatGPT desktop app schedules it; Codex CLI runs it from OS cron: [Scheduled runs](../integrations/codex.mdx#scheduled-runs).
+- **Claude Code.** For a brain on this computer, use [desktop scheduled tasks](https://code.claude.com/docs/en/desktop-scheduled-tasks). A [cloud routine](https://code.claude.com/docs/en/routines) needs its own connection to the brain.
+- **Codex.** Use [Scheduled](https://learn.chatgpt.com/docs/automations) in the ChatGPT desktop app and keep it running, or schedule [`codex exec`](https://learn.chatgpt.com/docs/non-interactive-mode) with cron.
 - **OpenClaw.** [Connect OpenKnowledge](../integrations/openclaw.mdx#install) and your recorder to the gateway. Add a job like this one to check every 30 minutes.
 
 ```bash

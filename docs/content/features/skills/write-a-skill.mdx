@@ -1,45 +1,17 @@
 ---
-title: Write a skill
-description: Turn a task you repeat into instructions your AI tools can follow.
+title: Teach your agent how you like meeting notes
+icon: LuFilePenLine
+sidebarTitle: Write a skill
+description: Write a skill once and every AI tool you use follows it.
 ---
 
-This example turns a meeting transcript into decisions and action items.
+You paste meeting transcripts into Claude Code most days, and every time you explain the same thing: pull out the decisions, list who owns each action item, file the note under `meetings/`. A skill lets you say it once.
 
 <Image src="/images/skills-studio/skill-editor.png" alt="A meeting-notes skill in the editor, with its name and description in Properties and numbered instructions below." width={1600} height={1370} />
 
-<Callout type="info">
-You can also [ask an agent to write the skill](#have-an-agent-write-it).
-</Callout>
+## Write it
 
-## Write it yourself
-
-<Steps>
-
-<Step>
-
-### Create the skill
-
-Expand **Skills Studio** at the bottom of the file sidebar. Hover its header and click **New skill**. A new brain skill is saved in `.agents/skills` and opens in the editor.
-
-</Step>
-
-<Step>
-
-### Name it and say when to use it
-
-Give it a short name such as `meeting-notes`. Use lowercase letters, numbers, and hyphens.
-
-In **description**, explain when to use the skill.
-
-> Use when I paste a meeting transcript. Capture decisions, action items, and the person responsible for each one.
-
-</Step>
-
-<Step>
-
-### Write the instructions
-
-Adapt these instructions to match the folders in your brain.
+In Skills Studio, at the bottom of the file sidebar, click **New skill** and name it `meeting-notes`. Your agent reads the **description** to decide when to use the skill, so say when it applies. Then write the steps the way you'd explain them to a new teammate:
 
 ```markdown
 ---
@@ -57,71 +29,14 @@ description: Use when I paste a meeting transcript. Capture decisions, action it
 Keep the summary under ten lines. Quote a decision only when the wording matters.
 ```
 
-The name and description appear as properties. The instructions go below them. Changes save as you work.
+It saves as you type, with version history like any page.
 
-</Step>
+## Or have an agent write it [#have-an-agent-write-it]
 
-<Step>
+Install [the authoring skill](./built-in-skills.mdx#the-authoring-skill) and ask: "Write a skill that turns my meeting transcripts into decisions and action items." Or, at the end of a session that went well, say "Turn what we just did into a skill." Read the description before you rely on it.
 
-### Try it
+## Watch your tools pick it up [#try-it]
 
-Ask a connected AI tool to use `meeting-notes` on a transcript.
+Paste a transcript and ask for meeting notes. Codex, Cursor, GitHub Copilot, OpenCode and Pi read the brain's `.agents/skills` folder, and any agent [connected over MCP](./cloud-brains.mdx#agents-connected-over-mcp), Claude Code included, finds it through OpenKnowledge. To have Claude Code load it on its own and offer `/meeting-notes`, [link it into `.claude/skills`](./reference.mdx#link-skills-for-claude-code).
 
-Codex, Cursor, GitHub Copilot, OpenCode and Pi also read `.agents/skills` on disk. For Claude Code, connect over MCP or [link the skill into its folder](./symlink-skills.mdx).
-
-Refine the instructions after seeing the result. There is no separate publish step.
-
-</Step>
-
-</Steps>
-
-## Have an agent write it
-
-An agent can draft the skill for you, either from a description or from work you just finished together.
-
-<Steps>
-
-<Step>
-
-### Install the skill that teaches this
-
-Open **Explore skills** in Skills Studio, choose the **OpenKnowledge** filter, open `openknowledge-write-skill`, and choose **Add to brain**. In the desktop app, choose **Add to Global** instead to have it in every brain on this machine.
-
-</Step>
-
-<Step>
-
-### Ask for the skill you want
-
-> Write a skill that turns my meeting transcripts into decisions and action items, with each person linked to their page in `people/`.
-
-</Step>
-
-<Step>
-
-### Or turn a session you already had into a skill
-
-At the end of a session, ask your agent to save the steps you took.
-
-> We just worked out how to review a draft for this brain. Turn what we did into a skill so you do it the same way next time.
-
-</Step>
-
-<Step>
-
-### Review it
-
-Open the new skill in Skills Studio. Review the description and [try it](#try-it).
-
-</Step>
-
-</Steps>
-
-## Edit an existing skill
-
-Skills Studio lists skills it finds in your AI tools' folders.
-
-- Click a skill to open it. Changes save to the skill's own folder.
-- To ask an agent for help, describe the problem. For example, "The `meeting-notes` skill keeps missing action items. Fix its instructions."
-- For a read-only plugin skill, choose **Edit a copy**.
-- An edited import in a brain shows **Modified**. When you choose **Update**, confirm whether to keep your changes or replace them with the source version. See [Keep it up to date](./find-and-install.mdx#keep-it-up-to-date).
+If the notes come out wrong, edit the skill and try again.

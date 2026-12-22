@@ -64,13 +64,11 @@ openknowledge upload ./diagram.png --brain example-workspace/example-brain
 openknowledge open notes/plan.md --brain example-workspace/example-brain
 ```
 
-Put all `exec` options before the quoted command. Use `--workdir` to run it in a subfolder.
+For `exec` quoting, `--workdir` and other options, see [Read and edit files](/docs/reference/cloud-cli#read-and-edit-files).
 
 ## Command list
 
-See the [CLI reference](/docs/reference/cloud-cli) for flags, output and errors. Flags and JSON output can change during early v1 releases.
-
-Run `openknowledge` followed by a command. Add `--help` to see its options. Generated commands also accept `--schema` to show their inputs.
+Run `openknowledge` followed by a command. Add `--help` to see its options. The [CLI reference](/docs/reference/cloud-cli) covers flags, output and errors.
 
 ### Sign in and choose a brain
 
@@ -130,7 +128,7 @@ Run `openknowledge` followed by a command. Add `--help` to see its options. Gene
 | `settings` | Read or change brain and device settings. |
 | `start-at-login` | Choose what opens when you sign in to your computer. |
 | `update` | <PublicOnly otherwise="Internal builds do not update. Build a new copy from source with the same origins.">Check for updates and install them with the app open. The relaunch waits until your agents finish. For OpenKnowledge-OSS, rebuild from source.</PublicOnly> |
-| `uninstall` | Remove local app data and integrations. Preview with `uninstall --dry-run`. |
+| `uninstall` | Remove local app data and integrations. [Check what it removes](/docs/reference/cli#remove-openknowledge) and preview with `uninstall --dry-run`. |
 
 ### Get help
 
@@ -145,9 +143,7 @@ Run `openknowledge` followed by a command. Add `--help` to see its options. Gene
 
 <PublicOnly internal="uninstall">
 
-Back up unsynced edits and [check what uninstall removes](/docs/reference/cli#remove-openknowledge). Stable keeps local databases by default. Beta and the invitation edition delete their own databases.
-
-**`--purge-content` deletes this edition's local databases and backups, plus shared skills.**
+Back up unsynced edits and [check what uninstall removes](/docs/reference/cli#remove-openknowledge).
 
 </PublicOnly>
 

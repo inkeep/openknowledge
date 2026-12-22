@@ -1,5 +1,6 @@
 ---
 title: Developer reference
+icon: LuCode
 description: Where OpenKnowledge stores skills and how to manage them with the CLI or MCP.
 ---
 
@@ -27,7 +28,7 @@ OpenKnowledge creates new, imported and duplicated skills in `.agents/skills`. I
 
 **Move to .agents** moves a skill into `.agents/skills` and leaves a link at its old path. If the destination holds an identical copy, the original becomes a link. If the copies differ, compare them before moving. Both `.agents` and `.agents/skills` must be real folders.
 
-Moving between **Brain** and **Global** creates a skill in the destination's default folder. History and links don't transfer. Even a failed move can remove links you added with **Add custom path**. Check the source and destination before [adding links](./symlink-skills.mdx) again.
+Moving between **Brain** and **Global** creates a skill in the destination's default folder. History and links don't transfer. Even a failed move can remove links to the skill. Check the source and destination before [adding links](#link-skills-for-claude-code) again.
 
 If a move stops, check the source, destination and any older copies or backup paths listed in the message before retrying. If a temporary file stopped it, save any work you need outside all skill folders; renaming the file in place can still leave it in a folder the next move removes. If both versions remain, compare them before removing either one.
 
@@ -38,6 +39,31 @@ OpenKnowledge refreshes tracked copies of a global skill when the source changes
 OpenKnowledge discovers skills in `.agents/skills`, `.claude/skills`, `.cursor/skills`, `.codex/skills`, `.opencode/skills`, `.github/skills`, `.pi/skills` and supported plugin locations.
 
 Plugin skills are read-only. **Edit a copy** creates a separate skill that no longer receives plugin updates.
+
+## Link a skill for Claude Code [#link-skills-for-claude-code]
+
+Claude Code finds brain skills over MCP. Link a skill into `.claude/skills` to have Claude Code load it on its own and offer `/name`. From the brain folder:
+
+```bash
+mkdir -p .claude/skills
+ln -s ../../.agents/skills/meeting-notes .claude/skills/meeting-notes
+```
+
+For a global skill:
+
+```bash
+mkdir -p ~/.claude/skills
+ln -s ~/.agents/skills/meeting-notes ~/.claude/skills/meeting-notes
+```
+
+If `.claude/skills` doesn't exist yet, link the whole folder so new skills show up too:
+
+```bash
+mkdir -p .claude
+ln -s ../.agents/skills .claude/skills
+```
+
+Deleting files inside a linked folder deletes the originals, so `rm` only the link: `rm .claude/skills/meeting-notes` for one skill, or `rm .claude/skills` for the whole folder.
 
 ## CLI
 

@@ -72,17 +72,17 @@ test('projects the complete corpus, including generated API pages and navigation
     '[' + new URL(build.cloud).host + '](' + build.cloud + ')',
   );
   expect(pages.get('ai-tools/agent-guide')).toContain(build.site + '/docs/ai-tools/agent-guide.md');
-  expect(pages.get('ai-tools/connect-mcp')).toContain(
+  expect(pages.get('integrations/codex')).toContain(
     'codex mcp add ' + cli + ' --url ' + build.cloud + '/mcp',
   );
-  expect(pages.get('ai-tools/connect-mcp')).toContain('codex mcp login ' + cli);
+  expect(pages.get('integrations/codex')).toContain('codex mcp login ' + cli);
   expect(pages.get('ai-tools/cli')).toContain(cli + ' login --server ' + build.cloud);
   expect(pages.get('reference/cloud-cli')).toContain(cli + ' login --server ' + build.cloud);
   expect(pages.get('reference/cloud-cli')).toContain('Use this server for this environment.');
   expect(pages.get('reference/cloud-cli')).not.toContain('OK_CLOUD_ORIGIN');
   expect(pages.get('integrations/cursor')).toContain(`"command": "${cli}"`);
   expect(pages.get('integrations/hermes')).toContain('command: ' + cli);
-  expect(pages.get('integrations/codex')).toContain(`command = "${cli}"`);
+  expect(pages.get('integrations/codex')).toContain('codex mcp add ' + cli + ' -- ' + cli + ' mcp');
   expect(pages.get('get-started/quickstart')).toContain(
     'bundled with OpenKnowledge Internal ' + build.id,
   );

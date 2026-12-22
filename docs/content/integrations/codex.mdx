@@ -1,62 +1,32 @@
 ---
 title: Codex
-description: Use OpenKnowledge with Codex.
+description: Use OpenKnowledge from the Codex CLI, app and IDE extension.
 icon: custom/Codex
 ---
 
-OpenKnowledge works with Codex through MCP plus an installed skill.
+Connect Codex and it can read and write brains while it works. The CLI, the Codex app and the IDE extension share `~/.codex/config.toml`, so one setup covers all three.
 
-## Install
+## If you use the desktop app or the CLI [#brains-on-this-computer]
 
-<McpInstall editor="Codex" />
+Connect it under **Settings › Agent connections**, or, with the [CLI](/docs/ai-tools/cli) installed, run:
 
-## Trust the project
-
-The desktop app registers OpenKnowledge in your user configuration, `~/.codex/config.toml`. Project trust matters when you rely on a project’s `.codex/config.toml` instead.
-
-<Callout type="warn">
-  Codex applies trust at the Git repository root, so trusting a project trusts every `.codex/` directory in that repository, including hooks and execution policies that change which commands Codex runs without asking. Review them all before you trust a repository, especially one you cloned.
-</Callout>
-
-For unattended `codex exec` runs, review the project and answer the trust prompt interactively first. You can also record your decision in `~/.codex/config.toml` (or `$CODEX_HOME/config.toml` when set). For example, for a project you trust:
-
-```toml
-[projects.'/absolute/path/to/your/repo']
-trust_level = "trusted"
+```bash
+codex mcp add openknowledge -- openknowledge mcp
 ```
 
-Use the absolute path of the Git repository root. The key is a TOML literal string, so a Windows path needs no escaping: `[projects.'C:\Users\you\repo']`. See OpenAI's [advanced configuration](https://developers.openai.com/codex/config-advanced) docs.
+It reaches brains on this computer, and cloud brains once the desktop app is signed in or you run `openknowledge login`. It doesn't include the [workspace tools](../reference/mcp.mdx#cloud-api-tools-beta) for sharing and publishing.
 
-## Open with AI
+## If you only use cloud brains [#cloud-brains]
 
-Right-click a file or folder in the sidebar and choose **Open with AI ▸ Codex**. For the current page, choose Codex in **Ask AI**.
+```bash
+codex mcp add openknowledge --url https://app.openknowledge.com/mcp
+codex mcp login openknowledge
+```
 
-Codex receives a prompt naming your selection and uses [MCP](/docs/features/agent-chat#open-with-ai) to read it.
+The login opens a browser where you sign in. There's no API key, and Codex gets the same access you have. This server can't read brains on this computer.
 
-## Verify
-
-Open the brain in Codex and ask:
+## Check it works
 
 <VerifyExec />
 
-If the tools are missing, restart Codex. For a project entry, check that you trust the repository.
-
-If OpenKnowledge couldn't edit `~/.codex/config.toml`, fix the file and reconnect Codex under **Agent connections** in Settings.
-
-To register the server manually, add this section to `~/.codex/config.toml` or `$CODEX_HOME/config.toml`.
-
-```toml
-[mcp_servers.openknowledge]
-command = "openknowledge"
-args = ["mcp"]
-```
-
-OpenKnowledge Beta registers as `openknowledge-beta` instead; see [Beta uses its own entry](/docs/reference/what-openknowledge-writes#beta-uses-its-own-entry).
-
-## Scheduled runs
-
-Use [Scheduled](https://learn.chatgpt.com/docs/automations) in the ChatGPT desktop app. Keep the app running for tasks that need local files. Tasks use your default sandbox.
-
-For the CLI, schedule [`codex exec`](https://learn.chatgpt.com/docs/non-interactive-mode) with cron.
-
-For an example, see [Ingest meetings](../workflows/meeting-ingestion.mdx#automatically-on-a-schedule).
+If the tools are missing, restart Codex. If OpenKnowledge couldn't edit `~/.codex/config.toml`, fix the file and reconnect Codex under **Agent connections** in Settings.

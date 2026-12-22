@@ -2,7 +2,9 @@
   "title": "Integrations",
   "icon": "LuPlug",
   "pages": [
+    "claude-ai",
     "claude-code",
+    "chatgpt",
     "codex",
     "cursor",
     "opencode",
