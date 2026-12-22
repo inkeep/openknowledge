@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import type { AccountDeletionPreview } from '@/lib/data/account-deletion';
+import type { AccountDeletionOutcome, AccountDeletionPreview } from '@/lib/data/account-deletion';
 import {
   type AccountDeletionEvent,
   type AccountDeletionState,
@@ -120,12 +120,17 @@ describe('opening', () => {
 
 describe('dismissing', () => {
   test.each([
-    ['reviewing', reviewing],
-    ['entering', entering],
-  ] as const)('from %s closes and keeps the sent code', (_, state) => {
+    [
+      'reviewing',
+      reviewing,
+      { picks: { workspaces: new Map(), brains: new Map() }, notice: 'none' },
+    ],
+    ['entering', entering, null],
+  ] as const)('from %s closes and keeps the sent code and the review', (_, state, review) => {
     expect(transitionAccountDeletion(state, { kind: 'dismissed' })).toEqual({
       kind: 'closed',
       sent: state.kind === 'closed' || state.kind === 'leaving' ? null : state.sent,
+      review,
     });
   });
 
@@ -533,6 +538,63 @@ describe('picking who takes over', () => {
         workspaces: new Map([['ws_labs', { kind: 'hand-over', newOwnerId: 'user_priya' }]]),
       },
     });
+  });
+
+  const pickAlone = {
+    kind: 'workspace-picked',
+    workspaceId: 'ws_alone',
+    pick: { kind: 'hand-over', newOwnerId: 'user_jo' },
+  } as const;
+  const refusedWith = (outcome: AccountDeletionOutcome) =>
+    run(
+      opened,
+      pickLabs,
+      pickAlone,
+      requestCode,
+      codeSent(),
+      typed('123456'),
+      requestDeletion,
+      answered(outcome),
+    );
+  const overLimit = { kind: 'ownership-limit', newOwnerId: 'user_priya' } as const;
+
+  test.each<AccountDeletionOutcome>([
+    { kind: 'changed', preview: PREVIEW },
+    { kind: 'blocked', preview: PREVIEW },
+    overLimit,
+  ])(
+    'reopening after a $kind refusal returns to the picks and what was wrong with them',
+    (outcome) => {
+      const refused = refusedWith(outcome);
+
+      const reopened = transitionAccountDeletion(
+        transitionAccountDeletion(refused, { kind: 'dismissed' }),
+        opened,
+      );
+
+      expect(reopened).toEqual({
+        ...refused,
+        entry: { value: '', rejected: false },
+        focus: null,
+      });
+    },
+  );
+
+  test('a limit on one new Owner stays shown until a workspace moves off them', () => {
+    const refused = refusedWith(overLimit);
+
+    const elsewhere = transitionAccountDeletion(refused, {
+      ...pickAlone,
+      pick: { kind: 'delete' },
+    });
+    expect(elsewhere).toMatchObject({ kind: 'reviewing', notice: overLimit });
+
+    expect(
+      transitionAccountDeletion(elsewhere, {
+        ...pickLabs,
+        pick: { kind: 'hand-over', newOwnerId: 'user_jo' },
+      }),
+    ).toMatchObject({ kind: 'reviewing', notice: 'none' });
   });
 
   test('reopening with a code still usable restores the picks the code was asked for with', () => {

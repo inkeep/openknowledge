@@ -76,6 +76,7 @@ export type SettingsWriteFailure =
   | { readonly kind: 'refused' }
   | { readonly kind: 'hidden' }
   | { readonly kind: 'declined'; readonly refusal: KnownRefusal | GenericRefusal }
+  | { readonly kind: 'ownership-limit' }
   | { readonly kind: 'folder-sync-paused'; readonly message: string }
   | { readonly kind: 'unanswered' }
   | { readonly kind: 'failed' };
@@ -146,6 +147,7 @@ export function classifySettingsChangeFailure(
   const classified = classifyPublicApiError(error);
   if (publicApiChangeMayHaveApplied(classified)) return { kind: 'unanswered' };
   if (classified.source !== 'api') return { kind: 'failed' };
+  if (classified.cause === 'OWNED_WORKSPACE_LIMIT') return { kind: 'ownership-limit' };
   const data = classified.defined ? classified.data : undefined;
   switch (classified.code) {
     case 'UNAUTHORIZED':

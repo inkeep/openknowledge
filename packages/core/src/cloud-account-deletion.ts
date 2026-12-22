@@ -17,6 +17,7 @@ export const ACCOUNT_DELETION_ROUTES = {
 const ACCOUNT_DELETION_REFUSAL_CODES = [
   'forbidden',
   'account_deletion_blocked',
+  'OWNED_WORKSPACE_LIMIT',
   'rate_limited',
   'email_unavailable',
   'invalid_code',
@@ -201,6 +202,7 @@ export const AccountDeletionRefusalSchema = z.object({
   code: z.string(),
   preview: z.unknown().optional(),
   retryAt: z.string().optional(),
+  newOwnerId: z.string().optional(),
 });
 
 type AccountDeletionRefusalInput = z.input<typeof AccountDeletionRefusalSchema>;

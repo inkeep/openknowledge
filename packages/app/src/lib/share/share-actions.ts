@@ -50,6 +50,8 @@ export function shareFailureOf(error: unknown): ShareActionFailure {
   if (publicApiChangeMayHaveApplied(classified)) return { kind: 'unanswered' };
   if (classified.source !== 'api') return { kind: 'failed' };
   if (classified.cause === 'WORKSPACE_READ_ONLY') return { kind: 'read-only' };
+  if (classified.cause === 'MEMBER_LIMIT' || classified.cause === 'GUEST_WORKSPACE_LIMIT')
+    return { kind: 'sharing-conflict' };
   switch (classified.kind) {
     case 'unauthorized':
       return { kind: 'signed-out' };

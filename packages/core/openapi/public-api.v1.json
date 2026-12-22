@@ -2906,7 +2906,7 @@
           }
         },
         "required": ["code", "message", "data"],
-        "description": "You reached an account limit. Delete an item before adding another. `limit` names the resource and `maximum` the allowed count. Retrying the same request does not help.",
+        "description": "You reached an account limit. Free up space or leave a Guest Editor role before adding another. `limit` names the resource and `maximum` the allowed count. Retrying the same request does not help.",
         "additionalProperties": false
       },
       "SettingsFileLocation": {
@@ -27240,94 +27240,6 @@
           }
         }
       },
-      "MembersConflictResponse": {
-        "description": "Conflict",
-        "content": {
-          "application/json": {
-            "schema": {
-              "anyOf": [
-                {
-                  "$ref": "#/components/schemas/Conflict"
-                },
-                {
-                  "$ref": "#/components/schemas/BrainAccessBlocked"
-                },
-                {
-                  "$ref": "#/components/schemas/ConcurrentOperation"
-                },
-                {
-                  "$ref": "#/components/schemas/LastOwner"
-                },
-                {
-                  "$ref": "#/components/schemas/MembersIneligible"
-                },
-                {
-                  "$ref": "#/components/schemas/MemberLimit"
-                },
-                {
-                  "allOf": [
-                    {
-                      "$ref": "#/components/schemas/ErrorBody"
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "code": {
-                          "enum": ["PRINCIPAL_MISMATCH"],
-                          "x-enumDescriptions": {
-                            "PRINCIPAL_MISMATCH": "The request expected a different account than the one its credential signs in. Sign in again as the expected account, or drop the expected-account header. Retrying the same request does not help."
-                          }
-                        }
-                      }
-                    }
-                  ],
-                  "description": "An error this operation lists whose `data` has no fields of its own. `code` is one of the values below."
-                },
-                {
-                  "allOf": [
-                    {
-                      "$ref": "#/components/schemas/ErrorBody"
-                    },
-                    {
-                      "not": {
-                        "required": ["code"],
-                        "properties": {
-                          "code": {
-                            "enum": [
-                              "CONFLICT",
-                              "BRAIN_ACCESS_BLOCKED",
-                              "CONCURRENT_OPERATION",
-                              "LAST_OWNER",
-                              "MEMBERS_INELIGIBLE",
-                              "MEMBER_LIMIT",
-                              "PRINCIPAL_MISMATCH"
-                            ]
-                          }
-                        }
-                      }
-                    }
-                  ],
-                  "description": "An error this operation does not list, such as a code a later release added. A code the operation lists always matches its own schema."
-                }
-              ]
-            }
-          }
-        },
-        "headers": {
-          "openknowledge-min-app-version": {
-            "description": "Minimum app version required to make changes. Included with `client-outdated`.",
-            "schema": {
-              "type": "string"
-            }
-          },
-          "openknowledge-auth-error": {
-            "$ref": "#/components/headers/OpenknowledgeAuthError"
-          },
-          "Retry-After": {
-            "$ref": "#/components/headers/RetryAfter"
-          }
-        }
-      },
       "MeSettingsThemesPreconditionFailed": {
         "description": "Precondition Failed",
         "content": {
@@ -31988,12 +31900,14 @@
                             "code": {
                               "enum": [
                                 "ADMINISTRATOR_REQUIRED",
+                                "GUEST_WORKSPACE_LIMIT",
                                 "INVITATION_UNUSABLE",
                                 "PRINCIPAL_MISMATCH",
                                 "WORKSPACE_MEMBERSHIP_LIMIT"
                               ],
                               "x-enumDescriptions": {
                                 "ADMINISTRATOR_REQUIRED": "A workspace Admin or support needs to resolve a membership or sharing issue first. Ask an Admin to check membership and sharing limits, or contact support@openknowledge.com. Retrying the same request does not help.",
+                                "GUEST_WORKSPACE_LIMIT": "The account cannot join another guest workspace. Leave a guest workspace first. Retrying the same request does not help.",
                                 "INVITATION_UNUSABLE": "The invitation expired, was canceled or was already answered, or the sender lost permission to invite people. Ask for a new invitation. Retrying the same request does not help.",
                                 "PRINCIPAL_MISMATCH": "The request expected a different account than the one its credential signs in. Sign in again as the expected account, or drop the expected-account header. Retrying the same request does not help.",
                                 "WORKSPACE_MEMBERSHIP_LIMIT": "You reached the most workspaces an account can belong to. Leave a workspace before joining another. Workspace Admins cannot raise this limit. Retrying the same request does not help."
@@ -32044,6 +31958,7 @@
                                   "BRAIN_ACCESS_BLOCKED",
                                   "BRAIN_SETTING_UP",
                                   "CONCURRENT_OPERATION",
+                                  "GUEST_WORKSPACE_LIMIT",
                                   "INVITATION_UNUSABLE",
                                   "MEMBERS_INELIGIBLE",
                                   "MEMBER_LIMIT",
@@ -34441,12 +34356,14 @@
                             "code": {
                               "enum": [
                                 "IDEMPOTENCY_KEY_REUSED",
+                                "OWNED_WORKSPACE_LIMIT",
                                 "PERSONAL_WORKSPACE_LIMIT",
                                 "PRINCIPAL_MISMATCH",
                                 "WORKSPACE_MEMBERSHIP_LIMIT"
                               ],
                               "x-enumDescriptions": {
                                 "IDEMPOTENCY_KEY_REUSED": "The idempotency key was already used for a different request. Check whether the first request took effect before you send a new key. Retrying the same request does not help.",
+                                "OWNED_WORKSPACE_LIMIT": "This account cannot own another workspace. Transfer ownership of an existing workspace first. Retrying the same request does not help.",
                                 "PERSONAL_WORKSPACE_LIMIT": "You already have a Personal workspace. Each account can have one. Retrying the same request does not help.",
                                 "PRINCIPAL_MISMATCH": "The request expected a different account than the one its credential signs in. Sign in again as the expected account, or drop the expected-account header. Retrying the same request does not help.",
                                 "WORKSPACE_MEMBERSHIP_LIMIT": "You reached the most workspaces an account can belong to. Leave a workspace before joining another. Workspace Admins cannot raise this limit. Retrying the same request does not help."
@@ -34471,6 +34388,7 @@
                                   "CONFLICT",
                                   "CONCURRENT_OPERATION",
                                   "IDEMPOTENCY_KEY_REUSED",
+                                  "OWNED_WORKSPACE_LIMIT",
                                   "PERSONAL_WORKSPACE_LIMIT",
                                   "PRINCIPAL_MISMATCH",
                                   "WORKSPACE_MEMBERSHIP_LIMIT"
@@ -37308,9 +37226,14 @@
                           "type": "object",
                           "properties": {
                             "code": {
-                              "enum": ["ADMINISTRATOR_REQUIRED", "PRINCIPAL_MISMATCH"],
+                              "enum": [
+                                "ADMINISTRATOR_REQUIRED",
+                                "OWNED_WORKSPACE_LIMIT",
+                                "PRINCIPAL_MISMATCH"
+                              ],
                               "x-enumDescriptions": {
                                 "ADMINISTRATOR_REQUIRED": "A workspace Admin or support needs to resolve a membership or sharing issue first. Ask an Admin to check membership and sharing limits, or contact support@openknowledge.com. Retrying the same request does not help.",
+                                "OWNED_WORKSPACE_LIMIT": "This account cannot own another workspace. Transfer ownership of an existing workspace first. Retrying the same request does not help.",
                                 "PRINCIPAL_MISMATCH": "The request expected a different account than the one its credential signs in. Sign in again as the expected account, or drop the expected-account header. Retrying the same request does not help."
                               }
                             }
@@ -37344,6 +37267,7 @@
                                   "CONCURRENT_OPERATION",
                                   "LAST_OWNER",
                                   "MEMBER_REMOVED",
+                                  "OWNED_WORKSPACE_LIMIT",
                                   "PRINCIPAL_MISMATCH"
                                 ]
                               }
@@ -40569,13 +40493,174 @@
             "$ref": "#/components/responses/Unauthorized"
           },
           "403": {
-            "$ref": "#/components/responses/ForbiddenResponseWithAccountDeactivated"
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/ErrorBody"
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "enum": [
+                                "FORBIDDEN",
+                                "ACCOUNT_DEACTIVATED",
+                                "COMPANY_DOMAIN_GUEST_BLOCKED"
+                              ],
+                              "x-enumDescriptions": {
+                                "FORBIDDEN": "You don’t have permission to perform this operation.",
+                                "ACCOUNT_DEACTIVATED": "This account was deleted. Reactivate it or sign out. The `openknowledge-auth-error` header is `account_deactivated`. Retrying the same request does not help.",
+                                "COMPANY_DOMAIN_GUEST_BLOCKED": "This email matches a company domain. Invite the person as a paid Team member. Retrying the same request does not help."
+                              }
+                            }
+                          }
+                        }
+                      ],
+                      "description": "An error this operation lists whose `data` has no fields of its own. `code` is one of the values below."
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientRole"
+                    },
+                    {
+                      "$ref": "#/components/schemas/WorkspaceMembershipRequired"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/ErrorBody"
+                        },
+                        {
+                          "not": {
+                            "required": ["code"],
+                            "properties": {
+                              "code": {
+                                "enum": [
+                                  "FORBIDDEN",
+                                  "ACCOUNT_DEACTIVATED",
+                                  "COMPANY_DOMAIN_GUEST_BLOCKED",
+                                  "INSUFFICIENT_ROLE",
+                                  "WORKSPACE_MEMBERSHIP_REQUIRED"
+                                ]
+                              }
+                            }
+                          }
+                        }
+                      ],
+                      "description": "An error this operation does not list, such as a code a later release added. A code the operation lists always matches its own schema."
+                    }
+                  ]
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer challenge when the credential has insufficient scope.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "openknowledge-auth-error": {
+                "$ref": "#/components/headers/OpenknowledgeAuthError"
+              }
+            }
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
           },
           "409": {
-            "$ref": "#/components/responses/MembersConflictResponse"
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Conflict"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BrainAccessBlocked"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConcurrentOperation"
+                    },
+                    {
+                      "$ref": "#/components/schemas/LastOwner"
+                    },
+                    {
+                      "$ref": "#/components/schemas/MembersIneligible"
+                    },
+                    {
+                      "$ref": "#/components/schemas/MemberLimit"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/ErrorBody"
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "enum": ["PRINCIPAL_MISMATCH", "RECIPIENT_EDITOR_LIMIT"],
+                              "x-enumDescriptions": {
+                                "PRINCIPAL_MISMATCH": "The request expected a different account than the one its credential signs in. Sign in again as the expected account, or drop the expected-account header. Retrying the same request does not help.",
+                                "RECIPIENT_EDITOR_LIMIT": "This person cannot be added as an Editor. Keep Viewer access. Retrying the same request does not help."
+                              }
+                            }
+                          }
+                        }
+                      ],
+                      "description": "An error this operation lists whose `data` has no fields of its own. `code` is one of the values below."
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/ErrorBody"
+                        },
+                        {
+                          "not": {
+                            "required": ["code"],
+                            "properties": {
+                              "code": {
+                                "enum": [
+                                  "CONFLICT",
+                                  "BRAIN_ACCESS_BLOCKED",
+                                  "CONCURRENT_OPERATION",
+                                  "LAST_OWNER",
+                                  "MEMBERS_INELIGIBLE",
+                                  "MEMBER_LIMIT",
+                                  "PRINCIPAL_MISMATCH",
+                                  "RECIPIENT_EDITOR_LIMIT"
+                                ]
+                              }
+                            }
+                          }
+                        }
+                      ],
+                      "description": "An error this operation does not list, such as a code a later release added. A code the operation lists always matches its own schema."
+                    }
+                  ]
+                }
+              }
+            },
+            "headers": {
+              "openknowledge-min-app-version": {
+                "description": "Minimum app version required to make changes. Included with `client-outdated`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "openknowledge-auth-error": {
+                "$ref": "#/components/headers/OpenknowledgeAuthError"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            }
           },
           "412": {
             "$ref": "#/components/responses/AudienceAndDocumentsAndMembersPreconditionFailed"
@@ -40736,7 +40821,92 @@
             "$ref": "#/components/responses/NotFound"
           },
           "409": {
-            "$ref": "#/components/responses/MembersConflictResponse"
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Conflict"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BrainAccessBlocked"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConcurrentOperation"
+                    },
+                    {
+                      "$ref": "#/components/schemas/LastOwner"
+                    },
+                    {
+                      "$ref": "#/components/schemas/MembersIneligible"
+                    },
+                    {
+                      "$ref": "#/components/schemas/MemberLimit"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/ErrorBody"
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "enum": ["PRINCIPAL_MISMATCH"],
+                              "x-enumDescriptions": {
+                                "PRINCIPAL_MISMATCH": "The request expected a different account than the one its credential signs in. Sign in again as the expected account, or drop the expected-account header. Retrying the same request does not help."
+                              }
+                            }
+                          }
+                        }
+                      ],
+                      "description": "An error this operation lists whose `data` has no fields of its own. `code` is one of the values below."
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/ErrorBody"
+                        },
+                        {
+                          "not": {
+                            "required": ["code"],
+                            "properties": {
+                              "code": {
+                                "enum": [
+                                  "CONFLICT",
+                                  "BRAIN_ACCESS_BLOCKED",
+                                  "CONCURRENT_OPERATION",
+                                  "LAST_OWNER",
+                                  "MEMBERS_INELIGIBLE",
+                                  "MEMBER_LIMIT",
+                                  "PRINCIPAL_MISMATCH"
+                                ]
+                              }
+                            }
+                          }
+                        }
+                      ],
+                      "description": "An error this operation does not list, such as a code a later release added. A code the operation lists always matches its own schema."
+                    }
+                  ]
+                }
+              }
+            },
+            "headers": {
+              "openknowledge-min-app-version": {
+                "description": "Minimum app version required to make changes. Included with `client-outdated`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "openknowledge-auth-error": {
+                "$ref": "#/components/headers/OpenknowledgeAuthError"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            }
           },
           "412": {
             "$ref": "#/components/responses/AudienceAndDocumentsAndMembersPreconditionFailed"
@@ -40809,7 +40979,7 @@
       "post": {
         "operationId": "brains_leave",
         "summary": "Leave a brain",
-        "description": "Removes your own direct brain role without needing sharing permission (inherited workspace access may remain). Send no body.\n\n### Required permissions\n\nRequires `can_view` on the brain and `can_discover` on the workspace. The last Owner must assign another Owner before leaving (`LAST_OWNER`). Leaving cancels your pending invitations that include this brain.",
+        "description": "Removes your own direct brain role without needing sharing permission (inherited workspace access may remain). Send no body.\n\n### Required permissions\n\nRequires `can_view` on the brain and `participant` on the workspace. The last Owner must assign another Owner before leaving (`LAST_OWNER`). Leaving cancels your pending invitations that include this brain.",
         "tags": ["brains"],
         "parameters": [
           {
@@ -40855,7 +41025,7 @@
             "$ref": "#/components/responses/Unauthorized"
           },
           "403": {
-            "$ref": "#/components/responses/ForbiddenOrAccountDeactivatedOrWorkspaceMembershipRequired"
+            "$ref": "#/components/responses/ForbiddenOrAccountDeactivated"
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
@@ -40985,14 +41155,14 @@
               "kind": "brain-relation",
               "workspace": {
                 "object": "workspace",
-                "relation": "can_discover"
+                "relation": "participant"
               },
               "brain": {
                 "object": "brain",
                 "relation": "can_view"
               }
             },
-            "text": "Requires `can_view` on the brain and `can_discover` on the workspace. The last Owner must assign another Owner before leaving (`LAST_OWNER`). Leaving cancels your pending invitations that include this brain."
+            "text": "Requires `can_view` on the brain and `participant` on the workspace. The last Owner must assign another Owner before leaving (`LAST_OWNER`). Leaving cancels your pending invitations that include this brain."
           },
           "idempotent": false
         }
@@ -46256,9 +46426,6 @@
                       "$ref": "#/components/schemas/ConcurrentOperation"
                     },
                     {
-                      "$ref": "#/components/schemas/InvitationRequired"
-                    },
-                    {
                       "allOf": [
                         {
                           "$ref": "#/components/schemas/ErrorBody"
@@ -46267,8 +46434,13 @@
                           "type": "object",
                           "properties": {
                             "code": {
-                              "enum": ["PRINCIPAL_MISMATCH", "SHARING_CONFLICT"],
+                              "enum": [
+                                "GUEST_WORKSPACE_LIMIT",
+                                "PRINCIPAL_MISMATCH",
+                                "SHARING_CONFLICT"
+                              ],
                               "x-enumDescriptions": {
+                                "GUEST_WORKSPACE_LIMIT": "The account cannot join another guest workspace. Leave a guest workspace first. Retrying the same request does not help.",
                                 "PRINCIPAL_MISMATCH": "The request expected a different account than the one its credential signs in. Sign in again as the expected account, or drop the expected-account header. Retrying the same request does not help.",
                                 "SHARING_CONFLICT": "The request conflicts with the document’s current sharing settings. Retrying the same request does not help."
                               }
@@ -46277,6 +46449,12 @@
                         }
                       ],
                       "description": "An error this operation lists whose `data` has no fields of its own. `code` is one of the values below."
+                    },
+                    {
+                      "$ref": "#/components/schemas/InvitationRequired"
+                    },
+                    {
+                      "$ref": "#/components/schemas/MemberLimit"
                     },
                     {
                       "$ref": "#/components/schemas/TeamWorkspaceRequired"
@@ -46298,7 +46476,9 @@
                                   "CONFLICT",
                                   "BRAIN_ACCESS_BLOCKED",
                                   "CONCURRENT_OPERATION",
+                                  "GUEST_WORKSPACE_LIMIT",
                                   "INVITATION_REQUIRED",
+                                  "MEMBER_LIMIT",
                                   "PRINCIPAL_MISMATCH",
                                   "SHARING_CONFLICT",
                                   "TEAM_WORKSPACE_REQUIRED",

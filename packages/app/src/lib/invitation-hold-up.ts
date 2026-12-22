@@ -13,6 +13,14 @@ export type InvitationHoldUp =
   | { readonly reason: 'brain-access-blocked' }
   | { readonly reason: 'brain-setting-up' };
 
+export type GuestLimit = 'guest-limit' | 'guest-workspace-limit';
+
+export function guestLimitOf(failure: PublicApiFailure): GuestLimit | null {
+  if (failure.cause === 'MEMBER_LIMIT') return 'guest-limit';
+  if (failure.cause === 'GUEST_WORKSPACE_LIMIT') return 'guest-workspace-limit';
+  return null;
+}
+
 export function invitationHoldUp(
   publicApi: PublicApiModule,
   failure: PublicApiFailure,

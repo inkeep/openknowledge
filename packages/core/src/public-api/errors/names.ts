@@ -120,6 +120,7 @@ export const ERROR_NAMES = {
   'comments-forbidden':
     'The caller may not make this comment change: they may not comment here, or, with the reason not_author, someone else wrote the message or started the thread.',
   'comments-state-invalid': 'The comment thread is not in a state that allows this change.',
+  'company-domain-guest-blocked': 'Invite this person as a paid Team member.',
   'company-domain-refused': 'The email domain cannot be used as a company domain.',
   'company-domain-required':
     'Sending invitations needs an email address at an approved company domain.',
@@ -323,6 +324,8 @@ export const ERROR_NAMES = {
   'output-too-large': "The command's output is over the size limit.",
   'outside-brain': 'The path is outside the brain.',
   'outside-company-domains': 'Members can only invite people at their own company domain.',
+  'guest-workspace-limit': 'The account cannot join another guest workspace.',
+  'owned-workspace-limit': 'The account cannot own another workspace.',
   'overwrite-unread': 'The command would replace a version it has not read.',
   'page-extension': 'The extension is invalid for a Markdown document.',
   'paid-subscription': 'The workspace has a paid subscription, which blocks this change.',
@@ -341,6 +344,7 @@ export const ERROR_NAMES = {
   'principal-not-available': "The caller's identity is not available right now.",
   'rate-limited': 'Too many requests; wait and try again.',
   'read-failed': 'A file could not be read.',
+  'recipient-editor-limit': 'This person cannot be added as an Editor.',
   'recipient-is-guest': 'The person is a guest; share the document with them instead.',
   'recipient-is-member': 'The person is already a member.',
   'registry-unreachable': 'The skill registry could not be reached.',

@@ -34,6 +34,8 @@ export function CreateWorkspaceActions({
         return t`Your workspace could not be created. Try again.`;
       case 'membership-limit':
         return t`You've reached the workspace membership limit.`;
+      case 'ownership-limit':
+        return t`You've reached the limit for workspaces you can own. Leave or delete one first.`;
       case 'personal-workspace-limit':
         return t`You already have a personal workspace.`;
     }

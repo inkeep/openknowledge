@@ -32,6 +32,7 @@ export type AccountDeletionCodeOutcome =
 
 export type AccountDeletionOutcome =
   | { readonly kind: 'deleted' }
+  | { readonly kind: 'ownership-limit'; readonly newOwnerId: string }
   | { readonly kind: 'wrong-code' }
   | { readonly kind: 'too-many-attempts' }
   | { readonly kind: 'expired' }
@@ -52,6 +53,7 @@ interface Refusal {
   readonly receivedCode: string;
   readonly preview: AccountDeletionPreview | null;
   readonly retryAt: string | null;
+  readonly newOwnerId: string | null;
 }
 
 function send(accountId: string, path: string, init: RequestInit = {}): Promise<Response> {
@@ -111,6 +113,7 @@ async function refusalOf(path: string, response: Response): Promise<Refusal | nu
     preview:
       parsed.data.preview === undefined ? null : previewOf(path, response, parsed.data.preview),
     retryAt: apiTime(parsed.data.retryAt),
+    newOwnerId: parsed.data.newOwnerId ?? null,
   };
 }
 
@@ -191,6 +194,10 @@ export async function requestAccountDeletion(
   if (session.handlesAccountAnswer(response)) return { kind: 'account-answer-handled' };
   const refusal = await refusalOf(path, response);
   switch (refusal?.code) {
+    case 'OWNED_WORKSPACE_LIMIT':
+      if (refusal.newOwnerId !== null)
+        return { kind: 'ownership-limit', newOwnerId: refusal.newOwnerId };
+      break;
     case 'invalid_code':
       return { kind: 'wrong-code' };
     case 'too_many_attempts':

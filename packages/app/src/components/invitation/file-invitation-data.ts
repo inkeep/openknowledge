@@ -1,7 +1,7 @@
 import type { PublicApiClient, PublicApiOutputs } from '@inkeep/openknowledge-core/public-api';
 import { siteAddress } from '@/lib/app-route';
 import { endAccountSession } from '@/lib/data/resource';
-import { invitationHoldUp } from '@/lib/invitation-hold-up';
+import { type GuestLimit, guestLimitOf, invitationHoldUp } from '@/lib/invitation-hold-up';
 import type { PublicApiFailure } from '@/lib/public-api-failure-data';
 
 export type FileInvitationPreview = Extract<
@@ -16,12 +16,14 @@ export interface FileInvitationLink {
 
 type SignedInAccount = PublicApiOutputs['me']['get'];
 
+type PendingReason = 'workspace-read-only' | 'busy' | GuestLimit;
+
 export type FileInvitationView =
   | { readonly kind: 'deactivated'; readonly account: SignedInAccount }
   | { readonly kind: 'unsupported' }
   | { readonly kind: 'not-found' }
   | { readonly kind: 'unavailable' }
-  | { readonly kind: 'workspace-read-only' }
+  | { readonly kind: PendingReason }
   | { readonly kind: 'ended'; readonly preview: FileInvitationPreview }
   | { readonly kind: 'signed-out'; readonly preview: FileInvitationPreview }
   | {
@@ -54,15 +56,16 @@ export function fileInvitationHref(link: FileInvitationLink): string {
   return `/file-invitations/${encodeURIComponent(link.invitationId)}?${new URLSearchParams({ token: link.token })}`;
 }
 
-type FailureKind = PublicApiFailure['kind'] | 'account-deactivated' | 'workspace-read-only';
+type FailureKind = PublicApiFailure['kind'] | 'account-deactivated' | PendingReason;
 
 async function failureKind(error: unknown): Promise<FailureKind> {
   const publicApi = await import('@inkeep/openknowledge-core/public-api');
   if (publicApi.isAccountDeactivatedRefusal(error)) return 'account-deactivated';
   const failure = publicApi.classifyPublicApiError(error);
-  if (invitationHoldUp(publicApi, failure)?.reason === 'workspace-read-only') {
-    return 'workspace-read-only';
-  }
+  const guestLimit = guestLimitOf(failure);
+  if (guestLimit !== null) return guestLimit;
+  const holdUp = invitationHoldUp(publicApi, failure)?.reason;
+  if (holdUp === 'workspace-read-only' || holdUp === 'busy') return holdUp;
   if (failure.kind === 'unauthorized') endAccountSession();
   return failure.kind;
 }
@@ -122,7 +125,13 @@ async function acceptedView(
     signal.throwIfAborted();
     const kind = await failureKind(error);
     if (kind === 'account-deactivated') return deactivatedAccount(api, signal, 'accept', error);
-    if (kind === 'workspace-read-only') return { kind };
+    if (
+      kind === 'workspace-read-only' ||
+      kind === 'busy' ||
+      kind === 'guest-limit' ||
+      kind === 'guest-workspace-limit'
+    )
+      return { kind };
     if (kind === 'conflict' || kind === 'not-found' || kind === 'forbidden')
       return { kind: 'ended', preview };
     if (kind === 'unauthorized') return { kind: 'signed-out', preview };

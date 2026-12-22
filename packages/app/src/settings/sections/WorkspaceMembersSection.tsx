@@ -810,6 +810,8 @@ function ManagedMemberRow({
     location: workspaceName,
     open: controls.open,
     describeFailure: (failure) => {
+      if (failure.kind === 'ownership-limit')
+        return t`${name} already owns the maximum number of workspaces.`;
       if (failure.kind !== 'declined') return undefined;
       switch (failure.refusal.reason) {
         case 'last_owner':

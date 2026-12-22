@@ -1751,6 +1751,82 @@ describe('handing over what only you own', () => {
     expect(within(reopened).getByRole('button', { name: 'Email me a code' })).toBeDisabled();
   });
 
+  test('returns to the Owner choices when a handover would exceed the ownership limit', async () => {
+    const { dialog, state, posts } = await openDialog(OWNER_PREVIEW);
+    const navigations = catchPageNavigations();
+    await choose(dialog, 'What happens to Labs', /^Priya Shah/);
+    await choose(dialog, 'What happens to Alone', /^Delete with my account$/);
+    await toCodeStep(dialog);
+    state.deletionAnswers.push(refusal(409, 'OWNED_WORKSPACE_LIMIT', { newOwnerId: PRIYA.userId }));
+
+    await submitCode(dialog, '123456');
+
+    const review = within(dialog);
+    await waitFor(() =>
+      expect(lines(dialog)).toContain(
+        'Priya Shah would own too many workspaces. Choose another Owner.',
+      ),
+    );
+    await waitFor(() =>
+      expect(document.activeElement?.textContent).toBe(
+        'Priya Shah would own too many workspaces. Choose another Owner.',
+      ),
+    );
+    expect(review.queryByRole('textbox', { name: 'Code' })).toBeNull();
+    expect(review.getByRole('combobox', { name: 'What happens to Labs' })).toBeVisible();
+    expect(navigations).toHaveLength(0);
+
+    await choose(dialog, 'What happens to Labs', /^Jordan Lee/);
+    await userEvent.click(review.getByRole('button', { name: 'Continue' }));
+    expect(await review.findByRole('textbox', { name: 'Code' })).toHaveValue('123456');
+    await userEvent.click(review.getByRole('button', { name: 'Delete account' }));
+    await waitFor(() => expect(navigations).toHaveLength(1));
+    expect(posts('/v1/me/deletion/code')).toHaveLength(1);
+    expect(posts('/v1/me/deletion').at(-1)?.body).toMatchObject({
+      code: '123456',
+      workspaces: [
+        { workspaceId: LABS.workspaceId, action: 'hand_over', newOwnerId: JORDAN.userId },
+        { workspaceId: 'ws_alone', action: 'delete' },
+      ],
+    });
+  });
+
+  test('an ownership limit is no longer shown once the workspace picked for that person leaves the list', async () => {
+    const limit = 'Priya Shah would own too many workspaces. Choose another Owner.';
+    const preview: AccountDeletionPreview = {
+      ...OWNER_PREVIEW,
+      workspaceMembers: [
+        { workspaceId: LABS.workspaceId, members: [{ ...PRIYA, role: 'admin' }] },
+        { workspaceId: 'ws_alone', members: [{ ...PRIYA, role: 'member' }] },
+      ],
+    };
+    const { dialog, state } = await openDialog(preview);
+    await choose(dialog, 'What happens to Labs', /^Priya Shah/);
+    await choose(dialog, 'What happens to Alone', /^Delete with my account$/);
+    await toCodeStep(dialog);
+    state.deletionAnswers.push(refusal(409, 'OWNED_WORKSPACE_LIMIT', { newOwnerId: PRIYA.userId }));
+    await submitCode(dialog, '123456');
+    await waitFor(() => expect(lines(dialog)).toContain(limit));
+
+    state.preview = {
+      ...preview,
+      digest: 'digest-fresh',
+      soleOwnedWorkspaces: preview.soleOwnedWorkspaces.filter(
+        ({ workspaceId }) => workspaceId !== LABS.workspaceId,
+      ),
+      deletedBrains: [],
+    };
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    const zone = screen.getByRole('region', { name: 'Danger zone' });
+    await userEvent.click(within(zone).getByRole('button', { name: 'Delete account' }));
+
+    const reopened = await screen.findByRole('alertdialog', { name: 'Delete account?' });
+    await within(reopened).findByRole('button', { name: /^Workspaces only you own · 1/ });
+    expect(lines(reopened)).not.toContain(limit);
+    expect(within(reopened).getByRole('button', { name: 'Continue' })).toBeEnabled();
+  });
+
   test('a new Owner who left since the preview is dropped from the refreshed list, and the code waits for a new pick', async () => {
     const { dialog, state, posts } = await openDialog(OWNER_PREVIEW);
     const navigations = catchPageNavigations();

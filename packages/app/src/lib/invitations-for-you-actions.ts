@@ -16,7 +16,7 @@ import {
   classifyInvitationAnswerFailure,
   type SeatFailure,
 } from '@/lib/invitation-answer-failure';
-import type { InvitationHoldUp } from '@/lib/invitation-hold-up';
+import { type GuestLimit, guestLimitOf, type InvitationHoldUp } from '@/lib/invitation-hold-up';
 import type { InvitationForYou, JoinRow } from '@/lib/invitations-for-you';
 import { workspaceArrivalPath } from '@/lib/workspace-arrival';
 
@@ -46,16 +46,18 @@ function isOffline(): boolean {
 interface AnswerFailure {
   readonly reason: InvitationAnswerFailure;
   readonly classified: ClassifiedAnswerFailure;
+  readonly guestLimit: GuestLimit | null;
 }
 
 async function answerFailure(error: unknown, offlineBeforeCall: boolean): Promise<AnswerFailure> {
   const publicApi = await import('@inkeep/openknowledge-core/public-api');
-  const classified = classifyInvitationAnswerFailure(
-    publicApi,
-    publicApi.classifyPublicApiError(error),
-    offlineBeforeCall,
-  );
-  return { reason: inboxFailure(classified), classified };
+  const failure = publicApi.classifyPublicApiError(error);
+  const classified = classifyInvitationAnswerFailure(publicApi, failure, offlineBeforeCall);
+  return {
+    reason: inboxFailure(classified),
+    classified,
+    guestLimit: guestLimitOf(failure),
+  };
 }
 
 function inboxFailure(failure: ClassifiedAnswerFailure): InvitationAnswerFailure {
@@ -323,9 +325,11 @@ export async function declineInvitationForYou(
   }
 }
 
+export type FileInvitationOpenFailure = InvitationAnswerFailure | GuestLimit;
+
 export type FileInvitationOpenResult =
   | { readonly ok: true; readonly address: string }
-  | { readonly ok: false; readonly reason: InvitationAnswerFailure };
+  | { readonly ok: false; readonly reason: FileInvitationOpenFailure };
 
 export async function acceptFileInvitationForYou(
   api: PublicApiClient,
@@ -343,8 +347,8 @@ export async function acceptFileInvitationForYou(
     if (accepted.kind !== 'document') return { ok: false, reason: 'failed' };
     return { ok: true, address: siteAddress(accepted.url) };
   } catch (error) {
-    const { reason } = await answerFailure(error, offlineBeforeCall);
+    const { reason, guestLimit } = await answerFailure(error, offlineBeforeCall);
     if (reason === 'unusable') refresh();
-    return { ok: false, reason };
+    return { ok: false, reason: guestLimit ?? reason };
   }
 }

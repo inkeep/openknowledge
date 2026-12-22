@@ -1094,6 +1094,9 @@ msgstr "{name} (menggandakan…)"
 msgid "{name} already has a different page with the same name, so your writing can't be moved there. Download it, or discard it from the brain that couldn't be set up."
 msgstr "{name} sudah memiliki halaman lain dengan nama yang sama, jadi tulisan Anda tidak dapat dipindahkan ke sana. Unduh, atau buang dari otak yang gagal disiapkan."
 
+msgid "{name} already owns the maximum number of workspaces."
+msgstr "{name} sudah memiliki jumlah ruang kerja maksimum."
+
 msgid "{name} can still open this page, because everyone in {workspace} can."
 msgstr "{name} masih dapat membuka halaman ini, karena semua orang di {workspace} dapat membukanya."
 
@@ -1279,6 +1282,9 @@ msgstr "{names} sekarang Pemilik {brainName}"
 
 msgid "{needYou} · {couldNot}"
 msgstr "{needYou} · {couldNot}"
+
+msgid "{newOwner} would own too many workspaces. Choose another Owner."
+msgstr "{newOwner} akan melampaui batas kepemilikan ruang kerja. Pilih Pemilik lain."
 
 msgid "{nodeCount, plural, one {# node} other {# nodes}}"
 msgstr "{nodeCount, plural, other {# simpul}}"
@@ -2924,6 +2930,9 @@ msgstr "Minta {inviter} untuk mengundang Anda ke {workspace} lagi."
 
 msgid "Ask a brain Owner or Editor for edit access."
 msgstr "Minta akses edit kepada pemilik atau editor otak."
+
+msgid "Ask a workspace Owner to free up a spot for you."
+msgstr "Minta Pemilik ruang kerja menyediakan tempat untuk Anda."
 
 msgid "Ask a workspace owner to talk to sales"
 msgstr "Minta pemilik ruang kerja untuk menghubungi tim penjualan"
@@ -8616,6 +8625,9 @@ msgstr "Keluar dari {workspaceName}"
 
 msgid "Leave {workspaceName}?"
 msgstr "Keluar dari {workspaceName}?"
+
+msgid "Leave a workspace where you're a Guest, then try again."
+msgstr "Keluar dari ruang kerja tempat Anda menjadi Tamu, lalu coba lagi."
 
 msgid "Leave anyway"
 msgstr "Tetap keluar"
@@ -18744,6 +18756,9 @@ msgstr "Anda satu-satunya Pemilik {0}. Jadikan orang lain sebagai Pemilik terleb
 
 msgid "You're the only Owner of {brainName}. Make someone else an Owner first, then leave."
 msgstr "Anda satu-satunya Pemilik {brainName}. Jadikan orang lain sebagai Pemilik terlebih dahulu, lalu keluar."
+
+msgid "You've reached the limit for workspaces you can own. Leave or delete one first."
+msgstr "Anda telah mencapai batas jumlah ruang kerja yang dapat Anda miliki. Keluar dari salah satunya atau hapus satu terlebih dahulu."
 
 msgid "You've reached the workspace membership limit."
 msgstr "Anda telah mencapai batas keanggotaan ruang kerja."

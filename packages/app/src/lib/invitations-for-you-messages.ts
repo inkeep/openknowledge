@@ -1,8 +1,12 @@
 import { msg, t } from '@lingui/core/macro';
 import { invitationHoldUpMessage } from '@/lib/invitation-hold-up';
 import type { FileInvitationForYou, InvitationForYou } from '@/lib/invitations-for-you';
-import type { InvitationAnswerFailure } from '@/lib/invitations-for-you-actions';
+import type {
+  FileInvitationOpenFailure,
+  InvitationAnswerFailure,
+} from '@/lib/invitations-for-you-actions';
 import { namedMessage, type ProseMessage } from '@/lib/named-message';
+import { REASON_COPY } from '@/lib/reason-copy';
 
 export function invitationAnswerMessage(
   action: 'join' | 'decline',
@@ -88,15 +92,15 @@ export function invitationAnswerMessage(
 
 export function fileInvitationOpenMessage(
   invitation: FileInvitationForYou,
-  cause: Exclude<InvitationAnswerFailure, 'signed-out'>,
+  cause: Exclude<FileInvitationOpenFailure, 'signed-out'>,
 ): ProseMessage;
 export function fileInvitationOpenMessage(
   invitation: FileInvitationForYou,
-  cause: InvitationAnswerFailure,
+  cause: FileInvitationOpenFailure,
 ): ProseMessage | null;
 export function fileInvitationOpenMessage(
   invitation: FileInvitationForYou,
-  cause: InvitationAnswerFailure,
+  cause: FileInvitationOpenFailure,
 ): ProseMessage | null {
   const file = invitation.documentTitle;
   const inviter = invitation.invitedBy.name;
@@ -115,15 +119,21 @@ export function fileInvitationOpenMessage(
       return t`You appear to be offline. Check your connection and try again.`;
     case 'unavailable':
       return t`OpenKnowledge is temporarily unavailable. Try again in a few minutes.`;
+    case 'guest-limit':
+      return t`Ask a workspace Owner to free up a spot for you.`;
+    case 'guest-workspace-limit':
+      return t`Leave a workspace where you're a Guest, then try again.`;
+    case 'busy':
+      return t(REASON_COPY.membership_pending());
+    case 'workspace-read-only':
+      return t(REASON_COPY.workspace_read_only());
     case 'unconfirmed':
     case 'failed':
     case 'membership-limit':
     case 'seat-payment-failed':
     case 'seat-billing-blocked':
     case 'seat-billing-unavailable':
-    case 'busy':
     case 'administrator-required':
-    case 'workspace-read-only':
     case 'brain-access-blocked':
     case 'brain-setting-up':
       return namedMessage(msg({ message: "Couldn't open {file}. Try again." }), { file });

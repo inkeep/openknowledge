@@ -1094,6 +1094,9 @@ msgstr "{name} (नकल बन रही है…)"
 msgid "{name} already has a different page with the same name, so your writing can't be moved there. Download it, or discard it from the brain that couldn't be set up."
 msgstr "{name} में उसी नाम का एक अलग पेज पहले से है, इसलिए आपका लिखा वहाँ नहीं ले जाया जा सकता। इसे डाउनलोड करें, या जिस ब्रेन को सेट अप नहीं किया जा सका वहाँ से हटा दें।"
 
+msgid "{name} already owns the maximum number of workspaces."
+msgstr "{name} पहले से ही अधिकतम संख्या में कार्यक्षेत्रों के स्वामी हैं।"
+
 msgid "{name} can still open this page, because everyone in {workspace} can."
 msgstr "{name} अब भी यह पेज खोल सकते हैं, क्योंकि {workspace} में सभी खोल सकते हैं।"
 
@@ -1279,6 +1282,9 @@ msgstr "{names} अब {brainName} के स्वामी हैं"
 
 msgid "{needYou} · {couldNot}"
 msgstr "{needYou} · {couldNot}"
+
+msgid "{newOwner} would own too many workspaces. Choose another Owner."
+msgstr "{newOwner} के कार्यक्षेत्रों की संख्या स्वामित्व की सीमा से ज़्यादा हो जाएगी। कोई दूसरा स्वामी चुनें।"
 
 msgid "{nodeCount, plural, one {# node} other {# nodes}}"
 msgstr "{nodeCount, plural, one {# नोड} other {# नोड}}"
@@ -2924,6 +2930,9 @@ msgstr "{inviter} से आपको {workspace} में फिर से आ
 
 msgid "Ask a brain Owner or Editor for edit access."
 msgstr "ब्रेन के मालिक या संपादक से संपादन की अनुमति माँगें।"
+
+msgid "Ask a workspace Owner to free up a spot for you."
+msgstr "कार्यक्षेत्र के किसी स्वामी से अपने लिए जगह खाली करने को कहें।"
 
 msgid "Ask a workspace owner to talk to sales"
 msgstr "कार्यक्षेत्र के किसी स्वामी से सेल्स टीम से बात करने को कहें"
@@ -8616,6 +8625,9 @@ msgstr "{workspaceName} छोड़ें"
 
 msgid "Leave {workspaceName}?"
 msgstr "{workspaceName} छोड़ें?"
+
+msgid "Leave a workspace where you're a Guest, then try again."
+msgstr "ऐसा कोई कार्यक्षेत्र छोड़ें जहाँ आप अतिथि हैं, फिर दोबारा कोशिश करें।"
 
 msgid "Leave anyway"
 msgstr "फिर भी जाएं"
@@ -18744,6 +18756,9 @@ msgstr "आप {0} के एकमात्र स्वामी हैं। 
 
 msgid "You're the only Owner of {brainName}. Make someone else an Owner first, then leave."
 msgstr "आप {brainName} के एकमात्र स्वामी हैं। पहले किसी और को स्वामी बनाएँ, फिर छोड़ें।"
+
+msgid "You've reached the limit for workspaces you can own. Leave or delete one first."
+msgstr "आप जितने कार्यक्षेत्रों के स्वामी हो सकते हैं, उस सीमा तक पहुँच गए हैं। पहले किसी एक को छोड़ें या हटाएँ।"
 
 msgid "You've reached the workspace membership limit."
 msgstr "आप कार्यक्षेत्र सदस्यता की सीमा तक पहुंच गए हैं।"

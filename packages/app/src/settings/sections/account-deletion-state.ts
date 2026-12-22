@@ -57,14 +57,22 @@ export type CodeNote =
   | { readonly kind: 'refused'; readonly refusal: CodeRefusal }
   | { readonly kind: 'failed'; readonly failure: DeletionFailure };
 
-export type ReviewNotice = 'none' | 'changed' | 'blocked';
+export type ReviewNotice =
+  | 'none'
+  | 'changed'
+  | 'blocked'
+  | Extract<AccountDeletionOutcome, { readonly kind: 'ownership-limit' }>;
 
 export interface FocusRequest {
   readonly target: 'code' | 'code-selected' | 'notice';
 }
 
 export type AccountDeletionState =
-  | { readonly kind: 'closed'; readonly sent: SentCode | null }
+  | {
+      readonly kind: 'closed';
+      readonly sent: SentCode | null;
+      readonly review: { readonly picks: OwnershipPicks; readonly notice: ReviewNotice } | null;
+    }
   | {
       readonly kind: 'reviewing';
       readonly sent: SentCode | null;
@@ -116,7 +124,11 @@ type OpenState = Extract<AccountDeletionState, { readonly kind: 'reviewing' | 'e
 type Reviewing = Extract<AccountDeletionState, { readonly kind: 'reviewing' }>;
 type Entering = Extract<AccountDeletionState, { readonly kind: 'entering' }>;
 
-export const CLOSED_ACCOUNT_DELETION: AccountDeletionState = { kind: 'closed', sent: null };
+export const CLOSED_ACCOUNT_DELETION: AccountDeletionState = {
+  kind: 'closed',
+  sent: null,
+  review: null,
+};
 
 const EMPTY_ENTRY: CodeEntry = { value: '', rejected: false };
 const NO_NOTE: CodeNote = { kind: 'none' };
@@ -166,11 +178,30 @@ function enter(
   };
 }
 
+function handsOverTo(pick: WorkspacePick | undefined, userId: string): boolean {
+  return pick?.kind === 'hand-over' && pick.newOwnerId === userId;
+}
+
+function noticeAfterPick(
+  { notice, picks }: Reviewing,
+  { workspaceId, pick }: Extract<AccountDeletionEvent, { readonly kind: 'workspace-picked' }>,
+): ReviewNotice {
+  if (typeof notice === 'string') return notice;
+  const movedOff =
+    handsOverTo(picks.workspaces.get(workspaceId), notice.newOwnerId) &&
+    !handsOverTo(pick, notice.newOwnerId);
+  return movedOff ? 'none' : notice;
+}
+
 function picked(state: Reviewing, event: AccountDeletionEvent): Reviewing {
   if (event.kind === 'workspace-picked') {
     const workspaces = new Map(state.picks.workspaces);
     workspaces.set(event.workspaceId, event.pick);
-    return { ...state, picks: { ...state.picks, workspaces } };
+    return {
+      ...state,
+      picks: { ...state.picks, workspaces },
+      notice: noticeAfterPick(state, event),
+    };
   }
   if (event.kind === 'brain-picked') {
     const brains = new Map(state.picks.brains);
@@ -310,9 +341,10 @@ function answerDeletion(state: Entering, outcome: AccountDeletionOutcome): Accou
     case 'too-many-tries':
       return { ...state, work: 'idle', note: { kind: 'refused', refusal: outcome } };
     case 'changed':
-      return review(state, 'changed', { target: 'notice' });
     case 'blocked':
-      return review(state, 'blocked', { target: 'notice' });
+      return review(state, outcome.kind, { target: 'notice' });
+    case 'ownership-limit':
+      return review(state, outcome, { target: 'notice' });
     case 'busy':
     case 'failed':
     case 'unconfirmed':
@@ -332,12 +364,22 @@ export function transitionAccountDeletion(
     case 'opened': {
       if (state.kind !== 'closed') return state;
       const sent = state.sent !== null && usable(state.sent, event.at) ? state.sent : null;
-      return sent === null
-        ? review({ sent, entry: EMPTY_ENTRY, picks: NO_PICKS }, 'none', null)
-        : enter(sent, EMPTY_ENTRY, sent.reviewed, NO_NOTE, picksOf(sent.reviewed));
+      if (sent === null) return review({ sent, entry: EMPTY_ENTRY, picks: NO_PICKS }, 'none', null);
+      return state.review === null
+        ? enter(sent, EMPTY_ENTRY, sent.reviewed, NO_NOTE, picksOf(sent.reviewed))
+        : review(
+            { sent, entry: EMPTY_ENTRY, picks: state.review.picks },
+            state.review.notice,
+            null,
+          );
     }
     case 'dismissed':
-      return codeRequestable(state) ? { kind: 'closed', sent: state.sent } : state;
+      if (!codeRequestable(state)) return state;
+      return {
+        kind: 'closed',
+        sent: state.sent,
+        review: state.kind === 'reviewing' ? { picks: state.picks, notice: state.notice } : null,
+      };
     case 'code-typed':
       return codeRequestable(state)
         ? { ...state, entry: { value: codeEntryValue(event.value), rejected: false } }

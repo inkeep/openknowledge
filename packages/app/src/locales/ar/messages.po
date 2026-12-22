@@ -1094,6 +1094,9 @@ msgstr "{name} (جارٍ التكرار…)"
 msgid "{name} already has a different page with the same name, so your writing can't be moved there. Download it, or discard it from the brain that couldn't be set up."
 msgstr "يحتوي {name} بالفعل على صفحة مختلفة بالاسم نفسه، لذا لا يمكن نقل كتابتك إليه. نزّلها، أو تجاهلها من الدماغ الذي تعذّر إعداده."
 
+msgid "{name} already owns the maximum number of workspaces."
+msgstr "يملك {name} بالفعل الحد الأقصى من مساحات العمل."
+
 msgid "{name} can still open this page, because everyone in {workspace} can."
 msgstr "لا يزال بإمكان {name} فتح هذه الصفحة، لأن الجميع في {workspace} يمكنهم ذلك."
 
@@ -1279,6 +1282,9 @@ msgstr "أصبح {names} مالكين لـ {brainName}"
 
 msgid "{needYou} · {couldNot}"
 msgstr "{needYou} · {couldNot}"
+
+msgid "{newOwner} would own too many workspaces. Choose another Owner."
+msgstr "سيتجاوز {newOwner} الحد الأقصى لعدد مساحات العمل التي يمكنه امتلاكها. اختر مالكًا آخر."
 
 msgid "{nodeCount, plural, one {# node} other {# nodes}}"
 msgstr "{nodeCount, plural, zero {# عقدة} one {عقدة واحدة} two {عقدتان} few {# عقد} many {# عقدةً} other {# عقدة}}"
@@ -2924,6 +2930,9 @@ msgstr "اطلب من {inviter} دعوتك إلى {workspace} مرة أخرى."
 
 msgid "Ask a brain Owner or Editor for edit access."
 msgstr "اطلب صلاحية التعديل من مالك الدماغ أو محرره."
+
+msgid "Ask a workspace Owner to free up a spot for you."
+msgstr "اطلب من أحد مالكي مساحة العمل إخلاء مكان لك."
 
 msgid "Ask a workspace owner to talk to sales"
 msgstr "اطلب من أحد مالكي مساحة العمل التحدث إلى فريق المبيعات"
@@ -8616,6 +8625,9 @@ msgstr "مغادرة {workspaceName}"
 
 msgid "Leave {workspaceName}?"
 msgstr "مغادرة {workspaceName}؟"
+
+msgid "Leave a workspace where you're a Guest, then try again."
+msgstr "غادر مساحة عمل تشارك فيها كضيف، ثم حاول مرة أخرى."
 
 msgid "Leave anyway"
 msgstr "المغادرة على أي حال"
@@ -18744,6 +18756,9 @@ msgstr "أنت المالك الوحيد لـ {0}. عيّن شخصًا آخر م
 
 msgid "You're the only Owner of {brainName}. Make someone else an Owner first, then leave."
 msgstr "أنت المالك الوحيد لـ {brainName}. عيّن شخصًا آخر مالكًا أولًا، ثم غادر."
+
+msgid "You've reached the limit for workspaces you can own. Leave or delete one first."
+msgstr "بلغت الحد الأقصى لعدد مساحات العمل التي يمكنك امتلاكها. غادر إحداها أو احذفها أولًا."
 
 msgid "You've reached the workspace membership limit."
 msgstr "لقد بلغت الحد الأقصى لعضوية مساحات العمل."

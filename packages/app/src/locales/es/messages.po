@@ -1094,6 +1094,9 @@ msgstr "{name} (duplicando…)"
 msgid "{name} already has a different page with the same name, so your writing can't be moved there. Download it, or discard it from the brain that couldn't be set up."
 msgstr "{name} ya tiene otra página con el mismo nombre, así que lo que escribiste no se puede mover allí. Descárgalo o descártalo desde el cerebro que no se pudo configurar."
 
+msgid "{name} already owns the maximum number of workspaces."
+msgstr "{name} ya tiene el máximo de espacios de trabajo en propiedad."
+
 msgid "{name} can still open this page, because everyone in {workspace} can."
 msgstr "{name} todavía puede abrir esta página, porque todos en {workspace} pueden."
 
@@ -1279,6 +1282,9 @@ msgstr "{names} ahora son Propietarios de {brainName}"
 
 msgid "{needYou} · {couldNot}"
 msgstr "{needYou} · {couldNot}"
+
+msgid "{newOwner} would own too many workspaces. Choose another Owner."
+msgstr "{newOwner} superaría el límite de espacios de trabajo en propiedad. Elige otro Propietario."
 
 msgid "{nodeCount, plural, one {# node} other {# nodes}}"
 msgstr "{nodeCount, plural, one {# nodo} many {# nodos} other {# nodos}}"
@@ -2924,6 +2930,9 @@ msgstr "Pide a {inviter} que te invite de nuevo a {workspace}."
 
 msgid "Ask a brain Owner or Editor for edit access."
 msgstr "Pide acceso de edición a un propietario o editor del cerebro."
+
+msgid "Ask a workspace Owner to free up a spot for you."
+msgstr "Pide a un Propietario del espacio de trabajo que libere un lugar para ti."
 
 msgid "Ask a workspace owner to talk to sales"
 msgstr "Pide a un propietario del espacio de trabajo que hable con ventas"
@@ -8616,6 +8625,9 @@ msgstr "Salir de {workspaceName}"
 
 msgid "Leave {workspaceName}?"
 msgstr "¿Salir de {workspaceName}?"
+
+msgid "Leave a workspace where you're a Guest, then try again."
+msgstr "Sal de un espacio de trabajo donde seas Invitado y vuelve a intentarlo."
 
 msgid "Leave anyway"
 msgstr "Salir de todos modos"
@@ -18744,6 +18756,9 @@ msgstr "Eres el único propietario de {0}. Primero haz que otra persona sea prop
 
 msgid "You're the only Owner of {brainName}. Make someone else an Owner first, then leave."
 msgstr "Eres el único propietario de {brainName}. Primero haz que otra persona sea propietaria y luego sal."
+
+msgid "You've reached the limit for workspaces you can own. Leave or delete one first."
+msgstr "Alcanzaste el límite de espacios de trabajo que puedes tener en propiedad. Sal de uno o elimínalo primero."
 
 msgid "You've reached the workspace membership limit."
 msgstr "Alcanzaste el límite de membresías de espacios de trabajo."

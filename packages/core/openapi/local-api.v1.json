@@ -5113,7 +5113,7 @@
           }
         },
         "required": ["code", "message", "data"],
-        "description": "You reached an account limit. Delete an item before adding another. `limit` names the resource and `maximum` the allowed count. Retrying the same request does not help.",
+        "description": "You reached an account limit. Free up space or leave a Guest Editor role before adding another. `limit` names the resource and `maximum` the allowed count. Retrying the same request does not help.",
         "additionalProperties": false
       },
       "LocalSettingsThemeDeleted": {

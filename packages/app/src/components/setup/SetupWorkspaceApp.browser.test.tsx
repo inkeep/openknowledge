@@ -1761,24 +1761,36 @@ describe('SetupWorkspaceApp', () => {
     expect(calls.accept).toHaveBeenCalledWith({ invitationId: 'finv-roadmap' });
   });
 
-  test('a shared file the server refuses as unusable says who to ask and stays on setup', async () => {
-    signedIn({
-      fileInvitationsList: servedFileInvitations([fileInvitationForYou()]),
-      accept: async (input) => {
-        throw await caught(
-          realClient(async () =>
-            publicApiError(409, 'INVITATION_UNUSABLE', 'Document invitation cannot be accepted'),
-          ).me.invitations.accept({ invitationId: String(input.invitationId) }),
-        );
-      },
-    });
-    renderSetup();
-    await userEvent.click(await screen.findByRole('button', { name: 'Open Q4 roadmap' }));
-    expect((await screen.findByTestId('file-invitation-for-you-error')).textContent).toBe(
+  test.each([
+    [
+      'INVITATION_UNUSABLE',
       'This invitation to Q4 roadmap can no longer be used. Ask Ada Park to share it again.',
-    );
-    expect(navigations.urls()).toEqual([]);
-  });
+    ],
+    ['MEMBER_LIMIT', 'Ask a workspace Owner to free up a spot for you.'],
+    ['GUEST_WORKSPACE_LIMIT', "Leave a workspace where you're a Guest, then try again."],
+    ['CONCURRENT_OPERATION', 'A permission change is still being applied. Try again in a moment.'],
+    ['WORKSPACE_READ_ONLY', 'This workspace is read-only until a workspace owner subscribes.'],
+  ])(
+    'a shared file the server refuses with %s says what to do and stays on setup',
+    async (code, message) => {
+      signedIn({
+        fileInvitationsList: servedFileInvitations([fileInvitationForYou()]),
+        accept: async (input) => {
+          throw await caught(
+            realClient(async () => publicApiError(409, code, 'Refused')).me.invitations.accept({
+              invitationId: String(input.invitationId),
+            }),
+          );
+        },
+      });
+      renderSetup();
+      await userEvent.click(await screen.findByRole('button', { name: 'Open Q4 roadmap' }));
+      expect((await screen.findByTestId('file-invitation-for-you-error')).textContent).toBe(
+        message,
+      );
+      expect(navigations.urls()).toEqual([]);
+    },
+  );
 
   test('moves between the steps, keeps what was typed, and browser Back returns to the previous step', async () => {
     signedIn({ joinable: [ACME_JOINABLE] });
@@ -3282,6 +3294,11 @@ describe('SetupWorkspaceApp', () => {
       'OpenKnowledge is temporarily unavailable. Try again in a few minutes.',
     ],
     [403, 'FORBIDDEN', 'Your workspace could not be created. Try again.'],
+    [
+      409,
+      'OWNED_WORKSPACE_LIMIT',
+      "You've reached the limit for workspaces you can own. Leave or delete one first.",
+    ],
   ])('retains the team form after a %i refusal and allows retry', async (status, code, message) => {
     signedIn({ create: createRefusal(status, code) });
     renderSetup();

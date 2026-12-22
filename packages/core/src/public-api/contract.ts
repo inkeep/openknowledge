@@ -930,6 +930,7 @@ const createWorkspace = procedure(
     causes(
       'WORKSPACE_MEMBERSHIP_LIMIT',
       'PERSONAL_WORKSPACE_LIMIT',
+      'OWNED_WORKSPACE_LIMIT',
       'CONCURRENT_OPERATION',
       'IDEMPOTENCY_KEY_REUSED',
     ),
@@ -2592,6 +2593,7 @@ const INVITATION_ACCEPTANCE_ERRORS = {
     'SEAT_BILLING_REFUSED',
     'BILLING_UNAVAILABLE',
     'WORKSPACE_MEMBERSHIP_LIMIT',
+    'GUEST_WORKSPACE_LIMIT',
     'MEMBER_LIMIT',
     'MEMBERS_INELIGIBLE',
     'TEAM_WORKSPACE_REQUIRED',
@@ -2830,7 +2832,11 @@ const updateBrainMemberRole = procedure(
     idempotent: false,
   },
 )
-  .errors({ ...brainMemberWriteErrors, PRECONDITION_FAILED: { data: AccessCurrentEtagSchema } })
+  .errors({
+    ...brainMemberWriteErrors,
+    ...causes('COMPANY_DOMAIN_GUEST_BLOCKED', 'RECIPIENT_EDITOR_LIMIT'),
+    PRECONDITION_FAILED: { data: AccessCurrentEtagSchema },
+  })
   .input(
     z.strictObject({
       params: z.strictObject({ brainId: BrainPathIdSchema, userId: UserIdSchema }),
@@ -2888,8 +2894,8 @@ const leaveBrain = procedure(
   {
     credentials: 'api-client',
     permission: {
-      requires: workspaceMemberBrainView,
-      text: `Requires \`can_view\` on the brain and \`can_discover\` on the workspace. The last Owner must assign another Owner before leaving (\`LAST_OWNER\`). Leaving cancels your pending invitations that include this brain.`,
+      requires: brainRelationAction('can_view'),
+      text: `Requires \`can_view\` on the brain and \`participant\` on the workspace. The last Owner must assign another Owner before leaving (\`LAST_OWNER\`). Leaving cancels your pending invitations that include this brain.`,
     },
     stability: 'beta',
     effect: 'action',

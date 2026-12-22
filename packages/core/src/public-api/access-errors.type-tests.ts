@@ -34,7 +34,7 @@ expectTypeOf<AccessCodes<Brains['documentShares']['list']>>().toEqualTypeOf<
   'INSUFFICIENT_ROLE' | Membership
 >();
 expectTypeOf<AccessCodes<Brains['members']['list']>>().toEqualTypeOf<Membership>();
-expectTypeOf<AccessCodes<Brains['leave']>>().toEqualTypeOf<Membership>();
+expectTypeOf<AccessCodes<Brains['leave']>>().toBeNever();
 expectTypeOf<AccessCodes<Brains['delete']>>().toEqualTypeOf<'INSUFFICIENT_ROLE' | Membership>();
 expectTypeOf<AccessCodes<Brains['members']['add']>>().toEqualTypeOf<
   'INSUFFICIENT_ROLE' | 'WORKSPACE_READ_ONLY' | Membership

@@ -367,6 +367,7 @@ export type SetupRequestFailure =
   | { readonly reason: 'offline' }
   | { readonly reason: 'invalid-name' }
   | { readonly reason: 'membership-limit' }
+  | { readonly reason: 'ownership-limit' }
   | { readonly reason: 'personal-workspace-limit' };
 
 export type CreateWorkspaceResult =
@@ -520,6 +521,8 @@ export async function createSetupWorkspace(
     if (offline) return { ok: false, reason: 'offline' };
     if (failure.kind === 'conflict') {
       const { reason } = publicApi.decodeRefusal(definedFailureData(failure));
+      if (failure.cause === 'OWNED_WORKSPACE_LIMIT')
+        return { ok: false, reason: 'ownership-limit' };
       if (reason === 'workspace_membership_limit') return { ok: false, reason: 'membership-limit' };
       if (reason === 'personal_workspace_limit')
         return { ok: false, reason: 'personal-workspace-limit' };

@@ -1096,6 +1096,9 @@ msgstr "{name} (дублирование…)"
 msgid "{name} already has a different page with the same name, so your writing can't be moved there. Download it, or discard it from the brain that couldn't be set up."
 msgstr "В мозге {name} уже есть другая страница с таким же названием, поэтому ваш текст нельзя туда перенести. Скачайте его или удалите в мозге, который не удалось настроить."
 
+msgid "{name} already owns the maximum number of workspaces."
+msgstr "Пользователь {name} уже владеет максимальным числом рабочих пространств."
+
 msgid "{name} can still open this page, because everyone in {workspace} can."
 msgstr "Пользователь {name} по-прежнему сможет открыть эту страницу, потому что она доступна всем участникам рабочего пространства {workspace}."
 
@@ -1281,6 +1284,9 @@ msgstr "Новые владельцы мозга {brainName}: {names}"
 
 msgid "{needYou} · {couldNot}"
 msgstr "{needYou} · {couldNot}"
+
+msgid "{newOwner} would own too many workspaces. Choose another Owner."
+msgstr "{newOwner} превысит лимит рабочих пространств, которыми может владеть. Выберите другого владельца."
 
 msgid "{nodeCount, plural, one {# node} other {# nodes}}"
 msgstr "{nodeCount, plural, one {# узел} few {# узла} many {# узлов} other {# узла}}"
@@ -2926,6 +2932,9 @@ msgstr "Попросите пользователя {inviter} снова при�
 
 msgid "Ask a brain Owner or Editor for edit access."
 msgstr "Запросите доступ на редактирование у владельца или редактора мозга."
+
+msgid "Ask a workspace Owner to free up a spot for you."
+msgstr "Попросите владельца рабочего пространства освободить для вас место."
 
 msgid "Ask a workspace owner to talk to sales"
 msgstr "Попросите владельца рабочего пространства связаться с отделом продаж"
@@ -8618,6 +8627,9 @@ msgstr "Покинуть {workspaceName}"
 
 msgid "Leave {workspaceName}?"
 msgstr "Покинуть {workspaceName}?"
+
+msgid "Leave a workspace where you're a Guest, then try again."
+msgstr "Выйдите из рабочего пространства, где вы гость, и повторите попытку."
 
 msgid "Leave anyway"
 msgstr "Всё равно уйти"
@@ -18746,6 +18758,9 @@ msgstr "Вы единственный владелец рабочего прос
 
 msgid "You're the only Owner of {brainName}. Make someone else an Owner first, then leave."
 msgstr "Вы единственный владелец мозга {brainName}. Сначала сделайте владельцем кого-то ещё, а затем покиньте мозг."
+
+msgid "You've reached the limit for workspaces you can own. Leave or delete one first."
+msgstr "Вы достигли лимита рабочих пространств, которыми можете владеть. Сначала покиньте или удалите одно из них."
 
 msgid "You've reached the workspace membership limit."
 msgstr "Достигнуто максимальное число рабочих пространств, в которых вы можете состоять."

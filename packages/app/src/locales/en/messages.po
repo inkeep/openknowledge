@@ -1094,6 +1094,9 @@ msgstr "{name} (duplicating…)"
 msgid "{name} already has a different page with the same name, so your writing can't be moved there. Download it, or discard it from the brain that couldn't be set up."
 msgstr "{name} already has a different page with the same name, so your writing can't be moved there. Download it, or discard it from the brain that couldn't be set up."
 
+msgid "{name} already owns the maximum number of workspaces."
+msgstr "{name} already owns the maximum number of workspaces."
+
 msgid "{name} can still open this page, because everyone in {workspace} can."
 msgstr "{name} can still open this page, because everyone in {workspace} can."
 
@@ -1279,6 +1282,9 @@ msgstr "{names} are now Owners of {brainName}"
 
 msgid "{needYou} · {couldNot}"
 msgstr "{needYou} · {couldNot}"
+
+msgid "{newOwner} would own too many workspaces. Choose another Owner."
+msgstr "{newOwner} would own too many workspaces. Choose another Owner."
 
 msgid "{nodeCount, plural, one {# node} other {# nodes}}"
 msgstr "{nodeCount, plural, one {# node} other {# nodes}}"
@@ -2924,6 +2930,9 @@ msgstr "Ask {inviter} to invite you to {workspace} again."
 
 msgid "Ask a brain Owner or Editor for edit access."
 msgstr "Ask a brain Owner or Editor for edit access."
+
+msgid "Ask a workspace Owner to free up a spot for you."
+msgstr "Ask a workspace Owner to free up a spot for you."
 
 msgid "Ask a workspace owner to talk to sales"
 msgstr "Ask a workspace owner to talk to sales"
@@ -8616,6 +8625,9 @@ msgstr "Leave {workspaceName}"
 
 msgid "Leave {workspaceName}?"
 msgstr "Leave {workspaceName}?"
+
+msgid "Leave a workspace where you're a Guest, then try again."
+msgstr "Leave a workspace where you're a Guest, then try again."
 
 msgid "Leave anyway"
 msgstr "Leave anyway"
@@ -18744,6 +18756,9 @@ msgstr "You're the only Owner of {0}. Make someone else an Owner first, then lea
 
 msgid "You're the only Owner of {brainName}. Make someone else an Owner first, then leave."
 msgstr "You're the only Owner of {brainName}. Make someone else an Owner first, then leave."
+
+msgid "You've reached the limit for workspaces you can own. Leave or delete one first."
+msgstr "You've reached the limit for workspaces you can own. Leave or delete one first."
 
 msgid "You've reached the workspace membership limit."
 msgstr "You've reached the workspace membership limit."

@@ -29,7 +29,7 @@ import type { FileInvitationForYou, InvitationForYou } from '@/lib/invitations-f
 import {
   acceptFileInvitationForYou,
   declineInvitationForYou,
-  type InvitationAnswerFailure,
+  type FileInvitationOpenFailure,
   joinInvitedWorkspace,
 } from '@/lib/invitations-for-you-actions';
 import { fileInvitationOpenMessage } from '@/lib/invitations-for-you-messages';
@@ -280,7 +280,7 @@ type FileAcceptance =
   | { readonly kind: 'signed-out' }
   | {
       readonly kind: 'failed';
-      readonly reason: Exclude<InvitationAnswerFailure, 'signed-out'>;
+      readonly reason: Exclude<FileInvitationOpenFailure, 'signed-out'>;
       readonly retrying: boolean;
     }
   | { readonly kind: 'accepted'; readonly address: string; readonly retrying: boolean };

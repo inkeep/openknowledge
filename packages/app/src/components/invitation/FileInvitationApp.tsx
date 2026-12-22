@@ -193,22 +193,26 @@ function FileInvitationMessage({
       );
     case 'unavailable':
     case 'workspace-read-only':
+    case 'busy':
+    case 'guest-limit':
+    case 'guest-workspace-limit': {
+      const description = {
+        unavailable: t`OpenKnowledge could not be reached. Check your connection and try again.`,
+        'workspace-read-only': t(REASON_COPY.workspace_read_only()),
+        busy: t(REASON_COPY.membership_pending()),
+        'guest-limit': t`Ask a workspace Owner to free up a spot for you.`,
+        'guest-workspace-limit': t`Leave a workspace where you're a Guest, then try again.`,
+      }[view.kind];
       return (
         <MessageScreen
           testId={`file-invitation-${view.kind}`}
           focus={focus}
           title={
-            view.kind === 'workspace-read-only'
-              ? t`This invitation is still pending`
-              : t`We could not load this invitation`
+            view.kind === 'unavailable'
+              ? t`We could not load this invitation`
+              : t`This invitation is still pending`
           }
-          description={
-            <p>
-              {view.kind === 'workspace-read-only'
-                ? t(REASON_COPY.workspace_read_only())
-                : t`OpenKnowledge could not be reached. Check your connection and try again.`}
-            </p>
-          }
+          description={<p>{description}</p>}
           actions={
             <Button onClick={onRetry} data-testid="file-invitation-retry">
               <Trans>Try again</Trans>
@@ -216,6 +220,7 @@ function FileInvitationMessage({
           }
         />
       );
+    }
     case 'ended':
       return <EndedFileInvitation preview={view.preview} focus={focus} />;
     case 'signed-out':

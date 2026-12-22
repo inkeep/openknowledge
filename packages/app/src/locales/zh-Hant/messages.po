@@ -1094,6 +1094,9 @@ msgstr "{name}（正在建立副本…）"
 msgid "{name} already has a different page with the same name, so your writing can't be moved there. Download it, or discard it from the brain that couldn't be set up."
 msgstr "{name} 中已有另一個同名頁面，因此無法將你寫的內容移過去。請下載，或在未能設定的大腦中將其捨棄。"
 
+msgid "{name} already owns the maximum number of workspaces."
+msgstr "{name} 擁有的工作區數量已達上限。"
+
 msgid "{name} can still open this page, because everyone in {workspace} can."
 msgstr "{name} 仍可以開啟此頁面，因為 {workspace} 的所有人都可以。"
 
@@ -1279,6 +1282,9 @@ msgstr "{names} 現在是 {brainName} 的擁有者"
 
 msgid "{needYou} · {couldNot}"
 msgstr "{needYou} · {couldNot}"
+
+msgid "{newOwner} would own too many workspaces. Choose another Owner."
+msgstr "{newOwner} 接手後會超過可擁有的工作區數量上限。請改選其他擁有者。"
 
 msgid "{nodeCount, plural, one {# node} other {# nodes}}"
 msgstr "{nodeCount, plural, other {# 個節點}}"
@@ -2924,6 +2930,9 @@ msgstr "請讓 {inviter} 再次邀請你加入 {workspace}。"
 
 msgid "Ask a brain Owner or Editor for edit access."
 msgstr "請向大腦擁有者或編輯者申請編輯權限。"
+
+msgid "Ask a workspace Owner to free up a spot for you."
+msgstr "請工作區擁有者為你空出一個名額。"
 
 msgid "Ask a workspace owner to talk to sales"
 msgstr "請工作區擁有者聯絡業務團隊"
@@ -8616,6 +8625,9 @@ msgstr "退出 {workspaceName}"
 
 msgid "Leave {workspaceName}?"
 msgstr "離開 {workspaceName}？"
+
+msgid "Leave a workspace where you're a Guest, then try again."
+msgstr "請先退出一個你以訪客身分加入的工作區，再試一次。"
 
 msgid "Leave anyway"
 msgstr "仍要離開"
@@ -18744,6 +18756,9 @@ msgstr "你是 {0} 的唯一擁有者。請先將其他人設為擁有者，然�
 
 msgid "You're the only Owner of {brainName}. Make someone else an Owner first, then leave."
 msgstr "你是 {brainName} 的唯一擁有者。請先將其他人設為擁有者，然後再退出。"
+
+msgid "You've reached the limit for workspaces you can own. Leave or delete one first."
+msgstr "你已達可擁有的工作區數量上限。請先退出或刪除一個。"
 
 msgid "You've reached the workspace membership limit."
 msgstr "你已達到工作區成員資格上限。"

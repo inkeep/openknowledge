@@ -403,6 +403,31 @@ export const CONTROL_PLANE_CAUSES = {
       'You reached the most workspaces an account can belong to. Leave a workspace before joining another. Workspace Admins cannot raise this limit.',
     legacyReason: 'workspace_membership_limit',
   }),
+  COMPANY_DOMAIN_GUEST_BLOCKED: defineCause('COMPANY_DOMAIN_GUEST_BLOCKED', {
+    status: 403,
+    retryable: false,
+    legacyReason: null,
+    summary: 'This email matches a company domain. Invite the person as a paid Team member.',
+  }),
+  RECIPIENT_EDITOR_LIMIT: defineCause('RECIPIENT_EDITOR_LIMIT', {
+    status: 409,
+    retryable: false,
+    legacyReason: null,
+    summary: 'This person cannot be added as an Editor. Keep Viewer access.',
+  }),
+  GUEST_WORKSPACE_LIMIT: defineCause('GUEST_WORKSPACE_LIMIT', {
+    status: 409,
+    retryable: false,
+    legacyReason: null,
+    summary: 'The account cannot join another guest workspace. Leave a guest workspace first.',
+  }),
+  OWNED_WORKSPACE_LIMIT: defineCause('OWNED_WORKSPACE_LIMIT', {
+    status: 409,
+    retryable: false,
+    legacyReason: null,
+    summary:
+      'This account cannot own another workspace. Transfer ownership of an existing workspace first.',
+  }),
   PERSONAL_WORKSPACE_LIMIT: defineCause('PERSONAL_WORKSPACE_LIMIT', {
     status: 409,
     retryable: false,
@@ -413,7 +438,7 @@ export const CONTROL_PLANE_CAUSES = {
     status: 409,
     retryable: false,
     summary:
-      'You reached an account limit. Delete an item before adding another. `limit` names the resource and `maximum` the allowed count.',
+      'You reached an account limit. Free up space or leave a Guest Editor role before adding another. `limit` names the resource and `maximum` the allowed count.',
     data: {
       limit: z.string().meta({
         description:

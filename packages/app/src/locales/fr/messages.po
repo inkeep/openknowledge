@@ -1094,6 +1094,9 @@ msgstr "{name} (duplication…)"
 msgid "{name} already has a different page with the same name, so your writing can't be moved there. Download it, or discard it from the brain that couldn't be set up."
 msgstr "{name} contient déjà une autre page du même nom : vos écrits ne peuvent pas y être déplacés. Téléchargez-les, ou supprimez-les depuis le cerveau qui n’a pas pu être configuré."
 
+msgid "{name} already owns the maximum number of workspaces."
+msgstr "{name} possède déjà le nombre maximal d’espaces de travail."
+
 msgid "{name} can still open this page, because everyone in {workspace} can."
 msgstr "{name} peut toujours ouvrir cette page, car tout le monde dans {workspace} le peut."
 
@@ -1279,6 +1282,9 @@ msgstr "{names} sont désormais Propriétaires de {brainName}"
 
 msgid "{needYou} · {couldNot}"
 msgstr "{needYou} · {couldNot}"
+
+msgid "{newOwner} would own too many workspaces. Choose another Owner."
+msgstr "{newOwner} dépasserait la limite d’espaces de travail en sa possession. Choisissez un autre Propriétaire."
 
 msgid "{nodeCount, plural, one {# node} other {# nodes}}"
 msgstr "{nodeCount, plural, one {# nœud} many {# nœuds} other {# nœuds}}"
@@ -2924,6 +2930,9 @@ msgstr "Demandez à {inviter} de vous inviter à nouveau à rejoindre {workspace
 
 msgid "Ask a brain Owner or Editor for edit access."
 msgstr "Demandez le droit de modification à un propriétaire ou un éditeur du cerveau."
+
+msgid "Ask a workspace Owner to free up a spot for you."
+msgstr "Demandez à un Propriétaire de l’espace de travail de vous libérer une place."
 
 msgid "Ask a workspace owner to talk to sales"
 msgstr "Demandez à un propriétaire de l’espace de travail de contacter l’équipe commerciale"
@@ -8616,6 +8625,9 @@ msgstr "Quitter {workspaceName}"
 
 msgid "Leave {workspaceName}?"
 msgstr "Quitter {workspaceName} ?"
+
+msgid "Leave a workspace where you're a Guest, then try again."
+msgstr "Quittez un espace de travail où vous êtes Invité, puis réessayez."
 
 msgid "Leave anyway"
 msgstr "Partir quand même"
@@ -18744,6 +18756,9 @@ msgstr "Vous êtes le seul propriétaire de {0}. Désignez d’abord une autre p
 
 msgid "You're the only Owner of {brainName}. Make someone else an Owner first, then leave."
 msgstr "Vous êtes le seul propriétaire de {brainName}. Désignez d’abord une autre personne comme propriétaire, puis quittez."
+
+msgid "You've reached the limit for workspaces you can own. Leave or delete one first."
+msgstr "Vous avez atteint la limite d’espaces de travail que vous pouvez posséder. Quittez-en ou supprimez-en un d’abord."
 
 msgid "You've reached the workspace membership limit."
 msgstr "Vous avez atteint la limite d’adhésion aux espaces de travail."

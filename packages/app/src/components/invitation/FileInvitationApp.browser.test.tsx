@@ -2,7 +2,7 @@ import { createPublicApiClient, type PublicApiClient } from '@inkeep/openknowled
 import { QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
-import { userEvent } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import { queryClient } from '@/lib/data/query-client';
 import { installSettingsApi } from '@/lib/data/settings-api.test-helper';
 import { publicApiError } from '@/test-utils/brain-api-fetch.test-helper';
@@ -365,6 +365,37 @@ describe('FileInvitationApp', () => {
     await waitFor(() =>
       expect(document.activeElement).toBe(screen.getByRole('heading', { name: pendingTitle })),
     );
+  });
+
+  test.each([
+    ['MEMBER_LIMIT', 'Ask a workspace Owner to free up a spot for you.'],
+    ['GUEST_WORKSPACE_LIMIT', "Leave a workspace where you're a Guest, then try again."],
+    ['CONCURRENT_OPERATION', 'A permission change is still being applied. Try again in a moment.'],
+  ])('keeps the same invitation open for retry after %s', async (code, message) => {
+    const destination = '/acme/roadmaps/~/Q4%20roadmap.md';
+    let full = true;
+    const rendered = renderRecipientInvitation(() =>
+      full
+        ? publicApiError(409, code, code)
+        : Response.json({
+            ...invitationForYou({
+              id: RECIPIENT_LINK.invitationId,
+              status: 'accepted',
+              acceptedByYou: true,
+            }),
+            url: `https://cloud.example.test${destination}`,
+          }),
+    );
+    expect(
+      await screen.findByRole('heading', { name: 'This invitation is still pending' }),
+    ).toBeVisible();
+    expect(screen.getByText(message)).toBeVisible();
+    expect(rendered.container.textContent).not.toMatch(/new (?:one|invitation)/i);
+    expect(replace).not.toHaveBeenCalled();
+
+    full = false;
+    await page.getByRole('button', { name: 'Try again' }).click();
+    await waitFor(() => expect(replace).toHaveBeenCalledExactlyOnceWith(destination));
   });
 
   test('a refused acceptance shows the invitation is no longer valid', async () => {

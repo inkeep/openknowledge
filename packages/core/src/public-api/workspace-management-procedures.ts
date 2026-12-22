@@ -406,6 +406,7 @@ export const updateWorkspaceMemberRole = procedure(
       'INSUFFICIENT_ROLE',
       'SELF',
       'MEMBER_REMOVED',
+      'OWNED_WORKSPACE_LIMIT',
       'LAST_OWNER',
       'CONCURRENT_OPERATION',
       'ADMINISTRATOR_REQUIRED',

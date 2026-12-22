@@ -57,7 +57,10 @@ const errors = {
   ),
 };
 const conditionalErrors = { ...errors, PRECONDITION_FAILED: { data: AccessCurrentEtagSchema } };
-const addErrors = { ...errors, ...causes('INVITATION_REQUIRED') };
+const addErrors = {
+  ...errors,
+  ...causes('INVITATION_REQUIRED', 'MEMBER_LIMIT', 'GUEST_WORKSPACE_LIMIT'),
+};
 const readAccessCauses = causes(
   'WORKSPACE_MEMBERSHIP_REQUIRED',
   'INSUFFICIENT_ROLE',

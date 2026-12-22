@@ -1094,6 +1094,9 @@ msgstr "{name} (প্রতিলিপি তৈরি হচ্ছে…)"
 msgid "{name} already has a different page with the same name, so your writing can't be moved there. Download it, or discard it from the brain that couldn't be set up."
 msgstr "{name}-এ একই নামে একটি ভিন্ন পৃষ্ঠা আগে থেকেই আছে, তাই আপনার লেখা সেখানে সরানো যাবে না। এটি ডাউনলোড করুন, বা যে ব্রেইন সেট আপ করা যায়নি সেখান থেকে বাতিল করুন।"
 
+msgid "{name} already owns the maximum number of workspaces."
+msgstr "{name} ইতিমধ্যেই সর্বোচ্চ সংখ্যক ওয়ার্কস্পেসের মালিক।"
+
 msgid "{name} can still open this page, because everyone in {workspace} can."
 msgstr "{name} এখনও এই পেজটি খুলতে পারবেন, কারণ {workspace}-এর সবাই পারেন।"
 
@@ -1279,6 +1282,9 @@ msgstr "{names} এখন {brainName}-এর মালিক"
 
 msgid "{needYou} · {couldNot}"
 msgstr "{needYou} · {couldNot}"
+
+msgid "{newOwner} would own too many workspaces. Choose another Owner."
+msgstr "{newOwner}-এর ওয়ার্কস্পেসের সংখ্যা মালিকানার সীমা ছাড়িয়ে যাবে। অন্য কাউকে মালিক হিসেবে বেছে নিন।"
 
 msgid "{nodeCount, plural, one {# node} other {# nodes}}"
 msgstr "{nodeCount, plural, one {# নোড} other {# নোড}}"
@@ -2924,6 +2930,9 @@ msgstr "{inviter}-কে আবার আপনাকে {workspace}-এ আম�
 
 msgid "Ask a brain Owner or Editor for edit access."
 msgstr "ব্রেইনের মালিক বা সম্পাদকের কাছে সম্পাদনার অনুমতি চান।"
+
+msgid "Ask a workspace Owner to free up a spot for you."
+msgstr "ওয়ার্কস্পেসের কোনো মালিককে আপনার জন্য একটি জায়গা খালি করতে বলুন।"
 
 msgid "Ask a workspace owner to talk to sales"
 msgstr "ওয়ার্কস্পেসের কোনো মালিককে সেলস টিমের সঙ্গে কথা বলতে বলুন"
@@ -8616,6 +8625,9 @@ msgstr "{workspaceName} ছাড়ুন"
 
 msgid "Leave {workspaceName}?"
 msgstr "{workspaceName} ছেড়ে যাবেন?"
+
+msgid "Leave a workspace where you're a Guest, then try again."
+msgstr "আপনি অতিথি হিসেবে আছেন এমন একটি ওয়ার্কস্পেস ছেড়ে আবার চেষ্টা করুন।"
 
 msgid "Leave anyway"
 msgstr "তবুও চলে যান"
@@ -18744,6 +18756,9 @@ msgstr "আপনি {0}-এর একমাত্র মালিক। আগ�
 
 msgid "You're the only Owner of {brainName}. Make someone else an Owner first, then leave."
 msgstr "আপনি {brainName}-এর একমাত্র মালিক। আগে অন্য কাউকে মালিক করুন, তারপর ছাড়ুন।"
+
+msgid "You've reached the limit for workspaces you can own. Leave or delete one first."
+msgstr "আপনি যতগুলো ওয়ার্কস্পেসের মালিক হতে পারেন, সেই সীমায় পৌঁছে গেছেন। আগে একটি ছাড়ুন বা মুছুন।"
 
 msgid "You've reached the workspace membership limit."
 msgstr "আপনি ওয়ার্কস্পেস সদস্যপদের সীমায় পৌঁছে গেছেন।"

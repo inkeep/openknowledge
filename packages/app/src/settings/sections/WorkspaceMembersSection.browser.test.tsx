@@ -3044,6 +3044,26 @@ describe('WorkspaceMembersSection: role menus', () => {
     expect(within(memberRow(SETTINGS_API_ACCOUNT.name)).getByText('Not saved')).toBeTruthy();
   });
 
+  test('explains the ownership limit when a member cannot become an Owner', async () => {
+    const h = mountMembers(ROLES);
+    h.fake.failNext('workspaces.members.update', { status: 409, code: 'OWNED_WORKSPACE_LIMIT' });
+    await openRoleMenu(h, 'Noor Diaz');
+    await page.getByRole('menuitemradio', { name: 'Owner' }).click();
+    const dialog = page.getByRole('alertdialog', { name: 'Make Noor Diaz an Owner?' });
+    await dialog.getByRole('button', { name: 'Make Owner' }).click();
+
+    await expect.element(page.getByRole('heading', { name: 'Not saved' })).toBeVisible();
+    expect(shownToasts()).toContainEqual({
+      type: 'error',
+      title: 'Not saved',
+      description: 'Noor Diaz already owns the maximum number of workspaces.',
+    });
+    await expect
+      .element(page.getByRole('button', { name: 'Member, role for Noor Diaz' }))
+      .toBeVisible();
+    expect(h.fake.violations).toEqual([]);
+  });
+
   test('a change refused because the person was removed meanwhile names them, from the reason', async () => {
     const h = mountMembers(ROLES);
     await screen.findByText('noor@acme.test');

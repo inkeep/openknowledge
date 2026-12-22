@@ -448,6 +448,11 @@ function AccountDeletionDialog({
   const onlyBusy = blocked && data.blockers.every(({ reason }) => reason === 'busy');
   const sending = state.work === 'sending-code';
   const ownsAlone = ownership.workspaces.length > 0 || ownership.brains.length > 0;
+  const overLimitId = typeof state.notice === 'string' ? null : state.notice.newOwnerId;
+  const overLimit = ownership.workspaces
+    .filter(({ pick }) => pick?.kind === 'hand-over' && pick.newOwnerId === overLimitId)
+    .flatMap((workspace) => workspace.members)
+    .find((member) => member.userId === overLimitId);
   return (
     <AlertDialogContent
       ref={popup}
@@ -472,11 +477,13 @@ function AccountDeletionDialog({
             </Trans>
           )}
         </p>
-        {state.notice === 'changed' ? (
+        {state.notice === 'changed' || overLimit !== undefined ? (
           <p ref={notice} tabIndex={-1} className="text-sm font-medium outline-none">
-            <Trans>
-              What deleting your account changes is different now. Review it, then continue.
-            </Trans>
+            {overLimit === undefined ? (
+              t`What deleting your account changes is different now. Review it, then continue.`
+            ) : (
+              <OwnershipLimitNotice name={overLimit.name} />
+            )}
           </p>
         ) : null}
         {blocked ? (
@@ -488,6 +495,7 @@ function AccountDeletionDialog({
         {ownership.workspaces.length > 0 ? (
           <OwnedWorkspaces
             rows={ownership.workspaces}
+            ownershipLimit={overLimit !== undefined}
             pending={pending}
             pick={(workspaceId, pick) => dispatch({ kind: 'workspace-picked', workspaceId, pick })}
           />
@@ -668,10 +676,12 @@ function OwnershipRow({
 
 function OwnedWorkspaces({
   rows,
+  ownershipLimit,
   pending,
   pick,
 }: {
   readonly rows: readonly OwnedWorkspaceRow[];
+  readonly ownershipLimit: boolean;
   readonly pending: boolean;
   readonly pick: (workspaceId: string, pick: WorkspacePick) => void;
 }) {
@@ -696,7 +706,7 @@ function OwnedWorkspaces({
       title={<Trans>Workspaces only you own · {count}</Trans>}
       hint={<Trans>Pick a new Owner for each, or delete it with your account</Trans>}
       summary={summary}
-      attention={open > 0 || blocked > 0}
+      attention={ownershipLimit || open > 0 || blocked > 0}
     >
       {rows.map((row) => {
         const others = row.members.length;
@@ -768,6 +778,11 @@ function OwnedWorkspaces({
       })}
     </OwnershipCard>
   );
+}
+
+function OwnershipLimitNotice({ name }: { readonly name: string }) {
+  const newOwner = <EntityName>{name}</EntityName>;
+  return <Trans>{newOwner} would own too many workspaces. Choose another Owner.</Trans>;
 }
 
 function BrainLimitNote({ name }: { readonly name: string }) {

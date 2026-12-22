@@ -1891,8 +1891,10 @@ describe('sharing from the dialog', () => {
   test.each([
     { status: 403, code: 'FORBIDDEN', copy: 'You can no longer share this page.' },
     { status: 400, code: 'BAD_REQUEST', copy: "Couldn't share this page. Try again." },
+    { status: 409, code: 'MEMBER_LIMIT', copy: 'Could not make this change.' },
+    { status: 409, code: 'GUEST_WORKSPACE_LIMIT', copy: 'Could not make this change.' },
   ])(
-    'a share refused with $status explains the failure and never repeats the write',
+    'a share refused with $status $code explains the failure and never repeats the write',
     async ({ status, code, copy }) => {
       const fake = ownerWithMembers();
       await renderShare(fake);
