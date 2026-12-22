@@ -1,4 +1,4 @@
 {
   "title": "Help",
-  "pages": ["troubleshooting", "security-and-privacy"]
+  "pages": ["troubleshooting", "security-and-privacy", "../features/account-deletion"]
 }

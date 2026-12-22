@@ -1,572 +1,116 @@
 ---
 title: Editor
 icon: LuPenLine
-description: Write and format pages, find files, work with an agent, and recover edits in OpenKnowledge.
+description: Write and format Markdown pages, edit properties, comment on passages, and navigate with the command palette.
 ---
 
-Choose a page in **Files** or press `Cmd+N` to start a new one. Type `/` to insert a heading, list, table or other block. OpenKnowledge saves changes as you type.
+Choose a page in the file tree or press `Cmd+N` to start a new one. Type `/` to insert headings, lists, tables, callouts or other blocks. Changes sync as you type.
 
-On Windows and Linux, use `Ctrl` for `Cmd` and `Alt` for `Option` unless a shortcut says otherwise.
+On Windows and Linux, use `Ctrl` for `Cmd` and `Alt` for `Option` unless noted otherwise.
 
-| I want to… | Start here |
-| --- | --- |
-| Edit Markdown directly | [Switch views](#document-body) |
-| Find a page or a command | [Command palette](#command-palette) |
-| Rename or move a file | [File sidebar](#file-sidebar) |
-| Edit a file outside a brain | [Open a single file](#open-a-single-file) |
-| Recover work | [Undo an edit](#undo-in-source-mode) or [restore a deleted file](#deleting-via-trash) |
-| Get help with a passage | [Ask AI](#from-a-text-selection) |
+## Visual and Markdown modes
 
-## Document body
+OpenKnowledge opens pages in a rich visual editor by default. Select text to format it, or switch to **Markdown editor** (`Cmd+Option+M`) to edit the Markdown source directly while keeping your place. Press `Cmd+Option+E` to jump to the Markdown for the current block.
 
-OpenKnowledge opens pages in the visual editor. Select text to format it. To edit the Markdown directly, turn on **Markdown editor** or press `Cmd+Option+M`. Use the same shortcut to return to the visual editor without losing your place.
+The Markdown editor isn't available while you're [offline](../cloud/offline-editing-and-recovery.mdx); edit in the visual editor until you reconnect.
 
-To jump to the Markdown for one block, place the cursor in it and press `Cmd+Option+E`. If you're offline, keep working in the visual editor. Source mode needs a live connection.
+The visual editor and Markdown editor keep separate undo histories. To recover older edits across sessions or collaborators, open [Version history](../app/version-history.mdx).
 
-- For headings, type `/h1` through `/h6`, or start a line with the same number of `#` signs followed by a space.
-- To start a paragraph after a table, list or code block at the end of a page, click the space below it.
-- To [add a file](./assets-and-embeds.mdx), drag it onto the page or paste it.
+## Formatting and blocks
 
 ### Lists
 
-Drag an item's handle to move it. To move several items, select them first. With the keyboard, press `Cmd+Shift+↑` or `Cmd+Shift+↓`. Moving items renumbers a numbered list, even if you left gaps in the numbers.
+Drag an item's handle (or press `Cmd+Shift+↑` / `Cmd+Shift+↓`) to reorder items. Moving items in a numbered list renumbers it automatically.
 
-Type `[ ]` and a space in the visual editor to start a task list. In Markdown, write `- [ ] Review notes`. Checking a task also checks its subtasks. Undo restores each checkbox to its previous state.
-
-For a checkbox without a bullet, start a line in source mode with `[ ]` or `[x]` followed by a space and the task. A link reference named `x` or `X` disables these checkboxes and table checkboxes throughout the page.
+Type `[ ] ` in the visual editor (or `- [ ] ` in Markdown) to start a task list. Checking a parent task checks its subtasks.
 
 ### Tables
 
-Type `/` and choose **Table**. Drag row or column handles to reorder them. On large tables, the header stays visible as you scroll down and the first column stays put as you scroll sideways.
+Type `/` and choose **Table**. Drag row or column handles to reorder them. Large tables keep their header row and first column pinned as you scroll.
 
-| To do this | Use |
+| Action | Shortcut / syntax |
 | --- | --- |
 | Move down a cell or add a row at the bottom | `Enter` |
-| Insert a line break in a cell | `Shift+Enter`. Markdown stores the break as `<br />`. |
-| Add a checkbox | Put `[ ]` or `[x]` alone in a body cell. Click it or press Space to toggle it. |
+| Line break inside a cell | `Shift+Enter` (stored as `<br />`) |
+| Checkbox inside a cell | Put `[ ]` or `[x]` alone in a body cell |
 
-Published pages and PDFs show the checkbox marker as text.
+Inside a table cell, escape the alias separator in wiki links and embeds as `\|` (for example, `[[Page\|alias]]` or `![[image.png\|alt]]`) so the pipe doesn't end the cell.
 
-In a table, escape the separator in a wiki link or embed. Write `[[Page\|alias]]` or `![[image.png\|alt]]`. A plain `|` ends the cell.
+### Underline and text documents
 
-When pasting or editing in the visual editor, watch for two cases where a literal backslash before a pipe can change.
-
-- In code or raw HTML in a cell, saving can add a backslash and split the cell. Some readers drop the text after the pipe. A split header can break the table.
-- In the alias itself, reopening the page can turn `a\|b` into `a|b`, even outside a table.
-
-To avoid both, write the escape directly in source mode.
-
-### Underline
-
-Select text and press `Cmd+U`. OpenKnowledge saves it as `<u>text</u>` and also recognizes `<ins>text</ins>`. Use `<ins>` if you need the underline to appear on GitHub.
-
-### Mermaid diagrams
-
-Insert a [Mermaid diagram](../reference/components/mermaid-fence.mdx) with the slash menu or a `mermaid` code fence. Use the diagram buttons to pan, zoom or reset. On a phone, tap **Expand diagram** to reach them.
-
-### Live HTML embeds
-
-Type `/embed` to choose a starter or use an `html preview` code fence. To interact with the [preview](./assets-and-embeds.mdx#live-html-embeds) by keyboard, Tab to **Use preview** and press Enter. Choose **Run preview** if OpenKnowledge stops it for taking keyboard focus.
-
-### Viewing images
-
-Click an image to open it. Swipe or press the left and right arrow keys to browse visible images. Pinch or scroll to zoom, drag to pan and press `Esc` to close.
-
-Use **Download** to save an image stored in the brain. **Open original** opens a linked image in your browser.
-
-Edit the **Alt** field to change the description below the image, or write `![A red bicycle](bike.png)` in Markdown.
+- **Underline:** Select text and press `Cmd+U` (saved as `<u>text</u>`; `<ins>text</ins>` is also supported).
+- **JSON files:** Open any `.json` file and choose **Format JSON** in page actions to pretty-print it.
+- **Diagrams, images and embeds:** See [Assets and embeds](./assets-and-embeds.mdx).
+- **Wiki links, backlinks and graph:** See [Links](./links.mdx).
 
 ### Markdown comments
 
-Use [review comments](../app/edit-pages.mdx#comments) for a discussion. To keep a note inside the file, type one of these in Markdown.
+Use [review comments](#comments) for team discussions. For hidden notes stored inside the Markdown file itself, use:
 
-| Syntax | Where readers see it |
+| Syntax | Behavior |
 | --- | --- |
-| `<!-- Check this date -->` | Hidden in rendered HTML. Use this for files you share with other Markdown tools. |
-| `%%Check this date%%` | Hidden in OpenKnowledge's published pages and Obsidian. Other tools can show the text. |
+| `<!-- note -->` | Hidden in rendered HTML and other Markdown tools. |
+| `%%note%%` | Hidden in OpenKnowledge published pages and Obsidian. |
 
-The visual editor shows comments dimmed with a dashed underline. Source mode shows the delimiters. Copying a passage from the visual editor omits comments, but anyone with the file or HTML source can read them.
+In the visual editor, comments appear dimmed with a dashed underline and are omitted when copying text out.
 
-On save, OpenKnowledge adds a space inside each HTML comment delimiter and blank lines inside multiline `%%` blocks. It preserves spaces in inline `%%` comments.
+### Find, replace and @ mentions
 
-Keep inline comments simple. Use `%%note **bold**%%` because `%%**bold**%%` alone stays ordinary text mid-sentence. With two formatted comments in one paragraph, heading or cell, the text between them can disappear from published output. Put them in separate paragraphs or leave one unformatted.
+- **Find and replace:** Press `Cmd+F` to find (`Cmd+G` / `Cmd+Shift+G` for next/previous) and `Cmd+Option+F` (`Ctrl+H` on Windows/Linux) to replace.
+- **`@` menu:** Type `@` to link a page or file, mention a teammate in a cloud brain, or type `@today` to insert today's date (`YYYY-MM-DD`).
 
-### Find and replace
+## Comments
 
-Press `Cmd+F` in the visual editor. Use `Cmd+G` and `Cmd+Shift+G` to move between matches. For replace, press `Cmd+Option+F` on macOS or `Ctrl+H` on Windows and Linux. On a phone, choose **Find and replace** under **More actions**, then **Show replace**.
+Select text and click **Comment**, or press `Shift+Cmd+M` (`Ctrl+Shift+M`).
 
-Find includes person mentions, callout titles, accordion titles and descriptions, and open comments. Replace changes only the page text. To include resolved comments, search with [`comment:` in the command palette](#command-palette).
-
-### The @ menu
-
-Type `@` to link a page or file, or mention someone in a cloud brain. Type `@today` and choose **Today** to insert a date as text, such as `2026-11-19`.
-
-### Person mentions
-
-To find mentions of Sam Lee on a page, search for `@sam` or `@lee`. This skips the plain name in prose but also finds typed handles like `@sam`.
-
-**Deactivated** marks a person who left or whose account is inactive. If a mention says **Unknown user**, click it to pick the right person. This option requires access to the workspace member list.
-
-### Undo in source mode
-
-The visual editor and source mode have separate undo histories. Switching views preserves source undo until someone changes the page while you're away from it. This includes agent edits, property changes, changes on disk and restores.
-
-Reopening the app or loading enough other pages to end the session resets source undo too. If someone rewrites the page while you're still in source mode, one undo can affect more text than you expect.
-
-To go further back, open **Timeline** in the document panel. [Restoring a version](../app/version-history.mdx#restore-a-version) keeps the intervening edits in the history.
-
-## Links
-
-- Type `[[` to choose a page. Add `#` after the page name to choose a heading.
-- Select text and press `Cmd+K`, or paste a URL over it. Press `Cmd+K` inside a link to edit it.
-- Type a URL or email address and press Space or Enter. Undo turns it back into text. Use `Cmd+Shift+V` to paste plain text.
-
-In Markdown, link to a heading with `[Plan](./spec.md#data-model-v2)`. The visual editor scrolls to **Data model: v2**. Source mode opens at the top. Repeated headings get suffixes starting at `-1`.
-
-For paths with spaces, use angle brackets as in `[Plan](<./Draft notes.md>)`. For wiki links with several possible destinations, see [how links resolve](../reference/core-concepts.md#review-links-after-upgrading). OpenKnowledge marks [broken links](./broken-links.mdx) in a brain.
-
-### Link to a file on this computer
-
-In a local brain or single-file window on desktop, write a full address in source mode, such as `[Report](file:///Users/you/report.pdf)` or `[Report](file:///C:/Users/you/report.pdf)`. Encode spaces as `%20`. In source mode, hold `Cmd` while clicking.
-
-Markdown opens in OpenKnowledge and other files open in their default app. For folders, scripts, HTML, SVG and other blocked types, OpenKnowledge shows the item in its folder. Addresses that name a server, such as `file://server/share/report.pdf`, won't open.
-
-These links don't work in a browser, a cloud brain, a Global skill or a skill preview.
+To mention someone, choose **Everyone** and type `@`. They get an **Inbox** notification if they can comment. In the desktop app, you can also mention your agent to hand it a task.
 
 ## Properties
 
-Open **Properties** at the top of the page and choose **Add property** for each field. If the panel is hidden, choose **Add properties**. You can add text, numbers, dates, checkboxes and lists. OpenKnowledge saves these fields as YAML between `---` lines at the start of the file.
+Click **Properties** (or **Add properties**) at the top of a page to manage YAML frontmatter fields (text, numbers, dates, checkboxes and lists). Drag field handles to reorder them. For complex YAML (like custom nested structures or repeated keys), edit directly in the Markdown editor.
 
-Drag a field's handle to reorder it, or choose **Move up** or **Move down** from the handle menu. With the keyboard, focus the handle, press Space, use the arrow keys and press Space again.
+## File tree [#file-sidebar]
 
-If a field is missing or the panel refuses an edit, check the YAML in source mode. The panel skips non-text keys and `null` list entries. It blocks changes that could lose values, including some edits to repeated keys and aliases.
+Press `Cmd+Option+S` to toggle the file tree. Right-click a folder or empty space to create, duplicate, rename or delete files and folders.
 
-**Copy any unsaved input before switching views.** Source mode closes unfinished property edits.
-
-## Text documents
-
-Open a `.json` file and choose **Format JSON** in the page actions or **More actions**. This indents valid JSON without changing keys or values. Undo restores the previous layout. If the JSON is invalid, the editor explains why and leaves the file alone.
-
-## Real-time collaboration
-
-People and agents can edit the same page and properties together. Click a collaborator's avatar in the header to follow them. Click again to stop. In a small window, look in [**More actions**](#when-the-header-runs-out-of-room).
-
-On an Excalidraw board, you can see other people's pointers and selections. Following someone shows the part of the board they're viewing. Viewing only an embedded copy doesn't show your pointer to people on the board.
-
-You can also [follow an agent](./agent-activity.mdx#follow-an-agent) unless you're viewing a shared file on its own.
-
-## File sidebar
-
-Press `Cmd+Option+S` to show **Files**. Click a folder's arrow to expand it, or its name to open it. **Search files** looks for file names across folders. If the sidebar says the list is incomplete, use the [command palette](#command-palette).
-
-Choose **Folders first, nested files** to group files like `architecture.png` under `architecture.md` in the same folder. This leaves the files in place.
-
-Drag a file onto a page to link or embed it without uploading a copy. To open the file instead, drop it on a tab strip.
-
-- Pages usually become wiki links. Other files use their [file type](./assets-and-embeds.mdx#file-types).
-- OpenKnowledge uses a Markdown link when a wiki link would point to the wrong file or can't represent a path. Examples include names with `#`, `|`, square brackets or a prefix like `Re:`.
-- A file attachment at the root uses a relative link when dropped onto a page inside a folder.
-
-### Creating files and folders
-
-1. Right-click a folder to create an item inside it, or empty space to create one at the root.
-2. Choose **New file** or **New folder**.
-3. Enter a name and press Enter. Press `Esc` to cancel.
-
-The toolbar and `Cmd+N` use the selected folder or create a sibling of the selected file. Click empty space first to work at the root.
-
-A recognized extension like `.py` or `.mmd` creates a text document. Other names create Markdown pages. For example, `Release v1.2` becomes `Release v1.2.md`.
-
-Keep each name within 255 UTF-8 bytes. Avoid a final dot, control characters, Windows device names like `CON.md`, and characters such as `< > : " / \ | ? *`. OpenKnowledge trims spaces at either end. A leading dot hides the item by default.
-
-#### If a new page hasn't saved yet
-
-A new page usually opens as soon as you create it, whether from `Cmd+N`, a new tab or a name you enter with **New file** in **Files**, and you can start typing right away. OpenKnowledge saves a draft on this device while it creates the page. Closing the tab doesn't cancel creation. After a crash, you can lose the last moment of typing.
-
-A new page opens only after the server has created it while the brain is still being set up, while you can't edit it, while the workspace is out of storage, or, for a name entered in **Files**, while an earlier move or trash of that name is still in progress.
-
-If another page already has the name, the open page moves to the next free name, such as `Ideas-2.md`. If an earlier attempt may already have created the page, OpenKnowledge stops and shows **Couldn't create** instead, so check **Files** before choosing **Try again**. If the page can't be created, it leaves **Files** but its tab stays open with your text. Naming a page that's waiting for **Try again** opens that page instead of creating a second one.
-
-A new folder or text document shows its row in **Files** while it's being created, and opens once the server has created it.
-
-Check the [sync status dot](./cloud-brains.mdx#sync-status) if the page doesn't appear.
-
-| Status | What to do |
-| --- | --- |
-| **Creating** | Wait for the connection to return. Reopen the brain on this device with edit access to resume an interrupted request. |
-| **Couldn't create** | Check **Files** first. If the page is missing, address the error and choose **Try again**. |
-| **Kept unsent edits to** | Choose **Save as new document** or **Download recovery copy**. Check the saved text before discarding the copy. |
-| **Couldn't save a recovery copy** | Copy your text somewhere safe before closing the window, then choose **Try again**. |
-
-### Right-click context menus
-
-Right-click a file or folder to **Duplicate**, **Rename** or delete it. A spinner means a change is pending. Wait for it to finish before changing that item again. For a symlink, move or copy the target itself. You can only delete the link.
-
-Check the extension before a rename. Renaming a page to `notes.txt` makes it a text document. You can't turn a stored file into a page by renaming it. See [page rename limits](./cloud-brains.mdx#page-rename-limits) and [stored file rename limits](./cloud-brains.mdx#stored-file-rename-limits).
-
-In a cloud brain, right-click a row or tab and choose **Copy link** for the item's address or **Copy relative path** for its location in the brain. In a local brain on desktop, you can also copy the full path.
-
-### When a change cannot be confirmed
-
-**Check Files before trying again.** A change can succeed even if OpenKnowledge never receives the reply.
-
-1. Wait for the sidebar to reload the affected folders. Refresh the app if needed.
-2. Check both locations after a move or rename. For a duplicate, look for the new copy.
-3. Repeat only the actions that didn't take effect. A local server restart can make a repeated request create a second copy.
-
-### Show hidden files
-
-Choose **Show hidden files** in the desktop or hosted web app, or press `Cmd+Shift+.`. This shows names that start with a dot. A browser connected to `openknowledge start` keeps them hidden.
-
-Some [excluded paths](../reference/configuration.mdx#excluded-paths) stay hidden in a local brain. In a synced cloud brain, entries such as `.git` and `.env` can appear as **Only on this computer**. Showing them doesn't upload them.
+- Files with a recognized code/text extension (like `.py` or `.json`) create text documents; other names create `.md` pages.
+- Choose **Folders first, nested files** in the file tree menu to visually group sibling assets (like `architecture.png`) under `architecture.md`.
+- Press `Cmd+Shift+.` (or choose **Show hidden files**) to view dotfiles. In a synced cloud brain, excluded dotfiles appear as **Only on this computer** and don't upload.
 
 ### Deleting via Trash
 
-**Move to Trash** uses OpenKnowledge's own trash. When the deletion finishes, choose **Undo** on the notification or press `Cmd+Z` outside a text field. If only some items disappeared, check the notice before retrying.
+**Move to Trash** (`Cmd+Delete`) moves files into OpenKnowledge's trash. Click **Undo** (or press `Cmd+Z`) right away, or restore later from **Brain settings > Trash**.
 
-To restore later, open **Brain settings** and choose **Trash**. A [local folder brain](../reference/what-openknowledge-writes.mdx#deleted-files-kept-for-30-days) keeps deleted items for 30 days. A [cloud brain](./cloud-brains.mdx#undo-a-delete) keeps them for seven days.
+Cloud brains keep trashed items for **7 days**; local brains keep them for **30 days**.
 
-**Delete** is permanent. You can see it instead of **Move to Trash** while a cloud brain is still being set up or in a brain without a trash.
+## Command palette
+
+Press `Cmd+P` (or `Cmd+K` when not editing a link) to search files, commands and settings:
+
+| Prefix | What it searches |
+| --- | --- |
+| `tag:frontend` | Pages tagged `#frontend` or a child tag |
+| `@sam` | Pages mentioning a person |
+| `comment:budget` | Open and resolved comments in the current brain |
+| `in:` | Filter to a specific brain (remove the badge to search across the workspace) |
+
+## Tabs, split panes and layout
+
+- **Preview tabs:** Single-clicking a file opens a preview tab that the next click replaces. Double-click or pin a tab to keep it open (or disable preview tabs in **Settings > Appearance and editing**).
+- **Split panes:** Drag a tab to the left or right edge of the editor to view pages side by side.
+- **Tab shortcuts:** `Cmd+T` (new tab), `Ctrl+Tab` / `Ctrl+Shift+Tab` (next/previous tab), `Cmd+1`–`9` (jump to tab), `Cmd+Shift+T` (reopen closed tab).
+- **Panels:** Press `Cmd+Option+B` for the document panel (**Outline**, **Links**, **Graph**, **Timeline**, **Comments**). Drag the tab strip of **Editor**, **Agents** or **Terminal** to dock or swap panels.
+
+## Built-in terminal
+
+In the desktop app, press `Cmd+J` (or click **Terminal** in the header) to open a shell running in the brain's folder (or your home directory for a cloud brain with no synced folder). Hiding the terminal keeps running commands alive, and the `openknowledge` CLI automatically targets the open brain.
 
 ## Open a single file
 
-In the desktop app, choose **Open file…** in the **File** menu. You can also open a Markdown file from Finder or File Explorer, or run this in a terminal.
+To edit a standalone Markdown file outside a brain, choose **File > Open file…** in the desktop app, open it from Finder/File Explorer, or run:
 
 ```bash
 openknowledge notes.md
 ```
 
-| Where the file lives | What opens |
-| --- | --- |
-| Inside a local brain | The page in that brain. Without the desktop app, the [command](../reference/cli.mdx#open-a-file) needs the brain's editor running in a browser. |
-| Inside a synced folder | The desktop app opens the cloud brain when [folder sync](./cloud-brains.mdx#files-in-a-synced-folder) confirms the file is a page. Otherwise it opens the file on its own unless a brain folder owns it. |
-| Outside a brain | A single-file session in the desktop app, or in a browser if the app isn't installed. |
-
-A single-file session saves edits directly to the original. It creates no extra files beside it. Close its window before [opening the containing folder as a brain](../reference/cli.mdx#overlapping-brains-and-previews). For a browser session, press `Ctrl+C` in the terminal to stop the server.
-
-Open a brain to upload files, add review comments, check for broken links or use in-app agents. On desktop, you can still use **Open with AI** with an external app or an available terminal agent.
-
-### If a file won't open
-
-- Check [excluded paths](../reference/configuration.mdx#excluded-paths). Removing a Git ignore rule in a synced folder can also upload the file to the cloud.
-- If the folder isn't a brain on this device, choose **Open folder** when offered. A parent brain excludes nested brain folders.
-- If folder sync can't confirm the file belongs to the cloud brain, open the page in that brain.
-- On Windows, check the computer and path before opening a file on another computer. [Remembering that computer](../reference/configuration.mdx#computers-that-open-without-asking) skips later prompts.
-
-### If the last save is uncertain
-
-OpenKnowledge keeps the temporary `ok-ephemeral-*` folder if it can't confirm the final save or shutdown. Check the original file first.
-
-If edits are missing, copy the entire temporary folder somewhere safe before the system clears it. Look for `projectDir` in the `desktop-ephemeral-teardown` warning in the [desktop log](../reference/what-openknowledge-writes.mdx#installing-and-launching-the-app), or `[single-file] keeping` in the terminal.
-
-The folder doesn't guarantee recovery. OpenKnowledge won't restore it automatically.
-
-## Command palette
-
-Press `Cmd+P` to search for files, folders, commands and settings. `Cmd+K` works too unless you're adding or editing a link. In a browser, use the browser menu to print. On Windows and Linux, hide a focused desktop terminal with `` Ctrl+` `` first.
-
-| Type | Find |
-| --- | --- |
-| `copy path` or `path copy` | Commands such as **Copy full path** |
-| `tag:frontend` | Pages tagged `#frontend` or a child tag |
-| `@sam` | A person by name or email. Choose the person to see pages that mention them. |
-| `comment:budget` | Matching comments in the open brain, including resolved comments |
-| `in:` | A brain to search in the workspace |
-
-Remove the `in:` badge to search the workspace. A workspace search shows up to eight ordinary results per brain and 40 overall. If a page is missing, pick one brain and narrow the search.
-
-Comment search works only in the open brain and shows the newest 50 matches.
-
-While **Preparing search** appears, you can still find files and folders by name in the open brain. If the desktop app offers **Restart with this app's version**, restarting restores full search but disconnects agents using that server.
-
-## Right-click menu and spell check
-
-In the desktop app, right-click a flagged word to choose a correction or **Add to Dictionary**. **Disable Spell Check** turns checking off across the app. Right-click editable text to enable it again.
-
-To change languages, open **Spelling** in **Settings** on Windows or Linux. Select at least one language. On macOS, change spelling languages in system settings.
-
-[Dictionary downloads](https://www.electronjs.org/docs/latest/tutorial/spellchecker#does-the-spellchecker-use-any-google-services) can contact Google, but spell check doesn't send your text.
-
-Right-click an image or file attachment to see the available actions.
-
-- In a local brain on desktop, choose **Open in default app** or reveal the file in its folder.
-- In a browser or cloud brain, choose **Open in new tab** when available. A [synced copy](./cloud-brains.mdx#files-in-a-synced-folder) also offers desktop actions while the background process runs.
-- On a page shared on its own, you can only **Copy relative path**.
-
-## Ask AI
-
-In the desktop app or the local editor you start with `openknowledge start`, open a page or folder and press `Cmd+Shift+L` to focus **Ask AI**. If you dismissed the box, click its badge in the status bar. If someone shares a page with you and you can't open its brain, **Ask AI** isn't available on that page.
-
-1. Choose an agent beside the box. OpenKnowledge remembers your choice on this computer.
-2. Type a request such as "Summarize the decisions on this page." Use `@` to mention another file.
-3. Review the page or folder listed above the box. Remove anything you don't want to include, then press Enter.
-
-An **In app** request starts a new chat. To continue a conversation, open **Agents** or press `Cmd+L` with no text selected.
-
-At [app.openknowledge.com](https://app.openknowledge.com), **Agents** shows how to [connect an AI tool](../ai-tools/connect-mcp.mdx) or get the desktop app. Use `Cmd+Shift+L` there to toggle the panel. In a source or text view with one passage selected, this shortcut selects all matches instead.
-
-When an agent finishes, hover over its reply and click **Copy reply**. On touchscreens, the button stays visible. You get every message the agent wrote in that turn as Markdown, including progress updates folded behind the turn's end line, without tool calls or the agent's thinking. Beside the button is the time the reply finished arriving, shown the same way as the time on your own messages.
-
-To quote part of a reply, select the text and choose **Add to chat**. You can edit the quote and type a follow-up below it before sending. If your draft is waiting to send when the agent starts, choose **Keep as draft** first.
-
-### From a text selection
-
-Select a passage in the visual editor and choose **Ask AI** or press `Cmd+L`. Type your question.
-
-| Action | Result |
-| --- | --- |
-| **Send** or `Cmd+Enter` | Sends the selection, question and any existing draft in the open chat, or starts a new chat. |
-| **Add to draft** or `Option+Enter` | Collects the passage for later. If a send is waiting for the agent to start, the passage goes with it. |
-| `Esc` | Closes the box without sending. |
-
-In source mode, `Cmd+L` adds the selection to the chat draft. To start a separate session with the selection ready to review, use `Cmd+Shift+J` on desktop.
-
-To leave a [comment](../app/edit-pages.mdx#comments) on the page, choose **Comment** or press `Cmd+Shift+M`.
-
-### Share files with an agent
-
-A **Current page** or **Current file** chip gives the agent a path it can read. Remove it to leave that reference out until you switch files. Removing a chip doesn't restrict the agent's permissions.
-
-For an in-app agent, choose **Add to prompt**, then **Attach files**, or paste or drop a file. Attachments aren't available in note windows, terminal chats or external apps.
-
-- On desktop, the agent works directly on files in the brain. Most outside files go into a private [uploads folder](../reference/what-openknowledge-writes.mdx#home-directory-and-credentials-open-knowledge). Edits affect the copy. Attaching a file doesn't add it to the brain.
-- **Key, credential and environment files are exceptions.** On desktop, the agent gets the original path for these files. Without a path, OpenKnowledge refuses the attachment.
-- In a browser, supported images and small text files travel inline, up to 700 KB combined. The agent must support images.
-
-If a file can't be read, wait for it to finish downloading or changing, then attach it again.
-
-If you move a cloud brain’s synced folder or turn off sync before sending, the chat skips files you picked from the previous folder. The agent can still receive your message and the other files. Check the chat before repeating the request. If the agent needs a skipped file, attach it again. An active chat keeps the folder it started in, while new chats use the current synced folder or a temporary workspace if sync is off.
-
-On desktop, deleting a draft or closing a tab can leave attached copies on disk. OpenKnowledge keeps them until you delete the chat or 30 days pass since the last attachment.
-
-### Find or resume a chat
-
-Open **Chat history** in **Agents** to search by title. Hover over a tab to check whether an agent needs approval or has stopped. Right-click another chat tab and choose **Open in split view** to see both conversations.
-
-To change how wide chats read, click **Chat width** beside **Chat history** and choose **Comfortable**, **Wide** or **Full**. **Wide** is the default. OpenKnowledge remembers your choice on this computer and applies it to every chat.
-
-While the agent works, the chat shows **Working for** and how long the turn has run. Tool calls and thinking in a row share one line that you select to see each step, and most finished steps show how long they took. When a turn ends, its steps and the agent's progress updates fold behind its **Worked for**, **Interrupted after** or **Failed after** line, which sits above the final reply. The final reply, any failure notice and any request waiting for your approval stay in view. Select that line to show what the turn did. A turn with no tool calls or thinking keeps a plain line below its reply, with nothing to select. When tool calls fail, the line that groups them shows how many failed, and so does the turn's end line, whether or not the turn itself failed.
-
-A message you send into a running turn with **Steer now** or **Send now** stays in view where you sent it after the turn ends. The steps and progress updates before and after it fold behind the turn's one end line. If the agent can't take that message during the turn, it gets it when the turn ends, and the message stays where you sent it, above the turn that answers it.
-
-Messages you send while the agent works wait above the input. A waiting message is sent when the turn ends and starts the next turn, so it sits above that turn's work rather than inside the turn it waited through. If you press **Stop** or a message fails, the ones not yet sent stay there, held: release one to send it, or edit or remove it. If the agent stops unexpectedly, they stay there marked as not sent, and you can edit or remove them.
-
-<PublicOnly>
-
-While an [update](../reference/configuration.mdx#desktop-updates) waits for agents, messages you send show **Held until after the update**. After the relaunch, they come back in the message box. If you choose **Cancel** instead, they send as usual. A chat stopped for the update continues on its own, marked **Stopped for an update, then continued**. If you had held messages, it waits for your next message instead.
-
-</PublicOnly>
-
-OpenKnowledge keeps the 50 most recent drafts per brain on this device for up to 30 days. Drafts keep text, page mentions and selected passages with their notes. Reattach files and images after restarting or switching brains.
-
-If a chat asks you to sign in, choose **Sign in** or **Open terminal to sign in**. Closing that terminal retries the chat and can resend a message the agent already received. If you signed in elsewhere, select **Try again** beside **Already signed in?**
-
-#### If your first message didn't send
-
-On desktop, if the agent service didn't start, choose **Retry** in the chat or in **Chat history** before reloading. If the chat couldn't reopen, follow the instructions beside your draft and choose **Try again** when it's offered. When the agent is unavailable, copy the draft into a new chat instead. When a file in the input changed, remove it to try again, or attach it again in a new chat. A changed file in an unsent first message above the input can't be removed by itself, and **Discard** drops the whole message, so copy the message first, then attach the file again in a new chat. Reopening the chat leaves the draft unsent. If you chose **Send** in **Ask AI** while it reopened, the draft waits to send and **Keep as draft** stops it. If the chat then can't reopen, the draft stays unsent.
-
-- **Your message wasn't sent.** Choose **Send it** once the agent is ready, or **Send in new chat** if offered.
-- **Your message may already have been sent.** Check the chat and **Chat history** before sending again.
-- If only **Discard** is available, copy the message first. Start another chat with less text or fewer files.
-
-If you leave the brain while a chat reopens, your draft is in that chat's tab when you return. If that chat is gone, neither open in a tab nor listed in **Chat history**, open a **New chat** in that brain with nothing typed to get the draft's text, page mentions and passage notes back.
-
-Closing the tab or reloading can discard an unsent first message above the input. Copy it before leaving. In the desktop app, switching to another brain keeps it while the chat stays open as a tab. For a request made from a comment, retry from the comment.
-
-### Keep chats open across brains
-
-In the desktop app, the **Agents** panel belongs to the window. In a window 48rem or wider, switching to another brain, another workspace or Home keeps the panel open or closed, at the same side and size, and keeps **Chat history** open or closed.
-
-- **Chats keep running.** Chats you leave open stay as tabs, with their scroll position and unsent text. They keep running after you sign out too.
-- **Each tab names its brain** when the panel holds chats from more than one brain, as in “what is the color · Notes”. A long title is shortened first. When chats come from more than one workspace, the tooltip names the workspace too.
-- **Actions stay with the chat's brain.** Sending, renaming or closing a chat goes to its own brain. A chat from a brain that isn't on screen never sees the page on screen, and typing `@` in it lists no pages.
-- **New chats start on the brain on screen.** While another brain's tab is selected, **Send** and **Add to draft** in **Ask AI** also start a new chat there. A chat started from inside a tab starts on that tab's brain.
-- **Split view pairs chats from the brain on screen.** Another brain's tab can't join a split.
-- **One tab order.** `Cmd+1` through `Cmd+9` choose tabs in the order the strip shows, whichever brain they belong to. Moving a tab by dragging, or with `Cmd+Shift+←` and `Cmd+Shift+→` while its tab is focused, can place it among another brain's tabs, and a reload keeps that order.
-- **Links and notifications.** Clicking a link to a page or file in another brain's chat switches the window to that brain, then opens it. A notification from such a chat names its brain, and clicking it selects the chat's tab without switching.
-
-A reload brings back every brain's tabs. After a full app restart, the window brings back only the tabs of the brain it opens on, and a new window opens the panel the way it was last left in its brain. Chats that ended because the app or its server restarted reopen as past chats when you return to their brain.
-
-### Open with AI
-
-Right-click a page, folder or empty space in **Files** and choose **Open with AI**. The agent gets a prompt naming the page, folder or whole brain. Use **Ask AI** for a custom request.
-
-| Where to work | What happens |
-| --- | --- |
-| **In app** | A new chat opens in the **Agents** panel. |
-| **Terminal** | The desktop app launches the agent's command. On Windows, review the prompt and press Enter to send. |
-| **External apps** | OpenKnowledge opens the installed app. In a cloud brain, the link carries the prompt and brain name without a local folder. |
-
-If your agent is missing, choose **Configure agents** and check **Preferred agents** under **Agent connections**. In an embedded editor inside an AI tool, use that tool directly.
-
-For an external app, you can save a global [MCP connection](../reference/mcp.mdx) or open the app without one. **Open** and **Don't ask again** show when the ticked rows match what the app already has set up. On a first setup the rows start ticked, so untick them to open without setup. A timeout or failed check can also open the app without confirming its tools.
-
-**Don't ask again** skips setup for that app across every brain on this computer. To restore the prompt, remove only that app's entry from `agents.skipSetupPrompt` in <PublicOnly otherwise="`settings.yml` in the internal profile">`~/.openknowledge/settings.yml`</PublicOnly>.
-
-The IDs are `claude-code` for Claude Desktop, `codex` for ChatGPT Desktop and `cursor` for Cursor Desktop.
-
-In a cloud brain without a synced folder, each terminal agent works in a temporary folder that disappears when the terminal ends. Use [folder sync](./folder-sync.mdx) to keep files between sessions. If Claude Code asks you to trust the folder, review the request before sending a prompt.
-
-### Answer agent questions
-
-Some agents ask a question as a form in the chat, with choices, checkboxes or a text box. Fill it in and choose **Submit**. **Skip** dismisses the question without answering, and **Decline** tells the agent you refuse. **Submit** stays unavailable until every required answer is filled in and fits the form's limits. Unanswered questions expire after ten minutes, like permission requests, and close when the agent stops or restarts.
-
-### Review permissions
-
-The agent decides which actions need approval. OpenKnowledge passes each request to you and cancels unanswered requests after ten minutes. If you choose **Always allow**, the agent decides whether to remember it.
-
-In the desktop app, agents use the `openknowledge` command to work in a cloud brain. Codex can also use MCP. Reading a binary file through `exec` saves a temporary copy on this computer.
-
-| If you see | What to check |
-| --- | --- |
-| `local-connection-blocked` | The command didn't run. In Claude Code, reopen the chat if the background process wasn't available when it started. |
-| `cloud-token-unavailable` | Wait about 30 seconds after signing in, then retry. |
-| A request to run outside the sandbox | Review the command before approving. Windows and Linux can require this for brain commands. |
-
-In-app Codex chats use the app's network rules in place of your Codex settings. Its proxy allows services on `localhost` and, on macOS and Linux when signed in, the OpenKnowledge server. Claude Code limits local connections to the background process port. Cursor uses its own settings.
-
-### Config in a brain's folder [#config-in-a-team-brains-synced-folder]
-
-**Files that run commands on your computer can come from someone else**, such as a teammate who edits a Team brain or a repository you cloned and opened as a local brain. Before starting an in-app Claude Code chat in a Team brain's synced folder or a local brain's folder, OpenKnowledge asks about configuration it finds there, in a `.claude` folder above it up to the repository root, in a `.mcp.json` file in any folder above it, or in the main checkout's `.claude` folder when the brain is in a git worktree, or warns if it can't check the whole folder.
-
-- **Run them** lets Claude Code use the folder's settings.
-- **Don't run them** uses your settings, skips the folder's `CLAUDE.md` and loads copied skills without `hooks` or `allowed-tools`. Leaving the prompt unanswered takes this option.
-
-OpenKnowledge stores your choice in `agents.trustedBrains` for this brain on this computer. It applies to future chats and files added later. Moving or renaming a local brain's folder can make it a new brain, which asks again. Only in-app Claude Code chats make this check. A Cursor chat in the folder starts with the folder trusted only after **Run them** ([Cursor folder trust](../reference/what-openknowledge-writes.mdx#cursor-folder-trust)). Other agents use the folder as it is.
-
-### What new chats start with
-
-In the desktop app, open the settings label beside the agent picker or change settings inside a chat. Model, effort and mode choices apply to future chats with that agent. They follow your account while signed in.
-
-**Modes that bypass approvals carry over too.** Choose another mode or reset the agent's defaults to stop using one. A saved mode also applies when you choose **Don't run them** for shared configuration.
-
-Choose **Default** to clear one option. If a model isn't available on this computer, the agent uses its default here. **Larger context window** affects new chats only.
-
-### In-app agent release-date policies
-
-OpenKnowledge respects npm's `min-release-age` and uv's `UV_EXCLUDE_NEWER`. It can start an older allowed release while a newer version is ineligible. If no version qualifies, retry when the waiting period ends.
-
-Changing `.npmrc` doesn't replace an exact version OpenKnowledge already recorded. To make npm check again, follow these steps.
-
-1. Finish active chats before you quit the app and stop servers. Both actions end conversations.
-2. Quit the desktop app. Run `openknowledge stop all` with [your edition's command](../ai-tools/cli.mdx#install) to [stop its servers](../reference/cli.mdx#manage-local-servers). For `openknowledge start`, press `Ctrl+C` in its terminal.
-3. In [your edition's home folder](../reference/what-openknowledge-writes.mdx#stable-and-beta-home-folders), delete only `acp-agents/npx-installed.json`.
-4. Open a new chat.
-
-If Claude won't install on Windows because npm excludes optional packages, allow them in your user npm settings and choose **Try again**.
-
-### Approving an unverified agent binary
-
-If a download has no published checksum, check the source host, archive URL and version. Choose **Trust source and continue** only if you trust that source. **Not now** cancels the launch.
-
-In the desktop app, this prompt for a chat from a brain that isn't on screen waits until you select that chat's tab, and it can expire before you do.
-
-Approval covers one launch, even for an installed copy. It doesn't verify the download. OpenKnowledge blocks a download if it fails a published checksum.
-
-### In-app agents without a network
-
-OpenKnowledge can list agents from the last saved catalog. Starting an agent offline doesn't guarantee its model can answer offline.
-
-- Downloaded agents can use an installed version. An agent without a checksum needs its exact version and fresh approval.
-- npm agents need a cached release and the required Node.js runtime. An app update can require a new runtime download.
-- uv agents need a network connection at launch.
-
-Behind a proxy, set [environment variables](../reference/configuration.mdx#environment-proxies) where the desktop app starts. A shell profile alone won't reach an app opened from the Dock or Start menu. Quit the app completely and restart any separate brain servers. npm and uv use their own proxy settings for packages.
-
-## Terminal
-
-In the desktop app, press `Cmd+J` or choose **Terminal** in the header. The terminal runs commands with your account's permissions. Hiding it keeps programs running. On Windows, you need Windows 10 version 1809 or later, or Windows Server 2019 or later.
-
-- Use **+** to open another tab with your last shell or agent choice. Use its dropdown to switch. Double-click a tab to rename it.
-- Press `F6` to leave the shell and focus its notices or tab. Press `Shift+F6` to return. The shell receives Tab and Escape.
-- On Windows, choose a [terminal shell](../reference/configuration.mdx#windows-terminal-shell) under **Agent connections**. Type `wsl` to enter your default Linux distribution. Install agent commands on Windows for the launcher to find them.
-
-A new shell starts in the brain's folder, the file's folder for a single file, or your home directory on Home or in a cloud brain without a synced folder. Linking a folder changes where new tabs start.
-
-Quitting ends shells and clears their output. Brain windows restore terminal tabs with fresh shells. Choose **Run again** to restart an agent. Home starts with its terminal closed.
-
-## Tabs and split panes
-
-Clicking a file opens a preview tab. The next file replaces it. Double-click the tab title, pin it or choose **Keep open** to keep both. To disable preview tabs, open **Appearance and editing** in **Settings**.
-
-Drag a tab to either edge of the editor to see pages side by side. Or focus the tab, press `Shift+F10` and choose **Move to new pane left** or **Move to new pane right**. Drag the divider to resize. Closing a pane's last tab removes it.
-
-| Shortcut | Action |
-| --- | --- |
-| `Cmd+T` | Open a tab. In an editable cloud brain in a browser, this creates an untitled page. |
-| `Ctrl+Tab` or `Ctrl+Shift+Tab` | Move to the next or previous editor tab. |
-| `Cmd+1` through `Cmd+8` | Choose a tab by number in the focused panel. |
-| `Cmd+9` | Choose the last editor tab or the ninth agent or terminal tab. |
-| `Cmd+Shift+T` | Reopen the last closed editor tab. |
-
-## Sidebars and window width
-
-Press `Cmd+Option+S` for **Files** and `Cmd+Option+B` for the document panel. Right-click an empty part of the tab row and choose **Swap file sidebar and document panel** to switch sides.
-
-Use **Outline** to jump to headings, **Links** to see incoming and outgoing links, and **Graph** to explore connections. The document panel also holds **Timeline** and **Comments**. A single-file window has only **Outline**.
-
-In **Graph**, Tab to the graph and use the arrow keys to select an item by name. Press Enter to open it. Choose **Show external URL nodes** to include web links.
-
-To move the editor, **Agents** or **Terminal**, drag an empty part of its tab strip. Drop near another panel's edge to dock there or near its center to swap places. You can also search for a command like **Move Editor to the left edge of the window**.
-
-## Narrow windows
-
-Below 48rem, or 768 pixels at the default text size, choose **Editor**, **Terminal** or **Agents** in the header to switch panels. Hidden chats and shells keep running. On a phone, tap **Agents** again to return to the page. In Chrome on Android, you can also use the system Back button or gesture to close **Agents**.
-
-When split panes can't fit side by side, use **Editor pane** to switch between them. A sidebar can cover the editor. Choose **Back to editor** to return to the page.
-
-### When the header runs out of room
-
-Look in the header's **More actions** menu for collaborator and agent avatars, resources and local browser settings. Search becomes a magnifying glass.
-
-Each pane has its own **More actions** for page controls such as **Markdown editor**, **Find and replace** on touch devices and **Copy page**. For printable pages, choose **Export as PDF** under **Copy page**.
-
-On a phone, open other pages from **Files**. The outline icon opens the document panel.
-
-## Notifications
-
-Hover over the notifications at the bottom right, tap **Show earlier notifications** or press `F6`. In the terminal, press `F6` twice. Tab through notifications to reach actions such as **Undo**. Choose **Copy message** on an error or warning to save its text.
-
-Repeated failures of one kind, such as uploads that were refused, share one notification. It counts them and lists each failure, newest first.
-
-## Application menus
-
-On desktop, look in the macOS menu bar or the window's title bar on Windows and Linux.
-
-### File menu
-
-| Shortcut | Action |
-| --- | --- |
-| `Cmd+Shift+N` | **New window** |
-| `Cmd+O` | **Open folder…** |
-| `Cmd+N` | **New file** |
-| `Cmd+D` | **Duplicate** the selected file or folder |
-| `Cmd+Delete` | **Move to Trash** |
-
-Choose **Recent files** to reopen a single file. This menu is unavailable in a cloud brain window. Choose **Set up OpenKnowledge integrations…** to repeat the initial setup.
-
-### Edit menu
-
-Choose **Undo** to reverse an edit. **Check spelling while typing** changes the [spell check setting](#right-click-menu-and-spell-check) across the desktop app.
-
-### View menu
-
-Show or hide the sidebars, **Terminal** and **Agents**. Choose **Expand all** or **Collapse all** to open or close folders in the tree.
-
-### Terminal menu
-
-**New Terminal** opens a tab. **New Terminal Window** opens a separate window. Choose **Move Terminal to right** or **Move Terminal to bottom** to reposition it. **Kill Terminal** ends the active shell and closes its tab.
-
-## Report a problem
-
-Press `Cmd+Shift+D` on desktop to capture the current screen, including open menus. For a chat issue, use **Report a problem with this chat…** in chat settings.
-
-Leave **This conversation** unchecked to exclude the transcript. Checking it includes up to 4 MB of recent prompts, tool calls and output, including selected text and attached text files. The report can include paths and agent settings.
-
-Review [what the report contains](../reference/what-openknowledge-writes.mdx#what-leaves-your-machine) and check the ZIP before you choose **Send report**.
-
-## See also
-
-- [Write and edit pages](../app/edit-pages.mdx)
-- [Configuration](../reference/configuration.mdx)
-- [Version history](../app/version-history.mdx)
+Single-file windows save directly to the original file without creating extra files beside it. Close the window before [opening its folder as a brain](../reference/cli.mdx#overlapping-brains-and-previews).

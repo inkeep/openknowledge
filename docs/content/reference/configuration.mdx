@@ -11,7 +11,7 @@ OpenKnowledge works without configuration files. Where you change a setting depe
 | Everyone in a local brain | **Brain settings** or `.openknowledge/config.yml` in its folder |
 | Everyone in a cloud brain | **Brain settings**. OpenKnowledge stores these settings in the cloud. |
 | This computer | **Settings** or `settings.yml` in the app's home folder |
-| Your account | **Appearance and editing** in **Settings**. [These preferences follow you](/docs/features/cloud-brains#preferences-that-follow-your-account) across devices. |
+| Your account | **Appearance and editing** in **Settings**. [These preferences follow you](#preferences-that-follow-your-account) across devices. |
 
 Stable uses `~/.openknowledge/`. Beta uses `~/.openknowledge-beta/`, OpenKnowledge-OSS uses `~/.openknowledge-oss/` and official development builds use `~/.openknowledge-dev/`. OpenKnowledge ignores `global.yml` and `.openknowledge/local/config.yml`.
 
@@ -30,16 +30,16 @@ content:
 
 | Setting | Default | What it controls |
 | --- | --- | --- |
-| `validation.links` | `on` | Mark [broken internal links](/docs/features/broken-links) in the editor. Use `off` to hide them. `warning` and `error` behave like `on`. |
+| `validation.links` | `on` | Mark [broken internal links](/docs/features/links#broken-links) in the editor. Use `off` to hide them. `warning` and `error` behave like `on`. |
 | `content.attachmentFolderPath` | `./{{filename}}.assets` | Choose where pasted and dropped [attachments](/docs/features/assets-and-embeds#attachment-folder) go. |
 
 Start the folder path with `./` for a folder beside the page or `/` for the content root. A bare `assets` means `/assets`. Use `{{filename}}` for the page name without its extension.
 
-The editor's link setting doesn't affect an agent's `brokenLinks` report. A write can succeed without a complete report. [Check the links](/docs/features/broken-links#write-responses) if the report is missing.
+The editor's link setting doesn't affect an agent's `brokenLinks` report. A write can succeed without a complete report. [Check the links](/docs/reference/mcp#write-responses) if the report is missing.
 
 ## Brain settings
 
-In **Files**, open **Brain settings** and choose **Files and links**. Change **Broken internal links** or choose **Location** and **Folder** for attachments. Changes reach open editors without a reload. The last saved choice wins.
+In the file tree, open **Brain settings** and choose **Files and links**. Change **Broken internal links** or choose **Location** and **Folder** for attachments. Changes reach open editors without a reload. The last saved choice wins.
 
 Agents can use the [`settings` tool](/docs/reference/mcp#brain-settings). Programs can call `GET` and `PATCH` on `/v1/brains/{brainId}/settings`.
 
@@ -91,7 +91,17 @@ The local sidebar can show excluded folders and non-Markdown files. Even **Show 
 
 Restart the local brain's server so search and agents use the new rules. If a rule excludes a previously indexed page, OpenKnowledge keeps your edits but [can't write them to disk](/docs/features/timeline-and-recovery#pages-waiting-for-their-files) until you remove the rule. While the page is excluded, you can't restore it from Trash or move it to the cloud.
 
-Cloud folder sync applies saved Git exclusions while running. It blocks local reads and uploads and incoming changes to existing excluded files. A cloud copy can still download to an empty path. See [ignore rules for folder sync](/docs/features/cloud-brains#ignore-rules-for-folder-sync).
+Cloud folder sync applies saved Git exclusions while running. It blocks local reads and uploads and incoming changes to existing excluded files. A cloud copy can still download to an empty path. See [ignore rules for folder sync](/docs/app/folder-sync#ignore-rules-and-limits).
+
+## Preferences that follow your account
+
+Open **Appearance and editing** in **Settings** to change your theme, saved palettes, language, word wrap and preview tabs. While signed in, your choices follow you across devices, including local brains in the desktop app.
+
+When you sign in on desktop, existing account choices take priority. The app fills missing preferences from this computer and moves new saved themes to your account. A different theme with the same name stays local.
+
+Offline, you can use the current theme but can't change account settings. Signing out restores local preferences or defaults. It doesn't erase your account preferences.
+
+Under **Profile**, change the name other people see or hide your profile picture. Guests on a shared page can see your picture too. For permanent removal, see [Account deletion](../features/account-deletion.mdx).
 
 ## Device settings
 
@@ -108,7 +118,7 @@ diagnostics:
   record: false
 ```
 
-The **Files** menu saves choices per brain in `settings.yml` under `brains`. If editing by hand, keep the entire brain identifier as one key. Nest `showHidden`, `sortOrder`, `nameOrder` and `sortReverse` under `files` inside that entry.
+The file tree menu saves choices per brain in `settings.yml` under `brains`. If editing by hand, keep the entire brain identifier as one key. Nest `showHidden`, `sortOrder`, `nameOrder` and `sortReverse` under `files` inside that entry.
 
 ## Menu bar or tray icon
 
@@ -141,7 +151,7 @@ Use `status` to check what the system registered. Turning off the icon also disa
 
 In an official build, open **About & updates** in device settings. **Download and install updates automatically** starts on. OpenKnowledge checks at launch and hourly. macOS and Windows install updates when you quit. Linux asks you to authorize installation.
 
-Relaunching to install waits while agent chats are working, running a background command or waiting on you. Quitting doesn't wait. **Update installs when your agents finish** lists those chats; select one in the brain you have open to open it. Choose **Relaunch now** to stop them and install, or **Cancel** to install later. Stopped chats [continue after the relaunch](../features/editor.mdx#find-or-resume-a-chat). With no window open, a dialog titled **Update Waiting for Agents** appears instead.
+Relaunching to install waits while agent chats are working, running a background command or waiting on you. Quitting doesn't wait. **Update installs when your agents finish** lists those chats; select one in the brain you have open to open it. Choose **Relaunch now** to stop them and install, or **Cancel** to install later. Stopped chats [continue after the relaunch](../features/agent-chat.mdx#chat-history-and-controls). With no window open, a dialog titled **Update Waiting for Agents** appears instead.
 
 To switch to manual updates, turn that setting off or change `settings.yml`.
 
@@ -152,7 +162,7 @@ updates:
 
 **Check for updates** still works in manual mode. A download in progress finishes, and macOS can still install an update already handed to the installer. Turning updates back on checks immediately.
 
-Automatic updates pause if the settings file is unreadable. Installation waits if sync can't stop safely. See [Quit postponed](../features/cloud-brains.mdx#quit-postponed).
+Automatic updates pause if the settings file is unreadable. Installation waits if sync can't stop safely. See [Quit postponed](../app/folder-sync.mdx#quit-postponed).
 
 OpenKnowledge-OSS ignores `updates.mode`. Rebuild from newer source and reopen the app.
 
@@ -205,7 +215,7 @@ Website imports can't verify the destination through a proxy. If your network po
 
 The packaged CLI enables Node's environment proxy mode unless `NODE_USE_ENV_PROXY` is already set. Enable it explicitly with `NODE_USE_ENV_PROXY=1` or `--use-env-proxy`, including in `NODE_OPTIONS`. HTTPS requests use `HTTPS_PROXY`, then `HTTP_PROXY`, subject to `NO_PROXY`. Lowercase names work too.
 
-The [Agent Catalog](../features/editor.mdx#in-app-agents-without-a-network), agent archives and managed runtime downloads also use these variables unless `NODE_USE_ENV_PROXY` has a value other than `1`.
+The Agent Catalog, agent archives and managed runtime downloads also use these variables unless `NODE_USE_ENV_PROXY` has a value other than `1`.
 
 ## Environment variables
 

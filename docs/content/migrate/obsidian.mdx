@@ -1,72 +1,62 @@
 ---
 title: From Obsidian
 icon: custom/Obsidian
-description: How to open an existing Obsidian vault in OpenKnowledge, which markdown syntax carries over, and where the two differ.
+description: How to open an existing Obsidian vault in OpenKnowledge, which Markdown syntax carries over, and where the two differ.
 ---
 
-You can open an existing Obsidian vault as a brain. OpenKnowledge works with the [Markdown files in the folder](/docs/reference/core-concepts#the-file-system-is-the-database), including wiki links, tags and frontmatter.
+You can open an existing Obsidian vault directly as a brain. OpenKnowledge edits your Markdown files in place and keeps its own history and metadata outside your vault in `~/.openknowledge/`.
 
 <Callout type="info">
-  **Before opening the vault or moving it to the cloud**, add `.obsidian/` to the vault's `.gitignore` or the repository's `.git/info/exclude` to keep Obsidian settings and plugin files out. OpenKnowledge doesn't apply these settings, but it doesn't automatically exclude the folder. [Excluding files](/docs/reference/configuration#excluded-paths) later won't remove copies already in the cloud.
+  **Before opening the vault or moving it to the cloud**, add `.obsidian/` to `.gitignore` or `.git/info/exclude` to keep Obsidian settings and plugin files out. OpenKnowledge doesn't use or automatically exclude `.obsidian/`, and [excluding files](/docs/reference/configuration#excluded-paths) later won't remove copies already in the cloud.
 </Callout>
 
 ## Open your vault
 
-### Desktop app (macOS 13+, Windows, Linux)
+### From the desktop app
 
-- **Stay local.** On this computer's **Home** page, choose **Open folder**, select the vault and confirm the brain's name. OpenKnowledge uses the folder in place. You can stop here.
-- **Move to a cloud workspace.** Open the local brain, click the **Move to cloud** icon in the top bar, then **Move to cloud**, and choose the **Workspace** if prompted. Review which files will move and [who will have access](/docs/teams/workspaces-and-members) before you confirm. Leave the brain local if the vault contains notes you don't want to share.
+- **Stay local:** On **Home**, choose **Open folder**, select your vault and confirm the brain name. OpenKnowledge uses the folder in place.
+- **Move to the cloud:** Open the local brain and click <InlineIcon name="CloudUpload" /> **Move to cloud** in the top right (or use **File > Open folder…** to upload directly). See [Move to cloud](/docs/cloud/move-to-cloud).
 
-### Web app (any platform, including Intel Macs)
+### From the CLI
 
-**Import a few notes.** Open a cloud brain you can edit at [app.openknowledge.com](https://app.openknowledge.com). Drag individual `.md` files and any files they link to into the **Files** sidebar. Check the links after the upload.
-
-**Open the whole vault locally in a browser.** Install the [OpenKnowledge CLI](/docs/reference/cli), then run these commands from the vault folder.
+Install the [OpenKnowledge CLI](/docs/reference/cli) and run these commands from your vault folder:
 
 ```bash
 openknowledge brains create_local --op.source existing --op.folder .
 openknowledge start
 ```
 
-<Callout type="info">
-  See [what OpenKnowledge writes](/docs/reference/what-openknowledge-writes). To preview uninstalling OpenKnowledge and cleaning up the vault, run `openknowledge uninstall --dry-run --brain-path .` from the vault root. See [Remove OpenKnowledge](/docs/reference/cli#remove-openknowledge) for what it keeps.
-</Callout>
-
 ## What carries over
 
-Opening the vault leaves your Markdown in place. Saving an edited page can tidy some syntax, such as the spacing inside a multi-line `%%` comment; [Markdown comments](/docs/features/editor#markdown-comments) and [Tables](/docs/features/editor#tables) list where.
+Opening a vault leaves your Markdown files in place. Editing a page can tidy minor formatting (such as spacing inside multi-line `%%` comments); see [Markdown comments](/docs/features/editor#markdown-comments) and [Tables](/docs/features/editor#tables).
 
 | Obsidian syntax | Example | In OpenKnowledge |
 | --- | --- | --- |
-| Wiki links | `[[Page]]`, `[[Page\|alias]]`, `[[Page#Heading]]` | Resolved to the target doc; feed backlinks and the graph. Preserved as written. Inside a table cell, escape the alias separator (see below). |
-| Markdown links | `[text](./page.md)` | Fully supported and the [recommended form](/docs/reference/core-concepts#links-and-backlinks) for new links. Wiki links keep working as a superset. |
-| YAML frontmatter | `---` block at the top | Open-shape — any keys. `aliases`, `tags`, `cssclasses`, dates, and lists are preserved. Edit them in the [Properties panel](/docs/features/editor#properties). |
+| Wiki links | `[[Page]]`, `[[Page\|alias]]`, `[[Page#Heading]]` | Resolved to the target document; feed backlinks and the graph. Inside table cells, escape the alias separator as `\|`. |
+| Markdown links | `[text](./page.md)` | Fully supported alongside wiki links. |
+| YAML frontmatter | `---` block at the top | Any keys preserved (`aliases`, `tags`, `cssclasses`, dates, lists). Edit in the [Properties panel](/docs/features/editor#properties). |
 | Tags | `#tag`, or `tags:` in frontmatter | Both forms are indexed and searchable. |
-| Callouts | `> [!note]`, `> [!warning]`, foldable `> [!tip]-` | Rendered with icons. 15 types including Obsidian's set (`success`, `question`, `failure`, `bug`, `example`, `quote`, …); aliases like `summary` / `tldr` fold to `abstract`. |
+| Callouts | `> [!note]`, `> [!warning]`, foldable `> [!tip]-` | 15 types including Obsidian's set (`success`, `question`, `failure`, `bug`, `example`, `quote`, and more); aliases like `summary` and `tldr` fold to `abstract`. |
 | Highlights | `==highlighted==` | Rendered as a highlight mark. |
-| Comments | `%%hidden note%%` | Shown dimmed in the editor (Obsidian live-preview style), hidden in published output and cross-app paste, kept in the file. (`<!-- -->` works too.) |
+| Comments | `%%hidden note%%` | Shown dimmed in the editor, hidden in published output and cross-app paste, kept in the file (`<!-- -->` works too). |
 | Math | `$inline$`, `$$block$$` | Rendered as LaTeX math. |
 | Mermaid | ` ```mermaid ` fenced blocks | Rendered as diagrams. |
 | Footnotes | `[^1]` with `[^1]: …` | Supported, including named footnotes. |
-| Asset embeds | `![[image.png]]`, `![[file.pdf]]` | In a paragraph of their own, images render inline and PDFs appear as file attachments. Use the [**PDF** block](/docs/features/assets-and-embeds#how-assets-render) to display PDF pages. |
+| Asset embeds | `![[image.png]]`, `![[file.pdf]]` | On their own line, images render inline and PDFs appear as attachment cards. Use a [**PDF** block](/docs/features/assets-and-embeds#how-assets-render) to render PDF pages inline. |
 
-Inside a table cell, an aliased wiki link or embed has to escape its separator as `\|`, because a bare `|` ends the cell: the cell form is `[[Page\|alias]]`, or `![[image.png\|alt]]` for embeds. Each literal `|` inside the alias carries its own backslash too, so an alias like `Some | Alias` is written `[[Page\|Some \| Alias]]` in a cell, or `![[image.png\|Some \| Alias]]` as an embed. The escaped form resolves identically to the unescaped one, and the escape you author stays in the file. A target that is only whitespace or only the escape (`[[ ]]`, `[[\|alias]]`) is not a link. Byte-for-byte preservation has narrow exceptions, none of them reached by authoring the escape — see [Tables](/docs/features/editor#tables) for what they are.
+## What differs
 
-## Where the two differ
-
-These Obsidian features work differently in OpenKnowledge.
-
-| Feature | What happens in OpenKnowledge |
+| Obsidian feature | What happens in OpenKnowledge |
 | --- | --- |
-| **Note transclusion** — `![[Some Note]]` to embed another note's *content* | Renders as a working link to the note rather than inlining its content — the target is one click away, just not pulled in.
-| **Block references** — `^block-id` and `[[Page#^block-id]]` | Not recognized. Heading links (`[[Page#Heading]]`) resolve, but a `#^block-id` fragment won't point at a block. |
-| **The `.obsidian/` folder** | OpenKnowledge doesn't use Obsidian preferences, themes, hotkeys or plugin settings. Use **Appearance and editing** for editor preferences and **Plugins** in the desktop app for OpenKnowledge plugins. |
-| **Community plugins** | Don't run. OpenKnowledge is a separate app, not an Obsidian plugin host. Many features people reach for plugins for in Obsidian — callouts, tags, math, Mermaid, embeds — are built in here, but plugin-specific syntax (for example Dataview queries) is left as plain text. |
-| **Canvas (`.canvas`) and Bases (`.base`)** | Open in a read-only text view rather than as interactive canvases or bases. They're still indexed and linkable from your notes. |
+| **Note transclusion** (`![[Some Note]]`) | Renders as a clickable link rather than inlining the other page's content. |
+| **Block references** (`^block-id`, `[[Page#^block-id]]`) | Not recognized. Heading links (`[[Page#Heading]]`) work, but `#^block-id` fragments don't resolve. |
+| **`.obsidian/` folder** | Obsidian preferences, themes, hotkeys and plugin settings aren't read. Configure OpenKnowledge under **Settings > Appearance and editing** and **Plugins** on desktop. |
+| **Community plugins** | Don't run. Built-in features cover callouts, tags, math, Mermaid and embeds; plugin-specific syntax (like Dataview queries) stays as plain text. |
+| **Canvas (`.canvas`) and Bases (`.base`)** | Open in a read-only text viewer instead of interactive canvases or bases. They stay in the brain and remain linkable from your pages. |
 
-### Match the attachment folder
+### Match your attachment folder
 
-OpenKnowledge puts pasted and dropped files in a folder named after the page by default, such as `notes/meeting.assets/`. To match your vault, open **Brain settings** → **Files and links**. Under **Attachments**, choose **Location**.
+OpenKnowledge saves assets dropped onto a page in a `<page>.assets/` folder by default. To match your Obsidian vault, open **Brain settings > Files and links > Attachments** and pick the matching **Location**:
 
 | Obsidian setting | OpenKnowledge **Location** |
 | --- | --- |
@@ -75,19 +65,8 @@ OpenKnowledge puts pasted and dropped files in a folder named after the page by 
 | In the folder specified below | **Fixed folder in content root** |
 | In subfolder under current folder | **Subfolder under current folder** |
 
-[`.openknowledge/config.yml`](/docs/reference/configuration#brain-settings) holds just two shared settings, the [attachment folder](/docs/features/assets-and-embeds#attachment-folder) and whether the editor marks broken internal links.
+In a local brain, you can also configure the [attachment folder](/docs/features/assets-and-embeds#attachment-folder) in [`.openknowledge/config.yml`](/docs/reference/configuration#brain-settings).
 
-## Agent skills, built in
+## Connect AI tools
 
-For a local brain, [connect an AI tool on this computer](/docs/ai-tools/connect-mcp). For a cloud brain, you can also connect to `https://app.openknowledge.com/mcp` and sign in.
-
-The [built-in skill](/docs/features/skills/built-in-skills) helps agents find the right brain. Agents can search with `search`, follow backlinks with `links` and edit pages with `exec`. See the [MCP reference](/docs/reference/mcp).
-
-## See also
-
-- [Quickstart](/docs/get-started/quickstart): the five-minute setup
-- [Core concepts](/docs/reference/core-concepts): links, backlinks, and where a brain stores its pages
-- [Editor](/docs/features/editor): WYSIWYG, source mode, and the graph, backlinks, and properties panels
-- [Version history](/docs/app/version-history) shows how to compare edits and restore an earlier version.
-- [Excluded paths](/docs/reference/configuration#excluded-paths): keep folders out of search and agents
-- [Assets and embeds](/docs/features/assets-and-embeds): how images and file references behave
+For a local brain, [connect an AI tool on this computer](/docs/ai-tools/connect-mcp). For a cloud brain, connect to `https://app.openknowledge.com/mcp` and sign in. OpenKnowledge's [built-in skill](/docs/features/skills/built-in-skills) helps agents find brains, search notes, follow backlinks and edit pages.

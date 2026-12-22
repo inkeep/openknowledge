@@ -4,6 +4,20 @@ icon: LuLifeBuoy
 description: Fix sign-in issues, missing-brain errors, permission refusals and write conflicts.
 ---
 
+## Staying signed in
+
+The desktop app stores your sign-in in Keychain on macOS, Credential Manager on Windows or the system keyring on Linux. Unlock the credential store if OpenKnowledge can't save your sign-in.
+
+| Message | What to do |
+| --- | --- |
+| **You're signed out** or **Sign in to continue** | Sign in again with the same account to resume editing and sync. If a local save failed, keep the window open and choose **Try again** first. |
+| **Signed in as someone else** | Save pending work locally, then choose **Reload** and check the account. |
+| **This brain isn't available** or **This page isn't available** | Check your account and ask the Owner about access. The item may also have moved or been deleted. |
+| **This version can't save to the cloud anymore** | Choose **Update**, **Relaunch** or **Download** as offered. Local brains still work. |
+| **Reload to keep saving** | Reload the browser tab once your work is safe. |
+
+<PublicOnly>The desktop app downloads Stable updates without asking you to sign in.</PublicOnly> After updating, pending edits and comments can sync again. Reapply refused settings changes and add any rejected uploads again.
+
 ## Signed out or sign-in expired
 
 If your AI tool goes 30 days without refreshing its sign-in, or you sign out, the MCP server can return `401 Authentication required`.
@@ -63,6 +77,22 @@ If an upload appeared to fail, check whether the brain already exists in the wor
 - **By email:** write to [support@openknowledge.com](mailto:support@openknowledge.com).
 
 Include the AI tool, what you asked it to do and the [error code](/docs/errors) and message. If you called MCP directly, include the response's `x-request-id` so the team can find the call.
+
+### Bug reports from the browser
+
+Browser reports include the browser name, major version and operating system family. Check what you attach before sending.
+
+- **Record screen** includes the video and a timed log of shortcuts, navigation keys, copy and paste actions, and click locations and control types. The log counts typed characters without saving them and skips password fields. The video can still show visible text.
+- In the signed-in web app, a recording also includes frame timings. Chrome and Edge can include slow scripts and a JavaScript profile with script paths, function names and timings.
+- **Attach a video**, when available, doesn't add the input log. Turning off detailed diagnostics doesn't disable the log for **Record screen**.
+
+If sending fails, download the report before closing the message or reloading. It includes your description, recent errors, request details and any attached logs, but omits screenshots, images and video. If delivery was uncertain, mention a possible duplicate when emailing [support](mailto:support@openknowledge.com).
+
+For what OpenKnowledge records automatically and what you can attach, see [Diagnostics and analytics](./security-and-privacy.mdx#diagnostics-and-analytics).
+
+## Report a translation correction
+
+Choose **Feature request** in the [issue chooser](https://github.com/inkeep/openknowledge/issues/new/choose). Include the language, the screen or menu, the current text and your suggested wording. To request a new language, name it and explain who would benefit.
 
 ## Earlier error names
 

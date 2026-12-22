@@ -1,0 +1,37 @@
+---
+title: Storage and limits
+icon: LuHardDrive
+description: Check what counts toward storage and what to do when a page or upload is too large.
+---
+
+## Brain limits [#brain-storage-limit]
+
+Open **Brain settings > Storage** to check usage for a brain.
+
+- **Brain database (9.5 GB):** Documents, history, trash and comments.
+- **Uploaded files (100 GB total, 5 GiB per file):** Assets and their historical versions.
+
+### Free up space [#when-brain-storage-is-full]
+
+If you see a **This brain is full** banner, keep the window open and copy any unsynced text somewhere safe first.
+
+1. From **Brain settings > Storage > Largest items**, find pages or files you can remove.
+2. Delete them in OpenKnowledge (deletions from a synced folder won't go through while the database is full).
+3. In **Trash**, permanently delete them or wait seven days. **Empty trash** deletes everyone's trashed items.
+4. Check [sync status](./offline-editing-and-recovery.mdx#sync-status) and retry any failed uploads or comments.
+
+Unsynced edits retry automatically once database usage drops below 9.2 GB.
+
+## Page limits [#page-size-limits]
+
+- **512 KiB of UTF-8 text** per page or text document. Split long pages into smaller ones and link them. For skills, folder sync refuses Markdown files over 512 KiB except `SKILL.md`.
+- **24 MiB total** per page, including metadata and history. If shortening a page doesn't help, copy its current text into a new page and delete the old one.
+- **48 MiB shared memory** across open pages on the server. If a smaller page won't open, close other pages and choose **Retry now**.
+
+## Workspace limits [#workspace-limits]
+
+Open **Storage** in workspace settings to check totals across the workspace.
+
+- Workspace storage counts current documents and files across every brain in the workspace, including private brains you can't open.
+- Brain count and storage caps depend on your [workspace plan](../teams/plans-and-billing.mdx#plans).
+- If a Team workspace becomes [read-only](../teams/plans-and-billing.mdx#when-a-team-workspace-is-read-only), check its subscription in **Billing**.

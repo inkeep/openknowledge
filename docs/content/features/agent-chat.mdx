@@ -1,0 +1,66 @@
+---
+title: Agent chat
+icon: LuSparkles
+description: Chat with AI agents inside OpenKnowledge, ask about a text selection, or open a page in an external AI tool.
+---
+
+In the desktop app, you can chat with AI agents directly. Click <InlineIcon name="Sparkles" /> **Agents** in the top right (or press `Cmd+L`) to open the **Agents** panel. On Windows and Linux, use `Ctrl` for `Cmd` and `Alt` for `Option`.
+
+If you are working in the browser ([app.openknowledge.com](https://app.openknowledge.com)), the <InlineIcon name="Sparkles" /> **Agents** button shows how to [connect an AI tool over MCP](../ai-tools/connect-mcp.mdx) or download the desktop app.
+
+## Ask about a text selection [#from-a-text-selection]
+
+Select a passage in the visual editor and click **Ask AI** or press `Cmd+L`:
+
+| Action | Result |
+| --- | --- |
+| **Send** (`Cmd+Enter`) | Sends the selection and question to the open chat, or starts a new one. |
+| **Add to draft** (`Option+Enter`) | Adds the selection to your chat draft so you can collect multiple passages first. |
+| `Esc` | Closes the prompt without sending. |
+
+In the Markdown editor, `Cmd+L` adds the selection to the chat draft (`Cmd+Shift+J` on desktop starts a separate session with it).
+
+## Open with AI
+
+Right-click a page, folder or empty space in the file tree and choose **Open with AI** to send a prompt naming that item to an agent:
+
+| Option | What happens |
+| --- | --- |
+| **In app** | Opens a new chat in the **Agents** panel. |
+| **Terminal** | Launches the agent's CLI in the built-in terminal. |
+| **External apps** | Opens Claude Desktop, ChatGPT Desktop or Cursor Desktop with the prompt and brain name. |
+
+If an agent is missing, choose **Configure agents** and check **Preferred agents** under **Settings > Agent connections**.
+
+## Attach files and context
+
+- **Brain context:** When starting a chat from **Home**, click **Choose a brain** so files the agent creates are saved there. With **None** selected, the agent works in a temporary folder that disappears when the chat closes.
+- **Page chips:** The **Current page** chip gives the agent a path to read. Remove it to omit that reference from the prompt (removing a chip doesn't change the agent's permissions).
+- **File attachments:** Click **Add to prompt > Attach files** (or drag/paste files) in an in-app chat. Files inside the brain are edited directly; most external files are copied into a private uploads folder without adding them to the brain (key, credential and environment files are attached by their original path instead).
+
+## Chat history and controls
+
+- Open **Chat history** in the Agents panel to search past chats. Open chat tabs stay open when you switch brains or workspaces, and right-clicking a tab lets you **Open in split view**.
+- Use **Chat width** beside **Chat history** to switch between **Comfortable**, **Wide** (default) and **Full**.
+- While an agent works, tool calls and thinking group into a collapsible summary line above the final reply.
+- Messages sent while an agent is working queue above the input and run next, or send mid-turn with **Steer now** / **Send now**.
+- Hover over a finished reply and click **Copy reply** to copy it as Markdown, or select text in a reply and choose **Add to chat** to quote it.
+
+## Follow an agent
+
+Click an agent's avatar in the header (or under **More actions** when the header is full) to follow its edits across pages. Click **Following** or the avatar again, or click, scroll or type outside the chat to stop.
+
+By default, sending a message follows that agent until it finishes replying. To turn off automatic following, disable **Follow the agent's edits** at the top of a chat or under **Settings > Appearance and editing**.
+
+## Permissions and defaults
+
+Click the model picker below the chat input to choose your **Agent**, **Model**, **Reasoning effort**, **Speed**, **Mode**, or **Larger context window** (for new chats). Choices carry over to future chats with that agent while signed in (including modes that bypass approvals); use **Reset to `<agent>`'s defaults** to clear them.
+
+The agent decides which actions require approval; OpenKnowledge surfaces each prompt and cancels unanswered requests after ten minutes. Some agents can also ask structured questions as an in-chat form (**Submit**, **Skip** or **Decline**), which likewise expire after ten minutes.
+
+<PublicOnly>
+
+While a desktop [update](../reference/configuration.mdx#desktop-updates) waits for active chats, messages you send are marked **Held until after the update** and return to the input box after relaunch.
+
+</PublicOnly>
+

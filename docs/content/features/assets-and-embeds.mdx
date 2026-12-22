@@ -1,136 +1,64 @@
 ---
 title: Assets and embeds
 icon: LuPaperclip
-description: Add files to a page, check uploads, and embed images, PDFs, diagrams or web pages.
+description: Add assets to a page, check uploads, and embed images, PDFs, diagrams or web pages.
 ---
 
-Drag a file onto a page in the visual editor, or paste a screenshot. OpenKnowledge uploads the file and inserts a link, attachment or preview based on its [file type](#file-types). Source mode doesn't upload files.
+Drag or paste an asset onto a page in the visual editor. OpenKnowledge uploads the asset and inserts a link, attachment or preview based on [how the asset renders](#how-assets-render).
 
-## Adding files
+## Adding assets
 
-- If the file is already in **Files**, drag it onto the page to [reference it without making a copy](./editor.mdx#file-sidebar).
-- To choose a block first, type `/` and select **Image**, **Video** or **Audio**. Choose **Upload from computer** in its properties.
-- In a local brain, dropped or pasted files can be up to 20 MiB each. Files already in the folder have no such limit. [Cloud limits](./cloud-brains.mdx#files-in-a-cloud-brain) apply when you move or sync the brain to the cloud.
+- **From your computer:** Drag assets into the file tree to upload them, drag or paste them onto a page to upload and insert them, or type `/` and choose **Image**, **Video** or **Audio** (**Upload from computer**).
+- **Existing files:** Drag any file from the file tree onto an open document to link or embed it.
+- **Folders:** Drop a folder into the file tree to import its files and subfolders. Cloud brains accept up to 100 files or 500 MiB per drop. Use [Folder sync](../app/folder-sync.mdx) to upload larger folders.
+- **Markdown files:** Dropping a `.md` or `.mdx` file into the file tree creates a document; dropping it onto an open document also inserts a link to it.
+- **Duplicates and security:** Identical assets are reused; different assets with the same name get numbered (like `photo-1.png`). Credential files such as `.env` and SSH keys are blocked from uploading.
 
-### File names and duplicates
+In a local brain, dropped or pasted assets can be up to 20 MiB each (assets already in the folder have no limit). Cloud brains use [cloud storage limits](../cloud/storage-and-limits.mdx#brain-storage-limit).
 
-Use [names that work on every platform](./editor.mdx#creating-files-and-folders). Both local and cloud uploads reject names like `CON.png` or names ending in a space.
+### Upload status [#checking-a-files-status]
 
-A local upload can replace punctuation like `?` with `_`. A cloud upload rejects the name so you can rename the file and try again.
-
-OpenKnowledge reuses a file with the same name and contents. A different file with that name gets a number, such as `photo-1.png`. In the cloud, names that differ only by case or Unicode form can block the upload.
-
-Credential files such as `.env`, `id_rsa` and private keys stay on your computer. The desktop app also checks whether a dropped path points into a folder like `.ssh` or `.aws`, even through a symbolic link.
-
-### Markdown files
-
-Dropping a `.md` or `.mdx` file creates a page and inserts a link to it. In a cloud brain, Markdown over 512 KiB or with invalid UTF-8 becomes a read-only file. See [page size limits](./cloud-brains.mdx#page-size-limits) for the folder sync exception for skill files.
-
-If the desktop app syncs the brain to a folder, it saves dropped Markdown there first. The page appears when the folder syncs. If a different file has the same name, look beside it for a read-only copy like `notes.md.sync-conflict-<time>-<device>`.
-
-### Checking a file's status
-
-Open **Files** and hover over the mark beside the file. For available actions, open the row menu or press `Shift+F10` with the row focused.
+Hover over the mark beside a file in the file tree to see its status:
 
 | Mark | What it means |
 | --- | --- |
-| Spinner | Work is in progress. |
-| Gray dot | A change is waiting to reach the cloud. |
-| Red dot with a ring | Sync or upload failed. Check the message and choose **Try again** or **Upload again** if offered. |
-| Crossed-out cloud | The file is unavailable on this device while you're offline. |
+| Spinner | Uploading or syncing right now. |
+| Gray dot | Queued to sync once you reconnect, free up storage or update. |
+| Red ring | Sync or upload failed. Click for details and **Try again** or **Upload again**. |
+| Crossed-out cloud | File isn't cached on this device while offline. |
 
-**On desktop**, OpenKnowledge saves files on this computer first, even without a synced folder. **Waiting to upload** means the cloud hasn't confirmed the upload. OpenKnowledge resumes when it can, even after you quit and reopen the app.
-
-Removing an image from a page doesn't cancel its upload. To cancel a pending desktop upload, delete the file where it's saved.
-
-| Where the file is | How to delete it |
-| --- | --- |
-| In the synced folder | Choose **Reveal in Finder** on a Mac, **Reveal in File Explorer** on Windows or **Open containing folder** on Linux. Delete the file there, then delete its link from the page. If an earlier version had already synced, this can also delete the cloud copy for everyone. |
-| Outside a synced folder | Choose **Remove** and confirm. This permanently deletes OpenKnowledge's copy from this computer and takes it out of the pages you added it to. |
-
-You can also drop a folder from your computer on the **Files** sidebar, in a local or cloud brain, in the desktop app or the browser. It keeps its name and subfolders, and lands inside the folder you drop it on, beside the file you drop it on, or at the top of the brain when you drop it on empty space in the sidebar. Inside a dropped folder, files and folders whose names start with `.`, such as `.git` or `.DS_Store`, are skipped, and empty folders aren't created; if nothing is left to add, a notice says so. In a cloud brain, a drop with more than 100 files or more than 500 MiB in total is refused as a whole before anything uploads, and the notice points to [Folder sync](./folder-sync.mdx) for a bigger folder, which in a browser means the desktop app. A drop with a file over the upload limit is refused the same way. Remove that file or make it smaller, then drop again. A brain on this computer takes a drop of any size. If some files of a folder drop fail, one notice names the first few by their path in the dropped folder and counts the rest. When the workspace is out of storage, the storage notice shows instead. A folder dropped on a page in the visual editor is refused, but other files in the same drop are still added to the page. To add the folder itself, drop it on the **Files** sidebar.
-
-**In a browser**, keep the page and tab open while [offline](./cloud-brains.mdx#working-offline). Closing the tab loses waiting uploads. Moving or renaming the page before insertion can also cancel the upload.
-
-If you cancel after sending a file, check **Files** before retrying. New pages and text documents normally go to Trash. Existing identical pages and read-only files stay. If the app couldn't confirm the result, look for the original name and numbered copies.
+On desktop, OpenKnowledge saves assets locally first and resumes uploads after a restart. In a browser, keep the tab open until uploads finish.
 
 ### Attachment folder
 
-An attachment added to `notes/meeting.md` goes in `notes/meeting.assets/` by default. Pages like `plan.md` and `plan.mdx` share an attachment folder. Check both pages before deleting files there.
+Assets dropped directly into the file tree stay where they were dropped. By default, assets dropped or pasted onto a document such as `notes/meeting.md` go into the folder `notes/meeting.assets/`. Change the default in **Brain settings > Files and links > Attachments** (or [`content.attachmentFolderPath`](../reference/configuration.mdx#brain-settings) in a local brain).
 
-Open [**Brain settings**](./cloud-brains.mdx#brain-settings), choose **Files and links**, then change **Location** and **Folder** under **Attachments**. In a folder brain, you can also set [`content.attachmentFolderPath`](../reference/configuration.mdx#brain-settings).
-
-| Value | Where files go |
+| Value | Where assets go |
 | --- | --- |
-| `./{{filename}}.assets` | A folder named after the page without its extension. This is the default. |
+| `./{{filename}}.assets` | A folder named after the page (default) |
 | `./` | Beside the page |
 | `./assets` | An `assets` folder beside the page |
-| `/` | The root of the brain |
-| `/attachments` or `attachments` | A shared folder at the root |
+| `/` | Root of the brain |
+| `/attachments` | A shared folder at the root |
 
-Use `{{filename}}` at most once per folder name. Other variables, `..`, backslashes, drive letters and folders under `.openknowledge`, `.git` or `.ok` aren't allowed. An invalid setting in a file sends uploads to the default folder.
-
-Moving a page leaves its attachment folder in place. The links still work inside the brain. Copying the Markdown elsewhere doesn't copy the files.
-
-### File types
-
-Dropped, pasted and [sidebar files](./editor.mdx#file-sidebar) use these formats.
-
-| Becomes | Extensions |
-| --- | --- |
-| Wiki link | `.md`, `.mdx` |
-| Image | `.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`, `.avif`, `.svg` |
-| Video | `.mp4`, `.webm`, `.mov`, `.m4v`, `.mkv` |
-| Audio | `.mp3`, `.wav`, `.ogg`, `.m4a`, `.flac`, `.aac`, `.opus` |
-| File attachment | `.pdf`, `.doc`, `.docx`, `.odt`, `.rtf`, `.pages`, `.xls`, `.xlsx`, `.ods`, `.numbers`, `.ppt`, `.pptx`, `.odp`, `.key`, `.txt`, `.csv`, `.tsv`, `.json`, `.yaml`, `.yml`, `.xml`, `.zip`, `.7z`, `.tar`, `.gz`, `.rar`, `.epub`, `.mobi` |
-| Markdown link | Every other extension, such as `.mmd`, `.heic`, `.toml` or `.ts` |
-
-A path that can't fit in a wiki link or embed uses a Markdown link. This includes paths with square brackets, `|`, `#`, leading or trailing spaces or a prefix like `Re:`. Attachments also use Markdown links for `?` and for files at the root linked from pages in subfolders.
+Moving a document leaves its attachment folder in place and keeps links working inside the brain.
 
 ## How assets render
 
-- Click an image to zoom. Use its settings to edit alt text and dimensions.
-- Video and audio play on the page. A video block also accepts YouTube, Vimeo and Loom links.
-- PDFs appear as attachments. To show their pages, insert a **PDF** block. Set its `anchor` to `page=3` to start on page three.
+- **Images** (`.png`, `.jpg`, `.gif`, `.webp`, `.avif`, `.svg`): Render inline. Click to zoom, or use block settings to change alt text and size. In Markdown, embed with `![Chart](./chart.png)` or `![[assets/chart.png|Chart]]` on its own line.
+- **Video and audio** (`.mp4`, `.webm`, `.mov`, `.mp3`, `.wav`, etc.): Play inline. Video blocks also accept YouTube, Vimeo and Loom URLs.
+- **PDFs:** Appear as attachment cards by default. Insert a **PDF** block to render pages inline (set `anchor` to `page=3` to start on page 3).
+- **Other files:** Common office, archive and text formats appear as downloadable attachment cards; other extensions insert as standard Markdown links.
 
-To embed an image in Markdown, use `![Chart](./chart.png)` or put `![[assets/chart.png|Chart]]` in its own paragraph. Beside other text, the wiki embed stays a link. In a [table cell](./editor.mdx#tables), escape the separator as `\|`.
+## Embeds [#live-html-embeds]
 
-Replacing a file updates open previews. Moving or renaming it updates links when possible. Check for [links that need attention](./cloud-brains.mdx#when-a-rename-or-move-leaves-links-alone-or-is-refused). You can't [rename a stored file](./cloud-brains.mdx#stored-file-rename-limits) into a page or text document.
-
-## Embedding web pages
-
-Choose **Embed**, enter an HTTP or HTTPS address and drag the handles to resize the preview. If the site blocks embedding, the preview stays blank. OpenKnowledge won't embed its own origin. Embedded pages can't launch other apps or show notifications on desktop.
-
-## Live HTML embeds
-
-Type `/embed` to choose a template or use an `html preview` code fence. Switch between code and preview with the block controls. Previews run in a sandbox and can use theme colors such as `var(--foreground)`.
-
-Tab to **Use preview** and press Enter to interact by keyboard. For an external link, check the **External link** bar before choosing **Open**. The destination must stay visible for half a second.
-
-OpenKnowledge stops a preview that takes keyboard focus unexpectedly. A keystroke can still reach it. A script that never finishes can freeze the browser tab. If a preview stopped responding, check the code before choosing **Run preview**. Editing the HTML also runs it again.
+- **Web pages:** Type `/embed` and choose **Embed**, paste an `http://` or `https://` URL, and drag the handles to resize. Sites that block iframe embedding appear blank.
+- **Live HTML:** Type `/embed` to pick an HTML starter template or write an `html preview` code fence. Previews run in a sandbox and can use theme variables like `var(--foreground)`. To interact by keyboard, Tab to **Use preview** and press `Enter`; if a preview is stopped for stealing focus or hanging, review the code and choose **Run preview**.
 
 ## Diagrams
 
-Choose **Mermaid** in the slash menu or write a `mermaid` code fence. Use **Expand diagram** for full-screen controls, including zoom and pan on a phone. With edit access, double-click a node label to change it.
+Choose **Mermaid** from the `/` menu or write a `mermaid` code fence. Use **Expand diagram** for fullscreen zoom and pan, or double-click any node label to edit it inline. Standalone `.mmd` and `.mermaid` files also open with a diagram/source toggle.
 
-Open standalone `.mmd` and `.mermaid` files to switch between the diagram and its source. Closing the session or replacing the file on disk resets label undo history.
+---
 
-## Sharing across apps
-
-Other apps can't display an image that only your computer can access. Attach the image separately, or link to a public URL if the image is public.
-
-- In rich-text apps, local images and embeds paste as Markdown source. Wiki links can appear clickable without a working destination.
-- Markdown apps can read the plain Markdown on the clipboard.
-- Between OpenKnowledge pages, images and wiki links keep their formatting. A wiki embed copied alone or with plain text can paste as literal Markdown.
-
-Copying in source mode pastes a code block into rich-text apps.
-
-## Files added by agents
-
-In a cloud brain, agents use [`upload` and `read_asset`](../reference/mcp.mdx#upload-and-read-files-in-cloud-brains) to transfer files and [`exec`](../reference/mcp.mdx#files-in-cloud-brains) to work with them.
-
-Path uploads read only from synced folders for that brain or the app's uploads folder. The `openknowledge upload` command can read other files the shell can access, except protected files. An agent without the file can send you an upload link.
-
-An unfinished agent upload is discarded after 30 minutes without progress. A download link from `read_asset` works for 15 minutes.
-
-In a local folder brain, `upload` accepts inline files only, with `name`, `content`, `size` and `sha256`.
+For agent uploads, see [upload and read files in MCP](../reference/mcp.mdx#upload-and-read-files-in-cloud-brains).

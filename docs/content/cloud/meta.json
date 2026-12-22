@@ -1,0 +1,9 @@
+{
+  "title": "Cloud",
+  "pages": [
+    "move-to-cloud",
+    "../app/folder-sync",
+    "offline-editing-and-recovery",
+    "storage-and-limits"
+  ]
+}

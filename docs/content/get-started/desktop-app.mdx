@@ -35,17 +35,38 @@ If Windows shows **Windows protected your PC**, click **More info**. Choose **Ru
 3. Sign in the same way as on the web. If your browser asks "Sign in to the OpenKnowledge app?", click **Sign in**.
 4. Back in the app, your workspaces appear. If your account is new and has no workspace yet, the app first offers to set up a workspace. Click **Back to app** to skip it and keep using local brains.
 
-If the browser didn't open, click **Cancel**, then **Sign in** again.
+If the browser didn't open, click **Cancel**, then **Sign in** again. For session or credential errors, see [Staying signed in](../help/troubleshooting.mdx#staying-signed-in).
 
 ## Open or create a brain
 
 - Click a brain to open it. For a separate window, choose **Open in New Window** from its menu.
 - Click **New brain**, enter a **Brain name**, then click **Create brain**.
 
+On macOS, open the app once after installing it so links from other apps can open there too. To switch back to your browser, paste a link to `app.openknowledge.com` into Notes, Control-click it and choose the browser. macOS remembers your choice.
+
 ## Working offline
 
 You can edit pages saved on this device. **Working offline** shows how many pages are waiting to sync. Reconnect to create files or folders from the sidebar.
 
+See [Offline editing and recovery](../cloud/offline-editing-and-recovery.mdx) to prepare for a trip or check pending edits.
+
 ## Sign out
 
-Choose **Sign out** from the account menu.
+Open the account menu at the bottom of the sidebar and choose **Sign out**. If sign-out fails, you stay signed in. Select **Try again**.
+
+To end other sessions, open **Profile** in **Settings** and find **Sessions**. A row can group multiple devices. Signing out that row ends all those sessions. Signing out a browser leaves separately connected apps signed in.
+
+### Before you sign out
+
+Copy unfinished comments and queued replies or edits first. Signing out removes drafts and comments OpenKnowledge hasn't tried to send. Writing that hasn't reached a newly created brain stays on this device until you return with the same account.
+
+If uploads are pending in the desktop app, choose one of these options.
+
+| Option | Result |
+| --- | --- |
+| **Keep for next time** | Files resume uploading when you sign in here with the same account. This is the default and the only way to sign out offline. |
+| **Wait for uploads** | Sign out after uploads finish. Rejected files stay for next time. |
+| **Discard files** | Remove pending files from this device and the pages where you added them. Files that couldn't be removed stay for next time. |
+| **Stay signed in** | Cancel sign-out. |
+
+Signing out doesn't erase offline files, recent tabs, previously opened files or drafts in agent chats. Other accounts can't see these in OpenKnowledge. On a shared browser, someone else can see your last sign-in method for about 30 days.

@@ -68,7 +68,7 @@ if(!matchMedia("(prefers-reduced-motion:reduce)").matches){setInterval(function(
 ## Where a brain stores its pages [#the-file-system-is-the-database]
 
 - **Local brain.** Edit Markdown files in a folder you can track with Git. The database stores history separately, under `~/.openknowledge/brains/<brainId>/` by default.
-- **Cloud brain.** Pages and history live online. [Sync a folder](../features/folder-sync.mdx) to work with a local copy.
+- **Cloud brain.** Pages and history live online. [Sync a folder](../app/folder-sync.mdx) to work with a local copy.
 
 See [Configuration](./configuration.mdx) for shared and device settings.
 

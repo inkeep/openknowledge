@@ -5,7 +5,7 @@ icon: LuHardDrive
 description: Find local files, review changes to your computer and check what data OpenKnowledge sends.
 ---
 
-Local pages stay on this computer by default. A [cloud brain](../features/cloud-brains.mdx) stores pages and files online. If you turn on [folder sync](../features/folder-sync.mdx), you also have a local copy.
+Local pages stay on this computer by default. A [cloud brain](./core-concepts.md#the-file-system-is-the-database) stores pages and files online. If you turn on [folder sync](../app/folder-sync.mdx), you also have a local copy.
 
 Run `openknowledge diagnose health` to check your environment. Before uninstalling, [check what will be removed](#opt-outs-in-one-place). For telemetry, reports and external services, see [what leaves your machine](#what-leaves-your-machine).
 
@@ -202,11 +202,11 @@ The desktop app and CLI use these locations. Each local folder has a separate re
 
 | Path | What to look for |
 | --- | --- |
-| `~/.openknowledge/brains/<brainId>/` | Local database with page history, [comments](/docs/app/edit-pages#comments) and Trash. |
+| `~/.openknowledge/brains/<brainId>/` | Local database with page history, [comments](/docs/features/editor#comments) and Trash. |
 | `~/.openknowledge/imports/<key>.json` | Maps an imported folder to a brain. See [failed imports](./local-host-upgrade.mdx#when-the-import-check-fails). |
 | `~/.openknowledge/folders/<hash>/.openknowledge/local/` | Server lock, identity, port, conflict records and local settings. The `agent-skill/` subfolder holds the discovery skill for in-app chats. |
 | `~/.openknowledge/logs/brains/<brain-hash>/` | Local logs, diagnostics and startup errors. |
-| `~/.openknowledge/backups/<brainId>/<timestamp>/` | Local brain backups or [folder sync records](../features/folder-sync.mdx#access-updates-and-saved-sync-state). |
+| `~/.openknowledge/backups/<brainId>/<timestamp>/` | Local brain backups or [folder sync records](../app/folder-sync.mdx#what-to-keep). |
 
 A [database rebuild](./local-host-upgrade.mdx#recover-a-page-after-a-local-database-rebuild) backs up the local brain, including comments, history and Trash. If [SQLite reports damage](./local-host-upgrade.mdx#if-sqlite-reports-damage), keep the damaged database too.
 
@@ -220,7 +220,7 @@ Search for the old path if links break. Deleting a file and creating an identica
 
 #### Deleted files kept for 30 days
 
-Use **Move to Trash** to keep a local copy for 30 days. This also applies to `rm` through the MCP `exec` tool. A [cloud brain](../features/cloud-brains.mdx) has a different retention period.
+Use **Move to Trash** to keep a local copy for 30 days. This also applies to `rm` through the MCP `exec` tool. A cloud brain keeps deleted items for seven days (see [Deleting via Trash](../features/editor.mdx#deleting-via-trash)).
 
 - Pages stay in the database with their history. Restore them from OpenKnowledge's **Trash** to keep that history.
 - Attachments move to `~/.openknowledge/brains/<brainId>/trash/`. Deleting attachments outside the app can bypass Trash.
@@ -355,7 +355,7 @@ To remove a remaining grant, close Pi and remove only the exact folder key named
 Cursor won't start a chat in a folder it doesn't trust. OpenKnowledge starts Cursor with `--trust` in two cases:
 
 - The chat runs in a working folder OpenKnowledge creates for it under `agent-sessions/workspaces/`. That covers chats with no brain, chats in a brain with no synced folder, and earlier chats that started in a working folder before their brain got one. Cursor trusts only that working folder.
-- The chat runs in a brain's folder, a Team brain's synced folder or a local brain's folder, and you chose **Run them** for that brain's [config](../features/editor.mdx#config-in-a-team-brains-synced-folder). Cursor then trusts that folder.
+- The chat runs in a brain's folder, a Team brain's synced folder or a local brain's folder, and you chose **Run them** for that brain's folder config. Cursor then trusts that folder.
 
 In any other brain folder, including one with no saved answer and one set to **Don't run them**, OpenKnowledge doesn't pass `--trust` and a Cursor chat there doesn't start. Trusting the folder in Cursor yourself lets it start, and also lets Cursor use the config in that folder.
 
@@ -405,7 +405,7 @@ Cloud requests create server logs and traces. OpenKnowledge uses Cloudflare and 
 
 | When | Data sent |
 | --- | --- |
-| You sign in to the desktop app | Preferences and themes your account doesn't already have. Later [account changes](../features/cloud-brains.mdx#preferences-that-follow-your-account) sync too. |
+| You sign in to the desktop app | Preferences and themes your account doesn't already have. Later [account changes](./configuration.mdx#preferences-that-follow-your-account) sync too. |
 | You use the hosted web app while signed in | OpenKnowledge receives interaction timings, routes without queries, status codes and identifiers. Filtered traces go to SigNoz. |
 | A signed-in browser reports usage or errors | Sentry receives filtered errors and sampled timings. PostHog can receive events with your account ID. Session replay is off. |
 | The app loads its agent catalog | The ACP registry at `cdn.agentclientprotocol.com` receives a request and your network address. |
@@ -441,7 +441,7 @@ Running `openknowledge diagnose bundle` also creates a local archive. Inspect it
 
 ### Web reports and feedback
 
-A [browser bug report](../features/cloud-brains.mdx#bug-reports-from-the-browser) includes recent errors and warnings, app and browser details, available trace IDs and selected attachments.
+A [browser bug report](../help/troubleshooting.mdx#bug-reports-from-the-browser) includes recent errors and warnings, app and browser details, available trace IDs and selected attachments.
 
 Detailed recording keeps up to 30 minutes of events and 10 minutes of interactions, up to 10 MB per brain. This includes shortcuts, clicks, scrolling and clipboard actions. Select **Detailed diagnostics** to include the recording in a report.
 

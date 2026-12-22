@@ -87,11 +87,6 @@ describe('the MCP reference on uploading and reading cloud files', () => {
     expect(FILES).not.toContain('60 minutes');
   });
 
-  test('the assets page states the same hold and link life', () => {
-    expect(ASSETS_PAGE).toContain(`discarded after ${minutes(CLOUD_UPLOAD_AGENT_HOLD_MS)}`);
-    expect(ASSETS_PAGE).toContain(`works for ${minutes(ASSET_AGENT_LINK_TTL_MS)}`);
-  });
-
   test.each([
     ['the MCP reference', MCP_REFERENCE],
     ['the assets page', ASSETS_PAGE],

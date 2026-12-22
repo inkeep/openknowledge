@@ -353,9 +353,7 @@ export const DOCS_SERIALIZER_REGISTRY: SerializerRegistry = {
   PdfPreview: 'drop',
   VideoPreview: 'drop',
 
-  Clock: iconLabel,
   InlineIcon: iconLabel,
-  Undo2: iconLabel,
 
   a: anchor,
   code: (node, api) => code(api.text(node)),

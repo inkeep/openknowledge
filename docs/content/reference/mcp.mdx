@@ -203,7 +203,7 @@ For binary files, use [`read_asset`](#read-an-asset). The shell skips binary con
 | `links-not-ready` | `true` | Wait for indexing before moving the files. |
 | `asset-uploading` | `true` | Wait for the upload. Restart it if it stopped. |
 | `case-clash` | `false` | Choose a distinct name. |
-| `page-extension` | `false` | Avoid document names for stored assets. See [skill companions](/docs/features/cloud-brains#stored-file-rename-limits). |
+| `page-extension` | `false` | Avoid document extensions for stored assets (only skill companion files inside a `SKILL.md` folder allow them). |
 | `brain-changed` | `true` | Read the changed page before retrying. |
 | `document-busy` | `true` | Retry after pending changes finish. |
 | `cwd-not-found` | `false` | Use an existing folder or omit `cwd`. |
@@ -230,7 +230,7 @@ Each new name must be valid Unicode and at most 255 UTF-8 bytes. Avoid leading o
 
 A cloud page or editable text document can hold 512 KiB of UTF-8 source. To recover a larger page, read it in chunks and split it into linked pages. Preserve code and configuration files in their original format. Ask before shortening them or restoring a version.
 
-A rejected live edit can leave a recovery copy in the browser. Ask the user to download it. MCP can't read browser-only copies. See [Page size limits](../features/cloud-brains.mdx#page-size-limits).
+A rejected live edit can leave a recovery copy in the browser. Ask the user to download it. MCP can't read browser-only copies. See [Page size limits](../cloud/storage-and-limits.mdx#page-size-limits).
 
 ### Change page properties
 
@@ -323,6 +323,48 @@ Use full brain-relative paths with extensions. The index can lag by about 30 sec
 
 For `derived-index-building` or retryable `api-unavailable`, wait the requested time. After three failures or a non-retryable error, use `exec` with `grep` for backlinks. Read a page with `advise: true` to check outgoing links. Tell the user if you can't list orphans or hubs.
 
+### Write responses
+
+An `exec` write can return link checks in `advisories`. A broken link doesn't prevent the edit.
+
+```json
+{
+  "advisories": [
+    {
+      "path": "notes/plan.md",
+      "brokenLinks": [
+        { "href": "./guides/setup", "resolvedTo": "notes/guides/setup", "reason": "no_such_document" }
+      ]
+    }
+  ]
+}
+```
+
+| Reason | What to check |
+| --- | --- |
+| `no_such_document` | The destination page is missing. |
+| `no_such_asset` | The file or image is missing. |
+| `excluded` | A Git ignore or exclude rule matches the file or its folder. Check the rule before changing it. |
+| `unresolvable` | The destination is empty or outside the brain. `resolvedTo` is `null`. |
+
+Search the page for the target. The returned `href` can omit escapes, brackets or aliases (for example, `[[Ghost#intro|Overview]]` can appear as `[[Ghost#intro]]`).
+
+An empty `brokenLinks` array means no broken links were found unless `brokenLinkSuppression` is present. A missing advisory doesn't confirm anything. If you see `exec_report_failed` or `exec_advisories_omitted`, check with the `links` tool.
+
+#### Links in logs
+
+Entries in `log.md` or `log.mdx` can refer to old or future pages. Preserve the history instead of rewriting entries just to clear warnings. The write response omits these broken links and reports the skipped count in `brokenLinkSuppression`:
+
+```json
+{
+  "path": "log.md",
+  "brokenLinks": [],
+  "brokenLinkSuppression": { "reason": "reserved-log-policy", "count": 2 }
+}
+```
+
+This applies at any depth when the base name is lowercase (`log.MD` qualifies; `LOG.md` doesn't). You can still inspect those links with `list_dead` or in the editor.
+
 ## Manage skills
 
 Use `skills` to manage [skills in a brain](../features/skills/cloud-brains.mdx). Use `list` first to find a skill by name.
@@ -360,7 +402,7 @@ The last change to each setting wins. If the reply gets lost, call `get` (or `ge
 
 ## Upload and read files in cloud brains
 
-Use `upload` to add a file. You need edit access. OpenKnowledge makes eligible UTF-8 Markdown and text files up to 512 KiB editable. Larger files, invalid UTF-8, images and PDFs stay read-only assets. See [Files in a cloud brain](../features/cloud-brains.mdx#files-in-a-cloud-brain) for exceptions.
+Use `upload` to add a file. You need edit access. OpenKnowledge makes eligible UTF-8 Markdown and text files up to 512 KiB editable. Larger files, invalid UTF-8, images and PDFs stay read-only assets. See [Page limits](../cloud/storage-and-limits.mdx#page-size-limits) for details.
 
 Choose the first method available to your client.
 
@@ -669,7 +711,7 @@ For `retry`, correct the request or wait as directed. For `re_read`, read the cu
 
 If another app has a file open, OpenKnowledge retries the save. A conflicting file, link or folder at the destination can require someone to move or rename it first. Preserve both copies and follow `detail`. For a local brain, see [External file conflicts](/docs/features/timeline-and-recovery#external-file-conflicts) and [Pages waiting for their files](/docs/features/timeline-and-recovery#pages-waiting-for-their-files).
 
-While a Git operation runs, the edit can reach the brain before the file. If [folder sync is paused on another branch](/docs/features/folder-sync#git-branches), `exec` reads show the checked-out branch. Don't use them to verify the edit. Tell the user which branch to restore or select. No MCP tool changes the synced branch.
+While a Git operation runs, the edit can reach the brain before the file. If [folder sync is paused on another branch](/docs/app/folder-sync#git-branches), `exec` reads show the checked-out branch. Don't use them to verify the edit. Tell the user which branch to restore or select. No MCP tool changes the synced branch.
 
 ### Agent identity on `/v1` writes
 
@@ -713,6 +755,8 @@ On hosted MCP, use `brains` with `get` and `includeUsage: true`. The `usage` ent
 
 The figures overlap. Don't add them together. Usage can lag by up to an hour and omits pending upload reservations. To find large files, use the HTTP API's `brains_files_list` with `recursive=true`, `sortBy=sizeWithHistory` and `sortOrder=desc`.
 
+For the HTTP API, request `GET /v1/brains/{brainId}?includeUsage=true`. A `507 Insufficient Storage` response means you need to free space before retrying. `STORAGE_FULL` refers to the database. Check for an empty page or folder created before a refused write. `STORAGE_QUOTA_EXCEEDED` refers to uploads.
+
 ### Brain storage refusals
 
 Pass storage warnings on to the user. Use `warnings[].code` for client logic and `detail` for the explanation.
@@ -720,8 +764,8 @@ Pass storage warnings on to the user. Use `warnings[].code` for client logic and
 | Code | What reached its limit | What to do |
 | --- | --- | --- |
 | `storage-limit-reached` | Workspace plan | Ask the user to free space or upgrade. Existing pages can still be edited. |
-| `storage-full` | Brain database | Reads and deletion-only shell commands still work. Ask the user to [free space](../features/cloud-brains.mdx#when-brain-storage-is-full). |
-| `storage-quota-exceeded` | Retained assets | Check the [brain storage limit](../features/cloud-brains.mdx#brain-storage-limit). Earlier versions and trashed files still count. |
+| `storage-full` | Brain database | Reads and deletion-only shell commands still work. Ask the user to [free space](../cloud/storage-and-limits.mdx#when-brain-storage-is-full). |
+| `storage-quota-exceeded` | Retained assets | Check the [brain storage limit](../cloud/storage-and-limits.mdx#brain-storage-limit). Earlier versions and trashed files still count. |
 
 The database warns at 8.5 GB and stops accepting edits at 9.5 GB. Writes resume below 9.2 GB. Uploads report `storage_near_limit` at 80% of the retained asset limit.
 

@@ -1,0 +1,43 @@
+---
+title: Move to cloud
+icon: LuCloudUpload
+description: Move a local brain with its history or upload a folder from your computer.
+---
+
+## Move a local brain to cloud
+
+1. Open a brain in your local workspace and click <InlineIcon name="CloudUpload" /> **Move to cloud** in the top right.
+2. Choose a workspace, a name and access controls.
+3. Click **Review** to see what will move to cloud and what will stay on your computer.
+4. Click **Move to cloud** to start the import.
+
+
+Once the import finishes, [folder sync](../app/folder-sync.mdx) keeps the cloud brain and local folder in sync.
+
+
+## Move a local folder to cloud [#start-with-a-folder-on-your-computer]
+
+1. In the desktop app, choose **File > Open folder…** and click **Browse**.
+2. Select the folder. If it already belongs to a brain, OpenKnowledge opens that brain.
+3. Choose a workspace and a name. In a Team workspace, every workspace member can open the brain until you change access in **Brain settings > People and access**.
+4. Review who can see the files, the file count and the size before you click **Upload**.
+
+
+## If a move stops
+
+Your local files stay in place, but a stopped upload can leave a cloud brain in your workspace. Check your workspace before starting over so you don't create a duplicate that counts toward your plan.
+
+- **You stopped the upload:** Any content that already reached the cloud is deleted.
+- **The app quit or went offline:** Reconnect, sign in with the same account and reopen the app without moving or renaming the folder. The upload resumes automatically if it made progress in the last 24 hours and the local brain hasn't changed.
+- **Folder sync couldn't start after the upload:** Close other apps using the folder and choose **Try again**, or turn on sync later in **Brain settings > Folder sync**.
+
+If you aren't sure which copy to keep, send support the brain address in the dialog before deleting anything.
+
+## Unsynced content [#moving-a-brain-with-waiting-pages]
+
+Some content will not be synced when you move a folder to the cloud:
+
+- Git-ignored and unreadable files stay local.
+- Pages over 512 KiB may move as read-only files.
+- Pages with history too large for the cloud move only their current text.
+

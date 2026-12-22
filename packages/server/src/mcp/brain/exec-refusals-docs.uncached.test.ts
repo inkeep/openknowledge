@@ -45,10 +45,7 @@ describe('the files section of the MCP reference', () => {
 
 const CAP_FIGURE = LINK_CANDIDATE_PAGE_CAP.toLocaleString('en-US');
 
-const CAP_DOCS = [
-  '../../../../../docs/content/reference/mcp.mdx',
-  '../../../../../docs/content/features/cloud-brains.mdx',
-].map((path) => ({
+const CAP_DOCS = ['../../../../../docs/content/reference/mcp.mdx'].map((path) => ({
   path,
   text: readFileSync(fileURLToPath(new URL(path, import.meta.url)), 'utf8'),
 }));

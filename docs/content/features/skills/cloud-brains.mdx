@@ -3,7 +3,7 @@ title: Skills in cloud brains
 description: Manage shared skills in Skills Studio and check which ones an agent can use.
 ---
 
-Open **Skills Studio** at the bottom of the file sidebar to manage a [cloud brain's](../cloud-brains.mdx) skills. You can do this in a browser or the desktop app. A skill you add to the brain is available to people and connected agents with access to it.
+Open **Skills Studio** at the bottom of the file sidebar to manage a cloud brain's skills. You can do this in a browser or the desktop app. A skill you add to the brain is available to people and connected agents with access to it.
 
 ## Skills Studio
 
@@ -28,7 +28,7 @@ A link lets multiple tools read the same skill. A copy is independent. If you ed
 Deleting a link removes only the link. Deleting a skill through a linked folder removes the real skill. For example, if `.claude/skills` links to `.agents/skills`, deleting `.claude/skills/pdf` deletes `.agents/skills/pdf`.
 </Callout>
 
-Folder sync skips links that loop, point outside the brain or use protected names. Check [folder sync exclusions](../cloud-brains.mdx#ignore-rules-for-folder-sync) if a link is missing. If a link would replace a folder containing unsynced files, review those files first.
+Folder sync skips links that loop, point outside the brain or use protected names. Check [folder sync exclusions](../../app/folder-sync.mdx#ignore-rules-and-limits) if a link is missing. If a link would replace a folder containing unsynced files, review those files first.
 
 On computers that can't create symlinks, OpenKnowledge uses a junction for a folder or a synced copy for a file. Editing that copy changes the target.
 
@@ -104,7 +104,7 @@ Install the [built-in `openknowledge` skill](./built-in-skills.mdx#the-discovery
 
 Without a synced folder, desktop chats use a temporary copy of the brain's skills. The app refreshes it when a chat starts, so a change may appear one chat later. These chats use the current bundled `openknowledge` skill.
 
-Temporary copies omit `hooks` and `allowed-tools`. Chats in a synced folder read the files on disk, except Claude Code chats where you [declined to run the folder's configuration](../editor.mdx#config-in-a-team-brains-synced-folder).
+Temporary copies omit `hooks` and `allowed-tools`. Chats in a synced folder read the files on disk, except Claude Code chats where you declined to run the folder's hooks and settings.
 
 ## Folder brains
 

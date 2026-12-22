@@ -3,12 +3,10 @@
   "icon": "LuSparkles",
   "pages": [
     "editor",
-    "broken-links",
+    "agent-chat",
+    "links",
     "assets-and-embeds",
-    "agent-activity",
-    "skills",
-    "cloud-brains",
-    "account-deletion",
-    "folder-sync"
+    "../app/version-history",
+    "skills"
   ]
 }

@@ -91,7 +91,7 @@ describe('components that carry their content in attributes', () => {
   });
 
   test('an icon carrying an accessible name contributes that name to the sentence', () => {
-    expect(serialize('Click the <Clock role="img" aria-label="Timeline" /> icon.')).toBe(
+    expect(serialize('Click the <InlineIcon name="Clock" label="Timeline" /> icon.')).toBe(
       'Click the Timeline icon.',
     );
   });

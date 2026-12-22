@@ -1,0 +1,35 @@
+---
+title: Links
+icon: LuNetwork
+description: Connect pages with wiki links, explore your brain in the graph viewer, and find broken or orphaned pages.
+---
+
+## Wiki links
+
+Type `[[` anywhere in a page to create a wiki link. Add `#` after the page name to link to a specific heading, or `|` for custom display text (`[[guides/setup|Setup guide]]`). Standard Markdown links (`[Plan](./spec.md)`) work the same way.
+
+When you rename or move a page, OpenKnowledge updates links pointing to it automatically.
+
+## Backlinks and outgoing links
+
+Open the <InlineIcon name="PanelRight" /> document panel (`Option+Cmd+B`, `Ctrl+Alt+B`) and select <InlineIcon name="Link2" /> **Links**:
+
+- **Backlinks:** Every page in the brain that links to the current page.
+- **Outgoing:** Every page or folder the current page links to. Click a missing page to create it on the spot.
+- **Assets:** Images and files referenced on the page, flagging any that are missing or excluded.
+
+## Graph view
+
+Open <InlineIcon name="Network" /> **Graph** in the document panel to see how pages connect. Missing or broken links appear as red nodes. Click any node to open it (or **Create page** for a missing link), and toggle <InlineIcon name="Globe" /> **Show external URL nodes** to include web links.
+
+Click <InlineIcon name="Maximize2" /> **Expand graph** for fullscreen mode to switch between:
+
+- **Explore:** Browse the full link graph.
+- **Orphans:** Pages with no incoming links, no outgoing links, or neither.
+- **Hubs:** Your most linked pages and folders.
+
+## Broken links
+
+Both the visual and Markdown editors flag links that point to missing pages or files. Broken links are warnings only and don't block editing.
+
+To hide editor warnings, open **Brain settings > Files and links** and set **Broken internal links** to **Don't show** (or set `links: off` under `validation` in [configuration](../reference/configuration.mdx#schema)). This doesn't change link checks for AI agents.

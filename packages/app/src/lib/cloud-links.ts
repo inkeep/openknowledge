@@ -9,5 +9,5 @@ export const CLOUD_LINKS = {
   comparePlans: `${site}/pricing`,
   talkToSales: 'mailto:sales@openknowledge.com',
   accountDeletion: `${DOCS_URL}/features/account-deletion`,
-  detailedDiagnostics: `${DOCS_URL}/features/cloud-brains#detailed-diagnostics-in-the-browser`,
+  detailedDiagnostics: `${DOCS_URL}/help/security-and-privacy#detailed-diagnostics-in-the-browser`,
 } as const;

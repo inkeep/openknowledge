@@ -6,10 +6,10 @@ import type { NextConfig } from 'next';
 import { MARKDOWN_TWIN_SUFFIXES, markdownRewrites } from './src/lib/markdown-routes';
 
 const RENAMED_PAGES = [
-  ['/docs/features/comments', '/docs/app/edit-pages#comments'],
-  ['/docs/app/comments', '/docs/app/edit-pages#comments'],
+  ['/docs/features/comments', '/docs/features/editor#comments'],
+  ['/docs/app/comments', '/docs/features/editor#comments'],
+  ['/docs/features/folder-sync', '/docs/app/folder-sync'],
   ['/docs/features/share', '/docs/teams/share-a-page'],
-  ['/docs/features/cloud-projects', '/docs/features/cloud-brains'],
   ['/docs/features/skills/cloud-projects', '/docs/features/skills/cloud-brains'],
   ['/docs/reference/what-open-knowledge-writes', '/docs/reference/what-openknowledge-writes'],
   ['/docs/reference/components/toggle', '/docs/reference/components/accordion'],
@@ -28,6 +28,7 @@ function pageRedirects(source: string, destination: string, permanent = false) {
   ];
 }
 
+const CLOUD_GUIDES = '/docs/get-started/overview#cloud';
 const isolated = process.env.OK_DOCS_BUILD_PROFILE;
 
 const nextConfig: NextConfig = {
@@ -100,7 +101,13 @@ const nextConfig: NextConfig = {
   },
   async redirects() {
     return [
+      ...pageRedirects('/docs/features/cloud-brains', CLOUD_GUIDES),
+      ...pageRedirects('/docs/features/cloud-projects', CLOUD_GUIDES),
       ...RENAMED_PAGES.flatMap(([source, destination]) => pageRedirects(source, destination)),
+      ...pageRedirects(
+        '/docs/contribute/translations',
+        '/docs/help/troubleshooting#report-a-translation-correction',
+      ),
       ...['/docs/plugins/okf', '/docs/workflows/supporting-open-knowledge-format'].flatMap(
         (source) =>
           pageRedirects(source, '/docs/reference/local-host-upgrade#editor-and-brain-settings'),
@@ -145,78 +152,84 @@ const nextConfig: NextConfig = {
         destination: '/docs/features/editor#file-sidebar',
         permanent: false,
       },
+      ...pageRedirects('/docs/features/broken-links', '/docs/features/links#broken-links'),
+      ...pageRedirects(
+        '/docs/features/agent-activity',
+        '/docs/features/agent-chat#follow-an-agent',
+      ),
+      ...pageRedirects('/docs/app/edit-pages', '/docs/features/editor'),
       {
         source: '/docs/advanced/content-rules/overview',
-        destination: '/docs/features/broken-links',
+        destination: '/docs/features/links#broken-links',
         permanent: false,
       },
       {
         source: '/docs/advanced/content-rules/overview/',
-        destination: '/docs/features/broken-links',
+        destination: '/docs/features/links#broken-links',
         permanent: false,
       },
       {
         source: '/docs/advanced/content-rules',
-        destination: '/docs/features/broken-links',
+        destination: '/docs/features/links#broken-links',
         permanent: false,
       },
       {
         source: '/docs/advanced/content-rules/',
-        destination: '/docs/features/broken-links',
+        destination: '/docs/features/links#broken-links',
         permanent: false,
       },
-      ...pageRedirects('/docs/features/github', '/docs/features/folder-sync#git-branches'),
+      ...pageRedirects('/docs/features/github', '/docs/app/folder-sync#git-branches'),
       {
         source: '/docs/features/git/github',
-        destination: '/docs/features/folder-sync#git-branches',
+        destination: '/docs/app/folder-sync#git-branches',
         permanent: false,
       },
       {
         source: '/docs/features/git/github/',
-        destination: '/docs/features/folder-sync#git-branches',
+        destination: '/docs/app/folder-sync#git-branches',
         permanent: false,
       },
       {
         source: '/docs/features/github-sync',
-        destination: '/docs/features/folder-sync#git-branches',
+        destination: '/docs/app/folder-sync#git-branches',
         permanent: false,
       },
       {
         source: '/docs/features/github-sync/',
-        destination: '/docs/features/folder-sync#git-branches',
+        destination: '/docs/app/folder-sync#git-branches',
         permanent: false,
       },
       {
         source: '/docs/features/git/sync',
-        destination: '/docs/features/folder-sync#git-branches',
+        destination: '/docs/app/folder-sync#git-branches',
         permanent: false,
       },
       {
         source: '/docs/features/git/sync/',
-        destination: '/docs/features/folder-sync#git-branches',
+        destination: '/docs/app/folder-sync#git-branches',
         permanent: false,
       },
       ...pageRedirects('/docs/get-started/obsidian', '/docs/migrate/obsidian', true),
       {
         source: '/docs/remote-control',
-        destination: '/docs/features/cloud-brains',
+        destination: CLOUD_GUIDES,
         permanent: false,
       },
       ...pageRedirects('/docs/remote-control/methods/cli', '/docs/reference/cli'),
       ...pageRedirects('/docs/remote-control/connecting-agents', '/docs/reference/mcp'),
       {
         source: '/docs/remote-control/:path*',
-        destination: '/docs/features/cloud-brains',
+        destination: CLOUD_GUIDES,
         permanent: false,
       },
       {
         source: '/docs/deploy/remote-access',
-        destination: '/docs/features/cloud-brains',
+        destination: CLOUD_GUIDES,
         permanent: false,
       },
       {
         source: '/docs/deploy/remote-access/',
-        destination: '/docs/features/cloud-brains',
+        destination: CLOUD_GUIDES,
         permanent: false,
       },
       {
@@ -241,32 +254,32 @@ const nextConfig: NextConfig = {
       },
       {
         source: '/docs/self-hosting',
-        destination: '/docs/features/cloud-brains',
+        destination: CLOUD_GUIDES,
         permanent: false,
       },
       {
         source: '/docs/self-hosting/',
-        destination: '/docs/features/cloud-brains',
+        destination: CLOUD_GUIDES,
         permanent: false,
       },
       {
         source: '/docs/self-hosting/overview',
-        destination: '/docs/features/cloud-brains',
+        destination: CLOUD_GUIDES,
         permanent: false,
       },
       {
         source: '/docs/self-hosting/overview/',
-        destination: '/docs/features/cloud-brains',
+        destination: CLOUD_GUIDES,
         permanent: false,
       },
       {
         source: '/docs/self-hosting/authentication',
-        destination: '/docs/features/cloud-brains',
+        destination: CLOUD_GUIDES,
         permanent: false,
       },
       {
         source: '/docs/self-hosting/authentication/',
-        destination: '/docs/features/cloud-brains',
+        destination: CLOUD_GUIDES,
         permanent: false,
       },
       {
@@ -291,12 +304,12 @@ const nextConfig: NextConfig = {
       },
       {
         source: '/docs/self-hosting/methods/docker',
-        destination: '/docs/features/cloud-brains',
+        destination: CLOUD_GUIDES,
         permanent: false,
       },
       {
         source: '/docs/self-hosting/methods/docker/',
-        destination: '/docs/features/cloud-brains',
+        destination: CLOUD_GUIDES,
         permanent: false,
       },
       ...(isolated

@@ -14,7 +14,7 @@ description: Review version history, resolve file conflicts and troubleshoot pag
 
 ### If history won't load
 
-Check your connection and [access to the brain](../help/troubleshooting.mdx#permission-refused). If the timeline still won't load, [report the problem](./editor.mdx#report-a-problem).
+Check your connection and [access to the brain](../help/troubleshooting.mdx#permission-refused). If the timeline still won't load, [report the problem](../help/troubleshooting.mdx#report-a-bug).
 
 ## Restore a previous version
 
@@ -22,7 +22,7 @@ Check your connection and [access to the brain](../help/troubleshooting.mdx#perm
 
 ### When a restore can't be confirmed
 
-Read the notice above the timeline and [check whether the restore worked](../app/version-history.mdx#restore-a-version) before trying again.
+If you cancel a restore or lose the connection, the restore may still succeed. Read the notice above the timeline while OpenKnowledge checks the page. If the check fails, choose **Try again** or review the page yourself and choose **Dismiss**.
 
 ## Files in cloud brains
 
@@ -32,7 +32,7 @@ Use [the file's own timeline](../app/version-history.mdx#assets-in-cloud-brains)
 
 In a local brain, **back up edits made in another app**. If both apps changed the same paragraph, you may see both versions on the page. If OpenKnowledge can't merge the edits safely, it can overwrite the other app's changes without a notice or timeline entry.
 
-For a synced cloud brain, [resolve the folder sync conflict](../app/folder-sync.mdx#conflicts). If sync is paused, [compare the local and cloud changes](./folder-sync.mdx#conflicts-while-sync-is-paused).
+For a synced cloud brain, [resolve the folder sync conflict](../app/folder-sync.mdx#conflicts). If sync is paused, [compare the local and cloud changes](../app/folder-sync.mdx#conflicts-while-sync-is-paused).
 
 ### If a version couldn't be saved
 
@@ -53,8 +53,8 @@ OpenKnowledge keeps your edits, but the file on disk can't update until you clea
 - Check for [excluded paths](../reference/configuration.mdx#excluded-paths), duplicate names or another file or folder blocking the path.
 - If the encoding is invalid, save the file as UTF-8.
 - If a symbolic link blocks the path, replace it with the actual file or folder. If the file has multiple hard links, remove only the extra links.
-- If a move failed, check the original and new paths. If the page still can't sync, [report the problem](./editor.mdx#report-a-problem).
+- If a move failed, check the original and new paths. If the page still can't sync, [report the problem](../help/troubleshooting.mdx#report-a-bug).
 
 ### Moving a brain with waiting pages
 
-Before moving a local brain, check [which files move to the cloud and how to resolve holds after the move](./cloud-brains.mdx#moving-a-brain-with-waiting-pages).
+Before moving a local brain, check [which files stay local during a move](../cloud/move-to-cloud.mdx#moving-a-brain-with-waiting-pages) and [how to resolve conflicts in folder sync](../app/folder-sync.mdx#conflicts) after the move.

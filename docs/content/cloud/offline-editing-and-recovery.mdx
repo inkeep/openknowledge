@@ -1,0 +1,38 @@
+---
+title: Offline editing and recovery
+icon: LuCloudOff
+description: Edit a page offline and sync your changes when you reconnect.
+---
+
+OpenKnowledge caches recent pages on your device so you can keep editing offline. Changes sync automatically when you reconnect.
+
+## Working offline [#working-offline]
+
+- OpenKnowledge caches recent pages first, skipping files over 100 MiB and stopping at about 80% of available app storage.
+- Files that aren't cached locally appear grayed out in the sidebar and need a connection to open. The Markdown editor, search, version history and sidebar file changes also require a connection.
+- Don't clear browser site data until your edits have synced. Clearing it deletes local browser copies. If you sign out, sign in online again before working offline.
+
+## Sync status
+
+The top right of the window shows an indicator while pages are syncing, offline, or need attention. Click it to see which pages still have unsynced changes.
+
+| Indicator | What it means |
+| --- | --- |
+| No dot | Everything is synced, or syncing started less than three seconds ago. |
+| Gray dot | OpenKnowledge is connecting, syncing or checking access. |
+| Green dot | Setup or syncing finished. Clears after three seconds. |
+| Red ring | Click to see what needs attention. |
+| Crossed-out cloud | You're offline. Click to see the last sync time and unsynced pages. |
+
+**Back online** means your offline edits have synced.
+
+## Recover unsaved edits
+
+If the sync indicator is red, keep the window open and copy your text somewhere safe before reloading or switching to another brain. Click the indicator to see what went wrong, or choose **Try again** if syncing takes more than a minute.
+
+If you see **Couldn't save** or **Kept unsent edits to**, choose **Download recovery copy** or **Save as new document**. Discarding a recovery copy permanently deletes it.
+
+- **Lost edit access:** Download a recovery copy and ask an Owner or Editor for access.
+- **Large edit failed:** Check the [page size limits](./storage-and-limits.mdx#page-size-limits).
+- **Can't save a recovery copy:** Copy your text to another file and free up space on your device or [in the brain](./storage-and-limits.mdx#when-brain-storage-is-full).
+- **App needs an update or local server stopped:** Save a copy first, then [update or reload](../help/troubleshooting.mdx#staying-signed-in), or choose **Restart server** on desktop.

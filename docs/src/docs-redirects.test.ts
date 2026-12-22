@@ -34,8 +34,9 @@ test.each(permanentRenames)('permanently redirects %s and its Markdown versions'
 });
 
 test.each([
+  ['app/edit-pages', 'features/editor'],
+  ['features/folder-sync', 'app/folder-sync'],
   ['features/share', 'teams/share-a-page'],
-  ['features/cloud-projects', 'features/cloud-brains'],
   ['features/skills/cloud-projects', 'features/skills/cloud-brains'],
   ['reference/what-open-knowledge-writes', 'reference/what-openknowledge-writes'],
 ])('temporarily redirects renamed page %s and its Markdown versions', (from, to) => {
@@ -54,7 +55,7 @@ test.each(['features/comments', 'app/comments'])(
     for (const suffix of pageSuffixes) {
       const source = `/docs/${from}${suffix}`;
       expect(bySource.get(source), source).toMatchObject({
-        destination: `/docs/app/edit-pages${suffix.startsWith('.') ? suffix : '#comments'}`,
+        destination: `/docs/features/editor${suffix.startsWith('.') ? suffix : '#comments'}`,
         permanent: false,
       });
     }
@@ -65,33 +66,43 @@ test('redirects the removed Git repositories page and its older URLs to Folder s
   for (const suffix of pageSuffixes) {
     const source = `/docs/features/github${suffix}`;
     expect(bySource.get(source), source).toMatchObject({
-      destination: `/docs/features/folder-sync${suffix.startsWith('.') ? suffix : '#git-branches'}`,
+      destination: `/docs/app/folder-sync${suffix.startsWith('.') ? suffix : '#git-branches'}`,
       permanent: false,
     });
   }
   for (const from of ['git/github', 'github-sync', 'git/sync']) {
     for (const suffix of ['', '/']) {
       const source = `/docs/features/${from}${suffix}`;
-      expect(bySource.get(source)?.destination, source).toBe(
-        '/docs/features/folder-sync#git-branches',
-      );
+      expect(bySource.get(source)?.destination, source).toBe('/docs/app/folder-sync#git-branches');
     }
   }
 });
 
-test.each(['/docs/plugins/okf', '/docs/workflows/supporting-open-knowledge-format'])(
-  'redirects %s to the OKF retirement notice and its Markdown versions',
-  (from) => {
-    const target = '/docs/reference/local-host-upgrade';
-    for (const suffix of pageSuffixes) {
-      const source = from + suffix;
-      expect(bySource.get(source), source).toMatchObject({
-        destination: target + (suffix.startsWith('.') ? suffix : '#editor-and-brain-settings'),
-        permanent: false,
-      });
-    }
-  },
-);
+test.each([
+  ['/docs/features/cloud-brains', '/docs/get-started/overview', '#cloud'],
+  ['/docs/features/cloud-projects', '/docs/get-started/overview', '#cloud'],
+  ['/docs/plugins/okf', '/docs/reference/local-host-upgrade', '#editor-and-brain-settings'],
+  [
+    '/docs/workflows/supporting-open-knowledge-format',
+    '/docs/reference/local-host-upgrade',
+    '#editor-and-brain-settings',
+  ],
+  [
+    '/docs/contribute/translations',
+    '/docs/help/troubleshooting',
+    '#report-a-translation-correction',
+  ],
+  ['/docs/features/broken-links', '/docs/features/links', '#broken-links'],
+  ['/docs/features/agent-activity', '/docs/features/agent-chat', '#follow-an-agent'],
+])('redirects %s to its replacement section and Markdown versions', (from, target, section) => {
+  for (const suffix of pageSuffixes) {
+    const source = from + suffix;
+    expect(bySource.get(source), source).toMatchObject({
+      destination: target + (suffix.startsWith('.') ? suffix : section),
+      permanent: false,
+    });
+  }
+});
 
 test.each([
   'ai-tools/agent-guide',
@@ -99,7 +110,6 @@ test.each([
   'ai-tools/cli',
   'ai-tools/connect-mcp',
   'ai-tools/mcp-tools',
-  'app/edit-pages',
   'app/folder-sync',
   'app/version-history',
   'get-started/desktop-app',

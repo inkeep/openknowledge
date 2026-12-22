@@ -16,15 +16,13 @@ Leave **Create folders for subpages** on when you export. OpenKnowledge uses tho
 
 ### A whole workspace
 
-When a workspace owner exports the workspace, Notion includes all teamspaces, even private ones the owner hasn't joined. Other people's private pages stay out of the export by default. See [Notion's export guide](https://www.notion.com/help/export-your-content) for details.
-
 1. Open **Settings** in the Notion sidebar.
 2. Under **Workspace**, select **General**.
 3. Select **Export all workspace content** and choose **Markdown & CSV**.
 4. To export your own private pages, turn on **Include private pages** if Notion shows that option.
 5. Select **Export**.
 
-Notion sends the download link by email or to your Notion inbox if you've turned off email notifications. A large export can take up to 30 hours. The link expires after 7 days.
+Notion sends the download link by email or to your Notion inbox if you've turned off email notifications. A large export can take up to 30 hours. The link expires after 7 days. See [Notion's export guide](https://www.notion.com/help/export-your-content) for more details.
 
 ### One page and its subpages
 
@@ -131,7 +129,7 @@ Keep the original ZIP file and access to the Notion workspace until you've check
 | Code blocks | OpenKnowledge highlights the syntax. |
 | Simple tables | Notion exports these as Markdown tables. |
 | Links between pages | OpenKnowledge follows relative links, including those with spaces encoded as `%20`. |
-| Images and file attachments | Images appear inline. Other files appear as attachments or links. See [Assets and embeds](/docs/app/edit-pages#add-images-and-files). |
+| Images and file attachments | Images appear inline. Other files appear as attachments or links. See [Assets and embeds](/docs/features/assets-and-embeds). |
 
 ## What changes during import
 
@@ -140,7 +138,7 @@ Keep the original ZIP file and access to the Notion workspace until you've check
 | Databases | OpenKnowledge converts each `_all.csv` file to a Markdown table and links rows to matching pages. It fills empty cells when it finds the values in page properties. Rows without a clear match stay unlinked. |
 | Database links and inline views | Links to converted databases open the table page. OpenKnowledge replaces `Untitled` with the database title when available and removes filter and sort settings it recognizes. Check for any settings left as text. |
 | Relations, rollups and formulas | The table keeps the values Notion exported. Calculations and relations no longer update. Board, calendar, gallery and timeline layouts don't carry over. |
-| Database row properties | OpenKnowledge moves `Key: Value` lines below the title into YAML frontmatter. You can edit them in the [Properties panel](/docs/app/edit-pages#properties). |
+| Database row properties | OpenKnowledge moves `Key: Value` lines below the title into YAML frontmatter. You can edit them in the [Properties panel](/docs/features/editor#properties). |
 | Links to Notion | OpenKnowledge updates a link when its page ID matches one exported page. Other links still point to Notion. |
 | Callouts | OpenKnowledge converts `<aside>` blocks to `> [!note]` callouts. |
 | Embedded images | OpenKnowledge saves each base64 image as a file next to the page. |

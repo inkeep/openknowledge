@@ -123,7 +123,7 @@ openknowledge upload ./diagram.png --brain acme/wiki --parent notes/plan.md --js
 | `--summary` | Record up to 80 characters on a new document. Assets and replacements don't use summaries. |
 | `--replace <assetId> --if-match <etag>` | Replace an unchanged asset in place and keep its links. Omit `--folder`, `--parent` and `--placement`. |
 
-Use files of 100 MB or less when possible. The [per-file upload limit](../features/cloud-brains.mdx#brain-storage-limit) depends on the server. Eligible UTF-8 Markdown and text files up to 512 KiB become editable documents. Larger files and invalid UTF-8 become read-only assets.
+Files can be up to [5 GiB](../cloud/storage-and-limits.mdx#brain-storage-limit) each. Eligible UTF-8 Markdown and text files up to 512 KiB become editable documents. Larger files and invalid UTF-8 become read-only assets.
 
 `upload` doesn't take `--schema` or `--args`. Use `--json` and check `kind` for `document` or `asset`.
 
@@ -149,7 +149,7 @@ Guests can only read current uploads embedded in a shared document. Pass `--brai
 
 To transfer a brain, use `brains --op.kind preview_transfer` with `--op.targetWorkspaceId` and `--op.audience`. Choose `team` or `restricted`.
 
-Check [who keeps access](../features/cloud-brains.mdx#transfer-or-delete-a-brain). A Personal destination makes the brain private. Run `brains --op.kind transfer` with the same destination and audience. Pass the preview token as `--op.preview`.
+Check [who keeps access](../teams/workspaces-and-members.mdx#transfer-a-brain). A Personal destination makes the brain private. Run `brains --op.kind transfer` with the same destination and audience. Pass the preview token as `--op.preview`.
 
 ### Accounts, members and invitations
 
@@ -216,7 +216,7 @@ If `ps --json` reports `leftoversScan` as `undetermined`, it couldn't read every
 
 ## Folder sync
 
-Use `brains` commands to connect a folder. Use `folder-sync` to inspect and manage an existing link. Both follow the [desktop sync rules](../features/folder-sync.mdx).
+Use `brains` commands to connect a folder. Use `folder-sync` to inspect and manage an existing link. Both follow the [desktop sync rules](../app/folder-sync.mdx).
 
 ### Connect a folder
 
@@ -300,13 +300,13 @@ All four results exit `0`. Read `result` and `action`.
 | `compare` | Keep both copies. Check the cloud brain for a moved or changed page before replacing either one. |
 | `not-stopped` | Run `folder-sync status` for the current path and state. |
 
-On failure, read `error.code` and `error.message`. `busy` and `offline` exit `75`. Check status for refusals such as `not-bound` or `too-large`. See [when a file doesn't sync](../features/cloud-brains.mdx#when-a-file-doesnt-sync).
+On failure, read `error.code` and `error.message`. `busy` and `offline` exit `75`. Check status for refusals such as `not-bound` or `too-large`. See [when a file doesn't sync](../app/folder-sync.mdx#when-a-file-doesnt-sync).
 
 ### Switch Git branches
 
 `folder-sync branches` lists repositories, current branches and synced branches. After a branch change pauses sync, `folder-sync branch [branch]` tells sync to follow the checked-out branches across the folder. It won't check out a different branch.
 
-Resolve any Git operation, detached HEAD, submodule or unreadable Git data first. Review the change before confirming. `--yes` skips confirmation and is required with `--json`. See [Git branches](../features/folder-sync.mdx#git-branches).
+Resolve any Git operation, detached HEAD, submodule or unreadable Git data first. Review the change before confirming. `--yes` skips confirmation and is required with `--json`. See [Git branches](../app/folder-sync.mdx#git-branches).
 
 ### Review large changes
 
@@ -420,6 +420,6 @@ Once `exec` runs a shell command, it returns that command's status. For other ou
 | 130 | Canceled with Ctrl+C or declined a folder upload. Check for interrupted writes. |
 | 143 | Terminated by SIGTERM. Check the destination before repeating a write. |
 
-For `brain-open-failed`, read the reported cause and [check the import](/docs/reference/local-host-upgrade#when-the-import-check-fails). For `storage-full`, [free space](../features/cloud-brains.mdx#when-brain-storage-is-full). Preserve the filename and format of a large text document. Confirm before shortening or restoring it.
+For `brain-open-failed`, read the reported cause and [check the import](/docs/reference/local-host-upgrade#when-the-import-check-fails). For `storage-full`, [free space](../cloud/storage-and-limits.mdx#when-brain-storage-is-full). Preserve the filename and format of a large text document. Confirm before shortening or restoring it.
 
 For a missing installation, reinstall the app and add the terminal command again. For a sync refusal, check `blocked.message` and rerun `folder-sync status`. If the review or generation changed, inspect the new state before retrying.

@@ -1,5 +1,5 @@
 ---
-title: Upgrade from v0 to v1
+title: Upgrade to v1
 icon: LuCircleArrowUp
 description: Have an AI agent help you back up your v0 projects, open them in v1 and choose which ones to sync to the cloud.
 ---
@@ -205,7 +205,7 @@ If a merge or rebase is in progress, pause that project and record it. Finishing
 
 Leave `.ok/` in place for recovery. Renaming the whole folder can break Git worktrees under `.ok/worktrees/`.
 
-If a page is a symbolic link, update [links to that page](/docs/app/edit-pages#link-pages) to point to the actual file inside the brain. Don't write through a symbolic link or use one for the settings folder.
+If a page is a symbolic link, update [links to that page](/docs/features/links) to point to the actual file inside the brain. Don't write through a symbolic link or use one for the settings folder.
 
 ### Clean up v0 leftovers
 
@@ -367,7 +367,7 @@ In a cloud brain, change settings only as the plan lists: **Brain settings > Fil
 
 Look for `.ok/local/comments/*.meta.json` under the folder containing the pages. Each record includes the page, the latest comment and, when available, the selected text. Keep the original files.
 
-To [recreate a comment](/docs/app/edit-pages#comments), find the same passage and check for an existing thread first, then post it with `openknowledge comments`. Include the original author, date and whether the thread was resolved. In a cloud brain, make it visible only to the user. Local comments are private. If you can't match the passage, keep the record in the backup.
+To [recreate a comment](/docs/features/editor#comments), find the same passage and check for an existing thread first, then post it with `openknowledge comments`. Include the original author, date and whether the thread was resolved. In a cloud brain, make it visible only to the user. Local comments are private. If you can't match the passage, keep the record in the backup.
 
 ### Skills
 

@@ -31,18 +31,27 @@ import { MirrorPreview, MirrorSourcePreview } from '@/components/previews/mirror
 import { TabPreview, TabsPreview } from '@/components/previews/tabs-preview';
 import { Tab, Tabs } from '@/components/tabs';
 import { VerifyExec } from '@/components/verify-exec';
+import { cn } from '@/lib/utils';
 
 function PublicOnly({ children }: { children: ReactNode }) {
   return children;
 }
 
-function InlineIcon({ name, label }: { name: keyof typeof icons; label?: string }) {
+function InlineIcon({
+  name,
+  label,
+  className,
+}: {
+  name: keyof typeof icons;
+  label?: string;
+  className?: string;
+}) {
   const Icon = icons[name];
   return (
     <Icon
       aria-label={label}
       aria-hidden={label ? undefined : true}
-      className="-mt-0.5 inline size-4 align-middle text-amber-500"
+      className={cn('-mt-0.5 inline size-4 align-middle text-fd-muted-foreground', className)}
     />
   );
 }
