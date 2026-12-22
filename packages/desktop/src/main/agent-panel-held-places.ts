@@ -9,6 +9,7 @@ export interface AgentPanelHeldPlaces<Place> {
   shown(windowId: number, host: string, place: Place): void;
   hold(windowId: number, hosts: readonly string[], chats: readonly OkHeldChat[]): void;
   held(windowId: number, host: string): Place | null;
+  heldByAnyWindow(host: string): Place | null;
   holdersOf(threadId: string): readonly HeldChatHolder[];
   forgetWindow(windowId: number): void;
 }
@@ -45,6 +46,14 @@ export function createAgentPanelHeldPlaces<Place>(): AgentPanelHeldPlaces<Place>
       const places = byWindow.get(windowId);
       if (places === undefined || !places.held.has(host)) return null;
       return places.seen.get(host) ?? null;
+    },
+    heldByAnyWindow(host) {
+      for (const places of byWindow.values())
+        if (places.held.has(host)) {
+          const place = places.seen.get(host);
+          if (place !== undefined) return place;
+        }
+      return null;
     },
     holdersOf(threadId) {
       return [...byWindow].flatMap(([windowId, places]) =>

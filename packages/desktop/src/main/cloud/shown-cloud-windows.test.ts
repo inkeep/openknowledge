@@ -1,9 +1,10 @@
 import { cloudBrainBaseUrl } from '@inkeep/openknowledge-core/cloud-brain-url';
-import type { BrainIdentity, BrainRef } from '@inkeep/openknowledge-core/names';
+import { type BrainIdentity, type BrainRef, brainKey } from '@inkeep/openknowledge-core/names';
 import type { WindowView } from '@inkeep/openknowledge-core/shell-bridge';
 import { describe, expect, it, vi } from 'vitest';
 import type { CloudFolderState, OkDesktopWindowKind } from '../../shared/bridge-contract.ts';
 import type { CloudDispatchRequest, CloudDispatchResult } from '../../shared/ipc-channels.ts';
+import { createAgentPanelHeldPlaces } from '../agent-panel-held-places.ts';
 import type { AppWindowId } from '../app-windows/registry.ts';
 import { accountIdFor, type SignedInAccount } from '../endpoint-client/account-read.ts';
 import {
@@ -53,6 +54,7 @@ function shellRig() {
     noteBrain: (window) => noteBrains.get(window),
     showing: (brain) => states.showing(brain),
   });
+  const heldPlaces = createAgentPanelHeldPlaces<BrainIdentity>();
   const suggestedNames: string[] = [];
   const folderActions: string[] = [];
   const account: { current: SignedInAccount } = {
@@ -60,6 +62,7 @@ function shellRig() {
   };
   const deps = cloudIpcTestDeps(CLOUD_SERVER, {
     shownCloudBrain: shown.brain,
+    holdsChatsOf: (event, host) => heldPlaces.held(event.sender.id, host) !== null,
     signedInAccountOn: (brainUrl) => accountIdFor(account.current, brainUrl),
     folderBindings: {
       remove: async () => {
@@ -104,6 +107,13 @@ function shellRig() {
     );
   };
 
+  const keepChatsOf = (webContentsId: number, brain: BrainIdentity) => {
+    heldPlaces.shown(webContentsId, brainKey(brain), brain);
+    heldPlaces.hold(webContentsId, [brainKey(brain)], []);
+  };
+
+  const letChatsGo = (webContentsId: number) => heldPlaces.hold(webContentsId, [], []);
+
   const folderState = (webContentsId: number, brainUrl: string) =>
     dispatch(webContentsId, { kind: 'get-folder-state', brainUrl });
 
@@ -114,6 +124,8 @@ function shellRig() {
     addWindow,
     dispatch,
     folderState,
+    keepChatsOf,
+    letChatsGo,
     suggestedNames,
     account,
     folderActions,
@@ -185,6 +197,36 @@ describe('a Cloud request admitted for the brain a shell window shows', () => {
 
     for (const window of refused) {
       await expect(rig.folderState(window.webContentsId, asked)).rejects.toThrow(
+        NOT_THIS_WINDOWS_BRAIN,
+      );
+    }
+    rig.teardown();
+  });
+
+  it('admits a folder state read for a brain whose chat the window keeps, until it lets the chat go', async () => {
+    const rig = shellRig();
+    const kept = cloudBrain(1);
+    const windows = [
+      rig.addWindow('main', brainView(cloudBrainRef(2))),
+      rig.addWindow('main', brainView(localBrainRef(1))),
+      rig.addWindow('main', { kind: 'home', place: workspace('ws_one') }),
+    ];
+    const bystander = rig.addWindow('main', brainView(cloudBrainRef(2)));
+
+    for (const { webContentsId } of windows) {
+      rig.keepChatsOf(webContentsId, kept);
+      await expect(rig.folderState(webContentsId, brainUrlOf(kept))).resolves.toEqual({
+        kind: 'get-folder-state',
+        result: { projectUrl: brainUrlOf(kept), folder: '/Users/me/Notes' },
+      });
+      await expect(rig.folderState(webContentsId, brainUrlOf(cloudBrain(3)))).rejects.toThrow(
+        NOT_THIS_WINDOWS_BRAIN,
+      );
+      await expect(rig.folderState(bystander.webContentsId, brainUrlOf(kept))).rejects.toThrow(
+        NOT_THIS_WINDOWS_BRAIN,
+      );
+      rig.letChatsGo(webContentsId);
+      await expect(rig.folderState(webContentsId, brainUrlOf(kept))).rejects.toThrow(
         NOT_THIS_WINDOWS_BRAIN,
       );
     }

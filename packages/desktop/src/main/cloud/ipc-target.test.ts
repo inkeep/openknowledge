@@ -1,9 +1,15 @@
 import { cloudBrainBaseUrl } from '@inkeep/openknowledge-core/cloud-brain-url';
+import { brainKey } from '@inkeep/openknowledge-core/names';
 import { expect, test, vi } from 'vitest';
 import type { CloudDispatchRequest } from '../../shared/ipc-channels.ts';
 import type { AppWindowId } from '../app-windows/registry.ts';
 import { accountIdFor } from '../endpoint-client/account-read.ts';
-import { ACCOUNT, CLOUD_SERVER, cloudBrainRef } from '../landing/references.test-helper.ts';
+import {
+  ACCOUNT,
+  CLOUD_SERVER,
+  cloudBrain,
+  cloudBrainRef,
+} from '../landing/references.test-helper.ts';
 import { cloudIpcTestDeps } from './ipc.test-helper.ts';
 import type { CloudIpcDeps } from './ipc.ts';
 import { createShownCloudWindows } from './shown-cloud-windows.ts';
@@ -20,7 +26,7 @@ vi.mock('electron', () => ({
 const { registerCloudIpc } = await import('./ipc.ts');
 const brainUrl = cloudBrainBaseUrl(CLOUD_SERVER, cloudBrainRef(1).brainId);
 
-function registerWindows() {
+function registerWindows({ keptChatHost }: { readonly keptChatHost?: string } = {}) {
   const targets: string[] = [];
   const shown = createShownCloudWindows({
     windowByContents(id) {
@@ -82,6 +88,7 @@ function registerWindows() {
   };
   const deps = cloudIpcTestDeps(CLOUD_SERVER, {
     shownCloudBrain: shown.brain,
+    holdsChatsOf: (_event, host) => host === keptChatHost,
     signedInAccountOn: (url) =>
       accountIdFor(
         { status: 'signed-in', accountId: ACCOUNT.accountId, cloudOrigin: CLOUD_SERVER },
@@ -192,6 +199,27 @@ for (const request of [...commands, ...validated]) {
     expect(rig.targets).toEqual([brainUrl]);
   });
 }
+
+test('a brain the window only keeps a chat for answers its folder state and refuses every other folder request', async ({
+  onTestFinished,
+}) => {
+  const kept = cloudBrain(2);
+  const keptUrl = cloudBrainBaseUrl(CLOUD_SERVER, kept.brainId);
+  const rig = registerWindows({ keptChatHost: brainKey(kept) });
+  onTestFinished(rig.teardown);
+  const answered: string[] = [];
+  for (const request of [...exactSetup, ...commands, ...validated]) {
+    await rig.dispatch({ ...request, brainUrl: keptUrl }).then(
+      () => answered.push(request.kind),
+      (error: unknown) =>
+        expect(error).toMatchObject({
+          message: "Folder sync actions can only access this window's brain.",
+        }),
+    );
+  }
+  expect(answered).toEqual(['get-folder-state']);
+  expect(rig.targets).toEqual([keptUrl]);
+});
 
 test('the agent catalog needs no brain address', async ({ onTestFinished }) => {
   const rig = registerWindows();

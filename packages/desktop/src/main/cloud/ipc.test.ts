@@ -20,7 +20,7 @@ import type {
   BackgroundHostStatus,
   CloudFolderState,
 } from '@inkeep/openknowledge-core/desktop-bridge';
-import { CloudBrainIdentitySchema } from '@inkeep/openknowledge-core/names';
+import { brainKey, CloudBrainIdentitySchema } from '@inkeep/openknowledge-core/names';
 import { serveMethodRelay } from '@inkeep/openknowledge-core/server';
 import type { WindowView } from '@inkeep/openknowledge-core/shell-bridge';
 import { CLOUD_UPLOAD_LIMITS } from '@inkeep/openknowledge-core/uploads';
@@ -185,6 +185,7 @@ interface Rig {
   refreshAgentBrain: ReturnType<typeof vi.fn<(brainUrl: string) => Promise<void>>>;
   pending: { value: CloudSignOutPending };
   runtime: CloudWindowLookup;
+  heldChatHosts: Set<string>;
   folderBindings: FolderBindingManager;
   dispatch: (
     request: CloudDispatchRequest,
@@ -362,10 +363,12 @@ function makeRig(
     brainId: BRAIN_ID,
   });
   const refreshAgentBrain = vi.fn(async (_brainUrl: string) => {});
+  const heldChatHosts = new Set<string>();
   const teardown = registerCloudIpc(runtime, {
     refreshAgentBrain,
     shownCloudBrain: (id) =>
       id === CLOUD_WINDOW ? { brain, reportedAccountId: 'acct_one', name: brainName } : null,
+    holdsChatsOf: (_event, host) => heldChatHosts.has(host),
     signedInAccountOn: () => 'acct_one',
     folderAssets: { relay: { forget: () => {} }, drops: { forget: () => {} } },
     broadcastFolderState: (event) => broadcasts.push(event),
@@ -444,6 +447,7 @@ function makeRig(
     refreshAgentBrain,
     pending,
     runtime,
+    heldChatHosts,
     folderBindings,
     dispatch: (request, sender = CLOUD_WINDOW) =>
       Promise.resolve(
@@ -1263,37 +1267,50 @@ describe('folder-state broadcast', () => {
     expect(rig.broadcasts).toEqual([later]);
   });
 
-  test('a folder read waiting for registration is refused if the window changes brains', async ({
-    onTestFinished,
-  }) => {
-    const rig = makeRig();
-    onTestFinished(rig.teardown);
-    const registration = Promise.withResolvers<void>();
-    onTestFinished(() => registration.resolve());
-    rig.refreshAgentBrain.mockReturnValueOnce(registration.promise);
-    rig.folderListener?.({ projectUrl: BRAIN, state: movedFolder('/next') });
-    expect(rig.refreshAgentBrain).toHaveBeenCalledWith(BRAIN);
-    const original = rig.runtime.cloudWindowSpec;
-    const checked = Promise.withResolvers<void>();
-    rig.runtime.cloudWindowSpec = (id) => {
-      const shown = original(id);
-      if (shown?.projectUrl === BRAIN) checked.resolve();
-      return shown;
-    };
-    const read = rig.dispatch({ kind: 'get-folder-state', brainUrl: BRAIN });
-    await checked.promise;
-    const other = '22222222-2222-4222-8222-222222222222';
-    rig.runtime.cloudWindowSpec = (id) =>
-      id === CLOUD_WINDOW
-        ? {
-            ...spec('Other project'),
-            projectId: other,
-            projectUrl: `https://cloud.example/projects/${other}`,
-          }
-        : original(id);
-    registration.resolve();
-    await expect(read).rejects.toThrow("only access this window's brain");
-  });
+  test.for([
+    { keeps: false, outcome: 'is refused' },
+    { keeps: true, outcome: "is answered while the window keeps that brain's chat" },
+  ])(
+    'a folder read waiting for registration $outcome after the window changes brains',
+    async ({ keeps }, { onTestFinished }) => {
+      const rig = makeRig();
+      const host = brainKey(
+        CloudBrainIdentitySchema.parse({
+          host: 'cloud',
+          server: ACCOUNT.origin,
+          brainId: BRAIN_ID,
+        }),
+      );
+      if (keeps) rig.heldChatHosts.add(host);
+      onTestFinished(rig.teardown);
+      const registration = Promise.withResolvers<void>();
+      onTestFinished(() => registration.resolve());
+      rig.refreshAgentBrain.mockReturnValueOnce(registration.promise);
+      rig.folderListener?.({ projectUrl: BRAIN, state: movedFolder('/next') });
+      expect(rig.refreshAgentBrain).toHaveBeenCalledWith(BRAIN);
+      const original = rig.runtime.cloudWindowSpec;
+      const checked = Promise.withResolvers<void>();
+      rig.runtime.cloudWindowSpec = (id) => {
+        const shown = original(id);
+        if (shown?.projectUrl === BRAIN) checked.resolve();
+        return shown;
+      };
+      const read = rig.dispatch({ kind: 'get-folder-state', brainUrl: BRAIN });
+      await checked.promise;
+      const other = '22222222-2222-4222-8222-222222222222';
+      rig.runtime.cloudWindowSpec = (id) =>
+        id === CLOUD_WINDOW
+          ? {
+              ...spec('Other project'),
+              projectId: other,
+              projectUrl: `https://cloud.example/projects/${other}`,
+            }
+          : original(id);
+      registration.resolve();
+      if (keeps) await expect(read).resolves.toEqual({ kind: 'get-folder-state', result: null });
+      else await expect(read).rejects.toThrow("only access this window's brain");
+    },
+  );
 
   test('a folder update during registration reaches windows with the latest progress', async () => {
     const rig = makeRig();

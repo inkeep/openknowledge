@@ -226,7 +226,9 @@ import { brainWindowAgentOwner, homeAgentWindowBrain } from './agents/home-agent
 import { localAgentBrainIdentity } from './agents/local-agent-brain.ts';
 import {
   cloudAgentWindowBrain,
+  currentCloudAgentBrain,
   followOpenBrainTrust,
+  heldAgentWindowBrain,
   openCloudAgentBrain,
   registrationBrain,
   type ShownBrain,
@@ -4395,7 +4397,7 @@ async function registerIpcHandlers() {
       assetDrops.observe(brainUrl, event);
     });
   const refreshAgentBrain = (projectUrl: string) =>
-    agentHost.refreshBrainIfRunning(() => agentBrainForOpenCloudWindow(projectUrl));
+    agentHost.refreshBrainIfRunning(() => currentAgentBrainOfCloudBrain(projectUrl));
   folderBindings.onState(followBrainsPausedForUpdate);
   const probeOrigin = probeCloudOrigin(fetch);
   const signOutUploads = createSignOutUploads({
@@ -4468,6 +4470,10 @@ async function registerIpcHandlers() {
   registerCloudIpc(cloudWindows, {
     windowStatus: shellWindowMain,
     shownCloudBrain: shownCloudWindows.brain,
+    holdsChatsOf: (event, host) => {
+      const win = BrowserWindow.fromWebContents(event.sender);
+      return win !== null && agentPanelHeldPlaces.held(win.id, host) !== null;
+    },
     signedInAccountOn,
     cloudOrigin: () => configuredCloudOrigin() ?? null,
     ...(cloudConvert ? { convert: cloudConvert } : {}),
@@ -5892,11 +5898,23 @@ async function agentsEndpointFor(
   };
 }
 
+function liveAppWindow(id: AppWindowId): boolean {
+  const appWindow = installedAppWindows().registry.window(id);
+  return appWindow !== undefined && !appWindow.window.isDestroyed();
+}
+
 function agentBrainForOpenCloudWindow(projectUrl: string): AgentBrain | null {
-  const resolved = openCloudAgentBrain(installedShellWindowMain(), projectUrl, (id) => {
-    const appWindow = installedAppWindows().registry.window(id);
-    return appWindow !== undefined && !appWindow.window.isDestroyed();
-  });
+  const resolved = openCloudAgentBrain(installedShellWindowMain(), projectUrl, liveAppWindow);
+  return resolved && agentHostBrainOf(resolved);
+}
+
+function currentAgentBrainOfCloudBrain(projectUrl: string): AgentBrain | null {
+  const resolved = currentCloudAgentBrain(
+    installedShellWindowMain(),
+    agentPanelHeldPlaces,
+    projectUrl,
+    liveAppWindow,
+  );
   return resolved && agentHostBrainOf(resolved);
 }
 
@@ -5925,7 +5943,11 @@ function agentHostEndpointOf(
   const url = cloudBrainBaseUrl(resolved.cloudOrigin, resolved.identity.projectId);
   return agentHost.endpointFor(
     brain,
-    registrationBrain(brain, () => agentBrainForOpenCloudWindow(url), reachedAs),
+    registrationBrain(
+      () => agentHostBrainOf(heldAgentWindowBrain(installedShellWindowMain(), resolved)),
+      () => agentBrainForOpenCloudWindow(url),
+      reachedAs,
+    ),
   );
 }
 

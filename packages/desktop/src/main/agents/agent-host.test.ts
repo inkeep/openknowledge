@@ -453,7 +453,11 @@ describe("a Cloud brain the window's agent panel keeps after the window leaves i
     const host = createAgentHost({ fork: () => fake.child, log: recordingLog().log });
     const endpoint = host.endpointFor(
       held,
-      registrationBrain(held, () => null, 'held'),
+      registrationBrain(
+        () => held,
+        () => null,
+        'held',
+      ),
     );
     fake.ready();
     await expect(endpoint).resolves.toMatchObject({ token: 't' });
@@ -466,11 +470,43 @@ describe("a Cloud brain the window's agent panel keeps after the window leaves i
     const shownAgain: AgentBrain = { ...held, workDir: '/moved-folder' };
     const endpoint = host.endpointFor(
       held,
-      registrationBrain(held, () => shownAgain, 'held'),
+      registrationBrain(
+        () => held,
+        () => shownAgain,
+        'held',
+      ),
     );
     fake.ready();
     await expect(endpoint).resolves.toMatchObject({ token: 't' });
     expect(fake.sent).toMatchObject([{ type: 'register', project: { workDir: '/moved-folder' } }]);
+  });
+
+  test('a folder moved while the previous host stops is the one the next host registers', async () => {
+    const first = fakeChild();
+    const next = fakeChild();
+    const fork = vi.fn(() => next.child).mockReturnValueOnce(first.child);
+    const host = createAgentHost({ fork, log: recordingLog().log });
+    let current = held;
+    const endpoint = () =>
+      host.endpointFor(
+        held,
+        registrationBrain(
+          () => current,
+          () => null,
+          'held',
+        ),
+      );
+    const before = endpoint();
+    first.ready();
+    await before;
+    host.stop();
+    const after = endpoint();
+    current = { ...held, workDir: '/moved-folder' };
+    first.exit();
+    await setImmediate();
+    next.ready();
+    await expect(after).resolves.toMatchObject({ token: 't' });
+    expect(next.sent).toMatchObject([{ type: 'register', project: { workDir: '/moved-folder' } }]);
   });
 
   test('the brain shown in the window still refuses an endpoint once no window shows it', async () => {
@@ -478,7 +514,11 @@ describe("a Cloud brain the window's agent panel keeps after the window leaves i
     const host = createAgentHost({ fork: () => fake.child, log: recordingLog().log });
     const endpoint = host.endpointFor(
       held,
-      registrationBrain(held, () => null, 'shown'),
+      registrationBrain(
+        () => held,
+        () => null,
+        'shown',
+      ),
     );
     fake.ready();
     await expect(endpoint).rejects.toThrow('The window changed before registration.');

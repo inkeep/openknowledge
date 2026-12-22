@@ -9,6 +9,7 @@ import type {
   OkAgentHostAnswer,
 } from '@inkeep/openknowledge-core/desktop-bridge';
 import { cloudFolderLinked } from '@inkeep/openknowledge-core/desktop-bridge';
+import { brainKey } from '@inkeep/openknowledge-core/names';
 import type { AcpCatalogSuccess } from '@inkeep/openknowledge-core/schemas/api';
 import { ControlError } from '@inkeep/openknowledge-core/server';
 import type { FolderBindingManager } from '@inkeep/openknowledge-daemon/bindings';
@@ -41,6 +42,7 @@ import { createHandler } from '../../shared/ipc-handler.ts';
 import { sendToRenderer } from '../../shared/ipc-send.ts';
 import type { DesktopLogger } from '../desktop-logger.ts';
 import { logIpcError } from '../ipc-log.ts';
+import { cloudBrainOfUrl } from '../url-scheme.ts';
 import type { ShellWindowMain } from '../window-states/install.ts';
 import type { AssetFileActions } from './asset-file-actions.ts';
 import type { AssetLinkLeases } from './asset-link-leases.ts';
@@ -191,6 +193,7 @@ const FOLDER_ACCOUNT_REQUIRED = {
 
 export interface CloudIpcDeps {
   shownCloudBrain: ShownCloudWindows['brain'];
+  holdsChatsOf: (event: IpcMainInvokeEvent, host: string) => boolean;
   signedInAccountOn: (brainUrl: string) => string | null;
   folderAssets: Pick<FolderStateFollowerDeps, 'relay' | 'drops'>;
   broadcastFolderState: (event: CloudFolderStateEvent) => void;
@@ -574,6 +577,12 @@ export function registerCloudIpc(runtime: CloudWindowLookup, deps: CloudIpcDeps)
   const register = createHandler(ipcMain);
   const statusForWindows = () => deps.windowStatus?.statusForWindows() ?? null;
 
+  const readsFolderStateOf = (event: IpcMainInvokeEvent, brainUrl: string): boolean => {
+    if (cloudWindowOwnsBrain(runtime, event.sender.id, brainUrl)) return true;
+    const brain = cloudBrainOfUrl(brainUrl);
+    return brain !== null && deps.holdsChatsOf(event, brainKey(brain));
+  };
+
   const registrations = new Map<string, Promise<void>>();
 
   async function refreshChatFolder(brainUrl: string, operation: string) {
@@ -607,10 +616,11 @@ export function registerCloudIpc(runtime: CloudWindowLookup, deps: CloudIpcDeps)
       const parsed = FolderBrainSchema.safeParse(incoming);
       if (!parsed.success) return invalidProjectRequest(incoming.kind);
       const setup = incoming.kind === 'suggest-folder' || incoming.kind === 'bind-folder';
-      if (
-        !cloudWindowOwnsBrain(runtime, event.sender.id, parsed.data.brainUrl) ||
-        (setup && incoming.brainUrl !== parsed.data.brainUrl)
-      ) {
+      const admitted =
+        incoming.kind === 'get-folder-state'
+          ? readsFolderStateOf(event, parsed.data.brainUrl)
+          : cloudWindowOwnsBrain(runtime, event.sender.id, parsed.data.brainUrl);
+      if (!admitted || (setup && incoming.brainUrl !== parsed.data.brainUrl)) {
         throw new Error(NOT_THIS_WINDOWS_BRAIN);
       }
       request = { ...incoming, ...parsed.data };
@@ -735,8 +745,7 @@ export function registerCloudIpc(runtime: CloudWindowLookup, deps: CloudIpcDeps)
         let registration = registrations.get(brainUrl);
         while (registration) {
           await registration;
-          if (!cloudWindowOwnsBrain(runtime, event.sender.id, brainUrl))
-            throw new Error(NOT_THIS_WINDOWS_BRAIN);
+          if (!readsFolderStateOf(event, brainUrl)) throw new Error(NOT_THIS_WINDOWS_BRAIN);
           registration = registrations.get(brainUrl);
         }
         return {
