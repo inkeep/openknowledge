@@ -1,11 +1,15 @@
+import { APP_HEADER_HEIGHT_PX } from '@inkeep/openknowledge-core/constants/chrome';
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
-import { QueryClientProvider } from '@tanstack/react-query';
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import type { ReactNode } from 'react';
+import type { LocalApiOutputs } from '@inkeep/openknowledge-core/local-api';
+import type { PublicApiOutputs } from '@inkeep/openknowledge-core/public-api';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { type ReactNode, useSyncExternalStore } from 'react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import type { ResolvedNavigationTarget as NavigationTarget } from '@/components/navigation-targets';
+import type { PageMeta } from '@/components/PageListContext';
 import { expectPageListDoublesToConform } from '@/components/page-list-contract.test-helper';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
-import { type DocumentIndex, documentIndexOf } from '@/editor/document-index';
+import { documentIndexOf } from '@/editor/document-index';
 import { tabIdForNavigationTarget } from '@/editor/editor-tabs';
 import { setBrowserBrainEntryAccess } from '@/lib/brain-capabilities';
 import { queryClient } from '@/lib/data/query-client';
@@ -19,7 +23,7 @@ import {
   DISK_FILE_OPS_CAPABILITIES,
   setFileOpsCapabilities,
 } from '@/lib/file-ops-capability-store';
-import { matchesKeyboardShortcut, type ShortcutEventLike } from '@/lib/keyboard-shortcuts';
+import type { ShortcutEventLike } from '@/lib/keyboard-shortcuts';
 import {
   __resetLocalMenuActionBusForTests,
   emitLocalMenuAction,
@@ -35,83 +39,27 @@ import {
   resetTabSessionRestoreSuppression,
 } from '@/lib/tab-session-restore-suppression';
 import { noteWorkspaceHashWrite } from '@/lib/workspace-hash-writes';
-import {
-  expectVisualClassTokens,
-  expectVisualClassTokensAbsent,
-} from '@/test-utils/visual-contract';
-
-function AppProviders({ children }: { children: ReactNode }) {
-  return <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;
-}
-
-type NavigationTarget =
-  | { kind: 'doc'; target: string; documentPath: string }
-  | { kind: 'folder-index'; target: string; documentPath: string; folderPath: string }
-  | { kind: 'folder'; target: string; folderPath: string }
-  | { kind: 'asset'; target: string; assetPath: string; mediaKind: string }
-  | { kind: 'missing'; target: string };
+import { brainApiRoute, localApiRoute } from '@/test-utils/brain-api-fetch.test-helper';
+import { documentItem } from '@/test-utils/file-items.test-helper';
+import { renderWithI18n } from '../tests/foundation/render-with-i18n.test-helper';
 
 let activeTarget: NavigationTarget | null = null;
 let pages = new Set<string>();
-let pageMeta = new Map<string, unknown>();
+let pageMeta = new Map<string, PageMeta>();
 let pageExtensions = new Map<string, string>();
 let filesListedByName = new Set<string>();
-let indexedListing: {
-  pages: ReadonlySet<string>;
-  pageExtensions: ReadonlyMap<string, string>;
-  filesListedByName: ReadonlySet<string>;
-  savedListing: boolean;
-  index: DocumentIndex;
-} | null = null;
-
-function listedDocumentIndex(): DocumentIndex {
-  if (
-    indexedListing?.pages !== pages ||
-    indexedListing.pageExtensions !== pageExtensions ||
-    indexedListing.filesListedByName !== filesListedByName ||
-    indexedListing.savedListing !== savedListing
-  ) {
-    const paths = new Set([...pages, ...filesListedByName].map(storedDocumentPath));
-    indexedListing = {
-      pages,
-      pageExtensions,
-      filesListedByName,
-      savedListing,
-      index: documentIndexOf(paths, !savedListing),
-    };
-  }
-  return indexedListing.index;
-}
-let pagesBySlug = new Map<string, unknown>();
-let pagesByBasename = new Map<string, unknown>();
 let folderPaths = new Set<string>();
 let assetPaths = new Set<string>();
 let filePaths = new Set<string>();
 let assetSizes = new Map<string, number>();
-let assetClasses = new Map<string, string>();
-let uploadStates = new Map<string, never>();
 let openTabs: string[] = [];
 let loading = false;
 let pageListError: string | null = null;
 let savedListing = false;
-let singleFileMode = false;
 let tabSessionLoaded = true;
-let collabUrl: string | null | undefined;
-let mergedConfig: { editor: { previewTabs: boolean } } | null = null;
-let fetchApiConfigMock = vi.fn(() =>
-  Promise.resolve({
-    status: 'ok' as const,
-    config: {
-      collabUrl: null,
-      previewUrl: null,
-      port: 0,
-      singleFile: false,
-    },
-  }),
-);
 let clearTargetMock = vi.fn(() => {});
 let syncOpenTabsWithKnownTargetsMock = vi.fn(() => {});
-let promoteAllPreviewTabsMock = vi.fn(() => {});
+
 type MockOpenTargetOptions = {
   disposition: 'preview' | 'permanent';
   consumeActiveNewTab: boolean;
@@ -142,135 +90,90 @@ function applyOpenTargetMock(target: NavigationTarget, options: MockOpenTargetOp
 }
 
 let openTargetTransitionMock = vi.fn(applyOpenTargetMock);
-let resolveNavigationTargetMock = vi.fn(
-  (documentPath: string): NavigationTarget => ({ kind: 'doc', target: documentPath, documentPath }),
-);
-let downgradeFolderIndexForHashNavMock = vi.fn((target: NavigationTarget) => target);
-let withLargeFileOpenGuardMock = vi.fn((target: NavigationTarget) => target);
+function snapshot() {
+  const paths = new Set([...pages, ...filesListedByName].map(storedDocumentPath));
+  const tabs = openTabs;
+  return {
+    document: {
+      activeProvider: null,
+      providerPool: null,
+      activePath: activeTarget?.kind === 'doc' ? activeTarget.documentPath : null,
+      activeNewTabId: null,
+      activeTabId:
+        activeTarget?.kind === 'doc'
+          ? activeTarget.documentPath
+          : activeTarget?.kind === 'missing'
+            ? activeTarget.target
+            : null,
+      activeTarget,
+      clearTarget: clearTargetMock,
+      promoteAllPreviewTabs: () => {},
+      syncOpenTabsWithKnownTargets: syncOpenTabsWithKnownTargetsMock,
+      tabSessionLoaded,
+      openTabs: tabs,
+      hasCommittedTab: (tabId: string) => tabs.includes(tabId),
+      closeDocument: () => {},
+    },
+    transition: { openTargetTransition: openTargetTransitionMock },
+    listing: pageListDouble({
+      assetPaths,
+      assetSizes,
+      error: pageListError,
+      filePaths,
+      folderPaths,
+      loading,
+      documentIndex: documentIndexOf(paths, !savedListing),
+      pageExtensions,
+      pageMeta,
+      pages,
+      savedListing,
+    }),
+  };
+}
 
-vi.doMock('@/lib/brain-api-fetch', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/brain-api-fetch')>()),
-  callBrainFiles: (await import('@/test-utils/brain-api-fetch.test-helper')).callBrainFilesByFetch,
-}));
+let workspace = snapshot();
+const subscribers = new Set<() => void>();
 
-vi.doMock('@/lib/perf', () => ({
-  mark: () => {},
-  ProfilerBoundary: ({ children }: { children: ReactNode }) => children,
-}));
+function subscribe(notify: () => void) {
+  subscribers.add(notify);
+  return () => subscribers.delete(notify);
+}
+
+function useWorkspace() {
+  return useSyncExternalStore(subscribe, () => workspace);
+}
+
+function publishWorkspace() {
+  act(() => {
+    workspace = snapshot();
+    for (const notify of subscribers) notify();
+  });
+}
 
 vi.doMock('@/editor/DocumentContext', () => ({
   DocumentProvider: ({ children }: { children: ReactNode }) => (
     <div data-testid="document-provider">{children}</div>
   ),
-  useDocumentContext: () => ({
-    activeProvider: null,
-    collabUrl,
-    activePath: activeTarget?.kind === 'doc' ? activeTarget.documentPath : null,
-    activeNewTabId: null,
-    activeTabId:
-      activeTarget?.kind === 'doc'
-        ? activeTarget.documentPath
-        : activeTarget?.kind === 'missing'
-          ? activeTarget.target
-          : null,
-    activeTarget,
-    clearTarget: clearTargetMock,
-    promoteAllPreviewTabs: promoteAllPreviewTabsMock,
-    syncOpenTabsWithKnownTargets: syncOpenTabsWithKnownTargetsMock,
-    tabSessionLoaded,
-    openTabs,
-    hasCommittedTab: (tabId: string) => openTabs.includes(tabId),
-    closeDocument: () => {},
-  }),
-  useDocumentTransition: () => ({
-    openTargetTransition: openTargetTransitionMock,
-  }),
+  useDocumentContext: () => useWorkspace().document,
+  useDocumentTransition: () => useWorkspace().transition,
 }));
+
+function useListing() {
+  return useWorkspace().listing;
+}
 
 vi.doMock('@/components/PageListContext', () => ({
-  PageListProvider: ({ children }: { children: ReactNode }) => (
-    <div data-testid="page-list-provider">{children}</div>
-  ),
-  usePageList: () =>
-    pageListDouble({
-      assetPaths,
-      assetSizes,
-      assetClasses,
-      uploadStates,
-      error: pageListError,
-      filePaths,
-      folderPaths,
-      loading,
-      documentIndex: listedDocumentIndex(),
-      pageExtensions,
-      pageMeta,
-      pages,
-      pagesBySlug,
-      pagesByBasename,
-      savedListing,
-    }),
-  useOptionalPageList: () =>
-    pageListDouble({
-      assetPaths,
-      assetSizes,
-      assetClasses,
-      uploadStates,
-      error: pageListError,
-      filePaths,
-      folderPaths,
-      loading,
-      documentIndex: listedDocumentIndex(),
-      pageExtensions,
-      pageMeta,
-      pages,
-      pagesBySlug,
-      pagesByBasename,
-      savedListing,
-    }),
-}));
-
-vi.doMock('@/components/navigation-targets', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/components/navigation-targets')>()),
-  resolveNavigationTarget: (...args: Parameters<typeof resolveNavigationTargetMock>) =>
-    resolveNavigationTargetMock(...args),
-  downgradeFolderIndexForHashNav: (target: NavigationTarget) =>
-    downgradeFolderIndexForHashNavMock(target),
-  withLargeFileOpenGuard: (target: NavigationTarget) => withLargeFileOpenGuardMock(target),
-}));
-
-vi.doMock('@/lib/config-provider', () => ({
-  ConfigProvider: ({ children }: { children: ReactNode }) => (
-    <div data-testid="config-provider">{children}</div>
-  ),
-  useConfigContext: () => ({ merged: mergedConfig }),
-}));
-
-vi.doMock('@/lib/config-context', () => ({
-  useConfigContext: () => ({ merged: mergedConfig }),
-}));
-
-vi.doMock('@/components/handoff/TerminalLaunchContext', () => ({
-  TerminalLaunchProvider: ({ value, children }: { value: unknown; children: ReactNode }) => (
-    <div data-testid="terminal-launch-provider" data-enabled={String(value !== null)}>
-      {children}
-    </div>
-  ),
-  useTerminalLaunch: () => null,
+  PageListProvider: ({ children }: { children: ReactNode }) => children,
+  usePageList: useListing,
+  useOptionalPageList: useListing,
 }));
 
 vi.doMock('@/lib/api-config', () => ({
-  fetchApiConfig: (...args: Parameters<typeof fetchApiConfigMock>) => fetchApiConfigMock(...args),
+  readSharedApiConfig: async () => ({ status: 'absent' }),
 }));
 
 vi.doMock('@/lib/use-server-keepalive', () => ({
   useServerKeepalive: () => {},
-}));
-
-vi.doMock('@/lib/single-file-mode', () => ({
-  SingleFileModeProvider: ({ children }: { children: ReactNode }) => (
-    <div data-testid="single-file-mode-provider">{children}</div>
-  ),
-  useSingleFileMode: () => singleFileMode,
 }));
 
 vi.doMock('@/components/ConnectingBanner', () => ({
@@ -278,17 +181,7 @@ vi.doMock('@/components/ConnectingBanner', () => ({
 }));
 
 vi.doMock('@/components/SystemDocSubscriber', () => ({
-  SystemDocSubscriber: () => <div data-testid="system-doc-subscriber" />,
-}));
-
-vi.doMock('@/editor/EditorLifecycleFlush', () => ({
-  EditorLifecycleFlush: () => null,
-}));
-vi.doMock('@/editor/BackgroundThrottleReporter', () => ({
-  BackgroundThrottleReporter: () => null,
-}));
-vi.doMock('@/editor/StaleTabReloadPrompt', () => ({
-  StaleTabReloadPrompt: () => null,
+  SystemDocSubscriber: () => null,
 }));
 
 vi.doMock('@/components/CommandPalette', () => ({
@@ -297,13 +190,15 @@ vi.doMock('@/components/CommandPalette', () => ({
   ),
 }));
 
-vi.doMock('@/components/NewItemDialog', () => ({
-  isNewItemShortcut: (event: ShortcutEventLike) =>
-    matchesKeyboardShortcut(event, 'new-item', 'mac'),
-  NewItemDialog: ({ open, initialDir }: { open: boolean; initialDir: string }) => (
-    <div data-testid="new-item-dialog" data-open={String(open)} data-initial-dir={initialDir} />
-  ),
-}));
+vi.doMock('@/components/NewItemDialog', async (importOriginal) => {
+  const { isNewItemShortcut } = await importOriginal<typeof import('@/components/NewItemDialog')>();
+  return {
+    isNewItemShortcut: (event: ShortcutEventLike) => isNewItemShortcut(event, 'mac'),
+    NewItemDialog: ({ open }: { open: boolean }) => (
+      <div data-testid="new-item-dialog" data-open={String(open)} />
+    ),
+  };
+});
 
 vi.doMock('@/components/FileSidebar', () => ({
   FileSidebar: () => <div data-testid="file-sidebar">Sidebar</div>,
@@ -312,12 +207,14 @@ vi.doMock('@/components/FileSidebar', () => ({
 vi.doMock('@/components/EditorPane', async () => {
   const { useState } = await import('react');
   const { useAttachFileListHost, useFileListHost } = await import('@/components/FileListHost');
+  const { useTerminalLaunch } = await import('@/components/handoff/TerminalLaunchContext');
   function EditorPane() {
+    const terminal = useTerminalLaunch();
     const host = useFileListHost();
     const [slot, setSlot] = useState<HTMLDivElement | null>(null);
     useAttachFileListHost(host, slot);
     return (
-      <div data-testid="editor-pane">
+      <div data-testid="editor-pane" data-terminal-enabled={String(terminal !== null)}>
         <div data-testid="editor-file-list-slot" ref={setSlot} />
       </div>
     );
@@ -325,18 +222,11 @@ vi.doMock('@/components/EditorPane', async () => {
   return { EditorPane };
 });
 
-vi.doMock('@/components/FileSidebarProvider', () => ({
-  FileSidebarProvider: ({ children, className }: { children: ReactNode; className?: string }) => (
-    <section data-testid="sidebar-provider" className={className}>
-      {children}
-    </section>
-  ),
-}));
-
 const { App } = await import('./App');
+const { installSettingsApi } = await import('@/lib/data/settings-api.test-helper');
 
 function createBridgeConfig({
-  mode = 'editor' as 'editor' | 'note',
+  mode = 'editor',
   ptyAvailable = true,
 }: {
   mode?: 'editor' | 'note';
@@ -371,6 +261,7 @@ function createBridge({
   ptyAvailable?: boolean;
 } = {}) {
   return {
+    terminal: {},
     editor: {
       notifyActiveTargetChanged: vi.fn(() => {}),
       notifyServerCapabilitiesChanged: vi.fn(() => {}),
@@ -398,14 +289,26 @@ function createLegacyBridge() {
 type TestBridge =
   | ReturnType<typeof createBridge>
   | ReturnType<typeof createLegacyBridge>
-  | ReturnType<typeof createNoteWindowBridge>;
+  | (ReturnType<typeof createBridge> & { windowKind: 'lone-file' | 'note' });
 
-function appMain(): HTMLElement {
+function appLayout() {
   const main = document.querySelector<HTMLElement>('[data-app-main]');
-  if (main == null) throw new Error('the app content wrapper is missing');
+  const shell = main?.closest<HTMLElement>('[data-slot="sidebar-wrapper"]');
+  if (!main || !shell) throw new Error('the app content or sidebar wrapper is missing');
+  return { main, shell };
+}
+
+function expectHeaderSpace() {
+  const { main, shell } = appLayout();
+  const header = screen.getByRole('banner').getBoundingClientRect();
+  expect(header.height).toBe(APP_HEADER_HEIGHT_PX);
+  for (const el of [main, shell]) {
+    const bounds = el.getBoundingClientRect();
+    expect(bounds.top).toBe(header.bottom);
+    expect(bounds.bottom).toBe(window.innerHeight);
+  }
   expect(main.getAttribute('role')).toBeNull();
-  expect(main.tagName).toBe('DIV');
-  return main;
+  expect(within(shell).queryByRole('main')).toBeNull();
 }
 
 function renderApp({ bridge = null }: { bridge?: TestBridge | null } = {}) {
@@ -415,7 +318,8 @@ function renderApp({ bridge = null }: { bridge?: TestBridge | null } = {}) {
       value: bridge,
     });
   }
-  return render(<App />, { wrapper: AppProviders });
+  workspace = snapshot();
+  renderWithI18n(<App />);
 }
 
 const OPEN_FROM_ADDRESS = {
@@ -430,13 +334,14 @@ function setHash(hash: string) {
 }
 
 describe('App runtime wiring', () => {
-  beforeEach(() => {
+  const creates = vi.fn<() => void>();
+  beforeEach(({ onTestFinished }) => {
     cleanup();
     __resetLocalMenuActionBusForTests();
     __resetDocIdentityCapabilityStoreForTests();
     __resetFileOpsCapabilityStoreForTests();
     Reflect.deleteProperty(window, 'okDesktop');
-    setHash('');
+    window.history.replaceState(null, '', '/');
     activeTarget = null;
     pages = new Set([
       'reports/index.md',
@@ -450,52 +355,54 @@ describe('App runtime wiring', () => {
     pageMeta = new Map();
     pageExtensions = new Map();
     filesListedByName = new Set();
-    pagesBySlug = new Map();
-    pagesByBasename = new Map();
     folderPaths = new Set(['reports']);
     assetPaths = new Set();
     filePaths = new Set();
     assetSizes = new Map();
-    assetClasses = new Map();
-    uploadStates = new Map();
     openTabs = [];
     loading = false;
     pageListError = null;
     savedListing = false;
-    singleFileMode = false;
     tabSessionLoaded = true;
-    collabUrl = undefined;
-    mergedConfig = null;
-    fetchApiConfigMock = vi.fn(() =>
-      Promise.resolve({
-        status: 'ok' as const,
-        config: {
-          collabUrl: null,
-          previewUrl: null,
-          port: 0,
-          singleFile: false,
-        },
-      }),
-    );
-    globalThis.fetch = vi.fn(() => Promise.resolve(new Response(null, { status: 204 }))) as never;
+    creates.mockClear();
+    const settings = installSettingsApi({ brainSettings: { local: {} } });
+    onTestFinished(() => settings.uninstall());
+    const beneath = globalThis.fetch;
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const method = init?.method ?? (input instanceof Request ? input.method : 'GET');
+      if (method === 'GET' && localApiRoute(input) === 'doc-notices') {
+        return Response.json({
+          items: [],
+          nextCursor: null,
+        } satisfies LocalApiOutputs['docNotices']['list']);
+      }
+      if (method === 'POST' && brainApiRoute(input) === 'documents') {
+        creates();
+        return Response.json(
+          {
+            document: documentItem('untitled.md'),
+            etag: '"r1"',
+            summary: null,
+            brokenLinks: [],
+            brokenLinkSuppression: null,
+            hints: [],
+          } satisfies PublicApiOutputs['brains']['documents']['create'],
+          { status: 201 },
+        );
+      }
+      return beneath(input, init);
+    });
     clearTargetMock = vi.fn(() => {});
     syncOpenTabsWithKnownTargetsMock = vi.fn(() => {});
-    promoteAllPreviewTabsMock = vi.fn(() => {});
     openTargetTransitionMock = vi.fn(applyOpenTargetMock);
-    resolveNavigationTargetMock = vi.fn(
-      (documentPath: string): NavigationTarget => ({
-        kind: 'doc',
-        target: documentPath,
-        documentPath,
-      }),
-    );
-    downgradeFolderIndexForHashNavMock = vi.fn((target: NavigationTarget) => target);
-    withLargeFileOpenGuardMock = vi.fn((target: NavigationTarget) => target);
   });
 
   afterEach(() => {
-    queryClient.clear();
     cleanup();
+    queryClient.clear();
+    vi.unstubAllGlobals();
+    Reflect.deleteProperty(window, 'okDesktop');
+    __resetPaneVisibilityStoreForTests();
     __resetLocalMenuActionBusForTests();
     vi.restoreAllMocks();
   });
@@ -539,12 +446,12 @@ describe('App runtime wiring', () => {
     test('accepts a case-insensitive README.md entry and lands only once', async () => {
       pages = new Set(['readme.md']);
       pageExtensions = new Map([['readme.md', '']]);
-      const view = renderApp();
+      renderApp();
 
       await waitFor(() => expect(window.location.hash).toBe('#/readme.md'));
       expect(openTargetTransitionMock).toHaveBeenCalledOnce();
       setHash('');
-      view.rerender(<App />);
+      publishWorkspace();
       expect(openTargetTransitionMock).toHaveBeenCalledOnce();
     });
 
@@ -571,7 +478,9 @@ describe('App runtime wiring', () => {
 
     test('does not open a nested README or an MDX-only root README', async () => {
       pages = new Set(['docs/README.md', 'README.mdx']);
-      pageMeta = new Map([['README.mdx', { docExt: '.mdx' }]]);
+      pageMeta = new Map([
+        ['README.mdx', { size: 0, modified: '2026-01-01T00:00:00.000Z', docExt: '.mdx' }],
+      ]);
       renderApp();
 
       await Promise.resolve();
@@ -606,41 +515,38 @@ describe('App runtime wiring', () => {
       pages = new Set(['README.md']);
       loading = true;
       tabSessionLoaded = false;
-      const view = renderApp();
+      renderApp();
       expect(openTargetTransitionMock).not.toHaveBeenCalled();
 
       loading = false;
       pageListError = 'Pages unavailable';
-      view.rerender(<App />);
+      publishWorkspace();
       expect(openTargetTransitionMock).not.toHaveBeenCalled();
 
       tabSessionLoaded = true;
-      view.rerender(<App />);
+      publishWorkspace();
       expect(openTargetTransitionMock).not.toHaveBeenCalled();
 
       pageListError = null;
-      view.rerender(<App />);
+      publishWorkspace();
       await waitFor(() => expect(window.location.hash).toBe('#/README.md'));
     });
   });
 
   describe('note window chrome reduction', () => {
     test('single-file windows reserve the shared header height like ordinary windows', () => {
-      singleFileMode = true;
-      renderApp({ bridge: createBridge() });
+      renderApp({ bridge: { ...createBridge(), windowKind: 'lone-file' } });
 
       expect(screen.queryByTestId('file-sidebar')).toBeNull();
-      expectVisualClassTokens(appMain().className, [
-        'h-[calc(100vh-var(--ok-app-header-height,0px))]',
-      ]);
-      expectVisualClassTokensAbsent(appMain().className, ['h-screen']);
+      expectHeaderSpace();
     });
 
     test('keeps the editor and the connecting banner', () => {
-      renderApp({ bridge: createNoteWindowBridge() as ReturnType<typeof createBridge> });
+      renderApp({ bridge: createNoteWindowBridge() });
 
       expect(screen.getByTestId('editor-pane')).not.toBeNull();
       expect(screen.getByTestId('connecting-banner')).not.toBeNull();
+      expect(screen.getByTestId('editor-window-chrome-drag-strip')).toBeInTheDocument();
     });
 
     test('the global command-palette shortcut opens search in a web project', async () => {
@@ -655,22 +561,25 @@ describe('App runtime wiring', () => {
   });
 
   test('a desktop host without PTY capability keeps terminal launching disabled', () => {
+    renderApp({ bridge: createBridge() });
+    expect(screen.getByTestId('editor-pane').getAttribute('data-terminal-enabled')).toBe('true');
+    cleanup();
     renderApp({ bridge: createBridge({ ptyAvailable: false }) });
 
-    expect(screen.getByTestId('terminal-launch-provider').getAttribute('data-enabled')).toBe(
-      'false',
-    );
+    expect(screen.getByTestId('editor-pane').getAttribute('data-terminal-enabled')).toBe('false');
   });
 
   test('passes tracked non-markdown files to tab reconciliation', async () => {
     filePaths = new Set(['LICENSE', 'pnpm-workspace.yaml']);
-    pageMeta = new Map([['reports/index.md', { docExt: '' }]]);
+    pageMeta = new Map([
+      ['reports/index.md', { size: 0, modified: '2026-01-01T00:00:00.000Z', docExt: '' }],
+    ]);
 
-    const view = renderApp();
+    renderApp();
 
     await waitFor(() => {
       expect(syncOpenTabsWithKnownTargetsMock).toHaveBeenCalledWith({
-        index: listedDocumentIndex(),
+        index: workspace.listing.documentIndex,
         pages,
         folderPaths,
         assetPaths,
@@ -679,12 +588,14 @@ describe('App runtime wiring', () => {
       });
     });
 
-    pageMeta = new Map([['reports/index.md', { docExt: '.md' }]]);
-    view.rerender(<App />);
+    pageMeta = new Map([
+      ['reports/index.md', { size: 0, modified: '2026-01-01T00:00:00.000Z', docExt: '.md' }],
+    ]);
+    publishWorkspace();
 
     await waitFor(() => {
       expect(syncOpenTabsWithKnownTargetsMock).toHaveBeenLastCalledWith({
-        index: listedDocumentIndex(),
+        index: workspace.listing.documentIndex,
         pages,
         folderPaths,
         assetPaths,
@@ -695,23 +606,19 @@ describe('App runtime wiring', () => {
   });
 
   test('a #new-doc link from elsewhere only opens the project', async () => {
-    const fetchMock = vi.fn(() => Promise.resolve(new Response(null, { status: 204 })));
-    globalThis.fetch = fetchMock as never;
     setHash('#new-doc');
     renderApp();
     await waitFor(() => expect(window.location.hash).toBe(''));
     expect(screen.getByTestId('new-item-dialog').getAttribute('data-open')).not.toBe('true');
-    expect(fetchMock.mock.calls.map(([url]) => String(url))).not.toContain('brain:createPage');
+    expect(creates).not.toHaveBeenCalled();
   });
 
   test('opens New file from the macOS Option+Cmd+N fallback, which reports a dead key', async () => {
-    const fetchMock = vi.fn(() => Promise.resolve(new Response(null, { status: 204 })));
-    globalThis.fetch = fetchMock as never;
-    const requestedUrls = () => fetchMock.mock.calls.map(([url]) => String(url));
     renderApp();
-    expect(requestedUrls()).not.toContain('brain:createPage');
+    expect(creates).not.toHaveBeenCalled();
     fireEvent.keyDown(window, { key: 'Dead', code: 'KeyN', metaKey: true, altKey: true });
-    await waitFor(() => expect(requestedUrls()).toContain('brain:createPage'));
+    await waitFor(() => expect(window.location.hash).toBe('#/untitled.md'));
+    expect(creates).toHaveBeenCalledOnce();
   });
 
   test('does not claim Cmd+Shift+N from the desktop new-folder accelerator', () => {
@@ -765,9 +672,6 @@ describe('App runtime wiring', () => {
   });
 
   test('hash navigation still opens an unresolvable document hash in create mode', async () => {
-    const missing: NavigationTarget = { kind: 'missing', target: 'articles/brand-new' };
-    resolveNavigationTargetMock = vi.fn(() => missing);
-
     for (const hash of ['#/articles/brand-new', '#/articles/brand-new.mdx', '#/page-a.mdx']) {
       setHash(hash);
       renderApp();
@@ -925,36 +829,36 @@ describe('App runtime wiring', () => {
       loading = true;
       assetPaths = new Set(['flows/a.mmd', 'src/a.py']);
       setHash('#/flows/a.mmd');
-      const view = renderApp();
+      renderApp();
       expect(openTargetTransitionMock).not.toHaveBeenCalled();
 
       loading = false;
-      view.rerender(<App />);
+      publishWorkspace();
 
       await waitFor(() => expect(window.location.hash).toBe('#/__asset__/flows/a.mmd'));
       cleanup();
 
       loading = true;
       setHash('#/src/a.py');
-      const code = renderApp();
+      renderApp();
       loading = false;
-      code.rerender(<App />);
+      publishWorkspace();
       await waitFor(() => expect(window.location.hash).toBe('#/__asset__/src/a.py'));
-      code.unmount();
+      cleanup();
     });
 
     test('an address to a stored file the editor cannot keep opens the file view', async () => {
       assetPaths = new Set(['big.ts', 'photo.png']);
       assetSizes = new Map([['big.ts', 900 * 1024]]);
       setHash('#/big.ts');
-      const view = renderApp();
+      renderApp();
       await waitFor(() => expect(window.location.hash).toBe('#/__asset__/big.ts'));
       cleanup();
 
       setHash('#/photo.png');
       renderApp();
       await waitFor(() => expect(window.location.hash).toBe('#/__asset__/photo.png'));
-      view.unmount();
+      cleanup();
     });
 
     test('a page of the same name keeps priority over the stored file', async () => {
@@ -1005,7 +909,9 @@ describe('App runtime wiring', () => {
   test('an asset link to a path the listing knows only as a document opens that document', async () => {
     pages = new Set(['settings.json']);
     pageExtensions = new Map([['settings.json', '']]);
-    pageMeta = new Map([['settings.json', { docExt: '.json' }]]);
+    pageMeta = new Map([
+      ['settings.json', { size: 0, modified: '2026-01-01T00:00:00.000Z', docExt: '.json' }],
+    ]);
     setHash('#/__asset__/settings.json');
 
     renderApp();
@@ -1044,7 +950,7 @@ describe('App runtime wiring', () => {
     pages = new Set(['config.json']);
     pageExtensions = new Map([['config.json', '']]);
     setHash('#/__asset__/config.json');
-    const view = renderApp();
+    renderApp();
 
     await waitFor(() =>
       expect(openTargetTransitionMock).toHaveBeenCalledWith(
@@ -1055,7 +961,7 @@ describe('App runtime wiring', () => {
     expect(window.location.hash).toBe('#/__asset__/config.json');
 
     loading = false;
-    view.rerender(<App />);
+    publishWorkspace();
 
     await waitFor(() => expect(window.location.hash).toBe('#/config.json'));
   });
@@ -1080,7 +986,7 @@ describe('App runtime wiring', () => {
       pageExtensions = new Map([['config.json', '']]);
       arrange();
       setHash('#/__asset__/config.json');
-      const view = renderApp();
+      renderApp();
 
       await waitFor(() =>
         expect(openTargetTransitionMock).toHaveBeenCalledWith(
@@ -1092,7 +998,7 @@ describe('App runtime wiring', () => {
 
       savedListing = false;
       pageListError = null;
-      view.rerender(<App />);
+      publishWorkspace();
 
       await waitFor(() => expect(window.location.hash).toBe('#/config.json'));
     },
@@ -1200,7 +1106,7 @@ describe('App runtime wiring', () => {
 
   test('a traversal whose open changed nothing opens as a preview again on the next render', async () => {
     setHash('#/page-a.md');
-    const view = renderApp();
+    renderApp();
 
     await waitFor(() => {
       expect(openTargetTransitionMock).toHaveBeenCalledWith(
@@ -1231,7 +1137,7 @@ describe('App runtime wiring', () => {
       ) => {},
     );
     openTargetTransitionMock = retryTransitionMock;
-    view.rerender(<App />);
+    publishWorkspace();
 
     await waitFor(() => expect(retryTransitionMock).toHaveBeenCalledTimes(1));
     expect(retryTransitionMock).toHaveBeenCalledWith(
@@ -1240,7 +1146,7 @@ describe('App runtime wiring', () => {
     );
 
     activeTarget = { kind: 'doc', target: 'page-b.md', documentPath: 'page-b.md' };
-    view.rerender(<App />);
+    publishWorkspace();
     retryTransitionMock.mockClear();
 
     window.location.hash = '#/page-c.md';
@@ -1254,7 +1160,7 @@ describe('App runtime wiring', () => {
 
   test('a traversal deferred while the page list loads opens as a preview once it loads', async () => {
     setHash('#/page-a.md');
-    const view = renderApp();
+    renderApp();
 
     await waitFor(() => {
       expect(openTargetTransitionMock).toHaveBeenCalledWith(
@@ -1266,7 +1172,7 @@ describe('App runtime wiring', () => {
     pushHashWithoutNavigation('#/page-b.md', 'permanent');
     pushHashWithoutNavigation('#/page-c.md', 'permanent');
     loading = true;
-    view.rerender(<App />);
+    publishWorkspace();
     openTargetTransitionMock.mockClear();
 
     const traversalHandled = new Promise<void>((resolve) => {
@@ -1279,7 +1185,7 @@ describe('App runtime wiring', () => {
     expect(openTargetTransitionMock).not.toHaveBeenCalled();
 
     loading = false;
-    view.rerender(<App />);
+    publishWorkspace();
 
     await waitFor(() => {
       expect(openTargetTransitionMock).toHaveBeenCalledWith(
@@ -1335,14 +1241,14 @@ describe('App runtime wiring', () => {
     activeTarget = { kind: 'doc', target: 'page-a.md', documentPath: 'page-a.md' };
     openTabs = ['page-a.md'];
     setHash('#/page-a.md');
-    const view = renderApp();
+    renderApp();
 
     await Promise.resolve();
     openTargetTransitionMock.mockClear();
 
     pushHashWithoutNavigation('#/page-b.md', 'preview');
     openTabs = ['page-a.md', 'page-b.md'];
-    view.rerender(<App />);
+    publishWorkspace();
 
     await waitFor(() => {
       expect(openTargetTransitionMock).toHaveBeenCalledWith(
@@ -1373,6 +1279,7 @@ describe('App runtime wiring', () => {
     document.body.append(link);
     if (options.alreadyPrevented) link.addEventListener('click', (event) => event.preventDefault());
 
+    window.addEventListener('click', (event) => event.preventDefault(), { once: true });
     fireEvent.click(label, init);
 
     link.remove();
@@ -1474,7 +1381,7 @@ describe('App runtime wiring', () => {
 
     act(() => {
       setStoreOwnsDocIdentity(true);
-      setFileOpsCapabilities({ ...DISK_FILE_OPS_CAPABILITIES, duplicate: false }, true);
+      setFileOpsCapabilities({ ...DISK_FILE_OPS_CAPABILITIES, duplicate: false });
     });
 
     await waitFor(() => {
@@ -1549,6 +1456,7 @@ describe('App runtime wiring', () => {
   test('web host does not render the Electron-only drag strip', () => {
     renderApp();
 
+    expect(screen.getByRole('banner')).toBeInTheDocument();
     expect(screen.queryByTestId('editor-window-chrome-drag-strip')).toBeNull();
   });
 
@@ -1557,7 +1465,7 @@ describe('App runtime wiring', () => {
       renderApp();
 
       const header = screen.getByRole('banner');
-      const shell = screen.getByTestId('sidebar-provider');
+      const { shell } = appLayout();
       expect(header.compareDocumentPosition(shell) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       expect(
         header.compareDocumentPosition(screen.getByTestId('file-sidebar')) &
@@ -1572,27 +1480,15 @@ describe('App runtime wiring', () => {
     test('takes its height out of the shell below it so nothing overflows the viewport', () => {
       renderApp();
 
-      const shellRoot = document.querySelector<HTMLElement>('[data-app-shell]');
-      expect(shellRoot?.style.getPropertyValue('--ok-app-header-height')).toBe('2.75rem');
-      expectVisualClassTokens(screen.getByTestId('sidebar-provider').className, [
-        'h-[calc(100vh-var(--ok-app-header-height,0px))]',
-        'min-h-[calc(100svh-var(--ok-app-header-height,0px))]',
-      ]);
-      expectVisualClassTokens(appMain().className, [
-        'ps-2',
-        'pb-2',
-        'pe-2',
-        'h-[calc(100vh-var(--ok-app-header-height,0px))]',
-      ]);
-      expectVisualClassTokensAbsent(appMain().className, ['overflow-hidden', 'rounded-e-xl']);
-    });
-
-    test('a single-file window shows the shared application header', () => {
-      singleFileMode = true;
-
-      renderApp({ bridge: createBridge() });
-
-      expect(screen.getByRole('banner')).not.toBeNull();
+      expectHeaderSpace();
+      const { main } = appLayout();
+      const style = getComputedStyle(main);
+      expect(style.paddingInlineStart).toBe('8px');
+      expect(style.paddingInlineEnd).toBe('8px');
+      expect(style.paddingBottom).toBe('8px');
+      expect(style.overflow).toBe('visible');
+      expect(style.borderStartEndRadius).toBe('0px');
+      expect(style.borderEndEndRadius).toBe('0px');
     });
 
     test('its search button opens the command palette', async () => {
@@ -1643,13 +1539,13 @@ describe('App runtime wiring', () => {
       tabSessionLoaded = false;
       setHash('#/poison-doc.md');
 
-      const view = renderApp({ bridge: createBridge() });
+      renderApp({ bridge: createBridge() });
 
       await Promise.resolve();
       expect(window.location.hash).toBe('');
 
       tabSessionLoaded = true;
-      view.rerender(<App />);
+      publishWorkspace();
 
       await Promise.resolve();
       expect(openTargetTransitionMock).not.toHaveBeenCalled();

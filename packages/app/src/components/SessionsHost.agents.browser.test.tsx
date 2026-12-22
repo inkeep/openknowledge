@@ -1,22 +1,32 @@
-import type { ThreadInfo } from '@inkeep/openknowledge-core/acp/thread-protocol';
+import type { ThreadInfo, ThreadTabState } from '@inkeep/openknowledge-core/acp/thread-protocol';
+import { homeKey } from '@inkeep/openknowledge-core/names';
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
 import { StrictMode, useEffect, useState, useSyncExternalStore } from 'react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
+import { commands, page, userEvent } from 'vitest/browser';
 import { requestOpenAgentChat } from '@/comments/open-agent-chat';
 import { collectImageParts } from '@/editor/composer-drop.test-helper';
-import { inAppEnabledKey } from '@/lib/acp/enabled-agents';
+import type { AgentThreadLaunchRequest } from '@/lib/acp/launch-agent-thread';
 import { passageAttachment } from '@/lib/acp/passage-attachment';
+import {
+  getDefaultRegisteredAgent,
+  getRegisteredAgentOptions,
+  reassignDefaultIfDisabled,
+  registerAgent,
+  reloadRegisteredAgentsFromStorage,
+  setDetectedRegisteredAgentSuggestions,
+} from '@/lib/acp/registered-agents';
 import {
   resetStagedThreadDrafts,
   subscribeStagedThreadDraft,
   subscribeStagedThreadDraftContent,
   type ThreadDraftContent,
 } from '@/lib/acp/thread-draft-staging';
-import type { ThreadRenderModel } from '@/lib/acp/thread-event-model';
+import { cssColorToHex } from '@/lib/css-color-to-hex';
 import type { OkDesktopBridge } from '@/lib/desktop-bridge-types';
 import { IN_APP_THREAD_ID, saveStickyAgent, terminalCliId } from '@/lib/unified-agent-store';
-import { render } from '@/test-utils/render-with-queries.test-helper';
+import { advanceTime } from '../../tests/foundation/controlled-time.test-helper';
+import { renderWithI18n as render } from '../../tests/foundation/render-with-i18n.test-helper';
 import { withUsableEditorHeader } from './editor-pane-focus.test-helper';
 import { requestPreferredSession } from './handoff/preferred-session-events';
 import { requestActiveTerminalInput } from './handoff/terminal-input-events';
@@ -83,7 +93,6 @@ const refreshThreads = vi.fn(async () => {
   onRefreshThreads();
   return agentThreads;
 });
-const threadModels = new Map<string, ThreadRenderModel>();
 
 let connectionStatus: 'idle' | 'connecting' | 'open' | 'closed' = 'open';
 function setConnectionStatus(next: typeof connectionStatus) {
@@ -100,13 +109,13 @@ const unreadThreadIds = new Set<string>();
 const stoppedWaitingThreadIds = new Set<string>();
 
 const menuOverrides: { current: Readonly<Record<string, boolean>> } = { current: {} };
-vi.doMock('@/lib/acp/enabled-agents', async () => ({
-  ...(await vi.importActual<typeof import('@/lib/acp/enabled-agents')>('@/lib/acp/enabled-agents')),
+vi.doMock('@/lib/acp/enabled-agents', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/acp/enabled-agents')>()),
   useEnabledOverrides: () => menuOverrides.current,
   getEnabledOverrides: () => menuOverrides.current,
 }));
 
-const CHAT_HOST = 'home:this-computer';
+const CHAT_HOST = homeKey({ host: 'device' });
 
 vi.doMock('@/lib/acp/thread-client', () => ({
   useAgentChatHost: () => CHAT_HOST,
@@ -154,7 +163,7 @@ vi.doMock('@/lib/acp/thread-client', () => ({
       markThreadViewed,
       displayAside: () => {},
       refreshThreads,
-      getThreadModel: (threadId: string) => threadModels.get(threadId) ?? null,
+      getThreadModel: () => null,
     };
     return { getAgentThreadClient: () => client, useAgentThreadClient: () => client };
   })(),
@@ -163,61 +172,28 @@ vi.doMock('@/lib/acp/thread-client', () => ({
 
 let threadViewHeld = false;
 let threadComposerDisabled = false;
-const renderThreadView = vi.fn(({ info }: { info: ThreadInfo }) =>
+const renderThreadView = vi.fn(({ info }: { info: ThreadInfo; active: boolean }) =>
   threadViewHeld ? (
     <div data-testid="thread-view-pending" data-thread-id={info.threadId} />
   ) : (
     <div data-testid="thread-view" data-thread-id={info.threadId}>
-      <textarea data-testid="agent-thread-composer" disabled={threadComposerDisabled} />
+      <textarea
+        aria-label="Message"
+        data-testid="agent-thread-composer"
+        disabled={threadComposerDisabled}
+      />
     </div>
   ),
 );
 vi.doMock('@/components/acp/ThreadView', () => ({
-  ThreadView: renderThreadView,
-}));
-
-type MockAgent = {
-  source: 'registry' | 'custom';
-  id: string;
-  name: string;
-  supported?: boolean;
-};
-
-let mockRegisteredAgent: MockAgent | null = null;
-let mockExtraAgents: MockAgent[] = [];
-let mockPersistedDefaultAgent: MockAgent | null = null;
-const registerAgent = vi.fn((_agent: MockAgent) => {});
-
-const { pickEffectiveDefaultAgent } = await vi.importActual<
-  typeof import('@/lib/acp/registered-agents')
->('@/lib/acp/registered-agents');
-
-function presentedAgents(): MockAgent[] {
-  const list = mockRegisteredAgent === null ? [] : [mockRegisteredAgent, ...mockExtraAgents];
-  const persisted = mockPersistedDefaultAgent;
-  if (
-    persisted !== null &&
-    !list.some((a) => a.source === persisted.source && a.id === persisted.id)
-  )
-    list.push(persisted);
-  return list;
-}
-
-const agentListeners = new Set<() => void>();
-
-vi.doMock('@/lib/acp/registered-agents', () => ({
-  useRegisteredAgents: presentedAgents,
-  getRegisteredAgentOptions: presentedAgents,
-  subscribeToRegisteredAgents: (listener: () => void) => {
-    agentListeners.add(listener);
-    return () => agentListeners.delete(listener);
+  ThreadView: (props: { info: ThreadInfo; active: boolean }) => {
+    useSyncExternalStore(subscribeStore, () => threadViewHeld);
+    return renderThreadView(props);
   },
-  useDefaultRegisteredAgent: () => mockPersistedDefaultAgent,
-  getDefaultRegisteredAgent: () => mockPersistedDefaultAgent,
-  registerAgent,
-  pickEffectiveDefaultAgent,
-  hydrateRegisteredAgentMeta: () => {},
 }));
+
+const CLAUDE = { source: 'registry', id: 'claude-acp', name: 'Claude Agent' } as const;
+const ACME = { source: 'registry', id: 'acme-agent', name: 'Acme' } as const;
 
 let mockInflightLaunch = false;
 let mockLaunchOutcome: 'started' | 'deduped' | 'failed' = 'started';
@@ -235,14 +211,13 @@ vi.doMock('./TerminalGate', () => ({
   TerminalGate: () => <span data-testid="preferred-terminal-session" />,
 }));
 
-let catalogData: unknown;
 let catalogLoading = false;
 let catalogError: Error | null = null;
 const refetchCatalog = vi.fn(() => Promise.resolve());
 vi.doMock('@/lib/data/resource', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/data/resource')>()),
   useResourceQuery: () => ({
-    data: catalogData,
+    data: undefined,
     isLoading: catalogLoading,
     isError: catalogError !== null,
     error: catalogError,
@@ -251,13 +226,13 @@ vi.doMock('@/lib/data/resource', async (importOriginal) => ({
 }));
 
 const agentSetup = { offered: true, open: vi.fn() };
-beforeEach(() => agentSetup.open.mockClear());
 
 vi.doMock('@/components/settings/settings-page-opener', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/components/settings/settings-page-opener')>()),
   useSettingsPageOpener: () => (agentSetup.offered ? agentSetup.open : null),
 }));
 
+const { inAppEnabledKey } = await import('@/lib/acp/enabled-agents');
 const { SessionsHost } = await import('./SessionsHost');
 const { createChatLaunches } = await import('@/lib/acp/chat-launch');
 const { createThreadLaunchQueue } = await import('@/lib/acp/thread-launch-queue');
@@ -293,11 +268,8 @@ function visiblePeek(title: string): string {
 }
 
 function lastThreadViewActive(threadId: string): boolean | undefined {
-  const calls = renderThreadView.mock.calls.filter(
-    ([props]) => (props as { info: ThreadInfo }).info.threadId === threadId,
-  );
-  const last = calls.at(-1)?.[0] as { active?: boolean } | undefined;
-  return last?.active;
+  const calls = renderThreadView.mock.calls.filter(([props]) => props.info.threadId === threadId);
+  return calls.at(-1)?.[0].active;
 }
 
 function agentsDockWrites(setDockState: ReturnType<typeof vi.fn>) {
@@ -331,18 +303,8 @@ function makeControl(): { current: HarnessControl | null } {
   return { current: null };
 }
 
-function blockFocusInClosedDock() {
-  const focus = HTMLElement.prototype.focus;
-  const spy = vi.spyOn(HTMLElement.prototype, 'focus').mockImplementation(function (
-    this: HTMLElement,
-    options,
-  ) {
-    if (this.closest('[data-testid="dock-container"][inert]') === null) focus.call(this, options);
-  });
-  onTestFinished(() => spy.mockRestore());
-}
-
 function Harness({
+  width = 500,
   bridge: initialBridge = null,
   initialVisible = true,
   hostKey,
@@ -358,6 +320,7 @@ function Harness({
   installedClis = {},
   focusRevealRequestNonce = 0,
 }: {
+  width?: number;
   bridge?: OkDesktopBridge | null;
   initialVisible?: boolean;
   hostKey?: string;
@@ -397,13 +360,18 @@ function Harness({
         setBridge,
         rerender: () => {
           setTick((n) => n + 1);
-          for (const listener of agentListeners) listener();
+          notifyStore();
         },
       };
   }, [control, chatLaunches]);
   return (
     <>
-      <div ref={setContainer} data-testid="dock-container" inert={!showing}>
+      <div
+        ref={setContainer}
+        data-testid="dock-container"
+        style={{ width, height: 600, display: 'flex' }}
+        inert={!showing}
+      >
         {placementProbe ? <span data-testid="consumer-owned-placement-content" /> : null}
       </div>
       <SessionsHost
@@ -419,6 +387,7 @@ function Harness({
         onVisibleChange={(v) => {
           onVisibleChange?.(v);
           setVisible(v);
+          setShowing(v);
         }}
         installedClis={installedClis}
         container={externalPlacement ?? container}
@@ -450,18 +419,54 @@ function DualDesktopPreferredHosts({ bridge }: { bridge: OkDesktopBridge }) {
   );
 }
 
-describe('SessionsHost — agents desktop order-restore gate', () => {
-  beforeEach(() => {
-    openThreads = [];
-    archivedThreads = [];
-    agentThreads = [];
-    initialRosterIds = null;
-    threadScope = 'ws://project-a/collab/thread';
-    localStorage.clear();
+function useSessionClock() {
+  vi.useFakeTimers({
+    toFake: ['setTimeout', 'clearTimeout', 'requestAnimationFrame', 'cancelAnimationFrame'],
   });
+}
 
+beforeEach(async () => {
+  await commands.parkPointerOutsideViewport();
+  agentSetup.open.mockClear();
+  threadScope = 'ws://project-a/collab/thread';
+  unreadThreadIds.clear();
+  stoppedWaitingThreadIds.clear();
+  openThreads = [];
+  archivedThreads = [];
+  agentThreads = [];
+  connectionStatus = 'open';
+  threadViewHeld = false;
+  threadComposerDisabled = false;
+  renderThreadView.mockClear();
+  closeThread.mockClear();
+  renameThread.mockClear();
+  openArchivedThread.mockClear();
+  deleteThread.mockClear();
+  markThreadViewed.mockClear();
+  launchAgentThread.mockReset();
+  mockLaunchOutcome = 'started';
+  mockInflightLaunch = false;
+  catalogLoading = false;
+  catalogError = null;
+  refetchCatalog.mockClear();
+  resetStagedThreadDrafts();
+  initialRosterIds = null;
+  window.history.replaceState(null, '', window.location.pathname);
+  localStorage.clear();
+  reloadRegisteredAgentsFromStorage();
+  setDetectedRegisteredAgentSuggestions([]);
+  menuOverrides.current = {};
+});
+afterEach(() => {
+  cleanup();
+  _resetReusableSession();
+  vi.restoreAllMocks();
+  vi.useRealTimers();
+});
+
+describe('SessionsHost — agents desktop order-restore gate', () => {
   test('a hung order restore settles at the deadline: persistence stays suppressed, the warn fires, and a late read does not clobber placement', async () => {
-    vi.useFakeTimers();
+    useSessionClock();
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
     let resolveDockState: (state: unknown) => void = () => {};
     const setDockState = vi.fn(() => ({ ok: true as const }));
@@ -532,7 +537,6 @@ describe('SessionsHost — agents desktop order-restore gate', () => {
       const tabs = tabTitles();
       expect(tabs.indexOf('Two')).toBeGreaterThan(tabs.indexOf('One'));
     } finally {
-      vi.useRealTimers();
       warnSpy.mockRestore();
     }
   });
@@ -608,7 +612,7 @@ describe('SessionsHost — agents desktop order-restore gate', () => {
   });
 
   test('a history selection made during restore wins over the late saved selection', async () => {
-    const user = userEvent.setup();
+    useSessionClock();
     let resolveDockState: (state: unknown) => void = () => {};
     const bridge = {
       terminal: {
@@ -626,10 +630,10 @@ describe('SessionsHost — agents desktop order-restore gate', () => {
       makeThread({ threadId: 'b', title: 'Beta', createdAt: 2, lastActivityAt: 2 }),
     ]);
     render(<Harness bridge={bridge} />);
-    await screen.findByRole('tab', { name: /Alpha/ });
+    await act(async () => {});
 
-    await user.click(screen.getByRole('button', { name: 'Chat history' }));
-    await user.click(screen.getByTestId('agent-thread-history-open-a'));
+    act(() => screen.getByRole('button', { name: 'Chat history' }).click());
+    act(() => screen.getByTestId('agent-thread-history-open-a').click());
     await act(async () => {
       resolveDockState({
         terminalVisible: false,
@@ -708,10 +712,10 @@ describe('SessionsHost — agents desktop order-restore gate', () => {
   });
 
   test('a hung agents order restore settles without starting a thread', () => {
-    vi.useFakeTimers();
+    useSessionClock();
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    mockRegisteredAgent = { source: 'registry', id: 'claude-acp', name: 'Claude Agent' };
-    launchAgentThread.mockClear();
+    setDetectedRegisteredAgentSuggestions([CLAUDE]);
+    launchAgentThread.mockReset();
     const bridge = {
       terminal: {
         getDockState: () => new Promise(() => {}),
@@ -734,8 +738,6 @@ describe('SessionsHost — agents desktop order-restore gate', () => {
       ).toBe(true);
       expect(launchAgentThread).not.toHaveBeenCalled();
     } finally {
-      mockRegisteredAgent = null;
-      vi.useRealTimers();
       warnSpy.mockRestore();
     }
   });
@@ -810,7 +812,7 @@ describe('SessionsHost — agents desktop order-restore gate', () => {
   });
 
   test('after an ABANDONED read, the user reordering the tabs releases suppression and persists the arrangement', async () => {
-    vi.useFakeTimers();
+    useSessionClock();
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const setDockState = vi.fn(() => ({ ok: true as const }));
     const bridge = {
@@ -855,7 +857,6 @@ describe('SessionsHost — agents desktop order-restore gate', () => {
       });
       expect(writes[1]?.[0]).toMatchObject({ surface: 'agents', order: ['t2', 't1'] });
     } finally {
-      vi.useRealTimers();
       warnSpy.mockRestore();
     }
   });
@@ -1014,42 +1015,6 @@ describe('SessionsHost — agents desktop order-restore gate', () => {
 });
 
 describe('SessionsHost — agents panel (web / no bridge)', () => {
-  beforeEach(() => {
-    openThreads = [];
-    archivedThreads = [];
-    agentThreads = [];
-    connectionStatus = 'open';
-    threadViewHeld = false;
-    threadComposerDisabled = false;
-    renderThreadView.mockClear();
-    closeThread.mockClear();
-    renameThread.mockClear();
-    openArchivedThread.mockClear();
-    deleteThread.mockClear();
-    markThreadViewed.mockClear();
-    launchAgentThread.mockClear();
-    mockLaunchOutcome = 'started';
-    mockInflightLaunch = false;
-    registerAgent.mockClear();
-    catalogData = undefined;
-    catalogLoading = false;
-    catalogError = null;
-    refetchCatalog.mockClear();
-    mockRegisteredAgent = null;
-    mockExtraAgents = [];
-    mockPersistedDefaultAgent = null;
-    threadModels.clear();
-    resetStagedThreadDrafts();
-    initialRosterIds = null;
-    localStorage.clear();
-    menuOverrides.current = {};
-  });
-  afterEach(() => {
-    cleanup();
-    _resetReusableSession();
-    vi.restoreAllMocks();
-  });
-
   test('a replaced host removes its attachment from the persistent placement', async () => {
     setOpenThreads([makeThread({ threadId: 'gap-probe', title: 'Gap probe' })]);
     const view = render(<Harness hostKey="first" placementProbe />);
@@ -1177,12 +1142,11 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
   });
 
   test('hovering a tab with unseen activity says so in the peek', async () => {
-    const user = userEvent.setup();
     unreadThreadIds.add('done');
     try {
       setOpenThreads([makeThread({ threadId: 'done', title: 'Done', status: 'ready' })]);
       render(<Harness />);
-      await user.hover(await screen.findByRole('tab', { name: /Done/ }));
+      await page.getByRole('tab', { name: /Done/ }).hover();
       await screen.findByRole('tooltip');
       expect(visiblePeek('Done')).toContain('New activity');
     } finally {
@@ -1190,20 +1154,27 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
     }
   });
 
+  function expectDotColor(dot: Element, token: string) {
+    const style = getComputedStyle(dot);
+    const expected = cssColorToHex(style.getPropertyValue(token), { alpha: true });
+    expect(expected, token).not.toBeNull();
+    expect(cssColorToHex(style.backgroundColor, { alpha: true }), token).toBe(expected);
+  }
+
   test('every chat state has its own tab dot and screen-reader words', async () => {
-    const colors: Record<string, string> = {
-      working: 'bg-info',
-      'needs-you': 'bg-warning',
-      ready: 'bg-success',
-      stopped: 'bg-destructive',
-      closed: 'bg-muted-foreground',
-    };
+    const colors = {
+      working: '--info',
+      'needs-you': '--warning',
+      ready: '--success',
+      stopped: '--destructive',
+      closed: '--muted-foreground',
+    } satisfies Record<ThreadTabState, string>;
     const rows: readonly {
       id: string;
       status: ThreadInfo['status'];
       archived?: true;
       unread?: true;
-      dot: string;
+      dot: ThreadTabState;
       pulsing: boolean;
       words: string;
     }[] = [
@@ -1273,14 +1244,14 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
       await screen.findByRole('tab', { name: /Chat installing/ });
 
       for (const row of rows) {
-        const tab = screen.getByRole('tab', { name: new RegExp(`Chat ${row.id}, ${row.words}$`) });
+        const tab = screen.getByRole('tab', {
+          name: new RegExp(`^Chat ${row.id} ?, ${row.words}$`),
+        });
         const dot = tab.querySelector('[data-thread-state]');
-        expect({
-          id: row.id,
-          dot: dot?.getAttribute('data-thread-state'),
-          color: dot?.classList.contains(colors[row.dot] ?? ''),
-          pulsing: dot?.classList.contains('motion-safe:animate-pulse'),
-        }).toEqual({ id: row.id, dot: row.dot, color: true, pulsing: row.pulsing });
+        if (!dot) throw new Error(`Missing status for ${row.id}`);
+        expect(dot.getAttribute('data-thread-state'), row.id).toBe(row.dot);
+        expectDotColor(dot, colors[row.dot]);
+        expect(getComputedStyle(dot).animationName !== 'none', row.id).toBe(row.pulsing);
       }
     } finally {
       unreadThreadIds.clear();
@@ -1288,7 +1259,6 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
   });
 
   test('a chat that stopped waiting for approval says so on its tab dot, in its peek and to screen readers', async () => {
-    const user = userEvent.setup();
     stoppedWaitingThreadIds.add('expired');
     stoppedWaitingThreadIds.add('expired-unseen');
     unreadThreadIds.add('expired-unseen');
@@ -1301,27 +1271,30 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
       render(<Harness />);
 
       const expired = await screen.findByRole('tab', {
-        name: /Expired, Ready, stopped waiting for your approval$/,
+        name: /^Expired ?, Ready, stopped waiting for your approval$/,
       });
       expect(
         screen.getByRole('tab', {
-          name: /Expired unseen, Ready, stopped waiting for your approval, new activity$/,
+          name: /^Expired unseen ?, Ready, stopped waiting for your approval, new activity$/,
         }),
       ).toBeDefined();
-      const cancelled = screen.getByRole('tab', { name: /Cancelled, Ready$/ });
+      const cancelled = screen.getByRole('tab', { name: /^Cancelled ?, Ready$/ });
 
       const expiredDot = expired.querySelector('[data-thread-state]');
       expect({
         attention: expiredDot?.getAttribute('data-thread-attention'),
         state: expiredDot?.getAttribute('data-thread-state'),
-        warning: expiredDot?.classList.contains('bg-warning'),
-        success: expiredDot?.classList.contains('bg-success'),
-      }).toEqual({ attention: 'stopped-waiting', state: 'ready', warning: true, success: false });
+      }).toEqual({ attention: 'stopped-waiting', state: 'ready' });
       const cancelledDot = cancelled.querySelector('[data-thread-state]');
       expect(cancelledDot?.hasAttribute('data-thread-attention')).toBe(false);
-      expect(cancelledDot?.classList.contains('bg-success')).toBe(true);
+      expect(cancelledDot?.getAttribute('data-thread-state')).toBe('ready');
+      if (!expiredDot || !cancelledDot) throw new Error('Missing chat status');
+      expectDotColor(expiredDot, '--warning');
+      expectDotColor(cancelledDot, '--success');
 
-      await user.hover(expired);
+      await page
+        .getByRole('tab', { name: /^Expired ?, Ready, stopped waiting for your approval$/ })
+        .hover();
       await screen.findByRole('tooltip');
       expect(visiblePeek('Expired')).toContain('Stopped waiting for your approval');
     } finally {
@@ -1331,7 +1304,6 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
   });
 
   test('history stays reachable for live chats and reflects the active conversation', async () => {
-    const user = userEvent.setup();
     setOpenThreads([
       makeThread({
         threadId: 'live',
@@ -1343,7 +1315,7 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
     render(<Harness />);
     await screen.findByRole('tab', { name: /Active work/ });
 
-    await user.click(screen.getByRole('button', { name: 'Chat history' }));
+    await page.getByRole('button', { name: 'Chat history', exact: true }).click();
 
     const row = screen.getByTestId('agent-thread-history-open-live');
     expect(row.getAttribute('aria-current')).toBe('true');
@@ -1352,13 +1324,12 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
   });
 
   test('covers the full narrow chat pane and restores focus on Escape', async () => {
-    const user = userEvent.setup();
     setOpenThreads([makeThread({ threadId: 'live', title: 'Live conversation' })]);
 
     render(<Harness />);
     await screen.findByRole('tab', { name: /Live conversation/ });
     const historyToggle = screen.getByRole('button', { name: 'Chat history' });
-    await user.click(historyToggle);
+    await userEvent.click(historyToggle);
 
     const historyPanel = await screen.findByTestId('agent-thread-history-panel');
     expect(historyPanel.getAttribute('data-history-mode')).toBe('cover');
@@ -1367,12 +1338,14 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
     expect(sessionSurface.hasAttribute('inert')).toBe(true);
     expect(screen.getByTestId('agent-thread-history-surface').parentElement).toBe(panelLayout);
     expect(
-      screen.getByTestId('agent-thread-history-surface').className.split(/\s+/),
+      getComputedStyle(screen.getByTestId('agent-thread-history-surface')).getPropertyValue(
+        '-webkit-app-region',
+      ),
       'the cover sits over the draggable chat top bar, so it opts out of the window-drag region',
-    ).toContain('[-webkit-app-region:no-drag]');
+    ).toBe('no-drag');
     expect(screen.getByRole('tab', { name: /Live conversation/ })).toBeDefined();
 
-    await user.keyboard('{Escape}');
+    await userEvent.keyboard('{Escape}');
 
     expect(screen.queryByTestId('agent-thread-history-panel')).toBeNull();
     expect(sessionSurface.hasAttribute('inert')).toBe(false);
@@ -1380,18 +1353,14 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
   });
 
   test('docks history in a wide chat pane and keeps it open after selection', async () => {
-    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(
-      DOMRect.fromRect({ width: 700, height: 600 }),
-    );
-    const user = userEvent.setup();
     setOpenThreads([
       makeThread({ threadId: 'alpha', title: 'Alpha' }),
       makeThread({ threadId: 'beta', title: 'Beta' }),
     ]);
 
-    render(<Harness />);
+    render(<Harness width={700} />);
     await screen.findByRole('tab', { name: /Alpha/ });
-    await user.click(screen.getByRole('button', { name: 'Chat history' }));
+    await page.getByRole('button', { name: 'Chat history', exact: true }).click();
 
     const historyPanel = await screen.findByTestId('agent-thread-history-panel');
     expect(historyPanel.getAttribute('data-history-mode')).toBe('docked');
@@ -1400,122 +1369,79 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
     expect(screen.getByTestId('agent-panel-session-surface').parentElement).toBe(panelLayout);
     expect(screen.getByTestId('agent-thread-history-surface').parentElement).toBe(panelLayout);
 
-    await user.click(screen.getByTestId('agent-thread-history-open-beta'));
+    await page.getByTestId('agent-thread-history-open-beta').click();
 
     expect(screen.getByTestId('agent-thread-history-panel')).toBe(historyPanel);
     expect(screen.getByRole('tab', { name: /Beta/ }).getAttribute('aria-selected')).toBe('true');
   });
 
   test('keeps history search updates out of mounted chat transcripts', async () => {
-    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(
-      DOMRect.fromRect({ width: 700, height: 600 }),
-    );
-    const user = userEvent.setup();
     setOpenThreads([
       makeThread({ threadId: 'alpha', title: 'Alpha' }),
       makeThread({ threadId: 'beta', title: 'Beta' }),
       makeThread({ threadId: 'gamma', title: 'Gamma' }),
     ]);
-    render(<Harness />);
+    render(<Harness width={700} />);
     await screen.findByRole('tab', { name: /Alpha/ });
-    await user.click(screen.getByRole('button', { name: 'Chat history' }));
+    await page.getByRole('button', { name: 'Chat history', exact: true }).click();
     renderThreadView.mockClear();
 
-    await user.type(screen.getByRole('searchbox', { name: 'Search chat history' }), 'xyz');
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Search chat history' }), 'xyz');
 
     expect(renderThreadView).not.toHaveBeenCalled();
   });
 
   test('closes docked history before shrinking the active chat', async () => {
-    let paneWidth = 700;
-    let notifyResize = () => {};
-    const originalResizeObserver = globalThis.ResizeObserver;
-    class ControlledResizeObserver {
-      readonly callback: ResizeObserverCallback;
+    setOpenThreads([
+      makeThread({ threadId: 'alpha', title: 'Alpha planning' }),
+      makeThread({ threadId: 'beta', title: 'Beta review' }),
+    ]);
+    render(<Harness width={700} />);
+    await screen.findByRole('tab', { name: /Alpha planning/ });
+    await page.getByRole('button', { name: 'Chat history', exact: true }).click();
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Search chat history' }), 'Alpha');
 
-      constructor(callback: ResizeObserverCallback) {
-        this.callback = callback;
-      }
-      observe(target: Element) {
-        if ((target as HTMLElement).dataset.testid !== 'dock-container') return;
-        notifyResize = () => this.callback([], this as unknown as ResizeObserver);
-      }
-      unobserve() {}
-      disconnect() {}
-    }
-    globalThis.ResizeObserver = ControlledResizeObserver as unknown as typeof ResizeObserver;
-    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(() =>
-      DOMRect.fromRect({ width: paneWidth, height: 600 }),
+    screen.getByTestId('dock-container').style.width = '500px';
+
+    await waitFor(() => expect(screen.queryByTestId('agent-thread-history-panel')).toBeNull());
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Chat history' }));
+    expect(screen.getByTestId('agent-panel-session-surface').hasAttribute('inert')).toBe(false);
+    expect(screen.getByRole('tab', { name: /Beta review/ }).getAttribute('aria-selected')).toBe(
+      'true',
     );
 
-    try {
-      const user = userEvent.setup();
-      setOpenThreads([
-        makeThread({ threadId: 'alpha', title: 'Alpha planning' }),
-        makeThread({ threadId: 'beta', title: 'Beta review' }),
-      ]);
-      render(<Harness />);
-      await screen.findByRole('tab', { name: /Alpha planning/ });
-      await user.click(screen.getByRole('button', { name: 'Chat history' }));
-      await user.type(screen.getByRole('searchbox', { name: 'Search chat history' }), 'Alpha');
+    screen.getByTestId('dock-container').style.width = '700px';
+    await page.getByRole('button', { name: 'Chat history', exact: true }).click();
+    const betaTab = screen.getByRole('tab', { name: /Beta review/ });
+    act(() => betaTab.focus());
+    expect(document.activeElement).toBe(betaTab);
 
-      act(() => {
-        paneWidth = 500;
-        notifyResize();
-      });
+    screen.getByTestId('dock-container').style.width = '500px';
 
-      await waitFor(() => expect(screen.queryByTestId('agent-thread-history-panel')).toBeNull());
-      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Chat history' }));
-      expect(screen.getByTestId('agent-panel-session-surface').hasAttribute('inert')).toBe(false);
-      expect(screen.getByRole('tab', { name: /Beta review/ }).getAttribute('aria-selected')).toBe(
-        'true',
-      );
+    await waitFor(() => expect(screen.queryByTestId('agent-thread-history-panel')).toBeNull());
+    expect(document.activeElement).toBe(betaTab);
 
-      act(() => {
-        paneWidth = 700;
-        notifyResize();
-      });
-      await user.click(screen.getByRole('button', { name: 'Chat history' }));
-      const betaTab = screen.getByRole('tab', { name: /Beta review/ });
-      act(() => betaTab.focus());
-      expect(document.activeElement).toBe(betaTab);
+    await page.getByRole('button', { name: 'Chat history', exact: true }).click();
+    expect(screen.getByTestId('agent-thread-history-panel').dataset.historyMode).toBe('cover');
+    screen.getByTestId('dock-container').style.width = '700px';
 
-      act(() => {
-        paneWidth = 500;
-        notifyResize();
-      });
-
-      await waitFor(() => expect(screen.queryByTestId('agent-thread-history-panel')).toBeNull());
-      expect(document.activeElement).toBe(betaTab);
-
-      await user.click(screen.getByRole('button', { name: 'Chat history' }));
-      expect(screen.getByTestId('agent-thread-history-panel').dataset.historyMode).toBe('cover');
-      act(() => {
-        paneWidth = 700;
-        notifyResize();
-      });
-
-      await waitFor(() =>
-        expect(screen.getByTestId('agent-thread-history-panel').dataset.historyMode).toBe('docked'),
-      );
-      expect(
-        screen.getByRole('searchbox', { name: 'Search chat history' }).getAttribute('value'),
-      ).toBe('Alpha');
-      expect(screen.getByRole('tab', { name: /Beta review/ }).getAttribute('aria-selected')).toBe(
-        'true',
-      );
-    } finally {
-      globalThis.ResizeObserver = originalResizeObserver;
-    }
+    await waitFor(() =>
+      expect(screen.getByTestId('agent-thread-history-panel').dataset.historyMode).toBe('docked'),
+    );
+    expect(
+      screen.getByRole('searchbox', { name: 'Search chat history' }).getAttribute('value'),
+    ).toBe('Alpha');
+    expect(screen.getByRole('tab', { name: /Beta review/ }).getAttribute('aria-selected')).toBe(
+      'true',
+    );
   });
 
   test('does not reopen history when the hidden agents pane is revealed', async () => {
     const control = makeControl();
-    const user = userEvent.setup();
     setOpenThreads([makeThread({ threadId: 'alpha', title: 'Alpha planning' })]);
     render(<Harness control={control} />);
     await screen.findByRole('tab', { name: /Alpha planning/ });
-    await user.click(screen.getByRole('button', { name: 'Chat history' }));
+    await page.getByRole('button', { name: 'Chat history', exact: true }).click();
     expect(screen.getByTestId('agent-thread-history-panel')).toBeDefined();
 
     act(() => control.current?.setVisible(false));
@@ -1526,7 +1452,6 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
   });
 
   test('does not mark covered transcript activity viewed until history closes', async () => {
-    const user = userEvent.setup();
     setOpenThreads([makeThread({ threadId: 'live', title: 'Live', lastActivityAt: 1 })]);
 
     render(<Harness />);
@@ -1534,48 +1459,45 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
     await waitFor(() => expect(markThreadViewed).toHaveBeenCalledWith('live'));
     markThreadViewed.mockClear();
 
-    await user.click(screen.getByRole('button', { name: 'Chat history' }));
+    await page.getByRole('button', { name: 'Chat history', exact: true }).click();
     act(() => {
       setOpenThreads([makeThread({ threadId: 'live', title: 'Live', lastActivityAt: 2 })]);
     });
 
     expect(markThreadViewed).not.toHaveBeenCalled();
 
-    await user.click(screen.getByRole('button', { name: 'Chat history' }));
+    await page.getByRole('button', { name: 'Back', exact: true }).click();
 
     await waitFor(() => expect(markThreadViewed).toHaveBeenCalledWith('live'));
   });
 
   test('launches New chat from history through the existing launcher and dismisses cover', async () => {
-    mockRegisteredAgent = FIRST_AGENT;
-    mockPersistedDefaultAgent = FIRST_AGENT;
+    setDetectedRegisteredAgentSuggestions([FIRST_AGENT]);
+    registerAgent(FIRST_AGENT);
     setOpenThreads([makeThread({ threadId: 'live', title: 'Live' })]);
-    const user = userEvent.setup();
     render(<Harness />);
     await screen.findByRole('tab', { name: /Live/ });
-    await user.click(screen.getByRole('button', { name: 'Chat history' }));
+    await page.getByRole('button', { name: 'Chat history', exact: true }).click();
     const historyPanel = screen.getByTestId('agent-thread-history-panel');
     const newChat = within(historyPanel).getByTestId('terminal-new-chat');
 
     expect(newChat.textContent).toContain('New chat');
-    await user.click(newChat);
+    await userEvent.click(newChat);
 
-    const [launchRequest1] = launchAgentThread.mock.calls[0];
-    expect(launchAgentThread.mock.calls[0]).toHaveLength(1);
-    expect(launchRequest1.agent).toEqual({ source: FIRST_AGENT.source, id: FIRST_AGENT.id });
-    expect(launchRequest1.prompt ?? null).toEqual(null);
-    expect(launchRequest1.documentPath ?? null).toEqual(null);
-    expect(launchRequest1.titleHint ?? null).toEqual(null);
-    expect(launchRequest1.stageDraft ?? null).toEqual(null);
-    expect(launchRequest1.attachments).toEqual(undefined);
-    expect(launchRequest1.attachmentDraftId).toEqual(undefined);
-    expect(launchRequest1.onFailure).toEqual(expect.any(Function));
-    expect(launchRequest1.onCreated).toEqual(expect.any(Function));
+    const [launchRequest] = launchAgentThread.mock.calls[0];
+    expect(launchRequest.agent).toEqual({ source: FIRST_AGENT.source, id: FIRST_AGENT.id });
+    expect(launchRequest.prompt ?? null).toEqual(null);
+    expect(launchRequest.documentPath ?? null).toEqual(null);
+    expect(launchRequest.titleHint ?? null).toEqual(null);
+    expect(launchRequest.stageDraft ?? null).toEqual(null);
+    expect(launchRequest.attachments).toEqual(undefined);
+    expect(launchRequest.attachmentDraftId).toEqual(undefined);
+    expect(launchRequest.onFailure).toEqual(expect.any(Function));
+    expect(launchRequest.onCreated).toEqual(expect.any(Function));
     expect(screen.queryByTestId('agent-thread-history-panel')).toBeNull();
   });
 
   test('history search survives toggles and clears when the thread project scope changes', async () => {
-    const user = userEvent.setup();
     setOpenThreads([
       makeThread({ threadId: 'alpha', title: 'Alpha plan' }),
       makeThread({ threadId: 'beta', title: 'Beta plan' }),
@@ -1583,11 +1505,11 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
     render(<Harness />);
     await screen.findByRole('tab', { name: /Alpha plan/ });
 
-    await user.click(screen.getByRole('button', { name: 'Chat history' }));
-    await user.type(screen.getByRole('searchbox', { name: 'Search chat history' }), 'Alpha');
+    await page.getByRole('button', { name: 'Chat history', exact: true }).click();
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Search chat history' }), 'Alpha');
     expect(screen.queryByTestId('agent-thread-history-open-beta')).toBeNull();
-    await user.keyboard('{Escape}');
-    await user.click(screen.getByRole('button', { name: 'Chat history' }));
+    await userEvent.keyboard('{Escape}');
+    await page.getByRole('button', { name: 'Chat history', exact: true }).click();
     expect(
       (screen.getByRole('searchbox', { name: 'Search chat history' }) as HTMLInputElement).value,
     ).toBe('Alpha');
@@ -1601,35 +1523,33 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
   });
 
   test('empty history remains reachable and explains the empty collection', async () => {
-    const user = userEvent.setup();
     render(<Harness />);
 
-    await user.click(screen.getByRole('button', { name: 'Chat history' }));
+    await page.getByRole('button', { name: 'Chat history', exact: true }).click();
 
     expect(screen.getByRole('heading', { name: 'No chats yet.' })).toBeDefined();
   });
 
   test('history and tabs share selection without reordering or lifecycle operations', async () => {
-    const user = userEvent.setup();
     setOpenThreads([
       makeThread({ threadId: 'a', title: 'Alpha', agent: FIRST_AGENT }),
       makeThread({ threadId: 'b', title: 'Beta', agent: SECOND_AGENT }),
     ]);
     render(<Harness />);
-    const alphaTab = await screen.findByRole('tab', { name: /Alpha/ });
+    await screen.findByRole('tab', { name: /Alpha/ });
     const betaTab = await screen.findByRole('tab', { name: /Beta/ });
     const initialOrder = tabTitles();
 
-    await user.click(alphaTab);
-    await user.click(screen.getByRole('button', { name: 'Chat history' }));
+    await page.getByRole('tab', { name: /Alpha/ }).click();
+    await page.getByRole('button', { name: 'Chat history', exact: true }).click();
     expect(screen.getByTestId('agent-thread-history-open-a').getAttribute('aria-current')).toBe(
       'true',
     );
-    await user.click(screen.getByTestId('agent-thread-history-open-b'));
+    await page.getByTestId('agent-thread-history-open-b').click();
     expect(betaTab.getAttribute('aria-selected')).toBe('true');
 
-    await user.click(alphaTab);
-    await user.click(screen.getByRole('button', { name: 'Chat history' }));
+    await page.getByRole('tab', { name: /Alpha/ }).click();
+    await page.getByRole('button', { name: 'Chat history', exact: true }).click();
     expect(screen.getByTestId('agent-thread-history-open-a').getAttribute('aria-current')).toBe(
       'true',
     );
@@ -1640,27 +1560,26 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
   });
 
   test('history switching preserves the mounted conversation views and draft input', async () => {
-    const user = userEvent.setup();
     setOpenThreads([
       makeThread({ threadId: 'a', title: 'Alpha' }),
       makeThread({ threadId: 'b', title: 'Beta' }),
     ]);
     render(<Harness />);
-    const alphaTab = await screen.findByRole('tab', { name: /Alpha/ });
+    await screen.findByRole('tab', { name: /Alpha/ });
     await screen.findByRole('tab', { name: /Beta/ });
-    await user.click(alphaTab);
+    await page.getByRole('tab', { name: /Alpha/ }).click();
     const alphaView = document.querySelector<HTMLElement>('[data-thread-id="a"]');
     const alphaComposer = alphaView?.querySelector<HTMLTextAreaElement>(
       '[data-testid="agent-thread-composer"]',
     );
     expect(alphaView).not.toBeNull();
     expect(alphaComposer).not.toBeNull();
-    await user.type(alphaComposer as HTMLTextAreaElement, 'unfinished thought');
+    await page.getByRole('textbox', { name: 'Message' }).fill('unfinished thought');
 
-    await user.click(screen.getByRole('button', { name: 'Chat history' }));
-    await user.click(screen.getByTestId('agent-thread-history-open-b'));
-    await user.click(screen.getByRole('button', { name: 'Chat history' }));
-    await user.click(screen.getByTestId('agent-thread-history-open-a'));
+    await page.getByRole('button', { name: 'Chat history', exact: true }).click();
+    await page.getByTestId('agent-thread-history-open-b').click();
+    await page.getByRole('button', { name: 'Chat history', exact: true }).click();
+    await page.getByTestId('agent-thread-history-open-a').click();
 
     expect(document.querySelector('[data-thread-id="a"]')).toBe(alphaView);
     expect(alphaComposer?.value).toBe('unfinished thought');
@@ -1669,43 +1588,48 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
   });
 
   test('Ask AI targets the conversation selected from history', async () => {
-    const user = userEvent.setup();
     setOpenThreads([
       makeThread({ threadId: 'a', title: 'Alpha' }),
       makeThread({ threadId: 'b', title: 'Beta' }),
     ]);
-    render(<Harness />);
+    render(
+      <>
+        <button
+          type="button"
+          onClick={() => requestActiveTerminalInput('Use this selection', { submit: false })}
+        >
+          Ask AI
+        </button>
+        <Harness />
+      </>,
+    );
     await screen.findByRole('tab', { name: /Alpha/ });
-    await user.click(screen.getByRole('button', { name: 'Chat history' }));
-    await user.click(screen.getByTestId('agent-thread-history-open-b'));
+    await page.getByRole('button', { name: 'Chat history', exact: true }).click();
+    await page.getByTestId('agent-thread-history-open-b').click();
 
     const staged: string[] = [];
     const stopStaging = subscribeStagedThreadDraft('b', (text) => {
       staged.push(text);
       return true;
     });
-    await user.click(screen.getByRole('button', { name: 'Chat history' }));
-    await act(async () => {
-      requestActiveTerminalInput('Use this selection', { submit: false });
-    });
+    await page.getByRole('button', { name: 'Chat history', exact: true }).click();
+    onTestFinished(stopStaging);
+    await page.getByRole('button', { name: 'Ask AI', exact: true }).click();
     expect(screen.queryByTestId('agent-thread-history-panel')).toBeNull();
     expect(document.activeElement).toBe(
       document
         .querySelector('[data-thread-id="b"]')
         ?.querySelector('[data-testid="agent-thread-composer"]'),
     );
-    stopStaging();
-
     expect(staged).toEqual(['Use this selection']);
   });
 
   test('without an explicit default the primary reads "Start an agent" and opens Settings', async () => {
-    const user = userEvent.setup();
     render(<Harness />);
 
     const button = await screen.findByTestId('terminal-new-chat');
     expect(button.getAttribute('aria-label')).toBe('Start an agent');
-    await user.click(button);
+    await userEvent.click(button);
 
     expect(launchAgentThread).not.toHaveBeenCalled();
     expect(agentSetup.open).toHaveBeenCalledWith('agent-connections');
@@ -1744,28 +1668,26 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
   });
 
   test('closing a thread tab archives it via the client (not a local remove)', async () => {
-    const user = userEvent.setup();
     render(<Harness />);
     setOpenThreads([makeThread({ threadId: 't1', title: 'Doomed' })]);
     await screen.findByRole('tab', { name: /Doomed/ });
 
-    await user.click(screen.getByRole('button', { name: 'Close Doomed' }));
+    await page.getByRole('button', { name: 'Close Doomed', exact: true }).click();
 
     expect(closeThread).toHaveBeenCalledTimes(1);
     expect(closeThread).toHaveBeenCalledWith('t1');
   });
 
   test('renaming a thread tab routes to the server rename', async () => {
-    const user = userEvent.setup();
     render(<Harness />);
     setOpenThreads([makeThread({ threadId: 't1', title: 'Old name' })]);
     await screen.findByRole('tab', { name: /Old name/ });
 
-    await user.dblClick(screen.getByRole('tab', { name: /Old name/ }));
-    const input = screen.getByRole('textbox', { name: /Rename/ });
-    await user.clear(input);
-    await user.type(input, 'New name');
-    await user.keyboard('{Enter}');
+    await page.getByRole('tab', { name: /Old name/ }).dblClick();
+    const input = page.getByRole('textbox', { name: /Rename/ });
+    await input.fill('New name');
+    await expect.element(input).toHaveFocus();
+    await userEvent.keyboard('{Enter}');
 
     await waitFor(() => expect(renameThread).toHaveBeenCalledWith('t1', 'New name'));
   });
@@ -1788,26 +1710,30 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
       ),
     );
 
+    useSessionClock();
     setOpenThreads([
       makeThread({ threadId: 't1', title: 'Current' }),
       makeThread({ threadId: 't2', title: 'From a comment', commentThreadId: 'thread-1' }),
     ]);
-    const background = await screen.findByRole('tab', { name: /From a comment/ });
-    await new Promise((r) => setTimeout(r, 50));
+    await act(async () => {});
+    const background = screen.getByRole('tab', { name: /From a comment/ });
+    await advanceTime(50);
 
     expect(background.getAttribute('aria-selected')).toBe('false');
     expect(screen.getByRole('tab', { name: /Current/ }).getAttribute('aria-selected')).toBe('true');
   });
 
   test('a chat started from a comment does not reveal a hidden dock', async () => {
+    useSessionClock();
     const onVisibleChange = vi.fn((_v: boolean) => {});
     render(<Harness initialVisible={false} onVisibleChange={onVisibleChange} />);
 
     setOpenThreads([
       makeThread({ threadId: 't1', title: 'From a comment', commentThreadId: 'thread-1' }),
     ]);
-    await screen.findByRole('tab', { name: /From a comment/, hidden: true });
-    await new Promise((r) => setTimeout(r, 50));
+    await act(async () => {});
+    expect(screen.getByRole('tab', { name: /From a comment/, hidden: true })).toBeDefined();
+    await advanceTime(50);
 
     expect(onVisibleChange).not.toHaveBeenCalled();
   });
@@ -1855,7 +1781,6 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
   });
 
   test('a finished chat started from a comment, picked from history, opens in front', async () => {
-    const user = userEvent.setup();
     render(<Harness />);
     setOpenThreads([makeThread({ threadId: 't1', title: 'Current' })]);
     setArchivedThreads([
@@ -1868,8 +1793,8 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
     ]);
     await screen.findByRole('tab', { name: /Current/ });
 
-    await user.click(screen.getByRole('button', { name: 'Chat history' }));
-    await user.click(screen.getByTestId('agent-thread-history-open-t2'));
+    await page.getByRole('button', { name: 'Chat history', exact: true }).click();
+    await page.getByTestId('agent-thread-history-open-t2').click();
 
     await waitFor(() =>
       expect(
@@ -1907,7 +1832,7 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
 
   test('a thread seeded by a visible Chat does not reopen Chat after the user switches away', async () => {
     setInitialRosterIds(new Set());
-    mockRegisteredAgent = FIRST_AGENT;
+    setDetectedRegisteredAgentSuggestions([FIRST_AGENT]);
     const control = makeControl();
     const onVisibleChange = vi.fn((_v: boolean) => {});
     render(<Harness initialVisible={false} onVisibleChange={onVisibleChange} control={control} />);
@@ -1924,12 +1849,13 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
   });
 
   test('an archived-only backlog does NOT auto-reveal the dock', async () => {
+    useSessionClock();
     const onVisibleChange = vi.fn((_v: boolean) => {});
     render(<Harness initialVisible={false} onVisibleChange={onVisibleChange} />);
 
     setOpenThreads([makeThread({ threadId: 't1', title: 'History', archived: true })]);
 
-    await new Promise((r) => setTimeout(r, 50));
+    await advanceTime(50);
     expect(onVisibleChange).not.toHaveBeenCalled();
   });
 
@@ -2082,31 +2008,27 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
   });
 
   test('an empty reveal keeps the Editor pane header focused when a session arrives later', async () => {
-    vi.useFakeTimers();
+    useSessionClock();
     const control = makeControl();
     render(<Harness initialVisible={false} control={control} />);
-    try {
-      await withUsableEditorHeader(async (outside) => {
-        act(() => control.current?.setVisible(true));
-        expect(screen.getByTestId('sessions-dock-empty')).toBeDefined();
-        expect(document.activeElement).toBe(outside);
+    await withUsableEditorHeader(async (outside) => {
+      act(() => control.current?.setVisible(true));
+      expect(screen.getByTestId('sessions-dock-empty')).toBeDefined();
+      expect(document.activeElement).toBe(outside);
 
-        act(() => setOpenThreads([makeThread({ threadId: 'arrived', title: 'Arrived' })]));
+      act(() => setOpenThreads([makeThread({ threadId: 'arrived', title: 'Arrived' })]));
 
-        expect(screen.getByRole('tab', { name: /Arrived/ })).toBeDefined();
-        await act(async () => {});
-        act(() => vi.advanceTimersByTime(5_000));
-        await act(async () => {});
-        expect(document.activeElement).toBe(outside);
-      });
-    } finally {
-      vi.useRealTimers();
-    }
+      expect(screen.getByRole('tab', { name: /Arrived/ })).toBeDefined();
+      await act(async () => {});
+      act(() => vi.advanceTimersByTime(5_000));
+      await act(async () => {});
+      expect(document.activeElement).toBe(outside);
+    });
   });
 
   test('a content-less empty reveal focuses the named new-chat fallback despite earlier controls', async () => {
     const control = makeControl();
-    mockRegisteredAgent = FIRST_AGENT;
+    setDetectedRegisteredAgentSuggestions([FIRST_AGENT]);
     setInitialRosterIds(new Set(['t1']));
     setOpenThreads([makeThread({ threadId: 't1', title: 'Restored' })]);
     render(<Harness initialVisible initialShowing={false} control={control} />);
@@ -2208,7 +2130,7 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
   });
 
   test('a reveal focus retry cannot move focus after its deadline', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const control = makeControl();
     const queuedFrames: Array<{ id: number; callback: FrameRequestCallback }> = [];
     let nextFrameId = 0;
@@ -2222,10 +2144,12 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
     setOpenThreads([makeThread({ threadId: 't1', title: 'Pre-existing' })]);
     render(<Harness initialVisible={false} control={control} />);
     await act(async () => {});
-    const outside = document.body.appendChild(document.createElement('input'));
+    const outside = document.body.appendChild(document.createElement('button'));
+    outside.textContent = 'Outside';
     outside.focus();
 
     let allowTargetLanding = false;
+    let attempted = false;
     const originalFocus = HTMLElement.prototype.focus;
     const focusSpy = vi
       .spyOn(HTMLElement.prototype, 'focus')
@@ -2234,6 +2158,7 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
           !allowTargetLanding &&
           this.matches('[role="tab"], [data-testid="agent-thread-composer"]')
         ) {
+          attempted = true;
           return;
         }
         originalFocus.call(this, options);
@@ -2243,25 +2168,25 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
       act(() => {
         control.current?.setVisible(true);
       });
+      expect(attempted).toBe(true);
       const retry = queuedFrames.at(-1);
-      expect(retry).toBeDefined();
+      if (!retry) throw new Error('No session focus retry scheduled');
 
       act(() => {
         vi.advanceTimersByTime(5_000);
       });
       allowTargetLanding = true;
       act(() => {
-        retry?.callback(0);
+        retry.callback(0);
       });
 
       expect(document.activeElement).toBe(outside);
-      expect(cancelFrameSpy).toHaveBeenCalledWith(retry?.id);
+      expect(cancelFrameSpy).toHaveBeenCalledWith(retry.id);
     } finally {
       focusSpy.mockRestore();
       cancelFrameSpy.mockRestore();
       frameSpy.mockRestore();
       outside.remove();
-      vi.useRealTimers();
     }
   });
 
@@ -2298,12 +2223,14 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
 
   test('a same-batch pending handoff keeps later focus moves from a competing arrival', async () => {
     const control = makeControl();
-    const outside = document.body.appendChild(document.createElement('input'));
+    const outside = document.body.appendChild(document.createElement('button'));
+    outside.textContent = 'Outside';
     threadViewHeld = true;
     setOpenThreads([makeThread({ threadId: 't0', title: 'Already open' })]);
-    render(<Harness initialVisible initialShowing={false} control={control} />);
+    render(<Harness initialVisible control={control} />);
     const firstTab = await screen.findByRole('tab', { name: /Already open/ });
     await waitFor(() => expect(document.activeElement).toBe(firstTab));
+    act(() => control.current?.setShowing(false));
     act(() => outside.focus());
 
     const pendingMicrotasks: VoidFunction[] = [];
@@ -2435,7 +2362,6 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
   });
 
   test('revealing the dock before the thread view loads focuses the session when it arrives', async () => {
-    blockFocusInClosedDock();
     const control = makeControl();
     threadViewHeld = true;
     setOpenThreads([makeThread({ threadId: 't1', title: 'Pre-existing' })]);
@@ -2460,16 +2386,6 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
   test('a late-arriving thread view does not steal focus from elsewhere', async () => {
     const control = makeControl();
     threadViewHeld = true;
-    const focusCalls: string[] = [];
-    const origFocus = HTMLElement.prototype.focus;
-    Object.defineProperty(HTMLElement.prototype, 'focus', {
-      value: function focusProbe(this: HTMLElement) {
-        focusCalls.push(`${this.tagName}:${this.getAttribute('data-testid') ?? ''}`);
-        return origFocus.call(this);
-      },
-      configurable: true,
-      writable: true,
-    });
     setOpenThreads([makeThread({ threadId: 't1', title: 'Pre-existing' })]);
     render(<Harness initialVisible={false} control={control} />);
     await act(async () => {});
@@ -2479,6 +2395,7 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
     });
     const outside = document.createElement('input');
     document.body.appendChild(outside);
+    onTestFinished(() => outside.remove());
     outside.focus();
     expect(document.activeElement).toBe(outside);
 
@@ -2488,24 +2405,10 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
     });
     await screen.findByTestId('thread-view');
 
-    try {
-      expect(document.activeElement).toBe(outside);
-    } catch (error) {
-      throw new Error(
-        `focus calls were: [${focusCalls.join(' | ')}]; underlying: ${String(error)}`,
-      );
-    } finally {
-      Object.defineProperty(HTMLElement.prototype, 'focus', {
-        value: origFocus,
-        configurable: true,
-        writable: true,
-      });
-      outside.remove();
-    }
+    expect(document.activeElement).toBe(outside);
   });
 
   test('a late-arriving thread view lands focus on the next mutation after the user defocuses', async () => {
-    blockFocusInClosedDock();
     const control = makeControl();
     threadViewHeld = true;
     setOpenThreads([makeThread({ threadId: 't1', title: 'Pre-existing' })]);
@@ -2543,8 +2446,7 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
   });
 
   test('a reveal that reaches the fallback tab retires without a warning at the deadline', async () => {
-    blockFocusInClosedDock();
-    vi.useFakeTimers();
+    useSessionClock();
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const control = makeControl();
     threadViewHeld = true;
@@ -2573,14 +2475,12 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
       expect(screen.getByTestId('thread-view')).toBeDefined();
       expect(document.activeElement).toBe(screen.getByTestId('agent-thread-composer'));
     } finally {
-      vi.useRealTimers();
       warnSpy.mockRestore();
     }
   });
 
   test('a reveal focus that lands and is then released to body before the deadline does not warn', async () => {
-    blockFocusInClosedDock();
-    vi.useFakeTimers();
+    useSessionClock();
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const control = makeControl();
     threadViewHeld = true;
@@ -2612,65 +2512,66 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
         ),
       ).toBe(false);
     } finally {
-      vi.useRealTimers();
       warnSpy.mockRestore();
     }
   });
   test('the history menu reopens an archived conversation as a tab', async () => {
-    const user = userEvent.setup();
     render(<Harness />);
     setOpenThreads([makeThread({ threadId: 'live', title: 'Live' })]);
     setArchivedThreads([makeThread({ threadId: 'arch', title: 'Old chat', archived: true })]);
     await screen.findByRole('tab', { name: /Live/ });
 
-    await user.click(screen.getByRole('button', { name: 'Chat history' }));
-    await user.click(await screen.findByTestId('agent-thread-history-open-arch'));
+    await page.getByRole('button', { name: 'Chat history', exact: true }).click();
+    await page.getByTestId('agent-thread-history-open-arch').click();
 
     expect(openArchivedThread).toHaveBeenCalledWith('arch', expect.any(Number));
     expect(await screen.findByRole('tab', { name: /Old chat/ })).toBeDefined();
 
-    await user.click(screen.getByRole('button', { name: 'Chat history' }));
-    await user.click(await screen.findByTestId('agent-thread-history-open-arch'));
+    await page.getByRole('button', { name: 'Chat history', exact: true }).click();
+    await page.getByTestId('agent-thread-history-open-arch').click();
     expect(openArchivedThread).toHaveBeenCalledTimes(1);
     expect(screen.getAllByRole('tab', { name: /Old chat/ })).toHaveLength(1);
   });
 
   test('the restore and delete controls explain themselves on hover', async () => {
-    const user = userEvent.setup();
     render(<Harness />);
     setOpenThreads([makeThread({ threadId: 'live', title: 'Live' })]);
     setArchivedThreads([makeThread({ threadId: 'arch', title: 'Old chat', archived: true })]);
     await screen.findByRole('tab', { name: /Live/ });
 
     const restore = screen.getByRole('button', { name: 'Chat history' });
-    await user.hover(restore);
-    expect((await screen.findByRole('tooltip')).textContent).toContain('Chat history');
+    await userEvent.hover(restore);
+    await expect
+      .element(page.getByRole('tooltip', { name: 'Chat history', exact: true }))
+      .toBeVisible();
 
-    await user.click(restore);
+    await userEvent.click(restore);
+    await page.getByTestId('agent-thread-history-open-arch').hover();
     const deleteButton = await screen.findByRole('button', { name: 'Delete Old chat' });
-    await user.hover(deleteButton);
-    expect((await screen.findByRole('tooltip')).textContent).toContain('Delete chat');
+    await userEvent.hover(deleteButton);
+    await expect
+      .element(page.getByRole('tooltip', { name: 'Delete chat', exact: true }))
+      .toBeVisible();
   });
 
   test('the history menu deletes an archived conversation after dialog confirmation', async () => {
-    const user = userEvent.setup();
     render(<Harness />);
     setOpenThreads([makeThread({ threadId: 'live', title: 'Live' })]);
     setArchivedThreads([makeThread({ threadId: 'arch', title: 'Old chat', archived: true })]);
     await screen.findByRole('tab', { name: /Live/ });
 
-    await user.click(screen.getByRole('button', { name: 'Chat history' }));
-    await user.click(await screen.findByTestId('agent-thread-history-delete-arch'));
+    await page.getByRole('button', { name: 'Chat history', exact: true }).click();
+    await page.getByTestId('agent-thread-history-open-arch').hover();
+    await page.getByTestId('agent-thread-history-delete-arch').click();
     expect(deleteThread).not.toHaveBeenCalled();
     const dialog = await screen.findByRole('alertdialog');
     expect(dialog.textContent).toContain('This action cannot be undone.');
-    await user.click(within(dialog).getByRole('button', { name: 'Delete' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
 
     expect(deleteThread).toHaveBeenCalledWith('arch');
   });
 
   test('delete is off for an archived conversation that is open as a tab', async () => {
-    const user = userEvent.setup();
     render(<Harness />);
     const viewed = makeThread({ threadId: 'arch', title: 'Old chat', archived: true });
     setOpenThreads([makeThread({ threadId: 'live', title: 'Live' }), viewed]);
@@ -2680,7 +2581,7 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
     ]);
     await screen.findByRole('tab', { name: /Live/ });
 
-    await user.click(screen.getByRole('button', { name: 'Chat history' }));
+    await page.getByRole('button', { name: 'Chat history', exact: true }).click();
     expect(screen.getAllByTestId('agent-thread-history-open-arch')).toHaveLength(1);
     const openTabDelete = await screen.findByTestId('agent-thread-history-delete-arch');
     expect(openTabDelete.getAttribute('aria-disabled')).toBe('true');
@@ -2689,58 +2590,64 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
     openTabDelete.focus();
     expect(document.activeElement).toBe(openTabDelete);
 
-    await user.hover(openTabDelete);
-    expect((await screen.findByRole('tooltip')).textContent).toContain(
-      "Close this chat's tab to delete it",
-    );
+    const trigger = openTabDelete.closest('[data-slot="tooltip-trigger"]');
+    if (!trigger) throw new Error('The unavailable action needs a tooltip trigger');
+    await userEvent.hover(trigger);
+    await expect
+      .element(
+        page.getByRole('tooltip', { name: "Close this chat's tab to delete it", exact: true }),
+      )
+      .toBeVisible();
     const describedBy = openTabDelete.getAttribute('aria-describedby');
     expect(describedBy).not.toBeNull();
     expect(document.getElementById(describedBy ?? '')?.textContent).toContain(
       "Close this chat's tab to delete it",
     );
 
-    await user.click(openTabDelete);
+    await userEvent.click(trigger);
+    openTabDelete.focus();
+    expect(document.activeElement).toBe(openTabDelete);
+    await userEvent.keyboard('{Enter}');
     expect(screen.queryByRole('alertdialog')).toBeNull();
     expect(deleteThread).not.toHaveBeenCalled();
 
     expect(screen.getByTestId('agent-thread-history-open-arch')).toHaveProperty('disabled', false);
 
-    await user.keyboard('{Escape}');
-    await user.click(screen.getByRole('button', { name: 'Close Old chat' }));
-    await user.click(screen.getByRole('button', { name: 'Chat history' }));
+    await userEvent.keyboard('{Escape}');
+    await page.getByRole('button', { name: 'Close Old chat', exact: true }).click();
+    await page.getByRole('button', { name: 'Chat history', exact: true }).click();
     const eligibleDelete = await screen.findByTestId('agent-thread-history-delete-arch');
     expect(eligibleDelete.getAttribute('aria-disabled')).toBeNull();
   });
 
   test('an archived conversation with no open tab is still deletable', async () => {
-    const user = userEvent.setup();
     render(<Harness />);
     setOpenThreads([makeThread({ threadId: 'live', title: 'Live' })]);
     setArchivedThreads([makeThread({ threadId: 'cold', title: 'Cold chat', archived: true })]);
     await screen.findByRole('tab', { name: /Live/ });
 
-    await user.click(screen.getByRole('button', { name: 'Chat history' }));
+    await page.getByRole('button', { name: 'Chat history', exact: true }).click();
     const coldDelete = await screen.findByTestId('agent-thread-history-delete-cold');
     expect(coldDelete.getAttribute('aria-disabled')).toBeNull();
     expect(coldDelete.getAttribute('aria-describedby')).toBeNull();
 
-    await user.click(coldDelete);
-    await user.click(
+    await page.getByTestId('agent-thread-history-open-cold').hover();
+    await userEvent.click(coldDelete);
+    await userEvent.click(
       within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Delete' }),
     );
     expect(deleteThread).toHaveBeenCalledWith('cold');
   });
 
   test('an empty dock uses history as its only archived conversation roster', async () => {
-    const user = userEvent.setup();
     render(<Harness />);
     setArchivedThreads([makeThread({ threadId: 'arch', title: 'Yesterday', archived: true })]);
 
     expect(screen.queryByTestId('agent-thread-empty-chooser')).toBeNull();
     expect(await screen.findByTestId('sessions-dock-empty')).toBeDefined();
 
-    await user.click(screen.getByRole('button', { name: 'Chat history' }));
-    await user.click(await screen.findByTestId('agent-thread-history-open-arch'));
+    await page.getByRole('button', { name: 'Chat history', exact: true }).click();
+    await page.getByTestId('agent-thread-history-open-arch').click();
 
     expect(openArchivedThread).toHaveBeenCalledWith('arch', expect.any(Number));
     expect(await screen.findByRole('tab', { name: /Yesterday/ })).toBeDefined();
@@ -2765,7 +2672,7 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
       'two desktop hosts claim exactly one $label preferred route',
       async ({ sticky, expectedAgent, expectedTerminal }) => {
         setInitialRosterIds(new Set());
-        mockRegisteredAgent = { source: 'registry', id: 'acme-agent', name: 'Acme' };
+        setDetectedRegisteredAgentSuggestions([ACME]);
         saveStickyAgent(sticky);
         const bridge = makeTerminalBridge();
         render(<DualDesktopPreferredHosts bridge={bridge} />);
@@ -2812,7 +2719,7 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
     });
 
     test('an Ask AI instruction RUNS on a new thread (never a CLI)', async () => {
-      mockRegisteredAgent = { source: 'registry', id: 'acme-agent', name: 'Acme' };
+      setDetectedRegisteredAgentSuggestions([ACME]);
       const launches: unknown[] = [];
       const stopLaunch = subscribeToTerminalLaunchRequests((request) => {
         if (request.kind === 'cli') {
@@ -2840,7 +2747,7 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
     });
 
     test('a ⌘J selection send STAGES on a new thread instead of running', async () => {
-      mockRegisteredAgent = { source: 'registry', id: 'acme-agent', name: 'Acme' };
+      setDetectedRegisteredAgentSuggestions([ACME]);
       render(<Harness />);
       await screen.findByTestId('terminal-new-chat');
 
@@ -2855,7 +2762,7 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
     });
 
     test('a failed Ask AI launch in an empty hidden panel offers a retry', async () => {
-      mockRegisteredAgent = { source: 'registry', id: 'acme-agent', name: 'Acme' };
+      setDetectedRegisteredAgentSuggestions([ACME]);
       mockLaunchOutcome = 'failed';
       setInitialRosterIds(new Set());
       render(<Harness initialVisible={false} />);
@@ -2866,24 +2773,24 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
 
       expect(await screen.findByText("Couldn't start the agent thread.")).toBeDefined();
       mockLaunchOutcome = 'started';
-      await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+      await page.getByRole('button', { name: 'Try again', exact: true }).click();
 
       expect(launchAgentThread).toHaveBeenCalledTimes(2);
-      const [launchRequest2] = launchAgentThread.mock.calls[1];
-      expect(launchAgentThread.mock.calls[1]).toHaveLength(1);
-      expect(launchRequest2.agent).toEqual({ source: 'registry', id: 'acme-agent' });
-      expect(launchRequest2.prompt ?? null).toEqual('fix this lint error');
-      expect(launchRequest2.documentPath ?? null).toEqual(null);
-      expect(launchRequest2.titleHint ?? null).toEqual(null);
-      expect(launchRequest2.stageDraft ?? null).toEqual(null);
-      expect(launchRequest2.attachments).toEqual(undefined);
-      expect(launchRequest2.attachmentDraftId).toEqual(undefined);
-      expect(launchRequest2.onFailure).toEqual(expect.any(Function));
-      expect(launchRequest2.onCreated).toEqual(expect.any(Function));
+      const [launchRequest] = launchAgentThread.mock.calls[1];
+
+      expect(launchRequest.agent).toEqual({ source: 'registry', id: 'acme-agent' });
+      expect(launchRequest.prompt ?? null).toEqual('fix this lint error');
+      expect(launchRequest.documentPath ?? null).toEqual(null);
+      expect(launchRequest.titleHint ?? null).toEqual(null);
+      expect(launchRequest.stageDraft ?? null).toEqual(null);
+      expect(launchRequest.attachments).toEqual(undefined);
+      expect(launchRequest.attachmentDraftId).toEqual(undefined);
+      expect(launchRequest.onFailure).toEqual(expect.any(Function));
+      expect(launchRequest.onCreated).toEqual(expect.any(Function));
     });
 
     test('a successful retry from the empty pane settles the composer that sent the prompt', async () => {
-      mockRegisteredAgent = { source: 'registry', id: 'acme-agent', name: 'Acme' };
+      setDetectedRegisteredAgentSuggestions([ACME]);
       mockLaunchOutcome = 'failed';
       setInitialRosterIds(new Set());
       const onSettled = vi.fn();
@@ -2904,7 +2811,7 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
       expect(onSettled).toHaveBeenCalledTimes(1);
       expect(onSettled).toHaveBeenLastCalledWith(false, undefined);
       mockLaunchOutcome = 'started';
-      await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+      await page.getByRole('button', { name: 'Try again', exact: true }).click();
 
       expect(launchAgentThread).toHaveBeenCalledTimes(2);
       expect(launchAgentThread.mock.calls[1][0].prompt).toBe('summarize this doc');
@@ -2913,13 +2820,12 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
     });
 
     test('each launch attempt reports its own failure reason to the composer', async () => {
-      mockRegisteredAgent = { source: 'registry', id: 'acme-agent', name: 'Acme' };
+      setDetectedRegisteredAgentSuggestions([ACME]);
       setInitialRosterIds(new Set());
-      const failWith =
-        (reason: string) => (request?: { readonly onFailure?: (message: string) => void }) => {
-          request?.onFailure?.(reason);
-          return Promise.resolve('failed' as const);
-        };
+      const failWith = (reason: string) => (request: AgentThreadLaunchRequest) => {
+        request.onFailure?.(reason, { kind: 'refused', message: reason, installReason: null });
+        return Promise.resolve('failed' as const);
+      };
       launchAgentThread
         .mockImplementationOnce(failWith('The first attempt was refused.'))
         .mockImplementationOnce(failWith('The second attempt was refused.'))
@@ -2940,10 +2846,10 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
 
       expect(await screen.findByText("Couldn't start the agent thread.")).toBeDefined();
       expect(onSettled).toHaveBeenLastCalledWith(false, 'The first attempt was refused.');
-      await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+      await page.getByRole('button', { name: 'Try again', exact: true }).click();
       await waitFor(() => expect(onSettled).toHaveBeenCalledTimes(2));
       expect(onSettled).toHaveBeenLastCalledWith(false, 'The second attempt was refused.');
-      await userEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+      await page.getByRole('button', { name: 'Try again', exact: true }).click();
       await waitFor(() => expect(onSettled).toHaveBeenCalledTimes(3));
       expect(onSettled).toHaveBeenLastCalledWith(
         false,
@@ -2953,7 +2859,7 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
     });
 
     test.each([true, false])('reusing an open thread always stages, submit=%s', async (submit) => {
-      mockRegisteredAgent = { source: 'registry', id: 'acme-agent', name: 'Acme' };
+      setDetectedRegisteredAgentSuggestions([ACME]);
       render(<Harness />);
       setOpenThreads([makeThread({ threadId: 't1', title: 'Work' })]);
       await screen.findByTestId('thread-view');
@@ -2981,7 +2887,7 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
     });
 
     test('a passage sent to the open chat lands in its message box as a card, not as text', async () => {
-      mockRegisteredAgent = { source: 'registry', id: 'acme-agent', name: 'Acme' };
+      setDetectedRegisteredAgentSuggestions([ACME]);
       render(<Harness />);
       setOpenThreads([makeThread({ threadId: 't1', title: 'Work' })]);
       await screen.findByTestId('thread-view');
@@ -3012,7 +2918,7 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
     });
 
     test('a passage with no chat open starts one with the selected agent, staging the card unsent', async () => {
-      mockRegisteredAgent = { source: 'registry', id: 'acme-agent', name: 'Acme' };
+      setDetectedRegisteredAgentSuggestions([ACME]);
       render(<Harness />);
       await screen.findByTestId('terminal-new-chat');
 
@@ -3038,7 +2944,7 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
     });
 
     test('a passage asked about in a new chat skips the open chat', async () => {
-      mockRegisteredAgent = { source: 'registry', id: 'acme-agent', name: 'Acme' };
+      setDetectedRegisteredAgentSuggestions([ACME]);
       render(<Harness />);
       setOpenThreads([makeThread({ threadId: 't1', title: 'Work' })]);
       await screen.findByTestId('thread-view');
@@ -3065,7 +2971,7 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
     });
 
     test('reusing a thread reveals a collapsed dock', async () => {
-      mockRegisteredAgent = { source: 'registry', id: 'acme-agent', name: 'Acme' };
+      setDetectedRegisteredAgentSuggestions([ACME]);
       setOpenThreads([makeThread({ threadId: 't1', title: 'Work' })]);
       const onVisibleChange = vi.fn((_v: boolean) => {});
       render(<Harness initialVisible={false} onVisibleChange={onVisibleChange} />);
@@ -3087,7 +2993,7 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
     });
 
     test('newTab forces a fresh thread even with one open (⇧⌘J)', async () => {
-      mockRegisteredAgent = { source: 'registry', id: 'acme-agent', name: 'Acme' };
+      setDetectedRegisteredAgentSuggestions([ACME]);
       render(<Harness />);
       setOpenThreads([makeThread({ threadId: 't1', title: 'Work' })]);
       await screen.findByTestId('thread-view');
@@ -3110,7 +3016,7 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
     });
 
     test('newTab with submit runs the instruction in a fresh thread', async () => {
-      mockRegisteredAgent = { source: 'registry', id: 'acme-agent', name: 'Acme' };
+      setDetectedRegisteredAgentSuggestions([ACME]);
       render(<Harness />);
       setOpenThreads([makeThread({ threadId: 't1', title: 'Work' })]);
       await screen.findByTestId('thread-view');
@@ -3133,7 +3039,7 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
     });
 
     test('a promptless preferred-session request opens a thread when an agent is preferred', async () => {
-      mockRegisteredAgent = { source: 'registry', id: 'acme-agent', name: 'Acme' };
+      setDetectedRegisteredAgentSuggestions([ACME]);
       render(<Harness />);
       await screen.findByTestId('terminal-new-chat');
 
@@ -3176,7 +3082,7 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
 
     test('an explicit preferred request opens one agent conversation from a settled empty roster', async () => {
       setInitialRosterIds(new Set());
-      mockRegisteredAgent = { source: 'registry', id: 'acme-agent', name: 'Acme' };
+      setDetectedRegisteredAgentSuggestions([ACME]);
       const ready = vi.fn();
       const visibleChanges: boolean[] = [];
       render(
@@ -3203,7 +3109,7 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
     test('an explicit preferred request opens a new conversation without replacing a restored tab', async () => {
       setInitialRosterIds(new Set(['existing']));
       act(() => setOpenThreads([makeThread({ threadId: 'existing', title: 'Existing' })]));
-      mockRegisteredAgent = { source: 'registry', id: 'acme-agent', name: 'Acme' };
+      setDetectedRegisteredAgentSuggestions([ACME]);
       const ready = vi.fn();
       const visibleChanges: boolean[] = [];
       render(
@@ -3254,7 +3160,6 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
     });
 
     test('with nothing set up, an Ask AI send opens Configure agents (no silent shell)', async () => {
-      window.location.hash = '';
       render(<Harness />);
       await screen.findByTestId('terminal-new-chat');
 
@@ -3277,29 +3182,29 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
     });
 
     test('with no persisted default it starts the effective default agent, not Settings', () => {
-      window.location.hash = '';
-      mockRegisteredAgent = { source: 'registry', id: 'claude-acp', name: 'Claude Agent' };
+      setDetectedRegisteredAgentSuggestions([CLAUDE]);
       render(<Harness threadLaunch={sentinelLaunch()} />);
 
       expect(launchAgentThread).toHaveBeenCalledTimes(1);
-      const [launchRequest3] = launchAgentThread.mock.calls[0];
-      expect(launchAgentThread.mock.calls[0]).toHaveLength(1);
-      expect(launchRequest3.agent).toEqual({ source: 'registry', id: 'claude-acp' });
-      expect(launchRequest3.prompt ?? null).toEqual(null);
-      expect(launchRequest3.documentPath ?? null).toEqual(null);
-      expect(launchRequest3.titleHint ?? null).toEqual(null);
-      expect(launchRequest3.stageDraft ?? null).toEqual(null);
-      expect(launchRequest3.attachments).toEqual(undefined);
-      expect(launchRequest3.attachmentDraftId).toEqual(undefined);
-      expect(launchRequest3.onFailure).toEqual(expect.any(Function));
-      expect(launchRequest3.onCreated).toEqual(expect.any(Function));
+      const [launchRequest] = launchAgentThread.mock.calls[0];
+      expect(launchRequest.agent).toEqual({ source: 'registry', id: 'claude-acp' });
+      expect(launchRequest.prompt ?? null).toEqual(null);
+      expect(launchRequest.documentPath ?? null).toEqual(null);
+      expect(launchRequest.titleHint ?? null).toEqual(null);
+      expect(launchRequest.stageDraft ?? null).toEqual(null);
+      expect(launchRequest.attachments).toEqual(undefined);
+      expect(launchRequest.attachmentDraftId).toEqual(undefined);
+      expect(launchRequest.onFailure).toEqual(expect.any(Function));
+      expect(launchRequest.onCreated).toEqual(expect.any(Function));
       expect(agentSetup.open).not.toHaveBeenCalled();
-      expect(registerAgent).not.toHaveBeenCalled();
+      expect(getDefaultRegisteredAgent()).toBeNull();
+      cleanup();
+      setDetectedRegisteredAgentSuggestions([]);
+      reloadRegisteredAgentsFromStorage();
+      expect(getRegisteredAgentOptions()).toEqual([]);
     });
 
     test('with nothing enabled it still opens Configure agents', () => {
-      window.location.hash = '';
-      mockRegisteredAgent = null;
       render(<Harness threadLaunch={sentinelLaunch()} />);
 
       expect(launchAgentThread).not.toHaveBeenCalled();
@@ -3307,8 +3212,7 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
     });
 
     test('an agent the user disabled is never what a pickerless launch leads with', () => {
-      window.location.hash = '';
-      mockRegisteredAgent = { source: 'registry', id: 'claude-acp', name: 'Claude Agent' };
+      setDetectedRegisteredAgentSuggestions([CLAUDE]);
       menuOverrides.current = { [inAppEnabledKey('registry', 'claude-acp')]: false };
       render(<Harness threadLaunch={sentinelLaunch()} />);
 
@@ -3317,13 +3221,7 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
     });
 
     test('an agent with no launchable build on this host is not what a launch leads with', () => {
-      window.location.hash = '';
-      mockRegisteredAgent = {
-        source: 'registry',
-        id: 'claude-acp',
-        name: 'Claude Agent',
-        supported: false,
-      };
+      setDetectedRegisteredAgentSuggestions([{ ...CLAUDE, supported: false }]);
       render(<Harness threadLaunch={sentinelLaunch()} />);
 
       expect(launchAgentThread).not.toHaveBeenCalled();
@@ -3331,9 +3229,12 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
     });
 
     test('an explicitly persisted default still wins over the presented agent', () => {
-      window.location.hash = '';
-      mockRegisteredAgent = { source: 'registry', id: 'claude-acp', name: 'Claude Agent' };
-      mockPersistedDefaultAgent = { source: 'registry', id: 'codex-acp', name: 'Codex Agent' };
+      registerAgent({ source: 'registry', id: 'codex-acp', name: 'Codex Agent' });
+      registerAgent(CLAUDE);
+      reassignDefaultIfDisabled('registry:claude-acp', () => true);
+      const persisted = getDefaultRegisteredAgent();
+      expect(persisted?.id).toBe('codex-acp');
+      expect(getRegisteredAgentOptions()[0]?.id).toBe('claude-acp');
       render(<Harness threadLaunch={sentinelLaunch()} />);
 
       expect(launchAgentThread).toHaveBeenCalledTimes(1);
@@ -3341,20 +3242,16 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
         source: 'registry',
         id: 'codex-acp',
       });
-      expect(registerAgent).not.toHaveBeenCalled();
+      expect(getDefaultRegisteredAgent()).toEqual(persisted);
     });
 
     test('an intent that arrives before an agent exists still launches once one does', () => {
-      window.location.hash = '';
-      mockRegisteredAgent = null;
-      const control = makeControl();
-      render(<Harness threadLaunch={sentinelLaunch()} control={control} />);
+      render(<Harness threadLaunch={sentinelLaunch()} />);
 
       expect(launchAgentThread).not.toHaveBeenCalled();
       expect(agentSetup.open).toHaveBeenCalledWith('agent-connections');
 
-      mockRegisteredAgent = { source: 'registry', id: 'claude-acp', name: 'Claude Agent' };
-      act(() => control.current?.rerender());
+      act(() => setDetectedRegisteredAgentSuggestions([CLAUDE]));
 
       expect(launchAgentThread).toHaveBeenCalledTimes(1);
       expect(launchAgentThread.mock.calls[0]?.[0]?.agent).toEqual({
@@ -3364,8 +3261,6 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
     });
 
     test('the catalog is offered once, not on every render while the registry settles', () => {
-      window.location.hash = '';
-      mockRegisteredAgent = null;
       const control = makeControl();
       render(<Harness threadLaunch={sentinelLaunch()} control={control} />);
       expect(agentSetup.open).toHaveBeenCalledWith('agent-connections');
@@ -3379,8 +3274,7 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
     });
 
     test('a launch naming a concrete agent starts that agent, not the default', () => {
-      window.location.hash = '';
-      mockRegisteredAgent = { source: 'registry', id: 'claude-acp', name: 'Claude Agent' };
+      setDetectedRegisteredAgentSuggestions([CLAUDE]);
       render(
         <Harness
           threadLaunch={{
@@ -3394,24 +3288,23 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
       );
 
       expect(launchAgentThread).toHaveBeenCalledTimes(1);
-      const [launchRequest4] = launchAgentThread.mock.calls[0];
-      expect(launchAgentThread.mock.calls[0]).toHaveLength(1);
-      expect(launchRequest4.agent).toEqual({ source: 'custom', id: 'my-agent' });
-      expect(launchRequest4.prompt ?? null).toEqual('do the thing');
-      expect(launchRequest4.documentPath ?? null).toEqual('notes');
-      expect(launchRequest4.titleHint ?? null).toEqual('Notes');
-      expect(launchRequest4.stageDraft ?? null).toEqual(null);
-      expect(launchRequest4.attachments).toEqual(undefined);
-      expect(launchRequest4.attachmentDraftId).toEqual(undefined);
-      expect(launchRequest4.onFailure).toEqual(expect.any(Function));
-      expect(launchRequest4.onCreated).toEqual(expect.any(Function));
+      const [launchRequest] = launchAgentThread.mock.calls[0];
+      expect(launchRequest.agent).toEqual({ source: 'custom', id: 'my-agent' });
+      expect(launchRequest.prompt ?? null).toEqual('do the thing');
+      expect(launchRequest.documentPath ?? null).toEqual('notes');
+      expect(launchRequest.titleHint ?? null).toEqual('Notes');
+      expect(launchRequest.stageDraft ?? null).toEqual(null);
+      expect(launchRequest.attachments).toEqual(undefined);
+      expect(launchRequest.attachmentDraftId).toEqual(undefined);
+      expect(launchRequest.onFailure).toEqual(expect.any(Function));
+      expect(launchRequest.onCreated).toEqual(expect.any(Function));
     });
   });
 
   describe('seed on reveal', () => {
     test('revealing after an empty roster settles starts one conversation', () => {
       setInitialRosterIds(new Set());
-      mockRegisteredAgent = { source: 'registry', id: 'claude-acp', name: 'Claude Agent' };
+      setDetectedRegisteredAgentSuggestions([CLAUDE]);
       const control = makeControl();
       render(<Harness initialVisible={false} control={control} />);
 
@@ -3419,17 +3312,28 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
       act(() => control.current?.setVisible(true));
 
       expect(launchAgentThread).toHaveBeenCalledTimes(1);
-      expect(launchAgentThread.mock.calls[0][0].agent).toEqual({
-        source: 'registry',
-        id: 'claude-acp',
-      });
+      const [launchRequest] = launchAgentThread.mock.calls[0];
+      expect(launchRequest.agent).toEqual({ source: 'registry', id: 'claude-acp' });
+      expect(launchRequest.prompt ?? null).toEqual(null);
+      expect(launchRequest.documentPath ?? null).toEqual(null);
+      expect(launchRequest.titleHint ?? null).toEqual(null);
+      expect(launchRequest.stageDraft ?? null).toEqual(null);
+      expect(launchRequest.attachments).toEqual(undefined);
+      expect(launchRequest.attachmentDraftId).toEqual(undefined);
+      expect(launchRequest.onFailure).toEqual(expect.any(Function));
+      expect(launchRequest.onCreated).toEqual(expect.any(Function));
       act(() => control.current?.rerender());
       expect(launchAgentThread).toHaveBeenCalledTimes(1);
+      expect(getDefaultRegisteredAgent()).toBeNull();
+      cleanup();
+      setDetectedRegisteredAgentSuggestions([]);
+      reloadRegisteredAgentsFromStorage();
+      expect(getRegisteredAgentOptions()).toEqual([]);
     });
 
     test('a restored open tab prevents a default conversation while session tabs catch up', () => {
       setInitialRosterIds(new Set(['existing']));
-      mockRegisteredAgent = { source: 'registry', id: 'claude-acp', name: 'Claude Agent' };
+      setDetectedRegisteredAgentSuggestions([CLAUDE]);
       const control = makeControl();
       render(<Harness initialVisible={false} control={control} />);
 
@@ -3443,7 +3347,7 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
     });
 
     test('a reveal waits for an unknown roster and starts once it arrives empty', () => {
-      mockRegisteredAgent = { source: 'registry', id: 'claude-acp', name: 'Claude Agent' };
+      setDetectedRegisteredAgentSuggestions([CLAUDE]);
       const control = makeControl();
       render(<Harness initialVisible={false} control={control} />);
 
@@ -3457,7 +3361,7 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
     });
 
     test('hiding before the roster settles cancels an automatic conversation', () => {
-      mockRegisteredAgent = { source: 'registry', id: 'claude-acp', name: 'Claude Agent' };
+      setDetectedRegisteredAgentSuggestions([CLAUDE]);
       const control = makeControl();
       render(<Harness initialVisible={false} control={control} />);
 
@@ -3471,7 +3375,7 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
     test('a later reveal starts a conversation after the restored tab closes', () => {
       setInitialRosterIds(new Set(['restored']));
       setOpenThreads([makeThread({ threadId: 'restored', title: 'Restored' })]);
-      mockRegisteredAgent = { source: 'registry', id: 'claude-acp', name: 'Claude Agent' };
+      setDetectedRegisteredAgentSuggestions([CLAUDE]);
       const control = makeControl();
       render(<Harness initialVisible={false} control={control} />);
 
@@ -3500,7 +3404,7 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
 
       act(() => {
         setOpenThreads([makeThread({ threadId: 'independent', title: 'Independent' })]);
-        mockRegisteredAgent = { source: 'registry', id: 'claude-acp', name: 'Claude Agent' };
+        setDetectedRegisteredAgentSuggestions([CLAUDE]);
         control.current?.rerender();
       });
 
@@ -3508,35 +3412,9 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
       expect(launchAgentThread).not.toHaveBeenCalled();
     });
 
-    test('revealing an empty panel starts one conversation when an agent resolves', () => {
-      window.location.hash = '';
-      setInitialRosterIds(new Set());
-      mockRegisteredAgent = { source: 'registry', id: 'claude-acp', name: 'Claude Agent' };
-      const control = makeControl();
-      render(<Harness initialVisible={false} control={control} />);
-      expect(launchAgentThread).not.toHaveBeenCalled();
-
-      act(() => control.current?.setVisible(true));
-
-      expect(launchAgentThread).toHaveBeenCalledTimes(1);
-      const [launchRequest5] = launchAgentThread.mock.calls[0];
-      expect(launchAgentThread.mock.calls[0]).toHaveLength(1);
-      expect(launchRequest5.agent).toEqual({ source: 'registry', id: 'claude-acp' });
-      expect(launchRequest5.prompt ?? null).toEqual(null);
-      expect(launchRequest5.documentPath ?? null).toEqual(null);
-      expect(launchRequest5.titleHint ?? null).toEqual(null);
-      expect(launchRequest5.stageDraft ?? null).toEqual(null);
-      expect(launchRequest5.attachments).toEqual(undefined);
-      expect(launchRequest5.attachmentDraftId).toEqual(undefined);
-      expect(launchRequest5.onFailure).toEqual(expect.any(Function));
-      expect(launchRequest5.onCreated).toEqual(expect.any(Function));
-      expect(registerAgent).not.toHaveBeenCalled();
-    });
-
     test('a roster refresh after an empty Chat reveal does not start a second conversation', () => {
-      window.location.hash = '';
       setInitialRosterIds(new Set());
-      mockRegisteredAgent = { source: 'registry', id: 'claude-acp', name: 'Claude Agent' };
+      setDetectedRegisteredAgentSuggestions([CLAUDE]);
       const control = makeControl();
       render(<Harness initialVisible={false} control={control} />);
 
@@ -3550,9 +3428,7 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
     });
 
     test('a reveal before the registry lands still gets its conversation once it does', () => {
-      window.location.hash = '';
       setInitialRosterIds(new Set());
-      mockRegisteredAgent = null;
       const control = makeControl();
       render(<Harness initialVisible={false} control={control} />);
 
@@ -3560,8 +3436,7 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
       expect(launchAgentThread).not.toHaveBeenCalled();
       expect(agentSetup.open).not.toHaveBeenCalled();
 
-      mockRegisteredAgent = { source: 'registry', id: 'claude-acp', name: 'Claude Agent' };
-      act(() => control.current?.rerender());
+      act(() => setDetectedRegisteredAgentSuggestions([CLAUDE]));
 
       expect(launchAgentThread).toHaveBeenCalledTimes(1);
       expect(launchAgentThread.mock.calls[0]?.[0]?.agent).toEqual({
@@ -3571,9 +3446,7 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
     });
 
     test('re-subscribing the agents order restore keeps a reveal seed another effect owes', async () => {
-      window.location.hash = '';
       setInitialRosterIds(new Set());
-      mockRegisteredAgent = null;
       const control = makeControl();
       const makeDockBridge = () =>
         ({
@@ -3594,8 +3467,7 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
         control.current?.setBridge(makeDockBridge());
       });
 
-      mockRegisteredAgent = { source: 'registry', id: 'claude-acp', name: 'Claude Agent' };
-      act(() => control.current?.rerender());
+      act(() => setDetectedRegisteredAgentSuggestions([CLAUDE]));
 
       expect(launchAgentThread).toHaveBeenCalledTimes(1);
       expect(launchAgentThread.mock.calls[0]?.[0]?.agent).toEqual({
@@ -3605,22 +3477,20 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
     });
 
     test('a reveal owed a conversation drops the debt if the panel closes first', () => {
-      mockRegisteredAgent = null;
       const control = makeControl();
       render(<Harness initialVisible={false} control={control} />);
       act(() => control.current?.setVisible(true));
       expect(launchAgentThread).not.toHaveBeenCalled();
 
       act(() => control.current?.setVisible(false));
-      mockRegisteredAgent = { source: 'registry', id: 'claude-acp', name: 'Claude Agent' };
+      act(() => setDetectedRegisteredAgentSuggestions([CLAUDE]));
       act(() => control.current?.rerender());
 
       expect(launchAgentThread).not.toHaveBeenCalled();
     });
 
     test('an already-visible empty panel waits for the initial roster, then starts a conversation', () => {
-      window.location.hash = '';
-      mockRegisteredAgent = { source: 'registry', id: 'claude-acp', name: 'Claude Agent' };
+      setDetectedRegisteredAgentSuggestions([CLAUDE]);
       render(<Harness initialVisible />);
 
       expect(launchAgentThread).not.toHaveBeenCalled();
@@ -3647,7 +3517,7 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
     });
 
     test('archived history does not block an already-visible empty panel from starting a conversation', () => {
-      mockRegisteredAgent = { source: 'registry', id: 'claude-acp', name: 'Claude Agent' };
+      setDetectedRegisteredAgentSuggestions([CLAUDE]);
       setArchivedThreads([makeThread({ threadId: 'archived', archived: true })]);
       setInitialRosterIds(new Set(['archived']));
 
@@ -3661,7 +3531,7 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
     });
 
     test('an already-visible panel with a restored open conversation does not create another', async () => {
-      mockRegisteredAgent = { source: 'registry', id: 'claude-acp', name: 'Claude Agent' };
+      setDetectedRegisteredAgentSuggestions([CLAUDE]);
       setOpenThreads([makeThread({ threadId: 'existing', title: 'Existing' })]);
       setInitialRosterIds(new Set(['existing']));
 
@@ -3672,7 +3542,7 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
     });
 
     test('an already-visible panel does not replace a restored conversation that later closes', async () => {
-      mockRegisteredAgent = { source: 'registry', id: 'claude-acp', name: 'Claude Agent' };
+      setDetectedRegisteredAgentSuggestions([CLAUDE]);
       setOpenThreads([makeThread({ threadId: 'existing', title: 'Existing' })]);
       setInitialRosterIds(new Set(['existing']));
 
@@ -3686,59 +3556,57 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
     });
 
     test('a failed agent catalog read offers a retry instead of reading as "No agents enabled."', async () => {
-      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
-      try {
-        mockRegisteredAgent = null;
-        catalogError = new Error('agent catalog request failed: HTTP 503');
-        setInitialRosterIds(new Set());
+      catalogError = new Error('agent catalog request failed: HTTP 503');
+      setInitialRosterIds(new Set());
 
-        render(<Harness initialVisible />);
+      render(<Harness initialVisible />);
 
-        expect(screen.queryByTestId('sessions-dock-no-agents')).toBeNull();
-        expect(screen.queryByText('No agents enabled.')).toBeNull();
-        expect(screen.getByTestId('sessions-dock-agents-unavailable').textContent).toContain(
-          "Couldn't load your agents.",
-        );
-        expect(consoleError).toHaveBeenCalled();
+      expect(screen.queryByTestId('sessions-dock-no-agents')).toBeNull();
+      expect(screen.queryByText('No agents enabled.')).toBeNull();
+      expect(screen.getByTestId('sessions-dock-agents-unavailable').textContent).toContain(
+        "Couldn't load your agents.",
+      );
 
-        await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+      await page.getByRole('button', { name: 'Try again', exact: true }).click();
 
-        expect(refetchCatalog).toHaveBeenCalledTimes(1);
-        expect(launchAgentThread).not.toHaveBeenCalled();
-      } finally {
-        consoleError.mockRestore();
-      }
+      expect(refetchCatalog).toHaveBeenCalledTimes(1);
+      expect(launchAgentThread).not.toHaveBeenCalled();
     });
 
     test('an empty panel with no enabled agent links to Configure agents', async () => {
-      window.location.hash = '';
-      mockRegisteredAgent = null;
       setInitialRosterIds(new Set());
       render(<Harness initialVisible />);
 
       expect(screen.getByText('No agents enabled.')).toBeDefined();
-      await userEvent.click(screen.getByRole('button', { name: 'Configure agents' }));
+      await page.getByRole('button', { name: 'Configure agents', exact: true }).click();
 
       expect(launchAgentThread).not.toHaveBeenCalled();
       expect(agentSetup.open).toHaveBeenCalledWith('agent-connections');
     });
 
     test('a retry that fails again focuses the replacement retry action', async () => {
-      mockRegisteredAgent = { source: 'registry', id: 'claude-acp', name: 'Claude Agent' };
+      setDetectedRegisteredAgentSuggestions([CLAUDE]);
       mockLaunchOutcome = 'failed';
       setInitialRosterIds(new Set());
 
       render(<Harness initialVisible />);
 
-      const retry = await screen.findByRole('button', { name: 'Try again' });
-      await userEvent.click(retry);
-
-      const replacement = await screen.findByRole('button', { name: 'Try again' });
-      await waitFor(() => expect(document.activeElement).toBe(replacement));
+      const retry = page.getByRole('button', { name: 'Try again', exact: true });
+      await expect.element(retry).toBeVisible();
+      const original = retry.element();
+      const attempt = Promise.withResolvers<'failed'>();
+      launchAgentThread.mockReturnValueOnce(attempt.promise);
+      await retry.click();
+      await expect.element(page.getByTestId('sessions-dock-loading')).toBeVisible();
+      expect(original.isConnected).toBe(false);
+      await act(async () => {
+        attempt.resolve('failed');
+      });
+      await expect.element(retry).toHaveFocus();
     });
 
     test('revealing a panel that already has a conversation does not create another', async () => {
-      mockRegisteredAgent = { source: 'registry', id: 'claude-acp', name: 'Claude Agent' };
+      setDetectedRegisteredAgentSuggestions([CLAUDE]);
       setOpenThreads([makeThread({ threadId: 't1', title: 'Existing' })]);
       const control = makeControl();
       render(<Harness initialVisible={false} control={control} />);
@@ -3750,8 +3618,7 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
     });
 
     test('revealing while a thread launch is pending does not seed a second conversation', () => {
-      window.location.hash = '';
-      mockRegisteredAgent = { source: 'registry', id: 'claude-acp', name: 'Claude Agent' };
+      setDetectedRegisteredAgentSuggestions([CLAUDE]);
       const control = makeControl();
       render(<Harness initialVisible={false} control={control} />);
 
@@ -3774,8 +3641,7 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
     });
 
     test('re-revealing while a launched thread is still being created does not seed a duplicate', () => {
-      window.location.hash = '';
-      mockRegisteredAgent = { source: 'registry', id: 'claude-acp', name: 'Claude Agent' };
+      setDetectedRegisteredAgentSuggestions([CLAUDE]);
       const control = makeControl();
       render(<Harness initialVisible={false} control={control} />);
 
@@ -3802,9 +3668,8 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
     });
 
     test('a launch that fails to land re-enables reveal-seed once it is no longer in flight', () => {
-      window.location.hash = '';
       setInitialRosterIds(new Set());
-      mockRegisteredAgent = { source: 'registry', id: 'claude-acp', name: 'Claude Agent' };
+      setDetectedRegisteredAgentSuggestions([CLAUDE]);
       const control = makeControl();
       render(<Harness initialVisible={false} control={control} />);
 
@@ -3832,9 +3697,8 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
     });
 
     test('a conversation created on one reveal is not duplicated on the next reveal', async () => {
-      window.location.hash = '';
       setInitialRosterIds(new Set());
-      mockRegisteredAgent = { source: 'registry', id: 'claude-acp', name: 'Claude Agent' };
+      setDetectedRegisteredAgentSuggestions([CLAUDE]);
       const control = makeControl();
       render(<Harness initialVisible={false} control={control} />);
 
