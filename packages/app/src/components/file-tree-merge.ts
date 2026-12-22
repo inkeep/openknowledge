@@ -40,6 +40,21 @@ function isWithinTreeDirectory(directoryTreePath: string, treePath: string): boo
   return treePath !== directoryTreePath && treePath.startsWith(directoryTreePath);
 }
 
+export function withoutContradictedRows(
+  currentEntries: readonly FileEntry[],
+  directoryTreePath: string,
+  listedEntries: readonly FileEntry[],
+): FileEntry[] {
+  const listedPaths = new Set(listedEntries.map(fileEntryToTreePath));
+  return currentEntries.filter((entry) => {
+    const treePath = fileEntryToTreePath(entry);
+    if (directoryTreePath.startsWith(`${treePath}/`)) return false;
+    if (!treePath.startsWith(directoryTreePath)) return true;
+    const slash = treePath.indexOf('/', directoryTreePath.length);
+    return !listedPaths.has(slash < 0 ? `${treePath}/` : treePath.slice(0, slash));
+  });
+}
+
 export interface DirectoryWindowOptions {
   readonly complete: boolean;
   readonly confirmedFolders?: ReadonlySet<string> | undefined;

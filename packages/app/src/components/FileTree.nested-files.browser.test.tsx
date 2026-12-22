@@ -1,16 +1,26 @@
+import { CloudBrainIdSchema, CloudServerSchema } from '@inkeep/openknowledge-core/names';
 import type { DirectorySortOrder } from '@inkeep/openknowledge-core/namespace/order';
 import { act, cleanup, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
 import { bindBrowserBrainPrincipal, setBrowserBrainId } from '@/lib/brain-capabilities';
+import { listingOf } from '@/lib/brain-listing.test-helper';
 import { brainPrincipalFor } from '@/lib/brain-role-principal.test-helper';
+import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
+import { emitDocumentsChanged } from '@/lib/documents-events';
 import { isPagePath } from '@/lib/listed-entry';
+import { readOfflineListing, writeOfflineListing } from '@/lib/offline-listing-store';
 import { filesSettingsFixture } from '@/settings/root/files-settings-fixture.test-helper';
 import { deviceBrainSettingsKey } from '@/settings/root/settings-root';
 import { renderWithPersonalSettings } from '@/test-utils/personal-settings.test-helper';
+import { AppErrorBoundary } from './AppErrorBoundary';
 import type { FileTreeHandle } from './FileTree';
-import { namespaceListingResponse, parseNamespaceRequest } from './file-tree-namespace.test-helper';
+import {
+  fixtureId,
+  namespaceListingResponse,
+  parseNamespaceRequest,
+} from './file-tree-namespace.test-helper';
 import type { FileEntry } from './file-tree-utils';
 import type { ResolvedNavigationTarget } from './navigation-targets';
 
@@ -53,6 +63,7 @@ const scenario = vi.hoisted(() => ({
   listingHeld: null as Promise<void> | null,
 }));
 
+vi.mock(import('@/lib/offline-listing-store'), { spy: true });
 vi.mock('next-themes', () => ({ useTheme: () => ({ resolvedTheme: 'light' }) }));
 vi.mock('@/editor/DocumentContext', () => ({
   useDocumentContext: () => ({
@@ -146,7 +157,7 @@ async function answer(input: RequestInfo | URL, init?: RequestInit): Promise<Res
   await scenario.listingHeld;
   return namespaceListingResponse(
     { ...listing, limit: Math.min(listing.limit, scenario.pageSize) },
-    scenario.project,
+    listingOf(scenario.project).entries,
     { revision: 1 },
   );
 }
@@ -170,9 +181,13 @@ afterEach(() => {
   setBrowserBrainId(null);
 });
 
+function tabCrash(): Element | null {
+  return document.querySelector('[data-slot="app-error-boundary"]');
+}
+
 function treeRoot(): ShadowRoot {
   const root = document.querySelector('file-tree-container')?.shadowRoot;
-  if (!root) throw new Error('the file tree has not rendered');
+  if (!root) throw new Error(tabCrash()?.textContent ?? 'the file tree has not rendered');
   return root;
 }
 
@@ -229,6 +244,247 @@ async function mountTree() {
     });
   };
 }
+
+function savedDocument(docName: string, path = docName, docExt = '.md') {
+  const entryKey = `doc:${fixtureId('document', path)}`;
+  return { kind: 'document', docName, docExt, entryKey, size: 1, modified: MODIFIED };
+}
+
+function savedFolder(path: string) {
+  const entryKey = `folder:${fixtureId('folder', path)}`;
+  return { kind: 'folder', path, entryKey, size: 0, modified: MODIFIED, hasChildren: true };
+}
+
+function savedImage(path: string, currentPath: string) {
+  return { ...image(path), entryKey: `asset:${fixtureId('asset', currentPath)}` };
+}
+
+async function reopenBrain(savedEntries: readonly object[]) {
+  const { Wrapper, endpoint } = filesSettingsFixture();
+  const brainId = CloudBrainIdSchema.parse(crypto.randomUUID());
+  const account = { server: CloudServerSchema.parse(location.origin), accountId: 'usr_ada' };
+  enterBrain({
+    brain: { host: 'cloud', account, workspaceId: 'workspace', brainId },
+    name: 'Garden',
+  });
+  onTestFinished(() => switchBrainScope({ brainPath: null }));
+  setBrowserBrainId(brainId);
+  bindBrowserBrainPrincipal(brainPrincipalFor('editor', account.accountId));
+  const saved = { v: 1, entries: savedEntries };
+  await writeOfflineListing('file-tree', saved);
+
+  const held = new Map<string, () => void>();
+  endpoint.answerCloud('brains.files.list', async (request) => {
+    const listing = parseNamespaceRequest(request.url);
+    if (listing === undefined) throw new Error(`not a Files listing: ${request.url}`);
+    const checksRevision = listing.limit === 1;
+    if (checksRevision) return answer(request);
+    const { promise, resolve } = Promise.withResolvers<void>();
+    held.set(listing.parentPath, resolve);
+    await promise;
+    return answer(request);
+  });
+  vi.mocked(readOfflineListing).mockClear();
+  renderWithPersonalSettings(
+    <AppErrorBoundary>
+      <Wrapper>{tree()}</Wrapper>
+    </AppErrorBoundary>,
+  );
+  await waitFor(() => expect(readOfflineListing).toHaveResolvedWith(saved));
+  return async (folderPath: string) => {
+    const release = await waitFor(() => {
+      const asked = held.get(folderPath);
+      if (!asked) throw new Error(`Files has not asked for "${folderPath}"`);
+      return asked;
+    });
+    held.delete(folderPath);
+    release();
+  };
+}
+
+for (const { format, folderPath, docName, preview } of [
+  {
+    format: 'a saved page stem',
+    folderPath: 'garden',
+    docName: 'garden',
+    preview: null,
+  },
+  {
+    format: 'a saved full page path',
+    folderPath: 'garden',
+    docName: 'garden.md',
+    preview: ['garden/', 'garden.md'],
+  },
+  {
+    format: 'a saved stem ending in .md',
+    folderPath: 'garden.md',
+    docName: 'garden.md',
+    preview: ['garden.md/'],
+  },
+  {
+    format: 'a saved full doubled page path',
+    folderPath: 'garden.md',
+    docName: 'garden.md.md',
+    preview: ['garden.md/', 'garden.md.md'],
+  },
+]) {
+  test(`Files restores a page and its same-stem folder with ${format}`, async () => {
+    const pagePath = `${folderPath}.md`;
+    scenario.project = [page(pagePath), page(`${folderPath}/photo.md`), page('new.md')];
+    const answerFolder = await reopenBrain([
+      savedFolder(folderPath),
+      savedDocument(docName, pagePath),
+    ]);
+    if (preview !== null) await waitFor(() => expect(visibleOrder()).toEqual(preview));
+    expect(tabCrash()).toBeNull();
+
+    await answerFolder('');
+
+    await waitFor(() => expect(visibleOrder()).toEqual([`${folderPath}/`, pagePath, 'new.md']));
+  });
+}
+
+for (const { prior, active, saved, preview, listed, answers } of [
+  {
+    prior: 'a page now at a doubled path',
+    active: 'garden.md/photo.md',
+    saved: [savedDocument('garden.md', 'garden.md.md'), savedDocument('previous.md')],
+    preview: ['garden.md', 'previous.md'],
+    listed: [page('garden.md.md'), page('new.md')],
+    answers: [
+      ['garden.md', ['garden.md/', 'garden.md/photo.md', 'previous.md']],
+      ['', ['garden.md/', 'garden.md/photo.md', 'garden.md.md', 'new.md']],
+    ],
+  },
+  {
+    prior: 'a page already saved at its full doubled path',
+    active: 'garden.md/photo.md',
+    saved: [savedDocument('garden.md.md'), savedDocument('previous.md')],
+    preview: ['garden.md.md', 'previous.md'],
+    listed: [page('garden.md.md'), page('new.md')],
+    answers: [
+      ['garden.md', ['garden.md/', 'garden.md/photo.md', 'garden.md.md', 'previous.md']],
+      ['', ['garden.md/', 'garden.md/photo.md', 'garden.md.md', 'new.md']],
+    ],
+  },
+  {
+    prior: 'a moved text file',
+    active: 'garden.yaml/photo.md',
+    saved: [savedDocument('garden.yaml', 'kept.yaml', ''), savedDocument('previous.md')],
+    preview: ['garden.yaml', 'previous.md'],
+    listed: [textDocument('kept.yaml'), page('new.md')],
+    answers: [
+      ['garden.yaml', ['garden.yaml/', 'garden.yaml/photo.md', 'previous.md']],
+      ['', ['garden.yaml/', 'garden.yaml/photo.md', 'kept.yaml', 'new.md']],
+    ],
+  },
+  {
+    prior: 'a moved image',
+    active: 'garden.png/photo.md',
+    saved: [savedImage('garden.png', 'kept.png'), savedDocument('previous.md')],
+    preview: ['garden.png', 'previous.md'],
+    listed: [image('kept.png'), page('new.md')],
+    answers: [
+      ['garden.png', ['garden.png/', 'garden.png/photo.md', 'previous.md']],
+      ['', ['garden.png/', 'garden.png/photo.md', 'kept.png', 'new.md']],
+    ],
+  },
+  {
+    prior: 'a moved page below a refreshed root',
+    active: 'zone/garden.md/photo.md',
+    saved: [
+      savedFolder('zone'),
+      savedDocument('zone/garden.md', 'zone/garden.md.md'),
+      savedDocument('zone/previous.md'),
+    ],
+    preview: ['zone/', 'zone/garden.md', 'zone/previous.md'],
+    listed: [page('zone/garden.md.md'), page('new.md')],
+    answers: [
+      ['', ['zone/', 'zone/garden.md', 'zone/previous.md', 'new.md']],
+      [
+        'zone/garden.md',
+        ['zone/', 'zone/garden.md/', 'zone/garden.md/photo.md', 'zone/previous.md', 'new.md'],
+      ],
+      [
+        'zone',
+        ['zone/', 'zone/garden.md/', 'zone/garden.md/photo.md', 'zone/garden.md.md', 'new.md'],
+      ],
+    ],
+  },
+  {
+    prior: 'a moved page above two pending listings',
+    active: 'garden.md/album/photo.md',
+    saved: [savedDocument('garden.md', 'garden.md.md'), savedDocument('previous.md')],
+    preview: ['garden.md', 'previous.md'],
+    listed: [page('garden.md.md'), page('garden.md/inside.md'), page('new.md')],
+    answers: [
+      [
+        'garden.md/album',
+        ['garden.md/', 'garden.md/album/', 'garden.md/album/photo.md', 'previous.md'],
+      ],
+      [
+        'garden.md',
+        [
+          'garden.md/',
+          'garden.md/album/',
+          'garden.md/album/photo.md',
+          'garden.md/inside.md',
+          'previous.md',
+        ],
+      ],
+      [
+        '',
+        [
+          'garden.md/',
+          'garden.md/album/',
+          'garden.md/album/photo.md',
+          'garden.md/inside.md',
+          'garden.md.md',
+          'new.md',
+        ],
+      ],
+    ],
+  },
+] satisfies readonly {
+  prior: string;
+  active: string;
+  saved: readonly object[];
+  preview: readonly string[];
+  listed: readonly FileEntry[];
+  answers: readonly (readonly [folderPath: string, shows: readonly string[]])[];
+}[]) {
+  test(`Files shows the active child before its parent refreshes with ${prior}`, async () => {
+    scenario.activeDoc = active;
+    scenario.project = [...listed, page(active)];
+    const answerFolder = await reopenBrain(saved);
+    await waitFor(() => expect(visibleOrder()).toEqual(preview));
+
+    for (const [folderPath, shows] of answers) {
+      await answerFolder(folderPath);
+      await waitFor(() => expect(visibleOrder()).toEqual(shows));
+    }
+
+    expect(row(active).getAttribute('aria-selected')).toBe('true');
+  });
+}
+
+test('Files shows a page that takes the name of an open folder in a long list', async () => {
+  const notes = Array.from({ length: 250 }, (_, index) => page(`note-${index}.md`));
+  scenario.project = [page('garden.md/photo.md'), ...notes];
+  const answerFolder = await reopenBrain([]);
+  await answerFolder('');
+  await userEvent.click(await waitFor(() => row('garden.md/')));
+  await answerFolder('garden.md');
+  await waitFor(() =>
+    expect(visibleOrder().slice(0, 2)).toEqual(['garden.md/', 'garden.md/photo.md']),
+  );
+
+  scenario.project = [page('garden.md'), ...notes];
+  act(() => emitDocumentsChanged(['files'], { dirs: ['', 'garden.md'] }));
+  await answerFolder('');
+
+  await waitFor(() => expect(visibleOrder().slice(0, 2)).toEqual(['garden.md', 'note-0.md']));
+});
 
 describe('Folders first, nested files', () => {
   test('a page holds its same-name files under a collapsed disclosure, and folders stay separate', async () => {

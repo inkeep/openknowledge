@@ -500,6 +500,152 @@ describe('FileTreeListingController after a local removal', () => {
   );
 });
 
+describe('FileTreeListingController when a page and a folder trade a name', () => {
+  const page = (documentPath: string): FileEntry => ({
+    kind: 'document',
+    documentPath,
+    docExt: '.md',
+    size: 1,
+    modified: '',
+  });
+
+  const folder = (path: string): FileEntry => ({
+    kind: 'folder',
+    path,
+    size: 0,
+    modified: '',
+    hasChildren: true,
+  });
+
+  test.for([
+    { listedOn: 'the first page', listed: [page('garden.md'), page('other.md')] },
+    { listedOn: 'a later page', listed: [page('a-first.md'), page('garden.md')] },
+  ])(
+    'the page replaces the folder when it is on $listedOn of the refreshed parent',
+    async ({ listed }) => {
+      const directories = new Map<string, FileEntry[]>([
+        ['', [folder('garden.md'), page('other.md')]],
+        ['garden.md', [page('garden.md/photo.md')]],
+      ]);
+      const controller = new FileTreeListingController({
+        source: source(directories, []),
+        pageSize: 1,
+        retainedEntryBudget: 100,
+        isRelaunchInFlight: () => false,
+      });
+      onTestFinished(() => controller.dispose());
+      controller.configure({ visibility, sort: DEFAULT_DIRECTORY_SORT, messages });
+      controller.start();
+      await settle();
+      controller.observeExpandedFolderPaths(['garden.md/']);
+      await settle();
+      const shown = () => controller.getSnapshot().entries.map(fileEntryToTreePath).sort();
+      expect(shown()).toEqual(['garden.md/', 'garden.md/photo.md']);
+
+      directories.set('', listed);
+      controller.handleFilesChanged(['']);
+      await settle();
+      controller.loadMore('');
+      await settle();
+
+      expect(shown()).toEqual(listed.map(fileEntryToTreePath));
+    },
+  );
+
+  test('a folder replaces a page created here moments ago', async () => {
+    const directories = new Map([['', [page('other.md')]]]);
+    const controller = new FileTreeListingController({
+      source: source(directories, []),
+      pageSize: 10,
+      retainedEntryBudget: 100,
+      isRelaunchInFlight: () => false,
+    });
+    onTestFinished(() => controller.dispose());
+    controller.configure({ visibility, sort: DEFAULT_DIRECTORY_SORT, messages });
+    controller.start();
+    await settle();
+    const created = page('garden.md');
+    controller.recordOptimisticAdd(created);
+    controller.setEntries((shown) => [...shown, created]);
+
+    directories.set('', [folder('garden.md'), page('other.md')]);
+    controller.handleFilesChanged(['']);
+    await settle();
+
+    expect(controller.getSnapshot().entries.map(fileEntryToTreePath).sort()).toEqual([
+      'garden.md/',
+      'other.md',
+    ]);
+  });
+
+  test.for([
+    {
+      outdated: 'the folder a page replaced',
+      latePath: 'garden.md',
+      lateEntries: [page('garden.md/photo.md')],
+      current: new Map([['', [page('garden.md')]]]),
+      shows: ['garden.md'],
+    },
+    {
+      outdated: 'the page a folder replaced',
+      latePath: '',
+      lateEntries: [page('garden.md')],
+      current: new Map([
+        ['', [folder('garden.md')]],
+        ['garden.md', [page('garden.md/photo.md')]],
+      ]),
+      shows: ['garden.md/', 'garden.md/photo.md'],
+    },
+    {
+      outdated: 'the page an empty folder replaced',
+      latePath: '',
+      lateEntries: [page('garden.md')],
+      current: new Map([
+        ['', [{ ...folder('garden.md'), hasChildren: false }]],
+        ['garden.md', []],
+      ]),
+      shows: ['garden.md/'],
+    },
+  ])(
+    'a late answer that still lists $outdated is read again',
+    async ({ latePath, lateEntries, current, shows }) => {
+      const live = source(current, []);
+      const late = Promise.withResolvers<DirectoryPageResult>();
+      let answersLate = true;
+      const controller = new FileTreeListingController({
+        source: {
+          ...live,
+          async listPage(request) {
+            if (request.path === latePath && answersLate) {
+              answersLate = false;
+              return late.promise;
+            }
+            return current.has(request.path) ? live.listPage(request) : { kind: 'missing' };
+          },
+        },
+        pageSize: 10,
+        retainedEntryBudget: 100,
+        isRelaunchInFlight: () => false,
+      });
+      onTestFinished(() => controller.dispose());
+      controller.configure({ visibility, sort: DEFAULT_DIRECTORY_SORT, messages });
+      controller.start();
+      controller.ensureDirectoriesLoaded(['garden.md']);
+      await settle();
+      const shown = () => controller.getSnapshot().entries.map(fileEntryToTreePath).sort();
+      expect(shown()).toEqual(shows);
+
+      late.resolve({
+        kind: 'page',
+        page: { entries: lateEntries, nextCursor: null, revision: '0' },
+      });
+      await settle();
+
+      expect(shown()).toEqual(shows);
+    },
+  );
+});
+
 describe('FileTreeListingController at scale', () => {
   test('browsing 60,000 entries keeps the cache within its entry budget at one request per uncached folder', async () => {
     const directories = corpus(200, 300);

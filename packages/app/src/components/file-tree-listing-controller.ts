@@ -10,7 +10,11 @@ import {
   type Freshness,
   stampFetch,
 } from '@/lib/return-refresh';
-import { fileEntryToTreePath, folderPathToTreeDirectoryPath } from './file-tree-adapter';
+import {
+  collectTreeFolderPathsFromDocuments,
+  fileEntryToTreePath,
+  folderPathToTreeDirectoryPath,
+} from './file-tree-adapter';
 import type {
   DirectoryListingMessages,
   DirectoryListingSource,
@@ -22,6 +26,7 @@ import {
   pruneDirectoryContents,
   spliceDirectoryWindow,
   upsertDirectoryEntries,
+  withoutContradictedRows,
 } from './file-tree-merge';
 import { entryIdentity } from './file-tree-operations';
 import { compareFileEntries } from './file-tree-sort';
@@ -641,16 +646,22 @@ export class FileTreeListingController {
     return link === undefined ? key : `link:${link}/${key}`;
   }
 
-  #conflictsWithNewerLocation(path: string, entries: FileEntry[], startedAt: number) {
+  #conflictsWithNewerListing(path: string, entries: FileEntry[], startedAt: number) {
     if (startedAt === this.#listingVersion) return false;
     const keys = new Set(entries.map((entry) => entry.entryKey));
     const view = this.#childrenView(path);
+    const compatible = new Set(
+      withoutContradictedRows(this.#snapshot.entries, treeDirectory(path), entries),
+    );
+    const listedSince = (folderPath: string) =>
+      (this.#directory(folderPath)?.listedAt ?? startedAt) > startedAt;
     return this.#snapshot.entries.some((entry) => {
-      if (!entry.entryKey || !keys.has(entry.entryKey)) return false;
       const parent = folderPathOfTreeDirectory(entryParentPath(fileEntryToTreePath(entry)));
+      if (!compatible.has(entry))
+        return listedSince(parent) || (isFolderEntry(entry) && listedSince(entry.path));
+      if (!entry.entryKey || !keys.has(entry.entryKey)) return false;
       if (parent === path || this.#childrenView(parent) !== view) return false;
-      const meta = this.#directory(parent);
-      return meta !== undefined && meta.listedAt > startedAt;
+      return listedSince(parent);
     });
   }
 
@@ -791,7 +802,8 @@ export class FileTreeListingController {
       this.#savedDirectories.add('');
       for (const entry of entries)
         this.#savedDirectories.add(entryParentPath(fileEntryToTreePath(entry)));
-      this.#commit([...entries]);
+      const folders = new Set(collectTreeFolderPathsFromDocuments(entries));
+      this.#commit(entries.filter((entry) => !folders.has(`${fileEntryToTreePath(entry)}/`)));
       this.#update({ loading: false });
       this.#publishLoading();
     });
@@ -1136,7 +1148,7 @@ export class FileTreeListingController {
       if ((request.rerun || probeMismatch || sortChanged) && result.kind !== 'missing') continue;
       if (
         result.kind === 'window' &&
-        this.#conflictsWithNewerLocation(path, result.entries, result.startedAt)
+        this.#conflictsWithNewerListing(path, result.entries, result.startedAt)
       )
         continue;
       const confirmedByProbe = request.probedRevision !== undefined && result.kind === 'window';
@@ -1183,7 +1195,7 @@ export class FileTreeListingController {
         newlyNonemptyFolders.push(folderPathOfTreeDirectory(treePath));
       }
     }
-    let next = this.#snapshot.entries as FileEntry[];
+    let next = withoutContradictedRows(this.#snapshot.entries, treeDirectory(path), result.entries);
     if (this.#isPinned(path)) next = ensureFolderEntries(next, [path]);
     this.#directories.set(this.#directoryKey(path), {
       path,
@@ -1198,7 +1210,7 @@ export class FileTreeListingController {
       stale: false,
       freshness: createFreshness(BRAIN_CHANGES, stamp),
     });
-    const keptChildFolders = complete ? [] : this.#keptChildFolders(path, result.entries);
+    const keptChildFolders = complete ? [] : this.#keptChildFolders(path, next, result.entries);
     next = spliceDirectoryWindow(next, treeDirectory(path), result.entries, {
       complete,
       confirmedFolders,
@@ -1346,11 +1358,15 @@ export class FileTreeListingController {
       this.#discardPrefetch(path);
   }
 
-  #keptChildFolders(path: string, windowEntries: readonly FileEntry[]): string[] {
+  #keptChildFolders(
+    path: string,
+    entries: readonly FileEntry[],
+    windowEntries: readonly FileEntry[],
+  ): string[] {
     const prefix = treeDirectory(path);
     const listed = new Set(windowEntries.map((entry) => fileEntryToTreePath(entry)));
     const kept: string[] = [];
-    for (const entry of this.#snapshot.entries) {
+    for (const entry of entries) {
       if (!isFolderEntry(entry)) continue;
       const treePath = fileEntryToTreePath(entry);
       if (!isDirectChild(prefix, treePath) || listed.has(treePath)) continue;
@@ -1412,7 +1428,7 @@ export class FileTreeListingController {
     if (
       result.kind === 'stale' ||
       (result.kind === 'page' &&
-        this.#conflictsWithNewerLocation(path, result.page.entries, startedAt)) ||
+        this.#conflictsWithNewerListing(path, result.page.entries, startedAt)) ||
       (result.kind === 'missing' && request.confirmedFolders?.has(treeDirectory(path)))
     ) {
       void this.#loadWindow(path, 'refresh');
@@ -1440,7 +1456,10 @@ export class FileTreeListingController {
     meta.revision = result.page.revision;
     meta.lastUsedAt = this.#now();
     this.#confirmNewlyListedFolders(result.page.entries);
-    const entries = upsertDirectoryEntries(this.#snapshot.entries, result.page.entries);
+    const entries = upsertDirectoryEntries(
+      withoutContradictedRows(this.#snapshot.entries, treeDirectory(path), result.page.entries),
+      result.page.entries,
+    );
     this.#commit(entries);
     this.#noteConnectivityRecovered();
     this.#publishPaging();

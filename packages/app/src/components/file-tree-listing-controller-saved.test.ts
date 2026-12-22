@@ -1,5 +1,6 @@
 import { DEFAULT_DIRECTORY_SORT } from '@inkeep/openknowledge-core';
 import { afterEach, describe, expect, test, vi } from 'vitest';
+import { fileEntryToTreePath } from './file-tree-adapter';
 import { FileTreeListingController } from './file-tree-listing-controller';
 import type { DirectoryListingSource } from './file-tree-listing-source';
 import type { FileEntry } from './file-tree-utils';
@@ -176,6 +177,64 @@ describe('the file tree on a load with a tree saved on this device', () => {
       'notes/agenda',
       'notes/plan',
     ]);
+  });
+
+  test('a folder that answers before its parent takes the place of a saved file at or above its path', async () => {
+    const held = heldSource();
+    const controller = controllerFor(held.source, {
+      read: async () => [
+        doc('garden.md'),
+        doc('garden.md.md'),
+        doc('previous.md'),
+        doc('deleted.md'),
+      ],
+      write: () => {},
+    });
+    controller.start();
+    controller.ensureDirectoriesLoaded(['garden.md', 'garden.md/album']);
+    await settle();
+    const created = doc('created.md');
+    controller.recordOptimisticAdd(created);
+    controller.setEntries((shown) => [
+      ...shown.filter((entry) => fileEntryToTreePath(entry) !== 'deleted.md'),
+      created,
+    ]);
+
+    held.release('garden.md/album', [doc('garden.md/album/photo.md')]);
+    await settle();
+
+    expect(shownNames(controller)).toEqual([
+      'created.md',
+      'garden.md.md',
+      'garden.md/',
+      'garden.md/album/',
+      'garden.md/album/photo.md',
+      'previous.md',
+    ]);
+
+    held.release('', [folder('garden.md'), doc('garden.md.md'), created]);
+    await settle();
+
+    expect(shownNames(controller)).toEqual([
+      'created.md',
+      'garden.md.md',
+      'garden.md/',
+      'garden.md/album/',
+      'garden.md/album/photo.md',
+    ]);
+  });
+
+  test('a saved tree that has a file and a folder at one path shows the folder', async () => {
+    const held = heldSource();
+    const controller = controllerFor(held.source, {
+      read: async () => [doc('garden.md'), doc('garden.md/photo.md'), doc('garden.md.md')],
+      write: () => {},
+    });
+
+    controller.start();
+    await settle();
+
+    expect(shownNames(controller)).toEqual(['garden.md.md', 'garden.md/photo.md']);
   });
 
   test('a saved tree that arrives after the first listing is not shown', async () => {

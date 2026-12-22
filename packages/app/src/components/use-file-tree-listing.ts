@@ -46,10 +46,18 @@ const FILE_TREE_SNAPSHOT_KEY = 'file-tree';
 const FILE_TREE_SNAPSHOT_VERSION = 1;
 const STORED_PATH = 'docName';
 
+function savedByPageStem(entry: unknown): boolean {
+  if (typeof entry !== 'object' || entry === null) return false;
+  if (!(STORED_PATH in entry) || !('docExt' in entry)) return false;
+  const { [STORED_PATH]: path, docExt } = entry;
+  return typeof path === 'string' && typeof docExt === 'string' && !path.endsWith(docExt);
+}
+
 export function savedFileTreeFromRecord(saved: unknown): readonly FileEntry[] | null {
   if (typeof saved !== 'object' || saved === null || Array.isArray(saved)) return null;
   const record = saved as { v?: unknown; entries?: unknown };
   if (record.v !== FILE_TREE_SNAPSHOT_VERSION || !Array.isArray(record.entries)) return null;
+  if (record.entries.some(savedByPageStem)) return null;
   return record.entries.map((entry: unknown) => {
     if (typeof entry !== 'object' || entry === null || !(STORED_PATH in entry)) return entry;
     const { [STORED_PATH]: documentPath, ...rest } = entry;
