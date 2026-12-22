@@ -3619,9 +3619,6 @@ msgstr "আপনার ফাইলের পাশেই Claude Code বা Co
 msgid "Chats inside OpenKnowledge already have this brain's skills."
 msgstr "OpenKnowledge-এর ভেতরের আলাপে এই ব্রেইনের স্কিল আগে থেকেই আছে।"
 
-msgid "Check {name} again"
-msgstr "{name} আবার যাচাই করুন"
-
 msgid "Check again"
 msgstr "আবার যাচাই করুন"
 

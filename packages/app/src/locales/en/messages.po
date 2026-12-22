@@ -3619,9 +3619,6 @@ msgstr "Chat with Claude Code or Codex next to your files."
 msgid "Chats inside OpenKnowledge already have this brain's skills."
 msgstr "Chats inside OpenKnowledge already have this brain's skills."
 
-msgid "Check {name} again"
-msgstr "Check {name} again"
-
 msgid "Check again"
 msgstr "Check again"
 

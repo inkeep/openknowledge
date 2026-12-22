@@ -3619,9 +3619,6 @@ msgstr "파일 바로 옆에서 Claude Code 또는 Codex와 채팅하세요."
 msgid "Chats inside OpenKnowledge already have this brain's skills."
 msgstr "OpenKnowledge 안의 채팅에는 이미 이 브레인의 스킬이 있습니다."
 
-msgid "Check {name} again"
-msgstr "{name} 다시 확인"
-
 msgid "Check again"
 msgstr "다시 확인"
 

@@ -3619,9 +3619,6 @@ msgstr "अपनी फ़ाइलों के साथ ही Claude Code �
 msgid "Chats inside OpenKnowledge already have this brain's skills."
 msgstr "OpenKnowledge के अंदर की चैट में इस ब्रेन की स्किल पहले से मौजूद हैं।"
 
-msgid "Check {name} again"
-msgstr "{name} को दोबारा जाँचें"
-
 msgid "Check again"
 msgstr "फिर से जाँचें"
 

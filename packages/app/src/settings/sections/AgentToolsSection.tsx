@@ -148,6 +148,23 @@ function ToolsContent({
       abandoned.abort();
     };
   }, [applyConnections, attempt]);
+  const checkedFrom = useRef<{ agentId: AgentId; checking: boolean } | null>(null);
+  useEffect(() => {
+    const from = checkedFrom.current;
+    if (from === null) return;
+    if (attempt !== null) {
+      from.checking = true;
+      return;
+    }
+    if (!from.checking) return;
+    checkedFrom.current = null;
+    const focused = title.current?.ownerDocument.activeElement;
+    if (focused !== null && focused !== undefined && focused !== focused.ownerDocument.body) return;
+    (rowNodes.current.get(from.agentId)?.querySelector('button') ?? title.current)?.focus();
+  }, [attempt]);
+  function followFocus(agentId: AgentId) {
+    if (checkedFrom.current !== null) checkedFrom.current.agentId = agentId;
+  }
   function detectedOnDevice(agentId: AgentId): true | null {
     const cli = TERMINAL_CLI_IDS.find((id) => agentIdForTerminalCli(id) === agentId);
     const target = AGENT_REGISTRY[agentId].external?.targetId;
@@ -278,6 +295,9 @@ function ToolsContent({
             description={null}
           />
         ) : null}
+        <span role="status" className="sr-only">
+          {attempt !== null && rows.some((row) => row.blocked !== null) ? t`Checking` : null}
+        </span>
         <SettingsActionGroup>
           {rows.map(
             ({
@@ -323,12 +343,17 @@ function ToolsContent({
                             size="sm"
                             className="shrink-0"
                             variant="outline-mono"
-                            aria-label={t`Check ${name} again`}
                             aria-describedby={statusId}
                             disabled={attempt !== null}
                             focusableWhenDisabled
-                            onClick={() => sendRead({ kind: 'invalidated' })}
-                          >{t`Check again`}</Button>
+                            onFocus={() => followFocus(agentId)}
+                            onClick={() => {
+                              checkedFrom.current = { agentId, checking: false };
+                              sendRead({ kind: 'invalidated' });
+                            }}
+                          >
+                            {attempt === null ? t`Check again` : t`Checking`}
+                          </Button>
                         )}
                         {action === null ? null : (
                           <Button
@@ -343,6 +368,9 @@ function ToolsContent({
                                   : t`Set up ${name}`
                             }
                             aria-describedby={statusId}
+                            disabled={attempt !== null}
+                            focusableWhenDisabled
+                            onFocus={() => followFocus(agentId)}
                             onClick={() => chooseConfigure(agentId)}
                           >
                             {action === 'update'

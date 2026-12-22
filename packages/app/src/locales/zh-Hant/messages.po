@@ -3619,9 +3619,6 @@ msgstr "在檔案旁與 Claude Code 或 Codex 聊天。"
 msgid "Chats inside OpenKnowledge already have this brain's skills."
 msgstr "OpenKnowledge 中的對話已經可以使用此大腦的技能。"
 
-msgid "Check {name} again"
-msgstr "再次檢查 {name}"
-
 msgid "Check again"
 msgstr "重新檢查"
 

@@ -736,13 +736,14 @@ test('an app with nothing OpenKnowledge can set up yet says why and can check ag
   expect(within(row).queryByText('MCP')).toBeNull();
   expect(within(row).queryByRole('button', { name: 'Set up Antigravity' })).toBeNull();
   expect(row).toHaveAccessibleDescription('Not connected Open Antigravity once, then check again.');
-  await within(row).getByRole('button', { name: 'Check Antigravity again' }).click();
+  await within(row).getByRole('button', { name: 'Check again' }).click();
   const opened = await screen.findByRole('group', { name: 'Antigravity' });
-  await within(opened).findByRole('button', { name: 'Set up Antigravity' });
+  const setUp = await within(opened).findByRole('button', { name: 'Set up Antigravity' });
+  await vi.waitFor(() => expect(setUp).toHaveFocus());
   expect(opened.textContent).not.toContain('once, then check again');
 });
 
-test('every app mark stays visible against its row in the dark theme', async () => {
+test('every single-color app mark stays visible against its row in the dark theme', async () => {
   localStorage.setItem('ok-theme-v1', 'dark');
   onTestFinished(() => localStorage.removeItem('ok-theme-v1'));
   mountSettingsSection(() => (
@@ -783,9 +784,10 @@ test('every app mark stays visible against its row in the dark theme', async () 
       if (mark === null) return [];
       const back = luminance(backgroundOf(row));
       const fills = [mark, ...mark.querySelectorAll('*')]
+        .filter((node) => node.closest('mask, defs, clipPath') === null)
         .map((node) => getComputedStyle(node).fill)
         .filter((fill) => fill !== 'none' && !fill.startsWith('url('));
-      if (fills.length === 0) return [];
+      if (fills.length === 0) return [[row.getAttribute('aria-label'), 'unmeasured']];
       const best = Math.max(
         ...fills.map((fill) => {
           const front = luminance(fill);
@@ -794,5 +796,122 @@ test('every app mark stays visible against its row in the dark theme', async () 
       );
       return best < 3 ? [[row.getAttribute('aria-label'), Number(best.toFixed(2))]] : [];
     });
-  expect(weakest).toEqual([]);
+  expect(weakest).toEqual([['Codex', 'unmeasured']]);
+});
+
+test('while Check again runs, it says so and no setup dialog can open on the old answer', async () => {
+  const blocked = connectionSnapshot(['antigravity', 'claude'], {
+    'antigravity/mcp/user/config-entry': { state: 'structural-na' },
+    'antigravity/skill/user/skill-bundle-copy': { state: 'structural-na' },
+    'claude/mcp/user/config-entry': { state: 'satisfied' },
+    'claude/skill/user/skill-bundle-copy': { state: 'satisfied' },
+  });
+  let release: (() => void) | undefined;
+  let reads = 0;
+  mountSettingsSection(() => (
+    <AgentToolsSection
+      installed={noInstalledTools}
+      applyConnections={async () => {
+        reads += 1;
+        if (reads > 1) await new Promise<void>((resolve) => (release = resolve));
+        return connectionAnswer(blocked);
+      }}
+    />
+  ));
+  const row = await screen.findByRole('group', { name: 'Antigravity' });
+  const check = within(row).getByRole('button', { name: 'Check again' });
+  check.focus();
+  await check.click();
+  await within(row).findByText('Checking', { selector: 'button' });
+  expect(screen.getByText('Checking', { selector: '[role="status"]' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Manage Claude' })).toHaveAttribute(
+    'aria-disabled',
+    'true',
+  );
+  expect(check).toHaveFocus();
+  release?.();
+  await within(row).findByText('Check again');
+  expect(within(row).getByRole('button', { name: 'Check again' })).toHaveFocus();
+  expect(screen.getByRole('button', { name: 'Manage Claude' })).toHaveAttribute(
+    'aria-disabled',
+    'false',
+  );
+});
+
+function heldSecondRead(
+  firstStates: Parameters<typeof connectionSnapshot>[1],
+  laterStates: Parameters<typeof connectionSnapshot>[1],
+) {
+  let release: (() => void) | undefined;
+  let reads = 0;
+  mountSettingsSection(() => (
+    <AgentToolsSection
+      installed={noInstalledTools}
+      applyConnections={async () => {
+        reads += 1;
+        if (reads === 1)
+          return connectionAnswer(
+            connectionSnapshot(['antigravity', 'claude', 'cursor'], firstStates),
+          );
+        await new Promise<void>((resolve) => (release = resolve));
+        return connectionAnswer(
+          connectionSnapshot(['antigravity', 'claude', 'cursor'], laterStates),
+        );
+      }}
+    />
+  ));
+  return () => release?.();
+}
+
+test('focus left elsewhere during Check again stays where the user put it', async () => {
+  const states = {
+    'antigravity/mcp/user/config-entry': { state: 'structural-na' },
+    'antigravity/skill/user/skill-bundle-copy': { state: 'structural-na' },
+  } as const;
+  const release = heldSecondRead(states, {});
+  const row = await screen.findByRole('group', { name: 'Antigravity' });
+  const check = within(row).getByRole('button', { name: 'Check again' });
+  check.focus();
+  await check.click();
+  await within(row).findByText('Checking', { selector: 'button' });
+  const elsewhere = document.createElement('button');
+  elsewhere.textContent = 'Elsewhere';
+  document.body.append(elsewhere);
+  elsewhere.focus();
+  release();
+  await within(row).findByRole('button', { name: 'Set up Antigravity' });
+  await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve)));
+  expect(elsewhere).toHaveFocus();
+  elsewhere.remove();
+});
+
+test('when the focused row is the one that can now be set up, focus goes to its Set up', async () => {
+  const blocked = { state: 'structural-na' } as const;
+  const release = heldSecondRead(
+    {
+      'antigravity/mcp/user/config-entry': blocked,
+      'antigravity/skill/user/skill-bundle-copy': blocked,
+      'cursor/mcp/user/config-entry': blocked,
+      'cursor/skill/user/skill-bundle-copy': blocked,
+      'cursor/cli/user/cli-route': blocked,
+      'cursor/mcp/project/config-entry': blocked,
+    },
+    {
+      'antigravity/mcp/user/config-entry': blocked,
+      'antigravity/skill/user/skill-bundle-copy': blocked,
+    },
+  );
+  const first = await screen.findByRole('group', { name: 'Antigravity' });
+  const check = within(first).getByRole('button', { name: 'Check again' });
+  check.focus();
+  await check.click();
+  const cursor = screen.getByRole('group', { name: 'Cursor' });
+  await within(cursor).findByText('Checking', { selector: 'button' });
+  within(cursor).getByRole('button', { name: 'Checking' }).focus();
+  release();
+  const setUp = await within(await screen.findByRole('group', { name: 'Cursor' })).findByRole(
+    'button',
+    { name: 'Set up Cursor' },
+  );
+  await vi.waitFor(() => expect(setUp).toHaveFocus());
 });
