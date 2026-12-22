@@ -16,6 +16,7 @@ import {
 } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { request as httpRequest } from 'node:http';
+import { syncBuiltinESMExports } from 'node:module';
 import { createServer as createNetServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, relative, resolve } from 'node:path';
@@ -32,6 +33,7 @@ import {
   stopProcessCommand,
 } from '@inkeep/openknowledge-server';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
+import { packagedAppRoot } from '../brain/cli-install-kind.ts';
 import { UnsafeBrainFolderError } from './brain-folder-location.ts';
 import { CHAIN_V2, CHAIN_WIN_V1 } from './editors.ts';
 import {
@@ -2005,6 +2007,35 @@ describe('parseOnlyModule', () => {
 });
 
 describe('resolveBundledReactShellDir (candidate-path probe)', () => {
+  test('bundled CLI discovery finds the shell and installation without opening the Electron archive', () => {
+    const resources = mkdtempSync(join(tmpdir(), 'ok-cli-resources-'));
+    onTestFinished(() => rmSync(resources, { recursive: true, force: true }));
+    const cli = join(resources, 'cli', 'dist');
+    const archive = join(resources, 'app.asar');
+    mkdirSync(cli, { recursive: true });
+    mkdirSync(join(resources, 'app'));
+    writeFileSync(archive, '');
+    const builtin = process.getBuiltinModule;
+    const fs = builtin('node:fs');
+    const original = { existsSync: fs.existsSync };
+    const modules = vi
+      .spyOn(process, 'getBuiltinModule')
+      .mockImplementation((name) => (name === 'node:original-fs' ? original : builtin(name)));
+    const patched = vi.spyOn(fs, 'existsSync');
+    onTestFinished(() => {
+      patched.mockRestore();
+      modules.mockRestore();
+      syncBuiltinESMExports();
+    });
+    syncBuiltinESMExports();
+    expect(existsSync(archive)).toBe(true);
+    expect(patched).toHaveBeenCalledWith(archive);
+    patched.mockClear();
+    expect(resolveBundledReactShellDir(undefined, cli)).toBe(join(resources, 'app'));
+    expect(packagedAppRoot(join(cli, 'cli.mjs'))).toBe(resources);
+    expect(patched).not.toHaveBeenCalledWith(archive);
+  });
+
   test('returns the first candidate that exists', () => {
     const dir = resolveBundledReactShellDir(() => true);
     expect(dir).not.toBeUndefined();

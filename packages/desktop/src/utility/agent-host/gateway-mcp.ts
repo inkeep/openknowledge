@@ -1,6 +1,6 @@
-import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { currentDesktopProduct, resolveDesktopProductName } from '@inkeep/openknowledge-core';
+import { desktopResourceExists } from '@inkeep/openknowledge-core/brain-discovery';
 import {
   type ChatGatewayClaim,
   mintChatGatewayToken,
@@ -37,7 +37,7 @@ export async function gatewayMcpFor(
     client: 'cli',
     expectation:
       resolveDesktopProductName() === 'oss'
-        ? existsSync(join(process.resourcesPath, 'app.asar'))
+        ? desktopResourceExists(join(process.resourcesPath, 'app.asar'))
           ? ossGatewayExpectation(process.resourcesPath, process.env.OK_CLOUD_ORIGIN)
           : desktopGatewayExpectation(
               readOssServeBuild(join(__dirname, '..')),

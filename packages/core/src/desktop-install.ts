@@ -1,8 +1,15 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { desktopGatewayExpectation } from './background-host/gateway/owner-proof.ts';
 import type { DesktopProductName } from './constants/product.ts';
 import { type DesktopBuild, decodeDesktopBuild } from './desktop-build.ts';
+
+export function desktopResourceExists(path: string): boolean {
+  const originalFs = process.getBuiltinModule('node:original-fs') as
+    | { existsSync: typeof existsSync }
+    | undefined;
+  return (originalFs?.existsSync ?? existsSync)(path);
+}
 
 export function readDesktopBuild(resources: string, slot: DesktopProductName): DesktopBuild {
   return readBuild(resources, slot, 'build');

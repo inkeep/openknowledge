@@ -1,4 +1,5 @@
-import { existsSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import {
   type ControlClient,
   connectControlSocket,
@@ -6,13 +7,19 @@ import {
   ICON_CLOSE_ASK,
   QUIT_REQUEST,
 } from '@inkeep/openknowledge-core/server';
+import { isProcessAlive, readServerLock, retireSecretPath } from '@inkeep/openknowledge-server';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { createBackgroundHostClient } from '../../../../desktop/src/main/background/client/host-client.ts';
 import { BackgroundHostDrainError } from '../../../../desktop/src/main/background/client/update-drain.ts';
 import { createUpdatePreparation } from '../../../../desktop/src/main/update-preparation.ts';
 import { inProcessHost } from '../../brain-checks/brain-checks.test-helper.ts';
 import { PACKAGE_VERSION } from '../../constants.ts';
-import { createHostHome, type HostHome } from '../testing/host-process.test-helper.ts';
+import {
+  CLI_ENTRY,
+  createHostHome,
+  type HostHome,
+  stopHostAndServers,
+} from '../testing/host-process.test-helper.ts';
 import { type BackgroundHost, runBackgroundHost } from './run-host.ts';
 
 const retention = vi.hoisted(() => ({
@@ -22,6 +29,9 @@ const retention = vi.hoisted(() => ({
   starts: 0,
   preparation: null as Promise<void> | null,
   entered: null as (() => void) | null,
+  syncCloseBegan: null as (() => void) | null,
+  syncClosing: null as Promise<void> | null,
+  retiring: null as (() => void) | null,
   supervisorClosing: null as (() => void) | null,
   supervisorRelease: null as Promise<void> | null,
 }));
@@ -34,6 +44,10 @@ vi.mock('../children/supervisor.ts', async (importOriginal) => {
       const created = original.createBrainSupervisor(...args);
       return {
         ...created,
+        retireForUpdate(deadlineAt: number) {
+          retention.retiring?.();
+          return created.retireForUpdate(deadlineAt);
+        },
         async close() {
           retention.supervisorClosing?.();
           await retention.supervisorRelease;
@@ -82,6 +96,8 @@ vi.mock('../sync/sync.ts', async (importOriginal) => {
         },
         async close() {
           retention.closes++;
+          retention.syncCloseBegan?.();
+          await retention.syncClosing;
           await created.close();
         },
       };
@@ -100,6 +116,9 @@ beforeEach(() => {
   retention.starts = 0;
   retention.preparation = null;
   retention.entered = null;
+  retention.syncCloseBegan = null;
+  retention.syncClosing = null;
+  retention.retiring = null;
   retention.supervisorClosing = null;
   retention.supervisorRelease = null;
 });
@@ -118,6 +137,7 @@ afterEach(async () => {
 async function start() {
   const started = await runBackgroundHost({
     kind: 'app',
+    cliEntry: CLI_ENTRY,
     trigger: 'app',
     channel: 'cloud',
     home: home.home,
@@ -292,6 +312,161 @@ test('a held host refuses the desktop update gate before cleanup and succeeds af
     app.close();
   }
 });
+
+function windowsApp(running: { readonly host: BackgroundHost }) {
+  return createBackgroundHostClient({
+    paths: running.host.paths,
+    version: PACKAGE_VERSION,
+    platform: 'win32',
+    launch() {},
+    answers: {
+      promptFolder: async () => null,
+      confirmSeedFolder: async () => false,
+      updateFromCli: async () => null,
+    },
+    appBindings: () => [],
+    mirrorBindings() {},
+    currentPrincipal: () => null,
+    logger: { info() {}, warn() {}, error() {} },
+  });
+}
+
+const notesGitLock = () => join(home.home, 'notes', '.git', 'index.lock');
+
+async function startNotesServer(app: ReturnType<typeof windowsApp>) {
+  const folder = join(home.home, 'notes');
+  const git = join(folder, '.git');
+  mkdirSync(git, { recursive: true });
+  writeFileSync(join(git, 'HEAD'), 'ref: refs/heads/main\n');
+  const { readStartBrainServerReply, START_BRAIN_SERVER_REQUEST } = await import(
+    '@inkeep/openknowledge-core/server'
+  );
+  const connection = await app.connectForOpen();
+  if (connection.kind !== 'connected') throw new Error(connection.message);
+  const started = readStartBrainServerReply(
+    await connection.control.request(START_BRAIN_SERVER_REQUEST, {
+      mode: 'start-or-reuse',
+      waiterId: 'update',
+      target: { kind: 'folder', folder },
+      serverOptions: { terminalAuthAvailable: false },
+    }),
+  );
+  if (started.kind !== 'ready') throw new Error(JSON.stringify(started));
+  expect(started.outcome).toBe('started');
+  return { pid: started.server.pid, lockDir: started.lockDir };
+}
+
+test('Windows installation waits for a Git hold to clear and retires the supervised server on retry', async () => {
+  const running = await start();
+  const app = windowsApp(running);
+  try {
+    const { pid, lockDir } = await startNotesServer(app);
+    writeFileSync(notesGitLock(), '');
+    await expect(app.drainForUpdate()).rejects.toMatchObject({ reason: 'incomplete' });
+    expect(isProcessAlive(pid)).toBe(true);
+    expect(readServerLock(lockDir)?.pid).toBe(pid);
+    expect(await running.client.request('status')).toMatchObject({ pid: process.pid });
+    expect(readFileSync(running.host.paths.logPath, 'utf8')).toContain(
+      'host stop refused reason=update: A Git operation is in progress in notes.',
+    );
+    rmSync(notesGitLock());
+    const retireFile = retireSecretPath(lockDir);
+    const unavailable = join(home.home, 'unavailable');
+    renameSync(retireFile, unavailable);
+    try {
+      await expect(app.drainForUpdate()).rejects.toMatchObject({ reason: 'incomplete' });
+      expect(isProcessAlive(pid)).toBe(true);
+      expect(readServerLock(lockDir)?.pid).toBe(pid);
+    } finally {
+      renameSync(unavailable, retireFile);
+    }
+    await app.drainForUpdate();
+    expect(isProcessAlive(pid)).toBe(false);
+    expect(readServerLock(lockDir)).toBeNull();
+    expect(await running.host.stopped).toBe('update');
+  } finally {
+    app.close();
+    rmSync(notesGitLock(), { force: true });
+    await running.host.stop('stop');
+    await stopHostAndServers(home.paths);
+  }
+}, 60_000);
+
+test.for([
+  { git: 'idle', outcome: 'retires the supervised server' },
+  { git: 'busy', outcome: 'is refused while a Git operation holds the server' },
+] as const)(
+  'a Windows installation that meets a Quit in progress $outcome',
+  async ({ git }) => {
+    const running = await start();
+    const app = windowsApp(running);
+    const quitting = Promise.withResolvers<void>();
+    const syncClosed = Promise.withResolvers<void>();
+    const retiring = Promise.withResolvers<void>();
+    retention.syncCloseBegan = quitting.resolve;
+    retention.syncClosing = syncClosed.promise;
+    retention.retiring = retiring.resolve;
+    try {
+      const { pid, lockDir } = await startNotesServer(app);
+      if (git === 'busy') writeFileSync(notesGitLock(), '');
+      void running.host.stop('quit');
+      await quitting.promise;
+      const drained = app.drainForUpdate().then(
+        () => 'drained',
+        (error: unknown) => error,
+      );
+      await Promise.race([retiring.promise, drained]);
+      syncClosed.resolve();
+      if (git === 'busy') {
+        expect(await drained).toMatchObject({ reason: 'incomplete' });
+        expect(isProcessAlive(pid)).toBe(true);
+      } else {
+        expect(await drained).toBe('drained');
+        expect(isProcessAlive(pid)).toBe(false);
+        expect(readServerLock(lockDir)).toBeNull();
+      }
+      expect(await running.host.stopped).toBe('quit');
+    } finally {
+      syncClosed.resolve();
+      app.close();
+      rmSync(notesGitLock(), { force: true });
+      await running.host.stop('stop');
+      await stopHostAndServers(home.paths);
+    }
+  },
+  60_000,
+);
+
+test('a stop asked for during a Windows installation goes ahead when a Git operation refuses the installation', async () => {
+  const running = await start();
+  const app = windowsApp(running);
+  const entered = Promise.withResolvers<void>();
+  const prepared = Promise.withResolvers<void>();
+  try {
+    const { pid } = await startNotesServer(app);
+    writeFileSync(notesGitLock(), '');
+    retention.preparation = prepared.promise;
+    retention.entered = entered.resolve;
+    const installation = expect(app.drainForUpdate()).rejects.toMatchObject({
+      reason: 'incomplete',
+    });
+    await entered.promise;
+    const stopped = running.client.request('stop');
+    const outcome = Promise.allSettled([stopped]);
+    await running.client.request('status');
+    prepared.resolve();
+    await installation;
+    expect(await outcome).toEqual([{ status: 'fulfilled', value: null }]);
+    expect(await running.host.stopped).toBe('stop');
+    expect(isProcessAlive(pid)).toBe(true);
+  } finally {
+    prepared.resolve();
+    app.close();
+    rmSync(notesGitLock(), { force: true });
+    await running.host.stop('stop');
+    await stopHostAndServers(home.paths);
+  }
+}, 60_000);
 
 test('an accepted update drain waits for gateway ownership release after the socket closes', async () => {
   const running = await start();

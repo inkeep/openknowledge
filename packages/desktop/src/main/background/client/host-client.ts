@@ -65,6 +65,7 @@ import {
   QUIT_WINDOWS_ASK,
   type QuitWindowsAnswer,
   type QuitWindowsReply,
+  REGISTERED_RETIRE_WAIT_MS,
   readClientInfo,
   registeredStartMs,
   relayMethod,
@@ -176,6 +177,7 @@ function branchQuestion(params: Record<string, unknown>) {
 }
 
 export interface BackgroundHostClientDeps {
+  readonly platform?: NodeJS.Platform;
   readonly paths: BackgroundHostPaths;
   readonly version: string;
   readonly launch: (trigger: AppLaunchTrigger, expectation?: GatewayExpectation) => void;
@@ -323,6 +325,7 @@ export function createGatewayEventReader(
 }
 
 export function createBackgroundHostClient(deps: BackgroundHostClientDeps): BackgroundHostClient {
+  const windowsInstall = (deps.platform ?? process.platform) === 'win32';
   const trayHosts = new WeakMap<ControlClient, Pick<GatewayDiscovery, 'pid' | 'startedAt'>>();
   let expectation = deps.expectation;
   let control: ControlClient | null = null;
@@ -1321,7 +1324,7 @@ export function createBackgroundHostClient(deps: BackgroundHostClientDeps): Back
       polling = state;
       if (control) sendPollingState(control);
     },
-    drainForUpdate(timeoutMs = 20_000) {
+    drainForUpdate(timeoutMs = 20_000 + (windowsInstall ? REGISTERED_RETIRE_WAIT_MS : 0)) {
       updateDrain ??= (async () => {
         waitingToResumeUpdate = false;
         if (reconnect) clearInterval(reconnect);
@@ -1355,7 +1358,7 @@ export function createBackgroundHostClient(deps: BackgroundHostClientDeps): Back
           temporary = true;
         }
         try {
-          await drain(client, timeoutMs);
+          await drain(client, timeoutMs, windowsInstall ? { windowsInstall: true } : {});
           waitingToResumeUpdate = true;
           closed = true;
         } catch (error) {

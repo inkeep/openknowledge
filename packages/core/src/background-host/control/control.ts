@@ -532,7 +532,9 @@ export interface ControlClient {
   close(): void;
 }
 
-export type DrainParams = { readonly replacing?: true };
+export type DrainParams =
+  | { readonly replacing?: true; readonly windowsInstall?: never }
+  | { readonly windowsInstall: true; readonly replacing?: never };
 
 export interface ControlDrainClient extends Pick<ControlClient, 'hello' | 'onClose' | 'close'> {
   request(

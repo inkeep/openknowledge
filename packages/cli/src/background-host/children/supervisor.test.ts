@@ -41,6 +41,7 @@ import {
   brainSpawnErrorLogPath,
   LOCATOR_VERSION_CEILING,
   localStartProblem,
+  REGISTERED_RETIRE_WAIT_MS,
   readRegisteredProcesses,
   readStartBrainServerReply,
   registerHostProcess,
@@ -59,6 +60,7 @@ import {
   acquireServerLock,
   assessLockHolder,
   getMachineId,
+  isProcessAlive,
   PROTOCOL_VERSION,
   RETIRE_SECRET_FILE,
   RUNTIME_VERSION,
@@ -400,6 +402,106 @@ describe('brain child supervisor', () => {
     const { supervisor: host } = supervisor();
     await host.startFolder(brain);
     expect((await host.stop(brain.projectId)).signalled).toBeUndefined();
+  }, 60_000);
+
+  test('Windows installation refuses a failed server exit even after a clean shutdown receipt', async () => {
+    const brain = await folderBrain('notes');
+    const failAtExit = "process.once('exit', () => { process.exitCode = 7; });";
+    const children: ChildProcess[] = [];
+    const { supervisor: host } = supervisor({
+      spawn: (file, args, options) => {
+        const child = spawn(
+          file,
+          ['--import', `data:text/javascript,${encodeURIComponent(failAtExit)}`, ...args],
+          options,
+        );
+        children.push(child);
+        return child;
+      },
+    });
+    await host.startFolder(brain);
+    await expect(host.retireForUpdate(Date.now() + REGISTERED_RETIRE_WAIT_MS)).rejects.toThrow(
+      'did not exit cleanly',
+    );
+    expect(children[0]?.exitCode).toBe(7);
+    expect(JSON.parse(readFileSync(shutdownReceiptPath(brain.lockDir), 'utf8'))).toMatchObject({
+      clean: true,
+    });
+  }, 60_000);
+
+  test('Windows installation waits for an adopted server to exit after its shutdown receipt', async () => {
+    const brain = await folderBrain('notes');
+    const lockAtExit = join(home, 'lock-at-exit');
+    const lingerAfterLockRelease = `
+      import { existsSync, writeFileSync } from 'node:fs';
+      const linger = () => {
+        const held = existsSync(${JSON.stringify(join(brain.lockDir, 'server.lock'))});
+        writeFileSync(${JSON.stringify(lockAtExit)}, held ? 'held' : 'released');
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1500);
+      };
+      let moving = false;
+      process.on('newListener', (event) => {
+        if (event !== 'exit' || moving) return;
+        moving = true;
+        queueMicrotask(() => {
+          process.off('exit', linger);
+          process.on('exit', linger);
+          moving = false;
+        });
+      });
+    `;
+    const { supervisor: earlier } = supervisor({
+      spawn: (file, args, options) =>
+        spawn(
+          file,
+          [
+            '--import',
+            `data:text/javascript,${encodeURIComponent(lingerAfterLockRelease)}`,
+            ...args,
+          ],
+          options,
+        ),
+    });
+    await earlier.startFolder(brain);
+    const { supervisor: host } = supervisor();
+    await host.startFolder(brain);
+    expect(host.status()[0]).toMatchObject({ owner: 'adopted', serving: 'running' });
+    const pid = readServerLock(brain.lockDir)?.pid ?? 0;
+    expect(isProcessAlive(pid)).toBe(true);
+    await host.retireForUpdate(Date.now() + REGISTERED_RETIRE_WAIT_MS);
+    expect(isProcessAlive(pid)).toBe(false);
+    expect(readFileSync(lockAtExit, 'utf8')).toBe('released');
+    expect(host.status()[0]).toMatchObject({ serving: 'stopped', owner: null });
+  }, 60_000);
+
+  test('Windows installation refuses to start another server while it retires the running ones', async () => {
+    const brain = await folderBrain('notes');
+    const other = await folderBrain('other');
+    const entered = Promise.withResolvers<void>();
+    const held = Promise.withResolvers<void>();
+    const { supervisor: host, spawned } = supervisor({
+      fetch: async (input, init) => {
+        if (String(input).endsWith('/v1/local/server/retire')) {
+          entered.resolve();
+          await held.promise;
+        }
+        return fetch(input, init);
+      },
+    });
+    let retired: Promise<void> | undefined;
+    try {
+      await host.startFolder(brain);
+      retired = host.retireForUpdate(Date.now() + REGISTERED_RETIRE_WAIT_MS);
+      await entered.promise;
+      await expect(host.startFolder(other)).rejects.toThrow('it is stopping');
+      held.resolve();
+      await retired;
+      expect(spawned).toHaveLength(1);
+      expect(readServerLock(other.lockDir)).toBeNull();
+    } finally {
+      held.resolve();
+      await Promise.allSettled([retired]);
+    }
   }, 60_000);
 
   test('a clean retire of the owned child waits for its delayed exit without calling it forced', async () => {

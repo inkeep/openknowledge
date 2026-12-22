@@ -1,6 +1,5 @@
 ; OpenKnowledge NSIS customizations (wired via nsis.include in
-; electron-builder.yml). Two jobs, both per-user / elevation-free (D1
-; one-click per-user install):
+; electron-builder.yml).
 ;
 ;   1. CLI-on-PATH (D10): append "$INSTDIR\resources\cli\bin" (openknowledge.cmd /
 ;      openknowledge.ps1 wrappers) to the USER Path value (HKCU\Environment) at
@@ -36,6 +35,62 @@
 !endif
 
 !define OK_CLI_BIN_SUFFIX "resources\cli\bin"
+
+!include "getProcessInfo.nsh"
+Var pid
+
+!macro customCheckAppRunning
+  !insertmacro IS_POWERSHELL_AVAILABLE
+  ${if} $IsPowerShellAvailable == 0
+    StrCpy $R2 "$INSTDIR"
+    System::Call 'kernel32::SetEnvironmentVariableW(w "OK_NSIS_INSTALL_DIR", w R2) i.r0'
+  ${else}
+    StrCpy $0 0
+  ${endIf}
+  ${if} $0 == 0
+    !insertmacro _CHECK_APP_RUNNING
+  ${else}
+    ${GetProcessInfo} 0 $pid $1 $2 $3 $4
+    ${if} $3 != "${APP_EXECUTABLE_FILENAME}"
+      StrCpy $R3 `$$ErrorActionPreference = 'Stop'; $$root = $$env:OK_NSIS_INSTALL_DIR.TrimEnd('\') + '\'; $$apps = @(Get-CimInstance -ClassName Win32_Process | Where-Object { $$_.ProcessId -ne $pid -and $$_.ProcessId -ne $$PID -and $$_.Path -and $$_.Path.StartsWith($$root, [StringComparison]::OrdinalIgnoreCase) })`
+      ${if} ${isUpdated}
+        Sleep 300
+      ${endIf}
+      StrCpy $R1 0
+      ${Do}
+        nsExec::Exec `"$PowerShellPath" -NoProfile -NonInteractive -C "$R3; if ($$apps.Count -gt 0) { exit 2 }; exit 0"`
+        Pop $R0
+        ${if} $R0 != 2
+          ${ExitDo}
+        ${endIf}
+        ${if} $R1 > 2
+          MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$(appCannotBeClosed)" /SD IDCANCEL IDRETRY +2
+          Quit
+          StrCpy $R1 0
+          ${Continue}
+        ${endIf}
+        ${if} $R1 == 0
+          ${if} ${isUpdated}
+            Sleep 1000
+          ${else}
+            MessageBox MB_OKCANCEL|MB_ICONEXCLAMATION "$(appRunning)" /SD IDOK IDOK +2
+            Quit
+          ${endIf}
+          DetailPrint "$(appClosing)"
+          StrCpy $R4 ""
+        ${else}
+          Sleep 1000
+          StrCpy $R4 "-Force"
+        ${endIf}
+        nsExec::Exec `"$PowerShellPath" -NoProfile -NonInteractive -C "$R3; $$apps | ForEach-Object { $$app = Get-Process -Id $$_.ProcessId -ErrorAction SilentlyContinue; if ($$app -and $$app.Handle -and [Math]::Abs(($$app.StartTime - $$_.CreationDate).Ticks) -lt 10000000) { Stop-Process -InputObject $$app $R4 -ErrorAction SilentlyContinue } }"`
+        Pop $R0
+        IntOp $R1 $R1 + 1
+        Sleep 300
+      ${Loop}
+    ${endIf}
+    System::Call 'kernel32::SetEnvironmentVariableW(w "OK_NSIS_INSTALL_DIR", p 0)'
+  ${endIf}
+!macroend
 
 !macro customInstall
   ; ---- drop the differential-update seed copy (~250 MB, inert) ----
@@ -75,38 +130,38 @@
 !macroend
 
 !macro customUnInstall
-  ; ---- user PATH removal ----
-  ; Remove "<dir>;" from "<Path>;" then strip the trailing ";" we added
-  ; for the match. Handles first / middle / last / only-entry positions
-  ; in one shape. If the entry is absent (user hand-edited), leave Path
-  ; untouched.
-  ReadRegStr $0 HKCU "Environment" "Path"
-  StrCpy $1 "$INSTDIR\${OK_CLI_BIN_SUFFIX}"
-  ${UnStrStr} $2 ";$0;" ";$1;"
-  StrCmp $2 "" un_path_done
-    StrLen $3 ";$0;"
-    StrLen $4 $2
-    IntOp $5 $3 - $4          ; chars before our entry
-    StrCpy $6 "$0;" $5        ; prefix (everything before "<dir>;")
-    StrLen $7 ";$1;"
-    StrCpy $8 $2 "" $7
-    StrCpy $9 "$6$8"          ; recombined, still ";"-terminated unless empty
-    ; strip one trailing ";" if present
-    StrCpy $3 $9 1 -1
-    StrCmp $3 ";" 0 +2
-      StrCpy $9 $9 -1
-    WriteRegExpandStr HKCU "Environment" "Path" $9
-    SendMessage ${HWND_BROADCAST} ${WM_WININICHANGE} 0 "STR:Environment" /TIMEOUT=5000
-un_path_done:
-
-  ; ---- openknowledge:// protocol keys ----
-  ; Only drop the class if it still points at this install — a later
-  ; reinstall elsewhere (or another channel) may own it now.
-  ReadRegStr $0 HKCU "Software\Classes\openknowledge\shell\open\command" ""
-  StrCmp $0 '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" "%1"' 0 +2
-    DeleteRegKey HKCU "Software\Classes\openknowledge"
-
   ${ifNot} ${isUpdated}
+    ; ---- user PATH removal ----
+    ; Remove "<dir>;" from "<Path>;" then strip the trailing ";" we added
+    ; for the match. Handles first / middle / last / only-entry positions
+    ; in one shape. If the entry is absent (user hand-edited), leave Path
+    ; untouched.
+    ReadRegStr $0 HKCU "Environment" "Path"
+    StrCpy $1 "$INSTDIR\${OK_CLI_BIN_SUFFIX}"
+    ${UnStrStr} $2 ";$0;" ";$1;"
+    StrCmp $2 "" un_path_done
+      StrLen $3 ";$0;"
+      StrLen $4 $2
+      IntOp $5 $3 - $4          ; chars before our entry
+      StrCpy $6 "$0;" $5        ; prefix (everything before "<dir>;")
+      StrLen $7 ";$1;"
+      StrCpy $8 $2 "" $7
+      StrCpy $9 "$6$8"          ; recombined, still ";"-terminated unless empty
+      ; strip one trailing ";" if present
+      StrCpy $3 $9 1 -1
+      StrCmp $3 ";" 0 +2
+        StrCpy $9 $9 -1
+      WriteRegExpandStr HKCU "Environment" "Path" $9
+      SendMessage ${HWND_BROADCAST} ${WM_WININICHANGE} 0 "STR:Environment" /TIMEOUT=5000
+  un_path_done:
+
+    ; ---- openknowledge:// protocol keys ----
+    ; Only drop the class if it still points at this install — a later
+    ; reinstall elsewhere (or another channel) may own it now.
+    ReadRegStr $0 HKCU "Software\Classes\openknowledge\shell\open\command" ""
+    StrCmp $0 '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" "%1"' 0 +2
+      DeleteRegKey HKCU "Software\Classes\openknowledge"
+
     ReadRegStr $0 HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${PRODUCT_NAME}"
     ${UnStrStr} $1 "$0" "$INSTDIR\${APP_EXECUTABLE_FILENAME}"
     StrCmp $1 "" +2

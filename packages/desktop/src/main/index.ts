@@ -1490,6 +1490,7 @@ const updatePreparation = createUpdatePreparation({
 
 function handleQuitCancelled(source: QuitCancelSource): void {
   updatePreparation.cancel();
+  autoUpdaterHandle?.resumeRelaunchWatchdog();
   terminalReaper?.withdrawAppShutdown();
   shutdownLatches.release(source);
 }

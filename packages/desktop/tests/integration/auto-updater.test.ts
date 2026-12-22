@@ -1,10 +1,14 @@
 import { EventEmitter } from 'node:events';
 import { writeFileSync } from 'node:fs';
 import type { OutgoingHttpHeaders } from 'node:http';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
 import { MANUAL_CHECK_WATCHDOG_MS } from '@inkeep/openknowledge-core';
 import { thisComputersSettingsFile } from '@inkeep/openknowledge-core/server';
 import { DEVICE_SETTINGS } from '@inkeep/openknowledge-core/settings';
 import { settingsFileStore } from '@inkeep/openknowledge-server';
+import { type AppUpdater, NsisUpdater } from 'electron-updater';
+import { DownloadedUpdateHelper } from 'electron-updater/out/DownloadedUpdateHelper';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { expectKnownBug } from '../../../../test-support/known-bug.vitest.test-helper';
 import { createDeviceSettings } from '../../../cli/src/background-host/endpoint/device-settings.ts';
@@ -270,6 +274,7 @@ function makeRig(
       channels: ReadonlySet<UpdateChannel>;
     };
     manualDownloadUrl?: string;
+    updater?: UpdaterLike;
     updaterSetup?: (u: FakeUpdater) => void;
     extraWindowCount?: number;
     windowless?: boolean;
@@ -302,6 +307,7 @@ function makeRig(
     feedUrl,
     proxyFeed,
     manualDownloadUrl: configuredManualDownloadUrl,
+    updater,
     updaterSetup,
     extraWindowCount = 0,
     windowless = false,
@@ -356,7 +362,7 @@ function makeRig(
   updaterSetup?.(rig.updater as FakeUpdater);
   const handle = startAutoUpdater({
     personalSettings: rig.device.settings,
-    updater: rig.updater,
+    updater: updater ?? rig.updater,
     ipcMain: rig.ipc,
     readState: () => rig.state,
     writeState: (next) => {
@@ -408,6 +414,62 @@ function makeRig(
     rig.updater.emit('update-downloaded', { version: stagedInSession });
   }
   return { rig, handle };
+}
+
+function nsisUpdaterWithStagedSetup() {
+  const electron = createRequire(
+    createRequire(import.meta.url).resolve('electron-updater'),
+  ).resolve('electron');
+  const { cache } = createRequire(import.meta.url);
+  const loaded = cache[electron];
+  cache[electron] = Object.assign(Object.create(null), {
+    id: electron,
+    filename: electron,
+    loaded: true,
+    exports: { autoUpdater: new EventEmitter() },
+  });
+  onTestFinished(() => {
+    if (loaded === undefined) delete cache[electron];
+    else cache[electron] = loaded;
+  });
+
+  const launches: PromiseWithResolvers<boolean>[] = [];
+  const quit = vi.fn();
+  class StagedNsisUpdater extends NsisUpdater {
+    constructor() {
+      super(null, {
+        version: '0.3.1',
+        name: 'OpenKnowledge',
+        isPackaged: true,
+        appUpdateConfigPath: '',
+        userDataPath: tmpdir(),
+        baseCachePath: tmpdir(),
+        whenReady: () => Promise.resolve(),
+        relaunch() {},
+        quit,
+        onQuit() {},
+      });
+      this.logger = null;
+      const staged = new DownloadedUpdateHelper(tmpdir());
+      vi.spyOn(staged, 'file', 'get').mockReturnValue('setup.exe');
+      vi.spyOn(staged, 'downloadedFileInfo', 'get').mockReturnValue({
+        fileName: 'setup.exe',
+        sha512: '',
+        isAdminRightsRequired: false,
+      });
+      this.downloadedUpdateHelper = staged;
+    }
+    override checkForUpdates() {
+      return Promise.resolve(null);
+    }
+    protected override spawnLog() {
+      const launch = Promise.withResolvers<boolean>();
+      launches.push(launch);
+      return launch.promise;
+    }
+  }
+  const updater: AppUpdater = new StagedNsisUpdater();
+  return { updater, launches, quit };
 }
 
 interface FakeAgentHost {
@@ -3680,6 +3742,110 @@ describe('relaunch-now dispatch (AC18)', () => {
 });
 
 describe('async relaunch failure — error event + no-quit watchdog', () => {
+  test('Windows restores the update and resumes the host if quitting never starts', async () => {
+    const resume = vi.fn();
+    const { rig } = makeRig({
+      platform: 'win32',
+      stagedInSession: '0.3.2',
+      prepareForInstall: async () => undefined,
+      cancelInstallPreparation: resume,
+    });
+    await rig.ipc.invoke('ok:update:dispatch', { kind: 'relaunch-now' });
+    expect(rig.updater.quitAndInstall).toHaveBeenCalledOnce();
+    fireTimerFor(rig.clock, RELAUNCH_WATCHDOG_MS);
+    expect(resume).toHaveBeenCalledOnce();
+    expect(rig.state.versionPendingInstall).toBe('0.3.2');
+  });
+
+  test('Windows keeps the host drained through a slow quit after installer handoff', async () => {
+    const resume = vi.fn();
+    const { rig, handle } = makeRig({
+      platform: 'win32',
+      stagedInSession: '0.3.2',
+      prepareForInstall: async () => undefined,
+      cancelInstallPreparation: resume,
+    });
+    await rig.ipc.invoke('ok:update:dispatch', { kind: 'relaunch-now' });
+    expect(rig.updater.quitAndInstall).toHaveBeenCalledOnce();
+    const [, watchdog] = liveTimerFor(rig.clock, RELAUNCH_WATCHDOG_MS);
+    handle.recordInstallHandoffOnQuit();
+    if (watchdog.state === 'live') fireTimerFor(rig.clock, RELAUNCH_WATCHDOG_MS);
+    expect(resume).not.toHaveBeenCalled();
+    expect(rig.state.versionPendingInstall).toBeNull();
+    expect(rig.state.attemptedInstall).toBe('0.3.2');
+  });
+
+  test('Windows runs Setup again on the first retry after Setup reports a failure once the quit began', async () => {
+    const resume = vi.fn();
+    const { updater, launches, quit } = nsisUpdaterWithStagedSetup();
+    const { rig, handle } = makeRig({
+      updater,
+      platform: 'win32',
+      versionPendingInstall: '0.3.2',
+      prepareForInstall: async () => undefined,
+      cancelInstallPreparation: resume,
+    });
+    await rig.ipc.invoke('ok:update:dispatch', { kind: 'relaunch-now' });
+    await vi.waitFor(() => expect(quit).toHaveBeenCalledOnce());
+    handle.recordInstallHandoffOnQuit();
+    expect(launches).toHaveLength(1);
+    launches[0]?.reject(new Error('Setup could not start'));
+    await vi.waitFor(() => expect(resume).toHaveBeenCalledOnce());
+    expect(rig.state.versionPendingInstall).toBe('0.3.2');
+    await rig.ipc.invoke('ok:update:dispatch', { kind: 'relaunch-now' });
+    expect(launches).toHaveLength(2);
+    await vi.waitFor(() => expect(quit).toHaveBeenCalledTimes(2));
+  });
+
+  test('Windows runs Setup again on the first retry after the person stays in the app and Setup never closes it', async () => {
+    const { updater, launches, quit } = nsisUpdaterWithStagedSetup();
+    const { rig, handle } = makeRig({
+      updater,
+      platform: 'win32',
+      versionPendingInstall: '0.3.2',
+      prepareForInstall: async () => undefined,
+      cancelInstallPreparation: vi.fn(),
+    });
+    await rig.ipc.invoke('ok:update:dispatch', { kind: 'relaunch-now' });
+    await vi.waitFor(() => expect(quit).toHaveBeenCalledOnce());
+    handle.recordInstallHandoffOnQuit();
+    expect(rig.state.versionPendingInstall).toBeNull();
+    handle.resumeRelaunchWatchdog();
+    fireTimerFor(rig.clock, RELAUNCH_WATCHDOG_MS);
+    expect(rig.state.versionPendingInstall).toBe('0.3.2');
+    await rig.ipc.invoke('ok:update:dispatch', { kind: 'relaunch-now' });
+    expect(launches).toHaveLength(2);
+    await vi.waitFor(() => expect(quit).toHaveBeenCalledTimes(2));
+  });
+
+  test('Windows keeps the host drained when the refresh check fails during a slow quit, and still reports a Setup failure', async () => {
+    const resume = vi.fn();
+    const check = Promise.withResolvers<undefined>();
+    const { rig, handle } = makeRig({
+      platform: 'win32',
+      stagedInSession: '0.3.2',
+      updaterSetup: (updater) => updater.checkForUpdates.mockReturnValue(check.promise),
+      prepareForInstall: async () => undefined,
+      cancelInstallPreparation: resume,
+    });
+    const relaunched = rig.ipc.invoke('ok:update:dispatch', { kind: 'relaunch-now' });
+    await vi.waitFor(() => fireTimerFor(rig.clock, RELAUNCH_REFRESH_CHECK_MS));
+    await relaunched;
+    expect(rig.updater.quitAndInstall).toHaveBeenCalledOnce();
+    handle.recordInstallHandoffOnQuit();
+
+    const failure = new Error('net::ERR_INTERNET_DISCONNECTED');
+    rig.updater.emit('error', failure);
+    check.reject(failure);
+    await check.promise.catch(() => undefined);
+    expect(resume).not.toHaveBeenCalled();
+    expect(rig.state.versionPendingInstall).toBeNull();
+
+    rig.updater.emit('error', new Error('Setup could not start'));
+    expect(resume).toHaveBeenCalledOnce();
+    expect(rig.state.versionPendingInstall).toBe('0.3.2');
+  });
+
   test.each([
     { platform: 'darwin' as const, ms: MACOS_RELAUNCH_WATCHDOG_MS },
     { platform: 'win32' as const, ms: RELAUNCH_WATCHDOG_MS },

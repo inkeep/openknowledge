@@ -15,6 +15,7 @@ import {
   type AppWindowEntry,
   BACKGROUND_COPY,
   type BackgroundHostPaths,
+  BRAIN_CHECK_EXIT_WAIT_MS,
   type BrainServerReady,
   backgroundHostPaths,
   CHECK_LOCAL_BRAIN_DELETION_REQUEST,
@@ -28,6 +29,7 @@ import {
   LOCAL_ENDPOINT_REQUEST,
   type LocalEndpointValue,
   QUIT_WINDOWS_ASK,
+  REGISTERED_RETIRE_WAIT_MS,
   START_BRAIN_SERVER_REQUEST,
   type StartBrainServerRequest,
   serveControlSocket,
@@ -206,6 +208,7 @@ function openingClient(
     | 'onQuit'
     | 'appEnding'
     | 'now'
+    | 'platform'
     | 'reconnectMs'
     | 'startWaitMs'
     | 'expectation'
@@ -251,7 +254,10 @@ function observingWithin(task: { readonly timeout: number }) {
 }
 
 function startingApp(
-  options: Pick<BackgroundHostClientDeps, 'appEnding' | 'now' | 'reconnectMs' | 'startWaitMs'> & {
+  options: Pick<
+    BackgroundHostClientDeps,
+    'appEnding' | 'now' | 'platform' | 'reconnectMs' | 'startWaitMs'
+  > & {
     readonly handlers?: Readonly<Record<string, ControlHandler>>;
     readonly holdStarts?: boolean;
     readonly startsComeUp?: boolean;
@@ -603,9 +609,10 @@ function waitingOpen(app: ReturnType<typeof startingApp>) {
   return { outcome, answered };
 }
 
-function drainingApp(task: { readonly timeout: number }) {
+function drainingApp(task: { readonly timeout: number }, platform?: NodeJS.Platform) {
   const drainAsked = Promise.withResolvers<void>();
   const app = startingApp({
+    platform,
     reconnectMs: 50,
     handlers: {
       drain: () => {
@@ -709,6 +716,28 @@ describe('a start asked for while the background process drains', () => {
     expect(await drained).toMatchObject({ name: 'BackgroundHostDrainError' });
     await app.restored(2);
     expect(app.launched).toEqual(['app', 'user']);
+  });
+
+  test('a Windows update keeps waiting while the background process is still retiring its brain servers', async ({
+    task,
+  }) => {
+    const app = drainingApp(task, 'win32');
+    expect(await app.host.attach()).toBe('running');
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    onTestFinished(() => void vi.useRealTimers());
+    let settled = false;
+    const drained = app.host
+      .drainForUpdate()
+      .catch((error: unknown) => error)
+      .finally(() => {
+        settled = true;
+      });
+    await app.drainAsked;
+    await vi.advanceTimersByTimeAsync(REGISTERED_RETIRE_WAIT_MS + BRAIN_CHECK_EXIT_WAIT_MS);
+    expect(settled).toBe(false);
+    vi.useRealTimers();
+    await app.end();
+    await drained;
   });
 
   test('an open of a local brain waiting while the app’s own update drain runs opens when that drain fails after the process has ended', async ({

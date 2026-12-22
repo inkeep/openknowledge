@@ -1,5 +1,6 @@
 import { type ChildProcess, spawn as nodeSpawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
 import { closeSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, relative, resolve } from 'node:path';
@@ -47,6 +48,7 @@ import {
   SPAWN_WAIT_EXTENSION_FACTOR,
   STOP_RETIRE_WAIT_MS,
   type StartBrainServerProgress,
+  waitForProcessExit,
 } from '@inkeep/openknowledge-core/server';
 import { resolveGitDir } from '@inkeep/openknowledge-core/shadow-repo-layout';
 import type { BrainLockHold } from '@inkeep/openknowledge-daemon';
@@ -133,6 +135,7 @@ export function retireBrainServer(
   wait: RetireWait,
   fetchImpl: typeof fetch = fetch,
   now: () => number = Date.now,
+  expected?: { readonly pid: number; readonly startedAt: string },
 ): Promise<RetireOutcome> {
   const answerWaitMs = Math.min(
     RETIRE_ANSWER_WAIT_MS,
@@ -143,7 +146,16 @@ export function retireBrainServer(
   return retireLocalServer(
     lockDir,
     {
-      readLock: readServerLock,
+      readLock: (dir) => {
+        const lock = readServerLock(dir);
+        if (
+          lock &&
+          expected &&
+          (lock.pid !== expected.pid || lock.startedAt !== expected.startedAt)
+        )
+          throw new Error('The brain server changed during update preparation.');
+        return lock;
+      },
       readFile: (path) => {
         try {
           return readFileSync(path, 'utf8');
@@ -400,6 +412,7 @@ export interface BrainSupervisor {
     take: () => BrainLockHold,
   ): Promise<BrainHold>;
   stopAll(): Promise<void>;
+  retireForUpdate(deadlineAt: number): Promise<void>;
   close(): void;
   processes(): readonly HostProcess[];
 }
@@ -656,6 +669,7 @@ export function createBrainSupervisor(options: SupervisorOptions): BrainSupervis
     entry.lifecycle = stepChild(entry.lifecycle, event);
   };
   let closed = false;
+  let installing = false;
   const waitBetweenImportReads = options.waitBetweenImportReads ?? ((ms: number) => sleep(ms));
   const watchFirstImportEnd = async (child: ChildProcess, progressPath: string, shown: string) => {
     let last = shown;
@@ -788,7 +802,8 @@ export function createBrainSupervisor(options: SupervisorOptions): BrainSupervis
     );
   };
 
-  const settled = (entry: ChildRecord) => !entry.stopping && entry.starting === undefined;
+  const settled = (entry: ChildRecord) =>
+    !installing && !entry.stopping && entry.starting === undefined;
 
   const recordAdoptedHolderGone = (entry: ChildRecord) => {
     const serving = entry.lifecycle.serving;
@@ -1712,7 +1727,7 @@ export function createBrainSupervisor(options: SupervisorOptions): BrainSupervis
     signal?: AbortSignal,
     onImportProgress?: ImportProgressListener,
   ): Promise<AttemptResult> => {
-    if (entry.stopping || isHeldOff(entry, request.target.brainId))
+    if (installing || entry.stopping || isHeldOff(entry, request.target.brainId))
       return Promise.resolve(stoppingNow(entry));
     if (signal?.aborted) return Promise.resolve(left(entry));
     const message = localFolderSyncRefusal(entry.cwd, options.channel, paths, warn);
@@ -1803,7 +1818,40 @@ export function createBrainSupervisor(options: SupervisorOptions): BrainSupervis
     return result.server.apiOrigin;
   };
 
+  const retireForUpdate = async (entry: ChildRecord, holder: ChildHolder, deadlineAt: number) => {
+    if (now() >= deadlineAt) throw new Error('The update deadline expired before retirement.');
+    const lock = readServerLock(entry.lockDir);
+    const pid = holder.kind === 'spawned' ? holder.server.child.pid : holder.pid;
+    if (
+      !lock ||
+      lock.pid !== pid ||
+      (holder.kind === 'adopted' && lock.startedAt !== holder.startedAt)
+    )
+      throw new Error(`Cannot confirm the server for ${entry.alias}.`);
+    releaseKeepalive(entry);
+    const outcome = await retireBrainServer(
+      entry.lockDir,
+      { deadlineAt },
+      options.fetch,
+      now,
+      lock,
+    );
+    if (outcome.kind !== 'retired' || !outcome.clean)
+      throw new Error(`${entry.alias} did not retire cleanly (${outcome.kind}).`);
+    if (holder.kind === 'adopted') {
+      if (!(await waitForProcessExit(holder.pid, deadlineAt)))
+        throw new Error(`${entry.alias} did not exit after retirement.`);
+      recordAdoptedHolderGone(entry);
+      return;
+    }
+    const { child } = holder.server;
+    if (child.exitCode === null && child.signalCode === null)
+      await once(child, 'exit', { signal: AbortSignal.timeout(Math.max(0, deadlineAt - now())) });
+    if (child.exitCode !== 0) throw new Error(`${entry.alias} did not exit cleanly.`);
+  };
+
   const stopEntry = async (entry: ChildRecord): Promise<StopRun> => {
+    if (installing) throw new Error('Brain servers are retiring for an update.');
     if (entry.stopInFlight) return entry.stopInFlight;
     if (entry.brainRoot && gitOperationInProgress(entry.brainRoot)) {
       const refused: ChildStopOutcome = {
@@ -1952,7 +2000,8 @@ export function createBrainSupervisor(options: SupervisorOptions): BrainSupervis
     touch(brainId) {
       const entry = find(brainId);
       const serving = entry?.lifecycle.serving;
-      if (entry === undefined || entry.stopping || serving?.kind !== 'running') return;
+      if (installing || entry === undefined || entry.stopping || serving?.kind !== 'running')
+        return;
       const live = liveLock(entry.lockDir);
       const heldPid = holderPid(serving);
       if (
@@ -2020,7 +2069,7 @@ export function createBrainSupervisor(options: SupervisorOptions): BrainSupervis
       return (await stopEntry(entry)).outcome;
     },
     holdOff(brainId) {
-      if (deletingBrains.has(brainId)) return undefined;
+      if (installing || deletingBrains.has(brainId)) return undefined;
       const reservation: DeleteReservation = { lockDir: undefined, stops: [] };
       deletingBrains.set(brainId, reservation);
       return {
@@ -2081,6 +2130,31 @@ export function createBrainSupervisor(options: SupervisorOptions): BrainSupervis
             message: `the brain was still held${hold.heldBy === null ? '' : ` by pid ${hold.heldBy}`} after waiting ${SERVER_STOP_GRACE_MS} ms`,
           };
         await sleep(POLL_MS);
+      }
+    },
+    async retireForUpdate(deadlineAt) {
+      const servers = [];
+      for (const entry of records.values()) {
+        const { serving } = entry.lifecycle;
+        if (entry.starting || entry.stopping || serving.kind === 'starting')
+          throw new Error(`${entry.alias} is still starting or stopping.`);
+        if (serving.kind !== 'running') continue;
+        if (serving.holder.kind === 'adopted' && !isProcessAlive(serving.holder.pid)) {
+          recordAdoptedHolderGone(entry);
+          continue;
+        }
+        if (gitOperationInProgress(entry.brainRoot))
+          throw new Error(`A Git operation is in progress in ${entry.alias}.`);
+        servers.push({ entry, holder: serving.holder });
+      }
+      installing = true;
+      const results = await Promise.allSettled(
+        servers.map(({ entry, holder }) => retireForUpdate(entry, holder, deadlineAt)),
+      );
+      const failure = results.find((result) => result.status === 'rejected');
+      if (failure) {
+        installing = false;
+        throw failure.reason;
       }
     },
     async stopAll() {

@@ -11,7 +11,7 @@ export {
 } from '@inkeep/openknowledge-server/server-discovery';
 
 import { spawn as nativeSpawn } from 'node:child_process';
-import { existsSync as fsExistsSync, realpathSync } from 'node:fs';
+import { realpathSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import type { Server as HttpServer } from 'node:http';
 import { homedir, tmpdir } from 'node:os';
@@ -35,6 +35,7 @@ import {
   SINGLE_FILE_PARENT_STOP,
   type StartLockRefusal,
 } from '@inkeep/openknowledge-core';
+import { desktopResourceExists } from '@inkeep/openknowledge-core/brain-discovery';
 import { NameSchema } from '@inkeep/openknowledge-core/public-api/schemas';
 import {
   atomicWriteFileSync,
@@ -133,7 +134,7 @@ export function parseOnlyModule(value: string): OnlyModule {
 }
 
 export function resolveBundledReactShellDir(
-  existsFn: (path: string) => boolean = fsExistsSync,
+  existsFn: (path: string) => boolean = desktopResourceExists,
   cliDir: string = import.meta.dirname ?? new URL('.', import.meta.url).pathname,
 ): string | undefined {
   const candidates = [

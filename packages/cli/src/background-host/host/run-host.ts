@@ -104,6 +104,7 @@ import {
   type QuitSource,
   type QuitWindowsAnswer,
   QuitWindowsReplySchema,
+  REGISTERED_RETIRE_WAIT_MS,
   type ReportedHostProcess,
   readAndClearLaunchRequest,
   readDesktopBuild,
@@ -455,6 +456,8 @@ function appFolderTrash(ask: (folder: string) => Promise<unknown>): BrainFolderT
       : { kind: 'refused', trash: trash.reason, detail: trash.detail || null };
   };
 }
+
+class ServersNotRetiredError extends Error {}
 
 export async function runBackgroundHost(
   options: RunHostOptions,
@@ -1820,17 +1823,28 @@ export async function runBackgroundHost(
     }
   };
 
+  const retireServersForInstall = (): Promise<void> =>
+    supervisor.retireForUpdate(Date.now() + REGISTERED_RETIRE_WAIT_MS).catch((error: unknown) => {
+      throw new ServersNotRetiredError(error instanceof Error ? error.message : String(error));
+    });
+  let retirementWhileStopping: Promise<void> | undefined;
+
   let announcedStopReason: HostStopReason | undefined;
   let closeIconsOnStop = false;
-  const beginStop = (reason: HostStopReason, onAccepted?: () => void): HostStopAttempt => {
+  const beginStop = (
+    reason: HostStopReason,
+    onAccepted?: () => void,
+    windowsInstall = false,
+  ): HostStopAttempt => {
     const folderSyncStopped =
       reason === 'bundle-replaced' ? stopFolderSyncAfterWork() : Promise.resolve();
     const prepared = endedByItself(reason)
       ? folderSyncStopped
       : Promise.resolve().then(() => sync?.prepareClose());
     let preparedForAcceptance = false;
-    const accepted = prepared.then(() => {
+    const accepted = prepared.then(async () => {
       preparedForAcceptance = true;
+      if (windowsInstall) await retireServersForInstall();
       onAccepted?.();
       advance({ kind: 'stop-accepted', reason });
     });
@@ -1860,6 +1874,8 @@ export async function runBackgroundHost(
         eventLoopGaps.stop();
       } catch (error) {
         clearTimeout(force);
+        if (error instanceof ServersNotRetiredError)
+          log(`host stop refused reason=${reason}: ${error.message}`);
         if (preparedForAcceptance) {
           try {
             await sync?.cancelClose();
@@ -1868,6 +1884,7 @@ export async function runBackgroundHost(
           }
           advance({ kind: 'acceptance-failed' });
         } else advance({ kind: 'preparation-refused' });
+        retirementWhileStopping = undefined;
         throw error;
       }
       await new Promise<void>((resolve) => setImmediate(resolve));
@@ -1917,6 +1934,11 @@ export async function runBackgroundHost(
         await step('cloud-auth', () => cloudAuth?.close());
         await step('brain-settings', () => forgettingBrainSettings);
         if (closeIconsOnStop) await step('icons', () => iconProgram.close());
+        const retirement = retirementWhileStopping;
+        if (retirement !== undefined)
+          await step('server-retirement', () =>
+            retirement.finally(() => new Promise<void>((resolve) => setImmediate(resolve))),
+          );
         await step('control', () => control?.close());
         await step('start-at-login', () =>
           startAtLogin?.settledWithin(
@@ -1962,6 +1984,7 @@ export async function runBackgroundHost(
     reason: HostStopReason,
     preparesFolderSync: boolean,
     onAccepted?: () => void,
+    retirement?: Promise<void>,
   ): Promise<void> =>
     attempt.accepted
       .then(
@@ -1971,6 +1994,7 @@ export async function runBackgroundHost(
           throw error;
         },
       )
+      .then(() => retirement)
       .then(() => {
         onAccepted?.();
         advance({ kind: 'stop-accepted', reason });
@@ -1989,15 +2013,28 @@ export async function runBackgroundHost(
     markProcessLockDraining({ lockName: 'gateway', lockDir: paths.runDir });
   };
 
-  const stop = (reason: HostStopReason, onAccepted?: () => void): Promise<void> => {
-    if (lifecycle.kind !== 'serving')
+  type StopRequest = HostStopReason | 'windows-install';
+  const stop = (request: StopRequest, onAccepted?: () => void): Promise<void> => {
+    const windowsInstall = request === 'windows-install';
+    const reason = windowsInstall ? 'update' : request;
+    if (lifecycle.kind !== 'serving') {
+      const { attempt } = lifecycle;
+      if (windowsInstall) {
+        retirementWhileStopping = attempt.accepted.then(retireServersForInstall);
+        retirementWhileStopping.catch(() => undefined);
+      }
       return joinStop(
-        lifecycle.attempt,
+        attempt,
         reason,
         lifecycle.reason === 'bundle-replaced' && !endedByItself(reason),
         onAccepted,
-      );
-    const attempt = beginStop(reason, onAccepted);
+        windowsInstall ? retirementWhileStopping : undefined,
+      ).catch((error: unknown) => {
+        if (windowsInstall || !(error instanceof ServersNotRetiredError)) throw error;
+        return stop(request, onAccepted);
+      });
+    }
+    const attempt = beginStop(reason, onAccepted, windowsInstall);
     advance({ kind: 'stop-started', reason, attempt });
     return attempt.finished;
   };
@@ -2051,7 +2088,7 @@ export async function runBackgroundHost(
     return quitting;
   };
 
-  const requestControlStop = (reason: HostStopReason, onAccepted?: () => void): Promise<null> =>
+  const requestControlStop = (reason: StopRequest, onAccepted?: () => void): Promise<null> =>
     new Promise((resolve, reject) => {
       void stop(reason, () => {
         onAccepted?.();
@@ -2361,7 +2398,15 @@ export async function runBackgroundHost(
         if (!request.success) throw new ControlError('bad-request', 'quit takes by, menu or tray.');
         return quit(request.data.by);
       },
-      drain: (params) => {
+      drain: (params, connection) => {
+        if (params.windowsInstall === true) {
+          if (connection.client !== 'app')
+            throw new ControlError(
+              'unsupported',
+              'Only the installing app can retire brain servers.',
+            );
+          return requestControlStop('windows-install');
+        }
         if (identity?.slot === 'oss' && params.replacing === true && holds.working().length > 0)
           throw new ControlError(
             'busy',

@@ -75,6 +75,7 @@ export interface UpdaterLike {
   checkForUpdates(): Promise<unknown>;
   downloadUpdate(): Promise<unknown>;
   quitAndInstall(): void;
+  quitAndInstallCalled?: boolean;
 }
 
 type QuitHandoffOutcome =
@@ -259,6 +260,7 @@ export interface StartAutoUpdaterHandle {
   handOffForQuit(): Promise<void>;
   suppressAutoInstallOnQuit(reason?: 'uninstall' | OkUpdateRelaunchBlockedReason): void;
   pauseRelaunchWatchdog(): void;
+  resumeRelaunchWatchdog(): void;
   recordInstallHandoffOnQuit(): void;
 }
 
@@ -1229,6 +1231,8 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
       }
       relaunchInFlight = null;
     }
+    // UPSTREAM(electron-updater@6.8.4): NsisUpdater leaves quitAndInstallCalled set when Setup cannot start or the quit is cancelled, and ignores the next install while it is set.
+    if (platform === 'win32') updater.quitAndInstallCalled = false;
     install = 'idle';
     opts.agentHold?.release();
     opts.cancelInstallPreparation?.();
@@ -1671,8 +1675,9 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
       stagingInFlight = null;
       settleStagingWaiters(false);
     }
+    const fromCheckOrDownload = checkInFlight !== null || downloading;
     const retrying = revertToGithubFeed(err);
-    if (relaunchInFlight) {
+    if (relaunchInFlight && !(platform === 'win32' && fromCheckOrDownload)) {
       const failedVersion = relaunchInFlight.version;
       const failureClass = platform === 'linux' ? classifyInstallFailure(err.message) : null;
       failRelaunch(
@@ -1775,6 +1780,12 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
       false,
     );
   };
+
+  const armRelaunchWatchdog = (version: string) =>
+    clock.setTimeout(
+      () => failRelaunch(version, 'the update timed out', 'relaunch-watchdog-fired'),
+      platform === 'darwin' ? MACOS_RELAUNCH_WATCHDOG_MS : RELAUNCH_WATCHDOG_MS,
+    );
 
   const WAITING_FOR_AGENTS: OkUpdateRelaunchResult = { ok: true, status: 'waiting-for-agents' };
 
@@ -2036,16 +2047,10 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
     });
     onDispatch?.('relaunch-now');
     if (isPackaged) {
-      const watchdog = clock.setTimeout(
-        () => {
-          failRelaunch(pending, 'the update timed out', 'relaunch-watchdog-fired');
-        },
-        platform === 'darwin' ? MACOS_RELAUNCH_WATCHDOG_MS : RELAUNCH_WATCHDOG_MS,
-      );
       const { nativeUpdater } = opts;
       relaunchInFlight = {
         version: pending,
-        watchdog,
+        watchdog: armRelaunchWatchdog(pending),
         // UPSTREAM(electron-updater@6.8.4): MacUpdater.quitAndInstall leaves a persistent update-downloaded listener that quits once Squirrel finishes; a failed relaunch withdraws it.
         nativeQuit:
           platform === 'darwin' && nativeUpdater
@@ -2581,6 +2586,11 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
     pauseRelaunchWatchdog(): void {
       if (relaunchInFlight) clock.clearTimeout(relaunchInFlight.watchdog);
     },
+    resumeRelaunchWatchdog(): void {
+      if (platform !== 'win32' || !relaunchInFlight) return;
+      clock.clearTimeout(relaunchInFlight.watchdog);
+      relaunchInFlight.watchdog = armRelaunchWatchdog(relaunchInFlight.version);
+    },
     suppressAutoInstallOnQuit(
       reason: 'uninstall' | OkUpdateRelaunchBlockedReason = 'uninstall',
     ): void {
@@ -2649,6 +2659,7 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
       onDispatch?.('quit-handoff');
     },
     recordInstallHandoffOnQuit(): void {
+      if (platform === 'win32' && relaunchInFlight) clock.clearTimeout(relaunchInFlight.watchdog);
       const current = readState();
       if (current.attemptedInstall === null) return;
       if (

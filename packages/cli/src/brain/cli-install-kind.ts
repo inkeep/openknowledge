@@ -1,8 +1,11 @@
-import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { parseArgs } from 'node:util';
-import { readDesktopBuild, readOssServeBuild } from '@inkeep/openknowledge-core/brain-discovery';
+import {
+  desktopResourceExists,
+  readDesktopBuild,
+  readOssServeBuild,
+} from '@inkeep/openknowledge-core/brain-discovery';
 import {
   DESKTOP_PRODUCTS,
   resolveDesktopProductName,
@@ -14,7 +17,7 @@ import type { HostKind } from '../background-host/host/run-host.ts';
 export function packagedAppRoot(cliEntry: string): string | null {
   let dir = dirname(cliEntry);
   for (let depth = 0; depth < 8; depth++) {
-    if (existsSync(join(dir, 'app.asar'))) return dir;
+    if (desktopResourceExists(join(dir, 'app.asar'))) return dir;
     const parent = dirname(dir);
     if (parent === dir) break;
     dir = parent;

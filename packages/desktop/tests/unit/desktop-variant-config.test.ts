@@ -1,8 +1,11 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { appleAppLinks } from '@inkeep/openknowledge-core';
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, onTestFinished, test } from 'vitest';
 import { parse as parseYaml } from 'yaml';
 import {
   betaBuildVersion,
@@ -451,6 +454,117 @@ describe('desktop variant builder config', () => {
         identifier,
         executable: `${productName} Helper`,
       });
+    },
+  );
+
+  test.each(['stable', 'beta', 'cloud', 'oss'] as const)(
+    '%s Setup counts a single process and closes only processes inside its own installation',
+    (variant) => {
+      const nsis = createVariantNsisInclude(
+        readFileSync(resolve(desktopRoot, 'build/installer.nsh'), 'utf8'),
+        variant,
+      );
+      const check = nsis.match(/^!macro customCheckAppRunning\s+([\s\S]*?)^!macroend/m)?.[1];
+      expect(check).toBeDefined();
+      expect(nsis).toContain('!include "getProcessInfo.nsh"');
+      expect(nsis).toMatch(/^Var pid$/m);
+      expect(check).toContain(`${token('GetProcessInfo')} 0 $pid`);
+      expect(check).toContain('!insertmacro IS_POWERSHELL_AVAILABLE');
+      expect(check).toMatch(/\$0 == 0\s+!insertmacro _CHECK_APP_RUNNING/);
+      expect(check).not.toContain('Abort "$(appCannotBeClosed)"');
+      expect(check).toMatch(/Pop \$R0\s+\$\{if\} \$R0 != 2\s+\$\{ExitDo\}/);
+      expect(check).toContain('$$apps = @(Get-CimInstance -ClassName Win32_Process');
+      expect(check).toContain('if ($$apps.Count -gt 0) { exit 2 }; exit 0');
+      expect(check).toContain('$$_.ProcessId -ne $pid');
+      expect(check).toContain(String.raw`$$env:OK_NSIS_INSTALL_DIR.TrimEnd('\') + '\'`);
+      expect(check).toContain('$$_.Path.StartsWith($$root, [StringComparison]::OrdinalIgnoreCase)');
+      expect(check).toContain('Stop-Process -InputObject $$app');
+    },
+  );
+
+  test.runIf(process.platform === 'win32')(
+    'Setup finds and closes the one process in its installation and leaves a sibling installation running',
+    async ({ task }) => {
+      const nsis = readFileSync(resolve(desktopRoot, 'build/installer.nsh'), 'utf8');
+      const macro = nsis.match(/^!macro customCheckAppRunning\s+([\s\S]*?)^!macroend/m)?.[1] ?? '';
+      const query = macro.match(/StrCpy \$R3 `(.*)`/)?.[1] ?? '';
+      const commands = [...macro.matchAll(/-NonInteractive -C "(.*)"`/g)].map(([, command = '']) =>
+        command
+          .replace('$R3', () => query)
+          .replaceAll('$$', '\0')
+          .replaceAll('$pid', '0')
+          .replaceAll('$R4', '')
+          .replaceAll('\0', '$'),
+      );
+      expect(commands).toHaveLength(2);
+      const [check = '', close = ''] = commands;
+
+      const scratch = mkdtempSync(join(tmpdir(), 'ok-setup-close-'));
+      const installed = join(scratch, 'OpenKnowledge');
+      const startApp = async (folder: string) => {
+        mkdirSync(folder);
+        const executable = join(folder, 'app.exe');
+        copyFileSync(process.execPath, executable);
+        const child = spawn(executable, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
+        const exited = once(child, 'exit');
+        await once(child, 'spawn');
+        return { child, exited };
+      };
+      const apps: Awaited<ReturnType<typeof startApp>>[] = [];
+      onTestFinished(async () => {
+        for (const { child, exited } of apps) {
+          if (child.exitCode === null && child.signalCode === null) child.kill();
+          await exited;
+        }
+        rmSync(scratch, { recursive: true, force: true, maxRetries: 10 });
+      });
+      const run = (command: string) => {
+        const result = spawnSync(
+          'powershell.exe',
+          ['-NoProfile', '-NonInteractive', '-C', command],
+          {
+            env: { ...process.env, OK_NSIS_INSTALL_DIR: installed },
+            encoding: 'utf8',
+            timeout: task.timeout / 5,
+          },
+        );
+        expect(result.error).toBeUndefined();
+        expect(result.stderr).toBe('');
+        return result.status;
+      };
+
+      const sibling = await startApp(join(scratch, 'OpenKnowledge Beta'));
+      apps.push(sibling);
+      expect(run(check)).toBe(0);
+      const app = await startApp(installed);
+      apps.push(app);
+      expect(run(check)).toBe(2);
+      run(close);
+      await app.exited;
+      expect(run(check)).toBe(0);
+      expect(sibling.child.exitCode).toBeNull();
+    },
+    120_000,
+  );
+
+  test.each(['stable', 'beta', 'cloud', 'oss'] as const)(
+    '%s keeps the CLI path and URL handler on update and removes them on uninstall',
+    (variant) => {
+      const nsis = createVariantNsisInclude(
+        readFileSync(resolve(desktopRoot, 'build/installer.nsh'), 'utf8'),
+        variant,
+      );
+      const { protocolScheme, productName } = DESKTOP_VARIANTS[variant];
+      const key = `Software\\Classes\\${protocolScheme}`;
+      const install = nsis.match(/^!macro customInstall\s+([\s\S]*?)^!macroend/m)?.[1];
+      expect(install).toContain(`WriteRegStr HKCU "${key}" "" "URL:${productName}"`);
+      expect(install).toContain(`${token('StrStr')} $2 ";$0;" ";$1;"`);
+      const uninstall = nsis.match(/^!macro customUnInstall\s+([\s\S]*?)^!macroend/m)?.[1];
+      const cleanup = uninstall?.match(/\$\{ifNot\} \$\{isUpdated\}([\s\S]*?)\$\{endIf\}/)?.[1];
+      expect(cleanup).toContain(`${token('UnStrStr')} $2 ";$0;" ";$1;"`);
+      expect(cleanup).toContain('WriteRegExpandStr HKCU "Environment" "Path" $9');
+      expect(cleanup).toContain(`ReadRegStr $0 HKCU "${key}\\shell\\open\\command" ""`);
+      expect(cleanup).toContain(`DeleteRegKey HKCU "${key}"`);
     },
   );
 
