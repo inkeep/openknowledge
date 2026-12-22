@@ -793,7 +793,8 @@ export function ThreadView({
     const stored = loadStoredThreadDraft(threadDraftPlace(info.threadId, draftBrain));
     if (stored === null) return;
     composer.setDoc(stored.doc);
-    if (stored.passages.length > 0) attachments.appendParts(stored.passages);
+    if (stored.passages.length > 0 && !attachments.getAttachments().some(isPassageAttachment))
+      attachments.appendParts(stored.passages);
   };
   const uploads = useRef(new Set<Promise<void>>());
   const ingestFiles = async (files: readonly File[]): Promise<void> => {

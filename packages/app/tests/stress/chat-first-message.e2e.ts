@@ -16,7 +16,11 @@ import {
   waitForActiveProviderSynced,
 } from './_helpers';
 import { hideRegistryAgents } from './agent-thread-launch.test-helper';
-import { type EarlyStartAgent, registerEarlyStartAgent } from './early-start-agent.test-helper';
+import {
+  type EarlyStartAgent,
+  registerEarlyStartAgent,
+  useOnlyAgent,
+} from './early-start-agent.test-helper';
 
 const AGENT_WAIT = { timeout: 30_000 };
 
@@ -49,15 +53,7 @@ async function withoutEarlyStart(page: Page): Promise<void> {
 }
 
 async function openAskAi(page: Page, documentPath: string, agent: EarlyStartAgent) {
-  await page.addInitScript(
-    ({ id, name }) => {
-      localStorage.setItem(
-        'ok-acp-registered-agents-v1',
-        JSON.stringify({ agents: [{ source: 'custom', id, name }], defaultKey: `custom:${id}` }),
-      );
-    },
-    { id: agent.agentId, name: agent.name },
-  );
+  await useOnlyAgent(page, agent);
   await page.setViewportSize({ width: 1600, height: 900 });
   await page.goto(`/#/${documentPath}.md`);
   await waitForActiveProviderSynced(page);

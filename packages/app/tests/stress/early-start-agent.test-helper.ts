@@ -5,10 +5,12 @@ import type {
   ThreadClientFrame,
   ThreadServerFrame,
 } from '@inkeep/openknowledge-core/acp/thread-protocol';
-import type { WorkerServer } from './_helpers';
+import type { Page } from '@playwright/test';
+import { expect, type WorkerServer } from './_helpers';
 import { closeThreadAndDelete } from './hidden-chat-transport.test-helper';
 
 const FRAME_TIMEOUT_MS = 20_000;
+const AGENT_EXIT_WAIT = { timeout: 30_000 };
 const ROSTER_REFRESH_INTERVAL_MS = 50;
 
 export interface EarlyStartAgentEvent {
@@ -273,5 +275,45 @@ export async function closeChats(
     }
   } finally {
     socket.close();
+  }
+}
+
+export async function useOnlyAgent(
+  page: Page,
+  agent: { agentId: string; name: string },
+): Promise<void> {
+  await page.addInitScript(
+    ({ id, name }) => {
+      localStorage.setItem(
+        'ok-acp-registered-agents-v1',
+        JSON.stringify({
+          agents: [{ source: 'custom', id, name }],
+          defaultKey: `custom:${id}`,
+        }),
+      );
+    },
+    { id: agent.agentId, name: agent.name },
+  );
+}
+
+export async function stopFixtureAgents(
+  page: Page,
+  agents: readonly EarlyStartAgent[],
+  created: readonly string[],
+): Promise<void> {
+  try {
+    for (const agent of agents) await agent.closeChats(created);
+    await page.close();
+    for (const agent of agents)
+      await expect
+        .poll(
+          () =>
+            agent.events().filter(({ event }) => event === 'exit').length -
+            agent.events().filter(({ event }) => event === 'start').length,
+          AGENT_EXIT_WAIT,
+        )
+        .toBe(0);
+  } finally {
+    for (const agent of agents) agent.unregister();
   }
 }

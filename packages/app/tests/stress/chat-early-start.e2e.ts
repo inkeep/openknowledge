@@ -6,32 +6,15 @@ import type {
 import type { Page, WebSocketRoute } from '@playwright/test';
 import { expect, NAMED_THREAD_SOCKET_URL, test, waitForActiveProviderSynced } from './_helpers';
 import { hideRegistryAgents } from './agent-thread-launch.test-helper';
-import { type EarlyStartAgent, registerEarlyStartAgent } from './early-start-agent.test-helper';
+import {
+  type EarlyStartAgent,
+  registerEarlyStartAgent,
+  stopFixtureAgents,
+  useOnlyAgent,
+} from './early-start-agent.test-helper';
 
 const AGENT_WAIT = { timeout: 30_000 };
 const HOME_CLICK_LEAD_MS = 60_000;
-
-async function stopFixtureAgents(
-  page: Page,
-  agents: readonly EarlyStartAgent[],
-  created: readonly string[],
-): Promise<void> {
-  try {
-    for (const agent of agents) await agent.closeChats(created);
-    await page.close();
-    for (const agent of agents)
-      await expect
-        .poll(
-          () =>
-            agent.events().filter(({ event }) => event === 'exit').length -
-            agent.events().filter(({ event }) => event === 'start').length,
-          AGENT_WAIT,
-        )
-        .toBe(0);
-  } finally {
-    for (const agent of agents) agent.unregister();
-  }
-}
 
 test.beforeEach(async ({ page }) => {
   await hideRegistryAgents(page);
@@ -68,21 +51,6 @@ function chatOpenBreadcrumbs(page: Page): Array<Record<string, unknown>> {
       opens.push(JSON.parse(text) as Record<string, unknown>);
   });
   return opens;
-}
-
-async function useOnlyAgent(page: Page, agent: { agentId: string; name: string }) {
-  await page.addInitScript(
-    ({ id, name }) => {
-      localStorage.setItem(
-        'ok-acp-registered-agents-v1',
-        JSON.stringify({
-          agents: [{ source: 'custom', id, name }],
-          defaultKey: `custom:${id}`,
-        }),
-      );
-    },
-    { id: agent.agentId, name: agent.name },
-  );
 }
 
 async function closeKeepingHistory(port: number, threadId: string): Promise<void> {
