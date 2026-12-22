@@ -457,17 +457,16 @@ test('Desktop projects only carried shell members and preserves independent prod
     expect(actual, purl).toEqual(carried);
   }
   for (const [id, evidence] of [
-    ['papaparse@5.6.0', 'just-bash-archive'],
     ['yaml@2.9.0', 'just-bash-archive'],
+    [`papaparse@${outerPapaparseVersion}`, 'production-lock'],
     ['re2js@2.11.0', 'production-lock'],
   ]) {
     expect(byPurl(id)).toHaveLength(1);
     expect(fields(byPurl(id)[0])).toMatchObject({ 'archive.parent': shell['bom-ref'], evidence });
   }
-  expect(byPurl('undici@7.29.1')).toHaveLength(0);
+  expect(byPurl('undici@7.30.1')).toHaveLength(0);
   for (const id of [
     `undici@${outerUndiciVersion}`,
-    `papaparse@${outerPapaparseVersion}`,
     `yaml@${outerYamlVersion}`,
     `diff@${outerDiffVersion}`,
   ]) {
@@ -626,8 +625,7 @@ test('CLI binds the archive inventory without attributing individual members to 
   });
   const purls = bom.components.map((c) => c.purl);
   expect(purls).toContain(`pkg:npm/undici@${outerUndiciVersion}`);
-  expect(purls).not.toContain('pkg:npm/undici@7.29.1');
-  expect(purls).not.toContain('pkg:npm/papaparse@5.6.0');
+  expect(purls).not.toContain('pkg:npm/undici@7.30.1');
   expect(purls).not.toContain('pkg:npm/yaml@2.9.0');
   expect(bom.components.some((c) => fields(c)['archive.members'])).toBe(false);
   shell.properties.find((p) => p.name === 'embedded.json.sha256').value = sha256('different');
