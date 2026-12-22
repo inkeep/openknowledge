@@ -3915,6 +3915,9 @@ msgstr "Выбрать новую папку"
 msgid "Choose the workspace this brain moves into"
 msgstr "Выберите рабочее пространство, в которое будет перенесён этот мозг"
 
+msgid "Choose Undo right away or ask the brain owner to restore deleted files later."
+msgstr "Сразу нажмите «Отменить» или позже попросите владельца мозга восстановить удалённые файлы."
+
 msgid "Choose what a new tab starts"
 msgstr "Выбрать, что запускать в новой вкладке"
 
@@ -16619,6 +16622,9 @@ msgstr "Настройка синхронизации этой папки тре
 
 msgid "This folder's sync state was written by a newer version of OpenKnowledge."
 msgstr "Состояние синхронизации этой папки записано более новой версией OpenKnowledge."
+
+msgid "This includes all folder contents. Choose Undo right away or ask the brain owner to restore them later."
+msgstr "Всё содержимое папок тоже будет перемещено. Сразу нажмите «Отменить» или позже попросите владельца мозга восстановить его."
 
 msgid "This invitation cannot be accepted right now. Ask {inviter} for a new invitation."
 msgstr "Сейчас это приглашение нельзя принять. Попросите пользователя {inviter} отправить новое приглашение."

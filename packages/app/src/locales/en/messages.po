@@ -3913,6 +3913,9 @@ msgstr "Choose new folder"
 msgid "Choose the workspace this brain moves into"
 msgstr "Choose the workspace this brain moves into"
 
+msgid "Choose Undo right away or ask the brain owner to restore deleted files later."
+msgstr "Choose Undo right away or ask the brain owner to restore deleted files later."
+
 msgid "Choose what a new tab starts"
 msgstr "Choose what a new tab starts"
 
@@ -16617,6 +16620,9 @@ msgstr "This folder's sync setup needs attention. Sync stays paused to keep both
 
 msgid "This folder's sync state was written by a newer version of OpenKnowledge."
 msgstr "This folder's sync state was written by a newer version of OpenKnowledge."
+
+msgid "This includes all folder contents. Choose Undo right away or ask the brain owner to restore them later."
+msgstr "This includes all folder contents. Choose Undo right away or ask the brain owner to restore them later."
 
 msgid "This invitation cannot be accepted right now. Ask {inviter} for a new invitation."
 msgstr "This invitation cannot be accepted right now. Ask {inviter} for a new invitation."

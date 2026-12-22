@@ -3913,6 +3913,9 @@ msgstr "নতুন ফোল্ডার বেছে নিন"
 msgid "Choose the workspace this brain moves into"
 msgstr "এই ব্রেইনটি যে ওয়ার্কস্পেসে সরানো হবে তা বেছে নিন"
 
+msgid "Choose Undo right away or ask the brain owner to restore deleted files later."
+msgstr "এখনই «পূর্বাবস্থায় ফেরান» বেছে নিন অথবা পরে ব্রেইনের মালিককে মুছে ফেলা ফাইলগুলো ফিরিয়ে আনতে বলুন।"
+
 msgid "Choose what a new tab starts"
 msgstr "নতুন ট্যাব কী চালু করবে তা বেছে নিন"
 
@@ -16617,6 +16620,9 @@ msgstr "এই ফোল্ডারের সিঙ্ক সেটআপে �
 
 msgid "This folder's sync state was written by a newer version of OpenKnowledge."
 msgstr "এই ফোল্ডারের সিঙ্ক অবস্থা OpenKnowledge-এর নতুন সংস্করণে লেখা হয়েছে।"
+
+msgid "This includes all folder contents. Choose Undo right away or ask the brain owner to restore them later."
+msgstr "ফোল্ডারের ভেতরের সবকিছুও সরানো হবে। এখনই «পূর্বাবস্থায় ফেরান» বেছে নিন অথবা পরে ব্রেইনের মালিককে সেগুলো ফিরিয়ে আনতে বলুন।"
 
 msgid "This invitation cannot be accepted right now. Ask {inviter} for a new invitation."
 msgstr "এই আমন্ত্রণ এখন গ্রহণ করা যাচ্ছে না। {inviter}-এর কাছে নতুন আমন্ত্রণ চান।"

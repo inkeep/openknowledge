@@ -3913,6 +3913,9 @@ msgstr "Wybierz nowy folder"
 msgid "Choose the workspace this brain moves into"
 msgstr "Wybierz obszar roboczy, do którego trafi ten mózg"
 
+msgid "Choose Undo right away or ask the brain owner to restore deleted files later."
+msgstr "Wybierz od razu „Cofnij” lub poproś później właściciela mózgu o przywrócenie usuniętych plików."
+
 msgid "Choose what a new tab starts"
 msgstr "Wybierz, od czego ma zaczynać nowa karta"
 
@@ -16617,6 +16620,9 @@ msgstr "Konfiguracja synchronizacji tego folderu wymaga uwagi. Synchronizacja po
 
 msgid "This folder's sync state was written by a newer version of OpenKnowledge."
 msgstr "Stan synchronizacji tego folderu został zapisany przez nowszą wersję OpenKnowledge."
+
+msgid "This includes all folder contents. Choose Undo right away or ask the brain owner to restore them later."
+msgstr "Przeniesiona zostanie też cała zawartość folderów. Wybierz od razu „Cofnij” lub poproś później właściciela mózgu o jej przywrócenie."
 
 msgid "This invitation cannot be accepted right now. Ask {inviter} for a new invitation."
 msgstr "Tego zaproszenia nie można teraz zaakceptować. Poproś {inviter} o nowe zaproszenie."

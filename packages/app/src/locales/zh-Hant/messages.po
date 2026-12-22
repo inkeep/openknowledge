@@ -3913,6 +3913,9 @@ msgstr "選擇新資料夾"
 msgid "Choose the workspace this brain moves into"
 msgstr "選擇這個大腦要移入的工作區"
 
+msgid "Choose Undo right away or ask the brain owner to restore deleted files later."
+msgstr "請立即選取「復原」，或稍後請大腦擁有者還原已刪除的檔案。"
+
 msgid "Choose what a new tab starts"
 msgstr "選擇新分頁啟動的內容"
 
@@ -16617,6 +16620,9 @@ msgstr "此資料夾的同步設定需要處理。同步保持暫停，以確保
 
 msgid "This folder's sync state was written by a newer version of OpenKnowledge."
 msgstr "這個資料夾的同步狀態是由較新版本的 OpenKnowledge 寫入的。"
+
+msgid "This includes all folder contents. Choose Undo right away or ask the brain owner to restore them later."
+msgstr "資料夾中的所有內容也會一併移到垃圾桶。請立即選取「復原」，或稍後請大腦擁有者還原這些內容。"
 
 msgid "This invitation cannot be accepted right now. Ask {inviter} for a new invitation."
 msgstr "目前無法接受這份邀請。請向 {inviter} 索取新的邀請。"

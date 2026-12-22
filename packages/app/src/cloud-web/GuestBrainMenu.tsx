@@ -1,13 +1,8 @@
-import {
-  type CloudBrain,
-  can,
-  operationAction,
-  readBrainCapabilities,
-} from '@inkeep/openknowledge-core/public-api';
+import { type CloudBrain, can, readBrainCapabilities } from '@inkeep/openknowledge-core/public-api';
 import { Trans, useLingui } from '@lingui/react/macro';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useRouter } from '@tanstack/react-router';
-import { EllipsisIcon, EyeIcon, LogOutIcon, Trash2Icon } from 'lucide-react';
+import { EllipsisIcon, EyeIcon, LogOutIcon } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { ConfirmationDialog } from '@/components/confirmation/confirmation';
 import { renderEntityName } from '@/components/entity-name';
@@ -30,7 +25,6 @@ import {
 import { myBrainAccessReadOptions } from '@/lib/data/settings-reads';
 import { useBrainRoleLabel } from '@/settings/kit/use-brain-role-label';
 import { forgetBrainEntryAnswers } from './brain-entry';
-import { openBrainSettingsSection } from './brain-settings-navigation';
 import { switchToWorkspace } from './brain-switch';
 import { guestEditorAccess } from './shared-files';
 import { shellSettingsWriteHost } from './shell-data';
@@ -124,12 +118,6 @@ export function GuestBrainMenu({
                 <DropdownMenuLabel>
                   <Trans>My access · {role}</Trans>
                 </DropdownMenuLabel>
-                {current && can(capabilities, operationAction('brains.trash.restore')) && (
-                  <DropdownMenuItem onClick={() => void openBrainSettingsSection(router, 'trash')}>
-                    <Trash2Icon aria-hidden />
-                    <Trans>Trash</Trans>
-                  </DropdownMenuItem>
-                )}
                 {grant?.kind === 'guest' && grant.role === 'editor' && guestEditorAccess(brain) && (
                   <DropdownMenuItem onClick={() => setReview({ action: 'demote', etag })}>
                     <EyeIcon aria-hidden />

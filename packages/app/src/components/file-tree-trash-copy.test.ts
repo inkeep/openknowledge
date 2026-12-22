@@ -192,13 +192,21 @@ describe('file-tree-trash-copy — names with a bidi override show escaped', () 
       'Are you sure you want to move 2 selected items to the Trash? Folders and all files inside them will be moved too. You can restore them from the Trash in brain settings.',
     ],
   ])(
-    'a Cloud brain moves %s to the Trash and points to the Trash in brain settings',
+    'the confirmation for %s gives members and guests a way to recover it',
     (_case, targets, description) => {
       const copy = buildTrashConfirmCopyWeb(targets, {
         destination: deletesTo(undefined, true),
       });
       expect(copy.customDescription).toBe(description);
       expect(copy.customConfirmLabel).toBe('Move to Trash');
+
+      const guest = buildTrashConfirmCopyWeb(targets, {
+        destination: deletesTo(undefined, true),
+        guest: true,
+      });
+      expect(guest.customDescription).toContain('Undo');
+      expect(guest.customDescription).toContain('brain owner');
+      expect(guest.customDescription).not.toContain('brain settings');
     },
   );
 });

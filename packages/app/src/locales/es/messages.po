@@ -3913,6 +3913,9 @@ msgstr "Elegir carpeta nueva"
 msgid "Choose the workspace this brain moves into"
 msgstr "Elige el espacio de trabajo al que se traslada este cerebro"
 
+msgid "Choose Undo right away or ask the brain owner to restore deleted files later."
+msgstr "Elige «Deshacer» de inmediato o pídele al propietario del cerebro que restaure los archivos eliminados más tarde."
+
 msgid "Choose what a new tab starts"
 msgstr "Elige qué inicia una pestaña nueva"
 
@@ -16617,6 +16620,9 @@ msgstr "La configuración de sincronización de esta carpeta necesita atención.
 
 msgid "This folder's sync state was written by a newer version of OpenKnowledge."
 msgstr "El estado de sincronización de esta carpeta lo escribió una versión más reciente de OpenKnowledge."
+
+msgid "This includes all folder contents. Choose Undo right away or ask the brain owner to restore them later."
+msgstr "Se incluye todo el contenido de las carpetas. Elige «Deshacer» de inmediato o pídele al propietario del cerebro que lo restaure más tarde."
 
 msgid "This invitation cannot be accepted right now. Ask {inviter} for a new invitation."
 msgstr "Esta invitación no se puede aceptar ahora. Pide a {inviter} una nueva invitación."

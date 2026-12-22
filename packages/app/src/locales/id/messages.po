@@ -3913,6 +3913,9 @@ msgstr "Pilih folder baru"
 msgid "Choose the workspace this brain moves into"
 msgstr "Pilih ruang kerja tujuan pemindahan otak ini"
 
+msgid "Choose Undo right away or ask the brain owner to restore deleted files later."
+msgstr "Pilih “Batalkan” sekarang atau minta pemilik otak memulihkan file yang dihapus nanti."
+
 msgid "Choose what a new tab starts"
 msgstr "Pilih apa yang dimulai tab baru"
 
@@ -16617,6 +16620,9 @@ msgstr "Pengaturan sinkronisasi folder ini perlu diperiksa. Sinkronisasi tetap d
 
 msgid "This folder's sync state was written by a newer version of OpenKnowledge."
 msgstr "Status sinkronisasi folder ini ditulis oleh versi OpenKnowledge yang lebih baru."
+
+msgid "This includes all folder contents. Choose Undo right away or ask the brain owner to restore them later."
+msgstr "Semua isi folder akan ikut dipindahkan. Pilih “Batalkan” sekarang atau minta pemilik otak memulihkannya nanti."
 
 msgid "This invitation cannot be accepted right now. Ask {inviter} for a new invitation."
 msgstr "Undangan ini tidak dapat diterima saat ini. Minta undangan baru kepada {inviter}."

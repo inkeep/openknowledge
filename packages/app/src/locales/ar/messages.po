@@ -3913,6 +3913,9 @@ msgstr "اختيار مجلد جديد"
 msgid "Choose the workspace this brain moves into"
 msgstr "اختر مساحة العمل التي سيُنقل إليها هذا الدماغ"
 
+msgid "Choose Undo right away or ask the brain owner to restore deleted files later."
+msgstr "اختر «تراجع» فورًا أو اطلب من مالك الدماغ استعادة الملفات المحذوفة لاحقًا."
+
 msgid "Choose what a new tab starts"
 msgstr "اختر ما تبدأ به علامة تبويب جديدة"
 
@@ -16617,6 +16620,9 @@ msgstr "يحتاج إعداد مزامنة هذا المجلد إلى عناية
 
 msgid "This folder's sync state was written by a newer version of OpenKnowledge."
 msgstr "كُتبت حالة مزامنة هذا المجلد بإصدار أحدث من OpenKnowledge."
+
+msgid "This includes all folder contents. Choose Undo right away or ask the brain owner to restore them later."
+msgstr "يشمل ذلك كل محتويات المجلدات. اختر «تراجع» فورًا أو اطلب من مالك الدماغ استعادتها لاحقًا."
 
 msgid "This invitation cannot be accepted right now. Ask {inviter} for a new invitation."
 msgstr "لا يمكن قبول هذه الدعوة الآن. اطلب دعوة جديدة من {inviter}."

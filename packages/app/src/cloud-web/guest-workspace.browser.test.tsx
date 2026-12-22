@@ -177,13 +177,7 @@ describe('guest workspaces', () => {
   });
   test('a Guest Editor can restore trash without People, Audience or permanent delete', async () => {
     const shell = guestEditor(false);
-    await userEvent.click(
-      await screen.findByRole('button', { name: 'Workspace sidebar', expanded: false }),
-    );
-    await userEvent.click(
-      await screen.findByRole('button', { name: 'My access to Spring launch' }),
-    );
-    await userEvent.click(await screen.findByRole('menuitem', { name: 'Trash' }));
+    await act(() => shell.router.navigate({ href: '/review-crew/launch/?settings=trash' }));
     const dialog = await screen.findByRole('dialog', { name: 'Trash' });
     const restore = await within(dialog).findByRole('button', { name: /Restore guide/ });
     expect(

@@ -48,6 +48,7 @@ import {
   useSyncExternalStore,
 } from 'react';
 import { z } from 'zod';
+import { usePresentedBrainAccessAt } from '@/cloud-web/file-access';
 import { takeFilesArrivalFocus } from '@/cloud-web/files-arrival';
 import { Confirmation } from '@/components/confirmation/confirmation';
 import { useConfirmationRequest } from '@/components/confirmation/confirmation-request';
@@ -1371,6 +1372,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
   const { conflicts: activeConflicts } = useConflicts();
   const [workspace, setWorkspace] = useState<WorkspaceInfo | null>(null);
   const deletesTo = useDeleteDestination();
+  const access = usePresentedBrainAccessAt(getBrainScope().brainPath);
   const localFiles = useLocalFilesConfirmed();
   const [creationDirCleared, setCreationDirCleared] = useState(false);
   const creationDirClearedRef = useRef(creationDirCleared);
@@ -5450,6 +5452,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
           <DeleteConfirmationDialog
             {...buildTrashConfirmCopyWeb(deleteRequest.targets, {
               destination: deletesTo,
+              guest: access?.kind === 'member' && access.brain.workspaceStanding === 'guest',
               entries: documents,
             })}
             isSubmitting={false}

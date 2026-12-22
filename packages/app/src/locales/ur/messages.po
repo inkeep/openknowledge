@@ -3913,6 +3913,9 @@ msgstr "نیا فولڈر منتخب کریں"
 msgid "Choose the workspace this brain moves into"
 msgstr "وہ ورک اسپیس چنیں جس میں یہ دماغ منتقل ہوگا"
 
+msgid "Choose Undo right away or ask the brain owner to restore deleted files later."
+msgstr "فوراً «واپس لیں» منتخب کریں یا بعد میں دماغ کے مالک سے حذف شدہ فائلیں بحال کرنے کو کہیں۔"
+
 msgid "Choose what a new tab starts"
 msgstr "منتخب کریں کہ نیا ٹیب کیا شروع کرے"
 
@@ -16617,6 +16620,9 @@ msgstr "اس فولڈر کی مطابقت پذیری کی ترتیب کو توج
 
 msgid "This folder's sync state was written by a newer version of OpenKnowledge."
 msgstr "اس فولڈر کی مطابقت پذیری کی حالت OpenKnowledge کے نئے ورژن نے لکھی تھی۔"
+
+msgid "This includes all folder contents. Choose Undo right away or ask the brain owner to restore them later."
+msgstr "اس میں فولڈر کا تمام مواد بھی شامل ہے۔ فوراً «واپس لیں» منتخب کریں یا بعد میں دماغ کے مالک سے یہ مواد بحال کرنے کو کہیں۔"
 
 msgid "This invitation cannot be accepted right now. Ask {inviter} for a new invitation."
 msgstr "یہ دعوت ابھی قبول نہیں کی جا سکتی۔ {inviter} سے نئی دعوت مانگیں۔"

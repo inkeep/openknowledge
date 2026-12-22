@@ -3913,6 +3913,9 @@ msgstr "नया फ़ोल्डर चुनें"
 msgid "Choose the workspace this brain moves into"
 msgstr "वह कार्यक्षेत्र चुनें जिसमें यह ब्रेन जाएगा"
 
+msgid "Choose Undo right away or ask the brain owner to restore deleted files later."
+msgstr "अभी «पूर्ववत करें» चुनें या बाद में ब्रेन के स्वामी से हटाई गई फ़ाइलें वापस लाने को कहें।"
+
 msgid "Choose what a new tab starts"
 msgstr "चुनें कि नया टैब क्या शुरू करे"
 
@@ -16617,6 +16620,9 @@ msgstr "इस फ़ोल्डर के सिंक सेटअप पर 
 
 msgid "This folder's sync state was written by a newer version of OpenKnowledge."
 msgstr "इस फ़ोल्डर की सिंक स्थिति OpenKnowledge के नए संस्करण ने लिखी थी।"
+
+msgid "This includes all folder contents. Choose Undo right away or ask the brain owner to restore them later."
+msgstr "इसमें फ़ोल्डर की सारी सामग्री शामिल है। अभी «पूर्ववत करें» चुनें या बाद में ब्रेन के स्वामी से इसे वापस लाने को कहें।"
 
 msgid "This invitation cannot be accepted right now. Ask {inviter} for a new invitation."
 msgstr "यह आमंत्रण अभी स्वीकार नहीं किया जा सकता। {inviter} से नया आमंत्रण माँगें।"

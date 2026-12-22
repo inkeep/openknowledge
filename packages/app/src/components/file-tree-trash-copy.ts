@@ -61,6 +61,7 @@ interface WebTrashConfirmCopy {
 
 interface WebTrashConfirmOptions {
   readonly destination: DeleteDestination;
+  readonly guest?: boolean;
   readonly entries?: readonly FileEntry[];
 }
 
@@ -224,6 +225,18 @@ function ordinaryWebCopy(
   const toTrash = destination.to !== 'nowhere';
   const trashLabels = { customConfirmLabel: t`Move to Trash`, customConfirmLabelBusy: t`Moving` };
   const [primary] = targets;
+  if (toTrash && options.guest) {
+    const itemName = targetCount === 1 ? trashTargetDisplayName(primary) : undefined;
+    return {
+      itemName,
+      customTitle:
+        itemName === undefined ? deleteActionLabel(destination, targetCount) : trashTitle(itemName),
+      customDescription: targets.some((target) => target.kind === 'folder')
+        ? t`This includes all folder contents. Choose Undo right away or ask the brain owner to restore them later.`
+        : t`Choose Undo right away or ask the brain owner to restore deleted files later.`,
+      ...trashLabels,
+    };
+  }
   if (primary === undefined || targetCount > 1) {
     if (!toTrash) {
       return {
@@ -262,9 +275,7 @@ function ordinaryWebCopy(
           : undefined,
     };
   }
-  const customTitle = renderLocalizedMessage(msg({ message: 'Move {itemName} to the Trash' }), {
-    itemName: renderEntityName(itemName),
-  });
+  const customTitle = trashTitle(itemName);
   if (trashRetentionDays !== undefined) {
     return {
       itemName,
@@ -309,6 +320,12 @@ function ordinaryWebCopy(
           ),
     ...trashLabels,
   };
+}
+
+function trashTitle(itemName: string) {
+  return renderLocalizedMessage(msg({ message: 'Move {itemName} to the Trash' }), {
+    itemName: renderEntityName(itemName),
+  });
 }
 
 export function trashTargetDisplayName(target: FileTreeTarget): string {
