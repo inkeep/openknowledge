@@ -1606,13 +1606,15 @@ const TiptapEditorChrome: FC<TiptapEditorChromeProps> = ({
             shortcutEnabled={documentPath === activePath}
           />
           <CommentAnchorLayer editor={editor} docId={commentDocId} />
-          {documentPath === activePath && (
-            <CommentMarginRail editor={editor} documentPath={documentPath} docId={commentDocId} />
-          )}
         </CommentsBoundary>
       )}
       {access.canEdit && !isSourceMode && <TableCellHandles editor={editor} />}
       <div ref={portalSlotRef} style={{ display: 'contents' }} />
+      {access.canComment && !isSourceMode && documentPath === activePath && (
+        <CommentsBoundary>
+          <CommentMarginRail editor={editor} documentPath={documentPath} docId={commentDocId} />
+        </CommentsBoundary>
+      )}
       <EditorDocumentActivityProvider
         active={documentPath === activePath}
         documentPath={documentPath}

@@ -4,18 +4,20 @@ import { commentThreadStatusOf, isCommentAuthor } from '@inkeep/openknowledge-co
 import type { CommentThreadRange } from '@inkeep/openknowledge-core/extensions/comment-thread-mark';
 import { plural } from '@lingui/core/macro';
 import { useLingui } from '@lingui/react/macro';
+import type { EditorView } from '@tiptap/pm/view';
 import type { Editor } from '@tiptap/react';
 import { ChevronDown, ChevronUp, MessageSquare } from 'lucide-react';
 import { type CSSProperties, type PointerEvent, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Button } from '@/components/ui/base-button';
 import { useOptionalDocumentContext } from '@/editor/DocumentContext';
+import { freezableHeaderCellAt } from '@/editor/frozen-header-geometry';
 import { getEditorView } from '@/editor/utils/get-editor-view';
 import { useEditorPaneOnScreen } from '@/lib/use-editor-pane-on-screen';
 import { cn } from '@/lib/utils';
 import { commentAuthorLabel, writtenByViewer } from './comment-author-label';
 import { draftFromCommentMessage } from './comment-mention-draft';
-import { propertyRowRect, scrollPropertyRowIntoView } from './property-row-rect';
+import { findPropertyPanel, propertyRowRect, scrollPropertyRowIntoView } from './property-row-rect';
 import { useCommentsAvailable } from './provider';
 import {
   clipBox,
@@ -50,6 +52,7 @@ const JUMP_H = 32;
 const GAP = 4;
 const OVERLAY_SCROLLBAR_ROOM = 16;
 const MIN_BAND_HEIGHT = (JUMP_H + GAP) * 2 + ICON_H;
+const MARKER_REACH = JUMP_H + GAP + ICON_H;
 
 interface RailBox {
   top: number;
@@ -71,13 +74,43 @@ export interface RailLayout {
   ordered: readonly { id: string; y: number }[];
 }
 
+interface PinnedHeader {
+  tableTop: number;
+  travel: number;
+}
+
+interface RailLine {
+  id: string;
+  y: number;
+  pinned: PinnedHeader | null;
+}
+
+interface RailGeometry {
+  rail: RailBox;
+  paneTop: number;
+  paneLeft: number;
+  track: boolean;
+  lines: ReadonlyMap<string, RailLine>;
+  bandTop: number;
+  scrollHeight: number;
+  textTop: number;
+  textBottom: number;
+  insetTop: number;
+  insetBottom: number;
+  markerLeft: number;
+  layerTop: number;
+}
+
+interface RailView {
+  geometry: RailGeometry;
+  layout: RailLayout;
+}
+
 interface RailTick {
   id: string;
   top: number;
   inView: boolean;
 }
-
-const EMPTY_LAYOUT: RailLayout = { clusters: [], above: [], below: [], ordered: [] };
 
 export function railBand(
   rect: { top: number; height: number },
@@ -183,6 +216,47 @@ export function railTrackOffset(
   return Math.min(1, Math.max(0, documentY / scrollHeight)) * trackHeight;
 }
 
+function railLineOf(view: EditorView, range: CommentThreadRange, toContent: number): RailLine {
+  const y = view.coordsAtPos(range.from).top + toContent;
+  const header = freezableHeaderCellAt(view.domAtPos(range.from).node);
+  if (header === null) return { id: range.threadId, y, pinned: null };
+  const table = header.table.getBoundingClientRect();
+  const shift = new DOMMatrixReadOnly(getComputedStyle(header.cell).transform).m42;
+  return {
+    id: range.threadId,
+    y: y - shift,
+    pinned: {
+      tableTop: table.top + toContent,
+      travel: Math.max(0, table.height - header.headerRow.getBoundingClientRect().height),
+    },
+  };
+}
+
+function lineAtScroll({ y, pinned }: RailLine, scrollTop: number): number {
+  if (pinned === null) return y;
+  return y + Math.min(pinned.travel, Math.max(0, scrollTop - pinned.tableTop));
+}
+
+function sameNodes(a: readonly HTMLElement[], b: readonly HTMLElement[]): boolean {
+  return a.length === b.length && a.every((node, index) => node === b[index]);
+}
+
+function ancestorsInPage(element: HTMLElement | null): HTMLElement[] {
+  const found: HTMLElement[] = [];
+  for (
+    let node = element?.parentElement ?? null;
+    node !== null && node !== document.body;
+    node = node.parentElement
+  ) {
+    found.push(node);
+  }
+  return found;
+}
+
+function railMembership({ clusters, above, below }: RailLayout): string {
+  return JSON.stringify([clusters.map(({ threadIds }) => threadIds), above, below]);
+}
+
 function V1CommentMarginRail({
   editor,
   documentPath,
@@ -197,16 +271,16 @@ function V1CommentMarginRail({
   const principalId = useOptionalDocumentContext()?.principal?.id ?? null;
   const agents = useMentionableAgents();
   const activeId = useOpenThread();
-  const [rail, setRail] = useState<RailBox | null>(null);
-  const [layout, setLayout] = useState<RailLayout>(EMPTY_LAYOUT);
-  const [ticks, setTicks] = useState<readonly RailTick[] | null>(null);
+  const [railView, setRailView] = useState<RailView | null>(null);
+  const layerRef = useRef<HTMLDivElement>(null);
   const editorPaneOnScreen = useEditorPaneOnScreen();
 
   useEffect(() => {
     const view = getEditorView(editor);
     if (!view) return;
     const container = findScrollContainer(view.dom);
-    if (!container) return;
+    const layer = layerRef.current;
+    if (!container || !layer) return;
     const open = new Map(
       snapshot.threads
         .filter((thread) => commentThreadStatusOf(thread) === 'open')
@@ -215,18 +289,26 @@ function V1CommentMarginRail({
     const editorRoot = view.dom.closest('.tiptap-editor');
     editorRoot?.toggleAttribute('data-comment-markers', open.size > 0);
 
+    let geometry: RailGeometry | null = null;
+    let membership = '';
     let frame = 0;
-    const onChange = () => {
+    let stale = false;
+    const schedule = () => {
       if (frame !== 0) return;
       frame = requestAnimationFrame(() => {
         frame = 0;
-        compute();
+        if (stale) measure();
+        else followScroll();
       });
+    };
+    const onChange = () => {
+      stale = true;
+      schedule();
     };
     const observer = new ResizeObserver(onChange);
     let clippers: HTMLElement[] = [];
     const watchClippers = (next: HTMLElement[]) => {
-      if (next.length === clippers.length && next.every((node, i) => node === clippers[i])) return;
+      if (sameNodes(next, clippers)) return;
       for (const node of clippers) {
         node.removeEventListener('scroll', onChange);
         observer.unobserve(node);
@@ -238,26 +320,52 @@ function V1CommentMarginRail({
       clippers = next;
     };
 
+    const nodesMoved = new MutationObserver(onChange);
+    let propertyPanel: HTMLElement | null = null;
+    let surroundings: HTMLElement[] = [];
+    const watchSurroundings = () => {
+      const nextPanel = findPropertyPanel(container);
+      const next = ancestorsInPage(layer.parentElement);
+      if (nextPanel === propertyPanel && sameNodes(next, surroundings)) return;
+      nodesMoved.disconnect();
+      for (const node of next) nodesMoved.observe(node, { childList: true });
+      if (nextPanel !== null) nodesMoved.observe(nextPanel, { childList: true, subtree: true });
+      if (nextPanel !== propertyPanel) {
+        if (propertyPanel !== null) observer.unobserve(propertyPanel);
+        if (nextPanel !== null) observer.observe(nextPanel);
+      }
+      propertyPanel = nextPanel;
+      surroundings = next;
+    };
+
     let resolved: { doc: typeof editor.state.doc; ranges: CommentThreadRange[] } | null = null;
-    const compute = () => {
+    const measure = () => {
+      stale = false;
       watchClippers(clippingAncestors(container));
+      watchSurroundings();
       const { doc } = editor.state;
       if (resolved?.doc !== doc)
         resolved = { doc, ranges: locateCommentThreadRanges(doc, [...open.values()]) };
       const rect = container.getBoundingClientRect();
-      const targets: { id: string; y: number }[] = [];
+      const toContent = container.scrollTop - rect.top;
+      const lines = new Map<string, RailLine>();
+      const addLine = (line: RailLine) => {
+        const known = lines.get(line.id);
+        if (known === undefined || line.y < known.y) lines.set(line.id, line);
+      };
       for (const thread of open.values()) {
         if (thread.target.kind !== 'property') continue;
-        const propertyRect = propertyRowRect(thread.target.key);
+        const propertyRect = propertyRowRect(thread.target.key, container);
         if (propertyRect === null) continue;
-        targets.push({
+        addLine({
           id: thread.id,
-          y: propertyRect.top + propertyRect.height / 2,
+          y: propertyRect.top + propertyRect.height / 2 + toContent,
+          pinned: null,
         });
       }
       for (const range of resolved.ranges) {
         try {
-          targets.push({ id: range.threadId, y: view.coordsAtPos(range.from).top });
+          addLine(railLineOf(view, range, toContent));
         } catch {}
       }
       const placement = railPlacement(
@@ -268,32 +376,62 @@ function V1CommentMarginRail({
       );
       const band = clipBand(railBand(rect, scrollportInsetTop(container)), clipBox(clippers));
       if (placement === null || band.height < MIN_BAND_HEIGHT) {
-        setRail(null);
-        setLayout(EMPTY_LAYOUT);
-        setTicks(null);
+        geometry = null;
+        setRailView(null);
         return;
       }
-      const next = layoutRail(targets, band.top, band.height);
-      setRail({ top: band.top, height: band.height, left: placement.left, width: placement.width });
-      setLayout(next);
-      setTicks(
-        !placement.track || next.above.length + next.below.length === 0
-          ? null
-          : next.ordered.map(({ id, y }) => ({
-              id,
-              top: railTrackOffset(
-                y - rect.top + container.scrollTop,
-                container.scrollHeight,
-                band.height,
-              ),
-              inView: y >= band.top && y <= band.top + band.height,
-            })),
+      const text = view.dom.getBoundingClientRect();
+      const layerBox = layer.getBoundingClientRect();
+      const viewportTop = rect.top + container.clientTop;
+      geometry = {
+        rail: { top: band.top, height: band.height, left: placement.left, width: placement.width },
+        paneTop: rect.top,
+        paneLeft: rect.left,
+        track: placement.track,
+        lines,
+        bandTop: band.top - rect.top,
+        scrollHeight: container.scrollHeight,
+        textTop: text.top + toContent,
+        textBottom: text.bottom + toContent,
+        insetTop: band.top - viewportTop,
+        insetBottom: viewportTop + container.clientHeight - (band.top + band.height),
+        markerLeft: placement.left - layerBox.left,
+        layerTop: layerBox.top + toContent,
+      };
+      show(geometry, layoutAtScroll(geometry));
+    };
+    const layoutAtScroll = ({ lines, bandTop, rail }: RailGeometry) =>
+      layoutRail(
+        [...lines.values()].map((line) => ({
+          id: line.id,
+          y: lineAtScroll(line, container.scrollTop),
+        })),
+        container.scrollTop + bandTop,
+        rail.height,
       );
+    const show = (measured: RailGeometry, layout: RailLayout) => {
+      membership = railMembership(layout);
+      setRailView({ geometry: measured, layout });
+    };
+    const followScroll = () => {
+      if (geometry === null) return;
+      const pane = container.getBoundingClientRect();
+      const textTop = view.dom.getBoundingClientRect().top - pane.top + container.scrollTop;
+      if (
+        Math.abs(textTop - geometry.textTop) > 1 ||
+        Math.abs(pane.top - geometry.paneTop) > 1 ||
+        Math.abs(pane.left - geometry.paneLeft) > 1
+      ) {
+        measure();
+        return;
+      }
+      const layout = layoutAtScroll(geometry);
+      if (railMembership(layout) !== membership) show(geometry, layout);
     };
 
-    compute();
+    measure();
     window.addEventListener('resize', onChange);
-    container.addEventListener('scroll', onChange, { passive: true });
+    container.addEventListener('scroll', schedule, { passive: true });
     observer.observe(container);
     observer.observe(view.dom);
     editor.on('update', onChange);
@@ -301,8 +439,9 @@ function V1CommentMarginRail({
       if (frame !== 0) cancelAnimationFrame(frame);
       editorRoot?.removeAttribute('data-comment-markers');
       window.removeEventListener('resize', onChange);
-      container.removeEventListener('scroll', onChange);
+      container.removeEventListener('scroll', schedule);
       for (const node of clippers) node.removeEventListener('scroll', onChange);
+      nodesMoved.disconnect();
       observer.disconnect();
       editor.off('update', onChange);
     };
@@ -311,7 +450,8 @@ function V1CommentMarginRail({
   function scrollToThread(threadId: string) {
     const thread = snapshot.threads.find((candidate) => candidate.id === threadId);
     if (thread === undefined) return;
-    if (thread.target.kind === 'property') scrollPropertyRowIntoView(thread.target.key);
+    if (thread.target.kind === 'property')
+      scrollPropertyRowIntoView(thread.target.key, { root: findScrollContainer(layerRef.current) });
     else scrollAnchorIntoView(editor, commentThreadLocator(thread), documentPath);
   }
 
@@ -348,43 +488,106 @@ function V1CommentMarginRail({
     };
   }
 
-  if (!editorPaneOnScreen || rail === null || layout.ordered.length === 0) return null;
+  const shown = editorPaneOnScreen && railView !== null && railView.geometry.lines.size > 0;
 
-  return createPortal(
+  return (
+    <div
+      ref={layerRef}
+      className="pointer-events-none relative z-30 row-start-1 h-0 self-start print:hidden"
+    >
+      {shown && (
+        <>
+          <RailMarkers view={railView} activeId={activeId} onSelect={selectCluster} />
+          {createPortal(
+            <RailEnds view={railView} previewOf={previewOf} onOpen={openThread} />,
+            document.body,
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+function RailMarkers({
+  view: { geometry, layout },
+  activeId,
+  onSelect,
+}: {
+  view: RailView;
+  activeId: string | null;
+  onSelect: (threadIds: readonly string[]) => void;
+}) {
+  const { t } = useLingui();
+  const markers = layout.clusters.flatMap((cluster) => {
+    const line = geometry.lines.get(cluster.id);
+    return line === undefined ? [] : [{ cluster, line }];
+  });
+  return markers.map(({ cluster, line }) => (
+    <RailMarker
+      key={cluster.id}
+      threadIds={cluster.threadIds}
+      left={geometry.markerLeft}
+      line={line.y - geometry.layerTop}
+      header={
+        line.pinned === null
+          ? null
+          : {
+              travel: line.pinned.travel,
+              stopTop: line.y - MARKER_REACH - line.pinned.tableTop,
+            }
+      }
+      textBottom={geometry.textBottom - geometry.layerTop}
+      stopTop={geometry.insetTop + (layout.above.length > 0 ? JUMP_H + GAP : 0)}
+      stopBottom={geometry.insetBottom + (layout.below.length > 0 ? JUMP_H + GAP : 0)}
+      open={activeId !== null && cluster.threadIds.includes(activeId)}
+      label={
+        cluster.threadIds.length > 1
+          ? clusterLabel(cluster.threadIds.length)
+          : cluster.id === activeId
+            ? t`Close comment`
+            : t`Open comment`
+      }
+      onSelect={() => onSelect(cluster.threadIds)}
+    />
+  ));
+}
+
+function railTicks({ geometry, layout }: RailView): readonly RailTick[] | null {
+  const offScreen = new Set([...layout.above, ...layout.below]);
+  if (!geometry.track || offScreen.size === 0) return null;
+  return [...geometry.lines.values()].map(({ id, y }) => ({
+    id,
+    top: railTrackOffset(y, geometry.scrollHeight, geometry.rail.height),
+    inView: !offScreen.has(id),
+  }));
+}
+
+function RailEnds({
+  view,
+  previewOf,
+  onOpen,
+}: {
+  view: RailView;
+  previewOf: (threadId: string) => { author: string; text: string };
+  onOpen: (threadId: string) => void;
+}) {
+  const { rail } = view.geometry;
+  const { above, below } = view.layout;
+  const ticks = railTicks(view);
+  return (
     <div
       className="pointer-events-none fixed z-30"
       style={{ top: rail.top, height: rail.height, left: rail.left, width: rail.width }}
     >
-      {layout.above.length > 0 && (
-        <RailJump
-          direction="up"
-          count={layout.above.length}
-          top={0}
-          onSelect={() => openThread(layout.above[0])}
-        />
+      {above.length > 0 && (
+        <RailJump direction="up" count={above.length} top={0} onSelect={() => onOpen(above[0])} />
       )}
-      {layout.clusters.map((cluster) => (
-        <RailMarker
-          key={cluster.id}
-          threadIds={cluster.threadIds}
-          top={cluster.top - rail.top}
-          open={activeId !== null && cluster.threadIds.includes(activeId)}
-          label={
-            cluster.threadIds.length > 1
-              ? clusterLabel(cluster.threadIds.length)
-              : cluster.id === activeId
-                ? t`Close comment`
-                : t`Open comment`
-          }
-          onSelect={() => selectCluster(cluster.threadIds)}
-        />
-      ))}
-      {layout.below.length > 0 && (
+      {below.length > 0 && (
         <RailJump
           direction="down"
-          count={layout.below.length}
+          count={below.length}
           top={rail.height - JUMP_H}
-          onSelect={() => openThread(layout.below[0])}
+          onSelect={() => onOpen(below[0])}
         />
       )}
       {ticks !== null && (
@@ -392,11 +595,10 @@ function V1CommentMarginRail({
           width={rail.width - MARKER_COLUMN_WIDTH}
           ticks={ticks}
           previewOf={previewOf}
-          onPick={openThread}
+          onPick={onOpen}
         />
       )}
-    </div>,
-    document.body,
+    </div>
   );
 }
 
@@ -440,39 +642,71 @@ function RailJump({
 
 function RailMarker({
   threadIds,
-  top,
+  left,
+  line,
+  header,
+  textBottom,
+  stopTop,
+  stopBottom,
   open,
   label,
   onSelect,
 }: {
   threadIds: readonly string[];
-  top: number;
+  left: number;
+  line: number;
+  header: { travel: number; stopTop: number } | null;
+  textBottom: number;
+  stopTop: number;
+  stopBottom: number;
   open: boolean;
   label: string;
   onSelect: () => void;
 }) {
   const threadId = threadIds[0];
+  const travel = header?.travel ?? 0;
+  const slotTop = line - MARKER_REACH;
+  const lastLine = line + travel;
+  const slotBottom = Math.max(lastLine + ICON_H / 2, Math.min(lastLine + MARKER_REACH, textBottom));
   useEffect(() => () => releaseThread('hover', threadId), [threadId]);
   return (
-    <Button
-      type="button"
-      variant="ghost"
-      aria-label={label}
-      className={cn(
-        'pointer-events-auto absolute size-6 rounded-md p-0 font-medium text-xs tabular-nums transition-colors',
-        open && OPEN_MARKER_CLASSES,
-      )}
+    <div
+      className="absolute"
       style={{
-        top: top + (ICON_H - MARKER_SIZE) / 2,
-        left: (MARKER_COLUMN_WIDTH - MARKER_SIZE) / 2,
+        top: slotTop,
+        left,
+        width: MARKER_COLUMN_WIDTH,
+        height: slotBottom - slotTop,
       }}
-      data-comment-thread={threadIds.join(' ')}
-      onClick={onSelect}
-      onPointerEnter={() => pointAtThread('hover', threadId)}
-      onPointerLeave={() => releaseThread('hover', threadId)}
     >
-      {threadIds.length > 1 ? threadIds.length : <MessageSquare className="size-3.5" />}
-    </Button>
+      <div
+        className={cn(header !== null && 'sticky')}
+        style={{ height: slotBottom - slotTop - travel, top: header?.stopTop }}
+      >
+        <div style={{ height: MARKER_REACH - ICON_H / 2 }} />
+        <div className="sticky" style={{ height: ICON_H, top: stopTop, bottom: stopBottom }}>
+          <Button
+            type="button"
+            variant="ghost"
+            aria-label={label}
+            className={cn(
+              'pointer-events-auto absolute size-6 rounded-md p-0 font-medium text-xs tabular-nums transition-colors',
+              open && OPEN_MARKER_CLASSES,
+            )}
+            style={{
+              top: (ICON_H - MARKER_SIZE) / 2,
+              left: (MARKER_COLUMN_WIDTH - MARKER_SIZE) / 2,
+            }}
+            data-comment-thread={threadIds.join(' ')}
+            onClick={onSelect}
+            onPointerEnter={() => pointAtThread('hover', threadId)}
+            onPointerLeave={() => releaseThread('hover', threadId)}
+          >
+            {threadIds.length > 1 ? threadIds.length : <MessageSquare className="size-3.5" />}
+          </Button>
+        </div>
+      </div>
+    </div>
   );
 }
 

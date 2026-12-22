@@ -41,14 +41,34 @@ export interface FreezableTable {
   headerRow: HTMLTableRowElement;
 }
 
+function freezableHeaderRow(table: HTMLTableElement): HTMLTableRowElement | null {
+  const headerRow = table.querySelector('tbody')?.rows[0];
+  if (!headerRow) return null;
+  return Array.from(headerRow.cells).some((c) => c.tagName === 'TH') ? headerRow : null;
+}
+
+export interface FreezableHeaderCell {
+  cell: HTMLTableCellElement;
+  table: HTMLTableElement;
+  headerRow: HTMLTableRowElement;
+}
+
+export function freezableHeaderCellAt(node: Node): FreezableHeaderCell | null {
+  const element = node instanceof Element ? node : node.parentElement;
+  const cell = element?.closest<HTMLTableCellElement>('th, td');
+  const table = cell?.closest<HTMLTableElement>('.tableWrapper > table');
+  if (!cell || !table) return null;
+  const headerRow = freezableHeaderRow(table);
+  return headerRow?.contains(cell) ? { cell, table, headerRow } : null;
+}
+
 export function freezableTables(editorDom: Element): FreezableTable[] {
   const tables: FreezableTable[] = [];
   if (!editorDom.getElementsByClassName('tableWrapper').item(0)) return tables;
   for (const table of editorDom.querySelectorAll<HTMLTableElement>('.tableWrapper > table')) {
     const wrapper = table.parentElement;
-    const headerRow = table.querySelector('tbody')?.rows[0];
+    const headerRow = freezableHeaderRow(table);
     if (!wrapper || !headerRow) continue;
-    if (!Array.from(headerRow.cells).some((c) => c.tagName === 'TH')) continue;
     if (isRenderingSkipped(table, editorDom)) continue;
     tables.push({ table, wrapper, headerRow });
   }

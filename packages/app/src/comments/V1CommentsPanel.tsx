@@ -89,7 +89,7 @@ import type { ThreadCardFocusRequest } from './machines/thread-selection-machine
 import { scrollPropertyRowIntoView } from './property-row-rect';
 import { revealComment } from './reveal-comment';
 import { useSavedPassages } from './saved-passages';
-import { scrollAnchorIntoView } from './scroll-to-anchor';
+import { findScrollContainer, scrollAnchorIntoView } from './scroll-to-anchor';
 import {
   cancelThreadCardFocus,
   emitLinkedThreadShown,
@@ -328,7 +328,11 @@ export function V1CommentsPanel({
   ): HTMLElement | null {
     if (thread.target.kind === 'unknown') return null;
     if (thread.target.kind === 'property') {
-      const row = scrollPropertyRowIntoView(thread.target.key, { instant });
+      const editorDom = liveEditor === null ? null : (getEditorView(liveEditor)?.dom ?? null);
+      const row = scrollPropertyRowIntoView(thread.target.key, {
+        instant,
+        root: findScrollContainer(editorDom),
+      });
       return row?.querySelector<HTMLElement>('textarea, input') ?? row;
     }
     if (liveEditor === null) return null;
