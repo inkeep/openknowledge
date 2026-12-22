@@ -93,7 +93,7 @@ export function DownloadSplitButton({
         </span>
       )}
       {detected && (
-        <DropdownMenu>
+        <DropdownMenu loopFocus={false}>
           <DropdownMenuTrigger
             aria-label="Choose a different platform"
             data-testid="download-split-caret"
@@ -104,20 +104,26 @@ export function DownloadSplitButton({
           <DropdownMenuContent
             align="end"
             sideOffset={8}
+            collisionAvoidance={{ align: 'shift', fallbackAxisSide: 'none' }}
             collisionPadding={16}
             className={DOWNLOAD_MENU.content}
           >
             {orderTargetsForOs(os).map((target) => (
-              <DropdownMenuItem key={target.id} asChild className={DOWNLOAD_MENU.item}>
-                <a href={downloadHrefForTarget(cta, target)} rel="noopener">
-                  {target.label}
-                </a>
-              </DropdownMenuItem>
+              <DropdownMenuItem
+                key={target.id}
+                className={DOWNLOAD_MENU.item}
+                render={
+                  <a href={downloadHrefForTarget(cta, target)} rel="noopener">
+                    {target.label}
+                  </a>
+                }
+              />
             ))}
             <DropdownMenuSeparator className={DOWNLOAD_MENU.separator} />
-            <DropdownMenuItem asChild className={DOWNLOAD_MENU.item}>
-              <a href={WEB_APP_HREF}>{WEB_APP_LABEL}</a>
-            </DropdownMenuItem>
+            <DropdownMenuItem
+              className={DOWNLOAD_MENU.item}
+              render={<a href={WEB_APP_HREF}>{WEB_APP_LABEL}</a>}
+            />
           </DropdownMenuContent>
         </DropdownMenu>
       )}
@@ -130,19 +136,19 @@ const FOCUS_RING =
 
 const DOWNLOAD_MENU = {
   content: cn(
-    'min-w-64 rounded-[10px] border border-fd-border bg-fd-popover p-1.5 text-fd-popover-foreground',
+    'w-auto min-w-64 rounded-[10px] border border-fd-border bg-fd-popover p-1.5 text-fd-popover-foreground ring-0',
     'shadow-[0_18px_48px_rgba(35,31,32,0.12)] dark:shadow-[0_18px_48px_rgba(0,0,0,0.45)]',
   ),
   item: cn(
     'cursor-pointer rounded-md px-3 py-2 text-sm text-fd-popover-foreground whitespace-nowrap',
-    'focus:bg-fd-accent focus:text-fd-accent-foreground',
+    'outline-none focus:bg-fd-accent focus:text-fd-accent-foreground focus:outline-hidden',
   ),
   separator: '-mx-1.5 my-1.5 bg-fd-border',
 } as const;
 
 const PILL = {
   group: cn(
-    'max-w-full rounded-full transition-opacity hover:opacity-90 has-[[data-state=open]]:opacity-90',
+    'max-w-full rounded-full transition-opacity hover:opacity-90 has-data-popup-open:opacity-90',
     FOCUS_RING,
   ),
   base: cn(
@@ -159,7 +165,7 @@ const COMPACT = {
   base: cn(
     'inline-flex h-8 items-center justify-center gap-2 overflow-hidden whitespace-nowrap text-sm font-medium focus-visible:outline-hidden',
     'bg-primary text-primary-foreground group-hover:bg-blue-dark dark:group-hover:bg-azure-300',
-    'group-has-[[data-state=open]]:bg-blue-dark dark:group-has-[[data-state=open]]:bg-azure-300',
+    'group-has-data-popup-open:bg-blue-dark dark:group-has-data-popup-open:bg-azure-300',
     'transition duration-200 ease-in-out cursor-pointer',
   ),
   primary: 'min-w-0 flex-1 rounded-l-lg px-1 after:absolute after:inset-0 active:after:z-10',

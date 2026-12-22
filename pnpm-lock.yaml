@@ -263,6 +263,9 @@ importers:
 
   docs:
     dependencies:
+      '@base-ui/react':
+        specifier: ^1.9.0
+        version: 1.9.0(@date-fns/tz@1.5.0)(@types/react@19.2.17)(date-fns@4.4.0)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)
       '@inkeep/cxkit-react':
         specifier: ^0.5.117
         version: 0.5.119(@types/react-dom@19.2.3(@types/react@19.2.17))(@types/react@19.2.17)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)(supports-color@7.2.0)(zod@4.6.7)
@@ -311,9 +314,6 @@ importers:
       posthog-js:
         specifier: ^1.393.0
         version: 1.399.2(preact-render-to-string@6.6.5)
-      radix-ui:
-        specifier: 1.4.3
-        version: 1.4.3(@types/react-dom@19.2.3(@types/react@19.2.17))(@types/react@19.2.17)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)
       react:
         specifier: 19.2.5
         version: 19.2.5
