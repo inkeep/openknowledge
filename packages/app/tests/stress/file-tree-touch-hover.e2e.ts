@@ -1,5 +1,5 @@
 import type { Locator, Page } from '@playwright/test';
-import { screenshotBrightness } from './_helpers/card-surface.ts';
+import { screenshotBrightness } from '../../../../test-support/screenshot-brightness.test-helper.ts';
 import { expect, test } from './_helpers/fixtures.ts';
 import { waitForActiveProviderSynced } from './_helpers/provider.ts';
 import { switchColorThemeAndSettleFade } from './_helpers/theme-fade.ts';

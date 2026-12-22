@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { Locator, Page } from '@playwright/test';
+import { screenshotBrightness } from '../../../../test-support/screenshot-brightness.test-helper.ts';
 import {
   expect,
   externalLinkCueSnapshot,
@@ -8,7 +9,6 @@ import {
   test,
   waitForActiveProviderSynced,
 } from './_helpers';
-import { screenshotBrightness } from './_helpers/card-surface.ts';
 
 interface DeferredEditorMountWindow {
   __externalLinkEditorRead?: 'getter-missing' | 'pending' | 'empty' | 'mounted';
@@ -225,6 +225,7 @@ test('the external-link cue draws a visible arrow after the link text', async ({
   const link = page.locator('.ProseMirror p [data-resolution-state="external"]');
   await expect(link).toHaveText('Linear');
   await page.evaluate(() => document.fonts.ready);
+  await page.addStyleTag({ content: '.ProseMirror [data-link] { text-decoration-line: none; }' });
   for (const forcedColors of ['none', 'active'] as const) {
     await page.emulateMedia({ forcedColors });
     const clip = await link.evaluate((element) => {
@@ -237,9 +238,76 @@ test('the external-link cue draws a visible arrow after the link text', async ({
     const pixels = await screenshotBrightness(page, await page.screenshot({ clip }));
     expect(
       Math.max(...pixels) - Math.min(...pixels),
-      `ink after the link text with forced colors ${forcedColors}`,
+      `arrow ink after the link text, without its underline, with forced colors ${forcedColors}`,
     ).toBeGreaterThan(40);
   }
+});
+
+test('the link underline runs on under the external-link arrow in the full link color', async ({
+  page,
+  api,
+}) => {
+  const documentPath = `test-external-link-cue-${randomUUID().slice(0, 8)}`;
+  await api.seedDocs([
+    { name: documentPath, markdown: 'Open [Linear](https://example.org/underline) today.\n' },
+  ]);
+  await page.goto(`/#/${documentPath}.md`);
+  await waitForActiveProviderSynced(page);
+
+  const link = page.locator('.ProseMirror p [data-resolution-state="external"]');
+  await expect(link).toHaveText('Linear');
+  await page.evaluate(() => document.fonts.ready);
+  const { underText, underArrow } = await link.evaluate((element) => {
+    const text = document.createRange();
+    text.selectNodeContents(element);
+    const textEnd = Math.ceil(text.getBoundingClientRect().right);
+    const box = element.getBoundingClientRect();
+    const strip = { y: Math.floor(box.top), height: Math.ceil(box.height) + 4 };
+    const join = textEnd - 4;
+    return {
+      underText: { ...strip, x: join - 10, width: 10 },
+      underArrow: { ...strip, x: join, width: Math.floor(box.right) - 2 - join },
+    };
+  });
+  expect(underArrow.width, 'room for the arrow after the link text').toBeGreaterThan(9);
+
+  const brightnessIn = async (clip: typeof underText) =>
+    screenshotBrightness(page, await page.screenshot({ clip, scale: 'css' }));
+  const capture = async () => ({
+    text: await brightnessIn(underText),
+    arrow: await brightnessIn(underArrow),
+  });
+  const underlined = await capture();
+  await page.addStyleTag({ content: '.ProseMirror [data-link] { text-decoration-line: none; }' });
+  const plain = await capture();
+
+  const underlineInk = (
+    withLine: readonly number[],
+    withoutLine: readonly number[],
+    width: number,
+  ) => {
+    const ink = withLine.map((value, index) => Math.abs(value - (withoutLine[index] ?? value)));
+    const columns = Array.from({ length: width }, (_, column) =>
+      Math.max(...ink.filter((_, index) => index % width === column)),
+    );
+    const rows = Array.from({ length: ink.length / width }, (_, row) =>
+      Math.max(...ink.slice(row * width, (row + 1) * width)),
+    );
+    return { columns, rows };
+  };
+  const text = underlineInk(underlined.text, plain.text, underText.width);
+  const arrow = underlineInk(underlined.arrow, plain.arrow, underArrow.width);
+  const full = Math.min(...text.columns);
+  expect(full, 'the underline under the link text').toBeGreaterThan(40);
+  expect(
+    Math.min(...arrow.columns),
+    'every column under the arrow carries the underline at its full strength',
+  ).toBeGreaterThan(full * 0.9);
+  const lineRows = (rows: readonly number[]) =>
+    rows.flatMap((value, row) => (value > full / 2 ? [row] : []));
+  expect(lineRows(arrow.rows), 'the underline under the arrow is on the same rows').toEqual(
+    lineRows(text.rows),
+  );
 });
 
 function cueLineLayout(link: Element) {

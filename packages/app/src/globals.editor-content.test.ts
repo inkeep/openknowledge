@@ -49,6 +49,10 @@ const ALLOWED_OVERRIDES: ReadonlyMap<string, string> = new Map([
     '@supports (content: "" / "") and (mask-size: 100%) | @media screen and (forced-colors: none) | .ProseMirror [data-resolution-state="external"]::after { font-size }',
     'the external link icon scales with the link text, not with the smaller text arrow',
   ],
+  [
+    '@supports (content: "" / "") and (mask-size: 100%) | @media screen and (forced-colors: none) | .ProseMirror [data-resolution-state="external"]::after { opacity }',
+    'the link underline under the external link icon keeps the full color of the link underline',
+  ],
 ]);
 
 const SIDES = ['top', 'right', 'bottom', 'left'];

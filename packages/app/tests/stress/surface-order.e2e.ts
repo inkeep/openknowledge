@@ -1,11 +1,11 @@
 import type { Page } from '@playwright/test';
+import { screenshotBrightness } from '../../../../test-support/screenshot-brightness.test-helper.ts';
 import type { ApiHelpers } from './_helpers';
 import {
   expect,
   headerPaneButton,
   relativeLuminance,
   rgbaBytesOf,
-  screenshotBrightness,
   stubAgentCatalog,
   test,
   waitForActiveProviderSynced,
