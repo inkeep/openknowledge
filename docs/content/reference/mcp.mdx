@@ -64,7 +64,7 @@ A folder brain serves tools at `/brain-mcp`. Single-file sessions don't. Tool re
 
 ### Which agent a call names
 
-`openknowledge mcp` sends the [connection type](#connection-type) and, when available, a session ID and name. A client can set `OK_CONNECTION_ID` and `OK_AGENT_NAME` when it starts the process. See [Who a change is credited to](./cloud-cli.mdx#who-a-change-is-credited-to).
+`openknowledge mcp` sends the [connection type](#connection-type) and, when available, a session ID and name. A client can set `OK_CONNECTION_ID` and `OK_AGENT_NAME` when it starts the process. See [Who a change is credited to](./cli.mdx#who-a-change-is-credited-to).
 
 Through the background process, a missing session ID gets a generated ID for that connection. A missing agent name defaults to the MCP client's name in `initialize`.
 
@@ -85,7 +85,7 @@ Choose a different folder if it's inside another brain, already synced or in a p
 
 ### Sync a folder with the cloud
 
-These `brains` operations need the local background process. For terminal commands, see [Folder sync](./cloud-cli.mdx#folder-sync).
+These `brains` operations need the local background process. For terminal commands, see [Folder sync](./cli.mdx#folder-sync).
 
 | Operation | Inputs |
 | --- | --- |
@@ -374,7 +374,7 @@ Use `skills` to manage [skills in a brain](../features/skills/cloud-brains.mdx).
 - `update` changes only the supplied `body`, `frontmatter` or `listChanges`. Use only one field per property.
 - `revert` restores an imported skill to its last import or update and deletes files added to its folder since then.
 
-For source operations, use Skills Studio or the [CLI](./cloud-cli.mdx). Hosted MCP can't reach GitHub or skills.sh. On supported local connections, `import` adds a skill, `get_upstream` checks for changes and `reimport` fetches the latest files.
+For source operations, use Skills Studio or the [CLI](./cli.mdx). Hosted MCP can't reach GitHub or skills.sh. On supported local connections, `import` adds a skill, `get_upstream` checks for changes and `reimport` fetches the latest files.
 
 Reimporting can overwrite local edits and delete files removed upstream. It keeps files you added yourself. Neither reimporting nor reverting changes links from other agents' skill folders.
 

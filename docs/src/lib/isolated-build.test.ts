@@ -77,9 +77,9 @@ test('projects the complete corpus, including generated API pages and navigation
   );
   expect(pages.get('integrations/codex')).toContain('codex mcp login ' + cli);
   expect(pages.get('ai-tools/cli')).toContain(cli + ' login --server ' + build.cloud);
-  expect(pages.get('reference/cloud-cli')).toContain(cli + ' login --server ' + build.cloud);
-  expect(pages.get('reference/cloud-cli')).toContain('Use this server for this environment.');
-  expect(pages.get('reference/cloud-cli')).not.toContain('OK_CLOUD_ORIGIN');
+  expect(pages.get('reference/cli')).toContain(cli + ' login --server ' + build.cloud);
+  expect(pages.get('reference/cli')).toContain('Use this server for this environment.');
+  expect(pages.get('reference/cli')).not.toContain('OK_CLOUD_ORIGIN');
   expect(pages.get('integrations/cursor')).toContain(`"command": "${cli}"`);
   expect(pages.get('integrations/hermes')).toContain('command: ' + cli);
   expect(pages.get('integrations/codex')).toContain('codex mcp add ' + cli + ' -- ' + cli + ' mcp');
@@ -107,18 +107,13 @@ test('projects the complete corpus, including generated API pages and navigation
   ]) {
     expect(pages.get(slug)).toContain('brain.internal-' + build.id + '.json');
   }
-  for (const slug of [
-    'reference/cli',
-    'ai-tools/cli',
-    'reference/cloud-cli',
-    'reference/what-openknowledge-writes',
-  ]) {
+  for (const slug of ['reference/cli', 'ai-tools/cli', 'reference/what-openknowledge-writes']) {
     expect(pages.get(slug)).toContain('local brain databases');
     expect(pages.get(slug)).toContain('edit-backups/');
     expect(pages.get(slug)).toContain('unless you use `--purge-content`');
   }
-  expect(pages.get('reference/cloud-cli')).toContain('Internal builds do not update');
-  expect(pages.get('reference/cloud-cli')).toContain('leaves public editions');
+  expect(pages.get('reference/cli')).toContain('Internal builds do not update');
+  expect(pages.get('reference/cli')).toContain('leaves public editions');
   expect(pages.get('reference/components/embed')).toContain(build.site + '/ok-logo.png');
   const corpus = [...pages.values()].join('\n');
   expect(corpus).not.toContain(build.site + '/legal/');

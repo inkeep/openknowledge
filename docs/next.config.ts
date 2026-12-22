@@ -13,6 +13,7 @@ const RENAMED_PAGES = [
   ['/docs/features/skills/cloud-projects', '/docs/features/skills/cloud-brains'],
   ['/docs/reference/what-open-knowledge-writes', '/docs/reference/what-openknowledge-writes'],
   ['/docs/reference/components/toggle', '/docs/reference/components/accordion'],
+  ['/docs/reference/cloud-cli', '/docs/reference/cli'],
 ] as const;
 
 function pageRedirects(source: string, destination: string, permanent = false) {

@@ -13,7 +13,7 @@ import { EXIT, exitForUploadProblem, PUBLIC_API_EXIT_CODES } from './exit-codes.
 import { operationFailure } from './failure.ts';
 
 const DOCS_REFERENCE = fileURLToPath(
-  new URL('../../../../../docs/content/reference/cloud-cli.mdx', import.meta.url),
+  new URL('../../../../../docs/content/reference/cli.mdx', import.meta.url),
 );
 
 function documentedRows(): Map<number, string> {

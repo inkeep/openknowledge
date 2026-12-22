@@ -4,9 +4,8 @@
   "pages": [
     "core-concepts",
     "agentic-search",
-    "cli",
-    "cloud-cli",
     "configuration",
+    "cli",
     "mcp",
     "external:[LuCodeXml][API](https://app.openknowledge.com/v1/docs)",
     "../errors",

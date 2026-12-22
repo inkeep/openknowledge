@@ -178,6 +178,7 @@ test.each([
   ['self-hosting/methods/npm', 'reference/cli'],
   ['self-hosting/methods/cli', 'reference/cli'],
   ['remote-control/methods/cli', 'reference/cli'],
+  ['reference/cloud-cli', 'reference/cli'],
   ['deploy/connecting-agents', 'reference/mcp'],
   ['self-hosting/connecting-agents', 'reference/mcp'],
   ['remote-control/connecting-agents', 'reference/mcp'],
