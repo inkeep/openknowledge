@@ -217,6 +217,7 @@ const entry = {
   'types-principal': 'src/types/principal.ts',
   'types-timeline': 'src/types/timeline.ts',
   'uninstall-bridge': 'src/uninstall-bridge.ts',
+  'background-host-relay-client': 'src/background-host/relay-client.ts',
   'background-host-control-folder-sync': 'src/background-host/control/folder-sync.ts',
   'background-host-control-local-brain-create': 'src/background-host/control/local-brain-create.ts',
   'util-atomic-yaml-write': 'src/util/atomic-yaml-write.ts',

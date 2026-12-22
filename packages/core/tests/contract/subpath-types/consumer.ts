@@ -59,6 +59,7 @@ export type {
   normalizeAttachmentFolderPath,
   resolveUploadPlacement,
 } from '@inkeep/openknowledge-core/asset-naming';
+export type { inspectLiveGateway } from '@inkeep/openknowledge-core/background-host/relay-client';
 export type {
   addsBlankLines,
   bindFrontmatterDoc,

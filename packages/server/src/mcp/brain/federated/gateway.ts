@@ -224,6 +224,7 @@ export function createGatewayFetch(options: GatewayFetchOptions): GatewayFetch {
           ...(sessionName === null ? {} : { agentName: sessionName }),
           ...(connectionType === undefined ? {} : { connectionType }),
         },
+        ...(connectionType === 'desktop_acp_mcp' ? { skillsHints: false } : {}),
         ...(options.projectIndex ? { projectIndex: options.projectIndex } : {}),
         ...(instructions ? { instructions } : {}),
         ...(options.deviceSettings ? { deviceSettings: options.deviceSettings } : {}),

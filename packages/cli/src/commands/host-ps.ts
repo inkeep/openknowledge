@@ -17,6 +17,7 @@ import { type ProcessTableRow, stopProcessCommand } from '@inkeep/openknowledge-
 import type { RegisteredHold } from '../background-host/registry/end-registered.ts';
 import { brainCliProduct } from '../brain/running-product.ts';
 import { BRAIN_CHECK_HELPER_COMMAND } from '../brain-checks/helper-command.ts';
+import { FULL_MCP_COMMAND } from '../mcp/brain/relay/full-mcp-command.ts';
 import { NPM_PACKAGES } from '../npm-package.ts';
 import {
   leftoverName,
@@ -137,7 +138,7 @@ const HOST_ARGV = new RegExp(`${CLI_ENTRY_TOKEN}host\\s+--host-kind(?:\\s|=)`);
 const FOLDER_SYNC_ARGV = new RegExp(`${CLI_ENTRY_TOKEN}host\\s+folder-sync(?:\\s|$)`);
 const CHILD_ARGV = new RegExp(`${CLI_ENTRY_TOKEN}start\\s+${HOST_CHILD_ARG_PREFIX}\\d+(?:\\s|$)`);
 const BACKGROUND_FLAG = /\s--background(?:\s|$)/;
-const MCP_ARGV = /\smcp(?:\s|$)/;
+const MCP_ARGV = new RegExp(`^(?!.*\\s${FULL_MCP_COMMAND}\\s).*\\smcp(?:\\s|$)`);
 const SHELL_WRAPPER = /^(?:\S*\/)?(?:sh|bash|zsh|dash)\s/;
 
 const BRAIN_CHECK_ARGS = new RegExp(

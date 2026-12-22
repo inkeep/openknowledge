@@ -6,6 +6,7 @@ import * as agentRegistrySubpath from '@inkeep/openknowledge-core/agent-registry
 import * as assetNamingSubpath from '@inkeep/openknowledge-core/asset-naming';
 import * as backgroundHostControlFolderSyncSubpath from '@inkeep/openknowledge-core/background-host/control/folder-sync';
 import * as backgroundHostControlLocalBrainCreateSubpath from '@inkeep/openknowledge-core/background-host/control/local-brain-create';
+import * as backgroundHostRelayClientSubpath from '@inkeep/openknowledge-core/background-host/relay-client';
 import * as brainDiscoverySubpath from '@inkeep/openknowledge-core/brain-discovery';
 import * as brainReadsSubpath from '@inkeep/openknowledge-core/brain-reads';
 import * as brainToolSchemasSubpath from '@inkeep/openknowledge-core/brain-tool-schemas';
@@ -468,6 +469,7 @@ const MODULE_SUBPATHS: Record<string, object> = {
 const SERVER_MODULE_SUBPATHS: Record<string, object> = {
   './background-host/control/folder-sync': backgroundHostControlFolderSyncSubpath,
   './background-host/control/local-brain-create': backgroundHostControlLocalBrainCreateSubpath,
+  './background-host/relay-client': backgroundHostRelayClientSubpath,
   './chat-gateway-token': chatGatewayTokenSubpath,
   './constants/openknowledge-user-home': constantsOpenknowledgeUserHomeSubpath,
   './process-identity': processIdentitySubpath,

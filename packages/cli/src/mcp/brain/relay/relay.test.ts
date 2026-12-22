@@ -1,0 +1,136 @@
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import {
+  createHostHome,
+  freePort,
+  type HostHome,
+  type HostProcess,
+  STOP_HOST_AND_SERVERS_HOOK_MS,
+  startHostProcess,
+  stopHostAndServers,
+} from '../../../background-host/testing/host-process.test-helper.ts';
+import { createLocalFolderBrain } from '../../../background-host/testing/local-folder-brain.test-helper.ts';
+import { childrenOf, MODERN, openSession } from './relay-session.test-helper.ts';
+
+const SESSION_MEMORY_LIMIT_MIB = 90;
+let hostHome: HostHome;
+let host: HostProcess | undefined;
+let notes: Awaited<ReturnType<typeof createLocalFolderBrain>>;
+
+async function startHost() {
+  host = startHostProcess(hostHome, ['--port', String(await freePort())]);
+  const { control } = await host.confirmed();
+  control.close();
+}
+
+async function stopHost() {
+  host?.sigkill();
+  await host?.exited;
+}
+
+beforeEach(async () => {
+  hostHome = createHostHome();
+  host = undefined;
+  vi.stubEnv('HOME', hostHome.home);
+  vi.stubEnv('OPENKNOWLEDGE_CHANNEL', 'cloud');
+  notes = await createLocalFolderBrain('notes', { stateRoot: hostHome.paths.stateRoot });
+});
+
+afterEach(async () => {
+  vi.unstubAllEnvs();
+  await stopHost();
+  await stopHostAndServers(hostHome.paths, [notes.lockDir]);
+  hostHome.remove();
+}, STOP_HOST_AND_SERVERS_HOOK_MS);
+
+function privateMemoryMib(pid: number): number {
+  if (process.platform === 'linux') {
+    const rollup = readFileSync(`/proc/${pid}/smaps_rollup`, 'utf8');
+    const private_ = [...rollup.matchAll(/^Private_(?:Clean|Dirty):\s+(\d+) kB$/gm)];
+    if (private_.length === 0) throw new Error(`no private memory in: ${rollup}`);
+    return private_.reduce((total, [, kib]) => total + Number(kib), 0) / 1024;
+  }
+  const report = execFileSync('/usr/bin/footprint', ['-p', String(pid)], { encoding: 'utf8' });
+  const [, amount, unit] = /Footprint:\s*([\d.]+)\s*(KB|MB|GB)/.exec(report) ?? [];
+  if (amount === undefined || unit === undefined) throw new Error(`no footprint in: ${report}`);
+  return Number(amount) * { KB: 1 / 1024, MB: 1, GB: 1024 }[unit as 'KB' | 'MB' | 'GB'];
+}
+
+test.skipIf(process.platform === 'win32')(
+  'an agent session holds little memory while the background app is running',
+  async () => {
+    await startHost();
+    const session = openSession(hostHome);
+    await session.initialize();
+    const listed = await session.request('tools/list');
+    expect(listed.result?.tools?.map((tool) => tool.name)).toContain('exec');
+    expect(privateMemoryMib(session.pid)).toBeLessThan(SESSION_MEMORY_LIMIT_MIB);
+  },
+  120_000,
+);
+
+test('a running background app answers the session, writes included, with no second server', async () => {
+  await startHost();
+  const session = openSession(hostHome);
+  await session.initialize();
+  expect(await session.run('echo "one\u2028two" > a.md && cat a.md')).toBe('one\u2028two\n');
+  if (process.platform !== 'win32') expect(childrenOf(session.pid)).toEqual([]);
+}, 120_000);
+
+test('with the background app closed the session still works and does not start the app', async () => {
+  const session = openSession(hostHome);
+  await session.initialize();
+  const listed = await session.request('tools/list');
+  expect(listed.result?.tools?.map((tool) => tool.name)).toContain('exec');
+  expect(await session.run('echo one > a.md && cat a.md')).toBe('one\n');
+  expect(existsSync(hostHome.paths.discoveryPath)).toBe(false);
+  if (process.platform !== 'win32') expect(childrenOf(session.pid)).toHaveLength(1);
+}, 120_000);
+
+test('a session listening for tool changes moves between the closed and running app and loses no write', async () => {
+  const session = openSession(hostHome);
+  await session.request('server/discover', { _meta: MODERN });
+  session.send({
+    id: 'listen',
+    method: 'subscriptions/listen',
+    params: { notifications: { toolsListChanged: true }, _meta: MODERN },
+  });
+  await vi.waitUntil(
+    () =>
+      session.received.some(
+        (answer) => answer.method === 'notifications/subscriptions/acknowledged',
+      ),
+    { timeout: 60_000, interval: 20 },
+  );
+  await session.run('echo closed >> log.md', MODERN);
+  await startHost();
+  expect(await session.run('echo running >> log.md && cat log.md', MODERN)).toBe(
+    'closed\nrunning\n',
+  );
+  if (process.platform !== 'win32') expect(childrenOf(session.pid)).toEqual([]);
+  await stopHost();
+  expect(await session.run('echo closed again >> log.md && cat log.md', MODERN)).toBe(
+    'closed\nrunning\nclosed again\n',
+  );
+}, 120_000);
+
+test('a call cancelled while the app is closed does not keep the session on its own server', async () => {
+  const session = openSession(hostHome);
+  await session.initialize();
+  await session.run('ls');
+  session.startSleep('cancelled');
+  await session.request('tools/list');
+  session.cancel('cancelled');
+  await startHost();
+  await session.request('tools/list');
+  if (process.platform !== 'win32') expect(childrenOf(session.pid)).toEqual([]);
+}, 120_000);
+
+test('a relative --cwd works while the background app is closed', async () => {
+  mkdirSync(join(hostHome.home, 'work'));
+  const session = openSession(hostHome, '--cwd', 'work');
+  await session.initialize();
+  expect(await session.run('echo one')).toBe('one\n');
+}, 120_000);

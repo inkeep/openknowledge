@@ -1291,6 +1291,12 @@
       "types": "./dist/uninstall-bridge.d.mts",
       "default": "./dist/uninstall-bridge.mjs"
     },
+    "./background-host/relay-client": {
+      "@inkeep/source": "./src/background-host/relay-client.ts",
+      "development": "./src/background-host/relay-client.ts",
+      "types": "./dist/background-host-relay-client.d.mts",
+      "default": "./dist/background-host-relay-client.mjs"
+    },
     "./background-host/control/folder-sync": {
       "@inkeep/source": "./src/background-host/control/folder-sync.ts",
       "development": "./src/background-host/control/folder-sync.ts",

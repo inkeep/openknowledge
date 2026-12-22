@@ -2,9 +2,10 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { agentExpiresAt } from '@inkeep/openknowledge-core/server';
 import { isProcessAlive } from '@inkeep/openknowledge-server';
+import { AGENT_HEARTBEAT_MS } from './heartbeat.ts';
 
-export const AGENT_HEARTBEAT_MS = 60_000;
-export const AGENT_HEARTBEAT_PATH = '/_ok/agent';
+export { AGENT_HEARTBEAT_MS, AGENT_HEARTBEAT_PATH } from './heartbeat.ts';
+
 const PERSIST_EVERY_MS = 30_000;
 const HEARTBEAT_PACE_FLOOR_MS = 1_000;
 const MISSED_HEARTBEATS_BEFORE_CHECK = 2;

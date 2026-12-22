@@ -65,7 +65,7 @@ export function servesCloudPipe(
   return earlyPipeLaunch(argv, env) !== undefined;
 }
 
-function earlyPipeLaunch(argv: readonly string[], env: Record<string, string | undefined>) {
+export function earlyPipeLaunch(argv: readonly string[], env: Record<string, string | undefined>) {
   try {
     resolveDesktopProductName(env);
   } catch {
@@ -73,6 +73,8 @@ function earlyPipeLaunch(argv: readonly string[], env: Record<string, string | u
   }
   let mcp = false;
   let cwd: string | undefined;
+  let brain: string | undefined;
+  let brainId: string | undefined;
   for (let index = 0; index < argv.length; ) {
     const token = argv[index];
     if (!mcp && token === 'mcp') {
@@ -84,11 +86,25 @@ function earlyPipeLaunch(argv: readonly string[], env: Record<string, string | u
       mainRootOptionLength(argv, index) ||
       (mcp ? optionLength(argv, index, EARLY_MCP_FLAGS, EARLY_MCP_VALUES) : 0);
     if (step === 0) return undefined;
-    if (token === '--cwd') cwd = argv[index + 1];
-    else if (token?.startsWith('--cwd=')) cwd = token.slice('--cwd='.length);
+    cwd = optionValue(argv, index, '--cwd') ?? cwd;
+    brain = optionValue(argv, index, '--brain') ?? brain;
+    brainId = optionValue(argv, index, '--brain-id') ?? brainId;
     index += step;
   }
-  return mcp ? { env, ...(cwd === undefined ? {} : { startupCwd: physicalCwd(cwd) }) } : undefined;
+  return mcp
+    ? {
+        env,
+        ...(cwd === undefined ? {} : { startupCwd: physicalCwd(cwd) }),
+        ...(brain === undefined ? {} : { brain }),
+        ...(brainId === undefined ? {} : { brainId }),
+      }
+    : undefined;
+}
+
+function optionValue(argv: readonly string[], index: number, name: string): string | undefined {
+  const token = argv[index];
+  if (token === name) return argv[index + 1];
+  return token?.startsWith(`${name}=`) ? token.slice(name.length + 1) : undefined;
 }
 
 function physicalCwd(cwd: string): string {

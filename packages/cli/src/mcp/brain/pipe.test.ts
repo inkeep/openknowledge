@@ -51,6 +51,7 @@ import {
   writeBrainIndex,
 } from '../../integrations/discovery-skill-index.ts';
 import { type CloudPipe, createCloudPipe } from './pipe.ts';
+import { relaySession } from './relay/full-mcp-command.ts';
 import { createSqliteBrains } from './sqlite-bridge/brains.ts';
 
 let hostHome: HostHome;
@@ -177,6 +178,19 @@ test('a tool call is relayed to the live gateway, which runs the brain as its ow
   });
   expect(fallbacks.closed).toBe(0);
   control.close();
+}, 120_000);
+
+test('a pipe started by a session relay forwards calls under that session, not one of its own', async () => {
+  await startHost().confirmed();
+  relaySession.connectionId = 'relay-session';
+  onTestFinished(() => {
+    delete relaySession.connectionId;
+  });
+  const { pipe: created } = pipe({ env: { HOME: hostHome.home, OPENKNOWLEDGE_CHANNEL: 'cloud' } });
+  const ran = await created.relay.call(
+    call('exec', { brain: 'projects/notes', command: 'echo "$OK_SESSION"' }),
+  );
+  expect(text(ran)).toContain('relay-session');
 }, 120_000);
 
 test('with no gateway, a call the table sends to the process starts the host once, waits for it and relays the call', async () => {

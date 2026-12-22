@@ -71,6 +71,7 @@ import {
 import { resolveAgentIdentity } from '../../brain/identity.ts';
 import { loadCliNativeConfig } from '../../commands/cli-auth.ts';
 import type { EarlyLaunch } from './early-handshake.ts';
+import { relaySession } from './relay/full-mcp-command.ts';
 
 type ClosableBrains = FederatedBrains & MarksCloudUnchecked & { close(): Promise<void> };
 type CallToolResult = NonNullable<Awaited<ReturnType<FederatedRelay['call']>>>;
@@ -173,7 +174,8 @@ export function createCloudPipe(options: CloudPipeOptions): CloudPipe {
         env: envForGatewayExpectation(env, pinned ?? expectation),
       }));
   const identity = resolveAgentIdentity(options.env ?? process.env, 'mcp');
-  const connectionId = identity.connectionId ?? randomUUID();
+  const sessionPid = relaySession.connectionId === undefined ? process.pid : process.ppid;
+  const connectionId = identity.connectionId ?? relaySession.connectionId ?? randomUUID();
   const agentNameFor = (clientName: string | undefined) =>
     identity.agentName ?? (clientName || undefined);
   let agentName = identity.agentName;
@@ -218,7 +220,7 @@ export function createCloudPipe(options: CloudPipeOptions): CloudPipe {
           ...(agentName ? { [MCP_SESSION_NAME_HEADER]: agentName } : {}),
           'content-type': 'application/json',
         },
-        body: JSON.stringify({ pipePid: process.pid }),
+        body: JSON.stringify({ pipePid: sessionPid }),
         signal: AbortSignal.timeout(5_000),
       });
       if (response.ok || response.status === 404) announceFailed = false;
