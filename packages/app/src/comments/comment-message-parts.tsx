@@ -108,9 +108,9 @@ export function CommentAuthorAvatar({
     return (
       <span
         aria-hidden="true"
-        className="flex size-5.5 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground"
+        className="flex size-5.5 shrink-0 items-center justify-center text-muted-foreground"
       >
-        <NamedAgentIcon agentName={actor.name} width={14} height={14} />
+        <NamedAgentIcon agentName={actor.name} className="size-4.5" />
       </span>
     );
   }

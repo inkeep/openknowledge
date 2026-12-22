@@ -88,8 +88,8 @@ export function CommentAgentStatusLine({
         </span>
         <div aria-hidden="true" className="flex min-w-0 flex-1 flex-col gap-1">
           <div className="flex min-h-6 min-w-0 items-center gap-2">
-            <span className="flex size-5.5 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
-              <NamedAgentIcon agentName={agentName} width={14} height={14} />
+            <span className="flex size-5.5 shrink-0 items-center justify-center text-muted-foreground">
+              <NamedAgentIcon agentName={agentName} className="size-4.5" />
             </span>
             <span className="min-w-0 truncate font-medium text-1sm text-foreground">{label}</span>
           </div>

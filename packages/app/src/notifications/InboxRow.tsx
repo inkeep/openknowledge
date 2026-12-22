@@ -28,7 +28,7 @@ export type InboxRowTarget =
   | { readonly kind: 'action'; readonly place?: string; readonly onActivate: () => void }
   | { readonly kind: 'inert'; readonly place?: string };
 
-const AGENT_TONE = 'bg-muted text-foreground';
+const AGENT_TONE = 'bg-transparent text-foreground';
 
 const KIND_ICONS: Record<NotificationKind, typeof AtSign> = {
   mention: AtSign,
@@ -58,7 +58,7 @@ export function ActorAvatar({ entry }: { readonly entry: InboxEntry }) {
           )}
         >
           {isAgent ? (
-            <NamedAgentIcon agentName={credit.actor?.name} className="size-3" />
+            <NamedAgentIcon agentName={credit.actor?.name} className="size-4.5" />
           ) : (
             nameInitial(person?.name || name) || '?'
           )}
