@@ -211,8 +211,11 @@ test.describe('Nested list-item boundary merges (Backspace/Delete)', () => {
     await openDoc(api, page, documentPath);
     await seedMarkdown(api, page, documentPath, '- [ ] top\n  - [ ] child\n- [ ] next\n');
 
-    await page.locator('.ProseMirror:not(.composer-prosemirror)').focus();
-    await page.locator('.ProseMirror li', { hasText: 'next' }).last().click();
+    const editor = page.locator('.ProseMirror:not(.composer-prosemirror)');
+    await editor
+      .locator('p')
+      .filter({ hasText: /^next$/ })
+      .click();
     await page.keyboard.press('Home');
     await waitForPmCaretAt(page, { text: 'next', edge: 'start' });
 

@@ -11,7 +11,7 @@ afterEach(() => {
 });
 
 function folderWith(files: Record<string, string>): string {
-  const folder = realpathSync(mkdtempSync(join(tmpdir(), 'project-config-scan-')));
+  const folder = realpathSync.native(mkdtempSync(join(tmpdir(), 'project-config-scan-')));
   folders.push(folder);
   mkdirSync(join(folder, '.git'));
   for (const [path, text] of Object.entries(files)) {
@@ -23,7 +23,7 @@ function folderWith(files: Record<string, string>): string {
 
 async function scan(folder: string, budgetMs?: number): Promise<ProjectConfigScan> {
   const result = await findRunnableProjectConfig(folder, budgetMs);
-  const base = realpathSync(folder);
+  const base = realpathSync.native(folder);
   const found = result.found.filter((path) =>
     folders.some((root) => resolve(base, path).startsWith(root + sep)),
   );

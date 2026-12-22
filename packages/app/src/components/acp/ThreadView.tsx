@@ -523,10 +523,15 @@ const holdStill = (
     return;
   }
   const offsetInItem = keepStill.getBoundingClientRect().top - item.getBoundingClientRect().top;
+  const closingPanels = item.querySelectorAll<HTMLElement>(
+    '[data-slot="trace-collapsible-content"][data-closed]',
+  );
+  for (const panel of closingPanels) panel.style.display = 'none';
   scrollApiRef.current?.scrollToMessage(itemId, {
     align: 'start',
     scrollMargin: top - offsetInItem - viewport.getBoundingClientRect().top,
   });
+  for (const panel of closingPanels) panel.style.removeProperty('display');
 };
 
 interface StrandedMessage {

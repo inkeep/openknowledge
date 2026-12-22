@@ -1016,20 +1016,16 @@ test.for(['home', 'p'] as const)(
     await chatHistory().getByRole('searchbox').click();
     expect(document.activeElement?.closest('[data-window-agent-panel]')).not.toBeNull();
     const releaseQ = window.holdOpen('q');
-    let loadingFrames = 0;
     const frames = recordEveryFrame(() => {
       const loading =
         document.querySelector('[data-slot="project-skeleton"]') !== null &&
         document.querySelector('[data-window-agent-panel-parking] [data-window-agent-panel]') !==
           null;
-      if (loading) loadingFrames += 1;
       return { loading, modes: shownChatHistoryModes() };
     });
 
     await window.navigate('q');
-    await expect
-      .poll(() => loadingFrames, 'brain Q is still opening with the agent panel parked')
-      .toBeGreaterThan(30);
+    await frames.framesWhere((frame) => frame.loading, 31);
     releaseQ();
     await window.arrived('q');
     await expect.element(chatPanel('q')).toBeVisible();

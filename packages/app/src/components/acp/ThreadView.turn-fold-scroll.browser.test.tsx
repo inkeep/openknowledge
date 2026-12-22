@@ -545,6 +545,7 @@ test.for([{ via: 'pointer' as const }, { via: 'keyboard' as const }])(
 
     await press();
     expect(line.getAttribute('aria-expanded')).toBe('false');
+    await expect.poll(() => screen.queryAllByTestId('agent-thread-turn-steps')).toHaveLength(0);
     await expectStillAt(line, before.top, 'After folding again');
   },
 );
