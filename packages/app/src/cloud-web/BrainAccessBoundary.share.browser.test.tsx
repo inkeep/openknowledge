@@ -128,6 +128,9 @@ test('a page access check that answers the same brain record asks for nothing mo
   vi.stubGlobal('fetch', server.fetch);
   const view = renderWithI18n(<Page access={memberAs('editor')} />);
   await screen.findByTestId('share-control');
+  await waitFor(() =>
+    expect(server.requests.some((request) => request.endsWith('/files'))).toBe(true),
+  );
   await waitFor(() => expect(queryClient.isFetching()).toBe(0));
   const asked = [...server.requests];
 

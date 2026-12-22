@@ -8,7 +8,7 @@ import {
   writeVarUint,
 } from 'lib0/encoding';
 import { onTestFinished } from 'vitest';
-import { messageYjsSyncStep1, readSyncMessage } from 'y-protocols/sync';
+import { messageYjsSyncStep1, readSyncMessage, writeSyncStep1 } from 'y-protocols/sync';
 import * as Y from 'yjs';
 import { FakeCollabSocket } from '@/lib/fake-collab-socket.test-helper';
 
@@ -68,6 +68,15 @@ export function brainDocumentSocket(
           this.receive(toUint8Array(acknowledgement).buffer);
           return;
         }
+        const serverSyncRequest = createEncoder();
+        writeVarString(serverSyncRequest, routingKey);
+        writeVarUint(serverSyncRequest, MessageType.Sync);
+        writeSyncStep1(serverSyncRequest, document);
+        queueMicrotask(() => {
+          this.receive(toUint8Array(encoder).buffer);
+          this.receive(toUint8Array(serverSyncRequest).buffer);
+        });
+        return;
       } else return;
       queueMicrotask(() => this.receive(toUint8Array(encoder).buffer));
     }

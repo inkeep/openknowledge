@@ -1133,27 +1133,29 @@ test('both verifiers bind just-bash to its archive, upstream commit, ordered pat
   rejectDamaged(input, original, /just-bash/);
 });
 
-test('both verifiers refuse a bill that drops shipped components or lists ones the release does not derive', (ctx) => {
-  const desktop = fixture(ctx, 'OpenKnowledge-Beta-arm64.dmg');
-  const desktopBill = JSON.parse(generateSbom(desktop));
-  const cli = pack(ctx);
-  const cliBill = JSON.parse(generateSbom(cli));
-  for (const [input, original, name] of [
-    [desktop, desktopBill, 'electron'],
-    [desktop, desktopBill, 'electron-updater'],
-    [cli, cliBill, 'better-sqlite3'],
-  ]) {
-    const bom = structuredClone(original);
-    expect(bom.components.some((c) => c.name === name)).toBe(true);
-    bom.components = bom.components.filter((c) => c.name !== name);
-    rejectDamaged(input, bom, /inventory/);
-  }
-  const stray = 'pkg:npm/left-pad@1.3.0';
-  for (const [input, original] of [
-    [desktop, desktopBill],
-    [cli, cliBill],
-  ]) {
-    const bom = structuredClone(original);
+const desktopInstaller = (ctx) => fixture(ctx, 'OpenKnowledge-Beta-arm64.dmg');
+
+test.for([
+  { kind: 'desktop', subjectOf: desktopInstaller, name: 'electron' },
+  { kind: 'desktop', subjectOf: desktopInstaller, name: 'electron-updater' },
+  { kind: 'CLI', subjectOf: pack, name: 'better-sqlite3' },
+])('both verifiers refuse a $kind bill that drops $name', ({ subjectOf, name }, ctx) => {
+  const input = subjectOf(ctx);
+  const bom = JSON.parse(generateSbom(input));
+  expect(bom.components.some((c) => c.name === name)).toBe(true);
+  bom.components = bom.components.filter((c) => c.name !== name);
+  rejectDamaged(input, bom, /inventory/);
+});
+
+test.for([
+  { kind: 'desktop', subjectOf: desktopInstaller },
+  { kind: 'CLI', subjectOf: pack },
+])(
+  'both verifiers refuse a $kind bill that lists a component the release does not derive',
+  ({ subjectOf }, ctx) => {
+    const input = subjectOf(ctx);
+    const bom = JSON.parse(generateSbom(input));
+    const stray = 'pkg:npm/left-pad@1.3.0';
     bom.components.push({
       type: 'library',
       name: 'left-pad',
@@ -1163,21 +1165,23 @@ test('both verifiers refuse a bill that drops shipped components or lists ones t
       properties: [{ name: 'evidence', value: 'production-lock' }],
     });
     rejectDamaged(input, bom, /inventory/);
-  }
-});
+  },
+);
 
-test('both verifiers refuse a bill that keeps every component but marks a shipped one optional', (ctx) => {
-  for (const [input, name] of [
-    [fixture(ctx, 'OpenKnowledge-Beta-arm64.dmg'), '@napi-rs/keyring-darwin-arm64'],
-    [pack(ctx), 'better-sqlite3'],
-  ]) {
+test.for([
+  { kind: 'desktop', subjectOf: desktopInstaller, name: '@napi-rs/keyring-darwin-arm64' },
+  { kind: 'CLI', subjectOf: pack, name: 'better-sqlite3' },
+])(
+  'both verifiers refuse a $kind bill that keeps every component but marks a shipped one optional',
+  ({ subjectOf, name }, ctx) => {
+    const input = subjectOf(ctx);
     const bom = JSON.parse(generateSbom(input));
     const component = bom.components.find((c) => c.name === name);
     expect(component.scope ?? 'required').toBe('required');
     component.scope = 'optional';
     rejectDamaged(input, bom, /inventory/);
-  }
-});
+  },
+);
 
 test('both verifiers refuse inlined CLI attribution to an entry the package does not ship', (ctx) => {
   const input = pack(ctx);
