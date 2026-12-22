@@ -13,6 +13,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import type { ts as TypeScript } from 'ts-morph';
 import { afterEach, beforeEach, expect, type TestContext, test, vi } from 'vitest';
 import { buildManagedServerEntry } from '../../commands/editors.ts';
+import { FULL_MCP_COMMAND } from '../../mcp/brain/relay/full-mcp-command.ts';
 import {
   directUrlCall,
   type HarnessEntry,
@@ -635,7 +636,7 @@ for (const schedule of ['early-release', 'held'] as const) {
       const controller = await diagnosticController(config.socketPath, captureId, context.signal);
       diagnosticCleanup.push(controller.close);
       const preload = join(hostHome.home, 'backend-evaluation.cjs');
-      const preloadSource = `(${backendEvaluationPreload.toString()})(require, ${JSON.stringify(target)}, ${JSON.stringify(config)});\n`;
+      const preloadSource = `if (process.argv[2] === ${JSON.stringify(FULL_MCP_COMMAND)}) (${backendEvaluationPreload.toString()})(require, ${JSON.stringify(target)}, ${JSON.stringify(config)});\n`;
       writeFileSync(preload, preloadSource, { flag: 'wx' });
       const wrapperStat = lstatSync(cloudWrapper);
       if (wrapperStat.isSymbolicLink() || !wrapperStat.isFile())
@@ -705,7 +706,7 @@ for (const schedule of ['early-release', 'held'] as const) {
             .slice(0, DIAGNOSTIC_BLOCK_BYTES - Buffer.byteLength(stderr));
       });
       try {
-        expect((await controller.wait('controller-connected')).pid).toBe(transport.pid);
+        expect((await controller.wait('controller-connected')).pid).not.toBe(transport.pid);
         await controller.wait(`backend-source-verified:${target.sha256}`);
         expect((await controller.wait('backend-module-held')).held).toBe('backend-module');
         if (schedule === 'held') {

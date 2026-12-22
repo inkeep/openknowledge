@@ -1,10 +1,10 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { constants } from 'node:fs';
-import { chmod, lstat, mkdir, mkdtemp, open, rename, rm } from 'node:fs/promises';
+import { chmod, lstat, mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, posix, resolve, sep } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { resolveAssetBrainPath } from '@inkeep/openknowledge-core';
+import { atomicWriteBytes } from '@inkeep/openknowledge-core/server';
 import {
   collectSlideBodyImages,
   SLIDE_IMAGE_EXTENSIONS,
@@ -155,22 +155,10 @@ async function writeOwned(root: string, path: string, bytes: string | Uint8Array
     if (metadata.isSymbolicLink() || !metadata.isDirectory())
       throw new SlidePreviewError({ code: 'asset' }, false);
   }
-  const temporary = `${target}.ok-slides-${randomUUID()}`;
-  const file = await open(
-    temporary,
-    constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW,
-    0o600,
-  );
-  try {
-    try {
-      await file.writeFile(bytes);
-    } finally {
-      await file.close();
-    }
-    await rename(temporary, target);
-  } finally {
-    await rm(temporary, { force: true });
-  }
+  await atomicWriteBytes(target, typeof bytes === 'string' ? Buffer.from(bytes) : bytes, {
+    mode: 0o600,
+    sweepStaleTmps: false,
+  });
 }
 
 function compileRefusal(

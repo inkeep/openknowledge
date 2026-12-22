@@ -37,11 +37,14 @@ import {
 } from './slidev-process.test-helper.ts';
 
 const readPaths = vi.hoisted(() => [] as string[]);
+const renameFile = vi.hoisted(() => vi.fn<typeof import('node:fs/promises').rename>());
 
 vi.mock('node:fs/promises', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:fs/promises')>();
+  renameFile.mockImplementation(actual.rename);
   return {
     ...actual,
+    rename: renameFile,
     readFile: ((...args: Parameters<typeof actual.readFile>) => {
       readPaths.push(String(args[0]));
       return actual.readFile(...args);
@@ -159,6 +162,31 @@ test('materializes only a private projection, updates assets and removes the own
   } finally {
     await runtime.stop();
   }
+});
+
+test('an update still lands when Windows briefly refuses to replace the open deck', async () => {
+  let entry = '';
+  const initial = source();
+  const runtime = await LocalSlidesRuntime.start(initial, async (file) => {
+    entry = file;
+    return { port: 12345, process: compilingSlidevProcess(() => entry) };
+  });
+  onTestFinished(() => runtime.stop());
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform');
+  assert(platform);
+  onTestFinished(() => {
+    Object.defineProperty(process, 'platform', platform);
+  });
+  Object.defineProperty(process, 'platform', { ...platform, value: 'win32' });
+  renameFile.mockRejectedValueOnce(
+    Object.assign(new Error('EPERM: operation not permitted, rename'), { code: 'EPERM' }),
+  );
+  await runtime.update({
+    ...initial,
+    seq: 1,
+    content: initial.content.replace('Local', 'Updated'),
+  });
+  expect(await readFile(entry, 'utf8')).toContain('# Updated preview');
 });
 
 test('passes the theme as a preset and preserves the other deck fields and notes', async () => {
