@@ -1,27 +1,62 @@
 import type { ThreadInfo } from '@inkeep/openknowledge-core/acp/thread-protocol';
-import { i18n } from '@lingui/core';
 import { I18nProvider } from '@lingui/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { Editor } from '@tiptap/core';
 import { StrictMode, useInsertionEffect } from 'react';
-import { describe, expect, test, vi } from 'vitest';
+import { describe, expect, type TestContext, test, vi } from 'vitest';
 import {
   resetStagedThreadDrafts,
   stageThreadDraft,
   stageThreadDraftContent,
 } from '@/lib/acp/thread-draft-staging';
+import { i18n } from '@/lib/i18n';
 import { ThreadView } from './ThreadView';
-
-vi.mock('@/editor/DocumentContext', () => ({
-  useDocumentContext: () => ({ systemProvider: null, activePath: null }),
-  useOptionalDocumentContext: () => ({ systemProvider: null, activePath: null }),
-}));
-vi.mock('@/lib/use-brain', () => ({ useBrain: () => null }));
 
 function BeforeLayout({ run }: { run: () => void }) {
   useInsertionEffect(run, [run]);
   return null;
+}
+
+function trackEditors(context: TestContext, expire: boolean) {
+  const query = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  context.onTestFinished(() => {
+    try {
+      act(() => {
+        cleanup();
+        query.clear();
+        vi.runOnlyPendingTimers();
+      });
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+      resetStagedThreadDrafts();
+      vi.restoreAllMocks();
+    }
+  });
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const errors = vi.spyOn(console, 'error');
+  const warnings = vi.spyOn(console, 'warn');
+
+  const created: Editor[] = [];
+  const mount = Editor.prototype.mount;
+  vi.spyOn(Editor.prototype, 'mount').mockImplementation(function (this: Editor, ...args) {
+    const result = mount.apply(this, args);
+    created.push(this);
+    return result;
+  });
+  const observations: { liveBefore: number; destroyedAfter: number; timerCount: number }[] = [];
+  const beforeLayout = () => {
+    const provisional = created.filter((editor) => !editor.isDestroyed);
+    const timerCount = vi.getTimerCount();
+    if (expire) vi.runOnlyPendingTimers();
+    observations.push({
+      liveBefore: provisional.length,
+      destroyedAfter: provisional.filter((editor) => editor.isDestroyed).length,
+      timerCount,
+    });
+  };
+  return { query, errors, warnings, observations, beforeLayout };
 }
 
 describe('ThreadView staged draft delivery', () => {
@@ -29,44 +64,7 @@ describe('ThreadView staged draft delivery', () => {
     { order: 'before provisional disposal', expire: false },
     { order: 'after provisional disposal', expire: true },
   ])('keeps the pending draft in the current composer $order', async ({ expire }, context) => {
-    const query = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    context.onTestFinished(() => {
-      try {
-        act(() => {
-          cleanup();
-          query.clear();
-          vi.runOnlyPendingTimers();
-        });
-        expect(vi.getTimerCount()).toBe(0);
-      } finally {
-        vi.useRealTimers();
-        resetStagedThreadDrafts();
-        vi.restoreAllMocks();
-      }
-    });
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    const errors = vi.spyOn(console, 'error');
-    const warnings = vi.spyOn(console, 'warn');
-    i18n.load('en', {});
-    i18n.activate('en');
-    const created: Editor[] = [];
-    const mount = Editor.prototype.mount;
-    vi.spyOn(Editor.prototype, 'mount').mockImplementation(function (...args) {
-      const result = mount.apply(this, args);
-      created.push(this);
-      return result;
-    });
-    const observations: { liveBefore: number; destroyedAfter: number; timerCount: number }[] = [];
-    const beforeLayout = () => {
-      const provisional = created.filter((editor) => !editor.isDestroyed);
-      const timerCount = vi.getTimerCount();
-      if (expire) vi.runOnlyPendingTimers();
-      observations.push({
-        liveBefore: provisional.length,
-        destroyedAfter: provisional.filter((editor) => editor.isDestroyed).length,
-        timerCount,
-      });
-    };
+    const { query, errors, warnings, observations, beforeLayout } = trackEditors(context, expire);
     const info: ThreadInfo = {
       threadId: `draft-delivery-${expire}`,
       agent: { id: 'echo', source: 'custom', name: 'Echo' },
@@ -112,44 +110,7 @@ describe('ThreadView staged draft delivery', () => {
   ])(
     'keeps the pending draft content and its attachment in the current composer $order',
     async ({ expire }, context) => {
-      const query = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-      context.onTestFinished(() => {
-        try {
-          act(() => {
-            cleanup();
-            query.clear();
-            vi.runOnlyPendingTimers();
-          });
-          expect(vi.getTimerCount()).toBe(0);
-        } finally {
-          vi.useRealTimers();
-          resetStagedThreadDrafts();
-          vi.restoreAllMocks();
-        }
-      });
-      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-      const errors = vi.spyOn(console, 'error');
-      const warnings = vi.spyOn(console, 'warn');
-      i18n.load('en', {});
-      i18n.activate('en');
-      const created: Editor[] = [];
-      const mount = Editor.prototype.mount;
-      vi.spyOn(Editor.prototype, 'mount').mockImplementation(function (...args) {
-        const result = mount.apply(this, args);
-        created.push(this);
-        return result;
-      });
-      const observations: { liveBefore: number; destroyedAfter: number; timerCount: number }[] = [];
-      const beforeLayout = () => {
-        const provisional = created.filter((editor) => !editor.isDestroyed);
-        const timerCount = vi.getTimerCount();
-        if (expire) vi.runOnlyPendingTimers();
-        observations.push({
-          liveBefore: provisional.length,
-          destroyedAfter: provisional.filter((editor) => editor.isDestroyed).length,
-          timerCount,
-        });
-      };
+      const { query, errors, warnings, observations, beforeLayout } = trackEditors(context, expire);
       const info: ThreadInfo = {
         threadId: `draft-content-delivery-${expire}`,
         agent: { id: 'echo', source: 'custom', name: 'Echo' },

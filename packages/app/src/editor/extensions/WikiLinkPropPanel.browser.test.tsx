@@ -1,24 +1,52 @@
-import { act, screen, waitFor } from '@testing-library/react';
+import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
+import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import type { Editor } from '@tiptap/core';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
+import { expectPageListDoublesToConform } from '@/components/page-list-contract.test-helper';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
 import { BRAIN_OPEN, type BrainOpenState, setBrainOpenState } from '@/lib/brain-open-store';
-import { hashFromAssetPath } from '@/lib/doc-hash';
+import { docPathFromHash, hashFromAssetPath } from '@/lib/doc-hash';
 import { setBrowserSingleFileSession } from '@/lib/local-single-file-host';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
+import type { InternalDocPreview } from '../link-preview/internal-doc-preview';
 import { WikiLinkPropPanel } from './WikiLinkPropPanel';
 
 const TARGET = 'guides/install';
+const originalUrl = location.href;
+const createdPath = storedDocumentPath('ghost/# 2 - Tokens.md');
+let preview: InternalDocPreview | null = null;
+vi.mock('../../lib/create-page', async (load) => ({
+  ...(await load<typeof import('../../lib/create-page')>()),
+  createPageFromSeedAndUpdate: async (
+    _seed: unknown,
+    options: {
+      addPage: (path: typeof createdPath) => void;
+      onCreated: (path: typeof createdPath) => void;
+    },
+  ) => {
+    options.addPage(createdPath);
+    options.onCreated(createdPath);
+    return { path: createdPath };
+  },
+}));
 
 vi.mock('../../components/PageListContext', () => ({
-  usePageList: () => pageListDouble(),
+  usePageList: () =>
+    preview === null
+      ? pageListDouble()
+      : pageListDouble({
+          folderPaths: new Set(['guides']),
+          pages: new Set([TARGET]),
+          pageTitles: new Map([[TARGET, 'Install guide']]),
+        }),
   useOptionalPageList: () => pageListDouble(),
 }));
 
 vi.mock('../link-preview/use-internal-doc-preview.ts', () => ({
-  useInternalDocPreview: () => null,
+  useInternalDocPreview: ({ documentPath }: { documentPath: string | null }) =>
+    documentPath ? preview : null,
 }));
 
 vi.mock('../../components/InteractionPropPanel', () => ({
@@ -26,6 +54,9 @@ vi.mock('../../components/InteractionPropPanel', () => ({
 }));
 
 afterEach(() => {
+  cleanup();
+  preview = null;
+  history.replaceState(null, '', originalUrl);
   act(() => setBrainOpenState(BRAIN_OPEN));
   vi.restoreAllMocks();
 });
@@ -46,8 +77,20 @@ function tooltip() {
   return document.querySelector('[data-slot="tooltip-content"]');
 }
 
-function mountPanel(onClose: () => void = () => {}) {
-  const node = { attrs: { target: TARGET, alias: 'Install guide', anchor: 'cli' }, nodeSize: 1 };
+function mountPanel({
+  onClose = () => {},
+  target,
+}: {
+  onClose?: () => void;
+  target?: string;
+} = {}) {
+  const node = {
+    attrs:
+      target === undefined
+        ? { target: TARGET, alias: 'Install guide', anchor: 'cli' }
+        : { target, alias: null, anchor: null },
+    nodeSize: 1,
+  };
   const dispatched: unknown[] = [];
   const editor = {
     state: {
@@ -118,7 +161,7 @@ describe.each([
     test('holds Create page, Edit and Remove with the reason, then removes the link at the open', async () => {
       act(() => setBrainOpenState(state));
       const onClose = vi.fn();
-      const dispatched = mountPanel(onClose);
+      const dispatched = mountPanel({ onClose });
 
       expect(screen.getByText(reason)).toBeTruthy();
       for (const name of ['Create page', 'Edit', 'Remove']) {
@@ -203,3 +246,56 @@ describe('WikiLinkPropPanel link name for a wiki link to an attachment', () => {
     );
   });
 });
+
+function card(container: HTMLElement): HTMLElement | null {
+  return container.querySelector('[data-slot="internal-doc-preview-card"]');
+}
+
+describe('WikiLinkPropPanel — resolved doc renders the doc card', () => {
+  test('renders title, folder, and excerpt with an unavailable field omitted', () => {
+    preview = {
+      documentPath: TARGET,
+      title: 'Install guide',
+      folderPath: 'guides',
+      lastEditedAt: '2026-01-01T00:00:00.000Z',
+      excerpt: 'Install the CLI and run open-knowledge start to boot the server.',
+    };
+    mountPanel({ target: TARGET });
+    const container = document.body;
+
+    expect(card(container)).toBeTruthy();
+    expect(screen.getByText('Install guide')).toBeTruthy();
+    expect(
+      container.querySelector('[data-slot="internal-doc-preview-folder"]')?.textContent,
+    ).toContain('guides');
+    expect(
+      container.querySelector('[data-slot="internal-doc-preview-excerpt"]')?.textContent,
+    ).toContain('Install the CLI');
+    expect(container.querySelector('[data-slot="internal-doc-preview-tags"]')).toBeNull();
+    const meta = container.querySelector('[data-slot="internal-doc-preview-meta"]');
+    expect(meta?.textContent ?? '').not.toContain('backlink');
+  });
+});
+
+describe('WikiLinkPropPanel — unresolved target keeps create-page, no card', () => {
+  test('an unknown target shows the create-page action and renders no doc card', () => {
+    mountPanel({ target: 'ghost/missing' });
+    const container = document.body;
+
+    expect(card(container)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Create page' })).toBeVisible();
+  });
+});
+
+describe('WikiLinkPropPanel — creating the missing page navigates to it', () => {
+  test('a created name carrying a `#` opens that doc, not a truncation of it', async () => {
+    window.location.hash = '#/somewhere-else';
+    mountPanel({ target: 'ghost/# 2 - Tokens' });
+    await userEvent.click(screen.getByRole('button', { name: 'Create page' }));
+    await waitFor(() => {
+      expect(docPathFromHash(window.location.hash)).toBe('ghost/# 2 - Tokens.md');
+    });
+  });
+});
+
+expectPageListDoublesToConform('usePageList', 'useOptionalPageList');

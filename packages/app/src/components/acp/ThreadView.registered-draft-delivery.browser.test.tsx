@@ -1,19 +1,21 @@
 import type { ThreadInfo } from '@inkeep/openknowledge-core/acp/thread-protocol';
-import { i18n } from '@lingui/core';
 import { I18nProvider } from '@lingui/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { Editor } from '@tiptap/core';
 import { StrictMode, useEffect, useInsertionEffect, useRef } from 'react';
-import { describe, expect, test, vi } from 'vitest';
+import { assert, describe, expect, test, vi } from 'vitest';
 import * as staging from '@/lib/acp/thread-draft-staging';
+import { i18n } from '@/lib/i18n';
 import { ThreadView } from './ThreadView';
 
-vi.mock('@/editor/DocumentContext', () => ({
-  useDocumentContext: () => ({ systemProvider: null, activePath: null }),
-  useOptionalDocumentContext: () => ({ systemProvider: null, activePath: null }),
-}));
-vi.mock('@/lib/use-brain', () => ({ useBrain: () => null }));
+vi.mock(import('@/lib/acp/thread-draft-staging'), async (importOriginal) => {
+  const original = await importOriginal();
+  return {
+    ...original,
+    subscribeStagedThreadDraft: vi.fn(original.subscribeStagedThreadDraft),
+  };
+});
 
 function BeforeLayout({ run }: { run: () => void }) {
   useInsertionEffect(run, [run]);
@@ -44,17 +46,16 @@ describe('ThreadView registered staged draft delivery', () => {
       } finally {
         vi.useRealTimers();
         staging.resetStagedThreadDrafts();
+        vi.mocked(staging.subscribeStagedThreadDraft).mockReset();
         vi.restoreAllMocks();
       }
     });
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const errors = vi.spyOn(console, 'error');
     const warnings = vi.spyOn(console, 'warn');
-    i18n.load('en', {});
-    i18n.activate('en');
     const created: Editor[] = [];
     const mount = Editor.prototype.mount;
-    vi.spyOn(Editor.prototype, 'mount').mockImplementation(function (...args) {
+    vi.spyOn(Editor.prototype, 'mount').mockImplementation(function (this: Editor, ...args) {
       const result = mount.apply(this, args);
       created.push(this);
       return result;
@@ -88,8 +89,10 @@ describe('ThreadView registered staged draft delivery', () => {
       duringStage: boolean;
       accepted: boolean;
     }[] = [];
-    const subscribe = staging.subscribeStagedThreadDraft;
-    vi.spyOn(staging, 'subscribeStagedThreadDraft').mockImplementation((threadId, listener) =>
+    const subscription = vi.mocked(staging.subscribeStagedThreadDraft);
+    const subscribe = subscription.getMockImplementation();
+    assert(subscribe);
+    subscription.mockImplementation((threadId, listener) =>
       subscribe(threadId, (text) => {
         const duringStage = stageInProgress;
         const accepted = listener(text);

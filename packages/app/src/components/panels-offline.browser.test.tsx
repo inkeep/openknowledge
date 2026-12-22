@@ -1,6 +1,5 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
-import type { ReactElement } from 'react';
+import type { PublicApiOutputs } from '@inkeep/openknowledge-core/public-api';
+import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { fallbackGraphPalette } from '@/components/graph-theme';
 import { expectPageListDoublesToConform } from '@/components/page-list-contract.test-helper';
@@ -16,9 +15,8 @@ import {
   listsDocumentVersions,
 } from '@/test-utils/document-versions-fetch.test-helper';
 import { publishListedDocuments } from '@/test-utils/listed-documents.test-helper';
+import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 
-vi.mock('next-themes', () => ({ useTheme: () => ({ resolvedTheme: 'light' }) }));
-vi.mock('react-force-graph-2d', () => ({ default: () => null }));
 vi.mock('@/editor/DocumentContext', () => ({
   useDocumentContext: () => ({ activeProvider: null, activePath: null, systemProvider: null }),
   useOptionalDocumentContext: () => ({
@@ -26,9 +24,6 @@ vi.mock('@/editor/DocumentContext', () => ({
     activePath: null,
     systemProvider: null,
   }),
-}));
-vi.mock('@/lib/documents-events', () => ({
-  subscribeToDocumentsChanged: () => () => {},
 }));
 vi.mock('@/components/PageListContext', () => ({
   usePageList: () => pageListDouble({ pages: new Set(['notes.md']) }),
@@ -41,49 +36,51 @@ const { TimelineContent } = await import('./TimelinePanel');
 const OFFLINE = 'Not available offline. This will load when you reconnect.';
 const AFTER_ONE_RETRY = { timeout: 4_000 };
 let failure: Error | null;
-const clients: QueryClient[] = [];
+const originalUrl = location.href;
 
-function renderPanel(ui: ReactElement) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  clients.push(client);
-  return render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>);
-}
+const LINK_ANSWERS = {
+  'links/backlinks': {
+    items: [],
+    nextCursor: null,
+    unindexedDocuments: [],
+    unindexedDocumentCount: 0,
+  },
+  'links/forward': { items: [], nextCursor: null, assets: [] },
+  'links/graph': { nodes: [], links: [], truncated: false },
+} satisfies {
+  'links/backlinks': PublicApiOutputs['brains']['links']['backlinks']['list'];
+  'links/forward': PublicApiOutputs['brains']['links']['forward']['list'];
+  'links/graph': PublicApiOutputs['brains']['links']['graph']['get'];
+};
 
 beforeEach(() => {
   setBrowserBrainId('0195ca00-0000-7000-8000-000000000001');
   publishListedDocuments(['notes.md']);
   window.history.replaceState(null, '', '/');
   failure = new TypeError('Failed to fetch');
+  const beneath = globalThis.fetch;
   vi.stubGlobal(
     'fetch',
-    vi.fn(async (input: RequestInfo | URL) => {
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       if (failure) throw failure;
+      if ((init?.method ?? 'GET') !== 'GET') return beneath(input, init);
       const route = brainApiRoute(input);
       const metadata = documentMetadataAnswer(input);
       if (metadata !== null) return metadata;
       const headingsOf = headingsPath(input);
       if (headingsOf !== null) return documentHeadingsAnswer(headingsOf, []);
       if (listsDocumentVersions(input)) return Response.json({ items: [], nextCursor: null });
-      const body =
-        route === 'links/backlinks'
-          ? { items: [], unindexedDocuments: [], unindexedDocumentCount: 0 }
-          : route === 'links/forward'
-            ? { items: [], assets: [] }
-            : route === 'links/graph'
-              ? { nodes: [], links: [], truncated: false }
-              : { entries: [] };
-      return Response.json(body);
+      if (route === 'links/backlinks' || route === 'links/forward' || route === 'links/graph')
+        return Response.json(LINK_ANSWERS[route]);
+      return beneath(input, init);
     }),
   );
 });
 afterEach(() => {
-  setBrowserBrainId(null);
   cleanup();
-  clients.splice(0).forEach((client) => {
-    client.clear();
-  });
+  setBrowserBrainId(null);
   queryClient.clear();
-  window.history.replaceState(null, '', '/');
+  window.history.replaceState(null, '', originalUrl);
   vi.unstubAllGlobals();
 });
 
@@ -112,7 +109,7 @@ const surfaces = [
 
 describe.each(surfaces)('$name offline loading', ({ ui, empty, name }) => {
   function mount() {
-    renderPanel(ui());
+    renderWithI18n(ui());
   }
   test('cloud network failure shows plain copy and reloads on reconnect', async () => {
     window.history.replaceState(null, '', '/projects/0195ca00-0000-7000-8000-000000000001/');
@@ -121,9 +118,10 @@ describe.each(surfaces)('$name offline loading', ({ ui, empty, name }) => {
     expect(screen.queryByText('Failed to fetch')).toBeNull();
     failure = null;
     act(() => notifyConnectionRecovered());
+    expect(
+      await screen.findByText(name === 'history' ? /No.*history|No.*versions/ : empty),
+    ).toBeTruthy();
     await waitFor(() => expect(screen.queryByText(OFFLINE)).toBeNull());
-    if (name === 'history') expect(screen.getByText(/No.*history|No.*versions/)).toBeTruthy();
-    else expect(screen.getByText(empty)).toBeTruthy();
   });
   test.each([new Error('Permission denied'), new TypeError('Cannot read properties of undefined')])(
     'non-network failures retain the existing error: %s',

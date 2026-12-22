@@ -1,37 +1,32 @@
-import { brainCapabilities } from '@inkeep/openknowledge-core/public-api';
-import { FIXTURE_BRAIN_ID } from '@/test-utils/file-items.test-helper';
-import 'fake-indexeddb/auto';
 import type { ThreadInfo, ThreadStatus } from '@inkeep/openknowledge-core/acp/thread-protocol';
 import type { CommentThread } from '@inkeep/openknowledge-core/comments-api';
 import {
-  type DeviceBrainId,
+  type BrainKey,
+  brainKey,
+  homeKey,
   parseCloudBrainId,
   parseCloudServer,
   parseDeviceBrainId,
 } from '@inkeep/openknowledge-core/names';
 import { I18nProvider } from '@lingui/react';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import type { ReactNode } from 'react';
+import type { ReactElement, ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
+import { brainPrincipalFor } from '@/lib/brain-role-principal.test-helper';
+import { FIXTURE_BRAIN_ID } from '@/test-utils/file-items.test-helper';
 import { render as renderComponent } from '@/test-utils/render-with-queries.test-helper';
+import { __test_waitForIndexedDbIdle } from '../../tests/foundation/browser-storage-lifecycle';
 
-const fixture = vi.hoisted(() => ({ workspace: 'thread-workspace' }));
 const agentHost = vi.hoisted(() => ({
-  rosterLoaded: true,
   chats: new Map<string, import('@/lib/acp/thread-client').ThreadState>(),
-  listeners: new Set<() => void>(),
 }));
 vi.mock('@/lib/acp/thread-client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/acp/thread-client')>()),
-  useAgentChatHost: () => 'home:this-computer',
+  useAgentChatHost: () => homeKey({ host: 'device' }),
   getAgentThreadClient: () => ({
-    getInitialRosterThreadIds: () =>
-      agentHost.rosterLoaded ? new Set(agentHost.chats.keys()) : null,
+    getInitialRosterThreadIds: () => new Set(agentHost.chats.keys()),
     getThread: (chatId: string) => agentHost.chats.get(chatId) ?? null,
-    subscribe: (listener: () => void) => {
-      agentHost.listeners.add(listener);
-      return () => agentHost.listeners.delete(listener);
-    },
+    subscribe: () => () => {},
     refreshThreads: async () => [...agentHost.chats.values()].map((chat) => chat.info),
   }),
 }));
@@ -81,7 +76,7 @@ function TranslatedOutbox({ children }: { children: ReactNode }) {
   );
 }
 
-function render(ui: ReactNode) {
+function render(ui: ReactElement) {
   return renderComponent(ui, { wrapper: TranslatedOutbox });
 }
 
@@ -157,17 +152,16 @@ async function replaceEditorText(field: HTMLElement, text: string) {
     if (!paragraph) throw new Error('Missing comment editor paragraph');
     paragraph.textContent = text;
     fireEvent.input(field);
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await Promise.resolve();
   });
 }
 
-let BRAIN_ID: DeviceBrainId;
-let LOCAL_BACKEND = '';
+let localBackend: BrainKey;
 
 async function queued(body: string) {
   const session = await openCommentDraftSession({
-    backendId: LOCAL_BACKEND,
-    brainKey: LOCAL_BACKEND,
+    backendId: localBackend,
+    brainKey: localBackend,
     principalId: 'principal-me',
     branch: 'main',
   });
@@ -177,13 +171,11 @@ async function queued(body: string) {
 }
 
 beforeEach(() => {
-  fixture.workspace = crypto.randomUUID();
   const issued = parseDeviceBrainId(crypto.randomUUID());
   if (issued === undefined) throw new Error('the fixture brain id was refused');
-  BRAIN_ID = issued;
-  LOCAL_BACKEND = `local/${issued}`;
+  localBackend = brainKey({ host: 'device', brainId: issued });
   enterBrain({
-    brain: { host: 'device', brainId: BRAIN_ID },
+    brain: { host: 'device', brainId: issued },
     server: 'http://127.0.0.1:10001',
   });
 });
@@ -212,8 +204,8 @@ function showCloudBrain(): void {
 describe('SQLite comment thread card', () => {
   test('an invalid restored mention does not leave reply or thread controls pending', async () => {
     const session = await openCommentDraftSession({
-      backendId: LOCAL_BACKEND,
-      brainKey: LOCAL_BACKEND,
+      backendId: localBackend,
+      brainKey: localBackend,
       principalId: 'principal-me',
       branch: 'main',
     });
@@ -336,13 +328,12 @@ describe('SQLite comment thread card', () => {
       createdAt: new Date(2000).toISOString(),
       updatedAt: null,
     };
-    const { view } = renderCard({
+    renderCard({
       thread: thread({ messages: [root, reply] }),
     });
 
     expect(screen.getByText(exactTextContent("Shelby's agent"))).toBeTruthy();
     expect(screen.getByText('I updated the draft.')).toBeTruthy();
-    expect(view.container.querySelector('svg.lucide-sparkles')).toBeTruthy();
   });
 
   test('shows the selected passage and opens its anchor', () => {
@@ -471,6 +462,7 @@ describe('SQLite comment thread card', () => {
 
     await replaceEditorText(screen.getByRole('textbox', { name: 'Reply' }), 'New reply');
     fireEvent.click(screen.getByRole('button', { name: 'Reply' }));
+    await act(__test_waitForIndexedDbIdle);
     await waitFor(async () => expect((await queued('New reply'))?.operation.kind).toBe('reply'));
 
     fireEvent.click(screen.getByRole('button', { name: 'Edit message' }));
@@ -479,6 +471,7 @@ describe('SQLite comment thread card', () => {
 
     await replaceEditorText(screen.getByRole('textbox', { name: 'Edit message' }), 'Edited root');
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await act(__test_waitForIndexedDbIdle);
     await waitFor(async () => expect((await queued('Edited root'))?.operation.kind).toBe('edit'));
 
     fireEvent.click(screen.getByRole('button', { name: 'Resolve' }));
@@ -494,8 +487,11 @@ describe('SQLite comment thread card', () => {
 
     await replaceEditorText(field, 'New reply');
     fireEvent.keyDown(field, { key: 'Enter', isComposing: true });
+    await act(__test_waitForIndexedDbIdle);
+    expect(await queued('New reply')).toBeUndefined();
 
     fireEvent.keyDown(field, { key: 'Enter' });
+    await act(__test_waitForIndexedDbIdle);
     await waitFor(async () => expect((await queued('New reply'))?.operation.kind).toBe('reply'));
   });
 });
@@ -503,7 +499,7 @@ describe('SQLite comment thread card', () => {
 function hostAgentsInTheCloudDesktopApp(): void {
   setBrainRuntime(true);
   (window as { okDesktop?: unknown }).okDesktop = {
-    config: { mcpLauncher: 'cloud', projectPath: fixture.workspace },
+    config: { mcpLauncher: 'cloud', projectPath: '' },
     agents: { endpoint: async () => ({ brainId: null, endpoint: null }) },
   };
 }
@@ -654,7 +650,6 @@ describe('agent mentions', () => {
 describe('agent status lines', () => {
   beforeEach(() => {
     registerAgent({ source: 'registry', id: 'codex-acp', name: 'Codex' });
-    fixture.workspace = `status-${crypto.randomUUID()}`;
   });
 
   afterEach(() => {
@@ -663,11 +658,13 @@ describe('agent status lines', () => {
     setBrowserBrainId(null);
     localStorage.clear();
     reloadRegisteredAgentsFromStorage();
-    agentHost.rosterLoaded = true;
     agentHost.chats.clear();
   });
 
-  function requestThread(overrides: Partial<CommentThread> = {}): CommentThread {
+  function requestThread(
+    overrides: Partial<CommentThread> = {},
+    requestId = 'message-request',
+  ): CommentThread {
     return thread({
       visibility: 'shared',
       createdBy: { id: 'principal-dana', name: '', image: null, email: '' },
@@ -689,7 +686,7 @@ describe('agent status lines', () => {
         {
           brainId: FIXTURE_BRAIN_ID,
           documentId: 'doc-1',
-          id: 'message-request',
+          id: requestId,
           threadId: 'thread-1',
           createdBy: { id: 'principal-me', name: 'Shelby', image: null, email: '' },
           actor: null,
@@ -711,24 +708,12 @@ describe('agent status lines', () => {
         mcpLauncher: 'cloud',
         projectKind: 'cloud',
         projectPath: '',
-        cloudProject: { projectUrl: `https://cloud.example/projects/${fixture.workspace}` },
+        cloudProject: { projectUrl: 'https://cloud.example/projects/project-a' },
       },
       agents: { endpoint: async () => ({ brainId: null, endpoint: null }) },
     };
     setBrowserBrainId('b1058f9d-ef68-4ce4-88f1-02eab6d09ae4');
-    bindBrowserBrainPrincipal({
-      id: 'principal-me',
-      display_name: 'principal-me',
-      display_email: '',
-      source: 'authenticated',
-      createdAt: '2026-10-01T00:00:00.000Z',
-      ...brainCapabilities({
-        kind: 'role',
-        standing: 'member',
-        role: 'editor',
-        workspaceReadOnly: false,
-      }),
-    });
+    bindBrowserBrainPrincipal(brainPrincipalFor('editor', 'principal-me'));
   }
 
   function liveChat(chatId: string, status: ThreadStatus, turnEnded = status === 'ready'): void {
@@ -769,7 +754,7 @@ describe('agent status lines', () => {
       requestMessageId: launch.requestMessageId ?? 'message-request',
       agentId: launch.agentId ?? 'codex-acp',
     };
-    await claimCommentAgentLaunch(request, at);
+    expect(await claimCommentAgentLaunch(request, at)).toBe(true);
     if (chatId === null) await failCommentAgentLaunch(request);
     else await recordCommentAgentChat(request, { chatId, sinceSeq: -1 }, at);
   }
@@ -802,13 +787,13 @@ describe('agent status lines', () => {
     liveChat('chat-1', 'running');
     await ranHere('chat-1');
     renderCard({ thread: requestThread() });
+    await act(__test_waitForIndexedDbIdle);
+    expect(statusLines()).toEqual([]);
     cleanup();
 
     runAgentsOnThisComputer();
     renderCard({ principalId: 'principal-dana', thread: requestThread() });
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    });
+    await act(__test_waitForIndexedDbIdle);
 
     expect(statusLines()).toEqual([]);
   });
@@ -841,19 +826,15 @@ describe('agent status lines', () => {
     );
     cleanup();
 
-    fixture.workspace = `status-${crypto.randomUUID()}`;
-    runAgentsOnThisComputer();
-    await ranHere(null);
-    renderCard({ thread: requestThread(), onRetryAgentRequest });
+    await ranHere(null, { requestMessageId: 'never-started' });
+    renderCard({ thread: requestThread({}, 'never-started'), onRetryAgentRequest });
     await waitFor(() => expect(statusLines()).toEqual(['Codex · Stopped']));
   });
 
   test('a comment with no linked chat on this computer shows nothing', async () => {
     runAgentsOnThisComputer();
     renderCard({ thread: requestThread() });
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    });
+    await act(__test_waitForIndexedDbIdle);
 
     expect(statusLines()).toEqual([]);
   });
@@ -924,7 +905,7 @@ describe('agent status lines', () => {
     const opened: string[] = [];
     const stop = subscribeToOpenAgentChatRequests(
       (chatId) => opened.push(chatId),
-      'home:this-computer',
+      homeKey({ host: 'device' }),
     );
     try {
       const { view, props } = renderCard({ thread: requestThread() });
@@ -1003,13 +984,13 @@ test('opening and saving an unchanged Markdown comment queues no rewrite', async
     active: true,
     thread: { ...original, messages: [{ ...original.messages[0], body: '*Keep this spelling*' }] },
   });
-  fireEvent.click(screen.getByRole('button', { name: 'Edit message', exact: true }));
-  const field = screen.getByRole('textbox', { name: 'Edit message', exact: true });
+  fireEvent.click(screen.getByRole('button', { name: 'Edit message' }));
+  const field = screen.getByRole('textbox', { name: 'Edit message' });
   fireEvent.keyDown(field, { key: 'Enter' });
   await waitFor(() => expect(screen.queryByRole('textbox', { name: 'Edit message' })).toBeNull());
   const session = await openCommentDraftSession({
-    backendId: LOCAL_BACKEND,
-    brainKey: LOCAL_BACKEND,
+    backendId: localBackend,
+    brainKey: localBackend,
     principalId: 'principal-me',
     branch: 'main',
   });
@@ -1037,7 +1018,7 @@ test('editing a list keeps separate words in the thread accessible name', async 
     active: true,
     thread: { ...original, messages: [{ ...original.messages[0], body: '- one\n- two' }] },
   });
-  fireEvent.click(screen.getByRole('button', { name: 'Edit message', exact: true }));
+  fireEvent.click(screen.getByRole('button', { name: 'Edit message' }));
   expect(screen.getByRole('article', { name: /one\s+two/ })).toBeTruthy();
 });
 

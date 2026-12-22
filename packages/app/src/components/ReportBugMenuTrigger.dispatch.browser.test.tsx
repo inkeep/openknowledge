@@ -1,5 +1,5 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, describe, expect, test, vi } from 'vitest';
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import type { BugReportCapture } from '@/lib/bug-report-capture';
 import { KEYBOARD_SHORTCUTS } from '@/lib/keyboard-shortcuts';
 import {
@@ -8,6 +8,7 @@ import {
 } from '@/lib/local-menu-action-bus';
 import { installPointerPositionTracker } from '@/lib/pointer-position';
 import { setReportBugPrefill, takeReportBugPrefill } from '@/lib/report-bug-prefill';
+import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { ReportBugMenuTrigger } from './ReportBugMenuTrigger';
 
 vi.mock('./ReportBugDialog', () => ({
@@ -28,27 +29,6 @@ vi.mock('./ReportBugDialog', () => ({
     ) : null,
 }));
 
-type WindowGlobals = { NodeFilter?: typeof NodeFilter };
-type GlobalWithDomShims = typeof globalThis &
-  WindowGlobals & { window?: WindowGlobals; ResizeObserver?: unknown };
-const globalWithDomShims = globalThis as GlobalWithDomShims;
-if (
-  globalWithDomShims.NodeFilter === undefined &&
-  globalWithDomShims.window?.NodeFilter !== undefined
-) {
-  globalWithDomShims.NodeFilter = globalWithDomShims.window.NodeFilter;
-}
-if (globalWithDomShims.ResizeObserver === undefined) {
-  class NoopResizeObserver {
-    observe() {}
-    unobserve() {}
-    disconnect() {}
-  }
-  globalWithDomShims.ResizeObserver = NoopResizeObserver;
-}
-
-const ASYNC_TIMEOUT_MS = 2000;
-
 function fireMenuAction(
   action: Parameters<typeof emitLocalMenuAction>[0],
   origin?: Parameters<typeof emitLocalMenuAction>[1],
@@ -58,19 +38,11 @@ function fireMenuAction(
 
 function installCaptureBridge(): { calls: number } {
   const log = { calls: 0 };
-  Object.defineProperty(window, 'okDesktop', {
-    configurable: true,
-    writable: true,
-    value: {
-      bugReport: {
-        captureScreenshot: () => {
-          log.calls += 1;
-          return Promise.resolve({
-            dataUrl: 'data:image/png;base64,iVBORw0KGgo=',
-            width: 1,
-            height: 1,
-          });
-        },
+  vi.stubGlobal('okDesktop', {
+    bugReport: {
+      captureScreenshot: async () => {
+        log.calls += 1;
+        return { dataUrl: 'data:image/png;base64,iVBORw0KGgo=', width: 1, height: 1 };
       },
     },
   });
@@ -86,11 +58,7 @@ describe('ReportBugMenuTrigger', () => {
     takeReportBugPrefill();
     stopPointerTracking?.();
     stopPointerTracking = undefined;
-    Object.defineProperty(window, 'okDesktop', {
-      configurable: true,
-      writable: true,
-      value: undefined,
-    });
+    vi.unstubAllGlobals();
   });
 
   function trackPointerAt(x: number, y: number): void {
@@ -98,76 +66,89 @@ describe('ReportBugMenuTrigger', () => {
     window.dispatchEvent(new PointerEvent('pointermove', { clientX: x, clientY: y }));
   }
 
-  test('dialog is closed until the report-bug menu action fires', () => {
-    render(<ReportBugMenuTrigger />);
+  test('the dialog stays closed until the report action opens it without a prefill', async () => {
+    renderWithI18n(<ReportBugMenuTrigger />);
     expect(screen.queryByRole('dialog')).toBeNull();
-  });
-
-  test('report-bug menu action opens ReportBugDialog', async () => {
-    render(<ReportBugMenuTrigger />);
-
     fireMenuAction('report-bug');
-
-    await waitFor(
-      () => {
-        expect(screen.queryByRole('dialog')).not.toBeNull();
-      },
-      { timeout: ASYNC_TIMEOUT_MS },
-    );
-    expect(screen.getByRole('dialog', { name: 'Report a bug' })).not.toBeNull();
+    expect((await screen.findByRole('dialog')).dataset.prefill).toBe('');
   });
+
+  function controlDispatchTime() {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+  }
 
   test('unrelated menu actions do not open the dialog', async () => {
-    render(<ReportBugMenuTrigger />);
+    renderWithI18n(<ReportBugMenuTrigger />);
+    controlDispatchTime();
+    setReportBugPrefill('Waiting');
 
     fireMenuAction('new-doc');
     fireMenuAction('toggle-sidebar');
 
-    await new Promise((r) => setTimeout(r, 50));
+    await act(() => vi.advanceTimersByTimeAsync(50));
     expect(screen.queryByRole('dialog')).toBeNull();
+    expect(takeReportBugPrefill()).toBe('Waiting');
+    vi.useRealTimers();
+    fireMenuAction('report-bug');
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
   });
 
   test('pressing the chord in the renderer does not open the dialog', async () => {
-    render(<ReportBugMenuTrigger />);
+    renderWithI18n(<ReportBugMenuTrigger />);
 
+    controlDispatchTime();
+    setReportBugPrefill('Waiting');
     const binding = KEYBOARD_SHORTCUTS.find((shortcut) => shortcut.id === 'report-bug')
       ?.bindings[0];
-    const key = binding?.mac.trim().slice(-1).toLowerCase() as string;
+    if (!binding) throw new Error('Missing report shortcut');
+    const key = binding.mac.trim().slice(-1).toLowerCase();
     expect(key).toMatch(/^[a-z]$/);
     const code = `Key${key.toUpperCase()}`;
     fireEvent.keyDown(window, { key, code, metaKey: true, shiftKey: true });
     fireEvent.keyDown(window, { key, code, ctrlKey: true, shiftKey: true });
 
-    await new Promise((r) => setTimeout(r, 50));
+    await act(() => vi.advanceTimersByTimeAsync(50));
     expect(screen.queryByRole('dialog')).toBeNull();
+    expect(takeReportBugPrefill()).toBe('Waiting');
+    vi.useRealTimers();
+    fireMenuAction('report-bug');
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
   });
 
   test('a native-menu dispatch opens a report whose shot marks the pointer', async () => {
     trackPointerAt(120, 80);
-    installCaptureBridge();
-    render(<ReportBugMenuTrigger />);
+    const log = installCaptureBridge();
+    renderWithI18n(<ReportBugMenuTrigger />);
 
     fireMenuAction('report-bug');
 
     const dialog = await screen.findByRole('dialog');
+    expect(log.calls).toBe(1);
     expect(dialog.dataset.pointerMarked).toBe('true');
   });
 
   test('an in-app menubar dispatch opens a report whose shot leaves the pointer unmarked', async () => {
     trackPointerAt(120, 80);
-    installCaptureBridge();
-    render(<ReportBugMenuTrigger />);
+    const log = installCaptureBridge();
+    renderWithI18n(<ReportBugMenuTrigger />);
 
     fireMenuAction('report-bug', { launcherBorne: true });
 
     const dialog = await screen.findByRole('dialog');
+    expect(log.calls).toBe(1);
     expect(dialog.dataset.pointerMarked).toBe('false');
+    await waitFor(() =>
+      expect(document.documentElement.hasAttribute('data-bug-report-capturing')).toBe(false),
+    );
   });
 
   test('a second dispatch while open keeps the capture the first one took', async () => {
     trackPointerAt(120, 80);
     const log = installCaptureBridge();
-    render(<ReportBugMenuTrigger />);
+    renderWithI18n(<ReportBugMenuTrigger />);
 
     fireMenuAction('report-bug');
     await screen.findByRole('dialog');
@@ -180,7 +161,7 @@ describe('ReportBugMenuTrigger', () => {
   });
 
   test('a pending prefill seeds the dialog and is consumed once', async () => {
-    render(<ReportBugMenuTrigger />);
+    renderWithI18n(<ReportBugMenuTrigger />);
     setReportBugPrefill('Cloud sync incident abc-123');
 
     fireMenuAction('report-bug');
@@ -190,21 +171,13 @@ describe('ReportBugMenuTrigger', () => {
     expect(takeReportBugPrefill()).toBeNull();
   });
 
-  test('a report opened without a prefill carries none', async () => {
-    render(<ReportBugMenuTrigger />);
-
-    fireMenuAction('report-bug');
-
-    const dialog = await screen.findByRole('dialog');
-    expect(dialog.dataset.prefill).toBe('');
-  });
-
-  test('unsubscribes from the bus on unmount', async () => {
-    const { unmount } = render(<ReportBugMenuTrigger />);
+  test('unsubscribes from the bus on unmount', () => {
+    const { unmount } = renderWithI18n(<ReportBugMenuTrigger />);
     unmount();
+    setReportBugPrefill('For the next report');
 
     fireMenuAction('report-bug');
-    await new Promise((r) => setTimeout(r, 50));
-    expect(screen.queryByRole('dialog')).toBeNull();
+
+    expect(takeReportBugPrefill()).toBe('For the next report');
   });
 });

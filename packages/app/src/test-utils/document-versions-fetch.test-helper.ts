@@ -1,3 +1,4 @@
+import type { PublicApiOutputs } from '@inkeep/openknowledge-core/public-api';
 import { generateResourceId } from '@inkeep/openknowledge-core/resource-ids';
 import { isPagePath, pageExtensionOf } from '@/lib/listed-entry';
 import { brainApiQuery, brainApiRoute } from '@/test-utils/brain-api-fetch.test-helper';
@@ -38,9 +39,28 @@ export function documentMetadataAnswer(input: RequestInfo | URL): Response | nul
   return Response.json(documentMetadata(path));
 }
 
-export function documentContent(path: string, content: string | undefined) {
+export function documentContent<Content extends string | undefined>(
+  path: string,
+  content: Content,
+) {
   const document = documentMetadata(path);
   return { document, content, etag: `"sha256-${document.id}"` };
+}
+
+export function documentVersion(path: string, version: string, content: string) {
+  const { id, brainId, createdAt } = documentMetadata(path);
+  return {
+    version,
+    brainId,
+    documentId: id,
+    previousVersion: null,
+    startedAt: createdAt,
+    endedAt: createdAt,
+    rename: null,
+    contributors: [{ createdBy: null, actor: null }],
+    summaries: [],
+    content,
+  } satisfies PublicApiOutputs['brains']['documents']['versions']['get'];
 }
 
 const HEADINGS_ROUTE = /^documents\/([^/]+)\/headings$/;

@@ -18,7 +18,6 @@ vi.mock('@/editor/DocumentContext', async (importOriginal) => ({
 
 import { __resetSyncPromiseCache } from '@/editor/sync-promise';
 import { switchBrainScope } from '@/lib/brain-scope';
-import type { DiffJob, DiffReply, WorkerMessage } from '@/lib/diff-presentation/protocol';
 import {
   closeTimelineDiff,
   openTimelineDiff,
@@ -28,9 +27,8 @@ import {
   documentMetadataAnswer,
   readsDocumentVersion,
 } from '@/test-utils/document-versions-fetch.test-helper';
+import { InThreadDiffWorker } from '@/test-utils/in-thread-diff-worker.test-helper';
 import { publishListedDocuments } from '@/test-utils/listed-documents.test-helper';
-import { computeRenderedDiff } from '@/test-utils/rendered-diff.test-helper';
-import { SourceDiffWorker } from '@/test-utils/source-diff-worker.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 
 const { TimelineDiffPane } = await import('./TimelineDiffPane');
@@ -48,29 +46,6 @@ const view: TimelineDiffView = {
 };
 
 const INVITES = 'Jane sent invites to these:\n\n- Example Cloud\n- Example Database\n';
-
-class InThreadDiffWorker extends SourceDiffWorker {
-  override postMessage(job: DiffJob) {
-    if (job.mode === 'source') {
-      super.postMessage(job);
-      return;
-    }
-    queueMicrotask(() => {
-      const diff = computeRenderedDiff(job.before, job.after);
-      if (!diff.ok) throw new Error('Unexpected Rendered fixture failure');
-      const reply: DiffReply = {
-        mode: 'rendered',
-        ok: true,
-        beforeDoc: diff.beforeDoc.toJSON(),
-        afterDoc: diff.afterDoc.toJSON(),
-        changes: diff.changes,
-        markChanges: diff.markChanges,
-        stat: null,
-      };
-      this.onmessage?.({ data: reply } as MessageEvent<WorkerMessage>);
-    });
-  }
-}
 
 class PageProvider {
   readonly document = new Y.Doc();
