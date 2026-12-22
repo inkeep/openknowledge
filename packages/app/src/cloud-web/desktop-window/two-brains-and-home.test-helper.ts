@@ -82,6 +82,10 @@ export interface TwoBrainsAndHome {
   readonly holdHomeReport: () => () => void;
   readonly revealedFiles: () => readonly string[];
   readonly openedBrains: () => readonly ('p' | 'q')[];
+  readonly createPageInP: (path: string) => void;
+  readonly createPageInPAfterNextListing: (path: string) => void;
+  readonly refusePListings: () => void;
+  readonly cutOffCloudP: () => () => void;
   readonly reportedTabs: () => readonly OkAgentPanelTabs[];
   readonly chatAddressRequests: () => readonly string[];
   readonly bannersShown: () => readonly OkDesktopNotificationShowRequest[];
@@ -121,10 +125,8 @@ const Q = parseDeviceBrainId('9b2e1c44-7d3a-4f0e-8a51-2c6d0f9e1b77');
 const CLOUD_P = parseCloudBrainId(CLOUD_P_ID);
 const CLOUD_P_PATH = '/acme/p/';
 
-const P_DOCUMENTS = ['P doc.md'];
-
-function listedPDocuments() {
-  return P_DOCUMENTS.map((path) =>
+function listedDocuments(paths: readonly string[]) {
+  return paths.map((path) =>
     documentItem(path, {
       title: path.slice(0, -'.md'.length),
       size: 1,
@@ -141,7 +143,10 @@ function cloudPHost(): string {
   return brainKey({ host: 'cloud', server: DESKTOP_CLOUD_SERVER, brainId: CLOUD_P });
 }
 
-function answerForCloudP(endpoint: LocalEndpointStandIn): void {
+function answerForCloudP(
+  endpoint: LocalEndpointStandIn,
+  { documents, reachable }: { documents: readonly string[]; reachable: () => boolean },
+): void {
   answerDesktopAccount(endpoint, () => true);
   answerAsAnEmptyCloudBrain(endpoint);
   const record = {
@@ -167,9 +172,13 @@ function answerForCloudP(endpoint: LocalEndpointStandIn): void {
     lastOpenedAt: null,
     owners: [],
   };
-  endpoint.answerCloud('brains.get', () => record);
+  endpoint.answerCloud('brains.get', () =>
+    reachable() ? record : endpoint.stateAnswer('cloud_unreachable'),
+  );
   endpoint.answerCloud('workspaces.brains.get', () => record);
-  endpoint.answerCloud('brains.files.list', filesAnswer(listedPDocuments()));
+  endpoint.answerCloud('brains.files.list', (request) =>
+    filesAnswer(listedDocuments(documents))(request),
+  );
   for (const operation of [
     'workspaces.get',
     'brains.site.pages.list',
@@ -304,6 +313,9 @@ export async function openTwoBrainsAndHome(
   let created = 0;
   let pListingRefusals = options.refusePListingOnce ? 1 : 0;
   const openedBrains: ('p' | 'q')[] = [];
+  const pDocuments = ['P doc.md'];
+  const pDocumentsAfterNextListing: string[] = [];
+  let cloudPReachable = true;
   const serverFor = (place: ChatPlace) =>
     brainThreadServer({
       threads: chats[place].threads,
@@ -358,8 +370,11 @@ export async function openTwoBrainsAndHome(
       }
       if (url.pathname === `/v1/brains/${Q}/files`)
         return Response.json(filesListedAt([documentItem('Q roadmap.md')], url));
-      if (url.pathname === `/v1/brains/${P}/files`)
-        return Response.json(filesListedAt(listedPDocuments(), url));
+      if (url.pathname === `/v1/brains/${P}/files`) {
+        const listed = Response.json(filesListedAt(listedDocuments(pDocuments), url));
+        pDocuments.push(...pDocumentsAfterNextListing.splice(0));
+        return listed;
+      }
       if (url.pathname.endsWith('/files'))
         return Response.json({ items: [], nextCursor: null, folderRevision: '0' });
       if (url.pathname.endsWith('/folders/revisions')) return Response.json({ items: [] });
@@ -554,7 +569,8 @@ export async function openTwoBrainsAndHome(
       : {}),
     prepare: (endpoint) => {
       signedOutThisComputer(endpoint, brain);
-      if (options.pInCloud) answerForCloudP(endpoint);
+      if (options.pInCloud)
+        answerForCloudP(endpoint, { documents: pDocuments, reachable: () => cloudPReachable });
       endpoint.answerLocal('brains.list', () => ({
         items: [...(options.pInCloud ? [] : [brainRecord(P, 'P')]), brainRecord(Q, 'Q')],
         nextCursor: null,
@@ -649,6 +665,21 @@ export async function openTwoBrainsAndHome(
     },
     revealedFiles: () => [...revealed],
     openedBrains: () => [...openedBrains],
+    createPageInP: (path) => {
+      pDocuments.push(path);
+    },
+    createPageInPAfterNextListing: (path) => {
+      pDocumentsAfterNextListing.push(path);
+    },
+    refusePListings: () => {
+      pListingRefusals = Number.POSITIVE_INFINITY;
+    },
+    cutOffCloudP: () => {
+      cloudPReachable = false;
+      return () => {
+        cloudPReachable = true;
+      };
+    },
     answeredDockReads: (place) => answeredReads[place],
     holdHomeReport: () => {
       const held = Promise.withResolvers<void>();

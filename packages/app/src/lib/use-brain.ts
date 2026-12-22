@@ -12,7 +12,7 @@ function currentWindow(): Window | undefined {
 
 export function useBrain(): Brain | null {
   const pinned = usePinnedPlace();
-  const listedFolder = useShownLocalBrainFolder();
+  const listedFolder = useShownLocalBrainFolder({ load: pinned !== null && pinned.brain === null });
   const listed = syncBrain(currentWindow(), listedFolder);
   const listedKnown = listed !== null;
   const localFiles = useLocalFilesConfirmed();

@@ -1,6 +1,6 @@
 import { brainKey, identityOf } from '@inkeep/openknowledge-core/names';
-import { onlineManager, queryOptions, skipToken, useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
+import { queryOptions, skipToken, useQuery } from '@tanstack/react-query';
+import { useState, useSyncExternalStore } from 'react';
 import type { PlacePages } from '@/components/acp/doc-path-links-context';
 import {
   indexPageFilenames,
@@ -8,6 +8,7 @@ import {
   type PageListContextValue,
 } from '@/components/PageListContext';
 import { documentIndexOf, listedDocumentPaths } from '@/editor/document-index';
+import type { AgentThreadClient } from '@/lib/acp/thread-client';
 import { type BrainApiConnection, connectBrainApi } from '@/lib/brain-api-support';
 import type { BrainListingSource } from '@/lib/brain-listing';
 import { loadBrainListing } from '@/lib/brain-listing-loader';
@@ -17,7 +18,7 @@ import { readRootOf } from '@/lib/data/brain-read-scope';
 import type { DeviceBrainRef } from '@/lib/data/clients/clients';
 import { operationQueryKey } from '@/lib/data/operation-key';
 import { queryClient } from '@/lib/data/query-client';
-import { ResourceError } from '@/lib/data/resource-error';
+import { ResourceError, retryTransientOnceWhileOnline } from '@/lib/data/resource-error';
 import { startDocumentListRequest } from '@/lib/document-list-requests';
 import { nameLocalBrainRequest } from '@/lib/local-brain-request';
 import { useActivePageAccountId } from '@/lib/page-account';
@@ -97,17 +98,9 @@ async function readPlacePages(shown: ListableBrain, signal: AbortSignal): Promis
   };
 }
 
-function retryFailedListingOnce(failureCount: number, error: Error): boolean {
-  return (
-    failureCount < 1 &&
-    onlineManager.isOnline() &&
-    error instanceof ResourceError &&
-    error.transient &&
-    error.status !== 429
-  );
-}
+const FOLDER_SYNC_FOLLOW_UP_MS = 2_000;
 
-function placePagesReadOptions(shown: ListableBrain | null) {
+function placePagesReadOptions(shown: ListableBrain | null, lastStopAt: number) {
   return queryOptions({
     queryKey: [
       ...readRootOf(shown ?? undefined),
@@ -115,51 +108,72 @@ function placePagesReadOptions(shown: ListableBrain | null) {
         brainId: shown?.brain.brainId ?? null,
         recursive: true,
       }),
+      lastStopAt,
       'place-pages',
     ],
     queryFn: shown === null ? skipToken : ({ signal }) => readPlacePages(shown, signal),
     staleTime: Number.POSITIVE_INFINITY,
+    refetchInterval: ({ state }) =>
+      lastStopAt > 0 && state.status === 'success' && state.dataUpdateCount === 1
+        ? FOLDER_SYNC_FOLLOW_UP_MS
+        : false,
     networkMode: 'offlineFirst',
-    retry: retryFailedListingOnce,
+    retry: retryTransientOnceWhileOnline,
     meta: { diagnostic: 'held-place-pages' },
   });
 }
 
+interface ListedPages {
+  readonly pages: PlacePages;
+  readonly shownSinceStop: number | null;
+}
+
 export function useHeldPlacePages({
+  client,
   shown,
   live,
   presented,
   pageList,
   listedPageFilenames,
 }: {
+  readonly client: AgentThreadClient;
   readonly shown: ShownBrain | null;
   readonly live: boolean;
   readonly presented: boolean;
   readonly pageList: PageListContextValue | null;
   readonly listedPageFilenames: ListedPageFilenames | undefined;
 }): PlacePages | null {
-  const [lastShown, setLastShown] = useState<PlacePages | null>(null);
+  const lastStopAt = useSyncExternalStore(
+    client.subscribe,
+    client.getLastStopAt,
+    client.getLastStopAt,
+  );
+  const [listed, setListed] = useState<ListedPages | null>(null);
   if (
     live &&
     pageList !== null &&
     !pageList.loading &&
     pageList.listed &&
-    (lastShown?.documentIndex !== pageList.documentIndex ||
-      lastShown.listedPageFilenames !== listedPageFilenames)
+    (listed?.pages.documentIndex !== pageList.documentIndex ||
+      listed.pages.listedPageFilenames !== listedPageFilenames)
   )
-    setLastShown({ documentIndex: pageList.documentIndex, listedPageFilenames });
+    setListed({
+      pages: { documentIndex: pageList.documentIndex, listedPageFilenames },
+      shownSinceStop: listedPageFilenames === undefined ? null : lastStopAt,
+    });
 
   const accountId = useActivePageAccountId();
   const listable = shown?.kind === 'local' || shown?.kind === 'cloud' ? shown : null;
   const reachable =
     listable?.kind === 'local' || (listable !== null && accountIdOf(listable) === accountId);
-  const listedWhileShown = lastShown?.listedPageFilenames !== undefined;
-  const { data: listed } = useQuery(
-    {
-      ...placePagesReadOptions(listable),
-      enabled: !live && presented && reachable && !listedWhileShown,
-    },
+  const shownSinceStop = listed?.shownSinceStop ?? null;
+  const reading =
+    !live && presented && reachable && (shownSinceStop === null || shownSinceStop < lastStopAt);
+  const { data } = useQuery(
+    { ...placePagesReadOptions(listable, lastStopAt), enabled: reading, subscribed: reading },
     queryClient,
   );
-  return listedWhileShown ? lastShown : (listed ?? lastShown);
+  if (reading && data !== undefined && data !== listed?.pages)
+    setListed({ pages: data, shownSinceStop });
+  return listed?.pages ?? null;
 }

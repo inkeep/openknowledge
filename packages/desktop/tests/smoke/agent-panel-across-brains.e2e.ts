@@ -35,6 +35,7 @@ const Q_FOLDER = 'panel-brain-q';
 const QUESTION = 'Remember this chat in P';
 const ANSWER = 'p-chat-answered';
 const ANSWER_PAGE = 'the start page';
+const LATER_PAGE = 'the later page';
 const UNSENT = 'an unsent reply to P';
 const Q_QUESTION = 'Start a chat in Q';
 const TAG = 'prd15522Tag';
@@ -55,7 +56,7 @@ function seed() {
   seedAttachmentAgent(
     agentDefinitionsDir,
     join(root, 'outside'),
-    `${ANSWER} [${ANSWER_PAGE}](start.md)`,
+    `${ANSWER} [${ANSWER_PAGE}](start.md) [${LATER_PAGE}](later.md)`,
   );
   seedMcpConsentComplete(home);
   return {
@@ -305,6 +306,7 @@ test.describe('The agent panel across brains and Home', () => {
       timeout: 10_000,
     });
 
+    writeFileSync(join(seeded.brainP, 'later.md'), '# Written after leaving P\n');
     await composer.click();
     await page.keyboard.press('Enter');
     await expect(composer, "the reply left P's composer when sent on Q").toHaveText('', {
@@ -315,6 +317,11 @@ test.describe('The agent panel across brains and Home', () => {
       "P's chat answered the reply sent from its tab on Q",
     ).toHaveCount(2, { timeout: 60_000 });
     await expect(pChat.getByText(UNSENT), "the reply sent on Q is in P's chat").toBeVisible();
+    await expect(
+      pChat.getByRole('link', { name: LATER_PAGE }).first(),
+      "P's chat on Q links a page added to P after the window left it",
+    ).toBeVisible({ timeout: 30_000 });
+    expect(localBrainShownAt(page.url()), 'the window still shows Q').toBe(brainQ.brainId);
 
     const qComposer = page.getByTestId('create-prompt-card');
     await expect(qComposer, "Q's empty state offers its composer").toBeVisible({ timeout: 30_000 });

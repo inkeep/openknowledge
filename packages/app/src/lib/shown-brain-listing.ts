@@ -4,13 +4,13 @@ import { getShownBrain, type ShownBrain, useShownBrain } from './brain-scope';
 import { queryClient } from './data/query-client';
 import { listedLocalBrain, thisComputerBrainsReadOptions } from './data/this-computer-brains';
 
-function useShownLocalBrainListing(): LocalListedBrain | undefined {
+function useShownLocalBrainListing(load = false): LocalListedBrain | undefined {
   const shown = useShownBrain();
   const brainId = shown?.kind === 'local' ? shown.brain.brainId : null;
   return useQuery(
     {
       ...thisComputerBrainsReadOptions(),
-      enabled: false,
+      enabled: load && brainId !== null,
       select: (brains) => brains.find((brain) => brain.id === brainId),
     },
     queryClient,
@@ -23,8 +23,8 @@ export function useShownBrainName(): string | null {
   return shown?.kind === 'cloud' ? shown.name : (listed?.name ?? null);
 }
 
-export function useShownLocalBrainFolder(): string | null {
-  return useShownLocalBrainListing()?.folder ?? null;
+export function useShownLocalBrainFolder({ load = false } = {}): string | null {
+  return useShownLocalBrainListing(load)?.folder ?? null;
 }
 
 export function shownLocalBrainFolder(): string | null {

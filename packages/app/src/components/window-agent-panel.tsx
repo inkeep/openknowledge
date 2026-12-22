@@ -1277,6 +1277,7 @@ function PanelGroupHost({
   }, [shownAgain]);
   const presented = displayed || overlay !== null;
   const heldPages = useHeldPlacePages({
+    client,
     shown: group.pin.shown,
     live,
     presented: presented && liveSessions?.visible === true,

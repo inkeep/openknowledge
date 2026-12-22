@@ -1,5 +1,5 @@
 import { createFileRoute, notFound } from '@tanstack/react-router';
-import { arrivalHash, readCloudBrainSearch } from '@/cloud-web/desktop-window/brain-arrival';
+import { readCloudBrainSearch } from '@/cloud-web/desktop-window/brain-arrival';
 import { CloudBrainArrivalPage } from '@/cloud-web/desktop-window/CloudBrainArrivalPage';
 import { enterCloudBrain } from '@/cloud-web/desktop-window/cloud-brain-entry';
 import { PageNotFound } from '@/cloud-web/PageNotFound';
@@ -9,9 +9,9 @@ import { hashAddressesPage } from '@/lib/doc-hash';
 
 export const Route = createFileRoute('/cloud_brain/$brainId')({
   validateSearch: readCloudBrainSearch,
-  beforeLoad: async ({ context, params, search }) => {
+  beforeLoad: async ({ context, location, params, search }) => {
     if (context.clients.thisComputer === null) throw notFound();
-    return { entry: await enterCloudBrain(params.brainId, search) };
+    return { entry: await enterCloudBrain(params.brainId, search, location.hash) };
   },
   pendingMs: 0,
   pendingComponent: ShellPageLoading,
@@ -20,8 +20,7 @@ export const Route = createFileRoute('/cloud_brain/$brainId')({
 });
 
 function CloudBrainRoute() {
-  const { brain, destination, arrival } = Route.useRouteContext().entry;
-  const hash = arrivalHash(brain, destination);
+  const { brain, hash, arrival } = Route.useRouteContext().entry;
   return (
     <CloudBrainArrivalPage
       arrival={arrival}

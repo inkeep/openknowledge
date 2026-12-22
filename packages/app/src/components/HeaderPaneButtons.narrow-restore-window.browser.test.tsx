@@ -2,6 +2,7 @@ import type { OkTerminalDockState } from '@inkeep/openknowledge-core/desktop-bri
 import { expect, onTestFinished, test } from 'vitest';
 import { page } from 'vitest/browser';
 import { trackedTerminalPaneAnswers } from '@/cloud-web/desktop-window/terminal-pane-answers.test-helper';
+import { LazySessionsHost } from './AgentsPanel';
 import { openPaneWindow, paneButton, paneUnit } from './pane-window.test-helper';
 
 test('a narrow selection survives a late dock restore and widening reveals the saved layout', async () => {
@@ -9,6 +10,7 @@ test('a narrow selection survives a late dock restore and widening reveals the s
   const state = { agentPanelVisible: false, terminalVisible: true };
   onTestFinished(() => restore.resolve(state));
   const { terminal, requests } = trackedTerminalPaneAnswers({ dockState: () => restore.promise });
+  await LazySessionsHost.preload();
   await openPaneWindow({ terminal, viewport: { width: 720, height: 800 } });
   expect(requests.dockReads).toBeGreaterThan(0);
   await paneButton('Agents').click();

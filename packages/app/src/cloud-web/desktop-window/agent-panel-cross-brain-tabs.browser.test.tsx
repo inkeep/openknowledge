@@ -13,6 +13,7 @@ import { registerAgent, reloadRegisteredAgentsFromStorage } from '@/lib/acp/regi
 import { getAgentThreadClient } from '@/lib/acp/thread-client';
 import { queryClient } from '@/lib/data/query-client';
 import { SETTINGS_API_ACCOUNT } from '@/lib/data/settings-api.test-helper';
+import { type PaneVisibilityRequest, paneVisibilityStore } from '@/lib/pane-visibility-store';
 import { textMeasurement } from '../../../tests/foundation/theme-contrast.test-helper';
 import type { BrainThreadServer } from './brain-thread-server.test-helper';
 import { DESKTOP_WINDOW_PLATFORM } from './desktop-window.test-helper';
@@ -596,14 +597,22 @@ function pageLinksInP(): readonly (string | null)[] {
   );
 }
 
+function pageListingsOf(brainId: string) {
+  return queryClient.getQueryCache().findAll({
+    predicate: ({ queryKey }) =>
+      queryKey.at(-1) === 'place-pages' && JSON.stringify(queryKey).includes(brainId),
+  });
+}
+
 function pageListingReadsOf(brainId: string): readonly string[] {
-  return queryClient
-    .getQueryCache()
-    .findAll({
-      predicate: ({ queryKey }) =>
-        queryKey.at(-1) === 'place-pages' && JSON.stringify(queryKey).includes(brainId),
-    })
-    .map((query) => query.state.fetchStatus);
+  return [...new Set(pageListingsOf(brainId).map((query) => query.state.fetchStatus))];
+}
+
+function failedPageListingReadsOf(brainId: string): number {
+  return pageListingsOf(brainId).reduce(
+    (failures, query) => failures + query.state.fetchFailureCount,
+    0,
+  );
 }
 
 async function expectPShowsItsPage(window: TwoBrainsAndHome): Promise<void> {
@@ -737,6 +746,194 @@ test("page links in P's restored chat appear after one failed answer to P's page
   await expect.element(chatPanel('p').getByRole('link', { name: 'P page' })).toBeVisible();
 });
 
+test("closing the Agents panel while P's failed page listing waits to be read again does not open brain P again", async () => {
+  const defaults = queryClient.getDefaultOptions();
+  queryClient.setDefaultOptions({
+    ...defaults,
+    queries: { ...defaults.queries, retryDelay: 60_000 },
+  });
+  onTestFinished(() => queryClient.setDefaultOptions(defaults));
+  const window = await reloadedOnQ({ refusePListingOnce: true });
+  await paneButton('Agents').click();
+  await expect.poll(() => failedPageListingReadsOf(P_ID)).toBe(1);
+  expect(window.openedBrains()).toEqual(['q', 'p']);
+
+  await paneButton('Agents').click();
+  await expect.poll(() => pageListingReadsOf(P_ID)).toEqual(['idle']);
+  expect(window.openedBrains()).toEqual(['q', 'p']);
+
+  await paneButton('Agents').click();
+  await expect.element(chatPanel('p').getByRole('link', { name: 'P page' })).toBeVisible();
+});
+
+async function pWorksWhileQIsShown(
+  options: TwoBrainsAndHomeOptions = {},
+): Promise<TwoBrainsAndHome> {
+  const working = chatOf('p', 'running', [
+    { kind: 'user_message', content: 'p question', ts: 10 },
+    { kind: 'turn_started', ts: 11 },
+  ]);
+  const window = await openTwoBrainsAndHome({ ...EVERY_PLACE, p: working }, options);
+  await paneButton('Agents').click();
+  await expect.element(chatTab('p')).toBeVisible();
+  await expect.element(page.getByRole('link', { name: /^P doc/ })).toBeVisible();
+  await window.goTo('q');
+  await chatTab('p').click();
+  return window;
+}
+
+function pSays(window: TwoBrainsAndHome, text: string): void {
+  window.servers.p.emit('p-chat', {
+    kind: 'session_update',
+    update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } },
+    ts: Date.now(),
+  });
+}
+
+const STOPS = {
+  'finishes its turn with another message queued': () => ({
+    kind: 'turn_ended',
+    stopReason: 'end_turn',
+    ts: Date.now(),
+  }),
+  'asks for permission': () => ({
+    kind: 'permission_request',
+    requestId: 'p-request',
+    toolCall: { toolCallId: 'p-call', title: 'Edit P notes', kind: 'edit' } as never,
+    options: [{ optionId: 'p-allow', name: 'Allow', kind: 'allow_once' }],
+    ts: Date.now(),
+  }),
+  'asks a form question': () => ({
+    kind: 'elicitation_request',
+    requestId: 'p-form',
+    message: 'Pick a P option',
+    fields: [{ key: 'confirm', label: 'Go ahead in P?', required: true, kind: 'boolean' }],
+    ts: Date.now(),
+  }),
+} as const satisfies Record<string, () => ThreadEvent>;
+
+test.each([
+  {
+    where: 'on this computer',
+    pInCloud: false,
+    stop: 'finishes its turn with another message queued',
+  },
+  { where: 'in the Cloud', pInCloud: true, stop: 'finishes its turn with another message queued' },
+  { where: 'on this computer', pInCloud: false, stop: 'asks for permission' },
+  { where: 'on this computer', pInCloud: false, stop: 'asks a form question' },
+] as const)(
+  "a page P's agent creates while Q is shown is linked in the chat of brain P $where once the agent $stop",
+  async ({ pInCloud, stop }) => {
+    const window = await pWorksWhileQIsShown({ pInCloud });
+    window.createPageInP('P new.md');
+    pSays(window, 'I wrote [New page](P%20new.md) beside [P page](P%20doc.md).');
+    await expect.element(chatPanel('p').getByText(/I wrote/)).toBeVisible();
+
+    window.servers.p.emit('p-chat', STOPS[stop]());
+
+    await expect.element(chatPanel('p').getByRole('link', { name: 'New page' })).toBeVisible();
+    expect(pageLinksInP()).toEqual(['New page', 'P page']);
+    expect(globalThis.location.pathname).toBe(window.paths.q);
+  },
+);
+
+const LONGER_THAN_THE_FOLLOW_UP_MS = 3_000;
+
+function followUpsWouldHaveRun(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, LONGER_THAN_THE_FOLLOW_UP_MS));
+}
+
+test("P's page list is read twice for P's agent stopping on Q, and not for what the agent streams before or after", async () => {
+  const window = await pWorksWhileQIsShown();
+  const openedBefore = window.openedBrains().length;
+  for (const word of ['one', 'two', 'three']) pSays(window, ` ${word}`);
+  await expect.element(chatPanel('p').getByText(/one two three/)).toBeVisible();
+  expect(window.openedBrains().length).toBe(openedBefore);
+
+  window.servers.p.emit('p-chat', STOPS['asks for permission']());
+  await expect.poll(() => window.openedBrains().length, { timeout: 10_000 }).toBe(openedBefore + 2);
+  for (const word of ['four', 'five', 'six']) pSays(window, ` ${word}`);
+  await expect.element(chatPanel('p').getByText(/four five six/)).toBeVisible();
+  await followUpsWouldHaveRun();
+  expect(window.openedBrains().length).toBe(openedBefore + 2);
+});
+
+test("a second read of P's page list that fails is retried once and then left alone", async () => {
+  const defaults = queryClient.getDefaultOptions();
+  queryClient.setDefaultOptions({ ...defaults, queries: { ...defaults.queries, retryDelay: 0 } });
+  onTestFinished(() => queryClient.setDefaultOptions(defaults));
+  const window = await pWorksWhileQIsShown();
+  const openedBefore = window.openedBrains().length;
+  window.createPageInP('P new.md');
+  pSays(window, 'I wrote [New page](P%20new.md).');
+  window.servers.p.emit('p-chat', STOPS['asks for permission']());
+  await expect.element(chatPanel('p').getByRole('link', { name: 'New page' })).toBeVisible();
+  window.refusePListings();
+
+  await expect.poll(() => window.openedBrains().length, { timeout: 10_000 }).toBe(openedBefore + 3);
+  await followUpsWouldHaveRun();
+  expect(window.openedBrains().length).toBe(openedBefore + 3);
+  await expect.element(chatPanel('p').getByRole('link', { name: 'New page' })).toBeVisible();
+});
+
+test("a page that reaches P's page list just after P's agent stops on Q is linked without another turn", async () => {
+  const window = await pWorksWhileQIsShown();
+  pSays(window, 'I wrote [New page](P%20new.md) beside [P page](P%20doc.md).');
+  window.createPageInPAfterNextListing('P new.md');
+  window.servers.p.emit('p-chat', STOPS['finishes its turn with another message queued']());
+
+  await expect.element(chatPanel('p').getByRole('link', { name: 'New page' })).toBeVisible();
+});
+
+test("a link to a heading in a Cloud brain P's chat opens its page at that heading once P can be reached again", async () => {
+  const chats = {
+    ...EVERY_PLACE,
+    p: chatOf('p', 'ready', [
+      { kind: 'user_message', content: 'p question', ts: 10 },
+      {
+        kind: 'session_update',
+        update: {
+          sessionUpdate: 'agent_message_chunk',
+          content: { type: 'text', text: 'See [P page](P%20doc.md#plans).' },
+        },
+        ts: 11,
+      },
+    ]),
+  };
+  const before = await openTwoBrainsAndHome(chats, { pInCloud: true });
+  await paneButton('Agents').click();
+  await expect.element(chatTab('p')).toBeVisible();
+  await before.goTo('q');
+  await expect.poll(() => reportedWindowTabs(before)?.held.length).toBe(2);
+  const remembered = before.reportedTabs().at(-1);
+  await before.close();
+  const window = await openTwoBrainsAndHome(chats, {
+    start: 'q',
+    agentTabs: remembered,
+    pInCloud: true,
+  });
+  await paneButton('Agents').click();
+  const reconnect = window.cutOffCloudP();
+
+  await chatPanel('p').getByRole('link', { name: 'P page' }).click();
+  await expect
+    .element(page.getByRole('heading', { name: "Couldn't open this brain" }))
+    .toBeVisible();
+  reconnect();
+  const panes: PaneVisibilityRequest[] = [];
+  onTestFinished(paneVisibilityStore.subscribeRequests((request) => panes.push(request)));
+  await page.getByRole('button', { name: 'Try again' }).click();
+
+  await window.arrived('p');
+  await expect
+    .element(page.getByRole('treeitem', { name: 'P doc.md' }))
+    .toHaveAttribute('aria-selected', 'true');
+  expect(decodeURIComponent(`${globalThis.location.pathname}${globalThis.location.hash}`)).toBe(
+    `${window.paths.p}#/P doc.md#plans`,
+  );
+  expect(panes).toContainEqual({ pane: 'editor', open: true });
+});
+
 test("page links in P's restored chat work when the window left P before it knew P's folder", async () => {
   await reloadedOnQ({}, (record) => {
     const tabs = JSON.parse(record);
@@ -770,6 +967,22 @@ test("page links in Q's restored chat go to Q while a Cloud brain is on screen",
     await window.arrived('q');
     await window.goTo('p');
   }
+});
+
+test("page links in Q's restored chat work while a Cloud brain is on screen when the window left Q before it knew Q's folder", async () => {
+  const chats = { ...EVERY_PLACE, q: chatLinkingPages('q') };
+  const before = await openTwoBrainsAndHome(chats, { start: 'q', pInCloud: true });
+  await paneButton('Agents').click();
+  await expect.element(chatTab('q')).toBeVisible();
+  await before.goTo('p');
+  await expect.poll(() => reportedWindowTabs(before)?.guest).toBe(`${Q_HOST}\nq-chat`);
+  const tabs = JSON.parse(JSON.stringify(before.reportedTabs().at(-1)));
+  await before.close();
+  for (const place of tabs.record.places) place.pin.brain = null;
+
+  await openTwoBrainsAndHome(chats, { pInCloud: true, agentTabs: tabs });
+  await paneButton('Agents').click();
+  await expect.element(chatPanel('q').getByRole('link', { name: 'Q page' })).toBeVisible();
 });
 
 test("following P's agent pauses in P's tab while Q is shown: the agent's edit after a send there opens nothing on Q", async () => {

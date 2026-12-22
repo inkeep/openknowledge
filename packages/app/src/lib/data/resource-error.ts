@@ -15,17 +15,10 @@ export function isTransientFailure(failure: {
     : TRANSIENT_STATUSES.has(failure.status);
 }
 
-function isRetryableReadFailure(failure: {
-  readonly status: number | null;
-  readonly source: PublicApiErrorSource;
-}): boolean {
-  return failure.status !== 429 && isTransientFailure(failure);
-}
-
 export function retryTransientOnceWhileOnline(failureCount: number, error: DefaultError): boolean {
   if (failureCount >= 1 || !onlineManager.isOnline()) return false;
-  const { status, source } = classifyPublicApiError(error);
-  return isRetryableReadFailure({ status: status ?? null, source });
+  const { status, source } = error instanceof ResourceError ? error : classifyPublicApiError(error);
+  return status !== 429 && isTransientFailure({ status: status ?? null, source });
 }
 
 export class ResourceError extends Error {

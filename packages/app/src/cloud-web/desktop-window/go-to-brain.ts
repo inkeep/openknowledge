@@ -27,7 +27,7 @@ export interface BrainArrival {
 function goToCloudBrainByIdentity(
   router: ShellRouter,
   brain: CloudBrainIdentity,
-  destination: BrainDestination | undefined,
+  { destination, hash }: Pick<BrainArrival, 'destination' | 'hash'>,
   order: NavigationOrder,
 ): Promise<void> {
   return openShellPage(
@@ -41,6 +41,7 @@ function goToCloudBrainByIdentity(
           to: '/cloud_brain/$brainId',
           params: { brainId: brain.brainId },
           search: cloudBrainSearch(brain, destination),
+          hash: hash?.replace(/^#/, ''),
         }),
     },
     order.attempt(),
@@ -73,7 +74,7 @@ export async function goToBrain(
   if (reopenAfterMove) await heldLocalServerRelease();
   if (order.superseded()) return;
   if (arrival.kind !== 'shown') {
-    await goToCloudBrainByIdentity(router, brain, destination, order);
+    await goToCloudBrainByIdentity(router, brain, { destination, hash: route }, order);
     return;
   }
   const shown = arrival.brain;

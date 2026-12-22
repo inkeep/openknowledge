@@ -630,6 +630,10 @@ export class AgentThreadClient {
     return () => this.listeners.delete(listener);
   };
 
+  private readonly startedMs = Date.now();
+  private lastStopAt = 0;
+  getLastStopAt = (): number => this.lastStopAt;
+
   getDeliversOpenFile = (): boolean => this.attachmentCapabilities()?.projectFiles === true;
 
   private attachmentCapabilities(): ThreadAttachmentCapabilities | null {
@@ -2095,6 +2099,8 @@ export class AgentThreadClient {
     let info = state.info;
     for (const event of fresh) {
       info = applyEventToInfo(info, event);
+      if (agentStopped(event) && event.ts >= this.startedMs)
+        this.lastStopAt = Math.max(this.lastStopAt, event.ts);
     }
     chatOpenTimings.observe(info);
     this.threads.set(threadId, {
@@ -2159,6 +2165,14 @@ export class AgentThreadClient {
     this.version += 1;
     for (const listener of this.listeners) listener();
   }
+}
+
+function agentStopped(event: ThreadEvent): boolean {
+  return (
+    event.kind === 'turn_ended' ||
+    event.kind === 'permission_request' ||
+    event.kind === 'elicitation_request'
+  );
 }
 
 function applyEventToInfo(info: ThreadInfo, event: ThreadEvent): ThreadInfo {
