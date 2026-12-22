@@ -160,7 +160,19 @@ function center(node: Element) {
 
 const overlay = page.getByTestId('editor-tab-drag-overlay');
 
+async function initialPaneLayoutRestored() {
+  const handle = element('[data-editor-pane-resize-handle]');
+  await new Promise<void>((resolve) => {
+    const observer = new ResizeObserver(() => {
+      observer.disconnect();
+      requestAnimationFrame(() => resolve());
+    });
+    observer.observe(handle);
+  });
+}
+
 async function focusDivider() {
+  await initialPaneLayoutRestored();
   const divider = page.elementLocator(element('[data-editor-pane-resize-handle]'));
   await divider.click();
   await expect.element(divider).toHaveFocus();
@@ -376,6 +388,7 @@ describe('EditorWorkspace', () => {
 
   test('resizes header tab groups continuously before persisting the panel layout', async () => {
     renderWorkspace();
+    await initialPaneLayoutRestored();
     const handle = element('[data-editor-pane-resize-handle]');
     const first = screen.getByRole('region', { name: 'pane 1' });
     const second = screen.getByRole('region', { name: 'pane 2' });

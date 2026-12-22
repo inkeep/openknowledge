@@ -442,6 +442,7 @@ function contextMenuOwner(name: string, target: () => HTMLElement, steps: number
         </ContextMenu>,
       );
       await userEvent.click(screen.getByText('Context area'), { button: 'right' });
+      await expect.element(screen.getByRole('menu')).toHaveFocus();
       await userEvent.keyboard('{Home}');
       await expect.element(screen.getByRole('menuitem', { name: 'Sentinel' })).toHaveFocus();
       return { ...portalSubject(target, steps), surface };

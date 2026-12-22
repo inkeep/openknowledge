@@ -1,12 +1,18 @@
 import { strict as assert } from 'node:assert';
+import { once } from 'node:events';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { CallToolResultSchema } from '@modelcontextprotocol/sdk/types.js';
 import {
   InMemoryTransport,
   CLIENT_INFO_META_KEY as SDK_CLIENT_INFO_META_KEY,
 } from '@modelcontextprotocol/server';
-import { expect, test } from 'vitest';
+import { afterAll, expect, onTestFinished, test } from 'vitest';
 import { memoryStore } from '../../../bash/crdt-fs.test-helper.ts';
+import { closeTestHttpServer } from '../../../http-server.test-helper.ts';
 import { registeredExec } from '../exec-tool.test-helper.ts';
 import { BRAIN_NAMES_META_KEY, CLIENT_INFO_META_KEY } from '../shared/protocol.ts';
 import { MAX_MCP_REQUEST_BYTES } from '../shared/request-body.ts';
@@ -24,6 +30,10 @@ import {
 import { projectCallFailed } from './relay.ts';
 import { buildFederatedMcpServer } from './server.ts';
 import type { FederatedBrains } from './types.ts';
+
+setFlagsFromString('--expose_gc');
+const collectGarbage: () => void = runInNewContext('gc');
+afterAll(() => setFlagsFromString('--no-expose_gc'));
 
 const call = {
   tool: 'exec',
@@ -248,6 +258,44 @@ test.each(CANCEL_WINDOWS)(
     });
   },
 );
+
+test('garbage collection does not stop a timeout from ending a call whose answer stalls partway in a long-running process', async () => {
+  const server = createServer((request, response) => {
+    if (request.url === '/stalled') response.writeHead(200).write('{"jsonrpc":"2.0",');
+    else response.end('{"jsonrpc":"2.0","id":1,"result":{"content":[]}}');
+  }).listen(0, '127.0.0.1');
+  onTestFinished(() => closeTestHttpServer(server));
+  await once(server, 'listening');
+  const { port } = server.address() as AddressInfo;
+  let answered = Promise.withResolvers<unknown>();
+  const forward = (path: string, signal: AbortSignal) =>
+    forwardToolCall(
+      (request) => {
+        const answering = fetch(request);
+        void answering.then(answered.resolve, answered.resolve);
+        return answering;
+      },
+      `http://127.0.0.1:${port}${path}`,
+      {},
+      { ...search, signal },
+      () => unknownProject('acme/wine'),
+    );
+  for (let earlier = 0; earlier < 2_000; earlier += 1)
+    await forward('/answered', new AbortController().signal);
+
+  answered = Promise.withResolvers<unknown>();
+  const deadline = new AbortController();
+  const outcome = forward('/stalled', deadline.signal).catch((error: unknown) => error);
+  expect(await answered.promise).toBeInstanceOf(Response);
+  for (let turn = 0; turn < 5; turn += 1) {
+    await new Promise<void>((resolveTurn) => setTimeout(resolveTurn, 10));
+    collectGarbage();
+  }
+  const timedOut = new DOMException('The operation timed out', 'TimeoutError');
+  deadline.abort(timedOut);
+
+  expect(await outcome).toBe(timedOut);
+});
 
 test('another HTTP 421 problem does not prove that nothing ran', async () => {
   const result = await project(

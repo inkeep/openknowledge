@@ -82,11 +82,11 @@ function clientOutdatedMessage(
   return cloudClientOutdatedMessage(appVersion, minAppVersion, new URL(url).origin, updateAdvice);
 }
 
-async function answerOf(response: Response, signal: AbortSignal): Promise<BrainAnswer> {
+async function answerOf(response: Response, request: Request): Promise<BrainAnswer> {
   try {
     return { text: await response.text(), complete: true };
   } catch (error) {
-    if (signal.aborted && error === signal.reason) throw error;
+    if (request.signal.aborted && error === request.signal.reason) throw error;
     return { text: '', complete: false };
   }
 }
@@ -317,26 +317,25 @@ export async function forwardToolCall(
   } = {},
 ): Promise<CallToolResult> {
   if (call.signal.aborted) return cancelledBeforeSending(call.tool);
-  const response = await send(
-    new Request(url, {
-      method: 'POST',
-      signal: call.signal,
-      headers: {
-        ...agentIdentityHeaders(call.identity),
-        ...headers,
-        'content-type': 'application/json',
-        accept: 'application/json, text/event-stream',
-        'mcp-protocol-version': MODERN_PROTOCOL_VERSION,
-        'mcp-method': 'tools/call',
-        'mcp-name': call.tool,
-        ...releaseVersionHeader(),
-      },
-      body: serializeToolCall(call),
-    }),
-  );
+  const request = new Request(url, {
+    method: 'POST',
+    signal: call.signal,
+    headers: {
+      ...agentIdentityHeaders(call.identity),
+      ...headers,
+      'content-type': 'application/json',
+      accept: 'application/json, text/event-stream',
+      'mcp-protocol-version': MODERN_PROTOCOL_VERSION,
+      'mcp-method': 'tools/call',
+      'mcp-name': call.tool,
+      ...releaseVersionHeader(),
+    },
+    body: serializeToolCall(call),
+  });
+  const response = await send(request);
   if (response.status === 404) return unreachable();
   if (response.status === 401) return refused();
-  const answer = await answerOf(response, call.signal);
+  const answer = await answerOf(response, request);
   const payload = payloadOf(answer.text);
   if (response.status === BRAIN_MISMATCH_STATUS && payload?.type === BRAIN_MISMATCH_PROBLEM_TYPE)
     return options.onHostMismatch

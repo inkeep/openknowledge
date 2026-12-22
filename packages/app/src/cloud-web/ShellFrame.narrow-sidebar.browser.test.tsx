@@ -90,7 +90,7 @@ test('on a phone-width screen the workspace sidebar takes no room until opened, 
   await waitFor(() => expect(drawer.contains(document.activeElement)).toBe(true));
   for (let step = 0; step < 12; step += 1) {
     await userEvent.keyboard('{Tab}');
-    expect(drawer.contains(document.activeElement)).toBe(true);
+    await waitFor(() => expect(drawer.contains(document.activeElement)).toBe(true));
   }
 
   const scrim = document.querySelector<HTMLElement>('[data-slot="shell-sidebar-scrim"]');
