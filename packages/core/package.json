@@ -377,6 +377,12 @@
       "types": "./dist/public-api-capabilities.d.mts",
       "default": "./dist/public-api-capabilities.mjs"
     },
+    "./public-api/usage-measures": {
+      "@inkeep/source": "./src/public-api/usage-measures.ts",
+      "development": "./src/public-api/usage-measures.ts",
+      "types": "./dist/public-api-usage-measures.d.mts",
+      "default": "./dist/public-api-usage-measures.mjs"
+    },
     "./public-api/document-access": {
       "@inkeep/source": "./src/public-api/document-access.ts",
       "development": "./src/public-api/document-access.ts",

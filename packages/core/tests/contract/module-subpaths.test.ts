@@ -142,6 +142,7 @@ import * as publicApiRequestIdSubpath from '@inkeep/openknowledge-core/public-ap
 import * as publicApiSchemasSubpath from '@inkeep/openknowledge-core/public-api/schemas';
 import * as publicApiSearchRefusedSubpath from '@inkeep/openknowledge-core/public-api/search-refused';
 import * as publicApiSessionHeadersSubpath from '@inkeep/openknowledge-core/public-api/session-headers';
+import * as publicApiUsageMeasuresSubpath from '@inkeep/openknowledge-core/public-api/usage-measures';
 import * as publicApiWarningCodesSubpath from '@inkeep/openknowledge-core/public-api/warning-codes';
 import * as publicApiWorkspaceEntitlementStateSubpath from '@inkeep/openknowledge-core/public-api/workspace-entitlement-state';
 import * as publishCardSubpath from '@inkeep/openknowledge-core/publish-card';
@@ -323,6 +324,7 @@ const MODULE_SUBPATHS: Record<string, object> = {
   './public-api/brain-permissions': publicApiPermissionsSubpath,
   './public-api/workspace-entitlement-state': publicApiWorkspaceEntitlementStateSubpath,
   './public-api/capabilities': publicApiCapabilitiesSubpath,
+  './public-api/usage-measures': publicApiUsageMeasuresSubpath,
   './public-api/schemas': publicApiSchemasSubpath,
   './publish-card': publishCardSubpath,
   './recording-input-log': recordingInputLogSubpath,
@@ -530,6 +532,7 @@ describe('per-module core subpaths', () => {
         './public-api/search-refused',
         './public-api/workspace-entitlement-state',
         './public-api/capabilities',
+        './public-api/usage-measures',
       ].includes(key)
         ? publicApiBindings
         : rootBindings;

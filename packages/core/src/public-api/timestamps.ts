@@ -1,4 +1,7 @@
 import * as z from 'zod';
+import { epochMillisToIso } from '../public-api-values.ts';
+
+export { epochMillisToIso };
 
 export function timestampSchema(description: string) {
   return z.iso.datetime().meta({ description: `${description} An ISO 8601 UTC timestamp.` });
@@ -51,8 +54,4 @@ export function deprecatedEpochMillisSchema(description: string, isoField: strin
       description: `${description} Unix time in milliseconds. Use \`${isoField}\` instead.`,
       deprecated: true,
     });
-}
-
-export function epochMillisToIso(epochMillis: number): string {
-  return new Date(epochMillis).toISOString();
 }

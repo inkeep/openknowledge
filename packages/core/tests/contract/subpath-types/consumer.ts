@@ -555,6 +555,14 @@ export type {
   SearchRefusedError,
 } from '@inkeep/openknowledge-core/public-api/search-refused';
 export type {
+  BRAIN_MEASURE_IDS,
+  BrainMeasureId,
+  MeasureRecord,
+  USAGE_MEASURES,
+  WORKSPACE_MEASURE_IDS,
+  WorkspaceMeasureId,
+} from '@inkeep/openknowledge-core/public-api/usage-measures';
+export type {
   WARNING_CODE_MEANINGS,
   WARNING_CODES,
   WARNING_PAGES_URL,

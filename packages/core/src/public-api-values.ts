@@ -191,3 +191,7 @@ export const SKILL_REGISTRY_PREVIEW_COST = 10;
 export const BUG_REPORTS_PER_WINDOW = 10;
 
 export const BUG_REPORT_WINDOW_SECONDS = 60 * 60;
+
+export function epochMillisToIso(epochMillis: number): string {
+  return new Date(epochMillis).toISOString();
+}

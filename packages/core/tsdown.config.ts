@@ -71,6 +71,7 @@ const entry = {
   'public-api-authz-permissions': 'src/public-api/authz-permissions.ts',
   'public-api-workspace-entitlement-state': 'src/public-api/workspace-entitlement-state.ts',
   'public-api-capabilities': 'src/public-api/capabilities.ts',
+  'public-api-usage-measures': 'src/public-api/usage-measures.ts',
   'public-api-document-access': 'src/public-api/document-access.ts',
   'public-api-contract-client': 'src/public-api/contract-client.ts',
   'public-api-schemas': 'src/public-api/schemas.ts',
