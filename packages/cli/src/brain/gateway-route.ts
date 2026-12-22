@@ -3,6 +3,7 @@ import {
   agentConnectionType,
   CONNECTION_TYPE_HEADER,
 } from '@inkeep/openknowledge-core/client-version';
+import { chatGatewayBearer } from '@inkeep/openknowledge-core/cloud-token-client';
 import {
   type CallToolResult,
   type ForwardedToolCall,
@@ -51,6 +52,7 @@ export function createGatewayRoute(options: {
   readonly callerHeaders: Readonly<Record<string, string>>;
   readonly fetch?: typeof fetch;
   readonly deviceSettings?: FederatedDeviceSettings;
+  readonly env?: NodeJS.ProcessEnv;
 }): BrainGatewayRoute {
   const send = options.fetch ?? fetch;
   const interrupted = (call: ForwardedToolCall) =>
@@ -71,7 +73,7 @@ export function createGatewayRoute(options: {
       send,
       new URL('/mcp', gateway.url).toString(),
       {
-        authorization: `Bearer ${gateway.token}`,
+        authorization: `Bearer ${chatGatewayBearer(gateway.token, options.env)}`,
         [options.clientCwdHeader]: options.startupCwd,
         ...options.callerHeaders,
         ...(brain ? { [options.brainHeader]: encodeURIComponent(brain) } : {}),
@@ -184,6 +186,7 @@ export async function loadGatewayRoute(options: {
     brainHeader,
     brainIdHeader,
     callerHeaders: gatewayCallerHeaders(options.env ?? process.env, 'cli'),
+    ...(options.env ? { env: options.env } : {}),
     ...(options.deviceSettings ? { deviceSettings: options.deviceSettings } : {}),
   });
 }

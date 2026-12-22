@@ -5,6 +5,7 @@ import {
   readFederatedMcpPointer,
 } from '@inkeep/openknowledge-core/server';
 import { readCliCloudPointer } from '../../commands/pointer.ts';
+import { chatAccountRefusal } from '../../mcp/brain/sqlite-bridge/cloud.ts';
 import type { HostBrainCredentials } from './brain-credentials.ts';
 import { appAccountOwnsSync, type SyncFrontDoor } from './cli-sync-front-door.ts';
 import { type FolderSyncCloud, folderSyncCloud } from './folder-sync-cloud.ts';
@@ -84,6 +85,14 @@ export function hostFolderSync(options: HostFolderSyncOptions): FolderSyncServic
         code: 'cloud-unavailable',
         message: 'The account could not be read right now. Try again shortly.',
         retryable: true,
+      };
+    const chatRefused = chatAccountRefusal(token.token.accountId);
+    if (chatRefused !== undefined)
+      return {
+        kind: 'refused',
+        code: chatRefused.retryable === false ? 'cloud-sign-in-required' : 'cloud-unavailable',
+        message: chatRefused.message,
+        retryable: chatRefused.retryable !== false,
       };
     return folderSyncCloud({ origin, token: token.token.accessToken, signInCode });
   };

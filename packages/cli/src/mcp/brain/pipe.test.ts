@@ -9,6 +9,7 @@ import {
   MCP_BRAIN_INDEX_MAX_CHARS,
 } from '@inkeep/openknowledge-core';
 import { CONNECTION_TYPE_HEADER } from '@inkeep/openknowledge-core/client-version';
+import { readChatGatewayToken } from '@inkeep/openknowledge-core/cloud-token-client';
 import { compile } from '@inkeep/openknowledge-core/desktop-build';
 import { SESSION_ID_HEADER, SESSION_NAME_HEADER } from '@inkeep/openknowledge-core/public-api';
 import {
@@ -834,6 +835,40 @@ test('once the host stops, the agent heartbeat sends its token nowhere', async (
   await new Promise((resolve) => setTimeout(resolve, 600));
   expect(sent.filter((request) => request.authorized)).toEqual([]);
 }, 120_000);
+
+test.skipIf(process.platform === 'win32')(
+  "a chat's relay reaches the background process with a token naming the chat's account",
+  async () => {
+    const host = startHost();
+    await host.confirmed();
+    const signInFile = join(hostHome.home, 'chat-sign-in.json');
+    writeFileSync(
+      signInFile,
+      JSON.stringify({ resource: 'https://x.test/mcp', token: 't', expiresAt: 1, accountId: 'a' }),
+      { mode: 0o600 },
+    );
+    const bearers: string[] = [];
+    const { pipe: created } = pipe({
+      env: { ...process.env, OK_CLOUD_SIGN_IN_FILE: signInFile, OK_CONNECTION_ID: 'thread-1' },
+      fetch: async (input, init) => {
+        const sent = input instanceof Request ? input : new Request(input, init);
+        if (sent.url.endsWith('/mcp')) bearers.push(sent.headers.get('authorization') ?? '');
+        return fetch(input, init);
+      },
+    });
+    const listed = await created.relay.call(
+      call('exec', { brain: 'projects/notes', command: 'ls' }),
+    );
+    expect(listed.isError).not.toBe(true);
+    expect(bearers.length).toBeGreaterThan(0);
+    for (const bearer of bearers)
+      expect(readChatGatewayToken(bearer.replace(/^Bearer /, ''), host.token())).toEqual({
+        threadId: 'thread-1',
+        accountId: 'a',
+      });
+  },
+  120_000,
+);
 
 test('the host refuses an agent heartbeat from a web page even when it carries the token', async () => {
   const host = startHost();

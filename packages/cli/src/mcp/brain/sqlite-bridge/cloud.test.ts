@@ -5,6 +5,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { DESKTOP_PRODUCTS } from '@inkeep/openknowledge-core';
 import { CONNECTION_TYPE_HEADER } from '@inkeep/openknowledge-core/client-version';
 import { CloudAuthError } from '@inkeep/openknowledge-core/cloud-auth';
+import { asChat } from '@inkeep/openknowledge-core/cloud-token-client';
 import { serveCloudTokens, writeFederatedMcpPointer } from '@inkeep/openknowledge-core/server';
 import {
   type FederatedBrain,
@@ -29,9 +30,9 @@ import {
 } from '../../../commands/pointer.ts';
 import { writeBrainIndex } from '../../../integrations/discovery-skill-index.ts';
 import { cloudTestToken } from '../cloud-token.test-helper.ts';
-import { createFederatedLocalBrains } from '../federated-brains.ts';
+import { asBrainCall, ChatRefusal, createFederatedLocalBrains } from '../federated-brains.ts';
 import { createSqliteBrains } from './brains.ts';
-import { type CloudBrainsOptions, createCloudBrains } from './cloud.ts';
+import { type CloudBrainsOptions, createCloudBrains, refuseOtherChatAccount } from './cloud.ts';
 
 const tokenOverride = vi.hoisted(() => ({ kind: undefined as string | undefined }));
 vi.mock('@inkeep/openknowledge-core/server', async (importOriginal) => {
@@ -2101,6 +2102,75 @@ test('a no-app-pointer first deferred listing reports loading before Cloud settl
   );
 });
 
+test.for([false, true])(
+  'a chat on another account sees only local brains and the switch-back message (deferred catalog: %s)',
+  async (deferRemoteCatalog) => {
+    const door = await frontDoor();
+    let appAccount = 'account-a';
+    let offline = false;
+    const cloud = createCloudBrains({
+      home: await pointedHome('ok-cloud-chat-switched-list-'),
+      readToken: async () => {
+        refuseOtherChatAccount(appAccount);
+        return cloudTestToken('user');
+      },
+      fetch: (async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (offline)
+          throw new TypeError('fetch failed', {
+            cause: Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' }),
+          });
+        return door.fetchStub(input, init);
+      }) as typeof fetch,
+    });
+    expect((await cloud.list()).map(({ name }) => name)).toEqual(['wine']);
+    offline = true;
+    await cloud.list({ fresh: true });
+    expect(cloud.complete()).toBe(false);
+    expect(cloud.committed().map(({ name }) => name)).toEqual(['wine']);
+    appAccount = 'account-b';
+    const brains = createFederatedLocalBrains({
+      deferRemoteCatalog,
+      discover: () => [
+        {
+          kind: 'imported',
+          scope: 'this-device',
+          alias: 'notes',
+          projectId: 'notes-id',
+          directory: '/tmp/notes',
+          databasePath: '/tmp/notes/project.sqlite',
+          contentRoot: '/tmp/notes',
+          projectRoot: '/tmp/notes',
+          lockDir: '/tmp/notes/.openknowledge/local',
+        },
+      ],
+      cloud,
+    });
+    cleanups.push(() => brains.close());
+    const inChat = <T>(run: () => T) => asChat('account-a', run, 'jane@example.com');
+    const switchBack = expect.stringContaining('belongs to the Cloud account jane@example.com');
+    const listing = await inChat(() =>
+      asBrainCall(async () => ({
+        listed: await brains.list({ fresh: true }),
+        notices: brains.notices?.(),
+      })),
+    );
+    expect(listing.listed.map(({ name }) => name)).toEqual(['notes']);
+    expect(listing.notices).toContainEqual(switchBack);
+    expect(await inChat(() => brains.resolve?.('notes'))).toMatchObject({
+      ok: true,
+      project: { name: 'notes' },
+    });
+    expect(await inChat(() => brains.resolve?.('acme/wine'))).toMatchObject({
+      ok: false,
+      error: { code: 'cloud-token-unavailable', message: switchBack },
+    });
+    expect(await inChat(() => brains.resolve?.('wine'))).toMatchObject({
+      ok: false,
+      error: { code: 'cloud-token-unavailable', message: switchBack },
+    });
+  },
+);
+
 const offlineErrors = [
   [
     'a refused connection',
@@ -3745,3 +3815,120 @@ test.for([
     expect(deleted).toEqual(confirms ? [`https://cloud.example.com/brains/${brainId}`] : []);
   },
 );
+
+test.for([
+  { failure: 'cannot reach Cloud', code: 'cloud-unreachable' },
+  { failure: 'cannot read its sign-in', code: 'token-unreadable' },
+] as const)(
+  'while the app $failure, a chat is shown none of the Cloud brain names the app last listed',
+  async ({ code }) => {
+    const door = await frontDoor();
+    let unreadable = false;
+    const cloud = createCloudBrains({
+      home: await pointedHome('ok-cloud-chat-unchecked-'),
+      readToken: async () => {
+        if (unreadable) throw Object.assign(new Error('token not read'), { code });
+        return cloudTestToken('user');
+      },
+      fetch: door.fetchStub,
+    });
+    expect((await cloud.list()).map(({ name }) => name)).toEqual(['wine']);
+    unreadable = true;
+    expect(await asChat('account-a', () => cloud.list({ fresh: true }))).toEqual([]);
+    expect(await asChat('account-a', () => cloud.chatRefusal?.())).toBeDefined();
+    expect(await cloud.chatRefusal?.()).toBeUndefined();
+  },
+);
+
+test('a chat that started with no Cloud account is told to start a new chat, not to retry', async () => {
+  const door = await frontDoor();
+  const cloud = createCloudBrains({
+    home: await pointedHome('ok-cloud-chat-no-account-'),
+    readToken: async () => {
+      refuseOtherChatAccount('account-a');
+      return cloudTestToken('user');
+    },
+    fetch: door.fetchStub,
+  });
+  const { structuredContent: refused } = await asChat(null, () => cloud.call(wine, exec()));
+  expect(refused).toMatchObject({
+    error: {
+      code: 'cloud-token-unavailable',
+      retryable: false,
+      message: expect.stringContaining('start a new chat'),
+      data: { appliedNothing: true },
+    },
+  });
+  expect(refused).not.toMatchObject({ error: { message: expect.stringMatching(/retry/i) } });
+});
+
+test("the background process serves a chat's Cloud calls only while the app is on the chat's account", async () => {
+  const door = await frontDoor();
+  let appAccount: string | undefined = 'account-a';
+  const home = await pointedHome('ok-cloud-chat-account-');
+  const cloud = createCloudBrains({
+    home,
+    readToken: async () => {
+      refuseOtherChatAccount(appAccount);
+      return cloudTestToken('user');
+    },
+    fetch: door.fetchStub,
+  });
+  const names = (listed: readonly { readonly name: string }[]) => listed.map(({ name }) => name);
+  expect(names(await asChat('account-a', () => cloud.list()))).toEqual(['wine']);
+  appAccount = 'account-b';
+  await expect(asChat('account-a', () => cloud.list({ fresh: true }))).rejects.toBeInstanceOf(
+    ChatRefusal,
+  );
+  await expect(asChat(null, () => cloud.list({ fresh: true }))).rejects.toBeInstanceOf(ChatRefusal);
+  expect(
+    (await asChat('account-a', () => cloud.call(wine, exec()))).structuredContent,
+  ).toMatchObject({
+    error: {
+      code: 'cloud-token-unavailable',
+      message: expect.stringContaining('start a new chat'),
+      data: { appliedNothing: true },
+    },
+  });
+  expect(
+    (await asChat('account-a', () => cloud.call(wine, exec()), 'jane@example.com'))
+      .structuredContent,
+  ).toMatchObject({
+    error: {
+      message: expect.stringContaining(
+        'belongs to the Cloud account jane@example.com, and OpenKnowledge is not signed in to it now',
+      ),
+    },
+  });
+  expect(names(await cloud.list({ fresh: true }))).toEqual(['wine']);
+  expect(cloud.snapshot?.().reach).not.toBe('unavailable');
+  const brains = createFederatedLocalBrains({ discover: () => [], cloud });
+  cleanups.push(() => brains.close());
+  expect(
+    await asChat('account-a', () => brains.resolve?.('acme/wine'), 'jane@example.com'),
+  ).toMatchObject({
+    ok: false,
+    error: { message: expect.stringContaining('belongs to the Cloud account jane@example.com') },
+  });
+  appAccount = undefined;
+  await expect(asChat('account-a', () => cloud.list({ fresh: true }))).rejects.toBeInstanceOf(
+    ChatRefusal,
+  );
+  expect(await asChat('account-a', () => brains.resolve?.('acme/wine'))).toMatchObject({
+    ok: false,
+    error: { code: 'cloud-token-unavailable' },
+  });
+  appAccount = 'account-a';
+  expect(names(await asChat('account-a', () => cloud.list({ fresh: true })))).toEqual(['wine']);
+  writeFederatedMcpPointer(home, null);
+  const switchBack = expect.stringContaining('belongs to the Cloud account jane@example.com');
+  expect(
+    await asChat('account-a', () => brains.resolve?.('acme/wine'), 'jane@example.com'),
+  ).toMatchObject({ ok: false, error: { code: 'cloud-token-unavailable', message: switchBack } });
+  expect(
+    (await asChat('account-a', () => cloud.call(wine, exec()), 'jane@example.com'))
+      .structuredContent,
+  ).toMatchObject({
+    error: { code: 'cloud-token-unavailable', message: switchBack, data: { appliedNothing: true } },
+  });
+});

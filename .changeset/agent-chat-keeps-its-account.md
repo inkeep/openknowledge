@@ -2,4 +2,4 @@
 '@inkeep/openknowledge': patch
 ---
 
-OpenKnowledge commands an agent chat runs no longer act as a different Cloud account after you switch accounts in the app, and ask you to start a new chat instead. Not covered yet: OpenKnowledge MCP tools, Windows, and chats whose sandbox blocks the app connection, such as Codex.
+Agent chats you start after this update keep their Cloud account when you switch accounts in the app, even after a resume, and say which account to switch back to. Not yet covered: Windows, and OpenKnowledge entries you add to an agent's own MCP settings.

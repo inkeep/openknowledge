@@ -2,6 +2,10 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { currentDesktopProduct, resolveDesktopProductName } from '@inkeep/openknowledge-core';
 import {
+  type ChatGatewayClaim,
+  mintChatGatewayToken,
+} from '@inkeep/openknowledge-core/cloud-token-client';
+import {
   type BackgroundHostPaths,
   backgroundHostPaths,
   confirmLiveGateway,
@@ -21,9 +25,11 @@ export interface GatewayMcp {
 
 export async function gatewayMcpFor(
   brain: Pick<AgentBrain, 'cli'>,
+  chat: ChatGatewayClaim,
   paths: BackgroundHostPaths | null = currentDesktopProduct().backgroundHost
     ? backgroundHostPaths(currentDesktopProduct())
     : null,
+  platform: NodeJS.Platform = process.platform,
 ): Promise<GatewayMcp | null> {
   if (paths === null) return null;
   const { OK_BRAIN: selector, OK_BRAIN_ID: brainId } = brain.cli.pin;
@@ -47,7 +53,10 @@ export async function gatewayMcpFor(
   return {
     url: new URL('/mcp', discovery.url).toString(),
     headers: [
-      { name: 'authorization', value: `Bearer ${token}` },
+      {
+        name: 'authorization',
+        value: `Bearer ${platform === 'win32' ? token : mintChatGatewayToken(token, chat)}`,
+      },
       ...(selector ? [{ name: GATEWAY_BRAIN_HEADER, value: encodeURIComponent(selector) }] : []),
       ...(brainId ? [{ name: GATEWAY_BRAIN_ID_HEADER, value: brainId }] : []),
     ],

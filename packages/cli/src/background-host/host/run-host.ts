@@ -14,6 +14,7 @@ import { createServer } from 'node:http';
 import { createServer as createNetServer, type Server } from 'node:net';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import {
   DESKTOP_PRODUCTS,
   DEVICE_BRAIN_SETTINGS,
@@ -28,6 +29,7 @@ import {
   type SignedInAccount,
 } from '@inkeep/openknowledge-core/cloud-auth';
 import type { PollingState } from '@inkeep/openknowledge-core/cloud-constants';
+import { CLOUD_SIGN_IN_FILE_ENV } from '@inkeep/openknowledge-core/cloud-token-client';
 import type { BackgroundHostAccountEvent } from '@inkeep/openknowledge-core/desktop-bridge';
 import {
   LOCAL_ENDPOINT_EVENT_TYPES,
@@ -158,9 +160,10 @@ import {
   discoverySkillRefresher,
   syncedFoldersInstructions,
 } from '../../integrations/discovery-skill-index.ts';
+import { asBrainCall } from '../../mcp/brain/federated-brains.ts';
 import { createGatewayBrains } from '../../mcp/brain/gateway-brains.ts';
 import { createLocalBrains, liveHost } from '../../mcp/brain/local-brains.ts';
-import { createCloudBrains } from '../../mcp/brain/sqlite-bridge/cloud.ts';
+import { createCloudBrains, refuseOtherChatAccount } from '../../mcp/brain/sqlite-bridge/cloud.ts';
 import { type HostCloudAuth, hostCloudOrigin, startHostCloudAuth } from '../auth/host-auth.ts';
 import {
   createBrainServerOperation,
@@ -305,6 +308,7 @@ export function createHostSignIn(options: {
 }
 export const DISCOVERY_RELIST_MS = 10 * 60_000;
 const EVENT_LOOP_RECORD_MS = 60_000;
+const CHAT_ACCOUNT_CHECK_MS = 1_000;
 
 export type HostKind = 'app' | 'cli';
 
@@ -455,6 +459,7 @@ function appFolderTrash(ask: (folder: string) => Promise<unknown>): BrainFolderT
 export async function runBackgroundHost(
   options: RunHostOptions,
 ): Promise<BackgroundHost | 'already-running' | 'launch-withdrawn'> {
+  delete process.env[CLOUD_SIGN_IN_FILE_ENV];
   const enteredAt = performance.now();
   const channel = options.channel ?? resolveDesktopProductName();
   const product = DESKTOP_PRODUCTS[channel];
@@ -1138,12 +1143,15 @@ export async function runBackgroundHost(
         cliAuth: loadCliSignIn,
         ...(cloudAuth && signIn
           ? {
-              readToken: async (pointer: { resource: string }) =>
-                accountTokenOrThrow(
+              readToken: async (pointer: { resource: string }) => {
+                const token = accountTokenOrThrow(
                   await cloudAuth.frontDoor.apiToken(new URL(pointer.resource).origin, {
                     interactive: false,
                   }),
-                )?.accessToken,
+                );
+                if (token) refuseOtherChatAccount(token.accountId);
+                return token?.accessToken;
+              },
               openSignIn: signIn.open,
             }
           : {}),
@@ -1269,23 +1277,32 @@ export async function runBackgroundHost(
       request.letGo = admission;
       return undefined;
     },
-    projectIndex: async () => [
-      ...(await brainsFor(false)).flatMap(({ entry }) =>
-        entry.kind === 'unavailable'
-          ? []
-          : [
-              {
-                name: entry.alias,
-                ...(entry.description ? { description: entry.description } : {}),
-              },
-            ],
-      ),
-      ...(cloudBrains?.snapshot?.().brains ?? []).map(({ brain }) => ({
-        name: brain.name,
-        qualifiedName: `${brain.scope}/${brain.name}`,
-        ...(brain.description ? { description: brain.description } : {}),
-      })),
-    ],
+    projectIndex: async () => {
+      const [locals, cloudShown] = await Promise.all([
+        brainsFor(false),
+        Promise.race([
+          Promise.resolve(cloudBrains?.chatRefusal?.()).then((refusal) => refusal === undefined),
+          sleep(CHAT_ACCOUNT_CHECK_MS, false, { ref: false }),
+        ]),
+      ]);
+      return [
+        ...locals.flatMap(({ entry }) =>
+          entry.kind === 'unavailable'
+            ? []
+            : [
+                {
+                  name: entry.alias,
+                  ...(entry.description ? { description: entry.description } : {}),
+                },
+              ],
+        ),
+        ...(cloudShown ? (cloudBrains?.snapshot?.().brains ?? []) : []).map(({ brain }) => ({
+          name: brain.name,
+          qualifiedName: `${brain.scope}/${brain.name}`,
+          ...(brain.description ? { description: brain.description } : {}),
+        })),
+      ];
+    },
     projectsFor: (scope) => {
       const view = brains.brainsFor(scope);
       let refusalNotices: readonly string[] = [];
@@ -1382,7 +1399,7 @@ export async function runBackgroundHost(
       if (id === undefined) return;
       activity.connection(id, {});
     });
-    return requestCalls.run(calls, () => serveGateway(request, response));
+    return requestCalls.run(calls, () => asBrainCall(() => serveGateway(request, response)));
   });
   const trustedCloudOrigin = cloudAuth?.trustedOrigin;
   const cloudMenu =

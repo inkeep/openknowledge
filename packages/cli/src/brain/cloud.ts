@@ -19,6 +19,8 @@ import {
   type AppSocketRefusal,
   CLOUD_SIGN_IN_FILE_ENV,
   type CloudTokenResult,
+  currentChatAccount,
+  currentChatEmail,
   requestCloudTokenResult,
   unsafeSignInSocketMessage,
 } from '@inkeep/openknowledge-core/cloud-token-client';
@@ -78,6 +80,7 @@ import {
   notSignedIn,
   signInNotInChat,
   signInOpened,
+  signInOtherAccount,
 } from './sign-in-advice.ts';
 import { catalogAccount, tokenSubject } from './token-subject.ts';
 
@@ -147,7 +150,7 @@ export function cliSignInUnavailable(home: string, error: unknown): FederatedBra
 function appTokenFailure(
   kind: Exclude<
     CloudTokenResult['kind'],
-    'token' | 'blocked' | 'permission-denied' | 'no-chat-sign-in'
+    'token' | 'blocked' | 'permission-denied' | 'no-chat-sign-in' | 'chat-on-other-account'
   >,
 ): { readonly message: string; readonly retryable: boolean } {
   const app = `The ${brainCliProduct().productName} app`;
@@ -217,6 +220,12 @@ export function appTokenRefusal(
       };
     case 'no-chat-sign-in':
       return { code: 'cloud-token-unavailable', message: signInNotInChat(), retryable: true };
+    case 'chat-on-other-account':
+      return {
+        code: 'cloud-token-unavailable',
+        message: signInOtherAccount(currentChatEmail(env ?? process.env)),
+        retryable: false,
+      };
     default:
       return { code: `cloud-token-${kind}`, ...appTokenFailure(kind) };
   }
@@ -313,6 +322,17 @@ export function createAppCloudBrains(options: {
   };
   const credential = async (audience?: string) => {
     const appPointer = readFederatedMcpPointer(options.home);
+    const chat = appPointer ? undefined : currentChatAccount(agentEnv);
+    if (chat !== undefined)
+      throw new FederatedBrainError(
+        chat === null
+          ? { code: 'cloud-token-unavailable', message: signInNotInChat(), retryable: true }
+          : {
+              code: 'cloud-token-unavailable',
+              message: signInOtherAccount(currentChatEmail(agentEnv)),
+              retryable: false,
+            },
+      );
     const selected = appPointer ?? cliPointer();
     if (!selected) throw await signedOut('cloud-sign-in-required');
     const resource = audience ?? selected.resource;

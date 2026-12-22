@@ -20,7 +20,6 @@ import {
   serveCloudTokens,
   writeFederatedMcpPointer,
 } from '@inkeep/openknowledge-core/server';
-import { changeLocalAlias } from '@inkeep/openknowledge-local-brain';
 import { cloudApiToolDefinitions } from '@inkeep/openknowledge-server/brain-cloud-api-tools';
 import {
   type dispatchFederatedTool,
@@ -538,6 +537,35 @@ test('a standalone CLI sign-in reaches Cloud without a desktop account pointer',
   expect(content(await dispatch(call({ brain: 'acme/notes' }))).stdout).toBe('/');
   expect(f.requests).toMatchObject([{ authorization: `Bearer ${TOKEN}` }]);
 });
+
+test.for([
+  { chat: 'whose account is known', accountId: 'account-a', retryable: false },
+  { chat: 'whose sign-in file never arrived', accountId: null, retryable: true },
+] as const)(
+  'after the app signs out, a chat $chat is refused rather than given the standalone CLI sign-in',
+  async ({ accountId, retryable }) => {
+    const f = await fixture();
+    writeFederatedMcpPointer(f.home, null);
+    await f.signInCli();
+    const signInFile = join(f.home, 'chat-sign-in.json');
+    if (accountId !== null)
+      await writeFile(
+        signInFile,
+        JSON.stringify({ resource: f.resource, token: 'old', expiresAt: 1, accountId }),
+        { mode: 0o600 },
+      );
+    const dispatch = createBrainDispatcher({
+      ...f.options,
+      env: { CLAUDECODE: '1', OK_CLOUD_SIGN_IN_FILE: signInFile },
+      cliAuth: { token: async () => ({ token: TOKEN, expiresAt: Date.now() + 600_000 }) },
+    });
+    expect(content(await dispatch(call({ brain: 'acme/notes' }))).error).toMatchObject({
+      code: 'cloud-token-unavailable',
+      retryable,
+    });
+    expect(f.requests).toEqual([]);
+  },
+);
 
 test('healthy empty listing differs from malformed listing and preserves transport failures', async () => {
   const f = await fixture();
@@ -1894,102 +1922,19 @@ test.for([
 );
 
 test.for([
-  {
-    started: 'an account the app switched away from',
-    tool: 'search',
-    chatAccount: 'account-a',
-    blocked: false,
-    forwarded: false,
-  },
-  {
-    started: 'the account the app is on',
-    tool: 'search',
-    chatAccount: 'account-b',
-    blocked: false,
-    forwarded: true,
-  },
-  {
-    started: 'an account whose sign-in file the app already removed',
-    tool: 'search',
-    chatAccount: null,
-    blocked: false,
-    forwarded: false,
-  },
-  {
-    started: 'an account the app switched away from, pinned by brain ID,',
-    tool: 'search',
-    chatAccount: 'account-a',
-    blocked: false,
-    forwarded: false,
-    pinnedId: true,
-  },
-  {
-    started: 'an account whose sign-in file the app already removed, pinned by brain ID,',
-    tool: 'search',
-    chatAccount: null,
-    blocked: false,
-    forwarded: false,
-    pinnedId: true,
-  },
-  {
-    started: 'an account the app switched away from',
-    tool: 'exec',
-    chatAccount: 'account-a',
-    blocked: false,
-    forwarded: false,
-  },
-  {
-    started: 'an account, in a sandbox that blocks the app connection,',
-    tool: 'search',
-    chatAccount: 'account-a',
-    blocked: true,
-    forwarded: true,
-  },
-  {
-    started:
-      'an account whose sign-in file the app already removed, naming a local brain by short name,',
-    tool: 'search',
-    chatAccount: null,
-    blocked: false,
-    forwarded: true,
-    localBrain: true,
-  },
-  {
-    started:
-      'an account whose sign-in file the app already removed, naming a name a local brain used to carry,',
-    tool: 'search',
-    chatAccount: null,
-    blocked: false,
-    forwarded: false,
-    localBrain: true,
-    renamed: true,
-  },
+  { tool: 'search', chatAccount: 'account-a', brain: 'acme/notes' },
+  { tool: 'exec', chatAccount: 'account-a', brain: 'acme/notes' },
+  { tool: 'search', chatAccount: null, brain: 'acme/notes' },
+  { tool: 'search', chatAccount: null, brain: 'journal' },
 ] as const)(
-  "a chat's $tool of a brain, started under $started, is sent through the background process: $forwarded",
-  async (row) => {
-    const { tool, chatAccount, blocked, forwarded } = row;
-    const pinnedId = 'pinnedId' in row && row.pinnedId;
-    const localBrain = 'localBrain' in row && row.localBrain;
-    const renamed = 'renamed' in row && row.renamed;
+  "a chat's $tool of $brain with sign-in account $chatAccount is sent to the background process, which checks the account",
+  async ({ tool, chatAccount, brain }) => {
     const f = await fixture();
-    f.projects([
-      { id: 'cloud-id', qualifiedName: 'acme/notes' },
-      ...(renamed ? [{ id: 'cloud-journal', qualifiedName: 'acme/journal' }] : []),
-    ]);
-    if (localBrain) {
-      const journal = await createLocalFolderBrain('journal', {
-        stateRoot: join(f.home, '.openknowledge'),
-        channel: 'stable',
-      });
-      if (renamed)
-        expect(
-          await changeLocalAlias({
-            projectsRoot: join(f.home, '.openknowledge', 'brains'),
-            projectId: journal.projectId,
-            alias: 'diary',
-          }),
-        ).toEqual({ kind: 'changed', alias: 'diary' });
-    }
+    f.projects([{ id: 'cloud-id', qualifiedName: 'acme/notes' }]);
+    await createLocalFolderBrain('journal', {
+      stateRoot: join(f.home, '.openknowledge'),
+      channel: 'stable',
+    });
     const socket = await serveCloudTokens(f.home, async () => ({
       token: 'account-b-token',
       expiresAt: Date.now() + 600_000,
@@ -2008,18 +1953,10 @@ test.for([
         }),
         { mode: 0o600 },
       );
-    if (blocked) {
-      tokenOverride.kind = 'blocked';
-      tokenOverride.onlyFor = '/v1';
-    }
     const sent: string[] = [];
     const dispatch = createBrainDispatcher({
       ...f.options,
-      env: {
-        CLAUDECODE: '1',
-        OK_CLOUD_SIGN_IN_FILE: signInFile,
-        ...(pinnedId ? { OK_BRAIN_ID: 'cloud-id' } : {}),
-      },
+      env: { CLAUDECODE: '1', OK_CLOUD_SIGN_IN_FILE: signInFile },
       gateway: async () => ({
         live: async () => runningGateway,
         start: async () => ({ kind: 'live', gateway: runningGateway }),
@@ -2032,21 +1969,11 @@ test.for([
         },
       }),
     });
-    const result = content(
-      await dispatch({
-        ...call({
-          ...(pinnedId ? {} : { brain: localBrain ? 'journal' : 'acme/notes' }),
-          ...(tool === 'search' ? { query: 'plans' } : {}),
-        }),
-        tool,
-      }),
-    );
-    expect(sent).toEqual(forwarded ? [tool] : []);
-    if (!forwarded) {
-      expect(result.error).toMatchObject({ code: 'cloud-token-unavailable', retryable: true });
-      expect(result.error?.message).toContain('has not passed its sign-in to this chat');
-      if (tool === 'exec') expect(result.error).toMatchObject({ data: { appliedNothing: true } });
-    }
+    await dispatch({
+      ...call({ brain, ...(tool === 'search' ? { query: 'plans' } : {}) }),
+      tool,
+    });
+    expect(sent).toEqual([tool]);
   },
 );
 

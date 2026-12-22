@@ -581,6 +581,9 @@ interface ThreadRecord {
   projectSkill: StagedBrainSkill | null;
   cloudMcp: McpServerStdio | null;
   agentCli: AgentBrainCli | undefined;
+  cloudAccountId?: string;
+  chatAccount?: Promise<string | null>;
+  signInEnv?: Readonly<Record<string, string>>;
   afterUpdate: AfterUpdateDebt;
   toolCallsOpenForUpdate: Set<string>;
   updateStop: UpdateStop;
@@ -786,7 +789,7 @@ interface AcpThreadManagerCommonOptions {
   isExcludedPath: (relPath: string) => boolean;
   isIgnoredPath: (relPosix: string) => boolean;
   getServerUrl?: () => string;
-  getMcpHttp?: () => Promise<{
+  getMcpHttp?: (chat: { readonly threadId: string; readonly accountId: string | null }) => Promise<{
     readonly url: string;
     readonly headers: readonly { readonly name: string; readonly value: string }[];
   } | null>;
@@ -921,7 +924,8 @@ const BRAIN_CLI_DEFAULT_MODES: Readonly<Record<string, string>> = {
 export interface AgentCliSandboxAccess {
   readonly wholeHosts: readonly string[];
   scopedHosts(threadId: string): Promise<readonly string[]>;
-  threadEnv(threadId: string): Promise<Readonly<Record<string, string>>>;
+  threadEnv(threadId: string, accountId?: string): Promise<Readonly<Record<string, string>>>;
+  threadAccount?(threadId: string): Promise<string | undefined>;
 }
 
 export type AgentBrainRoute = 'cli' | 'mcp';
@@ -1025,6 +1029,12 @@ function desktopChatMcpHeaders(record: {
     ...(agentName === null ? [] : [{ name: MCP_SESSION_NAME_HEADER, value: agentName }]),
     { name: MCP_SESSION_ID_HEADER, value: record.info.threadId },
   ];
+}
+
+function signInEnvEntries(record: {
+  readonly signInEnv?: Readonly<Record<string, string>>;
+}): { name: string; value: string }[] {
+  return Object.entries(record.signInEnv ?? {}).map(([name, value]) => ({ name, value }));
 }
 
 export function threadConnectionEnv(threadId: string): Record<string, string> {
@@ -2374,17 +2384,29 @@ export class AcpThreadManager {
     if (!isCurrentLaunch(record, ticket) || record.closed) return null;
     const cloudMcp = checked?.kind === 'answered' ? checked.server : record.cloudMcp;
     const agentCli = cloudMcp === null ? this.opts.agentCli : undefined;
+    const sandboxAccess = this.opts.agentCli?.sandboxAccess;
+    const { threadId } = record.info;
     const sandboxEnv = await ticket.openTimeline.time(
       'sandboxEnv',
       async () =>
-        (await agentCli?.sandboxAccess?.threadEnv(record.info.threadId).catch((err: unknown) => {
+        (await sandboxAccess?.threadEnv(threadId, record.cloudAccountId).catch((err: unknown) => {
           this.opts.log.warn(
-            { err, threadId: record.info.threadId },
+            { err, threadId },
             '[acp-threads] project CLI sandbox access unavailable',
           );
           return undefined;
         })) ?? {},
     );
+    if (!isCurrentLaunch(record, ticket) || record.closed) return null;
+    record.signInEnv = sandboxEnv;
+    if (record.cloudAccountId === undefined)
+      record.chatAccount = sandboxAccess?.threadAccount?.(threadId).then(
+        (accountId) => {
+          record.cloudAccountId ??= accountId;
+          return record.cloudAccountId ?? null;
+        },
+        () => null,
+      );
     return { cloudMcp, agentCli, sandboxEnv };
   }
 
@@ -2916,7 +2938,12 @@ export class AcpThreadManager {
       const serverUrl = this.opts.getServerUrl?.();
       const http =
         init.agentCapabilities?.mcpCapabilities?.http === true
-          ? await this.opts.getMcpHttp?.().catch(() => null)
+          ? await this.opts
+              .getMcpHttp?.({
+                threadId: record.info.threadId,
+                accountId: record.cloudAccountId ?? (await record.chatAccount) ?? null,
+              })
+              .catch(() => null)
           : null;
       if (http) {
         servers.push({
@@ -2947,6 +2974,7 @@ export class AcpThreadManager {
             args: [...stdio.args],
             env: [
               ...desktopChatEntryEnv(record),
+              ...signInEnvEntries(record),
               ...(process.env.OK_LOCAL_DEV_PROFILE !== undefined
                 ? ['OK_LOCAL_DEV_PROFILE', 'HOME', 'USERPROFILE', 'NODE_EXTRA_CA_CERTS'].flatMap(
                     (name) => {
@@ -2970,7 +2998,7 @@ export class AcpThreadManager {
     if (cloudMcp !== null)
       servers.push({
         ...cloudMcp,
-        env: [...cloudMcp.env, ...desktopChatEntryEnv(record)],
+        env: [...cloudMcp.env, ...desktopChatEntryEnv(record), ...signInEnvEntries(record)],
       });
     if (hostedMarker === 'withheld') {
       this.opts.log.info(
@@ -6482,6 +6510,7 @@ export class AcpThreadManager {
       additionalDirectories: t.additionalDirectories,
       envFingerprint: t.envFingerprint,
       untitledTitle: t.untitledTitle,
+      ...(t.cloudAccountId === undefined ? {} : { cloudAccountId: t.cloudAccountId }),
       ...(afterUpdate === undefined ? {} : { afterUpdate }),
     };
   }
@@ -6787,6 +6816,7 @@ function rehydratedRecord(meta: PersistedThreadMeta, globalDir: string | null): 
     hostedMarker: 'none',
     envNotePending: false,
     envFingerprint: typeof meta.envFingerprint === 'string' ? meta.envFingerprint : null,
+    ...(typeof meta.cloudAccountId === 'string' ? { cloudAccountId: meta.cloudAccountId } : {}),
     routeFailures: [],
     openKnowledgeToolCalls: new Set(),
     projectSkill: null,

@@ -1,5 +1,10 @@
 import { createServer, request as httpRequest, type Server } from 'node:http';
 import { getRequestListener } from '@hono/node-server';
+import {
+  currentChatAccount,
+  inChatScope,
+  mintChatGatewayToken,
+} from '@inkeep/openknowledge-core/cloud-token-client';
 import { type GatewayIdentity, gatewayBearer } from '@inkeep/openknowledge-core/server';
 import type { CallToolResult } from '@modelcontextprotocol/server';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
@@ -26,6 +31,7 @@ let scopes: GatewayRequestScope[];
 let called: { project: string; scope: GatewayRequestScope }[];
 let beats: unknown[];
 let identities: (ForwardedAgentIdentity | undefined)[];
+let chatAccounts: (string | null | 'not a chat')[];
 let admissions: number[];
 let ending: string | undefined;
 let hostAnswer: ((call: ForwardedToolCall) => CallToolResult) | undefined;
@@ -39,6 +45,7 @@ function projectsFor(scope: GatewayRequestScope): FederatedBrains {
     current: async () => (scope.cwd ? byCwd[scope.cwd] : undefined),
     async call(project, call): Promise<CallToolResult> {
       identities.push(call.identity);
+      chatAccounts.push(inChatScope() ? (currentChatAccount({}) ?? null) : 'not a chat');
       called.push({ project: project.name, scope });
       if (hostAnswer) return hostAnswer(call);
       const error = { code: 'served', message: `served ${project.name}` };
@@ -62,6 +69,7 @@ beforeEach(async () => {
   called = [];
   beats = [];
   identities = [];
+  chatAccounts = [];
   admissions = [];
   ending = undefined;
   const gateway = createGatewayFetch({
@@ -192,6 +200,57 @@ test.each([
     if (connection === 'sign-in-abc') expect(scopes.at(-1)?.connectionId).toBeUndefined();
   },
 );
+
+test.for([
+  { caller: 'the shared gateway token', bearer: () => TOKEN, status: 200, served: ['not a chat'] },
+  {
+    caller: 'a chat token for account-a',
+    bearer: () => mintChatGatewayToken(TOKEN, { threadId: 'thread-1', accountId: 'account-a' }),
+    status: 200,
+    served: ['account-a'],
+  },
+  {
+    caller: 'a chat token minted before its account was known',
+    bearer: () => mintChatGatewayToken(TOKEN, { threadId: 'thread-1', accountId: null }),
+    status: 200,
+    served: [null],
+  },
+  {
+    caller: 'a chat token signed with another gateway token',
+    bearer: () =>
+      mintChatGatewayToken('b'.repeat(43), { threadId: 'thread-1', accountId: 'account-a' }),
+    status: 401,
+    served: [],
+  },
+] as const)('a call with $caller is served as $served', async ({ bearer, status, served }) => {
+  const response = await post(
+    '/mcp',
+    {
+      authorization: `Bearer ${bearer()}`,
+      'openknowledge-connection-type': 'local_mcp',
+      'mcp-method': 'tools/call',
+      'mcp-name': 'exec',
+      'mcp-protocol-version': '2026-07-28',
+    },
+    {
+      jsonrpc: '2.0',
+      id: 'chat',
+      method: 'tools/call',
+      params: {
+        name: 'exec',
+        arguments: { brain: 'projects/notes', command: 'pwd' },
+        _meta: {
+          'io.modelcontextprotocol/protocolVersion': '2026-07-28',
+          'io.modelcontextprotocol/clientInfo': { name: 'codex', version: 'test' },
+          'io.modelcontextprotocol/clientCapabilities': {},
+        },
+      },
+    },
+  );
+  expect(response.status).toBe(status);
+  await response.text();
+  expect(chatAccounts).toEqual(served);
+});
 
 function rawPost(
   headers: Record<string, string>,

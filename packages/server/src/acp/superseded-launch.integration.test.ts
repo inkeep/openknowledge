@@ -80,6 +80,8 @@ process.stdin.on('data', (chunk) => {
     const msg = JSON.parse(line);
     const reply = (result) => write({ jsonrpc: '2.0', id: msg.id, result });
     const fail = (code, message) => write({ jsonrpc: '2.0', id: msg.id, error: { code, message } });
+    if (msg.method === 'session/new' || msg.method === 'session/resume')
+      appendFileSync(STATE + '/mcp-env.jsonl', JSON.stringify(msg.params.mcpServers.map((server) => server.env ?? [])) + '\\n');
     if (msg.method === 'initialize') {
       const agentCapabilities = {};
       if (caps.includes('resume')) agentCapabilities.sessionCapabilities = { resume: {} };
@@ -214,7 +216,11 @@ function quietPeriod(): Promise<void> {
 function scriptedHarness(
   env: Record<string, string> = {},
   entry: { id?: string; command?: string } = {},
-  opts: { holdCloudMcp?: boolean; sandboxAccess?: boolean } = {},
+  opts: {
+    holdCloudMcp?: boolean;
+    sandboxAccess?: boolean | 'held';
+    retryReplyWithinMs?: number;
+  } = {},
 ) {
   const contentDir = tmp();
   const localDir = tmp();
@@ -240,6 +246,7 @@ function scriptedHarness(
   let closeReached = false;
   const heldCloudMcp: Array<PromiseWithResolvers<McpServerStdio | null>> = [];
   let sandboxRequests = 0;
+  const heldSandbox: Array<PromiseWithResolvers<Readonly<Record<string, string>>>> = [];
   const manager = new AcpThreadManager({
     attachmentSources: 'project',
     contentDir,
@@ -265,6 +272,9 @@ function scriptedHarness(
     log,
     cloudDivergenceNote: CLOUD_DIVERGENCE_NOTE,
     projectSkillSourceDir: null,
+    ...(opts.retryReplyWithinMs === undefined
+      ? {}
+      : { retryReplyWithinMs: opts.retryReplyWithinMs }),
     resolveLoginShellPath: async () => {
       if (!holding) return null;
       const call = Promise.withResolvers<string | null>();
@@ -290,10 +300,14 @@ function scriptedHarness(
               scopedHosts: async () => [],
               threadEnv: async () => {
                 sandboxRequests += 1;
-                return {};
+                if (opts.sandboxAccess !== 'held') return {};
+                const call = Promise.withResolvers<Readonly<Record<string, string>>>();
+                heldSandbox.push(call);
+                return call.promise;
               },
             },
           },
+          getMcpStdioCommand: () => ({ command: process.execPath, args: ['--version'] }),
         }
       : {}),
   });
@@ -310,6 +324,13 @@ function scriptedHarness(
     releaseCloudMcp: (call: number) => heldCloudMcp[call]?.resolve(null),
     answerCloudMcp: (call: number, server: McpServerStdio) => heldCloudMcp[call]?.resolve(server),
     sandboxRequests: () => sandboxRequests,
+    heldSandboxCount: () => heldSandbox.length,
+    answerSandbox: (call: number, env: Readonly<Record<string, string>>) =>
+      heldSandbox[call]?.resolve(env),
+    mcpEnvs: (): { name: string; value: string }[][][] =>
+      linesOf(join(state, 'mcp-env.jsonl')).map(
+        (line) => JSON.parse(line) as { name: string; value: string }[][],
+      ),
     holdClose: () => {
       closeGate = Promise.withResolvers<void>();
     },
@@ -614,7 +635,7 @@ describe('a launch preparing its agent', () => {
     expect(harness.sandboxRequests()).toBe(1);
   }, 45_000);
 
-  test('that switches to the hosted Cloud MCP server never asks for the CLI sandbox sign-in', async () => {
+  test("that switches to the hosted Cloud MCP server still asks for the chat's sign-in, which the hosted server needs", async () => {
     const harness = scriptedHarness(
       {},
       { command: process.execPath },
@@ -639,7 +660,53 @@ describe('a launch preparing its agent', () => {
     });
 
     expect.soft(harness.received().at(-1)?.text).toContain(CLOUD_DIVERGENCE_NOTE);
-    expect(harness.sandboxRequests()).toBe(0);
+    expect(harness.sandboxRequests()).toBe(1);
+  }, 45_000);
+
+  test("abandoned while it waits for the chat's sign-in leaves the next resume's sign-in file on its MCP entry", async () => {
+    const harness = scriptedHarness(
+      { FAKE_CAPS: 'resume' },
+      { command: process.execPath },
+      { sandboxAccess: 'held', retryReplyWithinMs: 2_000 },
+    );
+    await harness.manager.init();
+    const info = await harness.manager.createThread({ agent: { source: 'custom', id: CODEX } });
+    const view = await observe(harness.manager, info.threadId);
+    await waitWithinTestBudget(
+      'the first launch to ask for its sign-in',
+      () => harness.heldSandboxCount() === 1,
+      WAIT,
+    );
+    harness.answerSandbox(0, { OK_CLOUD_SIGN_IN_FILE: '/sign-in/first.json' });
+    await waitWithinTestBudget(
+      'the first launch to be ready',
+      () => harness.manager.getInfo(info.threadId)?.status === 'ready',
+      WAIT,
+    );
+    expect(await promptTurn(harness.manager, info.threadId, view, 'first turn')).toMatchObject({
+      stopReason: 'end_turn',
+    });
+    await harness.manager.closeThread(info.threadId);
+    expect(await settle(harness.manager.resumeThread(info.threadId))).toMatchObject({
+      ok: false,
+    });
+    expect(harness.heldSandboxCount()).toBe(2);
+
+    const resumed = settle(harness.manager.resumeThread(info.threadId));
+    await waitWithinTestBudget(
+      'the second resume to ask for its sign-in',
+      () => harness.heldSandboxCount() === 3,
+      WAIT,
+    );
+    harness.answerSandbox(2, { OK_CLOUD_SIGN_IN_FILE: '/sign-in/current.json' });
+    await new Promise((resolve) => setImmediate(resolve));
+    harness.answerSandbox(1, { OK_CLOUD_SIGN_IN_FILE: '/sign-in/abandoned.json' });
+    expect(await resumed).toMatchObject({ ok: true, info: { status: 'ready' } });
+
+    expect(harness.mcpEnvs().at(-1)?.[0]).toContainEqual({
+      name: 'OK_CLOUD_SIGN_IN_FILE',
+      value: '/sign-in/current.json',
+    });
   }, 45_000);
 
   test('whose agent command is missing asks for no CLI sandbox sign-in', async () => {

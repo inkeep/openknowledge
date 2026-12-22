@@ -689,7 +689,13 @@ export function createAgentBrains(
         ? {}
         : {
             okProjectMcp: sandboxEscalatingAgent,
-            getMcpHttp: () => gatewayMcpFor(brain),
+            getMcpHttp: (chat) => {
+              const accountEmail = signIns.threadEmail(chat.threadId);
+              return gatewayMcpFor(
+                brain,
+                accountEmail === undefined ? chat : { ...chat, accountEmail },
+              );
+            },
           }),
       probeHarnessManagedMcpEntry: async (editorId, agentCwd) =>
         (await import('@inkeep/openknowledge')).probeOwnManagedEditorMcpEntry(editorId, agentCwd),

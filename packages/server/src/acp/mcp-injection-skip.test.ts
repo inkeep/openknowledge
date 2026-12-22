@@ -231,6 +231,49 @@ describe('buildMcpServers × probeHarnessManagedMcpEntry', () => {
     expect(fallback.servers[0]).toMatchObject({ url: 'http://127.0.0.1:4242/brain-mcp' });
   });
 
+  test("a chat's MCP entries carry its sign-in, and its gateway token is minted for the account it started under", async () => {
+    const chats: unknown[] = [];
+    const m = makeManager(
+      () => null,
+      undefined,
+      undefined,
+      undefined,
+      async (chat) => {
+        chats.push(chat);
+        return { url: 'http://127.0.0.1:24819/mcp', headers: [] };
+      },
+    );
+    const signInEnv = { OK_CLOUD_SIGN_IN_FILE: '/tmp/chat/sign-in.json' };
+    const signInEntry = { name: 'OK_CLOUD_SIGN_IN_FILE', value: '/tmp/chat/sign-in.json' };
+    await m.buildMcpServers(
+      { ...record('registry', 'codex-acp'), signInEnv, cloudAccountId: 'account-a' },
+      LAUNCH,
+      HTTP_INIT,
+    );
+    await m.buildMcpServers(
+      { ...record('registry', 'codex-acp'), signInEnv, chatAccount: Promise.resolve('account-b') },
+      LAUNCH,
+      HTTP_INIT,
+    );
+    expect(chats).toEqual([
+      { threadId: THREAD_ID, accountId: 'account-a' },
+      { threadId: THREAD_ID, accountId: 'account-b' },
+    ]);
+    const cloudMcp = {
+      name: 'open-knowledge-cloud',
+      command: 'open-knowledge-cloud',
+      args: ['host', 'mcp-proxy'],
+      env: [],
+    };
+    const { servers } = await m.buildMcpServers(
+      { ...record('registry', 'codex-acp'), signInEnv, cloudMcp },
+      LAUNCH,
+      {},
+    );
+    for (const server of servers) expect(server.env).toContainEqual(signInEntry);
+    expect(servers).toHaveLength(2);
+  });
+
   test('the injected stdio server carries the hosted-agent marker, the chat as its connection and PATH', async () => {
     const m = makeManager(() => null);
     const { servers, hostedMarker } = await m.buildMcpServers(

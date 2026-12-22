@@ -56,6 +56,15 @@ describe('Desktop account broker', () => {
     await expect(headers()).rejects.not.toThrow(/no-chat-sign-in/);
   });
 
+  test('a chat whose app moved to another account is told to switch back or start a new chat', async () => {
+    const headers = await createDesktopAuthHeaders(brainUrl, {
+      requestToken: async () => ({ kind: 'chat-on-other-account' }),
+    });
+    await expect(headers()).rejects.toThrow(
+      /To keep going in this chat, switch back or sign in to that account in the app\. Otherwise, start a new chat/,
+    );
+  });
+
   test('an unsafe sign-in socket is reported without retry advice', async () => {
     const headers = await createDesktopAuthHeaders(brainUrl, {
       requestToken: async () => ({ kind: 'permission-denied' }),

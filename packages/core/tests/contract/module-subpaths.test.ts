@@ -19,6 +19,7 @@ import * as bugReportConsentSubpath from '@inkeep/openknowledge-core/bug-report-
 import * as bugReportRecorderSubpath from '@inkeep/openknowledge-core/bug-report-recorder';
 import * as bugReportSidecarNoteContentSubpath from '@inkeep/openknowledge-core/bug-report-sidecar/note-content';
 import * as caseFoldSubpath from '@inkeep/openknowledge-core/case-fold';
+import * as chatGatewayTokenSubpath from '@inkeep/openknowledge-core/chat-gateway-token';
 import * as clientVersionSubpath from '@inkeep/openknowledge-core/client-version';
 import * as cloudAccountDeletionSubpath from '@inkeep/openknowledge-core/cloud-account-deletion';
 import * as cloudBrainUrlSubpath from '@inkeep/openknowledge-core/cloud-brain-url';
@@ -467,6 +468,7 @@ const MODULE_SUBPATHS: Record<string, object> = {
 const SERVER_MODULE_SUBPATHS: Record<string, object> = {
   './background-host/control/folder-sync': backgroundHostControlFolderSyncSubpath,
   './background-host/control/local-brain-create': backgroundHostControlLocalBrainCreateSubpath,
+  './chat-gateway-token': chatGatewayTokenSubpath,
   './constants/openknowledge-user-home': constantsOpenknowledgeUserHomeSubpath,
   './process-identity': processIdentitySubpath,
   './skills-catalog/bundle-hash': skillsCatalogBundleHashSubpath,

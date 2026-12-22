@@ -56,5 +56,16 @@ export const appNotRunning = () =>
 export const signInOpened = () =>
   `Not signed in to ${brainCliProduct().productName} on this computer, so ${brainCliProduct().productName} was asked to open its sign-in, and nothing ran. Tell the user to finish signing in there, then retry the same command.`;
 
+export const signInOtherAccount = (accountEmail?: string) => {
+  const app = brainCliProduct().productName;
+  const account = accountEmail ?? 'that account';
+  return `This chat belongs to ${accountEmail === undefined ? 'the Cloud account it started under' : `the Cloud account ${accountEmail}`}, and ${app} is not signed in to it now, so nothing ran. To keep going in this chat, ask the user to switch back or sign in to ${account} in the ${app} app. Otherwise they can start a new chat.`;
+};
+
 export const signInNotInChat = () =>
-  `${brainCliProduct().productName} has not passed its sign-in to this chat yet, so nothing ran. If the user just finished signing in, retry the same command in about ${CLOUD_SIGN_IN_FILE_RETRY_MS / 1000} seconds. If it keeps failing, ask the user to sign in in the ${brainCliProduct().productName} app, or to start a new chat if they switched accounts.`;
+  `${brainCliProduct().productName} has not passed its sign-in to this chat yet, so nothing ran. If the user just finished signing in, retry the same command in about ${CLOUD_SIGN_IN_FILE_RETRY_MS / 1000} seconds. If it keeps failing, ask the user to sign in in the ${brainCliProduct().productName} app, or to start a new chat.`;
+
+export const signInChatWithoutAccount = () => {
+  const app = brainCliProduct().productName;
+  return `This chat started while ${app} was not signed in to Cloud, so it cannot use Cloud brains, and nothing ran. Signing in now does not reach this chat. To use Cloud brains, ask the user to start a new chat.`;
+};

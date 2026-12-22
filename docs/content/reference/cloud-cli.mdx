@@ -42,7 +42,7 @@ The desktop account takes precedence over a terminal sign-in. The app's own CLI 
 - If `login` exits `65` because the app is signed in, use that account or sign out there first. For an unreadable sign-in, open the app and unlock your system credential store.
 - Exit `75` from `logout` means local access ended but the server hasn't confirmed revocation. Run `status` or `logout` to retry.
 - For `cloud-sign-in-required`, sign in to the app. For `cloud-cli-sign-in-required`, run `openknowledge login` yourself. Agents should ask you to sign in.
-- In a sandboxed desktop chat, retry `cloud-token-unavailable` after 30 seconds. If it persists, sign in or start a new chat. Account commands such as `skill_registry` can return `local-connection-blocked`.
+- In a sandboxed desktop chat, retry `cloud-token-unavailable` after 30 seconds. If it persists, sign in or start a new chat. If the message says the chat belongs to another account, retrying won't help: switch the app back to that account or start a new chat. If it says the chat started without a Cloud account, start a new chat. Account commands such as `skill_registry` can return `local-connection-blocked`.
 
 ## Choose a brain
 

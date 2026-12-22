@@ -1,6 +1,7 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { asChat } from '@inkeep/openknowledge-core/cloud-token-client';
 import {
   type ControlClientKind,
   type ControlConnection,
@@ -8,8 +9,9 @@ import {
   type FolderBindingManager,
   type FolderSyncReply,
   type FolderSyncRequest,
+  writeFederatedMcpPointer,
 } from '@inkeep/openknowledge-core/server';
-import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { terminalSignInAdvice } from '../../brain/sign-in-advice.ts';
 import { createBrainFromFolderHandler, hostFolderSync } from './host-folder-sync.ts';
 
@@ -70,6 +72,66 @@ test('a Beta npm host refuses folder sync with the npm CLI login and the edition
   expect(message).toContain('`openknowledge login`');
   expect(message).toContain('set OPENKNOWLEDGE_CHANNEL to beta');
   expect(message).not.toContain('openknowledge-beta');
+});
+
+test("a chat on another account than the app's makes no Cloud brain from a folder", async () => {
+  writeFederatedMcpPointer(home, {
+    resource: 'https://cloud.example.com/mcp',
+    issuer: 'https://cloud.example.com/auth',
+    keyringService: 'unused',
+  });
+  const folder = join(home, 'notes');
+  mkdirSync(folder);
+  const fetched = vi.spyOn(globalThis, 'fetch');
+  const manager = {
+    preflightFolder: async () => ({ ok: true, folder, populated: false }),
+    branchProposal: async () => null,
+  } as Partial<FolderBindingManager> as FolderBindingManager;
+  const service = hostFolderSync({
+    home,
+    kind: 'app',
+    cliCommand: 'openknowledge',
+    productName: 'OpenKnowledge',
+    signInAdvice: terminalSignInAdvice('stable', 'app'),
+    sync: {
+      pending: () => pendingFolderBrains(join(home, 'data')),
+      manager,
+      bindings: () => [],
+      syncing: (work) => work(),
+    },
+    credentials: { ensure: async () => {}, currentPrincipal: () => null },
+    frontDoor: {
+      apiToken: async () => ({
+        kind: 'token',
+        token: { accessToken: 'account-b-token', accountId: 'account-b' },
+      }),
+    },
+    log: () => {},
+  });
+  const create = () =>
+    service(
+      {
+        kind: 'create_from_folder',
+        folder,
+        name: 'Notes',
+        workspaceId: 'org-acme',
+        uploadConsent: true,
+        waitMs: 0,
+      },
+      new AbortController().signal,
+    );
+
+  expect(await asChat('account-a', create, 'jane@example.com')).toMatchObject({
+    kind: 'refused',
+    message: expect.stringContaining('belongs to the Cloud account jane@example.com'),
+    retryable: false,
+  });
+  expect(await asChat(null, create)).toMatchObject({
+    kind: 'refused',
+    message: expect.stringContaining('start a new chat'),
+    retryable: false,
+  });
+  expect(fetched).not.toHaveBeenCalled();
 });
 
 const REPLY: FolderSyncReply = {

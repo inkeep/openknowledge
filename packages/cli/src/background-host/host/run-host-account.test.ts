@@ -1,7 +1,9 @@
+import { readFileSync } from 'node:fs';
 import { setImmediate } from 'node:timers/promises';
 import { DESKTOP_PRODUCTS } from '@inkeep/openknowledge-core';
 import type { SignedInAccount } from '@inkeep/openknowledge-core/cloud-auth';
-import { writeFederatedMcpPointer } from '@inkeep/openknowledge-core/server';
+import { mintChatGatewayToken } from '@inkeep/openknowledge-core/cloud-token-client';
+import { backgroundHostPaths, writeFederatedMcpPointer } from '@inkeep/openknowledge-core/server';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { catalogAccount, tokenSubject } from '../../brain/token-subject.ts';
 import { inProcessHost } from '../../brain-checks/brain-checks.test-helper.ts';
@@ -11,6 +13,7 @@ import {
 } from '../../integrations/discovery-skill-index.ts';
 import { cloudTestToken } from '../../mcp/brain/cloud-token.test-helper.ts';
 import { createHostHome, freePort, type HostHome } from '../testing/host-process.test-helper.ts';
+import { createLocalFolderBrain } from '../testing/local-folder-brain.test-helper.ts';
 
 const accountListeners = vi.hoisted((): ((origin: string, signedIn: boolean) => void)[] => []);
 const signedInAccountListeners = vi.hoisted(
@@ -43,7 +46,7 @@ vi.mock('../auth/host-auth.ts', () => ({
         await cloud.tokens.get(account);
         return account === undefined
           ? { kind: 'unavailable' }
-          : { kind: 'token', token: { accessToken: cloudTestToken(account) } };
+          : { kind: 'token', token: { accessToken: cloudTestToken(account), accountId: account } };
       },
     },
     cloudReachable: async () => ({ reachable: true }),
@@ -67,11 +70,24 @@ vi.mock('@inkeep/openknowledge-server/brain-mcp', async (importOriginal) => {
         _fetch: unknown,
         _url: unknown,
         headers: { readonly authorization: string },
+        call: { readonly tool: string },
       ) => {
         const account = tokenSubject(headers.authorization);
+        const name = `${account}-notes`;
+        if (call.tool === 'exec') {
+          const ran = {
+            stdout: `${name}\n`,
+            exitCode: 0,
+            cwd: '/',
+            enrichedPaths: [],
+            wrote: [],
+            unchanged: [],
+            advisories: [],
+          };
+          return { content: [{ type: 'text', text: ran.stdout }], structuredContent: ran };
+        }
         cloud.asked.push(account);
         await cloud.answers.get(account);
-        const name = `${account}-notes`;
         return {
           structuredContent: { brains: [{ id: name, name, qualifiedName: `acme/${name}` }] },
         };
@@ -105,6 +121,7 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
+  vi.unstubAllEnvs();
   if (host && typeof host !== 'string') await host.stop('stop');
   host = undefined;
   hostHome.remove();
@@ -121,6 +138,7 @@ async function startHost() {
     bundlePath: null,
   });
   if (typeof host === 'string') throw new Error(`the host did not start: ${host}`);
+  return host;
 }
 
 const announceSignIn = (accountId: string, from = origin) => {
@@ -291,4 +309,125 @@ test('an account announced while the host starts replaces the list saved for ano
 
   expect(announced).toHaveBeenCalledOnce();
   await brainsBecome(['acme/bob-notes']);
+}, 40_000);
+
+const chatRequest = async (
+  started: Awaited<ReturnType<typeof startHost>>,
+  accountId: string,
+  body: Record<string, unknown>,
+) => {
+  const bearer = readFileSync(started.paths.tokenPath, 'utf8').trim();
+  const response = await fetch(`${started.url}/mcp`, {
+    method: 'POST',
+    headers: {
+      'openknowledge-connection-type': 'cli',
+      authorization: `Bearer ${mintChatGatewayToken(bearer, { threadId: 'thread-1', accountId })}`,
+      'content-type': 'application/json',
+      accept: 'application/json, text/event-stream',
+    },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, ...body }),
+  });
+  expect(response.status).toBe(200);
+  return response.text();
+};
+
+const toolList = (started: Awaited<ReturnType<typeof startHost>>, accountId: string) =>
+  chatRequest(started, accountId, { method: 'tools/list' });
+
+const toolCall = (
+  started: Awaited<ReturnType<typeof startHost>>,
+  accountId: string,
+  name: string,
+  args: Record<string, unknown>,
+) => chatRequest(started, accountId, { method: 'tools/call', params: { name, arguments: args } });
+
+const switchedToBob = async () => {
+  vi.stubEnv('OPENKNOWLEDGE_CHANNEL', 'beta');
+  await createLocalFolderBrain('field-notes', {
+    stateRoot: backgroundHostPaths(product, hostHome.home).stateRoot,
+    home: hostHome.home,
+  });
+  const started = await startHost();
+  await signIn('alice');
+  cloud.account = 'bob';
+  announceSignIn('bob');
+  await brainsBecome(['acme/bob-notes']);
+  await vi.waitFor(async () => expect(await toolList(started, 'bob')).toContain('bob-notes'), {
+    timeout: 5_000,
+  });
+  return started;
+};
+
+test("a chat's tool list names its local brains and no Cloud brain of the account the app switched to", async () => {
+  const started = await switchedToBob();
+  const alice = await toolList(started, 'alice');
+  expect(alice).toContain('field-notes');
+  expect(alice).not.toContain('bob-notes');
+}, 40_000);
+
+test("a chat's tool list keeps its local brains while the app's Cloud token is slow to read", async () => {
+  const started = await switchedToBob();
+  cloud.tokens.set('bob', new Promise<void>(() => undefined));
+  const alice = await toolList(started, 'alice');
+  expect(alice).toContain('field-notes');
+  expect(alice).not.toContain('bob-notes');
+}, 40_000);
+
+test('a refused Cloud listing is not reported again on later calls that ran', async () => {
+  const started = await switchedToBob();
+  const refused = 'is not signed in to it now';
+  expect(await toolCall(started, 'alice', 'brains', {})).toContain(refused);
+  const local = await toolCall(started, 'alice', 'exec', { brain: 'field-notes', command: 'ls' });
+  expect(local).toContain('this-device/field-notes');
+  expect(local).not.toContain(refused);
+  cloud.account = 'alice';
+  announceSignIn('alice');
+  await brainsBecome(['acme/alice-notes']);
+  const recovered = await toolCall(started, 'alice', 'exec', {
+    brain: 'acme/alice-notes',
+    command: 'ls',
+  });
+  expect(recovered).toContain('alice-notes');
+  expect(recovered).not.toContain(refused);
+}, 40_000);
+
+test('an unscoped request to a host a chat started is not treated as that chat', async () => {
+  const { chmodSync, readFileSync, writeFileSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const signInFile = join(hostHome.home, 'chat-sign-in.json');
+  writeFileSync(
+    signInFile,
+    JSON.stringify({ accountId: 'alice', accountEmail: 'alice@example.com' }),
+  );
+  chmodSync(signInFile, 0o600);
+  vi.stubEnv('OK_CLOUD_SIGN_IN_FILE', signInFile);
+  const started = await startHost();
+  const bearer = readFileSync(started.paths.tokenPath, 'utf8').trim();
+  const listNotices = async () => {
+    const response = await fetch(`${started.url}/mcp`, {
+      method: 'POST',
+      headers: {
+        'openknowledge-connection-type': 'cli',
+        authorization: `Bearer ${bearer}`,
+        'content-type': 'application/json',
+        accept: 'application/json, text/event-stream',
+      },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: { name: 'brains', arguments: {} },
+      }),
+    });
+    return response.text();
+  };
+  let settled = '';
+  await vi.waitFor(
+    async () => {
+      settled = await listNotices();
+      expect(settled).toContain('Cloud brains are not listed:');
+    },
+    { timeout: 5_000 },
+  );
+  expect(settled).not.toContain('belongs to the Cloud account');
 }, 40_000);

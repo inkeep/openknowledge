@@ -5,7 +5,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, test, vi } from 'vitest';
 import {
+  asChat,
   CLOUD_SIGN_IN_FILE_ENV,
+  chatSignInAccount,
   readCloudSignInFile,
   requestAgentUploadFolders,
   requestAppUpdate,
@@ -379,16 +381,63 @@ test.skipIf(process.platform === 'win32').each([
     });
     answer = signedIn('account-b-token', 'account-b');
     expect(await requestCloudTokenResult(dir, resource, { env })).toEqual({
-      kind: 'no-chat-sign-in',
+      kind: 'chat-on-other-account',
     });
     answer = signedIn('unnamed-token');
     expect(await requestCloudTokenResult(dir, resource, { env })).toEqual({
-      kind: 'no-chat-sign-in',
+      kind: 'chat-on-other-account',
     });
     expect(await requestCloudTokenResult(dir, resource, { env: {} })).toMatchObject({
       kind: 'token',
       token: 'unnamed-token',
     });
+  },
+);
+
+test.skipIf(process.platform === 'win32')(
+  'a lookup made for a chat gets a token only for the account that chat started under, whatever the app is on now',
+  async () => {
+    const dir = await home();
+    let answer = signedIn('account-a-token', 'account-a');
+    const server = await serveCloudTokens(dir, async () => answer);
+    cleanups.push(() => new Promise((resolve) => server.close(resolve)));
+    const lookup = (accountId: string | null) =>
+      asChat(accountId, () => requestCloudTokenResult(dir, RESOURCE, { env: {} }));
+    expect(await lookup('account-a')).toMatchObject({ kind: 'token', token: 'account-a-token' });
+    answer = signedIn('account-b-token', 'account-b');
+    expect(await lookup('account-a')).toEqual({ kind: 'chat-on-other-account' });
+    expect(await lookup(null)).toEqual({ kind: 'no-chat-sign-in' });
+    expect(await requestCloudTokenResult(dir, RESOURCE, { env: {} })).toMatchObject({
+      kind: 'token',
+      token: 'account-b-token',
+    });
+    answer = signedIn('account-a-token', 'account-a');
+    expect(await lookup('account-a')).toMatchObject({ kind: 'token', token: 'account-a-token' });
+  },
+);
+
+test.skipIf(process.platform === 'win32')(
+  "a chat's sign-in file for another account than the chat's lookup is not used",
+  async () => {
+    const dir = await home();
+    const server = await serveCloudTokens(dir, async () =>
+      signedIn('account-b-token', 'account-b'),
+    );
+    cleanups.push(() => new Promise((resolve) => server.close(resolve)));
+    const path = await signInFile(dir, {
+      resource: RESOURCE,
+      token: 'account-b-file-token',
+      expiresAt: Date.now() + 600_000,
+      accountId: 'account-b',
+    });
+    expect(
+      await asChat('account-a', () =>
+        requestCloudTokenResult(dir, RESOURCE, { env: { [CLOUD_SIGN_IN_FILE_ENV]: path } }),
+      ),
+    ).toEqual({ kind: 'chat-on-other-account' });
+    expect(chatSignInAccount({ [CLOUD_SIGN_IN_FILE_ENV]: path })).toBe('account-b');
+    expect(chatSignInAccount({ [CLOUD_SIGN_IN_FILE_ENV]: join(dir, 'missing.json') })).toBeNull();
+    expect(chatSignInAccount({})).toBeUndefined();
   },
 );
 

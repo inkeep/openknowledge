@@ -68,6 +68,7 @@ export interface PersistedThreadMeta {
   envFingerprint?: string | null;
   savedLogFailure?: ThreadSavedLogFailure;
   untitledTitle?: string;
+  cloudAccountId?: string;
   afterUpdate?: AfterUpdate;
 }
 

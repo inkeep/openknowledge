@@ -18,6 +18,7 @@ import {
   CLOUD_SIGN_IN_FILE_ENV,
   CLOUD_SIGN_IN_FILE_RETRY_MS,
   type CloudTokenResult,
+  requestAppAccount,
   requestCloudTokenResult,
 } from '@inkeep/openknowledge-core/cloud-token-client';
 import {
@@ -35,6 +36,7 @@ const LOOPBACK_HOSTS = ['localhost', '127.0.0.1'] as const;
 export interface ThreadSignIns extends AgentCliSandboxAccess {
   end(threadId: string): Promise<void>;
   stopRefreshing(threadId: string): void;
+  threadEmail(threadId: string): string | undefined;
 }
 
 type IssueKind = Exclude<CloudTokenResult['kind'], 'token'> | 'no-gateway';
@@ -220,9 +222,13 @@ interface RefreshOutcome {
 }
 
 interface ThreadSignIn {
-  readonly resource: string;
+  resource?: string;
   readonly dir: Promise<string>;
   accountId?: string;
+  accountEmail?: string;
+  readonly firstAccount: PromiseWithResolvers<void>;
+  decided?: true;
+  claimed?: true;
   timer?: ReturnType<typeof setTimeout>;
   lastKind?: ThreadSignInIssue['kind'] | 'token';
   writing?: Promise<RefreshOutcome>;
@@ -240,54 +246,78 @@ export function createThreadSignIns(
   deps: {
     readonly prefix: string;
     readonly requestToken?: typeof requestCloudTokenResult;
+    readonly requestAccount?: typeof requestAppAccount;
     readonly root?: string;
     readonly now?: () => number;
     readonly launchWaitMs?: number;
     readonly appHosts?: () => readonly string[];
     readonly onIssue?: (issue: ThreadSignInIssue) => void;
+    readonly platform?: NodeJS.Platform;
   },
 ): ThreadSignIns {
+  const platform = deps.platform ?? process.platform;
   const appHosts = deps.appHosts ?? gatewayHosts;
   const requestToken = deps.requestToken ?? requestCloudTokenResult;
+  const requestAccount = deps.requestAccount ?? requestAppAccount;
   const now = deps.now ?? Date.now;
   const threads = new Map<string, ThreadSignIn>();
   const live = (threadId: string, thread: ThreadSignIn) => threads.get(threadId) === thread;
+  const decide = (thread: ThreadSignIn) => {
+    thread.decided = true;
+    thread.firstAccount.resolve();
+  };
 
   const failed = (threadId: string, err: unknown): RefreshOutcome => ({
     issue: { threadId, kind: 'error', err },
     delay: CLOUD_SIGN_IN_FILE_RETRY_MS,
   });
 
+  const emailOf = async (resource: string, accountId: string): Promise<string | undefined> => {
+    const answer = await requestAccount(homedir(), resource).catch(() => undefined);
+    if (answer?.kind !== 'account' || answer.email === null) return undefined;
+    const after = await requestToken(homedir(), resource, { env: {} }).catch(() => undefined);
+    return after?.kind === 'token' && after.accountId === accountId ? answer.email : undefined;
+  };
+
+  const account = (thread: ThreadSignIn) => ({
+    resource: thread.resource,
+    accountId: thread.accountId,
+    ...(thread.accountEmail === undefined ? {} : { accountEmail: thread.accountEmail }),
+  });
+
+  const signedOut = async (threadId: string, thread: ThreadSignIn): Promise<RefreshOutcome> => {
+    try {
+      const path = join(await thread.dir, SIGN_IN_FILE);
+      if (thread.accountId === undefined) await rm(path, { force: true });
+      else await atomicWriteFile(path, JSON.stringify(account(thread)), { mode: 0o600 });
+      return { issue: { threadId, kind: 'signed-out' }, delay: CLOUD_SIGN_IN_FILE_RETRY_MS };
+    } catch (err) {
+      return failed(threadId, err);
+    }
+  };
+
   const writeSignIn = async (
     threadId: string,
     thread: ThreadSignIn,
+    resource: string,
     result: CloudTokenResult,
   ): Promise<RefreshOutcome> => {
+    if (result.kind === 'signed-out') return signedOut(threadId, thread);
+    if (result.kind !== 'token')
+      return { issue: { threadId, kind: result.kind }, delay: CLOUD_SIGN_IN_FILE_RETRY_MS };
+    if (
+      (thread.accountId !== undefined || (thread.decided && thread.claimed)) &&
+      result.accountId !== thread.accountId
+    )
+      return signedOut(threadId, thread);
     try {
       const path = join(await thread.dir, SIGN_IN_FILE);
-      if (result.kind !== 'token') {
-        if (result.kind === 'signed-out') await rm(path, { force: true });
-        return {
-          issue: { threadId, kind: result.kind },
-          delay: CLOUD_SIGN_IN_FILE_RETRY_MS,
-        };
-      }
-      if (thread.accountId !== undefined && result.accountId !== thread.accountId) {
-        await rm(path, { force: true });
-        return {
-          issue: { threadId, kind: 'signed-out' },
-          delay: CLOUD_SIGN_IN_FILE_RETRY_MS,
-        };
-      }
       thread.accountId = result.accountId;
+      if (result.accountId !== undefined)
+        thread.accountEmail ??= await emailOf(resource, result.accountId);
       await atomicWriteFile(
         path,
-        JSON.stringify({
-          resource: thread.resource,
-          token: result.token,
-          expiresAt: result.expiresAt,
-          accountId: result.accountId,
-        }),
+        JSON.stringify({ ...account(thread), token: result.token, expiresAt: result.expiresAt }),
         { mode: 0o600 },
       );
       return {
@@ -303,13 +333,20 @@ export function createThreadSignIns(
     if (!live(threadId, thread)) return;
     let outcome: RefreshOutcome;
     try {
-      const result = await requestToken(homedir(), thread.resource, { env: {} });
-      if (!live(threadId, thread)) return;
-      thread.writing = writeSignIn(threadId, thread, result);
+      thread.resource ??= currentResource();
+      const { resource } = thread;
+      if (resource === undefined) {
+        thread.writing = signedOut(threadId, thread);
+      } else {
+        const result = await requestToken(homedir(), resource, { env: {} });
+        if (!live(threadId, thread)) return;
+        thread.writing = writeSignIn(threadId, thread, resource, result);
+      }
       outcome = await thread.writing;
     } catch (err) {
       outcome = failed(threadId, err);
     }
+    decide(thread);
     if (!live(threadId, thread)) return;
     const kind = outcome.issue?.kind ?? 'token';
     if (outcome.issue !== null && kind !== thread.lastKind) deps.onIssue?.(outcome.issue);
@@ -333,6 +370,7 @@ export function createThreadSignIns(
     if (!thread) return ending.get(threadId) ?? Promise.resolve();
     threads.delete(threadId);
     clearTimeout(thread.timer);
+    decide(thread);
     const removal = removeFolder(thread);
     ending.set(threadId, removal);
     const forget = () => {
@@ -347,6 +385,7 @@ export function createThreadSignIns(
     if (!thread) return;
     threads.delete(threadId);
     clearTimeout(thread.timer);
+    decide(thread);
   };
 
   return {
@@ -358,20 +397,23 @@ export function createThreadSignIns(
       if (hosts.length === 0) deps.onIssue?.({ threadId, kind: 'no-gateway' });
       return [...cloudHostsOf(currentResource()), ...hosts];
     },
-    async threadEnv(threadId): Promise<Readonly<Record<string, string>>> {
+    async threadEnv(threadId, accountId): Promise<Readonly<Record<string, string>>> {
       const previous = end(threadId);
       const resource = currentResource();
-      if (resource === undefined) {
+      if (resource === undefined && platform === 'win32') {
         await previous;
         return {};
       }
       const thread: ThreadSignIn = {
-        resource,
+        ...(resource === undefined ? {} : { resource }),
         dir: previous.then(() => mkdtemp(join(deps.root ?? tmpdir(), deps.prefix))),
+        firstAccount: Promise.withResolvers(),
+        ...(accountId === undefined ? {} : { accountId }),
       };
       threads.set(threadId, thread);
       const dir = await thread.dir.catch((error: unknown) => {
         if (live(threadId, thread)) threads.delete(threadId);
+        decide(thread);
         throw error;
       });
       await Promise.race([
@@ -380,6 +422,14 @@ export function createThreadSignIns(
       ]);
       return { [CLOUD_SIGN_IN_FILE_ENV]: join(dir, SIGN_IN_FILE) };
     },
+    threadAccount: async (threadId) => {
+      const thread = threads.get(threadId);
+      if (thread === undefined) return undefined;
+      thread.claimed = true;
+      await thread.firstAccount.promise;
+      return thread.accountId;
+    },
+    threadEmail: (threadId) => threads.get(threadId)?.accountEmail,
     end,
     stopRefreshing,
   };

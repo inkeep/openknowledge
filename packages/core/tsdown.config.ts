@@ -4,6 +4,7 @@ const entry = {
   'html-to-markdown': 'src/html-to-markdown.ts',
   'brain-discovery': 'src/brain-discovery.ts',
   'process-identity': 'src/process-identity.ts',
+  'chat-gateway-token': 'src/chat-gateway-token.ts',
   'cloud-token-client': 'src/cloud-token-client.ts',
   'brain-tool-schemas': 'src/brain-tool-schemas.ts',
   'resource-ids': 'src/resource-ids.ts',

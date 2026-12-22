@@ -6690,19 +6690,23 @@ describe('AcpThreadManager terminals + permission effects', () => {
 `,
         reopenMethod === 'session/resume' ? { resumable: true } : { loadable: true },
       );
-      const manager = registryManagerFor(agentId, contentDir, localDir, binDir, {
+      const launchedAs: (string | undefined)[] = [];
+      const options = {
         agentCli: {
           binDir: tmp(),
           pin: { OK_BRAIN_ID: 'project-1' },
           sandboxAccess: {
             wholeHosts: ['app.example.com', 'localhost', '127.0.0.1'],
             scopedHosts: async () => ['app.example.com', '127.0.0.1:24819'],
-            threadEnv: async (threadId) => ({
-              OK_CLOUD_SIGN_IN_FILE: `/sign-in/${threadId}.json`,
-            }),
+            threadEnv: async (threadId: string, accountId?: string) => {
+              launchedAs.push(accountId);
+              return { OK_CLOUD_SIGN_IN_FILE: `/sign-in/${threadId}.json` };
+            },
+            threadAccount: async () => 'account-a',
           },
         },
-      });
+      };
+      let manager = registryManagerFor(agentId, contentDir, localDir, binDir, options);
       await manager.init();
       const { threadId } = await manager.createThread({
         agent: { source: 'registry', id: agentId },
@@ -6764,6 +6768,13 @@ describe('AcpThreadManager terminals + permission effects', () => {
       expect(reopened).toMatchObject({ method: reopenMethod, ...expected });
       expect(reopened.codex?.features).toEqual(codexProxy);
       await manager.closeThread(threadId);
+      await manager.destroy();
+      manager = registryManagerFor(agentId, contentDir, localDir, binDir, options);
+      await manager.init();
+      await manager.resumeThread(threadId);
+      expect(await seen()).toMatchObject({ method: reopenMethod, ...expected });
+      await manager.closeThread(threadId);
+      expect(launchedAs).toEqual([undefined, 'account-a', 'account-a']);
     },
     60_000,
   );

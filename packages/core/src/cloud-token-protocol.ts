@@ -32,10 +32,14 @@ export type CloudTokenResult =
         | 'permission-denied'
         | 'blocked'
         | 'invalid-response'
-        | 'no-chat-sign-in';
+        | 'no-chat-sign-in'
+        | 'chat-on-other-account';
     };
 
-export type AppSocketRefusal = Exclude<CloudTokenResult['kind'], 'token' | 'no-chat-sign-in'>;
+export type AppSocketRefusal = Exclude<
+  CloudTokenResult['kind'],
+  'token' | 'no-chat-sign-in' | 'chat-on-other-account'
+>;
 
 type AppUpdateAction = 'up-to-date' | 'available' | 'ready' | 'installing' | 'failed';
 export interface AppUpdateReport {

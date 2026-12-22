@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { delimiter, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DESKTOP_PRODUCTS } from '@inkeep/openknowledge-core';
+import { readChatGatewayToken } from '@inkeep/openknowledge-core/cloud-token-client';
 import {
   backgroundHostPaths,
   connectControlSocket,
@@ -697,3 +698,47 @@ test('the gateway route sends a pinned brain id to the background app under the 
   await route.send(stubGateway, exec('ls'), undefined, 'cloud-id');
   expect(sent.at(-1)).toEqual(['cloud-id', null]);
 });
+
+test.skipIf(process.platform === 'win32')(
+  "a call from a chat carries a gateway token naming the chat's account, and a call from elsewhere carries the shared token",
+  async () => {
+    const signInFile = join(hostHome.home, 'chat-sign-in.json');
+    writeFileSync(
+      signInFile,
+      JSON.stringify({ resource: 'https://x.test/mcp', token: 't', expiresAt: 1, accountId: 'a' }),
+      { mode: 0o600 },
+    );
+    const sent: (string | null)[] = [];
+    const route = (env: NodeJS.ProcessEnv) =>
+      createGatewayRoute({
+        client: {
+          live: async () => stubGateway,
+          start: async () => ({ kind: 'live', gateway: stubGateway }),
+        },
+        startupCwd: hostHome.home,
+        clientCwdHeader: GATEWAY_CLIENT_CWD_HEADER,
+        brainHeader: GATEWAY_BRAIN_HEADER,
+        callerHeaders: {},
+        env,
+        fetch: async (input) => {
+          sent.push((input as Request).headers.get('authorization'));
+          return new Response(JSON.stringify({ jsonrpc: '2.0', id: 1, result: { content: [] } }), {
+            headers: { 'content-type': 'application/json' },
+          });
+        },
+      });
+    await route({ OK_CLOUD_SIGN_IN_FILE: signInFile, OK_CONNECTION_ID: 'thread-1' }).send(
+      stubGateway,
+      exec('ls'),
+      undefined,
+      undefined,
+    );
+    await route({}).send(stubGateway, exec('ls'), undefined, undefined);
+    const [inChat, outside] = sent.map((header) => header?.replace(/^Bearer /, '') ?? '');
+    expect(readChatGatewayToken(inChat ?? '', stubGateway.token)).toEqual({
+      threadId: 'thread-1',
+      accountId: 'a',
+    });
+    expect(outside).toBe(stubGateway.token);
+  },
+);

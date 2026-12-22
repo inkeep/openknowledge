@@ -2,10 +2,16 @@ import { statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { agentSignInUrl, CLOUD_DESKTOP, type DesktopProduct } from '@inkeep/openknowledge-core';
+import { chatScopeAccount } from '@inkeep/openknowledge-core/chat-gateway-token';
 import { agentConnectionType } from '@inkeep/openknowledge-core/client-version';
 import { cloudBrainBaseUrl } from '@inkeep/openknowledge-core/cloud-brain-url';
 import { cloudBrainMcpUrl, cloudMcpUrl } from '@inkeep/openknowledge-core/cloud-constants';
-import { requestAgentUploadFolders } from '@inkeep/openknowledge-core/cloud-token-client';
+import {
+  currentChatAccount,
+  currentChatEmail,
+  inChatScope,
+  requestAgentUploadFolders,
+} from '@inkeep/openknowledge-core/cloud-token-client';
 import {
   classifyPublicApiError,
   createPublicApiClient,
@@ -69,7 +75,9 @@ import { savedCloudBrains } from '../../../brain/saved-cloud-brains.ts';
 import {
   cliLoginAdvice,
   notSignedIn as notSignedInAdvice,
+  signInChatWithoutAccount,
   signInNotInChat,
+  signInOtherAccount,
   terminalSignInAdvice,
 } from '../../../brain/sign-in-advice.ts';
 import { catalogAccount, tokenSubject } from '../../../brain/token-subject.ts';
@@ -83,7 +91,7 @@ import {
 } from '../../../commands/pointer.ts';
 import type { DiscoveryCatalog } from '../../../integrations/discovery-skill-index.ts';
 import { parseSpawnTimeoutEnv } from '../../shared/server-url.ts';
-import type { CloudReachState, RemoteBrains } from '../federated-brains.ts';
+import { ChatRefusal, type CloudReachState, type RemoteBrains } from '../federated-brains.ts';
 
 const CLOUD_ID_PREFIX = 'cloud:';
 const TOKEN_SKEW_MS = 5_000;
@@ -183,10 +191,16 @@ type CredentialFailure =
   | { readonly kind: 'incompatible'; readonly code: string; readonly message: string }
   | { readonly kind: 'app-away'; readonly code: string }
   | { readonly kind: 'not-in-chat'; readonly code: string }
+  | { readonly kind: 'chat-switched'; readonly code: string }
   | { readonly kind: 'unavailable'; readonly code: string };
 
 const APP_AWAY = 'app-not-running';
 const NOT_IN_CHAT = 'cloud-token-no-chat-sign-in';
+const CHAT_SWITCHED = 'cloud-token-chat-on-other-account';
+
+function isChatRefusalCode(code: string): boolean {
+  return code === NOT_IN_CHAT || code === CHAT_SWITCHED;
+}
 
 function brokerError(failure: CredentialFailure, stage?: 'before-sending'): ToolError {
   if (failure.kind === 'cli') {
@@ -199,8 +213,28 @@ function brokerError(failure: CredentialFailure, stage?: 'before-sending'): Tool
     return { code: 'client-outdated', message: failure.message, retryable: false };
   if (failure.kind === 'local')
     return { code: failure.code, message: failure.message, retryable: false };
+  const nothingApplied = stage === 'before-sending' ? { data: { appliedNothing: true } } : {};
   if (failure.kind === 'not-in-chat')
-    return { code: 'cloud-token-unavailable', message: signInNotInChat(), retryable: true };
+    return chatScopeAccount() === null
+      ? {
+          code: 'cloud-token-unavailable',
+          message: signInChatWithoutAccount(),
+          retryable: false,
+          ...nothingApplied,
+        }
+      : {
+          code: 'cloud-token-unavailable',
+          message: signInNotInChat(),
+          retryable: true,
+          ...nothingApplied,
+        };
+  if (failure.kind === 'chat-switched')
+    return {
+      code: 'cloud-token-unavailable',
+      message: signInOtherAccount(currentChatEmail()),
+      retryable: false,
+      ...nothingApplied,
+    };
   if (failure.kind === 'app-away')
     return {
       code: 'cloud-unavailable',
@@ -232,6 +266,7 @@ function credentialFailure(error: unknown): CredentialFailure {
     return { kind: 'incompatible', code, message: error.message };
   if (code === APP_AWAY) return { kind: 'app-away', code };
   if (code === NOT_IN_CHAT) return { kind: 'not-in-chat', code };
+  if (code === CHAT_SWITCHED) return { kind: 'chat-switched', code };
   return { kind: 'unavailable', code };
 }
 
@@ -263,6 +298,26 @@ function cliOwnSignIn(
     );
 }
 
+export function refuseOtherChatAccount(accountId: string | undefined): void {
+  if (!inChatScope()) return;
+  const chat = currentChatAccount({});
+  if (chat === null || chat === undefined)
+    throw Object.assign(new Error('This chat has no sign-in of its own.'), { code: NOT_IN_CHAT });
+  if (accountId !== chat)
+    throw Object.assign(new Error('The app is on another account than this chat.'), {
+      code: CHAT_SWITCHED,
+    });
+}
+
+export function chatAccountRefusal(accountId: string | undefined): ToolError | undefined {
+  try {
+    refuseOtherChatAccount(accountId);
+    return undefined;
+  } catch (error) {
+    return brokerError(credentialFailure(error));
+  }
+}
+
 export function createCloudBrains(options: CloudBrainsOptions = {}): CloudBrains {
   const localSignIn =
     process.env.OK_LOCAL_DEV_PROFILE === undefined
@@ -281,6 +336,10 @@ export function createCloudBrains(options: CloudBrainsOptions = {}): CloudBrains
       if (result.kind === 'no-chat-sign-in')
         throw Object.assign(new Error('This chat has no sign-in of its own.'), {
           code: NOT_IN_CHAT,
+        });
+      if (result.kind === 'chat-on-other-account')
+        throw Object.assign(new Error('The app is on another account than this chat.'), {
+          code: CHAT_SWITCHED,
         });
       if (result.kind === 'no-app')
         throw Object.assign(new Error('Desktop account broker is not running.'), {
@@ -312,7 +371,7 @@ export function createCloudBrains(options: CloudBrainsOptions = {}): CloudBrains
     };
   const failed = (error: unknown, attempt: { key?: string | undefined }) => {
     const failure: CredentialFailure =
-      attempt.key === undefined
+      attempt.key === undefined && !isChatRefusalCode(errorClass(error))
         ? {
             kind: 'cli',
             code: errorClass(error),
@@ -334,6 +393,11 @@ export function createCloudBrains(options: CloudBrainsOptions = {}): CloudBrains
     const pointer = readFederatedMcpPointer(home);
     const app = appKey(pointer);
     attempt.key = app;
+    const chat = pointer ? undefined : currentChatAccount();
+    if (chat !== undefined)
+      throw Object.assign(new Error("The app is not signed in to this chat's account."), {
+        code: chat === null ? NOT_IN_CHAT : CHAT_SWITCHED,
+      });
     if (pointer) {
       const token = await readToken(pointer);
       return token === undefined
@@ -731,7 +795,10 @@ export function createCloudBrains(options: CloudBrainsOptions = {}): CloudBrains
           if (claimCredentialFailure(read)) settleAppAway(attempt.key);
           return 'app-away';
         }
-        return { ok: false, error: brokerError(failure, 'before-sending') };
+        const refusal = brokerError(failure, 'before-sending');
+        if (failure.kind === 'chat-switched' || failure.kind === 'not-in-chat')
+          throw new ChatRefusal(refusal);
+        return { ok: false, error: refusal };
       }
       if (!observeCredential(read, signedIn)) return superseded;
       if (!signedIn) {
@@ -776,6 +843,16 @@ export function createCloudBrains(options: CloudBrainsOptions = {}): CloudBrains
         return { ok: false, error: apiCallFailed(error, true).structuredContent.error };
       }
     },
+    async chatRefusal() {
+      if (!inChatScope()) return undefined;
+      const attempt: { key?: string | undefined } = {};
+      try {
+        await credential(attempt);
+        return undefined;
+      } catch (error) {
+        return brokerError(failed(error, attempt), 'before-sending');
+      }
+    },
     async target(selector) {
       await cloud.list({ signIn: 'never' });
       const { names, outcome } = current();
@@ -798,6 +875,7 @@ export function createCloudBrains(options: CloudBrainsOptions = {}): CloudBrains
       if (
         listOptions.signIn !== 'ask-again' &&
         listOptions.fresh !== true &&
+        !inChatScope() &&
         reusable !== undefined &&
         now() - reusable.at < listReuseMs &&
         reusable.signIn === signInKey() &&
@@ -816,24 +894,27 @@ export function createCloudBrains(options: CloudBrainsOptions = {}): CloudBrains
       try {
         signedIn = await credential(attempt);
       } catch (error) {
+        if (inChatScope() && isChatRefusalCode(errorClass(error)))
+          throw new ChatRefusal(brokerError(failed(error, attempt), 'before-sending'));
         if (read.generation !== forgotten) return cloud.list(SUPERSEDED);
-        if (!claimCredentialFailure(read)) return committedNames();
+        const unconfirmed = (names: FederatedBrain[]) => (inChatScope() ? [] : names);
+        if (!claimCredentialFailure(read)) return unconfirmed(committedNames());
         const failure = failed(error, attempt);
         current();
         if (failure.kind === 'app-away') {
           settleAppAway(attempt.key);
-          return interactive ? [...current().names] : [];
+          return interactive ? unconfirmed([...current().names]) : [];
         }
         if (failure.kind === 'offline') {
           settle(OFFLINE);
-          return committedNames();
+          return unconfirmed(committedNames());
         }
         const refusal = brokerError(failure);
         settle({
           settled: catalogUnavailable(refusal.retryable ?? true, refusal.code),
           notice: `Cloud brains are not listed: ${refusal.message}`,
         });
-        return committedNames();
+        return unconfirmed(committedNames());
       }
       if (read.generation !== forgotten) return cloud.list(SUPERSEDED);
       const accepted = observeCredential(read, signedIn);

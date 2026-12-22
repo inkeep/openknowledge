@@ -1,5 +1,6 @@
 import { closeSync, constants, fstatSync, openSync, readFileSync } from 'node:fs';
 import { connect } from 'node:net';
+import { chatScopeAccount, chatScopeEmail, mintChatGatewayToken } from './chat-gateway-token.ts';
 import { cloudTokenSocketPath } from './cloud-state-paths.ts';
 import {
   type CheckedTokenEndpoint,
@@ -29,7 +30,15 @@ import {
   timeoutBudget,
 } from './cloud-token-protocol.ts';
 import { AGENT_ASKS_USER } from './constants/agent-advice.ts';
+import { OK_CONNECTION_ID_ENV } from './constants/mcp.ts';
 
+export {
+  asChat,
+  type ChatGatewayClaim,
+  inChatScope,
+  mintChatGatewayToken,
+  readChatGatewayToken,
+} from './chat-gateway-token.ts';
 export type {
   AgentUploadFolders,
   AgentUploadFoldersResult,
@@ -167,22 +176,64 @@ export function readCloudSignInFile(
   return savedToken(readSignInRecord(path), resource, now);
 }
 
+export function chatSignInAccount(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): string | null | undefined {
+  const signInFile = env[CLOUD_SIGN_IN_FILE_ENV];
+  if (!signInFile) return undefined;
+  const accountId = readSignInRecord(signInFile)?.accountId;
+  return typeof accountId === 'string' && accountId.length > 0 ? accountId : null;
+}
+
+export function chatSignInEmail(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): string | undefined {
+  const signInFile = env[CLOUD_SIGN_IN_FILE_ENV];
+  const email = signInFile ? readSignInRecord(signInFile)?.accountEmail : undefined;
+  return typeof email === 'string' && email.length > 0 ? email : undefined;
+}
+
+export function currentChatEmail(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): string | undefined {
+  return chatScopeAccount() !== undefined ? chatScopeEmail() : chatSignInEmail(env);
+}
+
+export function currentChatAccount(
+  env: NodeJS.ProcessEnv = process.env,
+): string | null | undefined {
+  const scoped = chatScopeAccount();
+  return scoped !== undefined ? scoped : chatSignInAccount(env);
+}
+
 export async function requestCloudTokenResult(
   home: string,
   resource: string,
   options: { readonly timeoutMs?: number; readonly env?: NodeJS.ProcessEnv } = {},
 ): Promise<CloudTokenResult> {
-  const signInFile = (options.env ?? process.env)[CLOUD_SIGN_IN_FILE_ENV];
+  const env = options.env ?? process.env;
+  const signInFile = env[CLOUD_SIGN_IN_FILE_ENV];
   const saved = signInFile ? readSignInRecord(signInFile) : undefined;
+  const scoped = chatScopeAccount();
   const fromFile = savedToken(saved, resource, Date.now());
-  if (fromFile) return { kind: 'token', ...fromFile };
-  const chatAccount = typeof saved?.accountId === 'string' ? saved.accountId : undefined;
-  if (signInFile && !chatAccount) return { kind: 'no-chat-sign-in' };
+  if (fromFile && (scoped === undefined || fromFile.accountId === scoped))
+    return { kind: 'token', ...fromFile };
+  const savedAccount = saved?.accountId;
+  const chatAccount =
+    scoped !== undefined
+      ? scoped
+      : signInFile
+        ? typeof savedAccount === 'string' && savedAccount.length > 0
+          ? savedAccount
+          : null
+        : undefined;
+  if (chatAccount === null) return { kind: 'no-chat-sign-in' };
   const result = await exchange(home, { resource }, options.timeoutMs);
   if (result.kind !== 'reply') return { kind: result.kind === 'ending' ? 'no-app' : result.kind };
   const token = projectAppToken(result.reply);
   if (!token) return { kind: 'invalid-response' };
-  if (signInFile && token.accountId !== chatAccount) return { kind: 'no-chat-sign-in' };
+  if (chatAccount !== undefined && token.accountId !== chatAccount)
+    return { kind: 'chat-on-other-account' };
   return { kind: 'token', ...token };
 }
 
@@ -277,4 +328,18 @@ export function unsafeSignInSocketUpdateMessage(): string {
   return unsafeSignInSocketRefusal(
     'Its answer was not used, though an earlier version of the app may already have acted on the request.',
   );
+}
+
+export function chatGatewayBearer(
+  bearer: string,
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): string {
+  const accountId = chatSignInAccount(env);
+  if (accountId === undefined) return bearer;
+  const accountEmail = chatSignInEmail(env);
+  return mintChatGatewayToken(bearer, {
+    threadId: env[OK_CONNECTION_ID_ENV] ?? '',
+    accountId,
+    ...(accountEmail === undefined ? {} : { accountEmail }),
+  });
 }

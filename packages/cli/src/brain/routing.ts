@@ -7,7 +7,6 @@ import {
   readFederatedMcpPointer,
   selectedCloudServer,
 } from '@inkeep/openknowledge-core/brain-discovery';
-import { CLOUD_SIGN_IN_FILE_ENV } from '@inkeep/openknowledge-core/cloud-token-client';
 import type { ErrorName } from '@inkeep/openknowledge-core/public-api';
 import {
   isAccountApiTool,
@@ -192,7 +191,6 @@ export function createBrainRouting(options: BrainRoutingOptions): FederatedBrain
   opens(brain: FederatedBrain): Promise<boolean>;
   openTarget(brain: FederatedBrain): Promise<BrainOpenTarget | undefined>;
   isCloudBrain(brain: FederatedBrain): boolean;
-  confirmChatAccount(): Promise<void>;
   callAccount(call: ForwardedToolCall): Promise<CallToolResult>;
   saveFilesRead(
     result: CallToolResult,
@@ -354,9 +352,6 @@ export function createBrainRouting(options: BrainRoutingOptions): FederatedBrain
       return brain.folder === undefined ? undefined : { target: brain.folder };
     },
     isCloudBrain: (brain: FederatedBrain) => cloud?.owns(brain) ?? false,
-    async confirmChatAccount() {
-      await cloud?.api()?.credential();
-    },
     async callAccount(requested: ForwardedToolCall) {
       const call = options.prepareForward ? await options.prepareForward(requested) : requested;
       options.beforeForward?.(call);
@@ -592,32 +587,6 @@ export function createBrainDispatcher(
       throw error;
     }
   };
-  const chatOnAnotherAccount = async (call: ForwardedToolCall) => {
-    if (!env[CLOUD_SIGN_IN_FILE_ENV] || readFederatedMcpPointer(home) === undefined)
-      return undefined;
-    if (!listsBrains(call)) {
-      const selector = selectorOf(call) ?? pinnedBrain;
-      const place = await placeOf(brains, selector);
-      if (place.kind === 'local' || place.kind === 'refused') return undefined;
-      if (
-        place.kind === 'unsettled' &&
-        selector !== undefined &&
-        (await brains.formerAlias?.(selector))?.name === selector
-      )
-        return undefined;
-    }
-    try {
-      await brains.confirmChatAccount();
-      return undefined;
-    } catch (error) {
-      if (!(error instanceof FederatedBrainError)) throw error;
-      if (error.detail.code === 'local-connection-blocked') return undefined;
-      return toolResult({
-        error:
-          call.tool === 'exec' ? { ...error.detail, data: { appliedNothing: true } } : error.detail,
-      });
-    }
-  };
   const settingsOnThisComputer = (call: ForwardedToolCall) =>
     call.tool === 'settings' && options.deviceSettings?.handles(call.arguments) === true;
   const cloudApiCall = (call: ForwardedToolCall) =>
@@ -689,8 +658,6 @@ export function createBrainDispatcher(
       if (reached.kind === 'direct') return undefined;
       if (reached.kind === 'answered') return reached.result;
       if (cloudApiCall(call) || (await hostedOnCloudBrain(call))) return undefined;
-      const refused = await chatOnAnotherAccount(call);
-      if (refused !== undefined) return refused;
       const answered = await send(reached.gateway);
       if (answered !== undefined) return answered;
       if (attempt === 2 && (selected !== undefined || (await routeOf(call)).kind !== 'direct'))

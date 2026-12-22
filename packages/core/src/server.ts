@@ -369,6 +369,12 @@ export {
   writeStartFailure,
 } from './background-host/index.ts';
 export {
+  asChat,
+  type ChatGatewayClaim,
+  mintChatGatewayToken,
+  readChatGatewayToken,
+} from './chat-gateway-token.ts';
+export {
   type HiddenWindowsConsoleOptions,
   LOCAL_OP_PIPE_STDIO_OPTIONS,
   withHiddenWindowsConsole,

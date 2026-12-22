@@ -1,7 +1,10 @@
 import { homedir } from 'node:os';
 import { NATIVE_SIGN_IN_RESOURCE_PATH, parseCloudBrainUrl } from '@inkeep/openknowledge-core';
 import type { FetchLike } from '@inkeep/openknowledge-core/cloud-auth';
-import { CLOUD_SIGN_IN_FILE_RETRY_MS } from '@inkeep/openknowledge-core/cloud-token-client';
+import {
+  CLOUD_SIGN_IN_FILE_RETRY_MS,
+  currentChatEmail,
+} from '@inkeep/openknowledge-core/cloud-token-client';
 import {
   blockedAppConnectionMessage,
   type CloudTokenResult,
@@ -44,9 +47,15 @@ export async function createDesktopAuthHeaders(
       throw new DaemonAuthenticationError('Open OpenKnowledge and sign in, then retry.');
     if (result.kind === 'blocked') throw new Error(blockedAppConnectionMessage('sent'));
     if (result.kind === 'permission-denied') throw new Error(unsafeSignInSocketMessage('sent'));
+    if (result.kind === 'chat-on-other-account') {
+      const email = currentChatEmail();
+      throw new Error(
+        `This chat belongs to ${email === undefined ? 'the Cloud account it started under' : `the Cloud account ${email}`}, and OpenKnowledge is not signed in to it now. To keep going in this chat, switch back or sign in to ${email ?? 'that account'} in the app. Otherwise, start a new chat.`,
+      );
+    }
     if (result.kind === 'no-chat-sign-in')
       throw new Error(
-        `OpenKnowledge has not passed its sign-in to this chat, or the app is now signed in to a different account. Retry in about ${CLOUD_SIGN_IN_FILE_RETRY_MS / 1000} seconds; if it keeps failing, start a new chat.`,
+        `OpenKnowledge has not passed its sign-in to this chat yet. Retry in about ${CLOUD_SIGN_IN_FILE_RETRY_MS / 1000} seconds; if it keeps failing, sign in in the app or start a new chat.`,
       );
     if (result.kind !== 'token')
       throw new Error(

@@ -1,6 +1,11 @@
 import { timingSafeEqual } from 'node:crypto';
 import { isAbsolute } from 'node:path';
 import {
+  asChat,
+  type ChatGatewayClaim,
+  readChatGatewayToken,
+} from '@inkeep/openknowledge-core/chat-gateway-token';
+import {
   AGENT_CONNECTION_TYPES,
   CONNECTION_TYPE_HEADER,
   isAgentConnectionType,
@@ -135,7 +140,15 @@ export function createGatewayFetch(options: GatewayFetchOptions): GatewayFetch {
     }
     const expected = options.token();
     const presented = bearer(request);
-    if (expected === null || presented === null || !sameToken(presented, expected))
+    const chat: ChatGatewayClaim | null =
+      expected === null || presented === null || sameToken(presented, expected)
+        ? null
+        : readChatGatewayToken(presented, expected);
+    if (
+      expected === null ||
+      presented === null ||
+      (chat === null && !sameToken(presented, expected))
+    )
       return mcpTransportError(
         401,
         'token-invalid',
@@ -202,17 +215,19 @@ export function createGatewayFetch(options: GatewayFetchOptions): GatewayFetch {
       ...(acceptedConnectionId ? { connectionId: acceptedConnectionId } : {}),
     };
     const instructions = options.instructions?.();
-    return federated(request, body, options.projectsFor(scope), {
-      listChanged: true,
-      route: 'local-mcp',
-      identity: {
-        ...(acceptedConnectionId ? { connectionId: acceptedConnectionId } : {}),
-        ...(sessionName === null ? {} : { agentName: sessionName }),
-        ...(connectionType === undefined ? {} : { connectionType }),
-      },
-      ...(options.projectIndex ? { projectIndex: options.projectIndex } : {}),
-      ...(instructions ? { instructions } : {}),
-      ...(options.deviceSettings ? { deviceSettings: options.deviceSettings } : {}),
-    });
+    const serve = () =>
+      federated(request, body, options.projectsFor(scope), {
+        listChanged: true,
+        route: 'local-mcp',
+        identity: {
+          ...(acceptedConnectionId ? { connectionId: acceptedConnectionId } : {}),
+          ...(sessionName === null ? {} : { agentName: sessionName }),
+          ...(connectionType === undefined ? {} : { connectionType }),
+        },
+        ...(options.projectIndex ? { projectIndex: options.projectIndex } : {}),
+        ...(instructions ? { instructions } : {}),
+        ...(options.deviceSettings ? { deviceSettings: options.deviceSettings } : {}),
+      });
+    return chat === null ? serve() : asChat(chat.accountId, serve, chat.accountEmail);
   };
 }

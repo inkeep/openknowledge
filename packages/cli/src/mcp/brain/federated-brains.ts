@@ -1,5 +1,7 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { isAbsolute } from 'node:path';
 import { selectedCloudServer } from '@inkeep/openknowledge-core/brain-discovery';
+import { inChatScope } from '@inkeep/openknowledge-core/cloud-token-client';
 import {
   type CloudListReach,
   type CreateLocalBrainReply,
@@ -62,9 +64,24 @@ export interface RemoteBrains {
   ): ReturnType<FederatedBrains['call']>;
   callAccount?: FederatedBrains['callAccount'];
   target?(selector: string): Promise<FederatedBrain | undefined>;
+  chatRefusal?(): Promise<ToolError | undefined>;
   unreachable?(): boolean;
   snapshot?(): CloudSnapshot;
   readonly syncedFolder?: FederatedBrains['syncedFolder'];
+}
+
+export class ChatRefusal extends Error {
+  readonly refusal: ToolError;
+  constructor(refusal: ToolError) {
+    super(refusal.message);
+    this.refusal = refusal;
+  }
+}
+
+const callRefusals = new AsyncLocalStorage<{ refused?: ToolError }>();
+
+export function asBrainCall<T>(run: () => T): T {
+  return callRefusals.run({}, run);
 }
 
 export type CloudSignIn = 'never' | 'if-needed' | 'ask-again';
@@ -295,8 +312,23 @@ export function createFederatedLocalBrains(
       });
   };
 
+  const listCloud = async (
+    cloud: RemoteBrains,
+    listOptions: Parameters<RemoteBrains['list']>[0],
+  ): Promise<FederatedBrain[]> => {
+    const thisCall = callRefusals.getStore();
+    try {
+      const listed = await cloud.list(listOptions);
+      if (thisCall) thisCall.refused = undefined;
+      return listed;
+    } catch (error) {
+      if (!(error instanceof ChatRefusal)) throw error;
+      if (thisCall) thisCall.refused = error.refusal;
+      return [];
+    }
+  };
   const lookUpCloud = async (fresh = false) =>
-    (await options.cloud?.list({ signIn: 'never', fresh })) ?? [];
+    options.cloud === undefined ? [] : listCloud(options.cloud, { signIn: 'never', fresh });
   const cloudNamesKnown = () =>
     options.cloud === undefined ||
     options.cloud.complete() ||
@@ -527,7 +559,13 @@ export function createFederatedLocalBrains(
         const former = await local.pinnedFor(selector);
         return former ? { ok: true, project: former } : resolved;
       }
-      const [target] = await Promise.all([options.cloud?.target?.(selector), ready]);
+      let target: FederatedBrain | undefined;
+      try {
+        [target] = await Promise.all([options.cloud?.target?.(selector), ready]);
+      } catch (error) {
+        if (error instanceof ChatRefusal) return { ok: false, error: error.refusal };
+        throw error;
+      }
       if (target) return { ok: true, project: target };
       if (options.cloud === undefined) return undefined;
       const failed = brainListFailed(selector);
@@ -550,7 +588,15 @@ export function createFederatedLocalBrains(
     };
     if (options.cloud === undefined)
       return locals.length === 0 ? formerLocal() : resolveBrain(selector, locals);
-    const exact = await options.cloud.findById?.(selector);
+    let exact: Awaited<ReturnType<NonNullable<RemoteBrains['findById']>>>;
+    try {
+      exact = await options.cloud.findById?.(selector);
+    } catch (error) {
+      if (!(error instanceof ChatRefusal)) throw error;
+      return locals.length > 0
+        ? resolveBrain(selector, locals)
+        : { ok: false, error: error.refusal };
+    }
     if (exact === 'signed-out')
       return locals.length === 0
         ? ((await formerLocal()) ?? unknownName(selector, allLocal))
@@ -672,9 +718,10 @@ export function createFederatedLocalBrains(
         : undefined,
       remoteFailure,
       ...(namesCloudBrain ? [] : local.notices()),
-      selector !== undefined && options.cloud?.settled()?.reach === 'signed-out'
-        ? undefined
-        : options.cloud?.notice(),
+      callRefusals.getStore()?.refused?.message ??
+        (selector !== undefined && options.cloud?.settled()?.reach === 'signed-out'
+          ? undefined
+          : options.cloud?.notice()),
     ].filter((notice): notice is string => notice !== undefined);
   };
   let delivered = '';
@@ -698,7 +745,7 @@ export function createFederatedLocalBrains(
     async list(listOptions) {
       const locals = await localList();
       if (options.cloud === undefined) return locals;
-      if (options.deferRemoteCatalog === true && !options.cloud.complete()) {
+      if (options.deferRemoteCatalog === true && !options.cloud.complete() && !inChatScope()) {
         const cached = options.cloud.committed();
         refreshRemoteCatalog(
           listOptions?.fresh === true ? 'ask-again' : 'if-needed',
@@ -707,7 +754,7 @@ export function createFederatedLocalBrains(
         return [...locals, ...cached];
       }
       remoteCatalogFailure = undefined;
-      const cloud = await options.cloud.list({
+      const cloud = await listCloud(options.cloud, {
         signIn: listOptions?.fresh === true ? 'ask-again' : 'if-needed',
       });
       return [...locals, ...cloud];
@@ -754,6 +801,8 @@ export function createFederatedLocalBrains(
             ),
         }),
     async call(target, call) {
+      const thisCall = callRefusals.getStore();
+      if (thisCall) thisCall.refused = undefined;
       if (options.cloud?.owns(target)) {
         cloudBrainReached = true;
         return callerScope

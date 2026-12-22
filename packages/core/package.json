@@ -577,6 +577,12 @@
       "types": "./dist/cloud-request-headers.d.mts",
       "default": "./dist/cloud-request-headers.mjs"
     },
+    "./chat-gateway-token": {
+      "@inkeep/source": "./src/chat-gateway-token.ts",
+      "development": "./src/chat-gateway-token.ts",
+      "types": "./dist/chat-gateway-token.d.mts",
+      "default": "./dist/chat-gateway-token.mjs"
+    },
     "./cloud-token-client": {
       "@inkeep/source": "./src/cloud-token-client.ts",
       "development": "./src/cloud-token-client.ts",

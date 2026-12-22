@@ -15,6 +15,7 @@ import {
   CLOUD_SIGN_IN_FILE_ENV,
   type CloudTokenResult,
   readCloudSignInFile,
+  requestAppAccount,
   requestCloudTokenResult,
 } from '@inkeep/openknowledge-core/cloud-token-client';
 import { serveCloudTokens } from '@inkeep/openknowledge-core/server';
@@ -53,6 +54,8 @@ async function until(check: () => boolean | Promise<boolean>) {
     await new Promise((resolve) => setImmediate(resolve));
   }
 }
+const savedRecord = async (path: string): Promise<unknown> =>
+  JSON.parse(await readFile(path, 'utf8'));
 const gone = (path: string) =>
   stat(path).then(
     () => false,
@@ -127,7 +130,7 @@ test.skipIf(process.platform === 'win32')(
 );
 
 test.skipIf(process.platform === 'win32')(
-  'a refresh that answers for another signed-in account removes the chat file instead of rewriting it',
+  "a refresh that answers for another signed-in account drops the token from the chat file and keeps the chat's account",
   async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const results = [accountToken('first', 'account-a'), accountToken('other', 'account-b')];
@@ -143,7 +146,8 @@ test.skipIf(process.platform === 'win32')(
     expect(readCloudSignInFile(path, RESOURCE)?.token).toBe('first');
     await vi.advanceTimersByTimeAsync(542_000);
     await until(() => calls === 2 && issues.length === 1);
-    expect(await gone(path)).toBe(true);
+    expect(readCloudSignInFile(path, RESOURCE)).toBeUndefined();
+    expect(await savedRecord(path)).toEqual({ resource: RESOURCE, accountId: 'account-a' });
     expect(issues.map(({ threadId, kind }) => ({ threadId, kind }))).toEqual([
       { threadId: 'thread-1', kind: 'signed-out' },
     ]);
@@ -214,10 +218,15 @@ test.skipIf(process.platform === 'win32')(
   },
 );
 
-test('a chat with no Cloud sign-in can still reach the app on this computer, with no file written', async () => {
+test('a Windows chat with no Cloud sign-in can still reach the app on this computer, with no file written', async () => {
   const dir = await root();
   const requestToken = vi.fn(async () => token('t'));
-  const signIns = createThreadSignIns(() => undefined, { prefix, root: dir, requestToken });
+  const signIns = createThreadSignIns(() => undefined, {
+    prefix,
+    root: dir,
+    requestToken,
+    platform: 'win32',
+  });
   expect(signIns.wholeHosts).toEqual(['localhost', '127.0.0.1']);
   expect(await signIns.threadEnv('thread-1')).toEqual({});
   await signIns.end('thread-1');
@@ -410,18 +419,31 @@ test.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
   },
 );
 
-async function appSignedInAs(home: string, start: { token: string; accountId: string }) {
+async function appSignedInAs(
+  home: string,
+  start: { token: string; accountId: string; email?: string } | null,
+) {
   const app = { current: start };
-  const server = await serveCloudTokens(home, async () => ({
-    ...app.current,
-    expiresAt: Date.now() + 600_000,
-  }));
+  const server = await serveCloudTokens(
+    home,
+    async () => {
+      if (app.current === null) return null;
+      const { email: _, ...signedIn } = app.current;
+      return { ...signedIn, expiresAt: Date.now() + 600_000 };
+    },
+    {
+      account: async () =>
+        app.current === null
+          ? { kind: 'signed-out' }
+          : { kind: 'account', email: app.current.email ?? null },
+    },
+  );
   onTestFinished(() => new Promise<void>((resolve) => server.close(() => resolve())));
   return app;
 }
 
 test.skipIf(process.platform === 'win32')(
-  'a chat started as one account gets no token for the account the app switches to, through its file or the app',
+  'a chat started as one account gets no token for the account the app switches to, through its file or the app, and still knows its account',
   async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const home = await root();
@@ -438,11 +460,11 @@ test.skipIf(process.platform === 'win32')(
     expect(await lookup(RESOURCE)).toMatchObject({ kind: 'token', token: 'account-a-token' });
     expect(await lookup(API_RESOURCE)).toMatchObject({ kind: 'token', token: 'account-a-token' });
     app.current = { token: 'account-b-token', accountId: 'account-b' };
-    expect(await lookup(API_RESOURCE)).toEqual({ kind: 'no-chat-sign-in' });
+    expect(await lookup(API_RESOURCE)).toEqual({ kind: 'chat-on-other-account' });
     await vi.advanceTimersByTimeAsync(542_000);
     await until(() => issues.length === 1);
-    expect(await lookup(RESOURCE)).toEqual({ kind: 'no-chat-sign-in' });
-    expect(await lookup(API_RESOURCE)).toEqual({ kind: 'no-chat-sign-in' });
+    expect(await lookup(RESOURCE)).toEqual({ kind: 'chat-on-other-account' });
+    expect(await lookup(API_RESOURCE)).toEqual({ kind: 'chat-on-other-account' });
     expect(await requestCloudTokenResult(home, RESOURCE, { env: {} })).toMatchObject({
       kind: 'token',
       token: 'account-b-token',
@@ -479,5 +501,225 @@ test.skipIf(process.platform === 'win32')(
       token: 'account-a-token',
     });
     await signIns.end('thread-1');
+  },
+);
+
+test.skipIf(process.platform === 'win32')(
+  'a resumed chat keeps the account it started under: no token while the app is on another, and its token again once the app is back',
+  async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    let answer = accountToken('account-b-token', 'account-b');
+    const issues: ThreadSignInIssue[] = [];
+    const signIns = createThreadSignIns(() => RESOURCE, {
+      prefix,
+      root: await root(),
+      requestToken: async () => answer,
+      onIssue: (issue) => issues.push(issue),
+    });
+    const path = (await signIns.threadEnv('thread-1', 'account-a'))[CLOUD_SIGN_IN_FILE_ENV] ?? '';
+    expect(await signIns.threadAccount('thread-1')).toBe('account-a');
+    expect(readCloudSignInFile(path, RESOURCE)).toBeUndefined();
+    expect(await savedRecord(path)).toEqual({ resource: RESOURCE, accountId: 'account-a' });
+    expect(issues).toEqual([{ threadId: 'thread-1', kind: 'signed-out' }]);
+    answer = accountToken('account-a-token', 'account-a');
+    await vi.advanceTimersByTimeAsync(30_000);
+    await until(() => readCloudSignInFile(path, RESOURCE)?.token === 'account-a-token');
+    await signIns.end('thread-1');
+  },
+);
+
+test.skipIf(process.platform === 'win32')(
+  "a new chat's account is the one its first sign-in names",
+  async () => {
+    const signIns = createThreadSignIns(() => RESOURCE, {
+      prefix,
+      root: await root(),
+      requestToken: async () => accountToken('account-b-token', 'account-b'),
+    });
+    await signIns.threadEnv('thread-1');
+    expect(await signIns.threadAccount('thread-1')).toBe('account-b');
+    expect(await signIns.threadAccount('thread-2')).toBeUndefined();
+    await signIns.end('thread-1');
+  },
+);
+
+test.skipIf(process.platform === 'win32')(
+  'a new chat whose first sign-in fetch finds no account stays without one, and gets no token when the app later answers for an account',
+  async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const results: CloudTokenResult[] = [
+      { kind: 'unavailable' },
+      accountToken('account-a-token', 'account-a'),
+    ];
+    let calls = 0;
+    const issues: ThreadSignInIssue[] = [];
+    const signIns = createThreadSignIns(() => RESOURCE, {
+      prefix,
+      root: await root(),
+      requestToken: async () => results[Math.min(calls++, results.length - 1)] as CloudTokenResult,
+      onIssue: (issue) => issues.push(issue),
+    });
+    const path = (await signIns.threadEnv('thread-1'))[CLOUD_SIGN_IN_FILE_ENV] ?? '';
+    expect(await signIns.threadAccount('thread-1')).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(30_000);
+    await until(() => issues.length === 2 || readCloudSignInFile(path, RESOURCE) !== undefined);
+    expect(readCloudSignInFile(path, RESOURCE)).toBeUndefined();
+    expect(issues.map(({ kind }) => kind)).toEqual(['unavailable', 'signed-out']);
+    expect(await signIns.threadAccount('thread-1')).toBeUndefined();
+    await signIns.end('thread-1');
+  },
+);
+
+test.skipIf(process.platform === 'win32')(
+  'a chat that ends during its first sign-in fetch still settles its account',
+  async () => {
+    const { promise: held, resolve: answer } = Promise.withResolvers<void>();
+    const signIns = createThreadSignIns(() => RESOURCE, {
+      prefix,
+      root: await root(),
+      launchWaitMs: 1,
+      requestToken: async () => {
+        await held;
+        return accountToken('account-a-token', 'account-a');
+      },
+    });
+    onTestFinished(() => answer());
+    await signIns.threadEnv('thread-1');
+    const account = signIns.threadAccount('thread-1');
+    await signIns.end('thread-1');
+    expect(await account).toBeUndefined();
+  },
+);
+
+test.skipIf(process.platform === 'win32')(
+  'a chat whose app signs out is refused, and the same chat is served again once the app signs back in to its account',
+  async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const home = await root();
+    const app = await appSignedInAs(home, {
+      token: 'account-a-token',
+      accountId: 'account-a',
+      email: 'jane@example.com',
+    });
+    const issues: ThreadSignInIssue[] = [];
+    const signIns = createThreadSignIns(() => RESOURCE, {
+      prefix,
+      root: await root(),
+      requestToken: (_, resource, options) => requestCloudTokenResult(home, resource, options),
+      requestAccount: (_, resource) => requestAppAccount(home, resource),
+      onIssue: (issue) => issues.push(issue),
+    });
+    const env = await signIns.threadEnv('thread-1');
+    const lookup = () => requestCloudTokenResult(home, RESOURCE, { env });
+    expect(await lookup()).toMatchObject({ kind: 'token', token: 'account-a-token' });
+    expect(signIns.threadEmail('thread-1')).toBe('jane@example.com');
+
+    app.current = null;
+    await vi.advanceTimersByTimeAsync(542_000);
+    await until(() => issues.length === 1);
+    expect(await lookup()).toEqual({ kind: 'signed-out' });
+    expect(await savedRecord(env[CLOUD_SIGN_IN_FILE_ENV] ?? '')).toEqual({
+      resource: RESOURCE,
+      accountId: 'account-a',
+      accountEmail: 'jane@example.com',
+    });
+
+    app.current = { token: 'account-a-token-2', accountId: 'account-a', email: 'jane@example.com' };
+    expect(await lookup()).toMatchObject({ kind: 'token', token: 'account-a-token-2' });
+    await vi.advanceTimersByTimeAsync(30_000);
+    await until(
+      () =>
+        readCloudSignInFile(env[CLOUD_SIGN_IN_FILE_ENV] ?? '', RESOURCE)?.token ===
+        'account-a-token-2',
+    );
+    expect(await lookup()).toMatchObject({ kind: 'token', token: 'account-a-token-2' });
+    await signIns.end('thread-1');
+  },
+);
+
+test.skipIf(process.platform === 'win32')(
+  "a chat records its account's email only when the app is still on that account after the email lookup",
+  async () => {
+    const home = await root();
+    const app = await appSignedInAs(home, {
+      token: 'account-a-token',
+      accountId: 'account-a',
+      email: 'jane@example.com',
+    });
+    const signIns = createThreadSignIns(() => RESOURCE, {
+      prefix,
+      root: await root(),
+      requestToken: (_, resource, options) => requestCloudTokenResult(home, resource, options),
+      requestAccount: async () => {
+        app.current = {
+          token: 'account-b-token',
+          accountId: 'account-b',
+          email: 'sam@example.com',
+        };
+        return { kind: 'account', email: 'sam@example.com' };
+      },
+    });
+    const env = await signIns.threadEnv('thread-1');
+    expect(await signIns.threadAccount('thread-1')).toBe('account-a');
+    expect(signIns.threadEmail('thread-1')).toBeUndefined();
+    const record = await savedRecord(env[CLOUD_SIGN_IN_FILE_ENV] ?? '');
+    expect(record).toMatchObject({ accountId: 'account-a', token: 'account-a-token' });
+    expect(record).not.toHaveProperty('accountEmail');
+    await signIns.end('thread-1');
+  },
+);
+
+test.skipIf(process.platform === 'win32')(
+  'a chat started while the app is signed out gets a file naming its saved account or none, and the saved account gets its token once the app signs in to it',
+  async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const home = await root();
+    let resource: string | undefined;
+    const requestToken = vi.fn(async () => accountToken('account-a-token', 'account-a'));
+    const signIns = createThreadSignIns(() => resource, {
+      prefix,
+      root: await root(),
+      requestToken,
+    });
+    const resumed = await signIns.threadEnv('thread-1', 'account-a');
+    const started = await signIns.threadEnv('thread-2');
+    expect(await savedRecord(resumed[CLOUD_SIGN_IN_FILE_ENV] ?? '')).toEqual({
+      accountId: 'account-a',
+    });
+    expect(await signIns.threadAccount('thread-2')).toBeUndefined();
+    expect(await requestCloudTokenResult(home, RESOURCE, { env: started })).toEqual({
+      kind: 'no-chat-sign-in',
+    });
+    expect(requestToken).not.toHaveBeenCalled();
+
+    resource = RESOURCE;
+    await vi.advanceTimersByTimeAsync(30_000);
+    const path = resumed[CLOUD_SIGN_IN_FILE_ENV] ?? '';
+    await until(() => readCloudSignInFile(path, RESOURCE)?.token === 'account-a-token');
+    expect(readCloudSignInFile(started[CLOUD_SIGN_IN_FILE_ENV] ?? '', RESOURCE)).toBeUndefined();
+    await signIns.end('thread-1');
+    await signIns.end('thread-2');
+  },
+);
+
+test.skipIf(process.platform === 'win32')(
+  'an embedded terminal whose first sign-in fetch fails gets its token once the app answers',
+  async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const results: CloudTokenResult[] = [
+      { kind: 'unavailable' },
+      accountToken('account-a-token', 'account-a'),
+    ];
+    let calls = 0;
+    const signIns = createThreadSignIns(() => RESOURCE, {
+      prefix,
+      root: await root(),
+      requestToken: async () => results[Math.min(calls++, results.length - 1)] as CloudTokenResult,
+    });
+    const path = (await signIns.threadEnv('terminal-1'))[CLOUD_SIGN_IN_FILE_ENV] ?? '';
+    expect(readCloudSignInFile(path, RESOURCE)).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(30_000);
+    await until(() => readCloudSignInFile(path, RESOURCE)?.token === 'account-a-token');
+    await signIns.end('terminal-1');
   },
 );
