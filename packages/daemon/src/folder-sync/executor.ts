@@ -267,7 +267,7 @@ export interface OperationHooks {
   ): Promise<LocalPhase>;
 }
 
-export type RecoveryResult = 'resolved' | 'unresolved';
+export type RecoveryResult = 'resolved' | 'unresolved' | 'revoked';
 
 export interface FolderSyncExecutorDeps {
   readonly api: FolderSyncApi;
@@ -930,11 +930,58 @@ export class FolderSyncExecutor {
     return true;
   }
 
+  async recoverRevoked(batch: JournalBatch): Promise<RecoveryResult> {
+    this.#journal.markInterrupted(batch.batchKey);
+    if (batch.state === 'intent') {
+      this.#journal.markAcknowledged(batch.batchKey);
+      this.#changed();
+      return 'resolved';
+    }
+    if (batch.state === 'open' && !(await this.#recoverTerminal(batch))) return 'unresolved';
+    return this.#finishRecovery(batch.batchKey);
+  }
+
+  async #intentBinding(batch: JournalBatch): Promise<'active' | 'unknown' | 'revoked'> {
+    const stored = this.#journal.readBinding();
+    if (
+      stored?.identity?.bindingId !== batch.identity.bindingId ||
+      stored.identity.incarnationId !== batch.identity.incarnationId
+    )
+      return 'revoked';
+    try {
+      const current = await this.#api.registerBinding(stored.clientBindingId);
+      if (current.status === 'revoked') return 'revoked';
+      if (current.status !== 'active') return 'unknown';
+      return current.id === batch.identity.bindingId &&
+        current.incarnationId === batch.identity.incarnationId
+        ? 'active'
+        : 'revoked';
+    } catch (error) {
+      const failure = failureOf(error);
+      if (failure?.kind === 'refused' && failure.reason === 'binding_revoked') return 'revoked';
+      const retryAfterMs = retryAfterOf(failure ?? null);
+      if (retryAfterMs !== null) this.#retryAfter(retryAfterMs);
+      throw error;
+    }
+  }
+
   async recover(batchKey: string, applied?: OperationHooks['applied']): Promise<RecoveryResult> {
     let batch = this.#read(batchKey);
     if (batch.state === 'acknowledged') return 'resolved';
     if (batch.state === 'intent') {
+      const status = await this.#intentBinding(batch);
+      if (status === 'unknown') return 'unresolved';
+      if (status === 'revoked') {
+        await this.recoverRevoked(batch);
+        return 'revoked';
+      }
       const registered = await this.#registerJournaled(batch);
+      if (
+        registered.kind === 'refused' &&
+        registered.failure.kind === 'refused' &&
+        registered.failure.reason === 'binding_revoked'
+      )
+        return 'revoked';
       if (registered.kind === 'refused')
         return registered.failure.kind === 'client-outdated' ? 'unresolved' : 'resolved';
       if (registered.kind === 'unknown' || registered.kind === 'blocked') return 'unresolved';
@@ -946,7 +993,14 @@ export class FolderSyncExecutor {
       if (result === 'open' || (result === 'forbidden' && !(await this.#recoverTerminal(batch))))
         return 'unresolved';
     }
-    batch = this.#read(batchKey);
+    return this.#finishRecovery(batchKey, applied);
+  }
+
+  async #finishRecovery(
+    batchKey: string,
+    applied?: OperationHooks['applied'],
+  ): Promise<RecoveryResult> {
+    const batch = this.#read(batchKey);
     for (const operation of batch.operations) {
       if (operation.remote !== 'applied' || operation.localPhase !== 'pending') continue;
       const receipt = operation.receipt;

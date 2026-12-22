@@ -6173,6 +6173,9 @@ msgstr "تحرير {tag}"
 msgid "Edit a copy"
 msgstr "تحرير نسخة"
 
+msgid "Edit access to this brain changed, so sync stopped. Local files are kept. Once you can edit this brain, restart the app to review changes before they sync."
+msgstr "تغيّرت صلاحية التعديل على هذا الدماغ، لذا توقفت المزامنة. يتم الاحتفاظ بالملفات المحلية. عندما تتمكن من تعديل هذا الدماغ، أعد تشغيل التطبيق لمراجعة التغييرات قبل مزامنتها."
+
 msgid "Edit and resend"
 msgstr "تعديل وإعادة الإرسال"
 
@@ -15023,9 +15026,6 @@ msgstr "رفضت السحابة هذه المراجعة. تحقق من دماغ�
 
 msgid "The cloud returned a sync setup it had just refused. Keep local files and retained edits, and contact support to repair it."
 msgstr "أعادت السحابة إعداد مزامنة كانت قد رفضته للتو. احتفظ بالملفات المحلية والتعديلات المحتفَظ بها، وتواصل مع الدعم لإصلاحه."
-
-msgid "The cloud revoked this folder's sync setup. Keep local files and retained edits, and contact support to restore syncing."
-msgstr "ألغت السحابة إعداد مزامنة هذا المجلد. احتفظ بالملفات المحلية والتعديلات المحتفَظ بها، وتواصل مع الدعم لاستعادة المزامنة."
 
 msgid "The cloud runs an older version than this app, so {fileName} wasn't uploaded. Try again once the cloud is updated."
 msgstr "تعمل السحابة بنسخة أقدم من هذا التطبيق، لذلك لم يتم رفع {fileName}. حاول مرة أخرى بعد تحديث السحابة."

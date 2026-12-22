@@ -181,7 +181,7 @@ export const ERROR_NAMES = {
   'folder-sync-batch-state': 'The folder sync batch is not in a state that allows this step.',
   'folder-sync-binding-not-current':
     'The folder sync binding was replaced, revoked or never registered.',
-  'folder-sync-binding-revoked': 'The folder sync binding was replaced.',
+  'folder-sync-binding-revoked': 'The folder sync binding was revoked.',
   'folder-sync-blocked-by-git': 'Git prevents folder sync from choosing a branch.',
   'folder-sync-dependency-pending':
     'An operation this folder sync operation depends on is not applied yet.',

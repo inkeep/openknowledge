@@ -8,7 +8,7 @@ import {
 import { afterEach, expect, test } from 'vitest';
 import { applyLocalBrainMigrations } from '../db/migrate.ts';
 import { type BrainDb, openNodeSqliteDb } from '../db/open.ts';
-import { createSqliteFolderSyncStore } from './store.ts';
+import { createSqliteFolderSyncStore, revokeFolderSyncBindings } from './store.ts';
 
 const BRAIN = '12345678-1234-4234-8234-123456789012';
 const ITEM = '0b8f6a4e-2a51-4a37-9a5e-0c9b1f1d2a01';
@@ -366,13 +366,23 @@ test('the finalize head names the received pages of a staged batch and loads the
   });
 });
 
-test.for(['seal', 'replace', 'seal then acknowledge'] as const)(
+test.for(['seal', 'replace', 'revocation', 'seal then acknowledge'] as const)(
   'after a %s the finalize head reports the batch past staging',
   async (transition) => {
-    const { store } = await storeOn();
+    const { db, store } = await storeOn();
     const { lookup, page } = await stagedBatch(store, 1);
     await page(0, ['a']);
-    if (transition === 'replace') {
+    if (transition === 'revocation') {
+      const register = (principalId: string) =>
+        store.registerBinding({ principalId, clientBindingId: 'client', protocol: 1 });
+      const other = await register('other');
+      if (!other.ok) throw new Error(other.reason);
+      await db.transaction((tx) =>
+        revokeFolderSyncBindings(tx, { brainId: BRAIN, principalId: 'owner', now: db.now() }),
+      );
+      expect(await register('owner')).toEqual({ ok: false, reason: 'binding-revoked' });
+      expect(await register('other')).toEqual({ ...other, created: false });
+    } else if (transition === 'replace') {
       const replaced = await store.replaceBinding({
         principalId: 'owner',
         bindingId: lookup.bindingId,

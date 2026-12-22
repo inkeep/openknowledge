@@ -6173,6 +6173,9 @@ msgstr "{tag} 편집"
 msgid "Edit a copy"
 msgstr "복사본 편집"
 
+msgid "Edit access to this brain changed, so sync stopped. Local files are kept. Once you can edit this brain, restart the app to review changes before they sync."
+msgstr "이 브레인의 편집 권한이 변경되어 동기화가 중지되었습니다. 로컬 파일은 유지됩니다. 이 브레인을 편집할 수 있게 되면 앱을 다시 시작하여 동기화 전에 변경 사항을 검토하세요."
+
 msgid "Edit and resend"
 msgstr "편집하여 다시 보내기"
 
@@ -15023,9 +15026,6 @@ msgstr "클라우드에서 이 검토를 거부했습니다. 다시 시도하기
 
 msgid "The cloud returned a sync setup it had just refused. Keep local files and retained edits, and contact support to repair it."
 msgstr "클라우드가 방금 거부한 동기화 설정을 반환했습니다. 로컬 파일과 보존된 편집 내용을 유지하고 지원팀에 문의하여 복구하세요."
-
-msgid "The cloud revoked this folder's sync setup. Keep local files and retained edits, and contact support to restore syncing."
-msgstr "클라우드가 이 폴더의 동기화 설정을 취소했습니다. 로컬 파일과 보존된 편집 내용을 유지하고 지원팀에 문의하여 동기화를 복원하세요."
 
 msgid "The cloud runs an older version than this app, so {fileName} wasn't uploaded. Try again once the cloud is updated."
 msgstr "클라우드가 이 앱보다 오래된 버전을 실행 중이어서 {fileName} 파일이 업로드되지 않았습니다. 클라우드가 업데이트된 후 다시 시도하세요."

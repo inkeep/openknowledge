@@ -216,7 +216,7 @@ function conflictRefusal<Refusal extends ConflictRefusal>(
   switch (narrowed.reason) {
     case 'binding-revoked':
       return causeError('FOLDER_SYNC_BINDING_REVOKED', {
-        message: 'The folder sync binding was replaced and cannot be used again.',
+        message: 'The folder sync binding was revoked and cannot be used again.',
       });
     case 'stale-incarnation':
       return causeError('FOLDER_SYNC_STALE_INCARNATION', {

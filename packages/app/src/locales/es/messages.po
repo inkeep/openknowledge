@@ -6173,6 +6173,9 @@ msgstr "Editar {tag}"
 msgid "Edit a copy"
 msgstr "Editar una copia"
 
+msgid "Edit access to this brain changed, so sync stopped. Local files are kept. Once you can edit this brain, restart the app to review changes before they sync."
+msgstr "El acceso de edición a este cerebro cambió, así que la sincronización se detuvo. Los archivos locales se conservan. Cuando puedas editar este cerebro, reinicia la aplicación para revisar los cambios antes de que se sincronicen."
+
 msgid "Edit and resend"
 msgstr "Editar y reenviar"
 
@@ -15023,9 +15026,6 @@ msgstr "La nube rechazó esta revisión. Comprueba tu cerebro en la nube antes d
 
 msgid "The cloud returned a sync setup it had just refused. Keep local files and retained edits, and contact support to repair it."
 msgstr "La nube devolvió una configuración de sincronización que acababa de rechazar. Conserva los archivos locales y las ediciones retenidas, y contacta con soporte para repararla."
-
-msgid "The cloud revoked this folder's sync setup. Keep local files and retained edits, and contact support to restore syncing."
-msgstr "La nube revocó la configuración de sincronización de esta carpeta. Conserva los archivos locales y las ediciones retenidas, y contacta con soporte para restablecer la sincronización."
 
 msgid "The cloud runs an older version than this app, so {fileName} wasn't uploaded. Try again once the cloud is updated."
 msgstr "La nube ejecuta una versión más antigua que la de esta aplicación, así que {fileName} no se subió. Inténtalo de nuevo cuando la nube se actualice."

@@ -510,7 +510,7 @@ function holdCopyOf(hold: CloudFolderSafetyHold, appUpdateRequired: boolean): Cl
       if (category === 'revoked')
         return {
           title: t`Sync state needs repair`,
-          explanation: t`The cloud revoked this folder's sync setup. Keep local files and retained edits, and contact support to restore syncing.`,
+          explanation: t`Edit access to this brain changed, so sync stopped. Local files are kept. Once you can edit this brain, restart the app to review changes before they sync.`,
           action: null,
         };
       if (category === 'replacement')

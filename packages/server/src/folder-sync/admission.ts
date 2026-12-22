@@ -238,6 +238,8 @@ export function createFolderSyncAdmission(options: {
     evidence: FolderSyncConnectionEvidence,
     surface: FolderSyncMutationSurface,
   ): FolderSyncAdmissionRefusal | undefined => {
+    if (evidence.purpose === 'daemon-legacy' && evidence.reason === 'binding-revoked')
+      return evidence.reason;
     if (mode === 'off') return undefined;
     switch (evidence.purpose) {
       case 'other':
@@ -278,16 +280,13 @@ export function createFolderSyncAdmission(options: {
     revalidate,
     refusal,
     async admitRequest(headers, principalId, surface) {
-      if (enforcement === 'off' || !isOfficialDaemonUserAgent(headers.get('user-agent')))
-        return undefined;
       return logRefusal(surface, refusal(await classify(headers, principalId), surface));
     },
     async admitStaging(headers, principalId, association) {
-      if (enforcement === 'off' || !isOfficialDaemonUserAgent(headers.get('user-agent')))
-        return undefined;
       const evidence = await classify(headers, principalId);
       if (evidence.purpose !== 'daemon-folder-sync')
         return logRefusal('asset-staging', refusal(evidence, 'asset-publication'));
+      if (enforcement === 'off') return undefined;
       return logRefusal(
         'asset-staging',
         association?.bindingId === evidence.bindingId ? undefined : 'operation-required',

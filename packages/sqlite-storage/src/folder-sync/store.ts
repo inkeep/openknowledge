@@ -204,6 +204,23 @@ function ownedBinding(
   return row?.principal_id === principalId ? row : undefined;
 }
 
+export function revokeFolderSyncBindings(
+  tx: BrainTransaction,
+  { brainId, principalId, now }: { brainId: string; principalId: string; now: number },
+): number {
+  const retired = tx.query<{ binding_id: string }>(
+    `UPDATE sync_bindings SET status = 'revoked', revoked_at = ?
+     WHERE brain_id = ? AND principal_id = ? AND status = 'active'
+     RETURNING binding_id`,
+    [now, brainId, principalId],
+  );
+  for (const { binding_id } of retired.rows) {
+    const open = readOpenBatchRow(tx, binding_id);
+    if (open !== undefined) sealOpenBatch(tx, open, now);
+  }
+  return retired.rows.length;
+}
+
 export function createSqliteFolderSyncStore(
   db: BrainDb,
   brainId: string,
@@ -290,9 +307,8 @@ export function createSqliteFolderSyncStore(
         if (old === undefined) return { ok: false, reason: 'binding-not-found' };
         if (old.incarnation_id !== expectedIncarnationId)
           return { ok: false, reason: 'stale-incarnation', incarnationId: old.incarnation_id };
-        if (old.status === 'revoked') {
-          const replacement =
-            old.replaced_by === null ? undefined : readBindingRow(tx, brainId, old.replaced_by);
+        if (old.replaced_by !== null) {
+          const replacement = readBindingRow(tx, brainId, old.replaced_by);
           if (replacement?.client_binding_id !== clientBindingId)
             return { ok: false, reason: 'replacement-conflict' };
           const sealed =
@@ -313,9 +329,9 @@ export function createSqliteFolderSyncStore(
         if (open !== undefined) sealOpenBatch(tx, open, now);
         const replacement = insertBinding(tx, brainId, principalId, clientBindingId, now);
         tx.query(
-          `UPDATE sync_bindings SET status = 'revoked', revoked_at = ?, replaced_by = ?,
+          `UPDATE sync_bindings SET status = 'revoked', revoked_at = COALESCE(revoked_at, ?), replaced_by = ?,
              replacement_sealed_batch_id = ?
-           WHERE binding_id = ? AND status = 'active'`,
+           WHERE binding_id = ? AND replaced_by IS NULL`,
           [now, replacement.binding_id, open?.batch_id ?? null, old.binding_id],
         );
         const revoked = readBindingRow(tx, brainId, old.binding_id);

@@ -112,7 +112,6 @@ export function createFolderSyncSocketAdmission(options: {
       async beforeSync({ documentName, document, connection, type, payload }: beforeSyncPayload) {
         if (type !== messageYjsSyncStep2 && type !== messageYjsUpdate) return;
         if (parseRoomName(documentName).kind === 'system') return;
-        if (admission.enforcement === 'off') return;
         const state = (connection.context as StateCarrier)?.[FOLDER_SYNC_SOCKET_STATE];
         const evidence: FolderSyncConnectionEvidence =
           state === undefined

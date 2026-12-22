@@ -4104,6 +4104,7 @@ export class SyncCoordinator {
     if (
       batches.some(
         (batch) =>
+          batch.identity.bindingId !== this.#folderSync.session.identity?.bindingId ||
           batch.state !== 'acknowledged' ||
           batch.operations.some((op) => op.remote !== 'applied' || op.localPhase === 'pending'),
       )
@@ -11571,6 +11572,7 @@ export class SyncCoordinator {
     source?: Y.Doc | 'created',
     onMetadataConfirmed?: () => void,
   ): Promise<GuardedDocConnection> {
+    await this.#negotiateBeforeBind(documentPath);
     await this.#reserveBindingSlot();
     const doc = source === 'created' ? undefined : source;
     return bindGuardedDoc({
@@ -11589,6 +11591,20 @@ export class SyncCoordinator {
       ...(this.#config.transport && { transport: this.#config.transport }),
       ...this.#bindTimeouts(documentPath),
     });
+  }
+
+  async #negotiateBeforeBind(documentPath: string): Promise<void> {
+    const heldBefore = this.#holdClosed();
+    const negotiated = await this.#folderSync.session.ready().then(
+      () => true,
+      (error: unknown) => {
+        if (error instanceof FolderSyncNotReadyError) return false;
+        throw error;
+      },
+    );
+    if (!heldBefore && this.#holdClosed())
+      assertAdmitted(this.#gate.require('remote-document-send', { documentPath }));
+    if (!negotiated) throw new CollaborationUnavailableError(documentPath);
   }
 
   #bindTimeouts(documentPath: string): { syncTimeoutMs?: number; existenceTimeoutMs?: number } {
@@ -12344,8 +12360,10 @@ export class SyncCoordinator {
 
   #readAtServerPath(client: CollisionServerClient): CollisionServerClient {
     return {
-      fetchServerDoc: (documentPath, relPath) =>
-        client.fetchServerDoc(documentPath, this.#serverPathOf(documentPath, relPath)),
+      fetchServerDoc: async (documentPath, relPath) => {
+        await this.#negotiateBeforeBind(documentPath);
+        return client.fetchServerDoc(documentPath, this.#serverPathOf(documentPath, relPath));
+      },
     };
   }
 

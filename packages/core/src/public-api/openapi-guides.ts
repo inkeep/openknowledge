@@ -96,7 +96,8 @@ const FOLDER_SYNC_STAGING_REFUSALS = {
     'Your account has no matching binding in this brain. Register the folder again',
   batch_not_found: 'The binding has no matching batch',
   operation_not_found: 'The batch has no matching operation',
-  binding_revoked: 'The binding was replaced. Use the new binding',
+  binding_revoked:
+    'The binding was revoked. Use its replacement if it has one, or register the folder again',
   stale_incarnation: 'This binding version is out of date',
   batch_staging: 'The batch is still receiving pages. Finalize it first',
   batch_closed: 'The batch is closed and cannot publish any more changes',

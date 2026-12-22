@@ -6173,6 +6173,9 @@ msgstr "{tag} সম্পাদনা করুন"
 msgid "Edit a copy"
 msgstr "একটি অনুলিপি সম্পাদনা করুন"
 
+msgid "Edit access to this brain changed, so sync stopped. Local files are kept. Once you can edit this brain, restart the app to review changes before they sync."
+msgstr "এই ব্রেইনে সম্পাদনার অ্যাক্সেস বদলে গেছে, তাই সিঙ্ক বন্ধ হয়েছে। লোকাল ফাইলগুলো রাখা আছে। এই ব্রেইন সম্পাদনা করতে পারলে, সিঙ্ক হওয়ার আগে পরিবর্তনগুলো পর্যালোচনা করতে অ্যাপ আবার চালু করুন।"
+
 msgid "Edit and resend"
 msgstr "সম্পাদনা করে আবার পাঠান"
 
@@ -15023,9 +15026,6 @@ msgstr "ক্লাউড এই পর্যালোচনা প্রত্
 
 msgid "The cloud returned a sync setup it had just refused. Keep local files and retained edits, and contact support to repair it."
 msgstr "ক্লাউড এমন একটি সিঙ্ক সেটআপ ফিরিয়ে দিয়েছে যা সে এইমাত্র প্রত্যাখ্যান করেছিল। লোকাল ফাইল ও রেখে দেওয়া সম্পাদনাগুলো রাখুন, এবং মেরামতের জন্য সহায়তা দলের সঙ্গে যোগাযোগ করুন।"
-
-msgid "The cloud revoked this folder's sync setup. Keep local files and retained edits, and contact support to restore syncing."
-msgstr "ক্লাউড এই ফোল্ডারের সিঙ্ক সেটআপ বাতিল করেছে। লোকাল ফাইল ও রেখে দেওয়া সম্পাদনাগুলো রাখুন, এবং সিঙ্ক ফিরিয়ে আনতে সহায়তা দলের সঙ্গে যোগাযোগ করুন।"
 
 msgid "The cloud runs an older version than this app, so {fileName} wasn't uploaded. Try again once the cloud is updated."
 msgstr "ক্লাউডে এই অ্যাপের চেয়ে পুরোনো সংস্করণ চলছে, তাই {fileName} আপলোড হয়নি। ক্লাউড আপডেট হলে আবার চেষ্টা করুন।"

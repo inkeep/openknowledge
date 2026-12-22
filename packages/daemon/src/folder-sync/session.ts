@@ -53,6 +53,7 @@ import {
   FolderSyncExecutor,
   type OperationHooks,
   type PlannedOperation,
+  type RecoveryResult,
   type StopCause,
 } from './executor.ts';
 import {
@@ -118,6 +119,11 @@ export type AutomaticResult =
     };
 
 type Waiter = () => void;
+type HaltReason =
+  | 'client-outdated'
+  | 'binding-revoked'
+  | 'binding-not-current'
+  | 'replacement-conflict';
 
 const LINK_OPERATION_KINDS: ReadonlySet<FolderSyncOperationKind> = new Set([
   'symlink_create',
@@ -272,6 +278,7 @@ export class FolderSyncSession {
   #variants: readonly OperationVariant[] = [];
   #groupedExecution: FolderSyncGroupedExecution | null = null;
   #negotiated = false;
+  #hasNegotiatedThisProcess = false;
   #recoveryOwed = true;
   #crashedApproved = new Set<string>();
   #retryTimer: ReturnType<typeof setTimeout> | null = null;
@@ -288,7 +295,7 @@ export class FolderSyncSession {
   #stopped = false;
   #approvedPhases: OperationHooks['applied'] | undefined;
   #automaticPhases: OperationHooks['applied'] | undefined;
-  #halted: 'client-outdated' | 'binding-revoked' | 'binding-not-current' | null = null;
+  #halted: HaltReason | null = null;
   #rebindFrom: string | null = null;
 
   constructor(config: FolderSyncSessionConfig) {
@@ -445,8 +452,7 @@ export class FolderSyncSession {
       this.#gate.raise('state-repair-needed', { cause: 'folder-sync-journal' });
       return;
     }
-    if (this.#identity.current === null && !this.#gate.has('access-unavailable'))
-      this.#gate.raise('access-unavailable', { cause: FOLDER_SYNC_UNREGISTERED_CAUSE });
+    if (this.#identity.current === null) this.#waitForRegistration();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const budget = new Promise<void>((resolve) => {
       timer = setTimeout(resolve, this.#startupBudgetMs);
@@ -539,6 +545,7 @@ export class FolderSyncSession {
 
   cloudRefused(failure: FolderSyncFailure): void {
     if (this.#stopped) return;
+    if (failure.kind === 'refused' && failure.reason === 'binding_revoked') this.#bindingRevoked();
     if (failure.kind === 'client-outdated') this.#requireUpdate('client-outdated');
     else if (failure.kind === 'not-supported') this.#holdNotSupported(failure.operations);
   }
@@ -967,6 +974,7 @@ export class FolderSyncSession {
     if (registered !== 'ready') return registered;
     if (this.#halted !== null) return 'held';
     this.#negotiated = true;
+    this.#hasNegotiatedThisProcess = true;
     this.#clearOwned(
       'protocol-upgrade-required',
       (detail) => detail.source === 'folder-sync' && detail.cause !== 'batch-status',
@@ -978,7 +986,10 @@ export class FolderSyncSession {
     );
     this.#clearOwned(
       'state-repair-needed',
-      (detail) => detail.cause === 'binding-not-current' || detail.cause === 'replacement-conflict',
+      (detail) =>
+        detail.cause === 'binding-not-current' ||
+        detail.cause === 'replacement-conflict' ||
+        detail.cause === 'binding-revoked',
     );
     this.#log.info(
       { bindingId: this.#identity.current?.bindingId ?? null },
@@ -995,28 +1006,84 @@ export class FolderSyncSession {
       if (stored?.replaces !== undefined && stored.replaces !== null)
         return await this.#follow(stored.replaces, stored.identity !== null, clientBindingId);
       const binding = await this.#api.registerBinding(clientBindingId);
-      if (binding.status === 'revoked') {
-        this.#halt('binding-revoked');
-        this.#gate.raise('state-repair-needed', { cause: 'binding-revoked' });
-        return 'held';
-      }
+      if (binding.status === 'revoked') return this.#bindingRevoked();
       if (binding.status !== 'active') return this.#holdBindingStatus(binding);
       return this.#adopt({ bindingId: binding.id, incarnationId: binding.incarnationId });
     } catch (error) {
       if (error instanceof DaemonAuthenticationError) throw error;
       const failure = failureOf(error);
+      const restarting = !this.#hasNegotiatedThisProcess;
       this.#rebindFrom = null;
       if (failure?.kind === 'refused' && failure.reason === 'binding_revoked') {
-        this.#halt('binding-revoked');
-        this.#gate.raise('state-repair-needed', { cause: 'binding-revoked' });
-        return 'held';
+        if (restarting && stored?.identity && stored.replaces === null)
+          return this.#restoreBinding(stored.identity);
+        if (restarting && stored !== null && stored.identity === null && stored.replaces === null)
+          return this.#registerAfterRevokedFirstRegistration();
+        return this.#bindingRevoked();
       }
-      if (failure?.kind === 'refused' && failure.reason === 'replacement_conflict') {
-        this.#gate.raise('state-repair-needed', { cause: 'replacement-conflict' });
-        return 'held';
-      }
+      if (failure?.kind === 'refused' && failure.reason === 'replacement_conflict')
+        return this.#replacementConflict();
       return this.#negotiationFailed(failure, 'binding');
     }
+  }
+
+  #replacementConflict(): 'held' {
+    this.#halt('replacement-conflict');
+    this.#gate.raise('state-repair-needed', { cause: 'replacement-conflict' });
+    return 'held';
+  }
+
+  #bindingRevoked(): 'held' {
+    this.#halt('binding-revoked');
+    this.#gate.raise('state-repair-needed', { cause: 'binding-revoked' });
+    return 'held';
+  }
+
+  async #restoreBinding(
+    previous: FolderSyncBindingIdentity,
+  ): Promise<'ready' | 'held' | 'unreachable'> {
+    this.#raiseUnregistered();
+    const clientBindingId = `ok-daemon-restore-${previous.incarnationId}`;
+    let replacement: Awaited<ReturnType<FolderSyncApi['replaceBinding']>>;
+    try {
+      replacement = await this.#api.replaceBinding(previous, clientBindingId);
+    } catch (error) {
+      if (error instanceof DaemonAuthenticationError) throw error;
+      const failure = failureOf(error);
+      if (failure?.kind !== 'refused' || failure.reason !== 'replacement_conflict')
+        return this.#negotiationFailed(failure, 'binding');
+      return this.#replacementConflict();
+    }
+    const { binding } = replacement;
+    if (binding.status === 'revoked')
+      return this.#restoreBinding({ bindingId: binding.id, incarnationId: binding.incarnationId });
+    if (binding.status !== 'active') return this.#holdBindingStatus(binding);
+    for (const batch of this.#journal.unacknowledged()) {
+      if ((await this.#executor.recoverRevoked(batch)) === 'unresolved') return 'unreachable';
+    }
+    this.#reflectPendingOutcomes();
+    this.#gate.raise('bulk-review-required', { cause: 'binding-revoked' });
+    if (
+      this.#gate
+        .causes('state-repair-needed')
+        .some((hold) => hold.detail.cause === 'hold-not-persisted')
+    )
+      return 'held';
+    this.#journal.writeRestoredBinding(binding);
+    this.#identity.set({ bindingId: binding.id, incarnationId: binding.incarnationId });
+    return 'ready';
+  }
+
+  async #registerAfterRevokedFirstRegistration(): Promise<'ready' | 'held' | 'unreachable'> {
+    this.#gate.raise('bulk-review-required', { cause: 'binding-revoked' });
+    if (
+      this.#gate
+        .causes('state-repair-needed')
+        .some((hold) => hold.detail.cause === 'hold-not-persisted')
+    )
+      return 'held';
+    this.#journal.forgetIdentity();
+    return this.#registerBinding();
   }
 
   async #follow(
@@ -1149,9 +1216,13 @@ export class FolderSyncSession {
   }
 
   #waitForRegistration(): 'unreachable' {
-    if (this.#identity.current === null && !this.#gate.has('access-unavailable'))
-      this.#gate.raise('access-unavailable', { cause: FOLDER_SYNC_UNREGISTERED_CAUSE });
+    if (this.#identity.current === null) this.#raiseUnregistered();
     return 'unreachable';
+  }
+
+  #raiseUnregistered(): void {
+    if (!this.#gate.has('access-unavailable'))
+      this.#gate.raise('access-unavailable', { cause: FOLDER_SYNC_UNREGISTERED_CAUSE });
   }
 
   #requireUpdate(cause: string): void {
@@ -1169,7 +1240,7 @@ export class FolderSyncSession {
     this.#statusChanged();
   }
 
-  #halt(reason: 'client-outdated' | 'binding-revoked' | 'binding-not-current'): void {
+  #halt(reason: HaltReason): void {
     this.#halted = reason;
     this.#negotiated = false;
     this.#clearRetry();
@@ -1253,7 +1324,7 @@ export class FolderSyncSession {
             ? (operation: JournalOperation, receipt: FolderSyncReceipt, batchKey: string) =>
                 this.#recoverAutomatic(operation, receipt, batchKey)
             : undefined;
-      let result: 'resolved' | 'unresolved';
+      let result: RecoveryResult;
       try {
         result = (await this.#statusKnown(batch))
           ? await this.#executor.recover(batch.batchKey, applied)
@@ -1265,6 +1336,10 @@ export class FolderSyncSession {
           'recovering a folder sync batch failed',
         );
         result = 'unresolved';
+      }
+      if (result === 'revoked') {
+        this.#bindingRevoked();
+        break;
       }
       const after = this.#journal.readBatch(batch.batchKey);
       if (

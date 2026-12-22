@@ -2151,6 +2151,202 @@ describe('the folder sync session on the final wire contract', () => {
     expect(cloud.seen.length).toBe(before);
   });
 
+  test('a restore whose replacement was revoked before it was saved restores from that replacement and pauses for review', async () => {
+    const journal = custody.folderSyncJournalFor(WORKSPACE);
+    journal.ensureClientBindingId();
+    journal.writeIdentity(FIRST);
+    const third = {
+      bindingId: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
+      incarnationId: 'ffffffff-ffff-4fff-8fff-ffffffffffff',
+    };
+    const replaceReply = (
+      from: typeof FIRST,
+      to: typeof FIRST,
+      status: string,
+      clientBindingId: unknown,
+    ) =>
+      Response.json({
+        replaced: {
+          ...wireBinding(from),
+          clientBindingId: `ok-daemon-${randomUUID()}`,
+          status: 'revoked',
+        },
+        binding: { ...wireBinding(to), clientBindingId: String(clientBindingId), status },
+      });
+    cloud.overrides.push((seen) => {
+      if (isRegistration(seen)) return refusal(409, 'FOLDER_SYNC_BINDING_REVOKED', {});
+      if (
+        seen.method === 'POST' &&
+        seen.path === `/folder-sync/bindings/${FIRST.bindingId}/replace`
+      )
+        return replaceReply(FIRST, SECOND, 'revoked', seen.body?.clientBindingId);
+      if (
+        seen.method === 'POST' &&
+        seen.path === `/folder-sync/bindings/${SECOND.bindingId}/replace`
+      )
+        return replaceReply(SECOND, third, 'active', seen.body?.clientBindingId);
+      return undefined;
+    });
+
+    await session.ready().catch(() => undefined);
+
+    expect(journal.readBinding()?.identity).toEqual(third);
+    expect(holdDetail('bulk-review-required')).toEqual({ cause: 'binding-revoked' });
+    expect(gate.has('protocol-upgrade-required')).toBe(false);
+    expect(gate.has('state-repair-needed')).toBe(false);
+  });
+
+  async function restartConnected(startupBudgetMs?: number) {
+    const journal = custody.folderSyncJournalFor(WORKSPACE);
+    journal.ensureClientBindingId();
+    journal.writeIdentity(FIRST);
+    await session.stop();
+    session = new FolderSyncSession({
+      serverUrl: BRAIN_URL,
+      transport,
+      identity,
+      journal,
+      gate,
+      logger: silent,
+      retryDelaysMs: [60_000],
+      ...(startupBudgetMs === undefined ? {} : { startupBudgetMs }),
+      assertAdmitted: (path) => admitPath(path),
+      sleep: async () => {},
+    });
+    return journal;
+  }
+
+  const isReplacementOf = (seen: Seen, { bindingId }: typeof FIRST) =>
+    seen.method === 'POST' && seen.path === `/folder-sync/bindings/${bindingId}/replace`;
+
+  function replacedBySecond(seen: Seen): Response {
+    return Response.json({
+      replaced: {
+        ...wireBinding(FIRST),
+        clientBindingId: `ok-daemon-${randomUUID()}`,
+        status: 'revoked',
+      },
+      binding: {
+        ...wireBinding(SECOND),
+        clientBindingId: String(seen.body?.clientBindingId),
+        status: 'active',
+      },
+    });
+  }
+
+  test.each([
+    [
+      'cannot be reached',
+      () => {
+        throw new TypeError('fetch failed');
+      },
+    ],
+    ['answers unavailable', () => new Response('offline', { status: 503 })],
+    ['has not answered within the startup budget', (answered: Promise<void>) => answered],
+  ] as const)(
+    'a connected folder that starts while the cloud %s keeps its registration without a pause, and syncs once the cloud answers',
+    async (_state, answer) => {
+      await restartConnected(1);
+      const { promise: answered, resolve: comeBack } = Promise.withResolvers<void>();
+      let away = true;
+      try {
+        cloud.overrides.push(async (seen) => {
+          if (!away || !atCapabilities(seen.path, seen.method)) return undefined;
+          return (await answer(answered)) ?? undefined;
+        });
+
+        await session.start();
+
+        expect(cloud.requests((seen) => atCapabilities(seen.path, seen.method))).toHaveLength(1);
+        expect(gate.status.holds).toEqual([]);
+        expect(identity.current).toEqual(FIRST);
+      } finally {
+        away = false;
+        comeBack();
+      }
+      session.reconnected();
+      await vi.waitFor(async () => expect(await session.ready()).toEqual(FIRST));
+      expect(gate.status.holds).toEqual([]);
+    },
+  );
+
+  test('a connected folder whose saved binding is refused before its first registration answer restores and pauses for review', async () => {
+    const journal = await restartConnected();
+    cloud.overrides.push((seen) => {
+      if (isReplacementOf(seen, FIRST)) return replacedBySecond(seen);
+      if (!isRegistration(seen)) return undefined;
+      session.folderSyncRefused({
+        kind: 'binding-not-current',
+        cause: 'binding-revoked',
+        binding: identityHeaderValue(FIRST),
+      });
+      return refusal(409, 'FOLDER_SYNC_BINDING_REVOKED', {});
+    });
+
+    await session.start();
+
+    expect(journal.readBinding()?.identity).toEqual(SECOND);
+    expect(gate.status.holds.map((hold) => hold.kind)).toEqual(['bulk-review-required']);
+  });
+
+  test('a connected folder whose binding ended stays paused until its replacement is ready for review', async () => {
+    await restartConnected();
+    let replacing = false;
+    cloud.overrides.push((seen) => {
+      if (isRegistration(seen)) return refusal(409, 'FOLDER_SYNC_BINDING_REVOKED', {});
+      if (!isReplacementOf(seen, FIRST)) return undefined;
+      return replacing ? replacedBySecond(seen) : new Response('offline', { status: 503 });
+    });
+
+    await session.start();
+
+    expect(gate.status.holds.map((hold) => hold.kind)).toEqual(['access-unavailable']);
+    expect(holdDetail('access-unavailable')).toEqual({ cause: 'folder-sync-unregistered' });
+
+    replacing = true;
+    session.reconnected();
+    await vi.waitFor(() => expect(identity.current).toEqual(SECOND));
+    await session.ready();
+    expect(gate.status.holds.map((hold) => hold.kind)).toEqual(['bulk-review-required']);
+  });
+
+  test('a connected folder whose ended binding was already replaced elsewhere asks for the folder to change instead of a restart', async () => {
+    await restartConnected();
+    cloud.overrides.push((seen) => {
+      if (isRegistration(seen)) return refusal(409, 'FOLDER_SYNC_BINDING_REVOKED', {});
+      return isReplacementOf(seen, FIRST)
+        ? refusal(409, 'FOLDER_SYNC_REPLACEMENT_CONFLICT', {})
+        : undefined;
+    });
+
+    await session.start();
+
+    expect(gate.causes('state-repair-needed').map((hold) => hold.detail)).toEqual([
+      { cause: 'replacement-conflict' },
+    ]);
+    const before = cloud.seen.length;
+    session.reconnected();
+    await expect(session.ready()).rejects.toThrow(FolderSyncNotReadyError);
+    expect(cloud.seen).toHaveLength(before);
+  });
+
+  test('a first registration whose reply was lost and whose binding was then revoked registers again and pauses for review', async () => {
+    const journal = custody.folderSyncJournalFor(WORKSPACE);
+    const lost = journal.ensureClientBindingId();
+    cloud.overrides.push((seen) =>
+      isRegistration(seen) && seen.body?.clientBindingId === lost
+        ? refusal(409, 'FOLDER_SYNC_BINDING_REVOKED', {})
+        : undefined,
+    );
+
+    await session.ready().catch(() => undefined);
+
+    expect(journal.readBinding()).toMatchObject({ identity: FIRST, replaces: null });
+    expect(journal.readBinding()?.clientBindingId).not.toBe(lost);
+    expect(holdDetail('bulk-review-required')).toEqual({ cause: 'binding-revoked' });
+    expect(gate.has('state-repair-needed')).toBe(false);
+  });
+
   test('a 409 upgrade_required on any route reaches the session through the transport with the identity it carried', async () => {
     expect(await session.ready()).toEqual(FIRST);
     cloud.overrides.push((seen) =>
@@ -4446,6 +4642,87 @@ describe('the folder sync session on the final wire contract', () => {
       }
     },
   );
+
+  test.each(['running', 'turned off'] as const)(
+    'an unanswered intent on a %s folder checks the binding before retrying registration',
+    async (mode) => {
+      await session.ready();
+      cloud.overrides.push((seen) =>
+        seen.path.endsWith('/batches') ? new Response('offline', { status: 503 }) : undefined,
+      );
+      await expect(deleteOne()).rejects.toBeInstanceOf(FolderSyncNotReadyError);
+      expect(session.journal.unacknowledged()).toMatchObject([{ state: 'intent' }]);
+      cloud.overrides.length = 0;
+      cloud.overrides.push((seen) =>
+        isRegistration(seen) ? refusal(409, 'FOLDER_SYNC_BINDING_REVOKED', {}) : undefined,
+      );
+      const mark = cloud.seen.length;
+      if (mode === 'running') {
+        session.reconnected();
+        await vi.waitFor(() => expect(session.journal.unacknowledged()).toEqual([]));
+        expect(holdDetail('state-repair-needed')).toEqual({ cause: 'binding-revoked' });
+      } else {
+        await session.stop();
+        const recovery = createRetiredBindingRecovery({ logger: silent, fetch: cloud.fetch });
+        expect(
+          await recovery.recover(
+            {
+              projectUrl: BRAIN_URL,
+              folder: join(base, 'folder'),
+              principalId: null,
+              stateDir: base,
+              workspaceId: WORKSPACE,
+              retiredAt: Date.now(),
+              cause: 'turned-off',
+            },
+            {},
+          ),
+        ).toEqual({ kind: 'settled' });
+      }
+      expect(cloud.seen.slice(mark).map((request) => request.path)).toEqual([
+        '/folder-sync/bindings',
+      ]);
+    },
+  );
+
+  test('an unanswered intent whose binding check is throttled waits out the Retry-After before checking again', async () => {
+    await session.ready();
+    cloud.overrides.push((seen) =>
+      seen.path.endsWith('/batches') ? new Response('offline', { status: 503 }) : undefined,
+    );
+    await expect(deleteOne()).rejects.toBeInstanceOf(FolderSyncNotReadyError);
+    expect(session.journal.unacknowledged()).toMatchObject([{ state: 'intent' }]);
+    cloud.overrides.length = 0;
+    let busy = true;
+    cloud.overrides.push((seen) =>
+      busy && isRegistration(seen)
+        ? refusal(429, 'BRAIN_BUSY', {}, { 'retry-after': '3600' })
+        : undefined,
+    );
+    const checks = () => cloud.requests(isRegistration).length;
+    const before = checks();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    try {
+      session.reconnected();
+      await vi.waitFor(() => expect(checks()).toBeGreaterThan(before), { timeout: 4_000 });
+      const throttledAt = Date.now();
+      const throttled = checks();
+      await vi.advanceTimersByTimeAsync(3_600_000 - 1_000);
+      expect(checks()).toBe(throttled);
+
+      busy = false;
+      await vi.advanceTimersByTimeAsync(throttledAt + 3_600_000 - Date.now());
+      await vi.waitFor(() => expect(session.journal.unacknowledged()).toEqual([]), {
+        timeout: 4_000,
+      });
+    } finally {
+      try {
+        await session.stop();
+      } finally {
+        vi.useRealTimers();
+      }
+    }
+  });
 
   test('an unanswered registration has a visible recovery pause but no unknown operation count', async () => {
     await session.ready();

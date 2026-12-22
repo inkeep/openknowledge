@@ -884,7 +884,7 @@ const FolderSyncBindingSchema = z
     incarnationId: FolderSyncServerIncarnationIdSchema,
     status: responseEnum(['active', 'revoked'], {
       description:
-        'Binding state: `active` (can run batches) or `revoked` (replaced; cannot run again).',
+        'Binding state: `active` (can run batches) or `revoked` (replaced, or ended by an access change; cannot run again).',
     }),
   })
   .meta({
@@ -931,7 +931,8 @@ const FOLDER_SYNC_REFUSALS = {
   binding_revoked: {
     status: 409,
     retryable: false,
-    reaction: 'This binding was replaced. Use the replacement or register the folder again.',
+    reaction:
+      'This binding was revoked. Use its replacement if it has one, or register the folder again.',
   },
   stale_incarnation: {
     status: 409,
@@ -1237,7 +1238,7 @@ export const registerFolderSyncBinding = procedure(
     operationId: 'brains_folderSync_bindings_register',
     summary: 'Register a folder sync binding',
     description:
-      'Registers a folder sync binding for `clientBindingId` (`201` if new, `200` if already active). If the binding was replaced (`409` `FOLDER_SYNC_BINDING_REVOKED`), use the replacement or register a new `clientBindingId`.',
+      'Registers a folder sync binding for `clientBindingId` (`201` if new, `200` if already active). If the binding was revoked (`409` `FOLDER_SYNC_BINDING_REVOKED`), use its replacement if it has one, or register a new `clientBindingId`.',
     successStatus: 201,
     successResponses: {
       200: { description: 'The existing active binding.' },

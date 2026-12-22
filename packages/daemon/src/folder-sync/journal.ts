@@ -299,6 +299,19 @@ export class FolderSyncJournal {
     );
   }
 
+  writeRestoredBinding(binding: {
+    clientBindingId: string;
+    id: string;
+    incarnationId: string;
+  }): void {
+    this.#updateBinding(
+      'client_binding_id = ?, binding_id = ?, incarnation_id = ?, replaces = NULL',
+      binding.clientBindingId,
+      binding.id,
+      binding.incarnationId,
+    );
+  }
+
   writeReplacement(replaces: PendingReplacement): void {
     this.ensureClientBindingId();
     this.#updateBinding('replaces = ?', JSON.stringify(replaces));

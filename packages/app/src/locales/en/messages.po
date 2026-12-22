@@ -6173,6 +6173,9 @@ msgstr "Edit {tag}"
 msgid "Edit a copy"
 msgstr "Edit a copy"
 
+msgid "Edit access to this brain changed, so sync stopped. Local files are kept. Once you can edit this brain, restart the app to review changes before they sync."
+msgstr "Edit access to this brain changed, so sync stopped. Local files are kept. Once you can edit this brain, restart the app to review changes before they sync."
+
 msgid "Edit and resend"
 msgstr "Edit and resend"
 
@@ -15023,9 +15026,6 @@ msgstr "The cloud refused this review. Check your brain in the cloud before tryi
 
 msgid "The cloud returned a sync setup it had just refused. Keep local files and retained edits, and contact support to repair it."
 msgstr "The cloud returned a sync setup it had just refused. Keep local files and retained edits, and contact support to repair it."
-
-msgid "The cloud revoked this folder's sync setup. Keep local files and retained edits, and contact support to restore syncing."
-msgstr "The cloud revoked this folder's sync setup. Keep local files and retained edits, and contact support to restore syncing."
 
 msgid "The cloud runs an older version than this app, so {fileName} wasn't uploaded. Try again once the cloud is updated."
 msgstr "The cloud runs an older version than this app, so {fileName} wasn't uploaded. Try again once the cloud is updated."

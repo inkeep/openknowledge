@@ -6173,6 +6173,9 @@ msgstr "{tag} संपादित करें"
 msgid "Edit a copy"
 msgstr "एक प्रति संपादित करें"
 
+msgid "Edit access to this brain changed, so sync stopped. Local files are kept. Once you can edit this brain, restart the app to review changes before they sync."
+msgstr "इस ब्रेन की संपादन पहुँच बदल गई है, इसलिए सिंक रुक गया। लोकल फ़ाइलें सुरक्षित रखी गई हैं। जब आप इस ब्रेन को संपादित कर सकें, तो सिंक होने से पहले बदलावों की समीक्षा करने के लिए ऐप दोबारा शुरू करें।"
+
 msgid "Edit and resend"
 msgstr "संपादित करें और फिर से भेजें"
 
@@ -15023,9 +15026,6 @@ msgstr "क्लाउड ने यह समीक्षा अस्वी�
 
 msgid "The cloud returned a sync setup it had just refused. Keep local files and retained edits, and contact support to repair it."
 msgstr "क्लाउड ने वही सिंक सेटअप लौटाया जिसे उसने अभी अस्वीकार किया था। लोकल फ़ाइलें और रखे गए संपादन सुरक्षित रखें, और इसे ठीक करवाने के लिए सहायता टीम से संपर्क करें।"
-
-msgid "The cloud revoked this folder's sync setup. Keep local files and retained edits, and contact support to restore syncing."
-msgstr "क्लाउड ने इस फ़ोल्डर का सिंक सेटअप रद्द कर दिया। लोकल फ़ाइलें और रखे गए संपादन सुरक्षित रखें, और सिंक बहाल करवाने के लिए सहायता टीम से संपर्क करें।"
 
 msgid "The cloud runs an older version than this app, so {fileName} wasn't uploaded. Try again once the cloud is updated."
 msgstr "क्लाउड इस ऐप से पुराना संस्करण चला रहा है, इसलिए {fileName} अपलोड नहीं हुई। क्लाउड अपडेट होने के बाद फिर से कोशिश करें।"

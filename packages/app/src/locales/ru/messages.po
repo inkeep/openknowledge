@@ -6175,6 +6175,9 @@ msgstr "Изменить тег {tag}"
 msgid "Edit a copy"
 msgstr "Редактировать копию"
 
+msgid "Edit access to this brain changed, so sync stopped. Local files are kept. Once you can edit this brain, restart the app to review changes before they sync."
+msgstr "Доступ на редактирование этого мозга изменился, поэтому синхронизация остановлена. Локальные файлы сохранены. Когда вы снова сможете редактировать этот мозг, перезапустите приложение, чтобы просмотреть изменения перед синхронизацией."
+
 msgid "Edit and resend"
 msgstr "Изменить и отправить повторно"
 
@@ -15025,9 +15028,6 @@ msgstr "Облако отклонило эту проверку. Прежде ч
 
 msgid "The cloud returned a sync setup it had just refused. Keep local files and retained edits, and contact support to repair it."
 msgstr "Облако вернуло настройку синхронизации, которую только что отклонило. Сохраните локальные файлы и сохранённые правки и обратитесь в службу поддержки, чтобы её исправить."
-
-msgid "The cloud revoked this folder's sync setup. Keep local files and retained edits, and contact support to restore syncing."
-msgstr "Облако отозвало настройку синхронизации этой папки. Сохраните локальные файлы и сохранённые правки и обратитесь в службу поддержки, чтобы восстановить синхронизацию."
 
 msgid "The cloud runs an older version than this app, so {fileName} wasn't uploaded. Try again once the cloud is updated."
 msgstr "В облаке работает более старая версия, чем в этом приложении, поэтому файл «{fileName}» не загружен. Повторите попытку после обновления облака."

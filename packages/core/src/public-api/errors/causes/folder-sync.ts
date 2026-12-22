@@ -82,7 +82,7 @@ export const FOLDER_SYNC_CAUSES = {
         .enum(['binding_not_found', 'binding_revoked', 'stale_incarnation'])
         .meta({
           description:
-            'Why the binding is not current: the account has no such binding (`binding_not_found`), it was replaced (`binding_revoked`) or its version is outdated (`stale_incarnation`).',
+            'Why the binding is not current: the account has no such binding (`binding_not_found`), it was revoked (`binding_revoked`) or its version is outdated (`stale_incarnation`).',
         }),
       committed: NothingAppliedSchema,
     },
@@ -166,7 +166,8 @@ export const FOLDER_SYNC_CAUSES = {
   FOLDER_SYNC_BINDING_REVOKED: defineCause('FOLDER_SYNC_BINDING_REVOKED', {
     status: 409,
     retryable: false,
-    summary: 'This binding was replaced. Use the replacement or register the folder again.',
+    summary:
+      'This binding was revoked. Use its replacement if it has one, or register the folder again.',
     legacyReason: 'binding_revoked',
   }),
   FOLDER_SYNC_STALE_INCARNATION: defineCause('FOLDER_SYNC_STALE_INCARNATION', {

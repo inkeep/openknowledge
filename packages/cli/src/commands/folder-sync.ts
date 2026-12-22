@@ -406,7 +406,7 @@ function holdExplanation(hold: Hold, needsUpdate: boolean): string {
     if (category === 'identity')
       return 'This saved sync setup belongs to a different brain address. Open the original brain and keep the local folder and saved state intact.';
     if (category === 'revoked')
-      return "The cloud revoked this folder's sync registration. Keep local files and retained edits, and contact support to restore syncing.";
+      return 'Edit access to this brain changed, so sync stopped. Local files are kept. Once you can edit this brain, restart the app, or stop and rerun your sync command, to review changes before they sync.';
     if (category === 'replacement')
       return "The cloud already has a different replacement for this folder's sync registration. Keep local files and retained edits, and contact support before replacing the setup.";
     if (category === 'registration')

@@ -6173,6 +6173,9 @@ msgstr "編輯 {tag}"
 msgid "Edit a copy"
 msgstr "編輯一份副本"
 
+msgid "Edit access to this brain changed, so sync stopped. Local files are kept. Once you can edit this brain, restart the app to review changes before they sync."
+msgstr "此大腦的編輯權限已變更，因此同步已停止。本機檔案會保留。可以編輯此大腦後，請重新啟動應用程式，在同步前檢視變更。"
+
 msgid "Edit and resend"
 msgstr "編輯並重新傳送"
 
@@ -15023,9 +15026,6 @@ msgstr "雲端拒絕了此審查。重試前，請檢查雲端的大腦。 此�
 
 msgid "The cloud returned a sync setup it had just refused. Keep local files and retained edits, and contact support to repair it."
 msgstr "雲端傳回了一個它剛剛拒絕的同步設定。請保留本機檔案和保留的編輯，並聯絡支援團隊進行修復。"
-
-msgid "The cloud revoked this folder's sync setup. Keep local files and retained edits, and contact support to restore syncing."
-msgstr "雲端已撤銷這個資料夾的同步設定。請保留本機檔案和保留的編輯，並聯絡支援團隊恢復同步。"
 
 msgid "The cloud runs an older version than this app, so {fileName} wasn't uploaded. Try again once the cloud is updated."
 msgstr "雲端執行的版本比這個應用程式舊，因此 {fileName} 未上傳。雲端更新後請再試一次。"

@@ -6173,6 +6173,9 @@ msgstr "Sunting {tag}"
 msgid "Edit a copy"
 msgstr "Sunting salinan"
 
+msgid "Edit access to this brain changed, so sync stopped. Local files are kept. Once you can edit this brain, restart the app to review changes before they sync."
+msgstr "Akses edit ke otak ini berubah, jadi sinkronisasi berhenti. File lokal tetap disimpan. Setelah Anda dapat mengedit otak ini, mulai ulang aplikasi untuk meninjau perubahan sebelum disinkronkan."
+
 msgid "Edit and resend"
 msgstr "Ubah dan kirim ulang"
 
@@ -15023,9 +15026,6 @@ msgstr "Cloud menolak tinjauan ini. Periksa otak Anda di cloud sebelum mencoba l
 
 msgid "The cloud returned a sync setup it had just refused. Keep local files and retained edits, and contact support to repair it."
 msgstr "Cloud mengembalikan penyiapan sinkronisasi yang baru saja ditolaknya. Simpan file lokal dan suntingan yang ditahan, lalu hubungi dukungan untuk memperbaikinya."
-
-msgid "The cloud revoked this folder's sync setup. Keep local files and retained edits, and contact support to restore syncing."
-msgstr "Cloud mencabut penyiapan sinkronisasi folder ini. Simpan file lokal dan suntingan yang ditahan, lalu hubungi dukungan untuk memulihkan sinkronisasi."
 
 msgid "The cloud runs an older version than this app, so {fileName} wasn't uploaded. Try again once the cloud is updated."
 msgstr "Cloud menjalankan versi yang lebih lama daripada aplikasi ini, jadi {fileName} tidak diunggah. Coba lagi setelah cloud diperbarui."

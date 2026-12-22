@@ -254,19 +254,26 @@ test('staging bytes is open to a current daemon only for an upload of its own bi
     await enforced.admitStaging(new Headers({ 'user-agent': 'Mozilla/5.0' }), OWNER, undefined),
   ).toBe(undefined);
   expect(await off.admitStaging(new Headers(DAEMON), OWNER, undefined)).toBe(undefined);
+  expect(await off.admitStaging(identified(ACTIVE), OWNER, undefined)).toBeUndefined();
+  expect(await off.admitStaging(identified(REVOKED, OLD_INCARNATION), OWNER, undefined)).toBe(
+    'binding-revoked',
+  );
 });
 
-test('an HTTP request is checked only when enforcement is on and the caller is the daemon', async () => {
+test('a daemon presenting a revoked binding is refused even when legacy requests are allowed', async () => {
   const reader = bindings();
   const off = createFolderSyncAdmission({ enforcement: 'off', bindings: reader });
+  expect(await off.admitRequest(new Headers(DAEMON), OWNER, 'legacy-path')).toBeUndefined();
+  expect(reader.reads).toBe(0);
   expect(await off.admitRequest(identified(REVOKED, OLD_INCARNATION), OWNER, 'asset-links')).toBe(
-    undefined,
+    'binding-revoked',
   );
+  expect(reader.reads).toBe(1);
   const enforced = createFolderSyncAdmission({ enforcement: 'enforce', bindings: reader });
   expect(
     await enforced.admitRequest(new Headers({ 'user-agent': 'Mozilla/5.0' }), OWNER, 'legacy-path'),
   ).toBe(undefined);
-  expect(reader.reads).toBe(0);
+  expect(reader.reads).toBe(1);
   expect(await enforced.admitRequest(identified(ACTIVE), OWNER, 'asset-links')).toBe(undefined);
   expect(await enforced.admitRequest(identified(ACTIVE), OWNER, 'legacy-path')).toBe(
     'operation-required',
@@ -274,7 +281,7 @@ test('an HTTP request is checked only when enforcement is on and the caller is t
   expect(await enforced.admitRequest(new Headers(DAEMON), OWNER, 'asset-publication')).toBe(
     'protocol-missing',
   );
-  expect(reader.reads).toBe(2);
+  expect(reader.reads).toBe(3);
 });
 
 test('a restored connection resumes, reconnects or is refused by what it was admitted as and is now', async () => {
@@ -309,8 +316,8 @@ test('a restored connection resumes, reconnects or is refused by what it was adm
     evidence: legacy,
   });
   expect(await at('off').restore({ enforcement: 'enforce', evidence: revoked }, OWNER)).toEqual({
-    outcome: 'resume',
-    evidence: { purpose: 'daemon-legacy', reason: 'binding-revoked' },
+    outcome: 'refused',
+    refusal: 'binding-revoked',
   });
 });
 

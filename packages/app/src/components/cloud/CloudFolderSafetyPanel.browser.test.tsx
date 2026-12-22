@@ -808,7 +808,7 @@ test.each([
   ['corrupt-root-identity', 'missing or damaged'],
   ['unknown-hold', 'newer version'],
   ['identity-mismatch', 'different brain address'],
-  ['binding-revoked', 'revoked'],
+  ['binding-revoked', 'Edit access to this brain changed'],
   ['replacement-conflict', 'change folder or stop syncing this one'],
   ['binding-not-current', 'just refused'],
 ])('repair cause %s has a specific explanation and a next step', (cause, expected) => {

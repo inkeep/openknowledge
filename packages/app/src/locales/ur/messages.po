@@ -6173,6 +6173,9 @@ msgstr "{tag} میں ترمیم کریں"
 msgid "Edit a copy"
 msgstr "ایک نقل میں ترمیم کریں"
 
+msgid "Edit access to this brain changed, so sync stopped. Local files are kept. Once you can edit this brain, restart the app to review changes before they sync."
+msgstr "اس دماغ تک ترمیم کی رسائی بدل گئی، اس لیے مطابقت پذیری رک گئی۔ مقامی فائلیں محفوظ رکھی گئی ہیں۔ جب آپ اس دماغ میں ترمیم کر سکیں تو مطابقت پذیری سے پہلے تبدیلیوں کا جائزہ لینے کے لیے ایپ دوبارہ شروع کریں۔"
+
 msgid "Edit and resend"
 msgstr "ترمیم کر کے دوبارہ بھیجیں"
 
@@ -15023,9 +15026,6 @@ msgstr "کلاؤڈ نے یہ جائزہ مسترد کر دیا۔ دوبارہ ک
 
 msgid "The cloud returned a sync setup it had just refused. Keep local files and retained edits, and contact support to repair it."
 msgstr "کلاؤڈ نے وہی مطابقت پذیری سیٹ اپ واپس کیا جسے اس نے ابھی مسترد کیا تھا۔ مقامی فائلیں اور محفوظ رکھی گئی ترامیم برقرار رکھیں، اور اسے درست کرنے کے لیے سپورٹ سے رابطہ کریں۔"
-
-msgid "The cloud revoked this folder's sync setup. Keep local files and retained edits, and contact support to restore syncing."
-msgstr "کلاؤڈ نے اس فولڈر کا مطابقت پذیری سیٹ اپ منسوخ کر دیا۔ مقامی فائلیں اور محفوظ رکھی گئی ترامیم برقرار رکھیں، اور مطابقت پذیری بحال کرنے کے لیے سپورٹ سے رابطہ کریں۔"
 
 msgid "The cloud runs an older version than this app, so {fileName} wasn't uploaded. Try again once the cloud is updated."
 msgstr "کلاؤڈ اس ایپ سے پرانا ورژن چلا رہا ہے، اس لیے {fileName} اپ لوڈ نہیں ہوئی۔ کلاؤڈ اپ ڈیٹ ہونے کے بعد دوبارہ کوشش کریں۔"
