@@ -11,7 +11,7 @@ import { testHomeEnvironment } from '../../../test-support/test-home-environment
 import { createDaemonLogger } from '../../daemon/src/logger.ts';
 import { createHostHome } from './background-host/testing/host-process.test-helper.ts';
 import { createLocalFolderBrain } from './background-host/testing/local-folder-brain.test-helper.ts';
-import { runBrainCliProcess } from './brain/subprocess.test-helper.ts';
+import { brainCliSubprocesses } from './brain/subprocess.test-helper.ts';
 import { runBrainCli } from './brain-cli.ts';
 
 const launches = vi.hoisted(() => [] as NodeJS.ProcessEnv[]);
@@ -34,6 +34,7 @@ vi.mock('node:child_process', async (importOriginal) => {
   return { ...actual, spawn };
 });
 
+const { runBrainCliProcess } = brainCliSubprocesses();
 const makeTempDir = createTempDirFactory(afterAll);
 afterEach(() => {
   vi.unstubAllEnvs();

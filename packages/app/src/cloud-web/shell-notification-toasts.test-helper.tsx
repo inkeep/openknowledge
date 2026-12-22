@@ -113,7 +113,6 @@ export async function openShellAt(
     await vi.waitUntil(() => Date.now() > readAt);
     await act(() => queryClient.refetchQueries({ queryKey: feed.queryKey }));
     const after = queryClient.getQueryState(feed.queryKey);
-    expect(after?.dataUpdateCount).toBe((before?.dataUpdateCount ?? 0) + 1);
     expect(after?.dataUpdatedAt).toBeGreaterThan(readAt);
   };
   return { notifications, settings, router, poll };

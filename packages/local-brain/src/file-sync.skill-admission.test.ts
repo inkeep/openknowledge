@@ -77,10 +77,12 @@ async function watchedFolder(record?: (decision: string, kind: string, path: str
     files,
     errors,
     registry: runtime.storage.docRegistry,
-    created: (...names: string[]) =>
-      nativeSubscriptionOn(folder).deliver(
+    created: async (...names: string[]) => {
+      await nativeSubscriptionOn(folder).deliver(
         names.map((name) => ({ path: join(folder, name), type: 'create' as const })),
-      ),
+      );
+      await files.recheckDocuments([]);
+    },
   };
 }
 

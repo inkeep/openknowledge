@@ -1361,8 +1361,10 @@ export function createBrainSupervisor(options: SupervisorOptions): BrainSupervis
           livePath !== undefined &&
           (shown === undefined ||
             (shown !== null && parseLocalImportProgress(shown)?.pid === child.pid))
-        )
+        ) {
+          if (typeof shown === 'string' && !sighted) options.onFirstImportChange?.();
           void watchFirstImportEnd(child, livePath, shown ?? '');
+        }
         return result;
       }
       if (launchError) {

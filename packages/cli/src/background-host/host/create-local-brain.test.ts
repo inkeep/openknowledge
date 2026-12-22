@@ -3,6 +3,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   renameSync,
   rmSync,
   symlinkSync,
@@ -19,7 +20,7 @@ import {
   OK_TEST_STATE_ROOT_ENV,
 } from '@inkeep/openknowledge-core/server';
 import { changeLocalAlias } from '@inkeep/openknowledge-local-brain';
-import { readServerLock } from '@inkeep/openknowledge-server';
+import { assessLockHolder, readServerLock } from '@inkeep/openknowledge-server';
 import type { ForwardedToolCall } from '@inkeep/openknowledge-server/brain-forwarding';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { z } from 'zod';
@@ -303,6 +304,10 @@ test.skipIf(process.platform === 'win32')(
     const create = await brainsCreateLocal();
     const target = await importServingFolder(create, 'notes', signal);
     const neighbor = await importServingFolder(create, 'control', signal);
+    const brainLock = readServerLock(lockDirOf(target.folder));
+    if (!brainLock) throw new Error(`No server lock for ${target.folder}`);
+    const signalVerifiedBrain = (signalName: 'SIGSTOP' | 'SIGCONT') =>
+      assessLockHolder(brainLock).verdict === 'writer' && process.kill(brainLock.pid, signalName);
     vi.stubEnv('OPENKNOWLEDGE_CHANNEL', 'cloud');
     vi.stubEnv(OK_TEST_STATE_ROOT_ENV, undefined);
     onTestFinished(() => {
@@ -313,8 +318,18 @@ test.skipIf(process.platform === 'win32')(
     );
     expect(await control.stopBrain('missing')).toMatchObject({ kind: 'unknown' });
     expect(await servingId(target.config, signal)).toBe(target.id);
-    renameSync(target.folder, `${target.folder}-moved`);
-    expect(await control.stopBrain(target.alias)).toMatchObject({ kind: 'stopped' });
+    expect(signalVerifiedBrain('SIGSTOP')).toBe(true);
+    try {
+      renameSync(target.folder, `${target.folder}-moved`);
+      const stopping = control.stopBrain(target.alias);
+      await expect
+        .poll(() => readFileSync(hostHome.paths.logPath, 'utf8'), { timeout: 20_000 })
+        .toContain(`sent SIGTERM to ${target.alias}'s server`);
+      signalVerifiedBrain('SIGCONT');
+      expect(await stopping).toMatchObject({ kind: 'stopped' });
+    } finally {
+      signalVerifiedBrain('SIGCONT');
+    }
     await expect(servingId(target.config, signal)).rejects.toMatchObject({
       cause: { code: 'ECONNREFUSED' },
     });

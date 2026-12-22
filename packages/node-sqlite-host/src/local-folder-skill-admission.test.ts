@@ -74,6 +74,7 @@ test('a skill folder created after boot lists as a brain skill on its watcher ev
     { path: join(skill, 'SKILL.md'), type: 'create' },
   ]);
   await host.localBrain.files.recheckDocuments([]);
+  await host.localBrain.files.recheckDocuments([]);
 
   expect(await brainSkillNames(host.url)).toContain('late-skill');
 });
