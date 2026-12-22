@@ -7543,6 +7543,9 @@ msgstr "보류됨"
 msgid "Held — each sends only when you release it"
 msgstr "보류됨 — 각 메시지는 직접 해제할 때만 전송됩니다"
 
+msgid "Held until after the update"
+msgstr "업데이트 후까지 보류됨"
+
 msgid "Hello, world!"
 msgstr "안녕하세요, 여러분!"
 
@@ -10893,6 +10896,9 @@ msgstr "여는 중…"
 msgid "OpenKnowledge"
 msgstr "OpenKnowledge"
 
+msgid "OpenKnowledge {version} installs when your agents finish."
+msgstr "에이전트 작업이 끝나면 OpenKnowledge {version}이(가) 설치됩니다."
+
 msgid "OpenKnowledge {version} is downloaded and ready."
 msgstr "OpenKnowledge {version}을(를) 다운로드했으며 설치할 준비가 되었습니다."
 
@@ -12145,6 +12151,9 @@ msgstr "다시 시작"
 msgid "Relaunch failed — please restart manually"
 msgstr "앱을 다시 시작하지 못했습니다. 수동으로 다시 시작하세요"
 
+msgid "Relaunch now"
+msgstr "지금 다시 시작"
+
 msgid "Relaunch to finish."
 msgstr "완료하려면 다시 시작하세요."
 
@@ -12868,6 +12877,9 @@ msgstr "실행하기"
 
 msgid "running"
 msgstr "실행 중"
+
+msgid "Running a background command"
+msgstr "백그라운드 명령 실행 중"
 
 msgid "Runs a shell command"
 msgstr "셸 명령을 실행합니다"
@@ -13926,6 +13938,9 @@ msgstr "{name}에는 글이 정말 많네."
 msgid "Some affected pages could not be listed. Search for links to the old path shown above and fix them by hand."
 msgstr "영향을 받은 일부 페이지를 나열하지 못했습니다. 위에 표시된 이전 경로로 연결되는 링크를 찾아 직접 수정하세요."
 
+msgid "Some agent chats are still running. Answer any that need you in OpenKnowledge, or choose Relaunch now there to stop them and install."
+msgstr "일부 에이전트 채팅이 아직 실행 중입니다. OpenKnowledge에서 응답이 필요한 채팅에 답하거나, 그곳에서 지금 다시 시작을 선택해 채팅을 중지하고 설치하세요."
+
 msgid "Some brains could not be searched. Try again later."
 msgstr "일부 브레인을 검색하지 못했습니다. 나중에 다시 시도하세요."
 
@@ -14338,6 +14353,9 @@ msgstr "크기 제한에 도달해 중지되었습니다."
 msgid "Stopped at the time limit."
 msgstr "시간 제한에 도달하여 중지되었습니다."
 
+msgid "Stopped for an update, then continued"
+msgstr "업데이트로 중단된 후 이어서 진행됨"
+
 msgid "Stopped sharing {fileName} with {name}"
 msgstr "{name}님과 {fileName} 공유를 중지했습니다"
 
@@ -14349,6 +14367,9 @@ msgstr "승인 대기를 중단함"
 
 msgid "Stopping"
 msgstr "중지 중"
+
+msgid "Stopping agents…"
+msgstr "에이전트 중지 중…"
 
 msgid "Stopping won't delete the cloud brain. Your files stay on this computer."
 msgstr "설정을 중지해도 클라우드 브레인은 삭제되지 않습니다. 파일은 이 컴퓨터에 남습니다."
@@ -17480,6 +17501,9 @@ msgstr "카드 업데이트"
 msgid "Update Downloaded"
 msgstr "업데이트 다운로드됨"
 
+msgid "Update installs when your agents finish"
+msgstr "에이전트 작업이 끝나면 업데이트가 설치됩니다"
+
 msgid "Update OpenKnowledge before applying this review. Nothing in this batch was applied."
 msgstr "이 검토를 적용하기 전에 OpenKnowledge를 업데이트하세요. 이 일괄 작업의 변경 사항은 적용되지 않았습니다."
 
@@ -17533,6 +17557,9 @@ msgstr "최신 버전을 사용하려면 이 앱을 업데이트하세요"
 
 msgid "Update to keep working."
 msgstr "계속 작업하려면 업데이트하세요."
+
+msgid "Update Waiting for Agents"
+msgstr "업데이트가 에이전트를 기다리는 중"
 
 msgid "Updated {name} from {source}"
 msgstr "{source}에서 {name}을(를) 업데이트했습니다"
@@ -17943,6 +17970,9 @@ msgstr "이 기기에 텍스트를 저장하기 전에 계정을 불러오는 �
 
 msgid "Waiting for your approval"
 msgstr "승인 대기 중"
+
+msgid "Waiting on you"
+msgstr "사용자 응답 대기 중"
 
 msgid "Waiting since {since}"
 msgstr "{since}부터 대기 중"

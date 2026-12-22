@@ -35,6 +35,16 @@ export function showCheckNowResultDialog(
       if (response === 0) await deps.openExternal(releasesUrl);
       return 'dismiss' as const;
     });
+  const showWaitingForAgents = (version: string): void => {
+    void show({
+      type: 'info',
+      buttons: ['OK'],
+      defaultId: 0,
+      title: translate(NATIVE_MENU_LABELS.updateWaitingForAgentsTitle),
+      message: translate(NATIVE_MENU_LABELS.updateWaitingForAgentsMessage, { version }),
+      detail: translate(NATIVE_MENU_LABELS.updateWaitingForAgentsDetail),
+    });
+  };
   if (result.kind === 'not-available') {
     void show({
       type: 'info',
@@ -73,6 +83,9 @@ export function showCheckNowResultDialog(
                 : NATIVE_MENU_LABELS.updateReadyDetail,
           ),
         }).then(({ response }) => (response === 0 ? 'relaunch' : 'dismiss'));
+      case 'waiting-for-agents':
+        showWaitingForAgents(result.stagedVersion);
+        return undefined;
       case 'installing':
         void show({
           type: 'info',
@@ -153,6 +166,8 @@ export function showCheckNowResultDialog(
           : `OpenKnowledge ${result.stagedVersion} couldn't be installed yet.`,
       detail: relaunchFailedDetail(result.reason),
     });
+  } else if (result.kind === 'waiting-for-agents') {
+    showWaitingForAgents(result.stagedVersion);
   } else if (result.kind === 'error') {
     return offerManualDownload(
       {

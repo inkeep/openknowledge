@@ -1,4 +1,8 @@
-import type { OkUpdateRelaunchFailedInfo } from '@inkeep/openknowledge-core/desktop-bridge';
+import type {
+  OkUpdateRelaunchFailedInfo,
+  OkUpdateWaitingChat,
+  OkUpdateWaitingForAgentsInfo,
+} from '@inkeep/openknowledge-core/desktop-bridge';
 import type { MessageDescriptor } from '@lingui/core';
 import { msg, t } from '@lingui/core/macro';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
@@ -32,6 +36,7 @@ type WhatsNewCb = (info: { version: string; releaseUrl: string }) => void;
 type WhatsNewDismissedCb = (info: { version: string }) => void;
 type StuckHintCb = (info: { downloadUrl: string }) => void;
 type ManualCheckCb = (info: { phase: 'started' | 'settled' }) => void;
+type WaitingCb = (info: OkUpdateWaitingForAgentsInfo) => void;
 
 interface FakeBridge {
   onUpdateDownloaded: ReturnType<typeof vi.fn>;
@@ -42,10 +47,12 @@ interface FakeBridge {
   onWhatsNewDismissed: ReturnType<typeof vi.fn>;
   onUpdateStuckHint: ReturnType<typeof vi.fn>;
   onUpdateManualCheck: ReturnType<typeof vi.fn>;
+  onUpdateWaitingForAgents: ReturnType<typeof vi.fn>;
   onUpdateDownloadProgress: ReturnType<typeof vi.fn>;
   appVersion: string;
   update: {
     relaunchNow: ReturnType<typeof vi.fn>;
+    cancelRelaunch: ReturnType<typeof vi.fn>;
     checkNow: ReturnType<typeof vi.fn>;
     dismissWhatsNew: ReturnType<typeof vi.fn>;
     dismissDownloaded: ReturnType<typeof vi.fn>;
@@ -62,6 +69,7 @@ interface FakeBridge {
   _whatsNewDismissed?: WhatsNewDismissedCb;
   _stuckHint?: StuckHintCb;
   _manualCheck?: ManualCheckCb;
+  _waiting?: WaitingCb;
   _downloadProgress?: (info: { version: string; percent: number }) => void;
   _downloadedUnsub: ReturnType<typeof vi.fn>;
   _relaunchingUnsub: ReturnType<typeof vi.fn>;
@@ -91,10 +99,12 @@ function makeFakeBridge(): FakeBridge {
     onWhatsNewDismissed: vi.fn(() => {}),
     onUpdateStuckHint: vi.fn(() => {}),
     onUpdateManualCheck: vi.fn(() => {}),
+    onUpdateWaitingForAgents: vi.fn(() => {}),
     onUpdateDownloadProgress: vi.fn(() => {}),
     appVersion: '0.3.0',
     update: {
       relaunchNow: vi.fn(() => Promise.resolve({ ok: true, status: 'installing' })),
+      cancelRelaunch: vi.fn(() => Promise.resolve(undefined)),
       checkNow: vi.fn(() => Promise.resolve(undefined)),
       dismissWhatsNew: vi.fn(() => Promise.resolve(undefined)),
       dismissDownloaded: vi.fn(() => Promise.resolve(undefined)),
@@ -139,6 +149,10 @@ function makeFakeBridge(): FakeBridge {
   b.onUpdateManualCheck = vi.fn((cb: ManualCheckCb) => {
     b._manualCheck = cb;
     return b._manualCheckUnsub;
+  });
+  b.onUpdateWaitingForAgents = vi.fn((cb: WaitingCb) => {
+    b._waiting = cb;
+    return vi.fn(() => {});
   });
   return b;
 }
@@ -1676,6 +1690,120 @@ test('a manual install outcome restores recovery and the latest announced offer'
     pending.resolve({ ok: true, status: 'manual' });
     detach();
   }
+});
+
+describe('holding the relaunch for working agents', () => {
+  const chat = (
+    threadId: string,
+    why: OkUpdateWaitingChat['why'],
+    title = `Chat ${threadId}`,
+  ): OkUpdateWaitingChat => ({ threadId, title, why, brain: { kind: 'folder', projectId: 'p1' } });
+
+  function armed() {
+    const bridge = makeFakeBridge();
+    const added: UpdateNotice[] = [];
+    const dismissed: string[] = [];
+    attachUpdateSubscribers(
+      castBridge(bridge),
+      (notice) => added.push(notice),
+      (id) => dismissed.push(id),
+    );
+    bridge._downloaded?.({ version: '0.1.1' });
+    return { bridge, added, dismissed };
+  }
+
+  async function relaunchIntoWaiting(rig: ReturnType<typeof armed>) {
+    rig.bridge.update.relaunchNow.mockResolvedValueOnce({ ok: true, status: 'waiting-for-agents' });
+    rig.added[0]?.action?.onClick?.();
+    await vi.waitFor(() => expect(rig.bridge.update.relaunchNow).toHaveBeenCalledTimes(1));
+    await Promise.resolve();
+    await Promise.resolve();
+  }
+
+  const lastWaiting = (rig: ReturnType<typeof armed>) =>
+    rig.added.findLast((n) => n.id === 'update-waiting-for-agents');
+
+  test('a waiting result is success: no blocked or failure notice, ready card stays armed', async () => {
+    const rig = armed();
+    await relaunchIntoWaiting(rig);
+    expect(rig.added.some((n) => n.variant === 'error')).toBe(false);
+    expect(rig.added.at(-1)?.id).toBe('update-downloaded');
+    expect(labelText(rig.added.at(-1)?.action?.label)).toBe('Relaunch');
+  });
+
+  test('the waiting broadcast shows a persistent notice with a row per chat and both actions', () => {
+    const rig = armed();
+    rig.bridge._waiting?.({
+      version: '0.1.1',
+      phase: 'waiting',
+      chats: [chat('a', 'working'), chat('b', 'needs-you'), chat('c', 'background-command')],
+    });
+    const notice = lastWaiting(rig);
+    expect(bodyText(notice)).toBe('Update installs when your agents finish');
+    expect(notice?.persistent).toBe(true);
+    expect(notice?.priority).toBeLessThan(5);
+    expect(notice?.chats?.map((c) => [c.title, t(c.why), c.emphasized])).toEqual([
+      ['Chat a', 'Working', false],
+      ['Chat b', 'Waiting on you', true],
+      ['Chat c', 'Running a background command', false],
+    ]);
+    expect(labelText(notice?.action?.label)).toBe('Relaunch now');
+    expect(labelText(notice?.secondaryAction?.label)).toBe('Cancel');
+  });
+
+  test('Relaunch now stops the agents and Cancel cancels the hold', () => {
+    const rig = armed();
+    rig.bridge._waiting?.({ version: '0.1.1', phase: 'waiting', chats: [chat('a', 'working')] });
+    const notice = lastWaiting(rig);
+    notice?.action?.onClick?.();
+    expect(rig.bridge.update.relaunchNow).toHaveBeenCalledWith({ agents: 'stop' });
+    expect(rig.bridge.update.cancelRelaunch).not.toHaveBeenCalled();
+    notice?.secondaryAction?.onClick?.();
+    expect(rig.bridge.update.cancelRelaunch).toHaveBeenCalledTimes(1);
+  });
+
+  test('stopping replaces the notice with a button-less progress card', () => {
+    const rig = armed();
+    rig.bridge._waiting?.({ version: '0.1.1', phase: 'waiting', chats: [chat('a', 'working')] });
+    rig.bridge._waiting?.({ version: '0.1.1', phase: 'stopping', chats: [] });
+    const notice = lastWaiting(rig);
+    expect(bodyText(notice)).toBe('Stopping agents…');
+    expect(notice?.action).toBeUndefined();
+    expect(notice?.secondaryAction).toBeUndefined();
+    expect(notice?.chats).toBeUndefined();
+    expect(notice?.dismissible).toBe(false);
+  });
+
+  test('ended clears the notice and puts the ready card back', async () => {
+    const rig = armed();
+    await relaunchIntoWaiting(rig);
+    rig.bridge._waiting?.({ version: '0.1.1', phase: 'waiting', chats: [chat('a', 'working')] });
+    rig.dismissed.length = 0;
+    const before = rig.added.length;
+    rig.bridge._waiting?.({ version: '0.1.1', phase: 'ended', chats: [] });
+    expect(rig.dismissed).toEqual(['update-waiting-for-agents']);
+    expect(rig.added.slice(before).map((n) => n.id)).toEqual(['update-downloaded']);
+    expect(labelText(rig.added.at(-1)?.action?.label)).toBe('Relaunch');
+  });
+
+  test('a dismissed waiting notice stays closed until the phase changes', () => {
+    const rig = armed();
+    rig.bridge._waiting?.({ version: '0.1.1', phase: 'waiting', chats: [chat('a', 'working')] });
+    lastWaiting(rig)?.onDismiss?.();
+    const before = rig.added.length;
+    rig.bridge._waiting?.({ version: '0.1.1', phase: 'waiting', chats: [chat('b', 'working')] });
+    expect(rig.added).toHaveLength(before);
+    rig.bridge._waiting?.({ version: '0.1.1', phase: 'stopping', chats: [] });
+    expect(bodyText(lastWaiting(rig))).toBe('Stopping agents…');
+  });
+
+  test('the relaunching broadcast removes the waiting notice', () => {
+    const rig = armed();
+    rig.bridge._waiting?.({ version: '0.1.1', phase: 'waiting', chats: [chat('a', 'working')] });
+    rig.dismissed.length = 0;
+    rig.bridge._relaunching?.({ version: '0.1.1' });
+    expect(rig.dismissed).toContain('update-waiting-for-agents');
+  });
 });
 
 describe('download progress — ok:update:download-progress', () => {

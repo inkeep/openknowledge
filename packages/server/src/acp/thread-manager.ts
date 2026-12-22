@@ -238,6 +238,7 @@ import {
 } from './thread-command-state.ts';
 import { ThreadOpError, ThreadRefusalError } from './thread-op-error.ts';
 import {
+  type AfterUpdate,
   acpThreadStoreRoots,
   type PersistedThreadMeta,
   ThreadPersistenceStore,
@@ -272,6 +273,22 @@ import {
   UNCLAIMED_AGENT_LIFETIME_MS,
   type UnclaimedStopReason,
 } from './unclaimed-agent.ts';
+import {
+  AFTER_UPDATE_CHECK_NOTE,
+  AFTER_UPDATE_NOTE,
+  blockerOf,
+  cutOffStands,
+  quietNow,
+  SYSTEM_UPDATE_HOLD_CLOCK,
+  type TranscriptTailEntry,
+  toolCallOpenAfter,
+  transcriptTailEntry,
+  type UpdateBlocker,
+  type UpdateHoldClock,
+  type UpdateHoldSignal,
+  type UpdateStopKind,
+  type UpdateStopTrigger,
+} from './update-hold.ts';
 
 export const MAX_ACP_THREADS = 8;
 export const MAX_QUEUED_PROMPTS = 20;
@@ -284,6 +301,15 @@ type PermissionTeardownReason = Exclude<PermissionResolutionReason, 'timeout'>;
 
 function awaitingPerson(t: ThreadRecord): boolean {
   return t.pendingPermissions.size > 0 || t.pendingElicitations.size > 0;
+}
+
+function toolCallsAwaitingPerson(t: ThreadRecord): ReadonlySet<string> {
+  const toolCallIds = new Set<string>();
+  for (const { toolCallId } of t.pendingPermissions.values()) toolCallIds.add(toolCallId);
+  for (const { toolCallId } of t.pendingElicitations.values()) {
+    if (toolCallId !== null) toolCallIds.add(toolCallId);
+  }
+  return toolCallIds;
 }
 
 const BLOCKING_CONSENT_TIMEOUT_MS = Math.floor(THREAD_REOPEN_OP_TIMEOUT_MS / 2);
@@ -495,6 +521,7 @@ interface ThreadRecord {
       resolve: (response: RequestPermissionResponse) => void;
       timer: ReturnType<typeof setTimeout>;
       offeredOptionIds: ReadonlySet<string>;
+      toolCallId: string;
     }
   >;
   pendingElicitations: Map<
@@ -503,10 +530,12 @@ interface ThreadRecord {
       resolve: (response: CreateElicitationResponse) => void;
       timer: ReturnType<typeof setTimeout>;
       fields: readonly ElicitationField[];
+      toolCallId: string | null;
     }
   >;
   reportedToolCalls: Map<string, ToolCallEvidence>;
   toolCallReportWaiters: Map<string, Array<() => void>>;
+  cancelsSent: number;
   pendingRuntimeConsent: Map<string, PendingConsent>;
   pendingBinaryConsent: Map<string, PendingConsent>;
   pendingPiBridgeConsent: Map<string, PendingConsent>;
@@ -547,7 +576,80 @@ interface ThreadRecord {
   projectSkill: StagedBrainSkill | null;
   cloudMcp: McpServerStdio | null;
   agentCli: AgentBrainCli | undefined;
+  afterUpdate: AfterUpdateDebt;
+  toolCallsOpenForUpdate: Set<string>;
+  updateStop: UpdateStop;
+  updateStopSince: number;
 }
+
+type UpdateStop =
+  | { readonly kind: 'none' }
+  | {
+      readonly kind: 'awaiting-quiet';
+      readonly cutOff: () => void;
+      readonly release: () => void;
+    }
+  | { readonly kind: 'cancel-sent'; readonly midTool: boolean; readonly release: () => void }
+  | { readonly kind: 'ending-anyway'; readonly release: () => void }
+  | { readonly kind: 'cancel-unanswered'; readonly midTool: boolean };
+
+const NO_UPDATE_STOP: UpdateStop = Object.freeze({ kind: 'none' });
+
+type TurnEnding = 'cancelled' | 'finished' | 'abandoned';
+
+type AfterUpdateCutOff =
+  | { readonly atSeq: number; readonly next: 'continue'; readonly midTool: boolean }
+  | { readonly atSeq: number; readonly next: 'check-next-prompt' };
+
+interface HeldTake {
+  readonly taker: object;
+  readonly reqId: string;
+  readonly messages: readonly QueuedMessage[];
+}
+
+interface AfterUpdateDebt {
+  cutOff: AfterUpdateCutOff | null;
+  saved: readonly QueuedMessage[];
+  restored: readonly QueuedMessage[];
+  taken: readonly HeldTake[];
+  owed: boolean;
+  noteSentLast: boolean;
+}
+
+function nothingOwedAfterUpdate(): AfterUpdateDebt {
+  return { cutOff: null, saved: [], restored: [], taken: [], owed: false, noteSentLast: false };
+}
+
+function owesAfterUpdate(t: ThreadRecord): boolean {
+  return t.afterUpdate.cutOff?.next === 'continue' || t.afterUpdate.saved.length > 0;
+}
+
+function keepsAfterUpdate(t: ThreadRecord): boolean {
+  const debt = t.afterUpdate;
+  return (
+    debt.cutOff !== null ||
+    debt.saved.length > 0 ||
+    debt.restored.length > 0 ||
+    debt.taken.length > 0
+  );
+}
+
+function restoredAfterUpdate(saved: AfterUpdate | undefined): AfterUpdateDebt {
+  if (saved === undefined) return nothingOwedAfterUpdate();
+  const restored = saved.messages ?? [];
+  const { cutOffAtSeq } = saved;
+  const cutOff: AfterUpdateCutOff | null =
+    cutOffAtSeq === undefined
+      ? null
+      : saved.midTool === true
+        ? { atSeq: cutOffAtSeq, next: 'check-next-prompt' }
+        : restored.length > 0
+          ? null
+          : { atSeq: cutOffAtSeq, next: 'continue', midTool: false };
+  return { cutOff, saved: [], restored, taken: [], owed: true, noteSentLast: false };
+}
+
+const AFTER_UPDATE_RESUMES_AT_ONCE = 2;
 
 export interface HarnessManagedMcpEntryHit {
   editorId: EditorId;
@@ -689,6 +791,8 @@ interface AcpThreadManagerCommonOptions {
   resumedTurnQuietMs?: number;
   agentFileClaims?: AgentFileClaims;
   permissionTimeoutMs?: number;
+  updateHold?: UpdateHoldSignal;
+  updateHoldClock?: UpdateHoldClock;
 }
 
 type AcpBrainDocumentWrites =
@@ -966,6 +1070,12 @@ export class AcpThreadManager {
   private stopWatchingNewVersions: (() => void) | null = null;
   private readonly agentsBeingKeptCurrent = new Set<string>();
   private readonly firstMessages: FirstMessages<ThreadRecord>;
+  private readonly stopWatchingUpdateHold: () => void;
+  private readonly updateClock: UpdateHoldClock;
+  private updateStopping: Promise<void> | null = null;
+  private afterUpdateSettling: Promise<void> = Promise.resolve();
+  private readonly closedChatsOwingAfterUpdate = new Set<ThreadRecord>();
+  private afterUpdateResumers = 0;
 
   constructor(opts: AcpThreadManagerOptions) {
     this.opts = opts;
@@ -1042,7 +1152,10 @@ export class AcpThreadManager {
           userMessageDigest(userMessageEvent(content, attachments, shownAs)),
         );
       },
-      dispatch: (t, message) => this.dispatchPrompt(t, message, { echo: false }),
+      dispatch: (t, message, shownAtSeq) => {
+        if (this.heldForUpdate) this.holdAtQueueHead(t, { ...message, resendOfSeq: shownAtSeq });
+        else this.dispatchPrompt(t, message, { echo: false });
+      },
       forgetTitleHint: (t) => {
         t.titleHint = undefined;
       },
@@ -1077,6 +1190,494 @@ export class AcpThreadManager {
     });
     this.reapTimer = setInterval(() => this.reapIdleThreads(), REAP_SWEEP_MS);
     this.reapTimer.unref?.();
+    this.updateClock = opts.updateHoldClock ?? SYSTEM_UPDATE_HOLD_CLOCK;
+    const stopWatchingHold = opts.updateHold?.onHold(() => this.showUpdateHold()) ?? (() => {});
+    const stopWatchingRelease =
+      opts.updateHold?.onRelease(() => this.updateHoldReleased()) ?? (() => {});
+    this.stopWatchingUpdateHold = () => {
+      stopWatchingHold();
+      stopWatchingRelease();
+    };
+  }
+
+  private get heldForUpdate(): boolean {
+    return this.opts.updateHold?.holding === true;
+  }
+
+  updateBlockers(): readonly UpdateBlocker[] {
+    const blockers: UpdateBlocker[] = [];
+    for (const t of this.threads.values()) {
+      const why = blockerOf({
+        status: t.info.status,
+        turn: t.turn.kind,
+        restart: t.restart,
+        awaitingAnswer: awaitingPerson(t),
+        liveTerminals: t.agent === null || t.agent.exited ? 0 : t.agent.terminals.liveCount(),
+        closed: t.closed,
+        archived: t.info.archived === true,
+      });
+      if (why !== null) blockers.push({ threadId: t.info.threadId, title: t.info.title, why });
+    }
+    return blockers;
+  }
+
+  stopForUpdate(stopBy: number): Promise<void> {
+    this.updateStopping ??= this.cutOffTurnsForUpdate(stopBy);
+    return this.updateStopping;
+  }
+
+  private async cutOffTurnsForUpdate(stopBy: number): Promise<void> {
+    const live = [...this.threads.values()].filter((t) => !isThreadClosed(t));
+    await Promise.all(
+      live.filter((t) => t.turn.kind !== 'idle').map((t) => this.cutOffAtQuietMoment(t, stopBy)),
+    );
+    const saved = await Promise.all(
+      live.map(async (t) => {
+        const { threadId } = t.info;
+        if (this.threads.get(threadId) !== t) return true;
+        this.flushBroadcast(t);
+        const written = this.persistence.writeMeta(threadId, this.buildMeta(t));
+        await this.persistence.whenIdle(threadId);
+        return written;
+      }),
+    );
+    const unsaved = saved.filter((written) => !written).length;
+    if (unsaved > 0) throw new Error(`${unsaved} chats could not be saved for the update`);
+  }
+
+  private cutOffAtQuietMoment(t: ThreadRecord, stopBy: number): Promise<void> {
+    const { promise: turnOver, resolve: turnIsOver } = Promise.withResolvers<void>();
+    const awaitTurnEnd = (cancel: { midTool: boolean } | 'ending-anyway'): void => {
+      const stopWaiting = this.updateClock.defer(() => {
+        const stop = t.updateStop;
+        this.moveUpdateStop(
+          t,
+          'grace-expired',
+          stop.kind === 'cancel-sent'
+            ? { kind: 'cancel-unanswered', midTool: stop.midTool }
+            : NO_UPDATE_STOP,
+        );
+        this.demoteStalledSteer(t);
+        turnIsOver();
+      }, KILL_GRACE_MS);
+      const release = (): void => {
+        stopWaiting();
+        turnIsOver();
+      };
+      this.moveUpdateStop(
+        t,
+        'cut-off',
+        cancel === 'ending-anyway'
+          ? { kind: 'ending-anyway', release }
+          : { kind: 'cancel-sent', midTool: cancel.midTool, release },
+      );
+    };
+    const cutOff = (midTool: boolean): void => {
+      forgetDeadline();
+      if (turnCancelRequested(t.turn)) {
+        awaitTurnEnd('ending-anyway');
+        return;
+      }
+      awaitTurnEnd({ midTool });
+      this.stepTurn(t, { kind: 'stop' });
+      this.sendCancel(t, 'cancelled');
+    };
+    const forgetDeadline = this.updateClock.defer(
+      () => cutOff(t.toolCallsOpenForUpdate.size > 0),
+      Math.max(0, stopBy - this.updateClock.now()),
+    );
+    this.moveUpdateStop(t, 'stop-requested', {
+      kind: 'awaiting-quiet',
+      cutOff: () => cutOff(false),
+      release: () => {
+        forgetDeadline();
+        turnIsOver();
+      },
+    });
+    this.cutOffIfQuiet(t);
+    return turnOver;
+  }
+
+  private cutOffIfQuiet(t: ThreadRecord): void {
+    if (t.updateStop.kind !== 'awaiting-quiet') return;
+    if (
+      turnCancelRequested(t.turn) ||
+      quietNow(t.toolCallsOpenForUpdate, toolCallsAwaitingPerson(t))
+    ) {
+      t.updateStop.cutOff();
+    }
+  }
+
+  private turnEndedDuringUpdate(t: ThreadRecord, ending: TurnEnding): void {
+    const toolWasOpen = t.toolCallsOpenForUpdate.size > 0;
+    t.toolCallsOpenForUpdate.clear();
+    const stop = t.updateStop;
+    if (stop.kind === 'none') return;
+    this.moveUpdateStop(t, 'turn-ended', NO_UPDATE_STOP);
+    const cancelledByUpdate = stop.kind === 'cancel-sent' || stop.kind === 'cancel-unanswered';
+    const cutOff =
+      ending === 'abandoned'
+        ? this.heldForUpdate && stop.kind !== 'ending-anyway'
+        : ending === 'cancelled' && cancelledByUpdate;
+    if (cutOff) {
+      t.afterUpdate.cutOff = {
+        atSeq: t.info.lastSeq,
+        next: 'continue',
+        midTool:
+          stop.kind === 'awaiting-quiet'
+            ? toolWasOpen
+            : stop.kind !== 'ending-anyway' && stop.midTool,
+      };
+      t.afterUpdate.owed = true;
+      if (!this.heldForUpdate) {
+        void this.cutOffStillStands(t)
+          .then((stands) => this.payAfterUpdateDebt(t, stands))
+          .catch((err: unknown) => {
+            this.opts.log.error(
+              { err, threadId: t.info.threadId },
+              '[acp-threads] continuing a chat cut off by a called-off update failed',
+            );
+          });
+      }
+    }
+    if (stop.kind !== 'cancel-unanswered') stop.release();
+  }
+
+  private moveUpdateStop(t: ThreadRecord, trigger: UpdateStopTrigger, next: UpdateStop): void {
+    const from: UpdateStopKind = t.updateStop.kind;
+    t.updateStop = next;
+    if (next.kind === from) return;
+    const now = Date.now();
+    reportAcpTransition(this.opts.log, 'update_stop', {
+      threadId: t.info.threadId,
+      agentId: t.info.agent.id,
+      trigger,
+      from,
+      to: next.kind,
+      durationMs: now - t.updateStopSince,
+    });
+    t.updateStopSince = now;
+  }
+
+  private forgetUpdateStop(t: ThreadRecord, trigger: UpdateStopTrigger): void {
+    const stop = t.updateStop;
+    this.moveUpdateStop(t, trigger, NO_UPDATE_STOP);
+    if (stop.kind !== 'none' && stop.kind !== 'cancel-unanswered') stop.release();
+  }
+
+  private keepUpdateCancelPending(t: ThreadRecord): void {
+    const stop = t.updateStop;
+    if (stop.kind !== 'cancel-sent') {
+      if (stop.kind !== 'cancel-unanswered') this.forgetUpdateStop(t, 'hold-released');
+      return;
+    }
+    this.moveUpdateStop(t, 'hold-released', { kind: 'cancel-unanswered', midTool: stop.midTool });
+    stop.release();
+  }
+
+  private userStoppedDuringUpdate(
+    t: ThreadRecord,
+    trigger: UpdateStopTrigger = 'user-stopped',
+  ): void {
+    const stop = t.updateStop;
+    if (stop.kind === 'cancel-sent')
+      this.moveUpdateStop(t, trigger, { kind: 'ending-anyway', release: stop.release });
+    else if (stop.kind === 'cancel-unanswered') this.moveUpdateStop(t, trigger, NO_UPDATE_STOP);
+  }
+
+  private userClosedDuringUpdate(t: ThreadRecord): void {
+    const stop = t.updateStop;
+    if (stop.kind === 'awaiting-quiet')
+      this.moveUpdateStop(t, 'user-closed', { kind: 'ending-anyway', release: stop.release });
+    else this.userStoppedDuringUpdate(t, 'user-closed');
+  }
+
+  private showUpdateHold(): void {
+    for (const t of this.threads.values()) {
+      if ((t.info.heldForUpdate === true) !== this.heldForUpdateShownOn(t)) this.emitInfo(t);
+    }
+  }
+
+  private heldForUpdateShownOn(t: ThreadRecord): boolean {
+    return this.heldForUpdate && t.info.archived !== true && !t.closed;
+  }
+
+  private updateHoldReleased(): void {
+    this.updateStopping = null;
+    for (const t of this.threads.values()) {
+      this.keepUpdateCancelPending(t);
+      if (t.info.queue !== undefined) t.afterUpdate.owed = true;
+    }
+    this.showUpdateHold();
+    void this.settleAfterUpdate();
+  }
+
+  private settleAfterUpdate(): Promise<void> {
+    this.afterUpdateSettling = this.sendWhatUpdateHeldBack().catch((err: unknown) => {
+      this.opts.log.error({ err }, '[acp-threads] continuing chats after the update failed');
+    });
+    return this.afterUpdateSettling;
+  }
+
+  private async sendWhatUpdateHeldBack(): Promise<void> {
+    const closedOwing: ThreadRecord[] = [];
+    for (const t of this.threads.values()) {
+      if (this.heldForUpdate || this.destroyed) return;
+      if (t.closed) continue;
+      if (t.info.archived === true) {
+        if (owesAfterUpdate(t)) closedOwing.push(t);
+        continue;
+      }
+      if (!owesAfterUpdate(t)) this.drainIfIdle(t);
+      else
+        await this.cutOffStillStands(t)
+          .then((stands) => this.payAfterUpdateDebt(t, stands))
+          .catch((err: unknown) => {
+            this.opts.log.error(
+              { err, threadId: t.info.threadId },
+              '[acp-threads] continuing a chat after the update failed',
+            );
+          });
+    }
+    for (const cutOff of [true, false]) {
+      for (const t of closedOwing) {
+        if ((t.afterUpdate.cutOff?.next === 'continue') === cutOff) {
+          this.closedChatsOwingAfterUpdate.add(t);
+        }
+      }
+    }
+    await Promise.all(
+      Array.from({ length: AFTER_UPDATE_RESUMES_AT_ONCE - this.afterUpdateResumers }, () =>
+        this.resumeClosedChatsOwingAfterUpdate(),
+      ),
+    );
+  }
+
+  private async resumeClosedChatsOwingAfterUpdate(): Promise<void> {
+    this.afterUpdateResumers += 1;
+    try {
+      for (;;) {
+        const [t] = this.closedChatsOwingAfterUpdate;
+        if (t === undefined) return;
+        this.closedChatsOwingAfterUpdate.delete(t);
+        await this.resumeToPayAfterUpdateDebt(t);
+      }
+    } finally {
+      this.afterUpdateResumers -= 1;
+    }
+  }
+
+  private async resumeToPayAfterUpdateDebt(t: ThreadRecord): Promise<void> {
+    const { threadId } = t.info;
+    for (;;) {
+      if (this.destroyed || this.heldForUpdate) return;
+      if (this.threads.get(threadId) !== t || t.info.archived !== true || !owesAfterUpdate(t)) {
+        return;
+      }
+      if (t.restart === 'resuming') return;
+      if (t.sessionId === null || t.info.resumable === false) {
+        this.dropAfterUpdateDebt(t, 'the chat has no session to resume');
+        return;
+      }
+      try {
+        await this.resumeThread(threadId);
+        return;
+      } catch (err) {
+        if (this.destroyed) return;
+        if (err instanceof ThreadOpError && err.code === 'capacity') {
+          await this.roomChanged.promise;
+          continue;
+        }
+        this.dropAfterUpdateDebt(
+          t,
+          sessionDiagnosticForLog(t, err instanceof Error ? err.message : String(err)),
+          err instanceof ThreadOpError ? err.code : undefined,
+        );
+        return;
+      }
+    }
+  }
+
+  private dropAfterUpdateDebt(
+    t: ThreadRecord,
+    why: string | undefined,
+    code?: ThreadOpError['code'],
+  ): void {
+    this.opts.log.warn(
+      {
+        threadId: t.info.threadId,
+        agentId: t.info.agent.id,
+        why,
+        code,
+        cutOff: t.afterUpdate.cutOff?.next === 'continue',
+        heldMessages: t.afterUpdate.saved.length,
+      },
+      '[acp-threads] a chat owed work after the update could not be resumed; it stays closed',
+    );
+    const { cutOff, saved } = t.afterUpdate;
+    t.afterUpdate.cutOff = cutOff?.next === 'continue' ? null : cutOff;
+    t.afterUpdate.saved = [];
+    if (saved.length > 0) {
+      t.afterUpdate.restored = [...t.afterUpdate.restored, ...saved];
+      t.info.heldAfterUpdate = t.afterUpdate.restored.length;
+      this.emitInfo(t);
+    }
+    this.persistence.queueMetaWrite(t.info.threadId, this.buildMeta(t));
+  }
+
+  private handBackQueueAfterNote(t: ThreadRecord): void {
+    t.afterUpdate.noteSentLast = false;
+    const queue = t.info.queue ?? [];
+    if (queue.length === 0) return;
+    t.afterUpdate.restored = [...t.afterUpdate.restored, ...queue];
+    t.info.heldAfterUpdate = t.afterUpdate.restored.length;
+  }
+
+  private async cutOffStillStands(t: ThreadRecord): Promise<boolean> {
+    const cutOffAtSeq = t.afterUpdate.cutOff?.atSeq;
+    if (cutOffAtSeq === undefined) return false;
+    const { threadId } = t.info;
+    const tail: TranscriptTailEntry[] = [];
+    this.flushBroadcast(t);
+    if (cutOffAtSeq < t.baseSeq) {
+      await this.persistence.whenIdle(threadId);
+      await this.persistence.readEvents(threadId, cutOffAtSeq, t.baseSeq, (fromSeq, events) => {
+        for (const [i, event] of events.entries())
+          tail.push(transcriptTailEntry(fromSeq + i, event));
+      });
+    }
+    for (const [i, event] of t.events.entries()) {
+      const seq = t.baseSeq + i;
+      if (seq >= cutOffAtSeq) tail.push(transcriptTailEntry(seq, event));
+    }
+    return cutOffStands(cutOffAtSeq, tail);
+  }
+
+  private async payAfterUpdateDebt(t: ThreadRecord, cutOffStillStands: boolean): Promise<void> {
+    if (this.heldForUpdate || isThreadClosed(t) || !owesAfterUpdate(t)) return;
+    const debt = t.afterUpdate;
+    if (debt.saved.length > 0) {
+      t.info.queue = [...debt.saved, ...(t.info.queue ?? [])];
+      debt.saved = [];
+    }
+    const wasCutOff = debt.cutOff?.next === 'continue';
+    if (wasCutOff && cutOffStillStands && !this.canPromptNow(t)) {
+      this.emitInfo(t);
+      return;
+    }
+    if (wasCutOff) debt.cutOff = null;
+    if (wasCutOff && cutOffStillStands) {
+      this.appendEvent(t, { kind: 'continued_after_update', ts: Date.now() });
+      this.flushBroadcast(t);
+      this.emitInfo(t);
+      await this.persistence.whenIdle(t.info.threadId);
+      if (this.heldForUpdate || isThreadClosed(t) || !this.canPromptNow(t)) return;
+      this.dispatchPrompt(
+        t,
+        { content: AFTER_UPDATE_NOTE },
+        { echo: false, forAssistantOnly: true },
+      );
+      debt.noteSentLast = true;
+      return;
+    }
+    this.emitInfo(t);
+    this.drainIfIdle(t);
+  }
+
+  private canPromptNow(t: ThreadRecord): boolean {
+    return t.turn.kind === 'idle' && this.refusal(t, 'prompt') === null;
+  }
+
+  private saveQueueForAfterUpdate(t: ThreadRecord): void {
+    if (!this.heldForUpdate && !t.afterUpdate.owed) return;
+    this.demoteStalledSteer(t);
+    const queue = t.info.queue;
+    if (queue === undefined) return;
+    t.afterUpdate.saved = [...t.afterUpdate.saved, ...queue];
+    t.afterUpdate.owed = true;
+    t.info.queue = undefined;
+  }
+
+  private keepHeldWorkAsDraft(t: ThreadRecord): void {
+    const debt = t.afterUpdate;
+    if (!this.heldForUpdate && !debt.owed) return;
+    this.demoteStalledSteer(t);
+    if (debt.cutOff?.next === 'continue') debt.cutOff = null;
+    const draft = [...debt.saved, ...(t.info.queue ?? [])];
+    debt.saved = [];
+    t.info.queue = undefined;
+    if (draft.length === 0) return;
+    debt.restored = [...debt.restored, ...draft];
+    debt.owed = true;
+    t.info.heldAfterUpdate = debt.restored.length;
+  }
+
+  private holdAtQueueHead(t: ThreadRecord, message: OutgoingMessage): void {
+    t.info.queue = [queuedFromSteer(steerMessage(message)), ...(t.info.queue ?? [])];
+    t.info.lastActivityAt = Date.now();
+    this.emitInfo(t);
+  }
+
+  private afterUpdateOf(t: ThreadRecord): AfterUpdate | undefined {
+    const debt = t.afterUpdate;
+    if (!this.heldForUpdate && !debt.owed) return undefined;
+    const messages = [
+      ...debt.taken.flatMap((take) => take.messages),
+      ...debt.restored,
+      ...debt.saved,
+      ...(t.info.queue ?? []),
+    ];
+    const { cutOff } = debt;
+    if (messages.length === 0 && cutOff === null) return undefined;
+    const midTool =
+      cutOff?.next === 'check-next-prompt' ||
+      (cutOff?.next === 'continue' && cutOff.midTool && messages.length > 0);
+    return {
+      ...(cutOff === null ? {} : { cutOffAtSeq: cutOff.atSeq }),
+      ...(midTool ? { midTool: true as const } : {}),
+      ...(messages.length === 0 ? {} : { messages }),
+    };
+  }
+
+  takeHeldAfterUpdate(threadId: string, taker: object, reqId: string): QueuedMessage[] {
+    const t = this.mustGet(threadId);
+    const debt = t.afterUpdate;
+    const messages = [...debt.restored];
+    if (messages.length === 0) return [];
+    debt.restored = [];
+    debt.taken = [...debt.taken, { taker, reqId, messages }];
+    t.info.heldAfterUpdate = undefined;
+    this.emitInfo(t);
+    return messages;
+  }
+
+  confirmHeldStaged(threadId: string, taker: object, reqId: string): void {
+    const t = this.threads.get(threadId);
+    if (t === undefined) return;
+    const debt = t.afterUpdate;
+    const taken = debt.taken.filter((take) => take.taker !== taker || take.reqId !== reqId);
+    if (taken.length === debt.taken.length) return;
+    debt.taken = taken;
+    this.emitInfo(t);
+  }
+
+  returnHeldTakes(taker: object): void {
+    for (const t of this.threads.values()) {
+      const debt = t.afterUpdate;
+      const returned = debt.taken.filter((take) => take.taker === taker);
+      if (returned.length === 0) continue;
+      debt.taken = debt.taken.filter((take) => take.taker !== taker);
+      debt.restored = [...returned.flatMap((take) => take.messages), ...debt.restored];
+      t.info.heldAfterUpdate = debt.restored.length;
+      this.emitInfo(t);
+    }
+  }
+
+  private checkBeforeNextPrompt(t: ThreadRecord): boolean {
+    if (t.afterUpdate.cutOff?.next !== 'check-next-prompt') return false;
+    t.afterUpdate.cutOff = null;
+    this.persistence.queueMetaWrite(t.info.threadId, this.buildMeta(t));
+    return true;
   }
 
   private get contentDir(): string {
@@ -1111,6 +1712,7 @@ export class AcpThreadManager {
         this.keepAgentsCurrent(agents),
       );
     }
+    if (this.opts.updateHold !== undefined) void this.settleAfterUpdate();
   }
 
   listThreads(): ThreadInfo[] {
@@ -1536,6 +2138,7 @@ export class AcpThreadManager {
         pendingElicitations: new Map(),
         reportedToolCalls: new Map(),
         toolCallReportWaiters: new Map(),
+        cancelsSent: 0,
         pendingRuntimeConsent: new Map(),
         pendingBinaryConsent: new Map(),
         pendingPiBridgeConsent: new Map(),
@@ -1576,6 +2179,10 @@ export class AcpThreadManager {
         projectSkill: null,
         cloudMcp: null,
         agentCli: undefined,
+        afterUpdate: nothingOwedAfterUpdate(),
+        toolCallsOpenForUpdate: new Set(),
+        updateStop: NO_UPDATE_STOP,
+        updateStopSince: now,
       };
       if (early === undefined) this.threads.set(threadId, record);
       else early.opened(record);
@@ -1760,7 +2367,12 @@ export class AcpThreadManager {
     const cli = baseCli && { ...baseCli, vars: { ...baseCli.vars, ...sandboxEnv } };
     const terminals = new AcpTerminalSet({
       defaultCwd: record.cwd,
-      emit: (event) => this.appendEvent(record, event),
+      emit: (event) => {
+        this.appendEvent(record, event);
+        if (event.kind === 'terminal_created' || event.kind === 'terminal_exit') {
+          this.threadsChanged();
+        }
+      },
       log: this.opts.log,
       loginShellPath,
       cli,
@@ -3082,7 +3694,11 @@ export class AcpThreadManager {
       if (savedLog.status === 'rejected') throw savedLog.reason;
       if (lookedUp.status === 'rejected') throw lookedUp.reason;
       await settleArchivedPicks(t);
+      const cutOffStillStands = await this.cutOffStillStands(t);
       if (this.destroyed) throw new ThreadOpError('capacity', 'server is shutting down');
+      if (!cutOffStillStands && t.afterUpdate.cutOff?.next === 'check-next-prompt') {
+        t.afterUpdate.cutOff = null;
+      }
       const sessionId = t.sessionId;
       const { info: agentInfo } = lookedUp.value;
       const ticket = beginLaunch(t, 'resume', openTimeline, prepared, cloudMcpCheck, replyBy);
@@ -3173,7 +3789,9 @@ export class AcpThreadManager {
           );
           this.logOpenTimeline(t, ticket, launch.kind);
           this.firstMessages.send(t);
-          t.restart = 'idle';
+          this.leaveRestart(t);
+          await this.payAfterUpdateDebt(t, prompt === undefined && cutOffStillStands);
+          this.drainIfIdle(t);
         };
         const opening = await this.openAgentSession(
           t,
@@ -3248,7 +3866,7 @@ export class AcpThreadManager {
       }
     } finally {
       releasePlace();
-      t.restart = 'idle';
+      this.leaveRestart(t);
     }
   }
 
@@ -3312,8 +3930,9 @@ export class AcpThreadManager {
       throw new ThreadOpError('spawn-failed', lastFailureMessage(t) ?? 'the agent failed to start');
     } finally {
       ticket.replyBy = null;
-      if (this.threads.has(threadId) && this.endRestart(t)) this.emitInfo(t);
-      t.restart = 'idle';
+      const restored = this.threads.has(threadId) && this.endRestart(t);
+      this.leaveRestart(t);
+      if (restored) this.emitInfo(t);
     }
   }
 
@@ -3495,6 +4114,7 @@ export class AcpThreadManager {
     this.stepTurn(t, { kind: 'abandoned' });
     this.opts.agentPresenceBroadcaster?.clearPresence(this.presenceKey(t));
     t.info.archived = true;
+    this.wakeRoomWaiters();
     this.applyStatus(t, 'resume-failed', 'resume failed', failure);
     this.flushBroadcast(t);
     this.persistence.queueMetaWrite(t.info.threadId, this.buildMeta(t));
@@ -3565,7 +4185,7 @@ export class AcpThreadManager {
     const message = queue.find((m) => m.id === id);
     if (message === undefined) return false;
     this.admit(t, 'prompt');
-    const parked = t.turn.kind === 'steering' ? t.turn.steer : null;
+    const parked = t.turn.kind === 'steering' && !this.heldForUpdate ? t.turn.steer : null;
     const rest = queue.filter((m) => m.id !== id);
     const next = parked === null ? rest : [queuedFromSteer(parked), ...rest];
     t.info.queue = next.length > 0 ? next : undefined;
@@ -3574,6 +4194,13 @@ export class AcpThreadManager {
   }
 
   private steerWith(t: ThreadRecord, steer: SteerMessage): void {
+    if (this.heldForUpdate) {
+      if ((t.info.queue ?? []).length >= MAX_QUEUED_PROMPTS) {
+        throw new ThreadRefusalError(queueFull(MAX_QUEUED_PROMPTS));
+      }
+      this.holdAtQueueHead(t, steer);
+      return;
+    }
     if (t.turn.kind === 'idle') {
       this.dispatchPrompt(t, steer);
       return;
@@ -4091,6 +4718,7 @@ export class AcpThreadManager {
     if (t.turn.kind === 'idle') return;
     this.stepTurn(t, { kind: 'abandoned' });
     this.appendEvent(t, { kind: 'turn_ended', stopReason: 'cancelled', ts: Date.now() });
+    this.turnEndedDuringUpdate(t, 'abandoned');
   }
 
   private logTurnEnded(
@@ -4152,7 +4780,7 @@ export class AcpThreadManager {
   }
 
   private startsTurnNow(t: ThreadRecord): boolean {
-    return t.turn.kind === 'idle' && !this.firstMessages.holdsBackPrompts(t);
+    return t.turn.kind === 'idle' && !this.firstMessages.holdsBackPrompts(t) && !this.heldForUpdate;
   }
 
   private drainIfIdle(t: ThreadRecord): void {
@@ -4164,6 +4792,7 @@ export class AcpThreadManager {
   }
 
   private takeNextQueued(t: ThreadRecord): QueuedMessage | null {
+    if (this.heldForUpdate) return null;
     const queue = t.info.queue;
     if (queue === undefined || queue.length === 0) return null;
     const index = queue.findIndex((m) => m.held !== true);
@@ -4217,15 +4846,20 @@ export class AcpThreadManager {
   private dispatchPrompt(
     t: ThreadRecord,
     message: OutgoingMessage,
-    opts: { echo: boolean } = { echo: true },
+    opts: { echo: true; forAssistantOnly?: never } | { echo: false; forAssistantOnly?: boolean } = {
+      echo: true,
+    },
   ): void {
     if (t.sessionId === null || !hasLiveConnection(t) || t.agent === null) {
       throw noLiveSession();
     }
     const sessionId = t.sessionId;
     const agent = t.agent;
+    t.afterUpdate.noteSentLast = false;
     this.promptedAgents.add(agent);
     const { content, attachments } = message;
+    const checkFirst =
+      opts.forAssistantOnly !== true && !content.startsWith('/') && this.checkBeforeNextPrompt(t);
     if (opts.echo) {
       this.echoUserMessage(t, content, attachments, message.shownAs, message.resendOfSeq);
     }
@@ -4285,10 +4919,15 @@ export class AcpThreadManager {
       (blocks, conn, dropped) => {
         if (turnCancelRequested(t.turn)) throw new PromptCancelledBeforeDispatchError();
         this.noteAttachmentsNotSent(t, attachments, dropped);
+        const prompt = [
+          ...(checkFirst ? [assistantOnly({ type: 'text', text: AFTER_UPDATE_CHECK_NOTE })] : []),
+          ...blocks,
+          ...(skillBlock === null ? [] : [skillBlock]),
+        ];
         return settleAfterEarlierUpdates(
           conn.agent.request(acpMethods.agent.session.prompt, {
             sessionId,
-            prompt: skillBlock === null ? blocks : [...blocks, skillBlock],
+            prompt: opts.forAssistantOnly === true ? prompt.map(assistantOnly) : prompt,
           }),
         );
       },
@@ -4428,19 +5067,20 @@ export class AcpThreadManager {
     before: ThreadTurnState,
     stop: TurnStop,
   ): void {
-    this.appendEvent(t, {
-      kind: 'turn_ended',
-      stopReason: stop.kind === 'stopped' ? stop.stopReason : 'cancelled',
-      ts: Date.now(),
-    });
+    const stopReason = stop.kind === 'stopped' ? stop.stopReason : 'cancelled';
+    this.appendEvent(t, { kind: 'turn_ended', stopReason, ts: Date.now() });
+    this.turnEndedDuringUpdate(t, stopReason === 'cancelled' ? 'cancelled' : 'finished');
     const live = t.sessionId !== null && hasLiveConnection(t);
     if (before.kind === 'steering') {
-      if (live) {
+      if (this.heldForUpdate) {
+        this.holdAtQueueHead(t, before.steer);
+      } else if (live) {
         this.dispatchPrompt(t, before.steer);
         return;
+      } else {
+        t.info.queue = [{ ...queuedFromSteer(before.steer), held: true }, ...(t.info.queue ?? [])];
+        this.emitInfo(t);
       }
-      t.info.queue = [{ ...queuedFromSteer(before.steer), held: true }, ...(t.info.queue ?? [])];
-      this.emitInfo(t);
     }
     if (stop.kind === 'stopped') {
       const next = live ? this.takeNextQueued(t) : null;
@@ -4502,6 +5142,7 @@ export class AcpThreadManager {
   ): void {
     const shown =
       t.info.queue !== undefined || t.turn.kind === 'steering' || t.turn.kind === 'stalled';
+    if (event.kind === 'stop') this.userStoppedDuringUpdate(t);
     this.holdUnsentInput(t);
     this.stepTurn(t, event);
     if (shown) this.emitInfo(t);
@@ -4518,6 +5159,7 @@ export class AcpThreadManager {
   private sendCancel(t: ThreadRecord, reason: 'cancelled' | 'steered'): void {
     const conn = connectionOf(t);
     if (conn === null || t.sessionId === null) return;
+    t.cancelsSent += 1;
     this.failPendingPermissions(t, reason);
     this.restoreRunningAfterPermission(t);
     conn.agent
@@ -4846,11 +5488,18 @@ export class AcpThreadManager {
     }
   }
 
-  async closeThread(threadId: string, opts?: { killGraceMs?: number }): Promise<void> {
+  async closeThread(
+    threadId: string,
+    opts?: { killGraceMs?: number; byUser?: true },
+  ): Promise<void> {
     const t = this.threads.get(threadId);
     if (t === undefined || t.info.archived === true || t.closed) return;
     t.closed = true;
-    const close = this.archiveOrDiscard(t, opts?.killGraceMs ?? KILL_GRACE_MS);
+    const close = this.archiveOrDiscard(
+      t,
+      opts?.killGraceMs ?? KILL_GRACE_MS,
+      opts?.byUser === true,
+    );
     this.closes.set(threadId, close);
     try {
       await close;
@@ -4859,8 +5508,13 @@ export class AcpThreadManager {
     }
   }
 
-  private async archiveOrDiscard(t: ThreadRecord, killGraceMs: number): Promise<void> {
+  private async archiveOrDiscard(
+    t: ThreadRecord,
+    killGraceMs: number,
+    byUser: boolean,
+  ): Promise<void> {
     const threadId = t.info.threadId;
+    if (byUser) this.userClosedDuringUpdate(t);
     t.launchTicket = null;
     this.failPendingPermissions(t, 'closed');
     this.failPendingConsents(t);
@@ -4875,7 +5529,9 @@ export class AcpThreadManager {
       this.opts.log.warn({ err, threadId }, '[acp-threads] session cleanup failed');
     });
     const failedStart = t.info.status === 'error' || t.info.status === 'auth_required';
-    if (!t.hadUserMessage && !failedStart) {
+    if (byUser) this.keepHeldWorkAsDraft(t);
+    else this.saveQueueForAfterUpdate(t);
+    if (!t.hadUserMessage && !failedStart && !keepsAfterUpdate(t)) {
       if ((await this.forgetThread(t)) === 'deleted') {
         this.opts.log.info({ threadId }, '[acp-threads] empty thread discarded on close');
       }
@@ -4884,6 +5540,7 @@ export class AcpThreadManager {
     this.endAbandonedTurn(t);
     restoreSettingsBeforeResume(t);
     t.info.archived = true;
+    this.wakeRoomWaiters();
     this.applyStatus(t, 'closed', 'thread closed');
     this.flushBroadcast(t);
     this.persistence.queueMetaWrite(threadId, this.buildMeta(t));
@@ -4932,6 +5589,7 @@ export class AcpThreadManager {
   private async removeFromRosterAndDisk(t: ThreadRecord): Promise<ThreadSavedLogStateKind> {
     const threadId = t.info.threadId;
     this.threads.delete(threadId);
+    this.wakeRoomWaiters();
     this.threadsChanged();
     t.subscribers.clear();
     if (t.flushTimer !== null) {
@@ -4939,6 +5597,7 @@ export class AcpThreadManager {
       t.flushTimer = null;
     }
     this.stepTurn(t, { kind: 'abandoned' });
+    this.forgetUpdateStop(t, 'removed');
     const savedLog = await this.persistence.delete(threadId);
     if (savedLog !== 'deleted') {
       this.opts.log.error(
@@ -4964,6 +5623,7 @@ export class AcpThreadManager {
 
   async destroy(): Promise<void> {
     this.destroyed = true;
+    this.stopWatchingUpdateHold();
     this.stopWatchingNewVersions?.();
     clearInterval(this.reapTimer);
     this.wakeRoomWaiters();
@@ -4996,11 +5656,14 @@ export class AcpThreadManager {
     requestMeta?: unknown,
   ): Promise<RequestPermissionResponse> {
     this.touchTurnActivity(record);
+    if (turnCancelRequested(record.turn)) return { outcome: { outcome: 'cancelled' } };
+    const cancelsBefore = record.cancelsSent;
     const evidence = mergeToolCallEvidence(
       await reportedToolCall(record, agent, toolCall, requestMeta, this.opts.log),
       toolCall,
     );
-    if (!ownsLiveChat(record, agent)) return { outcome: { outcome: 'cancelled' } };
+    if (!ownsLiveChat(record, agent) || record.cancelsSent !== cancelsBefore)
+      return { outcome: { outcome: 'cancelled' } };
     const presented: ToolCallUpdate = {
       ...toolCall,
       ...(toolCall.title == null && evidence.title != null ? { title: evidence.title } : {}),
@@ -5035,8 +5698,10 @@ export class AcpThreadManager {
       record.pendingPermissions.set(requestId, {
         timer,
         offeredOptionIds: new Set(options.map((o) => o.optionId)),
+        toolCallId: toolCall.toolCallId,
         resolve: resolvePromise,
       });
+      this.cutOffIfQuiet(record);
     });
   }
 
@@ -5046,7 +5711,8 @@ export class AcpThreadManager {
     request: CreateElicitationRequest,
   ): Promise<CreateElicitationResponse> {
     this.touchTurnActivity(record);
-    if (!ownsLiveChat(record, agent)) return Promise.resolve({ action: 'cancel' });
+    if (!ownsLiveChat(record, agent) || turnCancelRequested(record.turn))
+      return Promise.resolve({ action: 'cancel' });
     const fields =
       request.mode === 'form' && 'requestedSchema' in request
         ? normalizeElicitationSchema(request.requestedSchema)
@@ -5084,7 +5750,16 @@ export class AcpThreadManager {
         resolvePromise({ action: 'cancel' });
       }, this.permissionTimeoutMs);
       timer.unref?.();
-      record.pendingElicitations.set(requestId, { timer, fields, resolve: resolvePromise });
+      record.pendingElicitations.set(requestId, {
+        timer,
+        fields,
+        toolCallId:
+          'toolCallId' in request && typeof request.toolCallId === 'string'
+            ? request.toolCallId
+            : null,
+        resolve: resolvePromise,
+      });
+      this.cutOffIfQuiet(record);
     });
   }
 
@@ -5105,6 +5780,10 @@ export class AcpThreadManager {
     if (update.sessionUpdate === 'tool_call' || update.sessionUpdate === 'tool_call_update') {
       rememberReportedToolCall(record, update);
       if (!record.suppressUpdates) this.trackToolCall(record, update);
+      const open = record.turn.kind === 'idle' ? null : toolCallOpenAfter(update);
+      if (open === true) record.toolCallsOpenForUpdate.add(update.toolCallId);
+      else if (open === false) record.toolCallsOpenForUpdate.delete(update.toolCallId);
+      this.cutOffIfQuiet(record);
     }
     if (
       (update.sessionUpdate === 'tool_call' || update.sessionUpdate === 'tool_call_update') &&
@@ -5484,8 +6163,14 @@ export class AcpThreadManager {
       this.keepReturnedSteersInTranscript(t);
       t.info.queue = undefined;
       t.editHolds.clear();
-    } else if (status === 'exited' || status === 'error') {
-      this.holdUnsentInput(t);
+    } else if ((status === 'exited' || status === 'error') && !this.heldForUpdate) {
+      if (t.afterUpdate.noteSentLast) {
+        this.keepReturnedSteersInTranscript(t);
+        this.handBackQueueAfterNote(t);
+        t.info.queue = undefined;
+      } else {
+        this.holdUnsentInput(t);
+      }
     }
     if (status === 'exited' || status === 'error') {
       this.stepTurn(t, { kind: 'agent-lost' });
@@ -5573,6 +6258,12 @@ export class AcpThreadManager {
     await this.stopFailedAgent(t);
   }
 
+  private leaveRestart(t: ThreadRecord): void {
+    if (t.restart === 'idle') return;
+    t.restart = 'idle';
+    if (this.threads.has(t.info.threadId)) this.threadsChanged();
+  }
+
   private endRestart(t: ThreadRecord): boolean {
     const previous = t.sessionBeforeRestart;
     t.sessionBeforeRestart = null;
@@ -5612,6 +6303,8 @@ export class AcpThreadManager {
 
   private emitInfo(t: ThreadRecord): void {
     if (t.unclaimed) return;
+    t.info.heldForUpdate = this.heldForUpdateShownOn(t) ? true : undefined;
+    if (!this.heldForUpdate && this.afterUpdateOf(t) === undefined) t.afterUpdate.owed = false;
     this.persistence.queueMetaWrite(t.info.threadId, this.buildMeta(t));
     this.broadcastInfo(t);
     this.threadsChanged();
@@ -5649,10 +6342,13 @@ export class AcpThreadManager {
       signInOutput: _signInOutput,
       stalledSince: _stalledSince,
       newChatSettingsStale: _newChatSettingsStale,
+      heldForUpdate: _heldForUpdate,
+      heldAfterUpdate: _heldAfterUpdate,
       savedLog,
       ...info
     } = current;
     const restarting = t.sessionId === null ? t.sessionBeforeRestart : null;
+    const afterUpdate = this.afterUpdateOf(t);
     const persistedInfo = { ...info, ...t.settingsBeforeResume };
     return {
       ...(savedLog === undefined
@@ -5669,6 +6365,7 @@ export class AcpThreadManager {
       additionalDirectories: t.additionalDirectories,
       envFingerprint: t.envFingerprint,
       untitledTitle: t.untitledTitle,
+      ...(afterUpdate === undefined ? {} : { afterUpdate }),
     };
   }
 
@@ -5881,6 +6578,8 @@ function rehydratedGrant(meta: PersistedThreadMeta, globalDir: string | null): s
 function rehydratedRecord(meta: PersistedThreadMeta, globalDir: string | null): ThreadRecord {
   const status = meta.info.status === 'error' ? 'error' : 'exited';
   const { agent } = meta.info;
+  const afterUpdate = restoredAfterUpdate(meta.afterUpdate);
+  const heldAfterUpdate = afterUpdate.restored.length;
   return {
     unclaimed: false,
     info: {
@@ -5895,6 +6594,8 @@ function rehydratedRecord(meta: PersistedThreadMeta, globalDir: string | null): 
       steer: undefined,
       signInOutput: undefined,
       newChatSettingsStale: undefined,
+      heldForUpdate: undefined,
+      heldAfterUpdate: heldAfterUpdate > 0 ? heldAfterUpdate : undefined,
       savedLog:
         meta.savedLogFailure === undefined
           ? undefined
@@ -5934,6 +6635,7 @@ function rehydratedRecord(meta: PersistedThreadMeta, globalDir: string | null): 
     pendingElicitations: new Map(),
     reportedToolCalls: new Map(),
     toolCallReportWaiters: new Map(),
+    cancelsSent: 0,
     pendingRuntimeConsent: new Map(),
     pendingBinaryConsent: new Map(),
     pendingPiBridgeConsent: new Map(),
@@ -5972,6 +6674,10 @@ function rehydratedRecord(meta: PersistedThreadMeta, globalDir: string | null): 
     projectSkill: null,
     cloudMcp: null,
     agentCli: undefined,
+    afterUpdate,
+    toolCallsOpenForUpdate: new Set(),
+    updateStop: NO_UPDATE_STOP,
+    updateStopSince: Date.now(),
   };
 }
 
@@ -6446,4 +7152,8 @@ function clearStale(
   if (info.newChatSettingsStale === undefined) return;
   const remaining = info.newChatSettingsStale.filter((item) => !matches(item));
   info.newChatSettingsStale = remaining.length === 0 ? undefined : remaining;
+}
+
+function assistantOnly(block: ContentBlock): ContentBlock {
+  return { ...block, annotations: { ...block.annotations, audience: ['assistant'] } };
 }

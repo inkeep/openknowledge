@@ -59,6 +59,9 @@ function fakeChild(acknowledge = true) {
     answer: (message: AgentHostOutgoing) => {
       for (const l of listeners.message) l(message);
     },
+    reply: (message: unknown) => {
+      for (const l of listeners.message) l(message as AgentHostOutgoing);
+    },
     exit: (code = 0) => {
       for (const l of listeners.exit) l(code);
     },
@@ -891,5 +894,103 @@ describe('a terminal session folder the main process names, prepared by the agen
       folder: '/s/terminal-sessions/slow/scratch',
     });
     expect(await folder).toBe('/s/terminal-sessions/slow/scratch');
+  });
+});
+
+function updateRequests(sent: readonly AgentHostIncoming[]) {
+  return sent.filter(
+    (m): m is Extract<AgentHostIncoming, { type: 'update' }> => m.type === 'update',
+  );
+}
+
+const workingChat = {
+  threadId: 'thread-1',
+  brain: { kind: 'folder', projectId: 'notes' },
+  title: 'Refactor the parser',
+  why: 'working',
+} as const;
+
+describe('the update hold request to the agent host', () => {
+  test('with no host running, the request reports the host gone at once and starts no host', () => {
+    let forks = 0;
+    const host = createAgentHost({
+      fork: () => {
+        forks += 1;
+        return fakeChild().child;
+      },
+      log: recordingLog().log,
+    });
+    const reports: unknown[] = [];
+    host.update('wait', (report) => reports.push(report));
+    expect(reports).toEqual([{ kind: 'host-gone' }]);
+    expect(forks).toBe(0);
+  });
+
+  test('a request reaches the running host with a new epoch, and only replies to the latest request are heard', async () => {
+    const fake = fakeChild();
+    const host = createAgentHost({ fork: () => fake.child, log: recordingLog().log });
+    const endpoint = host.endpointFor(brain);
+    fake.ready();
+    await endpoint;
+    const first: unknown[] = [];
+    const second: unknown[] = [];
+    host.update('wait', (report) => first.push(report));
+    host.update('stop', (report) => second.push(report));
+    await expect.poll(() => updateRequests(fake.sent).length).toBe(2);
+    const [wait, stop] = updateRequests(fake.sent);
+    expect([wait?.request, stop?.request]).toEqual(['wait', 'stop']);
+    expect(stop?.epoch).not.toBe(wait?.epoch);
+
+    fake.reply({
+      type: 'update-hold',
+      epoch: wait?.epoch,
+      hold: { kind: 'waiting', chats: [workingChat] },
+    });
+    fake.reply({
+      type: 'update-hold',
+      epoch: stop?.epoch,
+      hold: { kind: 'stopping', stopBy: 15_000 },
+    });
+    fake.reply({ type: 'update-hold', epoch: stop?.epoch, hold: { kind: 'ready' } });
+    expect(first).toEqual([]);
+    expect(second).toEqual([{ kind: 'stopping', stopBy: 15_000 }, { kind: 'ready' }]);
+  });
+
+  test('a request made while the host is starting reaches it once it is ready', async () => {
+    const fake = fakeChild();
+    const host = createAgentHost({ fork: () => fake.child, log: recordingLog().log });
+    host.warm();
+    const reports: unknown[] = [];
+    host.update('wait', (report) => reports.push(report));
+    await Promise.resolve();
+    expect(updateRequests(fake.sent)).toEqual([]);
+    fake.ready();
+    await expect.poll(() => updateRequests(fake.sent).map((m) => m.request)).toEqual(['wait']);
+    const epoch = updateRequests(fake.sent)[0]?.epoch;
+    fake.reply({ type: 'update-hold', epoch, hold: { kind: 'waiting', chats: [workingChat] } });
+    expect(reports).toEqual([{ kind: 'waiting', chats: [workingChat] }]);
+  });
+
+  test('a host that exits while a request is open reports the host gone, and a later request starts no host', async () => {
+    const fake = fakeChild();
+    let forks = 0;
+    const host = createAgentHost({
+      fork: () => {
+        forks += 1;
+        return fake.child;
+      },
+      log: recordingLog().log,
+    });
+    const endpoint = host.endpointFor(brain);
+    fake.ready();
+    await endpoint;
+    const reports: unknown[] = [];
+    host.update('stop', (report) => reports.push(report));
+    fake.exit(1);
+    expect(reports).toEqual([{ kind: 'host-gone' }]);
+    const later: unknown[] = [];
+    host.update('release', (report) => later.push(report));
+    expect(later).toEqual([{ kind: 'host-gone' }]);
+    expect(forks).toBe(1);
   });
 });

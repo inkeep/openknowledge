@@ -3,6 +3,8 @@ import { MANUAL_CHECK_NOTICE_EXPIRY_MS } from '@inkeep/openknowledge-core/consta
 import type {
   OkUpdateDownloadProgressInfo,
   OkUpdateRelaunchBlockedReason,
+  OkUpdateWaitingChat,
+  OkUpdateWaitingForAgentsInfo,
 } from '@inkeep/openknowledge-core/desktop-bridge';
 import type { MessageDescriptor } from '@lingui/core';
 import { msg } from '@lingui/core/macro';
@@ -52,7 +54,7 @@ export function toastEBody(currentBuild: string): MessageDescriptor {
 }
 
 type UpdateAction =
-  | { kind: 'act' | 'retry'; label: MessageDescriptor; onClick: () => void }
+  | { kind: 'act' | 'retry'; label: MessageDescriptor; onClick: () => void; keepOpen?: boolean }
   | {
       kind: 'external';
       label: MessageDescriptor;
@@ -62,11 +64,31 @@ type UpdateAction =
       keepOpen?: boolean;
     };
 
+export interface UpdateNoticeChat {
+  id: string;
+  title: string;
+  why: MessageDescriptor;
+  emphasized: boolean;
+  brain: OkUpdateWaitingChat['brain'];
+}
+
+export function waitingChatReason(why: OkUpdateWaitingChat['why']): MessageDescriptor {
+  switch (why) {
+    case 'needs-you':
+      return msg`Waiting on you`;
+    case 'background-command':
+      return msg`Running a background command`;
+    case 'working':
+      return msg`Working`;
+  }
+}
+
 export interface UpdateNotice {
   id: string;
   body: MessageDescriptor;
   detail?: string;
   description?: MessageDescriptor;
+  chats?: readonly UpdateNoticeChat[];
   mood?: UpdateBlobMood;
   showsDownloadProgress?: boolean;
   action?: UpdateAction;
@@ -106,6 +128,7 @@ const PRIORITY_STUCK_HINT = 0;
 const PRIORITY_RELAUNCH_ERROR = 1;
 const PRIORITY_MANUAL_RECOVERY = 2;
 const PRIORITY_RELAUNCH_IN_PROGRESS = 3;
+const PRIORITY_WAITING_FOR_AGENTS = 3;
 const PRIORITY_MANUAL_CHECK = 4;
 const PRIORITY_UPDATE_DOWNLOADED = 5;
 const PRIORITY_WHATS_NEW = 6;
@@ -138,6 +161,8 @@ export function attachUpdateSubscribers(
 
   const downloadedNoticeId = 'update-downloaded';
   const noLongerPendingNoticeId = 'update-no-longer-pending';
+  const waitingNoticeId = 'update-waiting-for-agents';
+  let waitingDismissed = false;
   const manualCheckNoticeId = UPDATE_CHECKING_NOTICE_ID;
   const relaunchingNotice: UpdateNotice = {
     id: downloadedNoticeId,
@@ -229,8 +254,65 @@ export function attachUpdateSubscribers(
     });
   };
 
+  const showWaitingNotice = ({ phase, chats }: OkUpdateWaitingForAgentsInfo): void => {
+    if (phase === 'ended') {
+      waitingDismissed = false;
+      relaunchPending = null;
+      dismissNotice(waitingNoticeId);
+      armReadyNotice();
+      return;
+    }
+    if (phase === 'stopping') {
+      waitingDismissed = false;
+      addNotice({
+        id: waitingNoticeId,
+        body: msg`Stopping agents…`,
+        priority: PRIORITY_WAITING_FOR_AGENTS,
+        dismissible: false,
+      });
+      return;
+    }
+    if (waitingDismissed) return;
+    addNotice({
+      persistent: true,
+      id: waitingNoticeId,
+      body: msg`Update installs when your agents finish`,
+      priority: PRIORITY_WAITING_FOR_AGENTS,
+      chats: chats.map((chat) => ({
+        id: chat.threadId,
+        title: chat.title,
+        why: waitingChatReason(chat.why),
+        emphasized: chat.why === 'needs-you',
+        brain: chat.brain,
+      })),
+      onDismiss: () => {
+        waitingDismissed = true;
+      },
+      action: {
+        kind: 'act',
+        label: msg`Relaunch now`,
+        keepOpen: true,
+        onClick: () => {
+          bridge.update.relaunchNow({ agents: 'stop' }).catch((err: unknown) => {
+            console.warn('[update-notice] relaunch now rejected', err);
+          });
+        },
+      },
+      secondaryAction: {
+        kind: 'act',
+        label: msg`Cancel`,
+        onClick: () => {
+          bridge.update.cancelRelaunch().catch((err: unknown) => {
+            console.warn('[update-notice] cancelling the relaunch rejected', err);
+          });
+        },
+      },
+    });
+  };
+
   const requestRelaunch = (version: string, recovery?: InstallFailureRecovery): void => {
     if (relaunchPending) return;
+    waitingDismissed = false;
     const attempt = { recovery: eligibleRecovery(recovery) };
     relaunchPending = attempt;
     dismissNotice(`relaunch-error-${version}`);
@@ -262,6 +344,11 @@ export function attachUpdateSubscribers(
         if (result.ok) {
           dismissProgressNotice();
           if (result.status === 'installing') return;
+          if (result.status === 'waiting-for-agents') {
+            relaunchPending = null;
+            armReadyNotice();
+            return;
+          }
           relaunchPending = null;
           if (result.status === 'not-pending') {
             setDownloadedVersion(null);
@@ -307,6 +394,8 @@ export function attachUpdateSubscribers(
 
   unsubscribers.push(
     bridge.onUpdateRelaunching(() => {
+      waitingDismissed = false;
+      dismissNotice(waitingNoticeId);
       gettingLatest = false;
       downloadingVersion = null;
       addNotice(relaunchingNotice);
@@ -361,6 +450,8 @@ export function attachUpdateSubscribers(
       }
       const recovery = eligibleRecovery();
       relaunchPending = null;
+      waitingDismissed = false;
+      dismissNotice(waitingNoticeId);
       dismissProgressNotice();
       armReadyNotice();
       if (
@@ -437,6 +528,8 @@ export function attachUpdateSubscribers(
       recovery?.restore();
     }),
   );
+
+  unsubscribers.push(bridge.onUpdateWaitingForAgents(showWaitingNotice));
 
   unsubscribers.push(
     bridge.onWhatsNew(({ version, releaseUrl }) => {

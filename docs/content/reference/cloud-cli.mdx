@@ -200,7 +200,7 @@ Use `publish publish_page` to publish, then `publish get_snapshot` to check the 
 | Command | Purpose |
 | --- | --- |
 | `open [path]` | Open the app, brain, file with its extension or folder. Windows may ask before [opening a remote path](./configuration.mdx#computers-that-open-without-asking), even after CLI success. |
-| `update` | <PublicOnly otherwise="Internal builds do not update. Build a new copy from source with the same origins.">Update the running desktop app or use `--check` to check only. For npm, reinstall `@inkeep/openknowledge@latest` or `@beta`.</PublicOnly> |
+| `update` | <PublicOnly otherwise="Internal builds do not update. Build a new copy from source with the same origins.">Update the running desktop app or use `--check` to check only. The relaunch waits until your agents finish. For npm, reinstall `@inkeep/openknowledge@latest` or `@beta`.</PublicOnly> |
 | `ps`, `stop` | [Inspect or stop local servers](./cli.mdx#manage-local-servers). |
 | `rotate-token` | Replace and print the token agents use to connect by URL. |
 | `start-at-login` | Select `off`, `background` or `app`. Use `status` to check [system registration](./configuration.mdx#start-at-login). |

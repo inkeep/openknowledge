@@ -7543,6 +7543,9 @@ msgstr "रोका गया"
 msgid "Held — each sends only when you release it"
 msgstr "रोका गया — हर संदेश तभी भेजा जाएगा जब आप उसे छोड़ेंगे"
 
+msgid "Held until after the update"
+msgstr "अपडेट के बाद तक रोका गया"
+
 msgid "Hello, world!"
 msgstr "नमस्ते, दुनिया!"
 
@@ -10893,6 +10896,9 @@ msgstr "खोला जा रहा है…"
 msgid "OpenKnowledge"
 msgstr "OpenKnowledge"
 
+msgid "OpenKnowledge {version} installs when your agents finish."
+msgstr "आपके एजेंटों का काम पूरा होने पर OpenKnowledge {version} इंस्टॉल होगा।"
+
 msgid "OpenKnowledge {version} is downloaded and ready."
 msgstr "OpenKnowledge {version} डाउनलोड हो गया है और तैयार है।"
 
@@ -12145,6 +12151,9 @@ msgstr "फिर से शुरू करें"
 msgid "Relaunch failed — please restart manually"
 msgstr "ऐप फिर से शुरू नहीं हो सका। इसे मैन्युअल रूप से शुरू करें"
 
+msgid "Relaunch now"
+msgstr "अभी फिर से शुरू करें"
+
 msgid "Relaunch to finish."
 msgstr "पूरा करने के लिए फिर से शुरू करें।"
 
@@ -12868,6 +12877,9 @@ msgstr "इन्हें चलाएँ"
 
 msgid "running"
 msgstr "चल रहा है"
+
+msgid "Running a background command"
+msgstr "बैकग्राउंड में कमांड चल रही है"
 
 msgid "Runs a shell command"
 msgstr "एक शेल कमांड चलाता है"
@@ -13926,6 +13938,9 @@ msgstr "{name} में कितने सारे शब्द।"
 msgid "Some affected pages could not be listed. Search for links to the old path shown above and fix them by hand."
 msgstr "कुछ प्रभावित पृष्ठ सूचीबद्ध नहीं किए जा सके। ऊपर दिखाए गए पुराने पथ के लिंक खोजें और उन्हें मैन्युअल रूप से ठीक करें।"
 
+msgid "Some agent chats are still running. Answer any that need you in OpenKnowledge, or choose Relaunch now there to stop them and install."
+msgstr "कुछ एजेंट चैट अभी भी चल रही हैं। OpenKnowledge में जिन्हें आपकी ज़रूरत है उनका जवाब दें, या उन्हें रोककर इंस्टॉल करने के लिए वहाँ \"अभी फिर से शुरू करें\" चुनें।"
+
 msgid "Some brains could not be searched. Try again later."
 msgstr "कुछ ब्रेन में खोज नहीं हो सकी। बाद में फिर से कोशिश करें।"
 
@@ -14338,6 +14353,9 @@ msgstr "आकार की सीमा पर रुक गई।"
 msgid "Stopped at the time limit."
 msgstr "समय सीमा पूरी होने पर रुक गया।"
 
+msgid "Stopped for an update, then continued"
+msgstr "अपडेट के लिए रोका गया, फिर जारी रखा गया"
+
 msgid "Stopped sharing {fileName} with {name}"
 msgstr "{name} के साथ {fileName} साझा करना बंद किया गया"
 
@@ -14349,6 +14367,9 @@ msgstr "आपकी स्वीकृति का इंतज़ार क�
 
 msgid "Stopping"
 msgstr "रोका जा रहा है"
+
+msgid "Stopping agents…"
+msgstr "एजेंट रोके जा रहे हैं…"
 
 msgid "Stopping won't delete the cloud brain. Your files stay on this computer."
 msgstr "सेटअप रोकने से क्लाउड ब्रेन नहीं मिटेगा। आपकी फ़ाइलें इस कंप्यूटर पर रहेंगी।"
@@ -17480,6 +17501,9 @@ msgstr "कार्ड अपडेट करें"
 msgid "Update Downloaded"
 msgstr "अपडेट डाउनलोड हो गया"
 
+msgid "Update installs when your agents finish"
+msgstr "आपके एजेंट का काम पूरा होने पर अपडेट इंस्टॉल होगा"
+
 msgid "Update OpenKnowledge before applying this review. Nothing in this batch was applied."
 msgstr "यह समीक्षा लागू करने से पहले OpenKnowledge अपडेट करें। इस बैच का कोई बदलाव लागू नहीं हुआ।"
 
@@ -17533,6 +17557,9 @@ msgstr "नए संस्करण का उपयोग करने के 
 
 msgid "Update to keep working."
 msgstr "काम जारी रखने के लिए अपडेट करें।"
+
+msgid "Update Waiting for Agents"
+msgstr "अपडेट एजेंटों का इंतज़ार कर रहा है"
 
 msgid "Updated {name} from {source}"
 msgstr "{name} को {source} से अपडेट किया गया"
@@ -17943,6 +17970,9 @@ msgstr "इस डिवाइस पर यह टेक्स्ट सहे�
 
 msgid "Waiting for your approval"
 msgstr "आपकी स्वीकृति की प्रतीक्षा"
+
+msgid "Waiting on you"
+msgstr "आपकी प्रतीक्षा में"
 
 msgid "Waiting since {since}"
 msgstr "{since} से प्रतीक्षा में"

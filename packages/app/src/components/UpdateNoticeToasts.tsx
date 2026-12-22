@@ -1,5 +1,9 @@
 import { useLingui } from '@lingui/react';
-import { useEffect, useRef, useSyncExternalStore } from 'react';
+import { use, useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
+import { requestOpenAgentChat } from '@/comments/open-agent-chat';
+import { NoticeFocusAfterRemoval } from '@/components/notice-card';
+import { Button } from '@/components/ui/base-button';
+import { useAgentChatHost } from '@/lib/acp/thread-client';
 import { isAppUpdateRequired, useAppUpdateRequired } from '@/lib/app-update-required';
 import { pageOffersUpdate, usePageOffersUpdate } from '@/lib/page-update-offer';
 import { renderLocalizedMessage } from '@/lib/render-localized-message';
@@ -11,9 +15,15 @@ import {
   subscribeToNotices,
   useDownloadProgress,
 } from '@/lib/update-notices-store';
+import { waitingChatHost } from '@/lib/waiting-chat-open';
 import { UpdateBlob } from './UpdateBlob';
 import { UpdateDownloadPercent, UpdateDownloadTrack } from './UpdateDownloadTrack';
-import { pickActiveNotice, type UpdateNotice, updateNoticeText } from './UpdateNotices.shared';
+import {
+  pickActiveNotice,
+  type UpdateNotice,
+  type UpdateNoticeChat,
+  updateNoticeText,
+} from './UpdateNotices.shared';
 
 interface UpdateOfferedBy {
   readonly banner: boolean;
@@ -73,11 +83,87 @@ function updateToastAction(
   return {
     kind: action.kind,
     label: action.label,
+    completion: action.kind === 'act' && action.keepOpen ? 'keep' : undefined,
     onSelect: () => {
       action.onClick();
-      closeNotice(notice);
+      if (!(action.kind === 'act' && action.keepOpen)) closeNotice(notice);
     },
   };
+}
+
+function WaitingChatList({ chats }: { chats: readonly UpdateNoticeChat[] }) {
+  const { _ } = useLingui();
+  const focusAfterRemoval = use(NoticeFocusAfterRemoval);
+  const shownHost = useAgentChatHost();
+  const rowButtons = useRef(new Map<string, HTMLElement>());
+  const lostFocus = useRef<{ id: string; button: HTMLElement } | null>(null);
+  const listed = useRef(chats);
+  useLayoutEffect(() => {
+    const previous = listed.current;
+    listed.current = chats;
+    const lost = lostFocus.current;
+    lostFocus.current = null;
+    if (lost === null || lost.button.isConnected) return;
+    const owner = lost.button.ownerDocument;
+    if (owner.activeElement !== null && owner.activeElement !== owner.body) return;
+    const at = previous.findIndex((chat) => chat.id === lost.id);
+    const survivor = (candidates: readonly UpdateNoticeChat[]) =>
+      candidates.map((chat) => rowButtons.current.get(chat.id)).find((button) => button);
+    const next =
+      survivor(previous.slice(at + 1)) ??
+      survivor(previous.slice(0, Math.max(at, 0)).reverse()) ??
+      focusAfterRemoval();
+    next?.focus({ preventScroll: true });
+  });
+  return (
+    <ul className="mt-2 flex flex-col gap-0.5" data-testid="update-waiting-chats">
+      {chats.map((chat) => {
+        const host = waitingChatHost(chat.brain, shownHost);
+        const row = (
+          <>
+            <span className="min-w-0 truncate text-popover-foreground">{chat.title}</span>
+            <span
+              className={
+                chat.emphasized
+                  ? 'shrink-0 text-xs font-medium text-foreground'
+                  : 'shrink-0 text-xs text-muted-foreground'
+              }
+            >
+              {_(chat.why)}
+            </span>
+          </>
+        );
+        return (
+          <li key={chat.id}>
+            {host === null ? (
+              <div className="flex items-baseline justify-between gap-3 px-1.5 py-1">{row}</div>
+            ) : (
+              <Button
+                ref={(button) => {
+                  if (button === null) return;
+                  rowButtons.current.set(chat.id, button);
+                  return () => {
+                    if (rowButtons.current.get(chat.id) === button) {
+                      rowButtons.current.delete(chat.id);
+                    }
+                    if (button.ownerDocument.activeElement === button) {
+                      lostFocus.current = { id: chat.id, button };
+                    }
+                  };
+                }}
+                type="button"
+                variant="ghost"
+                onClick={() => requestOpenAgentChat(chat.id, host)}
+                className="h-auto w-full items-baseline justify-between gap-3 rounded-sm px-1.5 py-1 text-left font-normal"
+              >
+                {row}
+              </Button>
+            )}
+          </li>
+        );
+      })}
+    </ul>
+  );
 }
 
 function UpdateNoticeTitle({ notice }: { notice: UpdateNotice }) {
@@ -108,6 +194,7 @@ function noticeMood(notice: UpdateNotice) {
 
 function noticeDescription(notice: UpdateNotice) {
   if (notice.showsDownloadProgress) return <DownloadDescription />;
+  if (notice.chats) return <WaitingChatList chats={notice.chats} />;
   return notice.description && renderLocalizedMessage(notice.description);
 }
 

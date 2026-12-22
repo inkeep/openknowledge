@@ -42,7 +42,7 @@ function describe(report: AppUpdateReport): string {
     case 'ready':
       return `${brainCliProduct().productName} ${report.available} is downloaded (you have ${report.current}). Run \`${brainCliProduct().cliCommandName} update\` to relaunch and install it.`;
     case 'installing':
-      return `Updating ${brainCliProduct().productName} from ${report.current} to ${report.available}. The app relaunches when the update is ready.`;
+      return `Updating ${brainCliProduct().productName} from ${report.current} to ${report.available}. The app relaunches when the update is ready and your agents finish. Open the app to see any agent that needs you.`;
     case 'failed':
       return report.message ?? `${brainCliProduct().productName} could not check for updates.`;
   }

@@ -7,8 +7,11 @@ import {
 import type {
   OkUpdateCheckFailure,
   OkUpdateCheckOutcome,
+  OkUpdateRelaunchAgents,
   OkUpdateRelaunchBlockedReason,
   OkUpdateRelaunchResult,
+  OkUpdateWaitingChat,
+  OkUpdateWaitingForAgentsInfo,
 } from '@inkeep/openknowledge-core/desktop-bridge';
 import type { AppUpdateReport } from '@inkeep/openknowledge-core/server';
 import type { DeviceSettingValue } from '@inkeep/openknowledge-core/settings';
@@ -27,6 +30,7 @@ import {
 import { createNativeUpdateRisk } from './native-update-risk.ts';
 import type { createMainPersonalSettings } from './personal-settings.ts';
 import type { AppState, UpdateChannel } from './state-store.ts';
+import type { AgentHold } from './update-agent-hold.ts';
 import type { WindowsUpdateSurvivorSweepResult } from './windows-update-survivor-sweep.ts';
 
 const GITHUB_OWNER = 'inkeep';
@@ -82,6 +86,8 @@ export interface NativeUpdaterLike {
   checkForUpdates(): void;
   once(event: 'update-downloaded', listener: () => void): unknown;
   once(event: 'error', listener: (err: Error) => void): unknown;
+  listeners(event: 'update-downloaded'): readonly unknown[];
+  removeListener(event: 'update-downloaded', listener: unknown): unknown;
 }
 
 export interface IpcMainLike extends Pick<IpcMain, 'handle' | 'removeHandler'> {}
@@ -129,6 +135,7 @@ export type DispatchKind =
   | 'relaunch-refresh-timed-out'
   | 'relaunch-awaited-in-flight-staging'
   | 'relaunch-double-invoke-blocked'
+  | 'relaunch-cancelled'
   | 'check-now-already-pending'
   | 'check-now-watchdog-fired'
   | 'check-now-relaunch-chosen'
@@ -180,6 +187,7 @@ interface StartAutoUpdaterOpts {
   manualDownloadUrl?: string;
   productName?: string;
   whenRendererReady?: (fn: () => void) => void;
+  agentHold?: AgentHold;
   prepareForInstall?: () => Promise<OkUpdateRelaunchBlockedReason | undefined>;
   cancelInstallPreparation?: () => void;
   captureInstallPreparation?: () => () => boolean;
@@ -201,7 +209,7 @@ interface StartAutoUpdaterOpts {
 
 export type CheckNowResultResponse = 'relaunch' | 'dismiss';
 
-type StagedRelaunch = 'available' | 'installing' | 'not-pending';
+type StagedRelaunch = 'available' | 'waiting-for-agents' | 'installing' | 'not-pending';
 
 export type CheckNowResult =
   | {
@@ -226,13 +234,17 @@ export type CheckNowResult =
       stagedVersion: string;
       reason: OkUpdateRelaunchBlockedReason | 'no-longer-pending';
     }
+  | { kind: 'waiting-for-agents'; stagedVersion: string }
   | {
       kind: 'error';
       reason: Exclude<OkUpdateCheckFailure, 'download-failed'>;
       message: string;
     };
 
-type ManualCheckResult = Exclude<CheckNowResult, { kind: 'relaunch-failed' }>;
+type ManualCheckResult = Exclude<
+  CheckNowResult,
+  { kind: 'relaunch-failed' | 'waiting-for-agents' }
+>;
 
 type ManualCheckReport = 'dialog' | 'page';
 
@@ -242,6 +254,7 @@ export interface StartAutoUpdaterHandle {
   updateFromCli(install: boolean): Promise<AppUpdateReport>;
   getActiveWhatsNew(): { version: string; releaseUrl: string } | null;
   getPendingUpdate(): { version: string } | null;
+  getWaitingForAgents(): OkUpdateWaitingForAgentsInfo | null;
   installsOnQuit(): boolean;
   handOffForQuit(): Promise<void>;
   suppressAutoInstallOnQuit(reason?: 'uninstall' | OkUpdateRelaunchBlockedReason): void;
@@ -984,29 +997,39 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
         if (result.kind !== 'ready-to-install' || result.relaunch !== 'available') return;
         if (choice !== 'relaunch' || destroyed) return;
         onDispatch?.('check-now-relaunch-chosen');
-        return relaunchNow(result.stagedVersion).then(
-          (outcome) => {
-            const reason = outcome.ok
-              ? outcome.status === 'not-pending'
-                ? 'no-longer-pending'
-                : null
-              : outcome.reason === 'already-installing' || outcome.reason === 'settings-unreadable'
-                ? null
-                : outcome.reason;
-            if (reason === null || destroyed || getPrimaryWindow() !== null) return;
-            presentCheckNowResult({
-              kind: 'relaunch-failed',
-              stagedVersion: result.stagedVersion,
-              reason,
-            });
-          },
-          (err: unknown) => {
-            logger.error('check-now Update Ready dialog Quit and Restart failed', {
-              err,
-              stagedVersion: result.stagedVersion,
-            });
-          },
-        );
+        let held: Promise<OkUpdateRelaunchResult> | undefined;
+        return relaunchNow(result.stagedVersion, 'wait', (install) => {
+          held = install;
+        })
+          .then((answer) => {
+            if (!answer.ok || answer.status !== 'waiting-for-agents') return answer;
+            presentWaitingWhenWindowless(result.stagedVersion);
+            return held ?? answer;
+          })
+          .then(
+            (outcome) => {
+              const reason = outcome.ok
+                ? outcome.status === 'not-pending'
+                  ? 'no-longer-pending'
+                  : null
+                : outcome.reason === 'already-installing' ||
+                    outcome.reason === 'settings-unreadable'
+                  ? null
+                  : outcome.reason;
+              if (reason === null || destroyed || getPrimaryWindow() !== null) return;
+              presentCheckNowResult({
+                kind: 'relaunch-failed',
+                stagedVersion: result.stagedVersion,
+                reason,
+              });
+            },
+            (err: unknown) => {
+              logger.error('check-now Update Ready dialog Quit and Restart failed', {
+                err,
+                stagedVersion: result.stagedVersion,
+              });
+            },
+          );
       },
       (err: unknown) => {
         logger.error('check-now result dialog failed', { err, kind: result.kind });
@@ -1014,8 +1037,13 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
     );
   };
 
+  const presentWaitingWhenWindowless = (stagedVersion: string): void => {
+    if (destroyed || getPrimaryWindow() !== null) return;
+    presentCheckNowResult({ kind: 'waiting-for-agents', stagedVersion });
+  };
+
   const relaunchableVersion = (): string | null => {
-    if (installRequested) return null;
+    if (install !== 'idle') return null;
     const pending = readState().versionPendingInstall;
     if (pending !== null && pending === unboundStagedVersion && !automationPaused()) return null;
     return pending;
@@ -1023,7 +1051,8 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
 
   const stagedRelaunchFor = (version: string): StagedRelaunch => {
     if (relaunchableVersion() === version) return 'available';
-    return installRequested ? 'installing' : 'not-pending';
+    if (install === 'waiting' && waitingNotice?.phase === 'waiting') return 'waiting-for-agents';
+    return install !== 'idle' ? 'installing' : 'not-pending';
   };
 
   const toastASilencedFor = (version: string): 'updates-off' | 'dismissed' | 'gave-up' | null => {
@@ -1057,6 +1086,7 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
   let relaunchInFlight: {
     version: string;
     watchdog: ReturnType<typeof setTimeout>;
+    nativeQuit: { updater: NativeUpdaterLike; listenersBefore: readonly unknown[] } | null;
   } | null = null;
 
   let stagingInFlight: { version: string } | null = null;
@@ -1127,7 +1157,25 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
     quietWindowTimer = null;
   };
 
-  let installRequested = false;
+  let install: 'idle' | 'waiting' | 'committed' = 'idle';
+
+  let waitingNotice: OkUpdateWaitingForAgentsInfo | null = null;
+
+  const showWaitingNotice = (
+    phase: 'waiting' | 'stopping',
+    chats: readonly OkUpdateWaitingChat[],
+    fallbackVersion: string,
+  ): void => {
+    waitingNotice = { version: readState().versionPendingInstall ?? fallbackVersion, phase, chats };
+    broadcastToAllWindows('ok:update:waiting-for-agents', waitingNotice);
+  };
+
+  const endWaitingNotice = (): void => {
+    if (waitingNotice === null) return;
+    const { version } = waitingNotice;
+    waitingNotice = null;
+    broadcastToAllWindows('ok:update:waiting-for-agents', { version, phase: 'ended', chats: [] });
+  };
 
   let stagedInstaller: { version: string; path: string } | null = null;
 
@@ -1171,9 +1219,18 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
   ): void => {
     if (relaunchInFlight) {
       clock.clearTimeout(relaunchInFlight.watchdog);
+      const { nativeQuit } = relaunchInFlight;
+      if (nativeQuit) {
+        for (const listener of nativeQuit.updater.listeners('update-downloaded')) {
+          if (!nativeQuit.listenersBefore.includes(listener)) {
+            nativeQuit.updater.removeListener('update-downloaded', listener);
+          }
+        }
+      }
       relaunchInFlight = null;
     }
-    installRequested = false;
+    install = 'idle';
+    opts.agentHold?.release();
     opts.cancelInstallPreparation?.();
     const restored = persistSafely(
       { ...readState(), versionPendingInstall: version },
@@ -1719,8 +1776,20 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
     );
   };
 
-  const relaunchNow = async (requestedVersion?: string): Promise<OkUpdateRelaunchResult> => {
-    if (installRequested) {
+  const WAITING_FOR_AGENTS: OkUpdateRelaunchResult = { ok: true, status: 'waiting-for-agents' };
+
+  const relaunchNow = async (
+    requestedVersion?: string,
+    how: OkUpdateRelaunchAgents = 'wait',
+    onHeld?: (install: Promise<OkUpdateRelaunchResult>) => void,
+  ): Promise<OkUpdateRelaunchResult> => {
+    if (install === 'waiting') {
+      if (how === 'stop') opts.agentHold?.escalate();
+      if (waitingNotice !== null)
+        broadcastToAllWindows('ok:update:waiting-for-agents', waitingNotice);
+      return WAITING_FOR_AGENTS;
+    }
+    if (install === 'committed') {
       logger.warn('relaunch-now invoked while an install is already committed — ignoring');
       onDispatch?.('relaunch-double-invoke-blocked');
       return { ok: false, reason: 'already-installing' };
@@ -1737,18 +1806,86 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
       });
       return { ok: true, status: 'not-pending' };
     }
-    installRequested = true;
-    broadcastToAllWindows('ok:update:fetching-latest', {
-      version: preRefresh.versionPendingInstall,
-    });
+    const hold = opts.agentHold;
+    if (hold === undefined) {
+      install = 'committed';
+      return installStagedUpdate(preRefresh.versionPendingInstall);
+    }
+    const answered = Promise.withResolvers<OkUpdateRelaunchResult>();
+    const run = holdThenInstall(hold, preRefresh.versionPendingInstall, how, () =>
+      answered.resolve(WAITING_FOR_AGENTS),
+    );
+    void run.catch((err: unknown) => logger.warn('relaunch after the agent hold failed', { err }));
+    onHeld?.(run);
+    return Promise.race([run, answered.promise]);
+  };
+
+  const holdThenInstall = async (
+    hold: AgentHold,
+    version: string,
+    how: OkUpdateRelaunchAgents,
+    answerWaiting: () => void,
+  ): Promise<OkUpdateRelaunchResult> => {
+    if (how === 'wait') {
+      install = 'waiting';
+      const waited = await hold.untilQuiet({
+        onWaiting: (chats) => {
+          if (chats.length === 0 && waitingNotice === null) return;
+          showWaitingNotice('waiting', chats, version);
+          answerWaiting();
+        },
+      });
+      logger.info('agent hold settled before relaunch', { waited });
+      if (waited === 'cancelled') return WAITING_FOR_AGENTS;
+      if (waited === 'escalated') {
+        if (waitingNotice !== null) showWaitingNotice('stopping', [], version);
+      } else {
+        endWaitingNotice();
+      }
+    }
+    install = 'committed';
+    let result: OkUpdateRelaunchResult;
+    try {
+      result = await installStagedUpdate(version, hold);
+    } catch (err) {
+      releaseAgentHold(hold);
+      throw err;
+    }
+    if (!result.ok || result.status !== 'installing') releaseAgentHold(hold);
+    return result;
+  };
+
+  const releaseAgentHold = (hold: AgentHold): void => {
+    hold.release();
+    endWaitingNotice();
+  };
+
+  const cancelRelaunch = (): void => {
+    const hold = opts.agentHold;
+    if (install !== 'waiting' || waitingNotice === null || hold === undefined || !hold.cancel()) {
+      logger.info('relaunch cancel refused: no relaunch is waiting on agents', { install });
+      return;
+    }
+    install = 'idle';
+    const { version } = waitingNotice;
+    endWaitingNotice();
+    broadcastToAllWindows('ok:update:downloaded', { version });
+    onDispatch?.('relaunch-cancelled');
+  };
+
+  const installStagedUpdate = async (
+    version: string,
+    hold?: AgentHold,
+  ): Promise<OkUpdateRelaunchResult> => {
+    broadcastToAllWindows('ok:update:fetching-latest', { version });
     const refreshHeldBySettingsFile = mode === 'paused';
     await refreshBeforeInstall();
     let snapshot = readState();
     if (!snapshot.versionPendingInstall) {
       logger.warn('relaunch-now lost its staged build during the freshness check — ignoring');
-      installRequested = false;
+      install = 'idle';
       broadcastToAllWindows('ok:update:relaunch-failed', {
-        version: preRefresh.versionPendingInstall,
+        version,
         reason: 'no-longer-pending',
         dismissPending: true,
       });
@@ -1756,7 +1893,7 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
     }
     const pending = snapshot.versionPendingInstall;
     if (platform === 'darwin' && stagedThisSession !== pending) {
-      installRequested = false;
+      install = 'idle';
       if (refreshHeldBySettingsFile) {
         logger.warn('relaunch-now cannot re-stage while the device settings file is unreadable', {
           pending,
@@ -1789,15 +1926,33 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
       manualInstallPlanFor(usableStagedInstaller()?.path ?? null) !== null &&
       !linuxInstallSupport.hasGraphicalAuth()
     ) {
-      installRequested = false;
+      install = 'idle';
       broadcastToAllWindows('ok:update:downloaded', { version: pending, relaunchEnded: true });
       offerManualInstallFallback(pending, 'linux-manual-fallback-no-auth');
       return { ok: true, status: 'manual' };
     }
 
+    if (hold !== undefined) {
+      if (waitingNotice !== null) showWaitingNotice('stopping', [], pending);
+      const stopped = await hold.stopped();
+      logger.info('agent chats settled for relaunch', { stopped });
+    }
+
+    const dropSupersededRelaunch = (): OkUpdateRelaunchResult => {
+      opts.cancelInstallPreparation?.();
+      install = 'idle';
+      broadcastToAllWindows('ok:update:relaunch-failed', {
+        version: pending,
+        reason: 'no-longer-pending',
+        dismissPending: true,
+      });
+      const staged = pendingToastA();
+      if (staged) broadcastToAllWindows('ok:update:downloaded', staged);
+      return { ok: true, status: 'not-pending' };
+    };
     let preparationIsCurrent: (() => boolean) | undefined;
     const blockPreparation = (reason: OkUpdateRelaunchBlockedReason): OkUpdateRelaunchResult => {
-      installRequested = false;
+      install = 'idle';
       broadcastToAllWindows('ok:update:downloaded', { version: pending });
       broadcastToAllWindows('ok:update:relaunch-failed', { version: pending, reason });
       logger.warn('Cloud sync blocked update preparation', { reason });
@@ -1816,21 +1971,13 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
         blockedReason = 'cloud-drain-incomplete';
       }
       snapshot = readState();
-      if (snapshot.versionPendingInstall !== pending) {
-        opts.cancelInstallPreparation?.();
-        installRequested = false;
-        broadcastToAllWindows('ok:update:relaunch-failed', {
-          version: pending,
-          reason: 'no-longer-pending',
-          dismissPending: true,
-        });
-        return { ok: true, status: 'not-pending' };
-      }
+      if (snapshot.versionPendingInstall !== pending) return dropSupersededRelaunch();
       if (blockedReason !== undefined) return blockPreparation(blockedReason);
       preparationIsCurrent = opts.captureInstallPreparation?.();
       if (preparationIsCurrent?.() === false) return blockPreparation('cloud-drain-incomplete');
     }
 
+    waitingNotice = null;
     broadcastToAllWindows('ok:update:relaunching', { version: pending });
     onDispatch?.('relaunching-broadcast');
     if (opts.prepareForRelaunch) {
@@ -1856,16 +2003,7 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
     }
     if (preparationIsCurrent?.() === false) return blockPreparation('cloud-drain-incomplete');
     snapshot = readState();
-    if (snapshot.versionPendingInstall !== pending) {
-      opts.cancelInstallPreparation?.();
-      installRequested = false;
-      broadcastToAllWindows('ok:update:relaunch-failed', {
-        version: pending,
-        reason: 'no-longer-pending',
-        dismissPending: true,
-      });
-      return { ok: true, status: 'not-pending' };
-    }
+    if (snapshot.versionPendingInstall !== pending) return dropSupersededRelaunch();
     const stagingAgeMs = stagingAgeAt(snapshot.versionPendingInstallStagedAt, now().getTime());
     if (
       !persistSafely(
@@ -1883,7 +2021,7 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
         'relaunch-now',
       )
     ) {
-      installRequested = false;
+      install = 'idle';
       broadcastToAllWindows('ok:update:downloaded', { version: pending });
       broadcastToAllWindows('ok:update:relaunch-failed', {
         version: pending,
@@ -1904,7 +2042,19 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
         },
         platform === 'darwin' ? MACOS_RELAUNCH_WATCHDOG_MS : RELAUNCH_WATCHDOG_MS,
       );
-      relaunchInFlight = { version: pending, watchdog };
+      const { nativeUpdater } = opts;
+      relaunchInFlight = {
+        version: pending,
+        watchdog,
+        // UPSTREAM(electron-updater@6.8.4): MacUpdater.quitAndInstall leaves a persistent update-downloaded listener that quits once Squirrel finishes; a failed relaunch withdraws it.
+        nativeQuit:
+          platform === 'darwin' && nativeUpdater
+            ? {
+                updater: nativeUpdater,
+                listenersBefore: nativeUpdater.listeners('update-downloaded'),
+              }
+            : null,
+      };
     }
     if (platform === 'darwin') handedToSquirrel = pending;
     try {
@@ -1993,7 +2143,11 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
         logger.warn('cli update download did not finish, not relaunching', { available });
         return;
       }
-      await relaunchNow();
+      const outcome = await relaunchNow();
+      if (outcome.ok && outcome.status === 'waiting-for-agents') {
+        logger.info('cli update relaunch is waiting for agent chats', { available });
+        presentWaitingWhenWindowless(available);
+      }
     })().catch((err: unknown) => logger.warn('cli update relaunch failed', { err }));
     return report('installing', available);
   };
@@ -2032,9 +2186,12 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
   ): Promise<OkUpdateDispatchResult> => {
     switch (request?.kind) {
       case 'relaunch-now': {
-        const result = await relaunchNow();
+        const result = await relaunchNow(undefined, request.agents === 'stop' ? 'stop' : 'wait');
         return { kind: 'relaunch-now', ...result };
       }
+      case 'relaunch-cancel':
+        cancelRelaunch();
+        return { kind: 'relaunch-cancel' };
       case 'check-now':
         void runMenuDrivenCheck(request.report === 'page' ? 'page' : 'dialog');
         return { kind: 'check-now' };
@@ -2414,6 +2571,9 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
     },
     getPendingUpdate(): { version: string } | null {
       return pendingToastA();
+    },
+    getWaitingForAgents(): OkUpdateWaitingForAgentsInfo | null {
+      return waitingNotice;
     },
     installsOnQuit(): boolean {
       return nativeUpdateRisk.mayInstall() || (stagedThisSession !== null && installOnQuitWanted());

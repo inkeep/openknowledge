@@ -14,7 +14,7 @@ export interface FirstMessageHost<T extends FirstMessageThread> {
   readonly showBeforeReady: (t: T, message: LaunchFirstMessage) => number;
   readonly echo: (t: T, message: LaunchFirstMessage) => number;
   readonly noteSent: (t: T, message: LaunchFirstMessage, seq: number) => void;
-  readonly dispatch: (t: T, message: LaunchFirstMessage) => void;
+  readonly dispatch: (t: T, message: LaunchFirstMessage, shownAtSeq: number) => void;
   readonly forgetTitleHint: (t: T) => void;
   readonly showStatus: (t: T) => void;
   readonly log: PinoLogger;
@@ -58,7 +58,7 @@ export class FirstMessages<T extends FirstMessageThread> {
     if (waiting === undefined) return;
     this.waiting.delete(t);
     if (waiting.shownBeforeReady) this.host.noteSent(t, waiting.message, waiting.seq);
-    this.host.dispatch(t, waiting.message);
+    this.host.dispatch(t, waiting.message, waiting.seq);
   }
 
   statusChanged(t: T, status: ThreadStatus): void {

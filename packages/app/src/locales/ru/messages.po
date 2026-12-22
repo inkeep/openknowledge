@@ -7545,6 +7545,9 @@ msgstr "Отложено"
 msgid "Held — each sends only when you release it"
 msgstr "Отложено — каждое отправится, только когда вы его отпустите"
 
+msgid "Held until after the update"
+msgstr "Отложено до завершения обновления"
+
 msgid "Hello, world!"
 msgstr "Привет, мир!"
 
@@ -10895,6 +10898,9 @@ msgstr "Открытие..."
 msgid "OpenKnowledge"
 msgstr "OpenKnowledge"
 
+msgid "OpenKnowledge {version} installs when your agents finish."
+msgstr "OpenKnowledge {version} установится, когда агенты закончат."
+
 msgid "OpenKnowledge {version} is downloaded and ready."
 msgstr "Версия OpenKnowledge {version} скачана и готова к установке."
 
@@ -12147,6 +12153,9 @@ msgstr "Перезапустить"
 msgid "Relaunch failed — please restart manually"
 msgstr "Не удалось перезапустить приложение. Перезапустите его вручную"
 
+msgid "Relaunch now"
+msgstr "Перезапустить сейчас"
+
 msgid "Relaunch to finish."
 msgstr "Перезапустите, чтобы завершить."
 
@@ -12870,6 +12879,9 @@ msgstr "Запустить"
 
 msgid "running"
 msgstr "выполняется"
+
+msgid "Running a background command"
+msgstr "Выполняется фоновая команда"
 
 msgid "Runs a shell command"
 msgstr "Выполняет команду оболочки"
@@ -13928,6 +13940,9 @@ msgstr "Сколько слов в {name}."
 msgid "Some affected pages could not be listed. Search for links to the old path shown above and fix them by hand."
 msgstr "Не удалось показать все затронутые страницы. Найдите ссылки на старый путь, указанный выше, и исправьте их вручную."
 
+msgid "Some agent chats are still running. Answer any that need you in OpenKnowledge, or choose Relaunch now there to stop them and install."
+msgstr "Некоторые чаты с агентами ещё выполняются. Ответьте в OpenKnowledge тем, кому нужен ваш ответ, или выберите там «Перезапустить сейчас», чтобы остановить их и установить обновление."
+
 msgid "Some brains could not be searched. Try again later."
 msgstr "Не удалось выполнить поиск в некоторых мозгах. Повторите попытку позже."
 
@@ -14340,6 +14355,9 @@ msgstr "Запись остановлена: достигнут лимит ра�
 msgid "Stopped at the time limit."
 msgstr "Запись остановлена: достигнут лимит времени."
 
+msgid "Stopped for an update, then continued"
+msgstr "Остановлено для обновления, затем продолжено"
+
 msgid "Stopped sharing {fileName} with {name}"
 msgstr "Доступ к {fileName} для {name} закрыт"
 
@@ -14351,6 +14369,9 @@ msgstr "Больше не ожидает вашего одобрения"
 
 msgid "Stopping"
 msgstr "Остановка"
+
+msgid "Stopping agents…"
+msgstr "Остановка агентов…"
 
 msgid "Stopping won't delete the cloud brain. Your files stay on this computer."
 msgstr "Если остановить настройку, мозг в облаке не удалится. Файлы останутся на этом компьютере."
@@ -17482,6 +17503,9 @@ msgstr "Обновить карту"
 msgid "Update Downloaded"
 msgstr "Обновление скачано"
 
+msgid "Update installs when your agents finish"
+msgstr "Обновление установится, когда агенты закончат"
+
 msgid "Update OpenKnowledge before applying this review. Nothing in this batch was applied."
 msgstr "Обновите OpenKnowledge, прежде чем применять эту проверку. Изменения из этого пакета не применены."
 
@@ -17535,6 +17559,9 @@ msgstr "Обновите приложение, чтобы использоват
 
 msgid "Update to keep working."
 msgstr "Обновите приложение, чтобы продолжить работу."
+
+msgid "Update Waiting for Agents"
+msgstr "Обновление ждёт агентов"
 
 msgid "Updated {name} from {source}"
 msgstr "Навык {name} обновлён из источника {source}"
@@ -17945,6 +17972,9 @@ msgstr "Ожидание загрузки аккаунта перед сохра
 
 msgid "Waiting for your approval"
 msgstr "Ожидает вашего одобрения"
+
+msgid "Waiting on you"
+msgstr "Ожидает вас"
 
 msgid "Waiting since {since}"
 msgstr "Ожидание с {since}"

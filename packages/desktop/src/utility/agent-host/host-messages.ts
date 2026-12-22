@@ -2,7 +2,7 @@ import type { AgentHostIncoming, AgentHostOutgoing } from '../../shared/agent-ho
 import type { AgentBrains } from './brains.ts';
 
 export function receiveAgentHostMessages(
-  projects: Pick<AgentBrains, 'log' | 'register' | 'terminalSession'>,
+  projects: Pick<AgentBrains, 'log' | 'register' | 'terminalSession' | 'update'>,
   reply: (message: AgentHostOutgoing) => void,
   shutdown: () => void,
 ): (message: AgentHostIncoming) => void {
@@ -12,6 +12,7 @@ export function receiveAgentHostMessages(
       projects.register(message.project);
       reply({ type: 'registered', requestId: message.requestId });
     }
+    if (message?.type === 'update') projects.update(message.epoch, message.request, reply);
     if (message?.type === 'prepare-terminal-session') {
       const { requestId, project, cli, sessionId } = message;
       void projects.terminalSession(project, cli, sessionId).then(

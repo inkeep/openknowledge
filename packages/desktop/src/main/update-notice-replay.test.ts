@@ -1,5 +1,6 @@
 import { EventEmitter } from 'node:events';
 import { describe, expect, test } from 'vitest';
+import type { OkUpdateWaitingForAgentsInfo } from '../shared/bridge-contract.ts';
 import {
   deliverUpdateNoticesToLoadedWindows,
   type LoadStateWebContents,
@@ -41,15 +42,19 @@ function makeWebContents() {
 function makeSource(initial: {
   pending?: { version: string } | null;
   whatsNew?: { version: string; releaseUrl: string } | null;
+  waiting?: OkUpdateWaitingForAgentsInfo | null;
 }): UpdateNoticeSource & {
   pending: { version: string } | null;
   whatsNew: { version: string; releaseUrl: string } | null;
+  waiting: OkUpdateWaitingForAgentsInfo | null;
 } {
   const source = {
     pending: initial.pending ?? null,
     whatsNew: initial.whatsNew ?? null,
+    waiting: initial.waiting ?? null,
     getPendingUpdate: () => source.pending,
     getActiveWhatsNew: () => source.whatsNew,
+    getWaitingForAgents: () => source.waiting,
   };
   return source;
 }
@@ -89,6 +94,28 @@ describe('replayUpdateNoticesOnEveryLoad', () => {
     wc.load();
 
     expect(wc.sent).toEqual([{ channel: 'ok:update:downloaded', payload: { version: '1.2.3' } }]);
+  });
+
+  test('a window that loads while the relaunch waits on agents gets the latest waiting notice', () => {
+    const wc = makeWebContents();
+    const waiting = {
+      version: '1.2.3',
+      phase: 'waiting',
+      chats: [
+        {
+          threadId: 'thread-1',
+          brain: { kind: 'folder', projectId: 'notes' },
+          title: 'Refactor the parser',
+          why: 'needs-you',
+        },
+      ],
+    } as const;
+    const source = makeSource({ waiting });
+    replayUpdateNoticesOnEveryLoad(wc.webContents, () => source);
+    wc.load();
+    source.waiting = null;
+    wc.load();
+    expect(wc.sent).toEqual([{ channel: 'ok:update:waiting-for-agents', payload: waiting }]);
   });
 
   test('replays the active release-notes card too', () => {

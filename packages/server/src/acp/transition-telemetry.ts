@@ -12,6 +12,7 @@ import type {
 } from './thread-saved-log-machine.ts';
 import type { AcpThreadStatusTrigger } from './thread-status-state.ts';
 import type { ThreadTurnEventKind, ThreadTurnStateKind } from './thread-turn-machine.ts';
+import type { UpdateStopKind, UpdateStopTrigger } from './update-hold.ts';
 
 type ThreadStatusTransition = {
   readonly threadId: string;
@@ -41,10 +42,20 @@ type ThreadSavedLogTransition = {
   readonly durationMs: number;
 };
 
+type ThreadUpdateStopTransition = {
+  readonly threadId: string;
+  readonly agentId: string;
+  readonly trigger: UpdateStopTrigger;
+  readonly from: UpdateStopKind;
+  readonly to: UpdateStopKind;
+  readonly durationMs: number;
+};
+
 export interface AcpTransitions {
   readonly thread_status: ThreadStatusTransition;
   readonly turn: ThreadTurnTransition;
   readonly saved_log: ThreadSavedLogTransition;
+  readonly update_stop: ThreadUpdateStopTransition;
 }
 
 type ThreadSavedLogRefusalReport = {

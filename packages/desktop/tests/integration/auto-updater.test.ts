@@ -8,6 +8,7 @@ import { settingsFileStore } from '@inkeep/openknowledge-server';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { expectKnownBug } from '../../../../test-support/known-bug.vitest.test-helper';
 import { createDeviceSettings } from '../../../cli/src/background-host/endpoint/device-settings.ts';
+import type { UpdateHoldReply, UpdateHoldRequest } from '../../src/main/agents/agent-host.ts';
 import {
   bootAutoUpdater,
   buildCheckNowResultFromError,
@@ -55,6 +56,7 @@ import {
   MAX_SUPPORTED_SCHEMA_VERSION,
   type UpdateChannel,
 } from '../../src/main/state-store.ts';
+import { AGENT_HOLD_FIRST_REPORT_MS, createAgentHold } from '../../src/main/update-agent-hold.ts';
 import {
   replayUpdateNoticesOnEveryLoad,
   type UpdateNoticeReplayTarget,
@@ -282,6 +284,7 @@ function makeRig(
     random?: () => number;
     nowAt?: Date;
     stagedInSession?: string;
+    agentHost?: FakeAgentHost;
     whenRendererReady?: Parameters<typeof startAutoUpdater>[0]['whenRendererReady'];
   },
 ): {
@@ -313,6 +316,7 @@ function makeRig(
     random = () => 0,
     nowAt,
     stagedInSession,
+    agentHost,
     whenRendererReady,
     ...stateOverrides
   } = overrides ?? {};
@@ -382,6 +386,18 @@ function makeRig(
     clock: rig.clock,
     now: () => rig.now,
     random,
+    ...(agentHost === undefined
+      ? {}
+      : {
+          agentHold: createAgentHold({
+            host: agentHost,
+            defer: (fn, ms) => {
+              const handle = rig.clock.setTimeout(fn, ms);
+              return () => rig.clock.clearTimeout(handle);
+            },
+            log: { warn: () => {} },
+          }),
+        }),
     onDispatch: (kind) => {
       rig.dispatches.push(kind);
     },
@@ -391,6 +407,27 @@ function makeRig(
     rig.updater.emit('update-downloaded', { version: stagedInSession });
   }
   return { rig, handle };
+}
+
+interface FakeAgentHost {
+  readonly requests: UpdateHoldRequest[];
+  update(request: UpdateHoldRequest, onReport: (reply: UpdateHoldReply) => void): void;
+  reply(reply: UpdateHoldReply): void;
+}
+
+function fakeAgentHost(answer?: (request: UpdateHoldRequest) => UpdateHoldReply | undefined) {
+  let listener: (reply: UpdateHoldReply) => void = () => {};
+  const host: FakeAgentHost = {
+    requests: [],
+    update(request, onReport) {
+      host.requests.push(request);
+      listener = onReport;
+      const answered = answer?.(request);
+      if (answered !== undefined) queueMicrotask(() => onReport(answered));
+    },
+    reply: (reply) => listener(reply),
+  };
+  return host;
 }
 
 const COMMITTED_LONG_AGO = new Date('2020-01-01T00:00:00.000Z').getTime();
@@ -3685,6 +3722,26 @@ describe('async relaunch failure — error event + no-quit watchdog', () => {
       });
     }
     expect(rig.dispatches.filter((d) => d === 'relaunch-watchdog-fired')).toHaveLength(1);
+  });
+
+  test('a darwin watchdog fire withdraws the quit Squirrel would run on a late download', async () => {
+    const { rig } = makeRig({ versionPendingInstall: '0.3.2', stagedInSession: '0.3.2' });
+    const stagedBeforeRelaunch = vi.fn();
+    rig.native.on('update-downloaded', stagedBeforeRelaunch);
+    const quitOnLateDownload = vi.fn();
+    rig.updater.quitAndInstall = vi.fn(() => {
+      rig.native.on('update-downloaded', quitOnLateDownload);
+    });
+    await Promise.resolve();
+    await Promise.resolve();
+    await rig.ipc.invoke('ok:update:dispatch', { kind: 'relaunch-now' });
+    fireTimerFor(rig.clock, MACOS_RELAUNCH_WATCHDOG_MS);
+    expect(rig.dispatches).toContain('relaunch-watchdog-fired' as DispatchKind);
+
+    rig.native.emit('update-downloaded');
+
+    expect(stagedBeforeRelaunch).toHaveBeenCalledTimes(1);
+    expect(quitOnLateDownload).not.toHaveBeenCalled();
   });
 
   test('updater error while in flight → fast fail with the error detail, watchdog cleared', async () => {
@@ -7759,6 +7816,42 @@ describe('Update Ready dialog offers Quit and Restart', () => {
     });
   });
 
+  test('with no window open, a Quit and Restart that waited on a working chat still shows why Cloud sync blocked it', async () => {
+    const showCheckNowResult = vi.fn(() => Promise.resolve('relaunch' as const));
+    const host = fakeAgentHost();
+    const { rig } = makeRig({
+      versionPendingInstall: null,
+      showCheckNowResult,
+      prepareForInstall: async () => 'cloud-drain-incomplete',
+      windowless: true,
+      agentHost: host,
+    });
+    stageInSession(rig, '0.3.2');
+
+    rig.ipc.invoke('ok:update:dispatch', { kind: 'check-now' });
+    rig.updater.emit('update-available', { version: '0.3.2' });
+    await expect.poll(() => host.requests).toEqual(['wait']);
+    host.reply({ kind: 'waiting', chats: [WAITING_CHAT] });
+    await settleAsyncWork();
+    expect(showCheckNowResult).toHaveBeenCalledTimes(2);
+    expect(showCheckNowResult).toHaveBeenLastCalledWith({
+      kind: 'waiting-for-agents',
+      stagedVersion: '0.3.2',
+    });
+
+    host.reply({ kind: 'ready' });
+    await expect.poll(() => host.requests).toEqual(['wait', 'release']);
+    await settleAsyncWork();
+
+    expect(rig.updater.quitAndInstall).not.toHaveBeenCalled();
+    expect(showCheckNowResult).toHaveBeenCalledTimes(3);
+    expect(showCheckNowResult).toHaveBeenLastCalledWith({
+      kind: 'relaunch-failed',
+      stagedVersion: '0.3.2',
+      reason: 'cloud-drain-incomplete',
+    });
+  });
+
   test('with a window open, a blocked Quit and Restart is left to the in-app notice', async () => {
     const showCheckNowResult = vi.fn(() => Promise.resolve('relaunch' as const));
     const { rig } = makeRig({
@@ -8970,6 +9063,14 @@ describe('device update setting', () => {
     expect(liveTimersFor(rig.clock, UPDATE_CHECK_INTERVAL_MS)).toBe(0);
   });
 
+  test('a relaunch cancel with nothing waiting answers without installing', async () => {
+    const { rig } = makeRig();
+    await expect(
+      rig.ipc.invoke('ok:update:dispatch', { kind: 'relaunch-cancel' }),
+    ).resolves.toEqual({ kind: 'relaunch-cancel' });
+    expect(rig.updater.quitAndInstall).not.toHaveBeenCalled();
+  });
+
   test('an unknown dispatch kind answers with a named refusal', async () => {
     const { rig } = makeRig();
     await expect(rig.ipc.invoke('ok:update:dispatch', { kind: 'reboot' })).resolves.toEqual({
@@ -9342,4 +9443,442 @@ test('Stay during relaunch teardown invalidates the old install and a fresh requ
   await rig.ipc.invoke('ok:update:dispatch', { kind: 'relaunch-now' });
   expect(preparationCount).toBe(2);
   expect(rig.updater.quitAndInstall).toHaveBeenCalledOnce();
+});
+
+const WAITING_CHAT = {
+  threadId: 'thread-1',
+  brain: { kind: 'folder', projectId: 'notes' },
+  title: 'Refactor the parser',
+  why: 'working',
+} as const;
+
+const quietHost = () =>
+  fakeAgentHost((request) => (request === 'release' ? { kind: 'released' } : { kind: 'ready' }));
+
+function waitingSends(captured: CapturedSend[]): unknown[] {
+  return captured.filter((c) => c.channel === 'ok:update:waiting-for-agents').map((c) => c.payload);
+}
+
+async function waitingFor(rig: TestRig, host: FakeAgentHost, agents?: 'wait' | 'stop') {
+  const result = rig.ipc.invoke('ok:update:dispatch', {
+    kind: 'relaunch-now',
+    ...(agents === undefined ? {} : { agents }),
+  });
+  await expect.poll(() => host.requests).toEqual(['wait']);
+  host.reply({ kind: 'waiting', chats: [WAITING_CHAT] });
+  return result;
+}
+
+describe('relaunch waits for working agent chats', () => {
+  test('with no chats working, relaunch installs exactly as before and shows no waiting notice', async () => {
+    const host = quietHost();
+    const { rig } = makeRig({
+      versionPendingInstall: '0.3.2',
+      stagedInSession: '0.3.2',
+      agentHost: host,
+    });
+    await expect(rig.ipc.invoke('ok:update:dispatch', { kind: 'relaunch-now' })).resolves.toEqual({
+      kind: 'relaunch-now',
+      ok: true,
+      status: 'installing',
+    });
+    expect(rig.updater.quitAndInstall).toHaveBeenCalledOnce();
+    expect(waitingSends(rig.captured)).toEqual([]);
+    expect(host.requests).toEqual(['wait']);
+  });
+
+  test('a working chat answers waiting-for-agents with the chat listed, and installs only once it finishes', async () => {
+    const host = fakeAgentHost();
+    const { rig, handle } = makeRig({
+      versionPendingInstall: '0.3.2',
+      stagedInSession: '0.3.2',
+      agentHost: host,
+    });
+    await expect(waitingFor(rig, host)).resolves.toEqual({
+      kind: 'relaunch-now',
+      ok: true,
+      status: 'waiting-for-agents',
+    });
+    expect(waitingSends(rig.captured)).toEqual([
+      { version: '0.3.2', phase: 'waiting', chats: [WAITING_CHAT] },
+    ]);
+    expect(handle.getWaitingForAgents()).toEqual({
+      version: '0.3.2',
+      phase: 'waiting',
+      chats: [WAITING_CHAT],
+    });
+    expect(handle.getPendingUpdate()).toBeNull();
+    expect(rig.updater.quitAndInstall).not.toHaveBeenCalled();
+    host.reply({ kind: 'ready' });
+    await expect.poll(() => rig.updater.quitAndInstall.mock.calls.length).toBe(1);
+    expect(host.requests).toEqual(['wait']);
+    expect(handle.getWaitingForAgents()).toBeNull();
+  });
+
+  test('a manual check while the relaunch waits on a working chat says it is waiting for agents, not restarting', async () => {
+    const showCheckNowResult = vi.fn(() => {});
+    const host = fakeAgentHost();
+    const { rig } = makeRig({
+      appVersion: '0.3.1',
+      versionPendingInstall: null,
+      showCheckNowResult,
+      agentHost: host,
+    });
+    await Promise.resolve();
+    stageInSession(rig, '0.3.2');
+    await waitingFor(rig, host);
+    showCheckNowResult.mockClear();
+
+    rig.ipc.invoke('ok:update:dispatch', { kind: 'check-now' });
+    rig.updater.emit('update-available', { version: '0.3.2' });
+
+    expect(showCheckNowResult).toHaveBeenCalledExactlyOnceWith({
+      kind: 'ready-to-install',
+      currentVersion: '0.3.1',
+      stagedVersion: '0.3.2',
+      relaunch: 'waiting-for-agents',
+    });
+    expect(rig.updater.quitAndInstall).not.toHaveBeenCalled();
+  });
+
+  test('the hold runs before the freshness check and the Cloud drain', async () => {
+    const calls: string[] = [];
+    let captured: CapturedSend[] = [];
+    const fetched = () => captured.filter((c) => c.channel === 'ok:update:fetching-latest').length;
+    const host = fakeAgentHost((request) => {
+      calls.push(`hold:${request} after ${fetched()} freshness checks`);
+      return request === 'wait' ? { kind: 'ready' } : undefined;
+    });
+    const { rig } = makeRig({
+      versionPendingInstall: '0.3.2',
+      stagedInSession: '0.3.2',
+      agentHost: host,
+      prepareForInstall: async () => {
+        calls.push(`prepare after ${fetched()} freshness checks`);
+        return undefined;
+      },
+    });
+    captured = rig.captured;
+    rig.updater.quitAndInstall.mockImplementation(() => {
+      calls.push('install');
+    });
+    await rig.ipc.invoke('ok:update:dispatch', { kind: 'relaunch-now' });
+    expect(calls).toEqual([
+      'hold:wait after 0 freshness checks',
+      'prepare after 1 freshness checks',
+      'install',
+    ]);
+  });
+
+  test('cancel returns to the ready card, opens the gate and never installs', async () => {
+    const host = fakeAgentHost();
+    const { rig, handle } = makeRig({
+      versionPendingInstall: '0.3.2',
+      stagedInSession: '0.3.2',
+      agentHost: host,
+    });
+    await waitingFor(rig, host);
+    rig.captured.length = 0;
+    await expect(
+      rig.ipc.invoke('ok:update:dispatch', { kind: 'relaunch-cancel' }),
+    ).resolves.toEqual({ kind: 'relaunch-cancel' });
+    expect(host.requests).toEqual(['wait', 'release']);
+    await expect.poll(() => downloadedSends(rig.captured)).toEqual([{ version: '0.3.2' }]);
+    expect(waitingSends(rig.captured)).toEqual([{ version: '0.3.2', phase: 'ended', chats: [] }]);
+    expect(handle.getWaitingForAgents()).toBeNull();
+    expect(handle.getPendingUpdate()).toEqual({ version: '0.3.2' });
+    host.reply({ kind: 'ready' });
+    await settleLaunchCheck();
+    expect(rig.updater.quitAndInstall).not.toHaveBeenCalled();
+
+    const again = rig.ipc.invoke('ok:update:dispatch', { kind: 'relaunch-now' });
+    await expect.poll(() => host.requests).toEqual(['wait', 'release', 'wait']);
+    host.reply({ kind: 'ready' });
+    await again;
+    expect(rig.updater.quitAndInstall).toHaveBeenCalledOnce();
+  });
+
+  test('Relaunch now while waiting stops the chats, shows the stopping phase and installs once they stopped', async () => {
+    const host = fakeAgentHost();
+    const { rig } = makeRig({
+      versionPendingInstall: '0.3.2',
+      stagedInSession: '0.3.2',
+      agentHost: host,
+    });
+    await waitingFor(rig, host);
+    await expect(
+      rig.ipc.invoke('ok:update:dispatch', { kind: 'relaunch-now', agents: 'stop' }),
+    ).resolves.toEqual({ kind: 'relaunch-now', ok: true, status: 'waiting-for-agents' });
+    await expect.poll(() => host.requests).toEqual(['wait', 'stop']);
+    host.reply({ kind: 'stopping', stopBy: 15_000 });
+    await expect
+      .poll(() => waitingSends(rig.captured).at(-1))
+      .toEqual({ version: '0.3.2', phase: 'stopping', chats: [] });
+    expect(rig.updater.quitAndInstall).not.toHaveBeenCalled();
+    await expect(
+      rig.ipc.invoke('ok:update:dispatch', { kind: 'relaunch-cancel' }),
+    ).resolves.toEqual({ kind: 'relaunch-cancel' });
+    expect(host.requests).toEqual(['wait', 'stop']);
+    host.reply({ kind: 'ready' });
+    await expect.poll(() => rig.updater.quitAndInstall.mock.calls.length).toBe(1);
+  });
+
+  test('once the chats finish, the waiting notice ends before the freshness check so no Cancel stays offered', async () => {
+    const host = fakeAgentHost();
+    const { rig, handle } = makeRig({
+      versionPendingInstall: '0.3.2',
+      stagedInSession: '0.3.2',
+      agentHost: host,
+    });
+    rig.updater.emit('update-available', { version: '0.3.3' });
+    await waitingFor(rig, host);
+    host.reply({ kind: 'ready' });
+    await expect.poll(() => rig.dispatches).toContain('relaunch-awaited-in-flight-staging');
+    const channels = rig.captured.map((c) => c.channel);
+    expect(waitingSends(rig.captured).at(-1)).toEqual({
+      version: '0.3.2',
+      phase: 'ended',
+      chats: [],
+    });
+    expect(channels.lastIndexOf('ok:update:waiting-for-agents')).toBeLessThan(
+      channels.indexOf('ok:update:fetching-latest'),
+    );
+    expect(handle.getWaitingForAgents()).toBeNull();
+    await rig.ipc.invoke('ok:update:dispatch', { kind: 'relaunch-cancel' });
+    fireTimerFor(rig.clock, RELAUNCH_REFRESH_DOWNLOAD_MS);
+    await expect.poll(() => rig.updater.quitAndInstall.mock.calls.length).toBe(1);
+  });
+
+  test('Relaunch now while waiting turns the notice into the stopping phase before the freshness check', async () => {
+    const host = fakeAgentHost();
+    const { rig, handle } = makeRig({
+      versionPendingInstall: '0.3.2',
+      stagedInSession: '0.3.2',
+      agentHost: host,
+    });
+    rig.updater.emit('update-available', { version: '0.3.3' });
+    await waitingFor(rig, host);
+    await rig.ipc.invoke('ok:update:dispatch', { kind: 'relaunch-now', agents: 'stop' });
+    host.reply({ kind: 'stopping', stopBy: 15_000 });
+    await expect.poll(() => rig.dispatches).toContain('relaunch-awaited-in-flight-staging');
+    expect(waitingSends(rig.captured).at(-1)).toEqual({
+      version: '0.3.2',
+      phase: 'stopping',
+      chats: [],
+    });
+    expect(handle.getWaitingForAgents()?.phase).toBe('stopping');
+    expect(host.requests).toEqual(['wait']);
+    fireTimerFor(rig.clock, RELAUNCH_REFRESH_DOWNLOAD_MS);
+    await expect.poll(() => host.requests).toEqual(['wait', 'stop']);
+    host.reply({ kind: 'ready' });
+    await expect.poll(() => rig.updater.quitAndInstall.mock.calls.length).toBe(1);
+  });
+
+  test('Relaunch now while waiting never stops the chats when the install ends at the Linux manual installer', async () => {
+    const host = fakeAgentHost();
+    const fallback = vi.fn(() => Promise.resolve());
+    const { rig } = makeRig({
+      platform: 'linux',
+      versionPendingInstall: '0.3.2',
+      agentHost: host,
+      linuxInstallSupport: {
+        hasGraphicalAuth: () => false,
+        showManualInstallFallback: fallback,
+      },
+    });
+    rig.updater.emit('update-downloaded', {
+      version: '0.3.2',
+      downloadedFile: '/home/u/.cache/ok-updater/pending/ok_0.3.2_arm64.deb',
+    });
+    await waitingFor(rig, host);
+    await rig.ipc.invoke('ok:update:dispatch', { kind: 'relaunch-now', agents: 'stop' });
+    await expect.poll(() => fallback.mock.calls.length).toBe(1);
+    await expect.poll(() => host.requests).toEqual(['wait', 'release']);
+    expect(rig.updater.quitAndInstall).not.toHaveBeenCalled();
+  });
+
+  test('a Cloud drain that blocks after the hold opens the gate again', async () => {
+    const host = quietHost();
+    const { rig } = makeRig({
+      versionPendingInstall: '0.3.2',
+      stagedInSession: '0.3.2',
+      agentHost: host,
+      prepareForInstall: async () => 'cloud-drain-incomplete',
+    });
+    await expect(rig.ipc.invoke('ok:update:dispatch', { kind: 'relaunch-now' })).resolves.toEqual({
+      kind: 'relaunch-now',
+      ok: false,
+      reason: 'cloud-drain-incomplete',
+    });
+    expect(host.requests).toEqual(['wait', 'release']);
+    expect(rig.updater.quitAndInstall).not.toHaveBeenCalled();
+  });
+
+  test('a newer update staged during the wait is the one installed, and the notice names it', async () => {
+    const host = fakeAgentHost();
+    const { rig } = makeRig({
+      versionPendingInstall: '0.3.2',
+      stagedInSession: '0.3.2',
+      agentHost: host,
+    });
+    await waitingFor(rig, host);
+    stageInSession(rig, '0.3.3');
+    host.reply({ kind: 'waiting', chats: [WAITING_CHAT] });
+    expect(waitingSends(rig.captured).at(-1)).toEqual({
+      version: '0.3.3',
+      phase: 'waiting',
+      chats: [WAITING_CHAT],
+    });
+    host.reply({ kind: 'ready' });
+    await expect.poll(() => rig.updater.quitAndInstall.mock.calls.length).toBe(1);
+    expect(rig.state.attemptedInstall).toBe('0.3.3');
+  });
+
+  test.each([
+    ['without', undefined],
+    ['with', async () => undefined],
+  ] as const)(
+    'a newer update that finishes staging while chats stop keeps its ready card (%s a Cloud drain)',
+    async (_label, prepareForInstall) => {
+      const host = fakeAgentHost();
+      const { rig, handle } = makeRig({
+        versionPendingInstall: '0.3.2',
+        stagedInSession: '0.3.2',
+        agentHost: host,
+        prepareForInstall,
+      });
+      rig.updater.emit('update-available', { version: '0.3.3' });
+      await waitingFor(rig, host);
+      await rig.ipc.invoke('ok:update:dispatch', { kind: 'relaunch-now', agents: 'stop' });
+      host.reply({ kind: 'stopping', stopBy: 15_000 });
+      await expect.poll(() => rig.dispatches).toContain('relaunch-awaited-in-flight-staging');
+      fireTimerFor(rig.clock, RELAUNCH_REFRESH_DOWNLOAD_MS);
+      await expect
+        .poll(() => waitingSends(rig.captured).at(-1))
+        .toEqual({ version: '0.3.2', phase: 'stopping', chats: [] });
+      rig.updater.emit('update-downloaded', { version: '0.3.3' });
+      rig.captured.length = 0;
+      host.reply({ kind: 'ready' });
+      await expect
+        .poll(() => rig.captured.some((c) => c.channel === 'ok:update:relaunch-failed'))
+        .toBe(true);
+
+      expect(rig.updater.quitAndInstall).not.toHaveBeenCalled();
+      const offers = rig.captured.filter(
+        (c) => c.channel === 'ok:update:relaunch-failed' || c.channel === 'ok:update:downloaded',
+      );
+      expect(offers.at(-1)).toEqual({
+        channel: 'ok:update:downloaded',
+        payload: { version: '0.3.3' },
+      });
+      expect(handle.getPendingUpdate()).toEqual({ version: '0.3.3' });
+    },
+  );
+
+  test('a host that never answers lets the relaunch proceed after the first-report bound', async () => {
+    const host = fakeAgentHost();
+    const { rig } = makeRig({
+      versionPendingInstall: '0.3.2',
+      stagedInSession: '0.3.2',
+      agentHost: host,
+    });
+    const result = rig.ipc.invoke('ok:update:dispatch', { kind: 'relaunch-now' });
+    await expect.poll(() => host.requests).toEqual(['wait']);
+    expect(rig.updater.quitAndInstall).not.toHaveBeenCalled();
+    fireTimerFor(rig.clock, AGENT_HOLD_FIRST_REPORT_MS);
+    await expect(result).resolves.toEqual({ kind: 'relaunch-now', ok: true, status: 'installing' });
+    expect(rig.updater.quitAndInstall).toHaveBeenCalledOnce();
+  });
+
+  test('with no window open, a CLI update that waits on a working chat says so in a native dialog', async () => {
+    const showCheckNowResult = vi.fn(() => undefined);
+    const host = fakeAgentHost();
+    const { rig, handle } = makeRig({
+      versionPendingInstall: '0.3.2',
+      stagedInSession: '0.3.2',
+      agentHost: host,
+      showCheckNowResult,
+      windowless: true,
+    });
+    await expect(handle.updateFromCli(true)).resolves.toMatchObject({
+      action: 'installing',
+      available: '0.3.2',
+    });
+    await expect.poll(() => host.requests).toEqual(['wait']);
+    host.reply({ kind: 'waiting', chats: [WAITING_CHAT] });
+    await settleAsyncWork();
+
+    expect(rig.updater.quitAndInstall).not.toHaveBeenCalled();
+    expect(showCheckNowResult).toHaveBeenCalledExactlyOnceWith({
+      kind: 'waiting-for-agents',
+      stagedVersion: '0.3.2',
+    });
+  });
+
+  test('with a window open, a CLI update that waits on a working chat is left to the in-app notice', async () => {
+    const showCheckNowResult = vi.fn(() => undefined);
+    const host = fakeAgentHost();
+    const { rig, handle } = makeRig({
+      versionPendingInstall: '0.3.2',
+      stagedInSession: '0.3.2',
+      agentHost: host,
+      showCheckNowResult,
+    });
+    await handle.updateFromCli(true);
+    await expect.poll(() => host.requests).toEqual(['wait']);
+    host.reply({ kind: 'waiting', chats: [WAITING_CHAT] });
+    await settleAsyncWork();
+
+    expect(waitingSends(rig.captured)).toEqual([
+      { version: '0.3.2', phase: 'waiting', chats: [WAITING_CHAT] },
+    ]);
+    expect(showCheckNowResult).not.toHaveBeenCalled();
+  });
+
+  test('a second relaunch while waiting answers the same and resends the latest snapshot', async () => {
+    const host = fakeAgentHost();
+    const { rig } = makeRig({
+      versionPendingInstall: '0.3.2',
+      stagedInSession: '0.3.2',
+      agentHost: host,
+    });
+    await waitingFor(rig, host);
+    rig.captured.length = 0;
+    await expect(rig.ipc.invoke('ok:update:dispatch', { kind: 'relaunch-now' })).resolves.toEqual({
+      kind: 'relaunch-now',
+      ok: true,
+      status: 'waiting-for-agents',
+    });
+    expect(host.requests).toEqual(['wait']);
+    expect(waitingSends(rig.captured)).toEqual([
+      { version: '0.3.2', phase: 'waiting', chats: [WAITING_CHAT] },
+    ]);
+  });
+
+  test('the relaunch watchdog opens the gate again', async () => {
+    const host = quietHost();
+    const { rig } = makeRig({
+      versionPendingInstall: '0.3.2',
+      stagedInSession: '0.3.2',
+      agentHost: host,
+    });
+    await rig.ipc.invoke('ok:update:dispatch', { kind: 'relaunch-now' });
+    expect(host.requests).toEqual(['wait']);
+    fireTimerFor(rig.clock, MACOS_RELAUNCH_WATCHDOG_MS);
+    expect(host.requests).toEqual(['wait', 'release']);
+    expect(rig.state.versionPendingInstall).toBe('0.3.2');
+  });
+
+  test('an agents value other than stop is treated as wait', async () => {
+    const host = fakeAgentHost();
+    const { rig } = makeRig({
+      versionPendingInstall: '0.3.2',
+      stagedInSession: '0.3.2',
+      agentHost: host,
+    });
+    const result = rig.ipc.invoke('ok:update:dispatch', { kind: 'relaunch-now', agents: 'now!' });
+    await expect.poll(() => host.requests).toEqual(['wait']);
+    host.reply({ kind: 'ready' });
+    await expect(result).resolves.toMatchObject({ status: 'installing' });
+  });
 });

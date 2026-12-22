@@ -1760,6 +1760,17 @@ describe('a first message the host shows before ready', () => {
     expect(threadHasUserMessage(buildThreadRenderModel(events, null))).toBe(true);
     expect(signInNotice(events)).toMatchObject({ shownUserMessageSeq: 0 });
   });
+
+  test('shows once as sent when its held copy is delivered after the start stopped', () => {
+    const events = [
+      shownBeforeReady,
+      ev({ kind: 'status', status: 'exited', ts: 2 }),
+      ev({ kind: 'user_message', content: 'Summarize the notes', resendOfSeq: 0, ts: 3 }),
+    ];
+    expect(userItems(events)).toEqual([expect.objectContaining({ text: 'Summarize the notes' })]);
+    expect(userItems(events)[0]).not.toHaveProperty('unsent');
+    expect(threadHasUserMessage(buildThreadRenderModel(events, null))).toBe(true);
+  });
 });
 
 describe('a message sent again after sign-in', () => {
@@ -1798,6 +1809,89 @@ describe('a message sent again after sign-in', () => {
       expect(userMessages).toMatchObject([{ text: 'Help me migrate.' }]);
     },
   );
+});
+
+describe('continued_after_update', () => {
+  const cutOffLog: ThreadEvent[] = [
+    ev({ kind: 'user_message', content: 'refactor it', ts: 1 }),
+    ev({ kind: 'turn_started', ts: 2 }),
+    ev({ kind: 'turn_ended', stopReason: 'cancelled', ts: 3 }),
+  ];
+  const afterLog: ThreadEvent[] = [
+    ev({ kind: 'turn_started', ts: 5 }),
+    ev({
+      kind: 'session_update',
+      update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Resuming' } },
+      ts: 6,
+    }),
+    ev({
+      kind: 'status',
+      status: 'error',
+      detail: 'boom',
+      failure: { reason: 'prompt', message: 'boom' },
+      ts: 7,
+    }),
+  ];
+
+  test('renders a divider between the cut-off turn and the continued output', () => {
+    const model = buildThreadRenderModel(
+      [...cutOffLog, ev({ kind: 'continued_after_update', ts: 4 }), ...afterLog],
+      null,
+    );
+    expect(model.items.map((item) => item.kind)).toEqual([
+      'message',
+      'divider',
+      'message',
+      'notice',
+    ]);
+    expect(model.items[1]).toEqual({ kind: 'divider', label: 'continued-after-update' });
+    expect(model.items[2]).toMatchObject({ kind: 'message', role: 'agent', text: 'Resuming' });
+    expect(
+      model.items.filter((item) => item.kind === 'message' && item.role === 'user'),
+    ).toHaveLength(1);
+  });
+
+  test('leaves the rest of the transcript as without the event', () => {
+    const without = buildThreadRenderModel([...cutOffLog, ...afterLog], null);
+    const withEvent = buildThreadRenderModel(
+      [...cutOffLog, ev({ kind: 'continued_after_update', ts: 4 }), ...afterLog],
+      null,
+    );
+    const nonNotice = (items: readonly RenderedItem[]) =>
+      items.filter((item) => item.kind !== 'divider' && item.kind !== 'notice');
+    expect(nonNotice(withEvent.items)).toEqual(nonNotice(without.items));
+    expect(withEvent.turnActive).toBe(without.turnActive);
+  });
+
+  test('does not tie a sign-in request from the continued turn to the cut-off user message', () => {
+    const signInNeeded = ev({
+      kind: 'status',
+      status: 'auth_required',
+      failure: {
+        reason: 'auth-required',
+        agentMessage: 'Authentication required',
+        authMethods: [],
+      },
+      ts: 6,
+    });
+    const without = buildThreadRenderModel([...cutOffLog, signInNeeded], null);
+    expect(without.items.find((item) => item.kind === 'notice')).toMatchObject({
+      shownUserMessageSeq: 0,
+    });
+
+    const withEvent = buildThreadRenderModel(
+      [
+        ...cutOffLog,
+        ev({ kind: 'continued_after_update', ts: 4 }),
+        ev({ kind: 'turn_started', ts: 5 }),
+        signInNeeded,
+      ],
+      null,
+    );
+    const notice = withEvent.items.find((item) => item.kind === 'notice');
+    expect(notice).toMatchObject({ kind: 'notice', text: '' });
+    expect(notice).not.toHaveProperty('shownUserMessageSeq');
+  });
 });
 
 describe('turn timing', () => {

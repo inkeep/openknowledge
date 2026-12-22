@@ -39,6 +39,7 @@ import {
 import { ensureAgentCliBinDir } from '../../shared/agent-cli-bin-dir.ts';
 import {
   type AgentBrain,
+  type AgentHostOutgoing,
   agentCliSignInResource,
   BRAIN_SKILL_SNAPSHOT_TIMEOUT_MS,
   brainOfAgentKey,
@@ -75,6 +76,7 @@ import {
   sweepThreadSignIns,
   threadSignInPrefix,
 } from './thread-sign-in.ts';
+import { createUpdateHold, type UpdateHoldRequest, updateWakeUpFile } from './update-hold.ts';
 
 export interface AgentBrains {
   readonly log: ReturnType<typeof getLogger>;
@@ -89,6 +91,11 @@ export interface AgentBrains {
     sessionId: TerminalSessionId,
   ): Promise<string>;
   chats(): Promise<AppChat[]>;
+  update(
+    epoch: number,
+    request: UpdateHoldRequest,
+    reply: (message: AgentHostOutgoing) => void,
+  ): void;
   close(): Promise<void>;
 }
 
@@ -345,6 +352,16 @@ export function createAgentBrains(
   const signInSweep = sweepThreadSignIns(signInPrefix, signInDeps.root);
   const cursorLeasePath = (brain: AgentBrain) => join(brain.stateDir, 'cursor-sandbox-lease.json');
   const leaseSweeps = new Map<string, Promise<void>>();
+  const hold = createUpdateHold({
+    managers: () => started,
+    brainOf: (key) => brainOfAgentKey(key, known.get(key)?.homeName),
+    wakeUpFile: updateWakeUpFile(globalDir),
+    log,
+  });
+  const threadsChanged = () => {
+    onThreadsChanged();
+    hold.chatsChanged();
+  };
 
   const clearLeftoverThreads = async (brain: AgentBrain) => {
     const leftovers = (await readdir(brain.stateDir)).filter(isMintedThreadId);
@@ -531,7 +548,8 @@ export function createAgentBrains(
       }
     };
     const manager = new AcpThreadManager({
-      onThreadsChanged,
+      onThreadsChanged: threadsChanged,
+      updateHold: hold.signal,
       attachmentSources: 'embedded',
       contentDir: () => current().workDir,
       threadOwner: brain.key,
@@ -640,6 +658,24 @@ export function createAgentBrains(
     return manager;
   };
 
+  const managerFor = (key: string): Promise<AcpThreadManager> | undefined => {
+    const brain = known.get(key);
+    if (brain === undefined) return undefined;
+    let pending = managers.get(key);
+    if (pending === undefined) {
+      pending = start(brain);
+      managers.set(key, pending);
+      const current = pending;
+      current.then(
+        (manager) => {
+          if (managers.get(key) === current) started.set(key, manager);
+        },
+        () => managers.delete(key),
+      );
+    }
+    return pending;
+  };
+
   return {
     log,
     catalog: (acpHarnessAvailability) =>
@@ -649,8 +685,7 @@ export function createAgentBrains(
       if (id !== undefined && known.get(brain.key)?.trust !== brain.trust)
         started.get(brain.key)?.forgetProjectTrust(id);
       known.set(brain.key, brain);
-      if (managers.has(brain.key) || leaseSweeps.has(brain.key)) return;
-      if (brain.scratchWorkbench)
+      if (!managers.has(brain.key) && !leaseSweeps.has(brain.key) && brain.scratchWorkbench)
         leaseSweeps.set(
           brain.key,
           sweepCursorFolderLease(brain.workDir, cursorLeasePath(brain)).catch((err: unknown) => {
@@ -660,24 +695,18 @@ export function createAgentBrains(
             );
           }),
         );
-    },
-    manager(key: string): Promise<AcpThreadManager | undefined> {
-      const brain = known.get(key);
-      if (brain === undefined) return Promise.resolve(undefined);
-      let pending = managers.get(key);
-      if (pending === undefined) {
-        pending = start(brain);
-        managers.set(key, pending);
-        const current = pending;
-        current.then(
-          (manager) => {
-            if (managers.get(key) === current) started.set(key, manager);
+      if (hold.owesWakeUp(brain.key))
+        void managerFor(brain.key)?.then(
+          () => hold.wokeUp(brain.key),
+          (err: unknown) => {
+            log.warn(
+              { err, brainKey: brain.key },
+              'chats owed work after the update did not start',
+            );
           },
-          () => managers.delete(key),
         );
-      }
-      return pending;
     },
+    manager: (key: string) => managerFor(key) ?? Promise.resolve(undefined),
     async terminalSession(brain, cli, sessionId) {
       const skills = sessionSkills(brain, agentIdForTerminalCli(cli));
       const prepared = await prepareSessionWorkbench({
@@ -702,6 +731,9 @@ export function createAgentBrains(
         })
         .sort((a, b) => b.lastActivityAt - a.lastActivityAt)
         .slice(0, APP_CHATS_MAX);
+    },
+    update(epoch, request, reply) {
+      hold.request(epoch, request, reply);
     },
     async close() {
       const running = await Promise.allSettled(managers.values());

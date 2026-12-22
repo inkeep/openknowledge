@@ -27,6 +27,7 @@ describe('update-notices-store install-time runtime wiring', () => {
     const whatsNewDismissedUnsub = vi.fn(() => {});
     const stuckHintUnsub = vi.fn(() => {});
     const manualCheckUnsub = vi.fn(() => {});
+    const waitingUnsub = vi.fn(() => {});
     const bridge = {
       onUpdateDownloaded: vi.fn(() => downloadedUnsub),
       onUpdateRelaunching: vi.fn(() => relaunchingUnsub),
@@ -39,6 +40,7 @@ describe('update-notices-store install-time runtime wiring', () => {
       onUpdateManualCheck: vi.fn(
         (_cb: (info: { phase: 'started' | 'settled' }) => void) => manualCheckUnsub,
       ),
+      onUpdateWaitingForAgents: vi.fn(() => waitingUnsub),
       update: {
         relaunchNow: vi.fn(() => Promise.resolve(undefined)),
         dismissWhatsNew: vi.fn(() => Promise.resolve(undefined)),
@@ -70,6 +72,7 @@ describe('update-notices-store install-time runtime wiring', () => {
     expect(bridge.onWhatsNewDismissed).toHaveBeenCalledWith(expect.any(Function));
     expect(bridge.onUpdateStuckHint).toHaveBeenCalledWith(expect.any(Function));
     expect(bridge.onUpdateManualCheck).toHaveBeenCalledWith(expect.any(Function));
+    expect(bridge.onUpdateWaitingForAgents).toHaveBeenCalledWith(expect.any(Function));
     expect(queryMock).toHaveBeenCalledTimes(1);
 
     await Promise.resolve();
@@ -112,6 +115,7 @@ describe('update-notices-store install-time runtime wiring', () => {
         bridge.onWhatsNewDismissed,
         bridge.onUpdateStuckHint,
         bridge.onUpdateManualCheck,
+        bridge.onUpdateWaitingForAgents,
       ].map((subscribe) => subscribe.mock.calls.length);
     const addedByFirstInstall = listenersAdded();
     store.installUpdateNoticesBridge();

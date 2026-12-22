@@ -7543,6 +7543,9 @@ msgstr "Ditahan"
 msgid "Held — each sends only when you release it"
 msgstr "Ditahan — masing-masing hanya terkirim saat Anda melepasnya"
 
+msgid "Held until after the update"
+msgstr "Ditahan hingga setelah pembaruan"
+
 msgid "Hello, world!"
 msgstr "Halo, dunia!"
 
@@ -10893,6 +10896,9 @@ msgstr "Membuka..."
 msgid "OpenKnowledge"
 msgstr "OpenKnowledge"
 
+msgid "OpenKnowledge {version} installs when your agents finish."
+msgstr "OpenKnowledge {version} dipasang setelah agen Anda selesai."
+
 msgid "OpenKnowledge {version} is downloaded and ready."
 msgstr "OpenKnowledge {version} sudah diunduh dan siap."
 
@@ -12145,6 +12151,9 @@ msgstr "Mulai ulang"
 msgid "Relaunch failed — please restart manually"
 msgstr "Aplikasi gagal dimulai ulang. Mulai ulang secara manual"
 
+msgid "Relaunch now"
+msgstr "Mulai ulang sekarang"
+
 msgid "Relaunch to finish."
 msgstr "Mulai ulang untuk menyelesaikan."
 
@@ -12868,6 +12877,9 @@ msgstr "Jalankan"
 
 msgid "running"
 msgstr "berjalan"
+
+msgid "Running a background command"
+msgstr "Menjalankan perintah di latar belakang"
 
 msgid "Runs a shell command"
 msgstr "Menjalankan perintah shell"
@@ -13926,6 +13938,9 @@ msgstr "Banyak sekali kata di {name}."
 msgid "Some affected pages could not be listed. Search for links to the old path shown above and fix them by hand."
 msgstr "Beberapa halaman yang terdampak tidak dapat dicantumkan. Cari tautan ke jalur lama yang ditampilkan di atas dan perbaiki secara manual."
 
+msgid "Some agent chats are still running. Answer any that need you in OpenKnowledge, or choose Relaunch now there to stop them and install."
+msgstr "Beberapa obrolan agen masih berjalan. Jawab yang membutuhkan Anda di OpenKnowledge, atau pilih Mulai ulang sekarang di sana untuk menghentikannya dan memasang."
+
 msgid "Some brains could not be searched. Try again later."
 msgstr "Beberapa otak tidak dapat dicari. Coba lagi nanti."
 
@@ -14338,6 +14353,9 @@ msgstr "Berhenti pada batas ukuran."
 msgid "Stopped at the time limit."
 msgstr "Berhenti saat batas waktu tercapai."
 
+msgid "Stopped for an update, then continued"
+msgstr "Dihentikan untuk pembaruan, lalu dilanjutkan"
+
 msgid "Stopped sharing {fileName} with {name}"
 msgstr "Berhenti membagikan {fileName} dengan {name}"
 
@@ -14349,6 +14367,9 @@ msgstr "Berhenti menunggu persetujuan Anda"
 
 msgid "Stopping"
 msgstr "Menghentikan"
+
+msgid "Stopping agents…"
+msgstr "Menghentikan agen…"
 
 msgid "Stopping won't delete the cloud brain. Your files stay on this computer."
 msgstr "Menghentikan penyiapan tidak akan menghapus otak di cloud. File Anda tetap ada di komputer ini."
@@ -17480,6 +17501,9 @@ msgstr "Perbarui kartu"
 msgid "Update Downloaded"
 msgstr "Pembaruan Diunduh"
 
+msgid "Update installs when your agents finish"
+msgstr "Pembaruan dipasang setelah agen Anda selesai"
+
 msgid "Update OpenKnowledge before applying this review. Nothing in this batch was applied."
 msgstr "Perbarui OpenKnowledge sebelum menerapkan tinjauan ini. Tidak ada perubahan dalam kumpulan ini yang diterapkan."
 
@@ -17533,6 +17557,9 @@ msgstr "Perbarui aplikasi ini untuk menggunakan versi yang lebih baru"
 
 msgid "Update to keep working."
 msgstr "Perbarui agar bisa terus bekerja."
+
+msgid "Update Waiting for Agents"
+msgstr "Pembaruan Menunggu Agen"
 
 msgid "Updated {name} from {source}"
 msgstr "{name} diperbarui dari {source}"
@@ -17943,6 +17970,9 @@ msgstr "Menunggu akun Anda dimuat sebelum menyimpan teks ini di perangkat ini."
 
 msgid "Waiting for your approval"
 msgstr "Menunggu persetujuan Anda"
+
+msgid "Waiting on you"
+msgstr "Menunggu Anda"
 
 msgid "Waiting since {since}"
 msgstr "Menunggu sejak {since}"

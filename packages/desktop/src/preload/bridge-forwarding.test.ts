@@ -2279,9 +2279,11 @@ describe('preload update dispatch marshalling', () => {
 
   it('sends each update method as its own dispatch kind', async () => {
     const bridge = await loadBridge();
-    for (let i = 0; i < 5; i++) invokeMock.mockImplementationOnce(echoKind as never);
+    for (let i = 0; i < 7; i++) invokeMock.mockImplementationOnce(echoKind as never);
 
     await bridge.update.relaunchNow();
+    await bridge.update.relaunchNow({ agents: 'stop' });
+    await bridge.update.cancelRelaunch();
     await bridge.update.checkNow();
     await bridge.update.checkNow({ report: 'page' });
     await bridge.update.dismissWhatsNew('0.3.1');
@@ -2289,6 +2291,8 @@ describe('preload update dispatch marshalling', () => {
 
     expect(invokeMock.mock.calls).toEqual([
       ['ok:update:dispatch', { kind: 'relaunch-now' }],
+      ['ok:update:dispatch', { kind: 'relaunch-now', agents: 'stop' }],
+      ['ok:update:dispatch', { kind: 'relaunch-cancel' }],
       ['ok:update:dispatch', { kind: 'check-now' }],
       ['ok:update:dispatch', { kind: 'check-now', report: 'page' }],
       ['ok:update:dispatch', { kind: 'whats-new-dismiss', version: '0.3.1' }],

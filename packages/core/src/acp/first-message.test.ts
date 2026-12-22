@@ -40,6 +40,16 @@ describe('the fate of the first message of a chat', () => {
       sent(0),
     ],
     [
+      'that message delivered from the hold after the start stopped',
+      [shown, status('exited'), { ...echoed, resendOfSeq: 0 }],
+      sent(0),
+    ],
+    [
+      'a new message after the start dropped the shown one',
+      [shown, status('exited'), echoed],
+      unsent(0),
+    ],
+    [
       'that message when the start stops at exited first',
       [status('spawning'), shown, status('exited')],
       unsent(1),
@@ -91,6 +101,7 @@ describe('what a step did to the first message', () => {
     ['an echoed message with nothing shown before it', pending(null), sent(5), null],
     ['a message already settled', sent(2), sent(2), null],
     ['a new shown message after a settled one', unsent(2), pending(6), null],
+    ['a dropped message later delivered', unsent(2), sent(2), { fate: 'sent', seq: 2 }],
   ])('%s', (_case, before, after, expected) => {
     expect(firstMessageSettledBy(before, after)).toEqual(expected);
   });

@@ -7543,6 +7543,9 @@ msgstr "Wstrzymane"
 msgid "Held — each sends only when you release it"
 msgstr "Wstrzymane — każda wiadomość wyśle się dopiero, gdy ją zwolnisz"
 
+msgid "Held until after the update"
+msgstr "Wstrzymane do czasu po aktualizacji"
+
 msgid "Hello, world!"
 msgstr "Witaj, świecie!"
 
@@ -10893,6 +10896,9 @@ msgstr "Otwieranie..."
 msgid "OpenKnowledge"
 msgstr "OpenKnowledge"
 
+msgid "OpenKnowledge {version} installs when your agents finish."
+msgstr "OpenKnowledge {version} zainstaluje się, gdy agenci skończą."
+
 msgid "OpenKnowledge {version} is downloaded and ready."
 msgstr "OpenKnowledge {version} został pobrany i jest gotowy."
 
@@ -12145,6 +12151,9 @@ msgstr "Uruchom ponownie"
 msgid "Relaunch failed — please restart manually"
 msgstr "Nie udało się ponownie uruchomić aplikacji. Uruchom ją ręcznie"
 
+msgid "Relaunch now"
+msgstr "Uruchom ponownie teraz"
+
 msgid "Relaunch to finish."
 msgstr "Uruchom ponownie, aby dokończyć."
 
@@ -12868,6 +12877,9 @@ msgstr "Uruchom"
 
 msgid "running"
 msgstr "działa"
+
+msgid "Running a background command"
+msgstr "Uruchomione polecenie w tle"
 
 msgid "Runs a shell command"
 msgstr "Uruchamia polecenie powłoki"
@@ -13926,6 +13938,9 @@ msgstr "Ile słów w {name}."
 msgid "Some affected pages could not be listed. Search for links to the old path shown above and fix them by hand."
 msgstr "Nie udało się wyświetlić niektórych stron, których dotyczy problem. Wyszukaj linki do starej ścieżki pokazanej powyżej i popraw je ręcznie."
 
+msgid "Some agent chats are still running. Answer any that need you in OpenKnowledge, or choose Relaunch now there to stop them and install."
+msgstr "Niektóre czaty z agentem nadal trwają. Odpowiedz w OpenKnowledge na te, które na Ciebie czekają, albo wybierz tam Uruchom ponownie teraz, aby je zatrzymać i zainstalować."
+
 msgid "Some brains could not be searched. Try again later."
 msgstr "Nie udało się przeszukać niektórych mózgów. Spróbuj ponownie później."
 
@@ -14338,6 +14353,9 @@ msgstr "Zatrzymano po osiągnięciu limitu rozmiaru."
 msgid "Stopped at the time limit."
 msgstr "Zatrzymano po osiągnięciu limitu czasu."
 
+msgid "Stopped for an update, then continued"
+msgstr "Zatrzymano na czas aktualizacji, potem kontynuowano"
+
 msgid "Stopped sharing {fileName} with {name}"
 msgstr "Przestano udostępniać {fileName} osobie {name}"
 
@@ -14349,6 +14367,9 @@ msgstr "Przestał czekać na Twoją zgodę"
 
 msgid "Stopping"
 msgstr "Zatrzymywanie"
+
+msgid "Stopping agents…"
+msgstr "Zatrzymywanie agentów…"
 
 msgid "Stopping won't delete the cloud brain. Your files stay on this computer."
 msgstr "Zatrzymanie konfiguracji nie usunie mózgu z chmury. Pliki zostaną na tym komputerze."
@@ -17480,6 +17501,9 @@ msgstr "Zaktualizuj kartę"
 msgid "Update Downloaded"
 msgstr "Pobrano aktualizację"
 
+msgid "Update installs when your agents finish"
+msgstr "Aktualizacja zainstaluje się, gdy agenci skończą"
+
 msgid "Update OpenKnowledge before applying this review. Nothing in this batch was applied."
 msgstr "Zaktualizuj OpenKnowledge przed zastosowaniem tego przeglądu. Nie zastosowano żadnych zmian z tej partii."
 
@@ -17533,6 +17557,9 @@ msgstr "Zaktualizuj tę aplikację, aby korzystać z nowszej wersji"
 
 msgid "Update to keep working."
 msgstr "Zaktualizuj, aby dalej pracować."
+
+msgid "Update Waiting for Agents"
+msgstr "Aktualizacja czeka na agentów"
 
 msgid "Updated {name} from {source}"
 msgstr "Zaktualizowano {name} z {source}"
@@ -17943,6 +17970,9 @@ msgstr "Oczekiwanie na wczytanie Twojego konta przed zapisaniem tego tekstu na t
 
 msgid "Waiting for your approval"
 msgstr "Oczekiwanie na Twoją zgodę"
+
+msgid "Waiting on you"
+msgstr "Czeka na Ciebie"
 
 msgid "Waiting since {since}"
 msgstr "Oczekiwanie od {since}"

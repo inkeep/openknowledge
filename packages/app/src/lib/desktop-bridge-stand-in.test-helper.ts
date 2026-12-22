@@ -29,8 +29,10 @@ import type {
   OkUpdateManualCheckInfo,
   OkUpdateRelaunchFailedInfo,
   OkUpdateRelaunchingInfo,
+  OkUpdateRelaunchOptions,
   OkUpdateRelaunchResult,
   OkUpdateStuckHintInfo,
+  OkUpdateWaitingForAgentsInfo,
   OkWhatsNewInfo,
   OpenWaitRequest,
   RecentBrainEntry,
@@ -97,6 +99,8 @@ export interface DesktopBridgeStandInOptions {
 
 interface RecordedRequests {
   relaunchNow: number;
+  relaunchNowOptions: Array<OkUpdateRelaunchOptions | undefined>;
+  cancelRelaunch: number;
   resetIncompatible: number;
   checkNow: number;
   checkNowReports: ('dialog' | 'page')[];
@@ -150,6 +154,7 @@ export interface DesktopBridgeStandIn {
     whatsNewDismissed(info: { readonly version: string }): void;
     stuckHint(info: OkUpdateStuckHintInfo): void;
     manualCheck(info: OkUpdateManualCheckInfo): void;
+    waitingForAgents(info: OkUpdateWaitingForAgentsInfo): void;
   };
   sendAboutChanged(): void;
   sendDeleted(event: BrainDeletedEvent): void;
@@ -226,10 +231,13 @@ export function installDesktopBridgeStandIn(
     whatsNewDismissed: listenersOf<{ readonly version: string }>(),
     stuckHint: listenersOf<OkUpdateStuckHintInfo>(),
     manualCheck: listenersOf<OkUpdateManualCheckInfo>(),
+    waitingForAgents: listenersOf<OkUpdateWaitingForAgentsInfo>(),
   };
   let startTarget = options.startTarget ?? null;
   const requests: RecordedRequests = {
     relaunchNow: 0,
+    relaunchNowOptions: [],
+    cancelRelaunch: 0,
     resetIncompatible: 0,
     checkNow: 0,
     checkNowReports: [],
@@ -282,14 +290,19 @@ export function installDesktopBridgeStandIn(
     onWhatsNewDismissed: updates.whatsNewDismissed.subscribe,
     onUpdateStuckHint: updates.stuckHint.subscribe,
     onUpdateManualCheck: updates.manualCheck.subscribe,
+    onUpdateWaitingForAgents: updates.waitingForAgents.subscribe,
     onAboutChanged: aboutChanges.subscribe,
     onboarding: options.otherMembers?.onboarding ?? { onToast: onboardingToasts.subscribe },
     update: {
-      relaunchNow: async () => {
+      relaunchNow: async (relaunchOptions) => {
+        requests.relaunchNowOptions.push(relaunchOptions);
         requests.relaunchNow += 1;
         return answers.relaunchNow === undefined
           ? unanswered('update.relaunchNow')
           : answers.relaunchNow();
+      },
+      cancelRelaunch: async () => {
+        requests.cancelRelaunch += 1;
       },
       checkNow: async (options) => {
         requests.checkNow += 1;
@@ -440,6 +453,7 @@ export function installDesktopBridgeStandIn(
       whatsNewDismissed: updates.whatsNewDismissed.send,
       stuckHint: updates.stuckHint.send,
       manualCheck: updates.manualCheck.send,
+      waitingForAgents: updates.waitingForAgents.send,
     },
     sendAboutChanged: () => aboutChanges.send(),
     sendOpenEvent: openEvents.send,

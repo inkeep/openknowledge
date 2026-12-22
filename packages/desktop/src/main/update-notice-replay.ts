@@ -1,8 +1,10 @@
+import type { OkUpdateWaitingForAgentsInfo } from '../shared/bridge-contract.ts';
 import { type SendableWebContents, sendToRenderer } from '../shared/ipc-send.ts';
 
 export interface UpdateNoticeSource {
   getPendingUpdate(): { version: string } | null;
   getActiveWhatsNew(): { version: string; releaseUrl: string } | null;
+  getWaitingForAgents(): OkUpdateWaitingForAgentsInfo | null;
 }
 
 export interface UpdateNoticeReplayTarget extends SendableWebContents {
@@ -23,6 +25,8 @@ function deliverUpdateNotices(
   if (source === null || webContents.isDestroyed?.() === true) return;
   const pending = source.getPendingUpdate();
   if (pending) sendToRenderer(webContents, 'ok:update:downloaded', pending);
+  const waiting = source.getWaitingForAgents();
+  if (waiting) sendToRenderer(webContents, 'ok:update:waiting-for-agents', waiting);
   const whatsNew = source.getActiveWhatsNew();
   if (whatsNew) sendToRenderer(webContents, 'ok:update:whats-new', whatsNew);
 }

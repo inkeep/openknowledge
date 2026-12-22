@@ -7543,6 +7543,9 @@ msgstr "已挂起"
 msgid "Held — each sends only when you release it"
 msgstr "已挂起——每条消息仅在你放行后发送"
 
+msgid "Held until after the update"
+msgstr "已挂起，更新后再处理"
+
 msgid "Hello, world!"
 msgstr "你好，世界！"
 
@@ -10893,6 +10896,9 @@ msgstr "正在打开…"
 msgid "OpenKnowledge"
 msgstr "OpenKnowledge"
 
+msgid "OpenKnowledge {version} installs when your agents finish."
+msgstr "智能体完成后将安装 OpenKnowledge {version}。"
+
 msgid "OpenKnowledge {version} is downloaded and ready."
 msgstr "OpenKnowledge {version} 已下载，可以安装。"
 
@@ -12145,6 +12151,9 @@ msgstr "重新启动"
 msgid "Relaunch failed — please restart manually"
 msgstr "无法重新启动应用，请手动重启"
 
+msgid "Relaunch now"
+msgstr "立即重新启动"
+
 msgid "Relaunch to finish."
 msgstr "重新启动以完成。"
 
@@ -12868,6 +12877,9 @@ msgstr "运行"
 
 msgid "running"
 msgstr "运行中"
+
+msgid "Running a background command"
+msgstr "正在运行后台命令"
 
 msgid "Runs a shell command"
 msgstr "运行 shell 命令"
@@ -13926,6 +13938,9 @@ msgstr "{name} 里好多字。"
 msgid "Some affected pages could not be listed. Search for links to the old path shown above and fix them by hand."
 msgstr "部分受影响的页面无法列出。请搜索指向上方所示旧路径的链接并手动修复。"
 
+msgid "Some agent chats are still running. Answer any that need you in OpenKnowledge, or choose Relaunch now there to stop them and install."
+msgstr "仍有智能体对话在运行。请在 OpenKnowledge 中回复需要你处理的对话，或在那里选择“立即重新启动”来停止它们并安装。"
+
 msgid "Some brains could not be searched. Try again later."
 msgstr "部分大脑无法搜索。请稍后再试。"
 
@@ -14338,6 +14353,9 @@ msgstr "已在大小上限处停止。"
 msgid "Stopped at the time limit."
 msgstr "已达到时长上限，录制已停止。"
 
+msgid "Stopped for an update, then continued"
+msgstr "因更新而停止，之后已继续"
+
 msgid "Stopped sharing {fileName} with {name}"
 msgstr "已停止与 {name} 共享 {fileName}"
 
@@ -14349,6 +14367,9 @@ msgstr "已停止等待你的批准"
 
 msgid "Stopping"
 msgstr "正在停止"
+
+msgid "Stopping agents…"
+msgstr "正在停止智能体…"
 
 msgid "Stopping won't delete the cloud brain. Your files stay on this computer."
 msgstr "停止设置不会删除云端大脑。文件会保留在这台电脑上。"
@@ -17480,6 +17501,9 @@ msgstr "更新银行卡"
 msgid "Update Downloaded"
 msgstr "更新已下载"
 
+msgid "Update installs when your agents finish"
+msgstr "智能体完成后将安装更新"
+
 msgid "Update OpenKnowledge before applying this review. Nothing in this batch was applied."
 msgstr "应用此审查前，请更新OpenKnowledge。 此批次中的更改均未应用。"
 
@@ -17533,6 +17557,9 @@ msgstr "更新此应用以使用较新的版本"
 
 msgid "Update to keep working."
 msgstr "请更新以继续使用。"
+
+msgid "Update Waiting for Agents"
+msgstr "更新正在等待智能体"
 
 msgid "Updated {name} from {source}"
 msgstr "已从 {source} 更新{name}"
@@ -17943,6 +17970,9 @@ msgstr "正在等待你的账户加载，之后才会将此文本保存到此设
 
 msgid "Waiting for your approval"
 msgstr "正在等待你的批准"
+
+msgid "Waiting on you"
+msgstr "正在等待你"
 
 msgid "Waiting since {since}"
 msgstr "自 {since} 起等待中"

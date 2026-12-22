@@ -21,6 +21,13 @@ export function nextFirstMessageState(
   seq: number,
 ): FirstMessageState {
   if (event.kind === 'user_message' && event.beforeReady === true) return { fate: 'pending', seq };
+  if (
+    state.fate === 'unsent' &&
+    event.kind === 'user_message' &&
+    state.seq !== null &&
+    event.resendOfSeq === state.seq
+  )
+    return { fate: 'sent', seq: state.seq };
   if (state.fate !== 'pending') return state;
   switch (event.kind) {
     case 'user_message':
@@ -52,9 +59,10 @@ export function firstMessageSettledBy(
   before: FirstMessageState,
   after: FirstMessageState,
 ): SettledFirstMessage | null {
-  if (!firstMessageWaiting(before) || after.fate === 'pending' || after.seq !== before.seq)
-    return null;
-  return { fate: after.fate, seq: before.seq };
+  if (before.seq === null || after.fate === 'pending' || after.seq !== before.seq) return null;
+  if (firstMessageWaiting(before) || (before.fate === 'unsent' && after.fate === 'sent'))
+    return { fate: after.fate, seq: before.seq };
+  return null;
 }
 
 export function firstMessageState(events: Iterable<ThreadEvent>, firstSeq = 0): FirstMessageState {

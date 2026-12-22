@@ -27,6 +27,7 @@ export function attachAcpThreadSocket(
   const subscriptions = new Map<string, (frame: ThreadServerFrame) => void>();
   let socket: 'open' | 'closed' = 'open';
   let sentIntent = false;
+  let tookHeld = false;
   const pendingCreates = new Set<Set<string>>();
   const markDismissed = (threadId: string): void => {
     for (const dismissed of pendingCreates) dismissed.add(threadId);
@@ -231,6 +232,16 @@ export function attachAcpThreadSocket(
             manager.sendQueuedNow(frame.threadId, frame.id);
             return;
           }
+          case 'held_take': {
+            const messages = manager.takeHeldAfterUpdate(frame.threadId, ws, frame.reqId);
+            tookHeld ||= messages.length > 0;
+            send({ op: 'held_taken', reqId: frame.reqId, threadId: frame.threadId, messages });
+            return;
+          }
+          case 'held_staged': {
+            manager.confirmHeldStaged(frame.threadId, ws, frame.reqId);
+            return;
+          }
           case 'permission_response': {
             manager.respondPermission(frame.threadId, frame.requestId, frame.outcome);
             return;
@@ -282,7 +293,7 @@ export function attachAcpThreadSocket(
               manager.unsubscribe(frame.threadId, sink);
               subscriptions.delete(frame.threadId);
             }
-            await manager.closeThread(frame.threadId);
+            await manager.closeThread(frame.threadId, { byUser: true });
             sendRoster();
             return;
           }
@@ -355,6 +366,7 @@ export function attachAcpThreadSocket(
   ws.on('close', () => {
     socket = 'closed';
     if (sentIntent) manager.withdrawIntent(ws, 'owner-gone');
+    if (tookHeld) manager.returnHeldTakes(ws);
     for (const [threadId, sink] of subscriptions) {
       manager.unsubscribe(threadId, sink);
     }

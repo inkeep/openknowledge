@@ -130,6 +130,20 @@ const RESULTS: {
     message: 'OpenKnowledge 1.5.0 is no longer ready to install.',
     buttons: ['OK'],
   },
+  {
+    label: 'install waiting for agents',
+    result: { kind: 'waiting-for-agents', stagedVersion: '1.5.0' },
+    title: 'Update Waiting for Agents',
+    message: 'OpenKnowledge 1.5.0 installs when your agents finish.',
+    buttons: ['OK'],
+  },
+  {
+    label: 'update ready while its relaunch waits for agents',
+    result: { ...READY, relaunch: 'waiting-for-agents' },
+    title: 'Update Waiting for Agents',
+    message: 'OpenKnowledge 1.5.0 installs when your agents finish.',
+    buttons: ['OK'],
+  },
 ];
 
 describe('showCheckNowResultDialog', () => {
@@ -243,23 +257,48 @@ describe('showCheckNowResultDialog', () => {
     );
   });
 
-  test.each([
+  const WAITING_FOR_AGENTS_IN_FRENCH = {
+    title: '[fr] Update Waiting for Agents',
+    message: '[fr] OpenKnowledge 1.5.0 installs when your agents finish.',
+    detail:
+      '[fr] Some agent chats are still running. Answer any that need you in OpenKnowledge, or choose Relaunch now there to stop them and install.',
+  };
+
+  test.each<{
+    label: string;
+    result: CheckNowResult;
+    title: string;
+    message: string;
+    detail: string;
+  }>([
     {
-      relaunch: 'installing' as const,
+      label: 'installing',
+      result: { ...READY, relaunch: 'installing' },
       title: '[fr] Update Ready',
       message: '[fr] OpenKnowledge 1.5.0 is downloaded and ready.',
       detail: '[fr] OpenKnowledge is already restarting to install it.',
     },
     {
-      relaunch: 'not-pending' as const,
+      label: 'not-pending',
+      result: { ...READY, relaunch: 'not-pending' },
       title: '[fr] Update Downloaded',
       message: '[fr] OpenKnowledge 1.5.0 was downloaded.',
       detail: `[fr] To install it, download the latest build from ${RELEASES_URL}.`,
     },
-  ])('the $relaunch dialog is in the app language', ({ relaunch, title, message, detail }) => {
+    {
+      label: 'waiting-for-agents relaunch',
+      result: { ...READY, relaunch: 'waiting-for-agents' },
+      ...WAITING_FOR_AGENTS_IN_FRENCH,
+    },
+    {
+      label: 'waiting-for-agents',
+      result: { kind: 'waiting-for-agents', stagedVersion: '1.5.0' },
+      ...WAITING_FOR_AGENTS_IN_FRENCH,
+    },
+  ])('the $label dialog is in the app language', ({ result, title, message, detail }) => {
     const translate: MenuTranslator = (text, values) => `[fr] ${translateEnglish(text, values)}`;
     const deps = dialogDeps(null, 0, 'linux', translate);
-    void showCheckNowResultDialog({ ...READY, relaunch }, deps);
+    void showCheckNowResultDialog(result, deps);
     expect(deps.host.showMessageBox).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ title, message, detail }),
     );

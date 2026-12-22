@@ -88,6 +88,11 @@ interface RenderedNotice {
   agentExited?: true;
 }
 
+interface RenderedDivider {
+  kind: 'divider';
+  label: 'continued-after-update';
+}
+
 interface RenderedAgentNotice {
   kind: 'agent_notice';
   source: 'codex_legacy';
@@ -185,6 +190,7 @@ export type RenderedItem =
   | RenderedElicitation
   | RenderedNotice
   | RenderedAgentNotice
+  | RenderedDivider
   | RenderedBinaryConsent
   | RenderedRuntimeConsent
   | RenderedPiBridge
@@ -413,14 +419,18 @@ export class ThreadRenderModelBuilder {
     this.firstMessage = nextFirstMessageState(before, event, seq);
     const settled = firstMessageSettledBy(before, this.firstMessage);
     if (settled === null) return;
-    if (settled.fate === 'sent') {
-      this.shownUserMessageSeq = settled.seq;
-      return;
-    }
     const index = this.items.findIndex(
       (item) => item.kind === 'message' && item.role === 'user' && item.seq === settled.seq,
     );
     const item = this.items[index];
+    if (settled.fate === 'sent') {
+      this.shownUserMessageSeq = settled.seq;
+      if (item?.kind === 'message' && item.role === 'user' && item.unsent === true) {
+        const { unsent: _unsent, ...sent } = item;
+        this.items[index] = sent;
+      }
+      return;
+    }
     if (item?.kind === 'message' && item.role === 'user')
       this.items[index] = { ...item, unsent: true };
   }
@@ -559,6 +569,10 @@ export class ThreadRenderModelBuilder {
         this.endRunningTurn(event.ts, event.stopReason === 'cancelled');
         this.messageIndex.clear();
         this.stopUnfinishedToolCalls();
+        break;
+      case 'continued_after_update':
+        this.items.push({ kind: 'divider', label: 'continued-after-update' });
+        this.shownUserMessageSeq = null;
         break;
       case 'status': {
         this.closePendingBinaryConsents();

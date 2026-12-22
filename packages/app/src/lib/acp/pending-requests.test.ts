@@ -234,6 +234,7 @@ describe('pending agent chat requests', () => {
         pathPrepend: [],
       },
       'queue-edit': null,
+      'held-take': [],
       configure: true,
       message: null,
     };

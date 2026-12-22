@@ -108,7 +108,13 @@ import {
   confineToContentDir,
   MAX_QUEUED_PROMPTS,
 } from './thread-manager.ts';
-import { ThreadPersistenceStore } from './thread-persistence.ts';
+import { type PersistedThreadMeta, ThreadPersistenceStore } from './thread-persistence.ts';
+import {
+  AFTER_UPDATE_CHECK_NOTE,
+  AFTER_UPDATE_NOTE,
+  type UpdateHoldClock,
+  type UpdateHoldSignal,
+} from './update-hold.ts';
 
 const log = getLogger('acp-thread-test');
 const BLOCKING_CONSENT_BUDGET_MS = Math.floor(THREAD_REOPEN_OP_TIMEOUT_MS / 2);
@@ -207,6 +213,9 @@ function makeManager(
     probeHarnessManagedMcpEntry?: AcpThreadManagerOptions['probeHarnessManagedMcpEntry'];
     presenceOwner?: string;
     readDocText?: AcpThreadManagerOptions['readDocText'];
+    updateHold?: AcpThreadManagerOptions['updateHold'];
+    updateHoldClock?: AcpThreadManagerOptions['updateHoldClock'];
+    maxThreads?: number;
   },
 ): AcpThreadManager {
   const manager = new AcpThreadManager({
@@ -236,21 +245,26 @@ function makeManager(
 function internals(manager: AcpThreadManager): {
   sweep: () => void;
   pendingPermissionCount: (threadId: string) => number;
+  toolReportWaits: (threadId: string) => number;
   turnActive: (threadId: string) => boolean;
+  turnKind: (threadId: string) => string | undefined;
   openTurnRequests: (threadId: string) => number;
   child: (threadId: string) => ChildProcess | null | undefined;
   connectionOpen: (threadId: string) => boolean;
   sessionId: (threadId: string) => string | null | undefined;
   cwd: (threadId: string) => string | undefined;
   persisted: (threadId: string) => Promise<void>;
+  afterUpdateSettled: () => Promise<void>;
 } {
   const m = manager as unknown as {
     reapIdleThreads: () => void;
+    afterUpdateSettling: Promise<void>;
     persistence: { whenIdle: (threadId: string) => Promise<void> };
     threads: Map<
       string,
       {
         pendingPermissions: Map<unknown, unknown>;
+        toolCallReportWaiters: Map<unknown, unknown>;
         turn: { kind: string; open?: ReadonlySet<number> };
         agent: {
           child: ChildProcess;
@@ -265,7 +279,9 @@ function internals(manager: AcpThreadManager): {
   return {
     sweep: () => m.reapIdleThreads(),
     pendingPermissionCount: (threadId) => m.threads.get(threadId)?.pendingPermissions.size ?? 0,
+    toolReportWaits: (threadId) => m.threads.get(threadId)?.toolCallReportWaiters.size ?? 0,
     turnActive: (threadId) => (m.threads.get(threadId)?.turn.kind ?? 'idle') !== 'idle',
+    turnKind: (threadId) => m.threads.get(threadId)?.turn.kind,
     openTurnRequests: (threadId) => m.threads.get(threadId)?.turn.open?.size ?? 0,
     child: (threadId) => {
       const thread = m.threads.get(threadId);
@@ -280,6 +296,7 @@ function internals(manager: AcpThreadManager): {
     sessionId: (threadId) => m.threads.get(threadId)?.sessionId,
     cwd: (threadId) => m.threads.get(threadId)?.cwd,
     persisted: (threadId) => m.persistence.whenIdle(threadId),
+    afterUpdateSettled: () => m.afterUpdateSettling,
   };
 }
 
@@ -5252,6 +5269,7 @@ interface RequestingAgentOptions {
   loadable?: boolean;
   resumable?: boolean;
   resumeBody?: string;
+  loadBody?: string;
   initMeta?: unknown;
   steeringBody?: string;
   wireLog?: string;
@@ -5277,6 +5295,12 @@ function writeRequestingAgentScript(
       ? ''
       : `} else if (msg.method === 'session/resume') {
       handleResume(msg);
+    `;
+  const loadHandler =
+    options.loadBody === undefined
+      ? ''
+      : `} else if (msg.method === 'session/load') {
+      handleLoad(msg);
     `;
   const capabilities =
     options.resumable === true
@@ -5316,6 +5340,9 @@ async function handleResume(msg) {
     write({ jsonrpc: '2.0', id: msg.id, error: { code: -32603, message } });
 ${options.resumeBody ?? ''}
 }
+async function handleLoad(msg) {
+${options.loadBody ?? ''}
+}
 async function handleSteering(msg) {
   const reply = (result) => write({ jsonrpc: '2.0', id: msg.id, result });
   const refuse = (message) =>
@@ -5351,7 +5378,7 @@ process.stdin.on('data', (chunk) => {
       reply({ protocolVersion: 1, agentCapabilities: ${capabilities}${initMeta} });
     } else if (msg.method === 'session/new') {
       reply({ sessionId: 'sess-1' });
-    ${resumeHandler}${steeringHandler}} else if (msg.method === 'session/cancel') {
+    ${resumeHandler}${loadHandler}${steeringHandler}} else if (msg.method === 'session/cancel') {
       // A notification, so no reply — the prompt loop is what reads the flag.
       cancelled = true;
     } else if (msg.method === 'session/prompt') {
@@ -17840,4 +17867,1865 @@ process.stdin.on('data', (chunk) => {
     expect(signedIn.status).toBe('ready');
     await manager.closeThread(info.threadId);
   }, 30_000);
+});
+
+describe('AcpThreadManager update hold', () => {
+  type Collected = Array<{ seq: number; event: ThreadEvent }>;
+  type UserMessage = Extract<ThreadEvent, { kind: 'user_message' }>;
+  const collect = (into: Collected) => (frame: ThreadServerFrame) => {
+    if (frame.op === 'event') into.push({ seq: frame.seq, event: frame.event });
+    if (frame.op === 'events') {
+      for (const [i, event] of frame.events.entries()) {
+        into.push({ seq: frame.fromSeq + i, event });
+      }
+    }
+  };
+  const HOLD_AGENT = 'hold-agent';
+
+  function fakeUpdateHold(): {
+    signal: UpdateHoldSignal;
+    start: () => void;
+    release: () => void;
+  } {
+    const listeners = new Set<() => void>();
+    const holdListeners = new Set<() => void>();
+    const signal = {
+      holding: false,
+      onHold(listener: () => void): () => void {
+        holdListeners.add(listener);
+        return () => holdListeners.delete(listener);
+      },
+      onRelease(listener: () => void): () => void {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+    };
+    return {
+      signal,
+      start: () => {
+        signal.holding = true;
+        for (const listener of holdListeners) listener();
+      },
+      release: () => {
+        signal.holding = false;
+        for (const listener of listeners) listener();
+      },
+    };
+  }
+
+  function manualClock(): UpdateHoldClock & { advance: (ms: number) => void } {
+    let now = 0;
+    const timers = new Set<{ at: number; run: () => void }>();
+    return {
+      now: () => now,
+      defer(run, ms) {
+        const timer = { at: now + ms, run };
+        timers.add(timer);
+        return () => timers.delete(timer);
+      },
+      advance(ms) {
+        now += ms;
+        for (const timer of [...timers].sort((a, b) => a.at - b.at)) {
+          if (timer.at > now || !timers.delete(timer)) continue;
+          timer.run();
+        }
+      },
+    };
+  }
+
+  interface HoldFiles {
+    prompts: string;
+    audiences: string;
+    notes: string;
+    releaseTurn: string;
+    finishTool: string;
+    actions: string;
+    sessions: string;
+    exitOnNote: string;
+    rejectNote: string;
+  }
+
+  function holdFiles(localDir: string): HoldFiles {
+    return {
+      prompts: join(localDir, 'prompts.ndjson'),
+      audiences: join(localDir, 'audiences.ndjson'),
+      notes: join(localDir, 'notes.ndjson'),
+      releaseTurn: join(localDir, 'release-turn'),
+      finishTool: join(localDir, 'finish-tool'),
+      actions: join(localDir, 'actions.log'),
+      sessions: join(localDir, 'sessions.log'),
+      exitOnNote: join(localDir, 'exit-on-note'),
+      rejectNote: join(localDir, 'reject-note'),
+    };
+  }
+
+  function writeHoldAgent(
+    localDir: string,
+    opening: 'resume' | 'load' | 'never-again' | 'as-written' = 'resume',
+  ): HoldFiles {
+    const files = holdFiles(localDir);
+    const openBody = `
+  const fs = await import('node:fs');
+  fs.appendFileSync(${JSON.stringify(files.sessions)}, msg.method + '\\n');
+  if (msg.method === 'session/load') {
+    for (const line of fs.existsSync(${JSON.stringify(files.prompts)}) ? fs.readFileSync(${JSON.stringify(files.prompts)}, 'utf8').split('\\n').filter(Boolean) : []) {
+      notify({ sessionUpdate: 'user_message_chunk', content: { type: 'text', text: JSON.parse(line) } });
+    }
+  }
+  write({ jsonrpc: '2.0', id: msg.id, result: {} });
+`;
+    const agentPath = join(localDir, `${HOLD_AGENT}.mjs`);
+    writeRequestingAgentScript(
+      agentPath,
+      `
+  const fs = await import('node:fs');
+  const blocks = msg.params.prompt ?? [];
+  const forAssistant = (b) => JSON.stringify(b.annotations?.audience) === '["assistant"]';
+  const userBlocks = blocks.filter((b) => !forAssistant(b));
+  const text = (userBlocks.length > 0 ? userBlocks : blocks).map((b) => b.text ?? '').join('');
+  const typed = text.split('\\n\\n').at(-1);
+  fs.appendFileSync(${JSON.stringify(files.notes)}, JSON.stringify(blocks.filter(forAssistant).map((b) => b.text ?? '')) + '\\n');
+  fs.appendFileSync(${JSON.stringify(files.prompts)}, JSON.stringify(typed) + '\\n');
+  const audiences = (msg.params.prompt ?? []).map((b) => b.annotations?.audience ?? null);
+  fs.appendFileSync(${JSON.stringify(files.audiences)}, JSON.stringify(audiences) + '\\n');
+  if (blocks.length > 0 && blocks.every(forAssistant) && fs.existsSync(${JSON.stringify(files.exitOnNote)})) process.exit(1);
+  if (blocks.length > 0 && blocks.every(forAssistant) && fs.existsSync(${JSON.stringify(files.rejectNote)})) {
+    write({ jsonrpc: '2.0', id: msg.id, error: { code: -32603, message: 'note refused' } });
+    return;
+  }
+  const say = (said) =>
+    notify({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: said } });
+  const pause = () => new Promise((r) => setTimeout(r, 20));
+  const untilCancelled = async () => {
+    while (!cancelled) await pause();
+    finishCancelled();
+  };
+  say('ran:' + typed + ';');
+  if (typed.includes('WAIT')) {
+    while (!fs.existsSync(${JSON.stringify(files.releaseTurn)})) {
+      if (cancelled) return finishCancelled();
+      await pause();
+    }
+  }
+  if (typed.includes('TOOL')) {
+    notify({ sessionUpdate: 'tool_call', toolCallId: 'tool-1', title: 'Run it', status: 'in_progress' });
+    while (!fs.existsSync(${JSON.stringify(files.finishTool)})) await pause();
+    fs.appendFileSync(${JSON.stringify(files.actions)}, 'ran; cancelled-before-done=' + cancelled + '\\n');
+    notify({ sessionUpdate: 'tool_call_update', toolCallId: 'tool-1', status: 'completed' });
+    return untilCancelled();
+  }
+  if (typed.includes('STUCK')) {
+    notify({ sessionUpdate: 'tool_call', toolCallId: 'tool-1', title: 'Never ends', status: 'in_progress' });
+    return untilCancelled();
+  }
+  if (typed.includes('PARALLEL')) {
+    notify({ sessionUpdate: 'tool_call', toolCallId: 'tool-1', title: 'Run it', status: 'in_progress' });
+    notify({ sessionUpdate: 'tool_call', toolCallId: 'tool-2', title: 'Write it', status: 'pending' });
+    await request('session/request_permission', {
+      toolCall: { toolCallId: 'tool-2', title: 'Write it', kind: 'edit' },
+      options: [{ optionId: 'allow', name: 'Allow', kind: 'allow_once' }],
+    });
+    return untilCancelled();
+  }
+  if (typed.includes('ASK')) {
+    notify({ sessionUpdate: 'tool_call', toolCallId: 'tool-1', title: 'Write it', status: 'pending' });
+    await request('session/request_permission', {
+      toolCall: { toolCallId: 'tool-1', title: 'Write it', kind: 'edit' },
+      options: [{ optionId: 'allow', name: 'Allow', kind: 'allow_once' }],
+    });
+    return untilCancelled();
+  }
+  const askForm = () =>
+    request('elicitation/create', {
+      mode: 'form',
+      toolCallId: 'tool-1',
+      message: 'Which parser?',
+      requestedSchema: { type: 'object', properties: { name: { type: 'string' } } },
+    });
+  if (typed.includes('FORM')) {
+    notify({ sessionUpdate: 'tool_call', toolCallId: 'tool-1', title: 'Ask you', status: 'in_progress' });
+    await askForm();
+    return untilCancelled();
+  }
+  if (typed.includes('LATE')) {
+    notify({ sessionUpdate: 'tool_call', toolCallId: 'tool-1', title: 'Read it', status: 'completed' });
+    while (!cancelled) await pause();
+    await askForm();
+    return finishCancelled();
+  }
+  if (typed.includes('BACKGROUND')) {
+    await request('terminal/create', {
+      command: process.execPath,
+      args: ['-e', 'setInterval(() => {}, 1000)'],
+    });
+  }
+  finish();
+`,
+      opening === 'resume'
+        ? { resumable: true, resumeBody: openBody }
+        : opening === 'load'
+          ? { loadable: true, loadBody: openBody }
+          : {},
+    );
+    writeFileSync(
+      join(localDir, 'acp-agents.json'),
+      JSON.stringify([{ id: HOLD_AGENT, name: 'Hold Agent', command: 'node', args: [agentPath] }]),
+    );
+    return files;
+  }
+
+  const promptsSeen = (files: HoldFiles): string[] =>
+    existsSync(files.prompts)
+      ? readFileSync(files.prompts, 'utf8')
+          .split('\n')
+          .filter((line) => line !== '')
+          .map((line) => JSON.parse(line) as string)
+      : [];
+
+  const audiencesSeen = (files: HoldFiles): unknown[] =>
+    readFileSync(files.audiences, 'utf8')
+      .split('\n')
+      .filter((line) => line !== '')
+      .map((line) => JSON.parse(line) as unknown);
+
+  const notesSeen = (files: HoldFiles): string[][] =>
+    readFileSync(files.notes, 'utf8')
+      .split('\n')
+      .filter((line) => line !== '')
+      .map((line) => JSON.parse(line) as string[]);
+
+  const savedMeta = (localDir: string, threadId: string): PersistedThreadMeta =>
+    JSON.parse(
+      readFileSync(join(localDir, 'threads', `${threadId}.meta.json`), 'utf8'),
+    ) as PersistedThreadMeta;
+
+  const queued = (manager: AcpThreadManager, threadId: string): string[] =>
+    (manager.getInfo(threadId)?.queue ?? []).map((m) => m.content);
+
+  const idleAndReady = (manager: AcpThreadManager, threadId: string): boolean =>
+    manager.getInfo(threadId)?.status === 'ready' && !internals(manager).turnActive(threadId);
+
+  async function transcript(manager: AcpThreadManager, threadId: string): Promise<Collected> {
+    const events: Collected = [];
+    const sink = collect(events);
+    await manager.subscribe(threadId, 0, sink);
+    manager.unsubscribe(threadId, sink);
+    return events;
+  }
+
+  const userMessagesIn = (events: Collected): Array<{ seq: number; event: UserMessage }> =>
+    events.filter((e): e is { seq: number; event: UserMessage } => e.event.kind === 'user_message');
+
+  interface HeldRig {
+    relaunched: (holding?: 'holding') => Promise<HeldRig>;
+    manager: AcpThreadManager;
+    hold: ReturnType<typeof fakeUpdateHold>;
+    files: HoldFiles;
+    contentDir: string;
+    localDir: string;
+    readyChat: () => Promise<string>;
+  }
+
+  async function heldRig(
+    extra?: Parameters<typeof makeManager>[2],
+    agent: Parameters<typeof writeHoldAgent>[1] = 'resume',
+    dirs = { contentDir: tmp(), localDir: tmp() },
+    holding?: 'holding',
+  ): Promise<HeldRig> {
+    const { contentDir, localDir } = dirs;
+    const files = agent === 'as-written' ? holdFiles(localDir) : writeHoldAgent(localDir, agent);
+    const hold = fakeUpdateHold();
+    if (holding === 'holding') hold.start();
+    const manager = makeManager(contentDir, localDir, {
+      projectSkillSourceDir: null,
+      updateHold: hold.signal,
+      ...extra,
+    });
+    await manager.init();
+    return {
+      relaunched: async (holdingAtStart) => {
+        await manager.destroy();
+        return heldRig(extra, 'as-written', dirs, holdingAtStart);
+      },
+      manager,
+      hold,
+      files,
+      contentDir,
+      localDir,
+      readyChat: async () => {
+        const info = await manager.createThread({ agent: { source: 'custom', id: HOLD_AGENT } });
+        await waitUntil(() => idleAndReady(manager, info.threadId), 15_000, 'a ready chat');
+        return info.threadId;
+      },
+    };
+  }
+
+  async function turnRunning(rig: HeldRig, threadId: string, prompt: string): Promise<void> {
+    rig.manager.sendPrompt(threadId, prompt);
+    await waitUntil(
+      () => promptsSeen(rig.files).includes(prompt),
+      10_000,
+      `the agent to receive "${prompt}"`,
+    );
+  }
+
+  async function toolRunning(rig: HeldRig, threadId: string, prompt: string): Promise<void> {
+    const live: Collected = [];
+    const sink = collect(live);
+    await rig.manager.subscribe(threadId, 0, sink);
+    try {
+      await turnRunning(rig, threadId, prompt);
+      await waitUntil(
+        () =>
+          live.some(
+            (e) =>
+              e.event.kind === 'session_update' && e.event.update.sessionUpdate === 'tool_call',
+          ),
+        10_000,
+        'the tool call to be reported',
+      );
+    } finally {
+      rig.manager.unsubscribe(threadId, sink);
+    }
+  }
+
+  interface HeldStart {
+    threadId: string;
+    held: string[];
+    resendsFirstMessage?: true;
+  }
+
+  const startPoints: Array<[string, (rig: HeldRig) => Promise<HeldStart>]> = [
+    [
+      'prompts sent to an idle chat',
+      async (rig) => {
+        const threadId = await rig.readyChat();
+        rig.hold.start();
+        rig.manager.sendPrompt(threadId, 'one');
+        rig.manager.sendPrompt(threadId, 'two');
+        return { threadId, held: ['one', 'two'] };
+      },
+    ],
+    [
+      'a steer sent to an idle chat',
+      async (rig) => {
+        const threadId = await rig.readyChat();
+        rig.hold.start();
+        rig.manager.sendPrompt(threadId, 'typed first');
+        rig.manager.steerPrompt(threadId, 'steer');
+        return { threadId, held: ['steer', 'typed first'] };
+      },
+    ],
+    [
+      'a queued message sent now',
+      async (rig) => {
+        const threadId = await rig.readyChat();
+        rig.hold.start();
+        rig.manager.sendPrompt(threadId, 'first');
+        rig.manager.sendPrompt(threadId, 'jumps ahead');
+        const jumper = rig.manager.getInfo(threadId)?.queue?.[1];
+        if (jumper === undefined) throw new Error('the second message was not queued');
+        expect(rig.manager.sendQueuedNow(threadId, jumper.id)).toBe(true);
+        return { threadId, held: ['jumps ahead', 'first'] };
+      },
+    ],
+    [
+      'a queued message that is edited and unheld',
+      async (rig) => {
+        const threadId = await rig.readyChat();
+        rig.hold.start();
+        rig.manager.sendPrompt(threadId, 'draft');
+        const draft = rig.manager.getInfo(threadId)?.queue?.[0];
+        if (draft === undefined) throw new Error('the draft was not queued');
+        rig.manager.holdQueued(threadId, draft.id, true);
+        rig.manager.editQueued(threadId, draft.id, 'final');
+        rig.manager.holdQueued(threadId, draft.id, false);
+        return { threadId, held: ['final'] };
+      },
+    ],
+    [
+      'the next queued message when the running turn ends',
+      async (rig) => {
+        const threadId = await rig.readyChat();
+        await turnRunning(rig, threadId, 'WAIT running');
+        rig.manager.sendPrompt(threadId, 'queued behind it');
+        rig.hold.start();
+        writeFileSync(rig.files.releaseTurn, 'go');
+        await waitUntil(() => idleAndReady(rig.manager, threadId), 10_000, 'the turn to end');
+        return { threadId, held: ['queued behind it'] };
+      },
+    ],
+    [
+      'a steer waiting behind a cancel when its turn ends',
+      async (rig) => {
+        const threadId = await rig.readyChat();
+        await turnRunning(rig, threadId, 'WAIT running');
+        rig.manager.sendPrompt(threadId, 'queued behind it');
+        rig.manager.steerPrompt(threadId, 'steered');
+        expect(internals(rig.manager).turnKind(threadId)).toBe('steering');
+        rig.hold.start();
+        await waitUntil(() => idleAndReady(rig.manager, threadId), 10_000, 'the turn to end');
+        return { threadId, held: ['steered', 'queued behind it'] };
+      },
+    ],
+    [
+      'a steer sent while a turn is running',
+      async (rig) => {
+        const threadId = await rig.readyChat();
+        await turnRunning(rig, threadId, 'WAIT running');
+        rig.hold.start();
+        rig.manager.steerPrompt(threadId, 'steer now');
+        expect(internals(rig.manager).turnKind(threadId)).toBe('running');
+        writeFileSync(rig.files.releaseTurn, 'go');
+        await waitUntil(() => idleAndReady(rig.manager, threadId), 10_000, 'the turn to end');
+        return { threadId, held: ['steer now'] };
+      },
+    ],
+    [
+      'the first message of a new chat',
+      async (rig) => {
+        rig.hold.start();
+        const info = await rig.manager.createThread({
+          agent: { source: 'custom', id: HOLD_AGENT },
+          prompt: 'hello',
+        });
+        await waitUntil(
+          () => queued(rig.manager, info.threadId).length === 1,
+          15_000,
+          'the first message to be held',
+        );
+        return { threadId: info.threadId, held: ['hello'], resendsFirstMessage: true };
+      },
+    ],
+    [
+      'the first message of a resumed chat',
+      async (rig) => {
+        const threadId = await rig.readyChat();
+        rig.manager.sendPrompt(threadId, 'before the close');
+        await waitUntil(
+          () => promptsSeen(rig.files).length === 1 && idleAndReady(rig.manager, threadId),
+          10_000,
+          'the first turn',
+        );
+        await rig.manager.closeThread(threadId);
+        rig.hold.start();
+        await rig.manager.resumeThread(threadId, 'welcome back');
+        await waitUntil(
+          () => queued(rig.manager, threadId).length === 1,
+          15_000,
+          'the resume message to be held',
+        );
+        return { threadId, held: ['welcome back'], resendsFirstMessage: true };
+      },
+    ],
+  ];
+
+  test.each(startPoints)(
+    'holds %s, saves it, and sends it once after the release',
+    async (_name, start) => {
+      const rig = await heldRig();
+      const { threadId, held, resendsFirstMessage } = await start(rig);
+      const sentBeforeHold = promptsSeen(rig.files);
+
+      expect(queued(rig.manager, threadId)).toEqual(held);
+      expect(idleAndReady(rig.manager, threadId)).toBe(true);
+      await internals(rig.manager).persisted(threadId);
+      expect(
+        savedMeta(rig.localDir, threadId).afterUpdate?.messages?.map((m) => m.content),
+      ).toEqual(held);
+
+      rig.hold.release();
+      await waitUntil(
+        () =>
+          promptsSeen(rig.files).length >= sentBeforeHold.length + held.length &&
+          idleAndReady(rig.manager, threadId),
+        20_000,
+        'the held messages to be sent',
+      );
+      expect(promptsSeen(rig.files)).toEqual([...sentBeforeHold, ...held]);
+      expect(rig.manager.getInfo(threadId)?.queue).toBeUndefined();
+
+      const shown = userMessagesIn(await transcript(rig.manager, threadId));
+      for (const content of held) {
+        const copies = shown.filter((m) => m.event.content === content);
+        const original = copies.filter((m) => m.event.resendOfSeq === undefined);
+        expect(original).toHaveLength(1);
+        expect(copies.filter((m) => m.event.resendOfSeq !== undefined)).toEqual(
+          resendsFirstMessage
+            ? [
+                {
+                  seq: expect.any(Number),
+                  event: expect.objectContaining({ resendOfSeq: original[0]?.seq }),
+                },
+              ]
+            : [],
+        );
+      }
+      await internals(rig.manager).persisted(threadId);
+      expect(savedMeta(rig.localDir, threadId).afterUpdate).toBeUndefined();
+    },
+    45_000,
+  );
+
+  test.each([
+    [
+      'the user stopping the turn',
+      (rig: HeldRig, threadId: string) => rig.manager.cancel(threadId),
+    ],
+    [
+      'the unwatched-turn reaper',
+      (rig: HeldRig, _threadId: string) => internals(rig.manager).sweep(),
+    ],
+  ])(
+    '%s during the hold ends the turn and keeps the held messages',
+    async (_name, stop) => {
+      const rig = await heldRig({ unwatchedTurnCancelMs: 0 });
+      const threadId = await rig.readyChat();
+      await turnRunning(rig, threadId, 'WAIT running');
+      rig.hold.start();
+      rig.manager.sendPrompt(threadId, 'held one');
+      rig.manager.sendPrompt(threadId, 'held two');
+
+      stop(rig, threadId);
+      await waitUntil(() => idleAndReady(rig.manager, threadId), 10_000, 'the turn to end');
+
+      const ends = (await transcript(rig.manager, threadId))
+        .map((e) => e.event)
+        .filter((e) => e.kind === 'turn_ended');
+      expect(ends.map((e) => e.stopReason)).toEqual(['cancelled']);
+      expect(queued(rig.manager, threadId)).toEqual(['held one', 'held two']);
+      expect(promptsSeen(rig.files)).toEqual(['WAIT running']);
+    },
+    30_000,
+  );
+
+  describe('Relaunch now', () => {
+    const QUIET_DEADLINE_MS = 15_000;
+
+    const savedEvents = (localDir: string, threadId: string): ThreadEvent[] =>
+      readFileSync(join(localDir, 'threads', `${threadId}.ndjson`), 'utf8')
+        .split('\n')
+        .filter((line) => line !== '')
+        .map((line) => JSON.parse(line) as ThreadEvent);
+
+    const cancelledTurnEnds = (events: readonly ThreadEvent[]): number[] =>
+      events.flatMap((event, seq) =>
+        event.kind === 'turn_ended' && event.stopReason === 'cancelled' ? [seq] : [],
+      );
+
+    async function stopRig(prompt: string): Promise<{
+      rig: HeldRig;
+      clock: ReturnType<typeof manualClock>;
+      threadId: string;
+    }> {
+      const clock = manualClock();
+      const rig = await heldRig({ updateHoldClock: clock });
+      const threadId = await rig.readyChat();
+      if (prompt.includes('WAIT')) await turnRunning(rig, threadId, prompt);
+      else await toolRunning(rig, threadId, prompt);
+      rig.hold.start();
+      return { rig, clock, threadId };
+    }
+
+    async function expectCutOffSaved(rig: HeldRig, threadId: string): Promise<void> {
+      const [cutOffAtSeq, ...others] = cancelledTurnEnds(savedEvents(rig.localDir, threadId));
+      expect(others).toEqual([]);
+      expect(cutOffAtSeq).toEqual(expect.any(Number));
+      expect(savedMeta(rig.localDir, threadId).afterUpdate).toEqual({ cutOffAtSeq });
+    }
+
+    test('waits for a running tool to finish, then cancels the turn and records where it was cut off', async () => {
+      const { rig, threadId } = await stopRig('TOOL go');
+
+      const stopped = rig.manager.stopForUpdate(QUIET_DEADLINE_MS);
+      expect(rig.manager.stopForUpdate(QUIET_DEADLINE_MS)).toBe(stopped);
+      expect(internals(rig.manager).turnKind(threadId)).toBe('running');
+
+      writeFileSync(rig.files.finishTool, 'done');
+      await stopped;
+
+      expect(readFileSync(rig.files.actions, 'utf8')).toBe('ran; cancelled-before-done=false\n');
+      await expectCutOffSaved(rig, threadId);
+      expect(rig.manager.getInfo(threadId)).toMatchObject({ status: 'ready', archived: false });
+      expect(internals(rig.manager).child(threadId)).not.toBeNull();
+    }, 30_000);
+
+    test('cancels a turn whose tool never finishes once the deadline passes', async () => {
+      const { rig, clock, threadId } = await stopRig('STUCK go');
+
+      const stopped = rig.manager.stopForUpdate(QUIET_DEADLINE_MS);
+      clock.advance(QUIET_DEADLINE_MS - 1);
+      expect(internals(rig.manager).turnKind(threadId)).toBe('running');
+      clock.advance(1);
+      expect(internals(rig.manager).turnKind(threadId)).toBe('cancelling');
+
+      await stopped;
+      await expectCutOffSaved(rig, threadId);
+    }, 30_000);
+
+    test.each([
+      ['a permission', 'ASK go'],
+      ['a form question', 'FORM go'],
+    ])(
+      'cancels at once a turn that is waiting on %s',
+      async (_waitingOn, prompt) => {
+        const { rig, threadId } = await stopRig(prompt);
+        await waitUntil(
+          () => rig.manager.getInfo(threadId)?.status === 'awaiting_permission',
+          10_000,
+          'the request to the user',
+        );
+
+        const stopped = rig.manager.stopForUpdate(QUIET_DEADLINE_MS);
+        expect(internals(rig.manager).turnKind(threadId)).toBe('cancelling');
+
+        await stopped;
+        await expectCutOffSaved(rig, threadId);
+      },
+      30_000,
+    );
+
+    test('a form question that arrives after the cancel does not hold up the stop', async () => {
+      const { rig, threadId } = await stopRig('LATE go');
+
+      await rig.manager.stopForUpdate(QUIET_DEADLINE_MS);
+
+      await expectCutOffSaved(rig, threadId);
+      const events = await transcript(rig.manager, threadId);
+      expect(events.map((e) => e.event.kind)).not.toContain('elicitation_request');
+    }, 30_000);
+
+    test('waits out the deadline for a running tool while a parallel tool waits on a permission', async () => {
+      const { rig, clock, threadId } = await stopRig('PARALLEL go');
+      await waitUntil(
+        () => internals(rig.manager).pendingPermissionCount(threadId) === 1,
+        10_000,
+        'the permission request',
+      );
+      const waiting = internals(rig.manager).turnKind(threadId);
+      expect(waiting).not.toBe('cancelling');
+
+      const stopped = rig.manager.stopForUpdate(QUIET_DEADLINE_MS);
+      clock.advance(QUIET_DEADLINE_MS - 1);
+      expect(internals(rig.manager).turnKind(threadId)).toBe(waiting);
+      clock.advance(1);
+      expect(internals(rig.manager).turnKind(threadId)).toBe('cancelling');
+
+      await stopped;
+      await expectCutOffSaved(rig, threadId);
+    }, 30_000);
+
+    test('answers a Codex tool approval still waiting for its tool report as cancelled', async () => {
+      const localDir = tmp();
+      writeRequestingAgentEntry(
+        localDir,
+        'codex-acp',
+        `
+  const response = await request('session/request_permission', {
+    toolCall: { toolCallId: 'call-unreported', kind: 'execute', status: 'pending' },
+    _meta: { is_mcp_tool_approval: true },
+    options: [{ optionId: 'approved', name: 'Allow', kind: 'allow_once' }],
+  });
+  notify({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'answer:' + response.outcome.outcome + ';' } });
+  finishCancelled();
+`,
+      );
+      const hold = fakeUpdateHold();
+      const manager = makeManager(tmp(), localDir, {
+        projectSkillSourceDir: null,
+        updateHold: hold.signal,
+        updateHoldClock: manualClock(),
+      });
+      await manager.init();
+      const { threadId } = await manager.createThread({
+        agent: { source: 'custom', id: 'codex-acp' },
+      });
+      await waitUntil(() => idleAndReady(manager, threadId), 15_000, 'a ready chat');
+      const events: Collected = [];
+      await manager.subscribe(threadId, 0, collect(events));
+      manager.sendPrompt(threadId, 'call a tool');
+      await waitUntil(
+        () => internals(manager).toolReportWaits(threadId) === 1,
+        10_000,
+        'the approval to wait for its tool report',
+      );
+      hold.start();
+
+      const stopped = manager.stopForUpdate(QUIET_DEADLINE_MS);
+      expect(internals(manager).turnKind(threadId)).toBe('cancelling');
+
+      const answers = (): string[] =>
+        events.flatMap(({ event }) =>
+          event.kind === 'session_update' &&
+          event.update.sessionUpdate === 'agent_message_chunk' &&
+          event.update.content.type === 'text'
+            ? [event.update.content.text]
+            : [],
+        );
+      await waitUntil(() => answers().length > 0, 10_000, "the agent's answer");
+      await stopped;
+      expect(answers()).toEqual(['answer:cancelled;']);
+      expect(events.filter(({ event }) => event.kind === 'permission_request')).toEqual([]);
+      expect(internals(manager).pendingPermissionCount(threadId)).toBe(0);
+    }, 30_000);
+
+    test('answers as cancelled a permission the agent asks for after the update cancelled its turn', async () => {
+      const localDir = tmp();
+      writeRequestingAgentEntry(
+        localDir,
+        'late-asker',
+        `
+  while (!cancelled) await new Promise((r) => setTimeout(r, 20));
+  const response = await request('session/request_permission', {
+    toolCall: { toolCallId: 'late-1', title: 'Write it', kind: 'edit' },
+    options: [{ optionId: 'allow', name: 'Allow', kind: 'allow_once' }],
+  });
+  notify({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'answer:' + response.outcome.outcome + ';' } });
+  finishCancelled();
+`,
+      );
+      const hold = fakeUpdateHold();
+      const manager = makeManager(tmp(), localDir, {
+        projectSkillSourceDir: null,
+        updateHold: hold.signal,
+        updateHoldClock: manualClock(),
+      });
+      await manager.init();
+      const { threadId } = await manager.createThread({
+        agent: { source: 'custom', id: 'late-asker' },
+      });
+      await waitUntil(() => idleAndReady(manager, threadId), 15_000, 'a ready chat');
+      const events: Collected = [];
+      await manager.subscribe(threadId, 0, collect(events));
+      manager.sendPrompt(threadId, 'work until cancelled');
+      await waitUntil(
+        () => internals(manager).turnKind(threadId) === 'running',
+        10_000,
+        'the turn to run',
+      );
+      hold.start();
+
+      const stopped = manager.stopForUpdate(QUIET_DEADLINE_MS);
+
+      const answers = (): string[] =>
+        events.flatMap(({ event }) =>
+          event.kind === 'session_update' &&
+          event.update.sessionUpdate === 'agent_message_chunk' &&
+          event.update.content.type === 'text'
+            ? [event.update.content.text]
+            : [],
+        );
+      await waitUntil(() => answers().length > 0, 10_000, "the agent's answer");
+      await stopped;
+      expect(answers()).toEqual(['answer:cancelled;']);
+      expect(events.filter(({ event }) => event.kind === 'permission_request')).toEqual([]);
+      expect(internals(manager).pendingPermissionCount(threadId)).toBe(0);
+    }, 30_000);
+
+    test.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+      'fails instead of finishing when the chats cannot be saved for the update',
+      async () => {
+        const { rig, threadId } = await stopRig('WAIT go');
+        await internals(rig.manager).persisted(threadId);
+        const threads = join(rig.localDir, 'threads');
+        chmodSync(threads, 0o555);
+        try {
+          expect(() => writeFileSync(join(threads, 'probe'), '')).toThrow();
+
+          await expect(rig.manager.stopForUpdate(QUIET_DEADLINE_MS)).rejects.toThrow();
+        } finally {
+          chmodSync(threads, 0o755);
+        }
+      },
+      30_000,
+    );
+
+    test('cancels at once a turn with no tool running', async () => {
+      const { rig, threadId } = await stopRig('WAIT go');
+
+      await rig.manager.stopForUpdate(QUIET_DEADLINE_MS);
+
+      await expectCutOffSaved(rig, threadId);
+    }, 30_000);
+
+    test('each update stop change of a chat is reported with what moved it, from where and to where', async () => {
+      const lines: { obj: Record<string, unknown>; msg: string }[] = [];
+      const rig = await heldRig({ updateHoldClock: manualClock(), log: capturingLog(lines) });
+      const threadId = await rig.readyChat();
+      await turnRunning(rig, threadId, 'WAIT go');
+      rig.hold.start();
+
+      await rig.manager.stopForUpdate(QUIET_DEADLINE_MS);
+
+      const transitions = lines
+        .filter((line) => line.obj.event === 'acp.update_stop.transition')
+        .map((line) => line.obj);
+      expect(transitions.map(({ from, to, trigger }) => `${from} -> ${to} on ${trigger}`)).toEqual([
+        'none -> awaiting-quiet on stop-requested',
+        'awaiting-quiet -> cancel-sent on cut-off',
+        'cancel-sent -> none on turn-ended',
+      ]);
+      for (const transition of transitions) {
+        expect(transition).toMatchObject({
+          threadId,
+          agentId: HOLD_AGENT,
+          durationMs: expect.any(Number),
+        });
+      }
+    }, 30_000);
+
+    test('a second Relaunch after the first was called off cuts off and saves a turn started in between', async () => {
+      const rig = await heldRig({ updateHoldClock: manualClock() });
+      const threadId = await rig.readyChat();
+      rig.hold.start();
+      await rig.manager.stopForUpdate(QUIET_DEADLINE_MS);
+      rig.hold.release();
+      await internals(rig.manager).afterUpdateSettled();
+
+      await turnRunning(rig, threadId, 'WAIT after the release');
+      rig.hold.start();
+      await rig.manager.stopForUpdate(QUIET_DEADLINE_MS);
+
+      await expectCutOffSaved(rig, threadId);
+    }, 30_000);
+
+    test('does not record a cut-off when the user stops the turn first', async () => {
+      const { rig, threadId } = await stopRig('STUCK go');
+
+      const stopped = rig.manager.stopForUpdate(QUIET_DEADLINE_MS);
+      rig.manager.cancel(threadId);
+      await stopped;
+
+      expect(cancelledTurnEnds(savedEvents(rig.localDir, threadId))).toHaveLength(1);
+      expect(savedMeta(rig.localDir, threadId).afterUpdate).toBeUndefined();
+    }, 30_000);
+
+    test('leaves alone an idle chat that only has a background command running', async () => {
+      const rig = await heldRig({ updateHoldClock: manualClock() });
+      const threadId = await rig.readyChat();
+      rig.manager.sendPrompt(threadId, 'BACKGROUND job');
+      await waitUntil(
+        () => promptsSeen(rig.files).length === 1 && idleAndReady(rig.manager, threadId),
+        15_000,
+        'the turn that leaves a command running',
+      );
+      rig.hold.start();
+
+      await rig.manager.stopForUpdate(QUIET_DEADLINE_MS);
+
+      expect(rig.manager.updateBlockers()).toEqual([
+        { threadId, title: 'BACKGROUND job', why: 'background-command' },
+      ]);
+      expect(cancelledTurnEnds(savedEvents(rig.localDir, threadId))).toEqual([]);
+      expect(savedMeta(rig.localDir, threadId).afterUpdate).toBeUndefined();
+    }, 30_000);
+
+    test('a turn that ignores the cancel is recorded as cut off when the app quits', async () => {
+      const { rig, clock, threadId } = await stopRig('TOOL go');
+
+      const stopped = rig.manager.stopForUpdate(0);
+      clock.advance(0);
+      expect(internals(rig.manager).turnKind(threadId)).toBe('cancelling');
+      clock.advance(5_000);
+      await stopped;
+      expect(savedMeta(rig.localDir, threadId).afterUpdate).toBeUndefined();
+
+      await rig.manager.destroy();
+
+      await expectCutOffSaved(rig, threadId);
+    }, 30_000);
+
+    async function steeredBeforeTheHold(): Promise<{
+      rig: HeldRig;
+      clock: ReturnType<typeof manualClock>;
+      threadId: string;
+    }> {
+      const clock = manualClock();
+      const rig = await heldRig({ updateHoldClock: clock, steerStallMs: 600_000 });
+      const threadId = await rig.readyChat();
+      await toolRunning(rig, threadId, 'TOOL go');
+      rig.manager.steerPrompt(threadId, 'do this instead');
+      expect(internals(rig.manager).turnKind(threadId)).toBe('steering');
+      rig.hold.start();
+      return { rig, clock, threadId };
+    }
+
+    async function expectSteerHeldAfterRelaunch(rig: HeldRig, threadId: string): Promise<void> {
+      const afterRelaunch = await rig.relaunched();
+      await internals(afterRelaunch.manager).afterUpdateSettled();
+
+      expect(promptsSeen(afterRelaunch.files)).toEqual(['TOOL go']);
+      expect(
+        afterRelaunch.manager.takeHeldAfterUpdate(threadId, {}, 'take').map((m) => m.content),
+      ).toEqual(['do this instead']);
+    }
+
+    test('a steer sent just before the hold, whose cancel the agent ignores, is held for the user after the relaunch', async () => {
+      const { rig, clock, threadId } = await steeredBeforeTheHold();
+
+      const stopped = rig.manager.stopForUpdate(0);
+      clock.advance(0);
+      clock.advance(5_000);
+      await stopped;
+      expect(
+        savedMeta(rig.localDir, threadId).afterUpdate?.messages?.map((m) => m.content),
+      ).toEqual(['do this instead']);
+
+      await expectSteerHeldAfterRelaunch(rig, threadId);
+    }, 60_000);
+
+    test('a steer sent just before the hold is held for the user when the app quits before the cancel grace ends', async () => {
+      const { rig, clock, threadId } = await steeredBeforeTheHold();
+
+      const stopped = rig.manager.stopForUpdate(0);
+      clock.advance(0);
+
+      await expectSteerHeldAfterRelaunch(rig, threadId);
+      await stopped;
+    }, 60_000);
+
+    test.each([
+      ['before', 0],
+      ['after', 5_000],
+    ])(
+      'a turn whose cancel is answered after the relaunch is called off %s the grace ends carries on in place',
+      async (_when, waited) => {
+        const { rig, clock, threadId } = await stopRig('TOOL go');
+        const stopped = rig.manager.stopForUpdate(0);
+        clock.advance(0);
+        expect(internals(rig.manager).turnKind(threadId)).toBe('cancelling');
+        clock.advance(waited);
+
+        rig.hold.release();
+        await stopped;
+        writeFileSync(rig.files.finishTool, 'done');
+
+        await waitUntil(
+          () => promptsSeen(rig.files).length >= 2 && idleAndReady(rig.manager, threadId),
+          20_000,
+          'the chat to carry on in place',
+        );
+        expect(promptsSeen(rig.files)).toEqual(['TOOL go', AFTER_UPDATE_NOTE]);
+      },
+      30_000,
+    );
+
+    test.each([
+      ['before the grace ends', 0, 0],
+      ['before the grace ends, then the grace runs out', 0, 5_000],
+      ['after the grace ends', 5_000, 0],
+    ])(
+      'does not record a cut-off when the user stops the turn after the update cancelled it, %s',
+      async (_when, waitedBefore, waitedAfter) => {
+        const { rig, clock, threadId } = await stopRig('TOOL go');
+        const stopped = rig.manager.stopForUpdate(0);
+        clock.advance(0);
+        expect(internals(rig.manager).turnKind(threadId)).toBe('cancelling');
+        clock.advance(waitedBefore);
+
+        rig.manager.cancel(threadId);
+        clock.advance(waitedAfter);
+        writeFileSync(rig.files.finishTool, 'done');
+        await stopped;
+        await waitUntil(() => idleAndReady(rig.manager, threadId), 20_000, 'the turn to end');
+        await rig.manager.destroy();
+
+        expect(cancelledTurnEnds(savedEvents(rig.localDir, threadId))).toHaveLength(1);
+        expect(savedMeta(rig.localDir, threadId).afterUpdate).toBeUndefined();
+      },
+      30_000,
+    );
+  });
+
+  describe('after the update', () => {
+    const QUIET_DEADLINE_MS = 15_000;
+    const kindsIn = (events: Collected): string[] => events.map((e) => e.event.kind);
+    const sessionsOpened = (files: HoldFiles): string[] =>
+      existsSync(files.sessions)
+        ? readFileSync(files.sessions, 'utf8')
+            .split('\n')
+            .filter((line) => line !== '')
+        : [];
+    const showsTheNoteAsFromTheUser = (events: Collected): boolean =>
+      events.some(
+        ({ event }) =>
+          (event.kind === 'user_message' ||
+            (event.kind === 'session_update' &&
+              event.update.sessionUpdate === 'user_message_chunk')) &&
+          JSON.stringify(event).includes(AFTER_UPDATE_NOTE.slice(0, 40)),
+      );
+
+    async function cutOffChat(
+      agent: Parameters<typeof writeHoldAgent>[1] = 'resume',
+      held: readonly string[] = ['held one', 'held two'],
+    ): Promise<{ rig: HeldRig; threadId: string }> {
+      const rig = await heldRig({ updateHoldClock: manualClock() }, agent);
+      const threadId = await rig.readyChat();
+      await toolRunning(rig, threadId, 'TOOL go');
+      rig.hold.start();
+      for (const message of held) rig.manager.sendPrompt(threadId, message);
+      const stopped = rig.manager.stopForUpdate(QUIET_DEADLINE_MS);
+      writeFileSync(rig.files.finishTool, 'done');
+      await stopped;
+      return { rig, threadId };
+    }
+
+    async function expectContinuedOnce(
+      rig: HeldRig,
+      threadId: string,
+      held: readonly string[],
+    ): Promise<void> {
+      await waitUntil(
+        () =>
+          promptsSeen(rig.files).length >= 2 + held.length && idleAndReady(rig.manager, threadId),
+        20_000,
+        'the chat to carry on and send what was held',
+      );
+      expect(promptsSeen(rig.files)).toEqual(['TOOL go', AFTER_UPDATE_NOTE, ...held]);
+      expect(audiencesSeen(rig.files)).toEqual([
+        [null],
+        [['assistant']],
+        ...held.map(() => [null]),
+      ]);
+      expect(readFileSync(rig.files.actions, 'utf8')).toBe('ran; cancelled-before-done=false\n');
+
+      const events = await transcript(rig.manager, threadId);
+      expect(kindsIn(events).filter((kind) => kind === 'continued_after_update')).toHaveLength(1);
+      expect(userMessagesIn(events).map((m) => m.event.content)).toEqual(['TOOL go', ...held]);
+      expect(showsTheNoteAsFromTheUser(events)).toBe(false);
+      const kindsAfterCutOff = kindsIn(events)
+        .slice(kindsIn(events).indexOf('turn_ended') + 1)
+        .filter((kind) =>
+          ['continued_after_update', 'turn_started', 'user_message', 'turn_ended'].includes(kind),
+        );
+      expect(kindsAfterCutOff).toEqual([
+        'continued_after_update',
+        'turn_started',
+        'turn_ended',
+        ...held.flatMap(() => ['user_message', 'turn_started', 'turn_ended']),
+      ]);
+      await internals(rig.manager).persisted(threadId);
+      expect(savedMeta(rig.localDir, threadId).afterUpdate).toBeUndefined();
+    }
+
+    async function cutOffMidTool(
+      held: readonly string[],
+    ): Promise<{ rig: HeldRig; threadId: string }> {
+      const clock = manualClock();
+      const rig = await heldRig({ updateHoldClock: clock });
+      const threadId = await rig.readyChat();
+      await toolRunning(rig, threadId, 'STUCK go');
+      rig.hold.start();
+      for (const message of held) rig.manager.sendPrompt(threadId, message);
+      const stopped = rig.manager.stopForUpdate(QUIET_DEADLINE_MS);
+      clock.advance(QUIET_DEADLINE_MS);
+      await stopped;
+      return { rig, threadId };
+    }
+
+    async function sendDraft(rig: HeldRig, threadId: string, sentBefore: number): Promise<void> {
+      const window = {};
+      const [draft, ...others] = rig.manager.takeHeldAfterUpdate(threadId, window, 'take');
+      if (draft === undefined) throw new Error('no held message to take');
+      expect(others).toEqual([]);
+      rig.manager.confirmHeldStaged(threadId, window, 'take');
+      await rig.manager.resumeThread(threadId, draft.content);
+      await waitUntil(
+        () =>
+          promptsSeen(rig.files).length >= sentBefore + 1 && idleAndReady(rig.manager, threadId),
+        20_000,
+        'the draft to be sent',
+      );
+    }
+
+    test('a cut-off chat with nothing held carries on by itself after the relaunch, exactly once', async () => {
+      const { rig, threadId } = await cutOffChat('resume', []);
+
+      const afterRelaunch = await rig.relaunched();
+      expect(afterRelaunch.manager.getInfo(threadId)?.archived).toBe(true);
+      await expectContinuedOnce(afterRelaunch, threadId, []);
+      expect(sessionsOpened(afterRelaunch.files)).toEqual(['session/resume']);
+
+      const afterSecondRelaunch = await afterRelaunch.relaunched();
+      await internals(afterSecondRelaunch.manager).afterUpdateSettled();
+      expect(afterSecondRelaunch.manager.getInfo(threadId)?.archived).toBe(true);
+      expect(promptsSeen(afterSecondRelaunch.files)).toHaveLength(2);
+      expect(sessionsOpened(afterSecondRelaunch.files)).toEqual(['session/resume']);
+
+      await afterSecondRelaunch.manager.destroy();
+      const logPath = join(rig.localDir, 'threads', `${threadId}.ndjson`);
+      const metaPath = join(rig.localDir, 'threads', `${threadId}.meta.json`);
+      const lines = readFileSync(logPath, 'utf8')
+        .split('\n')
+        .filter((line) => line !== '');
+      const saved = lines.map((line) => JSON.parse(line) as ThreadEvent);
+      const cutOffAtSeq = saved.findIndex(
+        (event) => event.kind === 'turn_ended' && event.stopReason === 'cancelled',
+      );
+      const continuedAtSeq = saved.findIndex((event) => event.kind === 'continued_after_update');
+      expect(cutOffAtSeq).toBeGreaterThanOrEqual(0);
+      expect(continuedAtSeq).toBeGreaterThan(cutOffAtSeq);
+      writeFileSync(logPath, `${lines.slice(0, continuedAtSeq + 1).join('\n')}\n`);
+      writeFileSync(
+        metaPath,
+        JSON.stringify({
+          ...JSON.parse(readFileSync(metaPath, 'utf8')),
+          afterUpdate: { cutOffAtSeq },
+        }),
+      );
+
+      const afterCrashedContinue = await afterSecondRelaunch.relaunched();
+      await internals(afterCrashedContinue.manager).afterUpdateSettled();
+      const events = await transcript(afterCrashedContinue.manager, threadId);
+      expect(kindsIn(events).filter((kind) => kind === 'continued_after_update')).toHaveLength(1);
+      expect(promptsSeen(afterCrashedContinue.files)).toEqual(['TOOL go', AFTER_UPDATE_NOTE]);
+      await internals(afterCrashedContinue.manager).persisted(threadId);
+      expect(savedMeta(afterCrashedContinue.localDir, threadId).afterUpdate).toBeUndefined();
+    }, 60_000);
+
+    test('a cut-off chat is carried on by the app that holds for updates, not by a folder server reading the same chats', async () => {
+      const { rig, threadId } = await cutOffChat('resume', []);
+      await internals(rig.manager).persisted(threadId);
+
+      const folderServer = makeManager(rig.contentDir, rig.localDir, {
+        projectSkillSourceDir: null,
+      });
+      await folderServer.init();
+      await internals(folderServer).afterUpdateSettled();
+      expect(folderServer.getInfo(threadId)?.archived).toBe(true);
+      expect(promptsSeen(rig.files)).toEqual(['TOOL go']);
+      expect(savedMeta(rig.localDir, threadId).afterUpdate).toBeDefined();
+      await folderServer.destroy();
+
+      const afterRelaunch = await rig.relaunched();
+      await expectContinuedOnce(afterRelaunch, threadId, []);
+    }, 60_000);
+
+    test('held messages of a cut-off chat wait for the user after the relaunch, and are taken exactly once', async () => {
+      const { rig, threadId } = await cutOffChat();
+
+      const afterRelaunch = await rig.relaunched();
+      await internals(afterRelaunch.manager).afterUpdateSettled();
+
+      expect(promptsSeen(afterRelaunch.files)).toEqual(['TOOL go']);
+      expect(sessionsOpened(afterRelaunch.files)).toEqual([]);
+      expect(afterRelaunch.manager.getInfo(threadId)).toMatchObject({
+        archived: true,
+        heldAfterUpdate: 2,
+      });
+      const events = await transcript(afterRelaunch.manager, threadId);
+      expect(kindsIn(events)).not.toContain('continued_after_update');
+      await internals(afterRelaunch.manager).persisted(threadId);
+      expect(savedMeta(afterRelaunch.localDir, threadId).info).not.toHaveProperty(
+        'heldAfterUpdate',
+      );
+
+      const window = {};
+      const taken = afterRelaunch.manager.takeHeldAfterUpdate(threadId, window, 'take-1');
+      expect(taken.map((m) => m.content)).toEqual(['held one', 'held two']);
+      expect(afterRelaunch.manager.getInfo(threadId)?.heldAfterUpdate).toBeUndefined();
+      expect(afterRelaunch.manager.takeHeldAfterUpdate(threadId, {}, 'take-2')).toEqual([]);
+      await internals(afterRelaunch.manager).persisted(threadId);
+      expect(
+        savedMeta(afterRelaunch.localDir, threadId).afterUpdate?.messages?.map((m) => m.content),
+      ).toEqual(['held one', 'held two']);
+      afterRelaunch.manager.confirmHeldStaged(threadId, window, 'take-1');
+      await internals(afterRelaunch.manager).persisted(threadId);
+      expect(savedMeta(afterRelaunch.localDir, threadId).afterUpdate).toBeUndefined();
+      expect(promptsSeen(afterRelaunch.files)).toEqual(['TOOL go']);
+    }, 60_000);
+
+    test('a message typed into a new, empty chat during the wait is given back to the user after the relaunch, not sent', async () => {
+      const rig = await heldRig();
+      const threadId = await rig.readyChat();
+      rig.hold.start();
+      rig.manager.sendPrompt(threadId, 'typed during the wait');
+
+      const afterRelaunch = await rig.relaunched();
+      await internals(afterRelaunch.manager).afterUpdateSettled();
+
+      expect(promptsSeen(afterRelaunch.files)).toEqual([]);
+      expect(afterRelaunch.manager.getInfo(threadId)?.heldAfterUpdate).toBe(1);
+      expect(
+        afterRelaunch.manager.takeHeldAfterUpdate(threadId, {}, 'take').map((m) => m.content),
+      ).toEqual(['typed during the wait']);
+    }, 60_000);
+
+    test('the first message sent after a relaunch that cut a tool off mid-run asks the agent to check that tool first', async () => {
+      const { rig, threadId } = await cutOffMidTool(['held one']);
+      await internals(rig.manager).persisted(threadId);
+      expect(savedMeta(rig.localDir, threadId).afterUpdate).toMatchObject({ midTool: true });
+
+      const afterRelaunch = await rig.relaunched();
+      await internals(afterRelaunch.manager).afterUpdateSettled();
+      expect(promptsSeen(afterRelaunch.files)).toEqual(['STUCK go']);
+      expect(afterRelaunch.manager.getInfo(threadId)?.heldAfterUpdate).toBe(1);
+
+      await sendDraft(afterRelaunch, threadId, 1);
+
+      expect(promptsSeen(afterRelaunch.files)).toEqual(['STUCK go', 'held one']);
+      expect(notesSeen(afterRelaunch.files).at(-1)).toEqual([AFTER_UPDATE_CHECK_NOTE]);
+      expect(audiencesSeen(afterRelaunch.files).at(-1)).toEqual([['assistant'], null]);
+      const events = await transcript(afterRelaunch.manager, threadId);
+      expect(userMessagesIn(events).map((m) => m.event.content)).toEqual(['STUCK go', 'held one']);
+      expect(kindsIn(events)).not.toContain('continued_after_update');
+      await internals(afterRelaunch.manager).persisted(threadId);
+      expect(savedMeta(afterRelaunch.localDir, threadId).afterUpdate).toBeUndefined();
+    }, 60_000);
+
+    test('the first message sent after a relaunch that stopped the chat at a quiet moment carries no check', async () => {
+      const { rig, threadId } = await cutOffChat('resume', ['held one']);
+
+      const afterRelaunch = await rig.relaunched();
+      await internals(afterRelaunch.manager).afterUpdateSettled();
+      await sendDraft(afterRelaunch, threadId, 1);
+
+      expect(promptsSeen(afterRelaunch.files)).toEqual(['TOOL go', 'held one']);
+      expect(notesSeen(afterRelaunch.files).at(-1)).toEqual([]);
+      expect(audiencesSeen(afterRelaunch.files).at(-1)).toEqual([null]);
+    }, 60_000);
+
+    test('a cut-off chat whose resume fails after the relaunch is not tried again at the next start', async () => {
+      const { rig, threadId } = await cutOffChat('resume', []);
+      const agents = join(rig.localDir, 'acp-agents.json');
+      const working = readFileSync(agents, 'utf8');
+      writeFileSync(
+        agents,
+        JSON.stringify([
+          { id: HOLD_AGENT, name: 'Hold Agent', command: join(rig.localDir, 'no-such-agent') },
+        ]),
+      );
+
+      const afterRelaunch = await rig.relaunched();
+      await internals(afterRelaunch.manager).afterUpdateSettled();
+      await internals(afterRelaunch.manager).persisted(threadId);
+      expect(afterRelaunch.manager.getInfo(threadId)?.archived).toBe(true);
+      expect(savedMeta(afterRelaunch.localDir, threadId).afterUpdate).toBeUndefined();
+
+      writeFileSync(agents, working);
+      const afterSecondRelaunch = await afterRelaunch.relaunched();
+      await internals(afterSecondRelaunch.manager).afterUpdateSettled();
+
+      expect(sessionsOpened(afterSecondRelaunch.files)).toEqual([]);
+      expect(promptsSeen(afterSecondRelaunch.files)).toEqual(['TOOL go']);
+      expect(afterSecondRelaunch.manager.getInfo(threadId)?.archived).toBe(true);
+    }, 60_000);
+
+    test('a chat the app closes during the wait still sends its held messages when the relaunch is called off', async () => {
+      const rig = await heldRig();
+      const threadId = await rig.readyChat();
+      rig.manager.sendPrompt(threadId, 'before the update');
+      await waitUntil(
+        () => promptsSeen(rig.files).length === 1 && idleAndReady(rig.manager, threadId),
+        10_000,
+        'the first turn',
+      );
+      rig.hold.start();
+      rig.manager.sendPrompt(threadId, 'typed during the wait');
+      await rig.manager.closeThread(threadId);
+
+      rig.hold.release();
+      await waitUntil(
+        () => promptsSeen(rig.files).length >= 2 && idleAndReady(rig.manager, threadId),
+        20_000,
+        'the held message to be sent',
+      );
+
+      expect(promptsSeen(rig.files)).toEqual(['before the update', 'typed during the wait']);
+      expect(sessionsOpened(rig.files)).toEqual(['session/resume']);
+    }, 60_000);
+
+    test('a chat the user closes during the wait stays closed when the relaunch is called off, with its held message kept as a draft', async () => {
+      const rig = await heldRig();
+      const threadId = await rig.readyChat();
+      rig.manager.sendPrompt(threadId, 'before the update');
+      await waitUntil(
+        () => promptsSeen(rig.files).length === 1 && idleAndReady(rig.manager, threadId),
+        10_000,
+        'the first turn',
+      );
+      rig.hold.start();
+      rig.manager.sendPrompt(threadId, 'typed during the wait');
+      await rig.manager.closeThread(threadId, { byUser: true });
+
+      rig.hold.release();
+      await internals(rig.manager).afterUpdateSettled();
+      await internals(rig.manager).persisted(threadId);
+
+      expect(rig.manager.getInfo(threadId)?.archived).toBe(true);
+      expect(rig.manager.getInfo(threadId)?.heldAfterUpdate).toBe(1);
+      expect(sessionsOpened(rig.files)).toEqual([]);
+      expect(promptsSeen(rig.files)).toEqual(['before the update']);
+      expect(rig.manager.takeHeldAfterUpdate(threadId, {}, 'take').map((m) => m.content)).toEqual([
+        'typed during the wait',
+      ]);
+    }, 60_000);
+
+    test('a running chat the user closes while the update stops agents stays closed after the relaunch', async () => {
+      const rig = await heldRig({ updateHoldClock: manualClock() });
+      const threadId = await rig.readyChat();
+      await toolRunning(rig, threadId, 'TOOL go');
+      rig.hold.start();
+      const stopped = rig.manager.stopForUpdate(QUIET_DEADLINE_MS);
+      await rig.manager.closeThread(threadId, { byUser: true });
+      await stopped;
+      await internals(rig.manager).persisted(threadId);
+
+      const afterRelaunch = await rig.relaunched();
+      await internals(afterRelaunch.manager).afterUpdateSettled();
+
+      expect(afterRelaunch.manager.getInfo(threadId)?.archived).toBe(true);
+      expect(sessionsOpened(afterRelaunch.files)).toEqual([]);
+      expect(promptsSeen(afterRelaunch.files)).toEqual(['TOOL go']);
+      const events = await transcript(afterRelaunch.manager, threadId);
+      expect(kindsIn(events)).not.toContain('continued_after_update');
+    }, 60_000);
+
+    test('a running chat the user closes while the update stops agents stays closed when the relaunch is called off', async () => {
+      const rig = await heldRig({ updateHoldClock: manualClock() });
+      const threadId = await rig.readyChat();
+      await toolRunning(rig, threadId, 'TOOL go');
+      rig.hold.start();
+      const stopped = rig.manager.stopForUpdate(QUIET_DEADLINE_MS);
+      await rig.manager.closeThread(threadId, { byUser: true });
+      await stopped;
+
+      rig.hold.release();
+      await internals(rig.manager).afterUpdateSettled();
+      await internals(rig.manager).persisted(threadId);
+
+      expect(rig.manager.getInfo(threadId)?.archived).toBe(true);
+      expect(sessionsOpened(rig.files)).toEqual([]);
+      expect(promptsSeen(rig.files)).toEqual(['TOOL go']);
+      expect(savedMeta(rig.localDir, threadId).afterUpdate).toBeUndefined();
+    }, 60_000);
+
+    test('a closed attachment chat the agent refuses to resume after the wait keeps the attachment paths out of the logs', async () => {
+      const contentDir = realpathSync(tmp());
+      const localDir = tmp();
+      const globalDir = realpathSync(tmp());
+      const draftId = crypto.randomUUID();
+      const directory = join(globalDir, 'uploads', draftId);
+      const nonce = 'private-attachment-nonce.pdf';
+      writeResumableAgentEntry(localDir, 'refused-resume', {
+        FAKE_CAPS: 'resume,directories',
+        FAKE_SESSION_ERROR_METHOD: 'session/resume',
+        FAKE_SESSION_ERROR: `cannot use ${join(directory, nonce)}`,
+      });
+      const hold = fakeUpdateHold();
+      const manager = makeManager(contentDir, localDir, {
+        globalDir,
+        log: fileSinkLogger('after-update-privacy', localDir),
+        projectSkillSourceDir: null,
+        updateHold: hold.signal,
+      });
+      await manager.init();
+      const { threadId } = await manager.createThread({
+        agent: { source: 'custom', id: 'refused-resume' },
+        attachmentDraftId: draftId,
+        prompt: 'keep thread',
+      });
+      await waitUntil(() => idleAndReady(manager, threadId), 15_000, 'the first turn');
+      hold.start();
+      manager.sendPrompt(threadId, 'typed during the wait');
+      await manager.closeThread(threadId);
+
+      hold.release();
+      await internals(manager).afterUpdateSettled();
+
+      const logPath = logsCurrentPath(localDir);
+      const dropped = 'could not be resumed; it stays closed';
+      await waitUntil(
+        () =>
+          existsSync(logPath) &&
+          readFileSync(logPath, 'utf8')
+            .split('\n')
+            .slice(0, -1)
+            .some((line) => line.includes(threadId) && line.includes(dropped)),
+        5_000,
+        'the dropped after-update work to be logged',
+      );
+      const text = readFileSync(logPath, 'utf8');
+      expect(text).not.toContain(nonce);
+      expect(text).not.toContain(directory);
+      expect(manager.getInfo(threadId)?.archived).toBe(true);
+    }, 60_000);
+
+    test('a chat closed during the wait that the agent refuses to resume gives its held message back to the user', async () => {
+      const contentDir = tmp();
+      const localDir = tmp();
+      writeResumableAgentEntry(localDir, 'refused-resume', {
+        FAKE_CAPS: 'resume',
+        FAKE_SESSION_ERROR_METHOD: 'session/resume',
+        FAKE_SESSION_ERROR: 'no such session',
+      });
+      const hold = fakeUpdateHold();
+      const manager = makeManager(contentDir, localDir, {
+        projectSkillSourceDir: null,
+        updateHold: hold.signal,
+      });
+      await manager.init();
+      const { threadId } = await manager.createThread({
+        agent: { source: 'custom', id: 'refused-resume' },
+        prompt: 'keep thread',
+      });
+      await waitUntil(() => idleAndReady(manager, threadId), 15_000, 'the first turn');
+      hold.start();
+      manager.sendPrompt(threadId, 'typed during the wait');
+      await manager.closeThread(threadId);
+
+      hold.release();
+      await internals(manager).afterUpdateSettled();
+      await internals(manager).persisted(threadId);
+
+      expect(manager.getInfo(threadId)?.archived).toBe(true);
+      expect(manager.getInfo(threadId)?.heldAfterUpdate).toBe(1);
+      expect(savedMeta(localDir, threadId).afterUpdate?.messages?.map((m) => m.content)).toEqual([
+        'typed during the wait',
+      ]);
+      expect(manager.takeHeldAfterUpdate(threadId, {}, 'take').map((m) => m.content)).toEqual([
+        'typed during the wait',
+      ]);
+    }, 60_000);
+
+    test('a chat closed during the wait that the user starts reopening as the relaunch is called off sends its held message', async () => {
+      const rig = await heldRig();
+      const threadId = await rig.readyChat();
+      rig.manager.sendPrompt(threadId, 'before the update');
+      await waitUntil(
+        () => promptsSeen(rig.files).length === 1 && idleAndReady(rig.manager, threadId),
+        10_000,
+        'the first turn',
+      );
+      rig.hold.start();
+      rig.manager.sendPrompt(threadId, 'typed during the wait');
+      await rig.manager.closeThread(threadId);
+
+      const reopened = rig.manager.resumeThread(threadId);
+      expect(rig.manager.getInfo(threadId)?.archived).toBe(true);
+      rig.hold.release();
+      await internals(rig.manager).afterUpdateSettled();
+      await reopened;
+      await waitUntil(
+        () => promptsSeen(rig.files).length >= 2 && idleAndReady(rig.manager, threadId),
+        20_000,
+        'the held message to be sent',
+      );
+
+      expect(promptsSeen(rig.files)).toEqual(['before the update', 'typed during the wait']);
+      expect(sessionsOpened(rig.files)).toEqual(['session/resume']);
+    }, 60_000);
+
+    test('a chat the user is reopening when the relaunch is called off sends its held message once it has reopened', async () => {
+      let reopening: { reached: () => void; go: Promise<void> } | null = null;
+      const rig = await heldRig({
+        onThreadCreate: async (_agent, _threadId, resumedFrom) => {
+          if (resumedFrom !== undefined && reopening !== null) {
+            reopening.reached();
+            await reopening.go;
+          }
+          return undefined;
+        },
+      });
+      const threadId = await rig.readyChat();
+      rig.manager.sendPrompt(threadId, 'before the update');
+      await waitUntil(
+        () => promptsSeen(rig.files).length === 1 && idleAndReady(rig.manager, threadId),
+        10_000,
+        'the first turn',
+      );
+      rig.hold.start();
+      rig.manager.sendPrompt(threadId, 'typed during the wait');
+      await rig.manager.closeThread(threadId);
+
+      const reached = Promise.withResolvers<void>();
+      const go = Promise.withResolvers<void>();
+      reopening = { reached: reached.resolve, go: go.promise };
+      const reopened = rig.manager.resumeThread(threadId);
+      await reached.promise;
+      expect(rig.manager.getInfo(threadId)?.archived).toBe(false);
+      rig.hold.release();
+      await internals(rig.manager).afterUpdateSettled();
+      go.resolve();
+      await reopened;
+      await waitUntil(
+        () => promptsSeen(rig.files).length >= 2 && idleAndReady(rig.manager, threadId),
+        20_000,
+        'the held message to be sent',
+      );
+
+      expect(promptsSeen(rig.files)).toEqual(['before the update', 'typed during the wait']);
+      expect(sessionsOpened(rig.files)).toEqual(['session/resume']);
+    }, 60_000);
+
+    test.for(['kept', 'discarded'] as const)(
+      'a closed chat waiting for room sends its held messages once the user closes a live chat that is %s',
+      async (closing) => {
+        const rig = await heldRig({ maxThreads: 2 });
+        const owing = await rig.readyChat();
+        rig.manager.sendPrompt(owing, 'before the update');
+        await waitUntil(
+          () => promptsSeen(rig.files).length === 1 && idleAndReady(rig.manager, owing),
+          10_000,
+          'the first turn',
+        );
+        const other = await rig.readyChat();
+        if (closing === 'kept') {
+          rig.manager.sendPrompt(other, 'so the chat is kept');
+          await waitUntil(
+            () => promptsSeen(rig.files).length === 2 && idleAndReady(rig.manager, other),
+            10_000,
+            'the other chat to finish its turn',
+          );
+        }
+        rig.hold.start();
+        rig.manager.sendPrompt(owing, 'typed during the wait');
+        await rig.manager.closeThread(owing);
+        await rig.readyChat();
+        await expect(
+          rig.manager.createThread({ agent: { source: 'custom', id: HOLD_AGENT } }),
+        ).rejects.toMatchObject({ code: 'capacity' });
+
+        rig.hold.release();
+        await rig.manager.closeThread(other);
+
+        await waitUntil(
+          () =>
+            promptsSeen(rig.files).includes('typed during the wait') &&
+            idleAndReady(rig.manager, owing),
+          20_000,
+          'the held message to be sent',
+        );
+        expect(rig.manager.getInfo(owing)?.archived).toBe(false);
+        expect(promptsSeen(rig.files).at(-1)).toBe('typed during the wait');
+        expect(sessionsOpened(rig.files)).toEqual(['session/resume']);
+        if (closing === 'kept') expect(rig.manager.getInfo(other)?.archived).toBe(true);
+        else expect(rig.manager.getInfo(other)).toBeUndefined();
+      },
+      60_000,
+    );
+
+    test('a cut-off chat carries on in place when the relaunch is called off', async () => {
+      const { rig, threadId } = await cutOffChat();
+
+      rig.hold.release();
+
+      await expectContinuedOnce(rig, threadId, ['held one', 'held two']);
+      expect(sessionsOpened(rig.files)).toEqual([]);
+    }, 60_000);
+
+    test.each([
+      ['exits on', 'exitOnNote'],
+      ['rejects', 'rejectNote'],
+    ] as const)(
+      'held messages are handed back to the user when the agent %s the note after the relaunch is called off',
+      async (_how, file) => {
+        const { rig, threadId } = await cutOffChat();
+        writeFileSync(rig.files[file], '');
+
+        rig.hold.release();
+
+        await waitUntil(
+          () => {
+            const status = rig.manager.getInfo(threadId)?.status;
+            return status === 'exited' || status === 'error';
+          },
+          20_000,
+          'the note turn to be lost',
+        );
+        await internals(rig.manager).afterUpdateSettled();
+        expect(promptsSeen(rig.files)).toEqual(['TOOL go', AFTER_UPDATE_NOTE]);
+        expect(rig.manager.getInfo(threadId)?.queue).toBeUndefined();
+        expect(rig.manager.getInfo(threadId)?.heldAfterUpdate).toBe(2);
+        await internals(rig.manager).persisted(threadId);
+        expect(
+          savedMeta(rig.localDir, threadId).afterUpdate?.messages?.map((m) => m.content),
+        ).toEqual(['held one', 'held two']);
+        expect(rig.manager.takeHeldAfterUpdate(threadId, {}, 'take').map((m) => m.content)).toEqual(
+          ['held one', 'held two'],
+        );
+      },
+      60_000,
+    );
+
+    test('a cut-off chat the user reopens with a message of their own gets that message, no note, and keeps the held one for the user', async () => {
+      const { rig, threadId } = await cutOffChat('resume', ['held one']);
+
+      const afterRelaunch = await rig.relaunched('holding');
+      const reopened = afterRelaunch.manager.resumeThread(threadId, 'my own message');
+      afterRelaunch.hold.release();
+      await reopened;
+      await waitUntil(
+        () =>
+          promptsSeen(afterRelaunch.files).length >= 2 &&
+          idleAndReady(afterRelaunch.manager, threadId),
+        20_000,
+        'the message to be sent',
+      );
+      await internals(afterRelaunch.manager).afterUpdateSettled();
+
+      expect(promptsSeen(afterRelaunch.files)).toEqual(['TOOL go', 'my own message']);
+      expect(afterRelaunch.manager.getInfo(threadId)?.heldAfterUpdate).toBe(1);
+      const events = await transcript(afterRelaunch.manager, threadId);
+      expect(kindsIn(events)).not.toContain('continued_after_update');
+      await internals(afterRelaunch.manager).persisted(threadId);
+      expect(
+        savedMeta(afterRelaunch.localDir, threadId).afterUpdate?.messages?.map((m) => m.content),
+      ).toEqual(['held one']);
+    }, 60_000);
+
+    test('a chat the user reopens without a message carries on the same way', async () => {
+      const { rig, threadId } = await cutOffChat('resume', []);
+
+      const afterRelaunch = await rig.relaunched('holding');
+      await afterRelaunch.manager.resumeThread(threadId);
+      await waitUntil(() => idleAndReady(afterRelaunch.manager, threadId), 15_000, 'reopened');
+      expect(promptsSeen(afterRelaunch.files)).toEqual(['TOOL go']);
+      afterRelaunch.hold.release();
+
+      await expectContinuedOnce(afterRelaunch, threadId, []);
+    }, 60_000);
+
+    test('a cut-off chat whose transcript cannot be read does not keep the next one from carrying on', async () => {
+      const rig = await heldRig({ updateHoldClock: manualClock() });
+      const chats = [await rig.readyChat(), await rig.readyChat()];
+      for (const threadId of chats) await turnRunning(rig, threadId, `WAIT ${threadId}`);
+      rig.hold.start();
+      await rig.manager.stopForUpdate(QUIET_DEADLINE_MS);
+
+      const afterRelaunch = await rig.relaunched('holding');
+      for (const threadId of chats) await afterRelaunch.manager.resumeThread(threadId);
+      await waitUntil(
+        () => chats.every((threadId) => idleAndReady(afterRelaunch.manager, threadId)),
+        15_000,
+        'both chats reopened',
+      );
+      const [unreadable, readable] = afterRelaunch.manager
+        .listThreads()
+        .map((info) => info.threadId)
+        .filter((threadId) => chats.includes(threadId));
+      if (unreadable === undefined || readable === undefined) throw new Error('both chats listed');
+      await internals(afterRelaunch.manager).persisted(unreadable);
+      const unreadableLog = join(afterRelaunch.localDir, 'threads', `${unreadable}.ndjson`);
+      rmSync(unreadableLog);
+      mkdirSync(unreadableLog);
+
+      afterRelaunch.hold.release();
+      await internals(afterRelaunch.manager).afterUpdateSettled();
+
+      await waitUntil(
+        () => promptsSeen(afterRelaunch.files).includes(AFTER_UPDATE_NOTE),
+        20_000,
+        'the readable chat to carry on',
+      );
+      const events = await transcript(afterRelaunch.manager, readable);
+      expect(kindsIn(events)).toContain('continued_after_update');
+    }, 60_000);
+
+    test('the agent is told to carry on only after the chat has saved that it carried on', async () => {
+      const { rig, threadId } = await cutOffChat('resume', []);
+      const afterRelaunch = await rig.relaunched('holding');
+      const eventsPath = join(afterRelaunch.localDir, 'threads', `${threadId}.ndjson`);
+      const savedCarriedOn = (): boolean =>
+        readFileSync(eventsPath, 'utf8')
+          .split('\n')
+          .filter((line) => line !== '')
+          .some((line) => (JSON.parse(line) as ThreadEvent).kind === 'continued_after_update');
+      expect(savedCarriedOn()).toBe(false);
+      const manager = afterRelaunch.manager as unknown as {
+        dispatchPrompt: (t: unknown, message: { content: string }, ...rest: unknown[]) => void;
+      };
+      const dispatchPrompt = manager.dispatchPrompt.bind(manager);
+      const savedWhenNoteSent: boolean[] = [];
+      manager.dispatchPrompt = (t, message, ...rest) => {
+        if (message.content === AFTER_UPDATE_NOTE) savedWhenNoteSent.push(savedCarriedOn());
+        dispatchPrompt(t, message, ...rest);
+      };
+
+      afterRelaunch.hold.release();
+
+      await expectContinuedOnce(afterRelaunch, threadId, []);
+      expect(savedWhenNoteSent).toEqual([true]);
+    }, 60_000);
+
+    test('an agent that cannot resume its session leaves the chat closed and drops what was owed', async () => {
+      const { rig, threadId } = await cutOffChat('never-again', []);
+
+      const afterRelaunch = await rig.relaunched();
+      await internals(afterRelaunch.manager).afterUpdateSettled();
+      await internals(afterRelaunch.manager).persisted(threadId);
+
+      expect(afterRelaunch.manager.getInfo(threadId)?.archived).toBe(true);
+      expect(savedMeta(afterRelaunch.localDir, threadId).afterUpdate).toBeUndefined();
+      expect(promptsSeen(afterRelaunch.files)).toEqual(['TOOL go']);
+    }, 60_000);
+
+    test('a session replay that repeats the note as a user message does not show it in the chat', async () => {
+      const { rig, threadId } = await cutOffChat('load', []);
+      const afterRelaunch = await rig.relaunched();
+      await expectContinuedOnce(afterRelaunch, threadId, []);
+      await afterRelaunch.manager.closeThread(threadId);
+
+      await afterRelaunch.manager.resumeThread(threadId);
+      await waitUntil(() => idleAndReady(afterRelaunch.manager, threadId), 15_000, 'reopened');
+
+      expect(sessionsOpened(afterRelaunch.files)).toEqual(['session/load', 'session/load']);
+      expect(showsTheNoteAsFromTheUser(await transcript(afterRelaunch.manager, threadId))).toBe(
+        false,
+      );
+    }, 60_000);
+
+    test('every cut-off chat carries on when more were cut off than are reopened at once', async () => {
+      const rig = await heldRig({ updateHoldClock: manualClock() });
+      const chats = [await rig.readyChat(), await rig.readyChat(), await rig.readyChat()];
+      for (const [i, threadId] of chats.entries()) await turnRunning(rig, threadId, `WAIT ${i}`);
+      rig.hold.start();
+      await rig.manager.stopForUpdate(QUIET_DEADLINE_MS);
+
+      const afterRelaunch = await rig.relaunched();
+      await waitUntil(
+        () => promptsSeen(afterRelaunch.files).length >= 6,
+        30_000,
+        'all three chats to carry on',
+      );
+
+      expect(promptsSeen(afterRelaunch.files).slice(3)).toEqual([
+        AFTER_UPDATE_NOTE,
+        AFTER_UPDATE_NOTE,
+        AFTER_UPDATE_NOTE,
+      ]);
+      for (const threadId of chats) {
+        const events = await transcript(afterRelaunch.manager, threadId);
+        expect(kindsIn(events).filter((kind) => kind === 'continued_after_update')).toHaveLength(1);
+      }
+    }, 90_000);
+  });
+
+  test('live chats show that the update holds them until the release, and the flag is never saved', async () => {
+    const rig = await heldRig();
+    const live = await rig.readyChat();
+    const closed = await rig.readyChat();
+    rig.manager.sendPrompt(closed, 'so the chat is kept');
+    await waitUntil(
+      () => promptsSeen(rig.files).length === 1 && idleAndReady(rig.manager, closed),
+      10_000,
+      'the first turn',
+    );
+    await rig.manager.closeThread(closed);
+    const frames: ThreadServerFrame[] = [];
+    await rig.manager.subscribe(live, 0, (frame) => frames.push(frame));
+    const lastInfo = (): ThreadInfo | undefined =>
+      frames.flatMap((frame) => (frame.op === 'info' ? [frame.info] : [])).at(-1);
+
+    rig.hold.start();
+
+    expect(rig.manager.getInfo(live)?.heldForUpdate).toBe(true);
+    expect(lastInfo()?.heldForUpdate).toBe(true);
+    expect(rig.manager.getInfo(closed)?.heldForUpdate).toBeUndefined();
+    await internals(rig.manager).persisted(live);
+    expect(savedMeta(rig.localDir, live).info).not.toHaveProperty('heldForUpdate');
+
+    rig.hold.release();
+
+    expect(rig.manager.getInfo(live)?.heldForUpdate).toBeUndefined();
+    expect(lastInfo()).toBeDefined();
+    expect(lastInfo()?.heldForUpdate).toBeUndefined();
+  }, 45_000);
+
+  test('reports each chat that keeps the app from relaunching, and why', async () => {
+    const rig = await heldRig();
+    const idle = await rig.readyChat();
+    const working = await rig.readyChat();
+    const asking = await rig.readyChat();
+    const questioning = await rig.readyChat();
+    const background = await rig.readyChat();
+    expect(rig.manager.updateBlockers()).toEqual([]);
+
+    await turnRunning(rig, working, 'WAIT working');
+    rig.manager.sendPrompt(asking, 'ASK first');
+    rig.manager.sendPrompt(questioning, 'FORM first');
+    rig.manager.sendPrompt(background, 'BACKGROUND job');
+    rig.manager.sendPrompt(idle, 'quick');
+    await waitUntil(
+      () =>
+        internals(rig.manager).pendingPermissionCount(asking) === 1 &&
+        rig.manager.getInfo(questioning)?.status === 'awaiting_permission' &&
+        promptsSeen(rig.files).length === 5 &&
+        idleAndReady(rig.manager, background) &&
+        idleAndReady(rig.manager, idle),
+      15_000,
+      'each chat to reach its state',
+    );
+    rig.hold.start();
+    rig.manager.sendPrompt(idle, 'held, and a queue alone never blocks');
+
+    const byThread = new Map(rig.manager.updateBlockers().map((b) => [b.threadId, b]));
+    expect(byThread.get(working)).toEqual({
+      threadId: working,
+      title: 'WAIT working',
+      why: 'working',
+    });
+    expect(byThread.get(asking)?.why).toBe('needs-you');
+    expect(byThread.get(questioning)?.why).toBe('needs-you');
+    expect(byThread.get(background)?.why).toBe('background-command');
+    expect(byThread.has(idle)).toBe(false);
+    expect(byThread.size).toBe(4);
+
+    await rig.manager.closeThread(background);
+    expect(rig.manager.updateBlockers().map((b) => b.threadId)).not.toContain(background);
+  }, 45_000);
+
+  type Blockers = ReturnType<AcpThreadManager['updateBlockers']>;
+
+  test('a chat whose Try again succeeds during the hold stops blocking the relaunch in the last change the host hears', async () => {
+    const localDir = tmp();
+    const marker = join(tmp(), 'installed');
+    writeMarkerGatedAgentEntry(localDir, 'gated-hold', marker);
+    const hold = fakeUpdateHold();
+    let lastHeard: Blockers | null = null;
+    const manager: AcpThreadManager = makeManager(tmp(), localDir, {
+      projectSkillSourceDir: null,
+      updateHold: hold.signal,
+      onThreadsChanged: () => {
+        lastHeard = manager.updateBlockers();
+      },
+    });
+    const info = await manager.createThread({ agent: { source: 'custom', id: 'gated-hold' } });
+    await waitUntil(
+      () => manager.getInfo(info.threadId)?.status === 'error',
+      15_000,
+      'the first start to fail',
+    );
+    hold.start();
+    writeFileSync(marker, '');
+
+    expect((await manager.retryThread(info.threadId)).status).toBe('ready');
+
+    expect(manager.updateBlockers()).toEqual([]);
+    expect(lastHeard).toEqual([]);
+  }, 45_000);
+
+  test('a chat resumed during the hold stops blocking the relaunch in the last change the host hears', async () => {
+    let lastHeard: Blockers | null = null;
+    const rig = await heldRig({
+      onThreadsChanged: () => {
+        lastHeard = rig.manager.updateBlockers();
+      },
+    });
+    const threadId = await rig.readyChat();
+    rig.manager.sendPrompt(threadId, 'before the close');
+    await waitUntil(
+      () => promptsSeen(rig.files).length === 1 && idleAndReady(rig.manager, threadId),
+      10_000,
+      'the first turn',
+    );
+    await rig.manager.closeThread(threadId);
+    rig.hold.start();
+
+    await rig.manager.resumeThread(threadId);
+
+    expect(idleAndReady(rig.manager, threadId)).toBe(true);
+    expect(rig.manager.updateBlockers()).toEqual([]);
+    expect(lastHeard).toEqual([]);
+  }, 45_000);
 });

@@ -7543,6 +7543,9 @@ msgstr "مُعلّق"
 msgid "Held — each sends only when you release it"
 msgstr "مُعلّق — لا تُرسَل أي رسالة إلا عندما تُطلقها"
 
+msgid "Held until after the update"
+msgstr "مُعلّق حتى ما بعد التحديث"
+
 msgid "Hello, world!"
 msgstr "مرحبًا بالعالم!"
 
@@ -10893,6 +10896,9 @@ msgstr "يجري الفتح..."
 msgid "OpenKnowledge"
 msgstr "OpenKnowledge"
 
+msgid "OpenKnowledge {version} installs when your agents finish."
+msgstr "يُثبَّت OpenKnowledge {version} عند انتهاء وكلائك."
+
 msgid "OpenKnowledge {version} is downloaded and ready."
 msgstr "تم تنزيل OpenKnowledge {version} وهو جاهز."
 
@@ -12145,6 +12151,9 @@ msgstr "إعادة التشغيل"
 msgid "Relaunch failed — please restart manually"
 msgstr "تعذّرت إعادة تشغيل التطبيق. أعد تشغيله يدويًا"
 
+msgid "Relaunch now"
+msgstr "إعادة التشغيل الآن"
+
 msgid "Relaunch to finish."
 msgstr "أعد التشغيل للإنهاء."
 
@@ -12868,6 +12877,9 @@ msgstr "شغّلها"
 
 msgid "running"
 msgstr "قيد التشغيل"
+
+msgid "Running a background command"
+msgstr "يشغّل أمرًا في الخلفية"
 
 msgid "Runs a shell command"
 msgstr "يشغّل أمر shell"
@@ -13926,6 +13938,9 @@ msgstr "كم من الكلمات في {name}."
 msgid "Some affected pages could not be listed. Search for links to the old path shown above and fix them by hand."
 msgstr "تعذر إدراج بعض الصفحات المتأثرة. ابحث عن الروابط إلى المسار القديم الموضح أعلاه وأصلحها يدويًا."
 
+msgid "Some agent chats are still running. Answer any that need you in OpenKnowledge, or choose Relaunch now there to stop them and install."
+msgstr "لا تزال بعض محادثات الوكيل قيد التشغيل. أجب عن أي منها يحتاج إليك في OpenKnowledge، أو اختر «إعادة التشغيل الآن» هناك لإيقافها والتثبيت."
+
 msgid "Some brains could not be searched. Try again later."
 msgstr "تعذّر البحث في بعض الأدمغة. حاول مرة أخرى لاحقًا."
 
@@ -14338,6 +14353,9 @@ msgstr "توقف عند حد الحجم."
 msgid "Stopped at the time limit."
 msgstr "توقف عند بلوغ الحد الزمني."
 
+msgid "Stopped for an update, then continued"
+msgstr "توقف بسبب تحديث، ثم استُكمل"
+
 msgid "Stopped sharing {fileName} with {name}"
 msgstr "تم إيقاف مشاركة {fileName} مع {name}"
 
@@ -14349,6 +14367,9 @@ msgstr "توقف عن انتظار موافقتك"
 
 msgid "Stopping"
 msgstr "يجري الإيقاف"
+
+msgid "Stopping agents…"
+msgstr "جارٍ إيقاف الوكلاء…"
 
 msgid "Stopping won't delete the cloud brain. Your files stay on this computer."
 msgstr "لن يؤدي إيقاف الإعداد إلى حذف الدماغ السحابي. ستبقى ملفاتك على هذا الكمبيوتر."
@@ -17480,6 +17501,9 @@ msgstr "تحديث البطاقة"
 msgid "Update Downloaded"
 msgstr "تم تنزيل التحديث"
 
+msgid "Update installs when your agents finish"
+msgstr "يُثبَّت التحديث عند انتهاء وكلائك"
+
 msgid "Update OpenKnowledge before applying this review. Nothing in this batch was applied."
 msgstr "حدّث OpenKnowledge قبل تطبيق هذه المراجعة. لم يُطبَّق أي تغيير من هذه الدفعة."
 
@@ -17533,6 +17557,9 @@ msgstr "حدّث هذا التطبيق لاستخدام الإصدار الأح�
 
 msgid "Update to keep working."
 msgstr "حدّث التطبيق لمواصلة العمل."
+
+msgid "Update Waiting for Agents"
+msgstr "التحديث في انتظار الوكلاء"
 
 msgid "Updated {name} from {source}"
 msgstr "حُدِّثت {name} من {source}"
@@ -17943,6 +17970,9 @@ msgstr "في انتظار تحميل حسابك قبل حفظ هذا النص ع
 
 msgid "Waiting for your approval"
 msgstr "في انتظار موافقتك"
+
+msgid "Waiting on you"
+msgstr "في انتظارك"
 
 msgid "Waiting since {since}"
 msgstr "في الانتظار منذ {since}"

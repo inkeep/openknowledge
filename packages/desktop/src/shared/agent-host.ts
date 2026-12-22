@@ -1,10 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import type { TerminalCli } from '@inkeep/openknowledge-core';
+import type { UpdateBlockerReason } from '@inkeep/openknowledge-core/desktop-bridge';
 import { parseHomeKey } from '@inkeep/openknowledge-core/names';
 import type { AppChat } from '@inkeep/openknowledge-core/server';
 import type { BrainTrustAnswer } from '@inkeep/openknowledge-core/settings';
 import type { BrainPin } from './brain-pin.ts';
+
+export const UPDATE_STOP_GRACE_MS = 15_000;
+
+export const UPDATE_STOP_SAVE_ALLOWANCE_MS = 15_000;
 
 export interface AgentBrain {
   readonly key: string;
@@ -125,6 +130,11 @@ export type AgentHostIncoming =
       readonly project: AgentBrain;
       readonly cli: TerminalCli;
       readonly sessionId: TerminalSessionId;
+    }
+  | {
+      readonly type: 'update';
+      readonly epoch: number;
+      readonly request: 'wait' | 'stop' | 'release';
     };
 
 export type AgentHostOutgoing =
@@ -137,7 +147,21 @@ export type AgentHostOutgoing =
       readonly type: 'terminal-folder-failed';
       readonly requestId: number;
       readonly reason: string;
-    };
+    }
+  | { readonly type: 'update-hold'; readonly epoch: number; readonly hold: UpdateHoldReport };
+
+export type UpdateHoldReport =
+  | { readonly kind: 'waiting'; readonly chats: readonly UpdateBlockingChat[] }
+  | { readonly kind: 'stopping'; readonly stopBy: number }
+  | { readonly kind: 'ready' }
+  | { readonly kind: 'released' };
+
+export interface UpdateBlockingChat {
+  readonly threadId: string;
+  readonly brain: AppChat['brain'];
+  readonly title: string;
+  readonly why: UpdateBlockerReason;
+}
 
 export interface AgentHostEndpoint {
   readonly threadUrl: string;

@@ -730,6 +730,7 @@ import {
   resolveUninstallWindowTheme,
   uninstallPageUrl,
 } from './uninstall-window.ts';
+import { createAgentHold } from './update-agent-hold.ts';
 import {
   deliverUpdateNoticesToLoadedWindows,
   replayUpdateNoticesOnEveryLoad,
@@ -6799,6 +6800,14 @@ function bootPrimaryInstance(): void {
 
         autoUpdaterHandle = await bootAutoUpdater(() => import('electron-updater'), {
           personalSettings,
+          agentHold: createAgentHold({
+            host: agentHost,
+            defer: (fn, ms) => {
+              const timer = setTimeout(fn, ms);
+              return () => clearTimeout(timer);
+            },
+            log: getLogger('updater'),
+          }),
           nativeUpdateRisk,
           nativeUpdater: electronAutoUpdater,
           onDispatch: (kind) => {

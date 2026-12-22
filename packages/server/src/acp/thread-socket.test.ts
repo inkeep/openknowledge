@@ -246,6 +246,7 @@ function makeManager(
     | 'readDocText'
     | 'resolveLoginShellPath'
     | 'onOpenSettled'
+    | 'updateHold'
   > = {},
 ): AcpThreadManager {
   const manager = new AcpThreadManager({
@@ -273,6 +274,14 @@ function makeManager(
   return manager;
 }
 
+async function waitUntilTrue(ready: () => boolean, ms = 15_000): Promise<void> {
+  const deadline = Date.now() + ms;
+  while (!ready()) {
+    if (Date.now() > deadline) throw new Error('the condition never held');
+    await new Promise((r) => setTimeout(r, 25));
+  }
+}
+
 async function waitStatus(
   manager: AcpThreadManager,
   threadId: string,
@@ -289,6 +298,101 @@ async function waitStatus(
 }
 
 describe('/collab/thread socket — history ops', () => {
+  test('a chat closed from the socket during the update wait stays closed when the wait is called off', async () => {
+    const localDir = tmp();
+    writeFixtureAgent(localDir, 'resume');
+    const onRelease = new Set<() => void>();
+    const updateHold = {
+      holding: false,
+      onHold: () => () => {},
+      onRelease(listener: () => void): () => void {
+        onRelease.add(listener);
+        return () => onRelease.delete(listener);
+      },
+    };
+    const manager = makeManager(tmp(), localDir, log, { updateHold });
+    await manager.init();
+    const socket = attachFakeSocket(manager);
+
+    socket.emit(
+      JSON.stringify({ op: 'create', reqId: 'c1', agent: { source: 'custom', id: 'fixture' } }),
+    );
+    const threadId = (await socket.awaitFrame('created')).info.threadId;
+    await waitStatus(manager, threadId, 'ready');
+    socket.emit(JSON.stringify({ op: 'prompt', threadId, reqId: 'p0', content: 'hello' }));
+    await waitStatus(manager, threadId, 'ready');
+
+    updateHold.holding = true;
+    socket.emit(
+      JSON.stringify({ op: 'prompt', threadId, reqId: 'p1', content: 'typed during the wait' }),
+    );
+    await waitUntilTrue(() => manager.getInfo(threadId)?.queue?.length === 1);
+    socket.emit(JSON.stringify({ op: 'close', threadId }));
+    await waitUntilTrue(() => manager.getInfo(threadId)?.archived === true);
+
+    updateHold.holding = false;
+    for (const listener of onRelease) listener();
+    await (manager as unknown as { afterUpdateSettling: Promise<void> }).afterUpdateSettling;
+
+    expect(manager.getInfo(threadId)?.archived).toBe(true);
+    expect(manager.takeHeldAfterUpdate(threadId, {}, 'take').map((m) => m.content)).toEqual([
+      'typed during the wait',
+    ]);
+  }, 30_000);
+
+  test('a held take the window never confirms comes back when its socket closes; a confirmed one does not', async () => {
+    const localDir = tmp();
+    writeFixtureAgent(localDir, 'resume');
+    const onRelease = new Set<() => void>();
+    const updateHold = {
+      holding: false,
+      onHold: () => () => {},
+      onRelease(listener: () => void): () => void {
+        onRelease.add(listener);
+        return () => onRelease.delete(listener);
+      },
+    };
+    const manager = makeManager(tmp(), localDir, log, { updateHold });
+    await manager.init();
+    const socket = attachFakeSocket(manager);
+    socket.emit(
+      JSON.stringify({ op: 'create', reqId: 'c1', agent: { source: 'custom', id: 'fixture' } }),
+    );
+    const threadId = (await socket.awaitFrame('created')).info.threadId;
+    await waitStatus(manager, threadId, 'ready');
+    socket.emit(JSON.stringify({ op: 'prompt', threadId, reqId: 'p0', content: 'hello' }));
+    await waitStatus(manager, threadId, 'ready');
+    updateHold.holding = true;
+    socket.emit(
+      JSON.stringify({ op: 'prompt', threadId, reqId: 'p1', content: 'typed during the wait' }),
+    );
+    await waitUntilTrue(() => manager.getInfo(threadId)?.queue?.length === 1);
+    socket.emit(JSON.stringify({ op: 'close', threadId }));
+    await waitUntilTrue(() => manager.getInfo(threadId)?.archived === true);
+    updateHold.holding = false;
+    for (const listener of onRelease) listener();
+    await (manager as unknown as { afterUpdateSettling: Promise<void> }).afterUpdateSettling;
+    socket.close();
+    expect(manager.getInfo(threadId)?.heldAfterUpdate).toBe(1);
+
+    const unconfirmed = attachFakeSocket(manager);
+    unconfirmed.emit(JSON.stringify({ op: 'held_take', threadId, reqId: 'h1' }));
+    const lost = await unconfirmed.awaitFrame('held_taken');
+    expect(lost.messages.map((m) => m.content)).toEqual(['typed during the wait']);
+    expect(manager.getInfo(threadId)?.heldAfterUpdate).toBeUndefined();
+    unconfirmed.close();
+    expect(manager.getInfo(threadId)?.heldAfterUpdate).toBe(1);
+
+    const staging = attachFakeSocket(manager);
+    staging.emit(JSON.stringify({ op: 'held_take', threadId, reqId: 'h1' }));
+    const staged = await staging.awaitFrame('held_taken');
+    expect(staged.messages.map((m) => m.content)).toEqual(['typed during the wait']);
+    staging.emit(JSON.stringify({ op: 'held_staged', threadId, reqId: 'h1' }));
+    staging.close();
+    expect(manager.getInfo(threadId)?.heldAfterUpdate).toBeUndefined();
+    expect(manager.takeHeldAfterUpdate(threadId, {}, 'take')).toEqual([]);
+  }, 30_000);
+
   test('resume round-trips as a resumed frame; delete refuses live and applies archived', async () => {
     const localDir = tmp();
     writeFixtureAgent(localDir, 'resume');
@@ -423,6 +527,35 @@ describe('/collab/thread socket — history ops', () => {
     expect(err.code).toBe('resume-unsupported');
     expect(err.reqId).toBe('r9');
     expect(manager.getInfo(threadId)?.archived).toBe(true);
+    socket.close();
+  }, 45_000);
+
+  test('held_take answers its reqId with the messages it took, and an unknown chat with an error', async () => {
+    const localDir = tmp();
+    writeFixtureAgent(localDir, '');
+    const manager = makeManager(tmp(), localDir);
+    await manager.init();
+    const socket = attachFakeSocket(manager);
+
+    socket.emit(
+      JSON.stringify({ op: 'create', reqId: 'c1', agent: { source: 'custom', id: 'fixture' } }),
+    );
+    const created = await socket.awaitFrame('created');
+    const threadId = created.info.threadId;
+    await waitStatus(manager, threadId, 'ready');
+
+    socket.emit(JSON.stringify({ op: 'held_take', threadId, reqId: 'h1' }));
+    expect(await socket.awaitFrame('held_taken')).toEqual({
+      op: 'held_taken',
+      reqId: 'h1',
+      threadId,
+      messages: [],
+    });
+
+    socket.emit(JSON.stringify({ op: 'held_take', threadId: 'no-such-chat', reqId: 'h2' }));
+    const err = await socket.awaitFrame('error');
+    expect(err.code).toBe('unknown-thread');
+    expect(err.reqId).toBe('h2');
     socket.close();
   }, 45_000);
 

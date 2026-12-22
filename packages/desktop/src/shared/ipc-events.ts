@@ -27,6 +27,7 @@ import type {
   OkServerRestartedInfo,
   OkUpdateManualCheckInfo,
   OkUpdateRelaunchFailedInfo,
+  OkUpdateWaitingForAgentsInfo,
 } from './bridge-contract.ts';
 
 export interface EventChannels {
@@ -43,6 +44,7 @@ export interface EventChannels {
   'ok:update:whats-new-dismissed': { payload: { version: string } };
   'ok:update:stuck-hint': { payload: { downloadUrl: string } };
   'ok:update:manual-check': { payload: OkUpdateManualCheckInfo };
+  'ok:update:waiting-for-agents': { payload: OkUpdateWaitingForAgentsInfo };
   'ok:about:changed': { payload: undefined };
   'ok:deep-link': { payload: OkDeepLinkPayload };
   'ok:mcp-wiring:show': { payload: OkMcpWiringShowPayload };

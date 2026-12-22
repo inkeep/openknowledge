@@ -141,6 +141,8 @@ Use `status` to check what the system registered. Turning off the icon also disa
 
 In an official build, open **About & updates** in device settings. **Download and install updates automatically** starts on. OpenKnowledge checks at launch and hourly. macOS and Windows install updates when you quit. Linux asks you to authorize installation.
 
+Relaunching to install waits while agent chats are working, running a background command or waiting on you. Quitting doesn't wait. **Update installs when your agents finish** lists those chats; select one in the brain you have open to open it. Choose **Relaunch now** to stop them and install, or **Cancel** to install later. Stopped chats [continue after the relaunch](../features/editor.mdx#find-or-resume-a-chat). With no window open, a dialog titled **Update Waiting for Agents** appears instead.
+
 To switch to manual updates, turn that setting off or change `settings.yml`.
 
 ```yaml

@@ -351,6 +351,12 @@ A message you send into a running turn with **Steer now** or **Send now** stays 
 
 Messages you send while the agent works wait above the input. A waiting message is sent when the turn ends and starts the next turn, so it sits above that turn's work rather than inside the turn it waited through. If you press **Stop** or a message fails, the ones not yet sent stay there, held: release one to send it, or edit or remove it. If the agent stops unexpectedly, they stay there marked as not sent, and you can edit or remove them.
 
+<PublicOnly>
+
+While an [update](../reference/configuration.mdx#desktop-updates) waits for agents, messages you send show **Held until after the update**. After the relaunch, they come back in the message box. If you choose **Cancel** instead, they send as usual. A chat stopped for the update continues on its own, marked **Stopped for an update, then continued**. If you had held messages, it waits for your next message instead.
+
+</PublicOnly>
+
 OpenKnowledge keeps the 50 most recent drafts per brain on this device for up to 30 days. Drafts keep text, page mentions and selected passages with their notes. Reattach files and images after restarting or switching brains.
 
 If a chat asks you to sign in, choose **Sign in** or **Open terminal to sign in**. Closing that terminal retries the chat and can resend a message the agent already received. If you signed in elsewhere, select **Try again** beside **Already signed in?**

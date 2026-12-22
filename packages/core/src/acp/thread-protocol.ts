@@ -365,6 +365,8 @@ export interface ThreadInfo {
   archived?: boolean;
   resumable?: boolean;
   queue?: QueuedMessage[];
+  heldForUpdate?: true;
+  heldAfterUpdate?: number;
   steer?: SteerMessage;
   stalledSince?: number;
   signInOutput?: string[];
@@ -423,6 +425,7 @@ export type ThreadEvent =
     } & ElicitationOutcome)
   | { kind: 'turn_started'; ts: number }
   | { kind: 'turn_ended'; stopReason: StopReason; ts: number }
+  | { kind: 'continued_after_update'; ts: number }
   | {
       kind: 'status';
       status: ThreadStatus;
@@ -609,6 +612,16 @@ export type ThreadClientFrame =
       id: string;
     }
   | {
+      op: 'held_take';
+      threadId: string;
+      reqId: string;
+    }
+  | {
+      op: 'held_staged';
+      threadId: string;
+      reqId: string;
+    }
+  | {
       op: 'permission_response';
       threadId: string;
       requestId: string;
@@ -717,6 +730,12 @@ export type ThreadServerFrame =
       reqId: string;
       threadId: string;
     }
+  | {
+      op: 'held_taken';
+      reqId: string;
+      threadId: string;
+      messages: QueuedMessage[];
+    }
   | { op: 'configured'; reqId: string; threadId: string; applied: boolean }
   | { op: 'info'; info: ThreadInfo }
   | { op: 'threads'; threads: ThreadInfo[]; attachmentCapabilities?: ThreadAttachmentCapabilities }
@@ -776,6 +795,8 @@ const CLIENT_OPS = {
   queue_hold: true,
   queue_remove: true,
   queue_send_now: true,
+  held_take: true,
+  held_staged: true,
   permission_response: true,
   elicitation_response: true,
   runtime_consent_response: true,
@@ -991,6 +1012,10 @@ export function parseThreadClientFrame(raw: string): ThreadClientFrame | null {
     case 'queue_remove':
     case 'queue_send_now':
       if (!str('threadId') || !str('id')) return null;
+      return frame as unknown as ThreadClientFrame;
+    case 'held_take':
+    case 'held_staged':
+      if (!str('threadId') || !str('reqId')) return null;
       return frame as unknown as ThreadClientFrame;
     case 'permission_response': {
       if (!str('threadId') || !str('requestId')) return null;

@@ -120,6 +120,7 @@ import type {
   OkTerminalLayoutWrite,
   OkTerminalRestartLaunch,
   OkUpdateCheckNowOptions,
+  OkUpdateRelaunchAgents,
   OkUpdateRelaunchResult,
   OkWindowsTerminalShellsResult,
   SaveFileRequest,
@@ -563,13 +564,15 @@ interface DialogOpenFolderOpts {
 }
 
 export type OkUpdateDispatchRequest =
-  | { readonly kind: 'relaunch-now' }
+  | { readonly kind: 'relaunch-now'; readonly agents?: OkUpdateRelaunchAgents }
+  | { readonly kind: 'relaunch-cancel' }
   | ({ readonly kind: 'check-now' } & OkUpdateCheckNowOptions)
   | { readonly kind: 'whats-new-dismiss'; readonly version: string }
   | { readonly kind: 'downloaded-dismiss'; readonly version: string };
 
 export type OkUpdateDispatchResult =
   | ({ readonly kind: 'relaunch-now' } & OkUpdateRelaunchResult)
+  | { readonly kind: 'relaunch-cancel' }
   | { readonly kind: 'check-now' }
   | { readonly kind: 'whats-new-dismiss' }
   | { readonly kind: 'downloaded-dismiss' }

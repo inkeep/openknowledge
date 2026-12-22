@@ -7543,6 +7543,9 @@ msgstr "روکا گیا"
 msgid "Held — each sends only when you release it"
 msgstr "روکا گیا — ہر پیغام صرف تب بھیجا جائے گا جب آپ اسے چھوڑیں"
 
+msgid "Held until after the update"
+msgstr "اپ ڈیٹ کے بعد تک روکا گیا"
+
 msgid "Hello, world!"
 msgstr "سلام، دنیا!"
 
@@ -10893,6 +10896,9 @@ msgstr "کھولا جا رہا ہے..."
 msgid "OpenKnowledge"
 msgstr "OpenKnowledge"
 
+msgid "OpenKnowledge {version} installs when your agents finish."
+msgstr "آپ کے ایجنٹس کے مکمل ہونے پر OpenKnowledge {version} نصب ہوگا۔"
+
 msgid "OpenKnowledge {version} is downloaded and ready."
 msgstr "OpenKnowledge {version} ڈاؤن لوڈ ہو گیا ہے اور تیار ہے۔"
 
@@ -12145,6 +12151,9 @@ msgstr "دوبارہ چلائیں"
 msgid "Relaunch failed — please restart manually"
 msgstr "ایپ دوبارہ شروع نہیں ہو سکی۔ اسے دستی طور پر دوبارہ شروع کریں۔"
 
+msgid "Relaunch now"
+msgstr "ابھی دوبارہ چلائیں"
+
 msgid "Relaunch to finish."
 msgstr "مکمل کرنے کے لیے دوبارہ چلائیں۔"
 
@@ -12868,6 +12877,9 @@ msgstr "انہیں چلائیں"
 
 msgid "running"
 msgstr "چل رہا ہے"
+
+msgid "Running a background command"
+msgstr "پس منظر میں کمانڈ چل رہی ہے"
 
 msgid "Runs a shell command"
 msgstr "ایک شیل کمانڈ چلاتا ہے"
@@ -13926,6 +13938,9 @@ msgstr "{name} میں کتنے سارے الفاظ۔"
 msgid "Some affected pages could not be listed. Search for links to the old path shown above and fix them by hand."
 msgstr "کچھ متاثرہ صفحات کی فہرست نہیں بنائی جا سکی۔ اوپر دکھائے گئے پرانے راستے کے لنکس تلاش کریں اور انہیں دستی طور پر درست کریں۔"
 
+msgid "Some agent chats are still running. Answer any that need you in OpenKnowledge, or choose Relaunch now there to stop them and install."
+msgstr "کچھ ایجنٹ چیٹس ابھی چل رہی ہیں۔ OpenKnowledge میں جنہیں آپ کی ضرورت ہے ان کا جواب دیں، یا انہیں روک کر نصب کرنے کے لیے وہاں \"ابھی دوبارہ چلائیں\" منتخب کریں۔"
+
 msgid "Some brains could not be searched. Try again later."
 msgstr "کچھ دماغوں میں تلاش نہیں ہو سکی۔ بعد میں دوبارہ کوشش کریں۔"
 
@@ -14338,6 +14353,9 @@ msgstr "سائز کی حد پر رک گئی۔"
 msgid "Stopped at the time limit."
 msgstr "وقت کی حد پوری ہونے پر رک گئی۔"
 
+msgid "Stopped for an update, then continued"
+msgstr "اپ ڈیٹ کے لیے روکا گیا، پھر جاری رکھا گیا"
+
 msgid "Stopped sharing {fileName} with {name}"
 msgstr "{name} کے ساتھ {fileName} شیئر کرنا بند کر دیا گیا"
 
@@ -14349,6 +14367,9 @@ msgstr "آپ کی منظوری کا انتظار بند کر دیا"
 
 msgid "Stopping"
 msgstr "روکا جا رہا ہے"
+
+msgid "Stopping agents…"
+msgstr "ایجنٹس روکے جا رہے ہیں…"
 
 msgid "Stopping won't delete the cloud brain. Your files stay on this computer."
 msgstr "سیٹ اپ روکنے سے کلاؤڈ کا دماغ حذف نہیں ہوگا۔ آپ کی فائلیں اسی کمپیوٹر پر رہیں گی۔"
@@ -17480,6 +17501,9 @@ msgstr "کارڈ اپ ڈیٹ کریں"
 msgid "Update Downloaded"
 msgstr "اپ ڈیٹ ڈاؤن لوڈ ہو گیا"
 
+msgid "Update installs when your agents finish"
+msgstr "آپ کے ایجنٹس کے مکمل ہونے پر اپ ڈیٹ نصب ہوگا"
+
 msgid "Update OpenKnowledge before applying this review. Nothing in this batch was applied."
 msgstr "یہ جائزہ لاگو کرنے سے پہلے OpenKnowledge اپ ڈیٹ کریں۔ اس بیچ کی کوئی تبدیلی لاگو نہیں ہوئی۔"
 
@@ -17533,6 +17557,9 @@ msgstr "نیا ورژن استعمال کرنے کے لیے یہ ایپ اپ ڈ�
 
 msgid "Update to keep working."
 msgstr "کام جاری رکھنے کے لیے اپ ڈیٹ کریں۔"
+
+msgid "Update Waiting for Agents"
+msgstr "اپ ڈیٹ ایجنٹس کا انتظار کر رہا ہے"
 
 msgid "Updated {name} from {source}"
 msgstr "{name} {source} سے اپ ڈیٹ ہو گئی"
@@ -17943,6 +17970,9 @@ msgstr "اس ڈیوائس پر یہ متن محفوظ کرنے سے پہلے آ�
 
 msgid "Waiting for your approval"
 msgstr "آپ کی منظوری کا انتظار ہے"
+
+msgid "Waiting on you"
+msgstr "آپ کے منتظر"
 
 msgid "Waiting since {since}"
 msgstr "{since} سے انتظار جاری ہے"

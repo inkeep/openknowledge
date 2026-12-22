@@ -5,6 +5,7 @@ import {
 import type {
   AttachmentPart,
   ElicitationOutcome,
+  QueuedMessage,
   ThreadAttachmentCapabilities,
   ThreadAuthTerminalLaunch,
   ThreadClientFrame,
@@ -145,6 +146,7 @@ const CHANNEL_WAIT_MS = 8_000;
 const CREATE_REPEAT_MAX_AGE_MS = 5 * 60_000;
 const ARCHIVE_TIMEOUT_MS = 15_000;
 const QUEUE_EDIT_TIMEOUT_MS = 10_000;
+const HELD_TAKE_TIMEOUT_MS = 10_000;
 const CONFIGURE_TIMEOUT_MS = 60_000;
 
 type ErrorFrame = Extract<ThreadServerFrame, { op: 'error' }>;
@@ -1265,6 +1267,32 @@ export class AgentThreadClient {
     return promise;
   }
 
+  takeHeldAfterUpdate(
+    threadId: string,
+    stage: (messages: readonly QueuedMessage[]) => void,
+  ): Promise<boolean> {
+    this.reqCounter += 1;
+    const reqId = `held-take-${this.reqCounter}`;
+    if (!this.send({ op: 'held_take', threadId, reqId })) return Promise.resolve(false);
+    return new Promise<boolean>((resolve) => {
+      this.pending.open(
+        'held-take',
+        { reqId, threadId, timeoutMs: HELD_TAKE_TIMEOUT_MS },
+        (ending) => {
+          if (ending.kind !== 'answered') {
+            resolve(false);
+            return;
+          }
+          if (ending.answer.length > 0) {
+            stage(ending.answer);
+            this.send({ op: 'held_staged', threadId, reqId });
+          }
+          resolve(true);
+        },
+      );
+    });
+  }
+
   holdQueued(threadId: string, id: string, held: boolean, pause?: 'edit'): void {
     this.send(
       pause === undefined
@@ -1974,6 +2002,10 @@ export class AgentThreadClient {
       }
       case 'queue_edited': {
         this.pending.answer('queue-edit', frame.reqId, null);
+        return;
+      }
+      case 'held_taken': {
+        this.pending.answer('held-take', frame.reqId, frame.messages);
         return;
       }
       case 'configured': {

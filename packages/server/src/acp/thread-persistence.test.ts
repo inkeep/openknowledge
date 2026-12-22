@@ -299,6 +299,38 @@ describe('ThreadPersistenceStore', () => {
     }
   });
 
+  test('an after-update record is read back only when well formed', async () => {
+    const store = await makeStore();
+    const afterUpdate = {
+      cutOffAtSeq: 7,
+      midTool: true,
+      messages: [{ id: 'q1', content: 'next', ts: 3, held: true }],
+    };
+    writeFileSync(store.metaPath(T1), JSON.stringify({ ...meta(T1), afterUpdate }));
+    for (const [threadId, planted] of [
+      [MINE, null],
+      [OTHER, { cutOffAtSeq: -1 }],
+      [LEGACY, { messages: [{ id: 'q1', ts: 3 }] }],
+      [TL, { messages: 'next' }],
+      [TD, { cutOffAtSeq: 7, midTool: false }],
+      [NEVER, { midTool: true, messages: [] }],
+    ] as const) {
+      writeFileSync(
+        store.metaPath(threadId),
+        JSON.stringify({ ...meta(threadId), afterUpdate: planted }),
+      );
+    }
+    writeFileSync(store.metaPath(TN), JSON.stringify(meta(TN)));
+
+    const byId = new Map((await store.scan()).map((m) => [m.info.threadId, m]));
+
+    expect(byId.get(T1)?.afterUpdate).toEqual(afterUpdate);
+    for (const threadId of [MINE, OTHER, LEGACY, TL, TD, NEVER, TN]) {
+      expect(byId.get(threadId)).toBeDefined();
+      expect(byId.get(threadId)?.afterUpdate).toBeUndefined();
+    }
+  });
+
   test('a meta missing a field with no safe substitute is still skipped', async () => {
     const store = await makeStore();
     store.queueMetaWrite(T1, meta(T1));

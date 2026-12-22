@@ -15,6 +15,7 @@ import type {
   AgentHostIncoming,
   AgentHostOutgoing,
   TerminalSessionId,
+  UpdateHoldReport,
 } from '../../shared/agent-host.ts';
 import { type SendableWebContents, sendToRenderer } from '../../shared/ipc-send.ts';
 import type { DesktopLogger } from '../desktop-logger.ts';
@@ -111,6 +112,10 @@ export function broadcastAgentHostStopped(
     if (!webContents.isDestroyed()) sendToRenderer(webContents, 'ok:agents:stopped', undefined);
 }
 
+export type UpdateHoldRequest = Extract<AgentHostIncoming, { type: 'update' }>['request'];
+
+export type UpdateHoldReply = UpdateHoldReport | { readonly kind: 'host-gone' };
+
 export interface AgentHostChild {
   on(event: 'message', listener: (message: AgentHostOutgoing) => void): void;
   on(event: 'spawn', listener: () => void): void;
@@ -167,6 +172,13 @@ export function createAgentHost({
     AGENT_HOST_REPLY_TIMEOUT_MS,
     'The agent host did not register the brain in time.',
   );
+  let holdEpoch = 0;
+  let holdListener: { epoch: number; onReport: (reply: UpdateHoldReply) => void } | undefined;
+  const hostGone = (): void => {
+    const listener = holdListener;
+    holdListener = undefined;
+    listener?.onReport({ kind: 'host-gone' });
+  };
 
   const waitForExit = async (closing: RetiringHost, request: 'endpoint' | 'terminal') => {
     const deadline = Promise.withResolvers<never>();
@@ -209,12 +221,15 @@ export function createAgentHost({
             terminalFolders.resolve(message.requestId, message.folder);
           if (message?.type === 'terminal-folder-failed')
             terminalFolders.reject(message.requestId, new Error(message.reason));
+          if (message?.type === 'update-hold' && message.epoch === holdListener?.epoch)
+            holdListener.onReport(message.hold);
         });
         started.on('exit', (code) => {
           terminalFolders.hostExited(started, code);
           registrations.hostExited(started, code);
           if (child !== started) return;
           child = undefined;
+          hostGone();
           if (retiring) {
             clearTimeout(retiring.escalation);
             const { retryEndpoint } = retiring;
@@ -362,6 +377,25 @@ export function createAgentHost({
           sessionId,
         });
       });
+    },
+    update(request: UpdateHoldRequest, onReport: (reply: UpdateHoldReply) => void): void {
+      const running = child;
+      const started = ready;
+      if (running === undefined || started === undefined || retiring) {
+        holdListener = undefined;
+        onReport({ kind: 'host-gone' });
+        return;
+      }
+      holdEpoch += 1;
+      const epoch = holdEpoch;
+      holdListener = { epoch, onReport };
+      void started.then(
+        () => {
+          if (child === running && !retiring)
+            running.postMessage({ type: 'update', epoch, request });
+        },
+        () => undefined,
+      );
     },
     stop,
   };

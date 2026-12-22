@@ -52,6 +52,7 @@ export {
   ThreadPersistenceStore,
 } from './acp/thread-persistence.ts';
 export { attachAcpThreadSocket } from './acp/thread-socket.ts';
+export { AFTER_UPDATE_NOTE, type UpdateHoldSignal } from './acp/update-hold.ts';
 export { captureEffect, type EffectValue, MAX_EFFECT_DELTA_CHARS } from './activity-log.ts';
 export { AGENT_ID_MAX_LEN, AGENT_ID_RE, toBroadcasterKey, validateAgentId } from './agent-id.ts';
 export { AgentPresenceBroadcaster, BROADCASTER_EVICTION_MS } from './agent-presence.ts';

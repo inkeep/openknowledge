@@ -22,6 +22,8 @@ export function transcriptItemId(item: RenderedItem, index: number): string {
       return `notice:${index}`;
     case 'agent_notice':
       return `agent-notice:${index}`;
+    case 'divider':
+      return `divider:${index}`;
   }
 }
 

@@ -101,7 +101,7 @@ test('update asks the running app to install and reports what it is doing', asyn
   }));
   expect(await cli(dir, ['update'])).toEqual({
     code: 0,
-    out: 'Updating OpenKnowledge from 0.81.4 to 0.82.0. The app relaunches when the update is ready.\n',
+    out: 'Updating OpenKnowledge from 0.81.4 to 0.82.0. The app relaunches when the update is ready and your agents finish. Open the app to see any agent that needs you.\n',
     err: '',
   });
   expect(asked).toEqual([true]);

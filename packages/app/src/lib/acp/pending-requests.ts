@@ -1,4 +1,5 @@
 import type {
+  QueuedMessage,
   ThreadAuthTerminalLaunch,
   ThreadErrorCode,
   ThreadInfo,
@@ -13,6 +14,7 @@ export interface PendingAnswers {
   readonly authenticate: ThreadInfo;
   readonly 'terminal-auth': ThreadAuthTerminalLaunch;
   readonly 'queue-edit': null;
+  readonly 'held-take': QueuedMessage[];
   readonly configure: boolean;
   readonly message: null;
 }
@@ -26,6 +28,7 @@ const KINDS: { readonly [Kind in PendingRequestKind]: Kind } = {
   authenticate: 'authenticate',
   'terminal-auth': 'terminal-auth',
   'queue-edit': 'queue-edit',
+  'held-take': 'held-take',
   configure: 'configure',
   message: 'message',
 };
@@ -108,6 +111,7 @@ export class PendingRequests {
     authenticate: new Map(),
     'terminal-auth': new Map(),
     'queue-edit': new Map(),
+    'held-take': new Map(),
     configure: new Map(),
     message: new Map(),
   };

@@ -7543,6 +7543,9 @@ msgstr "Held"
 msgid "Held — each sends only when you release it"
 msgstr "Held — each sends only when you release it"
 
+msgid "Held until after the update"
+msgstr "Held until after the update"
+
 msgid "Hello, world!"
 msgstr "Hello, world!"
 
@@ -10893,6 +10896,9 @@ msgstr "Opening..."
 msgid "OpenKnowledge"
 msgstr "OpenKnowledge"
 
+msgid "OpenKnowledge {version} installs when your agents finish."
+msgstr "OpenKnowledge {version} installs when your agents finish."
+
 msgid "OpenKnowledge {version} is downloaded and ready."
 msgstr "OpenKnowledge {version} is downloaded and ready."
 
@@ -12145,6 +12151,9 @@ msgstr "Relaunch"
 msgid "Relaunch failed — please restart manually"
 msgstr "Relaunch failed — please restart manually"
 
+msgid "Relaunch now"
+msgstr "Relaunch now"
+
 msgid "Relaunch to finish."
 msgstr "Relaunch to finish."
 
@@ -12868,6 +12877,9 @@ msgstr "Run them"
 
 msgid "running"
 msgstr "running"
+
+msgid "Running a background command"
+msgstr "Running a background command"
 
 msgid "Runs a shell command"
 msgstr "Runs a shell command"
@@ -13926,6 +13938,9 @@ msgstr "So many words in {name}."
 msgid "Some affected pages could not be listed. Search for links to the old path shown above and fix them by hand."
 msgstr "Some affected pages could not be listed. Search for links to the old path shown above and fix them by hand."
 
+msgid "Some agent chats are still running. Answer any that need you in OpenKnowledge, or choose Relaunch now there to stop them and install."
+msgstr "Some agent chats are still running. Answer any that need you in OpenKnowledge, or choose Relaunch now there to stop them and install."
+
 msgid "Some brains could not be searched. Try again later."
 msgstr "Some brains could not be searched. Try again later."
 
@@ -14338,6 +14353,9 @@ msgstr "Stopped at the size limit."
 msgid "Stopped at the time limit."
 msgstr "Stopped at the time limit."
 
+msgid "Stopped for an update, then continued"
+msgstr "Stopped for an update, then continued"
+
 msgid "Stopped sharing {fileName} with {name}"
 msgstr "Stopped sharing {fileName} with {name}"
 
@@ -14349,6 +14367,9 @@ msgstr "Stopped waiting for your approval"
 
 msgid "Stopping"
 msgstr "Stopping"
+
+msgid "Stopping agents…"
+msgstr "Stopping agents…"
 
 msgid "Stopping won't delete the cloud brain. Your files stay on this computer."
 msgstr "Stopping won't delete the cloud brain. Your files stay on this computer."
@@ -17480,6 +17501,9 @@ msgstr "Update card"
 msgid "Update Downloaded"
 msgstr "Update Downloaded"
 
+msgid "Update installs when your agents finish"
+msgstr "Update installs when your agents finish"
+
 msgid "Update OpenKnowledge before applying this review. Nothing in this batch was applied."
 msgstr "Update OpenKnowledge before applying this review. Nothing in this batch was applied."
 
@@ -17533,6 +17557,9 @@ msgstr "Update this app to use the newer version"
 
 msgid "Update to keep working."
 msgstr "Update to keep working."
+
+msgid "Update Waiting for Agents"
+msgstr "Update Waiting for Agents"
 
 msgid "Updated {name} from {source}"
 msgstr "Updated {name} from {source}"
@@ -17943,6 +17970,9 @@ msgstr "Waiting for your account to load before saving this text on this device.
 
 msgid "Waiting for your approval"
 msgstr "Waiting for your approval"
+
+msgid "Waiting on you"
+msgstr "Waiting on you"
 
 msgid "Waiting since {since}"
 msgstr "Waiting since {since}"

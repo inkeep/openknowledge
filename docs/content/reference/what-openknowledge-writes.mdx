@@ -172,6 +172,7 @@ Use [**Start at login**](./configuration.mdx#start-at-login) to choose what open
 | `threads/` | In-app agent conversations. |
 | `agents/` | Agent settings and command shortcuts. |
 | `agent-sessions/workspaces/` | Chat and terminal working folders, temporary skills and launch logs. |
+| `agent-host/after-update.json` | Brains whose stopped chats continue after an update relaunch. Removed once they start. |
 | `uploads/`, `attachment-staging/` | Local copies of files attached to chats. Attaching a file doesn't upload it to a cloud brain. |
 
 On macOS and Linux, signed-in chats and terminals use short-lived tokens in temporary `sign-in.json` files. The app removes them when the session ends. Don't share these files.

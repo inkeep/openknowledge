@@ -77,7 +77,9 @@ import type {
   OkUpdateManualCheckInfo,
   OkUpdateRelaunchFailedInfo,
   OkUpdateRelaunchingInfo,
+  OkUpdateRelaunchOptions,
   OkUpdateStuckHintInfo,
+  OkUpdateWaitingForAgentsInfo,
   OkWhatsNewInfo,
   WindowTargetDelivery,
 } from '../shared/bridge-contract.ts';
@@ -544,6 +546,12 @@ const bridge: Omit<OkDesktopBridge, 'windowKind'> = {
     const listener = (_event: IpcRendererEvent, info: OkUpdateManualCheckInfo) => cb(info);
     ipcRenderer.on('ok:update:manual-check', listener);
     return () => ipcRenderer.removeListener('ok:update:manual-check', listener);
+  },
+
+  onUpdateWaitingForAgents(cb: (info: OkUpdateWaitingForAgentsInfo) => void) {
+    const listener = (_event: IpcRendererEvent, info: OkUpdateWaitingForAgentsInfo) => cb(info);
+    ipcRenderer.on('ok:update:waiting-for-agents', listener);
+    return () => ipcRenderer.removeListener('ok:update:waiting-for-agents', listener);
   },
 
   onAboutChanged(cb: () => void) {
@@ -1490,10 +1498,17 @@ const bridge: Omit<OkDesktopBridge, 'windowKind'> = {
   },
 
   update: {
-    relaunchNow: async () => {
-      const result = await dispatchUpdate({ kind: 'relaunch-now' });
+    relaunchNow: async (options?: OkUpdateRelaunchOptions) => {
+      const result = await dispatchUpdate(
+        options?.agents === undefined
+          ? { kind: 'relaunch-now' }
+          : { kind: 'relaunch-now', agents: options.agents },
+      );
       const { kind: _kind, ...outcome } = result;
       return outcome;
+    },
+    cancelRelaunch: async () => {
+      await dispatchUpdate({ kind: 'relaunch-cancel' });
     },
     checkNow: async (options?: OkUpdateCheckNowOptions) => {
       await dispatchUpdate({ kind: 'check-now', ...options });

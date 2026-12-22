@@ -8,6 +8,7 @@ import {
   firstMessageWaiting,
   isThreadSavedLogFailureReason,
   nextFirstMessageState,
+  type QueuedMessage,
   type ThreadEvent,
   type ThreadInfo,
   type ThreadSavedLogFailureReason,
@@ -67,6 +68,13 @@ export interface PersistedThreadMeta {
   envFingerprint?: string | null;
   savedLogFailure?: ThreadSavedLogFailure;
   untitledTitle?: string;
+  afterUpdate?: AfterUpdate;
+}
+
+export interface AfterUpdate {
+  readonly cutOffAtSeq?: number;
+  readonly midTool?: true;
+  readonly messages?: readonly QueuedMessage[];
 }
 
 export interface ResolvedEventLog {
@@ -419,6 +427,17 @@ export class ThreadPersistenceStore {
           delete parsed.savedLogFailure;
         }
       }
+      if (parsed.afterUpdate !== undefined) {
+        const afterUpdate = parseAfterUpdate(parsed.afterUpdate);
+        if (afterUpdate !== null) parsed.afterUpdate = afterUpdate;
+        else {
+          this.log.warn(
+            { path },
+            '[acp-persist] thread meta has an unusable after-update record; reading the chat without it',
+          );
+          delete parsed.afterUpdate;
+        }
+      }
       const meta = parsed as PersistedThreadMeta;
       const threadId = meta.info.threadId;
       if (seen.has(threadId)) continue;
@@ -559,6 +578,48 @@ function isSavedLogFailure(value: unknown): value is ThreadSavedLogFailure {
   const { reason, since } = value as Partial<Record<keyof ThreadSavedLogFailure, unknown>>;
   return (
     isThreadSavedLogFailureReason(reason) && typeof since === 'number' && Number.isFinite(since)
+  );
+}
+
+function parseAfterUpdate(value: unknown): AfterUpdate | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
+  const { cutOffAtSeq, midTool, messages } = value as Partial<Record<keyof AfterUpdate, unknown>>;
+  if (cutOffAtSeq !== undefined && !isSeq(cutOffAtSeq)) return null;
+  if (midTool !== undefined && (midTool !== true || cutOffAtSeq === undefined)) return null;
+  if (messages !== undefined && !isQueuedMessageList(messages)) return null;
+  return {
+    ...(cutOffAtSeq === undefined ? {} : { cutOffAtSeq }),
+    ...(midTool === undefined ? {} : { midTool }),
+    ...(messages === undefined ? {} : { messages }),
+  };
+}
+
+function isQueuedMessageList(value: unknown): value is readonly QueuedMessage[] {
+  return Array.isArray(value) && value.every(isQueuedMessage);
+}
+
+function isSeq(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+}
+
+function isQueuedMessage(value: unknown): value is QueuedMessage {
+  if (typeof value !== 'object' || value === null) return false;
+  const { id, content, shownAs, attachments, resendOfSeq, ts, held } = value as Partial<
+    Record<keyof QueuedMessage, unknown>
+  >;
+  return (
+    typeof id === 'string' &&
+    typeof content === 'string' &&
+    typeof ts === 'number' &&
+    Number.isFinite(ts) &&
+    (shownAs === undefined || typeof shownAs === 'string') &&
+    (attachments === undefined ||
+      (Array.isArray(attachments) &&
+        attachments.every(
+          (part) => typeof part === 'object' && part !== null && typeof part.kind === 'string',
+        ))) &&
+    (resendOfSeq === undefined || isSeq(resendOfSeq)) &&
+    (held === undefined || typeof held === 'boolean')
   );
 }
 

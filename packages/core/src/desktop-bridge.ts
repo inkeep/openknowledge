@@ -15,6 +15,7 @@ import type { ApplyReport } from './agent-registry/apply.ts';
 import type { HandoffHostPlatform } from './agent-registry/schema.ts';
 import type { HostSnapshot } from './agent-registry/snapshot.ts';
 import type { AssetPathRefusalReason } from './asset-naming/policy.ts';
+import type { AppChat } from './background-host/control/app-chats.ts';
 import { COLLABORATION_REJECTION } from './cloud-request-headers.ts';
 import type { CreateNewBannerKind } from './constants/create-new-banner.ts';
 import type { EditorId } from './constants/editors.ts';
@@ -2908,11 +2909,37 @@ export interface OkUpdateDownloadProgressInfo {
 export type OkUpdateRelaunchBlockedReason = 'cloud-recovery-held' | 'cloud-drain-incomplete';
 
 export type OkUpdateRelaunchResult =
-  | { readonly ok: true; readonly status: 'installing' | 'not-pending' | 'manual' }
+  | {
+      readonly ok: true;
+      readonly status: 'installing' | 'not-pending' | 'manual' | 'waiting-for-agents';
+    }
   | {
       readonly ok: false;
       readonly reason: OkUpdateRelaunchBlockedReason | 'settings-unreadable' | 'already-installing';
     };
+
+export type OkUpdateRelaunchAgents = 'wait' | 'stop';
+
+export interface OkUpdateRelaunchOptions {
+  readonly agents?: OkUpdateRelaunchAgents;
+}
+
+export interface OkUpdateWaitingForAgentsInfo {
+  readonly version: string;
+  readonly phase: 'waiting' | 'stopping' | 'ended';
+  readonly chats: readonly OkUpdateWaitingChat[];
+}
+
+export const UPDATE_BLOCKER_REASONS = ['working', 'background-command', 'needs-you'] as const;
+
+export type UpdateBlockerReason = (typeof UPDATE_BLOCKER_REASONS)[number];
+
+export interface OkUpdateWaitingChat {
+  readonly threadId: string;
+  readonly brain: AppChat['brain'];
+  readonly title: string;
+  readonly why: UpdateBlockerReason;
+}
 
 export interface OkUpdateRelaunchFailedInfo {
   readonly version: string;
@@ -3685,6 +3712,7 @@ export interface OkDesktopBridge {
   onWhatsNewDismissed(cb: (info: { readonly version: string }) => void): OkUnsubscribe;
   onUpdateStuckHint(cb: (info: OkUpdateStuckHintInfo) => void): OkUnsubscribe;
   onUpdateManualCheck(cb: (info: OkUpdateManualCheckInfo) => void): OkUnsubscribe;
+  onUpdateWaitingForAgents(cb: (info: OkUpdateWaitingForAgentsInfo) => void): OkUnsubscribe;
   onAboutChanged(cb: () => void): OkUnsubscribe;
   onDeepLink(cb: (evt: OkDeepLinkPayload) => void): OkUnsubscribe;
 
@@ -3936,7 +3964,8 @@ export interface OkDesktopBridge {
   };
 
   update: {
-    relaunchNow(): Promise<OkUpdateRelaunchResult>;
+    relaunchNow(options?: OkUpdateRelaunchOptions): Promise<OkUpdateRelaunchResult>;
+    cancelRelaunch(): Promise<void>;
     checkNow(options?: OkUpdateCheckNowOptions): Promise<void>;
     dismissWhatsNew(version: string): Promise<void>;
     dismissDownloaded(version: string): Promise<void>;

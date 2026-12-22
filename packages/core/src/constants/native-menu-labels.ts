@@ -77,6 +77,10 @@ export const NATIVE_MENU_LABELS = {
   updateDownloadedDetail:
     "It may install the next time you quit OpenKnowledge. If it doesn't, download the latest build from {releasesUrl}.",
   updateDownloadedDetailLinux: 'To install it, download the latest build from {releasesUrl}.',
+  updateWaitingForAgentsTitle: 'Update Waiting for Agents',
+  updateWaitingForAgentsMessage: 'OpenKnowledge {version} installs when your agents finish.',
+  updateWaitingForAgentsDetail:
+    'Some agent chats are still running. Answer any that need you in OpenKnowledge, or choose Relaunch now there to stop them and install.',
   chooseFolder: 'Choose folder',
   moveNeedsAttention: 'Move to cloud needs attention',
   moveFolderNotSyncing: "The brain was made, but this folder isn't syncing with it yet.",

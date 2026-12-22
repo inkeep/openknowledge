@@ -172,6 +172,7 @@ import {
   threadRefusalOf,
   useAgentThread,
   useAgentThreadClient,
+  useAgentThreadConnection,
   useAgentThreadDeliversOpenFile,
   useAgentThreadModel,
 } from '@/lib/acp/thread-client';
@@ -181,6 +182,7 @@ import {
   hasStagedStoredThreadDraft,
   registerThreadDraftReader,
   requestThreadDraftSend,
+  stageThreadDraft,
   stageThreadDraftContent,
   subscribeStagedThreadDraft,
   subscribeStagedThreadDraftContent,
@@ -929,6 +931,22 @@ export function ThreadView({
       stopStaging();
     };
   }, [info.threadId]);
+
+  const heldAfterUpdate = info.heldAfterUpdate ?? 0;
+  const connection = useAgentThreadConnection();
+  const takenHeldRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (heldAfterUpdate <= 0 || connection !== 'open') return;
+    const claim = `${info.threadId}:${heldAfterUpdate}`;
+    if (takenHeldRef.current === claim) return;
+    takenHeldRef.current = claim;
+    const threadId = info.threadId;
+    void client
+      .takeHeldAfterUpdate(threadId, (messages) => stageHeldMessages(threadId, messages))
+      .then((answered) => {
+        if (!answered && takenHeldRef.current === claim) takenHeldRef.current = null;
+      });
+  }, [client, info.threadId, heldAfterUpdate, connection]);
 
   useEffect(() => {
     if (window.okDesktop !== undefined || info.promptCapabilities == null || imagesAccepted) return;
@@ -3410,7 +3428,23 @@ function ThreadItem({
       );
     case 'agent_notice':
       return <AgentNoticeCard item={item} />;
+    case 'divider':
+      return <ThreadDivider />;
   }
+}
+
+function ThreadDivider(): ReactNode {
+  const { t } = useLingui();
+  return (
+    <div
+      className="flex items-center gap-3 py-1 text-xs text-muted-foreground"
+      data-testid="agent-thread-divider"
+    >
+      <span aria-hidden="true" className="h-px flex-1 bg-border" />
+      <span>{t`Stopped for an update, then continued`}</span>
+      <span aria-hidden="true" className="h-px flex-1 bg-border" />
+    </div>
+  );
 }
 
 function AgentNoticeCard({
@@ -5881,6 +5915,7 @@ function ThreadComposer({
             queue={queue}
             status={info.status}
             turnActive={turnActive}
+            heldForUpdate={info.heldForUpdate === true}
             steerMode={info.steerMode}
           />
         ) : null}
@@ -6004,7 +6039,7 @@ function ThreadComposer({
                 </Tooltip>
               ) : canQueue ? (
                 <>
-                  {!isEmpty ? (
+                  {!isEmpty && info.heldForUpdate !== true ? (
                     <Tooltip>
                       <TooltipTrigger
                         render={
@@ -6027,7 +6062,11 @@ function ThreadComposer({
                   ) : null}
                   <Tooltip>
                     <TooltipTrigger render={sendButton} />
-                    <TooltipContent side="top">{t`Queues behind the running turn`}</TooltipContent>
+                    <TooltipContent side="top">
+                      {info.heldForUpdate === true
+                        ? t`Held until after the update`
+                        : t`Queues behind the running turn`}
+                    </TooltipContent>
                   </Tooltip>
                 </>
               ) : (
@@ -6046,12 +6085,14 @@ function QueuedMessageList({
   queue,
   status,
   turnActive,
+  heldForUpdate,
   steerMode,
 }: {
   threadId: string;
   queue: readonly QueuedMessage[];
   status: ThreadInfo['status'];
   turnActive: boolean;
+  heldForUpdate: boolean;
   steerMode: SteerMode | undefined;
 }): ReactNode {
   const { t } = useLingui();
@@ -6081,7 +6122,7 @@ function QueuedMessageList({
         className="px-1 font-medium text-[10px] text-muted-foreground/70 uppercase tracking-wide"
         data-testid="agent-thread-queue-heading"
       >
-        {heading}
+        {heldForUpdate && canSend ? t`Held until after the update` : heading}
       </span>
       {queue.map((message) => (
         <QueuedMessageRow
@@ -6089,7 +6130,7 @@ function QueuedMessageList({
           threadId={threadId}
           message={message}
           canSend={canSend}
-          turnActive={turnActive}
+          canSendNow={turnActive && !heldForUpdate}
           steerMode={steerMode}
           onEditChange={onEditChange}
         />
@@ -6098,18 +6139,28 @@ function QueuedMessageList({
   );
 }
 
+function stageHeldMessages(threadId: string, messages: readonly QueuedMessage[]): void {
+  const text = messages
+    .map((message) => message.shownAs ?? message.content)
+    .filter((shown) => shown.trim() !== '')
+    .join('\n\n');
+  stageThreadDraft(threadId, text);
+  const attachments = messages.flatMap((message) => message.attachments ?? []);
+  if (attachments.length > 0) stageThreadDraftContent(threadId, { attachments });
+}
+
 function QueuedMessageRow({
   threadId,
   message,
   canSend,
-  turnActive,
+  canSendNow,
   steerMode,
   onEditChange,
 }: {
   threadId: string;
   message: QueuedMessage;
   canSend: boolean;
-  turnActive: boolean;
+  canSendNow: boolean;
   steerMode: SteerMode | undefined;
   onEditChange: (id: string, heldBefore: boolean | null) => void;
 }): ReactNode {
@@ -6241,7 +6292,7 @@ function QueuedMessageRow({
           </Button>
         </>
       ) : null}
-      {turnActive ? (
+      {canSendNow ? (
         <Tooltip>
           <TooltipTrigger
             render={
