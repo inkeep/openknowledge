@@ -13802,7 +13802,7 @@ Homepage: https://github.com/syntax-tree/hast-util-phrasing
 
 Copyright (c) 2016 Titus Wormer <tituswormer@gmail.com>
 
-### `hast-util-raw@9.1.0`
+### `hast-util-raw@9.2.2`
 Homepage: https://github.com/syntax-tree/hast-util-raw
 
 Copyright (c) Titus Wormer <tituswormer@gmail.com>
@@ -15113,7 +15113,7 @@ Homepage: https://github.com/nodeca/pako
 
 Copyright (C) 2014-2017 by Vitaly Puzrin and Andrei Tuputcyn
 
-### `papaparse@5.7.0`
+### `papaparse@5.7.2`
 Homepage: https://www.papaparse.com/
 
 Copyright (c) 2015 Matthew Holt
@@ -15127,11 +15127,6 @@ Copyright (c) Titus Wormer <mailto:tituswormer@gmail.com>
 Homepage: https://github.com/sindresorhus/parse-ms
 
 Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (https://sindresorhus.com)
-
-### `parse5@7.3.0`
-Homepage: https://parse5.js.org
-
-Copyright (c) 2013-2019 Ivan Nikulin (ifaaan@gmail.com, https://github.com/inikulin)
 
 ### `parse5@8.1.1`
 Homepage: https://parse5.js.org
@@ -16661,7 +16656,7 @@ Homepage: https://github.com/chalk/wrap-ansi
 
 Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (https://sindresorhus.com)
 
-### `ws@8.23.2`
+### `ws@8.23.4`
 Homepage: https://github.com/websockets/ws
 
 Copyright (c) 2011 Einar Otto Stangvik <einaros@gmail.com> Copyright (c) 2013 Arnout Kazemier and contributors Copyright (c) 2016 Luigi Pinca and contributors
@@ -17410,11 +17405,6 @@ Homepage: https://github.com/motdotla/dotenv#readme
 Copyright (c) 2015, Scott Motte
 
 ### `entities@4.5.0`
-Homepage: https://github.com/fb55/entities
-
-Copyright (c) Felix Böhm
-
-### `entities@6.0.1`
 Homepage: https://github.com/fb55/entities
 
 Copyright (c) Felix Böhm
