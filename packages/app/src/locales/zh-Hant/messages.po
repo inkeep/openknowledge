@@ -15933,8 +15933,8 @@ msgstr "他們接受邀請後會加入 {0}，並在這裡取得角色。"
 msgid "They keep Editor access as a member of {workspaceName}."
 msgstr "對方是 {workspaceName} 的成員，仍保留編輯者存取權。"
 
-msgid "They lose access to it."
-msgstr "對方將無法再存取。"
+msgid "They lose access to it, except pages shared separately."
+msgstr "除了個別共用的頁面，對方將無法再存取。"
 
 msgid "They may come from someone else, such as a repository you downloaded."
 msgstr "這些檔案可能來自他人，例如你下載的儲存庫。"
@@ -18976,8 +18976,8 @@ msgstr "上傳完成後將會登出。"
 msgid "You'll lose access to everything in this workspace."
 msgstr "你將失去對此工作區中所有內容的存取權。"
 
-msgid "You'll lose access to it."
-msgstr "你將無法再存取。"
+msgid "You'll lose access to it, except pages shared separately."
+msgstr "除了個別共用的頁面，你將無法再存取。"
 
 msgid "You'll lose access to its brains."
 msgstr "你將失去對其中大腦的存取權。"

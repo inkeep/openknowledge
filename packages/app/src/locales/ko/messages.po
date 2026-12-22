@@ -15933,8 +15933,8 @@ msgstr "초대를 수락하면 {0}에 참여하고 여기에서 역할을 받습
 msgid "They keep Editor access as a member of {workspaceName}."
 msgstr "{workspaceName}의 멤버로서 편집자 접근 권한은 유지됩니다."
 
-msgid "They lose access to it."
-msgstr "접근 권한을 잃게 됩니다."
+msgid "They lose access to it, except pages shared separately."
+msgstr "별도로 공유된 페이지를 제외하고 접근 권한을 잃게 됩니다."
 
 msgid "They may come from someone else, such as a repository you downloaded."
 msgstr "다른 사람이 만든 파일일 수 있습니다. 예를 들어 다운로드한 저장소에서 온 것일 수 있습니다."
@@ -18976,8 +18976,8 @@ msgstr "업로드가 완료되면 로그아웃됩니다."
 msgid "You'll lose access to everything in this workspace."
 msgstr "이 워크스페이스의 모든 항목에 대한 액세스 권한을 잃게 됩니다."
 
-msgid "You'll lose access to it."
-msgstr "접근 권한을 잃게 됩니다."
+msgid "You'll lose access to it, except pages shared separately."
+msgstr "별도로 공유된 페이지를 제외하고 접근 권한을 잃게 됩니다."
 
 msgid "You'll lose access to its brains."
 msgstr "해당 브레인에 대한 액세스 권한을 잃게 됩니다."

@@ -15933,8 +15933,8 @@ msgstr "आमंत्रण स्वीकार करने पर वे {
 msgid "They keep Editor access as a member of {workspaceName}."
 msgstr "{workspaceName} के सदस्य के रूप में उनकी संपादक पहुँच बनी रहेगी।"
 
-msgid "They lose access to it."
-msgstr "उनकी पहुँच चली जाएगी।"
+msgid "They lose access to it, except pages shared separately."
+msgstr "अलग से साझा किए गए पेजों को छोड़कर, उनकी पहुँच चली जाएगी।"
 
 msgid "They may come from someone else, such as a repository you downloaded."
 msgstr "ये फ़ाइलें किसी और की ओर से आ सकती हैं, जैसे आपके डाउनलोड किए गए रिपॉज़िटरी से।"
@@ -18976,8 +18976,8 @@ msgstr "अपलोड पूरे होते ही आपको साइ�
 msgid "You'll lose access to everything in this workspace."
 msgstr "आप इस कार्यक्षेत्र में मौजूद हर चीज़ का एक्सेस खो देंगे।"
 
-msgid "You'll lose access to it."
-msgstr "आप इसकी पहुँच खो देंगे।"
+msgid "You'll lose access to it, except pages shared separately."
+msgstr "अलग से साझा किए गए पेजों को छोड़कर, आप इसकी पहुँच खो देंगे।"
 
 msgid "You'll lose access to its brains."
 msgstr "आप उसके ब्रेन का एक्सेस खो देंगे।"

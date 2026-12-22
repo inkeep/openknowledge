@@ -20,6 +20,7 @@ import { queryClient } from '@/lib/data/query-client';
 import {
   installSettingsApi,
   SETTINGS_API_ACCOUNT,
+  type SettingsApiFailure,
   type SettingsApiFake,
   type SettingsApiOptions,
 } from '@/lib/data/settings-api.test-helper';
@@ -565,6 +566,77 @@ describe('invitations for you in the web shell inbox', () => {
     },
   );
 
+  const CANCELED_INVITATION =
+    'This invitation to Design can no longer be used. Ask Ada Park to send you a new one.';
+
+  async function openCanceledBrainInvitation(
+    refusal: SettingsApiFailure = { status: 409, code: 'INVITATION_UNUSABLE' },
+  ) {
+    onTestFinished(closeBannerToasts);
+    renderWithI18n(<BannerToaster />);
+    renderBellAt('/acme', [], { brainInvitationsForYou: [brainInvitationForYou()] });
+    await userEvent.click(await screen.findByRole('button', { name: 'Inbox (1 unread)' }));
+    const popover = screen.getByTestId('inbox-popover');
+    await within(popover).findByText('Design');
+    if (!installed) throw new Error('Missing settings API');
+    installed.replaceEveryAnswer('me.invitations.list', { items: [], nextCursor: null });
+    installed.failNext('me.invitations.accept', refusal);
+    installed.failNext('me.invitations.decline', refusal);
+    return { api: installed, popover };
+  }
+
+  test.each([
+    ['was canceled', { status: 409, code: 'INVITATION_UNUSABLE' }],
+    ['is gone with its brain', { status: 404 }],
+  ] as const)(
+    'accepting a brain invitation that %s says so and takes its row away',
+    async (_reason, refusal) => {
+      const { popover } = await openCanceledBrainInvitation(refusal);
+      await userEvent.click(within(popover).getByRole('button', { name: 'Accept' }));
+      await screen.findByRole('dialog', { name: CANCELED_INVITATION });
+      await waitFor(() => expect(within(popover).queryByText('Design')).toBeNull());
+    },
+  );
+
+  test('a refused brain invitation that is still pending keeps its row and explains itself there', async () => {
+    onTestFinished(closeBannerToasts);
+    renderWithI18n(<BannerToaster />);
+    renderBellAt('/acme', [], { brainInvitationsForYou: [brainInvitationForYou()] });
+    await userEvent.click(await screen.findByRole('button', { name: 'Inbox (1 unread)' }));
+    const panel = within(screen.getByTestId('inbox-popover'));
+    const accept = await panel.findByRole('button', { name: 'Accept' });
+    installed?.failNext('me.invitations.accept', { status: 409, code: 'INVITATION_UNUSABLE' });
+    await userEvent.click(accept);
+    expect((await panel.findByTestId('brain-invitation-refused')).textContent).toBe(
+      'This invitation cannot be accepted right now. Ask Ada Park for a new invitation.',
+    );
+    await waitFor(() => expect(panel.getByRole('button', { name: 'Decline' })).toBeEnabled());
+    expect(panel.getByText('Design')).toBeTruthy();
+    expect(screen.queryByRole('dialog', { name: CANCELED_INVITATION })).toBeNull();
+  });
+
+  test('accepting a canceled brain invitation still says so when the inbox closes first', async () => {
+    const { api, popover } = await openCanceledBrainInvitation();
+    const held = api.hold('me.invitations.accept');
+    try {
+      await userEvent.click(within(popover).getByRole('button', { name: 'Accept' }));
+      await held.reached;
+      await userEvent.keyboard('{Escape}');
+      await waitFor(() => expect(popover.isConnected).toBe(false));
+    } finally {
+      held.release();
+    }
+    await screen.findByRole('dialog', { name: CANCELED_INVITATION });
+    await waitFor(() => expect(bellLabel()).toBe('Inbox'));
+  });
+
+  test('declining a brain invitation that was canceled takes its row away without asking for a new one', async () => {
+    const { popover } = await openCanceledBrainInvitation();
+    await userEvent.click(within(popover).getByRole('button', { name: 'Decline' }));
+    await waitFor(() => expect(within(popover).queryByText('Design')).toBeNull());
+    expect(screen.queryByRole('dialog', { name: CANCELED_INVITATION })).toBeNull();
+  });
+
   test('a decline confirmed after the inbox closes removes only that brain invitation', async () => {
     const design = brainInvitationForYou();
     renderBellAt('/acme', [], {
@@ -746,23 +818,47 @@ describe('invitations for you in the web shell inbox', () => {
     await waitFor(() => expect(bellLabel()).toBe('Inbox (99 unread)'));
   });
 
-  test('the inbox shows its notifications without invitation rows when the invitations read fails', async () => {
-    renderBellAt('/acme', brainEntries(), {
-      invitationsForYou: [invitationForYou('ws_northwind', 'Northwind')],
+  test.each([
+    ['brain', 'Accept', 'Join Northwind'],
+    ['workspace', 'Join Northwind', 'Accept'],
+  ] as const)(
+    'the inbox keeps everything else when %s invitations fail to load, and Try again brings them back',
+    async (failing, missing, kept) => {
+      renderBellAt('/acme', brainEntries(), {
+        invitationsForYou: [invitationForYou('ws_northwind', 'Northwind')],
+        brainInvitationsForYou: [brainInvitationForYou()],
+      });
+      const recover = installed?.failEvery(
+        'me.invitations.list',
+        { status: 400 },
+        (request) => request.params.kind === failing,
+      );
+      await waitFor(() => expect(bellLabel()).toBe('Inbox (3 unread)'));
+      await userEvent.click(await screen.findByTestId('notification-bell'));
+      expect((await entryLabels()).length).toBeGreaterThan(0);
+      const inbox = within(screen.getByTestId('inbox-popover'));
+      await inbox.findByText("Couldn't load invitations.");
+      await inbox.findByRole('button', { name: kept });
+      expect(inbox.queryByRole('button', { name: missing })).toBeNull();
+      recover?.();
+      await userEvent.click(inbox.getByRole('button', { name: 'Try again' }));
+      await inbox.findByRole('button', { name: missing });
+      expect(inbox.queryByText("Couldn't load invitations.")).toBeNull();
+    },
+  );
+
+  test('the inbox says when invitations fail to refresh after it already loaded none', async () => {
+    renderBellAt('/acme', brainEntries());
+    await waitFor(() => expect(bellLabel()).toBe('Inbox (2 unread)'));
+    const keys = settingsKeys(SETTINGS_API_ACCOUNT.id);
+    await waitFor(() => {
+      expect(queryClient.getQueryState(keys.brainOffers())?.status).toBe('success');
+      expect(queryClient.getQueryState(keys.invitationsForYou())?.status).toBe('success');
     });
     installed?.failEvery('me.invitations.list', { status: 400 });
-    await waitFor(() => expect(bellLabel()).toBe('Inbox (2 unread)'));
-    await userEvent.click(await screen.findByTestId('notification-bell'));
-    expect((await entryLabels()).length).toBeGreaterThan(0);
-    await vi.waitFor(() =>
-      expect(
-        queryClient.getQueryState(settingsKeys(SETTINGS_API_ACCOUNT.id).invitationsForYou())
-          ?.status,
-      ).toBe('error'),
-    );
-    expect(
-      within(screen.getByTestId('inbox-popover')).queryByTestId('inbox-invitations'),
-    ).toBeNull();
+    await queryClient.invalidateQueries({ queryKey: keys.brainOffers() });
+    await userEvent.click(screen.getByTestId('notification-bell'));
+    await within(screen.getByTestId('inbox-popover')).findByText("Couldn't load invitations.");
   });
 });
 

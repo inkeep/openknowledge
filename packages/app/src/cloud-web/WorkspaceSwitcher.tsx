@@ -271,7 +271,11 @@ export function WorkspaceSwitcher({
       });
       return;
     }
-    void router.navigate({ to: '/$workspace', params: { workspace: workspace.alias } });
+    void switchToWorkspace(router, {
+      workspace: workspace.alias,
+      name: workspace.name,
+      landing: async () => null,
+    });
   };
   const label = thisComputer?.current ? thisComputer.label : null;
   const thisComputerName =

@@ -292,7 +292,10 @@ type BrainInvitationProps = {
   api: PublicApiClient;
   navigation: InvitationNavigation;
   reload: InvitationReload | null;
-  onReload: (reload: InvitationReload | null) => void;
+  onReload: (
+    reload: InvitationReload | null,
+    refused?: 'accept' | 'decline',
+  ) => void | Promise<void>;
 } & (
   | { inbox: true; accountId: string }
   | { inbox?: false; account: InvitationAccount; focus: boolean }
@@ -339,6 +342,10 @@ export function BrainInvitation({
       retry: false,
       mutationFn: (action: 'accept' | 'decline') => submitBrainAnswer(api, offer, action),
       onSuccess: (outcome, action, _result, { client }) => {
+        if (outcome.kind === 'reload') {
+          if (outcome.endSession) endAccountSession();
+          return onReload(outcome.reload, action);
+        }
         if (!surface.inbox || outcome.kind !== 'navigate') return;
         const clients = { accountApi: api };
         const offers = brainOffersReadOptions(clients, surface.accountId);
@@ -374,8 +381,6 @@ export function BrainInvitation({
             return;
           case 'reload':
             pending.current = false;
-            if (outcome.endSession) endAccountSession();
-            onReload(outcome.reload);
             return;
           case 'unconfirmed':
             pending.current = false;

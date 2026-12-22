@@ -15935,8 +15935,8 @@ msgstr "Они присоединятся к рабочему пространс
 msgid "They keep Editor access as a member of {workspaceName}."
 msgstr "У этого человека останется доступ редактора как у участника рабочего пространства {workspaceName}."
 
-msgid "They lose access to it."
-msgstr "Этот человек потеряет к нему доступ."
+msgid "They lose access to it, except pages shared separately."
+msgstr "Этот человек потеряет к нему доступ, кроме страниц, которыми поделились отдельно."
 
 msgid "They may come from someone else, such as a repository you downloaded."
 msgstr "Они могут прийти от кого-то другого, например из загруженного вами репозитория."
@@ -18978,8 +18978,8 @@ msgstr "Вы выйдете из аккаунта, когда загрузка �
 msgid "You'll lose access to everything in this workspace."
 msgstr "Вы потеряете доступ ко всему в этом рабочем пространстве."
 
-msgid "You'll lose access to it."
-msgstr "Вы потеряете к нему доступ."
+msgid "You'll lose access to it, except pages shared separately."
+msgstr "Вы потеряете к нему доступ, кроме страниц, которыми поделились отдельно."
 
 msgid "You'll lose access to its brains."
 msgstr "Вы потеряете доступ к его мозгам."

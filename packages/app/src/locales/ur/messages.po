@@ -15933,8 +15933,8 @@ msgstr "دعوت قبول کرنے پر وہ {0} میں شامل ہوتے ہیں
 msgid "They keep Editor access as a member of {workspaceName}."
 msgstr "{workspaceName} کے رکن کے طور پر ان کی مدیر کی رسائی برقرار رہے گی۔"
 
-msgid "They lose access to it."
-msgstr "ان کی رسائی ختم ہو جائے گی۔"
+msgid "They lose access to it, except pages shared separately."
+msgstr "الگ سے شیئر کیے گئے صفحات کے سوا، ان کی رسائی ختم ہو جائے گی۔"
 
 msgid "They may come from someone else, such as a repository you downloaded."
 msgstr "یہ کسی اور کی طرف سے آ سکتی ہیں، جیسے آپ کی ڈاؤن لوڈ کی ہوئی کوئی ریپازٹری۔"
@@ -18976,8 +18976,8 @@ msgstr "اپ لوڈ مکمل ہوتے ہی آپ کو سائن آؤٹ کر دیا
 msgid "You'll lose access to everything in this workspace."
 msgstr "آپ اس ورک اسپیس میں موجود ہر چیز تک رسائی کھو دیں گے۔"
 
-msgid "You'll lose access to it."
-msgstr "آپ کی رسائی ختم ہو جائے گی۔"
+msgid "You'll lose access to it, except pages shared separately."
+msgstr "الگ سے شیئر کیے گئے صفحات کے سوا، آپ کی رسائی ختم ہو جائے گی۔"
 
 msgid "You'll lose access to its brains."
 msgstr "آپ اس کے دماغوں تک رسائی کھو دیں گے۔"

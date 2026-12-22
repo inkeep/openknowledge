@@ -15933,8 +15933,8 @@ msgstr "They join {0} when they accept, and get their role here."
 msgid "They keep Editor access as a member of {workspaceName}."
 msgstr "They keep Editor access as a member of {workspaceName}."
 
-msgid "They lose access to it."
-msgstr "They lose access to it."
+msgid "They lose access to it, except pages shared separately."
+msgstr "They lose access to it, except pages shared separately."
 
 msgid "They may come from someone else, such as a repository you downloaded."
 msgstr "They may come from someone else, such as a repository you downloaded."
@@ -18976,8 +18976,8 @@ msgstr "You'll be signed out once uploads finish."
 msgid "You'll lose access to everything in this workspace."
 msgstr "You'll lose access to everything in this workspace."
 
-msgid "You'll lose access to it."
-msgstr "You'll lose access to it."
+msgid "You'll lose access to it, except pages shared separately."
+msgstr "You'll lose access to it, except pages shared separately."
 
 msgid "You'll lose access to its brains."
 msgstr "You'll lose access to its brains."

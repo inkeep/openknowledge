@@ -15933,8 +15933,8 @@ msgstr "Ces personnes rejoignent {0} quand elles acceptent, et obtiennent leur r
 msgid "They keep Editor access as a member of {workspaceName}."
 msgstr "Cette personne conserve l’accès éditeur en tant que membre de {workspaceName}."
 
-msgid "They lose access to it."
-msgstr "Cette personne perd l’accès."
+msgid "They lose access to it, except pages shared separately."
+msgstr "Cette personne perd l’accès, sauf aux pages partagées séparément."
 
 msgid "They may come from someone else, such as a repository you downloaded."
 msgstr "Ils peuvent venir de quelqu'un d'autre, par exemple d'un dépôt que vous avez téléchargé."
@@ -18976,8 +18976,8 @@ msgstr "Vous serez déconnecté une fois les envois terminés."
 msgid "You'll lose access to everything in this workspace."
 msgstr "Vous perdrez l'accès à tout ce qui se trouve dans cet espace de travail."
 
-msgid "You'll lose access to it."
-msgstr "Vous perdrez l’accès."
+msgid "You'll lose access to it, except pages shared separately."
+msgstr "Vous perdrez l’accès, sauf aux pages partagées séparément."
 
 msgid "You'll lose access to its brains."
 msgstr "Vous perdrez l'accès à ses cerveaux."

@@ -15933,8 +15933,8 @@ msgstr "গ্রহণ করলে তাঁরা {0}-এ যোগ দেন
 msgid "They keep Editor access as a member of {workspaceName}."
 msgstr "{workspaceName}-এর সদস্য হিসেবে তাদের সম্পাদক অ্যাক্সেস থাকবে।"
 
-msgid "They lose access to it."
-msgstr "তারা অ্যাক্সেস হারাবেন।"
+msgid "They lose access to it, except pages shared separately."
+msgstr "আলাদাভাবে শেয়ার করা পৃষ্ঠাগুলো ছাড়া তারা অ্যাক্সেস হারাবেন।"
 
 msgid "They may come from someone else, such as a repository you downloaded."
 msgstr "এগুলো অন্য কারও কাছ থেকে আসতে পারে, যেমন আপনার ডাউনলোড করা কোনো রিপোজিটরি থেকে।"
@@ -18976,8 +18976,8 @@ msgstr "আপলোড শেষ হলে আপনাকে সাইন আ�
 msgid "You'll lose access to everything in this workspace."
 msgstr "আপনি এই ওয়ার্কস্পেসের সবকিছুর অ্যাক্সেস হারাবেন।"
 
-msgid "You'll lose access to it."
-msgstr "আপনি অ্যাক্সেস হারাবেন।"
+msgid "You'll lose access to it, except pages shared separately."
+msgstr "আলাদাভাবে শেয়ার করা পৃষ্ঠাগুলো ছাড়া আপনি অ্যাক্সেস হারাবেন।"
 
 msgid "You'll lose access to its brains."
 msgstr "এর ব্রেইনগুলোতে আপনার অ্যাক্সেস চলে যাবে।"

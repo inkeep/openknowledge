@@ -15933,8 +15933,8 @@ msgstr "Dołączają do {0} po przyjęciu zaproszenia i otrzymują tu swoją rol
 msgid "They keep Editor access as a member of {workspaceName}."
 msgstr "Zachowuje dostęp edytora jako członek {workspaceName}."
 
-msgid "They lose access to it."
-msgstr "Traci dostęp."
+msgid "They lose access to it, except pages shared separately."
+msgstr "Traci dostęp, z wyjątkiem stron udostępnionych oddzielnie."
 
 msgid "They may come from someone else, such as a repository you downloaded."
 msgstr "Mogą pochodzić od kogoś innego, na przykład z pobranego przez Ciebie repozytorium."
@@ -18976,8 +18976,8 @@ msgstr "Zostaniesz wylogowany po zakończeniu przesyłania."
 msgid "You'll lose access to everything in this workspace."
 msgstr "Utracisz dostęp do wszystkiego w tym obszarze roboczym."
 
-msgid "You'll lose access to it."
-msgstr "Utracisz dostęp."
+msgid "You'll lose access to it, except pages shared separately."
+msgstr "Utracisz dostęp, z wyjątkiem stron udostępnionych oddzielnie."
 
 msgid "You'll lose access to its brains."
 msgstr "Stracisz dostęp do jego mózgów."

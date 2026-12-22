@@ -501,12 +501,12 @@ describe('Brain People and access', () => {
     return h;
   }
 
-  test('removing a Guest from a brain open to everyone says they lose access to it', async () => {
+  test('removing a Guest from a brain open to everyone says they keep only pages shared separately', async () => {
     const h = await mountGuestAlexInTeamBrain();
     const menu = await openActionsMenu(h, 'Alex');
     await h.user.click(within(menu).getByRole('menuitem', { name: 'Remove from brain' }));
     const dialog = await screen.findByRole('alertdialog');
-    expect(dialog.textContent).toContain('They lose access to it.');
+    expect(dialog.textContent).toContain('They lose access to it, except pages shared separately.');
     expect(dialog).toHaveAccessibleName('Remove Alex from Docs?');
   });
 
@@ -918,7 +918,7 @@ describe('Brain People and access', () => {
     expect(within(menu).queryAllByRole('menuitemradio')).toEqual([]);
     await h.user.click(within(menu).getByRole('menuitem', { name: 'Remove from brain' }));
     let dialog = await screen.findByRole('alertdialog', { name: 'Remove Bea from Docs?' });
-    expect(dialog.textContent).toContain('They lose access to it.');
+    expect(dialog.textContent).toContain('They lose access to it, except pages shared separately.');
     await h.user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     await vi.waitFor(() => expect(document.activeElement).toBe(actions));
     const reopened = await openActionsMenu(h, 'Bea');
@@ -960,7 +960,7 @@ describe('Brain People and access', () => {
     await audience.reached;
     expect(remove).toBeDisabled();
     audience.release();
-    await within(dialog).findByText('They lose access to it.');
+    await within(dialog).findByText('They lose access to it, except pages shared separately.');
     expect(sent(h.fake, 'brains.members.remove')).toHaveLength(0);
   });
 
@@ -1132,7 +1132,9 @@ describe('Brain People and access', () => {
     await within(dialog).findByText('Who has access changed. Check the list and try again.');
     expect(leave).toBeDisabled();
     await h.user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
-    expect((await openLeave(h)).textContent).toContain("You'll lose access to it.");
+    expect((await openLeave(h)).textContent).toContain(
+      "You'll lose access to it, except pages shared separately.",
+    );
     expect(sent(h.fake, 'brains.leave')).toHaveLength(0);
   });
 
@@ -1185,7 +1187,9 @@ describe('Brain People and access', () => {
       lostAccess,
     );
     const dialog = await openLeave(h);
-    expect(dialog.textContent).toContain("You'll lose access to it.");
+    expect(dialog.textContent).toContain(
+      "You'll lose access to it, except pages shared separately.",
+    );
     await h.user.click(within(dialog).getByRole('button', { name: 'Leave' }));
     await vi.waitFor(() => expect(lostAccess).toHaveBeenCalledOnce());
     expect(sent(h.fake, 'brains.leave')).toHaveLength(1);

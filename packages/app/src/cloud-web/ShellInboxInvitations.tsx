@@ -8,6 +8,7 @@ import { renderEntityName } from '@/components/entity-name';
 import { useFailureToast } from '@/components/failure-toast';
 import { BrainInvitation, SharedBrainSummary } from '@/components/invitation/BrainInvitation';
 import type { InvitationReload } from '@/components/invitation/InvitationApp';
+import type { BrainOffer } from '@/components/invitation/invitation-data';
 import { Button } from '@/components/ui/base-button';
 import { Spinner } from '@/components/ui/spinner';
 import type { InvitationForYou } from '@/lib/invitations-for-you';
@@ -32,6 +33,7 @@ import {
   transitionInboxAnswer,
 } from './inbox-answer-state';
 import { WorkspaceAvatar } from './ShellAvatar';
+import { ShellLoadError } from './ShellLoadError';
 import { shellAccountApi, shellQueries } from './shell-data';
 
 function InvitationSentence({ invitation }: { readonly invitation: InvitationForYou }) {
@@ -87,7 +89,34 @@ export function ShellInboxInvitations({
     (joinedElsewhere === undefined
       ? null
       : { invitationId: joinedElsewhere.id, action: 'join' as const });
-  if (items.length === 0 && failure === null && !offers.data?.length) return null;
+  const failedReads = [offers, invitations].filter((read) => read.isError);
+  if (items.length === 0 && failure === null && !offers.data?.length && failedReads.length === 0)
+    return null;
+
+  const reloadOffer = async (
+    offer: BrainOffer,
+    reload: InvitationReload | null,
+    refused?: 'accept' | 'decline',
+  ) => {
+    setChanged({ id: offer.id, reload });
+    const { data } = await offers.refetch();
+    if (data === undefined || data.some((row) => row.id === offer.id)) return;
+    inboxHeading.current?.focus();
+    if (refused !== 'accept') return;
+    toast.show({
+      title: renderLocalizedMessage(
+        msg({
+          message:
+            'This invitation to {name} can no longer be used. Ask {inviter} to send you a new one.',
+        }),
+        {
+          name: renderEntityName(offer.brainName ?? offer.workspaceName),
+          inviter: offer.invitedBy.name ? renderEntityName(offer.invitedBy.name) : t`Someone`,
+        },
+      ),
+      tone: 'error',
+    });
+  };
 
   const answered = (action: InboxAnswerAction, invitation: InvitationForYou) => {
     dispatchAnswer({ kind: 'answered' });
@@ -164,6 +193,16 @@ export function ShellInboxInvitations({
       >
         <Trans>Invitations</Trans>
       </h3>
+      {failedReads.length > 0 && (
+        <ShellLoadError
+          className="px-2 pb-2"
+          message={t`Couldn't load invitations.`}
+          onRetry={() => {
+            for (const read of failedReads) void read.refetch();
+          }}
+          onFocusedRetryLeave={() => inboxHeading.current?.focus()}
+        />
+      )}
       <ul className="flex flex-col">
         {offers.data?.map((offer) => (
           <li key={offer.id}>
@@ -174,10 +213,7 @@ export function ShellInboxInvitations({
               api={shellAccountApi(accountId)}
               offer={offer}
               reload={changed?.id === offer.id ? changed.reload : null}
-              onReload={(reload) => {
-                setChanged({ id: offer.id, reload });
-                void offers.refetch();
-              }}
+              onReload={(reload, refused) => reloadOffer(offer, reload, refused)}
               navigation={{
                 assign: (href) => {
                   inboxHeading.current?.focus();

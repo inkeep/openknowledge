@@ -15933,8 +15933,8 @@ msgstr "Se unen a {0} cuando aceptan y obtienen aquí su función."
 msgid "They keep Editor access as a member of {workspaceName}."
 msgstr "Conserva el acceso de editor como miembro de {workspaceName}."
 
-msgid "They lose access to it."
-msgstr "Pierde el acceso."
+msgid "They lose access to it, except pages shared separately."
+msgstr "Pierde el acceso, salvo a las páginas compartidas por separado."
 
 msgid "They may come from someone else, such as a repository you downloaded."
 msgstr "Pueden venir de otra persona, por ejemplo de un repositorio que descargaste."
@@ -18976,8 +18976,8 @@ msgstr "Se cerrará la sesión cuando terminen de subirse."
 msgid "You'll lose access to everything in this workspace."
 msgstr "Perderás el acceso a todo lo que hay en este espacio de trabajo."
 
-msgid "You'll lose access to it."
-msgstr "Perderás el acceso."
+msgid "You'll lose access to it, except pages shared separately."
+msgstr "Perderás el acceso, salvo a las páginas compartidas por separado."
 
 msgid "You'll lose access to its brains."
 msgstr "Perderás el acceso a sus cerebros."

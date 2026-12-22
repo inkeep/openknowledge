@@ -250,16 +250,8 @@ test.for(['still out', 'failing'] as const)(
     });
 
     expect(within(popover).queryByRole('button', { name: 'Join Acme' })).toBeNull();
-    expect(screen.queryByTestId('inbox-invitations')).toBeNull();
-    if (reread === 'failing')
-      await waitFor(
-        () =>
-          expect(
-            queryClient.getQueryState(settingsKeys(SETTINGS_API_ACCOUNT.id).invitationsForYou())
-              ?.status,
-          ).toBe('error'),
-        { timeout: 5_000 },
-      );
+    if (reread === 'failing') await within(popover).findByText("Couldn't load invitations.");
+    else expect(screen.queryByTestId('inbox-invitations')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Join Acme' })).toBeNull();
   },
 );

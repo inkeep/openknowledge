@@ -1500,7 +1500,7 @@ function RemoveDialog({
       }
       description={
         losesAccess
-          ? t`They lose access to it.`
+          ? t`They lose access to it, except pages shared separately.`
           : renderLocalizedMessage(
               msg({ message: 'They keep Editor access as a member of {workspaceName}.' }),
               { workspaceName: renderEntityName(workspaceName) },
@@ -1568,7 +1568,7 @@ function LeaveDialog({
       })}
       description={
         restricted
-          ? t`You'll lose access to it.`
+          ? t`You'll lose access to it, except pages shared separately.`
           : renderLocalizedMessage(
               msg({ message: 'You keep Editor access as a member of {workspaceName}.' }),
               { workspaceName: renderEntityName(workspaceName) },

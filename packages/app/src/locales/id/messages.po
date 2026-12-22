@@ -15933,8 +15933,8 @@ msgstr "Mereka bergabung ke {0} saat menerima, dan mendapatkan perannya di sini.
 msgid "They keep Editor access as a member of {workspaceName}."
 msgstr "Mereka tetap punya akses Penyunting sebagai anggota {workspaceName}."
 
-msgid "They lose access to it."
-msgstr "Mereka kehilangan akses."
+msgid "They lose access to it, except pages shared separately."
+msgstr "Mereka kehilangan akses, kecuali ke halaman yang dibagikan secara terpisah."
 
 msgid "They may come from someone else, such as a repository you downloaded."
 msgstr "File ini bisa berasal dari orang lain, misalnya repositori yang Anda unduh."
@@ -18976,8 +18976,8 @@ msgstr "Anda akan keluar setelah unggahan selesai."
 msgid "You'll lose access to everything in this workspace."
 msgstr "Anda akan kehilangan akses ke semua yang ada di ruang kerja ini."
 
-msgid "You'll lose access to it."
-msgstr "Anda akan kehilangan akses."
+msgid "You'll lose access to it, except pages shared separately."
+msgstr "Anda akan kehilangan akses, kecuali ke halaman yang dibagikan secara terpisah."
 
 msgid "You'll lose access to its brains."
 msgstr "Anda akan kehilangan akses ke otaknya."

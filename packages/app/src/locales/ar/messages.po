@@ -15933,8 +15933,8 @@ msgstr "ينضمون إلى {0} عند قبول الدعوة، ويحصلون ع
 msgid "They keep Editor access as a member of {workspaceName}."
 msgstr "يحتفظ بحق الوصول كمحرّر بصفته عضوًا في {workspaceName}."
 
-msgid "They lose access to it."
-msgstr "سيفقد حق الوصول."
+msgid "They lose access to it, except pages shared separately."
+msgstr "سيفقد حق الوصول، باستثناء الصفحات التي تمت مشاركتها بشكل منفصل."
 
 msgid "They may come from someone else, such as a repository you downloaded."
 msgstr "قد تأتي من شخص آخر، مثل مستودع نزّلته."
@@ -18976,8 +18976,8 @@ msgstr "سيتم تسجيل خروجك بعد اكتمال الرفع."
 msgid "You'll lose access to everything in this workspace."
 msgstr "ستفقد الوصول إلى كل شيء في مساحة العمل هذه."
 
-msgid "You'll lose access to it."
-msgstr "ستفقد حق الوصول."
+msgid "You'll lose access to it, except pages shared separately."
+msgstr "ستفقد حق الوصول، باستثناء الصفحات التي تمت مشاركتها بشكل منفصل."
 
 msgid "You'll lose access to its brains."
 msgstr "ستفقد الوصول إلى أدمغتها."

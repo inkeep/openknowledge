@@ -8,6 +8,7 @@ import {
   hasPendingCloudUploads,
 } from '@/editor/image-upload/cloud-upload-queue';
 import { brainScopeFromPath, getBrainScope, switchBrainScope } from '@/lib/brain-scope';
+import type { SettingsApiBrainSeed } from '@/lib/data/settings-api.test-helper';
 import { resetLeaveRequestsForTests } from '@/lib/leave-requests';
 import { closeShell, LAUNCH, openShellAt } from './shell-notification-toasts.test-helper';
 
@@ -25,7 +26,8 @@ afterEach(async () => {
   }
 });
 
-async function chooseThemeWhileUploading() {
+async function openBrainWhileUploading(moreBrains: readonly SettingsApiBrainSeed[] = []) {
+  await page.viewport(1280, 800);
   const runnerUrl = location.href;
   history.replaceState(history.state, '', PATH);
   onTestFinished(() => history.replaceState(history.state, '', runnerUrl));
@@ -37,7 +39,7 @@ async function chooseThemeWhileUploading() {
       ? Promise.resolve(Response.json({ items: [] }))
       : network(input, init);
   });
-  const shell = await openShellAt(PATH);
+  const shell = await openShellAt(PATH, moreBrains);
   await waitFor(() => expect(shell.router.state.status).toBe('idle'));
 
   const response = Promise.withResolvers<Response>();
@@ -59,7 +61,11 @@ async function chooseThemeWhileUploading() {
     __resetCloudUploadQueueForTests();
   });
   await waitFor(() => expect(uploadRequested).toBe(true));
+  return { shell, prompt: page.getByTestId('sync-status-leave-request') };
+}
 
+async function chooseThemeWhileUploading() {
+  const opened = await openBrainWhileUploading();
   const search = page.getByRole('banner').getByRole('button', { name: SEARCH_NAME });
   await expect.element(search).toBeEnabled();
   await search.click();
@@ -67,7 +73,7 @@ async function chooseThemeWhileUploading() {
   await palette.getByRole('combobox').fill('theme');
   await palette.getByRole('option', { name: /Theme.*You › Appearance and editing/ }).click();
   await expect.element(palette).not.toBeInTheDocument();
-  return { shell, prompt: page.getByTestId('sync-status-leave-request') };
+  return opened;
 }
 
 test('choosing a setting outside the brain while an upload runs asks first, and Keep uploading stays in the brain', async () => {
@@ -88,4 +94,33 @@ test('choosing a setting outside the brain and stopping the uploads opens its pa
   await waitFor(() => expect(shell.router.state.location.pathname).toBe('/~/account'));
   expect(hasPendingCloudUploads()).toBe(false);
   expect(await screen.findByRole('radiogroup', { name: 'Theme' })).toBeVisible();
+});
+
+test('switching to a guest workspace while an upload runs asks first, then opens it once the uploads stop', async () => {
+  const { shell, prompt } = await openBrainWhileUploading([
+    {
+      brainId: '2b1e2c34-5d6f-4a8b-9c0d-1e2f3a4b5c64',
+      workspaceId: 'ws_review',
+      guestWorkspace: { workspaceId: 'ws_review', alias: 'review-crew', name: 'Review Crew' },
+      alias: 'plans',
+      name: 'Plans',
+      role: 'viewer',
+    },
+  ]);
+  await page.getByRole('button', { name: 'Workspace sidebar', expanded: false }).click();
+  const pickGuestWorkspace = async () => {
+    await page.getByRole('button', { name: /^Workspace: Acme\./ }).click();
+    await page.getByRole('menuitem', { name: /Review Crew/ }).click();
+  };
+
+  await pickGuestWorkspace();
+  await prompt.getByRole('button', { name: 'Keep uploading' }).click();
+  await expect.element(prompt).not.toBeInTheDocument();
+  expect(shell.router.state.location.pathname).toBe(PATH);
+  expect(hasPendingCloudUploads()).toBe(true);
+
+  await pickGuestWorkspace();
+  await prompt.getByRole('button', { name: 'Switch and stop uploads' }).click();
+  await waitFor(() => expect(shell.router.state.location.pathname).toBe('/review-crew'));
+  expect(hasPendingCloudUploads()).toBe(false);
 });
