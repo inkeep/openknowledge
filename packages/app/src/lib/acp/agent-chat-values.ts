@@ -104,9 +104,9 @@ interface View {
   readonly shown: Readonly<Record<string, AgentChatValues>>;
 }
 
-// precedent #62 app-wide: per storage owner (an account, or signed out), the chat values storage refused to keep
+// precedent #project-scope-as-one-unit app-wide: per storage owner (an account, or signed out), the chat values storage refused to keep
 const unsaved = new Map<string, Stored>();
-// precedent #62 app-wide: the last decoded read of the chat values item of the page's account
+// precedent #project-scope-as-one-unit app-wide: the last decoded read of the chat values item of the page's account
 let view: View | null = null;
 const listeners = new Set<() => void>();
 

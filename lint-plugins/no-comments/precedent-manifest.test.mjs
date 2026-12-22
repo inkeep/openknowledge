@@ -29,9 +29,6 @@ describe('a repo root with no PRECEDENTS.md of its own', () => {
   const foreignRoot = mkdtempSync(join(tmpdir(), 'no-comments-foreign-root-'));
   const [nameThisTreeListed] = thisTree;
   const nameThisTreeNeverListed = 'a-name-this-tree-never-listed';
-  const numberThisTreeMaps = 38;
-  const numberThisTreeRetired = 52;
-  const numberThisTreeNeverIssued = 999;
 
   afterAll(() => {
     rmSync(foreignRoot, { recursive: true, force: true });
@@ -99,37 +96,11 @@ describe('a repo root with no PRECEDENTS.md of its own', () => {
     expect(shape(nameThisTreeNeverListed)).toStrictEqual(shape(nameThisTreeListed));
   });
 
-  test('admits a citation by a number this tree retired, because retirement is this tree ruling', () => {
-    const verdict = verdictFor(
-      `// per precedent #${numberThisTreeRetired}`,
-      loadPrecedentRegistry(foreignRoot),
-    );
-    expect(verdict.allowed).toBe(true);
-    expect(verdict.class).toBe('precedent-citation');
-  });
+  test('admits a citation by number, which this tree refuses, because its list rules only here', () => {
+    const classUnder = (registry) => verdictFor('// per precedent #62', registry).class;
 
-  test('admits a citation by a number this tree never issued instead of marking it invalid for deletion', () => {
-    const verdict = verdictFor(
-      `// per precedent #${numberThisTreeNeverIssued}`,
-      loadPrecedentRegistry(foreignRoot),
-    );
-    expect(verdict.allowed).toBe(true);
-    expect(verdict.class).toBe('precedent-citation');
-  });
-
-  test('reaches that verdict for every numbered citation, so no verdict turns on this tree numbering', () => {
-    const shapeIn = (registry) => (number) => {
-      const verdict = verdictFor(`// per precedent #${number}`, registry);
-      return { allowed: verdict.allowed, class: verdict.class };
-    };
-    const inThisTree = shapeIn(thisTree);
-    const inForeignRoot = shapeIn(loadPrecedentRegistry(foreignRoot));
-
-    expect(inThisTree(numberThisTreeNeverIssued)).not.toStrictEqual(inThisTree(numberThisTreeMaps));
-    expect(inForeignRoot(numberThisTreeNeverIssued)).toStrictEqual(
-      inForeignRoot(numberThisTreeMaps),
-    );
-    expect(inForeignRoot(numberThisTreeRetired)).toStrictEqual(inForeignRoot(numberThisTreeMaps));
+    expect(classUnder(thisTree)).toBe('invalid-precedent');
+    expect(classUnder(loadPrecedentRegistry(foreignRoot))).toBe('precedent-citation');
   });
 
   test('this tree rejects a fabricated citation against the PRECEDENTS.md it carries, the public list on the mirror', () => {

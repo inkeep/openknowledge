@@ -1,6 +1,5 @@
-import { numberedCitations } from './former-precedent-numbers.mjs';
-
 const NAME = '[a-z][a-z0-9]*(?:-[a-z0-9]+)*';
+const CITED_NAME_OR_NUMBER = '[a-z0-9]+(?:-[a-z0-9]+)*';
 const SECTION_RE = /^##\s+\S/;
 const LIST_MARKER_RE = /^(?:[-*+]|\d+[.)])\s/;
 const ENTRY_RE = new RegExp(
@@ -8,8 +7,8 @@ const ENTRY_RE = new RegExp(
     `(?: Sub-rules: ((?:\`${NAME}\`, )*\`${NAME}\`)\\.)?$`,
 );
 const SUB_RULE_NAME_RE = new RegExp(`\`(${NAME})\``, 'g');
-const NAMED_CITATION_RE = new RegExp(
-  `\\bprecedent\\s+#(${NAME})(?:\\(([^()\\n]*)\\))?([\\w(-][\\w(),-]*)?`,
+const CITATION_RE = new RegExp(
+  `\\bprecedent\\s+#(${CITED_NAME_OR_NUMBER})(?:\\(([^()\\n]*)\\))?([\\w(-][\\w(),-]*)?`,
   'gi',
 );
 
@@ -165,12 +164,11 @@ export class UnvalidatedPrecedentRegistry extends PrecedentRegistry {
   }
 }
 
-function namedCitations(commentText) {
-  return [...commentText.matchAll(NAMED_CITATION_RE)].map((match) => {
+export function citedPrecedents(commentText) {
+  return [...commentText.matchAll(CITATION_RE)].map((match) => {
     const [whole, name, subRuleList, runOn] = match;
     const malformed = runOn !== undefined;
     return {
-      index: match.index,
       cited: whole.slice(whole.indexOf('#') + 1),
       name: malformed ? null : name,
       subRules:
@@ -178,10 +176,4 @@ function namedCitations(commentText) {
       malformed,
     };
   });
-}
-
-export function citedPrecedents(commentText) {
-  return [...namedCitations(commentText), ...numberedCitations(commentText)]
-    .sort((a, b) => a.index - b.index)
-    .map(({ cited, name, subRules, malformed = false }) => ({ cited, name, subRules, malformed }));
 }
