@@ -33,6 +33,7 @@ import type {
   RenderedTerminal,
   ThreadRenderModel,
 } from '@/lib/acp/thread-event-model';
+import { createBugReportController } from '@/lib/bug-report-capture';
 import { installPointerPositionTracker } from '@/lib/pointer-position';
 import { toast } from '@/lib/toast';
 import { textWithoutIcons } from '@/test-utils/exact-text.test-helper';
@@ -5972,6 +5973,9 @@ describe('ThreadView reporting a problem with the chat', () => {
       await userEvent.click(await screen.findByTestId('agent-thread-report-problem'));
       await screen.findByRole('checkbox', { name: /^This conversation/ }, { timeout: 15_000 });
 
+      const competing = createBugReportController(() => {});
+      onTestFinished(competing.close);
+      expect(competing.start({ launcherBorne: false })).toBe(false);
       expect(captures).toBe(1);
       expect(markersAtCapture).toBe(0);
       expect(reportOpenAtCapture).toBe(false);

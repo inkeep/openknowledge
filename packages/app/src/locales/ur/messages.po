@@ -2727,9 +2727,6 @@ msgstr "{fileName} میں باہر سے کی گئی تبدیلی مرج نہیں
 msgid "An outside change to {fileName} was not valid settings, so your settings stayed. A copy of the outside version was saved to {backupPath}."
 msgstr "{fileName} میں باہر سے کی گئی تبدیلی درست ترتیبات نہیں تھی، اس لیے آپ کی ترتیبات برقرار رہیں۔ باہر والے ورژن کی ایک نقل {backupPath} میں محفوظ کی گئی ہے۔"
 
-msgid "An unexpected error occurred."
-msgstr "ایک غیر متوقع خرابی پیش آئی۔"
-
 msgid "An unused cloud brain can still hold its address and count toward your plan."
 msgstr "غیر استعمال شدہ کلاؤڈ دماغ کا پتہ برقرار رہ سکتا ہے اور یہ آپ کے پلان کی حد میں شمار ہو سکتا ہے۔"
 
@@ -4770,6 +4767,12 @@ msgstr "یہ تھیم حذف نہیں کی جا سکی۔ تازہ کر کے دو
 msgid "Couldn't delete your account. Try again."
 msgstr "آپ کا اکاؤنٹ حذف نہیں ہو سکا۔ دوبارہ کوشش کریں۔"
 
+msgid "Couldn't display this tab"
+msgstr "یہ ٹیب دکھایا نہیں جا سکا"
+
+msgid "Couldn't display this window"
+msgstr "یہ ونڈو دکھائی نہیں جا سکی"
+
 msgid "Couldn't download {name}"
 msgstr "{name} ڈاؤن لوڈ نہیں ہو سکی"
 
@@ -5020,11 +5023,17 @@ msgstr "کلاؤڈ دماغ کھولا نہیں جا سکا۔ دوبارہ کو�
 msgid "Couldn't open the link."
 msgstr "لنک نہیں کھل سکا۔"
 
+msgid "Couldn't open the report form. Email {address} and describe what happened."
+msgstr "رپورٹ کا فارم نہیں کھل سکا۔ {address} پر ای میل کر کے بتائیں کہ کیا ہوا۔"
+
 msgid "Couldn't open the terminal — please try again."
 msgstr "ٹرمینل نہیں کھل سکا — براہِ کرم دوبارہ کوشش کریں۔"
 
 msgid "Couldn't open this brain"
 msgstr "یہ دماغ نہیں کھل سکا"
+
+msgid "Couldn't open this document"
+msgstr "یہ دستاویز نہیں کھل سکی"
 
 msgid "Couldn't open this document in Slidev."
 msgstr "یہ دستاویز Slidev میں نہیں کھولی جا سکی۔"
@@ -10890,6 +10899,9 @@ msgstr "ڈیسک ٹاپ ایپ میں کھولا جا رہا ہے"
 msgid "Opening Stripe"
 msgstr "Stripe کھولا جا رہا ہے"
 
+msgid "Opening the report"
+msgstr "رپورٹ کھولی جا رہی ہے"
+
 msgid "Opening your invitation"
 msgstr "آپ کی دعوت کھولی جا رہی ہے"
 
@@ -12568,9 +12580,6 @@ msgstr "اس چیٹ میں مسئلے کی رپورٹ کریں…"
 
 msgid "Report problem"
 msgstr "مسئلہ رپورٹ کریں"
-
-msgid "Report this error"
-msgstr "اس خرابی کی اطلاع دیں"
 
 msgid "Reporting is busy. Please try again in a minute."
 msgstr "رپورٹنگ اس وقت مصروف ہے۔ براہ کرم ایک منٹ بعد دوبارہ کوشش کریں۔"
@@ -16651,9 +16660,6 @@ msgstr "یہ ٹیب تصدیق نہیں کر سکا کہ آپ کی ترامیم 
 msgid "This tab couldn't keep your edits on this device, so it didn't reload. Copy any edits you want to keep, then reload the page."
 msgstr "یہ ٹیب آپ کی ترامیم اس ڈیوائس پر نہیں رکھ سکا، اس لیے دوبارہ لوڈ نہیں ہوا۔ جو ترامیم آپ رکھنا چاہتے ہیں انہیں کاپی کریں، پھر صفحہ دوبارہ لوڈ کریں۔"
 
-msgid "This tab hit an unexpected problem. Try again."
-msgstr "اس ٹیب میں ایک غیر متوقع مسئلہ پیش آیا۔ دوبارہ کوشش کریں۔"
-
 msgid "This tab is still reconnecting to OpenKnowledge, so it didn't reload. Try again in a moment."
 msgstr "یہ ٹیب ابھی بھی OpenKnowledge سے دوبارہ جڑ رہا ہے، اس لیے دوبارہ لوڈ نہیں ہوا۔ تھوڑی دیر بعد دوبارہ کوشش کریں۔"
 
@@ -16806,9 +16812,6 @@ msgstr "ڈاکس میں یہ نہیں لکھا تھا۔"
 
 msgid "This window can't check right now whether these edits are saved. It keeps checking, so you can wait."
 msgstr "یہ ونڈو ابھی جانچ نہیں سکتی کہ آیا یہ ترامیم محفوظ ہو گئی ہیں۔ یہ جانچتی رہتی ہے، اس لیے آپ انتظار کر سکتے ہیں۔"
-
-msgid "This window hit an unexpected problem. Try again, or report it so we can fix it."
-msgstr "اس ونڈو میں ایک غیر متوقع مسئلہ پیش آیا۔ دوبارہ کوشش کریں، یا اس کی اطلاع دیں تاکہ ہم اسے ٹھیک کر سکیں۔"
 
 msgid "This workspace can't be deleted until we fix a problem with access to one of its brains."
 msgstr "اس ورک اسپیس کو اس وقت تک حذف نہیں کیا جا سکتا جب تک ہم اس کے کسی دماغ تک رسائی میں موجود ایک مسئلہ ٹھیک نہ کر دیں۔"

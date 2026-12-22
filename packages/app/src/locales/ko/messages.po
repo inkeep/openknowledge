@@ -2727,9 +2727,6 @@ msgstr "{fileName}의 외부 변경을 병합할 수 없어 이 버전이 유지
 msgid "An outside change to {fileName} was not valid settings, so your settings stayed. A copy of the outside version was saved to {backupPath}."
 msgstr "{fileName}의 외부 변경이 올바른 설정이 아니어서 기존 설정이 유지되었습니다. 외부 버전의 사본은 {backupPath}에 저장되었습니다."
 
-msgid "An unexpected error occurred."
-msgstr "예기치 않은 오류가 발생했습니다."
-
 msgid "An unused cloud brain can still hold its address and count toward your plan."
 msgstr "사용하지 않는 클라우드 브레인도 주소를 계속 차지하고 요금제 한도에 포함될 수 있습니다."
 
@@ -4770,6 +4767,12 @@ msgstr "이 테마를 삭제하지 못했습니다. 새로 고친 후 다시 시
 msgid "Couldn't delete your account. Try again."
 msgstr "계정을 삭제할 수 없습니다. 다시 시도하세요."
 
+msgid "Couldn't display this tab"
+msgstr "이 탭을 표시할 수 없습니다"
+
+msgid "Couldn't display this window"
+msgstr "이 창을 표시할 수 없습니다"
+
 msgid "Couldn't download {name}"
 msgstr "{name}을 다운로드하지 못했습니다"
 
@@ -5020,11 +5023,17 @@ msgstr "클라우드 브레인을 열 수 없습니다. 다시 시도하세요."
 msgid "Couldn't open the link."
 msgstr "링크를 열 수 없습니다."
 
+msgid "Couldn't open the report form. Email {address} and describe what happened."
+msgstr "신고 양식을 열 수 없습니다. {address}(으)로 이메일을 보내 어떤 일이 있었는지 알려 주세요."
+
 msgid "Couldn't open the terminal — please try again."
 msgstr "터미널 열기 실패. 다시 시도하세요."
 
 msgid "Couldn't open this brain"
 msgstr "이 브레인을 열 수 없습니다"
+
+msgid "Couldn't open this document"
+msgstr "이 문서를 열 수 없습니다"
 
 msgid "Couldn't open this document in Slidev."
 msgstr "이 문서를 Slidev에서 열지 못했습니다."
@@ -10890,6 +10899,9 @@ msgstr "데스크톱 앱에서 여는 중"
 msgid "Opening Stripe"
 msgstr "Stripe 여는 중"
 
+msgid "Opening the report"
+msgstr "신고 양식을 여는 중"
+
 msgid "Opening your invitation"
 msgstr "초대를 여는 중"
 
@@ -12568,9 +12580,6 @@ msgstr "이 채팅의 문제 신고…"
 
 msgid "Report problem"
 msgstr "문제 신고"
-
-msgid "Report this error"
-msgstr "이 오류 보고"
 
 msgid "Reporting is busy. Please try again in a minute."
 msgstr "보고 서비스가 혼잡합니다. 1분 후에 다시 시도하세요."
@@ -16651,9 +16660,6 @@ msgstr "이 탭에서 편집 내용이 저장되었는지 확인하지 못해 �
 msgid "This tab couldn't keep your edits on this device, so it didn't reload. Copy any edits you want to keep, then reload the page."
 msgstr "이 탭에서 편집 내용을 이 기기에 보관하지 못해 새로 고치지 않았습니다. 남겨 둘 편집 내용을 복사한 다음 페이지를 새로 고치세요."
 
-msgid "This tab hit an unexpected problem. Try again."
-msgstr "이 탭에서 예기치 않은 문제가 발생했습니다. 다시 시도해 주세요."
-
 msgid "This tab is still reconnecting to OpenKnowledge, so it didn't reload. Try again in a moment."
 msgstr "이 탭이 아직 OpenKnowledge에 다시 연결하는 중이라 새로 고치지 않았습니다. 잠시 후 다시 시도하세요."
 
@@ -16806,9 +16812,6 @@ msgstr "문서에 이런 건 없었는데."
 
 msgid "This window can't check right now whether these edits are saved. It keeps checking, so you can wait."
 msgstr "이 창에서는 지금 이 편집 내용이 저장되었는지 확인할 수 없습니다. 계속 확인하고 있으니 기다리시면 됩니다."
-
-msgid "This window hit an unexpected problem. Try again, or report it so we can fix it."
-msgstr "이 창에서 예기치 않은 문제가 발생했습니다. 다시 시도하거나, 문제를 보고해 주시면 해결하겠습니다."
 
 msgid "This workspace can't be deleted until we fix a problem with access to one of its brains."
 msgstr "이 워크스페이스에 있는 브레인의 접근 권한에 문제가 있어, 해결될 때까지 삭제할 수 없습니다."

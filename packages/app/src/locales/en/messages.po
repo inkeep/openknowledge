@@ -2727,9 +2727,6 @@ msgstr "An outside change to {fileName} could not be merged, so this version sta
 msgid "An outside change to {fileName} was not valid settings, so your settings stayed. A copy of the outside version was saved to {backupPath}."
 msgstr "An outside change to {fileName} was not valid settings, so your settings stayed. A copy of the outside version was saved to {backupPath}."
 
-msgid "An unexpected error occurred."
-msgstr "An unexpected error occurred."
-
 msgid "An unused cloud brain can still hold its address and count toward your plan."
 msgstr "An unused cloud brain can still hold its address and count toward your plan."
 
@@ -4770,6 +4767,12 @@ msgstr "Couldn’t delete this theme. Refresh and try again."
 msgid "Couldn't delete your account. Try again."
 msgstr "Couldn't delete your account. Try again."
 
+msgid "Couldn't display this tab"
+msgstr "Couldn't display this tab"
+
+msgid "Couldn't display this window"
+msgstr "Couldn't display this window"
+
 msgid "Couldn't download {name}"
 msgstr "Couldn't download {name}"
 
@@ -5020,11 +5023,17 @@ msgstr "Couldn't open the cloud brain. Try again."
 msgid "Couldn't open the link."
 msgstr "Couldn't open the link."
 
+msgid "Couldn't open the report form. Email {address} and describe what happened."
+msgstr "Couldn't open the report form. Email {address} and describe what happened."
+
 msgid "Couldn't open the terminal — please try again."
 msgstr "Couldn't open the terminal — please try again."
 
 msgid "Couldn't open this brain"
 msgstr "Couldn't open this brain"
+
+msgid "Couldn't open this document"
+msgstr "Couldn't open this document"
 
 msgid "Couldn't open this document in Slidev."
 msgstr "Couldn't open this document in Slidev."
@@ -10890,6 +10899,9 @@ msgstr "Opening in the desktop app"
 msgid "Opening Stripe"
 msgstr "Opening Stripe"
 
+msgid "Opening the report"
+msgstr "Opening the report"
+
 msgid "Opening your invitation"
 msgstr "Opening your invitation"
 
@@ -12568,9 +12580,6 @@ msgstr "Report a problem with this chat…"
 
 msgid "Report problem"
 msgstr "Report problem"
-
-msgid "Report this error"
-msgstr "Report this error"
 
 msgid "Reporting is busy. Please try again in a minute."
 msgstr "Reporting is busy. Please try again in a minute."
@@ -16651,9 +16660,6 @@ msgstr "This tab couldn't confirm that your edits are saved, so it didn't reload
 msgid "This tab couldn't keep your edits on this device, so it didn't reload. Copy any edits you want to keep, then reload the page."
 msgstr "This tab couldn't keep your edits on this device, so it didn't reload. Copy any edits you want to keep, then reload the page."
 
-msgid "This tab hit an unexpected problem. Try again."
-msgstr "This tab hit an unexpected problem. Try again."
-
 msgid "This tab is still reconnecting to OpenKnowledge, so it didn't reload. Try again in a moment."
 msgstr "This tab is still reconnecting to OpenKnowledge, so it didn't reload. Try again in a moment."
 
@@ -16806,9 +16812,6 @@ msgstr "This was not in the docs."
 
 msgid "This window can't check right now whether these edits are saved. It keeps checking, so you can wait."
 msgstr "This window can't check right now whether these edits are saved. It keeps checking, so you can wait."
-
-msgid "This window hit an unexpected problem. Try again, or report it so we can fix it."
-msgstr "This window hit an unexpected problem. Try again, or report it so we can fix it."
 
 msgid "This workspace can't be deleted until we fix a problem with access to one of its brains."
 msgstr "This workspace can't be deleted until we fix a problem with access to one of its brains."

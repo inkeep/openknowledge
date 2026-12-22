@@ -1,5 +1,5 @@
 import { parseCloudBrainId } from '@inkeep/openknowledge-core/names';
-import { QueryClientProvider } from '@tanstack/react-query';
+import { onlineManager, QueryClientProvider } from '@tanstack/react-query';
 import {
   createMemoryHistory,
   createRootRoute,
@@ -219,4 +219,32 @@ describe('a Brain whose config read the cloud keeps refusing', () => {
       expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'handbook' })),
     );
   });
+});
+
+test('a brain never opened on this device offers support while offline without a spurious retry', async () => {
+  onTestFinished(enterCloudWebPage());
+  installed = installSettingsApi({ workspaces: [ACME] });
+  showHandbook();
+  const online = onlineManager.isOnline();
+  onTestFinished(() => onlineManager.setOnline(online));
+  onlineManager.setOnline(false);
+  openBrain(function OfflineBrain() {
+    const Collab = documentContext.collab;
+    if (Collab === undefined) throw new Error('The test context is missing');
+    return (
+      <Collab
+        value={{
+          collabUrl: null,
+          collabTerminal: false,
+          collabLastError: { kind: 'error', code: 'network' },
+          retryCollab: vi.fn(),
+        }}
+      >
+        <BrainConnecting />
+      </Collab>
+    );
+  });
+  await screen.findByRole('heading', { name: 'This brain needs a connection' });
+  expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Report a bug' })).toBeVisible();
 });

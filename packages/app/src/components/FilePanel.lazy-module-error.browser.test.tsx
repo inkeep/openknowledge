@@ -31,7 +31,7 @@ test('a Timeline import that fails for a reason other than loading its chunk rea
 
   const alert = await screen.findByRole('alert');
   expect(alert.getAttribute('data-slot')).toBe('app-error-boundary');
-  expect(screen.getByRole('heading', { name: 'Something went wrong' })).toBeTruthy();
+  expect(screen.getByRole('heading', { name: "Couldn't display this tab" })).toBeTruthy();
   await userEvent.click(screen.getByRole('button', { name: 'Show details' }));
   expect(await screen.findByText(MODULE_ERROR)).toBeTruthy();
   expect(screen.queryByRole('heading', { name: 'Timeline' })).toBeNull();

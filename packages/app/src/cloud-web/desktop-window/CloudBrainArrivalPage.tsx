@@ -23,7 +23,6 @@ function CloudBrainRefused({
   return (
     <ShellUnavailablePage
       icon={<LockIcon aria-hidden="true" />}
-      reportable={false}
       arrivalPath={arrivalPath}
       title={namesPage ? t`This page isn't available` : t`This brain isn't available`}
       description={

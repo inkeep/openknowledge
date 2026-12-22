@@ -10,18 +10,18 @@ export interface ReportableDocument {
 }
 
 let current: ReportableDocument | null = null;
+let lastVerified: ReportableDocument | null = null;
 const listeners = new Set<() => void>();
 
 function publish(next: ReportableDocument | null): void {
   if (
-    current === next ||
-    (current !== null &&
-      next !== null &&
-      current.brainId === next.brainId &&
-      current.documentId === next.documentId)
+    next !== null &&
+    (lastVerified?.brainId !== next.brainId || lastVerified.documentId !== next.documentId)
   )
-    return;
-  current = next;
+    lastVerified = { ...next };
+  const verified = next === null ? null : lastVerified;
+  if (current === verified) return;
+  current = verified;
   for (const listener of listeners) listener();
 }
 
@@ -47,6 +47,7 @@ export function useReportableDocument(): ReportableDocument | null {
 }
 
 registerBrainScopeReset(() => {
+  lastVerified = null;
   publish(null);
 });
 

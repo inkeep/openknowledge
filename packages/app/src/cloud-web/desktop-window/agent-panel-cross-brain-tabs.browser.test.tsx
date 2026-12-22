@@ -230,6 +230,29 @@ test("a message, rename and close from P's tab while Q is shown reach P's chat a
   expect(opsTo(window.servers.q, 'rename', 'close')).toEqual([]);
 });
 
+test("a problem report begun in P's chat keeps its text while the window moves to Q and after it is closed there", async () => {
+  const window = await openTwoBrainsAndHome(EVERY_PLACE);
+  await paneButton('Agents').click();
+  const reportFromP = async () => {
+    await chatPanel('p')
+      .getByRole('button', { name: /^Agent settings/ })
+      .click();
+    await page.getByTestId('agent-thread-report-problem').click();
+  };
+  const note = page.getByRole('textbox', { name: /what happened/i });
+  await reportFromP();
+  await note.fill('The P chat stopped answering');
+
+  await window.goTo('q');
+  await expect.element(note).toHaveValue('The P chat stopped answering');
+  await userEvent.keyboard('{Escape}');
+  await expect.element(note).not.toBeInTheDocument();
+
+  await chatTab('p').click();
+  await reportFromP();
+  await expect.element(note).toHaveValue('The P chat stopped answering');
+});
+
 test("a message from P's tab while Q shows a page carries none of that page, while Q's own tab sends it", async () => {
   const window = await openTwoBrainsAndHome(EVERY_PLACE);
   await paneButton('Agents').click();

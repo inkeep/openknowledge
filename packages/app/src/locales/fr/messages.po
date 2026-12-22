@@ -2727,9 +2727,6 @@ msgstr "Une modification externe de {fileName} n'a pas pu être fusionnée, donc
 msgid "An outside change to {fileName} was not valid settings, so your settings stayed. A copy of the outside version was saved to {backupPath}."
 msgstr "Une modification externe de {fileName} ne contenait pas de paramètres valides, donc vos paramètres ont été conservés. Une copie de la version externe a été enregistrée dans {backupPath}."
 
-msgid "An unexpected error occurred."
-msgstr "Une erreur inattendue s'est produite."
-
 msgid "An unused cloud brain can still hold its address and count toward your plan."
 msgstr "Même inutilisé, un cerveau dans le cloud peut conserver son adresse et compter dans la limite de votre forfait."
 
@@ -4770,6 +4767,12 @@ msgstr "Impossible de supprimer ce thème. Actualisez la page et réessayez."
 msgid "Couldn't delete your account. Try again."
 msgstr "Impossible de supprimer votre compte. Réessayez."
 
+msgid "Couldn't display this tab"
+msgstr "Impossible d’afficher cet onglet"
+
+msgid "Couldn't display this window"
+msgstr "Impossible d’afficher cette fenêtre"
+
 msgid "Couldn't download {name}"
 msgstr "Impossible de télécharger {name}"
 
@@ -5020,11 +5023,17 @@ msgstr "Impossible d’ouvrir le cerveau cloud. Réessayez."
 msgid "Couldn't open the link."
 msgstr "Impossible d'ouvrir le lien."
 
+msgid "Couldn't open the report form. Email {address} and describe what happened."
+msgstr "Impossible d’ouvrir le formulaire de signalement. Écrivez à {address} en décrivant ce qui s’est passé."
+
 msgid "Couldn't open the terminal — please try again."
 msgstr "Impossible d'ouvrir le terminal — veuillez réessayer."
 
 msgid "Couldn't open this brain"
 msgstr "Impossible d'ouvrir ce cerveau"
+
+msgid "Couldn't open this document"
+msgstr "Impossible d’ouvrir ce document"
 
 msgid "Couldn't open this document in Slidev."
 msgstr "Impossible d'ouvrir ce document dans Slidev."
@@ -10890,6 +10899,9 @@ msgstr "Ouverture dans l’application de bureau"
 msgid "Opening Stripe"
 msgstr "Ouverture de Stripe"
 
+msgid "Opening the report"
+msgstr "Ouverture du formulaire de signalement"
+
 msgid "Opening your invitation"
 msgstr "Ouverture de votre invitation"
 
@@ -12568,9 +12580,6 @@ msgstr "Signaler un problème avec cette conversation…"
 
 msgid "Report problem"
 msgstr "Signaler le problème"
-
-msgid "Report this error"
-msgstr "Signaler cette erreur"
 
 msgid "Reporting is busy. Please try again in a minute."
 msgstr "Le service de signalement est occupé. Réessayez dans une minute."
@@ -16651,9 +16660,6 @@ msgstr "Cet onglet n'a pas pu confirmer que vos modifications sont enregistrées
 msgid "This tab couldn't keep your edits on this device, so it didn't reload. Copy any edits you want to keep, then reload the page."
 msgstr "Cet onglet n'a pas pu conserver vos modifications sur cet appareil, il n'a donc pas été rechargé. Copiez les modifications que vous voulez garder, puis rechargez la page."
 
-msgid "This tab hit an unexpected problem. Try again."
-msgstr "Cet onglet a rencontré un problème inattendu. Réessayez."
-
 msgid "This tab is still reconnecting to OpenKnowledge, so it didn't reload. Try again in a moment."
 msgstr "Cet onglet est encore en train de se reconnecter à OpenKnowledge, il n'a donc pas été rechargé. Réessayez dans un instant."
 
@@ -16806,9 +16812,6 @@ msgstr "Ce n'était pas dans la doc."
 
 msgid "This window can't check right now whether these edits are saved. It keeps checking, so you can wait."
 msgstr "Cette fenêtre ne peut pas vérifier pour l'instant si ces modifications sont enregistrées. Elle continue de vérifier, vous pouvez donc attendre."
-
-msgid "This window hit an unexpected problem. Try again, or report it so we can fix it."
-msgstr "Cette fenêtre a rencontré un problème inattendu. Réessayez, ou signalez-le pour que nous puissions le corriger."
 
 msgid "This workspace can't be deleted until we fix a problem with access to one of its brains."
 msgstr "Cet espace de travail ne peut pas être supprimé tant que nous n’avons pas corrigé un problème qui concerne l’accès à l’un de ses cerveaux."

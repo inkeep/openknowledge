@@ -6008,6 +6008,7 @@ function ThreadComposer({
             />
             {canReportProblem ? (
               <ReportBugDialog
+                key={JSON.stringify([bugReport.scope, info.threadId])}
                 capture={bugReport.capture}
                 onClose={bugReport.close}
                 agentChat={{

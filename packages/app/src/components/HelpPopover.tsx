@@ -366,7 +366,11 @@ export const HelpPopover: FC<{ resourcesOnly?: boolean }> = ({ resourcesOnly = f
         </PopoverContent>
       </Popover>
       {bugReport.kind === 'desktop' && (
-        <ReportBugDialog capture={bugReport.capture} onClose={bugReport.close} />
+        <ReportBugDialog
+          key={bugReport.scope}
+          capture={bugReport.capture}
+          onClose={bugReport.close}
+        />
       )}
       <SubscribeDialog
         open={subscribeOpen}

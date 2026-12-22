@@ -1098,9 +1098,10 @@ test.describe('docs-open — hybrid navigation UX', () => {
 
     const errorAlert = page.locator('[data-slot="document-error-boundary"]');
     await errorAlert.waitFor({ state: 'visible', timeout: 10_000 });
-    await expect(errorAlert).toHaveAttribute('role', 'alert');
-    await expect(errorAlert).toHaveAttribute('aria-labelledby', 'document-error-title');
     await expect(errorAlert).toHaveAccessibleName("Couldn't open document");
+    await expect(
+      errorAlert.getByRole('alert', { name: "Couldn't open document", exact: true }),
+    ).toBeVisible();
     const retry = errorAlert.getByRole('button', { name: 'Try again' });
     await expect(retry).toBeFocused();
     await page.evaluate(async () => {

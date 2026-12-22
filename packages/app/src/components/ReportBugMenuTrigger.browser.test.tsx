@@ -2,11 +2,13 @@ import { parseDeviceBrainId } from '@inkeep/openknowledge-core/names';
 import { act, cleanup, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test } from 'vitest';
+import { userEvent as driver, page } from 'vitest/browser';
 import { switchBrainScope } from '@/lib/brain-scope';
 import {
   __resetLocalMenuActionBusForTests,
   emitLocalMenuAction,
 } from '@/lib/local-menu-action-bus';
+import { setReportBugPrefill, takeReportBugPrefill } from '@/lib/report-bug-prefill';
 import { enterListedBrain } from '@/lib/shown-brain-listing.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { ReportBugMenuTrigger } from './ReportBugMenuTrigger';
@@ -69,4 +71,26 @@ test("a report from a window showing a local brain is that brain's report", asyn
 
   expect(within(included).getByText(/OpenKnowledge logs from this computer/)).not.toBeNull();
   expect(within(included).queryByText(NO_BRAIN_SERVER_LOGS)).toBeNull();
+});
+
+test('a rejected menu prefill cannot overwrite the note or be reused on the next open', async ({
+  onTestFinished,
+}) => {
+  installDesktopBridge();
+  onTestFinished(() => {
+    takeReportBugPrefill();
+  });
+  renderWithI18n(<ReportBugMenuTrigger />);
+  act(() => emitLocalMenuAction('report-bug'));
+  const note = page.getByRole('textbox', { name: /what happened/i });
+  await note.fill('Working draft');
+  setReportBugPrefill('Not this report');
+  act(() => emitLocalMenuAction('report-bug'));
+  expect(takeReportBugPrefill()).toBeNull();
+  expect.soft(note.element()).toHaveValue('Working draft');
+  await driver.keyboard('{Escape}');
+  await expect.element(note).not.toBeInTheDocument();
+  act(() => emitLocalMenuAction('report-bug'));
+  await expect.element(note).toBeVisible();
+  expect(note.element()).toHaveValue('Working draft');
 });

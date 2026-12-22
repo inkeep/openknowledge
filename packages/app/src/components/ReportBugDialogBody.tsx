@@ -39,11 +39,13 @@ import {
   TriangleAlertIcon,
 } from 'lucide-react';
 import {
+  type ComponentProps,
   Fragment,
   type ReactNode,
   useEffect,
   useEffectEvent,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
   useSyncExternalStore,
@@ -91,6 +93,7 @@ import { Spinner } from '@/components/ui/spinner';
 import { TextLink, TextLinkButton } from '@/components/ui/text-link';
 import { useContactEmail } from '@/hooks/use-contact-email';
 import { brainCapabilities, getBrowserBrainPrincipal } from '@/lib/brain-capabilities';
+import { holdDesktopScreenshotThrough } from '@/lib/bug-report-capture';
 import { BUG_REPORT_ITEM_MESSAGES, bugReportItemMessages } from '@/lib/bug-report-consent-copy';
 import { bugReportSendManager } from '@/lib/bug-report-send-manager';
 import {
@@ -128,7 +131,11 @@ import type { LocalDiagnosticRecording } from '@/lib/local-diagnostics/recorder'
 import type { RecordingSummary } from '@/lib/local-diagnostics/recording-store';
 import { pageAccountId } from '@/lib/page-account';
 import { revealInFileManagerLabel } from '@/lib/platform-labels';
-import { useReportableDocument } from '@/lib/reportable-document';
+import {
+  getReportableDocument,
+  type ReportableDocument,
+  useReportableDocument,
+} from '@/lib/reportable-document';
 import { DOCS_URL } from '@/lib/social-links';
 import { cn } from '@/lib/utils';
 import { isValidContactEmail } from '@/lib/validate-email';
@@ -184,7 +191,11 @@ function crashContextLines(
   const lines = [`Crash source: ${crashContext.source}`];
   if (withDocumentName && crashContext.documentPath !== undefined)
     lines.push(`Document: ${crashContext.documentPath}`);
-  if (crashContext.errorMessage !== undefined) lines.push(`Error: ${crashContext.errorMessage}`);
+  if (
+    crashContext.errorMessage !== undefined &&
+    (withDocumentName || crashContext.documentPath === undefined)
+  )
+    lines.push(`Error: ${crashContext.errorMessage}`);
   if (crashContext.componentStack !== undefined) {
     lines.push(...componentStackLines(crashContext.componentStack));
   }
@@ -274,6 +285,8 @@ export interface ReportBugAgentChat {
 export interface ReportBugDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  onPresented?: () => void;
+  finalFocus?: ComponentProps<typeof DialogContent>['finalFocus'];
   systemWide?: boolean;
   crashContext?: ReportBugCrashContext;
   crashInvite?: OkBugReportCrashDetectedEvent;
@@ -287,6 +300,8 @@ export interface ReportBugDialogProps {
 function ReportBugDialog({
   open,
   onOpenChange,
+  onPresented,
+  finalFocus,
   systemWide = false,
   crashContext,
   crashInvite,
@@ -354,12 +369,20 @@ function ReportBugDialog({
     (attachments.length < MAX_IMAGE_ATTACHMENTS &&
       imageBytes + shotBytes <= MAX_IMAGE_ATTACHMENTS_TOTAL_BYTES);
   const recordingActivity = screenRecording.state.activity;
+  const recordingHidden = recordingActivity === 'starting' || recordingActivity === 'recording';
   const videoFallback = !desktop && !screenRecording.supported && canCompressVideo();
   const reportableDocument = useReportableDocument();
+  const [historyFor, setHistoryFor] = useState<ReportableDocument | null>(null);
+  const presented = useRef(false);
   const detailedDiagnostics = useDetailedDiagnosticsProvider();
   const [email, setEmail] = useState('');
   const [emailError, setEmailError] = useState<string | null>(null);
   const opSeqRef = useRef(0);
+  useLayoutEffect(() => {
+    return () => {
+      opSeqRef.current++;
+    };
+  }, []);
   const noteId = useId();
   const emailId = useId();
   const emailErrorId = useId();
@@ -388,6 +411,7 @@ function ReportBugDialog({
   const recordingOffered = offered.includes('screenRecording');
   const consent = bugReportConsent(offered, {
     ...choices,
+    documentHistory: historyFor !== null && historyFor === reportableDocument,
     screenRecording: screenRecording.state.accepted !== null,
   });
   const crashDumpRequested = consent.crashDump;
@@ -397,6 +421,10 @@ function ReportBugDialog({
     !crashInvite.minidumpAvailable;
 
   function choose(id: BugReportItemId, included: boolean) {
+    if (id === 'documentHistory') {
+      setHistoryFor(included ? reportableDocument : null);
+      return;
+    }
     setChoices((current) => ({ ...current, [id]: included }));
   }
 
@@ -408,6 +436,10 @@ function ReportBugDialog({
 
   useEffect(() => {
     if (open) startFresh();
+    else {
+      presented.current = false;
+      setHistoryFor(null);
+    }
   }, [open]);
 
   useEffect(() => {
@@ -415,8 +447,9 @@ function ReportBugDialog({
     setNote(prefill);
   }, [open, prefill]);
 
-  const noteContextLines =
-    crashContext !== undefined
+  const noteContextLines = !desktop
+    ? undefined
+    : crashContext !== undefined
       ? crashContextLines(crashContext, consent.detailedDiagnostics)
       : crashInvite !== undefined
         ? crashInviteLines(crashInvite)
@@ -469,14 +502,16 @@ function ReportBugDialog({
   }
 
   function cloudDraft(shared: string | null): CloudBugReportDraft {
+    const document = getReportableDocument();
+    const includeHistory = consent.documentHistory && document === historyFor;
     return {
-      note: composeNote(note, noteContextLines) ?? '',
-      consent,
+      note: note.trim(),
+      consent: { ...consent, documentHistory: includeHistory },
       screenshot,
       images: attachments,
       recording: screenRecording.state.accepted?.recording ?? null,
       email: shared,
-      document: reportableDocument,
+      document: includeHistory ? document : null,
       detailedDiagnostics,
     };
   }
@@ -525,19 +560,21 @@ function ReportBugDialog({
       : null;
     if (opSeqRef.current !== seq) return;
     const conversationRequested = agentChat !== undefined && consent.agentConversation;
-    const result = await bugReport.create({
-      level: consent.detailedDiagnostics ? 'full' : 'standard',
-      note: composeNote(note, noteContextLines),
-      ...(crashDumpAvailable ? { includeCrashDump: consent.crashDump } : {}),
-      ...(consent.crashDump && crashInvite !== undefined
-        ? { crashEventId: crashInvite.eventId }
-        : {}),
-      ...(screenshot !== null ? { includeScreenshot: consent.screenshot } : {}),
-      ...(attachmentInputs.length > 0 ? { attachments: attachmentInputs } : {}),
-      ...(recordingInput !== null ? { recording: recordingInput } : {}),
-      ...(localDiagnostics !== null ? { localDiagnostics } : {}),
-      ...(conversationRequested ? { agentChatThreadId: agentChat.threadId } : {}),
-    });
+    const create = () =>
+      bugReport.create({
+        level: consent.detailedDiagnostics ? 'full' : 'standard',
+        note: composeNote(note, noteContextLines),
+        ...(crashDumpAvailable ? { includeCrashDump: consent.crashDump } : {}),
+        ...(consent.crashDump && crashInvite !== undefined
+          ? { crashEventId: crashInvite.eventId }
+          : {}),
+        ...(screenshot !== null ? { includeScreenshot: consent.screenshot } : {}),
+        ...(attachmentInputs.length > 0 ? { attachments: attachmentInputs } : {}),
+        ...(recordingInput !== null ? { recording: recordingInput } : {}),
+        ...(localDiagnostics !== null ? { localDiagnostics } : {}),
+        ...(conversationRequested ? { agentChatThreadId: agentChat.threadId } : {}),
+      });
+    const result = await (consent.screenshot ? holdDesktopScreenshotThrough(create) : create());
     if (opSeqRef.current !== seq) return;
     if (result.ok) {
       attachmentIntake.clearProblem();
@@ -656,11 +693,18 @@ function ReportBugDialog({
   ));
 
   return (
-    <Dialog
-      open={open && recordingActivity !== 'starting' && recordingActivity !== 'recording'}
-      onOpenChange={handleOpenChange}
-    >
-      <DialogContent className="gap-2 sm:max-w-[46.25rem]" onPaste={attachmentIntake.onPaste}>
+    <Dialog open={open && !recordingHidden} onOpenChange={handleOpenChange}>
+      <DialogContent
+        ref={(popup) => {
+          if (popup && open && !recordingHidden && !presented.current) {
+            presented.current = true;
+            onPresented?.();
+          }
+        }}
+        finalFocus={recordingHidden ? false : finalFocus}
+        className="gap-2 sm:max-w-[46.25rem]"
+        onPaste={attachmentIntake.onPaste}
+      >
         {phase.step === 'compose' && (
           <>
             <DialogHeader

@@ -2727,9 +2727,6 @@ msgstr "{fileName} 的外部更改无法合并，因此保留了当前版本。�
 msgid "An outside change to {fileName} was not valid settings, so your settings stayed. A copy of the outside version was saved to {backupPath}."
 msgstr "{fileName} 的外部更改不是有效的设置，因此保留了你的设置。外部版本已保存一份副本到 {backupPath}。"
 
-msgid "An unexpected error occurred."
-msgstr "发生了意外错误。"
-
 msgid "An unused cloud brain can still hold its address and count toward your plan."
 msgstr "闲置的云端大脑仍可能占用原地址和套餐名额。"
 
@@ -4770,6 +4767,12 @@ msgstr "无法删除此主题。请刷新后重试。"
 msgid "Couldn't delete your account. Try again."
 msgstr "无法删除你的账户。请重试。"
 
+msgid "Couldn't display this tab"
+msgstr "无法显示此标签页"
+
+msgid "Couldn't display this window"
+msgstr "无法显示此窗口"
+
 msgid "Couldn't download {name}"
 msgstr "无法下载 {name}"
 
@@ -5020,11 +5023,17 @@ msgstr "无法打开云端大脑。请重试。"
 msgid "Couldn't open the link."
 msgstr "无法打开链接。"
 
+msgid "Couldn't open the report form. Email {address} and describe what happened."
+msgstr "无法打开问题报告表单。请发邮件至 {address}，说明发生了什么。"
+
 msgid "Couldn't open the terminal — please try again."
 msgstr "无法打开终端——请重试。"
 
 msgid "Couldn't open this brain"
 msgstr "无法打开此大脑"
+
+msgid "Couldn't open this document"
+msgstr "无法打开此文档"
 
 msgid "Couldn't open this document in Slidev."
 msgstr "无法在 Slidev 中打开此文档。"
@@ -10890,6 +10899,9 @@ msgstr "正在桌面应用中打开"
 msgid "Opening Stripe"
 msgstr "正在打开 Stripe"
 
+msgid "Opening the report"
+msgstr "正在打开问题报告"
+
 msgid "Opening your invitation"
 msgstr "正在打开你的邀请"
 
@@ -12568,9 +12580,6 @@ msgstr "报告此对话的问题…"
 
 msgid "Report problem"
 msgstr "报告问题"
-
-msgid "Report this error"
-msgstr "报告这个错误"
 
 msgid "Reporting is busy. Please try again in a minute."
 msgstr "报告服务繁忙。请一分钟后重试。"
@@ -16651,9 +16660,6 @@ msgstr "此标签页无法确认你的编辑已保存，因此没有重新加载
 msgid "This tab couldn't keep your edits on this device, so it didn't reload. Copy any edits you want to keep, then reload the page."
 msgstr "此标签页无法在此设备上保留你的编辑，因此没有重新加载。请复制你想保留的编辑，然后重新加载页面。"
 
-msgid "This tab hit an unexpected problem. Try again."
-msgstr "此标签页遇到了意外问题。请重试。"
-
 msgid "This tab is still reconnecting to OpenKnowledge, so it didn't reload. Try again in a moment."
 msgstr "此标签页仍在重新连接 OpenKnowledge，因此没有重新加载。请稍后重试。"
 
@@ -16806,9 +16812,6 @@ msgstr "文档里可没写这个。"
 
 msgid "This window can't check right now whether these edits are saved. It keeps checking, so you can wait."
 msgstr "此窗口目前无法检查这些编辑是否已保存。它会持续检查，所以你可以等待。"
-
-msgid "This window hit an unexpected problem. Try again, or report it so we can fix it."
-msgstr "此窗口遇到了意外问题。请重试，或报告此问题以便我们修复。"
 
 msgid "This workspace can't be deleted until we fix a problem with access to one of its brains."
 msgstr "此工作区中某个大脑的访问权限存在问题，修复之前无法删除此工作区。"

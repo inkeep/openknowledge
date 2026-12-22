@@ -14,7 +14,7 @@ import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { resetBrainApiReportsForTests } from '@/lib/brain-api-support';
 import { setBrowserBrainId } from '@/lib/brain-capabilities';
-import type { BugReportCapture } from '@/lib/bug-report-capture';
+import { type BugReportCapture, createBugReportController } from '@/lib/bug-report-capture';
 import {
   __resetDocIdentityCapabilityStoreForTests,
   setStoreOwnsDocIdentity,
@@ -729,6 +729,9 @@ describe('CommandPalette DOM behavior', () => {
     } finally {
       stopPointerTracking();
     }
+    const competing = createBugReportController(() => {});
+    onTestFinished(competing.close);
+    expect(competing.start({ launcherBorne: false })).toBe(false);
     expect(paletteAtCapture).toEqual({
       inDocument: true,
       hiddenAsLauncher: true,

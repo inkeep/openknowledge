@@ -68,28 +68,28 @@ describe('errorCopy', () => {
     expect(renderedMessageText(copy.summary)).not.toMatch(/\bsync/i);
   });
 
-  test('unknown Error subclass → "Unknown error" + surfaced message', () => {
+  test('unknown Error subclass → a calm heading without technical details', () => {
     const copy = errorCopy(new Error('wss handshake rejected'));
-    expect(copy.title).toBe('Unknown error');
-    expect(renderedMessageText(copy.summary)).toContain('wss handshake rejected');
+    expect(copy.title).toBe("Couldn't open this document");
+    expect(renderedMessageText(copy.summary)).toBe('Try again.');
   });
 
-  test('Error without message → "Unknown error" + fallback summary', () => {
+  test('Error without message → a calm heading and retry guidance', () => {
     const copy = errorCopy(new Error());
-    expect(copy.title).toBe('Unknown error');
-    expect(renderedMessageText(copy.summary)).toMatch(/unexpected/i);
+    expect(copy.title).toBe("Couldn't open this document");
+    expect(renderedMessageText(copy.summary)).toBe('Try again.');
   });
 
-  test('non-Error thrown value → "Unknown error" + fallback summary', () => {
+  test('non-Error thrown value → a calm heading and retry guidance', () => {
     const copy = errorCopy('just a string');
-    expect(copy.title).toBe('Unknown error');
-    expect(renderedMessageText(copy.summary)).toMatch(/unexpected/i);
+    expect(copy.title).toBe("Couldn't open this document");
+    expect(renderedMessageText(copy.summary)).toBe('Try again.');
   });
 
-  test('null thrown → "Unknown error" + fallback summary', () => {
+  test('null thrown → a calm heading and retry guidance', () => {
     const copy = errorCopy(null);
-    expect(copy.title).toBe('Unknown error');
-    expect(renderedMessageText(copy.summary)).toMatch(/unexpected/i);
+    expect(copy.title).toBe("Couldn't open this document");
+    expect(renderedMessageText(copy.summary)).toBe('Try again.');
   });
 
   test('a cloud page size refusal covers both content and edit history', () => {

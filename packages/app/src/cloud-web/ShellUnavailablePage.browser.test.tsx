@@ -12,8 +12,9 @@ import {
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { type ReactNode, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
-import { userEvent } from 'vitest/browser';
+import { page as browser, userEvent } from 'vitest/browser';
 import { BannerToaster, unmountBannerToasts } from '@/components/header-banner-toast.test-helper';
+import { dynamicActivate } from '@/lib/activate-locale';
 import { reportAppUpdateRequired, resetAppUpdateRequiredForTests } from '@/lib/app-update-required';
 import { clients } from '@/lib/data/clients/installed-clients';
 import { queryClient } from '@/lib/data/query-client';
@@ -32,6 +33,7 @@ import {
   forgetCloudReporter,
 } from '@/test-utils/cloud-reporter.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
+import { withAppStylesheet } from '../../tests/foundation/theme-cases.test-helper';
 import { BrainUnavailable } from './BrainUnavailable';
 import type { ShellRouterContext } from './router-context';
 import { GoToHome, ShellPageError } from './ShellUnavailablePage';
@@ -51,6 +53,8 @@ const HANDBOOK = {
 };
 
 let installed: SettingsApiFake | undefined;
+
+withAppStylesheet();
 
 beforeEach(() => {
   installNotificationsApi();
@@ -141,8 +145,10 @@ async function goToHomeAt(scope: HTMLElement, href: string): Promise<HTMLElement
   return within(scope).getByRole('link', { name: 'Go to Home' });
 }
 
-function expectNoFailureSupport(page: HTMLElement) {
-  expect(within(page).queryByRole('button', { name: 'Report a problem' })).toBeNull();
+function expectReportWithoutRetry(page: HTMLElement) {
+  const report = within(page).getByRole('button', { name: 'Report a bug' });
+  const home = within(page).getByRole('link', { name: 'Go to Home' });
+  expect(report.getBoundingClientRect().top).toBeGreaterThan(home.getBoundingClientRect().bottom);
   expect(within(page).queryByRole('button', { name: 'Try again' })).toBeNull();
 }
 
@@ -160,7 +166,7 @@ describe('a page the router does not know', () => {
     );
     const content = shellContent();
     expect(within(content).queryByRole('link', { name: 'See all your brains' })).toBeNull();
-    expectNoFailureSupport(shownPage());
+    expectReportWithoutRetry(shownPage());
     expect(screen.queryByRole('link', { name: 'General' })).toBeNull();
   });
 
@@ -272,6 +278,7 @@ describe('a failure page outside the frame', () => {
   test("applies this browser's cached language and direction while the account cannot be read", async () => {
     installed = installSettingsApi({ workspaces: [ACME] });
     for (let read = 0; read < 3; read += 1) installed.failNext('me.get', { status: 403 });
+    onTestFinished(() => dynamicActivate('en'));
     localStorage.setItem(LANGUAGE_CACHE_STORAGE_KEY, JSON.stringify({ pref: 'ar' }));
     openShellAt('/');
     await screen.findByRole('heading', { name: "Your account couldn't be loaded." });
@@ -286,7 +293,7 @@ describe('a failure page outside the frame', () => {
 });
 
 describe('a workspace they cannot open', () => {
-  test("offers their last workspace's Home and nothing the frame already offers", async () => {
+  test("offers their last workspace's Home and a way to report the refusal", async () => {
     installed = installSettingsApi({ workspaces: [ACME, DOCS] });
     rememberLastWorkspace(SETTINGS_API_ACCOUNT.id, DOCS.workspaceId);
     openShellAt('/globex');
@@ -294,14 +301,17 @@ describe('a workspace they cannot open', () => {
     const page = shownPage();
     const home = await goToHomeAt(page, '/docs');
     expect(within(page).getAllByRole('link')).toEqual([home]);
-    expectNoFailureSupport(page);
+    expectReportWithoutRetry(page);
   });
 });
 
 describe('a page where something failed', () => {
-  test('keeps Try again and opens the bug reporter from Report a problem', async () => {
+  test('keeps Try again and opens the bug reporter from Report a bug', async () => {
     installed = installSettingsApi({ workspaces: [ACME] });
     let retries = 0;
+    const { innerWidth, innerHeight } = window;
+    onTestFinished(() => browser.viewport(innerWidth, innerHeight));
+    await browser.viewport(1280, 800);
     const reporter = recordReporterOpens();
     onTestFinished(enterCloudWebPage());
     announceCloudReporter();
@@ -322,9 +332,18 @@ describe('a page where something failed', () => {
       expect(within(page).getByRole('alert').textContent).toContain(
         "Your workspaces couldn't be loaded.",
       );
-      await userEvent.click(within(page).getByRole('button', { name: 'Try again' }));
+      const primary = within(page).getByRole('button', { name: 'Try again' });
+      const home = within(page).getByRole('link', { name: 'Go to Home' });
+      const report = within(page).getByRole('button', { name: /Report a (bug|problem)/ });
+      const row = [primary, home].map((item) => item.getBoundingClientRect());
+      expect(row[0]?.top).toBe(row[1]?.top);
+      expect(report.getBoundingClientRect().top).toBeGreaterThan(
+        Math.max(...row.map((rect) => rect.bottom)),
+      );
+      expect(report.closest('[role="alert"], [role="status"]')).toBeNull();
+      await userEvent.click(primary);
       expect(retries).toBe(1);
-      await userEvent.click(within(page).getByRole('button', { name: 'Report a problem' }));
+      await userEvent.click(within(page).getByRole('button', { name: 'Report a bug' }));
       await waitFor(() => expect(reporter.count()).toBe(1));
     } finally {
       reporter.stop();
@@ -332,8 +351,8 @@ describe('a page where something failed', () => {
   });
 });
 
-describe('Report a problem on a failure page', () => {
-  test('is offered only once the bug reporter is ready, and then opens it', async () => {
+describe('Report a bug on a failure page', () => {
+  test('offers email until the Cloud widget is ready, then opens it on request', async () => {
     installed = installSettingsApi({ workspaces: [ACME] });
     onTestFinished(enterCloudWebPage());
     const reporter = recordReporterOpens();
@@ -348,9 +367,12 @@ describe('Report a problem on a failure page', () => {
       );
       await screen.findByRole('heading', { name: "Your workspaces couldn't be loaded." });
       const page = shownPage();
-      expect(within(page).queryByRole('button', { name: 'Report a problem' })).toBeNull();
+      const report = within(page).getByRole('button', { name: 'Report a bug' });
+      await userEvent.click(report);
+      expect(within(page).getByRole('link', { name: 'support@openknowledge.com' })).toBeVisible();
+      expect(reporter.count()).toBe(0);
       act(() => announceCloudReporter());
-      await userEvent.click(within(page).getByRole('button', { name: 'Report a problem' }));
+      await userEvent.click(within(page).getByRole('button', { name: 'Report a bug' }));
       await waitFor(() => expect(reporter.count()).toBe(1));
     } finally {
       reporter.stop();
@@ -379,8 +401,9 @@ describe('a failure page while offline', () => {
     const alert = within(shownPage()).getByRole('alert');
     expect(alert.textContent).toContain("Your workspaces couldn't be loaded.");
     expect(alert.textContent).toContain(OFFLINE);
-    expect(within(alert).queryByRole('button', { name: 'Report a problem' })).toBeNull();
-    await userEvent.click(within(alert).getByRole('button', { name: 'Try again' }));
+    expect(within(alert).queryByRole('button', { name: 'Report a bug' })).toBeNull();
+    expect(within(shownPage()).getByRole('button', { name: 'Report a bug' })).toBeVisible();
+    await userEvent.click(within(shownPage()).getByRole('button', { name: 'Try again' }));
     expect(retries).toBe(1);
   });
 
@@ -479,7 +502,7 @@ describe('the Go to Home link', () => {
 });
 
 describe('a brain that cannot be opened', () => {
-  test("a refusal names no brain and offers only the way to its workspace's Home", async () => {
+  test('a refusal names no brain and offers Home and reporting', async () => {
     installed = installSettingsApi({ workspaces: [ACME, DOCS], brains: [HANDBOOK] });
     rememberLastWorkspace(SETTINGS_API_ACCOUNT.id, DOCS.workspaceId);
     openInRouter(<BrainUnavailable reason="refused" />);
@@ -491,7 +514,7 @@ describe('a brain that cannot be opened', () => {
     );
     expect(page.textContent).not.toContain(HANDBOOK.name);
     expect(page.textContent).not.toContain(HANDBOOK.alias);
-    expectNoFailureSupport(page);
+    expectReportWithoutRetry(page);
     expect(within(page).queryByRole('alert')).toBeNull();
   });
 
@@ -518,7 +541,7 @@ describe('a brain that cannot be opened', () => {
     },
   );
 
-  test('a connection failure names no brain and offers Try again and Report a problem', async () => {
+  test('a connection failure names no brain and offers Try again and Report a bug', async () => {
     installed = installSettingsApi({ workspaces: [ACME], brains: [HANDBOOK] });
     onTestFinished(enterCloudWebPage());
     announceCloudReporter();
@@ -527,7 +550,7 @@ describe('a brain that cannot be opened', () => {
     const page = shownPage();
     await within(page).findByRole('link', { name: 'Go to Home' });
     expect(within(page).getByRole('button', { name: 'Try again' })).toBeTruthy();
-    expect(within(page).getByRole('button', { name: 'Report a problem' })).toBeTruthy();
+    expect(within(page).getByRole('button', { name: 'Report a bug' })).toBeTruthy();
     const alert = within(page).getByRole('alert');
     expect(alert.textContent).toContain("Couldn't open this brain");
     expect(alert.textContent).toContain('Check your connection and try again.');

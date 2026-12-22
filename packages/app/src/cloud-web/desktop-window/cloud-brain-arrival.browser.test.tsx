@@ -242,6 +242,11 @@ test('when the Cloud cannot be reached the window says it could not open the bra
   await expect
     .poll(() => window.bridge.requests.reports.at(-1))
     .toEqual({ view: { kind: 'signed-out-cloud-brain', brain: TEAM_PLANS }, toasts: null });
+  const report = onPage(heading).getByRole('button', { name: /Report a (bug|problem)/ });
+  await page.elementLocator(report).click();
+  const dialog = await screen.findByRole('dialog', { name: 'Report a bug' });
+  expect(within(dialog).getByRole('button', { name: 'Create report' })).toBeVisible();
+  expect(report.textContent).toBe('Report a bug');
 });
 
 test.each(['main', 'note'] as const)(

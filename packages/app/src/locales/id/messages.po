@@ -2727,9 +2727,6 @@ msgstr "Perubahan dari luar pada {fileName} tidak bisa digabungkan, jadi versi i
 msgid "An outside change to {fileName} was not valid settings, so your settings stayed. A copy of the outside version was saved to {backupPath}."
 msgstr "Perubahan dari luar pada {fileName} bukan pengaturan yang valid, jadi pengaturan Anda tetap dipakai. Salinan versi dari luar disimpan di {backupPath}."
 
-msgid "An unexpected error occurred."
-msgstr "Terjadi galat yang tidak terduga."
-
 msgid "An unused cloud brain can still hold its address and count toward your plan."
 msgstr "Otak di cloud yang tidak digunakan masih bisa menempati alamatnya dan dihitung dalam batas paket Anda."
 
@@ -4770,6 +4767,12 @@ msgstr "Tema ini tidak dapat dihapus. Muat ulang lalu coba lagi."
 msgid "Couldn't delete your account. Try again."
 msgstr "Akun Anda tidak dapat dihapus. Coba lagi."
 
+msgid "Couldn't display this tab"
+msgstr "Tab ini tidak dapat ditampilkan"
+
+msgid "Couldn't display this window"
+msgstr "Jendela ini tidak dapat ditampilkan"
+
 msgid "Couldn't download {name}"
 msgstr "{name} tidak bisa diunduh"
 
@@ -5020,11 +5023,17 @@ msgstr "Otak cloud tidak bisa dibuka. Coba lagi."
 msgid "Couldn't open the link."
 msgstr "Tidak dapat membuka tautan."
 
+msgid "Couldn't open the report form. Email {address} and describe what happened."
+msgstr "Formulir laporan tidak dapat dibuka. Kirim email ke {address} dan jelaskan apa yang terjadi."
+
 msgid "Couldn't open the terminal — please try again."
 msgstr "Terminal tidak bisa dibuka — silakan coba lagi."
 
 msgid "Couldn't open this brain"
 msgstr "Tidak dapat membuka otak ini"
+
+msgid "Couldn't open this document"
+msgstr "Dokumen ini tidak dapat dibuka"
 
 msgid "Couldn't open this document in Slidev."
 msgstr "Tidak dapat membuka dokumen ini di Slidev."
@@ -10890,6 +10899,9 @@ msgstr "Membuka di aplikasi desktop"
 msgid "Opening Stripe"
 msgstr "Membuka Stripe"
 
+msgid "Opening the report"
+msgstr "Membuka laporan"
+
 msgid "Opening your invitation"
 msgstr "Membuka undangan Anda"
 
@@ -12568,9 +12580,6 @@ msgstr "Laporkan masalah dengan chat ini…"
 
 msgid "Report problem"
 msgstr "Laporkan masalah"
-
-msgid "Report this error"
-msgstr "Laporkan galat ini"
 
 msgid "Reporting is busy. Please try again in a minute."
 msgstr "Layanan pelaporan sedang sibuk. Coba lagi dalam satu menit."
@@ -16651,9 +16660,6 @@ msgstr "Tab ini tidak dapat memastikan suntingan Anda sudah tersimpan, jadi tida
 msgid "This tab couldn't keep your edits on this device, so it didn't reload. Copy any edits you want to keep, then reload the page."
 msgstr "Tab ini tidak dapat menyimpan suntingan Anda di perangkat ini, jadi tidak dimuat ulang. Salin suntingan yang ingin Anda simpan, lalu muat ulang halaman."
 
-msgid "This tab hit an unexpected problem. Try again."
-msgstr "Tab ini mengalami masalah tak terduga. Coba lagi."
-
 msgid "This tab is still reconnecting to OpenKnowledge, so it didn't reload. Try again in a moment."
 msgstr "Tab ini masih menyambung ulang ke OpenKnowledge, jadi tidak dimuat ulang. Coba lagi sebentar lagi."
 
@@ -16806,9 +16812,6 @@ msgstr "Ini tidak ada di dokumentasi."
 
 msgid "This window can't check right now whether these edits are saved. It keeps checking, so you can wait."
 msgstr "Jendela ini belum dapat memeriksa apakah suntingan ini sudah tersimpan. Jendela ini terus memeriksa, jadi Anda bisa menunggu."
-
-msgid "This window hit an unexpected problem. Try again, or report it so we can fix it."
-msgstr "Jendela ini mengalami masalah tak terduga. Coba lagi, atau laporkan agar kami dapat memperbaikinya."
 
 msgid "This workspace can't be deleted until we fix a problem with access to one of its brains."
 msgstr "Ruang kerja ini tidak dapat dihapus sampai kami memperbaiki masalah pada akses ke salah satu otaknya."

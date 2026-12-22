@@ -159,7 +159,8 @@ function BrainEntryBoundary({ access, brainPath, children }: BoundaryProps) {
         previousPrincipal !== null &&
         subject !== null &&
         previousPrincipal.id !== subject.principalId;
-      if (resetting || principalChanged) switchBrainScope(getBrainScope());
+      if (resetting || principalChanged)
+        switchBrainScope(getBrainScope(), { anotherAccount: principalChanged });
       if (subject !== null) {
         setBrainDataPath(subject.brainId);
         setBrowserBrainId(subject.brainId);

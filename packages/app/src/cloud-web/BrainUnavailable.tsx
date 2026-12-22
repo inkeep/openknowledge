@@ -40,7 +40,6 @@ function BrainRefused({ scope }: { scope: 'project' | 'file' }) {
     <InvitationInPlaceOfUnavailable workspaceAlias={workspaceAlias} brainAlias={brainAlias}>
       <ShellUnavailablePage
         icon={<LockIcon aria-hidden="true" />}
-        reportable={false}
         needsConnection={false}
         arrivalPath={brainPath}
         title={opensPage ? t`This page isn't available` : t`This brain isn't available`}

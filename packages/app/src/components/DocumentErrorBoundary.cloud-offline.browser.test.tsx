@@ -73,14 +73,14 @@ test('desktop cloud shows offline copy without Restart server', () => {
   );
   expect(screen.queryByRole('button', { name: 'Restart server' })).toBeNull();
   expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
-  expect(screen.queryByRole('button', { name: 'Report this error' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Report a bug' })).toBeVisible();
 });
 
 test.each([
   new PreSyncDisconnectError('offline', 'none'),
   new SyncTimeoutError('offline', 10000, 'none'),
   new TypeError('Failed to fetch'),
-])('cloud offline errors hide reporting and keep navigation: %s', (error) => {
+])('cloud offline errors offer reporting and keep navigation: %s', (error) => {
   openDesktopCloudWindow();
   renderWithI18n(
     <DocumentErrorBoundary
@@ -92,7 +92,7 @@ test.each([
       <ThrowRecoveryError error={error} />
     </DocumentErrorBoundary>,
   );
-  expect(screen.queryByRole('button', { name: 'Report this error' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Report a bug' })).toBeVisible();
   expect(screen.getByRole('button', { name: 'Go back' })).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
 });

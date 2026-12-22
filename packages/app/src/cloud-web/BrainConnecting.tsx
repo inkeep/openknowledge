@@ -15,6 +15,7 @@ function BrainNeedsConnection() {
   const { brainPath } = usePresentedRoute();
   return (
     <ShellPageState
+      kind="recovery"
       icon={<WifiOffIcon aria-hidden="true" />}
       arrivalPath={brainPath}
       title={<Trans>This brain needs a connection</Trans>}

@@ -36,8 +36,11 @@ import { bindPageAccount, resetPageAccountForTests } from '@/lib/page-account';
 import { takeReportBugPrefill } from '@/lib/report-bug-prefill';
 import { showReportableDocument } from '@/lib/reportable-document';
 import { toast } from '@/lib/toast';
+import { enterCloudWebPage } from '@/test-utils/cloud-reporter.test-helper';
 import { recordLiveRegions } from '@/test-utils/live-region-frames.test-helper';
+import { ReportWindow } from '@/test-utils/report-window.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
+import { DocumentErrorBoundary } from './DocumentErrorBoundary';
 import { ReportBugDialog } from './ReportBugDialog';
 import type { ReportBugAgentChat } from './ReportBugDialogBody';
 
@@ -596,6 +599,71 @@ describe('bug report consent on the Cloud transport', () => {
     expect(history?.documentId).toBe('doc-synthetic');
     expect((history?.until ?? 0) - (history?.since ?? 0)).toBe(DOCUMENT_HISTORY_WINDOW_MS);
   });
+
+  test('a Cloud document crash sends only the note the person wrote', async ({
+    onTestFinished,
+  }) => {
+    onTestFinished(enterCloudWebPage());
+    const posts = installCloud();
+    function Broken(): never {
+      throw new Error('Cannot display synthetic/plan-39.md');
+    }
+    renderWithI18n(
+      <ReportWindow>
+        <DocumentErrorBoundary activePath="synthetic/plan-39.md" onRecycle={() => {}}>
+          <Broken />
+        </DocumentErrorBoundary>
+      </ReportWindow>,
+    );
+    const report = screen.getByRole('button', { name: 'Report a bug' });
+    await userEvent.click(report);
+    await page.getByRole('textbox', { name: /what happened/i }).fill('The page froze');
+    await page.getByRole('button', { name: 'Send report' }).click();
+    await vi.waitFor(() => expect(posts).toHaveLength(1));
+    expect(posts[0]?.metadata.note).toBe('The page froze');
+  });
+
+  test.each(['switch', 'switch back', 'reconnect', 'unverified', 'new opt-in'] as const)(
+    'history consent follows the document chosen at Send after a %s',
+    async (change) => {
+      const posts = installCloud();
+      bindPageAccount('account-synthetic');
+      const first = { brainId: 'brain-synthetic', documentId: 'doc-a' };
+      const second = { ...first, documentId: 'doc-b' };
+      let release = showReportableDocument(first);
+      try {
+        await openDialog();
+        await userEvent.click(toggle('documentHistory'));
+        expect(toggle('documentHistory')).toHaveAttribute('aria-checked', 'true');
+        act(() => release());
+        expect(screen.queryByRole('checkbox', { name: /recent history/ })).toBeNull();
+        if (change !== 'unverified') {
+          act(() => {
+            release = showReportableDocument(change === 'reconnect' ? first : second);
+          });
+          if (change === 'switch back') {
+            act(() => {
+              release();
+              release = showReportableDocument(first);
+            });
+          }
+          expect
+            .soft(toggle('documentHistory'))
+            .toHaveAttribute('aria-checked', String(change === 'reconnect'));
+          if (change === 'new opt-in') await userEvent.click(toggle('documentHistory'));
+        }
+        await userEvent.click(screen.getByRole('button', { name: 'Send report' }));
+        await vi.waitFor(() => expect(posts).toHaveLength(1));
+        const expected =
+          change === 'reconnect' ? first : change === 'new opt-in' ? second : undefined;
+        expect(posts[0]?.metadata.consent.documentHistory).toBe(expected !== undefined);
+        expect(posts[0]?.metadata.documentHistory?.documentId).toBe(expected?.documentId);
+      } finally {
+        act(() => release());
+        resetPageAccountForTests();
+      }
+    },
+  );
 
   test('document history is offered only to a signed-in reporter with a document open', async () => {
     installCloud();

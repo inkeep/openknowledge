@@ -2729,9 +2729,6 @@ msgstr "Не удалось объединить внешнее изменени
 msgid "An outside change to {fileName} was not valid settings, so your settings stayed. A copy of the outside version was saved to {backupPath}."
 msgstr "Внешнее изменение файла {fileName} содержит недопустимые настройки, поэтому ваши настройки остались без изменений. Копия внешней версии сохранена здесь: {backupPath}."
 
-msgid "An unexpected error occurred."
-msgstr "Произошла непредвиденная ошибка."
-
 msgid "An unused cloud brain can still hold its address and count toward your plan."
 msgstr "Даже неиспользуемый мозг в облаке может занимать свой адрес и учитываться в лимите тарифа."
 
@@ -4772,6 +4769,12 @@ msgstr "Не удалось удалить эту тему. Обновите с�
 msgid "Couldn't delete your account. Try again."
 msgstr "Не удалось удалить аккаунт. Повторите попытку."
 
+msgid "Couldn't display this tab"
+msgstr "Не удалось отобразить эту вкладку"
+
+msgid "Couldn't display this window"
+msgstr "Не удалось отобразить это окно"
+
 msgid "Couldn't download {name}"
 msgstr "Не удалось скачать файл {name}"
 
@@ -5022,11 +5025,17 @@ msgstr "Не удалось открыть облачный мозг. Повто
 msgid "Couldn't open the link."
 msgstr "Не удалось открыть ссылку."
 
+msgid "Couldn't open the report form. Email {address} and describe what happened."
+msgstr "Не удалось открыть форму сообщения об ошибке. Напишите на {address} и опишите, что произошло."
+
 msgid "Couldn't open the terminal — please try again."
 msgstr "Не удалось открыть терминал. Повторите попытку."
 
 msgid "Couldn't open this brain"
 msgstr "Не удалось открыть этот мозг"
+
+msgid "Couldn't open this document"
+msgstr "Не удалось открыть этот документ"
 
 msgid "Couldn't open this document in Slidev."
 msgstr "Не удалось открыть этот документ в Slidev."
@@ -10892,6 +10901,9 @@ msgstr "Открываем в настольном приложении"
 msgid "Opening Stripe"
 msgstr "Открытие Stripe"
 
+msgid "Opening the report"
+msgstr "Открываем форму сообщения об ошибке"
+
 msgid "Opening your invitation"
 msgstr "Открываем приглашение"
 
@@ -12570,9 +12582,6 @@ msgstr "Сообщить о проблеме с этим чатом…"
 
 msgid "Report problem"
 msgstr "Сообщить о проблеме"
-
-msgid "Report this error"
-msgstr "Сообщить об этой ошибке"
 
 msgid "Reporting is busy. Please try again in a minute."
 msgstr "Служба отчётов занята. Повторите попытку через минуту."
@@ -16653,9 +16662,6 @@ msgstr "Этой вкладке не удалось подтвердить со�
 msgid "This tab couldn't keep your edits on this device, so it didn't reload. Copy any edits you want to keep, then reload the page."
 msgstr "Этой вкладке не удалось сохранить ваши правки на этом устройстве, поэтому она не перезагружена. Скопируйте правки, которые хотите оставить, а затем перезагрузите страницу."
 
-msgid "This tab hit an unexpected problem. Try again."
-msgstr "В этой вкладке возникла непредвиденная проблема. Повторите попытку."
-
 msgid "This tab is still reconnecting to OpenKnowledge, so it didn't reload. Try again in a moment."
 msgstr "Эта вкладка ещё подключается к OpenKnowledge, поэтому она не перезагружена. Повторите попытку чуть позже."
 
@@ -16808,9 +16814,6 @@ msgstr "Такого в документации не было."
 
 msgid "This window can't check right now whether these edits are saved. It keeps checking, so you can wait."
 msgstr "Это окно сейчас не может проверить, сохранены ли эти правки. Оно продолжает проверку, так что можно подождать."
-
-msgid "This window hit an unexpected problem. Try again, or report it so we can fix it."
-msgstr "В этом окне возникла непредвиденная проблема. Повторите попытку или сообщите о ней, чтобы мы могли её исправить."
 
 msgid "This workspace can't be deleted until we fix a problem with access to one of its brains."
 msgstr "Это рабочее пространство нельзя удалить, пока мы не устраним проблему с доступом к одному из его мозгов."

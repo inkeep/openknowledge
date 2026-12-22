@@ -12,6 +12,7 @@ export function LocalBrainUnopenable() {
   const router = useRouter();
   return (
     <ShellPageState
+      kind="recovery"
       icon={<CircleAlertIcon aria-hidden="true" />}
       arrivalPath={null}
       unopened

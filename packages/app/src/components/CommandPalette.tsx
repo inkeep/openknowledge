@@ -516,7 +516,13 @@ export function CommandPalette({ bridge = null, open, onOpenChange }: CommandPal
         kind="folder"
         initialDir={initialCreateDir}
       />
-      {bridge ? <ReportBugDialog capture={bugReport.capture} onClose={bugReport.close} /> : null}
+      {bridge ? (
+        <ReportBugDialog
+          key={bugReport.scope}
+          capture={bugReport.capture}
+          onClose={bugReport.close}
+        />
+      ) : null}
       {bridge && historyEverOpened ? (
         <Suspense fallback={null}>
           <BugReportHistoryDialog

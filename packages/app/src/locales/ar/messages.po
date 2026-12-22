@@ -2727,9 +2727,6 @@ msgstr "تعذّر دمج تغيير خارجي في {fileName}، لذا بقي�
 msgid "An outside change to {fileName} was not valid settings, so your settings stayed. A copy of the outside version was saved to {backupPath}."
 msgstr "لم يكن التغيير الخارجي في {fileName} إعدادات صالحة، لذا بقيت إعداداتك. حُفظت نسخة من النسخة الخارجية في {backupPath}."
 
-msgid "An unexpected error occurred."
-msgstr "حدث خطأ غير متوقع."
-
 msgid "An unused cloud brain can still hold its address and count toward your plan."
 msgstr "قد يحتفظ الدماغ السحابي غير المستخدم بعنوانه ويُحتسب ضمن الحد المسموح به في خطتك."
 
@@ -4770,6 +4767,12 @@ msgstr "تعذّر حذف هذه السمة. حدّث الصفحة وحاول م
 msgid "Couldn't delete your account. Try again."
 msgstr "تعذّر حذف حسابك. أعد المحاولة."
 
+msgid "Couldn't display this tab"
+msgstr "تعذّر عرض علامة التبويب هذه"
+
+msgid "Couldn't display this window"
+msgstr "تعذّر عرض هذه النافذة"
+
 msgid "Couldn't download {name}"
 msgstr "تعذّر تنزيل {name}"
 
@@ -5020,11 +5023,17 @@ msgstr "تعذّر فتح الدماغ السحابي. أعد المحاولة."
 msgid "Couldn't open the link."
 msgstr "تعذّر فتح الرابط."
 
+msgid "Couldn't open the report form. Email {address} and describe what happened."
+msgstr "تعذّر فتح نموذج الإبلاغ. أرسل رسالة إلى {address} واشرح ما حدث."
+
 msgid "Couldn't open the terminal — please try again."
 msgstr "تعذّر فتح الطرفية — يرجى المحاولة مرة أخرى."
 
 msgid "Couldn't open this brain"
 msgstr "تعذّر فتح هذا الدماغ"
+
+msgid "Couldn't open this document"
+msgstr "تعذّر فتح هذا المستند"
 
 msgid "Couldn't open this document in Slidev."
 msgstr "تعذّر فتح هذا المستند في Slidev."
@@ -10890,6 +10899,9 @@ msgstr "جارٍ الفتح في تطبيق سطح المكتب"
 msgid "Opening Stripe"
 msgstr "جارٍ فتح Stripe"
 
+msgid "Opening the report"
+msgstr "جارٍ فتح نموذج الإبلاغ"
+
 msgid "Opening your invitation"
 msgstr "جارٍ فتح دعوتك"
 
@@ -12568,9 +12580,6 @@ msgstr "الإبلاغ عن مشكلة في هذه المحادثة…"
 
 msgid "Report problem"
 msgstr "الإبلاغ عن المشكلة"
-
-msgid "Report this error"
-msgstr "أبلغ عن هذا الخطأ"
 
 msgid "Reporting is busy. Please try again in a minute."
 msgstr "خدمة الإبلاغ مشغولة. يُرجى المحاولة مرة أخرى بعد دقيقة."
@@ -16651,9 +16660,6 @@ msgstr "تعذّر على هذا التبويب التأكد من حفظ تعد�
 msgid "This tab couldn't keep your edits on this device, so it didn't reload. Copy any edits you want to keep, then reload the page."
 msgstr "تعذّر على هذا التبويب الاحتفاظ بتعديلاتك على هذا الجهاز، لذلك لم يُعَد تحميله. انسخ أي تعديلات تريد الاحتفاظ بها، ثم أعِد تحميل الصفحة."
 
-msgid "This tab hit an unexpected problem. Try again."
-msgstr "واجه هذا التبويب مشكلة غير متوقعة. أعد المحاولة."
-
 msgid "This tab is still reconnecting to OpenKnowledge, so it didn't reload. Try again in a moment."
 msgstr "لا يزال هذا التبويب يعيد الاتصال بـ OpenKnowledge، لذلك لم يُعَد تحميله. حاول مرة أخرى بعد قليل."
 
@@ -16806,9 +16812,6 @@ msgstr "هذا لم يكن في التوثيق."
 
 msgid "This window can't check right now whether these edits are saved. It keeps checking, so you can wait."
 msgstr "لا تستطيع هذه النافذة الآن التحقق مما إذا كانت هذه التعديلات محفوظة. تواصل التحقق، لذا يمكنك الانتظار."
-
-msgid "This window hit an unexpected problem. Try again, or report it so we can fix it."
-msgstr "واجهت هذه النافذة مشكلة غير متوقعة. أعد المحاولة، أو أبلغ عنها لنتمكن من إصلاحها."
 
 msgid "This workspace can't be deleted until we fix a problem with access to one of its brains."
 msgstr "لا يمكن حذف مساحة العمل هذه حتى نصلح مشكلة في الوصول إلى أحد أدمغتها."

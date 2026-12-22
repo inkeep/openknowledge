@@ -142,10 +142,11 @@ function localBrainFiles() {
 }
 
 function workspaceListFailurePage() {
-  return page
-    .getByRole('main')
-    .getByRole('alert')
-    .filter({ has: page.getByRole('heading', { name: "Your workspaces couldn't be loaded." }) });
+  return page.getByRole('main').filter({
+    has: page
+      .getByRole('alert')
+      .getByRole('heading', { name: "Your workspaces couldn't be loaded." }),
+  });
 }
 
 async function createdWorkspaceArrivalAfterListRead(failedWorkspaceList: () => Response) {
@@ -197,7 +198,7 @@ function expectFailureAndGuidanceShownApart() {
 
 test('the desktop doorway explains how to recover from an unreadable workspace list', async () => {
   const opened = await openSignedInDesktop('/', legacyWorkspaceList);
-  const failure = page.getByRole('alert');
+  const failure = workspaceListFailurePage();
 
   await expect.element(failure.getByRole('button', { name: 'Try again' })).toBeVisible();
   await expect.element(failure.getByRole('link', { name: 'Go to Home' })).toBeVisible();
@@ -213,7 +214,7 @@ test('the desktop doorway explains how to recover from an unreadable workspace l
 test('the desktop doorway retries an ordinary workspace list failure', async () => {
   let workspaceList = refusedWorkspaceList;
   const opened = await openSignedInDesktop('/', () => workspaceList());
-  const failure = page.getByRole('alert');
+  const failure = workspaceListFailurePage();
   const retry = failure.getByRole('button', { name: 'Try again' });
 
   await expect
@@ -277,7 +278,7 @@ test('the desktop doorway can retry after a gateway returns a page instead of th
       headers: { 'content-type': 'text/html' },
     });
   const opened = await openSignedInDesktop('/', () => workspaceList());
-  const failure = page.getByRole('alert');
+  const failure = workspaceListFailurePage();
 
   await expect
     .element(failure.getByRole('heading', { name: "Your workspaces couldn't be loaded." }))
@@ -300,7 +301,7 @@ test('the web doorway can retry an unreadable workspace list without a desktop u
       api.replaceEveryAnswer('workspaces.list', unreadable);
     },
   );
-  const failure = page.getByRole('alert');
+  const failure = workspaceListFailurePage();
 
   await expect
     .element(failure.getByRole('heading', { name: "Your workspaces couldn't be loaded." }))

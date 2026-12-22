@@ -5,6 +5,7 @@ import { act, cleanup, screen } from '@testing-library/react';
 import userEvent, { PointerEventsCheckLevel } from '@testing-library/user-event';
 import { Activity, type ReactNode, Suspense } from 'react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
+import { userEvent as driver, page } from 'vitest/browser';
 import {
   ClientOutdatedError,
   DocumentNotFoundError,
@@ -16,7 +17,10 @@ import { PreSyncDisconnectError, SyncAccessError, SyncTimeoutError } from '@/edi
 import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
 import { CollaborationLifecycle } from '@/lib/collaboration-lifecycle';
 import { CollaborationSession } from '@/lib/collaboration-session';
+import { enterCloudWebPage } from '@/test-utils/cloud-reporter.test-helper';
+import { ReportWindow } from '@/test-utils/report-window.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
+import { withAppStylesheet } from '../../tests/foundation/theme-cases.test-helper';
 import { DocumentBoundary } from './DocumentBoundary';
 import { DocumentErrorBoundary, errorCopy } from './DocumentErrorBoundary';
 import { LiveAnnouncement, useAnnouncement } from './LiveAnnouncement';
@@ -171,7 +175,7 @@ describe('DocumentErrorBoundary', () => {
       const waiting = screen.getByRole('region', { name: 'Brain is at capacity' });
       expect(waiting.textContent).toContain('The document will reopen automatically.');
       expect(screen.queryByRole('alert')).toBeNull();
-      expect(screen.queryByRole('button', { name: 'Report this error' })).toBeNull();
+      expect(screen.getByRole('button', { name: 'Report a bug' })).toBeVisible();
       expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
       expect(screen.queryByRole('button', { name: 'Restart server' })).toBeNull();
 
@@ -575,9 +579,17 @@ describe('DocumentErrorBoundary', () => {
     );
 
     const alert = screen.getByRole('alert');
-    expect(alert.getAttribute('data-slot')).toBe('document-error-boundary');
+    expect(alert.closest('[data-slot="document-error-boundary"]')).not.toBeNull();
+    expect(alert.querySelector('button')).toBeNull();
 
-    const heading = document.getElementById('document-error-title');
+    const heading = screen.getByRole('heading', { name: "Couldn't open this document" });
+    expect(heading.id).not.toBe('');
+    expect(alert.getAttribute('aria-labelledby')).toBe(heading.id);
+    expect(screen.queryByText(error.message)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Show details' })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    );
     expect(heading?.textContent).toBe(title);
 
     const tryAgain = screen.getByRole('button', { name: /try again/i });
@@ -629,17 +641,19 @@ describe('DocumentErrorBoundary', () => {
     expect(sawBackNavWarn).toBe(true);
   });
 
-  test('Report this error opens the report dialog with full detail and the crash context in the note', async () => {
+  test('Report a bug opens the report dialog with full detail and the crash context in the note', async () => {
     shouldThrow = true;
     const createCalls = installBugReportBridge();
     renderWithI18n(
-      <DocumentErrorBoundary activePath="alpha.md" onRecycle={vi.fn(() => {})}>
-        <MaybeThrow label="alpha" />
-      </DocumentErrorBoundary>,
+      <ReportWindow>
+        <DocumentErrorBoundary activePath="synthetic/plan-39.md" onRecycle={vi.fn(() => {})}>
+          <MaybeThrow label="synthetic/plan-39.md" />
+        </DocumentErrorBoundary>
+      </ReportWindow>,
     );
 
     const user = userEvent.setup();
-    await user.click(screen.getByRole('button', { name: /report this error/i }));
+    await user.click(screen.getByRole('button', { name: 'Report a bug' }));
 
     expect(await screen.findByRole('dialog')).not.toBeNull();
     expect(screen.getByRole('heading', { name: 'Report a bug' })).not.toBeNull();
@@ -656,14 +670,14 @@ describe('DocumentErrorBoundary', () => {
     expect(createCalls[0]?.level).toBe('full');
     const note = createCalls[0]?.note ?? '';
     expect(note).toContain('Crash source: document view');
-    expect(note).toContain('Document: alpha.md');
-    expect(note).toContain('Error: MaybeThrow boom: alpha');
+    expect(note).toContain('Document: synthetic/plan-39.md');
+    expect(note).toContain('Error: MaybeThrow boom: synthetic/plan-39.md');
     expect(note).toContain('Component stack:');
     expect(note).toContain('at MaybeThrow');
     expect(note).not.toContain('/Users/');
   });
 
-  test('the report action is absent without the desktop bridge', () => {
+  test('the report action is present without the desktop bridge', () => {
     shouldThrow = true;
     renderWithI18n(
       <DocumentErrorBoundary activePath="alpha.md" onRecycle={vi.fn(() => {})}>
@@ -672,7 +686,178 @@ describe('DocumentErrorBoundary', () => {
     );
 
     expect(screen.getByRole('button', { name: /try again/i })).not.toBeNull();
-    expect(screen.queryByRole('button', { name: /report this error/i })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Report a bug' })).toBeVisible();
+  });
+
+  describe('reporting from a failed document', () => {
+    withAppStylesheet();
+    const path = 'synthetic/plan-39.md';
+    const report = page.getByRole('button', { name: /Report (a bug|this error)/ });
+    const note = page.getByRole('textbox', { name: /what happened/i });
+
+    test.each(['update', 'capacity', 'crash'] as const)(
+      'standard reports for %s leave document paths out of the note',
+      async (cause) => {
+        shouldThrow = true;
+        const calls = installBugReportBridge();
+        if (cause === 'update') {
+          const { bridge } = requiredUpdateDesktop('beta', 'available');
+          setDesktopBridge({ ...bridge, bugReport: window.okDesktop?.bugReport });
+        }
+        const provider = new HocuspocusProvider({
+          url: 'ws://localhost:1/collab',
+          name: path,
+          autoConnect: false,
+        });
+        onTestFinished(() => provider.destroy());
+        const failure =
+          cause === 'capacity' ? (
+            capacityRefusedPage(path, provider).ui
+          ) : (
+            <DocumentErrorBoundary activePath={path} onRecycle={vi.fn()}>
+              {cause === 'update' ? (
+                <ThrowRecoveryError error={new ClientOutdatedError(path)} />
+              ) : (
+                <MaybeThrow label={path} />
+              )}
+            </DocumentErrorBoundary>
+          );
+        await act(async () => renderWithI18n(<ReportWindow>{failure}</ReportWindow>));
+        expect(report.element()).toBeVisible();
+        if (cause !== 'crash')
+          expect(screen.queryByRole('button', { name: 'Show details' })).toBeNull();
+        await report.click();
+        await note.fill('I tried to open my page');
+        expect(screen.getByRole('checkbox', { name: 'Detailed diagnostics' })).toHaveAttribute(
+          'aria-checked',
+          'false',
+        );
+        await page.getByRole('button', { name: 'Create report' }).click();
+        await expect
+          .element(page.getByRole('heading', { name: 'Review your report' }))
+          .toBeVisible();
+        expect(calls).toHaveLength(1);
+        expect(calls[0]?.level).toBe('standard');
+        expect(calls[0]?.note).toContain('I tried to open my page');
+        expect(calls[0]?.note).not.toContain(path);
+        if (cause !== 'crash') expect(calls[0]?.note).toBe('I tried to open my page');
+      },
+    );
+
+    test.each(['standard', 'full'] as const)(
+      'a %s report of a local document that would not load names it only with detailed diagnostics',
+      async (level) => {
+        shouldThrow = true;
+        const calls = installBugReportBridge();
+        renderWithI18n(
+          <ReportWindow>
+            <DocumentErrorBoundary activePath={path} onRecycle={vi.fn()}>
+              <ThrowSyncTimeout documentPath={path} />
+            </DocumentErrorBoundary>
+          </ReportWindow>,
+        );
+        await report.click();
+        const detailed = page.getByRole('checkbox', { name: 'Detailed diagnostics' });
+        await expect.element(detailed).toBeVisible();
+        if (level === 'full') await detailed.click();
+        await page.getByRole('button', { name: 'Create report' }).click();
+        await expect
+          .element(page.getByRole('heading', { name: 'Review your report' }))
+          .toBeVisible();
+        expect(calls).toHaveLength(1);
+        expect(calls[0]?.level).toBe(level);
+        const sent = calls[0]?.note?.split('\n') ?? [];
+        expect(sent).toContain('Crash source: document view');
+        const { message } = new SyncTimeoutError(path, 10_000, 'none');
+        expect(sent.filter((line) => line.includes(path))).toEqual(
+          level === 'full' ? [`Document: ${path}`, `Error: ${message}`] : [],
+        );
+      },
+    );
+
+    test('a third local remedy moves above the message and support stays below retry and restart', () => {
+      shouldThrow = true;
+      installBugReportBridge();
+      renderWithI18n(
+        <DocumentErrorBoundary
+          activePath={path}
+          previousPath="previous.md"
+          onNavigateBack={vi.fn()}
+          onRecycle={vi.fn()}
+        >
+          <ThrowSyncTimeout documentPath={path} />
+        </DocumentErrorBoundary>,
+      );
+      const bounds = (name: string) => screen.getByRole('button', { name }).getBoundingClientRect();
+      expect(bounds('Go back').bottom).toBeLessThanOrEqual(
+        screen.getByRole('heading').getBoundingClientRect().top,
+      );
+      expect(bounds('Try again').top).toBe(bounds('Restart server').top);
+      expect(report.element().getBoundingClientRect().top).toBeGreaterThan(
+        bounds('Restart server').bottom,
+      );
+    });
+
+    test('a reconnect keeps the reopened draft alive and returns focus to the visible document', async () => {
+      installBugReportBridge();
+      shouldThrow = true;
+      const ready = Promise.withResolvers<void>();
+      onTestFinished(() => ready.resolve());
+      function Recovering() {
+        if (shouldThrow) throw new PreSyncDisconnectError(path, 'none');
+        return <h1 tabIndex={-1}>Recovered page</h1>;
+      }
+      renderWithI18n(
+        <ReportWindow>
+          <Activity mode="hidden">
+            <h1 tabIndex={-1}>Parked page</h1>
+          </Activity>
+          <DocumentErrorBoundary activePath={path} onRecycle={() => ready.promise}>
+            <Recovering />
+          </DocumentErrorBoundary>
+        </ReportWindow>,
+      );
+      expect(report.element()).toBeVisible();
+      await report.click();
+      await note.fill('Do not lose this draft');
+      await driver.keyboard('{Escape}');
+      await expect.element(report).toHaveFocus();
+      await report.click();
+      await expect.element(note).toHaveValue('Do not lose this draft');
+      shouldThrow = false;
+      await act(async () => {
+        window.dispatchEvent(new Event('online'));
+        ready.resolve();
+      });
+      expect(screen.getByText('Recovered page')).toBeVisible();
+      expect(note.element()).toHaveValue('Do not lose this draft');
+      expect(screen.queryByText(/Opening the report/)).toBeNull();
+      expect(screen.queryByText('support@openknowledge.com')).toBeNull();
+      await driver.keyboard('{Escape}');
+      await expect.element(page.getByRole('heading', { name: 'Recovered page' })).toHaveFocus();
+    });
+
+    test('an unrelated crash in the same brain cannot inherit a cancelled note', async () => {
+      onTestFinished(enterCloudWebPage());
+      shouldThrow = true;
+      const tree = (name: string) => (
+        <ReportWindow>
+          <DocumentErrorBoundary activePath={name} onRecycle={vi.fn()}>
+            <MaybeThrow label={name} />
+          </DocumentErrorBoundary>
+        </ReportWindow>
+      );
+      const view = renderWithI18n(tree(path));
+      expect(report.element()).toBeVisible();
+      await report.click();
+      await note.fill('Only for the first page');
+      await driver.keyboard('{Escape}');
+      await expect.element(report).toHaveFocus();
+      view.rerender(tree('different.md'));
+      await report.click();
+      await expect.element(note).toBeVisible();
+      expect(note.element()).toHaveValue('');
+    });
   });
 
   test('onError logs bracket-prefix console.error including the doc name and error title', () => {
@@ -738,7 +923,7 @@ describe('DocumentErrorBoundary', () => {
       </DocumentErrorBoundary>,
     );
 
-    expect(document.getElementById('document-error-title')?.textContent).toBe(title);
+    expect(screen.getByRole('heading', { name: title })).toBeVisible();
     expect(screen.getByRole('button', { name: /try again/i })).not.toBeNull();
     expect(screen.queryByRole('button', { name: /reload/i })).toBeNull();
   });
@@ -1113,7 +1298,7 @@ describe('document connection recovery', () => {
     );
     expect(screen.queryByRole('button', { name: 'Restart server' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Report this error' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Report a bug' })).toBeVisible();
   });
 
   test('desktop local retains connection copy and Restart server', () => {
@@ -1124,7 +1309,7 @@ describe('document connection recovery', () => {
       </DocumentErrorBoundary>,
     );
     expect(screen.getByRole('heading').textContent).toBe('Connection dropped');
-    expect(screen.getByRole('button', { name: 'Report this error' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Report a bug' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Restart server' })).toBeTruthy();
   });
 });
@@ -1148,7 +1333,7 @@ describe('cloud reporting', () => {
         <MaybeThrow label="notes" />
       </DocumentErrorBoundary>,
     );
-    expect(screen.getByRole('button', { name: 'Report this error' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Report a bug' })).toBeTruthy();
   });
 
   test('cloud programming TypeErrors retain reporting', () => {
@@ -1157,7 +1342,7 @@ describe('cloud reporting', () => {
         <ThrowRecoveryError error={new TypeError('Cannot read properties of undefined')} />
       </DocumentErrorBoundary>,
     );
-    expect(screen.getByRole('button', { name: 'Report this error' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Report a bug' })).toBeTruthy();
   });
 });
 
@@ -1172,7 +1357,7 @@ describe('a document this editor is too old to open', () => {
     vi.restoreAllMocks();
   });
 
-  test('a browser tab is told to reload, and offered only a Reload button', () => {
+  test('a browser tab is told to reload, and offered Reload instead of retry', () => {
     renderWithI18n(
       <DocumentErrorBoundary activePath="roadmap" onRecycle={vi.fn()}>
         <ThrowRecoveryError error={new ClientOutdatedError('roadmap')} />
@@ -1187,7 +1372,7 @@ describe('a document this editor is too old to open', () => {
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
   });
 
-  test('Desktop is offered an update, never a retry the server will refuse or a bug report', async () => {
+  test('Desktop is offered an update, and a report action, never a retry the server will refuse', async () => {
     const { bridge } = requiredUpdateDesktop('beta', 'available');
     setDesktopBridge({
       ...bridge,
@@ -1207,7 +1392,7 @@ describe('a document this editor is too old to open', () => {
     expect(await screen.findByRole('button', { name: 'Update' })).toBeTruthy();
     expect(screen.queryByRole('link', { name: 'Download' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Report this error' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Report a bug' })).toBeVisible();
   });
 });
 

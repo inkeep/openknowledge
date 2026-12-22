@@ -1,6 +1,6 @@
 import { CLOUD_DIAGNOSTICS_BRIDGE_PROPERTY } from '@inkeep/openknowledge-core/bug-report-consent';
 import type { OkBugReportScreenshot } from '@inkeep/openknowledge-core/logger-types';
-import { afterEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { withAppStylesheet } from '../../tests/foundation/theme-cases.test-helper';
 import {
   type BugReportCapture,
@@ -169,23 +169,27 @@ describe('captureBugReport', () => {
     expect(visibilityAtCapture).toBe('visible');
   });
 
-  test('overlapping launcher-borne captures keep launchers hidden until the last one settles', async () => {
-    const first = Promise.withResolvers<OkBugReportScreenshot>();
-    const second = Promise.withResolvers<OkBugReportScreenshot>();
+  test('overlapping Cloud launcher captures keep launchers hidden until the last one settles', async () => {
+    const first = Promise.withResolvers<Blob | null>();
+    const second = Promise.withResolvers<Blob | null>();
     const queue = [first.promise, second.promise];
-    const log = installCapture(() => queue.shift() ?? Promise.resolve(null));
+    const capture = vi.fn(() => queue.shift() ?? Promise.resolve(null));
+    Reflect.set(window, CLOUD_DIAGNOSTICS_BRIDGE_PROPERTY, {
+      snapshot: () => ({ route: '/project', events: [], console: [] }),
+      capture,
+    });
     const capturing = () => document.documentElement.hasAttribute('data-bug-report-capturing');
 
     const a = captureBugReport(LAUNCHER_BORNE);
     const b = captureBugReport(LAUNCHER_BORNE);
-    await vi.waitFor(() => expect(log.calls).toBe(2));
-    first.resolve(SCREENSHOT);
+    await vi.waitFor(() => expect(capture).toHaveBeenCalledTimes(2));
+    first.resolve(null);
     await a;
     for (let frame = 0; frame < 4; frame += 1) {
       await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
     }
     expect(capturing()).toBe(true);
-    second.resolve(SCREENSHOT);
+    second.resolve(null);
     await b;
     await vi.waitFor(() => expect(capturing()).toBe(false));
   });
@@ -350,6 +354,7 @@ describe('createBugReportController', () => {
   function controllerWithLog() {
     const captures: Array<BugReportCapture | null> = [];
     const controller = createBugReportController((capture) => captures.push(capture));
+    onTestFinished(controller.close);
     return { controller, captures };
   }
 
@@ -358,6 +363,7 @@ describe('createBugReportController', () => {
     installCapture(() => pending.promise);
     const shown = vi.fn<(capture: BugReportCapture | null) => void>();
     const controller = createBugReportController(shown);
+    onTestFinished(controller.close);
     const dismiss = vi.fn();
 
     controller.start(LAUNCHER_BORNE, dismiss);
@@ -384,21 +390,69 @@ describe('createBugReportController', () => {
     expect(captures).toEqual([{ screenshot: SCREENSHOT, pointerMarked: false }]);
   });
 
-  test('close drops a result that lands afterwards and leaves the next start free to run', async () => {
-    const first = Promise.withResolvers<OkBugReportScreenshot>();
+  test('desktop exclusion starts before capture and covers a reentrant dismissal and the open preview', async () => {
+    const log = installCapture(async () => SCREENSHOT);
+    const first = controllerWithLog();
+    const second = controllerWithLog();
+    const attempts: ReturnType<typeof second.controller.start>[] = [];
+    const trySecond = () => attempts.push(second.controller.start(LAUNCHER_FREE));
+    const admitted = first.controller.start(LAUNCHER_FREE, trySecond);
+    trySecond();
+    await vi.waitFor(() => expect(first.captures).toHaveLength(1));
+    trySecond();
+    expect(log.calls).toBe(1);
+    expect(admitted).toBe(true);
+    expect(attempts).toEqual([false, false, false]);
+    first.controller.close();
+    expect(second.controller.start(LAUNCHER_FREE)).toBe(true);
+    await vi.waitFor(() => expect(second.captures).toHaveLength(1));
+    expect(log.calls).toBe(2);
+  });
+
+  test('closing after the desktop reveal deadline leaves the next report without a screenshot until the old shot lands', async () => {
+    vi.useFakeTimers({
+      toFake: ['setTimeout', 'clearTimeout', 'requestAnimationFrame', 'cancelAnimationFrame'],
+    });
+    onTestFinished(() => vi.useRealTimers());
+    const pending = Promise.withResolvers<OkBugReportScreenshot>();
+    onTestFinished(() => pending.resolve(SCREENSHOT));
+    const log = installCapture(() => pending.promise);
+    const first = controllerWithLog();
+    const second = controllerWithLog();
+    first.controller.start(LAUNCHER_FREE);
+    await vi.advanceTimersByTimeAsync(1200);
+    expect(log.calls).toBe(1);
+    expect(first.captures).toEqual([{ screenshot: null, pointerMarked: false }]);
+    first.controller.close();
+    expect(second.controller.start(LAUNCHER_FREE)).toBe(true);
+    await vi.advanceTimersByTimeAsync(40);
+    const openedWhileTheOldShotIsOut = [{ screenshot: null, pointerMarked: false }];
+    expect(second.captures).toEqual(openedWhileTheOldShotIsOut);
+    pending.resolve(SCREENSHOT);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(second.captures).toEqual(openedWhileTheOldShotIsOut);
+    expect(log.calls).toBe(1);
+    second.controller.close();
+    expect(second.controller.start(LAUNCHER_FREE)).toBe(true);
+    await vi.advanceTimersByTimeAsync(40);
+    expect(second.captures.at(-1)?.screenshot).toEqual(SCREENSHOT);
+    expect(log.calls).toBe(2);
+  });
+
+  test('closing before the frame cancels the obsolete shot and leaves the next start free to run', async () => {
     const second = Promise.withResolvers<OkBugReportScreenshot>();
-    const queue = [first.promise, second.promise];
-    installCapture(() => queue.shift() ?? Promise.resolve(null));
+    const log = installCapture(() => second.promise);
     const { controller, captures } = controllerWithLog();
     const dismissals: string[] = [];
 
     controller.start(LAUNCHER_BORNE, () => dismissals.push('first'));
     controller.close();
     controller.start(LAUNCHER_BORNE, () => dismissals.push('second'));
-    first.resolve(SCREENSHOT);
+
     second.resolve({ ...SCREENSHOT, width: 1 });
     await vi.waitFor(() => expect(captures.filter((c) => c !== null)).toHaveLength(1));
 
+    expect(log.calls).toBe(1);
     expect(dismissals).toEqual(['second']);
     expect(captures.at(-1)).toEqual({
       screenshot: { ...SCREENSHOT, width: 1 },

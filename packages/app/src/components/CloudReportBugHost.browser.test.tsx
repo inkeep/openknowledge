@@ -6,7 +6,15 @@ import { CLOUD_REPORT_OPEN_EVENT } from '@inkeep/openknowledge-core/cloud-reques
 import { act, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
-import { setReportBugPrefill } from '@/lib/report-bug-prefill';
+import { userEvent as driver, page } from 'vitest/browser';
+import { switchBrainScope } from '@/lib/brain-scope';
+import {
+  beginPageAccountSignOut,
+  bindPageAccount,
+  endPageAccountSession,
+  resetPageAccountForTests,
+} from '@/lib/page-account';
+import { setReportBugPrefill, takeReportBugPrefill } from '@/lib/report-bug-prefill';
 import { enterCloudWebPage } from '@/test-utils/cloud-reporter.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { CloudReportBugHost } from './CloudReportBugHost';
@@ -124,5 +132,52 @@ describe('the Cloud web app answers bug reports itself', () => {
       (within(dialog).getByRole('textbox', { name: /what happened/i }) as HTMLTextAreaElement)
         .value,
     ).toBe('Synthetic description to send again');
+  });
+
+  test('a busy prefill is retired once without replacing the open draft or seeding the next launch', async () => {
+    onTestFinished(() => {
+      takeReportBugPrefill();
+    });
+    renderCloudApp();
+    const open = () => {
+      window.dispatchEvent(new Event(CLOUD_REPORT_OPEN_EVENT));
+    };
+    act(open);
+    const note = page.getByRole('textbox', { name: /what happened/i });
+    await note.fill('Still writing');
+    setReportBugPrefill('Unrelated report');
+    act(open);
+    expect(takeReportBugPrefill()).toBeNull();
+    expect.soft(note.element()).toHaveValue('Still writing');
+    await driver.keyboard('{Escape}');
+    await expect.element(note).not.toBeInTheDocument();
+    act(open);
+    await expect.element(note).toBeVisible();
+    expect(note.element()).toHaveValue('Still writing');
+  });
+
+  test.each([
+    { change: 'leaving the brain', apply: () => switchBrainScope({ brainPath: null }) },
+    { change: 'an ended session', apply: endPageAccountSession },
+    { change: 'a sign-out that has begun', apply: beginPageAccountSignOut },
+  ])('$change retires the report and its private draft', async ({ apply }) => {
+    bindPageAccount('first');
+    onTestFinished(resetPageAccountForTests);
+    switchBrainScope({ brainPath: '/acme/handbook/' });
+    onTestFinished(() => switchBrainScope({ brainPath: null }));
+    renderCloudApp();
+    const open = () => {
+      window.dispatchEvent(new Event(CLOUD_REPORT_OPEN_EVENT));
+    };
+    act(open);
+    const note = page.getByRole('textbox', { name: /what happened/i });
+    await note.fill('A previous account');
+    act(() => {
+      apply();
+    });
+    expect(note.query()).toBeNull();
+    act(open);
+    await expect.element(note).toBeVisible();
+    expect(note.element()).toHaveValue('');
   });
 });

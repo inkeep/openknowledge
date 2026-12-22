@@ -254,7 +254,7 @@ describe('a rejected build-chunk import', () => {
     const alert = await mountThrowingChild('app-root', GENERIC_CRASH_MESSAGE);
 
     expect(alert.getAttribute('data-slot')).toBe('app-error-boundary');
-    expect(alert.textContent).toContain('Something went wrong');
+    expect(alert.textContent).toContain("Couldn't display this tab");
     await page.getByRole('button', { name: 'Show details', exact: true }).click();
     await expect.element(page.getByText(GENERIC_CRASH_MESSAGE, { exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Try again', exact: true }).click();

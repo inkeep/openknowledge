@@ -25,6 +25,8 @@ const NO_BRAIN_SCOPE: BrainScope = { brainPath: null };
 let scope: BrainScope = NO_BRAIN_SCOPE;
 // precedent #project-scope-as-one-unit app-wide: counts switches, so it must outlive each one.
 let generation = 0;
+// precedent #project-scope-as-one-unit app-wide: counts the projects this page has left, so it must outlive each switch.
+let brainsLeft = 0;
 // precedent #project-scope-as-one-unit app-wide: the open project's lifetime, aborted and replaced by the switch itself.
 let brainLifetime = new AbortController();
 const resets = new Set<() => void>();
@@ -264,6 +266,10 @@ export function getBrainScopeGeneration(): number {
   return generation;
 }
 
+export function getBrainsLeftCount(): number {
+  return brainsLeft;
+}
+
 export function getBrainScopeSignal(): AbortSignal {
   return brainLifetime.signal;
 }
@@ -282,7 +288,12 @@ export function initializeBrainScope(next: BrainScope): void {
   generation += 1;
 }
 
-export function switchBrainScope(next: BrainScope): void {
+export function switchBrainScope(
+  next: BrainScope,
+  { anotherAccount = false }: { readonly anotherAccount?: boolean } = {},
+): void {
+  if (scope.brainPath !== null && (anotherAccount || scope.brainPath !== next.brainPath))
+    brainsLeft += 1;
   brainLifetime.abort();
   brainLifetime = new AbortController();
   for (const reset of resets) reset();

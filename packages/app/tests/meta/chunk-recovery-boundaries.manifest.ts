@@ -27,7 +27,15 @@ export const CHUNK_RECOVERY_BOUNDARIES: readonly ChunkRecoveryBoundary[] = [
     file: 'src/components/AppErrorBoundary.tsx',
     coverage: 'not-separately-mountable',
     surfaceOwning: false,
-    note: "CrashReportingBoundary renders fallback={null} around the desktop-only bug-report UI inside an already-crashed shell, where a chunk failure must stay silent rather than recurse into a second crash screen, so that UI is deliberately outside the recovery contract. It also wraps AddToCloudArrival, which DesktopWindowDialogs mounts outside AppErrorBoundary as the window's host for the move-to-cloud dialog. A chunk failure of that dialog stays with the lazy-surface recovery; any other error from the host, including the non-chunk errors its LazyOverlay rethrows, stops here silently rather than replace the window and the draft it may hold.",
+    note: "CrashReportingBoundary renders fallback={null} around the desktop-only crash invitation and feedback dialogs, whose failure must stay silent rather than replace a working window with a crash screen, so they are deliberately outside the recovery contract. It also wraps AddToCloudArrival, which DesktopWindowDialogs mounts outside AppErrorBoundary as the window's host for the move-to-cloud dialog. A chunk failure of that dialog stays with the lazy-surface recovery; any other error from the host, including the non-chunk errors its LazyOverlay rethrows, stops here silently rather than replace the window and the draft it may hold.",
+  },
+  {
+    id: 'report-form',
+    file: 'src/components/ReportBugHost.tsx',
+    coverage: 'browser-behavioral',
+    testPath: 'src/components/RecoveryReport.lazy.browser.test.tsx',
+    surfaceOwning: false,
+    note: "Wraps the window's one lazily loaded bug-report form, which sits beside the page and not inside it. A form that fails to load or render raises no second crash screen: the page and its recovery buttons stay up, and the support address takes the form's place.",
   },
   {
     id: 'document',

@@ -1,6 +1,6 @@
 import { CircleAlertIcon } from 'lucide-react';
 import { ShellPageState } from '../ShellPageState';
-import { BackgroundProcessNeedsYouActions } from './BackgroundProcessNeedsYouActions';
+import { BackgroundProcessRetry } from './BackgroundProcessNeedsYouActions';
 import { backgroundProcessNeedsYouTitle } from './background-process-message';
 
 export function BackgroundProcessUnavailablePage({
@@ -10,15 +10,14 @@ export function BackgroundProcessUnavailablePage({
 }) {
   return (
     <ShellPageState
+      kind="recovery"
       icon={<CircleAlertIcon aria-hidden="true" />}
       arrivalPath={arrivalPath}
       announcement="alert"
       unopened
       title={backgroundProcessNeedsYouTitle()}
     >
-      <div className="flex flex-wrap justify-center gap-2">
-        <BackgroundProcessNeedsYouActions />
-      </div>
+      <BackgroundProcessRetry />
     </ShellPageState>
   );
 }

@@ -3,8 +3,16 @@ import {
   cloudDiagnosticsBridge,
 } from '@inkeep/openknowledge-core/bug-report-consent';
 import type { OkBugReportScreenshot } from '@inkeep/openknowledge-core/logger-types';
-import { useEffect, useState } from 'react';
+import { use, useLayoutEffect, useState, useSyncExternalStore } from 'react';
+import { getBrainsLeftCount, subscribeBrainScope } from '@/lib/brain-scope';
 import type { OkMenuActionOrigin } from '@/lib/desktop-bridge-types';
+import {
+  hasAccountSessionEnded,
+  pageAccountChangeNoted,
+  pageAccountSigningOut,
+  subscribeAccountSession,
+} from '@/lib/page-account';
+import { PinnedPlaceContext } from '@/lib/pinned-place';
 import { getLastPointerPosition } from '@/lib/pointer-position';
 
 export interface BugReportCapture {
@@ -69,6 +77,49 @@ function markPointerPosition(): (() => void) | null {
   marker.style.top = `${position.y}px`;
   document.body.append(marker);
   return () => marker.remove();
+}
+
+function createDesktopReportSlot() {
+  let holds = 0;
+  const listeners = new Set<() => void>();
+  function notify() {
+    for (const listener of listeners) listener();
+  }
+  return {
+    busy: () => holds !== 0,
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    hold() {
+      holds++;
+      if (holds === 1) notify();
+      return () => {
+        holds--;
+        if (holds === 0) notify();
+      };
+    },
+  };
+}
+
+const openReports = createDesktopReportSlot();
+const shownCrashInvites = createDesktopReportSlot();
+const stagedScreenshot = createDesktopReportSlot();
+
+export function useCrashInviteTurn(onScreen: boolean): boolean {
+  useLayoutEffect(() => (onScreen ? shownCrashInvites.hold() : undefined), [onScreen]);
+  return !useSyncExternalStore(openReports.subscribe, openReports.busy);
+}
+
+export async function holdDesktopScreenshotThrough<T>(operation: () => Promise<T>): Promise<T> {
+  const release = stagedScreenshot.hold();
+  try {
+    return await operation();
+  } finally {
+    release();
+  }
 }
 
 interface ScreenshotSource {
@@ -145,9 +196,14 @@ async function cloudScreenshot(
   }
 }
 
-function screenshotSource(): ScreenshotSource | null {
+function screenshotSource(current: () => boolean): ScreenshotSource | null {
   const desktopCapture = window.okDesktop?.bugReport?.captureScreenshot;
-  if (typeof desktopCapture === 'function') return { capture: desktopCapture, framesOnCall: false };
+  if (typeof desktopCapture === 'function')
+    return {
+      capture: async () =>
+        current() && !stagedScreenshot.busy() ? holdDesktopScreenshotThrough(desktopCapture) : null,
+      framesOnCall: false,
+    };
   if (window.okDesktop != null) return null;
   const bridge = cloudDiagnosticsBridge(window);
   return bridge === null ? null : { capture: () => cloudScreenshot(bridge), framesOnCall: true };
@@ -158,8 +214,11 @@ interface StartedCapture {
   readonly landing: Promise<BugReportCapture> | null;
 }
 
-async function startCapture(origin: OkMenuActionOrigin): Promise<StartedCapture> {
-  const source = screenshotSource();
+async function startCapture(
+  origin: OkMenuActionOrigin,
+  current: () => boolean,
+): Promise<StartedCapture> {
+  const source = screenshotSource(current);
   if (source === null) return { capture: BUG_REPORT_NO_CAPTURE, landing: null };
   let showLaunchers: (() => void) | null = null;
   let removePointerMarker: (() => void) | null = null;
@@ -182,65 +241,92 @@ async function startCapture(origin: OkMenuActionOrigin): Promise<StartedCapture>
 }
 
 export async function captureBugReport(origin: OkMenuActionOrigin): Promise<BugReportCapture> {
-  return (await startCapture(origin)).capture;
+  return (await startCapture(origin, () => true)).capture;
 }
 
-type Phase =
-  | { readonly kind: 'idle' }
-  | { readonly kind: 'capturing'; readonly pending: Promise<StartedCapture> }
-  | { readonly kind: 'open'; readonly pending: Promise<StartedCapture> };
-
-const IDLE: Phase = { kind: 'idle' };
-
 export interface BugReportController {
-  start(origin: OkMenuActionOrigin, beforeOpen?: () => void): void;
+  start(origin: OkMenuActionOrigin, beforeOpen?: () => void, onFailure?: () => void): boolean;
   close(): void;
 }
 
 export function createBugReportController(
   onChange: (capture: BugReportCapture | null) => void,
 ): BugReportController {
-  let phase: Phase = IDLE;
+  let active: { release?: () => void } | null = null;
+  function close() {
+    const previous = active;
+    active = null;
+    previous?.release?.();
+    onChange(null);
+  }
   return {
-    start(origin, beforeOpen) {
-      if (phase.kind !== 'idle') return;
-      const pending = startCapture(origin);
-      phase = { kind: 'capturing', pending };
-      const current = () => phase.kind === 'capturing' && phase.pending === pending;
-      void pending.then(
+    start(origin, beforeOpen, onFailure) {
+      if (active !== null) return false;
+      const desktop = window.okDesktop != null;
+      if (desktop && (openReports.busy() || shownCrashInvites.busy())) return false;
+      const attempt = { release: desktop ? openReports.hold() : undefined };
+      active = attempt;
+      const current = () => active === attempt;
+      void startCapture(origin, current).then(
         ({ capture, landing }) => {
           if (!current()) return;
-          phase = IDLE;
           beforeOpen?.();
+          if (!current()) return;
           onChange(capture);
-          phase = { kind: 'open', pending };
           if (landing === null) return;
           void landing.then((landed) => {
-            if (landed.screenshot === null) return;
-            if (phase.kind !== 'open' || phase.pending !== pending) return;
-            onChange(landed);
+            if (current() && landed.screenshot !== null) onChange(landed);
           });
         },
-        (err: unknown) => {
-          if (current()) phase = IDLE;
-          throw err;
+        (error: unknown) => {
+          if (!current()) return;
+          close();
+          console.warn('[bug-report] could not start capture', error);
+          onFailure?.();
         },
       );
+      return true;
     },
-    close() {
-      phase = IDLE;
-      onChange(null);
-    },
+    close,
   };
 }
 
 export interface BugReportState extends BugReportController {
   readonly capture: BugReportCapture | null;
+  readonly scope: string;
+}
+
+function reportScope(followsWindow: boolean) {
+  return JSON.stringify([
+    followsWindow ? getBrainsLeftCount() : null,
+    pageAccountSigningOut(),
+    hasAccountSessionEnded(),
+    pageAccountChangeNoted(),
+  ]);
+}
+
+function subscribeReportScope(listener: () => void) {
+  const stopBrain = subscribeBrainScope(listener);
+  const stopAccount = subscribeAccountSession(listener);
+  return () => {
+    stopBrain();
+    stopAccount();
+  };
 }
 
 export function useBugReport(): BugReportState {
+  const followsWindow = use(PinnedPlaceContext) === null;
+  const scope = useSyncExternalStore(subscribeReportScope, () => reportScope(followsWindow));
   const [capture, setCapture] = useState<BugReportCapture | null>(null);
   const [controller] = useState(() => createBugReportController(setCapture));
-  useEffect(() => () => controller.close(), [controller]);
-  return { capture, start: controller.start, close: controller.close };
+  useLayoutEffect(() => {
+    const stop = subscribeReportScope(() => {
+      if (scope !== reportScope(followsWindow)) controller.close();
+    });
+    return () => {
+      stop();
+      controller.close();
+    };
+  }, [controller, scope, followsWindow]);
+  return { capture, scope, start: controller.start, close: controller.close };
 }

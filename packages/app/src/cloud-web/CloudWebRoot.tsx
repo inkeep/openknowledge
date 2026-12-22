@@ -1,7 +1,6 @@
 import { RouterProvider, useRouterState } from '@tanstack/react-router';
 import { useEffect } from 'react';
-import { AppErrorBoundary, CrashReportingBoundary } from '@/components/AppErrorBoundary';
-import { CloudReportBugHost } from '@/components/CloudReportBugHost';
+import { AppErrorBoundary } from '@/components/AppErrorBoundary';
 import { BrainAccountRecoveryDialog } from '@/components/cloud/BrainAccountRecoveryDialog';
 import { keepPageWhenAccountSessionEnds } from '@/lib/brain-session-ended';
 import { warmLoadedOfflineAssets } from '@/lib/offline-service-worker';
@@ -43,9 +42,6 @@ export function CloudWebRoot() {
         <RouterProvider router={router} />
       </AppErrorBoundary>
       <BrainAccountRecoveryDialog settingsPage={settingsPage} />
-      <CrashReportingBoundary>
-        <CloudReportBugHost />
-      </CrashReportingBoundary>
     </>
   );
 }

@@ -6,6 +6,7 @@ import { switchBrainScope } from '@/lib/brain-scope';
 import type { OkDesktopBridge, OkMenuAction } from '@/lib/desktop-bridge-types';
 import { __resetLocalMenuActionBusForTests } from '@/lib/local-menu-action-bus';
 import { enterListedBrain } from '@/lib/shown-brain-listing.test-helper';
+import { ReportWindow } from '@/test-utils/report-window.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { DesktopMenuDialogs } from './DesktopMenuDialogs';
 
@@ -41,7 +42,11 @@ function renderDesktopDialogs() {
     },
   } satisfies Pick<OkDesktopBridge, 'onMenuAction' | 'platform' | 'windowKind'>;
   vi.stubGlobal('okDesktop', bridge);
-  renderWithI18n(<DesktopMenuDialogs />);
+  renderWithI18n(
+    <ReportWindow>
+      <DesktopMenuDialogs />
+    </ReportWindow>,
+  );
   return async (action: OkMenuAction) => {
     if (listener === undefined) throw new Error('Desktop menu listener was not installed');
     const dispatch = listener;

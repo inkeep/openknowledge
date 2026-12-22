@@ -30,6 +30,7 @@ import {
 import { recordDocumentNavigations } from '@/test-utils/document-navigations.test-helper';
 import { structuredConsoleLines } from '@/test-utils/structured-console.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
+import { withAppStylesheet } from '../../tests/foundation/theme-cases.test-helper';
 import { findOpenedBrain } from './opened-brain.test-helper';
 import { readShellQuery, shellAccountApi, shellQueries } from './shell-data';
 
@@ -58,6 +59,8 @@ const HANDBOOK = {
 };
 
 let installed: SettingsApiFake | undefined;
+
+withAppStylesheet();
 
 beforeEach(() => {
   installNotificationsApi();
@@ -354,7 +357,11 @@ describe('a workspace opened by its id', () => {
         ).toBeTruthy(),
       );
       const region = within(shownPage()).getByRole('status');
-      if (source === 'retry') await act(() => vi.advanceTimersByTimeAsync(30_000));
+      expect(within(shownPage()).queryByRole('button', { name: 'Report a bug' })).toBeNull();
+      if (source === 'retry') {
+        await act(() => vi.advanceTimersByTimeAsync(30_000));
+        expect(within(shownPage()).getByRole('button', { name: 'Report a bug' })).toBeVisible();
+      }
       fake.failNext('workspaces.list', { status: 503 });
       fake.failNext('workspaces.list', { status: 503 });
       const retry = screen.queryByRole('button', { name: 'Try again' });
@@ -383,6 +390,7 @@ describe('a workspace opened by its id', () => {
         "Your invitation was accepted, but your workspace list couldn't be loaded. Try again.",
       );
       expect(within(shownPage()).getByRole('status')).toBe(region);
+      expect(within(shownPage()).getByRole('button', { name: 'Report a bug' })).toBeVisible();
       expect(within(shownPage()).queryByRole('alert')).toBeNull();
       expect(
         within(region).getByRole('heading', { name: "Your workspaces couldn't be loaded." }),
@@ -420,6 +428,7 @@ describe('a workspace opened by its id', () => {
     expect(within(region).queryByRole('link')).toBeNull();
     expect(within(region).queryByRole('button')).toBeNull();
     await act(() => vi.advanceTimersByTimeAsync(30_000));
+    expect(within(shownPage()).getByRole('button', { name: 'Report a bug' })).toBeVisible();
     expect(within(shownPage()).getByRole('status')).toBe(region);
     expect(
       region.contains(
@@ -495,8 +504,14 @@ describe('a workspace opened by its id', () => {
         ),
       );
       expect(page.textContent).toContain("You're signed in as sam@example.com");
-      expect(within(page).getByRole('button', { name: 'Switch account' })).toBeTruthy();
-      expect(within(page).queryByRole('button', { name: 'Report a problem' })).toBeNull();
+      const account = within(page).getByRole('button', { name: 'Switch account' });
+      const home = within(page).getByRole('link', { name: 'Go to Home' });
+      const report = within(page).getByRole('button', { name: 'Report a bug' });
+      expect(account.getBoundingClientRect().top).toBe(home.getBoundingClientRect().top);
+      expect(report.getBoundingClientRect().top).toBeGreaterThan(
+        home.getBoundingClientRect().bottom,
+      );
+      expect(within(page).getAllByRole('button')).toEqual([account, report]);
       expect(page.textContent).not.toContain('ws_elsewhere');
     },
   );
@@ -757,7 +772,7 @@ describe('a workspace opened by its id when it cannot decide', () => {
     const router = openWorkspaceById(ACME.workspaceId);
     await screen.findByRole('heading', { name: "Your workspaces couldn't be loaded." });
     const page = shownPage();
-    expect(within(page).getByRole('button', { name: 'Report a problem' })).toBeDefined();
+    expect(within(page).getByRole('button', { name: 'Report a bug' })).toBeDefined();
     await userEvent.click(within(page).getByRole('button', { name: 'Try again' }));
     await landsAt(router, '/acme');
   });

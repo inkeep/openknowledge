@@ -14,6 +14,7 @@ import {
   useSyncExternalStore,
 } from 'react';
 import { ErrorBoundary, type FallbackProps } from 'react-error-boundary';
+import { CrashDetails } from '@/components/AppErrorBoundary';
 import { AppUpdateAction } from '@/components/AppUpdateRequiredBanner';
 import { AssetPreview } from '@/components/AssetPreview';
 import { OkBlobRunnerEasterEgg } from '@/components/blob-run/OkBlobRunnerEasterEgg';
@@ -22,7 +23,7 @@ import { ReadOnlyLargePage } from '@/components/LargeFileEditorState';
 import type { Announce } from '@/components/LiveAnnouncement';
 import { OkBlob } from '@/components/OkBlob';
 import { useOptionalPageList } from '@/components/PageListContext';
-import { ReportBugDialog } from '@/components/ReportBugDialog';
+import { ReportBugAction } from '@/components/ReportBugAction';
 import { Button } from '@/components/ui/base-button';
 import {
   Empty,
@@ -31,6 +32,7 @@ import {
   EmptyHeader,
   EmptyTitle,
 } from '@/components/ui/base-empty';
+import { TextLinkButton } from '@/components/ui/text-link';
 import {
   ClientOutdatedError,
   DocumentNotFoundError,
@@ -55,12 +57,11 @@ import {
   whenRefusalClears,
 } from '@/editor/sync-promise';
 import { brainCapabilities } from '@/lib/brain-capabilities';
-import { useBugReport } from '@/lib/bug-report-capture';
 import { chunkLoadCopy } from '@/lib/chunk-load-copy';
 import { isChunkLoadError } from '@/lib/chunk-load-error';
 import { isCloudBrain } from '@/lib/cloud-connection-copy';
 import { isCloudNetworkError } from '@/lib/cloud-network-error';
-import { recallComponentStack, rememberComponentStack } from '@/lib/component-stack-registry';
+import { rememberComponentStack } from '@/lib/component-stack-registry';
 import {
   type ConnectivityBackoff,
   createConnectivityRetry,
@@ -74,6 +75,7 @@ interface ErrorCopy {
   summary: React.ReactNode;
   staleChunk?: boolean;
   appUpdate?: boolean;
+  unexpected?: true;
 }
 
 const BACK_NAV_RESET_SENTINEL = '__back-nav__' as const;
@@ -108,6 +110,18 @@ function isCloudConnectivityError(error: unknown): boolean {
   return (
     isCloudBrain() &&
     (isServerReachError(error) || (isCloudNetworkError(error) && !isChunkLoadError(error)))
+  );
+}
+
+function isExpectedBlock(error: unknown): boolean {
+  return (
+    isCloudConnectivityError(error) ||
+    isChunkLoadError(error) ||
+    error instanceof ClientOutdatedError ||
+    error instanceof SyncAccessError ||
+    error instanceof SyncPageSizeError ||
+    error instanceof DocumentNotFoundError ||
+    error instanceof MountAbortError
   );
 }
 
@@ -224,11 +238,10 @@ export function errorCopy(error: unknown): ErrorCopy {
     };
   }
   if (isChunkLoadError(error)) return { ...chunkLoadCopy(), staleChunk: true };
-  const message =
-    error instanceof Error && error.message ? error.message : t`An unexpected error occurred.`;
   return {
-    title: t`Unknown error`,
-    summary: message,
+    title: t`Couldn't open this document`,
+    summary: t`Try again.`,
+    unexpected: true,
   };
 }
 
@@ -281,11 +294,11 @@ function DocumentErrorCard({
   finishOpeningFocus,
   onRetryFailed,
 }: DocumentErrorCardProps) {
-  const { title, summary, staleChunk, appUpdate } = errorCopy(error);
+  const { title, summary, staleChunk, appUpdate, unexpected } = errorCopy(error);
   const canGoBack = !!previousPath && !!onNavigateBack;
   const retryRef = useRef<HTMLButtonElement>(null);
-  const alertRef = useRef<HTMLDivElement>(null);
-  const bugReport = useBugReport();
+  const panelRef = useRef<HTMLElement>(null);
+  const titleId = useId();
   const [restarting, setRestarting] = useState(false);
   const bridge = typeof window !== 'undefined' ? window.okDesktop : undefined;
   const restartBridge =
@@ -296,7 +309,7 @@ function DocumentErrorCard({
   useEffect(() => {
     const openingRowStillFocused = finishOpening();
     if (canClaimFocus && (focusIsUnheld() || (!appUpdate && openingRowStillFocused))) {
-      (appUpdate ? alertRef.current : retryRef.current)?.focus();
+      (appUpdate ? panelRef.current : retryRef.current)?.focus();
     }
   }, [appUpdate, canClaimFocus]);
 
@@ -332,91 +345,93 @@ function DocumentErrorCard({
     };
   }, [error, resetErrorBoundary, backoff, onRetryFailed]);
 
+  function goBack() {
+    if (!previousPath || !onNavigateBack) return;
+    invalidateSyncPromise(errorPath(error) ?? activePath);
+    onNavigateBack(previousPath);
+    resetErrorBoundary(BACK_NAV_RESET_SENTINEL);
+  }
+
   return (
-    <div
-      ref={alertRef}
-      role="alert"
+    <section
+      ref={panelRef}
       tabIndex={-1}
-      aria-labelledby="document-error-title"
+      aria-labelledby={titleId}
       data-slot="document-error-boundary"
-      className="flex h-full flex-col items-center justify-center gap-8 p-8 text-center outline-none"
+      className="subtle-scrollbar flex h-full min-h-0 flex-col items-center justify-center-safe gap-8 overflow-y-auto p-6 text-center outline-none [&>*]:shrink-0"
     >
       <OkBlobRunnerEasterEgg keyboard={isServerReachError(error)} />
-      <div className="flex flex-col items-center gap-1">
-        <h2
-          id="document-error-title"
-          className="text-2xl font-normal tracking-tighter text-balance"
-        >
-          {title}
-        </h2>
-        <p className="max-w-sm text-sm text-muted-foreground">{summary}</p>
-      </div>
-      <div className="mt-1 flex gap-2">
-        {appUpdate && bridge ? (
-          <AppUpdateAction bridge={bridge} size="default" primary />
-        ) : staleChunk ? (
-          <Button ref={retryRef} variant="default" onClick={() => window.location.reload()}>
-            <Trans>Reload</Trans>
-          </Button>
-        ) : (
-          <Button ref={retryRef} variant="default" onClick={resetErrorBoundary}>
-            {error instanceof SyncPageSizeError ? (
-              <Trans>Check again</Trans>
-            ) : (
-              <Trans>Try again</Trans>
-            )}
-          </Button>
-        )}
-        {restartBridge ? (
-          <Button
-            variant="outline-mono"
-            disabled={restarting}
-            onClick={() => {
-              setRestarting(true);
-              restartCollabServer(restartBridge)
-                .then((result) => {
-                  if (!result.ok) showServerRestartFailure(result.message);
-                })
-                .catch(() => {})
-                .finally(() => setRestarting(false));
-            }}
-          >
-            <Trans>Restart server</Trans>
-          </Button>
-        ) : null}
-        {bridge && !appUpdate && !isCloudConnectivityError(error) ? (
-          <Button variant="ghost-mono" onClick={() => bugReport.start({ launcherBorne: false })}>
-            <Trans>Report this error</Trans>
-          </Button>
-        ) : null}
-        {canGoBack ? (
-          <Button
-            variant="ghost-mono"
-            onClick={() => {
-              if (!previousPath || !onNavigateBack) return;
-              const erroredDoc = errorPath(error) ?? activePath;
-              invalidateSyncPromise(erroredDoc);
-              onNavigateBack(previousPath);
-              resetErrorBoundary(BACK_NAV_RESET_SENTINEL);
-            }}
+      <div className="flex w-full max-w-sm flex-col items-center gap-1">
+        {canGoBack && restartBridge && (
+          <TextLinkButton
+            type="button"
+            onClick={goBack}
+            className="mb-2 min-h-6 text-sm text-muted-foreground pointer-coarse:min-h-11"
           >
             <Trans>Go back</Trans>
-          </Button>
-        ) : null}
+          </TextLinkButton>
+        )}
+        <div
+          role="alert"
+          aria-labelledby={titleId}
+          className="flex max-w-full flex-col gap-1 wrap-anywhere"
+        >
+          <h2 id={titleId} className="text-2xl font-normal tracking-tighter text-balance">
+            {title}
+          </h2>
+          <p className="text-sm text-muted-foreground">{summary}</p>
+        </div>
+        {unexpected && <CrashDetails error={error} />}
       </div>
-      {bridge ? (
-        <ReportBugDialog
-          capture={bugReport.capture}
-          onClose={bugReport.close}
-          crashContext={{
-            source: 'document view',
-            documentPath: errorPath(error) ?? activePath,
-            errorMessage: error instanceof Error && error.message ? error.message : String(error),
-            componentStack: recallComponentStack(error),
-          }}
+      <div className="mt-1 w-full max-w-sm">
+        <div className="flex flex-wrap justify-center gap-2 [&>*]:max-w-full [&>*]:whitespace-normal">
+          {appUpdate && bridge ? (
+            <AppUpdateAction bridge={bridge} size="default" primary />
+          ) : staleChunk ? (
+            <Button ref={retryRef} variant="default" onClick={() => window.location.reload()}>
+              <Trans>Reload</Trans>
+            </Button>
+          ) : (
+            <Button ref={retryRef} variant="default" onClick={resetErrorBoundary}>
+              {error instanceof SyncPageSizeError ? (
+                <Trans>Check again</Trans>
+              ) : (
+                <Trans>Try again</Trans>
+              )}
+            </Button>
+          )}
+          {restartBridge ? (
+            <Button
+              variant="outline-mono"
+              disabled={restarting}
+              onClick={() => {
+                setRestarting(true);
+                restartCollabServer(restartBridge)
+                  .then((result) => {
+                    if (!result.ok) showServerRestartFailure(result.message);
+                  })
+                  .catch(() => {})
+                  .finally(() => setRestarting(false));
+              }}
+            >
+              <Trans>Restart server</Trans>
+            </Button>
+          ) : null}
+          {canGoBack && !restartBridge && (
+            <Button variant="outline-mono" onClick={goBack}>
+              <Trans>Go back</Trans>
+            </Button>
+          )}
+        </div>
+        <ReportBugAction
+          request={
+            isExpectedBlock(error)
+              ? { kind: 'page' }
+              : { kind: 'document-crash', error, path: errorPath(error) ?? activePath }
+          }
         />
-      ) : null}
-    </div>
+      </div>
+    </section>
   );
 }
 
@@ -466,7 +481,7 @@ function CapacityWait({ error, canClaimFocus, onRecovered, announce, onLeave }: 
       role="region"
       aria-labelledby={titleId}
       data-slot="document-capacity-wait"
-      className="h-full gap-6 p-8"
+      className="subtle-scrollbar h-full min-h-0 justify-center-safe gap-6 overflow-y-auto p-6 [&>*]:shrink-0"
     >
       <OkBlob size={80} variant="sleeping" />
       <EmptyHeader className="gap-1">
@@ -474,15 +489,18 @@ function CapacityWait({ error, canClaimFocus, onRecovered, announce, onLeave }: 
         <EmptyDescription className="text-pretty">{summary}</EmptyDescription>
       </EmptyHeader>
       <EmptyContent>
-        <Button
-          ref={retryRef}
-          variant="default"
-          className="aria-disabled:opacity-50"
-          aria-disabled={retrying || undefined}
-          onClick={() => retryRefusedOpenNow(error)}
-        >
-          {retrying ? <Trans>Retrying</Trans> : <Trans>Retry now</Trans>}
-        </Button>
+        <div className="w-full">
+          <Button
+            ref={retryRef}
+            variant="default"
+            className="aria-disabled:opacity-50"
+            aria-disabled={retrying || undefined}
+            onClick={() => retryRefusedOpenNow(error)}
+          >
+            {retrying ? <Trans>Retrying</Trans> : <Trans>Retry now</Trans>}
+          </Button>
+          <ReportBugAction request={{ kind: 'page' }} />
+        </div>
       </EmptyContent>
     </Empty>
   );

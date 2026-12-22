@@ -1,5 +1,6 @@
 import { Trans } from '@lingui/react/macro';
 import type { ReactNode } from 'react';
+import { ReportBugAction } from '@/components/ReportBugAction';
 import {
   Empty,
   EmptyContent,
@@ -43,6 +44,7 @@ export function ShellPageState({
   description,
   announcement,
   unopened = false,
+  kind,
   children,
 }: {
   icon: ReactNode;
@@ -51,12 +53,13 @@ export function ShellPageState({
   description?: ReactNode;
   announcement?: 'alert' | 'status';
   unopened?: boolean;
+  kind?: 'progress' | 'recovery';
   children?: ReactNode;
 }) {
   return (
     <ShellPage className="items-center justify-center-safe overflow-y-auto">
-      <Empty role={announcement === 'alert' ? 'alert' : undefined}>
-        <EmptyHeader role={announcement === 'status' ? 'status' : undefined}>
+      <Empty className="flex-none">
+        <EmptyHeader role={announcement}>
           <EmptyMedia
             variant="icon"
             // oxlint-disable-next-line shadcn/no-restyle -- Large page-state icon. EmptyMedia has no large icon variant yet.
@@ -78,7 +81,12 @@ export function ShellPageState({
           </EmptyTitle>
           {description === undefined ? null : <EmptyDescription>{description}</EmptyDescription>}
         </EmptyHeader>
-        {children === undefined ? null : <EmptyContent>{children}</EmptyContent>}
+        {(children !== undefined || kind === 'recovery') && (
+          <div className="w-full max-w-sm">
+            {children !== undefined && <EmptyContent>{children}</EmptyContent>}
+            {kind === 'recovery' && <ReportBugAction request={{ kind: 'page' }} />}
+          </div>
+        )}
       </Empty>
     </ShellPage>
   );

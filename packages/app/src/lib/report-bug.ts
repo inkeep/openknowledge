@@ -56,6 +56,7 @@ export function useReportBug(): ReportBug {
     start(_origin, beforeOpen) {
       beforeOpen?.();
       void launchersLeft().then(() => requestCloudReport(window));
+      return true;
     },
   };
 }

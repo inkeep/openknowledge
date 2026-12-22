@@ -405,10 +405,9 @@ test.each(['could-not-start', 'shutdown-unconfirmed'] as const)(
       startBackgroundProcess,
     });
 
-    const page = (
-      await screen.findByText("Can't open a brain on this computer right now")
-    ).closest<HTMLElement>('[role="alert"]');
-    if (page === null) throw new Error('The page that says brains cannot be opened is no alert.');
+    const title = await screen.findByText("Can't open a brain on this computer right now");
+    const page = screen.getByRole('main');
+    expect(within(page).getByRole('alert')).toContainElement(title);
     expect(desktopWindowRouter().state.location.pathname).toBe('/');
     expect(within(page).queryByRole('button', { name: 'Sign in' })).toBeNull();
     await expect
@@ -451,8 +450,8 @@ test("a Try again that does not take leaves the doorway's page with no sign-in, 
   endpoint?.setBackgroundHostStatus('could-not-start');
   await expect.poll(() => desktopWindowRouter().state.isLoading).toBe(false);
 
-  const page = (await screen.findByText(title)).closest<HTMLElement>('[role="alert"]');
-  if (page === null) throw new Error('The page that says brains cannot be opened is no alert.');
+  const page = screen.getByRole('main');
+  expect(within(page).getByRole('alert')).toHaveTextContent(title);
   expect(within(page).queryByRole('button', { name: 'Sign in' })).toBeNull();
   expect(desktopWindowRouter().state.location.pathname).toBe('/');
 
@@ -512,10 +511,11 @@ test('a local brain asked for while the background process is already down shows
     },
   });
 
-  const page = (
-    await screen.findByRole('heading', { name: "Can't open a brain on this computer right now" })
-  ).closest<HTMLElement>('[role="alert"]');
-  if (page === null) throw new Error("The brain's recovery page is no alert.");
+  const heading = await screen.findByRole('heading', {
+    name: "Can't open a brain on this computer right now",
+  });
+  const page = screen.getByRole('main');
+  expect(within(page).getByRole('alert')).toContainElement(heading);
   expect(window.bridge.requests.open).toHaveLength(1);
 
   await userEvent.click(within(page).getByRole('button', { name: 'Go to Home' }));

@@ -116,6 +116,7 @@ export function BrainSetupFailed({
     <>
       <ShellCachedLanguage />
       <ShellPageState
+        kind="recovery"
         icon={<TriangleAlertIcon aria-hidden="true" />}
         arrivalPath={brainPath}
         announcement="alert"

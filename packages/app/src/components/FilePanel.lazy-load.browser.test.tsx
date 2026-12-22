@@ -98,7 +98,7 @@ test('a Timeline that loads and then throws while rendering still reaches the ap
 
   const alert = await screen.findByRole('alert');
   expect(alert.getAttribute('data-slot')).toBe('app-error-boundary');
-  expect(screen.getByRole('heading', { name: 'Something went wrong' })).toBeTruthy();
+  expect(screen.getByRole('heading', { name: "Couldn't display this tab" })).toBeTruthy();
   await userEvent.click(screen.getByRole('button', { name: 'Show details' }));
   expect(await screen.findByText('the Timeline broke while rendering')).toBeTruthy();
   expect(screen.queryByText('The rest of the app')).toBeNull();

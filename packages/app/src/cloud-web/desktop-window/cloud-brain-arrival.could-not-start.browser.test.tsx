@@ -37,7 +37,8 @@ test('a Cloud brain opened while OpenKnowledge could not start lands on the page
   const shown = within(screen.getByRole('main'));
   expect(shown.getByRole('alert')).toContainElement(heading);
   expect(shown.getByRole('button', { name: 'Try again' })).toBeVisible();
-  expect(shown.getByRole('button', { name: 'Report a problem' })).toBeVisible();
+  expect(shown.getByRole('button', { name: 'Report a bug' })).toBeVisible();
+  expect(shown.getAllByRole('button', { name: /^Report/ })).toHaveLength(1);
   expect(screen.queryByText("Your account couldn't be loaded.")).toBeNull();
   await waitFor(() => expect(screen.queryByText(NOTICE)).toBeNull());
 

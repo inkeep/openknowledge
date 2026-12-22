@@ -2727,9 +2727,6 @@ msgstr "{fileName}-এ বাইরের একটি পরিবর্তন 
 msgid "An outside change to {fileName} was not valid settings, so your settings stayed. A copy of the outside version was saved to {backupPath}."
 msgstr "{fileName}-এ বাইরের পরিবর্তনটি বৈধ সেটিংস ছিল না, তাই আপনার সেটিংস রয়ে গেছে। বাইরের সংস্করণের একটি কপি {backupPath}-এ সংরক্ষিত হয়েছে।"
 
-msgid "An unexpected error occurred."
-msgstr "একটি অপ্রত্যাশিত ত্রুটি ঘটেছে।"
-
 msgid "An unused cloud brain can still hold its address and count toward your plan."
 msgstr "অব্যবহৃত ক্লাউড ব্রেইন তার ঠিকানা ধরে রাখতে পারে এবং আপনার প্ল্যানের সীমার মধ্যে গণ্য হতে পারে।"
 
@@ -4770,6 +4767,12 @@ msgstr "এই থিম মুছে ফেলা যায়নি। রি�
 msgid "Couldn't delete your account. Try again."
 msgstr "আপনার অ্যাকাউন্ট মোছা যায়নি। আবার চেষ্টা করুন।"
 
+msgid "Couldn't display this tab"
+msgstr "এই ট্যাবটি দেখানো যায়নি"
+
+msgid "Couldn't display this window"
+msgstr "এই উইন্ডোটি দেখানো যায়নি"
+
 msgid "Couldn't download {name}"
 msgstr "{name} ডাউনলোড করা যায়নি"
 
@@ -5020,11 +5023,17 @@ msgstr "ক্লাউড ব্রেইন খোলা যায়নি।
 msgid "Couldn't open the link."
 msgstr "লিংকটি খোলা যায়নি।"
 
+msgid "Couldn't open the report form. Email {address} and describe what happened."
+msgstr "রিপোর্ট করার ফর্মটি খোলা যায়নি। কী ঘটেছে তা জানিয়ে {address} ঠিকানায় ইমেল করুন।"
+
 msgid "Couldn't open the terminal — please try again."
 msgstr "টার্মিনাল খোলা যায়নি — অনুগ্রহ করে আবার চেষ্টা করুন।"
 
 msgid "Couldn't open this brain"
 msgstr "এই ব্রেইনটি খোলা যায়নি"
+
+msgid "Couldn't open this document"
+msgstr "এই নথিটি খোলা যায়নি"
 
 msgid "Couldn't open this document in Slidev."
 msgstr "এই নথিটি Slidev-এ খোলা যায়নি।"
@@ -10890,6 +10899,9 @@ msgstr "ডেস্কটপ অ্যাপে খোলা হচ্ছে"
 msgid "Opening Stripe"
 msgstr "Stripe খোলা হচ্ছে"
 
+msgid "Opening the report"
+msgstr "রিপোর্ট করার ফর্মটি খোলা হচ্ছে"
+
 msgid "Opening your invitation"
 msgstr "আপনার আমন্ত্রণ খোলা হচ্ছে"
 
@@ -12568,9 +12580,6 @@ msgstr "এই চ্যাটের সমস্যা জানান…"
 
 msgid "Report problem"
 msgstr "সমস্যা জানান"
-
-msgid "Report this error"
-msgstr "এই ত্রুটিটি জানান"
 
 msgid "Reporting is busy. Please try again in a minute."
 msgstr "রিপোর্টিং এখন ব্যস্ত। অনুগ্রহ করে এক মিনিট পরে আবার চেষ্টা করুন।"
@@ -16651,9 +16660,6 @@ msgstr "এই ট্যাবটি নিশ্চিত করতে পা�
 msgid "This tab couldn't keep your edits on this device, so it didn't reload. Copy any edits you want to keep, then reload the page."
 msgstr "এই ট্যাবটি আপনার সম্পাদনা এই ডিভাইসে রাখতে পারেনি, তাই আবার লোড হয়নি। যে সম্পাদনাগুলো রাখতে চান সেগুলো কপি করুন, তারপর পেজটি আবার লোড করুন।"
 
-msgid "This tab hit an unexpected problem. Try again."
-msgstr "এই ট্যাবে একটি অপ্রত্যাশিত সমস্যা হয়েছে। আবার চেষ্টা করুন।"
-
 msgid "This tab is still reconnecting to OpenKnowledge, so it didn't reload. Try again in a moment."
 msgstr "এই ট্যাবটি এখনও OpenKnowledge-এর সঙ্গে আবার সংযোগ করছে, তাই আবার লোড হয়নি। একটু পরে আবার চেষ্টা করুন।"
 
@@ -16806,9 +16812,6 @@ msgstr "ডকসে এটা লেখা ছিল না।"
 
 msgid "This window can't check right now whether these edits are saved. It keeps checking, so you can wait."
 msgstr "এই সম্পাদনাগুলো সংরক্ষিত হয়েছে কিনা, এই উইন্ডোটি এখন তা যাচাই করতে পারছে না। এটি যাচাই করতে থাকে, তাই আপনি অপেক্ষা করতে পারেন।"
-
-msgid "This window hit an unexpected problem. Try again, or report it so we can fix it."
-msgstr "এই উইন্ডোতে একটি অপ্রত্যাশিত সমস্যা হয়েছে। আবার চেষ্টা করুন, অথবা এটি জানান যাতে আমরা ঠিক করতে পারি।"
 
 msgid "This workspace can't be deleted until we fix a problem with access to one of its brains."
 msgstr "এই ওয়ার্কস্পেসের একটি ব্রেইনের প্রবেশাধিকারের সমস্যা আমরা ঠিক না করা পর্যন্ত এটি মুছে ফেলা যাবে না।"

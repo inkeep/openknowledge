@@ -2,8 +2,9 @@ import { onlineManager, QueryClientProvider } from '@tanstack/react-query';
 import { createMemoryHistory, createRouter, RouterProvider } from '@tanstack/react-router';
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
-import { userEvent } from 'vitest/browser';
-import { switchBrainScope } from '@/lib/brain-scope';
+import { page as browser, userEvent } from 'vitest/browser';
+import { WindowReportHost } from '@/components/WindowReportHost';
+import { getShownBrain, switchBrainScope } from '@/lib/brain-scope';
 import { queryClient } from '@/lib/data/query-client';
 import {
   installSettingsApi,
@@ -15,6 +16,7 @@ import {
   rememberLastOpenBrain,
   rememberLastWorkspace,
 } from '@/lib/last-open-brain';
+import { resetPageAccountForTests } from '@/lib/page-account';
 import { installNotificationsApi } from '@/notifications/notifications-api.test-helper';
 import { routeTree } from '@/routeTree.gen';
 import {
@@ -83,7 +85,9 @@ function arriveAtTheBareAddress(path = '/') {
   });
   renderWithI18n(
     <QueryClientProvider client={queryClient}>
-      <RouterProvider router={router} />
+      <WindowReportHost>
+        <RouterProvider router={router} />
+      </WindowReportHost>
     </QueryClientProvider>,
   );
   return router;
@@ -235,7 +239,7 @@ describe('the bare address when it cannot decide', () => {
     await screen.findByRole('heading', { name: "Your workspaces couldn't be loaded." });
     const page = shownPage();
     expect(within(page).queryByRole('button', { name: 'Copy details' })).toBeNull();
-    expect(within(page).getByRole('button', { name: 'Report a problem' })).toBeDefined();
+    expect(within(page).getByRole('button', { name: 'Report a bug' })).toBeDefined();
     expect(page.textContent).not.toContain(ACME.name);
     await userEvent.click(within(page).getByRole('button', { name: 'Try again' }));
     await landsAt(router, '/acme');
@@ -251,10 +255,70 @@ describe('the bare address when it cannot decide', () => {
     expect(alert.textContent).toContain(
       'Not available offline. This will load when you reconnect.',
     );
-    expect(within(alert).getByRole('button', { name: 'Try again' })).toBeDefined();
+    expect(within(alert).queryByRole('button')).toBeNull();
+    expect(within(shownPage()).getByRole('button', { name: 'Try again' })).toBeDefined();
     onlineManager.setOnline(true);
     await landsAt(router, '/acme');
   });
+
+  const accountUnread = {
+    unread: 'the account',
+    from: '/',
+    read: 'me.get',
+    heading: "Your account couldn't be loaded.",
+  } as const;
+  const brainShown = () => expect(getShownBrain()?.kind).toBe('cloud');
+  test.each([
+    {
+      ...accountUnread,
+      landing: 'on the workspace Home',
+      brains: [],
+      href: '/acme',
+      shown: () =>
+        within(screen.getByRole('main', { hidden: true })).getByRole('button', {
+          name: /New brain/,
+          hidden: true,
+        }),
+    },
+    {
+      ...accountUnread,
+      landing: 'in the last-open brain',
+      brains: [ROADMAP],
+      href: '/acme/roadmap/',
+      shown: brainShown,
+    },
+    {
+      unread: 'a brain',
+      landing: 'once that brain opens',
+      from: '/acme/roadmap/',
+      read: 'brains.get',
+      heading: "Couldn't open this brain",
+      brains: [ROADMAP],
+      href: '/acme/roadmap/',
+      shown: brainShown,
+    },
+  ] as const)(
+    'a report begun while $unread cannot load is still there $landing',
+    async (scenario) => {
+      resetPageAccountForTests();
+      onTestFinished(resetPageAccountForTests);
+      onTestFinished(enterCloudWebPage());
+      installed = installSettingsApi({ workspaces: [ACME], brains: scenario.brains });
+      rememberLastWorkspace(SETTINGS_API_ACCOUNT.id, ACME.workspaceId);
+      rememberOpening(ACME.workspaceId, ROADMAP.brainId);
+      installed.failNext(scenario.read, { answer: 'none', applied: false });
+      onlineManager.setOnline(false);
+      const router = arriveAtTheBareAddress(scenario.from);
+      await screen.findByRole('heading', { name: scenario.heading });
+      await browser.getByRole('button', { name: 'Report a bug' }).click();
+      const note = browser.getByRole('textbox', { name: /what happened/i });
+      await note.fill('Written before it loaded');
+      onlineManager.setOnline(true);
+      await landsAt(router, scenario.href);
+      await waitFor(scenario.shown);
+      await expect.element(note).toHaveValue('Written before it loaded');
+    },
+  );
 
   test('a brain list that cannot be reached shows the failure page, and Try again lands', async () => {
     installed = installSettingsApi({

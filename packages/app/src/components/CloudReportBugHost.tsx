@@ -1,37 +1,19 @@
 import { CLOUD_REPORT_OPEN_EVENT } from '@inkeep/openknowledge-core/cloud-request-headers';
-import { useEffect, useState } from 'react';
-import { ReportBugDialog } from '@/components/ReportBugDialog';
-import { useBugReport } from '@/lib/bug-report-capture';
+import type { ReactNode } from 'react';
+import type { OkMenuActionOrigin } from '@/lib/desktop-bridge-types';
 import { announceAppReporter } from '@/lib/report-bug';
-import { takeReportBugPrefill } from '@/lib/report-bug-prefill';
+import { ReportBugHost } from './ReportBugHost';
 
-export function CloudReportBugHost() {
-  const bugReport = useBugReport();
-  const { start } = bugReport;
-  const [prefill, setPrefill] = useState<string | undefined>(undefined);
+function subscribe(start: (origin: OkMenuActionOrigin) => void) {
+  const open = () => start({ launcherBorne: true });
+  window.addEventListener(CLOUD_REPORT_OPEN_EVENT, open);
+  const withdraw = announceAppReporter();
+  return () => {
+    window.removeEventListener(CLOUD_REPORT_OPEN_EVENT, open);
+    withdraw();
+  };
+}
 
-  useEffect(() => {
-    const open = () => {
-      const pending = takeReportBugPrefill();
-      if (pending !== null) setPrefill(pending);
-      start({ launcherBorne: true });
-    };
-    window.addEventListener(CLOUD_REPORT_OPEN_EVENT, open);
-    const withdraw = announceAppReporter();
-    return () => {
-      withdraw();
-      window.removeEventListener(CLOUD_REPORT_OPEN_EVENT, open);
-    };
-  }, [start]);
-
-  return (
-    <ReportBugDialog
-      capture={bugReport.capture}
-      onClose={() => {
-        bugReport.close();
-        setPrefill(undefined);
-      }}
-      prefill={prefill}
-    />
-  );
+export function CloudReportBugHost({ children }: { children?: ReactNode }) {
+  return <ReportBugHost subscribe={subscribe}>{children}</ReportBugHost>;
 }

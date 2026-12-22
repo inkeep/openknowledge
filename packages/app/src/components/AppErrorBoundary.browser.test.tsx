@@ -1,19 +1,28 @@
 import type { OkBugReportCreateResult } from '@inkeep/openknowledge-core';
+import { CLOUD_REPORT_OPEN_EVENT } from '@inkeep/openknowledge-core/cloud-request-headers';
 import { cleanup, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { Suspense } from 'react';
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
+import { userEvent as driver, page } from 'vitest/browser';
+import { lazyWithPreload } from '@/lib/lazy-with-preload';
 import {
   consumeHashNavigationSuppression,
   resetTabSessionRestoreSuppression,
   shouldSuppressTabSessionRestore,
 } from '@/lib/tab-session-restore-suppression';
+import {
+  announceCloudReporter,
+  enterCloudWebPage,
+  forgetCloudReporter,
+} from '@/test-utils/cloud-reporter.test-helper';
+import { ReportWindow } from '@/test-utils/report-window.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
+import { withAppStylesheet } from '../../tests/foundation/theme-cases.test-helper';
 import { AppErrorBoundary, CrashReportingBoundary } from './AppErrorBoundary';
 import { DocumentErrorBoundary } from './DocumentErrorBoundary';
 
-const FRIENDLY_SUMMARY =
-  'This window hit an unexpected problem. Try again, or report it so we can fix it.';
-const RETRY_ONLY_SUMMARY = 'This tab hit an unexpected problem. Try again.';
+const FRIENDLY_SUMMARY = 'Try again.';
 
 let shouldThrow = false;
 
@@ -111,15 +120,15 @@ describe('AppErrorBoundary', () => {
 
     const alert = screen.getByRole('alert');
     expect(alert.getAttribute('data-slot')).toBe('app-error-boundary');
-    expect(screen.getByRole('heading', { name: 'Something went wrong' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: "Couldn't display this window" })).toBeTruthy();
     expect(screen.getByText(FRIENDLY_SUMMARY)).toBeTruthy();
     expect(screen.queryByText('t is not iterable')).toBeNull();
-    expect(alert.textContent).toBe(`Something went wrong${FRIENDLY_SUMMARY}`);
+    expect(alert.textContent).toBe(`Couldn't display this window${FRIENDLY_SUMMARY}`);
     expect(within(alert).queryByRole('button')).toBeNull();
 
     const tryAgain = screen.getByRole('button', { name: 'Try again' });
     expect(document.activeElement).toBe(tryAgain);
-    expect(screen.getByRole('button', { name: /report this error/i })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Report a bug' })).toBeTruthy();
 
     const showDetails = screen.getByRole('button', { name: 'Show details' });
     expect(showDetails.getAttribute('aria-expanded')).toBe('false');
@@ -204,17 +213,19 @@ describe('AppErrorBoundary', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
-  test('Report this error opens the report dialog with full detail and the shell crash in the note', async () => {
+  test('Report a bug opens the report dialog with full detail and the shell crash in the note', async () => {
     shouldThrow = true;
     const createCalls = installBugReportBridge('navigator');
     renderWithI18n(
-      <AppErrorBoundary>
-        <MaybeThrow label="shell" />
-      </AppErrorBoundary>,
+      <ReportWindow>
+        <AppErrorBoundary>
+          <MaybeThrow label="shell" />
+        </AppErrorBoundary>
+      </ReportWindow>,
     );
 
     const user = userEvent.setup();
-    await user.click(screen.getByRole('button', { name: /report this error/i }));
+    await user.click(screen.getByRole('button', { name: 'Report a bug' }));
 
     const dialog = await screen.findByRole('dialog', { name: 'Report a bug' }, { timeout: 3000 });
     const checkbox = screen.getByRole('checkbox', { name: 'Detailed diagnostics' });
@@ -254,23 +265,122 @@ describe('AppErrorBoundary', () => {
     );
 
     const alert = screen.getByRole('alert');
-    expect(alert.getAttribute('data-slot')).toBe('document-error-boundary');
-    expect(screen.queryByRole('heading', { name: 'Something went wrong' })).toBeNull();
+    expect(alert.closest('[data-slot="document-error-boundary"]')).not.toBeNull();
+    expect(screen.queryByRole('heading', { name: "Couldn't display this window" })).toBeNull();
   });
 
-  test('the report action is absent without the desktop bridge', () => {
-    shouldThrow = true;
-    setDesktopBridge(undefined);
-    renderWithI18n(
-      <AppErrorBoundary>
-        <MaybeThrow label="shell" />
-      </AppErrorBoundary>,
+  describe('reporting from a browser recovery screen', () => {
+    withAppStylesheet();
+
+    const report = page.getByRole('button', { name: 'Report a bug', exact: true });
+    const dialog = page.getByRole('dialog', { name: 'Report a bug', exact: true });
+    const retry = page.getByRole('button', { name: 'Try again' });
+
+    test('the Cloud tab opens one report by pointer and keyboard on successive attempts and still recovers', async () => {
+      onTestFinished(enterCloudWebPage());
+      shouldThrow = true;
+      renderWithI18n(
+        <ReportWindow>
+          <AppErrorBoundary>
+            <MaybeThrow label="shell" />
+          </AppErrorBoundary>
+        </ReportWindow>,
+      );
+      await expect.element(retry).toHaveFocus();
+      expect(report.element().getBoundingClientRect().top).toBeGreaterThan(
+        retry.element().getBoundingClientRect().bottom,
+      );
+      expect(screen.getByRole('alert').textContent).not.toMatch(/report/i);
+      expect(screen.getByRole('heading', { name: "Couldn't display this tab" })).toBeVisible();
+      await report.click();
+      const note = dialog.getByRole('textbox', { name: /what happened/i });
+      await expect.element(note).toBeVisible();
+      expect(dialog.elements()).toHaveLength(1);
+      await note.fill('My draft');
+      await driver.keyboard('{Escape}');
+      await expect.element(report).toHaveFocus();
+      await driver.keyboard('{Enter}');
+      await expect.element(note).toHaveValue('My draft');
+      await expect.element(note).toBeVisible();
+      expect(dialog.elements()).toHaveLength(1);
+      await driver.keyboard('{Escape}');
+      await expect.element(report).toHaveFocus();
+      shouldThrow = false;
+      await retry.click();
+      await expect.element(page.getByTestId('payload')).toHaveTextContent('shell');
+    });
+
+    test.each([
+      { message: 'Cloud root failed', remedy: 'Try again' },
+      {
+        message: 'Failed to fetch dynamically imported module: /assets/cloud.js',
+        remedy: 'Reload',
+      },
+    ])(
+      'a rejected lazy Cloud root keeps $remedy and opens a report',
+      async ({ message, remedy }) => {
+        onTestFinished(enterCloudWebPage());
+        const Root = lazyWithPreload(async () => {
+          throw new TypeError(message);
+        });
+        renderWithI18n(
+          <ReportWindow>
+            <AppErrorBoundary>
+              <Suspense fallback={null}>
+                <Root />
+              </Suspense>
+            </AppErrorBoundary>
+          </ReportWindow>,
+        );
+        const primary = page.getByRole('button', { name: remedy });
+        await expect.element(primary).toHaveFocus();
+        expect(report.element().getBoundingClientRect().top).toBeGreaterThan(
+          primary.element().getBoundingClientRect().bottom,
+        );
+        await report.click();
+        await expect.element(dialog.getByRole('button', { name: 'Send report' })).toBeVisible();
+        expect(dialog.elements()).toHaveLength(1);
+        await driver.keyboard('{Escape}');
+        await expect.element(report).toHaveFocus();
+      },
     );
 
-    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: /report this error/i })).toBeNull();
-    expect(screen.getByText(RETRY_ONLY_SUMMARY)).toBeTruthy();
-    expect(screen.getByRole('alert').textContent).not.toMatch(/report/i);
+    test('without a host the address is selectable, keeps the remedy still and hands off only on a new press', async () => {
+      shouldThrow = true;
+      const open = vi.fn();
+      window.addEventListener(CLOUD_REPORT_OPEN_EVENT, open);
+      onTestFinished(() => window.removeEventListener(CLOUD_REPORT_OPEN_EVENT, open));
+      onTestFinished(forgetCloudReporter);
+      renderWithI18n(
+        <ReportWindow>
+          <AppErrorBoundary>
+            <MaybeThrow label="local" />
+          </AppErrorBoundary>
+        </ReportWindow>,
+      );
+      await expect.element(retry).toHaveFocus();
+      const before = retry.element().getBoundingClientRect().toJSON();
+      expect(report.element()).toBeVisible();
+      await report.click();
+      await expect.element(report).toHaveAttribute('aria-expanded', 'true');
+      expect(report.element()).toHaveFocus();
+      const address = page.getByRole('link', { name: 'support@openknowledge.com' });
+      await expect.element(address).toBeVisible();
+      const email = address.element();
+      expect(email.closest('[role="alert"], [role="status"]')).toBeNull();
+      expect(getComputedStyle(email).userSelect).toBe('text');
+      expect(email.closest('bdi')?.dir).toBe('ltr');
+      expect(email.getAttribute('href')).toBe('mailto:support@openknowledge.com');
+      expect(retry.element().getBoundingClientRect().toJSON()).toEqual(before);
+      expect(open).not.toHaveBeenCalled();
+      announceCloudReporter();
+      expect(open).not.toHaveBeenCalled();
+      await report.click();
+      expect(open).toHaveBeenCalledTimes(1);
+      shouldThrow = false;
+      await retry.click();
+      await expect.element(page.getByTestId('payload')).toHaveTextContent('local');
+    });
   });
 });
 

@@ -17,6 +17,7 @@ import { TerminalWindowRoot } from '@/components/desktop-root-app';
 import { LeaveRequestDialog } from '@/components/LeaveRequestDialog';
 import { BaseToaster } from '@/components/ui/base-toast';
 import { TooltipProvider } from '@/components/ui/base-tooltip';
+import { WindowReportHost } from '@/components/WindowReportHost';
 import {
   createLocalEndpointStandIn,
   type LocalEndpointStandIn,
@@ -200,7 +201,9 @@ export async function openDesktopWindow(
   const tree = (
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>
-        <DesktopWindowRoot start={start} />
+        <WindowReportHost>
+          <DesktopWindowRoot start={start} />
+        </WindowReportHost>
         <BaseToaster />
         <LeaveRequestDialog />
       </TooltipProvider>
@@ -276,7 +279,9 @@ export function openTerminalWindow(options: TerminalWindowOptions = {}): OpenedT
     <QueryClientProvider client={queryClient}>
       <ThemeProvider attribute="class" defaultTheme="system" enableSystem storageKey="ok-theme-v1">
         <TooltipProvider>
-          <TerminalWindowRoot bridge={desktopBridge} />
+          <WindowReportHost>
+            <TerminalWindowRoot bridge={desktopBridge} />
+          </WindowReportHost>
         </TooltipProvider>
       </ThemeProvider>
     </QueryClientProvider>,

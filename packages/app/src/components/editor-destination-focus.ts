@@ -9,16 +9,23 @@ import { getEditorView } from '@/editor/utils/get-editor-view';
 
 const DESTINATION_FOCUS_DEADLINE_MS = 10_000;
 
-const EDITOR_SURFACES = '.ProseMirror[contenteditable="true"], .cm-content[contenteditable="true"]';
+export const EDITOR_SURFACES =
+  '.ProseMirror[contenteditable="true"], .cm-content[contenteditable="true"]';
+
+export function canTakeFocus(element: HTMLElement): boolean {
+  return (
+    element.closest('[inert]') === null &&
+    element.getClientRects().length > 0 &&
+    getComputedStyle(element).visibility !== 'hidden'
+  );
+}
 
 export function focusDestinationEditor(
   scope: ParentNode,
   isDestination: (editor: HTMLElement) => boolean = () => true,
 ): boolean {
   for (const editor of scope.querySelectorAll<HTMLElement>(EDITOR_SURFACES)) {
-    if (!isDestination(editor)) continue;
-    if (editor.closest('[inert]') !== null || editor.getClientRects().length === 0) continue;
-    if (getComputedStyle(editor).visibility === 'hidden') continue;
+    if (!isDestination(editor) || !canTakeFocus(editor)) continue;
     editor.focus({ preventScroll: true });
     if (document.activeElement === editor) return true;
   }

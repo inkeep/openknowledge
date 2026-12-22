@@ -133,7 +133,7 @@ export function WorkspaceArrivalPending({
       workspaceAlias={null}
       homeFallback="account"
       announcement="status"
-      reportable={view.kind === 'read-failed'}
+      kind={view.kind === 'waiting' && view.retry === 'hidden' ? 'progress' : 'recovery'}
       retryPending={view.retry === 'pending'}
       onRetry={
         view.retry === 'hidden'

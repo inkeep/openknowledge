@@ -2727,9 +2727,6 @@ msgstr "Uma alteração externa em {fileName} não pôde ser mesclada, então es
 msgid "An outside change to {fileName} was not valid settings, so your settings stayed. A copy of the outside version was saved to {backupPath}."
 msgstr "Uma alteração externa em {fileName} não continha configurações válidas, então suas configurações foram mantidas. Uma cópia da versão externa foi salva em {backupPath}."
 
-msgid "An unexpected error occurred."
-msgstr "Ocorreu um erro inesperado."
-
 msgid "An unused cloud brain can still hold its address and count toward your plan."
 msgstr "Mesmo sem uso, um cérebro na nuvem pode manter o endereço e contar para o limite do seu plano."
 
@@ -4770,6 +4767,12 @@ msgstr "Não foi possível excluir este tema. Atualize a página e tente novamen
 msgid "Couldn't delete your account. Try again."
 msgstr "Não foi possível excluir sua conta. Tente de novo."
 
+msgid "Couldn't display this tab"
+msgstr "Não foi possível exibir esta aba"
+
+msgid "Couldn't display this window"
+msgstr "Não foi possível exibir esta janela"
+
 msgid "Couldn't download {name}"
 msgstr "Não deu para baixar {name}"
 
@@ -5020,11 +5023,17 @@ msgstr "Não deu para abrir o cérebro na nuvem. Tente de novo."
 msgid "Couldn't open the link."
 msgstr "Não foi possível abrir o link."
 
+msgid "Couldn't open the report form. Email {address} and describe what happened."
+msgstr "Não foi possível abrir o formulário de relato de erro. Envie um e-mail para {address} e descreva o que aconteceu."
+
 msgid "Couldn't open the terminal — please try again."
 msgstr "Não deu para abrir o terminal — tente de novo."
 
 msgid "Couldn't open this brain"
 msgstr "Não foi possível abrir este cérebro"
+
+msgid "Couldn't open this document"
+msgstr "Não foi possível abrir este documento"
 
 msgid "Couldn't open this document in Slidev."
 msgstr "Não foi possível abrir este documento no Slidev."
@@ -10890,6 +10899,9 @@ msgstr "Abrindo no app de desktop"
 msgid "Opening Stripe"
 msgstr "Abrindo o Stripe"
 
+msgid "Opening the report"
+msgstr "Abrindo o formulário"
+
 msgid "Opening your invitation"
 msgstr "Abrindo seu convite"
 
@@ -12568,9 +12580,6 @@ msgstr "Relatar um problema com este chat…"
 
 msgid "Report problem"
 msgstr "Relatar problema"
-
-msgid "Report this error"
-msgstr "Relatar este erro"
 
 msgid "Reporting is busy. Please try again in a minute."
 msgstr "O envio de relatórios está ocupado. Tente novamente em um minuto."
@@ -16651,9 +16660,6 @@ msgstr "Esta aba não conseguiu confirmar que suas edições estão salvas, ent�
 msgid "This tab couldn't keep your edits on this device, so it didn't reload. Copy any edits you want to keep, then reload the page."
 msgstr "Esta aba não conseguiu manter suas edições neste dispositivo, então não foi recarregada. Copie as edições que você quer manter e depois recarregue a página."
 
-msgid "This tab hit an unexpected problem. Try again."
-msgstr "Esta aba encontrou um problema inesperado. Tente de novo."
-
 msgid "This tab is still reconnecting to OpenKnowledge, so it didn't reload. Try again in a moment."
 msgstr "Esta aba ainda está se reconectando ao OpenKnowledge, então não foi recarregada. Tente novamente em instantes."
 
@@ -16806,9 +16812,6 @@ msgstr "Isso não estava na documentação."
 
 msgid "This window can't check right now whether these edits are saved. It keeps checking, so you can wait."
 msgstr "Esta janela não consegue verificar agora se essas edições estão salvas. Ela continua verificando, então você pode esperar."
-
-msgid "This window hit an unexpected problem. Try again, or report it so we can fix it."
-msgstr "Esta janela encontrou um problema inesperado. Tente de novo ou relate-o para que possamos corrigi-lo."
 
 msgid "This workspace can't be deleted until we fix a problem with access to one of its brains."
 msgstr "Este espaço de trabalho não pode ser excluído até corrigirmos um problema com o acesso a um de seus cérebros."

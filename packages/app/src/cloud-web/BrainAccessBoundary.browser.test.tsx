@@ -1,3 +1,4 @@
+import { CLOUD_REPORT_OPEN_EVENT } from '@inkeep/openknowledge-core/cloud-request-headers';
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { brainKey, parseCloudBrainId } from '@inkeep/openknowledge-core/names';
 import { brainCapabilities, documentCapabilities } from '@inkeep/openknowledge-core/public-api';
@@ -5,7 +6,7 @@ import { assetHref } from '@inkeep/openknowledge-core/utils/asset-href';
 import { act, screen, waitFor } from '@testing-library/react';
 import { useEffect, useSyncExternalStore } from 'react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { userEvent } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import * as Y from 'yjs';
 import { registerCommentDraftFlush } from '@/comments/comment-draft-lifecycle';
 import {
@@ -18,6 +19,7 @@ import {
   closeBannerToasts,
   settleBannerToasts,
 } from '@/components/header-banner-toast.test-helper';
+import { WindowReportHost } from '@/components/WindowReportHost';
 import { createClientPersistence } from '@/editor/client-persistence';
 import { brainAdmissionAllowed } from '@/lib/brain-admission';
 import {
@@ -38,6 +40,7 @@ import { installClients } from '@/lib/data/clients/installed-clients';
 import { createWebClients, pageCloudServer } from '@/lib/data/clients/web-clients';
 import { installSettingsApi, type SettingsApiFake } from '@/lib/data/settings-api.test-helper';
 import { bindPageAccount, resetPageAccountForTests } from '@/lib/page-account';
+import { enterCloudWebPage } from '@/test-utils/cloud-reporter.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { cloudBrainScope } from '../editor/stored-names.test-helper';
 import { BrainAccessBoundary } from './BrainAccessBoundary';
@@ -420,6 +423,27 @@ test('a fresh principal cannot retain the previous principal in the same brain',
   expect(bindBrowserBrainPrincipal(brainPrincipalFor('viewer', 'other-reader'))).toBe(true);
   await settleBannerToasts();
   expect(screen.queryByText(/Your brain access changed/)).toBeNull();
+});
+
+test('a report begun over the saved brain of one account closes when another account opens that brain', async () => {
+  resetPageAccountForTests();
+  cleanup.push(enterCloudWebPage());
+  const reporting = (access: BrainAccessClassification) => (
+    <WindowReportHost>
+      <App access={access} />
+    </WindowReportHost>
+  );
+  const view = renderWithI18n(reporting(saved));
+  cleanup.push(() => view.unmount());
+  await screen.findByText('saved');
+  act(() => {
+    bindBrowserBrainPrincipal(brainPrincipalFor('editor', 'reader'));
+    window.dispatchEvent(new Event(CLOUD_REPORT_OPEN_EVENT));
+  });
+  const note = page.getByRole('textbox', { name: /what happened/i });
+  await note.fill('Written over the first account');
+  view.rerender(reporting({ ...viewerMember, principalId: 'other-reader' }));
+  await expect.element(note).not.toBeInTheDocument();
 });
 
 test.each(['unavailable', 'offline'] as const)(

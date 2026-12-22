@@ -472,7 +472,7 @@ test('Home shows the background process recovery page in place of loading cards 
   const recoveryPage = within(screen.getByRole('main'));
   expect(recoveryPage.getByRole('alert')).toContainElement(heading);
   expect(await recoveryPage.findByRole('button', { name: 'Try again' })).toBeVisible();
-  expect(await recoveryPage.findByRole('button', { name: 'Report a problem' })).toBeVisible();
+  expect(await recoveryPage.findByRole('button', { name: 'Report a bug' })).toBeVisible();
   expect(recoveryPage.queryByRole('region', { name: 'Jump back in' })).toBeNull();
   expect(
     screen.queryByText("OpenKnowledge can't open a brain on this computer right now."),
@@ -522,7 +522,7 @@ test('Home returns to its brains and restores heading focus when the background 
 
   await waitFor(() => expect(cardNames()).toEqual(['Atlas']));
   await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveFocus());
-  expect(screen.queryByRole('button', { name: 'Report a problem' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Report a bug' })).toBeNull();
 });
 
 function ArrivalRoute({

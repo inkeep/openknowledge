@@ -25,6 +25,7 @@ import { bugReportSendManager } from '@/lib/bug-report-send-manager';
 import { contactEmailStore } from '@/lib/contact-email-store';
 import { queryClient } from '@/lib/data/query-client';
 import { SIGNED_IN_SESSION_KEY } from '@/lib/data/query-roots';
+import { emitLocalMenuAction } from '@/lib/local-menu-action-bus';
 import {
   bindPageAccount,
   endPageAccountChange,
@@ -32,7 +33,9 @@ import {
 } from '@/lib/page-account';
 import { routePublicApiRequests } from '@/lib/public-api-client';
 import { toast } from '@/lib/toast';
+import { ReportWindow } from '@/test-utils/report-window.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
+import { HelpPopover } from './HelpPopover';
 import { ReportBugDialog } from './ReportBugDialog';
 import type { ReportBugAgentChat, ReportBugCrashContext } from './ReportBugDialogBody';
 
@@ -152,6 +155,7 @@ function installBridge(
 async function renderDialog(
   props: {
     systemWide?: boolean;
+    onPresented?: () => void;
     crashContext?: ReportBugCrashContext;
     crashInvite?: OkBugReportCrashDetectedEvent;
     agentChat?: ReportBugAgentChat;
@@ -521,6 +525,19 @@ describe('ReportBugDialog', () => {
     });
   });
 
+  test('each popup opening acknowledges that the form is visible even when the draft stays mounted', async () => {
+    installBridge();
+    const onPresented = vi.fn();
+    const { reopen } = await renderDialog({ onPresented });
+    await vi.waitFor(() => expect(onPresented).toHaveBeenCalledTimes(1));
+    await browserUserEvent.keyboard('{Escape}');
+    const dialog = page.getByRole('dialog', { name: 'Report a bug' });
+    await expect.element(dialog).not.toBeInTheDocument();
+    reopen();
+    await expect.element(dialog).toBeVisible();
+    await vi.waitFor(() => expect(onPresented).toHaveBeenCalledTimes(2));
+  });
+
   test('a non-Send close keeps the note, but every Detailed tick starts over on reopen', async () => {
     installBridge();
     const { reopen } = await renderDialog();
@@ -558,7 +575,61 @@ describe('ReportBugDialog', () => {
     expect(screen.getByRole('heading', { name: 'Report a bug' })).not.toBeNull();
   });
 
-  test('a crash context recommends detailed diagnostics without ticking it and folds the context into the note on create and send', async () => {
+  test('Help owns its screenshot through Create while a later menu report opens without one', async () => {
+    const creating = Promise.withResolvers<void>();
+    const snapshot = Promise.withResolvers<void>();
+    onTestFinished(() => snapshot.resolve());
+    let staged = '';
+    let archived = '';
+    const log = installBridge({
+      create: async () => {
+        creating.resolve();
+        await snapshot.promise;
+        archived = staged;
+        return CREATE_OK;
+      },
+    });
+    const capture = vi.fn(async () => {
+      staged = staged === '' ? 'A' : 'B';
+      return SCREENSHOT;
+    });
+    const bridge = window.okDesktop;
+    if (!bridge) throw new Error('Desktop expected');
+    Object.assign(bridge.bugReport, { captureScreenshot: capture });
+    renderWithI18n(
+      <ReportWindow>
+        <HelpPopover resourcesOnly />
+      </ReportWindow>,
+    );
+    await page.getByRole('button', { name: 'Resources' }).click();
+    await page.getByRole('button', { name: 'Report a bug' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Report a bug' });
+    await expect
+      .element(dialog.getByRole('button', { name: 'Remove automatic screenshot' }))
+      .toBeVisible();
+    expect(staged).toBe('A');
+    await dialog.getByRole('button', { name: 'Create report' }).click();
+    await creating.promise;
+    expect(log.createCalls[0]?.includeScreenshot).toBe(true);
+    await browserUserEvent.keyboard('{Escape}');
+    await expect.element(dialog).not.toBeInTheDocument();
+    act(() => emitLocalMenuAction('report-bug'));
+    await expect.element(dialog).toBeVisible();
+    expect(noteBox().value).toBe('');
+    const screenshot = dialog.getByRole('button', { name: 'Remove automatic screenshot' });
+    expect(screenshot.query()).toBeNull();
+    snapshot.resolve();
+    await vi.waitFor(() => expect(archived).not.toBe(''));
+    expect(archived).toBe('A');
+    expect(capture).toHaveBeenCalledOnce();
+    await browserUserEvent.keyboard('{Escape}');
+    await expect.element(dialog).not.toBeInTheDocument();
+    act(() => emitLocalMenuAction('report-bug'));
+    await expect.element(screenshot).toBeVisible();
+    expect(staged).toBe('B');
+  });
+
+  test('a standard document report recommends diagnostics and sends the crash source without raw details', async () => {
     const log = installBridge();
     await renderDialog({
       crashContext: { source: 'document view', documentPath: 'alpha.md', errorMessage: 'boom' },
@@ -574,7 +645,7 @@ describe('ReportBugDialog', () => {
 
     await createReport('It crashed while I typed');
 
-    const note = 'It crashed while I typed\n\nCrash source: document view\nError: boom';
+    const note = 'It crashed while I typed\n\nCrash source: document view';
     expect(log.createCalls).toEqual([{ level: 'standard', note }]);
 
     await userEvent.click(screen.getByRole('button', { name: 'Send report' }));
@@ -582,6 +653,27 @@ describe('ReportBugDialog', () => {
       expect(log.sendCalls).toHaveLength(1);
     });
     expect(log.sendCalls[0]?.metadata.note).toBe(note);
+  });
+
+  test('a standard document crash report leaves a path-bearing error out of both Create and Send', async () => {
+    const log = installBridge();
+    const path = 'synthetic/plan-39.md';
+    await renderDialog({
+      crashContext: {
+        source: 'document view',
+        documentPath: path,
+        errorMessage: 'Cannot display synthetic/plan-39.md',
+      },
+    });
+    await createReport('I clicked the page');
+    expect(log.createCalls).toHaveLength(1);
+    const note = log.createCalls[0]?.note;
+    expect(note).toContain('I clicked the page');
+    expect.soft(note).not.toContain(path);
+    await userEvent.click(screen.getByRole('button', { name: 'Send report' }));
+    await vi.waitFor(() => expect(log.sendCalls).toHaveLength(1));
+    expect(log.sendCalls[0]?.metadata.note).toBe(note);
+    expect(log.sendCalls[0]?.metadata.note).not.toContain(path);
   });
 
   test('a crash context names the document only when detailed diagnostics is ticked', async () => {
@@ -1878,7 +1970,9 @@ describe('ReportBugDialog reporter attachments', () => {
   });
 
   test('an image pasted while the report is being created is not attached', async () => {
-    installBridge({ create: () => new Promise(() => {}) });
+    const creating = Promise.withResolvers<OkBugReportCreateResult>();
+    onTestFinished(() => creating.resolve(CREATE_OK));
+    installBridge({ create: () => creating.promise });
     await renderDialog();
     const note = noteBox();
     await userEvent.click(screen.getByRole('button', { name: 'Create report' }));
