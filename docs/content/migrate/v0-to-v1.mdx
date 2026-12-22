@@ -39,8 +39,6 @@ The user approves one plan and signs in. You do everything else.
 7. [Step 7. Update AI tools and scripts](#step-7-update-ai-tools-and-scripts).
 8. [Step 8. Check the upgrade](#step-8-check-the-upgrade), and tell the user to connect and restart their AI tools.
 
-Run steps 3 to 7 without further questions, except asking the user to sign in and to run **Move to cloud** where the plan uses it.
-
 Ask the user only in these cases:
 
 - **Plan approval**, once.
@@ -66,23 +64,23 @@ Don't use an MCP server named `open-knowledge` for the migration. That name belo
 - Use the CLI to [verify cloud projects](#step-8-check-the-upgrade). Open the web app only if the user asks.
 - Preserve unsupported files and settings.
 - During long migrations, update the user every few minutes. Say how many projects are complete, what you're working on and what's blocked. If you're waiting for an upload or retry, explain why and when you'll check again.
-- When resuming, compare the migration report with the source folders and existing v1 brains before retrying a step.
+- When resuming, compare the migration report with the source folders and existing v1 brains before retrying a step. If every project is already complete, skip the plan: [check each brain](#step-8-check-the-upgrade), add the result to the report and tell the user.
 - When you pause or finish, [summarize the upgrade](#step-8-check-the-upgrade) in chat. Say what you verified, what remains and what needs the user's attention.
 
 <a id="step-1-inventory-read-only" className="block h-px scroll-m-28" />
 
 ## Step 1. Inventory the setup [#step-1-inventory-the-setup]
 
-Gather everything the plan needs in one pass. Read files and run read-only commands only. Don't ask the user anything yet, except to sign in when a cloud destination is likely.
+Gather everything the plan needs in one pass. Read files and run read-only commands only (`openknowledge` may create its own app data folder). Don't ask the user anything yet, except to sign in when a cloud destination is likely. If a command returns `gateway-unavailable` with `retryable: true`, the app is still starting: wait a few seconds and retry.
 
 ### Find the projects
 
 1. Start with any folders the user named.
 2. Check each desktop profile for recent v0 projects. Look for `OpenKnowledge` and `OpenKnowledge Beta` under `~/Library/Application Support` on macOS, `%APPDATA%` on Windows or `$XDG_CONFIG_HOME` (default `~/.config`) on Linux. Older macOS installations may use `Open Knowledge`. Also check any other OpenKnowledge profile from an earlier installation in the same location. In each profile, read `v0-recent-projects.json` if it exists. It lists up to 20 recent v0 projects. If it's missing, read only `recentProjects` from that profile's `state.json`, if available.
-3. Search for projects created with the v0 CLI, which the desktop profiles don't list. Search the folders the profiles and the user named, plus whichever of `~/code`, `~/projects`, `~/src`, `~/dev`, `~/GitHub` and `~/repos` exist. On macOS or Linux, run `find <folders> -maxdepth 5 \( -name node_modules -o -name .git \) -prune -o -path '*/.ok/config.yml' -print 2>/dev/null`. Leave out `~/Documents`, `~/Desktop`, `~/Downloads` and iCloud Drive: on macOS, reading them from a terminal can make the system ask the user for access. Each match is `<project>/.ok/config.yml`, so the project is the folder that holds `.ok`.
+3. Search for projects created with the v0 CLI, which the desktop profiles don't list. Search the folders the profiles and the user named, plus whichever of `~/code`, `~/projects`, `~/src`, `~/dev`, `~/GitHub`, `~/repos` and `~/Documents` exist, and each folder that `npx -y @inkeep/open-knowledge@0 ps` lists as running and not `foreign`. On macOS or Linux, run `find <folders> -maxdepth 5 \( -name node_modules -o -name .git \) -prune -o -path '*/.ok/config.yml' -print 2>/dev/null`. On macOS, reading `~/Documents` from a terminal can make the system ask the user once for access; that's expected. Leave out `~/Desktop`, `~/Downloads` and iCloud Drive. Each match is `<project>/.ok/config.yml`, so the project is the folder that holds `.ok`.
 4. List each project folder once, with its full path. Note missing folders.
 5. Run `openknowledge brains` to see whether a project's pages already belong to a v1 brain. If they do, plan to continue with that brain to avoid duplicates and preserve its history. Then run `openknowledge folder-sync status --json` in each folder with the pages. If it answers that no folder syncs on this computer, none of the projects do, so skip the other folders. If the `folder` it reports is that folder or contains it, the project already syncs: run `openknowledge brains get --brain "<brainUrl>" --json` and note the brain's workspace and `audience`. If it can't answer because the app isn't running, note that and run it again before [step 5](#step-5-set-up-each-brain).
-6. Run `openknowledge status --json` to see whether the user is signed in to the cloud. Run `openknowledge workspaces list` only if they are: when the user is signed out, it opens the app's sign-in. If they're signed out and a project is likely to go to the cloud, because the user asked for sync or a workspace, or the project used Git sync with teammates and the user didn't ask to stay local, ask them now to [sign in to the desktop app](/docs/get-started/desktop-app#sign-in), or to [create an account](/docs/get-started/sign-up#1-create-your-account) first. Once they have, run `workspaces list` so the plan names the real workspace. If they'd rather not sign in yet, give the workspace type in the plan. Never ask a user who wants to stay local to sign in or create an account.
+6. Run `openknowledge status --json` to see whether the user is signed in to the cloud. If it reports `unreadable` and a project is likely to go to the cloud, do what the message it prints says, such as opening the app or unlocking the system credential store, then run `status --json` once more. If it's still `unreadable`, or no project is likely to go to the cloud, treat the user as signed out. Run `openknowledge workspaces list` only if they are: when the user is signed out, it opens the app's sign-in. If they're signed out and a project is likely to go to the cloud, because the user asked for sync or a workspace, or the project used Git sync with teammates and the user didn't ask to stay local, ask them now to [sign in to the desktop app](/docs/get-started/desktop-app#sign-in), or to [create an account](/docs/get-started/sign-up#1-create-your-account) first. Once they have, run `workspaces list` so the plan names the real workspace. If they'd rather not sign in yet, give the workspace type in the plan. Never ask a user who wants to stay local to sign in or create an account.
 
 Recommend skipping missing folders and projects in temporary folders, such as `/tmp` or `/var/folders`. Agents often create those as test projects.
 
@@ -96,14 +94,14 @@ For each project, collect:
 - **Running v0 servers.** After the upgrade, the v0 `ok` command is usually gone. Run `npx -y @inkeep/open-knowledge@0 ps` to list running v0 servers. It also lists servers for folders you aren't migrating, so stop only the ones for selected projects.
 - **Size and free space.** Measure each project with `du -sh`. Compare the total with the free space on the disk that will hold the backup (`df -h`). Note the result for the plan.
 - **Git state.** In each repository, including nested ones, run `git rev-parse --path-format=absolute --git-dir --git-common-dir`, `git --no-optional-locks status`, `git branch --show-current` and `git worktree list`. Note Git data outside the folder, linked worktrees, a merge or rebase in progress, and folders that contain or sit inside a submodule. v1 refuses a folder in the middle of a rebase. Also note whether v0's [shadow repository](#version-history-and-the-v0-shadow-repository) exists, usually `.git/ok/`.
-- **Git sync.** The project used v0 Git sync if `autoSync.mode` in `.ok/local/config.yml` is `follow`, `full` or the older `pull`, or, when `mode` is missing, if the older `autoSync.enabled` is `true`. An empty `mode` means the user never chose, so it doesn't count. For those projects, note the remote from `git remote -v` and who committed recently, from `git log --since=90.days --format='%an' | sort -u`.
+- **Git sync.** The project used v0 Git sync if `autoSync.mode` in `.ok/local/config.yml` is `follow`, `full` or the older `pull`, or, when `mode` is missing or `null`, if the older `autoSync.enabled` is `true`. When the local file sets neither, or sets them to `null`, v0 used `autoSync.default` from the committed `.ok/config.yml`, so `follow`, `full`, `pull` or `true` there counts too. For those projects, note the remote from `git remote -v` and who committed recently, from `git log --since=90.days --format='%an' | sort -u`.
 - **Scripts.** Search each project, outside `.git` and `.ok`, for scripts that run `ok` or `open-knowledge` commands, for example with `grep -rlE '\b(ok|open-knowledge) (audit|auth|clean|clone|config|deinit|diagnose|editors|embeddings|init|lint|mcp|migrate|open|preview|ps|pull|push|seed|share|skills|start|status|stop|sync|uninstall)\b' --exclude-dir=.git --exclude-dir=.ok --exclude='*.md' --exclude='*.mdx' .`. Read each match and keep only files that run the command. A comment or text that mentions it doesn't count.
-- **Private files.** Find every `.okignore` and `.openknowledgeignore`, including in subfolders. Read the rules in order: a line starting with `!` makes a file visible again. List files that v0 hid only through these files. v1 doesn't read them. The ignore files themselves sync too, and they name the files they hid, so keep them private along with those files.
+- **Private files.** Find every `.okignore` and `.openknowledgeignore`, including in subfolders. Read the rules in order: a line starting with `!` makes a file visible again, and a file holding only comments hides nothing. List files that v0 hid only through these files. v1 doesn't read them. The ignore files themselves sync too, and they name the files they hid, so keep them private along with those files. Also list files that look like secrets that OpenKnowledge doesn't already skip, such as folders named `secrets` or files with `credentials` in the name, even when nothing hid them: a brain shows them to every connected AI tool. It always skips `.env`, `*.pem`, `*.key` and the other [built-in secret files](/docs/reference/configuration#what-a-local-brain-skips).
 - **Unsaved conflicts.** Check `.ok/local/` in the project folder for `conflicts.json` and `stale-external-writes.json`, even if the pages live in a subfolder.
 - **Old MCP entries.** Check `.mcp.json`, `.cursor/mcp.json`, `.codex/config.toml` and `opencode.json`. An OpenKnowledge entry is from v0 if its command or arguments run `ok mcp`, `@inkeep/open-knowledge` or a script marked `ok-mcp-v2`. The name `open-knowledge` alone doesn't identify the version. Run `git ls-files` to see which of these files the repository shares with teammates.
-- **Old skills and links.** In the `skills/` folders under `.agents/`, `.claude/`, `.codex/`, `.cursor/`, `.github/`, `.opencode/` and `.pi/`, find copies of the v0 `open-knowledge` skill and links that point into `.ok/skills/`. Note each link's target, including links that sit outside the folder with the pages and targets that are missing.
+- **Old skills and links.** In the `skills/` folders under `.agents/`, `.claude/`, `.codex/`, `.cursor/`, `.github/`, `.opencode/` and `.pi/`, find copies of the v0 `open-knowledge` skill and links that point into `.ok/skills/`. Note each link's target, including links that sit outside the folder with the pages and targets that are missing. Run `git ls-files` on the copies too.
 - **Files that won't upload.** For projects that may go to the cloud, list files over the workspace's upload limit and the [name problems](#check-file-and-folder-names-before-uploading) below. They stay on this computer.
-- **Upload size.** For projects that may go to the cloud, count the files and their total size in bytes the way the CLI does: every file in the folder with the pages, skipping folders named `.git`, `.ok`, `.openknowledge` and `.open-knowledge` at any depth. Leave out the files the plan keeps private, and add the skill copies the plan moves into `.agents/skills/` and any `.gitignore` the plan creates.
+- **Upload size.** For projects that may go to the cloud, count the files and their total size in bytes the way the CLI does: every file in the folder with the pages, skipping folders named `.git`, `.ok`, `.openknowledge` and `.open-knowledge` at any depth. Leave out files the plan moves to the backup, and add the skill copies the plan moves into `.agents/skills/` and any `.gitignore` the plan creates. Count files the plan keeps private in place separately: they don't upload, but the CLI counts them, so its count is the two added together.
 - **Settings, comments and skills to bring over.** Note custom values in `.ok/config.yml`, comment records in `.ok/local/comments/` and skills in `.ok/skills/`. See [step 6](#step-6-bring-over-settings-comments-and-skills).
 
 ### Check this computer
@@ -115,7 +113,14 @@ For each project, collect:
 
 ## Step 2. Present one plan [#step-2-present-one-plan]
 
-Show the user everything you'll do, in one message, with a default for every choice. Recommend the plan based on what you found, and explain the tradeoffs before asking them to choose. Ask them to approve it or say what to change. If they change something, show only what changed, the rows and any line or **What changes for you** item, and continue once they agree.
+Show the user everything you'll do, in one message, with a default for every choice. Recommend the plan based on what you found, and give the real reason for each destination: say the user asked only if they did. Ask them to approve it or say what to change. If they change something, show only what changed, the rows and any line or **What changes for you** item, and continue once they agree.
+
+Keep the plan glanceable. Tell the user only what they need to decide or will notice, and leave the rest to the migration report:
+
+- Use a table, short lines that each start with a bold label, and bullets. Don't number the steps or write paragraphs.
+- Keep every line, bullet and table cell to one sentence. An alternative the user might prefer takes a few words in the row it changes.
+- Give a reply to a change the same shape and the same limit.
+- End with one question. If you have a tool for asking the user questions, ask it with that tool, with one option that approves the plan as shown and the open choices as the others. An empty answer is not approval: ask once more. If the user declines or still doesn't approve, change nothing and say so in one line.
 
 Start with a table, one row per project:
 
@@ -124,24 +129,28 @@ Start with a table, one row per project:
 | Project | Name and path, with `~` for the home folder |
 | Destination | **Local**, or the cloud workspace by name, with the reason. If two workspaces share that name, add the alias from `openknowledge workspaces list`. If the user isn't signed in yet, give the workspace type: **Personal workspace** or **Team workspace** |
 | Access | For a Team workspace: everyone in the workspace, or only people added to the brain |
-| Upload | For a cloud project: the file count and approximate size from step 1 |
+| Upload | For a cloud project: the file count and approximate size that will upload, from step 1. If the plan keeps private files in place, add their count and size as **kept local** |
 | Stays local | Private files, files over the size limits, and why |
 | Notes | Nested projects, Git state, renames, anything blocked |
 
-Then list the rest of the plan. Leave out any line with nothing to list.
+Leave out a column that's empty in every row.
 
-The plan says what will happen and what needs the user, not what you checked. Don't report checks that found nothing, and leave out PIDs, ports, config keys, internal commands and byte counts: name a server by its project, and give sizes in human terms, such as "under 1 MB". The migration report keeps the detail. When several projects share the same destination and need nothing different, give them one row. Say each thing once: **What changes for you** doesn't repeat what a row or line already says, and an alternative the user might prefer takes a few words in the row it changes.
+After the table, give one line for each of these, in this order. Leave out any line with nothing to list.
 
-- **Backup folder:** the full path, the space needed and the space free.
-- **Servers to stop:** each running v0 server.
-- **Removals:** each old MCP entry and v0 skill copy, with its file.
-- **Other changes:** private-file rules, renames, links to repoint, and edits to scripts and shell startup files. For a script that runs `ok sync`, remove that command by default and say so: an automatic Git push running alongside folder sync can push changes nobody reviewed. Offer a Git command in its place only if the user asks.
+The plan says what will happen and what needs the user, not what you checked. Don't report checks that found nothing, and leave out PIDs, ports, config keys, internal commands and byte counts: name a server by its project, and give sizes in human terms, such as "under 1 MB". The migration report keeps the detail. When several projects share the same destination and need nothing different, give them one row. Say each thing once: **What changes for you** doesn't repeat what a row or line already says.
+
+- **Backup:** the full path, the space needed and the space free.
+- **Stop v0:** each running v0 server, by project name.
+- **Private files:** how the plan keeps secrets and files that only `.okignore` hid out of the brain.
+- **Removals:** each old MCP entry and v0 skill copy, with its file. Say which ones Git tracks, since their deletions are left for the user to commit.
+- **Other changes:** renames, links to repoint, and edits to scripts and shell startup files. For a script that runs `ok sync`, remove that command by default and say so: an automatic Git push running alongside folder sync can push changes nobody reviewed. Offer a Git command in its place only if the user asks.
 - **Skipped:** projects you recommend skipping, and why.
-- **Wider search:** if the user expects projects you didn't find, offer to search `~/Documents`, `~/Desktop` or the rest of the home folder.
+- **Sign-in:** cloud projects that wait for the user to [sign in](#confirm-the-workspace-for-cloud-projects), if step 1's ask didn't settle it. Say that each one opens as a local brain for now, and that after signing in the user moves it to its workspace with **Move to cloud** in the desktop app.
+- **Wider search:** if the user expects projects you didn't find, offer to search `~/Desktop` or the rest of the home folder.
 
-End the plan with **What changes for you**. Editor preferences, saved links and search by meaning change for everyone; include each other item only if step 1 found it:
+End the plan with **What changes for you**, one line per item. Editor preferences, saved links and search by meaning change for everyone; include each other item only if step 1 found it. What each item must say:
 
-- **Git sync stops.** v1 keeps the repository and its history on disk but no longer pulls and pushes automatically. Say who relied on it, from the remote and recent committers step 1 noted, and how they can keep working together: a Team workspace, or pulling and pushing with Git themselves.
+- **Git sync stops.** v1 keeps the repository and its history on disk but no longer pulls and pushes automatically. Say who relied on it, from the remote and recent committers step 1 noted, including pushes a script made with `ok sync`, and how they can keep working together: a Team workspace, or pulling and pushing with Git themselves.
 - **Teammates need an invitation.** When the plan recommends a Team workspace, say that the people who should edit the brain need an invitation: in workspace settings, open **Members** and click **Invite**. For a brain only the people added can open, say that the user then adds each of them from the brain's sharing settings with **Invite people**, and name anyone who relied on Git sync but won't have access.
 - **v0 version history stays behind.** It stays in v0's shadow Git repository and the backup. The v1 timeline starts when the folder opens.
 - **Comments come back as private copies** that name the original author.
@@ -152,6 +161,32 @@ End the plan with **What changes for you**. Editor preferences, saved links and 
 - **Search by meaning is gone.** Search matches page text and titles.
 - **v0 CLI commands are retired.** Only when no line above already lists the scripts the plan updates, list them here.
 
+A plan for two projects looks like this:
+
+```md
+Here's the plan, and nothing has changed yet.
+
+| Project | Destination | Access | Upload | Stays local |
+| --- | --- | --- | --- | --- |
+| notes, `~/code/notes` | **Local**, since only you use it | | | |
+| team-wiki, `~/code/team-wiki` | **Example Team** (Team workspace), since two teammates used Git sync, or Local if you prefer | Everyone in Example Team | 40 files, about 2 MB | `drafts/private.md` and the `.okignore` that hid it |
+
+- **Backup:** `~/OpenKnowledge v0 backup 2026-12-21/`, about 3 MB of 50 GB free.
+- **Stop v0:** the team-wiki server.
+- **Private files:** the Git exclude file keeps `drafts/private.md` and its `.okignore` out of the brain, but Git already tracks that `.okignore`, so it stays in the repository's history and on its remote.
+- **Removals:** the v0 entry in `~/.claude.json`.
+
+**What changes for you**
+
+- **Git sync stops for team-wiki**, but its repository and history stay on disk, so Alice Example and Bob Example can edit in Example Team or pull and push with Git themselves.
+- **Invite your teammates:** in workspace settings, open **Members**, then **Invite**.
+- **Editor preferences reset.**
+- **Saved `openknowledge://` links to v0 pages break.**
+- **Search matches page text and titles**, not meaning.
+
+Approve this plan, or tell me what to change?
+```
+
 Use these defaults unless the user told you otherwise:
 
 | Choice | Default |
@@ -160,21 +195,19 @@ Use these defaults unless the user told you otherwise:
 | Access | Everyone in the workspace, unless the user named who should see the brain. |
 | Backup folder | `~/OpenKnowledge v0 backup YYYY-MM-DD/`, with one subfolder per project. It must be outside every project and every folder that syncs. |
 | Not enough space for a full copy | On macOS, copy with `cp -c` so APFS clones the files on the same disk without using more space. Otherwise, ask for another disk in the plan. |
-| Files that only `.okignore` hid | Add the same rules, plus the `.okignore` and `.openknowledgeignore` files themselves, to the Git exclude file, so nothing moves. If the folder with the pages isn't the root of a Git repository, use a root `.gitignore` instead, and say in the plan that it syncs, so anyone who can open the brain can read the file names in it. In a Personal workspace, say that today that's only the user. If the user wants the names private too, move the files to `Private files/<project>/` in the backup folder instead. |
-| Old MCP entries | Remove v0 entries from project and user settings. Keep an entry only if a project staying on v0 still uses it. A user-level entry counts as used when any project stays on v0; say on the **Removals** line that it stays and that the tool keeps starting v0 in every folder until it's removed. If a shared repository tracks the file, say in the plan that teammates still on v0 lose the entry. |
-| v0 skill copies | Delete copies of the v0 `open-knowledge` and `open-knowledge-discovery` skills. Keep any copy that has files or edits the others lack, and list it. |
+| Secrets, and files that only `.okignore` hid | Add the same rules, plus the `.okignore` and `.openknowledgeignore` files themselves, to the Git exclude file, so nothing moves. If the folder with the pages isn't the root of a Git repository, use a root `.gitignore` instead, and say in the plan that it syncs, so anyone who can open the brain can read the file names in it. In a Personal workspace, say that today that's only the user. If the user wants the names private too, move the files to `Private files/<project>/` in the backup folder instead. |
+| Old MCP entries | Remove v0 entries from project and user settings, except those a project staying on v0 still uses. Keep user-level entries while any project stays on v0, including one the plan pauses or skips and one that keeps its own project-level entries, and say on the **Removals** line that the tool keeps starting v0 in every folder until they're removed. If a shared repository tracks the file, say in the plan that teammates still on v0 lose the entry. |
+| v0 skill copies | Delete copies of the v0 `open-knowledge` and `open-knowledge-discovery` skills. Keep any copy that has files or edits the others lack, and list it. Keep user-level copies while a project stays on v0. |
 | Links into `.ok/skills/` | Copy the skill to `.agents/skills/` in the folder with the pages and repoint the link. Leave personal skills out of cloud projects. |
 | Names | Normalize accented names to NFC when nothing else changes. List any other rename with the proposed new name. |
 | Comments | Recreate them as private comments. |
 | Nested projects | Open only the outermost folder. |
 
-If a project goes to the cloud and the user still isn't signed in, ask them to sign in in the same message. See [Confirm the workspace](#confirm-the-workspace-for-cloud-projects).
-
 The plan's approval also covers uploading each cloud project, so don't ask again for upload consent if what the CLI reports matches the plan. If the plan named only a workspace type, the approval doesn't cover the upload: ask once at [Confirm the upload](#confirm-the-upload).
 
 ## Step 3. Stop v0 and back up [#step-3-stop-v0-and-back-up]
 
-Do this for every project in the plan before changing files or opening any project in v1.
+Do this for every project in the plan before changing files or opening any project in v1. The plan's **Backup** and **Stop v0** lines already told the user, so start without explaining these steps again.
 
 1. **Stop v0.** For each selected project with a running server, run `npx -y @inkeep/open-knowledge@0 stop` in the project folder. Never stop all servers. If a server runs in the foreground of another terminal, or a v0 desktop app has the project open, tell the user which one to quit, then continue with other projects. Run `npx -y @inkeep/open-knowledge@0 ps` again right before copying and copy only projects with no v0 server running.
 2. **Start the migration report.** Create `Migration report.md` in the backup folder. Keep one row per project with its full source path, backup path, planned destination and access, actual destination, status and next action. Fill it in as you go. Reuse it if the migration resumes.
@@ -213,7 +246,7 @@ Do this before a folder opens in v1: a project MCP entry can override the v1 con
 
 <Callout type="info" title="Editing shared settings">
 
-  Shared files such as `~/.claude.json` and `~/.zshrc` affect every project. List each change to them in the plan, with the projects it affects, and make only those changes. Keep an entry that a project still using v0 needs. Leave unrelated settings alone.
+  Shared files such as `~/.claude.json` and `~/.zshrc` affect every project. List each change to them in the plan, with the projects it affects, and make only those changes. Leave unrelated settings alone.
 
 </Callout>
 
@@ -249,7 +282,7 @@ Skip this if all projects stay local.
 2. If no workspace fits the plan, help the user [create or join one](/docs/get-started/sign-up#2-create-a-workspace). For a new workspace, they choose **Personal** for private sync or **Team** for collaboration, then click **Create workspace**. Skip manual brain creation.
 3. Run `openknowledge workspaces list` again. Check that the planned workspace appears and record its ID.
 
-If the user defers signing in, keep those projects local for now and record that in the report.
+If the user defers signing in, open those folders as local brains now, so they keep working, and record that in the report. Once the user signs in, they move each one with **Move to cloud** in the desktop app. The exception is a restricted Team project whose empty brain this run already created, with its ID in the report: pause it instead, and finish it with that ID once the user signs in. **Move to cloud** would create a second brain.
 
 Before any upload, check the workspace's [storage limits](/docs/teams/plans-and-billing#plans).
 
@@ -275,7 +308,7 @@ Renaming a file that was too large to upload can upload it, so check the brain f
 
 ### Open a local brain
 
-Run this command in the folder containing the pages. For nested projects, open the outermost folder first unless the plan says otherwise.
+Run this command in the folder containing the pages. For nested projects, open the outermost folder first unless the plan says otherwise. Each can take a few minutes, so run a loop over many folders in the background, but open a nested project and the folder around it in order, one at a time.
 
 ```sh
 openknowledge brains create_local --op.source existing --op.folder .
@@ -283,7 +316,7 @@ openknowledge brains create_local --op.source existing --op.folder .
 
 If two folders have the same name, such as two `docs` folders, add `--op.name` with a name that tells them apart. Address the brain by the `brain.qualifiedName` the command returns, not by its display name.
 
-Pages are readable before the brain accepts changes. If the command's `result` is `opening`, or `openknowledge brains` shows a notice that the brain hasn't finished its first open, run `openknowledge brains` again every minute until the brain is listed without that notice. Take the `qualifiedName` from that listing. If the notice is still there after 15 minutes, the import check may have failed: pause the project, record it, continue with the others and see [Troubleshooting](#troubleshooting-and-rollback). Then read a known page with `openknowledge exec --brain "<qualifiedName>" 'cat <page>'` and continue to [step 6](#step-6-bring-over-settings-comments-and-skills).
+Pages are readable before the brain accepts changes. If the command's `result` is `opening`, or `openknowledge brains` shows a notice that the brain hasn't finished its first open or hasn't answered yet (a notice that cloud brains are still loading doesn't concern local brains), run `openknowledge brains` again every minute until the brain is listed without that notice. Take the `qualifiedName` from that listing. If the notice is still there after 15 minutes, the import check may have failed: pause the project, record it, continue with the others and see [Troubleshooting](#troubleshooting-and-rollback). Then read a known page with `openknowledge exec --brain "<qualifiedName>" 'cat <page>'` and continue to [step 6](#step-6-bring-over-settings-comments-and-skills).
 
 ### Upload a folder directly
 
@@ -315,7 +348,7 @@ openknowledge brains bind_folder --brain "<brain-id>" --op.folder "<folder>" --n
 
 Check the result of `create_from_folder` or `bind_folder` before running `sync_folder`. If the folder contains files, expect `upload-consent-required`. No files have uploaded yet. For a restricted Team project, the empty brain already exists. Reuse its ID.
 
-1. Compare `error.data.uploadTo`, which names the workspace or brain and who can open it, with the plan's destination and access. Compare `files` and `bytes` with the plan's upload count and size. If the destination and access match, `countComplete` is true, the count is no larger than the plan's and the size is within what the plan stated, repeat the same command with `--op.uploadConsent` in place of `--no-op.uploadConsent`. If the response included `error.data.approvalId`, also pass `--op.approvalId ID` with that value. If `error.data.approvalExpired` is true, repeat the check without either approval flag. The plan's approval is the user's consent.
+1. Compare `error.data.uploadTo`, which names the workspace or brain and who can open it, with the plan's destination and access. Compare `files` and `bytes` with the plan's upload count and size plus any files it keeps local, since the CLI counts those. If the destination and access match, `countComplete` is true, the count is no larger than the plan's and the size is within what the plan stated, repeat the same command with `--op.uploadConsent` in place of `--no-op.uploadConsent`. If the response included `error.data.approvalId`, also pass `--op.approvalId ID` with that value. If `error.data.approvalExpired` is true, repeat the check without either approval flag. The plan's approval is the user's consent.
 2. Otherwise, pause the project and ask the user, showing the folder, the file count, the size and who will be able to open the files. Do the same if the plan named only a workspace type. If `countComplete` is false, say that the count and size are minimums.
 
 If `create_from_folder` returns `created-not-synced`, the brain exists but the folder isn't connected. Save `brain.id` and `retry` in the report. Follow `next` to finish connecting the same brain, using `retry.command`.
@@ -390,11 +423,11 @@ Update the scripts and shell startup files the plan lists, using [Reference: wha
 ### MCP tools and agent integrations
 
 1. Use one v1 connection per AI tool across projects. Add a project-specific v1 connection only if the user asks for one.
-2. Don't write v1 entries yourself. The desktop app writes ones that start the server even when the CLI isn't on the tool's `PATH`. If a tool already has the app's entry, leave it. In the final summary, ask the user to open **Settings > Agent connections** in the desktop app and, under **MCP and Skill**, click **Connect** next to each tool that lost its v0 entry. For cloud access from another device, [connect over MCP](/docs/integrations/claude-ai) at `https://app.openknowledge.com/mcp`.
+2. Don't write v1 entries yourself. The desktop app writes ones that start the server even when the CLI isn't on the tool's `PATH`. If a tool already has the app's entry, leave it. In the final summary, ask the user to open **Settings > Agent connections** in the desktop app and, under **MCP and Skill**, click **Connect** next to each tool that lost its v0 entry. For a tool whose user-level v0 entry stays for a project on v0, check how that entry runs v0. If it pins v0, such as `@inkeep/open-knowledge@0`, connecting leaves it in place and adds v1 beside it, so include the tool. Otherwise, connecting or updating the tool can replace that entry: leave the tool out and tell the user to connect it once no project needs v0. For cloud access from another device, [connect over MCP](/docs/integrations/claude-ai) at `https://app.openknowledge.com/mcp`.
 
    <Callout type="info" className="scroll-m-28">
 
-     If an existing connection is marked **Outdated**, choose **Update** under **Settings > Agent connections**. Preserve any custom arguments, environment variables and permissions that still apply.
+     If an existing connection is marked **Outdated**, choose **Update** under **Settings > Agent connections**, except for a tool you left out above because its v0 entry stays. Preserve any custom arguments, environment variables and permissions that still apply.
 
    </Callout>
 
@@ -406,9 +439,9 @@ Update the scripts and shell startup files the plan lists, using [Reference: wha
 
 For each project, read a known page with `openknowledge exec`. For an attachment, run `openknowledge exec --json`. In a local brain, `cat` exits with `binary file, not readable as text` but lists the file under `filesRead` with its type and size. Compare that size with the original. In a cloud brain, a `downloadError` means the read failed. For cloud projects, [wait for sync to finish](#verify-cloud-sync), then read them directly from the cloud brain.
 
-If anything is missing or unexpected, investigate the affected files before marking the project complete.
+A local brain doesn't list files that the Git exclude file or `.gitignore` hides, such as `.okignore` and `.mcp.json`. If anything else is missing or unexpected, investigate the affected files before marking the project complete.
 
-Update the migration report. In chat, explain what you migrated, what still needs attention and what remains only in the backup. Include the full paths to the backup folder and `Migration report.md` as copyable text.
+Update the migration report. In chat, explain what you migrated, what still needs attention and what remains only in the backup, and name every project step 1 found that you didn't migrate, with the reason. Include the full paths to the backup folder and `Migration report.md` as copyable text.
 
 Keep the originals and backup until the user is satisfied with the migration.
 
