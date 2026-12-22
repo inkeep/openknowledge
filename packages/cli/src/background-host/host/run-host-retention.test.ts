@@ -4,6 +4,7 @@ import {
   connectControlSocket,
   HOLD_REQUEST,
   ICON_CLOSE_ASK,
+  QUIT_REQUEST,
 } from '@inkeep/openknowledge-core/server';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { createBackgroundHostClient } from '../../../../desktop/src/main/background/client/host-client.ts';
@@ -16,6 +17,7 @@ import { type BackgroundHost, runBackgroundHost } from './run-host.ts';
 
 const retention = vi.hoisted(() => ({
   held: false,
+  slow: false,
   closes: 0,
   starts: 0,
   preparation: null as Promise<void> | null,
@@ -61,7 +63,9 @@ vi.mock('../auth/host-auth.ts', async (importOriginal) => ({
 
 vi.mock('../sync/sync.ts', async (importOriginal) => {
   const original = await importOriginal<typeof import('../sync/sync.ts')>();
-  const { FolderShutdownHeldError } = await import('@inkeep/openknowledge-daemon/bindings');
+  const { FolderShutdownHeldError, FolderShutdownTimeoutError } = await import(
+    '@inkeep/openknowledge-daemon/bindings'
+  );
   return {
     ...original,
     startHostSync: (options: Parameters<typeof original.startHostSync>[0]) => {
@@ -73,6 +77,7 @@ vi.mock('../sync/sync.ts', async (importOriginal) => {
           retention.entered?.();
           await retention.preparation;
           if (retention.held) throw new FolderShutdownHeldError();
+          if (retention.slow) throw new FolderShutdownTimeoutError();
           await created.prepareClose();
         },
         async close() {
@@ -101,6 +106,7 @@ beforeEach(() => {
 
 afterEach(async () => {
   retention.held = false;
+  retention.slow = false;
   retention.supervisorRelease = null;
   await host?.stop('stop');
   client?.close();
@@ -141,6 +147,24 @@ test('a recovery hold refuses background shutdown while control and status owner
   retention.held = false;
   await running.host.stop('update');
   expect(retention.closes).toBe(1);
+});
+
+test('a slow stop keeps serving without reporting an unsaved edit to Quit or an update', async () => {
+  const running = await start();
+  retention.slow = true;
+  for (const request of [QUIT_REQUEST, 'stop', 'drain'] as const) {
+    const response = running.client.request(
+      request,
+      request === QUIT_REQUEST ? { by: 'menu' } : {},
+      { timeoutMs: 2_000 },
+    );
+    await expect(response).rejects.toMatchObject({
+      code: expect.not.stringMatching(/^busy$/),
+      message: expect.stringContaining('still stopping'),
+    });
+    expect(await running.client.request('status')).toMatchObject({ pid: process.pid });
+  }
+  expect(retention.closes).toBe(0);
 });
 
 test('a refused control stop reports busy and leaves the process serving', async () => {

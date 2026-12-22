@@ -937,6 +937,28 @@ test('once the stopping work that released held requests has ended, a later requ
   expect(sent).toEqual([10_000]);
 });
 
+test('sign-out disconnects an authenticated collaboration socket', async () => {
+  const server = new WebSocketServer({ host: '127.0.0.1', port: 0 });
+  await once(server, 'listening');
+  const address = server.address();
+  if (!address || typeof address === 'string') throw new Error('No server address');
+  const brain = `127.0.0.1:${address.port}/projects/one`;
+  const transport = createAuthenticatedTransport(`http://${brain}`, async () => ({}));
+  const Socket = transport.WebSocketPolyfill;
+  if (!Socket) throw new Error('the transport has no socket');
+  const socket = new Socket(`ws://${brain}/collab`);
+  try {
+    await once(socket, 'open');
+    const closed = once(socket, 'close');
+    transport.closeSockets?.();
+    expect(socket.readyState).not.toBe(socket.OPEN);
+    await closed;
+  } finally {
+    socket.terminate();
+    server.close();
+  }
+});
+
 test('a collaboration handshake waits out the Retry-After an HTTP refusal named', async () => {
   vi.spyOn(Math, 'random').mockReturnValue(0);
   const sockets = new WebSocketServer({ noServer: true });

@@ -3390,6 +3390,35 @@ describe('pause and failure folding', () => {
       },
     );
 
+    test('saving an edit after a failed start preserves its error and retry budget', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      onTestFinished(() => vi.useRealTimers());
+      const h = makeHarness();
+      await h.manager.bind(URL_A, 'w');
+      await vi.advanceTimersByTimeAsync(0);
+      try {
+        for (let index = 0; index <= 10; index++) {
+          const host = h.hosts[index];
+          if (!host) throw new Error('missing folder host');
+          host.send({ type: 'error', message: 'could not start', kind: 'startup' });
+          host.send({ type: 'shutdown-pending' });
+          host.send({ type: 'shutdown-settled' });
+          host.send({ type: 'stopped' });
+          host.exit(1);
+          await vi.advanceTimersByTimeAsync(0);
+          expect(h.hosts).toHaveLength(index + 1);
+          expect(h.manager.getState(URL_A)).toMatchObject({
+            lastError: 'could not start',
+            startRetry: index === 10 ? 'stopped' : 'waiting',
+          });
+          await vi.advanceTimersByTimeAsync(60_000);
+        }
+        expect(h.hosts).toHaveLength(11);
+      } finally {
+        await shutDown(h);
+      }
+    });
+
     test('an unclassified failure is tried again ten times, then stops with its error and offers Restart folder sync', async () => {
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
       onTestFinished(() => vi.useRealTimers());
@@ -4707,6 +4736,139 @@ describe('folders belong to the account that bound them', () => {
       const stopped = h.manager.stopAll();
       for (const owned of h.hosts) owned.exit();
       await stopped;
+      h.manager.dispose();
+    }
+  });
+
+  test('unbind refuses a slow shared stop at the deadline and keeps the binding until retry', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    onTestFinished(() => vi.useRealTimers());
+    const h = makeHarness({ shutdownTimeoutMs: 100 });
+    const host = await bindAndSettle(h);
+    const kill = vi.spyOn(host, 'kill').mockReturnValue(false);
+    const refusal = vi.fn();
+    const unbinding = h.manager.unbind(URL_A).catch(refusal);
+    try {
+      await vi.advanceTimersByTimeAsync(101);
+      expect(kill).toHaveBeenCalledOnce();
+      expect(refusal).toHaveBeenCalledWith(
+        expect.objectContaining({ message: expect.stringContaining('still stopping') }),
+      );
+      await unbinding;
+      expect(h.bindings).toHaveLength(1);
+      host.exit();
+      await h.manager.unbind(URL_A);
+      expect(h.bindings).toHaveLength(0);
+    } finally {
+      h.manager.dispose();
+    }
+  });
+
+  test('switching back while binding keeps the previous account registered', async () => {
+    const h = makeHarness({ shutdownTimeoutMs: 60_000, custodyState: async () => 'present' });
+    const first = await bindAndSettle(h);
+    const original = h.credential.value;
+    h.principal.value = 'principal-b';
+    h.credential.value = BOB_CREDENTIAL;
+    h.deps.promptFolder = async () => '/Users/bob/Other';
+    const linking = h.manager.bind(URL_A, 'Other');
+    try {
+      await vi.waitFor(() =>
+        expect(first.received.some((msg) => msg.type === 'shutdown')).toBe(true),
+      );
+      h.principal.value = PRINCIPAL_A;
+      h.credential.value = original;
+      first.exit();
+      expect(await linking).toMatchObject({ ok: false, reason: 'unavailable' });
+      await startedHost(h, 1);
+      expect(h.manager.getState(URL_A)?.folder).toBe('/Users/me/Documents/Notes');
+      expect(h.bindings).toHaveLength(1);
+    } finally {
+      const stop = h.manager.stopAll();
+      for (const owned of h.hosts) owned.exit();
+      await stop;
+      h.manager.dispose();
+    }
+  });
+
+  test('a second brain wins the folder while a previous account stops', async () => {
+    const h = makeHarness({ shutdownTimeoutMs: 60_000, custodyState: async () => 'present' });
+    const first = await bindAndSettle(h);
+    h.principal.value = 'principal-b';
+    h.credential.value = BOB_CREDENTIAL;
+    const folder = '/Users/bob/Other';
+    h.deps.promptFolder = async () => folder;
+    const linking = h.manager.bind(URL_A, 'Other');
+    try {
+      await vi.waitFor(() =>
+        expect(first.received.some((message) => message.type === 'shutdown')).toBe(true),
+      );
+      expect(await h.manager.bind('https://other/projects/x', 'Second')).toMatchObject({
+        ok: true,
+      });
+      first.exit();
+      expect(await linking).toMatchObject({ ok: false, reason: 'already-bound' });
+      expect(h.bindings.filter((b) => b.folder === folder)).toMatchObject([
+        { projectUrl: 'https://other/projects/x', principalId: 'principal-b' },
+      ]);
+    } finally {
+      first.exit();
+      const stop = h.manager.stopAll();
+      for (const host of h.hosts) host.exit();
+      await stop;
+      h.manager.dispose();
+    }
+  });
+
+  test('a slow account switch delivers only leases the window still holds', async () => {
+    const h = makeHarness({ shutdownTimeoutMs: 50, custodyState: async () => 'present' });
+    const first = await bindAndSettle(h);
+    const kill = vi.spyOn(first, 'kill').mockReturnValue(false);
+    h.principal.value = 'principal-b';
+    h.credential.value = BOB_CREDENTIAL;
+    h.bindings.push({ projectUrl: URL_A, folder: '/Users/bob/Other', principalId: 'principal-b' });
+    const active = { relPath: 'picture.png', documentPath: 'draft.md' };
+    const released = { ...active, relPath: 'old.png' };
+    h.manager.leaseLinks(URL_A, active);
+    h.manager.leaseLinks(URL_A, released);
+    h.manager.releaseLinks(URL_A, released);
+    try {
+      await vi.waitFor(() => expect(kill).toHaveBeenCalled());
+      first.exit();
+      await h.manager.resumeForBrain(URL_A);
+      const next = await startedHost(h, 1);
+      expect(leaseCommands(next)).toEqual([{ kind: 'lease-links', ...active }]);
+    } finally {
+      const stop = h.manager.stopAll();
+      for (const owned of h.hosts) owned.exit();
+      await stop;
+      h.manager.dispose();
+    }
+  });
+
+  test('an account switch with a slow previous folder handles a detached lease and does not save a new link', async () => {
+    const h = makeHarness({ shutdownTimeoutMs: 30, custodyState: async () => 'present' });
+    const first = await bindAndSettle(h);
+    const kill = vi.spyOn(first, 'kill').mockReturnValue(false);
+    h.principal.value = 'principal-b';
+    h.credential.value = BOB_CREDENTIAL;
+    h.bindings.push({ projectUrl: URL_A, folder: '/Users/bob/Other', principalId: 'principal-b' });
+    h.manager.leaseLinks(URL_A, { relPath: 'picture.png', documentPath: 'draft.md' });
+    await vi.waitFor(() => expect(kill).toHaveBeenCalledOnce());
+    h.bindings.pop();
+    h.deps.promptFolder = async () => '/Users/bob/Other';
+    try {
+      expect(await h.manager.bind(URL_A, 'Other')).toMatchObject({
+        ok: false,
+        reason: 'error',
+        advice: 'retry',
+        folder: '/Users/bob/Other',
+        message: expect.stringContaining('still stopping'),
+      });
+      expect(h.bindings).toHaveLength(1);
+    } finally {
+      first.exit();
+      await h.manager.stopAll();
       h.manager.dispose();
     }
   });
@@ -6260,6 +6422,38 @@ describe('resume, unbind, open and quit', () => {
     await h.manager.resumeForBrain(URL_A);
     expect(h.hosts).toHaveLength(2);
     await h.manager.stopAll();
+  });
+
+  test('a slow shared stop cannot delay the refusal for another folder with an unsaved edit', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    onTestFinished(() => vi.useRealTimers());
+    const h = makeHarness({ shutdownTimeoutMs: 100, custodyState: async () => 'present' });
+    const slow = await bindAndSettle(h);
+    const second = 'https://cloud.example/projects/22222222-2222-4222-8222-222222222222';
+    h.bindings.push({
+      projectUrl: second,
+      folder: '/Users/me/Documents/B',
+      principalId: PRINCIPAL_A,
+    });
+    await h.manager.resumeForBrain(second);
+    const held = await forkedHost(h, 1);
+    vi.spyOn(slow, 'kill').mockReturnValue(false);
+    const refused = vi.fn();
+    const stopped = h.manager.stopAll().catch(refused);
+    try {
+      await vi.advanceTimersByTimeAsync(0);
+      held.send({ type: 'shutdown-pending' });
+      await vi.advanceTimersByTimeAsync(101);
+      expect(held.killed).toBe(false);
+      expect(refused).toHaveBeenCalledWith(
+        expect.objectContaining({ message: expect.stringContaining('unsaved edits') }),
+      );
+    } finally {
+      slow.exit();
+      held.exit();
+      await stopped;
+      h.manager.dispose();
+    }
   });
 
   test('a host that ignores shutdown is killed rather than blocking quit', async () => {
@@ -8081,27 +8275,55 @@ describe('staged files for a brain with no synced folder', () => {
     expect(shutDown(host)).toBe(false);
   });
 
-  test('a drop that arrives while the drained staging daemon is stopping starts it again and reaches the new daemon', async () => {
-    const h = makeHarness({ shutdownTimeoutMs: 60_000 });
+  test.each([false, true])(
+    'a drop during staging retirement restarts sync, including after a timeout (%s)',
+    async (timedOut) => {
+      const h = makeHarness({ shutdownTimeoutMs: timedOut ? 20 : 60_000 });
+      h.manager.ensureStaging(URL_A);
+      const first = await startedHost(h, 0);
+
+      const kill = vi.spyOn(first, 'kill').mockReturnValue(false);
+      first.send({ type: 'event', event: { kind: 'drained' } });
+      answerCommand(first, await drainCheckSent(first, 1), { kind: 'drained' });
+      await vi.waitFor(() => expect(shutDown(first)).toBe(true));
+      if (timedOut) await vi.waitFor(() => expect(kill).toHaveBeenCalledOnce());
+      const delivery = h.manager.uploadNow(URL_A, STAGED_HANDOFF, STAGED_ROOT);
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(h.hosts).toHaveLength(1);
+      first.exit();
+
+      const second = await startedHost(h, 1);
+      expect(second.lastInit).toMatchObject({ folder: STAGED_A, mode: 'upload-only' });
+      const handed = await vi.waitFor(() => {
+        const [command] = commandsOf(second, 'upload-now');
+        if (command === undefined) throw new Error('the hand-off has not reached the new daemon');
+        return command;
+      });
+      expect(handed.command).toEqual({ kind: 'upload-now', ...STAGED_HANDOFF });
+      answerCommand(second, handed, { kind: 'accepted' });
+      await expect(delivery).resolves.toBe('queued');
+    },
+  );
+
+  test('a late staging exit while sync is off leaves the next start free to upload', async () => {
+    let enabled = true;
+    const h = makeHarness({ shutdownTimeoutMs: 20, mayStartHost: () => enabled });
     h.manager.ensureStaging(URL_A);
     const first = await startedHost(h, 0);
-
+    const kill = vi.spyOn(first, 'kill').mockReturnValue(false);
     first.send({ type: 'event', event: { kind: 'drained' } });
     answerCommand(first, await drainCheckSent(first, 1), { kind: 'drained' });
-    await vi.waitFor(() => expect(shutDown(first)).toBe(true));
+    await vi.waitFor(() => expect(kill).toHaveBeenCalledOnce());
     const delivery = h.manager.uploadNow(URL_A, STAGED_HANDOFF, STAGED_ROOT);
+    enabled = false;
     first.exit();
-
-    const second = await startedHost(h, 1);
-    expect(second.lastInit).toMatchObject({ folder: STAGED_A, mode: 'upload-only' });
-    const handed = await vi.waitFor(() => {
-      const [command] = commandsOf(second, 'upload-now');
-      if (command === undefined) throw new Error('the hand-off has not reached the new daemon');
-      return command;
-    });
-    expect(handed.command).toEqual({ kind: 'upload-now', ...STAGED_HANDOFF });
-    answerCommand(second, handed, { kind: 'accepted' });
     await expect(delivery).resolves.toBe('queued');
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(h.hosts).toHaveLength(1);
+    enabled = true;
+    h.manager.ensureStaging(URL_A);
+    const next = await startedHost(h, 1);
+    await vi.waitFor(() => expect(commandsOf(next, 'upload-now')).toHaveLength(1));
   });
 
   test('a hand-off for a staged file after its daemon stopped starts the daemon again and is delivered once it is ready', async () => {
@@ -10163,6 +10385,7 @@ describe('durable safety holds the daemon reports', () => {
     });
     await restarted.manager.resumeForBrain(URL_A);
     expect(restarted.hosts).toHaveLength(0);
+    expect(restarted.disabledCustody).toEqual(h.disabledCustody);
     expect(recovered).toEqual(['/Users/me/Documents/Notes']);
     await expect(restarted.manager.retiredFolders(URL_A)).resolves.toEqual([
       {
@@ -10200,9 +10423,9 @@ describe('durable safety holds the daemon reports', () => {
     h.deps.custodyState = async () => 'present';
     let forkedAfterReenable = false;
     const fork = h.deps.forkHost;
-    h.deps.forkHost = (entry) => {
+    h.deps.forkHost = (entry, stateDir) => {
       forkedAfterReenable = h.reenabledCustody.length === 1;
-      return fork(entry);
+      return fork(entry, stateDir);
     };
 
     expect(await h.manager.bind(URL_A, 'My Project')).toEqual({

@@ -20,6 +20,7 @@ import { usesBrainRequestLimit } from '@inkeep/openknowledge-core/public-api/gua
 import { problemType } from '@inkeep/openknowledge-core/schemas/api';
 import { REQUEST_ID_HEADER } from '@inkeep/openknowledge-server/public-api-boundary';
 import WebSocket from 'ws';
+import { waitOutsideFolderQueue } from './folder-work-queue.ts';
 import { HTTP_TIMEOUT_MS } from './http-timeout.ts';
 import { getDaemonLogger } from './logger.ts';
 import type { ServerChangeFeed, ServerChangeFeedConfig } from './server-change-feed.ts';
@@ -79,6 +80,7 @@ export interface DaemonTransport {
   readonly reportClientOutdated?: () => void;
   readonly folderSyncBindingOf?: (socket: unknown) => string | null;
   readonly releaseHeld?: () => () => void;
+  readonly closeSockets?: () => void;
 }
 
 const ADMISSION_REFUSALS = {
@@ -356,7 +358,9 @@ export function createAuthenticatedTransport(
   const waitWhileBusy = async (signal: AbortSignal | null | undefined): Promise<void> => {
     const ended = signal == null ? release.signal : AbortSignal.any([signal, release.signal]);
     for (let held = busy; held !== null && Date.now() < held.untilMs; held = busy)
-      await sleep(held.untilMs - Date.now() + Math.random() * held.spreadMs, ended);
+      await waitOutsideFolderQueue(
+        sleep(held.untilMs - Date.now() + Math.random() * held.spreadMs, ended),
+      );
   };
   const notifyFolderSyncRefused = (notice: FolderSyncRefusalNotice): void => {
     if (notice.binding !== null && notice.kind !== 'operation-required') refusedIdentity = notice;
@@ -379,6 +383,7 @@ export function createAuthenticatedTransport(
     return url.pathname.slice(prefix.length - 1);
   };
 
+  const sockets = new Set<WebSocket>();
   class AuthenticatedWebSocket extends WebSocket {
     constructor(url: string) {
       assertScope(url);
@@ -419,7 +424,9 @@ export function createAuthenticatedTransport(
             });
         },
       });
+      sockets.add(this);
       this.on('close', (code: number, reason: Buffer) => {
+        sockets.delete(this);
         const refused = closeRefusalOf(code, reason.toString('utf8'));
         if (refused !== null) notifyFolderSyncRefused({ ...refused, binding: handshakeBinding });
       });
@@ -439,6 +446,9 @@ export function createAuthenticatedTransport(
   return {
     ...(pacer && { apiTimeoutMs: PACED_API_TIMEOUT_MS }),
     WebSocketPolyfill: AuthenticatedWebSocket,
+    closeSockets() {
+      for (const socket of sockets) socket.terminate();
+    },
     onAuthFailure(listener) {
       authFailureListeners.add(listener);
       return () => {

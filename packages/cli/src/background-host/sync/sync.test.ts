@@ -35,6 +35,7 @@ import {
   createRemoteFolderBindingManager,
   createStagingRoots,
   FolderShutdownHeldError,
+  FolderShutdownTimeoutError,
   STAGING_ROOTS_DIR,
   stagingRootFor,
 } from '@inkeep/openknowledge-daemon/bindings';
@@ -2945,19 +2946,31 @@ test('a deletion that could not be written down is finished and recorded when th
 });
 
 const FAKE_WORKER = `
-const report = (event) => process.send({ type: 'event', event });
+const folders = new Map();
 process.on('disconnect', () => process.exit(0));
 process.on('message', (message) => {
+  const send = (reply) => process.send({ ...reply, channel: message.channel });
+  const report = (event) => send({ type: 'event', event });
   if (message.type === 'init') {
-    process.send({ type: 'ready' });
+    folders.set(message.channel, message.workspaceId);
+    send({ type: 'ready' });
     report({ kind: 'server-index', total: 0 });
   }
   if (message.type === 'command') {
     const { kind, docName } = message.command;
+    if (kind === 'retry-doc' && docName === 'crash') process.exit(1);
+    if (kind === 'retry-doc' && docName === 'hold-edit') send({type:'shutdown-pending'});
+    if (kind === 'history')
+      return send({ type: 'command-result', id: message.id, ok: true, result: [{ incidentId: folders.get(message.channel) }] });
     if (kind === 'retry-doc') report({ kind: 'reachability', reachable: docName === 'online', detail: null });
-    process.send({ type: 'command-result', id: message.id, ok: true, result: { ok: true } });
+    send({ type: 'command-result', id: message.id, ok: true, result: { ok: true } });
   }
-  if (message.type === 'shutdown') process.send({ type: 'stopped' }, () => process.exit(0));
+  if (message.type === 'shutdown') {
+    if (folders.get(message.channel)?.startsWith('Stuck')) return;
+    folders.delete(message.channel);
+    send({ type: 'stopped' });
+    send({ type: 'folder-exit', code: 0 });
+  }
 });
 `;
 
@@ -3021,6 +3034,141 @@ function startWithFakeWorkers(auth: HostBrainCredentials, names: readonly string
   };
 }
 
+test.each(['slow', 'held'])(
+  'release reports a %s stop until the worker actually exits',
+  async (reason) => {
+    const cloud = cloudAccount(openBrain);
+    const { started, syncing } = startWithFakeWorkers(cloud.signIn(), ['Notes']);
+    await started.start();
+    await syncing();
+    const drained = Promise.withResolvers<void>();
+    const stopAll = vi.spyOn(started.manager, 'stopAll').mockReturnValueOnce(drained.promise);
+    onTestFinished(() => stopAll.mockRestore());
+    const release = async () =>
+      started.handlers[FOLDER_SYNC_RELEASE_REQUEST]?.({}, { id: 9, client: 'cli' } as never);
+    if (reason === 'held') await started.manager.retryDoc(cloudBrain('Notes'), 'hold-edit');
+    const stopping = started.stop();
+    const releasing = release();
+    drained.reject(
+      reason === 'held' ? new FolderShutdownHeldError() : new FolderShutdownTimeoutError(),
+    );
+    const check = async (answer: Promise<unknown>) => {
+      if (reason === 'held') expect(await answer).toEqual({ syncing: false, released: false });
+      else await expect(answer).rejects.toBeInstanceOf(FolderShutdownTimeoutError);
+    };
+    await check(releasing);
+    await stopping;
+    await check(release());
+    await started.manager.stopAll();
+    expect(await release()).toEqual({ syncing: false, released: true });
+  },
+);
+
+test('a watcher releasing a slow stop sees that the app resumed sync', async () => {
+  const { sync: started } = start();
+  await started.start();
+  const stopped = Promise.withResolvers<void>();
+  const stopAll = vi.spyOn(started.manager, 'stopAll').mockReturnValueOnce(stopped.promise);
+  onTestFinished(() => stopAll.mockRestore());
+  const stopping = started.stop();
+  const releasing = started.handlers[FOLDER_SYNC_RELEASE_REQUEST]?.({}, {
+    id: 9,
+    client: 'cli',
+  } as never);
+  await started.start();
+  stopped.reject(new FolderShutdownTimeoutError());
+  expect(await releasing).toEqual({ syncing: true, released: false });
+  await stopping;
+});
+
+test('quiet folders share at most two processes and a command still reaches its folder', async () => {
+  const names = Array.from({ length: 8 }, (_, i) => `Notes${i}`);
+  const cloud = cloudAccount(openBrain);
+  const { started, running, syncing } = startWithFakeWorkers(cloud.signIn(), names);
+  await started.start();
+  await syncing();
+  expect(running.size).toBe(2);
+  await Promise.all(
+    names.map(async (name) => {
+      expect(await started.manager.history(cloudBrain(name))).toEqual([{ incidentId: name }]);
+    }),
+  );
+  await started.close();
+  sync = undefined;
+  await vi.waitFor(() => expect(running.size).toBe(0));
+});
+
+test('quit completes when every folder in a shared worker has timed out', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+  const names = ['Stuck1', 'Stuck2', 'Stuck3', 'Stuck4'];
+  const { started, syncing, running } = startWithFakeWorkers(
+    cloudAccount(openBrain).signIn(),
+    names,
+  );
+  await started.start();
+  await syncing();
+  const stopped = started.manager.stopAll().catch((error: unknown) => error);
+  await vi.advanceTimersByTimeAsync(5_001);
+  await vi.waitFor(() => expect(running.size).toBe(0), { timeout: 10_000 });
+  expect(await stopped).toBeUndefined();
+});
+
+test('losing a shared process twice does not pause healthy folders as crashed', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+  const names = ['One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight'];
+  const { started, syncing, forked, running } = startWithFakeWorkers(
+    cloudAccount(openBrain).signIn(),
+    names,
+  );
+  await started.start();
+  await syncing();
+  for (const index of [0, 2]) {
+    const pid = forked[index];
+    if (!pid || !running.has(pid)) throw new Error('missing shared worker');
+    process.kill(pid, 'SIGKILL');
+    await vi.waitFor(() => expect(running.has(pid)).toBe(false));
+    await vi.advanceTimersByTimeAsync(index === 0 ? 500 : 1_300);
+    expect(forked).toHaveLength(index === 0 ? 2 : 3);
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(
+      names.map((name) => started.manager.getState(cloudBrain(name))?.pauseReason),
+    ).not.toContain('crashed');
+    await syncing();
+  }
+  expect(running.size).toBe(2);
+  vi.useRealTimers();
+});
+
+test('repeated crashes isolate the failing folder and leave the others syncing', {
+  timeout: 150_000,
+}, async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+  onTestFinished(() => vi.useRealTimers());
+  const names = ['One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight'];
+  const { started, syncing, running } = startWithFakeWorkers(
+    cloudAccount(openBrain).signIn(),
+    names,
+  );
+  await started.start();
+  await syncing();
+  const failed = cloudBrain('Seven');
+  for (let attempt = 0; attempt < 5; attempt++) {
+    await started.manager.retryDoc(failed, 'crash');
+    await vi.advanceTimersByTimeAsync(10_000);
+    if (started.manager.getState(failed)?.pauseReason === 'crashed') break;
+    await syncing();
+    expect(running.size).toBeLessThanOrEqual(2);
+  }
+  expect(started.manager.getState(failed)?.pauseReason).toBe('crashed');
+  await vi.waitFor(
+    () => {
+      for (const name of names.filter((name) => name !== 'Seven'))
+        expect(started.manager.getState(cloudBrain(name))?.phase).toBe('up-to-date');
+    },
+    { timeout: 20_000 },
+  );
+});
+
 test('a folder that loses Cloud because its brain was deleted is asked about once, turned off with its files kept, and another folder keeps syncing', async () => {
   const gone = cloudBrain('Gone');
   const folder = join(home, 'Gone');
@@ -3037,7 +3185,7 @@ test('a folder that loses Cloud because its brain was deleted is asked about onc
   writeFileSync(join(staged.folder, 'photo.png'), 'not uploaded');
   await started.start();
   await syncing();
-  await vi.waitFor(() => expect(forked).toHaveLength(3));
+  await vi.waitFor(() => expect(forked).toHaveLength(2));
   expect(cloud.asked.toSorted()).toEqual(['Gone', 'Kept']);
   deleted = true;
   await reports('Gone', 'offline');
@@ -3051,8 +3199,9 @@ test('a folder that loses Cloud because its brain was deleted is asked about onc
     retired: [{ projectUrl: gone, folder, cause: 'turned-off' }],
   });
   expect(deletedAtTurnOff).toEqual([[gone]]);
-  expect(running.size).toBe(1);
-  expect(forked).toHaveLength(3);
+  await vi.waitFor(() => expect(running.size).toBe(1));
+  expect(forked).toHaveLength(2);
+  await reports('Kept', 'online');
   expect(readFileSync(join(folder, 'draft.md'), 'utf8')).toBe('not uploaded');
   expect(readFileSync(pending, 'utf8')).toBe('not uploaded');
   expect(readFileSync(join(staged.folder, 'photo.png'), 'utf8')).toBe('not uploaded');

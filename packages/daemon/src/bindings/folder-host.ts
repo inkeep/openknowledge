@@ -5,6 +5,7 @@ import type {
 } from '@inkeep/openknowledge-core/desktop-bridge';
 import { AdmissionReplicaRetentionError } from '../admission-retention.ts';
 import type { FolderSyncStateError } from '../custody-preservation.ts';
+import { FolderWorkQueue } from '../folder-work-queue.ts';
 import type {
   DaemonEvent,
   LinkLease,
@@ -17,6 +18,7 @@ import type {
 } from '../index.ts';
 import { defaultBackupsRoot } from '../state-dir.ts';
 import { isFolderRelPath, type SyncedItem } from '../synced-location.ts';
+import type { DaemonTransport } from '../transport.ts';
 import { type BindingRetirementCause, isBindingRetirementCause } from './binding-retirement.ts';
 import {
   type BrainRequestGrant,
@@ -440,9 +442,16 @@ const FOLDER_COMMAND_INVALID = 'invalid-command';
 
 type FolderHostShutdownReason = 'parent-died' | 'shutdown-ipc' | 'SIGTERM' | 'SIGINT';
 
+export type FolderWorkerMessage = (
+  | FolderHostOutgoingMessage
+  | { type: 'folder-exit'; code: number }
+) & {
+  channel: number;
+};
+
 export interface FolderHostParentPort {
   on(event: 'message', handler: (event: { data: unknown }) => void): void;
-  postMessage(value: FolderHostOutgoingMessage): void;
+  postMessage(value: FolderHostOutgoingMessage | FolderWorkerMessage): void;
 }
 
 export interface SetupFolderHostDeps {
@@ -484,32 +493,26 @@ export function classifyFolderHostError(err: unknown): FolderHostErrorKind {
 }
 
 export function setupFolderHost(deps: SetupFolderHostDeps): FolderHostHandle {
-  let coordinator: SyncCoordinator | null = null;
-  let startup: Promise<SyncCoordinator> | null = null;
-  let unsubscribeAuthFailure: (() => void) | null = null;
+  const sessions = new Map<number | undefined, ReturnType<typeof createFolderSession>>();
+  const starts = new FolderWorkQueue();
+  const turns = new FolderWorkQueue();
+  const ready = Promise.withResolvers<void>();
+  ready.promise.catch(() => {});
   let parentPollHandle: { unref?: () => void; clear: () => void } | null = null;
-  let headers: Record<string, string> | null = null;
-  let principalId: string | null = null;
-  let flushTelemetry: (() => Promise<void>) | null = null;
-  let shuttingDown = false;
   let parentGone = false;
-  let retentionRetry: { clear: () => void } | null = null;
-  let retentionFailureReported = false;
-  let retentionProtectionReported = false;
-  let initStarted = false;
-  const {
-    promise: readyPromise,
-    resolve: resolveReady,
-    reject: rejectReady,
-  } = Promise.withResolvers<void>();
-  readyPromise.catch(() => {});
+  let stopping = false;
+  let exiting = false;
+  let daemon: Promise<typeof import('../index.ts')> | undefined;
+  let flushTelemetry: (() => Promise<void>) | undefined;
 
-  function post(message: FolderHostOutgoingMessage): void {
-    if (!parentGone) deps.parentPort?.postMessage(message);
+  function loadDaemon() {
+    daemon ??= deps.importDaemon().then((loaded) => {
+      loaded.initDaemonTelemetry();
+      flushTelemetry = loaded.shutdownDaemonTelemetry;
+      return loaded;
+    });
+    return daemon;
   }
-
-  const pacer = new FolderRequestPacer(post);
-  let sharedFeed: ReturnType<typeof folderFeedTransport> | undefined;
 
   function startParentPoll(): void {
     const pollMs = deps.parentPollMs ?? 5000;
@@ -538,6 +541,98 @@ export function setupFolderHost(deps: SetupFolderHostDeps): FolderHostHandle {
     parentPollHandle = null;
   }
 
+  async function exit(code: number) {
+    if (exiting) return;
+    exiting = true;
+    stopParentPoll();
+    if (flushTelemetry) await flushTelemetry();
+    deps.exit(code);
+  }
+
+  async function shutdown(
+    reason: FolderHostShutdownReason,
+    options?: { readonly oweEnds?: boolean },
+  ) {
+    if (reason === 'parent-died') parentGone = true;
+    stopping = true;
+    if (sessions.size === 0) return exit(0);
+    await Promise.all([...sessions.values()].map((session) => session.shutdown(reason, options)));
+  }
+
+  deps.parentPort?.on('message', ({ data }) => {
+    const message = data as FolderHostIncomingMessage & { channel?: number };
+    const channel = message?.channel;
+    if (message?.type === 'shutdown' && channel === undefined) {
+      void shutdown('shutdown-ipc', { oweEnds: message.oweEnds === true });
+      return;
+    }
+    let session = sessions.get(channel);
+    if (!session && message?.type === 'command') {
+      deps.parentPort?.postMessage({
+        type: 'command-result',
+        id: message.id,
+        ok: false,
+        error: FOLDER_COMMAND_NOT_READY,
+        ...(channel !== undefined && { channel }),
+      });
+      return;
+    }
+    if (!session && message?.type === 'init' && !stopping && !exiting) {
+      session = createFolderSession(message, {
+        turns,
+        loadDaemon,
+        backupsRoot: deps.backupsRoot,
+        setInterval: deps.setInterval,
+        post(value) {
+          if (!parentGone)
+            deps.parentPort?.postMessage(channel === undefined ? value : { ...value, channel });
+        },
+        async finish(code) {
+          sessions.delete(channel);
+          if (channel !== undefined && !parentGone)
+            deps.parentPort?.postMessage({ type: 'folder-exit', channel, code });
+          if ((stopping || channel === undefined) && !sessions.size) await exit(code);
+        },
+      });
+      sessions.set(channel, session);
+      void starts.run(session.start, session.drain).then(ready.resolve, ready.reject);
+      return;
+    }
+    session?.receive(message);
+  });
+  deps.onSignal('SIGTERM', () => void shutdown('SIGTERM'));
+  deps.onSignal('SIGINT', () => void shutdown('SIGINT'));
+  startParentPoll();
+  return { readyPromise: ready.promise, stopParentPoll, shutdown };
+}
+
+function createFolderSession(
+  init: FolderHostInitMessage,
+  deps: {
+    turns: FolderWorkQueue;
+    loadDaemon: SetupFolderHostDeps['importDaemon'];
+    backupsRoot: string;
+    setInterval: SetupFolderHostDeps['setInterval'];
+    post: (value: FolderHostOutgoingMessage) => void;
+    finish: (code: number) => Promise<void>;
+  },
+) {
+  const { post } = deps;
+  const drain = new AbortController();
+  let coordinator: SyncCoordinator | null = null;
+  let startup: Promise<SyncCoordinator> | null = null;
+  let unsubscribeAuthFailure: (() => void) | null = null;
+  let transport: DaemonTransport | undefined;
+  let endingUploads = false;
+  let headers = init.headers;
+  let principalId = init.principalId;
+  let shuttingDown = false;
+  let retentionRetry: { clear: () => void } | null = null;
+  let retentionFailureReported = false;
+  let retentionProtectionReported = false;
+  const pacer = new FolderRequestPacer(post);
+  let sharedFeed: ReturnType<typeof folderFeedTransport> | undefined;
+
   function protectPendingRetention(): void {
     if (retentionProtectionReported) return;
     post({ type: 'shutdown-pending' });
@@ -555,10 +650,18 @@ export function setupFolderHost(deps: SetupFolderHostDeps): FolderHostHandle {
     reason: FolderHostShutdownReason,
     options: { readonly oweEnds?: boolean } = {},
   ): Promise<void> {
-    if (reason === 'parent-died') parentGone = true;
-    if (parentGone || coordinator === null) pacer.stop();
+    const signedOut = options.oweEnds || endingUploads;
+    if (signedOut) {
+      headers = null;
+      transport?.closeSockets?.();
+    }
+    if (reason === 'parent-died' || coordinator === null || signedOut) {
+      pacer.stop();
+      transport?.releaseHeld?.();
+    }
     if (shuttingDown) return;
     shuttingDown = true;
+    drain.abort();
     retentionRetry?.clear();
     retentionRetry = null;
     unsubscribeAuthFailure?.();
@@ -569,7 +672,7 @@ export function setupFolderHost(deps: SetupFolderHostDeps): FolderHostHandle {
       try {
         live = await startup;
       } catch {
-        live = null;
+        live = coordinator;
       }
     }
     if (live?.hasPendingAdmissionRetention) protectPendingRetention();
@@ -608,24 +711,18 @@ export function setupFolderHost(deps: SetupFolderHostDeps): FolderHostHandle {
       }
     }
     coordinator = null;
-    stopParentPoll();
     post({ type: 'stopped' });
-    if (flushTelemetry !== null) await flushTelemetry();
-    deps.exit(stoppedCleanly ? 0 : 1);
+    await deps.finish(stoppedCleanly ? 0 : 1);
   }
 
-  async function handleInit(msg: FolderHostInitMessage): Promise<void> {
-    if (initStarted) return;
-    initStarted = true;
-    headers = msg.headers;
-    principalId = msg.principalId;
+  async function start(): Promise<void> {
+    if (shuttingDown) return;
     try {
-      const daemon = await deps.importDaemon();
-      daemon.initDaemonTelemetry();
-      flushTelemetry = daemon.shutdownDaemonTelemetry;
+      const daemon = await deps.loadDaemon();
+      if (shuttingDown) return;
       const identity = new daemon.FolderSyncIdentitySlot();
       const authenticated = daemon.createAuthenticatedTransport(
-        msg.serverUrl,
+        init.serverUrl,
         async () => {
           if (headers === null) throw new daemon.DaemonAuthenticationError();
           return headers;
@@ -636,25 +733,30 @@ export function setupFolderHost(deps: SetupFolderHostDeps): FolderHostHandle {
         identity,
         pacer,
       );
-      if (msg.feedDevice) {
-        sharedFeed = folderFeedTransport(authenticated, msg.feedDevice, (region, subscription) => {
+      if (init.feedDevice) {
+        sharedFeed = folderFeedTransport(authenticated, init.feedDevice, (region, subscription) => {
           if (region) post({ type: 'folder-feed-subscribe', region, subscription });
           else post({ type: 'folder-feed-unsubscribe' });
         });
       }
-      const transport = sharedFeed?.transport ?? authenticated;
+      transport = sharedFeed?.transport ?? authenticated;
       unsubscribeAuthFailure =
         transport.onAuthFailure?.((err) => {
           post({ type: 'credential-rejected', message: err.message });
         }) ?? null;
       startup = daemon.SyncCoordinator.start({
-        folder: msg.folder,
-        ...(msg.projectDir === undefined ? {} : { projectDir: msg.projectDir }),
-        serverUrl: msg.serverUrl,
-        workspaceId: msg.workspaceId,
-        stateDir: msg.stateDir,
+        runFolderTurn: (work, stopping) =>
+          deps.turns.run(work, AbortSignal.any([drain.signal, stopping])),
+        onFailedStartRetention: (live) => {
+          coordinator = live;
+        },
+        folder: init.folder,
+        ...(init.projectDir === undefined ? {} : { projectDir: init.projectDir }),
+        serverUrl: init.serverUrl,
+        workspaceId: init.workspaceId,
+        stateDir: init.stateDir,
         backupsRoot: deps.backupsRoot,
-        mode: msg.mode,
+        mode: init.mode,
         principal: () => principalId,
         transport,
         folderSync: { identity },
@@ -667,12 +769,7 @@ export function setupFolderHost(deps: SetupFolderHostDeps): FolderHostHandle {
         onAdmissionRetentionSettled: releasePendingRetention,
       });
       coordinator = await startup;
-      if (shuttingDown) {
-        resolveReady();
-        return;
-      }
-      post({ type: 'ready' });
-      resolveReady();
+      if (!shuttingDown) post({ type: 'ready' });
     } catch (err) {
       unsubscribeAuthFailure?.();
       unsubscribeAuthFailure = null;
@@ -682,8 +779,11 @@ export function setupFolderHost(deps: SetupFolderHostDeps): FolderHostHandle {
         kind: classifyFolderHostError(err),
         ...(isFolderSyncStateError(err) ? { syncStateBackup: err.backup } : {}),
       });
-      rejectReady(err as Error);
-      deps.exit(1);
+      if (!shuttingDown) {
+        if (coordinator) await shutdown('shutdown-ipc');
+        else await deps.finish(1);
+      }
+      throw err;
     }
   }
 
@@ -722,6 +822,8 @@ export function setupFolderHost(deps: SetupFolderHostDeps): FolderHostHandle {
       case 'drain-check':
         return await live.drainCheck();
       case 'end-uploads':
+        endingUploads = true;
+        transport?.releaseHeld?.()();
         return await live.endUploads(command.mode);
       case 'local-copy':
         return live.localCopy(command.relPath);
@@ -740,7 +842,7 @@ export function setupFolderHost(deps: SetupFolderHostDeps): FolderHostHandle {
           generation: command.expectedGeneration,
         });
       case 'disable-binding':
-        return live.disableBinding(command.cause);
+        return live.disableBinding(command.cause, 'session');
       case 'reenable-binding':
         return live.reenableBinding({
           bindingId: command.bindingId,
@@ -856,15 +958,12 @@ export function setupFolderHost(deps: SetupFolderHostDeps): FolderHostHandle {
     }
   }
 
-  deps.parentPort?.on('message', (event) => {
-    const msg = event.data as FolderHostIncomingMessage;
-    if (msg?.type === 'init') {
-      void handleInit(msg);
-    } else if (msg?.type === 'folder-feed') {
+  function receive(msg: FolderHostIncomingMessage) {
+    if (msg?.type === 'folder-feed') {
       sharedFeed?.signalFeed(msg);
     } else if (msg?.type === 'brain-request-granted') {
       pacer.grant(msg.id);
-    } else if (msg?.type === 'credential') {
+    } else if (msg?.type === 'credential' && !drain.signal.aborted) {
       if (headers?.Authorization !== msg.headers?.Authorization) sharedFeed?.invalidate();
       headers = msg.headers;
       principalId = msg.principalId;
@@ -873,18 +972,13 @@ export function setupFolderHost(deps: SetupFolderHostDeps): FolderHostHandle {
     } else if (msg?.type === 'shutdown') {
       void shutdown('shutdown-ipc', { oweEnds: msg.oweEnds === true });
     }
-  });
+  }
 
-  deps.onSignal('SIGTERM', () => void shutdown('SIGTERM'));
-  deps.onSignal('SIGINT', () => void shutdown('SIGINT'));
-
-  startParentPoll();
-
-  return { readyPromise, stopParentPoll, shutdown };
+  return { start, shutdown, receive, drain: drain.signal };
 }
 
 export function runFolderHostProcess(parentPort: FolderHostParentPort): FolderHostHandle {
-  return setupFolderHost({
+  const host = setupFolderHost({
     parentPort,
     importDaemon: () => import('../index.ts'),
     backupsRoot: defaultBackupsRoot(),
@@ -904,6 +998,8 @@ export function runFolderHostProcess(parentPort: FolderHostParentPort): FolderHo
       };
     },
   });
+  process.once('disconnect', () => void host.shutdown('parent-died'));
+  return host;
 }
 
 export function childProcessParentPort(): FolderHostParentPort {
@@ -912,7 +1008,7 @@ export function childProcessParentPort(): FolderHostParentPort {
       process.on('message', (data) => handler({ data: readFolderMessage(data) }));
     },
     postMessage: (value) => {
-      process.send?.(writeFolderMessage({ ...value }));
+      if (process.connected) process.send?.(writeFolderMessage({ ...value }));
     },
   };
 }

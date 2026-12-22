@@ -731,6 +731,14 @@ export class BindingSafetyGate implements EffectGate {
     return { ok: true, status: this.status };
   }
 
+  pauseForRetirement(cause: string): void {
+    if (this.#holds.has('binding-disabled')) return;
+    this.#mutate(() => {
+      this.#holdInMemory('binding-disabled', { cause });
+      this.#bumpGeneration('binding-disabled');
+    });
+  }
+
   disable(cause: string): boolean {
     return this.raise('binding-disabled', { cause });
   }

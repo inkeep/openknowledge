@@ -1,5 +1,10 @@
 import { jitterBackoff } from '../stuck-registry.ts';
 
+type FailedStart<Host> =
+  | { readonly kind: 'failing'; readonly host: Host }
+  | { readonly kind: 'failing-retryable'; readonly host: Host; readonly retries: number }
+  | { readonly kind: 'failing-retry-requested'; readonly host: Host };
+
 export type FolderHostState<Host> =
   | { readonly kind: 'idle' }
   | {
@@ -9,14 +14,12 @@ export type FolderHostState<Host> =
       readonly requested: boolean;
     }
   | { readonly kind: 'answering'; readonly host: Host }
-  | { readonly kind: 'failing'; readonly host: Host }
-  | { readonly kind: 'failing-retryable'; readonly host: Host; readonly retries: number }
+  | FailedStart<Host>
   | { readonly kind: 'waiting-for-retry'; readonly retries: number }
   | { readonly kind: 'retry-requested' }
-  | { readonly kind: 'failing-retry-requested'; readonly host: Host }
   | { readonly kind: 'stopping-answering'; readonly host: Host }
   | { readonly kind: 'stopping'; readonly host: Host }
-  | { readonly kind: 'held'; readonly host: Host };
+  | { readonly kind: 'held'; readonly host: Host; readonly failedStart?: FailedStart<Host> };
 
 export type FolderHostStateKind = FolderHostState<unknown>['kind'];
 
@@ -318,7 +321,14 @@ function enter<Host>(
     case 'failing-retry-requested':
     case 'stopping-answering':
     case 'stopping':
+      return { kind: to, host: state.host };
     case 'held':
+      if (
+        state.kind === 'failing' ||
+        state.kind === 'failing-retryable' ||
+        state.kind === 'failing-retry-requested'
+      )
+        return { kind: to, host: state.host, failedStart: state };
       return { kind: to, host: state.host };
   }
 }
@@ -327,6 +337,8 @@ export function stepFolderHost<Host>(
   state: FolderHostState<Host>,
   event: FolderHostEvent<Host>,
 ): { readonly step: FolderHostStep; readonly next: FolderHostState<Host> } {
+  if (state.kind === 'held' && state.failedStart && event.kind === 'shutdown-settled')
+    return { step: move(state.failedStart.kind), next: state.failedStart };
   const step = FOLDER_HOST_TRANSITIONS[event.kind][state.kind];
   return { step, next: step.kind === 'move' ? enter(state, event, step.to) : state };
 }

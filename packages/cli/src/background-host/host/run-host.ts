@@ -2027,7 +2027,7 @@ export async function runBackgroundHost(
         resolve({ outcome: 'quitting' });
       }).catch((error: unknown) => {
         if (!(error instanceof FolderShutdownHeldError)) return reject(error);
-        log(`Quit from ${by} postponed: folder sync has an edit it cannot save`);
+        log(`Quit from ${by} postponed: ${error.message}`);
         resolve({ outcome: 'postponed' });
       });
     });

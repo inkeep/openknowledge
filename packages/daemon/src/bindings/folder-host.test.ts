@@ -3,6 +3,7 @@ import { AdmissionReplicaRetentionError } from '../admission-retention.ts';
 import { FolderSyncBackupError, FolderSyncStateError } from '../custody-preservation.ts';
 import { FolderSyncIdentitySlot } from '../folder-sync/identity.ts';
 import { CustodyTooNewError, type DaemonEvent, ResidentLimitError } from '../index.ts';
+import { createAuthenticatedTransport } from '../transport.ts';
 import {
   classifyFolderHostError,
   type FolderHostHandle,
@@ -24,7 +25,7 @@ class FakeParentPort {
     this.sent.push(value);
   }
 
-  deliver(msg: FolderHostIncomingMessage): void {
+  deliver(msg: FolderHostIncomingMessage & { channel?: number }): void {
     this.#handler?.({ data: msg });
   }
 }
@@ -82,6 +83,8 @@ const HELD_STATUS = {
 };
 
 interface DaemonStub {
+  releaseHeld: ReturnType<typeof vi.fn>;
+  closeSockets: ReturnType<typeof vi.fn>;
   module: Awaited<ReturnType<SetupFolderHostDeps['importDaemon']>>;
   readHeaders(): Promise<Readonly<Record<string, string>>>;
   fireAuthFailure(message: string): void;
@@ -95,6 +98,8 @@ interface DaemonStub {
 }
 
 type StartConfig = {
+  runFolderTurn?: <T>(work: () => Promise<T>, stopping: AbortSignal) => Promise<T>;
+  onFailedStartRetention?: (coordinator: FakeCoordinator) => void;
   folder: string;
   serverUrl: string;
   workspaceId: string;
@@ -225,6 +230,8 @@ function makeDaemonStub(
   const initTelemetry = vi.fn(() => {});
   const flushTelemetry = vi.fn(async () => {});
 
+  const releaseHeld = vi.fn(() => () => {});
+  const closeSockets = vi.fn();
   const module = {
     DaemonAuthenticationError: FakeAuthError,
     createAuthenticatedTransport: (
@@ -233,6 +240,8 @@ function makeDaemonStub(
     ) => {
       capturedReadHeaders = readHeaders;
       return {
+        releaseHeld,
+        closeSockets,
         fetch: async () => new Response(null),
         onAuthFailure: (listener: (err: Error) => void) => {
           authFailureListeners.add(listener);
@@ -247,6 +256,8 @@ function makeDaemonStub(
   };
 
   return {
+    releaseHeld,
+    closeSockets,
     module: module as unknown as DaemonStub['module'],
     readHeaders: () => {
       if (capturedReadHeaders === null) throw new Error('transport was never built');
@@ -356,6 +367,202 @@ describe('classifyFolderHostError', () => {
   test('every other authentication failure stays an auth pause', () => {
     expect(classifyFolderHostError(new FakeAuthError('permission-denied'))).toBe('auth');
   });
+});
+
+test('stopping one folder keeps its worker and the other folders alive', async () => {
+  const port = new FakeParentPort();
+  const daemon = makeDaemonStub();
+  const deps = makeDeps(port, daemon);
+  const host = setupFolderHost(deps);
+  port.deliver({ ...INIT, channel: 1 });
+  port.deliver({ ...INIT, channel: 2, folder: '/tmp/other' });
+  await vi.waitFor(() => expect(port.sent).toContainEqual({ type: 'ready', channel: 2 }));
+  port.deliver({ type: 'shutdown', channel: 1 });
+  await vi.waitFor(() =>
+    expect(port.sent).toContainEqual({ type: 'folder-exit', channel: 1, code: 0 }),
+  );
+  expect(daemon.stop).toHaveBeenCalledOnce();
+  expect(deps.exit).not.toHaveBeenCalled();
+  expect(daemon.flushTelemetry).not.toHaveBeenCalled();
+  port.deliver({ type: 'command', channel: 2, id: 'live', command: { kind: 'history' } });
+  await vi.waitFor(() =>
+    expect(port.sent).toContainEqual(
+      expect.objectContaining({ type: 'command-result', id: 'live', channel: 2, ok: true }),
+    ),
+  );
+  await host.shutdown('parent-died');
+  expect(daemon.stop).toHaveBeenCalledTimes(2);
+  expect(daemon.initTelemetry).toHaveBeenCalledOnce();
+  expect(daemon.flushTelemetry).toHaveBeenCalledOnce();
+  expect(deps.exit).toHaveBeenCalledExactlyOnceWith(0);
+});
+
+test('a waiting folder can stop before startup without waiting for busy folders', async () => {
+  const gate = Promise.withResolvers<void>();
+  const port = new FakeParentPort();
+  const daemon = makeDaemonStub({ startGate: gate.promise });
+  const host = setupFolderHost(makeDeps(port, daemon));
+  try {
+    for (let channel = 1; channel <= 4; channel++) {
+      port.deliver({ ...INIT, channel, folder: `/tmp/${channel}` });
+    }
+    await vi.waitFor(() => expect(daemon.startCalls).toHaveLength(2));
+    port.deliver({ type: 'shutdown', channel: 3 });
+    await vi.waitFor(() =>
+      expect(port.sent).toContainEqual({ type: 'folder-exit', channel: 3, code: 0 }),
+    );
+    gate.resolve();
+    await vi.waitFor(() => expect(port.sent).toContainEqual({ type: 'ready', channel: 4 }));
+    expect(daemon.startCalls.map((call) => call.folder)).toEqual(['/tmp/1', '/tmp/2', '/tmp/4']);
+  } finally {
+    gate.resolve();
+    await host.shutdown('parent-died');
+  }
+});
+
+test('two slow folders leave the next turn to the oldest waiting folder even after failure', async () => {
+  const port = new FakeParentPort();
+  const daemon = makeDaemonStub();
+  const host = setupFolderHost(makeDeps(port, daemon));
+  for (let channel = 1; channel <= 4; channel++) {
+    port.deliver({ ...INIT, channel, folder: `/tmp/${channel}` });
+  }
+  await vi.waitFor(() => expect(daemon.startCalls).toHaveLength(4));
+  const order: string[] = [];
+  const slow = Promise.withResolvers<void>();
+  const failed = Promise.withResolvers<void>();
+  const turns = daemon.startCalls.map(({ runFolderTurn, folder }, i) => {
+    if (!runFolderTurn) throw new Error('no folder scheduler');
+    return runFolderTurn(async () => {
+      order.push(folder);
+      if (i === 0) await slow.promise;
+      if (i === 1) await failed.promise;
+    }, new AbortController().signal);
+  });
+  try {
+    expect(order).toEqual(['/tmp/1', '/tmp/2']);
+    failed.reject(new Error('disk full'));
+    await expect(turns[1]).rejects.toThrow('disk full');
+    await turns[3];
+    expect(order).toEqual(['/tmp/1', '/tmp/2', '/tmp/3', '/tmp/4']);
+  } finally {
+    slow.resolve();
+    failed.resolve();
+    await Promise.allSettled(turns);
+    await host.shutdown('parent-died');
+  }
+});
+
+test('a stopping folder can drain its pending turn while both slots are busy', async () => {
+  const port = new FakeParentPort();
+  const daemon = makeDaemonStub();
+  const host = setupFolderHost(makeDeps(port, daemon));
+  for (let channel = 1; channel <= 3; channel++) {
+    port.deliver({ ...INIT, channel, folder: `/tmp/${channel}` });
+  }
+  await vi.waitFor(() => expect(daemon.startCalls).toHaveLength(3));
+  const busy = Promise.withResolvers<void>();
+  const drained = vi.fn(async () => {});
+  const turns = daemon.startCalls.map(({ runFolderTurn }, index) => {
+    if (!runFolderTurn) throw new Error('no folder scheduler');
+    return runFolderTurn(index === 2 ? drained : () => busy.promise, new AbortController().signal);
+  });
+  try {
+    expect(drained).not.toHaveBeenCalled();
+    daemon.stop.mockImplementationOnce(() => turns[2]);
+    port.deliver({ type: 'shutdown', channel: 3 });
+    await vi.waitFor(() =>
+      expect(port.sent).toContainEqual({ type: 'folder-exit', channel: 3, code: 0 }),
+    );
+    expect(drained).toHaveBeenCalledOnce();
+  } finally {
+    busy.resolve();
+    await Promise.all(turns);
+    await host.shutdown('parent-died');
+  }
+});
+
+test('Cloud holds in two folders leave a slot for a healthy folder, then rejoin the queue', async () => {
+  const port = new FakeParentPort();
+  const daemon = makeDaemonStub();
+  const host = setupFolderHost(makeDeps(port, daemon));
+  for (let channel = 1; channel <= 3; channel++) port.deliver({ ...INIT, channel });
+  await vi.waitFor(() => expect(daemon.startCalls).toHaveLength(3));
+  const url = `${INIT.serverUrl}/v1/documents`;
+  const cloud = createAuthenticatedTransport(
+    INIT.serverUrl,
+    async () => ({}),
+    async () => new Response('busy', { status: 503, headers: { 'retry-after': '60' } }),
+  );
+  await cloud.fetch(url);
+  const active = vi.fn();
+  const requests = daemon.startCalls.map(({ runFolderTurn }, index) => {
+    if (!runFolderTurn) throw new Error('no folder scheduler');
+    return runFolderTurn(async () => {
+      if (index < 2) await cloud.fetch(url);
+      else active();
+    }, new AbortController().signal);
+  });
+  try {
+    await vi.waitFor(() => expect(active).toHaveBeenCalledOnce());
+  } finally {
+    cloud.releaseHeld?.();
+    await Promise.allSettled(requests);
+    await host.shutdown('parent-died');
+  }
+});
+
+test('a sign-out withdraws credentials before waiting for active uploads', async () => {
+  const daemon = makeDaemonStub();
+  const port = new FakeParentPort();
+  const host = setupFolderHost(makeDeps(port, daemon));
+  port.deliver(INIT);
+  await host.readyPromise;
+  const uploads = Promise.withResolvers<void>();
+  daemon.coordinator.oweEnds.mockImplementationOnce(() => uploads.promise);
+  const stopping = host.shutdown('shutdown-ipc', { oweEnds: true });
+  try {
+    expect(daemon.releaseHeld).toHaveBeenCalledOnce();
+    expect(daemon.closeSockets).toHaveBeenCalledOnce();
+    port.deliver({
+      type: 'credential',
+      headers: { Authorization: 'Bearer renewal' },
+      principalId: 'principal-a',
+    });
+    await expect(daemon.readHeaders()).rejects.toMatchObject({ name: 'DaemonAuthenticationError' });
+  } finally {
+    uploads.resolve();
+    await stopping;
+  }
+});
+
+test('a failed start keeps its coordinator until it can save the last edit and release the folder', async () => {
+  vi.useFakeTimers();
+  onTestFinished(() => vi.useRealTimers());
+  const daemon = makeDaemonStub();
+  const port = new FakeParentPort();
+  const deps = makeDeps(port, daemon, {
+    setInterval: (callback, ms) => {
+      const timer = setInterval(callback, ms);
+      return { clear: () => clearInterval(timer) };
+    },
+  });
+  daemon.coordinator.hasPendingAdmissionRetention = true;
+  daemon.start.mockImplementationOnce(async (config: StartConfig) => {
+    config.onFailedStartRetention?.(daemon.coordinator);
+    throw new Error('start failed');
+  });
+  daemon.stop.mockRejectedValueOnce(new AdmissionReplicaRetentionError(new Error('disk full')));
+  const host = setupFolderHost(deps);
+  port.deliver({ ...INIT, channel: 1 });
+  await expect(host.readyPromise).rejects.toThrow('start failed');
+  expect(port.sent).toContainEqual({ type: 'shutdown-pending', channel: 1 });
+  expect(port.sent).not.toContainEqual(expect.objectContaining({ type: 'folder-exit' }));
+  await vi.advanceTimersByTimeAsync(2_000);
+  expect(daemon.stop).toHaveBeenCalledTimes(2);
+  expect(port.sent).toContainEqual({ type: 'shutdown-settled', channel: 1 });
+  expect(port.sent).toContainEqual({ type: 'folder-exit', channel: 1, code: 0 });
+  await host.shutdown('parent-died');
 });
 
 describe('setupFolderHost init', () => {
@@ -1257,11 +1464,17 @@ describe('setupFolderHost commands', () => {
   });
 
   test('end-uploads asks the coordinator to end the open uploads with the named mode and answers its tally', async () => {
-    const { port, daemon } = await started();
+    const { port, daemon, handle } = await started();
 
     port.deliver({ type: 'command', id: 'e1', command: { kind: 'end-uploads', mode: 'abandon' } });
     await vi.waitFor(() => expect(resultFor(port, 'e1')).toBeDefined());
 
+    expect(daemon.releaseHeld).toHaveBeenCalledOnce();
+    await expect(daemon.readHeaders()).resolves.toBeDefined();
+    await handle.shutdown('shutdown-ipc');
+    expect(daemon.closeSockets).toHaveBeenCalledOnce();
+    await expect(daemon.readHeaders()).rejects.toMatchObject({ name: 'DaemonAuthenticationError' });
+    expect(daemon.releaseHeld).toHaveBeenCalledBefore(daemon.coordinator.endUploads);
     expect(daemon.coordinator.endUploads).toHaveBeenCalledWith('abandon');
     expect(resultFor(port, 'e1')).toEqual({
       type: 'command-result',
@@ -1616,7 +1829,7 @@ describe('setupFolderHost commands', () => {
     port.deliver({ type: 'shutdown' });
     await vi.waitFor(() => expect(order).toEqual(['disable', 'stop']));
 
-    expect(daemon.coordinator.disableBinding).toHaveBeenCalledWith('turned-off');
+    expect(daemon.coordinator.disableBinding).toHaveBeenCalledWith('turned-off', 'session');
   });
 
   test('disable and re-enable commands are validated before they reach the coordinator', async () => {
@@ -1661,7 +1874,7 @@ describe('setupFolderHost commands', () => {
       ok: true,
       result: { ok: false, reason: 'wrong-account' },
     });
-    expect(daemon.coordinator.disableBinding).toHaveBeenCalledWith('changed-folder');
+    expect(daemon.coordinator.disableBinding).toHaveBeenCalledWith('changed-folder', 'session');
     expect(resultFor(port, 'e2')).toMatchObject({ ok: true, result: { ok: true } });
   });
 

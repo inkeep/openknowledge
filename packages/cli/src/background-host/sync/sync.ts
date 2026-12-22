@@ -61,9 +61,9 @@ import {
   createStagingRoots,
   credentialHeaders,
   type FolderBrainDiscovery,
-  type FolderHostOutgoingMessage,
   type FolderRelayEvent,
   FolderShutdownHeldError,
+  FolderShutdownTimeoutError,
   FolderWorkspaceUnavailableError,
   folderRelayArgsValid,
   folderStatKind,
@@ -76,7 +76,6 @@ import {
   RELAYED_FOLDER_METHODS,
   RELAYED_FOLDER_QUERIES,
   type RetiredCloudFolderBinding,
-  readFolderMessage,
   readFolderRequest,
   STAGING_ROOTS_DIR,
   type StagingRoot,
@@ -101,6 +100,7 @@ import {
   FOLDER_SYNC_RUNNING_REQUEST,
   SAVED_STATE_FOLDER_METHODS,
 } from './folder-sync-running.ts';
+import { createFolderWorkerPool } from './folder-worker-pool.ts';
 import {
   HANDOFFS_WRITTEN,
   type HandoffWriteEvent,
@@ -693,12 +693,6 @@ function isBinding(value: unknown): value is CloudFolderBinding {
   return RegistryBindingSchema.safeParse(value).success;
 }
 
-function reported(message: unknown, type: FolderHostOutgoingMessage['type']): boolean {
-  return (
-    typeof message === 'object' && message !== null && 'type' in message && message.type === type
-  );
-}
-
 function brainIdFor(brainUrl: string): string {
   return (
     brainUrl
@@ -787,6 +781,37 @@ export function startHostSync(options: HostSyncOptions): HostSync {
     runState = next;
     return step;
   };
+  let heldEdits = 0;
+  const forkHost = createFolderWorkerPool(
+    () => {
+      const child = fork(options.cliEntry, ['host', 'folder-sync', hostChildArg(process.pid)], {
+        execPath: process.execPath,
+        execArgv: [],
+        env: folderHostEnv(process.env),
+        stdio: ['ignore', options.logFd, options.logFd, 'ipc'],
+      });
+      child.on('error', (error) => log(`folder sync child failed: ${error.message}`));
+      const { pid } = child;
+      if (pid === undefined)
+        throw new Error('This computer could not start a process for folder sync.');
+      forked.set(pid, new Date().toISOString());
+      options.registry?.add(pid, 'folder-sync');
+      child.once('exit', () => {
+        forked.delete(pid);
+        options.registry?.remove(pid);
+      });
+      return child;
+    },
+    log,
+    () => {
+      const release = options.holdFolderEdit?.();
+      heldEdits++;
+      return () => {
+        heldEdits--;
+        release?.();
+      };
+    },
+  );
   const manager = createFolderBindingManager({
     destination: {
       home: homedir,
@@ -872,47 +897,7 @@ export function startHostSync(options: HostSyncOptions): HostSync {
     },
     hasCloudDocuments: (brainUrl, headers) =>
       cloudBrainHasDocuments({ projectUrl: brainUrl, headers, fetch }),
-    forkHost: () => {
-      const child = fork(options.cliEntry, ['host', 'folder-sync', hostChildArg(process.pid)], {
-        execPath: process.execPath,
-        execArgv: [],
-        env: folderHostEnv(process.env),
-        stdio: ['ignore', options.logFd, options.logFd, 'ipc'],
-      });
-      child.on('error', (error) => log(`folder sync child failed: ${error.message}`));
-      const { pid } = child;
-      if (pid === undefined)
-        throw new Error('This computer could not start a process for folder sync.');
-      forked.set(pid, new Date().toISOString());
-      options.registry?.add(pid, 'folder-sync');
-      child.once('exit', () => {
-        forked.delete(pid);
-        options.registry?.remove(pid);
-      });
-      let unsaved: (() => void) | undefined;
-      const saved = () => {
-        unsaved?.();
-        unsaved = undefined;
-      };
-      child.on('message', (message: unknown) => {
-        if (reported(message, 'shutdown-pending')) unsaved ??= options.holdFolderEdit?.();
-        else if (reported(message, 'shutdown-settled')) saved();
-      });
-      child.once('exit', saved);
-      return {
-        postMessage: (message) => {
-          if (!child.connected) return;
-          child.send(writeFolderMessage({ ...message }), (error) => {
-            if (error) log(`folder sync child did not receive a message: ${error.message}`);
-          });
-        },
-        on: ((event: 'message' | 'exit', cb: (value: unknown) => void) => {
-          if (event === 'message') child.on(event, (message) => cb(readFolderMessage(message)));
-          else child.on(event, cb);
-        }) as never,
-        kill: () => child.kill('SIGKILL'),
-      };
-    },
+    forkHost,
     hostEntry: options.cliEntry,
     stateDirFor: async (brainUrl, folder) =>
       (await import('@inkeep/openknowledge-daemon')).bindingStateDir(brainUrl, folder),
@@ -1114,6 +1099,10 @@ export function startHostSync(options: HostSyncOptions): HostSync {
     advance({ kind: 'stop-started', folders });
     try {
       await folders.catch((error: unknown) => {
+        if (error instanceof FolderShutdownTimeoutError) {
+          logger.warn({ event: 'background-host.folder-sync.stop-timed-out' }, error.message);
+          return;
+        }
         if (!(error instanceof FolderShutdownHeldError)) throw error;
         logger.warn(
           { event: 'background-host.folder-sync.stopped-with-unsaved-edits' },
@@ -1315,18 +1304,25 @@ export function startHostSync(options: HostSyncOptions): HostSync {
     [FOLDER_SYNC_RELEASE_REQUEST]: async (_params, connection) => {
       options.releaseSyncFor?.(connection);
       endLinger();
-      const released =
+      const outcome =
         runState.kind === 'stopping' || runState.kind === 'closing'
           ? await runState.folders.then(
               () => true,
-              () => false,
+              (error: unknown) => (error instanceof FolderShutdownTimeoutError ? error : false),
             )
           : runState.kind !== 'running';
+      const syncing = runState.kind === 'running';
+      if (!syncing && outcome instanceof FolderShutdownTimeoutError) throw outcome;
+      let released = !syncing && outcome === true;
+      if (released && runState.kind === 'stopped' && forked.size > 0) {
+        if (heldEdits === 0) throw new FolderShutdownTimeoutError();
+        released = false;
+      }
       logger.info(
         { event: 'background-host.folder-sync.hold', edge: 'released', released },
         'a command let folder sync go',
       );
-      return { syncing: runState.kind === 'running', released };
+      return { syncing, released };
     },
     'folder-query': (params, connection, progress) =>
       queryFolder(addressForRelay(readFolderRequest(params)).params, connection, progress),

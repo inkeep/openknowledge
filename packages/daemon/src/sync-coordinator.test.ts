@@ -23,6 +23,7 @@ import { FolderSyncNotReadyError } from './failure-classes.ts';
 import { fileIdOf } from './file-id.ts';
 import { FolderLock, FolderLockedError } from './folder-lock.ts';
 import { negotiatedFolderSync } from './folder-sync/negotiated.test-helper.ts';
+import { FolderWorkQueue } from './folder-work-queue.ts';
 import { createLaneRouter, nameRouter } from './lane.ts';
 import { createDaemonLogger } from './logger.ts';
 import * as changeFeed from './server-change-feed.ts';
@@ -88,6 +89,51 @@ describe('coordinator asset admission composition', () => {
     await coordinator.initialScanSettled;
     return coordinator;
   }
+
+  test('three live coordinators admit only two asset status turns until a slot opens', async () => {
+    const turns = new FolderWorkQueue();
+    const admitted = new Set<string>();
+    const group: SyncCoordinator[] = [];
+    const gate = Promise.withResolvers<void>();
+    let measuring = false;
+    try {
+      for (const id of ['first', 'second', 'third']) {
+        const root = join(folder, id);
+        mkdirSync(root);
+        const live = await SyncCoordinator.start({
+          folderSync: negotiatedFolderSync(),
+          folder: root,
+          stateDir: join(stateDir, id),
+          workspaceId: id,
+          serverUrl: 'http://127.0.0.1:1',
+          mode: 'upload-only',
+          changeDriven: false,
+          logger,
+          transport: { fetch: async () => new Response(null, { status: 404 }) },
+          runFolderTurn: (work, stopping) =>
+            turns.run(async () => {
+              if (measuring) {
+                admitted.add(id);
+                await gate.promise;
+              }
+              return work();
+            }, stopping),
+        });
+        group.push(live);
+        await live.initialScanSettled;
+        await live.assetWorkStatus();
+      }
+      measuring = true;
+      const statuses = group.map((live) => live.assetWorkStatus());
+      await vi.waitFor(() => expect(admitted.size).toBe(2));
+      gate.resolve();
+      await Promise.all(statuses);
+      expect(admitted).toEqual(new Set(['first', 'second', 'third']));
+    } finally {
+      gate.resolve();
+      await Promise.all(group.map((live) => live.stop()));
+    }
+  });
 
   function spellingHolds(): [string, string][] {
     const store = CustodyStore.open(join(stateDir, 'custody.db'), { logger });

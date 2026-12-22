@@ -5,21 +5,24 @@ const saveDir = process.env.OK_TEST_FOLDER_EDIT_SAVE_DIR;
 if (saveDir === undefined) throw new Error('OK_TEST_FOLDER_EDIT_SAVE_DIR is not set');
 const saved = join(saveDir, 'saved');
 const crashed = join(saveDir, 'crashed');
-let stopping = false;
+const stopping = new Set();
 
 process.on('disconnect', () => process.exit(0));
 process.on('message', (message) => {
+  const { channel } = message;
+  const send = (type) => process.send({ type, channel });
   if (message?.type === 'init') {
     writeFileSync(join(saveDir, `ready-${process.pid}`), '');
-    process.send({ type: 'ready' });
+    send('ready');
     return;
   }
-  if (message?.type !== 'shutdown' || stopping) return;
-  stopping = true;
+  if (message?.type !== 'shutdown' || stopping.has(channel)) return;
+  stopping.add(channel);
   const unsaved = existsSync(join(saveDir, 'unsaved'));
   const stop = () => {
-    if (unsaved) process.send({ type: 'shutdown-settled' });
-    process.send({ type: 'stopped' }, () => process.exit(0));
+    if (unsaved) send('shutdown-settled');
+    send('stopped');
+    process.send({ channel, type: 'folder-exit', code: 0 });
   };
   const watcher = watch(saveDir, () => {
     if (existsSync(crashed)) process.exit(1);
@@ -27,7 +30,7 @@ process.on('message', (message) => {
     watcher.close();
     stop();
   });
-  if (unsaved) process.send({ type: 'shutdown-pending' });
+  if (unsaved) send('shutdown-pending');
   if (existsSync(saved)) {
     watcher.close();
     stop();

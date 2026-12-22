@@ -1510,6 +1510,8 @@ const SYSTEM_RECOVERY_CLOCK: RecoveryClock = {
 };
 
 export interface SyncCoordinatorConfig {
+  readonly runFolderTurn?: <T>(work: () => Promise<T>, stopping: AbortSignal) => Promise<T>;
+  readonly onFailedStartRetention?: (coordinator: SyncCoordinator) => void;
   readonly folder: string;
   readonly projectDir?: string;
   readonly serverUrl: string;
@@ -1736,6 +1738,7 @@ export class SyncCoordinator {
   #watcherStale = false;
   #releaseRescan: Promise<void> = Promise.resolve();
   #tail: Promise<void> = Promise.resolve();
+  readonly #drain = new AbortController();
   #originalOperations = new Map<
     string,
     {
@@ -2882,10 +2885,14 @@ export class SyncCoordinator {
     return this.#gate.confirmRootReplacement(expect);
   }
 
-  disableBinding(cause: string): BindingCommandResult {
+  disableBinding(
+    cause: string,
+    duration: 'session' | 'persistent' = 'persistent',
+  ): BindingCommandResult {
     if (this.#stopRequested()) return this.#gateStopped();
     const before = this.#gate.causes('binding-disabled');
-    this.#gate.disable(cause);
+    if (duration === 'session') this.#gate.pauseForRetirement(cause);
+    else this.#gate.disable(cause);
     this.#pendingDisable =
       this.#gate.causes('binding-disabled').find((hold) => !before.includes(hold)) ?? null;
     return { ok: true, status: this.#gate.status };
@@ -3736,6 +3743,8 @@ export class SyncCoordinator {
       return coordinator;
     } catch (err) {
       await coordinator.stop().catch((stopErr: unknown) => {
+        if (stopErr instanceof AdmissionReplicaRetentionError)
+          config.onFailedStartRetention?.(coordinator);
         coordinator.#log.warn(
           { err: asError(stopErr) },
           'cleanup after a failed start also failed',
@@ -4354,6 +4363,7 @@ export class SyncCoordinator {
     if (current.kind === 'stopped') return Promise.resolve();
     const { promise: done, resolve, reject } = Promise.withResolvers<void>();
     this.#stepLifecycle({ kind: 'stop-requested', done });
+    this.#drain.abort();
     this.#stop().then(
       () => {
         try {
@@ -15285,10 +15295,12 @@ export class SyncCoordinator {
   }
 
   #enqueue<T>(fn: () => Promise<T>): Promise<T> {
-    const run = this.#tail.then(
-      () => this.#runOriginalTurn(fn),
-      () => this.#runOriginalTurn(fn),
-    );
+    const run = this.#tail.then(() => {
+      const turn = () => this.#runOriginalTurn(fn);
+      return this.#config.runFolderTurn
+        ? this.#config.runFolderTurn(turn, this.#drain.signal)
+        : turn();
+    });
     this.#tail = run.then(
       () => undefined,
       () => undefined,

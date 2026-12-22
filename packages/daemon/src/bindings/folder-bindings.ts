@@ -259,6 +259,20 @@ export class FolderShutdownHeldError extends Error {
     this.name = 'FolderShutdownHeldError';
   }
 }
+
+export class FolderShutdownTimeoutError extends Error {
+  constructor() {
+    super('Cloud sync is still stopping this folder. Try again shortly.');
+    this.name = 'FolderShutdownTimeoutError';
+  }
+}
+
+function stopRefused(
+  error: unknown,
+): error is FolderShutdownHeldError | FolderShutdownTimeoutError {
+  return error instanceof FolderShutdownHeldError || error instanceof FolderShutdownTimeoutError;
+}
+
 const FOLDER_MISSING_DAEMON_MESSAGE = 'folder-missing';
 const RESIDENT_LIMIT_DAEMON_MESSAGE = COLLABORATION_REJECTION.residentLimit;
 const DISK_FULL_DAEMON_MESSAGE = 'disk-full';
@@ -568,9 +582,10 @@ const RELINK_UNRECORDED =
 const RELINK_FAILED = 'The folder could not be linked again. Try again.';
 
 interface FolderHostProcess {
+  readonly killed?: boolean;
   postMessage(message: FolderHostIncomingMessage | FolderStagingCommandMessage): void;
   on(event: 'message', cb: (message: unknown) => void): void;
-  on(event: 'exit', cb: (code: number | null) => void): void;
+  on(event: 'exit', cb: (code: number | null, shared?: 'shared') => void): void;
   kill(): boolean;
 }
 
@@ -734,7 +749,7 @@ export interface FolderBindingManagerDeps {
     brainUrl: string,
     headers: Readonly<Record<string, string>>,
   ) => Promise<boolean>;
-  readonly forkHost: (entry: string) => FolderHostProcess;
+  readonly forkHost: (entry: string, stateDir: string) => FolderHostProcess;
   readonly hostEntry: string;
   readonly stateDirFor: (brainUrl: string, folder: string) => Promise<string>;
   readonly brainIdFor: (brainUrl: string) => string;
@@ -1117,7 +1132,7 @@ interface BindingRuntime {
   lifecycle: Promise<void>;
   scanSettled: boolean;
   resumeShutdownDeadline: (() => void) | null;
-  crashTimes: number[];
+  crashes: { at: number; shared: boolean }[];
   pauseReason: CloudFolderPauseReason | null;
   syncStateBackup: string | null;
   safety: CloudFolderSafety | null;
@@ -1496,6 +1511,13 @@ export function createFolderBindingManager(
   const requests = new BrainRequestQueues();
   const feeds = new FolderFeeds();
   const runtimes = new Map<string, BindingRuntime>();
+  const switchingLeases = new Map<
+    string,
+    { folder: string; principal: string | null; leases: Map<string, LinkLease> }
+  >();
+  const unverifiedRetirements = new Set(
+    deps.retiredBindings.list().map((record) => record.stateDir),
+  );
   const roots = assetRootViews({ ...deps, boundFolder: persistedFolder });
   const stagingRuntimes = new Map<string, BindingRuntime>();
   const retiringRuntimes = new Set<BindingRuntime>();
@@ -1550,9 +1572,9 @@ export function createFolderBindingManager(
     );
   }
 
-  function observeAuthTask(task: Promise<void>): void {
+  function observeAuthTask(task: Promise<unknown>): void {
     void task.catch((error: unknown) => {
-      if (error instanceof FolderShutdownHeldError) return;
+      if (stopRefused(error)) return;
       deps.logger.error(
         { event: 'folder.auth-transition-failed', cause: retentionFailureCause(error) },
         'cloud folder authentication task failed',
@@ -1622,7 +1644,7 @@ export function createFolderBindingManager(
       desiredRunning: false,
       lifecycle: Promise.resolve(),
       scanSettled: false,
-      crashTimes: [],
+      crashes: [],
       pauseReason: null,
       syncStateBackup: null,
       safety: null,
@@ -1689,7 +1711,7 @@ export function createFolderBindingManager(
     if (step.kind !== 'move') return step;
     runtime.hostState = next;
     runtime.hostLog.moved(event.kind, from.kind, next.kind);
-    if (folderHostRetries(next) === 0) runtime.limitedStartRetries = 0;
+    if (next.kind !== 'held' && folderHostRetries(next) === 0) runtime.limitedStartRetries = 0;
     if (from.kind === 'waiting-for-retry' && runtime.startRetryTimer !== null) {
       clearTimeout(runtime.startRetryTimer);
       runtime.startRetryTimer = null;
@@ -1716,6 +1738,11 @@ export function createFolderBindingManager(
     const existing = runtimes.get(brainUrl);
     if (existing !== undefined) return existing;
     const created = emptyRuntime(brainUrl, folder, 'folder');
+    const pending = switchingLeases.get(brainUrl);
+    if (pending?.folder === folder && pending.principal === deps.currentPrincipal(brainUrl)) {
+      switchingLeases.delete(brainUrl);
+      created.leases = pending.leases;
+    }
     runtimes.set(brainUrl, created);
     return created;
   }
@@ -2198,13 +2225,6 @@ export function createFolderBindingManager(
     touch(runtime);
   }
 
-  function recordCrash(runtime: BindingRuntime): boolean {
-    const at = deps.now();
-    runtime.crashTimes = runtime.crashTimes.filter((when) => at - when < CRASH_WINDOW_MS);
-    runtime.crashTimes.push(at);
-    return runtime.crashTimes.length >= 2;
-  }
-
   function markRowsSeen(runtime: BindingRuntime, cause: 'session-reset' | 'acknowledged'): void {
     runtime.unseen = 0;
     for (let index = 0; index < runtime.activity.length; index += 1) {
@@ -2539,7 +2559,7 @@ export function createFolderBindingManager(
     tapBrainEvent(runtime.projectUrl, runtime.kind, event);
   }
 
-  function handleHostExit(runtime: BindingRuntime): void {
+  function handleHostExit(runtime: BindingRuntime, shared: boolean): void {
     const retiring = retiringRuntimes.delete(runtime);
     const from = runtime.hostState;
     sendHost(runtime, { kind: 'exited' });
@@ -2559,6 +2579,8 @@ export function createFolderBindingManager(
     if (from.kind === 'failing-retryable') {
       if (retiring || !runtime.desiredRunning) stopWanting(runtime);
       else scheduleStartRetry(runtime);
+      if (!retiring && !runtime.desiredRunning && !ownsRuntime(runtime))
+        retryStartRequest(runtime.projectUrl);
       touch(runtime);
       return;
     }
@@ -2566,6 +2588,7 @@ export function createFolderBindingManager(
       if (retiring || !runtime.desiredRunning) endRetryWait(runtime);
       touch(runtime);
       if (!retiring && runtime.desiredRunning) void enqueue(runtime, () => doStart(runtime));
+      else if (!retiring && !ownsRuntime(runtime)) retryStartRequest(runtime.projectUrl);
       return;
     }
     if (from.kind === 'held') {
@@ -2591,7 +2614,16 @@ export function createFolderBindingManager(
       }
       return;
     }
-    if (recordCrash(runtime)) {
+    const at = deps.now();
+    runtime.crashes = runtime.crashes.filter((crash) => at - crash.at < CRASH_WINDOW_MS);
+    runtime.crashes.push({ at, shared });
+    if (shared) {
+      sendHost(runtime, { kind: 'start-failed-retryable' });
+      scheduleStartRetry(runtime, runtime.crashes.length);
+      touch(runtime);
+      return;
+    }
+    if (runtime.crashes.filter((crash) => !crash.shared).length >= 2) {
       runtime.desiredRunning = false;
       runtime.pauseReason = 'crashed';
       deps.logger.error(
@@ -2612,10 +2644,17 @@ export function createFolderBindingManager(
   function enqueue(
     runtime: BindingRuntime,
     task: () => Promise<void>,
-    propagateHeld = false,
+    propagateRefusal = false,
   ): Promise<void> {
     const run = runtime.lifecycle.then(task, task);
     const settled = run.catch((err: unknown) => {
+      if (err instanceof FolderShutdownTimeoutError) {
+        deps.logger.warn(
+          { event: 'folder.stop-timed-out', projectUrl: runtime.projectUrl },
+          err.message,
+        );
+        return;
+      }
       deps.logger.error(
         {
           projectUrl: runtime.projectUrl,
@@ -2625,9 +2664,9 @@ export function createFolderBindingManager(
       );
     });
     runtime.lifecycle = settled;
-    return propagateHeld
+    return propagateRefusal
       ? run.catch((error: unknown) => {
-          if (error instanceof FolderShutdownHeldError) throw error;
+          if (stopRefused(error)) throw error;
           return settled;
         })
       : settled;
@@ -2700,17 +2739,20 @@ export function createFolderBindingManager(
     touch(runtime);
   }
 
-  function scheduleStartRetry(runtime: BindingRuntime): void {
+  function scheduleStartRetry(runtime: BindingRuntime, crashes = 0): void {
     if (runtime.hostState.kind !== 'waiting-for-retry') return;
-    const wait = folderStartRetryDelayMs(runtime.hostState.retries, deps.random ?? Math.random);
+    const retries = Math.max(crashes, runtime.hostState.retries);
+    const wait = folderStartRetryDelayMs(retries, deps.random ?? Math.random);
     deps.logger.info(
       {
         ...brainLogIdentity(runtime.projectUrl),
-        retries: runtime.hostState.retries,
+        retries,
         pauseReason: runtime.pauseReason,
         waitMs: wait,
       },
-      'cloud folder could not start; starting again after a backoff',
+      crashes
+        ? 'retrying folder sync after a shared worker exit'
+        : 'cloud folder could not start; starting again after a backoff',
     );
     runtime.startRetryTimer = setTimeout(() => {
       runtime.startRetryTimer = null;
@@ -2839,7 +2881,7 @@ export function createFolderBindingManager(
       }
     }
     try {
-      host = deps.forkHost(deps.hostEntry);
+      host = deps.forkHost(deps.hostEntry, stateDir);
     } catch (err) {
       runtime.lastError = err instanceof Error ? err.message : String(err);
       deps.logger.error(
@@ -2865,6 +2907,7 @@ export function createFolderBindingManager(
       runtime.lastError = null;
     }
     clearSessionCounters(runtime);
+    let beforeRetention: string | null = null;
     host.on('message', (raw) => {
       if (runtime.generation !== generation) return;
       const message = raw as FolderHostOutgoingMessage;
@@ -2913,16 +2956,17 @@ export function createFolderBindingManager(
       } else if (message?.type === 'command-result') {
         settleCommand(runtime, message);
       } else if (message?.type === 'shutdown-pending') {
+        if (runtime.hostState.kind !== 'held') beforeRetention = runtime.lastError;
         sendHost(runtime, { kind: 'shutdown-pending' });
         runtime.lastError = RETENTION_PENDING_MESSAGE;
         touch(runtime);
       } else if (message?.type === 'shutdown-settled') {
-        const wasPending = runtime.hostState.kind === 'held';
+        const pending = runtime.hostState.kind === 'held' ? runtime.hostState : null;
         sendHost(runtime, { kind: 'shutdown-settled' });
-        if (wasPending) runtime.lastError = null;
+        if (pending) runtime.lastError = pending.failedStart ? beforeRetention : null;
         touch(runtime);
         if (runtime.resumeShutdownDeadline !== null) runtime.resumeShutdownDeadline();
-        else if (wasPending && runtime.host === host) {
+        else if (pending && !pending.failedStart && runtime.host === host) {
           void enqueue(runtime, async () => {
             await doStop(runtime);
             if (runtime.desiredRunning) await doStart(runtime);
@@ -2933,13 +2977,13 @@ export function createFolderBindingManager(
         sendHost(runtime, { kind: 'host-stopped' });
       }
     });
-    host.on('exit', () => {
+    host.on('exit', (_code, scope) => {
       feeds.detach(host);
       requests.disconnect(host);
       exit.resolve();
       if (runtime.hostExit === exit.promise) runtime.hostExit = null;
       if (runtime.generation !== generation) return;
-      handleHostExit(runtime);
+      handleHostExit(runtime, scope === 'shared');
     });
     host.postMessage({
       type: 'init',
@@ -2982,7 +3026,10 @@ export function createFolderBindingManager(
         }
         if (runtime.host === host) {
           try {
-            host.kill();
+            if (!host.kill()) {
+              rejectExit(new FolderShutdownTimeoutError());
+              return;
+            }
           } catch (err) {
             deps.logger.warn(
               {
@@ -2991,6 +3038,8 @@ export function createFolderBindingManager(
               },
               'cloud folder host kill failed',
             );
+            rejectExit(new FolderShutdownTimeoutError());
+            return;
           }
         }
         resolveExit();
@@ -3299,8 +3348,35 @@ export function createFolderBindingManager(
       return;
     }
     runtime.desiredRunning = false;
-    await doStop(runtime);
+    try {
+      await doStop(runtime);
+    } catch (error) {
+      if (!(error instanceof FolderShutdownTimeoutError)) throw error;
+      deps.logger.warn(
+        { event: 'folder.stop-timed-out', projectUrl: runtime.projectUrl },
+        error.message,
+      );
+      const exit = runtime.hostExit;
+      if (exit) {
+        const generation = runtime.generation;
+        void exit.then(() =>
+          enqueue(runtime, async () => {
+            if (
+              runtime.generation === generation &&
+              stagingRuntimes.get(runtime.projectUrl) === runtime
+            )
+              await finishDrained(runtime, epoch);
+          }),
+        );
+        return;
+      }
+    }
+    await finishDrained(runtime, epoch);
+  }
+
+  async function finishDrained(runtime: BindingRuntime, epoch: number): Promise<void> {
     if (runtime.commandEpoch !== epoch || holdsWindowWork(runtime)) {
+      if (deps.mayStartHost?.() === false || !ownsRuntime(runtime)) return;
       startWanting(runtime);
       await doStart(runtime);
       return;
@@ -3334,7 +3410,7 @@ export function createFolderBindingManager(
     runtime.principalId = principal;
     runtime.commandEpoch += 1;
     if (!runtime.desiredRunning || runtime.hostState.kind === 'waiting-for-retry') {
-      runtime.crashTimes = [];
+      runtime.crashes = [];
       runtime.lastError = null;
       runtime.pauseReason = null;
       void startBinding(runtime);
@@ -3548,6 +3624,16 @@ export function createFolderBindingManager(
       if (result.reason !== 'cancelled' && typeof attempt.picked === 'string')
         return { ...result, folder: attempt.picked };
       return result;
+    } catch (error) {
+      if (stopRefused(error))
+        return {
+          ok: false,
+          reason: 'error',
+          message: error.message,
+          advice: 'retry',
+          ...(attempt.picked && { folder: attempt.picked }),
+        };
+      throw error;
     } finally {
       if (!linked) cleanupFolders(brainUrl, attempt.created);
       deps.logger.info(
@@ -3910,14 +3996,20 @@ export function createFolderBindingManager(
     const retired = retiredRecordFor(brainUrl, folder);
     if (retired !== null && retired.principalId !== null && retired.principalId !== principal)
       return { ok: false, reason: 'already-bound', message: RETIRED_BY_ANOTHER_ACCOUNT };
-    const overlap = overlappingBinding(folder, principal, brainUrl);
-    if (overlap !== null) return overlap;
-    if (deps.currentPrincipal(brainUrl) !== principal) return ACCOUNT_CHANGED_REFUSAL;
+    const stopped = await stopPreviousOwner(brainUrl, folder, principal);
+    if (stopped) return stopped;
+    const refused = checkAdoption(brainUrl, folder, principal);
+    if (refused) return refused;
     if (retired !== null) {
-      const refused = await turnRetiredBackOn(retired, principal);
-      if (refused !== null) return refused;
+      const failed = await turnRetiredBackOn(retired, principal);
+      if (failed !== null) return failed;
+      const changed = checkAdoption(brainUrl, folder, principal);
+      if (changed) {
+        if (!(await holdRetiredCustody(retired))) unverifiedRetirements.add(retired.stateDir);
+        return changed;
+      }
     }
-    const runtime = await adoptBinding({ projectUrl: brainUrl, folder, principalId: principal });
+    const runtime = adoptBinding({ projectUrl: brainUrl, folder, principalId: principal });
     await startBinding(runtime);
     return linkedAnswer(runtime);
   }
@@ -3942,6 +4034,7 @@ export function createFolderBindingManager(
     }
     if (outcome === 'not-owned')
       return { ok: false, reason: 'already-bound', message: RETIRED_BY_ANOTHER_ACCOUNT };
+    unverifiedRetirements.delete(record.stateDir);
     deps.logger.info(
       { projectUrl: record.projectUrl, cause: record.cause, outcome },
       'a folder that was turned off was added again and turned back on',
@@ -4047,7 +4140,7 @@ export function createFolderBindingManager(
         runtimes.delete(brainUrl);
       }
     } catch (error) {
-      if (error instanceof FolderShutdownHeldError) {
+      if (stopRefused(error)) {
         try {
           deps.retiredBindings.forget(brainUrl, record.stateDir);
         } catch (rollbackError) {
@@ -4068,7 +4161,7 @@ export function createFolderBindingManager(
   ): Promise<void> {
     const { projectUrl: brainUrl, folder, cause } = record;
     resumedBrains.delete(brainUrl);
-    await holdRetiredCustody(record);
+    if (!(await holdRetiredCustody(record))) unverifiedRetirements.add(record.stateDir);
     recoveryStates.delete(record.stateDir);
     let step = 'drop-handoffs';
     try {
@@ -4156,6 +4249,13 @@ export function createFolderBindingManager(
         recoveryStates.set(record.stateDir, 'access-required');
         continue;
       }
+      if (unverifiedRetirements.has(record.stateDir)) {
+        if (!(await holdRetiredCustody(record))) {
+          recoveryStates.set(record.stateDir, 'failed');
+          continue;
+        }
+        unverifiedRetirements.delete(record.stateDir);
+      }
       try {
         recoveryStates.set(
           record.stateDir,
@@ -4209,7 +4309,7 @@ export function createFolderBindingManager(
       result.ok &&
       (command.kind === 'reconnect-root' || command.kind === 'confirm-root-replacement')
     )
-      runtime.crashTimes = [];
+      runtime.crashes = [];
     if (result.status !== null) {
       applySafetyStatus(runtime, result.status);
       touch(runtime);
@@ -4770,18 +4870,22 @@ export function createFolderBindingManager(
         workspaceId: deps.brainIdFor(brainUrl),
         folder,
       };
-      const overlap = overlappingBinding(folder, principal, brainUrl);
-      if (overlap !== null) return overlap;
+      if (!runtime) {
+        const stopped = await stopPreviousOwner(brainUrl, folder, principal);
+        if (stopped) return stopped;
+      }
+      const refused = checkAdoption(brainUrl, folder, principal);
+      if (refused) return refused;
       const moved = relocateFolderCustody(target);
       if (moved.kind !== 'relocated') return relocationRefusal(brainUrl, moved.kind);
-      const next: CloudFolderBinding = {
+      const relocated: CloudFolderBinding = {
         projectUrl: brainUrl,
         folder,
         principalId: binding.principalId,
         ...(binding.undrained === true ? { undrained: true } : {}),
       };
       try {
-        deps.persistBinding(next);
+        deps.persistBinding(relocated);
       } catch (error) {
         returnCustody(brainUrl, target, moved.recorded);
         throw error;
@@ -4790,8 +4894,11 @@ export function createFolderBindingManager(
       if (binding.folder !== folder) {
         if (runtime !== undefined && runtimes.get(brainUrl) === runtime) runtimes.delete(brainUrl);
         moveHandoffs(brainUrl, binding.folder, folder);
+        const pending = switchingLeases.get(brainUrl);
+        if (pending?.folder === binding.folder && pending.principal === principal)
+          pending.folder = folder;
       }
-      const adopted = await adoptBinding(next);
+      const adopted = adoptBinding({ ...relocated, principalId: principal });
       await startBinding(adopted);
       deps.logger.info(
         { projectUrl: brainUrl, moved: binding.folder !== folder },
@@ -4803,10 +4910,7 @@ export function createFolderBindingManager(
         { projectUrl: brainUrl, relinked, reason: messageOf(error) },
         'the original folder could not be linked again',
       );
-      return linkFailure(
-        error,
-        error instanceof FolderShutdownHeldError ? error.message : RELINK_FAILED,
-      );
+      return linkFailure(error, stopRefused(error) ? error.message : RELINK_FAILED);
     } finally {
       if (releases.get(brainUrl) === intent) {
         releases.delete(brainUrl);
@@ -4857,6 +4961,7 @@ export function createFolderBindingManager(
       throw error;
     }
     deps.retiredBindings.forget(record.projectUrl, record.stateDir);
+    if (unverifiedRetirements.delete(record.stateDir)) unverifiedRetirements.add(target.toStateDir);
     const recovery = recoveryStates.get(record.stateDir);
     recoveryStates.delete(record.stateDir);
     if (recovery !== undefined) recoveryStates.set(target.toStateDir, recovery);
@@ -4982,7 +5087,11 @@ export function createFolderBindingManager(
 
     if (deps.currentPrincipal(brainUrl) !== principal) return ACCOUNT_CHANGED_REFUSAL;
     const branches = await preparedSetupBranches(brainUrl, folder, options.branches);
-    const runtime = await adoptBinding({
+    const stopped = await stopPreviousOwner(brainUrl, folder, principal);
+    if (stopped) return stopped;
+    const changed = checkAdoption(brainUrl, folder, principal);
+    if (changed) return changed;
+    const runtime = adoptBinding({
       projectUrl: brainUrl,
       folder,
       principalId: principal,
@@ -5037,18 +5146,46 @@ export function createFolderBindingManager(
     return { ok: false, reason: 'already-bound', message: otherInstallRefusal(other) };
   }
 
-  async function adoptBinding(binding: CloudFolderBinding): Promise<BindingRuntime> {
+  function checkAdoption(brainUrl: string, folder: string, principal: string): BindRefusal | null {
+    if (deps.currentPrincipal(brainUrl) !== principal) return ACCOUNT_CHANGED_REFUSAL;
+    return overlappingBinding(folder, principal, brainUrl);
+  }
+
+  async function stopPreviousOwner(
+    brainUrl: string,
+    folder: string,
+    principal: string,
+  ): Promise<BindRefusal | null> {
+    const previous = runtimes.get(brainUrl);
+    if (!previous || previous.folder === folder) return null;
+    if (deps.currentPrincipal(brainUrl) !== principal) return ACCOUNT_CHANGED_REFUSAL;
+    const wanted = previous.desiredRunning;
+    await stopOwingEnds(previous);
+    if (deps.currentPrincipal(brainUrl) !== principal) {
+      if (wanted && ownsRuntime(previous) && runtimes.get(brainUrl) === previous) {
+        startWanting(previous);
+        startIfStranded(previous);
+      }
+      return ACCOUNT_CHANGED_REFUSAL;
+    }
+    if (runtimes.get(brainUrl) !== previous || previous.host !== null)
+      return ACCOUNT_CHANGED_REFUSAL;
+    runtimes.delete(brainUrl);
+    return null;
+  }
+
+  function adoptBinding(binding: CloudFolderBinding): BindingRuntime {
     deps.persistBinding(binding);
     const retired = retiredRecordFor(binding.projectUrl, binding.folder);
     if (retired !== null) {
       deps.retiredBindings.forget(retired.projectUrl, retired.stateDir);
+      unverifiedRetirements.delete(retired.stateDir);
       recoveryStates.delete(retired.stateDir);
     }
-    const runtime =
-      (await settleOwner(binding.projectUrl)) ?? ensureRuntime(binding.projectUrl, binding.folder);
+    const runtime = ensureRuntime(binding.projectUrl, binding.folder);
     runtime.folder = binding.folder;
     runtime.principalId = binding.principalId;
-    runtime.crashTimes = [];
+    runtime.crashes = [];
     runtime.lastError = null;
     runtime.pauseReason = null;
     return runtime;
@@ -5234,7 +5371,12 @@ export function createFolderBindingManager(
     } catch (error) {
       return {
         ok: false,
-        reason: error instanceof FolderShutdownHeldError ? 'stop-refused' : 'error',
+        reason:
+          error instanceof FolderShutdownHeldError
+            ? 'stop-refused'
+            : error instanceof FolderShutdownTimeoutError
+              ? 'busy'
+              : 'error',
         message: messageOf(error),
       };
     } finally {
@@ -5383,7 +5525,7 @@ export function createFolderBindingManager(
       }
       return;
     }
-    runtime.crashTimes = [];
+    runtime.crashes = [];
     runtime.lastError = null;
     runtime.pauseReason = null;
     sendHost(runtime, { kind: 'retry-requested' });
@@ -5419,9 +5561,14 @@ export function createFolderBindingManager(
     ]);
     for (const brainUrl of brains) cancelStartRequest(brainUrl);
     const outcomes = await Promise.allSettled(owned.map((runtime) => stopBinding(runtime)));
-    for (const outcome of outcomes)
-      if (outcome.status === 'rejected' && outcome.reason instanceof FolderShutdownHeldError)
-        throw outcome.reason;
+    let timeout: FolderShutdownTimeoutError | undefined;
+    for (const [index, outcome] of outcomes.entries()) {
+      if (outcome.status !== 'rejected' || !stopRefused(outcome.reason)) continue;
+      if (outcome.reason instanceof FolderShutdownHeldError) throw outcome.reason;
+      const host = owned[index]?.host;
+      if (host && !host.killed) timeout = outcome.reason;
+    }
+    if (timeout) throw timeout;
   }
 
   return {
@@ -5695,10 +5842,26 @@ export function createFolderBindingManager(
       };
       holdLease(stagingRuntimes.get(brainUrl));
       const bound = boundRuntime(brainUrl);
-      if (bound === 'switching') void folderRuntime(brainUrl).then(holdLease);
-      else holdLease(bound);
+      if (bound !== 'switching') {
+        holdLease(bound);
+        return;
+      }
+      const folder = persistedFolder(brainUrl);
+      if (folder === null) return;
+      const principal = deps.currentPrincipal(brainUrl);
+      const pending = switchingLeases.get(brainUrl);
+      const leases =
+        pending?.folder === folder && pending.principal === principal
+          ? pending.leases
+          : new Map<string, LinkLease>();
+      leases.set(leaseKey(lease), lease);
+      switchingLeases.set(brainUrl, { folder, principal, leases });
+      observeAuthTask(folderRuntime(brainUrl));
     },
     releaseLinks(brainUrl, lease): void {
+      const pending = switchingLeases.get(brainUrl);
+      if (pending?.leases.delete(leaseKey(lease)) && pending.leases.size === 0)
+        switchingLeases.delete(brainUrl);
       for (const runtime of [runtimes.get(brainUrl), stagingRuntimes.get(brainUrl)]) {
         if (runtime === undefined || !runtime.leases.delete(leaseKey(lease))) continue;
         runtime.commandEpoch += 1;
