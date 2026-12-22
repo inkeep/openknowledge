@@ -83,6 +83,7 @@ import * as extensionsTagSubpath from '@inkeep/openknowledge-core/extensions/tag
 import * as extensionsUserMentionSubpath from '@inkeep/openknowledge-core/extensions/user-mention';
 import * as extensionsWikiLinkSubpath from '@inkeep/openknowledge-core/extensions/wiki-link';
 import * as extensionsWikiLinkEmbedSubpath from '@inkeep/openknowledge-core/extensions/wiki-link-embed';
+import * as folderFeedSubpath from '@inkeep/openknowledge-core/folder-feed';
 import * as frontmatterErrorsSubpath from '@inkeep/openknowledge-core/frontmatter/errors';
 import * as frontmatterRecordSubpath from '@inkeep/openknowledge-core/frontmatter/record';
 import * as frontmatterSchemaSubpath from '@inkeep/openknowledge-core/frontmatter/schema';
@@ -472,6 +473,7 @@ const SERVER_MODULE_SUBPATHS: Record<string, object> = {
   './background-host/relay-client': backgroundHostRelayClientSubpath,
   './chat-gateway-token': chatGatewayTokenSubpath,
   './constants/openknowledge-user-home': constantsOpenknowledgeUserHomeSubpath,
+  './folder-feed': folderFeedSubpath,
   './process-identity': processIdentitySubpath,
   './skills-catalog/bundle-hash': skillsCatalogBundleHashSubpath,
   './util/atomic-yaml-write': utilAtomicYamlWriteSubpath,

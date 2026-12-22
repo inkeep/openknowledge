@@ -2993,7 +2993,7 @@ export function createFolderBindingManager(
       workspaceId: deps.brainIdFor(runtime.projectUrl),
       stateDir,
       mode: SYNC_MODE_BY_ROOT[runtime.kind],
-      ...(runtime.kind === 'folder' && initHeaders.Authorization && { feedDevice: feeds.device }),
+      ...(runtime.kind === 'folder' && initHeaders.Authorization && { sharedFeed: true }),
       headers: initHeaders,
       principalId: runtime.principalId,
     });

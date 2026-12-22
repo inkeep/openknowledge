@@ -577,6 +577,12 @@
       "types": "./dist/cloud-request-headers.d.mts",
       "default": "./dist/cloud-request-headers.mjs"
     },
+    "./folder-feed": {
+      "@inkeep/source": "./src/folder-feed.ts",
+      "development": "./src/folder-feed.ts",
+      "types": "./dist/folder-feed.d.mts",
+      "default": "./dist/folder-feed.mjs"
+    },
     "./chat-gateway-token": {
       "@inkeep/source": "./src/chat-gateway-token.ts",
       "development": "./src/chat-gateway-token.ts",

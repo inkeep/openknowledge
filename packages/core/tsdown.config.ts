@@ -131,6 +131,7 @@ const entry = {
   'constants-asset-links': 'src/constants/asset-links.ts',
   'comments-anchor-search': 'src/comments/anchor-search.ts',
   'cloud-request-headers': 'src/cloud-request-headers.ts',
+  'folder-feed': 'src/folder-feed.ts',
   'cloud-brain-url': 'src/cloud-brain-url.ts',
   'browser-trace': 'src/browser-trace.ts',
   'cloud-page-route': 'src/cloud-page-route.ts',

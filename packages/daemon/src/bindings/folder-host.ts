@@ -340,7 +340,7 @@ function hasValidPayload(command: FolderCommand): boolean {
 }
 
 interface FolderHostInitMessage {
-  feedDevice?: string;
+  sharedFeed?: true;
   type: 'init';
   folder: string;
   projectDir?: string;
@@ -733,8 +733,8 @@ function createFolderSession(
         identity,
         pacer,
       );
-      if (init.feedDevice) {
-        sharedFeed = folderFeedTransport(authenticated, init.feedDevice, (region, subscription) => {
+      if (init.sharedFeed) {
+        sharedFeed = folderFeedTransport(authenticated, (region, subscription) => {
           if (region) post({ type: 'folder-feed-subscribe', region, subscription });
           else post({ type: 'folder-feed-unsubscribe' });
         });

@@ -1,5 +1,9 @@
 import * as z from 'zod';
-import { FOLDER_FEED_HEADER, FOLDER_FEED_REGIONS } from '../../cloud-request-headers.ts';
+import {
+  FOLDER_FEED_HEADER,
+  FOLDER_FEED_JURISDICTION_HEADER,
+  FOLDER_FEED_REGIONS,
+} from '../../cloud-request-headers.ts';
 import { FILE_KINDS, FolderIdSchema, SymlinkIdSchema } from '../../schemas/api/file-item-fields.ts';
 import {
   FilePageSchema,
@@ -109,7 +113,7 @@ export const listFiles = procedure(
       {
         name: FOLDER_FEED_HEADER,
         description:
-          'First-party Cloud folder sync only. Send the background host UUID with `openknowledge-connection-type: folder_sync` to register for changes. Only a successful registration returns this header with the region for the shared connection.',
+          'First-party Cloud folder sync only. With `openknowledge-connection-type: folder_sync`, registers the background host UUID for changes. Clients that subscribe on the shared connection leave it out.',
       },
       {
         name: 'If-None-Match',
@@ -173,7 +177,13 @@ export const listFiles = procedure(
         status: z.literal(200),
         headers: z.object({
           etag: ETagHeaderSchema.optional(),
-          [FOLDER_FEED_HEADER]: z.enum(FOLDER_FEED_REGIONS).optional(),
+          [FOLDER_FEED_HEADER]: z.enum(FOLDER_FEED_REGIONS).optional().meta({
+            description: 'Confirms that this request registered the background host for changes.',
+          }),
+          [FOLDER_FEED_JURISDICTION_HEADER]: z.enum(FOLDER_FEED_REGIONS).optional().meta({
+            description:
+              'The brain’s region, for connecting to folder sync changes. Returned to first-party Cloud folder sync.',
+          }),
         }),
         body: FilePageSchema,
       }),
@@ -184,7 +194,13 @@ export const listFiles = procedure(
         }),
         headers: z.object({
           etag: ETagHeaderSchema,
-          [FOLDER_FEED_HEADER]: z.enum(FOLDER_FEED_REGIONS).optional(),
+          [FOLDER_FEED_HEADER]: z.enum(FOLDER_FEED_REGIONS).optional().meta({
+            description: 'Confirms that this request registered the background host for changes.',
+          }),
+          [FOLDER_FEED_JURISDICTION_HEADER]: z.enum(FOLDER_FEED_REGIONS).optional().meta({
+            description:
+              'The brain’s region, for connecting to folder sync changes. Returned to first-party Cloud folder sync.',
+          }),
         }),
       }),
     ]),

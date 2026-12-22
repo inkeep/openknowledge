@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, expect, test, vi } from 'vitest';
 import {
   createTestServer,
@@ -94,7 +93,7 @@ test('the cloud change feed reports it is no longer live when the socket drops a
   expect(liveChanges).toEqual([true, false, true]);
 }, 30_000);
 
-test('a listing can move a running worker to the shared feed and back at capacity', async () => {
+test('a running worker keeps its own feed until the shared one confirms it', async () => {
   const { transport, opened } = recordingCloudTransport(server.baseUrl);
   const subscriptions: (string | undefined)[] = [];
   let region: string | undefined;
@@ -104,10 +103,9 @@ test('a listing can move a running worker to the shared feed and back at capacit
       fetch: async () =>
         new Response(null, {
           status: 304,
-          headers: region ? { 'openknowledge-folder-feed': region } : {},
+          headers: region ? { 'openknowledge-folder-feed-jurisdiction': region } : {},
         }),
     },
-    randomUUID(),
     (next) => subscriptions.push(next),
   );
   const feed = openServerChangeFeed({
@@ -122,14 +120,23 @@ test('a listing can move a running worker to the shared feed and back at capacit
     region = 'us';
     await shared.transport.fetch(new URL('/files', server.baseUrl).href);
     expect(subscriptions).toEqual(['us']);
-    await pollUntil(() => opened[0]?.socket.readyState === 3, 10000, 20);
-    shared.signalFeed({ type: 'folder-feed', subscription: 1, signal: 'connected' });
     expect(feed.live).toBe(true);
+    expect(opened[0]?.socket.readyState).toBe(1);
+    shared.signalFeed({ type: 'folder-feed', subscription: 1, signal: 'connected' });
+    await pollUntil(() => opened[0]?.socket.readyState === 3, 10000, 20);
+    expect(feed.live).toBe(true);
+    shared.signalFeed({ type: 'folder-feed', subscription: 1, signal: 'disconnected' });
+    expect(feed.live).toBe(false);
+    shared.signalFeed({ type: 'folder-feed', subscription: 1, signal: 'full' });
+    await pollUntil(() => feed.live, 10000, 20);
+    expect(opened).toHaveLength(2);
+    shared.signalFeed({ type: 'folder-feed', subscription: 1, signal: 'connected' });
+    await pollUntil(() => opened[1]?.socket.readyState === 3, 10000, 20);
     region = undefined;
     await shared.transport.fetch(new URL('/files', server.baseUrl).href);
     expect(subscriptions).toEqual(['us', undefined]);
     await pollUntil(() => feed.live, 10000, 20);
-    expect(opened).toHaveLength(2);
+    expect(opened).toHaveLength(3);
   } finally {
     feed.stop();
   }

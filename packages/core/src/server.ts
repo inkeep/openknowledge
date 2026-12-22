@@ -427,6 +427,14 @@ export {
 } from './federated-mcp-pointer.ts';
 export { filesystemIdentity, statMtime, statMtimeMs } from './filesystem-identity.ts';
 export {
+  FOLDER_FEED_BATCH_LIMIT,
+  type FolderFeedOutcome,
+  type FolderFeedReply,
+  type FolderFeedRequest,
+  parseFolderFeedFrame,
+  parseFolderFeedRequest,
+} from './folder-feed.ts';
+export {
   LOCALE_OVERRIDE_ENV_VAR,
   type LocaleEnvironment,
   type NodeLocaleSignal,

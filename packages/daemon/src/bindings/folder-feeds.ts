@@ -7,6 +7,12 @@ import {
 } from '@inkeep/openknowledge-core/cloud-request-headers';
 import { LIVENESS_IDLE_MS } from '@inkeep/openknowledge-core/collaboration-liveness';
 import { subscriptionRetryDelayMs } from '@inkeep/openknowledge-core/collaboration-reconnect';
+import {
+  FOLDER_FEED_BATCH_LIMIT,
+  type FolderFeedReply,
+  type FolderFeedRequest,
+  parseFolderFeedFrame,
+} from '@inkeep/openknowledge-core/folder-feed';
 import WebSocket from 'ws';
 import { getDaemonLogger } from '../logger.ts';
 import { REQUEST_INTERVAL_MS } from './brain-request-pacing.ts';
@@ -14,7 +20,7 @@ import { REQUEST_INTERVAL_MS } from './brain-request-pacing.ts';
 export type FolderFeedMessage = {
   subscription: number;
   type: 'folder-feed';
-  signal: 'changed' | 'connected' | 'disconnected' | 'restarted' | 'revoked';
+  signal: 'changed' | 'connected' | 'disconnected' | 'full' | 'restarted' | 'revoked';
   docs?: readonly string[];
 };
 
@@ -30,7 +36,7 @@ class AccountFeed {
   readonly hosts = new Map<string, Set<Receiver>>();
   readonly #region: FolderFeedRegion;
   readonly #origin: string;
-  readonly #device: string;
+  readonly #device = randomUUID();
   readonly #authorization: string;
   #socket: WebSocket | undefined;
   #retry?: ReturnType<typeof setTimeout>;
@@ -38,11 +44,17 @@ class AccountFeed {
   #timer: ReturnType<typeof setTimeout> | undefined;
   #attempt = 0;
   readonly #waiting = new Set<Receiver>();
+  readonly #held = new Set<string>();
+  readonly #confirmed = new Set<string>();
+  readonly #postponed = new Set<string>();
+  #request: FolderFeedRequest | undefined;
+  #requestId = 0;
+  #postponement: ReturnType<typeof setTimeout> | undefined;
+  #postponements = 0;
 
-  constructor(origin: string, device: string, authorization: string, region: FolderFeedRegion) {
+  constructor(origin: string, authorization: string, region: FolderFeedRegion) {
     this.#region = region;
     this.#origin = origin;
-    this.#device = device;
     this.#authorization = authorization;
     this.#connect();
   }
@@ -54,14 +66,77 @@ class AccountFeed {
       this.hosts.set(brainId, hosts);
     }
     hosts.add(host);
-    if (this.#socket?.readyState === WebSocket.OPEN) this.#queue(host);
+    if (this.#confirmed.has(brainId)) this.#queue(host);
+    else this.#subscribe();
   }
 
   remove(brainId: string, host: Receiver) {
     this.#waiting.delete(host);
     const hosts = this.hosts.get(brainId);
     hosts?.delete(host);
-    if (hosts?.size === 0) this.hosts.delete(brainId);
+    if (hosts?.size !== 0) return;
+    this.hosts.delete(brainId);
+    this.#subscribe();
+  }
+
+  #subscribe() {
+    const socket = this.#socket;
+    if (this.#request || socket?.readyState !== WebSocket.OPEN) return;
+    const ready = (brainId: string) => !this.#postponed.has(brainId);
+    const unlinked = [...this.#held].filter((id) => ready(id) && !this.hosts.has(id));
+    const linked = [...this.hosts.keys()].filter((id) => ready(id) && !this.#confirmed.has(id));
+    const action = unlinked.length ? 'unsubscribe' : 'subscribe';
+    const brainIds = (unlinked.length ? unlinked : linked).slice(0, FOLDER_FEED_BATCH_LIMIT);
+    if (!brainIds.length) return;
+    for (const brainId of brainIds) {
+      if (action === 'subscribe') this.#held.add(brainId);
+      else this.#confirmed.delete(brainId);
+    }
+    this.#request = { id: ++this.#requestId, action, brainIds };
+    socket.send(JSON.stringify(this.#request));
+  }
+
+  #settle({ id, results }: FolderFeedReply) {
+    if (this.#request?.id !== id) return;
+    const { brainIds } = this.#request;
+    this.#request = undefined;
+    const outcomes = new Map(results.map((result) => [result.brainId, result.outcome]));
+    for (const brainId of brainIds) {
+      const outcome = outcomes.get(brainId);
+      const hosts = this.hosts.get(brainId) ?? [];
+      if (outcome === 'unsubscribed') this.#held.delete(brainId);
+      else if (outcome === 'subscribed') {
+        this.#confirmed.add(brainId);
+        for (const host of hosts) this.#queue(host);
+      } else {
+        this.#postpone(brainId);
+        if (outcome === 'full')
+          for (const host of hosts) host.postMessage({ type: 'folder-feed', signal: 'full' });
+      }
+    }
+    this.#subscribe();
+  }
+
+  #revoke(brainId: string) {
+    this.#confirmed.delete(brainId);
+    if (this.#request)
+      this.#request.brainIds = this.#request.brainIds.filter((id) => id !== brainId);
+    for (const host of this.hosts.get(brainId) ?? []) this.#waiting.delete(host);
+    this.#postpone(brainId);
+  }
+
+  #postpone(brainId: string) {
+    this.#postponed.add(brainId);
+    if (this.#postponement) return;
+    this.#postponement = setTimeout(
+      () => {
+        this.#postponement = undefined;
+        this.#postponed.clear();
+        this.#subscribe();
+      },
+      subscriptionRetryDelayMs(this.#postponements++, Math.random()),
+    );
+    this.#postponement.unref();
   }
 
   #queue(host: Receiver) {
@@ -98,13 +173,16 @@ class AccountFeed {
     this.#socket = socket;
     socket.on('open', () => {
       if (socket !== this.#socket) return;
-      for (const hosts of this.hosts.values()) for (const host of hosts) this.#queue(host);
+      this.#subscribe();
       let awaitingPong = false;
+      let awaitedReply: number | undefined;
       this.#heartbeat = setInterval(() => {
-        if (awaitingPong) {
+        const replyOverdue = this.#request && this.#request.id === awaitedReply;
+        awaitedReply = this.#request?.id;
+        if (awaitingPong || replyOverdue) {
           getDaemonLogger('folder-feed').warn(
-            { event: 'heartbeat-timeout' },
-            'Folder feed missed a heartbeat',
+            { event: awaitingPong ? 'heartbeat-timeout' : 'reply-timeout' },
+            'Folder feed stopped answering',
           );
           return socket.terminate();
         }
@@ -120,35 +198,15 @@ class AccountFeed {
           awaitingPong = false;
           return;
         }
-        let frame: unknown;
-        try {
-          frame = JSON.parse(payload);
-        } catch {
-          socket.terminate();
-          return;
-        }
-        if (
-          !frame ||
-          typeof frame !== 'object' ||
-          !('brainId' in frame) ||
-          typeof frame.brainId !== 'string'
-        )
-          return socket.terminate();
-        const docs = 'docs' in frame ? frame.docs : undefined;
-        if (
-          docs !== undefined &&
-          (!Array.isArray(docs) || !docs.every((doc) => typeof doc === 'string'))
-        )
-          return socket.terminate();
-        for (const host of this.hosts.get(frame.brainId) ?? [])
+        const frame = parseFolderFeedFrame(payload);
+        if (!frame) return socket.terminate();
+        if ('results' in frame) return this.#settle(frame);
+        const { brainId, docs, restarted, revoked } = frame;
+        if (revoked) this.#revoke(brainId);
+        for (const host of this.hosts.get(brainId) ?? [])
           host.postMessage({
             type: 'folder-feed',
-            signal:
-              'revoked' in frame && frame.revoked === true
-                ? 'revoked'
-                : 'restarted' in frame && frame.restarted === true
-                  ? 'restarted'
-                  : 'changed',
+            signal: revoked ? 'revoked' : restarted ? 'restarted' : 'changed',
             ...(docs && { docs }),
           });
       });
@@ -181,8 +239,14 @@ class AccountFeed {
   stop() {
     clearTimeout(this.#timer);
     clearTimeout(this.#retry);
+    clearTimeout(this.#postponement);
     this.#timer = undefined;
+    this.#postponement = undefined;
+    this.#postponements = 0;
+    this.#request = undefined;
     this.#waiting.clear();
+    this.#confirmed.clear();
+    this.#postponed.clear();
     const socket = this.#socket;
     this.#socket = undefined;
     socket?.terminate();
@@ -205,7 +269,6 @@ interface Link {
 }
 
 export class FolderFeeds {
-  readonly device = randomUUID();
   readonly #accounts = new Map<string, AccountFeed>();
   readonly #links = new Map<Host, Link>();
 
@@ -255,7 +318,7 @@ export class FolderFeeds {
     if (!key || !authorization) return;
     let feed = this.#accounts.get(key);
     if (!feed) {
-      feed = new AccountFeed(link.origin, this.device, authorization, link.region);
+      feed = new AccountFeed(link.origin, authorization, link.region);
       this.#accounts.set(key, feed);
     }
     link.key = key;

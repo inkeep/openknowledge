@@ -3,29 +3,32 @@ import { expect, test } from 'vitest';
 import { createDaemonLiveness } from '../collaboration-liveness.ts';
 import { openServerChangeFeed } from '../server-change-feed.ts';
 import { folderFeedTransport } from './folder-feed-transport.ts';
+import type { FolderFeedMessage } from './folder-feeds.ts';
 
-test('the socket and the listing both have to belong to the current authorization', async () => {
-  const device = randomUUID();
+test('a folder is live only while the shared socket confirms its own subscription', async () => {
   const joined: (string | undefined)[] = [];
   const delivered: string[] = [];
   const live: boolean[] = [];
   const serverUrl = `https://example.test/brains/${randomUUID()}`;
   const listing = `${serverUrl}/files`;
   const stale = Promise.withResolvers<Response>();
-  let pending = false;
-  let region = 'eu';
-  const confirmed = () =>
-    new Response(null, { status: 304, headers: { 'openknowledge-folder-feed': region } });
+  let respond = (): Response | Promise<Response> => confirmed('eu');
+  const confirmed = (region: string) =>
+    new Response(null, {
+      status: 304,
+      headers: { 'openknowledge-folder-feed-jurisdiction': region },
+    });
   const shared = folderFeedTransport(
     {
       async fetch(_url, init) {
-        expect(new Headers(init?.headers).get('openknowledge-folder-feed')).toBe(device);
-        return pending ? stale.promise : confirmed();
+        expect(new Headers(init?.headers).has('openknowledge-folder-feed')).toBe(false);
+        return respond();
       },
     },
-    device,
     (region) => joined.push(region),
   );
+  const signal = (name: FolderFeedMessage['signal'], subscription: number) =>
+    shared.signalFeed({ type: 'folder-feed', subscription, signal: name });
   await shared.transport.fetch(listing);
   const feed = openServerChangeFeed({
     serverUrl,
@@ -37,36 +40,38 @@ test('the socket and the listing both have to belong to the current authorizatio
   try {
     expect(joined).toEqual(['eu']);
     expect(feed.live).toBe(false);
-    shared.signalFeed({ type: 'folder-feed', subscription: 1, signal: 'connected' });
+    signal('connected', 1);
     expect(feed.live).toBe(true);
-    pending = true;
-    const old = shared.transport.fetch(listing);
-    shared.invalidate();
-    shared.signalFeed({ type: 'folder-feed', subscription: 1, signal: 'disconnected' });
-    expect(live.at(-1)).toBe(false);
-    shared.signalFeed({ type: 'folder-feed', subscription: 1, signal: 'connected' });
-    stale.resolve(confirmed());
-    await old;
-    expect(feed.live).toBe(false);
-    pending = false;
-    await shared.transport.fetch(listing);
-    expect(feed.live).toBe(true);
-    shared.signalFeed({ type: 'folder-feed', subscription: 1, signal: 'disconnected' });
-    expect(live.at(-1)).toBe(false);
-    expect(feed.live).toBe(false);
-    shared.signalFeed({ type: 'folder-feed', subscription: 1, signal: 'connected' });
-    await shared.transport.fetch(listing);
-    shared.signalFeed({ type: 'folder-feed', subscription: 1, signal: 'revoked' });
+    expect(delivered).toEqual(['subscribed']);
+    signal('disconnected', 1);
+    expect(live).toEqual([true, false]);
+    signal('connected', 1);
+    signal('revoked', 1);
     expect(feed.live).toBe(false);
     expect(delivered.at(-1)).toBe('listing-changed');
-    region = 'us';
+    signal('connected', 1);
+    expect(feed.live).toBe(true);
+
+    respond = () => stale.promise;
+    const old = shared.transport.fetch(listing);
+    shared.invalidate();
+    stale.resolve(new Response(null, { status: 403 }));
+    await old;
+    expect(feed.live).toBe(true);
+    respond = () => new Response(null, { status: 403 });
     await shared.transport.fetch(listing);
-    shared.signalFeed({ type: 'folder-feed', subscription: 1, signal: 'connected' });
     expect(feed.live).toBe(false);
-    shared.signalFeed({ type: 'folder-feed', subscription: 2, signal: 'connected' });
+    expect(joined).toEqual(['eu', undefined]);
+
+    respond = () => confirmed('us');
+    await shared.transport.fetch(listing);
+    expect(joined).toEqual(['eu', undefined, 'us']);
+    signal('connected', 1);
+    expect(feed.live).toBe(false);
+    signal('connected', 3);
     expect(feed.live).toBe(true);
   } finally {
     feed.stop();
   }
-  expect(joined).toEqual(['eu', 'us', undefined]);
+  expect(joined).toEqual(['eu', undefined, 'us', undefined]);
 });
