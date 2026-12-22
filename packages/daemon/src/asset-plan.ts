@@ -107,6 +107,13 @@ export interface TickBudget {
   readonly digests: CountBytesBudget;
 }
 
+export interface PendingMove {
+  readonly to: PathFold;
+  readonly waiting: boolean;
+  readonly contentWaiting: boolean;
+  readonly leftForMs: number | null;
+}
+
 export interface AssetPlanInput {
   readonly mode: SyncMode;
   readonly now: number;
@@ -117,6 +124,7 @@ export interface AssetPlanInput {
   readonly divergences: readonly AssetDivergence[];
   readonly disk: ReadonlyMap<PathFold, AssetObservation>;
   readonly busy: BusySet;
+  readonly moves: ReadonlyMap<AssetId, PendingMove>;
   readonly uploads: UploadSuspension;
   readonly uploadViews: readonly UploadView[];
   readonly listedUploads: ReadonlyMap<PathFold, UploadListingState>;
@@ -631,7 +639,10 @@ function classifyRows(tick: Omit<Tick, 'mayLeave'>): {
       settlement,
       local: displaced
         ? classifyDisplaced(settlement, input.pairWindowMs)
-        : classifyLocal(settlement, input.disk.get(settlement.relPathFold)),
+        : sinceLeavingTarget(
+            classifyLocal(settlement, input.disk.get(settlement.relPathFold)),
+            input.moves.get(settlement.assetId),
+          ),
       cloud: classifyCloud(settlement, records.get(settlement.assetId)),
     });
   }
@@ -710,6 +721,16 @@ function pairVanished(
     const match = pairable.find(
       (candidate) => !claimed.has(candidate.fold) && movedOnInode(row, hints, candidate),
     );
+    if (match !== undefined) {
+      pairs.set(row.settlement.assetId, match);
+      claimed.add(match.fold);
+    }
+  }
+  for (const row of vanished) {
+    const move = input.moves.get(row.settlement.assetId);
+    if (move === undefined || move.leftForMs !== null || pairs.has(row.settlement.assetId))
+      continue;
+    const match = pairable.find(({ fold }) => fold === move.to && !claimed.has(fold));
     if (match !== undefined) {
       pairs.set(row.settlement.assetId, match);
       claimed.add(match.fold);
@@ -802,6 +823,8 @@ function planRows(
     }
 
     if (local.kind === 'unobserved' || local.kind === 'busy') continue;
+    if (local.kind === 'vanished' && input.moves.get(settlement.assetId)?.leftForMs === null)
+      continue;
 
     if (local.kind === 'unconfirmed-absent' || local.kind === 'vanished') {
       const materialize = planAbsentRow(tick, row, local, divergedIds.has(settlement.assetId));
@@ -864,11 +887,13 @@ function planPairedRow(
       claimed.delete(paired.fold);
     }
   } else {
-    if (!renameRejected(tick, settlement.assetId, paired.relPath)) {
+    const move = tick.input.moves.get(settlement.assetId);
+    const waiting = move?.waiting === true && move.to === paired.fold;
+    if (!waiting && !renameRejected(tick, settlement.assetId, paired.relPath)) {
       releaseRenameHold(tick, settlement.assetId);
       ledger.add('rename', { kind: 'rename-remote', settlement, record, to: paired.relPath });
     }
-    planContent(tick, row, localAtPair, paired.relPath);
+    planContent(tick, row, localAtPair, paired.relPath, settlement.relPath);
   }
 }
 
@@ -919,9 +944,16 @@ function planAbsentRow(
   };
 }
 
-function planContent(tick: Tick, row: Row, local: LocalState, at: RelPath | null): void {
+function planContent(
+  tick: Tick,
+  row: Row,
+  local: LocalState,
+  at: RelPath | null,
+  settledPath = at ?? row.settlement.relPath,
+): void {
   const { input, ledger, heldPaths, heldAssets } = tick;
   const { settlement, cloud } = row;
+  if (input.moves.get(settlement.assetId)?.contentWaiting === true) return;
   const relPath = at ?? settlement.relPath;
   const fold = pathFold(relPath);
   switch (local.kind) {
@@ -979,7 +1011,7 @@ function planContent(tick: Tick, row: Row, local: LocalState, at: RelPath | null
         if (local.sha256 === cloud.record.sha256) {
           ledger.add('bookkeeping', {
             kind: 'settle',
-            row: settleRow(cloud.record, relPath, local.hints, settlement, local.sha256),
+            row: settleRow(cloud.record, settledPath, local.hints, settlement, local.sha256),
             cause: 'adopt',
           });
         } else if (ledger.withinDownloadBudget(cloud.record.byteLength ?? 0)) {
@@ -1341,6 +1373,8 @@ function planCaseRename(tick: Tick, twin: Row, candidate: PresentObservation): v
   const { settlement, cloud } = twin;
   if (uploadOnly || cloud.kind === 'deleted' || cloud.moved) return;
   if (input.caseRenames.get(candidate.fold) !== settlement.assetId) return;
+  const move = input.moves.get(settlement.assetId);
+  if (move?.waiting === true && move.to === candidate.fold) return;
   if (candidate.fold === pathFold(cloud.record.path)) {
     ledger.add('rename', {
       kind: 'settle',
@@ -1770,6 +1804,11 @@ function classifyDisplaced(settlement: AssetSettlement, pairWindowMs: number): L
   return settlement.hints === null
     ? { kind: 'unconfirmed-absent' }
     : { kind: 'vanished', absentForMs: pairWindowMs, hints: settlement.hints };
+}
+
+function sinceLeavingTarget(local: LocalState, move: PendingMove | undefined): LocalState {
+  if (local.kind !== 'vanished' || move === undefined || move.leftForMs === null) return local;
+  return { ...local, absentForMs: Math.min(local.absentForMs, move.leftForMs) };
 }
 
 function classifyLocal(

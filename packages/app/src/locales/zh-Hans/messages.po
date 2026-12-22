@@ -15618,8 +15618,8 @@ msgstr "{newName} 已被占用，请为 {oldName} 另选一个名称。"
 msgid "the name breaks the Agent Skills naming rules"
 msgstr "名称不符合 Agent Skills 命名规则"
 
-msgid "The new name reaches the brain once the cloud can be reached."
-msgstr "连接到云端后，新名称会同步到大脑。"
+msgid "The new name reaches the brain once the cloud can be reached and pages linking to it have synced."
+msgstr "连接到云端且链接到它的页面同步后，新名称会同步到大脑。"
 
 msgid "The new Owner you picked can't take it over anymore. Pick another, or delete it with your account."
 msgstr "你选择的新所有者已无法接管它。请另选一位，或随你的账户删除。"

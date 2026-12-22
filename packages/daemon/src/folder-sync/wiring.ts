@@ -11,7 +11,7 @@ import type { LocalPresence } from '../review-snapshot.ts';
 import type { DaemonTransport } from '../transport.ts';
 import type { FolderSyncApi } from './api.ts';
 import { FolderSyncBatchRunner } from './approved-runner.ts';
-import { FolderSyncAssets } from './asset-operations.ts';
+import { type AssetMoveLinks, FolderSyncAssets } from './asset-operations.ts';
 import { FolderSyncDocuments } from './document-operations.ts';
 import type { HeldConflicts } from './held-conflicts.ts';
 import type { FolderSyncIdentitySlot } from './identity.ts';
@@ -55,6 +55,7 @@ export interface FolderSyncWiringInput {
   readonly settleCreatedPage: LocalPhaseHost['settleCreatedPage'];
   readonly settleDiskLink: LocalPhaseHost['settleDiskLink'];
   readonly principal?: () => string | null;
+  readonly unsyncedPageLinking: (move: AssetMoveLinks) => Promise<string | null>;
   readonly localPresence: (relPath: string) => Promise<LocalPresence | null>;
   readonly documentIdentity: (relPath: string) => string | null;
   readonly conflicts: () => HeldConflicts | null;
@@ -121,6 +122,7 @@ export function createFolderSyncWiring(input: FolderSyncWiringInput): FolderSync
     logger: input.logger,
     channel: input.channel,
     ...(input.principal === undefined ? {} : { principal: input.principal }),
+    unsyncedPageLinking: input.unsyncedPageLinking,
   });
   const local = new CustodyLocalPhases({
     custody: input.custody,

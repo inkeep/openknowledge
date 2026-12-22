@@ -15618,8 +15618,8 @@ msgstr "{newName} 這個名稱已有人使用，請為 {oldName} 選擇其他名
 msgid "the name breaks the Agent Skills naming rules"
 msgstr "名稱不符合 Agent Skills 命名規則"
 
-msgid "The new name reaches the brain once the cloud can be reached."
-msgstr "連上雲端後，大腦就會顯示新名稱。"
+msgid "The new name reaches the brain once the cloud can be reached and pages linking to it have synced."
+msgstr "連上雲端且連到它的頁面同步後，大腦就會顯示新名稱。"
 
 msgid "The new Owner you picked can't take it over anymore. Pick another, or delete it with your account."
 msgstr "你選擇的新擁有者已無法接管它。請另選一位，或隨你的帳戶刪除。"

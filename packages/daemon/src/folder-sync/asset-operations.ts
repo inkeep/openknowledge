@@ -115,6 +115,12 @@ interface Publication extends UploadGroupMember {
   attempt?: UploadAttempt;
 }
 
+export interface AssetMoveLinks {
+  readonly from: RelPath;
+  readonly to: RelPath;
+  readonly linkedBy: readonly { readonly cloudId: string; readonly path: string }[];
+}
+
 export interface FolderSyncAssetsConfig {
   readonly session: FolderSyncSession;
   readonly assertAdmitted: (relPath: string) => void;
@@ -123,6 +129,7 @@ export interface FolderSyncAssetsConfig {
   readonly logger: DaemonLogger;
   readonly channel: DaemonUploadChannel;
   readonly principal?: () => string | null;
+  readonly unsyncedPageLinking?: (move: AssetMoveLinks) => Promise<string | null>;
 }
 
 export class FolderSyncAssets {
@@ -133,6 +140,7 @@ export class FolderSyncAssets {
   readonly #log: DaemonLogger;
   readonly #channel: DaemonUploadChannel;
   readonly #principal: () => string | null;
+  readonly #unsyncedPageLinking: (move: AssetMoveLinks) => Promise<string | null>;
 
   constructor(config: FolderSyncAssetsConfig) {
     this.#session = config.session;
@@ -142,6 +150,7 @@ export class FolderSyncAssets {
     this.#log = config.logger;
     this.#channel = config.channel;
     this.#principal = config.principal ?? (() => null);
+    this.#unsyncedPageLinking = config.unsyncedPageLinking ?? (async () => null);
   }
 
   decorate(base: AssetBaseHttp): AssetHttp {
@@ -454,6 +463,18 @@ export class FolderSyncAssets {
           : dependency.reason === 'missing'
             ? { kind: 'source-gone' }
             : TRANSIENT;
+      const awaitedPage = await this.#unsyncedPageLinking({
+        from: fromPath,
+        to: toPath,
+        linkedBy: dependency.referrers.map(({ item, path }) => ({ cloudId: item.itemId, path })),
+      });
+      if (awaitedPage !== null) {
+        this.#log.info(
+          { from: fromPath, to: toPath, awaitedPage },
+          'an attachment move waits for an unsynced edit to a page that links it',
+        );
+        return { kind: 'awaiting-page-edit', page: awaitedPage };
+      }
       const builder = new ManifestBuilder(view);
       let renameId: string;
       try {

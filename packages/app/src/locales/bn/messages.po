@@ -15618,8 +15618,8 @@ msgstr "{newName} নামটি ইতিমধ্যেই ব্যবহৃ
 msgid "the name breaks the Agent Skills naming rules"
 msgstr "নামটি Agent Skills-এর নামকরণের নিয়ম ভাঙে"
 
-msgid "The new name reaches the brain once the cloud can be reached."
-msgstr "ক্লাউডের সঙ্গে সংযোগ হলে নতুন নামটি ব্রেইনে দেখা যাবে।"
+msgid "The new name reaches the brain once the cloud can be reached and pages linking to it have synced."
+msgstr "ক্লাউডের সঙ্গে সংযোগ হলে এবং এতে লিংক করা পাতাগুলি সিঙ্ক হলে নতুন নামটি ব্রেইনে দেখা যাবে।"
 
 msgid "The new Owner you picked can't take it over anymore. Pick another, or delete it with your account."
 msgstr "আপনি যে নতুন মালিক বেছেছিলেন, তিনি আর এটি নিতে পারবেন না। অন্য কাউকে বেছে নিন, অথবা আপনার অ্যাকাউন্টের সাথে মুছে ফেলুন।"

@@ -15618,8 +15618,8 @@ msgstr "الاسم {newName} مستخدم بالفعل، فاختر اسمًا �
 msgid "the name breaks the Agent Skills naming rules"
 msgstr "الاسم يخالف قواعد التسمية في Agent Skills"
 
-msgid "The new name reaches the brain once the cloud can be reached."
-msgstr "سيظهر الاسم الجديد في الدماغ عند عودة الاتصال بالسحابة."
+msgid "The new name reaches the brain once the cloud can be reached and pages linking to it have synced."
+msgstr "سيظهر الاسم الجديد في الدماغ عند عودة الاتصال بالسحابة ومزامنة الصفحات التي ترتبط به."
 
 msgid "The new Owner you picked can't take it over anymore. Pick another, or delete it with your account."
 msgstr "لم يعد بإمكان المالك الجديد الذي اخترته تولّيه. اختر مالكًا آخر، أو احذفه مع حسابك."

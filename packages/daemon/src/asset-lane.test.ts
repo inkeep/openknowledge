@@ -7243,6 +7243,415 @@ describe('AssetLane per-file upload events', () => {
     ]);
   });
 
+  test('a rename held for a page edit shows as pending and is sent again once that page settles, not once another page does', async () => {
+    useFakeClock();
+    const rig = createRig({ backoffMs: [60 * 60_000] });
+    const before = rel('before.png');
+    const after = rel('after.png');
+    rig.seedSettled(before, bytes(104, 100));
+    await rig.start();
+    const rename = rig.cloud.renamePath.bind(rig.cloud);
+    vi.spyOn(rig.cloud, 'renamePath')
+      .mockResolvedValueOnce({ kind: 'awaiting-page-edit', page: 'notes.md' })
+      .mockImplementation(rename);
+    renameSync(join(rig.folder, before), join(rig.folder, after));
+    rig.lane.touch([before, after], [before]);
+    await elapse(STABILITY_MS);
+    await rig.tick();
+    await rig.drainTransfers();
+    expect(rig.tap.count('renamePath')).toBe(1);
+    expect(rig.events).toContainEqual({
+      kind: 'upload-status',
+      relPath: after,
+      status: { kind: 'pending-rename', from: before },
+    });
+    expect(trail(rig)).toEqual(['after.png pending-rename']);
+
+    rig.lane.pageSettled('other.md');
+    await elapse(STABILITY_MS);
+    await rig.tick();
+    await rig.drainTransfers();
+    expect(rig.tap.count('renamePath')).toBe(1);
+    expect(rig.cloud.listing().map((record) => record.path)).toEqual([before]);
+
+    rig.lane.pageSettled('notes.md');
+    await elapse(STABILITY_MS);
+    await yieldUntil(
+      () => rig.tap.count('renamePath') === 2,
+      'the held rename was not sent again after its page settled',
+    );
+    await rig.drainTransfers();
+    expect(rig.cloud.listing().map((record) => record.path)).toEqual([after]);
+  });
+
+  test('an image moved again while its first move waits for a page keeps its cloud record', async () => {
+    useFakeClock();
+    const rig = createRig({ backoffMs: [60 * 60_000] });
+    const first = rel('first.png');
+    const second = rel('second.png');
+    const third = rel('third.png');
+    const { assetId } = rig.seedSettled(first, bytes(104, 100));
+    await rig.start();
+    const rename = rig.cloud.renamePath.bind(rig.cloud);
+    vi.spyOn(rig.cloud, 'renamePath')
+      .mockResolvedValueOnce({ kind: 'awaiting-page-edit', page: 'notes.md' })
+      .mockImplementation(rename);
+    renameSync(join(rig.folder, first), join(rig.folder, second));
+    rig.lane.touch([first, second], [first]);
+    await elapse(STABILITY_MS);
+    await rig.tick();
+    await rig.drainTransfers();
+    expect(rig.tap.count('renamePath')).toBe(1);
+    await elapse(2 * PAIR_WINDOW_MS);
+
+    renameSync(join(rig.folder, second), join(rig.folder, third));
+    rig.lane.pageSettled('notes.md');
+    await rig.tick();
+    await rig.drainTransfers();
+    expect(rig.cloud.listing()).toEqual([expect.objectContaining({ assetId, path: first })]);
+
+    rig.lane.touch([second, third], [second]);
+    await elapse(STABILITY_MS);
+    await rig.tick();
+    await rig.drainTransfers();
+    expect(rig.cloud.listing()).toEqual([expect.objectContaining({ assetId, path: third })]);
+  });
+
+  test.each([
+    { cause: 'a page edit', outcome: { kind: 'awaiting-page-edit', page: 'notes.md' } },
+    { cause: 'the connection', outcome: { kind: 'transient' } },
+  ] as const)(
+    'a copied image stays paired with its deleted original while the move waits for $cause, and an identical image keeps its own record',
+    async ({ outcome }) => {
+      useFakeClock();
+      const rig = createRig({ backoffMs: [60 * 60_000] });
+      const same = bytes(104, 100);
+      const original = rel('original.png');
+      const copy = rel('copy.png');
+      const twin = rel('twin.png');
+      const renamedTwin = rel('renamed-twin.png');
+      const moved = rig.seedSettled(original, same);
+      const kept = rig.seedSettled(twin, same);
+      await rig.start();
+      const rename = rig.cloud.renamePath.bind(rig.cloud);
+      vi.spyOn(rig.cloud, 'renamePath').mockResolvedValueOnce(outcome).mockImplementation(rename);
+      const settle = async () => {
+        for (let round = 0; round < 3; round++) {
+          await elapse(STABILITY_MS);
+          await rig.tick();
+          await rig.drainTransfers();
+        }
+      };
+      copyFileSync(join(rig.folder, original), join(rig.folder, copy));
+      rmSync(join(rig.folder, original));
+      rig.lane.touch([original, copy], [original]);
+      await settle();
+      expect(rig.tap.count('renamePath')).toBe(1);
+      await elapse(2 * PAIR_WINDOW_MS);
+
+      renameSync(join(rig.folder, twin), join(rig.folder, renamedTwin));
+      rig.lane.touch([twin, renamedTwin, copy], [twin]);
+      await settle();
+      const cloudFiles = () =>
+        new Map(rig.cloud.listing().map(({ assetId, path }) => [assetId, path]));
+      expect(cloudFiles()).toEqual(
+        new Map([
+          [moved.assetId, original],
+          [kept.assetId, renamedTwin],
+        ]),
+      );
+
+      await elapse(2 * 60 * 60_000);
+      await settle();
+      expect(cloudFiles()).toEqual(
+        new Map([
+          [moved.assetId, copy],
+          [kept.assetId, renamedTwin],
+        ]),
+      );
+    },
+  );
+
+  test.for([
+    { interruption: 'nothing else happens', landsAt: 'after.png' },
+    { interruption: 'the lane restarts', landsAt: 'after.png' },
+    { interruption: 'the image is moved again', landsAt: 'third.png' },
+  ])(
+    'an image edited while its move waits for a page keeps its cloud record when $interruption',
+    async ({ interruption, landsAt }) => {
+      useFakeClock();
+      const rig = createRig({ backoffMs: [60 * 60_000] });
+      const before = rel('before.png');
+      const after = rel('after.png');
+      const { assetId } = rig.seedSettled(before, bytes(104, 100));
+      await rig.start();
+      let awaitedPage: string | null = 'notes.md';
+      const rename = rig.cloud.renamePath.bind(rig.cloud);
+      vi.spyOn(rig.cloud, 'renamePath').mockImplementation(async (...move) =>
+        awaitedPage === null ? rename(...move) : { kind: 'awaiting-page-edit', page: awaitedPage },
+      );
+      renameSync(join(rig.folder, before), join(rig.folder, after));
+      rig.lane.touch([before, after], [before]);
+      await elapse(STABILITY_MS);
+      await rig.tick();
+      await rig.drainTransfers();
+      expect(rig.tap.count('renamePath')).toBe(1);
+
+      const edited = bytes(105, 120);
+      writeFileSync(join(rig.folder, after), edited);
+      rig.lane.touch([after]);
+      const settle = async () => {
+        for (let round = 0; round < 3; round++) {
+          await elapse(PAIR_WINDOW_MS);
+          await rig.tick();
+          await rig.drain();
+        }
+      };
+      await settle();
+      const sha256 = sha256Bytes(edited);
+      const heldInCloud = [expect.objectContaining({ assetId, path: before, sha256 })];
+      expect(rig.cloud.listing()).toEqual(heldInCloud);
+      expect(trail(rig).at(-1)).toBe('after.png pending-rename');
+
+      awaitedPage = 'other.md';
+      rig.lane.pageSettled('notes.md');
+      await settle();
+      expect(rig.tap.count('renamePath')).toBe(2);
+      expect(rig.cloud.listing()).toEqual(heldInCloud);
+
+      if (interruption === 'the lane restarts') {
+        await rig.lane.stop();
+        rig.lane = rig.newLane();
+        await rig.lane.refreshLimits();
+        await rig.start();
+      } else if (interruption === 'the image is moved again') {
+        renameSync(join(rig.folder, after), join(rig.folder, landsAt));
+        rig.lane.touch([after, rel(landsAt)], [after]);
+      }
+      await settle();
+      expect(rig.cloud.listing()).toEqual(heldInCloud);
+
+      awaitedPage = null;
+      rig.lane.pageSettled('other.md');
+      await settle();
+      expect(rig.cloud.listing()).toEqual([
+        expect.objectContaining({ assetId, path: landsAt, sha256 }),
+      ]);
+      expect(rig.cloud.listing()).toHaveLength(1);
+    },
+  );
+
+  test.for([
+    { edits: 'only a teammate edits', mine: null, failures: 0 },
+    { edits: 'both people edit', mine: bytes(106, 140), failures: 0 },
+    { edits: 'both people make the same change to', mine: bytes(105, 120), failures: 0 },
+    { edits: 'only a teammate edits', mine: null, failures: 1 },
+    { edits: 'both people edit', mine: bytes(106, 140), failures: 1 },
+  ])(
+    'an image whose move waits keeps its cloud record and loses no version when $edits it and $failures downloads fail',
+    async ({ mine, failures }) => {
+      useFakeClock();
+      const BACKOFF_MS = 60 * 60_000;
+      const rig = createRig({ backoffMs: [BACKOFF_MS] });
+      const before = rel('before.png');
+      const after = rel('after.png');
+      const { assetId } = rig.seedSettled(before, bytes(104, 100));
+      await rig.start();
+      let blocked = true;
+      const rename = rig.cloud.renamePath.bind(rig.cloud);
+      vi.spyOn(rig.cloud, 'renamePath').mockImplementation(async (...move) =>
+        blocked ? { kind: 'awaiting-page-edit', page: 'notes.md' } : rename(...move),
+      );
+      const settle = async () => {
+        for (let round = 0; round < 3; round++) {
+          await elapse(PAIR_WINDOW_MS);
+          await rig.tick();
+          await rig.drain();
+        }
+      };
+      const digestOf = (name: string) => sha256Bytes(readFileSync(join(rig.folder, name)));
+      renameSync(join(rig.folder, before), join(rig.folder, after));
+      rig.lane.touch([before, after], [before]);
+      await settle();
+
+      const theirs = bytes(105, 120);
+      if (mine !== null) {
+        writeFileSync(join(rig.folder, after), mine);
+        rig.lane.touch([after]);
+      }
+      rig.cloud.overwrite(assetId, theirs);
+      await rig.tick();
+      if (failures > 0) {
+        rig.cloud.fetchGate = async () => ({ kind: 'transient' });
+        await settle();
+        expect(rig.cloud.fetches).toHaveLength(failures);
+        rig.cloud.fetchGate = null;
+        await elapse(BACKOFF_MS);
+      }
+      await settle();
+      expect(rig.cloud.listing().find((record) => record.assetId === assetId)?.path).toBe(before);
+      expect(digestOf(after)).toBe(sha256Bytes(theirs));
+
+      expect(trail(rig).findLast((line) => line.startsWith('after.png '))).toBe(
+        'after.png pending-rename',
+      );
+
+      blocked = false;
+      rig.lane.pageSettled('notes.md');
+      await settle();
+      expect(rig.cloud.listing().find((record) => record.assetId === assetId)).toMatchObject({
+        path: after,
+        sha256: sha256Bytes(theirs),
+      });
+      expect(digestOf(after)).toBe(sha256Bytes(theirs));
+      expect(readdirSync(rig.folder).map(digestOf).sort()).toEqual(
+        [...new Set([theirs, mine ?? theirs].map(sha256Bytes))].sort(),
+      );
+    },
+  );
+
+  test('an image that takes the name a waiting move was headed for keeps its own cloud record', async () => {
+    useFakeClock();
+    const rig = createRig({ backoffMs: [60 * 60_000] });
+    const [start, middle, end, other] = [
+      rel('start.png'),
+      rel('middle.png'),
+      rel('end.png'),
+      rel('other.png'),
+    ];
+    const moved = rig.seedSettled(start, bytes(104, 100));
+    const taker = rig.seedSettled(other, bytes(105, 100));
+    await rig.start();
+    const rename = rig.cloud.renamePath.bind(rig.cloud);
+    vi.spyOn(rig.cloud, 'renamePath')
+      .mockResolvedValueOnce({ kind: 'awaiting-page-edit', page: 'notes.md' })
+      .mockImplementation(rename);
+    copyFileSync(join(rig.folder, start), join(rig.folder, middle));
+    rmSync(join(rig.folder, start));
+    rig.lane.touch([start, middle], [start]);
+    for (let round = 0; round < 3; round++) {
+      await elapse(STABILITY_MS);
+      await rig.tick();
+      await rig.drainTransfers();
+    }
+    expect(rig.tap.count('renamePath')).toBe(1);
+
+    renameSync(join(rig.folder, middle), join(rig.folder, end));
+    renameSync(join(rig.folder, other), join(rig.folder, middle));
+    rig.lane.touch([middle, end, other], [other]);
+    for (let round = 0; round < 3; round++) {
+      await elapse(PAIR_WINDOW_MS);
+      await rig.tick();
+      await rig.drain();
+    }
+    expect(new Map(rig.cloud.listing().map(({ assetId, path }) => [assetId, path]))).toEqual(
+      new Map([
+        [moved.assetId, end],
+        [taker.assetId, middle],
+      ]),
+    );
+    const lastSeen = new Map(
+      rig.events.flatMap((event) =>
+        event.kind === 'upload-status' ? [[event.relPath, event.status.kind]] : [],
+      ),
+    );
+    expect([...lastSeen.values()]).not.toContain('pending-rename');
+  });
+
+  test.each([
+    { how: 'deleted', replace: () => {} },
+    { how: 'replaced by a folder', replace: (path: string) => mkdirSync(path) },
+  ])(
+    'an image $how while its move waits for a page is deleted in the cloud, even when sync pauses in between',
+    async ({ replace }) => {
+      useFakeClock();
+      const rig = createRig({ backoffMs: [60 * 60_000] });
+      const before = rel('before.png');
+      const after = rel('after.png');
+      rig.seedSettled(before, bytes(104, 100));
+      await rig.start();
+      vi.spyOn(rig.cloud, 'renamePath').mockResolvedValue({
+        kind: 'awaiting-page-edit',
+        page: 'notes.md',
+      });
+      renameSync(join(rig.folder, before), join(rig.folder, after));
+      rig.lane.touch([before, after], [before]);
+      await elapse(STABILITY_MS);
+      await rig.tick();
+      await rig.drainTransfers();
+      expect(rig.tap.count('renamePath')).toBe(1);
+
+      rmSync(join(rig.folder, after));
+      replace(join(rig.folder, after));
+      rig.lane.touch([after], [after]);
+      await rig.tick();
+      rig.lane.cancelForHold();
+      await rig.tick();
+      expect(rig.cloud.listing()).toHaveLength(1);
+      await elapse(PAIR_WINDOW_MS);
+      await rig.tick();
+      await rig.drainTransfers();
+      expect(rig.cloud.listing()).toEqual([]);
+    },
+  );
+
+  test('waiting for a page edit does not lengthen the retry after a later failure', async () => {
+    useFakeClock();
+    const rig = createRig({ backoffMs: [STABILITY_MS, 60 * 60_000] });
+    const before = rel('before.png');
+    const after = rel('after.png');
+    rig.seedSettled(before, bytes(104, 100));
+    await rig.start();
+    const rename = rig.cloud.renamePath.bind(rig.cloud);
+    vi.spyOn(rig.cloud, 'renamePath')
+      .mockResolvedValueOnce({ kind: 'awaiting-page-edit', page: 'notes.md' })
+      .mockResolvedValueOnce({ kind: 'transient' })
+      .mockImplementation(rename);
+    renameSync(join(rig.folder, before), join(rig.folder, after));
+    rig.lane.touch([before, after], [before]);
+    for (const sent of [1, 2, 3]) {
+      await elapse(2 * STABILITY_MS);
+      await yieldUntil(
+        () => rig.tap.count('renamePath') === sent,
+        `the rename was not sent ${sent} time(s)`,
+      );
+      await rig.drainTransfers();
+    }
+    expect(rig.cloud.listing().map((record) => record.path)).toEqual([after]);
+  });
+
+  test('a rename undone while its linked pages are being checked does not bring the undone name back', async () => {
+    useFakeClock();
+    const rig = createRig({ backoffMs: [60 * 60_000] });
+    const before = rel('before.png');
+    const after = rel('after.png');
+    rig.seedSettled(before, bytes(104, 100));
+    await rig.start();
+    const checked = Promise.withResolvers<void>();
+    vi.spyOn(rig.cloud, 'renamePath').mockImplementation(async () => {
+      await checked.promise;
+      return { kind: 'awaiting-page-edit', page: 'notes.md' };
+    });
+    renameSync(join(rig.folder, before), join(rig.folder, after));
+    rig.lane.touch([before, after], [before]);
+    await elapse(STABILITY_MS);
+    await rig.tick();
+    try {
+      expect(rig.tap.count('renamePath')).toBe(1);
+      renameSync(join(rig.folder, after), join(rig.folder, before));
+      rig.lane.touch([before, after], [after]);
+      await elapse(STABILITY_MS);
+      await rig.tick();
+    } finally {
+      checked.resolve();
+    }
+    await rig.drainTransfers();
+    await rig.tick();
+
+    expect(trail(rig).filter((line) => line.startsWith('after.png pending-rename'))).toEqual([]);
+    expect(rig.cloud.listing().map((record) => record.path)).toEqual([before]);
+  });
+
   test('a second offline rename after an acknowledged one leaves one pending rename, from the name the listing last showed', async () => {
     useFakeClock();
     const rig = createRig();

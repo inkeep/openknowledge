@@ -121,6 +121,7 @@ import {
   type DiskState,
   type MaterializeContext,
   type Occupant,
+  type PendingMove,
   planAssetTick,
   type TickBudget,
   type UploadKnowledge,
@@ -463,6 +464,12 @@ interface Identity {
 interface Backoff {
   readonly untilMs: number;
   readonly rung: number;
+}
+
+interface HeldMove extends Backoff {
+  readonly to: RelPath;
+  readonly awaitedPage?: string;
+  readonly takenAtMs?: number;
 }
 
 interface PathBackoff extends Backoff {
@@ -1265,6 +1272,7 @@ export class AssetLane {
   readonly #overQuota = new Set<PathFold>();
   readonly #pathBackoff = new Map<PathFold, PathBackoff>();
   readonly #assetBackoff = new Map<AssetId, Backoff>();
+  readonly #heldMoves = new Map<AssetId, HeldMove>();
   readonly #owedEndRetryAt = new Map<string, number>();
   readonly #renameHeld = new Map<PathFold, AssetId>();
   readonly #writeRefusals = new Map<string, number>();
@@ -1866,6 +1874,17 @@ export class AssetLane {
     this.#kick(0);
   }
 
+  pageSettled(relPath: string): void {
+    if (this.#stopped) return;
+    let released = false;
+    for (const [assetId, { awaitedPage, ...move }] of this.#heldMoves) {
+      if (awaitedPage !== relPath) continue;
+      this.#heldMoves.set(assetId, { ...move, untilMs: this.#now(), rung: 0 });
+      released = true;
+    }
+    if (released) this.#kick(0);
+  }
+
   observeWalk(relPaths: readonly RelPath[]): void {
     if (this.#stopped) return;
     for (const relPath of relPaths) this.#dirty.set(pathFold(relPath), relPath);
@@ -2423,6 +2442,20 @@ export class AssetLane {
     this.#emitStatus(relPath, status);
   }
 
+  #reportHeldMove(assetId: AssetId): void {
+    const move = this.#heldMoves.get(assetId);
+    const settlement = this.#custody.byAssetId(this.#ws, assetId);
+    if (move === undefined || settlement === null) return;
+    const fold = pathFold(move.to);
+    if (
+      settlement.relPathFold === fold ||
+      this.#absentSince.has(fold) ||
+      this.#reported.get(fold)?.pendingAssetId === assetId
+    )
+      return;
+    this.#report(move.to, { kind: 'pending-rename', from: cloudSpelling(settlement) }, assetId);
+  }
+
   #emitStatus(relPath: RelPath, status: AssetLaneUploadStatus): void {
     this.#emit({ kind: 'upload-status', relPath, status });
     countUploadState(toUploadFileStatus(status));
@@ -2854,6 +2887,7 @@ export class AssetLane {
     for (const [fold, relPath] of this.#watching)
       if (twoWay || !this.#dirty.has(fold)) scope.set(fold, relPath);
     for (const [fold, twin] of this.#formTwins) scope.set(fold, twin.stored);
+    for (const { to } of this.#heldMoves.values()) scope.set(pathFold(to), to);
     for (const hold of holds) {
       const fold = pathFold(hold.relPath);
       if (hold.fingerprint.kind !== 'rename' || !scope.has(fold)) scope.set(fold, hold.relPath);
@@ -2867,6 +2901,7 @@ export class AssetLane {
         (record !== undefined && !cloudBytesSame(settlement, record)) ||
         moved ||
         settlement.hints === null ||
+        this.#heldMoves.has(settlement.assetId) ||
         this.#absentSince.has(settlement.relPathFold);
       if (twoWay && moved && !scope.has(pathFold(record.path))) {
         scope.set(pathFold(record.path), record.path);
@@ -3714,6 +3749,30 @@ export class AssetLane {
     return { plan, partial };
   }
 
+  #leftTargetAt(
+    assetId: AssetId,
+    move: HeldMove,
+    disk: ReadonlyMap<PathFold, AssetObservation>,
+    settlements: readonly AssetSettlement[],
+    now: number,
+  ): number | undefined {
+    const fold = pathFold(move.to);
+    const state = disk.get(fold)?.state;
+    const taken =
+      state?.kind === 'symlink' ||
+      (state?.kind === 'present' &&
+        settlements.some(
+          (other) => other.assetId !== assetId && other.hints?.ino === state.hints.ino,
+        ));
+    if (taken && move.takenAtMs === undefined) {
+      this.#heldMoves.set(assetId, { ...move, takenAtMs: now });
+      if (this.#reported.get(fold)?.pendingAssetId === assetId) this.#reportGone(fold);
+      this.#wakeAt(now + this.#pairWindowMs);
+      return now;
+    }
+    return move.takenAtMs ?? this.#absentSince.get(fold);
+  }
+
   #planInput(
     manifest: Manifest,
     disk: ReadonlyMap<PathFold, AssetObservation>,
@@ -3722,9 +3781,20 @@ export class AssetLane {
     now: number,
   ): AssetPlanInput {
     const busyIds = new Set(this.#busyIds);
-    for (const [assetId, backoff] of this.#assetBackoff) {
-      if (now < backoff.untilMs) busyIds.add(assetId);
+    const moves = new Map<AssetId, PendingMove>();
+    const contentWaiting = (assetId: AssetId) =>
+      now < (this.#assetBackoff.get(assetId)?.untilMs ?? 0);
+    for (const [assetId, move] of this.#heldMoves) {
+      const leftAtMs = this.#leftTargetAt(assetId, move, disk, settlements, now);
+      moves.set(assetId, {
+        to: pathFold(move.to),
+        waiting: now < move.untilMs,
+        contentWaiting: contentWaiting(assetId),
+        leftForMs: leftAtMs === undefined ? null : now - leftAtMs,
+      });
     }
+    for (const assetId of this.#assetBackoff.keys())
+      if (contentWaiting(assetId) && moves.get(assetId)?.leftForMs !== null) busyIds.add(assetId);
     for (const assetId of this.#renameHeld.values()) busyIds.add(assetId);
     const busyFolds = new Set(this.#busyFolds);
     const unresolvedRemovals = this.#unresolvedRemovals();
@@ -3761,6 +3831,7 @@ export class AssetLane {
       divergences: this.#custody.divergences(this.#ws),
       disk,
       busy: { assetIds: busyIds, folds: busyFolds },
+      moves,
       uploads: { leg: uploadLegAt(this.#leg, now), pathBackoffUntilMs },
       uploadViews,
       listedUploads: manifest.uploads,
@@ -4015,6 +4086,7 @@ export class AssetLane {
         }
         this.#churn.delete(action.row.relPathFold);
         this.#reportInSyncWithoutUpload(action.row);
+        this.#reportHeldMove(action.row.assetId);
         return 'applied';
       }
       case 'forget':
@@ -5036,6 +5108,7 @@ export class AssetLane {
         }),
       );
       this.#reportSettled({ relPath: at }, at);
+      this.#reportHeldMove(record.assetId);
       this.#retireRefusals({ kind: 'asset', assetId: record.assetId });
       return;
     }
@@ -5099,6 +5172,7 @@ export class AssetLane {
       etag: fetched.etag,
     });
     this.#reportSettled({ relPath: at }, at);
+    this.#reportHeldMove(record.assetId);
     this.#retireRefusals({ kind: 'asset', assetId: record.assetId });
     this.#downloaded?.(record.assetId);
     countAssetEvent('materialized');
@@ -6250,6 +6324,7 @@ export class AssetLane {
       this.#cloudChanged(intent.assetId);
       countAssetEvent('replaced');
       settled();
+      this.#reportHeldMove(intent.assetId);
       return relPath;
     }
     const retiring = (write: () => void): void =>
@@ -6563,6 +6638,20 @@ export class AssetLane {
     this.#kick(wait);
   }
 
+  #holdMove(assetId: AssetId, to: RelPath, awaitedPage?: string): void {
+    const prior = this.#heldMoves.get(assetId);
+    const firstFailure = awaitedPage === undefined && prior?.awaitedPage !== undefined;
+    const rung = firstFailure ? 0 : (prior?.rung ?? 0);
+    const wait = this.#rungWait(rung);
+    this.#heldMoves.set(assetId, {
+      to,
+      untilMs: this.#now() + wait,
+      rung: rung + 1,
+      ...(awaitedPage === undefined ? {} : { awaitedPage }),
+    });
+    this.#kick(wait);
+  }
+
   #requestListingIfUnreachable(unreachable: true | undefined): void {
     if (unreachable !== true || this.#offline) return;
     const now = this.#listingRefreshClock();
@@ -6602,6 +6691,7 @@ export class AssetLane {
         );
         this.#custody.relocateLinks(this.#ws, followed, to);
         this.#custody.move(this.#ws, settlement.assetId, to);
+        this.#heldMoves.delete(settlement.assetId);
         this.#assetBackoff.delete(settlement.assetId);
         this.#cloudChanged(settlement.assetId);
         countAssetRenamed('local');
@@ -6611,6 +6701,7 @@ export class AssetLane {
       }
       case 'source-gone':
         this.#custody.forget(this.#ws, settlement.assetId);
+        this.#heldMoves.delete(settlement.assetId);
         this.#cloudChanged(settlement.assetId);
         return;
       case 'name-taken':
@@ -6639,10 +6730,15 @@ export class AssetLane {
         return;
       case 'stale':
         this.#cloudChanged(settlement.assetId);
-        this.#backoffAsset(settlement.assetId);
+        this.#holdMove(settlement.assetId, to);
+        return;
+      case 'awaiting-page-edit':
+        this.#holdMove(settlement.assetId, to, outcome.page);
+        this.#reportHeldMove(settlement.assetId);
         return;
       case 'transient':
-        this.#backoffAsset(settlement.assetId, outcome);
+        this.#requestListingIfUnreachable(outcome.unreachable);
+        this.#holdMove(settlement.assetId, to);
         return;
       default:
         assertNeverRenameOutcome(outcome);
@@ -6683,6 +6779,7 @@ export class AssetLane {
       case 'deleted':
       case 'already-gone':
         this.#custody.forget(this.#ws, settlement.assetId);
+        this.#heldMoves.delete(settlement.assetId);
         this.#assetBackoff.delete(settlement.assetId);
         this.#cloudChanged(settlement.assetId);
         this.#emit({

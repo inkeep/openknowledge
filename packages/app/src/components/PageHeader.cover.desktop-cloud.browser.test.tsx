@@ -129,10 +129,12 @@ async function expectRenameWaiting(container: HTMLElement) {
   const status = await within(container).findByRole('status', { name: 'shot.png, Rename waiting' });
   expect(within(status).getByText('Rename waiting')).toBeVisible();
   expect(status).toHaveAccessibleDescription(
-    'The new name reaches the brain once the cloud can be reached.',
+    'The new name reaches the brain once the cloud can be reached and pages linking to it have synced.',
   );
   expect(
-    within(status).getByText('The new name reaches the brain once the cloud can be reached.'),
+    within(status).getByText(
+      'The new name reaches the brain once the cloud can be reached and pages linking to it have synced.',
+    ),
   ).not.toBeVisible();
 }
 

@@ -532,7 +532,10 @@ export {
 } from './loss-capture.ts';
 export { getMachineId, machineIdFilePath } from './machine-id.ts';
 export {
+  type AssetMoveRewriteContext,
+  createAssetMoveRewriteContext,
   type RenameRewriteResult,
+  rewriteAssetLinksForMoves,
   rewriteMarkdownLinksForDocumentRename,
   rewriteWikiLinksForDocumentRename,
 } from './managed-rename-rewrite.ts';

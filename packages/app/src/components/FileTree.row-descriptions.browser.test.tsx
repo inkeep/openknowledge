@@ -172,7 +172,11 @@ test('Files follows an offline rename across listing refresh, undo and settlemen
   const renamed = await inspectStatus(newPath, 'Rename waiting');
   expect(renamed.getByRole('heading').elements()).toHaveLength(1);
   await expect
-    .element(renamed.getByText('The new name reaches the brain once the cloud can be reached.'))
+    .element(
+      renamed.getByText(
+        'The new name reaches the brain once the cloud can be reached and pages linking to it have synced.',
+      ),
+    )
     .toBeVisible();
   await userEvent.keyboard('{Escape}');
 

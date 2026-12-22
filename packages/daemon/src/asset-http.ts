@@ -235,6 +235,7 @@ export type AssetRenameOutcome =
   | { readonly kind: 'source-gone' }
   | { readonly kind: 'name-taken' }
   | { readonly kind: 'stale' }
+  | { readonly kind: 'awaiting-page-edit'; readonly page: string }
   | { readonly kind: 'name-clash'; readonly clashesWith: RelPath }
   | { readonly kind: 'refused'; readonly reason: PathRefusalReason | 'too-many-references' }
   | { readonly kind: 'invalid-snapshot' }

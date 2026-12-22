@@ -30,7 +30,7 @@ test.each([
   [
     { kind: 'pending-rename' },
     'Rename waiting',
-    'The new name reaches the brain once the cloud can be reached.',
+    'The new name reaches the brain once the cloud can be reached and pages linking to it have synced.',
     'clock',
   ],
   [

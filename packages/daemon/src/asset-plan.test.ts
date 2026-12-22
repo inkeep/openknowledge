@@ -119,6 +119,7 @@ function tick(overrides: Partial<AssetPlanInput>): AssetPlanInput {
     divergences: [],
     disk: disk(),
     busy: { assetIds: new Set(), folds: new Set() },
+    moves: new Map(),
     uploads: { leg: { kind: 'open' }, pathBackoffUntilMs: new Map() },
     uploadViews: [],
     listedUploads: new Map(),
@@ -359,6 +360,28 @@ describe('R8 and R8b cloud replace (rows 8 to 10)', () => {
         {
           phase: 'redownload',
           action: { kind: 'redownload', settlement, record, at: rel('a.png') },
+        },
+      ]),
+    );
+  });
+
+  test('row 9: a file whose rename is waiting adopts the new bytes at its settled path, so the rename is still owed', () => {
+    expect(
+      planAssetTick(
+        tick({
+          manifest: [record],
+          settlements: [settlement],
+          moves: new Map([
+            [A, { to: pathFold('b.png'), waiting: true, contentWaiting: false, leftForMs: null }],
+          ]),
+          disk: disk(absent('a.png', 0), present('b.png', H2, known(SHA_B))),
+        }),
+      ),
+    ).toEqual(
+      plan([
+        {
+          phase: 'bookkeeping',
+          action: { kind: 'settle', row: row(A, 'a.png', SHA_B, H2), cause: 'adopt' },
         },
       ]),
     );
@@ -3296,6 +3319,29 @@ describe('a cloud-rejected rename hold', () => {
         {
           phase: 'rename',
           action: { kind: 'rename-remote', settlement, record, to: rel('corrected.png') },
+        },
+      ]),
+    );
+  });
+
+  test('a case-only rename that is waiting is not sent again until its wait ends', () => {
+    const input = (waiting: boolean) =>
+      tick({
+        manifest: [record],
+        settlements: [settlement],
+        moves: new Map([
+          [A, { to: pathFold('A.png'), waiting, contentWaiting: false, leftForMs: null }],
+        ]),
+        caseRenames: new Map([[pathFold('A.png'), A]]),
+        disk: disk(present('a.png', H1, UNREAD), present('A.png', H1, UNREAD)),
+      });
+
+    expect(planAssetTick(input(true))).toEqual(EMPTY_PLAN);
+    expect(planAssetTick(input(false))).toEqual(
+      plan([
+        {
+          phase: 'rename',
+          action: { kind: 'rename-remote', settlement, record, to: rel('A.png') },
         },
       ]),
     );

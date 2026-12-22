@@ -15618,8 +15618,8 @@ msgstr "{newName}은(는) 이미 사용 중이므로 {oldName}에 다른 이름�
 msgid "the name breaks the Agent Skills naming rules"
 msgstr "이름이 Agent Skills 명명 규칙을 어깁니다"
 
-msgid "The new name reaches the brain once the cloud can be reached."
-msgstr "클라우드에 연결되면 새 이름이 브레인에 반영됩니다."
+msgid "The new name reaches the brain once the cloud can be reached and pages linking to it have synced."
+msgstr "클라우드에 연결되고 이 파일로 연결되는 페이지가 동기화되면 새 이름이 브레인에 반영됩니다."
 
 msgid "The new Owner you picked can't take it over anymore. Pick another, or delete it with your account."
 msgstr "선택한 새 소유자가 더 이상 넘겨받을 수 없습니다. 다른 사람을 고르거나 계정과 함께 삭제하세요."

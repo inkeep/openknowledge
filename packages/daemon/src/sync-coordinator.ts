@@ -68,11 +68,13 @@ import { isTransientName, statMtimeMs } from '@inkeep/openknowledge-core/server'
 import type { UploadLimits } from '@inkeep/openknowledge-core/uploads';
 import { formatFileSize } from '@inkeep/openknowledge-core/utils/file-size';
 import { compareSpellings } from '@inkeep/openknowledge-core/utils/target-identity';
-import type { Utf8VerdictCache } from '@inkeep/openknowledge-server';
+import type { AssetMoveRewriteContext, Utf8VerdictCache } from '@inkeep/openknowledge-server';
 import {
+  createAssetMoveRewriteContext,
   IgnorePolicyUnavailableError,
   isAlwaysSkipFile,
   isNeverSyncedInboundFolder,
+  rewriteAssetLinksForMoves,
 } from '@inkeep/openknowledge-server';
 import { isRacyStat, sampleWallClockNs } from '@inkeep/openknowledge-server/stat-signature';
 import { setActiveSpanAttributes, withSpan } from '@inkeep/openknowledge-server/telemetry';
@@ -349,6 +351,7 @@ import {
   scopedRouter,
 } from './folder-scope.ts';
 import { failureOf } from './folder-sync/api.ts';
+import type { AssetMoveLinks } from './folder-sync/asset-operations.ts';
 import {
   type AdmittedPageCreation,
   type ConditionalCreateOutcome,
@@ -1702,6 +1705,7 @@ export class SyncCoordinator {
   readonly #bindings = new Map<string, Binding>();
   readonly #onEvent: DaemonEventListener | null;
   readonly #outstandingPush = new Map<string, OutstandingPush>();
+  readonly #queuedFeeds = new Set<readonly FeedEntry[]>();
   readonly #gate: BindingSafetyGate;
   #pendingDisable: SafetyHold | null = null;
   readonly #settling: BindingSettling;
@@ -2041,6 +2045,7 @@ export class SyncCoordinator {
       settleCreatedPage: (page) => this.#settleFolderSyncCreatedPage(page),
       settleDiskLink: (relPath, target) => this.#settleFolderSyncDiskLink(relPath, target),
       ...(config.principal === undefined ? {} : { principal: config.principal }),
+      unsyncedPageLinking: (move) => this.#unsyncedPageLinking(move),
       localPresence: (relPath) => this.#reviewPresence(relPath),
       documentIdentity: (relPath) => this.#reviewDocumentIdentity(relPath),
       conflicts: () => this.#heldConflicts,
@@ -2613,6 +2618,8 @@ export class SyncCoordinator {
       this.#stuck.settledAt(event.relPath);
       this.#routeTally.reachedCloud(event.finalPath);
     }
+    if (event.kind === 'acked' || event.kind === 'doc-unstuck' || event.kind === 'deleted')
+      this.#assets.pageSettled(event.relPath);
     if (event.kind === 'doc-unstuck') this.#followStuckChange();
     this.#deliver(event);
     if (event.kind === 'doc-stuck') {
@@ -5698,6 +5705,75 @@ export class SyncCoordinator {
       .some((link) => link.documentPath === documentPath);
   }
 
+  async #unsyncedPageLinking({ from, to, linkedBy }: AssetMoveLinks): Promise<string | null> {
+    if (pathFold(from) === pathFold(to)) return null;
+    const pages = new Map<string, { readonly docId: string | null; readonly linked: boolean }>();
+    const linkedCloudIds = new Set(linkedBy.map(({ cloudId }) => cloudId));
+    for (const { path } of linkedBy) {
+      const mapping = this.#mappingAt(path);
+      if (mapping !== null) pages.set(mapping.relPath, { docId: mapping.docId, linked: true });
+    }
+    const addUnlisted = (docId: string | null, relPath: string) => {
+      if (pages.has(relPath)) return;
+      const cloudId =
+        docId === null || linkedCloudIds.size === 0
+          ? null
+          : this.#savedCloudIdentity({ workspaceId: this.#workspaceId, docId });
+      pages.set(relPath, { docId, linked: cloudId !== null && linkedCloudIds.has(cloudId) });
+    };
+    for (const docId of [
+      ...this.#outstandingPush.keys(),
+      ...this.#unacked.unfenced(),
+      ...this.#unacked.fenced(),
+    ]) {
+      const mapping = this.#custody.readMapping({ workspaceId: this.#workspaceId, docId });
+      if (mapping !== null) addUnlisted(docId, mapping.relPath);
+    }
+    for (const { docId, relPath } of this.#stuck.all()) addUnlisted(docId, relPath);
+    for (const { relPath } of [...this.#queuedFeeds].flat()) {
+      const mapping = this.#mappingAt(relPath);
+      addUnlisted(mapping?.docId ?? null, mapping?.relPath ?? relPath);
+    }
+    let context: AssetMoveRewriteContext | undefined;
+    const linksMovedAsset = (markdown: string, page: string) => {
+      context ??= createAssetMoveRewriteContext(
+        new Map([[from, to]]),
+        (this.#lastListing?.assets ?? []).map(({ path }) => path),
+      );
+      return rewriteAssetLinksForMoves(markdown, { from: page, to: page }, context).rewrites > 0;
+    };
+    for (const [relPath, { docId, linked }] of pages) {
+      if (mergesTextLines(relPath)) continue;
+      const local = await this.#readPageForMove(relPath);
+      if (local === null) continue;
+      const text = local.kind === 'found' ? local.text : null;
+      const unsynced =
+        docId === null ||
+        this.#outstandingPush.has(docId) ||
+        this.#unacked.isUnfenced(docId) ||
+        this.#unacked.isFenced(docId) ||
+        local.kind === 'refused' ||
+        local.kind === 'unadmitted' ||
+        local.kind === 'undetermined' ||
+        (text !== null && text !== this.#readBaseText({ workspaceId: this.#workspaceId, docId }));
+      if (unsynced && (linked || (text !== null && linksMovedAsset(text, relPath)))) return relPath;
+    }
+    return null;
+  }
+
+  async #readPageForMove(
+    relPath: string,
+  ): Promise<DocTarget | UnadmittedDoc<PageSizeRefusal> | null> {
+    try {
+      const admission = await this.#admitDocument(relPath);
+      return admission.kind === 'admitted' ? await this.#readLocalTarget(admission.path) : null;
+    } catch (error) {
+      if (error instanceof ReadEscapeError || isObservationUnavailable(error))
+        return { kind: 'undetermined', cause: asError(error) };
+      throw error;
+    }
+  }
+
   #effectsClosed(): boolean {
     this.#gate.checkRoot();
     return !this.#gate.isOpen();
@@ -6432,6 +6508,7 @@ export class SyncCoordinator {
       const touched = [...(rescan ? [] : assetPresent), ...assetGone];
       if (touched.length > 0) this.#assets.touch(touched, assetGone);
     };
+    this.#queuedFeeds.add(read);
     void this.#enqueue(() => this.#feedSettled([...gone, ...read], touchAssets, resolve)).catch(
       (error: unknown) => {
         this.#log.error({ err: asError(error) }, 'publishing settled local changes failed');
@@ -6439,6 +6516,7 @@ export class SyncCoordinator {
       },
     );
     return promise.then((completed) => {
+      this.#queuedFeeds.delete(read);
       if (!completed && !this.#stopRequested()) this.#carry([...assetPresent, ...assetGone]);
       return completed;
     });

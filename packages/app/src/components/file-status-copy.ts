@@ -35,7 +35,7 @@ export function fileStatusCopy(
     case 'pending-rename':
       return {
         title: msg`Rename waiting`,
-        sentence: t`The new name reaches the brain once the cloud can be reached.`,
+        sentence: t`The new name reaches the brain once the cloud can be reached and pages linking to it have synced.`,
       };
     case 'pending-delete':
       return {

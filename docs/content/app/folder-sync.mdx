@@ -23,6 +23,8 @@ If the brain already has files, pick an empty folder or one it synced with befor
 
 Pages, files and [skills](../features/skills/cloud-brains.mdx) sync both ways. Local uploads start after one second without edits while incoming cloud edits to untouched files keep downloading. Credentials, `.git`, `node_modules` and most build outputs stay local (build outputs inside skill folders can sync). Right-click a file or tab to reveal or open the local copy.
 
+If you move or rename a file in the folder on your computer while a page that links to it has an unsynced edit, the move waits for that page. If it's still waiting once you're online, check **Brain settings > Folder sync** for a page that needs attention. Check the links yourself after approving a move in a [review of large changes](#git-branches), or if you first added the link in an edit that is too large to sync.
+
 Accented file and folder names keep their spelling on your computer. The cloud stores each letter and accent as one character where Unicode has one.
 
 Scripts can arrive with permission to run without the usual OS download warning. Check the source before running synced files.

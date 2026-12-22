@@ -15620,8 +15620,8 @@ msgstr "Имя {newName} уже занято, поэтому выберите д
 msgid "the name breaks the Agent Skills naming rules"
 msgstr "имя нарушает правила именования Agent Skills"
 
-msgid "The new name reaches the brain once the cloud can be reached."
-msgstr "Новое имя появится в мозге после подключения к облаку."
+msgid "The new name reaches the brain once the cloud can be reached and pages linking to it have synced."
+msgstr "Новое имя появится в мозге после подключения к облаку и синхронизации страниц со ссылками на этот файл."
 
 msgid "The new Owner you picked can't take it over anymore. Pick another, or delete it with your account."
 msgstr "Передать права выбранному новому владельцу больше нельзя. Выберите другого владельца или удалите вместе с аккаунтом."

@@ -15618,8 +15618,8 @@ msgstr "Nama {newName} sudah digunakan, jadi pilih nama lain untuk {oldName}."
 msgid "the name breaks the Agent Skills naming rules"
 msgstr "nama melanggar aturan penamaan Agent Skills"
 
-msgid "The new name reaches the brain once the cloud can be reached."
-msgstr "Nama baru akan muncul di otak setelah layanan cloud dapat dijangkau."
+msgid "The new name reaches the brain once the cloud can be reached and pages linking to it have synced."
+msgstr "Nama baru akan muncul di otak setelah layanan cloud dapat dijangkau dan halaman yang menaut ke sana tersinkron."
 
 msgid "The new Owner you picked can't take it over anymore. Pick another, or delete it with your account."
 msgstr "Pemilik baru yang Anda pilih tidak dapat lagi mengambil alihnya. Pilih yang lain, atau hapus bersama akun Anda."

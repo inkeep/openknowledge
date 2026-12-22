@@ -15618,8 +15618,8 @@ msgstr "The name {newName} is already taken, so choose another name for {oldName
 msgid "the name breaks the Agent Skills naming rules"
 msgstr "the name breaks the Agent Skills naming rules"
 
-msgid "The new name reaches the brain once the cloud can be reached."
-msgstr "The new name reaches the brain once the cloud can be reached."
+msgid "The new name reaches the brain once the cloud can be reached and pages linking to it have synced."
+msgstr "The new name reaches the brain once the cloud can be reached and pages linking to it have synced."
 
 msgid "The new Owner you picked can't take it over anymore. Pick another, or delete it with your account."
 msgstr "The new Owner you picked can't take it over anymore. Pick another, or delete it with your account."
