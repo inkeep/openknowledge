@@ -88,6 +88,8 @@ const HEADER_VERSION = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?$/;
 
 const FROM_VERSION_HEADERS = ['openknowledge-from-version', 'x-ok-from-version'] as const;
 const V1_STABLE_OFFER_HOLD_ENV = 'OK_V1_STABLE_OFFER_HOLD';
+const V1_STABLE_OFFER_HOLD_WINDOWS = 'windows';
+const WINDOWS_STABLE_MANIFEST = 'latest.yml';
 const V1_OFFER_PREVIEW_TOKEN_ENV = 'OK_V1_OFFER_PREVIEW_TOKEN';
 const V1_OFFER_PREVIEW_HEADER = 'openknowledge-v1-offer-preview';
 
@@ -276,9 +278,12 @@ function hasValidOfferPreviewToken(request: Request): boolean {
 }
 
 function holdsV1StableOffer(request: Request, channel: string, path: readonly string[]): boolean {
-  if (process.env[V1_STABLE_OFFER_HOLD_ENV] !== '1') return false;
+  const hold = process.env[V1_STABLE_OFFER_HOLD_ENV];
+  if (hold === undefined || hold === '') return false;
   if (channel !== 'v1-stable' || path.length !== 1) return false;
-  if (!matchesChannelIdentity(channel, path.join('/'), 'manifest')) return false;
+  const manifest = path.join('/');
+  if (!matchesChannelIdentity(channel, manifest, 'manifest')) return false;
+  if (hold === V1_STABLE_OFFER_HOLD_WINDOWS && manifest !== WINDOWS_STABLE_MANIFEST) return false;
   return !hasValidOfferPreviewToken(request);
 }
 

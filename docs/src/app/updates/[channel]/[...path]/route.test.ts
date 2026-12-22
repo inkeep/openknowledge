@@ -1268,18 +1268,136 @@ describe('v1-stable offer hold (OK_V1_STABLE_OFFER_HOLD)', () => {
     ).toEqual(WITHHELD);
   });
 
-  test.each([undefined, '', '0', 'true', '1 '] as const)(
+  test.each([undefined, ''] as const)(
     'leaves v1-stable open when OK_V1_STABLE_OFFER_HOLD=%j',
     async (value) => {
       vi.stubEnv('OK_V1_STABLE_OFFER_HOLD', value);
       _releasesPayload = releasesServing(FEEDS_AT_MINIMUM, { v1Published: true });
-      expect(
-        answerOf(
-          await head('v1-stable', ['latest-mac.yml'], { 'x-ok-from-version': OFFER.laterRelease }),
-        ),
-      ).toEqual(offered('v1.0.0', 'latest-mac.yml'));
+      for (const manifest of STABLE_MANIFESTS) {
+        expect(
+          answerOf(
+            await head('v1-stable', [manifest], { 'x-ok-from-version': OFFER.laterRelease }),
+          ),
+          manifest,
+        ).toEqual(offered('v1.0.0', manifest));
+      }
     },
   );
+
+  test.each(['0', 'true', 'win', 'Windows', 'windows ', '1 ', ' ', 'macos'] as const)(
+    'fails closed and holds all v1-stable manifests when OK_V1_STABLE_OFFER_HOLD=%j',
+    async (value) => {
+      vi.stubEnv('OK_V1_STABLE_OFFER_HOLD', value);
+      _releasesPayload = releasesServing(FEEDS_AT_MINIMUM, { v1Published: true });
+      for (const manifest of STABLE_MANIFESTS) {
+        expect(
+          answerOf(
+            await head('v1-stable', [manifest], { 'x-ok-from-version': OFFER.laterRelease }),
+          ),
+          manifest,
+        ).toEqual(WITHHELD);
+      }
+      expect(_releasesRequests).toBe(0);
+    },
+  );
+
+  test('OK_V1_STABLE_OFFER_HOLD=windows holds only latest.yml while opening macOS and Linux manifests', async () => {
+    vi.stubEnv('OK_V1_STABLE_OFFER_HOLD', 'windows');
+    _releasesPayload = releasesServing(FEEDS_AT_MINIMUM, { v1Published: true });
+    const eligible = { 'x-ok-from-version': OFFER.laterRelease };
+
+    expect(answerOf(await head('v1-stable', ['latest.yml'], eligible)), 'HEAD latest.yml').toEqual(
+      WITHHELD,
+    );
+    expect(
+      answerOf(
+        await head('v1-stable', ['latest.yml'], {
+          'openknowledge-from-version': OFFER.laterRelease,
+        }),
+      ),
+      'HEAD latest.yml openknowledge-from-version',
+    ).toEqual(WITHHELD);
+    expect(_releasesRequests).toBe(0);
+
+    for (const manifest of ['latest-mac.yml', 'latest-linux.yml', 'latest-linux-arm64.yml']) {
+      expect(
+        answerOf(await head('v1-stable', [manifest], eligible)),
+        `eligible ${manifest}`,
+      ).toEqual(offered('v1.0.0', manifest));
+      expect(answerOf(await head('v1-stable', [manifest])), `headerless ${manifest}`).toEqual(
+        WITHHELD,
+      );
+      expect(
+        answerOf(
+          await head('v1-stable', [manifest], { 'x-ok-from-version': OFFER.earlierRelease }),
+        ),
+        `below-minimum ${manifest}`,
+      ).toEqual(WITHHELD);
+    }
+
+    expect(answerOf(await call('v1-stable', ['latest.yml'], eligible)), 'GET latest.yml').toEqual(
+      offered('v1.0.0', 'latest.yml'),
+    );
+    expect(answerOf(await head('stable', ['latest.yml'])), 'HEAD stable/latest.yml').toEqual(
+      offered(`v${FEEDS_AT_MINIMUM.stable}`, 'latest.yml'),
+    );
+    expect(
+      answerOf(await head('v1-stable', ['OpenKnowledge-Setup-x64.exe'], eligible)),
+      'HEAD v1-stable windows artifact',
+    ).toEqual(offered('v1.0.0', 'OpenKnowledge-Setup-x64.exe'));
+  });
+
+  test('OK_V1_STABLE_OFFER_HOLD=windows returns 404 no-store before v1 is published and when v0 feed is below minimum', async () => {
+    vi.stubEnv('OK_V1_STABLE_OFFER_HOLD', 'windows');
+    const eligible = { 'x-ok-from-version': OFFER.laterRelease };
+
+    _releasesPayload = releasesServing(FEEDS_AT_MINIMUM, { v1Published: false });
+    expect(answerOf(await head('v1-stable', ['latest.yml'], eligible))).toEqual(WITHHELD);
+    expect(_releasesRequests).toBe(0);
+
+    _releasesPayload = releasesServing(FEEDS_BELOW_MINIMUM, { v1Published: true });
+    expect(answerOf(await head('v1-stable', ['latest.yml'], eligible))).toEqual(WITHHELD);
+    expect(_releasesRequests).toBe(0);
+  });
+
+  test('OK_V1_STABLE_OFFER_HOLD=windows lets a valid preview token inspect latest.yml while enforcing the minimum-version gate', async () => {
+    vi.stubEnv('OK_V1_STABLE_OFFER_HOLD', 'windows');
+    vi.stubEnv('OK_V1_OFFER_PREVIEW_TOKEN', 'preview-secret-token');
+    _releasesPayload = releasesServing(FEEDS_AT_MINIMUM, { v1Published: true });
+    const preview = { 'openknowledge-v1-offer-preview': 'preview-secret-token' };
+
+    expect(
+      answerOf(
+        await head('v1-stable', ['latest.yml'], {
+          'x-ok-from-version': OFFER.laterRelease,
+          ...preview,
+        }),
+      ),
+      'valid preview token + eligible caller',
+    ).toEqual(offered('v1.0.0', 'latest.yml'));
+
+    expect(
+      answerOf(await head('v1-stable', ['latest.yml'], preview)),
+      'valid preview token + headerless caller',
+    ).toEqual(WITHHELD);
+
+    expect(
+      answerOf(
+        await head('v1-stable', ['latest.yml'], {
+          'x-ok-from-version': OFFER.laterRelease,
+          'openknowledge-v1-offer-preview': 'preview-secret-tokeX',
+        }),
+      ),
+      'wrong preview token',
+    ).toEqual(WITHHELD);
+
+    expect(
+      answerOf(
+        await head('v1-stable', ['latest-mac.yml'], { 'x-ok-from-version': OFFER.laterRelease }),
+      ),
+      'unheld macOS manifest needs no preview token',
+    ).toEqual(offered('v1.0.0', 'latest-mac.yml'));
+  });
 
   test('leaves GET v1-stable, non-manifest HEADs, v0 feeds, and v1-beta-product unaffected while held', async () => {
     vi.stubEnv('OK_V1_STABLE_OFFER_HOLD', '1');
@@ -1553,6 +1671,33 @@ describe('the in-place Beta exit: /updates/v1-beta answers as /updates/v1-stable
       answerOf(await head('v1-beta', ['beta-mac.yml'], preview)),
       'valid preview token + headerless caller',
     ).toEqual(WITHHELD);
+  });
+
+  test('OK_V1_STABLE_OFFER_HOLD=windows holds HEAD v1-beta/beta.yml while opening macOS and Linux beta manifests', async () => {
+    vi.stubEnv('OK_V1_STABLE_OFFER_HOLD', 'windows');
+    vi.stubEnv('OK_V1_OFFER_PREVIEW_TOKEN', 'preview-secret-token');
+    _releasesPayload = releasesServing(FEEDS_AT_MINIMUM, { v1Published: true });
+    const eligible = { 'openknowledge-from-version': OFFER.laterBeta };
+    const preview = { 'openknowledge-v1-offer-preview': 'preview-secret-token' };
+
+    expect(answerOf(await head('v1-beta', ['beta.yml'], eligible)), 'HEAD beta.yml').toEqual(
+      WITHHELD,
+    );
+    expect(_releasesRequests).toBe(0);
+
+    expect(
+      answerOf(await head('v1-beta', ['beta.yml'], { ...eligible, ...preview })),
+      'HEAD beta.yml with preview token',
+    ).toEqual(offered('v1.0.0', 'latest.yml'));
+
+    for (const { beta, stable } of IN_PLACE_BETA_MANIFESTS.filter(
+      ({ beta }) => beta !== 'beta.yml',
+    )) {
+      expect(answerOf(await head('v1-beta', [beta], eligible)), `eligible ${beta}`).toEqual(
+        offered('v1.0.0', stable),
+      );
+      expect(answerOf(await head('v1-beta', [beta])), `headerless ${beta}`).toEqual(WITHHELD);
+    }
   });
 
   test('the offer hold leaves GET v1-beta answering with the Stable manifest', async () => {
